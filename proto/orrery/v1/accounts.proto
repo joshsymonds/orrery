@@ -402,7 +402,6 @@ message RouteSubagents {
 // RouteContext chooses the seats a request goes through, by the model it names.
 message RouteContext {
   reserved 5;
-  reserved "account";
 
   // The context's id.
   string id = 1;

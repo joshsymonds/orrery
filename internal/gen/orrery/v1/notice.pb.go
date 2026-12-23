@@ -21,35 +21,18 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-// NoticeKey names what a notice is about. Exactly one of pane, session, epic, alert and account is set, or design with
-// exactly one design part. host is set with pane and only with pane. A design notice's key sets design and exactly one
-// design part, and none of pane, session, epic, alert, account or host. Field 4 named a usage limit, a notice no
-// orreryd sends any more.
+// NoticeKey names what a notice is about. Exactly one of pane, session, alert and account is set. host is set with
+// pane and only with pane.
 type NoticeKey struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The tmux pane id, % followed by digits.
 	Pane string `protobuf:"bytes,1,opt,name=pane,proto3" json:"pane,omitempty"`
 	// The headless session's or the step's id.
 	Session string `protobuf:"bytes,2,opt,name=session,proto3" json:"session,omitempty"`
-	// The epic's id.
-	Epic string `protobuf:"bytes,3,opt,name=epic,proto3" json:"epic,omitempty"`
 	// The alert's name.
 	Alert string `protobuf:"bytes,5,opt,name=alert,proto3" json:"alert,omitempty"`
 	// The orrery name of the pane's host. It is set with pane and only with pane.
 	Host string `protobuf:"bytes,6,opt,name=host,proto3" json:"host,omitempty"`
-	// The design's id, set with exactly one of design_epic, design_contract, design_question and design_step, which
-	// names the design part the notice is about. A design notice's key sets none of pane, session, epic, alert and
-	// host.
-	Design string `protobuf:"bytes,7,opt,name=design,proto3" json:"design,omitempty"`
-	// The id of the design's epic, for a notice about an epic of the design. Set with design and no other design part.
-	DesignEpic string `protobuf:"bytes,8,opt,name=design_epic,json=designEpic,proto3" json:"design_epic,omitempty"`
-	// The id of the design's contract, for a notice about a contract of the design. Set with design and no other design
-	// part.
-	DesignContract string `protobuf:"bytes,9,opt,name=design_contract,json=designContract,proto3" json:"design_contract,omitempty"`
-	// The question's id, Q<n>, for a notice about a question of the design. Set with design and no other design part.
-	DesignQuestion string `protobuf:"bytes,10,opt,name=design_question,json=designQuestion,proto3" json:"design_question,omitempty"`
-	// The id of the design's step, for a notice about a step of the design. Set with design and no other design part.
-	DesignStep string `protobuf:"bytes,11,opt,name=design_step,json=designStep,proto3" json:"design_step,omitempty"`
 	// The limit question's account, as <account id>@<reset>: the account's id, and the limit's reset in unix seconds, 0
 	// when the limit names none.
 	Account       string `protobuf:"bytes,12,opt,name=account,proto3" json:"account,omitempty"`
@@ -101,13 +84,6 @@ func (x *NoticeKey) GetSession() string {
 	return ""
 }
 
-func (x *NoticeKey) GetEpic() string {
-	if x != nil {
-		return x.Epic
-	}
-	return ""
-}
-
 func (x *NoticeKey) GetAlert() string {
 	if x != nil {
 		return x.Alert
@@ -122,99 +98,9 @@ func (x *NoticeKey) GetHost() string {
 	return ""
 }
 
-func (x *NoticeKey) GetDesign() string {
-	if x != nil {
-		return x.Design
-	}
-	return ""
-}
-
-func (x *NoticeKey) GetDesignEpic() string {
-	if x != nil {
-		return x.DesignEpic
-	}
-	return ""
-}
-
-func (x *NoticeKey) GetDesignContract() string {
-	if x != nil {
-		return x.DesignContract
-	}
-	return ""
-}
-
-func (x *NoticeKey) GetDesignQuestion() string {
-	if x != nil {
-		return x.DesignQuestion
-	}
-	return ""
-}
-
-func (x *NoticeKey) GetDesignStep() string {
-	if x != nil {
-		return x.DesignStep
-	}
-	return ""
-}
-
 func (x *NoticeKey) GetAccount() string {
 	if x != nil {
 		return x.Account
-	}
-	return ""
-}
-
-// NoticeBlock names the block of an epic's page that a notice opens on.
-type NoticeBlock struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The kind of block: question, release_step, contract or report.
-	Kind string `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
-	// The question's id, Q<n>, for a question; the release step's position in decimal for a release_step.
-	Ref           string `protobuf:"bytes,2,opt,name=ref,proto3" json:"ref,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *NoticeBlock) Reset() {
-	*x = NoticeBlock{}
-	mi := &file_orrery_v1_notice_proto_msgTypes[1]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *NoticeBlock) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*NoticeBlock) ProtoMessage() {}
-
-func (x *NoticeBlock) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_notice_proto_msgTypes[1]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use NoticeBlock.ProtoReflect.Descriptor instead.
-func (*NoticeBlock) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_notice_proto_rawDescGZIP(), []int{1}
-}
-
-func (x *NoticeBlock) GetKind() string {
-	if x != nil {
-		return x.Kind
-	}
-	return ""
-}
-
-func (x *NoticeBlock) GetRef() string {
-	if x != nil {
-		return x.Ref
 	}
 	return ""
 }
@@ -229,19 +115,14 @@ type InAppNotice struct {
 	// The notice's title.
 	Title string `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
 	// The notice's body.
-	Body string `protobuf:"bytes,4,opt,name=body,proto3" json:"body,omitempty"`
-	// The block of the epic's page the notice opens on; unset opens the epic view.
-	Block *NoticeBlock `protobuf:"bytes,5,opt,name=block,proto3" json:"block,omitempty"`
-	// The seq of the event in the design's working conversation that asks: a question's asked design record or a proposed
-	// contract's contract_propose call. It is 0 when none.
-	Message       int64 `protobuf:"varint,6,opt,name=message,proto3" json:"message,omitempty"`
+	Body          string `protobuf:"bytes,4,opt,name=body,proto3" json:"body,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *InAppNotice) Reset() {
 	*x = InAppNotice{}
-	mi := &file_orrery_v1_notice_proto_msgTypes[2]
+	mi := &file_orrery_v1_notice_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -253,7 +134,7 @@ func (x *InAppNotice) String() string {
 func (*InAppNotice) ProtoMessage() {}
 
 func (x *InAppNotice) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_notice_proto_msgTypes[2]
+	mi := &file_orrery_v1_notice_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -266,7 +147,7 @@ func (x *InAppNotice) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InAppNotice.ProtoReflect.Descriptor instead.
 func (*InAppNotice) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_notice_proto_rawDescGZIP(), []int{2}
+	return file_orrery_v1_notice_proto_rawDescGZIP(), []int{1}
 }
 
 func (x *InAppNotice) GetKey() *NoticeKey {
@@ -297,20 +178,6 @@ func (x *InAppNotice) GetBody() string {
 	return ""
 }
 
-func (x *InAppNotice) GetBlock() *NoticeBlock {
-	if x != nil {
-		return x.Block
-	}
-	return nil
-}
-
-func (x *InAppNotice) GetMessage() int64 {
-	if x != nil {
-		return x.Message
-	}
-	return 0
-}
-
 // NoticesWatchRequest opens the in-app notice stream. It has no fields.
 type NoticesWatchRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -320,7 +187,7 @@ type NoticesWatchRequest struct {
 
 func (x *NoticesWatchRequest) Reset() {
 	*x = NoticesWatchRequest{}
-	mi := &file_orrery_v1_notice_proto_msgTypes[3]
+	mi := &file_orrery_v1_notice_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -332,7 +199,7 @@ func (x *NoticesWatchRequest) String() string {
 func (*NoticesWatchRequest) ProtoMessage() {}
 
 func (x *NoticesWatchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_notice_proto_msgTypes[3]
+	mi := &file_orrery_v1_notice_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -345,7 +212,7 @@ func (x *NoticesWatchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NoticesWatchRequest.ProtoReflect.Descriptor instead.
 func (*NoticesWatchRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_notice_proto_rawDescGZIP(), []int{3}
+	return file_orrery_v1_notice_proto_rawDescGZIP(), []int{2}
 }
 
 // NoticesWatchResponse is one change to the in-app notices. Exactly one of shown and ended is set.
@@ -362,7 +229,7 @@ type NoticesWatchResponse struct {
 
 func (x *NoticesWatchResponse) Reset() {
 	*x = NoticesWatchResponse{}
-	mi := &file_orrery_v1_notice_proto_msgTypes[4]
+	mi := &file_orrery_v1_notice_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -374,7 +241,7 @@ func (x *NoticesWatchResponse) String() string {
 func (*NoticesWatchResponse) ProtoMessage() {}
 
 func (x *NoticesWatchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_notice_proto_msgTypes[4]
+	mi := &file_orrery_v1_notice_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -387,7 +254,7 @@ func (x *NoticesWatchResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NoticesWatchResponse.ProtoReflect.Descriptor instead.
 func (*NoticesWatchResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_notice_proto_rawDescGZIP(), []int{4}
+	return file_orrery_v1_notice_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *NoticesWatchResponse) GetChange() isNoticesWatchResponse_Change {
@@ -444,7 +311,7 @@ type NoticesSeenRequest struct {
 
 func (x *NoticesSeenRequest) Reset() {
 	*x = NoticesSeenRequest{}
-	mi := &file_orrery_v1_notice_proto_msgTypes[5]
+	mi := &file_orrery_v1_notice_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -456,7 +323,7 @@ func (x *NoticesSeenRequest) String() string {
 func (*NoticesSeenRequest) ProtoMessage() {}
 
 func (x *NoticesSeenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_notice_proto_msgTypes[5]
+	mi := &file_orrery_v1_notice_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -469,7 +336,7 @@ func (x *NoticesSeenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NoticesSeenRequest.ProtoReflect.Descriptor instead.
 func (*NoticesSeenRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_notice_proto_rawDescGZIP(), []int{5}
+	return file_orrery_v1_notice_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *NoticesSeenRequest) GetKey() *NoticeKey {
@@ -488,7 +355,7 @@ type NoticesSeenResponse struct {
 
 func (x *NoticesSeenResponse) Reset() {
 	*x = NoticesSeenResponse{}
-	mi := &file_orrery_v1_notice_proto_msgTypes[6]
+	mi := &file_orrery_v1_notice_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -500,7 +367,7 @@ func (x *NoticesSeenResponse) String() string {
 func (*NoticesSeenResponse) ProtoMessage() {}
 
 func (x *NoticesSeenResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_notice_proto_msgTypes[6]
+	mi := &file_orrery_v1_notice_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -513,7 +380,7 @@ func (x *NoticesSeenResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NoticesSeenResponse.ProtoReflect.Descriptor instead.
 func (*NoticesSeenResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_notice_proto_rawDescGZIP(), []int{6}
+	return file_orrery_v1_notice_proto_rawDescGZIP(), []int{5}
 }
 
 // ListedNotice is one notice in the notice history: a notice orreryd showed at the desk or sent away with its desk text
@@ -528,22 +395,17 @@ type ListedNotice struct {
 	Title string `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
 	// The notice's body.
 	Body string `protobuf:"bytes,4,opt,name=body,proto3" json:"body,omitempty"`
-	// The block of the epic's page the notice opens on; unset opens the epic view.
-	Block *NoticeBlock `protobuf:"bytes,5,opt,name=block,proto3" json:"block,omitempty"`
 	// When the router delivered the notice, in unix seconds.
 	Time int64 `protobuf:"varint,6,opt,name=time,proto3" json:"time,omitempty"`
 	// Whether the owner has read the notice.
-	Read bool `protobuf:"varint,7,opt,name=read,proto3" json:"read,omitempty"`
-	// The seq of the event in the design's working conversation that asks: a question's asked design record or a proposed
-	// contract's contract_propose call. It is 0 when none.
-	Message       int64 `protobuf:"varint,8,opt,name=message,proto3" json:"message,omitempty"`
+	Read          bool `protobuf:"varint,7,opt,name=read,proto3" json:"read,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ListedNotice) Reset() {
 	*x = ListedNotice{}
-	mi := &file_orrery_v1_notice_proto_msgTypes[7]
+	mi := &file_orrery_v1_notice_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -555,7 +417,7 @@ func (x *ListedNotice) String() string {
 func (*ListedNotice) ProtoMessage() {}
 
 func (x *ListedNotice) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_notice_proto_msgTypes[7]
+	mi := &file_orrery_v1_notice_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -568,7 +430,7 @@ func (x *ListedNotice) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListedNotice.ProtoReflect.Descriptor instead.
 func (*ListedNotice) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_notice_proto_rawDescGZIP(), []int{7}
+	return file_orrery_v1_notice_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *ListedNotice) GetKey() *NoticeKey {
@@ -599,13 +461,6 @@ func (x *ListedNotice) GetBody() string {
 	return ""
 }
 
-func (x *ListedNotice) GetBlock() *NoticeBlock {
-	if x != nil {
-		return x.Block
-	}
-	return nil
-}
-
 func (x *ListedNotice) GetTime() int64 {
 	if x != nil {
 		return x.Time
@@ -620,13 +475,6 @@ func (x *ListedNotice) GetRead() bool {
 	return false
 }
 
-func (x *ListedNotice) GetMessage() int64 {
-	if x != nil {
-		return x.Message
-	}
-	return 0
-}
-
 // NoticesListRequest asks for the notice history. It has no fields.
 type NoticesListRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -636,7 +484,7 @@ type NoticesListRequest struct {
 
 func (x *NoticesListRequest) Reset() {
 	*x = NoticesListRequest{}
-	mi := &file_orrery_v1_notice_proto_msgTypes[8]
+	mi := &file_orrery_v1_notice_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -648,7 +496,7 @@ func (x *NoticesListRequest) String() string {
 func (*NoticesListRequest) ProtoMessage() {}
 
 func (x *NoticesListRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_notice_proto_msgTypes[8]
+	mi := &file_orrery_v1_notice_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -661,7 +509,7 @@ func (x *NoticesListRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NoticesListRequest.ProtoReflect.Descriptor instead.
 func (*NoticesListRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_notice_proto_rawDescGZIP(), []int{8}
+	return file_orrery_v1_notice_proto_rawDescGZIP(), []int{7}
 }
 
 // NoticesListResponse is the reply to a List: the notices in the history, newest first.
@@ -675,7 +523,7 @@ type NoticesListResponse struct {
 
 func (x *NoticesListResponse) Reset() {
 	*x = NoticesListResponse{}
-	mi := &file_orrery_v1_notice_proto_msgTypes[9]
+	mi := &file_orrery_v1_notice_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -687,7 +535,7 @@ func (x *NoticesListResponse) String() string {
 func (*NoticesListResponse) ProtoMessage() {}
 
 func (x *NoticesListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_notice_proto_msgTypes[9]
+	mi := &file_orrery_v1_notice_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -700,7 +548,7 @@ func (x *NoticesListResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NoticesListResponse.ProtoReflect.Descriptor instead.
 func (*NoticesListResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_notice_proto_rawDescGZIP(), []int{9}
+	return file_orrery_v1_notice_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *NoticesListResponse) GetNotices() []*ListedNotice {
@@ -719,7 +567,7 @@ type NoticesReadAllRequest struct {
 
 func (x *NoticesReadAllRequest) Reset() {
 	*x = NoticesReadAllRequest{}
-	mi := &file_orrery_v1_notice_proto_msgTypes[10]
+	mi := &file_orrery_v1_notice_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -731,7 +579,7 @@ func (x *NoticesReadAllRequest) String() string {
 func (*NoticesReadAllRequest) ProtoMessage() {}
 
 func (x *NoticesReadAllRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_notice_proto_msgTypes[10]
+	mi := &file_orrery_v1_notice_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -744,7 +592,7 @@ func (x *NoticesReadAllRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NoticesReadAllRequest.ProtoReflect.Descriptor instead.
 func (*NoticesReadAllRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_notice_proto_rawDescGZIP(), []int{10}
+	return file_orrery_v1_notice_proto_rawDescGZIP(), []int{9}
 }
 
 // NoticesReadAllResponse is the reply to a ReadAll. It has no fields.
@@ -756,7 +604,7 @@ type NoticesReadAllResponse struct {
 
 func (x *NoticesReadAllResponse) Reset() {
 	*x = NoticesReadAllResponse{}
-	mi := &file_orrery_v1_notice_proto_msgTypes[11]
+	mi := &file_orrery_v1_notice_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -768,7 +616,7 @@ func (x *NoticesReadAllResponse) String() string {
 func (*NoticesReadAllResponse) ProtoMessage() {}
 
 func (x *NoticesReadAllResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_notice_proto_msgTypes[11]
+	mi := &file_orrery_v1_notice_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -781,39 +629,27 @@ func (x *NoticesReadAllResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NoticesReadAllResponse.ProtoReflect.Descriptor instead.
 func (*NoticesReadAllResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_notice_proto_rawDescGZIP(), []int{11}
+	return file_orrery_v1_notice_proto_rawDescGZIP(), []int{10}
 }
 
 var File_orrery_v1_notice_proto protoreflect.FileDescriptor
 
 const file_orrery_v1_notice_proto_rawDesc = "" +
 	"\n" +
-	"\x16orrery/v1/notice.proto\x12\torrery.v1\"\xca\x02\n" +
+	"\x16orrery/v1/notice.proto\x12\torrery.v1\"\xa7\x01\n" +
 	"\tNoticeKey\x12\x12\n" +
 	"\x04pane\x18\x01 \x01(\tR\x04pane\x12\x18\n" +
-	"\asession\x18\x02 \x01(\tR\asession\x12\x12\n" +
-	"\x04epic\x18\x03 \x01(\tR\x04epic\x12\x14\n" +
+	"\asession\x18\x02 \x01(\tR\asession\x12\x14\n" +
 	"\x05alert\x18\x05 \x01(\tR\x05alert\x12\x12\n" +
-	"\x04host\x18\x06 \x01(\tR\x04host\x12\x16\n" +
-	"\x06design\x18\a \x01(\tR\x06design\x12\x1f\n" +
-	"\vdesign_epic\x18\b \x01(\tR\n" +
-	"designEpic\x12'\n" +
-	"\x0fdesign_contract\x18\t \x01(\tR\x0edesignContract\x12'\n" +
-	"\x0fdesign_question\x18\n" +
-	" \x01(\tR\x0edesignQuestion\x12\x1f\n" +
-	"\vdesign_step\x18\v \x01(\tR\n" +
-	"designStep\x12\x18\n" +
-	"\aaccount\x18\f \x01(\tR\aaccountJ\x04\b\x04\x10\x05R\x05limit\"3\n" +
-	"\vNoticeBlock\x12\x12\n" +
-	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x10\n" +
-	"\x03ref\x18\x02 \x01(\tR\x03ref\"\xbd\x01\n" +
+	"\x04host\x18\x06 \x01(\tR\x04host\x12\x18\n" +
+	"\aaccount\x18\f \x01(\tR\aaccountJ\x04\b\x03\x10\x04J\x04\b\x04\x10\x05J\x04\b\a\x10\bJ\x04\b\b\x10\tJ\x04\b\t\x10\n" +
+	"J\x04\b\n" +
+	"\x10\vJ\x04\b\v\x10\f\"\x81\x01\n" +
 	"\vInAppNotice\x12&\n" +
 	"\x03key\x18\x01 \x01(\v2\x14.orrery.v1.NoticeKeyR\x03key\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12\x14\n" +
 	"\x05title\x18\x03 \x01(\tR\x05title\x12\x12\n" +
-	"\x04body\x18\x04 \x01(\tR\x04body\x12,\n" +
-	"\x05block\x18\x05 \x01(\v2\x16.orrery.v1.NoticeBlockR\x05block\x12\x18\n" +
-	"\amessage\x18\x06 \x01(\x03R\amessage\"\x15\n" +
+	"\x04body\x18\x04 \x01(\tR\x04bodyJ\x04\b\x05\x10\x06J\x04\b\x06\x10\a\"\x15\n" +
 	"\x13NoticesWatchRequest\"~\n" +
 	"\x14NoticesWatchResponse\x12.\n" +
 	"\x05shown\x18\x01 \x01(\v2\x16.orrery.v1.InAppNoticeH\x00R\x05shown\x12,\n" +
@@ -821,16 +657,14 @@ const file_orrery_v1_notice_proto_rawDesc = "" +
 	"\x06change\"<\n" +
 	"\x12NoticesSeenRequest\x12&\n" +
 	"\x03key\x18\x01 \x01(\v2\x14.orrery.v1.NoticeKeyR\x03key\"\x15\n" +
-	"\x13NoticesSeenResponse\"\xe6\x01\n" +
+	"\x13NoticesSeenResponse\"\xaa\x01\n" +
 	"\fListedNotice\x12&\n" +
 	"\x03key\x18\x01 \x01(\v2\x14.orrery.v1.NoticeKeyR\x03key\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12\x14\n" +
 	"\x05title\x18\x03 \x01(\tR\x05title\x12\x12\n" +
-	"\x04body\x18\x04 \x01(\tR\x04body\x12,\n" +
-	"\x05block\x18\x05 \x01(\v2\x16.orrery.v1.NoticeBlockR\x05block\x12\x12\n" +
+	"\x04body\x18\x04 \x01(\tR\x04body\x12\x12\n" +
 	"\x04time\x18\x06 \x01(\x03R\x04time\x12\x12\n" +
-	"\x04read\x18\a \x01(\bR\x04read\x12\x18\n" +
-	"\amessage\x18\b \x01(\x03R\amessage\"\x14\n" +
+	"\x04read\x18\a \x01(\bR\x04readJ\x04\b\x05\x10\x06J\x04\b\b\x10\t\"\x14\n" +
 	"\x12NoticesListRequest\"H\n" +
 	"\x13NoticesListResponse\x121\n" +
 	"\anotices\x18\x01 \x03(\v2\x17.orrery.v1.ListedNoticeR\anotices\"\x17\n" +
@@ -856,43 +690,40 @@ func file_orrery_v1_notice_proto_rawDescGZIP() []byte {
 	return file_orrery_v1_notice_proto_rawDescData
 }
 
-var file_orrery_v1_notice_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
+var file_orrery_v1_notice_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_orrery_v1_notice_proto_goTypes = []any{
 	(*NoticeKey)(nil),              // 0: orrery.v1.NoticeKey
-	(*NoticeBlock)(nil),            // 1: orrery.v1.NoticeBlock
-	(*InAppNotice)(nil),            // 2: orrery.v1.InAppNotice
-	(*NoticesWatchRequest)(nil),    // 3: orrery.v1.NoticesWatchRequest
-	(*NoticesWatchResponse)(nil),   // 4: orrery.v1.NoticesWatchResponse
-	(*NoticesSeenRequest)(nil),     // 5: orrery.v1.NoticesSeenRequest
-	(*NoticesSeenResponse)(nil),    // 6: orrery.v1.NoticesSeenResponse
-	(*ListedNotice)(nil),           // 7: orrery.v1.ListedNotice
-	(*NoticesListRequest)(nil),     // 8: orrery.v1.NoticesListRequest
-	(*NoticesListResponse)(nil),    // 9: orrery.v1.NoticesListResponse
-	(*NoticesReadAllRequest)(nil),  // 10: orrery.v1.NoticesReadAllRequest
-	(*NoticesReadAllResponse)(nil), // 11: orrery.v1.NoticesReadAllResponse
+	(*InAppNotice)(nil),            // 1: orrery.v1.InAppNotice
+	(*NoticesWatchRequest)(nil),    // 2: orrery.v1.NoticesWatchRequest
+	(*NoticesWatchResponse)(nil),   // 3: orrery.v1.NoticesWatchResponse
+	(*NoticesSeenRequest)(nil),     // 4: orrery.v1.NoticesSeenRequest
+	(*NoticesSeenResponse)(nil),    // 5: orrery.v1.NoticesSeenResponse
+	(*ListedNotice)(nil),           // 6: orrery.v1.ListedNotice
+	(*NoticesListRequest)(nil),     // 7: orrery.v1.NoticesListRequest
+	(*NoticesListResponse)(nil),    // 8: orrery.v1.NoticesListResponse
+	(*NoticesReadAllRequest)(nil),  // 9: orrery.v1.NoticesReadAllRequest
+	(*NoticesReadAllResponse)(nil), // 10: orrery.v1.NoticesReadAllResponse
 }
 var file_orrery_v1_notice_proto_depIdxs = []int32{
 	0,  // 0: orrery.v1.InAppNotice.key:type_name -> orrery.v1.NoticeKey
-	1,  // 1: orrery.v1.InAppNotice.block:type_name -> orrery.v1.NoticeBlock
-	2,  // 2: orrery.v1.NoticesWatchResponse.shown:type_name -> orrery.v1.InAppNotice
-	0,  // 3: orrery.v1.NoticesWatchResponse.ended:type_name -> orrery.v1.NoticeKey
-	0,  // 4: orrery.v1.NoticesSeenRequest.key:type_name -> orrery.v1.NoticeKey
-	0,  // 5: orrery.v1.ListedNotice.key:type_name -> orrery.v1.NoticeKey
-	1,  // 6: orrery.v1.ListedNotice.block:type_name -> orrery.v1.NoticeBlock
-	7,  // 7: orrery.v1.NoticesListResponse.notices:type_name -> orrery.v1.ListedNotice
-	3,  // 8: orrery.v1.Notices.Watch:input_type -> orrery.v1.NoticesWatchRequest
-	5,  // 9: orrery.v1.Notices.Seen:input_type -> orrery.v1.NoticesSeenRequest
-	8,  // 10: orrery.v1.Notices.List:input_type -> orrery.v1.NoticesListRequest
-	10, // 11: orrery.v1.Notices.ReadAll:input_type -> orrery.v1.NoticesReadAllRequest
-	4,  // 12: orrery.v1.Notices.Watch:output_type -> orrery.v1.NoticesWatchResponse
-	6,  // 13: orrery.v1.Notices.Seen:output_type -> orrery.v1.NoticesSeenResponse
-	9,  // 14: orrery.v1.Notices.List:output_type -> orrery.v1.NoticesListResponse
-	11, // 15: orrery.v1.Notices.ReadAll:output_type -> orrery.v1.NoticesReadAllResponse
-	12, // [12:16] is the sub-list for method output_type
-	8,  // [8:12] is the sub-list for method input_type
-	8,  // [8:8] is the sub-list for extension type_name
-	8,  // [8:8] is the sub-list for extension extendee
-	0,  // [0:8] is the sub-list for field type_name
+	1,  // 1: orrery.v1.NoticesWatchResponse.shown:type_name -> orrery.v1.InAppNotice
+	0,  // 2: orrery.v1.NoticesWatchResponse.ended:type_name -> orrery.v1.NoticeKey
+	0,  // 3: orrery.v1.NoticesSeenRequest.key:type_name -> orrery.v1.NoticeKey
+	0,  // 4: orrery.v1.ListedNotice.key:type_name -> orrery.v1.NoticeKey
+	6,  // 5: orrery.v1.NoticesListResponse.notices:type_name -> orrery.v1.ListedNotice
+	2,  // 6: orrery.v1.Notices.Watch:input_type -> orrery.v1.NoticesWatchRequest
+	4,  // 7: orrery.v1.Notices.Seen:input_type -> orrery.v1.NoticesSeenRequest
+	7,  // 8: orrery.v1.Notices.List:input_type -> orrery.v1.NoticesListRequest
+	9,  // 9: orrery.v1.Notices.ReadAll:input_type -> orrery.v1.NoticesReadAllRequest
+	3,  // 10: orrery.v1.Notices.Watch:output_type -> orrery.v1.NoticesWatchResponse
+	5,  // 11: orrery.v1.Notices.Seen:output_type -> orrery.v1.NoticesSeenResponse
+	8,  // 12: orrery.v1.Notices.List:output_type -> orrery.v1.NoticesListResponse
+	10, // 13: orrery.v1.Notices.ReadAll:output_type -> orrery.v1.NoticesReadAllResponse
+	10, // [10:14] is the sub-list for method output_type
+	6,  // [6:10] is the sub-list for method input_type
+	6,  // [6:6] is the sub-list for extension type_name
+	6,  // [6:6] is the sub-list for extension extendee
+	0,  // [0:6] is the sub-list for field type_name
 }
 
 func init() { file_orrery_v1_notice_proto_init() }
@@ -900,7 +731,7 @@ func file_orrery_v1_notice_proto_init() {
 	if File_orrery_v1_notice_proto != nil {
 		return
 	}
-	file_orrery_v1_notice_proto_msgTypes[4].OneofWrappers = []any{
+	file_orrery_v1_notice_proto_msgTypes[3].OneofWrappers = []any{
 		(*NoticesWatchResponse_Shown)(nil),
 		(*NoticesWatchResponse_Ended)(nil),
 	}
@@ -910,7 +741,7 @@ func file_orrery_v1_notice_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orrery_v1_notice_proto_rawDesc), len(file_orrery_v1_notice_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   12,
+			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

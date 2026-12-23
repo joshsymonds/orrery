@@ -21,7 +21,7 @@ public interface UsageClientInterface {
 
   /**
    *  AccountUse returns, for each account a request ran on over the half-open span &#91;from, to), the directories its
-   *  requests ran in, with the number of sessions in each, and the epics they belonged to.
+   *  requests ran in, with the number of sessions in each.
    */
   public suspend fun accountUse(request: UsageAccountUseRequest, headers: Headers = emptyMap()): ResponseMessage<UsageAccountUseResponse>
 
@@ -30,18 +30,6 @@ public interface UsageClientInterface {
    *  requests' count, tokens and costs. A request whose directory is '' is one entry with the directory ''.
    */
   public suspend fun directoryTotals(request: UsageDirectoryTotalsRequest, headers: Headers = emptyMap()): ResponseMessage<UsageDirectoryTotalsResponse>
-
-  /**
-   *  EpicTotals returns, in one ledger read, the totals of each session of an epic: its step sessions, and its steerer
-   *  marked shared.
-   */
-  public suspend fun epicTotals(request: UsageEpicTotalsRequest, headers: Headers = emptyMap()): ResponseMessage<UsageEpicTotalsResponse>
-
-  /**
-   *  FieldTotals returns, in one call, what each piece of a project has cost: each conversation, each epic and each
-   *  design.
-   */
-  public suspend fun fieldTotals(request: UsageFieldTotalsRequest, headers: Headers = emptyMap()): ResponseMessage<UsageFieldTotalsResponse>
 
   /**
    *  ModelTotals returns, for each model, session kind and step role of the finalized requests that started in the

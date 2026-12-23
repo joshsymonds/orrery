@@ -27,11 +27,8 @@ public  final class PendingEvent extends
     end_ = "";
     status_ = "";
     brief_ = "";
-    epic_ = "";
-    title_ = "";
     waits_ = "";
   }
-  private int bitField0_;
   public static final int ID_FIELD_NUMBER = 1;
   private java.lang.String id_;
   /**
@@ -103,7 +100,7 @@ public  final class PendingEvent extends
   private java.lang.String kind_;
   /**
    * <pre>
-   * The event's kind: step_end, question, park, release, end, moved or action.
+   * The event's kind: step_end.
    * </pre>
    *
    * <code>string kind = 2 [json_name = "kind"];</code>
@@ -115,7 +112,7 @@ public  final class PendingEvent extends
   }
   /**
    * <pre>
-   * The event's kind: step_end, question, park, release, end, moved or action.
+   * The event's kind: step_end.
    * </pre>
    *
    * <code>string kind = 2 [json_name = "kind"];</code>
@@ -128,7 +125,7 @@ public  final class PendingEvent extends
   }
   /**
    * <pre>
-   * The event's kind: step_end, question, park, release, end, moved or action.
+   * The event's kind: step_end.
    * </pre>
    *
    * <code>string kind = 2 [json_name = "kind"];</code>
@@ -142,7 +139,7 @@ public  final class PendingEvent extends
   }
   /**
    * <pre>
-   * The event's kind: step_end, question, park, release, end, moved or action.
+   * The event's kind: step_end.
    * </pre>
    *
    * <code>string kind = 2 [json_name = "kind"];</code>
@@ -153,7 +150,7 @@ public  final class PendingEvent extends
   }
   /**
    * <pre>
-   * The event's kind: step_end, question, park, release, end, moved or action.
+   * The event's kind: step_end.
    * </pre>
    *
    * <code>string kind = 2 [json_name = "kind"];</code>
@@ -506,140 +503,6 @@ public  final class PendingEvent extends
 
   }
 
-  public static final int EPIC_FIELD_NUMBER = 9;
-  private java.lang.String epic_;
-  /**
-   * <pre>
-   * The epic that holds the step, for a step_end an epic holds, or the epic of an epic event.
-   * </pre>
-   *
-   * <code>string epic = 9 [json_name = "epic"];</code>
-   * @return The epic.
-   */
-  @java.lang.Override
-  public java.lang.String getEpic() {
-    return epic_;
-  }
-  /**
-   * <pre>
-   * The epic that holds the step, for a step_end an epic holds, or the epic of an epic event.
-   * </pre>
-   *
-   * <code>string epic = 9 [json_name = "epic"];</code>
-   * @return The bytes for epic.
-   */
-  @java.lang.Override
-  public com.google.protobuf.ByteString
-      getEpicBytes() {
-    return com.google.protobuf.ByteString.copyFromUtf8(epic_);
-  }
-  /**
-   * <pre>
-   * The epic that holds the step, for a step_end an epic holds, or the epic of an epic event.
-   * </pre>
-   *
-   * <code>string epic = 9 [json_name = "epic"];</code>
-   * @param value The epic to set.
-   */
-  private void setEpic(
-      java.lang.String value) {
-    java.util.Objects.requireNonNull(value);
-
-    epic_ = value;
-  }
-  /**
-   * <pre>
-   * The epic that holds the step, for a step_end an epic holds, or the epic of an epic event.
-   * </pre>
-   *
-   * <code>string epic = 9 [json_name = "epic"];</code>
-   */
-  private void clearEpic() {
-
-    epic_ = getDefaultInstance().getEpic();
-  }
-  /**
-   * <pre>
-   * The epic that holds the step, for a step_end an epic holds, or the epic of an epic event.
-   * </pre>
-   *
-   * <code>string epic = 9 [json_name = "epic"];</code>
-   * @param value The bytes for epic to set.
-   */
-  private void setEpicBytes(
-      com.google.protobuf.ByteString value) {
-    checkByteStringIsUtf8(value);
-    epic_ = value.toStringUtf8();
-
-  }
-
-  public static final int TITLE_FIELD_NUMBER = 10;
-  private java.lang.String title_;
-  /**
-   * <pre>
-   * The epic's title, for an epic event.
-   * </pre>
-   *
-   * <code>string title = 10 [json_name = "title"];</code>
-   * @return The title.
-   */
-  @java.lang.Override
-  public java.lang.String getTitle() {
-    return title_;
-  }
-  /**
-   * <pre>
-   * The epic's title, for an epic event.
-   * </pre>
-   *
-   * <code>string title = 10 [json_name = "title"];</code>
-   * @return The bytes for title.
-   */
-  @java.lang.Override
-  public com.google.protobuf.ByteString
-      getTitleBytes() {
-    return com.google.protobuf.ByteString.copyFromUtf8(title_);
-  }
-  /**
-   * <pre>
-   * The epic's title, for an epic event.
-   * </pre>
-   *
-   * <code>string title = 10 [json_name = "title"];</code>
-   * @param value The title to set.
-   */
-  private void setTitle(
-      java.lang.String value) {
-    java.util.Objects.requireNonNull(value);
-
-    title_ = value;
-  }
-  /**
-   * <pre>
-   * The epic's title, for an epic event.
-   * </pre>
-   *
-   * <code>string title = 10 [json_name = "title"];</code>
-   */
-  private void clearTitle() {
-
-    title_ = getDefaultInstance().getTitle();
-  }
-  /**
-   * <pre>
-   * The epic's title, for an epic event.
-   * </pre>
-   *
-   * <code>string title = 10 [json_name = "title"];</code>
-   * @param value The bytes for title to set.
-   */
-  private void setTitleBytes(
-      com.google.protobuf.ByteString value) {
-    checkByteStringIsUtf8(value);
-    title_ = value.toStringUtf8();
-
-  }
-
   public static final int WAITS_FIELD_NUMBER = 11;
   private java.lang.String waits_;
   /**
@@ -715,140 +578,6 @@ public  final class PendingEvent extends
     checkByteStringIsUtf8(value);
     waits_ = value.toStringUtf8();
 
-  }
-
-  public static final int STEP_FACTS_FIELD_NUMBER = 13;
-  private io.github.joshsymonds.orrery.gen.orrery.v1.StepFacts stepFacts_;
-  /**
-   * <pre>
-   * The facts of the step, for a step_end.
-   * </pre>
-   *
-   * <code>.orrery.v1.StepFacts step_facts = 13 [json_name = "stepFacts"];</code>
-   */
-  @java.lang.Override
-  public boolean hasStepFacts() {
-    return ((bitField0_ & 0x00000001) != 0);
-  }
-  /**
-   * <pre>
-   * The facts of the step, for a step_end.
-   * </pre>
-   *
-   * <code>.orrery.v1.StepFacts step_facts = 13 [json_name = "stepFacts"];</code>
-   */
-  @java.lang.Override
-  public io.github.joshsymonds.orrery.gen.orrery.v1.StepFacts getStepFacts() {
-    return stepFacts_ == null ? io.github.joshsymonds.orrery.gen.orrery.v1.StepFacts.getDefaultInstance() : stepFacts_;
-  }
-  /**
-   * <pre>
-   * The facts of the step, for a step_end.
-   * </pre>
-   *
-   * <code>.orrery.v1.StepFacts step_facts = 13 [json_name = "stepFacts"];</code>
-   */
-  private void setStepFacts(io.github.joshsymonds.orrery.gen.orrery.v1.StepFacts value) {
-    java.util.Objects.requireNonNull(value);
-    stepFacts_ = value;
-    bitField0_ |= 0x00000001;
-  }
-  /**
-   * <pre>
-   * The facts of the step, for a step_end.
-   * </pre>
-   *
-   * <code>.orrery.v1.StepFacts step_facts = 13 [json_name = "stepFacts"];</code>
-   */
-  @java.lang.SuppressWarnings("ReferenceEquality")
-  private void mergeStepFacts(io.github.joshsymonds.orrery.gen.orrery.v1.StepFacts value) {
-    java.util.Objects.requireNonNull(value);
-    if (stepFacts_ != null &&
-        stepFacts_ != io.github.joshsymonds.orrery.gen.orrery.v1.StepFacts.getDefaultInstance()) {
-      stepFacts_ =
-        io.github.joshsymonds.orrery.gen.orrery.v1.StepFacts.newBuilder(stepFacts_).mergeFrom(value).buildPartial();
-    } else {
-      stepFacts_ = value;
-    }
-    bitField0_ |= 0x00000001;
-  }
-  /**
-   * <pre>
-   * The facts of the step, for a step_end.
-   * </pre>
-   *
-   * <code>.orrery.v1.StepFacts step_facts = 13 [json_name = "stepFacts"];</code>
-   */
-  private void clearStepFacts() {
-    stepFacts_ = null;
-    bitField0_ = (bitField0_ & ~0x00000001);
-  }
-
-  public static final int DESIGN_FIELD_NUMBER = 14;
-  private io.github.joshsymonds.orrery.gen.orrery.v1.EngineDesign design_;
-  /**
-   * <pre>
-   * The stage record of the event, unset when the event carries none.
-   * </pre>
-   *
-   * <code>.orrery.v1.EngineDesign design = 14 [json_name = "design"];</code>
-   */
-  @java.lang.Override
-  public boolean hasDesign() {
-    return ((bitField0_ & 0x00000002) != 0);
-  }
-  /**
-   * <pre>
-   * The stage record of the event, unset when the event carries none.
-   * </pre>
-   *
-   * <code>.orrery.v1.EngineDesign design = 14 [json_name = "design"];</code>
-   */
-  @java.lang.Override
-  public io.github.joshsymonds.orrery.gen.orrery.v1.EngineDesign getDesign() {
-    return design_ == null ? io.github.joshsymonds.orrery.gen.orrery.v1.EngineDesign.getDefaultInstance() : design_;
-  }
-  /**
-   * <pre>
-   * The stage record of the event, unset when the event carries none.
-   * </pre>
-   *
-   * <code>.orrery.v1.EngineDesign design = 14 [json_name = "design"];</code>
-   */
-  private void setDesign(io.github.joshsymonds.orrery.gen.orrery.v1.EngineDesign value) {
-    java.util.Objects.requireNonNull(value);
-    design_ = value;
-    bitField0_ |= 0x00000002;
-  }
-  /**
-   * <pre>
-   * The stage record of the event, unset when the event carries none.
-   * </pre>
-   *
-   * <code>.orrery.v1.EngineDesign design = 14 [json_name = "design"];</code>
-   */
-  @java.lang.SuppressWarnings("ReferenceEquality")
-  private void mergeDesign(io.github.joshsymonds.orrery.gen.orrery.v1.EngineDesign value) {
-    java.util.Objects.requireNonNull(value);
-    if (design_ != null &&
-        design_ != io.github.joshsymonds.orrery.gen.orrery.v1.EngineDesign.getDefaultInstance()) {
-      design_ =
-        io.github.joshsymonds.orrery.gen.orrery.v1.EngineDesign.newBuilder(design_).mergeFrom(value).buildPartial();
-    } else {
-      design_ = value;
-    }
-    bitField0_ |= 0x00000002;
-  }
-  /**
-   * <pre>
-   * The stage record of the event, unset when the event carries none.
-   * </pre>
-   *
-   * <code>.orrery.v1.EngineDesign design = 14 [json_name = "design"];</code>
-   */
-  private void clearDesign() {
-    design_ = null;
-    bitField0_ = (bitField0_ & ~0x00000002);
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.PendingEvent parseFrom(
@@ -1024,7 +753,7 @@ public  final class PendingEvent extends
 
     /**
      * <pre>
-     * The event's kind: step_end, question, park, release, end, moved or action.
+     * The event's kind: step_end.
      * </pre>
      *
      * <code>string kind = 2 [json_name = "kind"];</code>
@@ -1036,7 +765,7 @@ public  final class PendingEvent extends
     }
     /**
      * <pre>
-     * The event's kind: step_end, question, park, release, end, moved or action.
+     * The event's kind: step_end.
      * </pre>
      *
      * <code>string kind = 2 [json_name = "kind"];</code>
@@ -1049,7 +778,7 @@ public  final class PendingEvent extends
     }
     /**
      * <pre>
-     * The event's kind: step_end, question, park, release, end, moved or action.
+     * The event's kind: step_end.
      * </pre>
      *
      * <code>string kind = 2 [json_name = "kind"];</code>
@@ -1064,7 +793,7 @@ public  final class PendingEvent extends
     }
     /**
      * <pre>
-     * The event's kind: step_end, question, park, release, end, moved or action.
+     * The event's kind: step_end.
      * </pre>
      *
      * <code>string kind = 2 [json_name = "kind"];</code>
@@ -1077,7 +806,7 @@ public  final class PendingEvent extends
     }
     /**
      * <pre>
-     * The event's kind: step_end, question, park, release, end, moved or action.
+     * The event's kind: step_end.
      * </pre>
      *
      * <code>string kind = 2 [json_name = "kind"];</code>
@@ -1443,144 +1172,6 @@ public  final class PendingEvent extends
 
     /**
      * <pre>
-     * The epic that holds the step, for a step_end an epic holds, or the epic of an epic event.
-     * </pre>
-     *
-     * <code>string epic = 9 [json_name = "epic"];</code>
-     * @return The epic.
-     */
-    @java.lang.Override
-    public java.lang.String getEpic() {
-      return instance.getEpic();
-    }
-    /**
-     * <pre>
-     * The epic that holds the step, for a step_end an epic holds, or the epic of an epic event.
-     * </pre>
-     *
-     * <code>string epic = 9 [json_name = "epic"];</code>
-     * @return The bytes for epic.
-     */
-    @java.lang.Override
-    public com.google.protobuf.ByteString
-        getEpicBytes() {
-      return instance.getEpicBytes();
-    }
-    /**
-     * <pre>
-     * The epic that holds the step, for a step_end an epic holds, or the epic of an epic event.
-     * </pre>
-     *
-     * <code>string epic = 9 [json_name = "epic"];</code>
-     * @param value The epic to set.
-     * @return This builder for chaining.
-     */
-    public Builder setEpic(
-        java.lang.String value) {
-      copyOnWrite();
-      instance.setEpic(value);
-      return this;
-    }
-    /**
-     * <pre>
-     * The epic that holds the step, for a step_end an epic holds, or the epic of an epic event.
-     * </pre>
-     *
-     * <code>string epic = 9 [json_name = "epic"];</code>
-     * @return This builder for chaining.
-     */
-    public Builder clearEpic() {
-      copyOnWrite();
-      instance.clearEpic();
-      return this;
-    }
-    /**
-     * <pre>
-     * The epic that holds the step, for a step_end an epic holds, or the epic of an epic event.
-     * </pre>
-     *
-     * <code>string epic = 9 [json_name = "epic"];</code>
-     * @param value The bytes for epic to set.
-     * @return This builder for chaining.
-     */
-    public Builder setEpicBytes(
-        com.google.protobuf.ByteString value) {
-      copyOnWrite();
-      instance.setEpicBytes(value);
-      return this;
-    }
-
-    /**
-     * <pre>
-     * The epic's title, for an epic event.
-     * </pre>
-     *
-     * <code>string title = 10 [json_name = "title"];</code>
-     * @return The title.
-     */
-    @java.lang.Override
-    public java.lang.String getTitle() {
-      return instance.getTitle();
-    }
-    /**
-     * <pre>
-     * The epic's title, for an epic event.
-     * </pre>
-     *
-     * <code>string title = 10 [json_name = "title"];</code>
-     * @return The bytes for title.
-     */
-    @java.lang.Override
-    public com.google.protobuf.ByteString
-        getTitleBytes() {
-      return instance.getTitleBytes();
-    }
-    /**
-     * <pre>
-     * The epic's title, for an epic event.
-     * </pre>
-     *
-     * <code>string title = 10 [json_name = "title"];</code>
-     * @param value The title to set.
-     * @return This builder for chaining.
-     */
-    public Builder setTitle(
-        java.lang.String value) {
-      copyOnWrite();
-      instance.setTitle(value);
-      return this;
-    }
-    /**
-     * <pre>
-     * The epic's title, for an epic event.
-     * </pre>
-     *
-     * <code>string title = 10 [json_name = "title"];</code>
-     * @return This builder for chaining.
-     */
-    public Builder clearTitle() {
-      copyOnWrite();
-      instance.clearTitle();
-      return this;
-    }
-    /**
-     * <pre>
-     * The epic's title, for an epic event.
-     * </pre>
-     *
-     * <code>string title = 10 [json_name = "title"];</code>
-     * @param value The bytes for title to set.
-     * @return This builder for chaining.
-     */
-    public Builder setTitleBytes(
-        com.google.protobuf.ByteString value) {
-      copyOnWrite();
-      instance.setTitleBytes(value);
-      return this;
-    }
-
-    /**
-     * <pre>
      * How the event waits, one of three values. speak when the owner's interrupt is newer than the owner's last prompt,
      * even while a request is open, or when the session is stopped. request when the session waits on an open request
      * and no speak applies. free otherwise.
@@ -1658,148 +1249,6 @@ public  final class PendingEvent extends
       return this;
     }
 
-    /**
-     * <pre>
-     * The facts of the step, for a step_end.
-     * </pre>
-     *
-     * <code>.orrery.v1.StepFacts step_facts = 13 [json_name = "stepFacts"];</code>
-     */
-    @java.lang.Override
-    public boolean hasStepFacts() {
-      return instance.hasStepFacts();
-    }
-    /**
-     * <pre>
-     * The facts of the step, for a step_end.
-     * </pre>
-     *
-     * <code>.orrery.v1.StepFacts step_facts = 13 [json_name = "stepFacts"];</code>
-     */
-    @java.lang.Override
-    public io.github.joshsymonds.orrery.gen.orrery.v1.StepFacts getStepFacts() {
-      return instance.getStepFacts();
-    }
-    /**
-     * <pre>
-     * The facts of the step, for a step_end.
-     * </pre>
-     *
-     * <code>.orrery.v1.StepFacts step_facts = 13 [json_name = "stepFacts"];</code>
-     */
-    public Builder setStepFacts(io.github.joshsymonds.orrery.gen.orrery.v1.StepFacts value) {
-      copyOnWrite();
-      instance.setStepFacts(value);
-      return this;
-      }
-    /**
-     * <pre>
-     * The facts of the step, for a step_end.
-     * </pre>
-     *
-     * <code>.orrery.v1.StepFacts step_facts = 13 [json_name = "stepFacts"];</code>
-     */
-    public Builder setStepFacts(
-        io.github.joshsymonds.orrery.gen.orrery.v1.StepFacts.Builder builderForValue) {
-      copyOnWrite();
-      instance.setStepFacts(builderForValue.build());
-      return this;
-    }
-    /**
-     * <pre>
-     * The facts of the step, for a step_end.
-     * </pre>
-     *
-     * <code>.orrery.v1.StepFacts step_facts = 13 [json_name = "stepFacts"];</code>
-     */
-    public Builder mergeStepFacts(io.github.joshsymonds.orrery.gen.orrery.v1.StepFacts value) {
-      copyOnWrite();
-      instance.mergeStepFacts(value);
-      return this;
-    }
-    /**
-     * <pre>
-     * The facts of the step, for a step_end.
-     * </pre>
-     *
-     * <code>.orrery.v1.StepFacts step_facts = 13 [json_name = "stepFacts"];</code>
-     */
-    public Builder clearStepFacts() {  copyOnWrite();
-      instance.clearStepFacts();
-      return this;
-    }
-
-    /**
-     * <pre>
-     * The stage record of the event, unset when the event carries none.
-     * </pre>
-     *
-     * <code>.orrery.v1.EngineDesign design = 14 [json_name = "design"];</code>
-     */
-    @java.lang.Override
-    public boolean hasDesign() {
-      return instance.hasDesign();
-    }
-    /**
-     * <pre>
-     * The stage record of the event, unset when the event carries none.
-     * </pre>
-     *
-     * <code>.orrery.v1.EngineDesign design = 14 [json_name = "design"];</code>
-     */
-    @java.lang.Override
-    public io.github.joshsymonds.orrery.gen.orrery.v1.EngineDesign getDesign() {
-      return instance.getDesign();
-    }
-    /**
-     * <pre>
-     * The stage record of the event, unset when the event carries none.
-     * </pre>
-     *
-     * <code>.orrery.v1.EngineDesign design = 14 [json_name = "design"];</code>
-     */
-    public Builder setDesign(io.github.joshsymonds.orrery.gen.orrery.v1.EngineDesign value) {
-      copyOnWrite();
-      instance.setDesign(value);
-      return this;
-      }
-    /**
-     * <pre>
-     * The stage record of the event, unset when the event carries none.
-     * </pre>
-     *
-     * <code>.orrery.v1.EngineDesign design = 14 [json_name = "design"];</code>
-     */
-    public Builder setDesign(
-        io.github.joshsymonds.orrery.gen.orrery.v1.EngineDesign.Builder builderForValue) {
-      copyOnWrite();
-      instance.setDesign(builderForValue.build());
-      return this;
-    }
-    /**
-     * <pre>
-     * The stage record of the event, unset when the event carries none.
-     * </pre>
-     *
-     * <code>.orrery.v1.EngineDesign design = 14 [json_name = "design"];</code>
-     */
-    public Builder mergeDesign(io.github.joshsymonds.orrery.gen.orrery.v1.EngineDesign value) {
-      copyOnWrite();
-      instance.mergeDesign(value);
-      return this;
-    }
-    /**
-     * <pre>
-     * The stage record of the event, unset when the event carries none.
-     * </pre>
-     *
-     * <code>.orrery.v1.EngineDesign design = 14 [json_name = "design"];</code>
-     */
-    public Builder clearDesign() {  copyOnWrite();
-      instance.clearDesign();
-      return this;
-    }
-
     // @@protoc_insertion_point(builder_scope:orrery.v1.PendingEvent)
   }
   @java.lang.Override
@@ -1816,7 +1265,6 @@ public  final class PendingEvent extends
       }
       case BUILD_MESSAGE_INFO: {
           java.lang.Object[] objects = new java.lang.Object[] {
-            "bitField0_",
             "id_",
             "kind_",
             "step_",
@@ -1824,16 +1272,11 @@ public  final class PendingEvent extends
             "end_",
             "status_",
             "brief_",
-            "epic_",
-            "title_",
             "waits_",
-            "stepFacts_",
-            "design_",
           };
           java.lang.String info =
-              "\u0000\f\u0000\u0001\u0001\u000e\f\u0000\u0000\u0000\u0001\u0208\u0002\u0208\u0003" +
-              "\u0208\u0004\u0208\u0005\u0208\u0006\u0208\b\u0208\t\u0208\n\u0208\u000b\u0208\r" +
-              "\u1009\u0000\u000e\u1009\u0001";
+              "\u0000\b\u0000\u0000\u0001\u000b\b\u0000\u0000\u0000\u0001\u0208\u0002\u0208\u0003" +
+              "\u0208\u0004\u0208\u0005\u0208\u0006\u0208\b\u0208\u000b\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

@@ -19,7 +19,6 @@ message ChangesWatchRequest {}
 // ChangesWatchResponse is one message of the change stream: the opened message first, then one message per change.
 message ChangesWatchResponse {
   reserved 4, 5;
-  reserved "epic_changes", "design_changes";
 
   // True only in the opened message, which is sent once the subscription is registered.
   bool opened = 1;

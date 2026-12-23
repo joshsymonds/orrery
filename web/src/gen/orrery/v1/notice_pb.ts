@@ -10,13 +10,11 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file orrery/v1/notice.proto.
  */
 export const file_orrery_v1_notice: GenFile = /*@__PURE__*/
-  fileDesc("ChZvcnJlcnkvdjEvbm90aWNlLnByb3RvEglvcnJlcnkudjEi3wEKCU5vdGljZUtleRIMCgRwYW5lGAEgASgJEg8KB3Nlc3Npb24YAiABKAkSDAoEZXBpYxgDIAEoCRINCgVhbGVydBgFIAEoCRIMCgRob3N0GAYgASgJEg4KBmRlc2lnbhgHIAEoCRITCgtkZXNpZ25fZXBpYxgIIAEoCRIXCg9kZXNpZ25fY29udHJhY3QYCSABKAkSFwoPZGVzaWduX3F1ZXN0aW9uGAogASgJEhMKC2Rlc2lnbl9zdGVwGAsgASgJEg8KB2FjY291bnQYDCABKAlKBAgEEAVSBWxpbWl0IigKC05vdGljZUJsb2NrEgwKBGtpbmQYASABKAkSCwoDcmVmGAIgASgJIpQBCgtJbkFwcE5vdGljZRIhCgNrZXkYASABKAsyFC5vcnJlcnkudjEuTm90aWNlS2V5Eg0KBXN0YXRlGAIgASgJEg0KBXRpdGxlGAMgASgJEgwKBGJvZHkYBCABKAkSJQoFYmxvY2sYBSABKAsyFi5vcnJlcnkudjEuTm90aWNlQmxvY2sSDwoHbWVzc2FnZRgGIAEoAyIVChNOb3RpY2VzV2F0Y2hSZXF1ZXN0InAKFE5vdGljZXNXYXRjaFJlc3BvbnNlEicKBXNob3duGAEgASgLMhYub3JyZXJ5LnYxLkluQXBwTm90aWNlSAASJQoFZW5kZWQYAiABKAsyFC5vcnJlcnkudjEuTm90aWNlS2V5SABCCAoGY2hhbmdlIjcKEk5vdGljZXNTZWVuUmVxdWVzdBIhCgNrZXkYASABKAsyFC5vcnJlcnkudjEuTm90aWNlS2V5IhUKE05vdGljZXNTZWVuUmVzcG9uc2UisQEKDExpc3RlZE5vdGljZRIhCgNrZXkYASABKAsyFC5vcnJlcnkudjEuTm90aWNlS2V5Eg0KBXN0YXRlGAIgASgJEg0KBXRpdGxlGAMgASgJEgwKBGJvZHkYBCABKAkSJQoFYmxvY2sYBSABKAsyFi5vcnJlcnkudjEuTm90aWNlQmxvY2sSDAoEdGltZRgGIAEoAxIMCgRyZWFkGAcgASgIEg8KB21lc3NhZ2UYCCABKAMiFAoSTm90aWNlc0xpc3RSZXF1ZXN0Ij8KE05vdGljZXNMaXN0UmVzcG9uc2USKAoHbm90aWNlcxgBIAMoCzIXLm9ycmVyeS52MS5MaXN0ZWROb3RpY2UiFwoVTm90aWNlc1JlYWRBbGxSZXF1ZXN0IhgKFk5vdGljZXNSZWFkQWxsUmVzcG9uc2UyswIKB05vdGljZXMSSgoFV2F0Y2gSHi5vcnJlcnkudjEuTm90aWNlc1dhdGNoUmVxdWVzdBofLm9ycmVyeS52MS5Ob3RpY2VzV2F0Y2hSZXNwb25zZTABEkUKBFNlZW4SHS5vcnJlcnkudjEuTm90aWNlc1NlZW5SZXF1ZXN0Gh4ub3JyZXJ5LnYxLk5vdGljZXNTZWVuUmVzcG9uc2USRQoETGlzdBIdLm9ycmVyeS52MS5Ob3RpY2VzTGlzdFJlcXVlc3QaHi5vcnJlcnkudjEuTm90aWNlc0xpc3RSZXNwb25zZRJOCgdSZWFkQWxsEiAub3JyZXJ5LnYxLk5vdGljZXNSZWFkQWxsUmVxdWVzdBohLm9ycmVyeS52MS5Ob3RpY2VzUmVhZEFsbFJlc3BvbnNlYgZwcm90bzM");
+  fileDesc("ChZvcnJlcnkvdjEvbm90aWNlLnByb3RvEglvcnJlcnkudjEiggEKCU5vdGljZUtleRIMCgRwYW5lGAEgASgJEg8KB3Nlc3Npb24YAiABKAkSDQoFYWxlcnQYBSABKAkSDAoEaG9zdBgGIAEoCRIPCgdhY2NvdW50GAwgASgJSgQIAxAESgQIBBAFSgQIBxAISgQICBAJSgQICRAKSgQIChALSgQICxAMImgKC0luQXBwTm90aWNlEiEKA2tleRgBIAEoCzIULm9ycmVyeS52MS5Ob3RpY2VLZXkSDQoFc3RhdGUYAiABKAkSDQoFdGl0bGUYAyABKAkSDAoEYm9keRgEIAEoCUoECAUQBkoECAYQByIVChNOb3RpY2VzV2F0Y2hSZXF1ZXN0InAKFE5vdGljZXNXYXRjaFJlc3BvbnNlEicKBXNob3duGAEgASgLMhYub3JyZXJ5LnYxLkluQXBwTm90aWNlSAASJQoFZW5kZWQYAiABKAsyFC5vcnJlcnkudjEuTm90aWNlS2V5SABCCAoGY2hhbmdlIjcKEk5vdGljZXNTZWVuUmVxdWVzdBIhCgNrZXkYASABKAsyFC5vcnJlcnkudjEuTm90aWNlS2V5IhUKE05vdGljZXNTZWVuUmVzcG9uc2UihQEKDExpc3RlZE5vdGljZRIhCgNrZXkYASABKAsyFC5vcnJlcnkudjEuTm90aWNlS2V5Eg0KBXN0YXRlGAIgASgJEg0KBXRpdGxlGAMgASgJEgwKBGJvZHkYBCABKAkSDAoEdGltZRgGIAEoAxIMCgRyZWFkGAcgASgISgQIBRAGSgQICBAJIhQKEk5vdGljZXNMaXN0UmVxdWVzdCI/ChNOb3RpY2VzTGlzdFJlc3BvbnNlEigKB25vdGljZXMYASADKAsyFy5vcnJlcnkudjEuTGlzdGVkTm90aWNlIhcKFU5vdGljZXNSZWFkQWxsUmVxdWVzdCIYChZOb3RpY2VzUmVhZEFsbFJlc3BvbnNlMrMCCgdOb3RpY2VzEkoKBVdhdGNoEh4ub3JyZXJ5LnYxLk5vdGljZXNXYXRjaFJlcXVlc3QaHy5vcnJlcnkudjEuTm90aWNlc1dhdGNoUmVzcG9uc2UwARJFCgRTZWVuEh0ub3JyZXJ5LnYxLk5vdGljZXNTZWVuUmVxdWVzdBoeLm9ycmVyeS52MS5Ob3RpY2VzU2VlblJlc3BvbnNlEkUKBExpc3QSHS5vcnJlcnkudjEuTm90aWNlc0xpc3RSZXF1ZXN0Gh4ub3JyZXJ5LnYxLk5vdGljZXNMaXN0UmVzcG9uc2USTgoHUmVhZEFsbBIgLm9ycmVyeS52MS5Ob3RpY2VzUmVhZEFsbFJlcXVlc3QaIS5vcnJlcnkudjEuTm90aWNlc1JlYWRBbGxSZXNwb25zZWIGcHJvdG8z");
 
 /**
- * NoticeKey names what a notice is about. Exactly one of pane, session, epic, alert and account is set, or design with
- * exactly one design part. host is set with pane and only with pane. A design notice's key sets design and exactly one
- * design part, and none of pane, session, epic, alert, account or host. Field 4 named a usage limit, a notice no
- * orreryd sends any more.
+ * NoticeKey names what a notice is about. Exactly one of pane, session, alert and account is set. host is set with
+ * pane and only with pane.
  *
  * @generated from message orrery.v1.NoticeKey
  */
@@ -36,13 +34,6 @@ export type NoticeKey = Message<"orrery.v1.NoticeKey"> & {
   session: string;
 
   /**
-   * The epic's id.
-   *
-   * @generated from field: string epic = 3;
-   */
-  epic: string;
-
-  /**
    * The alert's name.
    *
    * @generated from field: string alert = 5;
@@ -55,44 +46,6 @@ export type NoticeKey = Message<"orrery.v1.NoticeKey"> & {
    * @generated from field: string host = 6;
    */
   host: string;
-
-  /**
-   * The design's id, set with exactly one of design_epic, design_contract, design_question and design_step, which
-   * names the design part the notice is about. A design notice's key sets none of pane, session, epic, alert and
-   * host.
-   *
-   * @generated from field: string design = 7;
-   */
-  design: string;
-
-  /**
-   * The id of the design's epic, for a notice about an epic of the design. Set with design and no other design part.
-   *
-   * @generated from field: string design_epic = 8;
-   */
-  designEpic: string;
-
-  /**
-   * The id of the design's contract, for a notice about a contract of the design. Set with design and no other design
-   * part.
-   *
-   * @generated from field: string design_contract = 9;
-   */
-  designContract: string;
-
-  /**
-   * The question's id, Q<n>, for a notice about a question of the design. Set with design and no other design part.
-   *
-   * @generated from field: string design_question = 10;
-   */
-  designQuestion: string;
-
-  /**
-   * The id of the design's step, for a notice about a step of the design. Set with design and no other design part.
-   *
-   * @generated from field: string design_step = 11;
-   */
-  designStep: string;
 
   /**
    * The limit question's account, as <account id>@<reset>: the account's id, and the limit's reset in unix seconds, 0
@@ -109,34 +62,6 @@ export type NoticeKey = Message<"orrery.v1.NoticeKey"> & {
  */
 export const NoticeKeySchema: GenMessage<NoticeKey> = /*@__PURE__*/
   messageDesc(file_orrery_v1_notice, 0);
-
-/**
- * NoticeBlock names the block of an epic's page that a notice opens on.
- *
- * @generated from message orrery.v1.NoticeBlock
- */
-export type NoticeBlock = Message<"orrery.v1.NoticeBlock"> & {
-  /**
-   * The kind of block: question, release_step, contract or report.
-   *
-   * @generated from field: string kind = 1;
-   */
-  kind: string;
-
-  /**
-   * The question's id, Q<n>, for a question; the release step's position in decimal for a release_step.
-   *
-   * @generated from field: string ref = 2;
-   */
-  ref: string;
-};
-
-/**
- * Describes the message orrery.v1.NoticeBlock.
- * Use `create(NoticeBlockSchema)` to create a new message.
- */
-export const NoticeBlockSchema: GenMessage<NoticeBlock> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_notice, 1);
 
 /**
  * InAppNotice is one notice an open web page shows.
@@ -171,21 +96,6 @@ export type InAppNotice = Message<"orrery.v1.InAppNotice"> & {
    * @generated from field: string body = 4;
    */
   body: string;
-
-  /**
-   * The block of the epic's page the notice opens on; unset opens the epic view.
-   *
-   * @generated from field: orrery.v1.NoticeBlock block = 5;
-   */
-  block?: NoticeBlock | undefined;
-
-  /**
-   * The seq of the event in the design's working conversation that asks: a question's asked design record or a proposed
-   * contract's contract_propose call. It is 0 when none.
-   *
-   * @generated from field: int64 message = 6;
-   */
-  message: bigint;
 };
 
 /**
@@ -193,7 +103,7 @@ export type InAppNotice = Message<"orrery.v1.InAppNotice"> & {
  * Use `create(InAppNoticeSchema)` to create a new message.
  */
 export const InAppNoticeSchema: GenMessage<InAppNotice> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_notice, 2);
+  messageDesc(file_orrery_v1_notice, 1);
 
 /**
  * NoticesWatchRequest opens the in-app notice stream. It has no fields.
@@ -208,7 +118,7 @@ export type NoticesWatchRequest = Message<"orrery.v1.NoticesWatchRequest"> & {
  * Use `create(NoticesWatchRequestSchema)` to create a new message.
  */
 export const NoticesWatchRequestSchema: GenMessage<NoticesWatchRequest> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_notice, 3);
+  messageDesc(file_orrery_v1_notice, 2);
 
 /**
  * NoticesWatchResponse is one change to the in-app notices. Exactly one of shown and ended is set.
@@ -243,7 +153,7 @@ export type NoticesWatchResponse = Message<"orrery.v1.NoticesWatchResponse"> & {
  * Use `create(NoticesWatchResponseSchema)` to create a new message.
  */
 export const NoticesWatchResponseSchema: GenMessage<NoticesWatchResponse> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_notice, 4);
+  messageDesc(file_orrery_v1_notice, 3);
 
 /**
  * NoticesSeenRequest names the notice the owner opened.
@@ -264,7 +174,7 @@ export type NoticesSeenRequest = Message<"orrery.v1.NoticesSeenRequest"> & {
  * Use `create(NoticesSeenRequestSchema)` to create a new message.
  */
 export const NoticesSeenRequestSchema: GenMessage<NoticesSeenRequest> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_notice, 5);
+  messageDesc(file_orrery_v1_notice, 4);
 
 /**
  * NoticesSeenResponse is the reply to a Seen. It has no fields.
@@ -279,7 +189,7 @@ export type NoticesSeenResponse = Message<"orrery.v1.NoticesSeenResponse"> & {
  * Use `create(NoticesSeenResponseSchema)` to create a new message.
  */
 export const NoticesSeenResponseSchema: GenMessage<NoticesSeenResponse> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_notice, 6);
+  messageDesc(file_orrery_v1_notice, 5);
 
 /**
  * ListedNotice is one notice in the notice history: a notice orreryd showed at the desk or sent away with its desk text
@@ -317,13 +227,6 @@ export type ListedNotice = Message<"orrery.v1.ListedNotice"> & {
   body: string;
 
   /**
-   * The block of the epic's page the notice opens on; unset opens the epic view.
-   *
-   * @generated from field: orrery.v1.NoticeBlock block = 5;
-   */
-  block?: NoticeBlock | undefined;
-
-  /**
    * When the router delivered the notice, in unix seconds.
    *
    * @generated from field: int64 time = 6;
@@ -336,14 +239,6 @@ export type ListedNotice = Message<"orrery.v1.ListedNotice"> & {
    * @generated from field: bool read = 7;
    */
   read: boolean;
-
-  /**
-   * The seq of the event in the design's working conversation that asks: a question's asked design record or a proposed
-   * contract's contract_propose call. It is 0 when none.
-   *
-   * @generated from field: int64 message = 8;
-   */
-  message: bigint;
 };
 
 /**
@@ -351,7 +246,7 @@ export type ListedNotice = Message<"orrery.v1.ListedNotice"> & {
  * Use `create(ListedNoticeSchema)` to create a new message.
  */
 export const ListedNoticeSchema: GenMessage<ListedNotice> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_notice, 7);
+  messageDesc(file_orrery_v1_notice, 6);
 
 /**
  * NoticesListRequest asks for the notice history. It has no fields.
@@ -366,7 +261,7 @@ export type NoticesListRequest = Message<"orrery.v1.NoticesListRequest"> & {
  * Use `create(NoticesListRequestSchema)` to create a new message.
  */
 export const NoticesListRequestSchema: GenMessage<NoticesListRequest> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_notice, 8);
+  messageDesc(file_orrery_v1_notice, 7);
 
 /**
  * NoticesListResponse is the reply to a List: the notices in the history, newest first.
@@ -387,7 +282,7 @@ export type NoticesListResponse = Message<"orrery.v1.NoticesListResponse"> & {
  * Use `create(NoticesListResponseSchema)` to create a new message.
  */
 export const NoticesListResponseSchema: GenMessage<NoticesListResponse> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_notice, 9);
+  messageDesc(file_orrery_v1_notice, 8);
 
 /**
  * NoticesReadAllRequest asks that every notice in the notice history be marked read. It has no fields.
@@ -402,7 +297,7 @@ export type NoticesReadAllRequest = Message<"orrery.v1.NoticesReadAllRequest"> &
  * Use `create(NoticesReadAllRequestSchema)` to create a new message.
  */
 export const NoticesReadAllRequestSchema: GenMessage<NoticesReadAllRequest> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_notice, 10);
+  messageDesc(file_orrery_v1_notice, 9);
 
 /**
  * NoticesReadAllResponse is the reply to a ReadAll. It has no fields.
@@ -417,7 +312,7 @@ export type NoticesReadAllResponse = Message<"orrery.v1.NoticesReadAllResponse">
  * Use `create(NoticesReadAllResponseSchema)` to create a new message.
  */
 export const NoticesReadAllResponseSchema: GenMessage<NoticesReadAllResponse> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_notice, 11);
+  messageDesc(file_orrery_v1_notice, 10);
 
 /**
  * Notices streams the notices open web pages show in-app, takes the page's word that the owner opened one, lists the
@@ -442,8 +337,8 @@ export const Notices: GenService<{
   },
   /**
    * Seen records that the owner opened the notice under key, as seen at orreryd's own clock. A key that is not valid is
-   * invalid_argument: a valid key sets exactly one of pane, session, epic, alert and account, or design with exactly
-   * one design part. With no orreryd to forward to, Seen is unavailable.
+   * invalid_argument: a valid key sets exactly one of pane, session, alert and account. With no orreryd to
+   * forward to, Seen is unavailable.
    *
    * @generated from rpc orrery.v1.Notices.Seen
    */

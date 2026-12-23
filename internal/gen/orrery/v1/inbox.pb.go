@@ -289,7 +289,7 @@ type Alert struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The alert's id.
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	// The pane, session, epic or design the alert is keyed by, as a notice is keyed.
+	// The pane, session, alert or account the alert is keyed by, as a notice is keyed.
 	Key string `protobuf:"bytes,2,opt,name=key,proto3" json:"key,omitempty"`
 	// The state the alert's notice reports, such as waiting, done or limited.
 	State string `protobuf:"bytes,3,opt,name=state,proto3" json:"state,omitempty"`
@@ -297,18 +297,12 @@ type Alert struct {
 	Title string `protobuf:"bytes,4,opt,name=title,proto3" json:"title,omitempty"`
 	// The alert's body.
 	Body string `protobuf:"bytes,5,opt,name=body,proto3" json:"body,omitempty"`
-	// The block of the epic's page the alert opens on, as the notice names it, or empty for the epic view.
-	Block string `protobuf:"bytes,6,opt,name=block,proto3" json:"block,omitempty"`
-	// The seq of the event in the notice's conversation that asks, as notice_history.message holds it, or 0 when none.
-	Message int64 `protobuf:"varint,7,opt,name=message,proto3" json:"message,omitempty"`
 	// The unix seconds the alert was raised.
 	Time int64 `protobuf:"varint,8,opt,name=time,proto3" json:"time,omitempty"`
 	// Whether the alert is quiet: a device shows a quiet alert without alerting the owner.
 	Quiet bool `protobuf:"varint,9,opt,name=quiet,proto3" json:"quiet,omitempty"`
 	// The unix seconds the owner first saw the alert, or 0 when the owner has not seen it.
-	Seen int64 `protobuf:"varint,10,opt,name=seen,proto3" json:"seen,omitempty"`
-	// The key of the need the alert was raised for, or empty when the alert was not raised for a need.
-	NeedKey       string `protobuf:"bytes,11,opt,name=need_key,json=needKey,proto3" json:"need_key,omitempty"`
+	Seen          int64 `protobuf:"varint,10,opt,name=seen,proto3" json:"seen,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -378,20 +372,6 @@ func (x *Alert) GetBody() string {
 	return ""
 }
 
-func (x *Alert) GetBlock() string {
-	if x != nil {
-		return x.Block
-	}
-	return ""
-}
-
-func (x *Alert) GetMessage() int64 {
-	if x != nil {
-		return x.Message
-	}
-	return 0
-}
-
 func (x *Alert) GetTime() int64 {
 	if x != nil {
 		return x.Time
@@ -411,13 +391,6 @@ func (x *Alert) GetSeen() int64 {
 		return x.Seen
 	}
 	return 0
-}
-
-func (x *Alert) GetNeedKey() string {
-	if x != nil {
-		return x.NeedKey
-	}
-	return ""
 }
 
 // AlertCleared records that an alert is no longer open.
@@ -565,10 +538,6 @@ type ClientMessage struct {
 	//	*ClientMessage_Answer
 	//	*ClientMessage_SendText
 	//	*ClientMessage_SendKeys
-	//	*ClientMessage_EpicAnswer
-	//	*ClientMessage_DesignAnswer
-	//	*ClientMessage_DesignSay
-	//	*ClientMessage_ContractAnswer
 	Body          isClientMessage_Body `protobuf_oneof:"body"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -668,42 +637,6 @@ func (x *ClientMessage) GetSendKeys() *SendKeysRequest {
 	return nil
 }
 
-func (x *ClientMessage) GetEpicAnswer() *EpicsAnswerRequest {
-	if x != nil {
-		if x, ok := x.Body.(*ClientMessage_EpicAnswer); ok {
-			return x.EpicAnswer
-		}
-	}
-	return nil
-}
-
-func (x *ClientMessage) GetDesignAnswer() *DesignsAnswerRequest {
-	if x != nil {
-		if x, ok := x.Body.(*ClientMessage_DesignAnswer); ok {
-			return x.DesignAnswer
-		}
-	}
-	return nil
-}
-
-func (x *ClientMessage) GetDesignSay() *DesignsSayRequest {
-	if x != nil {
-		if x, ok := x.Body.(*ClientMessage_DesignSay); ok {
-			return x.DesignSay
-		}
-	}
-	return nil
-}
-
-func (x *ClientMessage) GetContractAnswer() *ContractsAnswerRequest {
-	if x != nil {
-		if x, ok := x.Body.(*ClientMessage_ContractAnswer); ok {
-			return x.ContractAnswer
-		}
-	}
-	return nil
-}
-
 type isClientMessage_Body interface {
 	isClientMessage_Body()
 }
@@ -728,26 +661,6 @@ type ClientMessage_SendKeys struct {
 	SendKeys *SendKeysRequest `protobuf:"bytes,7,opt,name=send_keys,json=sendKeys,proto3,oneof"`
 }
 
-type ClientMessage_EpicAnswer struct {
-	// An epic answer, as the Epics service's Answer takes it.
-	EpicAnswer *EpicsAnswerRequest `protobuf:"bytes,8,opt,name=epic_answer,json=epicAnswer,proto3,oneof"`
-}
-
-type ClientMessage_DesignAnswer struct {
-	// A design answer, as the Designs service's Answer takes it.
-	DesignAnswer *DesignsAnswerRequest `protobuf:"bytes,9,opt,name=design_answer,json=designAnswer,proto3,oneof"`
-}
-
-type ClientMessage_DesignSay struct {
-	// A design say, as the Designs service's Say takes it.
-	DesignSay *DesignsSayRequest `protobuf:"bytes,10,opt,name=design_say,json=designSay,proto3,oneof"`
-}
-
-type ClientMessage_ContractAnswer struct {
-	// A contract answer, as the Contracts service's Answer takes it.
-	ContractAnswer *ContractsAnswerRequest `protobuf:"bytes,11,opt,name=contract_answer,json=contractAnswer,proto3,oneof"`
-}
-
 func (*ClientMessage_Say) isClientMessage_Body() {}
 
 func (*ClientMessage_Answer) isClientMessage_Body() {}
@@ -755,14 +668,6 @@ func (*ClientMessage_Answer) isClientMessage_Body() {}
 func (*ClientMessage_SendText) isClientMessage_Body() {}
 
 func (*ClientMessage_SendKeys) isClientMessage_Body() {}
-
-func (*ClientMessage_EpicAnswer) isClientMessage_Body() {}
-
-func (*ClientMessage_DesignAnswer) isClientMessage_Body() {}
-
-func (*ClientMessage_DesignSay) isClientMessage_Body() {}
-
-func (*ClientMessage_ContractAnswer) isClientMessage_Body() {}
 
 // MessageReceipt is how far a client message has got, reported to the device that sent it.
 type MessageReceipt struct {
@@ -1514,7 +1419,7 @@ var File_orrery_v1_inbox_proto protoreflect.FileDescriptor
 
 const file_orrery_v1_inbox_proto_rawDesc = "" +
 	"\n" +
-	"\x15orrery/v1/inbox.proto\x12\torrery.v1\x1a\x19orrery/v1/contracts.proto\x1a\x17orrery/v1/designs.proto\x1a\x15orrery/v1/epics.proto\x1a\x16orrery/v1/orrery.proto\"\xb6\x01\n" +
+	"\x15orrery/v1/inbox.proto\x12\torrery.v1\x1a\x16orrery/v1/orrery.proto\"\xb6\x01\n" +
 	"\x06Device\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04user\x18\x02 \x01(\tR\x04user\x12)\n" +
@@ -1522,20 +1427,17 @@ const file_orrery_v1_inbox_proto_rawDesc = "" +
 	"\x04name\x18\x04 \x01(\tR\x04name\x12\x18\n" +
 	"\acreated\x18\x05 \x01(\x03R\acreated\x12\x1b\n" +
 	"\tlast_seen\x18\x06 \x01(\x03R\blastSeen\x12\x12\n" +
-	"\x04push\x18\a \x01(\tR\x04push\"\xf2\x01\n" +
+	"\x04push\x18\a \x01(\tR\x04push\"\xb9\x01\n" +
 	"\x05Alert\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
 	"\x03key\x18\x02 \x01(\tR\x03key\x12\x14\n" +
 	"\x05state\x18\x03 \x01(\tR\x05state\x12\x14\n" +
 	"\x05title\x18\x04 \x01(\tR\x05title\x12\x12\n" +
-	"\x04body\x18\x05 \x01(\tR\x04body\x12\x14\n" +
-	"\x05block\x18\x06 \x01(\tR\x05block\x12\x18\n" +
-	"\amessage\x18\a \x01(\x03R\amessage\x12\x12\n" +
+	"\x04body\x18\x05 \x01(\tR\x04body\x12\x12\n" +
 	"\x04time\x18\b \x01(\x03R\x04time\x12\x14\n" +
 	"\x05quiet\x18\t \x01(\bR\x05quiet\x12\x12\n" +
 	"\x04seen\x18\n" +
-	" \x01(\x03R\x04seen\x12\x19\n" +
-	"\bneed_key\x18\v \x01(\tR\aneedKey\"J\n" +
+	" \x01(\x03R\x04seenJ\x04\b\x06\x10\aJ\x04\b\a\x10\bJ\x04\b\v\x10\f\"J\n" +
 	"\fAlertCleared\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\x12\x12\n" +
@@ -1543,7 +1445,7 @@ const file_orrery_v1_inbox_proto_rawDesc = "" +
 	"\bAlertAck\x12\x19\n" +
 	"\balert_id\x18\x01 \x01(\tR\aalertId\x12.\n" +
 	"\x05state\x18\x02 \x01(\x0e2\x18.orrery.v1.AlertAckStateR\x05state\x12\x12\n" +
-	"\x04time\x18\x03 \x01(\x03R\x04time\"\xce\x04\n" +
+	"\x04time\x18\x03 \x01(\x03R\x04time\"\xcf\x02\n" +
 	"\rClientMessage\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -1552,15 +1454,10 @@ const file_orrery_v1_inbox_proto_rawDesc = "" +
 	"\x03say\x18\x04 \x01(\v2\x15.orrery.v1.SayRequestH\x00R\x03say\x122\n" +
 	"\x06answer\x18\x05 \x01(\v2\x18.orrery.v1.AnswerRequestH\x00R\x06answer\x129\n" +
 	"\tsend_text\x18\x06 \x01(\v2\x1a.orrery.v1.SendTextRequestH\x00R\bsendText\x129\n" +
-	"\tsend_keys\x18\a \x01(\v2\x1a.orrery.v1.SendKeysRequestH\x00R\bsendKeys\x12@\n" +
-	"\vepic_answer\x18\b \x01(\v2\x1d.orrery.v1.EpicsAnswerRequestH\x00R\n" +
-	"epicAnswer\x12F\n" +
-	"\rdesign_answer\x18\t \x01(\v2\x1f.orrery.v1.DesignsAnswerRequestH\x00R\fdesignAnswer\x12=\n" +
-	"\n" +
-	"design_say\x18\n" +
-	" \x01(\v2\x1c.orrery.v1.DesignsSayRequestH\x00R\tdesignSay\x12L\n" +
-	"\x0fcontract_answer\x18\v \x01(\v2!.orrery.v1.ContractsAnswerRequestH\x00R\x0econtractAnswerB\x06\n" +
-	"\x04body\"\xa3\x01\n" +
+	"\tsend_keys\x18\a \x01(\v2\x1a.orrery.v1.SendKeysRequestH\x00R\bsendKeysB\x06\n" +
+	"\x04bodyJ\x04\b\b\x10\tJ\x04\b\t\x10\n" +
+	"J\x04\b\n" +
+	"\x10\vJ\x04\b\v\x10\f\"\xa3\x01\n" +
 	"\x0eMessageReceipt\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12-\n" +
 	"\x05state\x18\x02 \x01(\x0e2\x17.orrery.v1.ReceiptStateR\x05state\x12\x0e\n" +
@@ -1668,10 +1565,6 @@ var file_orrery_v1_inbox_proto_goTypes = []any{
 	(*AnswerRequest)(nil),           // 21: orrery.v1.AnswerRequest
 	(*SendTextRequest)(nil),         // 22: orrery.v1.SendTextRequest
 	(*SendKeysRequest)(nil),         // 23: orrery.v1.SendKeysRequest
-	(*EpicsAnswerRequest)(nil),      // 24: orrery.v1.EpicsAnswerRequest
-	(*DesignsAnswerRequest)(nil),    // 25: orrery.v1.DesignsAnswerRequest
-	(*DesignsSayRequest)(nil),       // 26: orrery.v1.DesignsSayRequest
-	(*ContractsAnswerRequest)(nil),  // 27: orrery.v1.ContractsAnswerRequest
 }
 var file_orrery_v1_inbox_proto_depIdxs = []int32{
 	0,  // 0: orrery.v1.Device.kind:type_name -> orrery.v1.DeviceKind
@@ -1680,36 +1573,32 @@ var file_orrery_v1_inbox_proto_depIdxs = []int32{
 	21, // 3: orrery.v1.ClientMessage.answer:type_name -> orrery.v1.AnswerRequest
 	22, // 4: orrery.v1.ClientMessage.send_text:type_name -> orrery.v1.SendTextRequest
 	23, // 5: orrery.v1.ClientMessage.send_keys:type_name -> orrery.v1.SendKeysRequest
-	24, // 6: orrery.v1.ClientMessage.epic_answer:type_name -> orrery.v1.EpicsAnswerRequest
-	25, // 7: orrery.v1.ClientMessage.design_answer:type_name -> orrery.v1.DesignsAnswerRequest
-	26, // 8: orrery.v1.ClientMessage.design_say:type_name -> orrery.v1.DesignsSayRequest
-	27, // 9: orrery.v1.ClientMessage.contract_answer:type_name -> orrery.v1.ContractsAnswerRequest
-	2,  // 10: orrery.v1.MessageReceipt.state:type_name -> orrery.v1.ReceiptState
-	4,  // 11: orrery.v1.InboxTakeResponse.alert:type_name -> orrery.v1.Alert
-	5,  // 12: orrery.v1.InboxTakeResponse.cleared:type_name -> orrery.v1.AlertCleared
-	8,  // 13: orrery.v1.InboxTakeResponse.receipt:type_name -> orrery.v1.MessageReceipt
-	6,  // 14: orrery.v1.InboxAckRequest.alerts:type_name -> orrery.v1.AlertAck
-	9,  // 15: orrery.v1.InboxAckRequest.conversations:type_name -> orrery.v1.ConversationAck
-	7,  // 16: orrery.v1.InboxSendRequest.message:type_name -> orrery.v1.ClientMessage
-	8,  // 17: orrery.v1.InboxSendResponse.receipt:type_name -> orrery.v1.MessageReceipt
-	4,  // 18: orrery.v1.InboxListResponse.alerts:type_name -> orrery.v1.Alert
-	0,  // 19: orrery.v1.DevicesRegisterRequest.kind:type_name -> orrery.v1.DeviceKind
-	3,  // 20: orrery.v1.DevicesRegisterResponse.device:type_name -> orrery.v1.Device
-	18, // 21: orrery.v1.Devices.Register:input_type -> orrery.v1.DevicesRegisterRequest
-	10, // 22: orrery.v1.Inbox.Take:input_type -> orrery.v1.InboxTakeRequest
-	12, // 23: orrery.v1.Inbox.Ack:input_type -> orrery.v1.InboxAckRequest
-	14, // 24: orrery.v1.Inbox.Send:input_type -> orrery.v1.InboxSendRequest
-	16, // 25: orrery.v1.Inbox.List:input_type -> orrery.v1.InboxListRequest
-	19, // 26: orrery.v1.Devices.Register:output_type -> orrery.v1.DevicesRegisterResponse
-	11, // 27: orrery.v1.Inbox.Take:output_type -> orrery.v1.InboxTakeResponse
-	13, // 28: orrery.v1.Inbox.Ack:output_type -> orrery.v1.InboxAckResponse
-	15, // 29: orrery.v1.Inbox.Send:output_type -> orrery.v1.InboxSendResponse
-	17, // 30: orrery.v1.Inbox.List:output_type -> orrery.v1.InboxListResponse
-	26, // [26:31] is the sub-list for method output_type
-	21, // [21:26] is the sub-list for method input_type
-	21, // [21:21] is the sub-list for extension type_name
-	21, // [21:21] is the sub-list for extension extendee
-	0,  // [0:21] is the sub-list for field type_name
+	2,  // 6: orrery.v1.MessageReceipt.state:type_name -> orrery.v1.ReceiptState
+	4,  // 7: orrery.v1.InboxTakeResponse.alert:type_name -> orrery.v1.Alert
+	5,  // 8: orrery.v1.InboxTakeResponse.cleared:type_name -> orrery.v1.AlertCleared
+	8,  // 9: orrery.v1.InboxTakeResponse.receipt:type_name -> orrery.v1.MessageReceipt
+	6,  // 10: orrery.v1.InboxAckRequest.alerts:type_name -> orrery.v1.AlertAck
+	9,  // 11: orrery.v1.InboxAckRequest.conversations:type_name -> orrery.v1.ConversationAck
+	7,  // 12: orrery.v1.InboxSendRequest.message:type_name -> orrery.v1.ClientMessage
+	8,  // 13: orrery.v1.InboxSendResponse.receipt:type_name -> orrery.v1.MessageReceipt
+	4,  // 14: orrery.v1.InboxListResponse.alerts:type_name -> orrery.v1.Alert
+	0,  // 15: orrery.v1.DevicesRegisterRequest.kind:type_name -> orrery.v1.DeviceKind
+	3,  // 16: orrery.v1.DevicesRegisterResponse.device:type_name -> orrery.v1.Device
+	18, // 17: orrery.v1.Devices.Register:input_type -> orrery.v1.DevicesRegisterRequest
+	10, // 18: orrery.v1.Inbox.Take:input_type -> orrery.v1.InboxTakeRequest
+	12, // 19: orrery.v1.Inbox.Ack:input_type -> orrery.v1.InboxAckRequest
+	14, // 20: orrery.v1.Inbox.Send:input_type -> orrery.v1.InboxSendRequest
+	16, // 21: orrery.v1.Inbox.List:input_type -> orrery.v1.InboxListRequest
+	19, // 22: orrery.v1.Devices.Register:output_type -> orrery.v1.DevicesRegisterResponse
+	11, // 23: orrery.v1.Inbox.Take:output_type -> orrery.v1.InboxTakeResponse
+	13, // 24: orrery.v1.Inbox.Ack:output_type -> orrery.v1.InboxAckResponse
+	15, // 25: orrery.v1.Inbox.Send:output_type -> orrery.v1.InboxSendResponse
+	17, // 26: orrery.v1.Inbox.List:output_type -> orrery.v1.InboxListResponse
+	22, // [22:27] is the sub-list for method output_type
+	17, // [17:22] is the sub-list for method input_type
+	17, // [17:17] is the sub-list for extension type_name
+	17, // [17:17] is the sub-list for extension extendee
+	0,  // [0:17] is the sub-list for field type_name
 }
 
 func init() { file_orrery_v1_inbox_proto_init() }
@@ -1717,19 +1606,12 @@ func file_orrery_v1_inbox_proto_init() {
 	if File_orrery_v1_inbox_proto != nil {
 		return
 	}
-	file_orrery_v1_contracts_proto_init()
-	file_orrery_v1_designs_proto_init()
-	file_orrery_v1_epics_proto_init()
 	file_orrery_v1_orrery_proto_init()
 	file_orrery_v1_inbox_proto_msgTypes[4].OneofWrappers = []any{
 		(*ClientMessage_Say)(nil),
 		(*ClientMessage_Answer)(nil),
 		(*ClientMessage_SendText)(nil),
 		(*ClientMessage_SendKeys)(nil),
-		(*ClientMessage_EpicAnswer)(nil),
-		(*ClientMessage_DesignAnswer)(nil),
-		(*ClientMessage_DesignSay)(nil),
-		(*ClientMessage_ContractAnswer)(nil),
 	}
 	file_orrery_v1_inbox_proto_msgTypes[8].OneofWrappers = []any{
 		(*InboxTakeResponse_Alert)(nil),

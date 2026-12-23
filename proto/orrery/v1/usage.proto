@@ -272,7 +272,6 @@ message UsageAccountUseRequest {
 // UsageAccountUse is what one account's requests did over the span: the directories they ran in.
 message UsageAccountUse {
   reserved 3;
-  reserved "epics";
 
   // The account the requests ran on; empty for the requests that ran on none.
   string account = 1;

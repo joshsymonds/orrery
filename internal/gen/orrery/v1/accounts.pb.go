@@ -2894,7 +2894,7 @@ const file_orrery_v1_accounts_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a9\n" +
 	"\vModelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x81\x02\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xf8\x01\n" +
 	"\fRouteContext\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
 	"\fdefault_seat\x18\x02 \x01(\tR\vdefaultSeat\x12;\n" +
@@ -2902,7 +2902,7 @@ const file_orrery_v1_accounts_proto_rawDesc = "" +
 	"\tsubagents\x18\x04 \x01(\v2\x19.orrery.v1.RouteSubagentsR\tsubagents\x1a9\n" +
 	"\vModelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01J\x04\b\x05\x10\x06R\aaccount\"\x99\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01J\x04\b\x05\x10\x06\"\x99\x01\n" +
 	"\rRouteRegistry\x12'\n" +
 	"\x0fdefault_context\x18\x01 \x01(\tR\x0edefaultContext\x12*\n" +
 	"\x05seats\x18\x02 \x03(\v2\x14.orrery.v1.RouteSeatR\x05seats\x123\n" +

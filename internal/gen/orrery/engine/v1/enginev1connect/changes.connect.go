@@ -42,9 +42,8 @@ type ChangesClient interface {
 	// Watch streams the changes to sessions. The first message has opened set and nothing else, and is sent once the
 	// subscription is registered, so a subscriber that reads its sources after receiving it misses nothing. Each later
 	// message names the sessions whose events, unfinished text or owed state changed since the last message the
-	// subscriber took (owed state being caller events, put-off marks, prompt states, called steps and created epics),
-	// with the newest event seq among them, or 0 when no event was appended. Each later message also carries the epics
-	// and the designs whose field events changed, as epic_changes and design_changes. Nothing sends those yet.
+	// subscriber took (owed state being caller events, put-off marks, prompt states and called steps), with the
+	// newest event seq among them, or 0 when no event was appended.
 	Watch(context.Context, *connect.Request[v1.ChangesWatchRequest]) (*connect.ServerStreamForClient[v1.ChangesWatchResponse], error)
 }
 
@@ -83,9 +82,8 @@ type ChangesHandler interface {
 	// Watch streams the changes to sessions. The first message has opened set and nothing else, and is sent once the
 	// subscription is registered, so a subscriber that reads its sources after receiving it misses nothing. Each later
 	// message names the sessions whose events, unfinished text or owed state changed since the last message the
-	// subscriber took (owed state being caller events, put-off marks, prompt states, called steps and created epics),
-	// with the newest event seq among them, or 0 when no event was appended. Each later message also carries the epics
-	// and the designs whose field events changed, as epic_changes and design_changes. Nothing sends those yet.
+	// subscriber took (owed state being caller events, put-off marks, prompt states and called steps), with the
+	// newest event seq among them, or 0 when no event was appended.
 	Watch(context.Context, *connect.Request[v1.ChangesWatchRequest], *connect.ServerStream[v1.ChangesWatchResponse]) error
 }
 

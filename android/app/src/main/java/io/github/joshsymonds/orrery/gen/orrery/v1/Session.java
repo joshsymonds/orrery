@@ -7,7 +7,7 @@ package io.github.joshsymonds.orrery.gen.orrery.v1;
 
 /**
  * <pre>
- * Session is one tracked pane. It mirrors one row of the sessions table in docs/contract.md.
+ * Session is one tracked pane. It mirrors one row of the sessions table.
  * </pre>
  *
  * Protobuf type {@code orrery.v1.Session}
@@ -949,8 +949,7 @@ public  final class Session extends
   /**
    * <pre>
    * true once the conversation's turn is judged closed by a closure verdict for its current change time, or (headless)
-   * it stopped. It is false while the conversation steers a live epic or a proposed contract, and false while the owner
-   * has unarchived it since its last change.
+   * it stopped. It is false while the owner has unarchived it since its last change.
    * </pre>
    *
    * <code>bool ended = 15 [json_name = "ended"];</code>
@@ -963,8 +962,7 @@ public  final class Session extends
   /**
    * <pre>
    * true once the conversation's turn is judged closed by a closure verdict for its current change time, or (headless)
-   * it stopped. It is false while the conversation steers a live epic or a proposed contract, and false while the owner
-   * has unarchived it since its last change.
+   * it stopped. It is false while the owner has unarchived it since its last change.
    * </pre>
    *
    * <code>bool ended = 15 [json_name = "ended"];</code>
@@ -977,8 +975,7 @@ public  final class Session extends
   /**
    * <pre>
    * true once the conversation's turn is judged closed by a closure verdict for its current change time, or (headless)
-   * it stopped. It is false while the conversation steers a live epic or a proposed contract, and false while the owner
-   * has unarchived it since its last change.
+   * it stopped. It is false while the owner has unarchived it since its last change.
    * </pre>
    *
    * <code>bool ended = 15 [json_name = "ended"];</code>
@@ -1291,7 +1288,7 @@ public  final class Session extends
 
   /**
    * <pre>
-   * Session is one tracked pane. It mirrors one row of the sessions table in docs/contract.md.
+   * Session is one tracked pane. It mirrors one row of the sessions table.
    * </pre>
    *
    * Protobuf type {@code orrery.v1.Session}
@@ -2247,8 +2244,7 @@ public  final class Session extends
     /**
      * <pre>
      * true once the conversation's turn is judged closed by a closure verdict for its current change time, or (headless)
-     * it stopped. It is false while the conversation steers a live epic or a proposed contract, and false while the owner
-     * has unarchived it since its last change.
+     * it stopped. It is false while the owner has unarchived it since its last change.
      * </pre>
      *
      * <code>bool ended = 15 [json_name = "ended"];</code>
@@ -2261,8 +2257,7 @@ public  final class Session extends
     /**
      * <pre>
      * true once the conversation's turn is judged closed by a closure verdict for its current change time, or (headless)
-     * it stopped. It is false while the conversation steers a live epic or a proposed contract, and false while the owner
-     * has unarchived it since its last change.
+     * it stopped. It is false while the owner has unarchived it since its last change.
      * </pre>
      *
      * <code>bool ended = 15 [json_name = "ended"];</code>
@@ -2277,8 +2272,7 @@ public  final class Session extends
     /**
      * <pre>
      * true once the conversation's turn is judged closed by a closure verdict for its current change time, or (headless)
-     * it stopped. It is false while the conversation steers a live epic or a proposed contract, and false while the owner
-     * has unarchived it since its last change.
+     * it stopped. It is false while the owner has unarchived it since its last change.
      * </pre>
      *
      * <code>bool ended = 15 [json_name = "ended"];</code>

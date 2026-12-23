@@ -55,45 +55,4 @@ public interface UsageAccountUseOrBuilder extends
    * <code>repeated .orrery.v1.UsageAccountDirectory directories = 2 [json_name = "directories"];</code>
    */
   int getDirectoriesCount();
-
-  /**
-   * <pre>
-   * The ids of the epics whose sessions made the requests, &lt;repo-id&gt;/&lt;slug&gt;.
-   * </pre>
-   *
-   * <code>repeated string epics = 3 [json_name = "epics"];</code>
-   * @return A list containing the epics.
-   */
-  java.util.List<java.lang.String>
-      getEpicsList();
-  /**
-   * <pre>
-   * The ids of the epics whose sessions made the requests, &lt;repo-id&gt;/&lt;slug&gt;.
-   * </pre>
-   *
-   * <code>repeated string epics = 3 [json_name = "epics"];</code>
-   * @return The count of epics.
-   */
-  int getEpicsCount();
-  /**
-   * <pre>
-   * The ids of the epics whose sessions made the requests, &lt;repo-id&gt;/&lt;slug&gt;.
-   * </pre>
-   *
-   * <code>repeated string epics = 3 [json_name = "epics"];</code>
-   * @param index The index of the element to return.
-   * @return The epics at the given index.
-   */
-  java.lang.String getEpics(int index);
-  /**
-   * <pre>
-   * The ids of the epics whose sessions made the requests, &lt;repo-id&gt;/&lt;slug&gt;.
-   * </pre>
-   *
-   * <code>repeated string epics = 3 [json_name = "epics"];</code>
-   * @param index The index of the element to return.
-   * @return The epics at the given index.
-   */
-  com.google.protobuf.ByteString
-      getEpicsBytes(int index);
 }

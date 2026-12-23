@@ -28,7 +28,7 @@ type StartRequest struct {
 	Dir string `protobuf:"bytes,1,opt,name=dir,proto3" json:"dir,omitempty"`
 	// The session's first prompt.
 	Prompt string `protobuf:"bytes,2,opt,name=prompt,proto3" json:"prompt,omitempty"`
-	// The model to run. Empty takes the matching Director role's model or the selected harness default.
+	// The model to run. Empty takes the selected harness's default.
 	Model string `protobuf:"bytes,3,opt,name=model,proto3" json:"model,omitempty"`
 	// A session id the client chooses, 32 lowercase hex digits. Empty means orreryd mints one. A start whose id names
 	// an existing session starts nothing and returns that id.
@@ -38,22 +38,9 @@ type StartRequest struct {
 	// The orrery name of the host the session runs on, a host hosts.toml names or the controller's own. Empty means the
 	// controller's.
 	Host string `protobuf:"bytes,6,opt,name=host,proto3" json:"host,omitempty"`
-	// The id of the design, contract or epic the new conversation is about, or empty for none.
-	About string `protobuf:"bytes,7,opt,name=about,proto3" json:"about,omitempty"`
 	// The new conversation's title. Empty means none.
 	Title string `protobuf:"bytes,8,opt,name=title,proto3" json:"title,omitempty"`
-	// The new conversation's description: what it is for, in a sentence or two. Empty means none.
-	Description string `protobuf:"bytes,9,opt,name=description,proto3" json:"description,omitempty"`
-	// The new conversation's code, such as mars. Empty means none.
-	Code string `protobuf:"bytes,10,opt,name=code,proto3" json:"code,omitempty"`
-	// The hue the owner chose for the new conversation: an index from 0 to 7 into the eight hues of the drawings. Unset
-	// means the owner chose none.
-	Colour *uint32 `protobuf:"varint,11,opt,name=colour,proto3,oneof" json:"colour,omitempty"`
-	// The column of the new conversation's place in its project's field, counted from the centre. Unset means no place.
-	PlaceColumn *int32 `protobuf:"zigzag32,12,opt,name=place_column,json=placeColumn,proto3,oneof" json:"place_column,omitempty"`
-	// The row of the new conversation's place in its project's field, counted from the centre. Unset means no place.
-	PlaceRow *int32 `protobuf:"zigzag32,13,opt,name=place_row,json=placeRow,proto3,oneof" json:"place_row,omitempty"`
-	// The requested harness (claude or codex). Empty selects the Director role’s harness.
+	// The requested harness (claude or codex). Empty selects the default harness.
 	Harness       string `protobuf:"bytes,14,opt,name=harness,proto3" json:"harness,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -131,53 +118,11 @@ func (x *StartRequest) GetHost() string {
 	return ""
 }
 
-func (x *StartRequest) GetAbout() string {
-	if x != nil {
-		return x.About
-	}
-	return ""
-}
-
 func (x *StartRequest) GetTitle() string {
 	if x != nil {
 		return x.Title
 	}
 	return ""
-}
-
-func (x *StartRequest) GetDescription() string {
-	if x != nil {
-		return x.Description
-	}
-	return ""
-}
-
-func (x *StartRequest) GetCode() string {
-	if x != nil {
-		return x.Code
-	}
-	return ""
-}
-
-func (x *StartRequest) GetColour() uint32 {
-	if x != nil && x.Colour != nil {
-		return *x.Colour
-	}
-	return 0
-}
-
-func (x *StartRequest) GetPlaceColumn() int32 {
-	if x != nil && x.PlaceColumn != nil {
-		return *x.PlaceColumn
-	}
-	return 0
-}
-
-func (x *StartRequest) GetPlaceRow() int32 {
-	if x != nil && x.PlaceRow != nil {
-		return *x.PlaceRow
-	}
-	return 0
 }
 
 func (x *StartRequest) GetHarness() string {
@@ -244,9 +189,7 @@ type SayRequest struct {
 	// sends nothing and succeeds.
 	PromptId string `protobuf:"bytes,3,opt,name=prompt_id,json=promptId,proto3" json:"prompt_id,omitempty"`
 	// The client that sent the request, such as orrery-android. Empty means none.
-	Client string `protobuf:"bytes,4,opt,name=client,proto3" json:"client,omitempty"`
-	// The id of the design, contract or epic the prompt is about, or empty for none.
-	About         string `protobuf:"bytes,5,opt,name=about,proto3" json:"about,omitempty"`
+	Client        string `protobuf:"bytes,4,opt,name=client,proto3" json:"client,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -305,13 +248,6 @@ func (x *SayRequest) GetPromptId() string {
 func (x *SayRequest) GetClient() string {
 	if x != nil {
 		return x.Client
-	}
-	return ""
-}
-
-func (x *SayRequest) GetAbout() string {
-	if x != nil {
-		return x.About
 	}
 	return ""
 }
@@ -1379,6 +1315,190 @@ func (*RenameResponse) Descriptor() ([]byte, []int) {
 	return file_orrery_engine_v1_engine_proto_rawDescGZIP(), []int{23}
 }
 
+// ArchiveRowRequest names the list row the owner archives.
+type ArchiveRowRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The row's kind: session or headless.
+	Kind string `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
+	// The row's id.
+	Id            string `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ArchiveRowRequest) Reset() {
+	*x = ArchiveRowRequest{}
+	mi := &file_orrery_engine_v1_engine_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ArchiveRowRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ArchiveRowRequest) ProtoMessage() {}
+
+func (x *ArchiveRowRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_engine_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ArchiveRowRequest.ProtoReflect.Descriptor instead.
+func (*ArchiveRowRequest) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_engine_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *ArchiveRowRequest) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *ArchiveRowRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+// ArchiveRowResponse is the reply to an ArchiveRow. It has no fields.
+type ArchiveRowResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ArchiveRowResponse) Reset() {
+	*x = ArchiveRowResponse{}
+	mi := &file_orrery_engine_v1_engine_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ArchiveRowResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ArchiveRowResponse) ProtoMessage() {}
+
+func (x *ArchiveRowResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_engine_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ArchiveRowResponse.ProtoReflect.Descriptor instead.
+func (*ArchiveRowResponse) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_engine_proto_rawDescGZIP(), []int{25}
+}
+
+// UnarchiveRowRequest names the list row the owner unarchives.
+type UnarchiveRowRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The row's kind: session or headless.
+	Kind string `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
+	// The row's id.
+	Id            string `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UnarchiveRowRequest) Reset() {
+	*x = UnarchiveRowRequest{}
+	mi := &file_orrery_engine_v1_engine_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UnarchiveRowRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UnarchiveRowRequest) ProtoMessage() {}
+
+func (x *UnarchiveRowRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_engine_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UnarchiveRowRequest.ProtoReflect.Descriptor instead.
+func (*UnarchiveRowRequest) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_engine_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *UnarchiveRowRequest) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *UnarchiveRowRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+// UnarchiveRowResponse is the reply to an UnarchiveRow. It has no fields.
+type UnarchiveRowResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UnarchiveRowResponse) Reset() {
+	*x = UnarchiveRowResponse{}
+	mi := &file_orrery_engine_v1_engine_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UnarchiveRowResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UnarchiveRowResponse) ProtoMessage() {}
+
+func (x *UnarchiveRowResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_engine_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UnarchiveRowResponse.ProtoReflect.Descriptor instead.
+func (*UnarchiveRowResponse) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_engine_proto_rawDescGZIP(), []int{27}
+}
+
 // PaneSendsRecordRequest names one text serve sent to a pane.
 type PaneSendsRecordRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1396,7 +1516,7 @@ type PaneSendsRecordRequest struct {
 
 func (x *PaneSendsRecordRequest) Reset() {
 	*x = PaneSendsRecordRequest{}
-	mi := &file_orrery_engine_v1_engine_proto_msgTypes[24]
+	mi := &file_orrery_engine_v1_engine_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1408,7 +1528,7 @@ func (x *PaneSendsRecordRequest) String() string {
 func (*PaneSendsRecordRequest) ProtoMessage() {}
 
 func (x *PaneSendsRecordRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_engine_proto_msgTypes[24]
+	mi := &file_orrery_engine_v1_engine_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1421,7 +1541,7 @@ func (x *PaneSendsRecordRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PaneSendsRecordRequest.ProtoReflect.Descriptor instead.
 func (*PaneSendsRecordRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_engine_proto_rawDescGZIP(), []int{24}
+	return file_orrery_engine_v1_engine_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *PaneSendsRecordRequest) GetPane() string {
@@ -1461,7 +1581,7 @@ type PaneSendsRecordResponse struct {
 
 func (x *PaneSendsRecordResponse) Reset() {
 	*x = PaneSendsRecordResponse{}
-	mi := &file_orrery_engine_v1_engine_proto_msgTypes[25]
+	mi := &file_orrery_engine_v1_engine_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1473,7 +1593,7 @@ func (x *PaneSendsRecordResponse) String() string {
 func (*PaneSendsRecordResponse) ProtoMessage() {}
 
 func (x *PaneSendsRecordResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_engine_proto_msgTypes[25]
+	mi := &file_orrery_engine_v1_engine_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1486,14 +1606,14 @@ func (x *PaneSendsRecordResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PaneSendsRecordResponse.ProtoReflect.Descriptor instead.
 func (*PaneSendsRecordResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_engine_proto_rawDescGZIP(), []int{25}
+	return file_orrery_engine_v1_engine_proto_rawDescGZIP(), []int{29}
 }
 
 var File_orrery_engine_v1_engine_proto protoreflect.FileDescriptor
 
 const file_orrery_engine_v1_engine_proto_rawDesc = "" +
 	"\n" +
-	"\x1dorrery/engine/v1/engine.proto\x12\x10orrery.engine.v1\"\x97\x03\n" +
+	"\x1dorrery/engine/v1/engine.proto\x12\x10orrery.engine.v1\"\xde\x01\n" +
 	"\fStartRequest\x12\x10\n" +
 	"\x03dir\x18\x01 \x01(\tR\x03dir\x12\x16\n" +
 	"\x06prompt\x18\x02 \x01(\tR\x06prompt\x12\x14\n" +
@@ -1501,28 +1621,18 @@ const file_orrery_engine_v1_engine_proto_rawDesc = "" +
 	"\x02id\x18\x04 \x01(\tR\x02id\x12\x16\n" +
 	"\x06client\x18\x05 \x01(\tR\x06client\x12\x12\n" +
 	"\x04host\x18\x06 \x01(\tR\x04host\x12\x14\n" +
-	"\x05about\x18\a \x01(\tR\x05about\x12\x14\n" +
-	"\x05title\x18\b \x01(\tR\x05title\x12 \n" +
-	"\vdescription\x18\t \x01(\tR\vdescription\x12\x12\n" +
-	"\x04code\x18\n" +
-	" \x01(\tR\x04code\x12\x1b\n" +
-	"\x06colour\x18\v \x01(\rH\x00R\x06colour\x88\x01\x01\x12&\n" +
-	"\fplace_column\x18\f \x01(\x11H\x01R\vplaceColumn\x88\x01\x01\x12 \n" +
-	"\tplace_row\x18\r \x01(\x11H\x02R\bplaceRow\x88\x01\x01\x12\x18\n" +
-	"\aharness\x18\x0e \x01(\tR\aharnessB\t\n" +
-	"\a_colourB\x0f\n" +
-	"\r_place_columnB\f\n" +
-	"\n" +
-	"_place_row\"\x1f\n" +
+	"\x05title\x18\b \x01(\tR\x05title\x12\x18\n" +
+	"\aharness\x18\x0e \x01(\tR\aharnessJ\x04\b\a\x10\bJ\x04\b\t\x10\n" +
+	"J\x04\b\n" +
+	"\x10\vJ\x04\b\v\x10\fJ\x04\b\f\x10\rJ\x04\b\r\x10\x0e\"\x1f\n" +
 	"\rStartResponse\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"{\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"k\n" +
 	"\n" +
 	"SayRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x1b\n" +
 	"\tprompt_id\x18\x03 \x01(\tR\bpromptId\x12\x16\n" +
-	"\x06client\x18\x04 \x01(\tR\x06client\x12\x14\n" +
-	"\x05about\x18\x05 \x01(\tR\x05about\"\r\n" +
+	"\x06client\x18\x04 \x01(\tR\x06clientJ\x04\b\x05\x10\x06\"\r\n" +
 	"\vSayResponse\"V\n" +
 	"\rAnswerRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
@@ -1578,13 +1688,21 @@ const file_orrery_engine_v1_engine_proto_rawDesc = "" +
 	"\rRenameRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\"\x10\n" +
-	"\x0eRenameResponse\"l\n" +
+	"\x0eRenameResponse\"7\n" +
+	"\x11ArchiveRowRequest\x12\x12\n" +
+	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x0e\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\"\x14\n" +
+	"\x12ArchiveRowResponse\"9\n" +
+	"\x13UnarchiveRowRequest\x12\x12\n" +
+	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x0e\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\"\x16\n" +
+	"\x14UnarchiveRowResponse\"l\n" +
 	"\x16PaneSendsRecordRequest\x12\x12\n" +
 	"\x04pane\x18\x01 \x01(\tR\x04pane\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x16\n" +
 	"\x06client\x18\x03 \x01(\tR\x06client\x12\x12\n" +
 	"\x04host\x18\x04 \x01(\tR\x04host\"\x19\n" +
-	"\x17PaneSendsRecordResponse2\xa7\a\n" +
+	"\x17PaneSendsRecordResponse2\xdf\b\n" +
 	"\x06Engine\x12H\n" +
 	"\x05Start\x12\x1e.orrery.engine.v1.StartRequest\x1a\x1f.orrery.engine.v1.StartResponse\x12B\n" +
 	"\x03Say\x12\x1c.orrery.engine.v1.SayRequest\x1a\x1d.orrery.engine.v1.SayResponse\x12K\n" +
@@ -1597,7 +1715,10 @@ const file_orrery_engine_v1_engine_proto_rawDesc = "" +
 	"\bWithdraw\x12!.orrery.engine.v1.WithdrawRequest\x1a\".orrery.engine.v1.WithdrawResponse\x12K\n" +
 	"\x06NotNow\x12\x1f.orrery.engine.v1.NotNowRequest\x1a .orrery.engine.v1.NotNowResponse\x12T\n" +
 	"\tBringBack\x12\".orrery.engine.v1.BringBackRequest\x1a#.orrery.engine.v1.BringBackResponse\x12K\n" +
-	"\x06Rename\x12\x1f.orrery.engine.v1.RenameRequest\x1a .orrery.engine.v1.RenameResponse2j\n" +
+	"\x06Rename\x12\x1f.orrery.engine.v1.RenameRequest\x1a .orrery.engine.v1.RenameResponse\x12W\n" +
+	"\n" +
+	"ArchiveRow\x12#.orrery.engine.v1.ArchiveRowRequest\x1a$.orrery.engine.v1.ArchiveRowResponse\x12]\n" +
+	"\fUnarchiveRow\x12%.orrery.engine.v1.UnarchiveRowRequest\x1a&.orrery.engine.v1.UnarchiveRowResponse2j\n" +
 	"\tPaneSends\x12]\n" +
 	"\x06Record\x12(.orrery.engine.v1.PaneSendsRecordRequest\x1a).orrery.engine.v1.PaneSendsRecordResponseB\xcb\x01\n" +
 	"\x14com.orrery.engine.v1B\vEngineProtoP\x01ZDgithub.com/joshsymonds/orrery/internal/gen/orrery/engine/v1;enginev1\xa2\x02\x03OEX\xaa\x02\x10Orrery.Engine.V1\xca\x02\x10Orrery\\Engine\\V1\xe2\x02\x1cOrrery\\Engine\\V1\\GPBMetadata\xea\x02\x12Orrery::Engine::V1b\x06proto3"
@@ -1614,7 +1735,7 @@ func file_orrery_engine_v1_engine_proto_rawDescGZIP() []byte {
 	return file_orrery_engine_v1_engine_proto_rawDescData
 }
 
-var file_orrery_engine_v1_engine_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
+var file_orrery_engine_v1_engine_proto_msgTypes = make([]protoimpl.MessageInfo, 30)
 var file_orrery_engine_v1_engine_proto_goTypes = []any{
 	(*StartRequest)(nil),            // 0: orrery.engine.v1.StartRequest
 	(*StartResponse)(nil),           // 1: orrery.engine.v1.StartResponse
@@ -1640,8 +1761,12 @@ var file_orrery_engine_v1_engine_proto_goTypes = []any{
 	(*BringBackResponse)(nil),       // 21: orrery.engine.v1.BringBackResponse
 	(*RenameRequest)(nil),           // 22: orrery.engine.v1.RenameRequest
 	(*RenameResponse)(nil),          // 23: orrery.engine.v1.RenameResponse
-	(*PaneSendsRecordRequest)(nil),  // 24: orrery.engine.v1.PaneSendsRecordRequest
-	(*PaneSendsRecordResponse)(nil), // 25: orrery.engine.v1.PaneSendsRecordResponse
+	(*ArchiveRowRequest)(nil),       // 24: orrery.engine.v1.ArchiveRowRequest
+	(*ArchiveRowResponse)(nil),      // 25: orrery.engine.v1.ArchiveRowResponse
+	(*UnarchiveRowRequest)(nil),     // 26: orrery.engine.v1.UnarchiveRowRequest
+	(*UnarchiveRowResponse)(nil),    // 27: orrery.engine.v1.UnarchiveRowResponse
+	(*PaneSendsRecordRequest)(nil),  // 28: orrery.engine.v1.PaneSendsRecordRequest
+	(*PaneSendsRecordResponse)(nil), // 29: orrery.engine.v1.PaneSendsRecordResponse
 }
 var file_orrery_engine_v1_engine_proto_depIdxs = []int32{
 	0,  // 0: orrery.engine.v1.Engine.Start:input_type -> orrery.engine.v1.StartRequest
@@ -1656,22 +1781,26 @@ var file_orrery_engine_v1_engine_proto_depIdxs = []int32{
 	18, // 9: orrery.engine.v1.Engine.NotNow:input_type -> orrery.engine.v1.NotNowRequest
 	20, // 10: orrery.engine.v1.Engine.BringBack:input_type -> orrery.engine.v1.BringBackRequest
 	22, // 11: orrery.engine.v1.Engine.Rename:input_type -> orrery.engine.v1.RenameRequest
-	24, // 12: orrery.engine.v1.PaneSends.Record:input_type -> orrery.engine.v1.PaneSendsRecordRequest
-	1,  // 13: orrery.engine.v1.Engine.Start:output_type -> orrery.engine.v1.StartResponse
-	3,  // 14: orrery.engine.v1.Engine.Say:output_type -> orrery.engine.v1.SayResponse
-	5,  // 15: orrery.engine.v1.Engine.Answer:output_type -> orrery.engine.v1.AnswerResponse
-	7,  // 16: orrery.engine.v1.Engine.Interrupt:output_type -> orrery.engine.v1.InterruptResponse
-	9,  // 17: orrery.engine.v1.Engine.Decline:output_type -> orrery.engine.v1.DeclineResponse
-	11, // 18: orrery.engine.v1.Engine.Stop:output_type -> orrery.engine.v1.StopResponse
-	13, // 19: orrery.engine.v1.Engine.Seen:output_type -> orrery.engine.v1.SeenResponse
-	15, // 20: orrery.engine.v1.Engine.Resume:output_type -> orrery.engine.v1.ResumeResponse
-	17, // 21: orrery.engine.v1.Engine.Withdraw:output_type -> orrery.engine.v1.WithdrawResponse
-	19, // 22: orrery.engine.v1.Engine.NotNow:output_type -> orrery.engine.v1.NotNowResponse
-	21, // 23: orrery.engine.v1.Engine.BringBack:output_type -> orrery.engine.v1.BringBackResponse
-	23, // 24: orrery.engine.v1.Engine.Rename:output_type -> orrery.engine.v1.RenameResponse
-	25, // 25: orrery.engine.v1.PaneSends.Record:output_type -> orrery.engine.v1.PaneSendsRecordResponse
-	13, // [13:26] is the sub-list for method output_type
-	0,  // [0:13] is the sub-list for method input_type
+	24, // 12: orrery.engine.v1.Engine.ArchiveRow:input_type -> orrery.engine.v1.ArchiveRowRequest
+	26, // 13: orrery.engine.v1.Engine.UnarchiveRow:input_type -> orrery.engine.v1.UnarchiveRowRequest
+	28, // 14: orrery.engine.v1.PaneSends.Record:input_type -> orrery.engine.v1.PaneSendsRecordRequest
+	1,  // 15: orrery.engine.v1.Engine.Start:output_type -> orrery.engine.v1.StartResponse
+	3,  // 16: orrery.engine.v1.Engine.Say:output_type -> orrery.engine.v1.SayResponse
+	5,  // 17: orrery.engine.v1.Engine.Answer:output_type -> orrery.engine.v1.AnswerResponse
+	7,  // 18: orrery.engine.v1.Engine.Interrupt:output_type -> orrery.engine.v1.InterruptResponse
+	9,  // 19: orrery.engine.v1.Engine.Decline:output_type -> orrery.engine.v1.DeclineResponse
+	11, // 20: orrery.engine.v1.Engine.Stop:output_type -> orrery.engine.v1.StopResponse
+	13, // 21: orrery.engine.v1.Engine.Seen:output_type -> orrery.engine.v1.SeenResponse
+	15, // 22: orrery.engine.v1.Engine.Resume:output_type -> orrery.engine.v1.ResumeResponse
+	17, // 23: orrery.engine.v1.Engine.Withdraw:output_type -> orrery.engine.v1.WithdrawResponse
+	19, // 24: orrery.engine.v1.Engine.NotNow:output_type -> orrery.engine.v1.NotNowResponse
+	21, // 25: orrery.engine.v1.Engine.BringBack:output_type -> orrery.engine.v1.BringBackResponse
+	23, // 26: orrery.engine.v1.Engine.Rename:output_type -> orrery.engine.v1.RenameResponse
+	25, // 27: orrery.engine.v1.Engine.ArchiveRow:output_type -> orrery.engine.v1.ArchiveRowResponse
+	27, // 28: orrery.engine.v1.Engine.UnarchiveRow:output_type -> orrery.engine.v1.UnarchiveRowResponse
+	29, // 29: orrery.engine.v1.PaneSends.Record:output_type -> orrery.engine.v1.PaneSendsRecordResponse
+	15, // [15:30] is the sub-list for method output_type
+	0,  // [0:15] is the sub-list for method input_type
 	0,  // [0:0] is the sub-list for extension type_name
 	0,  // [0:0] is the sub-list for extension extendee
 	0,  // [0:0] is the sub-list for field type_name
@@ -1682,14 +1811,13 @@ func file_orrery_engine_v1_engine_proto_init() {
 	if File_orrery_engine_v1_engine_proto != nil {
 		return
 	}
-	file_orrery_engine_v1_engine_proto_msgTypes[0].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orrery_engine_v1_engine_proto_rawDesc), len(file_orrery_engine_v1_engine_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   26,
+			NumMessages:   30,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

@@ -55,23 +55,6 @@ public interface PresenceReportRequestOrBuilder extends
       getViewingSessionBytes();
 
   /**
-   * <code>string viewing_epic = 4 [json_name = "viewingEpic"];</code>
-   * @return Whether the viewingEpic field is set.
-   */
-  boolean hasViewingEpic();
-  /**
-   * <code>string viewing_epic = 4 [json_name = "viewingEpic"];</code>
-   * @return The viewingEpic.
-   */
-  java.lang.String getViewingEpic();
-  /**
-   * <code>string viewing_epic = 4 [json_name = "viewingEpic"];</code>
-   * @return The bytes for viewingEpic.
-   */
-  com.google.protobuf.ByteString
-      getViewingEpicBytes();
-
-  /**
    * <pre>
    * Whether the reporting page or app is in the foreground.
    * </pre>

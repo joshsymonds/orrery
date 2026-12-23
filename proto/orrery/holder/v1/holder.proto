@@ -140,7 +140,6 @@ message Error {
 // Exit records how the child ended. The holder writes it to the exit file and sends it in an ExitFrame.
 message Exit {
   reserved 5, 7, 9, 10, 11;
-  reserved "stdout", "key_lines", "cost", "cost_unread", "stdout_bytes";
 
   // The reason the child ended, exited or stopped.
   string reason = 1;

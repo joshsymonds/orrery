@@ -91,25 +91,6 @@ public interface ListedNoticeOrBuilder extends
 
   /**
    * <pre>
-   * The block of the epic's page the notice opens on; unset opens the epic view.
-   * </pre>
-   *
-   * <code>.orrery.v1.NoticeBlock block = 5 [json_name = "block"];</code>
-   * @return Whether the block field is set.
-   */
-  boolean hasBlock();
-  /**
-   * <pre>
-   * The block of the epic's page the notice opens on; unset opens the epic view.
-   * </pre>
-   *
-   * <code>.orrery.v1.NoticeBlock block = 5 [json_name = "block"];</code>
-   * @return The block.
-   */
-  io.github.joshsymonds.orrery.gen.orrery.v1.NoticeBlock getBlock();
-
-  /**
-   * <pre>
    * When the router delivered the notice, in unix seconds.
    * </pre>
    *
@@ -127,15 +108,4 @@ public interface ListedNoticeOrBuilder extends
    * @return The read.
    */
   boolean getRead();
-
-  /**
-   * <pre>
-   * The seq of the event in the design's working conversation that asks: a question's asked design record or a proposed
-   * contract's contract_propose call. It is 0 when none.
-   * </pre>
-   *
-   * <code>int64 message = 8 [json_name = "message"];</code>
-   * @return The message.
-   */
-  long getMessage();
 }

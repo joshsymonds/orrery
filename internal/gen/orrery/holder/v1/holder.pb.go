@@ -10,7 +10,6 @@
 package holderv1
 
 import (
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	reflect "reflect"
@@ -855,7 +854,7 @@ func (x *Error) GetMessage() string {
 // Exit records how the child ended. The holder writes it to the exit file and sends it in an ExitFrame.
 type Exit struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The reason the child ended, such as exited, stopped or limit.
+	// The reason the child ended, exited or stopped.
 	Reason string `protobuf:"bytes,1,opt,name=reason,proto3" json:"reason,omitempty"`
 	// The child's exit status, or -1 when a signal ended it.
 	Code int64 `protobuf:"varint,2,opt,name=code,proto3" json:"code,omitempty"`
@@ -863,22 +862,11 @@ type Exit struct {
 	Signal string `protobuf:"bytes,3,opt,name=signal,proto3" json:"signal,omitempty"`
 	// The stdout offset just past the last byte the spool holds.
 	StdoutEnd int64 `protobuf:"varint,4,opt,name=stdout_end,json=stdoutEnd,proto3" json:"stdout_end,omitempty"`
-	// The tail of the child's stdout. Only a gate keeps one.
-	Stdout string `protobuf:"bytes,5,opt,name=stdout,proto3" json:"stdout,omitempty"`
 	// The tail of the child's stderr. When the scope's memory cap killed a process while the child ran, its last line names the
 	// cap and memory_kills.
 	Stderr string `protobuf:"bytes,6,opt,name=stderr,proto3" json:"stderr,omitempty"`
-	// The key lines of the child's stdout and stderr, in the order the child wrote them. Only a gate keeps them.
-	KeyLines []string `protobuf:"bytes,7,rep,name=key_lines,json=keyLines,proto3" json:"key_lines,omitempty"`
 	// The number of processes of the holder's scope that the kernel killed at the scope's memory cap while the child ran.
 	MemoryKills int64 `protobuf:"varint,8,opt,name=memory_kills,json=memoryKills,proto3" json:"memory_kills,omitempty"`
-	// What the gate cost its holder's scope, when the cost could be read.
-	Cost *GateCost `protobuf:"bytes,9,opt,name=cost,proto3" json:"cost,omitempty"`
-	// Why the cost could not be read for a gate, or empty when it was read.
-	CostUnread string `protobuf:"bytes,10,opt,name=cost_unread,json=costUnread,proto3" json:"cost_unread,omitempty"`
-	// The total bytes the child wrote to its stdout, of which stdout holds the newest. Only a gate keeps a stdout tail, and a
-	// record that holds none reads 0.
-	StdoutBytes int64 `protobuf:"varint,11,opt,name=stdout_bytes,json=stdoutBytes,proto3" json:"stdout_bytes,omitempty"`
 	// The total bytes the child wrote to its stderr, of which stderr holds the newest, not counting a fault the holder appended.
 	// A record that holds none reads 0.
 	StderrBytes   int64 `protobuf:"varint,12,opt,name=stderr_bytes,json=stderrBytes,proto3" json:"stderr_bytes,omitempty"`
@@ -944,25 +932,11 @@ func (x *Exit) GetStdoutEnd() int64 {
 	return 0
 }
 
-func (x *Exit) GetStdout() string {
-	if x != nil {
-		return x.Stdout
-	}
-	return ""
-}
-
 func (x *Exit) GetStderr() string {
 	if x != nil {
 		return x.Stderr
 	}
 	return ""
-}
-
-func (x *Exit) GetKeyLines() []string {
-	if x != nil {
-		return x.KeyLines
-	}
-	return nil
 }
 
 func (x *Exit) GetMemoryKills() int64 {
@@ -972,176 +946,9 @@ func (x *Exit) GetMemoryKills() int64 {
 	return 0
 }
 
-func (x *Exit) GetCost() *GateCost {
-	if x != nil {
-		return x.Cost
-	}
-	return nil
-}
-
-func (x *Exit) GetCostUnread() string {
-	if x != nil {
-		return x.CostUnread
-	}
-	return ""
-}
-
-func (x *Exit) GetStdoutBytes() int64 {
-	if x != nil {
-		return x.StdoutBytes
-	}
-	return 0
-}
-
 func (x *Exit) GetStderrBytes() int64 {
 	if x != nil {
 		return x.StderrBytes
-	}
-	return 0
-}
-
-// GateCost is what a gate cost its holder's scope while it ran.
-type GateCost struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The scope's CPU time in microseconds.
-	CpuUsec int64 `protobuf:"varint,1,opt,name=cpu_usec,json=cpuUsec,proto3" json:"cpu_usec,omitempty"`
-	// The most memory the scope reached, in bytes.
-	PeakBytes int64 `protobuf:"varint,2,opt,name=peak_bytes,json=peakBytes,proto3" json:"peak_bytes,omitempty"`
-	// What the scope's processes used of the GPUs while the gate ran. It is unset when no GPU was sampled.
-	Gpu *GPUUse `protobuf:"bytes,3,opt,name=gpu,proto3" json:"gpu,omitempty"`
-	// The longest stall of the gate's run, in microseconds. It is unset when the holder sampled none.
-	LongestStallUsec *int64 `protobuf:"varint,4,opt,name=longest_stall_usec,json=longestStallUsec,proto3,oneof" json:"longest_stall_usec,omitempty"`
-	// The time the scope's cpu.pressure counts as full, in microseconds. It is unset when it was not read.
-	HeldUsec      *int64            `protobuf:"varint,5,opt,name=held_usec,json=heldUsec,proto3,oneof" json:"held_usec,omitempty"`
-	Execution     *v1.FleetReadings `protobuf:"bytes,6,opt,name=execution,proto3" json:"execution,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *GateCost) Reset() {
-	*x = GateCost{}
-	mi := &file_orrery_holder_v1_holder_proto_msgTypes[13]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *GateCost) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*GateCost) ProtoMessage() {}
-
-func (x *GateCost) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_holder_v1_holder_proto_msgTypes[13]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use GateCost.ProtoReflect.Descriptor instead.
-func (*GateCost) Descriptor() ([]byte, []int) {
-	return file_orrery_holder_v1_holder_proto_rawDescGZIP(), []int{13}
-}
-
-func (x *GateCost) GetCpuUsec() int64 {
-	if x != nil {
-		return x.CpuUsec
-	}
-	return 0
-}
-
-func (x *GateCost) GetPeakBytes() int64 {
-	if x != nil {
-		return x.PeakBytes
-	}
-	return 0
-}
-
-func (x *GateCost) GetGpu() *GPUUse {
-	if x != nil {
-		return x.Gpu
-	}
-	return nil
-}
-
-func (x *GateCost) GetLongestStallUsec() int64 {
-	if x != nil && x.LongestStallUsec != nil {
-		return *x.LongestStallUsec
-	}
-	return 0
-}
-
-func (x *GateCost) GetHeldUsec() int64 {
-	if x != nil && x.HeldUsec != nil {
-		return *x.HeldUsec
-	}
-	return 0
-}
-
-func (x *GateCost) GetExecution() *v1.FleetReadings {
-	if x != nil {
-		return x.Execution
-	}
-	return nil
-}
-
-// GPUUse is what a gate's scope's processes used of the GPUs while the gate ran, as the holder sampled it.
-type GPUUse struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The GPU time in microseconds: each sample's SM percent of the scope's processes times the sample's interval,
-	// summed.
-	GpuUsec int64 `protobuf:"varint,1,opt,name=gpu_usec,json=gpuUsec,proto3" json:"gpu_usec,omitempty"`
-	// The most video memory the scope's processes held at once, in bytes.
-	PeakVramBytes int64 `protobuf:"varint,2,opt,name=peak_vram_bytes,json=peakVramBytes,proto3" json:"peak_vram_bytes,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *GPUUse) Reset() {
-	*x = GPUUse{}
-	mi := &file_orrery_holder_v1_holder_proto_msgTypes[14]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *GPUUse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*GPUUse) ProtoMessage() {}
-
-func (x *GPUUse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_holder_v1_holder_proto_msgTypes[14]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use GPUUse.ProtoReflect.Descriptor instead.
-func (*GPUUse) Descriptor() ([]byte, []int) {
-	return file_orrery_holder_v1_holder_proto_rawDescGZIP(), []int{14}
-}
-
-func (x *GPUUse) GetGpuUsec() int64 {
-	if x != nil {
-		return x.GpuUsec
-	}
-	return 0
-}
-
-func (x *GPUUse) GetPeakVramBytes() int64 {
-	if x != nil {
-		return x.PeakVramBytes
 	}
 	return 0
 }
@@ -1163,7 +970,7 @@ type Pids struct {
 
 func (x *Pids) Reset() {
 	*x = Pids{}
-	mi := &file_orrery_holder_v1_holder_proto_msgTypes[15]
+	mi := &file_orrery_holder_v1_holder_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1175,7 +982,7 @@ func (x *Pids) String() string {
 func (*Pids) ProtoMessage() {}
 
 func (x *Pids) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_holder_v1_holder_proto_msgTypes[15]
+	mi := &file_orrery_holder_v1_holder_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1188,7 +995,7 @@ func (x *Pids) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Pids.ProtoReflect.Descriptor instead.
 func (*Pids) Descriptor() ([]byte, []int) {
-	return file_orrery_holder_v1_holder_proto_rawDescGZIP(), []int{15}
+	return file_orrery_holder_v1_holder_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *Pids) GetHolder() int64 {
@@ -1223,7 +1030,7 @@ var File_orrery_holder_v1_holder_proto protoreflect.FileDescriptor
 
 const file_orrery_holder_v1_holder_proto_rawDesc = "" +
 	"\n" +
-	"\x1dorrery/holder/v1/holder.proto\x12\x10orrery.holder.v1\x1a\x1borrery/fleet/v1/fleet.proto\"\xb6\x04\n" +
+	"\x1dorrery/holder/v1/holder.proto\x12\x10orrery.holder.v1\"\xb6\x04\n" +
 	"\x05Frame\x12/\n" +
 	"\x05hello\x18\x01 \x01(\v2\x17.orrery.holder.v1.HelloH\x00R\x05hello\x12,\n" +
 	"\x04stop\x18\x02 \x01(\v2\x16.orrery.holder.v1.StopH\x00R\x04stop\x125\n" +
@@ -1271,37 +1078,18 @@ const file_orrery_holder_v1_holder_proto_rawDesc = "" +
 	"\x04exit\x18\x01 \x01(\v2\x16.orrery.holder.v1.ExitR\x04exit\"1\n" +
 	"\x05Error\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
-	"\amessage\x18\x02 \x01(\tR\amessage\"\xf0\x02\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\"\xe5\x01\n" +
 	"\x04Exit\x12\x16\n" +
 	"\x06reason\x18\x01 \x01(\tR\x06reason\x12\x12\n" +
 	"\x04code\x18\x02 \x01(\x03R\x04code\x12\x16\n" +
 	"\x06signal\x18\x03 \x01(\tR\x06signal\x12\x1d\n" +
 	"\n" +
 	"stdout_end\x18\x04 \x01(\x03R\tstdoutEnd\x12\x16\n" +
-	"\x06stdout\x18\x05 \x01(\tR\x06stdout\x12\x16\n" +
-	"\x06stderr\x18\x06 \x01(\tR\x06stderr\x12\x1b\n" +
-	"\tkey_lines\x18\a \x03(\tR\bkeyLines\x12!\n" +
-	"\fmemory_kills\x18\b \x01(\x03R\vmemoryKills\x12.\n" +
-	"\x04cost\x18\t \x01(\v2\x1a.orrery.holder.v1.GateCostR\x04cost\x12\x1f\n" +
-	"\vcost_unread\x18\n" +
-	" \x01(\tR\n" +
-	"costUnread\x12!\n" +
-	"\fstdout_bytes\x18\v \x01(\x03R\vstdoutBytes\x12!\n" +
-	"\fstderr_bytes\x18\f \x01(\x03R\vstderrBytes\"\xa8\x02\n" +
-	"\bGateCost\x12\x19\n" +
-	"\bcpu_usec\x18\x01 \x01(\x03R\acpuUsec\x12\x1d\n" +
-	"\n" +
-	"peak_bytes\x18\x02 \x01(\x03R\tpeakBytes\x12*\n" +
-	"\x03gpu\x18\x03 \x01(\v2\x18.orrery.holder.v1.GPUUseR\x03gpu\x121\n" +
-	"\x12longest_stall_usec\x18\x04 \x01(\x03H\x00R\x10longestStallUsec\x88\x01\x01\x12 \n" +
-	"\theld_usec\x18\x05 \x01(\x03H\x01R\bheldUsec\x88\x01\x01\x12<\n" +
-	"\texecution\x18\x06 \x01(\v2\x1e.orrery.fleet.v1.FleetReadingsR\texecutionB\x15\n" +
-	"\x13_longest_stall_usecB\f\n" +
-	"\n" +
-	"_held_usec\"K\n" +
-	"\x06GPUUse\x12\x19\n" +
-	"\bgpu_usec\x18\x01 \x01(\x03R\agpuUsec\x12&\n" +
-	"\x0fpeak_vram_bytes\x18\x02 \x01(\x03R\rpeakVramBytes\"x\n" +
+	"\x06stderr\x18\x06 \x01(\tR\x06stderr\x12!\n" +
+	"\fmemory_kills\x18\b \x01(\x03R\vmemoryKills\x12!\n" +
+	"\fstderr_bytes\x18\f \x01(\x03R\vstderrBytesJ\x04\b\x05\x10\x06J\x04\b\a\x10\bJ\x04\b\t\x10\n" +
+	"J\x04\b\n" +
+	"\x10\vJ\x04\b\v\x10\f\"x\n" +
 	"\x04Pids\x12\x16\n" +
 	"\x06holder\x18\x01 \x01(\x03R\x06holder\x12!\n" +
 	"\fholder_start\x18\x02 \x01(\tR\vholderStart\x12\x14\n" +
@@ -1322,25 +1110,22 @@ func file_orrery_holder_v1_holder_proto_rawDescGZIP() []byte {
 	return file_orrery_holder_v1_holder_proto_rawDescData
 }
 
-var file_orrery_holder_v1_holder_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
+var file_orrery_holder_v1_holder_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
 var file_orrery_holder_v1_holder_proto_goTypes = []any{
-	(*Frame)(nil),            // 0: orrery.holder.v1.Frame
-	(*Hello)(nil),            // 1: orrery.holder.v1.Hello
-	(*Stop)(nil),             // 2: orrery.holder.v1.Stop
-	(*Stopped)(nil),          // 3: orrery.holder.v1.Stopped
-	(*Attach)(nil),           // 4: orrery.holder.v1.Attach
-	(*Attached)(nil),         // 5: orrery.holder.v1.Attached
-	(*Out)(nil),              // 6: orrery.holder.v1.Out
-	(*Ack)(nil),              // 7: orrery.holder.v1.Ack
-	(*Write)(nil),            // 8: orrery.holder.v1.Write
-	(*Written)(nil),          // 9: orrery.holder.v1.Written
-	(*ExitFrame)(nil),        // 10: orrery.holder.v1.ExitFrame
-	(*Error)(nil),            // 11: orrery.holder.v1.Error
-	(*Exit)(nil),             // 12: orrery.holder.v1.Exit
-	(*GateCost)(nil),         // 13: orrery.holder.v1.GateCost
-	(*GPUUse)(nil),           // 14: orrery.holder.v1.GPUUse
-	(*Pids)(nil),             // 15: orrery.holder.v1.Pids
-	(*v1.FleetReadings)(nil), // 16: orrery.fleet.v1.FleetReadings
+	(*Frame)(nil),     // 0: orrery.holder.v1.Frame
+	(*Hello)(nil),     // 1: orrery.holder.v1.Hello
+	(*Stop)(nil),      // 2: orrery.holder.v1.Stop
+	(*Stopped)(nil),   // 3: orrery.holder.v1.Stopped
+	(*Attach)(nil),    // 4: orrery.holder.v1.Attach
+	(*Attached)(nil),  // 5: orrery.holder.v1.Attached
+	(*Out)(nil),       // 6: orrery.holder.v1.Out
+	(*Ack)(nil),       // 7: orrery.holder.v1.Ack
+	(*Write)(nil),     // 8: orrery.holder.v1.Write
+	(*Written)(nil),   // 9: orrery.holder.v1.Written
+	(*ExitFrame)(nil), // 10: orrery.holder.v1.ExitFrame
+	(*Error)(nil),     // 11: orrery.holder.v1.Error
+	(*Exit)(nil),      // 12: orrery.holder.v1.Exit
+	(*Pids)(nil),      // 13: orrery.holder.v1.Pids
 }
 var file_orrery_holder_v1_holder_proto_depIdxs = []int32{
 	1,  // 0: orrery.holder.v1.Frame.hello:type_name -> orrery.holder.v1.Hello
@@ -1355,14 +1140,11 @@ var file_orrery_holder_v1_holder_proto_depIdxs = []int32{
 	10, // 9: orrery.holder.v1.Frame.exit:type_name -> orrery.holder.v1.ExitFrame
 	11, // 10: orrery.holder.v1.Frame.error:type_name -> orrery.holder.v1.Error
 	12, // 11: orrery.holder.v1.ExitFrame.exit:type_name -> orrery.holder.v1.Exit
-	13, // 12: orrery.holder.v1.Exit.cost:type_name -> orrery.holder.v1.GateCost
-	14, // 13: orrery.holder.v1.GateCost.gpu:type_name -> orrery.holder.v1.GPUUse
-	16, // 14: orrery.holder.v1.GateCost.execution:type_name -> orrery.fleet.v1.FleetReadings
-	15, // [15:15] is the sub-list for method output_type
-	15, // [15:15] is the sub-list for method input_type
-	15, // [15:15] is the sub-list for extension type_name
-	15, // [15:15] is the sub-list for extension extendee
-	0,  // [0:15] is the sub-list for field type_name
+	12, // [12:12] is the sub-list for method output_type
+	12, // [12:12] is the sub-list for method input_type
+	12, // [12:12] is the sub-list for extension type_name
+	12, // [12:12] is the sub-list for extension extendee
+	0,  // [0:12] is the sub-list for field type_name
 }
 
 func init() { file_orrery_holder_v1_holder_proto_init() }
@@ -1383,14 +1165,13 @@ func file_orrery_holder_v1_holder_proto_init() {
 		(*Frame_Exit)(nil),
 		(*Frame_Error)(nil),
 	}
-	file_orrery_holder_v1_holder_proto_msgTypes[13].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orrery_holder_v1_holder_proto_rawDesc), len(file_orrery_holder_v1_holder_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   16,
+			NumMessages:   14,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -59,6 +59,10 @@ const (
 	EngineBringBackProcedure = "/orrery.engine.v1.Engine/BringBack"
 	// EngineRenameProcedure is the fully-qualified name of the Engine's Rename RPC.
 	EngineRenameProcedure = "/orrery.engine.v1.Engine/Rename"
+	// EngineArchiveRowProcedure is the fully-qualified name of the Engine's ArchiveRow RPC.
+	EngineArchiveRowProcedure = "/orrery.engine.v1.Engine/ArchiveRow"
+	// EngineUnarchiveRowProcedure is the fully-qualified name of the Engine's UnarchiveRow RPC.
+	EngineUnarchiveRowProcedure = "/orrery.engine.v1.Engine/UnarchiveRow"
 	// PaneSendsRecordProcedure is the fully-qualified name of the PaneSends's Record RPC.
 	PaneSendsRecordProcedure = "/orrery.engine.v1.PaneSends/Record"
 )
@@ -97,6 +101,10 @@ type EngineClient interface {
 	BringBack(context.Context, *connect.Request[v1.BringBackRequest]) (*connect.Response[v1.BringBackResponse], error)
 	// Rename has orreryd set a headless session's title to the owner's words, which no model write replaces.
 	Rename(context.Context, *connect.Request[v1.RenameRequest]) (*connect.Response[v1.RenameResponse], error)
+	// ArchiveRow marks the list row of kind and id archived, at the time of the call. kind is session or headless.
+	ArchiveRow(context.Context, *connect.Request[v1.ArchiveRowRequest]) (*connect.Response[v1.ArchiveRowResponse], error)
+	// UnarchiveRow clears the archive mark of the list row of kind and id. The refusals are those of ArchiveRow.
+	UnarchiveRow(context.Context, *connect.Request[v1.UnarchiveRowRequest]) (*connect.Response[v1.UnarchiveRowResponse], error)
 }
 
 // NewEngineClient constructs a client for the orrery.engine.v1.Engine service. By default, it uses
@@ -182,23 +190,37 @@ func NewEngineClient(httpClient connect.HTTPClient, baseURL string, opts ...conn
 			connect.WithSchema(engineMethods.ByName("Rename")),
 			connect.WithClientOptions(opts...),
 		),
+		archiveRow: connect.NewClient[v1.ArchiveRowRequest, v1.ArchiveRowResponse](
+			httpClient,
+			baseURL+EngineArchiveRowProcedure,
+			connect.WithSchema(engineMethods.ByName("ArchiveRow")),
+			connect.WithClientOptions(opts...),
+		),
+		unarchiveRow: connect.NewClient[v1.UnarchiveRowRequest, v1.UnarchiveRowResponse](
+			httpClient,
+			baseURL+EngineUnarchiveRowProcedure,
+			connect.WithSchema(engineMethods.ByName("UnarchiveRow")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // engineClient implements EngineClient.
 type engineClient struct {
-	start     *connect.Client[v1.StartRequest, v1.StartResponse]
-	say       *connect.Client[v1.SayRequest, v1.SayResponse]
-	answer    *connect.Client[v1.AnswerRequest, v1.AnswerResponse]
-	interrupt *connect.Client[v1.InterruptRequest, v1.InterruptResponse]
-	decline   *connect.Client[v1.DeclineRequest, v1.DeclineResponse]
-	stop      *connect.Client[v1.StopRequest, v1.StopResponse]
-	seen      *connect.Client[v1.SeenRequest, v1.SeenResponse]
-	resume    *connect.Client[v1.ResumeRequest, v1.ResumeResponse]
-	withdraw  *connect.Client[v1.WithdrawRequest, v1.WithdrawResponse]
-	notNow    *connect.Client[v1.NotNowRequest, v1.NotNowResponse]
-	bringBack *connect.Client[v1.BringBackRequest, v1.BringBackResponse]
-	rename    *connect.Client[v1.RenameRequest, v1.RenameResponse]
+	start        *connect.Client[v1.StartRequest, v1.StartResponse]
+	say          *connect.Client[v1.SayRequest, v1.SayResponse]
+	answer       *connect.Client[v1.AnswerRequest, v1.AnswerResponse]
+	interrupt    *connect.Client[v1.InterruptRequest, v1.InterruptResponse]
+	decline      *connect.Client[v1.DeclineRequest, v1.DeclineResponse]
+	stop         *connect.Client[v1.StopRequest, v1.StopResponse]
+	seen         *connect.Client[v1.SeenRequest, v1.SeenResponse]
+	resume       *connect.Client[v1.ResumeRequest, v1.ResumeResponse]
+	withdraw     *connect.Client[v1.WithdrawRequest, v1.WithdrawResponse]
+	notNow       *connect.Client[v1.NotNowRequest, v1.NotNowResponse]
+	bringBack    *connect.Client[v1.BringBackRequest, v1.BringBackResponse]
+	rename       *connect.Client[v1.RenameRequest, v1.RenameResponse]
+	archiveRow   *connect.Client[v1.ArchiveRowRequest, v1.ArchiveRowResponse]
+	unarchiveRow *connect.Client[v1.UnarchiveRowRequest, v1.UnarchiveRowResponse]
 }
 
 // Start calls orrery.engine.v1.Engine.Start.
@@ -261,6 +283,16 @@ func (c *engineClient) Rename(ctx context.Context, req *connect.Request[v1.Renam
 	return c.rename.CallUnary(ctx, req)
 }
 
+// ArchiveRow calls orrery.engine.v1.Engine.ArchiveRow.
+func (c *engineClient) ArchiveRow(ctx context.Context, req *connect.Request[v1.ArchiveRowRequest]) (*connect.Response[v1.ArchiveRowResponse], error) {
+	return c.archiveRow.CallUnary(ctx, req)
+}
+
+// UnarchiveRow calls orrery.engine.v1.Engine.UnarchiveRow.
+func (c *engineClient) UnarchiveRow(ctx context.Context, req *connect.Request[v1.UnarchiveRowRequest]) (*connect.Response[v1.UnarchiveRowResponse], error) {
+	return c.unarchiveRow.CallUnary(ctx, req)
+}
+
 // EngineHandler is an implementation of the orrery.engine.v1.Engine service.
 type EngineHandler interface {
 	// Start starts a headless session in an existing absolute directory with a first prompt and returns once its row
@@ -295,6 +327,10 @@ type EngineHandler interface {
 	BringBack(context.Context, *connect.Request[v1.BringBackRequest]) (*connect.Response[v1.BringBackResponse], error)
 	// Rename has orreryd set a headless session's title to the owner's words, which no model write replaces.
 	Rename(context.Context, *connect.Request[v1.RenameRequest]) (*connect.Response[v1.RenameResponse], error)
+	// ArchiveRow marks the list row of kind and id archived, at the time of the call. kind is session or headless.
+	ArchiveRow(context.Context, *connect.Request[v1.ArchiveRowRequest]) (*connect.Response[v1.ArchiveRowResponse], error)
+	// UnarchiveRow clears the archive mark of the list row of kind and id. The refusals are those of ArchiveRow.
+	UnarchiveRow(context.Context, *connect.Request[v1.UnarchiveRowRequest]) (*connect.Response[v1.UnarchiveRowResponse], error)
 }
 
 // NewEngineHandler builds an HTTP handler from the service implementation. It returns the path on
@@ -376,6 +412,18 @@ func NewEngineHandler(svc EngineHandler, opts ...connect.HandlerOption) (string,
 		connect.WithSchema(engineMethods.ByName("Rename")),
 		connect.WithHandlerOptions(opts...),
 	)
+	engineArchiveRowHandler := connect.NewUnaryHandler(
+		EngineArchiveRowProcedure,
+		svc.ArchiveRow,
+		connect.WithSchema(engineMethods.ByName("ArchiveRow")),
+		connect.WithHandlerOptions(opts...),
+	)
+	engineUnarchiveRowHandler := connect.NewUnaryHandler(
+		EngineUnarchiveRowProcedure,
+		svc.UnarchiveRow,
+		connect.WithSchema(engineMethods.ByName("UnarchiveRow")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/orrery.engine.v1.Engine/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case EngineStartProcedure:
@@ -402,6 +450,10 @@ func NewEngineHandler(svc EngineHandler, opts ...connect.HandlerOption) (string,
 			engineBringBackHandler.ServeHTTP(w, r)
 		case EngineRenameProcedure:
 			engineRenameHandler.ServeHTTP(w, r)
+		case EngineArchiveRowProcedure:
+			engineArchiveRowHandler.ServeHTTP(w, r)
+		case EngineUnarchiveRowProcedure:
+			engineUnarchiveRowHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -457,6 +509,14 @@ func (UnimplementedEngineHandler) BringBack(context.Context, *connect.Request[v1
 
 func (UnimplementedEngineHandler) Rename(context.Context, *connect.Request[v1.RenameRequest]) (*connect.Response[v1.RenameResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.engine.v1.Engine.Rename is not implemented"))
+}
+
+func (UnimplementedEngineHandler) ArchiveRow(context.Context, *connect.Request[v1.ArchiveRowRequest]) (*connect.Response[v1.ArchiveRowResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.engine.v1.Engine.ArchiveRow is not implemented"))
+}
+
+func (UnimplementedEngineHandler) UnarchiveRow(context.Context, *connect.Request[v1.UnarchiveRowRequest]) (*connect.Response[v1.UnarchiveRowResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.engine.v1.Engine.UnarchiveRow is not implemented"))
 }
 
 // PaneSendsClient is a client for the orrery.engine.v1.PaneSends service.

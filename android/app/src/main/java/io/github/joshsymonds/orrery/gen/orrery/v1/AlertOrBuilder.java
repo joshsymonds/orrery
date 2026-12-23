@@ -32,7 +32,7 @@ public interface AlertOrBuilder extends
 
   /**
    * <pre>
-   * The pane, session, epic or design the alert is keyed by, as a notice is keyed.
+   * The pane, session, alert or account the alert is keyed by, as a notice is keyed.
    * </pre>
    *
    * <code>string key = 2 [json_name = "key"];</code>
@@ -41,7 +41,7 @@ public interface AlertOrBuilder extends
   java.lang.String getKey();
   /**
    * <pre>
-   * The pane, session, epic or design the alert is keyed by, as a notice is keyed.
+   * The pane, session, alert or account the alert is keyed by, as a notice is keyed.
    * </pre>
    *
    * <code>string key = 2 [json_name = "key"];</code>
@@ -112,36 +112,6 @@ public interface AlertOrBuilder extends
 
   /**
    * <pre>
-   * The block of the epic's page the alert opens on, as the notice names it, or empty for the epic view.
-   * </pre>
-   *
-   * <code>string block = 6 [json_name = "block"];</code>
-   * @return The block.
-   */
-  java.lang.String getBlock();
-  /**
-   * <pre>
-   * The block of the epic's page the alert opens on, as the notice names it, or empty for the epic view.
-   * </pre>
-   *
-   * <code>string block = 6 [json_name = "block"];</code>
-   * @return The bytes for block.
-   */
-  com.google.protobuf.ByteString
-      getBlockBytes();
-
-  /**
-   * <pre>
-   * The seq of the event in the notice's conversation that asks, as notice_history.message holds it, or 0 when none.
-   * </pre>
-   *
-   * <code>int64 message = 7 [json_name = "message"];</code>
-   * @return The message.
-   */
-  long getMessage();
-
-  /**
-   * <pre>
    * The unix seconds the alert was raised.
    * </pre>
    *
@@ -169,24 +139,4 @@ public interface AlertOrBuilder extends
    * @return The seen.
    */
   long getSeen();
-
-  /**
-   * <pre>
-   * The key of the need the alert was raised for, or empty when the alert was not raised for a need.
-   * </pre>
-   *
-   * <code>string need_key = 11 [json_name = "needKey"];</code>
-   * @return The needKey.
-   */
-  java.lang.String getNeedKey();
-  /**
-   * <pre>
-   * The key of the need the alert was raised for, or empty when the alert was not raised for a need.
-   * </pre>
-   *
-   * <code>string need_key = 11 [json_name = "needKey"];</code>
-   * @return The bytes for needKey.
-   */
-  com.google.protobuf.ByteString
-      getNeedKeyBytes();
 }

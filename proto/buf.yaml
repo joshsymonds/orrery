@@ -5,7 +5,7 @@ lint:
   use:
     - STANDARD
   except:
-    # The API names its services `Sessions` and `Events` (docs/contract.md), not `SessionsService` or `EventsService`.
+    # The API names its services `Sessions` and `Events`, not `SessionsService` or `EventsService`.
     - SERVICE_SUFFIX
 breaking:
   use:

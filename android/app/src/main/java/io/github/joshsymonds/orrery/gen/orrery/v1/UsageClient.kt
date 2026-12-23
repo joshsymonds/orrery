@@ -36,7 +36,7 @@ public class UsageClient(
 
   /**
    *  AccountUse returns, for each account a request ran on over the half-open span &#91;from, to), the directories its
-   *  requests ran in, with the number of sessions in each, and the epics they belonged to.
+   *  requests ran in, with the number of sessions in each.
    */
   override suspend fun accountUse(request: UsageAccountUseRequest, headers: Headers): ResponseMessage<UsageAccountUseResponse> = client.unary(
     request,
@@ -61,38 +61,6 @@ public class UsageClient(
     "orrery.v1.Usage/DirectoryTotals",
       io.github.joshsymonds.orrery.gen.orrery.v1.UsageDirectoryTotalsRequest::class,
       io.github.joshsymonds.orrery.gen.orrery.v1.UsageDirectoryTotalsResponse::class,
-      StreamType.UNARY,
-    ),
-  )
-
-
-  /**
-   *  EpicTotals returns, in one ledger read, the totals of each session of an epic: its step sessions, and its steerer
-   *  marked shared.
-   */
-  override suspend fun epicTotals(request: UsageEpicTotalsRequest, headers: Headers): ResponseMessage<UsageEpicTotalsResponse> = client.unary(
-    request,
-    headers,
-    MethodSpec(
-    "orrery.v1.Usage/EpicTotals",
-      io.github.joshsymonds.orrery.gen.orrery.v1.UsageEpicTotalsRequest::class,
-      io.github.joshsymonds.orrery.gen.orrery.v1.UsageEpicTotalsResponse::class,
-      StreamType.UNARY,
-    ),
-  )
-
-
-  /**
-   *  FieldTotals returns, in one call, what each piece of a project has cost: each conversation, each epic and each
-   *  design.
-   */
-  override suspend fun fieldTotals(request: UsageFieldTotalsRequest, headers: Headers): ResponseMessage<UsageFieldTotalsResponse> = client.unary(
-    request,
-    headers,
-    MethodSpec(
-    "orrery.v1.Usage/FieldTotals",
-      io.github.joshsymonds.orrery.gen.orrery.v1.UsageFieldTotalsRequest::class,
-      io.github.joshsymonds.orrery.gen.orrery.v1.UsageFieldTotalsResponse::class,
       StreamType.UNARY,
     ),
   )

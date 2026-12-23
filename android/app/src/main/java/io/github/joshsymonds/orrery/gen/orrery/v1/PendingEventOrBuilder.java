@@ -32,7 +32,7 @@ public interface PendingEventOrBuilder extends
 
   /**
    * <pre>
-   * The event's kind: step_end, question, park, release, end, moved or action.
+   * The event's kind: step_end.
    * </pre>
    *
    * <code>string kind = 2 [json_name = "kind"];</code>
@@ -41,7 +41,7 @@ public interface PendingEventOrBuilder extends
   java.lang.String getKind();
   /**
    * <pre>
-   * The event's kind: step_end, question, park, release, end, moved or action.
+   * The event's kind: step_end.
    * </pre>
    *
    * <code>string kind = 2 [json_name = "kind"];</code>
@@ -154,46 +154,6 @@ public interface PendingEventOrBuilder extends
 
   /**
    * <pre>
-   * The epic that holds the step, for a step_end an epic holds, or the epic of an epic event.
-   * </pre>
-   *
-   * <code>string epic = 9 [json_name = "epic"];</code>
-   * @return The epic.
-   */
-  java.lang.String getEpic();
-  /**
-   * <pre>
-   * The epic that holds the step, for a step_end an epic holds, or the epic of an epic event.
-   * </pre>
-   *
-   * <code>string epic = 9 [json_name = "epic"];</code>
-   * @return The bytes for epic.
-   */
-  com.google.protobuf.ByteString
-      getEpicBytes();
-
-  /**
-   * <pre>
-   * The epic's title, for an epic event.
-   * </pre>
-   *
-   * <code>string title = 10 [json_name = "title"];</code>
-   * @return The title.
-   */
-  java.lang.String getTitle();
-  /**
-   * <pre>
-   * The epic's title, for an epic event.
-   * </pre>
-   *
-   * <code>string title = 10 [json_name = "title"];</code>
-   * @return The bytes for title.
-   */
-  com.google.protobuf.ByteString
-      getTitleBytes();
-
-  /**
-   * <pre>
    * How the event waits, one of three values. speak when the owner's interrupt is newer than the owner's last prompt,
    * even while a request is open, or when the session is stopped. request when the session waits on an open request
    * and no speak applies. free otherwise.
@@ -215,42 +175,4 @@ public interface PendingEventOrBuilder extends
    */
   com.google.protobuf.ByteString
       getWaitsBytes();
-
-  /**
-   * <pre>
-   * The facts of the step, for a step_end.
-   * </pre>
-   *
-   * <code>.orrery.v1.StepFacts step_facts = 13 [json_name = "stepFacts"];</code>
-   * @return Whether the stepFacts field is set.
-   */
-  boolean hasStepFacts();
-  /**
-   * <pre>
-   * The facts of the step, for a step_end.
-   * </pre>
-   *
-   * <code>.orrery.v1.StepFacts step_facts = 13 [json_name = "stepFacts"];</code>
-   * @return The stepFacts.
-   */
-  io.github.joshsymonds.orrery.gen.orrery.v1.StepFacts getStepFacts();
-
-  /**
-   * <pre>
-   * The stage record of the event, unset when the event carries none.
-   * </pre>
-   *
-   * <code>.orrery.v1.EngineDesign design = 14 [json_name = "design"];</code>
-   * @return Whether the design field is set.
-   */
-  boolean hasDesign();
-  /**
-   * <pre>
-   * The stage record of the event, unset when the event carries none.
-   * </pre>
-   *
-   * <code>.orrery.v1.EngineDesign design = 14 [json_name = "design"];</code>
-   * @return The design.
-   */
-  io.github.joshsymonds.orrery.gen.orrery.v1.EngineDesign getDesign();
 }

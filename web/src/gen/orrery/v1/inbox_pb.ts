@@ -4,12 +4,6 @@
 
 import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import { enumDesc, fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
-import type { ContractsAnswerRequest } from "./contracts_pb";
-import { file_orrery_v1_contracts } from "./contracts_pb";
-import type { DesignsAnswerRequest, DesignsSayRequest } from "./designs_pb";
-import { file_orrery_v1_designs } from "./designs_pb";
-import type { EpicsAnswerRequest } from "./epics_pb";
-import { file_orrery_v1_epics } from "./epics_pb";
 import type { AnswerRequest, SayRequest, SendKeysRequest, SendTextRequest } from "./orrery_pb";
 import { file_orrery_v1_orrery } from "./orrery_pb";
 import type { Message } from "@bufbuild/protobuf";
@@ -18,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file orrery/v1/inbox.proto.
  */
 export const file_orrery_v1_inbox: GenFile = /*@__PURE__*/
-  fileDesc("ChVvcnJlcnkvdjEvaW5ib3gucHJvdG8SCW9ycmVyeS52MSKHAQoGRGV2aWNlEgoKAmlkGAEgASgJEgwKBHVzZXIYAiABKAkSIwoEa2luZBgDIAEoDjIVLm9ycmVyeS52MS5EZXZpY2VLaW5kEgwKBG5hbWUYBCABKAkSDwoHY3JlYXRlZBgFIAEoAxIRCglsYXN0X3NlZW4YBiABKAMSDAoEcHVzaBgHIAEoCSKpAQoFQWxlcnQSCgoCaWQYASABKAkSCwoDa2V5GAIgASgJEg0KBXN0YXRlGAMgASgJEg0KBXRpdGxlGAQgASgJEgwKBGJvZHkYBSABKAkSDQoFYmxvY2sYBiABKAkSDwoHbWVzc2FnZRgHIAEoAxIMCgR0aW1lGAggASgDEg0KBXF1aWV0GAkgASgIEgwKBHNlZW4YCiABKAMSEAoIbmVlZF9rZXkYCyABKAkiOAoMQWxlcnRDbGVhcmVkEgoKAmlkGAEgASgJEg4KBnJlYXNvbhgCIAEoCRIMCgRzZWVuGAMgASgDIlMKCEFsZXJ0QWNrEhAKCGFsZXJ0X2lkGAEgASgJEicKBXN0YXRlGAIgASgOMhgub3JyZXJ5LnYxLkFsZXJ0QWNrU3RhdGUSDAoEdGltZRgDIAEoAyLfAwoNQ2xpZW50TWVzc2FnZRIKCgJpZBgBIAEoCRISCgpkZXZpY2Vfc2VxGAIgASgDEhAKCGNvbXBvc2VkGAMgASgDEiQKA3NheRgEIAEoCzIVLm9ycmVyeS52MS5TYXlSZXF1ZXN0SAASKgoGYW5zd2VyGAUgASgLMhgub3JyZXJ5LnYxLkFuc3dlclJlcXVlc3RIABIvCglzZW5kX3RleHQYBiABKAsyGi5vcnJlcnkudjEuU2VuZFRleHRSZXF1ZXN0SAASLwoJc2VuZF9rZXlzGAcgASgLMhoub3JyZXJ5LnYxLlNlbmRLZXlzUmVxdWVzdEgAEjQKC2VwaWNfYW5zd2VyGAggASgLMh0ub3JyZXJ5LnYxLkVwaWNzQW5zd2VyUmVxdWVzdEgAEjgKDWRlc2lnbl9hbnN3ZXIYCSABKAsyHy5vcnJlcnkudjEuRGVzaWduc0Fuc3dlclJlcXVlc3RIABIyCgpkZXNpZ25fc2F5GAogASgLMhwub3JyZXJ5LnYxLkRlc2lnbnNTYXlSZXF1ZXN0SAASPAoPY29udHJhY3RfYW5zd2VyGAsgASgLMiEub3JyZXJ5LnYxLkNvbnRyYWN0c0Fuc3dlclJlcXVlc3RIAEIGCgRib2R5In4KDk1lc3NhZ2VSZWNlaXB0EgoKAmlkGAEgASgJEiYKBXN0YXRlGAIgASgOMhcub3JyZXJ5LnYxLlJlY2VpcHRTdGF0ZRIKCgJhdBgDIAEoAxIMCgRjb2RlGAQgASgJEg4KBnJlYXNvbhgFIAEoCRIOCgZxdWV1ZWQYBiABKAgiXwoPQ29udmVyc2F0aW9uQWNrEgwKBHBhbmUYASABKAkSDAoEaG9zdBgCIAEoCRIPCgdzZXNzaW9uGAMgASgJEhIKCnRyYW5zY3JpcHQYBCABKAkSCwoDc2VxGAUgASgDIiEKEEluYm94VGFrZVJlcXVlc3QSDQoFYWZ0ZXIYASABKAMitQEKEUluYm94VGFrZVJlc3BvbnNlEgsKA3NlcRgBIAEoAxIhCgVhbGVydBgCIAEoCzIQLm9ycmVyeS52MS5BbGVydEgAEioKB2NsZWFyZWQYAyABKAsyFy5vcnJlcnkudjEuQWxlcnRDbGVhcmVkSAASLAoHcmVjZWlwdBgEIAEoCzIZLm9ycmVyeS52MS5NZXNzYWdlUmVjZWlwdEgAEg4KBG5vbmUYBSABKAhIAEIGCgRpdGVtInoKD0luYm94QWNrUmVxdWVzdBIPCgd0aHJvdWdoGAEgASgDEiMKBmFsZXJ0cxgCIAMoCzITLm9ycmVyeS52MS5BbGVydEFjaxIxCg1jb252ZXJzYXRpb25zGAMgAygLMhoub3JyZXJ5LnYxLkNvbnZlcnNhdGlvbkFjayISChBJbmJveEFja1Jlc3BvbnNlIj0KEEluYm94U2VuZFJlcXVlc3QSKQoHbWVzc2FnZRgBIAEoCzIYLm9ycmVyeS52MS5DbGllbnRNZXNzYWdlIj8KEUluYm94U2VuZFJlc3BvbnNlEioKB3JlY2VpcHQYASABKAsyGS5vcnJlcnkudjEuTWVzc2FnZVJlY2VpcHQiEgoQSW5ib3hMaXN0UmVxdWVzdCI1ChFJbmJveExpc3RSZXNwb25zZRIgCgZhbGVydHMYASADKAsyEC5vcnJlcnkudjEuQWxlcnQiZQoWRGV2aWNlc1JlZ2lzdGVyUmVxdWVzdBIKCgJpZBgBIAEoCRIjCgRraW5kGAIgASgOMhUub3JyZXJ5LnYxLkRldmljZUtpbmQSDAoEbmFtZRgDIAEoCRIMCgRwdXNoGAQgASgJIjwKF0RldmljZXNSZWdpc3RlclJlc3BvbnNlEiEKBmRldmljZRgBIAEoCzIRLm9ycmVyeS52MS5EZXZpY2UqVwoKRGV2aWNlS2luZBIbChdERVZJQ0VfS0lORF9VTlNQRUNJRklFRBAAEhMKD0RFVklDRV9LSU5EX1dFQhABEhcKE0RFVklDRV9LSU5EX0FORFJPSUQQAippCg1BbGVydEFja1N0YXRlEh8KG0FMRVJUX0FDS19TVEFURV9VTlNQRUNJRklFRBAAEh0KGUFMRVJUX0FDS19TVEFURV9ERUxJVkVSRUQQARIYChRBTEVSVF9BQ0tfU1RBVEVfU0VFThACKnwKDFJlY2VpcHRTdGF0ZRIdChlSRUNFSVBUX1NUQVRFX1VOU1BFQ0lGSUVEEAASFgoSUkVDRUlQVF9TVEFURV9TRU5UEAESGwoXUkVDRUlQVF9TVEFURV9ERUxJVkVSRUQQAhIYChRSRUNFSVBUX1NUQVRFX0ZBSUxFRBADMlwKB0RldmljZXMSUQoIUmVnaXN0ZXISIS5vcnJlcnkudjEuRGV2aWNlc1JlZ2lzdGVyUmVxdWVzdBoiLm9ycmVyeS52MS5EZXZpY2VzUmVnaXN0ZXJSZXNwb25zZTKSAgoFSW5ib3gSQwoEVGFrZRIbLm9ycmVyeS52MS5JbmJveFRha2VSZXF1ZXN0Ghwub3JyZXJ5LnYxLkluYm94VGFrZVJlc3BvbnNlMAESPgoDQWNrEhoub3JyZXJ5LnYxLkluYm94QWNrUmVxdWVzdBobLm9ycmVyeS52MS5JbmJveEFja1Jlc3BvbnNlEkEKBFNlbmQSGy5vcnJlcnkudjEuSW5ib3hTZW5kUmVxdWVzdBocLm9ycmVyeS52MS5JbmJveFNlbmRSZXNwb25zZRJBCgRMaXN0Ehsub3JyZXJ5LnYxLkluYm94TGlzdFJlcXVlc3QaHC5vcnJlcnkudjEuSW5ib3hMaXN0UmVzcG9uc2ViBnByb3RvMw", [file_orrery_v1_contracts, file_orrery_v1_designs, file_orrery_v1_epics, file_orrery_v1_orrery]);
+  fileDesc("ChVvcnJlcnkvdjEvaW5ib3gucHJvdG8SCW9ycmVyeS52MSKHAQoGRGV2aWNlEgoKAmlkGAEgASgJEgwKBHVzZXIYAiABKAkSIwoEa2luZBgDIAEoDjIVLm9ycmVyeS52MS5EZXZpY2VLaW5kEgwKBG5hbWUYBCABKAkSDwoHY3JlYXRlZBgFIAEoAxIRCglsYXN0X3NlZW4YBiABKAMSDAoEcHVzaBgHIAEoCSKJAQoFQWxlcnQSCgoCaWQYASABKAkSCwoDa2V5GAIgASgJEg0KBXN0YXRlGAMgASgJEg0KBXRpdGxlGAQgASgJEgwKBGJvZHkYBSABKAkSDAoEdGltZRgIIAEoAxINCgVxdWlldBgJIAEoCBIMCgRzZWVuGAogASgDSgQIBhAHSgQIBxAISgQICxAMIjgKDEFsZXJ0Q2xlYXJlZBIKCgJpZBgBIAEoCRIOCgZyZWFzb24YAiABKAkSDAoEc2VlbhgDIAEoAyJTCghBbGVydEFjaxIQCghhbGVydF9pZBgBIAEoCRInCgVzdGF0ZRgCIAEoDjIYLm9ycmVyeS52MS5BbGVydEFja1N0YXRlEgwKBHRpbWUYAyABKAMilQIKDUNsaWVudE1lc3NhZ2USCgoCaWQYASABKAkSEgoKZGV2aWNlX3NlcRgCIAEoAxIQCghjb21wb3NlZBgDIAEoAxIkCgNzYXkYBCABKAsyFS5vcnJlcnkudjEuU2F5UmVxdWVzdEgAEioKBmFuc3dlchgFIAEoCzIYLm9ycmVyeS52MS5BbnN3ZXJSZXF1ZXN0SAASLwoJc2VuZF90ZXh0GAYgASgLMhoub3JyZXJ5LnYxLlNlbmRUZXh0UmVxdWVzdEgAEi8KCXNlbmRfa2V5cxgHIAEoCzIaLm9ycmVyeS52MS5TZW5kS2V5c1JlcXVlc3RIAEIGCgRib2R5SgQICBAJSgQICRAKSgQIChALSgQICxAMIn4KDk1lc3NhZ2VSZWNlaXB0EgoKAmlkGAEgASgJEiYKBXN0YXRlGAIgASgOMhcub3JyZXJ5LnYxLlJlY2VpcHRTdGF0ZRIKCgJhdBgDIAEoAxIMCgRjb2RlGAQgASgJEg4KBnJlYXNvbhgFIAEoCRIOCgZxdWV1ZWQYBiABKAgiXwoPQ29udmVyc2F0aW9uQWNrEgwKBHBhbmUYASABKAkSDAoEaG9zdBgCIAEoCRIPCgdzZXNzaW9uGAMgASgJEhIKCnRyYW5zY3JpcHQYBCABKAkSCwoDc2VxGAUgASgDIiEKEEluYm94VGFrZVJlcXVlc3QSDQoFYWZ0ZXIYASABKAMitQEKEUluYm94VGFrZVJlc3BvbnNlEgsKA3NlcRgBIAEoAxIhCgVhbGVydBgCIAEoCzIQLm9ycmVyeS52MS5BbGVydEgAEioKB2NsZWFyZWQYAyABKAsyFy5vcnJlcnkudjEuQWxlcnRDbGVhcmVkSAASLAoHcmVjZWlwdBgEIAEoCzIZLm9ycmVyeS52MS5NZXNzYWdlUmVjZWlwdEgAEg4KBG5vbmUYBSABKAhIAEIGCgRpdGVtInoKD0luYm94QWNrUmVxdWVzdBIPCgd0aHJvdWdoGAEgASgDEiMKBmFsZXJ0cxgCIAMoCzITLm9ycmVyeS52MS5BbGVydEFjaxIxCg1jb252ZXJzYXRpb25zGAMgAygLMhoub3JyZXJ5LnYxLkNvbnZlcnNhdGlvbkFjayISChBJbmJveEFja1Jlc3BvbnNlIj0KEEluYm94U2VuZFJlcXVlc3QSKQoHbWVzc2FnZRgBIAEoCzIYLm9ycmVyeS52MS5DbGllbnRNZXNzYWdlIj8KEUluYm94U2VuZFJlc3BvbnNlEioKB3JlY2VpcHQYASABKAsyGS5vcnJlcnkudjEuTWVzc2FnZVJlY2VpcHQiEgoQSW5ib3hMaXN0UmVxdWVzdCI1ChFJbmJveExpc3RSZXNwb25zZRIgCgZhbGVydHMYASADKAsyEC5vcnJlcnkudjEuQWxlcnQiZQoWRGV2aWNlc1JlZ2lzdGVyUmVxdWVzdBIKCgJpZBgBIAEoCRIjCgRraW5kGAIgASgOMhUub3JyZXJ5LnYxLkRldmljZUtpbmQSDAoEbmFtZRgDIAEoCRIMCgRwdXNoGAQgASgJIjwKF0RldmljZXNSZWdpc3RlclJlc3BvbnNlEiEKBmRldmljZRgBIAEoCzIRLm9ycmVyeS52MS5EZXZpY2UqVwoKRGV2aWNlS2luZBIbChdERVZJQ0VfS0lORF9VTlNQRUNJRklFRBAAEhMKD0RFVklDRV9LSU5EX1dFQhABEhcKE0RFVklDRV9LSU5EX0FORFJPSUQQAippCg1BbGVydEFja1N0YXRlEh8KG0FMRVJUX0FDS19TVEFURV9VTlNQRUNJRklFRBAAEh0KGUFMRVJUX0FDS19TVEFURV9ERUxJVkVSRUQQARIYChRBTEVSVF9BQ0tfU1RBVEVfU0VFThACKnwKDFJlY2VpcHRTdGF0ZRIdChlSRUNFSVBUX1NUQVRFX1VOU1BFQ0lGSUVEEAASFgoSUkVDRUlQVF9TVEFURV9TRU5UEAESGwoXUkVDRUlQVF9TVEFURV9ERUxJVkVSRUQQAhIYChRSRUNFSVBUX1NUQVRFX0ZBSUxFRBADMlwKB0RldmljZXMSUQoIUmVnaXN0ZXISIS5vcnJlcnkudjEuRGV2aWNlc1JlZ2lzdGVyUmVxdWVzdBoiLm9ycmVyeS52MS5EZXZpY2VzUmVnaXN0ZXJSZXNwb25zZTKSAgoFSW5ib3gSQwoEVGFrZRIbLm9ycmVyeS52MS5JbmJveFRha2VSZXF1ZXN0Ghwub3JyZXJ5LnYxLkluYm94VGFrZVJlc3BvbnNlMAESPgoDQWNrEhoub3JyZXJ5LnYxLkluYm94QWNrUmVxdWVzdBobLm9ycmVyeS52MS5JbmJveEFja1Jlc3BvbnNlEkEKBFNlbmQSGy5vcnJlcnkudjEuSW5ib3hTZW5kUmVxdWVzdBocLm9ycmVyeS52MS5JbmJveFNlbmRSZXNwb25zZRJBCgRMaXN0Ehsub3JyZXJ5LnYxLkluYm94TGlzdFJlcXVlc3QaHC5vcnJlcnkudjEuSW5ib3hMaXN0UmVzcG9uc2ViBnByb3RvMw", [file_orrery_v1_orrery]);
 
 /**
  * Device is a device that signs in to the client inbox.
@@ -97,7 +91,7 @@ export type Alert = Message<"orrery.v1.Alert"> & {
   id: string;
 
   /**
-   * The pane, session, epic or design the alert is keyed by, as a notice is keyed.
+   * The pane, session, alert or account the alert is keyed by, as a notice is keyed.
    *
    * @generated from field: string key = 2;
    */
@@ -125,20 +119,6 @@ export type Alert = Message<"orrery.v1.Alert"> & {
   body: string;
 
   /**
-   * The block of the epic's page the alert opens on, as the notice names it, or empty for the epic view.
-   *
-   * @generated from field: string block = 6;
-   */
-  block: string;
-
-  /**
-   * The seq of the event in the notice's conversation that asks, as notice_history.message holds it, or 0 when none.
-   *
-   * @generated from field: int64 message = 7;
-   */
-  message: bigint;
-
-  /**
    * The unix seconds the alert was raised.
    *
    * @generated from field: int64 time = 8;
@@ -158,13 +138,6 @@ export type Alert = Message<"orrery.v1.Alert"> & {
    * @generated from field: int64 seen = 10;
    */
   seen: bigint;
-
-  /**
-   * The key of the need the alert was raised for, or empty when the alert was not raised for a need.
-   *
-   * @generated from field: string need_key = 11;
-   */
-  needKey: string;
 };
 
 /**
@@ -308,38 +281,6 @@ export type ClientMessage = Message<"orrery.v1.ClientMessage"> & {
      */
     value: SendKeysRequest;
     case: "sendKeys";
-  } | {
-    /**
-     * An epic answer, as the Epics service's Answer takes it.
-     *
-     * @generated from field: orrery.v1.EpicsAnswerRequest epic_answer = 8;
-     */
-    value: EpicsAnswerRequest;
-    case: "epicAnswer";
-  } | {
-    /**
-     * A design answer, as the Designs service's Answer takes it.
-     *
-     * @generated from field: orrery.v1.DesignsAnswerRequest design_answer = 9;
-     */
-    value: DesignsAnswerRequest;
-    case: "designAnswer";
-  } | {
-    /**
-     * A design say, as the Designs service's Say takes it.
-     *
-     * @generated from field: orrery.v1.DesignsSayRequest design_say = 10;
-     */
-    value: DesignsSayRequest;
-    case: "designSay";
-  } | {
-    /**
-     * A contract answer, as the Contracts service's Answer takes it.
-     *
-     * @generated from field: orrery.v1.ContractsAnswerRequest contract_answer = 11;
-     */
-    value: ContractsAnswerRequest;
-    case: "contractAnswer";
   } | { case: undefined; value?: undefined };
 };
 

@@ -211,8 +211,7 @@ public interface HeadlessSessionOrBuilder extends
   /**
    * <pre>
    * true once the conversation's turn is judged closed by a closure verdict for its current change time, or (headless)
-   * it stopped. It is false while the conversation steers a live epic or a proposed contract, and false while the owner
-   * has unarchived it since its last change.
+   * it stopped. It is false while the owner has unarchived it since its last change.
    * </pre>
    *
    * <code>bool ended = 13 [json_name = "ended"];</code>
@@ -249,32 +248,6 @@ public interface HeadlessSessionOrBuilder extends
    */
   com.google.protobuf.ByteString
       getHostBytes();
-
-  /**
-   * <pre>
-   * The designs this conversation works, each with its contracts.
-   * </pre>
-   *
-   * <code>repeated .orrery.v1.Design designs = 16 [json_name = "designs"];</code>
-   */
-  java.util.List<io.github.joshsymonds.orrery.gen.orrery.v1.Design> 
-      getDesignsList();
-  /**
-   * <pre>
-   * The designs this conversation works, each with its contracts.
-   * </pre>
-   *
-   * <code>repeated .orrery.v1.Design designs = 16 [json_name = "designs"];</code>
-   */
-  io.github.joshsymonds.orrery.gen.orrery.v1.Design getDesigns(int index);
-  /**
-   * <pre>
-   * The designs this conversation works, each with its contracts.
-   * </pre>
-   *
-   * <code>repeated .orrery.v1.Design designs = 16 [json_name = "designs"];</code>
-   */
-  int getDesignsCount();
 
   /**
    * <pre>
@@ -324,139 +297,6 @@ public interface HeadlessSessionOrBuilder extends
    * @return The contextFigure.
    */
   io.github.joshsymonds.orrery.gen.orrery.v1.ConversationContext getContextFigure();
-
-  /**
-   * <pre>
-   * The conversation's code: the handle beside its name that the drawings give it, such as mars. Empty when it has none.
-   * </pre>
-   *
-   * <code>string code = 20 [json_name = "code"];</code>
-   * @return The code.
-   */
-  java.lang.String getCode();
-  /**
-   * <pre>
-   * The conversation's code: the handle beside its name that the drawings give it, such as mars. Empty when it has none.
-   * </pre>
-   *
-   * <code>string code = 20 [json_name = "code"];</code>
-   * @return The bytes for code.
-   */
-  com.google.protobuf.ByteString
-      getCodeBytes();
-
-  /**
-   * <pre>
-   * The hue the owner chose for the conversation: an index from 0 to 7 into the eight hues of the drawings. Unset when
-   * the owner chose none, and the code's own hue shows.
-   * </pre>
-   *
-   * <code>optional uint32 colour = 21 [json_name = "colour"];</code>
-   * @return Whether the colour field is set.
-   */
-  boolean hasColour();
-  /**
-   * <pre>
-   * The hue the owner chose for the conversation: an index from 0 to 7 into the eight hues of the drawings. Unset when
-   * the owner chose none, and the code's own hue shows.
-   * </pre>
-   *
-   * <code>optional uint32 colour = 21 [json_name = "colour"];</code>
-   * @return The colour.
-   */
-  int getColour();
-
-  /**
-   * <pre>
-   * The conversation's sigil: its parts, each with a place and a size, as the drawings compose one, such as
-   * flask&#64;24,24,44. Empty when it has none.
-   * </pre>
-   *
-   * <code>string symbol = 22 [json_name = "symbol"];</code>
-   * @return The symbol.
-   */
-  java.lang.String getSymbol();
-  /**
-   * <pre>
-   * The conversation's sigil: its parts, each with a place and a size, as the drawings compose one, such as
-   * flask&#64;24,24,44. Empty when it has none.
-   * </pre>
-   *
-   * <code>string symbol = 22 [json_name = "symbol"];</code>
-   * @return The bytes for symbol.
-   */
-  com.google.protobuf.ByteString
-      getSymbolBytes();
-
-  /**
-   * <pre>
-   * The column of the conversation's place in its project's field, counted from the centre. Unset when it has no place.
-   * </pre>
-   *
-   * <code>optional sint32 place_column = 23 [json_name = "placeColumn"];</code>
-   * @return Whether the placeColumn field is set.
-   */
-  boolean hasPlaceColumn();
-  /**
-   * <pre>
-   * The column of the conversation's place in its project's field, counted from the centre. Unset when it has no place.
-   * </pre>
-   *
-   * <code>optional sint32 place_column = 23 [json_name = "placeColumn"];</code>
-   * @return The placeColumn.
-   */
-  int getPlaceColumn();
-
-  /**
-   * <pre>
-   * The row of the conversation's place in its project's field, counted from the centre. Unset when it has no place.
-   * </pre>
-   *
-   * <code>optional sint32 place_row = 24 [json_name = "placeRow"];</code>
-   * @return Whether the placeRow field is set.
-   */
-  boolean hasPlaceRow();
-  /**
-   * <pre>
-   * The row of the conversation's place in its project's field, counted from the centre. Unset when it has no place.
-   * </pre>
-   *
-   * <code>optional sint32 place_row = 24 [json_name = "placeRow"];</code>
-   * @return The placeRow.
-   */
-  int getPlaceRow();
-
-  /**
-   * <pre>
-   * The conversation's description: what it is for and where it stands, in a sentence or two. Empty when none is
-   * written.
-   * </pre>
-   *
-   * <code>string description = 25 [json_name = "description"];</code>
-   * @return The description.
-   */
-  java.lang.String getDescription();
-  /**
-   * <pre>
-   * The conversation's description: what it is for and where it stands, in a sentence or two. Empty when none is
-   * written.
-   * </pre>
-   *
-   * <code>string description = 25 [json_name = "description"];</code>
-   * @return The bytes for description.
-   */
-  com.google.protobuf.ByteString
-      getDescriptionBytes();
-
-  /**
-   * <pre>
-   * True while the owner wrote the session's title. Field.HandBackTitle clears it, so the title is written again.
-   * </pre>
-   *
-   * <code>bool title_by_owner = 26 [json_name = "titleByOwner"];</code>
-   * @return The titleByOwner.
-   */
-  boolean getTitleByOwner();
 
   /**
    * <pre>

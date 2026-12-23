@@ -21,7 +21,6 @@ public  final class ConversationResponse extends
   private ConversationResponse() {
     origin_ = "";
     items_ = emptyProtobufList();
-    goal_ = "";
     waiting_ = emptyProtobufList();
   }
   private int bitField0_;
@@ -228,73 +227,6 @@ public  final class ConversationResponse extends
   private void removeItems(int index) {
     ensureItemsIsMutable();
     items_.remove(index);
-  }
-
-  public static final int GOAL_FIELD_NUMBER = 3;
-  private java.lang.String goal_;
-  /**
-   * <pre>
-   * The active goal of the conversation.
-   * </pre>
-   *
-   * <code>string goal = 3 [json_name = "goal"];</code>
-   * @return The goal.
-   */
-  @java.lang.Override
-  public java.lang.String getGoal() {
-    return goal_;
-  }
-  /**
-   * <pre>
-   * The active goal of the conversation.
-   * </pre>
-   *
-   * <code>string goal = 3 [json_name = "goal"];</code>
-   * @return The bytes for goal.
-   */
-  @java.lang.Override
-  public com.google.protobuf.ByteString
-      getGoalBytes() {
-    return com.google.protobuf.ByteString.copyFromUtf8(goal_);
-  }
-  /**
-   * <pre>
-   * The active goal of the conversation.
-   * </pre>
-   *
-   * <code>string goal = 3 [json_name = "goal"];</code>
-   * @param value The goal to set.
-   */
-  private void setGoal(
-      java.lang.String value) {
-    java.util.Objects.requireNonNull(value);
-
-    goal_ = value;
-  }
-  /**
-   * <pre>
-   * The active goal of the conversation.
-   * </pre>
-   *
-   * <code>string goal = 3 [json_name = "goal"];</code>
-   */
-  private void clearGoal() {
-
-    goal_ = getDefaultInstance().getGoal();
-  }
-  /**
-   * <pre>
-   * The active goal of the conversation.
-   * </pre>
-   *
-   * <code>string goal = 3 [json_name = "goal"];</code>
-   * @param value The bytes for goal to set.
-   */
-  private void setGoalBytes(
-      com.google.protobuf.ByteString value) {
-    checkByteStringIsUtf8(value);
-    goal_ = value.toStringUtf8();
-
   }
 
   public static final int WAITING_FIELD_NUMBER = 4;
@@ -824,75 +756,6 @@ public  final class ConversationResponse extends
 
     /**
      * <pre>
-     * The active goal of the conversation.
-     * </pre>
-     *
-     * <code>string goal = 3 [json_name = "goal"];</code>
-     * @return The goal.
-     */
-    @java.lang.Override
-    public java.lang.String getGoal() {
-      return instance.getGoal();
-    }
-    /**
-     * <pre>
-     * The active goal of the conversation.
-     * </pre>
-     *
-     * <code>string goal = 3 [json_name = "goal"];</code>
-     * @return The bytes for goal.
-     */
-    @java.lang.Override
-    public com.google.protobuf.ByteString
-        getGoalBytes() {
-      return instance.getGoalBytes();
-    }
-    /**
-     * <pre>
-     * The active goal of the conversation.
-     * </pre>
-     *
-     * <code>string goal = 3 [json_name = "goal"];</code>
-     * @param value The goal to set.
-     * @return This builder for chaining.
-     */
-    public Builder setGoal(
-        java.lang.String value) {
-      copyOnWrite();
-      instance.setGoal(value);
-      return this;
-    }
-    /**
-     * <pre>
-     * The active goal of the conversation.
-     * </pre>
-     *
-     * <code>string goal = 3 [json_name = "goal"];</code>
-     * @return This builder for chaining.
-     */
-    public Builder clearGoal() {
-      copyOnWrite();
-      instance.clearGoal();
-      return this;
-    }
-    /**
-     * <pre>
-     * The active goal of the conversation.
-     * </pre>
-     *
-     * <code>string goal = 3 [json_name = "goal"];</code>
-     * @param value The bytes for goal to set.
-     * @return This builder for chaining.
-     */
-    public Builder setGoalBytes(
-        com.google.protobuf.ByteString value) {
-      copyOnWrite();
-      instance.setGoalBytes(value);
-      return this;
-    }
-
-    /**
-     * <pre>
      * The messages waiting to be sent to the conversation.
      * </pre>
      *
@@ -1132,14 +995,13 @@ public  final class ConversationResponse extends
             "origin_",
             "items_",
             io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem.class,
-            "goal_",
             "waiting_",
             io.github.joshsymonds.orrery.gen.orrery.v1.WaitingMessage.class,
             "context_",
           };
           java.lang.String info =
-              "\u0000\u0005\u0000\u0001\u0001\u0005\u0005\u0000\u0002\u0000\u0001\u0208\u0002\u001b" +
-              "\u0003\u0208\u0004\u001b\u0005\u1009\u0000";
+              "\u0000\u0004\u0000\u0001\u0001\u0005\u0004\u0000\u0002\u0000\u0001\u0208\u0002\u001b" +
+              "\u0004\u001b\u0005\u1009\u0000";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

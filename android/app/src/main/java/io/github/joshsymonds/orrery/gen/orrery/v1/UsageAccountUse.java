@@ -7,8 +7,7 @@ package io.github.joshsymonds.orrery.gen.orrery.v1;
 
 /**
  * <pre>
- * UsageAccountUse is what one account's requests did over the span: the directories they ran in and the epics they
- * belonged to.
+ * UsageAccountUse is what one account's requests did over the span: the directories they ran in.
  * </pre>
  *
  * Protobuf type {@code orrery.v1.UsageAccountUse}
@@ -22,7 +21,6 @@ public  final class UsageAccountUse extends
   private UsageAccountUse() {
     account_ = "";
     directories_ = emptyProtobufList();
-    epics_ = emptyProtobufList();
   }
   public static final int ACCOUNT_FIELD_NUMBER = 1;
   private java.lang.String account_;
@@ -229,135 +227,6 @@ public  final class UsageAccountUse extends
     directories_.remove(index);
   }
 
-  public static final int EPICS_FIELD_NUMBER = 3;
-  private com.google.protobuf.Internal.ProtobufList<java.lang.String> epics_;
-  /**
-   * <pre>
-   * The ids of the epics whose sessions made the requests, &lt;repo-id&gt;/&lt;slug&gt;.
-   * </pre>
-   *
-   * <code>repeated string epics = 3 [json_name = "epics"];</code>
-   * @return A list containing the epics.
-   */
-  @java.lang.Override
-  public java.util.List<java.lang.String> getEpicsList() {
-    return epics_;
-  }
-  /**
-   * <pre>
-   * The ids of the epics whose sessions made the requests, &lt;repo-id&gt;/&lt;slug&gt;.
-   * </pre>
-   *
-   * <code>repeated string epics = 3 [json_name = "epics"];</code>
-   * @return The count of epics.
-   */
-  @java.lang.Override
-  public int getEpicsCount() {
-    return epics_.size();
-  }
-  /**
-   * <pre>
-   * The ids of the epics whose sessions made the requests, &lt;repo-id&gt;/&lt;slug&gt;.
-   * </pre>
-   *
-   * <code>repeated string epics = 3 [json_name = "epics"];</code>
-   * @param index The index of the element to return.
-   * @return The epics at the given index.
-   */
-  @java.lang.Override
-  public java.lang.String getEpics(int index) {
-    return epics_.get(index);
-  }
-  /**
-   * <pre>
-   * The ids of the epics whose sessions made the requests, &lt;repo-id&gt;/&lt;slug&gt;.
-   * </pre>
-   *
-   * <code>repeated string epics = 3 [json_name = "epics"];</code>
-   * @param index The index of the value to return.
-   * @return The bytes of the epics at the given index.
-   */
-  @java.lang.Override
-  public com.google.protobuf.ByteString
-      getEpicsBytes(int index) {
-    return com.google.protobuf.ByteString.copyFromUtf8(
-        epics_.get(index));
-  }
-  private void ensureEpicsIsMutable() {
-    com.google.protobuf.Internal.ProtobufList<java.lang.String> tmp =
-        epics_;  if (!tmp.isModifiable()) {
-      epics_ =
-          com.google.protobuf.GeneratedMessageLite.mutableCopy(tmp);
-     }
-  }
-  /**
-   * <pre>
-   * The ids of the epics whose sessions made the requests, &lt;repo-id&gt;/&lt;slug&gt;.
-   * </pre>
-   *
-   * <code>repeated string epics = 3 [json_name = "epics"];</code>
-   * @param index The index to set the value at.
-   * @param value The epics to set.
-   */
-  private void setEpics(
-      int index, java.lang.String value) {
-    java.util.Objects.requireNonNull(value);
-    ensureEpicsIsMutable();
-    epics_.set(index, value);
-  }
-  /**
-   * <pre>
-   * The ids of the epics whose sessions made the requests, &lt;repo-id&gt;/&lt;slug&gt;.
-   * </pre>
-   *
-   * <code>repeated string epics = 3 [json_name = "epics"];</code>
-   * @param value The epics to add.
-   */
-  private void addEpics(
-      java.lang.String value) {
-    java.util.Objects.requireNonNull(value);
-    ensureEpicsIsMutable();
-    epics_.add(value);
-  }
-  /**
-   * <pre>
-   * The ids of the epics whose sessions made the requests, &lt;repo-id&gt;/&lt;slug&gt;.
-   * </pre>
-   *
-   * <code>repeated string epics = 3 [json_name = "epics"];</code>
-   * @param values The epics to add.
-   */
-  private void addAllEpics(
-      java.lang.Iterable<java.lang.String> values) {
-    ensureEpicsIsMutable();
-    com.google.protobuf.AbstractMessageLite.addAll(
-        values, epics_);
-  }
-  /**
-   * <pre>
-   * The ids of the epics whose sessions made the requests, &lt;repo-id&gt;/&lt;slug&gt;.
-   * </pre>
-   *
-   * <code>repeated string epics = 3 [json_name = "epics"];</code>
-   */
-  private void clearEpics() {
-    epics_ = emptyProtobufList();
-  }
-  /**
-   * <pre>
-   * The ids of the epics whose sessions made the requests, &lt;repo-id&gt;/&lt;slug&gt;.
-   * </pre>
-   *
-   * <code>repeated string epics = 3 [json_name = "epics"];</code>
-   * @param value The bytes of the epics to add.
-   */
-  private void addEpicsBytes(
-      com.google.protobuf.ByteString value) {
-    checkByteStringIsUtf8(value);
-    ensureEpicsIsMutable();
-    epics_.add(value.toStringUtf8());
-  }
-
   public static io.github.joshsymonds.orrery.gen.orrery.v1.UsageAccountUse parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -443,8 +312,7 @@ public  final class UsageAccountUse extends
 
   /**
    * <pre>
-   * UsageAccountUse is what one account's requests did over the span: the directories they ran in and the epics they
-   * belonged to.
+   * UsageAccountUse is what one account's requests did over the span: the directories they ran in.
    * </pre>
    *
    * Protobuf type {@code orrery.v1.UsageAccountUse}
@@ -679,134 +547,6 @@ public  final class UsageAccountUse extends
       return this;
     }
 
-    /**
-     * <pre>
-     * The ids of the epics whose sessions made the requests, &lt;repo-id&gt;/&lt;slug&gt;.
-     * </pre>
-     *
-     * <code>repeated string epics = 3 [json_name = "epics"];</code>
-     * @return A list containing the epics.
-     */
-    @java.lang.Override
-    public java.util.List<java.lang.String>
-        getEpicsList() {
-      return java.util.Collections.unmodifiableList(
-          instance.getEpicsList());
-    }
-    /**
-     * <pre>
-     * The ids of the epics whose sessions made the requests, &lt;repo-id&gt;/&lt;slug&gt;.
-     * </pre>
-     *
-     * <code>repeated string epics = 3 [json_name = "epics"];</code>
-     * @return The count of epics.
-     */
-    @java.lang.Override
-    public int getEpicsCount() {
-      return instance.getEpicsCount();
-    }
-    /**
-     * <pre>
-     * The ids of the epics whose sessions made the requests, &lt;repo-id&gt;/&lt;slug&gt;.
-     * </pre>
-     *
-     * <code>repeated string epics = 3 [json_name = "epics"];</code>
-     * @param index The index of the element to return.
-     * @return The epics at the given index.
-     */
-    @java.lang.Override
-    public java.lang.String getEpics(int index) {
-      return instance.getEpics(index);
-    }
-    /**
-     * <pre>
-     * The ids of the epics whose sessions made the requests, &lt;repo-id&gt;/&lt;slug&gt;.
-     * </pre>
-     *
-     * <code>repeated string epics = 3 [json_name = "epics"];</code>
-     * @param index The index of the value to return.
-     * @return The bytes of the epics at the given index.
-     */
-    @java.lang.Override
-    public com.google.protobuf.ByteString
-        getEpicsBytes(int index) {
-      return instance.getEpicsBytes(index);
-    }
-    /**
-     * <pre>
-     * The ids of the epics whose sessions made the requests, &lt;repo-id&gt;/&lt;slug&gt;.
-     * </pre>
-     *
-     * <code>repeated string epics = 3 [json_name = "epics"];</code>
-     * @param index The index to set the value at.
-     * @param value The epics to set.
-     * @return This builder for chaining.
-     */
-    public Builder setEpics(
-        int index, java.lang.String value) {
-      copyOnWrite();
-      instance.setEpics(index, value);
-      return this;
-    }
-    /**
-     * <pre>
-     * The ids of the epics whose sessions made the requests, &lt;repo-id&gt;/&lt;slug&gt;.
-     * </pre>
-     *
-     * <code>repeated string epics = 3 [json_name = "epics"];</code>
-     * @param value The epics to add.
-     * @return This builder for chaining.
-     */
-    public Builder addEpics(
-        java.lang.String value) {
-      copyOnWrite();
-      instance.addEpics(value);
-      return this;
-    }
-    /**
-     * <pre>
-     * The ids of the epics whose sessions made the requests, &lt;repo-id&gt;/&lt;slug&gt;.
-     * </pre>
-     *
-     * <code>repeated string epics = 3 [json_name = "epics"];</code>
-     * @param values The epics to add.
-     * @return This builder for chaining.
-     */
-    public Builder addAllEpics(
-        java.lang.Iterable<java.lang.String> values) {
-      copyOnWrite();
-      instance.addAllEpics(values);
-      return this;
-    }
-    /**
-     * <pre>
-     * The ids of the epics whose sessions made the requests, &lt;repo-id&gt;/&lt;slug&gt;.
-     * </pre>
-     *
-     * <code>repeated string epics = 3 [json_name = "epics"];</code>
-     * @return This builder for chaining.
-     */
-    public Builder clearEpics() {
-      copyOnWrite();
-      instance.clearEpics();
-      return this;
-    }
-    /**
-     * <pre>
-     * The ids of the epics whose sessions made the requests, &lt;repo-id&gt;/&lt;slug&gt;.
-     * </pre>
-     *
-     * <code>repeated string epics = 3 [json_name = "epics"];</code>
-     * @param value The bytes of the epics to add.
-     * @return This builder for chaining.
-     */
-    public Builder addEpicsBytes(
-        com.google.protobuf.ByteString value) {
-      copyOnWrite();
-      instance.addEpicsBytes(value);
-      return this;
-    }
-
     // @@protoc_insertion_point(builder_scope:orrery.v1.UsageAccountUse)
   }
   @java.lang.Override
@@ -826,11 +566,10 @@ public  final class UsageAccountUse extends
             "account_",
             "directories_",
             io.github.joshsymonds.orrery.gen.orrery.v1.UsageAccountDirectory.class,
-            "epics_",
           };
           java.lang.String info =
-              "\u0000\u0003\u0000\u0000\u0001\u0003\u0003\u0000\u0002\u0000\u0001\u0208\u0002\u001b" +
-              "\u0003\u021a";
+              "\u0000\u0002\u0000\u0000\u0001\u0002\u0002\u0000\u0001\u0000\u0001\u0208\u0002\u001b" +
+              "";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

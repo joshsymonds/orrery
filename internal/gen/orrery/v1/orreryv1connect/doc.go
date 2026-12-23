@@ -1,3 +1,4 @@
-// Package orreryv1connect holds the Connect client and handler code generated for the orrery.v1 Sessions, Events,
-// Control, Panes, Host, Presence, Push, Picker, Pools, Epics, Steps, Evidence and Notices services.
+// Package orreryv1connect holds the Connect client and handler code generated for the orrery.v1 Accounts, Control,
+// Devices, Events, Host, Inbox, Notices, Panes, Picker, Pins, Presence, Push, Routes, Sessions, Steps, Tabs and Usage
+// services.
 package orreryv1connect

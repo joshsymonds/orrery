@@ -10,170 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file orrery/v1/usage.proto.
  */
 export const file_orrery_v1_usage: GenFile = /*@__PURE__*/
-  fileDesc("ChVvcnJlcnkvdjEvdXNhZ2UucHJvdG8SCW9ycmVyeS52MSImChZVc2FnZUVwaWNUb3RhbHNSZXF1ZXN0EgwKBGVwaWMYASABKAkiYQoQVXNhZ2VFcGljU2Vzc2lvbhIPCgdzZXNzaW9uGAEgASgJEg4KBnNoYXJlZBgCIAEoCBIsCgZ0b3RhbHMYAyADKAsyHC5vcnJlcnkudjEuVXNhZ2VTZXNzaW9uVG90YWwiSAoXVXNhZ2VFcGljVG90YWxzUmVzcG9uc2USLQoIc2Vzc2lvbnMYASADKAsyGy5vcnJlcnkudjEuVXNhZ2VFcGljU2Vzc2lvbiIqChdVc2FnZUZpZWxkVG90YWxzUmVxdWVzdBIPCgdwcm9qZWN0GAEgASgJIjoKD1VzYWdlRmllbGRUb3RhbBIMCgRraW5kGAEgASgJEgoKAmlkGAIgASgJEg0KBXRvdGFsGAMgASgDIlQKGFVzYWdlRmllbGRUb3RhbHNSZXNwb25zZRIMCgR1bml0GAEgASgJEioKBnBpZWNlcxgCIAMoCzIaLm9ycmVyeS52MS5Vc2FnZUZpZWxkVG90YWwiFgoUVXNhZ2VSZWFkaW5nc1JlcXVlc3QiqQEKDFVzYWdlUmVhZGluZxIPCgdhY2NvdW50GAEgASgJEg0KBWNsYWltGAIgASgJEhgKC3V0aWxpemF0aW9uGAMgASgBSACIAQESEgoFcmVzZXQYBCABKANIAYgBARIOCgZzdGF0dXMYBSABKAkSEAoIb2JzZXJ2ZWQYBiABKAMSDwoHZHJvcHBlZBgHIAEoCEIOCgxfdXRpbGl6YXRpb25CCAoGX3Jlc2V0In0KFVVzYWdlUmVhZGluZ3NSZXNwb25zZRIpCghyZWFkaW5ncxgBIAMoCzIXLm9ycmVyeS52MS5Vc2FnZVJlYWRpbmcSOQoQYWNjb3VudF9zbmFwc2hvdBgCIAEoCzIfLm9ycmVyeS52MS5Vc2FnZUFjY291bnRTbmFwc2hvdCLVCQoUVXNhZ2VBY2NvdW50U25hcHNob3QSEAoIcmV2aXNpb24YASABKAQSEAoIY29tcGxldGUYAiABKAgSMQoEcm93cxgDIAMoCzIjLm9ycmVyeS52MS5Vc2FnZUFjY291bnRTbmFwc2hvdC5Sb3cSOQoIcmVtb3ZhbHMYBCADKAsyJy5vcnJlcnkudjEuVXNhZ2VBY2NvdW50U25hcHNob3QuUmVtb3ZhbBpQCghJZGVudGl0eRIQCghwcm92aWRlchgBIAEoCRIVCgthY2NvdW50X2tleRgCIAEoCUgAEhQKCnNvdXJjZV9rZXkYAyABKAlIAEIFCgNrZXkaWwoGU291cmNlEgsKA2tleRgBIAEoCRIMCgRraW5kGAIgASgJEhEKBGhvc3QYAyABKAlIAIgBARIRCgRzZWF0GAQgASgJSAGIAQFCBwoFX2hvc3RCBwoFX3NlYXQakwMKBldpbmRvdxINCgVjbGFpbRgBIAEoCRIXCgpwZXJpb2Rfa2V5GAIgASgJSACIAQESHQoQZHVyYXRpb25fc2Vjb25kcxgDIAEoA0gBiAEBEhgKC3V0aWxpemF0aW9uGAQgASgBSAKIAQESGAoLb2JzZXJ2ZWRfYXQYBSABKANIA4gBARIVCghyZXNldF9hdBgGIAEoA0gEiAEBEhMKBnN0YXR1cxgHIAEoCUgFiAEBEhQKB2xpbWl0ZWQYCCABKAhIBogBARIVCghzdGFsZV9hdBgJIAEoA0gHiAEBEiQKF3V0aWxpemF0aW9uX29ic2VydmVkX2F0GAogASgDSAiIAQFCDQoLX3BlcmlvZF9rZXlCEwoRX2R1cmF0aW9uX3NlY29uZHNCDgoMX3V0aWxpemF0aW9uQg4KDF9vYnNlcnZlZF9hdEILCglfcmVzZXRfYXRCCQoHX3N0YXR1c0IKCghfbGltaXRlZEILCglfc3RhbGVfYXRCGgoYX3V0aWxpemF0aW9uX29ic2VydmVkX2F0GtcCCgNSb3cSOgoIaWRlbnRpdHkYASABKAsyKC5vcnJlcnkudjEuVXNhZ2VBY2NvdW50U25hcHNob3QuSWRlbnRpdHkSDQoFbGFiZWwYAiABKAkSNwoHc291cmNlcxgDIAMoCzImLm9ycmVyeS52MS5Vc2FnZUFjY291bnRTbmFwc2hvdC5Tb3VyY2USHgoRc3RvcmVkX2FjY291bnRfaWQYBCABKAlIAIgBARIUCgdjdXJyZW50GAUgASgISAGIAQESFwoKaXNfZGVmYXVsdBgGIAEoCEgCiAEBEjcKB3dpbmRvd3MYByADKAsyJi5vcnJlcnkudjEuVXNhZ2VBY2NvdW50U25hcHNob3QuV2luZG93EhMKC3VuYXZhaWxhYmxlGAggASgIQhQKEl9zdG9yZWRfYWNjb3VudF9pZEIKCghfY3VycmVudEINCgtfaXNfZGVmYXVsdBqLAQoHUmVtb3ZhbBI6CghpZGVudGl0eRgBIAEoCzIoLm9ycmVyeS52MS5Vc2FnZUFjY291bnRTbmFwc2hvdC5JZGVudGl0eRISCgVjbGFpbRgCIAEoCUgAiAEBEhcKCnBlcmlvZF9rZXkYAyABKAlIAYgBAUIICgZfY2xhaW1CDQoLX3BlcmlvZF9rZXkiLAoZVXNhZ2VTZXNzaW9uVG90YWxzUmVxdWVzdBIPCgdzZXNzaW9uGAEgASgJIvcDChFVc2FnZVNlc3Npb25Ub3RhbBINCgVtb2RlbBgBIAEoCRISCgphZ2VudF90eXBlGAIgASgJEhAKCHJlcXVlc3RzGAMgASgDEhQKDGlucHV0X3Rva2VucxgEIAEoAxIVCg1vdXRwdXRfdG9rZW5zGAUgASgDEhkKEWNhY2hlX3JlYWRfdG9rZW5zGAYgASgDEhoKEmNhY2hlX3dyaXRlX3Rva2VucxgHIAEoAxIcChRiaWxsZWRfY29zdF9uYW5vX3VzZBgIIAEoAxIaChJsaXN0X2Nvc3RfbmFub191c2QYCSABKAMSIAoTbGlzdF9pbnB1dF9uYW5vX3VzZBgKIAEoA0gAiAEBEiEKFGxpc3Rfb3V0cHV0X25hbm9fdXNkGAsgASgDSAGIAQESJQoYbGlzdF9jYWNoZV9yZWFkX25hbm9fdXNkGAwgASgDSAKIAQESJgoZbGlzdF9jYWNoZV93cml0ZV9uYW5vX3VzZBgNIAEoA0gDiAEBEg8KB2FjY291bnQYDiABKAlCFgoUX2xpc3RfaW5wdXRfbmFub191c2RCFwoVX2xpc3Rfb3V0cHV0X25hbm9fdXNkQhsKGV9saXN0X2NhY2hlX3JlYWRfbmFub191c2RCHAoaX2xpc3RfY2FjaGVfd3JpdGVfbmFub191c2QiSgoaVXNhZ2VTZXNzaW9uVG90YWxzUmVzcG9uc2USLAoGdG90YWxzGAEgAygLMhwub3JyZXJ5LnYxLlVzYWdlU2Vzc2lvblRvdGFsIi0KEVVzYWdlU3BlbmRSZXF1ZXN0EgwKBGZyb20YASABKAMSCgoCdG8YAiABKAMidwoOVXNhZ2VTZWF0U3BlbmQSDAoEc2VhdBgBIAEoCRIcChRiaWxsZWRfY29zdF9uYW5vX3VzZBgCIAEoAxIaChJsaXN0X2Nvc3RfbmFub191c2QYAyABKAMSHQoVdW5rbm93bl9jb3N0X3JlcXVlc3RzGAQgASgDIj4KElVzYWdlU3BlbmRSZXNwb25zZRIoCgVzZWF0cxgBIAMoCzIZLm9ycmVyeS52MS5Vc2FnZVNlYXRTcGVuZCImChhVc2FnZUFjY291bnRTcGVuZFJlcXVlc3QSCgoCdG8YASABKAMinAEKEVVzYWdlQWNjb3VudFNwZW5kEg8KB2FjY291bnQYASABKAkSGgoSYmlsbGVkXzFkX25hbm9fdXNkGAIgASgDEhoKEmJpbGxlZF83ZF9uYW5vX3VzZBgDIAEoAxIbChNiaWxsZWRfMzFkX25hbm9fdXNkGAQgASgDEiEKGXVua25vd25fY29zdF9yZXF1ZXN0c18zMWQYBSABKAMiSwoZVXNhZ2VBY2NvdW50U3BlbmRSZXNwb25zZRIuCghhY2NvdW50cxgBIAMoCzIcLm9ycmVyeS52MS5Vc2FnZUFjY291bnRTcGVuZCIyChZVc2FnZUFjY291bnRVc2VSZXF1ZXN0EgwKBGZyb20YASABKAMSCgoCdG8YAiABKAMiaAoPVXNhZ2VBY2NvdW50VXNlEg8KB2FjY291bnQYASABKAkSNQoLZGlyZWN0b3JpZXMYAiADKAsyIC5vcnJlcnkudjEuVXNhZ2VBY2NvdW50RGlyZWN0b3J5Eg0KBWVwaWNzGAMgAygJIjwKFVVzYWdlQWNjb3VudERpcmVjdG9yeRIRCglkaXJlY3RvcnkYASABKAkSEAoIc2Vzc2lvbnMYAiABKAMiRwoXVXNhZ2VBY2NvdW50VXNlUmVzcG9uc2USLAoIYWNjb3VudHMYASADKAsyGi5vcnJlcnkudjEuVXNhZ2VBY2NvdW50VXNlIjcKG1VzYWdlRGlyZWN0b3J5VG90YWxzUmVxdWVzdBIMCgRmcm9tGAEgASgDEgoKAnRvGAIgASgDItsBChNVc2FnZURpcmVjdG9yeVRvdGFsEhEKCWRpcmVjdG9yeRgBIAEoCRIQCghyZXF1ZXN0cxgCIAEoAxIUCgxpbnB1dF90b2tlbnMYAyABKAMSFQoNb3V0cHV0X3Rva2VucxgEIAEoAxIZChFjYWNoZV9yZWFkX3Rva2VucxgFIAEoAxIaChJjYWNoZV93cml0ZV90b2tlbnMYBiABKAMSHAoUYmlsbGVkX2Nvc3RfbmFub191c2QYByABKAMSHQoVdW5rbm93bl9jb3N0X3JlcXVlc3RzGAggASgDIlMKHFVzYWdlRGlyZWN0b3J5VG90YWxzUmVzcG9uc2USMwoLZGlyZWN0b3JpZXMYASADKAsyHi5vcnJlcnkudjEuVXNhZ2VEaXJlY3RvcnlUb3RhbCIzChdVc2FnZU1vZGVsVG90YWxzUmVxdWVzdBIMCgRmcm9tGAEgASgDEgoKAnRvGAIgASgDIqoDCg9Vc2FnZU1vZGVsVG90YWwSDQoFbW9kZWwYASABKAkSFAoMc2Vzc2lvbl9raW5kGAIgASgJEgwKBHJvbGUYAyABKAkSEAoIcmVxdWVzdHMYBCABKAMSFAoMaW5wdXRfdG9rZW5zGAUgASgDEhUKDW91dHB1dF90b2tlbnMYBiABKAMSGQoRY2FjaGVfcmVhZF90b2tlbnMYByABKAMSGgoSY2FjaGVfd3JpdGVfdG9rZW5zGAggASgDEhwKFGJpbGxlZF9jb3N0X25hbm9fdXNkGAkgASgDEhoKEmxpc3RfY29zdF9uYW5vX3VzZBgKIAEoAxIbChNsaXN0X2lucHV0X25hbm9fdXNkGAsgASgDEhwKFGxpc3Rfb3V0cHV0X25hbm9fdXNkGAwgASgDEiAKGGxpc3RfY2FjaGVfcmVhZF9uYW5vX3VzZBgNIAEoAxIhChlsaXN0X2NhY2hlX3dyaXRlX25hbm9fdXNkGA4gASgDEhkKEXVucHJpY2VkX3JlcXVlc3RzGA8gASgDEhkKEXVuYmlsbGVkX3JlcXVlc3RzGBAgASgDIkYKGFVzYWdlTW9kZWxUb3RhbHNSZXNwb25zZRIqCgZ0b3RhbHMYASADKAsyGi5vcnJlcnkudjEuVXNhZ2VNb2RlbFRvdGFsMpMGCgVVc2FnZRJZCgxBY2NvdW50U3BlbmQSIy5vcnJlcnkudjEuVXNhZ2VBY2NvdW50U3BlbmRSZXF1ZXN0GiQub3JyZXJ5LnYxLlVzYWdlQWNjb3VudFNwZW5kUmVzcG9uc2USUwoKQWNjb3VudFVzZRIhLm9ycmVyeS52MS5Vc2FnZUFjY291bnRVc2VSZXF1ZXN0GiIub3JyZXJ5LnYxLlVzYWdlQWNjb3VudFVzZVJlc3BvbnNlEmIKD0RpcmVjdG9yeVRvdGFscxImLm9ycmVyeS52MS5Vc2FnZURpcmVjdG9yeVRvdGFsc1JlcXVlc3QaJy5vcnJlcnkudjEuVXNhZ2VEaXJlY3RvcnlUb3RhbHNSZXNwb25zZRJTCgpFcGljVG90YWxzEiEub3JyZXJ5LnYxLlVzYWdlRXBpY1RvdGFsc1JlcXVlc3QaIi5vcnJlcnkudjEuVXNhZ2VFcGljVG90YWxzUmVzcG9uc2USVgoLRmllbGRUb3RhbHMSIi5vcnJlcnkudjEuVXNhZ2VGaWVsZFRvdGFsc1JlcXVlc3QaIy5vcnJlcnkudjEuVXNhZ2VGaWVsZFRvdGFsc1Jlc3BvbnNlElYKC01vZGVsVG90YWxzEiIub3JyZXJ5LnYxLlVzYWdlTW9kZWxUb3RhbHNSZXF1ZXN0GiMub3JyZXJ5LnYxLlVzYWdlTW9kZWxUb3RhbHNSZXNwb25zZRJNCghSZWFkaW5ncxIfLm9ycmVyeS52MS5Vc2FnZVJlYWRpbmdzUmVxdWVzdBogLm9ycmVyeS52MS5Vc2FnZVJlYWRpbmdzUmVzcG9uc2USXAoNU2Vzc2lvblRvdGFscxIkLm9ycmVyeS52MS5Vc2FnZVNlc3Npb25Ub3RhbHNSZXF1ZXN0GiUub3JyZXJ5LnYxLlVzYWdlU2Vzc2lvblRvdGFsc1Jlc3BvbnNlEkQKBVNwZW5kEhwub3JyZXJ5LnYxLlVzYWdlU3BlbmRSZXF1ZXN0Gh0ub3JyZXJ5LnYxLlVzYWdlU3BlbmRSZXNwb25zZWIGcHJvdG8z");
-
-/**
- * UsageEpicTotalsRequest names the epic whose sessions are totalled.
- *
- * @generated from message orrery.v1.UsageEpicTotalsRequest
- */
-export type UsageEpicTotalsRequest = Message<"orrery.v1.UsageEpicTotalsRequest"> & {
-  /**
-   * The epic id, <repo-id>/<slug>.
-   *
-   * @generated from field: string epic = 1;
-   */
-  epic: string;
-};
-
-/**
- * Describes the message orrery.v1.UsageEpicTotalsRequest.
- * Use `create(UsageEpicTotalsRequestSchema)` to create a new message.
- */
-export const UsageEpicTotalsRequestSchema: GenMessage<UsageEpicTotalsRequest> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_usage, 0);
-
-/**
- * UsageEpicSession is the totals of one session of an epic.
- *
- * @generated from message orrery.v1.UsageEpicSession
- */
-export type UsageEpicSession = Message<"orrery.v1.UsageEpicSession"> & {
-  /**
-   * The orrery session id.
-   *
-   * @generated from field: string session = 1;
-   */
-  session: string;
-
-  /**
-   * Whether the session is the epic's steerer, whose spend is not in the epic's total.
-   *
-   * @generated from field: bool shared = 2;
-   */
-  shared: boolean;
-
-  /**
-   * The totals of the session, the same rows SessionTotals answers for it.
-   *
-   * @generated from field: repeated orrery.v1.UsageSessionTotal totals = 3;
-   */
-  totals: UsageSessionTotal[];
-};
-
-/**
- * Describes the message orrery.v1.UsageEpicSession.
- * Use `create(UsageEpicSessionSchema)` to create a new message.
- */
-export const UsageEpicSessionSchema: GenMessage<UsageEpicSession> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_usage, 1);
-
-/**
- * UsageEpicTotalsResponse carries the totals of each session of an epic.
- *
- * @generated from message orrery.v1.UsageEpicTotalsResponse
- */
-export type UsageEpicTotalsResponse = Message<"orrery.v1.UsageEpicTotalsResponse"> & {
-  /**
-   * The sessions of the epic: its step sessions and its steerer.
-   *
-   * @generated from field: repeated orrery.v1.UsageEpicSession sessions = 1;
-   */
-  sessions: UsageEpicSession[];
-};
-
-/**
- * Describes the message orrery.v1.UsageEpicTotalsResponse.
- * Use `create(UsageEpicTotalsResponseSchema)` to create a new message.
- */
-export const UsageEpicTotalsResponseSchema: GenMessage<UsageEpicTotalsResponse> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_usage, 2);
-
-/**
- * UsageFieldTotalsRequest names the project whose pieces' costs are totalled.
- *
- * @generated from message orrery.v1.UsageFieldTotalsRequest
- */
-export type UsageFieldTotalsRequest = Message<"orrery.v1.UsageFieldTotalsRequest"> & {
-  /**
-   * The project's id: the repository id its epics' ids begin with.
-   *
-   * @generated from field: string project = 1;
-   */
-  project: string;
-};
-
-/**
- * Describes the message orrery.v1.UsageFieldTotalsRequest.
- * Use `create(UsageFieldTotalsRequestSchema)` to create a new message.
- */
-export const UsageFieldTotalsRequestSchema: GenMessage<UsageFieldTotalsRequest> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_usage, 3);
-
-/**
- * UsageFieldTotal is what one piece of a project has cost: a conversation, an epic or a design.
- *
- * @generated from message orrery.v1.UsageFieldTotal
- */
-export type UsageFieldTotal = Message<"orrery.v1.UsageFieldTotal"> & {
-  /**
-   * The kind of piece: conversation, epic or design.
-   *
-   * @generated from field: string kind = 1;
-   */
-  kind: string;
-
-  /**
-   * The piece's id: the conversation's session id, the epic's id or the design's id.
-   *
-   * @generated from field: string id = 2;
-   */
-  id: string;
-
-  /**
-   * The piece's total, in the unit the response names.
-   *
-   * @generated from field: int64 total = 3;
-   */
-  total: bigint;
-};
-
-/**
- * Describes the message orrery.v1.UsageFieldTotal.
- * Use `create(UsageFieldTotalSchema)` to create a new message.
- */
-export const UsageFieldTotalSchema: GenMessage<UsageFieldTotal> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_usage, 4);
-
-/**
- * UsageFieldTotalsResponse carries what each piece of a project has cost, in one unit.
- *
- * @generated from message orrery.v1.UsageFieldTotalsResponse
- */
-export type UsageFieldTotalsResponse = Message<"orrery.v1.UsageFieldTotalsResponse"> & {
-  /**
-   * The unit each total is in: tokens where the project's directory is pinned to a subscription, and nano_usd where it
-   * is billed.
-   *
-   * @generated from field: string unit = 1;
-   */
-  unit: string;
-
-  /**
-   * The pieces of the project, one entry for each conversation, epic and design; a piece that has not started has a
-   * total of zero.
-   *
-   * @generated from field: repeated orrery.v1.UsageFieldTotal pieces = 2;
-   */
-  pieces: UsageFieldTotal[];
-};
-
-/**
- * Describes the message orrery.v1.UsageFieldTotalsResponse.
- * Use `create(UsageFieldTotalsResponseSchema)` to create a new message.
- */
-export const UsageFieldTotalsResponseSchema: GenMessage<UsageFieldTotalsResponse> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_usage, 5);
+  fileDesc("ChVvcnJlcnkvdjEvdXNhZ2UucHJvdG8SCW9ycmVyeS52MSIWChRVc2FnZVJlYWRpbmdzUmVxdWVzdCKpAQoMVXNhZ2VSZWFkaW5nEg8KB2FjY291bnQYASABKAkSDQoFY2xhaW0YAiABKAkSGAoLdXRpbGl6YXRpb24YAyABKAFIAIgBARISCgVyZXNldBgEIAEoA0gBiAEBEg4KBnN0YXR1cxgFIAEoCRIQCghvYnNlcnZlZBgGIAEoAxIPCgdkcm9wcGVkGAcgASgIQg4KDF91dGlsaXphdGlvbkIICgZfcmVzZXQifQoVVXNhZ2VSZWFkaW5nc1Jlc3BvbnNlEikKCHJlYWRpbmdzGAEgAygLMhcub3JyZXJ5LnYxLlVzYWdlUmVhZGluZxI5ChBhY2NvdW50X3NuYXBzaG90GAIgASgLMh8ub3JyZXJ5LnYxLlVzYWdlQWNjb3VudFNuYXBzaG90ItUJChRVc2FnZUFjY291bnRTbmFwc2hvdBIQCghyZXZpc2lvbhgBIAEoBBIQCghjb21wbGV0ZRgCIAEoCBIxCgRyb3dzGAMgAygLMiMub3JyZXJ5LnYxLlVzYWdlQWNjb3VudFNuYXBzaG90LlJvdxI5CghyZW1vdmFscxgEIAMoCzInLm9ycmVyeS52MS5Vc2FnZUFjY291bnRTbmFwc2hvdC5SZW1vdmFsGlAKCElkZW50aXR5EhAKCHByb3ZpZGVyGAEgASgJEhUKC2FjY291bnRfa2V5GAIgASgJSAASFAoKc291cmNlX2tleRgDIAEoCUgAQgUKA2tleRpbCgZTb3VyY2USCwoDa2V5GAEgASgJEgwKBGtpbmQYAiABKAkSEQoEaG9zdBgDIAEoCUgAiAEBEhEKBHNlYXQYBCABKAlIAYgBAUIHCgVfaG9zdEIHCgVfc2VhdBqTAwoGV2luZG93Eg0KBWNsYWltGAEgASgJEhcKCnBlcmlvZF9rZXkYAiABKAlIAIgBARIdChBkdXJhdGlvbl9zZWNvbmRzGAMgASgDSAGIAQESGAoLdXRpbGl6YXRpb24YBCABKAFIAogBARIYCgtvYnNlcnZlZF9hdBgFIAEoA0gDiAEBEhUKCHJlc2V0X2F0GAYgASgDSASIAQESEwoGc3RhdHVzGAcgASgJSAWIAQESFAoHbGltaXRlZBgIIAEoCEgGiAEBEhUKCHN0YWxlX2F0GAkgASgDSAeIAQESJAoXdXRpbGl6YXRpb25fb2JzZXJ2ZWRfYXQYCiABKANICIgBAUINCgtfcGVyaW9kX2tleUITChFfZHVyYXRpb25fc2Vjb25kc0IOCgxfdXRpbGl6YXRpb25CDgoMX29ic2VydmVkX2F0QgsKCV9yZXNldF9hdEIJCgdfc3RhdHVzQgoKCF9saW1pdGVkQgsKCV9zdGFsZV9hdEIaChhfdXRpbGl6YXRpb25fb2JzZXJ2ZWRfYXQa1wIKA1JvdxI6CghpZGVudGl0eRgBIAEoCzIoLm9ycmVyeS52MS5Vc2FnZUFjY291bnRTbmFwc2hvdC5JZGVudGl0eRINCgVsYWJlbBgCIAEoCRI3Cgdzb3VyY2VzGAMgAygLMiYub3JyZXJ5LnYxLlVzYWdlQWNjb3VudFNuYXBzaG90LlNvdXJjZRIeChFzdG9yZWRfYWNjb3VudF9pZBgEIAEoCUgAiAEBEhQKB2N1cnJlbnQYBSABKAhIAYgBARIXCgppc19kZWZhdWx0GAYgASgISAKIAQESNwoHd2luZG93cxgHIAMoCzImLm9ycmVyeS52MS5Vc2FnZUFjY291bnRTbmFwc2hvdC5XaW5kb3cSEwoLdW5hdmFpbGFibGUYCCABKAhCFAoSX3N0b3JlZF9hY2NvdW50X2lkQgoKCF9jdXJyZW50Qg0KC19pc19kZWZhdWx0GosBCgdSZW1vdmFsEjoKCGlkZW50aXR5GAEgASgLMigub3JyZXJ5LnYxLlVzYWdlQWNjb3VudFNuYXBzaG90LklkZW50aXR5EhIKBWNsYWltGAIgASgJSACIAQESFwoKcGVyaW9kX2tleRgDIAEoCUgBiAEBQggKBl9jbGFpbUINCgtfcGVyaW9kX2tleSIsChlVc2FnZVNlc3Npb25Ub3RhbHNSZXF1ZXN0Eg8KB3Nlc3Npb24YASABKAki9wMKEVVzYWdlU2Vzc2lvblRvdGFsEg0KBW1vZGVsGAEgASgJEhIKCmFnZW50X3R5cGUYAiABKAkSEAoIcmVxdWVzdHMYAyABKAMSFAoMaW5wdXRfdG9rZW5zGAQgASgDEhUKDW91dHB1dF90b2tlbnMYBSABKAMSGQoRY2FjaGVfcmVhZF90b2tlbnMYBiABKAMSGgoSY2FjaGVfd3JpdGVfdG9rZW5zGAcgASgDEhwKFGJpbGxlZF9jb3N0X25hbm9fdXNkGAggASgDEhoKEmxpc3RfY29zdF9uYW5vX3VzZBgJIAEoAxIgChNsaXN0X2lucHV0X25hbm9fdXNkGAogASgDSACIAQESIQoUbGlzdF9vdXRwdXRfbmFub191c2QYCyABKANIAYgBARIlChhsaXN0X2NhY2hlX3JlYWRfbmFub191c2QYDCABKANIAogBARImChlsaXN0X2NhY2hlX3dyaXRlX25hbm9fdXNkGA0gASgDSAOIAQESDwoHYWNjb3VudBgOIAEoCUIWChRfbGlzdF9pbnB1dF9uYW5vX3VzZEIXChVfbGlzdF9vdXRwdXRfbmFub191c2RCGwoZX2xpc3RfY2FjaGVfcmVhZF9uYW5vX3VzZEIcChpfbGlzdF9jYWNoZV93cml0ZV9uYW5vX3VzZCJKChpVc2FnZVNlc3Npb25Ub3RhbHNSZXNwb25zZRIsCgZ0b3RhbHMYASADKAsyHC5vcnJlcnkudjEuVXNhZ2VTZXNzaW9uVG90YWwiLQoRVXNhZ2VTcGVuZFJlcXVlc3QSDAoEZnJvbRgBIAEoAxIKCgJ0bxgCIAEoAyJ3Cg5Vc2FnZVNlYXRTcGVuZBIMCgRzZWF0GAEgASgJEhwKFGJpbGxlZF9jb3N0X25hbm9fdXNkGAIgASgDEhoKEmxpc3RfY29zdF9uYW5vX3VzZBgDIAEoAxIdChV1bmtub3duX2Nvc3RfcmVxdWVzdHMYBCABKAMiPgoSVXNhZ2VTcGVuZFJlc3BvbnNlEigKBXNlYXRzGAEgAygLMhkub3JyZXJ5LnYxLlVzYWdlU2VhdFNwZW5kIiYKGFVzYWdlQWNjb3VudFNwZW5kUmVxdWVzdBIKCgJ0bxgBIAEoAyKcAQoRVXNhZ2VBY2NvdW50U3BlbmQSDwoHYWNjb3VudBgBIAEoCRIaChJiaWxsZWRfMWRfbmFub191c2QYAiABKAMSGgoSYmlsbGVkXzdkX25hbm9fdXNkGAMgASgDEhsKE2JpbGxlZF8zMWRfbmFub191c2QYBCABKAMSIQoZdW5rbm93bl9jb3N0X3JlcXVlc3RzXzMxZBgFIAEoAyJLChlVc2FnZUFjY291bnRTcGVuZFJlc3BvbnNlEi4KCGFjY291bnRzGAEgAygLMhwub3JyZXJ5LnYxLlVzYWdlQWNjb3VudFNwZW5kIjIKFlVzYWdlQWNjb3VudFVzZVJlcXVlc3QSDAoEZnJvbRgBIAEoAxIKCgJ0bxgCIAEoAyJfCg9Vc2FnZUFjY291bnRVc2USDwoHYWNjb3VudBgBIAEoCRI1CgtkaXJlY3RvcmllcxgCIAMoCzIgLm9ycmVyeS52MS5Vc2FnZUFjY291bnREaXJlY3RvcnlKBAgDEAQiPAoVVXNhZ2VBY2NvdW50RGlyZWN0b3J5EhEKCWRpcmVjdG9yeRgBIAEoCRIQCghzZXNzaW9ucxgCIAEoAyJHChdVc2FnZUFjY291bnRVc2VSZXNwb25zZRIsCghhY2NvdW50cxgBIAMoCzIaLm9ycmVyeS52MS5Vc2FnZUFjY291bnRVc2UiNwobVXNhZ2VEaXJlY3RvcnlUb3RhbHNSZXF1ZXN0EgwKBGZyb20YASABKAMSCgoCdG8YAiABKAMi2wEKE1VzYWdlRGlyZWN0b3J5VG90YWwSEQoJZGlyZWN0b3J5GAEgASgJEhAKCHJlcXVlc3RzGAIgASgDEhQKDGlucHV0X3Rva2VucxgDIAEoAxIVCg1vdXRwdXRfdG9rZW5zGAQgASgDEhkKEWNhY2hlX3JlYWRfdG9rZW5zGAUgASgDEhoKEmNhY2hlX3dyaXRlX3Rva2VucxgGIAEoAxIcChRiaWxsZWRfY29zdF9uYW5vX3VzZBgHIAEoAxIdChV1bmtub3duX2Nvc3RfcmVxdWVzdHMYCCABKAMiUwocVXNhZ2VEaXJlY3RvcnlUb3RhbHNSZXNwb25zZRIzCgtkaXJlY3RvcmllcxgBIAMoCzIeLm9ycmVyeS52MS5Vc2FnZURpcmVjdG9yeVRvdGFsIjMKF1VzYWdlTW9kZWxUb3RhbHNSZXF1ZXN0EgwKBGZyb20YASABKAMSCgoCdG8YAiABKAMiqgMKD1VzYWdlTW9kZWxUb3RhbBINCgVtb2RlbBgBIAEoCRIUCgxzZXNzaW9uX2tpbmQYAiABKAkSDAoEcm9sZRgDIAEoCRIQCghyZXF1ZXN0cxgEIAEoAxIUCgxpbnB1dF90b2tlbnMYBSABKAMSFQoNb3V0cHV0X3Rva2VucxgGIAEoAxIZChFjYWNoZV9yZWFkX3Rva2VucxgHIAEoAxIaChJjYWNoZV93cml0ZV90b2tlbnMYCCABKAMSHAoUYmlsbGVkX2Nvc3RfbmFub191c2QYCSABKAMSGgoSbGlzdF9jb3N0X25hbm9fdXNkGAogASgDEhsKE2xpc3RfaW5wdXRfbmFub191c2QYCyABKAMSHAoUbGlzdF9vdXRwdXRfbmFub191c2QYDCABKAMSIAoYbGlzdF9jYWNoZV9yZWFkX25hbm9fdXNkGA0gASgDEiEKGWxpc3RfY2FjaGVfd3JpdGVfbmFub191c2QYDiABKAMSGQoRdW5wcmljZWRfcmVxdWVzdHMYDyABKAMSGQoRdW5iaWxsZWRfcmVxdWVzdHMYECABKAMiRgoYVXNhZ2VNb2RlbFRvdGFsc1Jlc3BvbnNlEioKBnRvdGFscxgBIAMoCzIaLm9ycmVyeS52MS5Vc2FnZU1vZGVsVG90YWwy5gQKBVVzYWdlElkKDEFjY291bnRTcGVuZBIjLm9ycmVyeS52MS5Vc2FnZUFjY291bnRTcGVuZFJlcXVlc3QaJC5vcnJlcnkudjEuVXNhZ2VBY2NvdW50U3BlbmRSZXNwb25zZRJTCgpBY2NvdW50VXNlEiEub3JyZXJ5LnYxLlVzYWdlQWNjb3VudFVzZVJlcXVlc3QaIi5vcnJlcnkudjEuVXNhZ2VBY2NvdW50VXNlUmVzcG9uc2USYgoPRGlyZWN0b3J5VG90YWxzEiYub3JyZXJ5LnYxLlVzYWdlRGlyZWN0b3J5VG90YWxzUmVxdWVzdBonLm9ycmVyeS52MS5Vc2FnZURpcmVjdG9yeVRvdGFsc1Jlc3BvbnNlElYKC01vZGVsVG90YWxzEiIub3JyZXJ5LnYxLlVzYWdlTW9kZWxUb3RhbHNSZXF1ZXN0GiMub3JyZXJ5LnYxLlVzYWdlTW9kZWxUb3RhbHNSZXNwb25zZRJNCghSZWFkaW5ncxIfLm9ycmVyeS52MS5Vc2FnZVJlYWRpbmdzUmVxdWVzdBogLm9ycmVyeS52MS5Vc2FnZVJlYWRpbmdzUmVzcG9uc2USXAoNU2Vzc2lvblRvdGFscxIkLm9ycmVyeS52MS5Vc2FnZVNlc3Npb25Ub3RhbHNSZXF1ZXN0GiUub3JyZXJ5LnYxLlVzYWdlU2Vzc2lvblRvdGFsc1Jlc3BvbnNlEkQKBVNwZW5kEhwub3JyZXJ5LnYxLlVzYWdlU3BlbmRSZXF1ZXN0Gh0ub3JyZXJ5LnYxLlVzYWdlU3BlbmRSZXNwb25zZWIGcHJvdG8z");
 
 /**
  * UsageReadingsRequest asks for every usage limit reading.
@@ -188,7 +25,7 @@ export type UsageReadingsRequest = Message<"orrery.v1.UsageReadingsRequest"> & {
  * Use `create(UsageReadingsRequestSchema)` to create a new message.
  */
 export const UsageReadingsRequestSchema: GenMessage<UsageReadingsRequest> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_usage, 6);
+  messageDesc(file_orrery_v1_usage, 0);
 
 /**
  * UsageReading is one reading of a usage limit for an account and claim.
@@ -251,7 +88,7 @@ export type UsageReading = Message<"orrery.v1.UsageReading"> & {
  * Use `create(UsageReadingSchema)` to create a new message.
  */
 export const UsageReadingSchema: GenMessage<UsageReading> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_usage, 7);
+  messageDesc(file_orrery_v1_usage, 1);
 
 /**
  * UsageReadingsResponse carries every usage limit reading.
@@ -279,7 +116,7 @@ export type UsageReadingsResponse = Message<"orrery.v1.UsageReadingsResponse"> &
  * Use `create(UsageReadingsResponseSchema)` to create a new message.
  */
 export const UsageReadingsResponseSchema: GenMessage<UsageReadingsResponse> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_usage, 8);
+  messageDesc(file_orrery_v1_usage, 2);
 
 /**
  * UsageAccountSnapshot describes quota, even before traffic. See docs/usage.md section 3.3 for merge and clock rules.
@@ -317,7 +154,7 @@ export type UsageAccountSnapshot = Message<"orrery.v1.UsageAccountSnapshot"> & {
  * Use `create(UsageAccountSnapshotSchema)` to create a new message.
  */
 export const UsageAccountSnapshotSchema: GenMessage<UsageAccountSnapshot> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_usage, 9);
+  messageDesc(file_orrery_v1_usage, 3);
 
 /**
  * Identity is provider-scoped. The two key spaces are disjoint, even for identical opaque strings.
@@ -357,7 +194,7 @@ export type UsageAccountSnapshot_Identity = Message<"orrery.v1.UsageAccountSnaps
  * Use `create(UsageAccountSnapshot_IdentitySchema)` to create a new message.
  */
 export const UsageAccountSnapshot_IdentitySchema: GenMessage<UsageAccountSnapshot_Identity> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_usage, 9, 0);
+  messageDesc(file_orrery_v1_usage, 3, 0);
 
 /**
  * Source describes provenance, not identity evidence.
@@ -391,7 +228,7 @@ export type UsageAccountSnapshot_Source = Message<"orrery.v1.UsageAccountSnapsho
  * Use `create(UsageAccountSnapshot_SourceSchema)` to create a new message.
  */
 export const UsageAccountSnapshot_SourceSchema: GenMessage<UsageAccountSnapshot_Source> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_usage, 9, 1);
+  messageDesc(file_orrery_v1_usage, 3, 1);
 
 /**
  * Window is one observation, not an increment. All timestamps are Unix seconds.
@@ -473,7 +310,7 @@ export type UsageAccountSnapshot_Window = Message<"orrery.v1.UsageAccountSnapsho
  * Use `create(UsageAccountSnapshot_WindowSchema)` to create a new message.
  */
 export const UsageAccountSnapshot_WindowSchema: GenMessage<UsageAccountSnapshot_Window> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_usage, 9, 2);
+  messageDesc(file_orrery_v1_usage, 3, 2);
 
 /**
  * Row groups all known sources of one verified account, or a single unresolved source.
@@ -531,7 +368,7 @@ export type UsageAccountSnapshot_Row = Message<"orrery.v1.UsageAccountSnapshot.R
  * Use `create(UsageAccountSnapshot_RowSchema)` to create a new message.
  */
 export const UsageAccountSnapshot_RowSchema: GenMessage<UsageAccountSnapshot_Row> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_usage, 9, 3);
+  messageDesc(file_orrery_v1_usage, 3, 3);
 
 /**
  * Removal withdraws a whole row, one claim, or just the named period of that claim.
@@ -560,7 +397,7 @@ export type UsageAccountSnapshot_Removal = Message<"orrery.v1.UsageAccountSnapsh
  * Use `create(UsageAccountSnapshot_RemovalSchema)` to create a new message.
  */
 export const UsageAccountSnapshot_RemovalSchema: GenMessage<UsageAccountSnapshot_Removal> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_usage, 9, 4);
+  messageDesc(file_orrery_v1_usage, 3, 4);
 
 /**
  * UsageSessionTotalsRequest names the session whose requests are totalled.
@@ -581,7 +418,7 @@ export type UsageSessionTotalsRequest = Message<"orrery.v1.UsageSessionTotalsReq
  * Use `create(UsageSessionTotalsRequestSchema)` to create a new message.
  */
 export const UsageSessionTotalsRequestSchema: GenMessage<UsageSessionTotalsRequest> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_usage, 10);
+  messageDesc(file_orrery_v1_usage, 4);
 
 /**
  * UsageSessionTotal is the requests and tokens one session made for one model and agent type.
@@ -694,7 +531,7 @@ export type UsageSessionTotal = Message<"orrery.v1.UsageSessionTotal"> & {
  * Use `create(UsageSessionTotalSchema)` to create a new message.
  */
 export const UsageSessionTotalSchema: GenMessage<UsageSessionTotal> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_usage, 11);
+  messageDesc(file_orrery_v1_usage, 5);
 
 /**
  * UsageSessionTotalsResponse carries the totals of one session.
@@ -715,7 +552,7 @@ export type UsageSessionTotalsResponse = Message<"orrery.v1.UsageSessionTotalsRe
  * Use `create(UsageSessionTotalsResponseSchema)` to create a new message.
  */
 export const UsageSessionTotalsResponseSchema: GenMessage<UsageSessionTotalsResponse> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_usage, 12);
+  messageDesc(file_orrery_v1_usage, 6);
 
 /**
  * UsageSpendRequest names the span whose spend is totalled.
@@ -743,7 +580,7 @@ export type UsageSpendRequest = Message<"orrery.v1.UsageSpendRequest"> & {
  * Use `create(UsageSpendRequestSchema)` to create a new message.
  */
 export const UsageSpendRequestSchema: GenMessage<UsageSpendRequest> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_usage, 13);
+  messageDesc(file_orrery_v1_usage, 7);
 
 /**
  * UsageSeatSpend is what one seat spent over the requested span.
@@ -785,7 +622,7 @@ export type UsageSeatSpend = Message<"orrery.v1.UsageSeatSpend"> & {
  * Use `create(UsageSeatSpendSchema)` to create a new message.
  */
 export const UsageSeatSpendSchema: GenMessage<UsageSeatSpend> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_usage, 14);
+  messageDesc(file_orrery_v1_usage, 8);
 
 /**
  * UsageSpendResponse carries the spend of each seat over the requested span.
@@ -806,7 +643,7 @@ export type UsageSpendResponse = Message<"orrery.v1.UsageSpendResponse"> & {
  * Use `create(UsageSpendResponseSchema)` to create a new message.
  */
 export const UsageSpendResponseSchema: GenMessage<UsageSpendResponse> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_usage, 15);
+  messageDesc(file_orrery_v1_usage, 9);
 
 /**
  * UsageAccountSpendRequest names the end of the windows whose spend is totalled.
@@ -827,7 +664,7 @@ export type UsageAccountSpendRequest = Message<"orrery.v1.UsageAccountSpendReque
  * Use `create(UsageAccountSpendRequestSchema)` to create a new message.
  */
 export const UsageAccountSpendRequestSchema: GenMessage<UsageAccountSpendRequest> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_usage, 16);
+  messageDesc(file_orrery_v1_usage, 10);
 
 /**
  * UsageAccountSpend is what one account spent over the 1, 7 and 31 days before the request's end.
@@ -876,7 +713,7 @@ export type UsageAccountSpend = Message<"orrery.v1.UsageAccountSpend"> & {
  * Use `create(UsageAccountSpendSchema)` to create a new message.
  */
 export const UsageAccountSpendSchema: GenMessage<UsageAccountSpend> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_usage, 17);
+  messageDesc(file_orrery_v1_usage, 11);
 
 /**
  * UsageAccountSpendResponse carries the spend of each account over the windows.
@@ -898,7 +735,7 @@ export type UsageAccountSpendResponse = Message<"orrery.v1.UsageAccountSpendResp
  * Use `create(UsageAccountSpendResponseSchema)` to create a new message.
  */
 export const UsageAccountSpendResponseSchema: GenMessage<UsageAccountSpendResponse> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_usage, 18);
+  messageDesc(file_orrery_v1_usage, 12);
 
 /**
  * UsageAccountUseRequest names the span whose use is totalled.
@@ -926,11 +763,10 @@ export type UsageAccountUseRequest = Message<"orrery.v1.UsageAccountUseRequest">
  * Use `create(UsageAccountUseRequestSchema)` to create a new message.
  */
 export const UsageAccountUseRequestSchema: GenMessage<UsageAccountUseRequest> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_usage, 19);
+  messageDesc(file_orrery_v1_usage, 13);
 
 /**
- * UsageAccountUse is what one account's requests did over the span: the directories they ran in and the epics they
- * belonged to.
+ * UsageAccountUse is what one account's requests did over the span: the directories they ran in.
  *
  * @generated from message orrery.v1.UsageAccountUse
  */
@@ -948,13 +784,6 @@ export type UsageAccountUse = Message<"orrery.v1.UsageAccountUse"> & {
    * @generated from field: repeated orrery.v1.UsageAccountDirectory directories = 2;
    */
   directories: UsageAccountDirectory[];
-
-  /**
-   * The ids of the epics whose sessions made the requests, <repo-id>/<slug>.
-   *
-   * @generated from field: repeated string epics = 3;
-   */
-  epics: string[];
 };
 
 /**
@@ -962,7 +791,7 @@ export type UsageAccountUse = Message<"orrery.v1.UsageAccountUse"> & {
  * Use `create(UsageAccountUseSchema)` to create a new message.
  */
 export const UsageAccountUseSchema: GenMessage<UsageAccountUse> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_usage, 20);
+  messageDesc(file_orrery_v1_usage, 14);
 
 /**
  * UsageAccountDirectory is one directory an account's requests ran in, and how many sessions of it made them.
@@ -990,7 +819,7 @@ export type UsageAccountDirectory = Message<"orrery.v1.UsageAccountDirectory"> &
  * Use `create(UsageAccountDirectorySchema)` to create a new message.
  */
 export const UsageAccountDirectorySchema: GenMessage<UsageAccountDirectory> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_usage, 21);
+  messageDesc(file_orrery_v1_usage, 15);
 
 /**
  * UsageAccountUseResponse carries the use of each account over the span.
@@ -1011,7 +840,7 @@ export type UsageAccountUseResponse = Message<"orrery.v1.UsageAccountUseResponse
  * Use `create(UsageAccountUseResponseSchema)` to create a new message.
  */
 export const UsageAccountUseResponseSchema: GenMessage<UsageAccountUseResponse> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_usage, 22);
+  messageDesc(file_orrery_v1_usage, 16);
 
 /**
  * UsageDirectoryTotalsRequest names the span whose directory totals are read.
@@ -1039,7 +868,7 @@ export type UsageDirectoryTotalsRequest = Message<"orrery.v1.UsageDirectoryTotal
  * Use `create(UsageDirectoryTotalsRequestSchema)` to create a new message.
  */
 export const UsageDirectoryTotalsRequestSchema: GenMessage<UsageDirectoryTotalsRequest> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_usage, 23);
+  messageDesc(file_orrery_v1_usage, 17);
 
 /**
  * UsageDirectoryTotal is the requests and tokens a directory made over the span, with their costs.
@@ -1109,7 +938,7 @@ export type UsageDirectoryTotal = Message<"orrery.v1.UsageDirectoryTotal"> & {
  * Use `create(UsageDirectoryTotalSchema)` to create a new message.
  */
 export const UsageDirectoryTotalSchema: GenMessage<UsageDirectoryTotal> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_usage, 24);
+  messageDesc(file_orrery_v1_usage, 18);
 
 /**
  * UsageDirectoryTotalsResponse carries the totals of each directory over the span.
@@ -1130,7 +959,7 @@ export type UsageDirectoryTotalsResponse = Message<"orrery.v1.UsageDirectoryTota
  * Use `create(UsageDirectoryTotalsResponseSchema)` to create a new message.
  */
 export const UsageDirectoryTotalsResponseSchema: GenMessage<UsageDirectoryTotalsResponse> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_usage, 25);
+  messageDesc(file_orrery_v1_usage, 19);
 
 /**
  * UsageModelTotalsRequest names the span whose model totals are read.
@@ -1158,7 +987,7 @@ export type UsageModelTotalsRequest = Message<"orrery.v1.UsageModelTotalsRequest
  * Use `create(UsageModelTotalsRequestSchema)` to create a new message.
  */
 export const UsageModelTotalsRequestSchema: GenMessage<UsageModelTotalsRequest> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_usage, 26);
+  messageDesc(file_orrery_v1_usage, 20);
 
 /**
  * UsageModelTotal is what the requests to one model from one kind of session, and for a step one role, did over the
@@ -1287,7 +1116,7 @@ export type UsageModelTotal = Message<"orrery.v1.UsageModelTotal"> & {
  * Use `create(UsageModelTotalSchema)` to create a new message.
  */
 export const UsageModelTotalSchema: GenMessage<UsageModelTotal> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_usage, 27);
+  messageDesc(file_orrery_v1_usage, 21);
 
 /**
  * UsageModelTotalsResponse carries the totals of each model, session kind and role over the span.
@@ -1309,7 +1138,7 @@ export type UsageModelTotalsResponse = Message<"orrery.v1.UsageModelTotalsRespon
  * Use `create(UsageModelTotalsResponseSchema)` to create a new message.
  */
 export const UsageModelTotalsResponseSchema: GenMessage<UsageModelTotalsResponse> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_usage, 28);
+  messageDesc(file_orrery_v1_usage, 22);
 
 /**
  * Usage answers from the LLM ledger orrery keeps, one record per request: the readings of the usage limits, the
@@ -1332,7 +1161,7 @@ export const Usage: GenService<{
   },
   /**
    * AccountUse returns, for each account a request ran on over the half-open span [from, to), the directories its
-   * requests ran in, with the number of sessions in each, and the epics they belonged to.
+   * requests ran in, with the number of sessions in each.
    *
    * @generated from rpc orrery.v1.Usage.AccountUse
    */
@@ -1351,28 +1180,6 @@ export const Usage: GenService<{
     methodKind: "unary";
     input: typeof UsageDirectoryTotalsRequestSchema;
     output: typeof UsageDirectoryTotalsResponseSchema;
-  },
-  /**
-   * EpicTotals returns, in one ledger read, the totals of each session of an epic: its step sessions, and its steerer
-   * marked shared.
-   *
-   * @generated from rpc orrery.v1.Usage.EpicTotals
-   */
-  epicTotals: {
-    methodKind: "unary";
-    input: typeof UsageEpicTotalsRequestSchema;
-    output: typeof UsageEpicTotalsResponseSchema;
-  },
-  /**
-   * FieldTotals returns, in one call, what each piece of a project has cost: each conversation, each epic and each
-   * design.
-   *
-   * @generated from rpc orrery.v1.Usage.FieldTotals
-   */
-  fieldTotals: {
-    methodKind: "unary";
-    input: typeof UsageFieldTotalsRequestSchema;
-    output: typeof UsageFieldTotalsResponseSchema;
   },
   /**
    * ModelTotals returns, for each model, session kind and step role of the finalized requests that started in the

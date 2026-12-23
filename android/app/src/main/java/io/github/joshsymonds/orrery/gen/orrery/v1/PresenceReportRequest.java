@@ -26,7 +26,6 @@ public  final class PresenceReportRequest extends
       implements com.google.protobuf.AbstractMessageLite.InternalOneOfEnum {
     VIEWING_PANE(2),
     VIEWING_SESSION(3),
-    VIEWING_EPIC(4),
     VIEWING_NOT_SET(0);
     private final int value;
     private ViewingCase(int value) {
@@ -44,7 +43,6 @@ public  final class PresenceReportRequest extends
       switch (value) {
         case 2: return VIEWING_PANE;
         case 3: return VIEWING_SESSION;
-        case 4: return VIEWING_EPIC;
         case 0: return VIEWING_NOT_SET;
         default: return null;
       }
@@ -230,70 +228,6 @@ public  final class PresenceReportRequest extends
     checkByteStringIsUtf8(value);
     viewing_ = value.toStringUtf8();
     viewingCase_ = 3;
-  }
-
-  public static final int VIEWING_EPIC_FIELD_NUMBER = 4;
-  /**
-   * <code>string viewing_epic = 4 [json_name = "viewingEpic"];</code>
-   * @return Whether the viewingEpic field is set.
-   */
-  @java.lang.Override
-  public boolean hasViewingEpic() {
-    return viewingCase_ == 4;
-  }
-  /**
-   * <code>string viewing_epic = 4 [json_name = "viewingEpic"];</code>
-   * @return The viewingEpic.
-   */
-  @java.lang.Override
-  public java.lang.String getViewingEpic() {
-    java.lang.String ref = "";
-    if (viewingCase_ == 4) {
-      ref = (java.lang.String) viewing_;
-    }
-    return ref;
-  }
-  /**
-   * <code>string viewing_epic = 4 [json_name = "viewingEpic"];</code>
-   * @return The bytes for viewingEpic.
-   */
-  @java.lang.Override
-  public com.google.protobuf.ByteString
-      getViewingEpicBytes() {
-    java.lang.String ref = "";
-    if (viewingCase_ == 4) {
-      ref = (java.lang.String) viewing_;
-    }
-    return com.google.protobuf.ByteString.copyFromUtf8(ref);
-  }
-  /**
-   * <code>string viewing_epic = 4 [json_name = "viewingEpic"];</code>
-   * @param value The viewingEpic to set.
-   */
-  private void setViewingEpic(
-      java.lang.String value) {
-    java.util.Objects.requireNonNull(value);
-    viewingCase_ = 4;
-    viewing_ = value;
-  }
-  /**
-   * <code>string viewing_epic = 4 [json_name = "viewingEpic"];</code>
-   */
-  private void clearViewingEpic() {
-    if (viewingCase_ == 4) {
-      viewingCase_ = 0;
-      viewing_ = null;
-    }
-  }
-  /**
-   * <code>string viewing_epic = 4 [json_name = "viewingEpic"];</code>
-   * @param value The bytes for viewingEpic to set.
-   */
-  private void setViewingEpicBytes(
-      com.google.protobuf.ByteString value) {
-    checkByteStringIsUtf8(value);
-    viewing_ = value.toStringUtf8();
-    viewingCase_ = 4;
   }
 
   public static final int FOREGROUND_FIELD_NUMBER = 5;
@@ -602,63 +536,6 @@ public  final class PresenceReportRequest extends
     }
 
     /**
-     * <code>string viewing_epic = 4 [json_name = "viewingEpic"];</code>
-     * @return Whether the viewingEpic field is set.
-     */
-    @java.lang.Override
-    public boolean hasViewingEpic() {
-      return instance.hasViewingEpic();
-    }
-    /**
-     * <code>string viewing_epic = 4 [json_name = "viewingEpic"];</code>
-     * @return The viewingEpic.
-     */
-    @java.lang.Override
-    public java.lang.String getViewingEpic() {
-      return instance.getViewingEpic();
-    }
-    /**
-     * <code>string viewing_epic = 4 [json_name = "viewingEpic"];</code>
-     * @return The bytes for viewingEpic.
-     */
-    @java.lang.Override
-    public com.google.protobuf.ByteString
-        getViewingEpicBytes() {
-      return instance.getViewingEpicBytes();
-    }
-    /**
-     * <code>string viewing_epic = 4 [json_name = "viewingEpic"];</code>
-     * @param value The viewingEpic to set.
-     * @return This builder for chaining.
-     */
-    public Builder setViewingEpic(
-        java.lang.String value) {
-      copyOnWrite();
-      instance.setViewingEpic(value);
-      return this;
-    }
-    /**
-     * <code>string viewing_epic = 4 [json_name = "viewingEpic"];</code>
-     * @return This builder for chaining.
-     */
-    public Builder clearViewingEpic() {
-      copyOnWrite();
-      instance.clearViewingEpic();
-      return this;
-    }
-    /**
-     * <code>string viewing_epic = 4 [json_name = "viewingEpic"];</code>
-     * @param value The bytes for viewingEpic to set.
-     * @return This builder for chaining.
-     */
-    public Builder setViewingEpicBytes(
-        com.google.protobuf.ByteString value) {
-      copyOnWrite();
-      instance.setViewingEpicBytes(value);
-      return this;
-    }
-
-    /**
      * <pre>
      * Whether the reporting page or app is in the foreground.
      * </pre>
@@ -720,8 +597,8 @@ public  final class PresenceReportRequest extends
             "foreground_",
           };
           java.lang.String info =
-              "\u0000\u0005\u0001\u0000\u0001\u0005\u0005\u0000\u0000\u0000\u0001\u0002\u0002\u023b" +
-              "\u0000\u0003\u023b\u0000\u0004\u023b\u0000\u0005\u0007";
+              "\u0000\u0004\u0001\u0000\u0001\u0005\u0004\u0000\u0000\u0000\u0001\u0002\u0002\u023b" +
+              "\u0000\u0003\u023b\u0000\u0005\u0007";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

@@ -12,11 +12,9 @@ public interface ConversationItemOrBuilder extends
 
   /**
    * <pre>
-   * The item's kind. Besides the kinds the store already writes, a conversation item may be: blueprint, a blueprint card
-   * the conversation attached; revision, a revision of a blueprint the conversation made; self_check, the conversation's
-   * check of its own drawing; pin, a reference to a pin on a blueprint; or blocked, a turn's blocking, where tool is the
-   * turn's longest main-conversation call's tool, input its label, id its tool use id, seconds its seconds and
-   * blocked_seconds the turn's blocked seconds.
+   * The item's kind. Besides the kinds the store already writes, a conversation item may be blocked, a turn's
+   * blocking, where tool is the turn's longest main-conversation call's tool, input its label, id its tool use id,
+   * seconds its seconds and blocked_seconds the turn's blocked seconds.
    * </pre>
    *
    * <code>string kind = 1 [json_name = "kind"];</code>
@@ -25,11 +23,9 @@ public interface ConversationItemOrBuilder extends
   java.lang.String getKind();
   /**
    * <pre>
-   * The item's kind. Besides the kinds the store already writes, a conversation item may be: blueprint, a blueprint card
-   * the conversation attached; revision, a revision of a blueprint the conversation made; self_check, the conversation's
-   * check of its own drawing; pin, a reference to a pin on a blueprint; or blocked, a turn's blocking, where tool is the
-   * turn's longest main-conversation call's tool, input its label, id its tool use id, seconds its seconds and
-   * blocked_seconds the turn's blocked seconds.
+   * The item's kind. Besides the kinds the store already writes, a conversation item may be blocked, a turn's
+   * blocking, where tool is the turn's longest main-conversation call's tool, input its label, id its tool use id,
+   * seconds its seconds and blocked_seconds the turn's blocked seconds.
    * </pre>
    *
    * <code>string kind = 1 [json_name = "kind"];</code>
@@ -242,71 +238,6 @@ public interface ConversationItemOrBuilder extends
 
   /**
    * <pre>
-   * The id of the epic a tool item's call creates: the id input of an epic_create call, or the id of its inline contract
-   * for a call made before epic_create took an id; empty when the item is not an epic_create call or names no id.
-   * </pre>
-   *
-   * <code>string epic = 14 [json_name = "epic"];</code>
-   * @return The epic.
-   */
-  java.lang.String getEpic();
-  /**
-   * <pre>
-   * The id of the epic a tool item's call creates: the id input of an epic_create call, or the id of its inline contract
-   * for a call made before epic_create took an id; empty when the item is not an epic_create call or names no id.
-   * </pre>
-   *
-   * <code>string epic = 14 [json_name = "epic"];</code>
-   * @return The bytes for epic.
-   */
-  com.google.protobuf.ByteString
-      getEpicBytes();
-
-  /**
-   * <pre>
-   * The facts of the step a prompt item is for, set on a prompt item whose prompt_id is step:&lt;id&gt;, read from that
-   * step's row.
-   * </pre>
-   *
-   * <code>.orrery.v1.StepFacts step_facts = 15 [json_name = "stepFacts"];</code>
-   * @return Whether the stepFacts field is set.
-   */
-  boolean hasStepFacts();
-  /**
-   * <pre>
-   * The facts of the step a prompt item is for, set on a prompt item whose prompt_id is step:&lt;id&gt;, read from that
-   * step's row.
-   * </pre>
-   *
-   * <code>.orrery.v1.StepFacts step_facts = 15 [json_name = "stepFacts"];</code>
-   * @return The stepFacts.
-   */
-  io.github.joshsymonds.orrery.gen.orrery.v1.StepFacts getStepFacts();
-
-  /**
-   * <pre>
-   * The id of the contract a tool item's call writes: the id input of a contract_propose or contract_revise call; empty
-   * when the item is not one of those calls or its input names no id.
-   * </pre>
-   *
-   * <code>string contract = 16 [json_name = "contract"];</code>
-   * @return The contract.
-   */
-  java.lang.String getContract();
-  /**
-   * <pre>
-   * The id of the contract a tool item's call writes: the id input of a contract_propose or contract_revise call; empty
-   * when the item is not one of those calls or its input names no id.
-   * </pre>
-   *
-   * <code>string contract = 16 [json_name = "contract"];</code>
-   * @return The bytes for contract.
-   */
-  com.google.protobuf.ByteString
-      getContractBytes();
-
-  /**
-   * <pre>
    * The lines a result item's successful file edit added: the + lines of the tool's structuredPatch, or a created
    * file's content lines; 0 otherwise.
    * </pre>
@@ -347,25 +278,6 @@ public interface ConversationItemOrBuilder extends
    */
   com.google.protobuf.ByteString
       getClientBytes();
-
-  /**
-   * <pre>
-   * The stage record of the item, unset when the item carries none.
-   * </pre>
-   *
-   * <code>.orrery.v1.EngineDesign design = 20 [json_name = "design"];</code>
-   * @return Whether the design field is set.
-   */
-  boolean hasDesign();
-  /**
-   * <pre>
-   * The stage record of the item, unset when the item carries none.
-   * </pre>
-   *
-   * <code>.orrery.v1.EngineDesign design = 20 [json_name = "design"];</code>
-   * @return The design.
-   */
-  io.github.joshsymonds.orrery.gen.orrery.v1.EngineDesign getDesign();
 
   /**
    * <pre>

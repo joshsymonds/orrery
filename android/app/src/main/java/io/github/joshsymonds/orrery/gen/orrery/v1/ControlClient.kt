@@ -202,4 +202,34 @@ public class ControlClient(
     ),
   )
 
+
+  /**
+   *  Archive marks one list row archived.
+   */
+  override suspend fun archive(request: ArchiveRequest, headers: Headers): ResponseMessage<ArchiveResponse> = client.unary(
+    request,
+    headers,
+    MethodSpec(
+    "orrery.v1.Control/Archive",
+      io.github.joshsymonds.orrery.gen.orrery.v1.ArchiveRequest::class,
+      io.github.joshsymonds.orrery.gen.orrery.v1.ArchiveResponse::class,
+      StreamType.UNARY,
+    ),
+  )
+
+
+  /**
+   *  Unarchive clears the archive mark of one list row.
+   */
+  override suspend fun unarchive(request: UnarchiveRequest, headers: Headers): ResponseMessage<UnarchiveResponse> = client.unary(
+    request,
+    headers,
+    MethodSpec(
+    "orrery.v1.Control/Unarchive",
+      io.github.joshsymonds.orrery.gen.orrery.v1.UnarchiveRequest::class,
+      io.github.joshsymonds.orrery.gen.orrery.v1.UnarchiveResponse::class,
+      StreamType.UNARY,
+    ),
+  )
+
 }

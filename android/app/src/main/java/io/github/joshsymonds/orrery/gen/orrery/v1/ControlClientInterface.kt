@@ -77,4 +77,14 @@ public interface ControlClientInterface {
    *  Rename sets a headless session's title to the owner's words, which no model write replaces.
    */
   public suspend fun rename(request: RenameRequest, headers: Headers = emptyMap()): ResponseMessage<RenameResponse>
+
+  /**
+   *  Archive marks one list row archived.
+   */
+  public suspend fun archive(request: ArchiveRequest, headers: Headers = emptyMap()): ResponseMessage<ArchiveResponse>
+
+  /**
+   *  Unarchive clears the archive mark of one list row.
+   */
+  public suspend fun unarchive(request: UnarchiveRequest, headers: Headers = emptyMap()): ResponseMessage<UnarchiveResponse>
 }

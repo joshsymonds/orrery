@@ -97,7 +97,6 @@ message Device {
 // Alert is an alert in the client inbox, made from a notice.
 message Alert {
   reserved 6, 7, 11;
-  reserved "block", "message", "need_key";
 
   // The alert's id.
   string id = 1;
@@ -151,7 +150,6 @@ message AlertAck {
 // ClientMessage is a message a device sends to orrery, as one of the requests the orrery.v1 calls take.
 message ClientMessage {
   reserved 8, 9, 10, 11;
-  reserved "epic_answer", "design_answer", "design_say", "contract_answer";
 
   // The message's id, minted by the device.
   string id = 1;

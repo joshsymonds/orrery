@@ -24,8 +24,6 @@ public  final class Alert extends
     state_ = "";
     title_ = "";
     body_ = "";
-    block_ = "";
-    needKey_ = "";
   }
   public static final int ID_FIELD_NUMBER = 1;
   private java.lang.String id_;
@@ -98,7 +96,7 @@ public  final class Alert extends
   private java.lang.String key_;
   /**
    * <pre>
-   * The pane, session, epic or design the alert is keyed by, as a notice is keyed.
+   * The pane, session, alert or account the alert is keyed by, as a notice is keyed.
    * </pre>
    *
    * <code>string key = 2 [json_name = "key"];</code>
@@ -110,7 +108,7 @@ public  final class Alert extends
   }
   /**
    * <pre>
-   * The pane, session, epic or design the alert is keyed by, as a notice is keyed.
+   * The pane, session, alert or account the alert is keyed by, as a notice is keyed.
    * </pre>
    *
    * <code>string key = 2 [json_name = "key"];</code>
@@ -123,7 +121,7 @@ public  final class Alert extends
   }
   /**
    * <pre>
-   * The pane, session, epic or design the alert is keyed by, as a notice is keyed.
+   * The pane, session, alert or account the alert is keyed by, as a notice is keyed.
    * </pre>
    *
    * <code>string key = 2 [json_name = "key"];</code>
@@ -137,7 +135,7 @@ public  final class Alert extends
   }
   /**
    * <pre>
-   * The pane, session, epic or design the alert is keyed by, as a notice is keyed.
+   * The pane, session, alert or account the alert is keyed by, as a notice is keyed.
    * </pre>
    *
    * <code>string key = 2 [json_name = "key"];</code>
@@ -148,7 +146,7 @@ public  final class Alert extends
   }
   /**
    * <pre>
-   * The pane, session, epic or design the alert is keyed by, as a notice is keyed.
+   * The pane, session, alert or account the alert is keyed by, as a notice is keyed.
    * </pre>
    *
    * <code>string key = 2 [json_name = "key"];</code>
@@ -362,111 +360,6 @@ public  final class Alert extends
 
   }
 
-  public static final int BLOCK_FIELD_NUMBER = 6;
-  private java.lang.String block_;
-  /**
-   * <pre>
-   * The block of the epic's page the alert opens on, as the notice names it, or empty for the epic view.
-   * </pre>
-   *
-   * <code>string block = 6 [json_name = "block"];</code>
-   * @return The block.
-   */
-  @java.lang.Override
-  public java.lang.String getBlock() {
-    return block_;
-  }
-  /**
-   * <pre>
-   * The block of the epic's page the alert opens on, as the notice names it, or empty for the epic view.
-   * </pre>
-   *
-   * <code>string block = 6 [json_name = "block"];</code>
-   * @return The bytes for block.
-   */
-  @java.lang.Override
-  public com.google.protobuf.ByteString
-      getBlockBytes() {
-    return com.google.protobuf.ByteString.copyFromUtf8(block_);
-  }
-  /**
-   * <pre>
-   * The block of the epic's page the alert opens on, as the notice names it, or empty for the epic view.
-   * </pre>
-   *
-   * <code>string block = 6 [json_name = "block"];</code>
-   * @param value The block to set.
-   */
-  private void setBlock(
-      java.lang.String value) {
-    java.util.Objects.requireNonNull(value);
-
-    block_ = value;
-  }
-  /**
-   * <pre>
-   * The block of the epic's page the alert opens on, as the notice names it, or empty for the epic view.
-   * </pre>
-   *
-   * <code>string block = 6 [json_name = "block"];</code>
-   */
-  private void clearBlock() {
-
-    block_ = getDefaultInstance().getBlock();
-  }
-  /**
-   * <pre>
-   * The block of the epic's page the alert opens on, as the notice names it, or empty for the epic view.
-   * </pre>
-   *
-   * <code>string block = 6 [json_name = "block"];</code>
-   * @param value The bytes for block to set.
-   */
-  private void setBlockBytes(
-      com.google.protobuf.ByteString value) {
-    checkByteStringIsUtf8(value);
-    block_ = value.toStringUtf8();
-
-  }
-
-  public static final int MESSAGE_FIELD_NUMBER = 7;
-  private long message_;
-  /**
-   * <pre>
-   * The seq of the event in the notice's conversation that asks, as notice_history.message holds it, or 0 when none.
-   * </pre>
-   *
-   * <code>int64 message = 7 [json_name = "message"];</code>
-   * @return The message.
-   */
-  @java.lang.Override
-  public long getMessage() {
-    return message_;
-  }
-  /**
-   * <pre>
-   * The seq of the event in the notice's conversation that asks, as notice_history.message holds it, or 0 when none.
-   * </pre>
-   *
-   * <code>int64 message = 7 [json_name = "message"];</code>
-   * @param value The message to set.
-   */
-  private void setMessage(long value) {
-    
-    message_ = value;
-  }
-  /**
-   * <pre>
-   * The seq of the event in the notice's conversation that asks, as notice_history.message holds it, or 0 when none.
-   * </pre>
-   *
-   * <code>int64 message = 7 [json_name = "message"];</code>
-   */
-  private void clearMessage() {
-
-    message_ = 0L;
-  }
-
   public static final int TIME_FIELD_NUMBER = 8;
   private long time_;
   /**
@@ -579,73 +472,6 @@ public  final class Alert extends
   private void clearSeen() {
 
     seen_ = 0L;
-  }
-
-  public static final int NEED_KEY_FIELD_NUMBER = 11;
-  private java.lang.String needKey_;
-  /**
-   * <pre>
-   * The key of the need the alert was raised for, or empty when the alert was not raised for a need.
-   * </pre>
-   *
-   * <code>string need_key = 11 [json_name = "needKey"];</code>
-   * @return The needKey.
-   */
-  @java.lang.Override
-  public java.lang.String getNeedKey() {
-    return needKey_;
-  }
-  /**
-   * <pre>
-   * The key of the need the alert was raised for, or empty when the alert was not raised for a need.
-   * </pre>
-   *
-   * <code>string need_key = 11 [json_name = "needKey"];</code>
-   * @return The bytes for needKey.
-   */
-  @java.lang.Override
-  public com.google.protobuf.ByteString
-      getNeedKeyBytes() {
-    return com.google.protobuf.ByteString.copyFromUtf8(needKey_);
-  }
-  /**
-   * <pre>
-   * The key of the need the alert was raised for, or empty when the alert was not raised for a need.
-   * </pre>
-   *
-   * <code>string need_key = 11 [json_name = "needKey"];</code>
-   * @param value The needKey to set.
-   */
-  private void setNeedKey(
-      java.lang.String value) {
-    java.util.Objects.requireNonNull(value);
-
-    needKey_ = value;
-  }
-  /**
-   * <pre>
-   * The key of the need the alert was raised for, or empty when the alert was not raised for a need.
-   * </pre>
-   *
-   * <code>string need_key = 11 [json_name = "needKey"];</code>
-   */
-  private void clearNeedKey() {
-
-    needKey_ = getDefaultInstance().getNeedKey();
-  }
-  /**
-   * <pre>
-   * The key of the need the alert was raised for, or empty when the alert was not raised for a need.
-   * </pre>
-   *
-   * <code>string need_key = 11 [json_name = "needKey"];</code>
-   * @param value The bytes for needKey to set.
-   */
-  private void setNeedKeyBytes(
-      com.google.protobuf.ByteString value) {
-    checkByteStringIsUtf8(value);
-    needKey_ = value.toStringUtf8();
-
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.Alert parseFrom(
@@ -820,7 +646,7 @@ public  final class Alert extends
 
     /**
      * <pre>
-     * The pane, session, epic or design the alert is keyed by, as a notice is keyed.
+     * The pane, session, alert or account the alert is keyed by, as a notice is keyed.
      * </pre>
      *
      * <code>string key = 2 [json_name = "key"];</code>
@@ -832,7 +658,7 @@ public  final class Alert extends
     }
     /**
      * <pre>
-     * The pane, session, epic or design the alert is keyed by, as a notice is keyed.
+     * The pane, session, alert or account the alert is keyed by, as a notice is keyed.
      * </pre>
      *
      * <code>string key = 2 [json_name = "key"];</code>
@@ -845,7 +671,7 @@ public  final class Alert extends
     }
     /**
      * <pre>
-     * The pane, session, epic or design the alert is keyed by, as a notice is keyed.
+     * The pane, session, alert or account the alert is keyed by, as a notice is keyed.
      * </pre>
      *
      * <code>string key = 2 [json_name = "key"];</code>
@@ -860,7 +686,7 @@ public  final class Alert extends
     }
     /**
      * <pre>
-     * The pane, session, epic or design the alert is keyed by, as a notice is keyed.
+     * The pane, session, alert or account the alert is keyed by, as a notice is keyed.
      * </pre>
      *
      * <code>string key = 2 [json_name = "key"];</code>
@@ -873,7 +699,7 @@ public  final class Alert extends
     }
     /**
      * <pre>
-     * The pane, session, epic or design the alert is keyed by, as a notice is keyed.
+     * The pane, session, alert or account the alert is keyed by, as a notice is keyed.
      * </pre>
      *
      * <code>string key = 2 [json_name = "key"];</code>
@@ -1096,115 +922,6 @@ public  final class Alert extends
 
     /**
      * <pre>
-     * The block of the epic's page the alert opens on, as the notice names it, or empty for the epic view.
-     * </pre>
-     *
-     * <code>string block = 6 [json_name = "block"];</code>
-     * @return The block.
-     */
-    @java.lang.Override
-    public java.lang.String getBlock() {
-      return instance.getBlock();
-    }
-    /**
-     * <pre>
-     * The block of the epic's page the alert opens on, as the notice names it, or empty for the epic view.
-     * </pre>
-     *
-     * <code>string block = 6 [json_name = "block"];</code>
-     * @return The bytes for block.
-     */
-    @java.lang.Override
-    public com.google.protobuf.ByteString
-        getBlockBytes() {
-      return instance.getBlockBytes();
-    }
-    /**
-     * <pre>
-     * The block of the epic's page the alert opens on, as the notice names it, or empty for the epic view.
-     * </pre>
-     *
-     * <code>string block = 6 [json_name = "block"];</code>
-     * @param value The block to set.
-     * @return This builder for chaining.
-     */
-    public Builder setBlock(
-        java.lang.String value) {
-      copyOnWrite();
-      instance.setBlock(value);
-      return this;
-    }
-    /**
-     * <pre>
-     * The block of the epic's page the alert opens on, as the notice names it, or empty for the epic view.
-     * </pre>
-     *
-     * <code>string block = 6 [json_name = "block"];</code>
-     * @return This builder for chaining.
-     */
-    public Builder clearBlock() {
-      copyOnWrite();
-      instance.clearBlock();
-      return this;
-    }
-    /**
-     * <pre>
-     * The block of the epic's page the alert opens on, as the notice names it, or empty for the epic view.
-     * </pre>
-     *
-     * <code>string block = 6 [json_name = "block"];</code>
-     * @param value The bytes for block to set.
-     * @return This builder for chaining.
-     */
-    public Builder setBlockBytes(
-        com.google.protobuf.ByteString value) {
-      copyOnWrite();
-      instance.setBlockBytes(value);
-      return this;
-    }
-
-    /**
-     * <pre>
-     * The seq of the event in the notice's conversation that asks, as notice_history.message holds it, or 0 when none.
-     * </pre>
-     *
-     * <code>int64 message = 7 [json_name = "message"];</code>
-     * @return The message.
-     */
-    @java.lang.Override
-    public long getMessage() {
-      return instance.getMessage();
-    }
-    /**
-     * <pre>
-     * The seq of the event in the notice's conversation that asks, as notice_history.message holds it, or 0 when none.
-     * </pre>
-     *
-     * <code>int64 message = 7 [json_name = "message"];</code>
-     * @param value The message to set.
-     * @return This builder for chaining.
-     */
-    public Builder setMessage(long value) {
-      copyOnWrite();
-      instance.setMessage(value);
-      return this;
-    }
-    /**
-     * <pre>
-     * The seq of the event in the notice's conversation that asks, as notice_history.message holds it, or 0 when none.
-     * </pre>
-     *
-     * <code>int64 message = 7 [json_name = "message"];</code>
-     * @return This builder for chaining.
-     */
-    public Builder clearMessage() {
-      copyOnWrite();
-      instance.clearMessage();
-      return this;
-    }
-
-    /**
-     * <pre>
      * The unix seconds the alert was raised.
      * </pre>
      *
@@ -1323,75 +1040,6 @@ public  final class Alert extends
       return this;
     }
 
-    /**
-     * <pre>
-     * The key of the need the alert was raised for, or empty when the alert was not raised for a need.
-     * </pre>
-     *
-     * <code>string need_key = 11 [json_name = "needKey"];</code>
-     * @return The needKey.
-     */
-    @java.lang.Override
-    public java.lang.String getNeedKey() {
-      return instance.getNeedKey();
-    }
-    /**
-     * <pre>
-     * The key of the need the alert was raised for, or empty when the alert was not raised for a need.
-     * </pre>
-     *
-     * <code>string need_key = 11 [json_name = "needKey"];</code>
-     * @return The bytes for needKey.
-     */
-    @java.lang.Override
-    public com.google.protobuf.ByteString
-        getNeedKeyBytes() {
-      return instance.getNeedKeyBytes();
-    }
-    /**
-     * <pre>
-     * The key of the need the alert was raised for, or empty when the alert was not raised for a need.
-     * </pre>
-     *
-     * <code>string need_key = 11 [json_name = "needKey"];</code>
-     * @param value The needKey to set.
-     * @return This builder for chaining.
-     */
-    public Builder setNeedKey(
-        java.lang.String value) {
-      copyOnWrite();
-      instance.setNeedKey(value);
-      return this;
-    }
-    /**
-     * <pre>
-     * The key of the need the alert was raised for, or empty when the alert was not raised for a need.
-     * </pre>
-     *
-     * <code>string need_key = 11 [json_name = "needKey"];</code>
-     * @return This builder for chaining.
-     */
-    public Builder clearNeedKey() {
-      copyOnWrite();
-      instance.clearNeedKey();
-      return this;
-    }
-    /**
-     * <pre>
-     * The key of the need the alert was raised for, or empty when the alert was not raised for a need.
-     * </pre>
-     *
-     * <code>string need_key = 11 [json_name = "needKey"];</code>
-     * @param value The bytes for needKey to set.
-     * @return This builder for chaining.
-     */
-    public Builder setNeedKeyBytes(
-        com.google.protobuf.ByteString value) {
-      copyOnWrite();
-      instance.setNeedKeyBytes(value);
-      return this;
-    }
-
     // @@protoc_insertion_point(builder_scope:orrery.v1.Alert)
   }
   @java.lang.Override
@@ -1413,17 +1061,13 @@ public  final class Alert extends
             "state_",
             "title_",
             "body_",
-            "block_",
-            "message_",
             "time_",
             "quiet_",
             "seen_",
-            "needKey_",
           };
           java.lang.String info =
-              "\u0000\u000b\u0000\u0000\u0001\u000b\u000b\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
-              "\u0003\u0208\u0004\u0208\u0005\u0208\u0006\u0208\u0007\u0002\b\u0002\t\u0007\n\u0002" +
-              "\u000b\u0208";
+              "\u0000\b\u0000\u0000\u0001\n\b\u0000\u0000\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
+              "\u0004\u0208\u0005\u0208\b\u0002\t\u0007\n\u0002";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

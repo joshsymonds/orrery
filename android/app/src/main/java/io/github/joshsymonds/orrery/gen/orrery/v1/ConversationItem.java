@@ -28,23 +28,18 @@ public  final class ConversationItem extends
     trigger_ = "";
     sender_ = "";
     promptId_ = "";
-    epic_ = "";
-    contract_ = "";
     client_ = "";
     parent_ = "";
     message_ = "";
     command_ = "";
   }
-  private int bitField0_;
   public static final int KIND_FIELD_NUMBER = 1;
   private java.lang.String kind_;
   /**
    * <pre>
-   * The item's kind. Besides the kinds the store already writes, a conversation item may be: blueprint, a blueprint card
-   * the conversation attached; revision, a revision of a blueprint the conversation made; self_check, the conversation's
-   * check of its own drawing; pin, a reference to a pin on a blueprint; or blocked, a turn's blocking, where tool is the
-   * turn's longest main-conversation call's tool, input its label, id its tool use id, seconds its seconds and
-   * blocked_seconds the turn's blocked seconds.
+   * The item's kind. Besides the kinds the store already writes, a conversation item may be blocked, a turn's
+   * blocking, where tool is the turn's longest main-conversation call's tool, input its label, id its tool use id,
+   * seconds its seconds and blocked_seconds the turn's blocked seconds.
    * </pre>
    *
    * <code>string kind = 1 [json_name = "kind"];</code>
@@ -56,11 +51,9 @@ public  final class ConversationItem extends
   }
   /**
    * <pre>
-   * The item's kind. Besides the kinds the store already writes, a conversation item may be: blueprint, a blueprint card
-   * the conversation attached; revision, a revision of a blueprint the conversation made; self_check, the conversation's
-   * check of its own drawing; pin, a reference to a pin on a blueprint; or blocked, a turn's blocking, where tool is the
-   * turn's longest main-conversation call's tool, input its label, id its tool use id, seconds its seconds and
-   * blocked_seconds the turn's blocked seconds.
+   * The item's kind. Besides the kinds the store already writes, a conversation item may be blocked, a turn's
+   * blocking, where tool is the turn's longest main-conversation call's tool, input its label, id its tool use id,
+   * seconds its seconds and blocked_seconds the turn's blocked seconds.
    * </pre>
    *
    * <code>string kind = 1 [json_name = "kind"];</code>
@@ -73,11 +66,9 @@ public  final class ConversationItem extends
   }
   /**
    * <pre>
-   * The item's kind. Besides the kinds the store already writes, a conversation item may be: blueprint, a blueprint card
-   * the conversation attached; revision, a revision of a blueprint the conversation made; self_check, the conversation's
-   * check of its own drawing; pin, a reference to a pin on a blueprint; or blocked, a turn's blocking, where tool is the
-   * turn's longest main-conversation call's tool, input its label, id its tool use id, seconds its seconds and
-   * blocked_seconds the turn's blocked seconds.
+   * The item's kind. Besides the kinds the store already writes, a conversation item may be blocked, a turn's
+   * blocking, where tool is the turn's longest main-conversation call's tool, input its label, id its tool use id,
+   * seconds its seconds and blocked_seconds the turn's blocked seconds.
    * </pre>
    *
    * <code>string kind = 1 [json_name = "kind"];</code>
@@ -91,11 +82,9 @@ public  final class ConversationItem extends
   }
   /**
    * <pre>
-   * The item's kind. Besides the kinds the store already writes, a conversation item may be: blueprint, a blueprint card
-   * the conversation attached; revision, a revision of a blueprint the conversation made; self_check, the conversation's
-   * check of its own drawing; pin, a reference to a pin on a blueprint; or blocked, a turn's blocking, where tool is the
-   * turn's longest main-conversation call's tool, input its label, id its tool use id, seconds its seconds and
-   * blocked_seconds the turn's blocked seconds.
+   * The item's kind. Besides the kinds the store already writes, a conversation item may be blocked, a turn's
+   * blocking, where tool is the turn's longest main-conversation call's tool, input its label, id its tool use id,
+   * seconds its seconds and blocked_seconds the turn's blocked seconds.
    * </pre>
    *
    * <code>string kind = 1 [json_name = "kind"];</code>
@@ -106,11 +95,9 @@ public  final class ConversationItem extends
   }
   /**
    * <pre>
-   * The item's kind. Besides the kinds the store already writes, a conversation item may be: blueprint, a blueprint card
-   * the conversation attached; revision, a revision of a blueprint the conversation made; self_check, the conversation's
-   * check of its own drawing; pin, a reference to a pin on a blueprint; or blocked, a turn's blocking, where tool is the
-   * turn's longest main-conversation call's tool, input its label, id its tool use id, seconds its seconds and
-   * blocked_seconds the turn's blocked seconds.
+   * The item's kind. Besides the kinds the store already writes, a conversation item may be blocked, a turn's
+   * blocking, where tool is the turn's longest main-conversation call's tool, input its label, id its tool use id,
+   * seconds its seconds and blocked_seconds the turn's blocked seconds.
    * </pre>
    *
    * <code>string kind = 1 [json_name = "kind"];</code>
@@ -816,222 +803,6 @@ public  final class ConversationItem extends
 
   }
 
-  public static final int EPIC_FIELD_NUMBER = 14;
-  private java.lang.String epic_;
-  /**
-   * <pre>
-   * The id of the epic a tool item's call creates: the id input of an epic_create call, or the id of its inline contract
-   * for a call made before epic_create took an id; empty when the item is not an epic_create call or names no id.
-   * </pre>
-   *
-   * <code>string epic = 14 [json_name = "epic"];</code>
-   * @return The epic.
-   */
-  @java.lang.Override
-  public java.lang.String getEpic() {
-    return epic_;
-  }
-  /**
-   * <pre>
-   * The id of the epic a tool item's call creates: the id input of an epic_create call, or the id of its inline contract
-   * for a call made before epic_create took an id; empty when the item is not an epic_create call or names no id.
-   * </pre>
-   *
-   * <code>string epic = 14 [json_name = "epic"];</code>
-   * @return The bytes for epic.
-   */
-  @java.lang.Override
-  public com.google.protobuf.ByteString
-      getEpicBytes() {
-    return com.google.protobuf.ByteString.copyFromUtf8(epic_);
-  }
-  /**
-   * <pre>
-   * The id of the epic a tool item's call creates: the id input of an epic_create call, or the id of its inline contract
-   * for a call made before epic_create took an id; empty when the item is not an epic_create call or names no id.
-   * </pre>
-   *
-   * <code>string epic = 14 [json_name = "epic"];</code>
-   * @param value The epic to set.
-   */
-  private void setEpic(
-      java.lang.String value) {
-    java.util.Objects.requireNonNull(value);
-
-    epic_ = value;
-  }
-  /**
-   * <pre>
-   * The id of the epic a tool item's call creates: the id input of an epic_create call, or the id of its inline contract
-   * for a call made before epic_create took an id; empty when the item is not an epic_create call or names no id.
-   * </pre>
-   *
-   * <code>string epic = 14 [json_name = "epic"];</code>
-   */
-  private void clearEpic() {
-
-    epic_ = getDefaultInstance().getEpic();
-  }
-  /**
-   * <pre>
-   * The id of the epic a tool item's call creates: the id input of an epic_create call, or the id of its inline contract
-   * for a call made before epic_create took an id; empty when the item is not an epic_create call or names no id.
-   * </pre>
-   *
-   * <code>string epic = 14 [json_name = "epic"];</code>
-   * @param value The bytes for epic to set.
-   */
-  private void setEpicBytes(
-      com.google.protobuf.ByteString value) {
-    checkByteStringIsUtf8(value);
-    epic_ = value.toStringUtf8();
-
-  }
-
-  public static final int STEP_FACTS_FIELD_NUMBER = 15;
-  private io.github.joshsymonds.orrery.gen.orrery.v1.StepFacts stepFacts_;
-  /**
-   * <pre>
-   * The facts of the step a prompt item is for, set on a prompt item whose prompt_id is step:&lt;id&gt;, read from that
-   * step's row.
-   * </pre>
-   *
-   * <code>.orrery.v1.StepFacts step_facts = 15 [json_name = "stepFacts"];</code>
-   */
-  @java.lang.Override
-  public boolean hasStepFacts() {
-    return ((bitField0_ & 0x00000001) != 0);
-  }
-  /**
-   * <pre>
-   * The facts of the step a prompt item is for, set on a prompt item whose prompt_id is step:&lt;id&gt;, read from that
-   * step's row.
-   * </pre>
-   *
-   * <code>.orrery.v1.StepFacts step_facts = 15 [json_name = "stepFacts"];</code>
-   */
-  @java.lang.Override
-  public io.github.joshsymonds.orrery.gen.orrery.v1.StepFacts getStepFacts() {
-    return stepFacts_ == null ? io.github.joshsymonds.orrery.gen.orrery.v1.StepFacts.getDefaultInstance() : stepFacts_;
-  }
-  /**
-   * <pre>
-   * The facts of the step a prompt item is for, set on a prompt item whose prompt_id is step:&lt;id&gt;, read from that
-   * step's row.
-   * </pre>
-   *
-   * <code>.orrery.v1.StepFacts step_facts = 15 [json_name = "stepFacts"];</code>
-   */
-  private void setStepFacts(io.github.joshsymonds.orrery.gen.orrery.v1.StepFacts value) {
-    java.util.Objects.requireNonNull(value);
-    stepFacts_ = value;
-    bitField0_ |= 0x00000001;
-  }
-  /**
-   * <pre>
-   * The facts of the step a prompt item is for, set on a prompt item whose prompt_id is step:&lt;id&gt;, read from that
-   * step's row.
-   * </pre>
-   *
-   * <code>.orrery.v1.StepFacts step_facts = 15 [json_name = "stepFacts"];</code>
-   */
-  @java.lang.SuppressWarnings("ReferenceEquality")
-  private void mergeStepFacts(io.github.joshsymonds.orrery.gen.orrery.v1.StepFacts value) {
-    java.util.Objects.requireNonNull(value);
-    if (stepFacts_ != null &&
-        stepFacts_ != io.github.joshsymonds.orrery.gen.orrery.v1.StepFacts.getDefaultInstance()) {
-      stepFacts_ =
-        io.github.joshsymonds.orrery.gen.orrery.v1.StepFacts.newBuilder(stepFacts_).mergeFrom(value).buildPartial();
-    } else {
-      stepFacts_ = value;
-    }
-    bitField0_ |= 0x00000001;
-  }
-  /**
-   * <pre>
-   * The facts of the step a prompt item is for, set on a prompt item whose prompt_id is step:&lt;id&gt;, read from that
-   * step's row.
-   * </pre>
-   *
-   * <code>.orrery.v1.StepFacts step_facts = 15 [json_name = "stepFacts"];</code>
-   */
-  private void clearStepFacts() {
-    stepFacts_ = null;
-    bitField0_ = (bitField0_ & ~0x00000001);
-  }
-
-  public static final int CONTRACT_FIELD_NUMBER = 16;
-  private java.lang.String contract_;
-  /**
-   * <pre>
-   * The id of the contract a tool item's call writes: the id input of a contract_propose or contract_revise call; empty
-   * when the item is not one of those calls or its input names no id.
-   * </pre>
-   *
-   * <code>string contract = 16 [json_name = "contract"];</code>
-   * @return The contract.
-   */
-  @java.lang.Override
-  public java.lang.String getContract() {
-    return contract_;
-  }
-  /**
-   * <pre>
-   * The id of the contract a tool item's call writes: the id input of a contract_propose or contract_revise call; empty
-   * when the item is not one of those calls or its input names no id.
-   * </pre>
-   *
-   * <code>string contract = 16 [json_name = "contract"];</code>
-   * @return The bytes for contract.
-   */
-  @java.lang.Override
-  public com.google.protobuf.ByteString
-      getContractBytes() {
-    return com.google.protobuf.ByteString.copyFromUtf8(contract_);
-  }
-  /**
-   * <pre>
-   * The id of the contract a tool item's call writes: the id input of a contract_propose or contract_revise call; empty
-   * when the item is not one of those calls or its input names no id.
-   * </pre>
-   *
-   * <code>string contract = 16 [json_name = "contract"];</code>
-   * @param value The contract to set.
-   */
-  private void setContract(
-      java.lang.String value) {
-    java.util.Objects.requireNonNull(value);
-
-    contract_ = value;
-  }
-  /**
-   * <pre>
-   * The id of the contract a tool item's call writes: the id input of a contract_propose or contract_revise call; empty
-   * when the item is not one of those calls or its input names no id.
-   * </pre>
-   *
-   * <code>string contract = 16 [json_name = "contract"];</code>
-   */
-  private void clearContract() {
-
-    contract_ = getDefaultInstance().getContract();
-  }
-  /**
-   * <pre>
-   * The id of the contract a tool item's call writes: the id input of a contract_propose or contract_revise call; empty
-   * when the item is not one of those calls or its input names no id.
-   * </pre>
-   *
-   * <code>string contract = 16 [json_name = "contract"];</code>
-   * @param value The bytes for contract to set.
-   */
-  private void setContractBytes(
-      com.google.protobuf.ByteString value) {
-    checkByteStringIsUtf8(value);
-    contract_ = value.toStringUtf8();
-
-  }
-
   public static final int ADDED_FIELD_NUMBER = 17;
   private long added_;
   /**
@@ -1181,73 +952,6 @@ public  final class ConversationItem extends
     checkByteStringIsUtf8(value);
     client_ = value.toStringUtf8();
 
-  }
-
-  public static final int DESIGN_FIELD_NUMBER = 20;
-  private io.github.joshsymonds.orrery.gen.orrery.v1.EngineDesign design_;
-  /**
-   * <pre>
-   * The stage record of the item, unset when the item carries none.
-   * </pre>
-   *
-   * <code>.orrery.v1.EngineDesign design = 20 [json_name = "design"];</code>
-   */
-  @java.lang.Override
-  public boolean hasDesign() {
-    return ((bitField0_ & 0x00000002) != 0);
-  }
-  /**
-   * <pre>
-   * The stage record of the item, unset when the item carries none.
-   * </pre>
-   *
-   * <code>.orrery.v1.EngineDesign design = 20 [json_name = "design"];</code>
-   */
-  @java.lang.Override
-  public io.github.joshsymonds.orrery.gen.orrery.v1.EngineDesign getDesign() {
-    return design_ == null ? io.github.joshsymonds.orrery.gen.orrery.v1.EngineDesign.getDefaultInstance() : design_;
-  }
-  /**
-   * <pre>
-   * The stage record of the item, unset when the item carries none.
-   * </pre>
-   *
-   * <code>.orrery.v1.EngineDesign design = 20 [json_name = "design"];</code>
-   */
-  private void setDesign(io.github.joshsymonds.orrery.gen.orrery.v1.EngineDesign value) {
-    java.util.Objects.requireNonNull(value);
-    design_ = value;
-    bitField0_ |= 0x00000002;
-  }
-  /**
-   * <pre>
-   * The stage record of the item, unset when the item carries none.
-   * </pre>
-   *
-   * <code>.orrery.v1.EngineDesign design = 20 [json_name = "design"];</code>
-   */
-  @java.lang.SuppressWarnings("ReferenceEquality")
-  private void mergeDesign(io.github.joshsymonds.orrery.gen.orrery.v1.EngineDesign value) {
-    java.util.Objects.requireNonNull(value);
-    if (design_ != null &&
-        design_ != io.github.joshsymonds.orrery.gen.orrery.v1.EngineDesign.getDefaultInstance()) {
-      design_ =
-        io.github.joshsymonds.orrery.gen.orrery.v1.EngineDesign.newBuilder(design_).mergeFrom(value).buildPartial();
-    } else {
-      design_ = value;
-    }
-    bitField0_ |= 0x00000002;
-  }
-  /**
-   * <pre>
-   * The stage record of the item, unset when the item carries none.
-   * </pre>
-   *
-   * <code>.orrery.v1.EngineDesign design = 20 [json_name = "design"];</code>
-   */
-  private void clearDesign() {
-    design_ = null;
-    bitField0_ = (bitField0_ & ~0x00000002);
   }
 
   public static final int PARENT_FIELD_NUMBER = 21;
@@ -1633,11 +1337,9 @@ public  final class ConversationItem extends
 
     /**
      * <pre>
-     * The item's kind. Besides the kinds the store already writes, a conversation item may be: blueprint, a blueprint card
-     * the conversation attached; revision, a revision of a blueprint the conversation made; self_check, the conversation's
-     * check of its own drawing; pin, a reference to a pin on a blueprint; or blocked, a turn's blocking, where tool is the
-     * turn's longest main-conversation call's tool, input its label, id its tool use id, seconds its seconds and
-     * blocked_seconds the turn's blocked seconds.
+     * The item's kind. Besides the kinds the store already writes, a conversation item may be blocked, a turn's
+     * blocking, where tool is the turn's longest main-conversation call's tool, input its label, id its tool use id,
+     * seconds its seconds and blocked_seconds the turn's blocked seconds.
      * </pre>
      *
      * <code>string kind = 1 [json_name = "kind"];</code>
@@ -1649,11 +1351,9 @@ public  final class ConversationItem extends
     }
     /**
      * <pre>
-     * The item's kind. Besides the kinds the store already writes, a conversation item may be: blueprint, a blueprint card
-     * the conversation attached; revision, a revision of a blueprint the conversation made; self_check, the conversation's
-     * check of its own drawing; pin, a reference to a pin on a blueprint; or blocked, a turn's blocking, where tool is the
-     * turn's longest main-conversation call's tool, input its label, id its tool use id, seconds its seconds and
-     * blocked_seconds the turn's blocked seconds.
+     * The item's kind. Besides the kinds the store already writes, a conversation item may be blocked, a turn's
+     * blocking, where tool is the turn's longest main-conversation call's tool, input its label, id its tool use id,
+     * seconds its seconds and blocked_seconds the turn's blocked seconds.
      * </pre>
      *
      * <code>string kind = 1 [json_name = "kind"];</code>
@@ -1666,11 +1366,9 @@ public  final class ConversationItem extends
     }
     /**
      * <pre>
-     * The item's kind. Besides the kinds the store already writes, a conversation item may be: blueprint, a blueprint card
-     * the conversation attached; revision, a revision of a blueprint the conversation made; self_check, the conversation's
-     * check of its own drawing; pin, a reference to a pin on a blueprint; or blocked, a turn's blocking, where tool is the
-     * turn's longest main-conversation call's tool, input its label, id its tool use id, seconds its seconds and
-     * blocked_seconds the turn's blocked seconds.
+     * The item's kind. Besides the kinds the store already writes, a conversation item may be blocked, a turn's
+     * blocking, where tool is the turn's longest main-conversation call's tool, input its label, id its tool use id,
+     * seconds its seconds and blocked_seconds the turn's blocked seconds.
      * </pre>
      *
      * <code>string kind = 1 [json_name = "kind"];</code>
@@ -1685,11 +1383,9 @@ public  final class ConversationItem extends
     }
     /**
      * <pre>
-     * The item's kind. Besides the kinds the store already writes, a conversation item may be: blueprint, a blueprint card
-     * the conversation attached; revision, a revision of a blueprint the conversation made; self_check, the conversation's
-     * check of its own drawing; pin, a reference to a pin on a blueprint; or blocked, a turn's blocking, where tool is the
-     * turn's longest main-conversation call's tool, input its label, id its tool use id, seconds its seconds and
-     * blocked_seconds the turn's blocked seconds.
+     * The item's kind. Besides the kinds the store already writes, a conversation item may be blocked, a turn's
+     * blocking, where tool is the turn's longest main-conversation call's tool, input its label, id its tool use id,
+     * seconds its seconds and blocked_seconds the turn's blocked seconds.
      * </pre>
      *
      * <code>string kind = 1 [json_name = "kind"];</code>
@@ -1702,11 +1398,9 @@ public  final class ConversationItem extends
     }
     /**
      * <pre>
-     * The item's kind. Besides the kinds the store already writes, a conversation item may be: blueprint, a blueprint card
-     * the conversation attached; revision, a revision of a blueprint the conversation made; self_check, the conversation's
-     * check of its own drawing; pin, a reference to a pin on a blueprint; or blocked, a turn's blocking, where tool is the
-     * turn's longest main-conversation call's tool, input its label, id its tool use id, seconds its seconds and
-     * blocked_seconds the turn's blocked seconds.
+     * The item's kind. Besides the kinds the store already writes, a conversation item may be blocked, a turn's
+     * blocking, where tool is the turn's longest main-conversation call's tool, input its label, id its tool use id,
+     * seconds its seconds and blocked_seconds the turn's blocked seconds.
      * </pre>
      *
      * <code>string kind = 1 [json_name = "kind"];</code>
@@ -2439,231 +2133,6 @@ public  final class ConversationItem extends
 
     /**
      * <pre>
-     * The id of the epic a tool item's call creates: the id input of an epic_create call, or the id of its inline contract
-     * for a call made before epic_create took an id; empty when the item is not an epic_create call or names no id.
-     * </pre>
-     *
-     * <code>string epic = 14 [json_name = "epic"];</code>
-     * @return The epic.
-     */
-    @java.lang.Override
-    public java.lang.String getEpic() {
-      return instance.getEpic();
-    }
-    /**
-     * <pre>
-     * The id of the epic a tool item's call creates: the id input of an epic_create call, or the id of its inline contract
-     * for a call made before epic_create took an id; empty when the item is not an epic_create call or names no id.
-     * </pre>
-     *
-     * <code>string epic = 14 [json_name = "epic"];</code>
-     * @return The bytes for epic.
-     */
-    @java.lang.Override
-    public com.google.protobuf.ByteString
-        getEpicBytes() {
-      return instance.getEpicBytes();
-    }
-    /**
-     * <pre>
-     * The id of the epic a tool item's call creates: the id input of an epic_create call, or the id of its inline contract
-     * for a call made before epic_create took an id; empty when the item is not an epic_create call or names no id.
-     * </pre>
-     *
-     * <code>string epic = 14 [json_name = "epic"];</code>
-     * @param value The epic to set.
-     * @return This builder for chaining.
-     */
-    public Builder setEpic(
-        java.lang.String value) {
-      copyOnWrite();
-      instance.setEpic(value);
-      return this;
-    }
-    /**
-     * <pre>
-     * The id of the epic a tool item's call creates: the id input of an epic_create call, or the id of its inline contract
-     * for a call made before epic_create took an id; empty when the item is not an epic_create call or names no id.
-     * </pre>
-     *
-     * <code>string epic = 14 [json_name = "epic"];</code>
-     * @return This builder for chaining.
-     */
-    public Builder clearEpic() {
-      copyOnWrite();
-      instance.clearEpic();
-      return this;
-    }
-    /**
-     * <pre>
-     * The id of the epic a tool item's call creates: the id input of an epic_create call, or the id of its inline contract
-     * for a call made before epic_create took an id; empty when the item is not an epic_create call or names no id.
-     * </pre>
-     *
-     * <code>string epic = 14 [json_name = "epic"];</code>
-     * @param value The bytes for epic to set.
-     * @return This builder for chaining.
-     */
-    public Builder setEpicBytes(
-        com.google.protobuf.ByteString value) {
-      copyOnWrite();
-      instance.setEpicBytes(value);
-      return this;
-    }
-
-    /**
-     * <pre>
-     * The facts of the step a prompt item is for, set on a prompt item whose prompt_id is step:&lt;id&gt;, read from that
-     * step's row.
-     * </pre>
-     *
-     * <code>.orrery.v1.StepFacts step_facts = 15 [json_name = "stepFacts"];</code>
-     */
-    @java.lang.Override
-    public boolean hasStepFacts() {
-      return instance.hasStepFacts();
-    }
-    /**
-     * <pre>
-     * The facts of the step a prompt item is for, set on a prompt item whose prompt_id is step:&lt;id&gt;, read from that
-     * step's row.
-     * </pre>
-     *
-     * <code>.orrery.v1.StepFacts step_facts = 15 [json_name = "stepFacts"];</code>
-     */
-    @java.lang.Override
-    public io.github.joshsymonds.orrery.gen.orrery.v1.StepFacts getStepFacts() {
-      return instance.getStepFacts();
-    }
-    /**
-     * <pre>
-     * The facts of the step a prompt item is for, set on a prompt item whose prompt_id is step:&lt;id&gt;, read from that
-     * step's row.
-     * </pre>
-     *
-     * <code>.orrery.v1.StepFacts step_facts = 15 [json_name = "stepFacts"];</code>
-     */
-    public Builder setStepFacts(io.github.joshsymonds.orrery.gen.orrery.v1.StepFacts value) {
-      copyOnWrite();
-      instance.setStepFacts(value);
-      return this;
-      }
-    /**
-     * <pre>
-     * The facts of the step a prompt item is for, set on a prompt item whose prompt_id is step:&lt;id&gt;, read from that
-     * step's row.
-     * </pre>
-     *
-     * <code>.orrery.v1.StepFacts step_facts = 15 [json_name = "stepFacts"];</code>
-     */
-    public Builder setStepFacts(
-        io.github.joshsymonds.orrery.gen.orrery.v1.StepFacts.Builder builderForValue) {
-      copyOnWrite();
-      instance.setStepFacts(builderForValue.build());
-      return this;
-    }
-    /**
-     * <pre>
-     * The facts of the step a prompt item is for, set on a prompt item whose prompt_id is step:&lt;id&gt;, read from that
-     * step's row.
-     * </pre>
-     *
-     * <code>.orrery.v1.StepFacts step_facts = 15 [json_name = "stepFacts"];</code>
-     */
-    public Builder mergeStepFacts(io.github.joshsymonds.orrery.gen.orrery.v1.StepFacts value) {
-      copyOnWrite();
-      instance.mergeStepFacts(value);
-      return this;
-    }
-    /**
-     * <pre>
-     * The facts of the step a prompt item is for, set on a prompt item whose prompt_id is step:&lt;id&gt;, read from that
-     * step's row.
-     * </pre>
-     *
-     * <code>.orrery.v1.StepFacts step_facts = 15 [json_name = "stepFacts"];</code>
-     */
-    public Builder clearStepFacts() {  copyOnWrite();
-      instance.clearStepFacts();
-      return this;
-    }
-
-    /**
-     * <pre>
-     * The id of the contract a tool item's call writes: the id input of a contract_propose or contract_revise call; empty
-     * when the item is not one of those calls or its input names no id.
-     * </pre>
-     *
-     * <code>string contract = 16 [json_name = "contract"];</code>
-     * @return The contract.
-     */
-    @java.lang.Override
-    public java.lang.String getContract() {
-      return instance.getContract();
-    }
-    /**
-     * <pre>
-     * The id of the contract a tool item's call writes: the id input of a contract_propose or contract_revise call; empty
-     * when the item is not one of those calls or its input names no id.
-     * </pre>
-     *
-     * <code>string contract = 16 [json_name = "contract"];</code>
-     * @return The bytes for contract.
-     */
-    @java.lang.Override
-    public com.google.protobuf.ByteString
-        getContractBytes() {
-      return instance.getContractBytes();
-    }
-    /**
-     * <pre>
-     * The id of the contract a tool item's call writes: the id input of a contract_propose or contract_revise call; empty
-     * when the item is not one of those calls or its input names no id.
-     * </pre>
-     *
-     * <code>string contract = 16 [json_name = "contract"];</code>
-     * @param value The contract to set.
-     * @return This builder for chaining.
-     */
-    public Builder setContract(
-        java.lang.String value) {
-      copyOnWrite();
-      instance.setContract(value);
-      return this;
-    }
-    /**
-     * <pre>
-     * The id of the contract a tool item's call writes: the id input of a contract_propose or contract_revise call; empty
-     * when the item is not one of those calls or its input names no id.
-     * </pre>
-     *
-     * <code>string contract = 16 [json_name = "contract"];</code>
-     * @return This builder for chaining.
-     */
-    public Builder clearContract() {
-      copyOnWrite();
-      instance.clearContract();
-      return this;
-    }
-    /**
-     * <pre>
-     * The id of the contract a tool item's call writes: the id input of a contract_propose or contract_revise call; empty
-     * when the item is not one of those calls or its input names no id.
-     * </pre>
-     *
-     * <code>string contract = 16 [json_name = "contract"];</code>
-     * @param value The bytes for contract to set.
-     * @return This builder for chaining.
-     */
-    public Builder setContractBytes(
-        com.google.protobuf.ByteString value) {
-      copyOnWrite();
-      instance.setContractBytes(value);
-      return this;
-    }
-
-    /**
-     * <pre>
      * The lines a result item's successful file edit added: the + lines of the tool's structuredPatch, or a created
      * file's content lines; 0 otherwise.
      * </pre>
@@ -2816,77 +2285,6 @@ public  final class ConversationItem extends
         com.google.protobuf.ByteString value) {
       copyOnWrite();
       instance.setClientBytes(value);
-      return this;
-    }
-
-    /**
-     * <pre>
-     * The stage record of the item, unset when the item carries none.
-     * </pre>
-     *
-     * <code>.orrery.v1.EngineDesign design = 20 [json_name = "design"];</code>
-     */
-    @java.lang.Override
-    public boolean hasDesign() {
-      return instance.hasDesign();
-    }
-    /**
-     * <pre>
-     * The stage record of the item, unset when the item carries none.
-     * </pre>
-     *
-     * <code>.orrery.v1.EngineDesign design = 20 [json_name = "design"];</code>
-     */
-    @java.lang.Override
-    public io.github.joshsymonds.orrery.gen.orrery.v1.EngineDesign getDesign() {
-      return instance.getDesign();
-    }
-    /**
-     * <pre>
-     * The stage record of the item, unset when the item carries none.
-     * </pre>
-     *
-     * <code>.orrery.v1.EngineDesign design = 20 [json_name = "design"];</code>
-     */
-    public Builder setDesign(io.github.joshsymonds.orrery.gen.orrery.v1.EngineDesign value) {
-      copyOnWrite();
-      instance.setDesign(value);
-      return this;
-      }
-    /**
-     * <pre>
-     * The stage record of the item, unset when the item carries none.
-     * </pre>
-     *
-     * <code>.orrery.v1.EngineDesign design = 20 [json_name = "design"];</code>
-     */
-    public Builder setDesign(
-        io.github.joshsymonds.orrery.gen.orrery.v1.EngineDesign.Builder builderForValue) {
-      copyOnWrite();
-      instance.setDesign(builderForValue.build());
-      return this;
-    }
-    /**
-     * <pre>
-     * The stage record of the item, unset when the item carries none.
-     * </pre>
-     *
-     * <code>.orrery.v1.EngineDesign design = 20 [json_name = "design"];</code>
-     */
-    public Builder mergeDesign(io.github.joshsymonds.orrery.gen.orrery.v1.EngineDesign value) {
-      copyOnWrite();
-      instance.mergeDesign(value);
-      return this;
-    }
-    /**
-     * <pre>
-     * The stage record of the item, unset when the item carries none.
-     * </pre>
-     *
-     * <code>.orrery.v1.EngineDesign design = 20 [json_name = "design"];</code>
-     */
-    public Builder clearDesign() {  copyOnWrite();
-      instance.clearDesign();
       return this;
     }
 
@@ -3196,7 +2594,6 @@ public  final class ConversationItem extends
       }
       case BUILD_MESSAGE_INFO: {
           java.lang.Object[] objects = new java.lang.Object[] {
-            "bitField0_",
             "kind_",
             "time_",
             "text_",
@@ -3210,13 +2607,9 @@ public  final class ConversationItem extends
             "sender_",
             "round_",
             "promptId_",
-            "epic_",
-            "stepFacts_",
-            "contract_",
             "added_",
             "removed_",
             "client_",
-            "design_",
             "parent_",
             "message_",
             "seconds_",
@@ -3224,11 +2617,10 @@ public  final class ConversationItem extends
             "command_",
           };
           java.lang.String info =
-              "\u0000\u0019\u0000\u0001\u0001\u0019\u0019\u0000\u0000\u0000\u0001\u0208\u0002\u0002" +
+              "\u0000\u0015\u0000\u0000\u0001\u0019\u0015\u0000\u0000\u0000\u0001\u0208\u0002\u0002" +
               "\u0003\u0208\u0004\u0208\u0005\u0208\u0006\u0208\u0007\u0007\b\u0208\t\u0208\n\u0002" +
-              "\u000b\u0208\f\u000b\r\u0208\u000e\u0208\u000f\u1009\u0000\u0010\u0208\u0011\u0002" +
-              "\u0012\u0002\u0013\u0208\u0014\u1009\u0001\u0015\u0208\u0016\u0208\u0017\u0002\u0018" +
-              "\u0002\u0019\u0208";
+              "\u000b\u0208\f\u000b\r\u0208\u0011\u0002\u0012\u0002\u0013\u0208\u0015\u0208\u0016" +
+              "\u0208\u0017\u0002\u0018\u0002\u0019\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

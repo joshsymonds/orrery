@@ -58,26 +58,6 @@ public interface ConversationResponseOrBuilder extends
 
   /**
    * <pre>
-   * The active goal of the conversation.
-   * </pre>
-   *
-   * <code>string goal = 3 [json_name = "goal"];</code>
-   * @return The goal.
-   */
-  java.lang.String getGoal();
-  /**
-   * <pre>
-   * The active goal of the conversation.
-   * </pre>
-   *
-   * <code>string goal = 3 [json_name = "goal"];</code>
-   * @return The bytes for goal.
-   */
-  com.google.protobuf.ByteString
-      getGoalBytes();
-
-  /**
-   * <pre>
    * The messages waiting to be sent to the conversation.
    * </pre>
    *
