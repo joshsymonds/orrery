@@ -346,22 +346,28 @@ func TestDeliveryOutputConflictRollsBackDecision(t *testing.T) {
 	t.Parallel()
 	s := openWriterAt(t, filepath.Join(t.TempDir(), "orrery.db"))
 	initial := DeliveryRecord{ID: "design", Version: 1, Data: []byte("original")}
-	if err := s.SaveDeliveryWithOutputs(
+	if err := s.SaveDeliveryVersion(
 		t.Context(),
 		initial,
+		[]byte("first"),
 		map[string][]byte{"example": []byte("result")},
 	); err != nil {
 		t.Fatal(err)
 	}
 	next := DeliveryRecord{ID: "design", Version: 2, Data: []byte("overwrite")}
-	if err := s.SaveDeliveryWithOutputs(
+	if err := s.SaveDeliveryVersion(
 		t.Context(),
 		next,
+		[]byte("second"),
 		map[string][]byte{"example": []byte("different")},
 	); err == nil {
 		t.Fatal("overwrote an observation")
 	}
 	checkDelivery(t, s, initial)
+	history, err := s.DeliveryHistory(t.Context(), "design", next.Version)
+	if err != nil || len(history) != 1 || string(history[0]) != "first" {
+		t.Fatalf("history %q, %v", history, err)
+	}
 	body, err := s.DeliveryOutput(t.Context(), "design", "example")
 	if err != nil || string(body) != "result" {
 		t.Fatalf("body %q, %v", body, err)

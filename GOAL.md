@@ -420,3 +420,20 @@ results and subscription usage. They are not estimates of tokens or cost.
   diagnostics separate. Resume conversation without parsing prose. Focused
   integration (31.166 s), enginehost (5.665 s), delivery and lint passed,
   as did the strengthened routing and settings rerun (13.654 s).
+- ae2cd4575 passed gnomon preflight, check-changed (241 s), full check
+  (84.7%, 97 budgets) and Linux flake checks. Fable cad884a4 on 7ca011c88
+  judged substantial conformance with defects and sound private-v1 engineering
+  with storage debt. Assignment accounting fixed in 93ba5a999. ae44b5d27
+  exposed missing late contribution handoff on revised commission, capture
+  refused on confirmed partial publication and quadratic note writes (503
+  to 20,827 bytes for the rewritten row in 128 notes). Preserve the notice
+  without restoring old authority, check the individual destination and
+  append history and receipts by version in the snapshot transaction.
+  Fable's 3,001 note workload fell from ~986 MB to 737,663 serialized bytes
+  written including all batches (excludes PostgreSQL overhead). Full loads
+  still read history. Continuation checks use only current state. Disposable
+  cutover, replay, late return and partial-publication probes passed. Focused
+  race tests passed on store, delivery and integration including concurrent
+  writers and rollback of history and state on output conflict. Lint clean.
+  Reassess the integrated source against the starting base on gnomon and
+  independently in fresh Astra and Fable steps.

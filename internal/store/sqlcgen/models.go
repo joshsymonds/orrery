@@ -116,6 +116,12 @@ type Delivery struct {
 	Closed  bool
 }
 
+type DeliveryHistory struct {
+	DesignID string
+	Version  int64
+	Data     []byte
+}
+
 type DeliveryOutput struct {
 	DesignID      string
 	ObservationID string

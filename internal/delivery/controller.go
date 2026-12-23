@@ -80,16 +80,40 @@ func (c *Controller) gate(id string) *lock {
 
 type state struct {
 	*v1.Design
-	record    *v1.DeliveryRecord
-	version   int64
-	id        string
-	gate      *lock
-	rowClosed bool // PostgreSQL has closed this row
+	record       *v1.DeliveryRecord
+	version      int64
+	id           string
+	gate         *lock
+	savedEntries int
+	operation    string
+	rowClosed    bool // PostgreSQL has closed this row
 }
 
 func (s *state) agreement() *v1.AgreeRequest { return s.Agreements[len(s.Agreements)-1] }
 
 func (c *Controller) load(ctx context.Context, id string) (*state, error) {
+	s, err := c.snapshot(ctx, id)
+	if err != nil || s.version == 0 {
+		return s, err
+	}
+	batches, err := c.db.DeliveryHistory(ctx, id, s.version)
+	if err != nil {
+		return nil, fmt.Errorf("load Design history: %w", err)
+	}
+	// Protobuf merge appends repeated entries and replaces each receipt by
+	// its latest value, including a completion after an interrupted intent.
+	merge := proto.UnmarshalOptions{Merge: true}
+	for _, data := range batches {
+		if err = merge.Unmarshal(data, s.record); err != nil {
+			return nil, fmt.Errorf("decode Design history: %w", err)
+		}
+	}
+	s.savedEntries = len(s.History)
+	return s, nil
+}
+
+// Continuation authority depends only on current state.
+func (c *Controller) snapshot(ctx context.Context, id string) (*state, error) {
 	row, found, err := c.db.Delivery(ctx, id)
 	if err != nil {
 		return nil, fmt.Errorf("read Design: %w", err)
@@ -116,14 +140,43 @@ func (c *Controller) load(ctx context.Context, id string) (*state, error) {
 	}, nil
 }
 
+// A state is private to this operation. Omit the append-only fields
+// while encoding its snapshot without cloning the entire history.
+func marshalSnapshot(record *v1.DeliveryRecord) ([]byte, error) {
+	h, ops := record.Design.History, record.Operations
+	record.Design.History, record.Operations = nil, nil
+	data, err := proto.Marshal(record)
+	record.Design.History, record.Operations = h, ops
+	return data, errors.Join(err)
+}
+
+func (s *state) newHistory() ([]byte, error) {
+	batch := &v1.DeliveryRecord{}
+	if len(s.History) > s.savedEntries {
+		batch.Design = &v1.Design{History: s.History[s.savedEntries:]}
+	}
+	if s.operation != "" {
+		batch.Operations = map[string]*v1.OperationReceipt{s.operation: s.record.Operations[s.operation]}
+	}
+	data, err := proto.Marshal(batch)
+	if err != nil {
+		return nil, fmt.Errorf("encode Design history: %w", err)
+	}
+	return data, nil
+}
+
 func (c *Controller) save(ctx context.Context, s *state) error {
 	for _, i := range s.Invocations {
 		if i.State == queued && (s.closed() || i.Generation != s.Generation || !s.responsible(i)) {
 			i.State = retired
 		}
 	}
+	history, err := s.newHistory()
+	if err != nil {
+		return err
+	}
 	record, outputs := s.separateOutputs()
-	data, err := proto.Marshal(record)
+	data, err := marshalSnapshot(record)
 	if err != nil {
 		return fmt.Errorf("encode Design: %w", err)
 	}
@@ -133,9 +186,10 @@ func (c *Controller) save(ctx context.Context, s *state) error {
 		Data:    data,
 		Closed:  s.closed() && s.quiet() && !c.pendingChecks(s),
 	}
-	if err = c.db.SaveDeliveryWithOutputs(ctx, row, outputs); err != nil {
+	if err = c.db.SaveDeliveryVersion(ctx, row, history, outputs); err != nil {
 		return fmt.Errorf("commit Design: %w", err)
 	}
+	s.savedEntries, s.operation = len(s.History), ""
 	s.record.Outputs = record.Outputs
 	s.version++
 	s.rowClosed = row.Closed
@@ -252,6 +306,7 @@ func (c *Controller) write(
 	if s.closed() && !s.afterClosure(m) {
 		return stale("mandate ended; start a new Design")
 	}
+	s.operation = op
 	s.record.Operations[op] = &v1.OperationReceipt{Fingerprint: key}
 	if failure := apply(s); failure != nil {
 		return failure
@@ -267,6 +322,7 @@ func (c *Controller) complete(ctx context.Context, s *state, op string, key []by
 	if err != nil {
 		return fmt.Errorf("encode receipt: %w", err)
 	}
+	s.operation = op
 	s.record.Operations[op] = &v1.OperationReceipt{Fingerprint: key, Response: data}
 	if response, ok := out.(*v1.ActResponse); ok && response.Observation != nil {
 		ctx = context.WithoutCancel(ctx)
@@ -458,7 +514,7 @@ func (c *Controller) Allowed(ctx context.Context, execution string) bool {
 }
 
 func (c *Controller) permits(ctx context.Context, id, execution string) bool {
-	s, err := c.load(ctx, id)
+	s, err := c.snapshot(ctx, id)
 	if err != nil {
 		return false
 	}

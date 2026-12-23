@@ -19,7 +19,7 @@ func (s *state) blockedEngineer(ch *v1.Change, i *v1.Invocation) {
 	for _, a := range s.Assignments {
 		if a.Change == ch.Commission.Id {
 			child := s.invocation(a.Execution)
-			if child != nil && child.CommissionVersion == i.CommissionVersion &&
+			if child != nil &&
 				child.Generation == i.Generation && (child.State == running || child.State == queued) {
 				return
 			}

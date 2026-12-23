@@ -78,7 +78,7 @@ To go back, stop the new release and start the old one on the old `pgdata`,
 which is unchanged. It holds nothing written after step 1, so keep it until the
 new controller is accepted, and repair forward once new work matters.
 
-The first cutover adds `deliveries` and `delivery_outputs` to the schema of v0.87.27, whose digest is
+The first cutover adds `deliveries`, `delivery_history` and `delivery_outputs` to the schema of v0.87.27, whose digest is
 `785c6c6cdb29269df91ccc2e5a614e7a7320233ca4f039b61a32499ef0bc1bee`. Read a
 controller's digest from `orrery_internal.controller_schema` before planning one.
 `TestCutoverKeepsConversationsAndSteps` rehearses it on a disposable cluster.

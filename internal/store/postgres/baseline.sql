@@ -505,6 +505,12 @@ CREATE TABLE deliveries (
     data BYTEA NOT NULL,
     closed BOOLEAN NOT NULL DEFAULT FALSE
 );
+CREATE TABLE delivery_history (
+    design_id TEXT NOT NULL,
+    version BIGINT NOT NULL,
+    data BYTEA NOT NULL,
+    PRIMARY KEY (design_id, version)
+);
 CREATE TABLE delivery_outputs (
     design_id TEXT NOT NULL,
     observation_id TEXT NOT NULL,

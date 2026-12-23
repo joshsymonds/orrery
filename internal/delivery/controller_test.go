@@ -378,7 +378,7 @@ func TestDeliveryNotePersistence(t *testing.T) {
 			}
 		}
 	}
-	restarted := New(f.db,nil,t.TempDir(),"local",slog.Default(),nil)
+	restarted := New(f.db, nil, t.TempDir(), "local", slog.Default(), nil)
 	s, err := restarted.load(ctx, "example")
 	if err != nil {
 		t.Fatal(err)

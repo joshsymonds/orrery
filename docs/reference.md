@@ -1601,16 +1601,17 @@ The `deliveries` table has one row for each Design of the [delivery backend](del
 |---|---|---|
 | `id` | `TEXT`, primary key, not empty | the Design's stable identity |
 | `version` | `BIGINT` | 1 for a new record, and one more for each save. It counts saves, and is not the agreement's revision or generation |
-| `data` | `BYTEA` | the Design as one serialized protobuf message, with its status, knowledge, history, obligations and operation receipts. The store never reads it |
+| `data` | `BYTEA` | the serialized current state of the Design, including status, knowledge and obligations |
 | `closed` | `BOOLEAN` | whether the Design's mandate has ended |
 
-- `delivery_outputs` holds sanitized Observation bodies over 160 characters under the composite key of Design and Observation IDs. `store.Store.SaveDeliveryWithOutputs` inserts these bytes in the transaction recording their references. Scoped reads and matching operation retries retrieve the bytes. Scheduling reads the Design alone, including a short preview.
+- `delivery_history` appends history entries and operation receipts by Design and version in the same transaction as the snapshot. The controller reads batches through the snapshot version, in order. A later receipt completes a pending operation. Continuation checks need only the current snapshot.
+- `delivery_outputs` holds sanitized Observation bodies over 160 characters under the composite key of Design and Observation IDs. `store.Store.SaveDeliveryVersion` inserts these bytes in the transaction recording their references. Scoped reads and matching operation retries retrieve the bytes. Scheduling uses a short preview.
 - `store.Store.SaveDelivery` stores version 1 as a new record, and version n over version n-1, in one transaction. So a decision commits with the obligation it makes due, or neither does. Any other version, and a save that would reopen a closed record, fails with an error that matches `store.ErrDeliveryConflict` and stores nothing. The caller reads the record again and decides afresh (`internal/store/queries/deliveries.sql: InsertDelivery`, `internal/store/queries/deliveries.sql: ReplaceDelivery`).
 - A closed record takes later versions that keep it closed, so a late fact can join the history.
 - `store.Store.Delivery` reads one record, closed or not. `store.Store.OpenDeliveries` lists the records that are not closed, ordered by `id`, through the partial index `deliveries_open`, so it never reads a closed Design's history.
 - A trigger holds the same rules for any other statement: versions rise by one, a closed record stays closed, and no record is deleted (`internal/store/postgres/changes.sql: guard_delivery`). Nothing prunes the table.
 
-A save rewrites the whole message, so its cost grows with the Design's history. Keep large artifacts elsewhere and store their references.
+A save rewrites the current snapshot and appends only new history. Loading the full Design still reads all its history, and the snapshot grows with the work and evidence index. Keep large artifacts elsewhere and store their references.
 
 #### Due resumes in the store
 

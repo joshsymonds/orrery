@@ -267,7 +267,7 @@ Selected tables in the controller PostgreSQL store are shown below. `sqlc` gener
 | Notices | `pending_notices`, `pending_notice_ids` | Notices that no rule has ended yet, with the phase each is in. |
 | Steps | `steps` | Each step's prompt, schema, done value, owned paths, stage, checks and caller. |
 | | `caller_events` | Delivery marks. The `pending_steps` view derives outstanding work from the step and its caller's marks. |
-| Delivery | `deliveries` | One row per Design: its version, whether it is closed, and its serialized state. |
+| Delivery | `deliveries`, `delivery_history`, `delivery_outputs` | One current snapshot per Design, append-only history and receipts by version, and separately stored Observation bodies. |
 
 ### tmux options
 

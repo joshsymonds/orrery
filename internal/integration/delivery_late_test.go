@@ -39,7 +39,6 @@ func TestDeliveryLatePartialRelease(t *testing.T) {
 		},
 		false,
 	)
-
 }
 
 // A Director revises a commission while its Engineer and an Implementer run.

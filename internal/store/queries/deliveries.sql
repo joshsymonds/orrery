@@ -24,3 +24,9 @@ INSERT INTO delivery_outputs (design_id, observation_id, body) VALUES ($1, $2, $
 
 -- name: GetDeliveryOutput :one
 SELECT body FROM delivery_outputs WHERE design_id = $1 AND observation_id = $2;
+
+-- name: InsertDeliveryHistory :exec
+INSERT INTO delivery_history (design_id, version, data) VALUES ($1, $2, $3);
+
+-- name: DeliveryHistory :many
+SELECT data FROM delivery_history WHERE design_id = $1 AND version <= $2 ORDER BY version;

@@ -204,7 +204,7 @@ func (s *state) revisedBase(ctx context.Context, ch *v1.Change, owned []string) 
 	e := s.invocation(ch.Engineer)
 	if e.State == running && e.Workspace != "" {
 		rev, err := workspace.RetainCommitted(ctx, s.agreement().Repository, e.Workspace, e.Base, owned)
-		if err == nil {
+		if err == nil && rev.Commit != s.agreement().Base {
 			return rev.Commit
 		}
 	}

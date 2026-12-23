@@ -199,6 +199,14 @@ func (c *Controller) end(ctx context.Context, s *state, i *v1.Invocation, row st
 		return
 	}
 	if !s.responsible(i) {
+		// A revision withdraws the old worker's authority. Its retained
+		// contribution is still information for the responsible Engineer.
+		if i.Role == implementer {
+			a := s.assignment(i.Subject.Id)
+			if a.Execution == i.Id {
+				s.inform(s.change(a.Change), i.Id, "assignment returned")
+			}
+		}
 		return
 	}
 	if i.Consultation != "" {

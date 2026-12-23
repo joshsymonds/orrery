@@ -9,6 +9,38 @@ import (
 	"context"
 )
 
+const deliveryHistory = `-- name: DeliveryHistory :many
+SELECT data FROM delivery_history WHERE design_id = $1 AND version <= $2 ORDER BY version
+`
+
+type DeliveryHistoryParams struct {
+	DesignID string
+	Version  int64
+}
+
+func (q *Queries) DeliveryHistory(ctx context.Context, arg DeliveryHistoryParams) ([][]byte, error) {
+	rows, err := q.db.QueryContext(ctx, deliveryHistory, arg.DesignID, arg.Version)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items [][]byte
+	for rows.Next() {
+		var data []byte
+		if err := rows.Scan(&data); err != nil {
+			return nil, err
+		}
+		items = append(items, data)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getDelivery = `-- name: GetDelivery :one
 SELECT id, version, data, closed FROM deliveries WHERE id = $1
 `
@@ -59,6 +91,21 @@ func (q *Queries) InsertDelivery(ctx context.Context, arg InsertDeliveryParams) 
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const insertDeliveryHistory = `-- name: InsertDeliveryHistory :exec
+INSERT INTO delivery_history (design_id, version, data) VALUES ($1, $2, $3)
+`
+
+type InsertDeliveryHistoryParams struct {
+	DesignID string
+	Version  int64
+	Data     []byte
+}
+
+func (q *Queries) InsertDeliveryHistory(ctx context.Context, arg InsertDeliveryHistoryParams) error {
+	_, err := q.db.ExecContext(ctx, insertDeliveryHistory, arg.DesignID, arg.Version, arg.Data)
+	return err
 }
 
 const insertDeliveryOutput = `-- name: InsertDeliveryOutput :exec

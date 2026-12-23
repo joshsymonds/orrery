@@ -121,8 +121,15 @@ func (c *Controller) observation(
 
 func (s *state) canObserveRelease(i *v1.Invocation, id, destination, program string) bool {
 	r := s.release(id)
-	return i.Role == director && r != nil && r.Released && slices.Contains(r.Destinations, destination) &&
-		program == destination
+	if i.Role != director || r == nil || !slices.Contains(r.Destinations, destination) || program != destination {
+		return false
+	}
+	for _, effect := range slices.Backward(r.Attempts) {
+		if effect.Destination == destination {
+			return effect.Confirmed
+		}
+	}
+	return false
 }
 
 // runCapture reserves the operation before releasing the Design lock. The

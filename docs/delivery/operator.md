@@ -51,7 +51,7 @@ authorize an accepted Candidate later without changing its agreement or repeatin
 echo '{"designId":"list","generation":2,"operationId":"allow","grant":{"candidate":"fixed","destinations":["/private/bin/list"]}}' | orrery delivery control
 ```
 
-If publication stops short, inspect the actual effects first. After the Shipper
+If publication stops short, inspect the actual effects first. A Director can exercise a confirmed destination while others are still pending. After the Shipper
 ends, an owner can issue a fresh grant for the remaining destinations on that
 accepted Candidate. The record keeps prior attempts, even for a destination
 removed from the grant. A new agreement requires a current assessment or an
