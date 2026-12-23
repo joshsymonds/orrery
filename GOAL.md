@@ -409,3 +409,14 @@ results and subscription usage. They are not estimates of tokens or cost.
   and route later requested events after a ready return. All seven and five
   related tests passed together (26.524 s). Focused lint, delivery and MCP
   tests passed. Keep mandatory checks and assess the integrated fixes.
+- 93ba5a999 passed gnomon preflight, check-changed (241 s), full check
+  (84.7%, 97 budgets) and Linux flake checks. Astra c377f978 on 7ca011c88
+  rejected both dimensions. c60d5013a exposed all eight integration cases
+  and interrupted Director conversation. Keep correction authorship and
+  historical routing destinations separate from Finding authorship, honor
+  explicit stops across returns, carry retained Assignment waits, notify
+  all contribution consumers, normalize local artifact paths and use current
+  settings on queued work. Review the committed Candidate with checkout
+  diagnostics separate. Resume conversation without parsing prose. Focused
+  integration (31.166 s), enginehost (5.665 s), delivery and lint passed,
+  as did the strengthened routing and settings rerun (13.654 s).

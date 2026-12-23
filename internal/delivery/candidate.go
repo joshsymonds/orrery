@@ -62,7 +62,7 @@ func (s *state) submit(ctx context.Context, i *v1.Invocation, m *v1.Submission) 
 		k.Constituents[id] = ch.Revision
 		paths = append(paths, ch.Commission.Owned...)
 	}
-	rev, err := workspace.Retain(ctx, a.Repository, i.Workspace, m.Base, paths)
+	rev, err := workspace.RetainCommitted(ctx, a.Repository, i.Workspace, m.Base, paths)
 	if err != nil {
 		return invalid(err.Error())
 	}
@@ -107,6 +107,7 @@ func (s *state) correct(i *v1.Invocation, m *v1.Correction) error {
 		return stale("select an open, unrouted Finding")
 	}
 	f.CorrectionChange = m.Change
+	f.CorrectionActor = i.Id
 	f.DispositionsBeforeCorrection = int64(len(f.Dispositions))
 	if i.Role == reviewer {
 		if ch.Candidate != i.Subject.Id || !s.reviewFinding(i, f) {
@@ -144,7 +145,7 @@ func (s *state) offer(k *v1.Candidate) {
 		for _, id := range k.Submission.Changes {
 			ch := s.change(id)
 			ch.Phase = accepted
-			if ch.Commission.Target == targetAccepted && !s.contribution(ch, k.Revision) {
+			if !s.contribution(ch, k.Revision) && ch.Commission.Target == targetAccepted {
 				s.notify(owner, k.Submission.Id, "accepted")
 			}
 		}

@@ -139,7 +139,7 @@ interruption leaves the start without an outcome. Recovery runs the check in a n
 checkout, so use repeatable checks and keep publication in the Shipper's operations.
 After a hard kill a child can outlive the controller. Dirty checkouts are retained.
 Clean completed checkouts can be removed while the retained Git revisions remain reachable.
-The checkout checks still record scratch files left after submission. If the verified
+Submission takes the committed revision. The checkout checks separately record scratch files. If the verified
 commit is unchanged, Review proceeds on that exact revision in its own workspace.
 Later commits stay on the Engineer's return. Review examines the submitted revision.
 A commit outside the assigned paths remains reachable with an explicit scope fault.
@@ -183,7 +183,7 @@ An Engineer can set `change` on a wait for another Change's retained contributio
 A Director can revise a commission by using its Change ID again. An explicit owned
 path of `.` covers the repository. Reaffirming an identical agreement keeps the current
 generation and execution. Changing only profiles or check timeouts
-applies to future starts without advancing the agreement generation. If the Reviewer
+applies to future starts, including queued roles, without advancing the agreement generation. If the Reviewer
 cannot start, inspect the owner notice, correct the profile and retry that execution.
 
 After an amendment the Director can retain a Change on the same base using `retain`

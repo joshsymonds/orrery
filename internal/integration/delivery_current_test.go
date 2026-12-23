@@ -2,7 +2,7 @@ package integration_test
 
 import (
 	"path/filepath"
-	"strings"
+
 	"testing"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
@@ -141,15 +141,14 @@ func TestDeliveryCurrentHistory(t *testing.T) {
 	p.next(t, "Engineer", "commission")
 	d.act(t, "req2", "correct", fields{"finding": "gap", "change": "docs"})
 	s := p.inspect(t, 0).Design
-	t.Log("correction", s.Findings[0].CorrectionChange)
+	routes := map[string]string{}
 	for _, h := range s.History {
-		if h.Cause == "correct" {
-			t.Log(h)
-			if h.OperationId == "req" && h.Subject.Kind == v1.SubjectKind_SUBJECT_KIND_DESIGN &&
-				!strings.Contains(h.Detail, "render") {
-				t.Errorf("first routing decision lost")
-			}
+		if h.Cause == "correct" && h.Subject.GetKind() == v1.SubjectKind_SUBJECT_KIND_CHANGE && h.Detail == "gap" {
+			routes[h.OperationId] = h.Subject.Id
 		}
+	}
+	if routes["req"] != "render" || routes["req2"] != "docs" || s.Findings[0].CorrectionChange != "docs" {
+		t.Fatal(routes, s.Findings)
 	}
 }
 

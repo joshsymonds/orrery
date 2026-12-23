@@ -142,6 +142,9 @@ func (r *stepRun) correctDelivery(ctx context.Context, round int, detail string)
 
 // resumeDelivery settles the stored latest return of row after a restart, as settleDelivery does.
 func (r *stepRun) resumeDelivery(ctx context.Context, row store.StepRow) bool {
+	if r.schema == "" {
+		return r.settleDelivery(ctx, row.LoopRound, stepLoopRoundChecks(row.Checks, row.LoopRound), r.doneValue)
+	}
 	var head stepReturnHead
 	// Only a return that passed its schema check has a status to read, and settleDelivery uses it for no other.
 	if err := json.Unmarshal([]byte(row.Result), &head); err != nil {

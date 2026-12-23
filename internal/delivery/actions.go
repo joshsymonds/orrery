@@ -297,6 +297,9 @@ func (s *state) currentRecipient(i *v1.Invocation) bool {
 	if i.Generation == s.Generation {
 		return true
 	}
+	if i.Role == implementer {
+		return s.currentAssignment(i, s.assignment(i.Subject.Id))
+	}
 	if i.Role != engineer {
 		return false
 	}
@@ -316,6 +319,10 @@ func (s *state) match(w *v1.Dependency, signal *v1.Signal) {
 	}
 	switch i.State {
 	case ended:
+		if i.Stopped {
+			s.answerNotice(i.Id, w)
+			return
+		}
 		if i.Consultation != "" {
 			s.answerNotice(i.Recipient, w)
 			return
@@ -428,6 +435,8 @@ func (c *Controller) decisionHistory(s *state, i *v1.Invocation, m *v1.ActReques
 	h := s.History[len(s.History)-1]
 	h.Generation = i.Generation
 	switch a := m.Action.(type) {
+	case *v1.ActRequest_Correct:
+		h.Subject = subject(changeKind, a.Correct.Change)
 	case *v1.ActRequest_Commission:
 		h.Subject = subject(changeKind, a.Commission.Id)
 		h.Commission = a.Commission
@@ -440,7 +449,7 @@ func (c *Controller) decisionHistory(s *state, i *v1.Invocation, m *v1.ActReques
 
 func (s *state) currentAssignment(i *v1.Invocation, a *v1.Assignment) bool {
 	ch := s.change(a.GetChange())
-	return ch != nil && ch.Generation == i.Generation && a.GetExecution() == i.Id &&
+	return ch != nil && ch.Generation == s.Generation && a.GetExecution() == i.Id &&
 		ch.CommissionVersion == i.CommissionVersion
 }
 

@@ -221,6 +221,7 @@ func (s *state) finishExecution(i *v1.Invocation, row store.StepRow) {
 
 // Stopping a worker ends its execution. Its Engineer still needs the outcome.
 func (s *state) stopped(i *v1.Invocation) {
+	i.Stopped = true
 	switch i.Role {
 	case engineer:
 		s.change(i.Subject.Id).Phase = blocked
@@ -634,7 +635,7 @@ func (s *state) returnPaths(i *v1.Invocation) []string {
 // ended, assign transfers this and any earlier outstanding notices.
 func (s *state) inform(ch *v1.Change, source, cause string) {
 	s.notify(ch.Engineer, source, cause)
-	if s.invocation(ch.Engineer).State == ended {
+	if prior := s.invocation(ch.Engineer); prior.State == ended && !prior.Stopped {
 		s.assign(ch, cause)
 	}
 }
@@ -644,7 +645,7 @@ func (s *state) inform(ch *v1.Change, source, cause string) {
 func (s *state) routeCorrections(i *v1.Invocation, k *v1.Candidate) bool {
 	routed := false
 	for _, f := range s.Findings {
-		if !s.reviewFinding(i, f) || f.CorrectionChange == "" ||
+		if f.CorrectionActor != i.Id || f.CorrectionChange == "" ||
 			int64(len(f.Dispositions)) > f.DispositionsBeforeCorrection {
 			continue
 		}

@@ -3138,6 +3138,7 @@ type Finding struct {
 	UnixMillis                   int64                  `protobuf:"varint,7,opt,name=unix_millis,json=unixMillis,proto3" json:"unix_millis,omitempty"`
 	CorrectionChange             string                 `protobuf:"bytes,8,opt,name=correction_change,json=correctionChange,proto3" json:"correction_change,omitempty"`
 	DispositionsBeforeCorrection int64                  `protobuf:"varint,9,opt,name=dispositions_before_correction,json=dispositionsBeforeCorrection,proto3" json:"dispositions_before_correction,omitempty"`
+	CorrectionActor              string                 `protobuf:"bytes,10,opt,name=correction_actor,json=correctionActor,proto3" json:"correction_actor,omitempty"`
 	unknownFields                protoimpl.UnknownFields
 	sizeCache                    protoimpl.SizeCache
 }
@@ -3235,6 +3236,13 @@ func (x *Finding) GetDispositionsBeforeCorrection() int64 {
 	return 0
 }
 
+func (x *Finding) GetCorrectionActor() string {
+	if x != nil {
+		return x.CorrectionActor
+	}
+	return ""
+}
+
 type Invocation struct {
 	state             protoimpl.MessageState `protogen:"open.v1"`
 	Id                string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -3257,6 +3265,7 @@ type Invocation struct {
 	CommissionVersion uint64                 `protobuf:"varint,18,opt,name=commission_version,json=commissionVersion,proto3" json:"commission_version,omitempty"`
 	Discussion        bool                   `protobuf:"varint,19,opt,name=discussion,proto3" json:"discussion,omitempty"`
 	OutsideScope      bool                   `protobuf:"varint,20,opt,name=outside_scope,json=outsideScope,proto3" json:"outside_scope,omitempty"`
+	Stopped           bool                   `protobuf:"varint,21,opt,name=stopped,proto3" json:"stopped,omitempty"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
@@ -3427,6 +3436,13 @@ func (x *Invocation) GetDiscussion() bool {
 func (x *Invocation) GetOutsideScope() bool {
 	if x != nil {
 		return x.OutsideScope
+	}
+	return false
+}
+
+func (x *Invocation) GetStopped() bool {
+	if x != nil {
+		return x.Stopped
 	}
 	return false
 }
@@ -4215,7 +4231,7 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\bredacted\x18\f \x01(\bR\bredacted\x12\x1c\n" +
 	"\tartifacts\x18\r \x03(\tR\tartifactsB\f\n" +
 	"\n" +
-	"_exit_code\"\xfa\x02\n" +
+	"_exit_code\"\xa5\x03\n" +
 	"\aFinding\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05actor\x18\x02 \x01(\tR\x05actor\x12\x1e\n" +
@@ -4228,7 +4244,9 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\vunix_millis\x18\a \x01(\x03R\n" +
 	"unixMillis\x12+\n" +
 	"\x11correction_change\x18\b \x01(\tR\x10correctionChange\x12D\n" +
-	"\x1edispositions_before_correction\x18\t \x01(\x03R\x1cdispositionsBeforeCorrection\"\xd2\x04\n" +
+	"\x1edispositions_before_correction\x18\t \x01(\x03R\x1cdispositionsBeforeCorrection\x12)\n" +
+	"\x10correction_actor\x18\n" +
+	" \x01(\tR\x0fcorrectionActor\"\xec\x04\n" +
 	"\n" +
 	"Invocation\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
@@ -4255,7 +4273,8 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\n" +
 	"discussion\x18\x13 \x01(\bR\n" +
 	"discussion\x12#\n" +
-	"\routside_scope\x18\x14 \x01(\bR\foutsideScope\"\xde\x01\n" +
+	"\routside_scope\x18\x14 \x01(\bR\foutsideScope\x12\x18\n" +
+	"\astopped\x18\x15 \x01(\bR\astopped\"\xde\x01\n" +
 	"\n" +
 	"Dependency\x120\n" +
 	"\x06reason\x18\x01 \x01(\v2\x18.orrery.engine.v1.SignalR\x06reason\x12\x1c\n" +

@@ -339,6 +339,7 @@ message Finding {
   int64 unix_millis = 7;
   string correction_change = 8;
   int64 dispositions_before_correction = 9;
+  string correction_actor = 10;
 }
 
 message Invocation {
@@ -362,6 +363,7 @@ message Invocation {
   uint64 commission_version = 18;
   bool discussion = 19;
   bool outside_scope = 20;
+  bool stopped = 21;
 }
 
 message Dependency {

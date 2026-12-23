@@ -277,6 +277,9 @@ func validateAgreement(ctx context.Context, a *v1.AgreeRequest) error {
 }
 
 func validateGrant(a *v1.AgreeRequest) error {
+	if a.Artifact == "." || strings.ContainsRune(a.Artifact, 0) {
+		return invalid("name a repository-relative executable")
+	}
 	if len(a.Destinations) > 0 && (!filepath.IsLocal(a.Artifact) || a.Profiles[shipper] == "") {
 		return invalid("publication requires a relative artifact and Shipper profile")
 	}
@@ -306,7 +309,10 @@ func (c *Controller) Agree(
 	if r.Header().Get(protocol.HeaderSession) != "" {
 		return nil, denied("only the owner can agree")
 	}
-	a := r.Msg
+	a := proto.CloneOf(r.Msg)
+	if filepath.IsLocal(a.Artifact) {
+		a.Artifact = filepath.Clean(a.Artifact)
+	}
 	out := &v1.AgreeResponse{DesignId: a.DesignId, Generation: a.ExpectedGeneration + 1}
 	err := c.write(ctx, owner, a, out, func(s *state) error {
 		if a.ExpectedGeneration != s.Generation {
@@ -321,18 +327,8 @@ func (c *Controller) Agree(
 				return invalid("a different repository needs a new Design")
 			}
 			if settingsOnly(s.agreement(), a) {
-				current := s.agreement()
-				detail := fmt.Sprintf(
-					"profiles %v to %v, check timeout %d to %d seconds",
-					current.Profiles,
-					a.Profiles,
-					current.CheckTimeoutSeconds,
-					a.CheckTimeoutSeconds,
-				)
-				current.CheckTimeoutSeconds = a.CheckTimeoutSeconds
-				current.Profiles = maps.Clone(a.Profiles)
+				c.updateSettings(s, a)
 				out.Generation = s.Generation
-				c.history(s, owner, a.OperationId, "execution settings", detail, subject(designKind, s.id))
 				return nil
 			}
 			cause = "amendment"
@@ -356,6 +352,26 @@ func (c *Controller) Agree(
 		return nil, err
 	}
 	return connect.NewResponse(out), nil
+}
+
+func (c *Controller) updateSettings(s *state, a *v1.AgreeRequest) {
+	current := s.agreement()
+	detail := fmt.Sprintf(
+		"profiles %v to %v, check timeout %d to %d seconds",
+		current.Profiles,
+		a.Profiles,
+		current.CheckTimeoutSeconds,
+		a.CheckTimeoutSeconds,
+	)
+	current.CheckTimeoutSeconds = a.CheckTimeoutSeconds
+	current.Profiles = maps.Clone(a.Profiles)
+	for _, pending := range s.Invocations {
+		if pending.State == queued {
+			pending.Profile = cmp.Or(current.Profiles[pending.Role], brief.DefaultProfile(pending.Role))
+		}
+	}
+
+	c.history(s, owner, a.OperationId, "execution settings", detail, subject(designKind, s.id))
 }
 
 // Future role profiles and check timeouts leave the agreement in force.
