@@ -1,0 +1,135 @@
+package brief
+
+// The delivery roles, spelled as the record and the owner's profiles spell them.
+const (
+	Director    = "Director"
+	Engineer    = "Engineer"
+	Implementer = "Implementer"
+	Reviewer    = "Reviewer"
+	Shipper     = "Shipper"
+)
+
+// DefaultProfile returns the profile a role runs with when the owner names none. The Shipper has no default, so the
+// owner must supply one. A name that is not a role has none either.
+func DefaultProfile(role string) string {
+	switch role {
+	case Director:
+		return "astra-high"
+	case Engineer:
+		return "opus-high"
+	case Implementer:
+		return "haiku-medium"
+	case Reviewer:
+		return "fable-high"
+	default:
+		return ""
+	}
+}
+
+// statuses returns the words role may return, or nil when role is not a delivery role.
+func statuses(role string) []string {
+	const blocked = "blocked"
+	switch role {
+	case Director, Implementer:
+		return []string{"done", blocked}
+	case Engineer:
+		return []string{"ready", blocked}
+	case Reviewer:
+		return []string{"accepted", "changes_requested", "inconclusive"}
+	case Shipper:
+		return []string{"released", blocked}
+	default:
+		return nil
+	}
+}
+
+func duty(role string) string {
+	switch role {
+	case Director:
+		return "Carry the owner's intent. Commission independent Changes together, resolve their interactions and judge " +
+			"the result against the whole agreement. Released means published. Before you record fulfillment, exercise " +
+			"what reached each destination. Route a defect to its Engineer. When something is missing, record the wait " +
+			"and end this step: its event starts you again. Ask the owner only what the owner must decide."
+	case Engineer:
+		return "You own this Change through correction. Work directly, or delegate bounded Assignments and integrate " +
+			"them. Capture the current behavior and a failing example before you change it. Commit here, demonstrate " +
+			"the commit, then submit the Candidate before you return ready. Inspect contributed work yourself."
+	case Implementer:
+		return "Complete this Assignment within its owned paths. Test what you write, keep the shared examples as " +
+			"strict as they are and commit usable work, even when it is partial. State doubts and gaps plainly."
+	case Reviewer:
+		return "Decide independently whether this exact Candidate fulfills the agreement. Devise and run your own " +
+			"challenges before you read its authors' accounts. Cover conformance, security, performance, reliability " +
+			"and engineering quality, including how its Changes interact. Record defects and leave the software as it " +
+			"is. You cannot waive a failing mandatory check."
+	default:
+		return "Publish this accepted Candidate to its authorized destinations only. After an interrupted attempt, " +
+			"publish again to have the destination inspected before anything is repeated. A released return needs a " +
+			"confirmed effect at every destination. Report an uncertain effect as uncertain."
+	}
+}
+
+func meaning(role string) string {
+	switch role {
+	case Director:
+		return "This only ends the step. Your recorded actions are the decisions."
+	case Engineer:
+		return "ready offers the work for investigation. blocked hands back what prevents progress."
+	case Implementer:
+		return "done claims completion. blocked hands back unfinished work."
+	case Reviewer:
+		return "changes_requested needs a recorded finding. inconclusive says what you could not establish."
+	default:
+		return "released claims every destination is confirmed. blocked says what remains."
+	}
+}
+
+// actions returns the delivery_act actions offered to role, each a complete example followed by what it does.
+func actions(role string) []string {
+	const (
+		observe = `{"observe":{"text":"what you saw","blueprints":["id"]}} records something you saw yourself.`
+		finding = `{"finding":{"text":"what it establishes","observations":["id"]}} records a conclusion or doubt.`
+		note    = `{"note":"context"} helps a successor.`
+		ask     = `{"ask":{"event":"question-id","detail":"question"}} requests a decision.`
+		wait    = `{"wait":{"event":"device-ready","detail":"what is missing"}} records a dependency.`
+		capture = `{"capture":{"argv":["./tool","arg"],"blueprints":["id"]}} runs a command, records the result and returns its id.`
+		correct = `{"correct":{"change":"id","finding":"id"}} returns a defect to that Change's Engineer.`
+		resolve = `{"resolve":{"finding":"id","explanation":"why","observations":["id"]}} answers a finding.`
+	)
+	switch role {
+	case Director:
+		return []string{
+			`{"commission":{"id":"new-id","objective":"outcome","blueprints":["id"],"owned":["path"]}} starts a ` +
+				`Change. Add "revision" to start from an existing commit.`,
+			`{"capture":{"release":"id","destination":"authorized destination","argv":["command"],"blueprints":["id"]}} ` +
+				`exercises what was published, records the result and returns its id.`,
+			correct,
+			`{"fulfill":{"releases":["id"],"observations":["id"],"explanation":"why","limitations":"known gaps"}} ` +
+				`records Delivered and ends all work on the Design.`,
+			`{"answer":{"event":"question-id","detail":"decision"}} answers a question.`,
+			observe,
+			finding,
+			resolve,
+			note,
+			ask,
+			wait,
+		}
+	case Engineer:
+		return []string{
+			capture + ` Add "revision" to run it at an earlier commit.`,
+			`{"delegate":{"id":"new-id","title":"short","brief":"goal","owned":["path"],"base":"commit"}} starts an ` +
+				`Implementer.`,
+			`{"submit":{"id":"new-id","changes":["id"]}} submits your commit as a Candidate for checks and Review.`,
+			observe, finding, resolve, note, ask, wait,
+		}
+	case Implementer:
+		return []string{capture, observe, finding, note, ask}
+	case Reviewer:
+		return []string{capture, observe, finding, correct, note, ask}
+	default:
+		return []string{
+			`{"publish":"authorized destination"} installs there, or confirms what is already installed.`,
+			observe, finding, note, ask, wait,
+		}
+	}
+}
