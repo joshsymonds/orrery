@@ -220,3 +220,26 @@ func TestDeliveryObligationStopCheck(t *testing.T) {
 		t.Fatal("stop must not authorize publication", s)
 	}
 }
+
+func TestDeliveryObligationLateOwnerReport(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	p.repair(t)
+	p.accept(t)
+	before := p.fulfill(t, p.ship(t))
+	p.control(
+		t,
+		"device-report",
+		"observe",
+		fields{"text": "The phone displays []", "subject": fields{"kind": "SUBJECT_KIND_RELEASE", "id": "fixed"}},
+	)
+	wantExit(t, daemon.stop(t), 0)
+	daemon = p.startOrreryd(t, true)
+	s := p.inspect(t, 0).Design
+	o := s.Observations[len(s.Observations)-1]
+	if o.Id != "device-report" || o.Actor != "owner" || s.Delivered == nil ||
+		len(s.Invocations) != len(before.Invocations) {
+		t.Fatal("report lost or work restarted", o)
+	}
+	wantExit(t, daemon.stop(t), 0)
+}

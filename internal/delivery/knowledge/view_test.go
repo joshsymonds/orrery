@@ -393,3 +393,19 @@ func TestAnswersStayWithTheirQuestions(t *testing.T) {
 		t.Fatal(got.Signals)
 	}
 }
+
+func TestIndexBoundsObservationHistory(t *testing.T) {
+	d := example(t)
+	for range 200 {
+		o := proto.CloneOf(d.Observations[0])
+		o.Id = "another"
+		d.Observations = append(d.Observations, o)
+	}
+	got := view(t, d, "", "index", "")
+	if len(got.Observations) > 20 {
+		t.Fatalf("index repeated %d observations", len(got.Observations))
+	}
+	if len(view(t, d, "", "observations", "").Observations) != len(d.Observations) {
+		t.Fatal("history lost")
+	}
+}
