@@ -138,7 +138,7 @@ func (f *checkFixture) wantRecovery(t *testing.T, want bool) {
 func (f *checkFixture) outcome(t *testing.T) *v1.Observation {
 	t.Helper()
 	s := f.state(t)
-	var causes []string
+	causes := make([]string, 0, len(s.History))
 	for _, h := range s.History {
 		causes = append(causes, h.Cause)
 	}
