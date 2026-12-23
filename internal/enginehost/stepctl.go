@@ -151,6 +151,8 @@ func (s *Steps) readoptRun(ctx context.Context, row store.StepRow) (*stepRun, er
 		promptBytes:    row.PromptBytes,
 		promptSections: row.PromptSections,
 		metrics:        s.metrics,
+
+		deliveryAllowed: s.deliveryAllowed,
 	}
 	readoptPlace(&cfg, row, host)
 	return newStepRun(cfg), nil

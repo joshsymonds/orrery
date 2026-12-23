@@ -958,6 +958,9 @@ func (m *Manager) deliver(ctx context.Context, live *liveSession, req SayRequest
 		if err := m.checkStepOpen(ctx, live.id); err != nil {
 			return err
 		}
+		if !continues(ctx, live.observer) {
+			return ErrDeliveryRefused
+		}
 	}
 	sendNow, err := m.decide(ctx, live, req, sender)
 	if err != nil {
@@ -2350,7 +2353,9 @@ func (m *Manager) endClosed(live *liveSession, readopted bool, sess *session.Att
 // report sets it. Each replayed line goes through noteEvent and the recorder with the ops discarded, so the requests it
 // leaves open, its unfinished text and its reply are those the
 // replay gives. A waiting row with no request open goes working with no question. Each prompt the holder has not
-// written is sent in order, marking the turn running. It returns the reply the pump starts from.
+// written is sent in order, marking the turn running, unless live is a delivery execution that may not continue: a turn
+// the holder already has goes on without them, and with none prime returns ErrDeliveryRefused, so the step is not
+// re-adopted. It returns the reply the pump starts from.
 func (m *Manager) prime(ctx context.Context, live *liveSession, rec *recorder, re *readoption) (string, error) {
 	row := re.row
 	m.mu.Lock()
@@ -2371,6 +2376,10 @@ func (m *Manager) prime(ctx context.Context, live *liveSession, rec *recorder, r
 		return "", err
 	}
 	prompts, err := m.sealPrompts(ctx, re)
+	if err != nil {
+		return "", err
+	}
+	prompts, err = sendable(ctx, live, prompts)
 	if err != nil {
 		return "", err
 	}

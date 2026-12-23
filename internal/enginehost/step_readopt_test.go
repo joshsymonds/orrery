@@ -29,6 +29,8 @@ type stepsRig struct {
 	worktrees string
 	environ   []string
 	applier   *crashApplier
+	// configure, when set, changes the config of each Steps newRigSteps builds, a restarted one among them.
+	configure func(*StepsConfig)
 }
 
 // newStepsRig returns a rig whose manager runs steps and whose Steps starts them with no Haiku. Its sessions also run
@@ -84,14 +86,18 @@ func newRigSteps(
 	t *testing.T, rig stepsRig, sessions stepSessions, writer *Writer, environ []string, logger *slog.Logger,
 ) *Steps {
 	t.Helper()
-	steps := NewSteps(StepsConfig{
+	cfg := StepsConfig{
 		Sessions:  sessions,
 		Store:     rig.store,
 		Writer:    writer,
 		Worktrees: rig.worktrees,
 		Environ:   environ,
 		Logger:    logger,
-	})
+	}
+	if rig.configure != nil {
+		rig.configure(&cfg)
+	}
+	steps := NewSteps(cfg)
 	t.Cleanup(steps.Close)
 	return steps
 }

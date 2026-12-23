@@ -354,6 +354,7 @@ func stepCommandError(err error) error {
 		errors.Is(err, ErrStepHeld),
 		errors.Is(err, ErrStepNotRunning),
 		errors.Is(err, ErrStepNotLimited),
+		errors.Is(err, ErrDeliveryRefused),
 		errors.Is(err, ErrNoCaller):
 		code = connect.CodeFailedPrecondition
 	case errors.Is(err, ErrEmptyPrompt),

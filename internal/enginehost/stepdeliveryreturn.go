@@ -128,13 +128,13 @@ func (r *stepRun) correctDelivery(ctx context.Context, round int, detail string)
 		return false
 	}
 	r.failures = append(r.failures, store.StepLoopFailure{Round: round, Key: deliveryFormatKey})
-	return r.continueStep(ctx, StepPrompt{
+	return goesOn(r.continueStep(ctx, StepPrompt{
 		Text: fmt.Sprintf("Your return could not be read: %s\nYour work is kept. Do not redo or extend it. "+
 			"Give the same return again with only its format corrected, as one JSON object that matches this schema:\n%s\n"+
 			"This is the only correction. Another return that does not match ends this execution without a status.",
 			detail, r.schema),
 		Sender: store.PromptSenderEngine, Round: round,
-	}) == nil
+	}))
 }
 
 // resumeDelivery settles the stored latest return of row after a restart, as settleDelivery does.

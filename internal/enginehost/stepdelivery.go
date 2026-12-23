@@ -21,6 +21,17 @@ var ErrDeliveryStarted = errors.New("delivery execution id is already in use")
 // reports any other start whose done value carries the mark of a delivery row.
 var ErrBadDelivery = errors.New("delivery start is refused")
 
+// ErrDeliveryRefused reports a prompt to a delivery execution that StepsConfig.DeliveryAllowed refused. Nothing was sent.
+// It comes with ErrSessionBusy when a turn still runs, which goes on, and with ErrStepNotRunning once the refusal has
+// ended the execution.
+var ErrDeliveryRefused = errors.New(
+	"delivery execution is no longer allowed to continue; inspect its Design, and retry the execution once it is active",
+)
+
+// deliveryRefusedReason is the reason of a delivery execution that ended stopped because it may not continue.
+const deliveryRefusedReason = "no further prompt was sent: the delivery execution is no longer allowed to continue; " +
+	"retry it once its Design is active"
+
 // deliveryDoneMark opens the done value stored with a delivery execution. It is how a restart tells the execution from
 // an ordinary step, and no other start may carry it (see checkDelivery).
 const deliveryDoneMark = "orrery-delivery:"

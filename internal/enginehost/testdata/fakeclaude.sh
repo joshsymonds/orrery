@@ -79,8 +79,9 @@
 # When FAKE_DELIVERY names a directory, the script plays the model of a delivery execution from it, whatever its prompts
 # say. Each start appends a line to its launches file. The files of turn k, counted from 1 across every start, are
 # hold.k, a FIFO the turn waits on, work.k, shell run in the working directory, agent.k, which lists a background agent as
-# live, error.k, which ends the turn in error, and return.k, the structured output (see delivery). The prompt of turn k
-# is kept in prompt.k.
+# live, error.k, which ends the turn in error, limit.k, which ends it on a usage limit whose reset is the unix second the
+# file holds, or on one with no reset when it is empty, and return.k, the structured output (see delivery). The prompt of
+# turn k is kept in prompt.k.
 #
 # Its init line lists the --agent it was given, or nothing when it was given none. A prompt that contains NOAGENT gets an
 # init line that lists nothing, as a claude that did not load the agent would.
@@ -858,6 +859,14 @@ delivery() {
 		is_error=true
 		terminal_reason=api_error
 		result_text="fake api error"
+	fi
+	if [ -e "$FAKE_DELIVERY/limit.$k" ]; then
+		if [ -s "$FAKE_DELIVERY/limit.$k" ]; then
+			printf '%s\n' '{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","rateLimitType":"seven_day","resetsAt":'"$(cat "$FAKE_DELIVERY/limit.$k")"'},"session_id":"session_1","uuid":"uuid_t3"}'
+		fi
+		assistant_line '{"type":"text","text":"fake usage limit"}' rate_limit
+		is_error=true
+		result_text="fake usage limit"
 	fi
 	if [ -e "$FAKE_DELIVERY/return.$k" ]; then
 		structured=$(cat "$FAKE_DELIVERY/return.$k")

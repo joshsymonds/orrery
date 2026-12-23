@@ -113,6 +113,10 @@ type stepRunConfig struct {
 	// delivery marks a delivery execution (see StepStart.DeliveryID), whose every valid return ends it (see
 	// settleDelivery).
 	delivery bool
+	// deliveryAllowed is StepsConfig.DeliveryAllowed, asked before each prompt of a delivery execution (see mayContinue).
+	// Nil allows every one.
+	deliveryAllowed func(ctx context.Context, id string) bool
+
 	prompt   string
 	sessions stepSessions
 	store    StepStore
@@ -460,7 +464,7 @@ func (r *stepRun) turnEnded(ctx context.Context, ended session.TurnEnded) bool {
 		r.unhold()
 	}
 	if owner != "" {
-		return r.continueStep(ctx, StepPrompt{Text: owner, Sender: store.PromptSenderOwner}) == nil
+		return goesOn(r.continueStep(ctx, StepPrompt{Text: owner, Sender: store.PromptSenderOwner}))
 	}
 	if r.awaitingWork(ctx, ended.StructuredOutput) {
 		return true
@@ -563,8 +567,12 @@ func digitGroups(n int64) string {
 // continueStep sends prompt to the session as its next message, with the loop in turn as its Loop, so the loop state is
 // stored in the write that stores the prompt. A prompt that carries the owner's words clears the rounds sent back in
 // that write (see ownerSpoke). A failed store or send ends the step failed, naming the continue fault, and returns the
-// error. A sent prompt wakes the caller events (see wakeCaller).
+// error. A sent prompt wakes the caller events (see wakeCaller). A delivery execution that may not continue is sent
+// nothing (see refuseContinuation).
 func (r *stepRun) continueStep(ctx context.Context, prompt StepPrompt) error {
+	if !r.mayContinue(ctx) {
+		return r.refuseContinuation(ctx)
+	}
 	r.ownerSpoke(prompt)
 	r.setStage(store.StepStageTurn)
 	loop := r.loopState()
@@ -847,9 +855,9 @@ func (r *stepRun) retry(ctx context.Context, round int, checks []store.StepCheck
 		}
 		r.failures = append(r.failures, store.StepLoopFailure{Round: round, Key: key})
 	}
-	return r.continueStep(ctx, StepPrompt{
+	return goesOn(r.continueStep(ctx, StepPrompt{
 		Text: r.sendBackText(failures, moved), Sender: store.PromptSenderEngine, Round: round,
-	}) == nil
+	}))
 }
 
 // stepLoopRoundChecks returns the checks among checks that ran in round, in the order they were stored.

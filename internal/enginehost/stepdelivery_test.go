@@ -1,12 +1,14 @@
 package enginehost
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -19,6 +21,7 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
 // deliveryID is the execution id the delivery tests start with.
@@ -32,14 +35,58 @@ type deliveryRig struct {
 	stepsRig
 	script string
 	repo   string
+	gate   *deliveryGate
+	// stored holds one wake once a Steps of the rig has stored an end or a limit, or sent a prompt (see StepsConfig.Stored).
+	stored chan struct{}
 }
 
 func newDeliveryRig(t *testing.T) deliveryRig {
 	t.Helper()
 	script := t.TempDir()
-	return deliveryRig{
+	rig := deliveryRig{
 		stepsRig: newStepsRig(t, "FAKE_DELIVERY="+script), script: script, repo: stepGitTestRepo(t),
+		gate: &deliveryGate{}, stored: make(chan struct{}, 1),
 	}
+	rig.configure = func(cfg *StepsConfig) {
+		cfg.DeliveryAllowed = rig.gate.allowed
+		cfg.Stored = func() {
+			select {
+			case rig.stored <- struct{}{}:
+			default:
+			}
+		}
+	}
+	rig.steps = newRigSteps(t, rig.stepsRig, rig.manager, rig.steps.writer, rig.environ, rig.steps.logger)
+	return rig
+}
+
+// deliveryGate is the durable state a rig's Steps asks about each continuation. Its zero value allows every one.
+type deliveryGate struct {
+	mu     sync.Mutex
+	closed bool
+	asked  []string
+}
+
+// allowed is the StepsConfig.DeliveryAllowed of the rig.
+func (g *deliveryGate) allowed(_ context.Context, id string) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.asked = append(g.asked, id)
+	return !g.closed
+}
+
+// set closes the gate, as a pause, a withdrawal, a replacement or Delivered does, or opens it.
+func (g *deliveryGate) set(closed bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.closed = closed
+}
+
+// asks returns the ids the gate was asked about.
+func (g *deliveryGate) asks() []string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return slices.Clone(g.asked)
 }
 
 // file writes one file of the script.
@@ -50,31 +97,63 @@ func (r deliveryRig) file(t *testing.T, name, content string) {
 	}
 }
 
-// hold makes turn wait, and returns the release that blocks until the turn has reached its wait.
-func (r deliveryRig) hold(t *testing.T, turn int) (release func()) {
+// heldTurn is a turn of the script that waits on its FIFO until it is released.
+type heldTurn struct {
+	turn int
+	open chan error
+	fifo *os.File
+}
+
+// hold makes turn wait until the returned heldTurn releases it.
+func (r deliveryRig) hold(t *testing.T, turn int) *heldTurn {
 	t.Helper()
 	path := filepath.Join(r.script, fmt.Sprintf("hold.%d", turn))
 	if err := syscall.Mkfifo(path, 0o600); err != nil {
 		t.Fatalf("make turn hold: %v", err)
 	}
-	return func() {
-		t.Helper()
+	held := &heldTurn{turn: turn, open: make(chan error, 1)}
+	go func() {
 		// The open returns once the fake's read has opened the other side.
-		if err := os.WriteFile(path, []byte("go\n"), 0o600); err != nil {
-			t.Fatalf("release turn %d: %v", turn, err)
+		fifo, err := os.OpenFile(path, os.O_WRONLY, 0)
+		held.fifo = fifo
+		held.open <- err
+	}()
+	return held
+}
+
+// await returns once the turn runs and has reached its wait.
+func (h *heldTurn) await(t *testing.T) {
+	t.Helper()
+	guard, stop := waittest.Guard(t)
+	defer stop()
+	select {
+	case err := <-h.open:
+		if err != nil {
+			t.Fatalf("open the hold of turn %d: %v", h.turn, err)
 		}
+	case <-guard:
+		t.Fatalf("turn %d never reached its hold", h.turn)
 	}
 }
 
-// count returns the number of lines in the script's file name, which is none for a file not written.
-func (r deliveryRig) count(t *testing.T, name string) int {
+// release lets a turn that await has seen go on.
+func (h *heldTurn) release(t *testing.T) {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(r.script, name))
+	_, err := h.fifo.WriteString("go\n")
+	if err = errors.Join(err, h.fifo.Close()); err != nil {
+		t.Fatalf("release turn %d: %v", h.turn, err)
+	}
+}
+
+// launches returns how many model processes started.
+func (r deliveryRig) launches(t *testing.T) int {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(r.script, "launches"))
 	if errors.Is(err, os.ErrNotExist) {
 		return 0
 	}
 	if err != nil {
-		t.Fatalf("read script file %s: %v", name, err)
+		t.Fatalf("read launches: %v", err)
 	}
 	return strings.Count(string(data), "\n")
 }
@@ -142,23 +221,44 @@ func commitScript(path string) string {
 		"git -c user.name=T -c user.email=t@example.invalid -c commit.gpgsign=false commit -q -m change\n"
 }
 
-// run starts start and waits for its end.
-func (r deliveryRig) run(t *testing.T, start StepStart) store.StepRow {
+// start starts start and returns its id.
+func (r deliveryRig) start(t *testing.T, start StepStart) string {
 	t.Helper()
 	id, err := r.steps.Start(t.Context(), start)
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	return awaitDelivery(t, r.manager, r.steps, id)
+	return id
+}
+
+// run starts start and waits for its end.
+func (r deliveryRig) run(t *testing.T, start StepStart) store.StepRow {
+	t.Helper()
+	return r.awaitDelivery(t, r.start(t, start))
 }
 
 // awaitDelivery waits for the end of the step id.
-func awaitDelivery(t *testing.T, manager *Manager, steps *Steps, id string) store.StepRow {
+func (r deliveryRig) awaitDelivery(t *testing.T, id string) store.StepRow {
 	t.Helper()
-	waitUntil(t, engineOf(manager, steps), "delivery execution to end", func() bool {
-		return stepRowOf(t, steps, id).End != ""
-	})
-	return stepRowOf(t, steps, id)
+	return r.awaitRow(t, id, "end", func(row store.StepRow) bool { return row.End != "" })
+}
+
+// awaitRow waits until the row of step id satisfies ok, reading it once for each wake of stored.
+func (r deliveryRig) awaitRow(t *testing.T, id, what string, ok func(store.StepRow) bool) store.StepRow {
+	t.Helper()
+	guard, stop := waittest.Guard(t)
+	defer stop()
+	for {
+		row := stepRowOf(t, r.steps, id)
+		if ok(row) {
+			return row
+		}
+		select {
+		case <-r.stored:
+		case <-guard:
+			t.Fatalf("delivery execution never reached its %s: %+v", what, row)
+		}
+	}
 }
 
 // requireDelivery fails the test unless row ended with end, status and the exact raw result.
@@ -197,11 +297,8 @@ func TestDeliveryStepReplayedStartLaunchesOnceAcrossRestart(t *testing.T) {
 	rig := newDeliveryRig(t)
 	const result = `{"status":"accepted","summary":"Tried three inputs."}`
 	rig.file(t, "return.1", result)
-	release := rig.hold(t, 1)
-	id, err := rig.steps.Start(t.Context(), rig.reading())
-	if err != nil {
-		t.Fatalf("Start: %v", err)
-	}
+	held := rig.hold(t, 1)
+	id := rig.start(t, rig.reading())
 	if id != deliveryID {
 		t.Errorf("step id = %q, want the execution id %q", id, deliveryID)
 	}
@@ -216,20 +313,18 @@ func TestDeliveryStepReplayedStartLaunchesOnceAcrossRestart(t *testing.T) {
 	if t.Failed() {
 		return
 	}
-	waitUntil(t, engineOf(rig.manager, rig.steps), "the model process", func() bool {
-		return rig.count(t, "turn") == 1
-	})
+	held.await(t)
 
 	rig.crash()
 	manager, steps := rig.restart(t, rig.environ, slog.New(slog.DiscardHandler))
 	replay(steps, "after a restart, before re-adoption")
 	rig.reconcile(t, manager, steps)
 	replay(steps, "after re-adoption")
-	release()
-	requireDelivery(t, awaitDelivery(t, manager, steps, id), stepLoopEndDone, "accepted", result)
+	held.release(t)
+	requireDelivery(t, rig.awaitDelivery(t, id), stepLoopEndDone, "accepted", result)
 	replay(steps, "after the end")
 	requireDelivery(t, stepRowOf(t, steps, id), stepLoopEndDone, "accepted", result)
-	if n := rig.count(t, "launches"); n != 1 {
+	if n := rig.launches(t); n != 1 {
 		t.Errorf("model processes started = %d, want 1", n)
 	}
 }
@@ -257,8 +352,8 @@ func TestDeliveryStepConcurrentStartsLaunchOnce(t *testing.T) {
 	if started != 1 {
 		t.Fatalf("starts accepted = %d, want 1", started)
 	}
-	awaitDelivery(t, rig.manager, rig.steps, deliveryID)
-	if n := rig.count(t, "launches"); n != 1 {
+	rig.awaitDelivery(t, deliveryID)
+	if n := rig.launches(t); n != 1 {
 		t.Errorf("model processes started = %d, want 1", n)
 	}
 }
@@ -279,7 +374,7 @@ func TestDeliveryStepIDOfAnotherSessionIsRefused(t *testing.T) {
 	if err != nil || row.State != "working" {
 		t.Errorf("session state = %q, %v, want it untouched", row.State, err)
 	}
-	if n := rig.count(t, "launches"); n != 0 {
+	if n := rig.launches(t); n != 0 {
 		t.Errorf("model processes started = %d, want 0", n)
 	}
 }
@@ -301,22 +396,20 @@ func TestDeliveryStepValidStatusesAreTerminal(t *testing.T) {
 			result := `{"summary":"Duplicate receipt on replay?",  "status":"` + tc.status + `"}`
 			rig.file(t, "return.1", result)
 			rig.file(t, "agent.1", "")
-			release := rig.hold(t, 1)
+			held := rig.hold(t, 1)
 			start := rig.reading()
 			start.DoneValue = tc.done
 			start.Schema = deliverySchemaOf("accepted", "changes_requested", "inconclusive", "released", "blocked")
-			id, err := rig.steps.Start(t.Context(), start)
-			if err != nil {
-				t.Fatalf("Start: %v", err)
-			}
-			if err = rig.store.ApplyEngine(t.Context(), []store.EngineOp{
+			id := rig.start(t, start)
+			held.await(t)
+			if err := rig.store.ApplyEngine(t.Context(), []store.EngineOp{
 				store.EngineAdd{ID: stepLoopID, Dir: "/work", State: "working", Kind: store.KindStep},
 				store.StepAdd{ID: stepLoopID, Agent: "reviewer", Prompt: "look", Caller: store.Caller{Session: id}},
 			}, time.Unix(2, 0)); err != nil {
 				t.Fatalf("add child step: %v", err)
 			}
-			release()
-			requireDelivery(t, awaitDelivery(t, rig.manager, rig.steps, id), tc.end, tc.status, result)
+			held.release(t)
+			requireDelivery(t, rig.awaitDelivery(t, id), tc.end, tc.status, result)
 			rig.requireTurns(t, 1)
 		})
 	}
@@ -483,19 +576,16 @@ func TestDeliveryStepCorrectionIsCountedAcrossRestart(t *testing.T) {
 	rig.file(t, "return.1", `{"status":"finished","summary":"x"}`)
 	rig.file(t, "return.2", `{"status":"ready"}`)
 	rig.file(t, "return.3", `{"status":"ready","summary":"late"}`)
-	release := rig.hold(t, 2)
-	id, err := rig.steps.Start(t.Context(), rig.writing(t))
-	if err != nil {
-		t.Fatalf("Start: %v", err)
+	held := rig.hold(t, 2)
+	id := rig.start(t, rig.writing(t))
+	held.await(t)
+	if row := stepRowOf(t, rig.steps, id); len(row.LoopFailures) != 1 {
+		t.Fatalf("rounds sent back = %+v, want the correction stored with its prompt", row.LoopFailures)
 	}
-	waitUntil(t, engineOf(rig.manager, rig.steps), "the correction turn", func() bool {
-		_, ran := rig.prompt(t, 2)
-		return ran && len(stepRowOf(t, rig.steps, id).LoopFailures) == 1
-	})
 	rig.crash()
-	manager, steps := rig.restartDelivery(t)
-	release()
-	requireDelivery(t, awaitDelivery(t, manager, steps, id), stepLoopEndChecksFailed, "", `{"status":"ready"}`)
+	rig.restartDelivery(t)
+	held.release(t)
+	requireDelivery(t, rig.awaitDelivery(t, id), stepLoopEndChecksFailed, "", `{"status":"ready"}`)
 	rig.requireTurns(t, 2)
 }
 
@@ -584,7 +674,7 @@ func TestDeliveryStepProcessDeathKeepsWorkAndInventsNoStatus(t *testing.T) {
 	if _, err := rig.steps.Start(t.Context(), start); !errors.Is(err, ErrDeliveryStarted) {
 		t.Errorf("Start after the death: %v, want ErrDeliveryStarted", err)
 	}
-	if n := rig.count(t, "launches"); n != 1 {
+	if n := rig.launches(t); n != 1 {
 		t.Errorf("model processes started = %d, want 1", n)
 	}
 }
@@ -712,7 +802,7 @@ func TestDeliveryStepRefusesBadStarts(t *testing.T) {
 			t.Errorf("%s: Start = %q, %v, want no id and ErrBadDelivery", name, id, err)
 		}
 	}
-	if n := rig.count(t, "launches"); n != 0 {
+	if n := rig.launches(t); n != 0 {
 		t.Errorf("model processes started = %d, want 0", n)
 	}
 }
@@ -737,7 +827,7 @@ func TestDeliveryStepMarkIsRefusedFromPublicStart(t *testing.T) {
 	if _, err := service.StartStep(t.Context(), req); connect.CodeOf(err) != connect.CodeInvalidArgument {
 		t.Errorf("StartStep with done value %q: %v, want InvalidArgument", row.DoneValue, err)
 	}
-	if n := rig.count(t, "launches"); n != 1 {
+	if n := rig.launches(t); n != 1 {
 		t.Errorf("model processes started = %d, want the delivery's one", n)
 	}
 }

@@ -118,6 +118,12 @@ type StepsConfig struct {
 	// Placement places the host each start names, and names the default host that a start naming none takes. A nil
 	// Placement resolves a named host as hostNamed does, and has no default.
 	Placement HostPlacer
+	// DeliveryAllowed reports whether the delivery execution id may be sent another prompt. It is asked before each
+	// continuation of one: a format correction, a retry, a resumed limit, an owner's or a child step's words, and a prompt
+	// a restart finds unsent. A refused execution keeps the turn it is running, and ends stopped once it has none (see
+	// stepRun.refuseContinuation). It runs on the step loop, so it must not block or call Steps. Nil allows every one, and
+	// no other step is asked about.
+	DeliveryAllowed func(ctx context.Context, id string) bool
 }
 
 // StepAdopter is what Readopt registers each open step with, and what Reconcile asks whether the step is live. Manager
@@ -147,6 +153,8 @@ type Steps struct {
 	host      string
 	hosts     hostexec.Hosts
 	placement HostPlacer
+	// deliveryAllowed is StepsConfig.DeliveryAllowed.
+	deliveryAllowed func(ctx context.Context, id string) bool
 
 	// closing closes when Close starts, once, under closeOnce. Each run of a step loop reads it (see
 	// stepRunConfig.closing), and so does each purpose call (see askStepPurpose).
@@ -180,19 +188,22 @@ func NewSteps(cfg StepsConfig) *Steps {
 		logger = slog.New(slog.DiscardHandler)
 	}
 	steps := &Steps{
-		sessions:    cfg.Sessions,
-		store:       cfg.Store,
-		writer:      cfg.Writer,
-		worktrees:   cfg.Worktrees,
-		environ:     cfg.Environ,
-		logger:      logger,
-		haiku:       cfg.Haiku,
-		now:         cfg.Now,
-		stored:      cfg.Stored,
-		metrics:     cfg.Metrics,
-		host:        cfg.Host,
-		hosts:       cfg.Hosts,
-		placement:   cfg.Placement,
+		sessions:  cfg.Sessions,
+		store:     cfg.Store,
+		writer:    cfg.Writer,
+		worktrees: cfg.Worktrees,
+		environ:   cfg.Environ,
+		logger:    logger,
+		haiku:     cfg.Haiku,
+		now:       cfg.Now,
+		stored:    cfg.Stored,
+		metrics:   cfg.Metrics,
+		host:      cfg.Host,
+		hosts:     cfg.Hosts,
+		placement: cfg.Placement,
+
+		deliveryAllowed: cfg.DeliveryAllowed,
+
 		loops:       map[string]context.CancelFunc{},
 		runs:        map[string]*stepRun{},
 		adopted:     map[string]*stepRun{},
@@ -276,6 +287,8 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		promptBytes:    add.PromptBytes,
 		promptSections: add.PromptSections,
 		metrics:        s.metrics,
+
+		deliveryAllowed: s.deliveryAllowed,
 	}
 	if start.ReadOnly {
 		if err = s.addReadOnlyStep(ctx, host, start, id, commit, &add, &cfg); err != nil {
