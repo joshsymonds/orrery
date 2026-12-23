@@ -145,6 +145,17 @@ func TestDeliveryJ6(t *testing.T) {
 			if _, err := os.Stat(p.target); !os.IsNotExist(err) {
 				t.Fatal("published without both prerequisites")
 			}
+			recipient := s.Notices[0].Recipient
+			for _, i := range s.Invocations {
+				if i.Id == recipient && i.State == "ended" {
+					t.Fatalf("notice for %s was left on ended %s", s.Notices[0].Cause, i.Role)
+				}
+			}
+			follow := p.next(t, "Engineer", s.Notices[0].Cause)
+			if follow.Session != recipient || !strings.Contains(follow.Prompt, s.Notices[0].Id) {
+				t.Fatal("missing notice in handoff")
+			}
+			follow.finish(t, "blocked", "Need investigation")
 			if verdict == "inconclusive" {
 				p.control(t, "again", "retry", s.Reviews[0].Execution)
 				r := p.next(t, "Reviewer", "retry")
