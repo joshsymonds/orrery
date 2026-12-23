@@ -340,29 +340,34 @@ func TestDeliveryJ12(t *testing.T) {
 	p.control(t, "phone", "signal", fields{"event": "phone", "detail": "owner saw null"})
 	d = p.next(t, "Director", "phone")
 	obs := d.act(t, "contrary", "observe", fields{"text": "Owner saw null on phone", "blueprints": []string{"empty"}})
-	finding := d.act(t, "gap", "finding", fields{"text": "Device behavior differs", "observations": []string{obs.Id}})
+	replay := d.act(
+		t,
+		"replay-phone",
+		"capture",
+		fields{"release": "fixed", "destination": p.target, "argv": []string{p.target, "null"}},
+	)
+	if strings.TrimSpace(replay.Observation.Evidence.Text) != "[null]" {
+		t.Fatal(replay)
+	}
+	finding := d.act(
+		t,
+		"gap",
+		"finding",
+		fields{"text": "Device behavior differs", "observations": []string{obs.Id, replay.Id}},
+	)
 	d.act(t, "correct", "correct", fields{"change": "render", "finding": finding.Id})
 	d.finish(t, "done", "Referred device discrepancy")
 	e := p.next(t, "Engineer", "correction")
 	if p.inspect(t, 0).Design.Delivered != nil {
 		t.Fatal("unresolved device gap closed")
 	}
-	e.commit(t, `sed -i 's/1-/1:-/' list`)
-	proof := e.example(t, "device-fix", []string{"./list", ""}, 0, "[]")
-	e.act(
-		t,
-		"fixed-device",
-		"resolve",
-		fields{
-			"finding":      finding.Id,
-			"explanation":  "Explicit empty argument supported",
-			"observations": []string{proof},
-		},
-	)
+	e.example(t, "reproduce", []string{"./list", "null"}, 0, "[null]")
+	e.commit(t, `sed -i '2i if [ "$1" = null ]; then set --; fi' list`)
+	proof := e.example(t, "device-fix", []string{"./list", "null"}, 0, "[]")
 	e.act(t, "submit-device", "submit", fields{"id": "device", "changes": []string{"render"}})
-	e.finish(t, "ready", "Exercise empty argument")
+	e.finish(t, "ready", "Exercise null sentinel")
 	reviewer := p.next(t, "Reviewer", "candidate")
-	reviewer.example(t, "device-review", []string{"./list", ""}, 0, "[]")
+	reviewer.example(t, "device-review", []string{"./list", "null"}, 0, "[]")
 	reviewer.finish(t, "accepted", "Device replay passed")
 	shipper := p.next(t, "Shipper", "accepted")
 	shipper.act(t, "publish-device", "publish", p.target)
@@ -372,11 +377,38 @@ func TestDeliveryJ12(t *testing.T) {
 		t,
 		"live",
 		"capture",
-		fields{"release": "device", "destination": p.target, "argv": []string{p.target, ""}},
+		fields{"release": "device", "destination": p.target, "argv": []string{p.target, "null"}},
 	)
 	if strings.TrimSpace(live.Observation.Evidence.Text) != "[]" {
 		t.Fatal(live)
 	}
+	d.run(
+		t,
+		fields{
+			"tool": "delivery_act",
+			"input": fields{
+				"designId":    "list",
+				"operationId": "before-resolution",
+				"generation":  1,
+				"fulfill": fields{
+					"releases":     []string{"device"},
+					"observations": []string{live.Id},
+					"explanation":  "Finding is still pending",
+				},
+			},
+		},
+		false,
+	)
+	d.act(
+		t,
+		"fixed-device",
+		"resolve",
+		fields{
+			"finding":      finding.Id,
+			"explanation":  "Handle the device null sentinel",
+			"observations": []string{proof},
+		},
+	)
 	d.act(
 		t,
 		"delivered",
