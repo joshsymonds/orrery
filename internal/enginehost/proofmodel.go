@@ -26,6 +26,8 @@ type ProofModel struct {
 	Start      StepStart
 	Reader     proof.Reader
 	Access     proof.Access
+	// Reviewer identifies the installed definition of Start.Agent. Without it no release review is reused.
+	Reviewer string
 }
 
 type indexedChoice struct {

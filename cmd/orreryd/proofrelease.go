@@ -63,6 +63,10 @@ func (r *releaseReview) JudgeRelease(
 		return nil, err
 	}
 	m.Start = reviewerStart(m.Start, spec)
+	if auth.Fresh || auth.Independent || auth.FreshnessID != "" {
+		// The stage asks for a sample of its own, so no stored review can answer it.
+		m.Reviewer = ""
+	}
 	defer r.stages.driver.Runs.LogProofTime(spec.Change, "release review", key.Key(), time.Now())
 	return r.judge(ctx, spec, brief, claims, m.ReviewRelease)
 }
@@ -87,10 +91,21 @@ func priorReviews(flow store.EpicFlow) []enginehost.ReleasePriorReview {
 			continue
 		}
 		if review, open := enginehost.PriorReleaseReview(step, flow.Checks...); open {
+			review.Pending = pendingReview(flow, step)
 			prior = append(prior, review)
 		}
 	}
 	return prior
+}
+
+// pendingReview reports whether step is the Change's newest release review and no recorded return cites it. A later
+// review of any kind, or one started in the same instant, supersedes it.
+func pendingReview(flow store.EpicFlow, step store.StepRow) bool {
+	return !slices.ContainsFunc(flow.Steps, func(other store.StepRow) bool {
+		return other.ID != step.ID && other.Role == releaseReviewerRole && !other.Started.Before(step.Started)
+	}) && !slices.ContainsFunc(flow.Releases, func(run store.ReleaseRun) bool {
+		return run.Part == store.ReleasePartReplan && run.Evidence == step.ID
+	})
 }
 
 // releaseReviewer runs one integrated review of a brief and its claims: enginehost.ProofModel.ReviewRelease.

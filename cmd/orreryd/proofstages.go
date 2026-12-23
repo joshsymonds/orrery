@@ -398,10 +398,15 @@ func (p *productionStages) model(scope *v1.ProofRecord_Scope, actor string) (eng
 	if err != nil {
 		return model, fmt.Errorf("proof role: %w", err)
 	}
+	definition, err := json.Marshal(role)
+	if err != nil {
+		return model, fmt.Errorf("proof role definition: %w", err)
+	}
 	model = enginehost.ProofModel{
-		Steps:  p.host.steps,
-		Reader: p.st,
-		Access: enginehost.ProofRunAccess(p.st, actor),
+		Steps:    p.host.steps,
+		Reader:   p.st,
+		Access:   enginehost.ProofRunAccess(p.st, actor),
+		Reviewer: fmt.Sprintf("%x", sha256.Sum256(definition)),
 		Start: enginehost.StepStart{
 			Agent:     role.Name,
 			ReadOnly:  true,
