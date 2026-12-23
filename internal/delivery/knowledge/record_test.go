@@ -3,6 +3,7 @@ package knowledge
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -286,4 +287,14 @@ func TestRecordRefusesAReviewFindingWithNoReview(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 	same(t, before, d)
+}
+
+func TestLongReportPreservesUnredactedAccount(t *testing.T) {
+	d := example(t)
+	account := strings.Repeat("case observed\n", 9000)
+	record(t, d, "e-render", observe(&v1.Evidence{Text: account}))
+	o := d.Observations[len(d.Observations)-1]
+	if o.Redacted || o.Evidence.Text != account {
+		t.Fatalf("retained %d of %d bytes, redacted=%t", len(o.Evidence.Text), len(account), o.Redacted)
+	}
 }
