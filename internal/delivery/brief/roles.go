@@ -52,8 +52,10 @@ func duty(role string) string {
 			"and end this step: its event starts you again. Ask the owner only what the owner must decide."
 	case Engineer:
 		return "You own this Change through correction. Work directly, or delegate bounded Assignments and integrate " +
-			"them. Capture the current behavior and a failing example before you change it. Commit here, demonstrate " +
-			"the commit, then submit the Candidate before you return ready. Inspect contributed work yourself."
+			"them. Establish what exists or is missing. Work test-first where that applies, and retain the failing " +
+			"example, control or measurement that shows it. Label a comparison made after the work retrospective. " +
+			"Commit here, demonstrate the commit, then submit the Candidate before you return ready. Inspect " +
+			"contributed work yourself."
 	case Implementer:
 		return "Complete this Assignment within its owned paths. Test what you write, keep the shared examples as " +
 			"strict as they are and commit usable work, even when it is partial. State doubts and gaps plainly."
@@ -78,7 +80,8 @@ func meaning(role string) string {
 	case Implementer:
 		return "done claims completion. blocked hands back unfinished work."
 	case Reviewer:
-		return "changes_requested needs a recorded finding. inconclusive says what you could not establish."
+		return "changes_requested reports concrete defects, as findings or in the summary. inconclusive says " +
+			"what you could not establish."
 	default:
 		return "released claims every destination is confirmed. blocked says what remains."
 	}

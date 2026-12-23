@@ -152,11 +152,7 @@ func (p *page) implementer(v view) {
 	p.line("Title", clip(a.GetBrief().GetTitle(), maxExtract))
 	p.line("Brief", clip(a.GetBrief().GetBrief(), maxPrimary))
 	p.line("Owned paths", strings.Join(a.GetBrief().GetOwned(), ", "))
-	base := a.GetBrief().GetBase()
-	if base == "" {
-		base = v.base()
-	}
-	p.line("Base", base)
+	p.line("Base", v.base())
 	p.line("Change", a.GetChange())
 }
 
