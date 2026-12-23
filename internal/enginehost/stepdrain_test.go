@@ -1,11 +1,14 @@
 package enginehost
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"slices"
 	"sync"
 	"testing"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/holder"
@@ -13,6 +16,27 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/waittest"
 )
+
+// stepWaitGone blocks until process pid has exited, or has already been reaped. The kernel reports an exit through the
+// process's pidfd, so the wait does not poll.
+func stepWaitGone(t *testing.T, pid int) {
+	t.Helper()
+	fd, err := unix.PidfdOpen(pid, 0)
+	if errors.Is(err, unix.ESRCH) {
+		return
+	}
+	if err != nil {
+		t.Fatalf("pidfd_open %d: %v", pid, err)
+	}
+	fds := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
+	_, err = unix.Poll(fds, -1)
+	for errors.Is(err, unix.EINTR) {
+		_, err = unix.Poll(fds, -1)
+	}
+	if err = errors.Join(err, unix.Close(fd)); err != nil {
+		t.Fatalf("wait for process %d to exit: %v", pid, err)
+	}
+}
 
 // restartStepDrain ends the step manager of rig as a crash leaves it, and returns a manager over the same store and state
 // dir. Its controller speaks holder wire version version, and its notices go to the returned sink. The caller runs
@@ -91,7 +115,7 @@ func drainHeldStep(t *testing.T, rig crashRig, dir string, obs *stepObserver) (*
 	releaseHeldTurn(t, dir)
 	waitReturns(t, engineOf(rig.manager, restarted), obs, 1)
 	waitHolderEnded(t, pids)
-	gateWaitGone(t, pid)
+	stepWaitGone(t, pid)
 	waitStoppingEnded(t, restarted, stepA)
 	return restarted, sink
 }
@@ -167,7 +191,7 @@ func TestReadoptIdleOneVersionOlderStepStaysHeldForContinue(t *testing.T) {
 		t.Fatalf("Reconcile: %v", err)
 	}
 	waitHolderEnded(t, pids)
-	gateWaitGone(t, pid)
+	stepWaitGone(t, pid)
 	waitStoppingEnded(t, restarted, stepA)
 	if slices.Contains(restarted.Live(), stepA) {
 		t.Fatalf("session %s is live after the restart, want its idle holder stopped", stepA)
@@ -361,7 +385,7 @@ func TestContinueWaitsForDrainedStepsPumpBeforeRespawn(t *testing.T) {
 	}
 	releaseHeldTurn(t, dir)
 	waitHolderEnded(t, pids)
-	gateWaitGone(t, pid)
+	stepWaitGone(t, pid)
 
 	said := make(chan error, 1)
 	go func() {

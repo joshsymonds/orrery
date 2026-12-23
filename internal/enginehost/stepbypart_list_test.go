@@ -3,13 +3,10 @@ package enginehost
 import (
 	"context"
 	"path/filepath"
-	"reflect"
 	"slices"
-	"sync"
 	"testing"
 
 	"connectrpc.com/connect"
-	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
@@ -18,36 +15,10 @@ import (
 	"github.com/joshsymonds/orrery/internal/storetest"
 )
 
-// callerListSteps is a StepCommands that answers CallerListings with listings and records each call's caller.
-// Its other methods are fakeStepCommands', so a list without caller headers is recorded there.
-type callerListSteps struct {
-	*fakeStepCommands
-	mu       sync.Mutex
-	listings []store.StepListing
-	asked    []store.Caller
-}
-
-func (f *callerListSteps) CallerListings(_ context.Context, caller store.Caller) ([]store.StepListing, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.asked = append(f.asked, caller)
-	return f.listings, nil
-}
-
-func (f *callerListSteps) recordedAsks() []store.Caller {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return slices.Clone(f.asked)
-}
-
-// listStepsAs calls ListSteps with msg, with session as the caller header when it is not empty, and returns the reply's
-// message or the call's error.
-func listStepsAs(
-	client enginev1connect.StepsClient,
-	msg *v1.ListStepsRequest,
-	session string,
-) (*v1.ListStepsResponse, error) {
-	req := connect.NewRequest(msg)
+// listStepsAs calls ListSteps, with session as the caller header when it is not empty, and returns the reply's message or
+// the call's error.
+func listStepsAs(client enginev1connect.StepsClient, session string) (*v1.ListStepsResponse, error) {
+	req := connect.NewRequest(&v1.ListStepsRequest{})
 	if session != "" {
 		req.Header().Set(protocol.HeaderSession, session)
 	}
@@ -59,92 +30,16 @@ func listStepsAs(
 }
 
 func TestStepByPartListCaller(t *testing.T) {
-	t.Run("caller lists the session's steps in its headers", func(t *testing.T) {
-		fake := &callerListSteps{
-			fakeStepCommands: &fakeStepCommands{},
-			listings:         []store.StepListing{fullStepRow().Listing()},
-		}
-		path, stop := startServerWithSteps(t, nil, fake)
-		client := newStepClient(t, path)
-
-		listed, err := listStepsAs(client, &v1.ListStepsRequest{Caller: true}, "session-7")
-		if err != nil {
-			t.Fatalf("ListSteps: %v", err)
-		}
-		if err := stop(); err != nil {
-			t.Fatalf("Serve: %v", err)
-		}
-
-		want := []store.Caller{{Session: "session-7"}}
-		if got := fake.recordedAsks(); !reflect.DeepEqual(got, want) {
-			t.Fatalf("ListSteps reached CallerListings as %+v, want %+v", got, want)
-		}
-		if got := fake.recordedLists(); len(got) != 0 {
-			t.Fatalf("ListSteps with caller reached Listings as %+v, want none", got)
-		}
-		wantSteps := []*v1.Step{listedStep(fullStep())}
-		got := listed.GetSteps()
-		if len(got) != len(wantSteps) || !proto.Equal(got[0], wantSteps[0]) {
-			t.Fatalf("ListSteps steps = %v, want %v", got, wantSteps)
-		}
-	})
-
-	t.Run("caller with running is invalid_argument", func(t *testing.T) {
-		fake := &callerListSteps{fakeStepCommands: &fakeStepCommands{}}
+	t.Run("a list without caller headers is failed_precondition", func(t *testing.T) {
+		fake := &fakeStepCommands{}
 		path, _ := startServerWithSteps(t, nil, fake)
-		client := newStepClient(t, path)
 
-		_, err := listStepsAs(client, &v1.ListStepsRequest{Caller: true, Running: true}, "session-7")
-		requireInvalidArgument(t, err, "caller cannot be combined with running")
-		if got := fake.recordedAsks(); len(got) != 0 {
-			t.Fatalf("ListSteps refused with running reached CallerListings as %+v", got)
-		}
-	})
-
-	t.Run("caller without caller headers is failed_precondition", func(t *testing.T) {
-		fake := &callerListSteps{fakeStepCommands: &fakeStepCommands{}}
-		path, _ := startServerWithSteps(t, nil, fake)
-		client := newStepClient(t, path)
-
-		_, err := listStepsAs(client, &v1.ListStepsRequest{Caller: true}, "")
+		_, err := listStepsAs(newStepClient(t, path), "")
 		if got := connect.CodeOf(err); got != connect.CodeFailedPrecondition {
 			t.Fatalf("ListSteps code = %v, want %v (error %v)", got, connect.CodeFailedPrecondition, err)
 		}
 		if got := fake.recordedAsks(); len(got) != 0 {
 			t.Fatalf("ListSteps without headers reached CallerListings as %+v", got)
-		}
-	})
-
-	t.Run("a request without caller still lists through Listings", func(t *testing.T) {
-		fake := &callerListSteps{fakeStepCommands: &fakeStepCommands{
-			listings: []store.StepListing{fullStepRow().Listing()},
-		}}
-		path, stop := startServerWithSteps(t, nil, fake)
-		client := newStepClient(t, path)
-
-		if _, err := listStepsAs(client, &v1.ListStepsRequest{}, ""); err != nil {
-			t.Fatalf("ListSteps: %v", err)
-		}
-		if err := stop(); err != nil {
-			t.Fatalf("Serve: %v", err)
-		}
-
-		want := []listCall{{listings: true}}
-		if got := fake.recordedLists(); !reflect.DeepEqual(got, want) {
-			t.Fatalf("ListSteps reached commands as %+v, want %+v", got, want)
-		}
-		if got := fake.recordedAsks(); len(got) != 0 {
-			t.Fatalf("ListSteps without caller reached CallerListings as %+v", got)
-		}
-	})
-
-	t.Run("a step store without caller listings refuses a caller listing as unimplemented", func(t *testing.T) {
-		path, _ := startServerWithSteps(t, nil, &fakeStepCommands{})
-		client := newStepClient(t, path)
-
-		_, err := listStepsAs(client, &v1.ListStepsRequest{Caller: true}, "session-7")
-		if got := connect.CodeOf(err); got != connect.CodeUnimplemented {
-			t.Fatalf("ListSteps code = %v, want %v (error %v)", got, connect.CodeUnimplemented, err)
 		}
 	})
 

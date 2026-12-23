@@ -292,6 +292,43 @@ func TestHostexecLocalFiles(t *testing.T) {
 			t.Fatalf("mode = %v, want 0600", info.Mode().Perm())
 		}
 	})
+	t.Run("symlink", func(t *testing.T) {
+		t.Parallel()
+		link := filepath.Join(t.TempDir(), "link")
+		if err := local.Symlink(t.Context(), "target", link); err != nil {
+			t.Fatalf("Symlink: %v", err)
+		}
+		target, err := os.Readlink(link)
+		if err != nil {
+			t.Fatalf("Readlink: %v", err)
+		}
+		if target != "target" {
+			t.Fatalf("link points to %q, want %q", target, "target")
+		}
+		if err = local.Symlink(t.Context(), "other", link); !errors.Is(err, fs.ErrExist) {
+			t.Fatalf("Symlink over a link = %v, want ErrExist", err)
+		}
+	})
+	t.Run("rename", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		from, to := filepath.Join(dir, "from"), filepath.Join(dir, "to")
+		writeFile(t, from, "new")
+		writeFile(t, to, "old")
+		if err := local.Rename(t.Context(), from, to); err != nil {
+			t.Fatalf("Rename over a file: %v", err)
+		}
+		got, err := os.ReadFile(to)
+		if err != nil {
+			t.Fatalf("read back: %v", err)
+		}
+		if string(got) != "new" {
+			t.Fatalf("file = %q, want the renamed file's contents", got)
+		}
+		if err = local.Rename(t.Context(), from, to); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("Rename of a missing file = %v, want ErrNotExist", err)
+		}
+	})
 	t.Run("mkdir", func(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), "a", "b", "c")

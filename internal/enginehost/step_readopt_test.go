@@ -247,7 +247,7 @@ func TestReadoptStepWhoseHolderIsGoneEndsEngineRestarted(t *testing.T) {
 	if err := holder.Stop(ctx, holderDir(t, rig.root, id)); err != nil {
 		t.Fatalf("stop holder of step %s: %v", id, err)
 	}
-	gateWaitGone(t, pid)
+	stepWaitGone(t, pid)
 
 	restarted, steps := rig.restart(t, rig.environ, slog.New(slog.DiscardHandler))
 	if err := steps.Readopt(t.Context(), restarted); err != nil {
@@ -321,7 +321,7 @@ func TestReadoptStepThatCannotBeRebuiltEndsEngineRestarted(t *testing.T) {
 	}
 	steps.cleanups.Wait()
 
-	gateWaitGone(t, pid)
+	stepWaitGone(t, pid)
 	row, err := steps.Status(t.Context(), id)
 	if err != nil {
 		t.Fatalf("Status: %v", err)

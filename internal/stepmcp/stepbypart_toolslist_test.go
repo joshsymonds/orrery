@@ -44,9 +44,7 @@ func TestStepByPartToolsListDescriptions(t *testing.T) {
 			phrases: []string{
 				"detail",
 				"at most 4000 runes",
-				"default 40, at most 80",
-				"150 runes",
-				"before to continue from",
+				"round defaults to the check's last round",
 			},
 		},
 		{

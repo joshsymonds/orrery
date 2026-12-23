@@ -117,7 +117,7 @@ func TestReadoptStepThatGaveNoAnswerIsKilledThenClearedWithoutAsking(t *testing.
 	}
 
 	waitHolderEnded(t, pids)
-	gateWaitGone(t, pid)
+	stepWaitGone(t, pid)
 	requireDirGone(t, hdir)
 	if restarted.StepLive(stepA) {
 		t.Fatalf("step %s is live after the restart, though its holder gave no answer", stepA)

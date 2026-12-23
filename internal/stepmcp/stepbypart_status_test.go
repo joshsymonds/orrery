@@ -14,7 +14,7 @@ import (
 
 // TestStepByPartStatusToolIsStateOnly checks that step_status answers a step's state only: the object has exactly the
 // state keys, its reason is the first line cut to 200 runes, each check is its round, name and ok, and no result,
-// workspace, revision, worktree, check detail or check output reaches the caller.
+// workspace, revision, worktree or check detail reaches the caller.
 func TestStepByPartStatusToolIsStateOnly(t *testing.T) {
 	t.Parallel()
 	row := store.StepRow{
@@ -25,13 +25,10 @@ func TestStepByPartStatusToolIsStateOnly(t *testing.T) {
 		ReadOnly:  true,
 		Worktree:  "/invented/worktree",
 		LoopStage: "checks",
-		Checks: []store.StepCheck{{
-			Round: 1, Name: "schema", OK: false,
-			Detail: "invented-detail", Stdout: "invented-stdout", Stderr: "invented-stderr",
-		}},
-		Result: `{"summary":"invented-result"}`,
-		Status: "fail",
-		End:    "checks_failed",
+		Checks:    []store.StepCheck{{Round: 1, Name: "schema", OK: false, Detail: "invented-detail"}},
+		Result:    `{"summary":"invented-result"}`,
+		Status:    "fail",
+		End:       "checks_failed",
 		// The first line is 250 runes of two-byte letters, so a cut by bytes would not match the cut by runes.
 		Reason:  strings.Repeat("é", 250) + "\ninvented-reason-tail",
 		Started: time.Unix(1700000000, 0),
@@ -71,12 +68,12 @@ func TestStepByPartStatusToolIsStateOnly(t *testing.T) {
 	checks, _ := got["checks"].([]any)
 	for _, item := range checks {
 		check, _ := item.(map[string]any)
-		t.Logf("step_status check = {round:%v name:%v ok:%v}, no detail, stdout or stderr",
+		t.Logf("step_status check = {round:%v name:%v ok:%v}, no detail",
 			check["round"], check["name"], check["ok"])
 	}
 	for _, leaked := range []string{
 		"invented-result", "invented-workspace", "invented-revision", "invented-worktree",
-		"invented-detail", "invented-stdout", "invented-stderr", "invented-reason-tail",
+		"invented-detail", "invented-reason-tail",
 	} {
 		if strings.Contains(outcome.text, leaked) {
 			t.Errorf("step_status carries %q, want the state only: %s", leaked, outcome.text)

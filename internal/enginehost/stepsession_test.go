@@ -42,12 +42,10 @@ func stepRoles() []roles.Role {
 }
 
 // writeStepAgents writes the role file under the config home of home (see stepConfigHome), which defines the roles of
-// stepRoles that the step tests start with. It defines the director role too, as an owner's machine does, so a session
-// the test starts under the same file is not told its role is missing.
+// stepRoles that the step tests start with.
 func writeStepAgents(t *testing.T, home string) {
 	t.Helper()
-	rolestest.Write(t, stepConfigHome(home),
-		append(stepRoles(), roles.Role{Name: directorRole, Harness: roles.HarnessClaude})...)
+	rolestest.Write(t, stepConfigHome(home), stepRoles()...)
 }
 
 // newStepManager returns a manager that runs the claude at claude and sends its notices to sink. Its config home holds

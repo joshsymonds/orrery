@@ -17,7 +17,7 @@ import (
 )
 
 // stepRoleRefusedDefined is the list of the roles the step tests' role file defines, as the refusal's error names them.
-const stepRoleRefusedDefined = "director, implementer, reviewer"
+const stepRoleRefusedDefined = "implementer, reviewer"
 
 // TestStepRoleRefusedUndefinedRoleStoresNothing starts a step whose agent the role file does not define, with the
 // step's ops in the call. The start is refused with an error wrapping roles.ErrNoRole that names the role file and

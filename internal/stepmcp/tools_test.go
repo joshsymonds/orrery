@@ -107,10 +107,8 @@ func fullRow() store.StepRow {
 		ReadOnly:  true,
 		Started:   time.Unix(1700000000, 0),
 		Checks: []store.StepCheck{
-			{
-				Round: 1, Name: "schema", OK: false, Detail: "missing status", Stdout: "red\n", Stderr: "err-tail\n",
-			},
-			{Round: 2, Name: "schema", OK: true, Detail: "", Stdout: "green\n"},
+			{Round: 1, Name: "schema", OK: false, Detail: "missing status"},
+			{Round: 2, Name: "schema", OK: true},
 		},
 		Result: "all good",
 		Status: "pass",

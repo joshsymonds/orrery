@@ -19,13 +19,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// listCall is one StepCommands.List, Listings or RunningListings invocation. running is set for a RunningListings
-// call, and listings for a Listings or RunningListings call.
-type listCall struct {
-	listings bool
-	running  bool
-}
-
 // nudgeCall is one StepCommands.Nudge invocation with the arguments it received.
 type nudgeCall struct {
 	id, text string
@@ -40,10 +33,9 @@ type fakeStepCommands struct {
 	status  []string
 	startID string
 	row     store.StepRow
-	listed  []store.StepRow
-	// listings answers Listings and RunningListings.
+	// listings answers CallerListings, and asked holds the caller of each call.
 	listings []store.StepListing
-	lists    []listCall
+	asked    []store.Caller
 	holds    []string
 	nudges   []nudgeCall
 	resumes  []string
@@ -72,24 +64,10 @@ func (f *fakeStepCommands) Status(_ context.Context, id string) (store.StepRow, 
 	return f.row, f.err
 }
 
-func (f *fakeStepCommands) List(context.Context) ([]store.StepRow, error) {
+func (f *fakeStepCommands) CallerListings(_ context.Context, caller store.Caller) ([]store.StepListing, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.lists = append(f.lists, listCall{})
-	return f.listed, f.err
-}
-
-func (f *fakeStepCommands) Listings(context.Context) ([]store.StepListing, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.lists = append(f.lists, listCall{listings: true})
-	return f.listings, f.err
-}
-
-func (f *fakeStepCommands) RunningListings(context.Context) ([]store.StepListing, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.lists = append(f.lists, listCall{listings: true, running: true})
+	f.asked = append(f.asked, caller)
 	return f.listings, f.err
 }
 
@@ -138,10 +116,10 @@ func (f *fakeStepCommands) recordedStatus() []string {
 	return slices.Clone(f.status)
 }
 
-func (f *fakeStepCommands) recordedLists() []listCall {
+func (f *fakeStepCommands) recordedAsks() []store.Caller {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return slices.Clone(f.lists)
+	return slices.Clone(f.asked)
 }
 
 func (f *fakeStepCommands) recordedHolds() []string {
@@ -179,6 +157,7 @@ func fullStepRow() store.StepRow {
 	return store.StepRow{
 		ID:        "s1",
 		Agent:     "reviewer",
+		Role:      "reviewer",
 		Harness:   "codex",
 		Model:     "gpt-5",
 		Prompt:    "check the change",
@@ -206,6 +185,7 @@ func fullStep() *v1.Step {
 	return &v1.Step{
 		Id:        "s1",
 		Agent:     "reviewer",
+		Role:      "reviewer",
 		Harness:   "codex",
 		Model:     "gpt-5",
 		Workspace: "/work",
@@ -226,14 +206,16 @@ func fullStep() *v1.Step {
 	}
 }
 
-// listedStep returns step as a ListSteps answer carries it: with no result.
+// listedStep returns step as a ListSteps answer carries it: with no result and no role.
 func listedStep(step *v1.Step) *v1.Step {
 	step.Result = ""
+	step.Role = ""
 	return step
 }
 
 // callAllSteps calls each of the seven step RPCs once with fixed arguments and returns each error in order: StartStep,
-// StopStep, StepStatus, ListSteps, HoldStep, NudgeStep, ResumeStep. The StartStep names session-7 as its caller.
+// StopStep, StepStatus, ListSteps, HoldStep, NudgeStep, ResumeStep. StartStep and ListSteps name session-7 as
+// their caller.
 func callAllSteps(t *testing.T, client enginev1connect.StepsClient) []error {
 	t.Helper()
 	ctx := context.Background()
@@ -244,7 +226,7 @@ func callAllSteps(t *testing.T, client enginev1connect.StepsClient) []error {
 	_, startErr := client.StartStep(ctx, start)
 	_, stopErr := client.StopStep(ctx, connect.NewRequest(&v1.StopStepRequest{Id: "s1"}))
 	_, statusErr := client.StepStatus(ctx, connect.NewRequest(&v1.StepStatusRequest{Id: "s1"}))
-	_, listErr := client.ListSteps(ctx, connect.NewRequest(&v1.ListStepsRequest{}))
+	_, listErr := listStepsAs(client, "session-7")
 	_, holdErr := client.HoldStep(ctx, connect.NewRequest(&v1.HoldStepRequest{Id: "s1"}))
 	_, nudgeErr := client.NudgeStep(ctx, connect.NewRequest(&v1.NudgeStepRequest{Id: "s1", Text: "continue"}))
 	_, resumeErr := client.ResumeStep(ctx, connect.NewRequest(&v1.ResumeStepRequest{Id: "s1"}))
@@ -377,7 +359,7 @@ func TestListStepsReturnsListingsInOrder(t *testing.T) {
 	path, stop := startServerWithSteps(t, nil, fake)
 	client := newStepClient(t, path)
 
-	listed, err := client.ListSteps(context.Background(), connect.NewRequest(&v1.ListStepsRequest{}))
+	listed, err := listStepsAs(client, "session-7")
 	if err != nil {
 		t.Fatalf("ListSteps: %v", err)
 	}
@@ -385,14 +367,14 @@ func TestListStepsReturnsListingsInOrder(t *testing.T) {
 		t.Fatalf("Serve: %v", err)
 	}
 
-	want := []listCall{{listings: true}}
-	if got := fake.recordedLists(); !reflect.DeepEqual(got, want) {
+	want := []store.Caller{{Session: "session-7"}}
+	if got := fake.recordedAsks(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("ListSteps reached commands as %+v, want %+v", got, want)
 	}
 	heldSecond := listedStep(runningStep("s2"))
 	heldSecond.Held = true
 	wantSteps := []*v1.Step{listedStep(fullStep()), heldSecond}
-	got := listed.Msg.GetSteps()
+	got := listed.GetSteps()
 	if len(got) != len(wantSteps) {
 		t.Fatalf("ListSteps returned %d steps, want %d", len(got), len(wantSteps))
 	}
@@ -400,36 +382,6 @@ func TestListStepsReturnsListingsInOrder(t *testing.T) {
 		if !proto.Equal(got[i], wantSteps[i]) {
 			t.Fatalf("ListSteps step %d = %v, want %v", i, got[i], wantSteps[i])
 		}
-	}
-}
-
-// TestListStepsRunningReadsRunningListings proves a ListSteps of the running steps reaches only RunningListings, never
-// the full rows of List, and answers its running listings.
-func TestListStepsRunningReadsRunningListings(t *testing.T) {
-	t.Parallel()
-	fake := &fakeStepCommands{
-		listings: []store.StepListing{runningStepRow("s2").Listing()},
-	}
-	path, stop := startServerWithSteps(t, nil, fake)
-	client := newStepClient(t, path)
-
-	listed, err := client.ListSteps(context.Background(), connect.NewRequest(&v1.ListStepsRequest{
-		Running: true,
-	}))
-	if err != nil {
-		t.Fatalf("ListSteps: %v", err)
-	}
-	if err := stop(); err != nil {
-		t.Fatalf("Serve: %v", err)
-	}
-
-	want := []listCall{{listings: true, running: true}}
-	if got := fake.recordedLists(); !reflect.DeepEqual(got, want) {
-		t.Fatalf("ListSteps reached commands as %+v, want %+v", got, want)
-	}
-	steps := listed.Msg.GetSteps()
-	if len(steps) != 1 || !proto.Equal(steps[0], listedStep(runningStep("s2"))) {
-		t.Fatalf("ListSteps steps = %v, want the one running listing", steps)
 	}
 }
 

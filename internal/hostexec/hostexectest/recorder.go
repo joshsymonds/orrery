@@ -3,6 +3,7 @@ package hostexectest
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"path/filepath"
@@ -16,7 +17,8 @@ import (
 type Call struct {
 	// Op is the name of the method the call was made to.
 	Op string
-	// Path is the git Dir of a Git call, or the file path of a file call. ReadRooted's is root joined with name.
+	// Path is the git Dir of a Git call, or the file path of a file call. ReadRooted's is root joined with name,
+	// Symlink's is the link it creates, and Rename's is the path renamed to.
 	Path string
 	// Args are the git arguments of a Git call. They are nil for every other call.
 	Args []string
@@ -30,6 +32,12 @@ type Recorder struct {
 	// mu guards calls.
 	mu    sync.Mutex
 	calls []Call
+}
+
+// linker is what hostexec.Local has beside a Host: the symbolic link and the rename a session's setup makes.
+type linker interface {
+	Symlink(ctx context.Context, target, link string) error
+	Rename(ctx context.Context, from, to string) error
 }
 
 // Compile-time check that *Recorder is a Host.
@@ -120,6 +128,26 @@ func (r *Recorder) WriteFile(ctx context.Context, path string, data []byte, perm
 func (r *Recorder) MkdirAll(ctx context.Context, path string, perm fs.FileMode) error {
 	r.record(Call{Op: "MkdirAll", Path: path})
 	return failure("MkdirAll", r.base.MkdirAll(ctx, path, perm))
+}
+
+// Symlink records the call and delegates it to the base Host, which must have a Symlink, as hostexec.Local does.
+func (r *Recorder) Symlink(ctx context.Context, target, link string) error {
+	r.record(Call{Op: "Symlink", Path: link})
+	base, ok := r.base.(linker)
+	if !ok {
+		return failure("Symlink", errors.New("the base Host has no Symlink"))
+	}
+	return failure("Symlink", base.Symlink(ctx, target, link))
+}
+
+// Rename records the call and delegates it to the base Host, which must have a Rename, as hostexec.Local does.
+func (r *Recorder) Rename(ctx context.Context, from, to string) error {
+	r.record(Call{Op: "Rename", Path: to})
+	base, ok := r.base.(linker)
+	if !ok {
+		return failure("Rename", errors.New("the base Host has no Rename"))
+	}
+	return failure("Rename", base.Rename(ctx, from, to))
 }
 
 // RemoveAll records the call and delegates it to the base Host.

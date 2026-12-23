@@ -237,9 +237,9 @@ func (r stepRoleRig) respawn(t *testing.T, id string, observer *stepRoleObserver
 func TestStepRoleCodexRunsWithItsOwnPolicy(t *testing.T) {
 	t.Parallel()
 	r := newStepRoleRig(t, nil)
-	role := reviewerRole("Examine the proof.")
+	role := reviewerRole("Examine the change.")
 	role.Harness, role.Model, role.Effort = roles.HarnessCodex, "example-review", "high"
-	r.writeRoles(t, role, roles.Role{Name: directorRole, Harness: roles.HarnessClaude, Model: "director-model"})
+	r.writeRoles(t, role, roles.Role{Name: "implementer", Harness: roles.HarnessClaude, Model: "other-model"})
 	step := r.stepOf(stepA, "", stepRoleSchema, nil)
 	step.ReadOnly = true
 	sp, err := r.m.stepSpawn(step)
@@ -253,7 +253,7 @@ func TestStepRoleCodexRunsWithItsOwnPolicy(t *testing.T) {
 		t.Fatalf("spawn = %+v, want native step with role %+v and schema %s", sp, role, step.Schema)
 	}
 	role.Harness, role.Model = roles.HarnessClaude, "chatgpt/astra"
-	r.writeRoles(t, role, roles.Role{Name: directorRole, Harness: roles.HarnessCodex, Model: "director-model"})
+	r.writeRoles(t, role, roles.Role{Name: "implementer", Harness: roles.HarnessCodex, Model: "other-model"})
 	sp, err = r.m.stepSpawn(step)
 	if err != nil || sp.harness != roles.HarnessClaude || !strings.Contains(sp.agents, role.Model) {
 		t.Fatalf("spawn after reassignment = %+v, %v; want the current Claude role", sp, err)
@@ -284,7 +284,7 @@ func TestStepRoleCodexReviewerLaunch(t *testing.T) {
 			}
 			step := StepSession{
 				ID: stepA, Host: "b", Dir: r.dir, Files: r.files, ReadOnly: true,
-				Agent: role.Name, Agents: agents, Prompt: "Check the proof.", Schema: stepRoleSchema,
+				Agent: role.Name, Agents: agents, Prompt: "Check the change.", Schema: stepRoleSchema,
 			}
 			err := r.m.StartStep(t.Context(), step)
 			if err == nil || !strings.Contains(err.Error(), "end of launch probe") {
@@ -292,9 +292,7 @@ func TestStepRoleCodexReviewerLaunch(t *testing.T) {
 			}
 			got := host.spec
 			if got.Harness != role.Harness || got.Model != role.Model || got.Effort != role.Effort ||
-				got.AppendSystemPrompt != strings.TrimSpace(
-					role.Prompt+" "+commandHint,
-				) || got.Agent != role.Name || got.Agents != "" ||
+				got.AppendSystemPrompt != role.Prompt || got.Agent != role.Name || got.Agents != "" ||
 				!got.Step || !got.ReadOnly || got.Schema != step.Schema || got.Tools != nil {
 				t.Errorf("launch = %+v; want read-only native role %+v", got, role)
 			}
@@ -527,7 +525,7 @@ func TestInlineRoleRequiresTextEffort(t *testing.T) {
 func TestControllerChatGPTRouting(t *testing.T) {
 	t.Parallel()
 	rig := newStepRoleRig(t, nil)
-	rig.writeRoles(t, fullDirectorRole())
+	rig.writeRoles(t, reviewerRole("File check."))
 	route := filepath.Join(rig.home, ".config", "orrery", "routing.toml")
 	if err := os.WriteFile(route, []byte("[models]\n\"chatgpt/test\"=\"gpt-native\""), 0600); err != nil {
 		t.Fatal(err)
@@ -545,8 +543,8 @@ func TestControllerChatGPTRouting(t *testing.T) {
 		sp.agents != "" {
 		t.Fatalf("inline policy lost: %+v %v", sp, err)
 	}
-	sp, err = rig.m.directorSpawn(t.Context(), "id", rig.dir, "claude", "chatgpt/test")
+	sp, err = rig.m.sessionSpawn("claude", "chatgpt/test")
 	if err != nil || sp.harness != "codex" || sp.model != "gpt-native" {
-		t.Fatalf("director route: %+v %v", sp, err)
+		t.Fatalf("session route: %+v %v", sp, err)
 	}
 }
