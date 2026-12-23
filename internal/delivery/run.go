@@ -235,6 +235,9 @@ func (s *state) shipped(i *v1.Invocation) {
 		return
 	}
 	if i.Status != "released" || !confirmed(r) {
+		if i.Status == "released" {
+			i.Fault = "reported released without confirmation at every destination"
+		}
 		s.notify(owner, i.Id, "publication unresolved")
 		return
 	}

@@ -375,9 +375,22 @@ func (s *state) execution(intent v1.ExecutionIntent) error {
 
 func (s *state) retry(id string) error {
 	i := s.invocation(id)
-	if !s.authorized(i) || i.State != ended || i.Fault == "" && i.Status != "blocked" && i.Status != "inconclusive" {
+	if !s.authorized(i) || !s.latest(i) || i.State != ended ||
+		i.Fault == "" && i.Status != "blocked" && i.Status != "inconclusive" {
 		return stale("choose a failed, blocked or inconclusive current execution")
 	}
 	s.resume(i, "retry")
 	return nil
+}
+
+// latest prevents another retry of the same interrupted execution after a
+// successor was commissioned, even if the successor has already returned.
+func (s *state) latest(i *v1.Invocation) bool {
+	for n := len(s.Invocations) - 1; n >= 0; n-- {
+		next := s.Invocations[n]
+		if next.Role == i.Role && next.Subject.Id == i.Subject.Id {
+			return next == i
+		}
+	}
+	return false
 }
