@@ -33,11 +33,10 @@ The nixpkgs revision is written as a literal in both `devenv.yaml` and `flake.ni
 
 ### Checks
 
-Choose checks by the behavior that could have changed since the last verified revision. This applies at release too.
+Choose checks by the behavior that could have changed since the last verified revision.
 For example, a change to one query may need its store tests and the affected caller's regression test. Inspect the
 dependencies before selecting a check. A broadly imported package can make `check-changed` run most of the repository.
 Reuse applicable results, explain remaining gaps and run the full check only when required or justified by those gaps.
-Verify what was deployed separately.
 
 - Writers can run `just preflight [BASE]` for feedback before submitting a change. It uses the same base and working tree as `check-changed`, including untracked files. Pass the commit you started from to focus on your edits. It checks pins, shows formatting diffs for edited Go files, lints directly edited Go packages and runs applicable architecture scans and documentation checks. It collects independent failures without rewriting files. It skips the importer suite, so it does not replace `check-changed`.
 - `just check` is the full check. It runs, in order: `reap-test-tmux`, `reap-test-holders`, `pin-check`, `doc-cites`, `lint`, `lint-cache-test`, `proto-lint`, `proto-breaking`, `cover`, `sqlc-diff`, `gen-diff`, `web-check`, `web-page`, `alert-check`, `lint-test`, `test-deadline-test`, `test-budget-test` and `postgres-test`. CI runs it.
@@ -166,14 +165,6 @@ The baseline was measured on a 64-core machine. The same tests take more CPU tim
 
 When a change makes a package's tests cost more on purpose, or after the tests got cheaper, re-measure with `just test-budget-update` and commit the new `testdata/test-budget.json` with the change. It runs `cover`'s `go test` twice, keeps each package's lower figure, and writes the file, one package per line, sorted, to one decimal. It measures the machine it runs on. A run that fails writes nothing.
 
-## Verification when main moves
-
-Owner (2026-12-17) asks us to test only the deltas that could change the result.
-For a manual release, compare the candidate with the version already tested and inspect any merge resolutions.
-Reuse applicable results and run focused checks for affected behavior, shared dependencies and interactions.
-A new release on main alone does not call for another full check. Explain any broader rerun by naming the risk
-or required check. Keep mandatory checks intact.
-
 ## CI
 
 There are no local git hooks. Consult the results already available from CI before scheduling another run.
@@ -261,7 +252,7 @@ Round 6 is the reference the catalog's names follow, so a story's name takes a r
 
 ### How to add one
 
-Build a story's props from the slices in `web/src/fixtures/`. `shippedSlices` in `slices.ts` holds one field for each answer the fixture transport gives, and a component's rows can be read from them with `rowsFrom`, as `inboxrow.stories.tsx` does.
+Build a story's props from the slices in `web/src/fixtures/`. The slices in `slices.ts` hold one field for each answer the fixture transport gives, and a component's rows can be read from them with `rowsFrom`, as `inboxrow.stories.tsx` does.
 
 - Give any `now` prop as `Date.parse(liveEpoch) / 1000`, with `liveEpoch` from `web/src/fixtures/clock.ts`. Do not use `Date.now()`, so the times a story draws stay at the fixtures' instant.
 - Give clients as `createFixtureTransport().clients`. The fixture transport answers each read from the slices and absorbs each write. Every other call is refused and recorded, and the page then draws a `data-story-failure` element that names it. A story must make no call the fixture refuses.
@@ -272,12 +263,9 @@ A short stories file, trimmed from `inboxrow.stories.tsx`:
 ```tsx
 import type { Stories } from "./catalog/story";
 import { liveEpoch } from "./fixtures/clock";
-import { shippedSlices } from "./fixtures/slices";
 import { InboxRow as InboxRowView } from "./inboxrow";
-import { rowsFrom } from "./rows";
 
 const now = Date.parse(liveEpoch) / 1000;
-const rows = rowsFrom(shippedSlices.panes.panes, shippedSlices.sessions.sessions, shippedSlices.headless.sessions);
 
 // line draws the fixture row with key. rowOf, more and noop are the file's small helpers.
 const line = (key: string) => (

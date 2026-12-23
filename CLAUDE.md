@@ -11,12 +11,9 @@ edits. Pass the commit you started from as BASE. Keep mandatory checks intact.
 
 ## Verification
 
-Owner (2026-12-17) “We don't need to replay all tests or do a full gate when there's a release. […] We should only test deltas that we believe might have shifted.”
-
 Start with what changed since the last applicable result, including inputs outside the tree and interactions introduced
 by a merge. Name the behavior at risk and run the smallest check that can expose a regression. Reuse results whose
-inputs and assertions still hold. A release alone calls for no suite replay. Explain any broader run by the gap it
-closes. Check what was deployed after shipping it.
+inputs and assertions still hold. Explain any broader run by the gap it closes.
 
 ## Principles
 

@@ -30,8 +30,8 @@ control calls to `orreryd`, and the web page and the Android app reach it over
 Connect.
 
 The controller connects over a private local Unix socket. Provision the database
-before starting sessions. The [cutover guide](internal/store/postgres/README.md)
-covers staging, verifying and installing an existing controller's data.
+before starting sessions. The [PostgreSQL README](internal/store/postgres/README.md)
+covers the connection file and the schema.
 The independent request ledger stays in SQLite.
 
 ```mermaid
@@ -273,7 +273,7 @@ lists the recipes.
 
 - [docs/architecture.md](docs/architecture.md) explains the processes, what they share, and how a session's state, a headless turn and a step move between them.
 - [CONTRIBUTING.md](CONTRIBUTING.md) covers the dev shell, the `just` targets, lint and coverage, generated code, and test conventions.
-- [docs/contract.md](docs/contract.md) is the shared contract: wire formats, option values, file modes and exit codes. Its command lines are in [section 11](docs/contract.md#11-commands-and-configuration) and its HTTP API is in [section 12](docs/contract.md#12-http-api).
+- [docs/contract.md](docs/contract.md) is the reference: wire formats, option values, file modes and exit codes. Its command lines are in [section 11](docs/contract.md#11-commands-and-configuration) and its HTTP API is in [section 12](docs/contract.md#12-http-api).
 - [docs/engine-protocol.md](docs/engine-protocol.md) records what the Claude Code stream-json protocol does, as a live recording showed it, and specifies the step tools.
 - [docs/provider-sessions.md](docs/provider-sessions.md) covers Google Antigravity and Meta Muse Code sessions, [docs/accounts.md](docs/accounts.md) the LLM accounts and [docs/usage.md](docs/usage.md) the usage ledger.
 

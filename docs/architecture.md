@@ -2,7 +2,7 @@
 
 This document explains how orrery works in this tree: which processes run, what they share, and how a Claude Code session's state, a headless session's turn and a step move between them. It is written for an engineer who reads the code next. Links name the Go, Kotlin or TypeScript symbol or package that carries each behaviour, and point at the file that defines it.
 
-Wire formats, option values, file modes and exit codes live in [the shared contract](contract.md), which is the behaviour reference. This document points there instead of repeating it. [The engine protocol findings](engine-protocol.md) record what the Claude Code stream-json protocol does, as a recording showed it.
+Wire formats, option values, file modes and exit codes live in [the reference](contract.md). This document points there instead of repeating it. [The engine protocol findings](engine-protocol.md) record what the Claude Code stream-json protocol does, as a recording showed it.
 
 ## What orrery is
 
@@ -10,7 +10,7 @@ orrery is built as two binaries from this tree:
 
 - `orrery` ([`cmd/orrery`](../cmd/orrery/main.go)) is the client. Claude Code runs its `hook` subcommand for each hook event. People run its other subcommands, among them `tree`, `list`, `open`, `send`, `seen`, `session`, `tool`, `mcp`, `serve`, `events`, `notices`, `desk` and `node`.
 - `orrery node` is the host agent, and every machine that runs work runs one, the controller's own included. It binds the machine's daemon socket and `notices.sock`, applies hook frames to the tmux server of its machine, runs the machine's holders, sessions, steps and work, and takes that work from the controller. On the controller's machine it runs in the controller form (`--session-socket`), which dials the controller's `sessions.sock` directly, with no relay and no secret file. Every other machine runs the remote form, which reaches the controller through its relay: the node's own `sessions.sock` forwards each call there ([`hostrelay.Forward`](../internal/hostrelay/forward.go)). A call made while the controller cannot be dialed, as while `orreryd` restarts, waits in the forwarder until the controller is back or its caller goes.
-- `orreryd` ([`cmd/orreryd`](../cmd/orreryd/main.go)) is the controller. It binds only `sessions.sock`, keeps a PostgreSQL store, routes notices to the desk and the phone, and sends each host its work through that host's inbox. With `--sessions` it also runs headless Claude Code sessions and steps, each on the host it names. It drives no holder and no host work on its own machine, and no tmux there except to read and decline the questions of the controller's own panes. The contract's [orreryd](contract.md#orreryd) section names that exception.
+- `orreryd` ([`cmd/orreryd`](../cmd/orreryd/main.go)) is the controller. It binds only `sessions.sock`, keeps a PostgreSQL store, routes notices to the desk and the phone, and sends each host its work through that host's inbox. With `--sessions` it also runs headless Claude Code sessions and steps, each on the host it names. It drives no holder and no host work on its own machine, and no tmux there except to read and decline the questions of the controller's own panes. The reference's [orreryd](contract.md#orreryd) section names that exception.
 
 ## Components
 
@@ -81,7 +81,7 @@ Commands that read or change tmux go through [`tmuxctl.Client`](../internal/tmux
 
 The [`orreryd` serve path](../cmd/orreryd/main.go) opens the push store and the notice log, and serves `sessions.sock`, which is the only unix socket it binds. It binds no daemon socket and no `notices.sock`: each machine's `orrery node` binds those, and the controller's node binds them on the controller's machine, beside `sessions.sock`, and dials it directly. Once the store is open and migrated, `orreryd` renames each row stored under the machine's host name to the controller's one name, and names each row that reads no host, before anything reads them. It then attaches the store to the notices and the router. With `--sessions` it then starts the session services on `sessions.sock`, which listens only after the store is open. Shutdown runs the same steps in reverse, and the desk hub closes last, after the notices that post to it.
 
-The store is a dedicated PostgreSQL 18 database on a private local Unix socket ([`store.Open`](../internal/store/store.go)). The contract's [Store](contract.md#store) section gives its location file and roles. [`store.ErrTooNew`](../internal/store/store.go) refuses a database whose schema the binary does not accept. The store has three kinds of reader and writer:
+The store is a dedicated PostgreSQL 18 database on a private local Unix socket ([`store.Open`](../internal/store/store.go)). The reference's [Store](contract.md#store) section gives its location file and roles. [`store.ErrTooNew`](../internal/store/store.go) refuses a database whose schema the binary does not accept. The store has three kinds of reader and writer:
 
 - The hosts' reports. Each host's pane rows come from its reports, the controller's own node's included: [`store.Store.SyncServer`](../internal/store/sync.go) syncs one host's panes on one tmux server in one transaction and deletes the rows of panes that are gone. It does not prune. No pane row is read from tmux by `orreryd`. Once its start has succeeded, `orreryd`'s tidy runs [`store.Store.Prune`](../internal/store/sync.go) every ten seconds, which prunes events older than 14 days, always keeping the newest, and the settled inbox rows and stale engine sessions past the same cutoff, in batches.
 - The engine writer. [`enginehost.Writer`](../internal/enginehost/writer.go) is the one goroutine that stores headless session ops. It stores every queued op each tick, in one call, so sessions never hold the store's locks.
@@ -290,7 +290,7 @@ Paths follow the XDG base directories, with the fallbacks that [`store.Path`](..
 
 ## Design decisions
 
-Each row gives a decision, its reason, and the code that carries it. A reason is one that the package comments or the contract state, or the direct effect of the rule.
+Each row gives a decision, its reason, and the code that carries it. A reason is one that the package comments or the reference state, or the direct effect of the rule.
 
 | Decision | Reason | Code |
 |---|---|---|

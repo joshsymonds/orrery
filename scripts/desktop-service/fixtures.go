@@ -207,7 +207,7 @@ func (r row) pane() *v1.Pane {
 		ClaudeSession: r.ID,
 	}
 }
-func (f *fixture) archive(msg *v1.EpicsArchiveRequest) error {
+func (f *fixture) archive(msg *v1.ArchiveRequest) error {
 	f.Lock()
 	defer f.Unlock()
 	for i := range f.rows {
@@ -284,8 +284,8 @@ func (f *fixture) reply(rows []row, next connect.UnaryFunc) connect.UnaryFunc {
 					},
 				},
 			), nil
-		case *v1.EpicsArchiveRequest:
-			return connect.NewResponse(&v1.EpicsArchiveResponse{}), f.archive(msg)
+		case *v1.ArchiveRequest:
+			return connect.NewResponse(&v1.ArchiveResponse{}), f.archive(msg)
 		case *v1.RenameRequest:
 			f.Lock()
 			defer f.Unlock()

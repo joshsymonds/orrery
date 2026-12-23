@@ -369,4 +369,4 @@ Cutover leaves every context's account unset when it imports routes, so each for
 
 ## Out of scope
 
-This document is the spec only. It leaves to the later changes the gateway's request handling, the accounts, groups, pins and routes screens, the account band and the head's meters, the limits probe's sampling, the inbox band and the cutover import. It does not define the usage view, which usage.md's reads serve. Token encryption is deferred, and this spec changes no patchbay code.
+This document does not define the usage view, which usage.md's reads serve. Token encryption is deferred.
