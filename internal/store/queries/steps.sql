@@ -58,9 +58,6 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, '[]', '', '', ''
 -- name: GetStep :one
 SELECT * FROM step_details WHERE id = $1;
 
--- name: ListSteps :many
-SELECT * FROM step_details ORDER BY started, id;
-
 -- name: ListOpenSteps :many
 SELECT * FROM step_details WHERE end_value = '' ORDER BY id;
 
@@ -72,9 +69,6 @@ WHERE steps.end_value <> '' AND steps.caller <> '' AND steps.caller = $1
       WHERE caller_events.event = 'step:' || steps.id AND caller_events.session = steps.caller
   )
 ORDER BY steps.ended, steps.id;
-
--- name: ListStepListings :many
-SELECT * FROM step_session_listings ORDER BY started, id;
 
 -- name: ListOpenStepListings :many
 SELECT * FROM step_session_listings WHERE end_value = '' ORDER BY started, id;

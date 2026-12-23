@@ -71,15 +71,6 @@ func (row StepRow) Listing() StepListing {
 	}
 }
 
-// StepListings returns the listings of every step, ordered by start time then id.
-func (s *Store) StepListings(ctx context.Context) ([]StepListing, error) {
-	rows, err := sqlcgen.New(s.read).ListStepListings(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("list step listings: %w", err)
-	}
-	return convertInOrder(rows, stepListingOf)
-}
-
 // RunningStepListings returns the listings of the steps that have not ended, held ones among them, ordered by start time
 // then id. It reads the open steps through their partial index, so no ended step's row is read.
 func (s *Store) RunningStepListings(ctx context.Context) ([]StepListing, error) {
