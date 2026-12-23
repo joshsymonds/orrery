@@ -48,6 +48,8 @@ for line in sys.stdin:
                 args = call["argv"]
             effect = subprocess.run(args, input=json.dumps(call.get("input", {})), text=True,
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
+            if call.get("lose"):
+                sys.exit(3)
             reply(dict(code=effect.returncode, output=effect.stdout))
         else:
             sys.exit(4)

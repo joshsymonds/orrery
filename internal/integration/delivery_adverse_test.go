@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/orrery/internal/holdertest"
 )
 
 func (p *deliveryProject) control(t *testing.T, id, action string, value any) {
@@ -157,7 +158,10 @@ func TestDeliveryJ7(t *testing.T) {
 
 func TestDeliveryJ8(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	scope := holdertest.FakeScope(t)
+	p.env = append(p.env, "FAKE_SYSTEMD_RUN_ARGS="+filepath.Join(p.root, "scope"))
+	p.nodeClock = newClockDriver(t)
+	daemon := p.startOrreryd(t, true, "--holder-scope", scope)
 	e := p.direct(t, "")
 	e.act(
 		t,
@@ -174,10 +178,35 @@ func TestDeliveryJ8(t *testing.T) {
 	i := p.next(t, "Implementer", "assignment")
 	p.control(t, "replace", "replaceEngineer", "render")
 	successor := p.next(t, "Engineer", "replacement")
+	for _, peer := range []*deliveryPeer{e, successor, i} {
+		t.Cleanup(func() { clearHolder(t, filepath.Join(filepath.Dir(p.dbPath), "holders", peer.Session)) })
+	}
+	e.run(
+		t,
+		fields{
+			"tool":  "delivery_act",
+			"input": fields{"designId": "list", "operationId": "late", "generation": 1, "note": "late decision"},
+		},
+		false,
+	)
+	e.finish(t, "blocked", "Replaced")
+	p.control(t, "pause", "execution", "EXECUTION_INTENT_PAUSED")
 	rev := i.commit(t, "echo sample >example")
 	i.finish(t, "done", "Example retained")
 	s := p.until(t, func(s *v1.Design) bool { return len(s.Notices) > 0 })
+	if s.Notices[0].DeliveredTo != "" {
+		t.Fatal("notice sent during pause")
+	}
+	killOrreryd(t, daemon)
+	daemon = p.startOrreryd(t, true, "--holder-scope", scope)
+	p.control(t, "resume", "execution", "EXECUTION_INTENT_ACTIVE")
 	successor.notice(t, "patch")
+	successor.act(t, "seen", "acknowledge", s.Notices[0].Id)
+	s = p.inspect(t, 0).Design
+	if len(s.Notices) != 1 || !s.Notices[0].Acknowledged || s.Notices[0].DeliveredTo != successor.Session {
+		t.Fatal(s)
+	}
+	successor.finish(t, "blocked", "Need device")
 	if s.Changes[0].Engineer != successor.Session || s.Notices[0].Recipient != successor.Session ||
 		s.Assignments[0].Revision != rev {
 		t.Fatal(s)
@@ -210,12 +239,23 @@ func TestDeliveryJ11(t *testing.T) {
 	p.repair(t)
 	p.accept(t)
 	sh := p.next(t, "Shipper", "accepted")
-	sh.act(t, "first", "publish", p.target)
+	sh.send(
+		t,
+		fields{
+			"tool":  "delivery_act",
+			"lose":  true,
+			"input": fields{"generation": 1, "operationId": "first", "designId": "list", "publish": p.target},
+		},
+	)
+	var reply fields
+	if err := sh.in.Decode(&reply); err == nil {
+		t.Fatalf("lost publication reply delivered %v", reply)
+	}
 	first, err := os.Stat(p.target)
 	if err != nil || p.inspect(t, 0).Design.Releases[0].Released {
 		t.Fatalf("partial effect: %v", err)
 	}
-	sh.send(t, fields{"die": true})
+
 	p.until(t, func(s *v1.Design) bool {
 		for _, i := range s.Invocations {
 			if i.Id == sh.Session {
@@ -252,9 +292,70 @@ func TestDeliveryJ12(t *testing.T) {
 	obs := d.act(t, "contrary", "observe", fields{"text": "Owner saw null on phone", "blueprints": []string{"empty"}})
 	finding := d.act(t, "gap", "finding", fields{"text": "Device behavior differs", "observations": []string{obs.Id}})
 	d.act(t, "correct", "correct", fields{"change": "render", "finding": finding.Id})
-	p.next(t, "Engineer", "correction")
+	d.finish(t, "done", "Referred device discrepancy")
+	e := p.next(t, "Engineer", "correction")
 	if p.inspect(t, 0).Design.Delivered != nil {
 		t.Fatal("unresolved device gap closed")
+	}
+	e.commit(t, `sed -i 's/1-/1:-/' list`)
+	proof := e.example(t, "device-fix", []string{"./list", ""}, 0, "[]")
+	e.act(
+		t,
+		"fixed-device",
+		"resolve",
+		fields{
+			"finding":      finding.Id,
+			"explanation":  "Explicit empty argument supported",
+			"observations": []string{proof},
+		},
+	)
+	e.act(t, "submit-device", "submit", fields{"id": "device", "changes": []string{"render"}})
+	e.finish(t, "ready", "Exercise empty argument")
+	reviewer := p.next(t, "Reviewer", "candidate")
+	reviewer.example(t, "device-review", []string{"./list", ""}, 0, "[]")
+	reviewer.finish(t, "accepted", "Device replay passed")
+	shipper := p.next(t, "Shipper", "accepted")
+	shipper.act(t, "publish-device", "publish", p.target)
+	shipper.finish(t, "released", "Installed correction")
+	d = p.next(t, "Director", "released")
+	live := d.act(
+		t,
+		"live",
+		"capture",
+		fields{"release": "device", "destination": p.target, "argv": []string{p.target, ""}},
+	)
+	if strings.TrimSpace(live.Observation.Evidence.Text) != "[]" {
+		t.Fatal(live)
+	}
+	d.act(
+		t,
+		"delivered",
+		"fulfill",
+		fields{
+			"releases":     []string{"device"},
+			"observations": []string{live.Id},
+			"explanation":  "Rechecked corrected installation",
+		},
+	)
+	d.finish(t, "done", "Fulfilled")
+	s := p.until(t, func(s *v1.Design) bool {
+		return s.Delivered != nil && s.Invocations[len(s.Invocations)-1].Status == "done"
+	})
+	if len(s.Releases) != 2 || len(s.Changes) != 1 {
+		t.Fatal(s)
+	}
+	code, _ := p.request(
+		t,
+		"Control",
+		fields{
+			"designId":    "list",
+			"generation":  1,
+			"operationId": "regression",
+			"signal":      fields{"event": "phone", "detail": "new regression"},
+		},
+	)
+	if code == 200 || len(p.inspect(t, 0).Design.Invocations) != len(s.Invocations) {
+		t.Fatal("regression reopened closed mandate")
 	}
 	wantExit(t, daemon.stop(t), 0)
 }

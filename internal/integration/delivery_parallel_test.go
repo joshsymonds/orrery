@@ -134,7 +134,7 @@ func TestDeliveryJ2(t *testing.T) {
 	if _, err := os.Stat(p.target); !os.IsNotExist(err) {
 		t.Fatal("rejected candidate published")
 	}
-	fix.commit(t, `sed -i 's/cat left wire/cat left/' list`)
+	fix.commit(t, `sed -i 's/cat left wire/echo receipt/' list`)
 	green := fix.example(t, "one", []string{"./list", "reconnect"}, 0, "receipt")
 	fix.act(
 		t,
@@ -148,12 +148,15 @@ func TestDeliveryJ2(t *testing.T) {
 	r.example(t, "challenge", []string{"./list", "reconnect"}, 0, "receipt")
 	r.finish(t, "accepted", "Replay now yields one")
 	director := p.ship(t)
-	director.act(
+	live := director.act(
 		t,
 		"live",
 		"capture",
-		fields{"release": "fixed", "destination": p.target, "argv": []string{p.target, "3"}},
+		fields{"release": "fixed", "destination": p.target, "argv": []string{p.target, "reconnect"}},
 	)
+	if strings.TrimSpace(live.Observation.Evidence.Text) != "receipt" {
+		t.Fatal(live)
+	}
 	s = p.fulfill(t, director)
 	if len(s.Changes) != 2 || len(s.Assignments) != 2 || len(s.Candidates) != 2 || len(s.Reviews) != 2 ||
 		len(s.Findings) != 1 ||
