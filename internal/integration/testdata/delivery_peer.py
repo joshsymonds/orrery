@@ -41,6 +41,7 @@ for line in sys.stdin:
                 for follow in sys.stdin:
                     event = json.loads(follow)
                     if event["type"] == "user":
+                        count("turns")
                         answered.append(event["uuid"])
                         reply(dict(code=0, output=follow))
                         break

@@ -313,7 +313,11 @@ func (c *Controller) runCheck(ctx context.Context, before *state, k *v1.Candidat
 		}
 		s.offer(actual)
 	}
-	return c.save(ctx, s)
+	if failure := c.save(ctx, s); failure != nil {
+		return failure
+	}
+	c.cleanup(ctx, a.Repository, dir)
+	return nil
 }
 
 // deliver uses the same prompt identity on recovery. Reading a notice and
@@ -370,17 +374,22 @@ func (c *Controller) recoverInvocation(ctx context.Context, s *state, i *v1.Invo
 	if e != nil {
 		return fmt.Errorf("recover execution: %w", e)
 	}
+	if i.State == queued {
+		i.Workspace = row.Workspace
+		if row.ReadOnly {
+			i.Workspace = row.Worktree
+		}
+	}
 	if row.End != "" {
 		c.end(ctx, s, i, row)
 		if failure := c.save(ctx, s); failure != nil {
 			return failure
 		}
+		if !row.ReadOnly && i.Revision != "" {
+			c.cleanup(ctx, s.agreement().Repository, i.Workspace)
+		}
 	} else if i.State == queued {
 		i.State = running
-		i.Workspace = row.Workspace
-		if row.ReadOnly {
-			i.Workspace = row.Worktree
-		}
 		if failure := c.save(ctx, s); failure != nil {
 			return failure
 		}
@@ -544,5 +553,16 @@ func (c *Controller) recoverLater(ctx context.Context, id string, err error) {
 	select {
 	case c.retryScan <- struct{}{}:
 	default:
+	}
+}
+
+// cleanup is best effort after committing the retained identity. A dirty or
+// unretained checkout is evidence for the next responsible person.
+func (c *Controller) cleanup(ctx context.Context, repo, dir string) {
+	if filepath.Dir(dir) != c.root {
+		return
+	}
+	if err := workspace.Remove(ctx, repo, dir); err != nil && ctx.Err() == nil {
+		c.log.InfoContext(ctx, "kept delivery worktree", "directory", dir, "reason", err)
 	}
 }

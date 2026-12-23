@@ -126,7 +126,7 @@ func (d *deliveryPeer) run(t *testing.T, packet fields, pass bool) string {
 
 func (d *deliveryPeer) act(t *testing.T, id, action string, value any) *v1.ActResponse {
 	t.Helper()
-	input := fields{"designId": "list", "operationId": id, "generation": fmt.Sprint(d.generation), action: value}
+	input := fields{"designId": "list", "operationId": id, "generation": d.generation, action: value}
 	raw := d.run(t, fields{"tool": "delivery_act", "input": input}, true)
 	r := new(v1.ActResponse)
 	if err := protojson.Unmarshal([]byte(raw), r); err != nil {

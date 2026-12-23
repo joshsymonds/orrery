@@ -301,7 +301,11 @@ func (c *Controller) view(
 		}
 		out.Diff, err = workspace.Diff(ctx, s.agreement().Repository, k.Submission.Base, k.Revision)
 	} else {
-		out.Design, err = knowledge.View(knowledge.WithConditions(s.Design), i, r.Part, r.Id)
+		record := s.Design
+		if r.Part == "" || r.Part == "index" || r.Part == "work" {
+			record = knowledge.WithConditions(record)
+		}
+		out.Design, err = knowledge.View(record, i, r.Part, r.Id)
 	}
 	if err != nil {
 		return nil, invalid(err.Error())

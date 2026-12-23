@@ -201,6 +201,8 @@ message HistoryEntry {
   Subject subject = 6;
   string detail = 7;
   int64 version = 8;
+  Commission commission = 9;
+  Assessment assessment = 10;
 }
 
 message Change {

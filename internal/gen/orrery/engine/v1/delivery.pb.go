@@ -1962,6 +1962,8 @@ type HistoryEntry struct {
 	Subject       *Subject               `protobuf:"bytes,6,opt,name=subject,proto3" json:"subject,omitempty"`
 	Detail        string                 `protobuf:"bytes,7,opt,name=detail,proto3" json:"detail,omitempty"`
 	Version       int64                  `protobuf:"varint,8,opt,name=version,proto3" json:"version,omitempty"`
+	Commission    *Commission            `protobuf:"bytes,9,opt,name=commission,proto3" json:"commission,omitempty"`
+	Assessment    *Assessment            `protobuf:"bytes,10,opt,name=assessment,proto3" json:"assessment,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2050,6 +2052,20 @@ func (x *HistoryEntry) GetVersion() int64 {
 		return x.Version
 	}
 	return 0
+}
+
+func (x *HistoryEntry) GetCommission() *Commission {
+	if x != nil {
+		return x.Commission
+	}
+	return nil
+}
+
+func (x *HistoryEntry) GetAssessment() *Assessment {
+	if x != nil {
+		return x.Assessment
+	}
+	return nil
 }
 
 type Change struct {
@@ -3641,7 +3657,7 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\x06design\x18\x01 \x01(\v2\x18.orrery.engine.v1.DesignR\x06design\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\x03R\aversion\x12\x12\n" +
 	"\x04diff\x18\x03 \x01(\tR\x04diff\x12\x18\n" +
-	"\adesigns\x18\x04 \x03(\tR\adesigns\"\x85\x02\n" +
+	"\adesigns\x18\x04 \x03(\tR\adesigns\"\x81\x03\n" +
 	"\fHistoryEntry\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x14\n" +
 	"\x05actor\x18\x02 \x01(\tR\x05actor\x12\x1e\n" +
@@ -3653,7 +3669,14 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\x05cause\x18\x05 \x01(\tR\x05cause\x123\n" +
 	"\asubject\x18\x06 \x01(\v2\x19.orrery.engine.v1.SubjectR\asubject\x12\x16\n" +
 	"\x06detail\x18\a \x01(\tR\x06detail\x12\x18\n" +
-	"\aversion\x18\b \x01(\x03R\aversion\"\xc0\x02\n" +
+	"\aversion\x18\b \x01(\x03R\aversion\x12<\n" +
+	"\n" +
+	"commission\x18\t \x01(\v2\x1c.orrery.engine.v1.CommissionR\n" +
+	"commission\x12<\n" +
+	"\n" +
+	"assessment\x18\n" +
+	" \x01(\v2\x1c.orrery.engine.v1.AssessmentR\n" +
+	"assessment\"\xc0\x02\n" +
 	"\x06Change\x12<\n" +
 	"\n" +
 	"commission\x18\x01 \x01(\v2\x1c.orrery.engine.v1.CommissionR\n" +
@@ -3942,51 +3965,53 @@ var file_orrery_engine_v1_delivery_proto_depIdxs = []int32{
 	30, // 20: orrery.engine.v1.ActResponse.effect:type_name -> orrery.engine.v1.Effect
 	37, // 21: orrery.engine.v1.InspectResponse.design:type_name -> orrery.engine.v1.Design
 	13, // 22: orrery.engine.v1.HistoryEntry.subject:type_name -> orrery.engine.v1.Subject
-	10, // 23: orrery.engine.v1.Change.commission:type_name -> orrery.engine.v1.Commission
-	26, // 24: orrery.engine.v1.Change.conditions:type_name -> orrery.engine.v1.Condition
-	13, // 25: orrery.engine.v1.Condition.subject:type_name -> orrery.engine.v1.Subject
-	11, // 26: orrery.engine.v1.Assignment.brief:type_name -> orrery.engine.v1.Delegate
-	2,  // 27: orrery.engine.v1.Assignment.outcome:type_name -> orrery.engine.v1.AssignmentOutcome
-	12, // 28: orrery.engine.v1.Candidate.submission:type_name -> orrery.engine.v1.Submission
-	41, // 29: orrery.engine.v1.Candidate.constituents:type_name -> orrery.engine.v1.Candidate.ConstituentsEntry
-	3,  // 30: orrery.engine.v1.Review.conclusion:type_name -> orrery.engine.v1.Conclusion
-	30, // 31: orrery.engine.v1.Release.attempts:type_name -> orrery.engine.v1.Effect
-	14, // 32: orrery.engine.v1.Observation.evidence:type_name -> orrery.engine.v1.Evidence
-	14, // 33: orrery.engine.v1.Finding.evidence:type_name -> orrery.engine.v1.Evidence
-	15, // 34: orrery.engine.v1.Finding.dispositions:type_name -> orrery.engine.v1.Disposition
-	13, // 35: orrery.engine.v1.Invocation.subject:type_name -> orrery.engine.v1.Subject
-	7,  // 36: orrery.engine.v1.Dependency.reason:type_name -> orrery.engine.v1.Signal
-	5,  // 37: orrery.engine.v1.Design.agreements:type_name -> orrery.engine.v1.AgreeRequest
-	0,  // 38: orrery.engine.v1.Design.execution:type_name -> orrery.engine.v1.ExecutionIntent
-	25, // 39: orrery.engine.v1.Design.changes:type_name -> orrery.engine.v1.Change
-	27, // 40: orrery.engine.v1.Design.assignments:type_name -> orrery.engine.v1.Assignment
-	28, // 41: orrery.engine.v1.Design.candidates:type_name -> orrery.engine.v1.Candidate
-	29, // 42: orrery.engine.v1.Design.reviews:type_name -> orrery.engine.v1.Review
-	31, // 43: orrery.engine.v1.Design.releases:type_name -> orrery.engine.v1.Release
-	32, // 44: orrery.engine.v1.Design.observations:type_name -> orrery.engine.v1.Observation
-	33, // 45: orrery.engine.v1.Design.findings:type_name -> orrery.engine.v1.Finding
-	34, // 46: orrery.engine.v1.Design.invocations:type_name -> orrery.engine.v1.Invocation
-	24, // 47: orrery.engine.v1.Design.history:type_name -> orrery.engine.v1.HistoryEntry
-	35, // 48: orrery.engine.v1.Design.waits:type_name -> orrery.engine.v1.Dependency
-	7,  // 49: orrery.engine.v1.Design.signals:type_name -> orrery.engine.v1.Signal
-	36, // 50: orrery.engine.v1.Design.notices:type_name -> orrery.engine.v1.Notice
-	16, // 51: orrery.engine.v1.Design.delivered:type_name -> orrery.engine.v1.Fulfillment
-	37, // 52: orrery.engine.v1.DeliveryRecord.design:type_name -> orrery.engine.v1.Design
-	42, // 53: orrery.engine.v1.DeliveryRecord.operations:type_name -> orrery.engine.v1.DeliveryRecord.OperationsEntry
-	39, // 54: orrery.engine.v1.DeliveryRecord.OperationsEntry.value:type_name -> orrery.engine.v1.OperationReceipt
-	5,  // 55: orrery.engine.v1.Delivery.Agree:input_type -> orrery.engine.v1.AgreeRequest
-	8,  // 56: orrery.engine.v1.Delivery.Control:input_type -> orrery.engine.v1.ControlRequest
-	20, // 57: orrery.engine.v1.Delivery.Act:input_type -> orrery.engine.v1.ActRequest
-	22, // 58: orrery.engine.v1.Delivery.Inspect:input_type -> orrery.engine.v1.InspectRequest
-	6,  // 59: orrery.engine.v1.Delivery.Agree:output_type -> orrery.engine.v1.AgreeResponse
-	9,  // 60: orrery.engine.v1.Delivery.Control:output_type -> orrery.engine.v1.ControlResponse
-	21, // 61: orrery.engine.v1.Delivery.Act:output_type -> orrery.engine.v1.ActResponse
-	23, // 62: orrery.engine.v1.Delivery.Inspect:output_type -> orrery.engine.v1.InspectResponse
-	59, // [59:63] is the sub-list for method output_type
-	55, // [55:59] is the sub-list for method input_type
-	55, // [55:55] is the sub-list for extension type_name
-	55, // [55:55] is the sub-list for extension extendee
-	0,  // [0:55] is the sub-list for field type_name
+	10, // 23: orrery.engine.v1.HistoryEntry.commission:type_name -> orrery.engine.v1.Commission
+	19, // 24: orrery.engine.v1.HistoryEntry.assessment:type_name -> orrery.engine.v1.Assessment
+	10, // 25: orrery.engine.v1.Change.commission:type_name -> orrery.engine.v1.Commission
+	26, // 26: orrery.engine.v1.Change.conditions:type_name -> orrery.engine.v1.Condition
+	13, // 27: orrery.engine.v1.Condition.subject:type_name -> orrery.engine.v1.Subject
+	11, // 28: orrery.engine.v1.Assignment.brief:type_name -> orrery.engine.v1.Delegate
+	2,  // 29: orrery.engine.v1.Assignment.outcome:type_name -> orrery.engine.v1.AssignmentOutcome
+	12, // 30: orrery.engine.v1.Candidate.submission:type_name -> orrery.engine.v1.Submission
+	41, // 31: orrery.engine.v1.Candidate.constituents:type_name -> orrery.engine.v1.Candidate.ConstituentsEntry
+	3,  // 32: orrery.engine.v1.Review.conclusion:type_name -> orrery.engine.v1.Conclusion
+	30, // 33: orrery.engine.v1.Release.attempts:type_name -> orrery.engine.v1.Effect
+	14, // 34: orrery.engine.v1.Observation.evidence:type_name -> orrery.engine.v1.Evidence
+	14, // 35: orrery.engine.v1.Finding.evidence:type_name -> orrery.engine.v1.Evidence
+	15, // 36: orrery.engine.v1.Finding.dispositions:type_name -> orrery.engine.v1.Disposition
+	13, // 37: orrery.engine.v1.Invocation.subject:type_name -> orrery.engine.v1.Subject
+	7,  // 38: orrery.engine.v1.Dependency.reason:type_name -> orrery.engine.v1.Signal
+	5,  // 39: orrery.engine.v1.Design.agreements:type_name -> orrery.engine.v1.AgreeRequest
+	0,  // 40: orrery.engine.v1.Design.execution:type_name -> orrery.engine.v1.ExecutionIntent
+	25, // 41: orrery.engine.v1.Design.changes:type_name -> orrery.engine.v1.Change
+	27, // 42: orrery.engine.v1.Design.assignments:type_name -> orrery.engine.v1.Assignment
+	28, // 43: orrery.engine.v1.Design.candidates:type_name -> orrery.engine.v1.Candidate
+	29, // 44: orrery.engine.v1.Design.reviews:type_name -> orrery.engine.v1.Review
+	31, // 45: orrery.engine.v1.Design.releases:type_name -> orrery.engine.v1.Release
+	32, // 46: orrery.engine.v1.Design.observations:type_name -> orrery.engine.v1.Observation
+	33, // 47: orrery.engine.v1.Design.findings:type_name -> orrery.engine.v1.Finding
+	34, // 48: orrery.engine.v1.Design.invocations:type_name -> orrery.engine.v1.Invocation
+	24, // 49: orrery.engine.v1.Design.history:type_name -> orrery.engine.v1.HistoryEntry
+	35, // 50: orrery.engine.v1.Design.waits:type_name -> orrery.engine.v1.Dependency
+	7,  // 51: orrery.engine.v1.Design.signals:type_name -> orrery.engine.v1.Signal
+	36, // 52: orrery.engine.v1.Design.notices:type_name -> orrery.engine.v1.Notice
+	16, // 53: orrery.engine.v1.Design.delivered:type_name -> orrery.engine.v1.Fulfillment
+	37, // 54: orrery.engine.v1.DeliveryRecord.design:type_name -> orrery.engine.v1.Design
+	42, // 55: orrery.engine.v1.DeliveryRecord.operations:type_name -> orrery.engine.v1.DeliveryRecord.OperationsEntry
+	39, // 56: orrery.engine.v1.DeliveryRecord.OperationsEntry.value:type_name -> orrery.engine.v1.OperationReceipt
+	5,  // 57: orrery.engine.v1.Delivery.Agree:input_type -> orrery.engine.v1.AgreeRequest
+	8,  // 58: orrery.engine.v1.Delivery.Control:input_type -> orrery.engine.v1.ControlRequest
+	20, // 59: orrery.engine.v1.Delivery.Act:input_type -> orrery.engine.v1.ActRequest
+	22, // 60: orrery.engine.v1.Delivery.Inspect:input_type -> orrery.engine.v1.InspectRequest
+	6,  // 61: orrery.engine.v1.Delivery.Agree:output_type -> orrery.engine.v1.AgreeResponse
+	9,  // 62: orrery.engine.v1.Delivery.Control:output_type -> orrery.engine.v1.ControlResponse
+	21, // 63: orrery.engine.v1.Delivery.Act:output_type -> orrery.engine.v1.ActResponse
+	23, // 64: orrery.engine.v1.Delivery.Inspect:output_type -> orrery.engine.v1.InspectResponse
+	61, // [61:65] is the sub-list for method output_type
+	57, // [57:61] is the sub-list for method input_type
+	57, // [57:57] is the sub-list for extension type_name
+	57, // [57:57] is the sub-list for extension extendee
+	0,  // [0:57] is the sub-list for field type_name
 }
 
 func init() { file_orrery_engine_v1_delivery_proto_init() }

@@ -62,7 +62,7 @@ func (c *Controller) Act(
 			return err
 		}
 		out.Version = s.version + 1
-		c.history(s, actor, m.OperationId, actionName(m), decisionDetail(m), i.Subject)
+		c.decisionHistory(s, i, m)
 		return nil
 	})
 	if err != nil {
@@ -259,10 +259,11 @@ func (c *Controller) observe(
 			return denied("select the agreed base for comparison")
 		}
 		rev, origin = a.Revision, "retrospective"
-		dir = filepath.Join(c.root, "comparison-"+i.Id)
+		dir = filepath.Join(c.root, "comparison-"+i.Id+"-"+m.OperationId)
 		if err := workspace.Checkout(ctx, s.agreement().Repository, dir, rev); err != nil {
 			return invalid(err.Error())
 		}
+		defer c.cleanup(ctx, s.agreement().Repository, dir)
 	case i.Role == engineer || i.Role == implementer:
 		var err error
 		rev, dirty, err = workspace.Head(ctx, dir)
@@ -384,4 +385,19 @@ func (c *Controller) runCapture(
 	}
 	*s = *current
 	return result, nil
+}
+
+func (c *Controller) decisionHistory(s *state, i *v1.Invocation, m *v1.ActRequest) {
+	c.history(s, i.Id, m.OperationId, actionName(m), decisionDetail(m), i.Subject)
+	h := s.History[len(s.History)-1]
+	h.Generation = i.Generation
+	switch a := m.Action.(type) {
+	case *v1.ActRequest_Commission:
+		h.Subject = subject(changeKind, a.Commission.Id)
+		h.Commission = a.Commission
+	case *v1.ActRequest_Assess:
+		id := a.Assess.Assignment
+		h.Subject = subject(assignmentKind, id)
+		h.Assessment = &v1.Assessment{Assignment: id, Explanation: s.assignment(id).Disposition}
+	}
 }
