@@ -1,0 +1,60 @@
+syntax = "proto3";
+
+package orrery.v1;
+
+// Steps carries the owner's calls on one step. It has no call that starts a step.
+service Steps {
+  // Hold interrupts the step's running turn and holds the step until a nudge or a stop.
+  rpc Hold(StepsHoldRequest) returns (StepsHoldResponse);
+
+  // Nudge sends the owner's text to the step.
+  rpc Nudge(StepsNudgeRequest) returns (StepsNudgeResponse);
+
+  // Stop ends the step's loop.
+  rpc Stop(StepsStopRequest) returns (StepsStopResponse);
+
+  // Result returns the step's full result, as its latest return carried it.
+  rpc Result(StepsResultRequest) returns (StepsResultResponse);
+}
+
+// StepsHoldRequest names the step to hold.
+message StepsHoldRequest {
+  // The step's id.
+  string id = 1;
+}
+
+// StepsHoldResponse confirms a held step.
+message StepsHoldResponse {}
+
+// StepsNudgeRequest names the step to nudge and the text to send it.
+message StepsNudgeRequest {
+  // The step's id.
+  string id = 1;
+
+  // The owner's text for the step.
+  string text = 2;
+}
+
+// StepsNudgeResponse confirms a nudge that landed.
+message StepsNudgeResponse {}
+
+// StepsStopRequest names the step to stop.
+message StepsStopRequest {
+  // The step's id.
+  string id = 1;
+}
+
+// StepsStopResponse confirms a stopped step.
+message StepsStopResponse {}
+
+// StepsResultRequest names the step whose result to read.
+message StepsResultRequest {
+  // The step's id.
+  string id = 1;
+}
+
+// StepsResultResponse carries the step's full result.
+message StepsResultResponse {
+  // The step's latest result, as its return carried it. Empty when the step has none.
+  string result = 1;
+}

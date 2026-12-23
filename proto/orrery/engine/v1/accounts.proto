@@ -5,7 +5,7 @@ package orrery.engine.v1;
 import "orrery/v1/accounts.proto";
 
 // Accounts keeps the LLM accounts, their groups, the pins, the default account, the limit answers and the route registry
-// in orreryd, which stores them. orreryd serves it on the session socket, beside Contracts.
+// in orreryd, which stores them. orreryd serves it on the session socket.
 service Accounts {
   // AddAccount stores a new account from the name, provider, plan and token given, or from the seat given for a billed
   // account, and returns it.

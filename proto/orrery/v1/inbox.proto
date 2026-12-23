@@ -2,9 +2,6 @@ syntax = "proto3";
 
 package orrery.v1;
 
-import "orrery/v1/contracts.proto";
-import "orrery/v1/designs.proto";
-import "orrery/v1/epics.proto";
 import "orrery/v1/orrery.proto";
 
 // Devices registers the devices that sign in to the client inbox: the web pages and the Android app. A Connect request
@@ -99,10 +96,13 @@ message Device {
 
 // Alert is an alert in the client inbox, made from a notice.
 message Alert {
+  reserved 6, 7, 11;
+  reserved "block", "message", "need_key";
+
   // The alert's id.
   string id = 1;
 
-  // The pane, session, epic or design the alert is keyed by, as a notice is keyed.
+  // The pane, session, alert or account the alert is keyed by, as a notice is keyed.
   string key = 2;
 
   // The state the alert's notice reports, such as waiting, done or limited.
@@ -114,12 +114,6 @@ message Alert {
   // The alert's body.
   string body = 5;
 
-  // The block of the epic's page the alert opens on, as the notice names it, or empty for the epic view.
-  string block = 6;
-
-  // The seq of the event in the notice's conversation that asks, as notice_history.message holds it, or 0 when none.
-  int64 message = 7;
-
   // The unix seconds the alert was raised.
   int64 time = 8;
 
@@ -128,9 +122,6 @@ message Alert {
 
   // The unix seconds the owner first saw the alert, or 0 when the owner has not seen it.
   int64 seen = 10;
-
-  // The key of the need the alert was raised for, or empty when the alert was not raised for a need.
-  string need_key = 11;
 }
 
 // AlertCleared records that an alert is no longer open.
@@ -159,6 +150,9 @@ message AlertAck {
 
 // ClientMessage is a message a device sends to orrery, as one of the requests the orrery.v1 calls take.
 message ClientMessage {
+  reserved 8, 9, 10, 11;
+  reserved "epic_answer", "design_answer", "design_say", "contract_answer";
+
   // The message's id, minted by the device.
   string id = 1;
 
@@ -181,18 +175,6 @@ message ClientMessage {
 
     // Keys sent to a pane, as the Panes service's SendKeys takes it.
     SendKeysRequest send_keys = 7;
-
-    // An epic answer, as the Epics service's Answer takes it.
-    EpicsAnswerRequest epic_answer = 8;
-
-    // A design answer, as the Designs service's Answer takes it.
-    DesignsAnswerRequest design_answer = 9;
-
-    // A design say, as the Designs service's Say takes it.
-    DesignsSayRequest design_say = 10;
-
-    // A contract answer, as the Contracts service's Answer takes it.
-    ContractsAnswerRequest contract_answer = 11;
   }
 }
 

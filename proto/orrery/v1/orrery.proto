@@ -2,8 +2,6 @@ syntax = "proto3";
 
 package orrery.v1;
 
-import "orrery/v1/designs.proto";
-
 // Sessions reads the Claude Code sessions that orrery tracks.
 service Sessions {
   // List returns every tracked session.
@@ -11,8 +9,7 @@ service Sessions {
 
   // ListHeadless returns the headless sessions of the last 14 days, each row's text derived when it is read. Every
   // listed row is a conversation: a session of kind engine, whether the owner, a client or Talk started it. A row is
-  // never a step's session (the planner's, the evidence judge's, a reviewer's, an implementer's or the release
-  // integrator's).
+  // never a step's session.
   rpc ListHeadless(ListHeadlessRequest) returns (ListHeadlessResponse);
 
   // WatchConversation streams the conversation of one headless session in the deltas Panes.WatchConversation sends:
@@ -77,6 +74,12 @@ service Control {
 
   // Rename sets a headless session's title to the owner's words, which no model write replaces.
   rpc Rename(RenameRequest) returns (RenameResponse);
+
+  // Archive marks one list row archived.
+  rpc Archive(ArchiveRequest) returns (ArchiveResponse);
+
+  // Unarchive clears the archive mark of one list row.
+  rpc Unarchive(UnarchiveRequest) returns (UnarchiveResponse);
 }
 
 // ListRequest asks for every tracked session. It has no fields.
@@ -136,8 +139,7 @@ message Session {
   bool archived = 14;
 
   // true once the conversation's turn is judged closed by a closure verdict for its current change time, or (headless)
-  // it stopped. It is false while the conversation steers a live epic or a proposed contract, and false while the owner
-  // has unarchived it since its last change.
+  // it stopped. It is false while the owner has unarchived it since its last change.
   bool ended = 15;
 
   // The unix seconds the conversation ended (its change time), or 0 when it has not ended.
@@ -166,9 +168,11 @@ message ListHeadlessResponse {
 
 // HeadlessSession is one headless session as the phone lists it: a row of kind engine with an event in the last 14
 // days, its label and summary derived when it is read. Every listed row is a conversation: a session of kind engine,
-// whether the owner, a client or Talk started it. A row is never a step's session (the planner's, the evidence
-// judge's, a reviewer's, an implementer's or the release integrator's).
+// whether the owner, a client or Talk started it. A row is never a step's session.
 message HeadlessSession {
+  reserved 16, 20, 21, 22, 23, 24, 25, 26;
+  reserved "designs", "code", "colour", "symbol", "place_column", "place_row", "description", "title_by_owner";
+
   // The session's id, 32 lowercase hex digits.
   string id = 1;
 
@@ -211,8 +215,7 @@ message HeadlessSession {
   bool put_off = 12;
 
   // true once the conversation's turn is judged closed by a closure verdict for its current change time, or (headless)
-  // it stopped. It is false while the conversation steers a live epic or a proposed contract, and false while the owner
-  // has unarchived it since its last change.
+  // it stopped. It is false while the owner has unarchived it since its last change.
   bool ended = 13;
 
   // The unix seconds the conversation ended (its change time), or 0 when it has not ended.
@@ -220,9 +223,6 @@ message HeadlessSession {
 
   // The orrery name of the host the session runs on.
   string host = 15;
-
-  // The designs this conversation works, each with its contracts.
-  repeated Design designs = 16;
 
   // The unix seconds the session was created.
   int64 started = 17;
@@ -232,30 +232,6 @@ message HeadlessSession {
 
   // The row's context figure, read from its transcript; unset when none was read.
   ConversationContext context_figure = 19;
-
-  // The conversation's code: the handle beside its name that the drawings give it, such as mars. Empty when it has none.
-  string code = 20;
-
-  // The hue the owner chose for the conversation: an index from 0 to 7 into the eight hues of the drawings. Unset when
-  // the owner chose none, and the code's own hue shows.
-  optional uint32 colour = 21;
-
-  // The conversation's sigil: its parts, each with a place and a size, as the drawings compose one, such as
-  // flask@24,24,44. Empty when it has none.
-  string symbol = 22;
-
-  // The column of the conversation's place in its project's field, counted from the centre. Unset when it has no place.
-  optional sint32 place_column = 23;
-
-  // The row of the conversation's place in its project's field, counted from the centre. Unset when it has no place.
-  optional sint32 place_row = 24;
-
-  // The conversation's description: what it is for and where it stands, in a sentence or two. Empty when none is
-  // written.
-  string description = 25;
-
-  // True while the owner wrote the session's title. Field.HandBackTitle clears it, so the title is written again.
-  bool title_by_owner = 26;
 
   // The reason the session could not start, such as its host not answering. Empty when it started or has not failed to
   // start.
@@ -542,13 +518,16 @@ message SessionRemoved {}
 
 // StartRequest asks for a new headless session.
 message StartRequest {
+  reserved 6, 8, 9, 10, 11, 12;
+  reserved "about", "description", "code", "colour", "place_column", "place_row";
+
   // The directory the session runs in: an existing absolute directory under serve's home directory, after symlinks resolve.
   string dir = 1;
 
   // The first prompt.
   string prompt = 2;
 
-  // The model to run. Empty takes the matching Director role's model or the selected harness default.
+  // The model to run. Empty takes the selected harness's default.
   string model = 3;
 
   // A client-chosen session id, 32 lowercase hex digits. A start that names an existing session's id returns it and starts nothing.
@@ -558,29 +537,10 @@ message StartRequest {
   // controller's.
   string host = 5;
 
-  // The id of the design, contract or epic the new conversation is about, or empty for none.
-  string about = 6;
-
   // The new conversation's title. Empty means none.
   string title = 7;
 
-  // The new conversation's description: what it is for, in a sentence or two. Empty means none.
-  string description = 8;
-
-  // The new conversation's code, such as mars. Empty means none.
-  string code = 9;
-
-  // The hue the owner chose for the new conversation: an index from 0 to 7 into the eight hues of the drawings. Unset
-  // means the owner chose none.
-  optional uint32 colour = 10;
-
-  // The column of the new conversation's place in its project's field, counted from the centre. Unset means no place.
-  optional sint32 place_column = 11;
-
-  // The row of the new conversation's place in its project's field, counted from the centre. Unset means no place.
-  optional sint32 place_row = 12;
-
-  // The requested harness (claude or codex). Empty selects the Director role’s harness.
+  // The requested harness (claude or codex). Empty selects the default harness.
   string harness = 13;
 }
 
@@ -592,6 +552,9 @@ message StartResponse {
 
 // SayRequest asks for a prompt to be sent to a headless session.
 message SayRequest {
+  reserved 4;
+  reserved "about";
+
   // The session's id.
   string id = 1;
 
@@ -600,9 +563,6 @@ message SayRequest {
 
   // A client-chosen prompt id. A say whose prompt id the session already recorded sends nothing and succeeds. Empty means none.
   string prompt_id = 3;
-
-  // The id of the design, contract or epic the prompt is about, or empty for none.
-  string about = 4;
 }
 
 // SayResponse is the reply to a Say. It has no fields.
@@ -766,6 +726,30 @@ message RenameRequest {
 
 // RenameResponse acknowledges a rename. It has no fields.
 message RenameResponse {}
+
+// ArchiveRequest names the list row the owner archives.
+message ArchiveRequest {
+  // The row's kind: session or headless.
+  string kind = 1;
+
+  // The row's id, the same text the list gave it.
+  string id = 2;
+}
+
+// ArchiveResponse is the reply to an Archive. It has no fields.
+message ArchiveResponse {}
+
+// UnarchiveRequest names the list row the owner unarchives.
+message UnarchiveRequest {
+  // The row's kind: session or headless.
+  string kind = 1;
+
+  // The row's id, the same text the list gave it.
+  string id = 2;
+}
+
+// UnarchiveResponse is the reply to an Unarchive. It has no fields.
+message UnarchiveResponse {}
 
 // EngineAdded carries the placement of a headless session row that was inserted.
 message EngineAdded {
@@ -997,28 +981,6 @@ message EngineText {
   string text = 5;
 }
 
-// EngineDesign is the payload of an engine_design event: a stage record a design's stage stored, with the ids it
-// touched and who made it.
-message EngineDesign {
-  // The id of the design the record belongs to.
-  string design = 1;
-
-  // What was done.
-  string what = 2;
-
-  // The ids the record touched.
-  repeated string ids = 3;
-
-  // The words the record was stored with.
-  string words = 4;
-
-  // Who made the record and the evidence it rests on.
-  RecordMaker maker = 5;
-
-  // The sessions row id of the session that stored the record.
-  string session = 6;
-}
-
 // Panes reads and steers the tmux panes orrery tracks, one call for each thing the phone does with a pane.
 service Panes {
   // List returns every tracked pane.
@@ -1087,24 +1049,6 @@ service Picker {
 
   // Propose returns ranked host and folder proposals for a prompt over the reachable hosts.
   rpc Propose(ProposeRequest) returns (ProposeResponse);
-}
-
-// Pools shows the pools orreryd runs, holds a member so no grant takes it, and frees a held member. serve forwards each
-// call of the service to orreryd. Pools are kept per host: the pools of two hosts are two pools, each with its own
-// members, even when they share a name and member names.
-service Pools {
-  // Status returns the pools in use, each with its host, its members and waiting requests, and every owner hold.
-  rpc Status(PoolsStatusRequest) returns (PoolsStatusResponse);
-
-  // Hold holds a member of a host by name. A held member is never granted. A hold on a granted member stops its grant,
-  // and a hold on a member of no pool in use is accepted. Hold of a held member succeeds and keeps the first hold's
-  // since. A member name outside [A-Za-z0-9][A-Za-z0-9._-]*, or a host that is neither orreryd's own nor one it serves,
-  // is invalid_argument. With no store to keep holds in, Hold is unavailable.
-  rpc Hold(PoolsHoldRequest) returns (PoolsHoldResponse);
-
-  // Free releases a held member of a host. Free of a member not held on that host is not_found. A member name outside
-  // [A-Za-z0-9][A-Za-z0-9._-]* is invalid_argument. With no store to keep holds in, Free is unavailable.
-  rpc Free(PoolsFreeRequest) returns (PoolsFreeResponse);
 }
 
 // PanesListRequest asks for every tracked pane. It has no fields.
@@ -1243,14 +1187,14 @@ message ConversationRequest {
 
 // ConversationResponse carries the conversation of one pane's Claude transcript.
 message ConversationResponse {
+  reserved 3;
+  reserved "goal";
+
   // The text of the transcript's first prompt, cut to 300 runes, or empty when there is none.
   string origin = 1;
 
   // The newest items of the conversation.
   repeated ConversationItem items = 2;
-
-  // The active goal of the conversation.
-  string goal = 3;
 
   // The messages waiting to be sent to the conversation.
   repeated WaitingMessage waiting = 4;
@@ -1261,11 +1205,12 @@ message ConversationResponse {
 
 // ConversationItem is one item of a conversation.
 message ConversationItem {
-  // The item's kind. Besides the kinds the store already writes, a conversation item may be: blueprint, a blueprint card
-  // the conversation attached; revision, a revision of a blueprint the conversation made; self_check, the conversation's
-  // check of its own drawing; pin, a reference to a pin on a blueprint; or blocked, a turn's blocking, where tool is the
-  // turn's longest main-conversation call's tool, input its label, id its tool use id, seconds its seconds and
-  // blocked_seconds the turn's blocked seconds.
+  reserved 14, 15, 16, 20;
+  reserved "epic", "step_facts", "contract", "design";
+
+  // The item's kind. Besides the kinds the store already writes, a conversation item may be blocked, a turn's
+  // blocking, where tool is the turn's longest main-conversation call's tool, input its label, id its tool use id,
+  // seconds its seconds and blocked_seconds the turn's blocked seconds.
   string kind = 1;
 
   // The unix seconds of the item.
@@ -1305,18 +1250,6 @@ message ConversationItem {
   // not a headless prompt.
   string prompt_id = 13;
 
-  // The id of the epic a tool item's call creates: the id input of an epic_create call, or the id of its inline contract
-  // for a call made before epic_create took an id; empty when the item is not an epic_create call or names no id.
-  string epic = 14;
-
-  // The facts of the step a prompt item is for, set on a prompt item whose prompt_id is step:<id>, read from that
-  // step's row.
-  StepFacts step_facts = 15;
-
-  // The id of the contract a tool item's call writes: the id input of a contract_propose or contract_revise call; empty
-  // when the item is not one of those calls or its input names no id.
-  string contract = 16;
-
   // The lines a result item's successful file edit added: the + lines of the tool's structuredPatch, or a created
   // file's content lines; 0 otherwise.
   int64 added = 17;
@@ -1327,9 +1260,6 @@ message ConversationItem {
   // The X-Orrery-Client of the request that sent a prompt item's prompt, such as orrery-android; empty when none was
   // recorded.
   string client = 19;
-
-  // The stage record of the item, unset when the item carries none.
-  EngineDesign design = 20;
 
   // The tool use id of the sub-agent call a tool or result item belongs to, empty for the conversation's own lines.
   string parent = 21;
@@ -1476,11 +1406,11 @@ message PanesRenameResponse {
 
 // ConversationState is the state of a conversation that a WatchConversationResponse carries.
 message ConversationState {
+  reserved 2;
+  reserved "goal";
+
   // The text of the transcript's first prompt, cut to 300 runes, or empty when there is none.
   string origin = 1;
-
-  // The active goal of the conversation.
-  string goal = 2;
 
   // The messages waiting to be sent to the conversation.
   repeated WaitingMessage waiting = 3;
@@ -1524,10 +1454,13 @@ message ConversationState {
 // PendingEvent is a caller event held for a headless session: one that the session has not yet taken, or that waits
 // for the owner.
 message PendingEvent {
+  reserved 7, 9, 10, 12, 13, 14;
+  reserved "reason", "result", "summary", "epic", "title", "step_facts", "design";
+
   // The event's id, which names its delivery mark.
   string id = 1;
 
-  // The event's kind: step_end, question, park, release, end, moved or action.
+  // The event's kind: step_end.
   string kind = 2;
 
   // The step the event is about, for a step_end.
@@ -1546,51 +1479,17 @@ message PendingEvent {
   // escaping, at most 1000 bytes. It ends with the More line that names step_result.
   string brief = 8;
 
-  // The epic that holds the step, for a step_end an epic holds, or the epic of an epic event.
-  string epic = 9;
-
-  // The epic's title, for an epic event.
-  string title = 10;
-
   // How the event waits, one of three values. speak when the owner's interrupt is newer than the owner's last prompt,
   // even while a request is open, or when the session is stopped. request when the session waits on an open request
   // and no speak applies. free otherwise.
   string waits = 11;
-
-  // The facts of the step, for a step_end.
-  StepFacts step_facts = 13;
-
-  // The stage record of the event, unset when the event carries none.
-  EngineDesign design = 14;
-
-  reserved 7, 12;
-  reserved "reason", "result", "summary";
-}
-
-// StepFacts is the facts of a step's end: its loop round, its duration and the size of its change.
-message StepFacts {
-  // The step's loop round, or 0 when the step never returned.
-  uint32 rounds = 1;
-
-  // The seconds the step ran: its end minus its start.
-  int64 seconds = 2;
-
-  // Whether the step's changed lines were counted. The three counts below are set only when it is true.
-  bool counted = 3;
-
-  // The files the step changed, from git diff --numstat from the step's revision to the commit its checks ran on. A
-  // binary file counts as a file with no lines. Set only when counted.
-  int64 files = 4;
-
-  // The lines the step added, from the same git diff --numstat as files. Set only when counted.
-  int64 added = 5;
-
-  // The lines the step removed, from the same git diff --numstat as files. Set only when counted.
-  int64 removed = 6;
 }
 
 // BackgroundTask is a background task that a headless session reported, with the times it started and ended.
 message BackgroundTask {
+  reserved 10;
+  reserved "design";
+
   // The background task's id.
   string id = 1;
 
@@ -1617,9 +1516,6 @@ message BackgroundTask {
 
   // When the task ended, in unix seconds, or 0 while it runs.
   int64 ended = 9;
-
-  // The stage record of the task, unset when the task carries none.
-  EngineDesign design = 10;
 }
 
 // SendTextRequest asks for text to be sent to one pane.
@@ -1950,131 +1846,18 @@ message StartProposal {
   string dir = 2;
 }
 
-// PoolsStatusRequest asks for the pools in use and the owner holds. It has no fields.
-message PoolsStatusRequest {}
-
-// PoolsStatusResponse carries the pools in use and the owner holds.
-message PoolsStatusResponse {
-  // The pools in use, sorted by name, then by host.
-  repeated PoolStatus pools = 1;
-
-  // Every owner hold, sorted by member, then by host. It covers holds on members of no pool in use.
-  repeated PoolHold holds = 2;
-}
-
-// PoolStatus is one pool in use: its host, its cap, its members, and the requests waiting for it.
-message PoolStatus {
-  // The pool's name.
-  string name = 1;
-
-  // How many of the pool's members one project may hold at once.
-  int32 cap = 2;
-
-  // The pool's members, in the order its definition declares them.
-  repeated PoolMemberStatus members = 3;
-
-  // The requests waiting for the pool, in queue order.
-  repeated PoolWaiter waiters = 4;
-
-  // The host that owns the pool, as its definition names it. The pools of two hosts are two pools, even when they share
-  // a name.
-  string host = 5;
-}
-
-// PoolMemberStatus is one member of a pool in use.
-message PoolMemberStatus {
-  // The member's name.
-  string name = 1;
-
-  // The member's state: unknown, asleep, awake, waking, admitting, admitted, or unavailable.
-  string state = 2;
-
-  // The grant that holds the member, unset when no grant holds it.
-  PoolHolder holder = 3;
-
-  // The unix seconds the member was held, or 0 when it is not held.
-  int64 held_since = 4;
-}
-
-// PoolHolder is the grant that holds a member.
-message PoolHolder {
-  // The absolute path of the grant's project.
-  string project = 1;
-
-  // The argv of the grant's command. Empty when the client sent none.
-  repeated string command = 2;
-
-  // The unix seconds the grant was granted.
-  int64 since = 3;
-
-  // Whether the grant is stopping, because one of its members is held.
-  bool stopping = 4;
-}
-
-// PoolWaiter is one request waiting for a pool.
-message PoolWaiter {
-  // The request's place in line, counting from 1.
-  int32 position = 1;
-
-  // The absolute path of the request's project.
-  string project = 2;
-
-  // The argv of the request's command. Empty when the client sent none.
-  repeated string command = 3;
-
-  // How many of the pool's members the request needs.
-  int32 count = 4;
-
-  // The unix seconds the request began waiting.
-  int64 since = 5;
-}
-
-// PoolHold is one owner hold: a member of a host that no grant may take.
-message PoolHold {
-  // The held member's name.
-  string member = 1;
-
-  // The unix seconds the member was held.
-  int64 since = 2;
-
-  // The host whose pool the member belongs to. The hold leaves the member of that name on another host alone.
-  string host = 3;
-}
-
-// PoolsHoldRequest asks for a member of a host to be held.
-message PoolsHoldRequest {
-  // The member's name, of the form [A-Za-z0-9][A-Za-z0-9._-]*.
-  string member = 1;
-
-  // The host whose pool the member belongs to, as PoolStatus and PoolHold name it. Empty names orreryd's own host.
-  string host = 2;
-}
-
-// PoolsHoldResponse is the reply to a Hold. It has no fields.
-message PoolsHoldResponse {}
-
-// PoolsFreeRequest asks for a held member of a host to be freed.
-message PoolsFreeRequest {
-  // The member's name, of the form [A-Za-z0-9][A-Za-z0-9._-]*.
-  string member = 1;
-
-  // The host whose pool the member belongs to, as PoolsHoldRequest names it.
-  string host = 2;
-}
-
-// PoolsFreeResponse is the reply to a Free. It has no fields.
-message PoolsFreeResponse {}
-
 // PresenceReportRequest reports how long ago the page's newest input was, and what the page views when it reports.
 message PresenceReportRequest {
+  reserved 4;
+  reserved "viewing_epic";
+
   // The milliseconds since the page's newest input, by the page's own clock.
   int64 input_age_ms = 1;
 
-  // The pane, session or epic the page views, as a notice is keyed. Unset when the page views none of them.
+  // The pane or session the page views, as a notice is keyed. Unset when the page views neither.
   oneof viewing {
     string viewing_pane = 2;
     string viewing_session = 3;
-    string viewing_epic = 4;
   }
 
   // Whether the reporting page or app is in the foreground.

@@ -48,6 +48,12 @@ service Engine {
 
   // Rename has orreryd set a headless session's title to the owner's words, which no model write replaces.
   rpc Rename(RenameRequest) returns (RenameResponse);
+
+  // ArchiveRow marks the list row of kind and id archived, at the time of the call. kind is session or headless.
+  rpc ArchiveRow(ArchiveRowRequest) returns (ArchiveRowResponse);
+
+  // UnarchiveRow clears the archive mark of the list row of kind and id. The refusals are those of ArchiveRow.
+  rpc UnarchiveRow(UnarchiveRowRequest) returns (UnarchiveRowResponse);
 }
 
 // PaneSends keeps the record of the texts serve sends to panes.
@@ -58,13 +64,16 @@ service PaneSends {
 
 // StartRequest asks for a new headless session.
 message StartRequest {
+  reserved 7, 9, 10, 11, 12, 13;
+  reserved "about", "description", "code", "colour", "place_column", "place_row";
+
   // The existing absolute directory the session runs in.
   string dir = 1;
 
   // The session's first prompt.
   string prompt = 2;
 
-  // The model to run. Empty takes the matching Director role's model or the selected harness default.
+  // The model to run. Empty takes the selected harness's default.
   string model = 3;
 
   // A session id the client chooses, 32 lowercase hex digits. Empty means orreryd mints one. A start whose id names
@@ -78,29 +87,10 @@ message StartRequest {
   // controller's.
   string host = 6;
 
-  // The id of the design, contract or epic the new conversation is about, or empty for none.
-  string about = 7;
-
   // The new conversation's title. Empty means none.
   string title = 8;
 
-  // The new conversation's description: what it is for, in a sentence or two. Empty means none.
-  string description = 9;
-
-  // The new conversation's code, such as mars. Empty means none.
-  string code = 10;
-
-  // The hue the owner chose for the new conversation: an index from 0 to 7 into the eight hues of the drawings. Unset
-  // means the owner chose none.
-  optional uint32 colour = 11;
-
-  // The column of the new conversation's place in its project's field, counted from the centre. Unset means no place.
-  optional sint32 place_column = 12;
-
-  // The row of the new conversation's place in its project's field, counted from the centre. Unset means no place.
-  optional sint32 place_row = 13;
-
-  // The requested harness (claude or codex). Empty selects the Director role’s harness.
+  // The requested harness (claude or codex). Empty selects the default harness.
   string harness = 14;
 }
 
@@ -112,6 +102,9 @@ message StartResponse {
 
 // SayRequest sends a text message to a session.
 message SayRequest {
+  reserved 5;
+  reserved "about";
+
   // The session's id.
   string id = 1;
 
@@ -124,9 +117,6 @@ message SayRequest {
 
   // The client that sent the request, such as orrery-android. Empty means none.
   string client = 4;
-
-  // The id of the design, contract or epic the prompt is about, or empty for none.
-  string about = 5;
 }
 
 // SayResponse acknowledges a message. It has no fields.
@@ -291,6 +281,30 @@ message RenameRequest {
 
 // RenameResponse acknowledges a rename. It has no fields.
 message RenameResponse {}
+
+// ArchiveRowRequest names the list row the owner archives.
+message ArchiveRowRequest {
+  // The row's kind: session or headless.
+  string kind = 1;
+
+  // The row's id.
+  string id = 2;
+}
+
+// ArchiveRowResponse is the reply to an ArchiveRow. It has no fields.
+message ArchiveRowResponse {}
+
+// UnarchiveRowRequest names the list row the owner unarchives.
+message UnarchiveRowRequest {
+  // The row's kind: session or headless.
+  string kind = 1;
+
+  // The row's id.
+  string id = 2;
+}
+
+// UnarchiveRowResponse is the reply to an UnarchiveRow. It has no fields.
+message UnarchiveRowResponse {}
 
 // PaneSendsRecordRequest names one text serve sent to a pane.
 message PaneSendsRecordRequest {

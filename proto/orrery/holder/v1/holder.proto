@@ -4,8 +4,6 @@ syntax = "proto3";
 // socket is its length followed by the marshaled Frame.
 package orrery.holder.v1;
 
-import "orrery/fleet/v1/fleet.proto";
-
 // Frame is one message on a holder's socket. Exactly one of its messages is set.
 message Frame {
   oneof frame {
@@ -141,7 +139,10 @@ message Error {
 
 // Exit records how the child ended. The holder writes it to the exit file and sends it in an ExitFrame.
 message Exit {
-  // The reason the child ended, such as exited, stopped or limit.
+  reserved 5, 7, 9, 10, 11;
+  reserved "stdout", "key_lines", "cost", "cost_unread", "stdout_bytes";
+
+  // The reason the child ended, exited or stopped.
   string reason = 1;
 
   // The child's exit status, or -1 when a signal ended it.
@@ -153,61 +154,16 @@ message Exit {
   // The stdout offset just past the last byte the spool holds.
   int64 stdout_end = 4;
 
-  // The tail of the child's stdout. Only a gate keeps one.
-  string stdout = 5;
-
   // The tail of the child's stderr. When the scope's memory cap killed a process while the child ran, its last line names the
   // cap and memory_kills.
   string stderr = 6;
 
-  // The key lines of the child's stdout and stderr, in the order the child wrote them. Only a gate keeps them.
-  repeated string key_lines = 7;
-
   // The number of processes of the holder's scope that the kernel killed at the scope's memory cap while the child ran.
   int64 memory_kills = 8;
-
-  // What the gate cost its holder's scope, when the cost could be read.
-  GateCost cost = 9;
-
-  // Why the cost could not be read for a gate, or empty when it was read.
-  string cost_unread = 10;
-
-  // The total bytes the child wrote to its stdout, of which stdout holds the newest. Only a gate keeps a stdout tail, and a
-  // record that holds none reads 0.
-  int64 stdout_bytes = 11;
 
   // The total bytes the child wrote to its stderr, of which stderr holds the newest, not counting a fault the holder appended.
   // A record that holds none reads 0.
   int64 stderr_bytes = 12;
-}
-
-// GateCost is what a gate cost its holder's scope while it ran.
-message GateCost {
-  // The scope's CPU time in microseconds.
-  int64 cpu_usec = 1;
-
-  // The most memory the scope reached, in bytes.
-  int64 peak_bytes = 2;
-
-  // What the scope's processes used of the GPUs while the gate ran. It is unset when no GPU was sampled.
-  GPUUse gpu = 3;
-
-  // The longest stall of the gate's run, in microseconds. It is unset when the holder sampled none.
-  optional int64 longest_stall_usec = 4;
-
-  // The time the scope's cpu.pressure counts as full, in microseconds. It is unset when it was not read.
-  optional int64 held_usec = 5;
-  orrery.fleet.v1.FleetReadings execution = 6;
-}
-
-// GPUUse is what a gate's scope's processes used of the GPUs while the gate ran, as the holder sampled it.
-message GPUUse {
-  // The GPU time in microseconds: each sample's SM percent of the scope's processes times the sample's interval,
-  // summed.
-  int64 gpu_usec = 1;
-
-  // The most video memory the scope's processes held at once, in bytes.
-  int64 peak_vram_bytes = 2;
 }
 
 // Pids records a holder and its child: each process id with its start time from /proc, as the holder's record keeps them.
