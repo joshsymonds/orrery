@@ -636,7 +636,7 @@ var File_orrery_v1_notice_proto protoreflect.FileDescriptor
 
 const file_orrery_v1_notice_proto_rawDesc = "" +
 	"\n" +
-	"\x16orrery/v1/notice.proto\x12\torrery.v1\"\xa7\x01\n" +
+	"\x16orrery/v1/notice.proto\x12\torrery.v1\"\xf8\x01\n" +
 	"\tNoticeKey\x12\x12\n" +
 	"\x04pane\x18\x01 \x01(\tR\x04pane\x12\x18\n" +
 	"\asession\x18\x02 \x01(\tR\asession\x12\x14\n" +
@@ -644,12 +644,12 @@ const file_orrery_v1_notice_proto_rawDesc = "" +
 	"\x04host\x18\x06 \x01(\tR\x04host\x12\x18\n" +
 	"\aaccount\x18\f \x01(\tR\aaccountJ\x04\b\x03\x10\x04J\x04\b\x04\x10\x05J\x04\b\a\x10\bJ\x04\b\b\x10\tJ\x04\b\t\x10\n" +
 	"J\x04\b\n" +
-	"\x10\vJ\x04\b\v\x10\f\"\x81\x01\n" +
+	"\x10\vJ\x04\b\v\x10\fR\x04epicR\x05limitR\x06designR\vdesign_epicR\x0fdesign_contractR\x0fdesign_questionR\vdesign_step\"\x91\x01\n" +
 	"\vInAppNotice\x12&\n" +
 	"\x03key\x18\x01 \x01(\v2\x14.orrery.v1.NoticeKeyR\x03key\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12\x14\n" +
 	"\x05title\x18\x03 \x01(\tR\x05title\x12\x12\n" +
-	"\x04body\x18\x04 \x01(\tR\x04bodyJ\x04\b\x05\x10\x06J\x04\b\x06\x10\a\"\x15\n" +
+	"\x04body\x18\x04 \x01(\tR\x04bodyJ\x04\b\x05\x10\x06J\x04\b\x06\x10\aR\x05blockR\amessage\"\x15\n" +
 	"\x13NoticesWatchRequest\"~\n" +
 	"\x14NoticesWatchResponse\x12.\n" +
 	"\x05shown\x18\x01 \x01(\v2\x16.orrery.v1.InAppNoticeH\x00R\x05shown\x12,\n" +
@@ -657,14 +657,14 @@ const file_orrery_v1_notice_proto_rawDesc = "" +
 	"\x06change\"<\n" +
 	"\x12NoticesSeenRequest\x12&\n" +
 	"\x03key\x18\x01 \x01(\v2\x14.orrery.v1.NoticeKeyR\x03key\"\x15\n" +
-	"\x13NoticesSeenResponse\"\xaa\x01\n" +
+	"\x13NoticesSeenResponse\"\xba\x01\n" +
 	"\fListedNotice\x12&\n" +
 	"\x03key\x18\x01 \x01(\v2\x14.orrery.v1.NoticeKeyR\x03key\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12\x14\n" +
 	"\x05title\x18\x03 \x01(\tR\x05title\x12\x12\n" +
 	"\x04body\x18\x04 \x01(\tR\x04body\x12\x12\n" +
 	"\x04time\x18\x06 \x01(\x03R\x04time\x12\x12\n" +
-	"\x04read\x18\a \x01(\bR\x04readJ\x04\b\x05\x10\x06J\x04\b\b\x10\t\"\x14\n" +
+	"\x04read\x18\a \x01(\bR\x04readJ\x04\b\x05\x10\x06J\x04\b\b\x10\tR\x05blockR\amessage\"\x14\n" +
 	"\x12NoticesListRequest\"H\n" +
 	"\x13NoticesListResponse\x121\n" +
 	"\anotices\x18\x01 \x03(\v2\x17.orrery.v1.ListedNoticeR\anotices\"\x17\n" +

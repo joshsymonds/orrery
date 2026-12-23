@@ -1427,7 +1427,7 @@ const file_orrery_v1_inbox_proto_rawDesc = "" +
 	"\x04name\x18\x04 \x01(\tR\x04name\x12\x18\n" +
 	"\acreated\x18\x05 \x01(\x03R\acreated\x12\x1b\n" +
 	"\tlast_seen\x18\x06 \x01(\x03R\blastSeen\x12\x12\n" +
-	"\x04push\x18\a \x01(\tR\x04push\"\xb9\x01\n" +
+	"\x04push\x18\a \x01(\tR\x04push\"\xd3\x01\n" +
 	"\x05Alert\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
 	"\x03key\x18\x02 \x01(\tR\x03key\x12\x14\n" +
@@ -1437,7 +1437,7 @@ const file_orrery_v1_inbox_proto_rawDesc = "" +
 	"\x04time\x18\b \x01(\x03R\x04time\x12\x14\n" +
 	"\x05quiet\x18\t \x01(\bR\x05quiet\x12\x12\n" +
 	"\x04seen\x18\n" +
-	" \x01(\x03R\x04seenJ\x04\b\x06\x10\aJ\x04\b\a\x10\bJ\x04\b\v\x10\f\"J\n" +
+	" \x01(\x03R\x04seenJ\x04\b\x06\x10\aJ\x04\b\a\x10\bJ\x04\b\v\x10\fR\x05blockR\amessageR\bneed_key\"J\n" +
 	"\fAlertCleared\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\x12\x12\n" +
@@ -1445,7 +1445,7 @@ const file_orrery_v1_inbox_proto_rawDesc = "" +
 	"\bAlertAck\x12\x19\n" +
 	"\balert_id\x18\x01 \x01(\tR\aalertId\x12.\n" +
 	"\x05state\x18\x02 \x01(\x0e2\x18.orrery.v1.AlertAckStateR\x05state\x12\x12\n" +
-	"\x04time\x18\x03 \x01(\x03R\x04time\"\xcf\x02\n" +
+	"\x04time\x18\x03 \x01(\x03R\x04time\"\x88\x03\n" +
 	"\rClientMessage\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -1457,7 +1457,8 @@ const file_orrery_v1_inbox_proto_rawDesc = "" +
 	"\tsend_keys\x18\a \x01(\v2\x1a.orrery.v1.SendKeysRequestH\x00R\bsendKeysB\x06\n" +
 	"\x04bodyJ\x04\b\b\x10\tJ\x04\b\t\x10\n" +
 	"J\x04\b\n" +
-	"\x10\vJ\x04\b\v\x10\f\"\xa3\x01\n" +
+	"\x10\vJ\x04\b\v\x10\fR\vepic_answerR\rdesign_answerR\n" +
+	"design_sayR\x0fcontract_answer\"\xa3\x01\n" +
 	"\x0eMessageReceipt\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12-\n" +
 	"\x05state\x18\x02 \x01(\x0e2\x17.orrery.v1.ReceiptStateR\x05state\x12\x0e\n" +

@@ -1078,7 +1078,7 @@ const file_orrery_holder_v1_holder_proto_rawDesc = "" +
 	"\x04exit\x18\x01 \x01(\v2\x16.orrery.holder.v1.ExitR\x04exit\"1\n" +
 	"\x05Error\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
-	"\amessage\x18\x02 \x01(\tR\amessage\"\xe5\x01\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\"\x99\x02\n" +
 	"\x04Exit\x12\x16\n" +
 	"\x06reason\x18\x01 \x01(\tR\x06reason\x12\x12\n" +
 	"\x04code\x18\x02 \x01(\x03R\x04code\x12\x16\n" +
@@ -1089,7 +1089,7 @@ const file_orrery_holder_v1_holder_proto_rawDesc = "" +
 	"\fmemory_kills\x18\b \x01(\x03R\vmemoryKills\x12!\n" +
 	"\fstderr_bytes\x18\f \x01(\x03R\vstderrBytesJ\x04\b\x05\x10\x06J\x04\b\a\x10\bJ\x04\b\t\x10\n" +
 	"J\x04\b\n" +
-	"\x10\vJ\x04\b\v\x10\f\"x\n" +
+	"\x10\vJ\x04\b\v\x10\fR\x06stdoutR\tkey_linesR\x04costR\vcost_unreadR\fstdout_bytes\"x\n" +
 	"\x04Pids\x12\x16\n" +
 	"\x06holder\x18\x01 \x01(\x03R\x06holder\x12!\n" +
 	"\fholder_start\x18\x02 \x01(\tR\vholderStart\x12\x14\n" +

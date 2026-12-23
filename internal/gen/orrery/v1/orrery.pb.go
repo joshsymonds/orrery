@@ -8155,7 +8155,7 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\x0econtext_figure\x18\x13 \x01(\v2\x1e.orrery.v1.ConversationContextR\rcontextFigure\"\x15\n" +
 	"\x13ListHeadlessRequest\"N\n" +
 	"\x14ListHeadlessResponse\x126\n" +
-	"\bsessions\x18\x01 \x03(\v2\x1a.orrery.v1.HeadlessSessionR\bsessions\"\x95\x05\n" +
+	"\bsessions\x18\x01 \x03(\v2\x1a.orrery.v1.HeadlessSessionR\bsessions\"\xea\x05\n" +
 	"\x0fHeadlessSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
 	"\x03dir\x18\x02 \x01(\tR\x03dir\x12\x14\n" +
@@ -8178,11 +8178,11 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\x0econtext_figure\x18\x13 \x01(\v2\x1e.orrery.v1.ConversationContextR\rcontextFigure\x12#\n" +
 	"\rstart_failure\x18\x1b \x01(\tR\fstartFailure\x12\x18\n" +
 	"\aharness\x18\x1c \x01(\tR\aharness\x12\x14\n" +
-	"\x05model\x18\x1d \x01(\tR\x05modelJ\x04\b\x10\x10\x11J\x04\b\x14\x10\x15J\x04\b\x15\x10\x16J\x04\b\x16\x10\x17J\x04\b\x17\x10\x18J\x04\b\x18\x10\x19J\x04\b\x19\x10\x1aJ\x04\b\x1a\x10\x1b\"^\n" +
+	"\x05model\x18\x1d \x01(\tR\x05modelJ\x04\b\x10\x10\x11J\x04\b\x14\x10\x15J\x04\b\x15\x10\x16J\x04\b\x16\x10\x17J\x04\b\x17\x10\x18J\x04\b\x18\x10\x19J\x04\b\x19\x10\x1aJ\x04\b\x1a\x10\x1bR\adesignsR\x04codeR\x06colourR\x06symbolR\fplace_columnR\tplace_rowR\vdescriptionR\x0etitle_by_owner\"^\n" +
 	" SessionsWatchConversationRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05limit\x18\x02 \x01(\rR\x05limit\x12\x14\n" +
-	"\x05after\x18\x03 \x01(\x03R\x05after\"\xd9\x02\n" +
+	"\x05after\x18\x03 \x01(\x03R\x05after\"\xdf\x02\n" +
 	"!SessionsWatchConversationResponse\x12\x1e\n" +
 	"\n" +
 	"transcript\x18\x01 \x01(\tR\n" +
@@ -8195,7 +8195,7 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"unfinished\x18\x06 \x03(\v2\x15.orrery.v1.EngineTextR\n" +
 	"unfinished\x12\x16\n" +
 	"\x06oldest\x18\a \x01(\x03R\x06oldest\x120\n" +
-	"\x06queued\x18\t \x03(\v2\x18.orrery.v1.QueuedMessageR\x06queuedJ\x04\b\b\x10\t\"l\n" +
+	"\x06queued\x18\t \x03(\v2\x18.orrery.v1.QueuedMessageR\x06queuedJ\x04\b\b\x10\tR\x04held\"l\n" +
 	"\rQueuedMessage\x12\x1b\n" +
 	"\tprompt_id\x18\x01 \x01(\tR\bpromptId\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x14\n" +
@@ -8290,7 +8290,7 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\x0f_claude_sessionB\r\n" +
 	"\v_transcriptB\x17\n" +
 	"\x15_conversation_summary\"\x10\n" +
-	"\x0eSessionRemoved\"\xc6\x01\n" +
+	"\x0eSessionRemoved\"\x81\x02\n" +
 	"\fStartRequest\x12\x10\n" +
 	"\x03dir\x18\x01 \x01(\tR\x03dir\x12\x16\n" +
 	"\x06prompt\x18\x02 \x01(\tR\x06prompt\x12\x14\n" +
@@ -8300,14 +8300,14 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\x05title\x18\a \x01(\tR\x05title\x12\x18\n" +
 	"\aharness\x18\r \x01(\tR\aharnessJ\x04\b\x06\x10\aJ\x04\b\b\x10\tJ\x04\b\t\x10\n" +
 	"J\x04\b\n" +
-	"\x10\vJ\x04\b\v\x10\fJ\x04\b\f\x10\r\"\x1f\n" +
+	"\x10\vJ\x04\b\v\x10\fJ\x04\b\f\x10\rR\x05aboutR\vdescriptionR\x04codeR\x06colourR\fplace_columnR\tplace_row\"\x1f\n" +
 	"\rStartResponse\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"S\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"Z\n" +
 	"\n" +
 	"SayRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x1b\n" +
-	"\tprompt_id\x18\x03 \x01(\tR\bpromptIdJ\x04\b\x04\x10\x05\"\r\n" +
+	"\tprompt_id\x18\x03 \x01(\tR\bpromptIdJ\x04\b\x04\x10\x05R\x05about\"\r\n" +
 	"\vSayResponse\"V\n" +
 	"\rAnswerRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
@@ -8505,12 +8505,12 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\x13ConversationRequest\x12\x12\n" +
 	"\x04pane\x18\x01 \x01(\tR\x04pane\x12\x14\n" +
 	"\x05limit\x18\x02 \x01(\rR\x05limit\x12\x12\n" +
-	"\x04host\x18\x03 \x01(\tR\x04host\"\xd6\x01\n" +
+	"\x04host\x18\x03 \x01(\tR\x04host\"\xdc\x01\n" +
 	"\x14ConversationResponse\x12\x16\n" +
 	"\x06origin\x18\x01 \x01(\tR\x06origin\x121\n" +
 	"\x05items\x18\x02 \x03(\v2\x1b.orrery.v1.ConversationItemR\x05items\x123\n" +
 	"\awaiting\x18\x04 \x03(\v2\x19.orrery.v1.WaitingMessageR\awaiting\x128\n" +
-	"\acontext\x18\x05 \x01(\v2\x1e.orrery.v1.ConversationContextR\acontextJ\x04\b\x03\x10\x04\"\xa2\x04\n" +
+	"\acontext\x18\x05 \x01(\v2\x1e.orrery.v1.ConversationContextR\acontextJ\x04\b\x03\x10\x04R\x04goal\"\xc6\x04\n" +
 	"\x10ConversationItem\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x12\n" +
 	"\x04time\x18\x02 \x01(\x03R\x04time\x12\x12\n" +
@@ -8533,7 +8533,8 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\amessage\x18\x16 \x01(\tR\amessage\x12\x18\n" +
 	"\aseconds\x18\x17 \x01(\x03R\aseconds\x12'\n" +
 	"\x0fblocked_seconds\x18\x18 \x01(\x03R\x0eblockedSeconds\x12\x18\n" +
-	"\acommand\x18\x19 \x01(\tR\acommandJ\x04\b\x0e\x10\x0fJ\x04\b\x0f\x10\x10J\x04\b\x10\x10\x11J\x04\b\x14\x10\x15\"E\n" +
+	"\acommand\x18\x19 \x01(\tR\acommandJ\x04\b\x0e\x10\x0fJ\x04\b\x0f\x10\x10J\x04\b\x10\x10\x11J\x04\b\x14\x10\x15R\x04epicR\n" +
+	"step_factsR\bcontractR\x06design\"E\n" +
 	"\x13ConversationContext\x12\x16\n" +
 	"\x06tokens\x18\x01 \x01(\x03R\x06tokens\x12\x16\n" +
 	"\x06window\x18\x02 \x01(\x03R\x06window\"T\n" +
@@ -8578,7 +8579,7 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x12\n" +
 	"\x04host\x18\x03 \x01(\tR\x04host\"-\n" +
 	"\x13PanesRenameResponse\x12\x16\n" +
-	"\x06queued\x18\x01 \x01(\bR\x06queued\"\xc2\x04\n" +
+	"\x06queued\x18\x01 \x01(\bR\x06queued\"\xc8\x04\n" +
 	"\x11ConversationState\x12\x16\n" +
 	"\x06origin\x18\x01 \x01(\tR\x06origin\x123\n" +
 	"\awaiting\x18\x03 \x03(\v2\x19.orrery.v1.WaitingMessageR\awaiting\x128\n" +
@@ -8595,7 +8596,7 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\x12interrupting_since\x18\v \x01(\x03R\x11interruptingSince\x12\x1d\n" +
 	"\n" +
 	"turn_since\x18\f \x01(\x03R\tturnSince\x123\n" +
-	"\bblocking\x18\r \x01(\v2\x17.orrery.v1.BlockingCallR\bblockingJ\x04\b\x02\x10\x03\"\xd6\x01\n" +
+	"\bblocking\x18\r \x01(\v2\x17.orrery.v1.BlockingCallR\bblockingJ\x04\b\x02\x10\x03R\x04goal\"\x90\x02\n" +
 	"\fPendingEvent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x12\n" +
@@ -8606,7 +8607,8 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\x05brief\x18\b \x01(\tR\x05brief\x12\x14\n" +
 	"\x05waits\x18\v \x01(\tR\x05waitsJ\x04\b\a\x10\bJ\x04\b\t\x10\n" +
 	"J\x04\b\n" +
-	"\x10\vJ\x04\b\f\x10\rJ\x04\b\r\x10\x0eJ\x04\b\x0e\x10\x0f\"\x85\x02\n" +
+	"\x10\vJ\x04\b\f\x10\rJ\x04\b\r\x10\x0eJ\x04\b\x0e\x10\x0fR\x06reasonR\x04epicR\x05titleR\x06resultR\asummaryR\n" +
+	"step_factsR\x06design\"\x8d\x02\n" +
 	"\x0eBackgroundTask\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1e\n" +
 	"\vtool_use_id\x18\x02 \x01(\tR\ttoolUseId\x12 \n" +
@@ -8617,7 +8619,7 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\bactivity\x18\a \x01(\tR\bactivity\x12\x18\n" +
 	"\astarted\x18\b \x01(\x03R\astarted\x12\x14\n" +
 	"\x05ended\x18\t \x01(\x03R\x05endedJ\x04\b\n" +
-	"\x10\v\"M\n" +
+	"\x10\vR\x06design\"M\n" +
 	"\x0fSendTextRequest\x12\x12\n" +
 	"\x04pane\x18\x01 \x01(\tR\x04pane\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x12\n" +
@@ -8731,7 +8733,7 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\tproposals\x18\x01 \x03(\v2\x18.orrery.v1.StartProposalR\tproposals\"5\n" +
 	"\rStartProposal\x12\x12\n" +
 	"\x04host\x18\x01 \x01(\tR\x04host\x12\x10\n" +
-	"\x03dir\x18\x02 \x01(\tR\x03dir\"\xba\x01\n" +
+	"\x03dir\x18\x02 \x01(\tR\x03dir\"\xc8\x01\n" +
 	"\x15PresenceReportRequest\x12 \n" +
 	"\finput_age_ms\x18\x01 \x01(\x03R\n" +
 	"inputAgeMs\x12#\n" +
@@ -8740,7 +8742,7 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\n" +
 	"foreground\x18\x05 \x01(\bR\n" +
 	"foregroundB\t\n" +
-	"\aviewingJ\x04\b\x04\x10\x05\"\x18\n" +
+	"\aviewingJ\x04\b\x04\x10\x05R\fviewing_epic\"\x18\n" +
 	"\x16PresenceReportResponse2\xa7\x03\n" +
 	"\bSessions\x127\n" +
 	"\x04List\x12\x16.orrery.v1.ListRequest\x1a\x17.orrery.v1.ListResponse\x12O\n" +

@@ -128,11 +128,11 @@ var File_orrery_engine_v1_changes_proto protoreflect.FileDescriptor
 const file_orrery_engine_v1_changes_proto_rawDesc = "" +
 	"\n" +
 	"\x1eorrery/engine/v1/changes.proto\x12\x10orrery.engine.v1\"\x15\n" +
-	"\x13ChangesWatchRequest\"h\n" +
+	"\x13ChangesWatchRequest\"\x86\x01\n" +
 	"\x14ChangesWatchResponse\x12\x16\n" +
 	"\x06opened\x18\x01 \x01(\bR\x06opened\x12\x10\n" +
 	"\x03seq\x18\x02 \x01(\x03R\x03seq\x12\x1a\n" +
-	"\bsessions\x18\x03 \x03(\tR\bsessionsJ\x04\b\x04\x10\x05J\x04\b\x05\x10\x062c\n" +
+	"\bsessions\x18\x03 \x03(\tR\bsessionsJ\x04\b\x04\x10\x05J\x04\b\x05\x10\x06R\fepic_changesR\x0edesign_changes2c\n" +
 	"\aChanges\x12X\n" +
 	"\x05Watch\x12%.orrery.engine.v1.ChangesWatchRequest\x1a&.orrery.engine.v1.ChangesWatchResponse0\x01B\xcc\x01\n" +
 	"\x14com.orrery.engine.v1B\fChangesProtoP\x01ZDgithub.com/joshsymonds/orrery/internal/gen/orrery/engine/v1;enginev1\xa2\x02\x03OEX\xaa\x02\x10Orrery.Engine.V1\xca\x02\x10Orrery\\Engine\\V1\xe2\x02\x1cOrrery\\Engine\\V1\\GPBMetadata\xea\x02\x12Orrery::Engine::V1b\x06proto3"

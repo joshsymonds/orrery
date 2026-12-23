@@ -2178,10 +2178,10 @@ const file_orrery_v1_usage_proto_rawDesc = "" +
 	"\baccounts\x18\x01 \x03(\v2\x1c.orrery.v1.UsageAccountSpendR\baccounts\"<\n" +
 	"\x16UsageAccountUseRequest\x12\x12\n" +
 	"\x04from\x18\x01 \x01(\x03R\x04from\x12\x0e\n" +
-	"\x02to\x18\x02 \x01(\x03R\x02to\"u\n" +
+	"\x02to\x18\x02 \x01(\x03R\x02to\"|\n" +
 	"\x0fUsageAccountUse\x12\x18\n" +
 	"\aaccount\x18\x01 \x01(\tR\aaccount\x12B\n" +
-	"\vdirectories\x18\x02 \x03(\v2 .orrery.v1.UsageAccountDirectoryR\vdirectoriesJ\x04\b\x03\x10\x04\"Q\n" +
+	"\vdirectories\x18\x02 \x03(\v2 .orrery.v1.UsageAccountDirectoryR\vdirectoriesJ\x04\b\x03\x10\x04R\x05epics\"Q\n" +
 	"\x15UsageAccountDirectory\x12\x1c\n" +
 	"\tdirectory\x18\x01 \x01(\tR\tdirectory\x12\x1a\n" +
 	"\bsessions\x18\x02 \x01(\x03R\bsessions\"Q\n" +
