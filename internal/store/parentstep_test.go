@@ -7,10 +7,10 @@ import (
 	"time"
 )
 
-// startStepAt starts step id under session at at, with no epic.
+// startStepAt starts step id under session at at.
 func startStepAt(t *testing.T, s *Store, id, session string, at time.Time) {
 	t.Helper()
-	add := StepAdd{ID: id, Agent: "implementer", Prompt: "do it", Caller: EpicCaller{Session: session}}
+	add := StepAdd{ID: id, Agent: "implementer", Prompt: "do it", Caller: Caller{Session: session}}
 	if err := s.ApplyEngine(context.Background(), []EngineOp{add}, at); err != nil {
 		t.Fatalf("ApplyEngine add step %s: %v", id, err)
 	}

@@ -18,7 +18,7 @@ func machineHistoryAt(offset int) time.Time {
 // message received at each end of the window is inside it.
 func TestMachineHistoryStoreHostHealthBetween(t *testing.T) {
 	t.Parallel()
-	s, _ := openEpicCallStore(t)
+	s, _ := openCallerStore(t)
 	saveHostHealth(t, s, hostHealthOmega, machineHistoryAt(30), machineHistoryAt(30), "omega at 30")
 	saveHostHealth(t, s, hostHealthOmega, machineHistoryAt(0), machineHistoryAt(0), "omega at 0")
 	saveHostHealth(t, s, hostHealthAlpha, machineHistoryAt(20), machineHistoryAt(20), "alpha at 20")
@@ -52,52 +52,5 @@ func TestMachineHistoryStoreHostHealthBetween(t *testing.T) {
 	}
 	if len(got) != len(want) || !slices.EqualFunc(got, want, sameHostHealth) {
 		t.Errorf("HostHealthBetween of %s in [10s, 30s] = %+v, want %+v", hostHealthOmega, got, want)
-	}
-}
-
-// TestMachineHistoryStoreInstanceRuns checks that InstanceRuns returns only the process runs on the instance it names
-// that started inside the window, oldest first, each with the machine's load at its start and its end. A run that
-// started at each end of the window is inside it, and runs on another instance or outside the window are left out.
-func TestMachineHistoryStoreInstanceRuns(t *testing.T) {
-	t.Parallel()
-	ctx := t.Context()
-	s, _ := openEpicCallStore(t)
-	record := func(instance string, started int, grant string, load float64) {
-		t.Helper()
-		_, err := s.RecordProcessRun(ctx, store.ProcessRun{
-			Kind: store.ProcessRunNodeCheck, Repository: "orrery", Host: "host-1", MachineInstance: instance,
-			Grant: grant, Argv: []string{"go", "test"}, Started: machineHistoryAt(started),
-			Ended: machineHistoryAt(started + 5), MachineLoadStart: &load, MachineLoadEnd: &load,
-		})
-		if err != nil {
-			t.Fatalf("RecordProcessRun of %s: %v", grant, err)
-		}
-	}
-	record("instance-a", 30, "grant-at-30", 30)
-	record("instance-a", 20, "grant-at-20", 20)
-	record("instance-b", 20, "grant-on-b", 99)
-	record("instance-a", 5, "grant-before", 5)
-	record("instance-a", 10, "grant-at-10", 10)
-	record("instance-a", 40, "grant-after", 40)
-
-	got, err := s.InstanceRuns(ctx, "instance-a", machineHistoryAt(10), machineHistoryAt(30))
-	if err != nil {
-		t.Fatalf("InstanceRuns: %v", err)
-	}
-	grants := make([]string, 0, len(got))
-	for _, run := range got {
-		grants = append(grants, run.Grant)
-		if run.MachineInstance != "instance-a" {
-			t.Errorf("InstanceRuns returned run %s on %s, want instance-a", run.Grant, run.MachineInstance)
-		}
-	}
-	if want := []string{"grant-at-10", "grant-at-20", "grant-at-30"}; !slices.Equal(grants, want) {
-		t.Fatalf("InstanceRuns of instance-a in [10s, 30s] granted %v, want %v", grants, want)
-	}
-	if load := got[1].MachineLoadStart; load == nil || *load != 20 {
-		t.Errorf("run grant-at-20 machine load at start = %v, want 20", load)
-	}
-	if load := got[1].MachineLoadEnd; load == nil || *load != 20 {
-		t.Errorf("run grant-at-20 machine load at end = %v, want 20", load)
 	}
 }

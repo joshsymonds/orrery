@@ -3,14 +3,11 @@ package store
 import (
 	"context"
 	"fmt"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
 // listingResultCase is one stored result and the summary a listing reads of it.
@@ -56,28 +53,49 @@ func listingResultCases() []listingResultCase {
 	}
 }
 
+// listedStepOf is the step stepAddOf gives, called by the session listingCaller.
+func listedStepOf(id string) StepAdd {
+	add := stepAddOf(id)
+	add.Caller = Caller{Session: listingCaller}
+	return add
+}
+
+// listingCaller is the session that calls the steps the listing tests store.
+const listingCaller = "listing-caller"
+
+// openListingStore opens a store that holds the listingCaller session.
+func openListingStore(t *testing.T) *Store {
+	t.Helper()
+	s := openSyncStore(t)
+	caller := EngineAdd{ID: listingCaller, Dir: "/work", State: "idle"}
+	if err := s.ApplyEngine(context.Background(), []EngineOp{caller}, engineNowAt()); err != nil {
+		t.Fatalf("ApplyEngine add %s: %v", listingCaller, err)
+	}
+	return s
+}
+
 // TestStepListingsReadTheResultAsStepRowListingDoes stores a step for each listing result case and reads it back both
 // ways: through the step_listings view, and as StepRow.Listing of the full row. Each must give the case's summary, so
 // the view and the Go reading are one rule, and no result fails the view's read.
 func TestStepListingsReadTheResultAsStepRowListingDoes(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s := openSyncStore(t)
+	s := openListingStore(t)
 	cases := listingResultCases()
 	ops := make([]EngineOp, 0, 2*len(cases))
 	for i, tc := range cases {
 		id := fmt.Sprintf("s%02d", i)
-		ops = append(ops, labelledStepOf(id, "E", "T"), StepReturn{ID: id, Result: tc.result})
+		ops = append(ops, listedStepOf(id), StepReturn{ID: id, Result: tc.result})
 	}
 	if err := s.ApplyEngine(ctx, ops, engineNowAt()); err != nil {
 		t.Fatalf("ApplyEngine: %v", err)
 	}
-	listings, err := s.StepListings(ctx, "E", "")
+	listings, err := s.CallerStepListings(ctx, listingCaller)
 	if err != nil {
-		t.Fatalf("StepListings: %v", err)
+		t.Fatalf("CallerStepListings: %v", err)
 	}
 	if len(listings) != len(cases) {
-		t.Fatalf("StepListings = %d listings, want %d", len(listings), len(cases))
+		t.Fatalf("CallerStepListings = %d listings, want %d", len(listings), len(cases))
 	}
 	for i, tc := range cases {
 		listing := listings[i]
@@ -101,20 +119,18 @@ func TestStepListingsReadTheResultAsStepRowListingDoes(t *testing.T) {
 func TestStepListingsCarryEveryListedFieldOfTheRow(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s := openSyncStore(t)
+	s := openListingStore(t)
 	t0 := engineNowAt()
-	running := labelledStepOf("running", "E", "T1")
-	running.GateName = "synthetic-gate"
+	running := listedStepOf("running")
 	running.ReadOnly = false
-	ended := labelledStepOf("ended", "E", "T2")
+	ended := listedStepOf("ended")
 	if err := s.ApplyEngine(ctx, []EngineOp{running, ended}, t0); err != nil {
 		t.Fatalf("ApplyEngine add: %v", err)
 	}
 	if err := s.ApplyEngine(ctx, []EngineOp{
 		StepReturn{ID: "running", Result: `{"summary":"synthetic"}`, Checks: []StepCheck{
-			{Round: 1, Name: "gate", OK: false, Detail: "exit 1", Stdout: "synthetic out", Stderr: "synthetic err"},
+			{Round: 1, Name: "head", OK: false, Detail: "exit 1", Stdout: "synthetic out", Stderr: "synthetic err"},
 		}},
-		StepWatch{ID: "running", Verdict: StepVerdict{Kind: "judge", Round: 1, Verdict: "unmet"}, Doing: "testing"},
 		StepLoop{
 			ID: "running", Round: 2, Limited: true, LimitKind: "synthetic-kind", LimitResets: t0.Add(time.Hour),
 			Stage: StepStageLimited, StageFrom: t0.Add(time.Minute),
@@ -124,12 +140,12 @@ func TestStepListingsCarryEveryListedFieldOfTheRow(t *testing.T) {
 	}, t0.Add(2*time.Minute)); err != nil {
 		t.Fatalf("ApplyEngine writes: %v", err)
 	}
-	listings, err := s.StepListings(ctx, "E", "")
+	listings, err := s.CallerStepListings(ctx, listingCaller)
 	if err != nil {
-		t.Fatalf("StepListings: %v", err)
+		t.Fatalf("CallerStepListings: %v", err)
 	}
 	if got := len(listings); got != 2 {
-		t.Fatalf("StepListings = %d listings, want 2", got)
+		t.Fatalf("CallerStepListings = %d listings, want 2", got)
 	}
 	for _, listing := range listings {
 		row, err := s.Step(ctx, listing.ID)
@@ -143,9 +159,9 @@ func TestStepListingsCarryEveryListedFieldOfTheRow(t *testing.T) {
 	// Both started at t0, so the listings are in id order: ended, then running.
 	endedListing, runningListing := listings[0], listings[1]
 	if runningListing.LoopLimitResets.IsZero() || runningListing.LoopStageFrom.IsZero() ||
-		len(runningListing.Checks) != 1 || len(runningListing.Verdicts) != 1 || runningListing.Summary != "synthetic" ||
+		len(runningListing.Checks) != 1 || runningListing.Summary != "synthetic" ||
 		endedListing.Ended.IsZero() || endedListing.End != "done" || endedListing.Summary != "synthetic ended" {
-		t.Errorf("listings = %+v, want the running step's limit, stage, check, verdict and summary and the ended "+
+		t.Errorf("listings = %+v, want the running step's limit, stage, check and summary and the ended "+
 			"step's end and summary", listings)
 	}
 }
@@ -156,30 +172,31 @@ const (
 	listingResultMarker = "synthetic-result-marker"
 )
 
-// seedLargeListingSteps stores, in epic E, ended steps and one running step, each with a 64 KiB prompt and a result
-// that holds a 32 KiB note besides its summary, and one running step in epic F.
-func seedLargeListingSteps(t *testing.T, s *Store, ended int) {
-	t.Helper()
+// TestStepListingsCarryNoPromptOrResultText stores an ended step and a running one, each with a 64 KiB prompt and a
+// result that holds a 32 KiB note besides its summary: each listing has the result's summary and none of the prompt's
+// or result's text.
+func TestStepListingsCarryNoPromptOrResultText(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
-	prompt := listingPromptMarker + strings.Repeat("p", 64<<10)
-	result := `{"notes":"` + listingResultMarker + strings.Repeat("r", 32<<10) +
-		`","summary":"synthetic summary"}`
-	var ops []EngineOp
-	add := func(id, epic, task string) {
-		step := labelledStepOf(id, epic, task)
-		step.Prompt = prompt
-		ops = append(ops, step, StepReturn{ID: id, Result: result})
-	}
-	for i := range ended {
-		id := fmt.Sprintf("ended-%03d", i)
-		add(id, "E", fmt.Sprintf("T%d", i%3))
-		ops = append(ops, StepEnd{ID: id, End: "done", Status: "DONE", Reason: "returned"})
-	}
-	add("running-e", "E", "T0")
-	add("running-f", "F", "T0")
-	if err := s.ApplyEngine(ctx, ops, engineNowAt()); err != nil {
+	s := openListingStore(t)
+	result := `{"notes":"` + listingResultMarker + strings.Repeat("r", 32<<10) + `","summary":"synthetic summary"}`
+	ended, running := listedStepOf("ended"), listedStepOf("running")
+	ended.Prompt = listingPromptMarker + strings.Repeat("p", 64<<10)
+	running.Prompt = ended.Prompt
+	if err := s.ApplyEngine(ctx, []EngineOp{
+		ended, StepReturn{ID: "ended", Result: result}, StepEnd{ID: "ended", End: "done", Status: "DONE"},
+		running, StepReturn{ID: "running", Result: result},
+	}, engineNowAt()); err != nil {
 		t.Fatalf("ApplyEngine: %v", err)
 	}
+	listings, err := s.CallerStepListings(ctx, listingCaller)
+	if err != nil {
+		t.Fatalf("CallerStepListings: %v", err)
+	}
+	if got := stepListingIDs(listings); !slices.Equal(got, []string{"ended", "running"}) {
+		t.Fatalf("CallerStepListings = %v, want ended and running", got)
+	}
+	requireLeanListings(t, listings)
 }
 
 // requireLeanListings fails unless every listing carries the fixture's summary and none of its prompt or result text.
@@ -196,35 +213,6 @@ func requireLeanListings(t *testing.T, listings []StepListing) {
 	}
 }
 
-// TestStepListingsCarryNoPromptOrResultText stores steps with large prompts and results and reads them as listings,
-// by epic and as the running steps: each listing has the result's summary and none of the prompt's or
-// result's text.
-func TestStepListingsCarryNoPromptOrResultText(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s := openSyncStore(t)
-	seedLargeListingSteps(t, s, 6)
-	byEpic, err := s.StepListings(ctx, "E", "")
-	if err != nil {
-		t.Fatalf("StepListings: %v", err)
-	}
-	if len(byEpic) != 7 {
-		t.Fatalf("StepListings of E = %d listings, want 7", len(byEpic))
-	}
-	requireLeanListings(t, byEpic)
-	running, ended, err := s.RunningStepListings(ctx, "", "")
-	if err != nil {
-		t.Fatalf("RunningStepListings: %v", err)
-	}
-	requireLeanListings(t, running)
-	if got := stepListingIDs(running); !reflect.DeepEqual(got, []string{"running-e", "running-f"}) {
-		t.Errorf("running listings = %v, want running-e and running-f", got)
-	}
-	if want := map[string]int{"E": 6}; !reflect.DeepEqual(ended, want) {
-		t.Errorf("ended = %v, want %v", ended, want)
-	}
-}
-
 // stepListingIDs returns the ids of listings, in order.
 func stepListingIDs(listings []StepListing) []string {
 	ids := make([]string, 0, len(listings))
@@ -232,88 +220,4 @@ func stepListingIDs(listings []StepListing) []string {
 		ids = append(ids, listing.ID)
 	}
 	return ids
-}
-
-// recordedQueryNames returns the sqlc name of each query recorder ran, in order.
-func recordedQueryNames(recorder *planRecorder) []string {
-	names := make([]string, 0, len(recorder.texts))
-	for _, text := range recorder.texts {
-		name, ok := queryName(text)
-		if !ok {
-			name = text
-		}
-		names = append(names, name)
-	}
-	return names
-}
-
-// TestRunningStepListingsReadOnlyTheOpenStepsAndTheLabelCounts reads the running steps of a store whose epic E holds
-// forty ended steps, narrowed in each way. Each read issues the same two queries, the open steps' listings and the
-// count of the labeled steps by label, however many steps have ended, and the counts of the ended steps follow the
-// narrowing. An unlabelled open step is never listed.
-func TestRunningStepListingsReadOnlyTheOpenStepsAndTheLabelCounts(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s := openSyncStore(t)
-	seedLargeListingSteps(t, s, 40)
-	if err := s.ApplyEngine(ctx, []EngineOp{stepAddOf("unlabelled")}, engineNowAt()); err != nil {
-		t.Fatalf("ApplyEngine: %v", err)
-	}
-	cases := []struct {
-		name, epic, task string
-		running          []string
-		ended            map[string]int
-	}{
-		{name: "every epic", running: []string{"running-e", "running-f"}, ended: map[string]int{"E": 40}},
-		{name: "one epic", epic: "E", running: []string{"running-e"}, ended: map[string]int{"E": 40}},
-		{name: "one task", task: "T0", running: []string{"running-e", "running-f"}, ended: map[string]int{"E": 14}},
-		{name: "epic and task", epic: "E", task: "T1", running: nil, ended: map[string]int{"E": 13}},
-		{name: "no ended step", epic: "F", running: []string{"running-f"}, ended: map[string]int{}},
-	}
-	for _, tc := range cases {
-		recorder := &planRecorder{db: s.db.DB}
-		listings, ended, err := readRunningStepListings(ctx, sqlcgen.New(recorder), tc.epic, tc.task)
-		if err != nil {
-			t.Fatalf("%s: readRunningStepListings: %v", tc.name, err)
-		}
-		want := []string{"ListOpenStepListings", "CountLabelledSteps"}
-		if got := recordedQueryNames(recorder); !reflect.DeepEqual(got, want) {
-			t.Errorf("%s: queries = %v, want %v", tc.name, got, want)
-		}
-		if got := stepListingIDs(listings); !slices.Equal(got, tc.running) {
-			t.Errorf("%s: running = %v, want %v", tc.name, got, tc.running)
-		}
-		if !reflect.DeepEqual(ended, tc.ended) {
-			t.Errorf("%s: ended = %v, want %v", tc.name, ended, tc.ended)
-		}
-	}
-}
-
-// TestStepListingsIssueOneQueryPerRead checks that a read of an epic's listings, narrowed to a task or not, issues one
-// query, the view's search by the epic's labels, however many steps the epic holds.
-func TestStepListingsIssueOneQueryPerRead(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s := openWriterAt(t, filepath.Join(t.TempDir(), "orrery.db"))
-	seedLargeListingSteps(t, s, 20)
-	for _, tc := range []struct {
-		epic, task, query string
-		count             int
-	}{
-		{epic: "E", query: "ListEpicStepListings", count: 21},
-		{epic: "E", task: "T2", query: "ListEpicTaskStepListings", count: 6},
-		{task: "T0", query: "ListLabelledStepListings", count: 9},
-	} {
-		recorder := &planRecorder{db: s.db.DB}
-		listings, err := readStepListings(ctx, sqlcgen.New(recorder), tc.epic, tc.task)
-		if err != nil {
-			t.Fatalf("readStepListings(%q, %q): %v", tc.epic, tc.task, err)
-		}
-		if got := recordedQueryNames(recorder); !reflect.DeepEqual(got, []string{tc.query}) {
-			t.Errorf("readStepListings(%q, %q) queries = %v, want [%s]", tc.epic, tc.task, got, tc.query)
-		}
-		if len(listings) != tc.count {
-			t.Errorf("readStepListings(%q, %q) = %d listings, want %d", tc.epic, tc.task, len(listings), tc.count)
-		}
-	}
 }

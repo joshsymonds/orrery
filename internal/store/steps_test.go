@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 )
@@ -14,74 +13,7 @@ func stepAddOf(id string) StepAdd {
 	return StepAdd{
 		ID: id, Agent: "implementer", Prompt: "do it", Schema: `{"type":"object"}`,
 		Workspace: "/ws/" + id, Revision: "abc123", Worktree: "/wt/" + id, DoneValue: "DONE",
-		ReadOnly: true, Owned: []string{"a.go", "b.go"}, Gate: []string{"go test ./..."},
-		GateLimit: 90 * time.Second, ModelLimit: 60 * time.Minute,
-	}
-}
-
-func TestStepVerdictJSONNames(t *testing.T) {
-	t.Parallel()
-	raw, err := json.Marshal(StepVerdict{
-		At: 1700000000, Kind: "monitor", Trip: "silent", Round: 0, Verdict: "looping",
-		Detail: "editing", Error: "", Action: "nudge",
-	})
-	if err != nil {
-		t.Fatalf("Marshal: %v", err)
-	}
-	want := `{"at":1700000000,"kind":"monitor","trip":"silent","round":0,"verdict":"looping",` +
-		`"detail":"editing","error":"","action":"nudge"}`
-	if got := string(raw); got != want {
-		t.Fatalf("StepVerdict JSON: got %s, want %s", got, want)
-	}
-}
-
-func TestStepWatchAppendsVerdictsInOrderAndKeepsDoing(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s := openSyncStore(t)
-	t0 := engineNowAt()
-	if err := s.ApplyEngine(ctx, []EngineOp{stepAddOf("s1")}, t0); err != nil {
-		t.Fatalf("ApplyEngine add: %v", err)
-	}
-	fresh, err := s.Step(ctx, "s1")
-	if err != nil {
-		t.Fatalf("Step after add: %v", err)
-	}
-	if fresh.Doing != "" || len(fresh.Verdicts) != 0 || fresh.ModelLimit != 60*time.Minute {
-		t.Fatalf("new step: got Doing %q Verdicts %+v ModelLimit %v, want empty, none and 60m",
-			fresh.Doing, fresh.Verdicts, fresh.ModelLimit)
-	}
-
-	t1 := t0.Add(time.Minute)
-	first := StepVerdict{Kind: "monitor", Trip: "silent", Verdict: "looping", Detail: "editing", Action: "nudge"}
-	if err := s.ApplyEngine(
-		ctx,
-		[]EngineOp{StepWatch{ID: "s1", Verdict: first, Doing: "running tests"}},
-		t1,
-	); err != nil {
-		t.Fatalf("ApplyEngine first watch: %v", err)
-	}
-
-	t2 := t1.Add(time.Minute)
-	second := StepVerdict{Kind: "judge", Round: 1, Verdict: "", Error: "timeout", Action: "continue"}
-	if err := s.ApplyEngine(ctx, []EngineOp{StepWatch{ID: "s1", Verdict: second}}, t2); err != nil {
-		t.Fatalf("ApplyEngine second watch: %v", err)
-	}
-
-	got, err := s.Step(ctx, "s1")
-	if err != nil {
-		t.Fatalf("Step: %v", err)
-	}
-	first.At = t1.Unix()
-	second.At = t2.Unix()
-	if want := []StepVerdict{first, second}; !reflect.DeepEqual(got.Verdicts, want) {
-		t.Fatalf("Verdicts: got %+v, want %+v", got.Verdicts, want)
-	}
-	if got.Doing != "running tests" {
-		t.Fatalf("Doing: got %q, want running tests kept by the op with no Doing", got.Doing)
-	}
-	if got.ModelLimit != 60*time.Minute || got.Result != "" || got.End != "" {
-		t.Fatalf("other fields changed: ModelLimit %v Result %q End %q", got.ModelLimit, got.Result, got.End)
+		ReadOnly: true, Owned: []string{"a.go", "b.go"},
 	}
 }
 
@@ -102,9 +34,6 @@ func TestStepAddStoresEveryFieldWithEndEmpty(t *testing.T) {
 	s := openSyncStore(t)
 	now := engineNowAt()
 	add := stepAddOf("s1")
-	add.GateName = "lint"
-	add.GateSource = "gates.toml"
-	add.GateNeeds = []StepNeed{{Pool: "pool-a", Count: 2}, {Pool: "pool-b", Count: 1}}
 	add.Agents = `{"orrery-reviewer-scale":{"description":"scale","prompt":"check scale","model":"haiku"}}`
 	if err := s.ApplyEngine(ctx, []EngineOp{add}, now); err != nil {
 		t.Fatalf("ApplyEngine: %v", err)
@@ -117,52 +46,11 @@ func TestStepAddStoresEveryFieldWithEndEmpty(t *testing.T) {
 	want := StepRow{
 		ID: "s1", Agent: "implementer", Prompt: "do it", Schema: `{"type":"object"}`,
 		Workspace: "/ws/s1", Revision: "abc123", Worktree: "/wt/s1", DoneValue: "DONE",
-		ReadOnly: true, Owned: []string{"a.go", "b.go"}, Gate: []string{"go test ./..."},
-		GateLimit: 90 * time.Second, ModelLimit: 60 * time.Minute, Started: now, Checks: []StepCheck{},
-		Verdicts: []StepVerdict{}, GateName: "lint", GateSource: "gates.toml",
-		GateNeeds: []StepNeed{{Pool: "pool-a", Count: 2}, {Pool: "pool-b", Count: 1}},
-		Agents:    add.Agents, LoopStage: StepStageTurn, LoopStageFrom: now,
+		ReadOnly: true, Owned: []string{"a.go", "b.go"}, Started: now, Checks: []StepCheck{},
+		Agents: add.Agents, LoopStage: StepStageTurn, LoopStageFrom: now,
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("Step: got %+v, want %+v", got, want)
-	}
-}
-
-func TestStepGateReadsBackThroughEveryReader(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s := openSyncStore(t)
-	add := labelledStepOf("s1", "E1", "T1")
-	add.GateName = "lint"
-	add.GateSource = "gates.toml"
-	add.GateNeeds = []StepNeed{{Pool: "pool-a", Count: 2}, {Pool: "pool-b", Count: 1}}
-	if err := s.ApplyEngine(ctx, []EngineOp{add}, engineNowAt()); err != nil {
-		t.Fatalf("ApplyEngine: %v", err)
-	}
-
-	got, err := s.Step(ctx, "s1")
-	if err != nil {
-		t.Fatalf("Step: %v", err)
-	}
-	if got.GateName != "lint" || got.GateSource != "gates.toml" || !reflect.DeepEqual(got.GateNeeds, add.GateNeeds) {
-		t.Fatalf("Step gate: got name %q source %q needs %+v, want lint, gates.toml and %+v",
-			got.GateName, got.GateSource, got.GateNeeds, add.GateNeeds)
-	}
-
-	open, err := s.OpenSteps(ctx)
-	if err != nil {
-		t.Fatalf("OpenSteps: %v", err)
-	}
-	if len(open) != 1 || !reflect.DeepEqual(open[0], got) {
-		t.Fatalf("OpenSteps: got %+v, want the row Step read %+v", open, got)
-	}
-
-	labeled, err := s.LabelledSteps(ctx, "", "")
-	if err != nil {
-		t.Fatalf("LabelledSteps: %v", err)
-	}
-	if len(labeled) != 1 || !reflect.DeepEqual(labeled[0], got) {
-		t.Fatalf("LabelledSteps: got %+v, want the row Step read %+v", labeled, got)
 	}
 }
 
@@ -171,9 +59,9 @@ func TestStepAgentsReadBackThroughEveryReader(t *testing.T) {
 	ctx := context.Background()
 	s := openSyncStore(t)
 	const agents = `{"orrery-reviewer-scale":{"description":"scale","prompt":"check scale","model":"haiku"}}`
-	withAgents := labelledStepOf("s1", "E1", "T1")
+	withAgents := stepAddOf("s1")
 	withAgents.Agents = agents
-	withoutAgents := labelledStepOf("s2", "E1", "T1")
+	withoutAgents := stepAddOf("s2")
 	if err := s.ApplyEngine(ctx, []EngineOp{withAgents, withoutAgents}, engineNowAt()); err != nil {
 		t.Fatalf("ApplyEngine: %v", err)
 	}
@@ -199,83 +87,6 @@ func TestStepAgentsReadBackThroughEveryReader(t *testing.T) {
 	}
 	if len(open) != 2 || !reflect.DeepEqual(open[0], got) || open[1].Agents != "" {
 		t.Fatalf("OpenSteps: got %+v, want the row Step read %+v and an empty agents second", open, got)
-	}
-
-	labeled, err := s.LabelledSteps(ctx, "", "")
-	if err != nil {
-		t.Fatalf("LabelledSteps: %v", err)
-	}
-	if len(labeled) != 2 || !reflect.DeepEqual(labeled[0], got) || labeled[1].Agents != "" {
-		t.Fatalf("LabelledSteps: got %+v, want the row Step read %+v and an empty agents second", labeled, got)
-	}
-}
-
-func TestStepWithoutGateReadsBackEmptyGate(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s := openSyncStore(t)
-	if err := s.ApplyEngine(ctx, []EngineOp{stepAddOf("s1")}, engineNowAt()); err != nil {
-		t.Fatalf("ApplyEngine: %v", err)
-	}
-
-	got, err := s.Step(ctx, "s1")
-	if err != nil {
-		t.Fatalf("Step: %v", err)
-	}
-	if got.GateName != "" || got.GateSource != "" || len(got.GateNeeds) != 0 {
-		t.Fatalf("step without a gate: got name %q source %q needs %+v, want empty, empty and none",
-			got.GateName, got.GateSource, got.GateNeeds)
-	}
-}
-
-func TestStepRowWrittenBeforeGateColumnsTakesTheirDefaults(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s := openSyncStore(t)
-	// This insert names no gate column, the way a row written before migration 00009 was written.
-	if _, err := s.fixtureExec(ctx, `INSERT INTO steps (id, agent, prompt, output_schema, workspace, revision,
-		worktree, done_value, read_only, owned, gate, gate_limit, started, checks, result, status, end_value, reason,
-		ended) VALUES ('old', 'implementer', 'do it', '{}', '/ws/old', 'abc123', '/wt/old', 'DONE', TRUE, '[]', '[]', 0,
-		0, '[]', '', '', '', '', 0)`); err != nil {
-		t.Fatalf("insert row without gate columns: %v", err)
-	}
-
-	var name, source, needs string
-	if err := s.db.QueryRowContext(ctx,
-		`SELECT gate_name, gate_source, gate_needs FROM steps WHERE id = 'old'`,
-	).Scan(&name, &source, &needs); err != nil {
-		t.Fatalf("read gate columns: %v", err)
-	}
-	if name != "" || source != "" || needs != "[]" {
-		t.Fatalf("gate column defaults: got name %q source %q needs %q, want empty, empty and []", name, source, needs)
-	}
-
-	got, err := s.Step(ctx, "old")
-	if err != nil {
-		t.Fatalf("Step: %v", err)
-	}
-	if got.GateName != "" || got.GateSource != "" || len(got.GateNeeds) != 0 {
-		t.Fatalf("pre-migration step: got name %q source %q needs %+v, want empty, empty and none",
-			got.GateName, got.GateSource, got.GateNeeds)
-	}
-}
-
-func TestStepGateNeedsThatIsNotJSONFailsTheRead(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s := openSyncStore(t)
-	if err := s.ApplyEngine(ctx, []EngineOp{stepAddOf("s1")}, engineNowAt()); err != nil {
-		t.Fatalf("ApplyEngine: %v", err)
-	}
-	if _, err := s.fixtureExec(ctx, `UPDATE steps SET gate_needs = 'not json' WHERE id = 's1'`); err != nil {
-		t.Fatalf("corrupt gate needs: %v", err)
-	}
-
-	if _, err := s.Step(ctx, "s1"); err == nil || !strings.Contains(err.Error(), "step s1") {
-		t.Fatalf("Step with corrupt gate needs: got %v, want an error naming step s1", err)
-	}
-	if _, err := s.OpenSteps(ctx); err == nil || !strings.Contains(err.Error(), "step s1") {
-		t.Fatalf("OpenSteps with corrupt gate needs: got %v, want an error naming step s1", err)
 	}
 }
 
@@ -339,7 +150,7 @@ func TestStepEndSetsFieldsAndOpenStepsOmitsIt(t *testing.T) {
 	t1 := t0.Add(time.Minute)
 	if err := s.ApplyEngine(
 		ctx,
-		[]EngineOp{StepEnd{ID: "s1", End: "done", Status: "passed", Reason: "gate green"}},
+		[]EngineOp{StepEnd{ID: "s1", End: "done", Status: "passed", Reason: "looks good"}},
 		t1,
 	); err != nil {
 		t.Fatalf("ApplyEngine end: %v", err)
@@ -349,8 +160,8 @@ func TestStepEndSetsFieldsAndOpenStepsOmitsIt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Step: %v", err)
 	}
-	if got.End != "done" || got.Status != "passed" || got.Reason != "gate green" || !got.Ended.Equal(t1) {
-		t.Fatalf("ended step: got End %q Status %q Reason %q Ended %v, want done passed gate green %v",
+	if got.End != "done" || got.Status != "passed" || got.Reason != "looks good" || !got.Ended.Equal(t1) {
+		t.Fatalf("ended step: got End %q Status %q Reason %q Ended %v, want done passed looks good %v",
 			got.End, got.Status, got.Reason, got.Ended, t1)
 	}
 
@@ -391,16 +202,6 @@ func TestStepUnknownIDMatchesErrNoStep(t *testing.T) {
 	) {
 		t.Fatalf("StepEnd of unknown id: got %v, want ErrNoStep", err)
 	}
-	if err := s.ApplyEngine(
-		ctx,
-		[]EngineOp{StepWatch{ID: "missing", Verdict: StepVerdict{Kind: "monitor"}, Doing: "x"}},
-		engineNowAt(),
-	); !errors.Is(
-		err,
-		ErrNoStep,
-	) {
-		t.Fatalf("StepWatch of unknown id: got %v, want ErrNoStep", err)
-	}
 }
 
 func TestStepOpsAppendNoEvent(t *testing.T) {
@@ -409,8 +210,7 @@ func TestStepOpsAppendNoEvent(t *testing.T) {
 	s := openSyncStore(t)
 	ops := []EngineOp{
 		stepAddOf("s1"),
-		StepReturn{ID: "s1", Result: "r", Checks: []StepCheck{{Round: 1, Name: "gate", OK: true}}},
-		StepWatch{ID: "s1", Verdict: StepVerdict{Kind: "monitor", Verdict: "progressing", Action: "none"}, Doing: "x"},
+		StepReturn{ID: "s1", Result: "r", Checks: []StepCheck{{Round: 1, Name: "head", OK: true}}},
 		StepEnd{ID: "s1", End: "done", Status: "passed"},
 	}
 	if err := s.ApplyEngine(ctx, ops, engineNowAt()); err != nil {
@@ -428,8 +228,8 @@ func TestStepRowSurvivesEventRetentionPrune(t *testing.T) {
 	t0 := engineNowAt()
 	ops := []EngineOp{
 		stepAddOf("s1"),
-		StepReturn{ID: "s1", Result: "kept", Checks: []StepCheck{{Round: 1, Name: "gate", OK: true, Detail: "green"}}},
-		StepEnd{ID: "s1", End: "done", Status: "passed", Reason: "gate green"},
+		StepReturn{ID: "s1", Result: "kept", Checks: []StepCheck{{Round: 1, Name: "head", OK: true, Detail: "green"}}},
+		StepEnd{ID: "s1", End: "done", Status: "passed", Reason: "looks good"},
 	}
 	if err := s.ApplyEngine(ctx, ops, t0); err != nil {
 		t.Fatalf("ApplyEngine step ops: %v", err)
@@ -487,129 +287,6 @@ func stepIDsOf(rows []StepRow) []string {
 		ids = append(ids, row.ID)
 	}
 	return ids
-}
-
-func labelledStepOf(id, epic, task string) StepAdd {
-	add := stepAddOf(id)
-	add.Epic = epic
-	add.Task = task
-	return add
-}
-
-func TestStepAddStoresLabelsAndLabelledStepsReadsThem(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s := openSyncStore(t)
-	now := engineNowAt()
-	if err := s.ApplyEngine(ctx, []EngineOp{labelledStepOf("s1", "orrery-epic", "store-labels")}, now); err != nil {
-		t.Fatalf("ApplyEngine: %v", err)
-	}
-
-	got, err := s.Step(ctx, "s1")
-	if err != nil {
-		t.Fatalf("Step: %v", err)
-	}
-	if got.Epic != "orrery-epic" || got.Task != "store-labels" {
-		t.Fatalf("Step labels: got epic %q task %q, want orrery-epic and store-labels", got.Epic, got.Task)
-	}
-
-	labeled, err := s.LabelledSteps(ctx, "", "")
-	if err != nil {
-		t.Fatalf("LabelledSteps: %v", err)
-	}
-	if len(labeled) != 1 || labeled[0].ID != "s1" || labeled[0].Epic != "orrery-epic" ||
-		labeled[0].Task != "store-labels" || !reflect.DeepEqual(labeled[0].Owned, []string{"a.go", "b.go"}) {
-		t.Fatalf("LabelledSteps: got %+v, want the labeled s1 row with its labels and owned paths", labeled)
-	}
-}
-
-func TestLabelledStepsLeavesOutUnlabelledRows(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s := openSyncStore(t)
-	now := engineNowAt()
-	if err := s.ApplyEngine(ctx, []EngineOp{stepAddOf("plain"), labelledStepOf("tagged", "e", "t")}, now); err != nil {
-		t.Fatalf("ApplyEngine: %v", err)
-	}
-
-	plain, err := s.Step(ctx, "plain")
-	if err != nil {
-		t.Fatalf("Step of unlabelled row: %v", err)
-	}
-	if plain.Epic != "" || plain.Task != "" {
-		t.Fatalf("unlabelled row: got epic %q task %q, want empty and empty", plain.Epic, plain.Task)
-	}
-
-	labeled, err := s.LabelledSteps(ctx, "", "")
-	if err != nil {
-		t.Fatalf("LabelledSteps: %v", err)
-	}
-	if got := stepIDsOf(labeled); !reflect.DeepEqual(got, []string{"tagged"}) {
-		t.Fatalf("LabelledSteps unfiltered: got %v, want [tagged]", got)
-	}
-}
-
-func TestLabelledStepsFiltersByEpicAndTask(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s := openSyncStore(t)
-	now := engineNowAt()
-	if err := s.ApplyEngine(ctx, []EngineOp{
-		labelledStepOf("s1", "E1", "T1"),
-		labelledStepOf("s2", "E1", "T2"),
-		labelledStepOf("s3", "E2", "T1"),
-		stepAddOf("s4"),
-	}, now); err != nil {
-		t.Fatalf("ApplyEngine: %v", err)
-	}
-
-	cases := []struct {
-		name        string
-		epic, task  string
-		wantStepIDs []string
-	}{
-		{name: "epic only", epic: "E1", wantStepIDs: []string{"s1", "s2"}},
-		{name: "task only", task: "T1", wantStepIDs: []string{"s1", "s3"}},
-		{name: "epic and task", epic: "E1", task: "T1", wantStepIDs: []string{"s1"}},
-		{name: "unknown epic", epic: "E9", wantStepIDs: []string{}},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			rows, err := s.LabelledSteps(ctx, tc.epic, tc.task)
-			if err != nil {
-				t.Fatalf("LabelledSteps(%q, %q): %v", tc.epic, tc.task, err)
-			}
-			if got := stepIDsOf(rows); !reflect.DeepEqual(got, tc.wantStepIDs) {
-				t.Fatalf("LabelledSteps(%q, %q): got %v, want %v", tc.epic, tc.task, got, tc.wantStepIDs)
-			}
-		})
-	}
-}
-
-func TestLabelledStepsOrdersByStartedThenID(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s := openSyncStore(t)
-	t0 := engineNowAt()
-	later := t0.Add(time.Minute)
-	if err := s.ApplyEngine(ctx, []EngineOp{labelledStepOf("b", "e", "t")}, later); err != nil {
-		t.Fatalf("ApplyEngine b: %v", err)
-	}
-	if err := s.ApplyEngine(ctx, []EngineOp{labelledStepOf("c", "e", "t")}, t0); err != nil {
-		t.Fatalf("ApplyEngine c: %v", err)
-	}
-	if err := s.ApplyEngine(ctx, []EngineOp{labelledStepOf("a", "e", "t")}, t0); err != nil {
-		t.Fatalf("ApplyEngine a: %v", err)
-	}
-
-	rows, err := s.LabelledSteps(ctx, "e", "t")
-	if err != nil {
-		t.Fatalf("LabelledSteps: %v", err)
-	}
-	if got, want := stepIDsOf(rows), []string{"a", "c", "b"}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("LabelledSteps order: got %v, want %v (started, then id)", got, want)
-	}
 }
 
 func TestStepUnownedReadsBackWithItsRowAndDefaultsFalse(t *testing.T) {

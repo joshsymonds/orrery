@@ -36,7 +36,7 @@ func TestFleetIsProtobufStoreKeepsKindAsEnumNumber(t *testing.T) {
 			continue
 		}
 		at := queued.Add(time.Duration(i) * time.Second)
-		id, err := s.QueueWork(ctx, host, kind, WorkOwner{}, []byte(kind.String()), at)
+		id, err := s.QueueWork(ctx, host, kind, []byte(kind.String()), at)
 		if err != nil {
 			t.Fatalf("QueueWork %s: %v", kind, err)
 		}

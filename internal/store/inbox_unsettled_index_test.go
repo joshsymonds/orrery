@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// unsettledIndexName is the partial index migration 00205 builds on host_inbox, over the unsettled items of each host.
+// unsettledIndexName is the partial index on host_inbox, over the unsettled items of each host.
 const unsettledIndexName = "host_inbox_unsettled"
 
 // TestInboxUnsettledIndexInQueryPlan checks that ListUnsettledInbox, the query that reads a host's unsettled items,
@@ -21,7 +21,7 @@ func TestInboxUnsettledIndexInQueryPlan(t *testing.T) {
 	}
 	s := openWriterAt(t, filepath.Join(t.TempDir(), "orrery.db"))
 	details := planDetails(t, s.read.DB, "ListUnsettledInbox", text)
-	t.Logf("EXPLAIN QUERY PLAN of ListUnsettledInbox:\n%s", strings.Join(details, "\n"))
+	t.Logf("EXPLAIN of ListUnsettledInbox:\n%s", strings.Join(details, "\n"))
 	if !slices.ContainsFunc(details, func(detail string) bool {
 		return strings.Contains(detail, "USING INDEX "+unsettledIndexName)
 	}) {

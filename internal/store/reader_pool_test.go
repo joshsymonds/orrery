@@ -56,9 +56,9 @@ func TestReaderPoolOpensOneConnection(t *testing.T) {
 }
 
 // TestReaderPoolReadsWhileWriteHoldsWriteLock reads through a pooled reader while a write of a Store on the same file
-// holds BEGIN IMMEDIATE. writeDB runs the write's function after BEGIN IMMEDIATE and before COMMIT, and the function
-// blocks until the test closes release. The read returns while the lock is held, because a WAL reader never waits for
-// the write lock.
+// holds the writer. writeDB runs the write's function after BEGIN and before COMMIT, and the function
+// blocks until the test closes release. The read returns while the writer is held, because a PostgreSQL reader never
+// waits for a writer.
 func TestReaderPoolReadsWhileWriteHoldsWriteLock(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

@@ -3,10 +3,10 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"testing"
-
-	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+	"time"
 )
 
 // alertStoreRow returns an alert of id raised at at, for one user, with the content of a notice.
@@ -14,7 +14,7 @@ func alertStoreRow(id string, at int64) AlertRow {
 	return AlertRow{
 		ID: id, User: "josh@example.com", Key: NoticeHistoryKey{Alert: id},
 		State: "waiting", Title: "Claude is waiting", Body: "the session has been idle", Block: "step-7",
-		BlockRef: "orrery-0123456/epic-one", Message: 42, Quiet: true, Time: at,
+		BlockRef: "block-ref-1", Quiet: true, Time: at,
 	}
 }
 
@@ -208,10 +208,9 @@ func TestAlertStoreUsers(t *testing.T) {
 		t.Fatalf("Users of an empty inbox = %v, %v, want none", users, err)
 	}
 	for i, login := range []string{"zoe@example.com", "amy@example.com"} {
-		if err := s.write(ctx, func(queries *sqlcgen.Queries) error {
-			return queries.InsertUser(ctx, sqlcgen.InsertUserParams{Login: login, Created: int64(i + 1)})
-		}); err != nil {
-			t.Fatalf("InsertUser %s: %v", login, err)
+		id := fmt.Sprintf("device-%d", i)
+		if _, err := s.RegisterDevice(ctx, id, login, "web", "Synthetic", time.Unix(int64(i+1), 0)); err != nil {
+			t.Fatalf("RegisterDevice of %s: %v", login, err)
 		}
 	}
 	users, err := s.Users(ctx)
@@ -251,7 +250,7 @@ func TestAlertStoreNewestOfKey(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := openSyncStore(t)
-	key := NoticeHistoryKey{Alert: "queue warden on box"}
+	key := NoticeHistoryKey{Alert: "disk full on box"}
 	if _, err := s.NewestAlert(ctx, key); !errors.Is(err, ErrNoAlert) {
 		t.Fatalf("NewestAlert of a key with no alert: %v, want ErrNoAlert", err)
 	}

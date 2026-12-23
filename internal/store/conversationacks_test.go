@@ -29,7 +29,7 @@ func storedConversationAck(t *testing.T, raw *sql.DB, device, conversation, tran
 func TestConversationAckCoalescedNeverOlder(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s, raw := openNodeStore(t)
+	s, raw := openClientMessageStore(t)
 	const device, conversation, transcript = "device-1", "pane:host-a/%3", "transcript-1"
 	// The times are fixed instants, so each row's at is the one its call was given.
 	first := time.Unix(1700000100, 0)

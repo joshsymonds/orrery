@@ -83,8 +83,10 @@ func TestSessionEventsStreamFeedSilentWithoutAppend(t *testing.T) {
 	feed := &sessionFeedRecorder{}
 	s.OnSessionEvents(feed.record)
 
-	// An epic's create touches neither table, so the hook calls nothing.
-	createEpic(t, s, fullEpic(claimEpic))
+	// An account's add touches neither table, so the hook calls nothing.
+	if _, err := s.AddAccount(ctx, NewAccount{ID: "acct-a", Name: "Synthetic", Provider: "anthropic"}); err != nil {
+		t.Fatalf("AddAccount: %v", err)
+	}
 	if calls := feed.take(); len(calls) != 0 {
 		t.Errorf("hook calls after a write that touches neither table = %v, want none", calls)
 	}

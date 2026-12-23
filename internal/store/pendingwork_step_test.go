@@ -2,15 +2,12 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"reflect"
 	"testing"
 	"time"
 )
-
-// pendingStepsVersion is the version the migration of the pending rows of steps walks up from: the store as
-// 00224_run_pulse.sql left it, which has no pending_work table.
-const pendingStepsVersion = 224
 
 // pendingStepRows returns every pending_work row of s, in order of work.
 func pendingStepRows(t *testing.T, s *Store) []PendingWork {
@@ -65,7 +62,7 @@ func TestPendingWorkRecordStepFailedWriteLeavesNeitherRow(t *testing.T) {
 	s, _ := openPendingStore(t)
 	addPendingEngines(t, s, "eng-rolled")
 	ops := []EngineOp{
-		StepAdd{ID: "step-rolled", Agent: "implementer", Prompt: "do it", Caller: EpicCaller{Session: "eng-rolled"}},
+		StepAdd{ID: "step-rolled", Agent: "implementer", Prompt: "do it", Caller: Caller{Session: "eng-rolled"}},
 		StepReturn{ID: "step-missing", Result: "R"},
 	}
 	if err := s.ApplyEngine(context.Background(), ops, pendingAt()); err == nil {
@@ -89,7 +86,7 @@ func TestPendingWorkRecordStepDuplicateInsertLeavesNoRow(t *testing.T) {
 	addPendingEngines(t, s, "eng-first", "eng-second")
 	startStepAt(t, s, "step-dup", "eng-first", pendingAt())
 
-	dup := StepAdd{ID: "step-dup", Agent: "implementer", Prompt: "do it", Caller: EpicCaller{Session: "eng-second"}}
+	dup := StepAdd{ID: "step-dup", Agent: "implementer", Prompt: "do it", Caller: Caller{Session: "eng-second"}}
 	if err := s.ApplyEngine(context.Background(), []EngineOp{dup}, pendingAt().Add(time.Minute)); err == nil {
 		t.Fatal("ApplyEngine with a duplicate step id succeeded, want an error")
 	}
@@ -113,7 +110,7 @@ func TestPendingWorkRecordStepWithoutCallerWritesNone(t *testing.T) {
 		StepAdd{ID: "step-callerless", Agent: "implementer", Prompt: "do it"},
 		StepAdd{
 			ID: "step-unresolved", Agent: "implementer", Prompt: "do it",
-			Caller: EpicCaller{Session: "no-such-session"},
+			Caller: Caller{Session: "no-such-session"},
 		},
 	}
 	if err := s.ApplyEngine(ctx, ops, pendingAt()); err != nil {
@@ -141,7 +138,7 @@ func TestPendingWorkRecordStepEndRecordsEndedOnce(t *testing.T) {
 	first := pendingAt().Add(30 * time.Second)
 	endPendingStep(t, s, "step-ended", "E", first)
 	later := first.Add(time.Minute)
-	end := StepEnd{ID: "step-ended", End: "done", Status: "passed", Reason: "gate green"}
+	end := StepEnd{ID: "step-ended", End: "done", Status: "passed", Reason: "looks good"}
 	if err := s.ApplyEngine(ctx, []EngineOp{end}, later); err != nil {
 		t.Fatalf("ApplyEngine second end of step-ended: %v", err)
 	}
@@ -150,4 +147,12 @@ func TestPendingWorkRecordStepEndRecordsEndedOnce(t *testing.T) {
 	if len(open) != 1 || !open[0].Ended.Equal(first) {
 		t.Errorf("OpenWork(eng-ended) = %+v, want the one ended row with its first end %v", open, first)
 	}
+}
+
+// rowsDone closes rows and returns the error that ended them, or the error of the close.
+func rowsDone(rows *sql.Rows) error {
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	return rows.Close()
 }

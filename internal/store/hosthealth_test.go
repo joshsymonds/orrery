@@ -35,7 +35,7 @@ func sameHostHealth(a, b store.HostHealth) bool {
 // TestHealthInboxStoreKeepsEveryRow checks that each SaveHostHealth of a host adds a row rather than replacing one.
 func TestHealthInboxStoreKeepsEveryRow(t *testing.T) {
 	t.Parallel()
-	s, _ := openEpicCallStore(t)
+	s, _ := openCallerStore(t)
 	for n, health := range []string{"first health", "second health", "third health"} {
 		at := time.Unix(hostHealthAt+int64(n), 0)
 		saveHostHealth(t, s, hostHealthOmega, at, at, health)
@@ -52,7 +52,7 @@ func TestHealthInboxStoreKeepsEveryRow(t *testing.T) {
 func TestHealthInboxStoreNewestRow(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	s, path := openEpicCallStore(t)
+	s, path := openCallerStore(t)
 	first := time.Unix(hostHealthAt, 0)
 	saveHostHealth(t, s, hostHealthOmega, first, first, "first health of omega")
 	newest := store.HostHealth{
@@ -97,7 +97,7 @@ func TestHealthInboxStoreNewestRow(t *testing.T) {
 // the cutoff, and is gone after a save at t+EventRetention+1s. A row inside the window stays.
 func TestHealthInboxStorePrunesByEventRetention(t *testing.T) {
 	t.Parallel()
-	s, _ := openEpicCallStore(t)
+	s, _ := openCallerStore(t)
 	received := time.Unix(hostHealthAt, 0)
 	saveHostHealth(t, s, hostHealthOmega, received, received, "received at t")
 

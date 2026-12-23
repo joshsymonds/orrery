@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -81,34 +80,4 @@ func TestNoticeAccountLimitAnswerStoredReadAndDeleted(t *testing.T) {
 	if err = s.DeleteLimitAnswer(ctx, "acct-alpha", reset); err != nil {
 		t.Fatalf("DeleteLimitAnswer of a deleted answer: %v", err)
 	}
-}
-
-// rowsOfQuery returns the rows query reads, each as the values of its columns in order.
-func rowsOfQuery(t *testing.T, db *sql.DB, query string) [][]any {
-	t.Helper()
-	rows, err := db.Query(query)
-	if err != nil {
-		t.Fatalf("read rows: %v", err)
-	}
-	defer rows.Close()
-	cols, err := rows.Columns()
-	if err != nil {
-		t.Fatalf("columns: %v", err)
-	}
-	var out [][]any
-	for rows.Next() {
-		vals := make([]any, len(cols))
-		ptrs := make([]any, len(cols))
-		for i := range vals {
-			ptrs[i] = &vals[i]
-		}
-		if err := rows.Scan(ptrs...); err != nil {
-			t.Fatalf("scan rows: %v", err)
-		}
-		out = append(out, vals)
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatalf("iterate rows: %v", err)
-	}
-	return out
 }

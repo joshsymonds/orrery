@@ -37,7 +37,7 @@ func queueBatch(t *testing.T, st *store.Store, host string, n int, queued time.T
 	t.Helper()
 	ids := make([]int64, 0, n)
 	for i := range n {
-		id, err := st.QueueWork(t.Context(), host, batchKind, store.WorkOwner{}, []byte("work"), queued)
+		id, err := st.QueueWork(t.Context(), host, batchKind, []byte("work"), queued)
 		if err != nil {
 			t.Fatalf("QueueWork %d of %s: %v", i, host, err)
 		}

@@ -245,7 +245,7 @@ func TestSnapshotReopensReplacedStore(t *testing.T) {
 	if err = old.SyncPane(ctx, "-L a", Pane{ID: "orrery-old", Pane: "%1"}, now); err != nil {
 		t.Fatalf("SyncPane old: %v", err)
 	}
-	// The daemon stops before the reader first reads, so no WAL frames of the old file outlive it.
+	// The daemon stops before the reader first reads.
 	if err = old.Close(); err != nil {
 		t.Fatalf("Close old: %v", err)
 	}
@@ -254,7 +254,7 @@ func TestSnapshotReopensReplacedStore(t *testing.T) {
 		{ID: "orrery-old", Server: "-L a", Pane: "%1", Started: now.Unix()},
 	}, 1)
 
-	// A second store is built elsewhere, closed so its WAL is checkpointed, then renamed over the first.
+	// A second store is built elsewhere, closed, then renamed over the first.
 	replacementPath := filepath.Join(t.TempDir(), "replacement.db")
 	seedMigrated(t, replacementPath)
 	replacement, err := Open(ctx, replacementPath, noSync())
@@ -277,9 +277,8 @@ func TestSnapshotReopensReplacedStore(t *testing.T) {
 }
 
 // TestSnapshotReplacedWhileReaderHasReadAndWriterOpen covers the order a daemon restart produces: the reader reads
-// while the writer is still open, the writer closes, and another store is renamed over the path. The writer must
-// be the last connection when it closes, so its WAL is checkpointed and removed; a WAL left behind would be replayed
-// onto the new file.
+// while the writer is still open, the writer closes, and another store is renamed over the path. The reader's next
+// read returns the new store.
 func TestSnapshotReplacedWhileReaderHasReadAndWriterOpen(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

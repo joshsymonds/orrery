@@ -34,15 +34,15 @@ func TestHostTakesStoreInboxOrder(t *testing.T) {
 	settled := time.Unix(1700004200, 0)
 	const kind = fleetv1.WorkKind_WORK_KIND_UPDATE_ORRERY
 
-	first, err := s.QueueWork(ctx, "b", kind, WorkOwner{}, []byte("w1"), queued)
+	first, err := s.QueueWork(ctx, "b", kind, []byte("w1"), queued)
 	if err != nil {
 		t.Fatalf("QueueWork first: %v", err)
 	}
-	second, err := s.QueueWork(ctx, "b", kind, WorkOwner{}, []byte("w2"), queued.Add(time.Second))
+	second, err := s.QueueWork(ctx, "b", kind, []byte("w2"), queued.Add(time.Second))
 	if err != nil {
 		t.Fatalf("QueueWork second: %v", err)
 	}
-	other, err := s.QueueWork(ctx, "c", kind, WorkOwner{}, []byte("w3"), queued.Add(2*time.Second))
+	other, err := s.QueueWork(ctx, "c", kind, []byte("w3"), queued.Add(2*time.Second))
 	if err != nil {
 		t.Fatalf("QueueWork other host: %v", err)
 	}
@@ -142,17 +142,17 @@ func TestQueueWorkSettlingLandsInOneWrite(t *testing.T) {
 	queued := time.Unix(1700004000, 0)
 	const kind = fleetv1.WorkKind_WORK_KIND_UPDATE_ORRERY
 
-	first, err := s.QueueWork(ctx, "b", kind, WorkOwner{}, []byte("w1"), queued)
+	first, err := s.QueueWork(ctx, "b", kind, []byte("w1"), queued)
 	if err != nil {
 		t.Fatalf("QueueWork first: %v", err)
 	}
-	second, err := s.QueueWork(ctx, "b", kind, WorkOwner{}, []byte("w2"), queued)
+	second, err := s.QueueWork(ctx, "b", kind, []byte("w2"), queued)
 	if err != nil {
 		t.Fatalf("QueueWork second: %v", err)
 	}
 
 	errBuild := errors.New("cannot build result")
-	_, err = s.QueueWorkSettling(ctx, "b", kind, WorkOwner{}, []byte("w3"), queued, []int64{first, second},
+	_, err = s.QueueWorkSettling(ctx, "b", kind, []byte("w3"), queued, []int64{first, second},
 		func(_, superseded int64) ([]byte, error) {
 			if superseded == second {
 				return nil, errBuild
@@ -170,7 +170,7 @@ func TestQueueWorkSettlingLandsInOneWrite(t *testing.T) {
 		t.Fatalf("after failed write, unsettled = %v, want %v: nothing should land", inboxIDs(items), want)
 	}
 
-	third, err := s.QueueWorkSettling(ctx, "b", kind, WorkOwner{}, []byte("w3"), queued, []int64{first, second},
+	third, err := s.QueueWorkSettling(ctx, "b", kind, []byte("w3"), queued, []int64{first, second},
 		func(queuedID, superseded int64) ([]byte, error) {
 			return []byte(fmt.Sprintf("superseded %d by %d", superseded, queuedID)), nil
 		})

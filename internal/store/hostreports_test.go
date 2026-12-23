@@ -26,7 +26,7 @@ func sameHostReport(a, b store.HostReport) bool {
 func TestHostReportsStoreKeepsLatestHeartbeat(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	s, path := openEpicCallStore(t)
+	s, path := openCallerStore(t)
 	first := time.Unix(hostReportHeard, 0)
 	second := time.Unix(hostReportHeard+10, 0)
 	if err := s.SaveHostReport(ctx, hostReportHostA, first, []byte("first heartbeat")); err != nil {
@@ -59,7 +59,7 @@ func TestHostReportsStoreKeepsLatestHeartbeat(t *testing.T) {
 func TestHostReportsStoreListsEachHost(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	s, path := openEpicCallStore(t)
+	s, path := openCallerStore(t)
 	heardB := time.Unix(hostReportHeard, 0)
 	heardA := time.Unix(hostReportHeard+5, 0)
 	if err := s.SaveHostReport(ctx, hostReportHostB, heardB, []byte("heartbeat of b")); err != nil {

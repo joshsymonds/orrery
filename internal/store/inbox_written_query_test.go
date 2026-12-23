@@ -35,7 +35,7 @@ func (f writtenQueryFixture) queueNamed(
 	var id int64
 	var err error
 	if follow == "" {
-		id, err = f.s.QueueWork(ctx, host, kind, WorkOwner{}, []byte(name), queued)
+		id, err = f.s.QueueWork(ctx, host, kind, []byte(name), queued)
 	} else {
 		id, err = f.s.QueueFollowWork(ctx, host, kind, follow, []byte(name), queued)
 	}
@@ -108,7 +108,7 @@ func TestSettledInboxOfKindBeforePlanSearchesHostKindAndID(t *testing.T) {
 	}
 	s := openWriterAt(t, filepath.Join(t.TempDir(), "orrery.db"))
 	details := planDetails(t, s.read.DB, "ListSettledInboxOfKindBefore", text)
-	t.Logf("EXPLAIN QUERY PLAN of ListSettledInboxOfKindBefore:\n%s", strings.Join(details, "\n"))
+	t.Logf("EXPLAIN of ListSettledInboxOfKindBefore:\n%s", strings.Join(details, "\n"))
 
 	const search = "SEARCH host_inbox USING INDEX " + kindIndexName + " Index Scan ((host = $1) AND (kind = $2) AND (id < $3))"
 	if !slices.Contains(details, search) {
@@ -157,7 +157,7 @@ func TestInboxItemsOfKindBetweenReturnsTheRangeInIDOrder(t *testing.T) {
 		t.Fatalf("query ListInboxOfKindBetween is not defined in %s", queryPlanSource)
 	}
 	details := planDetails(t, f.s.read.DB, "ListInboxOfKindBetween", text)
-	t.Logf("EXPLAIN QUERY PLAN of ListInboxOfKindBetween:\n%s", strings.Join(details, "\n"))
+	t.Logf("EXPLAIN of ListInboxOfKindBetween:\n%s", strings.Join(details, "\n"))
 	const search = "SEARCH host_inbox USING INDEX " + kindIndexName + " Index Scan ((host = $1) AND (kind = $2) AND (id >= $3) AND (id <= $4))"
 	if !slices.Contains(details, search) {
 		t.Errorf("plan of ListInboxOfKindBetween %q does not contain %q", details, search)
@@ -208,7 +208,7 @@ func TestInboxItemsOfFollowsReturnsEveryKindOfTheNamedFollows(t *testing.T) {
 		t.Fatalf("query ListInboxItemsOfFollows is not defined in %s", queryPlanSource)
 	}
 	details := planDetails(t, f.s.read.DB, "ListInboxItemsOfFollows", text)
-	t.Logf("EXPLAIN QUERY PLAN of ListInboxItemsOfFollows:\n%s", strings.Join(details, "\n"))
+	t.Logf("EXPLAIN of ListInboxItemsOfFollows:\n%s", strings.Join(details, "\n"))
 	const search = "SEARCH host_inbox USING INDEX " + hostInboxFollowIndexName
 	if !slices.ContainsFunc(details, func(d string) bool {
 		return strings.HasPrefix(d, search+" ") && strings.Contains(d, "host = $1") &&

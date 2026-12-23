@@ -5,7 +5,6 @@ import (
 	"errors"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
@@ -27,27 +26,6 @@ func wantWakes(t *testing.T, seen *wakes, want ...string) {
 	if !slices.Equal(got, want) {
 		t.Errorf("hook calls = %v, want %v", got, want)
 	}
-}
-
-// TestHousekeepWakeEpicStored creates an epic, which calls the hook once with its id. A create that fails because the
-// id is stored calls nothing, and a nil hook is cleared.
-func TestHousekeepWakeEpicStored(t *testing.T) {
-	t.Parallel()
-	s := openSyncStore(t)
-	seen := &wakes{}
-	s.OnEpicStored(seen.record)
-
-	createEpic(t, s, fullEpic("repo/a"))
-	wantWakes(t, seen, "repo/a")
-
-	if err := s.CreateEpic(context.Background(), fullEpic("repo/a")); !errors.Is(err, ErrEpicExists) {
-		t.Fatalf("CreateEpic of a stored id = %v, want ErrEpicExists", err)
-	}
-	wantWakes(t, seen)
-
-	s.OnEpicStored(nil)
-	createEpic(t, s, fullEpic("repo/b"))
-	wantWakes(t, seen)
 }
 
 // TestHousekeepWakeAccountAdded adds an LLM account, which calls the hook once with its id. An add that fails because
@@ -92,35 +70,6 @@ func TestHousekeepWakeAccountAdded(t *testing.T) {
 		t.Fatalf("AddAccount acct-b: %v", err)
 	}
 	wantWakes(t, seen)
-}
-
-// TestHousekeepWakeEpicEnded sets an epic to each phase ListUnreportedEpics reports, which calls the hook with its id,
-// and to reviewing, which calls nothing.
-func TestHousekeepWakeEpicEnded(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s := openSyncStore(t)
-	createEpic(t, s, fullEpic("repo/a"))
-	seen := &wakes{}
-	s.OnEpicEnded(seen.record)
-	at := time.Unix(1_700_000_100, 0)
-	setPhase := func(phase string) {
-		t.Helper()
-		if err := s.write(ctx, func(queries *sqlcgen.Queries) error {
-			return setEpicPhase(ctx, queries, "repo/a", phase, at)
-		}); err != nil {
-			t.Fatalf("set phase %s: %v", phase, err)
-		}
-	}
-
-	setPhase("reviewing")
-	wantWakes(t, seen)
-	for _, phase := range []string{
-		"released", "done", "ended_with_gaps", "closed_superseded", "closed_shipped", "closed_abandoned",
-	} {
-		setPhase(phase)
-		wantWakes(t, seen, "repo/a")
-	}
 }
 
 // Title work waits for the turn's result and can still read the original prompt.
@@ -200,26 +149,29 @@ func TestHousekeepWakeTurnEnded(t *testing.T) {
 }
 
 // TestHousekeepWakeRolledBackWrite runs marked statements in writes that then fail, and no hook is called: a store
-// write whose epic phase statement ran and then was refused, and an engine batch whose prompt and turn end ran before
+// write whose account insert ran and then was refused, and an engine batch whose prompt and turn end ran before
 // an op that failed.
 func TestHousekeepWakeRolledBackWrite(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := openSyncStore(t)
-	createEpic(t, s, fullEpic("repo/a"))
 	if err := s.ApplyEngine(ctx, []EngineOp{
 		EngineAdd{ID: "e1", Dir: "/a", State: "idle"},
 	}, engineNowAt()); err != nil {
 		t.Fatalf("ApplyEngine add session: %v", err)
 	}
 	seen := &wakes{}
-	s.OnEpicEnded(seen.record)
+	s.OnAccountAdded(seen.record)
 	s.OnTurnEnded(seen.record)
 
 	refused := errors.New("synthetic refusal")
-	at := time.Unix(1_700_000_100, 0)
 	if err := s.write(ctx, func(queries *sqlcgen.Queries) error {
-		if err := setEpicPhase(ctx, queries, "repo/a", "released", at); err != nil {
+		if err := queries.InsertLLMAccount(
+			withHousekeepMark(ctx, hookAccountAdded, "acct-a"),
+			sqlcgen.InsertLLMAccountParams{
+				ID: "acct-a", Name: "Synthetic", Provider: "anthropic", Created: 1_700_000_100, Kind: KindSubscription,
+			},
+		); err != nil {
 			return err
 		}
 		return refused

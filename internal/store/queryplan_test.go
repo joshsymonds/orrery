@@ -14,18 +14,15 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/jackc/pgx/v5/stdlib"
-
-	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
-// queryPlanSource is the main sqlc output. Fleet queries have a separate generated file.
-const queryPlanSource = "sqlcgen/queries.sql.go"
+// queryPlanSource matches the sqlc output, one generated file for each query file.
+const queryPlanSource = "sqlcgen/*.sql.go"
 
 // TestReaderQueryPlans fails when a Reader query scans the events table without a partial index. It takes each
-// query's text from sqlc output, runs EXPLAIN on it over a migrated store, and rejects any plan row
+// query's text from sqlc output, runs EXPLAIN on it over an empty store, and rejects any plan row
 // that scans events, under its name or any alias, by a full scan or by an index that is not partial. A search of
 // events is not a scan and passes.
 // An exported *Reader method with no entry in the list below fails too, so a new reader query cannot skip the check.
@@ -33,70 +30,39 @@ func TestReaderQueryPlans(t *testing.T) {
 	t.Parallel()
 	// readerQueries names the sqlcgen queries that each exported *Reader method issues.
 	readerQueries := map[string][]string{
-		"Events":             {"EventPageAfter", "OldestEventSeq", "NewestEventSeq", "ListUnfinishedEngineText"},
-		"Snapshot":           {"ListSessions", "NewestEventSeq"},
-		"EngineHistory":      {"GetEngineSession", "SessionEventsAfter", "ListEngineText"},
-		"EngineEventsBefore": {"GetEngineSession", "SessionEventsBefore"},
-		"EngineTurnEnds":     {"GetEngineSession", "SessionTurnEnds"},
-		"HeadlessSessions":   {"ListHeadlessSessions"},
-		"LastTurnEnds":       {"LastTurnEnds"},
-		"Dirs":               {"ListKnownDirs"},
-		"Device":             {"GetDevice"},
-		"HostPanes":          {"ListHostSessions"},
-		"EpicSessions":       {"ListEpicSessions"},
-		"SessionClaude":      {"GetSessionClaude"},
-		"EpicUsageSessions":  {"ListEpicStepSessions", "GetEpicSteererSession", "ListEpicCallerSessions"},
-		"StepEpics":          {"ListStepEpicsOfClaudeSessions"},
-		"SessionUses":        {"ListSessionUsesOfClaudeSessions"},
-		"BilledSeats":        {"ListBilledAccountSeats"},
-		"PromptStates":       {"ListPromptStates"},
-		"ArchivedRows":       {"ListArchivedRows"},
-		"ClosureVerdicts":    {"ListClosureVerdicts"},
-		"PutOffQuestions":    {"ListPutOffQuestions"},
-		"PaneSends":          {"ListPaneSends"},
-		"PendingCallerEvents": {
-			"ListPendingCallerSteps", "ListSteeredEpics", "ListOpenEpicQuestions", "CountCallerEvent",
-		},
+		"Events":              {"EventPageAfter", "OldestEventSeq", "NewestEventSeq", "ListUnfinishedEngineText"},
+		"Snapshot":            {"ListSessions", "NewestEventSeq"},
+		"EngineHistory":       {"GetEngineSession", "SessionEventsAfter", "ListEngineText"},
+		"EngineEventsBefore":  {"GetEngineSession", "SessionEventsBefore"},
+		"EngineTurnEnds":      {"GetEngineSession", "SessionTurnEnds"},
+		"HeadlessSessions":    {"ListHeadlessSessions"},
+		"LastTurnEnds":        {"LastTurnEnds"},
+		"Dirs":                {"ListKnownDirs"},
+		"Device":              {"GetDevice"},
+		"HostPanes":           {"ListHostSessions"},
+		"SessionClaude":       {"GetSessionClaude"},
+		"SessionUses":         {"ListSessionUsesOfClaudeSessions"},
+		"BilledSeats":         {"ListBilledAccountSeats"},
+		"PromptStates":        {"ListPromptStates"},
+		"ArchivedRows":        {"ListArchivedRows"},
+		"PutOffQuestions":     {"ListPutOffQuestions"},
+		"PaneSends":           {"ListPaneSends"},
+		"PendingCallerEvents": {"ListPendingCallerSteps"},
 		"StepFacts":           {"ListStepFacts"},
-		"Contract":            {"GetContractListing", "ListContractVersions", "ListContractStates"},
-		"Contracts":           {"ListContractListings"},
-		"ContractWorkingCopy": {"GetContractWorking", "ListContractRowWrites"},
-		"ContractRowWrites":   {"ListContractRowWrites"},
-		"ContractStepReads":   {"ListContractStepReads", "ListStepFacts"},
-		"ContractRefusals":    {"ListContractRefusals"},
-		"ContractShown":       {"ListContractShown"},
 		"Accounts":            {"ListLLMAccounts"},
 		"Default":             {"GetAccountDefault"},
 		"Routes":              {"GetRouteRegistry", "ListRouteSeats", "ListRouteContexts", "ListRouteBindings"},
 		"LimitAnswers":        {"ListAccountLimitAnswers"},
-		"ContractLeft": {
-			"GetContractListing", "GetContractVersion", "GetContractDesign", "ListDesignQuestions",
-			"ListContractRowWrites", "ListContractRefusals", "GetContractWorking", "ListContractShown",
-		},
 		"RoutesSnapshot": {
 			"GetRouteRegistry", "ListRouteSeats", "ListRouteContexts", "ListRouteBindings", "GetAccountDefault",
-			"ListAccountLimitAnswers",
+			"ListLLMAccountTokens", "ListLLMAccounts", "ListAccountPins", "ListClaudeSessionDirectories",
+			"ListStepWorkspaces", "ListAccountLimitAnswers", "GetClaudeSessionDirectory",
 		},
-		"Design":    {},
-		"Designs":   {},
-		"DesignLog": {"ListDesignLog"},
-		"DesignConversation": {
-			"NewestDesignConversation", "GetDesign", "ListDesignContracts", "ListDesignEdges", "GetLoneContract",
-		},
-		"RunningDesignSteps":   {"ListRunningDesignSteps"},
-		"DesignApproaches":     {"ListDesignApproaches"},
-		"DesignApproachChoice": {"ListDesignApproachChoices"},
-		"DesignDelegations": {
-			"ListDesignDelegations", "ListDesignQuestions", "ListDesignDispositions",
-			"ListDesignApproachChoices", "GetDesign", "GetLoneContract", "ListDesignContracts", "ListDesignEdges",
-			"ListContractRowWrites", "ListContractStates",
-		},
-		"FleetInventory":    {"ListFleetHosts", "ListHostReports", "ListNewestHostHealth"},
 		"HostReports":       {"ListHostReports"},
 		"NewestHostHealths": {"ListNewestHostHealth"},
 		"InboxStats":        {"InboxStats"},
 		"PinsSnapshot": {
-			"ListAccountPins", "GetAccountDefault", "ListConversationDirs",
+			"ListAccountPins", "GetAccountDefault", "ListConversationDirs", "ListHostStepWorkspaces",
 		},
 		"ClientMessagePrompts": {"GetClientMessage"},
 		"Close":                {},
@@ -104,7 +70,6 @@ func TestReaderQueryPlans(t *testing.T) {
 	checkReaderMethodsListed(t, readerQueries)
 
 	texts := sqlcQueryTexts(t)
-	addQueryTexts(t, texts, "sqlcgen/fleet.sql.go")
 	s := openWriterAt(t, filepath.Join(t.TempDir(), "orrery.db"))
 	partial := partialIndexesOf(t, s.db.DB, "events")
 	for method, names := range readerQueries {
@@ -181,90 +146,6 @@ func TestSessionHeadlineQueryPlans(t *testing.T) {
 		for _, detail := range unpartitionedEventsScans(t, s.db.DB, partial, name, text) {
 			t.Errorf("query %s: plan row %q scans events without a partial index", name, detail)
 		}
-	}
-}
-
-// TestStepQueryPlans fails when a query that reads steps by an epic's labels, lists the open steps or lists the step
-// ends a caller has not read scans steps, or scans it through an index that is not partial. steps holds every step's
-// prompt, result, checks and verdicts, so a scan of it reads the whole history: the interpreter reads an epic's labeled
-// steps on every decision, the limit notices and caller events list theirs on every pass, and serve lists the running
-// steps' listings for every epic list and an epic's listings for every epic page. A search of steps is not a scan and
-// passes. ListLabelledSteps and ListLabelledStepListings list the labeled steps of every epic and so read the whole
-// table; no pass reads them, and they are not listed. A read of one task's steps of an epic searches both labels, in
-// the order it returns them. Its steps and the listings look up the harness by session id using its primary key.
-// The read of an epic's open steps, which every read of its flow makes, searches the open steps by the epic and takes
-// their ids from that index alone, in the order it returns them. The count of the labeled
-// steps by label, which an epic list takes its ended counts from, reads the label index alone and no step's row.
-func TestStepQueryPlans(t *testing.T) {
-	t.Parallel()
-	texts := sqlcQueryTexts(t)
-	s := openWriterAt(t, filepath.Join(t.TempDir(), "orrery.db"))
-	partial := partialIndexesOf(t, s.db.DB, "steps")
-	names := map[string]bool{"steps": true}
-	for _, name := range []string{
-		"ListEpicTaskSteps", "ListEpicSteps", "ListOpenEpicSteps", "ListOpenEpicTaskSteps", "ListOpenSteps",
-		"ListLimitedSteps", "ListPendingCallerSteps", "ListEpicStepListings",
-		"ListEpicTaskStepListings", "ListOpenStepListings",
-	} {
-		text, ok := texts[name]
-		if !ok {
-			t.Fatalf("query %s is not defined in %s", name, queryPlanSource)
-		}
-		for _, detail := range planDetails(t, s.db.DB, name, text) {
-			if index, scans := eventsScan(detail, names); scans && !partial[index] {
-				t.Errorf("query %s: plan row %q scans steps without a partial index", name, detail)
-			}
-		}
-	}
-	for name, paths := range map[string][]string{
-		"ListEpicTaskSteps":        {"SEARCH steps USING INDEX steps_epic_task", "SEARCH sessions USING INDEX sessions_pkey"},
-		"ListOpenEpicSteps":        {"SEARCH steps USING INDEX steps_epic_open", "Index Only Scan"},
-		"ListEpicStepListings":     {"SEARCH steps USING INDEX steps_epic_task"},
-		"ListEpicTaskStepListings": {"SEARCH steps USING INDEX steps_epic_task"},
-		"ListOpenStepListings":     {"SCAN steps USING INDEX steps_open"},
-		"CountLabelledSteps":       {"SCAN steps USING INDEX steps_epic_task", "Index Only Scan"},
-	} {
-		requireAccess(t, s.db.DB, name, texts[name], paths...)
-	}
-}
-
-// TestEvidenceArtifactQueryPlans checks that the read of every artifact of an epic's runs searches the epic's runs by
-// their epic index and each run's artifacts by its key, in key order, so one query serves every run of the epic. The
-// read of the open runs' artifacts searches each open run's artifacts by its key too.
-func TestEvidenceArtifactQueryPlans(t *testing.T) {
-	t.Parallel()
-	texts := sqlcQueryTexts(t)
-	s := openWriterAt(t, filepath.Join(t.TempDir(), "orrery.db"))
-	for _, name := range []string{"ListEpicEvidenceArtifacts", "ListOpenEvidenceArtifacts"} {
-		paths := []string{"SEARCH evidence_artifacts USING INDEX evidence_artifacts_pkey"}
-		if name == "ListEpicEvidenceArtifacts" {
-			paths = append(paths, "SEARCH evidence_runs USING INDEX evidence_runs_epic_created")
-		}
-		requireAccess(t, s.db.DB, name, texts[name], paths...)
-	}
-}
-
-// TestPassQueryPlans fails when the read of every open epic's node run states scans epic_node_runs. The interpreter
-// reads it on every pass, and the table keeps the runs of every epic the store has held, so it must search each open
-// epic's runs by key. It may scan epics, one row per epic, which the pass lists anyway.
-func TestPassQueryPlans(t *testing.T) {
-	t.Parallel()
-	texts := sqlcQueryTexts(t)
-	s := openWriterAt(t, filepath.Join(t.TempDir(), "orrery.db"))
-	name := "ListOpenEpicNodeRunStates"
-	details := planDetails(t, s.db.DB, name, texts[name])
-	searched := false
-	for _, detail := range details {
-		fields := strings.Fields(detail)
-		if len(fields) > 1 && fields[1] == "epic_node_runs" {
-			searched = searched || fields[0] == "SEARCH"
-			if fields[0] == "SCAN" {
-				t.Errorf("query %s: plan row %q scans epic_node_runs, want a search of each epic's runs", name, detail)
-			}
-		}
-	}
-	if !searched {
-		t.Errorf("query %s: plan %q does not search epic_node_runs", name, details)
 	}
 }
 
@@ -364,12 +245,18 @@ func checkReaderMethodsListed(t *testing.T, listed map[string][]string) {
 	}
 }
 
-// sqlcQueryTexts returns the SQL text of each query in queryPlanSource, keyed by the query name in its "-- name:"
-// header line.
+// sqlcQueryTexts returns the SQL text of each query in the files queryPlanSource matches, keyed by the query name in
+// its "-- name:" header line.
 func sqlcQueryTexts(t *testing.T) map[string]string {
 	t.Helper()
 	texts := make(map[string]string)
-	addQueryTexts(t, texts, queryPlanSource)
+	sources, err := filepath.Glob(queryPlanSource)
+	if err != nil || len(sources) == 0 {
+		t.Fatalf("sqlc output %s = %v, %v; want at least one file", queryPlanSource, sources, err)
+	}
+	for _, source := range sources {
+		addQueryTexts(t, texts, source)
+	}
 	return texts
 }
 
@@ -449,7 +336,7 @@ func partialIndexesOf(t *testing.T, db *sql.DB, table string) map[string]bool {
 // PostgreSQL identifies the underlying relation even when SQL aliases it.
 // Use a generic plan so parameters retain their types and NULL folding cannot
 // hide scans. On tiny fixtures, check whether the access path is available.
-// The populated planner tests in postgres/schema_test.py check cost selection.
+// The populated query plan tests in postgres/schema_test.py check cost selection.
 type queryAccess struct {
 	Type     string        `json:"Node Type"`
 	Relation string        `json:"Relation Name"`
@@ -539,16 +426,6 @@ func planDetails(t *testing.T, db *sql.DB, name, text string) []string {
 	return details
 }
 
-func requireAccess(t *testing.T, db *sql.DB, name, text string, expected ...string) {
-	t.Helper()
-	got := strings.Join(planDetails(t, db, name, text), "\n")
-	for _, access := range expected {
-		if !strings.Contains(got, access) {
-			t.Errorf("%s: missing %q in plan %s", name, access, got)
-		}
-	}
-}
-
 // eventsNames returns the names that text refers to the events table by: "events" itself, and each alias that text
 // gives it, with or without AS. A keyword that follows events, such as WHERE, matches too; no plan row is named after a
 // keyword, so that name matches nothing.
@@ -574,115 +451,4 @@ func eventsScan(detail string, names map[string]bool) (string, bool) {
 		}
 	}
 	return "", true
-}
-
-// TestNodeRunQueryPlans fails when a query that EpicFlow issues, or a node-run write, scans a table without an index.
-// The interpreter calls EpicFlow for every epic it decides on every pass, so each of its queries must search an epic's
-// rows by key rather than read a whole table. The EpicFlow queries are recorded from a real read of a seeded epic with
-// a planned task, a plan run and a review run, so a query EpicFlow later adds is checked too, and the read of the
-// review run's labeled steps among them.
-func TestNodeRunQueryPlans(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s := openWriterAt(t, filepath.Join(t.TempDir(), "orrery.db"))
-	seedFlowPlanEpic(t, s)
-	recorder := &planRecorder{db: s.db.DB}
-	if _, err := readEpicFlow(ctx, sqlcgen.New(recorder), queryPlanEpic); err != nil {
-		t.Fatalf("readEpicFlow: %v", err)
-	}
-	texts := sqlcQueryTexts(t)
-	byName := map[string]string{}
-	for _, text := range recorder.texts {
-		if name, ok := queryName(text); ok {
-			byName[name] = text
-		}
-	}
-	if _, ok := byName["ListEpicTaskSteps"]; !ok {
-		t.Fatalf("EpicFlow issued no ListEpicTaskSteps for the review run, want its labeled steps read")
-	}
-	for _, name := range []string{
-		"ListEpicNodeRuns", "CountPendingEpicTriggers", "InsertEpicNodeRun", "EndEpicNodeRun",
-		"MoveEpicLoopRound", "ParkEpicLoopRun", "GrantEpicParkedLoops", "InsertEpicTriggerOnce",
-		"ListEpicWorkflowNodes",
-	} {
-		text, ok := texts[name]
-		if !ok {
-			t.Fatalf("query %s is not defined in %s", name, queryPlanSource)
-		}
-		byName[name] = text
-	}
-	if len(byName) < 12 {
-		t.Fatalf("recorded %d queries, want EpicFlow's reads and the node-run writes", len(byName))
-	}
-	for name, text := range byName {
-		for _, detail := range planDetails(t, s.db.DB, name, text) {
-			if fields := strings.Fields(detail); len(fields) > 1 && fields[0] == "SCAN" {
-				t.Errorf("query %s: plan row %q scans a table, want a search of the epic's key", name, detail)
-			}
-		}
-	}
-}
-
-// queryPlanEpic is the synthetic epic TestNodeRunQueryPlans reads.
-const queryPlanEpic = "orrery-0123456/query-plan"
-
-// seedFlowPlanEpic stores queryPlanEpic with one planned task, a running plan run and a running review run, so a read
-// of it issues every query EpicFlow has, the per-task ones and the labeled steps of a review run included.
-func seedFlowPlanEpic(t *testing.T, s *Store) {
-	t.Helper()
-	ctx := context.Background()
-	at := time.Unix(1700000000, 0)
-	if err := s.CreateEpic(ctx, ChangeRow{
-		ID: queryPlanEpic, Repository: "/work/synthetic", Base: "base", Title: "Plan the query plans",
-		Phase: "accepted", Created: at, Changed: at,
-		Requirements: []ChangeRequirement{{ID: "R1", Text: "plans search", Evidence: "plan test", Kind: "test"}},
-	}); err != nil {
-		t.Fatalf("CreateEpic: %v", err)
-	}
-	if err := s.StartNodes(ctx, queryPlanEpic, []NodeRun{{
-		Path: "plan", ID: NodeRunID(queryPlanEpic, "plan", 0, "start"), Node: "plan", Kind: "plan",
-	}, {
-		Path: "review", ID: NodeRunID(queryPlanEpic, "review", 0, "start"), Node: "review", Kind: flowReviewKind,
-	}}, nil, at); err != nil {
-		t.Fatalf("StartNodes: %v", err)
-	}
-	if _, err := s.ClaimTurn(ctx, queryPlanEpic, at); err != nil {
-		t.Fatalf("ClaimTurn: %v", err)
-	}
-	if err := s.CompleteTurn(ctx, queryPlanEpic, 1, PlannerTurnResult{
-		Tasks: []EpicTaskInput{{
-			Title: "Search by key", Deliverable: "every query searches", Files: []string{"plan.go"},
-			Requirements: []string{"R1"}, Gate: "check",
-		}},
-		Outline: "One task", Outcome: "work",
-	}, at); err != nil {
-		t.Fatalf("CompleteTurn: %v", err)
-	}
-}
-
-// planRecorder is a sqlcgen.DBTX that keeps the text of each query it runs on db, so a test can read the plan of
-// every query a store read issues.
-type planRecorder struct {
-	db    *sql.DB
-	texts []string
-}
-
-func (r *planRecorder) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
-	r.texts = append(r.texts, query)
-	return r.db.ExecContext(ctx, query, args...)
-}
-
-func (r *planRecorder) PrepareContext(ctx context.Context, query string) (*sql.Stmt, error) {
-	r.texts = append(r.texts, query)
-	return r.db.PrepareContext(ctx, query)
-}
-
-func (r *planRecorder) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
-	r.texts = append(r.texts, query)
-	return r.db.QueryContext(ctx, query, args...)
-}
-
-func (r *planRecorder) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
-	r.texts = append(r.texts, query)
-	return r.db.QueryRowContext(ctx, query, args...)
 }

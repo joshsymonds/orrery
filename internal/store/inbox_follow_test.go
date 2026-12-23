@@ -101,7 +101,7 @@ func queueFollowAt(t *testing.T, s *Store, host, session string, from int64, now
 	if err != nil {
 		t.Fatalf("marshal follow: %v", err)
 	}
-	id, err := s.QueueWork(t.Context(), host, fleetv1.WorkKind_WORK_KIND_FOLLOW, WorkOwner{}, body, now)
+	id, err := s.QueueWork(t.Context(), host, fleetv1.WorkKind_WORK_KIND_FOLLOW, body, now)
 	if err != nil {
 		t.Fatalf("QueueWork follow: %v", err)
 	}

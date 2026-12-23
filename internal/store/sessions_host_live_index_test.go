@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// sessionsHostLiveIndexName is the partial index migration 00207 builds on sessions, over the pane sessions of each
+// sessionsHostLiveIndexName is the partial index on sessions, over the pane sessions of each
 // host and server.
 const sessionsHostLiveIndexName = "sessions_host_live"
 
@@ -24,7 +24,7 @@ func TestSessionsHostLiveIndexInQueryPlan(t *testing.T) {
 			t.Fatalf("query %s is not defined in %s", name, queryPlanSource)
 		}
 		details := planDetails(t, s.read.DB, name, text)
-		t.Logf("EXPLAIN QUERY PLAN of %s:\n%s", name, strings.Join(details, "\n"))
+		t.Logf("EXPLAIN of %s:\n%s", name, strings.Join(details, "\n"))
 		if !slices.ContainsFunc(details, func(detail string) bool {
 			return strings.Contains(detail, "USING INDEX "+sessionsHostLiveIndexName)
 		}) {

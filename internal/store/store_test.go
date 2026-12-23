@@ -42,27 +42,6 @@ func TestPathErrorsWhenNoHomeOrXDG(t *testing.T) {
 	}
 }
 
-func tableNames(t *testing.T, s *Store) map[string]bool {
-	t.Helper()
-	rows, err := s.db.Query(`SELECT tablename FROM pg_tables WHERE schemaname='public'`)
-	if err != nil {
-		t.Fatalf("list tables: %v", err)
-	}
-	defer rows.Close()
-	names := map[string]bool{}
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			t.Fatalf("scan table name: %v", err)
-		}
-		names[name] = true
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatalf("iterate tables: %v", err)
-	}
-	return names
-}
-
 func TestOpenDoesNotCreateOrChangeSource(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	if _, err := Open(t.Context(), path); !errors.Is(err, ErrUnavailable) {
@@ -107,7 +86,7 @@ func TestWriterWaitRefusal(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer held.Rollback()
-	if _, err = held.ExecContext(t.Context(), "SELECT pg_advisory_xact_lock(3)"); err != nil {
+	if _, err = held.ExecContext(t.Context(), "SELECT pg_advisory_xact_lock(2)"); err != nil {
 		t.Fatal(err)
 	}
 	_, _, err = s.StoreClientMessage(t.Context(), admissionMessage())

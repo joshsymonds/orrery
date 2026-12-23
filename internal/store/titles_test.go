@@ -126,17 +126,7 @@ func TestSessionTitleSetIgnoresStepPaneAndUnknownSessions(t *testing.T) {
 func TestSessionTitleReadersReturnTitleAndOldestPrompt(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s, path := titleStore(t)
-	const epic = "orrery-1/epic-titles"
-	for _, id := range []string{"e-a", "e-c"} {
-		recorded, err := s.RecordEpicCall(ctx, epic, EpicCaller{Session: id}, "change_get", engineNowAt())
-		if err != nil {
-			t.Fatalf("RecordEpicCall %s: %v", id, err)
-		}
-		if !recorded {
-			t.Fatalf("RecordEpicCall %s recorded nothing, want a row", id)
-		}
-	}
+	_, path := titleStore(t)
 	r := NewReader(path)
 
 	headless, err := r.HeadlessSessions(ctx, engineNowAt().Unix()-1)
@@ -170,21 +160,5 @@ func TestSessionTitleReadersReturnTitleAndOldestPrompt(t *testing.T) {
 	}
 	if history.Title != "" || history.FirstPrompt != "" {
 		t.Fatalf("EngineHistory e-b title %q, first prompt %q; want none", history.Title, history.FirstPrompt)
-	}
-
-	epicRows, err := r.EpicSessions(ctx, epic)
-	if err != nil {
-		t.Fatalf("EpicSessions: %v", err)
-	}
-	gotEpic := map[string][2]string{}
-	for _, row := range epicRows {
-		gotEpic[row.Session] = [2]string{row.Title, row.FirstPrompt}
-	}
-	wantEpic := map[string][2]string{
-		"e-a": {"", "first prompt"},
-		"e-c": {"Gamma work", "gamma prompt"},
-	}
-	if !reflect.DeepEqual(gotEpic, wantEpic) {
-		t.Fatalf("EpicSessions title and first prompt:\n got %v\nwant %v", gotEpic, wantEpic)
 	}
 }

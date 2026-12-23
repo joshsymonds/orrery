@@ -326,7 +326,7 @@ func TestClientMessageStore(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 		s, _ := openClientMessageStore(t)
-		work, err := s.QueueWork(ctx, "host-a", fleetv1.WorkKind_WORK_KIND_SEND_TEXT, store.WorkOwner{}, []byte("work"),
+		work, err := s.QueueWork(ctx, "host-a", fleetv1.WorkKind_WORK_KIND_SEND_TEXT, []byte("work"),
 			time.Unix(1700000040, 0))
 		if err != nil {
 			t.Fatalf("QueueWork: %v", err)

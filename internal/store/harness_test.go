@@ -14,7 +14,7 @@ func TestHarnessIdentitySurvivesRestart(t *testing.T) {
 	director := EngineAdd{ID: "director", Harness: "codex", Model: "director-model", Effort: "high"}
 	step := EngineAdd{ID: "worker", Kind: KindStep, Harness: "codex", Model: "step-model", Effort: "medium"}
 	ops := []EngineOp{
-		director, step, labelledStepOf(step.ID, "example/epic", "T1"),
+		director, step, stepAddOf(step.ID),
 		EngineSet{ID: director.ID, Changes: EngineChanges{NativeThread: strOf("thread-director")}},
 		EngineSet{ID: director.ID, Changes: EngineChanges{State: strOf("idle"), Reason: strOf("cleared")}},
 		EngineClearReason{ID: director.ID, Prefix: "clear"},
@@ -73,10 +73,6 @@ func checkStepHarness(t *testing.T, s *Store, want EngineAdd) {
 	if err != nil || len(open) != 1 || open[0].Harness != want.Harness || open[0].Model != want.Model {
 		t.Errorf("OpenSteps: %+v, %v; want %+v", open, err, want)
 	}
-	listed, err := s.StepListings(ctx, "example/epic", "T1")
-	if err != nil || len(listed) != 1 || listed[0].Harness != want.Harness || listed[0].Model != want.Model {
-		t.Errorf("StepListings: %+v, %v; want %+v", listed, err, want)
-	}
 	if listing := row.Listing(); listing.Harness != want.Harness || listing.Model != want.Model {
 		t.Errorf("StepRow.Listing: %+v; want %+v", listing, want)
 	}
@@ -86,12 +82,11 @@ func TestHarnessUsageReadsSearchByLedgerKey(t *testing.T) {
 	t.Parallel()
 	s := openSyncStore(t)
 	texts := sqlcQueryTexts(t)
-	for _, name := range []string{"ListSessionUsesOfClaudeSessions", "ListStepEpicsOfClaudeSessions"} {
-		plan := planDetails(t, s.db.DB, name, texts[name])
-		if len(plan) == 0 || !strings.HasPrefix(plan[0], "SEARCH sessions USING INDEX sessions_usage_key ") ||
-			!strings.Contains(plan[0], "= ANY ($1)") {
-			t.Errorf("%s: want indexed ledger key lookup, got %q", name, plan)
-		}
+	const name = "ListSessionUsesOfClaudeSessions"
+	plan := planDetails(t, s.db.DB, name, texts[name])
+	if len(plan) == 0 || !strings.HasPrefix(plan[0], "SEARCH sessions USING INDEX sessions_usage_key ") ||
+		!strings.Contains(plan[0], "= ANY ($1)") {
+		t.Errorf("%s: want indexed ledger key lookup, got %q", name, plan)
 	}
 }
 
@@ -100,16 +95,20 @@ func TestHarnessUsageByThreadWithoutClaudeRouting(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openWriterAt(t, path)
-	step := labelledStepOf("worker", "example/epic", "T1")
+	step := stepAddOf("worker")
 	step.Caller.Session = "director"
 	ops := []EngineOp{
 		EngineAdd{ID: step.Caller.Session, Dir: "/workspace", Harness: "codex"},
 		EngineSet{ID: step.Caller.Session, Changes: EngineChanges{NativeThread: strOf("thread-director")}},
-		EngineAdd{ID: step.ID, Kind: KindStep, Harness: "codex"}, step,
+		EngineAdd{ID: step.ID, Kind: KindStep, Harness: "codex", Model: "step-model"}, step,
 		EngineSet{ID: step.ID, Changes: EngineChanges{NativeThread: strOf("thread-step")}},
 	}
 	if err := s.ApplyEngine(ctx, ops, engineNowAt()); err != nil {
 		t.Fatal(err)
+	}
+	listed, err := s.CallerStepListings(ctx, step.Caller.Session)
+	if err != nil || len(listed) != 1 || listed[0].Harness != "codex" || listed[0].Model != "step-model" {
+		t.Errorf("CallerStepListings: %+v, %v; want the step with its session's harness and model", listed, err)
 	}
 	r := NewReader(path)
 	if key, ok, err := r.SessionClaude(ctx, step.Caller.Session); err != nil || !ok || key != "thread-director" {
@@ -128,28 +127,11 @@ func TestHarnessUsageByThreadWithoutClaudeRouting(t *testing.T) {
 		uses[ids[1]] != (SessionUse{Kind: KindStep, Agent: step.Agent}) {
 		t.Errorf("SessionUses: %+v, %v", uses, err)
 	}
-	epics, err := r.StepEpics(ctx, ids)
-	if err != nil || len(epics) != 1 || len(epics[ids[1]]) != 1 || epics[ids[1]][0] != step.Epic {
-		t.Errorf("StepEpics: %+v, %v", epics, err)
-	}
 	for _, id := range ids {
 		if dir, ok, err := r.claudeSessionDirectory(ctx, id); err != nil || ok || dir != "" {
 			t.Errorf("native thread %q got Claude route: %q, %t, %v", id, dir, ok, err)
 		}
 	}
-	checkEpic := func() {
-		t.Helper()
-		usage, err := r.EpicUsageSessions(ctx, step.Epic)
-		if err != nil || len(usage) != 2 || usage[0] != (EpicUsageSession{Session: step.ID, ClaudeSession: ids[1]}) ||
-			usage[1] != (EpicUsageSession{Session: step.Caller.Session, ClaudeSession: ids[0], Shared: true}) {
-			t.Errorf("EpicUsageSessions: %+v, %v", usage, err)
-		}
-	}
-	checkEpic()
-	epic := fullEpic(step.Epic)
-	epic.Steerer = step.Caller.Session
-	createEpic(t, s, epic)
-	checkEpic()
 }
 
 func TestHarnessModelChangeFollowsStepAndSurvivesStateChanges(t *testing.T) {
@@ -158,7 +140,7 @@ func TestHarnessModelChangeFollowsStepAndSurvivesStateChanges(t *testing.T) {
 	s := openSyncStore(t)
 	step := EngineAdd{ID: "worker", Kind: KindStep, Harness: "codex", Model: "first", Effort: "high"}
 	ops := []EngineOp{
-		step, labelledStepOf(step.ID, "example/epic", "T1"),
+		step, stepAddOf(step.ID),
 		EngineSet{ID: step.ID, Changes: EngineChanges{Model: strOf("second")}},
 		EngineSet{ID: step.ID, Changes: EngineChanges{State: strOf("idle"), Reason: strOf("cleared")}},
 		EngineClearReason{ID: step.ID, Prefix: "clear"},
@@ -182,7 +164,7 @@ func TestHarnessRelaunchTracksCurrentRoleSettings(t *testing.T) {
 	step := EngineAdd{ID: "worker", Kind: KindStep, Harness: "claude", Model: "first", Effort: "high"}
 	if err := s.ApplyEngine(
 		ctx,
-		[]EngineOp{step, labelledStepOf(step.ID, "example/epic", "T1")},
+		[]EngineOp{step, stepAddOf(step.ID)},
 		engineNowAt(),
 	); err != nil {
 		t.Fatal(err)
@@ -206,44 +188,5 @@ func TestHarnessRelaunchTracksCurrentRoleSettings(t *testing.T) {
 		}
 		step.Model = current.Model
 		checkStepHarness(t, s, step)
-	}
-}
-
-func TestHarnessInlineReviewerRoundTrip(t *testing.T) {
-	t.Parallel()
-	s := openEpicStore(t)
-	epic := fullEpic("example/epic")
-	epic.Reviewers[0].Harness = "codex"
-	createEpic(t, s, epic)
-	got, err := s.Epic(t.Context(), epic.ID)
-	if err != nil || len(got.Reviewers) != 2 || got.Reviewers[0].Harness != "codex" || got.Reviewers[1].Harness != "" {
-		t.Fatalf("reviewers after storage: %+v, %v", got.Reviewers, err)
-	}
-}
-
-func TestHarnessMigrationKeepsExistingSession(t *testing.T) {
-	t.Parallel()
-	ctx := t.Context()
-	s, provider := storeAtVersion(t, 236)
-	if _, err := s.db.DB.ExecContext(ctx, `INSERT INTO sessions (id, server, pane, kind, claude_session)
-		VALUES ('director', '', '', 'engine', 'existing')`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.db.DB.ExecContext(ctx, `INSERT INTO epic_reviewers
-		(epic, position, name, enabled, stage, must, must_not, prompt, agent, model, tools, effort, limit_seconds, verify)
-		VALUES ('example/epic', 1, 'floor', 1, '[]', '[]', '[]', 'review', '', 'model', '[]', 'high', 60, 1)`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpByOne(ctx); err != nil {
-		t.Fatalf("apply harness migration: %v", err)
-	}
-	row, err := s.EngineSession(ctx, "director")
-	if err != nil || row.ClaudeSession != "existing" || row.NativeThread != "" || row.Harness != "" ||
-		row.Model != "" ||
-		row.Effort != "" {
-		t.Fatalf("session after migration: %+v, %v", row, err)
-	}
-	if harness := readText(t, s, `SELECT harness FROM epic_reviewers WHERE name = 'floor'`); harness != "" {
-		t.Fatalf("existing reviewer migrated with harness %q", harness)
 	}
 }

@@ -247,12 +247,9 @@ func TestCronJobsArchiveHeadlessRemovesJobs(t *testing.T) {
 	mustCreateCronJob(t, s, other)
 	at := time.Unix(1700000500, 0)
 
-	// A session or an epic archive with the same id keeps the session's jobs.
+	// A session archive with the same id keeps the session's jobs.
 	if err := s.ArchiveRow(ctx, "session", "orrery-1", at); err != nil {
 		t.Fatalf("ArchiveRow session: %v", err)
-	}
-	if err := s.ArchiveRow(ctx, "epic", "orrery-1", at); err != nil {
-		t.Fatalf("ArchiveRow epic: %v", err)
 	}
 	jobs, err := s.CronJobs(ctx, "orrery-1")
 	if err != nil {

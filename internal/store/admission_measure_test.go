@@ -6,7 +6,6 @@ import (
 	"context"
 	"path/filepath"
 	"testing"
-	"time"
 )
 
 type statementTrace struct {
@@ -38,8 +37,8 @@ func (st *statementTrace) report(t *testing.T, label string) {
 }
 
 func TestMeasureAdmissionStatements(t *testing.T) {
-	f, _ := traceStore(t)
-	path := filepath.Join(filepath.Dir(filepath.Dir(f.store.proofReads.blobs)), "orrery.db")
+	path := filepath.Join(t.TempDir(), "orrery.db")
+	seedMigrated(t, path)
 	trace := new(statementTrace)
 	s, err := Open(t.Context(), path, WithCallObserver(trace))
 	if err != nil {
@@ -50,7 +49,10 @@ func TestMeasureAdmissionStatements(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	f.store = s
+	if err := s.ApplyEngine(t.Context(), []EngineOp{EngineAdd{ID: "writer"}}, engineNowAt()); err != nil {
+		t.Fatal(err)
+	}
+	trace.report(t, "session")
 	msg := admissionMessage()
 	if _, _, err := s.StoreClientMessage(t.Context(), msg); err != nil {
 		t.Fatal(err)
@@ -62,10 +64,8 @@ func TestMeasureAdmissionStatements(t *testing.T) {
 	trace.report(t, "retry")
 	if err := s.ApplyEngine(t.Context(), []EngineOp{EnginePrompt{
 		ID: "writer", Text: string(msg.Body), PromptID: msg.ID, WriteID: msg.ID, Sender: PromptSenderOwner,
-	}}, time.Now()); err != nil {
+	}}, engineNowAt()); err != nil {
 		t.Fatal(err)
 	}
 	trace.report(t, "event")
-	f.append(t, f.submission("open", 0, f.definitions(t)...))
-	trace.report(t, "proof")
 }

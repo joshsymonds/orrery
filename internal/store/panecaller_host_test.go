@@ -13,11 +13,11 @@ const paneCallerServer = "-L orrery"
 func TestPaneCallerStoreResolvesByHost(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s, _ := openEpicCallStore(t)
+	s, _ := openCallerStore(t)
 	// Pane %3 of one tmux server is a row under host b and another row under host ctl.
 	for _, host := range []string{"b", "ctl"} {
 		panes := []store.Pane{{ID: host + "-3", Pane: "%3"}}
-		if err := s.SyncServer(ctx, host, paneCallerServer, panes, epicCallStart()); err != nil {
+		if err := s.SyncServer(ctx, host, paneCallerServer, panes, callerStart()); err != nil {
 			t.Fatalf("SyncServer under host %s: %v", host, err)
 		}
 	}
@@ -28,7 +28,7 @@ func TestPaneCallerStoreResolvesByHost(t *testing.T) {
 		{host: "c", want: ""},
 	}
 	for _, c := range cases {
-		caller := store.EpicCaller{Host: c.host, Server: paneCallerServer, Pane: "%3"}
+		caller := store.Caller{Host: c.host, Server: paneCallerServer, Pane: "%3"}
 		got, found, err := s.CallerSession(ctx, caller)
 		if err != nil {
 			t.Fatalf("CallerSession by host %s: %v", c.host, err)

@@ -146,7 +146,7 @@ func TestSlowCallLogsItsWaitForTheConnection(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		_, err := f.store.Holds(t.Context())
+		_, err := f.store.AllCronJobs(t.Context())
 		done <- err
 	}()
 	ended, result := waittest.Closed(done)
@@ -154,9 +154,9 @@ func TestSlowCallLogsItsWaitForTheConnection(t *testing.T) {
 	f.clock.advance(150 * time.Millisecond)
 	release()
 	if err := <-result; err != nil {
-		t.Fatalf("Holds: %v", err)
+		t.Fatalf("AllCronJobs: %v", err)
 	}
-	f.wantSlowCall(t, "queries=ListHolds", "wait=150ms", "run=0s")
+	f.wantSlowCall(t, "queries=ListCronJobs", "wait=150ms", "run=0s")
 }
 
 // A read transaction that waits for a connection of the read pool is one call from BeginTx to its end, named by every
@@ -189,13 +189,13 @@ func TestSlowWriteLogsItsRunOnTheConnection(t *testing.T) {
 	f := newSlowCallFixture(t)
 	err := f.store.write(t.Context(), func(queries *sqlcgen.Queries) error {
 		f.clock.advance(150 * time.Millisecond)
-		_, listErr := queries.ListHolds(t.Context())
+		_, listErr := queries.ListCronJobs(t.Context())
 		return listErr
 	})
 	if err != nil {
 		t.Fatalf("write: %v", err)
 	}
-	f.wantSlowCall(t, `queries=BEGIN,ListHolds,COMMIT `, "wait=0s", "run=150ms")
+	f.wantSlowCall(t, `queries=BEGIN,ListCronJobs,COMMIT `, "wait=0s", "run=150ms")
 }
 
 // A call of exactly 100 ms is not over the threshold: it is neither logged nor counted.
@@ -204,7 +204,7 @@ func TestStoreCallOfTheThresholdIsNotSlow(t *testing.T) {
 	f := newSlowCallFixture(t)
 	err := f.store.write(t.Context(), func(queries *sqlcgen.Queries) error {
 		f.clock.advance(slowCallThreshold)
-		_, listErr := queries.ListHolds(t.Context())
+		_, listErr := queries.ListCronJobs(t.Context())
 		return listErr
 	})
 	if err != nil {

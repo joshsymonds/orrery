@@ -11,8 +11,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// stepEndTestOpen is the opening tag of a step_end block of step s1 by the implementer agent, ended done and passed,
-// with no epic or task.
+// stepEndTestOpen is the opening tag of a step_end block of step s1 by the implementer agent, ended done and passed.
 const stepEndTestOpen = `<orrery-event kind="step_end" id="step:s1" agent="implementer" end="done" status="passed">`
 
 // stepEndTestMore is the More line of step s1 when no check failed.
@@ -69,26 +68,8 @@ func stepEndTestLine(body []string, prefix string) string {
 	return ""
 }
 
-// TestStepEventBriefTagLabeledBlock: a step with an epic and a task carries both in its tag after agent, end and
-// status, and its body is the lines of its brief.
-func TestStepEventBriefTagLabeledBlock(t *testing.T) {
-	t.Parallel()
-	step := store.StepRow{
-		ID: "s1", Agent: "implementer", End: "done", Status: "passed", Epic: "epic-1", Task: "task-1",
-		Result: "all green", Reason: "gate green",
-	}
-	want := stepEndTestBlock(
-		`<orrery-event kind="step_end" id="step:s1" agent="implementer" end="done" status="passed"`+
-			` epic="epic-1" task="task-1">`,
-		"Return: all green", "Not shown: none", "Reason: gate green", stepEndTestMore,
-	)
-	if got := store.StepEndBlock(step); got != want {
-		t.Fatalf("StepEndBlock = %q, want %q", got, want)
-	}
-}
-
-// TestStepEventBriefTagUnlabeledHasNoLabels: a step with no epic and no task has a tag with only agent, end and status.
-func TestStepEventBriefTagUnlabeledHasNoLabels(t *testing.T) {
+// TestStepEventBriefTagBlock: a step's tag holds its agent, end and status, and its body is the lines of its brief.
+func TestStepEventBriefTagBlock(t *testing.T) {
 	t.Parallel()
 	step := store.StepRow{ID: "s1", Agent: "reviewer", End: "done", Status: "passed", Result: "all green"}
 	want := stepEndTestBlock(
@@ -100,37 +81,19 @@ func TestStepEventBriefTagUnlabeledHasNoLabels(t *testing.T) {
 	}
 }
 
-// TestStepEventBriefTagLabelLimitCountsEscapedBytes: an epic whose escaped value is over 200 bytes is left off the tag
-// and named under Not shown by its raw length, while a task of exactly 200 bytes stays on the tag.
-func TestStepEventBriefTagLabelLimitCountsEscapedBytes(t *testing.T) {
-	t.Parallel()
-	step := store.StepRow{
-		ID: "s1", Agent: "implementer", End: "done", Status: "passed",
-		Epic: strings.Repeat(`"`, 60), Task: strings.Repeat("t", 200), Result: "all green",
-	}
-	want := stepEndTestBlock(
-		`<orrery-event kind="step_end" id="step:s1" agent="implementer" end="done" status="passed" task="`+
-			strings.Repeat("t", 200)+`">`,
-		"Return: all green", "Not shown: epic (60 bytes)", stepEndTestMore,
-	)
-	if got := store.StepEndBlock(step); got != want {
-		t.Fatalf("StepEndBlock = %q, want %q", got, want)
-	}
-}
-
-// TestStepEventBriefTagEscapesEveryValue: & < > " in the agent, epic, task, a short string field, the reason and a
+// TestStepEventBriefTagEscapesEveryValue: & < > " in the agent, a short string field, the reason and a
 // schema-less return come out escaped, and the block holds exactly one closing tag, at its end.
 func TestStepEventBriefTagEscapesEveryValue(t *testing.T) {
 	t.Parallel()
 	const esc = `&amp;&lt;&gt;&quot;`
 	const raw = `&<>"`
 	withField := store.StepRow{
-		ID: "s1", Agent: "a" + raw, End: "done", Status: "passed", Epic: "e" + raw, Task: "t" + raw,
+		ID: "s1", Agent: "a" + raw, End: "done", Status: "passed",
 		Schema: `{"type":"object","properties":{"note":{"type":"string"}}}`, Result: `{"note":"n&<>\""}`,
 		Reason: "r" + raw,
 	}
 	withReturn := store.StepRow{
-		ID: "s1", Agent: "a" + raw, End: "done", Status: "passed", Result: "r" + raw, Reason: "gate green",
+		ID: "s1", Agent: "a" + raw, End: "done", Status: "passed", Result: "r" + raw, Reason: "looks good",
 	}
 	for _, tc := range []struct {
 		name string
@@ -138,11 +101,10 @@ func TestStepEventBriefTagEscapesEveryValue(t *testing.T) {
 		want string
 	}{
 		{
-			name: "field and reason with labels",
+			name: "field and reason",
 			step: withField,
 			want: stepEndTestBlock(
-				`<orrery-event kind="step_end" id="step:s1" agent="a`+esc+`" end="done" status="passed" epic="e`+esc+
-					`" task="t`+esc+`">`,
+				`<orrery-event kind="step_end" id="step:s1" agent="a`+esc+`" end="done" status="passed">`,
 				"note: n"+esc, "Not shown: none", "Reason: r"+esc, stepEndTestMore,
 			),
 		},
@@ -151,7 +113,7 @@ func TestStepEventBriefTagEscapesEveryValue(t *testing.T) {
 			step: withReturn,
 			want: stepEndTestBlock(
 				`<orrery-event kind="step_end" id="step:s1" agent="a`+esc+`" end="done" status="passed">`,
-				"Return: r"+esc, "Not shown: none", "Reason: gate green", stepEndTestMore,
+				"Return: r"+esc, "Not shown: none", "Reason: looks good", stepEndTestMore,
 			),
 		},
 	} {
@@ -211,25 +173,12 @@ func TestStepEventBriefBoundOversizedRows(t *testing.T) {
 		{
 			name: "50 failed checks",
 			step: store.StepRow{
-				ID: "s1", Agent: "implementer", End: "done", Status: "passed", Reason: "gate green",
+				ID: "s1", Agent: "implementer", End: "done", Status: "passed", Reason: "looks good",
 				Checks: passedThenFailed,
 			},
 			open: stepEndTestOpen,
 			want: []string{
-				"Not shown: none", "Reason: gate green", stepEndTestChecksLine(2, 50, 41), stepEndTestCheckMore,
-			},
-		},
-		{
-			name: "epic and task of 2 KB each",
-			step: store.StepRow{
-				ID: "s1", Agent: "implementer", End: "done", Status: "passed",
-				Epic: strings.Repeat("e", 2048), Task: strings.Repeat("t", 2048), Result: "all green",
-				Reason: "gate green",
-			},
-			open: stepEndTestOpen,
-			want: []string{
-				"Return: all green", "Not shown: epic (2048 bytes), task (2048 bytes)", "Reason: gate green",
-				stepEndTestMore,
+				"Not shown: none", "Reason: looks good", stepEndTestChecksLine(2, 50, 41), stepEndTestCheckMore,
 			},
 		},
 		{

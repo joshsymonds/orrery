@@ -7,6 +7,16 @@ import (
 	"testing"
 )
 
+// readText returns the one text value query reads.
+func readText(t *testing.T, s *Store, query string) string {
+	t.Helper()
+	var text string
+	if err := s.db.QueryRowContext(t.Context(), query).Scan(&text); err != nil {
+		t.Fatalf("read %q: %v", query, err)
+	}
+	return text
+}
+
 func TestEngineReconcilePromptPersistsOnlyTheAcceptedCarry(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -69,7 +79,7 @@ func TestEngineReconcilePromptPersistsOnlyTheAcceptedCarry(t *testing.T) {
 		s,
 		`SELECT COUNT(*) FROM prompt_states WHERE session_id = 'e1' AND state = 'started'`,
 	); got != "1" {
-		t.Errorf("started records = %s, want one after duplicate and non-carried proofs", got)
+		t.Errorf("started records = %s, want one after duplicate and non-carried writes", got)
 	}
 }
 

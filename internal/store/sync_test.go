@@ -36,11 +36,26 @@ func sessionsOf(t *testing.T, s *Store) []sqlcgen.Session {
 	return rows
 }
 
+// eventsOf returns every event of s in seq order.
 func eventsOf(t *testing.T, s *Store) []sqlcgen.Event {
 	t.Helper()
-	events, err := s.fixtureQueries().ListEvents(context.Background())
+	rows, err := s.db.QueryContext(context.Background(),
+		`SELECT seq, session_id, kind, at, payload, write_id, answered FROM events ORDER BY seq`)
 	if err != nil {
-		t.Fatalf("ListEvents: %v", err)
+		t.Fatalf("read events: %v", err)
+	}
+	defer rows.Close()
+	var events []sqlcgen.Event
+	for rows.Next() {
+		var event sqlcgen.Event
+		if err := rows.Scan(&event.Seq, &event.SessionID, &event.Kind, &event.At, &event.Payload, &event.WriteID,
+			&event.Answered); err != nil {
+			t.Fatalf("scan event: %v", err)
+		}
+		events = append(events, event)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("read events: %v", err)
 	}
 	return events
 }

@@ -183,8 +183,8 @@ func TestDeliverNowMarkAfterCancelRecordsNoMark(t *testing.T) {
 		t.Fatalf("MarkCallerEvent of ev1 after its prompt was canceled recorded a mark, want none")
 	}
 
-	markEventFor(t, s, "epic:a:Q1")
-	if !markedOf(t, s, "epic:a:Q1") {
+	markEventFor(t, s, "step:other")
+	if !markedOf(t, s, "step:other") {
 		t.Fatalf("MarkCallerEvent of an event with no engine_prompt recorded no mark, want one")
 	}
 

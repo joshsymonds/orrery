@@ -208,7 +208,7 @@ func TestStepEndClosesOnlyThatStepsDueRows(t *testing.T) {
 	applyDue(t, s, stepLimitAt("s1", dueResetA))
 	applyDue(t, s, stepLimitAt("s1", dueResetB))
 	applyDue(t, s, stepLimitAt("s2", dueResetA))
-	applyDue(t, s, StepEnd{ID: "s1", End: "done", Status: "passed", Reason: "gate green"})
+	applyDue(t, s, StepEnd{ID: "s1", End: "done", Status: "passed", Reason: "looks good"})
 
 	if got := dueIDs(t, s); !reflect.DeepEqual(got, []string{dueStepS2A}) {
 		t.Fatalf("due rows after s1 ends = %v, want [%s]", got, dueStepS2A)
@@ -245,59 +245,11 @@ func TestStepDueClosedByEngineOpMarksOnlyThatStepsRowsDone(t *testing.T) {
 func TestLimitAfterStepEndAddsNoDueRow(t *testing.T) {
 	t.Parallel()
 	s := openDueStore(t)
-	applyDue(t, s, StepEnd{ID: "s1", End: "done", Status: "passed", Reason: "gate green"})
+	applyDue(t, s, StepEnd{ID: "s1", End: "done", Status: "passed", Reason: "looks good"})
 	applyDue(t, s, stepLimitAt("s1", dueResetA))
 
 	if got := dueIDs(t, s); len(got) != 0 {
 		t.Fatalf("due rows for a limit after the step ended = %v, want none", got)
-	}
-}
-
-func TestEpicPauseSourceIsSetAndClearedByResume(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s := openEpicStore(t)
-	seedEpic(t, fixtureDB{s: s})
-	q := s.fixtureQueries()
-
-	if err := q.PauseEpic(ctx, seededEpic); err != nil {
-		t.Fatalf("PauseEpic: %v", err)
-	}
-	source := sqlcgen.SetEpicPauseSourceParams{PauseSource: "limit", ID: seededEpic}
-	if err := q.SetEpicPauseSource(ctx, source); err != nil {
-		t.Fatalf("SetEpicPauseSource: %v", err)
-	}
-	epic, err := q.GetEpic(ctx, seededEpic)
-	if err != nil {
-		t.Fatalf("GetEpic: %v", err)
-	}
-	if epic.PauseSource != "limit" || epic.Paused != 1 {
-		t.Fatalf("epic after set = paused %d source %q, want paused 1 source limit", epic.Paused, epic.PauseSource)
-	}
-
-	if err := q.ResumeEpic(ctx, seededEpic); err != nil {
-		t.Fatalf("ResumeEpic: %v", err)
-	}
-	epic, err = q.GetEpic(ctx, seededEpic)
-	if err != nil {
-		t.Fatalf("GetEpic after resume: %v", err)
-	}
-	if epic.PauseSource != "" || epic.Paused != 0 {
-		t.Fatalf("epic after resume = paused %d source %q, want paused 0 source empty", epic.Paused, epic.PauseSource)
-	}
-}
-
-func TestEpicPauseSourceRejectsAnUnknownSource(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s := openEpicStore(t)
-	seedEpic(t, fixtureDB{s: s})
-
-	err := s.fixtureQueries().SetEpicPauseSource(ctx, sqlcgen.SetEpicPauseSourceParams{
-		PauseSource: "weekly", ID: seededEpic,
-	})
-	if err == nil {
-		t.Fatalf("SetEpicPauseSource with source weekly: nil error, want the CHECK to reject it")
 	}
 }
 

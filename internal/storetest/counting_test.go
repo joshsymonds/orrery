@@ -18,7 +18,7 @@ const countedKind = fleetv1.WorkKind_WORK_KIND_UPDATE_ORRERY
 
 // queueCounted queues work of countedKind for host, and returns the id the store gave it.
 func queueCounted(ctx context.Context, st *store.Store, host string, work string) (int64, error) {
-	return st.QueueWork(ctx, host, countedKind, store.WorkOwner{}, []byte(work), time.Unix(1_700_000_000, 0))
+	return st.QueueWork(ctx, host, countedKind, []byte(work), time.Unix(1_700_000_000, 0))
 }
 
 // openCounting opens a store whose calls are counted, and returns it with its Counter.

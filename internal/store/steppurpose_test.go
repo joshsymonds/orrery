@@ -13,15 +13,17 @@ func TestStepPurposeStoresWithTheStepAndListsIt(t *testing.T) {
 	ctx := context.Background()
 	s := openSyncStore(t)
 	purposed := stepAddOf("s1")
-	purposed.Epic = "repo/epic"
-	purposed.Purpose = "Review the diff of T3."
+	purposed.Caller = Caller{Session: "caller"}
+	purposed.Purpose = "Review the diff."
 	bare := stepAddOf("s2")
-	bare.Epic = "repo/epic"
-	if err := s.ApplyEngine(ctx, []EngineOp{purposed, bare}, engineNowAt()); err != nil {
+	bare.Caller = Caller{Session: "caller"}
+	if err := s.ApplyEngine(ctx, []EngineOp{
+		EngineAdd{ID: "caller", Dir: "/work", State: "idle"}, purposed, bare,
+	}, engineNowAt()); err != nil {
 		t.Fatalf("ApplyEngine: %v", err)
 	}
 
-	for id, want := range map[string]string{"s1": "Review the diff of T3.", "s2": ""} {
+	for id, want := range map[string]string{"s1": "Review the diff.", "s2": ""} {
 		row, err := s.Step(ctx, id)
 		if err != nil {
 			t.Fatalf("Step %s: %v", id, err)
@@ -31,15 +33,15 @@ func TestStepPurposeStoresWithTheStepAndListsIt(t *testing.T) {
 		}
 	}
 
-	listings, err := s.StepListings(ctx, "repo/epic", "")
+	listings, err := s.CallerStepListings(ctx, "caller")
 	if err != nil {
-		t.Fatalf("StepListings: %v", err)
+		t.Fatalf("CallerStepListings: %v", err)
 	}
 	got := map[string]string{}
 	for _, listing := range listings {
 		got[listing.ID] = listing.Purpose
 	}
-	if got["s1"] != "Review the diff of T3." || got["s2"] != "" || len(got) != 2 {
+	if got["s1"] != "Review the diff." || got["s2"] != "" || len(got) != 2 {
 		t.Errorf("listing purposes = %v, want s1 with its purpose and s2 with none", got)
 	}
 }

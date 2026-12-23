@@ -41,7 +41,7 @@ func TestNoticeHistoryRecordInsertsARow(t *testing.T) {
 	row := NoticeHistoryRow{
 		Key:   NoticeHistoryKey{Pane: "%3", Session: "session-a"},
 		State: "waiting", Title: "Claude is waiting", Body: "the session has been idle",
-		Block: "step-7", BlockRef: "orrery-0123456/epic-one", Time: 1_700_000_100,
+		Block: "step-7", BlockRef: "block-ref-7", Time: 1_700_000_100,
 	}
 	recordNoticeHistory(t, s, row)
 	want := row
@@ -174,12 +174,12 @@ func TestNoticeHistorySinceWindowAndNewestFirst(t *testing.T) {
 	s := openSyncStore(t)
 	paneOld := NoticeHistoryKey{Pane: "%3", Session: "session-a"}
 	paneNew := NoticeHistoryKey{Pane: "%9", Session: "session-b"}
-	epic := NoticeHistoryKey{Epic: "orrery-0123456/epic-one"}
+	account := NoticeHistoryKey{Account: "account-a@1700000000"}
 	weekly := NoticeHistoryKey{Alert: "weekly"}
 	alert := NoticeHistoryKey{Alert: "usage-warning"}
 	// Recorded in this order, so the ids are 1 to 5 in the order of the rows below.
 	rowA := NoticeHistoryRow{Key: paneOld, State: "waiting", Title: "a", Body: "a", Time: 100}
-	rowD := NoticeHistoryRow{Key: epic, State: "waiting", Title: "d", Body: "d", Time: 50}
+	rowD := NoticeHistoryRow{Key: account, State: "waiting", Title: "d", Body: "d", Time: 50}
 	rowC := NoticeHistoryRow{Key: alert, State: "waiting", Title: "c", Body: "c", Time: 200}
 	rowB := NoticeHistoryRow{Key: weekly, State: "waiting", Title: "b", Body: "b", Time: 300}
 	rowE := NoticeHistoryRow{Key: paneNew, State: "waiting", Title: "e", Body: "e", Time: 300}
@@ -207,14 +207,14 @@ func TestNoticeHistoryUnreadKeysListEachKeyOnce(t *testing.T) {
 	t.Parallel()
 	s := openSyncStore(t)
 	pane := NoticeHistoryKey{Pane: "%3", Session: "session-a"}
-	epic := NoticeHistoryKey{Epic: "orrery-0123456/epic-one"}
+	account := NoticeHistoryKey{Account: "account-a@1700000000"}
 	weekly := NoticeHistoryKey{Alert: "weekly"}
 	alert := NoticeHistoryKey{Alert: "usage-warning"}
-	// The pane and the epic each record twice while unread, so each keeps one row.
+	// The pane and the account each record twice while unread, so each keeps one row.
 	recordNoticeHistory(t, s, NoticeHistoryRow{Key: pane, State: "waiting", Title: "a", Body: "a", Time: 100})
 	recordNoticeHistory(t, s, NoticeHistoryRow{Key: pane, State: "waiting", Title: "a2", Body: "a2", Time: 150})
-	recordNoticeHistory(t, s, NoticeHistoryRow{Key: epic, State: "waiting", Title: "e", Body: "e", Time: 140})
-	recordNoticeHistory(t, s, NoticeHistoryRow{Key: epic, State: "waiting", Title: "e2", Body: "e2", Time: 160})
+	recordNoticeHistory(t, s, NoticeHistoryRow{Key: account, State: "waiting", Title: "e", Body: "e", Time: 140})
+	recordNoticeHistory(t, s, NoticeHistoryRow{Key: account, State: "waiting", Title: "e2", Body: "e2", Time: 160})
 	// The weekly alert's only row is read, so it is not listed.
 	recordNoticeHistory(t, s, NoticeHistoryRow{Key: weekly, State: "waiting", Title: "l", Body: "l", Time: 120})
 	markNoticeHistoryRead(t, s, weekly, 120)
@@ -224,8 +224,8 @@ func TestNoticeHistoryUnreadKeysListEachKeyOnce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("UnreadNoticeHistoryKeys: %v", err)
 	}
-	// Keys are listed in the order of their pane, session, epic and alert.
-	want := []NoticeHistoryKey{alert, epic, pane}
+	// Keys are listed in the order of their pane, session, alert and account.
+	want := []NoticeHistoryKey{account, alert, pane}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("UnreadNoticeHistoryKeys = %+v, want %+v", got, want)
 	}

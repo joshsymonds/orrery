@@ -64,14 +64,14 @@ func TestStepEndFactsStorePendingEvent(t *testing.T) {
 
 	// step-counted loops three rounds, returns with a counted change and ends 90 seconds after it started. step-bare
 	// never returns and ends 45 seconds after it started.
-	startPendingStep(t, s, "step-counted", "", "engine-1")
+	startPendingStep(t, s, "step-counted", "engine-1")
 	applyStepOps(ctx, t, s, start, StepLoop{ID: "step-counted", Round: 3, Stage: StepStageTurn, StageFrom: start})
 	applyStepOps(ctx, t, s, start.Add(90*time.Second),
 		StepReturn{ID: "step-counted", Result: `{"summary":"built"}`,
 			Lines: &StepLines{Counted: true, Files: 3, Added: 40, Removed: 7}},
-		StepEnd{ID: "step-counted", End: "done", Status: "passed", Reason: "gate green"},
+		StepEnd{ID: "step-counted", End: "done", Status: "passed", Reason: "looks good"},
 	)
-	startPendingStep(t, s, "step-bare", "", "engine-1")
+	startPendingStep(t, s, "step-bare", "engine-1")
 	applyStepOps(ctx, t, s, start.Add(45*time.Second),
 		StepEnd{ID: "step-bare", End: "failed", Status: "failed", Reason: "gave up"},
 	)
@@ -108,7 +108,7 @@ func TestStepEndFactsStoreReaderFacts(t *testing.T) {
 	applyStepOps(ctx, t, s, start.Add(120*time.Second),
 		StepReturn{ID: "step-ended", Result: `{"summary":"built"}`,
 			Lines: &StepLines{Counted: true, Files: 5, Added: 50, Removed: 12}},
-		StepEnd{ID: "step-ended", End: "done", Status: "passed", Reason: "gate green"},
+		StepEnd{ID: "step-ended", End: "done", Status: "passed", Reason: "looks good"},
 	)
 	applyStepOps(ctx, t, s, start.Add(30*time.Second),
 		StepEnd{ID: "step-returned", End: "failed", Status: "failed", Reason: "gave up"},

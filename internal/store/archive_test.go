@@ -54,7 +54,6 @@ func TestArchiveRowsListsArchivedRows(t *testing.T) {
 	at := time.Unix(1700000000, 0)
 
 	for _, row := range []struct{ kind, id string }{
-		{"epic", "orrery-0668c87/epic-archived"},
 		{"session", "orrery-1"},
 		{"headless", "orrery-2"},
 	} {
@@ -63,7 +62,6 @@ func TestArchiveRowsListsArchivedRows(t *testing.T) {
 		}
 	}
 	assertMarks(t, path, []store.ArchiveMark{
-		{Kind: "epic", ID: "orrery-0668c87/epic-archived", ArchivedAt: at},
 		{Kind: "headless", ID: "orrery-2", ArchivedAt: at},
 		{Kind: "session", ID: "orrery-1", ArchivedAt: at},
 	})
@@ -74,23 +72,23 @@ func TestArchiveRowsUnarchiveClearsMarkAndRecordsTime(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openArchiveStore(t, path)
-	const id = "orrery-0668c87/epic-unarchived"
+	const id = "orrery-unarchived"
 	archived := time.Unix(1700000000, 0)
 	unarchived := time.Unix(1700000500, 0)
 
-	if err := s.ArchiveRow(ctx, "epic", id, archived); err != nil {
+	if err := s.ArchiveRow(ctx, "session", id, archived); err != nil {
 		t.Fatalf("ArchiveRow: %v", err)
 	}
-	if err := s.UnarchiveRow(ctx, "epic", id, unarchived); err != nil {
+	if err := s.UnarchiveRow(ctx, "session", id, unarchived); err != nil {
 		t.Fatalf("UnarchiveRow: %v", err)
 	}
-	assertMarks(t, path, []store.ArchiveMark{{Kind: "epic", ID: id, UnarchivedAt: unarchived}})
+	assertMarks(t, path, []store.ArchiveMark{{Kind: "session", ID: id, UnarchivedAt: unarchived}})
 
 	rearchived := time.Unix(1700001000, 0)
-	if err := s.ArchiveRow(ctx, "epic", id, rearchived); err != nil {
+	if err := s.ArchiveRow(ctx, "session", id, rearchived); err != nil {
 		t.Fatalf("ArchiveRow again: %v", err)
 	}
-	assertMarks(t, path, []store.ArchiveMark{{Kind: "epic", ID: id, ArchivedAt: rearchived}})
+	assertMarks(t, path, []store.ArchiveMark{{Kind: "session", ID: id, ArchivedAt: rearchived}})
 }
 
 func TestArchiveRowsMarkSurvivesReopen(t *testing.T) {
@@ -121,23 +119,6 @@ func TestArchiveRowsMarkSurvivesReopen(t *testing.T) {
 	assertMarks(t, path, []store.ArchiveMark{{Kind: "session", ID: "orrery-1", ArchivedAt: at}})
 }
 
-func TestArchiveRowsArchivesEpicWithOnlyARecord(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
-	s := openArchiveStore(t, path)
-	const id = "orrery-0668c87/record-only"
-	at := time.Unix(1700000000, 0)
-
-	if _, err := s.Epic(ctx, id); !errors.Is(err, store.ErrNoEpic) {
-		t.Fatalf("Epic of a record-only id = %v, want ErrNoEpic", err)
-	}
-	if err := s.ArchiveRow(ctx, "epic", id, at); err != nil {
-		t.Fatalf("ArchiveRow of a record-only epic: %v", err)
-	}
-	assertMarks(t, path, []store.ArchiveMark{{Kind: "epic", ID: id, ArchivedAt: at}})
-}
-
 func TestArchiveRowsRefusesUnknownKindAndEmptyID(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -152,7 +133,7 @@ func TestArchiveRowsRefusesUnknownKindAndEmptyID(t *testing.T) {
 		{"record", "orrery-1", store.ErrBadRowKind},
 		{"pane", "%1", store.ErrBadRowKind},
 		{"", "orrery-1", store.ErrBadRowKind},
-		{"epic", "", store.ErrEmptyRowID},
+		{"headless", "", store.ErrEmptyRowID},
 		{"session", "", store.ErrEmptyRowID},
 	} {
 		if err := s.ArchiveRow(ctx, tc.kind, tc.id, at); !errors.Is(err, tc.want) {

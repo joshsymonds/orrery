@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"path/filepath"
-	"reflect"
 	"testing"
 	"time"
 )
@@ -45,15 +44,6 @@ func TestStepLimitReadsBackThroughEveryReader(t *testing.T) {
 		t.Fatalf("OpenSteps: got %d rows, want 1", len(open))
 	}
 	checkLimit(t, "OpenSteps", open[0], true, "usage", resets)
-
-	limited, err := s.LimitedSteps(ctx)
-	if err != nil {
-		t.Fatalf("LimitedSteps: %v", err)
-	}
-	if len(limited) != 1 {
-		t.Fatalf("LimitedSteps: got %d rows, want 1", len(limited))
-	}
-	checkLimit(t, "LimitedSteps", limited[0], true, "usage", resets)
 }
 
 func TestStepLimitWithUnknownResetStoresZeroAndReadsZeroTime(t *testing.T) {
@@ -114,76 +104,6 @@ func TestStepLoopWithoutLimitClearsTheLimit(t *testing.T) {
 	if !got.LoopLimitResets.IsZero() {
 		t.Fatalf("cleared reset: got %v, want the zero time", got.LoopLimitResets)
 	}
-
-	limited, err := s.LimitedSteps(ctx)
-	if err != nil {
-		t.Fatalf("LimitedSteps: %v", err)
-	}
-	if len(limited) != 0 {
-		t.Fatalf("LimitedSteps after clear: got %v, want none", stepIDsOf(limited))
-	}
-}
-
-func TestLimitedStepsListsOpenLimitedRowsOldestFirst(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s := openSyncStore(t)
-	t0 := engineNowAt()
-	t1 := t0.Add(time.Minute)
-	// b and c start together at t0 and a starts later, so started order differs from id order.
-	if err := s.ApplyEngine(ctx, []EngineOp{
-		stepAddOf("b"), stepAddOf("c"), stepAddOf("d"), stepAddOf("e"),
-	}, t0); err != nil {
-		t.Fatalf("ApplyEngine add t0: %v", err)
-	}
-	if err := s.ApplyEngine(ctx, []EngineOp{stepAddOf("a")}, t1); err != nil {
-		t.Fatalf("ApplyEngine add t1: %v", err)
-	}
-	if err := s.ApplyEngine(ctx, []EngineOp{
-		StepLoop{ID: "a", Limited: true, LimitKind: "usage"},
-		StepLoop{ID: "b", Limited: true, LimitKind: "usage"},
-		StepLoop{ID: "c", Limited: true, LimitKind: "usage"},
-		StepLoop{ID: "e", Limited: true, LimitKind: "usage"},
-		StepEnd{ID: "e", End: "done", Status: "failed", Reason: "gate red"},
-	}, t1); err != nil {
-		t.Fatalf("ApplyEngine limit: %v", err)
-	}
-
-	limited, err := s.LimitedSteps(ctx)
-	if err != nil {
-		t.Fatalf("LimitedSteps: %v", err)
-	}
-	if got, want := stepIDsOf(limited), []string{"b", "c", "a"}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("LimitedSteps: got %v, want %v (open limited rows, started then id; d unlimited and e ended left out)",
-			got, want)
-	}
-}
-
-func TestStepRowWrittenBeforeLimitColumnsReadsUnlimited(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s := openSyncStore(t)
-	// This insert names no limit column, the way a row written before migration 00017 was written.
-	if _, err := s.fixtureExec(ctx, `INSERT INTO steps (id, agent, prompt, output_schema, workspace, revision,
-		worktree, done_value, read_only, owned, gate, gate_limit, started, checks, result, status, end_value, reason,
-		ended) VALUES ('old', 'implementer', 'do it', '{}', '/ws/old', 'abc123', '/wt/old', 'DONE', TRUE, '[]', '[]', 0,
-		0, '[]', '', '', '', '', 0)`); err != nil {
-		t.Fatalf("insert row without limit columns: %v", err)
-	}
-
-	got, err := s.Step(ctx, "old")
-	if err != nil {
-		t.Fatalf("Step: %v", err)
-	}
-	checkLimit(t, "Step", got, false, "", time.Time{})
-
-	limited, err := s.LimitedSteps(ctx)
-	if err != nil {
-		t.Fatalf("LimitedSteps: %v", err)
-	}
-	if len(limited) != 0 {
-		t.Fatalf("LimitedSteps: got %v, want none for a pre-migration row", stepIDsOf(limited))
-	}
 }
 
 func TestStepLimitSurvivesReopeningTheStore(t *testing.T) {
@@ -221,13 +141,4 @@ func TestStepLimitSurvivesReopeningTheStore(t *testing.T) {
 		t.Fatalf("Step after reopen: %v", err)
 	}
 	checkLimit(t, "Step after reopen", got, true, "usage", resets)
-
-	limited, err := reopened.LimitedSteps(ctx)
-	if err != nil {
-		t.Fatalf("LimitedSteps after reopen: %v", err)
-	}
-	if len(limited) != 1 {
-		t.Fatalf("LimitedSteps after reopen: got %d rows, want 1", len(limited))
-	}
-	checkLimit(t, "LimitedSteps after reopen", limited[0], true, "usage", resets)
 }

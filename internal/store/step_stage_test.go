@@ -23,9 +23,7 @@ func TestStepLoopStoresEachStageAndItsStart(t *testing.T) {
 		t.Fatalf("ApplyEngine add: %v", err)
 	}
 
-	stages := []string{
-		StepStageTurn, StepStageChecks, StepStageGate, StepStageJudge, StepStageHeld, StepStageLimited,
-	}
+	stages := []string{StepStageTurn, StepStageChecks, StepStageHeld, StepStageLimited}
 	for i, stage := range stages {
 		from := engineNowAt().Add(time.Duration(i+1) * time.Minute)
 		if err := s.ApplyEngine(ctx, []EngineOp{
@@ -49,7 +47,7 @@ func TestStepLoopWithZeroStageStartReadsZeroTime(t *testing.T) {
 		t.Fatalf("ApplyEngine add: %v", err)
 	}
 	if err := s.ApplyEngine(ctx, []EngineOp{
-		StepLoop{ID: "s1", Stage: StepStageGate},
+		StepLoop{ID: "s1", Stage: StepStageChecks},
 	}, engineNowAt()); err != nil {
 		t.Fatalf("ApplyEngine stage: %v", err)
 	}
@@ -58,7 +56,7 @@ func TestStepLoopWithZeroStageStartReadsZeroTime(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Step: %v", err)
 	}
-	checkStage(t, "Step", got, StepStageGate, time.Time{})
+	checkStage(t, "Step", got, StepStageChecks, time.Time{})
 	if !got.LoopStageFrom.IsZero() {
 		t.Fatalf("zero stage start: got %v, want the zero time", got.LoopStageFrom)
 	}
@@ -77,7 +75,7 @@ func TestStepStageSurvivesReopeningTheStore(t *testing.T) {
 	}
 	if err := s.ApplyEngine(ctx, []EngineOp{
 		stepAddOf("s1"),
-		StepLoop{ID: "s1", Stage: StepStageJudge, StageFrom: from},
+		StepLoop{ID: "s1", Stage: StepStageHeld, StageFrom: from},
 	}, engineNowAt()); err != nil {
 		t.Fatalf("ApplyEngine: %v", err)
 	}
@@ -98,5 +96,5 @@ func TestStepStageSurvivesReopeningTheStore(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Step after reopen: %v", err)
 	}
-	checkStage(t, "Step after reopen", got, StepStageJudge, from)
+	checkStage(t, "Step after reopen", got, StepStageHeld, from)
 }

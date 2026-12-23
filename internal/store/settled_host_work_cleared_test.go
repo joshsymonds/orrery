@@ -21,7 +21,7 @@ func TestSettledHostWorkClearedAtSettle(t *testing.T) {
 	settledAt := queued.Add(time.Minute)
 	queue := func(kind fleetv1.WorkKind) int64 {
 		t.Helper()
-		id, err := st.QueueWork(ctx, host, kind, store.WorkOwner{}, []byte("work"), queued)
+		id, err := st.QueueWork(ctx, host, kind, []byte("work"), queued)
 		if err != nil {
 			t.Fatalf("QueueWork %s: %v", kind, err)
 		}
