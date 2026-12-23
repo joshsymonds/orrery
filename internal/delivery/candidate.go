@@ -256,14 +256,7 @@ func (s *state) accountedFor(m *v1.Fulfillment) error {
 			return stale("confirm Release " + id)
 		}
 	}
-	for _, dest := range s.agreement().Destinations {
-		if !slices.ContainsFunc(
-			m.Releases,
-			func(id string) bool { return slices.Contains(s.release(id).Destinations, dest) },
-		) {
-			return stale("destination not accounted for: " + dest)
-		}
-	}
+	// A grant permits destinations. Each Release names the actual commitments.
 	for _, ch := range s.Changes {
 		if ch.Commission.Target == targetAccepted && s.accepted(s.candidate(ch.Candidate)) {
 			continue
