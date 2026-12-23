@@ -181,7 +181,6 @@ message Work {
   reserved 21;
   reserved "end";
 
-  // Field 26 and the name gate_attach were the GateAttach field, which the follow of a gate replaces.
   reserved 26;
   reserved "gate_attach";
 
@@ -262,7 +261,6 @@ enum WorkKind {
   // The kind of file.
   WORK_KIND_FILE = 24;
 
-  // The value 26 and the name WORK_KIND_GATE_ATTACH were the kind of gate_attach, which the follow of a gate replaces.
   reserved 26;
   reserved "WORK_KIND_GATE_ATTACH";
 
@@ -532,7 +530,6 @@ message Follow {
   // The stdout offset the node's pushes of the follow start at.
   int64 replay_from = 4;
 
-  // The fields that named a gate's holder.
   reserved 2, 3;
   reserved "holder_dir", "gate";
 }
@@ -666,7 +663,6 @@ message Output {
   // report, not a push of bytes.
   AttachWait attach_wait = 4;
 
-  // Field 5 was the stall of a gate.
   reserved 5;
   reserved "stall";
 }
@@ -1048,7 +1044,6 @@ message Exit {
   reserved 1;
   reserved "reason";
 
-  // The fields that only a gate's record held.
   reserved 5, 7, 9, 10, 12;
   reserved "stdout", "key_lines", "cost", "cost_unread", "stdout_bytes";
 
@@ -1068,7 +1063,6 @@ enum ExitReason {
   // A controller's stop, or a signal to the holder, stopped the child, as the reason stopped names it.
   EXIT_REASON_STOPPED = 2;
 
-  // The value 3 was the end of a gate past its limit.
   reserved 3;
   reserved "EXIT_REASON_LIMIT";
 }
@@ -1200,7 +1194,6 @@ message ReportInputRequest {
   // The session the web view views, or empty when it views no session.
   string view_session = 3;
 
-  // Field 4 was the epic the web view viewed.
   reserved 4;
   reserved "view_epic";
 }
