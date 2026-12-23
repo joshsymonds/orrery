@@ -88,9 +88,6 @@ test("DesktopLabels authoritative propagation", async t => {
   assert.equal(inbox[0].label, "Review");
   assert.equal(tabTitle(first.read().tabs[0], { rows: inbox }, ""), "Review");
   assert.deepEqual(second.read().tabs.map(tab => tabTitle(tab, { rows: remote }, "")), ["Review · 2", "Private"]);
-  const work = copy("1");
-  work.panes[0].target = { kind: "magnum", route: "#design:d+conv:s" };
-  assert.equal(tabTitle(work, { rows: remote }, "Design"), "Design");
   a.finish(before, row, "Older", { kind: "done", answer: {} });
   assert.equal(inbox[0].label, "Review");
   assert.deepEqual(first.titles, ["Review"]);
@@ -114,10 +111,10 @@ test("DesktopLabels refusal and external update", async t => {
   let report!: (kind: string) => void;
   const reported = new Promise<string>(resolve => { report = resolve; });
   const draw = () => render(renderLabelControls({
-    title: "Design",
+    title: "Conversation",
     view: {
       app: { clients, rows, now: 0 }, bridge: win.bridge, window: win.read(), tab,
-      pane: { ...tab.panes[0], target: { kind: "magnum", route: "#design:d+conv:s" } },
+      pane: tab.panes[0],
       history: { address: { view: "inbox", entry: null }, back() {}, forward() {}, onAddress() {} },
       owner: null, onReading() {}, onDraft() {}, onDelivery() {},
       onRename(_row, _title, outcome) { report(outcome.kind); },

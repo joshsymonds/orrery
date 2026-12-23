@@ -1,6 +1,5 @@
-// The fixture slice variants the head's page stories draw: a host under load, a warm-up session with its background tasks
-// running, an epic steered by a pane, and an epic list steered by a session. Each is a copy of shippedSlices with the
-// answers it changes replaced, so the shipped slices are never changed.
+// The fixture slice variants the head's page stories draw: a host under load, and a warm-up session with its background tasks
+// running. Each is a copy of shippedSlices with the answers it changes replaced, so the shipped slices are never changed.
 
 import { clone, create } from "@bufbuild/protobuf";
 
@@ -9,13 +8,10 @@ import {
   ConversationContextSchema,
   ConversationItemSchema,
   HostStatusResponseSchema,
-  PanesListResponseSchema,
   SessionsWatchConversationResponseSchema,
-  WatchConversationResponseSchema,
   type ConversationState,
   type SessionsWatchConversationResponse,
 } from "../gen/orrery/v1/orrery_pb";
-import { EpicSchema, EpicsGetResponseSchema, EpicsListResponseSchema, type EpicsListResponse } from "../gen/orrery/v1/epics_pb";
 import { at } from "./clock";
 import { call, type ItemInit } from "./panes";
 import { shippedSlices, type Slices } from "./slices";
@@ -39,48 +35,6 @@ export const warmupSession = must(
   "headless session Tide table cache warm-up",
 ).id;
 
-const rotaId = "lighthouse/rota-export";
-
-// steered returns the shipped epic list with each epic that steering names steered by the session it names.
-function steered(steering: ReadonlyMap<string, string>): EpicsListResponse {
-  return create(EpicsListResponseSchema, {
-    epics: shippedSlices.epics.epics.map((epic) => {
-      const by = steering.get(epic.id);
-      if (by === undefined) {
-        return epic;
-      }
-      const copy = clone(EpicSchema, epic);
-      copy.steering = by;
-      return copy;
-    }),
-  });
-}
-
-// midContext is round 6's mid context meter: 640000 of 1000000 tokens.
-const midContext = create(ConversationContextSchema, { tokens: 640000n, window: 1000000n });
-
-// withContext returns the slices with the pane of paneId's stream holding the mid context.
-function withContext(slices: Slices, paneId: string): Slices {
-  const stream = clone(
-    WatchConversationResponseSchema,
-    must(slices.paneStreams.get(paneId), `stream of pane ${paneId}`),
-  );
-  must(stream.state, `state of pane ${paneId}'s stream`).context = clone(ConversationContextSchema, midContext);
-  return { ...slices, paneStreams: replaced(slices.paneStreams, paneId, stream) };
-}
-
-// withOrreryId returns the slices with the pane of paneId given orreryId, in the pane list and in the pane's stream.
-function withOrreryId(slices: Slices, paneId: string, orreryId: string): Slices {
-  const panes = clone(PanesListResponseSchema, slices.panes);
-  must(panes.panes.find((pane) => pane.id === paneId), `pane ${paneId}`).orreryId = orreryId;
-  const stream = clone(
-    WatchConversationResponseSchema,
-    must(slices.paneStreams.get(paneId), `stream of pane ${paneId}`),
-  );
-  must(must(stream.state, `state of pane ${paneId}'s stream`).pane, `pane of pane ${paneId}'s stream`).orreryId = orreryId;
-  return { ...slices, panes, paneStreams: replaced(slices.paneStreams, paneId, stream) };
-}
-
 // warmupCopy is a copy of the shipped warm-up stream, to change.
 function warmupCopy(): SessionsWatchConversationResponse {
   return clone(
@@ -100,8 +54,6 @@ function hotWarmup(): SessionsWatchConversationResponse {
   warmupStateOf(stream).context = create(ConversationContextSchema, { tokens: 174000n, window: 200000n });
   return stream;
 }
-
-const warmupGoal = "Every port’s tide table is cached through December 17 and the warm-up is one command.";
 
 // The two agents and the shell the warm-up session has running in the background.
 const runningTasks = [
@@ -126,12 +78,11 @@ const scrollingItems: ItemInit[] = ports.flatMap((port, index) =>
   call(5 + index, at("@-2d 14:10") + BigInt(index) * 20n, "Bash", `just warm --port ${port}`, `${port} is warm through December 17`),
 );
 
-// runningWarmup is the warm-up session as a run in progress has it: its goal, the tasks it has running, and a transcript
+// runningWarmup is the warm-up session as a run in progress has it: the tasks it has running, and a transcript
 // long enough to scroll at phone size.
 function runningWarmup(): SessionsWatchConversationResponse {
   const stream = warmupCopy();
   const state = warmupStateOf(stream);
-  state.goal = warmupGoal;
   state.background = runningTasks;
   stream.items.push(...scrollingItems.map((item) => create(ConversationItemSchema, item)));
   return stream;
@@ -152,55 +103,8 @@ export const hotSlices: Slices = {
   sessionStreams: replaced(shippedSlices.sessionStreams, warmupSession, hotWarmup()),
 };
 
-// fullSlices: the warm-up session running, and the rota-export epic it steers, with its question open.
+// fullSlices: the warm-up session running.
 export const fullSlices: Slices = {
   ...shippedSlices,
-  epics: steered(new Map([[rotaId, warmupSession]])),
   sessionStreams: replaced(shippedSlices.sessionStreams, warmupSession, runningWarmup()),
 };
-
-// rotaNoQuestion is the rota-export detail with its open question answered and gone: the step the question held runs
-// again, so nothing asks.
-const rotaNoQuestion = clone(
-  EpicsGetResponseSchema,
-  must(shippedSlices.gets.get(rotaId), "Epics.Get answer of rota-export"),
-);
-rotaNoQuestion.questions = [];
-for (const step of rotaNoQuestion.steps) {
-  if (step.held) {
-    step.held = false;
-    step.status = "running";
-    step.stage = "running";
-  }
-}
-
-// scrolledSlices: fullSlices with nothing asking.
-export const scrolledSlices: Slices = {
-  ...fullSlices,
-  gets: replaced(fullSlices.gets, rotaId, rotaNoQuestion),
-};
-
-// epicSlices: pane %14 is the pane that steers rota-export, and rota-export is steered by that pane's orrery id.
-export const epicSlices: Slices = withContext(
-  withOrreryId({ ...shippedSlices, epics: steered(new Map([[rotaId, "rotaplan"]])) }, "%14", "rotaplan"),
-  "%14",
-);
-
-// manySlices: pane %22 steers four epics, of which only notices-usable has a need, a park.
-const followplan = "followplan";
-export const manySlices: Slices = withContext(
-  withOrreryId(
-    {
-      ...shippedSlices,
-      epics: steered(new Map([
-        ["orrery/orrery-followups", followplan],
-        ["orrery/orbit-labels", followplan],
-        ["orrery/notices-usable", followplan],
-        ["orrery/harbour-map", followplan],
-      ])),
-    },
-    "%22",
-    followplan,
-  ),
-  "%22",
-);

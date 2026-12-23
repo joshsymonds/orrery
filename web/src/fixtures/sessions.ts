@@ -11,45 +11,9 @@ import {
   type SessionsWatchConversationResponse,
 } from "../gen/orrery/v1/orrery_pb";
 import { at } from "./clock";
-import { rotaGateFailOutput } from "./epics";
 import { call, type ItemInit, prompt, reply } from "./panes";
 
-const workerBrief = [
-  "Brief from planner turn 2.",
-  "Goal: R4, export refuses to overwrite an existing file.",
-  "Owned files: cli/export.go, cli/export_test.go.",
-  "Acceptance: TestExportRefusesOverwrite fails at 3e1f2ab and passes at your commit, and just check exits 0.",
-].join("\n");
-const workerGateNote =
-  "Gate exit 1. Sent back with the gate's output.\n" + rotaGateFailOutput + "\nerror: recipe `check` failed with exit code 1";
-const workerFindingNote =
-  "Review finding F1, confirmed: export overwrites an existing file without asking. R4 says it must refuse.\n" +
-  "cli/export.go:57 · a verifier reproduced it at 14:36 and sent it back into this session.";
-const workerLongBash =
-  "go test ./cli/... ./internal/rota/... -run 'TestExportRefusesOverwrite|TestExportRefusesSecondRun|TestExportWritesAuditLine' -count=1 -v";
-
-const workerItems: ItemInit[] = [
-  prompt(at("@14:07"), "brief", workerBrief),
-  ...call(1, at("@14:07:30"), "Read", "cli/export.go"),
-  ...call(2, at("@14:08:30"), "Read", "cli/root.go"),
-  ...call(3, at("@14:09:30"), "Read", "internal/rota/csv.go"),
-  ...call(4, at("@14:10:30"), "Write", "cli/export_test.go"),
-  ...call(5, at("@14:12:00"), "Write", "cli/export.go"),
-  ...call(6, at("@14:13:30"), "Edit", "cli/export.go"),
-  ...call(7, at("@14:15:00"), "Edit", "cli/root.go"),
-  ...call(8, at("@14:16:30"), "Bash", "go test ./cli/..."),
-  ...call(9, at("@14:18:30"), "Bash", 'git commit -am "export: write a week as CSV"'),
-  prompt(at("@14:19"), "engine", workerGateNote, 1),
-  ...call(10, at("@14:20"), "Read", "cli/export.go"),
-  ...call(11, at("@14:23"), "Edit", "cli/export.go"),
-  ...call(12, at("@14:26"), "Edit", "cli/export_test.go"),
-  ...call(13, at("@14:30"), "Bash", "just check"),
-  prompt(at("@14:36:48"), "engine", workerFindingNote),
-  ...call(14, at("@14:38:10"), "Edit", "cli/export.go", "Added 9 lines, removed 1 line"),
-  ...call(15, at("@14:40:52"), "Bash", workerLongBash, null),
-];
-
-// The headless session that steers tidepool/buoy-feeds, which has two agents and a shell running.
+// The headless session that serves the buoy feeds, which has two agents and a shell running.
 const buoyFeedsId = "6c2f9e14-3a7b-4d58-9b0e-2f7a1c8d4e55";
 const buoyFeedsItems: ItemInit[] = [
   prompt(at("@14:20"), "owner", "Serve the buoy feeds on :8710, and check the station list against NOAA's."),
@@ -95,32 +59,12 @@ const warmupItems: ItemInit[] = [
 
 // sessionStreams holds the Sessions.WatchConversation answer of each session that has a conversation, by session id.
 export const sessionStreams = new Map<string, SessionsWatchConversationResponse>();
-sessionStreams.set("st-rota-t2-impl", create(SessionsWatchConversationResponseSchema, {
-  transcript: "st-rota-t2-impl.jsonl",
-  seq: 1n,
-  reset: true,
-  items: workerItems,
-  state: {
-    goal: "",
-    waiting: [],
-    context: { tokens: 88000n, window: 200000n },
-    session: {
-      id: "st-rota-t2-impl", dir: "/home/owner/code/lighthouse", label: "T2", state: "working",
-      changed: at("@14:36:48"), seen: 0n, summary: "", question: "", newestReply: at("@14:40:40"),
-    },
-  },
-  unfinished: [{
-    messageId: "msg_t2_live", index: 0, parentToolUseId: "", kind: "text",
-    text: "Export now checks for the file before it opens it, and returns ErrExists. Writing the test that proves a second export refus",
-  }],
-}));
 sessionStreams.set(warmupId, create(SessionsWatchConversationResponseSchema, {
   transcript: `${warmupId}.jsonl`,
   seq: 1n,
   reset: true,
   items: warmupItems,
   state: {
-    goal: "",
     waiting: [],
     context: { tokens: 152000n, window: 1000000n },
     session: {
@@ -136,10 +80,9 @@ sessionStreams.set(buoyFeedsId, create(SessionsWatchConversationResponseSchema, 
   reset: true,
   items: buoyFeedsItems,
   state: {
-    goal: "Every buoy’s newest reading is on the harbour page within a minute of its feed.",
     background: buoyFeedsTasks,
     session: {
-      id: buoyFeedsId, dir: "/home/owner/code/tidepool", label: "Steering buoy-feeds", state: "working",
+      id: buoyFeedsId, dir: "/home/owner/code/tidepool", label: "Serving the buoy feeds", state: "working",
       changed: at("@14:40"), seen: at("@14:40"),
     },
   },
@@ -166,7 +109,7 @@ export const headless = create(ListHeadlessResponseSchema, {
     },
     {
       id: buoyFeedsId, dir: "/home/owner/code/tidepool",
-      label: "Steering buoy-feeds", headline: "Steering buoy-feeds",
+      label: "Serving the buoy feeds", headline: "Serving the buoy feeds",
       state: "working", changed: at("@14:40"), seen: at("@14:40"),
     },
     {

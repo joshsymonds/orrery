@@ -6,12 +6,10 @@ import { create } from "@bufbuild/protobuf";
 
 import {
   ConversationItemSchema,
-  PendingEventSchema,
   QueuedMessageSchema,
   SessionsWatchConversationResponseSchema,
   WaitingMessageSchema,
   type Pane,
-  type PendingEvent,
   type QueuedMessage,
   type SessionsWatchConversationResponse,
   type WaitingMessage,
@@ -23,9 +21,9 @@ import { type Slices, shippedSlices } from "./slices";
 
 // warmupSession is the headless session of Tide table cache warm-up, which the dock pages mostly draw.
 export const warmupSession = "9b5e1a47-2c0d-4e8f-8a31-6d7c0f5b2e90";
-// gatesSession is the headless session of Merging main into the story-out client branch, whose question is put off; its
+// mergeSession is the headless session of Merging main into the story-out client branch, whose question is put off; its
 // slices are page/ask-later's, in fixtures/ask.ts.
-export const gatesSession = "c0ffee00-1a2b-4c3d-8e4f-5a6b7c8d9e0f";
+export const mergeSession = "c0ffee00-1a2b-4c3d-8e4f-5a6b7c8d9e0f";
 // almanacSession is the headless session of The 2027 ephemeris import, which the server cut off mid-turn.
 const almanacSession = "4be0c6d2-8f3a-4c71-9e25-ephemeris001";
 
@@ -69,7 +67,6 @@ interface WarmupFacts {
   interruptingSince?: bigint;
   extra?: ItemInit[];
   queued?: QueuedMessage[];
-  pending?: PendingEvent[];
 }
 
 // warmupStream is the warmup session's conversation stream with the facts set, over the shipped stream's items.
@@ -86,7 +83,6 @@ function warmupStream(facts: WarmupFacts): SessionsWatchConversationResponse {
       interrupting: facts.interruptingSince !== undefined,
       interruptingSince: facts.interruptingSince ?? 0n,
       turnSince: facts.turnSince ?? 0n,
-      pending: facts.pending ?? [],
       session: { ...session, state: facts.state, changed: facts.changed, summary: facts.summary },
     },
   };
@@ -208,7 +204,6 @@ export const dockSlices = {
     changed: at("@14:32"),
     summary: "",
     extra: [{ kind: "interrupted", time: at("@14:32") }],
-    pending: [create(PendingEventSchema, { id: "ev-speak", kind: "step_end", waits: "speak" })],
   }),
   "dock-interrupt-queue": warmupSlices({
     state: "working",

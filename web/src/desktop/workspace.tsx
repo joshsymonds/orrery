@@ -8,8 +8,7 @@ import type { Address } from "../router";
 import { DesktopContext, type AppInputs, type DesktopSession, type ViewContext } from "./context";
 import { durableSession, rowTarget, type Pane, type Tab, type Target, type Workspace } from "./contracts";
 import { tabTitle } from "./labels";
-import { closePane } from "./providers";
-import { renderPaneContent } from "./panes";
+import { closePane, renderPaneContent } from "./panes";
 import { restoreConversation, type RestoreConversation } from "./restore";
 import { closeTab, connectTabs, describe, newTab, textSizes, renderTabStrip, resolveRow, selectedPane, tabActions as TabActions, type StripProps } from "./tabs";
 
@@ -185,7 +184,7 @@ export function DesktopWorkspace({app: source, session}: {app: AppInputs; sessio
     root.current?.querySelectorAll(".dt-bar [aria-selected=true] > span, .dt-view:not([hidden]) .desktop-content")
       .forEach(node => node.animate?.([{opacity:0},{opacity:1}], {duration:100, easing:"ease-out"}));
   }, [current]);
-  const title = selected ? tabTitle(selected, app, describe(selected,app.rows,app.designs).title) + " · Orrery" : "Orrery";
+  const title = selected ? tabTitle(selected, app, describe(selected,app.rows).title) + " · Orrery" : "Orrery";
   useLayoutEffect(() => {
     if (!w) return;
     document.title = title;

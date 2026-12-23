@@ -16,10 +16,6 @@ import {
 
 import { createClients } from "../client";
 import { FakeInbox } from "../fakeinbox";
-import { Delivery } from "../gen/orrery/v1/delivery_pb";
-import { Proofs } from "../gen/orrery/v1/proofs_pb";
-import { Contracts } from "../gen/orrery/v1/contracts_pb";
-import { Epics, EpicsContinueResponseSchema, EpicsGetResponseSchema, Evidence, Steps } from "../gen/orrery/v1/epics_pb";
 import {
   AlertClearedSchema,
   Inbox,
@@ -42,8 +38,6 @@ import {
   type WatchConversationResponse,
 } from "../gen/orrery/v1/orrery_pb";
 import { accountsServe } from "./accounts";
-import { evidenceArtifactKey } from "./epics";
-import { magnumServe } from "./magnum";
 import { type Slices, shippedSlices } from "./slices";
 import { usageServe } from "./usage";
 
@@ -87,18 +81,6 @@ export function createFixtureTransport(slices: Slices = shippedSlices): FixtureT
   // absorb answers a write with an empty message. The fixture takes the write and records nothing.
   const absorb = () => ({});
 
-  // epicCommand answers an epic command with an empty message, or fails it with the reason the slices name for it.
-  const epicCommand = (name: "pause" | "resume" | "stop" | "retry") => () => {
-    const reason = slices.failingEpicCommands.get(name);
-    if (reason !== undefined) {
-      throw new ConnectError(reason, Code.Unavailable);
-    }
-    return {};
-  };
-
-  // notFound is the error a read of an id the slices do not hold fails with.
-  const notFound = (message: string) => new ConnectError(message, Code.NotFound);
-
   // named refuses a pane call that names no host, as serve refuses one once hosts.toml lists a host besides the
   // controller's: every pane call but List must name the host its pane runs on.
   const named = (request: { host: string }): void => {
@@ -114,22 +96,6 @@ export function createFixtureTransport(slices: Slices = shippedSlices): FixtureT
       throw new ConnectError("the session is not taking messages", Code.FailedPrecondition);
     }
     if (slices.say === "unanswered") {
-      throw new ConnectError("no answer", Code.Unavailable);
-    }
-    return {};
-  };
-
-  // hold answers Steps.Hold: refused as a step that has ended refuses it when the slices say so, else absorbed.
-  const hold = () => {
-    if (slices.steps?.hold === "refused") {
-      throw new ConnectError("the step ended a moment ago", Code.FailedPrecondition);
-    }
-    return {};
-  };
-
-  // nudge answers Steps.Nudge: failed as a call with no answer fails when the slices say so, else absorbed.
-  const nudge = () => {
-    if (slices.steps?.nudge === "unanswered") {
       throw new ConnectError("no answer", Code.Unavailable);
     }
     return {};
@@ -251,15 +217,9 @@ export function createFixtureTransport(slices: Slices = shippedSlices): FixtureT
   // inboxSend sends a message to the inbox fake above: the router's Inbox.Send carries keys and a session's answer through it.
   const inboxSend = createClient(Inbox, createRouterTransport((router) => inbox.register(router)));
 
-  // The Magnum fake answers from the committed fixtures, with no state of its own.
-  const magnum = magnumServe();
-
   const transport = createRouterTransport((router) => {
     accounts.register(router);
     usage.register(router);
-    // Registered after the usage fake: the fake registers Usage.FieldTotals as unimplemented, and the router keeps the last
-    // handler it is given for a path, so the magnum fake's handler replaces it.
-    magnum.register(router);
     router.service(Panes, {
       list: () => panes,
       screen: refuse,
@@ -311,28 +271,6 @@ export function createFixtureTransport(slices: Slices = shippedSlices): FixtureT
         }
       },
     });
-    router.service(Proofs, {
-      get: () => { throw notFound("No proof trace for this historical record"); },
-    });
-    router.service(Delivery, {
-      get: () => { throw notFound("No delivery for this historical record"); },
-      decide: refuse,
-    });
-    router.service(Contracts, {
-      list: () => slices.contracts,
-      get: (request) => {
-        if (!Object.hasOwn(slices.contractGets, request.id)) {
-          throw notFound(`contract ${request.id} not found`);
-        }
-        return slices.contractGets[request.id];
-      },
-      accept: refuse,
-      setAside: refuse,
-      reopen: refuse,
-      // A contract's page marks its irreversible section shown by itself once the section is on screen, with no press, so
-      // the fixture absorbs the mark and a story that scrolls to it draws no failure.
-      shown: (request) => ({ rows: request.rows }),
-    });
     router.service(Events, { watch: quiet });
     router.service(Control, {
       start: () => ({ id: "fixture-new-session" }),
@@ -342,6 +280,8 @@ export function createFixtureTransport(slices: Slices = shippedSlices): FixtureT
       seen: absorb,
       resume: absorb,
       withdraw: absorb,
+      archive: refuse,
+      unarchive: refuse,
     });
     router.service(Picker, {
       // An ask its slices hold no answer for is refused. A held ask stays open until its call aborts.
@@ -361,51 +301,6 @@ export function createFixtureTransport(slices: Slices = shippedSlices): FixtureT
       },
       run: refuse,
     });
-    router.service(Epics, {
-      list: () => slices.epics,
-      // A held Get stays open until its call aborts, as a Picker.Ask its slices hold open does.
-      get: async (request, context) => {
-        if (slices.heldGets.has(request.id)) {
-          await held(context.signal);
-          return create(EpicsGetResponseSchema);
-        }
-        const epic = slices.gets.get(request.id);
-        if (epic === undefined) {
-          throw notFound(`epic ${request.id} not found`);
-        }
-        return epic;
-      },
-      history: (request) => slices.histories.get(request.id) ?? { entries: [], next: "" },
-      pause: epicCommand("pause"),
-      // Continue starts no conversation in the fixture, so it answers an empty session.
-      continue: () => create(EpicsContinueResponseSchema, { session: "" }),
-      move: absorb,
-      resume: epicCommand("resume"),
-      stop: epicCommand("stop"),
-      retry: epicCommand("retry"),
-      kick: refuse,
-      seen: absorb,
-      archive: refuse,
-      unarchive: refuse,
-    });
-    router.service(Evidence, {
-      artifact: (request) => {
-        if (request.name !== "") {
-          const artifact = slices.evidenceArtifacts.get(evidenceArtifactKey(request.run, request.name));
-          if (artifact === undefined) {
-            throw notFound(`artifact ${request.name} not found`);
-          }
-          return { data: artifact.data, mediaType: artifact.mediaType };
-        }
-        // A run's stderr is empty; its log is the stdout that Evidence/Artifact returns with an empty name.
-        const log = request.stderr ? "" : slices.evidenceLogs.get(request.run);
-        if (log === undefined) {
-          throw notFound(`evidence run ${request.run} has no log`);
-        }
-        return { data: new TextEncoder().encode(log), mediaType: "text/plain" };
-      },
-    });
-    router.service(Steps, { hold, nudge, stop: absorb });
     router.service(Presence, { report: absorb });
     router.service(Inbox, {
       // List answers the open alerts, the ones no device has seen, oldest first.

@@ -1,6 +1,4 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { h, render } from "preact";
 import { useContext } from "preact/hooks";
@@ -11,7 +9,6 @@ import { installTestDom, removeTestDom } from "../testdom";
 
 import { appId, durableSession, rowTarget, validCommand, validEvent, validWorkspace, type Workspace } from "./contracts";
 import { DesktopContext } from "./context";
-import { sources } from "./panes";
 
 const profile = { service: "https://service.test", profile: "test" };
 const envelope = { version: 1, appId, ...profile, window: "w", request: "r" };
@@ -78,30 +75,8 @@ test("DesktopContract browser defaults", t => {
   render(h(Probe, {}), root);
   assert.equal(root.textContent, "browser");
   render(null, root);
-  assert.deepEqual(sources(undefined, true), ["solid"]);
   const app = { rows: [], now: 0, clients: createClients(createTransport({ baseUrl: profile.service })) };
   const page = renderWorkspace(app);
   assert.equal(page.type, App);
   assert.deepEqual(page.props, app);
-  const unexpected = (): never => { throw new Error("source enumeration called the host"); };
-  const bridge = { scope: sender, invoke: unexpected, subscribe: unexpected };
-  assert.deepEqual(sources({ bridge }, true), ["solid", "desktop"]);
-});
-
-test("DesktopContract approved source digests", () => {
-  const directory = "web/visual/wireframe/desktop";
-  const approved = {
-    "README.md": "9c4e8b5d4359adee8e9c48862c0cffe8bde4b0e7016ba405d1501854df0b9526",
-    "appearance.js": "486820fb418fbab593d0d819785ef7dfaa3ce90b1d1be0965ea28a68f46a5e32",
-    "desktop.css": "c6583ddd90e889509472e3703997ba9bfd5c84d48bada13e45ee7d63dfbbb6be",
-    "desktop.js": "a8c00e1abb9519d47a486aaa75ddf323e48f46af97bf291dbfd8f1e483f1640f",
-    "examples.js": "7632a417ed29420a41a44fa85939a4551790154ecaa24e2b4a93b0ea79f12661",
-    "index.html": "2445fb83783b9184f9699d38115aa86af3263adcc1f7d4eb348d65a999d54e22",
-    "review.html": "ec2c29a854d2030c7ee3900a5bc8f00310493310a1e7b3fc421db55bccefeb70",
-    "review.js": "9cbcb3a23cb74901f1235747e66c518d7ea46539fe90a27253125e36135aec31",
-  };
-  assert.deepEqual(readdirSync(directory).sort(), Object.keys(approved).sort());
-  for (const [name, digest] of Object.entries(approved)) {
-    assert.equal(createHash("sha256").update(readFileSync(directory + "/" + name)).digest("hex"), digest, name);
-  }
 });

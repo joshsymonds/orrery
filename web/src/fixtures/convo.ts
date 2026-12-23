@@ -10,7 +10,6 @@ import {
   type Pane,
   PaneSchema,
   PanesListResponseSchema,
-  StepFactsSchema,
   WatchConversationResponseSchema,
   type WatchConversationResponse,
 } from "../gen/orrery/v1/orrery_pb";
@@ -21,53 +20,16 @@ import { type Slices, shippedSlices } from "./slices";
 // conversationCall is the procedure a conversation is streamed by, which the loading story holds.
 const conversationCall = "orrery.v1.Panes/WatchConversation";
 
-const rota = "lighthouse/rota-export";
-
-// epicEvent is an epic event orreryd writes into a transcript, with its kind, the epic it is about and its body.
-const epicEvent = (time: bigint, kind: string, epic: string, body: string): ItemInit =>
-  prompt(time, "event", `<orrery-event kind="${kind}" id="epic:${epic}:A1">\n${body}\n</orrery-event>`);
-
-// StepFactsInit is the facts of a step's end, as the server attaches them to the end's item, as a plain object.
-type StepFactsInit = MessageInitShape<typeof StepFactsSchema>;
-
-// stepEnd is a step's end: the step_end block the step's caller is told in, with its facts on the item, which carries the step
-// as its prompt id.
-function stepEnd(time: bigint, step: string, attrs: { agent: string; end: string; status: string }, body: string, facts: StepFactsInit): ItemInit {
-  const text = `<orrery-event kind="step_end" id="step:${step}" agent="${attrs.agent}" end="${attrs.end}" status="${attrs.status}" epic="${rota}">\n${body}\n</orrery-event>`;
-  return { ...prompt(time, "event", text), promptId: `step:${step}`, stepFacts: create(StepFactsSchema, facts) };
-}
-
-// rotaCreated is the call that created rota-export, and its result: an change_create call that names the epic it creates.
-const rotaCreated: ItemInit[] = [
-  { kind: "tool", time: at("@-2d 13:50"), id: "toolu_epic_rota", tool: "mcp__orrery__change_create", input: "rota-export", epic: rota },
-  { kind: "result", time: at("@-2d 13:50"), id: "toolu_epic_rota", text: "created", error: false },
-];
-
-// blocksItems is round 6's Every Block transcript: the rota export planned, its steps ended, two check rounds, and the epic's
-// lines.
+// blocksItems is round 6's Every Block transcript: the owner's prompt, a call, a prompt another sender wrote, and the reply.
 const blocksItems: ItemInit[] = [
-  prompt(at("@-2d 13:48"), "owner", "Plan the rota export as an epic. Six requirements; fixtures must cover every port zone."),
-  ...rotaCreated,
-  prompt(at("@-2d 13:58"), "event", "The planner outlined 7 tasks for **rota-export**. Two start now; five wait on them."),
-  stepEnd(at("@-2d 14:06"), "st-rota-csv", { agent: "csv-writer", end: "done", status: "done" },
-    "Wrote the CSV writer and its row-per-shift test. 21 rows for the fixture week.\nMore: the full return is in the step's log.",
-    { rounds: 1, seconds: 480n, counted: true, files: 2n, added: 96n, removed: 4n }),
-  stepEnd(at("@-2d 14:11"), "st-rota-store", { agent: "shift-store", end: "checks_failed", status: "failed" },
-    "Stored shifts per keeper and week.\nThe gate failed: `just check` exited 1 in store_test.go:27.\nMore: the full return is in the step's log.",
-    { rounds: 3, seconds: 780n, counted: true, files: 4n, added: 141n, removed: 12n }),
-  stepEnd(at("@-2d 14:12"), "st-rota-audit", { agent: "audit-log", end: "stopped", status: "stopped" },
-    "Stopped by you before its first check round.\nMore: the full return is in the step's log.",
-    { rounds: 0, seconds: 60n, counted: false, files: 0n, added: 0n, removed: 0n }),
-  prompt(at("@-2d 14:14"), "engine", "owned files: the change touches go.mod, which this task does not own.\nRevert go.mod, or ask the planner to widen the task.", 2),
-  prompt(at("@-2d 14:19"), "engine", "All three checks pass.", 3),
-  epicEvent(at("@-2d 14:21"), "park", "tidepool/offline-tables", "Parked: the release gate needs a decision only you can make."),
-  epicEvent(at("@-2d 14:22"), "release", "orrery/holder-scopes", "Released v0.45.0. All four requirements are proven."),
-  epicEvent(at("@-2d 14:23"), "end", "tidepool/tide-cache", "Ended: superseded by offline-tables."),
-  epicEvent(at("@-2d 14:24"), "question", rota, "tz-fixtures asks: bump the embedded tz database?"),
+  prompt(at("@-2d 13:48"), "owner", "Export the rota as CSV. Fixtures must cover every port zone."),
+  ...call(1, at("@-2d 13:50"), "Write", "internal/rota/csv.go"),
+  prompt(at("@-2d 14:10"), "cron", "Check the **tz database** for new rules."),
+  reply(at("@-2d 14:12"), "The pinned database lacks the 2026 Lisbon rule, so one fixture fails. Keep the pin, or bump the embedded tz database?"),
 ];
 
 // linesItems is round 6's Every Line and Rule transcript: a thought, tool calls with a failed one, a run of five, three notices,
-// three agent finishes, an interrupt, a compaction, the brief and engine folds, and the reply.
+// three agent finishes, an interrupt, a compaction and the reply.
 const linesItems: ItemInit[] = [
   prompt(at("@09:12"), "owner", "Find out why the roster page is slow for weeks with more than forty shifts."),
   ...call(1, at("@09:13"), "Read", "internal/roster/handler.go"),
@@ -88,8 +50,6 @@ const linesItems: ItemInit[] = [
   { kind: "interrupted", time: at("@09:41") },
   { kind: "compaction", time: at("@09:42"), trigger: "manual", tokens: 188000n,
     text: "The roster page was slow because each shift row loaded its keeper separately. The handler now loads a week in one query. One vet warning is open." },
-  prompt(at("@09:42:10"), "brief", "Implement the week query. Own `internal/roster/query.go` and its test. Do not change `go.mod`."),
-  prompt(at("@09:42:30"), "engine", "Round 2: the owned-files check failed. Revert go.mod.\nThe other checks passed."),
   reply(at("@09:44"), "One query per week is in. The slow test now passes in 31 ms."),
 ];
 
@@ -112,7 +72,7 @@ function stream(pane: Pane, items: ItemInit[], unfinished: MessageInitShape<type
   });
 }
 
-const blocksPane = convoPane("%25", "lighthouse", "/home/owner/code/lighthouse", "Planned the rota export, and steers its epic", "done", at("@14:24"));
+const blocksPane = convoPane("%25", "lighthouse", "/home/owner/code/lighthouse", "Export the rota as CSV", "done", at("@14:24"));
 const linesPane = convoPane("%26", "tidepool", "/home/owner/code/tidepool", "Why the roster page is slow past forty shifts", "done", at("@09:44"), at("@09:43"));
 const emptyPane = convoPane("%27", "tidepool", "/home/owner/code/tidepool", "New session", "", at("@14:41"));
 const loadingPane = convoPane("%28", "tidepool", "/home/owner/code/tidepool", "Tide table cache warm-up", "done", at("@14:37"));

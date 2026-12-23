@@ -9,7 +9,7 @@ import { closeTab, newTab, type Controls } from "./tabs";
 // Only the shared projection goes over Connect. The host remains authoritative
 // for pane identities, drafts, reading positions, focus and closed history.
 export function strip(win: WindowState): SharedTab[] {
-  return win.tabs.filter(t => t.panes.every(p => p.target.kind !== "magnum"))
+  return [...win.tabs]
     .sort((a,b) => Number(win.pins.includes(b.id)) - Number(win.pins.includes(a.id)))
     .map(tab => create(SharedTabSchema, {
       id: tab.id, window: win.id, pinned: win.pins.includes(tab.id),

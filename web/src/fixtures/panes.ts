@@ -34,9 +34,8 @@ const beaconQuestion = askQuestion("Which fix should I make?", "Fix", [
   { label: "Cache keepers for the request", description: "Keeps the row code as it is. Adds a per-request map." },
   { label: "Paginate the page", description: "Twenty shifts a page. Changes what the harbour office sees." },
 ]);
-const tideContract = "tidepool/tide-alerts";
-const tideQuestion = askQuestion("Read and accept the tide-alerts contract?", "Contract");
-const staleQuestion = askQuestion("The AWS fleet won’t launch. How should the gates run?", "Gates");
+const tideQuestion = askQuestion("Which number should the alert go to?", "Number");
+const staleQuestion = askQuestion("The AWS fleet won’t launch. How should the tests run?", "Tests");
 const lampTool = JSON.stringify({ id: "toolu_lamp_run", name: "Bash", input: "go test ./internal/telemetry/...", start: Number(at("@14:40:14")) });
 
 // call is one tool call and, unless result is null, the result that follows it. A call's id is toolu_<n>.
@@ -49,7 +48,7 @@ export function call(n: number, time: bigint, tool: string, input: string, resul
   return items;
 }
 
-export const prompt = (time: bigint, sender: string, text: string, round = 0): ItemInit => ({ kind: "prompt", time, sender, text, round });
+export const prompt = (time: bigint, sender: string, text: string): ItemInit => ({ kind: "prompt", time, sender, text });
 export const reply = (time: bigint, text: string): ItemInit => ({ kind: "reply", time, text });
 
 // donePane is a pane whose turn has ended: its state is done, and its summary is the line its row draws as its title.
@@ -157,13 +156,13 @@ const orchardItems: ItemInit[] = [
   reply(at("@11:26"), orchardReply),
 ];
 
-const rotaPrompt = "Plan the rota export as an epic. Six requirements; fixtures must cover every port zone.";
-const rotaPlanningItems: ItemInit[] = [
+const rotaPrompt = "Export the rota as CSV. Fixtures must cover every port zone.";
+const rotaItems: ItemInit[] = [
   prompt(at("@13:48"), "owner", rotaPrompt),
   ...call(1, at("@13:48:30"), "Read", "docs/rota-export.md"),
   ...call(2, at("@13:49"), "Read", "internal/rota/export.go"),
-  ...call(3, at("@13:50"), "change_create", "rota-export", "created"),
-  reply(at("@13:51"), "The epic is building. I will tell you when it asks for anything."),
+  ...call(3, at("@13:50"), "Write", "internal/rota/csv.go"),
+  reply(at("@13:51"), "The export writes one row per shift, and a fixture covers each port zone."),
 ];
 
 const tideItems: ItemInit[] = [
@@ -171,25 +170,24 @@ const tideItems: ItemInit[] = [
   ...call(1, at("@14:03"), "Read", "internal/tide/tables.go"),
   ...call(2, at("@14:05"), "Grep", "PublishedAt", "9 matches in 4 files"),
   ...call(3, at("@14:06"), "Read", "internal/tide/publish.go"),
-  ...call(4, at("@14:08"), "Read", "docs/contract.md"),
+  ...call(4, at("@14:08"), "Read", "docs/alerts.md"),
   ...call(5, at("@14:10"), "Grep", "tide_table", "3 matches in 2 files"),
   ...call(6, at("@14:12"), "Read", "internal/alert/sms.go"),
-  { kind: "tool", time: at("@14:14"), id: "toolu_7", tool: "contract_propose", input: tideContract, contract: tideContract },
-  { kind: "result", time: at("@14:14"), id: "toolu_7", text: "proposed", error: false },
-  reply(at("@14:15"), "The contract is written. It has three ways this could go wrong, one row you did not ask for, and one decision that is yours. Nothing starts until you accept it."),
+  ...call(7, at("@14:14"), "Edit", "internal/alert/sms.go", "Added 31 lines, removed 2 lines"),
+  reply(at("@14:15"), "A changed table now sends one alert, with three tries. I need the number it goes to."),
   prompt(at("@14:38"), "owner", "Why three retries and not one?"),
   reply(at("@14:38"), "The office’s endpoint dropped 2 of the last 100 test sends. Three tries put a missed alert under one in a hundred thousand; one try leaves it at one in fifty."),
 ];
 
 const followItems: ItemInit[] = [
-  prompt(at("@13:02"), "owner", "Turn the round-5 review into epics: the judge follow-ups, orbit labels, notices, and the harbour map."),
+  prompt(at("@13:02"), "owner", "Fix the four findings of the round-5 review: orbit labels, notices, the harbour map and the README."),
   ...call(1, at("@13:03"), "Read", "docs/round-5-review.md"),
-  ...call(2, at("@13:04"), "Read", "internal/judge/followups.go"),
-  ...call(3, at("@13:10"), "change_create", "orrery-followups", "created"),
-  ...call(4, at("@13:20"), "change_create", "orbit-labels", "created"),
-  ...call(5, at("@13:30"), "change_create", "notices-usable", "created"),
-  ...call(6, at("@13:35"), "change_create", "harbour-map", "created"),
-  reply(at("@13:40"), "Four epics are out. notices-usable is parked on a question for you; the other three need nothing."),
+  ...call(2, at("@13:04"), "Read", "internal/orbit/labels.go"),
+  ...call(3, at("@13:10"), "Edit", "internal/orbit/labels.go"),
+  ...call(4, at("@13:20"), "Edit", "internal/notices/notices.go"),
+  ...call(5, at("@13:30"), "Edit", "internal/harbour/map.go"),
+  ...call(6, at("@13:35"), "Edit", "README.md"),
+  reply(at("@13:40"), "All four are fixed, and the suite passes."),
 ];
 
 const paneLamp: PaneInit = {
@@ -213,21 +211,21 @@ const paneOrchard: PaneInit = {
 };
 const paneRota: PaneInit = {
   id: "%14", host: "halyard", session: "lighthouse", pane: 14, cwd: "/home/owner/code/lighthouse", command: "claude",
-  state: "done", summary: "Planned the rota export, and steers its epic", label: "Planned the rota export, and steers its epic", changed: at("@14:28"), seen: at("@14:28:30"),
+  state: "done", summary: "Export the rota as CSV", label: "Export the rota as CSV", changed: at("@14:28"), seen: at("@14:28:30"),
   question: "", context: "", activity: at("@14:28"), tool: "", claudeSession: claudeSession(14), questionHash: "",
   newestReply: at("@13:51"), lastTurnEnd: at("@13:51"), orreryId: "sess-rota-14",
 };
 const panePhase = donePane(15, "almanac", "/home/owner/code/almanac", "Phase endpoint returns ISO dates", at("@14:02"), at("@13:30"));
 const paneTide: PaneInit = {
   id: "%16", host: "halyard", session: "tidepool", pane: 16, cwd: "/home/owner/code/tidepool", command: "claude",
-  state: "waiting", summary: "Wrote the tide-alerts contract", label: "Wrote the tide-alerts contract", changed: at("@14:15"), seen: at("@14:15:30"),
+  state: "waiting", summary: "Alert the harbour office when a table changes", label: "Alert the harbour office when a table changes", changed: at("@14:15"), seen: at("@14:15:30"),
   question: tideQuestion, context: "", activity: at("@14:15"), tool: "", claudeSession: claudeSession(16),
   questionHash: "qh-tide-1", newestReply: at("@14:15"), lastTurnEnd: at("@14:15"), orreryId: "sess-tide-16",
 };
-const paneOffline = donePane(17, "tidepool", "/home/owner/code/tidepool", "Planned offline tables", at("@12:41"), at("@12:42"), "sess-offline-17");
+const paneOffline = donePane(17, "tidepool", "/home/owner/code/tidepool", "Offline tables for the tide page", at("@12:41"), at("@12:42"), "sess-offline-17");
 const paneBuoy = donePane(18, "tidepool", "/home/owner/code/tidepool", "Started from the shell: buoy-feeds", at("@14:38"), at("@14:38:30"));
-const paneHolder = donePane(19, "tidepool", "/home/owner/code/tidepool", "Planned holder scopes", at("@09:52"), at("@09:53"), "sess-holder-19");
-const paneCache = donePane(20, "tidepool", "/home/owner/code/tidepool", "Planned the tide cache", at("@-4d 14:41"), at("@-4d 14:42"), "sess-cache-20");
+const paneHolder = donePane(19, "tidepool", "/home/owner/code/tidepool", "Holder scopes for the tide API", at("@09:52"), at("@09:53"), "sess-holder-19");
+const paneCache = donePane(20, "tidepool", "/home/owner/code/tidepool", "Eviction for the tide cache", at("@-4d 14:41"), at("@-4d 14:42"), "sess-cache-20");
 const paneStale: PaneInit = {
   id: "%21", host: "halyard", session: "commonframe", pane: 21, cwd: "/home/owner/work/commonframe", command: "claude",
   state: "waiting", summary: "Merging main into the story-out client branch", label: "Merging main into the story-out client branch", changed: at("@-5d 14:41"),
@@ -266,7 +264,6 @@ function paneStream(
 
 paneStreams.set("%11", paneStream("%11", paneLamp, lampItems, {
   origin: lampPrompt,
-  goal: "Stop the telemetry uploader from losing readings when the collector is unreachable.",
   waiting: [
     { text: "Also log the batch id whenever a batch is spooled.", time: at("@14:36:10"), canceled: false },
     { text: "Then put the 5-minute cap in the README.", time: at("@14:38:40"), canceled: false },
@@ -277,12 +274,12 @@ paneStreams.set("%11", paneStream("%11", paneLamp, lampItems, {
 }]));
 
 paneStreams.set("%12", paneStream("%12", paneBeacon, beaconItems, {
-  goal: "", waiting: [], context: { tokens: 640000n, window: 1000000n },
+  waiting: [], context: { tokens: 640000n, window: 1000000n },
 }));
 
 paneStreams.set("%13", paneStream("%13", paneOrchard, orchardItems, {}));
 
-paneStreams.set("%14", paneStream("%14", paneRota, rotaPlanningItems, { waiting: [] }));
+paneStreams.set("%14", paneStream("%14", paneRota, rotaItems, { waiting: [] }));
 
 paneStreams.set("%16", paneStream("%16", paneTide, tideItems, {}));
 
@@ -293,10 +290,10 @@ paneStreams.set("%23", paneStream("%23", paneShell, [], {}));
 // The other panes hold one reply each: the line their row draws, at the time it was given.
 for (const [id, pane, time, text] of [
   ["%15", panePhase, at("@14:02"), "Done. `GET /phase` now answers ISO 8601 and the three callers are updated."],
-  ["%17", paneOffline, at("@12:41"), "Release is running. I will tell you how it goes."],
-  ["%18", paneBuoy, at("@14:38"), "Made for the epic you created with orrery change create."],
-  ["%19", paneHolder, at("@09:52"), "Shipped v0.45.0."],
-  ["%20", paneCache, at("@-4d 14:41"), "Superseded by offline-tables."],
+  ["%17", paneOffline, at("@12:41"), "The page reads the stored tables when the network is down."],
+  ["%18", paneBuoy, at("@14:38"), "Reading the feeds from the buoys now."],
+  ["%19", paneHolder, at("@09:52"), "The scopes are in and the suite passes."],
+  ["%20", paneCache, at("@-4d 14:41"), "Old tables leave the cache first."],
   ["%21", paneStale, at("@-5d 14:20"), "No fleet boxes are running at all, so the likely blocker is the budget pace check."],
   ["%24", paneKelp, at("@-1d 14:41"), "The session ended with an error: the API refused the request."],
 ] as const) {

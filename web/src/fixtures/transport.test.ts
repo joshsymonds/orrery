@@ -777,7 +777,7 @@ test("FixtureTransport: page/ask-permission draws the Bash permission's command,
     (root) => askText(root, ".q") === "Run this command?",
     (root) => {
       assertNoFailure(root);
-      assert.equal(askText(root, "figure.cmd code"), "git push origin epic/rota-export --force-with-lease", "the command is drawn");
+      assert.equal(askText(root, "figure.cmd code"), "git push origin rota-export --force-with-lease", "the command is drawn");
       assert.deepEqual(optionNames(root), ["Yes", "Yes, and don’t ask again", "No"], "the three permission answers are drawn");
     },
   );
@@ -894,7 +894,7 @@ test("FixtureTransport: page/ask-stale says the question has waited five days, a
 test("FixtureTransport: page/ask-later draws round 6's whole question under Put off, with Bring it back and its age five days", (t) => {
   mockTimers(t, ["setTimeout"]);
   const question =
-    "The AWS fleet won’t launch: the budget pace check puts November spend ahead of today’s line, so it refuses every gate box. How should the gates run?";
+    "The AWS fleet won’t launch: the budget pace check puts November spend ahead of today’s line. How should the tests run?";
   return withStory(
     t,
     Page["ask-later"],

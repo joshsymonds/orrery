@@ -34,9 +34,6 @@ const eventReloadMs = 100;
 // The element index.html provides for the page to mount into.
 const pageRootId = "app";
 
-// What an event that has waited for its reload asks for before any event has come.
-const noAffects: Affects = { rows: false, epics: false };
-
 interface Loaded {
   rows: Row[];
   error: string;

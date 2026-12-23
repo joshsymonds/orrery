@@ -1,4 +1,3 @@
-import { parseRoute } from "../magnum/route";
 import type { Row } from "../rows";
 
 export const appId = "io.github.joshsymonds.Orrery";
@@ -33,8 +32,6 @@ const target = either(
   shape({ kind: one("inbox") }),
   shape({ kind: one("session"), session: id }),
   shape({ kind: one("pane"), host: id, pane: id, session: nullableId }),
-  // Keep Magnum route parsing authoritative for all layouts.
-  shape({ kind: one("magnum"), route: (v: unknown): v is string => id(v) && parseRoute(v) !== null }),
 );
 export type Target = Value<typeof target>;
 
@@ -51,7 +48,7 @@ export function durableSession(value: Target): string | null {
 
 const pane = shape({
   id, target, availability: one("pending", "ready", "missing"),
-  source: one("desktop", "solid", "field"), opacity: fraction, draft: string,
+  source: one("desktop", "solid"), opacity: fraction, draft: string,
   anchor: either(one(null), shape({ entry: id, offset: number })),
 });
 export type Pane = Value<typeof pane>;

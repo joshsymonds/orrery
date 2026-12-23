@@ -1,7 +1,6 @@
 import { useState } from "preact/hooks";
 import { couldNotTell, nothingChanged, runWrite, type WriteOutcome } from "../accountswrite";
 import type { Clients } from "../actions";
-import { parseRoute } from "../magnum/route";
 import { RenameField } from "../renamefield";
 import type { Row } from "../rows";
 import accents from "./accents.json";
@@ -42,7 +41,6 @@ export function connectLabels(bridge: DesktopBridge, rows: () => Row[], publish:
     const tab = win?.tabs.find(t => t.id === win.selected);
     if (!tab || tab.label || tab.panes.length !== 1) return;
     const target = tab.panes[0].target;
-    if (target.kind === "magnum" && parseRoute(target.route)?.layout.kind !== "conv") return;
     const previous = conversation(target, rows());
     const current = conversation(target, next);
     if (!previous || !current || current.label === previous.label) return;
@@ -102,17 +100,12 @@ function conversation(target: Target, rows: Row[]) {
     return rows.find(row => row.kind === "pane" && row.host === target.host && row.id === target.pane &&
       (!target.session || row.archiveId === target.session));
   }
-  const layout = target.kind === "magnum" && parseRoute(target.route)?.layout;
-  const id = target.kind === "session" ? target.session : layout && "conv" in layout && layout.conv;
-  return id ? rows.find(row => row.kind === "session" ? row.id === id : row.archiveId === id) : undefined;
+  return target.kind === "session" ? rows.find(row =>
+    (row.kind === "session" ? row.id : row.archiveId) === target.session) : undefined;
 }
 
-export function sourceTitle(tab: Tab, app: Pick<AppInputs, "rows" | "designs">, fallback: string) {
-  const target = tab.panes[0].target;
-  const layout = target.kind === "magnum" && parseRoute(target.route)?.layout;
-  const piece = layout && "opened" in layout && layout.opened.piece;
-  const title = piece ? app.designs?.find(d => d.id === piece.id)?.title : conversation(target, app.rows)?.label;
-  return title || fallback;
+export function sourceTitle(tab: Tab, app: Pick<AppInputs, "rows">, fallback: string) {
+  return conversation(tab.panes[0].target, app.rows)?.label || fallback;
 }
 
 export function copySuffix(tab: Tab) {
@@ -120,7 +113,7 @@ export function copySuffix(tab: Tab) {
   return /^[2-9]$|^[1-9]\d+$/.test(number) ? " · " + number : "";
 }
 
-export function tabTitle(tab: Tab, app: Pick<AppInputs, "rows" | "designs">, fallback: string) {
+export function tabTitle(tab: Tab, app: Pick<AppInputs, "rows">, fallback: string) {
   return tab.label ?? sourceTitle(tab, app, fallback) + copySuffix(tab);
 }
 

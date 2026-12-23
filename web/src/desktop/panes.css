@@ -4,15 +4,9 @@ html:has(.desktop-surface), body:has(.desktop-surface) { background: transparent
 }
 .desktop-surface { flex: 1; }
 .desktop-panel { display: flex; flex-direction: column; container: panel / inline-size; }
-.desktop-surface[data-exposed] .desktop-panel { width: 58%; }
-.desktop-surface[data-exposed="conv"] .desktop-panel { margin-left: auto; }
-.desktop-field, .desktop-tint { position: absolute; inset: 0; overflow: hidden; }
+.desktop-tint { position: absolute; inset: 0; overflow: hidden; }
 .desktop-tint { background: var(--o-surface-page); pointer-events: none; }
 .desktop-content { position:relative; min-height:0; flex: 1; overflow: auto; }
-/* Magnum restores an absolute offset. Font layout must not move it again. */
-.desktop-content[data-restored] { overflow-anchor: none; }
-.desktop-surface[data-exposed="conv"] > .desktop-field { right: 58%; }
-.desktop-surface[data-exposed="pane"] > .desktop-field { left: 58%; }
 .desktop-surface .read.held { background: transparent; }
 
 
@@ -145,7 +139,6 @@ html:has(.desktop-surface), body:has(.desktop-surface) { background: transparent
 .dt-tint-control input { border:1px solid var(--o-line-firm); border-radius:7px; background:var(--o-surface-well); height:34px; }
 .dt-tint-control input[type=color] { flex:none; width:38px; padding:2px; cursor:pointer; }
 .dt-tint-control input[type=text] { padding:0 6px; color:inherit; font:inherit; font-family:monospace; }
-.dt-pane-options { position:absolute; top:6px; right:8px; z-index:4; cursor:pointer; }
 .dt-view[data-split] { position:relative; --ratio:clamp(min(280px,50%),var(--preview,var(--split)),max(50%,100% - 280px)); }
 .dt-view[data-split] .dt-pane:first-child { flex:0 0 var(--ratio) !important; }
 .dt-view[data-split] .dt-pane:nth-child(2) { flex:1 !important; }

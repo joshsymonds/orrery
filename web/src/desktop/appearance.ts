@@ -31,7 +31,7 @@ export function saveTint(id: string, tint: string) {
 export function defaultBackground(): Background & {tint: string} {
   try {
     const value = JSON.parse(window.localStorage.getItem(key) ?? "null");
-    if (value && ["desktop", "solid", "field"].includes(value.source) &&
+    if (value && ["desktop", "solid"].includes(value.source) &&
         typeof value.opacity === "number" && value.opacity >= 0 && value.opacity <= 1) {
       return {source:value.source, opacity:value.opacity, tint:validTint(value.tint) ? value.tint : ""};
     }

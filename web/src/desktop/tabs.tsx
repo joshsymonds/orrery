@@ -42,15 +42,15 @@ export function openConversationTab(w: WindowState, target: Target) {
   return {tab, pane: match(active) ? active : tab.panes.find(match)!};
 }
 
-export function describe(tab: Tab, rows: Row[], designs?: AppInputs["designs"]) {
+export function describe(tab: Tab, rows: Row[]) {
   const selected = selectedPane(tab);
   const target = selected.target;
   const row = resolveRow(target, rows);
   // The selected pane names a split, but either side can need a reply.
   const panes = tab.panes.map(p => p === selected ? row : resolveRow(p.target, rows));
   const waiting = panes.some(r => r && waitsOnYou(r));
-  const fallback = row?.label || (target.kind === "inbox" ? "Inbox" : target.kind === "magnum" ? "Magnum" : "Conversation");
-  const title = sourceTitle(tab, { rows, designs }, fallback);
+  const fallback = row?.label || (target.kind === "inbox" ? "Inbox" : "Conversation");
+  const title = sourceTitle(tab, { rows }, fallback);
   const label = (tab.label || title) + copySuffix(tab);
   return { title, label, directory: row?.project || row?.host || "Orrery",
     folder: row?.project && (lastPathElement(row.project) || row.project),
@@ -409,7 +409,7 @@ export function DesktopTabs({ app, window: w, controls, windows, views, navigati
     bar.current?.querySelector("input")?.focus();
     return () => document.removeEventListener("pointerdown", outside);
   }, [popup]);
-  const info = new Map(w.tabs.map(t => [t.id, describe(t,app.rows,app.designs)]));
+  const info = new Map(w.tabs.map(t => [t.id, describe(t,app.rows)]));
   const names = new Map<string,Set<string>>();
   for (const {label,directory} of info.values()) {
     if (!names.has(label)) names.set(label,new Set());
@@ -537,7 +537,7 @@ export function DesktopTabs({ app, window: w, controls, windows, views, navigati
             current.selectedPane = right.id;
             current.divider = .5;
           })}>Split conversation</button>}
-        {view && labels({view, title: describe(menu, app.rows, app.designs).title})}
+        {view && labels({view, title: describe(menu, app.rows).title})}
         {windows.filter(win => win.id !== w.id).map((win, i) =>
           <button key={win.id} onClick={() => { show(""); void controls.move(menu.id, win.id); }}>Move to other window {i+1}</button>)}
         <button onClick={() => { show(""); void controls.move(menu.id); }}>Move to new window</button>
@@ -561,7 +561,7 @@ export function DesktopTabs({ app, window: w, controls, windows, views, navigati
       <strong>{popup === "all" ? "Open tabs" : "Recently closed"}</strong>
       <input type="search" aria-label="Search tabs and projects" placeholder="Search tabs and projects" value={query} onInput={e => search(e.currentTarget.value)} />
       {choices.map(t => {
-        const {label,directory} = describe(t,app.rows,app.designs);
+        const {label,directory} = describe(t,app.rows);
         return matches(label+" "+directory) && <button key={t.id} onClick={() => edit(win => {
           if (popup === "recent") reopen(win,t.id);
           else if (win.tabs.some(tab => tab.id === t.id)) win.selected = t.id;

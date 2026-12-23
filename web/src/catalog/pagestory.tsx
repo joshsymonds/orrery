@@ -1,5 +1,5 @@
 // PageStory draws App as one page of a catalog. It draws App from the start, as main.tsx does before its first load has
-// answered, so the inbox says loading until then. It reads the rows, the epics and the host over a fixture transport as
+// answered, so the inbox says loading until then. It reads the rows and the host over a fixture transport as
 // main.tsx's start does, reads the alert inbox over the same transport as main.tsx does, then gives App the alerts at the
 // address it is given, which stays that address for the story's whole life. When a call the fixture serves changes the
 // rows, it reads the rows again, as main.tsx does on an event. A list that failed is drawn as main.tsx draws it. A call
@@ -11,14 +11,11 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { type AlertBook, emptyBook, endHere, listAlerts, markSeen, takeItem } from "../alertbook";
 import { App } from "../app";
 import type { createClients } from "../client";
-import { type EpicsView, epicsView } from "../epics";
 import { liveEpoch } from "../fixtures/clock";
 import { createFixtureTransport, type FixtureTransport } from "../fixtures/transport";
-import type { Contract } from "../gen/orrery/v1/contracts_pb";
 import type { HostStatusResponse } from "../gen/orrery/v1/orrery_pb";
 import { type InboxReader, watchInbox } from "../inboxtake";
 import { loadRows } from "../load";
-import { changedOnly, loadEpics } from "../loadepics";
 import type { Row } from "../rows";
 import { type Address, formatAddress } from "../router";
 
@@ -32,14 +29,11 @@ interface PageStoryProps {
   fixture?: FixtureTransport;
 }
 
-// Loaded is what the first load answers with, held as main.tsx's start holds it. rowsFailed and epicsFailed are whether
-// the rows' load and the epics' load failed.
+// Loaded is what the first load answers with, held as main.tsx's start holds it. rowsFailed is whether
+// the rows' load failed.
 interface Loaded {
   rows: Row[];
   rowsFailed: boolean;
-  epicsFailed: boolean;
-  epics: EpicsView;
-  contracts: Contract[];
   host: HostStatusResponse | null;
 }
 
@@ -52,19 +46,15 @@ const retryMs = 1000;
 
 const noop = () => {};
 
-// load reads the rows, the epics and the host over clients, as main.tsx's start reads them.
+// load reads the rows and the host over clients, as main.tsx's start reads them.
 async function load(clients: ReturnType<typeof createClients>): Promise<Loaded> {
-  const [rows, epics, host] = await Promise.all([
+  const [rows, host] = await Promise.all([
     loadRows(clients),
-    loadEpics(clients, new Map(), changedOnly),
     clients.host.status({}).catch(() => null),
   ]);
   return {
     rows: rows.rows,
     rowsFailed: rows.error !== "",
-    epicsFailed: epics.error !== "",
-    epics: epicsView(epics.epics, epics.details),
-    contracts: epics.contracts,
     host,
   };
 }
@@ -194,9 +184,7 @@ export function PageStory({ address, after, fixture }: PageStoryProps): VNode {
       <App
         rows={loaded?.rows ?? []}
         answered={drawn}
-        listFailed={loaded !== null && (loaded.rowsFailed || loaded.epicsFailed)}
-        epics={loaded?.epics}
-        contracts={loaded?.contracts}
+        listFailed={loaded?.rowsFailed === true}
         now={now}
         clients={transport.clients}
         alerts={book}
