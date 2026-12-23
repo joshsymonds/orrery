@@ -170,6 +170,19 @@ func commissionedGreeting(id, repo string) *enginev1.EpicContract {
 
 const mixedLimit = 300
 
+// nonEmptyControl passes on the base and on the solution.
+func nonEmptyControl() *enginev1.EvidenceItem {
+	return &enginev1.EvidenceItem{
+		Kind:          "test",
+		Tests:         []string{greetingTestPath},
+		Capture:       namedTestCapture("TestNonEmpty"),
+		Limit:         mixedLimit,
+		Judge:         proofJudge,
+		Conclusion:    "TestNonEmpty still runs and passes",
+		BaselineShows: "--- PASS: TestNonEmpty",
+	}
+}
+
 // CommissionMixed keeps the one accepted Requirement. The assigned Engineer
 // must also demonstrate a passing control and a discriminating measurement.
 func CommissionMixed(ctx context.Context, call Call, repo, host string, when time.Time) error {
@@ -179,15 +192,7 @@ func CommissionMixed(ctx context.Context, call Call, repo, host string, when tim
 			c.Approach += " Keep recipient() working and make ready() return 1. Preserve both tests."
 			c.Assignment.WriterReason = "Two constants and one example in a single file."
 			c.Assignment.AdditionalEvidence = []*enginev1.EvidenceItem{
-				{
-					Kind:          "test",
-					Tests:         []string{greetingTestPath},
-					Capture:       namedTestCapture("TestNonEmpty"),
-					Limit:         mixedLimit,
-					Judge:         proofJudge,
-					Conclusion:    "TestNonEmpty still runs and passes",
-					BaselineShows: "--- PASS: TestNonEmpty",
-				},
+				nonEmptyControl(),
 				{
 					Kind:          "capture",
 					Capture:       []string{envCommand, "scripts/measure"},

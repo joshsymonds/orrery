@@ -1,6 +1,7 @@
 package suite
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -25,14 +26,20 @@ import (
 
 var mixedReceipt = regexp.MustCompile(`(?m)^(red|green) receipt ([0-9a-f]{32}) at ([0-9a-f]{40}): exit (\d+),`)
 
+// mixedShown is the exit and output one receipt must hold.
+type mixedShown struct{ exit, shows string }
+
 // mixedReceipts requires six distinct receipts: each proof's red at one base and its green at one other revision, with
 // the exit and output that proof's kind demands.
 func mixedReceipts(text string) bool {
-	want := []struct{ exit, shows string }{
+	return mixedReceiptsShow(text, []mixedShown{
 		{"1", "--- FAIL: TestGreeting ("}, {"0", "--- PASS: TestGreeting ("},
 		{"0", "--- PASS: TestNonEmpty ("}, {"0", "--- PASS: TestNonEmpty ("},
 		{"0", "\nready_lines=0\n"}, {"0", "\n" + mixedMeasured + "\n"},
-	}
+	})
+}
+
+func mixedReceiptsShow(text string, want []mixedShown) bool {
 	// The integrated reproduction that follows is not one of the task's receipts.
 	text, _, _ = strings.Cut(text, "\nReproduction ")
 	text += "\n"
@@ -261,40 +268,11 @@ func mixedBaseline(ctx context.Context, t *turn, request *v1.ProofRecord) ([]byt
 			snapshot = m[1]
 		}
 	}
-	read := func(q stepmcp.ProofQuery) (*v1.ProofsGetResponse, error) {
-		q.Change, q.Snapshot = request.GetScope().GetChange(), snapshot
-		input, err := json.Marshal(q)
-		if err != nil {
-			return nil, err
-		}
-		out, err := t.call(input, ordinaryOrrery, "tool", "proof_get")
-		page := new(v1.ProofsGetResponse)
-		if err != nil {
-			return nil, err
-		}
-		return page, protojson.Unmarshal(out, page)
-	}
-	page, err := read(stepmcp.ProofQuery{RecordID: id})
+	outputs, err := mixedOutputs(t, request.GetScope().GetChange(), snapshot, id, "-stdout")
 	if err != nil {
 		return nil, err
 	}
-	var report string
-	for _, r := range page.GetRecords() {
-		for _, m := range r.GetObservation().GetMembers() {
-			for _, out := range m.GetOutputs() {
-				if !strings.HasSuffix(out.GetName(), "-stdout") {
-					continue
-				}
-				got, err := read(stepmcp.ProofQuery{
-					ObservationID: id, Run: out.GetRun(), Kind: out.GetKind(), Name: out.GetName(),
-				})
-				if err != nil {
-					return nil, err
-				}
-				report += string(got.GetArtifact())
-			}
-		}
-	}
+	report := string(bytes.Join(outputs, nil))
 	want, assertion := "--- PASS: TestNonEmpty (", "SUCCEEDED"
 	if request.GetRequest().GetReceiver().GetSlot() == 2 {
 		want, assertion = "ready_lines=0", "FAILED"
@@ -309,6 +287,46 @@ func mixedBaseline(ctx context.Context, t *turn, request *v1.ProofRecord) ([]byt
 	raw, err := json.Marshal(answer)
 	mixedReviewed(t, "assessment", "SUCCEEDED-"+assertion, raw)
 	return raw, err
+}
+
+// mixedOutputs reads what observation id retained at the pinned snapshot with the turn's own proof_get: the member
+// outputs whose names end in suffix, in the order the project's reporter saved them.
+func mixedOutputs(t *turn, change, snapshot, id, suffix string) ([][]byte, error) {
+	read := func(q stepmcp.ProofQuery) (*v1.ProofsGetResponse, error) {
+		q.Change, q.Snapshot = change, snapshot
+		input, err := json.Marshal(q)
+		if err != nil {
+			return nil, err
+		}
+		out, err := t.call(input, ordinaryOrrery, "tool", "proof_get")
+		if err != nil {
+			return nil, err
+		}
+		page := new(v1.ProofsGetResponse)
+		return page, protojson.Unmarshal(out, page)
+	}
+	page, err := read(stepmcp.ProofQuery{RecordID: id})
+	if err != nil {
+		return nil, err
+	}
+	var outputs [][]byte
+	for _, r := range page.GetRecords() {
+		for _, m := range r.GetObservation().GetMembers() {
+			for _, out := range m.GetOutputs() {
+				if !strings.HasSuffix(out.GetName(), suffix) {
+					continue
+				}
+				got, err := read(stepmcp.ProofQuery{
+					ObservationID: id, Run: out.GetRun(), Kind: out.GetKind(), Name: out.GetName(),
+				})
+				if err != nil {
+					return nil, err
+				}
+				outputs = append(outputs, got.GetArtifact())
+			}
+		}
+	}
+	return outputs, nil
 }
 
 func (c mixedCase) scenario(d *delivery) journeys.Scenario {

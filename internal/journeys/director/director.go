@@ -224,7 +224,8 @@ func specification(id, repo string) *enginev1.EpicContract {
 	return c
 }
 
-// plan is the first Plan: one Change from main to main on host that owns R1, with its specification.
+// plan is the first Plan: one Change from main to main on host, with its specification, that owns each Requirement the
+// specification names.
 func plan(repo, host string, change *enginev1.EpicContract) (json.RawMessage, error) {
 	spec, err := protojson.Marshal(change)
 	if err != nil {
@@ -237,11 +238,15 @@ func plan(repo, host string, change *enginev1.EpicContract) (json.RawMessage, er
 	case CLIPrompt, QueuedPrompt:
 		reason = "A single CLI fix ships after review and verification of the signed, pinned build on the private destinations."
 	}
+	owns := make([]string, 0, len(change.GetRequirements()))
+	for _, r := range change.GetRequirements() {
+		owns = append(owns, r.GetId())
+	}
 	proposed, err := protojson.Marshal(&orreryv1.DeliveryPlan{
 		Reason: "The request is one independently verifiable result, so a single Change ships it.",
 		Changes: []*orreryv1.DeliveryChange{{
 			Id: ChangeID, Title: change.GetTitle(), Repository: repo, Host: host, Base: branch, Target: branch,
-			Owns: []string{requirement}, Specification: string(spec),
+			Owns: owns, Specification: string(spec),
 			Reason: reason,
 		}},
 	})
