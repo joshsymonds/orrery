@@ -274,3 +274,30 @@ func TestInterruptedCaptureStaysUncertain(t *testing.T) {
 		t.Errorf("invented an outcome: %v", s.Observations)
 	}
 }
+
+func TestCaptureBodyLivesOutsideTheDecisionRecord(t *testing.T) {
+	f := newCaptureFixture(t)
+	ctx := t.Context()
+	a := &v1.Capture{Argv: []string{"sh", "-c", "printf '%050000d' 1"}}
+	first, err := f.capture(ctx, f.Controller, engineer, "large", a)
+	if err != nil || len(first.GetEvidence().GetText()) != 50000 {
+		t.Fatalf("capture size %d, %v", len(first.GetEvidence().GetText()), err)
+	}
+	row, found, err := f.db.Delivery(ctx, "example")
+	if err != nil || !found || strings.Contains(string(row.Data), first.Evidence.Text) {
+		t.Errorf("decision record contains capture body, %d bytes: %v", len(row.Data), err)
+	}
+	restarted := f.restarted()
+	replay, err := f.capture(ctx, restarted, engineer, "large", a)
+	if err != nil || replay.GetEvidence().GetText() != first.Evidence.Text {
+		t.Fatalf("lost capture on replay: %v", err)
+	}
+	state := f.state(t)
+	for _, actor := range []string{"", engineer} {
+		response, e := restarted.view(ctx, state, actor, &v1.InspectRequest{Part: "observations", Id: "large"})
+		if e != nil || len(response.Msg.Design.Observations) != 1 ||
+			response.Msg.Design.Observations[0].Evidence.Text != first.Evidence.Text {
+			t.Fatalf("lost capture reading as %q: %v", actor, e)
+		}
+	}
+}
