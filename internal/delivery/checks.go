@@ -251,6 +251,17 @@ func (s *state) stopCheck(id string) bool {
 	return false
 }
 
+// Roles may repeat a mandatory check without retrying a model execution.
+func (s *state) repeatCheck(i *v1.Invocation, id string) error {
+	for _, k := range s.Candidates {
+		if slices.Contains(k.Checks, id) &&
+			(i.Role == director || i.Role == engineer && slices.Contains(k.Submission.Changes, i.Subject.Id)) {
+			return s.retryWork(id)
+		}
+	}
+	return denied("select a failed mandatory check on a Candidate in your commission")
+}
+
 // Replace only the failed check's slot. The earlier Observation and the
 // independent Review remain attached to the same Candidate.
 func (s *state) retryWork(id string) error {

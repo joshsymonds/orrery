@@ -364,3 +364,20 @@ results and subscription usage. They are not estimates of tokens or cost.
   passed including retained wake and cross-Change resolution. 35 adjacent
   integration tests including these nine journeys passed in 111.225 s,
   plus delivery packages and focused lint. Fable assessment pending.
+- 26162908f passed the delivery race suite (181.275 s integration), preflight,
+  check-changed (217 s), check (84.8%, 97 budgets), Linux flake checks.
+  Fable 4c3f070a on 80736064f accepted engineering with reservations and
+  rejected conformance. Running corrections overlapped Astra. 4eb01f2ff
+  records five other failures. Two supplemental tests for an Assignment
+  and paused fulfillment also failed in a detached 4eb01f2ff checkout.
+  Retain out-of-scope work without adopting it, carry committed progress
+  and waiting questions on revision, record explicit stops without a Director
+  wake, allow scoped retryCheck on the same Candidate without another Review.
+  J3ExtraCommit now asserts both the submitted revision under Review and
+  the later retained work. A paused Director can record fulfillment. Kept
+  capture subject to pause because it starts a command, Observations for
+  fulfillment because the decision needs evidence, Design-wide operation
+  IDs for durable replay. Owner reads notices via Inspect. Full-record
+  writes and fresh contexts still have costs. 12 integration cases passed
+  in 18.076 s, plus focused lint, delivery and stepmcp tests. Reassess this
+  exact commit independently and repeat mandatory checks against dc7b904ef.

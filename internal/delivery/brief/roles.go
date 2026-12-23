@@ -90,14 +90,15 @@ func meaning(role string) string {
 // actions returns the delivery_act actions offered to role, each a complete example followed by what it does.
 func actions(role string, specialist bool) []string {
 	const (
-		observe = `{"observe":{"text":"what you saw","blueprints":["id"]}} records what you saw. Add artifacts for source references.`
-		finding = `{"finding":{"text":"what it establishes","observations":["id"]}} records a conclusion or doubt.`
-		note    = `{"note":"context"} helps a successor.`
-		ask     = `{"ask":{"event":"question-id","detail":"question"}} requests a decision.`
-		wait    = `{"wait":{"event":"device-ready","detail":"what is missing"}} records a dependency.`
-		capture = `{"capture":{"argv":["./tool","arg"],"blueprints":["id"]}} runs a command, records the result and returns its id.`
-		correct = `{"correct":{"change":"id","finding":"id"}} returns a defect to that Change's Engineer.`
-		resolve = `{"resolve":{"finding":"id","explanation":"why","observations":["id"]}} answers a finding.`
+		retryCheck = `{"retryCheck":"observation-id"} repeats a failed mandatory check on the same Candidate.`
+		observe    = `{"observe":{"text":"what you saw","blueprints":["id"]}} records what you saw. Add artifacts for source references.`
+		finding    = `{"finding":{"text":"what it establishes","observations":["id"]}} records a conclusion or doubt.`
+		note       = `{"note":"context"} helps a successor.`
+		ask        = `{"ask":{"event":"question-id","detail":"question"}} requests a decision.`
+		wait       = `{"wait":{"event":"device-ready","detail":"what is missing"}} records a dependency.`
+		capture    = `{"capture":{"argv":["./tool","arg"],"blueprints":["id"]}} runs a command, records the result and returns its id.`
+		correct    = `{"correct":{"change":"id","finding":"id"}} returns a defect to that Change's Engineer.`
+		resolve    = `{"resolve":{"finding":"id","explanation":"why","observations":["id"]}} answers a finding.`
 	)
 	switch role {
 	case Director:
@@ -111,6 +112,7 @@ func actions(role string, specialist bool) []string {
 			`{"fulfill":{"releases":["id"],"observations":["id"],"explanation":"why","limitations":"known gaps"}} ` +
 				`records Delivered. Use accounted (subject, explanation) for an omitted Change, partial Release or obsolete wait (SUBJECT_KIND_WAIT, event ID).`,
 			`{"answer":{"event":"question-id","detail":"decision"}} answers a question.`,
+			retryCheck,
 			observe,
 			finding,
 			resolve,
@@ -126,6 +128,7 @@ func actions(role string, specialist bool) []string {
 			`{"answer":{"event":"question-id","detail":"decision"}} answers your Implementer.`,
 			`{"assess":{"assignment":"id","explanation":"what to use and why"}} records your decision on returned work.`,
 			`{"submit":{"id":"new-id","changes":["id"]}} submits your commit for checks and Review. Add destinations to select a subset of the grant.`,
+			retryCheck,
 			observe,
 			finding,
 			resolve,

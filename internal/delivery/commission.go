@@ -145,7 +145,7 @@ func (s *state) transferResponsibility(from, to string) {
 	}
 }
 
-func (s *state) commission(ctx context.Context, m *v1.Commission) error {
+func (s *state) validateCommission(ctx context.Context, m *v1.Commission) error {
 	switch m.Target {
 	case "", targetAccepted, "Released", "Delivered":
 	default:
@@ -165,10 +165,21 @@ func (s *state) commission(ctx context.Context, m *v1.Commission) error {
 			return invalid("supply existing work descended from the agreement base")
 		}
 	}
+	return nil
+}
+
+func (s *state) commission(ctx context.Context, m *v1.Commission) error {
+	if err := s.validateCommission(ctx, m); err != nil {
+		return err
+	}
 	ch := s.change(m.Id)
+	var prior string
 	if ch != nil {
+		prior = ch.Engineer
 		if ch.Generation == s.Generation || s.Agreements[ch.Generation-1].Base == s.agreement().Base {
-			m.Revision = cmp.Or(m.Revision, ch.Revision)
+			if m.Revision == "" {
+				m.Revision = s.revisedBase(ctx, ch, m.Owned)
+			}
 		}
 		ch.Commission = m
 		ch.Revision = m.Revision
@@ -180,7 +191,27 @@ func (s *state) commission(ctx context.Context, m *v1.Commission) error {
 	}
 	ch.CommissionVersion++
 	s.assign(ch, "commission")
+	if prior != "" {
+		s.transferResponsibility(prior, ch.Engineer)
+	}
 	return nil
+}
+
+// A revised commission can adopt committed work that its new scope
+// covers. Never move an existing submission or take scratch changes.
+func (s *state) revisedBase(ctx context.Context, ch *v1.Change, owned []string) string {
+	e := s.invocation(ch.Engineer)
+	if e.State == running && e.Workspace != "" {
+		rev, err := workspace.RetainCommitted(ctx, s.agreement().Repository, e.Workspace, e.Base, owned)
+		if err == nil {
+			return rev.Commit
+		}
+	}
+	if e.OutsideScope && e.Revision != "" &&
+		workspace.Covers(ctx, s.agreement().Repository, e.Base, e.Revision, owned) {
+		return e.Revision
+	}
+	return ch.Revision
 }
 
 func paths(owned, parent []string) bool {

@@ -85,3 +85,48 @@ func TestDeliveryCustodyRepeat(t *testing.T) {
 		t.Fatal(s.Candidates, s.Reviews)
 	}
 }
+
+func TestDeliveryCustodyAssignment(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	e := p.direct(t, "")
+	e.act(
+		t,
+		"docs",
+		"delegate",
+		fields{"id": "doc", "title": "Example", "brief": "Add an example", "owned": []string{"example"}},
+	)
+	i := p.next(t, "Implementer", "assignment")
+	rev := i.commit(t, "echo hello >example; echo '# extra' >>check")
+	i.finish(t, "done", "Example and related check")
+	s := p.returned(t, i.Session)
+	if s.Assignments[0].Revision != rev || s.Invocations[2].Fault == "" || s.Invocations[2].Status != "done" ||
+		s.Changes[0].Revision == rev {
+		t.Fatal(s.Assignments, s.Invocations)
+	}
+}
+
+func TestDeliveryCustodyPausedDecision(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	p.repair(t)
+	p.accept(t)
+	d := p.ship(t)
+	d.act(t, "observed", "capture", fields{"release": "fixed", "destination": p.target, "argv": []string{p.target}})
+	p.control(t, "pause", "execution", "EXECUTION_INTENT_PAUSED")
+	d.act(
+		t,
+		"close",
+		"fulfill",
+		fields{
+			"releases":     []string{"fixed"},
+			"observations": []string{"observed"},
+			"explanation":  "Installed command returned the agreed empty array.",
+		},
+	)
+	if p.inspect(t, 0).Design.Delivered == nil {
+		t.Fatal("missing fulfillment")
+	}
+}

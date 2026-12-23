@@ -190,6 +190,7 @@ message ActRequest {
     Assessment assess = 19;
     string consult = 20;
     Accounting retain = 21;
+    string retry_check = 22;
   }
 }
 
@@ -359,6 +360,7 @@ message Invocation {
   string consultation = 17;
   uint64 commission_version = 18;
   bool discussion = 19;
+  bool outside_scope = 20;
 }
 
 message Dependency {

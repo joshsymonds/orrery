@@ -205,8 +205,18 @@ func (c *Controller) end(ctx context.Context, s *state, i *v1.Invocation, row st
 		s.notify(i.Recipient, i.Id, "specialist returned")
 		return
 	}
-	if i.Role == engineer && i.Revision != "" {
+	s.finishExecution(i, row)
+}
+
+func (s *state) finishExecution(i *v1.Invocation, row store.StepRow) {
+	if i.Role == engineer && i.Revision != "" && !i.OutsideScope {
 		s.change(i.Subject.Id).Revision = i.Revision
+	}
+	if row.End == "stopped" && row.Reason == "" {
+		if i.Role == engineer {
+			s.change(i.Subject.Id).Phase = blocked
+		}
+		return
 	}
 	s.routeReturn(i, row)
 }
@@ -229,7 +239,9 @@ func validReviewReturn(i *v1.Invocation, row store.StepRow) bool {
 }
 
 func (s *state) routeReturn(i *v1.Invocation, row store.StepRow) {
-	if i.Fault != "" && i.Role != implementer && !s.verifiedSubmission(i, row.End) && !validReviewReturn(i, row) {
+	if i.Fault != "" && (i.Role != engineer || i.Status != blocked) && i.Role != implementer &&
+		!s.verifiedSubmission(i, row.End) &&
+		!validReviewReturn(i, row) {
 		if i.Role == reviewer && s.routeCorrections(i, s.candidate(i.Subject.Id)) {
 			return
 		}
@@ -324,14 +336,10 @@ func (s *state) engineered(i *v1.Invocation) {
 		ch.Phase = s.change(k.Assembler).Phase
 		return
 	}
-	if k.Revision != i.Revision {
-		i.Fault = "submitted Candidate differs from final checkout"
-		ch.Candidate = ""
-		ch.Phase = blocked
-		s.direct(i.Id, "Candidate mismatch", i.Base)
-		return
-	}
-	s.contribution(ch, i.Revision)
+	// Submit identifies the exact Candidate. Keep later commits on the
+	// execution without silently substituting them for the submission.
+	ch.Revision = k.Revision
+	s.contribution(ch, k.Revision)
 	if slices.ContainsFunc(s.Reviews, func(r *v1.Review) bool { return r.Candidate == k.Submission.Id }) {
 		ch.Phase = "reviewing"
 		if s.assessmentBlocked(k) {
@@ -534,10 +542,12 @@ func (s *state) recordReturn(ctx context.Context, i *v1.Invocation, row store.St
 		if s.responsible(i) && i.Generation == s.Generation {
 			paths = s.returnPaths(i)
 		}
-		rev, e := workspace.RetainCommitted(ctx, s.agreement().Repository, i.Workspace, i.Base, paths)
+		rev, e := workspace.Archive(ctx, s.agreement().Repository, i.Workspace, i.Base, paths)
 		if e != nil {
 			i.Fault = e.Error()
-		} else {
+			i.OutsideScope = errors.Is(e, workspace.ErrScope)
+		}
+		if rev.Commit != "" {
 			i.Revision = rev.Commit
 			i.Paths = rev.Paths
 			quotePaths(i.Paths)

@@ -165,6 +165,30 @@ func retain(
 	return Revision{Commit: commit, Paths: paths}, nil
 }
 
+// Archive keeps the exact return even when some paths exceed the commission.
+// A scope error preserves the revision for inspection without granting its use.
+func Archive(ctx context.Context, repo, dir, base string, owned []string) (Revision, error) {
+	rev, err := RetainCommitted(ctx, repo, dir, base, nil)
+	if err != nil {
+		return Revision{}, err
+	}
+	return rev, checkScope(rev.Paths, owned)
+}
+
+// Covers compares raw Git paths with a revised commission. The paths in
+// the human-readable record can include quoted non-text names.
+func Covers(ctx context.Context, repo, base, head string, owned []string) bool {
+	paths, err := touchedPaths(ctx, repo, base, head)
+	return err == nil && checkScope(paths, owned) == nil
+}
+
+func checkScope(paths, owned []string) error {
+	if outside := unowned(paths, owned); len(outside) > 0 {
+		return fmt.Errorf("%w: commits change %s", ErrScope, listPaths(outside))
+	}
+	return nil
+}
+
 // Pin keeps an agreement's full Git commit reachable without moving a branch.
 func Pin(ctx context.Context, repo, revision string) error {
 	commit, err := exactCommit(ctx, repo, revision)

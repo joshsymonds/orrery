@@ -88,10 +88,11 @@ For `diff` give the Candidate ID. A positive `afterVersion` waits for a later co
 The owner can resume authorized work with `EXECUTION_INTENT_ACTIVE`, or end the mandate with
 `EXECUTION_INTENT_WITHDRAWN`. A pause prevents new discretionary work. Use `stop` with an execution ID
 to stop a running step, including after withdrawal or Delivered. Withdrawal leaves confirmed external effects in place.
+Stopping an Engineer leaves the Change blocked until a decision to retry or reassign it.
 Orrery stops running work after withdrawal. At Delivered it stops omitted work and
 lets the Director finish the closing turn. Running roles can record evidence, notes,
 waits, questions, answers, acknowledgments, assessments and dispositions during pause.
-An Engineer can submit a committed revision. Review and checks stay queued until resume.
+A Director can record fulfillment from existing evidence. An Engineer can submit a committed revision. Review and checks stay queued until resume.
 A wait for the event `resume` wakes on the owner's return to active execution. Read owner notices
 in `work` and use `acknowledge` with the notice ID to mark one read. Answering a question uses
 `signal` with the event ID, independently of that acknowledgment.
@@ -106,7 +107,8 @@ rerun it with the same ID.
 
 For a mandatory check, use the Candidate's `runningCheck` ID with `stop`.
 Use the failed check Observation ID with `retry` to repeat that check on the same
-current Candidate. The earlier result remains in history.
+current Candidate. The Director or an Engineer on that Candidate can do this with
+`retryCheck` and the same Observation ID. The earlier result remains in history.
 
 An Engineer uses `assess` to record what to use from an Assignment. Its outcome and any
 mechanical failure remain visible separately. Use `resolve` to record the disposition of a
@@ -139,7 +141,9 @@ After a hard kill a child can outlive the controller. Dirty checkouts are retain
 Clean completed checkouts can be removed while the retained Git revisions remain reachable.
 The checkout checks still record scratch files left after submission. If the verified
 commit is unchanged, Review proceeds on that exact revision in its own workspace.
-A different commit at return requires the Director to resolve the mismatch.
+Later commits stay on the Engineer's return. Review examines the submitted revision.
+A commit outside the assigned paths remains reachable with an explicit scope fault.
+A revised commission can adopt it when the new scope covers the work.
 
 A Reviewer can use `consult` with a focused question. The specialist works read-only on
 that Candidate. The commissioning Reviewer gets its answer and decides the Review.

@@ -92,7 +92,7 @@ func recordsDuringPause(m *v1.ActRequest) bool {
 	switch m.Action.(type) {
 	case *v1.ActRequest_Observe, *v1.ActRequest_Finding, *v1.ActRequest_Note, *v1.ActRequest_Wait,
 		*v1.ActRequest_Submit, *v1.ActRequest_Ask, *v1.ActRequest_Answer, *v1.ActRequest_Acknowledge,
-		*v1.ActRequest_Resolve, *v1.ActRequest_Assess:
+		*v1.ActRequest_Resolve, *v1.ActRequest_Assess, *v1.ActRequest_Fulfill:
 		return true
 	default:
 		return false
@@ -110,6 +110,8 @@ func (c *Controller) act(ctx context.Context, s *state, i *v1.Invocation, m *v1.
 		return nil
 	case *v1.ActRequest_Capture:
 		return c.observe(ctx, s, i, m, out)
+	case *v1.ActRequest_RetryCheck:
+		return s.repeatCheck(i, a.RetryCheck)
 	case *v1.ActRequest_Assess:
 		return s.assess(i, a.Assess)
 	case *v1.ActRequest_Wait:
@@ -351,7 +353,7 @@ func (s *state) resume(i *v1.Invocation, cause string) {
 	s.transferResponsibility(i.Id, next.Id)
 	next.Recipient = i.Recipient
 	next.CommissionVersion = i.CommissionVersion
-	if i.Role == implementer && i.Revision != "" {
+	if i.Role == implementer && i.Revision != "" && !i.OutsideScope {
 		next.Base = i.Revision
 	}
 	if i.Role == reviewer {
@@ -396,6 +398,8 @@ func (s *state) assess(i *v1.Invocation, m *v1.Assessment) error {
 
 func decisionDetail(m *v1.ActRequest) string {
 	switch a := m.Action.(type) {
+	case *v1.ActRequest_RetryCheck:
+		return a.RetryCheck
 	case *v1.ActRequest_Retain:
 		return a.Retain.Subject.GetId() + " " + capture.Sanitize(a.Retain.Explanation).Text
 	case *v1.ActRequest_Resolve:

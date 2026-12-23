@@ -162,7 +162,7 @@ func offered(role, name string) bool {
 		return role == "Reviewer"
 	case "publish":
 		return role == "Shipper"
-	case "answer":
+	case "answer", "retryCheck":
 		return role == "Engineer" || role == director
 	case "correct":
 		return role == director || role == "Reviewer"

@@ -246,6 +246,7 @@ func TestPromptOffersOperationsTheControllerDecodes(t *testing.T) {
 			"note",
 			"observe",
 			"resolve",
+			"retryCheck",
 			"wait",
 		},
 		"Engineer": {
@@ -258,6 +259,7 @@ func TestPromptOffersOperationsTheControllerDecodes(t *testing.T) {
 			"note",
 			"observe",
 			"resolve",
+			"retryCheck",
 			"submit",
 			"wait",
 		},

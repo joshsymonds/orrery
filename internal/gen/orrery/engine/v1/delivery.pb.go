@@ -1654,6 +1654,7 @@ type ActRequest struct {
 	//	*ActRequest_Assess
 	//	*ActRequest_Consult
 	//	*ActRequest_Retain
+	//	*ActRequest_RetryCheck
 	Action        isActRequest_Action `protobuf_oneof:"action"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1879,6 +1880,15 @@ func (x *ActRequest) GetRetain() *Accounting {
 	return nil
 }
 
+func (x *ActRequest) GetRetryCheck() string {
+	if x != nil {
+		if x, ok := x.Action.(*ActRequest_RetryCheck); ok {
+			return x.RetryCheck
+		}
+	}
+	return ""
+}
+
 type isActRequest_Action interface {
 	isActRequest_Action()
 }
@@ -1955,6 +1965,10 @@ type ActRequest_Retain struct {
 	Retain *Accounting `protobuf:"bytes,21,opt,name=retain,proto3,oneof"`
 }
 
+type ActRequest_RetryCheck struct {
+	RetryCheck string `protobuf:"bytes,22,opt,name=retry_check,json=retryCheck,proto3,oneof"`
+}
+
 func (*ActRequest_Commission) isActRequest_Action() {}
 
 func (*ActRequest_Delegate) isActRequest_Action() {}
@@ -1990,6 +2004,8 @@ func (*ActRequest_Assess) isActRequest_Action() {}
 func (*ActRequest_Consult) isActRequest_Action() {}
 
 func (*ActRequest_Retain) isActRequest_Action() {}
+
+func (*ActRequest_RetryCheck) isActRequest_Action() {}
 
 type ActResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -3232,6 +3248,7 @@ type Invocation struct {
 	Consultation      string                 `protobuf:"bytes,17,opt,name=consultation,proto3" json:"consultation,omitempty"`
 	CommissionVersion uint64                 `protobuf:"varint,18,opt,name=commission_version,json=commissionVersion,proto3" json:"commission_version,omitempty"`
 	Discussion        bool                   `protobuf:"varint,19,opt,name=discussion,proto3" json:"discussion,omitempty"`
+	OutsideScope      bool                   `protobuf:"varint,20,opt,name=outside_scope,json=outsideScope,proto3" json:"outside_scope,omitempty"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
@@ -3395,6 +3412,13 @@ func (x *Invocation) GetCommissionVersion() uint64 {
 func (x *Invocation) GetDiscussion() bool {
 	if x != nil {
 		return x.Discussion
+	}
+	return false
+}
+
+func (x *Invocation) GetOutsideScope() bool {
+	if x != nil {
+		return x.OutsideScope
 	}
 	return false
 }
@@ -4006,7 +4030,7 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\n" +
 	"assignment\x18\x01 \x01(\tR\n" +
 	"assignment\x12 \n" +
-	"\vexplanation\x18\x02 \x01(\tR\vexplanation\"\xf3\a\n" +
+	"\vexplanation\x18\x02 \x01(\tR\vexplanation\"\x96\b\n" +
 	"\n" +
 	"ActRequest\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x1b\n" +
@@ -4034,7 +4058,9 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\vacknowledge\x18\x12 \x01(\tH\x00R\vacknowledge\x126\n" +
 	"\x06assess\x18\x13 \x01(\v2\x1c.orrery.engine.v1.AssessmentH\x00R\x06assess\x12\x1a\n" +
 	"\aconsult\x18\x14 \x01(\tH\x00R\aconsult\x126\n" +
-	"\x06retain\x18\x15 \x01(\v2\x1c.orrery.engine.v1.AccountingH\x00R\x06retainB\b\n" +
+	"\x06retain\x18\x15 \x01(\v2\x1c.orrery.engine.v1.AccountingH\x00R\x06retain\x12!\n" +
+	"\vretry_check\x18\x16 \x01(\tH\x00R\n" +
+	"retryCheckB\b\n" +
 	"\x06action\"\xdc\x01\n" +
 	"\vActResponse\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
@@ -4185,7 +4211,7 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\brevision\x18\x06 \x01(\tR\brevision\x12\x1f\n" +
 	"\vunix_millis\x18\a \x01(\x03R\n" +
 	"unixMillis\x12+\n" +
-	"\x11correction_change\x18\b \x01(\tR\x10correctionChange\"\xad\x04\n" +
+	"\x11correction_change\x18\b \x01(\tR\x10correctionChange\"\xd2\x04\n" +
 	"\n" +
 	"Invocation\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
@@ -4211,7 +4237,8 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\x12commission_version\x18\x12 \x01(\x04R\x11commissionVersion\x12\x1e\n" +
 	"\n" +
 	"discussion\x18\x13 \x01(\bR\n" +
-	"discussion\"\xbb\x01\n" +
+	"discussion\x12#\n" +
+	"\routside_scope\x18\x14 \x01(\bR\foutsideScope\"\xbb\x01\n" +
 	"\n" +
 	"Dependency\x120\n" +
 	"\x06reason\x18\x01 \x01(\v2\x18.orrery.engine.v1.SignalR\x06reason\x12\x1c\n" +
@@ -4478,6 +4505,7 @@ func file_orrery_engine_v1_delivery_proto_init() {
 		(*ActRequest_Assess)(nil),
 		(*ActRequest_Consult)(nil),
 		(*ActRequest_Retain)(nil),
+		(*ActRequest_RetryCheck)(nil),
 	}
 	file_orrery_engine_v1_delivery_proto_msgTypes[24].OneofWrappers = []any{}
 	file_orrery_engine_v1_delivery_proto_msgTypes[30].OneofWrappers = []any{}
