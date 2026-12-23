@@ -3,6 +3,7 @@ package delivery
 import (
 	"errors"
 	"log/slog"
+	"net"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -94,5 +95,72 @@ func TestRecordedArgumentsRespectSeparateFlags(t *testing.T) {
 	)
 	if !o.Redacted || strings.Contains(strings.Join(o.Argv, " "), "private-example") || o.Argv[4] != "json" {
 		t.Fatal("separate flag value was not selectively redacted")
+	}
+}
+
+// Hold the command at an explicit rendezvous and test the lock at that
+// point. An owner pause or a sibling return must be able to commit.
+func TestCaptureLeavesDesignAvailable(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "private")
+	storetest.Seed(t, file)
+	db, err := store.Open(t.Context(), file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if closeErr := db.Close(); closeErr != nil {
+			t.Error(closeErr)
+		}
+	}()
+	c := New(db, nil, dir, "local", slog.Default())
+	id := "example"
+	socket := filepath.Join(dir, "held")
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	held := make(chan net.Conn, 1)
+	go func() { conn, _ := listener.Accept(); held <- conn }()
+	cmd := `import socket,sys
+s=socket.socket(socket.AF_UNIX)
+s.connect(sys.argv[1])
+s.recv(1)
+print("observed")
+`
+	request := &v1.ActRequest{
+		OperationId: "sample",
+		DesignId:    id,
+		Action:      &v1.ActRequest_Capture{Capture: &v1.Capture{Argv: []string{"python3", "-c", cmd, socket}}},
+	}
+	result := new(v1.ActResponse)
+	done := make(chan error, 1)
+	go func() {
+		done <- c.write(t.Context(), "reader", request, result, func(s *state) error {
+			s.Agreements = []*v1.AgreeRequest{{DesignId: id}}
+			s.Generation = 1
+			i := &v1.Invocation{Id: "reader", Role: director, Subject: subject(designKind, id), Workspace: dir, Generation: 1}
+			s.Invocations = []*v1.Invocation{i}
+			return c.observe(t.Context(), s, i, request, result)
+		})
+	}()
+	select {
+	case failure := <-done:
+		t.Fatalf("command exited before rendezvous: %v", failure)
+	case conn := <-held:
+		if conn == nil {
+			t.Fatal("rendezvous closed")
+		}
+		gate := c.gate(id)
+		if gate.TryLock() {
+			gate.Unlock()
+		} else {
+			t.Error("Design unavailable while a capture runs")
+		}
+		conn.Close()
+	}
+	if failure := <-done; failure != nil || result.Observation.GetEvidence().GetText() != "observed\n" {
+		t.Fatalf("capture %v: %v", result, failure)
 	}
 }
