@@ -169,6 +169,23 @@ func ClimbedBuild(from TaskBuild, rung int64, failure string) TaskBuild {
 	return to
 }
 
+// CorrectTry records the failed observation and hands the retained workspace
+// back to the same Engineer atomically. A restart sees either the original
+// observation or the fresh attempt. No intervening decision owns this work.
+func (s *Store) CorrectTry(ctx context.Context, epic string, seq int64, from, to TaskBuild,
+	move RungMove, version *TaskVersionInput, at time.Time,
+) error {
+	if !knownMovedBy(move.MovedBy) || to.Attempt != RungOf(from)+1 {
+		return fmt.Errorf("invalid correction of task %d of change %s", seq, epic)
+	}
+	return s.write(ctx, func(q *sqlcgen.Queries) error {
+		if err := endTry(ctx, q, epic, seq, from, from, move, "", nil, at); err != nil {
+			return err
+		}
+		return startTry(ctx, q, epic, seq, from, to, RungAttempt, version, nil, at)
+	})
+}
+
 // EndTry ends the try of task seq of epic, RungOf(from), as failed, and stores to as the task's build, in one write, when
 // the stored build is from. The failed try records move's Cause, Gate, Assertion, Step, Tree, Signature and MovedBy, the
 // failure the next try starts from (StartTry). Its rung's row is written when none is, and an outcome already stored for

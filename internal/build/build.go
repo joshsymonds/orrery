@@ -92,7 +92,6 @@ type View struct {
 	ordinaryEarlier []store.NodeCheck
 	ordinaryReds    []store.NodeCheck
 	unchanged       *retainedFailure
-	failedCapture   bool   // The ended try failed a green capture that ran.
 	baselines       []View // Independent initial red units, in proof order.
 
 	Epic         string
@@ -304,6 +303,8 @@ type Store interface {
 		at time.Time,
 	) error
 	TriggerIDs(ctx context.Context, epic, prefix string) ([]string, error)
+	CorrectTry(ctx context.Context, epic string, seq int64, from, to store.TaskBuild, move store.RungMove,
+		version *store.TaskVersionInput, at time.Time) error
 	EndTry(
 		ctx context.Context, epic string, seq int64, from, to store.TaskBuild, move store.RungMove, park string,
 		decision *store.TaskDecision, at time.Time,

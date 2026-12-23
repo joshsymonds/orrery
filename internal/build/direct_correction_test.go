@@ -108,8 +108,8 @@ func TestDirectCorrectionReturnsAConfirmedFinding(t *testing.T) {
 	}
 }
 
-// The correction is a start like any other: it waits for a pause and for either park. A defect the task failed on
-// before, and every failure that names none, starts the orchestrator.
+// Holds still protect outstanding requests. The fresh correction never enters
+// this stage (TestEngineerCorrectsChangedWorkAtTheSameGate).
 func TestDirectCorrectionKeepsHoldsAndNoProgress(t *testing.T) {
 	t.Parallel()
 	const key = "earlier decision"
@@ -118,7 +118,6 @@ func TestDirectCorrectionKeepsHoldsAndNoProgress(t *testing.T) {
 		change func(*View)
 		want   ActionKind
 	}{
-		"new defect":     {func(*View) {}, ActTry},
 		"paused":         {func(v *View) { v.Paused = true }, ActNone},
 		"change parked":  {func(v *View) { v.Parked = true }, ActNone},
 		"task parked":    {func(v *View) { v.TaskParked = true }, ActNone},
@@ -143,14 +142,6 @@ func TestDirectCorrectionKeepsHoldsAndNoProgress(t *testing.T) {
 		got := Decide(view)
 		if got.Kind != tc.want {
 			t.Errorf("%s: %s, want %s", name, got.Kind, tc.want)
-		}
-		if tc.want != ActTry {
-			continue
-		}
-		_, kept := repeatOf(got.Next.Decided, key)
-		if got.Next.Attempt != 3 || got.Next.Decisions != 1 || got.Decision != nil || !kept ||
-			remeasures(got.Next.Decided) {
-			t.Errorf("%s: %+v, want try 3 with its decision history and no sample owed", name, got)
 		}
 	}
 }

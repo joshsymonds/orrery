@@ -702,6 +702,14 @@ func (s crashStore) SetTaskBuildGateChanges(
 	})
 }
 
+func (s crashStore) CorrectTry(ctx context.Context, epic string, seq int64, from, to store.TaskBuild,
+	move store.RungMove, version *store.TaskVersionInput, at time.Time,
+) error {
+	return s.w.act("CorrectTry", func() error {
+		return wrapErr("correct try", s.Store.CorrectTry(ctx, epic, seq, from, to, move, version, at))
+	})
+}
+
 func (s crashStore) EndTry(
 	ctx context.Context, epic string, seq int64, from, to store.TaskBuild, move store.RungMove, park string,
 	decision *store.TaskDecision, at time.Time,

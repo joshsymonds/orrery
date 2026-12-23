@@ -226,8 +226,8 @@ func (r *Runner) startUnit(ctx context.Context, epic store.ChangeRow, view View,
 
 // fail ends the try the task's unit failed in, with action's failure, in one write (store.Store.EndTry). The try's outcome
 // records the cause, the gate, the assertion, the step, the tree the failure came from and its signature (sign), and the
-// build moves to the orchestrate unit with the cause as its failure, where a new defect goes back to the engineer
-// and the orchestrator decides any other failure (decideOrchestrate). A failure that repeats an earlier try of the task
+// Engineer receives a confirmed defect with the same assignment (CorrectTry).
+// A failure that repeats an earlier try of the task
 // at the same tree, with the same signature, hands the task to the planner instead: the build holds
 // parked and the epic parks with a reason that names those tries. An action with a Park hands the task to the planner
 // in the same write too. A decision's record is written in the same write, and counts one more decision on the build,
@@ -265,8 +265,33 @@ func (r *Runner) fail(ctx context.Context, epic store.ChangeRow, view View, acti
 	if repeat != "" {
 		park = repeat
 	}
+	if park == "" && correctionDue(view, action, move) {
+		return r.correctTry(ctx, epic, view, move)
+	}
 	err = r.store.EndTry(ctx, epic.ID, seq, from, to, move, park, action.Decision, r.now())
 	return r.written(ctx, epic.ID, seq, "end try", err)
+}
+
+// Keep the existing workspace and comparison base on an assignment.
+// Planned work may need to carry its changes onto a new integration base.
+func (r *Runner) correctTry(ctx context.Context, epic store.ChangeRow, view View, move store.RungMove) bool {
+	task := view.Task
+	next := store.ClimbedBuild(task.Build, store.RungOf(task.Build)+1, correction(view, move.Cause))
+	next.Decided = sampled(task.Build.Decided)
+	var version *store.TaskVersionInput
+	if !task.DirectAssignment() {
+		carried, note, ok := r.carry(ctx, epic, view, next)
+		if !ok {
+			return false
+		}
+		next = carried
+		if note != "" {
+			kept := withCarryNote(store.TaskVersionInput{Source: store.SourceCarry, Reason: "the engineer corrects its failed try"}, task.Deliverable, note)
+			version = &kept
+		}
+	}
+	err := r.store.CorrectTry(ctx, epic.ID, task.Seq, task.Build, next, move, version, r.now())
+	return r.written(ctx, epic.ID, task.Seq, "return defect to engineer", err)
 }
 
 // endedBuild returns the build a try ends on, from the build it was on, with cause as its failure: the orchestrate unit

@@ -395,10 +395,7 @@ func (r *Runner) readOrchestrate(ctx context.Context, epic store.ChangeRow, buil
 			view.Returned = &row
 		}
 	}
-	if view.Step == nil {
-		return r.readFailedCapture(ctx, epic.ID, view)
-	}
-	if view.Step.End == "" {
+	if view.Step == nil || view.Step.End == "" {
 		return nil
 	}
 	if view.Returned != nil {
@@ -411,21 +408,6 @@ func (r *Runner) readOrchestrate(ctx context.Context, epic store.ChangeRow, buil
 	peers, err := r.peers(ctx, epic)
 	view.Peers = peers
 	return err
-}
-
-// readFailedCapture sets whether view's failed try ended on a green capture that ran and failed, from the receipts at
-// the revision the try ended on.
-func (r *Runner) readFailedCapture(ctx context.Context, epic string, view *View) error {
-	ended, ok := failedTry(view.Task)
-	if !ok || ended.Signature == "" || !view.Task.OrdinaryCaptures() {
-		return nil
-	}
-	checks, err := r.store.OrdinaryChecks(ctx, epic, view.Task, StageGreen, ended.Tree)
-	if err != nil {
-		return fmt.Errorf("read receipts of failed try %d: %w", ended.Rung, err)
-	}
-	view.failedCapture = failedCaptureOf(checks, view.Task, ended)
-	return nil
 }
 
 // answered reports whether the owner has answered question seq among questions: it is answered, or the question that

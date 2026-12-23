@@ -941,9 +941,8 @@ func fallbackOf(view View) Action {
 	return requestFallback(view)
 }
 
-// decideOrchestrate returns the action for the orchestrate unit. Without a step, once the epic is running, a try
-// that failed on a defect its engineer has not been sent before goes straight back to that engineer (correctable).
-// Otherwise its orchestrator starts under the unit's derived id, which counts the decisions made. A stopped step holds
+// decideOrchestrate handles an outstanding request or an unresolved failure.
+// Its orchestrator starts under the unit's derived id, which counts the decisions made. A stopped step holds
 // the build, a step the engine ended on a restart reruns, and a step the engine ended failed for a fault it names
 // reruns free (stepFault). A done return with status done is carried out (carry), and a blocked return hands the decision to the
 // planner (blockedPark). Any other end, a return that does not decode among them, decided nothing, which ends no try:
@@ -957,9 +956,6 @@ func decideOrchestrate(view View) Action {
 	if step == nil {
 		if unitStopped(view) {
 			return Action{Kind: ActNone}
-		}
-		if correctable(view) {
-			return correct(view)
 		}
 		return Action{
 			Kind: ActStartStep, Unit: StageOrchestrate,
