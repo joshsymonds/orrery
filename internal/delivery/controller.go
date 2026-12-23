@@ -250,12 +250,25 @@ func (c *Controller) write(
 	if failure := apply(s); failure != nil {
 		return failure
 	}
-	response, err := encodeReceipt(out)
+	return c.complete(ctx, s, op, key, out)
+}
+
+// complete commits an applied operation with its receipt. A capture attempt is
+// over by now, so record it even for a caller that has gone, and before
+// refusing one whose command could not run.
+func (c *Controller) complete(ctx context.Context, s *state, op string, key []byte, out proto.Message) error {
+	data, err := encodeReceipt(out)
 	if err != nil {
 		return fmt.Errorf("encode receipt: %w", err)
 	}
-	s.record.Operations[op] = &v1.OperationReceipt{Fingerprint: key, Response: response}
-	return c.save(ctx, s)
+	s.record.Operations[op] = &v1.OperationReceipt{Fingerprint: key, Response: data}
+	if response, ok := out.(*v1.ActResponse); ok && response.Observation != nil {
+		ctx = context.WithoutCancel(ctx)
+	}
+	if failure := c.save(ctx, s); failure != nil {
+		return failure
+	}
+	return captureRefusal(out)
 }
 
 // Inspect reads a role projection, optionally waiting for a later version.
@@ -397,7 +410,7 @@ func (s *state) replay(receipt *v1.OperationReceipt, m mutation, out proto.Messa
 		for _, o := range s.Observations {
 			if o.Id == act.OperationId {
 				response.Observation = o
-				return nil
+				return captureRefusal(response)
 			}
 		}
 		return errors.New("missing observation for capture receipt")
