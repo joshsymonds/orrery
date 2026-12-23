@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/joshsymonds/orrery/internal/haikuprompt"
-	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // stepPurposeSchema is the structured output a purpose call must return.
@@ -50,7 +49,7 @@ func (s *Steps) askStepPurpose(ctx context.Context, id string, start StepStart, 
 		defer done()
 		callCtx, cancel := cancelOnClose(context.WithoutCancel(ctx), s.closing)
 		defer cancel()
-		s.storeStepPurpose(changeCall(callCtx, s.store, start.Epic, store.NewModelWork), id, start.Prompt, haiku)
+		s.storeStepPurpose(callCtx, id, start.Prompt, haiku)
 	}()
 }
 

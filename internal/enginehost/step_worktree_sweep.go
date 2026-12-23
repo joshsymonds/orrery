@@ -41,9 +41,8 @@ type entryOutcome struct {
 // SweepWorktrees removes the orphan entries of the step worktrees directory on the host named hostName, and reports the
 // entries it kept or left. It runs when a host becomes ready to take work (see wakeOnTake in cmd/orreryd), so a
 // worktree that a start or a removal left behind is cleared. Each entry is judged under its id, which the sweep holds
-// while it judges and removes the entry, as a start holds its id (see hold). A start under that id is then refused with
-// ErrStepExists until the entry is handled. An entry is kept when an open step row has its id, or a start in flight
-// holds it. Otherwise:
+// while it judges and removes the entry, as a start holds its id (see hold). An entry is kept when an open step row has
+// its id, or a start in flight holds it. Otherwise:
 //   - a directory whose .git file names a gitdir under a repository's worktrees directory is removed, when that
 //     repository lists it;
 //   - a directory with no .git entry is half-made, which only an add stopped part way leaves, and is removed whole when

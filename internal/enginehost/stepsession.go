@@ -9,7 +9,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/reviewers"
 	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -29,10 +28,9 @@ type StepObserver interface {
 }
 
 // StepSession describes one launch: its id, directory, read-only policy, initial prompt, agent name, inline
-// definitions, JSON result schema, engine ops written with its row, and the observer of its hand-offs.
-// A nil Observer receives nothing. Host is the host the step
-// runs on, and Files is that host's file system, which the step's directory is checked through.
-// Role and Section are the labels used to measure this step's prompt (see StartStep).
+// definitions, JSON result schema, engine ops written with its row, and the observer of its hand-offs. A nil Observer
+// receives nothing. Host is the host the step runs on, and Files is that host's file system, which the step's directory
+// is checked through.
 type StepSession struct {
 	ReadOnly bool
 	ID       string
@@ -45,13 +43,9 @@ type StepSession struct {
 	Observer StepObserver
 	// Host is the orrery name of the host the step runs on, where empty means the controller.
 	Host string
-	// Files is the file system of the step's host, the host its epic runs on, which the step's directory is checked
-	// through. Nil checks the directory on this machine.
+	// Files is the file system of the step's host, which the step's directory is checked through. Nil checks the directory
+	// on this machine.
 	Files hostexec.Files
-	// Role is the stable name of the builder that wrote Prompt, or "" for a step a session started. Section is the
-	// folded name of Prompt's largest top-level `## ` heading, and "" when Role is "" or Prompt has no such heading.
-	Role    string
-	Section string
 }
 
 // ErrBadAgent reports a StartStep whose agent is empty or is not 1 to 64 bytes of letters, digits and . _ - [ ] : that
@@ -71,13 +65,13 @@ func (r stepRefusedError) Unwrap() error { return r.err }
 
 // StartStep starts the step session step as step describes. It checks step, that its agent is defined and that the
 // manager is open, records the row as working with its Ops in one write, starts the role's harness with the result
-// schema, then records and sends its prompt. A step runs on the host step.Host names (see resolveHost): an empty
-// name, or the controller's own, runs it on the controller. Its process is launched through that host's
-// holderhost.Host, and its row stores that host's name. A step whose host is unknown is refused before anything is
-// stored. A step is listed as a step, never as a session, and sends no notice. A step refused before anything is
-// stored, for a bad step, an unknown host, an agent that is not defined or a closed manager, returns its error and
-// stores nothing. A failure after the row is written, a record, spawn or send failure, records the row failed and
-// returns the error. The prompt is measured by role and section just before sending (see telemetry.Daemon.PromptSent).
+// schema, then records and sends its prompt. A step runs on the host step.Host names (see resolveHost): an empty name,
+// or the controller's own, runs it on the controller. Its process is launched through that host's holderhost.Host, and
+// its row stores that host's name. A step whose host is unknown is refused before anything is stored. A step is listed
+// as a step, never as a session, and sends no notice. A step refused before anything is stored, for a bad step, an
+// unknown host, an agent that is not defined or a closed manager, returns its error and stores nothing. A failure after
+// the row is written, a record, spawn or send failure, records the row failed and returns the error. The prompt is
+// measured just before sending (see telemetry.Daemon.PromptSent).
 func (m *Manager) StartStep(ctx context.Context, step StepSession) error {
 	defer m.calls.enter()()
 	if err := checkStep(ctx, step); err != nil {
@@ -126,7 +120,7 @@ func (m *Manager) StartStep(ctx context.Context, step StepSession) error {
 		return m.abandonStep(ctx, live, fmt.Errorf("record prompt of step %s: %w", step.ID, err))
 	}
 	m.setTurning(live, true)
-	m.metrics.PromptSent(ctx, step.Role, step.Section, int64(len(step.Prompt)))
+	m.metrics.PromptSent(ctx, "", "", int64(len(step.Prompt)))
 	if err = live.sess.Prompt(writeID, step.Prompt); err != nil {
 		m.setTurning(live, false)
 		return m.abandonStep(ctx, live, fmt.Errorf("send prompt of step %s: %w", step.ID, err))
@@ -211,10 +205,6 @@ func (m *Manager) stepSpawn(step StepSession) (spawnSpec, error) {
 		}
 		original := defs[step.Agent]
 		role.Prompt, role.Tools, role.DisallowedTools = original.Prompt, original.Tools, original.DisallowedTools
-		// As for new default reviewers, Codex enforces read-only and receives the schema separately.
-		if step.ReadOnly && step.Role == "epic-reviewer" && reviewers.IsLegacyIntegration(step.Agent, step.Agents) {
-			role.Tools = nil
-		}
 	}
 	sp := spawnSpec{
 		agent: step.Agent, schema: step.Schema, step: true, observer: step.Observer, readOnly: step.ReadOnly,
