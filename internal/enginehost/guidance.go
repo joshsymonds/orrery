@@ -191,20 +191,48 @@ func (s *Steps) withGuidance(ctx context.Context, hostName string, host hostexec
 		}
 		s.noteGuidance(ctx, hostName, read)
 		s.recordLongGuidance(ctx, read)
-		if start.Role == "exceptional-ruling" {
-			read.Text = judgeSafe(read.Text)
-		}
-		shown, ok := guidanceBody(read)
-		if !ok {
-			return start
-		}
-		body = shown
+		body = shownGuidance(start.Role, read)
 	}
 	if body == "" {
 		return start
 	}
 	start.Prompt += guidanceSection(body)
 	return start
+}
+
+// shownGuidance returns the body a step of role shows of its workspace's guidance, or "" when it has none to show.
+func shownGuidance(role string, read guidanceRead) string {
+	if role == "exceptional-ruling" {
+		read.Text = judgeSafe(read.Text)
+	}
+	body, ok := guidanceBody(read)
+	if !ok {
+		return ""
+	}
+	return body
+}
+
+// PromptFrame returns what Start would add now before and after the prompt of start: the accepted Blueprints and the
+// guidance of its workspace. Start goes on without guidance it cannot read. Here that is an error, so a caller that
+// compares two questions never takes unread guidance for none.
+func (s *Steps) PromptFrame(ctx context.Context, start StepStart) (before, after string, err error) {
+	_, host, err := s.startHost(ctx, start)
+	if err != nil {
+		return "", "", err
+	}
+	start.Prompt = ""
+	framed, err := s.withBlueprints(ctx, start)
+	if err != nil || !judgesWithGuidance(start.Role) {
+		return framed.Prompt, "", err
+	}
+	read, err := readGuidance(ctx, host, start.Workspace, orClearTimeout(s.readBound))
+	if err != nil {
+		return "", "", err
+	}
+	if body := shownGuidance(start.Role, read); body != "" {
+		after = guidanceSection(body)
+	}
+	return framed.Prompt, after, nil
 }
 
 type sourceRead struct {

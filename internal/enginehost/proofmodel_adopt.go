@@ -51,27 +51,38 @@ func (m ProofModel) questionID(
 		start.Agent, start.Agents, start.Role, start.Workspace, start.Revision, start.Epic, start.Host,
 		instruction, q.schema, detail, judgeAuthority, judgeEvidence, proofPriority, proof.Priorities,
 	}
-	encode := proto.MarshalOptions{Deterministic: true}
-	for _, bound := range append([]proof.Judgment{j}, replay.judgments...) {
-		parts = append(parts,
-			bound.Stage.Stage, bound.Stage.Gate, bound.Stage.Key(), bound.Exclusion, bound.NoReplacement,
-			bound.CommandExit, len(bound.Citations))
-		for _, rec := range append([]*proof.Record{bound.Request}, bound.Citations...) {
-			data, err := encode.Marshal(rec)
-			if err != nil {
-				return "", fmt.Errorf("proof question record: %w", err)
-			}
-			parts = append(parts, data)
-		}
+	bound, err := judgmentParts(append([]proof.Judgment{j}, replay.judgments...))
+	if err != nil {
+		return "", err
 	}
+	parts = append(parts, bound...)
 	if q.history != nil {
-		data, err := encode.Marshal(q.history)
+		data, err := proto.MarshalOptions{Deterministic: true}.Marshal(q.history)
 		if err != nil {
 			return "", fmt.Errorf("selection question history: %w", err)
 		}
 		parts = append(parts, data)
 	}
 	return questionDigest(parts...)
+}
+
+// judgmentParts are the complete requests, stages and citations a question is about.
+func judgmentParts(judgments []proof.Judgment) ([]any, error) {
+	encode := proto.MarshalOptions{Deterministic: true}
+	var parts []any
+	for _, bound := range judgments {
+		parts = append(parts,
+			bound.Stage.Stage, bound.Stage.Gate, bound.Stage.Key(), bound.Exclusion, bound.NoReplacement,
+			bound.CommandExit, len(bound.Citations))
+		for _, rec := range append([]*proof.Record{bound.Request}, bound.Citations...) {
+			data, err := encode.Marshal(rec)
+			if err != nil {
+				return nil, fmt.Errorf("proof question record: %w", err)
+			}
+			parts = append(parts, data)
+		}
+	}
+	return parts, nil
 }
 
 // Read the decision inputs directly. Only a new verifier needs an index

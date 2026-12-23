@@ -89,6 +89,9 @@ type ReleasePriorReview struct {
 	Step     string           `json:"step"`
 	Revision string           `json:"revision"`
 	Findings []ReleaseFinding `json:"findings"`
+	// Pending marks the Change's newest release review while no return of its candidate is recorded, so its request for
+	// the Engineer can still be acted on (see returnedReview).
+	Pending bool `json:"-"`
 }
 
 // PriorReleaseReview reads what the completed release review step left unresolved, and reports whether it left anything.
@@ -199,46 +202,32 @@ func (m ProofModel) ReviewRelease(
 	if err := m.bindRelease(brief, claims); err != nil {
 		return nil, err
 	}
+	names := m.releaseNames(ctx, brief, claims)
+	if returned, err := m.returnedReview(ctx, names, brief, claims); err != nil || returned != nil {
+		return returned, err
+	}
 	prior := indexFindings(&brief)
-	stepID, err := newSessionID()
+	schema, err := releaseSchema(brief.Duties, len(brief.Comparisons) > 0, len(prior) > 0, brief.Commissioned)
 	if err != nil {
-		return nil, fmt.Errorf("allocate release review: %w", err)
-	}
-	access := m.Access
-	access.PromptSession = stepID
-	change := claims[0].Judgment.Request.GetScope().GetChange()
-	role, err := proof.BuildContext(ctx, m.Reader, access, "release reviewer",
-		&v1.ProofsGetRequest{Version: proof.Version, Root: &v1.ProofsGetRequest_Change{Change: change}})
-	if err != nil {
-		return nil, fmt.Errorf("release review context: %w", err)
-	}
-	start := m.Start
-	// The Director authorizes this request in bindRelease. Only the engine awaits its result.
-	start.Caller = store.EpicCaller{}
-	start.ReadOnly = true
-	start.Unjudged = true
-	start.ID = stepID
-	if start.Prompt, err = releasePrompt(role, brief, claims); err != nil {
 		return nil, err
 	}
-	if start.Schema, err = releaseSchema(
-		brief.Duties,
-		len(brief.Comparisons) > 0,
-		len(prior) > 0,
-		brief.Commissioned,
-	); err != nil {
-		return nil, err
-	}
-	id, err := m.Steps.Start(ctx, start)
+	id, err := m.startRelease(ctx, names, brief, claims, schema)
 	if err != nil {
-		return nil, fmt.Errorf("start release review: %w", err)
+		return nil, err
 	}
 	result, err := m.awaitResult(ctx, id)
 	if err != nil {
 		return nil, err
 	}
+	return releaseVerdicts(id, result, brief, prior, claims)
+}
+
+// releaseVerdicts binds the result of review step id to the brief and claims it was asked about.
+func releaseVerdicts(
+	id, result string, brief ReleaseBrief, prior []priorFinding, claims []ReleaseClaim,
+) ([]ReleaseVerdict, error) {
 	var answer releaseAnswer
-	if err = json.Unmarshal([]byte(result), &answer); err != nil {
+	if err := json.Unmarshal([]byte(result), &answer); err != nil {
 		return nil, fmt.Errorf("release review step %s returned no review: %w: %w", id, err, proof.ErrInvalid)
 	}
 	if !answer.validRoute(brief) {
@@ -359,11 +348,41 @@ func (brief ReleaseBrief) validateDuties() error {
 	return nil
 }
 
-func releasePrompt(role *proof.RoleContext, brief ReleaseBrief, claims []ReleaseClaim) (string, error) {
+// releasePrompt gives review step id its instructions, brief and claims, with proof reads pinned to that step.
+func (m ProofModel) releasePrompt(
+	ctx context.Context, id string, brief ReleaseBrief, claims []ReleaseClaim,
+) (string, error) {
+	access := m.Access
+	access.PromptSession = id
+	role, err := proof.BuildContext(ctx, m.Reader, access, "release reviewer",
+		&v1.ProofsGetRequest{Version: proof.Version, Root: &v1.ProofsGetRequest_Change{Change: brief.Change}})
+	if err != nil {
+		return "", fmt.Errorf("release review context: %w", err)
+	}
 	data, err := json.Marshal(brief)
 	if err != nil {
 		return "", fmt.Errorf("release brief: %w", err)
 	}
+	var b strings.Builder
+	b.WriteString(releaseInstructions(brief))
+	fmt.Fprintf(
+		&b,
+		"%s An omitted source scope matches the receiver scope.\n%s\n",
+		proofJudgeReads(role.Query.GetChange()),
+		judgePin(role),
+	)
+	fmt.Fprintf(&b, "Release %s\n", data)
+	for i, c := range claims {
+		b.WriteString(proofJudgeFacts(c.Judgment))
+		fmt.Fprintf(&b, "Claim %d expectation %q\nRequest %s\nCitations %q\n", i+1, c.Expectation.Id,
+			judgeRequest(c.Judgment.Request), citationIDs(c.Judgment))
+	}
+	b.WriteString(releaseEnding)
+	return b.String(), nil
+}
+
+// releaseInstructions is what the prompt asks before it gives any evidence.
+func releaseInstructions(brief ReleaseBrief) string {
 	var b strings.Builder
 	fmt.Fprintf(
 		&b,
@@ -395,20 +414,7 @@ func releasePrompt(role *proof.RoleContext, brief ReleaseBrief, claims []Release
 	if len(brief.Comparisons) > 0 {
 		b.WriteString(releaseComparisonInstruction + "\n")
 	}
-	fmt.Fprintf(
-		&b,
-		"%s An omitted source scope matches the receiver scope.\n%s\n",
-		proofJudgeReads(role.Query.GetChange()),
-		judgePin(role),
-	)
-	fmt.Fprintf(&b, "Release %s\n", data)
-	for i, c := range claims {
-		b.WriteString(proofJudgeFacts(c.Judgment))
-		fmt.Fprintf(&b, "Claim %d expectation %q\nRequest %s\nCitations %q\n", i+1, c.Expectation.Id,
-			judgeRequest(c.Judgment.Request), citationIDs(c.Judgment))
-	}
-	b.WriteString("Evidence null")
-	return b.String(), nil
+	return b.String()
 }
 
 func assessmentRowsSchema() map[string]any {
