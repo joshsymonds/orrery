@@ -9,8 +9,8 @@ import (
 	"time"
 )
 
-// restartBound is the most time from the store-open line to the first accepted connection on sessions.sock. It is the
-// contract's bound (DL11) and is never tightened. It is a performance requirement of the machine the measure runs on,
+// restartBound is the most time from the store-open line to the first accepted connection on sessions.sock. It is
+// never tightened. It is a performance requirement of the machine the measure runs on,
 // so only this measure, run on demand with `just measure-restart-cost`, checks it; the suite never times a restart.
 const restartBound = 5 * time.Second
 

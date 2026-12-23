@@ -47,7 +47,7 @@ func (f *storeFixture) waitForPaneID(t *testing.T) {
 }
 
 // waitForSummaryRow polls the store row for pane until it holds summary and label, and returns the row it matched. It
-// sets no deadline of its own: the summarizer's sync, or a later tidy when the contract lets that sync be dropped,
+// sets no deadline of its own: the summarizer's sync, or a later tidy when that sync is dropped,
 // writes the row after real store writes whose time load decides, and the test binary's timeout ends a wait that never
 // ends. That the summarizer calls for the sync once it has written the options is
 // TestSummarizerCallsOnWriteOnceTheOptionsAreWritten (internal/summary).

@@ -23,15 +23,15 @@ import (
 
 // Every process a test starts must die with the test binary, however it dies. A test binary that go test's timeout
 // kills, or that anything SIGKILLs, runs no cleanup, so the orreryd, holders and fake claudes its tests started would
-// live on and hold what they held, such as a gate box's lock. Two mechanisms end them. Each binary a test starts runs
+// live on and hold what they held, such as a lock. Two mechanisms end them. Each binary a test starts runs
 // under childproc's Pdeathsig, so the kernel kills it with the test binary. The holders and their children are started
 // by orreryd and outlive it by design, so the reaper ends them: a process the test binary starts before any test, which
 // waits for its stdin to close, as it does when the test binary dies, and then kills every process that carries the
 // run's mark.
 
 // runMarkEnv names the variable that marks every process of one test binary's run. TestMain sets it in the test
-// binary's environment, which every fixture's environment starts from, and orreryd passes it on to its holders, their
-// children and its gates. Its name does not start with ORRERY_, so isolateFromHost and scrubbedEnv keep it.
+// binary's environment, which every fixture's environment starts from, and orreryd passes it on to its holders and their
+// children. Its name does not start with ORRERY_, so isolateFromHost and scrubbedEnv keep it.
 const runMarkEnv = "INTEGRATION_RUN_MARK"
 
 // reaperEnv names the variable that makes the test binary run as the reaper of the run whose mark it holds.

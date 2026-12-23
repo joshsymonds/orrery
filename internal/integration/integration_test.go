@@ -73,14 +73,14 @@ const (
 	// once and not after route.JudgeDelay of real time. route's own tests check that wait on fake timers.
 	judgeDelay = "0s"
 	// judgeTimeout is the --judge-timeout test seam the push daemons run with: a bound no judge of a passing run reaches, so
-	// a judge that a loaded machine runs slowly is not cut off as late, as the 15-second default cut one off on the gate
-	// box. Their tests stop orreryd only once its judges have answered. The other daemons keep the default, since a test
+	// a judge that a loaded machine runs slowly is not cut off as late, as the 15-second default would.
+	// Their tests stop orreryd only once its judges have answered. The other daemons keep the default, since a test
 	// that stops orreryd with a judge still in flight waits on it at shutdown. route's own tests check the default bound
 	// on fake timers.
 	judgeTimeout = "1h"
 	// controlTimeout is the --control-timeout test seam every serve a test starts runs with: a bound no forward of a
 	// passing run reaches, so a command that orreryd carries out slowly on a loaded machine, as a session start that
-	// spawns a holder and a claude is, is not cut off as late, as the 10-second default cut one off on the gate box.
+	// spawns a holder and a claude is, is not cut off as late, as the 10-second default would.
 	// server's own tests check the default bound and the answer of a forward that outlives it.
 	controlTimeout = "1h"
 	// openTreeErrorLog starts the line an attached orrery open writes when its tree's popup command fails.
@@ -368,7 +368,7 @@ func startNodeBeside(t *testing.T, daemon *orreryProcess, socket string, env, ar
 // nodeRoots returns the --root flags that give the node the directory the test's repositories and worktrees lie in: the
 // parent of the environment's HOME, which the fixtures make a directory of the test's own (engineFixture's HOME is a
 // directory directly under the fixture root that holds the repositories). A production controller's node is given the
-// roots of its repositories (nix/home-manager.nix node.roots), and the node admits git, files and gates only under its
+// roots of its repositories (nix/home-manager.nix node.roots), and the node admits git and files only under its
 // roots, so a test's controller work is refused without one. Nothing is given when HOME is unset or relative.
 func nodeRoots(env []string) []string {
 	home := envLookup(env)("HOME")
@@ -447,7 +447,7 @@ func startProcess(
 ) *orreryProcess {
 	t.Helper()
 	if name == "orreryd" {
-		// Every orreryd a test starts names testHost as its host, so no desk line, notice or pool carries the
+		// Every orreryd a test starts names testHost as its host, so no desk line or notice carries the
 		// machine's own name.
 		args = append([]string{"--host", testHost}, args...)
 	}
@@ -532,7 +532,7 @@ func processLog(t *testing.T, name string) *os.File {
 }
 
 // terminate stops p when it is still running at its test's cleanup, as the test would have: SIGTERM, then the wait for
-// its exit. On SIGTERM an orreryd stops its sessions and ends its summary, judge and grant runs before it exits, so
+// its exit. On SIGTERM an orreryd stops its sessions and ends its summary and judge runs before it exits, so
 // none of them writes into the test's directories once terminate returns. SIGKILL would skip that, and a run still
 // writing then races the removal of the test's temporary directory. When p has not exited cleanupGrace after SIGTERM,
 // it gets SIGKILL.

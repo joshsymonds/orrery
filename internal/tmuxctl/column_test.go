@@ -9,7 +9,7 @@ import (
 
 // TestPaneWakeColumnRoundTripsEachServerKind checks that Column and ServerOfColumn invert each other for a named
 // server, a socket server and the default server, and that each column has the form the store records. The socket
-// case is the "-S <socket>" form that enginehost.epicCallerOf stores for a pane caller.
+// case is the "-S <socket>" form the store records for a pane caller.
 func TestPaneWakeColumnRoundTripsEachServerKind(t *testing.T) {
 	cases := []struct {
 		name   string

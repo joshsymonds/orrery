@@ -34,7 +34,7 @@ test("DesktopHost browser handoff allows only credential-free web links", () => 
 test("DesktopHost rejected navigation", () => {
   const site = serviceOrigin(profile.service);
   assert.equal(serviceOrigin("http://127.0.0.1:3000/"), "http://127.0.0.1:3000");
-  assert.ok(allowedResource(site, site + "/#field", "mainFrame"));
+  assert.ok(allowedResource(site, site + "/#inbox", "mainFrame"));
   assert.ok(allowedResource(site, site + "/main.js", "script"));
   assert.equal(allowedResource(site, site, "subFrame"), false);
   assert.ok(allowedResource(site, site + "/math.html#inline", "subFrame"));

@@ -10,25 +10,21 @@ import (
 	"syscall"
 	"testing"
 
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/tmuxctl"
 	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
-// The marks that tell the one-shot runs the test holds apart, by the argv each carries: a step judge's schema names
-// verdict, a done judge's names needed, and a summary run passes --max-turns 1, which no other run passes. Haiku's
-// runs, a session's title and headline among them, pass --system-prompt too, with --max-turns 3 and a schema of their
-// own, so they are not held.
+// The marks that tell the one-shot runs the test holds apart, by the argv each carries: a done judge's schema names
+// needed, and a summary run passes --max-turns 1, which no other run passes. Haiku's runs, a session's title and
+// headline among them, pass --system-prompt too, with --max-turns 3 and a schema of their own, so they are not held.
 const (
-	stepJudgeMark = `"verdict"`
 	doneJudgeMark = `"needed"`
 	summaryMark   = "--max-turns 1"
 )
 
-// printHeldScript is a claude whose step judge, done judge and summary runs, one-shot runs that save no session,
-// append a line with their pid and argv, its newlines made spaces, to print.pids beside it and then become a sleep that
+// printHeldScript is a claude whose done judge and summary runs, one-shot runs that save no session, append
+// a line with their pid and argv, its newlines made spaces, to print.pids beside it and then become a sleep that
 // only a signal ends, as a slow real run is when systemd stops orreryd. Every other run, a session's, a session
 // title's or headline's, and the step's purpose run among them, is the engine's fake claude, which the script's one
 // argument names: haiku's runs hold --system-prompt too, so matching that flag would hold them all.
@@ -37,7 +33,7 @@ D=$(dirname "$0")
 case " $* " in
 *" --no-session-persistence "*)
 	case " $* " in
-	*'"verdict"'*|*'"needed"'*|*" --max-turns 1 "*)
+	*'"needed"'*|*" --max-turns 1 "*)
 		printf '%%s\n' "$$ $(printf '%%s' "$*" | tr '\n' ' ')" >> "$D/print.pids"
 		cat > /dev/null
 		exec sleep 1000
@@ -48,13 +44,12 @@ esac
 exec %s "$@"
 `
 
-// TestOrrerydStopEndsWithJudgesAndSummaryInFlight stops orreryd as systemd does, with a step's judge run, a pane's
-// summary run and that pane's done judge all in flight: SIGTERM to orreryd and to every process of its unit, which
-// takes the runs, while the step's session runs on under its holder's scope. The forced order: the step's turn returns
-// done, so its loop calls the judge, which holds; a prompt starts the pane's summary run, which holds; the pane's
-// Stop routes a done notice whose judge holds; only then does the stop come. orreryd must exit 0, having logged every
-// shutdown phase it started done.
-func TestOrrerydStopEndsWithJudgesAndSummaryInFlight(t *testing.T) {
+// TestOrrerydStopEndsWithJudgeAndSummaryInFlight stops orreryd as systemd does, with a pane's summary run and that
+// pane's done judge in flight: SIGTERM to orreryd and to every process of its unit, which takes the runs, while a step's
+// session runs its turn on under its holder's scope. The forced order: the step's turn holds; a prompt starts the pane's
+// summary run, which holds; the pane's Stop routes a done notice whose judge holds; only then does the stop come. orreryd
+// must exit 0, having logged every shutdown phase it started done.
+func TestOrrerydStopEndsWithJudgeAndSummaryInFlight(t *testing.T) {
 	t.Parallel()
 	r := newStepReadoptRig(t)
 	claude := filepath.Join(r.f.root, "claude-held")
@@ -62,19 +57,11 @@ func TestOrrerydStopEndsWithJudgesAndSummaryInFlight(t *testing.T) {
 	r.f.fakeClaude = claude
 	pids := filepath.Join(r.f.root, "print.pids")
 	daemon := r.f.startOrreryd(t, true, "--holder-scope", r.scope, "--judge-delay", judgeDelay)
-	t.Cleanup(func() { clearHolders(t, r.stateDir) })
 
-	resp, err := r.steps().StartStep(t.Context(), r.startRequest(t, &v1.StartStepRequest{
-		Agent: stepReadoptAgent, Prompt: stepReadoptPrompt, Schema: stepReadoptSchema, Workspace: r.worktree,
-		OwnedPaths: []string{stepReadoptOwned},
-	}))
-	if err != nil {
-		t.Fatalf("start step: %v", err)
-	}
-	id := resp.Msg.GetId()
-	stepReadoptTouch(t, r.turnRelease)
-	waittest.Until(t, daemon.done, "the step's judge run", func() bool {
-		return r.step(t, id).GetStage() == store.StepStageJudge && heldRun(t, pids, stepJudgeMark)
+	id := r.startStep(t, stepReadoptPrompt)
+	t.Cleanup(func() { clearHolder(t, filepath.Join(r.stateDir, "holders", id)) })
+	waittest.Until(t, daemon.done, "the step's turn", func() bool {
+		return fileContains(t, filepath.Join(r.worktree, "fakeclaude.stdin"), stepReadoptPrompt)
 	})
 
 	client, err := tmuxctl.New(tmuxctl.Server{Name: r.f.server})
@@ -109,8 +96,7 @@ func TestOrrerydStopEndsWithJudgesAndSummaryInFlight(t *testing.T) {
 	if err = daemon.cmd.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatalf("SIGTERM orreryd: %v", err)
 	}
-	// systemd signals every process of the unit that still runs; a one-shot run, such as a step watch's, may have
-	// ended on its own by now.
+	// systemd signals every process of the unit that still runs; a one-shot run may have ended on its own by now.
 	for _, run := range heldRuns(t, pids) {
 		if err = syscall.Kill(run, syscall.SIGTERM); err != nil && !errors.Is(err, syscall.ESRCH) {
 			t.Fatalf("SIGTERM run %d: %v", run, err)
@@ -152,8 +138,7 @@ func heldRuns(t *testing.T, path string) []int {
 	return runs
 }
 
-// heldRun reports whether print.pids at path records a held run whose argv holds mark: stepJudgeMark, doneJudgeMark
-// or summaryMark.
+// heldRun reports whether print.pids at path records a held run whose argv holds mark: doneJudgeMark or summaryMark.
 func heldRun(t *testing.T, path, mark string) bool {
 	t.Helper()
 	for _, line := range heldLines(t, path) {

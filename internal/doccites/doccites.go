@@ -23,11 +23,11 @@ import (
 var cite = regexp.MustCompile("`((?:cmd|internal)/[a-z0-9_/]+|[a-z][a-z0-9]*)" +
 	"\\.([A-Za-z_][A-Za-z0-9_]*)(?:\\.([A-Za-z_][A-Za-z0-9_]*))?`")
 
-// history matches the heading of a doc's history, such as contract.md's `## 13. Freeze`, whose paragraphs name what a
+// history matches the heading of a doc's history, such as a spec's `## 13. Freeze`, whose paragraphs name what a
 // change removed or renamed on purpose, so its cites are history and are not checked.
 var history = regexp.MustCompile(`^#{1,3} (?:\d+\. )?Freeze$`)
 
-// fileExtensions are the names after a dot that end a file's name, so `store.go` or `pools.toml` names a file, not a
+// fileExtensions are the names after a dot that end a file's name, so `store.go` or `hosts.toml` names a file, not a
 // symbol of a package.
 func fileExtensions() []string {
 	return []string{
@@ -236,7 +236,7 @@ func (p *Package) resolves(name, member string) bool {
 }
 
 // isMethod reports whether name is a member of some type of p, as a cite that names a method without its receiver,
-// such as `store.ParkEpic` for the Store's, reads it.
+// such as `store.AppendEvents` for the Store's, reads it.
 func (p *Package) isMethod(name string) bool {
 	for _, members := range p.Members {
 		if members[name] {

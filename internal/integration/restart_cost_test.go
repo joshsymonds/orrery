@@ -148,7 +148,7 @@ func requireRestartSettled(t *testing.T, f *engineFixture) {
 
 // TestRestartServesSessionsOverALargeStore proves that an orreryd with --sessions restarting on a store of
 // restartRowCount engine rows serves sessions.sock, and that a working row the restart settles reads interrupted. How
-// soon it serves is the contract's restart bound (DL11), which TestMeasureRestartCost measures on demand.
+// soon it serves is the restart bound, which TestMeasureRestartCost measures on demand.
 func TestRestartServesSessionsOverALargeStore(t *testing.T) {
 	t.Parallel()
 	f := newEngineFixture(t)

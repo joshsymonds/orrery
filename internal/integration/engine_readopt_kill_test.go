@@ -210,7 +210,7 @@ func promptsStoredWith(t *testing.T, history store.EngineHistory, prefix string)
 }
 
 // startUnstoredTurn sends prompt to session id with its holder paused and the store write-locked, so the lines the turn
-// writes reach the holder's spool but not the store. On a fleet host the prompt reaches the holder through a Write that is
+// writes reach the holder's spool but not the store. The prompt reaches the holder through a Write that is
 // stored as an item of the controller's inbox, so the lock is taken once the node has taken that Write: a lock taken before
 // the Write is queued would keep it out of the inbox, and the prompt would never reach the holder. The holder resumes once
 // the lock is held, and the call returns when the holder's spool holds marker. It fails unless the store holds no block

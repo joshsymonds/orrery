@@ -30,16 +30,16 @@ func TestCheckReportsCitesThatNameNoDeclaration(t *testing.T) {
 type Store struct{ inner }
 type inner struct{ Path string }
 type Host interface{ Git() }
-func (s *Store) ParkEpic() {}
+func (s *Store) SaveRow() {}
 func (inner) Close() {}
 func CapTurnText() {}
 const Limit = 1
 `,
 		"internal/store/store_test.go": "package store\n\nfunc TestStore() {}\n",
 		"cmd/orreryd/main.go":          "package main\n\nfunc startSessions() {}\n",
-		"docs/spec.md": "Cites `store.Store.ParkEpic`, `store.ParkEpic`, `store.Store.Close`, `store.Store.Path`, " +
+		"docs/spec.md": "Cites `store.Store.SaveRow`, `store.SaveRow`, `store.Store.Close`, `store.Store.Path`, " +
 			"`store.Host.Git`, `store.CapTurnText`, `store.Limit`, `store.TestStore` and `cmd/orreryd.startSessions`.\n" +
-			"Names files `store.go` and `pools.toml`, an unknown package `other.Thing`, and a span `store.X == y`.\n" +
+			"Names files `store.go` and `hosts.toml`, an unknown package `other.Thing`, and a span `store.X == y`.\n" +
 			"Broken: `store.capTurnText`, `store.Store.Gone` and `cmd/orreryd.startNodeChecks`.\n" +
 			"## 13. Freeze\n\n" +
 			"History names `store.ParkNodeMetAtBase`, which is gone.\n",
