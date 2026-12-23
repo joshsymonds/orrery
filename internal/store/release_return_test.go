@@ -88,8 +88,9 @@ func refusedCandidate(t *testing.T) *returnCase {
 	release := NodeRun{ID: "release", Node: "release", Path: "release", Kind: releaseKind, Attempt: 1}
 	returnOK(t, s.StartNodes(ctx, id, []NodeRun{release}, nil, at))
 	returnOK(t, s.StartRelease(ctx, id, at))
+	returnOK(t, s.PrepareNode(ctx, id, "release", 1, c.candidate, ""))
 	returnOK(t, s.RecordRelease(ctx, id, ReleaseRun{
-		Part: ReleasePartCandidate, Attempt: 1, Start: c.candidate, Head: c.candidate, Passed: true, At: at,
+		Part: ReleasePartCandidate, Attempt: 1, Evidence: "0 origin main", Start: c.candidate, Head: c.candidate, Passed: true, At: at,
 	}))
 	returnOK(t, s.RecordRelease(ctx, id, ReleaseRun{
 		Part: ReleasePartReview, Position: 1, Attempt: 1, Step: returnReviewer, Head: c.candidate,
@@ -99,7 +100,7 @@ func refusedCandidate(t *testing.T) *returnCase {
 	returnOK(t, err)
 	c.release = runs[slices.IndexFunc(runs, func(run NodeRun) bool { return run.Kind == releaseKind })]
 	c.engineer = NodeRun{
-		ID: "correction", Node: "build", Path: "release/A1/fix/build/T1", Kind: "build", Task: 1,
+		ID: "correction", Node: "fix", Path: "release/A1/fix", Kind: EngineerRun,
 	}
 	return c
 }
@@ -176,7 +177,7 @@ func TestReturnCandidateReopensTheAssignment(t *testing.T) {
 		t.Errorf("building = %v, %v", building, listErr)
 	}
 
-	// A replay changes nothing, and a second refusal is not the first.
+	// A replay changes nothing, and resuming is insufficient without fresh integration.
 	returned, err = c.call(t)
 	if err != nil || returned || !reflect.DeepEqual(c.flow(t), after) {
 		t.Fatalf("replay = %v, %v", returned, err)
@@ -188,7 +189,7 @@ func TestReturnCandidateReopensTheAssignment(t *testing.T) {
 	returnOK(t, c.s.EndNodes(t.Context(), graphFirstID, []NodeEnd{{Path: c.engineer.Path}}, returnAt()))
 	returnOK(t, c.s.ResumeReplannedRelease(t.Context(), graphFirstID, c.release.Path, 1, returnAt()))
 	returnOK(t, c.s.StartRelease(t.Context(), graphFirstID, returnAt()))
-	c.release.Attempt, c.engineer.Path, c.engineer.ID = 2, "release/A2/fix/build/T1", "second"
+	c.release.Attempt, c.engineer.Path, c.engineer.ID = 2, "release/A2/fix", "second"
 	resumed := c.flow(t)
 	returned, err = c.call(t)
 	if err != nil || returned || !reflect.DeepEqual(c.flow(t), resumed) {
@@ -276,7 +277,7 @@ func TestReturnCandidateDeclinesWithoutWriting(t *testing.T) {
 		"reviewer approved since": record(ReleaseRun{
 			Part: ReleasePartReview, Position: 2, Attempt: 1, Step: returnReviewer, End: judgeEndDone, Passed: true,
 		}),
-		"earlier correction":  record(ReleaseRun{Part: ReleasePartReplan, Attempt: 0, Step: replanStepName}),
+		"already returned":    record(ReleaseRun{Part: ReleasePartReplan, Attempt: 1, Step: replanStepName}),
 		"withdrawn candidate": record(ReleaseRun{Part: ReleasePartVerify, Attempt: 1, Reason: "main moved"}),
 		"replaced candidate": record(ReleaseRun{
 			Part: ReleasePartCandidate, Position: 1, Attempt: 1, Head: strings.Repeat("e", 40), Passed: true,
@@ -313,7 +314,7 @@ func TestReturnCandidateErrorsWithoutWriting(t *testing.T) {
 	t.Parallel()
 	for name, change := range map[string]func(*returnCase){
 		"no reviewer":           func(c *returnCase) { c.reviewer = "" },
-		"not a build":           func(c *returnCase) { c.engineer.Kind = "plan" },
+		"not the Engineer":      func(c *returnCase) { c.engineer.Kind = "plan" },
 		"another task":          func(c *returnCase) { c.engineer.Task = 2 },
 		"engineer id collision": func(c *returnCase) { c.engineer.ID = c.release.ID },
 	} {
@@ -352,5 +353,25 @@ func TestReturnCandidateOnce(t *testing.T) {
 	first, second := <-results, <-results
 	if first.err != nil || second.err != nil || first.returned == second.returned {
 		t.Fatalf("returns = %+v, %+v; want exactly one", first, second)
+	}
+}
+
+func TestReturnCandidateAfterEarlierCorrection(t *testing.T) {
+	t.Parallel()
+	c := refusedCandidate(t)
+	for _, run := range []ReleaseRun{
+		{Part: ReleasePartReplan, Attempt: 0, Step: replanStepName},
+		{Part: ReleasePartShipping, Attempt: 1, Evidence: `{"id":"solo","state":"selected","members":["` + graphFirstID + `"]}`},
+	} {
+		run.At = returnAt()
+		returnOK(t, c.s.RecordRelease(t.Context(), graphFirstID, run))
+	}
+	if returned, err := c.call(t); err != nil || !returned {
+		t.Fatalf("new submission must permit independent correction, got %v, %v", returned, err)
+	}
+	shipping, err := LastShipping(c.flow(t).Releases)
+	returnOK(t, err)
+	if shipping.ID != "" {
+		t.Fatal("refused candidate still selected")
 	}
 }

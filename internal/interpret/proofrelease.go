@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/failtext"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/hostexec"
@@ -142,7 +143,45 @@ func (r *Runner) releaseBarrier(
 			return false, readErr
 		}
 	}
+	if correction, ok := errors.AsType[*enginehost.CandidateCorrection](err); ok &&
+		position == 1 && mode == authorizeShipment && correction.Change == epic.ID &&
+		correction.Candidate == start && start == epic.StoredBase && epic.DirectAssignment() {
+		if returned, returnErr := r.returnCandidate(ctx, epic, act.Run, correction, at); returned || returnErr != nil {
+			return false, returnErr
+		}
+	}
 	return false, r.releaseRefusal(ctx, epic, act, position, start, at, err)
+}
+
+// A request for correction still needs the live policy, target and ownership
+// checks that precede publication. Stale findings cannot reopen work.
+func finalRefusal(verdict error) bool {
+	_, correction := errors.AsType[*enginehost.CandidateCorrection](verdict)
+	return verdict != nil && !errors.Is(verdict, errReleaseUnknown) && !correction
+}
+
+func (r *Runner) returnCandidate(ctx context.Context, epic store.ChangeRow, release store.NodeRun,
+	request *enginehost.CandidateCorrection, at time.Time,
+) (bool, error) {
+	flow, err := loadFlow(epic)
+	if err != nil {
+		return false, fmt.Errorf("load correction workflow: %w", err)
+	}
+	def, ok := replanPlan(flow.Nodes)
+	if !ok {
+		return false, nil
+	}
+	path := kinds.ReplanPrefix(release.Path, release.Attempt) + def.ID
+	engineer := store.NodeRun{
+		Path: path, ID: store.NodeRunID(epic.ID, path, release.Round, "start"),
+		Node: def.ID, Kind: store.EngineerRun, Round: release.Round,
+	}
+	returned, err := r.store.ReturnCandidate(ctx, epic.ID, release, engineer,
+		request.Candidate, request.Step, request.Error(), at)
+	if err != nil {
+		return false, fmt.Errorf("return candidate: %w", err)
+	}
+	return returned, nil
 }
 
 // A hold can interrupt review before the first launch. Check whether
@@ -361,7 +400,7 @@ func (r *Runner) proveReleaseFrom(
 		}
 	}
 	verdict := CheckReleaseProof(ctx, stages, req, policy, flow.Epic, drive)
-	if verdict != nil && !errors.Is(verdict, errReleaseUnknown) {
+	if finalRefusal(verdict) {
 		return "", verdict
 	}
 	expected, err := r.liveRelease(ctx, req, run, position, start, branch)
@@ -398,7 +437,7 @@ func CheckReleaseProof(
 	}
 	solutions := slices.Clone(plan.Solutions)
 	verdict := runReleaseStages(ctx, stages, epic, bindings, req, plan, drive)
-	if verdict != nil && !errors.Is(verdict, errReleaseUnknown) {
+	if finalRefusal(verdict) {
 		return verdict
 	}
 	// No proof work may run between this read and the final ownership check.

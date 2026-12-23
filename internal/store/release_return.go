@@ -4,16 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
-	"strconv"
 	"strings"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
-
-// buildKind is the kind of a build node, whose node runs carry the task they build.
-const buildKind = "build"
 
 // ReturnCandidate gives a directly assigned Change back to its Engineer, in one write, after reviewer refused the
 // integrated candidate for reason before anything was published. The Change moves from releasing to correcting, a replan
@@ -22,7 +18,7 @@ const buildKind = "build"
 // reviews are kept. No planner trigger, turn or tell is added. The release node run keeps its attempt until
 // ResumeReplannedRelease moves it on.
 //
-// It returns false, and writes nothing, unless this is the Change's first refusal of a candidate that is still current
+// It returns false, and writes nothing, unless this is a refusal of a candidate that is still current
 // and nothing else has a claim on what happens next (returnState.stands, returnContested). A repeat is therefore false.
 // The caller vouches for the verdict itself, which can come from the release proof and so have no release run here.
 func (s *Store) ReturnCandidate(
@@ -31,8 +27,8 @@ func (s *Store) ReturnCandidate(
 	switch {
 	case candidate == "" || strings.TrimSpace(reviewer) == "" || strings.TrimSpace(reason) == "":
 		return false, fmt.Errorf("return candidate of change %s: name the candidate, its reviewer and the reason", epic)
-	case engineer.Kind != buildKind || engineer.Task != 1 || engineer.Path == "" || engineer.ID == "":
-		return false, fmt.Errorf("return candidate of change %s: node run %q does not build its assignment",
+	case engineer.Kind != EngineerRun || engineer.Task != 0 || engineer.Path == "" || engineer.ID == "":
+		return false, fmt.Errorf("return candidate of change %s: node run %q does not own the assignment",
 			epic, engineer.Path)
 	}
 	returned := false
@@ -42,10 +38,10 @@ func (s *Store) ReturnCandidate(
 		if err != nil {
 			return err
 		}
-		if ok, standsErr := now.stands(release, engineer, candidate, reviewer); standsErr != nil || !ok {
+		if ok, standsErr := now.stands(ctx, queries, release, engineer, candidate, reviewer); standsErr != nil || !ok {
 			return standsErr
 		}
-		contested, err := returnContested(ctx, db, epic, release, now.history)
+		contested, err := returnContested(ctx, db, epic)
 		if err != nil || contested {
 			return err
 		}
@@ -106,12 +102,40 @@ func readReturn(ctx context.Context, queries *sqlcgen.Queries, epic string) (ret
 }
 
 // stands reports whether the Change, its release and its assignment are still as the refusal of candidate found them.
-func (now *returnState) stands(release, engineer NodeRun, candidate, reviewer string) (bool, error) {
+func (now *returnState) stands(ctx context.Context, q *sqlcgen.Queries, release, engineer NodeRun, candidate, reviewer string) (bool, error) {
 	if !now.unheld() || now.head.StoredBase != candidate || now.head.Candidate != "" || !now.assigned() ||
 		!releaseStands(now.nodes, release, engineer, candidate) {
 		return false, nil
 	}
-	return firstRefusal(now.history, release.Attempt, candidate, reviewer)
+	selection, err := ReleaseProofSelection(now.history, release.Attempt, release.Revision)
+	if errors.Is(err, proof.ErrStale) || err == nil && (selection.Next != 1 || selection.Candidate != candidate) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	for _, run := range now.history {
+		switch run.Part {
+		case ReleasePartStep, ReleasePartJudge, ReleasePartAfterRelease:
+			return false, nil
+		case ReleasePartReview:
+			if run.Attempt == release.Attempt && run.Step == reviewer && run.Head == candidate && run.Passed {
+				return false, nil
+			}
+		}
+	}
+	// Recording a replan retires the solo selection. Only the Shipper
+	// may withdraw a group on behalf of the other Changes.
+	shipping, err := LastShipping(now.history)
+	if err != nil || shipping.State == ShippingSelected &&
+		(len(shipping.Members) != 1 || shipping.Members[0] != now.head.ID) {
+		return false, err
+	}
+	err = (shipmentReturn{}).unpublished(ctx, q, release, now.history, selection.CandidateAttempt, 1)
+	if errors.Is(err, proof.ErrCheckRunning) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // unheld reports whether the Change is releasing with no pause or park, and has neither landed nor been tagged.
@@ -147,62 +171,13 @@ func releaseStands(nodes []NodeRun, release, engineer NodeRun, candidate string)
 		}
 		found = run.Kind == releaseKind && run.State == NodeRunning && run.ID == release.ID &&
 			run.Attempt == release.Attempt && run.Round == release.Round && run.Mark == release.Mark &&
-			(run.Revision == "" || run.Revision == candidate)
+			run.Revision == release.Revision && (run.Revision == "" || run.Revision == candidate)
 	}
 	return found
 }
 
-// firstRefusal reports whether runs select candidate and hold no earlier replan, no owner's stop of attempt, no
-// approval by reviewer newer than its refusal, no selected shipment and no trace of publication. A failed release step
-// counts as a trace, since its effect may have landed.
-func firstRefusal(runs []ReleaseRun, attempt int64, candidate, reviewer string) (bool, error) {
-	var selected, reviewed ReleaseRun
-	for _, run := range runs {
-		switch run.Part {
-		case ReleasePartReplan, ReleasePartStep, ReleasePartJudge, ReleasePartAfterRelease:
-			return false, nil
-		case ReleasePartCandidate:
-			selected = run
-		case ReleasePartReview:
-			if run.Attempt == attempt && run.Step == reviewer && run.Head == candidate {
-				reviewed = run
-			}
-		}
-	}
-	if ownerStoppedAt(runs, attempt) || reviewed.Passed || !selected.Passed || selected.Head != candidate ||
-		candidateWithdrawn(runs, selected, attempt) {
-		return false, nil
-	}
-	shipping, err := LastShipping(runs)
-	return err == nil && shipping.State != ShippingSelected, err
-}
-
-// candidateWithdrawn reports whether the target moved after selected was chosen. A selection that carries its
-// generation is compared by it, so the same head selected again stands.
-func candidateWithdrawn(runs []ReleaseRun, selected ReleaseRun, attempt int64) bool {
-	if selected.Evidence != "" {
-		generation, _, _ := strings.Cut(selected.Evidence, " ")
-		if generation != strconv.FormatInt(ReleaseGeneration(runs, selected.Attempt), 10) {
-			return true
-		}
-		if selected.Attempt == attempt {
-			return false
-		}
-	}
-	return slices.ContainsFunc(runs, func(run ReleaseRun) bool {
-		return run.Part == ReleasePartVerify && !run.Passed && run.Attempt == attempt && run.Head == selected.Head
-	})
-}
-
-// returnContested reports whether a decision or work that is still open competes with the correction, or whether the
-// first release step was started at any attempt of release without a record of how it ended in history.
-func returnContested(
-	ctx context.Context, db sqlcgen.DBTX, epic string, release NodeRun, history []ReleaseRun,
-) (bool, error) {
-	var published []string
-	for run := release; run.Attempt >= 0; run.Attempt-- {
-		published = append(published, ReleaseStepWorkID(run, history, 1))
-	}
+// returnContested checks for outstanding decisions or work under the same write.
+func returnContested(ctx context.Context, db sqlcgen.DBTX, epic string) (bool, error) {
 	var contested bool
 	err := db.QueryRowContext(ctx, `SELECT
     EXISTS (SELECT FROM epic_triggers WHERE epic=$1 AND state='pending')
@@ -215,9 +190,7 @@ func returnContested(
      WHERE t.epic=$1 AND (n.state IS NULL OR n.state<>'ended'))
  OR EXISTS (SELECT FROM steps WHERE epic=$1 AND end_value='')
  OR EXISTS (SELECT FROM epic_node_checks WHERE epic=$1 AND state='running')
- OR EXISTS (SELECT FROM evidence_runs WHERE epic=$1 AND state<>'ended')
- OR EXISTS (SELECT FROM steps WHERE id=ANY($2::text[]))
- OR EXISTS (SELECT FROM epic_node_checks WHERE id=ANY($2::text[]))`, epic, published).Scan(&contested)
+ OR EXISTS (SELECT FROM evidence_runs WHERE epic=$1 AND state<>'ended')`, epic).Scan(&contested)
 	if err != nil {
 		return false, fmt.Errorf("read what competes with a correction of change %s: %w", epic, err)
 	}
