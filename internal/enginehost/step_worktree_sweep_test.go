@@ -20,10 +20,11 @@ const sweepTestHost = "sweep-test-host"
 
 // sweepTestAddHeld is a host whose first git worktree add makes its worktree and then holds its answer until release is
 // closed. added is closed when that add has made the worktree, so a test sees a start in flight with its entry in
-// place.
+// place. path is that worktree's path, set before added closes.
 type sweepTestAddHeld struct {
 	hostexec.Host
 
+	path    string
 	added   chan struct{}
 	release chan struct{}
 	once    sync.Once
@@ -34,6 +35,7 @@ func (h *sweepTestAddHeld) Git(ctx context.Context, call hostexec.GitCall) ([]by
 	out, err := h.Host.Git(ctx, call)
 	if slices.Equal(call.Args[:min(2, len(call.Args))], []string{"worktree", "add"}) {
 		h.once.Do(func() {
+			h.path = call.Args[3] // worktree add --detach path commit
 			close(h.added)
 			<-h.release
 		})
@@ -125,10 +127,7 @@ func TestStepWorktreeSweepKeepsAnInFlightStartsEntry(t *testing.T) {
 	f := newStepStartFixtureOn(t, sweepTestHeldHosts{host: host})
 	repo := stepGitTestRepo(t)
 	revision := stepGitTestRun(t, repo, "rev-parse", "HEAD")
-	const id = "f10f10f10f10f10f10f10f10f10f10f1"
 	start := stepStartReadOnly(repo, revision)
-	start.ID = id
-	wt := filepath.Join(f.worktrees, id)
 	type started struct {
 		id  string
 		err error
@@ -143,6 +142,7 @@ func TestStepWorktreeSweepKeepsAnInFlightStartsEntry(t *testing.T) {
 	case got := <-done:
 		t.Fatalf("Start returned (%q, %v) before its add was held", got.id, got.err)
 	}
+	wt := host.path
 
 	sweep, sweepErr := f.steps.SweepWorktrees(t.Context(), sweepTestHost)
 	close(host.release)
@@ -157,8 +157,8 @@ func TestStepWorktreeSweepKeepsAnInFlightStartsEntry(t *testing.T) {
 	if stepStartGone(wt) {
 		t.Errorf("the in-flight start's worktree %s was removed", wt)
 	}
-	if got.err != nil || got.id != id {
-		t.Errorf("Start = (%q, %v), want (%q, nil)", got.id, got.err, id)
+	if got.err != nil || wt != filepath.Join(f.worktrees, got.id) {
+		t.Errorf("Start = (%q, %v) with worktree %s, want nil and its worktree under %s", got.id, got.err, wt, f.worktrees)
 	}
 }
 

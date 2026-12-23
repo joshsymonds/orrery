@@ -3,7 +3,6 @@ package enginehost
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -13,10 +12,12 @@ import (
 
 // startCleanupHost is a host on which the caller of a start goes as the start's worktree add returns, so the start is
 // refused with its worktree made. While answers is open the removal of that worktree gets no answer, and returns when
-// its ctx ends. removing receives the ctx error each removal arrives with.
+// its ctx ends. removing receives the ctx error each removal arrives with. added is the path of the worktree the start
+// added, set before any removal.
 type startCleanupHost struct {
 	hostexec.Host
 
+	added      string
 	callerGoes context.CancelFunc
 	removing   chan error
 	answers    chan struct{}
@@ -26,6 +27,7 @@ func (h *startCleanupHost) Git(ctx context.Context, call hostexec.GitCall) ([]by
 	switch {
 	case len(call.Args) < 2 || call.Args[0] != "worktree":
 	case call.Args[1] == "add":
+		h.added = call.Args[3] // worktree add --detach path commit
 		defer h.callerGoes()
 	case call.Args[1] == "remove":
 		h.removing <- ctx.Err()
@@ -66,7 +68,6 @@ func refuseCanceledStart(t *testing.T) refusedStart {
 	f := newStepStartFixtureOn(t, startCleanupHosts{host: host})
 	repo := stepGitTestRepo(t)
 	start := stepStartReadOnly(repo, "HEAD")
-	start.ID = "ab1eab1eab1eab1eab1eab1eab1eab1e"
 	ended := make(chan error, 1)
 	go func() {
 		_, err := f.steps.Start(caller, start)
@@ -80,7 +81,7 @@ func refuseCanceledStart(t *testing.T) refusedStart {
 	case err := <-ended:
 		t.Fatalf("Start returned %v before it removed its worktree", err)
 	}
-	return refusedStart{steps: f.steps, host: host, repo: repo, wt: filepath.Join(f.worktrees, start.ID), ended: ended}
+	return refusedStart{steps: f.steps, host: host, repo: repo, wt: host.added, ended: ended}
 }
 
 // TestRefusedStartRemovesItsWorktreeAfterItsCallerGoes checks that a canceled start still waits for its host to remove

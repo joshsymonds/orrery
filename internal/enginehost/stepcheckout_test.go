@@ -153,7 +153,7 @@ func TestStepCheckoutStartStoresBeforeState(t *testing.T) {
 
 // TestStepCheckoutMovedReturnIsSentBackThenEndsWhenStillMoved starts a read-only step, moves its checkout, and returns.
 // The return stores a failed checkout check whose detail names the move, and is sent back with that detail and the
-// commit to restore the checkout to, with no judge call. A next return that finds the checkout moved as it was ends the
+// commit to restore the checkout to. A next return that finds the checkout moved as it was ends the
 // step checks_failed, with a reason that says the checkout was not restored.
 func TestStepCheckoutMovedReturnIsSentBackThenEndsWhenStillMoved(t *testing.T) {
 	t.Parallel()

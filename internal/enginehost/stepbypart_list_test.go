@@ -41,6 +41,9 @@ func TestStepByPartListCaller(t *testing.T) {
 		if got := fake.recordedAsks(); len(got) != 0 {
 			t.Fatalf("ListSteps without headers reached CallerListings as %+v", got)
 		}
+		if got := fake.recordedRunningLists(); got != 0 {
+			t.Fatalf("ListSteps without headers reached RunningListings %d times, want 0", got)
+		}
 	})
 
 	t.Run("Steps.CallerListings resolves the session over a real store", func(t *testing.T) {

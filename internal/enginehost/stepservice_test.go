@@ -33,14 +33,16 @@ type fakeStepCommands struct {
 	status  []string
 	startID string
 	row     store.StepRow
-	// listings answers CallerListings, and asked holds the caller of each call.
-	listings []store.StepListing
-	asked    []store.Caller
-	holds    []string
-	nudges   []nudgeCall
-	resumes  []string
-	held     map[string]bool
-	err      error
+	// listings answers CallerListings and RunningListings. asked holds the caller of each CallerListings call, and
+	// runningLists counts the RunningListings calls.
+	listings     []store.StepListing
+	asked        []store.Caller
+	runningLists int
+	holds        []string
+	nudges       []nudgeCall
+	resumes      []string
+	held         map[string]bool
+	err          error
 }
 
 func (f *fakeStepCommands) Start(_ context.Context, start StepStart) (string, error) {
@@ -68,6 +70,13 @@ func (f *fakeStepCommands) CallerListings(_ context.Context, caller store.Caller
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.asked = append(f.asked, caller)
+	return f.listings, f.err
+}
+
+func (f *fakeStepCommands) RunningListings(context.Context) ([]store.StepListing, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.runningLists++
 	return f.listings, f.err
 }
 
@@ -120,6 +129,12 @@ func (f *fakeStepCommands) recordedAsks() []store.Caller {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.asked)
+}
+
+func (f *fakeStepCommands) recordedRunningLists() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.runningLists
 }
 
 func (f *fakeStepCommands) recordedHolds() []string {
@@ -371,6 +386,9 @@ func TestListStepsReturnsListingsInOrder(t *testing.T) {
 	if got := fake.recordedAsks(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("ListSteps reached commands as %+v, want %+v", got, want)
 	}
+	if got := fake.recordedRunningLists(); got != 0 {
+		t.Fatalf("a caller's ListSteps reached RunningListings %d times, want 0", got)
+	}
 	heldSecond := listedStep(runningStep("s2"))
 	heldSecond.Held = true
 	wantSteps := []*v1.Step{listedStep(fullStep()), heldSecond}
@@ -382,6 +400,38 @@ func TestListStepsReturnsListingsInOrder(t *testing.T) {
 		if !proto.Equal(got[i], wantSteps[i]) {
 			t.Fatalf("ListSteps step %d = %v, want %v", i, got[i], wantSteps[i])
 		}
+	}
+}
+
+// TestListStepsRunningReadsRunningListings proves a ListSteps of the running steps needs no caller headers, reaches only
+// RunningListings, never a caller's listings, and answers its running listings.
+func TestListStepsRunningReadsRunningListings(t *testing.T) {
+	t.Parallel()
+	fake := &fakeStepCommands{
+		listings: []store.StepListing{runningStepRow("s2").Listing()},
+	}
+	path, stop := startServerWithSteps(t, nil, fake)
+	client := newStepClient(t, path)
+
+	listed, err := client.ListSteps(context.Background(), connect.NewRequest(&v1.ListStepsRequest{
+		Running: true,
+	}))
+	if err != nil {
+		t.Fatalf("ListSteps: %v", err)
+	}
+	if err := stop(); err != nil {
+		t.Fatalf("Serve: %v", err)
+	}
+
+	if got := fake.recordedRunningLists(); got != 1 {
+		t.Fatalf("ListSteps reached RunningListings %d times, want 1", got)
+	}
+	if got := fake.recordedAsks(); len(got) != 0 {
+		t.Fatalf("ListSteps of the running steps reached CallerListings as %+v, want none", got)
+	}
+	steps := listed.Msg.GetSteps()
+	if len(steps) != 1 || !proto.Equal(steps[0], listedStep(runningStep("s2"))) {
+		t.Fatalf("ListSteps steps = %v, want the one running listing", steps)
 	}
 }
 
