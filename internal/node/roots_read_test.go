@@ -39,11 +39,11 @@ func startReadAboveRoots(t *testing.T) readAboveRootsFixture {
 		filepath.Join(f.home, ".claude", "settings.json"):                    "{}",
 		filepath.Join(f.mid, ".claude", "settings.local.json"):               "{}",
 		filepath.Join(f.managed, "managed-settings.json"):                    "{}",
-		filepath.Join(f.managed, ".claude", "agents", "planner.md"):          "agent",
+		filepath.Join(f.managed, ".claude", "agents", "reviewer.md"):          "agent",
 		filepath.Join(f.home, "private"):                                     "secret",
 		filepath.Join(f.mid, "private"):                                      "secret",
 		filepath.Join(filepath.Dir(f.managed), "elsewhere-managed-settings"): "secret",
-		filepath.Join(f.store, "planner.md"):                                 "agent",
+		filepath.Join(f.store, "reviewer.md"):                                 "agent",
 		filepath.Join(filepath.Dir(f.store), "private"):                      "secret",
 		filepath.Join(base, "outside"):                                       "secret",
 	} {
@@ -84,8 +84,8 @@ func TestNodeV2OpsReadsClaudeSettingsAboveRoots(t *testing.T) {
 		{Operation: fileOpStat, Path: filepath.Join(f.mid, ".claude", "agents")},
 		{Operation: fileOpEvalSymlinks, Path: filepath.Join(f.home, ".claude", "agents")},
 		{Operation: fileOpReadDir, Path: filepath.Join(f.home, ".claude", "agents")},
-		{Operation: fileOpStat, Path: filepath.Join(f.home, ".claude", "agents", "planner.md")},
-		{Operation: fileOpRead, Path: filepath.Join(f.home, ".claude", "agents", "planner.md")},
+		{Operation: fileOpStat, Path: filepath.Join(f.home, ".claude", "agents", "reviewer.md")},
+		{Operation: fileOpRead, Path: filepath.Join(f.home, ".claude", "agents", "reviewer.md")},
 	} {
 		t.Run(spec.GetOperation().String()+" "+spec.GetPath()+spec.GetRoot(), func(t *testing.T) {
 			if res := v2File(t, f.agent, spec); !res.GetOk() {
@@ -110,9 +110,9 @@ func TestNodeV2OpsRefusesAboveRootsBeyondClaudeSettings(t *testing.T) {
 		{Operation: fileOpReadRooted, Root: f.home, Name: "private"},
 		{Operation: fileOpRead, Path: filepath.Join(f.managed, "managed-settings.json")},
 		{Operation: fileOpReadDir, Path: filepath.Join(f.managed, ".claude", "agents")},
-		{Operation: fileOpReadRooted, Root: filepath.Join(f.managed, ".claude", "agents"), Name: "planner.md"},
+		{Operation: fileOpReadRooted, Root: filepath.Join(f.managed, ".claude", "agents"), Name: "reviewer.md"},
 		{Operation: fileOpRead, Path: filepath.Join(filepath.Dir(f.managed), "elsewhere-managed-settings")},
-		{Operation: fileOpRead, Path: filepath.Join(f.store, "planner.md")},
+		{Operation: fileOpRead, Path: filepath.Join(f.store, "reviewer.md")},
 		{Operation: fileOpRead, Path: filepath.Join(f.home, ".claude", "agents") + "/../private"},
 		{Operation: fileOpRead, Path: filepath.Join(f.root, "escape")},
 	} {

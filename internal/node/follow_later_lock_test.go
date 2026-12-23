@@ -12,18 +12,18 @@ import (
 // record and spool written and its lock released, and the clock moves past that wait. The next attempt finds the holder ended, so
 // the follow settles as an ended holder's, with its exit record, and no wall-clock wait is made.
 func TestFollowSettlesHolderEndedMidRetry(t *testing.T) {
-			local, stateDir := nodeLocal(t)
-			agent, clock := awaitAgent(t, local, stateDir)
-			h := newAwaitHolder(t, stateDir, strconv.Itoa(holder.WireVersion))
-			pushes := &followPushes{}
-			run := startFollow(t, agent, followWork(awaitSession, awaitFrom), pushes)
-			run.awaitTimers(t, clock, awaitAttemptTimers)
-			h.writeSpool(t)
-			h.writeExit(t)
-			clock.Advance(holder.AttachTimeout)
-			if err := h.release(); err != nil {
-				t.Fatalf("end the holder's lock: %v", err)
-			}
-			checkStreamed(t, run.await(), pushes, true)
-			h.check(t)
+	local, stateDir := nodeLocal(t)
+	agent, clock := awaitAgent(t, local, stateDir)
+	h := newAwaitHolder(t, stateDir, strconv.Itoa(holder.WireVersion))
+	pushes := &followPushes{}
+	run := startFollow(t, agent, followWork(awaitSession, awaitFrom), pushes)
+	run.awaitTimers(t, clock, awaitAttemptTimers)
+	h.writeSpool(t)
+	h.writeExit(t)
+	clock.Advance(holder.AttachTimeout)
+	if err := h.release(); err != nil {
+		t.Fatalf("end the holder's lock: %v", err)
+	}
+	checkStreamed(t, run.await(), pushes, true)
+	h.check(t)
 }

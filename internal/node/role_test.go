@@ -101,7 +101,7 @@ func launchArgs(t *testing.T, agent *Agent, local *holderhost.Local, id string, 
 func TestRoleLaunchSpecFlagsReachArgv(t *testing.T) {
 	t.Parallel()
 	agent, local := roleAgent(t)
-	args := launchArgs(t, agent, local, "director", &fleetv1.LaunchSpec{
+	args := launchArgs(t, agent, local, "reviewer", &fleetv1.LaunchSpec{
 		Model:              "chatgpt/astra",
 		Effort:             "high",
 		AppendSystemPrompt: "Review the change; say what you checked.",

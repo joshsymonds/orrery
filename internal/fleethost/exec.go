@@ -13,8 +13,8 @@ import (
 	"github.com/joshsymonds/orrery/internal/hostexec"
 )
 
-// Exec is the git and file-system operations of one remote host. It has the methods of hostexec.Host, which it
-// runs through the host's inbox.
+// Exec is the git and file-system operations of one remote host. It has the methods of hostexec.Host, which it runs
+// through the host's inbox.
 type Exec struct {
 	host *Host
 }

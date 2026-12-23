@@ -201,8 +201,9 @@ const HeaderHost = "Orrery-Host"
 // controller reports it in each HostRecord. fleetctl.ProtocolVersion is this value. It changes with a fleet
 // proto change that breaks the wire or with the Work id form, and an additive fleet proto change keeps it; fleetctl's
 // wire_test.go pins the fingerprint of each version's wire. Version 6 requires hosts to apply the resolved
-// role's tool restrictions and effort. A v5 host would silently ignore them and look up an agent on disk.
-const FleetProtocolVersion uint32 = 6
+// role's tool restrictions and effort. A v5 host would silently ignore them and look up an agent on disk. Version 7
+// carries the work of sessions, steps, archives, folders and panes alone, and drops the messages of every other kind.
+const FleetProtocolVersion uint32 = 7
 
 // HeaderSecret carries the fleet secret that a host's forwarder sets on each session-service call it relays to the
 // controller. The relay admits a call only when the secret it carries matches the relay's own.
