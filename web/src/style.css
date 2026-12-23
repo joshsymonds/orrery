@@ -634,6 +634,9 @@ button.link.notices-more { justify-self: end; padding: 0 var(--o-space-12); colo
 }
 .reader [data-shape="block"].you { --rail: var(--o-role-you); --tint: var(--o-role-you-fill); --ground: var(--o-surface-raised); }
 .reader [data-shape="block"].engine { --rail: var(--o-role-engine); --tint: var(--o-role-engine-fill); }
+.reader [data-shape="block"].ok { --rail: var(--o-role-ok); --tint: var(--o-role-ok-fill); }
+.reader [data-shape="block"].bad { --rail: var(--o-role-bad); --tint: var(--o-role-bad-fill); }
+.reader [data-shape="block"].quiet { --rail: var(--o-ink-3); }
 /* A block that is still being sent has a dashed rail: it has not happened yet. */
 .reader [data-shape="block"].pending { border-left-style: dashed; }
 .reader [data-shape="block"] > :last-child { margin-bottom: 0; }
@@ -915,6 +918,18 @@ iframe.math-inline { border: 0; vertical-align: middle; max-width: 100%; }
 @media (prefers-reduced-motion: no-preference) {
   .reader .run .call.running .running-mark { animation: pulse var(--o-loop-pulse) ease-in-out infinite; }
 }
+/* A step's end: its Block, the brief under it and its return in a fold. Its chip is the neutral chip in its
+   tone: ok for a done or returned end, quiet for a stopped one, bad (the base .chip.bad) for the rest. */
+.reader .chip.ok { color: var(--o-role-ok); background: var(--o-role-ok-fill); }
+.reader .chip.quiet { color: var(--o-ink-3); }
+.reader .step-card { min-width: 0; }
+.reader .step-card .step-summary { margin: 0; color: var(--o-ink-1); overflow-wrap: anywhere; white-space: pre-wrap; }
+.reader .step-card .step-return { min-width: 0; }
+.reader .step-card .step-return > summary { color: var(--o-ink-3); cursor: pointer; }
+.reader .step-card .step-return > pre {
+  margin: var(--o-space-4) 0 0; padding: var(--o-space-8); border-radius: var(--o-radius-2); background: var(--o-surface-well); color: var(--o-ink-2);
+  font: var(--o-type-small); white-space: pre-wrap; overflow-wrap: anywhere;
+}
 /* An Ask draws its own chips, inside the reader too. */
 .ask .chip { display: inline-flex; align-items: center; gap: var(--o-space-4); flex: none; padding: 0 var(--o-space-8); border-radius: var(--o-radius-1); background: var(--o-surface-raised); color: var(--o-ink-2); font: var(--o-type-small); white-space: nowrap; }
 .ask .chip.attention { background: var(--o-role-attention-fill); color: var(--o-role-attention); }
@@ -988,6 +1003,8 @@ iframe.math-inline { border: 0; vertical-align: middle; max-width: 100%; }
 /* The icon: stroked in the current colour unless a part is filled. */
 .icon { width: var(--o-size-icon); height: var(--o-size-icon); fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 
+/* The waits line: how many of the session's events wait on the owner. */
+.dock-waits { display: flex; align-items: center; gap: var(--o-space-8); padding: var(--o-space-4) var(--o-space-12); border-top: var(--o-size-hairline) solid var(--o-line-soft); color: var(--o-role-engine); font: var(--o-type-small); }
 /* The trays: rows that have not happened yet. Each row's rail is dashed, in the tone of who it belongs to. */
 .tray { display: grid; padding: var(--o-space-4) 0; }
 .tray-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--o-space-8); padding: var(--o-space-2) var(--o-space-12); font: var(--o-type-small); color: var(--o-ink-3); }
@@ -1407,6 +1424,7 @@ button.act:active, .back:active, .crumb:active { transform: scale(.97); backgrou
 
 /* A chip: a tag on the raised ground. */
 .chip { display: inline-flex; align-items: center; gap: var(--o-space-4); flex: none; padding: 0 var(--o-space-8); border-radius: var(--o-radius-1); background: var(--o-surface-raised); color: var(--o-ink-2); font: var(--o-type-small); white-space: nowrap; }
+.chip.bad { background: var(--o-role-bad-fill); color: var(--o-role-bad); }
 
 /* An error under a control shows whole, not cut to a line. */
 .inote.error { margin: 0; padding: 0; border-radius: 0; background: none; color: var(--o-role-bad); overflow: visible; text-overflow: clip; white-space: normal; }

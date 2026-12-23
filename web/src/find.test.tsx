@@ -95,6 +95,19 @@ test("Find: a prompt a cron job sent is searched as its CRON block draws it, lik
   ]);
 });
 
+test("Find: a step end's brief lines are searched, and its More line and its agent are not", () => {
+  const items = [
+    item({
+      kind: "prompt",
+      sender: "event",
+      text: '<orrery-event kind="step_end" id="step:s1" agent="builder" end="done" status="passed">\nShip the export.\nMore: step_result id s1\n</orrery-event>',
+    }),
+  ];
+  assert.deepEqual(findMatches(items, "export"), [{ item: 0, start: 9 }]);
+  assert.deepEqual(findMatches(items, "step_result"), []);
+  assert.deepEqual(findMatches(items, "builder"), []);
+});
+
 test("Find: an agent-finished item's name and description are searched, and its end word is not", () => {
   const items = [item({ kind: "agent_finished", tool: "reviewer", text: "check the diff", notice: "done" })];
   assert.deepEqual(findMatches(items, "reviewer"), [{ item: 0, start: 0 }]);

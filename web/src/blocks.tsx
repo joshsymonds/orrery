@@ -4,21 +4,24 @@ import { Icon, type IconName } from "./glyphs";
 import { Markdown } from "./markdown";
 import { clock } from "./reader";
 
-// Tone is the tone a block draws in, its rail's and its label's: the owner's words or the engine's.
-type Tone = "you" | "engine";
+// Tone is the tone a block draws in, its rail's and its label's: the owner's words, the engine's, or a step's end that
+// passed, failed or was stopped.
+type Tone = "you" | "engine" | "ok" | "bad" | "quiet";
 
 // BlockKind is the kind a block's root carries as a class, so the stylesheet tells the blocks apart.
-type BlockKind = "you" | "event";
+type BlockKind = "you" | "event" | "stepend";
 
-// BlockProps is what a Block draws: its tone, kind, icon and label; then the words after the label and the time, each when
-// given; then the children as the body. A pending block is one still being sent.
+// BlockProps is what a Block draws: its tone, kind, icon and label; then who spoke, the words after the label, the time and
+// the end, each when given; then the children as the body. A pending block is one still being sent.
 interface BlockProps {
   tone: Tone;
   kind: BlockKind;
   icon: IconName;
   label: string;
+  who?: string;
   words?: string;
   time?: string;
+  end?: ComponentChildren;
   pending?: boolean;
   children?: ComponentChildren;
 }
@@ -30,8 +33,10 @@ export function Block({
   kind,
   icon,
   label,
+  who,
   words,
   time,
+  end,
   pending = false,
   children,
 }: BlockProps): JSX.Element {
@@ -40,8 +45,10 @@ export function Block({
       <div class="head">
         <Icon name={icon} />
         <span class="label">{label}</span>
+        {who ? <b class="who">{who}</b> : null}
         {words ? <span class="words">{words}</span> : null}
         {time ? <span class="at">{time}</span> : null}
+        {end !== undefined ? <span class="end">{end}</span> : null}
       </div>
       {children}
     </div>

@@ -16,12 +16,14 @@ import {
   stateLine,
   trayLabel,
   trayWhy,
+  waitsLine,
 } from "./dockwords";
 import { useFlash } from "./flash";
 import { type MessageReceipt, ReceiptState } from "./gen/orrery/v1/inbox_pb";
 import type {
   ConversationItem,
   HostEntry,
+  PendingEvent,
   QueuedMessage,
   WaitingMessage,
 } from "./gen/orrery/v1/orrery_pb";
@@ -35,6 +37,10 @@ import { ReplyText } from "./text";
 
 // deskQuery holds at a desk width. Narrower than it, the dock says its short queue prompt.
 const deskQuery = "(min-width: 760px)";
+
+// noEvents is what a dock holds when it is given no pending events. One array serves every render, so the waits line
+// stays cleared after a send until the page passes a new list.
+const noEvents: PendingEvent[] = [];
 
 // A message this dock sent while its conversation was working. It stays in the tray until the conversation's items hold
 // its prompt, it leaves the session queue after it was in it (wasQueued), the turn ends or its send fails.
@@ -65,8 +71,16 @@ function settleLocal(entries: LocalQueued[], items: ConversationItem[], queue: Q
 // Claude had already taken the message in, failed when the call was refused.
 type WithdrawOutcome = "took" | "failed";
 
-// lineIcons are the drawings of the icons the dock's lines lead with: the warning of an error note.
+// pendingKey names a set of pending events by each one's id and wait, so the same events carried by a later state read
+// as unchanged.
+function pendingKey(pending: readonly PendingEvent[]): string {
+  return pending.map((event) => `${event.id}:${event.waits}`).join("|");
+}
+
+// lineIcons are the drawings of the icons the dock's lines lead with: the bell of the waits line and the warning of an
+// error note.
 const lineIcons = {
+  bell: "M4 11V7.5a4 4 0 0 1 8 0V11l1 1.5H3zM6.5 13.5a1.5 1.5 0 0 0 3 0",
   warn: "M8 2.5l6 10.5H2zM8 6.5v3M8 11.2v.3",
 } as const;
 
@@ -104,7 +118,7 @@ export interface DockHandle {
 // note when Claude had already taken it in or the take back was refused. A discarded message is marked not delivered
 // and carries a put back. The head says what the rows will do, and carries Take all back for a pane and Send now for a
 // working session that has an interrupt: Send now interrupts the turn and says each cancelled text again, and the texts
-// it could not say go back into the box.
+// it could not say go back into the box. The waits line counts the pending events that wait on the owner.
 export function Dock(props: {
   desktop?: ViewContext;
   facts: DockFacts; // the row's facts, which the state line and the placeholder read
@@ -130,6 +144,7 @@ export function Dock(props: {
   onInterrupt?: () => void; // the state line's Interrupt: the row's Escape path; no Interrupt control when absent
   interrupt?: () => Promise<string[]>; // Send now's interrupt, resolving the texts it cancelled; no Send now when absent
   resume?: () => Promise<void>; // the state line's Resume on a cut-off session; no Resume control when absent
+  pending?: PendingEvent[]; // the session's pending events, for the waits line
 }): JSX.Element {
   const {
     facts,
@@ -152,6 +167,7 @@ export function Dock(props: {
     onInterrupt,
     interrupt,
     resume,
+    pending = noEvents,
   } = props;
   const { state } = facts;
   const line = stateLine(facts, now);
@@ -200,6 +216,9 @@ export function Dock(props: {
   const [outcomes, setOutcomes] = useState<Map<string, WithdrawOutcome>>(() => new Map());
   // The prompt ids of the discarded messages put back in the box, whose rows are hidden for the dock's life.
   const [putBackIds, setPutBackIds] = useState<string[]>([]);
+  // The pending events, by id and wait, that the last successful send left the waits line hidden for. It is drawn again
+  // once the pending events differ from them, and not when a later state carries the same ones again.
+  const [waitsCleared, setWaitsCleared] = useState<string | null>(null);
   // Whether a Send now is in flight: its control is spent until it settles, so a second press interrupts nothing.
   const [sendingNow, setSendingNow] = useState(false);
   const sendNowInFlight = useRef(false);
@@ -407,6 +426,7 @@ export function Dock(props: {
       const outcome = await send(sent, promptId, retry);
       desktop?.onDelivery({ phase: "accepted", promptId, receipt: outcome }, sent);
       retryable.current = null;
+      setWaitsCleared(pendingKey(pending));
       // Text typed while the send was in flight stays in the box.
       setText((current) => (current === sent ? "" : current));
       if (outcome.queued && host !== undefined) {
@@ -591,6 +611,8 @@ export function Dock(props: {
     ...undelivered.map(() => ({ waits: "", cancelled: true })),
   ];
   const trayKind = facts.kind === "session" ? "session" : "pane";
+  // The waits line is drawn until a send resolves, and again once the pending events change.
+  const waits = waitsCleared === pendingKey(pending) ? "" : waitsLine(pending, facts.putOff);
   // trayRow draws one row: its label when it is cancelled, its text, its control and its note, when it has them.
   const trayRow = (key: string, rowText: string, cancelled: boolean, control: JSX.Element | null, rowNote: string) => (
     <div key={key} class={cancelled ? "tray-row you cancelled" : "tray-row you"}>
@@ -626,6 +648,12 @@ export function Dock(props: {
             )}
           </span>
         </div>
+        {waits !== "" && (
+          <div class="dock-waits">
+            <LineIcon name="bell" />
+            <span>{waits}</span>
+          </div>
+        )}
         {drawn.length > 0 && (
           <div class="tray">
             <div class="tray-head">

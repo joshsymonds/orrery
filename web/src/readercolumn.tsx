@@ -1,7 +1,7 @@
 import type { ComponentChildren, JSX } from "preact";
 import { DesktopContext } from "./desktop/context";
 import { ownsRow } from "./desktop/restore";
-import { useContext, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "preact/hooks";
 
 import { currentIntent } from "./activity";
 import * as actions from "./actions";
@@ -216,6 +216,8 @@ export function ReaderColumn({
   // A terminal pane with no Claude session has no transcript to say anything in, so its reader says so. The dock decides
   // the same way, from the pane's state.
   const shellPane = row !== null && rowFacts(row, conversation, false).kind === "shell";
+  // The reader's rows compare stepResult, so it stays the same function while the clients do.
+  const stepResult = useCallback(async (id: string) => (await clients.steps.result({ id })).result, [clients]);
   const [atNewest, setAtNewest] = useState(true);
   const [detailed, setDetailed] = useState(false);
   const intent = useMemo(() => currentIntent(shown?.items ?? []), [shown?.items]);
@@ -306,6 +308,7 @@ export function ReaderColumn({
           }}
           sending={sending}
           find={finding === null ? undefined : { query: finding.query, matches, current }}
+          stepResult={stepResult}
           hint={shellPane ? shellHint : undefined}
           trouble={trouble}
         />
@@ -337,6 +340,7 @@ export function ReaderColumn({
                     }
                   : undefined
               }
+              pending={entry.key === rowKey ? conversation?.state?.pending : undefined}
               queued={entry.key === rowKey ? conversation?.state?.waiting : undefined}
               sessionQueue={entry.key === rowKey ? conversation?.queued : undefined}
               withdraw={

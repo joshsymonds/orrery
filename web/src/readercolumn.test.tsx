@@ -12,11 +12,13 @@ import {
   ConversationItemSchema,
   ConversationStateSchema,
   PaneSchema,
+  PendingEventSchema,
   type ConversationItem,
 } from "./gen/orrery/v1/orrery_pb";
 import { type ColumnHead, ReaderColumn, type ReaderColumnProps } from "./readercolumn";
 import type { Row } from "./rows";
 import { assertNone, installTestDom, removeTestDom } from "./testdom";
+import { turn, until } from "./testwait";
 
 // neverFetch is the transport the columns run over. A column makes no call while it draws, so no request is sent.
 function neverFetch(): Promise<Response> {
@@ -234,5 +236,45 @@ test("More switches between detailed and compact activity while preserving the d
     await choose("Compact tool activity");
     assertNone(section.querySelector(".reader .call"));
     assert.equal(section.querySelector("textarea")?.value, "draft");
+  });
+});
+
+test("ReaderColumn: a step's end reads its return through Steps.Result, and a held one is counted on the waits line", async (t) => {
+  const calls: { path: string; body: unknown }[] = [];
+  const answering = createClients(
+    createTransport({
+      baseUrl: "https://orrery.test",
+      fetch: async (input, init) => {
+        const request = new Request(input, init);
+        calls.push({ path: new URL(request.url).pathname, body: await request.json() });
+        return new Response(JSON.stringify({ result: "Shipped the index." }), { headers: { "Content-Type": "application/json" } });
+      },
+    }),
+  );
+  const session = row({ key: "session-1", kind: "session", state: "done" });
+  const text =
+    '<orrery-event kind="step_end" id="step:s1" agent="builder" end="done" status="passed">\nShipped.\nMore: step_result id s1\n</orrery-event>';
+  const props = columnProps({
+    column: "cursor",
+    clients: answering,
+    row: session,
+    rows: [session],
+    conversation: conversation({
+      items: [item({ kind: "prompt", sender: "event", time: 1n, text })],
+      state: create(ConversationStateSchema, {
+        pending: [create(PendingEventSchema, { id: "step:s2", kind: "step_end", step: "s2", waits: "speak" })],
+      }),
+    }),
+  });
+  await withColumn(props, async (section) => {
+    assert.equal(section.querySelector(".dock-waits")?.textContent, "1 event waits until you speak");
+    const summary = section.querySelector<HTMLElement>(".step-return > summary");
+    assert.ok(summary !== null, "the step's end draws its return fold");
+    await act(() => {
+      summary.click();
+    });
+    await until(t.signal, () => section.querySelector(".step-return pre") !== null, "the return", { step: () => act(turn) });
+    assert.equal(section.querySelector(".step-return pre")?.textContent, "Shipped the index.");
+    assert.deepEqual(calls, [{ path: "/orrery.v1.Steps/Result", body: { id: "s1" } }]);
   });
 });

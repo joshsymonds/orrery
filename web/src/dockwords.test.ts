@@ -10,11 +10,12 @@ import {
   stateLine,
   trayLabel,
   trayWhy,
+  waitsLine,
 } from "./dockwords";
 import { clock } from "./reader";
 
 // The dock's words, over fixed instants: every clock reading is computed from `now`, never the wall clock. Each test's
-// name starts with its group token: DockState, DockQueue or DockLines.
+// name starts with its group token: DockState, DockQueue, DockWaits or DockLines.
 
 const now = 100_000;
 
@@ -329,6 +330,35 @@ test("DockQueue: a session with several start rows says Claude takes them as its
 
 test("DockQueue: a session with no start row says Claude takes them at its next tool result", () => {
   assert.equal(trayWhy("session", [{ waits: "turn", cancelled: false }]), "Claude takes them at its next tool result");
+});
+
+test("DockWaits: one speak event says it waits until you speak", () => {
+  assert.equal(waitsLine([{ waits: "speak" }], false), "1 event waits until you speak");
+});
+
+test("DockWaits: several speak events say they wait until you speak", () => {
+  assert.equal(waitsLine([{ waits: "speak" }, { waits: "speak" }], false), "2 events wait until you speak");
+});
+
+test("DockWaits: a request counts only when a question was put off", () => {
+  assert.equal(waitsLine([{ waits: "request" }], false), "");
+  assert.equal(waitsLine([{ waits: "request" }], true), "1 event waits on the question you put off");
+  assert.equal(
+    waitsLine([{ waits: "request" }, { waits: "request" }], true),
+    "2 events wait on the question you put off",
+  );
+});
+
+test("DockWaits: a free event is never counted", () => {
+  assert.equal(waitsLine([{ waits: "free" }, { waits: "free" }], true), "");
+});
+
+test("DockWaits: speak is said before a request, when both wait", () => {
+  assert.equal(waitsLine([{ waits: "request" }, { waits: "speak" }], true), "1 event waits until you speak");
+});
+
+test("DockWaits: nothing pending says nothing", () => {
+  assert.equal(waitsLine([], true), "");
 });
 
 test("DockLines: the send and take-back lines are exact", () => {

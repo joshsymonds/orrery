@@ -1,4 +1,4 @@
-// The stories of Dock: the box under a reader, with its state line and its tray. Each state draws the facts it names and the
+// The stories of Dock: the box under a reader, with its state line, its waits line and its tray. Each state draws the facts it names and the
 // tray its props name. Its waiting messages are the fixture pane's, and its session messages are built as a stream holds
 // them.
 
@@ -12,7 +12,7 @@ import * as dock from "./dock";
 import type { DockFacts } from "./dockwords";
 import { liveEpoch } from "./fixtures/clock";
 import { paneStreams } from "./fixtures/panes";
-import { QueuedMessageSchema } from "./gen/orrery/v1/orrery_pb";
+import { PendingEventSchema, QueuedMessageSchema } from "./gen/orrery/v1/orrery_pb";
 
 // must returns value, or throws naming what the fixtures do not hold.
 function must<T>(value: T | undefined, what: string): T {
@@ -129,6 +129,17 @@ export const Dock: Stories = {
       {...base}
       facts={facts({ state: "done" })}
       sessionQueue={[queuedMessage("prompt-discarded", "Retry the upload after the spool drains.", "discarded")]}
+    />
+  ),
+  "events-wait": () => (
+    <dock.Dock
+      {...base}
+      facts={facts({ state: "working", turnSince: now - 83 })}
+      pending={[
+        create(PendingEventSchema, { id: "event-1", kind: "step_end", step: "step-7", waits: "speak" }),
+        create(PendingEventSchema, { id: "event-2", kind: "step_end", step: "step-8", waits: "speak" }),
+      ]}
+      onInterrupt={() => {}}
     />
   ),
   "send-error": () => <SendRefused />,

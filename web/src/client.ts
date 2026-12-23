@@ -7,6 +7,7 @@ import { Accounts, Routes } from "./gen/orrery/v1/accounts_pb";
 import { ConversationAckSchema, Devices, Inbox } from "./gen/orrery/v1/inbox_pb";
 import { Notices } from "./gen/orrery/v1/notice_pb";
 import { Control, Events, Host, Panes, Picker, Presence, Sessions } from "./gen/orrery/v1/orrery_pb";
+import { Steps } from "./gen/orrery/v1/steps_pb";
 import { Usage } from "./gen/orrery/v1/usage_pb";
 import { createOutbox, type OutboxClock } from "./outbox";
 import { realClock } from "./seen";
@@ -126,6 +127,7 @@ export function createClients(transport: Transport, options: ClientsOptions = {}
     events: createClient(Events, transport),
     control: createClient(Control, transport),
     picker: createClient(Picker, transport),
+    steps: createClient(Steps, transport),
     presence: createClient(Presence, transport),
     notices: createClient(Notices, transport),
     host: createClient(Host, transport),

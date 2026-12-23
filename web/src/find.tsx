@@ -4,6 +4,7 @@ import { useEffect, useRef } from "preact/hooks";
 import type { ConversationItem, EngineText } from "./gen/orrery/v1/orrery_pb";
 import { Icon } from "./glyphs";
 import { drawnText } from "./markdown";
+import { stepEventOf } from "./stepcard";
 import { occurrences } from "./text";
 
 // Match is one occurrence of a query in a conversation's drawn text: item is the index of the item it is drawn in, and
@@ -16,11 +17,11 @@ export interface Match {
 }
 
 // findMatches returns the case-insensitive occurrences of query in the drawn text of items, in item order, then those
-// of the unfinished text blocks, in their order. A prompt is searched as its Markdown draws, a call by its
-// input or question and by the text of the result that answers it, a notice by its kind and text, a compaction by its
-// summary, an agent-finished item by its name and description, and a live reply as Markdown draws it. Unfinished
-// thinking is not searched. An interrupted item and a result that answers no call are not searched. An empty query matches
-// nothing.
+// of the unfinished text blocks, in their order. A prompt is searched as its Markdown draws, a step's
+// end by the lines of its brief, a call by its input or question and by the text of the result that answers it, a notice
+// by its kind and text, a compaction by its summary, an agent-finished item by its name and description, and a live reply
+// as Markdown draws it. Unfinished thinking is not searched. An interrupted item and a result that answers no call are not
+// searched. An empty query matches nothing.
 export function findMatches(items: ConversationItem[], query: string, unfinished: EngineText[] = []): Match[] {
   // A closed find bar also reaches here on streaming updates. Avoid parsing the transcript as Markdown.
   if (query === "") return [];
@@ -46,6 +47,10 @@ export function findMatches(items: ConversationItem[], query: string, unfinished
 // no line break cannot match across two parts. result is the result that answers the item, when it is a call.
 function searchedText(item: ConversationItem, result: ConversationItem | undefined): string {
   switch (item.kind) {
+    case "prompt": {
+      const step = item.sender === "event" ? stepEventOf(item.text) : null;
+      return step === null ? drawnText(item.text) : joinParts(step.brief.map((line) => drawnText(line)));
+    }
     case "tool":
     case "question":
       return joinParts([item.kind === "question" ? item.text : item.command || item.input, result?.text]);

@@ -17,6 +17,7 @@ import { imageContext } from "./markdown";
 import { Reply } from "./reply";
 import { Rule } from "./rules";
 import type { Sending } from "./sending";
+import { StepCard, stepEventOf } from "./stepcard";
 import { ReplyText } from "./text";
 
 const tokensPerThousand = 1000;
@@ -56,7 +57,8 @@ export function JumpToLatest({ reader }: { reader: { current: ReaderHandle | nul
 // with nothing but calls and results after it and no question drawn, carries the running rail and mark, and so does a
 // run that holds one.
 // A prompt draws by its sender. An owner's prompt, and one with no sender, is YOU: a YouBlock with its time. A cron prompt is
-// an EventBlock labelled CRON, and a prompt of any other sender is an EventBlock from the engine.
+// an EventBlock labelled CRON. An event whose text is a step's end is a StepCard, whose return fold reads the step's full
+// result through stepResult, and a prompt of any other sender is an EventBlock from the engine.
 // A reply is a Reply, and unfinished text a live Reply with its caret; an unfinished thinking block is a ThinkingLine.
 // An agent_finished item is a TaskLine. A kind the reader does not know draws no row.
 // The reader is its own scroll container: a conversation that replaces a null one opens at its bottom, pinned there. A
@@ -69,13 +71,14 @@ export function JumpToLatest({ reader }: { reader: { current: ReaderHandle | nul
 // With answered, its line draws after the item its answer named as newest, or after every item when that item is no
 // longer drawn, and a run of tool calls ends where the line falls. Items that arrive later draw after the line.
 // With find, every case-insensitive occurrence of its query is a mark in what the reader draws of a reply, a prompt, a
-// call's input and result, a notice, a compaction's summary, an agent-finished line, and live text. Background rows,
+// call's input and result, a notice, a compaction's summary, an agent-finished line, a step's brief, and live text. Background rows,
 // thinking, the Ask, sending rows and the interrupted line are not searched. The current match, find.current's index in
 // find.matches, is the mark with class current: it is scrolled into view as it arrives, and the fold, call or run that
 // holds it opens. A fold opens when the current match moves into it, and the owner can close it; it opens again only
 // when the current match moves into it once more.
 // A background task the conversation's state holds draws no row: while it runs it is a line above the composer, and once it
-// ends it is the line the conversation holds where it ended. After the items and live text the sending entries
+// ends it is the line the conversation holds where it ended. A caller event the conversation holds pending is not drawn: it
+// draws as its card once its prompt arrives. After the items and live text the sending entries
 // draw, each in a row of its own: a YOU block marked sending until its delivered receipt arrives, then a YOU block as
 // any row of the owner's. They are not items: they keep no key and no place in the scroll place, and a reader at its
 // bottom keeps it as a new row arrives.
@@ -100,6 +103,7 @@ export function Reader({
   register,
   sending = [],
   find,
+  stepResult,
   now,
   hint = "Say something below to begin.",
   trouble = noTrouble,
@@ -121,6 +125,7 @@ export function Reader({
   register?: (handle: ReaderHandle | null) => void; // gets the handle while mounted, and null once unmounted
   sending?: Sending[];
   find?: { query: string; matches: Match[]; current: number };
+  stepResult?: (id: string) => Promise<string>; // reads a step's full result; no return fold without it
   hint?: string; // what an empty reader says in place of asking for something below
 }): JSX.Element {
   const root = useRef<HTMLDivElement>(null);
@@ -459,6 +464,7 @@ export function Reader({
         running={running.has(first)}
         open={open && items[first].kind === "compaction"}
         onToggleOpen={rowToggle}
+        stepResult={stepResult}
         query={query}
         current={currentAt(first)}
       />,
@@ -580,6 +586,7 @@ interface ItemRowProps {
   running: boolean;
   open: boolean;
   onToggleOpen?: () => void;
+  stepResult?: (id: string) => Promise<string>;
   query: string;
   current: number;
 }
@@ -592,6 +599,7 @@ function ItemRow({
   running,
   open,
   onToggleOpen,
+  stepResult,
   query,
   current,
 }: ItemRowProps) {
@@ -602,6 +610,7 @@ function ItemRow({
     running,
     open,
     onToggleOpen,
+    stepResult,
     query,
     current,
   });
@@ -621,7 +630,8 @@ function ItemRow({
 const MemoItemRow = memo(ItemRow, sameItemRow);
 
 // sameItemRow is whether new props draw the row the old ones drew: the same item, result, running and open state and
-// toggle, and the same find query and current match. An item or result is compared by its object, which the held items keep from one delta to the next.
+// toggle, the same step result call, and the same find query and current match. An item or result is compared by its
+// object, which the held items keep from one delta to the next.
 function sameItemRow(previous: ItemRowProps, next: ItemRowProps): boolean {
   return (
     previous.entry === next.entry &&
@@ -631,6 +641,7 @@ function sameItemRow(previous: ItemRowProps, next: ItemRowProps): boolean {
     previous.running === next.running &&
     previous.open === next.open &&
     previous.onToggleOpen === next.onToggleOpen &&
+    previous.stepResult === next.stepResult &&
     previous.query === next.query &&
     previous.current === next.current
   );
@@ -660,6 +671,7 @@ function itemBody({
   running,
   open,
   onToggleOpen,
+  stepResult,
   query,
   current,
 }: {
@@ -668,11 +680,12 @@ function itemBody({
   running: boolean;
   open: boolean;
   onToggleOpen?: () => void;
+  stepResult?: (id: string) => Promise<string>;
   query: string;
   current: number;
 }): JSX.Element | null {
   switch (item.kind) {
-    case "prompt":
+    case "prompt": {
       if (ownersTurn(item)) {
         return (
           <YouBlock
@@ -684,9 +697,14 @@ function itemBody({
           />
         );
       }
+      const step = item.sender === "event" ? stepEventOf(item.text) : null;
+      if (step !== null) {
+        return <StepCard event={step} time={item.time} stepResult={stepResult} query={query} current={current} />;
+      }
       return (
         <EventBlock text={item.text} time={item.time} cron={item.sender === "cron"} query={query} current={current} />
       );
+    }
     case "tool":
     case "question":
       return <ToolLine item={item} result={result} running={running} query={query} current={current} />;

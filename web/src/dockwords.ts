@@ -228,6 +228,21 @@ export function trayWhy(kind: "session" | "pane", rows: readonly TrayRowFacts[])
   return "Claude takes them at its next tool result";
 }
 
+// waitsLine counts the pending events that wait on you. A request counts only when a question was put off.
+export function waitsLine(pending: readonly { waits: string }[], putOff: boolean): string {
+  const speak = pending.filter((event) => event.waits === "speak").length;
+  if (speak > 0) {
+    return speak === 1 ? "1 event waits until you speak" : `${speak} events wait until you speak`;
+  }
+  const request = putOff ? pending.filter((event) => event.waits === "request").length : 0;
+  if (request > 0) {
+    return request === 1
+      ? "1 event waits on the question you put off"
+      : `${request} events wait on the question you put off`;
+  }
+  return "";
+}
+
 export const dockLines = {
   sendRefused: "Not sent. Your draft is kept; send again.",
   sendQueued: (host: string): string => `Queued: it lands when ${host} takes it.`,

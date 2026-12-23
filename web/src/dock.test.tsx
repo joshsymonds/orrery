@@ -13,8 +13,10 @@ import { flashMillis } from "./flash";
 import { MessageReceiptSchema, type MessageReceipt, ReceiptState } from "./gen/orrery/v1/inbox_pb";
 import {
   ConversationItemSchema,
+  PendingEventSchema,
   QueuedMessageSchema,
   WaitingMessageSchema,
+  type PendingEvent,
   type QueuedMessage,
   type WaitingMessage,
 } from "./gen/orrery/v1/orrery_pb";
@@ -1484,6 +1486,51 @@ test("the page's handle appends returned texts after the box's text, joined by b
       assert.deepEqual(trayRows(container), [], "the forgotten message leaves the queue");
     },
   );
+});
+
+// pendingEvent is a pending event of a session that waits as given.
+function pendingEvent(waits: string): PendingEvent {
+  return create(PendingEventSchema, { id: `event-${waits}`, kind: "step_end", waits });
+}
+
+// waitsText is the waits line's text, or null when no line is drawn.
+function waitsText(container: HTMLElement): string | null {
+  return container.querySelector(".dock-waits")?.textContent ?? null;
+}
+
+test("DockWaits: the line counts the events that wait until you speak, else the events that wait on a question you put off", async () => {
+  await withRerenderableDock({ pending: [pendingEvent("speak"), pendingEvent("speak")] }, async (_box, container, rerender) => {
+    assert.equal(waitsText(container), "2 events wait until you speak");
+    await rerender({ pending: [pendingEvent("request")] });
+    assert.equal(waitsText(container), null, "a request waits on nothing while no question is put off");
+    await rerender({ facts: dockFacts({ putOff: true }), pending: [pendingEvent("request")] });
+    assert.equal(waitsText(container), "1 event waits on the question you put off");
+    await rerender({ facts: dockFacts({ putOff: true }), pending: [pendingEvent("free")] });
+    assert.equal(waitsText(container), null, "a free event waits on nothing");
+  });
+});
+
+test("DockWaits: the line is gone once a send resolves, and comes back when the pending events change", async () => {
+  await withRerenderableDock({ pending: [pendingEvent("speak")], send: async () => accepted }, async (box, container, rerender) => {
+    assert.equal(waitsText(container), "1 event waits until you speak");
+    await type(box, "reply");
+    await press(box, "Enter");
+    await settleSends();
+    assert.equal(waitsText(container), null, "the line is gone after the send");
+    await rerender({ pending: [pendingEvent("speak"), pendingEvent("speak")] });
+    assert.equal(waitsText(container), "2 events wait until you speak", "a change to the pending events draws the line again");
+  });
+});
+
+test("DockWaits: a later state with the same pending events keeps the line gone after a send", async () => {
+  await withRerenderableDock({ pending: [pendingEvent("speak")], send: async () => accepted }, async (box, container, rerender) => {
+    await type(box, "reply");
+    await press(box, "Enter");
+    await settleSends();
+    assert.equal(waitsText(container), null, "the line is gone after the send");
+    await rerender({ pending: [pendingEvent("speak")] });
+    assert.equal(waitsText(container), null, "the same events, newly delivered, do not draw it again");
+  });
 });
 
 test("DockSend: a refused send keeps the draft and shows Not sent as the error line", async () => {
