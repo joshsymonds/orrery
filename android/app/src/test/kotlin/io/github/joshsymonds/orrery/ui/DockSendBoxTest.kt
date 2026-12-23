@@ -358,13 +358,6 @@ class DockSendBoxTest {
     }
 
     @Test
-    fun heldEdgeTagsTheFieldHeld() {
-        setBox(edge = ComposeEdge.HELD)
-
-        assertEquals(1, edgeTagCount("held"))
-    }
-
-    @Test
     fun boxGivenNoEdgeTagsTheFieldIdle() {
         composeRule.setContent {
             DockBox(draft = rememberDockDraft(PANE_ID), client = OrreryClient(server.baseUrl), paneId = PANE_ID, paneHost = PANE_HOST)
@@ -574,7 +567,6 @@ class DockSendBoxTest {
         maxFieldHeight: Dp = Dp.Unspecified,
         client: OrreryClient = OrreryClient(server.baseUrl, device = device),
         send: ((String) -> SentMessage)? = null,
-        edge: ComposeEdge = ComposeEdge.IDLE,
     ) {
         composeRule.setContent {
             val sender = send
@@ -586,7 +578,6 @@ class DockSendBoxTest {
                     paneId = paneId.value,
                     paneHost = PANE_HOST,
                     client = client,
-                    edge = edge,
                     maxFieldHeight = maxFieldHeight,
                     hint = hint,
                     onDraftPresent = onDraftPresent,
@@ -598,7 +589,6 @@ class DockSendBoxTest {
                     paneId = paneId.value,
                     paneHost = PANE_HOST,
                     client = client,
-                    edge = edge,
                     maxFieldHeight = maxFieldHeight,
                     hint = hint,
                     onDraftPresent = onDraftPresent,

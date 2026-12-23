@@ -40,7 +40,6 @@ class AlertBookTest {
         state = "waiting",
         title = "Build",
         body = "Build finished",
-        message = 9L,
         time = time,
         quiet = false,
         seen = 0L,
@@ -76,7 +75,6 @@ class AlertBookTest {
             body = "Build finished",
             time = NOW,
             read = false,
-            message = 9L,
             id = "alert-1",
         )
         val cases = listOf(

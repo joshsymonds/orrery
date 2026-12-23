@@ -127,7 +127,6 @@ class AlertClearedDroidTest {
         state = "firing",
         title = alert.title,
         body = "",
-        message = 0L,
         time = ALERT_TIME,
         quiet = false,
         seen = 0L,

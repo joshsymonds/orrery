@@ -109,7 +109,6 @@ class OrreryClientInboxCallsTest {
                                 state = "",
                                 title = "example",
                                 body = "",
-                                message = 0L,
                                 time = 0L,
                                 quiet = false,
                                 seen = 0L,
