@@ -105,7 +105,7 @@ const (
 )
 
 func returnProofs() released.Counts {
-	return released.Counts{Published: 1, Checked: 2, Discover: 18, Run: 6, Gates: returnCandidates}
+	return released.Counts{Published: 1, Checked: 2, Discover: 14, Run: 6, Gates: returnCandidates}
 }
 
 func (r *returnPlay) play(ctx context.Context, t *turn) (string, error) {
@@ -250,6 +250,10 @@ func returnWritten(t *turn, name string, commit returnCommit, why string) ([]byt
 		return nil, err
 	}
 	moveFact(t, name, string(data))
+	if name == returnCorrected {
+		// Restoring main.go removes it from the cumulative diff against the agreement base.
+		return []byte(`{"status":"done"}`), nil
+	}
 	return json.Marshal(map[string]any{
 		"status": "done", "declared_files": []map[string]string{{"path": returnFile, "reason": why}},
 	})
@@ -457,7 +461,7 @@ func returnCommands(events []journeys.Event) map[string]int {
 		b["prompt/"+role]++
 		b[role+"/orrery"] *= 2
 	}
-	b["implementer/git"] += 1 + 7 // Each commit and its parent are read back.
+	b["implementer/git"] += 1 + 6 // Each commit and its parent are read back.
 	b["implementer/tee"] += 1 + 1 // main.go, written and restored.
 	// Each review checks that its candidate holds the Engineer's commit. The first also reads main.go and the tests.
 	// The second also reads what the correction changes and that it builds on the rejected candidate.
