@@ -38,27 +38,14 @@ type StartStepRequest struct {
 	ReadOnly bool `protobuf:"varint,6,opt,name=read_only,json=readOnly,proto3" json:"read_only,omitempty"`
 	// The paths, relative to the repository, a writing step may change.
 	OwnedPaths []string `protobuf:"bytes,7,rep,name=owned_paths,json=ownedPaths,proto3" json:"owned_paths,omitempty"`
-	// Refused: StartStep returns invalid_argument when this is set. A step names its gate with gate_name.
-	Gate []string `protobuf:"bytes,8,rep,name=gate,proto3" json:"gate,omitempty"`
-	// Refused: StartStep returns invalid_argument when this is set. A step names its gate with gate_name.
-	GateLimitSeconds uint32 `protobuf:"varint,9,opt,name=gate_limit_seconds,json=gateLimitSeconds,proto3" json:"gate_limit_seconds,omitempty"`
 	// The status the step's done return carries. Empty means "done".
 	DoneValue string `protobuf:"bytes,10,opt,name=done_value,json=doneValue,proto3" json:"done_value,omitempty"`
 	// How many seconds of model time the step may use. Zero means 60 minutes.
 	ModelLimitSeconds uint32 `protobuf:"varint,11,opt,name=model_limit_seconds,json=modelLimitSeconds,proto3" json:"model_limit_seconds,omitempty"`
-	// The epic the step belongs to, as `<repo-id>/<epic-slug>`. Empty leaves the step unlabelled, and an unlabelled step is
-	// never listed.
-	Epic string `protobuf:"bytes,12,opt,name=epic,proto3" json:"epic,omitempty"`
-	// The slug of the epic's task the step works on. Empty when it works on no one task.
-	Task string `protobuf:"bytes,13,opt,name=task,proto3" json:"task,omitempty"`
-	// The name of the gate the step's return is checked against, resolved once when the step starts. Empty runs no gate.
-	GateName string `protobuf:"bytes,14,opt,name=gate_name,json=gateName,proto3" json:"gate_name,omitempty"`
-	// The absolute path of the epic's gates file. Empty reads only the project file.
-	GatesFile string `protobuf:"bytes,15,opt,name=gates_file,json=gatesFile,proto3" json:"gates_file,omitempty"`
 	// What the step is for. Optional: a start without one gets a model-written purpose.
 	Purpose string `protobuf:"bytes,16,opt,name=purpose,proto3" json:"purpose,omitempty"`
-	// The orrery name of the host the step runs on. Empty takes the stored epic's host when the step names an epic, else
-	// hosts.toml's default host, else the host the call arrived as, else the controller.
+	// The orrery name of the host the step runs on. Empty takes hosts.toml's default host, else the host the call arrived
+	// as, else the controller.
 	Host string `protobuf:"bytes,17,opt,name=host,proto3" json:"host,omitempty"`
 	// An ad hoc native assignment instead of a named agent.
 	Harness       string `protobuf:"bytes,18,opt,name=harness,proto3" json:"harness,omitempty"`
@@ -147,20 +134,6 @@ func (x *StartStepRequest) GetOwnedPaths() []string {
 	return nil
 }
 
-func (x *StartStepRequest) GetGate() []string {
-	if x != nil {
-		return x.Gate
-	}
-	return nil
-}
-
-func (x *StartStepRequest) GetGateLimitSeconds() uint32 {
-	if x != nil {
-		return x.GateLimitSeconds
-	}
-	return 0
-}
-
 func (x *StartStepRequest) GetDoneValue() string {
 	if x != nil {
 		return x.DoneValue
@@ -173,34 +146,6 @@ func (x *StartStepRequest) GetModelLimitSeconds() uint32 {
 		return x.ModelLimitSeconds
 	}
 	return 0
-}
-
-func (x *StartStepRequest) GetEpic() string {
-	if x != nil {
-		return x.Epic
-	}
-	return ""
-}
-
-func (x *StartStepRequest) GetTask() string {
-	if x != nil {
-		return x.Task
-	}
-	return ""
-}
-
-func (x *StartStepRequest) GetGateName() string {
-	if x != nil {
-		return x.GateName
-	}
-	return ""
-}
-
-func (x *StartStepRequest) GetGatesFile() string {
-	if x != nil {
-		return x.GatesFile
-	}
-	return ""
 }
 
 func (x *StartStepRequest) GetPurpose() string {
@@ -488,12 +433,6 @@ type Step struct {
 	Started int64 `protobuf:"varint,12,opt,name=started,proto3" json:"started,omitempty"`
 	// When the step ended, in unix seconds. Zero while it runs.
 	Ended int64 `protobuf:"varint,13,opt,name=ended,proto3" json:"ended,omitempty"`
-	// The step's latest doing line from its monitor. Empty until the first check.
-	Doing string `protobuf:"bytes,14,opt,name=doing,proto3" json:"doing,omitempty"`
-	// The epic the step belongs to, as started. Empty when the step is unlabelled.
-	Epic string `protobuf:"bytes,15,opt,name=epic,proto3" json:"epic,omitempty"`
-	// The slug of the epic's task the step works on, as started. Empty when it works on no one task.
-	Task string `protobuf:"bytes,16,opt,name=task,proto3" json:"task,omitempty"`
 	// Whether an owner hold interrupted the step's turn and it waits for a nudge or a stop.
 	Held bool `protobuf:"varint,17,opt,name=held,proto3" json:"held,omitempty"`
 	// Whether a usage limit holds the step, so that it waits for a resume.
@@ -503,16 +442,10 @@ type Step struct {
 	// When the usage limit that holds the step resets, in unix seconds. Zero when no limit holds it or the reset is
 	// unknown.
 	LimitResets int64 `protobuf:"varint,20,opt,name=limit_resets,json=limitResets,proto3" json:"limit_resets,omitempty"`
-	// The stage the step is in, such as turn, checks, gate, judge, held or limited. Empty when the row stores no stage.
+	// The stage the step is in, such as turn, checks, held or limited. Empty when the row stores no stage.
 	Stage string `protobuf:"bytes,21,opt,name=stage,proto3" json:"stage,omitempty"`
 	// When the step's stage started, in unix seconds. Zero when the row stores no start.
 	StageStarted int64 `protobuf:"varint,22,opt,name=stage_started,json=stageStarted,proto3" json:"stage_started,omitempty"`
-	// The name of the gate the step runs. Empty when the step runs no named gate.
-	GateName string `protobuf:"bytes,23,opt,name=gate_name,json=gateName,proto3" json:"gate_name,omitempty"`
-	// The most seconds the step's gate may run, in whole seconds.
-	GateLimitSeconds int64 `protobuf:"varint,24,opt,name=gate_limit_seconds,json=gateLimitSeconds,proto3" json:"gate_limit_seconds,omitempty"`
-	// The verdicts the step's monitor and judge gave, in the order they were recorded.
-	Verdicts []*StepVerdict `protobuf:"bytes,25,rep,name=verdicts,proto3" json:"verdicts,omitempty"`
 	// The id of the sessions row of the session that started the step. Empty when the start named no caller, or when the
 	// caller had no row.
 	Caller string `protobuf:"bytes,26,opt,name=caller,proto3" json:"caller,omitempty"`
@@ -658,27 +591,6 @@ func (x *Step) GetEnded() int64 {
 	return 0
 }
 
-func (x *Step) GetDoing() string {
-	if x != nil {
-		return x.Doing
-	}
-	return ""
-}
-
-func (x *Step) GetEpic() string {
-	if x != nil {
-		return x.Epic
-	}
-	return ""
-}
-
-func (x *Step) GetTask() string {
-	if x != nil {
-		return x.Task
-	}
-	return ""
-}
-
 func (x *Step) GetHeld() bool {
 	if x != nil {
 		return x.Held
@@ -719,27 +631,6 @@ func (x *Step) GetStageStarted() int64 {
 		return x.StageStarted
 	}
 	return 0
-}
-
-func (x *Step) GetGateName() string {
-	if x != nil {
-		return x.GateName
-	}
-	return ""
-}
-
-func (x *Step) GetGateLimitSeconds() int64 {
-	if x != nil {
-		return x.GateLimitSeconds
-	}
-	return 0
-}
-
-func (x *Step) GetVerdicts() []*StepVerdict {
-	if x != nil {
-		return x.Verdicts
-	}
-	return nil
 }
 
 func (x *Step) GetCaller() string {
@@ -1102,7 +993,7 @@ func (x *StepResultField) GetSize() uint32 {
 	return 0
 }
 
-// ReadStepCheckRequest asks for one check of a step and a slice of its kept output.
+// ReadStepCheckRequest asks for one check of a step and a slice of its output.
 type ReadStepCheckRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The step's id.
@@ -1206,8 +1097,6 @@ type ReadStepCheckResponse struct {
 	Ok bool `protobuf:"varint,3,opt,name=ok,proto3" json:"ok,omitempty"`
 	// The check's detail, cut to 4000 runes: 3999 runes and an ellipsis when it is longer.
 	Detail string `protobuf:"bytes,4,opt,name=detail,proto3" json:"detail,omitempty"`
-	// Whether output is the check's kept gate log. False means output is built from the check's stored stdout and stderr.
-	Kept bool `protobuf:"varint,5,opt,name=kept,proto3" json:"kept,omitempty"`
 	// The slice's lines joined with newlines, each line cut to 150 runes: 149 runes and an ellipsis when it is longer.
 	Output string `protobuf:"bytes,6,opt,name=output,proto3" json:"output,omitempty"`
 	// The number of the slice's first line, numbered from 1 over the lines that match. Zero when the slice is empty.
@@ -1278,13 +1167,6 @@ func (x *ReadStepCheckResponse) GetDetail() string {
 	return ""
 }
 
-func (x *ReadStepCheckResponse) GetKept() bool {
-	if x != nil {
-		return x.Kept
-	}
-	return false
-}
-
 func (x *ReadStepCheckResponse) GetOutput() string {
 	if x != nil {
 		return x.Output
@@ -1313,19 +1195,13 @@ func (x *ReadStepCheckResponse) GetNextBefore() uint32 {
 	return 0
 }
 
-// ListStepsRequest asks for the labelled steps.
+// ListStepsRequest asks for the steps.
 type ListStepsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Only steps with this epic. Empty means every labelled step.
-	Epic string `protobuf:"bytes,1,opt,name=epic,proto3" json:"epic,omitempty"`
-	// Only steps with this task. Empty means any task.
-	Task string `protobuf:"bytes,2,opt,name=task,proto3" json:"task,omitempty"`
-	// Only steps that have not ended, held ones among them. The answer then counts the matching steps that have ended in
-	// ended.
+	// Only steps that have not ended, held ones among them.
 	Running bool `protobuf:"varint,3,opt,name=running,proto3" json:"running,omitempty"`
-	// When set, the answer lists only the steps whose caller is the session the call's caller headers name, labelled or
-	// not. That is each step still running plus the 20 most recently ended, oldest first, narrowed to epic when epic is
-	// set. It cannot be combined with running or task.
+	// When set, the answer lists only the steps whose caller is the session the call's caller headers name. That is each
+	// step still running plus the 20 most recently ended, oldest first. It cannot be combined with running.
 	Caller        bool `protobuf:"varint,4,opt,name=caller,proto3" json:"caller,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1361,20 +1237,6 @@ func (*ListStepsRequest) Descriptor() ([]byte, []int) {
 	return file_orrery_engine_v1_step_proto_rawDescGZIP(), []int{13}
 }
 
-func (x *ListStepsRequest) GetEpic() string {
-	if x != nil {
-		return x.Epic
-	}
-	return ""
-}
-
-func (x *ListStepsRequest) GetTask() string {
-	if x != nil {
-		return x.Task
-	}
-	return ""
-}
-
 func (x *ListStepsRequest) GetRunning() bool {
 	if x != nil {
 		return x.Running
@@ -1393,10 +1255,7 @@ func (x *ListStepsRequest) GetCaller() bool {
 type ListStepsResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The matching steps.
-	Steps []*Step `protobuf:"bytes,1,rep,name=steps,proto3" json:"steps,omitempty"`
-	// By epic, how many of the labelled steps that match the request's epic and task have ended. Filled only when the
-	// request asks for running steps; an epic none of whose matching steps has ended is left out.
-	Ended         map[string]int32 `protobuf:"bytes,2,rep,name=ended,proto3" json:"ended,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
+	Steps         []*Step `protobuf:"bytes,1,rep,name=steps,proto3" json:"steps,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1434,13 +1293,6 @@ func (*ListStepsResponse) Descriptor() ([]byte, []int) {
 func (x *ListStepsResponse) GetSteps() []*Step {
 	if x != nil {
 		return x.Steps
-	}
-	return nil
-}
-
-func (x *ListStepsResponse) GetEnded() map[string]int32 {
-	if x != nil {
-		return x.Ended
 	}
 	return nil
 }
@@ -1717,10 +1569,7 @@ type StepCheck struct {
 	// The tail of the check's stdout, redacted.
 	Stdout string `protobuf:"bytes,5,opt,name=stdout,proto3" json:"stdout,omitempty"`
 	// The tail of the check's stderr, redacted.
-	Stderr string `protobuf:"bytes,6,opt,name=stderr,proto3" json:"stderr,omitempty"`
-	// The file a failed gate check's output was kept in, stdout then stderr, each redacted, under the gate state
-	// directory. Empty for any other check.
-	Log           string `protobuf:"bytes,7,opt,name=log,proto3" json:"log,omitempty"`
+	Stderr        string `protobuf:"bytes,6,opt,name=stderr,proto3" json:"stderr,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1797,91 +1646,11 @@ func (x *StepCheck) GetStderr() string {
 	return ""
 }
 
-func (x *StepCheck) GetLog() string {
-	if x != nil {
-		return x.Log
-	}
-	return ""
-}
-
-// StepVerdict is one verdict the step's monitor or judge gave.
-type StepVerdict struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The round the verdict was given in.
-	Round uint32 `protobuf:"varint,1,opt,name=round,proto3" json:"round,omitempty"`
-	// The kind of verdict: monitor or judge.
-	Kind string `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`
-	// The verdict the call gave. Empty when the call failed.
-	Verdict string `protobuf:"bytes,3,opt,name=verdict,proto3" json:"verdict,omitempty"`
-	// The verdict's detail, such as the reason it gave.
-	Detail        string `protobuf:"bytes,4,opt,name=detail,proto3" json:"detail,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *StepVerdict) Reset() {
-	*x = StepVerdict{}
-	mi := &file_orrery_engine_v1_step_proto_msgTypes[22]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *StepVerdict) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*StepVerdict) ProtoMessage() {}
-
-func (x *StepVerdict) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_step_proto_msgTypes[22]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use StepVerdict.ProtoReflect.Descriptor instead.
-func (*StepVerdict) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_step_proto_rawDescGZIP(), []int{22}
-}
-
-func (x *StepVerdict) GetRound() uint32 {
-	if x != nil {
-		return x.Round
-	}
-	return 0
-}
-
-func (x *StepVerdict) GetKind() string {
-	if x != nil {
-		return x.Kind
-	}
-	return ""
-}
-
-func (x *StepVerdict) GetVerdict() string {
-	if x != nil {
-		return x.Verdict
-	}
-	return ""
-}
-
-func (x *StepVerdict) GetDetail() string {
-	if x != nil {
-		return x.Detail
-	}
-	return ""
-}
-
 var File_orrery_engine_v1_step_proto protoreflect.FileDescriptor
 
 const file_orrery_engine_v1_step_proto_rawDesc = "" +
 	"\n" +
-	"\x1borrery/engine/v1/step.proto\x12\x10orrery.engine.v1\"\xbb\x04\n" +
+	"\x1borrery/engine/v1/step.proto\x12\x10orrery.engine.v1\"\xb9\x03\n" +
 	"\x10StartStepRequest\x12\x14\n" +
 	"\x05agent\x18\x01 \x01(\tR\x05agent\x12\x16\n" +
 	"\x06prompt\x18\x02 \x01(\tR\x06prompt\x12\x16\n" +
@@ -1890,23 +1659,17 @@ const file_orrery_engine_v1_step_proto_rawDesc = "" +
 	"\brevision\x18\x05 \x01(\tR\brevision\x12\x1b\n" +
 	"\tread_only\x18\x06 \x01(\bR\breadOnly\x12\x1f\n" +
 	"\vowned_paths\x18\a \x03(\tR\n" +
-	"ownedPaths\x12\x12\n" +
-	"\x04gate\x18\b \x03(\tR\x04gate\x12,\n" +
-	"\x12gate_limit_seconds\x18\t \x01(\rR\x10gateLimitSeconds\x12\x1d\n" +
+	"ownedPaths\x12\x1d\n" +
 	"\n" +
 	"done_value\x18\n" +
 	" \x01(\tR\tdoneValue\x12.\n" +
-	"\x13model_limit_seconds\x18\v \x01(\rR\x11modelLimitSeconds\x12\x12\n" +
-	"\x04epic\x18\f \x01(\tR\x04epic\x12\x12\n" +
-	"\x04task\x18\r \x01(\tR\x04task\x12\x1b\n" +
-	"\tgate_name\x18\x0e \x01(\tR\bgateName\x12\x1d\n" +
-	"\n" +
-	"gates_file\x18\x0f \x01(\tR\tgatesFile\x12\x18\n" +
+	"\x13model_limit_seconds\x18\v \x01(\rR\x11modelLimitSeconds\x12\x18\n" +
 	"\apurpose\x18\x10 \x01(\tR\apurpose\x12\x12\n" +
 	"\x04host\x18\x11 \x01(\tR\x04host\x12\x18\n" +
 	"\aharness\x18\x12 \x01(\tR\aharness\x12\x14\n" +
 	"\x05model\x18\x13 \x01(\tR\x05model\x12\x16\n" +
-	"\x06effort\x18\x14 \x01(\tR\x06effort\"#\n" +
+	"\x06effort\x18\x14 \x01(\tR\x06effortJ\x04\b\b\x10\tJ\x04\b\t\x10\n" +
+	"J\x04\b\f\x10\rJ\x04\b\r\x10\x0eJ\x04\b\x0e\x10\x0fJ\x04\b\x0f\x10\x10\"#\n" +
 	"\x11StartStepResponse\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"!\n" +
 	"\x0fStopStepRequest\x12\x0e\n" +
@@ -1915,7 +1678,7 @@ const file_orrery_engine_v1_step_proto_rawDesc = "" +
 	"\x11StepStatusRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"@\n" +
 	"\x12StepStatusResponse\x12*\n" +
-	"\x04step\x18\x01 \x01(\v2\x16.orrery.engine.v1.StepR\x04step\"\x8c\b\n" +
+	"\x04step\x18\x01 \x01(\v2\x16.orrery.engine.v1.StepR\x04step\"\xb6\x06\n" +
 	"\x04Step\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05agent\x18\x02 \x01(\tR\x05agent\x12\x1c\n" +
@@ -1930,20 +1693,14 @@ const file_orrery_engine_v1_step_proto_rawDesc = "" +
 	" \x03(\v2\x1b.orrery.engine.v1.StepCheckR\x06checks\x12\x16\n" +
 	"\x06reason\x18\v \x01(\tR\x06reason\x12\x18\n" +
 	"\astarted\x18\f \x01(\x03R\astarted\x12\x14\n" +
-	"\x05ended\x18\r \x01(\x03R\x05ended\x12\x14\n" +
-	"\x05doing\x18\x0e \x01(\tR\x05doing\x12\x12\n" +
-	"\x04epic\x18\x0f \x01(\tR\x04epic\x12\x12\n" +
-	"\x04task\x18\x10 \x01(\tR\x04task\x12\x12\n" +
+	"\x05ended\x18\r \x01(\x03R\x05ended\x12\x12\n" +
 	"\x04held\x18\x11 \x01(\bR\x04held\x12\x18\n" +
 	"\alimited\x18\x12 \x01(\bR\alimited\x12\x1d\n" +
 	"\n" +
 	"limit_kind\x18\x13 \x01(\tR\tlimitKind\x12!\n" +
 	"\flimit_resets\x18\x14 \x01(\x03R\vlimitResets\x12\x14\n" +
 	"\x05stage\x18\x15 \x01(\tR\x05stage\x12#\n" +
-	"\rstage_started\x18\x16 \x01(\x03R\fstageStarted\x12\x1b\n" +
-	"\tgate_name\x18\x17 \x01(\tR\bgateName\x12,\n" +
-	"\x12gate_limit_seconds\x18\x18 \x01(\x03R\x10gateLimitSeconds\x129\n" +
-	"\bverdicts\x18\x19 \x03(\v2\x1d.orrery.engine.v1.StepVerdictR\bverdicts\x12\x16\n" +
+	"\rstage_started\x18\x16 \x01(\x03R\fstageStarted\x12\x16\n" +
 	"\x06caller\x18\x1a \x01(\tR\x06caller\x12\x18\n" +
 	"\asummary\x18\x1b \x01(\tR\asummary\x12\x12\n" +
 	"\x04host\x18\x1e \x01(\tR\x04host\x12\x18\n" +
@@ -1952,7 +1709,7 @@ const file_orrery_engine_v1_step_proto_rawDesc = "" +
 	"\fprompt_bytes\x18! \x01(\x03R\vpromptBytes\x12L\n" +
 	"\x0fprompt_sections\x18\" \x03(\v2#.orrery.engine.v1.StepPromptSectionR\x0epromptSections\x12\x18\n" +
 	"\aharness\x18# \x01(\tR\aharness\x12\x14\n" +
-	"\x05model\x18$ \x01(\tR\x05modelJ\x04\b\x1c\x10\x1dJ\x04\b\x1d\x10\x1eR\fred_evidenceR\x0egreen_evidence\"=\n" +
+	"\x05model\x18$ \x01(\tR\x05modelJ\x04\b\x0e\x10\x11J\x04\b\x17\x10\x1aJ\x04\b\x1c\x10\x1dJ\x04\b\x1d\x10\x1e\"=\n" +
 	"\x11StepPromptSection\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05bytes\x18\x02 \x01(\x03R\x05bytes\"\x7f\n" +
@@ -1980,31 +1737,23 @@ const file_orrery_engine_v1_step_proto_rawDesc = "" +
 	"\x05round\x18\x03 \x01(\rR\x05round\x12\x14\n" +
 	"\x05lines\x18\x04 \x01(\rR\x05lines\x12\x16\n" +
 	"\x06before\x18\x05 \x01(\rR\x06before\x12\x14\n" +
-	"\x05match\x18\x06 \x01(\tR\x05match\"\xeb\x01\n" +
+	"\x05match\x18\x06 \x01(\tR\x05match\"\xdd\x01\n" +
 	"\x15ReadStepCheckResponse\x12\x14\n" +
 	"\x05round\x18\x01 \x01(\rR\x05round\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x0e\n" +
 	"\x02ok\x18\x03 \x01(\bR\x02ok\x12\x16\n" +
-	"\x06detail\x18\x04 \x01(\tR\x06detail\x12\x12\n" +
-	"\x04kept\x18\x05 \x01(\bR\x04kept\x12\x16\n" +
+	"\x06detail\x18\x04 \x01(\tR\x06detail\x12\x16\n" +
 	"\x06output\x18\x06 \x01(\tR\x06output\x12\x1d\n" +
 	"\n" +
 	"first_line\x18\a \x01(\rR\tfirstLine\x12\x14\n" +
 	"\x05total\x18\b \x01(\rR\x05total\x12\x1f\n" +
 	"\vnext_before\x18\t \x01(\rR\n" +
-	"nextBefore\"l\n" +
-	"\x10ListStepsRequest\x12\x12\n" +
-	"\x04epic\x18\x01 \x01(\tR\x04epic\x12\x12\n" +
-	"\x04task\x18\x02 \x01(\tR\x04task\x12\x18\n" +
+	"nextBeforeJ\x04\b\x05\x10\x06\"P\n" +
+	"\x10ListStepsRequest\x12\x18\n" +
 	"\arunning\x18\x03 \x01(\bR\arunning\x12\x16\n" +
-	"\x06caller\x18\x04 \x01(\bR\x06caller\"\xc1\x01\n" +
+	"\x06caller\x18\x04 \x01(\bR\x06callerJ\x04\b\x01\x10\x02J\x04\b\x02\x10\x03\"G\n" +
 	"\x11ListStepsResponse\x12,\n" +
-	"\x05steps\x18\x01 \x03(\v2\x16.orrery.engine.v1.StepR\x05steps\x12D\n" +
-	"\x05ended\x18\x02 \x03(\v2..orrery.engine.v1.ListStepsResponse.EndedEntryR\x05ended\x1a8\n" +
-	"\n" +
-	"EndedEntry\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\x05R\x05value:\x028\x01\"!\n" +
+	"\x05steps\x18\x01 \x03(\v2\x16.orrery.engine.v1.StepR\x05stepsJ\x04\b\x02\x10\x03\"!\n" +
 	"\x0fHoldStepRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x12\n" +
 	"\x10HoldStepResponse\"6\n" +
@@ -2014,20 +1763,14 @@ const file_orrery_engine_v1_step_proto_rawDesc = "" +
 	"\x11NudgeStepResponse\"#\n" +
 	"\x11ResumeStepRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x14\n" +
-	"\x12ResumeStepResponse\"\x9f\x01\n" +
+	"\x12ResumeStepResponse\"\x93\x01\n" +
 	"\tStepCheck\x12\x14\n" +
 	"\x05round\x18\x01 \x01(\rR\x05round\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x0e\n" +
 	"\x02ok\x18\x03 \x01(\bR\x02ok\x12\x16\n" +
 	"\x06detail\x18\x04 \x01(\tR\x06detail\x12\x16\n" +
 	"\x06stdout\x18\x05 \x01(\tR\x06stdout\x12\x16\n" +
-	"\x06stderr\x18\x06 \x01(\tR\x06stderr\x12\x10\n" +
-	"\x03log\x18\a \x01(\tR\x03log\"i\n" +
-	"\vStepVerdict\x12\x14\n" +
-	"\x05round\x18\x01 \x01(\rR\x05round\x12\x12\n" +
-	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x18\n" +
-	"\averdict\x18\x03 \x01(\tR\averdict\x12\x16\n" +
-	"\x06detail\x18\x04 \x01(\tR\x06detail2\xa8\x06\n" +
+	"\x06stderr\x18\x06 \x01(\tR\x06stderrJ\x04\b\a\x10\b2\xa8\x06\n" +
 	"\x05Steps\x12T\n" +
 	"\tStartStep\x12\".orrery.engine.v1.StartStepRequest\x1a#.orrery.engine.v1.StartStepResponse\x12Q\n" +
 	"\bStopStep\x12!.orrery.engine.v1.StopStepRequest\x1a\".orrery.engine.v1.StopStepResponse\x12W\n" +
@@ -2054,7 +1797,7 @@ func file_orrery_engine_v1_step_proto_rawDescGZIP() []byte {
 	return file_orrery_engine_v1_step_proto_rawDescData
 }
 
-var file_orrery_engine_v1_step_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
+var file_orrery_engine_v1_step_proto_msgTypes = make([]protoimpl.MessageInfo, 22)
 var file_orrery_engine_v1_step_proto_goTypes = []any{
 	(*StartStepRequest)(nil),       // 0: orrery.engine.v1.StartStepRequest
 	(*StartStepResponse)(nil),      // 1: orrery.engine.v1.StartStepResponse
@@ -2078,40 +1821,36 @@ var file_orrery_engine_v1_step_proto_goTypes = []any{
 	(*ResumeStepRequest)(nil),      // 19: orrery.engine.v1.ResumeStepRequest
 	(*ResumeStepResponse)(nil),     // 20: orrery.engine.v1.ResumeStepResponse
 	(*StepCheck)(nil),              // 21: orrery.engine.v1.StepCheck
-	(*StepVerdict)(nil),            // 22: orrery.engine.v1.StepVerdict
-	nil,                            // 23: orrery.engine.v1.ListStepsResponse.EndedEntry
 }
 var file_orrery_engine_v1_step_proto_depIdxs = []int32{
 	6,  // 0: orrery.engine.v1.StepStatusResponse.step:type_name -> orrery.engine.v1.Step
 	21, // 1: orrery.engine.v1.Step.checks:type_name -> orrery.engine.v1.StepCheck
-	22, // 2: orrery.engine.v1.Step.verdicts:type_name -> orrery.engine.v1.StepVerdict
-	7,  // 3: orrery.engine.v1.Step.prompt_sections:type_name -> orrery.engine.v1.StepPromptSection
-	10, // 4: orrery.engine.v1.ReadStepResultResponse.outline:type_name -> orrery.engine.v1.StepResultField
-	6,  // 5: orrery.engine.v1.ListStepsResponse.steps:type_name -> orrery.engine.v1.Step
-	23, // 6: orrery.engine.v1.ListStepsResponse.ended:type_name -> orrery.engine.v1.ListStepsResponse.EndedEntry
-	0,  // 7: orrery.engine.v1.Steps.StartStep:input_type -> orrery.engine.v1.StartStepRequest
-	2,  // 8: orrery.engine.v1.Steps.StopStep:input_type -> orrery.engine.v1.StopStepRequest
-	4,  // 9: orrery.engine.v1.Steps.StepStatus:input_type -> orrery.engine.v1.StepStatusRequest
-	8,  // 10: orrery.engine.v1.Steps.ReadStepResult:input_type -> orrery.engine.v1.ReadStepResultRequest
-	11, // 11: orrery.engine.v1.Steps.ReadStepCheck:input_type -> orrery.engine.v1.ReadStepCheckRequest
-	13, // 12: orrery.engine.v1.Steps.ListSteps:input_type -> orrery.engine.v1.ListStepsRequest
-	15, // 13: orrery.engine.v1.Steps.HoldStep:input_type -> orrery.engine.v1.HoldStepRequest
-	17, // 14: orrery.engine.v1.Steps.NudgeStep:input_type -> orrery.engine.v1.NudgeStepRequest
-	19, // 15: orrery.engine.v1.Steps.ResumeStep:input_type -> orrery.engine.v1.ResumeStepRequest
-	1,  // 16: orrery.engine.v1.Steps.StartStep:output_type -> orrery.engine.v1.StartStepResponse
-	3,  // 17: orrery.engine.v1.Steps.StopStep:output_type -> orrery.engine.v1.StopStepResponse
-	5,  // 18: orrery.engine.v1.Steps.StepStatus:output_type -> orrery.engine.v1.StepStatusResponse
-	9,  // 19: orrery.engine.v1.Steps.ReadStepResult:output_type -> orrery.engine.v1.ReadStepResultResponse
-	12, // 20: orrery.engine.v1.Steps.ReadStepCheck:output_type -> orrery.engine.v1.ReadStepCheckResponse
-	14, // 21: orrery.engine.v1.Steps.ListSteps:output_type -> orrery.engine.v1.ListStepsResponse
-	16, // 22: orrery.engine.v1.Steps.HoldStep:output_type -> orrery.engine.v1.HoldStepResponse
-	18, // 23: orrery.engine.v1.Steps.NudgeStep:output_type -> orrery.engine.v1.NudgeStepResponse
-	20, // 24: orrery.engine.v1.Steps.ResumeStep:output_type -> orrery.engine.v1.ResumeStepResponse
-	16, // [16:25] is the sub-list for method output_type
-	7,  // [7:16] is the sub-list for method input_type
-	7,  // [7:7] is the sub-list for extension type_name
-	7,  // [7:7] is the sub-list for extension extendee
-	0,  // [0:7] is the sub-list for field type_name
+	7,  // 2: orrery.engine.v1.Step.prompt_sections:type_name -> orrery.engine.v1.StepPromptSection
+	10, // 3: orrery.engine.v1.ReadStepResultResponse.outline:type_name -> orrery.engine.v1.StepResultField
+	6,  // 4: orrery.engine.v1.ListStepsResponse.steps:type_name -> orrery.engine.v1.Step
+	0,  // 5: orrery.engine.v1.Steps.StartStep:input_type -> orrery.engine.v1.StartStepRequest
+	2,  // 6: orrery.engine.v1.Steps.StopStep:input_type -> orrery.engine.v1.StopStepRequest
+	4,  // 7: orrery.engine.v1.Steps.StepStatus:input_type -> orrery.engine.v1.StepStatusRequest
+	8,  // 8: orrery.engine.v1.Steps.ReadStepResult:input_type -> orrery.engine.v1.ReadStepResultRequest
+	11, // 9: orrery.engine.v1.Steps.ReadStepCheck:input_type -> orrery.engine.v1.ReadStepCheckRequest
+	13, // 10: orrery.engine.v1.Steps.ListSteps:input_type -> orrery.engine.v1.ListStepsRequest
+	15, // 11: orrery.engine.v1.Steps.HoldStep:input_type -> orrery.engine.v1.HoldStepRequest
+	17, // 12: orrery.engine.v1.Steps.NudgeStep:input_type -> orrery.engine.v1.NudgeStepRequest
+	19, // 13: orrery.engine.v1.Steps.ResumeStep:input_type -> orrery.engine.v1.ResumeStepRequest
+	1,  // 14: orrery.engine.v1.Steps.StartStep:output_type -> orrery.engine.v1.StartStepResponse
+	3,  // 15: orrery.engine.v1.Steps.StopStep:output_type -> orrery.engine.v1.StopStepResponse
+	5,  // 16: orrery.engine.v1.Steps.StepStatus:output_type -> orrery.engine.v1.StepStatusResponse
+	9,  // 17: orrery.engine.v1.Steps.ReadStepResult:output_type -> orrery.engine.v1.ReadStepResultResponse
+	12, // 18: orrery.engine.v1.Steps.ReadStepCheck:output_type -> orrery.engine.v1.ReadStepCheckResponse
+	14, // 19: orrery.engine.v1.Steps.ListSteps:output_type -> orrery.engine.v1.ListStepsResponse
+	16, // 20: orrery.engine.v1.Steps.HoldStep:output_type -> orrery.engine.v1.HoldStepResponse
+	18, // 21: orrery.engine.v1.Steps.NudgeStep:output_type -> orrery.engine.v1.NudgeStepResponse
+	20, // 22: orrery.engine.v1.Steps.ResumeStep:output_type -> orrery.engine.v1.ResumeStepResponse
+	14, // [14:23] is the sub-list for method output_type
+	5,  // [5:14] is the sub-list for method input_type
+	5,  // [5:5] is the sub-list for extension type_name
+	5,  // [5:5] is the sub-list for extension extendee
+	0,  // [0:5] is the sub-list for field type_name
 }
 
 func init() { file_orrery_engine_v1_step_proto_init() }
@@ -2125,7 +1864,7 @@ func file_orrery_engine_v1_step_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orrery_engine_v1_step_proto_rawDesc), len(file_orrery_engine_v1_step_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   24,
+			NumMessages:   22,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

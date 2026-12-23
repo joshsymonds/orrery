@@ -67,21 +67,19 @@ type StepsClient interface {
 	// field's value, and one that also names an item returns one element of that array field. A value is paged over its
 	// runes: it is cut to the request's limit from its offset, and next_offset names where the rest starts.
 	ReadStepResult(context.Context, *connect.Request[v1.ReadStepResultRequest]) (*connect.Response[v1.ReadStepResultResponse], error)
-	// ReadStepCheck returns one check's detail and a slice of its kept output, bounded. The check is the one the request
-	// names, in the round it names or in its last round. The output is a slice of the check's kept gate log, or of its
-	// stored stdout and stderr when no log was kept: at most 80 lines, each cut to 150 runes, and the detail is cut to
-	// 4000 runes.
+	// ReadStepCheck returns one check's detail and a slice of its output, bounded. The check is the one the request names,
+	// in the round it names or in its last round. The output is a slice of the check's stored stdout and stderr: at most
+	// 80 lines, each cut to 150 runes, and the detail is cut to 4000 runes.
 	ReadStepCheck(context.Context, *connect.Request[v1.ReadStepCheckRequest]) (*connect.Response[v1.ReadStepCheckResponse], error)
-	// ListSteps lists the labelled steps, oldest first. An unlabelled step is listed only by a caller listing. A listed
-	// step carries no result: its summary carries what a list reads of it. A list of the
-	// running steps also counts, by epic, the matching steps that have ended, without reading them.
+	// ListSteps lists the steps, oldest first. A listed step carries no result: its summary carries what a list reads of
+	// it.
 	ListSteps(context.Context, *connect.Request[v1.ListStepsRequest]) (*connect.Response[v1.ListStepsResponse], error)
 	// HoldStep interrupts the step's running turn and holds the step until a nudge or a stop. The interrupted turn is no
-	// round. A step with no turn running, one already held, or one running its gate refuses with failed_precondition.
+	// round. A step with no turn running or one already held refuses with failed_precondition.
 	HoldStep(context.Context, *connect.Request[v1.HoldStepRequest]) (*connect.Response[v1.HoldStepResponse], error)
 	// NudgeStep sends the owner's text to the step. A held step resumes with it. A running turn is interrupted and the
-	// step continued with the text instead of a round. A step with no turn running, or one running its gate, refuses with
-	// failed_precondition. OK means the nudge landed; it neither spends nor replaces the watchdog's nudge.
+	// step continued with the text instead of a round. A step with no turn running refuses with failed_precondition. OK
+	// means the nudge landed.
 	NudgeStep(context.Context, *connect.Request[v1.NudgeStepRequest]) (*connect.Response[v1.NudgeStepResponse], error)
 	// ResumeStep resumes a step a usage limit holds: the owner's prompt that the limit has reset respawns the step's
 	// process in its session. A step no limit holds refuses with failed_precondition, and an id with no row with
@@ -229,21 +227,19 @@ type StepsHandler interface {
 	// field's value, and one that also names an item returns one element of that array field. A value is paged over its
 	// runes: it is cut to the request's limit from its offset, and next_offset names where the rest starts.
 	ReadStepResult(context.Context, *connect.Request[v1.ReadStepResultRequest]) (*connect.Response[v1.ReadStepResultResponse], error)
-	// ReadStepCheck returns one check's detail and a slice of its kept output, bounded. The check is the one the request
-	// names, in the round it names or in its last round. The output is a slice of the check's kept gate log, or of its
-	// stored stdout and stderr when no log was kept: at most 80 lines, each cut to 150 runes, and the detail is cut to
-	// 4000 runes.
+	// ReadStepCheck returns one check's detail and a slice of its output, bounded. The check is the one the request names,
+	// in the round it names or in its last round. The output is a slice of the check's stored stdout and stderr: at most
+	// 80 lines, each cut to 150 runes, and the detail is cut to 4000 runes.
 	ReadStepCheck(context.Context, *connect.Request[v1.ReadStepCheckRequest]) (*connect.Response[v1.ReadStepCheckResponse], error)
-	// ListSteps lists the labelled steps, oldest first. An unlabelled step is listed only by a caller listing. A listed
-	// step carries no result: its summary carries what a list reads of it. A list of the
-	// running steps also counts, by epic, the matching steps that have ended, without reading them.
+	// ListSteps lists the steps, oldest first. A listed step carries no result: its summary carries what a list reads of
+	// it.
 	ListSteps(context.Context, *connect.Request[v1.ListStepsRequest]) (*connect.Response[v1.ListStepsResponse], error)
 	// HoldStep interrupts the step's running turn and holds the step until a nudge or a stop. The interrupted turn is no
-	// round. A step with no turn running, one already held, or one running its gate refuses with failed_precondition.
+	// round. A step with no turn running or one already held refuses with failed_precondition.
 	HoldStep(context.Context, *connect.Request[v1.HoldStepRequest]) (*connect.Response[v1.HoldStepResponse], error)
 	// NudgeStep sends the owner's text to the step. A held step resumes with it. A running turn is interrupted and the
-	// step continued with the text instead of a round. A step with no turn running, or one running its gate, refuses with
-	// failed_precondition. OK means the nudge landed; it neither spends nor replaces the watchdog's nudge.
+	// step continued with the text instead of a round. A step with no turn running refuses with failed_precondition. OK
+	// means the nudge landed.
 	NudgeStep(context.Context, *connect.Request[v1.NudgeStepRequest]) (*connect.Response[v1.NudgeStepResponse], error)
 	// ResumeStep resumes a step a usage limit holds: the owner's prompt that the limit has reset respawns the step's
 	// process in its session. A step no limit holds refuses with failed_precondition, and an id with no row with
