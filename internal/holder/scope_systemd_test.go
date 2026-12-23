@@ -25,7 +25,7 @@ func TestScopeKeepsItsCommandLiteral(t *testing.T) {
 	}
 	literal := []string{`$$`, `${HOME##*/}`, `$HOME`, `"$@"`, `$1`}
 	unit := "orrery-scope-literal-test-" + strconv.Itoa(os.Getpid())
-	argv := append(scopeFlags(false, unit), printf, `%s\n`)
+	argv := append(scopeFlags(unit), printf, `%s\n`)
 	cmd := exec.Command(systemdRun, append(argv, literal...)...)
 	var stdout, stderr strings.Builder
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
