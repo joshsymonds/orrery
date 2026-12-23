@@ -60,9 +60,12 @@ func TestDirectAssignmentStartsWithoutAPlanner(t *testing.T) {
 		{ID: "build", Kind: kindBuild}, {ID: "integrate", Kind: kindIntegrate},
 	}}}}
 	reg := integrateKinds(kinds.Integrate{})
-	rows := kinds.Rows{Epic: store.ChangeRow{ID: runEpic, Base: "main", Tasks: []store.ChangeTask{{Seq: 1, Status: taskOpen}}}}
+	rows := kinds.Rows{
+		Epic: store.ChangeRow{ID: runEpic, Base: "main", Tasks: []store.ChangeTask{{Seq: 1, Status: taskOpen}}},
+	}
 	acts := Decide(flow, rows, reg)
-	if len(acts) != 1 || acts[0].Kind != ActStart || acts[0].Trigger != nil || acts[0].Runs[0].Kind != "engineer" || acts[0].Runs[0].Mark != 0 {
+	if len(acts) != 1 || acts[0].Kind != ActStart || acts[0].Trigger != nil || acts[0].Runs[0].Kind != "engineer" ||
+		acts[0].Runs[0].Mark != 0 {
 		t.Fatalf("first plan = %+v", acts)
 	}
 	plan := acts[0].Runs[0]
@@ -97,8 +100,12 @@ func TestDirectAssignmentStartsWithoutAPlanner(t *testing.T) {
 	}
 	rows.Epic.Tasks[0].Status, rows.Epic.Tasks[0].Batch = taskDone, "plan/candidate/integrate"
 	rows.Runs = append(rows.Runs, store.NodeRun{
-		Path: "plan/candidate/integrate", Kind: kindIntegrate, State: store.NodeEnded, Outcome: outcomePassed, Revision: "c1",
-		Result: `{"base":"main","candidate":"c1","composed":[{"task":1,"commit":"c1"}],"leftOut":[]}`,
+		Path:     "plan/candidate/integrate",
+		Kind:     kindIntegrate,
+		State:    store.NodeEnded,
+		Outcome:  outcomePassed,
+		Revision: "c1",
+		Result:   `{"base":"main","candidate":"c1","composed":[{"task":1,"commit":"c1"}],"leftOut":[]}`,
 	})
 	acts = Decide(flow, rows, reg)
 	if len(acts) != 1 || acts[0].Kind != ActEnd || !acts[0].Built {
@@ -127,7 +134,8 @@ func TestEngineerReturnResumesAtWork(t *testing.T) {
 		{Path: "release/A1/work", Kind: "engineer", State: store.NodeRunning},
 	}}
 	acts := Decide(flow, rows, reg)
-	if len(acts) != 1 || acts[0].Kind != ActRun || acts[0].Path != "release/A1/work" || acts[0].NodeKind != store.EngineerRun {
+	if len(acts) != 1 || acts[0].Kind != ActRun || acts[0].Path != "release/A1/work" ||
+		acts[0].NodeKind != store.EngineerRun {
 		t.Fatalf("did not resume correction: %+v", acts)
 	}
 	rows.Runs[2].State = store.NodeEnded
@@ -140,13 +148,31 @@ func TestEngineerReturnResumesAtWork(t *testing.T) {
 
 func TestEngineerResubmissionAfterFailedIntegration(t *testing.T) {
 	t.Parallel()
-	flow := workflow.Workflow{Nodes: []workflow.Node{kindNode("plan", kindPlan, kindNode("build", kindBuild), kindNode("check", kindIntegrate))}}
-	rows := kinds.Rows{Epic: store.ChangeRow{ID: runEpic, Base: "base", Tasks: []store.ChangeTask{{Seq: 1, Status: taskDone, Generation: 1}}}, Runs: []store.NodeRun{
-		{Path: "plan", Kind: store.EngineerRun, State: store.NodeRunning},
-		{Path: "plan/candidate/check", Kind: kindIntegrate, State: store.NodeEnded, Outcome: "failed", Revision: "rejected"},
-	}}
+	flow := workflow.Workflow{
+		Nodes: []workflow.Node{
+			kindNode("plan", kindPlan, kindNode("build", kindBuild), kindNode("check", kindIntegrate)),
+		},
+	}
+	rows := kinds.Rows{
+		Epic: store.ChangeRow{
+			ID:    runEpic,
+			Base:  "base",
+			Tasks: []store.ChangeTask{{Seq: 1, Status: taskDone, Generation: 1}},
+		},
+		Runs: []store.NodeRun{
+			{Path: "plan", Kind: store.EngineerRun, State: store.NodeRunning},
+			{
+				Path:     "plan/candidate/check",
+				Kind:     kindIntegrate,
+				State:    store.NodeEnded,
+				Outcome:  "failed",
+				Revision: "rejected",
+			},
+		},
+	}
 	acts := Decide(flow, rows, integrateKinds(kinds.Integrate{}))
-	if len(acts) != 1 || acts[0].Kind != ActStart || acts[0].Runs[0].Kind != kindIntegrate || acts[0].Runs[0].Path == rows.Runs[1].Path {
+	if len(acts) != 1 || acts[0].Kind != ActStart || acts[0].Runs[0].Kind != kindIntegrate ||
+		acts[0].Runs[0].Path == rows.Runs[1].Path {
 		t.Fatalf("reused an ended integration: %+v", acts)
 	}
 }

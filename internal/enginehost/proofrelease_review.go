@@ -221,7 +221,12 @@ func (m ProofModel) ReviewRelease(
 	if start.Prompt, err = releasePrompt(role, brief, claims); err != nil {
 		return nil, err
 	}
-	if start.Schema, err = releaseSchema(brief.Duties, len(brief.Comparisons) > 0, len(prior) > 0, brief.Commissioned); err != nil {
+	if start.Schema, err = releaseSchema(
+		brief.Duties,
+		len(brief.Comparisons) > 0,
+		len(prior) > 0,
+		brief.Commissioned,
+	); err != nil {
 		return nil, err
 	}
 	id, err := m.Steps.Start(ctx, start)
@@ -236,8 +241,13 @@ func (m ProofModel) ReviewRelease(
 	if err = json.Unmarshal([]byte(result), &answer); err != nil {
 		return nil, fmt.Errorf("release review step %s returned no review: %w: %w", id, err, proof.ErrInvalid)
 	}
-	if answer.ReturnToEngineer && (!brief.Commissioned || !slices.ContainsFunc(answer.Challenges, func(c releaseChallenge) bool { return c.Blocking })) {
-		return nil, fmt.Errorf("release review step %s needs an Engineer and a blocking finding to request correction: %w", id, proof.ErrInvalid)
+	if answer.ReturnToEngineer &&
+		(!brief.Commissioned || !slices.ContainsFunc(answer.Challenges, func(c releaseChallenge) bool { return c.Blocking })) {
+		return nil, fmt.Errorf(
+			"release review step %s needs an Engineer and a blocking finding to request correction: %w",
+			id,
+			proof.ErrInvalid,
+		)
 	}
 	if defect := answer.incomplete(len(claims), brief.Duties); defect != "" {
 		return nil, fmt.Errorf("release review step %s is incomplete: %s: %w", id, defect, proof.ErrInvalid)
@@ -265,7 +275,12 @@ func (m ProofModel) ReviewRelease(
 				findings = append(findings, fmt.Sprintf("%s: %s — %s", ch.Duty, ch.Challenge, ch.Finding))
 			}
 		}
-		request := &CandidateCorrection{Change: brief.Change, Candidate: brief.Candidate, Step: id, Findings: strings.Join(findings, "\n")}
+		request := &CandidateCorrection{
+			Change:    brief.Change,
+			Candidate: brief.Candidate,
+			Step:      id,
+			Findings:  strings.Join(findings, "\n"),
+		}
 		for i := range out {
 			if out[i].Err != nil {
 				return nil, out[i].Err

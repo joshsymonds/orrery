@@ -102,7 +102,12 @@ func readReturn(ctx context.Context, queries *sqlcgen.Queries, epic string) (ret
 }
 
 // stands reports whether the Change, its release and its assignment are still as the refusal of candidate found them.
-func (now *returnState) stands(ctx context.Context, q *sqlcgen.Queries, release, engineer NodeRun, candidate, reviewer string) (bool, error) {
+func (now *returnState) stands(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	release, engineer NodeRun,
+	candidate, reviewer string,
+) (bool, error) {
 	if !now.unheld() || now.head.Candidate != "" || !now.assigned() ||
 		!releaseStands(now.nodes, release, engineer, candidate) {
 		return false, nil

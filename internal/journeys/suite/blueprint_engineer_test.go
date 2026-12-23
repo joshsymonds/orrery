@@ -24,7 +24,9 @@ func blueprintEngineer() journeys.Scenario {
 		if _, err := ordinaryWrite(ctx, t, t.call); err != nil {
 			return "", err
 		}
-		t.Structured = []byte(`{"status":"done","declared_files":[{"path":"greeting.go","reason":"The greeting function supplies the displayed line."},{"path":"greeting_test.go","reason":"Exercise the CLI in the agreed example."}]}`)
+		t.Structured = []byte(
+			`{"status":"done","declared_files":[{"path":"greeting.go","reason":"The greeting function supplies the displayed line."},{"path":"greeting_test.go","reason":"Exercise the CLI in the agreed example."}]}`,
+		)
 		return string(t.Structured), observeParticipant(t, string(t.Structured))
 	}
 	sc := assignedProposal(d, blueprintCommands)

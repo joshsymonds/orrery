@@ -80,6 +80,10 @@ if [[ ${1:-} == test ]]; then
             kind=recipe
         elif is test "${farewell[@]}"; then
             kind=farewell-recipe
+        elif is test -count=1 -v -run '^TestReady$' .; then
+            kind=ready-recipe
+        elif is test -count=1 -v -run '^TestNonEmpty$' .; then
+            kind=control-recipe
         elif is test -count=1 -v -run '^Example$' .; then
             kind=example
         fi
@@ -88,6 +92,8 @@ if [[ ${1:-} == test ]]; then
             kind=direct
         elif [[ -n ${ORRERY_RUN_INFO-} && ! -v ORRERY_GATE_HOLDER_ID ]] && is test -count=1 -v -run '^TestNonEmpty$' .; then
             kind=control
+        elif [[ -n ${ORRERY_RUN_INFO-} && ! -v ORRERY_GATE_HOLDER_ID ]] && is test -count=1 -v -run '^TestReady$' .; then
+            kind=ready
         elif is test -overlay=greeting-overlay.json "${capture[@]:1}" && [[ -n ${ORRERY_RUN_INFO-} && ! -v ORRERY_GATE_HOLDER_ID ]]; then
             kind=greeting-capture
         elif is test "${farewell[@]}"; then
@@ -184,7 +190,7 @@ func collectGoTests(rec journeys.Recorder) error {
 				"recipe",
 				"gate",
 				"direct",
-				"control",
+				"control", "control-recipe", "ready", "ready-recipe",
 				"checkout",
 				"whole",
 				"coverage",

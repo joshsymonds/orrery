@@ -358,6 +358,7 @@ func unclaimedItems(rows Rows) []string {
 // enclosingPlan returns the running plan run whose body holds run, and whether there is one.
 func enclosingPlan(run store.NodeRun, runs []store.NodeRun) (store.NodeRun, bool) {
 	return firstMatch(runs, func(plan store.NodeRun) bool {
-		return (plan.Kind == kindPlan || plan.Kind == store.EngineerRun) && plan.State == store.NodeRunning && strings.HasPrefix(run.Path, plan.Path+"/")
+		return (plan.Kind == kindPlan || plan.Kind == store.EngineerRun) && plan.State == store.NodeRunning &&
+			strings.HasPrefix(run.Path, plan.Path+"/")
 	})
 }

@@ -43,6 +43,10 @@ func TestGoCounterNamesOnlyExpectedInvocations(t *testing.T) {
 		argv []string
 		want string
 	}{
+		{"recipe ready", reviewed, "", []string{"test", "-count=1", "-v", "-run", "^TestReady$", "."}, "ready-recipe"},
+		{"recipe control", reviewed, "", []string{"test", "-count=1", "-v", "-run", "^TestNonEmpty$", "."}, "control-recipe"},
+		{"ready", []string{"ORRERY_RUN_INFO=fixture"}, "", []string{"test", "-count=1", "-v", "-run", "^TestReady$", "."}, "ready"},
+		{"unadmitted ready", []string{"ORRERY_RUN_INFO="}, "", []string{"test", "-count=1", "-v", "-run", "^TestReady$", "."}, "unknown"},
 		{"recipe member", reviewed, "", member, "recipe"},
 		{"recipe claim capture", reviewed, "", capture, "recipe"},
 		{"Engineer example", reviewed, "", []string{"test", "-count=1", "-v", "-run", "^Example$", "."}, "example"},

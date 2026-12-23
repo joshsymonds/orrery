@@ -208,6 +208,10 @@ func (rt *runtime) verifyDelivery(ctx context.Context, rec journeys.Recorder) er
 	return rt.verifyPublication(ctx, rec)
 }
 func (rt *runtime) awaitJudgment(ctx context.Context, rec journeys.Recorder) error {
+	return rt.awaitSummary(ctx, rec, "The released greeting is verified.")
+}
+
+func (rt *runtime) awaitSummary(ctx context.Context, rec journeys.Recorder, summary string) error {
 	judged := false
 	event, err := rec.Await(ctx, func(e journeys.Event) bool {
 		if e.Name == "combined" && e.Source == "director" {
@@ -218,7 +222,7 @@ func (rt *runtime) awaitJudgment(ctx context.Context, rec journeys.Recorder) err
 	if err != nil || event.Outcome != "ok" {
 		return errors.New("delivery participant failed")
 	}
-	return rt.ordinaryIdle(ctx, rec)
+	return rt.awaitClosure(ctx, rec, summary)
 }
 
 func (rt *runtime) verifyPublication(ctx context.Context, rec journeys.Recorder) error {

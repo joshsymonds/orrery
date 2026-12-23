@@ -6,16 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/childproc"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/journeys"
 	"github.com/joshsymonds/orrery/internal/journeys/director"
@@ -27,13 +23,12 @@ import (
 )
 
 const (
-	multipleCase = "delivery-comparison-multiple"
+	multipleSummary = "The released greeting and its readiness are verified."
+	multipleCase    = "delivery-comparison-multiple"
 	// multipleMapped records which receipts the reviewer, then the Director, found under each Requirement.
 	multipleMapped = "mixed-subjects"
-	// multipleUnexpected is the participant's reason for refusing a turn, kept in the trace.
-	multipleUnexpected = "mixed-unexpected"
-	multipleTask       = "T1"
-	acceptedClaim      = "accepted-claim"
+	multipleTask   = "T1"
+	acceptedClaim  = "accepted-claim"
 )
 
 // multipleSubject is one proof of the contribution, in the order the Change declares them.
@@ -80,30 +75,10 @@ func deliveryMultiple() journeys.Scenario {
 	const policy = ".orrery/proof-stages.toml"
 	m.files[policy] = "integrated_comparisons = true\n" + m.files[policy]
 	m.files[workflow.TestFile] = multipleTests
-	m.configure = func() error { return os.WriteFile("/work/bin/go", []byte(multipleCounter()), 0700) }
 	m.prompt, m.propose = director.MultiplePrompt, director.CommissionMultiple
-	m.participant = func(ctx context.Context, t *turn) (string, error) {
-		reply, err := m.turn(ctx, t)
-		if err != nil {
-			t.rec.Emit(journeys.Event{
-				Source: "owner", Kind: journeys.Barrier, Name: multipleUnexpected, Role: t.role, Outcome: err.Error(),
-			})
-		}
-		return reply, err
-	}
+	m.participant = m.turn
 	m.delivery.finish = m.finish
 	return m.scenario()
-}
-
-// multipleCounter also names the second Requirement's test and tells a recipe's control from the direct one.
-func multipleCounter() string {
-	const recipe, direct = "            kind=farewell-recipe\n", "            kind=control\n"
-	counter := strings.Replace(countGo, recipe, recipe+
-		"        elif is test -count=1 -v -run '^TestReady$' .; then\n            kind=ready-recipe\n"+
-		"        elif is test -count=1 -v -run '^TestNonEmpty$' .; then\n            kind=control-recipe\n", 1)
-	return strings.Replace(counter, direct, direct+
-		"        elif [[ -n ${ORRERY_RUN_INFO-} && ! -v ORRERY_GATE_HOLDER_ID ]] && "+
-		"is test -count=1 -v -run '^TestReady$' .; then\n            kind=ready\n", 1)
 }
 
 func (m *multiplePlay) turn(ctx context.Context, t *turn) (string, error) {
@@ -324,7 +299,7 @@ func multipleAttributed(claims []multipleClaim, after map[string]string, require
 			return fmt.Errorf("claim of %q runs an unknown command %q", c.Requirement, c.Argv)
 		}
 		s := multipleSubjects()[i]
-		if s.requirement != "" && c.Requirement != s.requirement {
+		if c.Requirement != s.requirement {
 			return fmt.Errorf("%s is attributed to %q, not %s", s.test, c.Requirement, s.requirement)
 		}
 		if requirement != "" && s.requirement != "" && s.requirement != requirement {
@@ -367,7 +342,7 @@ func (m *multiplePlay) fulfill(ctx context.Context, t *turn) (string, error) {
 	}
 	m.judged.Store(true)
 	t.rec.Emit(journeys.Event{Source: "director", Kind: journeys.Protocol, Name: "combined"})
-	return "The released greeting and its readiness are verified.", nil
+	return multipleSummary, nil
 }
 
 // assess answers both obligations of each Requirement on the delivered revision, once each.
@@ -486,7 +461,7 @@ func multipleReady(ctx context.Context, t *turn, e *v1.ProofsGetResponse_Entry, 
 }
 
 func (m *multiplePlay) finish(ctx context.Context, rec journeys.Recorder) error {
-	if err := m.rt.awaitJudgment(ctx, rec); err != nil {
+	if err := m.rt.awaitSummary(ctx, rec, multipleSummary); err != nil {
 		return err
 	}
 	r, err := owner.Read(ctx, m.rt.client, director.DesignID)
@@ -549,54 +524,20 @@ func multipleFulfilled(r *v1.DeliveryRecord) string {
 }
 
 func (m *multiplePlay) scenario() journeys.Scenario {
-	const tests = "go-test-invocations"
 	sc := m.delivery.scenario()
 	sc.Name, sc.Smoke, sc.Groups = multipleCase, false, []string{"proof", "delivery"}
-	sc.Required = append(sc.Required, tests, multipleMapped, "mixed-evidence", "mixed-work")
+	sc.Required = append(sc.Required, multipleMapped, "mixed-evidence", "mixed-work")
 	requireWardenWork(&sc)
-	setup, cleanup, check := sc.Setup, sc.Cleanup, sc.Verdict
-	var record journeys.Recorder
-	sc.Setup = func(ctx context.Context, rec journeys.Recorder) error {
-		record = rec
-		if err := installGoCounter(); err != nil {
-			return err
-		}
-		return setup(ctx, rec)
-	}
-	sc.Cleanup = func(ctx context.Context) error {
-		return errors.Join(cleanup(ctx), multipleCollect(record))
-	}
+	check := sc.Verdict
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
 		return append(check(events),
-			journeys.Check{Name: tests, Pass: multipleTested(events)},
 			journeys.Check{Name: multipleMapped, Pass: multipleMappings(events)},
 			journeys.Check{Name: "mixed-evidence", Pass: multipleEvidence(events)},
 			journeys.Check{Name: "mixed-work", Pass: multipleWorked(events)})
 	}
-	return sc
+	return countGoWork(sc, multipleTestWork())
 }
 
-// multipleCollect records each test process by its kind. A kind this delivery does not expect leaves only as unknown.
-func multipleCollect(rec journeys.Recorder) error {
-	entries, err := os.ReadDir(testInvocations)
-	if err != nil {
-		return err
-	}
-	for _, entry := range entries {
-		raw, err := os.ReadFile(filepath.Join(testInvocations, entry.Name()))
-		if err != nil {
-			return err
-		}
-		kind := string(raw)
-		if kind != "control-recipe" && multipleTestWork()[kind] == 0 {
-			kind = "unknown"
-		}
-		rec.Emit(journeys.Event{Source: "go-tests", Kind: journeys.Command, Name: kind})
-	}
-	return nil
-}
-
-// multipleMappings requires the review's attribution of both Requirements first, then one for each at fulfillment.
 func multipleMappings(events []journeys.Event) bool {
 	var got []string
 	for _, e := range events {
@@ -638,24 +579,19 @@ func multipleWorked(events []journeys.Event) bool {
 	})
 }
 
-// multipleTested counts test processes. Each proof runs on the base, on the candidate and in isolation, once. The task
-// gate, the assembled candidate and the delivered revision then repeat each Requirement's test. The control repeats on
-// the assembled candidate, and on the delivered revision for one or both of the Requirements it supports.
-func multipleTested(events []journeys.Event) bool {
-	got := map[string]int{}
-	for _, e := range events {
-		if e.Source == "go-tests" && e.Kind == journeys.Command {
-			got[e.Name]++
-		}
-	}
-	controls := got["control-recipe"]
-	delete(got, "control-recipe")
-	return (controls == 2 || controls == 3) && maps.Equal(got, multipleTestWork())
-}
-
+// Each item runs at the base, on the submission and in isolation. The
+// shared package recipe measures the greeting. Each delivered claim
+// includes its own test and the supporting control.
 func multipleTestWork() map[string]int {
 	return map[string]int{
-		"direct": 3, "ready": 3, "control": 3, "recipe": 6, "ready-recipe": 3, "gate": 1, "checkout": 1,
+		"direct":         3,
+		"ready":          3,
+		"control":        3,
+		"recipe":         6,
+		"ready-recipe":   2,
+		"control-recipe": 3,
+		"gate":           1,
+		"checkout":       1,
 	}
 }
 
@@ -667,54 +603,31 @@ func multipleExample() (text, base string, pairs []multiplePair) {
 	for i, s := range multipleSubjects() {
 		exit := map[string]int{"FAIL": 1}[s.before]
 		red, green, original := fmt.Sprintf("%032d", 3*i), fmt.Sprintf("%032d", 3*i+1), fmt.Sprintf("%032d", 3*i+2)
-		fmt.Fprintf(&receipts, "red receipt %s at %s: exit %d, ran\nstdout ends:\n%s0s)\n", red, base, exit, s.shown()[0])
+		fmt.Fprintf(
+			&receipts,
+			"red receipt %s at %s: exit %d, ran\nstdout ends:\n%s0s)\n",
+			red,
+			base,
+			exit,
+			s.shown()[0],
+		)
 		fmt.Fprintf(&receipts, "green receipt %s at %s: exit 0, ran\nstdout ends:\n%s0s)\n", green, tip, s.shown()[1])
-		fmt.Fprintf(&originals, "Reproduction %s at %s with tests from %s on base %s (overlay %s), argv [], exit %d, stdout %q\n",
-			s.original, original, tip, base, tip, exit, s.shown()[0]+"0s)\n")
+		fmt.Fprintf(
+			&originals,
+			"Reproduction %s at %s with tests from %s on base %s (overlay %s), argv [], exit %d, stdout %q\n",
+			s.original,
+			original,
+			tip,
+			base,
+			tip,
+			exit,
+			s.shown()[0]+"0s)\n",
+		)
 		pairs = append(pairs, multiplePair{
 			Task: multipleTask, Slot: i, Tests: []string{s.test}, Before: original, After: green,
 		})
 	}
 	return receipts.String() + originals.String(), base, pairs
-}
-
-// Each named test counts apart from the others, and a recipe's run apart from the direct one.
-func TestMultipleCounterNamesEachTest(t *testing.T) {
-	t.Parallel()
-	reviewed, direct := "GREETING_COMMAND_ENV=reviewed", "ORRERY_RUN_INFO=fixture"
-	for _, c := range [][3]string{
-		{reviewed, "TestGreeting", "recipe"}, {reviewed, "TestReady", "ready-recipe"},
-		{reviewed, "TestNonEmpty", "control-recipe"}, {reviewed, "TestOther", "unknown"},
-		{direct, "TestGreeting", "direct"}, {direct, "TestReady", "ready"}, {direct, "TestNonEmpty", "control"},
-		{"ORRERY_RUN_INFO=", "TestReady", "unknown"},
-	} {
-		work := t.TempDir()
-		if err := os.MkdirAll(filepath.Join(work, "bin"), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Mkdir(filepath.Join(work, "test-invocations"), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		sh, counter := bash(t), filepath.Join(work, "bin", "go")
-		script := strings.ReplaceAll(multipleCounter(), "/work/", work+"/")
-		if err := errors.Join(os.WriteFile(counter, []byte(script), 0o700),
-			os.WriteFile(filepath.Join(work, "bin", "real-go"), []byte("#!"+sh+"\n"), 0o700)); err != nil {
-			t.Fatal(err)
-		}
-		cmd := exec.CommandContext(t.Context(), sh, counter, "test", "-count=1", "-v", "-run", "^"+c[1]+"$", ".")
-		cmd.Dir, cmd.Env = work, []string{"PATH=" + os.Getenv("PATH"), c[0]}
-		if err := childproc.Run(cmd); err != nil {
-			t.Fatalf("counter: %v", err)
-		}
-		entries, err := os.ReadDir(filepath.Join(work, "test-invocations"))
-		if err != nil || len(entries) != 1 {
-			t.Fatalf("%d records: %v", len(entries), err)
-		}
-		got, err := os.ReadFile(filepath.Join(work, "test-invocations", entries[0].Name()))
-		if err != nil || string(got) != c[2] {
-			t.Errorf("%s under %s counted as %q, want %q (%v)", c[1], c[0], got, c[2], err)
-		}
-	}
 }
 
 func TestMultipleReceiptsKeepTheirRequirement(t *testing.T) {
@@ -769,16 +682,17 @@ func TestMultipleClaimsKeepTheirRequirement(t *testing.T) {
 		requirement string
 		pass        bool
 	}{
-		"review":                {[]multipleClaim{agreed("R1", "TestGreeting"), agreed("R2", "TestReady"), first, second, control}, "", true},
-		"R1 alone":              {[]multipleClaim{agreed("R1", "TestGreeting"), first}, "R1", true},
-		"R2 with control":       {[]multipleClaim{agreed("R2", "TestReady"), second, shared}, "R2", true},
-		"all under R1":          {[]multipleClaim{first, claim("R1", "TestReady"), control}, "", false},
-		"cross product":         {[]multipleClaim{first, second, claim("R1", "TestReady"), control}, "", false},
-		"borrowed receipt":      {[]multipleClaim{first, borrowed, control}, "", false},
-		"agreement claims only": {[]multipleClaim{agreed("R1", "TestGreeting"), agreed("R2", "TestReady")}, "", false},
-		"control for R2":        {[]multipleClaim{shared}, "R2", false},
-		"sibling under R1":      {[]multipleClaim{first, second}, "R1", false},
-		"no claims":             {nil, "R1", false},
+		"review":                  {[]multipleClaim{agreed("R1", "TestGreeting"), agreed("R2", "TestReady"), first, second, control}, "", true},
+		"R1 alone":                {[]multipleClaim{agreed("R1", "TestGreeting"), first}, "R1", true},
+		"R2 with control":         {[]multipleClaim{agreed("R2", "TestReady"), second, control}, "R2", true},
+		"control cannot claim R2": {[]multipleClaim{second, shared}, "R2", false},
+		"all under R1":            {[]multipleClaim{first, claim("R1", "TestReady"), control}, "", false},
+		"cross product":           {[]multipleClaim{first, second, claim("R1", "TestReady"), control}, "", false},
+		"borrowed receipt":        {[]multipleClaim{first, borrowed, control}, "", false},
+		"agreement claims only":   {[]multipleClaim{agreed("R1", "TestGreeting"), agreed("R2", "TestReady")}, "", false},
+		"control for R2":          {[]multipleClaim{shared}, "R2", false},
+		"sibling under R1":        {[]multipleClaim{first, second}, "R1", false},
+		"no claims":               {nil, "R1", false},
 	} {
 		if err := multipleAttributed(c.claims, after, c.requirement); (err == nil) != c.pass {
 			t.Errorf("%s: %v", name, err)

@@ -653,7 +653,10 @@ func TestReleaseReviewEngineerHandoff(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if verdicts[0].Correction != nil || verdicts[1].Correction == nil || verdicts[1].Correction.Candidate != "tip" || verdicts[1].Correction.Step == "" || !strings.Contains(verdicts[1].Correction.Findings, "Wrong greeting.") {
+			if verdicts[0].Correction != nil || verdicts[1].Correction == nil ||
+				verdicts[1].Correction.Candidate != "tip" ||
+				verdicts[1].Correction.Step == "" ||
+				!strings.Contains(verdicts[1].Correction.Findings, "Wrong greeting.") {
 				t.Fatal("handoff missing or attached to wrong claim")
 			}
 			if err = validateReturn(f.probe.starts[0].Schema, json.RawMessage(answer)); err != nil {

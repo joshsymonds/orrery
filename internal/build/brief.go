@@ -109,7 +109,12 @@ func assignmentLines(epic store.ChangeRow, task store.ChangeTask) []string {
 			task.Seq, epic.ID, epic.Title, task.Build.Base), "Task: " + task.Title}
 	}
 	lines := []string{
-		fmt.Sprintf("You are the responsible Engineer for Change %s (%s) in this worktree, whose task base is %s.", epic.ID, epic.Title, task.Build.Base),
+		fmt.Sprintf(
+			"You are the responsible Engineer for Change %s (%s) in this worktree, whose task base is %s.",
+			epic.ID,
+			epic.Title,
+			task.Build.Base,
+		),
 		`Owner (2026-12-22): "this didn't exist. Now it does. And this is how we know."`,
 		"Investigate the agreed outcome. Choose tests and capture a real failure before editing the implementation. " +
 			"Keep passing controls and reconstructed comparisons distinct. Establish shared interfaces, then use step_start " +
@@ -117,7 +122,10 @@ func assignmentLines(epic store.ChangeRow, task store.ChangeTask) []string {
 			"demonstration and correction of the whole candidate.",
 	}
 	if head := workHead(epic, task); head != task.Build.Base {
-		lines = append(lines, "Continue from the retained submission "+head+". Address the review findings below with a corrective commit. If the refused candidate includes upstream changes, inspect that merge too. Keep upstream edits out of this submission.")
+		lines = append(
+			lines,
+			"Continue from the retained submission "+head+". Address the review findings below with a corrective commit. If the refused candidate includes upstream changes, inspect that merge too. Keep upstream edits out of this submission.",
+		)
 	}
 	return lines
 }

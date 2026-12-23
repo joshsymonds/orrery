@@ -286,7 +286,11 @@ func (r *Runner) correctTry(ctx context.Context, epic store.ChangeRow, view View
 		}
 		next = carried
 		if note != "" {
-			kept := withCarryNote(store.TaskVersionInput{Source: store.SourceCarry, Reason: "the engineer corrects its failed try"}, task.Deliverable, note)
+			kept := withCarryNote(
+				store.TaskVersionInput{Source: store.SourceCarry, Reason: "the engineer corrects its failed try"},
+				task.Deliverable,
+				note,
+			)
 			version = &kept
 		}
 	}

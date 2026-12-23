@@ -16,7 +16,7 @@ import (
 
 // The final answer alone does not settle a delivery. Wait for the owner
 // projection of the closure verdict and the metadata of that same turn.
-func (rt *runtime) ordinaryIdle(ctx context.Context, rec journeys.Recorder) error {
+func (rt *runtime) awaitClosure(ctx context.Context, rec journeys.Recorder, summary string) error {
 	event := journeys.Event{Source: "owner", Kind: journeys.Barrier, Name: "ordinary-closure", Phase: "wait"}
 	rec.Emit(event)
 	delay := 20 * time.Millisecond
@@ -27,7 +27,7 @@ func (rt *runtime) ordinaryIdle(ctx context.Context, rec journeys.Recorder) erro
 		}
 		for _, s := range page.Msg.GetSessions() {
 			if s.GetId() == sessionID && s.GetState() == "done" && s.GetEnded() &&
-				s.GetConversationSummary() == "The released greeting is verified." {
+				s.GetConversationSummary() == summary {
 				event.Phase = "met"
 				rec.Emit(event)
 				return nil

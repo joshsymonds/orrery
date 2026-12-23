@@ -28,20 +28,29 @@ func TestEngineerCorrectsChangedWorkAtTheSameGate(t *testing.T) {
 	t.Parallel()
 	st := &correctionStore{excStore: excStore{calls: &excCalls{}}}
 	runner := &Runner{store: st, now: excNow}
-	task := store.ChangeTask{Seq: 1, Status: taskOpen,
-		Build: store.TaskBuild{Stage: StageVerify, Attempt: 2, Revision: "changed"},
-		Rungs: []store.TaskRung{{Rung: 1, Outcome: store.RungFailed, Tree: "earlier", Signature: signatureOf(findingFacts("review"))}},
+	task := store.ChangeTask{
+		Seq:    1,
+		Status: taskOpen,
+		Build:  store.TaskBuild{Stage: StageVerify, Attempt: 2, Revision: "changed"},
+		Rungs: []store.TaskRung{
+			{Rung: 1, Outcome: store.RungFailed, Tree: "earlier", Signature: signatureOf(findingFacts("review"))},
+		},
 	}
 	const key = "earlier decision"
 	task.Build.Decisions = 1
 	task.Build.Decided = remember("", seen{Name: "T1-request-1", Key: key, Remeasure: true})
 	view := View{Epic: passEpic, Task: task, ReviewGates: []string{"review"}}
-	issue := Action{Kind: ActFail, Reason: "a second finding", Move: store.RungMove{MovedBy: store.MovedByFinding, Gate: "review"}}
+	issue := Action{
+		Kind:   ActFail,
+		Reason: "a second finding",
+		Move:   store.RungMove{MovedBy: store.MovedByFinding, Gate: "review"},
+	}
 	if !runner.fail(t.Context(), store.ChangeRow{ID: passEpic}, view, issue) || len(st.ends) != 1 {
 		t.Fatal("no correction checkpoint")
 	}
 	end := st.ends[0]
-	if end.to.Stage != StageImplement || end.to.Attempt != 3 || end.move.Tree != "changed" || end.park != "" || end.decision != nil {
+	if end.to.Stage != StageImplement || end.to.Attempt != 3 || end.move.Tree != "changed" || end.park != "" ||
+		end.decision != nil {
 		t.Fatalf("unnecessary handoff: %+v", end)
 	}
 	if _, kept := repeatOf(end.to.Decided, key); !kept || end.to.Decisions != 1 || remeasures(end.to.Decided) {

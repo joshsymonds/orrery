@@ -722,7 +722,8 @@ func TestEngineerReturnWithNoPublishingSteps(t *testing.T) {
 	if !canReturnCandidate(epic, request, 1, authorizeShipment, "merge") {
 		t.Error("merge refused")
 	}
-	if canReturnCandidate(epic, request, 0, authorizeShipment, "merge") || canReturnCandidate(epic, request, 1, launchShipment, "merge") {
+	if canReturnCandidate(epic, request, 0, authorizeShipment, "merge") ||
+		canReturnCandidate(epic, request, 1, launchShipment, "merge") {
 		t.Error("returned after publication or during launch")
 	}
 }

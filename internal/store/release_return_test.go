@@ -101,7 +101,14 @@ func refusedSubmission(t *testing.T, merged bool) *returnCase {
 	}
 	returnOK(t, s.PrepareNode(ctx, id, "release", 1, c.candidate, ""))
 	returnOK(t, s.RecordRelease(ctx, id, ReleaseRun{
-		Part: ReleasePartCandidate, Attempt: 1, Evidence: "0 origin main", Commits: commits, Start: tip, Head: c.candidate, Passed: true, At: at,
+		Part:     ReleasePartCandidate,
+		Attempt:  1,
+		Evidence: "0 origin main",
+		Commits:  commits,
+		Start:    tip,
+		Head:     c.candidate,
+		Passed:   true,
+		At:       at,
 	}))
 	returnOK(t, s.RecordRelease(ctx, id, ReleaseRun{
 		Part: ReleasePartReview, Position: 1, Attempt: 1, Step: returnReviewer, Head: c.candidate,

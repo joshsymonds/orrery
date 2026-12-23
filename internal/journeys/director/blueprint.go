@@ -43,7 +43,14 @@ func CommissionTerminal(ctx context.Context, call Call, repo, host string, when 
 	return proposeTerminal(ctx, call, repo, host, when, commit, false, true)
 }
 
-func proposeTerminal(ctx context.Context, call Call, repo, host string, when time.Time, commit string, observe, discover bool) error {
+func proposeTerminal(
+	ctx context.Context,
+	call Call,
+	repo, host string,
+	when time.Time,
+	commit string,
+	observe, discover bool,
+) error {
 	return propose(ctx, call, repo, host, when, func(id, repo string) *enginev1.EpicContract {
 		c := commissionedGreeting(id, repo)
 		if discover && c.Assignment != nil {
