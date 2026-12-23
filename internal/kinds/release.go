@@ -147,7 +147,7 @@ func replanAction(run store.NodeRun, rows Rows) Action {
 func resumeAction(run store.NodeRun, rows Rows) Action {
 	prefix := ReplanPrefix(run.Path, run.Attempt)
 	plan, ok := firstMatch(rows.Runs, func(r store.NodeRun) bool {
-		return r.Kind == kindPlan && strings.HasPrefix(r.Path, prefix)
+		return (r.Kind == kindPlan || r.Kind == store.EngineerRun) && strings.HasPrefix(r.Path, prefix)
 	})
 	switch {
 	case !ok:

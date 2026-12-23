@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -21,7 +22,7 @@ const noCapture = "integration captures no Requirement, and the release proves e
 // are settled against the batch's test items; a task integrator round reproduces nothing (VerifyScope.Round), so a
 // round records none and ignores none. Integration captures no Requirement (DeferredToRelease), so each Requirement the
 // selection names is ignored with why, and the planner is woken (ClosesPlan). The verification records turn's seq
-// (Verification.Turn), so the run's later records read the same turn (PlannedTurn). A selection that is blank or does
+// (Verification.Turn), so the run's later records read the same turn (GoverningVerification). A selection that is blank or does
 // not decode makes the verification Unplanned and fails the run so the planner can choose again.
 func SettlePlannedVerification(
 	turn store.EpicTurn,
@@ -65,26 +66,33 @@ func SettlePlannedVerification(
 	}
 }
 
+// SettleAssignment checks all Done gates and leaves every reproduction selected.
+func SettleAssignment(gates []DoneGate, scope VerifyScope) Verification {
+	settled, _ := SettleGates(gates, nil)
+	return Verification{
+		Assignment: true, Step: "Director assignment", Deferred: DeferredToRelease,
+		Gates: settled, CompositionBase: scope.CompositionBase,
+	}
+}
+
 // PlannedSource names planner turn as the source of a planned verification: `planner turn <seq> (step <id>)`.
 func PlannedSource(turn store.EpicTurn) string {
 	return fmt.Sprintf("planner turn %d (step %s)", turn.Seq, turn.Step)
 }
 
-// PlannedTurn returns the planner turn whose selection the first planned verification recorded on result, an integrate
-// run's result, was read from, and 0 when none is recorded. A run's task integrator rounds record before its batch, so
-// the first round's record is the first. Every later record of the run's attempt reads that turn, so a planner turn
-// that lands between two records does not change what verifies the run.
-func PlannedTurn(result string) int64 {
+// GoverningVerification returns the first recorded authority. Later rounds and
+// the batch keep that same assignment or planner turn across restarts.
+func GoverningVerification(result string) Verification {
 	batch, rounds := recordedVerifications(result)
 	for _, round := range rounds {
-		if round.Turn != 0 {
-			return round.Turn
+		if round.Turn != 0 || round.Assignment {
+			return round.Verification
 		}
 	}
 	if batch != nil {
-		return batch.Turn
+		return *batch
 	}
-	return 0
+	return Verification{}
 }
 
 // PlannedSelectionRefusals returns why selection, the verification a planner return selects, is not one an
@@ -170,32 +178,32 @@ func unplannedCause(verified Verification) string {
 }
 
 // plannedOutcome settles a planned batch whose Done gates passed and whose reproductions of tests have ended. A
-// reproduction the independent reviewer cannot judge (reproductionShortfall) fails the batch with its Requirement and
+// reproduction the independent reviewer cannot judge (reproductionShortfall) fails the batch with its name and
 // why, so the planner chooses the recovery. Otherwise the batch advances with a line for each reproduction, what ran
 // where and how it exited, and then the line that no Requirement is proven at integration (deferredProof). No
 // reproduction's exit is a cause: whether the test caught the defect is the reviewer's judgment.
-func plannedOutcome(run store.NodeRun, rows Rows, tests []store.ChangeRequirement, lines, leftOut []string) Action {
+func plannedOutcome(run store.NodeRun, rows Rows, tests []reproduction, lines, leftOut []string) Action {
 	var causes []string
 	for _, test := range tests {
-		check, _, _ := reproCheck(rows.Checks, run, test.ID)
-		if why := reproductionShortfall(check, test); why != "" {
-			causes = append(causes, "the reproduction of "+test.ID+
+		check, _, _ := reproCheck(rows.Checks, run, test.ref)
+		if why := reproductionShortfall(check, test.item); why != "" {
+			causes = append(causes, "the reproduction of "+test.ref+
 				" did not complete, so the independent reviewer has no output of it to judge: "+why)
 			continue
 		}
 		lines = append(lines, fmt.Sprintf(
 			"reproduction %s ran %s's test files on the epic's base %s (overlay %s) and exited %d; "+
 				"the independent reviewer judges what it shows",
-			test.ID, run.Revision, rows.Epic.Base, check.Revision, check.Exit))
+			test.ref, run.Revision, rows.Epic.Base, check.Revision, check.Exit))
 	}
 	return settle(run, causes, append(lines, deferredProof(rows)...), leftOut)
 }
 
-// reproductionShortfall returns why check, the reproduction of test the integrate run decides on (reproCheck), gives the
+// reproductionShortfall returns why check, the reproduction of item the integrate run decides on (reproCheck), gives the
 // independent reviewer nothing to judge, and "" when it does: it ended, ran, was not stopped by a ruling, did not time
-// out, did not exit store.EnvironmentExit, names the overlay revision it ran at, and ran the argv and limit test's item
-// names. It holds exactly when the witness's completedReproduction does.
-func reproductionShortfall(check store.NodeCheck, test store.ChangeRequirement) string {
+// out, did not exit store.EnvironmentExit, names the overlay revision it ran at, and ran the argv and limit item
+// names. The reviewer uses this same check.
+func reproductionShortfall(check store.NodeCheck, item evidence.Item) string {
 	switch {
 	case check.State != store.NodeEnded:
 		return "it has not ended"
@@ -212,10 +220,10 @@ func reproductionShortfall(check store.NodeCheck, test store.ChangeRequirement) 
 			store.EnvironmentExit)
 	case check.Revision == "":
 		return "it names no overlay revision it ran at"
-	case !slices.Equal(check.Argv, test.Item.Capture):
-		return fmt.Sprintf("it ran %q, and the item captures %q", check.Argv, test.Item.Capture)
-	case check.Limit != test.Item.Limit:
-		return fmt.Sprintf("it ran with limit %d, and the item's limit is %d", check.Limit, test.Item.Limit)
+	case !slices.Equal(check.Argv, item.Capture):
+		return fmt.Sprintf("it ran %q, and the item captures %q", check.Argv, item.Capture)
+	case check.Limit != item.Limit:
+		return fmt.Sprintf("it ran with limit %d, and the item's limit is %d", check.Limit, item.Limit)
 	}
 	return ""
 }
@@ -242,7 +250,7 @@ func deferredProof(rows Rows) []string {
 // composed and those of the failed batches below it (failedChain), which a fix-forward composes on. Anything else is new
 // to the planner, and the batch's end wakes it as before.
 func ClosesPlan(run store.NodeRun, rows Rows) bool {
-	if run.Kind != kindIntegrate || run.Revision == "" || rows.Pending != 0 || rows.Actions != 0 || amending(rows) {
+	if run.Kind != kindIntegrate || run.Revision == "" || rows.Pending != 0 || rows.Actions != 0 || Amending(rows) {
 		return false
 	}
 	var result integrateResult
@@ -258,7 +266,14 @@ func ClosesPlan(run store.NodeRun, rows Rows) bool {
 
 func authorizedCompletion(run store.NodeRun, rows Rows) bool {
 	plan, found := enclosingPlan(run, rows.Runs)
-	if !found || !declaredComplete(plan.Mark, rows) {
+	if !found {
+		return false
+	}
+	if plan.Kind == store.EngineerRun && len(rows.Epic.Turns) == 0 {
+		if !rows.Epic.DirectAssignment() || len(rows.Epic.Tasks) != 1 || rows.Epic.OpenQuestions != 0 {
+			return false
+		}
+	} else if !declaredComplete(plan.Mark, rows) {
 		return false
 	}
 	if _, err := composedSeqs(run.Result); err != nil {
@@ -343,6 +358,7 @@ func unclaimedItems(rows Rows) []string {
 // enclosingPlan returns the running plan run whose body holds run, and whether there is one.
 func enclosingPlan(run store.NodeRun, runs []store.NodeRun) (store.NodeRun, bool) {
 	return firstMatch(runs, func(plan store.NodeRun) bool {
-		return plan.Kind == kindPlan && plan.State == store.NodeRunning && strings.HasPrefix(run.Path, plan.Path+"/")
+		return (plan.Kind == kindPlan || plan.Kind == store.EngineerRun) && plan.State == store.NodeRunning &&
+			strings.HasPrefix(run.Path, plan.Path+"/")
 	})
 }

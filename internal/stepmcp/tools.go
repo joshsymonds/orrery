@@ -163,8 +163,9 @@ func stepTools(steps enginev1connect.StepsClient, clock rpcretry.Clock) ([]Tool,
 			Step: true,
 			Description: "Start a step: an agent working in a workspace. Returns the step id and next. host names " +
 				"the host the step runs on: omitted, hosts.toml's default, else the controller; an unknown or " +
-				"unreachable host is refused. A step of a change keeps the change's host, so a host that names another " +
-				"is refused. The step's end arrives in this conversation as an orrery-event of kind step_end.",
+				"unreachable host is refused. Naming a change pins its host. An Engineer's contributors inherit " +
+				"the assignment and default to its host. Omit epic and task to name another eligible host " +
+				"with its own workspace. The end arrives as a step_end event.",
 			InputSchema: startInput,
 			Handler:     startHandler(steps, clock),
 		},

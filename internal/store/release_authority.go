@@ -88,3 +88,39 @@ func (a *ReleaseAuthority) ReleaseSelection(path string, attempt, round, mark in
 	}
 	return ReleaseProofSelection(a.Releases, attempt, run.Revision)
 }
+
+// GroupMerge reads only the peer's current release, gate definitions and
+// completed checks for this combined commit. Derive the step from the same
+// snapshot as its receipts. Unrelated task evidence and model turns stay out.
+func (s *Store) GroupMerge(
+	ctx context.Context, peer ShippingEntry, head string, step func(NodeRun, []ReleaseRun) string,
+) (EpicFlow, error) {
+	var f EpicFlow
+	err := readEngineDBTx(ctx, s.read, func(db sqlcgen.DBTX) error {
+		q := sqlcgen.New(db)
+		var a ReleaseAuthority
+		if err := a.readNode(ctx, q, peer.ID, peer.Path); err != nil {
+			return err
+		}
+		d, err := LastShipping(a.Releases)
+		if err != nil {
+			return err
+		}
+		if d.ID != peer.Last.ID || d.State != ShippingSelected || a.Run.Attempt != peer.Attempt {
+			return proof.ErrStale
+		}
+		f.Epic, f.Runs, f.Releases = a.Epic, []NodeRun{a.Run}, a.Releases
+		if gateErr := loadGateSections(ctx, q, &f.Epic); gateErr != nil {
+			return gateErr
+		}
+		rows, err := q.ListOrdinaryChecks(ctx, sqlcgen.ListOrdinaryChecksParams{
+			Epic: peer.ID, Revision: head, Paths: []string{OrdinaryMergePath(step(a.Run, a.Releases))},
+		})
+		if err != nil {
+			return fmt.Errorf("read group merge receipts: %w", err)
+		}
+		f.Checks, err = convertInOrder(rows, nodeCheckOf)
+		return err
+	})
+	return f, err
+}

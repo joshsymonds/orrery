@@ -136,6 +136,10 @@ func (n neighborChange) finishMerge(t *turn, origin string) (string, error) {
 }
 
 func (n neighborChange) mergeInto(t *turn, candidate, origin string, priorGates ...string) (string, error) {
+	return n.mergeAs(t, "merge-commit", candidate, origin, priorGates...)
+}
+
+func (n neighborChange) mergeAs(t *turn, fact, candidate, origin string, priorGates ...string) (string, error) {
 	wt := moveWorktree.FindStringSubmatch(t.Prompt)
 	msg := moveMessage.FindStringSubmatch(t.Prompt)
 	if wt == nil || msg == nil || !fanoutSchema(t, "Release integrator return") {
@@ -159,7 +163,7 @@ func (n neighborChange) mergeInto(t *turn, candidate, origin string, priorGates 
 	if !observedGateResults(mergeGateDir, priorGates...) {
 		return "", errors.New("missing successful gate on original contribution or premature merge gate")
 	}
-	moveFact(t, "merge-commit", head)
+	moveFact(t, fact, head)
 	// The integrator asks for the check. Only the controller should run it.
 	raw, err := json.Marshal(map[string]any{
 		"status":        "done",
@@ -637,7 +641,7 @@ func observeMergeGate(t *turn, events []journeys.Event, broken bool) bool {
 }
 
 // Each reviewed merge adds two recipe runs. Each run has discovery at
-// inventory, launch and on both sides of judgment. A failed package gate
+// inventory and after judgment. The run verifies its own inputs. A failed package gate
 // stops before either release recipe starts for that merge.
 func movementProof(events []journeys.Event, broken bool, merges int) bool {
 	var launches []gateLaunch
@@ -646,13 +650,13 @@ func movementProof(events []journeys.Event, broken bool, merges int) bool {
 	}
 	if broken {
 		return len(gateEvery(launches, gateProofScript, gateRun)) == 2 &&
-			len(gateEvery(launches, gateProofScript, gateDiscover)) == 8
+			len(gateEvery(launches, gateProofScript, gateDiscover)) == 4
 	}
 	for _, e := range events {
 		if e.Name == "publication" {
 			var got released.Counts
 			return json.Unmarshal(e.Data, &got) == nil &&
-				got == (released.Counts{Gates: 1 + merges, Run: 4 + 2*merges, Discover: 20 + 8*merges, Published: 1, Checked: 2})
+				got == (released.Counts{Gates: 1 + merges, Run: 4 + 2*merges, Discover: 12 + 4*merges, Published: 1, Checked: 2})
 		}
 	}
 	return false
@@ -713,7 +717,7 @@ func TestMovementNeedsAdmittedProofs(t *testing.T) {
 		Limit:    gateLimitSeconds,
 	}
 	discover := gateLaunch{Script: gateProofScript, Action: gateDiscover, Reviewed: true}
-	launches := append([]gateLaunch{check, merge, run, run}, slices.Repeat([]gateLaunch{discover}, 8)...)
+	launches := append([]gateLaunch{check, merge, run, run}, slices.Repeat([]gateLaunch{discover}, 4)...)
 	accept := func() bool {
 		events := gateFactEvents(t, gateMoved(gateEdit{launches: func([]gateLaunch) []gateLaunch { return launches }}))
 		return len(gateFailed(t, movementGateChecks(events))) == 0

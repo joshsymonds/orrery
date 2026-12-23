@@ -112,7 +112,7 @@ func projectPeers(t *testing.T, policyText, decl string, targets []string) []*gr
 		if err := p.st.StartNodes(ctx, id, []store.NodeRun{node}, nil, routingNow()); err != nil {
 			t.Fatal(err)
 		}
-		spec, a, agreementErr := p.agreement(ctx, row)
+		spec, a, _, agreementErr := p.agreement(ctx, row)
 		if agreementErr != nil {
 			t.Fatal(agreementErr)
 		}

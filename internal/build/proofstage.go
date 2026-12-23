@@ -146,6 +146,7 @@ func (r *Runner) assessTaskProof(
 	if previous := pendingAssessment(*view); previous != nil {
 		ctx = enginehost.WithTaskAssessment(ctx, previous)
 	}
+	req.IdentifyAfter = pendingIdentification(*view)
 	err := r.proofStages.RequireSolution(ctx, req, plan)
 	if err == nil {
 		return nil
@@ -164,20 +165,28 @@ func solutionError(ctx context.Context, view *View, req enginehost.TaskProofRequ
 	}
 	// Identification happens before the witness stage is frozen. A concrete
 	// question belongs to the planner. An unavailable service has no answer.
-	_, ambiguous := errors.AsType[*enginehost.ClaimIdentificationError](err)
-	_, failed := errors.AsType[*enginehost.WitnessStepError](err)
-	if (ambiguous || failed) && ctx.Err() == nil {
+	if step, ok := identificationStep(err); ok && ctx.Err() == nil {
+		if identificationReceipt(*view) {
+			view.identifyAfter = step
+		}
+		if view.identifyAfter != "" {
+			view.proofPark = fmt.Sprintf("%s at %s: %v. change_approach can clarify the witness. "+
+				"retry_task asks for a fresh identification on check %s without another capture or writer.",
+				req.Task, req.Candidate, err, req.Run)
+			return nil
+		}
 		view.proofPark = fmt.Sprintf("%s at %s: %v. change_approach can clarify the witness. "+
 			"retry_task repeats this capture and asks for a fresh identification. The writer gate is retained.",
 			req.Task, req.Candidate, err)
 		return nil
 	}
-	_, preparing := errors.AsType[*enginehost.WitnessPreparationError](err)
-	if preparing || errors.Is(err, proof.ErrOutstanding) || errors.Is(err, proof.ErrMissingProgress) ||
-		errors.Is(err, proof.ErrStale) ||
-		errors.Is(err, proof.ErrUnavailable) ||
-		ctx.Err() != nil {
+	if solutionPending(ctx, err) {
 		return fmt.Errorf("solution %s: %w", id, err)
+	}
+	if errors.Is(err, enginehost.ErrMissingDelta) {
+		view.proofPark = fmt.Sprintf("%s at %s: %v. Use change_approach to supply a regression or direct "+
+			"measurement. Repeating a preservation control cannot establish the change.", proofLabel(view.Task), req.Candidate, err)
+		return nil
 	}
 	if errors.Is(err, enginehost.ErrTaskEvidenceGap) {
 		view.proofPark = fmt.Sprintf("%s run %s at %s: %v. Review the recorded verdict with proof_get. "+
@@ -187,6 +196,14 @@ func solutionError(ctx context.Context, view *View, req enginehost.TaskProofRequ
 	}
 	view.proofFailure = err.Error()
 	return nil
+}
+
+func solutionPending(ctx context.Context, err error) bool {
+	_, preparing := errors.AsType[*enginehost.WitnessPreparationError](err)
+	return preparing || errors.Is(err, proof.ErrOutstanding) || errors.Is(err, proof.ErrMissingProgress) ||
+		errors.Is(err, proof.ErrStale) ||
+		errors.Is(err, proof.ErrUnavailable) ||
+		ctx.Err() != nil
 }
 
 func currentProofRun(run *store.EvidenceRun, req enginehost.TaskProofRequest, phase string) bool {
@@ -208,6 +225,35 @@ func onlyAssessmentErrors(err error) bool {
 	}
 	_, ok := errors.AsType[*enginehost.TaskAssessmentError](err)
 	return ok
+}
+
+func identificationStep(err error) (string, bool) {
+	if question, ok := errors.AsType[*enginehost.ClaimIdentificationError](err); ok {
+		return question.Step, true
+	}
+	if failed, ok := errors.AsType[*enginehost.WitnessStepError](err); ok {
+		return failed.Step, true
+	}
+	return "", false
+}
+
+func identificationReceipt(view View) bool {
+	return view.Task.Build.Stage == StageGreen && view.ordinaryCheck != nil &&
+		view.Task.MatchesCapture(view.Epic, *view.ordinaryCheck)
+}
+
+func identificationKey(view View) string {
+	return noVerdictKey(view, "witness identification", view.ordinaryCheck.ID, view.Task.Build.Base)
+}
+
+// A parked identification made no assertion about the candidate. Retain the
+// receipt, but let a planner retry ask again after the exact unanswered step.
+func pendingIdentification(view View) string {
+	if !identificationReceipt(view) || view.Task.Build.NoVerdicts == "" {
+		return ""
+	}
+	step, _ := repeatOf(view.Task.Build.NoVerdicts, identificationKey(view))
+	return step
 }
 
 func assessmentRun(view View) string {

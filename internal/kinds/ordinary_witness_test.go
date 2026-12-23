@@ -38,7 +38,8 @@ func ordinaryWitnessRows() (Rows, store.NodeCheck) {
 func TestOrdinaryWitness(t *testing.T) {
 	t.Parallel()
 	rows, check := ordinaryWitnessRows()
-	facts, skips, err := OrdinaryWitness(rows)
+	got, err := OrdinaryWitness(rows)
+	facts, skips := got.Output, got.Skips
 	want := fmt.Sprintf(
 		"Reproduction R1 at %s with tests from %s on base %s (overlay overlay), argv %q, exit 1, stdout %q, stderr %q\n",
 		check.ID,
@@ -73,7 +74,7 @@ func TestOrdinaryWitness(t *testing.T) {
 	} {
 		rows.Checks[0] = check
 		edit(&rows.Checks[0])
-		if _, _, failure := OrdinaryWitness(rows); failure == nil {
+		if _, failure := OrdinaryWitness(rows); failure == nil {
 			t.Errorf("accepted %s reproduction", label)
 		}
 	}
@@ -95,7 +96,7 @@ func TestOrdinaryWitnessIntegration(t *testing.T) {
 	} {
 		rows, _ := ordinaryWitnessRows()
 		edit(&rows)
-		if _, _, err := OrdinaryWitness(rows); err == nil {
+		if _, err := OrdinaryWitness(rows); err == nil {
 			t.Errorf("accepted %s", label)
 		}
 	}
@@ -126,8 +127,8 @@ func TestOrdinaryWitnessNoEligibleTests(t *testing.T) {
 	} {
 		rows, _ := ordinaryWitnessRows()
 		edit(&rows)
-		if facts, skips, err := OrdinaryWitness(rows); err == nil {
-			t.Errorf("accepted %s with facts %q and skips %+v", label, facts, skips)
+		if got, err := OrdinaryWitness(rows); err == nil {
+			t.Errorf("accepted %s with facts %q and skips %+v", label, got.Output, got.Skips)
 		}
 	}
 }

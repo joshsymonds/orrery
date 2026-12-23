@@ -21,3 +21,34 @@ func Joint(
 	v := &verifier{call: call, change: req.GetScope().GetChange(), snapshot: snapshot}
 	return v.joint(ctx, req, expectation)
 }
+
+// Command answers a joint request that carries a Task command's own report. It rules on applicability from the
+// session's own reads and takes both verdicts from ruling, the command review's return. Without coverage it records no
+// verdict. It refuses a joint request without a report, which Verify judges whole.
+func Command(ctx context.Context, call Call, prompt string, ruling json.RawMessage) (json.RawMessage, error) {
+	q, err := parseRequest(prompt)
+	if err != nil {
+		return nil, err
+	}
+	if q.expectation == "" || q.evidence == noEvidence {
+		return nil, ErrUnsupported
+	}
+	var answer map[string]any
+	if err = json.Unmarshal(ruling, &answer); err != nil {
+		return nil, ErrUnsupported
+	}
+	v := &verifier{call: call, change: q.req.GetScope().GetChange(), snapshot: q.snapshot}
+	a, err := v.applicability(ctx, q.req)
+	if err != nil {
+		return nil, err
+	}
+	answer["reviewUncertainties"] = answer["uncertainties"]
+	delete(answer, "uncertainties")
+	answer["action"], answer["basis"], answer["reason"] = a.Action, a.Basis, a.Reason
+	if a.Action != succeeded {
+		answer["execution"], answer["assertion"] = missing, missing
+		answer["executionReason"], answer["assertionReason"] = "", ""
+		answer["reviewUncertainties"] = []string{}
+	}
+	return encode("command ruling", answer)
+}

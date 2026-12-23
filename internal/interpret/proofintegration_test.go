@@ -29,6 +29,7 @@ type compositionFixture struct {
 	batch             store.BatchEnd
 	batchTrigger      *store.NodeTrigger
 	syncEnd           store.TakeMainEnd
+	woken             *store.NodeTrigger
 	composed, failure string
 	signature         string
 }
@@ -117,6 +118,13 @@ func (f *compositionFixture) EndBatch(
 	f.batch, f.batchTrigger = end, trigger
 	return nil
 }
+func (f *compositionFixture) StartNodes(
+	_ context.Context, _ string, _ []store.NodeRun, trigger *store.NodeTrigger, _ time.Time,
+) error {
+	f.woken = trigger
+	return nil
+}
+
 func (f *compositionFixture) EndTakeMain(_ context.Context, _ string, end store.TakeMainEnd, _ time.Time) error {
 	f.syncEnd = end
 	return nil
@@ -535,7 +543,7 @@ func TestTakeMainUnstartableProof(t *testing.T) {
 		Gaps:   []string{"uncovered path: scripts/fixture"},
 	}
 	err = r.advanceTakeMain(t.Context(), f.epic, act, time.Time{})
-	if !errors.Is(err, f.prepareErr) || f.syncEnd.Outcome != "" || f.retired != "" {
+	if !errors.Is(err, f.prepareErr) || f.syncEnd.Outcome != "" || f.retired != "" || f.woken != nil {
 		t.Fatalf("settled a merge for another activation: %v", err)
 	}
 	f.mode = ""
@@ -549,6 +557,9 @@ func TestTakeMainUnstartableProof(t *testing.T) {
 	); err == nil || f.retired != "" ||
 		f.syncEnd.Outcome != "" {
 		t.Fatalf("lost an interrupted advance: %v", err)
+	}
+	if f.woken == nil || !strings.Contains(f.woken.Cause, "uncovered path: scripts/fixture") {
+		t.Fatalf("planner not told why the interrupted advance is refused: %+v", f.woken)
 	}
 	nodeGit(t, f.epic.Repository, "branch", "-f", nodeBranchName, f.epic.StoredBase)
 	f.retireErr = errors.New("cleanup pending")

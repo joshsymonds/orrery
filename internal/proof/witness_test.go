@@ -302,17 +302,6 @@ func TestProofReviewPaths(t *testing.T) {
 	})
 }
 
-type stageWitnessAccess struct{}
-
-func (stageWitnessAccess) AuthorizeProof(
-	context.Context,
-	Principal,
-	*v1.ProofRecord_Scope,
-	*v1.ProofRecord_Output,
-) error {
-	return nil
-}
-
 type stageControlJudge struct{ *reviewProbe }
 
 func (j stageControlJudge) Review(ctx context.Context, in ReviewInput) (*ReviewReturn, error) {
@@ -326,8 +315,7 @@ func (j stageControlJudge) Review(ctx context.Context, in ReviewInput) (*ReviewR
 
 func TestProofStageWitnesses(t *testing.T) {
 	scope := &v1.ProofRecord_Scope{Change: "change", Base: "base", Candidate: "tip"}
-	auth := RunAuthority{Access: Access{Principal: Principal{ID: "stage"}, Authorizer: stageWitnessAccess{}}}
-	for _, name := range []string{"wrong failure", "skipped witness", "stale overlay", "independent baseline control without delta", "shared baseline control", "isolated red then green"} {
+	for _, name := range []string{"wrong failure", "skipped witness", "stale overlay", "independent baseline control without delta", "shared baseline control", "independent delta", "isolated red then green"} {
 		t.Run(name, func(t *testing.T) {
 			slot := countSlot(scope, 0)
 			run := &slot.Baseline
@@ -339,7 +327,7 @@ func TestProofStageWitnesses(t *testing.T) {
 				run.Report = []byte("--- SKIP: TestCount (0s)\ncount=1")
 			case "stale overlay":
 				run.Manifest.GetManifest().ActualOverlays[0].Sha256 = "stale"
-			case "independent baseline control without delta", "shared baseline control":
+			case "independent baseline control without delta", "shared baseline control", "independent delta":
 				slot.Basis = Preservation
 				run.Report = slot.Candidate.Report
 				run.Observation.GetObservation().ExitCode = proto.Int32(0)
@@ -350,20 +338,22 @@ func TestProofStageWitnesses(t *testing.T) {
 			run.Output.Size = proto.Int64(int64(len(run.Report)))
 			probe := new(reviewProbe)
 			batch := WitnessBatch{
-				Write: Append{Scope: scope, WriteID: "stage"},
+				Write: Append{Actor: "stage", Scope: scope, WriteID: "stage"},
 				Slots: []WitnessSlot{slot},
 				Judge: stageControlJudge{probe},
 				Store: probe,
+			}
+			if name == "independent delta" {
+				batch.Slots = append(batch.Slots, countSlot(scope, 1))
 			}
 			if name == "shared baseline control" {
 				delta := countSlot(scope, 1)
 				delta.Baseline.Attempt.GetAttempt().Run = run.Output.Run
 				delta.Baseline.Output.Run = run.Output.Run
-				batch.Slots[0].DeltaExpectationID = delta.Baseline.Expectation.Id
 				batch.Slots = append(batch.Slots, delta)
 			}
-			result, err := batch.ReviewStage(t.Context(), auth, "task")
-			want := name == "isolated red then green"
+			result, err := batch.ReviewTask(t.Context())
+			want := name == "isolated red then green" || name == "independent delta"
 			if err != nil || result.Green != want || result.BaselineReady != want || len(probe.records) == 0 ||
 				probe.records[0].Actor != "stage" ||
 				!want && len(probe.calls) != len(batch.Slots) {
@@ -809,5 +799,62 @@ func TestMeasurementPreservesJudgment(t *testing.T) {
 				t.Fatal("retain the finding and measurement without credit", pair, err)
 			}
 		})
+	}
+}
+
+func TestPreservationCommandUsesTestOverlay(t *testing.T) {
+	t.Parallel()
+	slot := countSlot(&v1.ProofRecord_Scope{Change: "change", Base: "base", Candidate: "tip"}, 1)
+	run := slot.Baseline
+	spec := ActivationSpec{ClaimBasis: Preservation, Overlay: run.Manifest.GetManifest().ActualOverlays}
+	if len(spec.Overlay) == 0 {
+		t.Fatal("missing test overlay")
+	}
+	if err := run.checkOverlay(spec, true); err != nil {
+		t.Errorf("preservation rejected before review: %v", err)
+	}
+	spec.Overlay = nil
+	if err := run.checkOverlay(spec, true); !errors.Is(err, ErrIntegrity) {
+		t.Errorf("unreported overlay: %v", err)
+	}
+	run.Manifest.GetManifest().ActualOverlays = nil
+	if err := run.checkOverlay(spec, true); !errors.Is(err, ErrUnavailable) {
+		t.Errorf("control missing its pre-fix overlay: %v", err)
+	}
+	if err := run.checkOverlay(spec, false); err != nil {
+		t.Errorf("candidate: %v", err)
+	}
+}
+
+// The caller supplies one candidate's current settled claims. A passing
+// control cannot borrow a different task's, requirement's or its own run.
+func TestControlCoverage(t *testing.T) {
+	t.Parallel()
+	control := RecipeClaim{Task: "T1", Requirement: "R1", Basis: Preservation, Run: "control"}
+	delta := RecipeClaim{Task: "T1", Requirement: "R1", Basis: Defect, Run: "regression"}
+	if UncoveredControl([]RecipeClaim{control}) == nil {
+		t.Fatal("a control by itself established the requested change")
+	}
+	for _, tc := range []struct {
+		name string
+		edit func(*RecipeClaim)
+		want bool
+	}{
+		{"defect", func(*RecipeClaim) {}, true},
+		{"direct", func(c *RecipeClaim) { c.Basis = Direct }, true},
+		{"already", func(c *RecipeClaim) { c.Basis = AlreadySatisfied }, false},
+		{"absence", func(c *RecipeClaim) { c.Basis = Absence }, false},
+		{"same", func(c *RecipeClaim) { c.Run = control.Run }, false},
+		{"missing", func(c *RecipeClaim) { c.Run = "" }, false},
+		{"another task", func(c *RecipeClaim) { c.Task = "T2" }, false},
+		{"other requirement", func(c *RecipeClaim) { c.Requirement = "R2" }, false},
+	} {
+		other := delta
+		tc.edit(&other)
+		for _, pair := range [][]RecipeClaim{{control, other}, {other, control}} {
+			if (UncoveredControl(pair) == nil) != tc.want {
+				t.Errorf("%s: %v", tc.name, pair)
+			}
+		}
 	}
 }

@@ -17,15 +17,19 @@ import (
 // Task proof boundaries. The initial observation never satisfies the isolated
 // witness. Both witness and candidate are keyed by the solution revision.
 const (
-	TaskBaseline  = "task-baseline"
+	TaskBaseline  = proof.TaskBaseline
 	TaskGate      = "task-gate"
-	TaskWitness   = "task-witness"
-	TaskCandidate = "task-candidate"
+	TaskWitness   = proof.TaskWitness
+	TaskCandidate = proof.TaskCandidate
 )
 
 // TaskProofRequest identifies the lifecycle inputs to the trusted stage driver.
 // Run and Baseline are existing gatherer links, never verdicts.
 type TaskProofRequest struct {
+	// IdentifyAfter gives a planner-requested interpretation its own step.
+	// It is not an input to the measurement or its proof activation.
+	IdentifyAfter string `json:"-"`
+
 	Change      string        `json:"change"`
 	Task        string        `json:"task"`
 	Base        string        `json:"base"`
@@ -60,13 +64,15 @@ type TaskProofResolver interface {
 // TaskProofPlan supplies the trusted portion of the receiver and the complete
 // due inventory. Lifecycle fields are set by the caller.
 type TaskProofPlan struct {
-	Exclusive   bool // The declaration requires independent samples or has overrides.
-	Unbound     bool
-	Spec        proof.ActivationSpec
-	Authority   proof.RunAuthority
-	Binding     proof.StageBinding
-	Obligations []string
-	Links       []string
+	// CheckControls refuses missing companion evidence before starting the final pair.
+	CheckControls func(context.Context) error
+	Exclusive     bool // The declaration requires independent samples or has overrides.
+	Unbound       bool
+	Spec          proof.ActivationSpec
+	Authority     proof.RunAuthority
+	Binding       proof.StageBinding
+	Obligations   []string
+	Links         []string
 }
 
 // TaskPlan resolves a policy before a gate is installed or evidence is credited.
@@ -369,6 +375,9 @@ func matchingVerdictEvidence(execution, assertion *v1.ProofRecord_Verdict) bool 
 		slices.Equal(execution.ExpectationIds, assertion.ExpectationIds)
 }
 
+// ErrMissingDelta means another measurement of this control cannot prove the change.
+const ErrMissingDelta proof.ProtocolError = "missing independent evidence of the change"
+
 // ErrTaskEvidenceGap marks a settled review that could not establish the
 // assertion. It earns no credit and does not establish an implementation failure.
 const ErrTaskEvidenceGap proof.ProtocolError = "inconclusive task evidence"
@@ -435,6 +444,11 @@ func (s ProofStages) RequireSolution(ctx context.Context, req TaskProofRequest, 
 	before, err := s.TaskPlan(ctx, witness)
 	if err != nil {
 		return &WitnessPreparationError{Cause: err}
+	}
+	if before.CheckControls != nil {
+		if checkErr := before.CheckControls(ctx); checkErr != nil {
+			return checkErr
+		}
 	}
 	req.Witness, err = s.RequireTaskProof(ctx, witness, before)
 	if err != nil {

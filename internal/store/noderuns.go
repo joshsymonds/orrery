@@ -56,6 +56,10 @@ type NodeTrigger struct {
 	ID, Cause string
 }
 
+// EngineerRun owns a Change from commissioning through candidate submission.
+// Its work record provides the workspace, receipts and attempt history.
+const EngineerRun = "engineer"
+
 // NodeRunID returns the id of a node run of epic at path in round, for cause. It is the first 32 hex digits of the
 // lowercase hex sha256 of the namespace, epic, path, round and cause joined with NUL. The same inputs give the same id,
 // so a run started again under its id is that run.
@@ -121,6 +125,15 @@ func nodeRunOf(run sqlcgen.EpicNodeRun) NodeRun {
 // not added, so a repeat changes nothing.
 func (s *Store) StartNodes(ctx context.Context, epic string, runs []NodeRun, trigger *NodeTrigger, at time.Time) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
+		if len(runs) == 1 && runs[0].Task == 1 {
+			blocked, err := queries.AssignmentStartBlocked(ctx, epic)
+			if err != nil {
+				return fmt.Errorf("check initial assignment of %s: %w", epic, err)
+			}
+			if blocked {
+				return nil
+			}
+		}
 		if err := insertNodeRuns(ctx, queries, epic, runs, at); err != nil {
 			return err
 		}

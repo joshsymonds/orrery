@@ -40,7 +40,6 @@ type ProofStageDriver struct {
 	Inventory func() proof.StageDiscovery
 	Runs      *ProofCoordinator
 	Scheduler proof.Coordinator
-	Reviewer  proof.WitnessReviewer
 }
 
 // StageInventory is assembled by trusted preparation from the effective declaration,
@@ -1226,44 +1225,6 @@ func independentMember(floor kinds.SelectionFloor, member StageMember) bool {
 		len(member.Set.Inputs.Unknowns) > 0
 }
 
-type stageWitnessStore struct {
-	ledger ProofRunLedger
-	access proof.Access
-}
-
-func (s stageWitnessStore) AppendProofs(ctx context.Context, write proof.Append) (proof.Receipt, error) {
-	receipt, err := s.ledger.AppendAuthorizedProofs(ctx, s.access, write)
-	if err != nil {
-		return proof.Receipt{}, fmt.Errorf("authorized witness write: %w", err)
-	}
-	return receipt, nil
-}
-
-// ReviewWitnesses uses the collector's authenticated output and a separately
-// configured reviewer. Both phases commit under the same receiving principal.
-func (d ProofStageDriver) ReviewWitnesses(
-	ctx context.Context,
-	auth proof.RunAuthority,
-	path string,
-	write proof.Append,
-	slots []proof.WitnessSlot,
-) (proof.Assessment, error) {
-	if d.Runs == nil || d.Runs.Ledger == nil || d.Reviewer == nil {
-		return proof.Assessment{}, proof.ErrUnavailable
-	}
-	batch := proof.WitnessBatch{
-		Write: write,
-		Slots: slots,
-		Judge: d.Reviewer,
-		Store: stageWitnessStore{ledger: d.Runs.Ledger, access: auth.Access},
-	}
-	assessment, err := batch.ReviewStage(ctx, auth, path)
-	if err != nil {
-		return assessment, fmt.Errorf("review stage witnesses: %w", err)
-	}
-	return assessment, nil
-}
-
 func readerExcluded(auth proof.RunAuthority, in StageInventory, member StageMember) bool {
 	ob := member.Obligation.GetObligation()
 	inputs := member.Set.Inputs
@@ -1306,13 +1267,12 @@ func (d ProofStageDriver) RunBinding(
 	due []string,
 	rows []proof.StageProgress,
 ) error {
-	var discovery proof.StageDiscovery
-	switch binding.Stage {
-	case releaseStage, fulfillmentStage, TaskGate, TaskBaseline:
-		discovery = d.NewInventory().StageDiscovery
-		if inv, ok := discovery.(*RecipeInventory); ok {
-			d.immediate = inv
-		}
+	// Only a direct drive can use this inventory for its immediate reservation.
+	// prepareSelections drops it before waiting, restoring or asking a model.
+	discovery := d.NewInventory().StageDiscovery
+	d.immediate = nil
+	if inv, ok := discovery.(*RecipeInventory); ok {
+		d.immediate = inv
 	}
 	run, err := d.PrepareBinding(ctx, auth, spec, binding, pin, claim, due, rows, discovery)
 	if err != nil {
@@ -1501,7 +1461,7 @@ func (d ProofStageDriver) prepareMember(
 			Coverage:          &v1.ProofRecord_Coverage{Basis: base, Kind: phase},
 		},
 	}
-	in, err := discovery.DiscoverStage(ctx, driver.auth, key, req)
+	in, err := discovery.DiscoverStage(probeFor(ctx, "inventory"), driver.auth, key, req)
 	if err != nil {
 		return member, fmt.Errorf("discovery: %w", err)
 	}

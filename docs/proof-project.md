@@ -337,7 +337,7 @@ own behavior.
 
 | Boundary | Required work |
 | --- | --- |
-| Writer `task`, `green` and `task-gate` with `check_changed`, plus `integrate`, `round`, `integration` and `conflict` | Discover changed and shared readers and retain the claim. Selected Go lint, race, sockets and budget follow the package set. Matching scans keep their own witnesses, sockets and budget. |
+| Writer `task-gate` with `check_changed`, plus `integrate` and `round` | Discover changed and shared readers and retain the claim. Selected Go lint, race, sockets and budget follow the package set. Matching scans keep their own witnesses, sockets and budget. |
 | Writer `check` and the mapped `take_main` sync | Keep the entire `check` inventory, including the filtered 80% floor. Retain affected changed-only readers, Android and the claim. |
 | Release | The separate `coverage` phase requires all six whole Go members on the candidate. Web, proto, generation, scripts, alerts, PostgreSQL and Android run by changed or shared input. The claim remains required. Each publication action retains its own authority and postcondition. |
 | Fulfillment | Keep the existing combined inventory and each accepted claim. [Reader exclusion](../internal/proof/stage.go) rejects a consumer naming a Requirement. Narrowing regression work here needs the engine to distinguish it from the claim and validate exclusions against the combined delivery. |

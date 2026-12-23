@@ -365,8 +365,8 @@ func run(args []string, stdout, stderr io.Writer, getenv func(string) string) in
 	opts.notifySocket = notifySocket
 	opts.started = start
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
+	defer shutdownPhase(logger, "signals", stop)
 	// The clock is the one value orreryd reads its intervals from: the wall clock, unless ORRERY_CLOCK names a driven
 	// clock. A clock that cannot be opened fails the start, and a driven clock is closed as run returns.
 	clk, err := clock.FromEnv(getenv)
@@ -374,13 +374,17 @@ func run(args []string, stdout, stderr io.Writer, getenv func(string) string) in
 		return report(stdout, stderr, fmt.Errorf("start clock: %w", err))
 	}
 	opts.intervals = clk
-	defer closeClock(clk, logger)
+	defer shutdownPhase(logger, "clock", func() { closeClock(clk, logger) })
 	// The recorder starts whether or not --metrics-listen is set, and stops when run returns.
 	opts.flight = startFlight(ctx, getenv, flightThreshold, logger)
-	defer opts.flight.Stop()
+	defer shutdownPhase(logger, "flight recorder", opts.flight.Stop)
 	opts.inboxStore = inboxStoreReader(ctx, getenv, logger)
 	if opts.inboxStore != nil {
-		defer opts.inboxStore.Close()
+		defer shutdownPhase(logger, "inbox reader", func() {
+			if err := opts.inboxStore.Close(); err != nil {
+				logger.Error("close inbox reader", "error", err)
+			}
+		})
 	}
 	// The metrics address is bound before any socket exists, so a refused address fails before the daemon socket does.
 	if err := startMetrics(ctx, &opts, start, logger); err != nil {
@@ -858,7 +862,7 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 		return err
 	}
 	// The log closes last, after the router and the notices that write to it have stopped.
-	defer closeLog(ctx, noticeLog, logger)
+	defer shutdownPhase(logger, "notice log", func() { closeLog(ctx, noticeLog, logger) })
 	st := openStore(ctx, getenv, logger, opts.metrics, opts.storeBusy, opts.storeRetryAfter)
 	if st == nil && opts.sessions {
 		return errors.New("sessions require a provisioned PostgreSQL controller store")
@@ -2386,6 +2390,7 @@ func (h *sessionHost) newSteps(
 		JudgeBar:     enginehost.GathererJudgeBar(st),
 		JudgeNotes:   enginehost.GathererJudgeNotes(st),
 		Escalation:   build.WatchEscalation(st, build.EpicProject(hosts, getenv)),
+		Unchanged:    build.UnchangedHandoff(st),
 		Stored:       h.storedWake, EpicWake: h.stepEpicWake, Checks: h.checks,
 		Upkeep:     st,
 		GateTriage: triage,
@@ -3451,6 +3456,11 @@ func (h *sessionHost) shutdown() {
 		})
 		h.phase("flow", func() {
 			h.stopFlow()
+			// A drive may be cleaning up a failed start on a host that can no longer answer, as the controller's own node
+			// cannot once the signal has closed the session socket. That work ends before the drives are waited for.
+			h.steps.EndStarts()
+			// Free the checkout lock before waiting for proofs and gatherers. The captures themselves close later.
+			h.captures.EndRetirements()
 			<-h.flowDone
 		})
 		h.phase("node checks", h.checks.Close)

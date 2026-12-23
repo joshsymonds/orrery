@@ -18,6 +18,7 @@ type witnessSteps struct {
 	stageProbe
 	rows    map[string]store.StepRow
 	starts  int
+	answer  string
 	doubts  string
 	race    bool
 	fail    bool
@@ -44,6 +45,11 @@ func (w *witnessSteps) Start(_ context.Context, s StepStart) (string, error) {
 		Revision:  s.Revision,
 		End:       "done",
 		Result:    strings.Replace(identifiedSetup, `"uncertainties":[]`, `"uncertainties":`+w.doubts, 1),
+	}
+	if w.answer != "" {
+		row := w.rows[s.ID]
+		row.Result = w.answer
+		w.rows[s.ID] = row
 	}
 	if w.race {
 		return "", ErrStepExists
@@ -89,7 +95,10 @@ func TestWitnessStepReplay(t *testing.T) {
 		m := ProofModel{
 			Steps:  w,
 			Reader: w,
-			Access: proof.Access{Principal: proof.Principal{ID: "session", Kind: "session"}},
+			Access: proof.Access{
+				Principal:  proof.Principal{ID: "session", Kind: "session"},
+				Authorizer: &assessProbe{},
+			},
 			Start: StepStart{
 				ID:        id,
 				Agent:     "verifier",
@@ -100,7 +109,7 @@ func TestWitnessStepReplay(t *testing.T) {
 				Caller:    store.EpicCaller{Session: "session"},
 			},
 		}
-		_, _, err := m.IdentifyClaim(t.Context(), receiver, item, "whole")
+		_, _, err := m.IdentifyClaim(t.Context(), receiver, []evidence.Item{item}, "whole")
 		return err
 	}
 	const first = "12345678901234567890123456789012"
@@ -138,13 +147,27 @@ func TestWitnessIdentity(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		id, err := m.WitnessStepID(inputs, receiver)
+		id, err := m.WitnessStepID(inputs, receiver, r.IdentifyAfter, nil)
 		if err != nil || checkID(id) != nil {
 			t.Fatalf("identification id %q: %v", id, err)
 		}
 		return id
 	}
 	first := key(req, spec)
+	retry := req
+	retry.IdentifyAfter = first
+	second := key(retry, spec)
+	if second == first || key(retry, spec) != second {
+		t.Fatal("identification retry must be distinct and replayable")
+	}
+	before, err := req.WitnessInputs(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := retry.WitnessInputs(spec)
+	if err != nil || before.InputDigest != after.InputDigest {
+		t.Fatal("identification retry changed the receipt inputs")
+	}
 	if key(req, spec) != first {
 		t.Fatal("identical input changed")
 	}
@@ -245,7 +268,7 @@ func TestWitnessStartRaceAndFailure(t *testing.T) {
 		m, receiver, item := claimFixture(&assessProbe{})
 		m.Steps, m.Reader, m.Start.ID = w, w, first
 		for range 2 {
-			claim, _, err := m.IdentifyClaim(t.Context(), receiver, item, "full claim")
+			claim, _, err := m.IdentifyClaim(t.Context(), receiver, []evidence.Item{item}, "full claim")
 			if fail {
 				failure, ok := errors.AsType[*WitnessStepError](err)
 				if !ok || failure.Step != first || failure.Reason != "no process" {
@@ -285,7 +308,7 @@ func TestWitnessStartRefused(t *testing.T) {
 		w := &witnessSteps{rows: map[string]store.StepRow{}, refused: refused}
 		m, receiver, item := claimFixture(&assessProbe{})
 		m.Steps, m.Reader, m.Start.ID = w, w, identificationID("refused")
-		_, _, err := m.IdentifyClaim(t.Context(), receiver, item, "claim")
+		_, _, err := m.IdentifyClaim(t.Context(), receiver, []evidence.Item{item}, "claim")
 		failure, parked := errors.AsType[*WitnessStepError](err)
 		if w.starts != 0 || len(w.rows) != 0 {
 			t.Fatal("unexpected start")
@@ -309,7 +332,7 @@ func TestWitnessStepEndsDuringSubscription(t *testing.T) {
 		s := m.Start
 		w.rows[s.ID] = store.StepRow{ID: s.ID, ReadOnly: true, Unjudged: true, Revision: s.Revision,
 			Epic: s.Epic, Role: s.Role, Agent: s.Agent, Workspace: s.Workspace}
-		_, _, err := m.IdentifyClaim(t.Context(), receiver, item, "claim")
+		_, _, err := m.IdentifyClaim(t.Context(), receiver, []evidence.Item{item}, "claim")
 		if w.starts != 0 {
 			t.Fatal("started another verifier")
 		}
@@ -322,8 +345,58 @@ func TestWitnessStepEndsDuringSubscription(t *testing.T) {
 		if !errors.Is(err, proof.ErrUnavailable) {
 			t.Fatalf("interruption: %v", err)
 		}
-		if _, _, err = m.IdentifyClaim(t.Context(), receiver, item, "claim"); err != nil || w.starts != 1 {
+		if _, _, err = m.IdentifyClaim(
+			t.Context(),
+			receiver,
+			[]evidence.Item{item},
+			"claim",
+		); err != nil ||
+			w.starts != 1 {
 			t.Errorf("replacement starts=%d err=%v", w.starts, err)
 		}
+	}
+}
+
+func TestBlindIdentitiesReplay(t *testing.T) {
+	t.Parallel()
+	m, r, item := claimFixture(&assessProbe{})
+	items := []evidence.Item{{Conclusion: "control"}, item}
+	spec := proof.ActivationSpec{Actor: "session", Authority: "pin", Change: "change", PolicyDigest: "policy"}
+	req := TaskProofRequest{
+		Stage:       TaskWitness,
+		Task:        r.Task,
+		Version:     3,
+		Try:         2,
+		Change:      "change",
+		Base:        "base",
+		Candidate:   "solution",
+		Requirement: "R14",
+	}
+	key := func(slot uint32) string {
+		t.Helper()
+		req.Slot, r.Slot = &slot, &slot
+		req.Run, req.Baseline, req.Item = []string{"a", "b"}[slot], []string{"x", "y"}[slot], items[slot]
+		inputs, err := req.WitnessInputs(spec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, err := m.WitnessStepID(inputs, r, "", items)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	first := key(0)
+	if key(1) != first {
+		t.Fatal("sibling needs another blind identification")
+	}
+	spec.PolicyDigest = "changed"
+	if key(1) == first {
+		t.Fatal("shared across policy changes")
+	}
+	spec.PolicyDigest = "policy"
+	items[0].Conclusion = "different control"
+	if key(1) == first {
+		t.Fatal("shared despite changed sibling")
 	}
 }

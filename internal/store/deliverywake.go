@@ -94,7 +94,11 @@ func compositionBrief(contract string, version, plan int64, observation string) 
 		"Read plan_get by contract, then each exact requirement, evidence and ownerBody. "+
 		"Owner (2026-12-11) “Keeping prompts and context sizes small, with querying tools if the model wants to dig in further.” "+
 		"Use proof_get context delivery by contract, then recordId. Check actual release revisions, "+
-		"each contributor, joint sources and uncovered regression risks. Report material effects of intervening commits outside the Plan separately, citing their revisions and any gaps in attribution. Resolve failed interactions "+
+		"each contributor, joint sources and uncovered regression risks. "+
+		"If a claim requires a running build, read change_get part releases. Verify the revision and behavior "+
+		"at each required destination. A queued update leaves both unverified. "+
+		"Report material effects of intervening commits outside the Plan separately, citing their revisions "+
+		"and any gaps in attribution. Resolve failed interactions "+
 		"or report fails or undetermined. Refresh the snapshot. "+
 		"Use plan_decide judge with that snapshot, a reason and verdict per requirement citing applicable runs. "+
 		"A shipment alone proves no claim.", contract, version, plan, observation)
@@ -128,7 +132,11 @@ func updateDeliveryAttention(
 			break
 		}
 		next.Words = fmt.Sprintf(
-			"Contract %s remains open. Read plan_get for the verdicts. Repair evidence or plan a corrective Change with plan_decide. Keep shipped history. Owner 2026-12-12: involve me only if the agreement is meaningfully changed or threatened, or implementation goes wildly out of scope.",
+			"Contract %s remains open. Read plan_get for the verdicts. Repair evidence or plan a corrective Change "+
+				"with plan_decide. Keep shipped history. If a fix replaces a group’s contribution, a successor based "+
+				"on its released commit can take over and prove all its claims. Omit replaced members from the new Plan. "+
+				"Owner 2026-12-12: involve me only if the agreement is meaningfully changed or threatened, "+
+				"or implementation goes wildly out of scope.",
 			contract,
 		)
 	case PhaseVerifying:

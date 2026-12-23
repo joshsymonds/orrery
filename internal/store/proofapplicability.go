@@ -3,12 +3,10 @@ package store
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"slices"
-	"strings"
 
 	"google.golang.org/protobuf/proto"
 
@@ -263,7 +261,7 @@ func (graph *proofGraph) resolveApplicationEvidence(
 	if err != nil {
 		return chain, err
 	}
-	if !graph.compatibleSource(source, chain) {
+	if !graph.acceptsSource(source, chain) {
 		return chain, proof.ErrForbidden
 	}
 	exp := chain.Receiver.Expectation.GetExpectation()
@@ -555,8 +553,11 @@ func (graph *proofGraph) applicationSource(
 		if stage == writerGateStage {
 			return graph.writerSource(ctx, app, receiver)
 		}
+		if stage == baselineStage && app.Source.GetRequirement() != receiver.GetRequirement() {
+			return graph.citedBaseline(ctx, app, receiver)
+		}
 		if graph.priorReceiver(app.Source, receiver) {
-			return graph.priorSource(ctx, app)
+			return graph.priorSource(ctx, app, receiver)
 		}
 	}
 	if scope.GetChange() != graph.in.Scope.Change && app.Source.GetRequirement() == "" &&
@@ -609,47 +610,13 @@ func (s *Store) StageReport(
 			}
 			run.Manifest = side.Manifest
 			run.Expectation = side.Expectation
-			return graph.readCommand(ctx, auth, &run)
+			view := proofView{proofReadConfig: graph.reads, q: graph.q, access: auth.Access}
+			return run.ReadCommand(graph.owner.item.Capture, func(out *v1.ProofRecord_Output) ([]byte, error) {
+				return view.bytes(ctx, run.Observation, out)
+			})
 		},
 	)
 	return run, err
-}
-
-func (graph *proofGraph) readCommand(ctx context.Context, auth proof.RunAuthority, run *proof.WitnessRun) error {
-	var err error
-	obs := run.Observation.GetObservation()
-	view := proofView{proofReadConfig: graph.reads, q: graph.q, access: auth.Access}
-	var command struct {
-		Argv []string `json:"argv"`
-		Exit *int32   `json:"exitCode"`
-	}
-	for _, out := range obs.Members[0].Outputs {
-		switch {
-		case strings.HasSuffix(out.Name, "-stdout"):
-			if run.Output != nil {
-				return proof.ErrConflict
-			}
-			run.Output = out
-			run.Report, err = view.bytes(ctx, run.Observation, out)
-			if err != nil {
-				return err
-			}
-		case strings.HasSuffix(out.Name, "-command"):
-			data, readErr := view.bytes(ctx, run.Observation, out)
-			if readErr != nil {
-				return readErr
-			}
-			if command.Exit != nil || json.Unmarshal(data, &command) != nil || command.Exit == nil {
-				return proof.ErrIntegrity
-			}
-		}
-	}
-	if run.Output == nil || command.Exit == nil || !slices.Equal(command.Argv, graph.owner.item.Capture) {
-		return proof.ErrIntegrity
-	}
-	run.Current, run.Complete = true, true
-	run.CommandExit = command.Exit
-	return nil
 }
 
 func (graph *proofGraph) measurementAuthority(
@@ -665,6 +632,11 @@ func (graph *proofGraph) measurementAuthority(
 		stage := graph.owner.key.Stage
 		chain.NegativeControl = stage == baselineStage ||
 			stage == witnessStage && graph.owner.spec.ClaimBasis == proof.Defect
+	}
+	// A baseline records what was there before the change. A failed command is
+	// the usual finding, for each Requirement that reads the capture.
+	if graph.borrowsBaseline(source) {
+		chain.NegativeControl = true
 	}
 }
 

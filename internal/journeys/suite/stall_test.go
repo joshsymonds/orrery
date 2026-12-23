@@ -181,8 +181,6 @@ type stallWorld struct {
 	release  *os.File
 
 	mu sync.Mutex
-	// repo is the world's checkout, read by the conversations' scripts.
-	repo string
 	// abort ends the actor with a participant's failure, once the actor runs; early keeps one from before.
 	abort  context.CancelCauseFunc
 	early  error
@@ -216,9 +214,6 @@ func (sw *stallWorld) setup(ctx context.Context, rec journeys.Recorder) error {
 	if sw.rt.World, err = fixture.StartProject(ctx, rec, stallProject()); err != nil {
 		return err
 	}
-	sw.mu.Lock()
-	sw.repo = sw.rt.Repo
-	sw.mu.Unlock()
 	if sw.rt.client, err = device.New(sw.rt.URL, "journey-device"); err != nil {
 		return err
 	}
@@ -442,9 +437,10 @@ func (sw *stallWorld) command(rec journeys.Recorder, t *turn, s stallSession, la
 	if _, err := sw.modes[s.probe].WriteString(mode + "\n"); err != nil {
 		return "", fmt.Errorf("name the mode of %s: %w", label, err)
 	}
-	sw.mu.Lock()
-	probe := filepath.Join(sw.repo, probeDir, s.probe)
-	sw.mu.Unlock()
+	// An absolute checkout executable pins the command to its origin and
+	// skips project placement. Use the runner's project-relative argv so
+	// the controller measures the process tree, including calibration.
+	probe := filepath.Join(probeDir, s.probe)
 	e := journeys.Event{
 		Source: stallSource, Kind: journeys.Command, Name: commandEvent, Host: t.Host, Attempt: label, Phase: "start",
 	}

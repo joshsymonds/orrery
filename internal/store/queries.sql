@@ -911,6 +911,18 @@ SELECT * FROM epic_workflow_nodes WHERE epic = $1 ORDER BY position;
 -- name: ListAllEpicWorkflowNodes :many
 SELECT * FROM epic_workflow_nodes ORDER BY epic, position;
 
+-- name: AssignmentStartBlocked :one
+-- A kick, pause or planner claim may have landed since the interpreter read T1.
+SELECT EXISTS (
+    SELECT FROM epic_tasks t JOIN epics e ON e.id = t.epic
+    WHERE t.epic = $1 AND t.seq = 1 AND t.turn = 0 AND t.generation = 0
+      AND (e.paused <> 0 OR e.phase = 'held' OR t.status <> 'open'
+        OR EXISTS (SELECT FROM epic_triggers WHERE epic = $1 AND state = 'pending')
+        OR EXISTS (SELECT FROM epic_turns WHERE epic = $1 AND state = 'running')
+        OR EXISTS (SELECT FROM planner_actions WHERE epic = $1 AND state = 'pending')
+        OR EXISTS (SELECT FROM epic_questions WHERE epic = $1 AND state = 'open'))
+);
+
 -- name: InsertEpicNodeRun :exec
 INSERT INTO epic_node_runs (epic, path, id, node, kind, task, round, state, outcome, loop_round, granted, mark, started, ended, attempt)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
@@ -1546,10 +1558,38 @@ SELECT * FROM epic_triggers WHERE epic = $1 AND turn = $2 ORDER BY id;
 -- name: ListEpicTriggers :many
 SELECT * FROM epic_triggers WHERE epic = $1 ORDER BY created, id;
 
--- name: ListEpicsWithTurnsOrUntoldTells :many
-SELECT * FROM epics
+-- name: ListAttentionEpics :many
+-- Each listed Change costs several reads per pass. One with no planner turn is
+-- listed only while the owner or its steerer is owed something, so a directly
+-- assigned Change that has shipped drops out.
+SELECT epics.id FROM epics
 WHERE EXISTS (SELECT 1 FROM epic_turns WHERE epic_turns.epic = epics.id)
    OR EXISTS (SELECT 1 FROM epic_tells WHERE epic_tells.epic = epics.id AND epic_tells.told = 0)
+   OR EXISTS (SELECT 1 FROM epic_questions WHERE epic_questions.epic = epics.id AND epic_questions.state = 'open')
+   OR epics.id IN (
+       SELECT due_resumes.target FROM due_resumes
+       WHERE due_resumes.state = 'due' AND due_resumes.stuck = 1 AND due_resumes.kind = 'epic')
+   OR epics.id IN (
+       SELECT steps.epic FROM due_resumes JOIN steps ON steps.id = due_resumes.target
+       WHERE due_resumes.state = 'due' AND due_resumes.stuck = 1 AND due_resumes.kind = 'step')
+   -- A discarded prompt of a release stop is sent again while the release is stopped (releaseStopNotice).
+   OR (epics.phase = 'stopped' AND epics.park_class = 'release_step')
+   -- The steerer has not been sent the phase (EpicPhaseEventKind, EpicPhaseEvent). A stopped one is sent nothing.
+   OR (epics.phase IN ('released', 'stopped', 'ended_with_gaps', 'done')
+       AND EXISTS (SELECT 1 FROM sessions WHERE sessions.id = epics.steerer AND sessions.state <> 'stopped')
+       AND NOT EXISTS (
+           SELECT 1 FROM caller_events
+           WHERE caller_events.event = 'epic:' || epics.id || ':' || epics.phase
+               AND caller_events.session = epics.steerer))
+   -- A notice is out that a pass clears once nothing is needed. With no turn, a tell for the owner is always a need, so
+   -- the pass never clears that Change's notice.
+   OR ((EXISTS (SELECT 1 FROM pending_notices WHERE pending_notices.epic = epics.id)
+           OR EXISTS (
+               SELECT 1 FROM notice_history
+               WHERE notice_history.host = '' AND notice_history.pane = '' AND notice_history.session = ''
+                   AND notice_history.epic = epics.id AND notice_history.alert_id <> '' AND notice_history.cleared = 0))
+       AND NOT EXISTS (
+           SELECT 1 FROM epic_tells WHERE epic_tells.epic = epics.id AND epic_tells.audience = 'owner'))
 ORDER BY epics.id;
 
 -- name: GetLatestEndedEpicTurn :one
@@ -1879,6 +1919,12 @@ SELECT * FROM epic_node_checks WHERE id = $1;
 
 -- name: ListEpicNodeChecks :many
 SELECT * FROM epic_node_checks WHERE epic = $1 ORDER BY created, id;
+
+-- name: ListOrdinaryChecks :many
+SELECT * FROM epic_node_checks
+WHERE epic = sqlc.arg(epic) AND revision = sqlc.arg(revision)
+    AND path = ANY(sqlc.arg(paths)::text[]) AND state = 'ended'
+ORDER BY created, id;
 
 -- name: ListStepNodeChecks :many
 SELECT * FROM epic_node_checks WHERE step = $1 AND step != '' ORDER BY created, id;
@@ -3443,7 +3489,7 @@ UPDATE epic_host_calls SET ended_at = sqlc.arg(ended_at), outcome = 'failed', de
 WHERE outcome = '' AND NOT EXISTS (
     SELECT 1 FROM host_inbox
     WHERE host_inbox.owner_epic = epic_host_calls.epic AND host_inbox.owner_seq = epic_host_calls.seq
-        AND host_inbox.settled IS NULL
+        AND host_inbox.settled IS NULL AND host_inbox.kind <> sqlc.arg(follow_kind)
 );
 
 -- name: GetEpicRepository :one

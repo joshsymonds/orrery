@@ -84,6 +84,30 @@ For example, suppose an attended voice trial becomes an opt-in home experiment. 
 
 Marking a check `afterRelease` changes when it runs. Code for the check in the same Change still goes through review before release. Retain all agreed measurements and thresholds for the combined result.
 
+### Commission an Engineer
+
+Prefer one responsible Engineer for each Change. Include this object inside the Change specification in the Plan. The agreement already describes the outcome and each comparison. Pick an eligible profile and a project command gate.
+
+```json
+{
+  "assignment": {
+    "writer": "implementer",
+    "writerReason": "One output change with an existing focused test.",
+    "files": ["greeting.go", "greeting_test.go"],
+    "testChanges": ["greeting_test.go"],
+    "gate": "check"
+  }
+}
+```
+
+The controller takes each Requirement’s evidence in order. Put any supporting controls or measurements in the optional `assignment.additionalEvidence` array using the same evidence format. These run after the Requirement items in the proof list and must be demonstrable before release. A control can show that existing behavior still works. It never replaces the requested before and after comparison.
+
+To let the Engineer find the files, omit `files` and list in `testChanges` the protected tests it may change. The task starts out owning only those tests. The Engineer declares every other edit in `declared_files` with a reason. At least one test is needed, given as an exact path. When `files` is present, each test change must also appear there.
+
+For work that already exists, list its `files` and add `candidate` with the full commit ID on the selected host. Preserve its original base and the work on a side ref. The controller observes the baseline, checks the revision and file ownership and compares the assembled result. It can omit a writer when the integrated mandatory gate covers the entire assignment and no separate task policy needs the writer. The Engineer handles any needed correction. A comparison reconstructed today establishes what differs between revisions. Only a contemporaneous receipt establishes when a test first ran.
+
+Omit the assignment when the Change needs separate planning, for example to select independent contributions and their proofs. Existing accepted Plans retain their decisions.
+
 ## 3. Starts-after edges
 
 `after` is a list on the dependent Change. Each entry names the predecessor `change` and a `reason`: the behaviour the dependent needs before it can start. Both ends belong to the Plan; the graph must be acyclic. Build shared interfaces and structures first and run independent Changes in parallel. A shared file, a convenient ordering or a preference to see real data first does not create a dependency. Within a Change the planner makes the same judgement for tasks.
@@ -105,6 +129,8 @@ A dependent Change is held while its prerequisites are outstanding. A held Chang
 After an interrupted request, read the Plan and the individual Change phases before retrying. If acceptance committed, never repeat Begin. A preparation failure preserves acceptance and wakes the Director. Read the cause in the delivery record, correct it and submit `retry_start` with the current versions and reason, or replace the Plan. A refused acceptance leaves the proposal intact. For a local failure use [Change controls](contract.md#changes) and the planner's recovery tools. When the delivery needs different work, keep valid progress, explain replacements and put corrections in a new Plan. Preserve the revisions, evidence and decisions of superseded and shipped Changes.
 
 Submit the whole replacement graph. Keep an unchanged member with an id-only entry such as `{"id":"repo/ui"}`. The controller expands that reference from the current Plan; new members need full specifications. When replacing a Change, give new execution material a new id. Keep the title, repository, host, base, target and specification of a retained execution intact. A held Change can acquire a different set of dependencies; a Change already under way cannot retroactively wait for another predecessor. Keep a paused execution or explicitly close it before replacement. Stop in-flight work before removing it. A replacement Plan supersedes removed unfinished work and leaves shipped or closed history intact.
+
+For example, two Changes shipped at one commit. The Director discovers a defect in a file that the project reporter measures for both Changes. If a correction would overwrite that contribution, a new Plan can replace the pair with one successor based on the exact released commit. Assign it both Requirements and verify both on the corrected tree. The first Plan, releases and judgment remain available by revision and snapshot. See the [correction Journey](research/2026-12-22/delivery-fulfillment.md#the-published-behavior-fails).
 
 ## 5. Authority and progress
 
@@ -168,7 +194,7 @@ orrery plan trace --contract archive --version 3 --plan 4 --requirement R1 --sna
 
 ## 7. Combined verification
 
-A Change release is evidence about one part. Verify the agreement against the **delivered combination**. For each canonical Requirement inspect its claim, conclusion, accountable Change, contributors and runs. Each proof identifies the Change, task where applicable, Requirement, agreement version, Plan, revision, target, specification, phase, verdict and reason. Read `applicable` and `inapplicable_reason`: a historical green result can describe different code, a different check or the wrong target. Retain it for audit without counting it as current proof.
+A Change release is evidence about one part. Verify the agreement against the **delivered combination**. If a claim requires a running build, check its revision and behavior at each required destination. Use `change_get` with the Change id and `part: "releases"` to read the paged step history. Match the attempt and revision, then inspect the check evidence and any failure reason. A queued update establishes only that an update was requested. When a destination returns, collect the missing observation before judging the claim. For each canonical Requirement inspect its claim, conclusion, accountable Change, contributors and runs. Each proof identifies the Change, task where applicable, Requirement, agreement version, Plan, revision, target, specification, phase, verdict and reason. Read `applicable` and `inapplicable_reason`: a historical green result can describe different code, a different check or the wrong target. Retain it for audit without counting it as current proof.
 
 When the last Change ships, the controller sends a Design event requesting combined verification. **Only the current Design Director can judge the combined result.** Steering an individual Change gives no authority to judge the Design. The Director reads the delivery `snapshot` and records `judge` against that fingerprint and the expected versions. For each Requirement give `holds`, `fails` or `undetermined`, a reason and the supporting run ids. Cite at least one applicable run for `holds` or `fails`. Missing evidence can justify `undetermined` without a run. Never repeat a citation within one verdict. Check interactions between Changes, including after-release evidence. No count of releases or green tasks can substitute for that judgement. Only a judgement establishing the whole agreement on the current snapshot supports `fulfilled`. If the snapshot moves, reread the evidence and judge again.
 

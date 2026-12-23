@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -20,6 +21,7 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/interpret"
+	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -107,18 +109,19 @@ func (p *productionStages) CheckStagePolicy(_ context.Context, policy proof.Stag
 func (p *productionStages) agreement(
 	ctx context.Context,
 	epic store.ChangeRow,
-) (proof.ActivationSpec, proof.RunAuthority, error) {
+) (proof.ActivationSpec, proof.RunAuthority, *v1.DeliveryRecord, error) {
 	var spec proof.ActivationSpec
 	var auth proof.RunAuthority
 	delivery, err := p.st.Delivery(ctx, &v1.DeliveryGetRequest{Change: epic.ID})
 	if err != nil {
-		return spec, auth, fmt.Errorf("proof agreement: %w", err)
+		return spec, auth, nil, fmt.Errorf("proof agreement: %w", err)
 	}
 	actor, err := p.st.DesignConversation(ctx, delivery.Design)
 	if err != nil {
-		return spec, auth, fmt.Errorf("proof actor: %w", err)
+		return spec, auth, nil, fmt.Errorf("proof actor: %w", err)
 	}
-	return p.deliveryAgreement(epic, delivery, actor)
+	spec, auth, err = p.deliveryAgreement(epic, delivery, actor)
+	return spec, auth, delivery, err
 }
 
 func (p *productionStages) deliveryAgreement(
@@ -170,29 +173,28 @@ func (p *productionStages) deliveryAgreement(
 	return spec, auth, nil
 }
 
-func taskLinks(epic store.ChangeRow, req enginehost.TaskProofRequest) ([]string, error) {
+func taskLinks(epic store.ChangeRow, req enginehost.TaskProofRequest) (*store.ChangeTask, []string, error) {
 	for _, task := range epic.Tasks {
 		if fmt.Sprintf("T%d", task.Seq) != req.Task {
 			continue
 		}
 		item, err := task.StageEvidence(req.Stage, req.Version, req.Slot)
 		if err != nil || task.Generation != req.Generation {
-			return nil, proof.ErrStale
+			return nil, nil, proof.ErrStale
 		}
 		if req.Stage == enginehost.TaskGate {
-			return nil, nil
+			return &task, nil, nil
 		}
 		if !evidence.Current(item, req.Item) {
-			return nil, proof.ErrStale
+			return nil, nil, proof.ErrStale
 		}
-		links := slices.Concat(task.Requirements, task.Contributes)
-		slices.Sort(links)
+		links := linkedRequirements(task)
 		if req.Requirement != "" && !slices.Contains(links, req.Requirement) {
-			return nil, proof.ErrForbidden
+			return nil, nil, proof.ErrForbidden
 		}
-		return slices.Compact(links), nil
+		return &task, links, nil
 	}
-	return nil, proof.ErrStale
+	return nil, nil, proof.ErrStale
 }
 
 func (p *productionStages) ResolveTaskProof(
@@ -224,11 +226,16 @@ func (p *productionStages) ResolveTaskProof(
 	if checkErr := p.CheckStagePolicy(ctx, policy); checkErr != nil {
 		return nil, checkErr
 	}
-	plan.Links, err = taskLinks(epic, req)
+	task, links, err := taskLinks(epic, req)
+	plan.Links = links
 	if err != nil {
 		return nil, err
 	}
-	plan.Spec, plan.Authority, err = p.agreement(ctx, epic)
+	if integratedTaskComparison(epic, policy, req, *task) {
+		return &enginehost.TaskProofPlan{Unbound: true}, nil
+	}
+	var delivery *v1.DeliveryRecord
+	plan.Spec, plan.Authority, delivery, err = p.agreement(ctx, epic)
 	if err != nil {
 		return nil, err
 	}
@@ -240,11 +247,58 @@ func (p *productionStages) ResolveTaskProof(
 	plan.Exclusive = epic.ProofPin.Overrides != nil ||
 		!plan.Binding.AllowsCheckObservers(epic.ProofPin.Effective.Obligations)
 	if needsIdentification(req, plan.Links) {
-		if checkErr := p.identify(ctx, epic, req, &plan); checkErr != nil {
+		if checkErr := p.identify(ctx, epic, req, &plan, delivery, identificationItems(*task, req)); checkErr != nil {
 			return nil, checkErr
 		}
+		plan.CheckControls = p.taskControls(*task, req, plan.Spec.ClaimBasis)
 	}
 	return &plan, nil
+}
+
+func integratedTaskComparison(
+	epic store.ChangeRow, policy proof.StagePolicy, req enginehost.TaskProofRequest, task store.ChangeTask,
+) bool {
+	return req.Gate == "" && req.Amendment == 0 &&
+		(req.Stage == proof.TaskBaseline || req.Stage == proof.TaskCandidate) &&
+		integratesClaims(epic, policy) &&
+		kinds.PlainAssignment(epic.Requirements, task)
+}
+
+// A delta in the closing slot already supplies independent proof for earlier
+// controls. Otherwise check the settled siblings, including when a control
+// came first. Do not read sibling receipts while another slot is still due.
+func (p *productionStages) taskControls(
+	task store.ChangeTask, req enginehost.TaskProofRequest, basis proof.Basis,
+) func(context.Context) error {
+	if basis == proof.Defect || basis == proof.Direct {
+		return nil
+	}
+	if req.Slot == nil || int(*req.Slot) > len(task.AdditionalEvidence) {
+		return func(context.Context) error { return proof.ErrStale }
+	}
+	if slices.ContainsFunc(task.AdditionalEvidence[*req.Slot:], func(item evidence.Item) bool {
+		return !item.AfterRelease
+	}) {
+		return nil
+	}
+	task.Build.ProofPos = int64(*req.Slot)
+	return func(ctx context.Context) error {
+		claims, err := p.st.PriorSolutionClaims(ctx, req.Change, task, req.Requirement)
+		if err != nil {
+			return fmt.Errorf("check prior task proofs: %w: %w", proof.ErrStale, err)
+		}
+		return checkControls(append(claims, proof.RecipeClaim{
+			Task: req.Task, Run: req.Run, Requirement: req.Requirement, Basis: basis,
+		}))
+	}
+}
+
+func checkControls(claims []proof.RecipeClaim) error {
+	if c := proof.UncoveredControl(claims); c != nil {
+		return fmt.Errorf("%w: %s preservation run %s needs separate evidence of the change for %s",
+			enginehost.ErrMissingDelta, c.Task, c.Run, cmp.Or(c.Requirement, "the assignment"))
+	}
+	return nil
 }
 
 func matchesRelease(
@@ -262,7 +316,7 @@ func matchesRelease(
 // MergeAgreement resolves the authorization that will be used for release
 // before the checked candidate can be selected.
 func (p *productionStages) MergeAgreement(ctx context.Context, epic store.ChangeRow) (proof.ActivationSpec, error) {
-	spec, _, err := p.agreement(ctx, epic)
+	spec, _, _, err := p.agreement(ctx, epic)
 	return spec, err
 }
 
@@ -286,7 +340,7 @@ func (p *productionStages) ResolveRelease(
 		return plan, fmt.Errorf("proof release: %w", err)
 	}
 	epic := flow.Epic
-	spec, auth, err := p.agreement(ctx, epic)
+	spec, auth, _, err := p.agreement(ctx, epic)
 	if err != nil {
 		return plan, err
 	}
@@ -344,16 +398,21 @@ func (p *productionStages) model(scope *v1.ProofRecord_Scope, actor string) (eng
 	if err != nil {
 		return model, fmt.Errorf("proof role: %w", err)
 	}
+	definition, err := json.Marshal(role.Inline())
+	if err != nil {
+		return model, fmt.Errorf("proof role definition: %w", err)
+	}
 	model = enginehost.ProofModel{
-		Steps:  p.host.steps,
-		Reader: p.st,
-		Access: enginehost.ProofRunAccess(p.st, actor),
+		Steps:    p.host.steps,
+		Reader:   p.st,
+		Access:   enginehost.ProofRunAccess(p.st, actor),
+		Reviewer: fmt.Sprintf("%x", sha256.Sum256(definition)),
 		Start: enginehost.StepStart{
 			Agent:     role.Name,
 			ReadOnly:  true,
 			Workspace: scope.Repository,
 			Revision:  scope.Candidate,
-			DoneValue: "done",
+			DoneValue: proofStepDone,
 			Epic:      scope.Change,
 			Role:      "evidence-judge",
 			Purpose:   "Judge the reviewed proof for this candidate.",
@@ -449,6 +508,12 @@ func (p *productionStages) prepareProject(
 	return p.loadProject(ctx, auth, key, in, p.st.Epic, p.hosts)
 }
 
+func asksForStage(spec proof.ActivationSpec, auth proof.RunAuthority, in proof.InputRequest) bool {
+	return spec.Actor == auth.Access.Principal.ID &&
+		spec.Change == in.Receiver.GetScope().GetChange() &&
+		spec.Candidate == in.Receiver.GetScope().GetCandidate()
+}
+
 func (p *productionStages) loadProject(
 	ctx context.Context,
 	auth proof.RunAuthority,
@@ -458,9 +523,7 @@ func (p *productionStages) loadProject(
 	var project enginehost.ProjectRecipes
 	var spec proof.ActivationSpec
 	if key.Key() == "" || json.Unmarshal([]byte(key.Activation.Identity()), &spec) != nil ||
-		spec.Actor != auth.Access.Principal.ID ||
-		spec.Change != in.Receiver.GetScope().GetChange() ||
-		spec.Candidate != in.Receiver.Scope.Candidate {
+		!asksForStage(spec, auth, in) {
 		return project, proof.ErrForbidden
 	}
 	epic, err := read(ctx, spec.Change)
@@ -475,6 +538,9 @@ func (p *productionStages) loadProject(
 		return project, proof.ErrStale
 	}
 	project = enginehost.ProjectRecipes{Hosts: hosts, Stage: key, Pin: *epic.ProofPin, Arrived: epic.Created}
+	if p.host != nil {
+		project.Logger = p.host.logger
+	}
 	if bindErr := p.bindRecipes(ctx, &project, epic, spec, key, in); bindErr != nil {
 		return project, bindErr
 	}
@@ -564,7 +630,7 @@ func (p *productionStages) PrepareStage(
 	if err != nil {
 		return key, fmt.Errorf("register stage: %w", err)
 	}
-	if binding.Stage == "release" {
+	if binding.Stage == releaseStage {
 		return key, nil
 	}
 	if key.Stage == enginehost.TaskGate && enginehost.ShareableTaskGate(auth, spec, binding) {
@@ -594,7 +660,7 @@ func (p *productionStages) ProveRelease(
 	due []string,
 ) error {
 	var spec proof.ActivationSpec
-	if key.Stage != "release" || json.Unmarshal([]byte(key.Activation.Identity()), &spec) != nil {
+	if key.Stage != releaseStage || json.Unmarshal([]byte(key.Activation.Identity()), &spec) != nil {
 		return proof.ErrInvalid
 	}
 	epic, err := p.st.Epic(ctx, spec.Change)
@@ -610,7 +676,7 @@ func (p *productionStages) ProveRelease(
 	}
 	for _, b := range policy.Bindings {
 		if b.Stage == key.Stage && b.Gate == key.Gate {
-			return p.drive(ctx, auth, key, spec, b, due)
+			return p.driveBound(ctx, epic, auth, key, spec, b, due)
 		}
 	}
 	return proof.ErrForbidden
@@ -624,13 +690,34 @@ func (p *productionStages) drive(
 	binding proof.StageBinding,
 	due []string,
 ) error {
-	auth.Access.Stage = key
 	epic, err := p.st.Epic(ctx, spec.Change)
 	if err != nil {
 		return fmt.Errorf("stage owner: %w", err)
 	}
+	return p.driveBound(ctx, epic, auth, key, spec, binding, due)
+}
+
+func (p *productionStages) prepareBoundClaims(
+	ctx context.Context, epic store.ChangeRow, stage string, spec proof.ActivationSpec,
+) error {
 	if epic.ProofPin == nil || epic.ProofPin.SHA256 != spec.DeclarationDigest {
 		return proof.ErrStale
+	}
+	if stage == releaseStage || spec.Composition != nil {
+		return p.prepareComparisons(ctx, epic, spec)
+	}
+	return nil
+}
+
+// ProveRelease already resolved the binding from this Change. Use the same
+// snapshot for the claims, leaving current authority checks at execution.
+func (p *productionStages) driveBound(
+	ctx context.Context, epic store.ChangeRow, auth proof.RunAuthority, key proof.StageKey,
+	spec proof.ActivationSpec, binding proof.StageBinding, due []string,
+) error {
+	auth.Access.Stage = key
+	if err := p.prepareBoundClaims(ctx, epic, key.Stage, spec); err != nil {
+		return err
 	}
 	// A sibling whose physical cleanup failed keeps its own run open for a later resume. A task gate still judges its
 	// independent obligations, and the cleanup failure is returned with whatever the stage then reports.
@@ -659,13 +746,40 @@ func (p *productionStages) drive(
 		}
 		due = remaining
 	}
-	if runErr := p.driver.RunBinding(ctx, auth, spec, binding, *epic.ProofPin, claim, due, rows); runErr != nil {
+	if runErr := p.runBinding(ctx, auth, spec, binding, *epic.ProofPin, claim, due, rows); runErr != nil {
 		if errors.Is(runErr, proof.ErrCheckRunning) && recovery == nil {
 			return proof.ErrCheckRunning
 		}
 		return errors.Join(recovery, fmt.Errorf("drive binding: %w", runErr))
 	}
 	return recovery
+}
+
+// runBinding first offers a baseline the capture that another Requirement of
+// its Task already took.
+func (p *productionStages) runBinding(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	spec proof.ActivationSpec,
+	binding proof.StageBinding,
+	pin proof.Pin,
+	claim string,
+	due []string,
+	rows []proof.StageProgress,
+) error {
+	if auth.Access.Stage.Stage == enginehost.TaskBaseline {
+		settled, err := p.driver.ReviewLinkedBaseline(ctx, auth, spec, binding, pin, claim, rows)
+		if err != nil {
+			return fmt.Errorf("linked baseline: %w", err)
+		}
+		if settled {
+			return nil
+		}
+	}
+	if err := p.driver.RunBinding(ctx, auth, spec, binding, pin, claim, due, rows); err != nil {
+		return fmt.Errorf("run binding: %w", err)
+	}
+	return nil
 }
 
 // Reopen settlements only when the source of borrowed evidence was withdrawn.
@@ -804,6 +918,7 @@ func (p *productionStages) identify(
 	epic store.ChangeRow,
 	req enginehost.TaskProofRequest,
 	plan *enginehost.TaskProofPlan,
+	delivery *v1.DeliveryRecord, items []evidence.Item,
 ) error {
 	if len(plan.Obligations) != 1 {
 		return proof.ErrUnavailable
@@ -825,7 +940,27 @@ func (p *productionStages) identify(
 	if spec.Claim != nil {
 		return nil
 	}
-	return p.identifyAssertion(ctx, epic, req, plan, inputs)
+	claim := req.Item.Conclusion
+	if req.Requirement != "" {
+		claim = ""
+		for _, requirement := range delivery.Requirements {
+			if requirement.Id == req.Requirement {
+				claim = requirement.Claim
+			}
+		}
+	}
+	return p.identifyAssertion(ctx, epic, req, plan, inputs, items, claim)
+}
+
+// Group only the original blind question for a single linked Requirement.
+// A reassessment asks about its own slot. Deferred items never enter the prompt.
+func identificationItems(task store.ChangeTask, req enginehost.TaskProofRequest) []evidence.Item {
+	if req.Requirement != "" && req.IdentifyAfter == "" && req.Rerun == 0 && req.Amendment == 0 &&
+		len(task.AdditionalEvidence) > 0 && !task.Evidence.AfterRelease &&
+		!slices.ContainsFunc(task.AdditionalEvidence, func(item evidence.Item) bool { return item.AfterRelease }) {
+		return slices.Concat([]evidence.Item{task.Evidence}, task.AdditionalEvidence)
+	}
+	return []evidence.Item{req.Item}
 }
 
 func (p *productionStages) identifyAssertion(
@@ -833,22 +968,9 @@ func (p *productionStages) identifyAssertion(
 	epic store.ChangeRow,
 	req enginehost.TaskProofRequest,
 	plan *enginehost.TaskProofPlan,
-	inputs proof.ActivationSpec,
+	inputs proof.ActivationSpec, items []evidence.Item, claim string,
 ) error {
 	spec := &plan.Spec
-	claim := req.Item.Conclusion
-	if req.Requirement != "" {
-		d, err := p.st.Delivery(ctx, &v1.DeliveryGetRequest{Change: req.Change})
-		if err != nil {
-			return fmt.Errorf("witness claim: %w", err)
-		}
-		claim = ""
-		for _, requirement := range d.Requirements {
-			if requirement.Id == req.Requirement {
-				claim = requirement.Claim
-			}
-		}
-	}
 	scope := &v1.ProofRecord_Scope{
 		Repository:       epic.Repository,
 		Change:           epic.ID,
@@ -880,11 +1002,11 @@ func (p *productionStages) identifyAssertion(
 		return err
 	}
 	m.Start.Revision = req.Candidate
-	m.Start.ID, err = m.WitnessStepID(inputs, receiver)
+	m.Start.ID, err = m.WitnessStepID(inputs, receiver, req.IdentifyAfter, items)
 	if err != nil {
 		return fmt.Errorf("derive identification step: %w", err)
 	}
-	spec.Claim, spec.ClaimBasis, err = m.IdentifyClaim(ctx, receiver, req.Item, claim)
+	spec.Claim, spec.ClaimBasis, err = m.IdentifyClaim(ctx, receiver, items, claim)
 	if err != nil {
 		return fmt.Errorf("identify task proof: %w", err)
 	}
@@ -978,7 +1100,7 @@ func (p *productionStages) changeClaims(
 		limit = max(limit, requirement.Item.Limit)
 	}
 	if spec.Task == "" {
-		extra, additional, err := p.solutionClaims(ctx, epic, in)
+		extra, additional, err := p.solutionClaims(ctx, epic, spec, in)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -1029,16 +1151,11 @@ func (p *productionStages) stageClaim(
 	spec proof.ActivationSpec,
 ) (string, error) {
 	if spec.Requirement != "" {
-		delivery, err := p.st.Delivery(ctx, &v1.DeliveryGetRequest{Change: spec.Change})
+		claim, err := p.st.DeliveryClaim(ctx, spec.Effective.Contract, spec.Effective.Version, spec.Requirement)
 		if err != nil {
 			return "", fmt.Errorf("stage claim: %w", err)
 		}
-		for _, requirement := range delivery.Requirements {
-			if requirement.Id == spec.Requirement {
-				return requirement.Claim, nil
-			}
-		}
-		return "", proof.ErrForbidden
+		return claim, nil
 	}
 	if spec.TaskStage == "" {
 		return "", nil
@@ -1062,6 +1179,18 @@ func stageItem(epic store.ChangeRow, spec proof.ActivationSpec) (evidence.Item, 
 		return item, nil
 	}
 	return evidence.Item{}, proof.ErrStale
+}
+
+func linkedRequirements(task store.ChangeTask) []string {
+	links := slices.Concat(task.Requirements, task.Contributes)
+	slices.Sort(links)
+	return slices.Compact(links)
+}
+
+func linksSeveral(epic store.ChangeRow, id string) bool {
+	return slices.ContainsFunc(epic.Tasks, func(task store.ChangeTask) bool {
+		return fmt.Sprintf("T%d", task.Seq) == id && len(linkedRequirements(task)) > 1
+	})
 }
 
 func taskClaim(
@@ -1098,6 +1227,11 @@ func taskClaim(
 	}
 	if spec.Claim != nil {
 		claim.Witnesses = spec.Claim.Tests
+	}
+	// Several Requirements can read one baseline capture. Seal the Task's run
+	// as its authority. The receiver, obligation and review name each reader.
+	if spec.TaskStage == enginehost.TaskBaseline && linksSeveral(epic, spec.Task) {
+		claim.Requirement = ""
 	}
 	return []proof.RecipeClaim{claim}, item.Limit, nil
 }
@@ -1257,9 +1391,10 @@ func (p *productionStages) InvalidateStage(
 // claims share the reviewed aggregate member.
 func (p *productionStages) solutionClaims(
 	ctx context.Context,
-	epic store.ChangeRow,
+	epic store.ChangeRow, spec proof.ActivationSpec,
 	in proof.InputRequest,
 ) ([]proof.RecipeClaim, int64, error) {
+	var integrated bool
 	// Only task-stage policies produce sealed task claims. The raw command
 	// receipts are still due for independent review in every project.
 	if epic.ProofStages != nil {
@@ -1267,15 +1402,23 @@ func (p *productionStages) solutionClaims(
 		if err != nil {
 			return nil, 0, fmt.Errorf("solution policy: %w", err)
 		}
-		if !enginehost.HasTaskEvidence(policy.Bindings) {
+		integrated = integratesClaims(epic, policy)
+		if !policy.HasTaskEvidence() {
 			return nil, 0, nil
 		}
 	}
-	return p.sealedTaskClaims(ctx, epic, in)
+	return p.sealedTaskClaims(ctx, epic, spec, in, integrated)
 }
 
+func integratesClaims(epic store.ChangeRow, policy proof.StagePolicy) bool {
+	return epic.WriterUpgrade == nil && epic.DirectAssignment() &&
+		policy.CanIntegrateClaims(epic.ProofPin)
+}
+
+// A control and its change belong to one task, so each task's claims are
+// checked as they are read.
 func (p *productionStages) sealedTaskClaims(
-	ctx context.Context, epic store.ChangeRow, in proof.InputRequest,
+	ctx context.Context, epic store.ChangeRow, spec proof.ActivationSpec, in proof.InputRequest, integrated bool,
 ) ([]proof.RecipeClaim, int64, error) {
 	var claims []proof.RecipeClaim
 	var limit int64
@@ -1284,25 +1427,52 @@ func (p *productionStages) sealedTaskClaims(
 			!slices.Contains(task.Contributes, id) {
 			continue
 		}
-		items := append([]evidence.Item{task.Evidence}, task.AdditionalEvidence...)
-		for slot, item := range items {
-			if item.AfterRelease {
+		var rows []proof.RecipeClaim
+		var duration int64
+		var err error
+		if integrated && kinds.PlainAssignment(epic.Requirements, task) {
+			if task.Status != "done" {
 				continue
 			}
-			expected, err := p.st.SolutionClaims(ctx, epic.ID, task, slot)
-			if err != nil {
-				return nil, 0, fmt.Errorf("solution T%d slot %d: %w", task.Seq, slot, err)
+			rows, duration, err = p.integratedClaims(ctx, spec, epic.Requirements, task, in)
+		} else {
+			rows, duration, err = p.recordedClaims(ctx, epic.ID, task, in)
+			if err == nil {
+				err = checkControls(rows)
 			}
-			for _, claim := range expected {
-				if in.Receiver.Requirement != "" && claim.Requirement != in.Receiver.Requirement {
-					continue
-				}
-				claim.Agreement = in.Receiver.Scope.Effective
-				claim.Phase = in.Receiver.Phase
-				claims = append(claims, claim)
-			}
-			limit = max(limit, item.Limit)
 		}
+		if err != nil {
+			return nil, 0, fmt.Errorf("claims for T%d: %w", task.Seq, err)
+		}
+		claims = append(claims, rows...)
+		limit = max(limit, duration)
+	}
+	return claims, limit, nil
+}
+
+func (p *productionStages) recordedClaims(
+	ctx context.Context, change string, task store.ChangeTask, in proof.InputRequest,
+) ([]proof.RecipeClaim, int64, error) {
+	var claims []proof.RecipeClaim
+	var limit int64
+	items := append([]evidence.Item{task.Evidence}, task.AdditionalEvidence...)
+	for slot, item := range items {
+		if item.AfterRelease {
+			continue
+		}
+		expected, err := p.st.SolutionClaims(ctx, change, task, slot)
+		if err != nil {
+			return nil, 0, fmt.Errorf("solution T%d slot %d: %w", task.Seq, slot, err)
+		}
+		for _, claim := range expected {
+			if in.Receiver.Requirement != "" && claim.Requirement != in.Receiver.Requirement {
+				continue
+			}
+			claim.Agreement = in.Receiver.Scope.Effective
+			claim.Phase = in.Receiver.Phase
+			claims = append(claims, claim)
+		}
+		limit = max(limit, item.Limit)
 	}
 	return claims, limit, nil
 }
@@ -1393,7 +1563,7 @@ func unboundTask(policy proof.StagePolicy, req enginehost.TaskProofRequest) bool
 	switch req.Stage {
 	case enginehost.TaskBaseline, enginehost.TaskCandidate:
 		return req.Amendment == 0 && req.Gate == "" && len(req.Item.Capture) > 0 &&
-			!enginehost.HasTaskEvidence(policy.Bindings)
+			!policy.HasTaskEvidence()
 	case enginehost.TaskGate:
 		return !slices.ContainsFunc(policy.Bindings, func(b proof.StageBinding) bool { return b.Gate == req.Gate })
 	}

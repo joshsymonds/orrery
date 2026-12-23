@@ -29,6 +29,7 @@ type batch struct {
 	exec      Execute
 	obs       *v1.ProofRecord_Observation
 	steps     map[string]*step
+	measured  []*measurement
 	serial    int
 	noExit    bool
 	err       error
@@ -38,6 +39,8 @@ type step struct {
 	*batch
 	*v1.ProofRecord_Member
 	stdout string
+	// shared names the first output of the earlier claim's command that measured this one.
+	shared string
 }
 
 type invocation struct {

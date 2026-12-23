@@ -20,10 +20,12 @@ import (
 // batch composed on, the candidate it made, the tasks that became commits and the tasks left out, each with its reason,
 // and how it checked its tasks' migrations, nil when its project declares none. Verification is the batch's
 // verification choice once it is recorded, and RoundVerifications the choice of each task integrator round's merged
-// commit that has one, which the integrate kind reads before it runs any Done gate (see verify).
+// commit that has one, which the integrate kind reads before it runs any Done gate (see verify). Joined is the revision of
+// the failed batch the base merges with the stored base (joinedBatch), "" when the base is no such merge.
 type batchResult struct {
 	RoundProofs        []string                  `json:"roundProofs,omitempty"`
 	Base               string                    `json:"base"`
+	Joined             string                    `json:"joined,omitempty"`
 	Candidate          string                    `json:"candidate"`
 	Composed           []batchCommit             `json:"composed"`
 	LeftOut            []batchLeftOut            `json:"leftOut"`
@@ -63,8 +65,9 @@ type batchLeftOut struct {
 // prepareBatch composes the batch of an integrate run and pins the candidate under the run. The batch composes on the
 // epic's batch base (batchBase), and holds, with the tasks act names, each task whose work a failed batch composed and
 // the batch base does not hold (strandedTasks), so that work is composed again or left out with its reason, never
-// lost. The tasks compose in the order composeOrder gives: a producer before its consumer, and otherwise in seq order.
-// A task that adds a migration whose version origin's main or the batch base uses for another file is left out for its
+// lost. A stranded task that a peer of its integration group blocks (kinds.GroupBlockers) keeps its claim on the failed
+// batch, and the batch that takes the peer composes it. The tasks compose in the order composeOrder gives: a producer
+// before its consumer, and otherwise in seq order. A task that adds a migration whose version origin's main or the batch base uses for another file is left out for its
 // task integrator to renumber (batchMigrationsOf, collidingTasks). It claims the batch with the candidate, the refs as
 // they are now and the result compose made, and claims every task of the batch: the tasks act names, and each stranded
 // task, whose claim on its failed batch the claim moves to this one, so a failed batch never holds a task that a later
@@ -86,6 +89,10 @@ func (r *Runner) prepareBatch(ctx context.Context, epic store.ChangeRow, act Act
 	if err != nil {
 		return err
 	}
+	stranded = slices.DeleteFunc(stranded, func(seq int64) bool {
+		task, _ := taskBySeq(epic.Tasks, seq)
+		return len(kinds.GroupBlockers(task, kinds.Rows{Epic: epic, Runs: runs}, act.Path)) > 0
+	})
 	seqs := slices.Concat(stranded, act.Tasks)
 	slices.Sort(seqs)
 	seqs = slices.Compact(seqs)
@@ -110,7 +117,11 @@ func (r *Runner) prepareBatch(ctx context.Context, epic store.ChangeRow, act Act
 		return fmt.Errorf("compose batch of node %s: %w", act.Path, err)
 	}
 	result.LeftOut = append(result.LeftOut, collided...)
-	encoded, err := encodeBatch(result, checked)
+	joined, err := joinedBatch(ctx, host, epic, runs, base)
+	if err != nil {
+		return err
+	}
+	encoded, err := encodeBatch(result, checked, joined)
 	if err != nil {
 		return fmt.Errorf("encode batch of node %s: %w", act.Path, err)
 	}
@@ -145,6 +156,39 @@ func batchBase(ctx context.Context, host hostexec.Host, epic store.ChangeRow) (s
 		return epic.StoredBase, nil
 	}
 	return joined, nil
+}
+
+// joinedBatch returns the revision of the newest failed batch among runs whose work base holds and the stored base of
+// epic does not, when base is a merge of the two (compose.Join) and so no batch's own revision. It returns "" for any
+// other base. The batch composed on base records it, so the work below the merge is still found by run
+// (kinds.IncompleteGroups).
+func joinedBatch(
+	ctx context.Context, host hostexec.Host, epic store.ChangeRow, runs []store.NodeRun, base string,
+) (string, error) {
+	if base == epic.StoredBase {
+		return "", nil
+	}
+	failed := make(map[string]bool)
+	for _, run := range runs {
+		if run.Kind == kindIntegrate && run.State == store.NodeEnded && run.Outcome == outcomeFailed &&
+			run.Revision != "" {
+			failed[run.Revision] = true
+		}
+	}
+	// A failed candidate used directly already names its ancestry.
+	if len(failed) == 0 || failed[base] {
+		return "", nil
+	}
+	out, err := gitOutput(ctx, host, epic.Repository, "rev-list", "--topo-order", base, "^"+epic.StoredBase)
+	if err != nil {
+		return "", fmt.Errorf("list the work of batch base %s above the stored base %s: %w", base, epic.StoredBase, err)
+	}
+	for commit := range strings.FieldsSeq(out) {
+		if failed[commit] {
+			return commit, nil
+		}
+	}
+	return "", nil
 }
 
 // strandedTasks returns, in seq order, the done tasks of epic whose work a failed batch composed and base does not
@@ -377,11 +421,12 @@ func candidateRef(epic store.ChangeRow, run store.NodeRun) string {
 	return fmt.Sprintf("refs/orrery/%s/candidate/%s-%d", build.Slug(epic.ID), run.ID, run.Attempt)
 }
 
-// encodeBatch returns result, with checked, how the batch checked its tasks' migrations, as the JSON an integrate run
-// claims its batch with. Its lists are never null, and a check with no directory is left out.
-func encodeBatch(result compose.Result, checked batchMigrations) (string, error) {
+// encodeBatch returns result, with checked, how the batch checked its tasks' migrations, and joined, the failed batch its
+// base merges (joinedBatch), as the JSON an integrate run claims its batch with. Its lists are never null, and a check
+// with no directory is left out.
+func encodeBatch(result compose.Result, checked batchMigrations, joined string) (string, error) {
 	out := batchResult{
-		Base: result.Base, Candidate: result.Candidate,
+		Base: result.Base, Joined: joined, Candidate: result.Candidate,
 		Composed: make([]batchCommit, 0, len(result.Composed)),
 		LeftOut:  make([]batchLeftOut, 0, len(result.LeftOut)),
 	}
@@ -410,10 +455,11 @@ func composedRound(result string, seq int64, commit string, reports ...string) (
 		return "", fmt.Errorf("integrate result does not decode: %w", err)
 	}
 	out := batchResult{
-		Base: batch.Base, Candidate: batch.Candidate, RoundProofs: append(batch.RoundProofs, reports...),
-		Composed:   slices.Concat(batch.Composed, []batchCommit{{Task: seq, Commit: commit}}),
-		LeftOut:    make([]batchLeftOut, 0, len(batch.LeftOut)),
-		Migrations: batch.Migrations, Verification: batch.Verification, RoundVerifications: batch.RoundVerifications,
+		Base: batch.Base, Joined: batch.Joined, Candidate: batch.Candidate,
+		RoundProofs: append(batch.RoundProofs, reports...),
+		Composed:    slices.Concat(batch.Composed, []batchCommit{{Task: seq, Commit: commit}}),
+		LeftOut:     make([]batchLeftOut, 0, len(batch.LeftOut)),
+		Migrations:  batch.Migrations, Verification: batch.Verification, RoundVerifications: batch.RoundVerifications,
 	}
 	for _, left := range batch.LeftOut {
 		if left.Task != seq {
@@ -570,17 +616,69 @@ func sendBackReason(conflict, ending, base, change string) string {
 	return cutText(conflict+"\n"+cutText(ending, sendBackNoteMax)+"\n"+changed, store.TurnReasonMax)
 }
 
+// settleBatch carries out the end of an integrate run as the pass decided it (endBatch), unless the run's candidate has
+// landed: every check of it passed, and the branch is there already, as a restart between the branch's move and the
+// batch's end leaves it. A peer sent back since then does not take the group off the branch, so the advance is finished
+// under the same proof, and the peer's correction lands on it later.
+func (r *Runner) settleBatch(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
+	if act.Work != kinds.ActAdvance {
+		return r.endBatch(ctx, epic, act, at)
+	}
+	host, err := r.hostOf(epic)
+	if err != nil {
+		return err
+	}
+	tip, ok, err := build.BranchTip(ctx, host, epic.Repository, epic.ID)
+	if err != nil {
+		return fmt.Errorf("read branch of epic %s: %w", epic.ID, err)
+	}
+	if !ok || tip != act.Run.Revision {
+		return r.endBatch(ctx, epic, act, at)
+	}
+	// The branch contains a contribution the Planner has since withdrawn.
+	// Report the actual landing even though the correction is still open.
+	p := pass{rows: kinds.Rows{Epic: epic}}
+	act.Outcome = outcomePassed
+	act.Output = "the branch reached the candidate before this end was recorded, and since then " + act.Output
+	act.Trigger = p.batchTrigger(act.Run, act.Outcome, act.Output)
+	return r.advance(ctx, epic, act, at)
+}
+
+// incompleteGroups returns why the candidate of run may not advance or be built on (kinds.IncompleteGroups), read from
+// epic and its stored node runs. A fresh batch of independent tasks reads no run.
+func (r *Runner) incompleteGroups(ctx context.Context, epic store.ChangeRow, run store.NodeRun) ([]string, error) {
+	if !kinds.InheritsCandidate(run, epic) &&
+		!slices.ContainsFunc(epic.Tasks, func(task store.ChangeTask) bool { return task.IntegrationGroup != 0 }) {
+		return nil, nil
+	}
+	runs, err := r.store.NodeRuns(ctx, epic.ID)
+	if err != nil {
+		return nil, fmt.Errorf("read node runs of epic %s: %w", epic.ID, err)
+	}
+	return kinds.IncompleteGroups(run, kinds.Rows{Epic: epic, Runs: runs}), nil
+}
+
 // endBatch ends the integrate run of act, which ended without an advance, with its outcome, and keeps the epic's
 // candidate on its stored base. A failed run that composed a task leaves as the candidate its revision joined with the
 // stored base (compose.Join): the revision itself when it builds on the stored base, and otherwise the merge of the
 // stored base into it, as a batch composed on a stored base that a newer batch has since moved needs. A revision that
 // does not merge with the stored base leaves the candidate as it is, and the next batch composes the run's tasks again
-// (strandedTasks). Any other run ends with the candidate as it is.
+// (strandedTasks). So does a revision that holds an integration group in part (kinds.IncompleteGroups), which no other
+// work may build on. Any other run ends with the candidate as it is.
 func (r *Runner) endBatch(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	end := store.BatchEnd{
 		Path: act.Path, Attempt: act.Attempt, Outcome: act.Outcome, Output: act.Output, Over: epic.StoredBase,
+		Held: epic.Candidate,
 	}
-	if act.Outcome == outcomeFailed && composedAny(act.Run.Result) {
+	keeps := act.Outcome == outcomeFailed && composedAny(act.Run.Result)
+	if keeps {
+		lacks, err := r.incompleteGroups(ctx, epic, act.Run)
+		if err != nil {
+			return err
+		}
+		keeps = len(lacks) == 0
+	}
+	if keeps {
 		host, err := r.hostOf(epic)
 		if err != nil {
 			return err
@@ -677,6 +775,11 @@ func (r *Runner) advanceVerifiedBatch(ctx context.Context, epic store.ChangeRow,
 		if reason != "" {
 			return r.parkBatch(ctx, epic, act, reason, at)
 		}
+		// The batch owns its new claims until it ends. Only inherited
+		// contributions can be reopened while its proof runs.
+		if stopped, checkErr := r.checkInherited(ctx, epic, act, at); stopped || checkErr != nil {
+			return checkErr
+		}
 		if err = compose.Advance(
 			ctx, host, epic.Repository, build.BranchRef(epic.ID), act.Run.Revision, epic.StoredBase,
 		); err != nil {
@@ -689,7 +792,7 @@ func (r *Runner) advanceVerifiedBatch(ctx context.Context, epic store.ChangeRow,
 	}
 	end := store.BatchEnd{
 		Path: act.Path, Attempt: act.Run.Attempt, Outcome: outcomePassed, Output: act.Output, Over: act.Run.Revision,
-		SendBacks: sends,
+		Held: epic.Candidate, SendBacks: sends,
 	}
 	if epic.Candidate != "" {
 		joined, joins, joinErr := compose.Join(
@@ -747,4 +850,24 @@ func (r *Runner) parkBatch(ctx context.Context, epic store.ChangeRow, act Action
 		return fmt.Errorf("park batch %s: %w", act.Path, err)
 	}
 	return nil
+}
+
+// Only inherited work can change under this batch's running proof.
+// Reconcile it before the Git effect, keeping the old base on a withdrawal.
+func (r *Runner) checkInherited(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) (bool, error) {
+	if !kinds.InheritsCandidate(act.Run, epic) {
+		return false, nil
+	}
+	now, err := r.store.Epic(ctx, epic.ID)
+	if err != nil {
+		return false, fmt.Errorf("read epic %s: %w", epic.ID, err)
+	}
+	lacks, err := r.incompleteGroups(ctx, now, act.Run)
+	if err != nil || len(lacks) == 0 {
+		return false, err
+	}
+	p := pass{rows: kinds.Rows{Epic: now}}
+	return true, r.endBatch(ctx, now, p.batch(act.Run, kinds.Action{
+		Outcome: outcomeFailed, Output: strings.Join(append(lacks, act.Output), "\n"),
+	}), at)
 }

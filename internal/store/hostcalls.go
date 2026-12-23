@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
@@ -146,14 +147,16 @@ func (s *Store) HostCallResult(ctx context.Context, epic, key string) (HostCall,
 	return hostCallOf(row), true, nil
 }
 
-// EndOpenHostCalls ends every host call under way that owns no unsettled inbox item as HostCallFailed at at, with
+// EndOpenHostCalls ends every host call under way without an outstanding owned operation as HostCallFailed, with
 // reason as its Detail. It is how calls a restart left under way are settled. A call that owns an unsettled item stays
 // under way: its Result is still to come, and the Result ends the call (see interpret's SettleOwned).
+// Ignore legacy ownership on follows, just as ownerOf does when routing a late Result.
 func (s *Store) EndOpenHostCalls(ctx context.Context, reason string, at time.Time) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		err := queries.EndOpenHostCalls(ctx, sqlcgen.EndOpenHostCallsParams{
-			EndedAt: sql.NullInt64{Int64: at.Unix(), Valid: true},
-			Detail:  reason,
+			EndedAt:    sql.NullInt64{Int64: at.Unix(), Valid: true},
+			Detail:     reason,
+			FollowKind: int64(fleetv1.WorkKind_WORK_KIND_FOLLOW),
 		})
 		if err != nil {
 			return fmt.Errorf("end open host calls: %w", err)

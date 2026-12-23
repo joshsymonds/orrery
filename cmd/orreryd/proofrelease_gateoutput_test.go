@@ -125,6 +125,16 @@ func withIntegration(t *testing.T, f *releaseFactsFake, roster []reviewers.Revie
 		GateName: start.AgentGate.Name, Revision: start.Revision, Role: start.Role,
 		Agent: start.AgentGate.Agent, Agents: start.Agents, Prompt: gates.Prompt(*start.AgentGate, start.Prompt),
 	})
+	f.attempt.Epic.Tasks = []store.ChangeTask{{
+		Seq: 1, Status: "done", Evidence: f.attempt.Epic.Requirements[0].Item,
+		Build: store.TaskBuild{Base: "base", Revision: revision},
+	}}
+	for phase, rev := range map[string]string{"red": "base", "green": revision} {
+		f.attempt.Checks = append(f.attempt.Checks, store.NodeCheck{
+			ID: phase, State: store.NodeEnded, Revision: rev, Argv: capture, Limit: 60,
+			Path: store.OrdinaryReceiptPath(1, 0, phase, 0),
+		})
+	}
 }
 
 // briefOf reads the brief the integrated release reviewer would be given, and its encoding, which is what the
@@ -364,5 +374,40 @@ func TestReleaseBriefRefusesMissingSelectedGate(t *testing.T) {
 	r := &releaseReview{stages: &productionStages{}, facts: facts}
 	if _, err := r.brief(t.Context(), spec); !errors.Is(err, proof.ErrUnavailable) {
 		t.Fatalf("selected gate at a different revision supplied a review brief: %v", err)
+	}
+}
+
+func TestReleaseBriefRequiresReceiptsInTheIntegrationSnapshot(t *testing.T) {
+	t.Parallel()
+	facts := newReleaseFacts()
+	withIntegration(t, facts, gateOutputRoster(t, orreryParsimony), candidateGateTail, candidateGateStderr)
+	facts.attempt.Epic.Tasks = nil
+	r := &releaseReview{facts: facts}
+	spec := proof.ActivationSpec{
+		Actor: "director", Change: "c", Node: "release", Candidate: "tip", Attempt: 1,
+		Effective: proof.AgreementRevision{Contract: "C1", Version: 2, Plan: 3},
+	}
+	if _, err := r.brief(t.Context(), spec); err == nil || !strings.Contains(err.Error(), "no task was delivered") {
+		t.Fatalf("missing task in the selected integration: %v", err)
+	}
+}
+
+func TestReleaseReviewRejectsWithdrawnOverlay(t *testing.T) {
+	t.Parallel()
+	facts := newReleaseFacts()
+	facts.attempt.Epic.ID = "c"
+	withIntegration(t, facts, gateOutputRoster(t, orreryParsimony), candidateGateTail, candidateGateStderr)
+	spec := proof.ActivationSpec{
+		Actor: "director", Change: "c", Node: "release", Candidate: "tip", Attempt: 1,
+		Effective: proof.AgreementRevision{Contract: "C1", Version: 2, Plan: 3},
+	}
+	r := &releaseReview{stages: &productionStages{}, facts: facts}
+	brief, _ := briefOf(t, r, spec)
+	review := func(context.Context, enginehost.ReleaseBrief, []enginehost.ReleaseClaim) ([]enginehost.ReleaseVerdict, error) {
+		facts.attempt.Checks[0].Stopped = "withdrawn"
+		return []enginehost.ReleaseVerdict{{Decision: &proof.Record{Id: "decision"}}}, nil
+	}
+	if got, err := r.judge(t.Context(), spec, brief, nil, review); !errors.Is(err, proof.ErrStale) || got != nil {
+		t.Fatalf("credited a withdrawn reproduction on an unchanged candidate: %v %v", got, err)
 	}
 }

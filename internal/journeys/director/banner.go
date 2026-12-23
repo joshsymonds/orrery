@@ -23,7 +23,7 @@ func Banner(commit string) *enginev1.DesignBlueprint {
 // ProposeBanner commissions the same greeting in text and as a bitmap.
 func ProposeBanner(ctx context.Context, call Call, repo, host string, when time.Time, commit string) error {
 	return propose(ctx, call, repo, host, when, func(id, repo string) *enginev1.EpicContract {
-		c := specification(id, repo)
+		c := commissionedGreeting(id, repo)
 		c.Intent += " The --banner option must match design/hello.png."
 		c.Requirements[0].Text += " Render the same greeting as the agreed banner with --banner."
 		c.Requirements[0].Item.Artifacts = []string{"banner.png"}

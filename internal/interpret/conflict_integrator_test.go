@@ -34,6 +34,11 @@ func (w *integrateWorld) mergeIdentity() {
 // newRoundWorld returns a roundWorld whose batch is claimed, so task 2's round 1 has started.
 func newRoundWorld(t *testing.T) roundWorld {
 	t.Helper()
+	return roundWorldFor(t, runPlan("work"))
+}
+
+func roundWorldFor(t *testing.T, plan store.PlannerTurnResult) roundWorld {
+	t.Helper()
 	w := newIntegrateWorld(t)
 	w.mergeIdentity()
 	w.runner.stateDir = t.TempDir()
@@ -41,7 +46,8 @@ func newRoundWorld(t *testing.T) roundWorld {
 	first := w.commit(w.base, "b.go", "one\n")
 	second := w.commit(w.base, "b.go", "two\n")
 	w.pass()
-	w.planTurn()
+	completeTurn(t, w.s, plan)
+	w.pass()
 	w.accept(1, w.base, first)
 	w.accept(2, w.base, second)
 	w.pass()
@@ -419,17 +425,18 @@ func TestConflictIntegratorRefusedCommitStartsTheNextRound(t *testing.T) {
 }
 
 // TestConflictIntegratorComposedTaskIsNotSentBack: the result a round writes when its commit composes task 2 lists task 2
-// as composed and no longer as left out, so the batch's end sends back only the task it still leaves out, task 3.
+// as composed and no longer as left out, so the batch's end sends back only the task it still leaves out, task 3. It
+// keeps the failed batch the base merges.
 func TestConflictIntegratorComposedTaskIsNotSentBack(t *testing.T) {
 	t.Parallel()
-	result := `{"base":"b","candidate":"c","composed":[{"task":1,"commit":"c1"}],"leftOut":[` +
+	result := `{"base":"b","joined":"f","candidate":"c","composed":[{"task":1,"commit":"c1"}],"leftOut":[` +
 		`{"task":2,"reason":"T2 conflicts","conflicts":["b.go"]},{"task":3,"reason":"T3 conflicts","conflicts":["a.go"]}]}`
 	composed, err := composedRound(result, 2, "m1")
 	if err != nil {
 		t.Fatalf("composedRound: %v", err)
 	}
-	if !strings.Contains(composed, `{"task":2,"commit":"m1"}`) {
-		t.Errorf("result = %s, want task 2 composed into m1", composed)
+	if !strings.Contains(composed, `{"task":2,"commit":"m1"}`) || !strings.Contains(composed, `"joined":"f"`) {
+		t.Errorf("result = %s, want task 2 composed into m1 above the failed batch f", composed)
 	}
 	sends := sendBacks(composed)
 	if len(sends) != 1 || sends[0].Seq != 3 {

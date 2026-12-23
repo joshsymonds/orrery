@@ -9,7 +9,6 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/evidence"
-	"github.com/joshsymonds/orrery/internal/planner"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -52,7 +51,7 @@ func implementerCheck(_ context.Context, value json.RawMessage) []string {
 	check := func(name string, files []store.DeclaredFile) {
 		seen := make(map[string]bool)
 		for i, file := range files {
-			if why := planner.FileRefusal(file.Path); why != "" {
+			if why := evidence.FileRefusal(file.Path); why != "" {
 				failures = append(failures, fmt.Sprintf("%s[%d].path: %s", name, i, why))
 			} else if seen[file.Path] {
 				failures = append(failures, fmt.Sprintf("%s[%d].path: give one reason per path", name, i))
@@ -76,7 +75,8 @@ func implementerCheck(_ context.Context, value json.RawMessage) []string {
 // a parked build waits until the epic is unparked or the park of its own task is released. A waiting build waits until
 // the tasks it waits for are integrated (decideWait), and an asked build until its question is answered (decideAsked).
 // A planner retry clears past decisions and no verdicts, except a rejected assessment whose diagnostic must reach
-// the verifier on the same receipt. A task whose try waits for its change of approach before its first unit (approachAwaited),
+// the verifier on the same receipt or an unresolved identification of that receipt.
+// A task whose try waits for its change of approach before its first unit (approachAwaited),
 // and a task with a checking version moves to red before its implementer (checkingDue). A unit an
 // infrastructure failure reran waits out its rerun's wait before it begins (faultWaiting). An ordinary red or green
 // unit is decided by its engine-run capture (decideOrdinary). Every other build is decided by its stage (decideStage).
@@ -93,20 +93,7 @@ func Decide(view View) Action {
 		}
 		return releaseHold(build)
 	case HeldParked:
-		if view.Parked || view.TaskParked {
-			return Action{Kind: ActNone}
-		}
-		build.Decided = ""
-		if pendingAssessment(view) != nil {
-			build.Held = ""
-			return Action{Kind: ActMove, Next: build}
-		}
-		build.NoVerdicts = ""
-		if retainedBaseline(view) {
-			build.Held = ""
-			return Action{Kind: ActMove, Next: build}
-		}
-		return releaseHold(build)
+		return decideParked(view)
 	}
 	if approachAwaited(view) {
 		return Action{Kind: ActNone}
@@ -128,6 +115,24 @@ func Decide(view View) Action {
 		return decideStagedProof(view)
 	}
 	return decideStage(view)
+}
+
+func decideParked(view View) Action {
+	build := view.Task.Build
+	if view.Parked || view.TaskParked {
+		return Action{Kind: ActNone}
+	}
+	build.Decided = releasedDecisions(build)
+	if pendingAssessment(view) != nil || pendingIdentification(view) != "" {
+		build.Held = ""
+		return Action{Kind: ActMove, Next: build}
+	}
+	build.NoVerdicts = ""
+	if retainedBaseline(view) {
+		build.Held = ""
+		return Action{Kind: ActMove, Next: build}
+	}
+	return releaseHold(build)
 }
 
 func decideStagedProof(view View) Action {
@@ -152,6 +157,8 @@ func decideStagedProof(view View) Action {
 		build.NoVerdicts = ""
 		if build.Stage == StageRed && view.ordinaryCheck != nil {
 			build.NoVerdicts = withSeen("", view.ordinaryCheck.ID, baselineRefusalKey(view))
+		} else if view.identifyAfter != "" {
+			build.NoVerdicts = withSeen("", view.identifyAfter, identificationKey(view))
 		}
 		build.Held = HeldParked
 		return Action{Kind: ActPark, Next: build, Reason: view.proofPark}
@@ -592,18 +599,29 @@ func (ret implementerReturn) completed() bool {
 	return ret.Status == statusDone && ret.Commit == "" && ret.Summary == "" && ret.Question == "" && ret.Reason == ""
 }
 
-func completionRefusal(view View, step *store.StepRow) string {
+// completionRefusal requires the checked HEAD, then its gate. A commit whose
+// capture already failed keeps that failure in place of another gate.
+func completionRefusal(view View, step *store.StepRow) (Action, bool) {
 	head := step.CheckedHead()
 	if head == "" || head == view.Task.Build.Base || head != view.Head || step.Revision != view.Task.Build.Base {
-		return fmt.Sprintf("checked HEAD %q does not cover task base %q and current HEAD %q",
+		why := fmt.Sprintf("checked HEAD %q does not cover task base %q and current HEAD %q",
 			head, view.Task.Build.Base, view.Head)
+		return spend(view, why), true
+	}
+	if head == view.returnedHead {
+		why := "The Engineer returned the refused submission " + head +
+			" unchanged. Resolve the outstanding finding or revise the work before another review."
+		return Action{Kind: ActFail, Reason: why, Park: why}, true
+	}
+	if view.unchanged != nil {
+		return Action{Kind: ActFail, Reason: view.unchanged.failure(view.Task), retained: view.unchanged}, true
 	}
 	if len(step.Gate) != 0 {
 		if gate := lastGate(*step); !gate.OK || gate.Round != step.LoopRound {
-			return "missing passing task gate for HEAD " + head
+			return spend(view, "missing passing task gate for HEAD "+head), true
 		}
 	}
-	return ""
+	return Action{}, false
 }
 
 // decideDone guards only the candidate checked in the final round. A
@@ -617,8 +635,8 @@ func decideDone(view View, step *store.StepRow) Action {
 		if !ret.completed() {
 			return silentSpend(view, "invalid implementer completion")
 		}
-		if why := completionRefusal(view, step); why != "" {
-			return spend(view, why)
+		if failure, refused := completionRefusal(view, step); refused {
+			return failure
 		}
 	} else if ret.Question != "" {
 		return request(view)

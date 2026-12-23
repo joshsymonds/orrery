@@ -33,7 +33,7 @@ func (m ProofModel) PrepareAssessment(
 		return OutstandingAssessment{}, proof.ErrInvalid
 	}
 	question, fields := assessmentOffer(j, expectation)
-	start, err := m.prepare(ctx, j, question, fields, "")
+	start, err := m.prepare(ctx, j, question, proofQuestion{fields: fields})
 	if err != nil {
 		return OutstandingAssessment{}, err
 	}

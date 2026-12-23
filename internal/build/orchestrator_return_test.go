@@ -33,6 +33,9 @@ func TestOrchestratorScopedReturns(t *testing.T) {
 	for _, raw := range []string{
 		`{"status":"blocked","evidence":"Missing the current agreement"}`,
 		plainRerun + `}`,
+		plainRerun + `,"remeasure":true}`,
+		`{"status":"blocked","evidence":"waiting","remeasure":false}`,
+		`{"status":"done","decision":"fail","reason":"x","failure":"x","remeasure":false}`,
 		plainRerun + `,"version":{"test_changes":[]}}`,
 		`{"status":"done","decision":"fail","failure":"Missing prerequisite","reason":"No task supplies it"}`,
 		`{"status":"done","decision":"cannot_meet","failure":"Incompatible APIs","reason":"See api.go:2"}`,
@@ -62,6 +65,10 @@ func TestOrchestratorScopedReturns(t *testing.T) {
 		{`{"status":"done","decision":"fail","reason":"x","failure":"x","after_tasks":[]}`, "after_tasks"},
 		{`{"status":"done","decision":"fail","reason":"x","failure":"x","needs_files":["../x"]}`, "needs_files"},
 		{`{"status":"done","decision":"cannot_meet","reason":"x","failure":"x","writer":""}`, "writer"},
+		{`{"status":"blocked","evidence":"x","remeasure":true}`, "remeasure"},
+		{`{"status":"done","decision":"fail","reason":"x","failure":"x","remeasure":true}`, "remeasure"},
+		{`{"status":"done","decision":"grant","writer":"implementer","reason":"x","remeasure":true,` +
+			`"version":{"files":["b.go"]}}`, "remeasure"},
 		{plainRerun + `,"evidence":""}`, "evidence"},
 		{plainRerun + `,"failure":""}`, "failure"},
 		{plainRerun + `,"question":{}}`, "question"},

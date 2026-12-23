@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/journeys"
 	"github.com/joshsymonds/orrery/internal/planner"
 )
@@ -21,7 +22,7 @@ func TestDeliveryDetourSelection(t *testing.T) {
 		t.Fatalf("missing detour journey: %v", err)
 	}
 	sc := cases[0]
-	for _, name := range []string{"recovery-progress", "report-overlap", "accounting-consumer",
+	for _, name := range []string{"demonstrated-behaviors", "recovery-progress", "report-overlap", "accounting-consumer",
 		"independent-review", "publication", "assessment-reads", "delivery-work", "verification-work",
 		"go-test-invocations", "warden-work"} {
 		if sc.Smoke || !slices.Contains(sc.Required, name) {
@@ -37,7 +38,7 @@ func TestDeliveryDetourSelection(t *testing.T) {
 
 func TestDeliveryDetourVariants(t *testing.T) {
 	t.Parallel()
-	for _, suffix := range []string{"required", "restart", "long"} {
+	for _, suffix := range []string{"required", "daily-required", "restart", "long"} {
 		cases, err := selectCases("case-delivery-detour-"+suffix, true)
 		if err != nil || len(cases) != 1 || !slices.Contains(cases[0].Required, "detour-"+suffix) {
 			t.Errorf("missing %s control: %v", suffix, err)
@@ -106,6 +107,9 @@ func TestDeliveryDetourAccountingDependency(t *testing.T) {
 	run(selection, []string{"TestDaily", "TestWeekly", "TestReport"}, []string{"TestAccounting", "TestGreeting"})
 	apply(detourRequired.assignments()[1])
 	run("^TestWeekly$", nil, []string{"TestWeekly"})
+	apply(tasks[1])
+	apply(detourDailyRequired.assignments()[1])
+	run("^TestDaily$", nil, []string{"TestDaily"})
 	apply(tasks[4])
 	run(
 		selection,
@@ -286,5 +290,26 @@ func TestDeliveryDetourRecoveryEvidence(t *testing.T) {
 		if detourRestart.reportReceipts(strings.Replace(valid, edit[0], edit[1], 1), events) {
 			t.Errorf("accepted %v", edit)
 		}
+	}
+}
+
+func TestDeliveryDetourFailureRecordsTaskState(t *testing.T) {
+	t.Parallel()
+	e := detourStop(&v1.EpicBuildTask{Id: "T5", Status: "open", Place: "implement", Stage: "green", Tone: "run"})
+	if e.Source != "owner" || e.Name != "stopped-T5" || e.Outcome != "open/implement/green/run" || len(e.Data) != 0 {
+		t.Fatalf("lost the last owner-visible state: %+v", e)
+	}
+}
+
+func TestDeliveryDetourFailureSeparatesStepFromTask(t *testing.T) {
+	t.Parallel()
+	step := &v1.EpicStep{
+		Task: "T5", Agent: "implementer", Stage: "checks", End: "done", Reason: "private details",
+		GateName: "check", Checks: []*v1.EpicStepCheck{{Ok: true, Detail: "private result"}, {Ok: false}},
+	}
+	e := detourStepStop(step)
+	if e.Source != "owner" || e.Name != "stopped-step-T5" || len(e.Data) != 0 ||
+		e.Outcome != "implementer/checks/done gate=check passed=1/2 held=false limited=false" {
+		t.Fatalf("missing or unsafe step diagnostic: %+v", e)
 	}
 }

@@ -96,6 +96,7 @@ const (
 	stepLoopGateName       = "gate"
 	stepLoopAssertionsName = "assertions"
 	stepLoopReturnName     = "return"
+	stepLoopUnchangedName  = "unchanged"
 )
 
 // stepGateLogTail is the number of newest bytes of each of its stdout and stderr a step's gate keeps: a failed gate's log
@@ -187,8 +188,10 @@ type stepRunConfig struct {
 	// escalation is asked at each monitor call for the escalation the step's watch offers and the rulings it shows the
 	// monitor on the step's task (see StepEscalation). A nil escalation gives no rulings.
 	escalation func(ctx context.Context) (StepEscalation, error)
-	publish    func(ctx context.Context, id string)
-	wake       func()
+	// unchanged is StepsConfig.Unchanged, asked before a task implementer's gate runs (see unchangedCheck).
+	unchanged func(ctx context.Context, epic, task, step, commit string) (string, error)
+	publish   func(ctx context.Context, id string)
+	wake      func()
 	// epic is the epic the step names, whose failure ledger its upkeep findings are recorded under, and empty when it
 	// names none. repository is the repository a read-only step's upkeep is recorded under when it names no epic (see
 	// upkeepRepoOf), and empty for a writing step. task is the label of the epic's task the step runs under, which its
@@ -249,6 +252,9 @@ type stepRunConfig struct {
 	promptSections []store.PromptSection
 	// metrics counts each prompt a turn refuses (see promptRefused). A nil metrics counts none.
 	metrics *telemetry.Daemon
+	// endDelegates stops the steps an engineer delegated to, once its end is stored with reason (see
+	// Steps.endDelegatesOf). It is nil for any other step.
+	endDelegates func(ctx context.Context, reason string)
 	// holderWait, when set, reads the attach wait of the step's holder by its session id, as Manager.HolderWait does, and
 	// the channel that closes at the wait's next change. A re-adopted step has one; a step that is not re-adopted reads
 	// none, so a nil holderWait reads no wait (see readHolderWait).
@@ -790,7 +796,8 @@ func (r *stepRun) resumeCheckedRevision(
 		// In-flight steps stored before structured HEAD receipts.
 		commit = r.stepLoopCommit(ctx, claimed)
 	}
-	if isTaskGate(r.gateSource) {
+	unchanged := slices.ContainsFunc(checks, func(c store.StepCheck) bool { return c.Name == stepLoopUnchangedName })
+	if isTaskGate(r.gateSource) && !unchanged {
 		if !r.restoreHostState(ctx) {
 			return "", false
 		}
@@ -1357,6 +1364,12 @@ func (r *stepRun) candidateChecks(
 	checks []store.StepCheck,
 ) ([]store.StepCheck, bool) {
 	passed := true
+	if r.checkedImplementer() {
+		if why := r.delegatesFailure(ctx); why != "" {
+			checks = append(checks, store.StepCheck{Round: round, Name: stepLoopDelegatesName, Detail: why})
+			passed = false
+		}
+	}
 	var ran []stepCheck
 	switch {
 	case r.checkedImplementer() && commit == "":
@@ -1396,6 +1409,11 @@ func (r *stepRun) candidateChecks(
 func (r *stepRun) doneChecks(ctx context.Context, round int, commit string, value json.RawMessage,
 	checks []store.StepCheck) ([]store.StepCheck, string, string, error) {
 	checks, passed := r.candidateChecks(ctx, round, commit, value, checks)
+	if passed {
+		if check, unchanged := r.unchangedCheck(ctx, round, checks); unchanged {
+			return append(checks, check), "", "", nil
+		}
+	}
 	if passed && isTaskGate(r.gateSource) {
 		r.beginGate()
 		check := r.taskGateCheck(ctx, round, commit)
@@ -1423,6 +1441,30 @@ func (r *stepRun) doneChecks(ctx context.Context, round int, commit string, valu
 		return checks, holder, "", err
 	}
 	return append(checks, check), holder, note, nil
+}
+
+// unchangedCheck returns the check that takes the gate's place when the implementer hands back the exact commit whose
+// capture already failed, naming that receipt, and whether it does. It says only that the handoff is settled. No gate
+// check is stored, so the build has nothing to credit and ends the try on the receipt. A gate this round already
+// launched is collected instead. A read that fails is logged and the gate runs.
+func (r *stepRun) unchangedCheck(ctx context.Context, round int, checks []store.StepCheck) (store.StepCheck, bool) {
+	if r.unchanged == nil || !r.checkedImplementer() || r.resumeGate.Holder != "" && r.resumeGate.Round == round {
+		return store.StepCheck{}, false
+	}
+	i := slices.IndexFunc(checks, func(c store.StepCheck) bool { return c.Name == stepGitHeadName && c.Round == round })
+	if i < 0 || checks[i].Revision == "" {
+		return store.StepCheck{}, false
+	}
+	commit := checks[i].Revision
+	receipt, err := r.unchanged(ctx, r.epic, r.task, r.id, commit)
+	if err != nil {
+		r.logger.ErrorContext(ctx, "read retained failure of step", "step", r.id, "commit", commit, "err", err)
+		return store.StepCheck{}, false
+	}
+	return store.StepCheck{
+		Round: round, Name: stepLoopUnchangedName, OK: true, Revision: commit,
+		Detail: fmt.Sprintf("gate not run: the capture already failed at %s (check %s)", commit, receipt),
+	}, receipt != ""
 }
 
 // runGateRound runs the gate of round, which ran on commit, and returns its check, the holder directory of the run that
@@ -1825,6 +1867,13 @@ func (r *stepRun) retry(ctx context.Context, round int, checks []store.StepCheck
 	if key != "" {
 		i := slices.IndexFunc(r.failures, func(sent store.StepLoopFailure) bool { return sent.Key == key })
 		if i >= 0 {
+			// A repeated premature handoff while a child is working
+			// is a wait. Its end is already owed to this session.
+			if len(failures) == 1 && slices.ContainsFunc(checks, func(c store.StepCheck) bool {
+				return !c.OK && c.Name == stepLoopDelegatesName
+			}) && r.awaitingWork(ctx, nil) {
+				return true
+			}
 			reason := stepLoopRepeatReason(round, r.failures[i].Round, moved, r.writing, tree, failures)
 			r.finish(ctx, stepLoopEndChecksFailed, "", reason)
 			return false
@@ -1906,8 +1955,8 @@ func (r *stepRun) finishFault(ctx context.Context, fault, reason string) {
 }
 
 // finishEnd ends the step once. It stores stepEnd and publishes the end once it is stored, stops the session unless
-// limitReleased says a limit released it, runs cleanup and closes ended. The stop and the cleanup run on the step's host
-// and end when the Steps closes, so a Steps that closes while a step ends does not wait on a host that cannot answer; a
+// limitReleased says a limit released it, stops an engineer's delegates, runs cleanup and closes ended. The stop and the
+// cleanup run on the step's host and end when the Steps closes, so a Steps that closes while a step ends does not wait on a host that cannot answer; a
 // worktree left so stays on its host. A store, stop or cleanup error is logged, since
 // nothing above finishEnd can act on it. A ctx that has ended stores no end, so finishEnd does nothing then. It reports
 // whether this call acted.
@@ -1938,6 +1987,9 @@ func (r *stepRun) finishEnd(ctx context.Context, stepEnd store.StepEnd) bool {
 			if err := r.sessions.Stop(hostCtx, r.id); err != nil {
 				r.logger.ErrorContext(ctx, "stop step session", "step", r.id, "err", err)
 			}
+		}
+		if r.endDelegates != nil {
+			r.endDelegates(ctx, stepEnd.Reason)
 		}
 		if r.cleanup != nil {
 			if err := r.cleanup(hostCtx); err != nil {

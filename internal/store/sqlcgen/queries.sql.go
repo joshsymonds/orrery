@@ -174,6 +174,26 @@ func (q *Queries) ApplyEpicAmendment(ctx context.Context, arg ApplyEpicAmendment
 	return result.RowsAffected()
 }
 
+const assignmentStartBlocked = `-- name: AssignmentStartBlocked :one
+SELECT EXISTS (
+    SELECT FROM epic_tasks t JOIN epics e ON e.id = t.epic
+    WHERE t.epic = $1 AND t.seq = 1 AND t.turn = 0 AND t.generation = 0
+      AND (e.paused <> 0 OR e.phase = 'held' OR t.status <> 'open'
+        OR EXISTS (SELECT FROM epic_triggers WHERE epic = $1 AND state = 'pending')
+        OR EXISTS (SELECT FROM epic_turns WHERE epic = $1 AND state = 'running')
+        OR EXISTS (SELECT FROM planner_actions WHERE epic = $1 AND state = 'pending')
+        OR EXISTS (SELECT FROM epic_questions WHERE epic = $1 AND state = 'open'))
+)
+`
+
+// A kick, pause or planner claim may have landed since the interpreter read T1.
+func (q *Queries) AssignmentStartBlocked(ctx context.Context, epic string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, assignmentStartBlocked, epic)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const attachEvidenceRunCapture = `-- name: AttachEvidenceRunCapture :execrows
 UPDATE evidence_runs SET capture = $1, state = 'judging' WHERE id = $2 AND state IN ('waiting', 'gathering')
 `
@@ -1994,17 +2014,18 @@ UPDATE epic_host_calls SET ended_at = $1, outcome = 'failed', detail = $2
 WHERE outcome = '' AND NOT EXISTS (
     SELECT 1 FROM host_inbox
     WHERE host_inbox.owner_epic = epic_host_calls.epic AND host_inbox.owner_seq = epic_host_calls.seq
-        AND host_inbox.settled IS NULL
+        AND host_inbox.settled IS NULL AND host_inbox.kind <> $3
 )
 `
 
 type EndOpenHostCallsParams struct {
-	EndedAt sql.NullInt64
-	Detail  string
+	EndedAt    sql.NullInt64
+	Detail     string
+	FollowKind int64
 }
 
 func (q *Queries) EndOpenHostCalls(ctx context.Context, arg EndOpenHostCallsParams) error {
-	_, err := q.db.ExecContext(ctx, endOpenHostCalls, arg.EndedAt, arg.Detail)
+	_, err := q.db.ExecContext(ctx, endOpenHostCalls, arg.EndedAt, arg.Detail, arg.FollowKind)
 	return err
 }
 
@@ -9226,6 +9247,64 @@ func (q *Queries) ListArchivedRows(ctx context.Context) ([]ArchivedRow, error) {
 	return items, nil
 }
 
+const listAttentionEpics = `-- name: ListAttentionEpics :many
+SELECT epics.id FROM epics
+WHERE EXISTS (SELECT 1 FROM epic_turns WHERE epic_turns.epic = epics.id)
+   OR EXISTS (SELECT 1 FROM epic_tells WHERE epic_tells.epic = epics.id AND epic_tells.told = 0)
+   OR EXISTS (SELECT 1 FROM epic_questions WHERE epic_questions.epic = epics.id AND epic_questions.state = 'open')
+   OR epics.id IN (
+       SELECT due_resumes.target FROM due_resumes
+       WHERE due_resumes.state = 'due' AND due_resumes.stuck = 1 AND due_resumes.kind = 'epic')
+   OR epics.id IN (
+       SELECT steps.epic FROM due_resumes JOIN steps ON steps.id = due_resumes.target
+       WHERE due_resumes.state = 'due' AND due_resumes.stuck = 1 AND due_resumes.kind = 'step')
+   -- A discarded prompt of a release stop is sent again while the release is stopped (releaseStopNotice).
+   OR (epics.phase = 'stopped' AND epics.park_class = 'release_step')
+   -- The steerer has not been sent the phase (EpicPhaseEventKind, EpicPhaseEvent). A stopped one is sent nothing.
+   OR (epics.phase IN ('released', 'stopped', 'ended_with_gaps', 'done')
+       AND EXISTS (SELECT 1 FROM sessions WHERE sessions.id = epics.steerer AND sessions.state <> 'stopped')
+       AND NOT EXISTS (
+           SELECT 1 FROM caller_events
+           WHERE caller_events.event = 'epic:' || epics.id || ':' || epics.phase
+               AND caller_events.session = epics.steerer))
+   -- A notice is out that a pass clears once nothing is needed. With no turn, a tell for the owner is always a need, so
+   -- the pass never clears that Change's notice.
+   OR ((EXISTS (SELECT 1 FROM pending_notices WHERE pending_notices.epic = epics.id)
+           OR EXISTS (
+               SELECT 1 FROM notice_history
+               WHERE notice_history.host = '' AND notice_history.pane = '' AND notice_history.session = ''
+                   AND notice_history.epic = epics.id AND notice_history.alert_id <> '' AND notice_history.cleared = 0))
+       AND NOT EXISTS (
+           SELECT 1 FROM epic_tells WHERE epic_tells.epic = epics.id AND epic_tells.audience = 'owner'))
+ORDER BY epics.id
+`
+
+// Each listed Change costs several reads per pass. One with no planner turn is
+// listed only while the owner or its steerer is owed something, so a directly
+// assigned Change that has shipped drops out.
+func (q *Queries) ListAttentionEpics(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listAttentionEpics)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listBilledAccountSeats = `-- name: ListBilledAccountSeats :many
 SELECT id, seat FROM llm_accounts WHERE kind = 'billed' AND seat <> '' ORDER BY id
 `
@@ -14005,78 +14084,6 @@ func (q *Queries) ListEpicsTakingMain(ctx context.Context) ([]string, error) {
 	return items, nil
 }
 
-const listEpicsWithTurnsOrUntoldTells = `-- name: ListEpicsWithTurnsOrUntoldTells :many
-SELECT id, repository, title, approved, intent, care, approach, release_then, checks, phase, created, changed, paused, parked, retried, base, branch, workflow, workflow_text, workflow_sha256, pause_source, stored_base, candidate, summary, phase_at, report_phase, report_shipped, report_not_shipped, report_why, closed_by, superseded_by, park_class, steerer, host, release_tag, number, colour_index, short_title, description, sigil, landing FROM epics
-WHERE EXISTS (SELECT 1 FROM epic_turns WHERE epic_turns.epic = epics.id)
-   OR EXISTS (SELECT 1 FROM epic_tells WHERE epic_tells.epic = epics.id AND epic_tells.told = 0)
-ORDER BY epics.id
-`
-
-func (q *Queries) ListEpicsWithTurnsOrUntoldTells(ctx context.Context) ([]Epic, error) {
-	rows, err := q.db.QueryContext(ctx, listEpicsWithTurnsOrUntoldTells)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []Epic
-	for rows.Next() {
-		var i Epic
-		if err := rows.Scan(
-			&i.ID,
-			&i.Repository,
-			&i.Title,
-			&i.Approved,
-			&i.Intent,
-			&i.Care,
-			&i.Approach,
-			&i.ReleaseThen,
-			&i.Checks,
-			&i.Phase,
-			&i.Created,
-			&i.Changed,
-			&i.Paused,
-			&i.Parked,
-			&i.Retried,
-			&i.Base,
-			&i.Branch,
-			&i.Workflow,
-			&i.WorkflowText,
-			&i.WorkflowSha256,
-			&i.PauseSource,
-			&i.StoredBase,
-			&i.Candidate,
-			&i.Summary,
-			&i.PhaseAt,
-			&i.ReportPhase,
-			&i.ReportShipped,
-			&i.ReportNotShipped,
-			&i.ReportWhy,
-			&i.ClosedBy,
-			&i.SupersededBy,
-			&i.ParkClass,
-			&i.Steerer,
-			&i.Host,
-			&i.ReleaseTag,
-			&i.Number,
-			&i.ColourIndex,
-			&i.ShortTitle,
-			&i.Description,
-			&i.Sigil,
-			&i.Landing,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listEpicsWithWaitingBriefs = `-- name: ListEpicsWithWaitingBriefs :many
 SELECT DISTINCT epic FROM evidence_runs WHERE state = 'waiting' AND source = 'captured' ORDER BY epic
 `
@@ -16582,6 +16589,73 @@ func (q *Queries) ListOpenSteps(ctx context.Context) ([]StepDetail, error) {
 			&i.Scratch,
 			&i.Harness,
 			&i.Model,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOrdinaryChecks = `-- name: ListOrdinaryChecks :many
+SELECT source_ordinal, id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines, on_controller, step, cpu_usec, peak_bytes, gate, module, build, stopped, sample, sample_key, sample_note FROM epic_node_checks
+WHERE epic = $1 AND revision = $2
+    AND path = ANY($3::text[]) AND state = 'ended'
+ORDER BY created, id
+`
+
+type ListOrdinaryChecksParams struct {
+	Epic     string
+	Revision string
+	Paths    []string
+}
+
+func (q *Queries) ListOrdinaryChecks(ctx context.Context, arg ListOrdinaryChecksParams) ([]EpicNodeCheck, error) {
+	rows, err := q.db.QueryContext(ctx, listOrdinaryChecks, arg.Epic, arg.Revision, pq.Array(arg.Paths))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []EpicNodeCheck
+	for rows.Next() {
+		var i EpicNodeCheck
+		if err := rows.Scan(
+			&i.SourceOrdinal,
+			&i.ID,
+			&i.Epic,
+			&i.Path,
+			&i.Revision,
+			&i.Argv,
+			&i.LimitSeconds,
+			&i.Needs,
+			&i.State,
+			&i.GrantID,
+			&i.Holder,
+			&i.Exit,
+			&i.TimedOut,
+			&i.NotRun,
+			&i.Stdout,
+			&i.Stderr,
+			&i.Created,
+			&i.Ended,
+			&i.KeyLines,
+			&i.OnController,
+			&i.Step,
+			&i.CpuUsec,
+			&i.PeakBytes,
+			&i.Gate,
+			&i.Module,
+			&i.Build,
+			&i.Stopped,
+			&i.Sample,
+			&i.SampleKey,
+			&i.SampleNote,
 		); err != nil {
 			return nil, err
 		}

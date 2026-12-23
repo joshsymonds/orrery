@@ -38,7 +38,7 @@ func TestDeliveryWorkRejectsExtraCalls(t *testing.T) {
 	if !withinDeliveryBudget(nil, map[string]int{}) {
 		t.Fatal("empty budget")
 	}
-	c := released.Counts{Published: 1, Checked: 2, Discover: 20, Run: 4, Gates: 1}
+	c := released.Counts{Published: 1, Checked: 2, Discover: 12, Run: 4, Gates: 1}
 	measured := func() bool {
 		data, err := json.Marshal(c)
 		if err != nil {
@@ -156,6 +156,19 @@ func TestDeliveryWorkSeparatesDirectorEventsFromCommands(t *testing.T) {
 
 func withinDeliveryBudget(events []journeys.Event, remaining map[string]int) bool {
 	for _, e := range events {
+		if e.Source == "peer" && e.Phase == "start" && e.Kind == journeys.Prompt && e.Role == "verifier" {
+			if _, err := parseOrdinaryReview(string(e.Data)); err != nil {
+				return false
+			}
+		}
+	}
+	return exactPeerWork(events, remaining)
+}
+
+// Scenarios with several verifier duties check each assignment against its
+// own schema. Count actual starts, prompts and commands for all of them.
+func exactPeerWork(events []journeys.Event, remaining map[string]int) bool {
+	for _, e := range events {
 		var key string
 		switch {
 		case e.Kind == journeys.Intervention || e.Kind == journeys.Recovery || e.Kind == journeys.Ruling:
@@ -168,11 +181,6 @@ func withinDeliveryBudget(events []journeys.Event, remaining map[string]int) boo
 			key = "start/" + e.Role
 		case e.Kind == journeys.Prompt:
 			key = "prompt/" + e.Role
-			if e.Role == "verifier" {
-				if _, err := parseOrdinaryReview(string(e.Data)); err != nil {
-					return false
-				}
-			}
 		case e.Kind == journeys.Command:
 			key = e.Role + "/" + e.Name
 		default:

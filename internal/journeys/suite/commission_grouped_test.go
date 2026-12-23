@@ -54,6 +54,10 @@ func groupedCase() journeys.Scenario {
 	d := overlapDelivery()
 	d.participant = d.groupedTurn
 	d.finish = d.observeGroup
+	return groupedScenario(d, groupedBudget)
+}
+
+func groupedScenario(d *delivery, budget func() map[string]int) journeys.Scenario {
 	sc := d.scenario()
 	sc.Name, sc.Smoke, sc.Groups = "commission-grouped", false, []string{"commissioning"}
 	setup := sc.Setup
@@ -81,7 +85,7 @@ func groupedCase() journeys.Scenario {
 		hi := max(first[director.ChangeID], first[director.JointChangeID])
 		// Same proof work as overlap. Each member gates its own tip and
 		// the shared commit. Only the publisher runs the two effects.
-		want := released.Counts{Published: 1, Checked: 2, Discover: 44, Run: 8, Gates: 4}
+		want := released.Counts{Published: 1, Checked: 2, Discover: 32, Run: 8, Gates: 4}
 		return append(
 			checks,
 			journeys.Check{Name: "proposal", Pass: jointOffered(events)},
@@ -96,7 +100,7 @@ func groupedCase() journeys.Scenario {
 				Name: "combined",
 				Pass: jointRecorded(events, hi, notices) && pairFulfilled(r, true) != nil && combinedReady(r),
 			},
-			journeys.Check{Name: "delivery-work", Pass: jointAssessmentWork(events, groupedBudget())},
+			journeys.Check{Name: "delivery-work", Pass: jointAssessmentWork(events, budget())},
 			journeys.Check{Name: "verification-work", Pass: publicationWork(events, want)},
 		)
 	}
@@ -236,7 +240,22 @@ func groupReviews(events []journeys.Event, head string) bool {
 	if head == "" || head != movedHead(events, "greeting-reviewed") || head != movedHead(events, "farewell-reviewed") {
 		return false
 	}
+	// The two contributions have the same candidate and obligation names.
+	// Bind each approval to the attempt that actually checked that Change.
+	owners := map[string]string{}
+	for _, e := range events {
+		if e.Source != "observer" {
+			continue
+		}
+		switch e.Name {
+		case "greeting-reviewed":
+			owners[e.Attempt] = director.ChangeID
+		case "farewell-reviewed":
+			owners[e.Attempt] = director.JointChangeID
+		}
+	}
 	attempts, observations := map[string]bool{}, map[string]bool{}
+	callers := map[string]bool{}
 	for _, e := range events {
 		if e.Name != ordinaryReviewEvent {
 			continue
@@ -245,10 +264,10 @@ func groupReviews(events []journeys.Event, head string) bool {
 		var review ordinaryReviewed
 		if err != nil || candidate != head || e.Attempt == "" || attempts[e.Attempt] ||
 			json.Unmarshal(e.Data, &review) != nil ||
-			len(review.Observations) != 2 {
+			review.Caller == "" || callers[review.Caller] || review.Change == "" || owners[e.Attempt] != review.Change || len(review.Observations) != 2 {
 			return false
 		}
-		attempts[e.Attempt] = true
+		attempts[e.Attempt], callers[review.Caller] = true, true
 		for _, id := range review.Observations {
 			if id == "" || observations[id] {
 				return false
@@ -257,6 +276,22 @@ func groupReviews(events []journeys.Event, head string) bool {
 		}
 	}
 	return len(attempts) == 2
+}
+
+// The participant's launch identifies the step. The controller must list
+// that completed verifier under the Change whose brief the participant saw.
+func groupReviewer(events []journeys.Event, id string, steps []*v1.EpicStep) bool {
+	for _, e := range events {
+		var review ordinaryReviewed
+		if e.Name != ordinaryReviewEvent || json.Unmarshal(e.Data, &review) != nil || review.Change != id {
+			continue
+		}
+		return slices.ContainsFunc(steps, func(s *v1.EpicStep) bool {
+			return s.GetAgent() == "verifier" && s.GetReadOnly() && s.GetEnd() == "done" &&
+				review.Caller != "" && s.GetId() == review.Caller
+		})
+	}
+	return false
 }
 
 func (d *delivery) groupReceipts(ctx context.Context, rec journeys.Recorder) error {
@@ -272,6 +307,9 @@ func (d *delivery) groupReceipts(ctx context.Context, rec journeys.Recorder) err
 		response, err := d.rt.client.Epics.Get(ctx, connect.NewRequest(&v1.EpicsGetRequest{Id: id}))
 		if err != nil {
 			return err
+		}
+		if !groupReviewer(events, id, response.Msg.GetSteps()) {
+			return fmt.Errorf("missing completed verifier of %s", id)
 		}
 		if response.Msg.GetEpic().GetId() != id || !groupSteps(response.Msg.GetReleases(), head) {
 			return fmt.Errorf("missing shared publication receipts for %s", id)

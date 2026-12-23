@@ -15,7 +15,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/hostexec"
-	"github.com/joshsymonds/orrery/internal/planner"
 	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -72,11 +71,17 @@ const (
 	keyNeedsFiles  = "needs_files"
 	keyVersion     = "version"
 	keyTestChanges = "test_changes"
+	keyRemeasure   = "remeasure"
 )
 
 // OrchestratorSchema describes the closed set of fields. OrchestratorCheck enforces
 // which ones belong to the selected branch after provider omissions are restored.
-const OrchestratorSchema = `{
+const OrchestratorSchema = orchestratorHead + sampleProperty + orchestratorBody
+
+// The previous schema remains in saved decisions and on in-flight steps.
+const beforeRemeasureSchema = orchestratorHead + orchestratorBody
+
+const orchestratorHead = `{
   "title": "Implementer request decision",
   "type": "object",
   "additionalProperties": false,
@@ -88,7 +93,11 @@ const OrchestratorSchema = `{
     "reason": {"type": "string", "description": "Done only. Ground the ruling and any writer choice in specific facts."},
     "writer": {"type": "string", "description": "For rerun, grant or re_brief, implementer or an offered profile."},
     "after_tasks": {"type": "array", "items": {"type": "integer"}},
-    "version": {
+`
+
+const sampleProperty = `    "remeasure": {"type": "boolean", "description": "Rerun only. True takes another sample if the failed commit returns unchanged."},
+`
+const orchestratorBody = `    "version": {
       "description": "Only the changes to standing task spec. Omit for an unchanged rerun.",
       "type": "object",
       "additionalProperties": false,
@@ -145,7 +154,7 @@ const OrchestratorSchema = `{
 }`
 
 func isOrchestratorSchema(schema string) bool {
-	return schema == OrchestratorSchema || schema == flatOrchestratorSchema
+	return schema == OrchestratorSchema || schema == beforeRemeasureSchema || schema == flatOrchestratorSchema
 }
 
 // orchestratorQuestion is the question an orchestrator's ask puts to the owner.
@@ -188,6 +197,7 @@ type orchestratorReturn struct {
 	NeedsFiles []string             `json:"-"`
 	Question   orchestratorQuestion `json:"question"`
 	Reason     string               `json:"reason"`
+	Remeasure  bool                 `json:"remeasure"`
 }
 
 // decodeOrchestratorReturn decodes an orchestrator's return from raw JSON, with after_tasks and needs_files read from
@@ -447,6 +457,21 @@ func peerSplits(peers []Peer) store.TaskSplits {
 	return splits
 }
 
+// A pending handoff waits for every still-pending member, including completed contributions.
+func pendingGroup(peers []Peer, peer Peer) []int64 {
+	group := peer.Task.IntegrationGroup
+	if group == 0 || peer.State != Pending {
+		return nil
+	}
+	var members []int64
+	for _, other := range peers {
+		if other.State == Pending && other.Task.IntegrationGroup == group && other.Task.Status != store.TaskSplit {
+			members = append(members, other.Task.Seq)
+		}
+	}
+	return members
+}
+
 // waitsOn reports whether the task with seq among peers waits now, directly or through the tasks it waits for, on
 // target. A task waits for the tasks its after names while it waits, and an open task depends on the tasks its
 // depends_on names whether or not it waits; both count, so a task that depends on target through depends_on is waited
@@ -469,6 +494,7 @@ func waitsOn(peers []Peer, splits store.TaskSplits, seq, target int64) bool {
 		if Waiting(peer.Task) {
 			next = AfterSeqs(peer.Task.Build.After)
 		}
+		next = append(next, pendingGroup(peers, peer)...)
 		if peer.Task.Status == taskOpen {
 			next = append(next, peer.Task.DependsOn...)
 		}
@@ -547,12 +573,15 @@ func (v orchestratorVersion) referenceRefusals(
 }
 
 // shapeRefusals checks presence as well as values after the step schema has
-// checked types. Even a zero value on another branch is a conflicting field.
+// checked types. A false remeasure asks for no action on any branch.
 func shapeRefusals(ret orchestratorReturn, profiles roles.File) []string {
 	if ret.Status == statusBlocked {
 		refusals := ret.unused(
 			"decision", "reason", "writer", keyVersion, keyAfterTasks, "failure", keyNeedsFiles, "question",
 		)
+		if ret.Remeasure {
+			refusals = append(refusals, ret.unused(keyRemeasure)...)
+		}
 		return append(refusals, nonEmpty("evidence", ret.Evidence)...)
 	}
 	if ret.Status != statusDone {
@@ -560,6 +589,9 @@ func shapeRefusals(ret orchestratorReturn, profiles roles.File) []string {
 	}
 	refusals := nonEmpty("reason", ret.Reason)
 	refusals = append(refusals, ret.unused("evidence")...)
+	if ret.Remeasure && ret.Decision != decisionRerun {
+		refusals = append(refusals, ret.unused(keyRemeasure)...)
+	}
 	switch ret.Decision {
 	case decisionRerun, decisionGrant, decisionReBrief:
 		refusals = append(refusals, writerShape(profiles, ret.Writer)...)
@@ -583,7 +615,7 @@ func shapeRefusals(ret orchestratorReturn, profiles roles.File) []string {
 func replacementFiles(files []string) []string {
 	var refusals []string
 	for i, file := range files {
-		if reason := planner.FileRefusal(file); reason != "" {
+		if reason := evidence.FileRefusal(file); reason != "" {
 			refusals = append(refusals, fmt.Sprintf("needs_files[%d]: %s", i, reason))
 		} else if slices.Contains(files[:i], file) {
 			refusals = append(refusals, fmt.Sprintf("needs_files[%d]: named twice", i))
@@ -730,7 +762,7 @@ func (ret orchestratorReturn) unused(names ...string) []string {
 // stateRefusals returns the refusals of a rerun, grant or re_brief against the epic's tasks: an after_tasks entry that is
 // this task, no task of the epic, a task that is neither open nor accepted and pending, a task that waits on this one
 // (after_tasks and depends_on both count, directly or through another task), or a task named twice; a file of
-// version.files that planner.FileRefusal refuses, that is already the task's, or that is named twice, a file another
+// version.files that evidence.FileRefusal refuses, that is already the task's, or that is named twice, a file another
 // task holds being granted at once; a file of version.remove that is not one of the task's; and a test change that is
 // none of the files the task has once the version removes and adds its files. Any other decision has none. An
 // after_tasks entry that is integrated is not refused, since the wait for it is already over.
@@ -812,13 +844,13 @@ func filesLeft(task store.ChangeTask, remove []string) []string {
 }
 
 // grantRefusal returns why file may not be granted to task, given the files before it, or "" when it may: a path
-// planner.FileRefusal refuses, a file that is already the task's, or a file named twice. A file another task holds is
+// evidence.FileRefusal refuses, a file that is already the task's, or a file named twice. A file another task holds is
 // granted at once, as a free file is, so it is not refused here.
 func grantRefusal(file string, task store.ChangeTask, before []string) string {
 	if slices.Contains(before, file) {
 		return file + " is named twice"
 	}
-	if reason := planner.FileRefusal(file); reason != "" {
+	if reason := evidence.FileRefusal(file); reason != "" {
 		return file + " is refused: " + reason
 	}
 	if slices.Contains(task.Files, file) {
@@ -896,13 +928,8 @@ func requestFallback(view View) Action {
 // on has its outcome stored, a failure that ended it (EndTry), and the build's Failure is that failure. A request's try is
 // still open, since its implementer's stop ends nothing.
 func endedTry(task store.ChangeTask) bool {
-	rung := store.RungOf(task.Build)
-	for _, stored := range task.Rungs {
-		if stored.Rung == rung {
-			return stored.Outcome == store.RungFailed
-		}
-	}
-	return false
+	_, ended := failedTry(task)
+	return ended
 }
 
 // fallbackOf returns the failure a decision on view answers: the request's failure (requestFallback) for a request, and
@@ -914,10 +941,10 @@ func fallbackOf(view View) Action {
 	return requestFallback(view)
 }
 
-// decideOrchestrate returns the action for the orchestrate unit. Without a step, its orchestrator starts under the
-// derived id of the unit, which counts the decisions made, once the epic is running. A stopped step holds the build, a
-// step the engine ended on a restart reruns, and a step the engine ended failed for a fault it names reruns free
-// (stepFault). A done return with status done is carried out (carry), and a blocked return hands the decision to the
+// decideOrchestrate handles an outstanding request or an unresolved failure.
+// Its orchestrator starts under the unit's derived id, which counts the decisions made. A stopped step holds
+// the build, a step the engine ended on a restart reruns, and a step the engine ended failed for a fault it names
+// reruns free (stepFault). A done return with status done is carried out (carry), and a blocked return hands the decision to the
 // planner (blockedPark). Any other end, a return that does not decode among them, decided nothing, which ends no try:
 // the orchestrator runs again, or the task parks for the planner when the end repeats (orchestratorRerun). A build that
 // names an implementer step decides that request, and a try that ended in a failure is decided as a failed try (endedTry). A
@@ -1149,9 +1176,11 @@ func decisionKey(view View, ret orchestratorReturn) string {
 		After       []int64       `json:"after"`
 		Tree        string        `json:"tree"`
 		Request     requestFacts  `json:"request"`
+		Remeasure   bool          `json:"remeasure,omitempty"`
 	}{
 		Writer:      task.Writer,
 		Decision:    ret.Decision,
+		Remeasure:   ret.Remeasure,
 		Deliverable: task.Deliverable,
 		Files: slices.Concat(filesLeft(task, version.Remove),
 			version.Files),
@@ -1296,10 +1325,12 @@ func carry(view View, ret orchestratorReturn, fallback Action) Action {
 	decision := &store.TaskDecision{
 		ID: fmt.Sprintf("%s-request-%d", taskLabel(seq), next.Decisions), Text: recordedText(view, ret),
 	}
+	newTry := endedTry(view.Task) || ret.handoff(view.Task)
+	carried := ret.record(decision.ID, key, next.Decided, newTry)
 	if resumes(view, ret) {
 		next.Stage = StageImplement
 		next.NoVerdicts = ""
-		next.Decided = withSeen(next.Decided, decision.ID, key)
+		next.Decided = remember(next.Decided, carried)
 		return Action{
 			Kind: ActResumeHeld, Next: next, Decision: decision, ID: view.Task.Build.Step,
 			Reason: "The orchestrator ruled: " + ret.Reason, StepHeld: escalationHeld(view.Returned),
@@ -1318,17 +1349,7 @@ func carry(view View, ret orchestratorReturn, fallback Action) Action {
 			Move: store.RungMove{MovedBy: store.MovedByCannotMeet}, Park: handOffText(view, ret),
 		}
 	case decisionAsk:
-		next.Held = HeldAsked
-		next.Decided = ""
-		question := ret.Question
-		text := fmt.Sprintf("%s (%s): %s", taskLabel(seq), question.Catastrophe, question.Text)
-		return Action{
-			Kind: ActAsk, Next: next, Reason: text, Decision: decision,
-			Question: &store.EpicQuestionInput{
-				Label: question.Label, Text: text, Choices: question.Choices, Recommended: question.Recommended,
-				Why: question.Why, Confidence: question.Confidence,
-			},
-		}
+		return carryQuestion(view, ret, next, decision)
 	}
 	next.Stage = StageImplement
 	if slices.Contains(ret.Version.Changed, "evidence") {
@@ -1339,7 +1360,7 @@ func carry(view View, ret orchestratorReturn, fallback Action) Action {
 	next.NoVerdicts = ""
 	next.Step = ""
 	next.Failure = fallbackText(fallback)
-	next.Decided = withSeen(next.Decided, decision.ID, key)
+	next.Decided = remember(next.Decided, carried)
 	if requestsContext(view) {
 		next.Failure += "; " + grantedText(ret.Version.Files)
 	}
@@ -1348,7 +1369,7 @@ func carry(view View, ret orchestratorReturn, fallback Action) Action {
 		next.Held = HeldWaiting
 		next.After = afterText(ret.AfterTasks)
 	}
-	if endedTry(view.Task) || ret.handoff(view.Task) {
+	if newTry {
 		tried := store.ClimbedBuild(view.Task.Build, store.RungOf(view.Task.Build)+1, next.Failure)
 		tried.Stage, tried.Held, tried.After = next.Stage, next.Held, next.After
 		tried.Decisions, tried.Decided = next.Decisions, next.Decided
@@ -1358,6 +1379,25 @@ func carry(view View, ret orchestratorReturn, fallback Action) Action {
 		}
 	}
 	return Action{Kind: ActDecide, Next: next, Decision: decision, Version: versionInput(view, ret)}
+}
+
+func carryQuestion(view View, ret orchestratorReturn, next store.TaskBuild, decision *store.TaskDecision) Action {
+	next.Held = HeldAsked
+	next.Decided = ""
+	question := ret.Question
+	text := fmt.Sprintf("%s (%s): %s", taskLabel(view.Task.Seq), question.Catastrophe, question.Text)
+	return Action{
+		Kind: ActAsk, Next: next, Reason: text, Decision: decision,
+		Question: &store.EpicQuestionInput{
+			Label: question.Label, Text: text, Choices: question.Choices, Recommended: question.Recommended,
+			Why: question.Why, Confidence: question.Confidence,
+		},
+	}
+}
+
+// A grant or resume within the same try preserves its pending request for a fresh measurement.
+func (ret orchestratorReturn) record(id, key, history string, newTry bool) seen {
+	return seen{Name: id, Key: key, Remeasure: ret.Remeasure || !newTry && remeasures(history)}
 }
 
 // fallbackText returns the failure orreryd gives the implementer's step a decision answers: the failure fallback moves
@@ -1478,6 +1518,9 @@ func decisionText(seq int64, ret orchestratorReturn) string {
 // a grant's version adds, the catastrophe of an ask and the tasks a rerun or grant waits for.
 func decisionHead(seq int64, ret orchestratorReturn) string {
 	head := taskLabel(seq) + " " + ret.Decision
+	if ret.Remeasure {
+		head += " with another sample"
+	}
 	switch ret.Decision {
 	case decisionGrant:
 		head += " " + strings.Join(ret.Version.Files, ", ")
@@ -1551,21 +1594,41 @@ func decideWait(view View) Action {
 	return resumeWait(view, next)
 }
 
-// resumeWait preserves the writer's rerun and refs guard. Ordinary captures are
+// resumeWait preserves the writer's rerun and refs guard on the new base.
+func resumeWait(view View, next store.TaskBuild) Action {
+	next = onBase(view.Task, next, view.NewBase)
+	next.Held = ""
+	return Action{Kind: ActResume, Next: next, Revision: view.NewBase}
+}
+
+// A commission can come back either directly from acceptance or through
+// send_back. In both cases the checkout and the comparison have distinct bases.
+func correctingAssignment(task store.ChangeTask) bool {
+	// after_tasks requests a real move onto a dependency. Measure
+	// that new checkout as for other independently planned work.
+	return task.DirectAssignment() && task.Build.After == "" &&
+		(task.Generation > 0 || task.SubmissionFinding() != "")
+}
+
+// onBase returns next, a build of task, moved onto base. Ordinary captures are
 // looked up at the new revision by checkingDue unless a refs snapshot is already
 // held. Collected proofs are linked directly on the build. Detach those links
 // on a base change, keeping the original runs in the evidence store.
-func resumeWait(view View, next store.TaskBuild) Action {
+func onBase(task store.ChangeTask, next store.TaskBuild, base string) store.TaskBuild {
+	// The checkout can advance during a release correction. Its Git base
+	// is the refused submission. The evidence still spans the whole Change.
+	if correctingAssignment(task) {
+		return next
+	}
 	collected := next.RedRun != "" || next.ProofRuns != ""
-	snapshot := next.Refs != "" && view.Task.OrdinaryCaptures()
-	if next.Base != view.NewBase && (collected || snapshot) {
+	snapshot := next.Refs != "" && task.OrdinaryCaptures()
+	if next.Base != base && (collected || snapshot) {
 		next.Stage = StageRed
 		next.ProofPos = 0
 		next.RedRun, next.GreenRun, next.ProofRuns = "", "", ""
 	}
-	next.Held = ""
-	next.Base = view.NewBase
-	return Action{Kind: ActResume, Next: next, Revision: view.NewBase}
+	next.Base = base
+	return next
 }
 
 // afterLost returns the trigger that tells the planner the task of view waits, after its orchestrator's after_tasks,

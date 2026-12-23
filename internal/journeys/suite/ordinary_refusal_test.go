@@ -95,14 +95,7 @@ func (d *delivery) refused(name, finding string) journeys.Scenario {
 		if err != nil || !reviewed || e.Role != "director" || e.Outcome != "ok" {
 			return errors.New("expected recovery from an independent finding")
 		}
-		r, err := owner.Read(ctx, d.rt.client, director.DesignID)
-		if err != nil || len(r.GetPlan().GetChanges()) != 1 || r.GetPlan().GetChanges()[0].GetPhase() != "stopped" ||
-			r.GetPlan().GetChanges()[0].GetReleasedRevision() != "" ||
-			fulfilledRevision(r) != "" {
-			return errors.New("missing or unexpectedly fulfilled agreement")
-		}
-
-		if err := d.noPublication(ctx); err != nil {
+		if err := d.refusalHeld(ctx); err != nil {
 			return err
 		}
 		rec.Emit(journeys.Event{Source: "observer", Kind: journeys.Proof, Name: "publication-blocked", Outcome: "ok"})
@@ -179,4 +172,15 @@ func noPublishScript() error {
 		}
 	}
 	return nil
+}
+
+func (d *delivery) refusalHeld(ctx context.Context) error {
+	r, err := owner.Read(ctx, d.rt.client, director.DesignID)
+	if err != nil || len(r.GetPlan().GetChanges()) != 1 || r.GetPlan().GetChanges()[0].GetPhase() != "stopped" ||
+		r.GetPlan().GetChanges()[0].GetReleasedRevision() != "" ||
+		fulfilledRevision(r) != "" {
+		return errors.New("missing or unexpectedly fulfilled agreement")
+	}
+
+	return d.noPublication(ctx)
 }

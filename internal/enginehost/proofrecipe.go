@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -30,7 +31,9 @@ const (
 
 // ProjectRecipes is constructed by trusted preparation for a receiving stage.
 type ProjectRecipes struct {
+	Logger       *slog.Logger
 	inventory    discoveryResults
+	launching    bool
 	Discovery    *RecipeDiscovery
 	Hosts        hostexec.Hosts
 	Stage        proof.StageKey
@@ -176,7 +179,7 @@ func (project *ProjectRecipes) Materialize(
 	id string,
 	in proof.ResolvedInputs,
 ) (proof.Recipe, error) {
-	actual, err := project.DiscoverStage(ctx, auth, key, in.InputRequest)
+	actual, err := project.DiscoverStage(probeFor(ctx, "materialize"), auth, key, in.InputRequest)
 	if err != nil {
 		return proof.Recipe{}, err
 	}
@@ -234,7 +237,7 @@ func (project *ProjectRecipes) discover(
 
 // discoveryResults lives only during one serial inventory build. InspectInputs
 // still validates and stamps every receiver. Execution always measures afresh.
-type discoveryResults map[[32]byte]*v1.ProofRecord_Manifest
+type discoveryResults map[[32]byte]discoveredRecipe
 
 type reservationInventoryKey struct{}
 
@@ -267,29 +270,50 @@ func (exchange *projectExchange) inspect(ctx context.Context, receiver string) (
 	if cache == nil || len(exchange.req.Manifest.RequestedOverlays) > 0 {
 		return exchange.measure(ctx)
 	}
+	return exchange.fromInventory(ctx, cache, readOnly)
+}
+
+func (exchange *projectExchange) fromInventory(
+	ctx context.Context,
+	cache discoveryResults,
+	readOnly bool,
+) (*v1.ProofRecord_Manifest, error) {
 	data, err := json.Marshal(exchange.req)
 	if err != nil {
 		return nil, fmt.Errorf("inventory recipe: %w", err)
 	}
 	digest := sha256.Sum256(data)
-	if stored := cache[digest]; stored != nil {
-		return proto.CloneOf(stored), nil
+	if stored, ok := cache[digest]; ok {
+		if !exchange.project.launching {
+			return proto.CloneOf(stored.actual), nil
+		}
+		if stored.atRuntime {
+			return exchange.restoreLaunch(ctx, stored)
+		}
 	}
 	actual, err := exchange.measure(ctx)
-	if err == nil && !readOnly {
-		cache[digest] = proto.CloneOf(actual)
+	if err == nil && !readOnly && !exchange.project.launching {
+		cache[digest] = exchange.snapshot(actual)
 	}
 	return actual, err
 }
 
-func (exchange *projectExchange) measure(ctx context.Context) (manifest *v1.ProofRecord_Manifest, err error) {
-	project := exchange.project
-	host, err := project.reviewedHost(ctx)
+func (exchange *projectExchange) verifiedHost(ctx context.Context) (hostexec.Host, error) {
+	host, err := exchange.project.reviewedHost(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if verifyErr := exchange.verifyCommits(ctx, host); verifyErr != nil {
-		return nil, verifyErr
+	return host, exchange.verifyCommits(ctx, host)
+}
+
+func (exchange *projectExchange) measure(ctx context.Context) (manifest *v1.ProofRecord_Manifest, err error) {
+	project := exchange.project
+	if project.Logger != nil {
+		defer exchange.traceProbe(ctx, time.Now(), exchange.req.Manifest.GetDigest(), &manifest, &err)
+	}
+	host, err := exchange.verifiedHost(ctx)
+	if err != nil {
+		return nil, err
 	}
 	dir, err := host.MkdirTemp(ctx, "", "proof-discover-")
 	if err != nil {
@@ -554,10 +578,16 @@ func (project *ProjectRecipes) Check(
 	work proof.RunWork,
 ) (ProofCheck, error) {
 	src := work.Source
-	// Launch always performs its own live discovery and keeps its private wire response.
+	// Hand the reviewed selection to its actual runtime check only on the
+	// original drive. All cold entries obtain a fresh private wire response.
 	launch := *project
 	launch.inventory, launch.Discovery = nil, nil
-	actual, exchange, err := launch.discover(ctx, auth, src.Inputs.InputRequest)
+	probe := probeFor(ctx, "launch")
+	if saved, ok := ctx.Value(launchKey{}).(reservedInventory); ok && saved.matches(auth, work.Fence) {
+		launch.launching = true
+		launch.inventory = saved.inventory
+	}
+	actual, exchange, err := launch.discover(probe, auth, src.Inputs.InputRequest)
 	if err != nil {
 		return ProofCheck{}, err
 	}

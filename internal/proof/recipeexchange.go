@@ -98,6 +98,16 @@ type RecipeClaim struct {
 // covered member independently records a measured positive or negative.
 const MemberReport = "reported-members-v1"
 
+// RuntimeCheckSeal is the reviewed reporter's undertaking to recompute the
+// full manifest and resolved selectors in the execution checkout before
+// starting any member. A discovery carrying this config row can be handed
+// directly to that launch. Older reporters keep pre-launch rediscovery.
+const (
+	RuntimeCheckSeal       = "runtime-input-check/v1"
+	RuntimeCheckIdentity   = "required"
+	RuntimeCheckProvenance = "verified before execution"
+)
+
 // RecipeResult carries discovery or a batch observation.
 type RecipeResult struct {
 	MemberResults     bool                        `json:"memberResults,omitempty"`

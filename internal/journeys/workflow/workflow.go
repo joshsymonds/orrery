@@ -168,7 +168,7 @@ func greetingPlan(taskGate string, extra []kinds.GateChoice, overlap bool) ([]by
 		task.Deliverable = "Commit the stronger greeting.witness as greeting_test.go and return hello without changing the signature."
 		task.WriterReason = "The change is confined to the greeting value and its test."
 	}
-	return taskPlan(task, oneTask, redAtBase, extra)
+	return taskPlan(task, Requirement, oneTask, redAtBase, extra)
 }
 
 // ControlsPlan pairs a test that the writer will introduce with an existing
@@ -192,7 +192,13 @@ func ControlsPlan() ([]byte, error) {
 			BaselineShows: "--- PASS: TestNonEmpty",
 		}},
 	}
-	return taskPlan(task, "One change preserves the existing control.", "TestGreeting is absent at the base.", nil)
+	return taskPlan(
+		task,
+		Requirement,
+		"One change preserves the existing control.",
+		"TestGreeting is absent at the base.",
+		nil,
+	)
 }
 
 // CLIPlan keeps the named red capture and selects both reported gates.
@@ -219,7 +225,7 @@ func CLIPlan() ([]byte, error) {
 		},
 	}
 	return taskPlan(
-		task,
+		task, Requirement,
 		"One task preserves the parser and plain mode.",
 		"Reproduce malformed JSON with TestGreeting before editing.",
 		[]kinds.GateChoice{
@@ -228,13 +234,13 @@ func CLIPlan() ([]byte, error) {
 	)
 }
 
-func taskPlan(task *planner.Task, oneTask, redAtBase string, extra []kinds.GateChoice) ([]byte, error) {
+func taskPlan(task *planner.Task, reproduced, oneTask, redAtBase string, extra []kinds.GateChoice) ([]byte, error) {
 	gates := append([]kinds.GateChoice{{
 		Gate: Gate, Run: true, Reason: "The task changes Go code the check gate builds and tests.",
 	}}, extra...)
 	verification, err := json.Marshal(map[string]any{
 		"gates":         gates,
-		"reproductions": []any{map[string]any{"requirement": Requirement, keyRun: true, keyReason: redAtBase}},
+		"reproductions": []any{map[string]any{"requirement": reproduced, keyRun: true, keyReason: redAtBase}},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("workflow: encode verification: %w", err)
@@ -254,7 +260,8 @@ func taskPlan(task *planner.Task, oneTask, redAtBase string, extra []kinds.GateC
 	return raw, nil
 }
 
-const cliExample = `
+// CLIExample is the agreed demonstration that accompanies the greeting implementation.
+const CLIExample = `
 func Example() {
 	main()
 	// Output: hello
@@ -288,7 +295,7 @@ func Write(call Call, fixed string) ([]byte, error) {
 	if start != before {
 		return nil, fmt.Errorf("workflow: greeting() at %s returns %q, want %q", base, start, before)
 	}
-	if _, err = run(call, []byte(cliExample), "tee", "-a", "--", TestFile); err != nil {
+	if _, err = run(call, []byte(CLIExample), "tee", "-a", "--", TestFile); err != nil {
 		return nil, err
 	}
 	if _, err = run(call, []byte(fixed), "tee", "--", GreetingFile); err != nil {
@@ -352,7 +359,7 @@ func reviewChanges(call Call, base, commit string, assertions int, changed []str
 		problem = seen + "."
 	case !slices.Equal(changed, []string{GreetingFile, TestFile}):
 		problem = seen + ". The task requires the implementation and CLI example only."
-	case updated != initial+"\n"+strings.TrimSuffix(cliExample, "\n"):
+	case updated != initial+"\n"+strings.TrimSuffix(CLIExample, "\n"):
 		problem = "The diff must preserve TestGreeting and append the CLI example."
 	case got != hello:
 		problem = fmt.Sprintf("%s, and the task asks for %q.", seen, hello)
@@ -485,7 +492,7 @@ func QueryPlan() ([]byte, error) {
 		},
 	}
 	return taskPlan(
-		task,
+		task, Requirement,
 		"The existing key supports a reverse scan.",
 		"Reproduce TestGreeting returning the oldest record before editing.",
 		nil,

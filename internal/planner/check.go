@@ -2,7 +2,6 @@ package planner
 
 import (
 	"fmt"
-	"path"
 	"reflect"
 	"slices"
 	"strconv"
@@ -14,8 +13,6 @@ import (
 
 // The reasons a refusal gives after its field. Each says what the field must be.
 const (
-	reasonFileForm    = "not a normalized repository-relative file path"
-	reasonGitDir      = "inside a .git directory"
 	reasonRequirement = "not a Requirement of the epic"
 	reasonNotTaskFile = "not one of the task's files"
 	reasonEmpty       = "empty"
@@ -66,6 +63,12 @@ func Check(ret Return, requirements []string, tasks []store.ChangeTask, gate, ju
 		refusals = append(refusals, checkApproachAction(i, action, judge)...)
 		refusals = append(refusals, checkApproachFiles(i, action)...)
 		refusals = append(refusals, checkSplitAction(i, action, known, gate, judge)...)
+	}
+	if len(refusals) == 0 &&
+		slices.ContainsFunc(ret.Tasks, func(task Task) bool { return task.IntegrationGroup != 0 }) {
+		if _, err := store.ResolveIntegrationGroups(planOf(ret).Tasks, 0); err != nil {
+			refusals = append(refusals, err.Error())
+		}
 	}
 	if len(refusals) == 0 && len(ret.Actions) > 0 {
 		if err := store.CheckDependencyActions(tasks, actionsOf(ret.Actions)); err != nil {
@@ -456,7 +459,7 @@ func checkTask(
 		refusals = append(refusals, prefix+" files: "+reasonNoFiles)
 	}
 	for j, file := range task.Files {
-		if reason := FileRefusal(file); reason != "" {
+		if reason := evidence.FileRefusal(file); reason != "" {
 			refusals = append(refusals, fmt.Sprintf("%s files[%d]: %s", prefix, j, reason))
 		}
 	}
@@ -823,7 +826,7 @@ func checkApproachFiles(i int, action EngineAction) []string {
 	}
 	var refusals []string
 	for j, file := range action.Files {
-		if reason := FileRefusal(file); reason != "" {
+		if reason := evidence.FileRefusal(file); reason != "" {
 			refusals = append(refusals, fmt.Sprintf(`actions[%d] "%s" files[%d]: %s`, i, action.Kind, j, reason))
 		}
 	}
@@ -877,7 +880,7 @@ func checkDescendant(
 		refusals = append(refusals, item+" files: "+reasonNoFiles)
 	}
 	for k, file := range descendant.Files {
-		reason := FileRefusal(file)
+		reason := evidence.FileRefusal(file)
 		if reason == "" && files[file] {
 			reason = reasonFileNamedEarlier
 		}
@@ -1064,46 +1067,6 @@ func (g taskGraph) dependsOnReason(i int, name string) string {
 		return reasonCycle
 	}
 	return ""
-}
-
-// FileRefusal returns why file cannot be a task's file on its own, or "" when it can: a path that is not a normalized
-// repository-relative file path, or one inside a .git directory.
-func FileRefusal(file string) string {
-	if !fileFormOK(file) {
-		return reasonFileForm
-	}
-	if inGitDir(file) {
-		return reasonGitDir
-	}
-	return ""
-}
-
-// fileFormOK reports whether file is a normalized repository-relative file path: non-empty, no surrounding white
-// space, no leading slash or backslash, already clean, and no . or .. component.
-func fileFormOK(file string) bool {
-	if file == "" || strings.TrimSpace(file) != file || strings.HasPrefix(file, "/") || strings.Contains(file, `\`) {
-		return false
-	}
-	if path.Clean(file) != file {
-		return false
-	}
-	for part := range strings.SplitSeq(file, "/") {
-		if part == "." || part == ".." {
-			return false
-		}
-	}
-	return true
-}
-
-// inGitDir reports whether file is a .git directory or lies inside one, at any depth and in any letter case. A task
-// that owned a file there, such as a hook, could run code on later git operations.
-func inGitDir(file string) bool {
-	for part := range strings.SplitSeq(file, "/") {
-		if strings.EqualFold(part, ".git") {
-			return true
-		}
-	}
-	return false
 }
 
 // stringSet returns the set of items.

@@ -453,6 +453,7 @@ func stepCommandError(err error) error {
 	case errors.Is(err, store.ErrNoStep):
 		code = connect.CodeNotFound
 	case errors.Is(err, store.ErrChangePaused),
+		errors.Is(err, ErrDelegate),
 		errors.Is(err, ErrStepNoTurn),
 		errors.Is(err, ErrStepHeld),
 		errors.Is(err, ErrStepGating),

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
@@ -98,7 +99,11 @@ func insertExecution(
 	change *v1.DeliveryChange,
 	revision int64,
 ) error {
-	if err := validateExecution(row, change); err != nil {
+	spec, specErr := DeliverySpecification(change)
+	if specErr != nil {
+		return specErr
+	}
+	if err := validateExecution(row, change, spec); err != nil {
 		return err
 	}
 	queries := sqlcgen.New(db)
@@ -112,7 +117,7 @@ func insertExecution(
 			break
 		}
 	}
-	if err := insertEpic(ctx, queries, row); err != nil {
+	if err := insertEpic(ctx, queries, row, spec.GetAssignment()); err != nil {
 		return err
 	}
 	if err := queries.SetEpicNumber(
@@ -131,7 +136,7 @@ func insertExecution(
 	return nil
 }
 
-func validateExecution(row ChangeRow, change *v1.DeliveryChange) error {
+func validateExecution(row ChangeRow, change *v1.DeliveryChange, spec *enginev1.EpicContract) error {
 	workflow := change.GetWorkflow()
 	if workflow == "" {
 		workflow = DefaultWorkflowName
@@ -143,10 +148,10 @@ func validateExecution(row ChangeRow, change *v1.DeliveryChange) error {
 		row.Repository == "" || change.GetHost() != "" && row.Host != change.GetHost() {
 		return fmt.Errorf("prepared change %s does not match the approved plan; prepare it again", row.ID)
 	}
-	if err := validatePreparedOverrides(row, change); err != nil {
+	if err := validatePreparedOverrides(row, spec); err != nil {
 		return err
 	}
-	return validatePreparedRequirements(row, change)
+	return validatePreparedRequirements(row, spec)
 }
 
 // Ownership transfers do not rewrite historical work. A reasoned agreement

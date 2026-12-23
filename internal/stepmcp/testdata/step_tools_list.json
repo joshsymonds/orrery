@@ -123,7 +123,7 @@
   },
   {
     "name": "plan_get",
-    "description": "Read delivery by exactly one design, contract or change. Omit version and plan for current. Summary gives revision keys and snapshot. Part index pages keys. Part progress with change alone shows live work, waits and model starts. Use key for blueprint (pins and scenario progress), ownerBlueprint (owner baseline), requirement, change or decision (1-based number). Part reference takes the Blueprint key and zero-based reference index for the pinned file. Read exact claims and evidence before deciding. Parts body, ownerBody, pendingBody, plan and pendingPlan read full records. Offset and limit count index lines or text runes.",
+    "description": "Read delivery by exactly one design, contract or change. Omit version and plan for current. Summary gives revision keys and snapshot. Part index pages keys. Part progress with change alone shows live work, waits, model starts and before and candidate receipts by Requirement. Use key for blueprint (pins and scenario progress), ownerBlueprint (owner baseline), requirement, change or decision (1-based number). Part reference takes the Blueprint key and zero-based reference index for the pinned file. Read exact claims and evidence before deciding. Parts body, ownerBody, pendingBody, plan and pendingPlan read full records. Offset and limit count index lines or text runes.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -191,7 +191,7 @@
   },
   {
     "name": "step_start",
-    "description": "Start a step: an agent working in a workspace. Returns the step id and next. host names the host the step runs on: omitted, hosts.toml's default, else the controller; an unknown or unreachable host is refused. A step of a change keeps the change's host, so a host that names another is refused. The step's end arrives in this conversation as an orrery-event of kind step_end.",
+    "description": "Start a step: an agent working in a workspace. Returns the step id and next. host names the host the step runs on: omitted, hosts.toml's default, else the controller; an unknown or unreachable host is refused. Naming a change pins its host. An Engineer's contributors inherit the assignment and default to its host. Omit epic and task to name another eligible host with its own workspace. The end arrives as a step_end event.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -387,7 +387,7 @@
   },
   {
     "name": "change_get",
-    "description": "Return a stored change by id. Use plan_get with change to trace its agreement, Design and proof. Without part, it returns the one-screen text summary: its id, title and phase, whether it is paused or why it is parked, its open questions, its task counts by status, and each part with its item count and byte size. With part, tasks, turns, decisions, questions, requirements, amendments and history give one line per item, 50 from offset by default, and an offset <n> continues line when items remain. task, question, decision, turn, requirement and amendment return that item whole as protobuf JSON. Use the matching key, e.g. task T3, question Q2, decision DL3 or turn 3. requirement (with requirement such as R2) includes the exact claim and evidence item; amendment (with amendment such as A2) includes the prior and proposed items. contract, workflow, report and single items return limit runes from offset, 8000 by default, and name the offset that continues when text remains.",
+    "description": "Return a stored change by id. Use plan_get with change to trace its agreement, Design and proof. Without part, it returns the one-screen text summary: its id, title and phase, whether it is paused or why it is parked, its open questions, its task counts by status, and each part with its item count and byte size. With part, tasks, turns, decisions, questions, requirements, amendments and history give one line per item, 50 from offset by default, and an offset <n> continues line when items remain. task, question, decision, turn, requirement and amendment return that item whole as protobuf JSON. Use the matching key, e.g. task T3, question Q2, decision DL3 or turn 3. requirement (with requirement such as R2) includes the exact claim and evidence item; amendment (with amendment such as A2) includes the prior and proposed items. releases gives step positions, attempts, heads, pass flags, evidence and reasons as JSON. contract, workflow, report, releases and single items return limit runes from offset, 8000 by default, and name the offset that continues when text remains.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -412,7 +412,7 @@
           "type": "integer"
         },
         "part": {
-          "description": "the part of the change to read: tasks, turns, decisions, questions, requirements, amendments or history, one line per item; contract, workflow or report, its text; planner/<topic>, local guidance; or task, question, decision, turn, requirement or amendment, one item. Omit it for the one-screen summary",
+          "description": "the part of the change to read: tasks, turns, decisions, questions, requirements, amendments or history, one line per item; contract, workflow or report, its text; releases, deployment step results as JSON; planner/<topic>, local guidance; or task, question, decision, turn, requirement or amendment, one item. Omit it for the one-screen summary",
           "type": "string"
         },
         "question": {

@@ -849,3 +849,32 @@ func TestInspectDeliveryBatch(t *testing.T) {
 		t.Fatalf("wrong stage: %v", err)
 	}
 }
+
+func TestComparisonAttempts(t *testing.T) {
+	t.Parallel()
+	f, _, spec, _ := stageFixture(t)
+	check := func(node string, attempt int64, want ...string) {
+		t.Helper()
+		spec.Node, spec.Attempt = node, attempt
+		got, err := f.store.ComparisonAttempts(t.Context(), spec)
+		if want == nil {
+			if !errors.Is(err, proof.ErrStale) {
+				t.Fatalf("%s/%d: unregistered retry returned %v, %v", node, attempt, got, err)
+			}
+			return
+		}
+		if err != nil || !slices.Equal(got, want) {
+			t.Fatalf("%s/%d: got %v, %v, want %v", node, attempt, got, err, want)
+		}
+	}
+	check("", 0, "original")
+	check("unknown", 1)
+	proofExec(t, f.store, `INSERT INTO epic_node_runs(epic,path,id,node,kind,state,attempt) VALUES
+ ($1,'merge','a','merge','integrate','ended',1),
+ ($1,'other','b','other','build','ended',3),
+ ($1,'publish','c','publish','release','running',2)`, spec.Change)
+	check("publish", 1)
+	check("publish", 0)
+	check("publish", 2, "original", "merge/1", "publish/1", "publish/2")
+	check("", 0, "merge/1", "publish/1", "publish/2", "original")
+}

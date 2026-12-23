@@ -116,8 +116,8 @@ func (r *Runner) driveHost(
 // path that starts a drive comes here, so the held pass, the amendment pass and the flow walk all wait on a call a
 // restart left owning a Work. Its call is stored under way with spec's call and key (store.StartHostCall). spec's work
 // runs on hostexec.OffPass of ctx, so the drive outlives the pass that started it, under a context of its own that
-// stopDrives cancels. That context carries the call's row as its owner (fleetctl.WithOwner), so every Work the work
-// queues is stored owned by the row, and a Result that settles it after a restart ends the row (see SettleOwned).
+// stopDrives cancels. That context carries the call's row as its owner (fleetctl.WithOwner), so host operations belong to
+// the row and their results can settle it after a restart (see SettleOwned). Session and gate follows belong to the stream.
 func (r *Runner) startDrive(ctx context.Context, spec drive) (started bool, err error) {
 	if r.busy(ctx, spec.epic) {
 		return false, nil

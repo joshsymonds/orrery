@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"golang.org/x/sys/unix"
@@ -34,6 +35,9 @@ func (b *batch) claim(ctx context.Context, index int, claim Claim) {
 				current.Reason += " " + witness + " " + state.String()
 			}
 		}
+	}
+	if current.shared != "" {
+		current.Reason += " (measured by " + current.shared + ")"
 	}
 	agreement := claim.Agreement
 	current.Reason = fmt.Sprintf(
@@ -95,7 +99,7 @@ const deliveryEnv = "ORRERY_DELIVERY_"
 func (s *step) runClaim(ctx context.Context, index int, claim Claim) bool {
 	const privateDir = 0700
 	if len(claim.Artifacts) == 0 {
-		return s.invokeClaim(ctx, nil, claim.Argv)
+		return s.measureClaim(ctx, claim)
 	}
 	dir := fmt.Sprintf("claims/%d", index)
 	if err := s.artifacts.MkdirAll("claims", privateDir); err != nil {
@@ -116,6 +120,54 @@ func (s *step) runClaim(ctx context.Context, index int, claim Claim) bool {
 	s.collect(root, dir, claim.Artifacts)
 	s.err = errors.Join(s.err, root.Close())
 	return ok && s.State == observed
+}
+
+// measurement is one command's result within a batch, which fixes the checkout,
+// environment and overlay. runs holds the receipt each task has credited to it.
+type measurement struct {
+	argv          []string
+	phase, stdout string
+	reason        string
+	state         v1.ProofRecord_Outcome
+	outputs       []*v1.ProofRecord_Output
+	runs          map[string]string
+}
+
+// serves reports whether claim asks for this measurement. Two receipts of one
+// task are independent samples, so each keeps a command of its own.
+func (m *measurement) serves(claim Claim) bool {
+	run, credited := m.runs[claim.Task]
+	return m.phase == claim.Phase && slices.Equal(m.argv, claim.Argv) && (!credited || run == claim.Run)
+}
+
+// Identical commands share one execution, including its failure. Each claim
+// still records its identity and matches its own witnesses. A claim with named
+// files never gets here, because its command writes to a private directory.
+func (s *step) measureClaim(ctx context.Context, claim Claim) bool {
+	at := slices.IndexFunc(s.measured, func(m *measurement) bool { return m.serves(claim) })
+	if at < 0 {
+		first := len(s.Outputs)
+		ok := s.invokeClaim(ctx, nil, claim.Argv)
+		s.measured = append(s.measured, &measurement{
+			argv:    claim.Argv,
+			phase:   claim.Phase,
+			stdout:  s.stdout,
+			reason:  s.Reason,
+			state:   s.State,
+			outputs: slices.Clone(s.Outputs[first:]),
+			runs:    map[string]string{claim.Task: claim.Run},
+		})
+		return ok
+	}
+	m := s.measured[at]
+	m.runs[claim.Task] = claim.Run
+	s.stdout = m.stdout
+	s.stop(m.state, m.reason)
+	s.Outputs = append(s.Outputs, m.outputs...)
+	if len(m.outputs) > 0 {
+		s.shared = m.outputs[0].Name
+	}
+	return m.state == observed
 }
 
 // Only accesses during this command count. Inventory and other claims

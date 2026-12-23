@@ -61,3 +61,56 @@ func TestEndReviewRerunEndsRunAndReplacesVerdictGapTurn(t *testing.T) {
 		State: NodeRunning, Started: integrateStartedAt(), Attempt: 1})
 	requireReview(t, s, review)
 }
+
+// TestEndReviewRerunKeepsTheReviewOfALaterRerun: the end of an earlier rerun of test_parsimony, delivered again after a
+// later rerun raised a finding whose closure is recorded, changes nothing. The later rerun's verdict, finding and closure
+// stay, and both runs keep the ends they were given.
+func TestEndReviewRerunKeepsTheReviewOfALaterRerun(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := openIntegrateStore(t)
+	reviewendStartFrozen(t, s)
+	const reviewer, finding = "test_parsimony", "test_parsimony-1"
+	if err := s.EndReview(ctx, integrateEpic, "review", 1, "review output",
+		[]ReviewVerdict{{Position: 1, Reviewer: reviewer, Step: "id-rev", Verdict: "gap"}}, nil,
+		integrateEndedAt()); err != nil {
+		t.Fatalf("EndReview: %v", err)
+	}
+	const earlierPath, laterPath = "conclude/R2.1/rerun", "conclude/R3.1/rerun"
+	end := func(path, step, verdict string, findings ...LedgerFinding) {
+		t.Helper()
+		if err := s.EndReviewRerun(ctx, integrateEpic,
+			NodeEnd{Path: path, Outcome: "passed", Output: reviewer + ": " + verdict},
+			ReviewVerdict{Position: 1, Reviewer: reviewer, Step: step, Verdict: verdict}, findings,
+			integrateEndedAt()); err != nil {
+			t.Fatalf("EndReviewRerun of %s: %v", path, err)
+		}
+	}
+	startIntegrateRuns(t, s, NodeRun{Path: earlierPath, ID: "id-earlier", Node: "rerun", Kind: "rerun", Attempt: 1})
+	end(earlierPath, "id-earlier-1", "holds")
+	startIntegrateRuns(t, s, NodeRun{Path: laterPath, ID: "id-later", Node: "rerun", Kind: "rerun", Attempt: 1})
+	end(laterPath, "id-later-1", "fails", LedgerFinding{
+		ID: finding, Position: 1, Reviewer: reviewer, Finding: "f-1", Claim: "the correction broke it",
+		Step: "id-later-2", Result: "confirmed",
+	})
+	startIntegrateRuns(t, s, NodeRun{Path: "close", ID: "id-close", Node: "close", Kind: "closure", Attempt: 1})
+	if err := s.EndClosure(ctx, integrateEpic, "close", 1, "failed", "still open",
+		ReviewRound{Round: 1, Outcome: "failed"},
+		[]Closure{{Finding: finding, Round: 1, Step: "id-close-1", Result: "open"}}, integrateEndedAt()); err != nil {
+		t.Fatalf("EndClosure: %v", err)
+	}
+	review, err := s.EpicReview(ctx, integrateEpic)
+	if err != nil {
+		t.Fatalf("EpicReview: %v", err)
+	}
+	if len(review.Ledger) != 1 || len(review.Ledger[0].Closures) != 1 || review.Verdicts[0].Step != "id-later-1" {
+		t.Fatalf("review before the late answer = %+v, want the later rerun's finding with one closure", review)
+	}
+	earlier, later := integrateRun(t, s, earlierPath), integrateRun(t, s, laterPath)
+
+	end(earlierPath, "id-earlier-1", "holds")
+
+	requireReview(t, s, review)
+	requireIntegrateRun(t, s, earlierPath, earlier)
+	requireIntegrateRun(t, s, laterPath, later)
+}

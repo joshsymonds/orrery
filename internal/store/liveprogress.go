@@ -27,7 +27,7 @@ func readProgressInputs(ctx context.Context, tx *sql.Tx, row *ChangeRow) error {
 		return fmt.Errorf("read progress decision: %w", err)
 	}
 	if ended != 0 {
-		row.Turns = []EpicTurn{{Seq: seq, State: "succeeded", Ended: time.Unix(ended, 0)}}
+		row.Turns = []EpicTurn{{Seq: seq, State: turnSucceeded, Ended: time.Unix(ended, 0)}}
 	}
 	questions, err := q.ListEpicQuestions(ctx, row.ID)
 	if err != nil {

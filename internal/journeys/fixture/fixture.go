@@ -64,10 +64,19 @@ func Start(ctx context.Context, rec journeys.Recorder) (*World, error) {
 	return start(ctx, rec, os.Getenv)
 }
 
-// Close stops the world's processes, latest first. It fails when any of them exited before Close, exited uncleanly or
+// Close keeps the local node available while the controller drains its steps.
+// It fails when any of the processes exited before Close, exited uncleanly or
 // had to be killed once ctx ended. A forced close records the first process it killed as a cleanup event, so the
 // failure names that process.
 func (w *World) Close(ctx context.Context) error {
+	// The supervisor closes in reverse order. A restart may have moved either process.
+	for i, p := range w.sup.procs {
+		if p.name == nodeName {
+			copy(w.sup.procs[1:i+1], w.sup.procs[:i])
+			w.sup.procs[0] = p
+			break
+		}
+	}
 	err := errors.Join(w.sup.close(ctx), w.fleet.close())
 	if w.stopTime != nil {
 		err = errors.Join(err, w.stopTime())
@@ -131,7 +140,7 @@ func startWith(
 		launches[0].env = append(launches[0].env, opts.controller.Env())
 	}
 	var driver *clock.Driver
-	if files != nil {
+	if files != nil || f != nil {
 		driver, err = clock.NewDriver(runDir, time.Now())
 		if err != nil {
 			return nil, fmt.Errorf("node clock: %w", err)
@@ -144,17 +153,40 @@ func startWith(
 	}
 	w := &World{URL: serviceURL, Repo: repo, sup: sup, fleet: f}
 	if driver != nil {
-		if advanceErr := w.firstHeartbeat(ctx, rec, driver); advanceErr != nil {
+		reported := func(ctx context.Context) error {
+			path, pathErr := store.Path(worldEnv)
+			if pathErr != nil {
+				return fmt.Errorf("controller store: %w", pathErr)
+			}
+			return hostReported(ctx, path, controllerName)
+		}
+		if advanceErr := w.firstHeartbeat(ctx, rec, driver, reported); advanceErr != nil {
 			return nil, errors.Join(advanceErr, w.Close(ctx))
 		}
 	}
 	return w, nil
 }
 
-func (w *World) firstHeartbeat(ctx context.Context, rec journeys.Recorder, driver *clock.Driver) error {
+// firstHeartbeat drives the node's first heartbeat and returns once reported confirms the health it sent. The broker
+// reads a host with no health as unread, so a gate that came before the report would wake the host Warden with nothing
+// wrong. The node arms its next heartbeat only once it has finished sending this one, however long a loaded machine
+// takes. It logs a failed send and carries on, so reported checks what the controller holds.
+func (w *World) firstHeartbeat(
+	ctx context.Context,
+	rec journeys.Recorder,
+	driver *clock.Driver,
+	reported func(context.Context) error,
+) error {
+	const nextHeartbeat = 2
 	var err error
 	if err = driver.AwaitWaitOf(ctx, fleetctl.HeartbeatInterval); err == nil {
 		err = driver.Advance(fleetctl.HeartbeatInterval)
+	}
+	if err == nil {
+		err = driver.AwaitWaitsOf(ctx, fleetctl.HeartbeatInterval, nextHeartbeat)
+	}
+	if err == nil {
+		err = reported(ctx)
 	}
 	if err != nil {
 		return fmt.Errorf("first heartbeat: %w", err)

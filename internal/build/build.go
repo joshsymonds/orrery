@@ -12,6 +12,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/fleet"
+	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -84,11 +85,14 @@ type View struct {
 	staged          bool
 	proofWaiting    bool
 	proofPark       string
+	identifyAfter   string
 	assessment      *enginehost.TaskAssessmentError
 	proofFailure    string
 	ordinaryCheck   *store.NodeCheck
 	ordinaryEarlier []store.NodeCheck
 	ordinaryReds    []store.NodeCheck
+	unchanged       *retainedFailure
+	returnedHead    string // Integrated submission retained for correction, if different from the comparison base.
 	baselines       []View // Independent initial red units, in proof order.
 
 	Epic         string
@@ -132,10 +136,11 @@ type ActionKind string
 // step is checked against, and ActRefs checks the step's ref moves. ActStartRun starts the evidence run of Phase, and
 // ActStartStep the step of Unit. ActRepro starts the reproduction check of a test item's green unit under ID at
 // Revision. ActFail ends the try a unit failed in, with its failure, and moves the build to the orchestrate unit that
-// decides the next try, or hands the task to the planner when its Park is set. ActTry starts the next try an
-// orchestrator's failed-try decision names, as Next. ActAccept, ActPause and ActPark end the task's build or hold it.
-// ActReview stores a review and ActFinding a finding's verification. ActGrant grants an implementer the files it asked
-// for. ActDecide carries out an orchestrator's rerun or grant on a request, and ActAsk its question to the owner.
+// decides the next try, or hands the task to the planner when its Park is set. ActTry starts the next try, as
+// Next: the one an orchestrator's decision names, or the engineer's correction of a new defect (correct).
+// ActAccept, ActPause and ActPark end the task's build or hold it. ActReview stores a review and ActFinding a finding's
+// verification. ActGrant grants an implementer the files it asked for. ActDecide carries out an orchestrator's rerun or
+// grant on a request, and ActAsk its question to the owner.
 // ActResume moves a waiting build's worktree onto Revision, the new base, before Next is stored. ActSettleVersion
 // applies the checking version a red run judged, with Settle, and moves the build to implement as Next. ActFault stores
 // Next, a free rerun of a unit an infrastructure failure kept from its work, with Fault as the task's fault. ActBackoff
@@ -196,6 +201,7 @@ const (
 // and StepHeld is whether that step is still held by its escalation, so the nudge is sent; it is false when an earlier
 // pass resumed the step and only the decision is left to store.
 type Action struct {
+	retained    *retainedFailure
 	Kind        ActionKind
 	Next        store.TaskBuild
 	Reason      string
@@ -266,12 +272,15 @@ func environmentRerun(view View, unit, earlier, failed string) Action {
 
 // Store is the store a Runner reads and moves tasks through.
 type Store interface {
+	Assignment(ctx context.Context, change string) (*enginev1.EngineerAssignment, error)
 	BuildEpics(ctx context.Context) ([]string, error)
 	Epic(ctx context.Context, id string) (store.ChangeRow, error)
 	Epics(ctx context.Context) ([]store.ChangeRow, error)
 	EvidenceRun(ctx context.Context, id string) (store.EvidenceRun, error)
 	NodeCheck(ctx context.Context, id string) (store.NodeCheck, error)
-	NodeChecks(ctx context.Context, epic string) ([]store.NodeCheck, error)
+	OrdinaryChecks(
+		ctx context.Context, epic string, task store.ChangeTask, phase, revision string,
+	) ([]store.NodeCheck, error)
 	BaseCost(ctx context.Context, epic string) ([]store.NodeCheck, error)
 	MeasuredDurations(ctx context.Context, project string) ([]store.MeasuredDuration, error)
 	SetTaskBuild(ctx context.Context, epic string, seq int64, from, to store.TaskBuild) error
@@ -295,6 +304,8 @@ type Store interface {
 		at time.Time,
 	) error
 	TriggerIDs(ctx context.Context, epic, prefix string) ([]string, error)
+	CorrectTry(ctx context.Context, epic string, seq int64, from, to store.TaskBuild, move store.RungMove,
+		version *store.TaskVersionInput, at time.Time) error
 	EndTry(
 		ctx context.Context, epic string, seq int64, from, to store.TaskBuild, move store.RungMove, park string,
 		decision *store.TaskDecision, at time.Time,

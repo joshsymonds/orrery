@@ -149,7 +149,7 @@ func measurementEvidence(name string, events []journeys.Event) bool {
 			}
 		}
 		switch e.Name {
-		case "baseline-reassessed",
+		case "measurement-baseline",
 			"measurement-commit",
 			"identify-direct",
 			"task-witness",
@@ -165,7 +165,7 @@ func measurementEvidence(name string, events []journeys.Event) bool {
 			seen = append(seen, e.Name)
 		}
 	}
-	want := []string{"baseline-reassessed", "measurement-commit", "identify-direct"}
+	want := []string{"measurement-baseline", "measurement-commit", "identify-direct"}
 	switch {
 	case name == "witness-pause":
 		want = append(want, "measurement-held", "measurement-paused", "measurement-stopped")
@@ -202,7 +202,13 @@ func measurementWork(name string, events []journeys.Event) bool {
 			got[key]++
 		}
 	}
-	if decisions != 2 || actions != 1 || !repairAttempts(events) {
+	// Only the split needs a second plan. The engine records the
+	// Orchestrator's ruling on the blocked engineer and then the split.
+	planned, acted := 1, 0
+	if name == "witness-split" {
+		planned, acted = 2, 2
+	}
+	if decisions != planned || actions != acted || !repairAttempts(events) {
 		return false
 	}
 	if name == "witness-split" {
@@ -212,33 +218,32 @@ func measurementWork(name string, events []journeys.Event) bool {
 		delete(got, "gate/package-gate")
 		return maps.Equal(got, map[string]int{
 			"start/director": 1, "prompt/director": 1, "director/orrery": 4, "director/tee": 1,
-			"start/planner": 2, "prompt/planner": 2,
-			"start/implementer": 3, "prompt/implementer": 3, "implementer/git": 11, "implementer/tee": 2,
+			"start/planner": 3, "prompt/planner": 3,
+			"start/implementer": 4, "prompt/implementer": 4, "implementer/git": 12, "implementer/tee": 2,
 			"gate/gate-observation": 1,
 		})
 	}
 	want := ordinaryCommands(events)
-	want["start/planner"], want["prompt/planner"] = 2, 2
 	want["implementer/git"], want["implementer/tee"] = 3, 1
 	want["gate/gate-observation"] = 1
 	if measurementChallenge(name) || name == "witness-pause" {
 		delete(want, "event/director/combined")
 		delete(want, "verifier/git")
 		want["director/orrery"] = 4
-		want["start/verifier"], want["prompt/verifier"] = 6, 6
+		want["start/verifier"], want["prompt/verifier"] = 5, 5
 		want["verifier/orrery"] = 22
-		want["reviewer/assessment"] = 4
-		want["gate/recipe-discovery"], want["gate/recipe-run"] = 19, 4
+		want["reviewer/assessment"] = 3
+		want["gate/recipe-discovery"], want["gate/recipe-run"] = 8, 4
 		if name == "witness-pause" {
-			want["gate/recipe-discovery"] = 18
+			want["gate/recipe-discovery"] = 7
 		} else {
 			want["prompt/director"] = 1
-			want["start/planner"], want["prompt/planner"] = 3, 3
+			want["start/planner"], want["prompt/planner"] = 2, 2
 		}
 	} else {
-		want["gate/recipe-discovery"], want["gate/recipe-run"], want["gate/package-gate"] = 46, 9, 1
-		want["reviewer/assessment"], want["reviewer/ordinary-review"] = 5, 1
-		want["start/verifier"], want["prompt/verifier"] = 9, 9
+		want["gate/recipe-discovery"], want["gate/recipe-run"], want["gate/package-gate"] = 22, 9, 1
+		want["reviewer/assessment"], want["reviewer/ordinary-review"] = 3, 1
+		want["start/verifier"], want["prompt/verifier"] = 7, 7
 		want["verifier/git"], want["verifier/orrery"] = 4, 46
 		want["director/orrery"] += 6
 	}

@@ -63,7 +63,7 @@ func ladderInfoDocList() []ladderInfoDoc {
 		{
 			path: "../../docs/contract.md",
 			phrases: []string{
-				"An ended try or a started try writes no trigger, since the orchestrator decides the next try",
+				"An ended try or a started try writes no trigger, since the build starts the next try itself",
 				"A `fail_task` that ends a task as a gap sets its status to `gap`",
 				"stores the change of approach of the task it names, on whatever try the task is on",
 			},

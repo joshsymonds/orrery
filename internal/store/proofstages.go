@@ -132,25 +132,7 @@ func (owner *stageOwner) accepts(consumer *proofConsumer) bool {
 		slices.Contains(owner.binding.Scope.Phases, consumer.Phase)
 }
 
-func stageRevision(r proof.AgreementRevision) *proofRevisionKey {
-	return &proofRevisionKey{Contract: r.Contract, Version: r.Version, Plan: r.Plan}
-}
-
-func (owner *stageOwner) scope() *proofScope {
-	spec := owner.spec
-	return &proofScope{
-		Original:         stageRevision(spec.Original),
-		Effective:        stageRevision(spec.Effective),
-		Authorized:       stageRevision(spec.Authorized),
-		Change:           spec.Change,
-		Repository:       spec.Repository,
-		Target:           spec.TargetRef,
-		Base:             spec.AgreementBase,
-		Candidate:        spec.Candidate,
-		Design:           spec.Design,
-		DeliverySnapshot: spec.Snapshot,
-	}
-}
+func (owner *stageOwner) scope() *proofScope { return owner.spec.Scope() }
 
 func decodeOwner(key proof.StageKey) (*stageOwner, error) {
 	owner := &stageOwner{key: key}
@@ -1567,6 +1549,26 @@ func currentStageRun(row sqlcgen.EpicTask, spec proof.ActivationSpec, run *Evide
 		!run.Ended.IsZero()
 }
 
+// PriorSolutionClaims reads only completed sibling slots of the active
+// candidate. Ordinary receipts here are private to the task. SolutionClaims
+// keeps them out of integration until the task itself is done.
+func (s *Store) PriorSolutionClaims(
+	ctx context.Context, change string, task ChangeTask, requirement string,
+) ([]proof.RecipeClaim, error) {
+	var claims []proof.RecipeClaim
+	if task.Build.ProofPos < 0 || task.Build.ProofPos > int64(len(task.AdditionalEvidence)) {
+		return nil, proof.ErrInvalid
+	}
+	for slot := range int(task.Build.ProofPos) {
+		rows, err := s.solutionClaims(ctx, change, task, slot, []string{requirement})
+		if err != nil {
+			return nil, err
+		}
+		claims = append(claims, rows...)
+	}
+	return claims, nil
+}
+
 // SolutionClaims reads required tests from the authorized candidate
 // expectations, independently of the receiving checkout or test report.
 // The returned claims grant no credit. Composition measures them again.
@@ -1579,6 +1581,20 @@ func (s *Store) SolutionClaims(
 	if slot < 0 || slot > len(task.AdditionalEvidence) {
 		return nil, proof.ErrInvalid
 	}
+	if task.OrdinaryCaptures() && task.Status != taskDone {
+		return nil, nil
+	}
+	links := slices.Concat(task.Requirements, task.Contributes)
+	slices.Sort(links)
+	if len(links) == 0 {
+		links = []string{""}
+	}
+	return s.solutionClaims(ctx, change, task, slot, slices.Compact(links))
+}
+
+func (s *Store) solutionClaims(
+	ctx context.Context, change string, task ChangeTask, slot int, links []string,
+) ([]proof.RecipeClaim, error) {
 	task.Build.Stage, task.Build.ProofPos = evidence.PhaseGreen, int64(slot)
 	item := task.RunItem(evidence.PhaseGreen)
 	if item.AfterRelease || item.Kind == evidence.KindClosure {
@@ -1592,13 +1608,8 @@ func (s *Store) SolutionClaims(
 	if err != nil {
 		return nil, fmt.Errorf("solution item: %w", err)
 	}
-	links := slices.Concat(task.Requirements, task.Contributes)
-	slices.Sort(links)
-	if len(links) == 0 {
-		links = []string{""}
-	}
 	claims := make([]proof.RecipeClaim, 0, len(links))
-	for _, link := range slices.Compact(links) {
+	for _, link := range links {
 		spec, readErr := s.solutionSpec(ctx, change, task, runID, link)
 		if readErr != nil {
 			return nil, readErr
@@ -1666,9 +1677,6 @@ func (s *Store) solutionReceipt(
 	ctx context.Context, change string, task ChangeTask, item evidence.Item,
 ) (string, *NodeCheck, error) {
 	if task.OrdinaryCaptures() {
-		if task.Status != taskDone {
-			return "", nil, nil
-		}
 		check, err := latestTaskCapture(ctx, s.read, change, task)
 		if err != nil {
 			return "", nil, err
@@ -1928,4 +1936,48 @@ func (g *proofGraph) fulfillmentOwner(ctx context.Context) error {
 		return proof.ErrStale
 	}
 	return nil
+}
+
+// ComparisonAttempts supplies the existing node retry identities to search
+// before commissioning a blind answer. Only the registered node's own
+// attempt comes last and may start work. The other nodes are read-only
+// history. A round, release recheck or restart does not increment attempt.
+func (s *Store) ComparisonAttempts(ctx context.Context, spec proof.ActivationSpec) (attempts []string, err error) {
+	rows, err := s.read.QueryContext(ctx, `SELECT path, attempt FROM epic_node_runs
+ WHERE epic=$1 AND kind IN ('integrate','take_main','release') AND attempt>0 ORDER BY source_ordinal`, spec.Change)
+	if err != nil {
+		return nil, fmt.Errorf("list comparison retries: %w", err)
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	registered := spec.Attempt == 0
+	const first = "original"
+	current := first
+	if spec.Attempt > 0 {
+		current = fmt.Sprintf("%s/%d", spec.Node, spec.Attempt)
+		attempts = append(attempts, first)
+	}
+	for rows.Next() {
+		var path string
+		var n int64
+		if err = rows.Scan(&path, &n); err != nil {
+			return nil, fmt.Errorf("read comparison retry: %w", err)
+		}
+		if path == spec.Node {
+			if n != spec.Attempt {
+				return nil, proof.ErrStale
+			}
+			registered = true
+			n--
+		}
+		for i := range n {
+			attempts = append(attempts, fmt.Sprintf("%s/%d", path, i+1))
+		}
+	}
+	if err = rows.Err(); err != nil {
+		return nil, fmt.Errorf("list comparison retries: %w", err)
+	}
+	if !registered {
+		return nil, proof.ErrStale
+	}
+	return append(attempts, current), nil
 }

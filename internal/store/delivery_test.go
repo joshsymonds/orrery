@@ -914,7 +914,7 @@ func createHistoricalChange(t *testing.T, s *Store, row ChangeRow) {
 	t.Helper()
 	reviewers := row.Reviewers
 	row.Reviewers = nil
-	if err := insertEpic(t.Context(), sqlcgen.New(sqliteMigrationFixture{s.db.DB}), row); err != nil {
+	if err := insertEpic(t.Context(), sqlcgen.New(sqliteMigrationFixture{s.db.DB}), row, nil); err != nil {
 		t.Fatal(err)
 	}
 	list := func(items []string) string {
@@ -957,5 +957,22 @@ func TestDeliveryMigrationKeepsHistoryWithoutInventingAssent(t *testing.T) {
 		got.Plan != nil ||
 		len(got.Decisions) != 0 {
 		t.Fatalf("history changed: %v", got)
+	}
+}
+
+func TestDeliveryClaimReadsOnlyThePinnedAgreement(t *testing.T) {
+	t.Parallel()
+	st := graphStore(t)
+	first := decideGraph(t, st, graphProposal())
+	// The contributor's execution text says only "Server half".
+	claim, err := st.DeliveryClaim(t.Context(), first.Contract, first.Version, "R7")
+	if err != nil || claim != "Joined result" {
+		t.Fatalf("combined claim = %q, %v", claim, err)
+	}
+	if _, err := st.DeliveryClaim(t.Context(), first.Contract, first.Version+1, "R7"); err == nil {
+		t.Fatal("missing version used the current claim")
+	}
+	if _, err := st.DeliveryClaim(t.Context(), first.Contract, first.Version, "R1"); err == nil {
+		t.Fatal("unknown requirement selected a claim")
 	}
 }

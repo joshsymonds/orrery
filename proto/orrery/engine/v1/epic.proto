@@ -188,6 +188,9 @@ message EpicContract {
   // Demonstrations and clarifications accepted with this agreement version.
   repeated DesignBlueprint blueprints = 23;
 
+  // A Change may commission one responsible Engineer directly in its accepted Plan.
+  EngineerAssignment assignment = 24;
+
   message ProofOverrides {
     uint32 version = 1;
     string declaration_sha256 = 2;
@@ -663,12 +666,12 @@ message EpicTurn {
   int64 ended = 9;
 }
 
-// EpicTask is one task a planner turn planned.
+// EpicTask is work assigned by the Director or planned in a planner turn.
 message EpicTask {
   // The task's id, T<seq>.
   string id = 1;
 
-  // The position of the turn that planned the task, counted from 1.
+  // The planner turn, counted from 1, or 0 for the Director's initial assignment.
   int64 turn = 2;
 
   // The task's title.
@@ -2077,4 +2080,18 @@ message ShippingEpicResponse {
   // The requested Change's phase and whether a hold blocks it.
   string phase = 12;
   bool blocked = 13;
+}
+
+// The Change's Requirements name every required observation, and its gates every mandatory check.
+message EngineerAssignment {
+  string writer = 1;
+  string writer_reason = 2;
+  repeated string files = 3;
+  repeated string test_changes = 4;
+  string gate = 5;
+  // Optional existing commit offered for inspection and integration against the pinned base.
+  string candidate = 6;
+  // Further proofs of the task, observed before and after the work beside every Requirement's item. They claim no
+  // Requirement and replace none. Each must be due before release and cannot be a closure.
+  repeated EvidenceItem additional_evidence = 7;
 }

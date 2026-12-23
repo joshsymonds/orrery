@@ -36,7 +36,7 @@ func witnessCommand(inject bool) journeys.Scenario {
 		if err != nil {
 			return "", err
 		}
-		if strings.Contains(t.Prompt, "Inner command exit ") {
+		if strings.Contains(t.Prompt, commandReport) {
 			if err := checkCommandSchema(t, raw); err != nil {
 				return "", err
 			}
@@ -85,7 +85,9 @@ func witnessCommand(inject bool) journeys.Scenario {
 				verdicts = append(verdicts, string(e.Data))
 			}
 		}
-		prompts := 9
+		// One baseline, two gate assessments, an identification, one
+		// assessment per Task side and the integrated release review.
+		prompts := 7
 		if inject {
 			prompts++
 		}
@@ -97,12 +99,12 @@ func witnessCommand(inject bool) journeys.Scenario {
 				Name: "command-work",
 				Pass: commandAttempts(events, inject) && commissionAttribution(events) &&
 					maps.Equal(counts, map[string]int{
-						"gate/recipe-discovery": 46, "gate/recipe-run": 9,
+						"gate/recipe-discovery": 24, "gate/recipe-run": 9,
 						"gate/package-gate": 1, "gate/gate-observation": 1,
 						"start/director": 1, "prompt/director": 2,
 						"start/planner": 1, "prompt/planner": 1,
 						"start/implementer": 1, "prompt/implementer": 1,
-						"start/verifier": 9, "prompt/verifier": prompts,
+						"start/verifier": 7, "prompt/verifier": prompts,
 					}),
 			},
 		)

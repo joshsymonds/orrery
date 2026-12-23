@@ -24,7 +24,8 @@ var ImplementerSchema string
 var previousImplementerSchema string
 
 func implementerStep(row store.StepRow) bool {
-	return row.Schema == ImplementerSchema || row.Schema == previousImplementerSchema
+	return (row.Caller == "" || row.Role == roleImplementer) &&
+		(row.Schema == ImplementerSchema || row.Schema == previousImplementerSchema)
 }
 
 // redLogTailBytes is how many bytes of each of a red run's logs the brief carries: the end of the log, where the
@@ -93,6 +94,50 @@ type PreviousAttempt struct {
 	Step, Outcome, Answer string
 }
 
+// A correction starts on the rejected candidate, while checks and receipts
+// still compare the whole change with the original agreement base.
+func workHead(epic store.ChangeRow, task store.ChangeTask) string {
+	if task.DirectAssignment() && task.Build.After == "" && epic.StoredBase != "" &&
+		(epic.Phase == "correcting" || task.Generation > 0) {
+		return epic.StoredBase
+	}
+	return task.Build.Base
+}
+
+func assignmentLines(epic store.ChangeRow, task store.ChangeTask, failure string) []string {
+	if !task.DirectAssignment() {
+		return []string{fmt.Sprintf("You implement task T%d of epic %s (%s) in this worktree, whose task base is %s.",
+			task.Seq, epic.ID, epic.Title, task.Build.Base), "Task: " + task.Title}
+	}
+	lines := []string{
+		fmt.Sprintf(
+			"You are the responsible Engineer for Change %s (%s) in this worktree, whose task base is %s.",
+			epic.ID,
+			epic.Title,
+			task.Build.Base,
+		),
+		`Owner (2026-12-22): "this didn't exist. Now it does. And this is how we know."`,
+		"Investigate the agreed outcome. Choose tests and capture a real failure before editing the implementation. " +
+			"Keep passing controls and reconstructed comparisons distinct. Establish shared interfaces, then use step_start " +
+			"for independent contributions on eligible members. Inspect each returned diff and checks. You own assembly, " +
+			"demonstration and correction of the whole candidate.",
+	}
+	if head := workHead(epic, task); head != task.Build.Base {
+		checkout := "the retained submission "
+		if task.Generation > 0 {
+			checkout = "the Change's integrated tip (check which contributions landed) "
+		}
+		lines = append(
+			lines,
+			"Continue from "+checkout+head+". Address the reason for reopening this work with a corrective commit. If you dispute the finding, commit the evidence for reassessment or raise the issue with needs_context. Returning the same commit will pause for judgment. If the refused candidate includes upstream changes, inspect that merge too. Keep upstream edits out of this submission.",
+		)
+	}
+	if finding := task.SubmissionFinding(); finding != "" && !strings.Contains(failure, finding) {
+		lines = append(lines, "Earlier independent review (check which findings still apply): "+finding)
+	}
+	return lines
+}
+
 // Brief renders the prompt of an implementer step for task T<seq> of epic, as BriefAfter does for a step with no
 // previous attempt: a first attempt, or one whose task has no earlier implementer step.
 func Brief(
@@ -138,16 +183,7 @@ func BriefAfter(
 	}
 	rules = append(rules, "dead code, an unhandled error, a skip, or a suppressed check")
 	lines := slices.Concat(
-		[]string{
-			fmt.Sprintf(
-				"You implement task T%d of epic %s (%s) in this worktree, whose task base is %s.",
-				task.Seq,
-				epic.ID,
-				epic.Title,
-				task.Build.Base,
-			),
-			"Task: " + task.Title,
-		},
+		assignmentLines(epic, task, failure),
 		[]string{
 			"Standing rules a commit is rejected for:",
 		},
@@ -233,7 +269,8 @@ func worktreeLines(base, verification string) []string {
 		writerHistoryHint,
 		siblingHint,
 		"Finish every command before returning. Use command_wait for outstanding IDs. Start no background shell or monitor. " +
-			"Ending your turn is your return.",
+			"If step_start is available, delegate independent edits in separate linked worktrees with ownedPaths. " +
+			"End a turn without done to await step_end. Inspect and merge accepted commits before returning done.",
 	}
 }
 
@@ -349,7 +386,7 @@ func previousAttemptLines(previous PreviousAttempt) []string {
 func failureStep(task store.ChangeTask, failure string) string {
 	try := store.RungOf(task.Build)
 	for _, stored := range task.Rungs {
-		if stored.Rung == try && stored.Cause == failure {
+		if stored.Rung == try && stored.Cause == failure && stored.MovedBy != store.MovedBySendBack {
 			return stored.Step
 		}
 	}

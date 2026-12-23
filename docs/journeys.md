@@ -8,6 +8,8 @@ Use the [development shell](../CONTRIBUTING.md#dev-shell) on Linux. Prepare depe
 
 | Command inside the shell | Coverage |
 | --- | --- |
+| `just journeys blueprint-engineer` | Commission against a terminal Blueprint with only test grants, discover the implementation files and submit for review |
+| `just journeys blueprint-return` | Catch a visible defect missed by passing tests, return the refused head and baseline to a fresh Engineer, settle the prior finding and publish only the correction |
 | `just journeys blueprint-delivery` | Follow an accepted CLI example and open color choice through real capture, independent review, private publication and combined judgment |
 | `just journeys blueprint-image` | Compare a committed PNG with an independently rendered capture during release review and combined judgment |
 | `just journeys blueprint-observation` | Request the owner's own observation, check the published program and require an authenticated answer in the Director's next turn |
@@ -21,18 +23,25 @@ Use the [development shell](../CONTRIBUTING.md#dev-shell) on Linux. Prepare depe
 | `just journeys commission-grouped` | Two concurrent Changes, one combined commit and publication, independent receipts and combined fulfillment |
 | `just journeys conversation-happy` | One send, delivery, receipt and acknowledgment |
 | `just journeys delivery-proposal` | A new agreement, real Git work, checks, private publication and combined fulfillment |
-| `just journeys ordinary-delivery` | [Four-process delivery](research/2026-12-19/one-controller.md) with the integrated review and Director assessments |
+| `just journeys delivery-mixed` | One direct assignment with a regression, a passing control and a measurement. Checks exact model starts, discovery calls and test executions through fulfillment. |
+| `just journeys delivery-comparison` | The same three observations under integrated assessment. Require one blind identification, one independent review, the mandatory package gate, private publication and combined fulfillment. |
+| `just journeys delivery-comparison-multiple` | Follow two accepted Requirements and a supporting control from one submission through independent review and separate Director judgments |
+| `just journeys delivery-comparison-pinned` | Opt the original mixed project into integrated comparisons. Keep both task gate reports, test and measurement claims on the assembled and delivered revisions, and the package gate. |
+| `just journeys delivery-comparison-corrected` | Reject a fabricated quotation. A new reviewer must resolve that specific finding against the same receipts before private publication and fulfillment. |
+| `just journeys delivery-comparison-corrected-moved` | Move the target after refusal. Require a checked merge and independent acceptance of that merge, with the original finding retained. |
+| `just journeys ordinary-delivery` | The smoke delivery under its private report name. One Director, Engineer and independent reviewer, with no separate Planner start |
+| `just journeys delivery-existing` | Start with a real side commit. Require the before comparison, owned files, mandatory gate and independent review. Check that the published commit includes the offer with the same tree. Only the Director and reviewer start |
 | `just journeys ordinary-parsimony` | Exercise the project's test parsimony reviewer and compare the stored baseline, task and two integration reports |
 | `just journeys ordinary-refusal` | Green package with the promised CLI example missing |
 | `just journeys ordinary-skip` | Discretionary check omitted on a false premise |
 | `just journeys ordinary-controls` | One planning turn predicts a missing test and a passing control. Count one physical run of each and require both receipts at the first writer, before any edit or publication. |
-| `just journeys ordinary-satisfied` | Baseline already passes, so the planner receives the receipt before a writer starts |
+| `just journeys ordinary-satisfied` | Baseline already passes. The engineer receives that receipt and returns blocked before editing, and the Orchestrator and planner each receive the same receipt. Require one physical test run, no green credit and no publication |
 | `just journeys witness-direct` | Quote consecutive lines from the passing serial and parallel captures. Require one writer, one integrated task, independent review, private publication and fulfillment |
 | `just journeys witness-token` | Same delivery with just the measured token quoted, to isolate the effect of quote length |
 | `just journeys witness-forged` | Change a test name in a real quote while preserving the measured count. Require a blocked handoff before candidate assessment |
 | `just journeys witness-ambiguous` | Print two conflicting counts and quote only the real one. Require the same hold without another capture or writer |
 | `just journeys witness-pause` | Pause while a verifier holds a real command report. Observe the same step stopped, with no credit or publication |
-| `just journeys witness-split` | Split a prerequisite while a dependent waits. At its first writer check both integrated commits and both functions in the dependent's actual Git base. Require one physical check per child and one per distinct successful integration batch reported by the owner API |
+| `just journeys witness-split` | An engineer returns blocked because its planned capture exits 0 with both functions missing. Split that prerequisite into parts whose captures fail first, while a dependent waits. At its first writer check both integrated commits and both functions in the dependent's actual Git base. Require one physical check per child and one per distinct successful integration batch reported by the owner API |
 | `just journeys delivery-detour` | Split a weak accounting proof. Integrate the shared renderer, overlap both reports while the repair is held, and require accounting before the final consumer. |
 | `just journeys delivery-detour-required` | The weekly report now deduplicates entries and the greeting uses its helper. Only daily may advance during the repair. Check the revised edge in the actual writer checkout. |
 | `just journeys delivery-detour-restart` | Kill and restart the controller after both children have red receipts. Require those exact receipts at integrated review. |
@@ -40,7 +49,7 @@ Use the [development shell](../CONTRIBUTING.md#dev-shell) on Linux. Prepare depe
 | `just journeys delivery-detour-extract` | Request Director review, read live progress, add an independent contributor under the same agreement and observe both real handoffs before publication. |
 | `just journeys witness-command` | Describe go test `-count=1` in the generated assertion. Check the verifier schema for a failed inner test with a successful collector, then require a passing candidate and one publication |
 | `just journeys witness-correction` | Inject the mistaken double success and require the same verifier to correct execution from the same report before publication |
-| `just journeys witness-retry` | Hold an ambiguous task assertion through pause and restart, require the planner to request a fresh identification, then publish and fulfill once |
+| `just journeys witness-retry` | Hold an ambiguous task assertion through pause and restart, require fresh identification on the original capture, count physical test launches, then publish and fulfill once |
 | `just journeys witness-gate-doubt` | Give a required task gate a successful review with an explicit unresolved concern. The same writer must receive the concern, with no green credit, release review or publication and exactly three verifier starts |
 | `just journeys witness-omitted` | A writer's TestMain never runs the tests, so every capture exits 0 without TestGreeting. Require no credit or publication, the diagnosis to a planner or writer, and the same verdict after restart with no new verifier work |
 | `just journeys ordinary-restart` | Interrupt the reviewer and recover the same two observations in one replacement review |
@@ -48,6 +57,19 @@ Use the [development shell](../CONTRIBUTING.md#dev-shell) on Linux. Prepare depe
 | `just journeys ordinary-move-again` | Advance private main during the review of a merge, review the next merge and verify both neighbors survive |
 | `just journeys ordinary-move-failure` | Advance private main with a conflicting test and require a stop before publication with the neighboring commit intact |
 | `scripts/test-journeys prove private-delivery` | Run the controller tests and compare ordinary delivery, parsimony, all three moving-target cases and review recovery in a single build |
+| `scripts/test-journeys prove delivery-base` | Hold a writer across sibling integration or a real push to private main. Compare clean and conflicting edits, kill the controller after Git advances, check the recovered attempt and publish the reviewed combination. Include late target movement, a failed merge gate and an early restart as controls. |
+| `just journeys delivery-paired-delegated` | Commission one Engineer. Prove a clean test-only commit failed under a Warden grant before two overlapping contributions on separate joined workers. Verify ownership, common base, both commits in the published candidate and combined behavior. Require one independent review and zero intermediate judges or planning starts. |
+| `scripts/test-journeys case delivery-paired` | Give one Engineer two mutually necessary repairs. Check each repair alone and both together in the release clone. See the [comparison](research/2026-12-21/delivery-moving-base.md). |
+| `scripts/test-journeys prove delivery-paired` | Compare one writer with two separately tested contributions. Reject a premature gate. Break the combination, recover just one contribution and check the [work counts](research/2026-12-21/delivery-paired.md). |
+| `scripts/test-journeys prove delivery-interruption` | Break fleet communication before launch and after a write. Require one write, an honored hold and an unaffected neighbor. Exercise lost launch replies separately. |
+| `scripts/test-journeys prove delivery-publication` | Reject a bad combination, move the target, pause a reviewer and interrupt private pushes. Check [release authority, Git effects and work](research/2026-12-22/delivery-interruption.md). |
+| `scripts/test-journeys prove delivery-fulfillment` | Distinguish a stopped deployment, a successful queue entry, a lost measurement and a shipped defect. Check [current citations, historical judgments and recovery costs](research/2026-12-22/delivery-fulfillment.md). |
+| `scripts/test-journeys prove delivery-correction-regression` | Move a defect from stdout to stderr, interrupt the release reviewer, reject late approval and require [both findings and one publication](research/2026-12-21/delivery-correction.md). |
+| `scripts/test-journeys prove delivery-evidence` | Compare regression, preservation and measurement in one contribution under both task-stage and integrated policies. Check false credit, reinterpretation of a receipt and an explicit request for a new sample. |
+| `scripts/test-journeys prove delivery-rebuild` | Compare integrated behavior, private proof and review, recovery and unchanged retries. See the [original failures](research/2026-12-21/delivery-rebuild.md) and [recovery controls](research/2026-12-21/delivery-recovery.md). |
+| `just journeys delivery-policy` | Require task proof, mandatory gate, five independent reviewers, integrated review and combined fulfillment on one edit |
+| `just journeys delivery-policy-retry` | Revisit witness identification with no additional physical checks under that same policy |
+| `scripts/test-journeys prove stalls` | Compare a partial and an all-consumers stall. Distinguish unchanged handoffs from a requested new sample using [the recovery controls](research/2026-12-21/delivery-recovery.md) |
 | `just journeys delivery-roster` | Exercise the project’s default independent reviewers and verify both task and candidate gate grants |
 | `just journeys delivery-proof-restart` | Interrupt integrated review, recover the retained observations and complete fulfillment |
 | `just happy` or `just sad` | Successful paths or failure and recovery cases |
@@ -58,9 +80,11 @@ The other proof names are `runtime`, `conversation`, `timing`, `delivery`, `proo
 
 ### Delivery while a repair is in progress
 
-`scripts/test-journeys prove detours` runs the five cases and their focused checks. The first four deliver through private publication and combined judgment. A barrier holds accounting open. Order is proved by actual process starts, task status and Git ancestry. The separate extraction case ends at dispatch so it can check authorization before either Change ships.
+`scripts/test-journeys prove detours` runs seven cases and their focused checks. Six deliver through private publication and combined judgment. A barrier holds accounting open. Order is proved by actual process starts, task status and Git ancestry. The separate extraction case ends at dispatch so it can check authorization before either Change ships.
 
-The four delivery cases each expect one Director process with two prompts, two Planner starts, five writers and one integrated verifier. They check one initial weak baseline, ten child and consumer captures, ten package gates, five integration reproductions, twenty discoveries, four recipe runs and a fresh checkout check. An extra retry, owner intervention, Warden ruling or model start fails the case. The checks count observed commands independently of elapsed time and byte counts. The [five historical decisions](research/2026-12-21/detour/README.md) exercise model judgment separately.
+The ordinary, restart, long and two real dependency cases each expect one Director process with two prompts, two Planner starts, five writers and one integrated verifier. They check one initial weak baseline, ten child and consumer captures, ten package gates, five integration reproductions, twenty discoveries, four recipe runs and a fresh checkout check. The three-repair case adds two failed package gates, two triage starts and two more turns of the same accounting writer. It requires unchanged daily work. An unexpected retry, owner intervention, Warden ruling or model start fails the case.
+
+An outside observer checks each integrated revision in a fresh checkout, builds the CLI offline and runs both agreed examples. The reports count those builds and program executions separately from project gates. Passing a maintenance check earns no credit for a missing example. The checks count observed commands independently of elapsed time and byte counts. The [five historical decisions](research/2026-12-21/detour/README.md) exercise model judgment separately.
 
 ## Inspect a failure
 

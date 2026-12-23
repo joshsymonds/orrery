@@ -46,8 +46,13 @@ func (f *fleet) close() error {
 // StartFleet adds two isolated node identities and the local substitute for
 // the external tailnet daemon. Both nodes must still authenticate and report.
 func StartFleet(ctx context.Context, rec journeys.Recorder) (*World, error) {
+	return StartFleetProject(ctx, rec, nil)
+}
+
+// StartFleetProject joins both members to the controller running the supplied private project.
+func StartFleetProject(ctx context.Context, rec journeys.Recorder, files map[string]string) (*World, error) {
 	f := &fleet{links: map[string]*tailnet.Link{}}
-	w, err := startWith(ctx, rec, os.Getenv, options{fleet: f})
+	w, err := startWith(ctx, rec, os.Getenv, options{fleet: f, files: files})
 	if err != nil {
 		return nil, errors.Join(err, f.close())
 	}

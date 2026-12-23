@@ -339,14 +339,14 @@ func refuseOwnerStop(ctx context.Context, queries *sqlcgen.Queries, action Plann
 	return RefusalError(fmt.Sprintf("epic %s: its owner stopped the release; only the owner retries it", action.Epic))
 }
 
-// sendBack sends the task action names back to implement in the caller's write, as CarryOutAction describes. The task may
+// sendBack reopens the task action names in the caller's write, as CarryOutAction describes. The task may
 // be open, done or ended as a gap, from any rung. A split task is a RefusalError. It is refused while an integrate run
 // that claims it or composes it has
 // not ended, running or parked, and on an epic in an ended phase other than stopped with a parked release run, and writes
 // nothing then. An epic in phase stopped with a parked release run is not refused as ended: its release is replanned in the
 // same write, as retryStoppedRelease does (replanStoppedRelease). Otherwise the task is reopened: its status is open
-// and its build is a fresh build on implement at attempt 1, built on the stored base, with the action's reason as its
-// failure (sentBackBuild). Its batch claim is cleared, so the next batch claims it once it is done again. The epic's
+// at attempt 1 with the action's reason. Planned work resumes at implement on the stored base. A commission
+// recaptures its comparison on the Change base (reopenTask). Its batch claim is cleared for the next batch. The epic's
 // candidate is cleared too, unless the task's claiming batch passed with the task in it: then the stored base holds the
 // task's commit, and the candidate holds no commit of the task that the base lacks. Otherwise the candidate may hold the
 // task's commit, and a batch composes the work that remains from the stored base. The task moves to its next reopen
@@ -383,7 +383,7 @@ func sendBack(ctx context.Context, queries *sqlcgen.Queries, action PlannerActio
 			"task %d of epic %s is in integrate run %s, which has not ended", action.Task, action.Epic, path))
 	}
 	inBase := claimedPassed(runs, task)
-	err = reopenTask(ctx, queries, action.Epic, task, head.StoredBase, action.Reason, actionDecisionID(action), at)
+	err = reopenTask(ctx, queries, head, task, head.StoredBase, action.Reason, actionDecisionID(action), at)
 	if err != nil {
 		return nil, err
 	}
@@ -422,34 +422,53 @@ const reopenedHow = "it was reopened at implement on rung 1"
 
 // reopenTask reopens the done task a send_back or a batch that left it out names, in the caller's write. Its status is
 // open and its build is a fresh build on implement at attempt 1, built on base, with reason as its failure
-// (sentBackBuild). Its batch claim is cleared, its ladder restarts at rung 1 moved by send_back (restartLadder), and a
+// (sentBackBuild). A commission captures the comparison at the Change's current base.
+// Its batch claim is cleared, its ladder restarts at rung 1 moved by send_back (restartLadder), and a
 // version of source send_back records the reopen as decision and reason (insertSendBackVersion). An orchestrator's
-// question the old build held, still open, is overtaken as `T<seq> moved on without its answer: it was reopened at
-// implement on rung 1`, since the fresh build waits on no answer (overtakeAsk). The epic's candidate is left to the
-// caller.
+// question the old build held is overtaken with the new starting stage (overtakeAsk). The caller handles the
+// epic's candidate.
 func reopenTask(
 	ctx context.Context,
 	queries *sqlcgen.Queries,
-	epic string,
+	head sqlcgen.Epic,
 	task sqlcgen.EpicTask,
 	base, reason, decision string,
 	at time.Time,
 ) error {
+	epic := head.ID
 	from := buildOf(task)
 	cause := CapTurnText(reason)
 	if err := setTaskStatus(ctx, queries, epic, task.Seq, taskOpen); err != nil {
 		return err
 	}
-	if err := moveTask(ctx, queries, epic, task.Seq, from, sentBackBuild(from, base, cause)); err != nil {
+	next := sentBackBuild(from, base, cause)
+	opening := RungMove{MovedBy: MovedBySendBack, Cause: cause}
+	how := reopenedHow
+	work := ChangeTask{Seq: task.Seq, Turn: task.Turn}
+	if work.DirectAssignment() {
+		rows, readErr := queries.ListEpicTaskRungs(ctx, epic)
+		if readErr != nil {
+			return fmt.Errorf("read submission of %s: %w", epic, readErr)
+		}
+		work.Rungs = taskRungsOf(rows)[task.Seq]
+		opening.Step, opening.Assertion = work.submissionReview()
+		if head.Base != "" {
+			// A fresh generation must earn its own receipts, still against
+			// the Change's base. Only an explicit take_main advances it.
+			next.Base, next.Stage = head.Base, evidence.PhaseRed
+			how = "it was reopened for baseline capture on rung 1"
+		}
+	}
+	if err := moveTask(ctx, queries, epic, task.Seq, from, next); err != nil {
 		return err
 	}
-	if err := overtakeAsk(ctx, queries, epic, task.Seq, from, reopenedHow, at); err != nil {
+	if err := overtakeAsk(ctx, queries, epic, task.Seq, from, how, at); err != nil {
 		return err
 	}
 	if err := queries.ClearEpicTaskBatch(ctx, sqlcgen.ClearEpicTaskBatchParams{Epic: epic, Seq: task.Seq}); err != nil {
 		return fmt.Errorf("clear batch of task %d of epic %s: %w", task.Seq, epic, err)
 	}
-	if err := restartLadder(ctx, queries, epic, task.Seq, cause, at); err != nil {
+	if err := restartLadder(ctx, queries, epic, task.Seq, opening, at); err != nil {
 		return err
 	}
 	return insertSendBackVersion(ctx, queries, epic, task.Seq, decision, reason, at)
@@ -528,7 +547,8 @@ func runPlanningControl(
 ) ([]string, error) {
 	switch action.Kind {
 	case ActionReviseDependencies:
-		return nil, writeDependencies(ctx, queries, action.Epic, action.Task, action.DependsOn)
+		group := action.before[action.Task].IntegrationGroup
+		return nil, writeDependencies(ctx, queries, action.Epic, action.Task, group, action.DependsOn)
 	case ActionSplit:
 		return splitTask(ctx, queries, action, at)
 	case ActionHandOver:

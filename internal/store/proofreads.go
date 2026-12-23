@@ -53,6 +53,7 @@ type proofView struct {
 	// or the second read after Git.
 	historyByID map[string]*proof.Record
 	authorized  map[string]bool
+	assigned    map[string]assignedProofs
 	results     map[projectKey][]*contextEntry
 }
 
@@ -428,10 +429,10 @@ const proofRecordRoot = ` FROM proof_records r JOIN proof_writes w ON w.seq=r.wr
 
 // The second branch projects the original run and its filing-time delivery link.
 const proofIndexSQL = `SELECT * FROM (
- SELECT r.id,w.seq,'' AS run,r.requirement AS req,'','','','','',''` + proofRecordRoot + `
+ SELECT r.id,w.seq,'' AS run,r.requirement AS req,'','','','','','',''` + proofRecordRoot + `
  UNION ALL
  SELECT 'legacy:'||upper(encode(convert_to(e.id,'UTF8'),'hex'))||':'||upper(encode(convert_to(COALESCE(d.requirement,''),'UTF8'),'hex')),0,e.id,COALESCE(d.requirement,''),
- e.epic,p.repository,e.item,e.phase,e.revision,COALESCE(d.target,'')
+ e.epic,p.repository,e.item,e.phase,e.revision,COALESCE(d.target,''),e.spec
  FROM evidence_runs e JOIN epics p ON p.id=e.epic
  LEFT JOIN delivery_proofs d ON d.run=e.id AND d.change_id=e.epic
  WHERE e.source_ordinal<=$6 AND ($5='' OR e.epic=$5) AND
@@ -442,6 +443,7 @@ type proofEntry struct {
 	id, run, requirement                               string
 	seq                                                int64
 	change, repository, item, phase, candidate, target string
+	spec                                               string
 }
 
 func (v *proofView) entries(ctx context.Context, limit int64) (entries []proofEntry, err error) {
@@ -471,7 +473,8 @@ func (v *proofView) entries(ctx context.Context, limit int64) (entries []proofEn
 	for rows.Next() {
 		var entry proofEntry
 		if err = rows.Scan(&entry.id, &entry.seq, &entry.run, &entry.requirement,
-			&entry.change, &entry.repository, &entry.item, &entry.phase, &entry.candidate, &entry.target); err != nil {
+			&entry.change, &entry.repository, &entry.item, &entry.phase, &entry.candidate, &entry.target,
+			&entry.spec); err != nil {
 			return nil, fmt.Errorf("proof entry: %w", err)
 		}
 		entries = append(entries, entry)
@@ -576,6 +579,16 @@ func (v *proofView) priorRun(ctx context.Context, entry proofEntry) (*proof.Reco
 	if checkProofAccessErr := v.authorizeRecord(ctx, scope); checkProofAccessErr != nil {
 		return nil, checkProofAccessErr
 	}
+	title := fmt.Sprintf("%s %s %s %s", entry.run, entry.item, entry.phase, entry.requirement)
+	if entry.requirement != "" && entry.item == "T1" {
+		note, err := v.runNote(ctx, entry)
+		if err != nil {
+			return nil, err
+		}
+		if note != "" {
+			title += " (" + note + ")"
+		}
+	}
 	return &proof.Record{
 		Id:            entry.id,
 		Scope:         scope,
@@ -585,10 +598,29 @@ func (v *proofView) priorRun(ctx context.Context, entry proofEntry) (*proof.Reco
 		Payload: &v1.ProofRecord_Summary_{
 			Summary: &v1.ProofRecord_Summary{
 				Kind:  "legacy_run",
-				Title: fmt.Sprintf("%s %s %s %s", entry.run, entry.item, entry.phase, entry.requirement),
+				Title: title,
 			},
 		},
 	}, nil
+}
+
+// runNote says when a run the assignment links to this Requirement was accepted for another one or as support. Each
+// Change's proofs are read once for the page.
+func (v *proofView) runNote(ctx context.Context, entry proofEntry) (string, error) {
+	assigned, read := v.assigned[entry.change]
+	if !read {
+		found, err := readAssignedProofs(ctx, v.tx, entry.change)
+		if err != nil {
+			return "", err
+		}
+		if v.assigned == nil {
+			v.assigned = make(map[string]assignedProofs)
+		}
+		assigned = found[entry.change]
+		v.assigned[entry.change] = assigned
+	}
+	note, _, err := assigned.note(entry.spec, entry.requirement)
+	return note, err
 }
 
 // The principal and transaction are fixed. Reuse only an identical scope's

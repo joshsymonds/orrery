@@ -47,16 +47,18 @@ func commissionBudget(name string, events []journeys.Event) map[string]int {
 		// The baseline and both task-gate obligations reserve directly
 		// from their inventories, saving one discovery each. All eleven
 		// recipes still run, including the witness and candidate.
-		b["gate/recipe-discovery"], b["gate/recipe-run"] = 68, 11
+		b["gate/recipe-discovery"], b["gate/recipe-run"] = 40, 11
 		b["gate/package-gate"], b["gate/changed-package-gate"] = 2, 1
 		b["implementer/git"] = 5
 		b["verifier/git"], b["verifier/orrery"] = 24, 56
-		b["reviewer/assessment"], b["reviewer/claim"] = 7, 3
-		b["start/verifier"], b["prompt/verifier"] = 11, 11
+		// The witness and the candidate each take one claim call, which also
+		// rules on coverage.
+		b["reviewer/assessment"], b["reviewer/claim"] = 5, 3
+		b["start/verifier"], b["prompt/verifier"] = 9, 9
 		b["start/"+parsimonyRole], b["prompt/"+parsimonyRole] = 1, 1
 		b[parsimonyRole+"/git"], b["reviewer/specialist-step"] = 5, 1
 	} else {
-		b["gate/recipe-discovery"], b["gate/recipe-run"], b["gate/package-gate"] = 20, 4, 1
+		b["gate/recipe-discovery"], b["gate/recipe-run"], b["gate/package-gate"] = 12, 4, 1
 		b["implementer/git"], b["implementer/psql"] = 3, 5
 		b["verifier/git"], b["verifier/psql"] = 4, 1
 	}

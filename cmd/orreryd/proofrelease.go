@@ -24,7 +24,6 @@ type releaseFacts interface {
 	Delivery(ctx context.Context, req *v1.DeliveryGetRequest) (*v1.DeliveryRecord, error)
 	ReleaseAuthority(ctx context.Context, id, path string, launch bool) (store.ReleaseAuthority, error)
 	EpicFlow(ctx context.Context, id string) (store.EpicFlow, error)
-	OrdinaryEvidence(ctx context.Context, change string) (string, error)
 }
 
 // releaseReview is the controller's integrated release review. It reads the live agreement, release
@@ -63,10 +62,52 @@ func (r *releaseReview) JudgeRelease(
 	if err != nil {
 		return nil, err
 	}
-	m.Start.Role = "release-reviewer"
-	m.Start.Purpose = "Review the integrated release candidate and judge every release claim."
+	m.Start = reviewerStart(m.Start, spec)
+	if auth.Fresh || auth.Independent || auth.FreshnessID != "" {
+		// The stage asks for a sample of its own, so no stored review can answer it.
+		m.Reviewer = ""
+	}
 	defer r.stages.driver.Runs.LogProofTime(spec.Change, "release review", key.Key(), time.Now())
 	return r.judge(ctx, spec, brief, claims, m.ReviewRelease)
+}
+
+const releaseReviewerRole = "release-reviewer"
+const proofStepDone = "done"
+
+// reviewerStart labels the review with its release node, as every other step of a release is, so the flow a later
+// review reads holds what this one found.
+func reviewerStart(start enginehost.StepStart, spec proof.ActivationSpec) enginehost.StepStart {
+	start.Role, start.Task = releaseReviewerRole, spec.Node
+	start.Purpose = "Review the integrated release candidate and judge every release claim."
+	return start
+}
+
+// priorReviews returns the unresolved findings of the Change's completed release reviews, in the order they started.
+// The next reviewer judges whether each still stands on its candidate.
+func priorReviews(flow store.EpicFlow) []enginehost.ReleasePriorReview {
+	var prior []enginehost.ReleasePriorReview
+	for _, step := range flow.Steps {
+		if step.Role != releaseReviewerRole || !step.ReadOnly || step.End != proofStepDone {
+			continue
+		}
+		if review, open := enginehost.PriorReleaseReview(step, flow.Checks...); open {
+			review.Pending = pendingReview(flow, step)
+			if review.Pending || len(review.Findings) > 0 {
+				prior = append(prior, review)
+			}
+		}
+	}
+	return prior
+}
+
+// pendingReview reports whether step is the Change's newest release review and no recorded return cites it. A later
+// review of any kind, or one started in the same instant, supersedes it.
+func pendingReview(flow store.EpicFlow, step store.StepRow) bool {
+	return !slices.ContainsFunc(flow.Steps, func(other store.StepRow) bool {
+		return other.ID != step.ID && other.Role == releaseReviewerRole && !other.Started.Before(step.Started)
+	}) && !slices.ContainsFunc(flow.Releases, func(run store.ReleaseRun) bool {
+		return run.Part == store.ReleasePartReplan && run.Evidence == step.ID
+	})
 }
 
 // releaseReviewer runs one integrated review of a brief and its claims: enginehost.ProofModel.ReviewRelease.
@@ -93,6 +134,17 @@ func (r *releaseReview) judge(
 	}
 	if !slices.Equal(now.epicReviews, brief.EpicReviews) || now.gateOutput != brief.GateOutput {
 		return nil, fmt.Errorf("specialist coverage changed during release review: %w", proof.ErrStale)
+	}
+	if brief.BeforeAfter != "" {
+		witness, readErr := now.observations(spec.Candidate)
+		if readErr != nil || witness.Output != brief.BeforeAfter || !slices.Equal(witness.Skips, brief.Skips) {
+			return nil, fmt.Errorf("observations changed during release review: %w", proof.ErrStale)
+		}
+	}
+	for _, verdict := range verdicts {
+		if verdict.Correction != nil {
+			return nil, verdict.Correction
+		}
 	}
 	return verdicts, nil
 }
@@ -240,7 +292,7 @@ func (now *releaseLive) specialistReview(rev reviewers.Reviewer, output string) 
 	v := review.Verdicts[i]
 	found := slices.ContainsFunc(now.attempt.Steps, func(step store.StepRow) bool {
 		return step.ID == v.Step && step.Epic == now.attempt.Epic.ID && step.Revision == head &&
-			step.Role == "epic-reviewer" && step.ReadOnly && step.End == "done" &&
+			step.Role == "epic-reviewer" && step.ReadOnly && step.End == proofStepDone &&
 			sameSpecialistInput(step, rev, output)
 	})
 	return enginehost.ReleaseEpicReview{Name: rev.Name, Step: v.Step, Revision: head, Verdict: v.Verdict}, found
@@ -338,24 +390,23 @@ func (r *releaseReview) brief(ctx context.Context, spec proof.ActivationSpec) (e
 	if err != nil {
 		return brief, err
 	}
-	evidence, err := r.facts.OrdinaryEvidence(ctx, spec.Change)
-	if err != nil {
-		return brief, fmt.Errorf("release before and after: %w", err)
-	}
 	attempt := now.attempt
-	witness, skips, err := kinds.OrdinaryWitness(
-		kinds.Rows{Epic: attempt.Epic, Runs: attempt.Runs, Checks: attempt.Checks},
-	)
-	if err == nil && witness == "" {
-		return brief, fmt.Errorf("empty integration witness: %w", proof.ErrUnavailable)
-	}
+	witness, err := now.observations(spec.Candidate)
 	if err != nil {
-		return brief, fmt.Errorf("incomplete integration witness: %w", err)
+		return brief, err
 	}
 	revision := func(a proof.AgreementRevision) string {
 		return fmt.Sprintf("%s v%d plan %d", a.Contract, a.Version, a.Plan)
 	}
+	solo, err := store.CanReturnSubmission(spec.Change, now.flow.Releases)
+	if err != nil {
+		return brief, fmt.Errorf("check submission: %w", err)
+	}
 	brief = enginehost.ReleaseBrief{
+		Commissioned: solo && attempt.Epic.DirectAssignment() && len(attempt.Epic.Tasks) == 1 &&
+			attempt.Epic.Tasks[0].Build.Base == attempt.Epic.Base &&
+			(spec.Candidate == attempt.Epic.StoredBase || now.merge != nil) &&
+			now.selected.Next == 1,
 		Design:        spec.Design,
 		Contract:      now.delivery.GetContract(),
 		Original:      revision(spec.Original),
@@ -371,9 +422,10 @@ func (r *releaseReview) brief(ctx context.Context, spec proof.ActivationSpec) (e
 		Target:        spec.TargetRef,
 		Authority:     spec.Authority,
 		Director:      spec.Actor,
-		BeforeAfter:   releaseBeforeAfter(spec.Candidate, now, evidence, witness),
-		Skips:         skips,
+		BeforeAfter:   witness.Output,
+		Skips:         witness.Skips,
 		Duties:        releaseDuties(attempt.Epic.Reviewers, attempt.Epic.Exclusions, now.epicReviews),
+		PriorReviews:  priorReviews(attempt),
 		EpicReviews:   now.epicReviews,
 		GateOutput:    now.gateOutput,
 		Intent:        attempt.Epic.Intent,
@@ -388,7 +440,24 @@ func (r *releaseReview) brief(ctx context.Context, spec proof.ActivationSpec) (e
 	for _, step := range now.flow.Epic.ReleaseSteps {
 		brief.Steps = append(brief.Steps, enginehost.ReleaseStep{Step: step.Step, Target: step.Target, Undo: step.Undo})
 	}
+	if err := r.comparisons(ctx, spec, witness, attempt.Checks, &brief); err != nil {
+		return brief, err
+	}
 	return brief, nil
+}
+
+func (now *releaseLive) observations(candidate string) (kinds.IntegrationWitness, error) {
+	flow := now.attempt
+	evidence, err := flow.OrdinaryEvidence()
+	if err != nil {
+		return kinds.IntegrationWitness{}, fmt.Errorf("release before and after: %w", err)
+	}
+	witness, err := kinds.OrdinaryWitness(kinds.Rows{Epic: flow.Epic, Runs: flow.Runs, Checks: flow.Checks})
+	if err != nil {
+		return kinds.IntegrationWitness{}, fmt.Errorf("incomplete integration witness: %w", err)
+	}
+	witness.Output = releaseBeforeAfter(candidate, *now, evidence, witness.Output)
+	return witness, nil
 }
 
 // releaseBeforeAfter is the retained evidence the review reads, with what each part was observed on. A candidate that
@@ -447,8 +516,9 @@ func releaseBeforeAfter(candidate string, now releaseLive, evidence, witness str
 	return b.String()
 }
 
-// integratedDuties are the responsibilities the integrated release review always carries, whatever the roster
-// enables. Any additional pinned obligations are joined by releaseDuties.
+// integratedDuties are the four dimensions of independent acceptance and publication safety, which one review always
+// carries whatever the roster enables. The assurance duty covers reliability and engineering quality. Any additional
+// pinned obligations are joined by releaseDuties.
 func integratedDuties() []enginehost.ReleaseDuty {
 	return []enginehost.ReleaseDuty{
 		{
@@ -480,6 +550,8 @@ func integratedDuties() []enginehost.ReleaseDuty {
 					"passing on the candidate, and those tests would fail if the behavior they cover were removed.",
 			},
 			MustNot: []string{
+				"The candidate loses work, repeats an effect or leaves inconsistent state when it is interrupted, " +
+					"retried, reordered or run concurrently.",
 				"The candidate breaks an existing consumer of the behavior it changes, weakens a check that judges " +
 					"it, or leaves it brittle or hard to maintain.",
 			},

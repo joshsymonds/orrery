@@ -37,7 +37,7 @@ func blueprintImage() journeys.Scenario {
 		return director.ProposeBanner(ctx, call, repo, host, when, *d.initial.Load())
 	}
 	d.participant = d.bannerTurn
-	sc := checkedProposal(d, blueprintCommands)
+	sc := assignedProposal(d, blueprintCommands)
 	sc.Name, sc.Smoke = "blueprint-image", false
 	return sc
 }

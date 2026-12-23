@@ -215,6 +215,22 @@ func readDeliveryPlan(
 	return nil
 }
 
+// DeliveryClaim reads one immutable agreement version for an already
+// authorized stage. Change-local text may describe only a contribution.
+// The caller rechecks current authority when applying the result.
+func (s *Store) DeliveryClaim(ctx context.Context, contract string, version int64, id string) (string, error) {
+	record := &v1.DeliveryRecord{Contract: contract, Version: version}
+	if err := readDeliveryBody(ctx, sqlcgen.New(s.read), record); err != nil {
+		return "", err
+	}
+	for _, req := range record.Requirements {
+		if req.Id == id {
+			return req.Claim, nil
+		}
+	}
+	return "", fmt.Errorf("contract %s version %d has no requirement %s", contract, version, id)
+}
+
 func readDeliveryBody(ctx context.Context, queries *sqlcgen.Queries, record *v1.DeliveryRecord) error {
 	version, err := queries.GetContractVersion(
 		ctx,

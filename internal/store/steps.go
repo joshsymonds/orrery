@@ -114,7 +114,10 @@ type StepAdd struct {
 	Task         string
 	Purpose      string
 	Caller       EpicCaller
-	// Host is the host the step's work lives on. A step with an epic takes its epic's host instead.
+	// Delegated keeps the host on which the Engineer commissioned the
+	// contribution. Its inherited Change label controls admission.
+	Delegated bool
+	// Host is the host the step's work lives on.
 	Host           string
 	Role           string
 	PromptBytes    int64
@@ -368,10 +371,10 @@ func (op StepAdd) applyEngine(ctx context.Context, queries *sqlcgen.Queries, now
 	if err != nil {
 		return fmt.Errorf("resolve caller of step %s: %w", op.ID, err)
 	}
-	// A step takes its epic's host. A step may name an epic no store holds, since steps carry no foreign key to epics, and
+	// A directly labeled step takes its epic's host. A step may name an epic no store holds, since steps carry no foreign key to epics, and
 	// such a step keeps its own host.
 	host := op.Host
-	if op.Epic != "" {
+	if op.Epic != "" && !op.Delegated {
 		epicHost, hostErr := epicHostOf(ctx, queries, op.Epic)
 		if hostErr != nil && !errors.Is(hostErr, ErrNoEpic) {
 			return fmt.Errorf("read host of step %s: %w", op.ID, hostErr)

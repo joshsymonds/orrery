@@ -968,6 +968,7 @@ func planOf(ret Return) store.PlannerTurnResult {
 			Title: task.Title, Deliverable: task.Deliverable, Files: task.Files,
 			Requirements: task.Requirements, Contributes: task.Contributes, TestChanges: task.TestChanges,
 			Gate: task.Gate, Evidence: task.Evidence, Kind: task.Kind, DependsOn: task.DependsOn,
+			IntegrationGroup: task.IntegrationGroup,
 		})
 	}
 	questions := make([]store.EpicQuestionInput, 0, len(ret.Questions))

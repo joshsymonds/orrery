@@ -3,7 +3,6 @@ package build
 import (
 	"context"
 	"fmt"
-	"strings"
 	"sync"
 
 	"github.com/joshsymonds/orrery/internal/proof"
@@ -189,43 +188,13 @@ func decideBaselines(view View) Action {
 			return Action{Kind: ActNone}
 		}
 	}
-	return jointBaselineDecision(view.baselines)
+	return Decide(view.baselines[len(view.baselines)-1])
 }
 
-// A surprise consumes a real measurement and advances the cursor. A
-// refusal, timeout or retry stays on its slot and cannot be consumed.
+// A completed measurement advances the cursor. A refusal, timeout or retry
+// stays on its slot and cannot be consumed.
 func advancesBaseline(slot View, a Action) bool {
-	return (a.Kind == ActMove || a.Kind == ActPark) && a.Next.ProofPos == slot.Task.Build.ProofPos+1
-}
-
-// Group surprises on the way to implementation or a necessary park.
-// Otherwise stop at the first unresolved slot, retaining later captures.
-func jointBaselineDecision(slots []View) Action {
-	last := Decide(slots[len(slots)-1])
-	if len(slots) == 1 {
-		return last
-	}
-	var reasons []string
-	var prefix store.TaskBuild
-	for _, slot := range slots[:len(slots)-1] {
-		a := Decide(slot)
-		if a.Kind != ActPark {
-			continue
-		}
-		prefix = a.Next
-		reasons = append(reasons, a.Reason)
-	}
-	if len(reasons) == 0 {
-		return last
-	}
-	next := last.Next
-	if last.Kind == ActPark {
-		reasons = append(reasons, last.Reason)
-	} else if last.Kind != ActMove || last.Next.Stage != StageImplement {
-		next = prefix
-	}
-	next.Held = HeldParked
-	return Action{Kind: ActPark, Next: next, Reason: strings.Join(reasons, "\n")}
+	return a.Kind == ActMove && a.Next.ProofPos == slot.Task.Build.ProofPos+1
 }
 
 func (r *Runner) startBaselines(ctx context.Context, epic store.ChangeRow, slots []View) bool {

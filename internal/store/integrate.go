@@ -59,14 +59,16 @@ func claimBatchTasks(ctx context.Context, queries *sqlcgen.Queries, epic, path s
 // Candidate is the epic's candidate once the batch has ended, which the caller worked out with git: a commit that holds
 // Over, the stored base the caller read, and builds on it. For a passed batch Over is the run's revision, the stored
 // base it moves to, and an empty Candidate leaves the epic with none. For a failed batch Over is the stored base the
-// epic held, and an empty Candidate leaves the epic's candidate as it is. SendBacks are the tasks the batch left out,
-// each with the reason, which EndBatch reopens as a send_back does.
+// epic held, and an empty Candidate leaves the epic's candidate as it is. Held is the epic's candidate as the caller
+// read it before it made Candidate (clearedSince). SendBacks are the tasks the batch left out, each with the reason,
+// which EndBatch reopens as a send_back does.
 type BatchEnd struct {
 	Path      string
 	Attempt   int64
 	Outcome   string
 	Output    string
 	Candidate string
+	Held      string
 	Over      string
 	SendBacks []BatchSendBack
 }
@@ -130,7 +132,8 @@ func (s *Store) EndBatch(ctx context.Context, epic string, end BatchEnd, trigger
 // one and end's Over is the stored base the epic holds after the end: the caller checked with git that the candidate
 // holds and builds on that commit, so a candidate checked against a stored base the epic no longer holds is never
 // stored, and the candidate always builds on the stored base. A failed run moves nothing else, and a candidate that is
-// the stored base itself is no candidate. A run with no revision, an empty batch, moves nothing.
+// the stored base itself is no candidate. Neither is one made from a candidate cleared since (clearedSince). A run with no
+// revision, an empty batch, moves nothing.
 func settleBatchBase(
 	ctx context.Context, queries *sqlcgen.Queries, epic string, end BatchEnd, run sqlcgen.EpicNodeRun,
 ) error {
@@ -154,7 +157,7 @@ func settleBatchBase(
 	default:
 		return nil
 	}
-	if end.Candidate == "" || end.Over != storedBase || end.Candidate == storedBase {
+	if end.Candidate == "" || end.Over != storedBase || end.Candidate == storedBase || clearedSince(end.Held, head) {
 		return nil
 	}
 	if err = queries.SetEpicCandidate(ctx, sqlcgen.SetEpicCandidateParams{
@@ -163,6 +166,13 @@ func settleBatchBase(
 		return fmt.Errorf("set candidate of epic %s: %w", epic, err)
 	}
 	return nil
+}
+
+// clearedSince reports whether the candidate held, which the epic held when the end of a run read it, was cleared since.
+// The send_back that cleared it reopened a task whose work held may hold, so a candidate made from held is not stored:
+// the next batch composes the work that remains from the stored base.
+func clearedSince(held string, head sqlcgen.Epic) bool {
+	return held != "" && head.Candidate == ""
 }
 
 // sendLeftOut reopens, in the caller's write, each of end's SendBacks that is done and claimed by the run end ends, as
@@ -203,7 +213,7 @@ func sendLeftOut(
 		if send.OnStoredBase {
 			on = head.StoredBase
 		}
-		if reopenErr := reopenTask(ctx, queries, epic, task, on, send.Reason, "", at); reopenErr != nil {
+		if reopenErr := reopenTask(ctx, queries, head, task, on, send.Reason, "", at); reopenErr != nil {
 			return nil, reopenErr
 		}
 		if send.Trigger != nil {
@@ -264,7 +274,7 @@ func reopenRevisedDependents(
 		if !claimedPassed(runs, dependent.task) {
 			clearCandidate = true
 		}
-		reopenErr := reopenTask(ctx, queries, epic, dependent.task, head.StoredBase, dependent.reason, "", at)
+		reopenErr := reopenTask(ctx, queries, head, dependent.task, head.StoredBase, dependent.reason, "", at)
 		if reopenErr != nil {
 			return reopenErr
 		}
@@ -337,7 +347,7 @@ func currentDeliverable(revision sqlcgen.EpicTask, versions []TaskVersion) strin
 func dependentsOf(rows []sqlcgen.EpicTask, design, revision int64) ([]sqlcgen.EpicTask, error) {
 	named := make(map[int64][]int64, len(rows))
 	for _, row := range rows {
-		seqs, err := decodeSeqs(row.DependsOn)
+		seqs, _, err := decodeTaskLinks(row.DependsOn)
 		if err != nil {
 			return nil, fmt.Errorf("task %d depends on: %w", row.Seq, err)
 		}

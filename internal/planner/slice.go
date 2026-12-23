@@ -23,6 +23,9 @@ const (
 // those field errors from Check, along with every other correction on the return.
 func sliceRefusal(ret Return, resolve Resolver) string {
 	for i, task := range ret.Tasks {
+		if task.DependsOnError != "" {
+			return fmt.Sprintf("tasks[%d] depends_on: %s", i, task.DependsOnError)
+		}
 		if task.EvidenceError != "" {
 			return fmt.Sprintf("tasks[%d] evidence: %s", i, task.EvidenceError)
 		}
@@ -150,8 +153,12 @@ func (task *Task) MarshalJSON() ([]byte, error) {
 		return nil, fmt.Errorf("task evidence: %w", err)
 	}
 	depends := ""
-	if len(task.DependsOn) > 0 {
-		names, encodeErr := json.Marshal(task.DependsOn)
+	if len(task.DependsOn) > 0 || task.IntegrationGroup != 0 {
+		var links any = task.DependsOn
+		if task.IntegrationGroup != 0 {
+			links = store.TaskLinks[string]{Requires: task.DependsOn, IntegrationGroup: task.IntegrationGroup}
+		}
+		names, encodeErr := jsonwire.Marshal(links)
 		if encodeErr != nil {
 			return nil, fmt.Errorf("task dependencies: %w", encodeErr)
 		}

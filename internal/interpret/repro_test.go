@@ -36,20 +36,23 @@ func reproRequirements() []store.ChangeRequirement {
 // otherwise the world newIntegrateWorld makes.
 func newReproWorld(t *testing.T, opts ...integrateOption) *integrateWorld {
 	t.Helper()
-	var o integrateOptions
+	o := integrateOptions{create: func(t *testing.T, s *store.Store, row store.ChangeRow) {
+		t.Helper()
+		if err := s.CreateEpic(context.Background(), row); err != nil {
+			t.Fatalf("CreateEpic: %v", err)
+		}
+	}}
 	for _, opt := range opts {
 		opt(&o)
 	}
 	s, path := openNodeStore(t)
 	repo, base := nodeRepo(t)
 	nodeGit(t, repo, "update-ref", integrateBranch, base)
-	if err := s.CreateEpic(context.Background(), store.ChangeRow{
+	o.create(t, s, store.ChangeRow{
 		ID: runEpic, Repository: repo, Base: base, Title: "Reproduce the batches", Phase: runPhase,
 		Created: runClock(), Changed: runClock(), Gates: nodeGates(), DoneGates: []string{integrateDoneGate},
 		Requirements: reproRequirements(), Workflow: o.pin,
-	}); err != nil {
-		t.Fatalf("CreateEpic: %v", err)
-	}
+	})
 	fakes := newNodeFakes(s)
 	logs := &bytes.Buffer{}
 	runner := runNodes(s, fakes)
@@ -165,7 +168,8 @@ func TestBuiltInReproductionDecidesBuilt(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			facts, _, err := kinds.OrdinaryWitness(flowRows(flow))
+			witness, err := kinds.OrdinaryWitness(flowRows(flow))
+			facts := witness.Output
 			if err != nil || !strings.Contains(facts, fmt.Sprintf("exit %d", exit)) {
 				t.Fatalf("independent witness %q: %v", facts, err)
 			}

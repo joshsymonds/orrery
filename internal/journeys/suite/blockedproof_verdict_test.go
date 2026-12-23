@@ -17,7 +17,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/journeys/released"
 )
 
-// The identities of a trace: the recovery request the verifier is asked twice and the attempt it retires.
+// The identities of a trace: the recovery request that survives restart and the attempt it retires.
 const (
 	blockedRequestID = "recover-5d1f0c2a"
 	blockedAttemptID = "attempt-blocked-1"
@@ -46,7 +46,7 @@ func blockedRuled(t *testing.T, outcome string, r blockedRuling) journeys.Event 
 	t.Helper()
 	return journeys.Event{
 		Source: blockedSource, Kind: journeys.Ruling, Name: blockedJudgment, Phase: "end", Role: "verifier",
-		Outcome: outcome, Data: routeJSON(t, r),
+		Attempt: "verifier-1", Outcome: outcome, Data: routeJSON(t, r),
 	}
 }
 
@@ -170,6 +170,11 @@ func TestBlockedproofVerdictRejectsEachFault(t *testing.T) {
 			rule(0, blockedHeld, blockedRuling{Request: blockedRequestID})},
 		{"held after the daemon exit", blockedCheck, move(judged(0), daemonAt("start", 1))},
 		{"held before the daemon was ready", blockedCheck, move(judged(0), daemonAt("ready", 0))},
+		{
+			"replacement verifier",
+			blockedReplayedCheck,
+			set(judged(1), func(e *journeys.Event) { e.Attempt = "verifier-2" }),
+		},
 		{"never restarted", blockedReplayedCheck, drop(daemonAt("exit", 0), 3)},
 		{"replayed before the daemon was ready", blockedReplayedCheck, move(judged(1), daemonAt("ready", 1))},
 		{"another request judged after the restart", blockedReplayedCheck, rule(1, blockedCancel, other)},
@@ -413,7 +418,7 @@ func TestBlockedproofDirectorRejectsRepeatedNotices(t *testing.T) {
 func TestBlockedproofRechecksOnlyTheInterruptedReview(t *testing.T) {
 	t.Parallel()
 	var launches []gateLaunch
-	for recipe, n := range map[string]int{"greeting": 15, "claims": 14} {
+	for recipe, n := range map[string]int{"greeting": 9, "claims": 9} {
 		for range n {
 			launches = append(launches, gateLaunch{Script: gateProofScript, Action: gateDiscover, Recipe: recipe})
 		}
@@ -421,7 +426,7 @@ func TestBlockedproofRechecksOnlyTheInterruptedReview(t *testing.T) {
 			launches = append(launches, gateLaunch{Script: gateProofScript, Action: gateRun, Recipe: recipe})
 		}
 	}
-	counts := released.Counts{Published: 1, Checked: 2, Discover: 29, Run: 6, Gates: 2}
+	counts := released.Counts{Published: 1, Checked: 2, Discover: 18, Run: 6, Gates: 2}
 	measured := func() bool {
 		facts := gateObserved(gateFactsEvent)
 		facts.Outcome, facts.Data = "ok", routeJSON(t, launches)

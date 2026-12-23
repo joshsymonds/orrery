@@ -143,7 +143,7 @@ func (r *Runner) failedPublication(
 		if handled, err := r.reconcilePush(ctx, epic, act, at); handled || err != nil {
 			return reason, handled, err
 		}
-	} else if changed, err := r.changedSelection(ctx, epic.ID, act.Items[1], at); changed || err != nil {
+	} else if changed, err := r.changedSelection(ctx, epic.ID, act.Items[1], nil, at); changed || err != nil {
 		return reason, changed, err
 	}
 	host, err := r.hostOf(epic)
@@ -212,7 +212,12 @@ func (r *Runner) recoverDeparted(
 	return r.reconcilePush(ctx, epic, act, at)
 }
 
-func (r *Runner) changedSelection(ctx context.Context, id, deniedHead string, at time.Time) (bool, error) {
+func (r *Runner) changedSelection(
+	ctx context.Context,
+	id, deniedHead string,
+	refusal error,
+	at time.Time,
+) (bool, error) {
 	queue, err := r.store.ShippingQueue(ctx, id, at)
 	if err != nil {
 		return false, fmt.Errorf("refresh publication owners: %w", err)
@@ -226,7 +231,11 @@ func (r *Runner) changedSelection(ctx context.Context, id, deniedHead string, at
 		}
 		members, selErr := store.SelectedShipping(queue, e.Last)
 		if selErr != nil {
-			return true, r.reopenShipment(ctx, e.Last, deniedHead, selErr.Error(), at)
+			reason := selErr.Error()
+			if refusal != nil {
+				reason += "\nPublication refusal: " + refusal.Error()
+			}
+			return true, r.reopenShipment(ctx, e.Last, deniedHead, reason, at)
 		}
 		if deniedHead != "" && shippingMandate(members, e.Last.Members) != e.Last.Mandate {
 			return true, r.reopenShipment(ctx, e.Last, deniedHead, errShippingDirection.Error(), at)

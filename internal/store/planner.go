@@ -48,6 +48,8 @@ type EpicPlanState struct {
 	Pending     int
 }
 
+const turnSucceeded = "succeeded"
+
 // EpicTurn is one planner turn on an epic. Times are stored at whole seconds; Ended is zero while the turn runs.
 // Told reports whether the owner was told about the turn. Limited reports whether a free turn was a usage limit, and
 // Resets is the usage-limit reset time a free turn stored, zero when it stored none or when the limit named none.
@@ -121,11 +123,14 @@ type ChangeTask struct {
 	Generation int64
 	// DependsOn are the seqs of the tasks the task depends on, in the order its planner named them, nil for none.
 	DependsOn []int64
-	Kind      string
-	Revises   int64
-	SplitFrom int64
-	Fault     TaskFault
-	Park      TaskPark
+	// IntegrationGroup is the seq of the first original peer of the tasks this task integrates together with, and 0 for a
+	// task that integrates on its own. A split task's descendants hold its group.
+	IntegrationGroup int64
+	Kind             string
+	Revises          int64
+	SplitFrom        int64
+	Fault            TaskFault
+	Park             TaskPark
 }
 
 // EpicQuestion is one question a planner turn asked, with its state. Turn is the seq of the turn that asked it. Label,
@@ -200,6 +205,8 @@ type EpicTaskInput struct {
 	// return with that exact title, so a title is never T<n>. A title two tasks of the return share names neither task,
 	// and an entry naming the task itself is refused. CompleteTurn returns ErrBadDependency for a refused entry.
 	DependsOn []string
+	// IntegrationGroup is a positive label local to this turn, or zero for independent integration.
+	IntegrationGroup int64
 }
 
 // PlanStates returns one entry per epic with at least one pending trigger, ordered by epic id.
@@ -436,7 +443,7 @@ func taskDefinition(
 	if err != nil {
 		return ChangeTask{}, fmt.Errorf("task %d declared files: %w", stored.Seq, err)
 	}
-	dependsOn, err := decodeSeqs(stored.DependsOn)
+	dependsOn, group, err := decodeTaskLinks(stored.DependsOn)
 	if err != nil {
 		return ChangeTask{}, fmt.Errorf("task %d depends on: %w", stored.Seq, err)
 	}
@@ -476,6 +483,7 @@ func taskDefinition(
 		Versions:            versions,
 		Generation:          stored.Generation,
 		DependsOn:           dependsOn,
+		IntegrationGroup:    group,
 		Kind:                stored.Kind,
 		Revises:             stored.Revises,
 		SplitFrom:           stored.SplitFrom,
@@ -814,7 +822,7 @@ func planFanOutOf(ctx context.Context, queries *sqlcgen.Queries, epic string) (t
 		return taskFanOut{}, fmt.Errorf("list node runs of epic %s: %w", epic, err)
 	}
 	index := slices.IndexFunc(runs, func(run sqlcgen.EpicNodeRun) bool {
-		return run.Kind == "plan" && run.Task == 0 && run.State == NodeRunning
+		return (run.Kind == "plan" || run.Kind == EngineerRun) && run.Task == 0 && run.State == NodeRunning
 	})
 	if index < 0 {
 		return taskFanOut{}, nil
@@ -860,7 +868,7 @@ func insertTasks(ctx context.Context, queries *sqlcgen.Queries, epic string, tur
 		if err = queries.InsertEpicTask(ctx, sqlcgen.InsertEpicTaskParams{
 			Writer: task.Writer, WriterReason: task.WriterReason, AdditionalEvidence: proofs,
 			Epic: epic, Seq: seq, Turn: turn, Title: task.Title, Deliverable: task.Deliverable,
-			Gate: task.Gate, Evidence: item, DependsOn: encodeSeqs(dependsOn[taskPosition-1]),
+			Gate: task.Gate, Evidence: item, DependsOn: dependsOn[taskPosition-1],
 			Kind: task.Kind, Revises: 0,
 		}); err != nil {
 			return fmt.Errorf("insert task %d of epic %s: %w", seq, epic, err)
@@ -911,7 +919,7 @@ func insertTasks(ctx context.Context, queries *sqlcgen.Queries, epic string, tur
 // taskRef matches a dependency entry that names a task by seq: T<n> with n >= 1 and no leading zero.
 var taskRef = regexp.MustCompile(`^T[1-9][0-9]*$`)
 
-// resolveDependencies returns, for each task of tasks, the seqs of the tasks it depends on, in the order it names them.
+// resolveDependencies returns, for each task of tasks, the stored prerequisites and integration group.
 // The tasks of the return take the seqs after highest in position order, as insertTasks gives them. The first entry
 // resolveDependency refuses is returned as an ErrBadDependency error that names the task's position and the entry.
 func resolveDependencies(
@@ -920,15 +928,24 @@ func resolveDependencies(
 	epic string,
 	highest int64,
 	tasks []EpicTaskInput,
-) ([][]int64, error) {
-	resolved := make([][]int64, len(tasks))
+) ([]string, error) {
+	groups, err := ResolveIntegrationGroups(tasks, highest)
+	if err != nil {
+		return nil, err
+	}
+	resolved := make([]string, len(tasks))
 	for i, task := range tasks {
+		deps := make([]int64, 0, len(task.DependsOn))
 		for _, entry := range task.DependsOn {
-			seq, err := resolveDependency(ctx, queries, epic, highest, tasks, i, entry)
-			if err != nil {
-				return nil, fmt.Errorf("task at position %d depends on %q: %w", i+1, entry, err)
+			seq, readErr := resolveDependency(ctx, queries, epic, highest, tasks, i, entry)
+			if readErr != nil {
+				return nil, fmt.Errorf("task at position %d depends on %q: %w", i+1, entry, readErr)
 			}
-			resolved[i] = append(resolved[i], seq)
+			deps = append(deps, seq)
+		}
+		resolved[i], err = encodeTaskLinks(deps, groups[task.IntegrationGroup])
+		if err != nil {
+			return nil, err
 		}
 	}
 	return resolved, nil

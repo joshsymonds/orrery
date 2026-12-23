@@ -366,7 +366,7 @@ func checkGateReadoption(t *testing.T, clearInbox bool) {
 	if run := r.integrateRun(t); run.State != store.NodeEnded || run.Outcome != "passed" {
 		t.Fatalf("integrate run %q with outcome %q, want ended passed; output %q", run.State, run.Outcome, run.Output)
 	}
-	if turn := kinds.PlannedTurn(r.integrateRun(t).Result); turn != 1 {
+	if turn := kinds.GoverningVerification(r.integrateRun(t).Result).Turn; turn != 1 {
 		t.Fatalf("integration used planner turn %d after restart, want 1", turn)
 	}
 	if n := gateRunCount(t, lines); n != 1 {

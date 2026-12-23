@@ -145,7 +145,7 @@ func proofRestartChecks(events []journeys.Event) []journeys.Check {
 	// The replacement verifier refreshes one inventory per claim.
 	// Neither release nor fulfillment needs another physical measurement.
 	once := published == 1 && decoded &&
-		counts == (released.Counts{Published: 1, Checked: 2, Discover: 22, Run: 4, Gates: 1})
+		counts == (released.Counts{Published: 1, Checked: 2, Discover: 14, Run: 4, Gates: 1})
 	return []journeys.Check{
 		{Name: restartHeldCheck, Pass: heldOK},
 		{Name: restartReplayedCheck, Pass: replayed},

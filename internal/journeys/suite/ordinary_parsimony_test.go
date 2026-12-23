@@ -241,7 +241,7 @@ func (d *delivery) reviewParsimony(t *turn, policy parsimonyPolicy, rules []stri
 	}
 	example := "\nfunc Example() {\n\tmain()\n\t// Output: hello\n}\n"
 	reasons := parsimonyReasons()
-	if d.prompt == director.CLIPrompt {
+	if d.prompt == director.CLIPrompt || d.prompt == director.QueuedPrompt {
 		example = project.CLIExample
 		reasons["The change adds a test that uses a real wait or a real clock."] = "The parser and bytes.Buffer run synchronously without a clock."
 		reasons["The change adds a test that starts its own real resource where a shared one exists."] = "The flag parser writes into memory."

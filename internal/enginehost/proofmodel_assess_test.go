@@ -489,9 +489,8 @@ func TestAssessProofStageAuthority(t *testing.T) {
 			t.Errorf("joint review for unbound %q", stage)
 		}
 		d.auth.Access.Stage.Activation = activation
-		want := stage == TaskBaseline || stage == TaskGate
-		if d.canAssessTogether(app) != want {
-			t.Errorf("unexpected assessor for %q", stage)
+		if !d.canAssessTogether(app) {
+			t.Errorf("separate judgments for %q", stage)
 		}
 	}
 	app.Model = &newAssessFixture(assessApplies).model

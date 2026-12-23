@@ -98,7 +98,7 @@ func TestProofsVersionChangeRechecksAllItems(t *testing.T) {
 	failed := f.lastCheck()
 	f.finishCheck(failed.ID, store.NodeCheckEnd{Exit: 1})
 	f.pass()
-	if got := f.task(); got.Build.Stage != StageOrchestrate || !strings.Contains(got.Build.Failure, "proof 2") ||
+	if got := f.task(); got.Build.Stage != StageImplement || !strings.Contains(got.Build.Failure, "proof 2") ||
 		!strings.Contains(got.Build.Failure, failed.ID) {
 		t.Fatalf("failed proof not visible: %+v", got)
 	}

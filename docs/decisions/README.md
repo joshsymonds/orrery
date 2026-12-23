@@ -18,6 +18,9 @@ These records preserve reasoning across Designs. The [canonical delivery path](.
 | [0010 · Delivery replacement](0010-delivery-replacement.md) | Agreed direction | Replace coordination and proof storage together on a fresh branch. |
 | [0011 · Blueprint delivery](0011-blueprint-delivery.md) | Agreed direction | The accepted demonstrations and clarifications govern their technical translation and proof. |
 | [0012 · Recovery during delivery](0012-delivery-recovery.md) | Agreed direction | Keep necessary repairs and let independent consumers proceed. |
+| [0013 · Demonstrated behavior](0013-demonstrated-behavior.md) | Agreed direction | Track agreed examples on integrated candidates and give each Change one recovery owner. |
+| [0014 · Evidence reuse](0014-evidence-reuse.md) | Agreed direction | Share compatible observations and judge each use against its current inputs and obligation. |
+| [0015 · Candidate delivery](0015-candidate-delivery.md) | Agreed direction | Commission responsible Engineers and independently review assembled candidates. |
 
 ## Keeping the record useful
 

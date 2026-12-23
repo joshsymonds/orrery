@@ -101,6 +101,25 @@ func (task ChangeTask) ordinaryItem(phase string, pos int64) evidence.Item {
 	return at.RunItem(phase)
 }
 
+// OrdinaryChecks reads just the completed samples for a single handoff.
+// Keep every matching position in creation order. ordinaryReceipts still
+// verifies the command, execution and applicability of each sample.
+func (s *Store) OrdinaryChecks(
+	ctx context.Context, epic string, task ChangeTask, phase, revision string,
+) ([]NodeCheck, error) {
+	paths := make([]string, 1+len(task.AdditionalEvidence))
+	for pos := range paths {
+		paths[pos] = OrdinaryReceiptPath(task.Seq, task.Generation, phase, int64(pos))
+	}
+	rows, err := sqlcgen.New(s.read).ListOrdinaryChecks(ctx, sqlcgen.ListOrdinaryChecksParams{
+		Epic: epic, Revision: revision, Paths: paths,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list %s checks of %s T%d: %w", phase, epic, task.Seq, err)
+	}
+	return convertInOrder(rows, nodeCheckOf)
+}
+
 // OrdinaryBaseline returns the red receipt of each proof position of task among checks, the checks of its epic in
 // created order: the newest check under the position's path at the task's base, of the position's capture, that ran
 // (ranCheck). A position with none, as an item due after release has, holds the zero NodeCheck.
@@ -118,6 +137,19 @@ func OrdinaryCandidate(checks []NodeCheck, task ChangeTask) []NodeCheck {
 		}
 	}
 	return receipts
+}
+
+// FailedCandidate returns the first proof position of task whose latest green receipt at revision failed, with that
+// receipt, and whether there is one. A later pass at the revision replaces the failure. A run that measured nothing, one
+// of another command or limit and one from before the task was reopened are no receipt of it.
+func FailedCandidate(checks []NodeCheck, task ChangeTask, revision string) (NodeCheck, int64, bool) {
+	for pos, check := range ordinaryReceipts(checks, task, evidence.PhaseGreen, revision) {
+		due := !task.ordinaryItem(evidence.PhaseGreen, int64(pos)).AfterRelease
+		if due && check.ID != "" && (check.Exit != 0 || check.TimedOut) {
+			return check, int64(pos), true
+		}
+	}
+	return NodeCheck{}, 0, false
 }
 
 func ordinaryReceipts(
@@ -151,15 +183,9 @@ func ranCheck(check NodeCheck) bool {
 // the reviewer forms its challenges from the claims and the receipts. It fails, naming every gap, when a task is still
 // open, when a delivered task lacks a red receipt at its base or a passing green receipt at its candidate, or when no
 // task was delivered. A task the planner ended otherwise is listed as not delivered.
-func (s *Store) OrdinaryEvidence(ctx context.Context, change string) (string, error) {
-	epic, err := s.Epic(ctx, change)
-	if err != nil {
-		return "", fmt.Errorf("ordinary evidence of %s: %w", change, err)
-	}
-	checks, err := s.NodeChecks(ctx, change)
-	if err != nil {
-		return "", fmt.Errorf("ordinary evidence of %s: read node checks: %w", change, err)
-	}
+// Use the same transactional snapshot as integration and gate selection.
+func (flow *EpicFlow) OrdinaryEvidence() (string, error) {
+	epic, checks := flow.Epic, flow.Checks
 	var text strings.Builder
 	fmt.Fprintf(&text, "Change %s: %s\n", epic.ID, epic.Title)
 	fmt.Fprintf(&text, "Integrated candidate: %s\n", orNone(epic.Candidate))
@@ -181,7 +207,7 @@ func (s *Store) OrdinaryEvidence(ctx context.Context, change string) (string, er
 		missing = append(missing, "no task was delivered")
 	}
 	if len(missing) > 0 {
-		return "", fmt.Errorf("ordinary evidence of %s is incomplete: %s", change, strings.Join(missing, "; "))
+		return "", fmt.Errorf("ordinary evidence of %s is incomplete: %s", epic.ID, strings.Join(missing, "; "))
 	}
 	return text.String(), nil
 }
@@ -286,12 +312,9 @@ func writeCollectedRuns(text *strings.Builder, task ChangeTask) []string {
 // writeReceipt writes check, the receipt of phase, to text: its id, revision, exit, times, the key lines of its whole
 // output and the tails of its streams.
 func writeReceipt(text *strings.Builder, phase string, check NodeCheck) {
-	exit := fmt.Sprintf("exit %d", check.Exit)
-	if check.TimedOut {
-		exit += ", timed out"
-	}
-	fmt.Fprintf(text, "%s receipt %s at %s: %s, ran %s to %s\n", phase, check.ID, check.Revision, exit,
-		check.Created.UTC().Format(time.RFC3339), check.Ended.UTC().Format(time.RFC3339))
+	fmt.Fprintf(text, "%s receipt %s at %s: %s, ran %s to %s\n", phase, check.ID, check.Revision,
+		exitText(check.Exit, check.TimedOut), check.Created.UTC().Format(time.RFC3339),
+		check.Ended.UTC().Format(time.RFC3339))
 	if len(check.KeyLines) > 0 {
 		fmt.Fprintf(text, "key lines:\n%s\n", strings.Join(check.KeyLines, "\n"))
 	}

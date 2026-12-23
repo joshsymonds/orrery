@@ -93,7 +93,10 @@ func (r *Runner) passTask(
 		r.stuck.forget(epic.ID, task.Seq)
 		return store.BuildObservation{}, true
 	}
-	problem := r.afterAction(ctx, epic, view)
+	problem, moved := r.afterAction(ctx, epic, view)
+	if moved {
+		return store.BuildObservation{}, true
+	}
 	wait := waitingFor(view, action)
 	if wait == "" && problem == "" {
 		problem = fmt.Sprintf("%s left the build unchanged without a wake", action.Kind)
@@ -254,14 +257,8 @@ func (r *Runner) view(ctx context.Context, epic store.ChangeRow, task store.Chan
 	if task.Build.Stage != StageImplement || view.Step == nil || view.Step.End == "" {
 		return view, nil
 	}
-	view.Head = r.head(ctx, epic, view.Step.Workspace)
-	view.Tree = r.tree(ctx, epic, view.Step.Workspace, view.Step.ID)
-	if task.Build.Refs != "" {
-		moves, err := r.refMoves(ctx, epic, task.Build.Refs, task.Build.Base, view.Head)
-		if err != nil {
-			return View{}, err
-		}
-		view.RefMoves = moves
+	if err := r.readHandoff(ctx, epic, &view); err != nil {
+		return View{}, err
 	}
 	return view, nil
 }

@@ -15,6 +15,7 @@ type seen struct {
 	Assessment *enginehost.TaskAssessmentError `json:"assessment,omitempty"`
 	Name       string                          `json:"name"`
 	Key        string                          `json:"key"`
+	Remeasure  bool                            `json:"remeasure,omitempty"` // The try still owes a requested sample.
 }
 
 // seenOf returns the entries of set, a key set as a build stores it: a JSON list, oldest first, or "" for none. A set

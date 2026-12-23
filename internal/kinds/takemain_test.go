@@ -190,18 +190,19 @@ func TestTakeMainPlannerSelection(t *testing.T) {
 	node.Run.State, node.Run.Outcome = store.NodeEnded, outcomePassed
 	rows.Runs = []store.NodeRun{node.Run}
 	rows.Epic.Base, rows.Epic.StoredBase = "upstream", testRev
-	facts, skips, err := OrdinaryWitness(rows)
+	got, err := OrdinaryWitness(rows)
+	facts, skips := got.Output, got.Skips
 	want := []PlannedSkip{{Kind: SkippedReproduction, Name: "R3", Reason: "unchanged test", By: choice.Step}}
 	if err != nil || !strings.Contains(facts, "Reproduction R1") || !reflect.DeepEqual(skips, want) {
 		t.Errorf("review = %q, %+v, %v", facts, skips, err)
 	}
 	rows.Epic.Base = "different-origin"
-	if _, _, err := OrdinaryWitness(rows); err == nil {
+	if _, err := OrdinaryWitness(rows); err == nil {
 		t.Fatal("review credited a reproduction made on a different origin")
 	}
 	rows.Epic.Base = "upstream"
 	rows.Runs[0].Attempt++
-	if _, _, err := OrdinaryWitness(rows); err == nil {
+	if _, err := OrdinaryWitness(rows); err == nil {
 		t.Fatal("another attempt supplied the reproduction")
 	}
 }

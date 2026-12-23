@@ -46,6 +46,7 @@ type integrateOptions struct {
 	repo      func(t *testing.T) (string, string)
 	gates     []store.EpicGate
 	done      []string
+	create    func(t *testing.T, s *store.Store, row store.ChangeRow)
 }
 
 // gatedBy gives the test epic gates as its gates and done as its Done gates, in place of nodeGates and lint.

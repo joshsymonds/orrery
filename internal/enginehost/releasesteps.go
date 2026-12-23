@@ -12,6 +12,7 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/releasestep"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -125,7 +126,7 @@ func (w *managedWork) identifyNode(flow store.EpicFlow) {
 		switch run.Kind {
 		case "release":
 			w.identifyRelease(flow, run)
-		case "integrate":
+		case "integrate", store.TakeMainKind:
 			w.identifyReproduction(flow, run)
 		}
 	}
@@ -167,10 +168,13 @@ func (w *managedWork) identifyRelease(flow store.EpicFlow, run store.NodeRun) {
 }
 
 func (w *managedWork) identifyReproduction(flow store.EpicFlow, run store.NodeRun) {
+	matches := func(ref string) bool {
+		return w.matchesWork(flow.Checks, func(k int) string {
+			return store.NodeWorkID(run.ID, run.Attempt, "repro "+ref+strings.Repeat(" rerun", k))
+		})
+	}
 	for _, req := range flow.Epic.Requirements {
-		if !w.matchesWork(flow.Checks, func(k int) string {
-			return store.NodeWorkID(run.ID, run.Attempt, "repro "+req.ID+strings.Repeat(" rerun", k))
-		}) {
+		if !matches(req.ID) {
 			continue
 		}
 		for _, red := range flow.Evidence {
@@ -181,6 +185,18 @@ func (w *managedWork) identifyReproduction(flow store.EpicFlow, run store.NodeRu
 		}
 		w.invalid = w.original == nil
 		return
+	}
+	// A supplementary overlay reproduces a node check, whose fleet key is a gate.
+	for _, task := range kinds.Comparisons(flow.Epic).Tasks {
+		for pos := range 1 + len(task.AdditionalEvidence) {
+			if matches(kinds.ComparisonRef(task.Seq, pos)) {
+				red := store.OrdinaryBaseline(flow.Checks, task)[pos]
+				w.invalid = red.ID == "" || red.Epic != w.check.Epic || red.TimedOut ||
+					red.Limit != w.check.Limit || !slices.Equal(red.Argv, w.check.Argv)
+				w.baseline = &red
+				return
+			}
+		}
 	}
 }
 

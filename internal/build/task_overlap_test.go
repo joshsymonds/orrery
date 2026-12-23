@@ -48,7 +48,9 @@ func (s *assessmentStore) NodeCheck(_ context.Context, id string) (store.NodeChe
 	return store.NodeCheck{}, store.ErrNoNodeCheck
 }
 
-func (s *assessmentStore) NodeChecks(context.Context, string) ([]store.NodeCheck, error) {
+func (s *assessmentStore) OrdinaryChecks(
+	context.Context, string, store.ChangeTask, string, string,
+) ([]store.NodeCheck, error) {
 	return s.receipts, nil
 }
 

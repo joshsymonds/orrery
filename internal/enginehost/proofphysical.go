@@ -656,13 +656,12 @@ func (c proofCleanup) run(ctx context.Context) error {
 }
 
 func (c proofCleanup) remove(ctx context.Context, bound time.Duration) error {
-	c.turns.mu.Lock()
-	defer c.turns.mu.Unlock()
-	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("waiting to remove proof checkout: %w", err)
-	}
 	clean, cancel := context.WithTimeout(ctx, bound)
 	defer cancel()
+	if err := c.turns.worktrees.Acquire(clean, 1); err != nil {
+		return fmt.Errorf("waiting to remove proof checkout: %w", err)
+	}
+	defer c.turns.worktrees.Release(1)
 	err := removeStepWorktree(clean, c.host, c.repo, c.root)
 	if c.exchangeDir != "" {
 		err = errors.Join(err, removeExchange(clean, c.host, c.repo, c.exchangeDir))

@@ -217,12 +217,10 @@ func reviewTerminalStartup(t *turn, expected string) (string, error) {
 
 func terminalCorrectionWork(events []journeys.Event) bool {
 	b := blueprintCommands(events)
-	// The orchestrator sends the same task to its writer for one new commit.
-	for _, role := range []string{"planner", findingWriter} {
-		b["start/"+role]++
-		b["prompt/"+role]++
-		b[role+"/orrery"] += 2
-	}
+	// The confirmed finding goes straight back to its writer for one new commit.
+	b["start/"+findingWriter]++
+	b["prompt/"+findingWriter]++
+	b[findingWriter+"/orrery"] += 2
 	b["implementer/git"] += 6 // Includes the first independently observed task HEAD.
 	b["implementer/tee"]++
 	// Both specialists and the confirming verifier read the scenario and pin.

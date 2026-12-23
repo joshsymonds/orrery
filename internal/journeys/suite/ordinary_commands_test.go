@@ -80,12 +80,20 @@ if [[ ${1:-} == test ]]; then
             kind=recipe
         elif is test "${farewell[@]}"; then
             kind=farewell-recipe
+        elif is test -count=1 -v -run '^TestReady$' .; then
+            kind=ready-recipe
+        elif is test -count=1 -v -run '^TestNonEmpty$' .; then
+            kind=control-recipe
+        elif is test -count=1 -v -run '^Example$' .; then
+            kind=example
         fi
     elif [[ ! -v GREETING_COMMAND_ENV ]]; then
         if is "${capture[@]}" && [[ -n ${ORRERY_RUN_INFO-} && ! -v ORRERY_GATE_HOLDER_ID ]]; then
             kind=direct
         elif [[ -n ${ORRERY_RUN_INFO-} && ! -v ORRERY_GATE_HOLDER_ID ]] && is test -count=1 -v -run '^TestNonEmpty$' .; then
             kind=control
+        elif [[ -n ${ORRERY_RUN_INFO-} && ! -v ORRERY_GATE_HOLDER_ID ]] && is test -count=1 -v -run '^TestReady$' .; then
+            kind=ready
         elif is test -overlay=greeting-overlay.json "${capture[@]:1}" && [[ -n ${ORRERY_RUN_INFO-} && ! -v ORRERY_GATE_HOLDER_ID ]]; then
             kind=greeting-capture
         elif is test "${farewell[@]}"; then
@@ -97,6 +105,11 @@ if [[ ${1:-} == test ]]; then
         elif [[ -n ${ORRERY_RUN_INFO-} && ! -v ORRERY_GATE_HOLDER_ID && ${2:-} == -overlay=*-overlay.json ]]; then
             for file in daily weekly report accounting; do
                 if is test "-overlay=$file-overlay.json" -count=1 -v -run "^Test${file^}$" .; then
+                    kind=$file-capture
+                fi
+            done
+            for file in routed moved quiet; do
+                if is test "-overlay=$file-overlay.json" -count=1 -v -run '^TestDiagnostic$' .; then
                     kind=$file-capture
                 fi
             done
@@ -115,7 +128,7 @@ if [[ ${1:-} == test ]]; then
         fi
     fi
     printf '%s' "$kind" >"$(mktemp /work/test-invocations/XXXXXXXXXX)"
-    # Only the moving-target worlds request candidate and exit observations.
+    # A world requests candidate and exit observations by making the directory.
     # Preserve the gate's actual output and status, including a failed go test.
     if [[ $kind == gate && -d /work/gate-results ]]; then
         [[ -n ${ORRERY_RUN_INFO-} ]]
@@ -177,7 +190,7 @@ func collectGoTests(rec journeys.Recorder) error {
 				"recipe",
 				"gate",
 				"direct",
-				"control",
+				"control", "control-recipe", "ready", "ready-recipe",
 				"checkout",
 				"whole",
 				"coverage",
@@ -187,10 +200,14 @@ func collectGoTests(rec journeys.Recorder) error {
 				"farewell-capture",
 				"greeting-capture",
 				"accounting-base",
+				"example",
 				"daily-capture",
 				"weekly-capture",
 				"report-capture",
 				"accounting-capture",
+				"routed-capture",
+				"moved-capture",
+				"quiet-capture",
 			},
 			kind,
 		) {

@@ -79,6 +79,12 @@ type Store interface {
 	RecordNodeResult(ctx context.Context, epic, path string, attempt int64, result string) error
 	CheckNodeRefs(ctx context.Context, epic, path string, attempt int64, tells []store.Tell, at time.Time) error
 	ReleasePolicy(context.Context, string) ([]byte, error)
+	GroupMerge(
+		context.Context,
+		store.ShippingEntry,
+		string,
+		func(store.NodeRun, []store.ReleaseRun) string,
+	) (store.EpicFlow, error)
 	ReleaseAuthority(context.Context, string, string, bool) (store.ReleaseAuthority, error)
 	PrepareShipment(context.Context, store.Shipping, map[string]string, time.Time) error
 	ReturnShipment(context.Context, store.Shipping, string, string, time.Time) error
@@ -97,6 +103,8 @@ type Store interface {
 		ctx context.Context, epic, path string, attempt int64, plan store.NodeRun, trigger store.NodeTrigger,
 		tell string, at time.Time,
 	) error
+	ReturnCandidate(ctx context.Context, epic string, release, engineer store.NodeRun,
+		candidate, reviewer, reason string, at time.Time) (bool, error)
 	ReplanReview(
 		ctx context.Context, epic, path string, replan store.ReleaseRun, plan store.NodeRun,
 		trigger store.NodeTrigger, tell string, at time.Time,
@@ -808,7 +816,8 @@ func (r *Runner) walkFlow(ctx context.Context, epic store.ChangeRow, flow workfl
 // effect in done, and whether the walk goes on to the next action. A triage start whose last try failed the same way
 // again, with nothing in the epic moved since, starts nothing, so the walk ends with nothing started and the stall check
 // judges the epic (see repeatedTriageStart). A host action's drive ends the walk, and so does a failure, which counts as
-// started.
+// started. The drive of a take main run whose refusal the planner was told gives the planner its turn as well
+// (refusedTakeMain).
 func (r *Runner) walkStructural(ctx context.Context, read store.EpicFlow, act Action, done flowWalk) (flowWalk, bool) {
 	repeated, repeatErr := r.repeatedTriageStart(ctx, read.Epic.ID, act)
 	if repeatErr != nil {
@@ -828,6 +837,11 @@ func (r *Runner) walkStructural(ctx context.Context, read store.EpicFlow, act Ac
 		return done, false
 	}
 	if hostWork(act) {
+		told, toldErr := r.refusedTakeMain(ctx, read.Epic.ID, act)
+		if toldErr != nil {
+			r.logger.ErrorContext(ctx, "read a refused take main", "epic", read.Epic.ID, "err", toldErr)
+		}
+		done.planTurn = told
 		started, driveErr := r.driveHost(ctx, read, hostCallName(act), func(ctx context.Context) error {
 			return r.carry(ctx, read.Epic, act)
 		})
@@ -1029,7 +1043,7 @@ func (r *Runner) carry(ctx context.Context, epic store.ChangeRow, act Action) er
 	case ActParkEpic:
 		err = r.store.ParkEpicWaking(ctx, epic.ID, act.Reason, *act.Trigger, at)
 	case ActBatch:
-		err = r.endBatch(ctx, epic, act, at)
+		err = r.settleBatch(ctx, epic, act, at)
 	case ActTakeMain:
 		err = r.endTakeMain(ctx, epic, act, at)
 	case ActStopTry, ActReview, ActGapReview, ActClosure, ActConclude, ActGapRound, ActRerun:
@@ -1157,7 +1171,7 @@ func buildRuns(acts []Action) (planTurn bool, seqs []int64) {
 		switch act.NodeKind {
 		case kindPlan:
 			planTurn = true
-		case kindBuild:
+		case kindBuild, store.EngineerRun:
 			seqs = append(seqs, act.Task)
 		}
 	}

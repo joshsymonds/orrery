@@ -276,7 +276,7 @@ An absent measurement stays unknown even when another dimension has a measured z
 
 ## Internal judgments
 
-A ContextBuilder receives the reader, current access, role and pinned query. Give the
+`BuildContext` receives the reader, current access, role and pinned query. Give the
 role the owner's dated priorities and a compact index. Fetch exact claims and evidence
 before deciding. Selector and WitnessReviewer are independent calls. A controlled
 implementation may supply structured returns using the same inputs as a model.

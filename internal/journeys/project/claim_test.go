@@ -675,3 +675,19 @@ func TestCard(t *testing.T) {
 		t.Fatal("credited absent output", bad)
 	}
 }
+
+func TestClaimsKeepIndependentSamples(t *testing.T) {
+	t.Parallel()
+	p := newClaimWorld(t)
+	recipe, _ := p.c.claimsDeclared(t)
+	first, second := claim(namedTest), claim(namedTest)
+	second.Run = "separate-sample"
+	second.Requirement = "R2"
+	req := p.claimRequest(t, p.fixed, []proof.RecipeClaim{first, second, second}, nil)
+	_, run := p.choose(t, recipe, req, p.c.env, nil)
+	obs, dir := p.observe(t, recipe, run, p.c.env, nil)
+	reports, commands := claimReports(t, dir, member(obs, acceptedClaim))
+	if len(reports) != 2 || len(commands) != 2 {
+		t.Fatalf("two samples produced %d reports and %d commands, want two", len(reports), len(commands))
+	}
+}

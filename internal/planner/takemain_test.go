@@ -60,6 +60,8 @@ func TestTakeMainRoleSaysWhatTheActionDoes(t *testing.T) {
 			"branch that was merged",
 		"A merge that conflicts costs a resolver step",
 		"moves nothing and wakes you with why, naming the conflicted paths",
+		"the run stays open and integration waits",
+		"Do not move the branch or queue another take_main",
 		"It starts once no batch is being integrated, and a task building on the old stored base composes onto the " +
 			"new one in its batch",
 		"It is refused for a Change in release or in a final phase",

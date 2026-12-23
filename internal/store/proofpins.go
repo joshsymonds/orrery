@@ -9,16 +9,12 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
-func validatePreparedOverrides(row ChangeRow, change *v1.DeliveryChange) error {
-	spec, err := DeliverySpecification(change)
-	if err != nil {
-		return err
-	}
+func validatePreparedOverrides(row ChangeRow, spec *enginev1.EpicContract) error {
 	var overrides *proof.Overrides
 	if row.ProofPin != nil {
 		overrides = row.ProofPin.Overrides

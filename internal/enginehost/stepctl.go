@@ -69,7 +69,7 @@ func (s *Steps) rowRun(row store.StepRow) (*stepRun, error) {
 	}
 	cfg := stepRunConfig{
 		id: row.ID, sessions: s.sessions, writer: s.writer, logger: s.logger, publish: s.publish, wake: s.stored,
-		host: host,
+		host: host, endDelegates: s.endDelegatesOf(row.Role, row.ReadOnly, row.Epic, row.Task, row.ID),
 	}
 	if row.Worktree != "" {
 		cfg.cleanup = func(ctx context.Context) error {
@@ -115,8 +115,8 @@ func (s *Steps) Readopt(ctx context.Context, adopter StepAdopter) error {
 		// A pause may have committed just before shutdown, before its
 		// stop pass. Do not authorize replay of the holder's pending
 		// prompts. Limited steps have no process and must keep their loop.
-		release, checkErr := s.restartAdmission(ctx, row)
-		if errors.Is(checkErr, store.ErrChangePaused) {
+		release, checkErr := s.restartAdmission(ctx, &row)
+		if errors.Is(checkErr, store.ErrChangePaused) || errors.Is(checkErr, ErrDelegate) {
 			continue
 		}
 		if checkErr != nil {
@@ -136,7 +136,19 @@ func (s *Steps) Readopt(ctx context.Context, adopter StepAdopter) error {
 	return nil
 }
 
-func (s *Steps) restartAdmission(ctx context.Context, row store.StepRow) (func(), error) {
+func (s *Steps) restartAdmission(ctx context.Context, row *store.StepRow) (func(), error) {
+	// An Engineer end can commit before a shutdown interrupts the
+	// cleanup of its delegates. Do not replay their pending prompts.
+	if row.Caller != "" && row.Epic != "" && row.Unjudged && row.Role == "" {
+		parent, err := s.store.StepAssignment(ctx, row.Caller, guidanceRoleImplementer)
+		if err != nil {
+			return nil, fmt.Errorf("restore delegate %s: %w", row.ID, err)
+		}
+		if parent.End != "" {
+			row.End, row.Reason = stepStoppedEnd, delegateStopReason(parent.ID, parent.Reason)
+			return nil, ErrDelegate
+		}
+	}
 	if row.LoopLimited {
 		return func() {}, nil
 	}
@@ -212,6 +224,7 @@ func (s *Steps) readoptRun(ctx context.Context, row store.StepRow) (*stepRun, er
 		judgeBar:   s.judgeBarOf(row.ID, row.Task),
 		judgeNotes: s.judgeNotesOf(row.ID, row.Task),
 		escalation: s.escalationOf(row.ID, row.Epic, row.Task),
+		unchanged:  s.unchanged,
 		publish:    s.publish,
 		wake:       s.stored,
 		epic:       row.Epic,
@@ -232,6 +245,7 @@ func (s *Steps) readoptRun(ctx context.Context, row store.StepRow) (*stepRun, er
 		promptBytes:    row.PromptBytes,
 		promptSections: row.PromptSections,
 		metrics:        s.metrics,
+		endDelegates:   s.endDelegatesOf(row.Role, row.ReadOnly, row.Epic, row.Task, row.ID),
 	}
 	folder := readoptPlace(&cfg, row, host)
 	cfg.hostState = s.readoptHostState(row, host)
@@ -357,7 +371,11 @@ func (s *Steps) Reconcile(ctx context.Context) error {
 		if live {
 			continue
 		}
-		release, checkErr := s.restartAdmission(ctx, row)
+		release, checkErr := s.restartAdmission(ctx, &row)
+		if errors.Is(checkErr, ErrDelegate) {
+			ended = append(ended, row)
+			continue
+		}
 		if errors.Is(checkErr, store.ErrChangePaused) {
 			row.End, row.Reason = stepStoppedEnd, store.ChangePauseReason
 			ended = append(ended, row)
@@ -416,9 +434,9 @@ func (s *Steps) endRestarted(ctx context.Context, rows []store.StepRow) error {
 }
 
 // cleanRestartedStep cleans up the row of a step endRestarted stored engine_restarted: its observer unregistered from
-// adopter when there is one, at once, and then its worktree removed and its gate holder stopped and cleared, in a goroutine
-// the caller does not wait on. Those run on the row's host, and Reconcile, which orreryd's start runs before a remote host
-// can reach it, must not wait on a host. The goroutine is counted in s.calls until it returns, so the work is seen as under
+// adopter when there is one, at once, and then the steps it delegated to stopped (see endDelegatesOf), its worktree
+// removed and its gate holder stopped and cleared, in a goroutine the caller does not wait on. Those run on the row's
+// host, and Reconcile, which orreryd's start runs before a remote host can reach it, must not wait on a host. The goroutine is counted in s.calls until it returns, so the work is seen as under
 // way until then, and in s.cleanups, which Close waits for. Its context is detached from the caller's cancellation and ends
 // when Close begins, so Close does not wait on a host that cannot answer either; once Close has begun nothing is cleaned,
 // and a worktree or holder left so stays on its host. A worktree or gate holder that cannot be removed or cleared is logged
@@ -427,7 +445,8 @@ func (s *Steps) cleanRestartedStep(ctx context.Context, row store.StepRow, adopt
 	if adopter != nil {
 		adopter.ExpectStep(row.ID, nil)
 	}
-	if row.Worktree == "" && row.GateHolder == "" {
+	endDelegates := s.endDelegatesOf(row.Role, row.ReadOnly, row.Epic, row.Task, row.ID)
+	if row.Worktree == "" && row.GateHolder == "" && endDelegates == nil {
 		return
 	}
 	s.mu.Lock()
@@ -445,6 +464,9 @@ func (s *Steps) cleanRestartedStep(ctx context.Context, row store.StepRow, adopt
 		defer s.cleanups.Done()
 		cleanCtx, cancel := cancelOnClose(startctx.Leave(context.WithoutCancel(ctx)), s.closing)
 		defer cancel()
+		if endDelegates != nil {
+			endDelegates(cleanCtx, row.Reason)
+		}
 		s.removeRestartedStep(cleanCtx, row)
 	}()
 }
@@ -476,6 +498,7 @@ func (s *Steps) removeRestartedStep(ctx context.Context, row store.StepRow) {
 // wait on a host that cannot answer (see finishEnd), a purpose call or a restarted step's cleanup under way is cancelled,
 // and no start asks for a purpose after it (see askStepPurpose, cleanRestartedStep).
 func (s *Steps) Close() {
+	s.EndStarts()
 	if s.closing != nil {
 		s.closeOnce.Do(func() { close(s.closing) })
 	}
@@ -494,6 +517,15 @@ func (s *Steps) Close() {
 	s.mu.Unlock()
 	s.purposes.Wait()
 	s.cleanups.Wait()
+}
+
+// EndStarts ends the host work that failed starts still do to clean up, so a caller that waits for its starts before it
+// calls Close does not wait on a host that cannot answer. The loops of started steps, and their cleanup, go on until
+// Close.
+func (s *Steps) EndStarts() {
+	if s.startsEnded != nil {
+		s.startsOnce.Do(func() { close(s.startsEnded) })
+	}
 }
 
 // cancelOnClose returns a context of ctx that is also cancelled once closing closes, and the func that cancels it, which

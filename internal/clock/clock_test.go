@@ -315,6 +315,30 @@ func TestClockDriverAwaitWaitOfMatchesExactLength(t *testing.T) {
 	<-long
 }
 
+// A wait stays counted once it ends, so the count tells a process that armed its next wait from one still busy with
+// what the last one started.
+func TestClockDriverAwaitWaitsOfCountsEveryArmedWait(t *testing.T) {
+	t.Parallel()
+	drv := newDriver(t)
+	d := openDriven(t, drv)
+	first := d.After(10 * time.Second)
+	d.After(time.Minute)
+	advance(t, drv, 10*time.Second)
+	<-first
+
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := drv.AwaitWaitsOf(canceled, 10*time.Second, 2); !errors.Is(err, context.Canceled) {
+		t.Fatalf("one ended 10s wait satisfied a call for two: %v", err)
+	}
+	awaited := make(chan error, 1)
+	go func() { awaited <- drv.AwaitWaitsOf(t.Context(), 10*time.Second, 2) }()
+	d.After(10 * time.Second)
+	if err := <-awaited; err != nil {
+		t.Fatalf("second 10s wait: %v", err)
+	}
+}
+
 func TestClockDriverFollowAdvancesWithTheWallClock(t *testing.T) {
 	t.Parallel()
 	drv := newDriver(t)

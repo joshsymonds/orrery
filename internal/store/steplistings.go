@@ -264,3 +264,56 @@ func resultString(fields map[string]json.RawMessage, key string) string {
 	}
 	return text
 }
+
+// StepAssignment reads the writing ancestor with role, including the caller
+// itself. An ordinary session has none. Only the assignment and its end
+// cross the database boundary, regardless of prompt size or nesting.
+func (s *Store) StepAssignment(ctx context.Context, caller, role string) (StepListing, error) {
+	var row StepListing
+	err := s.read.QueryRowContext(ctx, `WITH RECURSIVE lineage AS (
+ SELECT id,caller,role,read_only,epic,task,end_value,reason FROM steps WHERE id=$1
+ UNION
+ SELECT p.id,p.caller,p.role,p.read_only,p.epic,p.task,p.end_value,p.reason
+ FROM lineage c JOIN steps p ON p.id=c.caller WHERE c.role<>$2
+) SELECT id,epic,task,end_value,reason FROM lineage WHERE role=$2 AND NOT read_only AND epic<>''`,
+		caller, role).Scan(&row.ID, &row.Epic, &row.Task, &row.End, &row.Reason)
+	if errors.Is(err, sql.ErrNoRows) {
+		return StepListing{}, nil
+	}
+	if err != nil {
+		return StepListing{}, fmt.Errorf("read assignment of %s: %w", caller, err)
+	}
+	return row, nil
+}
+
+// RunningDelegates starts from the open steps of this task, following
+// caller keys through even a finished intermediary. Siblings are independent.
+func (s *Store) RunningDelegates(ctx context.Context, epic, task, id string) (direct, nested []string, err error) {
+	rows, err := s.read.QueryContext(ctx, `WITH RECURSIVE lineage(child,immediate,caller) AS (
+ SELECT id,caller,caller FROM steps
+ WHERE epic=$1 AND task=$2 AND end_value='' AND caller<>'' AND id<>$3
+ UNION
+ SELECT c.child,c.immediate,p.caller FROM lineage c JOIN steps p ON p.id=c.caller
+ WHERE c.caller<>$3 AND p.epic=$1 AND p.task=$2 AND p.caller<>''
+) SELECT child,immediate=$3 FROM lineage WHERE caller=$3 ORDER BY child`, epic, task, id)
+	if err != nil {
+		return nil, nil, fmt.Errorf("list delegates of %s: %w", id, err)
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	for rows.Next() {
+		var child string
+		var first bool
+		if err = rows.Scan(&child, &first); err != nil {
+			return nil, nil, fmt.Errorf("read delegate of %s: %w", id, err)
+		}
+		if first {
+			direct = append(direct, child)
+		} else {
+			nested = append(nested, child)
+		}
+	}
+	if err = rows.Err(); err != nil {
+		return nil, nil, fmt.Errorf("list delegates of %s: %w", id, err)
+	}
+	return direct, nested, nil
+}

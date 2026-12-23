@@ -98,6 +98,12 @@ type gateSize struct {
 	Memory  *int64   `json:"memory,omitempty"`
 }
 
+// unadmitted reports whether s lacks an unruled node check grant. The engine runs each capture as an unnamed node
+// check, and the package gate as a named one that also declares CPU and memory floors.
+func (s gateSize) unadmitted() bool {
+	return s.Kind != string(grants.KindNodeCheck) || !s.Granted || s.Ruled
+}
+
 // errGateTrace is a trace that is not what scripts/record-effect.sh writes.
 var errGateTrace = errors.New("gate facts: malformed trace")
 
@@ -343,13 +349,8 @@ func gateChecksFor(events []journeys.Event, gates int) []journeys.Check {
 		}
 	}
 	limit = limit && named
-	// The engine runs each capture as an unnamed node check. Only the
-	// named package gate below declares CPU and memory floors.
-	unadmitted := func(s gateSize) bool {
-		return s.Kind != string(grants.KindNodeCheck) || !s.Granted || s.Ruled
-	}
 	admission := facts && len(runs) > 0 && captured && len(captures) == 3 &&
-		!slices.ContainsFunc(captures, unadmitted) &&
+		!slices.ContainsFunc(captures, gateSize.unadmitted) &&
 		!slices.ContainsFunc(runs, func(l gateLaunch) bool { return !l.Holder || !l.Granted || l.Reserved }) &&
 		!slices.ContainsFunc(checks, func(l gateLaunch) bool { return !l.Granted || l.Reserved })
 	environment := facts && len(discoveries) > 0 && len(runs) > 0 &&
@@ -360,7 +361,7 @@ func gateChecksFor(events []journeys.Event, gates int) []journeys.Check {
 			*s.Memory == gateNodeMemory
 	}
 	size := sized && len(sizes) > 0 && (gates <= 0 || len(sizes) == gates) &&
-		!slices.ContainsFunc(sizes, func(s gateSize) bool { return unadmitted(s) || !sizedAs(s) })
+		!slices.ContainsFunc(sizes, func(s gateSize) bool { return s.unadmitted() || !sizedAs(s) })
 
 	return []journeys.Check{
 		{Name: gateLimitCheck, Pass: limit},

@@ -58,7 +58,8 @@ func (s *deliveryService) Get(
 	return connect.NewResponse(&v1.DeliveryGetResponse{Record: record}), nil
 }
 
-// A live progress read has no evidence or historical snapshot semantics.
+// A live progress read ends with the before and candidate receipts of each Requirement. It gives no
+// verdict on delivered behavior and has no historical snapshot semantics.
 func (s *deliveryService) progress(
 	ctx context.Context, q *v1.DeliveryGetRequest,
 ) (*connect.Response[v1.DeliveryGetResponse], error) {
@@ -73,7 +74,7 @@ func (s *deliveryService) progress(
 	if p.Contract == "" {
 		return nil, deliveryError(store.ErrNoContract)
 	}
-	return connect.NewResponse(&v1.DeliveryGetResponse{Progress: p.Lines()}), nil
+	return connect.NewResponse(&v1.DeliveryGetResponse{Progress: append(p.Lines(), p.LedgerLines()...)}), nil
 }
 
 // Only read a pinned file from the selected agreement version on its host.
@@ -527,6 +528,9 @@ func (s *deliveryService) prepareChange(
 	row, err := s.epics.prepareExecution(ctx, site, spec, nil, change.GetWorkflow(), at)
 	if err != nil {
 		return store.ChangeRow{}, err
+	}
+	if assignmentErr := s.epics.checkAssignment(ctx, spec, row, site.getenv); assignmentErr != nil {
+		return store.ChangeRow{}, assignmentErr
 	}
 	if s.epics.stages == nil {
 		return store.ChangeRow{}, refuseEpic(connect.CodeFailedPrecondition, "delivery proof service unavailable")

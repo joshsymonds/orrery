@@ -37,7 +37,7 @@ func (owner *stageOwner) canReuseWriterChecks() bool {
 // physical observation, never permission to run, write or reopen its task.
 func (g *proofGraph) writerStages(ctx context.Context, offering bool) (gates []writerGate, err error) {
 	want := g.owner.spec
-	current := g.writerOrder[g.owner.key.Key()]
+	current := g.stageOrder[g.owner.key.Key()]
 	if current == 0 || !g.owner.canReuseWriterChecks() {
 		return nil, nil
 	}
@@ -78,7 +78,7 @@ func (g *proofGraph) writerStages(ctx context.Context, offering bool) (gates []w
 		if source == nil {
 			return nil, g.badWriterRegistration(ctx, id, offering)
 		}
-		order := g.writerOrder[source.owner.key.Key()]
+		order := g.stageOrder[source.owner.key.Key()]
 		if order >= current {
 			continue
 		}
@@ -249,7 +249,7 @@ func (g *proofGraph) writerHistory(ctx context.Context, offering bool) ([]writer
 		if row.StageKey == current {
 			p := progressOf(g.owner.key.Activation, row)
 			if p.Disposition == proof.Settled {
-				g.writerSettled[row.Obligation] = g.writerReviews[p.VerdictID]
+				g.writerSettled[row.Obligation] = g.stageReviews[p.VerdictID]
 			}
 			continue
 		}
@@ -285,7 +285,7 @@ func (g *proofGraph) writerPriors(
 	inputs map[string]proof.ResolvedInputs,
 	out map[string][]proof.RecordedObservation,
 ) error {
-	if auth.Isolation != g.in.Scope.Repository || auth.Independent || auth.Fresh || auth.FreshnessID != "" {
+	if !g.sharesEvidence(auth) {
 		return nil
 	}
 	gates, err := g.writerHistory(ctx, true)
@@ -344,7 +344,7 @@ func (g *proofGraph) writerPrior(
 // review or wall clock. Missing progress still fences earlier work.
 func (g *proofGraph) writerProgress(gate writerGate, id string) proof.StageProgress {
 	p := gate.progress[id]
-	if end := g.writerSettled[id]; end != 0 && g.writerReviews[p.VerdictID] >= end {
+	if end := g.writerSettled[id]; end != 0 && g.stageReviews[p.VerdictID] >= end {
 		return proof.StageProgress{}
 	}
 	return p
@@ -358,7 +358,7 @@ func (g *proofGraph) writerProducer(
 	receiver *proofConsumer,
 ) (*proofGraph, proof.StageProgress, string) {
 	order := func(gate writerGate) int64 {
-		return max(gate.order, g.writerReviews[g.writerProgress(gate, receiver.Obligation).VerdictID])
+		return max(gate.order, g.stageReviews[g.writerProgress(gate, receiver.Obligation).VerdictID])
 	}
 	slices.SortFunc(gates, func(a, b writerGate) int { return cmp.Compare(order(b), order(a)) })
 	var id, withdrawn string

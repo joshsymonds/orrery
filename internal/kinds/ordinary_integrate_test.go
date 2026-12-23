@@ -125,7 +125,7 @@ func TestPlannedTurn(t *testing.T) {
 		},
 		{"a result that does not decode", "{", 0},
 	} {
-		if got := PlannedTurn(tc.result); got != tc.want {
+		if got := GoverningVerification(tc.result).Turn; got != tc.want {
 			t.Errorf("%s: PlannedTurn = %d, want %d", tc.name, got, tc.want)
 		}
 	}
@@ -397,7 +397,7 @@ func TestVerificationNeedsPlannerTurn(t *testing.T) {
 	}
 	review, _ := ordinaryWitnessRows()
 	review.Runs[0].Result = verifiedOne(choice)
-	if _, _, err := OrdinaryWitness(review); err == nil || !strings.Contains(err.Error(), "no current integration") {
+	if _, err := OrdinaryWitness(review); err == nil || !strings.Contains(err.Error(), "no current integration") {
 		t.Errorf("unbound review witness: %v", err)
 	}
 }

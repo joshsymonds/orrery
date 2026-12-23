@@ -142,6 +142,7 @@ type baselineSetup struct {
 	commandOnly     bool
 	moveBase        bool
 	additionalProof bool
+	twoClaims       bool
 	writerPolicy    string
 }
 
@@ -163,7 +164,7 @@ func newBaselineFixture(t *testing.T, setup baselineSetup) *baselineFixture {
 		Limit: 60,
 		Needs: []store.EpicGateNeed{{Pool: "gate", Count: 1}},
 	}
-	row := activationDelivery(t, p, pin, stages, []store.EpicGate{gate})
+	row := activationWithPeerPolicy(t, p, pin, stages, stages, []store.EpicGate{gate}, setup.twoClaims)
 	if setup.moveBase {
 		buildWiringGit(t, pin.Repository, "commit", "--allow-empty", "-qm", "advance main")
 		head := buildWiringGit(t, pin.Repository, "rev-parse", "HEAD")
@@ -180,6 +181,9 @@ func newBaselineFixture(t *testing.T, setup baselineSetup) *baselineFixture {
 	task := &plan.Tasks[0]
 	task.Requirements = nil
 	task.Contributes = []string{"R1"}
+	if setup.twoClaims {
+		task.Contributes = append(task.Contributes, "R2")
+	}
 	// A supplied declaration needs a scoped judgment. The multi-proof case
 	// measures the command first, then reviews the file at a separate slot.
 	task.Evidence = evidence.Item{
@@ -553,7 +557,7 @@ func checkBaselineAuthority(
 		Task: "T1", Version: version, Item: item, Stage: enginehost.TaskBaseline, Slot: new(uint32),
 		Generation: task.Generation, Base: task.Build.Base, Candidate: task.Build.Base,
 	}
-	if _, err = taskLinks(row, req); err != nil {
+	if _, _, err = taskLinks(row, req); err != nil {
 		t.Fatalf("exact checking version refused: %v", err)
 	}
 	for _, mutate := range []func(*enginehost.TaskProofRequest){
@@ -566,7 +570,7 @@ func checkBaselineAuthority(
 	} {
 		stale := req
 		mutate(&stale)
-		if _, err = taskLinks(row, stale); !errors.Is(err, proof.ErrStale) {
+		if _, _, err = taskLinks(row, stale); !errors.Is(err, proof.ErrStale) {
 			t.Fatalf("accepted stale or wrong-stage request %+v: %v", stale, err)
 		}
 	}

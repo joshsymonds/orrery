@@ -168,3 +168,25 @@ func TestUsageLocalWriterSelections(t *testing.T) {
 		t.Errorf("lost step identity, duplicated usage or exposed prompt: %+v", report)
 	}
 }
+
+func TestUsageDirectorSelection(t *testing.T) {
+	path := pipelineStore(t)
+	pipelineLedger(t, ledger.Path(path))
+	seedUsageSQL(
+		t,
+		path,
+		"UPDATE epic_tasks SET turn=0, writer='engineer', writer_reason='Direct work.' WHERE epic='e' AND seq=1",
+	)
+	out, err := runUsage(t, "--local", "--store", path, "--change", "e", "--json")
+	var report struct {
+		Rows []struct {
+			WriterSelections []struct{ Source, Step string }
+		}
+	}
+	if err != nil || json.Unmarshal([]byte(out), &report) != nil || len(report.Rows) < 2 {
+		t.Fatalf("report: %v: %s", err, out)
+	}
+	if got := report.Rows[1].WriterSelections; len(got) != 1 || got[0].Source != "director" || got[0].Step != "" {
+		t.Errorf("direct assignment attributed to %+v", got)
+	}
+}

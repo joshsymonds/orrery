@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/joshsymonds/orrery/internal/proof"
 )
 
 // The commits the take main tests move claimEpic between: the merge of origin's commit into the stored base, and
@@ -205,6 +207,69 @@ func TestEndTakeMainFailedMovesNothing(t *testing.T) {
 	}
 	if got := pendingCauses(t, s); !slices.Contains(got, "take main failed: Done gate check failed") {
 		t.Errorf("pending triggers = %v, want the failure among them", got)
+	}
+}
+
+// A sibling that changes after the merge registered its proof gives the attempt inputs it cannot register. The
+// attempt's own registration is still found, still inspectable under its own key, and belongs to no other attempt or
+// merge.
+func TestTakeMainProofReturnsTheAttemptsRegistration(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	f, auth, spec, binding := stageFixture(t)
+	spec.Task, spec.Slot, spec.TaskVersion, spec.Try = "", nil, 0, 0
+	spec.Node, spec.Attempt, spec.Round, spec.Generation, spec.Provisional = TakeMainPath(1), 2, 3, 4, true
+	spec.Candidate = takeMerge
+	proofExec(t, f.store, `INSERT INTO epic_node_runs(epic,path,id,node,kind,state,attempt,round,mark,revision)
+ VALUES ($1,$2,'id',$3,$3,'running',2,3,4,$4)`, spec.Change, spec.Node, TakeMainKind, spec.Candidate)
+	if _, err := f.store.TakeMainProof(ctx, spec); !errors.Is(err, proof.ErrStale) {
+		t.Fatalf("TakeMainProof before any registration err = %v, want stale", err)
+	}
+	key, err := f.store.PrepareStage(ctx, auth, spec, binding)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	changed := spec
+	changed.InputDigest = "a sibling task was accepted"
+	if _, err = f.store.PrepareStage(ctx, auth, changed, binding); !errors.Is(err, ErrStageRegistrationConflict) {
+		t.Fatalf("PrepareStage with changed inputs err = %v, want the registration conflict", err)
+	}
+	held, err := f.store.TakeMainProof(ctx, changed)
+	if err != nil || !reflect.DeepEqual(held, spec) {
+		t.Fatalf("TakeMainProof = %+v, %v, want the registered %+v", held, err, spec)
+	}
+	if again, prepErr := f.store.PrepareStage(ctx, auth, held, binding); prepErr != nil || again != key {
+		t.Errorf("PrepareStage of the held registration = %v, %v, want its own key", again, prepErr)
+	}
+	if _, err = f.store.InspectDelivery(ctx, auth, key.Activation); err != nil {
+		t.Errorf("InspectDelivery of the held registration: %v", err)
+	}
+
+	for name, mutate := range map[string]func(*proof.ActivationSpec){
+		"attempt":    func(s *proof.ActivationSpec) { s.Attempt++ },
+		"merge":      func(s *proof.ActivationSpec) { s.Candidate = takeOrigin },
+		"request":    func(s *proof.ActivationSpec) { s.Node = TakeMainPath(2) },
+		"agreement":  func(s *proof.ActivationSpec) { s.Effective.Version++ },
+		"actor":      func(s *proof.ActivationSpec) { s.Actor += "2" },
+		"authority":  func(s *proof.ActivationSpec) { s.Authority += "2" },
+		"resolution": func(s *proof.ActivationSpec) { s.ResolutionDigest += "2" },
+		"policy":     func(s *proof.ActivationSpec) { s.PolicyDigest += "2" },
+		"base":       func(s *proof.ActivationSpec) { s.ExecutionBase = takeOrigin },
+		"repository": func(s *proof.ActivationSpec) { s.Repository += "2" },
+		"scope":      func(s *proof.ActivationSpec) { s.Composition = &proof.Composition{Tasks: []int64{23}} },
+	} {
+		other := changed
+		mutate(&other)
+		if _, err = f.store.TakeMainProof(ctx, other); !errors.Is(err, proof.ErrStale) {
+			t.Errorf("TakeMainProof of another %s err = %v, want stale", name, err)
+		}
+	}
+	if err = f.store.InvalidateStage(ctx, auth, key.Activation, "withdrawn"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.store.TakeMainProof(ctx, changed); !errors.Is(err, proof.ErrStale) {
+		t.Errorf("TakeMainProof of a retired registration err = %v, want stale", err)
 	}
 }
 

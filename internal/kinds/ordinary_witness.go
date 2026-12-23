@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/failtext"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -90,29 +91,61 @@ func OrdinaryGateChecks(flow store.EpicFlow) ([]store.NodeCheck, error) {
 	return checks, nil
 }
 
+// IntegrationWitness ties the reviewer’s output to the exact receipts used to check its answers.
+type IntegrationWitness struct {
+	Output       string
+	Skips        []PlannedSkip
+	Tasks        []store.ChangeTask
+	Required     bool
+	requirements []store.ChangeRequirement
+	results      []reproduced
+}
+
+type reproduced struct {
+	item  evidence.Item
+	check store.NodeCheck
+}
+
 // OrdinaryWitness binds the selected test reproductions to the successful integration attempt, and returns the actual
 // outputs for the independent reviewer with every check the selection skipped. An exit code alone cannot establish
 // that a particular test caught the defect, and skips alone give the reviewer no output to inspect, so a selection
 // that reproduced no test item gives no witness.
-func OrdinaryWitness(rows Rows) (string, []PlannedSkip, error) {
+func OrdinaryWitness(rows Rows) (IntegrationWitness, error) {
 	run, choice := ordinaryIntegration(rows)
 	if choice == nil {
-		return "", nil, errors.New("no current integration for the independent reviewer")
+		return IntegrationWitness{}, errors.New("no current integration for the independent reviewer")
 	}
 	tests := choice.reproductionTests(rows.Epic.Requirements)
 	if len(tests) == 0 {
-		return "", nil, fmt.Errorf("no test reproduction selected on %s for the independent reviewer", run.Revision)
+		return IntegrationWitness{}, fmt.Errorf(
+			"no test reproduction selected on %s for the independent reviewer",
+			run.Revision,
+		)
 	}
+	plan := Comparisons(rows.Epic)
+	tasks := plan.Tasks
+	if len(integratedTasks(run, rows, tasks)) != len(tasks) {
+		return IntegrationWitness{}, errors.New("the passed integration lacks a comparison task")
+	}
+	w := IntegrationWitness{
+		Tasks:        tasks,
+		Required:     plan.Required,
+		Skips:        plannedSkips(choice),
+		requirements: rows.Epic.Requirements,
+	}
+	tests = plan.tests(tests, w.requirements)
 	var facts strings.Builder
-	for _, req := range tests {
-		check, _, ok := reproCheck(rows.Checks, run, req.ID)
-		if !ok || !completedReproduction(check, req) {
-			return "", nil, fmt.Errorf("no completed reproduction for %s on %s", req.ID, run.Revision)
+	for _, test := range tests {
+		check, _, ok := reproCheck(rows.Checks, run, test.ref)
+		if !ok || reproductionShortfall(check, test.item) != "" ||
+			len(tasks) > 0 && (check.Epic != rows.Epic.ID || check.Path != run.Path) {
+			return IntegrationWitness{}, fmt.Errorf("no completed reproduction for %s on %s", test.ref, run.Revision)
 		}
+		w.results = append(w.results, reproduced{item: test.item, check: check})
 		fmt.Fprintf(
 			&facts,
 			"Reproduction %s at %s with tests from %s on base %s (overlay %s), argv %q, exit %d, stdout %q, stderr %q\n",
-			req.ID,
+			test.ref,
 			check.ID,
 			run.Revision,
 			rows.Epic.Base,
@@ -123,15 +156,8 @@ func OrdinaryWitness(rows Rows) (string, []PlannedSkip, error) {
 			failtext.Tail(check.Stderr),
 		)
 	}
-	return facts.String(), plannedSkips(choice), nil
-}
-
-func completedReproduction(check store.NodeCheck, req store.ChangeRequirement) bool {
-	return check.State == store.NodeEnded && check.NotRun == "" && !check.TimedOut && check.Revision != "" &&
-		check.Stopped == "" &&
-		check.Exit != store.EnvironmentExit &&
-		slices.Equal(check.Argv, req.Item.Capture) &&
-		check.Limit == req.Item.Limit
+	w.Output = facts.String()
+	return w, nil
 }
 
 // plannedSkips returns, in recorded order, each gate choice records as not run and each reproduction it skips with a

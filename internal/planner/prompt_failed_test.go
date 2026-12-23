@@ -39,6 +39,27 @@ func TestFailedTaskContextShowsTheFailureReasonUnderItsLine(t *testing.T) {
 	)
 }
 
+// The first planner turn of an assigned Change is a recovery. It reads the failure and the whole of each note, with no
+// earlier turn made up for the assignment.
+func TestFirstTurnAfterAnAssignmentReadsItsFailureAndNotes(t *testing.T) {
+	t.Parallel()
+	const failure, note = "red: the test passed on the base", "T1 stopped. Its host kept the worktree."
+	epic := failedTaskEpic(failure, nil)
+	epic.Tasks = epic.Tasks[1:]
+	epic.Tasks[0].Seq, epic.Tasks[0].Turn = 1, 0
+	epic.Turns = []store.EpicTurn{{Seq: 1, State: "running"}}
+	epic.Questions = nil
+	epic.Decisions = []store.EpicDecision{
+		{Seq: 1, ID: "T1-stop", Text: note, Maker: store.Maker{By: store.MakerOrreryd}},
+	}
+	inOrder(t, promptOf(t, epic, 1, claimedOf("T1-failed")),
+		"\n## New notes\n- T1-stop (by orreryd): "+note+"\n",
+		"- T1 [failed] a failed task\n",
+		"\n  failure: "+failure+"\n",
+		"\n## Failed turns\nNone.\n",
+	)
+}
+
 func TestFailedTaskContextOpenTaskShowsNeitherFailureNorNeededFiles(t *testing.T) {
 	t.Parallel()
 	epic := syntheticEpic()

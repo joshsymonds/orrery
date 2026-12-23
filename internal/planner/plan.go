@@ -380,25 +380,25 @@ func closesOf(closes string) []string {
 // Task is one task the planner proposes for the epic. Its evidence string holds the writer choice, primary
 // item and further proofs. EvidenceError is why a string did not read, and check.go refuses it. DependsOn is the tasks
 // this one depends on, each a T<n> of the epic or the title of a task of the return. Parse reads it from the key
-// depends_on, a JSON array of strings written as a string; DependsOnError is why that string did not read, and
-// check.go refuses it.
+// depends_on, a string containing an array or grouped links. Check refuses DependsOnError.
 type Task struct {
 	Writer             string          `json:"-"`
 	WriterReason       string          `json:"-"`
 	AdditionalEvidence []evidence.Item `json:"-"`
 
-	Title          string        `json:"title"`
-	Kind           string        `json:"kind"` // "" for an ordinary task, or store.TaskKindDesign
-	Deliverable    string        `json:"deliverable"`
-	Files          []string      `json:"files"`
-	Requirements   []string      `json:"requirements"`
-	Contributes    []string      `json:"contributes"`
-	TestChanges    []string      `json:"-"` // read by Parse from the key test_changes
-	DependsOn      []string      `json:"-"` // read by Parse from the key depends_on
-	DependsOnError string        `json:"-"`
-	Gate           string        `json:"gate"`
-	Evidence       evidence.Item `json:"evidence"`
-	EvidenceError  string        `json:"-"`
+	Title            string        `json:"title"`
+	Kind             string        `json:"kind"` // "" for an ordinary task, or store.TaskKindDesign
+	Deliverable      string        `json:"deliverable"`
+	Files            []string      `json:"files"`
+	Requirements     []string      `json:"requirements"`
+	Contributes      []string      `json:"contributes"`
+	TestChanges      []string      `json:"-"` // read by Parse from the key test_changes
+	DependsOn        []string      `json:"-"` // read by Parse from the key depends_on
+	DependsOnError   string        `json:"-"`
+	IntegrationGroup int64         `json:"-"`
+	Gate             string        `json:"gate"`
+	Evidence         evidence.Item `json:"evidence"`
+	EvidenceError    string        `json:"-"`
 }
 
 // UnmarshalJSON reads a task's evidence string. An old single-item object still decodes, without a
@@ -560,11 +560,23 @@ func readDependsOnKeys(ret *Return, tasks []map[string]json.RawMessage) error {
 	return nil
 }
 
-// readDependsOn fills task's DependsOn from text, the depends_on string of a task: a JSON array of strings. Blank text
-// and an empty array read as none. Text that is not such an array, a null included, leaves the list empty and sets
-// DependsOnError.
+// Independent tasks name only their prerequisites. A joint handoff also
+// needs a turn-local group and an explicit (possibly empty) list of prerequisites.
 func readDependsOn(task *Task, text string) {
-	if strings.TrimSpace(text) == "" {
+	text = strings.TrimSpace(text)
+	if strings.HasPrefix(text, "{") {
+		var links store.TaskLinks[string]
+		if err := decodeFields([]byte(text), &links); err != nil {
+			task.DependsOnError = err.Error()
+		} else if links.IntegrationGroup <= 0 || links.Requires == nil {
+			task.DependsOnError = "give a positive integration_group and a requires array"
+		} else {
+			task.IntegrationGroup = links.IntegrationGroup
+			task.DependsOn = links.Requires
+		}
+		return
+	}
+	if text == "" {
 		return
 	}
 	var names []string

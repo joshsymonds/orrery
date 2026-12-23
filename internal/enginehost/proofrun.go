@@ -21,25 +21,11 @@ import (
 // ProofRunServices is an explicit construction seam, independent of Serve.
 // A test can replace any single service without launching physical work.
 type ProofRunServices struct {
-	Coordinator proof.Coordinator
 	Ownership   proof.OwnershipStore
 	Executor    proof.PhysicalExecutor
 	Resolver    proof.InputResolver
 	Model       proof.Responder
 	Application proof.ApplicationService
-}
-
-// StagedProofRuns installs no workers or routes.
-func StagedProofRuns() ProofRunServices {
-	off := proof.UnavailableRuns{}
-	return ProofRunServices{
-		Coordinator: off,
-		Ownership:   off,
-		Executor:    off,
-		Resolver:    off,
-		Model:       off,
-		Application: off,
-	}
 }
 
 // ProofRunLedger provides fenced writes and idempotent delivery reads.
@@ -201,7 +187,7 @@ func (driver *runDriver) reserve(
 ) (proof.Reservation, error) {
 	// Only the reservation resolver sees the completed inventory. Ownership,
 	// launch and both sides of judgment use the original context.
-	probe := inventory.reservationContext(ctx, driver.auth)
+	probe := inventory.reservationContext(probeFor(ctx, "reservation"), driver.auth)
 	in, err := driver.host.Services.Resolver.Resolve(probe, driver.auth, set.Inputs.InputRequest)
 	if err != nil {
 		return proof.Reservation{}, fmt.Errorf("resolve inputs: %w", err)
@@ -243,7 +229,7 @@ func (h *ProofCoordinator) offer(
 			driver := runDriver{host: h, auth: auth}
 			res, err := driver.reserve(ctx, set, inventory)
 			if err == nil && res.Created {
-				err = h.drive(ctx, auth, res.Work.Fence)
+				err = h.drive(inventory.launchContext(ctx, auth, res.Work.Fence), auth, res.Work.Fence)
 			}
 			work[i], errs[i] = res.Work, err
 		})
@@ -482,7 +468,7 @@ func (driver *runDriver) observeFresh(ctx context.Context) error {
 	if !proto.Equal(done.GetAttempt(), driver.work.Attempt) || !slices.Equal(done.ObservationIds, ids) {
 		return proof.ErrIntegrity
 	}
-	return driver.settle(ctx, ids)
+	return driver.settle(context.WithValue(ctx, capturedReports{}, ids), ids)
 }
 
 // settle cleans the retained attempt, delivers its reports, and completes the attempt once nothing remains unresolved.

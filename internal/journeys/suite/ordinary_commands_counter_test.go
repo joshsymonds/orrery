@@ -24,6 +24,9 @@ func TestGoCounterNamesOnlyExpectedInvocations(t *testing.T) {
 	farewell := []string{"test", "-count=1", "-v", "-run", "^TestFarewell$", "."}
 	greetingOverlay := slices.Insert(slices.Clone(capture), 1, "-overlay=greeting-overlay.json")
 	overlay := slices.Insert(slices.Clone(farewell), 1, "-overlay=farewell-overlay.json")
+	diagnostic := func(name string) []string {
+		return []string{"test", "-overlay=" + name + "-overlay.json", "-count=1", "-v", "-run", "^TestDiagnostic$", "."}
+	}
 	gate := []string{"test", "-count=1", "./..."}
 	whole := []string{"test", "-count=1", "-json", "-exec", "./scripts/time-test", "./..."}
 	changed := []string{"test", "-count=1", "-json", "-exec", "./scripts/time-test", "."}
@@ -40,8 +43,32 @@ func TestGoCounterNamesOnlyExpectedInvocations(t *testing.T) {
 		argv []string
 		want string
 	}{
+		{"recipe ready", reviewed, "", []string{"test", "-count=1", "-v", "-run", "^TestReady$", "."}, "ready-recipe"},
+		{
+			"recipe control",
+			reviewed,
+			"",
+			[]string{"test", "-count=1", "-v", "-run", "^TestNonEmpty$", "."},
+			"control-recipe",
+		},
+		{
+			"ready",
+			[]string{"ORRERY_RUN_INFO=fixture"},
+			"",
+			[]string{"test", "-count=1", "-v", "-run", "^TestReady$", "."},
+			"ready",
+		},
+		{
+			"unadmitted ready",
+			[]string{"ORRERY_RUN_INFO="},
+			"",
+			[]string{"test", "-count=1", "-v", "-run", "^TestReady$", "."},
+			"unknown",
+		},
 		{"recipe member", reviewed, "", member, "recipe"},
 		{"recipe claim capture", reviewed, "", capture, "recipe"},
+		{"Engineer example", reviewed, "", []string{"test", "-count=1", "-v", "-run", "^Example$", "."}, "example"},
+		{"unreviewed example", nil, "", []string{"test", "-count=1", "-v", "-run", "^Example$", "."}, "unknown"},
 		{"direct capture", []string{"ORRERY_RUN_INFO=fixture"}, "", capture, "direct"},
 		{"greeting overlay", []string{"ORRERY_RUN_INFO=fixture"}, "", greetingOverlay, "greeting-capture"},
 		{"unadmitted overlay", nil, "", greetingOverlay, "unknown"},
@@ -66,6 +93,11 @@ func TestGoCounterNamesOnlyExpectedInvocations(t *testing.T) {
 		{"farewell capture", nil, "", overlay, "farewell-capture"},
 		{"reviewed overlay", reviewed, "", overlay, "unknown"},
 		{"another overlay", nil, "", slices.Replace(slices.Clone(overlay), 1, 2, "-overlay=other.json"), "unknown"},
+		{"routed overlay", []string{"ORRERY_RUN_INFO=fixture"}, "", diagnostic("routed"), "routed-capture"},
+		{"moved overlay", []string{"ORRERY_RUN_INFO=fixture"}, "", diagnostic("moved"), "moved-capture"},
+		{"quiet overlay", []string{"ORRERY_RUN_INFO=fixture"}, "", diagnostic("quiet"), "quiet-capture"},
+		{"other diagnostic overlay", []string{"ORRERY_RUN_INFO=fixture"}, "", diagnostic("loud"), "unknown"},
+		{"unadmitted diagnostic overlay", nil, "", diagnostic("quiet"), "unknown"},
 		{"gate", nil, "", gate, "gate"},
 		{"whole report", wholeEnv, "", whole, "whole"},
 		{"affected report", changedEnv, "", changed, "changed"},

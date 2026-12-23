@@ -706,3 +706,24 @@ func TestUnpublishedUndeterminedResumesBeforeLanding(t *testing.T) {
 		t.Fatalf("phase %s, landing %v after proof: %s", epic.Phase, epic.Landing, logs)
 	}
 }
+
+func TestEngineerReturnWithNoPublishingSteps(t *testing.T) {
+	t.Parallel()
+	epic := store.ChangeRow{ID: runEpic, StoredBase: "head", Tasks: []store.ChangeTask{{Seq: 1}}}
+	request := &enginehost.CandidateCorrectionError{Change: runEpic, Candidate: "head"}
+	if !canReturnCandidate(epic, request, 0, authorizeShipment, "") {
+		t.Error("refusal ignored at the only barrier")
+	}
+	request.Candidate = "merge"
+	if canReturnCandidate(epic, request, 0, authorizeShipment, "") {
+		t.Error("stale refusal")
+	}
+	epic.ReleaseSteps = []store.EpicReleaseStep{{}}
+	if !canReturnCandidate(epic, request, 1, authorizeShipment, "merge") {
+		t.Error("merge refused")
+	}
+	if canReturnCandidate(epic, request, 0, authorizeShipment, "merge") ||
+		canReturnCandidate(epic, request, 1, launchShipment, "merge") {
+		t.Error("returned after publication or during launch")
+	}
+}

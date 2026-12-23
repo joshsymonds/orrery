@@ -1,6 +1,8 @@
 package build
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/joshsymonds/orrery/internal/failtext"
@@ -97,6 +99,8 @@ func unitFailureKind(view View, action Action) string {
 	switch {
 	case action.Move.MovedBy == store.MovedByFinding:
 		return failureFinding
+	case action.retained != nil:
+		return failureGreen
 	case build.Stage == StageImplement && view.Step != nil && view.Step.End == endChecksFailed &&
 		action.Reason == endText(view.Step):
 		return failureCheck
@@ -123,4 +127,51 @@ func repeatedTries(tries []store.TaskRung, tree, signature string) []store.TaskR
 		}
 	}
 	return repeated
+}
+
+// correctionDue uses the observation at failure, before any later receipt
+// can supersede it. On a commission the same gate can find a different
+// defect on different work. repeatPark handles unchanged failures.
+func correctionDue(view View, action Action, move store.RungMove) bool {
+	if move.Signature == "" || action.Decision != nil {
+		return false
+	}
+	if move.MovedBy != store.MovedByFinding {
+		check := view.ordinaryCheck
+		if action.retained != nil {
+			check = &action.retained.check
+		}
+		if check == nil || check.Exit == 0 || check.TimedOut {
+			return false
+		}
+	}
+	return view.Task.DirectAssignment() || !slices.ContainsFunc(view.Task.Rungs, func(try store.TaskRung) bool {
+		return try.Rung < store.RungOf(view.Task.Build) && try.Signature == move.Signature
+	})
+}
+
+// failedTry returns the try task's build is on, and whether it ended failed.
+func failedTry(task store.ChangeTask) (store.TaskRung, bool) {
+	rung := store.RungOf(task.Build)
+	for _, try := range task.Rungs {
+		if try.Rung == rung {
+			return try, try.Outcome == store.RungFailed
+		}
+	}
+	return store.TaskRung{}, false
+}
+
+// correction returns the failure the engineer is briefed with: the try's, and where each confirmed finding is and what
+// shows it, since no orchestrator restates them.
+func correction(view View, text string) string {
+	for _, finding := range reviewFindings(view) {
+		if finding.Result != resultConfirmed {
+			continue
+		}
+		text += fmt.Sprintf("\n%s at %s: %s", finding.ID, finding.Location, finding.Evidence)
+		if finding.Reason != "" {
+			text += "\nVerified: " + finding.Reason
+		}
+	}
+	return store.CapTurnText(text)
 }

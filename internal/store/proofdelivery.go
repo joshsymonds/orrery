@@ -240,7 +240,12 @@ func (g *deliveryProjection) measureDelivery(
 		item.InapplicableReason = "no after-release binding"
 		return item, nil
 	}
-	if jointInputs(g.delivery.Plan, item.Change, manifest) {
+	joint, reason := deliveryInputs(g.delivery.Plan, item.Change, manifest)
+	if reason != "" {
+		item.InapplicableReason = reason
+		return item, nil
+	}
+	if joint {
 		item.Phase = jointObservation
 	}
 	item.Applicable = true
@@ -256,9 +261,15 @@ func (g *deliveryProjection) measureDelivery(
 	return item, nil
 }
 
-// A local candidate identifies itself. Every other delivered Change must
-// appear as a resolved source at its actual revision in the same invocation.
-func jointInputs(plan *v1.DeliveryPlan, local string, manifest *v1.ProofRecord_Manifest) bool {
+// A local candidate identifies itself. A measurement of all delivered peers is
+// joint. Even a partial measurement must agree with every peer it identifies.
+// A source digest alone cannot establish the revision of a named Change.
+func deliveryInputs(
+	plan *v1.DeliveryPlan,
+	local string,
+	manifest *v1.ProofRecord_Manifest,
+) (joint bool, reason string) {
+	joint = true
 	for _, change := range plan.Changes {
 		if change.Id == local {
 			continue
@@ -268,18 +279,26 @@ func jointInputs(plan *v1.DeliveryPlan, local string, manifest *v1.ProofRecord_M
 			if input.Name != change.Id {
 				continue
 			}
-			if input.Identity == "" || input.Identity != change.ReleasedRevision ||
-				input.State != v1.ProofRecord_OUTCOME_SUCCEEDED ||
-				input.Provenance == "" {
-				return false
+			switch {
+			case input.Identity == "" && input.Sha256 != "":
+				return false, fmt.Sprintf("source %s has a digest but no delivered revision", change.Id)
+			case change.ReleasedRevision == "":
+				return false, fmt.Sprintf("source %s has no released revision yet", change.Id)
+			case input.Identity != "" && input.Identity != change.ReleasedRevision:
+				return false, fmt.Sprintf(
+					"different delivered combination: %s is now at %s",
+					change.Id,
+					change.ReleasedRevision,
+				)
+			case input.Identity == "" || input.State != v1.ProofRecord_OUTCOME_SUCCEEDED || input.Provenance == "":
+				joint = false
+			default:
+				found = true
 			}
-			found = true
 		}
-		if !found {
-			return false
-		}
+		joint = joint && found
 	}
-	return true
+	return joint, ""
 }
 
 func observationOutcome(record *proof.Record, manifest *v1.ProofRecord_Manifest, member string) string {

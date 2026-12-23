@@ -35,7 +35,7 @@ func TestNativeRouting(t *testing.T) {
 	if _, _, err = policy.Route("claude", "chatgpt/unknown"); err == nil {
 		t.Error("unknown aliases must fail closed")
 	}
-	if policy.Implementation("prior") != "only" {
+	if policy.Implementation("prior", false) != "only" {
 		t.Error("prior assignment bypassed current writer policy")
 	}
 }

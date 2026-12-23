@@ -105,7 +105,7 @@ func ladderWaitCheck(t *testing.T, c ladderWaitCase, attempt int64) {
 		t.Errorf("build attempt %d held %q base %s, want attempt %d with no hold on %s",
 			task.Build.Attempt, task.Build.Held, task.Build.Base, attempt, c.base)
 	}
-	ladderCarryMerged(t, c.worktree, 2, c.base)
+	ladderCarryMerged(t, c.worktree, c.base)
 	if n := len(task.Versions); n != 0 {
 		t.Errorf("task has %d versions, want none", n)
 	}

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -823,6 +824,53 @@ func TestBriefKnownFailuresStartAppendsBlockAfterBrief(t *testing.T) {
 			}
 			if !slices.Equal(known.epics, []string{setup.epic.ID}) {
 				t.Errorf("KnownFailures reads = %q, want one of epic %s", known.epics, setup.epic.ID)
+			}
+		})
+	}
+}
+
+func TestLeadWriterRouting(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, lead, want      string
+		seq, turn, generation int64
+	}{
+		{"commission", "lead", "lead", 1, 0, 0},
+		{"reopened commission", "lead", "lead", 1, 0, 1},
+		{"planned first task", "lead", "general", 1, 1, 0},
+		{"other task", "lead", "general", 2, 0, 0},
+		{"removed override", "", "general", 1, 0, 0},
+		{"ineligible lead", "director", "", 1, 0, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			setup := newStartSetup(t, readoptCommandGate("check"))
+			rolestest.Write(t, setup.getenv("XDG_CONFIG_HOME"),
+				roles.Role{Name: "lead", Harness: roles.HarnessClaude, WriterGuide: "own a Change"},
+				roles.Role{Name: "general", Harness: roles.HarnessClaude, WriterGuide: "planned work"},
+				roles.Role{Name: "director", Harness: roles.HarnessClaude},
+			)
+			policy := "writer = \"general\"\n"
+			if tc.lead != "" {
+				policy += "lead_writer = \"" + tc.lead + "\"\n"
+			}
+			path := filepath.Join(filepath.Dir(setup.rolesPath), "routing.toml")
+			if err := os.WriteFile(path, []byte(policy), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			task := startTask(setup.base)
+			task.Seq, task.Turn, task.Generation = tc.seq, tc.turn, tc.generation
+			task.Writer = "prior"
+			r := startRunner(setup, &startSteps{}, &startEvidence{})
+			start, err := r.implementerStart(t.Context(), setup.epic, task, "lead-test")
+			if tc.want == "" {
+				if err == nil || !strings.Contains(err.Error(), "director") {
+					t.Fatalf("expected ineligible writer refusal, got %v", err)
+				}
+				return
+			}
+			if err != nil || start.Agent != tc.want || start.Role != "implementer" {
+				t.Fatalf("want %s as implementer, got %s as %s, err %v", tc.want, start.Agent, start.Role, err)
 			}
 		})
 	}

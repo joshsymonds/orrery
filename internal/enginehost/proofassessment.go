@@ -13,6 +13,7 @@ import (
 
 // Only a joint verifier can opt in to judging several receivers together.
 // The installed release reviewer and the working Director keep their own protocols.
+// A Task's witness and candidate are each judged on one command's own report.
 type batchAssessor interface {
 	observationAssessor
 	AssessProofs(context.Context, []ReleaseClaim) ([]ReleaseVerdict, error)
@@ -41,7 +42,8 @@ func (driver *runDriver) batchJudge(ctx context.Context) func([]ReleaseClaim) ([
 	model, ok := driver.host.Services.Model.(batchAssessor)
 	app, installed := driver.host.Services.Application.(ProofApplicability)
 	if !ok || !installed || driver.auth.Independent || driver.auth.Fresh || driver.auth.FreshnessID != "" ||
-		key.Stage == releaseStage || key.Stage == fulfillmentStage || !driver.canAssessTogether(app) {
+		key.Stage == releaseStage || key.Stage == fulfillmentStage || commandStage(key.Stage) ||
+		!driver.canAssessTogether(app) {
 		return nil
 	}
 	return func(claims []ReleaseClaim) ([]ReleaseVerdict, error) {
@@ -167,8 +169,15 @@ func (m ProofModel) AssessProofs(ctx context.Context, claims []ReleaseClaim) ([]
 	summary.GetRequest().Receiver = nil
 	app := summary.GetRequest().GetApplicability()
 	app.Source, app.Required, app.ReceiverManifestId = nil, nil, ""
-	question := revisionQuestion(first, batchQuestion)
-	answer, err := m.ask(ctx, proof.Judgment{Request: summary}, question, claimsField, rows)
+	question := comparisonQuestion(claims, batchQuestion)
+	answer, err := m.ask(
+		ctx,
+		proof.Judgment{Request: summary},
+		question,
+		claimsField,
+		rows,
+		assessmentReplay(claims),
+	)
 	if err != nil {
 		return nil, err
 	}

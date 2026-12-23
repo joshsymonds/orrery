@@ -484,3 +484,14 @@ func stepGitCount(field string) (int64, error) {
 	}
 	return n, nil
 }
+
+// CandidateFailure applies the same Git checks as an Engineer handoff.
+// An existing commit cannot grant itself any additional file ownership.
+func CandidateFailure(ctx context.Context, host hostexec.Host, dir, base, candidate string, files []string) string {
+	for _, check := range commitChecks(ctx, host, dir, base, candidate, files) {
+		if !check.OK {
+			return check.Name + ": " + check.Detail
+		}
+	}
+	return ""
+}

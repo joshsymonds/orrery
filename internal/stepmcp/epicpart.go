@@ -2,6 +2,7 @@ package stepmcp
 
 import (
 	"cmp"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -25,6 +26,7 @@ const (
 	partContract     = "contract"
 	partWorkflow     = "workflow"
 	partReport       = "report"
+	partReleases     = "releases"
 	partTask         = "task"
 	partQuestion     = "question"
 	partDecision     = "decision"
@@ -35,7 +37,7 @@ const (
 
 // epicPartNames names the parts change_get accepts, in the order its refusal of an unknown part lists them.
 const epicPartNames = "tasks, turns, decisions, questions, requirements, amendments, history, contract, workflow, " +
-	"report, task, question, decision, turn, requirement, amendment or planner/<topic>"
+	"report, releases, task, question, decision, turn, requirement, amendment or planner/<topic>"
 
 // The limits of change_get and design_stage. A list part's limit counts items, and a text part's or an item's limit counts
 // runes; an absent or zero limit is the default of the part's kind. itemTextCap is the rune cap of an item line's text.
@@ -126,7 +128,7 @@ func needsPart(key, want, part string) error {
 func isEpicPart(part string) bool {
 	switch part {
 	case partTasks, partTurns, partDecisions, partQuestions, partRequirements, partAmendments, partHistory,
-		partContract, partWorkflow, partReport, partTask, partQuestion, partDecision, partTurn, partRequirement, partAmendment:
+		partReleases, partContract, partWorkflow, partReport, partTask, partQuestion, partDecision, partTurn, partRequirement, partAmendment:
 		return true
 	}
 	return false
@@ -146,16 +148,7 @@ func epicPartText(args epicGetArgs, epic *v1.StoredEpic) (string, error) {
 	paged := pageArgs{offset: args.Offset, limit: args.Limit}
 	switch args.Part {
 	case partTasks:
-		page := pageList(partTasks, mapItems(epic.GetTasks(), taskItem), paged)
-		if epic.GetTaskCandidate() != "" || epic.GetStoredBase() != "" {
-			page = fmt.Sprintf(
-				"candidate %s, stored base %s\n%s",
-				cmp.Or(epic.GetTaskCandidate(), "none"),
-				cmp.Or(epic.GetStoredBase(), "none"),
-				page,
-			)
-		}
-		return page, nil
+		return taskListPage(epic, paged), nil
 	case partTurns:
 		return pageList(partTurns, mapItems(epic.GetTurns(), turnItem), paged), nil
 	case partDecisions:
@@ -177,6 +170,8 @@ func epicPartText(args epicGetArgs, epic *v1.StoredEpic) (string, error) {
 		return pageText(partContract, text, paged), nil
 	case partWorkflow:
 		return pageText(partWorkflow, workflowText(epic.GetWorkflow()), paged), nil
+	case partReleases:
+		return releasePage(epic.GetReleases(), paged)
 	case partReport:
 		text, err := reportText(epic.GetReport())
 		if err != nil {
@@ -186,6 +181,19 @@ func epicPartText(args epicGetArgs, epic *v1.StoredEpic) (string, error) {
 	default:
 		return itemPartText(args, epic)
 	}
+}
+
+func taskListPage(epic *v1.StoredEpic, paged pageArgs) string {
+	page := pageList(partTasks, mapItems(epic.GetTasks(), taskItem), paged)
+	if epic.GetTaskCandidate() != "" || epic.GetStoredBase() != "" {
+		page = fmt.Sprintf(
+			"candidate %s, stored base %s\n%s",
+			cmp.Or(epic.GetTaskCandidate(), "none"),
+			cmp.Or(epic.GetStoredBase(), "none"),
+			page,
+		)
+	}
+	return page
 }
 
 // itemPartText returns one item as paged protobuf JSON, including the entire evidence spec when present.
@@ -417,4 +425,41 @@ func nonEmpty(fields []string) []string {
 func firstLine(text string) string {
 	first, _, _ := strings.Cut(text, "\n")
 	return first
+}
+
+// releasePage exposes the destination checks on the same authorized Change read.
+// Keep reviewer and planner records out of the response. A step can succeed
+// on a queue receipt, so the reason must travel with its result.
+func releasePage(runs []*v1.EpicReleaseRun, page pageArgs) (string, error) {
+	type result struct {
+		Part     string `json:"part"`
+		Position int64  `json:"position"`
+		Attempt  int64  `json:"attempt"`
+		Head     string `json:"head"`
+		Passed   bool   `json:"passed"`
+		Reason   string `json:"reason"`
+		Evidence string `json:"evidence"`
+	}
+	rows := make([]result, 0, len(runs))
+	for _, r := range runs {
+		if r.GetPart() == "release" || r.GetPart() == "named" {
+			rows = append(
+				rows,
+				result{
+					r.GetPart(),
+					r.GetPosition(),
+					r.GetAttempt(),
+					r.GetHead(),
+					r.GetPassed(),
+					r.GetReason(),
+					r.GetEvidence(),
+				},
+			)
+		}
+	}
+	data, err := json.Marshal(rows)
+	if err != nil {
+		return "", fmt.Errorf("encode release results: %w", err)
+	}
+	return pageText(partReleases, string(data), page), nil
 }

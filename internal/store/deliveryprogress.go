@@ -42,6 +42,7 @@ type DeliveryProgress struct {
 	Paused         bool                    `json:"paused,omitempty"`
 	Parked         bool                    `json:"parked,omitempty"`
 	Questions      int64                   `json:"questions,omitempty"`
+	Ledger         DeliveryLedger          `json:"-"`
 	StandingWait   *Wait                   `json:"-"`
 	ImplementTimes map[int64]time.Duration `json:"-"`
 }
@@ -104,14 +105,14 @@ func (s *Store) deliveryProgress(
 	}
 	// Turns are in sequence order. A failed or freed turn made no plan.
 	for _, turn := range slices.Backward(change.Turns) {
-		if turn.State == "succeeded" {
+		if turn.State == turnSucceeded {
 			if !turn.Ended.IsZero() && !turn.Ended.After(at) {
 				p.Previous = &ProgressDelta{Turn: turn.Seq, At: turn.Ended, Seconds: at.Unix() - turn.Ended.Unix()}
 			}
 			break
 		}
 	}
-	if err = p.read(ctx, tx, change); err != nil {
+	if err = p.read(ctx, tx, change, live); err != nil {
 		return DeliveryProgress{}, errors.Join(fmt.Errorf("progress for %s: %w", change.ID, err), tx.Rollback())
 	}
 	if err = tx.Commit(); err != nil {
@@ -123,7 +124,7 @@ func (s *Store) deliveryProgress(
 const progressAgreementSQL = `SELECT contract,version,revision FROM delivery_changes
  WHERE change_id=$1 ORDER BY revision DESC LIMIT 1`
 
-func (p *DeliveryProgress) read(ctx context.Context, tx *sql.Tx, change ChangeRow) error {
+func (p *DeliveryProgress) read(ctx context.Context, tx *sql.Tx, change ChangeRow, live bool) error {
 	err := tx.QueryRowContext(ctx, progressAgreementSQL, p.Change).Scan(&p.Contract, &p.Version, &p.Plan)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("read agreement link: %w", err)
@@ -146,7 +147,26 @@ func (p *DeliveryProgress) read(ctx context.Context, tx *sql.Tx, change ChangeRo
 	if opErr := p.readTasks(ctx, tx, change); opErr != nil {
 		return opErr
 	}
-	return p.readReceipts(ctx, tx, change.Tasks)
+	receipts, err := p.readReceipts(ctx, tx, change.Tasks, live)
+	if err != nil {
+		return err
+	}
+	if !live {
+		return nil
+	}
+	p.Ledger = DeliveryLedger{Candidate: change.Candidate, Tasks: make(map[int64]LedgerTask, len(change.Tasks))}
+	assigned, err := readAssignedProofs(ctx, tx, change.ID)
+	if err != nil {
+		return err
+	}
+	for _, task := range change.Tasks {
+		entry := ledgerTaskOf(task, receipts)
+		if task.DirectAssignment() && len(entry.Proofs) != 0 {
+			entry.Subjects = assigned[change.ID].subjects
+		}
+		p.Ledger.Tasks[task.Seq] = entry
+	}
+	return p.Ledger.readLinks(ctx, tx, change.ID)
 }
 
 // An edge in a Plan is not a live wait. The dependent must still be held
@@ -406,58 +426,80 @@ func (w *ProgressWait) dependencies(task ChangeTask, splits TaskSplits, composed
 	return nil
 }
 
-// Match OrdinaryCandidate's receipt identity and newest-run ordering. Select
-// before filtering for success, so a more recent failure hides an earlier pass.
-// Return each task once even when several proof slots have successful receipts.
-const progressCapturesSQL = `WITH latest AS (
- SELECT DISTINCT ON (c.path) wanted.task,c.exit,c.timed_out,c.ended
+// Match the receipt identity and newest-run ordering of OrdinaryBaseline and
+// OrdinaryCandidate. Failures stay in the result, so a recent one hides an earlier pass.
+const progressCapturesSQL = `SELECT DISTINCT ON (c.path) c.path,c.id,c.revision,c.exit,c.timed_out<>0,c.ended
  FROM epic_node_checks c
- JOIN jsonb_to_recordset($2::jsonb) AS wanted(task bigint,path text,revision text,argv text,seconds bigint)
+ JOIN jsonb_to_recordset($2::jsonb) AS wanted(path text,revision text,argv text,seconds bigint)
  ON c.path=wanted.path AND c.revision=wanted.revision AND c.argv=wanted.argv AND c.limit_seconds=wanted.seconds
  WHERE c.epic=$1 AND c.step='' AND c.gate='' AND c.sample='' AND c.stopped='' AND c.on_controller=0
  AND c.state='ended' AND c.not_run='' AND (c.exit<>$3 OR c.timed_out<>0)
- ORDER BY c.path,c.source_ordinal DESC)
- SELECT task,max(ended) FROM latest WHERE exit=0 AND timed_out=0 GROUP BY task ORDER BY task`
+ ORDER BY c.path,c.source_ordinal DESC`
 
 type progressCapture struct {
-	Task     int64  `json:"task"`
 	Path     string `json:"path"`
 	Revision string `json:"revision"`
 	Argv     string `json:"argv"`
 	Seconds  int64  `json:"seconds"`
 }
 
-func (p *DeliveryProgress) readReceipts(ctx context.Context, tx *sql.Tx, tasks []ChangeTask) (err error) {
-	wanted, err := p.captureInputs(tasks)
-	if err != nil {
-		return err
-	}
-	if len(wanted) == 0 {
-		return nil
+// readReceipts returns the latest red and green capture of each proof by receipt path.
+func (p *DeliveryProgress) readReceipts(
+	ctx context.Context, tx *sql.Tx, tasks []ChangeTask, live bool,
+) (_ map[string]LedgerReceipt, err error) {
+	wanted, err := p.captureInputs(tasks, live)
+	if err != nil || len(wanted) == 0 {
+		return nil, err
 	}
 	raw, err := json.Marshal(wanted)
 	if err != nil {
-		return fmt.Errorf("encode progress captures: %w", err)
+		return nil, fmt.Errorf("encode progress captures: %w", err)
 	}
 	rows, err := tx.QueryContext(ctx, progressCapturesSQL, p.Change, string(raw), EnvironmentExit)
 	if err != nil {
-		return fmt.Errorf("list candidate receipts: %w", err)
+		return nil, fmt.Errorf("list task receipts: %w", err)
 	}
 	defer func() { err = errors.Join(err, rows.Close()) }()
+	receipts := make(map[string]LedgerReceipt, len(wanted))
 	for rows.Next() {
-		var task, ended int64
-		if err = rows.Scan(&task, &ended); err != nil {
-			return fmt.Errorf("read candidate receipt: %w", err)
+		var path string
+		var receipt LedgerReceipt
+		if err = rows.Scan(
+			&path, &receipt.ID, &receipt.Revision, &receipt.Exit, &receipt.TimedOut, &receipt.ended,
+		); err != nil {
+			return nil, fmt.Errorf("read task receipt: %w", err)
 		}
-		p.Captures = append(p.Captures, task)
-		if p.Previous != nil && ended > p.Previous.At.Unix() {
+		receipts[path] = receipt
+	}
+	if err = rows.Err(); err != nil {
+		return nil, fmt.Errorf("read progress: %w", err)
+	}
+	p.recordCaptures(tasks, receipts)
+	return receipts, nil
+}
+
+// recordCaptures counts each done task once even when several proof slots have successful receipts.
+func (p *DeliveryProgress) recordCaptures(tasks []ChangeTask, receipts map[string]LedgerReceipt) {
+	for _, task := range tasks {
+		if task.Status != taskDone {
+			continue
+		}
+		var passed bool
+		var latest int64
+		for pos := range 1 + len(task.AdditionalEvidence) {
+			receipt, ok := receipts[OrdinaryReceiptPath(task.Seq, task.Generation, evidence.PhaseGreen, int64(pos))]
+			if ok && receipt.Exit == 0 && !receipt.TimedOut {
+				passed, latest = true, max(latest, receipt.ended)
+			}
+		}
+		if !passed {
+			continue
+		}
+		p.Captures = append(p.Captures, task.Seq)
+		if p.Previous != nil && latest > p.Previous.At.Unix() {
 			p.Previous.Captures++
 		}
 	}
-	if err = rows.Err(); err != nil {
-		return fmt.Errorf("read progress: %w", err)
-	}
-	return nil
 }
 
 func (p *DeliveryProgress) recordJudged(task ChangeTask) {
@@ -480,30 +522,49 @@ func (p *DeliveryProgress) recordJudged(task ChangeTask) {
 	}
 }
 
-func (p *DeliveryProgress) captureInputs(tasks []ChangeTask) ([]progressCapture, error) {
-	wanted := make([]progressCapture, 0, len(tasks))
+func (p *DeliveryProgress) captureInputs(tasks []ChangeTask, live bool) ([]progressCapture, error) {
+	wanted := make([]progressCapture, 0, 2*len(tasks))
 	for _, task := range tasks {
-		if task.Status != taskDone || task.Build.Revision == "" {
+		switch {
+		case task.Status != taskDone && (!live || task.Status != taskOpen):
+			continue
+		case !task.OrdinaryCaptures():
+			if task.Status == taskDone && task.Build.Revision != "" {
+				p.recordJudged(task)
+			}
 			continue
 		}
-		if !task.OrdinaryCaptures() {
-			p.recordJudged(task)
-			continue
-		}
-		for pos := range 1 + len(task.AdditionalEvidence) {
-			item := task.ordinaryItem(evidence.PhaseGreen, int64(pos))
-			if item.AfterRelease {
+		for _, side := range []struct{ phase, revision string }{
+			{evidence.PhaseRed, task.Build.Base}, {evidence.PhaseGreen, task.Build.Revision},
+		} {
+			if side.revision == "" || (!live && side.phase == evidence.PhaseRed) {
 				continue
 			}
-			argv, encodeErr := encodeList(item.Capture)
-			if encodeErr != nil {
-				return nil, fmt.Errorf("encode T%d capture: %w", task.Seq, encodeErr)
+			captures, err := task.phaseCaptures(side.phase, side.revision)
+			if err != nil {
+				return nil, err
 			}
-			wanted = append(wanted, progressCapture{
-				Task: task.Seq, Revision: task.Build.Revision, Argv: argv, Seconds: item.Limit,
-				Path: OrdinaryReceiptPath(task.Seq, task.Generation, evidence.PhaseGreen, int64(pos)),
-			})
+			wanted = append(wanted, captures...)
 		}
 	}
 	return wanted, nil
+}
+
+func (task ChangeTask) phaseCaptures(phase, revision string) ([]progressCapture, error) {
+	captures := make([]progressCapture, 0, 1+len(task.AdditionalEvidence))
+	for pos := range 1 + len(task.AdditionalEvidence) {
+		item := task.ordinaryItem(phase, int64(pos))
+		if item.AfterRelease {
+			continue
+		}
+		argv, err := encodeList(item.Capture)
+		if err != nil {
+			return nil, fmt.Errorf("encode T%d capture: %w", task.Seq, err)
+		}
+		captures = append(captures, progressCapture{
+			Path:     OrdinaryReceiptPath(task.Seq, task.Generation, phase, int64(pos)),
+			Revision: revision, Argv: argv, Seconds: item.Limit,
+		})
+	}
+	return captures, nil
 }

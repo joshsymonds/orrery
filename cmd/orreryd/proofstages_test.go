@@ -153,21 +153,21 @@ func TestProductionProofActivation(t *testing.T) {
 		req := enginehost.TaskProofRequest{Task: "T1", Version: 1, Slot: new(uint32), Stage: enginehost.TaskCandidate}
 		task := store.ChangeTask{Seq: 1, Version: 1, Contributes: []string{"R7", "R8"}}
 		epic := store.ChangeRow{Tasks: []store.ChangeTask{task}}
-		links, linkErr := taskLinks(epic, req)
+		_, links, linkErr := taskLinks(epic, req)
 		if linkErr != nil || !slices.Equal(links, task.Contributes) {
 			t.Fatalf("contributions %v: %v", links, linkErr)
 		}
 		req.Requirement = "R9"
-		if _, linkErr = taskLinks(epic, req); !errors.Is(linkErr, proof.ErrForbidden) {
+		if _, _, linkErr = taskLinks(epic, req); !errors.Is(linkErr, proof.ErrForbidden) {
 			t.Fatal("foreign requirement")
 		}
 		req.Requirement = ""
 		epic.Tasks[0].Contributes = nil
-		if links, linkErr = taskLinks(epic, req); linkErr != nil || len(links) != 0 {
+		if _, links, linkErr = taskLinks(epic, req); linkErr != nil || len(links) != 0 {
 			t.Fatal("invented canonical claim")
 		}
 		req.Item.Conclusion = "substituted"
-		if _, linkErr = taskLinks(epic, req); !errors.Is(linkErr, proof.ErrStale) {
+		if _, _, linkErr = taskLinks(epic, req); !errors.Is(linkErr, proof.ErrStale) {
 			t.Fatal("substituted evidence")
 		}
 	})

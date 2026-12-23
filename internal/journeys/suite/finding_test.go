@@ -281,12 +281,11 @@ func (f *findingPlay) finish(ctx context.Context, rec journeys.Recorder) error {
 }
 
 // One specialist finds the defect and another checks the fix. The
-// confirming verifier reads init, the planner returns the same assignment
-// and the second writer edits only greeting.go. Release review stays fresh.
+// confirming verifier reads init, the engine returns the assignment with no
+// model between and the second writer edits only greeting.go. Release review
+// stays fresh.
 func findingWork(events []journeys.Event) bool {
 	budget := ordinaryCommands(events)
-	budget["start/planner"]++
-	budget["prompt/planner"]++
 	budget["start/implementer"]++
 	budget["prompt/implementer"]++
 	budget["implementer/git"] += 6 // Includes the first independently observed task HEAD.

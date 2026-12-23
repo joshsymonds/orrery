@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -233,6 +234,12 @@ func TestFlightRefusedStartServesOn(t *testing.T) {
 	code := <-codes
 	if code != exitOK {
 		t.Fatalf("exit code = %d, want %d; stderr %q", code, exitOK, stderr.String())
+	}
+	for _, phase := range []string{"desk", "notice log", "flight recorder", "clock", "signals"} {
+		if !strings.Contains(stderr.String(), fmt.Sprintf("phase=%q step=done", phase)) &&
+			!strings.Contains(stderr.String(), "phase="+phase+" step=done") {
+			t.Errorf("shutdown omitted %s", phase)
+		}
 	}
 	if !strings.Contains(stderr.String(), "start flight recorder") {
 		t.Errorf("stderr %q does not log the refused flight recorder", stderr.String())

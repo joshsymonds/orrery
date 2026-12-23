@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/failtext"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/hostexec"
@@ -137,7 +138,74 @@ func (r *Runner) releaseBarrier(
 	if err == nil {
 		return true, nil
 	}
-	return false, r.releaseRefusal(ctx, epic, act, position, start, at, err)
+	return false, r.refusedSubmission(ctx, epic, act, position, start, mode, at, err)
+}
+
+func (r *Runner) refusedSubmission(ctx context.Context, epic store.ChangeRow, act Action, position int64,
+	start string, mode shipmentCheck, at time.Time, err error) error {
+	if recheckSelection(position, mode, err) {
+		if changed, readErr := r.changedSelection(ctx, epic.ID, "", err, at); changed || readErr != nil {
+			return readErr
+		}
+	}
+	if correction, ok := errors.AsType[*enginehost.CandidateCorrectionError](err); ok &&
+		canReturnCandidate(epic, correction, position, mode, start) {
+		if returned, returnErr := r.returnCandidate(ctx, epic, act.Run, correction, at); returned || returnErr != nil {
+			return returnErr
+		}
+	}
+	return r.releaseRefusal(ctx, epic, act, position, start, at, err)
+}
+
+func canReturnCandidate(epic store.ChangeRow, correction *enginehost.CandidateCorrectionError,
+	position int64, mode shipmentCheck, start string,
+) bool {
+	if mode != authorizeShipment || correction.Change != epic.ID || !epic.DirectAssignment() {
+		return false
+	}
+	if len(epic.ReleaseSteps) == 0 {
+		return position == 0 && correction.Candidate == epic.StoredBase
+	}
+	return position == 1 && correction.Candidate == start
+}
+
+// A request for correction still needs the live policy, target and ownership
+// checks that precede publication. Stale findings cannot reopen work.
+func finalRefusal(verdict error) bool {
+	_, correction := errors.AsType[*enginehost.CandidateCorrectionError](verdict)
+	return verdict != nil && !errors.Is(verdict, errReleaseUnknown) && !correction
+}
+
+func (r *Runner) returnCandidate(ctx context.Context, epic store.ChangeRow, release store.NodeRun,
+	request *enginehost.CandidateCorrectionError, at time.Time,
+) (bool, error) {
+	flow, err := loadFlow(epic)
+	if err != nil {
+		return false, fmt.Errorf("load correction workflow: %w", err)
+	}
+	def, ok := replanPlan(flow.Nodes)
+	if !ok {
+		return false, nil
+	}
+	path := kinds.ReplanPrefix(release.Path, release.Attempt) + def.ID
+	engineer := store.NodeRun{
+		Path: path, ID: store.NodeRunID(epic.ID, path, release.Round, "start"),
+		Node: def.ID, Kind: store.EngineerRun, Round: release.Round,
+	}
+	returned, err := r.store.ReturnCandidate(ctx, epic.ID, release, engineer,
+		request.Candidate, request.Step, request.Error(), at)
+	if err != nil {
+		return false, fmt.Errorf("return candidate: %w", err)
+	}
+	return returned, nil
+}
+
+// A hold can interrupt review before the first launch. Check whether
+// the selection was withdrawn before parking the publisher. An in-flight
+// effect still needs reconciliation.
+func recheckSelection(position int64, mode shipmentCheck, err error) bool {
+	first := position == 1 && mode == authorizeShipment && !errors.Is(err, proof.ErrCheckRunning)
+	return first || position > 0 && errors.Is(err, proof.ErrStale)
 }
 
 func (r *Runner) releaseRefusal(
@@ -149,14 +217,6 @@ func (r *Runner) releaseRefusal(
 	at time.Time,
 	err error,
 ) error {
-	// A hold or binding change can race proof execution. Only recover a
-	// demonstrably invalid selection. A stale proof on an intact selection
-	// still takes the ordinary refusal path.
-	if position > 0 && errors.Is(err, proof.ErrStale) {
-		if changed, readErr := r.changedSelection(ctx, epic.ID, "", at); changed || readErr != nil {
-			return readErr
-		}
-	}
 	why := "release proof: " + err.Error()
 	switch {
 	case errors.Is(err, proof.ErrCheckRunning):
@@ -348,15 +408,16 @@ func (r *Runner) proveReleaseFrom(
 	}
 	// With no publishing step the ending is the first and only boundary.
 	// The candidate still owes every pre-release claim before any later checks.
+	var verdict error
 	if len(flow.Epic.ReleaseSteps) == 0 {
 		before := req
 		before.AfterRelease = false
-		if beforeErr := CheckReleaseProof(ctx, stages, before, policy, flow.Epic, drive); beforeErr != nil {
-			return "", beforeErr
-		}
+		verdict = CheckReleaseProof(ctx, stages, before, policy, flow.Epic, drive)
 	}
-	verdict := CheckReleaseProof(ctx, stages, req, policy, flow.Epic, drive)
-	if verdict != nil && !errors.Is(verdict, errReleaseUnknown) {
+	if verdict == nil {
+		verdict = CheckReleaseProof(ctx, stages, req, policy, flow.Epic, drive)
+	}
+	if finalRefusal(verdict) {
 		return "", verdict
 	}
 	expected, err := r.liveRelease(ctx, req, run, position, start, branch)
@@ -393,7 +454,7 @@ func CheckReleaseProof(
 	}
 	solutions := slices.Clone(plan.Solutions)
 	verdict := runReleaseStages(ctx, stages, epic, bindings, req, plan, drive)
-	if verdict != nil && !errors.Is(verdict, errReleaseUnknown) {
+	if finalRefusal(verdict) {
 		return verdict
 	}
 	// No proof work may run between this read and the final ownership check.

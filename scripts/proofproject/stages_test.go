@@ -55,7 +55,7 @@ func TestProofStagePolicy(t *testing.T) {
 		due[key] = true
 		want := []string{"check-changed", "shared-input", "claim"}
 		switch key {
-		case "task check", "green check", "task-gate check", "take_main", "fulfillment":
+		case "task-gate check", "take_main", "fulfillment":
 			want = append([]string{"check"}, want...)
 		case "release":
 			want = append([]string{"coverage"}, want...)
@@ -90,12 +90,6 @@ func TestProofStagePolicy(t *testing.T) {
 		"task-baseline",
 		"task-witness",
 		"task-candidate",
-		"task check",
-		"task check_changed",
-		"green check",
-		"green check_changed",
-		"integration",
-		"conflict",
 		"take_main",
 		"release",
 		"fulfillment",
@@ -198,5 +192,47 @@ func TestWholeCheckInventory(t *testing.T) {
 	slices.Sort(got)
 	if !slices.Equal(want, got) {
 		t.Fatalf("check needs %v, policy has %v", want, got)
+	}
+}
+
+// An existing pin must retain its assessments. A new pin can move the
+// accepted claim to integration only while every other duty survives.
+func TestIntegratedClaimPolicy(t *testing.T) {
+	pin, policy := reviewedStages(t)
+	policy.IntegratedComparisons = true
+	if !policy.CanIntegrateClaims(pin) {
+		t.Fatal("new project pin must retain the claim through fulfillment")
+	}
+	policy.IntegratedComparisons = false
+	if policy.CanIntegrateClaims(pin) {
+		t.Fatal("changed an older pin")
+	}
+	policy.IntegratedComparisons = true
+	for i := range policy.Bindings {
+		b := &policy.Bindings[i]
+		if b.Stage == "task-gate" {
+			continue
+		}
+		save := *b
+		b.Scope.Phases = []string{"check"}
+		if policy.CanIntegrateClaims(pin) {
+			t.Errorf("lost the claim at %s", b.Stage)
+		}
+		*b = save
+	}
+	for i := range pin.Effective.Obligations {
+		o := &pin.Effective.Obligations[i]
+		if o.ID != "accepted-claim" {
+			continue
+		}
+		o.Scope.Fresh = true
+		if policy.CanIntegrateClaims(pin) {
+			t.Error("folded an independent sample")
+		}
+		o.Scope.Fresh = false
+		o.Witnesses[0].Artifact = "file"
+		if policy.CanIntegrateClaims(pin) {
+			t.Error("folded a required artifact")
+		}
 	}
 }

@@ -49,14 +49,24 @@ func (s *Store) ReplaceReviewerVerdict(
 
 // EndReviewRerun ends, in one write, the running run end names of epic as EndNodes ends it, and replaces the stored
 // verdict and findings of the review's reviewer as ReplaceReviewerVerdict does. The rerun of a reviewer whose gap a
-// planner turn fixed ends with the verdict and findings its try chain settled. A review with no verdict by that reviewer
-// is an error, and the write leaves the run running, as it writes nothing.
+// planner turn fixed ends with the verdict and findings its try chain settled. A run that is not running changes nothing,
+// so a repeat cannot replace what a later rerun of the reviewer settled. A review with no verdict by that reviewer is an
+// error, and the write leaves the run running, as it writes nothing.
 func (s *Store) EndReviewRerun(
 	ctx context.Context, epic string, end NodeEnd, verdict ReviewVerdict, findings []LedgerFinding, at time.Time,
 ) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
-		if err := endNodeRuns(ctx, queries, epic, []NodeEnd{end}, at); err != nil {
-			return err
+		running, err := queries.CountRunningEpicNodeRun(ctx, sqlcgen.CountRunningEpicNodeRunParams{
+			Epic: epic, Path: end.Path,
+		})
+		if err != nil {
+			return fmt.Errorf("read node run %s of epic %s: %w", end.Path, epic, err)
+		}
+		if running == 0 {
+			return nil
+		}
+		if endErr := endNodeRuns(ctx, queries, epic, []NodeEnd{end}, at); endErr != nil {
+			return endErr
 		}
 		return replaceReviewerVerdict(ctx, queries, epic, verdict, findings)
 	})

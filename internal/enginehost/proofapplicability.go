@@ -2,6 +2,7 @@ package enginehost
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -41,7 +42,25 @@ func (p ProofApplicability) Apply(
 	return result, receipt, nil
 }
 
-// evaluate brackets the responder with fresh discovery. Its output is
+type capturedReports struct{}
+
+// The physical reporter just verified the inputs of its own attempt.
+// Judge that sealed observation, then recheck live inputs after the model
+// wait. The store authenticates the measurement and its receiver on read
+// and again on append. A restart, peer or historical citation enters cold.
+func (p ProofApplicability) beginAssessment(
+	ctx context.Context, auth proof.RunAuthority, input proof.InputRequest, chain proof.ApplicationEvidence,
+) error {
+	ids, captured := ctx.Value(capturedReports{}).([]string)
+	if captured && chain.OwnExecution && chain.Observation.GetId() != "" &&
+		slices.Contains(ids, chain.Observation.Id) &&
+		len(proof.InputGaps(input.Requested)) == 0 {
+		return nil
+	}
+	return p.verifyInputs(probeFor(ctx, "before-assessment"), auth, input)
+}
+
+// evaluate judges the immutable record. Its output is
 // provisional until the authorized append validates the entire graph.
 func (p ProofApplicability) evaluate(
 	ctx context.Context,
@@ -62,18 +81,24 @@ func (p ProofApplicability) evaluate(
 		return nil, zero, fmt.Errorf("resolve application: %w", err)
 	}
 	input := proof.InputRequest{Receiver: req.GetRequest().Receiver, Requested: chain.Receiver.Manifest.GetManifest()}
-	if verifyInputsErr := p.verifyInputs(ctx, auth, input); verifyInputsErr != nil {
+	if verifyInputsErr := p.beginAssessment(ctx, auth, input, chain); verifyInputsErr != nil {
 		return nil, zero, verifyInputsErr
 	}
 	answer, err := p.judge(ctx, auth, req, chain)
 	if err != nil {
+		// A verifier can only correct a rejected return about inputs that still hold.
+		if _, rejected := errors.AsType[*TaskAssessmentError](err); rejected {
+			if checkErr := p.verifyInputs(probeFor(ctx, "after-refusal"), auth, input); checkErr != nil {
+				return nil, zero, checkErr
+			}
+		}
 		return nil, zero, err
 	}
 	decision := proto.CloneOf(answer)
 	if checkDecisionErr := chain.CheckDecision(req, decision); checkDecisionErr != nil {
 		return nil, zero, fmt.Errorf("decision: %w", checkDecisionErr)
 	}
-	if verifyInputsErr := p.verifyInputs(ctx, auth, input); verifyInputsErr != nil {
+	if verifyInputsErr := p.verifyInputs(probeFor(ctx, "after-assessment"), auth, input); verifyInputsErr != nil {
 		return nil, zero, verifyInputsErr
 	}
 	result := applicationResult(req, decision, chain)
@@ -148,7 +173,7 @@ func (p ProofApplicability) Check(
 	if err != nil {
 		return fmt.Errorf("resolve applied inputs: %w", err)
 	}
-	if verifyInputsErr := p.verifyInputs(ctx, auth, input); verifyInputsErr != nil {
+	if verifyInputsErr := p.verifyInputs(probeFor(ctx, "consume"), auth, input); verifyInputsErr != nil {
 		return verifyInputsErr
 	}
 	if checkProofApplicationErr := p.Store.CheckProofApplication(

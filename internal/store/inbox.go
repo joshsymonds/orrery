@@ -800,9 +800,11 @@ func workKindOfRow(kind int64) (fleetv1.WorkKind, error) {
 	return fleetv1.WorkKind(kind), nil
 }
 
-// ownerOf returns the WorkOwner that a host_inbox row names, which is the zero value when the row has no owner.
+// ownerOf returns the call which can receive an item's Result. Older controllers
+// recorded the launcher's call on follows, whose Results belong to the feed.
+// Keep that history on disk without routing a late Result to the launcher.
 func ownerOf(row sqlcgen.HostInbox) (WorkOwner, error) {
-	if row.OwnerEpic == nil {
+	if row.OwnerEpic == nil || row.Kind == int64(fleetv1.WorkKind_WORK_KIND_FOLLOW) {
 		return WorkOwner{}, nil
 	}
 	epic, ok := row.OwnerEpic.(string)

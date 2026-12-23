@@ -140,7 +140,7 @@ func (w *detour) admissions(t *turn) error {
 		argv []string
 		n    int
 	}{
-		{"gate", []string{gateCheckScript}, 10}, {"reproduction", fanoutArgv("TestGreeting"), 5}, {"baseline", fanoutArgv("TestAccounting"), 1},
+		{"gate", []string{gateCheckScript}, w.gates()}, {"reproduction", fanoutArgv("TestGreeting"), 5}, {"baseline", fanoutArgv("TestAccounting"), 1},
 	} {
 		if err := w.checkGrants(t, check.name, check.argv, check.n); err != nil {
 			return err
@@ -176,20 +176,21 @@ func (w *detour) checkGrants(t *turn, name string, argv []string, n int) error {
 	return nil
 }
 
-func (v reportVariant) reportWork(events []journeys.Event) bool {
+// reportBudget is the work each variant's deterministic participants cause.
+func (v reportVariant) reportBudget() map[string]int {
 	// Eight command_metrics queries plus proposal and combined judgment.
-	// Two assessment requests in one response save exactly one proof_get.
+	// T1's blocked writer reads its checkout twice and takes one ruling.
 	b := map[string]int{
 		"start/director":           1,
 		"prompt/director":          2,
 		"director/orrery":          35,
 		"director/tee":             1,
 		"event/director/combined":  1,
-		"start/planner":            2,
-		"prompt/planner":           2,
-		"start/implementer":        5,
-		"prompt/implementer":       5,
-		"implementer/git":          24,
+		"start/planner":            3,
+		"prompt/planner":           3,
+		"start/implementer":        6,
+		"prompt/implementer":       6,
+		"implementer/git":          26,
 		"implementer/tee":          10,
 		"start/verifier":           1,
 		"prompt/verifier":          1,
@@ -197,23 +198,41 @@ func (v reportVariant) reportWork(events []journeys.Event) bool {
 		"verifier/orrery":          17,
 		"reviewer/ordinary-review": 1,
 		"gate/gate-observation":    1,
-		"gate/package-gate":        10,
-		"gate/recipe-discovery":    20,
+		"gate/package-gate":        v.gates(),
+		"gate/recipe-discovery":    12,
 		"gate/recipe-run":          4,
 	}
+	switch v {
+	case detourHappy, detourLong, detourRestart, detourStalled, detourStalledAll:
+		// No additional writer commands.
+	case detourRequired, detourDailyRequired:
+		b["implementer/git"] += 2
+	case detourRepairs:
+		// Each rejection costs one gate, one read-only triage and one more
+		// turn of the same writer, which edits and commits accounting.go.
+		b["prompt/implementer"] += sessionRepairs
+		b["implementer/git"] += 4 * sessionRepairs
+		b["implementer/tee"] += sessionRepairs
+		b["start/judge"], b["prompt/judge"], b["judge/git"] = sessionRepairs, sessionRepairs, sessionRepairs
+	}
+	return b
+}
+
+func (v reportVariant) reportWork(events []journeys.Event) bool {
+	b := v.reportBudget()
 	if !ordinaryAssessmentWork(events) {
 		return false
 	}
+	// Two assessment requests in one response save exactly one proof_get.
 	if slices.ContainsFunc(
 		events,
 		func(e journeys.Event) bool { return e.Name == "assessment-page" && e.Outcome == "pair" },
 	) {
 		b["director/orrery"]--
 	}
-	wantActions := 1
-	if v == detourRequired {
+	wantActions := 2 // The ruling on T1 and its split.
+	if v.ledgerRequired() {
 		wantActions++
-		b["implementer/git"] += 2
 	}
 	got := map[string]int{}
 	var decisions, actions int
@@ -228,7 +247,8 @@ func (v reportVariant) reportWork(events []journeys.Event) bool {
 			actions++
 		}
 	}
-	return decisions == 2 && actions == wantActions && repairAttempts(events) && commissionAttribution(events) &&
+	return decisions == 2 && actions == wantActions && repairAttempts(v.singleTurns(events)) &&
+		commissionAttribution(events) &&
 		maps.Equal(got, b)
 }
 
@@ -260,7 +280,7 @@ func (v reportVariant) reportsOverlap(events []journeys.Event) bool {
 		return false
 	}
 	ids := []string{"T2"}
-	if v != detourRequired {
+	if !v.ledgerRequired() {
 		if !reportOrder(events, "written-T5", "writing-T3", "written-T2") ||
 			!reportOrder(events, "writing-T2", "written-T3", "composed-T3", "repair-released") ||
 			!reportOrder(events, "writing-T3", "written-T3") ||
@@ -288,6 +308,7 @@ func (v reportVariant) reportsOverlap(events []journeys.Event) bool {
 func (w *detour) checkReports(sc journeys.Scenario) journeys.Scenario {
 	sc.Required = append(
 		sc.Required,
+		"demonstrated-behaviors",
 		"recovery-progress",
 		"report-overlap",
 		"accounting-consumer",
@@ -301,7 +322,8 @@ func (w *detour) checkReports(sc journeys.Scenario) journeys.Scenario {
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
 		return append(
 			check(events),
-			journeys.Check{Name: "recovery-progress", Pass: reportOrder(events, "report-recovery", "repair-held")},
+			journeys.Check{Name: "demonstrated-behaviors", Pass: w.demonstratedBehaviors(events)},
+			journeys.Check{Name: "recovery-progress", Pass: blockageRecovered(events, "repair-held")},
 			journeys.Check{Name: "report-overlap", Pass: w.reportsOverlap(events)},
 			journeys.Check{
 				Name: "accounting-consumer",
@@ -323,7 +345,8 @@ func (w *detour) checkReports(sc journeys.Scenario) journeys.Scenario {
 			journeys.Check{Name: "delivery-work", Pass: w.reportWork(events)},
 			journeys.Check{
 				Name: "verification-work",
-				Pass: ordinaryProofWorkForGates(events, 10) && jointOne(events, jointNamed("reports-admitted")) >= 0,
+				Pass: ordinaryProofWorkForGates(events, w.gates()) &&
+					jointOne(events, jointNamed("reports-admitted")) >= 0,
 			},
 			journeys.Check{Name: "owner-conversation", Pass: conversationFor(events, w.prompt)},
 		)
@@ -337,15 +360,21 @@ func (w *detour) checkReports(sc journeys.Scenario) journeys.Scenario {
 		}
 	}
 	requireWardenWork(&sc)
-	return countGoWork(sc, map[string]int{
-		"direct": 5, "recipe": 4, "gate": 10, "checkout": 1, "accounting-base": 1, "greeting-capture": 2,
+	return countGoWork(sc, w.goTests())
+}
+
+// goTests counts the go test processes each variant runs. Only gates grow
+// with rejected repairs. Every task keeps its one red and one green capture.
+func (v reportVariant) goTests() map[string]int {
+	return map[string]int{
+		"direct": 5, "recipe": 4, "gate": v.gates(), "checkout": 1, "accounting-base": 1, "greeting-capture": 2,
 		"daily-capture": 2, "weekly-capture": 2, "report-capture": 2, "accounting-capture": 2,
-	})
+	}
 }
 
 func (v reportVariant) control(events []journeys.Event) bool {
 	switch v {
-	case detourRequired:
+	case detourRequired, detourDailyRequired:
 		return reportOrder(
 			events,
 			"written-T6",
@@ -371,6 +400,8 @@ func (v reportVariant) control(events []journeys.Event) bool {
 			}
 		}
 		return slices.Equal(phases, []string{"exit", "start", "ready"})
+	case detourRepairs:
+		return repairsObserved(events)
 	case detourLong:
 		return reportOrder(events, "written-T6", ordinaryReviewEvent, "all-histories", "combined") &&
 			movedHead(

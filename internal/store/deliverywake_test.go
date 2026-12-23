@@ -62,6 +62,13 @@ func TestDeliveryWakeOnComposedResult(t *testing.T) {
 	ctx := t.Context()
 	shipDelivery(t, s)
 	wake := requireDirectorWake(t, s, "writer", "plan_decide")
+	if !strings.Contains(wake.Line.Words, "each required destination") ||
+		!strings.Contains(
+			wake.Line.Words,
+			"queued update",
+		) || !strings.Contains(wake.Line.Words, "change_get part releases") || !strings.Contains(wake.Line.Words, "If a claim requires") {
+		t.Fatalf("no direction to distinguish queued updates from observed behavior: %s", wake.Line.Words)
+	}
 	if err := s.MarkCallerEvent(ctx, wake.ID, "writer", steerTellAt()); err != nil {
 		t.Fatal(err)
 	}
@@ -106,6 +113,9 @@ func TestDeliveryWakeRoutesJudgmentAndPendingDecisions(t *testing.T) {
 		t.Fatal(err)
 	}
 	repair := requireDirectorWake(t, s, "writer", "corrective Change")
+	if !strings.Contains(repair.Line.Words, "released commit") || !strings.Contains(repair.Line.Words, "successor") {
+		t.Fatalf("missing recovery path for a superseded release: %s", repair.Line.Words)
+	}
 	if repair.ID == initial.ID {
 		t.Fatal("correction shared the verification event")
 	}

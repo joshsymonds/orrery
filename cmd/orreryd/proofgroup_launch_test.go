@@ -501,13 +501,21 @@ func TestWholeLintAndSocketsShareOneLaunch(t *testing.T) {
 	assertOneGroupLaunch(t, s, "reviewed group", groupObligations())
 }
 
-// newIntegrationGroupStage prepares the non-task integration stage of one activation: the reviewed policy's
-// "integration" binding, which names no gate and no task. Its spec is bound to a running integrate node of the epic,
-// the node kind the store's integration checks read, with no task in its consumers.
+// newIntegrationGroupStage prepares the non-task integration stage of one activation: the "integration" binding an older
+// pin carries beside "integrate", which names no gate and no task. Its spec is bound to a running integrate node of the
+// epic, the node kind the store's integration checks read, with no task in its consumers.
 func newIntegrationGroupStage(t *testing.T) *groupStage {
 	t.Helper()
 	ctx := t.Context()
-	p, pin, stages, policy := productionFixture(t)
+	reviewed, err := os.ReadFile("../../" + proof.StagePolicyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, pin, stages, policy := productionFixtureWithPolicy(t, string(reviewed)+`
+[[bindings]]
+stage = "integration"
+scope = { required = true, phases = ["check-changed", "shared-input", "claim"] }
+`)
 	row := activationChange(t, p, pin, stages)
 	req := selectProductionHead(t, p, row, row.Base, row.Base, row.StoredBase)
 	plan, err := p.ResolveRelease(ctx, req)
@@ -563,7 +571,7 @@ func newIntegrationGroupStage(t *testing.T) *groupStage {
 }
 
 // TestIntegrationSiblingsShareOneLaunch is the non-task counterpart of TestWholeLintAndSocketsShareOneLaunch. Two clean
-// siblings of the reviewed "integration" stage, which has no gate and no task, measure the same manifest. The stage must
+// siblings of an older pin's "integration" stage, which has no gate and no task, measure the same manifest. The stage must
 // reach one physical launch that carries both members, settle that launch with one resume, and file one verdict for each.
 func TestIntegrationSiblingsShareOneLaunch(t *testing.T) {
 	t.Parallel()

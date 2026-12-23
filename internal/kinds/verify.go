@@ -38,12 +38,14 @@ type ReproductionChoice struct {
 }
 
 // Verification records the planner turn and its settled decisions. Unplanned explains a missing
-// or unreadable selection. Deferred names the stage that proves the Requirements.
+// or unreadable selection. Deferred names the stage that proves the Requirements. Assignment marks the full
+// verification of a direct assignment, which no planner turn selected (SettleAssignment).
 type Verification struct {
 	Step          string               `json:"step"`
 	Unplanned     string               `json:"unplanned,omitempty"`
 	Deferred      string               `json:"deferred,omitempty"`
 	Turn          int64                `json:"turn,omitempty"`
+	Assignment    bool                 `json:"assignment,omitempty"`
 	Gates         []GateChoice         `json:"gates"`
 	Reproductions []ReproductionChoice `json:"reproductions,omitempty"`
 	Ignored       []string             `json:"ignored,omitempty"`
@@ -57,6 +59,15 @@ type RoundVerification struct {
 	Task  int64 `json:"task"`
 	Round int64 `json:"round"`
 	Verification
+}
+
+// governed reports whether v names what authorizes it: a planner turn, or a direct assignment that skips nothing.
+func (v Verification) governed() bool {
+	if !v.Assignment {
+		return v.Turn > 0
+	}
+	return v.Turn == 0 && len(v.Reproductions) == 0 &&
+		!slices.ContainsFunc(v.Gates, func(choice GateChoice) bool { return !choice.Run })
 }
 
 // Skips reports whether v records gate as skipped. A gate v does not record runs, so a Done gate added after the choice
@@ -272,11 +283,11 @@ func recordedVerifications(result string) (*Verification, []RoundVerification) {
 	if json.Unmarshal([]byte(result), &recorded) != nil {
 		return nil, nil
 	}
-	// A standalone step has no governing planner turn. Its skips cannot authorize a gate,
+	// A standalone step has no governing planner turn or assignment. Its skips cannot authorize a gate,
 	// an advance or review, even if the result was saved before a restart.
 	validate := func(v *Verification) {
-		if v.Turn <= 0 && v.Unplanned == "" {
-			*v = UnplannedVerification(v.Step, "the recorded selection names no planner turn")
+		if !v.governed() && v.Unplanned == "" {
+			*v = UnplannedVerification(v.Step, "the recorded selection lacks a valid assignment or planner turn")
 		}
 	}
 	if recorded.Verification != nil {

@@ -13,6 +13,7 @@ import (
 const (
 	detourParent       = "Build the report interface and account for duplicate deliveries"
 	detourWhy          = "The old test repeats one entry. Split the shared renderer from accounting so only real consumers wait for both."
+	stalledWhy         = "The old test repeats one entry. Split the renderer from accounting and free weekly, which only joins entries. Keep the other reports behind the whole prerequisite."
 	detourVerification = `{"gates":[{"gate":"check","run":true,"reason":"Run all committed tests."}],"reproductions":[{"requirement":"R1","run":true,"reason":"Challenge the new greeting test on the agreed base."}]}`
 )
 
@@ -69,8 +70,16 @@ func render(entries []string) string { return report(entries).render() }`,
 		},
 	}
 	switch v {
-	case detourHappy, detourRestart:
-		// Both use the original fixture.
+	case detourHappy, detourRestart, detourRepairs:
+		// All use the original fixture.
+	case detourDailyRequired:
+		// Keep T2 independent and T3 dependent, swapping which report they deliver.
+		tasks[0], tasks[1] = tasks[1], tasks[0]
+		tasks[0].id, tasks[1].id = "T2", "T3"
+		tasks[1].goal = "Render the daily ledger in order, counting a retried evening only once."
+		tasks[1].source = `func ledger(entries []string) string { return report(account(entries)).render() }
+func daily() string { return ledger([]string{"morning", "evening", "evening"}) }`
+		tasks[2].source = `func greeting() string { return ledger([]string{"hello","hello"}) }`
 	case detourRequired:
 		tasks[1].goal = "Render the weekly ledger in order, counting a retried Friday only once."
 		tasks[1].source = `func ledger(entries []string) string { return report(account(entries)).render() }
@@ -79,6 +88,10 @@ func weekly() string { return ledger([]string{"Monday", "Friday", "Friday"}) }`
 	case detourLong:
 		tasks[4].goal += " Check every 18-entry history over two delivery IDs."
 		tasks[4].assertion += reportHistories
+	case detourStalled, detourStalledAll:
+		// The narrow test accepts the last occurrence. The full witness
+		// distinguishes the changed order from the base's unfiltered list.
+		tasks[4].source = rejectedRepairs()[0].source
 	}
 	return tasks
 }
@@ -134,9 +147,27 @@ func (r reportTask) assignment() *planner.Task {
 
 func (v reportVariant) project() *delivery {
 	d := newDelivery()
+	d.files["main.go"] = `package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func main() {
+	if len(os.Args) == 2 && os.Args[1] == "daily" {
+		fmt.Println(daily())
+		return
+	}
+	fmt.Println(greeting())
+}
+`
 	d.prompt = director.Prompt + " Render morning, evening in the daily report and Monday, Friday in the weekly report. Count duplicate greeting deliveries once."
 	if v == detourRequired {
 		d.prompt += " The weekly ledger also receives a duplicate Friday which must appear only once."
+	}
+	if v == detourDailyRequired {
+		d.prompt += " The daily ledger also receives a duplicate evening which must appear only once."
 	}
 	if v == detourLong {
 		d.prompt += " Check every possible 18-entry history over two delivery IDs."
@@ -189,9 +220,9 @@ func (v reportVariant) plan() ([]byte, error) {
 	for _, r := range v.assignments()[:3] {
 		task := r.assignment()
 		task.DependsOn = []string{parent.Title}
-		if v == detourRequired && r.id == "T4" {
-			// The initial plan puts the shared ledger helper in daily.
-			// Recovery discovers that weekly needs the same behavior.
+		if v.ledgerRequired() && r.id == "T4" {
+			// The initial plan puts the shared ledger helper in T2.
+			// Recovery discovers that T3 needs the same behavior.
 			task.DependsOn = []string{tasks[1].Title}
 		}
 		tasks = append(tasks, task)
@@ -218,9 +249,17 @@ func (v reportVariant) splitPlan() ([]byte, error) {
 			"gate": a.Gate, "evidence": a.Evidence,
 		})
 	}
-	deps := []reportDependent{{2, []int{1}}, {3, []int{1}}}
-	if v == detourRequired {
+	why, deps := detourWhy, []reportDependent{{2, []int{1}}, {3, []int{1}}}
+	if v.ledgerRequired() {
 		deps[1].Children = []int{1, 2}
+	}
+	if v == detourStalled {
+		// Omitting daily leaves it waiting for every child.
+		why, deps = stalledWhy, deps[1:]
+	}
+	if v == detourStalledAll {
+		why = "Split the prerequisite into two Tasks. Keep every consumer waiting for both parts."
+		deps = []reportDependent{}
 	}
 	args, err := json.Marshal(map[string]any{
 		"task": 1, "tasks": tasks, "dependents": deps,
@@ -228,22 +267,24 @@ func (v reportVariant) splitPlan() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	actions := []planner.EngineAction{{Kind: "split", Reason: detourWhy, Args: string(args)}}
-	if v == detourRequired {
+	actions := []planner.EngineAction{{Kind: "split", Reason: why, Args: string(args)}}
+	if v.ledgerRequired() {
 		actions = append(actions, planner.EngineAction{
 			Kind: "revise_dependencies", Args: `{"task":4,"depends_on":[3]}`,
-			Reason: "Weekly provides the ledger helper for greeting. Daily does not need it.",
+			Reason: "T3 provides the ledger helper for greeting. T2 does not need it.",
 		})
 	}
 	return json.Marshal(map[string]any{
-		"status": "done", "outcome": "complete", "tasks": []any{}, "decisions": []string{detourWhy},
+		"status": "done", "outcome": "complete", "tasks": []any{}, "decisions": []string{why},
 		"questions": []any{}, "actions": actions,
 	})
 }
 
-func reportProgress(prompt string) bool {
-	_, section, ok := strings.Cut(prompt, "## Delivery progress\n")
-	body, _, _ := strings.Cut(section, "\n## ")
-	return ok && satisfiedNote.MatchString(prompt) && strings.Contains(body, "T1") &&
+// reportProgress requires the live state of every Task and, in T1's own park,
+// the receipt its Engineer cited.
+func reportProgress(prompt, receipt string) bool {
+	body := briefSection(prompt, "Delivery progress")
+	return receipt != "" && strings.Contains(briefSection(prompt, "Park chain T1"), receipt) &&
+		strings.Contains(body, "T1") &&
 		strings.Contains(body, "T2") && strings.Contains(body, "T3") && strings.Contains(body, "T4")
 }

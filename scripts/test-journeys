@@ -136,6 +136,39 @@ case $ORRERY_JOURNEY_PROOF in
     go test -count=1 ./internal/journeys/tailnet
     focused 'TestFleet TestPartition TestRemote TestContention TestStall' ./internal/journeys/suite
     ;;
+  delivery-fulfillment)
+    focused 'TestReleaseRead TestEpicByPart' ./internal/stepmcp
+    focused 'TestCorrectedReleaseDelivery TestStackedReleaseDelivery' ./scripts/proofproject
+    focused 'TestFulfillment TestJoint TestCommissionGroup TestObservationGap TestDestination TestCorrected' ./internal/journeys/suite
+    focused 'TestDeliveryProof TestDeliveryJudgment TestProofDelivery TestLegacyDeliveryJudgment TestDeliveryWake' ./internal/store
+    ;;
+  delivery-publication)
+    focused 'TestGroupHold TestCommissionGroup TestGroupFailure TestPublishCut' ./internal/journeys/suite
+    focused 'TestGroupFailure TestShipperPeerReviewInterrupted TestShipperPeerHeldDuringEffect TestShipperRetriedPeerNeedsFirstReview TestShipperLostPushKeepsSelectionDuringHold TestShipperIsolatesFailedGate' ./internal/interpret
+    ;;
+  delivery-interruption)
+    focused 'TestLaunchReportRedelivery TestCodexFleetSingleHandshakeOnRedelivery' ./internal/fleetagent ./internal/fleethost
+    focused 'TestFleetCut' ./internal/journeys/suite
+    ;;
+  delivery-paired)
+    focused 'TestDeliveryPaired TestIntegrationGroup TestWithdrawnTaskUnderMovedBase' \
+      ./internal/journeys/suite ./internal/planner ./internal/store ./internal/build ./internal/kinds ./internal/interpret
+    ;;
+  delivery-correction-regression)
+    focused 'TestRegressionSelected TestRegressionVerdict TestLateReleaseReview TestEndReviewRerun TestGapRoundRerunsReview TestReleaseReviewerRunsAgain' \
+      ./internal/journeys/suite ./internal/store ./internal/interpret
+    ;;
+  delivery-base)
+    focused 'TestAdvance TestDeliveryBase TestDeliverySibling TestDeliveryUpstream TestUpstream TestTakeMainRecover TestTakeMainProof TestHandoff' \
+      ./internal/journeys/suite ./internal/interpret ./internal/store ./internal/build
+    ;;
+  delivery-evidence)
+    focused 'TestDeliveryEvidence TestMixed TestDeliveryStalled' ./internal/journeys/suite
+    ;;
+  delivery-rebuild)
+    focused 'TestDeliveryRebuild TestDeliveryDetour TestDetour TestDeliveryStalled TestDeliveryPolicy TestObserveReports' \
+      ./internal/journeys/suite ./internal/journeys/released
+    ;;
   detours)
     focused 'TestDeliveryDetour' ./internal/journeys/suite
     ;;

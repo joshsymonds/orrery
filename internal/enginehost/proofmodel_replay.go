@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"strings"
 
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"google.golang.org/protobuf/proto"
 
+	"github.com/joshsymonds/orrery/internal/evidence"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -16,15 +18,37 @@ import (
 // WitnessStepID binds the identification to the inputs before a claim exists.
 // The step row survives the interval between the model return and either
 // preparing the witness or parking the task. Neither outcome is proof credit.
-func (m ProofModel) WitnessStepID(inputs proof.ActivationSpec, receiver *v1.ProofRecord_Consumer) (string, error) {
+func (m ProofModel) WitnessStepID(
+	inputs proof.ActivationSpec, receiver *v1.ProofRecord_Consumer, after string, items []evidence.Item,
+) (string, error) {
+	// The blind question is about the pinned solution and authorized items. Never
+	// share the physical activation, which still binds each overlay and receipt.
+	fields := claimFields
+	if len(items) > 1 {
+		var err error
+		receiver, err = claimTarget(receiver, len(items))
+		if err != nil || after != "" {
+			return "", proof.ErrInvalid
+		}
+		fields = identitiesField
+		inputs.Slot, inputs.Overlay, inputs.EvidenceRun, inputs.EvidenceDigest = proto.Uint32(0), nil, "", ""
+		inputs.InputDigest, err = questionDigest(items, receiver)
+		if err != nil {
+			return "", err
+		}
+	}
 	activation, err := proof.FreezeActivation(inputs)
 	if err != nil {
 		return "", fmt.Errorf("freeze witness inputs: %w", err)
 	}
 	// Pin the substantive question, excluding volatile proof index entries and session tokens.
-	return identificationID(strings.Join([]string{
-		activation.Key(), m.Start.Agent, m.Start.Role, m.Start.Workspace, m.claimQuestion(receiver), claimFields,
-	}, "\x00")), nil
+	id := identificationID(strings.Join([]string{
+		activation.Key(), m.Start.Agent, m.Start.Role, m.Start.Workspace, m.claimQuestion(receiver), fields,
+	}, "\x00"))
+	if after != "" {
+		id = identificationID(id + "\x00after\x00" + after)
+	}
+	return id, nil
 }
 
 func identificationID(input string) string {

@@ -212,7 +212,6 @@ func TestProofWitness(t *testing.T) {
 		inv := repo.inventory(t, siblingPath, recoveryPath)
 		control := repo.slot(t, inv, proof.Preservation, 0, controlTest, "stable=yes", "^"+controlTest+"$")
 		delta := repo.slot(t, inv, proof.Defect, 1, recoveryTest, "retries=1", recoveryTest)
-		control.DeltaExpectationID = delta.Baseline.Expectation.Id
 		repo.candidate(t, &control)
 		repo.candidate(t, &delta)
 		if new(witnessReplay).review(t, control).BaselineReady {

@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	witnessAsk   = "Before running the capture, identify the specific assertion"
+	witnessAsk   = "identify the specific assertion for task"
 	witnessDoubt = "Is the plain output Example required alongside TestGreeting?"
 	witnessNote  = "The Example also checks plain output outside this named capture."
 )
@@ -140,7 +140,7 @@ func witnessRetry() journeys.Scenario {
 			journeys.Check{Name: "witness-work", Pass: witnessWork(events)},
 		)
 	}
-	return sc
+	return countGoWork(sc, map[string]int{"direct": 3, "recipe": 9, "gate": 1, "checkout": 1})
 }
 
 func identifyGreeting(ctx context.Context, t *turn, retry bool) (string, error) {
@@ -210,8 +210,8 @@ func retryGreeting(t *turn) (string, error) {
 	return string(t.Structured), err
 }
 
-// A second identification is due only after retry_task gives the green
-// capture a new rerun. Both planner prompts must carry the original doubt.
+// A second identification needs a planner decision, but keeps the original
+// green capture. Both planner prompts must carry the original doubt.
 func witnessRecovered(events []journeys.Event) bool {
 	var order []string
 	for _, e := range events {
@@ -241,16 +241,20 @@ func witnessRecovered(events []journeys.Event) bool {
 func witnessWork(events []journeys.Event) bool {
 	counts := map[string]int{}
 	for _, e := range events {
-		if e.Source == "peer" && e.Phase == "start" && (e.Kind == journeys.Process || e.Kind == journeys.Prompt) {
+		if e.Source == "gate-observer" || e.Kind == journeys.Intervention || e.Kind == journeys.Recovery ||
+			e.Kind == journeys.Ruling ||
+			e.Source == "peer" && e.Phase == "start" && (e.Kind == journeys.Process || e.Kind == journeys.Prompt) {
 			counts[commissionKey(e)]++
 		}
 	}
-	// One baseline, two gate assessments, two identifications, two
-	// selections, two command reviews and the integrated release review.
+	// One baseline, two gate assessments, two identifications, one
+	// assessment per Task side and the integrated release review.
 	return repairAttempts(events) && commissionAttribution(events) && maps.Equal(counts, map[string]int{
+		"gate/recipe-discovery": 24, "gate/recipe-run": 9,
+		"gate/package-gate": 1, "gate/gate-observation": 1,
 		"start/director": 1, "prompt/director": 4,
 		"start/planner": 3, "prompt/planner": 3,
 		"start/implementer": 1, "prompt/implementer": 1,
-		"start/verifier": 10, "prompt/verifier": 10,
+		"start/verifier": 8, "prompt/verifier": 8,
 	})
 }

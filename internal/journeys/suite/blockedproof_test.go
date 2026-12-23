@@ -17,7 +17,7 @@ import (
 // verifier to choose resume, lost, cancel or replace. Cancel retires the run and, in the same store write,
 // files one planner trigger proof-recovery/<work>/<generation> through insertTriggerOnce, so a repeat of the write
 // adds nothing. A recovery that was asked and never committed is replayed by a controller restart: ResumeStartup
-// drives every recoverable run again, which asks the same recovery request of a new verifier step.
+// drives every recoverable run again, rejoining the surviving verifier for the same request.
 //
 // The reviewed reporter requires a reference file missing from the first
 // release. The planner resumes only after a neighboring commit supplies
@@ -52,7 +52,7 @@ const (
 	// blockedCheck holds when the first recovery judgment names its request and attempt, is held, and is recorded
 	// while the first daemon runs: after its ready and before any daemon exit.
 	blockedCheck = "blocked"
-	// blockedReplayedCheck holds when the first judgment's request is judged exactly twice, the second time after a
+	// blockedReplayedCheck holds when the held verifier answers the replayed request once after a
 	// daemon exit and a later daemon ready, and answered cancel.
 	blockedReplayedCheck = "recovery-replayed"
 	// blockedHandoffCheck holds when exactly one planner handoff is recorded, after the last judgment of the first
@@ -76,7 +76,7 @@ func blockedproofRequired() []string {
 
 func blockedproofCase() journeys.Scenario {
 	d := newDelivery()
-	b := &blockedRun{d: d}
+	b := &blockedRun{d: d, restarted: make(chan struct{})}
 	// Inspect the merged receiver beside the superseded one, after restart.
 	d.inspected.Store(true)
 	d.configure = func() error {
@@ -119,9 +119,10 @@ func blockedproofCase() journeys.Scenario {
 // blockedJudged is one recovery judgment of a trace: its position, its outcome and the request it names. A ruling
 // whose data does not decode names nothing.
 type blockedJudged struct {
-	at      int
-	outcome string
-	ruling  blockedRuling
+	at       int
+	outcome  string
+	verifier string
+	ruling   blockedRuling
 }
 
 // blockedproofChecks answers every check blockedproofRequired names, once each.
@@ -137,7 +138,7 @@ func blockedproofChecks(events []journeys.Event) []journeys.Check {
 			if json.Unmarshal(e.Data, &r) != nil {
 				r = blockedRuling{}
 			}
-			judged = append(judged, blockedJudged{at: i, outcome: e.Outcome, ruling: r})
+			judged = append(judged, blockedJudged{at: i, outcome: e.Outcome, verifier: e.Attempt, ruling: r})
 		case ours && e.Kind == journeys.Protocol && e.Role == "planner" && e.Name == blockedHandoff:
 			handoffs, handoffAt = append(handoffs, e), append(handoffAt, i)
 		case ours && e.Kind == journeys.Protocol && e.Role == "planner" && e.Name == blockedRecovery:
@@ -167,7 +168,8 @@ func blockedproofChecks(events []journeys.Event) []journeys.Check {
 	}
 	held := first.at >= 0 && first.outcome == blockedHeld && first.ruling.Request != "" &&
 		first.ruling.Attempt != "" && len(ready) > 0 && ready[0] < first.at && (len(exit) == 0 || first.at < exit[0])
-	replayed := len(again) == 2 && again[1].outcome == blockedCancel &&
+	replayed := len(again) == 2 && first.verifier != "" && first.verifier == again[1].verifier &&
+		again[1].outcome == blockedCancel &&
 		(first.ruling.Attempt == "" || first.ruling == again[1].ruling) &&
 		slices.ContainsFunc(exit, func(e int) bool {
 			return slices.ContainsFunc(ready, func(r int) bool { return e < r && r < again[1].at })
@@ -190,13 +192,13 @@ func blockedproofChecks(events []journeys.Event) []journeys.Check {
 	}
 }
 
-// The two recovery turns hold and then cancel a single request. Only the
+// One recovery turn survives the restart and cancels a single request. Only the
 // named test has an observation on the first candidate. The merge requires
 // a new gate and a full review. Handoff and pause can share one planner turn.
 func blockedWork(events []journeys.Event) bool {
 	budget := moveCommands(events, false, 1)
-	budget["start/verifier"] += 2
-	budget["prompt/recovery"] = 2
+	budget["start/verifier"]++
+	budget["prompt/recovery"] = 1
 	budget["ruling/recovery/held"], budget["ruling/recovery/cancel"] = 1, 1
 	budget["verifier/orrery"] = 8 + 17
 	budget["prompt/director"] += 2
@@ -242,7 +244,7 @@ func blockedProofWork(events []journeys.Event) bool {
 			return false
 		}
 	}
-	if !maps.Equal(discoveries, map[string]int{"greeting": 15, "claims": 14}) ||
+	if !maps.Equal(discoveries, map[string]int{"greeting": 9, "claims": 9}) ||
 		!maps.Equal(runs, map[string]int{"greeting": 3, "claims": 3}) {
 		return false
 	}
@@ -254,7 +256,7 @@ func blockedProofWork(events []journeys.Event) bool {
 		var c released.Counts
 		if seen || e.Source != "observer" || e.Kind != journeys.Proof || e.Outcome != "ok" ||
 			json.Unmarshal(e.Data, &c) != nil ||
-			c != (released.Counts{Published: 1, Checked: 2, Discover: 29, Run: 6, Gates: 2}) {
+			c != (released.Counts{Published: 1, Checked: 2, Discover: 18, Run: 6, Gates: 2}) {
 			return false
 		}
 		seen = true

@@ -2,6 +2,7 @@ package enginehost
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -143,5 +144,28 @@ func TestTaskWitnessActivation(t *testing.T) {
 	if green.Witness != "first" || next.Witness != req.Witness || green.InputDigest == next.InputDigest ||
 		next.Candidate != second.Solution {
 		t.Fatalf("candidate decisions %+v, %+v", green, next)
+	}
+}
+
+type controlResolver struct{ returnedProof }
+
+func (*controlResolver) ResolveTaskProof(_ context.Context, req TaskProofRequest) (*TaskProofPlan, error) {
+	if req.Stage != TaskWitness {
+		return nil, proof.ErrInvalid
+	}
+	return &TaskProofPlan{
+		Binding: proof.StageBinding{Stage: req.Stage}, Obligations: []string{"control"},
+		CheckControls: func(context.Context) error { return proof.ErrStale },
+	}, nil
+}
+
+func TestSolutionChecksControlsBeforeSpending(t *testing.T) {
+	t.Parallel()
+	svc := new(controlResolver)
+	stages := NewProofStages(svc)
+	req := TaskProofRequest{Stage: TaskCandidate}
+	if err := stages.RequireSolution(t.Context(), req, &TaskProofPlan{}); !errors.Is(err, proof.ErrStale) ||
+		svc.key.Stage != "" {
+		t.Fatalf("check before witness and candidate: %v, prepared %q", err, svc.key.Stage)
 	}
 }

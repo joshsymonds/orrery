@@ -88,8 +88,15 @@ func (p pass) replan(def workflow.Node, run store.NodeRun, act kinds.Action) Act
 	path := kinds.ReplanPrefix(run.Path, run.Attempt) + plan.ID
 	epic := p.rows.Epic.ID
 	out := p.work(def, run, act)
+	// A send_back may already have reopened the commission while the
+	// release was stopped. Keep the planner trigger and resume that work
+	// under the Engineer once the decision settles.
+	kind := kindPlan
+	if p.rows.Epic.DirectAssignment() && p.rows.Epic.Tasks[0].Status == taskOpen {
+		kind = store.EngineerRun
+	}
 	out.Runs = []store.NodeRun{{
-		Path: path, ID: store.NodeRunID(epic, path, run.Round, "start"), Node: plan.ID, Kind: kindPlan,
+		Path: path, ID: store.NodeRunID(epic, path, run.Round, "start"), Node: plan.ID, Kind: kind,
 		Round: run.Round, Mark: kinds.PlanMark(p.rows),
 	}}
 	if p.rows.Epic.Phase == ledgerPhase {

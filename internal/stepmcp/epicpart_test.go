@@ -506,7 +506,8 @@ func TestEpicByPartToolsListAdvertisesTheArguments(t *testing.T) {
 		"requirement (with requirement such as R2) includes the exact claim and evidence item",
 		"amendment (with amendment such as A2) includes the prior and proposed items",
 		"task, question, decision, turn, requirement and amendment return that item whole as protobuf JSON",
-		"contract, workflow, report and single items return limit runes from offset, 8000 by default",
+		"releases gives step positions, attempts, heads, pass flags, evidence and reasons as JSON",
+		"contract, workflow, report, releases and single items return limit runes from offset, 8000 by default",
 		"name the offset that continues",
 	}
 	for _, phrase := range says {
@@ -573,5 +574,35 @@ func TestSiblingRefreshLivePage(t *testing.T) {
 	if err != nil || !strings.Contains(got, "candidate tip") || !strings.Contains(got, "stored base base") ||
 		!strings.Contains(got, "T34 done composed fix") || strings.Contains(got, "integrated") {
 		t.Fatalf("got %q, %v", got, err)
+	}
+}
+
+func TestReleaseRead(t *testing.T) {
+	t.Parallel()
+	args := epicGetArgs{ID: "greet", Part: "releases"}
+	if err := checkEpicGetArgs(args, false); err != nil {
+		t.Fatal(err)
+	}
+	epic := &v1.StoredEpic{Releases: []*v1.EpicReleaseRun{
+		{Part: "review", Reason: "unrelated"},
+		{Part: "release", Position: 5, Attempt: 1, Head: "candidate", Passed: true, Evidence: "worker β queued"},
+	}}
+	body, err := epicGetText(args, epic)
+	if err != nil || strings.Contains(body, "unrelated") {
+		t.Fatalf("release page %q: %v", body, err)
+	}
+	var runs []struct {
+		Head, Evidence    string
+		Passed            bool
+		Attempt, Position int64
+	}
+	if json.Unmarshal([]byte(body), &runs) != nil || len(runs) != 1 || runs[0].Head != "candidate" || !runs[0].Passed ||
+		runs[0].Evidence != "worker β queued" || runs[0].Position != 5 || runs[0].Attempt != 1 {
+		t.Fatal(body)
+	}
+	args.Limit = new(4)
+	page, err := epicGetText(args, epic)
+	if err != nil || !strings.Contains(page, "offset 4 continues") {
+		t.Fatalf("unpaged %q: %v", page, err)
 	}
 }

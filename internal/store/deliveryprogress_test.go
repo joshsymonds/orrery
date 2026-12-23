@@ -293,6 +293,13 @@ func TestDeliveryProgressLiveRead(t *testing.T) {
 	}
 	want := progressAt(t, s, row, ordinaryAt(80))
 	got, err := s.LiveDeliveryProgress(ctx, ordinaryEpic, ordinaryAt(80))
+	want.Ledger = DeliveryLedger{
+		Requirements: []LedgerRequirement{
+			{ID: "R1", Claim: "Stored as ordered rows", Tasks: []LedgerLink{{Task: 1}}},
+			{ID: "R3", Claim: "Append once per client id"},
+		},
+		Tasks: map[int64]LedgerTask{1: {Status: taskOpen, Proofs: []LedgerProof{{}}}},
+	}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("live progress = %+v, %v, want %+v", got, err, want)
 	}

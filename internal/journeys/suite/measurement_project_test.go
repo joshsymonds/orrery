@@ -107,10 +107,13 @@ func measurementPlan() ([]byte, error) {
 func measurementWrite(t *turn) ([]byte, error) {
 	brief := readSatisfiedBrief(t.Prompt)
 	head, err := fanoutGit(t, "rev-parse", "HEAD")
-	if err != nil || head != brief.Base || brief.At != head || brief.Exit != "0" || !brief.Passed ||
-		!strings.Contains(t.Prompt, "parallel_cases=0") {
+	if err != nil || head != brief.Base || !brief.measuredBase("0") || !brief.Passed ||
+		!strings.HasSuffix(brief.stdout, "\nparallel_cases=0") {
 		return nil, errors.New("missing successful serial measurement at the writer's base")
 	}
+	// The baseline exits 0 either way. Only its measured value shows what is
+	// left to build.
+	moveFact(t, "measurement-baseline", brief.Receipt)
 	if _, err = t.call([]byte(parallelTest()), "tee", "--", workflow.TestFile); err != nil {
 		return nil, err
 	}

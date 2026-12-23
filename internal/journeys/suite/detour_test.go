@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"connectrpc.com/connect"
 	"golang.org/x/sys/unix"
@@ -23,11 +24,19 @@ import (
 type reportVariant string
 
 const (
-	detourHappy    reportVariant = "delivery-detour"
-	detourRequired reportVariant = "delivery-detour-required"
-	detourLong     reportVariant = "delivery-detour-long"
-	detourRestart  reportVariant = "delivery-detour-restart"
+	detourHappy         reportVariant = "delivery-detour"
+	detourDailyRequired reportVariant = "delivery-detour-daily-required"
+	detourRequired      reportVariant = "delivery-detour-required"
+	detourLong          reportVariant = "delivery-detour-long"
+	detourRestart       reportVariant = "delivery-detour-restart"
+	detourRepairs       reportVariant = "delivery-detour-repairs"
+	detourStalled       reportVariant = "delivery-stalled"
+	detourStalledAll    reportVariant = "delivery-stalled-all"
 )
+
+func (v reportVariant) ledgerRequired() bool {
+	return v == detourRequired || v == detourDailyRequired
+}
 
 type detour struct {
 	reportVariant
@@ -46,6 +55,9 @@ case "$(git log -1 --format=%s)" in
 esac
 exec go test`, 1)
 	w.participant, w.finish = w.playReport, w.finishReports
+	if v == detourRepairs {
+		w.configure = recordGates
+	}
 	sc := w.scenario()
 	sc.Name, sc.Smoke, sc.Sad, sc.Groups = string(v), false, v == detourRestart, []string{"repair", "detours"}
 	setup := sc.Setup
@@ -61,22 +73,26 @@ exec go test`, 1)
 func (w *detour) playReport(ctx context.Context, t *turn) (string, error) {
 	var err error
 	switch {
+	case w.blockedTurn(t):
+		return w.playBlocked(t)
 	case t.role == "planner" && !w.planned.Swap(true):
 		t.Structured, err = w.plan()
 	case t.role == "planner" && !w.split.Swap(true):
-		if !satisfiedNote.MatchString(t.Prompt) {
-			return "", errors.New("reassessment missing its baseline receipt")
-		}
 		if err := w.confirmRecovery(ctx); err != nil {
 			return "", err
 		}
-		if !reportProgress(t.Prompt) {
+		receipt := detourReceipt(t.rec.Snapshot())
+		if !reportProgress(t.Prompt, receipt) {
 			t.Hold = true
 			t.afterHold = func() { moveFact(t, "missing-recovery-progress", "") }
 			return "", nil
 		}
-		moveFact(t, "report-recovery", satisfiedNote.FindStringSubmatch(t.Prompt)[1])
+		moveFact(t, blockageSplit, receipt)
 		t.Structured, err = w.splitPlan()
+	case w.reportVariant == detourRepairs && t.role == "judge":
+		t.Structured, err = w.triageRepair(t)
+	case w.reportVariant == detourRepairs && t.role == "implementer" && strings.HasPrefix(t.Prompt, sentBack):
+		t.Structured, err = w.nextRepair(ctx, t)
 	case t.role == "implementer":
 		t.Structured, err = w.writeReport(ctx, t)
 	case t.role == "verifier" && ordinaryReviewPrompt(t.Prompt):
@@ -156,6 +172,7 @@ func (w *detour) finishReports(ctx context.Context, rec journeys.Recorder) error
 			e.Name == "combined" && e.Source == "director"
 	})
 	if err != nil || e.Name != "combined" {
+		w.recordStop(ctx, rec)
 		return errors.New("report delivery failed before fulfillment")
 	}
 	if err := w.rt.readTranscript(ctx, rec); err != nil {
@@ -165,6 +182,14 @@ func (w *detour) finishReports(ctx context.Context, rec journeys.Recorder) error
 	if err != nil || !combinedReady(r) || fulfilledRevision(r) == "" ||
 		fulfilledRevision(r) != movedHead(rec.Snapshot(), "reports-verified") {
 		return errors.New("fulfillment does not cite the reviewed publication")
+	}
+	if err := w.observeBehaviors(ctx, rec, fulfilledRevision(r)); err != nil {
+		return err
+	}
+	if w.reportVariant == detourRepairs {
+		if err := w.observeRepairGates(rec); err != nil {
+			return err
+		}
 	}
 	return errors.Join(w.measurementHistory(ctx, rec), gateFacts(ctx, w.rt, rec))
 }
@@ -184,9 +209,9 @@ func (w *detour) confirmRecovery(ctx context.Context) error {
 		return err
 	}
 	tasks := resp.Msg.GetBuildTasks()
-	if len(tasks) != 4 || tasks[0].GetId() != "T1" || tasks[0].GetStage() != "implement" ||
-		tasks[0].GetTone() != "mine" {
-		return errors.New("expected the passing baseline to park T1")
+	if len(tasks) != 4 || tasks[0].GetId() != "T1" || tasks[0].GetPlace() != "implement" ||
+		tasks[0].GetStage() != "orchestrate" || tasks[0].GetTone() != "mine" {
+		return errors.New("expected the blocked Engineer's ruling to park T1")
 	}
 	for i, task := range tasks[1:] {
 		if task.GetId() != fmt.Sprintf("T%d", i+2) || task.GetStage() != "" || task.GetPlace() != "planned" {
@@ -213,32 +238,45 @@ func (w *detour) tasks(ctx context.Context) ([]*v1.EpicBuildTask, error) {
 	return tasks, nil
 }
 
-func (w *detour) writeReport(ctx context.Context, t *turn) ([]byte, error) {
+// reportBrief matches the writer to its assignment and checks that the failed
+// capture it was given ran on the checkout it is about to edit.
+func (w *detour) reportBrief(t *turn) (reportTask, string, error) {
 	all := w.assignments()
 	i := slices.IndexFunc(
 		all,
 		func(r reportTask) bool { return strings.Contains(t.Prompt, "You implement task "+r.id+" ") },
 	)
 	if i < 0 {
-		return nil, errors.New("unexpected writer")
+		return reportTask{}, "", errors.New("unexpected writer")
 	}
 	r := all[i]
 	capture := "Capture: /usr/bin/env go test -overlay=" + r.file + "-overlay.json -count=1 -v -run '^" + r.test + "$' ."
 	brief, err := readCaptureBrief(t.Prompt, capture, r.test)
 	if err != nil {
-		return nil, err
+		return reportTask{}, "", err
 	}
 	head, err := fanoutGit(t, "rev-parse", "HEAD")
 	if err != nil || head != brief.base {
-		return nil, errors.New("writer checkout differs from failed capture")
+		return reportTask{}, "", errors.New("writer checkout differs from failed capture")
 	}
 	moveFact(t, "base-"+r.id, head)
 	moveFact(t, "red-"+r.id, brief.receipt)
+	return r, head, nil
+}
+
+func (w *detour) writeReport(ctx context.Context, t *turn) ([]byte, error) {
+	r, head, err := w.reportBrief(t)
+	if err != nil {
+		return nil, err
+	}
+	if w.reportVariant == detourRepairs && r.id == accountingTask {
+		return w.firstRepair(t, r)
+	}
 	if err := w.beforeWrite(ctx, t, r.id, head); err != nil {
 		return nil, err
 	}
 	files := r.files()
-	for i, body := range []string{"package main\n\n" + r.source + "\n", r.testSource()} {
+	for i, body := range []string{"package main\n\n" + r.source + "\n", w.committedTest(r)} {
 		if _, err := t.call([]byte(body), "tee", "--", files[i]); err != nil {
 			return nil, err
 		}
@@ -256,9 +294,9 @@ func (w *detour) writeReport(ctx context.Context, t *turn) ([]byte, error) {
 	moveFact(t, "written-"+r.id, commit)
 	waitFor := ""
 	switch {
-	case w.reportVariant == detourRequired && r.id == "T4":
+	case w.ledgerRequired() && r.id == "T4":
 		waitFor = "composed-T3"
-	case w.reportVariant != detourRequired && r.id == "T3":
+	case !w.ledgerRequired() && r.id == "T3":
 		waitFor = "composed-T2"
 	}
 	if waitFor != "" {
@@ -267,6 +305,16 @@ func (w *detour) writeReport(ctx context.Context, t *turn) ([]byte, error) {
 		}
 	}
 	return []byte(`{"status":"done"}`), nil
+}
+
+// committedTest is the test the writer commits beside its source. The stalled
+// repair commits a narrower test, so its own gate passes and only the
+// controller's capture of the agreed witness can reject the work.
+func (v reportVariant) committedTest(r reportTask) string {
+	if (v == detourStalled || v == detourStalledAll) && r.id == "T6" {
+		r.assertion = `if got := account([]string{"b", "b", "a"}); len(got) != 2 { t.Fatal("adjacent redelivery", got) }`
+	}
+	return r.testSource()
 }
 
 func (r reportTask) testSource() string {
@@ -282,6 +330,11 @@ func (w *detour) beforeWrite(ctx context.Context, t *turn, id, head string) erro
 		if !strings.Contains(t.Prompt, "duplicate delivery") {
 			return errors.New("missing actual accounting failure")
 		}
+		if w.reportVariant == detourStalledAll {
+			if err := w.recordSplitHead(t, "after-split"); err != nil {
+				return err
+			}
+		}
 		t.rec.Emit(
 			journeys.Event{
 				Source:  "peer",
@@ -292,11 +345,7 @@ func (w *detour) beforeWrite(ctx context.Context, t *turn, id, head string) erro
 				Phase:   "hold",
 			},
 		)
-		waitFor := "composed-T3"
-		if w.reportVariant == detourRequired {
-			waitFor = "composed-T2"
-		}
-		if err := awaitReport(ctx, t, waitFor); err != nil {
+		if err := w.awaitConsumer(ctx, t, head); err != nil {
 			return err
 		}
 		tasks, err := w.tasks(ctx)
@@ -304,8 +353,8 @@ func (w *detour) beforeWrite(ctx context.Context, t *turn, id, head string) erro
 			tasks[5].GetPlace() != "implement" {
 			return errors.New("consumer advanced during accounting repair")
 		}
-		if w.reportVariant == detourRequired && (tasks[2].GetStage() != "" || tasks[2].GetPlace() != "planned") {
-			return errors.New("weekly accounting consumer advanced before repair")
+		if w.ledgerRequired() && (tasks[2].GetStage() != "" || tasks[2].GetPlace() != "planned") {
+			return errors.New("ledger consumer advanced before repair")
 		}
 		t.rec.Emit(
 			journeys.Event{
@@ -332,7 +381,7 @@ func (w *detour) beforeWrite(ctx context.Context, t *turn, id, head string) erro
 		return err
 	}
 	deps := []string{"T5"}
-	if id == "T4" || id == "T3" && w.reportVariant == detourRequired {
+	if id == "T4" || id == "T3" && w.ledgerRequired() {
 		deps = append(deps, "T6")
 	} else if tasks[5].GetPlace() != "implement" || tasks[3].GetPlace() != "planned" || tasks[3].GetStage() != "" {
 		return errors.New("expected a held repair and untouched consumer")
@@ -346,17 +395,17 @@ func (w *detour) beforeWrite(ctx context.Context, t *turn, id, head string) erro
 			return err
 		}
 	}
-	if id == "T4" && w.reportVariant == detourRequired {
-		weekly := movedHead(t.rec.Snapshot(), "written-T3")
-		if weekly == "" || tasks[2].GetPlace() != "integrated" {
-			return errors.New("missing revised weekly prerequisite")
+	if id == "T4" && w.ledgerRequired() {
+		ledger := movedHead(t.rec.Snapshot(), "written-T3")
+		if ledger == "" || tasks[2].GetPlace() != "integrated" {
+			return errors.New("missing revised ledger prerequisite")
 		}
-		if _, err := fanoutGit(t, "merge-base", "--is-ancestor", weekly, head); err != nil {
+		if _, err := fanoutGit(t, "merge-base", "--is-ancestor", ledger, head); err != nil {
 			return err
 		}
 	}
 	moveFact(t, "writing-"+id, head)
-	if w.reportVariant == detourRequired {
+	if w.ledgerRequired() || w.reportVariant == detourStalled || w.reportVariant == detourStalledAll {
 		return nil
 	}
 	if id == "T2" {
@@ -398,4 +447,61 @@ func (w *detour) restartWithReceipts(ctx context.Context, t *turn) error {
 		moveFact(t, phase, "")
 	}
 	return nil
+}
+
+// On failure only, take one bounded owner snapshot before the private
+// controller is torn down. Commands alone cannot tell which Task is held.
+func (w *detour) recordStop(ctx context.Context, rec journeys.Recorder) {
+	read, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	defer cancel()
+	resp, err := w.rt.client.Epics.Get(read, connect.NewRequest(&v1.EpicsGetRequest{Id: director.ChangeID}))
+	if err != nil {
+		rec.Emit(
+			journeys.Event{Source: "owner", Kind: journeys.Protocol, Name: "stopped-tasks", Outcome: "unavailable"},
+		)
+		return
+	}
+	for _, step := range resp.Msg.GetSteps() {
+		rec.Emit(detourStepStop(step))
+	}
+	for _, task := range resp.Msg.GetBuildTasks() {
+		rec.Emit(detourStop(task))
+	}
+}
+
+func detourStop(task *v1.EpicBuildTask) journeys.Event {
+	return journeys.Event{
+		Source: "owner", Kind: journeys.Protocol, Name: "stopped-" + task.GetId(),
+		Outcome: strings.Join([]string{task.GetStatus(), task.GetPlace(), task.GetStage(), task.GetTone()}, "/"),
+	}
+}
+
+func (w *detour) awaitConsumer(ctx context.Context, t *turn, head string) error {
+	switch {
+	case w.reportVariant == detourStalledAll:
+		return w.awaitRenderer(ctx, t, head)
+	case w.reportVariant == detourStalled:
+		return awaitReport(ctx, t, "writing-T3")
+	case w.ledgerRequired():
+		return awaitReport(ctx, t, "composed-T2")
+	default:
+		return awaitReport(ctx, t, "composed-T3")
+	}
+}
+
+// A step can finish its checks while the owning Task is still waiting for
+// the builder. Keep both projections from one read, without step output.
+func detourStepStop(step *v1.EpicStep) journeys.Event {
+	passed := 0
+	for _, check := range step.GetChecks() {
+		if check.GetOk() {
+			passed++
+		}
+	}
+	return journeys.Event{
+		Source: "owner", Kind: journeys.Protocol, Name: "stopped-step-" + step.GetTask(),
+		Outcome: fmt.Sprintf("%s/%s/%s gate=%s passed=%d/%d held=%t limited=%t",
+			step.GetAgent(), step.GetStage(), step.GetEnd(), step.GetGateName(),
+			passed, len(step.GetChecks()), step.GetHeld(), step.GetLimited()),
+	}
 }

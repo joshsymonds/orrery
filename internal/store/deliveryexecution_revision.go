@@ -92,7 +92,13 @@ func (rev executionRevision) project(
 	if !proto.Equal(original, updated) || len(prior) != len(next) {
 		return fmt.Errorf("change %s: retain its execution settings and assigned ids, or use a new id", head.ID)
 	}
-	return rev.projectRows(ctx, db, head, prior, next)
+	if projectErr := rev.projectRows(ctx, db, head, prior, next); projectErr != nil {
+		return projectErr
+	}
+	if updated.GetAssignment() != nil {
+		return refreshUnstartedAssignment(ctx, db, head.ID, updated.GetAssignment())
+	}
+	return nil
 }
 
 func (rev executionRevision) projectRows(ctx context.Context, db sqlcgen.DBTX, head sqlcgen.Epic,
@@ -130,7 +136,7 @@ func (rev executionRevision) projectRequirement(ctx context.Context, db sqlcgen.
 		return fmt.Errorf("change %s: revise only the claim and evidence item of %s", head.ID, id)
 	}
 	if text != prior.GetText() {
-		if err := rev.projectClaim(ctx, db, head.ID, id, text); err != nil {
+		if err := rev.projectClaim(ctx, db, head, id, text); err != nil {
 			return err
 		}
 	}
@@ -166,7 +172,13 @@ func (rev executionRevision) projectRequirement(ctx context.Context, db sqlcgen.
 	return nil
 }
 
-func (rev executionRevision) projectClaim(ctx context.Context, db sqlcgen.DBTX, change, id, text string) error {
+func (rev executionRevision) projectClaim(
+	ctx context.Context,
+	db sqlcgen.DBTX,
+	head sqlcgen.Epic,
+	id, text string,
+) error {
+	change := head.ID
 	result, err := db.ExecContext(ctx, `UPDATE epic_requirements SET text=$1 WHERE epic=$2 AND id=$3`, text, change, id)
 	if err != nil {
 		return fmt.Errorf("update claim %s of %s: %w", id, change, err)
@@ -183,6 +195,10 @@ func (rev executionRevision) projectClaim(ctx context.Context, db sqlcgen.DBTX, 
 	cause := fmt.Sprintf("Revised requirement %s under %s. Read its current claim before continuing.", id, rev.reason)
 	if _, err = appendDecision(ctx, queries, change, key, cause, 0, Maker{By: MakerOrreryd}, "", rev.at); err != nil {
 		return err
+	}
+	if head.Phase == PhaseHeld {
+		// The first assignment or planning pass will see the revised claim.
+		return nil
 	}
 	return insertTrigger(ctx, queries, change, key, cause, rev.at)
 }

@@ -167,6 +167,11 @@ func TestTakeMainMergesOriginAndMovesBaseAndStoredBaseTogether(t *testing.T) {
 	}
 
 	run := w.took()
+	var prior struct{ PreviousOrigin, Base string }
+	if err := json.Unmarshal([]byte(run.Result), &prior); err != nil ||
+		prior.PreviousOrigin != w.base || prior.Base != stored {
+		t.Errorf("lost comparison pair at take_main: %+v, %v", prior, err)
+	}
 	line := "merged origin's main at " + origin + " into the stored base " + stored + " as " + merge
 	if run.State != store.NodeEnded || run.Outcome != outcomePassed || !strings.HasPrefix(run.Output, line) {
 		t.Errorf("take main run = %+v, want ended passed with an output that starts %q", run, line)
@@ -623,11 +628,12 @@ func TestTakeMainSuppliesCurrentReviewEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	run := w.took()
-	if flow.Epic.StoredBase != merge || flow.Epic.Base != origin || kinds.PlannedTurn(run.Result) != 1 ||
+	if flow.Epic.StoredBase != merge || flow.Epic.Base != origin || kinds.GoverningVerification(run.Result).Turn != 1 ||
 		!strings.Contains(run.Output, "release proves R1") || strings.Contains(run.Output, "not yet green") {
 		t.Fatalf("merge did not record deferred proof and the planner turn: %+v", run)
 	}
-	facts, skips, err := kinds.OrdinaryWitness(flowRows(flow))
+	got, err := kinds.OrdinaryWitness(flowRows(flow))
+	facts, skips := got.Output, got.Skips
 	if err != nil || len(skips) != 0 || !strings.Contains(facts, "fresh failure") ||
 		!strings.Contains(facts, "tests from "+merge+" on base "+origin) || strings.Contains(facts, "old failure") {
 		t.Errorf("merge witness = %q, %v, %v", facts, skips, err)

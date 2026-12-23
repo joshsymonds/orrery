@@ -227,7 +227,14 @@ func TestKeyedRepeatedWritesFromStateBeforeChangeNoRow(t *testing.T) {
 			},
 			want: ActMove,
 		},
-		{name: "red holds reassessment", setup: redHoldsFixture, want: ActPark},
+		{name: "completed baseline", setup: redHoldsFixture, want: ActMove},
+		{name: "timed out baseline", setup: func(t *testing.T) *passFixture {
+			t.Helper()
+			f := newPassFixture(t)
+			f.pass()
+			f.finishCheck(f.lastCheck().ID, store.NodeCheckEnd{TimedOut: true})
+			return f
+		}, want: ActPark},
 		{
 			name: "accept",
 			setup: func(t *testing.T) *passFixture {

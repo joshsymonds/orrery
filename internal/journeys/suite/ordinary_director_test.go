@@ -37,32 +37,8 @@ func agreementKeyNames() []string {
 // at the pinned snapshot, files each answer, and reads again until collection settles. It then judges the combined
 // result from a fresh read of the delivery, using the same Director session.
 func (d *delivery) ordinaryFulfill(ctx context.Context, t *turn) (string, error) {
-	if t.Caller != sessionID {
-		return "", errors.New("unexpected Director")
-	}
-	var assessed []string
-	for {
-		page, err := outstandingAssessments(ctx, t)
-		if err != nil {
-			return "", err
-		}
-		entries := page.GetContext().GetEntries()
-		if len(entries) == 0 {
-			if page.GetContext().GetAvailability() != v1.ProofRecord_OUTCOME_SUCCEEDED {
-				return "", errors.New("fulfillment collection settled with proof outstanding")
-			}
-			break
-		}
-		for _, e := range entries {
-			if err := answerAssessment(ctx, t, e); err != nil {
-				return "", err
-			}
-			assessed = append(assessed, e.GetConsumer().GetObligation())
-		}
-	}
-	slices.Sort(assessed)
-	if want := ordinaryObligations(); !slices.Equal(assessed, want) {
-		return "", fmt.Errorf("the Director assessed obligations %v, want %v", assessed, want)
+	if err := assessOrdinary(ctx, t); err != nil {
+		return "", err
 	}
 	if t.beforeJudgment != nil {
 		if err := t.beforeJudgment(); err != nil {
@@ -259,4 +235,35 @@ func TestDirectorAnswersStructuredAssessmentFromPinnedReads(t *testing.T) {
 	if err := answerAssessment(t.Context(), peer, entry); err == nil || calls.Len() != 0 {
 		t.Fatal("started work on an uncited expectation")
 	}
+}
+
+func assessOrdinary(ctx context.Context, t *turn) error {
+	if t.Caller != sessionID {
+		return errors.New("unexpected Director")
+	}
+	var assessed []string
+	for {
+		page, err := outstandingAssessments(ctx, t)
+		if err != nil {
+			return err
+		}
+		entries := page.GetContext().GetEntries()
+		if len(entries) == 0 {
+			if page.GetContext().GetAvailability() != v1.ProofRecord_OUTCOME_SUCCEEDED {
+				return errors.New("fulfillment collection settled with proof outstanding")
+			}
+			break
+		}
+		for _, e := range entries {
+			if err := answerAssessment(ctx, t, e); err != nil {
+				return err
+			}
+			assessed = append(assessed, e.GetConsumer().GetObligation())
+		}
+	}
+	slices.Sort(assessed)
+	if want := ordinaryObligations(); !slices.Equal(assessed, want) {
+		return fmt.Errorf("the Director assessed obligations %v, want %v", assessed, want)
+	}
+	return nil
 }

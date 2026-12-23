@@ -172,12 +172,12 @@ func (f *followFeed) shut() {
 	f.cond.Broadcast()
 }
 
-// Follow stores work, a follow Work, as a host-work item of host's inbox, owned by the Owner that ctx carries, and returns the id of
-// the item. The item is sent by each Take of host until a Result settles it, which only its Result or a cancel does, so it is not
-// cancelled at start. When host's inbox already holds an unsettled follow of the same session, or of the same holder_dir, that
-// follow's id is returned, and nothing is queued: its replay_from is raised to work's when work's is higher, so a Take that sends
-// it again attaches the holder where the caller needs, not at an offset the holder may have trimmed since. Follow queues whether or not host holds an open Take, and it does not wait for the
-// host.
+// Follow queues a subscription to a session or gate. It outlives the drive
+// that requested it, so the drive does not own the item. Each Take sends
+// the item until a Result or a cancel settles it. Startup leaves it intact.
+// A follow for the same session or holder directory reuses the existing
+// item and raises replay_from if needed to avoid replaying a trimmed offset.
+// The host need not have an open Take.
 func (k *Keeper) Follow(ctx context.Context, host string, work *fleetv1.Work) (string, error) {
 	kind, body, err := encodeWork(work)
 	if err != nil {
@@ -215,10 +215,7 @@ func (k *Keeper) Follow(ctx context.Context, host string, work *fleetv1.Work) (s
 			return id, nil
 		}
 	}
-	owner, _ := OwnerOf(ctx)
-	id, err := k.cfg.Store.QueueWork(
-		ctx, host, kind, store.WorkOwner{Epic: owner.Epic, Seq: owner.Seq}, body, k.cfg.Now(),
-	)
+	id, err := k.cfg.Store.QueueWork(ctx, host, kind, store.WorkOwner{}, body, k.cfg.Now())
 	if err != nil {
 		return "", fmt.Errorf("queue %s for %s: %w", kindName(kind), host, err)
 	}

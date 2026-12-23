@@ -100,9 +100,9 @@ func jointPublished(t *testing.T, change, revision string, counts released.Count
 // jointCounts are one release's traced invocations as released.Verify counts them.
 func jointCounts(change string) released.Counts {
 	if change == director.ChangeID {
-		return released.Counts{Published: 1, Checked: 2, Discover: 20, Run: 4, Gates: 2}
+		return released.Counts{Published: 1, Checked: 2, Discover: 12, Run: 4, Gates: 2}
 	}
-	return released.Counts{Published: 1, Checked: 2, Discover: 32, Run: 6, Gates: 1}
+	return released.Counts{Published: 1, Checked: 2, Discover: 24, Run: 6, Gates: 1}
 }
 
 // jointTrace is the joint events of a delivery in which the product did what is wanted.
@@ -234,12 +234,12 @@ func TestJointVerdictRejectsEachFault(t *testing.T) {
 		{"one release never published", published, []fleetEdit{fleetDrop("publication-2")}},
 		{"a release published twice", published, []fleetEdit{
 			jointPublishedAs(t, "publication-1", director.ChangeID, jointFirstRevision,
-				released.Counts{Published: 2, Checked: 2, Discover: 20, Run: 4, Gates: 2}),
+				released.Counts{Published: 2, Checked: 2, Discover: 12, Run: 4, Gates: 2}),
 		}},
 		{"a publication observed twice", published, []fleetEdit{fleetRepeat("publication-1")}},
 		{"a publication never checked", published, []fleetEdit{
 			jointPublishedAs(t, "publication-2", director.JointChangeID, jointSecondRevision,
-				released.Counts{Published: 1, Discover: 32, Run: 6, Gates: 1}),
+				released.Counts{Published: 1, Discover: 24, Run: 6, Gates: 1}),
 		}},
 		{"a release never proved", published, []fleetEdit{
 			jointPublishedAs(t, "publication-2", director.JointChangeID, jointSecondRevision,

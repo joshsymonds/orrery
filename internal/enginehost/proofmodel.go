@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 
@@ -20,10 +21,13 @@ import (
 // ProofModel binds read-only steps and inspection to the same authenticated session.
 // Start supplies the approved agent, workspace, revision, host and caller.
 type ProofModel struct {
-	Steps  EvidenceSteps
-	Start  StepStart
-	Reader proof.Reader
-	Access proof.Access
+	lookupOnly bool
+	Steps      EvidenceSteps
+	Start      StepStart
+	Reader     proof.Reader
+	Access     proof.Access
+	// Reviewer identifies the installed definition of Start.Agent. Without it no release review is reused.
+	Reviewer string
 }
 
 type indexedChoice struct {
@@ -38,7 +42,11 @@ type indexedChoice struct {
 }
 
 type proofAnswer struct {
-	step   string
+	step       string
+	Identities []struct {
+		Index int `json:"index"`
+		proofAnswer
+	} `json:"identities"`
 	Claims []releaseClaimAnswer `json:"claims"`
 
 	SeparateSample  *bool           `json:"separateSample"`
@@ -87,7 +95,15 @@ func recoveryOptions(j proof.Judgment) []string {
 	return actions
 }
 
+const assertionField = "assertion"
 const claimsField = "claims"
+const identitiesField = "identities"
+
+func batchFields(fields string) bool {
+	return fields == choicesField || fields == claimsField || fields == identitiesField
+}
+
+const uncertaintiesField = "uncertainties"
 
 func proofFieldType(name string) string {
 	switch name {
@@ -104,10 +120,13 @@ func proofSchema(fields string, req *proof.Record) (string, error) {
 }
 
 // Only a decision with its own explanation needs a reason. The batch rows
-// and witness verdicts carry theirs individually. Use the offer, never the
+// and witness verdicts carry theirs individually. A joint command review also
+// decides applicability, which reason explains. Use the offer, never the
 // shape of the submitted answer, to decide which contract to enforce.
 func needsProofReason(fields string) bool {
-	return fields != choicesField && fields != claimsField && !slices.Contains(strings.Fields(fields), "relevant")
+	names := strings.Fields(fields)
+	return !batchFields(fields) &&
+		(slices.Contains(names, actionField) || !slices.Contains(names, "relevant"))
 }
 
 func optionalProofField(name string) bool {
@@ -116,7 +135,7 @@ func optionalProofField(name string) bool {
 
 func judgmentSchema(fields string, j proof.Judgment) (string, error) {
 	req := j.Request
-	const uncertaintyKey, additionalKey = "uncertainties", "additionalProperties"
+	const uncertaintyKey, additionalKey = uncertaintiesField, "additionalProperties"
 
 	const itemsKey, propertiesKey, requiredKey = "items", "properties", "required"
 	uncertainty := map[string]any{nodeType: schemaArray, itemsKey: map[string]string{nodeType: schemaString}}
@@ -133,8 +152,7 @@ func judgmentSchema(fields string, j proof.Judgment) (string, error) {
 	application := req.GetRequest().GetApplicability() != nil
 	// A selection batch takes its doubts per row. A batch-level field would
 	// spread one row's doubt to every selection.
-	batch := fields == choicesField || fields == claimsField
-	if !application && !batch {
+	if !application && !batchFields(fields) {
 		properties[uncertaintyKey] = uncertainty
 		required = append(required, uncertaintyKey)
 	}
@@ -153,6 +171,17 @@ func judgmentSchema(fields string, j proof.Judgment) (string, error) {
 			properties[name] = map[string]any{nodeType: schemaString, enumKey: proofActions(j)}
 		case claimsField:
 			properties[name] = assessmentRowsSchema()
+		case identitiesField:
+			row := map[string]any{
+				indexField: map[string]string{nodeType: schemaInteger},
+				reasonKey:  text, uncertaintyKey: uncertainty,
+				assertionField: text, "tests": uncertainty, "literal": text,
+			}
+			proofVerdictFields(strings.Fields(claimFields), row, false, nil)
+			properties[name] = map[string]any{nodeType: schemaArray, itemsKey: map[string]any{
+				nodeType: schemaObject, additionalKey: false, propertiesKey: row,
+				requiredKey: append([]string{indexField, reasonKey, uncertaintyKey}, strings.Fields(claimFields)...),
+			}}
 		case choicesField:
 			properties[name] = map[string]any{nodeType: schemaArray, itemsKey: map[string]any{
 				nodeType:      schemaObject,
@@ -223,7 +252,7 @@ func proofVerdictFields(names []string, properties map[string]any, coverageGap b
 			outcomes = []string{missingOutcome}
 		}
 		outcome := map[string]any{nodeType: schemaString, enumKey: outcomes}
-		properties["execution"], properties["assertion"] = outcome, outcome
+		properties["execution"], properties[assertionField] = outcome, outcome
 		if exit != nil && !coverageGap {
 			properties["execution"] = map[string]any{
 				nodeType: schemaString,
@@ -233,35 +262,22 @@ func proofVerdictFields(names []string, properties map[string]any, coverageGap b
 	}
 }
 
+// A sibling finished between looking up a reusable answer and preparing
+// the verifier's pinned context. No verifier has started for this question.
+var errSelectionMoved = errors.New("proof selection history changed before launch")
+
 func (m ProofModel) ask(
 	ctx context.Context,
 	judgment proof.Judgment,
 	instruction, fields string,
 	extra any,
+	replay answerReplay,
 ) (proofAnswer, error) {
 	var zero proofAnswer
 	if !m.bound(judgment.Request) {
 		return zero, proof.ErrForbidden
 	}
-	var stepID string
-	var err error
-	if m.Start.ID != "" && fields == claimFields {
-		var existing bool
-		stepID, existing, err = m.witnessStep(ctx)
-		if existing {
-			return m.await(ctx, stepID, fields)
-		}
-	} else {
-		stepID, err = newSessionID()
-	}
-	if err != nil {
-		return zero, fmt.Errorf("allocate proof judge: %w", err)
-	}
 	req := judgment.Request
-	start, err := m.prepare(ctx, judgment, instruction, fields, stepID)
-	if err != nil {
-		return zero, err
-	}
 	if req.GetRequest().GetRecovery() != nil {
 		if diagnostics := m.recoveryDiagnostics(ctx, judgment); diagnostics != "" {
 			extra = diagnostics
@@ -271,17 +287,57 @@ func (m ProofModel) ask(
 	if err != nil {
 		return zero, fmt.Errorf("judge evidence: %w", err)
 	}
-	start.Prompt += fmt.Sprintf(
-		"\nRequest %s\nCitations %q\nEvidence %s",
-		judgeRequest(req),
-		citationIDs(judgment),
-		detail,
-	)
-	id, err := m.startJudge(ctx, start)
-	if err != nil {
-		return zero, err
+	return m.askBound(ctx, judgment, instruction, fields, detail, replay)
+}
+
+func (m ProofModel) askBound(
+	ctx context.Context,
+	judgment proof.Judgment,
+	instruction, fields string,
+	detail []byte,
+	replay answerReplay,
+) (proofAnswer, error) {
+	var zero proofAnswer
+	var stale string
+	for {
+		if err := ctx.Err(); err != nil {
+			return zero, fmt.Errorf("prepare proof judge: %w", err)
+		}
+		question, existing, err := m.question(ctx, judgment, instruction, fields, detail, replay)
+		if err != nil {
+			return zero, fmt.Errorf("allocate proof judge: %w", err)
+		}
+		if existing {
+			return m.await(ctx, question.step, fields)
+		}
+		if m.lookupOnly {
+			return zero, proof.ErrMissingProgress
+		}
+		if stale != "" && question.step == stale {
+			return zero, proof.ErrStale
+		}
+		start, err := m.prepare(ctx, judgment, instruction, question)
+		if errors.Is(err, errSelectionMoved) {
+			// Recompute the identity and check for an existing answer before
+			// starting anything. Without changed facts, fail stale.
+			stale = question.step
+			continue
+		}
+		if err != nil {
+			return zero, err
+		}
+		start.Prompt += fmt.Sprintf(
+			"\nRequest %s\nCitations %q\nEvidence %s",
+			judgeRequest(judgment.Request),
+			citationIDs(judgment),
+			detail,
+		)
+		id, err := m.startQuestion(ctx, start, question)
+		if err != nil {
+			return zero, err
+		}
+		return m.await(ctx, id, fields)
 	}
-	return m.await(ctx, id, fields)
 }
 
 func citationIDs(j proof.Judgment) []string {
@@ -294,28 +350,18 @@ func citationIDs(j proof.Judgment) []string {
 
 // prepare builds the shared question pinned to one proof snapshot and its return schema. The caller supplies the
 // request and citations alongside it, in the step prompt or the Director's structured assessment entry.
-// The read tokens in the prompt belong to session, the step that will read them. An empty session leaves them with
+// The read tokens in the prompt belong to q.step, the step that will read them. An empty step leaves them with
 // the bound principal, who then answers the same question in its own session.
 func (m ProofModel) prepare(
 	ctx context.Context,
 	j proof.Judgment,
-	instruction, fields, session string,
+	instruction string, q proofQuestion,
 ) (StepStart, error) {
 	req := j.Request
 	if !m.bound(req) {
 		return StepStart{}, proof.ErrForbidden
 	}
-	m.Access.PromptSession = session
-	role, err := proof.BuildContext(
-		ctx,
-		m.Reader,
-		m.Access,
-		"proof judge",
-		&v1.ProofsGetRequest{Version: proof.Version, Root: &v1.ProofsGetRequest_Change{Change: req.Scope.Change}},
-	)
-	if err != nil {
-		return StepStart{}, fmt.Errorf("judge context: %w", err)
-	}
+	var err error
 	start := m.Start
 	// The Director authorizes this request in bound. Only the engine awaits its result.
 	start.Caller = store.EpicCaller{}
@@ -324,26 +370,28 @@ func (m ProofModel) prepare(
 	// step validates its schema and the proof caller checks the decision
 	// against the bound evidence. Persist this distinction across readoption.
 	start.Unjudged = true
-	start.ID = session
-	start.Prompt, err = proofJudgePrompt(ctx, role, j, instruction, fields)
+	start.ID = q.step
+	start.Prompt, err = m.proofJudgePrompt(ctx, j, instruction, q)
 	if err != nil {
 		return StepStart{}, err
 	}
-	start.Schema, err = judgmentSchema(fields, j)
-	if err != nil {
-		return StepStart{}, err
+	start.Schema = q.schema
+	if start.Schema == "" {
+		start.Schema, err = judgmentSchema(q.fields, j)
+		if err != nil {
+			return StepStart{}, err
+		}
 	}
 	return start, nil
 }
 
 func (m ProofModel) await(ctx context.Context, id, fields string) (proofAnswer, error) {
-	var answer proofAnswer
 	result, err := m.awaitResult(ctx, id)
 	if err != nil {
-		return answer, err
+		return proofAnswer{}, err
 	}
-	if json.Unmarshal([]byte(result), &answer) != nil || answer.Status != verdictDone ||
-		needsProofReason(fields) && blank(answer.Reason) {
+	answer, parsed := parseProofAnswer(result, fields)
+	if !parsed {
 		if m.Start.ID != "" {
 			return proofAnswer{}, &WitnessStepError{Step: id, End: "done", Reason: "unusable verifier response"}
 		}
@@ -417,7 +465,7 @@ func commandExecution(exit int32) string {
 	return strings.TrimPrefix(proof.CommandOutcome(exit).String(), "OUTCOME_")
 }
 
-func executionInstruction(in proof.ReviewInput) string {
+func executionInstruction(in proof.ReviewInput, doubts string) string {
 	if in.CommandExit == nil {
 		return verdictInstruction
 	}
@@ -426,8 +474,8 @@ func executionInstruction(in proof.ReviewInput) string {
 		"The inner command exited %d (execution=%s). This does not settle the assertion. "+
 		"Judge the assertion as SUCCEEDED or FAILED on decisive evidence. "+
 		"Use MISSING for insufficient evidence or CONTRADICTORY for conflicting evidence. "+
-		"Give each verdict its own reason citing evidence. Each entry in uncertainties blocks credit for both verdicts.",
-		exit, commandExecution(exit))
+		"Give each verdict its own reason citing evidence. Each entry in %s blocks credit for both verdicts.",
+		exit, commandExecution(exit), doubts)
 	if exit != 0 && in.Witness.Path == TaskWitness && in.Witness.Basis == proof.Defect {
 		text += " An attributable failure of the required tests before the fix means execution=FAILED and assertion=SUCCEEDED."
 	}
@@ -436,8 +484,9 @@ func executionInstruction(in proof.ReviewInput) string {
 
 // Keep the fields and instructions together. A supplied quote for a pinned
 // literal is still checked, and even a completed report can need follow-up.
-func witnessOffer(in proof.ReviewInput) (string, string) {
-	text := executionInstruction(in) +
+// doubts names the return field that holds the verdict doubts.
+func witnessOffer(in proof.ReviewInput, doubts string) (string, string) {
+	text := executionInstruction(in, doubts) +
 		" Explain relevance to the exact claim (relevant) and whether weakening is ruled out (unweakened) in assertionReason. " +
 		"Reject unrelated failures, passing siblings, ambiguous reports and generic exit status. " +
 		"Put non-blocking caveats in executionReason or assertionReason."
@@ -472,7 +521,7 @@ func (m ProofModel) Review(ctx context.Context, in proof.ReviewInput) (*proof.Re
 	if len(in.Assertions) != 1 || in.Witness == nil || in.Request.GetRequest().GetReview() == nil {
 		return nil, proof.ErrInvalid
 	}
-	instruction, fields := witnessOffer(in)
+	instruction, fields := witnessOffer(in, uncertaintiesField)
 	if exp := in.Assertions[0].Expectation; exp != nil {
 		instruction += fmt.Sprintf("\nAssigned expectation %s", judgeExpectation(exp))
 	}
@@ -482,6 +531,7 @@ func (m ProofModel) Review(ctx context.Context, in proof.ReviewInput) (*proof.Re
 		instruction,
 		fields,
 		in.Witness,
+		reviewReplay(ctx, in.Request),
 	)
 	if err != nil {
 		return nil, err
@@ -489,7 +539,13 @@ func (m ProofModel) Review(ctx context.Context, in proof.ReviewInput) (*proof.Re
 	if answer.Uncertainties == nil {
 		return nil, proof.ErrInvalid
 	}
-	pair := answer.pair(in.Request.GetRequest(), in.Assertions[0].Expectation.GetMember())
+	return answer.witnessReturn(in, answer.pair(in.Request.GetRequest(), in.Assertions[0].Expectation.GetMember()))
+}
+
+// witnessReturn joins the verdicts to the finding and any request for further work in the same answer.
+func (answer proofAnswer) witnessReturn(
+	in proof.ReviewInput, pair *v1.ProofRecord_Verdicts,
+) (*proof.ReviewReturn, error) {
 	reply := &proof.ReviewReturn{
 		Verdicts: []*v1.ProofRecord_Verdicts{pair},
 		Finding: &proof.Finding{
@@ -550,7 +606,9 @@ func (m ProofModel) Decide(ctx context.Context, judgment proof.Judgment) (*proof
 	default:
 		return nil, proof.ErrInvalid
 	}
-	answer, err := m.ask(ctx, judgment, instruction, fields, nil)
+	answer, err := m.ask(ctx, judgment, instruction, fields, nil, answerReplay{usable: func(a proofAnswer) bool {
+		return a.recordable(judgment)
+	}})
 	if err != nil {
 		return nil, err
 	}
@@ -641,19 +699,21 @@ const applicabilityFields = "action basis"
 // uncertainties, so verdict doubts have their own field and never reach coverage.
 const assessFields = applicabilityFields + " " + reviewFields + " " + reviewDoubtsField
 
-const assessInstruction = "Compare both exact manifests, overlays, claims and witnesses for this stage. " +
+const coverageInstruction = "Compare both exact manifests, overlays, claims and witnesses for this stage. " +
 	"Explain applicability to the receiver in reason and cite evidence in basis. " +
 	"For any coverage gap or unresolved request uncertainty set action, execution and assertion to MISSING, " +
 	"leave verdict reasons and reviewUncertainties empty. No verdict is recorded without applicability. " +
-	"Only for demonstrated coverage set action SUCCEEDED. Judge execution separately from the named assertion. " +
+	"Only for demonstrated coverage set action SUCCEEDED. "
+
+const assessInstruction = coverageInstruction + "Judge execution separately from the named assertion. " +
 	"Give each its own outcome and reason citing evidence. An applicable run may fail, contradict or lack proof. " +
 	"Reject unrelated failures, passing siblings, ambiguous reports and exit status alone. " +
 	"Each reviewUncertainties entry blocks release and reuse for both verdicts without changing applicability. " +
 	"Keep non-blocking caveats in the relevant explanation."
 
-// AssessProof asks one read-only verifier whether an ordinary observation applies to the receiver and how execution
-// and the cited expectation's assertion turned out. The host binds every identity. A MISSING applicability returns no
-// verdict.
+// AssessProof asks one read-only verifier whether an observation applies to the receiver and how execution and the
+// cited expectation's assertion turned out. The host binds every identity. A MISSING applicability returns no verdict.
+// A Task's witness or candidate is judged on its own command's report.
 func (m ProofModel) AssessProof(
 	ctx context.Context,
 	j proof.Judgment,
@@ -661,6 +721,9 @@ func (m ProofModel) AssessProof(
 ) (*proof.Record, *v1.ProofRecord_Verdicts, error) {
 	if !assessBound(j, expectation) {
 		return nil, nil, proof.ErrInvalid
+	}
+	if commandStage(j.Stage.Stage) && len(j.Request.Uncertainties) == 0 {
+		return m.assessCommand(ctx, j, expectation)
 	}
 	if group := releaseGroupOf(ctx); group != nil && group.key == j.Stage && j.Stage.Stage != releaseStage {
 		if !m.bound(j.Request) {
@@ -672,7 +735,7 @@ func (m ProofModel) AssessProof(
 		}
 	}
 	question, fields := assessmentOffer(j, expectation)
-	answer, err := m.ask(ctx, j, question, fields, nil)
+	answer, err := m.ask(ctx, j, question, fields, nil, singleAssessment(j, expectation))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -682,28 +745,7 @@ func (m ProofModel) AssessProof(
 // A matching selector is permission to compare two revisions. The producer's
 // result still needs a source-level justification for every receiving witness.
 func revisionQuestion(j proof.Judgment, question string) string {
-	if j.Stage.Stage == TaskBaseline {
-		question = "Judge applicability to the bare execution base. A faithful capture can apply even when the test is absent and the assertion fails. The isolated overlay and its named failures are judged later. Incomplete or unrelated evidence still blocks coverage.\n" + question
-	}
-	source := j.Request.GetRequest().GetApplicability().GetSource().GetScope().GetCandidate()
-	target := j.Request.GetScope().GetCandidate()
-	if source == "" || target == "" || source == target {
-		return question
-	}
-	app := j.Request.GetRequest().GetApplicability()
-	return fmt.Sprintf(
-		"%s\nInspect the source diff from %q to %q. %s %s For each witness explain in basis why the edits preserve coverage, including code, tests and dependencies. Matching selectors alone are insufficient. If the diff is unavailable or the witness may change, choose MISSING.",
-		question,
-		source,
-		target,
-		fmt.Sprintf(
-			"Preview for manifests %q and %q. %s",
-			app.SourceManifestId,
-			app.ReceiverManifestId,
-			sourceChanges(j.Citations, app.SourceManifestId, app.ReceiverManifestId),
-		),
-		changedInputs,
-	)
+	return comparisonQuestion([]ReleaseClaim{{Judgment: j}}, question)
 }
 
 func assessmentOffer(j proof.Judgment, expectation *proof.Record) (string, string) {
@@ -776,7 +818,7 @@ const claimFields = "assertion tests literal basis"
 // ClaimIdentificationError reports a final verifier response
 // requiring a planner decision. Transient transport errors stay resumable.
 type ClaimIdentificationError struct {
-	Reason string
+	Step, Reason string
 }
 
 func (e *ClaimIdentificationError) Error() string {
@@ -786,7 +828,18 @@ func (e *ClaimIdentificationError) Error() string {
 func (*ClaimIdentificationError) Unwrap() error { return proof.ErrUnavailable }
 
 func (m ProofModel) claimQuestion(receiver *v1.ProofRecord_Consumer) string {
+	intro := "Before running the capture"
+	slot := fmt.Sprintf("slot %d", receiver.GetSlot())
 	scope := "Identify only this item's contribution."
+	if receiver.Slot == nil {
+		slot = "across the listed items"
+		scope = "Return identities with exactly one row per item, indexed from 1 in Evidence order. " +
+			"Identify each contribution independently. Uncertainties block only their row."
+	}
+	if receiver.Slot == nil && receiver.Requirement == "" {
+		intro = "Without seeing the results"
+		scope += " Use the linked claims in review.assertion as context."
+	}
 	if receiver.Requirement != "" {
 		scope += fmt.Sprintf(
 			" The full Requirement %s in review.assertion gives context and may need other evidence.",
@@ -794,16 +847,16 @@ func (m ProofModel) claimQuestion(receiver *v1.ProofRecord_Consumer) string {
 		)
 	}
 	return fmt.Sprintf(
-		`Before running the capture, identify the specific assertion for task %s version %d try %d slot %d.
+		`%s, identify the specific assertion for task %s version %d try %d %s.
 Inspect the solution source at solution revision %s. The red receiver's scope.candidate is the task base %s. The agreement base is %s. Prior attempts and their candidate revisions are context only.
 %s Derive the assertion and every required exact test and subtest name from the authorized evidence item and solution source. Give the declared output literal name=value or an empty string. Command arguments and environment settings are inputs, never output literals merely because they contain an equals sign.
 Do not run the capture or infer expectations from results. No observed results are required. Execution and assertion verdicts come later.
 Choose the expected basis. With test overlays, defect expects each required named test to report failure on the base and success on the solution. If compilation or an earlier command makes those named failures unreachable, explain that blocker in uncertainties. Already passing at base is "already satisfied". A "preservation" control requires separate proof of the change and cannot stand alone. Without overlays, "direct" needs a distinguishing baseline and "explicit absence" proves only the stated absence.
 Explain your choice and put non-blocking caveats in reason. Leave uncertainties empty unless material unresolved ambiguity or a concrete incompatibility prevents identifying a usable witness. Each entry blocks capture. State exactly what remains unclear and what would resolve it.`,
-		receiver.Task,
+		intro, receiver.Task,
 		receiver.TaskVersion,
 		receiver.TaskTry,
-		receiver.GetSlot(),
+		slot,
 		m.Start.Revision,
 		receiver.Scope.GetCandidate(),
 		receiver.Scope.GetBase(),
@@ -811,30 +864,162 @@ Explain your choice and put non-blocking caveats in reason. Leave uncertainties 
 	)
 }
 
+// The receiver stays exact for filing. The question and its replay key use
+// the common scope for all items identified together.
+func claimTarget(r *v1.ProofRecord_Consumer, count int) (*v1.ProofRecord_Consumer, error) {
+	if count == 0 || r.GetTask() == "" || r.Slot == nil || r.TaskVersion <= 0 {
+		return nil, proof.ErrInvalid
+	}
+	if count == 1 {
+		return r, nil
+	}
+	if int64(r.GetSlot()) >= int64(count) || r.Requirement == "" {
+		return nil, proof.ErrInvalid
+	}
+	group := proto.CloneOf(r)
+	group.Slot = nil
+	return group, nil
+}
+
 // IdentifyClaim derives expectations before discovery or execution. The caller
 // supplies the authorized item and receiver, never a report or a test inventory.
 func (m ProofModel) IdentifyClaim(
 	ctx context.Context,
 	receiver *v1.ProofRecord_Consumer,
-	item evidence.Item,
+	items []evidence.Item,
 	claim string,
 ) (*proof.ClaimExpectation, proof.Basis, error) {
-	if receiver.GetTask() == "" || receiver.Slot == nil || receiver.TaskVersion <= 0 ||
-		receiver.Requirement == "" && claim != item.Conclusion ||
+	target, err := claimTarget(receiver, len(items))
+	if err != nil {
+		return nil, "", err
+	}
+	item := items[0]
+	fields, detail := claimFields, any(item)
+	if len(items) > 1 {
+		item = items[receiver.GetSlot()]
+		fields, detail = identitiesField, items
+	}
+	if receiver.Requirement == "" && claim != item.Conclusion ||
 		strings.TrimSpace(claim) == "" ||
 		strings.TrimSpace(item.Conclusion) == "" {
 		return nil, "", proof.ErrInvalid
 	}
-	data, err := json.Marshal(item)
+	rows, err := m.identify(ctx, target, claim, fields, detail, len(items))
 	if err != nil {
-		return nil, "", fmt.Errorf("encode authorized item: %w", err)
+		return nil, "", err
 	}
+	if len(rows) == 1 {
+		return rows[0].expectation(receiver, item)
+	}
+	return rows[receiver.GetSlot()].expectation(receiver, item)
+}
+
+// ComparisonKey names a blind identification and the release attempts
+// authorized to commission it.
+type ComparisonKey struct {
+	// Assignment identifies the question. It excludes the release attempt.
+	Assignment string
+	// Attempts lists the authorized release attempts from oldest to current.
+	// Only an authorized retry adds one. A restart, another round or a moved
+	// candidate keeps the current attempt.
+	Attempts []string
+}
+
+// ReadComparisons only observes the authorized blind identification.
+// Recipe discovery and launch cannot commission a missing model.
+func (m ProofModel) ReadComparisons(
+	ctx context.Context, key ComparisonKey, target *v1.ProofRecord_Consumer, items []evidence.Item, claim string,
+) ([]proof.RecipeClaim, error) {
+	m.lookupOnly = true
+	return m.IdentifyComparisons(ctx, key, target, items, claim)
+}
+
+// IdentifyComparisons asks before the independent investigation sees any
+// results. The first settled answer serves every later attempt. Each attempt
+// commissions at most one decision and keeps reporting it if unsuccessful.
+// Only a later authorized attempt asks again.
+func (m ProofModel) IdentifyComparisons(
+	ctx context.Context, key ComparisonKey, target *v1.ProofRecord_Consumer, items []evidence.Item, claim string,
+) ([]proof.RecipeClaim, error) {
+	if target.GetTask() == "" || target.Slot != nil || key.Assignment == "" || len(items) == 0 || blank(claim) ||
+		len(key.Attempts) == 0 || slices.ContainsFunc(key.Attempts, blank) {
+		return nil, proof.ErrInvalid
+	}
+	last := len(key.Attempts) - 1
+	earlier := m
+	earlier.lookupOnly = true
+	for _, attempt := range key.Attempts[:last] {
+		claims, err := earlier.attemptComparisons(ctx, key.Assignment, attempt, target, items, claim)
+		if err == nil {
+			return claims, nil
+		}
+		// A read failure or a cancelled wait says nothing about the answer.
+		if !errors.Is(err, proof.ErrMissingProgress) && !unsuccessfulIdentification(err) {
+			return nil, err
+		}
+	}
+	return m.attemptComparisons(ctx, key.Assignment, key.Attempts[last], target, items, claim)
+}
+
+func unsuccessfulIdentification(err error) bool {
+	if _, unresolved := errors.AsType[*ClaimIdentificationError](err); unresolved {
+		return true
+	}
+	_, failed := errors.AsType[*WitnessStepError](err)
+	return failed
+}
+
+// attemptComparisons observes or commissions the answer of one attempt. An
+// unresolved answer names its step so recovery can inspect the cause.
+func (m ProofModel) attemptComparisons(
+	ctx context.Context, assignment, attempt string,
+	target *v1.ProofRecord_Consumer, items []evidence.Item, claim string,
+) ([]proof.RecipeClaim, error) {
+	claims, err := m.askComparisons(ctx, assignment, attempt, target, items, claim)
+	if unresolved, ok := errors.AsType[*ClaimIdentificationError](err); ok {
+		return nil, fmt.Errorf("blind identification step %s in %s: %w", unresolved.Step, attempt, err)
+	}
+	return claims, err
+}
+
+func (m ProofModel) askComparisons(
+	ctx context.Context, assignment, attempt string,
+	target *v1.ProofRecord_Consumer, items []evidence.Item, claim string,
+) ([]proof.RecipeClaim, error) {
+	id, err := questionDigest("release comparison", assignment, attempt, m.Access.Principal, m.Start.Revision,
+		m.Start.Agent, m.Start.Role, m.Start.Workspace, m.claimQuestion(target), target, items, claim)
+	if err != nil {
+		return nil, err
+	}
+	m.Start.ID = id
+	rows, err := m.identify(ctx, target, claim, identitiesField, items, len(items))
+	if err != nil {
+		return nil, err
+	}
+	claims := make([]proof.RecipeClaim, len(rows))
+	for i, row := range rows {
+		receiver := proto.CloneOf(target)
+		if int64(i) > math.MaxUint32 {
+			return nil, proof.ErrInvalid
+		}
+		receiver.Slot = proto.Uint32(uint32(i))
+		claims[i].Structured, claims[i].Basis, err = row.expectation(receiver, items[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return claims, nil
+}
+
+func (m ProofModel) identify(
+	ctx context.Context, target *v1.ProofRecord_Consumer, claim, fields string, detail any, count int,
+) ([]proofAnswer, error) {
 	req := &proof.Record{
 		Actor: m.Access.Principal.ID,
-		Scope: receiver.Scope,
+		Scope: target.Scope,
 		Payload: &v1.ProofRecord_Request_{
 			Request: &v1.ProofRecord_Request{
-				Receiver:  receiver,
+				Receiver:  target,
 				Operation: &v1.ProofRecord_Request_Review{Review: &v1.ProofRecord_Review{Assertion: claim}},
 			},
 		},
@@ -842,15 +1027,42 @@ func (m ProofModel) IdentifyClaim(
 	answer, err := m.ask(
 		ctx,
 		proof.Judgment{Request: req},
-		m.claimQuestion(receiver),
-		claimFields,
-		item,
+		m.claimQuestion(target),
+		fields,
+		detail,
+		answerReplay{},
 	)
 	if err != nil {
-		return nil, "", err
+		return nil, err
+	}
+	if fields != identitiesField {
+		return []proofAnswer{answer}, nil
+	}
+	if len(answer.Identities) != count {
+		return nil, &ClaimIdentificationError{Step: answer.step, Reason: "incomplete witness identities"}
+	}
+	rows := make([]proofAnswer, count)
+	for _, row := range answer.Identities {
+		if row.Index < 1 || row.Index > count || rows[row.Index-1].Reason != "" || blank(row.Reason) {
+			return nil, &ClaimIdentificationError{
+				Step: answer.step, Reason: "invalid or repeated witness index or missing reason",
+			}
+		}
+		rows[row.Index-1] = row.proofAnswer
+		rows[row.Index-1].step = answer.step
+	}
+	return rows, nil
+}
+
+func (answer proofAnswer) expectation(
+	receiver *v1.ProofRecord_Consumer, item evidence.Item,
+) (*proof.ClaimExpectation, proof.Basis, error) {
+	data, err := json.Marshal(item)
+	if err != nil {
+		return nil, "", fmt.Errorf("encode authorized item: %w", err)
 	}
 	if gap := answer.claimGap(item); gap != "" {
-		return nil, "", &ClaimIdentificationError{Reason: fmt.Sprintf(
+		return nil, "", &ClaimIdentificationError{Step: answer.step, Reason: fmt.Sprintf(
 			"task %s slot %d: %s. %s", receiver.Task, receiver.GetSlot(), gap, answer.Reason,
 		)}
 	}
@@ -861,9 +1073,7 @@ func (m ProofModel) IdentifyClaim(
 		Assertion:  answer.Assertion,
 		Tests:      answer.Tests,
 		Literal:    answer.Literal,
-	}, proof.Basis(
-		answer.Basis,
-	), nil
+	}, proof.Basis(answer.Basis), nil
 }
 
 // The verifier judges identity. Report inconsistent declarations before
@@ -1044,6 +1254,7 @@ func (m ProofModel) DecideSelections(ctx context.Context, js []proof.Judgment) (
 		instruction+selectionRowDoubts+facts.String(),
 		choicesField,
 		rows,
+		selectionReplay(js),
 	)
 	if err != nil {
 		return nil, err

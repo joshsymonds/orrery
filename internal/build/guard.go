@@ -6,6 +6,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/guard"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -133,4 +134,54 @@ func guardText(refusals []guard.Refusal) string {
 		texts = append(texts, refusal.String())
 	}
 	return "guard refused: " + strings.Join(texts, "; ")
+}
+
+func initialAssignment(epic store.ChangeRow, task store.ChangeTask) bool {
+	b := task.Build
+	return len(epic.Turns) == 0 && task.DirectAssignment() &&
+		b.Attempt == 1 && b.Rerun == 0 && b.Base == epic.Base
+}
+
+// useOffer compares an existing commit on the initial assignment. Further
+// attempts belong to the Engineer. Keep the ordinary writer protocol whenever
+// a check depends on that protocol, including a bound proof gate.
+func (r *Runner) useOffer(
+	ctx context.Context,
+	host hostexec.Host,
+	epic store.ChangeRow,
+	view View,
+) (handled, changed bool) {
+	task := view.Task
+	b := task.Build
+	if !initialAssignment(epic, task) {
+		return false, false
+	}
+	a, err := r.store.Assignment(ctx, epic.ID)
+	if err != nil {
+		r.failed(ctx, epic.ID, task.Seq, "read offered candidate", err)
+		return true, false
+	}
+	candidate := a.GetCandidate()
+	if candidate == "" {
+		return false, false
+	}
+	gate, err := ResolveGate(ctx, host, epic, task.Gate)
+	if err != nil || gate.Agent != "" || !integrationOwnsGate(epic, task, gate) {
+		return false, false
+	}
+	start := enginehost.StepStart{
+		Epic: epic.ID,
+		ID:   StepID(unitScope(epic.ID, task), task.Seq, StageImplement, b.Attempt, b.Rerun, 0, 0),
+	}
+	if err = r.bindTaskGate(ctx, &start, task, gate); err != nil || start.CommandGate == nil {
+		return false, false
+	}
+	path := ImplementWorktree(r.stateDir, epic.ID, task)
+	if err = r.git.AddTaskWorktree(ctx, host, epic.Repository, epic.ID, task.Seq, path, candidate); err != nil {
+		return true, r.execute(ctx, epic, view, spend(view, "prepare offered candidate: "+err.Error()))
+	}
+	if why := enginehost.CandidateFailure(ctx, host, path, b.Base, candidate, task.Files); why != "" {
+		return true, r.execute(ctx, epic, view, spend(view, "offered candidate: "+why))
+	}
+	return true, r.execute(ctx, epic, view, finishedAction(view, implementerReturn{Commit: candidate}))
 }

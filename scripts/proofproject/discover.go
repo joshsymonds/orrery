@@ -58,6 +58,10 @@ func discover(ctx context.Context, req Request, recipe proof.Recipe, execute Exe
 		tree.androidInputs(result)
 	}
 	result.Coverage.Gaps = append(result.Coverage.Gaps, scope.gaps...)
+	result.Config = append(
+		result.Config,
+		record(proof.RuntimeCheckSeal, proof.RuntimeCheckIdentity, proof.RuntimeCheckProvenance, true),
+	)
 	if err := seal(req, expected, result); err != nil {
 		return Result{}, err
 	}

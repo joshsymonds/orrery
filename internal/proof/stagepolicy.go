@@ -13,12 +13,16 @@ import (
 const (
 	StagePolicyPath    = ".orrery/proof-stages.toml"
 	StagePolicyVersion = 1
+	TaskCandidate      = "task-candidate"
+	TaskWitness        = "task-witness"
+	TaskBaseline       = "task-baseline"
 )
 
 // StagePolicy is reviewed separately from the declaration.
 type StagePolicy struct {
-	Version  uint32         `toml:"version"`
-	Bindings []StageBinding `toml:"bindings"`
+	IntegratedComparisons bool           `toml:"integrated_comparisons"`
+	Version               uint32         `toml:"version"`
+	Bindings              []StageBinding `toml:"bindings"`
 }
 
 // StageBinding selects declaration phases at one lifecycle boundary.
@@ -160,7 +164,7 @@ type BoundCheck struct {
 // implements, if any. An unmapped check can only match another unmapped
 // check. Either way the reporter must also seal the physical measurement.
 func (binding StageBinding) CompositionChecks(phase string) ([]BoundCheck, bool) {
-	if (binding.Stage != takeMainStage && binding.Stage != "integrate") || binding.Gate != "" ||
+	if (binding.Stage != takeMainStage && binding.Stage != integrateStage) || binding.Gate != "" ||
 		!binding.Scope.Required || !binding.AllowsCheckObservers(nil) || !slices.Contains(binding.Scope.Phases, phase) {
 		return nil, false
 	}
@@ -176,7 +180,7 @@ func (binding StageBinding) CompositionChecks(phase string) ([]BoundCheck, bool)
 func (binding StageBinding) validateChecks() error {
 	seen := names{}
 	for _, check := range binding.Checks {
-		if binding.Stage != takeMainStage && binding.Stage != "integrate" || binding.Gate != "" ||
+		if binding.Stage != takeMainStage && binding.Stage != integrateStage || binding.Gate != "" ||
 			!binding.Scope.Required || binding.Scope.AfterRelease || !seen.add(check.Name) ||
 			!slices.Contains(binding.Scope.Phases, check.Phase) || len(check.Argv) == 0 ||
 			check.Argv[0] == "" || check.Limit <= 0 {
@@ -224,4 +228,91 @@ func (binding StageBinding) AllowsCheckObservers(obs []Obligation) bool {
 		}
 	}
 	return true
+}
+
+// TaskEvidenceBindings distinguishes a policy that assesses captures at release from
+// one that also requires an assessment of the baseline, isolated witness and candidate.
+func TaskEvidenceBindings(bindings []StageBinding) (baseline, witness, candidate bool) {
+	for _, b := range bindings {
+		switch b.Stage {
+		case TaskBaseline:
+			baseline = true
+		case TaskWitness:
+			witness = true
+		case TaskCandidate:
+			candidate = true
+		}
+	}
+	return baseline, witness, candidate
+}
+
+// HasTaskEvidence reports whether a missing task assessment must stop the work.
+func (policy StagePolicy) HasTaskEvidence() bool {
+	baseline, witness, candidate := TaskEvidenceBindings(policy.Bindings)
+	return baseline || witness || candidate
+}
+
+// CanIntegrateClaims permits a project to move only the three judgments of
+// the same plain claim reporter. Every gate keeps its own selection. A
+// stronger binding or override retains the original task assessments.
+func (policy StagePolicy) CanIntegrateClaims(pin *Pin) bool {
+	if !policy.IntegratedComparisons || pin == nil || pin.Overrides != nil {
+		return false
+	}
+	var claim string
+	covered := make(map[string]bool)
+	for _, b := range policy.Bindings {
+		switch b.Stage {
+		case TaskBaseline, TaskWitness, TaskCandidate:
+			id := b.onlyClaim(pin.Effective)
+			if id == "" || claim != "" && id != claim {
+				return false
+			}
+			claim = id
+		case releaseStage, fulfillmentStage, integrateStage, takeMainStage, "round":
+			if !b.requiresClaim() {
+				return false
+			}
+		}
+		covered[b.Stage] = true
+	}
+	for _, stage := range []string{TaskBaseline, TaskWitness, TaskCandidate, releaseStage, fulfillmentStage} {
+		if !covered[stage] {
+			return false
+		}
+	}
+	return true
+}
+
+func (binding StageBinding) requiresClaim() bool {
+	return binding.Scope.Required && slices.Contains(binding.Scope.Phases, "claim")
+}
+
+func (binding StageBinding) onlyClaim(decl Declaration) string {
+	if binding.Gate != "" || !binding.Scope.Required || !binding.AllowsCheckObservers(decl.Obligations) ||
+		len(binding.Scope.Phases) != 1 {
+		return ""
+	}
+	var id string
+	for _, ob := range decl.Obligations {
+		if !slices.Contains(ob.Scope.Phases, binding.Scope.Phases[0]) {
+			continue
+		}
+		if id != "" || !ob.plainClaim(decl.Recipes) {
+			return ""
+		}
+		id = ob.ID
+	}
+	return id
+}
+
+func (ob Obligation) plainClaim(recipes []Recipe) bool {
+	if !ob.Scope.Required || ob.Scope.AfterRelease || !slices.Contains(ob.Scope.Phases, "claim") ||
+		len(ob.Witnesses) != 1 || ob.Witnesses[0].Artifact != "" {
+		return false
+	}
+	return slices.ContainsFunc(recipes, func(r Recipe) bool {
+		return r.ID == ob.Recipe && len(r.Members) == 1 && len(r.Members[0].Artifacts) == 0 &&
+			len(r.Discovery) == 1 && r.Discovery[0].Kind == "claim" && r.Discovery[0].Required
+	})
 }

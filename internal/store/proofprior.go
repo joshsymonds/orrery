@@ -79,7 +79,7 @@ func priorCandidates(
 			candidates = append(candidates, row)
 		}
 	}
-	if key.Stage == "integrate" || key.Stage == "take_main" || key.Stage == writerGateStage {
+	if repeatsChecks(key.Stage) || key.Stage == writerGateStage {
 		for _, in := range inputs {
 			scope = in.Receiver.Scope
 			break
@@ -279,16 +279,18 @@ func (g *proofGraph) compatibleSource(source *proofGraph, chain proof.Applicatio
 	if g.owner.key.Stage == writerGateStage && source.owner.key.Activation != g.owner.key.Activation {
 		return g.compatibleWriterChecks(chain)
 	}
-	if source.in.Scope.Change != g.in.Scope.Change {
-		measurement := proof.Measurement(chain.Source.Manifest.GetManifest())
-		return measurement != nil &&
-			bytes.Equal(measurement, proof.Measurement(chain.Receiver.Manifest.GetManifest())) &&
-			g.peerSide(chain.Receiver) && source.peerSide(chain.Source)
-	}
 	if g.owner.key.Stage == fulfillmentStage {
 		return proof.FulfillmentCheck(chain.Receiver.Obligation.GetObligation()) &&
 			proof.FulfillmentCheck(chain.Source.Obligation.GetObligation()) &&
 			proto.Equal(chain.Source.Manifest.GetManifest(), chain.Receiver.Manifest.GetManifest())
+	}
+	// Each activation seals its own review. Only the physical inputs can match,
+	// whether the other activation belongs to a peer or to an earlier attempt.
+	if source.owner.key.Activation != g.owner.key.Activation {
+		measurement := proof.Measurement(chain.Source.Manifest.GetManifest())
+		return measurement != nil &&
+			bytes.Equal(measurement, proof.Measurement(chain.Receiver.Manifest.GetManifest())) &&
+			g.peerSide(chain.Receiver) && source.peerSide(chain.Source)
 	}
 	return proof.ReusableCheck(chain.Receiver.Obligation.GetObligation()) &&
 		proof.ReusableCheck(chain.Source.Obligation.GetObligation()) &&
@@ -299,7 +301,11 @@ func (g *proofGraph) compatibleSource(source *proofGraph, chain proof.Applicatio
 // has gone away, even when the receiver's own measurements still match.
 var ErrStaleFulfillmentSource = errors.New("stale fulfillment source")
 
-func (g *proofGraph) priorSource(ctx context.Context, app *v1.ProofRecord_Applicability) (*proofGraph, error) {
+func (g *proofGraph) priorSource(
+	ctx context.Context,
+	app *v1.ProofRecord_Applicability,
+	receiver *proofConsumer,
+) (*proofGraph, error) {
 	if g.owner.key.Stage == fulfillmentStage {
 		key, ok := g.owner.key.ForRequirement(app.Source.GetRequirement())
 		if !ok {
@@ -319,13 +325,22 @@ func (g *proofGraph) priorSource(ctx context.Context, app *v1.ProofRecord_Applic
 		key := proof.StageKey{Activation: g.owner.key.Activation, Stage: binding.Stage, Gate: binding.Gate}
 		if key != g.owner.key && (&stageOwner{key: key, writes: g.owner.writes}).owns(app.ObservationId) {
 			source, sourceErr := g.siblingSource(ctx, key, app.Source, app.ObservationId)
-			if read := &g.owner.source.reading; read.activation.Key() != "" && sourceErr == nil {
-				read.observation = app.ObservationId
-			}
-			return source, sourceErr
+			return g.borrowed(source, app.ObservationId, sourceErr)
 		}
 	}
-	return nil, proof.ErrForbidden
+	if !repeatsChecks(g.owner.key.Stage) {
+		return nil, proof.ErrForbidden
+	}
+	source, err := g.peerSource(ctx, app, receiver)
+	return g.borrowed(source, app.ObservationId, err)
+}
+
+// borrowed records which physical run a release cursor's receipt traced to.
+func (g *proofGraph) borrowed(source *proofGraph, observation string, err error) (*proofGraph, error) {
+	if read := &g.owner.source.reading; read.activation.Key() != "" && err == nil {
+		read.observation = observation
+	}
+	return source, err
 }
 
 func shareableBinding(binding proof.StageBinding) bool {

@@ -114,7 +114,7 @@ const stepDefaultModelLimit = 60 * time.Minute
 //
 // Unjudged, set, ends a done return that passes its checks done with no Haiku judge call, for a caller whose own gates
 // judge the step's work. The row stores it, so a re-adopted step is not judged either. It is Go-only, as ReturnCheck
-// is, so a step started through the Steps service is judged as before.
+// is, so callers cannot suppress a judge. An Engineer assesses its own delegates.
 //
 // TriageGate, set on a writing step, asks the Steps' GateTriage about each failed gate of the step's done returns before
 // the round is sent back (see stepRun.triageGate). The row stores it, so a re-adopted step is asked too. A step with no
@@ -204,6 +204,8 @@ type StepGateVerdict struct {
 // the newest runs of a command in a repository, which the step watch shows its monitor (see watchJudge).
 // *store.Store satisfies it.
 type StepStore interface {
+	StepAssignment(ctx context.Context, caller, role string) (store.StepListing, error)
+	RunningDelegates(ctx context.Context, epic, task, id string) (direct, nested []string, err error)
 	modelAdmission
 	ChangeBlueprints(ctx context.Context, change string) (store.BlueprintContext, error)
 	GateCostLedger
@@ -305,6 +307,10 @@ type StepsConfig struct {
 	Checks       *NodeChecks
 	Upkeep       UpkeepRecorder
 	GateTriage   StepGateTriage
+	// Unchanged returns the id of the failed receipt a task's implementer step hands back unchanged at commit, or "" when
+	// its gate is due. Started and re-adopted steps alike ask it once their commit checks pass (see stepRun.unchangedCheck).
+	// A nil Unchanged runs every gate.
+	Unchanged func(ctx context.Context, epic, task, step, commit string) (string, error)
 	// GuidanceChanged is called with the host name and the common git directory of a repository whose owner guidance file
 	// changed, so the warden of each host with a request waiting for that repository can judge it. A nil GuidanceChanged
 	// wakes no one.
@@ -364,6 +370,7 @@ type Steps struct {
 	judgeBar     func(ctx context.Context, step, task string) ([]string, error)
 	judgeNotes   func(ctx context.Context, step, task string) ([]string, error)
 	escalation   func(ctx context.Context, epic, task, step string) (StepEscalation, error)
+	unchanged    func(ctx context.Context, epic, task, step, commit string) (string, error)
 	stored       func()
 	epicWake     func(epic string)
 	checks       stepTestRuns
@@ -391,6 +398,10 @@ type Steps struct {
 	// stepRunConfig.closing), and so does each purpose call (see askStepPurpose).
 	closing   chan struct{}
 	closeOnce sync.Once
+	// startsEnded closes at EndStarts, once, under startsOnce, and bounds the cleanup of a start that failed. The flow's
+	// drives make starts, and orreryd's shutdown waits for them before Close, so closing would come too late to end it.
+	startsEnded chan struct{}
+	startsOnce  sync.Once
 	// purposes counts the purpose calls under way, which Close waits for. A call is added under mu, and only while
 	// closing is open (see askStepPurpose).
 	purposes sync.WaitGroup
@@ -443,6 +454,7 @@ func NewSteps(cfg StepsConfig) *Steps {
 		judgeBar:     cfg.JudgeBar,
 		judgeNotes:   cfg.JudgeNotes,
 		escalation:   cfg.Escalation,
+		unchanged:    cfg.Unchanged,
 		stored:       cfg.Stored,
 		epicWake:     cfg.EpicWake,
 		gateTriage:   cfg.GateTriage,
@@ -468,6 +480,7 @@ func NewSteps(cfg StepsConfig) *Steps {
 	steps.metrics = cfg.Metrics
 	steps.idle = sync.NewCond(&steps.mu)
 	steps.closing = make(chan struct{})
+	steps.startsEnded = make(chan struct{})
 	return steps
 }
 
@@ -527,13 +540,25 @@ func stepSessionHost(hostName, own string) string {
 // and returns its id with the error. A start with no Purpose and a Haiku caller asks Haiku for one once the row is written, in a goroutine
 // the start does not wait for; a failed call or write is only logged. The row stores start.Role, the bytes of the
 // prompt the session is started with, and its largest sections (see promptSectionsOf). The session's StepSession
-// carries start.Role and the prompt's section (see promptSection).
+// carries start.Role and the prompt's section (see promptSection). A start made for a Change's engineer takes the
+// engineer's epic and task (see scopeDelegate), and one whose engineer ends meanwhile is stopped and refused.
 func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 	defer s.calls.enter()()
-	if err := s.checkStart(ctx, start); err != nil {
+	if err := checkStepStart(start); err != nil {
 		return "", err
 	}
-	hostName, host, err := s.startHost(ctx, start)
+	placement := start
+	start, engineer, err := s.scopeDelegate(ctx, start)
+	if err != nil {
+		return "", err
+	}
+	// A delegate keeps its previously authorized explicit placement. With
+	// no host request it follows the assignment, even on a fleet whose
+	// default is elsewhere. An explicit Change still pins its own host.
+	if placement.Host == "" {
+		placement.Epic = start.Epic
+	}
+	hostName, host, err := s.startHost(ctx, placement)
 	if err != nil {
 		return "", err
 	}
@@ -569,6 +594,7 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		Owned: start.Owned, Unowned: start.Unowned, Gate: gate.argv, GateName: gate.name, GateSource: gate.source,
 		GateNeeds: gate.needs, GateLimit: gateLimit, ModelLimit: modelLimit, Epic: start.Epic, Task: start.Task,
 		Purpose: start.Purpose, Caller: start.Caller, Host: hostName, Unjudged: start.Unjudged,
+		Delegated:  engineer != "",
 		TriageGate: start.TriageGate, Scratch: start.Scratch,
 	}, start)
 	cfg := stepRunConfig{
@@ -583,6 +609,7 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		stateDir: s.gateStateDir, scope: s.gateScope, returnCheck: start.ReturnCheck, unjudged: start.Unjudged,
 		judgeBar: s.judgeBarOf(id, start.Task), judgeNotes: s.judgeNotesOf(id, start.Task),
 		escalation: s.escalationOf(id, start.Epic, start.Task),
+		unchanged:  s.unchanged,
 		publish:    s.publish,
 		wake:       s.stored,
 		closing:    s.closing,
@@ -598,6 +625,7 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		lost:       s.lost,
 		hosts:      s.hosts, roots: s.roots,
 		role: start.Role, promptBytes: add.PromptBytes, promptSections: add.PromptSections, metrics: s.metrics,
+		endDelegates: s.endDelegatesOf(start.Role, start.ReadOnly, start.Epic, start.Task, id),
 	}
 	if start.ReadOnly {
 		if err = s.addReadOnlyStep(ctx, host, start, id, commit, &add, &cfg); err != nil {
@@ -610,7 +638,13 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		return s.refuseStart(ctx, id, cfg.cleanup, err)
 	}
 
-	return s.launchStep(ctx, start, cfg, offered, add)
+	if id, err = s.launchStep(ctx, start, cfg, offered, add); err != nil {
+		return id, err
+	}
+	if delegateErr := s.checkDelegated(ctx, engineer, id); delegateErr != nil {
+		return "", delegateErr
+	}
+	return id, nil
 }
 
 func (s *Steps) launchStep(
@@ -844,23 +878,28 @@ func (s *Steps) resolveStart(
 // startFailed handles a StartStep error for the step id run runs. A refusal stored nothing, so it removes the step's
 // worktree and returns the refusal with an empty id. Any other error ends the step failed, naming the start fault, since
 // its session never started, and returns its id with the error. The caller's ctx may have ended the start, so the
-// removal and the failed end run without it.
+// removal and the failed end run without it. The step has no loop for Close to end, so EndStarts ends its host work.
 func (s *Steps) startFailed(ctx context.Context, id string, run *stepRun, err error) (string, error) {
 	var refused stepRefusedError
 	if errors.As(err, &refused) {
 		return s.refuseStart(ctx, id, run.cleanup, refused.err)
 	}
+	run.closing = s.startsEnded
 	run.finishFault(context.WithoutCancel(ctx), store.StepFaultStart, err.Error())
 	return id, fmt.Errorf("start step %s: %w", id, err)
 }
 
 // refuseStart refuses a start that stored nothing. It runs cleanup, when there is one, to remove the step's worktree,
-// without the caller's ctx so a canceled start still cleans up, and returns err with an empty id.
+// without the caller's ctx so a canceled start still cleans up, and returns err with an empty id. EndStarts ends the
+// cleanup for all callers at shutdown. A failed removal is logged. SweepWorktrees on the next ready host or a start
+// under the same id can clear a recognized leftover. Ambiguous entries are left alone (see addStartWorktree).
 func (s *Steps) refuseStart(
 	ctx context.Context, id string, cleanup func(context.Context) error, err error,
 ) (string, error) {
 	if cleanup != nil {
-		if cleanErr := cleanup(context.WithoutCancel(ctx)); cleanErr != nil {
+		cleanCtx, cancel := cancelOnClose(context.WithoutCancel(ctx), s.startsEnded)
+		defer cancel()
+		if cleanErr := cleanup(cleanCtx); cleanErr != nil {
 			s.logger.ErrorContext(ctx, "clean up refused step", "step", id, "err", cleanErr)
 		}
 	}
@@ -1034,35 +1073,6 @@ func checkStepStart(start StepStart) error {
 		}
 	}
 	return nil
-}
-
-// checkStart reports whether start may be started: checkStepStart must pass, and then checkCaller must allow its caller.
-func (s *Steps) checkStart(ctx context.Context, start StepStart) error {
-	if err := checkStepStart(start); err != nil {
-		return err
-	}
-	return s.checkCaller(ctx, start.Caller)
-}
-
-// checkCaller reports whether caller may start a step. The zero caller is an in-process start and is always allowed. A
-// caller that names a sessions row is allowed, and one that names no row is refused with an error matching ErrNoCaller,
-// since the step's end would have nowhere to go. A read error is returned wrapped.
-func (s *Steps) checkCaller(ctx context.Context, caller store.EpicCaller) error {
-	if caller == (store.EpicCaller{}) {
-		return nil
-	}
-	_, found, err := s.store.CallerSession(ctx, caller)
-	if err != nil {
-		return fmt.Errorf("resolve caller of step: %w", err)
-	}
-	if found {
-		return nil
-	}
-	name := caller.Session
-	if name == "" {
-		name = fmt.Sprintf("server %q pane %s", caller.Server, caller.Pane)
-	}
-	return fmt.Errorf("%w: %s", ErrNoCaller, name)
 }
 
 // startID returns the id a start runs under and the release that frees it once Start returns. Every start holds its id

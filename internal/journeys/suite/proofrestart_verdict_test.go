@@ -39,7 +39,7 @@ func restartPublication(t *testing.T, runs int) journeys.Event {
 	t.Helper()
 	return journeys.Event{
 		Source: "observer", Kind: journeys.Proof, Name: "publication", Outcome: "ok",
-		Data: routeJSON(t, released.Counts{Published: 1, Checked: 2, Discover: 22, Run: runs, Gates: 1}),
+		Data: routeJSON(t, released.Counts{Published: 1, Checked: 2, Discover: 14, Run: runs, Gates: 1}),
 	}
 }
 

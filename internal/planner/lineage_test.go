@@ -26,6 +26,9 @@ func (r turnTriggers) TurnTriggers(_ context.Context, _ string, turn int64) ([]s
 	if r.err != nil {
 		return nil, r.err
 	}
+	if turn == 0 {
+		return nil, errors.New("turn 0 names the pending triggers, not a planner turn")
+	}
 	triggers := make([]store.EpicTrigger, 0, len(r.claimed[turn]))
 	for _, id := range r.claimed[turn] {
 		triggers = append(triggers, store.EpicTrigger{ID: id, State: "consumed", Turn: turn})
@@ -83,6 +86,16 @@ func TestSpentLines(t *testing.T) {
 			turns:   map[int64][]string{2: {"T2-failed"}, 4: {"T3-failed"}},
 			claimed: claimedOf("T4-failed"),
 			want:    []SpentLine{{Failed: []int64{2, 3, 4}}},
+		},
+		{
+			name: "a line ends at the assigned task no turn planned",
+			tasks: []store.ChangeTask{
+				lineTask(1, 0, taskFailed, []string{"R1"}, wiring),
+				lineTask(2, 1, taskFailed, []string{"R1"}, wiring),
+			},
+			turns:   map[int64][]string{1: {"T1-failed"}},
+			claimed: claimedOf("T2-failed"),
+			want:    []SpentLine{{Failed: []int64{1, 2}}},
 		},
 		{
 			name:    "a first failure is not spent",

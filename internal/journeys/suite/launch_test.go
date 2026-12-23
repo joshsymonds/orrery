@@ -161,9 +161,11 @@ func (r runner) launch(parent context.Context, name, mode string, c *control) (j
 		return res, errors.Join(err, bwrapErr, statusErr)
 	}
 	defer unix.Close(initFD)
-	if name == parsimonyCase || name == commissionCLI {
+	commissions := name == commissionCLI || name == publishCutCase || name == publishLostCase ||
+		name == destinationName || name == queuedName
+	if name == parsimonyCase || commissions {
 		var stages []byte
-		if name == commissionCLI {
+		if commissions {
 			stages, err = os.ReadFile("../../../.orrery/proof-stages.toml")
 		}
 		if err == nil {

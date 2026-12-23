@@ -699,7 +699,7 @@ func TestPassRedTimeoutParksBeforeImplementation(t *testing.T) {
 	}
 }
 
-func TestPassRedHoldingAtBaseParksBeforeImplementation(t *testing.T) {
+func TestPassRedHoldingAtBaseStartsImplementer(t *testing.T) {
 	t.Parallel()
 	f := newPassFixture(t)
 	f.pass()
@@ -707,10 +707,9 @@ func TestPassRedHoldingAtBaseParksBeforeImplementation(t *testing.T) {
 	f.finishCheck(red.ID, store.NodeCheckEnd{})
 	f.pass()
 	task := f.task()
-	if task.Build.Stage != StageImplement || task.Build.Held != HeldParked ||
-		task.Park.Class != store.ParkClassTask || !strings.Contains(task.Park.Reason, red.ID) ||
-		len(f.steps.starts) != 0 || task.Build.Failure != "" {
-		t.Fatalf("expected planner reassessment before implementation: %+v", task)
+	if task.Build.Stage != StageImplement || task.Park.Parked() || len(f.pendingTriggers()) != 0 ||
+		len(f.steps.starts) != 1 || !strings.Contains(f.lastStart().Prompt, red.ID+" at "+f.base+": exit 0") {
+		t.Fatalf("expected the implementer to receive the passing receipt: %+v", task)
 	}
 }
 
@@ -1126,22 +1125,23 @@ func TestPassDroppedFindingAcceptsReviewed(t *testing.T) {
 }
 
 // TestPassConfirmedFindingSpendsAttemptAndStartsSecondImplementer: a confirmed finding ends attempt one with its claim as
-// the failure, the orchestrator decides the next try, and the implementer of attempt two starts fresh.
+// the failure, and the implementer of attempt two starts fresh on it with no orchestrator between.
 func TestPassConfirmedFindingSpendsAttemptAndStartsSecondImplementer(t *testing.T) {
 	t.Parallel()
 	f := newVerifyingFixture(t)
 	f.writeRoles(orchAgent, plannerAgent)
-	f.setStep(passStep(StageVerify, 1, 0), "done",
-		`{"results":[{"evidence":"the claim holds","result":"confirmed"}]}`)
+	f.setStep(passStep(StageVerify, 1, 0), "done", confirmedFinding)
+	before := len(f.steps.starts)
 	f.pass()
+	directCorrectionStarted(f, before)
 	const failure = "confirmed: F1 the thing is wrong"
-	if build := f.task().Build; build.Attempt != 1 || build.Stage != StageOrchestrate || build.Failure != failure {
-		t.Fatalf("build = %+v, want orchestrate on attempt 1 with failure %q", build, failure)
+	if rungs := f.task().Rungs; len(rungs) != 2 || rungs[0].Reason != failure || rungs[1].Cause != failure {
+		t.Fatalf("rungs = %+v, want try 1 ended and try 2 started by %q", rungs, failure)
 	}
-	ladderNextTry(f, writerImplementer)
 	id := passStep(StageImplement, 2, 0)
 	build := f.task().Build
-	if build.Attempt != 2 || build.Stage != StageImplement || build.Failure != failure || build.Step != id {
+	if build.Attempt != 2 || build.Stage != StageImplement || !strings.HasPrefix(build.Failure, failure) ||
+		build.Step != id {
 		t.Errorf("build = %+v, want implement at attempt 2 with failure %q and step %s", build, failure, id)
 	}
 	if got := len(f.task().Reviews); got != 1 {
@@ -1153,8 +1153,7 @@ func TestPassConfirmedFindingSpendsAttemptAndStartsSecondImplementer(t *testing.
 }
 
 // TestPassSecondAttemptGreenNotMetEndsTheTryAndKeepsWorktrees: a green run that is not met at attempt two ends the try
-// with its reason and the judge's, and the orchestrator's rerun, written by the orchestrator, starts attempt three as
-// the orchestrator's own try, adding no trigger and keeping its worktrees.
+// with its receipt, and the engineer's correction starts attempt three, adding no trigger and keeping its worktrees.
 func TestPassSecondAttemptGreenNotMetEndsTheTryAndKeepsWorktrees(t *testing.T) {
 	t.Parallel()
 	f := newPassFixture(t)
@@ -1162,18 +1161,16 @@ func TestPassSecondAttemptGreenNotMetEndsTheTryAndKeepsWorktrees(t *testing.T) {
 	f.setGreen(2, evidence.VerdictFails)
 	worktree := f.addTaskWorktree(passStep(StageImplement, 2, 0))
 	before := ladderClimbBefore(f, 2)
-	f.writeRoles(plannerAgent)
-	f.pass()
 	check, err := f.store.NodeCheck(f.ctx, f.checkID(StageGreen, 2, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
+	f.writeRoles(orchAgent, plannerAgent)
+	f.pass()
 	failure := ordinaryGreenFailure(check)
-	if task := f.task(); task.Build.Failure != failure || task.Build.Stage != StageOrchestrate {
-		t.Errorf("task build %+v, want orchestrate with failure %q", task.Build, failure)
+	if task := f.task(); task.Build.Failure != failure || task.Build.Stage != StageImplement {
+		t.Errorf("task build %+v, want implement with failure %q", task.Build, failure)
 	}
-	ladderClimbCheckEnded(f, store.RungOf(before), failure)
-	ladderNextTry(f, recoveryProfile)
 	ladderClimbCheck(f, store.RungOf(before), store.MovedByUnit)
 	if got := f.pendingTriggers(); len(got) != 0 {
 		t.Errorf("pending triggers = %v, want none: a try that ends adds no trigger", got)

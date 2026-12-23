@@ -50,9 +50,9 @@ func ladderFindingRungsRow(t *testing.T, rungs []store.TaskRung, rung int64) sto
 	return store.TaskRung{}
 }
 
-// TestTaskLadderFindingRowsEachRung: each try a confirmed finding ends is ended failed, and the orchestrator's rerun starts
-// the try after it, moved by the finding at its gate, with the finding's gate recorded on its row. Five tries end so,
-// and the fifth ends with the task waiting on the orchestrator, open.
+// Each new gate finding moves straight to correction. This separately planned
+// task needs an explicit ruling when the same gate fails again. Every transition
+// records the failed try and its gate, including the fifth awaiting a ruling.
 func TestTaskLadderFindingRowsEachRung(t *testing.T) {
 	t.Parallel()
 	gates := ladderFindingRungsGates()
@@ -74,11 +74,15 @@ func TestTaskLadderFindingRowsEachRung(t *testing.T) {
 			t.Fatalf("try %d decision = %v %+v, want a fail moved %+v", r, action.Kind, action.Move, want)
 		}
 		ladderClimbExecute(f, action)
-		ladderClimbEndedAt(f, r)
-		if r == 5 {
-			break
+		if r <= int64(len(gates)) {
+			ladderClimbCheck(f, r, store.MovedByFinding)
+		} else {
+			ladderClimbEndedAt(f, r)
+			if r == 5 {
+				break
+			}
+			ladderNextTry(f, writerImplementer)
 		}
-		ladderNextTry(f, writerImplementer)
 		row := ladderFindingRungsRow(t, f.task().Rungs, r+1)
 		if row.MovedBy != store.MovedByFinding || row.Gate != gate || row.Kind != store.RungAttempt {
 			t.Errorf("try %d = %+v, want moved by %q at gate %q, of kind %q",
@@ -163,8 +167,6 @@ func TestTaskLadderOrchestratorAttemptReviewed(t *testing.T) {
 				attempt, action.Kind, action.Move, want)
 		}
 		ladderClimbExecute(f, action)
-		ladderClimbEndedAt(f, attempt)
-		ladderNextTry(f, writerImplementer)
 		ladderClimbCheck(f, attempt, store.MovedByFinding)
 	})
 }

@@ -26,6 +26,13 @@ import (
 const commissionCLI = "commission-cli"
 
 func commissionCase() journeys.Scenario {
+	_, sc := commissionDelivery()
+	return sc
+}
+
+// commissionDelivery also returns the delivery, so a variant can interrupt its release. The deployment log
+// must end with rechecks, the further steps such a variant expects.
+func commissionDelivery(rechecks ...string) (*delivery, journeys.Scenario) {
 	d := newDelivery()
 	d.prompt, d.propose = director.CLIPrompt, director.ProposeCLI
 	var policy parsimonyPolicy
@@ -58,7 +65,7 @@ func commissionCase() journeys.Scenario {
 			if readErr != nil || !strings.Contains(t.Prompt, combinedPrompt) || d.judged.Load() {
 				return "", errors.New("unexpected fulfillment")
 			}
-			if err := activeRelease(ctx, t.rec, candidate); err != nil {
+			if err := activeRelease(ctx, t.rec, candidate, rechecks...); err != nil {
 				return "", err
 			}
 			return d.ordinaryFulfill(ctx, t)
@@ -161,7 +168,7 @@ func commissionCase() journeys.Scenario {
 	// then both obligations at integration, release and fulfillment.
 	// Whole-module coverage runs at the Plan base and integration. The
 	// changed-package gate runs once on the corrected CLI.
-	return countGoWork(sc, map[string]int{"direct": 3, "recipe": 11, "coverage": 2, "changed": 1})
+	return d, countGoWork(sc, map[string]int{"direct": 3, "recipe": 11, "coverage": 2, "changed": 1})
 }
 
 func (d *delivery) writeCLI(t *turn) ([]byte, error) {
@@ -210,9 +217,15 @@ func (d *delivery) writeCLI(t *turn) ([]byte, error) {
 	return []byte(`{"status":"done"}`), nil
 }
 
+// commandReport marks a Task side's question, which carries that command's own report.
+const commandReport = "Inner command exit "
+
 func taskReview(ctx context.Context, t *turn) ([]byte, error) {
 	raw, err := claimjudge.Judge(ctx, t.call, t.Prompt)
 	kind := "claim"
+	if err == nil && strings.Contains(t.Prompt, commandReport) {
+		raw, err = witness.Command(ctx, t.call, t.Prompt, raw)
+	}
 	if errors.Is(err, claimjudge.ErrUnsupported) {
 		kind = "selection"
 		raw, err = selection.Decide(ctx, t.call, t.Prompt)
@@ -343,6 +356,125 @@ func prepareRelease(ctx context.Context, repo string) error {
 }
 
 func (d *delivery) finishCLI(ctx context.Context, rec journeys.Recorder) error {
+	if err := d.restartAtPin(ctx, rec); err != nil {
+		return err
+	}
+	candidate, err := approvedCandidate(rec.Snapshot())
+	if err != nil {
+		return err
+	}
+	e, err := rec.Await(ctx, func(e journeys.Event) bool { return e.Name == "combined" || jointTurnFailed(e) })
+	if err != nil || e.Name != "combined" {
+		return errors.New("no combined answer")
+	}
+	if err := d.rt.settleDirector(ctx, rec); err != nil {
+		return err
+	}
+	r, err := owner.Read(ctx, d.rt.client, director.DesignID)
+	if err != nil || fulfilledRevision(r) != candidate || !combinedReady(r) {
+		return errors.New("missing current proof")
+	}
+	rec.Emit(wakeFact("fulfilled", candidate))
+	if err := gateFacts(ctx, d.rt, rec); err != nil {
+		return err
+	}
+	return d.rt.observeReports(ctx, rec)
+}
+
+func checkPin(ctx context.Context, rev string) error {
+	cmd := exec.CommandContext(ctx, "bash", "-ec", `
+ [[ $(git -C origin.git rev-parse main) == "$1" ]]
+ [[ $(git -C origin.git tag) == v0.0.1 ]]
+ git -C origin.git verify-tag v0.0.1
+ [[ $(git -C origin.git rev-parse v0.0.1^{commit}) == "$1" ]]
+ [[ $(git -C pin.git rev-list --count main) == 1 ]]
+ [[ $(git -C pin.git show main:version) == v0.0.1 ]]
+ [[ $(git -C pin.git show main:revision) == "$1" ]]
+ `, "verify", rev)
+	cmd.Dir = findingHome
+	return cmd.Run()
+}
+
+func activeRelease(ctx context.Context, rec journeys.Recorder, rev string, rechecks ...string) error {
+	if err := checkPin(ctx, rev); err != nil {
+		return err
+	}
+	log, err := os.ReadFile(findingHome + "/deploy.log")
+	if err != nil {
+		return err
+	}
+	if !deploymentOrder(log, rev, rechecks...) {
+		return errors.New("expected one checked execution per destination")
+	}
+	rec.Emit(wakeFact("signed-tag", rev))
+	rec.Emit(wakeFact("pin", rev))
+	for _, host := range []string{"controller", "worker-a", "worker-b"} {
+		for _, test := range []struct {
+			args []string
+			want string
+		}{
+			{[]string{"--version"}, rev + "\n"},
+			{[]string{"Ada"}, "hello Ada\n"},
+			{[]string{"--json", "A\"B\nC"}, `{"greeting":"hello","name":"A\"B\nC"}` + "\n"},
+		} {
+			out, err := exec.CommandContext(ctx, findingHome+"/"+host+"/current", test.args...).Output()
+			if err != nil || string(out) != test.want {
+				return errors.New("wrong activated CLI")
+			}
+		}
+		if host == "controller" {
+			rec.Emit(wakeFact("controller-active", rev))
+		}
+	}
+	rec.Emit(wakeFact("workers-active", rev))
+	return nil
+}
+
+func recoveredPin(events []journeys.Event, candidate string) bool {
+	return pinOrder(events, candidate, "workers-active")
+}
+
+func pinOrder(events []journeys.Event, candidate, workers string) bool {
+	observed := []string{"pin-pushed", "publication-restart", "controller-active", workers}
+	var order []string
+	for _, e := range events {
+		switch {
+		case e.Source == "fixture" && e.Kind == journeys.Process && e.Name == "daemon" && len(order) > 0 && len(order) < 4:
+			if e.Phase == "ready" || e.Phase == "exit" && e.Outcome == "killed" {
+				order = append(order, e.Phase)
+			}
+		case e.Source == "observer" && slices.Contains(observed, e.Name):
+			if e.Outcome != "ok" || string(e.Data) != candidate {
+				return false
+			}
+			order = append(order, e.Name)
+		}
+	}
+	return slices.Equal(
+		order,
+		[]string{"pin-pushed", "exit", "ready", "publication-restart", "controller-active", workers},
+	)
+}
+
+func deploymentOrder(log []byte, rev string, rechecks ...string) bool {
+	var want strings.Builder
+	// The blocked holder must consume its response before the restarted
+	// controller checks the destination. The response survives this crash.
+	for _, action := range []string{"check", "run", "settled", "check"} {
+		fmt.Fprintln(&want, "pin", action, rev)
+	}
+	for _, step := range []string{"controller", "workers"} {
+		for _, action := range []string{"check", "run", "check"} {
+			fmt.Fprintln(&want, step, action, rev)
+		}
+	}
+	for _, recheck := range rechecks {
+		fmt.Fprintln(&want, recheck, rev)
+	}
+	return string(log) == want.String()
+}
+
+func (d *delivery) restartAtPin(ctx context.Context, rec journeys.Recorder) error {
 	pushed, err := os.OpenFile(findingHome+"/pushed", os.O_RDWR|unix.O_NONBLOCK, 0)
 	if err != nil {
 		return err
@@ -378,105 +510,5 @@ func (d *delivery) finishCLI(ctx context.Context, rec journeys.Recorder) error {
 		return err
 	}
 	rec.Emit(wakeFact("publication-restart", candidate))
-	e, err = rec.Await(ctx, func(e journeys.Event) bool { return e.Name == "combined" || jointTurnFailed(e) })
-	if err != nil || e.Name != "combined" {
-		return errors.New("no combined answer")
-	}
-	if err := d.rt.settleDirector(ctx, rec); err != nil {
-		return err
-	}
-	r, err := owner.Read(ctx, d.rt.client, director.DesignID)
-	if err != nil || fulfilledRevision(r) != candidate || !combinedReady(r) {
-		return errors.New("missing current proof")
-	}
-	rec.Emit(wakeFact("fulfilled", candidate))
-	if err := gateFacts(ctx, d.rt, rec); err != nil {
-		return err
-	}
-	return d.rt.observeReports(ctx, rec)
-}
-
-func checkPin(ctx context.Context, rev string) error {
-	cmd := exec.CommandContext(ctx, "bash", "-ec", `
- [[ $(git -C origin.git rev-parse main) == "$1" ]]
- [[ $(git -C origin.git tag) == v0.0.1 ]]
- git -C origin.git verify-tag v0.0.1
- [[ $(git -C origin.git rev-parse v0.0.1^{commit}) == "$1" ]]
- [[ $(git -C pin.git rev-list --count main) == 1 ]]
- [[ $(git -C pin.git show main:version) == v0.0.1 ]]
- [[ $(git -C pin.git show main:revision) == "$1" ]]
- `, "verify", rev)
-	cmd.Dir = findingHome
-	return cmd.Run()
-}
-
-func activeRelease(ctx context.Context, rec journeys.Recorder, rev string) error {
-	if err := checkPin(ctx, rev); err != nil {
-		return err
-	}
-	log, err := os.ReadFile(findingHome + "/deploy.log")
-	if err != nil {
-		return err
-	}
-	if !deploymentOrder(log, rev) {
-		return errors.New("expected one checked execution per destination")
-	}
-	rec.Emit(wakeFact("signed-tag", rev))
-	rec.Emit(wakeFact("pin", rev))
-	for _, host := range []string{"controller", "worker-a", "worker-b"} {
-		for _, test := range []struct {
-			args []string
-			want string
-		}{
-			{[]string{"--version"}, rev + "\n"},
-			{[]string{"Ada"}, "hello Ada\n"},
-			{[]string{"--json", "A\"B\nC"}, `{"greeting":"hello","name":"A\"B\nC"}` + "\n"},
-		} {
-			out, err := exec.CommandContext(ctx, findingHome+"/"+host+"/current", test.args...).Output()
-			if err != nil || string(out) != test.want {
-				return errors.New("wrong activated CLI")
-			}
-		}
-		if host == "controller" {
-			rec.Emit(wakeFact("controller-active", rev))
-		}
-	}
-	rec.Emit(wakeFact("workers-active", rev))
 	return nil
-}
-
-func recoveredPin(events []journeys.Event, candidate string) bool {
-	var order []string
-	for _, e := range events {
-		switch {
-		case e.Source == "fixture" && e.Kind == journeys.Process && e.Name == "daemon" && len(order) > 0 && len(order) < 4:
-			if e.Phase == "ready" || e.Phase == "exit" && e.Outcome == "killed" {
-				order = append(order, e.Phase)
-			}
-		case e.Source == "observer" && slices.Contains([]string{"pin-pushed", "publication-restart", "controller-active", "workers-active"}, e.Name):
-			if e.Outcome != "ok" || string(e.Data) != candidate {
-				return false
-			}
-			order = append(order, e.Name)
-		}
-	}
-	return slices.Equal(
-		order,
-		[]string{"pin-pushed", "exit", "ready", "publication-restart", "controller-active", "workers-active"},
-	)
-}
-
-func deploymentOrder(log []byte, rev string) bool {
-	var want strings.Builder
-	// The blocked holder must consume its response before the restarted
-	// controller checks the destination. The response survives this crash.
-	for _, action := range []string{"check", "run", "settled", "check"} {
-		fmt.Fprintln(&want, "pin", action, rev)
-	}
-	for _, step := range []string{"controller", "workers"} {
-		for _, action := range []string{"check", "run", "check"} {
-			fmt.Fprintln(&want, step, action, rev)
-		}
-	}
-	return string(log) == want.String()
 }

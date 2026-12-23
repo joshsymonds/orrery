@@ -7,13 +7,16 @@ import (
 	"slices"
 	"strings"
 
+	"connectrpc.com/connect"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/journeys"
+	"github.com/joshsymonds/orrery/internal/journeys/director"
 	"github.com/joshsymonds/orrery/internal/journeys/released"
 	"github.com/joshsymonds/orrery/internal/journeys/workflow"
 )
 
-// The comparison case and smoke test exercise the same delivery and retain
-// separate reports for callers that request both.
+// The smoke and private report names exercise the same direct assignment.
 func ordinaryDelivery() journeys.Scenario {
 	sc := proposal()
 	sc.Name, sc.Smoke = "ordinary-delivery", false
@@ -21,10 +24,56 @@ func ordinaryDelivery() journeys.Scenario {
 }
 
 func proposal() journeys.Scenario {
-	return checkedProposal(newDelivery(), ordinaryCommands)
+	d := newDelivery()
+	d.propose = director.Commission("")
+	return assignedProposal(d, assignmentCommands)
+}
+
+func assignmentCommands(events []journeys.Event) map[string]int {
+	calls := ordinaryCommands(events)
+	delete(calls, "start/planner")
+	delete(calls, "prompt/planner")
+	return calls
+}
+
+func assignedProposal(d *delivery, budget func([]journeys.Event) map[string]int) journeys.Scenario {
+	finish := d.finish
+	d.finish = func(ctx context.Context, rec journeys.Recorder) error {
+		if err := finish(ctx, rec); err != nil {
+			return err
+		}
+		// A synthetic turn starts no model and would pass the role counts.
+		h, err := d.rt.client.Epics.History(
+			ctx,
+			connect.NewRequest(&v1.EpicsHistoryRequest{Id: director.ChangeID, Limit: 200}),
+		)
+		if err != nil {
+			return err
+		}
+		if len(h.Msg.GetEntries()) == 0 || h.Msg.GetNext() != "" {
+			return errors.New("missing or incomplete assignment history")
+		}
+		for _, entry := range h.Msg.GetEntries() {
+			if entry.GetTurn() != nil || entry.GetTrigger().GetId() == "created" {
+				return errors.New("direct assignment went through planning")
+			}
+		}
+		return nil
+	}
+	return checkDecisions(d, true, budget, func(events []journeys.Event) bool {
+		return deliveryDecisions(events, "director", "implementer", "verifier", "director")
+	})
 }
 
 func checkedProposal(d *delivery, budget func([]journeys.Event) map[string]int) journeys.Scenario {
+	return checkDecisions(d, true, budget, ordinaryDecisions)
+}
+
+func checkDecisions(
+	d *delivery, engineered bool,
+	budget func([]journeys.Event) map[string]int,
+	decisions func([]journeys.Event) bool,
+) journeys.Scenario {
 	sc := d.scenario()
 	sc.Required = slices.Concat(
 		sc.Required,
@@ -35,9 +84,9 @@ func checkedProposal(d *delivery, budget func([]journeys.Event) map[string]int) 
 	check := sc.Verdict
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
 		return append(
-			slices.Concat(check(events), gateChecks(events), policyChecks(events)),
+			slices.Concat(check(events), gateChecks(events), acceptanceChecks(events, engineered)),
 			journeys.Check{Name: "owner-conversation", Pass: conversationFor(events, d.prompt)},
-			journeys.Check{Name: "ordinary-decisions", Pass: ordinaryDecisions(events)},
+			journeys.Check{Name: "ordinary-decisions", Pass: decisions(events)},
 			journeys.Check{Name: "assessment-reads", Pass: ordinaryAssessmentWork(events)},
 			journeys.Check{Name: "delivery-work", Pass: withinDeliveryBudget(events, budget(events))},
 			journeys.Check{Name: "verification-work", Pass: ordinaryProofWork(events)},

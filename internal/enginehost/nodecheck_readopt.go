@@ -117,10 +117,10 @@ func (n *NodeChecks) readoptOrphan(
 
 // readoptUnlaunched runs check from the start when no grant is stored, so its gate never launched. A worktree a restart
 // found at its path is what a start stopped before the grant left, whole or part made, so clearUnlaunchedWorktree clears it
-// on host before the check runs again.
+// on host before the check runs again. A clear that fails, or that Close cuts short, leaves the check for the next restart.
 func (n *NodeChecks) readoptUnlaunched(ctx context.Context, host hostexec.Host, repo string, check store.NodeCheck) {
 	worktree := filepath.Join(n.worktrees, check.ID)
-	if err := clearUnlaunchedWorktree(context.WithoutCancel(ctx), host, repo, worktree); err != nil {
+	if err := clearUnlaunchedWorktree(ctx, host, repo, worktree); err != nil {
 		n.logger.WarnContext(ctx, "clear worktree of unlaunched node check", "check", check.ID, "err", err)
 		return
 	}
@@ -133,14 +133,19 @@ func (n *NodeChecks) readoptUnlaunched(ctx context.Context, host hostexec.Host, 
 func (n *NodeChecks) readoptGranted(
 	ctx context.Context, host hostexec.Host, hostName, repo string, check store.NodeCheck,
 ) {
+	// The module is read before the gate is touched, as drive reads it: a read that Close cuts short leaves the gate and its
+	// holder for the next restart.
+	module := RepositoryModule(ctx, host, repo)
+	if ctx.Err() != nil {
+		n.logger.InfoContext(ctx, "node check left for a restart", "check", check.ID, "err", ctx.Err())
+		return
+	}
 	end, err := n.readoptEnd(ctx, host, hostName, repo, check)
 	if err != nil {
 		n.logger.InfoContext(ctx, "node check left for a restart", "check", check.ID, "err", err)
 		return
 	}
-	// The check has ended, so its module is read even when ctx has ended, as drive reads it: a read cut short would store
-	// no module for a repository that has one.
-	end.Module = RepositoryModule(context.WithoutCancel(ctx), host, repo)
+	end.Module = module
 	n.commitResult(ctx, host, check, end)
 }
 

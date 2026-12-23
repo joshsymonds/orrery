@@ -68,14 +68,26 @@ func TestGreeting(t *testing.T) {
 	return d
 }
 
-func overlapCase() journeys.Scenario {
-	d := overlapDelivery()
+// farewellSource is the farewell.go the overlapping writer commits.
+func (d *delivery) farewellSource() string {
+	if d.farewell != "" {
+		return d.farewell
+	}
+	return workflow.FarewellFixed
+}
+
+func (d *delivery) signalFirstPublication() {
 	d.files["scripts/publish"] += `
 if [[ $1 == check && ! -e $HOME/first-release ]]; then
     echo "$candidate" >"$HOME/first-release"
     echo "$candidate" >"$HOME/first-published"
 fi
 `
+}
+
+func overlapCase() journeys.Scenario {
+	d := overlapDelivery()
+	d.signalFirstPublication()
 	d.participant = d.overlapTurn
 	d.finish = d.observePair
 	sc := d.scenario()
@@ -246,7 +258,7 @@ func (d *delivery) overlapTurn(ctx context.Context, t *turn) (string, error) {
 func (d *delivery) overlapWrite(ctx context.Context, t *turn, second bool, waitFor string) ([]byte, error) {
 	source, test, want, proof, name, peer := workflow.GreetingFile, workflow.TestFile, project.Fixed, "greeting.witness", "greeting", "farewell"
 	if second {
-		source, test, want, proof, name, peer = workflow.FarewellFile, workflow.FarewellTestFile, workflow.FarewellFixed, "farewell.witness", "farewell", "greeting"
+		source, test, want, proof, name, peer = workflow.FarewellFile, workflow.FarewellTestFile, d.farewellSource(), "farewell.witness", "farewell", "greeting"
 	}
 	base, err := fanoutGit(t, "rev-parse", "HEAD")
 	if err != nil || base != *d.initial.Load() || !overlapBaseline(t.Prompt, base, name) {
@@ -331,10 +343,18 @@ func (d *delivery) overlapChanges(call witness.Call, b ordinaryBrief) ([]ordinar
 }
 
 func (d *delivery) contributionChanges(call witness.Call, b ordinaryBrief, tip string) ([]ordinaryChallenge, error) {
-	source, test, want, proof := workflow.GreetingFile, workflow.TestFile, project.Fixed, "greeting.witness"
+	return d.checkContribution(call, b, tip, project.Fixed)
+}
+
+func (d *delivery) checkContribution(
+	call witness.Call,
+	b ordinaryBrief,
+	tip, greeting string,
+) ([]ordinaryChallenge, error) {
+	source, test, want, proof := workflow.GreetingFile, workflow.TestFile, greeting, "greeting.witness"
 	receipts := ordinaryReceipts(b.BeforeAfter)
 	if b.Change == director.JointChangeID {
-		source, test, want, proof = workflow.FarewellFile, workflow.FarewellTestFile, workflow.FarewellFixed, "farewell.witness"
+		source, test, want, proof = workflow.FarewellFile, workflow.FarewellTestFile, d.farewellSource(), "farewell.witness"
 		receipts = namedReceipts(b.BeforeAfter, workflow.FarewellTest) &&
 			strings.Contains(b.BeforeAfter, "Reproduction R2 ")
 	}
@@ -353,7 +373,7 @@ func (d *delivery) contributionChanges(call witness.Call, b ordinaryBrief, tip s
 	}
 	if b.Origin != b.AgreementBase {
 		got, err := call(nil, "git", "show", b.Candidate+":greeting.go")
-		if err != nil || string(got) != project.Fixed {
+		if err != nil || string(got) != greeting {
 			return nil, errors.New("missing greeting on merge")
 		}
 	}
@@ -386,10 +406,10 @@ func (d *delivery) contributionChanges(call witness.Call, b ordinaryBrief, tip s
 	}, nil
 }
 
-func (d *delivery) observePair(ctx context.Context, rec journeys.Recorder) error {
+func firstPublication(ctx context.Context, rec journeys.Recorder) (string, released.Counts, error) {
 	f, err := os.OpenFile(findingHome+"/first-published", os.O_RDWR|unix.O_NONBLOCK, 0)
 	if err != nil {
-		return err
+		return "", released.Counts{}, err
 	}
 	defer f.Close()
 	go func() {
@@ -402,9 +422,17 @@ func (d *delivery) observePair(ctx context.Context, rec journeys.Recorder) error
 	e, err := rec.Await(ctx, func(e journeys.Event) bool { return e.Name == "first-push" || jointTurnFailed(e) })
 	first, reviewErr := approvedCandidate(rec.Snapshot())
 	if err != nil || reviewErr != nil || string(e.Data) != first {
-		return errors.New("first publication missing")
+		return "", released.Counts{}, errors.New("first publication missing")
 	}
 	earlier, err := released.Verify(ctx, findingHome, first)
+	if err != nil {
+		return "", released.Counts{}, err
+	}
+	return first, earlier, nil
+}
+
+func (d *delivery) observePair(ctx context.Context, rec journeys.Recorder) error {
+	first, earlier, err := firstPublication(ctx, rec)
 	if err != nil {
 		return err
 	}
@@ -515,8 +543,8 @@ func overlapProof(events []journeys.Event) bool {
 // and four fulfillment measurements across the two Changes.
 func overlapCounts() map[string]released.Counts {
 	return map[string]released.Counts{
-		director.ChangeID:      {Published: 1, Checked: 2, Discover: 12, Run: 2, Gates: 1},
-		director.JointChangeID: {Published: 1, Checked: 2, Discover: 32, Run: 6, Gates: 2},
+		director.ChangeID:      {Published: 1, Checked: 2, Discover: 8, Run: 2, Gates: 1},
+		director.JointChangeID: {Published: 1, Checked: 2, Discover: 24, Run: 6, Gates: 2},
 	}
 }
 

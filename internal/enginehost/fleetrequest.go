@@ -115,11 +115,20 @@ func (in FleetInputs) Capture(row store.Capture, args CaptureArgs) (fleet.Bindin
 
 // Reproduction records a new occurrence, never a replay under the original key.
 func (in FleetInputs) Reproduction(check store.NodeCheck, original store.EvidenceRun) (fleet.Binding, error) {
-	if check.Revision != in.Selection.CodeCommit || check.Epic != original.Epic {
+	key := in.key(fleetv1.FleetWorkKind_FLEET_WORK_KIND_EVIDENCE_RUN, original.ID)
+	return in.reproduction(check, original.Epic, key)
+}
+
+func (in FleetInputs) reproduction(
+	check store.NodeCheck,
+	epic string,
+	key *fleetv1.FleetWorkKey,
+) (fleet.Binding, error) {
+	if check.Revision != in.Selection.CodeCommit || check.Epic != epic || key.GetWorkId() == "" {
 		return fleet.Binding{}, errors.New("mismatched reproduction revision or epic")
 	}
 	binding := in.binding(fleetv1.FleetWorkKind_FLEET_WORK_KIND_REPRODUCTION, check.ID, check.Created, check.Argv)
-	binding.Reproduces = in.key(fleetv1.FleetWorkKind_FLEET_WORK_KIND_EVIDENCE_RUN, original.ID)
+	binding.Reproduces = key
 	return binding, nil
 }
 

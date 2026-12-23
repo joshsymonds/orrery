@@ -65,15 +65,18 @@ func (j *jointPlay) participant(ctx context.Context, t *turn) (string, error) {
 	return string(raw), observeParticipant(t, string(raw))
 }
 
-func farewellOwns(role, prompt string) bool {
+func farewellOwns(role, prompt string) bool { return changeOwns(director.JointChangeID, role, prompt) }
+
+// changeOwns reports whether a participant's prompt assigns it to Change id.
+func changeOwns(id, role, prompt string) bool {
 	switch role {
 	case "planner":
-		return strings.Contains(prompt, proof.Guide(director.JointChangeID))
+		return strings.Contains(prompt, proof.Guide(id))
 	case "implementer":
-		return strings.Contains(prompt, "task T1 of epic "+director.JointChangeID+" (")
+		return strings.Contains(prompt, "task T1 of epic "+id+" (")
 	case "verifier":
 		p, err := parseOrdinaryReview(prompt)
-		return err == nil && p.brief.Change == director.JointChangeID
+		return err == nil && p.brief.Change == id
 	}
 	return false
 }

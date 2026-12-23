@@ -169,6 +169,23 @@ func ClimbedBuild(from TaskBuild, rung int64, failure string) TaskBuild {
 	return to
 }
 
+// CorrectTry records the failed observation and hands the retained workspace
+// back to the same Engineer atomically. A restart sees either the original
+// observation or the fresh attempt. No intervening decision owns this work.
+func (s *Store) CorrectTry(ctx context.Context, epic string, seq int64, from, to TaskBuild,
+	move RungMove, version *TaskVersionInput, at time.Time,
+) error {
+	if !knownMovedBy(move.MovedBy) || to.Attempt != RungOf(from)+1 {
+		return fmt.Errorf("invalid correction of task %d of change %s", seq, epic)
+	}
+	return s.write(ctx, func(q *sqlcgen.Queries) error {
+		if err := endTry(ctx, q, epic, seq, from, from, move, "", nil, at); err != nil {
+			return err
+		}
+		return startTry(ctx, q, epic, seq, from, to, RungAttempt, version, nil, at)
+	})
+}
+
 // EndTry ends the try of task seq of epic, RungOf(from), as failed, and stores to as the task's build, in one write, when
 // the stored build is from. The failed try records move's Cause, Gate, Assertion, Step, Tree, Signature and MovedBy, the
 // failure the next try starts from (StartTry). Its rung's row is written when none is, and an outcome already stored for
@@ -405,7 +422,7 @@ func restartLadder(
 	queries *sqlcgen.Queries,
 	epic string,
 	seq int64,
-	cause string,
+	opening RungMove,
 	at time.Time,
 ) error {
 	err := queries.NextEpicTaskGeneration(ctx, sqlcgen.NextEpicTaskGenerationParams{Epic: epic, Seq: seq})
@@ -413,7 +430,8 @@ func restartLadder(
 		return fmt.Errorf("move task %d of epic %s to its next generation: %w", seq, epic, err)
 	}
 	if _, err = queries.InsertEpicTaskRung(ctx, sqlcgen.InsertEpicTaskRungParams{
-		Epic: epic, Task: seq, Rung: 1, Kind: RungAttempt, MovedBy: MovedBySendBack, Cause: cause, Created: at.Unix(),
+		Epic: epic, Task: seq, Rung: 1, Kind: RungAttempt, MovedBy: opening.MovedBy, Cause: opening.Cause,
+		Step: opening.Step, Assertion: opening.Assertion, Created: at.Unix(),
 	}); err != nil {
 		return fmt.Errorf("insert rung 1 of task %d of epic %s: %w", seq, epic, err)
 	}

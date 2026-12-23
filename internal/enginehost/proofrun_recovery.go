@@ -311,7 +311,8 @@ func (driver *runDriver) finishRecovery(
 }
 
 // cleanBefore cleans a retained observation before an action other than resume retires the attempt. Resume keeps the
-// checkout in use. If cleanup fails, the action is not committed, and the planner judges again on the next pass.
+// checkout in use. If cleanup fails, the action is not committed. The next pass asks again, and an unchanged question
+// gets the same decision.
 func (driver *runDriver) cleanBefore(ctx context.Context, action string, observed []string) error {
 	if action == recoveryResume || len(observed) == 0 {
 		return nil
@@ -512,7 +513,7 @@ type observationAssessor interface {
 
 func (driver *runDriver) canAssessTogether(app ProofApplicability) bool {
 	stage := driver.auth.Access.Stage
-	if stage.Key() == "" || stage.Stage == TaskWitness || stage.Stage == TaskCandidate {
+	if stage.Key() == "" {
 		return false
 	}
 	responder := driver.host.Services.Model
@@ -578,7 +579,11 @@ func (driver *runDriver) assessFresh(
 		return driver.jointAssessment(ctx, app, releaseAssessor{driver}, owner, application)
 	}
 	model, ok := driver.host.Services.Model.(observationAssessor)
-	if installed && ok && driver.canAssessTogether(app) {
+	command := commandStage(driver.auth.Access.Stage.Stage)
+	if installed && ok && driver.canAssessTogether(app) && (!command || ownReport(req.GetRequest())) {
+		if command {
+			driver.explainRejection(ctx, req, commandReview(req, owner.Expectation))
+		}
 		// The predecessor is only needed at commit, after model and discovery waits.
 		application.Write = proof.Append{Scope: req.Scope, Actor: req.Actor, Version: proof.Version, WriteID: req.Id}
 		return driver.jointAssessment(ctx, app, model, owner, application)
@@ -602,6 +607,14 @@ func (driver *runDriver) jointAssessment(ctx context.Context, app ProofApplicabi
 		j.Stage = driver.auth.Access.Stage
 		decision, verdicts, err := model.AssessProof(ctx, j, proto.CloneOf(owner.Expectation))
 		if err != nil {
+			if commandStage(j.Stage.Stage) {
+				if rejected := driver.rejectedReview(
+					commandReview(j.Request, owner.Expectation),
+					err,
+				); rejected != nil {
+					return nil, rejected
+				}
+			}
 			return nil, fmt.Errorf("assess observation: %w", err)
 		}
 		if decision.GetDecision().GetApplicability().GetApplicable() != proofIntact {
@@ -817,13 +830,13 @@ func (driver *runDriver) reviewDecision(
 	assessed *v1.ProofRecord_Verdicts,
 	citations ...*proof.Record,
 ) (*proof.Record, error) {
+	if assessed != nil {
+		choice := reviewChoice(req, assessed)
+		choice.Uncertainties = assessed.GetAssertion().GetUncertainties()
+		return choice, nil
+	}
 	stage := driver.auth.Access.Stage.Stage
-	if stage != TaskWitness && stage != TaskCandidate {
-		if assessed != nil {
-			choice := reviewChoice(req, assessed)
-			choice.Uncertainties = assessed.GetAssertion().GetUncertainties()
-			return choice, nil
-		}
+	if !commandStage(stage) {
 		if driver.integratedRelease() {
 			// A release application is only ever committed with its integrated verdict. A separate review here
 			// would settle a release claim without the integrated review.
@@ -835,20 +848,37 @@ func (driver *runDriver) reviewDecision(
 	if !ok {
 		return nil, proof.ErrUnavailable
 	}
-	if previous, found := ctx.Value(taskAssessmentKey{}).(*TaskAssessmentError); found && previous.matches(stage, req) {
-		req.Reason += fmt.Sprintf(" The previous proposal for this observation failed assessment: %q. "+
-			"Reassess the cited report. Correct the return or explain a failure, conflict or missing evidence. "+
-			"Keep all unresolved doubts explicit.", previous.Issue)
-	}
+	driver.explainRejection(ctx, req, req)
 	pair, err := reviewer.ReviewTaskCommand(ctx, driver.auth, req)
+	if rejected := driver.rejectedReview(req, err); rejected != nil {
+		return nil, rejected
+	}
 	if err != nil {
-		if issue := rejectedAssessment(err); issue != "" {
-			return nil, &TaskAssessmentError{Stage: stage, Request: req.Id,
-				Observations: req.GetRequest().GetReview().GetObservationIds(), Issue: issue}
-		}
 		return nil, fmt.Errorf("review %s: %w", stage, err)
 	}
 	return reviewChoice(req, pair), nil
+}
+
+// explainRejection tells the request about to be asked why the last return for the same review was rejected.
+func (driver *runDriver) explainRejection(ctx context.Context, asked, review *proof.Record) {
+	previous, found := ctx.Value(taskAssessmentKey{}).(*TaskAssessmentError)
+	if !found || !previous.matches(driver.auth.Access.Stage.Stage, review) {
+		return
+	}
+	asked.Reason += fmt.Sprintf(" The previous proposal for this observation failed assessment: %q. "+
+		"Reassess the cited report. Correct the return or explain a failure, conflict or missing evidence. "+
+		"Keep all unresolved doubts explicit.", previous.Issue)
+}
+
+// rejectedReview is the correction a Task's command review needs, or nil for any other result.
+func (driver *runDriver) rejectedReview(review *proof.Record, err error) error {
+	stage := driver.auth.Access.Stage.Stage
+	issue := rejectedAssessment(err)
+	if issue == "" || !commandStage(stage) {
+		return nil
+	}
+	return &TaskAssessmentError{Stage: stage, Request: review.Id,
+		Observations: review.GetRequest().GetReview().GetObservationIds(), Issue: issue}
 }
 
 func rejectedAssessment(err error) string {

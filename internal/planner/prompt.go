@@ -94,7 +94,7 @@ func Prompt(
 		}
 	}
 	WriteSection(&out, "Reading the Change", readingLines(epic.ID))
-	last, found := lastTurn(epic.Turns, turn)
+	last, found := lastTurn(epic, turn)
 	contract, err := CompactContractLines(epic)
 	if err != nil {
 		return "", fmt.Errorf("contract section: %w", err)
@@ -175,11 +175,12 @@ func WriteSection(out *strings.Builder, heading string, lines []string) {
 	}
 }
 
-// lastTurn returns the latest turn before turn that is not free, and whether there is one.
-func lastTurn(turns []store.EpicTurn, turn int64) (store.EpicTurn, bool) {
+// lastTurn returns the latest non-free turn before turn. With no previous turn,
+// a direct assignment makes all notes new to the first planner.
+func lastTurn(epic store.ChangeRow, turn int64) (store.EpicTurn, bool) {
 	var last store.EpicTurn
-	found := false
-	for _, t := range turns {
+	found := epic.DirectAssignment()
+	for _, t := range epic.Turns {
 		if t.Seq < turn && t.State != turnFree && (!found || t.Seq > last.Seq) {
 			last, found = t, true
 		}
@@ -630,6 +631,9 @@ const taskDone = "done"
 // c, wake id): ` and the first line of its reason, so the planner sees which trigger wakes it and why it parked.
 func taskHead(task store.ChangeTask) string {
 	head := fmt.Sprintf("- T%d [%s] %s", task.Seq, task.Status, task.Title)
+	if task.IntegrationGroup != 0 {
+		head += fmt.Sprintf(" (integration group T%d)", task.IntegrationGroup)
+	}
 	if task.SplitFrom != 0 {
 		head += fmt.Sprintf(" (split from T%d)", task.SplitFrom)
 	}

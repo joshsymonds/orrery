@@ -23,11 +23,7 @@ func OrdinaryBrief(
 	previous PreviousAttempt,
 ) string {
 	lines := slices.Concat(
-		[]string{
-			fmt.Sprintf("You implement task T%d of epic %s (%s) in this worktree, whose task base is %s.",
-				task.Seq, epic.ID, epic.Title, task.Build.Base),
-			"Task: " + task.Title,
-		},
+		assignmentLines(epic, task, failure),
 		taskspec.Lines(task),
 		[]string{"Deliverable: " + task.Deliverable, ownedFilesHeading},
 		bullets(task.Files),
@@ -56,8 +52,9 @@ func OrdinaryBrief(
 	lines = append(lines, worktreeLines(task.Build.Base,
 		"Assess all baseline receipts together before editing. Check which assertions actually ran. "+
 			"A passing control or an absent test can give exit 0. Neither demonstrates the change. "+
-			"If the base already satisfies the deliverable or contradicts the plan, return blocked before editing "+
-			"with the receipt IDs and decisive evidence. Use needs_context for uncertainty. "+
+			"A result the plan did not expect is yours to assess. "+
+			"If the base already satisfies the deliverable, return blocked before editing "+
+			"with the receipt IDs and decisive evidence. Use needs_context for uncertainty you cannot resolve. "+
 			"Confirm the named failure. If a test is missing, write it and run it to confirm the intended failure "+
 			"before the fix. Reuse an applicable receipt.")...)
 	lines = append(

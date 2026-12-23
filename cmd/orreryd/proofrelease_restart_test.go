@@ -158,20 +158,28 @@ func withinHangGuard(t *testing.T, run func(context.Context) error) error {
 	}
 }
 
-// One launch carries both release claims. whole-sockets cannot be read once the launch starts, so its delivery ends
-// before judgment while whole-lint already waits in the integrated review. whole-lint is reviewed alone and the drive
+// One launch carries both release claims. Its reporter can ask for judgment on the observation it just sealed.
+// The reviewer refuses. On resume the retained observation needs fresh input reads. whole-sockets can no longer
+// be read, so its delivery ends before judgment while whole-lint waits. whole-lint is reviewed alone and the drive
 // returns with both causes. Before, whole-sockets left the review only when its launch returned, and the launch waited
 // on whole-lint: the drive never returned.
 func TestReleaseOwnerEndingBeforeJudgmentReleasesItsSibling(t *testing.T) {
 	t.Parallel()
 	r := newReleaseRestart(t, "whole-sockets")
 	r.placement.finish = true
-	err := withinHangGuard(t, r.prove)
+	if err := withinHangGuard(t, r.prove); !errors.Is(err, proof.ErrUnavailable) || errors.Is(err, proof.ErrStale) {
+		t.Fatalf("first review didn't refuse the sealed observation: %v", err)
+	}
+	if got := r.judge.reviews(); len(got) != 1 || len(got[0]) != 2 ||
+		!slices.Contains(got[0], "whole-lint") || !slices.Contains(got[0], "whole-sockets") {
+		t.Fatalf("want one joint review of the fresh report, got %v", got)
+	}
+	err := withinHangGuard(t, func(ctx context.Context) error { return resumeReleaseStage(ctx, r) })
 	if !errors.Is(err, proof.ErrStale) || !errors.Is(err, proof.ErrUnavailable) {
 		t.Fatalf("drive lost a claim's cause: %v", err)
 	}
-	if got := r.judge.reviews(); len(got) != 1 || !slices.Equal(got[0], []string{"whole-lint"}) {
-		t.Fatalf("want one review of whole-lint alone, got %v", got)
+	if got := r.judge.reviews(); len(got) != 2 || !slices.Equal(got[1], []string{"whole-lint"}) {
+		t.Fatalf("want one review of whole-lint alone on resume, got %v", got)
 	}
 	if n := r.placement.launches.Load(); n != 1 {
 		t.Fatalf("%d physical launches, want 1", n)

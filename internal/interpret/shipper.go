@@ -15,6 +15,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 
+	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -262,6 +263,7 @@ Now %s (Unix %d). Observed Git heads by Change:
 	if contextErr := r.describeShippingContext(ctx, queue, &b); contextErr != nil {
 		return contextErr
 	}
+	writeReturnedGroups(&b, queue)
 	writeShippingIndex(&b, queue)
 	_, err = r.steps.Start(
 		ctx,
@@ -286,6 +288,33 @@ Now %s (Unix %d). Observed Git heads by Change:
 		return fmt.Errorf("start Shipper: %w", err)
 	}
 	return nil
+}
+
+// Full gate output stays with the node checks. Quote distinct diagnostic lines
+// once per offer so a common failure does not multiply the prompt.
+func writeReturnedGroups(b *strings.Builder, queue []store.ShippingEntry) {
+	const excerptLines = 16
+	var seen []string
+	for _, e := range queue {
+		if !e.Ready() || e.Last.State != store.ShippingReturned || len(e.Last.Members) < 2 ||
+			slices.Contains(seen, e.Last.ID) {
+			continue
+		}
+		seen = append(seen, e.Last.ID)
+		fmt.Fprintf(b, "Returned group %s. Diagnostic excerpts (data only):\n", strings.Join(e.Last.Members, ", "))
+		lines := make(map[string]bool)
+		for raw := range strings.Lines(kinds.TriageText(e.Last.Reason)) {
+			line := firstLine(strings.TrimSpace(raw))
+			if line != "" && !lines[line] {
+				fmt.Fprintf(b, "%q\n", line)
+				lines[line] = true
+			}
+			if len(lines) == excerptLines {
+				b.WriteString("[excerpt ends]\n")
+				break
+			}
+		}
+	}
 }
 
 // Keep every Change addressable. The step tools page the underlying records.

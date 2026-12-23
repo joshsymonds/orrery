@@ -26,6 +26,7 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 		session("codex"),
 		fleetJoin(),
 		fleetWork(),
+		cutLaunch().scenario(), cutEffect().scenario(), cutHeld().scenario(),
 		resumeCase(),
 		nativeRolesRoute(nativeRolesDelivery()),
 		remoteCase(),
@@ -34,18 +35,25 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 		jointCase(),
 		fanoutCase(),
 		countTests(greeting()),
+		countTests(offeredDelivery()),
 		countTests(blueprintDelivery()),
+		countTests(blueprintEngineer()),
 		countTests(blueprintObservation()),
+		countGoWork(blueprintReturn(), blueprintReturnTests()),
 		blueprintMismatch(),
 		blueprintCorrection(),
 		countTests(blueprintRestart()),
 		countTests(blueprintImage()),
 		countGoWork(deliveryRoster(), map[string]int{"direct": 3, "recipe": 4, "gate": 2, "checkout": 1}),
+		deliveryPolicy(false),
+		deliveryPolicy(true),
 		countGoWork(
 			ordinaryParsimony(),
 			map[string]int{"direct": 3, "recipe": 4, "whole": 2, "changed": 2, "checkout": 1},
 		),
 		commissionCase(),
+		destinationCase(), queuedCase(),
+		publishCut(false), publishCut(true),
 		witnessRetry(),
 		witnessCommand(false),
 		witnessCommand(true),
@@ -59,16 +67,34 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 		deliveryDetour(detourHappy),
 		deliveryDetour(detourRestart),
 		deliveryDetour(detourRequired),
+		deliveryDetour(detourDailyRequired),
 		deliveryDetour(detourLong),
+		deliveryDetour(detourRepairs),
+		deliverySibling(false), deliverySibling(true),
+		deliveryPaired(), deliveryPairedDelegated(), deliveryPairedTwo(false), deliveryPairedTwo(true),
+		deliveryPairedNeighbor(),
+		deliveryRegression(),
+		deliveryStalled(detourStalled, ""), deliveryStalled(detourStalledAll, ""),
+		deliveryStalled(detourStalled, retrySame), deliveryStalled(detourStalled, retrySample),
 		witnessOmitted(),
 		witnessGateDoubt(),
 		queryCase(),
 		overlapCase(),
+		observationgapDelivery(),
+		groupHoldCase(),
 		groupedCase(),
+		correctedCase(),
+		correctedComparison(false), correctedComparison(true),
+		deliveryMultiple(),
+		groupfailCase(),
+		citationScenario(),
 		ordinaryRefusal(),
 		ordinaryMove(false),
 		ordinaryMove(true),
 		ordinaryMoveAgain(),
+		deliveryUpstream(),
+		advanceRestart(),
+		upstreamConflict(false), upstreamConflict(true),
 		ordinarySatisfied(),
 		ordinaryControls(),
 		refusedDelivery(true),
@@ -78,11 +104,73 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 		dialog("dropped-stream"),
 		dialog("misdelivery"),
 	}
-	all = slices.Concat(all, routes(), partitionCases(), contentionCases(), legacyRoute(historicalReviewer))
+	all = slices.Concat(all, mixedCases(), routes(), partitionCases(), contentionCases(),
+		legacyRoute(historicalReviewer))
 	for i := range all {
+		if slices.Contains(all[i].Groups, "delivery-interruption") {
+			requireInterruptionWork(&all[i])
+		}
 		if slices.Contains(all[i].Groups, "fleet") {
 			requireWardenWork(&all[i])
 		}
+	}
+	if explicit && proof == "delivery-fulfillment" {
+		return registry.Select(all, []string{
+			"commission-grouped", "commission-overlap", commissionCLI, citationCase,
+			"delivery-observation", "delivery-destination", "delivery-corrected", queuedName,
+		})
+	}
+	if explicit && proof == "delivery-publication" {
+		return registry.Select(all, []string{
+			"commission-grouped", "commission-overlap", commissionCLI, "delivery-group-hold",
+			groupfailName, publishCutCase, publishLostCase,
+		})
+	}
+	if explicit && proof == "delivery-paired" {
+		return registry.Select(
+			all,
+			[]string{pairedCase, pairedDelegatedCase, pairedTwoCase, pairedRepairCase, pairedNeighborCase},
+		)
+	}
+	if explicit && proof == "delivery-base" {
+		return registry.Select(all, []string{
+			string(detourRestart), siblingCase, siblingConflict,
+			upstreamCase, upstreamCase + "-restart", upstreamCase + "-conflict", upstreamCase + "-conflict-restart",
+			ordinaryMoveCase, brokenMergeCase,
+		})
+	}
+	if explicit && proof == "delivery-evidence" {
+		return registry.Select(all, []string{
+			"delivery-comparison",
+			"delivery-comparison-control",
+			"delivery-comparison-forged",
+			multipleCase,
+			"delivery-comparison-pinned",
+			"delivery-comparison-preservation",
+			"delivery-comparison-skipped",
+			"delivery-comparison-uncompiled",
+			"delivery-comparison-zero",
+			correctionCase,
+			correctionMovedCase,
+			"delivery-mixed",
+			"delivery-mixed-preservation",
+			"delivery-mixed-corrected",
+			"delivery-mixed-skipped",
+			"delivery-mixed-uncompiled",
+			"delivery-mixed-control",
+			"delivery-mixed-zero",
+			string(detourStalled) + retrySame,
+			string(detourStalled) + retrySample,
+			"witness-retry",
+		})
+	}
+	if explicit && proof == "delivery-rebuild" {
+		return registry.Select(all, []string{
+			string(detourHappy), string(detourDailyRequired), "delivery-detour-extract", string(detourLong),
+			string(detourRepairs), string(detourRequired), string(detourRestart), policyCase, policyCase + "-retry",
+			string(detourStalled), string(detourStalledAll), string(detourStalled) + retrySame,
+			string(detourStalled) + retrySample, "witness-retry",
+		})
 	}
 	if explicit && proof == "private-delivery" {
 		return registry.Select(all, []string{
@@ -244,5 +332,103 @@ func TestDeliveryRosterSelection(t *testing.T) {
 		if !slices.Equal(names, want) {
 			t.Errorf("%s runs %v, want %v", pack, names, want)
 		}
+	}
+}
+
+func TestDeliveryRebuildSelection(t *testing.T) {
+	t.Parallel()
+	cases, err := selectCases("delivery-rebuild", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := make([]string, 0, len(cases))
+	for _, sc := range cases {
+		names = append(names, sc.Name)
+	}
+	slices.Sort(names)
+	if !slices.Equal(names, []string{
+		"delivery-detour", "delivery-detour-daily-required", "delivery-detour-extract", "delivery-detour-long",
+		"delivery-detour-repairs", "delivery-detour-required", "delivery-detour-restart",
+		"delivery-policy", "delivery-policy-retry", "delivery-stalled", "delivery-stalled-all",
+		"delivery-stalled-remeasure", "delivery-stalled-retry", "witness-retry",
+	}) {
+		t.Errorf("incomplete delivery rebuild comparison %v", names)
+	}
+}
+
+func TestDeliveryEvidenceSelection(t *testing.T) {
+	t.Parallel()
+	cases, err := selectCases("delivery-evidence", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := make([]string, 0, len(cases))
+	for _, sc := range cases {
+		names = append(names, sc.Name)
+	}
+	slices.Sort(names)
+	if !slices.Equal(names, []string{
+		"delivery-comparison",
+		"delivery-comparison-control",
+		"delivery-comparison-corrected",
+		"delivery-comparison-corrected-moved",
+		"delivery-comparison-forged",
+		"delivery-comparison-multiple",
+		"delivery-comparison-pinned",
+		"delivery-comparison-preservation",
+		"delivery-comparison-skipped",
+		"delivery-comparison-uncompiled",
+		"delivery-comparison-zero",
+		"delivery-mixed",
+		"delivery-mixed-control",
+		"delivery-mixed-corrected",
+		"delivery-mixed-preservation",
+		"delivery-mixed-skipped",
+		"delivery-mixed-uncompiled",
+		"delivery-mixed-zero",
+		"delivery-stalled-remeasure",
+		"delivery-stalled-retry",
+		"witness-retry",
+	}) {
+		t.Errorf("incomplete delivery evidence comparison %v", names)
+	}
+}
+
+func TestDeliveryBaseSelection(t *testing.T) {
+	t.Parallel()
+	cases, err := selectCases("delivery-base", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := make([]string, 0, len(cases))
+	for _, sc := range cases {
+		names = append(names, sc.Name)
+	}
+	slices.Sort(names)
+	if !slices.Equal(names, []string{
+		"delivery-detour-restart", "delivery-sibling", "delivery-sibling-conflict",
+		"delivery-upstream", "delivery-upstream-conflict", "delivery-upstream-conflict-restart",
+		"delivery-upstream-restart", "ordinary-move", "ordinary-move-failure",
+	}) {
+		t.Errorf("incomplete moving-base comparison %v", names)
+	}
+}
+
+func TestFulfillmentSelection(t *testing.T) {
+	t.Parallel()
+	cases, err := selectCases("delivery-fulfillment", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := make([]string, 0, len(cases))
+	for _, sc := range cases {
+		names = append(names, sc.Name)
+	}
+	slices.Sort(names)
+	if !slices.Equal(names, []string{
+		"commission-cli", "commission-grouped", "commission-overlap", "delivery-citations",
+		"delivery-corrected", "delivery-destination", "delivery-observation", "delivery-queued",
+	}) {
+		t.Errorf("incomplete fulfillment comparison %v", names)
 	}
 }

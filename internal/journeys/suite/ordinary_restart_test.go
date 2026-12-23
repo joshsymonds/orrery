@@ -146,5 +146,5 @@ func ordinaryResumed(events []journeys.Event) bool {
 			return false
 		}
 	}
-	return counts == (released.Counts{Published: 1, Checked: 2, Discover: 22, Run: 4, Gates: 1})
+	return counts == (released.Counts{Published: 1, Checked: 2, Discover: 14, Run: 4, Gates: 1})
 }

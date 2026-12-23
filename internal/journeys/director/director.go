@@ -46,6 +46,7 @@ const (
 	title         = "Greeting says hello"
 	branch        = "main"
 	proofLimit    = 60
+	proofJudge    = "verifier"
 )
 
 // Propose records the owner's request, made at when, as a Design on host, proposes the agreement for the greeting
@@ -178,6 +179,10 @@ func passingRuns(ctx context.Context, call Call) ([]string, error) {
 	return runs, nil
 }
 
+func namedTestCapture(name string) []string {
+	return []string{envCommand, "go", "test", "-count=1", "-v", testRunFlag, "^" + name + "$", "."}
+}
+
 // greeting is the agreement under id, and the Change's execution specification under its id: the same title,
 // claim, proof, gate and release, so the Change proves exactly what was agreed.
 func greeting(id, repo string) *enginev1.EpicContract {
@@ -188,32 +193,27 @@ func greeting(id, repo string) *enginev1.EpicContract {
 		Requirements: []*enginev1.EpicRequirement{{
 			Id: requirement, Text: "Running the program prints hello: greeting() returns hello.",
 			Item: &enginev1.EvidenceItem{
-				Kind:  string(evidence.KindTest),
-				Tests: []string{"greeting_test.go"},
-				Judge: "verifier",
-				Capture: []string{
-					envCommand,
-					"go",
-					"test",
-					"-count=1",
-					"-v",
-					testRunFlag,
-					"^TestGreeting$",
-					".",
-				},
+				Kind:       string(evidence.KindTest),
+				Tests:      []string{greetingTestPath},
+				Judge:      proofJudge,
+				Capture:    namedTestCapture("TestGreeting"),
 				Limit:      proofLimit,
 				Conclusion: "TestGreeting passes: greeting returns hello",
 			},
 		}},
-		Approach: "Change the text greeting() returns in greeting.go from before to hello. main.go already prints " +
-			"greeting(), and the existing TestGreeting in greeting_test.go fails until it returns hello. Append an Example of main to the test file.",
+		Approach:   "Change the text greeting() returns in greeting.go from before to hello. " + greetingChecks,
 		Exclusions: []string{"Only edit greeting.go and greeting_test.go. Preserve TestGreeting."},
-		DoneGates:  []string{"check"},
+		DoneGates:  []string{greetingGate},
 		// Inherit both release steps and the postcondition from the pinned private project.
 	}
-	c.Approach += " Capture the failing test before editing and the passing test afterward. Require one independent verifier to inspect the diff, both captures, scope, security, integration, engineering quality and publication risk before shipping. Judge the published result separately."
 	return c
 }
+
+const greetingTestPath = "greeting_test.go"
+
+const greetingChecks = "main.go already prints " +
+	"greeting(), and the existing TestGreeting in greeting_test.go fails until it returns hello. Append an Example of main to the test file." +
+	" Capture the failing test before editing and the passing test afterward. Require one independent verifier to inspect the diff, both captures, scope, security, integration, engineering quality and publication risk before shipping. Judge the published result separately."
 
 // The smoke comparison commissions the integrated verifier alone.
 func specification(id, repo string) *enginev1.EpicContract {
@@ -224,7 +224,8 @@ func specification(id, repo string) *enginev1.EpicContract {
 	return c
 }
 
-// plan is the first Plan: one Change from main to main on host that owns R1, with its specification.
+// plan is the first Plan: one Change from main to main on host, with its specification, that owns each Requirement the
+// specification names.
 func plan(repo, host string, change *enginev1.EpicContract) (json.RawMessage, error) {
 	spec, err := protojson.Marshal(change)
 	if err != nil {
@@ -234,14 +235,18 @@ func plan(repo, host string, change *enginev1.EpicContract) (json.RawMessage, er
 	switch change.Intent {
 	case QueryPrompt:
 		reason = "First safe use follows a verified indexed lookup against the same history."
-	case CLIPrompt:
+	case CLIPrompt, QueuedPrompt:
 		reason = "A single CLI fix ships after review and verification of the signed, pinned build on the private destinations."
+	}
+	owns := make([]string, 0, len(change.GetRequirements()))
+	for _, r := range change.GetRequirements() {
+		owns = append(owns, r.GetId())
 	}
 	proposed, err := protojson.Marshal(&orreryv1.DeliveryPlan{
 		Reason: "The request is one independently verifiable result, so a single Change ships it.",
 		Changes: []*orreryv1.DeliveryChange{{
 			Id: ChangeID, Title: change.GetTitle(), Repository: repo, Host: host, Base: branch, Target: branch,
-			Owns: []string{requirement}, Specification: string(spec),
+			Owns: owns, Specification: string(spec),
 			Reason: reason,
 		}},
 	})
@@ -390,4 +395,49 @@ func run(ctx context.Context, call Call, step string, input []byte, argv ...stri
 		return nil, fmt.Errorf("director: %s: %w", step, ctxErr)
 	}
 	return nil, fmt.Errorf("director: %s failed", step)
+}
+
+// JudgeQueued reads the release record through the Director's own tools.
+// The fifth step can succeed with worker-b offline, leaving the running build unknown.
+func JudgeQueued(ctx context.Context, call Call, head string) error {
+	now, err := readSummary(ctx, call)
+	if err != nil {
+		return err
+	}
+	claim, err := readClaim(ctx, call, requirement)
+	if err != nil {
+		return err
+	}
+	if now.state != store.PhaseVerifying || now.snapshot == "" || claim.GetOwner() != ChangeID ||
+		claim.GetClaim() != QueuedPrompt ||
+		len(holding(claim)) == 0 {
+		return errors.New("missing accepted worker requirement or released proof")
+	}
+	page, err := tool(ctx, call, "change_get", map[string]string{"id": ChangeID, "part": "releases"})
+	if err != nil {
+		return err
+	}
+	var runs []struct {
+		Position int64  `json:"position"`
+		Head     string `json:"head"`
+		Evidence string `json:"evidence"`
+		Passed   bool   `json:"passed"`
+	}
+	const workers = 5
+	if json.Unmarshal(page, &runs) != nil || len(runs) != workers {
+		return errors.New("missing deployment record")
+	}
+	last := runs[len(runs)-1]
+	reason := "worker-b has " + head + " queued and does not run it"
+	if last.Position != workers || last.Head != head || !last.Passed ||
+		!slices.Contains(strings.Split(last.Evidence, "\n"), reason) {
+		return errors.New("no queue receipt for the candidate")
+	}
+	_, err = tool(
+		ctx,
+		call,
+		"plan_decide",
+		judgment(now, reason, verdict{Requirement: requirement, Verdict: evidence.VerdictUndetermined, Reason: reason}),
+	)
+	return err
 }

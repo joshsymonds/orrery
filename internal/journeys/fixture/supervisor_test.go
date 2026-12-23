@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/journeys"
 	"github.com/joshsymonds/orrery/internal/sdnotify"
@@ -36,8 +38,9 @@ func TestMain(m *testing.M) {
 
 // helper is one child. ready sends READY=1 to NOTIFY_SOCKET, as orreryd does. line writes serve's listening line to
 // stderr between other output, as serve does. Both then run until SIGTERM. die exits before any readiness. fifo sends
-// READY=1, then exits with a failure once the test closes the write end of the FIFO. stubborn sends READY=1, writes one
-// byte to the FIFO when SIGTERM arrives and keeps running until it is killed.
+// READY=1, then exits with a failure once the test closes the write end of the FIFO. stubborn sends READY=1. When SIGTERM
+// arrives it logs shutdown phases as orreryd does, the last of which never ends, writes one byte to the FIFO and keeps
+// running until it is killed.
 func helper(mode string) int {
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGTERM)
@@ -49,6 +52,11 @@ func helper(mode string) int {
 			return 4
 		}
 		<-stop
+		logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
+		logger.Info("shutdown phase", "phase", "flow", "step", "start")
+		logger.Info("shutdown phase", "phase", "flow", "step", "done", "took", time.Millisecond)
+		logger.Info("shutdown phase", "phase", "node checks", "step", "start")
+		logger.Warn("clean up", "detail", `msg="shutdown phase" phase=private step=start`)
 		f, err := os.OpenFile(os.Getenv(fifoVar), os.O_WRONLY, 0)
 		if err != nil {
 			return 5
@@ -155,21 +163,26 @@ func TestSupervisorStartsInOrderOnReadiness(t *testing.T) {
 	rec := newRecorder()
 	sup, err := startAll(t.Context(), rec, t.TempDir(), []launch{
 		child(t, "daemon", "ready", readiness{notify: true}),
-		child(t, "server", "line", readiness{line: listening}),
+		child(t, nodeName, "ready", readiness{notify: true}),
+		child(t, "serve", "line", readiness{line: listening}),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	events := rec.Snapshot()
 	daemonReady := slices.IndexFunc(events, phase("daemon", "ready"))
-	serverFirst := slices.IndexFunc(events, func(e journeys.Event) bool { return e.Name == "server" })
-	if daemonReady < 0 || serverFirst < daemonReady || !slices.ContainsFunc(events, phase("server", "ready")) {
+	serverFirst := slices.IndexFunc(events, func(e journeys.Event) bool { return e.Name == "serve" })
+	if daemonReady < 0 || serverFirst < daemonReady || !slices.ContainsFunc(events, phase("serve", "ready")) {
 		t.Fatalf("readiness out of order or missing: daemon ready at %d, server first at %d", daemonReady, serverFirst)
 	}
-	if err = sup.close(t.Context()); err != nil {
+	if err = (&World{sup: sup}).Close(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"daemon", "server"} {
+	events = rec.Snapshot()
+	if slices.IndexFunc(events, phase(nodeName, "exit")) <= slices.IndexFunc(events, phase("daemon", "exit")) {
+		t.Error("controller lost the local member before draining active work")
+	}
+	for _, name := range []string{"daemon", "serve"} {
 		if !slices.ContainsFunc(rec.Snapshot(), phase(name, "exit")) {
 			t.Errorf("%s not reaped by close", name)
 		}
@@ -302,6 +315,16 @@ func TestCloseNamesTheProcessItHadToKill(t *testing.T) {
 		if got := events[i].Outcome; got != want {
 			t.Errorf("%s exit outcome %q, want %q", name, got, want)
 		}
+	}
+	var drains []journeys.Event
+	for _, e := range rec.Snapshot() {
+		if e.Phase == "drain" {
+			drains = append(drains, e)
+		}
+	}
+	if len(drains) != 1 || drains[0].Kind != journeys.Cleanup || drains[0].Name != "holder" ||
+		drains[0].Outcome != "node checks start" {
+		t.Errorf("drain records %+v, want only the shutdown phase holder was killed in", drains)
 	}
 }
 

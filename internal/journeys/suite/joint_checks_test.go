@@ -144,8 +144,8 @@ func jointPublicationsHold(events []journeys.Event, record *v1.DeliveryRecord) b
 	// counts only the additional work for the farewell and the four
 	// fulfillment assessments across both Changes.
 	want := map[string]released.Counts{
-		director.ChangeID:      {Published: 1, Checked: 2, Discover: 20, Run: 4, Gates: 2},
-		director.JointChangeID: {Published: 1, Checked: 2, Discover: 32, Run: 6, Gates: 1},
+		director.ChangeID:      {Published: 1, Checked: 2, Discover: 12, Run: 4, Gates: 2},
+		director.JointChangeID: {Published: 1, Checked: 2, Discover: 24, Run: 6, Gates: 1},
 	}
 	return pairPublicationsHold(events, record, want)
 }
@@ -242,22 +242,38 @@ func jointCredited(req *v1.DeliveryRequirement, released map[string]string, grou
 		want = "interaction"
 	}
 	owner := false
+	seen := make(map[string]bool)
 	for _, run := range v.GetRuns() {
-		proves := func(p *v1.DeliveryProof) bool {
-			if !grouped && p.GetChange() == director.ChangeID && p.GetPhase() == "interaction" {
-				return false
-			}
-			return run != "" && p.GetRun() == run && p.GetRequirement() == req.GetId() && p.GetApplicable() &&
-				p.GetVerdict() == "holds" && p.GetVersion() == 1 && p.GetPlan() == 1 &&
-				(p.GetChange() == req.GetOwner() || slices.Contains(req.GetContributors(), p.GetChange())) &&
-				p.GetRevision() != "" && p.GetRevision() == released[p.GetChange()]
-		}
-		if !slices.ContainsFunc(req.GetEvidence(), proves) {
+		if seen[run] {
 			return false
 		}
-		owner = owner || slices.ContainsFunc(req.GetEvidence(), func(p *v1.DeliveryProof) bool {
-			return proves(p) && p.GetChange() == req.GetOwner() && p.GetPhase() == want
-		})
+		seen[run] = true
+		p := creditedRun(req, run, released, 1)
+		if p == nil || (!grouped && p.GetChange() == director.ChangeID && p.GetPhase() == "interaction") {
+			return false
+		}
+		owner = owner || (p.GetChange() == req.GetOwner() && p.GetPhase() == want)
 	}
 	return owner
+}
+
+// Several witnesses may share a run only if that run identifies one measurement.
+func creditedRun(req *v1.DeliveryRequirement, run string, released map[string]string, plan int64) *v1.DeliveryProof {
+	var match *v1.DeliveryProof
+	for _, p := range req.GetEvidence() {
+		if !p.GetApplicable() || p.GetRun() != run {
+			continue
+		}
+		if run == "" || p.GetRequirement() != req.GetId() || p.GetVerdict() != "holds" ||
+			p.GetVersion() != 1 || p.GetPlan() != plan || p.GetRevision() == "" || p.GetRevision() != released[p.GetChange()] ||
+			(p.GetChange() != req.GetOwner() && !slices.Contains(req.GetContributors(), p.GetChange())) {
+			return nil
+		}
+		if match != nil && (match.GetChange() != p.GetChange() || match.GetPhase() != p.GetPhase() ||
+			match.GetSpecification() != p.GetSpecification()) {
+			return nil
+		}
+		match = p
+	}
+	return match
 }

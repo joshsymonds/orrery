@@ -34,8 +34,29 @@ func ProposeTerminal(
 	commit string,
 	observe bool,
 ) error {
+	return proposeTerminal(ctx, call, repo, host, when, commit, observe, false)
+}
+
+// CommissionTerminal leaves file discovery to the Engineer. Only the permission
+// to extend the protected test is part of the agreement.
+func CommissionTerminal(ctx context.Context, call Call, repo, host string, when time.Time, commit string) error {
+	return proposeTerminal(ctx, call, repo, host, when, commit, false, true)
+}
+
+func proposeTerminal(
+	ctx context.Context,
+	call Call,
+	repo, host string,
+	when time.Time,
+	commit string,
+	observe, discover bool,
+) error {
 	return propose(ctx, call, repo, host, when, func(id, repo string) *enginev1.EpicContract {
-		c := specification(id, repo)
+		c := commissionedGreeting(id, repo)
+		if discover && c.Assignment != nil {
+			c.Assignment.Files = nil
+			c.Assignment.WriterReason = "Investigate the CLI and demonstrate the agreed output."
+		}
 		c.Requirements[0].Item.Artifacts = []string{"terminal.txt"}
 		if id == ContractID {
 			c.Blueprints = []*enginev1.DesignBlueprint{Terminal(commit)}

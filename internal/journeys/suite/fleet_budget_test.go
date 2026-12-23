@@ -2,6 +2,7 @@ package suite
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/journeys"
@@ -99,4 +100,43 @@ func requireWardenWork(sc *journeys.Scenario) {
 		}
 		return append(verdict(events), journeys.Check{Name: "warden-work", Pass: got == want})
 	}
+}
+
+// Failure logs may expose wake categories, never the board, command or prompt.
+func TestWardenDiagnostic(t *testing.T) {
+	t.Parallel()
+	const prompt = "private board\nWoken at 2026-12-22T12:10:01Z by no room, member admission.\n- private command"
+	for input, want := range map[string]string{
+		prompt: "no room, member admission", "private board": "", "Woken at 2026-12-22T12:10:01Z by unknown secret.": "",
+	} {
+		if got := wardenDiagnostic(input); got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+}
+
+// Only report known controller wake labels. Never use prompt text to decide
+// a verdict or to grant admission, even when a wake was unexpected.
+func wardenDiagnostic(prompt string) string {
+	for line := range strings.Lines(prompt) {
+		if !strings.HasPrefix(line, "Woken at ") {
+			continue
+		}
+		_, names, found := strings.Cut(strings.TrimSpace(line), " by ")
+		if !found {
+			continue
+		}
+		names = strings.TrimSuffix(names, ".")
+		for _, name := range strings.Split(names, ", ") {
+			switch name {
+			case "nothing runs", "behind forecast", "room unused", "unsized with no reading",
+				"check", "exceptional run", "host unread", "owner guidance", "no room", "idle",
+				"launch ended", "machine lost", "requeued stuck", "member admission":
+			default:
+				return ""
+			}
+		}
+		return names
+	}
+	return ""
 }

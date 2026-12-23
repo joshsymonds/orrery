@@ -28,10 +28,23 @@ type ReleaseClaim struct {
 // ReleaseVerdict is the host-bound answer for one ReleaseClaim. Decision is the applicability decision. Verdicts is
 // set only when the observation applies. Err refuses this claim alone and grants it nothing.
 type ReleaseVerdict struct {
-	Decision *proof.Record
-	Verdicts *v1.ProofRecord_Verdicts
-	Err      error
+	Correction *CandidateCorrectionError
+	Decision   *proof.Record
+	Verdicts   *v1.ProofRecord_Verdicts
+	Err        error
 }
+
+// CandidateCorrectionError carries a blocking reviewer's decision to return the
+// integrated candidate. It is actionable only after rechecking live authority.
+type CandidateCorrectionError struct {
+	Change, Candidate, Step, Findings string
+}
+
+func (c *CandidateCorrectionError) Error() string {
+	return fmt.Sprintf("review %s returned candidate %s for correction: %s", c.Step, c.Candidate, c.Findings)
+}
+
+func (c *CandidateCorrectionError) Unwrap() error { return proof.ErrInvalid }
 
 // ReleaseJudge reviews the integrated release candidate and judges every claim it is given in one read-only
 // verifier step. The production controller installs one on the ProofCoordinator. When installed it is the only
@@ -62,24 +75,66 @@ type ReleaseEpicReview struct {
 	Verdict  string `json:"verdict"`
 }
 
-// ReleaseBrief is the compact, host-read context of one release review: the agreement revisions, the agreed
-// Requirements, the candidate and the bases it is compared against, the destination and its effects, the authority,
-// the retained before and after evidence, and each check the selection skipped before any diff existed. The reviewer
-// reads anything else, including the paths the diff changes, through its tools. A brief with no skips omits them, and
-// its prompt carries no skip instruction.
+// ReleaseFinding is one result an earlier release review left unresolved: a blocking challenge under its duty, or what
+// kept a claim from a clean success. Index is its place among the findings of one brief, set when a review is asked.
+type ReleaseFinding struct {
+	Index     int    `json:"index,omitempty"`
+	Duty      string `json:"duty,omitempty"`
+	Challenge string `json:"challenge,omitempty"`
+	Finding   string `json:"finding"`
+}
+
+// ReleasePriorReview attributes unresolved findings to the earlier review step and the candidate it judged.
+type ReleasePriorReview struct {
+	Step     string           `json:"step"`
+	Revision string           `json:"revision"`
+	Findings []ReleaseFinding `json:"findings"`
+	// Pending marks the Change's newest release review while no return of its candidate is recorded, so its request for
+	// the Engineer can still be acted on (see returnedReview).
+	Pending bool `json:"-"`
+}
+
+// PriorReleaseReview reads what the completed release review step left unresolved, and reports whether it left anything.
+// Checks holds the captures its comparisons name. A pair said to hold stays unresolved when its captures are absent.
+func PriorReleaseReview(step store.StepRow, checks ...store.NodeCheck) (ReleasePriorReview, bool) {
+	prior := ReleasePriorReview{Step: step.ID, Revision: step.Revision}
+	var answer releaseAnswer
+	if err := json.Unmarshal([]byte(step.Result), &answer); err != nil {
+		prior.Findings = []ReleaseFinding{{Finding: "The stored review cannot be read: " + err.Error()}}
+		return prior, true
+	}
+	for _, ch := range answer.Challenges {
+		if ch.Blocking {
+			prior.Findings = append(prior.Findings,
+				ReleaseFinding{Duty: ch.Duty, Challenge: ch.Challenge, Finding: ch.Finding})
+		}
+	}
+	for _, claim := range answer.Claims {
+		// A blocking challenge already states why the claims it names stay open.
+		if text := claim.unresolved(); text != "" && !answer.blocks(claim.Index) {
+			prior.Findings = append(prior.Findings, ReleaseFinding{Finding: text})
+		}
+	}
+	prior.Findings = append(prior.Findings, answer.priorComparisons(step, checks)...)
+	// A return solely on an earlier finding has no new challenge to
+	// repeat, but its step still identifies a decision awaiting recovery.
+	return prior, len(prior.Findings) > 0 || answer.ReturnToEngineer && len(answer.PriorFindings) > 0
+}
+
+// ReleaseBrief is the compact, host-read context of one release review, encoded in reading order. The agreement, the
+// candidate with its destination and the duties come first, so the reviewer can derive its challenges from them. What
+// earlier reviews found, the Change's own approach and skips, and the retained evidence follow. The reviewer reads
+// anything else through its tools. An absent optional part is omitted, along with its instruction.
 type ReleaseBrief struct {
-	EpicReviews   []ReleaseEpicReview  `json:"epicReviews,omitempty"`
-	GateOutput    string               `json:"gateOutput,omitempty"`
-	Duties        []ReleaseDuty        `json:"duties"`
-	Intent        string               `json:"intent"`
-	Approach      string               `json:"approach"`
-	Exclusions    []string             `json:"exclusions"`
+	Commissioned  bool                 `json:"commissioned,omitempty"`
 	Design        string               `json:"design"`
 	Contract      string               `json:"contract"`
 	Original      string               `json:"original"`
 	Effective     string               `json:"effective"`
 	Authorized    string               `json:"authorized"`
 	Requirements  []ReleaseRequirement `json:"requirements"`
+	Intent        string               `json:"intent"`
+	Exclusions    []string             `json:"exclusions"`
 	Change        string               `json:"change"`
 	Repository    string               `json:"repository"`
 	Candidate     string               `json:"candidate"`
@@ -91,12 +146,19 @@ type ReleaseBrief struct {
 	Steps         []ReleaseStep        `json:"steps"`
 	Authority     string               `json:"authority"`
 	Director      string               `json:"director"`
-	BeforeAfter   string               `json:"beforeAfter"`
+	Duties        []ReleaseDuty        `json:"duties"`
+	PriorReviews  []ReleasePriorReview `json:"priorReviews,omitempty"`
+	EpicReviews   []ReleaseEpicReview  `json:"epicReviews,omitempty"`
+	Approach      string               `json:"approach"`
 	Skips         []kinds.PlannedSkip  `json:"skips,omitempty"`
+	GateOutput    string               `json:"gateOutput,omitempty"`
+	BeforeAfter   string               `json:"beforeAfter"`
+	Comparisons   []ReleaseComparison  `json:"comparisons,omitempty"`
 }
 
 // releaseReviewMarker opens the instruction of every integrated release review prompt.
 const releaseReviewMarker = "Integrated release review."
+const executionField = "execution"
 
 // releaseSources returns the challenge sources an integrated release review must cover.
 func releaseSources() []string { return []string{"agreement", "risk", "destination", "before-after"} }
@@ -107,18 +169,20 @@ const releasePriority = `Owner (2026-12-17): "We should only test deltas that we
 	`Retain required independence and an explicit verdict for each obligation."`
 
 const releaseInstruction = releaseReviewMarker + " You are the fresh independent reviewer of this release " +
-	"candidate and the verifier of every release claim below, in one read-only session. " +
-	"Before reading the writer's explanation, derive challenges from the accepted agreement in Release. " +
+	"candidate and the verifier of every release claim below, in one read-only investigation of conformance, " +
+	"security, performance, and reliability and engineering quality. " +
+	"Start from the accepted agreement in Release and derive the challenges that would expose a broken promise. " +
+	"Only then read approach and beforeAfter, which include the authors' accounts, and test those accounts. " +
 	"Inspect the actual diff this publication makes at its destination, from origin to candidate, and the whole " +
 	"Change from agreementBase to candidate, with git in this workspace. Check the release steps, their targets and " +
-	"undo, and the retained beforeAfter evidence. Read the cited records, including each named test's outputs, with " +
-	"proof_get at the pinned snapshot, and gather any further evidence you need with your read-only tools. " +
-	"Release duties are every reviewer responsibility this one review carries; check each duty's must, mustNot and " +
-	"prompt. Return challenges from every source: agreement, risk (missing, unsafe, brittle or operationally " +
-	"expensive behavior), destination and before-after, each with your finding and the one duty it answers, and " +
-	"answer every duty with at least one challenge. Mark a challenge blocking only when it must " +
-	"stop this release, and list in its claims every claim index it affects. Each claim a blocking challenge names " +
-	"must carry that finding in reviewUncertainties or a non-SUCCEEDED assertion. Give non-blocking caveats in " +
+	"undo. Read the cited records, including each named test's outputs, with proof_get at the pinned snapshot, and " +
+	"gather any further evidence you need with your read-only tools. " +
+	"Release duties are every responsibility this review carries, including required specialists. Check each " +
+	"duty's must, mustNot and prompt, and answer it with at least one challenge. Return challenges from every " +
+	"source: agreement, risk (missing, unsafe, brittle or operationally expensive behavior), destination and " +
+	"before-after. In each finding cite the code, record or output that shows it. Mark a challenge blocking only " +
+	"when it must stop this release, and list in its claims every claim index it affects. Each claim a blocking " +
+	"challenge names must carry that finding in reviewUncertainties or a non-SUCCEEDED assertion. Give non-blocking caveats in " +
 	"findings. Explain your overall release decision in reason. Return exactly one entry per claim index. For each claim: "
 
 // releaseSkipInstruction is given only to a review whose brief has skips.
@@ -140,51 +204,90 @@ func (m ProofModel) ReviewRelease(
 	if err := m.bindRelease(brief, claims); err != nil {
 		return nil, err
 	}
-	stepID, err := newSessionID()
-	if err != nil {
-		return nil, fmt.Errorf("allocate release review: %w", err)
+	names := m.releaseNames(ctx, brief, claims)
+	if returned, err := m.returnedReview(ctx, names, brief, claims); err != nil || returned != nil {
+		return returned, err
 	}
-	access := m.Access
-	access.PromptSession = stepID
-	change := claims[0].Judgment.Request.GetScope().GetChange()
-	role, err := proof.BuildContext(ctx, m.Reader, access, "release reviewer",
-		&v1.ProofsGetRequest{Version: proof.Version, Root: &v1.ProofsGetRequest_Change{Change: change}})
+	prior := indexFindings(&brief)
+	schema, err := releaseSchema(brief.Duties, len(brief.Comparisons) > 0, len(prior) > 0, brief.Commissioned)
 	if err != nil {
-		return nil, fmt.Errorf("release review context: %w", err)
-	}
-	start := m.Start
-	// The Director authorizes this request in bindRelease. Only the engine awaits its result.
-	start.Caller = store.EpicCaller{}
-	start.ReadOnly = true
-	start.Unjudged = true
-	start.ID = stepID
-	if start.Prompt, err = releasePrompt(role, brief, claims); err != nil {
 		return nil, err
 	}
-	if start.Schema, err = releaseSchema(brief.Duties); err != nil {
-		return nil, err
-	}
-	id, err := m.Steps.Start(ctx, start)
+	id, err := m.startRelease(ctx, names, brief, claims, schema)
 	if err != nil {
-		return nil, fmt.Errorf("start release review: %w", err)
+		return nil, err
 	}
 	result, err := m.awaitResult(ctx, id)
 	if err != nil {
 		return nil, err
 	}
+	return releaseVerdicts(id, result, brief, prior, claims)
+}
+
+// releaseVerdicts binds the result of review step id to the brief and claims it was asked about.
+func releaseVerdicts(
+	id, result string, brief ReleaseBrief, prior []priorFinding, claims []ReleaseClaim,
+) ([]ReleaseVerdict, error) {
 	var answer releaseAnswer
-	if err = json.Unmarshal([]byte(result), &answer); err != nil {
+	if err := json.Unmarshal([]byte(result), &answer); err != nil {
 		return nil, fmt.Errorf("release review step %s returned no review: %w: %w", id, err, proof.ErrInvalid)
 	}
 	if defect := answer.incomplete(len(claims), brief.Duties); defect != "" {
 		return nil, fmt.Errorf("release review step %s is incomplete: %s: %w", id, defect, proof.ErrInvalid)
 	}
-	summary := answer.summary(id, brief.EpicReviews)
+	defects := slices.Concat(rowDefects(comparisonRow, len(brief.Comparisons), answer.Comparisons),
+		rowDefects(priorFindingRow, len(prior), answer.PriorFindings))
+	if len(defects) > 0 {
+		return nil, fmt.Errorf("release review step %s is incomplete: %s: %w", id, strings.Join(defects, "; "),
+			proof.ErrInvalid)
+	}
+	report, findings := answer.comparisonResults(brief.Comparisons)
+	disposed, open := answer.priorResults(prior)
+	doubts := open
+	summary := answer.summary(id, brief.EpicReviews) + report + disposed
+	for _, finding := range findings {
+		doubts = append(doubts, finding.Challenge+" "+finding.Finding)
+	}
 	out := make([]ReleaseVerdict, len(claims))
 	for i, c := range claims {
-		out[i] = answer.verdict(id, summary, i+1, c)
+		out[i] = answer.verdict(id, summary, doubts, i+1, c)
+	}
+	if correctionErr := answer.routeCorrection(brief, id, out, open); correctionErr != nil {
+		return nil, correctionErr
 	}
 	return out, nil
+}
+
+func (a releaseAnswer) routeCorrection(brief ReleaseBrief, id string, out []ReleaseVerdict, open []string) error {
+	if !a.ReturnToEngineer {
+		return nil
+	}
+	findings := slices.Clone(open)
+	for _, ch := range a.Challenges {
+		if ch.Blocking {
+			findings = append(findings, fmt.Sprintf("%s: %s — %s", ch.Duty, ch.Challenge, ch.Finding))
+		}
+	}
+	if !brief.Commissioned || len(findings) == 0 {
+		return fmt.Errorf(
+			"release review step %s needs an Engineer and a blocking finding to request correction: %w",
+			id,
+			proof.ErrInvalid,
+		)
+	}
+	request := &CandidateCorrectionError{
+		Change: brief.Change, Candidate: brief.Candidate, Step: id, Findings: strings.Join(findings, "\n"),
+	}
+	for i := range out {
+		if out[i].Err != nil {
+			return out[i].Err
+		}
+		// An unresolved prior finding blocks the whole candidate.
+		if len(open) > 0 || a.blocks(i+1) {
+			out[i].Correction = request
+		}
+	}
+	return nil
 }
 
 // bindRelease requires every claim to be a bound joint request of this session's actor on one shared candidate, one
@@ -211,7 +314,10 @@ func (m ProofModel) bindRelease(brief ReleaseBrief, claims []ReleaseClaim) error
 	if brief.Change != scope.GetChange() || brief.Candidate != scope.GetCandidate() {
 		return proof.ErrInvalid
 	}
-	return brief.validateDuties()
+	if err := brief.validateDuties(); err != nil {
+		return err
+	}
+	return brief.validateComparisons()
 }
 
 func (brief ReleaseBrief) validateDuties() error {
@@ -239,31 +345,23 @@ func (brief ReleaseBrief) validateDuties() error {
 	return nil
 }
 
-func releasePrompt(role *proof.RoleContext, brief ReleaseBrief, claims []ReleaseClaim) (string, error) {
+// releasePrompt gives review step id its instructions, brief and claims, with proof reads pinned to that step.
+func (m ProofModel) releasePrompt(
+	ctx context.Context, id string, brief ReleaseBrief, claims []ReleaseClaim,
+) (string, error) {
+	access := m.Access
+	access.PromptSession = id
+	role, err := proof.BuildContext(ctx, m.Reader, access, "release reviewer",
+		&v1.ProofsGetRequest{Version: proof.Version, Root: &v1.ProofsGetRequest_Change{Change: brief.Change}})
+	if err != nil {
+		return "", fmt.Errorf("release review context: %w", err)
+	}
 	data, err := json.Marshal(brief)
 	if err != nil {
 		return "", fmt.Errorf("release brief: %w", err)
 	}
 	var b strings.Builder
-	fmt.Fprintf(
-		&b,
-		"%s\n%s\n%s%s\n",
-		proofPriority+judgeAuthority,
-		releasePriority,
-		releaseInstruction,
-		assessInstruction,
-	)
-	if len(brief.EpicReviews) > 0 {
-		b.WriteString(
-			"Each epicReviews entry names a specialist duty and the step that passed it on this candidate. Challenge any gap you find.\n",
-		)
-	}
-	if brief.GateOutput != "" {
-		b.WriteString("Use gateOutput to judge duties that depend on the results of candidate and base checks.\n")
-	}
-	if len(brief.Skips) > 0 {
-		b.WriteString(releaseSkipInstruction + "\n")
-	}
+	b.WriteString(releaseInstructions(brief))
 	fmt.Fprintf(
 		&b,
 		"%s An omitted source scope matches the receiver scope.\n%s\n",
@@ -276,8 +374,45 @@ func releasePrompt(role *proof.RoleContext, brief ReleaseBrief, claims []Release
 		fmt.Fprintf(&b, "Claim %d expectation %q\nRequest %s\nCitations %q\n", i+1, c.Expectation.Id,
 			judgeRequest(c.Judgment.Request), citationIDs(c.Judgment))
 	}
-	b.WriteString("Evidence null")
+	b.WriteString(releaseEnding)
 	return b.String(), nil
+}
+
+// releaseInstructions is what the prompt asks before it gives any evidence.
+func releaseInstructions(brief ReleaseBrief) string {
+	var b strings.Builder
+	fmt.Fprintf(
+		&b,
+		"%s\n%s\n%s%s\n",
+		proofPriority+judgeAuthority,
+		releasePriority,
+		releaseInstruction,
+		assessInstruction,
+	)
+	if brief.Commissioned {
+		b.WriteString("Owner decision 0015 (2026-12-22): one responsible Engineer owns corrections. " +
+			"For a concrete defect in this candidate set returnToEngineer to true and name the blocking challenge, " +
+			"evidence and affected claims. For a defect that persists, use the unresolved priorFindings entry alone. " +
+			"Send unresolved authority or missing review evidence through the ordinary refusal.\n")
+	}
+	if len(brief.PriorReviews) > 0 {
+		b.WriteString(releasePriorInstruction + "\n")
+	}
+	if len(brief.EpicReviews) > 0 {
+		b.WriteString(
+			"Each epicReviews entry names a specialist duty and the step that passed it on this candidate. Challenge any gap you find.\n",
+		)
+	}
+	if brief.GateOutput != "" {
+		b.WriteString("Use gateOutput to judge duties that depend on the results of candidate and base checks.\n")
+	}
+	if len(brief.Skips) > 0 {
+		b.WriteString(releaseSkipInstruction + "\n")
+	}
+	if len(brief.Comparisons) > 0 {
+		b.WriteString(releaseComparisonInstruction + "\n")
+	}
+	return b.String()
 }
 
 func assessmentRowsSchema() map[string]any {
@@ -290,8 +425,8 @@ func assessmentRowsSchema() map[string]any {
 		actionField:       map[string]any{nodeType: schemaString, enumKey: []string{missingOutcome, successOutcome}},
 		basisField:        text,
 		reasonKey:         text,
-		"execution":       outcome,
-		"assertion":       outcome,
+		executionField:    outcome,
+		assertionField:    outcome,
 		"executionReason": text,
 		"assertionReason": text,
 		reviewDoubtsField: doubts,
@@ -311,7 +446,7 @@ func schemaObjectFields(properties map[string]any) map[string]any {
 	}
 }
 
-func releaseSchema(duties []ReleaseDuty) (string, error) {
+func releaseSchema(duties []ReleaseDuty, compared, corrected, commissioned bool) (string, error) {
 	const itemsKey = "items"
 	text := map[string]string{nodeType: schemaString}
 	names := make([]string, 0, len(duties))
@@ -326,13 +461,26 @@ func releaseSchema(duties []ReleaseDuty) (string, error) {
 		"blocking":  map[string]string{nodeType: schemaBoolean},
 		claimsField: map[string]any{nodeType: schemaArray, itemsKey: map[string]string{nodeType: schemaInteger}},
 	})
-	root := schemaObjectFields(map[string]any{
+	fields := map[string]any{
 		statusField:  map[string]any{nodeType: schemaString, enumKey: []string{verdictDone}},
 		reasonKey:    text,
 		"challenges": map[string]any{nodeType: schemaArray, itemsKey: challenge},
 		claimsField:  assessmentRowsSchema(),
-	})
-	data, err := json.Marshal(root)
+	}
+	if compared {
+		fields[comparisonsField] = comparisonRowsSchema()
+	}
+	if corrected {
+		fields[priorFindingsField] = rowsSchema(map[string]any{
+			"resolved": map[string]string{nodeType: schemaBoolean},
+		})
+	}
+	schema := schemaObjectFields(fields)
+	if commissioned {
+		// Omission leaves a refusal with the normal recovery process.
+		fields["returnToEngineer"] = map[string]string{nodeType: schemaBoolean}
+	}
+	data, err := json.Marshal(schema)
 	if err != nil {
 		return "", fmt.Errorf("release review schema: %w", err)
 	}
@@ -369,11 +517,29 @@ func (got releaseClaimAnswer) answer() proofAnswer {
 	}
 }
 
+// unresolved gives what kept this claim from a clean success, or "" for a clean one.
+func (got releaseClaimAnswer) unresolved() string {
+	var open []string
+	for _, part := range []struct{ name, outcome, reason string }{
+		{"applicability", got.Action, got.Reason},
+		{executionField, got.Execution, got.ExecutionReason},
+		{assertionField, got.Assertion, got.AssertionReason},
+	} {
+		if part.outcome != successOutcome {
+			open = append(open, fmt.Sprintf("%s %s: %s", part.name, part.outcome, part.reason))
+		}
+	}
+	return strings.Join(slices.Concat(open, got.ReviewUncertainties), "; ")
+}
+
 type releaseAnswer struct {
-	Status     string               `json:"status"`
-	Reason     string               `json:"reason"`
-	Challenges []releaseChallenge   `json:"challenges"`
-	Claims     []releaseClaimAnswer `json:"claims"`
+	ReturnToEngineer bool                      `json:"returnToEngineer"`
+	Status           string                    `json:"status"`
+	Reason           string                    `json:"reason"`
+	Challenges       []releaseChallenge        `json:"challenges"`
+	Claims           []releaseClaimAnswer      `json:"claims"`
+	Comparisons      []releaseComparisonAnswer `json:"comparisons"`
+	PriorFindings    []releasePriorAnswer      `json:"priorFindings"`
 }
 
 func blank(s string) bool { return strings.TrimSpace(s) == "" }
@@ -466,8 +632,10 @@ func (a releaseAnswer) summary(step string, reviews []ReleaseEpicReview) string 
 }
 
 // verdict binds the judgment of claim index i to its own request, as AssessProof binds a single joint answer. A
-// refusal names the reviewer step and the claim.
-func (a releaseAnswer) verdict(step, summary string, i int, c ReleaseClaim) ReleaseVerdict {
+// refusal names the reviewer step and the claim. Doubts are the review's open comparison and prior
+// findings. They rest on the candidate every claim shares, so each verdict carries them as uncertainties, whatever the
+// reviewer judged.
+func (a releaseAnswer) verdict(step, summary string, doubts []string, i int, c ReleaseClaim) ReleaseVerdict {
 	refuse := func(defect string) ReleaseVerdict {
 		return ReleaseVerdict{Err: fmt.Errorf("release review step %s claim %d: %s: %w", step, i, defect,
 			proof.ErrInvalid)}
@@ -498,7 +666,7 @@ func (a releaseAnswer) verdict(step, summary string, i int, c ReleaseClaim) Rele
 			ExpectationIds: []string{c.Expectation.Id},
 		},
 	}}
-	answer.Uncertainties = answer.ReviewUncertainties
+	answer.Uncertainties = slices.Concat(answer.ReviewUncertainties, doubts)
 	return ReleaseVerdict{Decision: decision, Verdicts: answer.pair(review, c.Expectation.GetExpectation().Member)}
 }
 
