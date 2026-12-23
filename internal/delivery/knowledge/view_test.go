@@ -402,7 +402,7 @@ func TestIndexBoundsObservationHistory(t *testing.T) {
 		d.Observations = append(d.Observations, o)
 	}
 	got := view(t, d, "", "index", "")
-	if len(got.Observations) > 20 {
+	if got.ObservationCount != int64(len(d.Observations)) || len(got.Observations) > 20 {
 		t.Fatalf("index repeated %d observations", len(got.Observations))
 	}
 	if len(view(t, d, "", "observations", "").Observations) != len(d.Observations) {

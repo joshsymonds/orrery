@@ -177,6 +177,9 @@ func TestDeliveryObligationAcceptedOnlyDesign(t *testing.T) {
 	e.commit(t, `sed -i 's/:-null/-/' list`)
 	e.act(t, "submit", "submit", fields{"id": "fixed", "changes": []string{"render"}})
 	e.finish(t, "ready", "For acceptance")
+	if before := p.returned(t, e.Session); before.Waits[0].Satisfied || len(before.Invocations) != 3 {
+		t.Fatal("Director woke before independent acceptance", before.Waits)
+	}
 	p.accept(t)
 	s := p.until(t, func(s *v1.Design) bool {
 		return len(s.Reviews) > 0 && s.Reviews[0].Conclusion != 0 && len(s.Candidates[0].Checks) > 0

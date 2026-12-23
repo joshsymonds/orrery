@@ -258,7 +258,7 @@ func TestDeliveryInteractionRetiredPublication(t *testing.T) {
 		},
 	)
 	d.finish(t, "done", "Ready to publish under same grant")
-	s = p.returned(t, d.Session)
+	p.returned(t, d.Session)
 	if code, body := p.request(
 		t,
 		"Control",
@@ -269,7 +269,7 @@ func TestDeliveryInteractionRetiredPublication(t *testing.T) {
 	wantExit(t, daemon.stop(t), 0)
 	daemon = p.startOrreryd(t, true)
 	s = p.inspect(t, 0).Design
-	if s.Releases[0].Execution == queued && s.Invocations[3].State == "retired" {
+	if s.Releases[0].Execution == queued || s.Invocations[3].State != "retired" {
 		t.Errorf(
 			"release still points to retired Shipper after restart; retained generation %d, execution %s, invocations=%d",
 			s.Candidates[0].RetainedGeneration,

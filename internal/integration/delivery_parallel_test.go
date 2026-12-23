@@ -266,6 +266,7 @@ func TestDeliveryJ2IndependentReleases(t *testing.T) {
 			d.finish(t, "done", "Other Change outstanding")
 		}
 	}
+	d.act(t, "missing-device", "wait", fields{"event":"other-device", "detail":"Need a second installation observation"})
 	d.run(
 		t,
 		fields{
@@ -283,6 +284,8 @@ func TestDeliveryJ2IndependentReleases(t *testing.T) {
 		},
 		false,
 	)
+	p.control(t, "confirm-second", "signal", fields{"event":"other-device","detail":"Confirmed second result"})
+	d.notice(t, "other-device")
 	d.act(
 		t,
 		"combined",
