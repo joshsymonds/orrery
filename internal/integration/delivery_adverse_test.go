@@ -645,3 +645,21 @@ func TestDeliveryJ11Unconfirmed(t *testing.T) {
 	}
 	wantExit(t, daemon.stop(t), 0)
 }
+
+func TestDeliveryJ6CheckIdentity(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	e := p.direct(t, "")
+	// This command passes on the exact commit which fails the mandatory check.
+	prior := e.example(t, "check-broken-0", []string{"./list", "3"}, 0, "[3]")
+	e.act(t, "submit", "submit", fields{"id": "broken", "changes": []string{"render"}})
+	e.finish(t, "ready", "Control passes")
+	p.next(t, "Reviewer", "candidate").finish(t, "accepted", "Control passes")
+	s := p.until(t, func(s *v1.Design) bool {
+		return len(s.Reviews) > 0 && s.Reviews[0].Conclusion != 0 && len(s.Candidates[0].Checks) == 1
+	})
+	if s.Candidates[0].Checks[0] == prior || len(s.Releases) != 0 {
+		t.Fatalf("unrelated green observation used for failing check %v", s.Candidates[0])
+	}
+	wantExit(t, daemon.stop(t), 0)
+}
