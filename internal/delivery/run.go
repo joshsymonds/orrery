@@ -213,6 +213,9 @@ func (s *state) reviewed(i *v1.Invocation) {
 	if !s.current(k) {
 		return
 	}
+	if s.routeCorrections(i, k) {
+		return
+	}
 	if i.Status == "accepted" {
 		s.offer(k)
 		return
@@ -482,4 +485,21 @@ func (s *state) inform(ch *v1.Change, source, cause string) {
 	if s.invocation(ch.Engineer).State == ended {
 		s.assign(ch, cause)
 	}
+}
+
+// routeCorrections honors each explicit routing decision, including when
+// the final verdict disagrees. Multiple Findings can belong to one Engineer.
+func (s *state) routeCorrections(i *v1.Invocation, k *v1.Candidate) bool {
+	routed := false
+	for _, f := range s.Findings {
+		if f.Actor != i.Id || f.CorrectionChange == "" || len(f.Dispositions) > 0 {
+			continue
+		}
+		ch := s.change(f.CorrectionChange)
+		ch.Revision = k.Revision
+		ch.Candidate = ""
+		s.inform(ch, f.Id, "correction")
+		routed = true
+	}
+	return routed
 }

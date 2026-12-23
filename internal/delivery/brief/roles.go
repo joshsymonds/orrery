@@ -100,7 +100,7 @@ func actions(role string) []string {
 	case Director:
 		return []string{
 			`{"commission":{"id":"new-id","objective":"outcome","blueprints":["id"],"owned":["path"]}} starts a ` +
-				`Change. Add "revision" for existing work or "integrates" for other Change IDs to assemble.`,
+				`Change. Add "revision" for existing work or "integrates" for other Change IDs to assemble. Set "target":"Accepted" to stop at acceptance, even under a publication grant.`,
 			`{"capture":{"release":"id","destination":"authorized destination","argv":["authorized destination","arg"],"blueprints":["id"]}} ` +
 				`exercises what was published, records the result and returns its id.`,
 			correct,

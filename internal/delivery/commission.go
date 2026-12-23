@@ -19,6 +19,7 @@ import (
 )
 
 const (
+	targetAccepted = "Accepted"
 	designKind     = v1.SubjectKind_SUBJECT_KIND_DESIGN
 	changeKind     = v1.SubjectKind_SUBJECT_KIND_CHANGE
 	assignmentKind = v1.SubjectKind_SUBJECT_KIND_ASSIGNMENT
@@ -102,6 +103,9 @@ func (s *state) enqueue(role, cause, base string, sub *v1.Subject) *v1.Invocatio
 }
 
 func (s *state) assign(ch *v1.Change, cause string) {
+	if prior := s.invocation(ch.Engineer); prior != nil && prior.State == queued {
+		prior.State = retired
+	}
 	base := cmp.Or(ch.Revision, ch.Commission.Revision, s.agreement().Base)
 	i := s.enqueue(engineer, cause, base, subject(changeKind, ch.Commission.Id))
 	for _, n := range s.Notices {
@@ -120,6 +124,11 @@ func (s *state) assign(ch *v1.Change, cause string) {
 }
 
 func (s *state) commission(ctx context.Context, m *v1.Commission) error {
+	switch m.Target {
+	case "", targetAccepted, "Released", "Delivered":
+	default:
+		return invalid("select Accepted, Released or Delivered as the target")
+	}
 	if !validID(m.Id) || m.Objective == "" || len(m.Blueprints) == 0 || !paths(m.Owned, nil) {
 		return invalid("name a Change, objective, Blueprints and local owned paths")
 	}
@@ -276,7 +285,7 @@ func (c *Controller) Agree(
 func (s *state) retireQueued() {
 	for _, i := range s.Invocations {
 		if i.State == queued {
-			i.State = "retired"
+			i.State = retired
 		}
 	}
 }

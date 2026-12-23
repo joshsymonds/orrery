@@ -20,11 +20,17 @@ func (s *state) authorized(i *v1.Invocation) bool {
 	if i == nil || i.Generation != s.Generation || s.Execution != active || s.Delivered != nil {
 		return false
 	}
+	return s.responsible(i)
+}
+
+func (s *state) responsible(i *v1.Invocation) bool {
 	switch i.Role {
 	case engineer:
 		return s.change(i.Subject.Id).Engineer == i.Id
 	case reviewer, shipper:
-		return s.current(s.candidate(i.Subject.Id))
+		return s.current(s.candidate(i.Subject.Id)) && s.latest(i)
+	case implementer:
+		return s.assignment(i.Subject.Id).Execution == i.Id
 	default:
 		return true
 	}
@@ -195,6 +201,9 @@ func (s *state) match(w *v1.Dependency) {
 }
 
 func (s *state) resume(i *v1.Invocation, cause string) {
+	if !s.latest(i) || !s.responsible(i) {
+		return
+	}
 	if i.Role == engineer {
 		ch := s.change(i.Subject.Id)
 		if ch.Engineer == i.Id {

@@ -25,6 +25,7 @@ import (
 )
 
 const (
+	retired     = "retired"
 	running     = "running"
 	blocked     = "blocked"
 	queued      = "queued"
@@ -101,6 +102,11 @@ func (c *Controller) load(ctx context.Context, id string) (*state, error) {
 }
 
 func (c *Controller) save(ctx context.Context, s *state) error {
+	for _, i := range s.Invocations {
+		if i.State == queued && (s.closed() || i.Generation != s.Generation || !s.responsible(i)) {
+			i.State = retired
+		}
+	}
 	data, err := proto.Marshal(s.record)
 	if err != nil {
 		return fmt.Errorf("encode Design: %w", err)

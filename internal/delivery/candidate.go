@@ -99,7 +99,6 @@ func (s *state) correct(i *v1.Invocation, m *v1.Correction) error {
 		if ch.Candidate != i.Subject.Id || f.Actor != i.Id {
 			return denied("route a Finding on the reviewed Candidate")
 		}
-		i.Recipient = ch.Engineer
 		return nil
 	}
 	ch.Revision = cmp.Or(s.candidate(ch.Candidate).GetRevision(), ch.Revision)
@@ -119,17 +118,16 @@ func (s *state) accepted(k *v1.Candidate) bool {
 			return false
 		}
 	}
-	for _, r := range s.Reviews {
-		if r.Candidate == k.Submission.Id && r.Generation == s.Generation &&
-			r.Conclusion == v1.Conclusion_CONCLUSION_ACCEPTED {
-			return true
+	for _, r := range slices.Backward(s.Reviews) {
+		if r.Candidate == k.Submission.Id && r.Generation == s.Generation {
+			return r.Conclusion == v1.Conclusion_CONCLUSION_ACCEPTED
 		}
 	}
 	return false
 }
 
 func (s *state) offer(k *v1.Candidate) {
-	if !s.accepted(k) || s.release(k.Submission.Id) != nil || len(s.agreement().Destinations) == 0 {
+	if !s.publishable(k) || s.release(k.Submission.Id) != nil || len(s.agreement().Destinations) == 0 {
 		return
 	}
 	i := s.enqueue(shipper, "accepted", k.Revision, subject(releaseKind, k.Submission.Id))
@@ -149,7 +147,7 @@ func (c *Controller) publish(
 	r := s.release(i.Subject.Id)
 	k := s.candidate(i.Subject.Id)
 	dest := m.GetPublish()
-	if r == nil || r.Execution != i.Id || !s.accepted(k) || !slices.Contains(r.Destinations, dest) {
+	if r == nil || r.Execution != i.Id || !s.publishable(k) || !slices.Contains(r.Destinations, dest) {
 		return denied("publish only the current accepted Candidate to an authorized destination")
 	}
 	a := s.agreement()
@@ -241,6 +239,9 @@ func (s *state) accountedFor(m *v1.Fulfillment) error {
 		}
 	}
 	for _, ch := range s.Changes {
+		if ch.Commission.Target == targetAccepted && s.accepted(s.candidate(ch.Candidate)) {
+			continue
+		}
 		if !slices.Contains(m.Releases, ch.Candidate) || !s.current(s.candidate(ch.Candidate)) {
 			return stale("account for Change " + ch.Commission.Id)
 		}
@@ -315,4 +316,16 @@ func passedCheck(k *v1.Candidate, id string, o *v1.Observation) bool {
 		o.ExitCode != nil &&
 		*o.ExitCode == 0 &&
 		o.Revision == k.Revision
+}
+
+func (s *state) publishable(k *v1.Candidate) bool {
+	if !s.accepted(k) {
+		return false
+	}
+	for _, id := range k.Submission.Changes {
+		if s.change(id).Commission.Target == targetAccepted {
+			return false
+		}
+	}
+	return true
 }

@@ -122,6 +122,7 @@ func (p *page) engineer(v view) {
 	id := v.i.GetSubject().GetId()
 	c := v.change(id)
 	p.line("Integrate Changes", strings.Join(c.GetCommission().GetIntegrates(), ", "))
+	p.line("Target", c.GetCommission().GetTarget())
 	p.line("Objective", clip(c.GetCommission().GetObjective(), maxPrimary))
 	p.line("Constraints", clip(v.agreement.GetConstraints(), maxExtract))
 	p.blueprints(v.expected([]string{id}))
@@ -306,10 +307,10 @@ func (p *page) finish(v view) {
 		"\n## Tools\nRead by part (index, agreement, work, observations, findings, history, diff, releases) and optional id:\n" +
 			`delivery_inspect {"designId":` + id + `,"part":"index"}` + "\n" +
 			"Record one action per call, with a new operationId. Repeat an operationId only to retry the same call:\n" +
-			`delivery_act {"designId":` + id + `,"operationId":"new-unique-id","generation":"` +
+			`delivery_act {"designId":` + id + `,"operationId":"new-unique-id","generation":` +
 			fmt.Sprint(
 				v.i.GetGeneration(),
-			) + `","note":"context"}` + "\nActions, each in place of note above:\n",
+			) + `,"note":"context"}` + "\nActions, each in place of note above:\n",
 	)
 	for _, action := range actions(v.i.GetRole()) {
 		p.out.WriteString("- " + action + "\n")
