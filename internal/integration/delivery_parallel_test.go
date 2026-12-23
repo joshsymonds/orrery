@@ -87,7 +87,7 @@ func TestDeliveryJ2(t *testing.T) {
 	a.notice(t, "right")
 	left.commit(t, "echo receipt >left")
 	left.finish(t, "done", "Left marker ready")
-	s := p.until(t, func(s *v1.Design) bool {
+	p.until(t, func(s *v1.Design) bool {
 		return len(s.Assignments) == 2 && s.Assignments[0].Revision != "" && s.Assignments[1].Revision != ""
 	})
 	a.notice(t, "left")
@@ -157,7 +157,7 @@ func TestDeliveryJ2(t *testing.T) {
 	if strings.TrimSpace(live.Observation.Evidence.Text) != "receipt" {
 		t.Fatal(live)
 	}
-	s = p.fulfill(t, director)
+	s := p.fulfill(t, director)
 	if len(s.Changes) != 2 || len(s.Assignments) != 2 || len(s.Candidates) != 2 || len(s.Reviews) != 2 ||
 		len(s.Findings) != 1 ||
 		len(s.Findings[0].Dispositions) != 1 ||
@@ -190,7 +190,7 @@ func TestDeliveryJ2IndependentReleases(t *testing.T) {
 	}
 	d.finish(t, "done", "Separate releases")
 	one, two := p.pair(t, "Engineer", "commission", "Build one")
-	var evidence []string
+	evidence := make([]string, 0, 2)
 	for _, step := range []struct {
 		e        *deliveryPeer
 		id, dest string

@@ -149,7 +149,17 @@ func TestDeliveryJ7(t *testing.T) {
 	}
 	reviewer.finish(t, "accepted", "First revision only")
 	p.next(t, "Director", "amend")
-	s := p.inspect(t, 0).Design
+	s := p.until(t, func(s *v1.Design) bool {
+		for _, i := range s.Invocations {
+			if i.Id == reviewer.Session {
+				return i.State == "ended"
+			}
+		}
+		return false
+	})
+	if s.Reviews[0].Conclusion != v1.Conclusion_CONCLUSION_ACCEPTED {
+		t.Error("lost historical verdict")
+	}
 	if s.Generation != 2 || len(s.Agreements) != 2 || len(s.Releases) != 0 || s.Candidates[0].Generation != 1 {
 		t.Fatal(s)
 	}
@@ -444,6 +454,80 @@ func TestDeliveryJ10Authority(t *testing.T) {
 	if len(s.Invocations) != 2 || len(s.Changes) != 1 || len(s.Assignments) != 0 ||
 		s.Execution != v1.ExecutionIntent_EXECUTION_INTENT_WITHDRAWN {
 		t.Fatal(s)
+	}
+	wantExit(t, daemon.stop(t), 0)
+}
+
+func TestDeliveryJ7NewBase(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	first := p.repair(t)
+	p.accept(t)
+	old := p.next(t, "Shipper", "accepted")
+	stepReadoptWrite(t, filepath.Join(p.repo, "version"), "2")
+	p.git(t, "add", "version")
+	p.git(t, "commit", "-qm", "New base")
+	p.base = p.git(t, "rev-parse", "HEAD")
+	a := p.agreement()
+	a["operationId"] = "rebase"
+	a["expectedGeneration"] = 1
+	if code, body := p.request(t, "Agree", a); code != 200 {
+		t.Fatal(body)
+	}
+	old.run(
+		t,
+		fields{
+			"tool":  "delivery_act",
+			"input": fields{"generation": 1, "operationId": "stale", "designId": "list", "publish": p.target},
+		},
+		false,
+	)
+	old.finish(t, "blocked", "Superseded")
+	d := p.next(t, "Director", "amend")
+	d.generation = 2
+	d.act(
+		t,
+		"reassess",
+		"commission",
+		fields{
+			"id":         "render",
+			"objective":  "Adapt render",
+			"blueprints": []string{"empty"},
+			"owned":      []string{"list", "example"},
+		},
+	)
+	d.finish(t, "done", "Reassess render")
+	e := p.next(t, "Engineer", "commission")
+	e.generation = 2
+	if head := e.run(t, fields{"argv": []string{"git", "rev-parse", "HEAD"}}, true); head != p.base {
+		t.Fatalf("Engineer started at %s instead of new base %s", head, p.base)
+	}
+	e.run(
+		t,
+		fields{
+			"argv": []string{
+				"git",
+				"-c",
+				"user.name=Example",
+				"-c",
+				"user.email=test@example.test",
+				"cherry-pick",
+				first,
+			},
+		},
+		true,
+	)
+	e.act(t, "updated", "submit", fields{"id": "second", "changes": []string{"render"}})
+	e.finish(t, "ready", "Reapplied")
+	r := p.next(t, "Reviewer", "candidate")
+	s := p.inspect(t, 0).Design
+	if len(s.Reviews) != 2 || s.Reviews[1].Execution != r.Session || s.Reviews[1].Generation != 2 ||
+		s.Reviews[1].Conclusion != 0 ||
+		s.Candidates[1].Previous != "fixed" {
+		t.Fatal(s)
+	}
+	if _, err := os.Stat(p.target); !os.IsNotExist(err) {
+		t.Fatal("published stale approval")
 	}
 	wantExit(t, daemon.stop(t), 0)
 }

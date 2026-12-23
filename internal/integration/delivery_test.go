@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -26,7 +27,7 @@ func (p *deliveryProject) git(t *testing.T, args ...string) string {
 	cmd := exec.CommandContext(t.Context(), "git", args...)
 	cmd.Dir = p.repo
 	cmd.Env = append(
-		p.env,
+		slices.Clone(p.env),
 		"GIT_CONFIG_NOSYSTEM=1",
 		"GIT_AUTHOR_NAME=Example",
 		"GIT_AUTHOR_EMAIL=author@example.test",

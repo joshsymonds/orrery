@@ -114,7 +114,7 @@ func (p *deliveryProject) ship(t *testing.T) *deliveryPeer {
 
 func (p *deliveryProject) fulfill(t *testing.T, d *deliveryPeer) *v1.Design {
 	t.Helper()
-	var ids []string
+	ids := make([]string, 0, 2)
 	for _, x := range []struct {
 		args     []string
 		want, id string
