@@ -13,6 +13,23 @@ func admissionMessage() ClientMessage {
 	}
 }
 
+func TestAdmissionRetryAfterIDMiss(t *testing.T) {
+	s := openSyncStore(t)
+	msg := admissionMessage()
+	// Commit the original request just after the retry's first read missed its ID.
+	s.read.report = func(Call) {
+		s.read.report = nil
+		stored, found, err := s.StoreClientMessage(t.Context(), msg)
+		if err != nil || found || !reflect.DeepEqual(stored, msg) {
+			t.Fatalf("original receipt = %+v, found %t, err %v", stored, found, err)
+		}
+	}
+	stored, found, err := s.StoreClientMessage(t.Context(), msg)
+	if err != nil || !found || !reflect.DeepEqual(stored, msg) {
+		t.Fatalf("retry receipt = %+v, found %t, err %v", stored, found, err)
+	}
+}
+
 func TestAdmissionConcurrentRetries(t *testing.T) {
 	s := openSyncStore(t)
 	msg := admissionMessage()

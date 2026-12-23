@@ -63,6 +63,16 @@ func (s *Store) StoreClientMessage(ctx context.Context, message ClientMessage) (
 		if checkErr != nil || found {
 			return checkErr
 		}
+		// Only a miss under the receipt lock proves a matching sequence belongs to a different ID.
+		_, seqErr := queries.GetClientMessageOfDeviceSeq(ctx, sqlcgen.GetClientMessageOfDeviceSeqParams{
+			Device: message.Device, DeviceSeq: message.DeviceSeq,
+		})
+		if seqErr == nil {
+			return ErrClientMessageTaken
+		}
+		if !errors.Is(seqErr, sql.ErrNoRows) {
+			return fmt.Errorf("read seq %d of %s: %w", message.DeviceSeq, message.Device, seqErr)
+		}
 		if insertErr := queries.InsertClientMessage(ctx, insertClientMessageParams(message)); insertErr != nil {
 			return fmt.Errorf("insert client message %s: %w", message.ID, insertErr)
 		}
@@ -80,10 +90,8 @@ func (s *Store) StoreClientMessage(ctx context.Context, message ClientMessage) (
 	return stored, found, nil
 }
 
-// checkClientMessage looks message up among the stored client messages with queries. It returns the stored row with
-// message's id, and true, when the id is stored under message's device. It returns ErrClientMessageTaken when the id is
-// stored under another device, or when the device already used message's device_seq under another id. It returns false,
-// with no error, when message is new.
+// checkClientMessage returns a replay by ID, refusing an ID stored under another device.
+// A missing ID still needs a sequence check in the receipt transaction.
 func checkClientMessage(
 	ctx context.Context, queries *sqlcgen.Queries, message ClientMessage,
 ) (ClientMessage, bool, error) {
@@ -97,15 +105,6 @@ func checkClientMessage(
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return ClientMessage{}, false, fmt.Errorf("read client message %s: %w", message.ID, err)
-	}
-	_, seqErr := queries.GetClientMessageOfDeviceSeq(ctx, sqlcgen.GetClientMessageOfDeviceSeqParams{
-		Device: message.Device, DeviceSeq: message.DeviceSeq,
-	})
-	if seqErr == nil {
-		return ClientMessage{}, false, ErrClientMessageTaken
-	}
-	if !errors.Is(seqErr, sql.ErrNoRows) {
-		return ClientMessage{}, false, fmt.Errorf("read seq %d of %s: %w", message.DeviceSeq, message.Device, seqErr)
 	}
 	return ClientMessage{}, false, nil
 }
