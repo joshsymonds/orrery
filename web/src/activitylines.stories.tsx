@@ -25,12 +25,12 @@ const explore = line({
   started: now - 131,
 });
 
-const reviewer = line({
-  key: "task-reviewer",
+const builder = line({
+  key: "task-builder",
   type: "agent",
-  who: "reviewer",
-  what: "Review the query change",
-  doing: "Read query.go",
+  who: "builder",
+  what: "Index the query's columns",
+  doing: "Edit query.go",
   started: now - 48,
 });
 
@@ -67,7 +67,7 @@ const bash: ActivityLine = {
 export const ActivityLines: Stories = {
   one: () => <Lines lines={[explore]} now={now} open={null} onOpen={noop} />,
   several: () => <Lines lines={[explore, dev]} now={now} open={null} onOpen={noop} />,
-  many: () => <Lines lines={[explore, reviewer, dev, warm]} now={now} open={null} onOpen={noop} />,
+  many: () => <Lines lines={[explore, builder, dev, warm]} now={now} open={null} onOpen={noop} />,
   open: () => <Lines lines={[explore, dev]} now={now} open="task-explore" onOpen={noop} />,
   call: () => <Lines lines={[explore, bash]} now={now} open={null} onOpen={noop} />,
   nothing: () => (

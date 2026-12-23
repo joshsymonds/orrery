@@ -33,7 +33,7 @@ import { at } from "./clock";
 export const sessionTotals: UsageSessionTotal[] = [
   create(UsageSessionTotalSchema, {
     model: "sonnet-5-5",
-    agentType: "task-reviewer",
+    agentType: "explorer",
     requests: 30n,
     inputTokens: 100_000n,
     outputTokens: 10_000n,

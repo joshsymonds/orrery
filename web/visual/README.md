@@ -1,6 +1,6 @@
 # Visual reference
 
-Reference material for the clients' look. Nothing here is built or shipped.
+Reference material for the clients' look. Nothing here is built.
 
 - `system/SYSTEM.md` is the design language. `system/tokens.json` holds its values; `just tokens` generates the stylesheets,
   `rules.ts` and `OrreryTokens.kt` from it.

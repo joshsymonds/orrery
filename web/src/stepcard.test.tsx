@@ -157,8 +157,8 @@ test("StepCard: each end draws its tone and its chip", async () => {
 
 test("StepCard: opening the return reads the step's result once, and draws JSON pretty-printed and other text whole", async (t) => {
   const returns = [
-    ['{"answer":"Shipped."}', '{\n  "answer": "Shipped."\n}'],
-    ["Shipped.\n\n12 passed.\n", "Shipped.\n\n12 passed.\n"],
+    ['{"answer":"Finished."}', '{\n  "answer": "Finished."\n}'],
+    ["Finished.\n\n12 passed.\n", "Finished.\n\n12 passed.\n"],
   ];
   for (const [result, drawn] of returns) {
     const asked: string[] = [];

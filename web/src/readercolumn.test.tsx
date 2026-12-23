@@ -247,13 +247,13 @@ test("ReaderColumn: a step's end reads its return through Steps.Result, and a he
       fetch: async (input, init) => {
         const request = new Request(input, init);
         calls.push({ path: new URL(request.url).pathname, body: await request.json() });
-        return new Response(JSON.stringify({ result: "Shipped the index." }), { headers: { "Content-Type": "application/json" } });
+        return new Response(JSON.stringify({ result: "Rebuilt the index." }), { headers: { "Content-Type": "application/json" } });
       },
     }),
   );
   const session = row({ key: "session-1", kind: "session", state: "done" });
   const text =
-    '<orrery-event kind="step_end" id="step:s1" agent="builder" end="done" status="passed">\nShipped.\nMore: step_result id s1\n</orrery-event>';
+    '<orrery-event kind="step_end" id="step:s1" agent="builder" end="done" status="passed">\nRebuilt.\nMore: step_result id s1\n</orrery-event>';
   const props = columnProps({
     column: "cursor",
     clients: answering,
@@ -274,7 +274,7 @@ test("ReaderColumn: a step's end reads its return through Steps.Result, and a he
       summary.click();
     });
     await until(t.signal, () => section.querySelector(".step-return pre") !== null, "the return", { step: () => act(turn) });
-    assert.equal(section.querySelector(".step-return pre")?.textContent, "Shipped the index.");
+    assert.equal(section.querySelector(".step-return pre")?.textContent, "Rebuilt the index.");
     assert.deepEqual(calls, [{ path: "/orrery.v1.Steps/Result", body: { id: "s1" } }]);
   });
 });

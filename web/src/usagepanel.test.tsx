@@ -109,7 +109,7 @@ test("SessionUsagePanel", async (t) => {
         { who: "opus-5-5 main", billed: "billed $1.90", list: "$2.67" },
         { who: "opus-5-5 steelman", billed: "billed $0.41", list: "$0.57" },
         { who: "haiku-5-5 Explore", billed: "billed $0.28", list: "$0.31" },
-        { who: "sonnet-5-5 task-reviewer", billed: "billed $0.20", list: "$0.22" },
+        { who: "sonnet-5-5 explorer", billed: "billed $0.20", list: "$0.22" },
       ]);
       assertWidths(widthsOf(container, ".usage-bar i"), [70.82, 15.12, 8.22, 5.84], 0.01);
     }));

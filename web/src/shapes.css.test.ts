@@ -81,6 +81,8 @@ const block = '.reader [data-shape="block"]';
 const blockTones: [string, string, string][] = [
   ["you", "var(--o-role-you)", "var(--o-role-you-fill)"],
   ["engine", "var(--o-role-engine)", "var(--o-role-engine-fill)"],
+  ["ok", "var(--o-role-ok)", "var(--o-role-ok-fill)"],
+  ["bad", "var(--o-role-bad)", "var(--o-role-bad-fill)"],
 ];
 
 test("Shapes: a Block has a 3 px rail in its rail token's colour, and its ground is its tint over the well", () => {
@@ -93,6 +95,7 @@ test("Shapes: each Block tone sets its rail colour token and its tint token", ()
     assert.equal(declaredValue(rules, `${block}.${tone}`, "--rail"), rail, `tone ${tone} rail`);
     assert.equal(declaredValue(rules, `${block}.${tone}`, "--tint"), tint, `tone ${tone} tint`);
   }
+  assert.equal(declaredValue(rules, `${block}.quiet`, "--rail"), "var(--o-ink-3)", "tone quiet rail");
 });
 
 test("Shapes: a Block's label is upper case in its rail's colour and never wraps inside a word", () => {
@@ -123,8 +126,14 @@ test("Shapes: at phone width the gutter hides, and a Block's head draws its time
   assert.equal(declaredValue(phone, `${block} > .head .at`, "display"), "inline");
 });
 
-test("Shapes: at phone width the head time follows the words", () => {
+test("Shapes: at phone width the head time follows the words, and only the head's end is pushed right", () => {
   assert.equal(declaredValue(phone, `${block} > .head .at`, "margin-left"), undefined);
+  assert.equal(declaredValue(rules, `${block} > .head .end`, "margin-left"), "auto");
+});
+
+test("Shapes: a Block's head end wraps its content onto more lines, and may shrink to the head's width", () => {
+  assert.equal(declaredValue(rules, `${block} > .head .end`, "flex-wrap"), "wrap");
+  assert.equal(declaredValue(rules, `${block} > .head .end`, "flex"), "0 1 auto");
 });
 
 test("Shapes: every Line hangs on a 1 px hairline thread in the firm line colour, with no rail", () => {
@@ -191,6 +200,15 @@ test("Shapes: a chip is neutral, but attention on an Ask and live on a New sessi
   assert.equal(declaredValue(rules, ".ask .chip.attention", "background"), "var(--o-role-attention-fill)");
   assert.equal(declaredValue(rules, ".pick-row .chip.live", "color"), "var(--o-role-live)");
   assert.equal(declaredValue(rules, ".pick-row .chip.live", "background"), "var(--o-role-live-fill)");
+});
+
+test("Shapes: a chip in the reader is neutral unless its tone is ok, bad or quiet, and the quiet tone is ink", () => {
+  assert.equal(declaredValue(rules, ".reader .chip", "color"), undefined);
+  assert.equal(declaredValue(rules, ".reader .chip", "background"), undefined);
+  assert.equal(declaredValue(rules, ".reader .chip.ok", "color"), "var(--o-role-ok)");
+  assert.equal(declaredValue(rules, ".reader .chip.ok", "background"), "var(--o-role-ok-fill)");
+  assert.equal(declaredValue(rules, ".chip.bad", "color"), "var(--o-role-bad)");
+  assert.equal(declaredValue(rules, ".reader .chip.quiet", "color"), "var(--o-ink-3)");
 });
 
 test("Shapes: a fold resets its whole border, so a run's button draws no border of its own", () => {

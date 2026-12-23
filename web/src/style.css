@@ -650,6 +650,8 @@ button.link.notices-more { justify-self: end; padding: 0 var(--o-space-12); colo
   flex: none; color: var(--rail); font: var(--o-type-label); letter-spacing: var(--o-type-label-tracking);
   text-transform: uppercase; white-space: nowrap;
 }
+.reader [data-shape="block"] > .head .who { color: var(--o-ink-1); font-weight: var(--o-font-weight-bold); }
+.reader [data-shape="block"] > .head .end { display: inline-flex; align-items: center; gap: var(--o-space-8); flex: 0 1 auto; flex-wrap: wrap; margin-left: auto; }
 .reader [data-shape="block"] > .head .at { flex: none; color: var(--o-ink-3); white-space: nowrap; }
 /* A prompt's head leads the first line of its words: its YOU sits beside the time (the gutter's at the desk, the head's own
    at phone width) and the words run on after it, so the prompt takes no line for its head. The block flows its children
