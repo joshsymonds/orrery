@@ -516,8 +516,7 @@ data class StartProposal(val host: String, val dir: String)
  * One notice in the notice history. [pane], [session], [alert] and [account] are the notice's key: exactly one is set.
  * [account] names the account of a limit question, empty for any other notice. [time] is when the notice was raised, in
  * unix seconds; [read] is whether the owner has read it. [host] is the host the key's pane or session is on, empty for the
- * controller's own. [message] is the seq of the event in the conversation that asks, 0 when none. [id] is the alert's id,
- * empty for a notice that is not an alert of the client inbox.
+ * controller's own. [id] is the alert's id, empty for a notice that is not an alert of the client inbox.
  */
 data class NoticeRow(
     val pane: String,
@@ -530,7 +529,6 @@ data class NoticeRow(
     val read: Boolean,
     val host: String = "",
     val account: String = "",
-    val message: Long = 0L,
     val id: String = "",
 )
 
@@ -588,7 +586,6 @@ data class InboxAlert(
     val state: String,
     val title: String,
     val body: String,
-    val message: Long,
     val time: Long,
     val quiet: Boolean,
     val seen: Long,
@@ -1764,7 +1761,6 @@ class OrreryClient(
             state = state,
             title = title,
             body = body,
-            message = message,
             time = time,
             quiet = quiet,
             seen = seen,

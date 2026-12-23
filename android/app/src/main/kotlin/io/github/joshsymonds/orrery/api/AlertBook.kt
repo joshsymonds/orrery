@@ -329,7 +329,6 @@ private fun AlertRecord.toJson(): JSONObject = JSONObject()
     .put("state", alert.state)
     .put("title", alert.title)
     .put("body", alert.body)
-    .put("message", alert.message)
     .put("time", alert.time)
     .put("quiet", alert.quiet)
     .put("seen", alert.seen)
@@ -345,7 +344,6 @@ private fun JSONObject.toRecord(): AlertRecord = AlertRecord(
         state = getString("state"),
         title = getString("title"),
         body = getString("body"),
-        message = getLong("message"),
         time = getLong("time"),
         quiet = getBoolean("quiet"),
         seen = getLong("seen"),
@@ -420,7 +418,6 @@ fun noticeRowOf(alert: InboxAlert, read: Boolean): NoticeRow {
         read = read,
         host = key.host,
         account = key.account,
-        message = alert.message,
         id = alert.id,
     )
 }

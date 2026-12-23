@@ -507,14 +507,6 @@ private fun BlockedLine(entry: ConvoEntry.Blocked) {
     }
 }
 
-// The kind of epic event a question, park, release or end entry draws as; the fold gives no other kind.
-private fun epicEventKindOf(kind: String): EpicEventKind = when (kind) {
-    "question" -> EpicEventKind.Question
-    "park" -> EpicEventKind.Park
-    "release" -> EpicEventKind.Release
-    else -> EpicEventKind.End
-}
-
 /**
  * A queued message in the prompt's look, dimmed, labelled "waiting" or, once cleared, "not delivered".
  * It draws as one line, cut with an ellipsis; a tap shows all of it, and a second tap folds it again.
