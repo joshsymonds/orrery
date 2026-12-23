@@ -280,3 +280,27 @@ func TestDeliveryOrderSecondPause(t *testing.T) {
 	p.control(t, "resume-again", "execution", "EXECUTION_INTENT_ACTIVE")
 	p.next(t, "Engineer", "resume")
 }
+
+func TestDeliveryOrderGrantAfterPartial(t *testing.T) {
+	p := newDeliveryProject(t)
+	p.extra = p.target + "-retired"
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	p.repair(t)
+	p.accept(t)
+	sh := p.next(t, "Shipper", "accepted")
+	sh.act(t, "first", "publish", p.extra)
+	sh.finish(t, "blocked", "Await destination decision")
+	p.returned(t, sh.Session)
+	p.control(t, "narrow", "grant", fields{"candidate": "fixed", "destinations": []string{p.target}})
+	next := p.next(t, "Shipper", "accepted")
+	next.act(t, "remaining", "publish", p.target)
+	next.finish(t, "released", "Confirmed remaining destination")
+	s := p.returned(t, next.Session)
+	r := s.Releases[0]
+	if !r.Released || len(r.Attempts) != 2 || !r.Attempts[0].Confirmed || r.Attempts[0].Destination != p.extra ||
+		len(r.Destinations) != 1 ||
+		r.Destinations[0] != p.target {
+		t.Fatal("lost previous effect or wrong active grant", r)
+	}
+}
