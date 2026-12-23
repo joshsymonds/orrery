@@ -1,0 +1,44 @@
+"""A Claude stream peer. The Go test chooses each tool call and return."""
+import json
+import os
+import socket
+import subprocess
+import sys
+
+def option(name):
+    return sys.argv[sys.argv.index(name) + 1]
+
+def send(**fields):
+    print(json.dumps(dict(session_id="session_1", user_message_uuids=[uid], **fields)), flush=True)
+
+for line in sys.stdin:
+    request = json.loads(line)
+    if request["type"] != "user":
+        continue
+    uid = request.get("uuid", "")
+    config = json.loads(option("--mcp-config"))["mcpServers"]["orrery"]
+    send(type="system", subtype="init", agents=[option("--agent")], tools=["StructuredOutput"])
+    with socket.socket(socket.AF_UNIX) as sock:
+        sock.connect(sys.argv[1])
+        stream = sock.makefile("r")
+        def reply(data):
+            sock.sendall((json.dumps(data) + "\n").encode())
+        reply(dict(session=os.environ["ORRERY_SESSION"], prompt=line, cwd=os.getcwd(),
+                   schema=json.loads(option("--json-schema"))))
+        for packet in stream:
+            call = json.loads(packet)
+            if "return" in call:
+                send(type="result", subtype="success", is_error=False, num_turns=1,
+                     terminal_reason="completed", result="reported", structured_output=call["return"])
+                break
+            if "die" in call:
+                sys.exit(3)
+            if "tool" in call:
+                args = [config["command"], "tool", call["tool"]]
+            else:
+                args = call["argv"]
+            effect = subprocess.run(args, input=json.dumps(call.get("input", {})), text=True,
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
+            reply(dict(code=effect.returncode, output=effect.stdout))
+        else:
+            sys.exit(4)

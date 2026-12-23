@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -14,6 +15,8 @@ import (
 
 type deliveryProject struct {
 	*engineFixture
+	requests           chan net.Conn
+	extra              string
 	repo, target, base string
 }
 
@@ -33,6 +36,7 @@ func newDeliveryProject(t *testing.T) *deliveryProject {
 	t.Helper()
 	f := newEngineFixture(t)
 	p := &deliveryProject{engineFixture: f, repo: f.homeSessionDir(t), target: filepath.Join(f.root, "home", "installed")}
+	p.script(t)
 	p.git(t, "init", "-q", "-b", "main")
 	for file, script := range map[string]string{
 		"list":  "echo \"[${1:-null}]\"",
@@ -76,8 +80,8 @@ func (p *deliveryProject) agreement() map[string]any {
 	return map[string]any{
 		"operationId": "agree-list", "designId": "list", "intent": "Render lists as JSON",
 		"repository": p.repo, "base": p.base, "checks": []string{"./check"},
-		"blueprints":    []map[string]string{{"id": "empty", "expected": "list prints []"}, {"id": "populated", "expected": "list 3 prints [3]"}},
-		"authorizeWork": true, "destinations": []string{p.target}, "artifact": "list",
+		"blueprints": []map[string]string{{"id": "empty", "expected": "list prints []"}, {"id": "populated", "expected": "list 3 prints [3]"}},
+		"profiles":   map[string]string{"Director": "example-peer", "Engineer": "example-peer", "Implementer": "example-peer", "Reviewer": "example-peer", "Shipper": "example-peer"}, "authorizeWork": true, "destinations": strings.Fields(p.target + " " + p.extra), "artifact": "list",
 	}
 }
 
@@ -99,7 +103,16 @@ func (p *deliveryProject) agree(t *testing.T) {
 func TestDeliveryJ1(t *testing.T) {
 	p := newDeliveryProject(t)
 	daemon := p.startOrreryd(t, true)
+	p.journey(t)
+	before := p.inspect(t, 0)
+	wantExit(t, daemon.stop(t), 0)
+	p.git(t, "commit", "--allow-empty", "-qm", "branch moved")
+	daemon = p.startOrreryd(t, true)
 	p.agree(t)
+	after := p.inspect(t, 0)
+	if before.Version != after.Version || len(after.Design.Invocations) != 5 || len(p.requests) != 0 {
+		t.Fatalf("closed Design woke up: %v", after)
+	}
 	wantExit(t, daemon.stop(t), 0)
 }
 

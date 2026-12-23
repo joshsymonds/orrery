@@ -44,3 +44,9 @@ revisions and remaining gaps as work progresses. Keep this brief out of the prod
   publication grants. Act takes a scoped role decision. Inspect reads the durable record. Control changes
   authority or supplies an event. Controller persists typed Design state, notices and decisions atomically
   with replay identity. Local steps have stable execution IDs. Preserve standalone step behavior.
+- 342d5ee13 preserved handoff and first controller failures. 078f6686d defined the private proto.
+  Opus steps started for store, steps, workspace, publication and tools in delivery-v1-* linked worktrees.
+- TMPDIR=/var/tmp go test -count=1 -timeout=2m -run '^TestDeliveryJ' ./internal/integration in devenv
+  compiled the peer and ran TestDeliveryJ1 through J12 including J4 and J6 variations. All reached HTTP
+  404 at Agree or Act. No later assertion has passed yet. Expand J2 independent Releases, J7 base drift,
+  J8 restart, J10 controls, J11 loss before receipt, J12 correction, and silence counters.

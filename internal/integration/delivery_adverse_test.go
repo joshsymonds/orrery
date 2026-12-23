@@ -1,0 +1,229 @@
+package integration_test
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+)
+
+func (p *deliveryProject) control(t *testing.T, id, action string, value any) {
+	t.Helper()
+	code, body := p.request(t, "Control", fields{"designId": "list", "operationId": id, "generation": "1", action: value})
+	if code != 200 {
+		t.Fatalf("%s got %d %s", action, code, body)
+	}
+}
+
+func TestDeliveryJ3(t *testing.T) {
+	p := newDeliveryProject(t)
+	stepReadoptWrite(t, filepath.Join(p.repo, "list"), "#!"+p.shell+"\necho \"[$1]\"\n")
+	p.git(t, "commit", "-qam", "Already repaired")
+	revision := p.git(t, "rev-parse", "HEAD")
+	daemon := p.startOrreryd(t, true)
+	e := p.direct(t, revision)
+	e.act(t, "comparison", "capture", fields{"argv": []string{"./list"}, "revision": p.base})
+	e.example(t, "existing", []string{"./list"}, 0, "[]")
+	e.act(t, "submit", "submit", fields{"id": "fixed", "changes": []string{"render"}})
+	e.finish(t, "ready", "Retrospective comparison")
+	p.accept(t)
+	s := p.fulfill(t, p.ship(t))
+	if s.Candidates[0].Revision != revision || s.Observations[0].Revision != p.base || !strings.Contains(s.Observations[0].Origin, "retrospective") {
+		t.Fatal(s)
+	}
+	wantExit(t, daemon.stop(t), 0)
+}
+
+func TestDeliveryJ4(t *testing.T) {
+	for _, status := range []string{"done", "blocked", "death", "malformed"} {
+		t.Run(status, func(t *testing.T) {
+			p := newDeliveryProject(t)
+			daemon := p.startOrreryd(t, true)
+			e := p.direct(t, "")
+			e.act(t, "work", "delegate", fields{"id": "patch", "title": "Render", "brief": "Write example", "owned": []string{"example"}, "base": p.base})
+			i := p.next(t, "Implementer", "assignment")
+			rev := i.commit(t, "echo sample >example")
+			i.act(t, "discovery", "observe", fields{"text": "Uncertain selector"})
+			switch status {
+			case "death":
+				i.send(t, fields{"die": true})
+			case "malformed":
+				i.send(t, fields{"return": fields{"status": "other"}})
+				retry := p.next(t, "", "summary")
+				retry.send(t, fields{"return": fields{"status": "other"}})
+			default:
+				i.finish(t, status, "Done. Is it sufficient?")
+			}
+			s := p.until(t, func(s *v1.Design) bool { return len(s.Notices) > 0 })
+			if len(s.Observations) != 1 || len(s.Assignments) != 1 || s.Assignments[0].Revision != rev || s.Notices[0].Recipient != e.Session {
+				t.Fatal(s)
+			}
+			for _, v := range s.Invocations {
+				if v.Id == i.Session {
+					if status == "done" || status == "blocked" {
+						if v.Status != status || v.Summary != "Done. Is it sufficient?" {
+							t.Fatal(v)
+						}
+					} else if v.Status != "" || v.Fault == "" {
+						t.Fatal(v)
+					}
+				}
+			}
+			wantExit(t, daemon.stop(t), 0)
+		})
+	}
+}
+
+func TestDeliveryJ5(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	e := p.direct(t, "")
+	empty := e.example(t, "zero", []string{"echo", "0 cases selected"}, 0, "0 cases selected")
+	actual := e.example(t, "measure", []string{"./list"}, 0, "[null]")
+	e.act(t, "gap", "finding", fields{"text": "Empty selection hid null", "observations": []string{empty, actual}})
+	s := p.inspect(t, 0).Design
+	if len(s.Findings) != 1 || len(s.Invocations) != 2 || len(s.Findings[0].Evidence.Observations) != 2 {
+		t.Fatal(s)
+	}
+	wantExit(t, daemon.stop(t), 0)
+}
+
+func TestDeliveryJ6(t *testing.T) {
+	for _, verdict := range []string{"accepted", "inconclusive"} {
+		t.Run(verdict, func(t *testing.T) {
+			p := newDeliveryProject(t)
+			if verdict == "accepted" {
+				stepReadoptWrite(t, filepath.Join(p.repo, "check"), "#!"+p.shell+"\nexit 9\n")
+				p.git(t, "commit", "-qam", "Mandatory failure")
+				p.base = p.git(t, "rev-parse", "HEAD")
+			}
+			daemon := p.startOrreryd(t, true)
+			p.repair(t)
+			p.next(t, "Reviewer", "candidate").finish(t, verdict, "Investigated")
+			s := p.until(t, func(s *v1.Design) bool {
+				return len(s.Reviews) > 0 && s.Reviews[0].Conclusion != 0 && len(s.Candidates[0].Checks) > 0
+			})
+			if len(s.Releases) != 0 || len(s.Notices) == 0 {
+				t.Fatal(s)
+			}
+			if _, err := os.Stat(p.target); !os.IsNotExist(err) {
+				t.Fatal("published without both prerequisites")
+			}
+			wantExit(t, daemon.stop(t), 0)
+		})
+	}
+}
+
+func TestDeliveryJ7(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	p.repair(t)
+	reviewer := p.next(t, "Reviewer", "candidate")
+	amend := p.agreement()
+	amend["operationId"] = "amend"
+	amend["expectedGeneration"] = "1"
+	amend["intent"] = "Render arrays and preserve Unicode"
+	if code, body := p.request(t, "Agree", amend); code != 200 {
+		t.Fatal(body)
+	}
+	reviewer.finish(t, "accepted", "First revision only")
+	p.next(t, "Director", "amend")
+	s := p.inspect(t, 0).Design
+	if s.Generation != 2 || len(s.Agreements) != 2 || len(s.Releases) != 0 || s.Candidates[0].Generation != 1 {
+		t.Fatal(s)
+	}
+	wantExit(t, daemon.stop(t), 0)
+}
+
+func TestDeliveryJ8(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	e := p.direct(t, "")
+	e.act(t, "work", "delegate", fields{"id": "patch", "title": "Render", "brief": "Write example", "owned": []string{"example"}, "base": p.base})
+	i := p.next(t, "Implementer", "assignment")
+	p.control(t, "replace", "replaceEngineer", "render")
+	successor := p.next(t, "Engineer", "replacement")
+	rev := i.commit(t, "echo sample >example")
+	i.finish(t, "done", "Example retained")
+	s := p.until(t, func(s *v1.Design) bool { return len(s.Notices) > 0 })
+	if s.Changes[0].Engineer != successor.Session || s.Notices[0].Recipient != successor.Session || s.Assignments[0].Revision != rev {
+		t.Fatal(s)
+	}
+	wantExit(t, daemon.stop(t), 0)
+}
+
+func TestDeliveryJ9(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	e := p.direct(t, "")
+	signal := fields{"event": "device-ready", "detail": "phone"}
+	p.control(t, "early", "signal", signal)
+	e.act(t, "device", "wait", signal)
+	e.finish(t, "blocked", "Await phone")
+	p.next(t, "Engineer", "device-ready")
+	p.control(t, "early", "signal", signal)
+	s := p.inspect(t, 0).Design
+	if len(s.Invocations) != 3 || len(s.Waits) != 1 || !s.Waits[0].Satisfied {
+		t.Fatal(s)
+	}
+	wantExit(t, daemon.stop(t), 0)
+}
+
+func TestDeliveryJ11(t *testing.T) {
+	p := newDeliveryProject(t)
+	second := p.target + "-second"
+	p.extra = second
+	daemon := p.startOrreryd(t, true)
+	p.repair(t)
+	p.accept(t)
+	sh := p.next(t, "Shipper", "accepted")
+	sh.act(t, "first", "publish", p.target)
+	first, err := os.Stat(p.target)
+	if err != nil || p.inspect(t, 0).Design.Releases[0].Released {
+		t.Fatalf("partial effect: %v", err)
+	}
+	sh.send(t, fields{"die": true})
+	p.until(t, func(s *v1.Design) bool {
+		for _, i := range s.Invocations {
+			if i.Id == sh.Session {
+				return i.Fault != ""
+			}
+		}
+		return false
+	})
+	wantExit(t, daemon.stop(t), 0)
+	daemon = p.startOrreryd(t, true)
+	p.control(t, "recover", "retry", sh.Session)
+	next := p.next(t, "Shipper", "retry")
+	next.act(t, "inspect-first", "publish", p.target)
+	next.act(t, "remaining", "publish", second)
+	next.finish(t, "released", "Confirmed both")
+	p.next(t, "Director", "released")
+	again, err := os.Stat(p.target)
+	if err != nil || !os.SameFile(first, again) {
+		t.Fatal("repeated first installation")
+	}
+	wantExit(t, daemon.stop(t), 0)
+}
+
+func TestDeliveryJ12(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	p.repair(t)
+	p.accept(t)
+	d := p.ship(t)
+	d.act(t, "missing", "wait", fields{"event": "phone", "detail": "missing observation"})
+	d.finish(t, "done", "Device outstanding")
+	p.control(t, "phone", "signal", fields{"event": "phone", "detail": "owner saw null"})
+	d = p.next(t, "Director", "phone")
+	obs := d.act(t, "contrary", "observe", fields{"text": "Owner saw null on phone", "blueprints": []string{"empty"}})
+	finding := d.act(t, "gap", "finding", fields{"text": "Device behavior differs", "observations": []string{obs.Id}})
+	d.act(t, "correct", "correct", fields{"change": "render", "finding": finding.Id})
+	p.next(t, "Engineer", "correction")
+	if p.inspect(t, 0).Design.Delivered != nil {
+		t.Fatal("unresolved device gap closed")
+	}
+	wantExit(t, daemon.stop(t), 0)
+}
