@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
@@ -73,20 +72,8 @@ func serveCronAnswers(t *testing.T, st *store.Store) string {
 // names. The server stops at cleanup.
 func serveCronAnswersAt(t *testing.T, st *store.Store, daemon string) {
 	t.Helper()
-	ln, err := enginehost.Listen(protocol.SessionSocketPath(daemon))
-	if err != nil {
-		t.Fatalf("enginehost.Listen: %v", err)
-	}
 	answers := enginehost.NewCronAnswers(enginehost.CronAnswersConfig{Store: st, Now: cronStoreNow})
-	ctx, cancel := context.WithCancel(t.Context())
-	done := make(chan error, 1)
-	go func() { done <- enginehost.Serve(ctx, ln, nil, nil, nil, nil, nil, nil, answers, nil, nil) }()
-	t.Cleanup(func() {
-		cancel()
-		if err := <-done; err != nil {
-			t.Errorf("enginehost.Serve: %v", err)
-		}
-	})
+	serveSessionServices(t, daemon, enginehost.ServeConfig{Crons: answers})
 }
 
 // cronHookInput returns the stdin of the PreToolUse hook for a call of tool with toolInput. Its session_id is

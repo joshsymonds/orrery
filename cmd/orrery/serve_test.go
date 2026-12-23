@@ -595,6 +595,29 @@ func (f *serveEngine) Interrupt(
 	return connect.NewResponse(&enginev1.InterruptResponse{Texts: []string{"queued text"}}), nil
 }
 
+// serveHold is one HoldStep the Steps fake received: the step's id and the request's headers.
+type serveHold struct {
+	id     string
+	header http.Header
+}
+
+// serveSteps is an in-process orreryd Steps for the serve test. HoldStep records the id it is sent and the headers it
+// is sent with. The other methods are not reached by the test.
+type serveSteps struct {
+	enginev1connect.UnimplementedStepsHandler
+
+	held chan serveHold
+}
+
+// HoldStep implements enginev1connect.StepsHandler.
+func (f *serveSteps) HoldStep(
+	_ context.Context,
+	req *connect.Request[enginev1.HoldStepRequest],
+) (*connect.Response[enginev1.HoldStepResponse], error) {
+	f.held <- serveHold{id: req.Msg.GetId(), header: req.Header().Clone()}
+	return connect.NewResponse(&enginev1.HoldStepResponse{}), nil
+}
+
 // serveSessionSocket serves the handlers register mounts on the session socket beside a daemon socket in a temporary
 // directory. It returns the daemon socket path that `--socket` names. The server is closed at cleanup.
 func serveSessionSocket(t *testing.T, register func(mux *http.ServeMux)) string {
@@ -759,6 +782,48 @@ func serveStartLines(ctx context.Context, t *testing.T, opts globals, getenv fun
 			t.Fatalf("runServe returned before it wrote its listening line: %v", err)
 		case <-lines.wrote:
 		}
+	}
+}
+
+// TestServeForwardsStepHold runs serve through runServe with --socket naming a daemon socket whose session socket serves
+// a fake orreryd Steps. A phone's Steps.Hold through the guard reaches that Steps with the step's id and no caller
+// header, so orreryd takes it as the owner's.
+func TestServeForwardsStepHold(t *testing.T) {
+	t.Parallel()
+	fake := &serveSteps{held: make(chan serveHold, 1)}
+	state := t.TempDir()
+	getenv := func(key string) string { return map[string]string{"XDG_STATE_HOME": state}[key] }
+	dbPath := serveStoreSeeded(t, getenv)
+	daemon := serveSessionSocket(t, func(mux *http.ServeMux) {
+		path, handler := enginev1connect.NewStepsHandler(fake)
+		mux.Handle(path, handler)
+		mountServeDevices(mux, dbPath)
+	})
+	opts := globals{server: tmuxctl.Server{Name: "orrery-serve-test-unstarted"}, daemonSocket: daemon}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done, addr := serveStart(ctx, t, opts, getenv, "--allow-login", serveTestLogin)
+	registerServeDevice(ctx, t, addr)
+
+	steps := orreryv1connect.NewStepsClient(
+		&http.Client{Transport: serveLoginTransport{base: http.DefaultTransport}}, "http://"+addr)
+	if _, err := steps.Hold(ctx, connect.NewRequest(&orreryv1.StepsHoldRequest{Id: "step-7"})); err != nil {
+		t.Fatalf("Steps.Hold: %v", err)
+	}
+	got := <-fake.held
+	if got.id != "step-7" {
+		t.Errorf("orreryd held step %q, want step-7", got.id)
+	}
+	for _, name := range callerHeaderNames() {
+		if value := got.header.Get(name); value != "" {
+			t.Errorf("the forwarded hold has %s = %q, want no caller header", name, value)
+		}
+	}
+
+	cancel()
+	err := <-done
+	if err != nil {
+		t.Fatalf("runServe returned %v, want nil", err)
 	}
 }
 

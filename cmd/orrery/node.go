@@ -28,7 +28,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/daemon"
 	"github.com/joshsymonds/orrery/internal/deskstream"
 	"github.com/joshsymonds/orrery/internal/enginehost"
-	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/fleetagent"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
@@ -102,8 +101,6 @@ type nodeSeams struct {
 	// rootFS is the root of the host's filesystem, which the readings of each health message are read from. Nil takes
 	// os.DirFS("/").
 	rootFS fs.FS
-	// gpus reads NVIDIA counters. AMD counters come from rootFS. Nil takes hostload.LocalNVIDIA.
-	gpus func(ctx context.Context) (hostload.GPUs, error)
 }
 
 // runNode runs `orrery node`, which runs the host of the controller its flags name, until SIGINT or SIGTERM. The tmux
@@ -271,8 +268,7 @@ func nodeName(cfg nodeConfig) (string, error) {
 // name, which nodeName returns and panehost names each pane it serves with. Its clock is holder.SystemClock{}, unless
 // a test sets one. Its health is stamped by now, which is time.Now unless a test sets one. Its HostStatus runs the
 // command of cfg's --host-status-cmd, when the flag is given, and sends no stats otherwise. Its Readings are the load
-// and state of the host's filesystem, which is the root of the machine unless a test sets one. It fails when the
-// node's name cannot be read.
+// that nodeReadings reads. It fails when the node's name cannot be read.
 func nodeReports(
 	cfg nodeConfig, panes node.HostPanes, fleet fleetv1connect.FleetClient, stateDir string, logger *slog.Logger,
 ) (fleetagent.Config, error) {
@@ -317,81 +313,24 @@ func nodeReports(
 		Logger:     logger,
 		Now:        now,
 		HostStatus: hostStatus,
-		Readings:   nodeReadings(cfg, name, now),
+		Readings:   nodeReadings(cfg),
 	}, nil
 }
 
-// nodeReadings owns a baseline for this node only. A legacy read error
-// leaves independently readable counters available to the reporter.
-func nodeReadings(
-	cfg nodeConfig,
-	name string,
-	now func() time.Time,
-) func(context.Context) (fleetagent.Readings, error) {
+// nodeReadings returns the reader of the load of the host's filesystem, which is the root of the machine unless a test
+// sets one.
+func nodeReadings(cfg nodeConfig) func(context.Context) (fleetagent.Readings, error) {
 	rootFS := cfg.seams.rootFS
 	if rootFS == nil {
 		rootFS = os.DirFS("/")
 	}
-	gpuRead := cfg.seams.gpus
-	if gpuRead == nil {
-		gpuRead = hostload.LocalNVIDIA
-	}
-	cpus := runtime.NumCPU()
-	cpuSampler := hostload.NewCPUSampler(cpus)
-	var samples nodeSamples
-	return func(ctx context.Context) (fleetagent.Readings, error) {
-		raw := hostload.NodeFiles(rootFS, name, now(), cpus)
-		gpus, gpuErr := gpuRead(ctx)
-		var partial fleetagent.Readings
-		if raw.BootID != "" {
-			current, err := samples.read(raw, gpus)
-			if err != nil {
-				return partial, err
-			}
-			partial.State.Sample = current
-		}
-		gpus.AddAMD(rootFS, partial.State.Sample)
-		load, err := hostload.Read(rootFS, cpus)
+	return func(context.Context) (fleetagent.Readings, error) {
+		load, err := hostload.Read(rootFS, runtime.NumCPU())
 		if err != nil {
-			return partial, fmt.Errorf("node: read the host's load: %w", err)
+			return fleetagent.Readings{}, fmt.Errorf("node: read the host's load: %w", err)
 		}
-		state, err := hostload.ReadState(rootFS, hostload.GateSliceDir(os.Getuid()), cpus)
-		if err != nil {
-			return partial, fmt.Errorf("node: read the host's state: %w", err)
-		}
-		state.Sample = partial.State.Sample
-		if state.Sample != nil {
-			state.BusyCPUs = state.Sample.GetBusyCores()
-		} else {
-			state.BusyCPUs, err = cpuSampler.Read(rootFS)
-			if err != nil {
-				return partial, fmt.Errorf("node: read the host's busy CPUs: %w", err)
-			}
-		}
-		if gpuErr != nil {
-			return partial, fmt.Errorf("node: read the host's GPUs: %w", gpuErr)
-		}
-		state.GPUs, state.GPUBusy = gpus.Count, gpus.Busy
-		state.VRAMBytes, state.VRAMUsed = gpus.VRAMTotal, gpus.VRAMUsed
-		return fleetagent.Readings{Load: load, State: state}, nil
+		return fleetagent.Readings{Load: load}, nil
 	}
-}
-
-type nodeSamples struct {
-	linux hostload.Linux
-	prev  *fleetv1.FleetSample
-}
-
-func (n *nodeSamples) read(raw fleet.RawSample, gpus hostload.GPUs) (*fleetv1.FleetSample, error) {
-	raw.Files["nvidia-smi"] = []byte(gpus.Report)
-	current, err := n.linux.Normalize(raw, n.prev)
-	if err != nil {
-		return nil, fmt.Errorf("node: normalize counters: %w", err)
-	}
-	if current.Missing["interval_usec"] == "" {
-		n.prev = current
-	}
-	return current, nil
 }
 
 // nodeBuild returns the full commit that the running orrery was built from. A build records it in

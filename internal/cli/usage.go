@@ -6,7 +6,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"maps"
 	"slices"
 	"strings"
 	"text/tabwriter"
@@ -34,14 +33,15 @@ const secondsPerDay = 24 * 60 * 60
 // usageColumnGap is the spaces between two columns of a table.
 const usageColumnGap = 2
 
-// usageNone is what a table prints for a model or session kind that is empty.
+// usageNone is what a table prints for a model, session kind or role that is empty.
 const usageNone = "-"
 
 // Usage writes to out what the LLM requests in the ledger of the serve at --url did over the --days days before now,
-// from its Usage API's ModelTotals: first each model's requests, tokens and list cost by token kind, then each model and
-// session kind, both sorted by list cost, the highest first. The span ends at the second after now, so a request that
-// started at now counts. With --json it writes the ModelTotals answer as one JSON object in place of the tables. List
-// costs are what the requests cost at list price; billed costs are what was billed, and a subscription bills nothing.
+// from its Usage API's ModelTotals: first each model's requests, tokens and list cost by token kind, then each model,
+// session kind and step role, both sorted by list cost, the highest first. The span ends at the second after now, so a
+// request that started at now counts. With --json it writes the ModelTotals answer as one JSON object in place of the
+// tables. List costs are what the requests cost at list price; billed costs are what was billed, and a subscription
+// bills nothing.
 func Usage(ctx context.Context, args []string, out io.Writer, now func() time.Time) error {
 	flags := flag.NewFlagSet("usage", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
@@ -86,7 +86,7 @@ func writeUsage(out io.Writer, from, to int64, totals []*orreryv1.UsageModelTota
 	fmt.Fprintf(&text, "LLM requests that started from %s to %s UTC. LIST is the cost at list price, "+
 		"BILLED what was billed; a subscription bills nothing. UNPRICED counts the requests with no list price.\n\n",
 		usageTime(from), usageTime(to))
-	models := byListCost(sumUsage(totals, false))
+	models := byListCost(usageByModel(totals))
 	// The table aligns its numbers right, so each model name is padded to the widest one to read from the left.
 	width := len("total")
 	for _, total := range models {
@@ -120,12 +120,12 @@ func writeUsage(out io.Writer, from, to int64, totals []*orreryv1.UsageModelTota
 	if err := table.Flush(); err != nil {
 		return fmt.Errorf("orrery usage: write the models: %w", err)
 	}
-	text.WriteString("\nKIND is the orrery session that made the requests (- for none).\n\n")
+	text.WriteString("\nKIND is the orrery session that made the requests (- for none), and ROLE a step's agent.\n\n")
 	table = tabwriter.NewWriter(&text, 0, 0, usageColumnGap, ' ', 0)
-	fmt.Fprintln(table, "MODEL\tKIND\tREQUESTS\tLIST\tBILLED\tUNPRICED")
-	for _, total := range byListCost(sumUsage(totals, true)) {
-		fmt.Fprintf(table, "%s\t%s\t%d\t%s\t%s\t%d\n",
-			orNone(total.GetModel()), orNone(total.GetSessionKind()), total.GetRequests(),
+	fmt.Fprintln(table, "MODEL\tKIND\tROLE\tREQUESTS\tLIST\tBILLED\tUNPRICED")
+	for _, total := range byListCost(totals) {
+		fmt.Fprintf(table, "%s\t%s\t%s\t%d\t%s\t%s\t%d\n",
+			orNone(total.GetModel()), orNone(total.GetSessionKind()), orNone(total.GetRole()), total.GetRequests(),
 			usageDollars(total.GetListCostNanoUsd()), usageDollars(total.GetBilledCostNanoUsd()),
 			total.GetUnpricedRequests())
 	}
@@ -136,23 +136,22 @@ func writeUsage(out io.Writer, from, to int64, totals []*orreryv1.UsageModelTota
 	return err //nolint:wrapcheck // a failed write to out is reported as the writer gives it
 }
 
-// sumUsage sums totals by model, and by session kind as well when byKind is set.
-func sumUsage(totals []*orreryv1.UsageModelTotal, byKind bool) []*orreryv1.UsageModelTotal {
-	type key struct{ model, kind string }
-	sums := map[key]*orreryv1.UsageModelTotal{}
+// usageByModel sums totals by model, whatever their session kind and role.
+func usageByModel(totals []*orreryv1.UsageModelTotal) []*orreryv1.UsageModelTotal {
+	models := map[string]*orreryv1.UsageModelTotal{}
 	for _, total := range totals {
-		name := key{model: total.GetModel()}
-		if byKind {
-			name.kind = total.GetSessionKind()
-		}
-		sum, ok := sums[name]
+		sum, ok := models[total.GetModel()]
 		if !ok {
-			sum = &orreryv1.UsageModelTotal{Model: name.model, SessionKind: name.kind}
-			sums[name] = sum
+			sum = &orreryv1.UsageModelTotal{Model: total.GetModel()}
+			models[total.GetModel()] = sum
 		}
 		addUsage(sum, total)
 	}
-	return slices.Collect(maps.Values(sums))
+	summed := make([]*orreryv1.UsageModelTotal, 0, len(models))
+	for _, sum := range models {
+		summed = append(summed, sum)
+	}
+	return summed
 }
 
 // addUsage adds total's requests, tokens, costs and counts to sum.
@@ -172,7 +171,7 @@ func addUsage(sum, total *orreryv1.UsageModelTotal) {
 	sum.UnbilledRequests += total.GetUnbilledRequests()
 }
 
-// byListCost returns totals sorted by list cost, the highest first, then by model and session kind.
+// byListCost returns totals sorted by list cost, the highest first, then by model, session kind and role.
 func byListCost(totals []*orreryv1.UsageModelTotal) []*orreryv1.UsageModelTotal {
 	sorted := slices.Clone(totals)
 	slices.SortFunc(sorted, func(a, b *orreryv1.UsageModelTotal) int {
@@ -180,6 +179,7 @@ func byListCost(totals []*orreryv1.UsageModelTotal) []*orreryv1.UsageModelTotal 
 			cmp.Compare(b.GetListCostNanoUsd(), a.GetListCostNanoUsd()),
 			cmp.Compare(a.GetModel(), b.GetModel()),
 			cmp.Compare(a.GetSessionKind(), b.GetSessionKind()),
+			cmp.Compare(a.GetRole(), b.GetRole()),
 		)
 	})
 	return sorted

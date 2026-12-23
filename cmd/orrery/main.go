@@ -1,8 +1,8 @@
 // Command orrery is the orrery CLI. It owns the command line: the global flags before the subcommand, the exit codes,
-// and the dispatch of each subcommand. It handles serve, gateway, node, desk, mcp, tool, routes, holder, help, version
-// and tmux-conf itself, and the tmux commands open, debug, shell and tree, which act on the tmux server the global
-// flags name. hook runs internal/hook, and events, notices, session, usage, list, seen and send run their handlers in
-// internal/cli.
+// and the dispatch of each subcommand. It handles serve, gateway, node, desk, mcp, tool, roles, routes, holder, help,
+// version and tmux-conf itself, and the tmux commands open, debug, shell and tree, which act on the tmux server the
+// global flags name. hook runs internal/hook, and events, notices, session, usage, list, seen and send run their
+// handlers in internal/cli.
 package main
 
 import (
@@ -97,7 +97,7 @@ subcommands:
   list --json                                   print the panes of the tmux server as a JSON array
   events --url URL [--after N] [--follow]       print the event stream of serve as JSON lines
   usage --url URL [--days N] [--json]           print the LLM requests of serve's ledger over the last N days (7)
-                                                by model and session kind, with their list cost
+                                                by model, session kind and step role, with their list cost
   session [--url URL] VERB ...                  run a session VERB below through serve at URL, not orreryd's socket
   session start [--host HOST] [--harness claude|codex|antigravity|muse] [--model MODEL] DIR PROMPT
                                                 start a headless session in DIR and print its id
@@ -121,10 +121,13 @@ subcommands:
   tmux-conf [--binary PATH]                     print the orrery tmux plugin for PATH, or for this binary
   help [--html]                                 print the help card for the tmux server, or the HTML page with --html
   version                                       print the commit this installed orrery was built from, or unknown
-  mcp                                           serve the orrery tools over MCP on stdio until stdin closes
+  mcp [--step]                                  serve the orrery tools over MCP on stdio until stdin closes;
+                                                --step serves only the step tools, for a step session
   tool NAME                                     run the tool NAME with its JSON arguments on stdin, and print its
                                                 result; tool --help lists the tools and their descriptions, and
                                                 tool NAME --help the tool's input schema
+  roles [--file PATH]                           print each role of the role file, sorted by name, with its harness,
+                                                model, effort, prompt, tools, and the arguments its step runs with
   routes import FILE                            store the routes file FILE as the route registry, replacing
                                                 every stored route; print the seat and context counts it stores
   holder --session NAME [--state-dir DIR] -- PATH [ARGS...]
@@ -307,8 +310,8 @@ func dispatch(ctx context.Context, opts globals, rest []string, stdin *os.File, 
 	}
 }
 
-// dispatchLocal runs provider-bridge, usage and version, which need no tmux server and no daemon, and passes any other
-// name on to dispatchTmux.
+// dispatchLocal runs provider-bridge, usage, roles and version, which need no tmux server and no daemon, and passes any
+// other name on to dispatchTmux.
 func dispatchLocal(
 	ctx context.Context,
 	opts globals,
@@ -323,6 +326,8 @@ func dispatchLocal(
 		return errors.Join(providercli.Serve(ctx, getenv(providercli.ConfigEnv), stdin, stdout))
 	case "usage":
 		return errors.Join(cli.Usage(ctx, args, stdout, time.Now))
+	case "roles":
+		return rolesCommand(args, stdout, getenv)
 	case "version":
 		return versionCommand(args, stdout)
 	}
@@ -558,18 +563,23 @@ func openServeStores(getenv func(string) string, pushHosts []string) (*push.Stor
 }
 
 // runMCP runs `orrery mcp`, which serves the tools of the tool table over MCP on stdin and stdout until stdin closes.
-// Any argument is a usage error. The tools call the services on the session socket beside the daemon socket, so the
-// command opens no listener and no store.
+// With --step it serves only the table's step tools, for a step session. Any other argument is a usage error. The tools
+// call the services on the session socket beside the daemon socket, so the command opens no listener and no store.
 func runMCP(ctx context.Context, opts globals, args []string, stdin io.Reader, stdout io.Writer,
 	getenv func(string) string) error {
-	if len(args) > 0 {
-		return usagef("mcp takes no arguments")
+	stepOnly := len(args) == 1 && args[0] == "--step"
+	if len(args) > 0 && !stepOnly {
+		return usagef("mcp takes no arguments but --step")
 	}
 	table, err := newToolTable(opts, getenv)
 	if err != nil {
 		return fmt.Errorf("mcp: %w", err)
 	}
-	if err := table.Server().Serve(ctx, stdin, stdout); err != nil {
+	toolServer := table.Server()
+	if stepOnly {
+		toolServer = table.StepServer()
+	}
+	if err := toolServer.Serve(ctx, stdin, stdout); err != nil {
 		return fmt.Errorf("mcp: %w", err)
 	}
 	return nil
@@ -671,9 +681,9 @@ func runServe(ctx context.Context, opts globals, args []string, getenv func(stri
 }
 
 // serveSessionConfig returns a server.Config holding only the clients of orreryd's services on the session socket
-// beside the daemon socket opts names: Engine, Changes, Fleet, AccountCommands, DeviceCommands and InboxCommands. None
-// carries a caller header, so a command serve forwards is the owner's. A daemon socket that does not resolve leaves
-// them all nil, and each service they back answers unavailable.
+// beside the daemon socket opts names: Engine, Steps, Changes, Fleet, AccountCommands, DeviceCommands and
+// InboxCommands. None carries a caller header, so a command serve forwards is the owner's. A daemon socket that does not
+// resolve leaves them all nil, and each service they back answers unavailable.
 func serveSessionConfig(opts globals, getenv func(string) string) server.Config {
 	daemonSocket, err := protocol.SocketPath(opts.daemonSocket, getenv)
 	if err != nil {
@@ -682,6 +692,7 @@ func serveSessionConfig(opts globals, getenv func(string) string) server.Config 
 	sessionClient := cli.SessionHTTPClient(protocol.SessionSocketPath(daemonSocket))
 	return server.Config{
 		Engine:          enginev1connect.NewEngineClient(sessionClient, cli.SessionBaseURL),
+		Steps:           enginev1connect.NewStepsClient(sessionClient, cli.SessionBaseURL),
 		Changes:         enginev1connect.NewChangesClient(sessionClient, cli.SessionBaseURL),
 		Fleet:           fleetv1connect.NewHostsClient(sessionClient, cli.SessionBaseURL),
 		AccountCommands: enginev1connect.NewAccountsClient(sessionClient, cli.SessionBaseURL),

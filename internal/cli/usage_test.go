@@ -51,7 +51,7 @@ func (f *fakeUsage) requests() []*orreryv1.UsageModelTotalsRequest {
 	return append([]*orreryv1.UsageModelTotalsRequest(nil), f.sent...)
 }
 
-// usageTotals is the answer the fake gives: model A in two engine totals and in a pane session, model B in a pane
+// usageTotals is the answer the fake gives: model A in a step role and in an engine session, model B in a pane
 // session, and requests no answer named a model for, from no orrery session, with no list price.
 func usageTotals() []*orreryv1.UsageModelTotal {
 	return []*orreryv1.UsageModelTotal{
@@ -63,14 +63,10 @@ func usageTotals() []*orreryv1.UsageModelTotal {
 			ListCacheReadNanoUsd: 3_000_000_000, ListCacheWriteNanoUsd: 6_345_000_000,
 		},
 		{
-			Model: "synthetic-model-a", SessionKind: "pane", Requests: 3, InputTokens: 500_000,
-			OutputTokens: 50_000, CacheReadTokens: 10_000_000, CacheWriteTokens: 1_000_000,
-			ListCostNanoUsd: 4_000_000_000, ListInputNanoUsd: 500_000_000, ListOutputNanoUsd: 1_000_000_000,
-			ListCacheReadNanoUsd: 1_000_000_000, ListCacheWriteNanoUsd: 1_500_000_000,
-		},
-		{
-			Model: "synthetic-model-a", SessionKind: "engine", Requests: 2, ListCostNanoUsd: 1_000_000_000,
-			ListCacheWriteNanoUsd: 1_000_000_000,
+			Model: "synthetic-model-a", SessionKind: "step", Role: "synthetic-reviewer", Requests: 5,
+			InputTokens: 500_000, OutputTokens: 50_000, CacheReadTokens: 10_000_000, CacheWriteTokens: 1_000_000,
+			ListCostNanoUsd: 5_000_000_000, ListInputNanoUsd: 500_000_000, ListOutputNanoUsd: 1_000_000_000,
+			ListCacheReadNanoUsd: 1_000_000_000, ListCacheWriteNanoUsd: 2_500_000_000,
 		},
 		{
 			Model: "synthetic-model-b", SessionKind: "pane", Requests: 3, InputTokens: 100_000,
@@ -140,7 +136,7 @@ func TestUsageTables(t *testing.T) {
 		t.Errorf("requests sent = %v, want one, %v", sent, wantSent)
 	}
 
-	// Model B's list cost, $20, is the highest, then model A's three totals summed, then the requests with no model.
+	// Model B's list cost, $20, is the highest, then model A's two totals summed, then the requests with no model.
 	requireUsageRow(t, out, "synthetic-model-b", "3", "0.1M", "0.0M", "0.9M", "0.1M",
 		"$20.00", "$5.00", "$5.00", "$5.00", "$5.00", "$20.00", "0")
 	requireUsageRow(t, out, "synthetic-model-a", "15", "1.5M", "0.3M", "40.0M", "3.0M",
@@ -148,9 +144,9 @@ func TestUsageTables(t *testing.T) {
 	requireUsageRow(t, out, "-", "4", "0.0M", "0.0M", "0.0M", "0.0M",
 		"$0.00", "$0.00", "$0.00", "$0.00", "$0.00", "$0.00", "4")
 	requireUsageRow(t, out, "total", "22", "$37.35", "$20.00", "4")
-	requireUsageRow(t, out, "synthetic-model-a", "engine", "12", "$13.35", "$0.00", "0")
-	requireUsageRow(t, out, "synthetic-model-a", "pane", "3", "$4.00", "$0.00", "0")
-	requireUsageRow(t, out, "-", "-", "4", "$0.00", "$0.00", "4")
+	requireUsageRow(t, out, "synthetic-model-a", "engine", "-", "10", "$12.35", "$0.00", "0")
+	requireUsageRow(t, out, "synthetic-model-a", "step", "synthetic-reviewer", "5", "$5.00", "$0.00", "0")
+	requireUsageRow(t, out, "-", "-", "-", "4", "$0.00", "$0.00", "4")
 
 	b := strings.Index(out, "synthetic-model-b")
 	a := strings.Index(out, "synthetic-model-a")

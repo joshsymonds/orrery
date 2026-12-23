@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
 // MCP requests the round-trip test sends, one per line. The client waits for each reply that has one before it sends
@@ -18,6 +20,7 @@ const (
 	mcpInitialize  = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"0"}}}`
 	mcpInitialized = `{"jsonrpc":"2.0","method":"notifications/initialized"}`
 	mcpList        = `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`
+	mcpStatus      = `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"step_status","arguments":{"id":"s1"}}}`
 	mcpCronList    = `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"cron_list","arguments":{}}}`
 )
 
@@ -131,11 +134,12 @@ func requireResult(t *testing.T, reply mcpReply, id int) json.RawMessage {
 	return reply.Result
 }
 
-// TestMCPServesToolsOverDaemon drives `orrery --socket S mcp` through the handshake, a tool listing, and a cron_list
-// call, each answered before the next is sent. The command must answer with the test daemon's text, write nothing else
-// to stdout, and exit 0 once stdin closes.
+// TestMCPServesToolsOverDaemon drives `orrery --socket S mcp` through the handshake, a tool listing, and a step_status
+// call, each answered before the next is sent. The listing must name exactly the step and cron tools. The command must
+// answer with the test daemon's step, write nothing else to stdout, and exit 0 once stdin closes.
 func TestMCPServesToolsOverDaemon(t *testing.T) {
-	socket := startCronDaemon(t, &cronCalls{reason: "No scheduled jobs."})
+	socket := filepath.Join(t.TempDir(), "orreryd.sock")
+	serveStepsFake(t, socket, &stepsFake{rows: map[string]*v1.Step{"s1": stepRow(false)}})
 	cmd := startRun(t, "--socket", socket, "mcp")
 
 	cmd.send(mcpInitialize)
@@ -143,8 +147,8 @@ func TestMCPServesToolsOverDaemon(t *testing.T) {
 	cmd.send(mcpInitialized)
 	cmd.send(mcpList)
 	listResult := requireResult(t, cmd.receive(), 2)
-	cmd.send(mcpCronList)
-	cronResult := requireResult(t, cmd.receive(), 3)
+	cmd.send(mcpStatus)
+	statusResult := requireResult(t, cmd.receive(), 3)
 
 	if code := cmd.finish(); code != 0 {
 		t.Fatalf("exit code = %d, want 0; stderr %q", code, cmd.stderr.String())
@@ -172,10 +176,21 @@ func TestMCPServesToolsOverDaemon(t *testing.T) {
 	for _, tool := range listed.Tools {
 		names = append(names, tool.Name)
 	}
-	for _, want := range []string{"cron_delete", "cron_list"} {
-		if !slices.Contains(names, want) {
-			t.Errorf("tool names = %v, want %s among them", names, want)
-		}
+	want := []string{
+		"cron_delete",
+		"cron_list",
+		"model_list",
+		"step_check",
+		"step_list",
+		"step_result",
+		"step_resume",
+		"step_start",
+		"step_status",
+		"step_stop",
+	}
+	slices.Sort(names)
+	if !slices.Equal(names, want) {
+		t.Fatalf("tool names = %v, want %v", names, want)
 	}
 
 	var called struct {
@@ -184,19 +199,29 @@ func TestMCPServesToolsOverDaemon(t *testing.T) {
 			Text string `json:"text"`
 		} `json:"content"`
 	}
-	if err := json.Unmarshal(cronResult, &called); err != nil {
+	if err := json.Unmarshal(statusResult, &called); err != nil {
 		t.Fatalf("decode tools/call result: %v", err)
 	}
-	if called.IsError || len(called.Content) != 1 || called.Content[0].Text != "No scheduled jobs." {
-		t.Fatalf("cron_list result = %s, want the daemon's text in one content block", cronResult)
+	if called.IsError || len(called.Content) != 1 {
+		t.Fatalf("step_status result = %s, want one content block without error", statusResult)
+	}
+	var step struct {
+		ID    string `json:"id"`
+		Agent string `json:"agent"`
+	}
+	if err := json.Unmarshal([]byte(called.Content[0].Text), &step); err != nil {
+		t.Fatalf("decode step text %q: %v", called.Content[0].Text, err)
+	}
+	if step.ID != "s1" || step.Agent != "claude" {
+		t.Fatalf("step = %+v, want id s1 and agent claude", step)
 	}
 }
 
-// TestMCPRefusesArguments checks that mcp takes no argument: any argument after mcp is a usage error, exit 2, with the
-// usage text on stderr and nothing on stdout.
+// TestMCPRefusesArguments checks that mcp takes no argument but --step: any other argument list after mcp is a usage
+// error, exit 2, with the usage text on stderr and nothing on stdout.
 func TestMCPRefusesArguments(t *testing.T) {
 	socket := filepath.Join(t.TempDir(), "orreryd.sock")
-	for _, args := range [][]string{{"extra"}, {"--step"}} {
+	for _, args := range [][]string{{"extra"}, {"--step", "extra"}, {"--step", "--step"}, {"--steps"}} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			cmd := startRun(t, append([]string{"--socket", socket, "mcp"}, args...)...)
 			if code := cmd.finish(); code != 2 {

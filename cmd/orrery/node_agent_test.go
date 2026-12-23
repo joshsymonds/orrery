@@ -492,7 +492,7 @@ sys.stdin.readline()
 	}
 	work := &fleetv1.Work{Id: "app", Kind: &fleetv1.Work_Launch{Launch: &fleetv1.Launch{
 		Session: nodeAgentSession,
-		Native:  &fleetv1.LaunchSpec{Harness: roles.HarnessCodex, Dir: t.TempDir()},
+		Native:  &fleetv1.LaunchSpec{Harness: roles.HarnessCodex, Dir: t.TempDir(), Step: true},
 	}}}
 	if got := agent.Answer(t.Context(), work); !got.GetOk() {
 		t.Fatalf("launch failed: %v", got)
@@ -530,7 +530,7 @@ sys.stdin.readline()
 		}
 		return note.Params.Value
 	}
-	want := `mcp_servers.orrery.args=["--socket","` + cfg.daemonSocket + `","mcp"]`
+	want := `mcp_servers.orrery.args=["--socket","` + cfg.daemonSocket + `","mcp","--step"]`
 	if got := observed("test/mcpArgs"); got != want {
 		t.Fatalf("MCP args = %q; want %q", got, want)
 	}

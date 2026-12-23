@@ -1,10 +1,8 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -20,7 +18,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/fleetctl"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/hostload"
 )
 
 // nodeHealthStatsOutput is what the fake host status command prints: two stats, the second with no percent.
@@ -39,19 +36,13 @@ func nodeHealthStatusScript(t *testing.T) string {
 	return path
 }
 
-// nodeHealthFS returns a root with the fake proc and sys files of a host of cpus CPUs: a one-minute load of cpus/2, which
-// is half the CPUs, memory of 16000 kB total and 4000 kB available, a memory pressure of 2.50 avg10, and a gate slice of
-// the running user with one scope.
+// nodeHealthFS returns a root with the fake proc files of a host of cpus CPUs: a one-minute load of cpus/2, which is half
+// the CPUs, and memory of 16000 kB total and 4000 kB available.
 func nodeHealthFS(cpus int) fstest.MapFS {
-	slice := hostload.GateSliceDir(os.Getuid())
 	loadavg := fmt.Sprintf("%g 1.20 1.00 2/345 6789\n", float64(cpus)/2)
 	return fstest.MapFS{
-		"proc/loadavg":                        {Data: []byte(loadavg)},
-		"proc/meminfo":                        {Data: []byte("MemTotal:       16000 kB\nMemAvailable:    4000 kB\n")},
-		"proc/pressure/memory":                {Data: []byte("some avg10=2.50 avg60=1.00 avg300=0.50 total=12345\n")},
-		slice + "/cpu.stat":                   {Data: []byte("usage_usec 5000\nuser_usec 3000\nsystem_usec 2000\n")},
-		slice + "/memory.current":             {Data: []byte("1048576\n")},
-		slice + "/run-1.scope/memory.current": {Data: []byte("2097152\n")},
+		"proc/loadavg": {Data: []byte(loadavg)},
+		"proc/meminfo": {Data: []byte("MemTotal:       16000 kB\nMemAvailable:    4000 kB\n")},
 	}
 }
 
@@ -90,22 +81,18 @@ func TestHealthInboxNodeHostStatusFlag(t *testing.T) {
 }
 
 // TestHealthInboxNodeSendsHealth checks that a node whose status command and host files are fake sends, at its first tick,
-// a health message after its heartbeat. The message carries the stats the command prints, the readings the files give,
-// the GPUs the gpus seam gives, the time of the node's clock, and the build and protocol the node runs.
+// a health message after its heartbeat. The message carries the stats the command prints, the load the files give, the
+// time of the node's clock, and the build and protocol the node runs.
 func TestHealthInboxNodeSendsHealth(t *testing.T) {
 	t.Parallel()
 	relayAddr, keeper := startNodeReportController(t)
 	clock := &nodeReportClock{timers: make(chan nodeTimer, 4)}
 	at := time.Date(2026, time.December, 2, 9, 30, 0, 0, time.UTC)
-	cpus := runtime.NumCPU()
 	startNodeReportsWith(t, relayAddr, clock,
 		[]string{"--host-status-cmd", nodeHealthStatusScript(t)},
 		nodeSeams{
-			rootFS: nodeHealthFS(cpus),
+			rootFS: nodeHealthFS(runtime.NumCPU()),
 			now:    func() time.Time { return at },
-			gpus: func(context.Context) (hostload.GPUs, error) {
-				return hostload.GPUs{Count: 2, Busy: 37.5, VRAMTotal: 8589934592, VRAMUsed: 2147483648}, nil
-			},
 		})
 
 	next := <-clock.timers
@@ -125,22 +112,7 @@ func TestHealthInboxNodeSendsHealth(t *testing.T) {
 			{Label: "cpu", Value: "42%", Percent: proto.Float64(42), Level: "ok"},
 			{Label: "net", Value: "1.2 MB/s", Level: "ok"},
 		},
-		Readings: &fleetv1.HostReadings{
-			LoadPercent:       50,
-			MemoryPercent:     75,
-			PressureSomeAvg10: 2.5,
-			PressureRead:      true,
-			MemTotal:          16384000,
-			MemAvailable:      4096000,
-			Cpus:              int64(cpus),
-			Gpus:              2,
-			GpuBusy:           37.5,
-			VramTotal:         8589934592,
-			VramUsed:          2147483648,
-			GateSliceCpuUsec:  5000,
-			GateSliceMemory:   1048576,
-			Scopes:            map[string]uint64{"run-1.scope": 2097152},
-		},
+		Readings: &fleetv1.HostReadings{LoadPercent: 50, MemoryPercent: 75},
 		Build:    nodeTakeBuild,
 		Protocol: fleetctl.ProtocolVersion,
 	}
