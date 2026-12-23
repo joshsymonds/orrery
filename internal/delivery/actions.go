@@ -57,8 +57,11 @@ func (c *Controller) Act(
 		if i == nil {
 			return denied("use the assigned session")
 		}
-		if !s.authorized(i) || i.State != running || m.Generation != s.Generation {
+		if i.State != running || m.Generation != s.Generation || i.Generation != s.Generation || !s.responsible(i) {
 			return stale("execution or generation is no longer current")
+		}
+		if s.Execution == paused && m.GetObserve() == nil && m.GetFinding() == nil && m.GetNote() == "" {
+			return stale("execution paused; report observations, findings or notes, or wait for resume")
 		}
 		if err := c.act(ctx, s, i, m, out); err != nil {
 			return err
@@ -87,25 +90,15 @@ func (c *Controller) act(ctx context.Context, s *state, i *v1.Invocation, m *v1.
 	case *v1.ActRequest_Assess:
 		return s.assess(i, a.Assess)
 	case *v1.ActRequest_Wait:
-		return s.wait(i, a.Wait)
+		return s.wait(i, a.Wait, out)
 	case *v1.ActRequest_Ask:
-		if err := s.wait(i, a.Ask); err != nil {
+		if err := s.wait(i, a.Ask, out); err != nil {
 			return err
 		}
-		if i.Role == director {
-			s.notify(owner, i.Id, a.Ask.Event)
-		} else {
-			s.enqueue(director, "question "+a.Ask.Event, s.agreement().Base, subject(designKind, s.id))
-		}
+		s.ask(i, a.Ask)
 		return nil
 	case *v1.ActRequest_Acknowledge:
-		for _, n := range s.Notices {
-			if n.Id == a.Acknowledge && n.Recipient == i.Id {
-				n.Acknowledged = true
-				return nil
-			}
-		}
-		return invalid("select a notice addressed to this role")
+		return s.acknowledge(i.Id, a.Acknowledge)
 	default:
 		return c.decision(ctx, s, i, m, out)
 	}
@@ -158,6 +151,9 @@ func (s *state) judge(i *v1.Invocation, m *v1.ActRequest) error {
 		if i.Role == director {
 			return s.signal(a.Answer)
 		}
+		if i.Role == engineer {
+			return s.answer(i, a.Answer)
+		}
 	default:
 		return invalid("choose an action")
 	}
@@ -169,13 +165,19 @@ func (s *state) notify(recipient, source, cause string) {
 	s.Notices = append(s.Notices, n)
 }
 
-func (s *state) wait(i *v1.Invocation, signal *v1.Signal) error {
+func (s *state) wait(i *v1.Invocation, signal *v1.Signal, out *v1.ActResponse) error {
 	if signal.Event == "" || signal.Detail == "" {
 		return invalid("name an event and the reason to wait")
 	}
 	w := &v1.Dependency{Reason: signal, Recipient: i.Id}
 	s.Waits = append(s.Waits, w)
-	s.match(w)
+	for _, prior := range slices.Backward(s.Signals[i.PriorSignals:]) {
+		if prior.Event == signal.Event {
+			out.Answer = prior
+			w.Satisfied = true
+			break
+		}
+	}
 	return nil
 }
 
@@ -185,20 +187,27 @@ func (s *state) signal(signal *v1.Signal) error {
 	}
 	s.Signals = append(s.Signals, signal)
 	for _, w := range s.Waits {
-		s.match(w)
+		s.match(w, signal)
 	}
 	return nil
 }
 
-func (s *state) match(w *v1.Dependency) {
+func (s *state) match(w *v1.Dependency, signal *v1.Signal) {
 	i := s.invocation(w.Recipient)
-	if w.Satisfied ||
-		!slices.ContainsFunc(s.Signals[i.PriorSignals:], func(e *v1.Signal) bool { return e.Event == w.Reason.Event }) {
+	if w.Satisfied || signal.Event != w.Reason.Event {
 		return
 	}
 	w.Satisfied = true
-	if i.State == ended && i.Generation == s.Generation {
-		s.resume(i, w.Reason.Event)
+	if i.Generation != s.Generation || !s.responsible(i) {
+		return
+	}
+	switch i.State {
+	case ended:
+		if awaits(i) {
+			s.resume(i, w.Reason.Event)
+		}
+	case running:
+		s.notify(i.Id, w.Reason.Event, "answer "+w.Reason.Event)
 	}
 }
 
@@ -284,19 +293,31 @@ func (c *Controller) observe(
 	obs.Generation = i.Generation
 	obs.Evidence.Blueprints = a.Blueprints
 	obs.Origin = origin
-	if a.Release != "" {
-		obs.Evidence.Limitations = "Verified installed content before and after execution only."
-	}
-	if uncertain {
-		obs.Evidence.Limitations = "Installed identity changed or could not be confirmed after execution. Revision unknown."
-	}
-	if dirty {
-		obs.Evidence.Limitations = "Workspace had uncommitted changes. Revision identifies HEAD only."
-	}
+	obs.Evidence.Limitations = limitations(a.Release, uncertain, dirty)
 	out.Observation = obs
 	return nil
 }
-
+func limitations(release string, uncertain, dirty bool) string {
+	switch {
+	case uncertain:
+		return "Installed identity changed or could not be confirmed after execution. Revision unknown."
+	case dirty:
+		return "Workspace had uncommitted changes. Revision identifies HEAD only."
+	case release != "":
+		return "Verified installed content before and after execution only."
+	default:
+		return ""
+	}
+}
+func (s *state) acknowledge(recipient, id string) error {
+	for _, n := range s.Notices {
+		if n.Recipient == recipient && n.Id == id {
+			n.Acknowledged = true
+			return nil
+		}
+	}
+	return invalid("select a notice addressed to you")
+}
 func (c *Controller) observation(
 	s *state,
 	actor, id, rev string,
@@ -408,7 +429,10 @@ func (c *Controller) runCapture(
 		return capture.Result{}, err
 	}
 	*s = *current
-	return result, runErr
+	if runErr != nil {
+		return result, fmt.Errorf("capture Release: %w", runErr)
+	}
+	return result, nil
 }
 
 func (c *Controller) decisionHistory(s *state, i *v1.Invocation, m *v1.ActRequest) {

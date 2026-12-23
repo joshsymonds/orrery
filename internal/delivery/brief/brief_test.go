@@ -248,6 +248,7 @@ func TestPromptOffersOperationsTheControllerDecodes(t *testing.T) {
 			"wait",
 		},
 		"Engineer": {
+			"answer",
 			"ask",
 			"assess",
 			"capture",

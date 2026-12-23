@@ -127,13 +127,39 @@ func (s *state) accepted(k *v1.Candidate) bool {
 }
 
 func (s *state) offer(k *v1.Candidate) {
-	if !s.publishable(k) || s.release(k.Submission.Id) != nil || len(s.agreement().Destinations) == 0 {
+	if !s.publishable(k) || s.release(k.Submission.Id) != nil {
 		return
 	}
+	if len(k.Submission.Destinations) == 0 {
+		s.notify(owner, k.Submission.Id, "publication authority needed")
+		return
+	}
+	s.requestRelease(k, k.Submission.Destinations)
+}
+
+func (s *state) grant(g *v1.PublicationGrant) error {
+	k := s.candidate(g.Candidate)
+	if !s.publishable(k) || s.release(g.Candidate) != nil {
+		return stale("select an accepted Candidate awaiting publication")
+	}
+	if len(g.Destinations) == 0 {
+		return invalid("name the authorized destinations")
+	}
+	a := s.agreement()
+	if err := validateGrant(
+		&v1.AgreeRequest{Artifact: a.Artifact, Profiles: a.Profiles, Destinations: g.Destinations},
+	); err != nil {
+		return err
+	}
+	s.requestRelease(k, g.Destinations)
+	return nil
+}
+
+func (s *state) requestRelease(k *v1.Candidate, destinations []string) {
 	i := s.enqueue(shipper, "accepted", k.Revision, subject(releaseKind, k.Submission.Id))
 	s.Releases = append(
 		s.Releases,
-		&v1.Release{Candidate: k.Submission.Id, Destinations: k.Submission.Destinations, Execution: i.Id},
+		&v1.Release{Candidate: k.Submission.Id, Destinations: destinations, Execution: i.Id},
 	)
 }
 

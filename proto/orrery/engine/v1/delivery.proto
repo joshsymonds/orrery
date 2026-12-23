@@ -49,6 +49,11 @@ message Signal {
   string detail = 2;
 }
 
+message PublicationGrant {
+  string candidate = 1;
+  repeated string destinations = 2;
+}
+
 message ControlRequest {
   string operation_id = 1;
   string design_id = 2;
@@ -59,6 +64,8 @@ message ControlRequest {
     string replace_engineer = 6;
     string retry = 7;
     string stop = 8;
+    string acknowledge = 9;
+    PublicationGrant grant = 10;
   }
 }
 
@@ -176,6 +183,7 @@ message ActResponse {
   int64 version = 2;
   Observation observation = 3;
   Effect effect = 4;
+  Signal answer = 5;
 }
 
 message InspectRequest {

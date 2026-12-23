@@ -282,7 +282,9 @@ func TestDeliveryJ9(t *testing.T) {
 	e := p.direct(t, "")
 	signal := fields{"event": "device-ready", "detail": "phone"}
 	p.control(t, "early", "signal", signal)
-	e.act(t, "device", "wait", signal)
+	if answer := e.act(t, "device", "wait", signal).Answer; answer.GetDetail() != "phone" {
+		t.Fatal("expected immediate answer", answer)
+	}
 	e.finish(t, "blocked", "Await phone")
 	next := p.next(t, "Engineer", "device-ready")
 	p.control(t, "early", "signal", signal)

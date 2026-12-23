@@ -183,6 +183,12 @@ func (c *Controller) end(ctx context.Context, s *state, i *v1.Invocation, row st
 	case shipper:
 		s.shipped(i)
 	}
+	s.resumeAnswered(i)
+}
+func (s *state) resumeAnswered(i *v1.Invocation) {
+	if !awaits(i) {
+		return
+	}
 	for _, w := range s.Waits {
 		if w.Recipient == i.Id && w.Satisfied {
 			s.resume(i, w.Reason.Event)
@@ -195,6 +201,7 @@ func (s *state) engineered(i *v1.Invocation) {
 	ch := s.change(i.Subject.Id)
 	if i.Status != "ready" {
 		ch.Phase = blocked
+		s.blockedEngineer(ch, i)
 		return
 	}
 	k := s.candidate(ch.Candidate)

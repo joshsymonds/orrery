@@ -42,10 +42,20 @@ Shipper a profile explicitly in `profiles`. Other keys and defaults are Director
 Engineer (`opus-high`), Implementer (`haiku-medium`) and Reviewer (`fable-high`). Choose names available
 in the controller's role definitions. A missing profile is a launch failure.
 
+If the agreement names the artifact and Shipper but withholds destinations, you can
+authorize an accepted Candidate later without changing its agreement or repeating Review.
+
+```sh
+echo '{"designId":"list","generation":2,"operationId":"allow","grant":{"candidate":"fixed","destinations":["/private/bin/list"]}}' | orrery delivery control
+```
+
 Use a private destination directory that supports Linux unnamed temporary files and
 no-replace renames. The installer checks content under a directory lock and keeps staging files
 in that same directory. Reserve the `.orrery-publication-` prefix for it. Coordinate with any
 other writer to the directory. An unrelated writer can race replacement of an existing file.
+A Release capture runs the destination itself. Orrery verifies its identity and content before and
+after execution. Changes at either endpoint are detectable. A transient substitution in between
+that leaves no trace is outside this guarantee.
 
 Only grant work in projects you trust. Commands, checks and provider processes run as the controller
 user. Git ownership checks constrain the retained contribution. They cannot confine a malicious process
@@ -67,7 +77,10 @@ Use `part` to read the index, agreement, work, observations, findings, history o
 For `diff` give the Candidate ID. A positive `afterVersion` waits for a later committed version.
 The owner can resume authorized work with `EXECUTION_INTENT_ACTIVE`, or end the mandate with
 `EXECUTION_INTENT_WITHDRAWN`. A pause prevents new discretionary work. Use `stop` with an execution ID
-to stop a running step. Withdrawal leaves confirmed external effects in place.
+to stop a running step, including after withdrawal. Withdrawal leaves confirmed external effects in place.
+While paused, running roles can still record observations, findings and notes. Read owner notices
+in `work` and use `acknowledge` with the notice ID to mark one read. Answering a question uses
+`signal` with the event ID, independently of that acknowledgment.
 
 A control can instead set `replaceEngineer` to a Change ID, `retry` to a failed, blocked or inconclusive execution ID,
 or `signal` to an object with the requested `event` and an explanatory `detail`. Repeat the same

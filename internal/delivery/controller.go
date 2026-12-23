@@ -127,6 +127,11 @@ func (c *Controller) save(ctx context.Context, s *state) error {
 	return nil
 }
 
+func (s *state) stopping(m mutation) bool {
+	control, ok := m.(*v1.ControlRequest)
+	return ok && s.Execution == withdrawn && control.GetStop() != ""
+}
+
 func (s *state) closed() bool { return s.Delivered != nil || s.Execution == withdrawn }
 func (s *state) quiet() bool {
 	for _, i := range s.Invocations {
@@ -215,7 +220,7 @@ func (c *Controller) write(
 	if act, ok := m.(*v1.ActRequest); receipt != nil && ok && act.GetCapture() != nil {
 		return stale("capture pending or interrupted; inspect history before choosing a new operation")
 	}
-	if s.closed() {
+	if s.closed() && !s.stopping(m) {
 		return stale("mandate ended; start a new Design")
 	}
 	s.record.Operations[op] = &v1.OperationReceipt{Fingerprint: key}

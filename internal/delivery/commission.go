@@ -329,6 +329,10 @@ func (c *Controller) Control(
 
 func (c *Controller) control(ctx context.Context, s *state, m *v1.ControlRequest) error {
 	switch a := m.Action.(type) {
+	case *v1.ControlRequest_Grant:
+		return s.grant(a.Grant)
+	case *v1.ControlRequest_Acknowledge:
+		return s.acknowledge(owner, a.Acknowledge)
 	case *v1.ControlRequest_Execution:
 		return s.execution(a.Execution)
 	case *v1.ControlRequest_ReplaceEngineer:

@@ -58,7 +58,7 @@ func deliveryNotes() map[protoreflect.FullName]string {
 		act + "capture":           "Run a command and keep its result as an Observation",
 		act + "answer":            "Answer an ask",
 		act + "acknowledge":       "Id of a notice you have read",
-		inspect + "after_version": "Only what is newer than this version",
+		inspect + "after_version": "Wait for a later committed version before reading",
 	}
 }
 

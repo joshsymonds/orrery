@@ -34,7 +34,7 @@ func TestAnsweredWaitCannotReplaceTheRetry(t *testing.T) {
 	i := s.enqueue(implementer, "assignment", "base", subject(assignmentKind, "test"))
 	a := &v1.Assignment{Brief: &v1.Delegate{Id: "test"}, Execution: i.Id}
 	s.Assignments = []*v1.Assignment{a}
-	if err := s.wait(i, &v1.Signal{Event: "device", Detail: "needed"}); err != nil {
+	if err := s.wait(i, &v1.Signal{Event: "device", Detail: "needed"}, new(v1.ActResponse)); err != nil {
 		t.Fatal(err)
 	}
 	i.State = ended

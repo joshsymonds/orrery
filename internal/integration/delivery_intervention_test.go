@@ -87,6 +87,7 @@ func TestDeliveryJ9EarlyAnswer(t *testing.T) {
 	signal := fields{"event": "device-ready", "detail": "phone"}
 	e.act(t, "device", "wait", signal)
 	p.control(t, "sig", "signal", signal)
+	e.notice(t, "device-ready")
 	e.commit(t, `sed -i 's/:-null/-/' list`)
 	e.act(t, "submit", "submit", fields{"id": "fixed", "changes": []string{"render"}})
 	e.finish(t, "ready", "Device arrived while I worked")

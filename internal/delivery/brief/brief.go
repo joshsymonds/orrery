@@ -284,6 +284,9 @@ func (p *page) attention(v view) {
 	}
 	var waits []string
 	for _, w := range v.d.GetWaits() {
+		if !w.GetSatisfied() && v.i.GetCause() == "question "+w.GetReason().GetEvent() {
+			p.line("Question", clip(w.GetReason().GetDetail(), maxExtract))
+		}
 		if !w.GetSatisfied() && v.responsible(w.GetRecipient()) {
 			waits = append(waits, facts(w.GetReason().GetEvent(), clip(w.GetReason().GetDetail(), maxExtract)))
 		}
