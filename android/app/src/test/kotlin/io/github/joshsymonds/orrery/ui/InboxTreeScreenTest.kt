@@ -313,6 +313,9 @@ class InboxTreeScreenTest {
             setScreen(server)
             awaitNode(hasTestTag(convoTag("%1")))
 
+            // The headless row takes its host from the separate host response.
+            // The pane can already be visible while the ended line still has an empty host.
+            awaitNode(hasTestTag("ended:$ALPHA_KEY"))
             assertEquals(1, countNodes(hasText("1 ended")))
             assertEquals(0, countNodes(hasTestTag(sessionTag(ENDED_SESSION))))
 
