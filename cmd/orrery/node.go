@@ -304,17 +304,17 @@ func nodeReports(
 
 // nodeReadings returns the reader of the load of the host's filesystem, which is the root of the machine unless a test
 // sets one.
-func nodeReadings(cfg nodeConfig) func(context.Context) (fleetagent.Readings, error) {
+func nodeReadings(cfg nodeConfig) func(context.Context) (node.Load, error) {
 	rootFS := cfg.seams.rootFS
 	if rootFS == nil {
 		rootFS = os.DirFS("/")
 	}
-	return func(context.Context) (fleetagent.Readings, error) {
+	return func(context.Context) (node.Load, error) {
 		load, err := hostload.Read(rootFS, runtime.NumCPU())
 		if err != nil {
-			return fleetagent.Readings{}, fmt.Errorf("node: read the host's load: %w", err)
+			return node.Load{}, fmt.Errorf("node: read the host's load: %w", err)
 		}
-		return fleetagent.Readings{Load: load}, nil
+		return load, nil
 	}
 }
 
