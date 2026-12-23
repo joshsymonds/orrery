@@ -35,6 +35,9 @@ func statuses(role string) []string {
 	case Engineer:
 		return []string{"ready", blocked}
 	case Reviewer:
+		if specialist {
+			return []string{capture, observe, finding, note, ask}
+		}
 		return []string{"accepted", "changes_requested", "inconclusive"}
 	case Shipper:
 		return []string{"released", blocked}
@@ -85,9 +88,9 @@ func meaning(role string) string {
 }
 
 // actions returns the delivery_act actions offered to role, each a complete example followed by what it does.
-func actions(role string) []string {
+func actions(role string, specialist bool) []string {
 	const (
-		observe = `{"observe":{"text":"what you saw","blueprints":["id"]}} records something you saw yourself.`
+		observe = `{"observe":{"text":"what you saw","blueprints":["id"]}} records what you saw. Add artifacts for source references.`
 		finding = `{"finding":{"text":"what it establishes","observations":["id"]}} records a conclusion or doubt.`
 		note    = `{"note":"context"} helps a successor.`
 		ask     = `{"ask":{"event":"question-id","detail":"question"}} requests a decision.`
@@ -132,7 +135,18 @@ func actions(role string) []string {
 	case Implementer:
 		return []string{capture, observe, finding, note, ask}
 	case Reviewer:
-		return []string{capture, observe, finding, correct, note, ask}
+		if specialist {
+			return []string{capture, observe, finding, note, ask}
+		}
+		return []string{
+			capture,
+			observe,
+			finding,
+			correct,
+			note,
+			ask,
+			`{"consult":"focused question"} asks a read-only specialist on this Candidate. You decide the Review.`,
+		}
 	default:
 		return []string{
 			`{"publish":"authorized destination"} installs there, or confirms what is already installed.`,

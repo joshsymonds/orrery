@@ -164,6 +164,13 @@ func (p *page) reviewer(v view) {
 	id := v.i.GetSubject().GetId()
 	c := v.candidate(id)
 	changes := c.GetSubmission().GetChanges()
+	if v.i.Consultation != "" {
+		p.line("Specialist question", clip(v.i.Consultation, maxPrimary))
+		p.line(
+			"Responsibility",
+			"Report advice to the commissioning Reviewer. Only that Reviewer decides acceptance and routes corrections.",
+		)
+	}
 	p.line("Candidate revision", c.GetRevision())
 	base := c.GetSubmission().GetBase()
 	if base == "" {
@@ -315,7 +322,7 @@ func (p *page) finish(v view) {
 				v.i.GetGeneration(),
 			) + `,"note":"context"}` + "\nActions, each in place of note above:\n",
 	)
-	for _, action := range actions(v.i.GetRole()) {
+	for _, action := range actions(v.i.GetRole(), v.i.Consultation != "") {
 		p.out.WriteString("- " + action + "\n")
 	}
 	p.out.WriteString("\n## Return\nEnd with only status (" + strings.Join(statuses(v.i.GetRole()), ", ") +

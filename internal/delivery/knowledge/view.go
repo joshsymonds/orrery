@@ -164,7 +164,7 @@ func compact(d *v1.Design, role string) {
 		if role == reviewer && (i.Role == engineer || i.Role == implementer) {
 			i.Summary = ""
 		}
-		shorten(&i.Summary, &i.Fault)
+		shorten(&i.Summary, &i.Fault, &i.Consultation)
 	}
 }
 
@@ -225,6 +225,7 @@ func compactKnowledge(d *v1.Design) {
 	}
 	for _, f := range d.Findings {
 		if f.Evidence != nil {
+			f.Evidence.Artifacts = nil
 			shorten(&f.Evidence.Text, &f.Evidence.Limitations)
 		}
 		for _, r := range f.Dispositions {

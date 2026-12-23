@@ -401,7 +401,7 @@ func (s *state) retry(id string) error {
 func (s *state) latest(i *v1.Invocation) bool {
 	for n := len(s.Invocations) - 1; n >= 0; n-- {
 		next := s.Invocations[n]
-		if next.Role == i.Role && next.Subject.Id == i.Subject.Id {
+		if next.Consultation == "" && next.Role == i.Role && next.Subject.Id == i.Subject.Id {
 			return next == i
 		}
 	}

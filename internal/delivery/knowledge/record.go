@@ -55,9 +55,18 @@ func (s *scope) observe(d *v1.Design, id string, given *v1.Evidence, now time.Ti
 	if err != nil {
 		return err
 	}
+	references := evidence.Artifacts
+	evidence.Artifacts = nil
 	d.Observations = append(d.Observations, &v1.Observation{
-		Id: id, Actor: s.actor.Id, Generation: s.actor.Generation, UnixMillis: now.UnixMilli(),
-		Revision: s.revision(d, evidence.Subject), Evidence: evidence, Origin: reported, Redacted: redacted,
+		Id:         id,
+		Actor:      s.actor.Id,
+		Generation: s.actor.Generation,
+		UnixMillis: now.UnixMilli(),
+		Artifacts:  references,
+		Revision:   s.revision(d, evidence.Subject),
+		Evidence:   evidence,
+		Origin:     reported,
+		Redacted:   redacted,
 	})
 	return nil
 }
@@ -67,7 +76,11 @@ func (s *scope) find(d *v1.Design, id string, given *v1.Evidence, now time.Time)
 	if err != nil {
 		return err
 	}
-	review := first(d.Reviews, func(r *v1.Review) bool { return r.Execution == s.actor.Id })
+	execution := s.actor.Id
+	if s.actor.Consultation != "" {
+		execution = s.actor.Recipient
+	}
+	review := first(d.Reviews, func(r *v1.Review) bool { return r.Execution == execution })
 	if review == nil && s.actor.Role == reviewer {
 		return fmt.Errorf("%w: execution %q has no Review to hold its finding", ErrNotFound, s.actor.Id)
 	}
@@ -133,7 +146,11 @@ func (s *scope) evidence(d *v1.Design, what string, given *v1.Evidence) (*v1.Evi
 		return nil, false, err
 	}
 	e.Text, e.Limitations = redact.Text(e.Text), redact.Text(e.Limitations)
-	return e, e.Text != given.Text || e.Limitations != given.Limitations, nil
+	for n, ref := range e.Artifacts {
+		e.Artifacts[n] = redact.Text(ref)
+	}
+	return e, e.Text != given.Text || e.Limitations != given.Limitations ||
+		!slices.Equal(e.Artifacts, given.Artifacts), nil
 }
 
 // about checks that the subject exists and is the actor's to describe.

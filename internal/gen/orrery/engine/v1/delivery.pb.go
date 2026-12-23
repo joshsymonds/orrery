@@ -1125,6 +1125,7 @@ type Evidence struct {
 	Observations  []string               `protobuf:"bytes,3,rep,name=observations,proto3" json:"observations,omitempty"`
 	Limitations   string                 `protobuf:"bytes,4,opt,name=limitations,proto3" json:"limitations,omitempty"`
 	Subject       *Subject               `protobuf:"bytes,5,opt,name=subject,proto3" json:"subject,omitempty"`
+	Artifacts     []string               `protobuf:"bytes,6,rep,name=artifacts,proto3" json:"artifacts,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1190,6 +1191,13 @@ func (x *Evidence) GetLimitations() string {
 func (x *Evidence) GetSubject() *Subject {
 	if x != nil {
 		return x.Subject
+	}
+	return nil
+}
+
+func (x *Evidence) GetArtifacts() []string {
+	if x != nil {
+		return x.Artifacts
 	}
 	return nil
 }
@@ -1525,6 +1533,7 @@ type ActRequest struct {
 	//	*ActRequest_Answer
 	//	*ActRequest_Acknowledge
 	//	*ActRequest_Assess
+	//	*ActRequest_Consult
 	Action        isActRequest_Action `protobuf_oneof:"action"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1732,6 +1741,15 @@ func (x *ActRequest) GetAssess() *Assessment {
 	return nil
 }
 
+func (x *ActRequest) GetConsult() string {
+	if x != nil {
+		if x, ok := x.Action.(*ActRequest_Consult); ok {
+			return x.Consult
+		}
+	}
+	return ""
+}
+
 type isActRequest_Action interface {
 	isActRequest_Action()
 }
@@ -1800,6 +1818,10 @@ type ActRequest_Assess struct {
 	Assess *Assessment `protobuf:"bytes,19,opt,name=assess,proto3,oneof"`
 }
 
+type ActRequest_Consult struct {
+	Consult string `protobuf:"bytes,20,opt,name=consult,proto3,oneof"`
+}
+
 func (*ActRequest_Commission) isActRequest_Action() {}
 
 func (*ActRequest_Delegate) isActRequest_Action() {}
@@ -1831,6 +1853,8 @@ func (*ActRequest_Answer) isActRequest_Action() {}
 func (*ActRequest_Acknowledge) isActRequest_Action() {}
 
 func (*ActRequest_Assess) isActRequest_Action() {}
+
+func (*ActRequest_Consult) isActRequest_Action() {}
 
 type ActResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -3022,6 +3046,7 @@ type Invocation struct {
 	Profile       string                 `protobuf:"bytes,14,opt,name=profile,proto3" json:"profile,omitempty"`
 	Recipient     string                 `protobuf:"bytes,15,opt,name=recipient,proto3" json:"recipient,omitempty"`
 	PriorSignals  int64                  `protobuf:"varint,16,opt,name=prior_signals,json=priorSignals,proto3" json:"prior_signals,omitempty"`
+	Consultation  string                 `protobuf:"bytes,17,opt,name=consultation,proto3" json:"consultation,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3166,6 +3191,13 @@ func (x *Invocation) GetPriorSignals() int64 {
 		return x.PriorSignals
 	}
 	return 0
+}
+
+func (x *Invocation) GetConsultation() string {
+	if x != nil {
+		return x.Consultation
+	}
+	return ""
 }
 
 type Dependency struct {
@@ -3678,7 +3710,7 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\fdestinations\x18\x05 \x03(\tR\fdestinations\"L\n" +
 	"\aSubject\x121\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x1d.orrery.engine.v1.SubjectKindR\x04kind\x12\x0e\n" +
-	"\x02id\x18\x02 \x01(\tR\x02id\"\xb9\x01\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\"\xd7\x01\n" +
 	"\bEvidence\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x12\x1e\n" +
 	"\n" +
@@ -3686,7 +3718,8 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"blueprints\x12\"\n" +
 	"\fobservations\x18\x03 \x03(\tR\fobservations\x12 \n" +
 	"\vlimitations\x18\x04 \x01(\tR\vlimitations\x123\n" +
-	"\asubject\x18\x05 \x01(\v2\x19.orrery.engine.v1.SubjectR\asubject\"m\n" +
+	"\asubject\x18\x05 \x01(\v2\x19.orrery.engine.v1.SubjectR\asubject\x12\x1c\n" +
+	"\tartifacts\x18\x06 \x03(\tR\tartifacts\"m\n" +
 	"\vDisposition\x12\x18\n" +
 	"\afinding\x18\x01 \x01(\tR\afinding\x12 \n" +
 	"\vexplanation\x18\x02 \x01(\tR\vexplanation\x12\"\n" +
@@ -3713,7 +3746,7 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\n" +
 	"assignment\x18\x01 \x01(\tR\n" +
 	"assignment\x12 \n" +
-	"\vexplanation\x18\x02 \x01(\tR\vexplanation\"\x9f\a\n" +
+	"\vexplanation\x18\x02 \x01(\tR\vexplanation\"\xbb\a\n" +
 	"\n" +
 	"ActRequest\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x1b\n" +
@@ -3739,7 +3772,8 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\acapture\x18\x10 \x01(\v2\x19.orrery.engine.v1.CaptureH\x00R\acapture\x122\n" +
 	"\x06answer\x18\x11 \x01(\v2\x18.orrery.engine.v1.SignalH\x00R\x06answer\x12\"\n" +
 	"\vacknowledge\x18\x12 \x01(\tH\x00R\vacknowledge\x126\n" +
-	"\x06assess\x18\x13 \x01(\v2\x1c.orrery.engine.v1.AssessmentH\x00R\x06assessB\b\n" +
+	"\x06assess\x18\x13 \x01(\v2\x1c.orrery.engine.v1.AssessmentH\x00R\x06assess\x12\x1a\n" +
+	"\aconsult\x18\x14 \x01(\tH\x00R\aconsultB\b\n" +
 	"\x06action\"\xdc\x01\n" +
 	"\vActResponse\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
@@ -3881,7 +3915,7 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\brevision\x18\x06 \x01(\tR\brevision\x12\x1f\n" +
 	"\vunix_millis\x18\a \x01(\x03R\n" +
 	"unixMillis\x12+\n" +
-	"\x11correction_change\x18\b \x01(\tR\x10correctionChange\"\xba\x03\n" +
+	"\x11correction_change\x18\b \x01(\tR\x10correctionChange\"\xde\x03\n" +
 	"\n" +
 	"Invocation\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
@@ -3902,7 +3936,8 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\x05fault\x18\r \x01(\tR\x05fault\x12\x18\n" +
 	"\aprofile\x18\x0e \x01(\tR\aprofile\x12\x1c\n" +
 	"\trecipient\x18\x0f \x01(\tR\trecipient\x12#\n" +
-	"\rprior_signals\x18\x10 \x01(\x03R\fpriorSignals\"z\n" +
+	"\rprior_signals\x18\x10 \x01(\x03R\fpriorSignals\x12\"\n" +
+	"\fconsultation\x18\x11 \x01(\tR\fconsultation\"z\n" +
 	"\n" +
 	"Dependency\x120\n" +
 	"\x06reason\x18\x01 \x01(\v2\x18.orrery.engine.v1.SignalR\x06reason\x12\x1c\n" +
@@ -4147,6 +4182,7 @@ func file_orrery_engine_v1_delivery_proto_init() {
 		(*ActRequest_Answer)(nil),
 		(*ActRequest_Acknowledge)(nil),
 		(*ActRequest_Assess)(nil),
+		(*ActRequest_Consult)(nil),
 	}
 	file_orrery_engine_v1_delivery_proto_msgTypes[23].OneofWrappers = []any{}
 	file_orrery_engine_v1_delivery_proto_msgTypes[29].OneofWrappers = []any{}

@@ -30,6 +30,10 @@ func (s *state) responsible(i *v1.Invocation) bool {
 	case engineer:
 		return s.change(i.Subject.Id).Engineer == i.Id
 	case reviewer, shipper:
+		if i.Consultation != "" {
+			lead := s.invocation(i.Recipient)
+			return lead != nil && lead.State == running && s.current(s.candidate(i.Subject.Id)) && s.latest(lead)
+		}
 		return s.current(s.candidate(i.Subject.Id)) && s.latest(i)
 	case implementer:
 		return s.assignment(i.Subject.Id).Execution == i.Id
@@ -112,6 +116,17 @@ func (c *Controller) decision(
 	out *v1.ActResponse,
 ) error {
 	switch a := m.Action.(type) {
+	case *v1.ActRequest_Consult:
+		if i.Role == reviewer && i.Consultation == "" {
+			if strings.TrimSpace(a.Consult) == "" {
+				return invalid("supply the specialist question")
+			}
+			peer := s.enqueue(reviewer, "specialist", i.Base, i.Subject)
+			peer.Recipient = i.Id
+			peer.Consultation = capture.Sanitize(a.Consult).Text
+			out.Id = peer.Id
+			return nil
+		}
 	case *v1.ActRequest_Commission:
 		if i.Role == director {
 			out.Id = a.Commission.Id
@@ -140,7 +155,7 @@ func (c *Controller) decision(
 func (s *state) judge(i *v1.Invocation, m *v1.ActRequest) error {
 	switch a := m.Action.(type) {
 	case *v1.ActRequest_Correct:
-		if i.Role == director || i.Role == reviewer {
+		if i.Role == director || i.Role == reviewer && i.Consultation == "" {
 			return s.correct(i, a.Correct)
 		}
 	case *v1.ActRequest_Fulfill:

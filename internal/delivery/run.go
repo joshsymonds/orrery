@@ -161,7 +161,11 @@ func (c *Controller) launch(ctx context.Context, s *state, i *v1.Invocation) err
 	if err != nil {
 		i.State = ended
 		i.Fault = capture.Sanitize(err.Error()).Text
-		s.notify(owner, i.Id, "launch failed")
+		if i.Consultation != "" {
+			s.notify(i.Recipient, i.Id, "specialist launch failed")
+		} else {
+			s.notify(owner, i.Id, "launch failed")
+		}
 		c.history(s, i.Id, "", "launch failed", i.Fault, i.Subject)
 	} else {
 		if failure := c.started(ctx, s, i, start); failure != nil {
@@ -181,6 +185,10 @@ func (c *Controller) end(ctx context.Context, s *state, i *v1.Invocation, row st
 		return
 	}
 	if !s.responsible(i) {
+		return
+	}
+	if i.Consultation != "" {
+		s.notify(i.Recipient, i.Id, "specialist returned")
 		return
 	}
 	if i.Role == engineer && i.Revision != "" {

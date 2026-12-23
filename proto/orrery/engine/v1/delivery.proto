@@ -121,6 +121,7 @@ message Evidence {
   repeated string observations = 3;
   string limitations = 4;
   Subject subject = 5;
+  repeated string artifacts = 6;
 }
 
 message Disposition {
@@ -175,6 +176,7 @@ message ActRequest {
     Signal answer = 17;
     string acknowledge = 18;
     Assessment assess = 19;
+    string consult = 20;
   }
 }
 
@@ -335,6 +337,7 @@ message Invocation {
   string profile = 14;
   string recipient = 15;
   int64 prior_signals = 16;
+  string consultation = 17;
 }
 
 message Dependency {
