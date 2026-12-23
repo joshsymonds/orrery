@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -15,82 +14,13 @@ import (
 	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
-// attachDriver moves the attach clock of b on while the re-adoptions of its holders wait. Each time a timer is set on that clock, the
-// driver moves the clock past holder.AttachTimeout, which fires every timer set so far: each attempt of a follow that gives up reports its
-// wait, and each retry wait ends. The driver moves the clock once per timer, so a Reconcile or a resume runs on without the test naming
-// each wait. stop ends the driving: it is taken under the lock each move holds, so no move follows it.
-type attachDriver struct {
-	t    *testing.T
-	rig  unreachableRig
-	mu   sync.Mutex
-	done bool
-}
-
-// driveAttachClock starts an attachDriver for rig's agent b.
-func driveAttachClock(t *testing.T, rig unreachableRig) *attachDriver {
+// withholdAllOnRestart withholds the holders of ids on b, and restarts b's agent, as withholdOnRestart does for one holder. ids names every
+// session whose follow b still runs, so each redelivered follow makes one first attempt, and none of them can be answered. The attach clock
+// moves only once every first attempt has set its bound, and each follow sets its next timer only after it has reported its wait. So each
+// session waits for its holder once withholdAllOnRestart returns, and the clock stands still. It returns the pid of each holder by id, and
+// the time every wait began.
+func withholdAllOnRestart(t *testing.T, rig unreachableRig, ids ...string) (map[string]int, time.Time) {
 	t.Helper()
-	d := &attachDriver{t: t, rig: rig}
-	go d.run()
-	return d
-}
-
-// run moves the clock for each timer that is set, until stop.
-func (d *attachDriver) run() {
-	for {
-		d.rig.fleet.AwaitAttachTimer(d.t, "b")
-		d.mu.Lock()
-		if d.done {
-			d.mu.Unlock()
-			return
-		}
-		d.rig.fleet.AdvanceAttachClock(d.t, "b", holder.AttachTimeout)
-		d.mu.Unlock()
-	}
-}
-
-// stop ends the driving: no move of the clock follows it.
-func (d *attachDriver) stop() {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.done = true
-}
-
-// reconcileWhileWithheld runs m.Reconcile with the attach clock driven, and returns once Reconcile has returned with nil. Reconcile returns
-// only once each withheld holder's re-adoption reports its wait, so the clock must move for each of them. The driving ends once Reconcile
-// has returned, so the clock is not moved again.
-func reconcileWhileWithheld(t *testing.T, rig unreachableRig, m *Manager) {
-	t.Helper()
-	driver := driveAttachClock(t, rig)
-	reconciled := make(chan error, 1)
-	go func() { reconciled <- m.Reconcile(t.Context()) }()
-	err := <-reconciled
-	driver.stop()
-	if err != nil {
-		t.Fatalf("Reconcile while the holders withhold their answers: %v", err)
-	}
-}
-
-// awaitHoldersLive drives the attach clock until each of ids is live on m, once their holders answer, and then ends the driving.
-func awaitHoldersLive(t *testing.T, rig unreachableRig, m *Manager, ids ...string) {
-	t.Helper()
-	driver := driveAttachClock(t, rig)
-	waittest.Until(t, nil, "the waiting sessions live once their holders answer", func() bool {
-		live := m.Live()
-		for _, id := range ids {
-			if !slices.Contains(live, id) {
-				return false
-			}
-		}
-		return true
-	})
-	driver.stop()
-}
-
-// withholdAllOnRestart withholds the holders of ids on b, and restarts b's agent, as withholdOnRestart does for one holder. It returns the
-// pid of each holder by id.
-func withholdAllOnRestart(t *testing.T, rig unreachableRig, ids ...string) map[string]int {
-	t.Helper()
-	rig.fleet.AdvanceAttachClock(t, "b", holder.AttachTimeout)
 	rig.fleet.StopAgent(t, "b")
 	rig.fleet.WaitReach(t, "b", false)
 	pids := make(map[string]int, len(ids))
@@ -98,7 +28,91 @@ func withholdAllOnRestart(t *testing.T, rig unreachableRig, ids ...string) map[s
 		pids[id] = withholdHolder(t, rig, id)
 	}
 	rig.fleet.RestartAgent(t, "b")
-	return pids
+	since := rig.fleet.AttachClockNow(t, "b")
+	rig.fleet.AwaitAttachWaits(t, "b", holder.AttachTimeout, len(ids), nil)
+	rig.fleet.AdvanceAttachClock(t, "b", holder.AttachTimeout)
+	rig.fleet.AwaitAttachWaits(t, "b", holder.AttachTimeout, 2*len(ids), nil)
+	return pids, since
+}
+
+// answerBeforeReconcile resumes the withheld holder pid of session id, and returns once its follow has reported that it attached. No
+// manager runs yet, so the follow is read as a controller reads it, and left to the next one. The clock moves once, past the wait before
+// each follow's next attempt. It must not move again while a holder that answers may have an attempt open: every attempt on b shares the
+// clock, so a move made for a withheld holder would expire that attempt too, and its session would wait as a withheld one does.
+func answerBeforeReconcile(t *testing.T, rig unreachableRig, id string, pid int) {
+	t.Helper()
+	if err := syscall.Kill(pid, syscall.SIGCONT); err != nil {
+		t.Fatalf("resume the holder %d of %s: %v", pid, id, err)
+	}
+	rig.fleet.AdvanceAttachClock(t, "b", holder.AttachTimeout)
+	row := engineRowsOf(t, rig.s, id)[id]
+	process, _, err := rig.fleet.Holders["b"].Reattach(t.Context(), id, row.ReplayFrom, holder.WireVersion)
+	if err != nil {
+		t.Fatalf("read the follow of %s: %v", id, err)
+	}
+	for {
+		wait, changed := processWait(process)
+		if !wait.Waiting {
+			break
+		}
+		<-changed
+	}
+	if err := process.Detach(); err != nil {
+		t.Fatalf("leave the follow of %s: %v", id, err)
+	}
+}
+
+// heldAdoption returns the re-adoption of session id that m holds as waiting for its holder's answer, and fails when there is none.
+func heldAdoption(t *testing.T, m *Manager, id string) *adoption {
+	t.Helper()
+	ado := m.attachWaitOf(id)
+	if ado == nil {
+		t.Fatalf("no re-adoption of %s waits for its holder's answer", id)
+	}
+	return ado
+}
+
+// requireReadopted waits until the held re-adoption ado has ended, and fails unless its session is then live on m with no reason left on
+// its row.
+func requireReadopted(t *testing.T, rig unreachableRig, m *Manager, ado *adoption) {
+	t.Helper()
+	<-ado.left
+	if !slices.Contains(m.Live(), ado.id) {
+		t.Fatalf("session %s is not live once its holder has answered", ado.id)
+	}
+	if row := engineRowsOf(t, rig.s, ado.id)[ado.id]; row.Reason != "" {
+		t.Fatalf("reason of %s once its holder has answered = %q, want none", ado.id, row.Reason)
+	}
+}
+
+// awaitQueuedRead waits until the process of session id has reported the message of text, which was queued while the session waited,
+// queued in its running turn. The message was stored queued once already, as the wait queued it, so the report is the second such write.
+// The fake claude logs a line before it reports it.
+func awaitQueuedRead(t *testing.T, rig unreachableRig, id, text string) {
+	t.Helper()
+	prompts, err := rig.s.HolderPrompts(t.Context(), id)
+	if err != nil {
+		t.Fatalf("read the prompts of %s: %v", id, err)
+	}
+	at := slices.IndexFunc(prompts, func(prompt store.HolderPrompt) bool { return strings.Contains(prompt.Text, text) })
+	if at < 0 {
+		t.Fatalf("no stored prompt of %s holds %q: %+v", id, text, prompts)
+	}
+	queued := store.EnginePromptState{ID: id, WriteID: prompts[at].WriteID, State: store.PromptQueued}
+	stored := func() int {
+		rig.applier.mu.Lock()
+		defer rig.applier.mu.Unlock()
+		n := 0
+		for _, result := range rig.applier.results {
+			if result.err == nil && slices.Contains(result.ops, store.EngineOp(queued)) {
+				n++
+			}
+		}
+		return n
+	}
+	for stored() < 2 {
+		<-rig.applier.signal
+	}
 }
 
 // startIdleSession starts a session on b whose first turn is answered, and ends its manager as a restart does, so the session is idle
@@ -127,16 +141,24 @@ func startUnappliedSession(t *testing.T, rig unreachableRig) (string, string) {
 	return id, dir
 }
 
-// requireWaitRecorded fails unless m holds session id as waiting for its holder's answer (see requireWaiting), and the row of id records
-// that wait, since the time HolderWait reports it to have begun. The row's state is left to requireUnchangedWithheld.
-func requireWaitRecorded(t *testing.T, rig unreachableRig, m *Manager, id string, step bool) {
+// requireWaitRecorded fails unless m holds session id as waiting for its holder's answer since since (see requireWaiting), and the row of id
+// records that wait. The row's state is left to requireUnchangedWithheld.
+func requireWaitRecorded(
+	t *testing.T, rig unreachableRig, m *Manager, id string, since time.Time, step bool,
+) {
 	t.Helper()
 	requireWaiting(t, m, id, step)
-	wait, _ := m.HolderWait(id)
-	want := AwaitingHolderReason(wait.Since)
-	waittest.Until(t, nil, "the wait of "+id+" recorded on its row", func() bool {
-		return engineRowsOf(t, rig.s, id)[id].Reason == want
+	if wait, _ := m.HolderWait(id); !wait.Since.Equal(since) {
+		t.Fatalf("wait of %s began at %v, want %v, when its first attempt began", id, wait.Since, since)
+	}
+	want := AwaitingHolderReason(since)
+	waitApplied(t, rig.applier, "the wait of "+id+" recorded on its row", func(op store.EngineOp) bool {
+		set, ok := op.(store.EngineSet)
+		return ok && set.ID == id && set.Changes.Reason != nil && *set.Changes.Reason == want
 	})
+	if row := engineRowsOf(t, rig.s, id)[id]; row.Reason != want {
+		t.Fatalf("reason of %s while it waits = %q, want %q", id, row.Reason, want)
+	}
 }
 
 // requireHolderPid fails unless the holder of session id on b is the process pid.
@@ -173,10 +195,11 @@ func requireStdinOrder(t *testing.T, dir string, texts ...string) {
 }
 
 // checkAwaitingHolders checks four sessions on b whose holders hold their locks and withhold their answers: a mid-turn engine session, a
-// mid-turn step, an idle session with a stored prompt its holder has not received, and an idle session, beside an idle session whose holder
-// is not withheld. Reconcile returns while they wait, twice, and the waiting sessions are left as they were but for the reason that records
-// each wait. Say, a caller event and a cron fire to a waiting session start no holder and are delivered in order once it answers, and Stop
-// ends a waiting session and its holder. Released, each waiting session is live.
+// mid-turn step, an idle session with a stored prompt its holder has not received, and an idle session. Beside them are two idle sessions
+// whose holders answer: one whose holder answered after b's restart, and one started on b since. Reconcile returns while the four wait,
+// twice, with the other two live, and the waiting sessions are left as they were but for the reason that records each wait. Say, a caller
+// event and a cron fire to a waiting session start no holder and are delivered in order once it answers, and Stop ends a waiting session
+// and its holder. Released, each waiting session is live.
 func checkAwaitingHolders(t *testing.T) {
 	t.Helper()
 	rig := newUnreachableRig(t)
@@ -184,22 +207,38 @@ func checkAwaitingHolders(t *testing.T) {
 	stepDir := stallStep(t, rig, rig.manager(t, nil))
 	unapplied, unappliedDir := startUnappliedSession(t, rig)
 	idle, _ := startIdleSession(t, rig)
-	free, _ := startIdleSession(t, rig)
-	pids := withholdAllOnRestart(t, rig, engine, stepA, unapplied, idle)
+	answered, _ := startIdleSession(t, rig)
+	pids, since := withholdAllOnRestart(t, rig, engine, stepA, unapplied, idle, answered)
+	answerBeforeReconcile(t, rig, answered, pids[answered])
+	delete(pids, answered)
+	// The clock stands still from here until the test ends, so no attempt of a holder that answers can expire.
+	started, _ := startIdleSession(t, rig)
+	free := []string{answered, started}
 
 	second := rig.manager(t, nil)
 	obs := &stepObserver{}
 	second.ExpectStep(stepA, obs)
 	before := snapshotWithheld(t, rig, engine, stepA, unapplied, idle)
-	reconcileWhileWithheld(t, rig, second)
+	if err := second.Reconcile(t.Context()); err != nil {
+		t.Fatalf("Reconcile while the holders withhold their answers: %v", err)
+	}
+	requireLive := func(when string) {
+		t.Helper()
+		for _, id := range free {
+			if !slices.Contains(second.Live(), id) {
+				t.Fatalf("session %s, whose holder does not withhold, is not live after %s", id, when)
+			}
+		}
+	}
+	requireLive("Reconcile")
 	if err := second.Reconcile(t.Context()); err != nil {
 		t.Fatalf("second Reconcile while the holders withhold their answers: %v", err)
 	}
 
-	requireWaitRecorded(t, rig, second, engine, false)
-	requireWaitRecorded(t, rig, second, unapplied, false)
-	requireWaitRecorded(t, rig, second, idle, false)
-	requireWaitRecorded(t, rig, second, stepA, true)
+	requireWaitRecorded(t, rig, second, engine, since, false)
+	requireWaitRecorded(t, rig, second, unapplied, since, false)
+	requireWaitRecorded(t, rig, second, idle, since, false)
+	requireWaitRecorded(t, rig, second, stepA, since, true)
 	requireUnchangedWithheld(t, before, snapshotWithheld(t, rig, engine, stepA, unapplied, idle))
 	for id, pid := range pids {
 		requireHolderKept(t, rig, id, pid)
@@ -207,9 +246,7 @@ func checkAwaitingHolders(t *testing.T) {
 	if got := obs.exited(); len(got) != 0 {
 		t.Fatalf("the step's observer was told its process ended while its holder withholds: %q", got)
 	}
-	if !slices.Contains(second.Live(), free) {
-		t.Fatalf("session %s, whose holder does not withhold, is not live after Reconcile", free)
-	}
+	requireLive("the second Reconcile")
 
 	// A caller event and a cron fire, and an owner's Say, to each waiting session: each stores its text, starts no holder, and records no
 	// failure, while the holder withholds.
@@ -258,40 +295,55 @@ func checkAwaitingHolders(t *testing.T) {
 		t.Fatalf("row of %s after Stop = state %q reason %q, want stopped with no reason", idle, row.State, row.Reason)
 	}
 
-	// Released, each waiting session is live, with its queued messages written once and in order.
+	// Released, each waiting session is live, with its queued messages written once and in order. Each follow has an attempt open that the
+	// clock cannot expire, so the holder answers it with no move of the clock.
+	held := []*adoption{
+		heldAdoption(t, second, engine), heldAdoption(t, second, unapplied), heldAdoption(t, second, stepA),
+	}
 	for _, id := range []string{engine, unapplied, stepA} {
 		if err := syscall.Kill(pids[id], syscall.SIGCONT); err != nil {
 			t.Fatalf("resume holder of %s: %v", id, err)
 		}
 	}
-	awaitHoldersLive(t, rig, second, engine, unapplied, stepA)
-	waittest.Until(t, nil, "the wait reasons of the released sessions cleared", func() bool {
-		rows := engineRowsOf(t, rig.s, engine, unapplied, stepA)
-		return rows[engine].Reason == "" && rows[unapplied].Reason == "" && rows[stepA].Reason == ""
-	})
+	for _, ado := range held {
+		requireReadopted(t, rig, second, ado)
+	}
 	if !second.StepLive(stepA) {
 		t.Fatalf("StepLive of step %s = false once its holder answers, want true", stepA)
 	}
 	if n := stdinLinesWith(t, stepDir, `"text":"STALL"`); n != 1 {
 		t.Fatalf("fake claude read the stalled step's prompt %d times, want once", n)
 	}
+	awaitQueuedRead(t, rig, engine, "CRON-ENGINE")
 	requireStdinOrder(t, engineDir, `"text":"STALL"`, "SAY-ENGINE", "EVENT-ENGINE", "CRON-ENGINE")
-	requireStdinOrder(t, unappliedDir, "after the wait", "SAY-UNAPPLIED")
-
-	// The re-adopted session beside them is resumed: an owner's message reaches it and is answered.
-	if err := second.Say(ctx, SayRequest{ID: free, Text: "FREE", PromptID: "say-free"}); err != nil {
-		t.Fatalf("Say to re-adopted session %s: %v", free, err)
-	}
 	waitHistory(
 		t,
 		engineOf(second),
 		rig.path,
-		free,
-		"the reply to the message to the re-adopted session",
+		unapplied,
+		"the reply to the message queued behind the unwritten prompt",
 		func(h store.EngineHistory) bool {
-			return hasBlock(t, h, "fake reply 2")
+			return hasBlock(t, h, "fake reply 3")
 		},
 	)
+	requireStdinOrder(t, unappliedDir, "after the wait", "SAY-UNAPPLIED")
+
+	// Each re-adopted session beside them is resumed: an owner's message reaches it and is answered.
+	for _, id := range free {
+		if err := second.Say(ctx, SayRequest{ID: id, Text: "FREE", PromptID: "say-free"}); err != nil {
+			t.Fatalf("Say to re-adopted session %s: %v", id, err)
+		}
+		waitHistory(
+			t,
+			engineOf(second),
+			rig.path,
+			id,
+			"the reply to the message to the re-adopted session",
+			func(h store.EngineHistory) bool {
+				return hasBlock(t, h, "fake reply 2")
+			},
+		)
+	}
 }
 
 // checkCloseAwaitingRecordsNothing checks that Close ends a waiting re-adoption with nothing recorded after its wait is recorded: the rows,
@@ -300,15 +352,16 @@ func checkCloseAwaitingRecordsNothing(t *testing.T) {
 	t.Helper()
 	rig := newUnreachableRig(t)
 	id, _ := stallSession(t, rig, rig.manager(t, nil))
-	pids := withholdAllOnRestart(t, rig, id)
+	pid := withholdOnRestart(t, rig, id)
+	since := rig.fleet.AttachClockNow(t, "b")
 	second := rig.manager(t, nil)
-	reconcileWhileWithheld(t, rig, second)
-	requireWaitRecorded(t, rig, second, id, false)
+	reconcileUntilWait(t, rig, second)
+	requireWaitRecorded(t, rig, second, id, since, false)
 	before := snapshotWithheld(t, rig, id)
 
 	second.Close()
 	requireUnchangedWithheld(t, before, snapshotWithheld(t, rig, id))
-	requireHolderKept(t, rig, id, pids[id])
+	requireHolderKept(t, rig, id, pid)
 }
 
 // checkStaleWaitReasonCleared checks that a session whose row keeps the reason an earlier manager stored for a wait, and that re-adopts

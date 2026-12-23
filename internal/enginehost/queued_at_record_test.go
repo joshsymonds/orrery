@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"syscall"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/store"
@@ -96,9 +95,9 @@ func TestQueuedAtRecord(t *testing.T) {
 		rig := newUnreachableRig(t)
 		id, dir := startIdleSession(t, rig)
 		// The holder of id is withheld, so the second manager's re-adoption of it waits for the holder's answer.
-		pids := withholdAllOnRestart(t, rig, id)
+		pid := withholdOnRestart(t, rig, id)
 		second := rig.manager(t, nil)
-		reconcileWhileWithheld(t, rig, second)
+		reconcileUntilWait(t, rig, second)
 		requireWaiting(t, second, id, false)
 
 		// A caller event, not an owner's Say, since a Say to a waiting session is queued already.
@@ -112,10 +111,9 @@ func TestQueuedAtRecord(t *testing.T) {
 		}
 
 		// Released, the holder reads the queued message and answers it.
-		if err := syscall.Kill(pids[id], syscall.SIGCONT); err != nil {
-			t.Fatalf("resume holder of %s: %v", id, err)
-		}
-		awaitHoldersLive(t, rig, second, id)
+		ado := heldAdoption(t, second, id)
+		resumeWithheld(t, rig, second, id, pid)
+		requireReadopted(t, rig, second, ado)
 		waitHistory(
 			t,
 			engineOf(second),
