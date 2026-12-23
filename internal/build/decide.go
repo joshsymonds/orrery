@@ -45,8 +45,8 @@ func implementerCheck(_ context.Context, value json.RawMessage) []string {
 		if strings.TrimSpace(ret.Reason) == "" {
 			failures = append(failures, "blocked requires a nonblank reason explaining what prevents completion")
 		}
-	} else if fields["reason"] != nil {
-		failures = append(failures, "omit reason unless status is blocked")
+	} else if ret.Status == statusNeedsContext && fields["reason"] != nil {
+		failures = append(failures, "omit reason when requesting context")
 	}
 	check := func(name string, files []store.DeclaredFile) {
 		seen := make(map[string]bool)
@@ -595,8 +595,9 @@ func declaredGrant(view View, declared []store.DeclaredFile) store.TaskVersionIn
 	}
 }
 
+// A reason on done is a note. Only the controller's checks establish the candidate.
 func (ret implementerReturn) completed() bool {
-	return ret.Status == statusDone && ret.Commit == "" && ret.Summary == "" && ret.Question == "" && ret.Reason == ""
+	return ret.Status == statusDone && ret.Commit == "" && ret.Summary == "" && ret.Question == ""
 }
 
 // completionRefusal requires the checked HEAD, then its gate. A commit whose

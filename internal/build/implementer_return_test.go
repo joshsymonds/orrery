@@ -34,6 +34,8 @@ func TestEngineerIngressAndReadoption(t *testing.T) {
 	}
 	goodReturns := []string{
 		`{"status":"done"}`,
+		`{"status":"done","reason":""}`,
+		`{"status":"done","reason":"The regression failed on the base and passed on the candidate."}`,
 		`{"status":"needs_context","question":"Which version?","declared_files":[{"path":"other.go","reason":"shared binding"}]}`,
 		`{"status":"blocked","reason":"No compatible target"}`,
 		`{"status":"done","declared_files":[{"path":"a.go","reason":"wire the caller"}],"gate_changes":[{"path":"a.go","reason":"build needs it"}]}`,
@@ -62,7 +64,7 @@ func TestEngineerIngressAndReadoption(t *testing.T) {
 		for _, bad := range []string{
 			`{"status":"done","declared_files":[{"path":"a","reason":"one"},{"path":"a","reason":"two"}]}`,
 			`{"status":"done","gate_changes":[{"path":"../a","reason":"invalid"}]}`,
-			`{"status":"done","question":"what?"}`, `{"status":"done","reason":""}`,
+			`{"status":"done","question":"what?"}`,
 			`{"status":"needs_context"}`, `{"status":"needs_context","question":" \n "}`,
 			`{"status":"needs_context","question":"Which?","reason":"also"}`,
 			`{"status":"blocked"}`, `{"status":"blocked","reason":" \t "}`,
@@ -79,7 +81,19 @@ func TestEngineerIngressAndReadoption(t *testing.T) {
 
 func TestEngineerCheckedHead(t *testing.T) {
 	t.Parallel()
-	view := needsFilesView(statusDone, `{"status":"done"}`)
+	t.Run("plain", func(t *testing.T) {
+		t.Parallel()
+		checkEngineerHead(t, `{"status":"done"}`)
+	})
+	t.Run("with note", func(t *testing.T) {
+		t.Parallel()
+		checkEngineerHead(t, `{"status":"done","reason":"The browser check passed."}`)
+	})
+}
+
+func checkEngineerHead(t *testing.T, result string) {
+	t.Helper()
+	view := needsFilesView(statusDone, result)
 	view.Step.End, view.Step.Schema, view.Step.LoopRound = endDone, ImplementerSchema, 2
 	view.Step.Revision = view.Task.Build.Base
 	view.Step.Gate = []string{"check"}
