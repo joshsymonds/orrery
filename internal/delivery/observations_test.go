@@ -301,3 +301,22 @@ func TestCaptureBodyLivesOutsideTheDecisionRecord(t *testing.T) {
 		}
 	}
 }
+
+func TestReportIndexSurvivesSeparateStorage(t *testing.T) {
+	f := newCaptureFixture(t)
+	ctx := t.Context()
+	a := &v1.Capture{Argv: []string{"sh", "-c", "printf '%01024d' 1"}}
+	o, err := f.capture(ctx, f.Controller, engineer, "medium", a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, found, err := f.db.Delivery(ctx, "example")
+	if err != nil || !found || strings.Contains(string(row.Data), o.Evidence.Text) {
+		t.Errorf("repeated body in Design: %d bytes", len(row.Data))
+	}
+	restarted := f.restarted()
+	out, err := restarted.view(ctx, f.state(t), engineer, &v1.InspectRequest{Part: "index"})
+	if err != nil || len(out.Msg.Design.Observations[0].Evidence.Text) < 100 {
+		t.Fatal("empty index entry", err)
+	}
+}

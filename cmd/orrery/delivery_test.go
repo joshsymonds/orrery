@@ -731,3 +731,37 @@ func TestDeliveryTell(t *testing.T) {
 		},
 	)
 }
+
+func TestDeliveryRoleToolChoices(t *testing.T) {
+	for _, tc := range []struct{ tag, yes, no string }{
+		{"d1", "fulfill", "publish"}, {"e1", "submit", "commission"}, {"a1", "observe", "fulfill"},
+		{"e2", "consult", "submit"}, {"a2", "finding", "consult"}, {"b1", "publish", "fulfill"},
+	} {
+		t.Run(tc.tag, func(t *testing.T) {
+			session := "d311beef" + tc.tag + strings.Repeat("0", 22)
+			table, err := newToolTable(
+				globals{daemonSocket: "/tmp/private.sock"},
+				envFrom(map[string]string{protocol.EnvSession: session}),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, tool := range table.Tools() {
+				if tool.Name != "delivery_act" {
+					continue
+				}
+				var schema struct{ Properties map[string]json.RawMessage }
+				if err = json.Unmarshal(tool.InputSchema, &schema); err != nil {
+					t.Fatal(err)
+				}
+				if schema.Properties[tc.yes] == nil || schema.Properties[tc.no] != nil ||
+					schema.Properties["wait"] == nil ||
+					schema.Properties["acknowledge"] == nil {
+					t.Fatalf("need %s, should omit %s", tc.yes, tc.no)
+				}
+				return
+			}
+			t.Fatal("missing actions")
+		})
+	}
+}
