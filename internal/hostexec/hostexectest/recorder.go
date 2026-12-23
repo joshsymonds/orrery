@@ -3,7 +3,6 @@ package hostexectest
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io/fs"
 	"path/filepath"
@@ -17,11 +16,9 @@ import (
 type Call struct {
 	// Op is the name of the method the call was made to.
 	Op string
-	// Path is the git Dir of a Git call, the directory of a Command call, the file path of a file call (ReadRooted's is root joined with name, and
-	// Symlink's is the link it creates), the holder dir of a process call that names one, or the state directory of a
-	// Launch. It is empty for a call that names no path.
+	// Path is the git Dir of a Git call, or the file path of a file call. ReadRooted's is root joined with name.
 	Path string
-	// Args are the git arguments of a Git call, and the argv of a Command call. They are nil for every other call.
+	// Args are the git arguments of a Git call. They are nil for every other call.
 	Args []string
 }
 
@@ -78,13 +75,6 @@ func (r *Recorder) Git(ctx context.Context, call hostexec.GitCall) ([]byte, erro
 	return out, failure("Git", err)
 }
 
-// Command records the call and delegates it to the base Host. The Call holds the call's directory and argv.
-func (r *Recorder) Command(ctx context.Context, call hostexec.CommandCall) ([]byte, error) {
-	r.record(Call{Op: "Command", Path: call.Dir, Args: call.Argv})
-	out, err := r.base.Command(ctx, call)
-	return out, failure("Command", err)
-}
-
 // ReadFile records the call and delegates it to the base Host.
 func (r *Recorder) ReadFile(ctx context.Context, path string) ([]byte, error) {
 	r.record(Call{Op: "ReadFile", Path: path})
@@ -97,13 +87,6 @@ func (r *Recorder) ReadRooted(ctx context.Context, root, name string) ([]byte, e
 	r.record(Call{Op: "ReadRooted", Path: filepath.Join(root, name)})
 	data, err := r.base.ReadRooted(ctx, root, name)
 	return data, failure("ReadRooted", err)
-}
-
-// ReadRootedChunk records the call and delegates it to the base Host.
-func (r *Recorder) ReadRootedChunk(ctx context.Context, root, name string, offset, size int64) ([]byte, error) {
-	r.record(Call{Op: "ReadRootedChunk", Path: filepath.Join(root, name)})
-	data, err := r.base.ReadRootedChunk(ctx, root, name, offset, size)
-	return data, failure("ReadRootedChunk", err)
 }
 
 // Stat records the call and delegates it to the base Host.
@@ -133,42 +116,10 @@ func (r *Recorder) WriteFile(ctx context.Context, path string, data []byte, perm
 	return failure("WriteFile", r.base.WriteFile(ctx, path, data, perm))
 }
 
-// Symlink records the call and delegates it to the base Host. The Call holds link, the path the symlink is created at.
-func (r *Recorder) Symlink(ctx context.Context, target, link string) error {
-	r.record(Call{Op: "Symlink", Path: link})
-	return failure("Symlink", r.base.Symlink(ctx, target, link))
-}
-
-// MkdirTemp records the call and delegates it to the base Host.
-func (r *Recorder) MkdirTemp(ctx context.Context, dir, pattern string) (string, error) {
-	r.record(Call{Op: "MkdirTemp", Path: dir})
-	made, err := r.base.MkdirTemp(ctx, dir, pattern)
-	return made, failure("MkdirTemp", err)
-}
-
 // MkdirAll records the call and delegates it to the base Host.
 func (r *Recorder) MkdirAll(ctx context.Context, path string, perm fs.FileMode) error {
 	r.record(Call{Op: "MkdirAll", Path: path})
 	return failure("MkdirAll", r.base.MkdirAll(ctx, path, perm))
-}
-
-// Remove records the call and delegates it to the base Host.
-func (r *Recorder) Remove(ctx context.Context, path string) error {
-	r.record(Call{Op: "Remove", Path: path})
-	return failure("Remove", r.base.Remove(ctx, path))
-}
-
-// Rename records the call, with the path renamed to, and delegates it to the base Host, which must have a Rename, as
-// hostexec.Local does.
-func (r *Recorder) Rename(ctx context.Context, from, to string) error {
-	r.record(Call{Op: "Rename", Path: to})
-	renamer, ok := r.base.(interface {
-		Rename(ctx context.Context, from, to string) error
-	})
-	if !ok {
-		return failure("Rename", errors.New("the base Host has no Rename"))
-	}
-	return failure("Rename", renamer.Rename(ctx, from, to))
 }
 
 // RemoveAll records the call and delegates it to the base Host.
@@ -182,51 +133,4 @@ func (r *Recorder) EvalSymlinks(ctx context.Context, path string) (string, error
 	r.record(Call{Op: "EvalSymlinks", Path: path})
 	resolved, err := r.base.EvalSymlinks(ctx, path)
 	return resolved, failure("EvalSymlinks", err)
-}
-
-// SessionDir records the call and delegates it to the base Host. The Call holds the directory the session names under
-// holders, which is what holder.SessionDir returns for a valid session.
-func (r *Recorder) SessionDir(holders, session string) (string, error) {
-	r.record(Call{Op: "SessionDir", Path: filepath.Join(holders, session)})
-	dir, err := r.base.SessionDir(holders, session)
-	return dir, failure("SessionDir", err)
-}
-
-// Launch records the call and delegates it to the base Host. The Call holds the launch's state directory, which is
-// empty when the launch takes a fresh one.
-func (r *Recorder) Launch(ctx context.Context, cfg hostexec.Launch) (hostexec.Held, error) {
-	r.record(Call{Op: "Launch", Path: cfg.StateDir})
-	held, err := r.base.Launch(ctx, cfg)
-	return held, failure("Launch", err)
-}
-
-// Reattach records the call and delegates it to the base Host.
-func (r *Recorder) Reattach(ctx context.Context, dir, scope string) (hostexec.Held, error) {
-	r.record(Call{Op: "Reattach", Path: dir})
-	held, err := r.base.Reattach(ctx, dir, scope)
-	return held, failure("Reattach", err)
-}
-
-// Stop records the call and delegates it to the base Host.
-func (r *Recorder) Stop(ctx context.Context, dir string) error {
-	r.record(Call{Op: "Stop", Path: dir})
-	return failure("Stop", r.base.Stop(ctx, dir))
-}
-
-// Clear records the call and delegates it to the base Host.
-func (r *Recorder) Clear(ctx context.Context, dir string) error {
-	r.record(Call{Op: "Clear", Path: dir})
-	return failure("Clear", r.base.Clear(ctx, dir))
-}
-
-// ExitRecord records the call and delegates it to the base Host.
-func (r *Recorder) ExitRecord(dir string) (hostexec.Exit, bool) {
-	r.record(Call{Op: "ExitRecord", Path: dir})
-	return r.base.ExitRecord(dir)
-}
-
-// KillLeftovers records the call and delegates it to the base Host.
-func (r *Recorder) KillLeftovers(dir string) error {
-	r.record(Call{Op: "KillLeftovers", Path: dir})
-	return failure("KillLeftovers", r.base.KillLeftovers(dir))
 }

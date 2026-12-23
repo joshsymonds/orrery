@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"os"
 	"testing"
-
-	"github.com/joshsymonds/orrery/internal/holdertest"
 )
 
 // TestMain points git at no global or system config for the whole package, so the owner's git config never applies
@@ -18,5 +16,5 @@ func TestMain(m *testing.M) {
 			os.Exit(1)
 		}
 	}
-	os.Exit(holdertest.Main(m))
+	os.Exit(m.Run())
 }

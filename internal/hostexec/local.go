@@ -15,19 +15,12 @@ import (
 	"slices"
 	"strings"
 	"syscall"
-	"time"
 )
 
-// Local is the Host for this machine: git, the file system and the session holders run directly on it. Orrery is the
-// orrery binary this machine runs, which a Launch whose Path is the Orrery name runs. Empty takes the orrery that runs
-// the launch's holder (holder.Binary): orrery beside the running executable, which in an `orrery node` agent is the
-// agent's own binary and in orreryd is the orrery of its own package.
+// Local is the Host for this machine: git and the file system run directly on it.
 type Local struct {
-	Orrery string
 	// Environ is the environment git runs in, before call.Env is appended to it. Nil is the process's own environment.
 	Environ []string
-	// WorktreeLocked, when set, observes a command under the repository lock before git starts.
-	WorktreeLocked func(context.Context, GitCall)
 }
 
 // Compile-time check that *Local is a Host.
@@ -54,9 +47,6 @@ func (l *Local) Git(ctx context.Context, call GitCall) ([]byte, error) {
 	unlock, err := lockWorktrees(call.Dir, mode)
 	if err != nil {
 		return nil, err
-	}
-	if l.WorktreeLocked != nil {
-		l.WorktreeLocked(ctx, call)
 	}
 	out, err := runGit(ctx, l.Environ, call)
 	if unlockErr := unlock(); unlockErr != nil {
@@ -143,44 +133,6 @@ func lockWorktrees(dir string, mode int) (func() error, error) {
 	}, nil
 }
 
-// commandWaitDelay bounds how long Command waits, once its ctx ends, for the program's output to finish, so a child that
-// keeps the output open does not hold the run.
-const commandWaitDelay = 5 * time.Second
-
-// Command runs call.Argv in call.Dir with no shell, in the host's environment. It feeds the program nothing and captures its
-// stdout and stderr. The program runs in a process group of its own, which is killed when ctx ends. A non-zero exit or a kill
-// returns a *CommandError; a program that could not start returns a wrapped error that is not one.
-func (*Local) Command(ctx context.Context, call CommandCall) ([]byte, error) {
-	if len(call.Argv) == 0 {
-		return nil, errors.New("hostexec: command with no argv")
-	}
-	//nolint:gosec // G204: the argv is the one the caller names on purpose, such as a runner's state argv from the project file.
-	cmd := exec.CommandContext(ctx, call.Argv[0], call.Argv[1:]...)
-	cmd.Dir = call.Dir
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	cmd.WaitDelay = commandWaitDelay
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	err := cmd.Run()
-	out := stdout.Bytes()
-	if err == nil {
-		return out, nil
-	}
-	var exitErr *exec.ExitError
-	if errors.As(err, &exitErr) {
-		return out, &CommandError{
-			Argv:     call.Argv,
-			ExitCode: exitErr.ExitCode(),
-			Stdout:   out,
-			Stderr:   stderr.Bytes(),
-			Err:      err,
-		}
-	}
-	return out, fmt.Errorf("hostexec: command %s: %w", strings.Join(call.Argv, " "), err)
-}
-
 // ReadFile reads the file at path.
 func (*Local) ReadFile(_ context.Context, path string) ([]byte, error) {
 	data, err := os.ReadFile(filepath.Clean(path))
@@ -198,28 +150,11 @@ func (l *Local) ReadRooted(_ context.Context, root, name string) ([]byte, error)
 
 // ReadRootedLimit reads as ReadRooted does, refusing a file that exceeds a nonzero limit.
 func (*Local) ReadRootedLimit(root, name string, limit uint32) ([]byte, error) {
-	return readRooted(root, name, limit, nil)
-}
-
-type rootedChunk struct{ offset, size int64 }
-
-// ReadRootedChunk uses the same rooted open and identity checks as ReadRooted.
-func (*Local) ReadRootedChunk(ctx context.Context, root, name string, offset, size int64) ([]byte, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, fmt.Errorf("hostexec: read file range: %w", err)
-	}
-	if offset < 0 || size < offset {
-		return nil, errors.New("hostexec: invalid file range")
-	}
-	return readRooted(root, name, 0, &rootedChunk{offset, size})
-}
-
-func readRooted(root, name string, limit uint32, chunk *rootedChunk) ([]byte, error) {
 	dir, err := os.OpenRoot(root)
 	if err != nil {
 		return nil, fmt.Errorf("hostexec: open root: %w", err)
 	}
-	data, err := readRegularIn(dir, name, limit, chunk)
+	data, err := readRegularIn(dir, name, limit)
 	if closeErr := dir.Close(); closeErr != nil {
 		return nil, errors.Join(err, fmt.Errorf("hostexec: close root: %w", closeErr))
 	}
@@ -228,7 +163,7 @@ func readRooted(root, name string, limit uint32, chunk *rootedChunk) ([]byte, er
 
 // readRegularIn reads the regular file name in root. It checks the name with Lstat, so a symlink is refused, then opens
 // it and checks that the open file is the one it checked, so a name swapped for a symlink in between is refused too.
-func readRegularIn(root *os.Root, name string, limit uint32, chunk *rootedChunk) ([]byte, error) {
+func readRegularIn(root *os.Root, name string, limit uint32) ([]byte, error) {
 	before, err := root.Lstat(name)
 	if err != nil {
 		return nil, fmt.Errorf("hostexec: stat %s: %w", name, err)
@@ -240,7 +175,7 @@ func readRegularIn(root *os.Root, name string, limit uint32, chunk *rootedChunk)
 	if err != nil {
 		return nil, fmt.Errorf("hostexec: open %s: %w", name, err)
 	}
-	data, err := readOpened(file, before, limit, chunk)
+	data, err := readOpened(file, before, limit)
 	if closeErr := file.Close(); closeErr != nil {
 		return nil, errors.Join(err, fmt.Errorf("hostexec: close %s: %w", name, closeErr))
 	}
@@ -248,23 +183,13 @@ func readRegularIn(root *os.Root, name string, limit uint32, chunk *rootedChunk)
 }
 
 // readOpened reads the open file that must be the file before describes, and is regular.
-func readOpened(file *os.File, before fs.FileInfo, limit uint32, chunk *rootedChunk) ([]byte, error) {
+func readOpened(file *os.File, before fs.FileInfo, limit uint32) ([]byte, error) {
 	after, err := file.Stat()
 	if err != nil {
 		return nil, fmt.Errorf("hostexec: stat open file: %w", err)
 	}
 	if !os.SameFile(before, after) || !after.Mode().IsRegular() {
 		return nil, fmt.Errorf("%w: %s changed as it was opened", ErrNotRegular, file.Name())
-	}
-	if chunk != nil {
-		if after.Size() != chunk.size {
-			return nil, fmt.Errorf("hostexec: file size changed from %d to %d", chunk.size, after.Size())
-		}
-		data := make([]byte, min(int64(RootedChunkSize), chunk.size-chunk.offset))
-		if _, err = file.ReadAt(data, chunk.offset); err != nil {
-			return nil, fmt.Errorf("hostexec: read file range: %w", err)
-		}
-		return data, nil
 	}
 	var reader io.Reader = file
 	if limit != 0 {
@@ -315,43 +240,10 @@ func (*Local) WriteFile(_ context.Context, path string, data []byte, perm fs.Fil
 	return nil
 }
 
-// Symlink makes link a symbolic link to target.
-func (*Local) Symlink(_ context.Context, target, link string) error {
-	if err := os.Symlink(target, link); err != nil {
-		return fmt.Errorf("hostexec: symlink: %w", err)
-	}
-	return nil
-}
-
-// MkdirTemp makes a new directory in dir, named from pattern as os.MkdirTemp names it, and returns its path.
-func (*Local) MkdirTemp(_ context.Context, dir, pattern string) (string, error) {
-	made, err := os.MkdirTemp(dir, pattern)
-	if err != nil {
-		return "", fmt.Errorf("hostexec: mkdir temp: %w", err)
-	}
-	return made, nil
-}
-
 // MkdirAll makes path and any missing parents of it.
 func (*Local) MkdirAll(_ context.Context, path string, perm fs.FileMode) error {
 	if err := os.MkdirAll(path, perm); err != nil {
 		return fmt.Errorf("hostexec: mkdir: %w", err)
-	}
-	return nil
-}
-
-// Remove removes the file or empty directory at path.
-func (*Local) Remove(_ context.Context, path string) error {
-	if err := os.Remove(path); err != nil {
-		return fmt.Errorf("hostexec: remove: %w", err)
-	}
-	return nil
-}
-
-// Rename renames the file at from to to, replacing a file at to in one step, as os.Rename does on the same file system.
-func (*Local) Rename(_ context.Context, from, to string) error {
-	if err := os.Rename(from, to); err != nil {
-		return fmt.Errorf("hostexec: rename: %w", err)
 	}
 	return nil
 }

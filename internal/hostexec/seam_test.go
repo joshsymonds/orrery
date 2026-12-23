@@ -19,7 +19,7 @@ const seamHolderPath = "github.com/joshsymonds/orrery/internal/holder"
 
 // seamPackages returns the engine packages the scan covers, each a directory under internal/.
 func seamPackages() []string {
-	return []string{"enginehost", "build", "compose", "interpret", "guard", "pools", "gates", "reviewers", "roles"}
+	return []string{"enginehost", "roles"}
 }
 
 // seamExemptFiles returns the files the scan skips, by their path under internal/. Each is controller-side or
@@ -37,8 +37,6 @@ func seamExemptFiles() map[string]bool {
 		// The limit prober: it runs claude as a process group of its own and kills that group with syscall.Kill, like Haiku,
 		// and its Exec seam takes *exec.Cmd, so it imports os/exec.
 		"enginehost/limitprobe.go": true,
-		// Controller-side blobs: evidence bytes are stored under the controller's state directory, not on a host.
-		"enginehost/evidenceblob.go": true,
 	}
 }
 
