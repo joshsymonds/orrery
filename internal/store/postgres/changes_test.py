@@ -39,6 +39,8 @@ class ChangesTest(Cluster):
             ("receipt", "UPDATE sessions SET pane='new'"),
             ("receipt", "DELETE FROM client_messages"),
             ("prompt", "TRUNCATE events"),
+            ("prompt", "UPDATE steps SET status='done'"),
+            ("receipt", "DELETE FROM steps"),
         ):
             with self.subTest(scope=scope, sql=statement), self.assertRaisesRegex(psycopg.Error, "scope"):
                 with self.pg.transaction(force_rollback=True):
@@ -96,10 +98,28 @@ class ChangesTest(Cluster):
                 self.pg.execute(statement)
                 self.assertEqual(self.flush(), {"sessions": sessions, "seq": 0})
 
+    def test_step_changes_reach_the_caller(self):
+        with self.pg.transaction(force_rollback=True):
+            for statement, sessions in (
+                ("""INSERT INTO steps (id,agent,prompt,output_schema,workspace,revision,worktree,done_value,
+                        read_only,owned,started,checks,result,status,end_value,reason,ended,caller)
+                    SELECT id,'','','','','','','',false,'',1,'[]','','','','',0,caller
+                    FROM (VALUES ('called','caller'),('alone','')) AS made(id,caller)""", ["caller"]),
+                ("UPDATE steps SET loop_stage='working' WHERE id='called'", ["caller"]),
+                ("UPDATE steps SET loop_stage='working' WHERE id='alone'", []),
+                ("UPDATE steps SET status='done' WHERE id='none'", []),
+                # Only inserts and updates are captured.
+                ("DELETE FROM steps WHERE id='called'", []),
+            ):
+                with self.subTest(sql=statement):
+                    self.begin()
+                    self.pg.execute(statement)
+                    self.assertEqual(self.flush(), {"sessions": sessions, "seq": 0})
+
     def test_captured_tables(self):
         self.assertEqual(self.sql("""
             SELECT tgrelid::regclass::text FROM pg_trigger WHERE tgname='capture_session' ORDER BY 1"""),
-            ["caller_events", "engine_text", "events", "prompt_states", "put_off_questions"])
+            ["caller_events", "engine_text", "events", "prompt_states", "put_off_questions", "steps"])
 
 
 if __name__ == "__main__":

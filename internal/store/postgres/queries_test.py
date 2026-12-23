@@ -35,7 +35,8 @@ class QueriesTest(Cluster):
         return pg
 
     def test_inventory_and_parameter_types(self):
-        expected = set(re.findall(r"-- name: (\w+) :", (HERE.parent / "queries.sql").read_text()))
+        expected = {name for file in [HERE.parent / "queries.sql", *(HERE.parent / "queries").glob("*.sql")]
+                    for name in re.findall(r"-- name: (\w+) :", file.read_text())}
         self.assertTrue(expected)
         self.assertEqual(self.queries.keys(), expected)
         pg = self.connect()
@@ -50,11 +51,58 @@ class QueriesTest(Cluster):
         with pg.transaction(force_rollback=True):
             pg.execute("SELECT orrery_internal.begin_write()")
             pg.execute(self.queries["InsertEvent"], ("tool", "engine_block", 1, payload))
+            self.assertEqual(pg.execute(self.queries["HasStepWork"], ("tool",)).fetchone(), (1,))
             calls = pg.execute(self.queries["ListTurnCallBlocks"], ("tool",)).fetchall()
             self.assertEqual(calls, [(r"literal\u0000", 1)])
             self.assertEqual(pg.execute("SELECT payload FROM events WHERE session_id='tool'").fetchone(), (payload,))
             projected = pg.execute("SELECT orrery_internal.project_json($1)->>'content'", (payload,)).fetchone()
             self.assertEqual(projected, ("a\ufffdb",))
+
+    def test_standalone_step(self):
+        pg = self.connect()
+
+        def rows(name, *args):
+            cursor = pg.execute(self.queries[name], args)
+            return [dict(zip((c.name for c in cursor.description), row)) for row in cursor]
+
+        with pg.transaction(force_rollback=True):
+            pg.execute("SELECT orrery_internal.begin_write()")
+            pg.execute("""
+                INSERT INTO sessions (id,server,pane,kind,harness,model)
+                VALUES ('s','','','step','claude','opus')""")
+            started = {
+                "id": "s", "agent": "builder", "prompt": "Build it", "output_schema": '{"type":"object"}',
+                "workspace": "/repo", "revision": "rev", "worktree": "/tree", "checkout_head": "head",
+                "checkout_hash": "hash", "done_value": "done", "read_only": False, "scratch": False,
+                "owned": '["a.go"]', "unowned": 0, "started": 1, "loop_stage": "working", "loop_stage_from": 1,
+                "agents": "{}", "caller": "caller", "host": "h", "purpose": "Build", "role": "writer",
+                "prompt_bytes": 8, "prompt_sections": "[]",
+            }
+            pg.execute(self.queries["InsertStep"], tuple(started.values()))
+            [step] = rows("GetStep", "s")
+            self.assertEqual({key: step[key] for key in started}, started)
+            self.assertEqual((step["checks"], step["result"], step["end_value"], step["harness"], step["model"]),
+                             ("[]", "", "", "claude", "opus"))
+            self.assertEqual([row["id"] for row in rows("ListOpenSteps")], ["s"])
+            self.assertEqual(rows("ListPendingCallerSteps", "caller"), [])
+
+            # The listing's summary survives a zero byte elsewhere in the result.
+            result = r'{"summary":"ok","detail":"a\u0000b"}'
+            checks = '[{"name":"test","passed":true}]'
+            pg.execute(self.queries["UpdateStepReturn"], (result, checks, "s"))
+            pg.execute(self.queries["UpdateStepEnd"], ("done", "done", "", "", 2, "s"))
+            self.assertEqual(rows("ListOpenSteps"), [])
+            [ended] = rows("ListPendingCallerSteps", "caller")
+            self.assertEqual((ended["id"], ended["result"], ended["checks"], ended["ended"]),
+                             ("s", result, checks, 2))
+            [listing] = rows("ListCallerStepListings", "caller")
+            self.assertEqual((listing["summary"], listing["checks"], listing["loop_stage"], listing["host"],
+                              listing["harness"], listing["model"]),
+                             ("ok", checks, "working", "h", "claude", "opus"))
+
+            # Once the caller is told of the end, the step is no longer pending.
+            pg.execute(self.queries["InsertCallerEvent"], ("step:s", "caller", 3))
+            self.assertEqual(rows("ListPendingCallerSteps", "caller"), [])
 
     def test_recovery_skips_history_without_queued_writes(self):
         pg = self.connect()
