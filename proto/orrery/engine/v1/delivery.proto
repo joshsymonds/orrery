@@ -49,6 +49,7 @@ message Signal {
   string event = 1;
   string detail = 2;
   string question_id = 3;
+  string change = 4;
 }
 
 message PublicationGrant {
@@ -363,6 +364,7 @@ message Notice {
   string cause = 4;
   string delivered_to = 5;
   bool acknowledged = 6;
+  string question_id = 7;
 }
 
 message Design {

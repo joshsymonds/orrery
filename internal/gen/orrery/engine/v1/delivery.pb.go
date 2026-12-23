@@ -500,6 +500,7 @@ type Signal struct {
 	Event         string                 `protobuf:"bytes,1,opt,name=event,proto3" json:"event,omitempty"`
 	Detail        string                 `protobuf:"bytes,2,opt,name=detail,proto3" json:"detail,omitempty"`
 	QuestionId    string                 `protobuf:"bytes,3,opt,name=question_id,json=questionId,proto3" json:"question_id,omitempty"`
+	Change        string                 `protobuf:"bytes,4,opt,name=change,proto3" json:"change,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -551,6 +552,13 @@ func (x *Signal) GetDetail() string {
 func (x *Signal) GetQuestionId() string {
 	if x != nil {
 		return x.QuestionId
+	}
+	return ""
+}
+
+func (x *Signal) GetChange() string {
+	if x != nil {
+		return x.Change
 	}
 	return ""
 }
@@ -3360,6 +3368,7 @@ type Notice struct {
 	Cause         string                 `protobuf:"bytes,4,opt,name=cause,proto3" json:"cause,omitempty"`
 	DeliveredTo   string                 `protobuf:"bytes,5,opt,name=delivered_to,json=deliveredTo,proto3" json:"delivered_to,omitempty"`
 	Acknowledged  bool                   `protobuf:"varint,6,opt,name=acknowledged,proto3" json:"acknowledged,omitempty"`
+	QuestionId    string                 `protobuf:"bytes,7,opt,name=question_id,json=questionId,proto3" json:"question_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3434,6 +3443,13 @@ func (x *Notice) GetAcknowledged() bool {
 		return x.Acknowledged
 	}
 	return false
+}
+
+func (x *Notice) GetQuestionId() string {
+	if x != nil {
+		return x.QuestionId
+	}
+	return ""
 }
 
 type Design struct {
@@ -3751,12 +3767,13 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\tdesign_id\x18\x01 \x01(\tR\bdesignId\x12\x1e\n" +
 	"\n" +
 	"generation\x18\x02 \x01(\x03R\n" +
-	"generation\"W\n" +
+	"generation\"o\n" +
 	"\x06Signal\x12\x14\n" +
 	"\x05event\x18\x01 \x01(\tR\x05event\x12\x16\n" +
 	"\x06detail\x18\x02 \x01(\tR\x06detail\x12\x1f\n" +
 	"\vquestion_id\x18\x03 \x01(\tR\n" +
-	"questionId\"T\n" +
+	"questionId\x12\x16\n" +
+	"\x06change\x18\x04 \x01(\tR\x06change\"T\n" +
 	"\x10PublicationGrant\x12\x1c\n" +
 	"\tcandidate\x18\x01 \x01(\tR\tcandidate\x12\"\n" +
 	"\fdestinations\x18\x02 \x03(\tR\fdestinations\"\xac\x03\n" +
@@ -4044,14 +4061,16 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\x06reason\x18\x01 \x01(\v2\x18.orrery.engine.v1.SignalR\x06reason\x12\x1c\n" +
 	"\trecipient\x18\x02 \x01(\tR\trecipient\x12\x1c\n" +
 	"\tsatisfied\x18\x03 \x01(\bR\tsatisfied\x12\x16\n" +
-	"\x06inline\x18\x04 \x01(\bR\x06inline\"\xab\x01\n" +
+	"\x06inline\x18\x04 \x01(\bR\x06inline\"\xcc\x01\n" +
 	"\x06Notice\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1c\n" +
 	"\trecipient\x18\x02 \x01(\tR\trecipient\x12\x16\n" +
 	"\x06source\x18\x03 \x01(\tR\x06source\x12\x14\n" +
 	"\x05cause\x18\x04 \x01(\tR\x05cause\x12!\n" +
 	"\fdelivered_to\x18\x05 \x01(\tR\vdeliveredTo\x12\"\n" +
-	"\facknowledged\x18\x06 \x01(\bR\facknowledged\"\xa8\a\n" +
+	"\facknowledged\x18\x06 \x01(\bR\facknowledged\x12\x1f\n" +
+	"\vquestion_id\x18\a \x01(\tR\n" +
+	"questionId\"\xa8\a\n" +
 	"\x06Design\x12>\n" +
 	"\n" +
 	"agreements\x18\x01 \x03(\v2\x1e.orrery.engine.v1.AgreeRequestR\n" +
