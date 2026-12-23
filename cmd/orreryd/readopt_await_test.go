@@ -36,7 +36,7 @@ type awaitFixture struct {
 	socket string
 	// clock is the clock of orreryd's host timers. The test never moves it, so no wait of orreryd's own fires on it.
 	clock  *restartClock
-	router *recordingRouter
+	router discardRouter
 	// stop stops the sessions of the running orreryd, as serve does: its context ends first (see start).
 	stop func() error
 }
@@ -95,7 +95,7 @@ func newAwaitFixture(t *testing.T) *awaitFixture {
 	return &awaitFixture{
 		fleet: fleet, getenv: getenv, path: path, store: openPaneStore(t, path),
 		shell: shell, claude: claude, socket: filepath.Join(root, "orreryd.sock"),
-		clock: newRestartClock(make(chan struct{}, 1)), router: newRecordingRouter(),
+		clock: newRestartClock(make(chan struct{}, 1)), router: discardRouter{},
 	}
 }
 

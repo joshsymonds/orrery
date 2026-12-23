@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/joshsymonds/orrery/internal/cli"
+	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/fleetagent"
 	"github.com/joshsymonds/orrery/internal/fleetctl"
@@ -29,6 +31,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/storetest"
+	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
 // controllerNodeFleet returns the fleet that a startSessions takes to reach the controller's node, a test node for the
@@ -45,7 +48,7 @@ func controllerNodeFleet(
 	keeper := newTestKeeper(st, []string{name}, routingNow, idleClock{}.After)
 	reportHeartbeat(t, keeper, name)
 	runNodeOn(t, keeper, name, opts, getenv)
-	return &enginehost.Fleet{Router: &recordingRouter{}, Keeper: keeper, Work: keeper}
+	return &enginehost.Fleet{Router: discardRouter{}, Keeper: keeper, Work: keeper}
 }
 
 // runNodeOn runs the node of name on keeper, a Keeper that hears name, until the test ends: a node.Agent answers each Work
@@ -261,29 +264,15 @@ func runAgentOn(t *testing.T, keeper *fleetctl.Keeper, name string, agent *node.
 	return stop
 }
 
-// quietHostMemory is the memory quietHostReadings report as both total and available.
-const quietHostMemory = 64 << 30
-
-// quietHostReadings are the readings reportHealth reports: a machine with no load, no memory stall and all of
-// quietHostMemory available. They are fixed, not sampled from the machine the test runs on, so no test reads the
-// load of that machine.
-func quietHostReadings() *fleetv1.HostReadings {
-	return &fleetv1.HostReadings{
-		PressureRead: true,
-		MemTotal:     quietHostMemory,
-		MemAvailable: quietHostMemory,
-		Cpus:         8,
-	}
-}
-
-// reportHealth stores the health of host through keeper, with quietHostReadings as its readings, so the controller reads
-// host's load and state as it reads any host's.
+// reportHealth stores the health of host through keeper, so the controller reads host's load and state as it reads any
+// host's. Its readings are of a machine with no load and no memory in use. They are fixed, not sampled from the machine
+// the test runs on, so no test reads the load of that machine.
 func reportHealth(t *testing.T, keeper *fleetctl.Keeper, host string) {
 	t.Helper()
 	health := &fleetv1.Health{
 		Time:     timestamppb.New(routingNow()),
 		Protocol: fleetctl.ProtocolVersion,
-		Readings: quietHostReadings(),
+		Readings: &fleetv1.HostReadings{},
 	}
 	req := &fleetv1.ReportRequest{Body: &fleetv1.ReportRequest_Health{Health: health}}
 	if _, err := keeper.Report(t.Context(), host, req); err != nil {
@@ -543,7 +532,7 @@ func TestControllerRunsNodeNoLocalRouting(t *testing.T) {
 
 // TestControllerRunsNodeStoppedKeepsSessions starts a session on the controller's host, then stops the controller's node. The
 // session's holder keeps running on the machine while the node is gone. Once a node for the controller's name is heard again,
-// the session's holder answers through it, so the session resumes through the node.
+// the session resumes through it: a prompt sent then reaches the holder that kept running, and its turn is answered.
 func TestControllerRunsNodeStoppedKeepsSessions(t *testing.T) {
 	t.Parallel()
 	getenv, _ := hostMigrationEnv(t, "")
@@ -556,7 +545,8 @@ func TestControllerRunsNodeStoppedKeepsSessions(t *testing.T) {
 	ctx := t.Context()
 
 	const session = "controller-kept"
-	if _, err := host.Launch(ctx, holderhost.Spec{Session: session, Dir: t.TempDir()}); err != nil {
+	launched, err := host.Launch(ctx, holderhost.Spec{Session: session, Dir: t.TempDir()})
+	if err != nil {
 		t.Fatalf("launch session on %s: %v", controllerNodeName, err)
 	}
 	holders, err := holder.HoldersDir(getenv)
@@ -574,17 +564,38 @@ func TestControllerRunsNodeStoppedKeepsSessions(t *testing.T) {
 	}
 
 	runAgentOn(t, keeper, controllerNodeName, newNodeAgent(t, shell, claude, "", getenv))
-	alive, err := host.HolderAlive(ctx, dir)
-	if err != nil || !alive {
-		t.Fatalf(
-			"holder of %s once its node is heard again = %v, %v; want it answered alive through the node",
-			session,
-			alive,
-			err,
-		)
+	const prompt = "after-node-stop"
+	if err := launched.Prompt(prompt, "hello"); err != nil {
+		t.Fatalf("prompt session %s once its node is heard again: %v", session, err)
+	}
+	if ended := awaitDriverTurn(t, launched); ended.IsError || !slices.Equal(ended.Answered, []string{prompt}) {
+		t.Fatalf("turn of %s once its node is heard again = %+v, want it to answer prompt %s", session, ended, prompt)
 	}
 	if err := host.Stop(ctx, session); err != nil {
 		t.Fatalf("stop session on %s: %v", controllerNodeName, err)
+	}
+}
+
+// awaitDriverTurn reads the lines of sess until one carries the end of a turn, and returns that end. It fails the test when
+// the session ends first, or once waittest.Guard fires.
+func awaitDriverTurn(t *testing.T, sess session.Driver) session.TurnEnded {
+	t.Helper()
+	guard, stopGuard := waittest.Guard(t)
+	defer stopGuard()
+	for {
+		select {
+		case line, ok := <-sess.Lines():
+			if !ok {
+				t.Fatal("the session ended before its turn did")
+			}
+			for _, event := range line.Events {
+				if ended, isEnd := event.(session.TurnEnded); isEnd {
+					return ended
+				}
+			}
+		case <-guard:
+			t.Fatal("the session's turn never ended")
+		}
 	}
 }
 

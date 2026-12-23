@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"sync"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
@@ -196,54 +195,17 @@ func openTempStore(t *testing.T) *store.Store {
 	return st
 }
 
-// recordingRouter is the router a test hands startSessions. It keeps the notices and the seen reports it is given. The
-// loops that route call it from their own goroutines, so both are guarded by a lock. moved holds one pending
-// signal, sent after each is kept, so a test waits for the next one.
-type recordingRouter struct {
-	mu      sync.Mutex
-	notices []route.Notice
-	seens   []notice.Key
-	moved   chan struct{}
-}
+// discardRouter is the router a test hands startSessions when it reads no notice. It keeps nothing.
+type discardRouter struct{}
 
-// newRecordingRouter returns an empty recordingRouter.
-func newRecordingRouter() *recordingRouter {
-	return &recordingRouter{moved: make(chan struct{}, 1)}
-}
+// Notify does nothing.
+func (discardRouter) Notify(context.Context, route.Notice) {}
 
-// Notify keeps n.
-func (r *recordingRouter) Notify(_ context.Context, n route.Notice) {
-	r.mu.Lock()
-	r.notices = append(r.notices, n)
-	r.mu.Unlock()
-	r.signal()
-}
+// Changed does nothing.
+func (discardRouter) Changed(notice.Key) {}
 
-// Changed does nothing: these tests read no pane changes.
-func (r *recordingRouter) Changed(notice.Key) {}
-
-// Seen keeps the key of the notice that ended.
-func (r *recordingRouter) Seen(_ context.Context, key notice.Key, _ int64) {
-	r.mu.Lock()
-	r.seens = append(r.seens, key)
-	r.mu.Unlock()
-	r.signal()
-}
-
-// signal leaves one pending signal on moved, unless one is already pending.
-func (r *recordingRouter) signal() {
-	select {
-	case r.moved <- struct{}{}:
-	default:
-	}
-}
-
-// received returns a copy of the notices kept so far.
-func (r *recordingRouter) received() []route.Notice {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return append([]route.Notice(nil), r.notices...)
-}
+// Seen does nothing.
+func (discardRouter) Seen(context.Context, notice.Key, int64) {}
 
 // openSessionStore opens a new store in fresh XDG directories. It returns the store and the environment that names it.
 // The state directory is a short one, since a session's holder socket lies under it and a socket path has a length limit.

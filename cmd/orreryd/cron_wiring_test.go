@@ -95,13 +95,13 @@ func cronWiringHTTP(t *testing.T, path string) *http.Client {
 	return &http.Client{Transport: transport}
 }
 
-// callCronList lists the cron jobs of cronWiringSession through the Crons service that client reaches at base. It is the
+// callCronList lists the cron jobs of cronWiringSession through the Crons service that client reaches. It is the
 // call a test makes to check that the session services answer, since it needs the store and changes nothing.
-func callCronList(t *testing.T, client *http.Client, base string, opts ...connect.ClientOption) error {
+func callCronList(t *testing.T, client *http.Client, opts ...connect.ClientOption) error {
 	t.Helper()
 	list := connect.NewRequest(&v1.CronCallRequest{ToolName: "CronList", ToolUseId: cronWiringTool, ToolInput: "{}"})
 	list.Header().Set(protocol.HeaderSession, cronWiringSession)
-	_, err := enginev1connect.NewCronsClient(client, base, opts...).CronCall(t.Context(), list)
+	_, err := enginev1connect.NewCronsClient(client, "http://crons.invalid", opts...).CronCall(t.Context(), list)
 	return err
 }
 

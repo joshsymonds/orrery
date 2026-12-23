@@ -125,8 +125,8 @@ func startUpgradeController(
 	keeper := newTestKeeper(st, []string{upgradeHost}, routingNow, idleClock{}.After)
 	reportHeartbeat(t, keeper, upgradeHost)
 	c.stopNode = runAgentOn(t, keeper, upgradeHost, agent)
-	opts.fleet = &enginehost.Fleet{Router: &recordingRouter{}, Keeper: keeper, Work: keeper}
-	host, err := startSessions(t.Context(), opts, upgradeHost, st, &recordingRouter{},
+	opts.fleet = &enginehost.Fleet{Router: discardRouter{}, Keeper: keeper, Work: keeper}
+	host, err := startSessions(t.Context(), opts, upgradeHost, st, discardRouter{},
 		slog.New(slog.DiscardHandler), getenv)
 	if err != nil {
 		t.Fatalf("startSessions: %v", err)
@@ -218,7 +218,8 @@ func requireUpgradeSession(t *testing.T, st *store.Store, stateDir, id string) {
 		t.Fatalf("read engine row of session %s: %v", id, err)
 	}
 	if row.Host != upgradeHost || row.State != string(protocol.StateWorking) {
-		t.Errorf("session %s is stored on host %q in state %q, want host %q working", id, row.Host, row.State, upgradeHost)
+		t.Errorf("session %s is stored on host %q in state %q, want host %q working",
+			id, row.Host, row.State, upgradeHost)
 	}
 	if !slices.Contains(upgradeHolderSessions(t, stateDir), id) {
 		t.Errorf("the controller's state directory holds no holder of session %s", id)

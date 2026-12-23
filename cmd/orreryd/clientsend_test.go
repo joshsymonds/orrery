@@ -104,7 +104,7 @@ func startSendHost(t *testing.T, st *store.Store, fx sendFixture) (*sessionHost,
 	stopNode := runAgentOn(t, keeper, sendHost,
 		newNodeAgent(t, opts.sessionShell, opts.claude, opts.holderScope, fx.getenv))
 	opts.fleet = &enginehost.Fleet{
-		Router: &recordingRouter{}, Keeper: sendKeeper{Keeper: keeper, sent: fx.sent}, Work: keeper,
+		Router: discardRouter{}, Keeper: sendKeeper{Keeper: keeper, sent: fx.sent}, Work: keeper,
 	}
 	host, err := startSessions(t.Context(), opts, sendHost, st, nil, slog.New(slog.DiscardHandler), fx.getenv)
 	if err != nil {

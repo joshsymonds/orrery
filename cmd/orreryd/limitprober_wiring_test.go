@@ -142,7 +142,7 @@ func startLimitProbeWiringHost(t *testing.T, gateway string, rec *limitProbeWiri
 	}
 	opts.fleet = controllerNodeFleet(t, st, limitProbeWiringHost, opts, getenv)
 	host, err := startSessions(
-		t.Context(), opts, limitProbeWiringHost, st, newRecordingRouter(),
+		t.Context(), opts, limitProbeWiringHost, st, discardRouter{},
 		slog.New(slog.NewTextHandler(logs, nil)), getenv)
 	if err != nil {
 		t.Fatalf("startSessions: %v", err)

@@ -292,11 +292,11 @@ func reportHeartbeat(t *testing.T, keeper *fleetctl.Keeper, host string) {
 // selects on its answer. The agent's Take opens on its own goroutine. When the caller has a fake clock, fire fires the waits the
 // agent armed meanwhile, such as the reconnect after a relay restart: once on entry, for a wait whose signal an earlier wait
 // already took, and again each time armed, the clock's armed-wait signal, arrives, since a fire can arm the next wait. A caller
-// with no clock passes nil for both. The probe is answered once it is sent, so it leaves no item behind. The wait fails with
+// with no clock passes nil for both. The probe is answered once it is sent, so it leaves no unsettled item. The wait fails with
 // host named once waittest.Guard fires.
 func awaitTakeOpen(t *testing.T, keeper *fleetctl.Keeper, host string, armed <-chan struct{}, fire func()) {
 	t.Helper()
-	probe := &fleetv1.Work{Kind: &fleetv1.Work_HolderAlive{HolderAlive: &fleetv1.HolderAlive{}}}
+	probe := &fleetv1.Work{Kind: &fleetv1.Work_Sessions{Sessions: &fleetv1.Sessions{}}}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	answered := make(chan error, 1)

@@ -138,7 +138,7 @@ func TestStoreOpenRetryServesWithStoreAfterBusyOpen(t *testing.T) {
 	}
 
 	sessions := cronWiringHTTP(t, protocol.SessionSocketPath(socket))
-	if err = callCronList(t, sessions, "http://crons.invalid"); err != nil {
+	if err = callCronList(t, sessions); err != nil {
 		t.Fatalf("CronList after the retried open: %v", err)
 	}
 	if n := strings.Count(logs.String(), storeRetryOpenLine); n != 1 {

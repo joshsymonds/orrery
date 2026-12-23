@@ -194,7 +194,7 @@ func TestSessionsHandoffsMetricsToWriter(t *testing.T) {
 	opts.metrics = daemon
 	opts.fleet = controllerNodeFleet(t, st, wiringHost, opts, getenv)
 	host, err := startSessions(
-		ctx, opts, wiringHost, st, &recordingRouter{},
+		ctx, opts, wiringHost, st, discardRouter{},
 		slog.New(slog.DiscardHandler), getenv)
 	if err != nil {
 		t.Fatalf("startSessions: %v", err)
@@ -250,7 +250,7 @@ func TestSessionsHandlerOptionsRecordRPCs(t *testing.T) {
 	}
 
 	sessions := cronWiringHTTP(t, protocol.SessionSocketPath(socket))
-	if err := callCronList(t, sessions, "http://crons.invalid"); err != nil {
+	if err := callCronList(t, sessions); err != nil {
 		t.Fatalf("CronList: %v", err)
 	}
 

@@ -51,7 +51,7 @@ func startHousekeepHost(t *testing.T, st *store.Store, getenv func(string) strin
 	}
 	opts.fleet = controllerNodeFleet(t, st, housekeepWakeHost, opts, getenv)
 	host, err := startSessions(
-		t.Context(), opts, housekeepWakeHost, st, &recordingRouter{}, slog.New(slog.DiscardHandler), getenv)
+		t.Context(), opts, housekeepWakeHost, st, discardRouter{}, slog.New(slog.DiscardHandler), getenv)
 	if err != nil {
 		t.Fatalf("startSessions: %v", err)
 	}

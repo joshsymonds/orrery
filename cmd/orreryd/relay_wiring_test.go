@@ -114,7 +114,7 @@ func TestRelayAuthOrrerydServesListedAgent(t *testing.T) {
 	opts.relayWhoIs = relayWhoIs{own: relayAddr, peer: &tailcfg.Node{Name: relayAgentFQDN + "."}}
 	startHostMigrationServe(t, getenv, opts)
 
-	if err := callCronList(t, relayHTTP(t, relayAddr), "http://crons.invalid", secretOption()); err != nil {
+	if err := callCronList(t, relayHTTP(t, relayAddr), secretOption()); err != nil {
 		t.Fatalf("CronList through the relay at %s: %v", relayAddr, err)
 	}
 }
@@ -133,7 +133,7 @@ func TestRelayAuthOrrerydNoHostsFileOpensNothing(t *testing.T) {
 	startHostMigrationServe(t, getenv, opts)
 
 	sessions := cronWiringHTTP(t, protocol.SessionSocketPath(socket))
-	if err := callCronList(t, sessions, "http://crons.invalid"); err != nil {
+	if err := callCronList(t, sessions); err != nil {
 		t.Fatalf("CronList on the sessions socket: %v", err)
 	}
 	conn, dialErr := (&net.Dialer{}).DialContext(t.Context(), "tcp", relayAddr)

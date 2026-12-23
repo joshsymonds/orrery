@@ -14,7 +14,7 @@ func TestNativeUsageWithoutGateway(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	host, _ := startSessionsHost(t, st, getenv, &recordingRouter{})
+	host, _ := startSessionsHost(t, st, getenv, discardRouter{})
 	defer func() {
 		if err := host.stop(); err != nil {
 			t.Errorf("stop sessions: %v", err)
