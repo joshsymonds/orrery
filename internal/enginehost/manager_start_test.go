@@ -21,7 +21,9 @@ func hasFlagValue(args, flag, value string) bool {
 	return false
 }
 
-func TestStartPassesModelToClaudeAndResumeOmitsIt(t *testing.T) {
+// TestStartPassesModelToClaudeAndResumeKeepsIt starts a session on a model alias, and checks that claude starts with the
+// alias and that a resume starts it with the model the session reported it ran.
+func TestStartPassesModelToClaudeAndResumeKeepsIt(t *testing.T) {
 	t.Parallel()
 	m, path := newTestManager(t, fakeClaudePath(t))
 	dir := t.TempDir()
@@ -49,8 +51,8 @@ func TestStartPassesModelToClaudeAndResumeOmitsIt(t *testing.T) {
 	if !hasFlagValue(args[0], "--model", "haiku") {
 		t.Fatalf("first start args = %q, want --model haiku", args[0])
 	}
-	if strings.Contains(args[1], "--model") {
-		t.Fatalf("resumed start args = %q, want no --model", args[1])
+	if !hasFlagValue(args[1], "--model", "claude-haiku-5-5") {
+		t.Fatalf("resumed start args = %q, want --model claude-haiku-5-5", args[1])
 	}
 }
 
