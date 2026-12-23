@@ -1171,7 +1171,7 @@ func buildRuns(acts []Action) (planTurn bool, seqs []int64) {
 		switch act.NodeKind {
 		case kindPlan:
 			planTurn = true
-		case kindBuild:
+		case kindBuild, store.EngineerRun:
 			seqs = append(seqs, act.Task)
 		}
 	}

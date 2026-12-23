@@ -20,7 +20,7 @@ const kindBuild = "build"
 // the earlier plan's path (PlanMark). The interpreter settles and integrates a plan's tasks by this rule, a correction
 // round's closure records them, a loop round counts them as planned, and the clients are shown them.
 func PlanTask(task store.ChangeTask, plan store.NodeRun, runs []store.NodeRun) bool {
-	if task.Turn > plan.Mark {
+	if task.Turn > plan.Mark || plan.Kind == store.EngineerRun && task.DirectAssignment() {
 		return true
 	}
 	return slices.ContainsFunc(runs, func(run store.NodeRun) bool {
@@ -57,6 +57,6 @@ func neverBuilt(task store.ChangeTask, runs []store.NodeRun) bool {
 		return false
 	}
 	return !slices.ContainsFunc(runs, func(run store.NodeRun) bool {
-		return run.Kind == kindBuild && run.Task == task.Seq
+		return run.Kind == kindBuild && run.Task == task.Seq || run.Kind == store.EngineerRun && task.DirectAssignment()
 	})
 }

@@ -82,22 +82,14 @@ func TestDirectAssignmentStartsWithoutAPlanner(t *testing.T) {
 			}
 		}
 	}
-	built := false
-	for _, act := range Decide(flow, rows, reg) {
-		if act.Trigger != nil || act.NodeKind == kindPlan {
-			t.Errorf("the assignment woke a planner: %+v", act)
-		}
-		built = built || act.Kind == ActStart && act.Runs[0].Path == "plan/work" && act.Runs[0].Task == 1
-	}
-	if !built {
-		t.Fatal("the assignment was not built")
-	}
-	rows.Runs = append(rows.Runs, store.NodeRun{Path: "plan/work", Kind: kindBuild, Task: 1, State: store.NodeRunning})
 	acts = Decide(flow, rows, reg)
-	if len(acts) != 1 || acts[0].Kind != ActRun || acts[0].NodeKind != kindBuild || acts[0].Task != 1 {
+	if len(acts) != 1 || acts[0].Kind != ActRun || acts[0].NodeKind != store.EngineerRun ||
+		acts[0].Task != 1 || acts[0].Path != plan.Path {
 		t.Fatalf("engineer dispatch = %+v", acts)
 	}
-	rows.Runs[1].State = store.NodeEnded
+	if turn, work := buildRuns(acts); turn || len(work) != 1 || work[0] != 1 {
+		t.Fatalf("commission did not reach execution: turn=%v, work=%v", turn, work)
+	}
 	rows.Epic.Tasks[0].Status = taskDone
 	acts = Decide(flow, rows, reg)
 	if len(acts) != 1 || acts[0].Kind != ActStart || acts[0].Runs[0].Path != "plan/candidate/integrate" {
@@ -135,7 +127,7 @@ func TestEngineerReturnResumesAtWork(t *testing.T) {
 		{Path: "release/A1/work", Kind: "engineer", State: store.NodeRunning},
 	}}
 	acts := Decide(flow, rows, reg)
-	if len(acts) != 1 || acts[0].Kind != ActStart || acts[0].Runs[0].Path != "release/A1/work/work" || acts[0].Trigger != nil {
+	if len(acts) != 1 || acts[0].Kind != ActRun || acts[0].Path != "release/A1/work" || acts[0].NodeKind != store.EngineerRun {
 		t.Fatalf("did not resume correction: %+v", acts)
 	}
 	rows.Runs[2].State = store.NodeEnded

@@ -18,9 +18,6 @@ func (p pass) engineer(def workflow.Node, run store.NodeRun) []Action {
 	if !epic.DirectAssignment() {
 		return nil
 	}
-	if len(epic.Tasks) != 1 {
-		return p.plan(def, run, kinds.Plan{}.Decide(kinds.Node{Def: def, Run: run}, p.rows))
-	}
 	if p.rows.Pending != 0 || p.rows.Actions != 0 || slices.ContainsFunc(epic.Turns, turnIsRunning) {
 		return []Action{{Kind: ActRun, Path: run.Path, NodeKind: kindPlan}}
 	}
@@ -28,26 +25,17 @@ func (p pass) engineer(def workflow.Node, run store.NodeRun) []Action {
 		return nil
 	}
 	work := epic.Tasks[0]
-	path := run.Path + "/work"
-	child, exists := p.byPath[path]
-	if work.Status == taskOpen {
-		if !exists {
-			build, ok := firstBuild(def.Body)
-			if !ok {
-				return nil
-			}
-			return []Action{{Kind: ActStart, Runs: []store.NodeRun{{
-				ID: store.NodeRunID(epic.ID, path, run.Round, "assignment"), Path: path, Node: build.ID,
-				Kind: kindBuild, Task: work.Seq, Round: run.Round,
-			}}}}
+	if len(epic.Tasks) != 1 {
+		// An explicit split adds independent scheduled work. Keep driving
+		// any open commission under its own identity alongside that work.
+		acts := p.plan(def, run, kinds.Plan{}.Decide(kinds.Node{Def: def, Run: run}, p.rows))
+		if work.Status == taskOpen && work.Generation == 0 {
+			return append(acts, p.driveEngineer(run, work)...)
 		}
-		if child.State == store.NodeEnded {
-			return []Action{{Kind: ActRebuild, Path: path, Task: work.Seq, Attempt: child.Attempt}}
-		}
-		return p.decideChildren(workflow.Node{ID: child.Node, Kind: kindBuild}, path)
+		return acts
 	}
-	if exists && child.State == store.NodeRunning {
-		return []Action{{Kind: ActEnd, Ends: []store.NodeEnd{{Path: path}}}}
+	if work.Status == taskOpen {
+		return p.driveEngineer(run, work)
 	}
 	checks := slices.DeleteFunc(slices.Clone(def.Body), func(n workflow.Node) bool { return n.Kind == kindBuild })
 	actions, settled := p.walk(checks, scope{prefix: run.Path + "/candidate/", round: run.Round, where: planBody})
@@ -55,4 +43,14 @@ func (p pass) engineer(def workflow.Node, run store.NodeRun) []Action {
 		return actions
 	}
 	return p.complete(def, run, kinds.Action{Kind: kinds.ActEnd, Outcome: "complete"})
+}
+
+// The commission itself owns execution. The work record supplies the
+// checkpoint for retries, receipts and authorizations. There is no child
+// lifecycle to create, reopen or settle.
+func (p pass) driveEngineer(run store.NodeRun, work store.ChangeTask) []Action {
+	if p.rows.Epic.Base == "" || kinds.Ended(p.rows.Epic.Phase) {
+		return nil
+	}
+	return []Action{{Kind: ActRun, Path: run.Path, NodeKind: store.EngineerRun, Task: work.Seq}}
 }
