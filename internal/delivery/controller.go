@@ -52,6 +52,7 @@ type Controller struct {
 	mu         sync.Mutex
 	locks      map[string]*lock
 	checking   sync.Map
+	executions sync.Map // live execution id to Design id, never an authority cache
 	wake       chan struct{}
 	retryScan  chan struct{}
 	intervals  clock.Clock
@@ -121,6 +122,13 @@ func (c *Controller) save(ctx context.Context, s *state) error {
 		return fmt.Errorf("commit Design: %w", err)
 	}
 	s.version++
+	for _, i := range s.Invocations {
+		if i.State == running || i.State == queued {
+			c.executions.Store(i.Id, s.id)
+		} else {
+			c.executions.Delete(i.Id)
+		}
+	}
 	close(s.gate.changed)
 	s.gate.changed = make(chan struct{})
 	c.Wake()
@@ -380,4 +388,34 @@ func (s *state) replay(receipt *v1.OperationReceipt, m mutation, out proto.Messa
 		return errors.New("missing observation for capture receipt")
 	}
 	return nil
+}
+
+// Allowed rechecks authority at a provider prompt boundary. Steps can call it
+// during launch or notice delivery, while the controller holds the Design lock.
+// Use the last committed state, including on restart before the first scan.
+func (c *Controller) Allowed(ctx context.Context, execution string) bool {
+	if design, ok := c.executions.Load(execution); ok {
+		id, valid := design.(string)
+		return valid && c.permits(ctx, id, execution)
+	}
+	ids, err := c.db.OpenDeliveryIDs(ctx)
+	if err != nil {
+		return false
+	}
+	for _, id := range ids {
+		if c.permits(ctx, id, execution) {
+			c.executions.Store(execution, id)
+			return true
+		}
+	}
+	return false
+}
+
+func (c *Controller) permits(ctx context.Context, id, execution string) bool {
+	s, err := c.load(ctx, id)
+	if err != nil {
+		return false
+	}
+	i := s.invocation(execution)
+	return s.authorized(i) && (i.State == running || i.State == queued)
 }

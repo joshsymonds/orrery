@@ -239,3 +239,52 @@ func TestRecoveryIsolatesDesignFailures(t *testing.T) {
 		t.Errorf("fetched all Design bodies %d times", reads)
 	}
 }
+
+// A prompt can be resumed before recovery knows which Design owns the step.
+// A warm lookup after an owner decision must still consult committed state.
+func TestContinuationUsesDurableAuthority(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "private")
+	storetest.Seed(t, file)
+	db, err := store.Open(t.Context(), file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if closeErr := db.Close(); closeErr != nil {
+			t.Error(closeErr)
+		}
+	}()
+	c := New(db, nil, dir, "local", slog.Default(), nil)
+	s, err := c.load(t.Context(), "design")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Agreements = []*v1.AgreeRequest{{DesignId: s.id}}
+	s.Generation = 1
+	s.Execution = active
+	i := s.enqueue(director, "agreement", "base", subject(designKind, s.id))
+	if err = c.save(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	restart := New(db, nil, dir, "local", slog.Default(), nil)
+	if !restart.Allowed(t.Context(), i.Id) {
+		t.Fatal("restart refused current execution")
+	}
+	i.State = running
+	s.Execution = paused
+	if err = c.save(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	if restart.Allowed(t.Context(), i.Id) {
+		t.Fatal("pause did not prevent continuation")
+	}
+	s.Execution = active
+	s.Delivered = &v1.Fulfillment{Explanation: "complete"}
+	if err = c.save(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	if restart.Allowed(t.Context(), i.Id) {
+		t.Fatal("Delivered did not prevent continuation")
+	}
+}
