@@ -308,7 +308,7 @@ func TestWatchIgnoresRetiredPromptKey(t *testing.T) {
 		t,
 		path,
 		store.EventEnginePrompt,
-		`{"text":"fix the build","promptId":"p-1","sender":"engine","round":2}`,
+		`{"text":"fix the build","promptId":"p-1","sender":"engine","retired":2}`,
 	)
 	events := orreryv1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, nil))
 
