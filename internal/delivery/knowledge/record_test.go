@@ -89,7 +89,14 @@ func TestRecordFindingLinksOnlyTheAuthorsReview(t *testing.T) {
 			}
 			want.Findings = append(
 				want.Findings,
-				&v1.Finding{Id: "op", Actor: actor, Generation: 2, Evidence: evidence},
+				&v1.Finding{
+					Id:         "op",
+					Actor:      actor,
+					Generation: 2,
+					Evidence:   evidence,
+					Revision:   "rev-k2",
+					UnixMillis: 5000,
+				},
 			)
 			if linked {
 				want.Reviews[2].Findings = []string{"op"}

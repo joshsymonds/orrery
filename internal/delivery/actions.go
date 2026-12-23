@@ -208,7 +208,10 @@ func (s *state) resume(i *v1.Invocation, cause string) {
 		s.Reviews = append(s.Reviews, &v1.Review{Candidate: i.Subject.Id, Execution: next.Id, Generation: s.Generation})
 	}
 	if i.Role == implementer {
-		s.assignment(i.Subject.Id).Execution = next.Id
+		a := s.assignment(i.Subject.Id)
+		a.Execution = next.Id
+		a.Outcome = v1.AssignmentOutcome_ASSIGNMENT_OUTCOME_UNSPECIFIED
+		a.Disposition = ""
 	}
 	if i.Role == shipper {
 		s.release(i.Subject.Id).Execution = next.Id
@@ -223,6 +226,9 @@ func (c *Controller) observe(
 	out *v1.ActResponse,
 ) error {
 	a := m.GetCapture()
+	if err := knowledge.CheckBlueprints(s.Design, i, a.Blueprints); err != nil {
+		return invalid(err.Error())
+	}
 	if len(a.Argv) == 0 {
 		return invalid("supply command arguments")
 	}

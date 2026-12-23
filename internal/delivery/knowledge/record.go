@@ -36,7 +36,7 @@ func Record(d *v1.Design, actor *v1.Invocation, req *v1.ActRequest, now time.Tim
 	case *v1.ActRequest_Observe:
 		err = s.observe(d, id, action.Observe, now)
 	case *v1.ActRequest_Finding:
-		err = s.find(d, id, action.Finding)
+		err = s.find(d, id, action.Finding, now)
 	case *v1.ActRequest_Resolve:
 		err = s.resolve(d, action.Resolve)
 	case *v1.ActRequest_Note:
@@ -62,7 +62,7 @@ func (s *scope) observe(d *v1.Design, id string, given *v1.Evidence, now time.Ti
 	return nil
 }
 
-func (s *scope) find(d *v1.Design, id string, given *v1.Evidence) error {
+func (s *scope) find(d *v1.Design, id string, given *v1.Evidence, now time.Time) error {
 	evidence, _, err := s.evidence(d, "finding", given)
 	if err != nil {
 		return err
@@ -72,7 +72,12 @@ func (s *scope) find(d *v1.Design, id string, given *v1.Evidence) error {
 		return fmt.Errorf("%w: execution %q has no Review to hold its finding", ErrNotFound, s.actor.Id)
 	}
 	d.Findings = append(d.Findings, &v1.Finding{
-		Id: id, Actor: s.actor.Id, Generation: s.actor.Generation, Evidence: evidence,
+		Id:         id,
+		Actor:      s.actor.Id,
+		Generation: s.actor.Generation,
+		Evidence:   evidence,
+		Revision:   s.revision(d, evidence.Subject),
+		UnixMillis: now.UnixMilli(),
 	})
 	if review != nil {
 		review.Findings = append(review.Findings, id)
@@ -211,6 +216,20 @@ func (s *scope) revision(d *v1.Design, subject *v1.Subject) string {
 func written(what, text string) error {
 	if strings.TrimSpace(text) == "" {
 		return fmt.Errorf("%w: the %s has no text", ErrInvalid, what)
+	}
+	return nil
+}
+
+// CheckBlueprints verifies a capture's references before launching the command.
+func CheckBlueprints(d *v1.Design, actor *v1.Invocation, ids []string) error {
+	s, err := commission(d, actor)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if failure := s.expects(d, id); failure != nil {
+			return failure
+		}
 	}
 	return nil
 }

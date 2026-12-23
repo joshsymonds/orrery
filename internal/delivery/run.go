@@ -191,7 +191,7 @@ func (s *state) engineered(i *v1.Invocation) {
 		ch.Revision = i.Revision
 	}
 	if i.Status != "ready" {
-		ch.Phase = "blocked"
+		ch.Phase = blocked
 		return
 	}
 	k := s.candidate(ch.Candidate)
@@ -421,6 +421,12 @@ func (s *state) recordOutcome(i *v1.Invocation) {
 	if i.Role == implementer {
 		a := s.assignment(i.Subject.Id)
 		if a.Execution == i.Id {
+			switch i.Status {
+			case "done":
+				a.Outcome = v1.AssignmentOutcome_ASSIGNMENT_OUTCOME_DONE
+			case blocked:
+				a.Outcome = v1.AssignmentOutcome_ASSIGNMENT_OUTCOME_BLOCKED
+			}
 			a.Revision = i.Revision
 			a.Paths = i.Paths
 		}

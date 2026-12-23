@@ -166,10 +166,9 @@ func (c *Controller) publish(
 	if failure := c.save(ctx, s); failure != nil {
 		return failure
 	}
-	receipt, err := target.Inspect(ctx)
-	if err == nil && !receipt.Confirmed {
-		receipt, err = target.Install(ctx)
-	}
+	// Install inspects under the directory lock and reconciles leftovers
+	// even when the destination already contains the accepted executable.
+	receipt, err := target.Install(ctx)
 	if err != nil {
 		effect.Uncertainty = err.Error()
 	} else if receipt.Confirmed {

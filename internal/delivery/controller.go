@@ -26,6 +26,7 @@ import (
 
 const (
 	running     = "running"
+	blocked     = "blocked"
 	queued      = "queued"
 	ended       = "ended"
 	active      = v1.ExecutionIntent_EXECUTION_INTENT_ACTIVE

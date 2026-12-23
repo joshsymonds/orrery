@@ -224,6 +224,12 @@ message Condition {
   string reason = 7;
 }
 
+enum AssignmentOutcome {
+  ASSIGNMENT_OUTCOME_UNSPECIFIED = 0;
+  ASSIGNMENT_OUTCOME_DONE = 1;
+  ASSIGNMENT_OUTCOME_BLOCKED = 2;
+}
+
 message Assignment {
   Delegate brief = 1;
   string change = 2;
@@ -231,6 +237,7 @@ message Assignment {
   string revision = 4;
   repeated string paths = 5;
   string disposition = 6;
+  AssignmentOutcome outcome = 7;
 }
 
 message Candidate {
@@ -296,6 +303,8 @@ message Finding {
   int64 generation = 3;
   Evidence evidence = 4;
   repeated Disposition dispositions = 5;
+  string revision = 6;
+  int64 unix_millis = 7;
 }
 
 message Invocation {

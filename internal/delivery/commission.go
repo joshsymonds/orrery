@@ -376,7 +376,7 @@ func (s *state) execution(intent v1.ExecutionIntent) error {
 func (s *state) retry(id string) error {
 	i := s.invocation(id)
 	if !s.authorized(i) || !s.latest(i) || i.State != ended ||
-		i.Fault == "" && i.Status != "blocked" && i.Status != "inconclusive" {
+		i.Fault == "" && i.Status != blocked && i.Status != "inconclusive" {
 		return stale("choose a failed, blocked or inconclusive current execution")
 	}
 	s.resume(i, "retry")
