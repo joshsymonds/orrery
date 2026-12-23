@@ -8,6 +8,7 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.EngineText
 import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession as HeadlessSessionProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.InterruptResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.OpenRequest as OpenRequestProto
+import io.github.joshsymonds.orrery.gen.orrery.v1.PendingEvent
 import io.github.joshsymonds.orrery.gen.orrery.v1.PullQueuedRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.PullQueuedResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.QueuedMessage
@@ -107,7 +108,9 @@ class OrreryClientSessionStreamTest {
                 .setRequest(exampleRequest)
                 .setInterrupting(true)
                 .setInterruptingSince(1700000400L)
-                .setTurnSince(1700000390L),
+                .setTurnSince(1700000390L)
+                .addPending(PendingEvent.newBuilder().setId("event-1").setKind("step_end").setWaits("speak"))
+                .addPending(PendingEvent.newBuilder().setId("event-2").setKind("step_end").setWaits("request")),
         )
         .addQueued(
             QueuedMessage.newBuilder()
@@ -180,6 +183,10 @@ class OrreryClientSessionStreamTest {
             interrupting = true,
             interruptingSince = 1700000400L,
             turnSince = 1700000390L,
+            pending = listOf(
+                PendingItem(id = "event-1", kind = "step_end", waits = "speak"),
+                PendingItem(id = "event-2", kind = "step_end", waits = "request"),
+            ),
         ),
         queued = listOf(
             QueuedItem(promptId = "prompt-1", text = "Example queued prompt.", state = "queued", waits = "turn"),

@@ -114,6 +114,28 @@ class ShapesTranscriptTest {
     }
 
     @Test
+    fun stepEndEventFoldsToAStepEndWithItsBriefWithoutTheMoreLine() {
+        val text = block(
+            "step_end",
+            "step:s-1",
+            "summary: Wrote the &lt;CSV&gt; writer.\nChecks: 2 passed\nMore: step_result s-1",
+            " agent=\"csv-writer\" end=\"done\" status=\"done\"",
+        )
+
+        assertEquals(
+            listOf(ConvoEntry.StepEnd("s-1", "csv-writer", "done", "summary: Wrote the <CSV> writer.\nChecks: 2 passed", T1, "p-2")),
+            fold(prompt("event", text = text, promptId = "p-2")),
+        )
+    }
+
+    @Test
+    fun stepEndWithNoEndFoldsToAnEvent() {
+        val text = block("step_end", "step:s-1", "Synthetic body.", " agent=\"csv-writer\" status=\"done\"")
+
+        assertEquals(listOf(ConvoEntry.Event(text, T1, "p-3")), fold(prompt("event", text = text, promptId = "p-3")))
+    }
+
+    @Test
     fun cronFoldsToACronEvent() {
         assertEquals(
             listOf(ConvoEntry.Cron("Nightly sweep.", T1, "p-5")),
@@ -242,6 +264,16 @@ class ShapesTranscriptTest {
         composeRule.onNodeWithTag("block:event").assertIsDisplayed()
         composeRule.onNodeWithText("CRON").assertIsDisplayed()
         assertRailTone("block:event", "engine")
+    }
+
+    @Test
+    fun stepEndDrawsAStepEndBlockWithItsRail() {
+        setEntries(ConvoEntry.StepEnd("s-1", "csv-writer", "done", "Wrote the CSV writer.", T1, "p-3"))
+
+        composeRule.onNodeWithTag("block:stepend").assertIsDisplayed()
+        composeRule.onNodeWithText("STEP ENDED").assertIsDisplayed()
+        composeRule.onNodeWithText("Wrote the CSV writer.").assertIsDisplayed()
+        assertRailTone("block:stepend", "ok")
     }
 
     @Test

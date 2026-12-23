@@ -5,6 +5,7 @@ import io.github.joshsymonds.orrery.api.Conversation
 import io.github.joshsymonds.orrery.api.ConversationDelta
 import io.github.joshsymonds.orrery.api.ConversationItem
 import io.github.joshsymonds.orrery.api.Pane
+import io.github.joshsymonds.orrery.api.PendingItem
 import io.github.joshsymonds.orrery.api.QueuedItem
 import io.github.joshsymonds.orrery.api.SessionRequest
 import io.github.joshsymonds.orrery.api.UnfinishedText
@@ -12,7 +13,8 @@ import io.github.joshsymonds.orrery.api.UnfinishedText
 /**
  * What a screen holds of one conversation stream: the transcript and seq to resume from, the conversation, the pane,
  * the unfinished text of each open block of a headless session, the open request, whether the owner's interrupt is
- * recorded and the session still works (with its interrupt and turn times), the owner's queued messages, the prompt ids of those messages the stream has served as canceled or discarded, and the
+ * recorded and the session still works (with its interrupt and turn times), the caller events held for the session,
+ * the owner's queued messages, the prompt ids of those messages the stream has served as canceled or discarded, and the
  * main-conversation call the session's stream says is open and blocks it, or null when none is.
  */
 data class StreamedConversation(
@@ -25,6 +27,7 @@ data class StreamedConversation(
     val interrupting: Boolean = false,
     val interruptingSince: Long = 0L,
     val turnSince: Long = 0L,
+    val pending: List<PendingItem> = emptyList(),
     val queued: List<QueuedItem> = emptyList(),
     val unsent: List<String> = emptyList(),
     val blocking: BlockingCall? = null,
@@ -46,7 +49,7 @@ fun StreamedConversation.shownItems(): List<ConversationItem> {
  * Folds [delta] into what the screen holds. A reset, or a delta applied to nothing held, holds the delta's items and
  * unfinished set and takes its state, or empty fields when the state is null. Any other delta appends its items and
  * replaces the unfinished set with its own, even an empty one. A set state replaces origin, waiting, context, pane,
- * request, background, the interrupt facts and blocking while a null state keeps what is held. Every delta
+ * request, background, the interrupt facts, pending and blocking while a null state keeps what is held. Every delta
  * replaces the queued set with its own. The unsent set grows by the prompt ids of the delta's canceled and discarded
  * messages and keeps the ones it held. The live reader retains the pages it has loaded. The result takes the delta's transcript
  * and seq.
@@ -71,6 +74,7 @@ fun StreamedConversation?.applyDelta(delta: ConversationDelta): StreamedConversa
             interrupting = state?.interrupting ?: false,
             interruptingSince = state?.interruptingSince ?: 0L,
             turnSince = state?.turnSince ?: 0L,
+            pending = state?.pending ?: emptyList(),
             queued = delta.queued,
             unsent = unsentIn(delta.queued),
             blocking = state?.blocking,
@@ -94,6 +98,7 @@ fun StreamedConversation?.applyDelta(delta: ConversationDelta): StreamedConversa
         interrupting = if (state != null) state.interrupting else held.interrupting,
         interruptingSince = if (state != null) state.interruptingSince else held.interruptingSince,
         turnSince = if (state != null) state.turnSince else held.turnSince,
+        pending = if (state != null) state.pending else held.pending,
         queued = delta.queued,
         unsent = held.unsent + unsentIn(delta.queued).filter { it !in held.unsent },
         blocking = if (state != null) state.blocking else held.blocking,

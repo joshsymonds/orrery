@@ -19,6 +19,18 @@ fun trayWhy(pane: Boolean, rows: List<TrayRowFacts>): String {
     }
 }
 
+fun waitsLine(pending: List<String>, putOff: Boolean): String {
+    val speak = pending.count { it == "speak" }
+    val request = if (putOff) pending.count { it == "request" } else 0
+    return when {
+        speak == 1 -> "1 event waits until you speak"
+        speak > 1 -> "$speak events wait until you speak"
+        request == 1 -> "1 event waits on the question you put off"
+        request > 1 -> "$request events wait on the question you put off"
+        else -> ""
+    }
+}
+
 object DockLines {
     val sendRefused = "Not sent. Your draft is kept; send again."
     val queued = "queued"

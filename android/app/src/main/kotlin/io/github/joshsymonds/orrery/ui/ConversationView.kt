@@ -438,6 +438,14 @@ private fun EntryView(
         is ConvoEntry.Sending -> YouBlock(entry.text, sending = true)
         is ConvoEntry.Event -> EventBlock(entry.text, timeOf(entry.time), marks = marks)
         is ConvoEntry.Cron -> EventBlock(entry.text, timeOf(entry.time), cron = true, marks = marks)
+        is ConvoEntry.StepEnd -> StepEndBlock(
+            step = entry.step,
+            agent = entry.agent,
+            end = entry.end,
+            summary = entry.summary,
+            time = timeOf(entry.time),
+            marks = marks,
+        )
         is ConvoEntry.Engine ->
             EngineFold(text = entry.text, key = key, expanded = expanded, onToggle = onToggle, marks = marks)
         is ConvoEntry.Reply -> ReplyText(entry.text, cache, marks = marks)
@@ -736,7 +744,7 @@ fun transcriptMatches(entries: List<ConvoEntry>, query: String, cache: MarkdownC
 
 /**
  * The parts of [entry] that find searches, in the order they draw: the drawn text of a prompt, an event, a cron prompt, a
- * reply, a live reply and a compaction's summary,
+ * step's summary, a reply, a live reply and a compaction's summary,
  * each as Markdown draws it; an engine fold's text; a notice's label and text; a task's name and description;
  * a blocked turn's word, tool and label; and each call's input as its line shows it and its result. The parts of an entry join with a line break, so a match never runs across two of
  * them.
@@ -745,6 +753,7 @@ internal fun findParts(entry: ConvoEntry, cache: MarkdownCache): List<String> = 
     is ConvoEntry.Prompt -> markdownLeaves(cache.blocks(entry.text))
     is ConvoEntry.Event -> markdownLeaves(cache.blocks(entry.text))
     is ConvoEntry.Cron -> markdownLeaves(cache.blocks(entry.text))
+    is ConvoEntry.StepEnd -> markdownLeaves(cache.blocks(entry.summary))
     is ConvoEntry.Reply -> markdownLeaves(cache.blocks(entry.text))
     is ConvoEntry.LiveReply -> markdownLeaves(cache.blocks(entry.text))
     is ConvoEntry.Compaction -> markdownLeaves(cache.blocks(entry.text))

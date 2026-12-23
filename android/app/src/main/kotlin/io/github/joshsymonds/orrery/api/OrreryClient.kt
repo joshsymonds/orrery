@@ -63,6 +63,7 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesClient
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesRenameRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.PendingEvent as PendingEventProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.PickerClient
 import io.github.joshsymonds.orrery.gen.orrery.v1.ProposeRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.PresenceClient
@@ -286,6 +287,9 @@ data class WaitingItem(val text: String, val time: Long, val canceled: Boolean)
 /** An owner message a headless session has not started to Claude: its [state] and what it [waits] on. */
 data class QueuedItem(val promptId: String, val text: String, val state: String, val waits: String)
 
+/** A caller event held for a headless session, with what it [waits] on: speak, request or free. */
+data class PendingItem(val id: String, val kind: String, val waits: String)
+
 /** A conversation's context usage: [tokens] in use out of a [window] of tokens. */
 data class ConversationContext(val tokens: Long, val window: Long)
 
@@ -324,7 +328,8 @@ data class Conversation(
  * One conversation as a WatchConversation stream gives it. [state] is null when the message carried no state, and
  * [context] and [pane] are null when the state did not. [request] is the open request of a headless session, and
  * null when none is open or the stream is a pane's. [interrupting] is true while the owner's interrupt is recorded and
- * the session still works, and [interruptingSince] and [turnSince] are unix seconds, 0 when unknown. [background] is the background tasks the conversation reported, a
+ * the session still works, and [interruptingSince] and [turnSince] are unix seconds, 0 when unknown. [pending] are the
+ * caller events held for the session, oldest first. [background] is the background tasks the conversation reported, a
  * headless session's from its events and a pane's from its transcript, and empty when none are reported. [blocking] is the
  * main-conversation call the headless session noticed as long and that is still open, or null when none is; pane streams
  * never set it.
@@ -338,6 +343,7 @@ data class ConversationState(
     val interrupting: Boolean = false,
     val interruptingSince: Long = 0L,
     val turnSince: Long = 0L,
+    val pending: List<PendingItem> = emptyList(),
     val background: List<BackgroundTask> = emptyList(),
     val blocking: BlockingCall? = null,
 )
@@ -1536,6 +1542,9 @@ class OrreryClient(
     private fun WaitingMessage.toWaitingItem(): WaitingItem =
         WaitingItem(text = text, time = time, canceled = canceled)
 
+    private fun PendingEventProto.toPendingItem(): PendingItem =
+        PendingItem(id = id, kind = kind, waits = waits)
+
     private fun QueuedMessageProto.toQueuedItem(): QueuedItem =
         QueuedItem(promptId = promptId, text = text, state = state, waits = waits)
 
@@ -1565,6 +1574,7 @@ class OrreryClient(
             interrupting = interrupting,
             interruptingSince = interruptingSince,
             turnSince = turnSince,
+            pending = pendingList.map { it.toPendingItem() },
             background = backgroundList.map { it.toBackgroundTask() },
             blocking = if (hasBlocking()) blocking.toBlockingCall() else null,
         )

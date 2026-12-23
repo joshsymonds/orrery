@@ -385,12 +385,13 @@ class FindScreenTest {
         val entries = listOf(
             ConvoEntry.Event("synthetic build event"),
             ConvoEntry.Cron("synthetic build cron"),
+            ConvoEntry.StepEnd("synthetic-step", "csv-writer", "done", "synthetic build summary"),
             ConvoEntry.Task("agent", "Explore", "synthetic build description", "done"),
             ConvoEntry.Compaction("auto", 0L, "synthetic build summary"),
             ConvoEntry.LiveReply("live-1", "synthetic build live"),
         )
 
-        assertEquals(listOf(0, 1, 2, 3, 4), transcriptMatches(entries, QUERY, MarkdownCache()).map { it.entry })
+        assertEquals(listOf(0, 1, 2, 3, 4, 5), transcriptMatches(entries, QUERY, MarkdownCache()).map { it.entry })
     }
 
     @Test
@@ -405,6 +406,13 @@ class FindScreenTest {
         setTranscript(ConvoEntry.Cron("synthetic build cron"))
 
         assertEquals(1, countOf("synthetic build cron", OrreryTokens.Role.mark))
+    }
+
+    @Test
+    fun findMarksAStepEndsSummarySolidWhenItIsCurrent() {
+        setTranscript(ConvoEntry.StepEnd("synthetic-step", "csv-writer", "done", "synthetic build summary"))
+
+        assertEquals(1, countOf("synthetic build summary", OrreryTokens.Role.mark))
     }
 
     @Test

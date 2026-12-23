@@ -6,6 +6,7 @@ import io.github.joshsymonds.orrery.api.ConversationDelta
 import io.github.joshsymonds.orrery.api.ConversationItem
 import io.github.joshsymonds.orrery.api.ConversationState
 import io.github.joshsymonds.orrery.api.Pane
+import io.github.joshsymonds.orrery.api.PendingItem
 import io.github.joshsymonds.orrery.api.QueuedItem
 import io.github.joshsymonds.orrery.api.SessionRequest
 import io.github.joshsymonds.orrery.api.UnfinishedText
@@ -345,7 +346,7 @@ class ConversationStreamTest {
     }
 
     @Test
-    fun firstDeltaWithNothingHeldTakesInterruptingFacts() {
+    fun firstDeltaWithNothingHeldTakesInterruptingFactsAndPending() {
         val absent: StreamedConversation? = null
 
         val result = absent.applyDelta(
@@ -355,6 +356,7 @@ class ConversationStreamTest {
                     interrupting = true,
                     interruptingSince = 40L,
                     turnSince = 30L,
+                    pending = listOf(PendingItem("event-1", "step_end", "speak")),
                 ),
             ),
         )
@@ -362,14 +364,16 @@ class ConversationStreamTest {
         assertEquals(true, result.interrupting)
         assertEquals(40L, result.interruptingSince)
         assertEquals(30L, result.turnSince)
+        assertEquals(listOf(PendingItem("event-1", "step_end", "speak")), result.pending)
     }
 
     @Test
-    fun laterDeltaWithoutStateKeepsInterruptingFacts() {
+    fun laterDeltaWithoutStateKeepsInterruptingFactsAndPending() {
         val heldFacts = held().copy(
             interrupting = true,
             interruptingSince = 40L,
             turnSince = 30L,
+            pending = listOf(PendingItem("event-1", "step_end", "speak")),
         )
 
         val result = heldFacts.applyDelta(delta(seq = 2L, items = listOf(item("n1"))))
@@ -377,14 +381,16 @@ class ConversationStreamTest {
         assertEquals(true, result.interrupting)
         assertEquals(40L, result.interruptingSince)
         assertEquals(30L, result.turnSince)
+        assertEquals(listOf(PendingItem("event-1", "step_end", "speak")), result.pending)
     }
 
     @Test
-    fun laterDeltaWithStateReplacesInterruptingFacts() {
+    fun laterDeltaWithStateReplacesInterruptingFactsAndPending() {
         val heldFacts = held().copy(
             interrupting = true,
             interruptingSince = 40L,
             turnSince = 30L,
+            pending = listOf(PendingItem("event-1", "step_end", "speak")),
         )
 
         val result = heldFacts.applyDelta(delta(seq = 2L, state = state("new")))
@@ -392,14 +398,16 @@ class ConversationStreamTest {
         assertEquals(false, result.interrupting)
         assertEquals(0L, result.interruptingSince)
         assertEquals(0L, result.turnSince)
+        assertEquals(emptyList<PendingItem>(), result.pending)
     }
 
     @Test
-    fun resetWithoutStateClearsInterruptingFacts() {
+    fun resetWithoutStateClearsInterruptingFactsAndPending() {
         val heldFacts = held().copy(
             interrupting = true,
             interruptingSince = 40L,
             turnSince = 30L,
+            pending = listOf(PendingItem("event-1", "step_end", "speak")),
         )
 
         val result = heldFacts.applyDelta(delta(seq = 8L, reset = true, state = null))
@@ -407,6 +415,7 @@ class ConversationStreamTest {
         assertEquals(false, result.interrupting)
         assertEquals(0L, result.interruptingSince)
         assertEquals(0L, result.turnSince)
+        assertEquals(emptyList<PendingItem>(), result.pending)
     }
 
     @Test

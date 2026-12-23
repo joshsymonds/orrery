@@ -17,6 +17,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -30,6 +31,7 @@ import io.github.joshsymonds.orrery.api.KeysResult
 import io.github.joshsymonds.orrery.api.MessageReceipt
 import io.github.joshsymonds.orrery.api.OrreryCallException
 import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.PendingItem
 import io.github.joshsymonds.orrery.api.QueuedItem
 import io.github.joshsymonds.orrery.api.ReceiptState
 import io.github.joshsymonds.orrery.api.WaitingItem
@@ -45,6 +47,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val ESCAPE = "Escape"
+private const val WAITS_TAG = "dock-waits"
 private const val SESSION_MORE = "Stop this session…"
 
 /** The note when a session's Stop did not reach the session, as the Stop's outcome reads elsewhere in the app. */
@@ -57,7 +60,8 @@ private val LIVE_STATES = setOf("working", "waiting")
 private const val INTERRUPT_FAILED = "could not interrupt"
 
 /**
- * The dock under a conversation: the state line, the tray of queued messages and the box, on one box railed in the state's colour. Each control calls the server on the IO dispatcher, and an IOException
+ * The dock under a conversation: the state line, the waits line, the tray of queued messages and the box, on one box
+ * railed in the state's colour. Each control calls the server on the IO dispatcher, and an IOException
  * from a call is handled where the call is made. The texts a call hands back go into [draft] in send order; what a
  * control could not do is said in a note above the box, or on its row. A pane's interrupt the host queued says 'queued'
  * in that note until a later failed receipt for its Escape replaces it with 'could not interrupt'. [onSend] hears each
@@ -80,6 +84,7 @@ fun Dock(
     paneHost: String = "",
     queued: List<QueuedItem> = emptyList(),
     waiting: List<WaitingItem> = emptyList(),
+    pending: List<PendingItem> = emptyList(),
     zone: ZoneId = ZoneId.systemDefault(),
     maxFieldHeight: Dp = Dp.Unspecified,
     onDraftPresent: (Boolean) -> Unit = {},
@@ -93,7 +98,9 @@ fun Dock(
     val hiddenRows = remember(dockKey) { mutableStateListOf<String>() }
     var note by remember(dockKey) { mutableStateOf<String?>(null) }
     var interruptWatch by remember(dockKey) { mutableStateOf<Job?>(null) }
+    var waitsHidden by remember(dockKey) { mutableStateOf<List<PendingItem>?>(null) }
     var sendNowInFlight by remember(dockKey) { mutableStateOf(false) }
+    val currentPending by rememberUpdatedState(pending)
 
     val rows = when (facts.kind) {
         DockKind.PANE -> waiting.mapIndexed { index, item ->
@@ -104,6 +111,7 @@ fun Dock(
             .map { DockTrayRow(it.promptId, it.text, it.state == "discarded", it.waits, it.promptId) }
         DockKind.SHELL -> emptyList()
     }
+    val waits = if (waitsHidden == pending) "" else waitsLine(pending.map { it.waits }, facts.putOff)
     val edge = composeEdgeOf(facts.state)
 
     fun interrupt() {
@@ -236,6 +244,17 @@ fun Dock(
         DockStop(SESSION_MORE, facts.name) { stopSession(id) }
     }
 
+    val sendAndHideWaits: (String) -> SentMessage = { text ->
+        val sent = send(text)
+        waitsHidden = currentPending
+        sent
+    }
+    val sendWithIdAndHideWaits: (String, String) -> SentMessage = { text, id ->
+        val sent = sendWithId(text, id)
+        waitsHidden = currentPending
+        sent
+    }
+
     val shape = RoundedCornerShape(OrreryTokens.Radius.three)
     Column(
         modifier = modifier
@@ -258,6 +277,18 @@ fun Dock(
                 onResume = { sessionId?.let { resume(it) } },
                 stop = stop,
             )
+            if (waits.isNotEmpty()) {
+                DockDivider()
+                Text(
+                    text = waits,
+                    modifier = Modifier
+                        .testTag(WAITS_TAG)
+                        .fillMaxWidth()
+                        .padding(horizontal = OrreryTokens.Space.twelve, vertical = OrreryTokens.Space.four),
+                    color = OrreryTokens.Role.engine,
+                    style = OrreryTokens.Type.small,
+                )
+            }
             if (rows.isNotEmpty()) {
                 DockDivider()
                 DockTray(
@@ -286,8 +317,8 @@ fun Dock(
                 onDraftPresent = onDraftPresent,
                 status = note?.let(::noteLine),
                 onSend = onSend,
-                send = send,
-                sendWithId = sendWithId,
+                send = sendAndHideWaits,
+                sendWithId = sendWithIdAndHideWaits,
             )
         }
     }

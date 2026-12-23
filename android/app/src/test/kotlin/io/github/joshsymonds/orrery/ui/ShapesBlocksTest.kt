@@ -134,6 +134,56 @@ class ShapesBlocksTest {
         assertRailTone("block:event", "engine")
     }
 
+    @Test
+    fun doneStepEndDrawsItsLabelIdAgentOkChipAndOkRail() {
+        setBlock { StepEndBlock(step = "s-1", agent = "csv-writer", end = "done", summary = "Wrote the CSV writer.") }
+
+        composeRule.onNodeWithTag("block:stepend").assertIsDisplayed()
+        composeRule.onNodeWithText("STEP ENDED").assertIsDisplayed()
+        composeRule.onNodeWithText("s-1").assertIsDisplayed()
+        composeRule.onNodeWithText("csv-writer").assertIsDisplayed()
+        composeRule.onNodeWithText("done").assertIsDisplayed()
+        composeRule.onNodeWithText("Wrote the CSV writer.").assertIsDisplayed()
+        composeRule.onNodeWithTag("icon:check").assertIsDisplayed()
+        assertRailTone("block:stepend", "ok")
+    }
+
+    @Test
+    fun failedStepEndDrawsItsWordsAndBadRail() {
+        setBlock { StepEndBlock(step = "s-1", agent = "shift-store", end = "checks_failed", summary = "Stored shifts.") }
+
+        composeRule.onNodeWithText("checks failed").assertIsDisplayed()
+        composeRule.onNodeWithTag("icon:cross").assertIsDisplayed()
+        assertRailTone("block:stepend", "bad")
+    }
+
+    @Test
+    fun engineRestartedStepEndDrawsItsWordsAndBadCross() {
+        setBlock { StepEndBlock(step = "s-1", agent = "csv-writer", end = "engine_restarted", summary = "Cut off.") }
+
+        composeRule.onNodeWithText("engine restarted").assertIsDisplayed()
+        composeRule.onNodeWithTag("icon:cross").assertIsDisplayed()
+        assertRailTone("block:stepend", "bad")
+    }
+
+    @Test
+    fun stepEndWithAnEndTheBlocksDoNotNameDrawsItsWordAsWrittenWithBadCross() {
+        setBlock { StepEndBlock(step = "s-1", agent = "csv-writer", end = "synthetic_end", summary = "Waiting.") }
+
+        composeRule.onNodeWithText("synthetic_end").assertIsDisplayed()
+        composeRule.onNodeWithTag("icon:cross").assertIsDisplayed()
+        assertRailTone("block:stepend", "bad")
+    }
+
+    @Test
+    fun stoppedStepEndDrawsItsWordsAndQuietRail() {
+        setBlock { StepEndBlock(step = "s-1", agent = "audit-log", end = "stopped", summary = "Stopped by you.") }
+
+        composeRule.onNodeWithText("stopped").assertIsDisplayed()
+        composeRule.onNodeWithTag("icon:stop").assertIsDisplayed()
+        assertRailTone("block:stepend", "quiet")
+    }
+
     private fun assertRailTone(blockTag: String, tone: String) {
         composeRule.onNodeWithTag(blockTag).assert(
             hasAnyDescendant(hasTestTag("rail") and SemanticsMatcher.expectValue(ShapeToneKey, tone)),

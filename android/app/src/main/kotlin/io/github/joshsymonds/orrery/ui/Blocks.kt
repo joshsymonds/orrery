@@ -34,20 +34,34 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 import io.github.joshsymonds.orrery.ui.theme.inLabelCase
 import kotlin.math.cos
 import kotlin.math.sin
 
-/** Semantics key: a Block's rail's tone, named as the web names it (you, engine). */
+/** Semantics key: a Block's rail's tone, named as the web names it (you, engine, ok, bad, quiet). */
 val ShapeToneKey = SemanticsPropertyKey<String>("ShapeTone")
 
 /** The tone a Block draws in: its rail's and its label's. */
-internal enum class BlockTone { You, Engine }
+internal enum class BlockTone { You, Engine, Ok, Bad, Quiet }
 
 /** The icon a Block's label line leads with, and the host icon the machine band's label leads with. */
-internal enum class BlockIcon { Person, Phone, Gear, Clock, Host }
+internal enum class BlockIcon { Person, Phone, Gear, Clock, Check, Cross, Stop, Host }
+
+/** A step end's chip words. An end not named here is drawn as it is written. */
+private val END_WORDS: Map<String, String> = mapOf(
+    "checks_failed" to "checks failed",
+    "engine_restarted" to "engine restarted",
+)
+
+// endToneOf is a step end's tone: done and returned pass, stopped is quiet, and every other end failed.
+private fun endToneOf(end: String): BlockTone = when (end) {
+    "done", "returned" -> BlockTone.Ok
+    "stopped" -> BlockTone.Quiet
+    else -> BlockTone.Bad
+}
 
 /**
  * A user's message; while it is being sent it is drawn as SENDING, dashed, with no time. A message sent from the phone
@@ -85,6 +99,37 @@ fun EventBlock(text: String, time: String? = null, cron: Boolean = false, marks:
     )
 }
 
+/**
+ * A step that ended: its rail is its end's tone, its end chip says how it ended, and its [summary] sits under them. It is
+ * named by its id, with its [agent] beside it as words when it names one.
+ */
+@Composable
+fun StepEndBlock(
+    step: String,
+    agent: String,
+    end: String,
+    summary: String,
+    time: String? = null,
+    marks: EntryMarks? = null,
+) {
+    val tone = endToneOf(end)
+    Block(
+        kind = "stepend",
+        tone = tone,
+        icon = when (tone) {
+            BlockTone.Ok -> BlockIcon.Check
+            BlockTone.Bad -> BlockIcon.Cross
+            else -> BlockIcon.Stop
+        },
+        label = "STEP ENDED",
+        who = step,
+        words = agent.takeIf { it.isNotEmpty() },
+        time = time,
+        end = { Chip(END_WORDS[end] ?: end, chipToneOf(tone)) },
+        body = { Prose(summary, OrreryTokens.Ink.one, marks) },
+    )
+}
+
 @Composable
 private fun Block(
     kind: String,
@@ -92,8 +137,10 @@ private fun Block(
     icon: BlockIcon,
     label: String,
     pending: Boolean = false,
+    who: String? = null,
     words: String? = null,
     time: String? = null,
+    end: (@Composable () -> Unit)? = null,
     leadBody: (@Composable (TextUnit) -> Unit)? = null,
     body: @Composable () -> Unit,
 ) {
@@ -106,7 +153,7 @@ private fun Block(
             .padding(top = OrreryTokens.Space.eight + OrreryTokens.Space.two, bottom = OrreryTokens.Space.twelve)
             .clip(RoundedCornerShape(topEnd = OrreryTokens.Radius.two, bottomEnd = OrreryTokens.Radius.two))
             .background(OrreryTokens.Surface.well)
-            .background(tint),
+            .then(if (tint != null) Modifier.background(tint) else Modifier),
     ) {
         Rail(tone, pending)
         Column(
@@ -125,6 +172,17 @@ private fun Block(
                 ) {
                     BlockGlyph(icon, ink)
                     Text(text = label.inLabelCase(), color = ink, style = OrreryTokens.Type.label)
+                    if (who != null) {
+                        // A step's id is long, so it gives way to the words, the time and the end chip after it.
+                        Text(
+                            text = who,
+                            modifier = Modifier.weight(1f, fill = false),
+                            color = OrreryTokens.Ink.one,
+                            style = OrreryTokens.Type.small,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     if (words != null) Text(text = words, color = OrreryTokens.Ink.three, style = OrreryTokens.Type.small)
                     if (time != null) {
                         Text(
@@ -134,6 +192,7 @@ private fun Block(
                             style = OrreryTokens.Type.small,
                         )
                     }
+                    end?.invoke()
                 }
             }
             if (leadBody == null) {
@@ -264,6 +323,15 @@ private fun DrawScope.drawBlockIcon(icon: BlockIcon, ink: Color) {
             line(8f, 8f, 8f, 4.5f)
             line(8f, 8f, 10.5f, 8f)
         }
+        BlockIcon.Check -> {
+            line(4.5f, 8.5f, 7f, 11f)
+            line(7f, 11f, 11.5f, 5.5f)
+        }
+        BlockIcon.Cross -> {
+            line(5f, 5f, 11f, 11f)
+            line(11f, 5f, 5f, 11f)
+        }
+        BlockIcon.Stop -> drawRect(ink, point(5f, 5f), Size(6f * unit, 6f * unit))
         BlockIcon.Host -> {
             // Two stacked units, each with its light: the web's host glyph.
             drawRect(ink, point(3f, 3f), Size(10f * unit, 4f * unit), style = stroke)
@@ -277,10 +345,22 @@ private fun DrawScope.drawBlockIcon(icon: BlockIcon, ink: Color) {
 private fun inkOf(tone: BlockTone): Color = when (tone) {
     BlockTone.You -> OrreryTokens.Role.you
     BlockTone.Engine -> OrreryTokens.Role.engine
+    BlockTone.Ok -> OrreryTokens.Role.ok
+    BlockTone.Bad -> OrreryTokens.Role.bad
+    BlockTone.Quiet -> OrreryTokens.Ink.three
 }
 
-// A Block's ground is its rail's tint over the well.
-private fun tintOf(tone: BlockTone): Color = when (tone) {
+// A Block's ground is its rail's tint over the well; a quiet block has no tint.
+private fun tintOf(tone: BlockTone): Color? = when (tone) {
     BlockTone.You -> OrreryTokens.Role.youFill
     BlockTone.Engine -> OrreryTokens.Role.engineFill
+    BlockTone.Ok -> OrreryTokens.Role.okFill
+    BlockTone.Bad -> OrreryTokens.Role.badFill
+    BlockTone.Quiet -> null
+}
+
+private fun chipToneOf(tone: BlockTone): ChipTone = when (tone) {
+    BlockTone.Ok -> ChipTone.Ok
+    BlockTone.Bad -> ChipTone.Bad
+    else -> ChipTone.Neutral
 }

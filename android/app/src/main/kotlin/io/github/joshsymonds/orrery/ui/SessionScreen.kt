@@ -370,6 +370,7 @@ internal fun SessionScreen(
                     sendWithId = { text, id -> sendDraft(text, id) },
                     sessionId = sessionId,
                     queued = held?.queued.orEmpty(),
+                    pending = held?.pending.orEmpty(),
                 )
             }
             RunningSheet(

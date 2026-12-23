@@ -34,6 +34,16 @@ sealed interface ConvoEntry {
     /** A cron prompt, drawn as CRON. */
     data class Cron(val text: String, val time: Long = 0L, val promptId: String = "") : ConvoEntry
 
+    /** The end of a [step] this conversation started: the [agent] that ran it, how it [end]ed and its [summary]. */
+    data class StepEnd(
+        val step: String,
+        val agent: String,
+        val end: String,
+        val summary: String,
+        val time: Long = 0L,
+        val promptId: String = "",
+    ) : ConvoEntry
+
     /** A prompt the engine sent, folded to a line named by its first line. */
     data class Engine(val text: String, val time: Long = 0L, val promptId: String = "") : ConvoEntry
 
@@ -89,6 +99,9 @@ sealed interface ConvoEntry {
     data class Day(val seconds: Long) : ConvoEntry
 }
 
+private const val STEP_PREFIX = "step:"
+private const val STEP_KIND = "step_end"
+private const val MORE_PREFIX = "More: "
 private const val THINKING_BLOCK = "thinking"
 private const val TEXT_BLOCK = "text"
 private const val PHONE_CLIENT = "orrery-android"
@@ -106,9 +119,40 @@ private val DAY_KINDS = setOf(
     "blocked",
 )
 
+// blockPattern matches an event block as store.CallerEventBlock writes it: the opening tag with its kind and id first and
+// any further attributes after them, the body on lines of its own, and the closing tag.
+private val blockPattern = Regex(
+    """<orrery-event kind="([^"]*)" id="([^"]*)"((?: [a-z_]+="[^"]*")*)>\n([\s\S]*)\n</orrery-event>""",
+)
+private val attributePattern = Regex(""" ([a-z_]+)="([^"]*)"""")
+private val entityPattern = Regex("""&(amp|lt|gt|quot);""")
+private val entities = mapOf("amp" to "&", "lt" to "<", "gt" to ">", "quot" to "\"")
+
+private fun unescape(text: String): String = entityPattern.replace(text) { entities.getValue(it.groupValues[1]) }
+
+// stepEndOf reads an event prompt as a step's end: a step_end block whose id is step:<id>, with end and status attributes.
+// Null for any other event.
+private fun stepEndOf(item: ConversationItem): ConvoEntry.StepEnd? {
+    val match = blockPattern.matchEntire(item.text.trim()) ?: return null
+    val (kind, id, further, body) = match.destructured
+    if (kind != STEP_KIND || !id.startsWith(STEP_PREFIX)) return null
+    val attributes = attributePattern.findAll(further).associate { it.groupValues[1] to unescape(it.groupValues[2]) }
+    val end = attributes["end"] ?: return null
+    if ("status" !in attributes) return null
+    val step = unescape(id).removePrefix(STEP_PREFIX)
+    return ConvoEntry.StepEnd(step, attributes["agent"].orEmpty(), end, briefOf(unescape(body)), item.time, item.promptId)
+}
+
+// briefOf is a step's brief from its body: the body's lines, without a last line that starts with More:, which points the
+// caller to the full return.
+private fun briefOf(body: String): String {
+    val lines = body.split("\n")
+    return (if (lines.last().startsWith(MORE_PREFIX)) lines.dropLast(1) else lines).joinToString("\n")
+}
+
 /**
  * Folds the server's conversation items, oldest first, into the entries the transcript draws, by the kind-to-shape table:
- * a prompt by its sender, a call as a line, a run of three or more calls as one run line, and
+ * a prompt by its sender, a step's end by its event block, a call as a line, a run of three or more calls as one run line, and
  * the rules a change of local day, an interruption and a compaction draw, and a blocked turn draws its one line. A
  * sub-agent's own tool lines, the items with a parent, draw nothing here: they belong to the running sub-agent, whose
  * running sheet lists them. A `result` fills in the earlier call with the same id and is otherwise dropped. Labelled and
@@ -187,13 +231,13 @@ private fun entryOf(item: ConversationItem): ConvoEntry? = when (item.kind) {
     else -> null
 }
 
-// promptEntry is a prompt's entry by its sender: the owner's or one with no sender, the engine's, a cron, or an event. A
-// prompt of any other sender is no entry.
+// promptEntry is a prompt's entry by its sender: the owner's or one with no sender, the engine's, a cron, or an event,
+// which is a step's end when its block says so. A prompt of any other sender is no entry.
 private fun promptEntry(item: ConversationItem): ConvoEntry? = when (item.sender) {
     "owner", "" -> ConvoEntry.Prompt(item.text, item.time, item.promptId, phone = item.client == PHONE_CLIENT)
     "engine" -> ConvoEntry.Engine(item.text, item.time, item.promptId)
     "cron" -> ConvoEntry.Cron(item.text, item.time, item.promptId)
-    "event" -> ConvoEntry.Event(item.text, item.time, item.promptId)
+    "event" -> stepEndOf(item) ?: ConvoEntry.Event(item.text, item.time, item.promptId)
     else -> null
 }
 
@@ -278,6 +322,7 @@ private fun baseKey(entry: ConvoEntry): String = when (entry) {
     is ConvoEntry.Prompt -> "prompt:${entry.time}:${entry.text.hashCode()}"
     is ConvoEntry.Event -> "event:${entry.time}:${entry.text.hashCode()}"
     is ConvoEntry.Cron -> "cron:${entry.time}:${entry.text.hashCode()}"
+    is ConvoEntry.StepEnd -> "stepend:${entry.time}:${entry.step}:${entry.end}"
     is ConvoEntry.Engine -> "engine:${entry.time}:${entry.text.hashCode()}"
     is ConvoEntry.Reply -> "reply:${entry.time}:${entry.text.hashCode()}"
     is ConvoEntry.Tool -> "tool:${entry.call.id}"
@@ -310,6 +355,7 @@ internal fun entryTime(entry: ConvoEntry): Long = when (entry) {
     is ConvoEntry.Prompt -> entry.time
     is ConvoEntry.Event -> entry.time
     is ConvoEntry.Cron -> entry.time
+    is ConvoEntry.StepEnd -> entry.time
     is ConvoEntry.Engine -> entry.time
     is ConvoEntry.Reply -> entry.time
     is ConvoEntry.Tool -> entry.call.time
