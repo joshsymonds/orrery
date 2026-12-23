@@ -34,7 +34,7 @@ for line in sys.stdin:
         def reply(data):
             sock.sendall((json.dumps(data) + "\n").encode())
         reply(dict(session=os.environ["ORRERY_SESSION"], prompt=line, cwd=os.getcwd(),
-                   schema=json.loads(option("--json-schema"))))
+                   schema=json.loads(option("--json-schema")) if "--json-schema" in sys.argv else None))
         for packet in stream:
             call = json.loads(packet)
             if "notice" in call:
@@ -46,6 +46,10 @@ for line in sys.stdin:
                         reply(dict(code=0, output=follow))
                         break
                 continue
+            if "prose" in call:
+                send(type="result", subtype="success", is_error=False, num_turns=1,
+                     terminal_reason="completed", result=call["prose"])
+                break
             if "return" in call:
                 reject_further = call.get("rejectFurther", False)
                 send(type="result", subtype="success", is_error=False, num_turns=1,
