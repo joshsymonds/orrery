@@ -282,14 +282,25 @@ func (s *Steps) cleanRestartedStep(ctx context.Context, row store.StepRow, adopt
 	}()
 }
 
+// BeginClose cancels step loops before the session manager detaches holders.
+// An in-flight prompt can need that detach to unblock. Close joins the loops.
+func (s *Steps) BeginClose() {
+	s.EndStarts()
+	s.closeOnce.Do(func() { close(s.closing) })
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, cancel := range s.loops {
+		cancel()
+	}
+}
+
 // Close cancels every loop and waits until no loop is left, then waits until no purpose call and no restarted step's
 // cleanup is under way. Each step row stays open, for Reconcile to settle after a restart. Close first closes the
 // Steps' closing channel, so a step that is ending as it closes does not wait on a host that cannot answer (see
 // finishEnd), a purpose call or a restarted step's cleanup under way is cancelled, and no start asks for a purpose
 // after it (see askStepPurpose, cleanRestartedStep).
 func (s *Steps) Close() {
-	s.EndStarts()
-	s.closeOnce.Do(func() { close(s.closing) })
+	s.BeginClose()
 	defer s.calls.enter()()
 	s.mu.Lock()
 	for len(s.loops) > 0 {

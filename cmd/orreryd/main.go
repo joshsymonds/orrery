@@ -1947,8 +1947,9 @@ func (h *sessionHost) shutdown() {
 		if h.delivery != nil {
 			h.delivery.Stop()
 		}
-		h.phase("steps", h.steps.Close)
+		h.steps.BeginClose()
 		h.phase("sessions", h.manager.Close)
+		h.phase("steps", h.steps.Close)
 		if h.delivery != nil {
 			h.phase("delivery", h.delivery.Wait)
 		}
