@@ -188,25 +188,19 @@ const EnvSession = "ORRERY_SESSION"
 // Request headers that name the session a client call runs in: HeaderSession carries EnvSession, and HeaderTmux and
 // HeaderTmuxPane carry the TMUX and TMUX_PANE of a session in tmux.
 const (
-	HeaderCommandWatch = "Orrery-Command-Watch"
-	HeaderSession      = "Orrery-Session"
-	HeaderTmux         = "Orrery-Tmux"
-	HeaderTmuxPane     = "Orrery-Tmux-Pane"
+	HeaderSession  = "Orrery-Session"
+	HeaderTmux     = "Orrery-Tmux"
+	HeaderTmuxPane = "Orrery-Tmux-Pane"
 )
 
 // HeaderHost is the orrery name of the host that a session-service call comes from. The listener that serves the call
 // sets it over any value the caller sent, so the name it carries is the one the listener admitted.
 const HeaderHost = "Orrery-Host"
 
-// HeaderOwnerLogin carries the public guard's login on an owner decision. Only a verified serve peer may assert it;
-// the daemon also verifies the accompanying registered device against its store.
-const HeaderOwnerLogin = "Orrery-Owner-Login"
-
 // FleetProtocolVersion is the version of the fleet protocol a build speaks. A host reports it in its Heartbeat, and the
-// controller reports it in each HostRecord. fleetctl.ProtocolVersion is this value. It lives here so the release step
-// can read it: fleetctl imports the store, which imports the release step, so the step cannot import fleetctl. It changes
-// with a fleet proto change that breaks the wire or with the Work id form, and an additive fleet proto change keeps it;
-// fleetctl's wire_test.go pins the fingerprint of each version's wire. Version 6 requires hosts to apply the resolved
+// controller reports it in each HostRecord. fleetctl.ProtocolVersion is this value. It changes with a fleet
+// proto change that breaks the wire or with the Work id form, and an additive fleet proto change keeps it; fleetctl's
+// wire_test.go pins the fingerprint of each version's wire. Version 6 requires hosts to apply the resolved
 // role's tool restrictions and effort. A v5 host would silently ignore them and look up an agent on disk.
 const FleetProtocolVersion uint32 = 6
 
@@ -279,18 +273,17 @@ func SummaryModel(baseURL string, models map[string]string) string {
 	return DefaultSummaryModel
 }
 
-// ViewKey names what the web view views: the pane, session or epic a notice is keyed by. At most one field is set,
+// ViewKey names what the web view views: the pane or session a notice is keyed by. At most one field is set,
 // and the zero ViewKey names nothing.
 type ViewKey struct {
 	Pane    string `json:"pane,omitempty"`
 	Session string `json:"session,omitempty"`
-	Epic    string `json:"epic,omitempty"`
 }
 
 // fields returns how many of v's fields are set.
 func (v ViewKey) fields() int {
 	count := 0
-	for _, field := range []string{v.Pane, v.Session, v.Epic} {
+	for _, field := range []string{v.Pane, v.Session} {
 		if field != "" {
 			count++
 		}
@@ -360,7 +353,7 @@ func checkView(frame HookFrame) error {
 		return errors.New("read hook frame: a viewing key rides only an input report")
 	}
 	if frame.View.fields() > 1 {
-		return errors.New("read hook frame: a viewing key names one pane, session or epic")
+		return errors.New("read hook frame: a viewing key names one pane or session")
 	}
 	return nil
 }

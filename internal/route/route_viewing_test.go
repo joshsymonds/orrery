@@ -16,7 +16,6 @@ import (
 const (
 	viewedPane    = "%synthetic-viewed"
 	viewedSession = "synthetic-viewed-session"
-	viewedEpic    = "synthetic-viewed-epic"
 )
 
 // viewCheck is a Config.Viewing that answers answer for every key and records each key it is asked about.
@@ -87,7 +86,6 @@ func keyedPush(key notice.Key, state string) push.Notification {
 	return push.Notification{
 		Pane:    key.Pane,
 		Session: key.Session,
-		Epic:    key.Epic,
 		Summary: testSummary,
 		State:   protocol.State(state),
 	}
@@ -100,14 +98,13 @@ func keyedLine(key notice.Key, at int64, routed, reason string) route.Line {
 		Host:    testHost,
 		Pane:    key.Pane,
 		Session: key.Session,
-		Epic:    key.Epic,
 		State:   stateWaiting,
 		Route:   routed,
 		Reason:  reason,
 	}
 }
 
-// viewedKeyCases are the keys the viewing tests hold: a pane, a session and an epic.
+// viewedKeyCases are the keys the viewing tests hold: a pane and a session.
 func viewedKeyCases() []struct {
 	name string
 	key  notice.Key
@@ -118,7 +115,6 @@ func viewedKeyCases() []struct {
 	}{
 		{"pane", notice.Key{Pane: viewedPane}},
 		{"session", notice.Key{Session: viewedSession}},
-		{"epic", notice.Key{Epic: viewedEpic}},
 	}
 }
 

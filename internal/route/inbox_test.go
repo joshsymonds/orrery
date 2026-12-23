@@ -2,7 +2,6 @@ package route_test
 
 import (
 	"context"
-	"errors"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -22,9 +21,6 @@ const testAlertID = "n-synthetic"
 
 // rowRaised is the phase a row records once its alert is raised.
 const rowRaised = "raised"
-
-// errDesk is the failure of a desk notice that does not build.
-var errDesk = errors.New("synthetic desk failure")
 
 // fakeInbox is the InboxSink of the inbox tests. It records each alert raised and each key seen. The settled callbacks
 // of the raises are held until a test runs them with settle, as the Inbox settles an alert once it has recorded it.
@@ -64,16 +60,13 @@ func (i *fakeInbox) settle() {
 
 // raisedAlert is an alert as the inbox tests check it: its fields, and the push its Push built.
 type raisedAlert struct {
-	ID       string
-	Key      notice.Key
-	State    string
-	Title    string
-	Body     string
-	Block    string
-	BlockRef string
-	Message  int64
-	Quiet    bool
-	Push     push.Notification
+	ID    string
+	Key   notice.Key
+	State string
+	Title string
+	Body  string
+	Quiet bool
+	Push  push.Notification
 }
 
 // checkRaised asserts that the alerts raised are want, in order. Each alert's Push is built to compare its push.
@@ -89,8 +82,8 @@ func (i *fakeInbox) checkRaised(t *testing.T, want ...raisedAlert) {
 			t.Errorf("push of alert %s build failed: %v", a.ID, err)
 		}
 		got = append(got, raisedAlert{
-			ID: a.ID, Key: a.Key, State: a.State, Title: a.Title, Body: a.Body, Block: a.Block, BlockRef: a.BlockRef,
-			Message: a.Message, Quiet: a.Quiet, Push: note,
+			ID: a.ID, Key: a.Key, State: a.State, Title: a.Title, Body: a.Body,
+			Quiet: a.Quiet, Push: note,
 		})
 	}
 	if !slices.EqualFunc(got, want, func(a, b raisedAlert) bool { return reflect.DeepEqual(a, b) }) {
@@ -458,21 +451,4 @@ func TestRouterInboxSilentNoticeRaisesNothing(t *testing.T) {
 	f.check(t, []route.Line{lineOf(testPane, clockStart, stateDone, route.None, quietReason)}, nil)
 	inbox.checkRaised(t)
 	f.checkActiveTimers(t, 0)
-}
-
-func TestRouterInboxDesignNoticeWithNoDeskNoticeEndsAsItDoesToday(t *testing.T) {
-	t.Parallel()
-	f := newFake()
-	inbox := &fakeInbox{}
-	r := newInboxRouter(t, f, inbox, nil)
-	n := designNotice(designEpicKey(), stateWaiting)
-	n.Desk = func(context.Context) (deskstream.Notice, error) {
-		return deskstream.Notice{}, errDesk
-	}
-
-	r.Notify(t.Context(), n)
-	r.Wait()
-
-	f.check(t, []route.Line{designLine(route.None, "not raised; desk notice failed")}, nil)
-	inbox.checkRaised(t)
 }

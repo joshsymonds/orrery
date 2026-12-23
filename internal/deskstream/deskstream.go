@@ -31,13 +31,10 @@ const (
 	socketName = "notices.sock"
 )
 
-// Notice is one notice to show on the desk. A quiet notice shows without a sound. Block names what the notice opens on:
-// question, release_step, contract or report. BlockRef names that block: a question id Q<n>, or a release step position.
+// Notice is one notice to show on the desk. A quiet notice shows without a sound.
 type Notice struct {
 	State, Title, Body string
 	Quiet              bool
-	Block, BlockRef    string
-	Message            int64
 }
 
 // Line is one line of the stream. State, Title, Body and Quiet are omitted when empty or false.

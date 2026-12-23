@@ -21,8 +21,7 @@ const supersededReason = "superseded"
 func (in *Inbox) Raise(ctx context.Context, alert Alert, settled func()) error {
 	row := store.AlertRow{
 		ID: alert.ID, User: "", Key: store.NoticeHistoryKey(alert.Key), State: alert.State, Title: alert.Title,
-		Body: alert.Body, Block: alert.Block, BlockRef: alert.BlockRef, Message: alert.Message, Quiet: alert.Quiet,
-		Time: in.cfg.Now().Unix(),
+		Body: alert.Body, Quiet: alert.Quiet, Time: in.cfg.Now().Unix(),
 	}
 	recorded, err := in.cfg.Store.RecordAlert(ctx, row)
 	if err != nil {
@@ -286,10 +285,8 @@ func (in *Inbox) clearPushes(ctx context.Context, id string) {
 			continue
 		}
 		clearing := push.Clear{
-			Host: in.pushHost(row.Key), Pane: row.Key.Pane, Session: row.Key.Session, Epic: row.Key.Epic,
+			Host: in.pushHost(row.Key), Pane: row.Key.Pane, Session: row.Key.Session,
 			Alert: row.Key.Alert, ID: id, Seen: in.cfg.Now().Unix(),
-			Design: row.Key.Design, DesignEpic: row.Key.DesignEpic, DesignContract: row.Key.DesignContract,
-			DesignQuestion: row.Key.DesignQuestion, DesignStep: row.Key.DesignStep,
 		}
 		if err = in.cfg.Relay.PublishClearTo(ctx, sub, clearing); err != nil {
 			in.cfg.Logger.ErrorContext(ctx, "publish alert clear", "alert", id, "error", push.RedactEndpoints(err))
@@ -313,8 +310,8 @@ func (in *Inbox) alertOf(ctx context.Context, row store.AlertRow) (*orreryv1.Ale
 		return nil, fmt.Errorf("alertinbox: list acks of alert %s: %w", row.ID, err)
 	}
 	return &orreryv1.Alert{
-		Id: row.ID, Key: keyString(row.Key), State: row.State, Title: row.Title, Body: row.Body, Block: row.Block,
-		Message: row.Message, Time: row.Time, Quiet: row.Quiet, Seen: earliestSeen(acks),
+		Id: row.ID, Key: keyString(row.Key), State: row.State, Title: row.Title, Body: row.Body,
+		Time: row.Time, Quiet: row.Quiet, Seen: earliestSeen(acks),
 	}, nil
 }
 
@@ -330,39 +327,18 @@ func earliestSeen(acks []store.AlertAckRow) int64 {
 }
 
 // keyString returns key as an Alert message names it: '<field>:<value>' for the one field key sets. A pane is
-// 'pane:<host>:<pane>' and a design is 'design:<design>:<part>:<id>', where part names the design's one set part.
+// 'pane:<host>:<pane>'.
 func keyString(key store.NoticeHistoryKey) string {
 	switch {
 	case key.Pane != "":
 		return "pane:" + key.Host + ":" + key.Pane
 	case key.Session != "":
 		return "session:" + key.Session
-	case key.Epic != "":
-		return "epic:" + key.Epic
 	case key.Alert != "":
 		return "alert:" + key.Alert
 	case key.Account != "":
 		return "account:" + key.Account
-	case key.Design != "":
-		return designKeyString(key)
 	default:
 		return ""
 	}
-}
-
-// designKeyString returns the key of a design notice: 'design:<design>:<part>:<id>', where part is the one design part
-// that is set.
-func designKeyString(key store.NoticeHistoryKey) string {
-	part, id := "", ""
-	switch {
-	case key.DesignEpic != "":
-		part, id = "epic", key.DesignEpic
-	case key.DesignContract != "":
-		part, id = "contract", key.DesignContract
-	case key.DesignQuestion != "":
-		part, id = "question", key.DesignQuestion
-	case key.DesignStep != "":
-		part, id = "step", key.DesignStep
-	}
-	return "design:" + key.Design + ":" + part + ":" + id
 }

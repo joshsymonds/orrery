@@ -240,15 +240,15 @@ func TestInboxList(t *testing.T) {
 	h := newHarness(t, webDevice, phoneDevice)
 	pane := alertinbox.Alert{
 		ID: "n-pane", Key: notice.Key{Pane: "%3", Host: testHost}, State: "waiting", Title: "Claude is waiting",
-		Body: "the session has been idle", Block: "step-7", Message: 42,
+		Body: "the session has been idle",
 	}
 	h.raise(pane)
 	h.advance(time.Minute)
-	design := alertinbox.Alert{
-		ID: "n-design", Key: notice.Key{Design: "d1", DesignContract: "c1"}, State: "failed", Title: "Contract failed",
-		Body: "the contract stopped", Quiet: true,
+	session := alertinbox.Alert{
+		ID: "n-session", Key: notice.Key{Session: "s1"}, State: "failed", Title: "Session failed",
+		Body: "the session stopped", Quiet: true,
 	}
-	h.raise(design)
+	h.raise(session)
 	h.ack(webDevice, deliveredAck(pane.ID, 0))
 	// Another user's alert, which Raise never writes: List leaves it out for the owner.
 	if _, err := h.store.RecordAlert(h.ctx, store.AlertRow{
@@ -261,11 +261,11 @@ func TestInboxList(t *testing.T) {
 	want := &orreryv1.InboxListResponse{Alerts: []*orreryv1.Alert{
 		{
 			Id: pane.ID, Key: "pane:host-a:%3", State: "waiting", Title: "Claude is waiting",
-			Body: "the session has been idle", Block: "step-7", Message: 42, Time: testStart,
+			Body: "the session has been idle", Time: testStart,
 		},
 		{
-			Id: design.ID, Key: "design:d1:contract:c1", State: "failed", Title: "Contract failed",
-			Body: "the contract stopped", Time: testStart + 60, Quiet: true,
+			Id: session.ID, Key: "session:s1", State: "failed", Title: "Session failed",
+			Body: "the session stopped", Time: testStart + 60, Quiet: true,
 		},
 	}}
 	if got := h.list(webDevice); !proto.Equal(want, got) {
@@ -316,7 +316,7 @@ func TestChangeUpdatesAlertInPlace(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, webDevice, phoneDevice)
 	h.relay.SetSubscriptions([]push.Subscription{{Endpoint: "https://push.example/owner"}})
-	key := notice.Key{Alert: "queue warden on box"}
+	key := notice.Key{Alert: "synthetic disk alert"}
 	if _, found, err := h.inbox.Newest(h.ctx, key); err != nil || found {
 		t.Fatalf("Newest of a key with no alert = found %v, %v; want none", found, err)
 	}

@@ -387,9 +387,9 @@ func TestReadFrameRejectsViewingKeyWithoutInput(t *testing.T) {
 }
 
 func TestReadFrameRejectsViewingKeyNamingTwoKeys(t *testing.T) {
-	const input = `{"tmuxPane":"%1","input":1700000000,"view":{"pane":"%1","epic":"e"}}`
+	const input = `{"tmuxPane":"%1","input":1700000000,"view":{"pane":"%1","session":"s"}}`
 	if _, err := protocol.ReadFrame(strings.NewReader(input)); err == nil {
-		t.Fatal("ReadFrame of a view naming a pane and an epic returned nil, want an error")
+		t.Fatal("ReadFrame of a view naming a pane and a session returned nil, want an error")
 	}
 }
 

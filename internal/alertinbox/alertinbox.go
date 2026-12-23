@@ -33,19 +33,16 @@ func MintID() string {
 }
 
 // Alert is one alert of the owner's inbox, made from a notice the router sends. ID is the alert's id and Key the
-// notice's key. State, Title, Body, Block, BlockRef, Message and Quiet are the notice's content. Push builds the push
-// that tells the phone of the alert.
+// notice's key. State, Title, Body and Quiet are the notice's content. Push builds the push that tells the phone of the
+// alert.
 type Alert struct {
-	ID       string
-	Key      notice.Key
-	State    string
-	Title    string
-	Body     string
-	Block    string
-	BlockRef string
-	Message  int64
-	Quiet    bool
-	Push     func(context.Context) (push.Notification, error)
+	ID    string
+	Key   notice.Key
+	State string
+	Title string
+	Body  string
+	Quiet bool
+	Push  func(context.Context) (push.Notification, error)
 }
 
 // Store keeps the alerts, their acks by device, their pushes and the notice history. *store.Store satisfies it.

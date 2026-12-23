@@ -44,7 +44,6 @@ const (
 	reasonDeskFailed  = "desk notice failed"
 	reasonNoInbox     = "no inbox"
 	reasonNotRestored = "not restored"
-	reasonNotRaised   = "not raised"
 	reasonRaised      = "raised"
 )
 
@@ -393,18 +392,13 @@ func (r *Router) judge(ctx context.Context, ent *entry) {
 }
 
 // unneeded sends ent quietly, at once: raised as a quiet alert when there is an Inbox, and posted quietly to the desk
-// otherwise. A design notice whose desk notice failed to build ends with that failure and reaches no sink, as route
-// leaves it.
+// otherwise.
 func (r *Router) unneeded(ctx context.Context, ent *entry, why string) {
 	dn, built := r.buildDesk(ctx, ent)
 	dn.Quiet = true
 	reason := reasonUnneeded + whyClause(why)
 	if r.cfg.Inbox == nil {
 		r.deskOnly(ent, dn, built, reasonNoInbox+"; "+reason)
-		return
-	}
-	if !built && isDesign(ent.n.Key) {
-		r.endUnbuilt(ent, reason)
 		return
 	}
 	r.raise(ctx, ent, dn, built, true, reason)
@@ -437,17 +431,6 @@ func (r *Router) route(ctx context.Context, ent *entry, clause string) {
 	r.deskOnly(ent, dn, built, reasonNoInbox+clause)
 }
 
-// endUnbuilt ends ent, a design notice whose desk notice failed to build, with reason and the failure. Nothing is
-// posted, shown or pushed.
-func (r *Router) endUnbuilt(ent *entry, reason string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if ent.ended {
-		return
-	}
-	r.endLocked(ent, None, reason+"; "+reasonDeskFailed)
-}
-
 // deskOnly posts dn to the desk when it was built, and ends ent with the one line of it: route desk when it was posted,
 // and none when the desk notice failed to build, which the reason then says. Without an Inbox this is the whole of a
 // routed notice.
@@ -467,14 +450,9 @@ func (r *Router) deskOnly(ent *entry, dn deskstream.Notice, built bool, reason s
 	r.endLocked(ent, routed, reason)
 }
 
-// routeInbox routes ent with Config.Inbox set: it raises ent's alert. A design notice whose desk notice failed to build
-// is not raised, and ends with that failure.
+// routeInbox routes ent with Config.Inbox set: it raises ent's alert.
 func (r *Router) routeInbox(ctx context.Context, ent *entry, clause string) {
 	dn, built := r.buildDesk(ctx, ent)
-	if !built && isDesign(ent.n.Key) {
-		r.endUnbuilt(ent, reasonNotRaised+clause)
-		return
-	}
 	r.raise(ctx, ent, dn, built, built && dn.Quiet, reasonRaised+clause)
 }
 
@@ -504,17 +482,11 @@ func (r *Router) raise(ctx context.Context, ent *entry, dn deskstream.Notice, bu
 }
 
 // reraise raises the restored ent again, as reraiseLocked began, with the desk notice it rebuilds to. Nothing is posted
-// and no line is written, since the notice's first raise did both. A design notice whose desk notice fails to build now
-// ends with that failure, as route ends it.
+// and no line is written, since the notice's first raise did both.
 func (r *Router) reraise(ctx context.Context, ent *entry) {
-	dn, built := r.buildDesk(ctx, ent)
+	dn, _ := r.buildDesk(ctx, ent)
 	r.mu.Lock()
 	if ent.ended {
-		r.mu.Unlock()
-		return
-	}
-	if !built && isDesign(ent.n.Key) {
-		r.endLocked(ent, None, reasonNotRestored+"; "+reasonDeskFailed)
 		r.mu.Unlock()
 		return
 	}
@@ -555,16 +527,13 @@ func alertOf(ent *entry, dn deskstream.Notice) alertinbox.Alert {
 		build = silent(build)
 	}
 	return alertinbox.Alert{
-		ID:       ent.alertID,
-		Key:      ent.n.Key,
-		State:    dn.State,
-		Title:    dn.Title,
-		Body:     dn.Body,
-		Block:    dn.Block,
-		BlockRef: dn.BlockRef,
-		Message:  dn.Message,
-		Quiet:    ent.silent,
-		Push:     build,
+		ID:    ent.alertID,
+		Key:   ent.n.Key,
+		State: dn.State,
+		Title: dn.Title,
+		Body:  dn.Body,
+		Quiet: ent.silent,
+		Push:  build,
 	}
 }
 
@@ -614,7 +583,6 @@ func (r *Router) lineLocked(key notice.Key, state, routed, reason string) {
 		Host:    r.cfg.Host,
 		Pane:    key.Pane,
 		Session: key.Session,
-		Epic:    key.Epic,
 		State:   state,
 		Route:   routed,
 		Reason:  reason,
@@ -622,11 +590,6 @@ func (r *Router) lineLocked(key notice.Key, state, routed, reason string) {
 	if err := r.cfg.Log.Write(line); err != nil {
 		r.cfg.Logger.Error("write notice line", "error", err)
 	}
-}
-
-// isDesign reports whether key is a design key, which names a design's epic, contract, question or step.
-func isDesign(key notice.Key) bool {
-	return key.Design != ""
 }
 
 // viewed reports whether the page views ent's key. Without a Config.Viewing nothing is viewed.

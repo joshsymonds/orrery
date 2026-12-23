@@ -59,16 +59,6 @@ const (
 // askUserQuestionTool is the tool whose tool_use items are questions.
 const askUserQuestionTool = "AskUserQuestion"
 
-// epicCreateTool is the name of the epic tool that creates an epic, behind an MCP server: mcp__<server>__change_create.
-const epicCreateTool = "change_create"
-
-// contractProposeTool and contractReviseTool are the names of the contract tools that write a version, behind an MCP
-// server: mcp__<server>__contract_propose and mcp__<server>__contract_revise.
-const (
-	contractProposeTool = "contract_propose"
-	contractReviseTool  = "contract_revise"
-)
-
 const (
 	// maxTextBytes caps the text of one item.
 	maxTextBytes = 4096
@@ -78,22 +68,21 @@ const (
 	maxSummaryBytes = 32768
 	// originWindowBytes is how far into the transcript the origin prompt is searched.
 	originWindowBytes = 1 << 20
-	// maxRunes caps the origin prompt, the text of a notice and the text of a goal.
+	// maxRunes caps the origin prompt and the text of a notice.
 	maxRunes = 300
 	// contextWindow is the token window the context figure is measured against.
 	contextWindow = 1_000_000
 )
 
-// Conversation is a transcript's opening prompt, its newest items, oldest first, its active goal, and its waiting
-// messages. Oldest is the line start of the oldest transcript line that Items take an item from, or 0 when Items is
-// empty. ReadEnd takes whole lines, so its Oldest is a cursor: Older reads the items before it without a gap. Read may
-// take only the newest part of that line, so its Oldest is not one. Read and ReadEnd leave Goal and Waiting empty;
-// serve fills Goal from a Goals and Waiting from a Queues.
+// Conversation is a transcript's opening prompt, its newest items, oldest first, and its waiting messages. Oldest is
+// the line start of the oldest transcript line that Items take an item from, or 0 when Items is empty. ReadEnd takes
+// whole lines, so its Oldest is a cursor: Older reads the items before it without a gap. Read may take only the
+// newest part of that line, so its Oldest is not one. Read and ReadEnd leave Waiting empty; serve fills it from a
+// Queues.
 type Conversation struct {
 	Origin  string    `json:"origin"`
 	Items   []Item    `json:"items"`
 	Oldest  int64     `json:"oldest,omitempty"`
-	Goal    string    `json:"goal"`
 	Waiting []Waiting `json:"waiting"`
 	Context Context   `json:"context"`
 }
@@ -107,28 +96,25 @@ type Context struct {
 
 // Item is one reply, tool call, question, prompt, tool result, notice or compaction of a transcript. A compaction
 // takes its trigger and tokens from the compact_boundary line before it, and both stay empty when that line is
-// not read. A tool call that creates an epic or writes a contract takes its id from its full input (see CreatedEpic
-// and WrittenContract). A successful tool result takes the lines it added and removed from its line's toolUseResult
+// not read. A successful tool result takes the lines it added and removed from its line's toolUseResult
 // (see protocol.PatchLineCounts), and both stay 0 otherwise. A prompt that a pane send echoes takes the send's client
 // and message (see MarkEchoes), and stays empty otherwise.
 type Item struct {
-	Kind     string `json:"kind"`
-	Time     int64  `json:"time"`
-	Text     string `json:"text"`
-	Tool     string `json:"tool"`
-	Input    string `json:"input"`
-	Command  string `json:"command,omitempty"`
-	ID       string `json:"id"`
-	Error    bool   `json:"error"`
-	Notice   string `json:"notice"`
-	Trigger  string `json:"trigger"`
-	Tokens   int64  `json:"tokens"`
-	Epic     string `json:"epic"`
-	Contract string `json:"contract"`
-	Added    int64  `json:"added"`
-	Removed  int64  `json:"removed"`
-	Client   string `json:"client"`
-	Message  string `json:"message"`
+	Kind    string `json:"kind"`
+	Time    int64  `json:"time"`
+	Text    string `json:"text"`
+	Tool    string `json:"tool"`
+	Input   string `json:"input"`
+	Command string `json:"command,omitempty"`
+	ID      string `json:"id"`
+	Error   bool   `json:"error"`
+	Notice  string `json:"notice"`
+	Trigger string `json:"trigger"`
+	Tokens  int64  `json:"tokens"`
+	Added   int64  `json:"added"`
+	Removed int64  `json:"removed"`
+	Client  string `json:"client"`
+	Message string `json:"message"`
 }
 
 // transcriptLine holds the fields of one transcript line that the reader uses.
@@ -316,14 +302,12 @@ func toolItem(block contentBlock, ts int64) Item {
 	}
 	input := protocol.ToolInputText(block["input"])
 	return Item{
-		Kind:     kindTool,
-		Time:     ts,
-		Tool:     name,
-		Input:    input,
-		Command:  OriginalCommand(name, block["input"], input),
-		ID:       id,
-		Epic:     CreatedEpic(name, block["input"]),
-		Contract: WrittenContract(name, block["input"]),
+		Kind:    kindTool,
+		Time:    ts,
+		Tool:    name,
+		Input:   input,
+		Command: OriginalCommand(name, block["input"], input),
+		ID:      id,
 	}
 }
 
@@ -342,72 +326,6 @@ func OriginalCommand(tool string, raw json.RawMessage, preview string) string {
 		return ""
 	}
 	return command
-}
-
-// CreatedEpic returns the id of the epic a tool call creates: the id in the call's full input when the call is an
-// MCP server's change_create call, named mcp__<server>__change_create, or else the id of its inline contract, which a call
-// made before change_create took an id names. It returns "" for any other call, and for an input that does not decode
-// or names no id. input is the whole input, not its display text.
-func CreatedEpic(name string, input json.RawMessage) string {
-	// Persisted transcripts keep the actual tool name used at the time.
-	if !isMCPTool(name, epicCreateTool) && !isMCPTool(name, "epic_create") {
-		return ""
-	}
-	var call epicCreateInput
-	if json.Unmarshal(input, &call) != nil {
-		return ""
-	}
-	if call.ID != "" {
-		return call.ID
-	}
-	return call.Contract.ID
-}
-
-// epicCreateInput holds the id of an change_create input, which names the epic, and the inline contract of a call made
-// before change_create took an id.
-type epicCreateInput struct {
-	ID       string `json:"id"`
-	Contract struct {
-		ID string `json:"id"`
-	} `json:"contract"`
-}
-
-// WrittenContract links a proposal, revision or Plan decision to its agreement.
-// Read the whole input: a large Plan can push the contract id past the display clip.
-func WrittenContract(name string, input json.RawMessage) string {
-	if isMCPTool(name, "plan_decide") {
-		var decision struct {
-			Contract string `json:"contract"`
-		}
-		if json.Unmarshal(input, &decision) != nil {
-			return ""
-		}
-		return decision.Contract
-	}
-	if !isMCPTool(name, contractProposeTool) && !isMCPTool(name, contractReviseTool) {
-		return ""
-	}
-	var call contractInput
-	if json.Unmarshal(input, &call) != nil {
-		return ""
-	}
-	return call.ID
-}
-
-// contractInput holds the id of a contract tool's input, which names the contract the call writes.
-type contractInput struct {
-	ID string `json:"id"`
-}
-
-// isMCPTool reports whether a tool name is the named tool of an MCP server, mcp__<server>__<tool>. A bare tool name is
-// not one.
-func isMCPTool(name, tool string) bool {
-	rest, ok := strings.CutPrefix(name, "mcp__")
-	if !ok {
-		return false
-	}
-	server, ok := strings.CutSuffix(rest, "__"+tool)
-	return ok && server != ""
 }
 
 // questionText returns the questions of an AskUserQuestion input, joined with newlines.

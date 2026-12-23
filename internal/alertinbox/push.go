@@ -160,7 +160,7 @@ func (in *Inbox) resume(ctx context.Context) error {
 			continue
 		}
 		note := in.stamp(
-			alertNotification(alert.State, alert.Title, alert.Body, alert.Block, alert.BlockRef),
+			alertNotification(alert.State, alert.Title, alert.Body),
 			alert.ID, alert.Quiet, alert.Key, row.Published,
 		)
 		in.startLoop(ctx, pushKey{alert: row.Alert, device: row.Device, endpoint: row.Endpoint}, sub, note)
@@ -288,7 +288,7 @@ func (in *Inbox) pushAlert(ctx context.Context, alert Alert) {
 // make.
 func (in *Inbox) noteOf(ctx context.Context, alert Alert) (push.Notification, error) {
 	if alert.Push == nil {
-		return alertNotification(alert.State, alert.Title, alert.Body, alert.Block, alert.BlockRef), nil
+		return alertNotification(alert.State, alert.Title, alert.Body), nil
 	}
 	note, err := alert.Push(ctx)
 	if err != nil {
@@ -297,12 +297,10 @@ func (in *Inbox) noteOf(ctx context.Context, alert Alert) (push.Notification, er
 	return note, nil
 }
 
-// alertNotification returns the notification an alert's fields make: its state, its title as the project, its body as
-// the summary, and its block.
-func alertNotification(state, title, body, block, blockRef string) push.Notification {
-	return push.Notification{
-		State: protocol.State(state), Project: title, Summary: body, Block: block, BlockRef: blockRef,
-	}
+// alertNotification returns the notification an alert's fields make: its state, its title as the project and its body
+// as the summary.
+func alertNotification(state, title, body string) push.Notification {
+	return push.Notification{State: protocol.State(state), Project: title, Summary: body}
 }
 
 // stamp sets what every push of an alert carries: its id, whether it is silent, its time, and the host and key fields
@@ -320,13 +318,7 @@ func (in *Inbox) stamp(
 	note.Host = in.pushHost(key)
 	note.Pane = key.Pane
 	note.Session = key.Session
-	note.Epic = key.Epic
 	note.Alert = key.Alert
-	note.Design = key.Design
-	note.DesignEpic = key.DesignEpic
-	note.DesignContract = key.DesignContract
-	note.DesignQuestion = key.DesignQuestion
-	note.DesignStep = key.DesignStep
 	return note
 }
 

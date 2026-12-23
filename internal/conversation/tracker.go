@@ -2,8 +2,6 @@ package conversation
 
 import (
 	"bufio"
-	"bytes"
-	"encoding/json"
 	"fmt"
 	"io"
 	"io/fs"
@@ -12,21 +10,8 @@ import (
 	"sync"
 )
 
-// goalStatus is the attachment type of a goal record, and the substring that every goal record holds.
-const goalStatus = "goal_status"
-
 // readSize is the buffer size of the reader that scans a transcript.
 const readSize = 64 << 10
-
-// goalLine holds the fields of a transcript line that a goal record uses.
-type goalLine struct {
-	Type       string `json:"type"`
-	Attachment struct {
-		Type      string `json:"type"`
-		Condition string `json:"condition"`
-		Met       bool   `json:"met"`
-	} `json:"attachment"`
-}
 
 // trackedFile is what a fileTracker remembers of one transcript: the file it read, how many of its bytes were
 // read, and the state those bytes leave.
@@ -93,38 +78,4 @@ func (f *trackedFile[S]) scan(file *os.File, size int64, apply func(state *S, li
 		f.offset += int64(len(line))
 		apply(&f.state, line)
 	}
-}
-
-// Goals reports the active goal of transcripts. For each path it remembers how far it has read and the goal that
-// read left active, so a later call reads only the bytes appended since. Goals is safe for concurrent use.
-type Goals struct {
-	tracker *fileTracker[string]
-}
-
-// NewGoals returns a Goals that has read no transcript.
-func NewGoals() *Goals {
-	return &Goals{tracker: newFileTracker[string]()}
-}
-
-// Goal returns the active goal of the transcript at path, or "" when none is active. The newest goal record
-// in the transcript decides it: a record that is not met gives its condition, cut to maxRunes runes, and a
-// met record gives "".
-func (g *Goals) Goal(path string) (string, error) {
-	return g.tracker.read(path, applyGoalLine)
-}
-
-// applyGoalLine sets the goal from one transcript line. A line that is not a goal record leaves the goal unchanged.
-func applyGoalLine(goal *string, line []byte) {
-	if !bytes.Contains(line, []byte(goalStatus)) {
-		return
-	}
-	var entry goalLine
-	if json.Unmarshal(line, &entry) != nil || entry.Type != "attachment" || entry.Attachment.Type != goalStatus {
-		return
-	}
-	if entry.Attachment.Met {
-		*goal = ""
-		return
-	}
-	*goal = cutRunes(entry.Attachment.Condition)
 }
