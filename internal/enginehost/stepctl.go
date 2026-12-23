@@ -129,11 +129,13 @@ func (s *Steps) readoptRun(ctx context.Context, row store.StepRow) (*stepRun, er
 	if err != nil {
 		return nil, err
 	}
+	doneValue, delivery := deliveryDone(row.DoneValue)
 	cfg := stepRunConfig{
 		closing:        s.closing,
 		id:             row.ID,
 		schema:         row.Schema,
-		doneValue:      row.DoneValue,
+		doneValue:      doneValue,
+		delivery:       delivery,
 		prompt:         row.Prompt,
 		sessions:       s.sessions,
 		store:          s.store,

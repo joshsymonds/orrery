@@ -49,7 +49,15 @@ const stepDefaultDone = "done"
 //
 // Purpose is the step's purpose, stored with it. Empty asks Haiku for one from the step's prompt, when a Haiku caller
 // is configured; the answer is stored once it arrives, and the start does not wait for it (see askStepPurpose).
+//
+// DeliveryID, when set, starts a delivery execution under that id, 32 lowercase hex digits the controller chose and keeps
+// across retries. Only the controller sets it; the Steps service never does. A taken id is refused with
+// ErrDeliveryStarted and starts nothing, so a retried start launches once. A delivery execution needs a Purpose, no
+// Caller, and a Schema of exactly status and summary (see checkDelivery). Every valid return ends it, whatever its status
+// (see stepRun.settleDelivery).
 type StepStart struct {
+	DeliveryID string
+
 	Agent     string
 	Agents    string
 	Prompt    string
@@ -206,17 +214,17 @@ func stepSessionHost(hostName, own string) string {
 	return hostName
 }
 
-// Start checks start, its schema and its caller, resolves its host (see startHost), and takes a fresh step id. It then
-// resolves its revision on that host, starts the step under that id and runs its loop. A refusal returns its error with
-// an empty id and stores nothing; a read-only step's worktree is removed then too. A writing step runs in
-// start.Workspace on its host. A read-only step gets a detached worktree at its start commit under the worktrees
-// directory, which is removed when the step ends. Its checkout is fingerprinted before its agent starts, and a git
-// error there refuses the start the same way. A folder whose stamp cannot be read refuses the start the same way. The
-// step's purpose call carries the env of the stamp in effect for its folder. Any other StartStep error, after the row
-// is written, ends the step failed with the start fault and returns its id with the error. A start with no Purpose and
-// a Haiku caller asks Haiku for one once the row is written, in a goroutine the start does not wait for; a failed call
-// or write is only logged. The row stores the bytes of the prompt the session is started with, and its largest sections
-// (see promptSectionsOf).
+// Start checks start, its schema and its caller, takes a fresh step id or start's DeliveryID (see startID), and
+// resolves its host (see startHost). It then resolves its revision on that host, starts the step under that id and
+// runs its loop. A refusal returns its error with an empty id and stores nothing; a read-only step's worktree is
+// removed then too. A writing step runs in start.Workspace on its host. A read-only step gets a detached worktree at
+// its start commit under the worktrees directory, which is removed when the step ends. Its checkout is fingerprinted
+// before its agent starts, and a git error there refuses the start the same way. A folder whose stamp cannot be read
+// refuses the start the same way. The step's purpose call carries the env of the stamp in effect for its folder. Any
+// other StartStep error, after the row is written, ends the step failed with the start fault and returns its id with
+// the error. A start with no Purpose and a Haiku caller asks Haiku for one once the row is written, in a goroutine
+// the start does not wait for; a failed call or write is only logged. The row stores the bytes of the prompt the
+// session is started with, and its largest sections (see promptSectionsOf).
 func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 	defer s.calls.enter()()
 	if err := checkStepStart(start); err != nil {
@@ -225,15 +233,15 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 	if err := s.checkCaller(ctx, start.Caller); err != nil {
 		return "", err
 	}
-	hostName, host, err := s.startHost(start)
-	if err != nil {
-		return "", err
-	}
-	id, release, err := s.startID()
+	id, release, err := s.startID(ctx, start.DeliveryID)
 	if err != nil {
 		return "", err
 	}
 	defer release()
+	hostName, host, err := s.startHost(start)
+	if err != nil {
+		return "", err
+	}
 	commit, err := s.startPlace(ctx, host, start)
 	if err != nil {
 		return "", err
@@ -243,15 +251,31 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 	size := promptsize.Measure(start.Prompt)
 	add := store.StepAdd{
 		ID: id, Agent: start.Agent, Agents: start.Agents, Prompt: start.Prompt, Schema: start.Schema,
-		Workspace: start.Workspace, Revision: commit, DoneValue: doneValue, ReadOnly: start.ReadOnly,
+		Workspace: start.Workspace, Revision: commit, DoneValue: storedDone(start), ReadOnly: start.ReadOnly,
 		Owned: start.Owned, Purpose: start.Purpose, Caller: start.Caller, Host: hostName,
 		PromptBytes: size.Bytes, PromptSections: promptSectionsOf(size),
 	}
 	cfg := stepRunConfig{
-		id: id, schema: start.Schema, doneValue: doneValue, prompt: start.Prompt, sessions: s.sessions, store: s.store,
-		writer: s.writer, logger: s.logger, now: s.now, wake: s.stored, closing: s.closing, host: host,
-		writing: !start.ReadOnly, dir: start.Workspace, start: commit, owned: start.Owned,
-		promptBytes: add.PromptBytes, promptSections: add.PromptSections, metrics: s.metrics,
+		id:             id,
+		schema:         start.Schema,
+		doneValue:      doneValue,
+		delivery:       start.DeliveryID != "",
+		prompt:         start.Prompt,
+		sessions:       s.sessions,
+		store:          s.store,
+		writer:         s.writer,
+		logger:         s.logger,
+		now:            s.now,
+		wake:           s.stored,
+		closing:        s.closing,
+		host:           host,
+		writing:        !start.ReadOnly,
+		dir:            start.Workspace,
+		start:          commit,
+		owned:          start.Owned,
+		promptBytes:    add.PromptBytes,
+		promptSections: add.PromptSections,
+		metrics:        s.metrics,
 	}
 	if start.ReadOnly {
 		if err = s.addReadOnlyStep(ctx, host, start, id, commit, &add, &cfg); err != nil {
@@ -319,11 +343,16 @@ func promptSectionsOf(size promptsize.Size) []store.PromptSection {
 // addReadOnlyStep adds the detached worktree of the read-only step id on host at commit, under the worktrees directory.
 // It records the checkout's state in add, and sets cfg to run in the worktree and to remove it when the step ends.
 // cfg's cleanup is set only once the worktree exists, so a caller that refuses the start on the error removes exactly
-// what was added.
+// what was added. A delivery execution first clears what an earlier start of it left there (see clearDeliveryCheckout).
 func (s *Steps) addReadOnlyStep(
 	ctx context.Context, host hostexec.Host, start StepStart, id, commit string, add *store.StepAdd, cfg *stepRunConfig,
 ) error {
 	wt := filepath.Join(s.worktrees, id)
+	if start.DeliveryID != "" {
+		if err := clearDeliveryCheckout(ctx, host, start.Workspace, wt); err != nil {
+			return err
+		}
+	}
 	if err := addStepWorktree(ctx, host, start.Workspace, wt, commit); err != nil {
 		return err
 	}
@@ -522,6 +551,9 @@ func checkStepStart(start StepStart) error {
 	if start.Prompt == "" {
 		return ErrEmptyPrompt
 	}
+	if err := checkDelivery(start); err != nil {
+		return err
+	}
 	if err := checkAbsDir(start.Workspace); err != nil {
 		return err
 	}
@@ -536,9 +568,21 @@ func checkStepStart(start StepStart) error {
 	return checkStepSchema(start.Schema)
 }
 
-// startID returns the fresh id a start runs under and the release that frees it once Start returns. The start holds its
-// id while it runs, so a sweep leaves its worktree before its row is stored (see SweepWorktrees).
-func (s *Steps) startID() (string, func(), error) {
+// startID returns the id a start runs under and the release that frees it once Start returns: delivery, when it is set
+// and free (see checkDeliveryFree), and otherwise a fresh one. The start holds its id while it runs, so a sweep leaves its
+// worktree before its row is stored (see SweepWorktrees).
+func (s *Steps) startID(ctx context.Context, delivery string) (string, func(), error) {
+	if delivery != "" {
+		release, taken := s.hold(delivery)
+		if !taken {
+			return "", nil, fmt.Errorf("%w: %s", ErrDeliveryStarted, delivery)
+		}
+		if err := s.checkDeliveryFree(ctx, delivery); err != nil {
+			release()
+			return "", nil, err
+		}
+		return delivery, release, nil
+	}
 	id, err := newSessionID()
 	if err != nil {
 		return "", nil, err

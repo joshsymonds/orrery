@@ -76,6 +76,12 @@
 # DISCARDQUEUED does the same, but first reports the queued line discarded, as Claude does when it drops a queued line
 # (discardqueued).
 #
+# When FAKE_DELIVERY names a directory, the script plays the model of a delivery execution from it, whatever its prompts
+# say. Each start appends a line to its launches file. The files of turn k, counted from 1 across every start, are
+# hold.k, a FIFO the turn waits on, work.k, shell run in the working directory, agent.k, which lists a background agent as
+# live, error.k, which ends the turn in error, and return.k, the structured output (see delivery). The prompt of turn k
+# is kept in prompt.k.
+#
 # Its init line lists the --agent it was given, or nothing when it was given none. A prompt that contains NOAGENT gets an
 # init line that lists nothing, as a claude that did not load the agent would.
 #
@@ -832,6 +838,33 @@ agent_tools() {
 resume=
 agent=
 agents_flag=
+# delivery plays the next turn of the script in $FAKE_DELIVERY.
+delivery() {
+	turn_open
+	k=$(($(cat "$FAKE_DELIVERY/turn" 2>/dev/null || echo 0) + 1))
+	printf '%s\n' "$prompt" > "$FAKE_DELIVERY/prompt.$k"
+	printf '%s\n' "$k" > "$FAKE_DELIVERY/turn"
+	if [ -p "$FAKE_DELIVERY/hold.$k" ]; then
+		read -r _ < "$FAKE_DELIVERY/hold.$k"
+	fi
+	if [ -e "$FAKE_DELIVERY/work.$k" ]; then
+		sh -e "$FAKE_DELIVERY/work.$k" || exit 1
+	fi
+	if [ -e "$FAKE_DELIVERY/agent.$k" ]; then
+		printf '%s\n' '{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"task_fake_1","task_type":"local_agent","description":"fake agent"}],"session_id":"session_1","uuid":"uuid_t1"}'
+	fi
+	text_block 0 "fake delivery $k" "fake delivery $k"
+	if [ -e "$FAKE_DELIVERY/error.$k" ]; then
+		is_error=true
+		terminal_reason=api_error
+		result_text="fake api error"
+	fi
+	if [ -e "$FAKE_DELIVERY/return.$k" ]; then
+		structured=$(cat "$FAKE_DELIVERY/return.$k")
+	fi
+	turn_close
+}
+
 prev=
 for arg in "$@"; do
 	if [ "$prev" = --resume ]; then
@@ -855,6 +888,9 @@ structured_tool=
 case $tools in
 	*'"StructuredOutput"'*) structured_tool=1 ;;
 esac
+if [ -n "$FAKE_DELIVERY" ]; then
+	echo "start $$" >> "$FAKE_DELIVERY/launches"
+fi
 n=0
 parent=null
 queue=
@@ -937,6 +973,9 @@ while next; do
 				*GRADLE*) mode=gradle ;;
 				*) mode=reply ;;
 			esac
+			if [ -n "$FAKE_DELIVERY" ]; then
+				mode=delivery
+			fi
 			# A prompt that plays WAITOPEN writes its queued line from waitopen, once fakeclaude.open exists.
 			if [ -n "$uuid" ] && [ "$mode" != waitopen ]; then
 				lifecycle "$uuid" queued
@@ -986,6 +1025,7 @@ while next; do
 				limit) limit ;;
 				daemon) daemon ;;
 				gradle) gradle_build ;;
+				delivery) delivery ;;
 				reply) reply ;;
 			esac
 			;;

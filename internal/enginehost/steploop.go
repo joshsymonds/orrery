@@ -110,14 +110,17 @@ type stepRunConfig struct {
 	id        string
 	schema    string
 	doneValue string
-	prompt    string
-	sessions  stepSessions
-	store     StepStore
-	writer    *Writer
-	logger    *slog.Logger
-	cleanup   func(context.Context) error
-	now       func() time.Time
-	wake      func()
+	// delivery marks a delivery execution (see StepStart.DeliveryID), whose every valid return ends it (see
+	// settleDelivery).
+	delivery bool
+	prompt   string
+	sessions stepSessions
+	store    StepStore
+	writer   *Writer
+	logger   *slog.Logger
+	cleanup  func(context.Context) error
+	now      func() time.Time
+	wake     func()
 
 	host     hostexec.Host
 	writing  bool
@@ -245,9 +248,13 @@ func (r *stepRun) Event(event session.Event) {
 	}
 }
 
-// Done reports whether the structured return of ended has the step's done value. It reads only the step's fixed config,
-// so the manager may call it under its lock.
+// Done reports whether the structured return of ended has the step's done value, or, for a delivery execution, is any
+// valid return, so work the step left running holds none of them back. It reads only the step's fixed config, so the
+// manager may call it under its lock.
 func (r *stepRun) Done(ended session.TurnEnded) bool {
+	if r.delivery {
+		return validateReturn(r.schema, ended.StructuredOutput) == nil
+	}
 	var head struct {
 		Status string `json:"status"`
 	}
@@ -405,10 +412,13 @@ func (r *stepRun) awaitingWork(ctx context.Context, value json.RawMessage) bool 
 // since that return. A return that is not done stays open while work its session waits on is open (see awaitingWork).
 // Its failed checks, a failed checkout check among them, go to retry, as checkReturn sends them, and are compared with
 // the round sent back before them, whose key the row stores. A done return ends the step done, and any other return
-// ends it returned. It reports whether the run goes on.
+// ends it returned. A delivery execution's return is settled by resumeDelivery. It reports whether the run goes on.
 func (r *stepRun) resumeReturn(ctx context.Context, row store.StepRow) bool {
 	if r.awaitingWork(ctx, json.RawMessage(row.Result)) {
 		return true
+	}
+	if r.delivery {
+		return r.resumeDelivery(ctx, row)
 	}
 	checks := stepLoopRoundChecks(row.Checks, row.LoopRound)
 	if len(stepLoopFailures(checks)) > 0 {
@@ -683,14 +693,22 @@ type stepReturnHead struct {
 // other. A read-only step whose checkout moved has its failed checkout check among the round's checks, so the round is
 // sent back to restore it. A writing step's done return runs commitChecks. A round whose ctx ends while its checks run
 // stores nothing and returns at once. A return whose checks all passed ends the step (see endReturn), and failed checks
-// are sent back (see retry). It reports whether the run goes on.
+// are sent back (see retry). A delivery execution's return is settled by settleDelivery instead. It reports whether the
+// run goes on.
 func (r *stepRun) checkReturn(ctx context.Context, round int, ended session.TurnEnded) bool {
 	if !r.enterChecks(ctx) {
 		return false
 	}
 	value := ended.StructuredOutput
 	schemaErr := validateReturn(r.schema, value)
+	result := string(value)
 	checks := []store.StepCheck{firstCheck(round, ended, schemaErr)}
+	if r.delivery {
+		result = deliveryResult(ended)
+		if check, malformed := deliveryFormatCheck(round, ended, schemaErr); malformed {
+			checks[0] = check
+		}
+	}
 	if check, moved := r.checkoutMove(ctx, round); moved {
 		checks = append(checks, check)
 	}
@@ -700,29 +718,43 @@ func (r *stepRun) checkReturn(ctx context.Context, round int, ended session.Turn
 			r.finish(ctx, stepLoopEndFailed, "", fmt.Sprintf("read status of step %s: %v", r.id, err))
 			return false
 		}
-		if head.Status == r.doneValue && r.writing {
-			commit := r.stepLoopCommit(ctx, head.Commit)
-			for _, check := range commitChecks(
-				ctx, r.host, r.dir, r.start, commit, r.owned, stepDeclaredPaths(value)...,
-			) {
-				checks = append(checks, stepLoopRecord(round, check))
-			}
+		for _, check := range r.workChecks(ctx, head, value) {
+			checks = append(checks, stepLoopRecord(round, check))
 		}
 	}
 	// A Stop or shutdown interrupted a check. Leave the round for restart.
 	if ctx.Err() != nil {
 		return false
 	}
-	ret := store.StepReturn{ID: r.id, Result: string(value), Checks: checks}
+	ret := store.StepReturn{ID: r.id, Result: result, Checks: checks}
 	if err := r.commitReturn(ctx, round, ret); err != nil {
 		r.finish(ctx, stepLoopEndFailed, "", fmt.Sprintf("record return of step %s: %v", r.id, err))
 		return false
+	}
+	if r.delivery {
+		return r.settleDelivery(ctx, round, checks, head.Status)
 	}
 	if len(stepLoopFailures(checks)) > 0 {
 		return r.retry(ctx, round, checks)
 	}
 	r.endReturn(ctx, head.Status)
 	return false
+}
+
+// workChecks returns the checks a writing step's valid return runs on its work: commitChecks on a done return, whose head
+// is head and whose whole value is value, and deliveryWorkChecks on any return of a delivery execution. Any other return
+// runs none.
+func (r *stepRun) workChecks(ctx context.Context, head stepReturnHead, value json.RawMessage) []stepCheck {
+	switch {
+	case !r.writing:
+		return nil
+	case r.delivery:
+		return r.deliveryWorkChecks(ctx)
+	case head.Status == r.doneValue:
+		commit := r.stepLoopCommit(ctx, head.Commit)
+		return commitChecks(ctx, r.host, r.dir, r.start, commit, r.owned, stepDeclaredPaths(value)...)
+	}
+	return nil
 }
 
 // endReturn ends the step on a return with status that passed its checks: done when status is the step's done value,

@@ -31,8 +31,9 @@ type stepsRig struct {
 	applier   *crashApplier
 }
 
-// newStepsRig returns a rig whose manager runs steps and whose Steps starts them with no Haiku. Its holders are cleared when the test ends.
-func newStepsRig(t *testing.T) stepsRig {
+// newStepsRig returns a rig whose manager runs steps and whose Steps starts them with no Haiku. Its sessions also run
+// under the entries of environ. Its holders are cleared when the test ends.
+func newStepsRig(t *testing.T, environ ...string) stepsRig {
 	t.Helper()
 	s, path := openStore(t)
 	root := holderRoot(t)
@@ -44,7 +45,9 @@ func newStepsRig(t *testing.T) stepsRig {
 	writeStepAgents(t, home)
 	rig := stepsRig{
 		store: s, path: path, root: root, worktrees: t.TempDir(),
-		environ: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + stepConfigHome(home)},
+		environ: append([]string{
+			"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + stepConfigHome(home),
+		}, environ...),
 		applier: applier,
 	}
 	rig.manager = newRigManager(t, rig, writer)
