@@ -14,7 +14,8 @@ session startup.
 ## Schema
 
 `baseline.sql` holds the tables and `changes.sql` the write guards and change
-capture. There are no migrations. The controller records a version and a digest
+capture. There are no migrations. A new schema takes a [cutover](#cut-over-to-a-new-schema).
+The controller records a version and a digest
 of both files when a database is provisioned, and `OpenController` checks them
 on every new physical connection, so a database only opens with the files that
 created it. sqlc reads `baseline.sql`, `../queries.sql` and `../queries/`
@@ -44,3 +45,40 @@ sibling `verified` marker.
 
 Start PostgreSQL on that directory with the Unix socket directory named in the
 location file and no TCP listener, then start the daemon.
+
+## Cut over to a new schema
+
+A release whose `baseline.sql` or `changes.sql` differs cannot open the
+controller of the release before it. `cutover.sh` copies a stopped controller
+into a new cluster that has the new schema. It only reads the source.
+
+Run it from the checkout of the new release, with PostgreSQL 18, as the account
+that runs the controller. The filesystem needs room for a copy of the source,
+its dump and the new cluster. `cp` shares the copy's blocks where it can.
+
+1. Stop `orrery serve` and `orreryd`. Sessions and steps under a holder scope
+   keep running, and the new controller adopts them again.
+2. Stop PostgreSQL with a fast shutdown. The script refuses a running or
+   crashed source.
+3. Run `bash internal/store/postgres/cutover.sh "$OLD_PGDATA" "$NEW_DIRECTORY"`.
+   Both paths are absolute, and the new directory is absent.
+4. Continue only when `$NEW_DIRECTORY/verified` exists. `copied` beside it
+   lists each table with its row count and a digest of its rows.
+5. Start PostgreSQL on `$NEW_DIRECTORY/pgdata` with the same socket directory,
+   so the location file still applies. Start the new release's `orreryd`, then
+   `orrery serve`.
+
+The script copies every table, the stream cursors and the commit receipts. It
+compares every row with the source before it marks the new cluster verified. It
+refuses schemas that differ in the columns of a table the source has, and names
+those columns. A new table starts empty. A schema that changes an existing table
+needs its own decision about the old rows, so extend the script for that release.
+
+To go back, stop the new release and start the old one on the old `pgdata`,
+which is unchanged. It holds nothing written after step 1, so keep it until the
+new controller is accepted, and repair forward once new work matters.
+
+The first cutover adds `deliveries` to the schema of v0.87.27, whose digest is
+`785c6c6cdb29269df91ccc2e5a614e7a7320233ca4f039b61a32499ef0bc1bee`. Read a
+controller's digest from `orrery_internal.controller_schema` before planning one.
+`TestCutoverKeepsConversationsAndSteps` rehearses it on a disposable cluster.

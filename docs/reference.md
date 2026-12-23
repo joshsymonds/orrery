@@ -1331,7 +1331,7 @@ holder      out { data: "example output\n" }
 
 `orreryd` stores controller state in a dedicated PostgreSQL 18 database on a private local Unix socket. The location file is `orrery.db.postgres` beside the original store path (`store.Path`). It supplies the socket, database and reader and writer roles. The independent request ledger and host spools keep their own storage.
 
-- `store.Open` checks the installed schema and connection durability. A missing location or incompatible database stops session startup.
+- `store.Open` checks the installed schema and connection durability. A missing location or incompatible database stops session startup. A release with a new schema takes an offline [cutover](../internal/store/postgres/README.md#cut-over-to-a-new-schema) that copies the store into a new cluster.
 - Reader transactions use read-only repeatable read. Session host and directory lookups have a dedicated reader so message routing can proceed even when all general readers are busy.
 - Commits require fsync, full page writes and synchronous commit. The controller acknowledges work, holder output and client messages after commit. Each write stores a unique receipt in the same transaction. If the commit reply is lost, the writer checks that receipt on a fresh connection before reporting the outcome. An unresolved outcome must not be replayed as a contention failure.
 - IDs used as cursors advance transactionally so a reader cannot skip a late commit. Notifications fire after commit and connection release.
@@ -1584,6 +1584,24 @@ The table `put_off_questions` has `host`, `TEXT NOT NULL` with default `""`, in 
 - `store.Reader.PutOffQuestions` lists every mark, ordered by `kind`, `host`, `session_id` and `question`, in one read transaction that writes nothing. A missing store file or a busy database fails it with an error that matches `store.ErrUnavailable`, and it never creates the file (`internal/store/queries.sql: ListPutOffQuestions`).
 
 Nothing prunes marks. A mark on a question that closes stays in the table, and it is inert: the question reads as not put off, as the `put_off` fields of [Headless session list](#headless-session-list) and [Phone API](#phone-api) describe. Only `BringBack` deletes one.
+
+#### Deliveries in the store
+
+The `deliveries` table has one row for each Design of the [delivery backend](delivery.md) (`internal/store/postgres/baseline.sql: CREATE TABLE deliveries`). It is the persistence boundary only: the store orders versions and keeps bytes, and the controller owns everything inside them.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | `TEXT`, primary key, not empty | the Design's stable identity |
+| `version` | `BIGINT` | 1 for a new record, and one more for each save. It counts saves, and is not the agreement's revision or generation |
+| `data` | `BYTEA` | the Design as one serialized protobuf message, with its status, knowledge, history, obligations and operation receipts. The store never reads it |
+| `closed` | `BOOLEAN` | whether the Design's mandate has ended |
+
+- `store.Store.SaveDelivery` stores version 1 as a new record, and version n over version n-1, in one transaction. So a decision commits with the obligation it makes due, or neither does. Any other version, and a save that would reopen a closed record, fails with an error that matches `store.ErrDeliveryConflict` and stores nothing. The caller reads the record again and decides afresh (`internal/store/queries/deliveries.sql: InsertDelivery`, `internal/store/queries/deliveries.sql: ReplaceDelivery`).
+- A closed record takes later versions that keep it closed, so a late fact can join the history.
+- `store.Store.Delivery` reads one record, closed or not. `store.Store.OpenDeliveries` lists the records that are not closed, ordered by `id`, through the partial index `deliveries_open`, so it never reads a closed Design's history.
+- A trigger holds the same rules for any other statement: versions rise by one, a closed record stays closed, and no record is deleted (`internal/store/postgres/changes.sql: guard_delivery`). Nothing prunes the table.
+
+A save rewrites the whole message, so its cost grows with the Design's history. Keep large artifacts elsewhere and store their references.
 
 #### Due resumes in the store
 

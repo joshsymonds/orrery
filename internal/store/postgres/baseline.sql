@@ -497,6 +497,15 @@ SELECT steps.*,
        CAST(COALESCE(sessions.harness, '') AS TEXT) AS harness,
        CAST(COALESCE(sessions.model, '') AS TEXT) AS model
 FROM steps LEFT JOIN sessions ON sessions.id = steps.id AND sessions.kind = 'step';
+-- One row per Design. data is the controller's serialized protobuf state.
+-- changes.sql guards the order of its versions and keeps a closed row closed.
+CREATE TABLE deliveries (
+    id TEXT PRIMARY KEY CHECK (id <> ''),
+    version BIGINT NOT NULL,
+    data BYTEA NOT NULL,
+    closed BOOLEAN NOT NULL DEFAULT FALSE
+);
+CREATE INDEX deliveries_open ON deliveries (id) WHERE NOT closed;
 -- Fresh database seeds
 INSERT INTO "pending_notice_ids" ("id", "high") VALUES (1,0);
 INSERT INTO "usage_account_revision" ("id", "revision") VALUES (1,1);

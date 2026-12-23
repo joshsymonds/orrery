@@ -1,0 +1,89 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+
+	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+)
+
+// ErrDeliveryConflict reports a SaveDelivery that does not follow the stored record: its version is not the next one,
+// or it reopens a closed record. Read the record again before deciding what to save.
+var ErrDeliveryConflict = errors.New("delivery changed since it was read")
+
+// DeliveryRecord is one Design as the store holds it. Data is the controller's serialized protobuf state, with the
+// Design's status, knowledge, history, obligations and operation receipts, so one save commits them together. The store
+// never reads Data. Closed is set once the Design's mandate has ended.
+type DeliveryRecord struct {
+	ID      string
+	Version int64
+	Data    []byte
+	Closed  bool
+}
+
+// Delivery returns the record with id, closed or not. It returns false and no error when no record has id.
+func (s *Store) Delivery(ctx context.Context, id string) (DeliveryRecord, bool, error) {
+	row, err := sqlcgen.New(s.read).GetDelivery(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return DeliveryRecord{}, false, nil
+	}
+	if err != nil {
+		return DeliveryRecord{}, false, fmt.Errorf("get delivery %s: %w", id, err)
+	}
+	return DeliveryRecord(row), true, nil
+}
+
+// OpenDeliveries returns every record that is not closed, ordered by id.
+func (s *Store) OpenDeliveries(ctx context.Context) ([]DeliveryRecord, error) {
+	rows, err := sqlcgen.New(s.read).ListOpenDeliveries(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list open deliveries: %w", err)
+	}
+	records := make([]DeliveryRecord, 0, len(rows))
+	for _, row := range rows {
+		records = append(records, DeliveryRecord(row))
+	}
+	return records, nil
+}
+
+// SaveDelivery stores record as version record.Version of its Design, in one transaction. Version 1 inserts the
+// record, and version n replaces version n-1. Any other stored version, an insert over an existing record, and a save
+// that reopens a closed record are refused with an error that matches ErrDeliveryConflict, and store nothing. A closed
+// record still takes later versions that keep it closed, so a late fact can join its history. An empty id is
+// ErrEmptyRowID.
+//
+// An error that matches ErrCommitUnknown leaves open whether the save committed. Read the record to find out.
+func (s *Store) SaveDelivery(ctx context.Context, record DeliveryRecord) error {
+	if record.ID == "" {
+		return fmt.Errorf("delivery: %w", ErrEmptyRowID)
+	}
+	if record.Version < 1 {
+		return fmt.Errorf("delivery %s: version %d is below 1", record.ID, record.Version)
+	}
+	if record.Data == nil {
+		// An empty message can marshal to nil, which the driver would send as NULL.
+		record.Data = []byte{}
+	}
+	return s.write(ctx, func(queries *sqlcgen.Queries) error {
+		var saved int64
+		var err error
+		if record.Version == 1 {
+			saved, err = queries.InsertDelivery(ctx, sqlcgen.InsertDeliveryParams{
+				ID: record.ID, Data: record.Data, Closed: record.Closed,
+			})
+		} else {
+			saved, err = queries.ReplaceDelivery(ctx, sqlcgen.ReplaceDeliveryParams{
+				ID: record.ID, Version: record.Version, Data: record.Data, Closed: record.Closed,
+			})
+		}
+		if err == nil && saved == 0 {
+			err = ErrDeliveryConflict
+		}
+		if err != nil {
+			return fmt.Errorf("save delivery %s version %d: %w", record.ID, record.Version, err)
+		}
+		return nil
+	})
+}
