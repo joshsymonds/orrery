@@ -9,10 +9,10 @@ import (
 )
 
 // housekeepRetry is how long a housekeeping writer waits before it writes its kept writes again, or reads again the
-// epics whose read failed.
+// sessions whose read failed.
 const housekeepRetry = 5 * time.Second
 
-// housekeepWake holds the epic ids a store hook named since the writer last took them, and the ids whose read failed,
+// housekeepWake holds the session ids a store hook named since the writer last took them, and the ids whose read failed,
 // which a retry reads again. Wake is called from the store's write path, so it records the id and signals Run, and
 // touches no store.
 type housekeepWake struct {

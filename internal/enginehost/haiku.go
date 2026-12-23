@@ -15,7 +15,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/stamp"
-	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/telemetry"
 )
 
@@ -37,27 +36,6 @@ const haikuKillGrace = 2 * time.Second
 // and sets the caller's base URL in its place when one is given. claude applies the user's settings env over its
 // process environment, so where the user's settings name a base URL, as a gateway's, the call goes there either way.
 const haikuBaseURLPrefix = "ANTHROPIC_BASE_URL="
-
-// One-shot calls can prepare settings or wait on a remote stamp before
-// launching. Carry the Change through preparation and admit at process start.
-type modelAdmission interface {
-	AdmitModel(context.Context, string, store.ModelWork) (func(), error)
-}
-
-type callScopeKey struct{}
-
-type callScope struct {
-	admission modelAdmission
-	change    string
-	work      store.ModelWork
-}
-
-func changeCall(ctx context.Context, admission modelAdmission, change string, work store.ModelWork) context.Context {
-	if change == "" {
-		return ctx
-	}
-	return context.WithValue(ctx, callScopeKey{}, callScope{admission, change, work})
-}
 
 // HaikuConfig configures a Haiku caller. Timeout 0 means 60 seconds. Metrics observes the bytes of each call's prompt
 // (see telemetry.Daemon.PromptSent), or nil observes none.
@@ -178,18 +156,8 @@ func (h *Haiku) run(ctx context.Context, settings, baseURL, model, schema, input
 		SysProcAttr: &syscall.SysProcAttr{Setpgid: true},
 	}
 	// The run dies with orreryd however orreryd dies, so a killed orreryd leaves no Haiku run behind.
-	var release func()
-	if scope, ok := ctx.Value(callScopeKey{}).(callScope); ok {
-		release, err = scope.admission.AdmitModel(ctx, scope.change, scope.work)
-		if err != nil {
-			return nil, fmt.Errorf("admit one-shot call: %w", err)
-		}
-	}
 	h.metrics.PromptSent(ctx, promptRoleOneshot, "", int64(len(input)))
 	waited, err := childproc.Start(cmd)
-	if release != nil {
-		release()
-	}
 	if err != nil {
 		return nil, fmt.Errorf("haiku: start claude: %w", err)
 	}

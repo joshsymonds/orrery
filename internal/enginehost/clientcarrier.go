@@ -23,12 +23,6 @@ const (
 	clientAndroid = "orrery-android"
 )
 
-// The fixed messages a message is refused with when serve has no stage for it.
-const (
-	designStageUnavailableMessage   = "design stage service unavailable"
-	contractStageUnavailableMessage = "contract stage service unavailable"
-)
-
 // paneNoHostMessage is the message a pane send that names no host is refused with.
 const paneNoHostMessage = "pane call names no host"
 
@@ -49,9 +43,8 @@ type SessionHoster interface {
 }
 
 // ClientCarrier carries each client message out through the path today's call of its kind reaches: the Engine service's
-// Say and Answer, the Epics service's AnswerEpic, the Stage handler's Answer, AnswerDecision and Say, and the Keeper's
-// SendMessage for a pane message. Its services are those of cfg, the ServeConfig the session socket serves. It is a
-// clientsend.Carrier.
+// Say and Answer, and the Keeper's SendMessage for a pane message. Its services are those of cfg, the ServeConfig the
+// session socket serves. It is a clientsend.Carrier.
 type ClientCarrier struct {
 	cfg      ServeConfig
 	keeper   PaneKeeper
@@ -104,14 +97,6 @@ func (c *ClientCarrier) Carry(ctx context.Context, msg store.ClientMessage) clie
 		return carryOutcome(c.say(ctx, msg.ID, client, kind.Say))
 	case *orreryv1.ClientMessage_Answer:
 		return carryOutcome(c.answer(ctx, kind.Answer))
-	case *orreryv1.ClientMessage_EpicAnswer:
-		return carryOutcome(c.epicAnswer(ctx, msg.ID, kind.EpicAnswer))
-	case *orreryv1.ClientMessage_DesignAnswer:
-		return carryOutcome(c.designAnswer(ctx, kind.DesignAnswer))
-	case *orreryv1.ClientMessage_DesignSay:
-		return carryOutcome(c.designSay(ctx, kind.DesignSay))
-	case *orreryv1.ClientMessage_ContractAnswer:
-		return carryOutcome(c.contractAnswer(ctx, kind.ContractAnswer))
 	case *orreryv1.ClientMessage_SendText:
 		work := &fleetv1.Work{Kind: &fleetv1.Work_SendText{SendText: kind.SendText}}
 		return c.sendPane(ctx, msg.ID, client, kind.SendText.GetHost(), work)
@@ -137,58 +122,6 @@ func (c *ClientCarrier) answer(ctx context.Context, answer *orreryv1.AnswerReque
 		Id: answer.GetId(), RequestId: answer.GetRequestId(), Answer: answer.GetAnswer(),
 	}))
 	return err
-}
-
-// epicAnswer answers an epic's question or notes an answer through the Epics service's AnswerEpic. An empty decision id
-// is the message's id.
-func (c *ClientCarrier) epicAnswer(ctx context.Context, msgID string, answer *orreryv1.EpicsAnswerRequest) error {
-	id := answer.GetId()
-	if id == "" {
-		id = msgID
-	}
-	// AnswerEpic reads only the epic commands, and the caller's headers, which the carrier has none of.
-	epics := &epicService{epics: c.cfg.Epics}
-	_, err := epics.AnswerEpic(ctx, connect.NewRequest(&v1.AnswerEpicRequest{
-		EpicId: answer.GetEpicId(), Id: id, Text: answer.GetText(),
-		Question: answer.GetQuestion(), Choice: answer.GetChoice(),
-	}))
-	return err
-}
-
-// designAnswer answers a design's question through the Stage handler's Answer, made by the owner through serve.
-func (c *ClientCarrier) designAnswer(ctx context.Context, answer *orreryv1.DesignsAnswerRequest) error {
-	if c.cfg.Stage == nil {
-		return refuseCarry(connect.CodeUnavailable, designStageUnavailableMessage)
-	}
-	_, err := c.cfg.Stage.Answer(ctx, connect.NewRequest(&v1.StageAnswerRequest{
-		Design: answer.GetDesign(), Question: answer.GetQuestion(), Answer: answer.GetAnswer(),
-		Accept: answer.GetAccept(), Place: answer.GetPlace(), Maker: serveMaker(),
-	}))
-	return wrapStage("answer design "+answer.GetDesign(), err)
-}
-
-// designSay says words in a design question's thread through the Stage handler's Say.
-func (c *ClientCarrier) designSay(ctx context.Context, say *orreryv1.DesignsSayRequest) error {
-	if c.cfg.Stage == nil {
-		return refuseCarry(connect.CodeUnavailable, designStageUnavailableMessage)
-	}
-	_, err := c.cfg.Stage.Say(ctx, connect.NewRequest(&v1.StageSayRequest{
-		Design: say.GetDesign(), Question: say.GetQuestion(), Words: say.GetWords(), Place: say.GetPlace(),
-	}))
-	return wrapStage("say to design "+say.GetDesign(), err)
-}
-
-// contractAnswer answers a contract's decision through the Stage handler's AnswerDecision, made by the owner through
-// serve.
-func (c *ClientCarrier) contractAnswer(ctx context.Context, answer *orreryv1.ContractsAnswerRequest) error {
-	if c.cfg.Stage == nil {
-		return refuseCarry(connect.CodeUnavailable, contractStageUnavailableMessage)
-	}
-	_, err := c.cfg.Stage.AnswerDecision(ctx, connect.NewRequest(&v1.AnswerDecisionRequest{
-		Contract: answer.GetId(), Decision: answer.GetDecision(), Answer: answer.GetAnswer(),
-		Accept: answer.GetAccept(), Maker: serveMaker(),
-	}))
-	return wrapStage("answer decision of contract "+answer.GetId(), err)
 }
 
 // sendPane queues the pane message's Work for host through the Keeper's SendMessage, and answers the Outcome sent with
@@ -301,12 +234,6 @@ func (c *ClientCarrier) engine() *service {
 	return &service{commands: c.cfg.Commands, steps: c.cfg.Steps}
 }
 
-// serveMaker returns the maker of a call made by the owner through serve, which the stage stores as the maker of each
-// answer it takes.
-func serveMaker() *v1.StageMaker {
-	return &v1.StageMaker{Kind: store.StageMakerOwnerServe}
-}
-
 // decodeMessage returns the ClientMessage the device sent, read from msg's stored body.
 func decodeMessage(msg store.ClientMessage) (*orreryv1.ClientMessage, error) {
 	var body orreryv1.ClientMessage
@@ -314,19 +241,6 @@ func decodeMessage(msg store.ClientMessage) (*orreryv1.ClientMessage, error) {
 		return nil, fmt.Errorf("read the body of message %s: %w", msg.ID, err)
 	}
 	return &body, nil
-}
-
-// wrapStage returns err wrapped with the operation op that the stage was asked for, or nil when err is nil.
-func wrapStage(op string, err error) error {
-	if err == nil {
-		return nil
-	}
-	return fmt.Errorf("%s: %w", op, err)
-}
-
-// refuseCarry returns the error a call the carrier makes itself is refused with: code and message, as a Connect error.
-func refuseCarry(code connect.Code, message string) error {
-	return errors.Join(connect.NewError(code, errors.New(message)))
 }
 
 // carryOutcome returns the Outcome of a call that returned err: delivered when it returned nil, and failed with the

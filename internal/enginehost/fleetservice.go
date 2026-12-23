@@ -125,11 +125,11 @@ func (s *fleetService) ReportSeen(
 	req *connect.Request[fleetv1.ReportSeenRequest],
 ) (*connect.Response[fleetv1.ReportSeenResponse], error) {
 	if s.fleet == nil || s.fleet.Router == nil {
-		return nil, refuseFleet(connect.CodeUnavailable, routerUnavailableMessage)
+		return nil, refuse(connect.CodeUnavailable, routerUnavailableMessage)
 	}
 	host := req.Header().Get(protocol.HeaderHost)
 	if host == "" {
-		return nil, refuseFleet(connect.CodeInvalidArgument, "the "+protocol.HeaderHost+" header names no host")
+		return nil, refuse(connect.CodeInvalidArgument, "the "+protocol.HeaderHost+" header names no host")
 	}
 	s.fleet.Router.Seen(ctx, notice.Key{Pane: req.Msg.GetPane(), Host: host}, req.Msg.GetSeen())
 	return connect.NewResponse(&fleetv1.ReportSeenResponse{}), nil
@@ -142,11 +142,11 @@ func (s *fleetService) ReportRead(
 	req *connect.Request[fleetv1.ReportReadRequest],
 ) (*connect.Response[fleetv1.ReportReadResponse], error) {
 	if s.fleet == nil || s.fleet.Reports == nil {
-		return nil, refuseFleet(connect.CodeUnavailable, reportsUnavailableMessage)
+		return nil, refuse(connect.CodeUnavailable, reportsUnavailableMessage)
 	}
 	host := req.Header().Get(protocol.HeaderHost)
 	if host == "" {
-		return nil, refuseFleet(connect.CodeInvalidArgument, "the "+protocol.HeaderHost+" header names no host")
+		return nil, refuse(connect.CodeInvalidArgument, "the "+protocol.HeaderHost+" header names no host")
 	}
 	s.fleet.Reports.Read(ctx, notice.Key{Pane: req.Msg.GetPane(), Host: host}, req.Msg.GetRead())
 	return connect.NewResponse(&fleetv1.ReportReadResponse{}), nil
@@ -159,16 +159,15 @@ func (s *fleetService) ReportInput(
 	req *connect.Request[fleetv1.ReportInputRequest],
 ) (*connect.Response[fleetv1.ReportInputResponse], error) {
 	if s.fleet == nil || s.fleet.Reports == nil {
-		return nil, refuseFleet(connect.CodeUnavailable, reportsUnavailableMessage)
+		return nil, refuse(connect.CodeUnavailable, reportsUnavailableMessage)
 	}
 	host := req.Header().Get(protocol.HeaderHost)
 	if host == "" {
-		return nil, refuseFleet(connect.CodeInvalidArgument, "the "+protocol.HeaderHost+" header names no host")
+		return nil, refuse(connect.CodeInvalidArgument, "the "+protocol.HeaderHost+" header names no host")
 	}
 	view := protocol.ViewKey{
 		Pane:    req.Msg.GetViewPane(),
 		Session: req.Msg.GetViewSession(),
-		Epic:    req.Msg.GetViewEpic(),
 	}
 	s.fleet.Reports.Input(ctx, host, req.Msg.GetInput(), view)
 	return connect.NewResponse(&fleetv1.ReportInputResponse{}), nil
@@ -184,18 +183,18 @@ func (s *fleetService) PaneSends(
 	req *connect.Request[fleetv1.PaneSendsRequest],
 ) (*connect.Response[fleetv1.PaneSendsResponse], error) {
 	if s.fleet == nil || s.fleet.Sends == nil {
-		return nil, refuseFleet(connect.CodeUnavailable, sendsUnavailableMessage)
+		return nil, refuse(connect.CodeUnavailable, sendsUnavailableMessage)
 	}
 	host := req.Header().Get(protocol.HeaderHost)
 	if host == "" {
-		return nil, refuseFleet(connect.CodeInvalidArgument, "the "+protocol.HeaderHost+" header names no host")
+		return nil, refuse(connect.CodeInvalidArgument, "the "+protocol.HeaderHost+" header names no host")
 	}
 	sends, err := s.fleet.Sends.PaneSends(ctx, host, req.Msg.GetPane(), req.Msg.GetFrom(), req.Msg.GetTo())
 	if err != nil {
 		if !errors.Is(err, store.ErrUnavailable) && s.fleet.Logger != nil {
 			s.fleet.Logger.ErrorContext(ctx, "pane sends unreadable; echoes go unmarked", "host", host, "error", err)
 		}
-		return nil, refuseFleet(connect.CodeUnavailable, err.Error())
+		return nil, refuse(connect.CodeUnavailable, err.Error())
 	}
 	resp := &fleetv1.PaneSendsResponse{Sends: make([]*fleetv1.PaneSend, 0, len(sends))}
 	for _, send := range sends {
@@ -214,11 +213,11 @@ func (s *fleetService) Take(
 	stream *connect.ServerStream[fleetv1.TakeResponse],
 ) error {
 	if s.fleet == nil || s.fleet.Keeper == nil {
-		return refuseFleet(connect.CodeUnavailable, keeperUnavailableMessage)
+		return refuse(connect.CodeUnavailable, keeperUnavailableMessage)
 	}
 	host := req.Header().Get(protocol.HeaderHost)
 	if host == "" {
-		return refuseFleet(connect.CodeInvalidArgument, "the "+protocol.HeaderHost+" header names no host")
+		return refuse(connect.CodeInvalidArgument, "the "+protocol.HeaderHost+" header names no host")
 	}
 	if err := s.fleet.Keeper.Take(ctx, host, stream.Send); err != nil {
 		return fmt.Errorf("take for %s: %w", host, err)
@@ -233,15 +232,15 @@ func (s *fleetService) Report(
 	req *connect.Request[fleetv1.ReportRequest],
 ) (*connect.Response[fleetv1.ReportResponse], error) {
 	if s.fleet == nil || s.fleet.Keeper == nil {
-		return nil, refuseFleet(connect.CodeUnavailable, keeperUnavailableMessage)
+		return nil, refuse(connect.CodeUnavailable, keeperUnavailableMessage)
 	}
 	host := req.Header().Get(protocol.HeaderHost)
 	if host == "" {
-		return nil, refuseFleet(connect.CodeInvalidArgument, "the "+protocol.HeaderHost+" header names no host")
+		return nil, refuse(connect.CodeInvalidArgument, "the "+protocol.HeaderHost+" header names no host")
 	}
 	if q := req.Msg.GetProviderQuota(); q != nil {
 		if s.fleet.Subscription == nil {
-			return nil, refuseFleet(connect.CodeUnavailable, "subscription ledger unavailable")
+			return nil, refuse(connect.CodeUnavailable, "subscription ledger unavailable")
 		}
 		if err := s.fleet.Subscription(ctx, host, q); err != nil {
 			return nil, fmt.Errorf("provider quota: %w", err)
@@ -251,7 +250,7 @@ func (s *fleetService) Report(
 	resp, err := s.fleet.Keeper.Report(ctx, host, req.Msg)
 	if err != nil {
 		if errors.Is(err, fleetctl.ErrNoWatch) {
-			return nil, refuseFleet(connect.CodeNotFound, err.Error())
+			return nil, refuse(connect.CodeNotFound, err.Error())
 		}
 		return nil, fmt.Errorf("report from %s: %w", host, err)
 	}
@@ -266,7 +265,7 @@ func (s *fleetService) WatchDesk(
 	stream *connect.ServerStream[fleetv1.WatchDeskResponse],
 ) error {
 	if s.fleet == nil || s.fleet.Desk == nil {
-		return refuseFleet(connect.CodeUnavailable, deskUnavailableMessage)
+		return refuse(connect.CodeUnavailable, deskUnavailableMessage)
 	}
 	sub := s.fleet.Desk.Subscribe()
 	defer sub.Close()
@@ -338,7 +337,7 @@ func (s *hostsService) List(
 	_ *connect.Request[fleetv1.HostsListRequest],
 ) (*connect.Response[fleetv1.HostsListResponse], error) {
 	if s.fleet == nil || s.fleet.Keeper == nil {
-		return nil, refuseFleet(connect.CodeUnavailable, keeperUnavailableMessage)
+		return nil, refuse(connect.CodeUnavailable, keeperUnavailableMessage)
 	}
 	hosts, err := s.fleet.Keeper.Hosts(ctx)
 	if err != nil {
@@ -353,7 +352,7 @@ func (s *hostsService) QueueUpdate(
 	req *connect.Request[fleetv1.HostsQueueUpdateRequest],
 ) (*connect.Response[fleetv1.HostsQueueUpdateResponse], error) {
 	if s.fleet == nil || s.fleet.Keeper == nil {
-		return nil, refuseFleet(connect.CodeUnavailable, keeperUnavailableMessage)
+		return nil, refuse(connect.CodeUnavailable, keeperUnavailableMessage)
 	}
 	host := req.Msg.GetHost()
 	id, queued, err := s.fleet.Keeper.QueueUpdate(
@@ -371,7 +370,7 @@ func (s *hostsService) Call(
 	req *connect.Request[fleetv1.HostsCallRequest],
 ) (*connect.Response[fleetv1.HostsCallResponse], error) {
 	if s.fleet == nil || s.fleet.Work == nil {
-		return nil, refuseFleet(connect.CodeUnavailable, keeperUnavailableMessage)
+		return nil, refuse(connect.CodeUnavailable, keeperUnavailableMessage)
 	}
 	host := req.Msg.GetHost()
 	result, err := s.fleet.Work.Call(ctx, host, req.Msg.GetWork())
@@ -388,7 +387,7 @@ func (s *hostsService) Send(
 	req *connect.Request[fleetv1.HostsSendRequest],
 ) (*connect.Response[fleetv1.HostsSendResponse], error) {
 	if s.fleet == nil || s.fleet.Work == nil {
-		return nil, refuseFleet(connect.CodeUnavailable, keeperUnavailableMessage)
+		return nil, refuse(connect.CodeUnavailable, keeperUnavailableMessage)
 	}
 	host := req.Msg.GetHost()
 	id, queued, result, err := s.fleet.Work.Send(ctx, host, req.Msg.GetWork())
@@ -408,7 +407,7 @@ func (s *hostsService) Watch(
 	stream *connect.ServerStream[fleetv1.HostsWatchResponse],
 ) error {
 	if s.fleet == nil || s.fleet.Work == nil {
-		return refuseFleet(connect.CodeUnavailable, keeperUnavailableMessage)
+		return refuse(connect.CodeUnavailable, keeperUnavailableMessage)
 	}
 	host := req.Msg.GetHost()
 	send := func(delta *orreryv1.WatchConversationResponse) error {
@@ -422,9 +421,4 @@ func (s *hostsService) Watch(
 		return fmt.Errorf("watch on %s: %w", host, err)
 	}
 	return nil
-}
-
-// refuseFleet returns the Connect error with code and message that a Fleet RPC is refused with.
-func refuseFleet(code connect.Code, message string) error {
-	return errors.Join(connect.NewError(code, errors.New(message)))
 }

@@ -117,7 +117,7 @@ func (s *accountService) AddAccount(
 func newAccountOf(msg *v1.AddAccountRequest) (store.NewAccount, error) {
 	if msg.GetSeat() != "" {
 		if strings.TrimSpace(msg.GetProvider()) == "" {
-			return store.NewAccount{}, refuseEpic(connect.CodeInvalidArgument, accountBilledProviderMsg)
+			return store.NewAccount{}, refuse(connect.CodeInvalidArgument, accountBilledProviderMsg)
 		}
 		return store.NewAccount{
 			Name:     msg.GetName(),
@@ -128,17 +128,17 @@ func newAccountOf(msg *v1.AddAccountRequest) (store.NewAccount, error) {
 		}, nil
 	}
 	if msg.GetProvider() != accountProvider {
-		return store.NewAccount{}, refuseEpic(connect.CodeInvalidArgument, accountProviderMessage)
+		return store.NewAccount{}, refuse(connect.CodeInvalidArgument, accountProviderMessage)
 	}
 	token := strings.TrimSpace(msg.GetToken())
 	if token == "" || strings.ContainsFunc(token, unicode.IsSpace) {
-		return store.NewAccount{}, refuseEpic(connect.CodeInvalidArgument, "token: empty or holds whitespace")
+		return store.NewAccount{}, refuse(connect.CodeInvalidArgument, "token: empty or holds whitespace")
 	}
 	if strings.HasPrefix(token, "sk-ant-api") {
-		return store.NewAccount{}, refuseEpic(connect.CodeInvalidArgument, accountAPIRefusalMessage)
+		return store.NewAccount{}, refuse(connect.CodeInvalidArgument, accountAPIRefusalMessage)
 	}
 	if !strings.HasPrefix(token, "sk-ant-oat") {
-		return store.NewAccount{}, refuseEpic(connect.CodeInvalidArgument, accountNotSetupMessage)
+		return store.NewAccount{}, refuse(connect.CodeInvalidArgument, accountNotSetupMessage)
 	}
 	return store.NewAccount{Name: msg.GetName(), Provider: accountProvider, Plan: msg.GetPlan(), Token: token}, nil
 }
@@ -315,15 +315,15 @@ func (s *accountService) AnswerLimit(
 		return nil, err
 	}
 	if s.accounts.Questions == nil {
-		return nil, refuseEpic(connect.CodeUnavailable, limitQuestionsUnavailableMessage)
+		return nil, refuse(connect.CodeUnavailable, limitQuestionsUnavailableMessage)
 	}
 	err := s.accounts.Questions.Answer(ctx, req.Msg.GetAccount(), req.Msg.GetReset_(), req.Msg.GetChoice())
 	switch {
 	case err == nil:
 	case errors.Is(err, accountroute.ErrQuestionWithdrawn):
-		return nil, refuseEpic(connect.CodeFailedPrecondition, err.Error())
+		return nil, refuse(connect.CodeFailedPrecondition, err.Error())
 	case errors.Is(err, accountroute.ErrChoiceNotOffered):
-		return nil, refuseEpic(connect.CodeInvalidArgument, err.Error())
+		return nil, refuse(connect.CodeInvalidArgument, err.Error())
 	default:
 		return nil, accountStoreError(err)
 	}
@@ -389,7 +389,7 @@ func (s *accountService) ReplaceRoutes(
 	if errors.Is(err, store.ErrRoutesRefused) {
 		// The store wraps the validation error after ErrRoutesRefused and a colon, so the rest of its text is that error.
 		detail := strings.TrimPrefix(err.Error(), store.ErrRoutesRefused.Error()+": ")
-		return nil, refuseEpic(connect.CodeInvalidArgument, routesRefusedPrefix+detail)
+		return nil, refuse(connect.CodeInvalidArgument, routesRefusedPrefix+detail)
 	}
 	if err != nil {
 		return nil, accountStoreError(err)
@@ -404,7 +404,7 @@ func (s *accountService) ReplaceRoutes(
 // ready returns the refusal every Accounts RPC gets when there is no account store.
 func (s *accountService) ready() error {
 	if s.accounts == nil {
-		return refuseEpic(connect.CodeUnavailable, accountUnavailableMessage)
+		return refuse(connect.CodeUnavailable, accountUnavailableMessage)
 	}
 	return nil
 }
@@ -436,7 +436,7 @@ func mintAccountID() string {
 // checkAccountName refuses a name that is empty or only whitespace.
 func checkAccountName(name string) error {
 	if strings.TrimSpace(name) == "" {
-		return refuseEpic(connect.CodeInvalidArgument, accountNameMessage)
+		return refuse(connect.CodeInvalidArgument, accountNameMessage)
 	}
 	return nil
 }
@@ -448,18 +448,18 @@ func accountStoreError(err error) error {
 	var named *store.PinNamesError
 	switch {
 	case errors.Is(err, store.ErrNoAccount):
-		return refuseEpic(connect.CodeNotFound, accountUnknownMessage)
+		return refuse(connect.CodeNotFound, accountUnknownMessage)
 	case errors.Is(err, store.ErrAccountDefault):
-		return refuseEpic(connect.CodeFailedPrecondition, accountDefaultMessage)
+		return refuse(connect.CodeFailedPrecondition, accountDefaultMessage)
 	case errors.As(err, &named):
-		return refuseEpic(connect.CodeFailedPrecondition,
+		return refuse(connect.CodeFailedPrecondition,
 			fmt.Sprintf("account: is named by the pin on %s. Move or remove that pin first.", named.Dir))
 	case errors.Is(err, store.ErrAccountRefused):
 		// The store wraps the refusal after ErrAccountRefused and a colon, so the rest of its text names the seat.
 		detail := strings.TrimPrefix(err.Error(), store.ErrAccountRefused.Error()+": ")
-		return refuseEpic(connect.CodeInvalidArgument, detail)
+		return refuse(connect.CodeInvalidArgument, detail)
 	default:
-		return refuseEpic(connect.CodeInternal, accountStoreMessage)
+		return refuse(connect.CodeInternal, accountStoreMessage)
 	}
 }
 
@@ -469,11 +469,11 @@ func pinStoreError(err error) error {
 	var held *store.PinHeldError
 	switch {
 	case errors.As(err, &held):
-		return refuseEpic(connect.CodeFailedPrecondition, fmt.Sprintf(
+		return refuse(connect.CodeFailedPrecondition, fmt.Sprintf(
 			"dir: %s already has a pin to account %s (%s). Remove or move that pin first.",
 			held.Dir, held.AccountName, held.Account))
 	case errors.Is(err, store.ErrNoPin):
-		return refuseEpic(connect.CodeNotFound, pinUnknownMessage)
+		return refuse(connect.CodeNotFound, pinUnknownMessage)
 	default:
 		return accountStoreError(err)
 	}
@@ -483,7 +483,7 @@ func pinStoreError(err error) error {
 // path.
 func checkPinDir(dir string) error {
 	if err := accountroute.Clean(dir); err != nil {
-		return refuseEpic(connect.CodeInvalidArgument, err.Error())
+		return refuse(connect.CodeInvalidArgument, err.Error())
 	}
 	return nil
 }
@@ -491,7 +491,7 @@ func checkPinDir(dir string) error {
 // checkGroupColour refuses a colour that is not one of the six a group may have.
 func checkGroupColour(colour string) error {
 	if !store.ValidGroupColour(colour) {
-		return refuseEpic(connect.CodeInvalidArgument, groupColourMessage)
+		return refuse(connect.CodeInvalidArgument, groupColourMessage)
 	}
 	return nil
 }
@@ -503,11 +503,11 @@ func groupStoreError(err error) error {
 	var taken store.GroupNameTakenError
 	switch {
 	case errors.As(err, &taken):
-		return refuseEpic(connect.CodeInvalidArgument, fmt.Sprintf(groupTakenFormat, taken.Holder.Name))
+		return refuse(connect.CodeInvalidArgument, fmt.Sprintf(groupTakenFormat, taken.Holder.Name))
 	case errors.Is(err, store.ErrNoGroup):
-		return refuseEpic(connect.CodeNotFound, groupUnknownMessage)
+		return refuse(connect.CodeNotFound, groupUnknownMessage)
 	case errors.Is(err, store.ErrGroupOrder):
-		return refuseEpic(connect.CodeInvalidArgument, groupOrderMessage)
+		return refuse(connect.CodeInvalidArgument, groupOrderMessage)
 	default:
 		return accountStoreError(err)
 	}

@@ -49,8 +49,8 @@ func gradleShared() []string {
 }
 
 // MachineGradleDir returns the directory of the machine's Gradle settings for orreryd's runs, as getenv names it:
-// gradle in the orrery config directory, $XDG_CONFIG_HOME/orrery, else $HOME/.config/orrery, beside the machine's pool
-// file. It returns "" when getenv names neither.
+// gradle in the orrery config directory, $XDG_CONFIG_HOME/orrery, else $HOME/.config/orrery. It returns "" when getenv
+// names neither.
 func MachineGradleDir(getenv func(string) string) string {
 	if config := getenv("XDG_CONFIG_HOME"); config != "" {
 		return filepath.Join(config, "orrery", "gradle")
@@ -70,7 +70,7 @@ type GradleFiles interface {
 }
 
 // GradleEnviron returns environ with GRADLE_USER_HOME set to the gradle directory under stateDir, for the children a holder
-// runs: sessions, steps and gates. That home holds the machine's Gradle settings from machine, the directory
+// runs: sessions and steps. That home holds the machine's Gradle settings from machine, the directory
 // MachineGradleDir names, so only orreryd's runs see them and no project's own build does:
 //   - its gradle.properties is the machine's gradle.properties, when machine holds one, then a blank line, which ends a
 //     last machine line that runs on with a backslash, then gradleDaemonOff, which comes last so no machine setting

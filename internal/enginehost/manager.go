@@ -97,9 +97,6 @@ var ErrCallerFailed = errors.New("session failed and waits for its owner's next 
 // errManagerClosed reports a Start on a manager that Close has begun closing.
 var errManagerClosed = errors.New("session manager is closed")
 
-// permissionMode is the permission mode every session runs in, as holderhost.PermissionMode names it.
-const permissionMode = holderhost.PermissionMode
-
 // denyMessage is the message a permission request denied through Answer gives the session.
 const denyMessage = "The orrery host denied this request."
 
@@ -136,7 +133,6 @@ type NoticeSink interface {
 // Claude cancelled, and the tool calls, requests and long calls a turn has stored since its newest turn end, which a
 // re-adopted session's open calls are restored from (see restoreCallsLocked). *store.Store satisfies it.
 type Store interface {
-	modelAdmission
 	EngineSessions(ctx context.Context) ([]store.EngineRow, error)
 	EngineTextSessions(ctx context.Context) (map[string]bool, error)
 	QuietSessions(ctx context.Context) ([]string, error)
@@ -291,7 +287,7 @@ type liveSession struct {
 	idleSince    time.Time
 	idleTimer    func() bool
 	idleStopped  bool
-	// longs holds the stuck clocks of a Director's open calls, which notice each long call once (see callLongs).
+	// longs holds the stuck clocks of the session's open calls, which notice each long call once (see callLongs).
 	longs callLongs
 	// order is held by the pump while it records a line, by Answer from its send until it has queued the working state, so
 	// every op an answer causes is queued after that state, and by deliver while it decides and writes a message, so the
@@ -345,9 +341,6 @@ type Manager struct {
 	// putOffs and panes are Config.PutOffs and Config.Panes, which NotNow and BringBack use.
 	putOffs PutOffStore
 	panes   PaneQuestions
-	// directorCause is the cause of the last notice the owner was given about the director role (see tellDirectorCause),
-	// guarded by mu.
-	directorCause string
 
 	pumps sync.WaitGroup
 	// calls counts the calls under way that can start or end work (see callsInFlight).
@@ -576,7 +569,7 @@ func (m *Manager) Reach(ctx context.Context, id string) (SessionReach, error) {
 }
 
 // StartRequest is what Start needs: the directory the session runs in, its first prompt, and the model alias it runs.
-// An empty Model takes the matching Director role's model or the harness default. An empty ID mints a session id; a non-empty ID is the id the session takes.
+// An empty Model takes the harness default. An empty ID mints a session id; a non-empty ID is the id the session takes.
 // Client is the X-Orrery-Client of the request, stored with the first prompt; empty when none was sent. Host is the orrery
 // name of the host the session runs on: empty or the controller's own name runs it on the controller, and a name in
 // Config.Hosts runs it there (see resolveHost).
@@ -705,7 +698,7 @@ func (m *Manager) start(ctx context.Context, id string, req StartRequest) (strin
 	if err := m.checkOpen(); err != nil {
 		return "", err
 	}
-	sp, err := m.directorSpawn(ctx, id, req.Dir, req.Harness, req.Model)
+	sp, err := m.sessionSpawn(req.Harness, req.Model)
 	if err != nil {
 		return "", err
 	}
@@ -962,11 +955,9 @@ func (m *Manager) say(ctx context.Context, req SayRequest, sender string) error 
 // deliver writes the message of req to live, recorded with sender (see decide), and sends it.
 func (m *Manager) deliver(ctx context.Context, live *liveSession, req SayRequest, sender string) error {
 	if live.step {
-		release, err := m.admitStoredStep(ctx, live.id)
-		if err != nil {
+		if err := m.checkStepOpen(ctx, live.id); err != nil {
 			return err
 		}
-		defer release()
 	}
 	sendNow, err := m.decide(ctx, live, req, sender)
 	if err != nil {
@@ -1612,14 +1603,9 @@ func (m *Manager) respawnStep(ctx context.Context, id string, files hostexec.Fil
 	if err = checkDirOn(ctx, files, row.Dir); err != nil {
 		return nil, errors.Join(err, m.writeFailed(ctx, id, err))
 	}
-	// The respawned session is given the schema its session is started with, which offers upkeep (see offeredSchema).
-	offered, err := offeredSchema(step.Schema, step.Epic, step.ReadOnly)
-	if err != nil {
-		return nil, errors.Join(err, m.writeFailed(ctx, id, err))
-	}
 	sp, err := m.stepSpawn(
 		StepSession{
-			ID: id, Agent: step.Agent, Agents: step.Agents, Schema: offered, ReadOnly: step.ReadOnlyFilesystem(),
+			ID: id, Agent: step.Agent, Agents: step.Agents, Schema: step.Schema, ReadOnly: step.ReadOnlyFilesystem(),
 		},
 	)
 	if err != nil {
@@ -2150,14 +2136,11 @@ func (m *Manager) resume(ctx context.Context, row store.EngineRow) (*liveSession
 	if err != nil {
 		return nil, fmt.Errorf("read owed prompts of session %s: %w", row.ID, err)
 	}
-	sp, err := m.directorSpawn(ctx, row.ID, row.Dir, savedHarness(row), "")
-	if err != nil {
-		return nil, err
+	sp := savedSelection(row)
+	if err = roles.CheckHarness(sp.harness); err != nil {
+		return nil, fmt.Errorf("resume session %s: %w", row.ID, err)
 	}
-	if roles.Native(sp.harness) || sp.crossHarness {
-		sp.model, sp.effort = row.Model, row.Effort
-	}
-	sp.threadID = savedThread(row)
+	sp.appendSystemPrompt = activityHint
 	sp.host, sp.hostName = place.host, place.name
 	sp.carried = carriedPrompts(owed)
 	live, err := m.spawnLive(ctx, row.ID, row.Dir, sp)
@@ -2239,24 +2222,25 @@ func (m *Manager) stepRunning(id string) bool {
 	return m.sessions[id] != nil
 }
 
-// A direct message or delayed holder attach can arrive after the step
-// was paused. Recheck the stored label before sending or replaying prompts.
-func (m *Manager) admitStoredStep(ctx context.Context, id string) (func(), error) {
+// checkStepOpen refuses a step that has ended or waits on a usage limit. A direct message or a delayed holder attach can
+// arrive after either, so the stored row is read again before prompts are sent or replayed.
+func (m *Manager) checkStepOpen(ctx context.Context, id string) error {
 	row, err := m.store.Step(ctx, id)
 	if err != nil {
-		return nil, fmt.Errorf("read step %s for admission: %w", id, err)
+		return fmt.Errorf("read step %s: %w", id, err)
 	}
 	if row.End != "" || row.LoopLimited {
-		return nil, ErrStepNotRunning
+		return ErrStepNotRunning
 	}
-	return admitStepModel(ctx, m.store, row.Epic)
+	return nil
 }
 
-func (m *Manager) admitReadoption(ctx context.Context, id string) (func(), error) {
+// checkReadoption refuses to re-adopt the step id while a live process of it runs or once it is no longer open.
+func (m *Manager) checkReadoption(ctx context.Context, id string) error {
 	if m.stepRunning(id) {
-		return nil, errStepRunning
+		return errStepRunning
 	}
-	return m.admitStoredStep(ctx, id)
+	return m.checkStepOpen(ctx, id)
 }
 
 // register registers sess, a started session of id in dir, as live under a pump that records its events with rec. The
@@ -2290,12 +2274,10 @@ func (m *Manager) register(
 	// A re-adopted holder of a step that already runs a live process is not registered over it: the live process is the
 	// step's current one, and the holder is the one it replaced (see errStepRunning).
 	if re != nil && sp.step {
-		release, err := m.admitReadoption(ctx, id)
-		if err != nil {
+		if err := m.checkReadoption(ctx, id); err != nil {
 			cancel()
 			return nil, err
 		}
-		defer release()
 	}
 	if err := m.submitOpening(ctx, live, sp.opening); err != nil {
 		cancel()
@@ -3107,19 +3089,15 @@ func newWriteID() (string, error) {
 	return id, nil
 }
 
-// directorRole is the role a session that is not a step runs under, read from the role file (see directorSpawn).
-const directorRole = "director"
-
 // spawnSpec describes the process a spawn starts: the provider thread it resumes, the model it runs, and for a step the
 // agent, the JSON object of inline agents and the schema it runs with, and the observer of its hand-offs. step marks a
-// step session. The role supplies the effort and, for a Director, the prompt and tool flags. host starts the process.
+// step session. The step's role supplies its effort, prompt and tool flags. host starts the process.
 // carried holds owner messages still owed, recorded by write id on this launch (see resume).
 type spawnSpec struct {
 	hostName           string
 	harness            string
 	readOnly           bool
 	threadID           string
-	crossHarness       bool
 	model              string
 	agent              string
 	agents             string
@@ -3141,63 +3119,21 @@ const activityHint = "When you already give a progress update before a group of 
 	"separate Markdown paragraph like **Activity · Checking keyboard focus**. Give the short intent in the " +
 	"conversation's language. Omit this from final answers. Never send an extra message solely to label activity."
 
-// directorSpawn reads the Director's instructions and policy on each launch. Only a matching
-// harness supplies a default model: a Claude gateway selector is not a Codex model id.
-func (m *Manager) directorSpawn(ctx context.Context, id, dir, harness, model string) (spawnSpec, error) {
-	role, err := roles.Get(m.getenv, directorRole)
-	if errors.Is(err, roles.ErrBadHarness) {
-		return spawnSpec{}, fmt.Errorf("director: %w", err)
-	}
-	if err != nil {
-		m.tellDirectorCause(ctx, id, dir, err)
-	}
-	if !roles.Bridged(cmp.Or(harness, role.Harness)) && (harness == "" || model != "") {
-		harness, model, err = roles.RouteLaunch(m.getenv, harness, cmp.Or(model, role.Model))
+// sessionSpawn selects the harness and model of a new session through the user's provider routing. A bridged harness, or
+// a named harness with no model, keeps its own default.
+func (m *Manager) sessionSpawn(harness, model string) (spawnSpec, error) {
+	if !roles.Bridged(harness) && (harness == "" || model != "") {
+		var err error
+		harness, model, err = roles.RouteLaunch(m.getenv, harness, model)
 		if err != nil {
-			return spawnSpec{}, fmt.Errorf("director routing: %w", err)
+			return spawnSpec{}, fmt.Errorf("session routing: %w", err)
 		}
 	}
-	harness = cmp.Or(harness, role.Harness, roles.HarnessClaude)
-	if checkErr := roles.CheckHarness(harness); checkErr != nil {
-		return spawnSpec{}, fmt.Errorf("director: %w", checkErr)
+	harness = cmp.Or(harness, roles.HarnessClaude)
+	if err := roles.CheckHarness(harness); err != nil {
+		return spawnSpec{}, fmt.Errorf("session: %w", err)
 	}
-	if role.Harness != harness {
-		role.Model = ""
-		// Effort tiers are part of Google's model IDs. A different provider's
-		// default must not override an explicit model or disable an orchestrator.
-		if roles.Bridged(harness) {
-			role.Effort = ""
-		}
-	}
-	cfg := session.DirectorConfig(session.Config{}, role, model)
-	if role.Name != "" {
-		cfg.AppendSystemPrompt = strings.TrimSpace(cfg.AppendSystemPrompt + " " + activityHint)
-	}
-	return spawnSpec{
-		harness:            harness,
-		crossHarness:       harness != role.Harness,
-		model:              cfg.Model,
-		effort:             cfg.Effort,
-		appendSystemPrompt: cfg.AppendSystemPrompt,
-		tools:              cfg.Tools,
-		disallowedTools:    cfg.DisallowedTools,
-	}, nil
-}
-
-// tellDirectorCause tells the owner, with a notice of session id in dir, that the director role does not apply and why:
-// cause names the role file and what is missing from it, or the file's error. The owner is told each cause once per
-// manager, so the same cause is not repeated, and a different one is.
-func (m *Manager) tellDirectorCause(ctx context.Context, id, dir string, cause error) {
-	text := cause.Error()
-	m.mu.Lock()
-	told := m.directorCause == text
-	m.directorCause = text
-	m.mu.Unlock()
-	if told {
-		return
-	}
-	m.notify(ctx, id, dir, string(protocol.StateWaiting), fmt.Sprintf(
-		"The director role does not apply, so this session runs with no role flags: %v", cause))
+	return spawnSpec{harness: harness, model: model, appendSystemPrompt: activityHint}, nil
 }
 
 // getenv returns the value of name in the environment sessions start with (see Config.Environ), or "" when it has none.
@@ -3222,21 +3158,6 @@ func (m *Manager) recordLaunch(ctx context.Context, id string, sp spawnSpec) err
 	return nil
 }
 
-// Both harnesses receive this on launch and resume, including sessions without a configured role.
-const commandHint = "When permitted, use the shell directly for lightweight queries, edits and bounded diagnostics, " +
-	"including pipelines and host-local probes. Elapsed time alone says little about load. " +
-	"Owner (2026-12-17) wants scheduling when “it could use a lot of system resources of some sort and could affect neighbors or its own running if unbound.” " +
-	"Normally schedule builds, test suites and other substantial or uncertain loads through Orrery. If the owner explicitly authorizes direct execution, you may use the shell instead only within that scope. Preserve holds, budgets and mandatory checks. Reconcile pending jobs first. Count inputs, fan-out, wrappers, remote and container work. " +
-	"Time limits bound time only. Resource estimates guide admission and impose no caps. If work needs this host, " +
-	"verify placement before scheduling or narrow the query. For scheduled work use command_start once with argv, limit in seconds and an absolute dir. " +
-	"Runners may use a different checkout. For project tools set dir to the checkout root and use relative paths in argv and related. " +
-	"Estimate cores, memory, gpus and vram when known, omit unknowns. " +
-	"Continue independent work until command_end. If blocked, call command_wait with the id. Read command_result for output. " +
-	"A wait timeout leaves the job running. Never poll or resubmit to check. After an input refusal confirming nothing started, correct the input and submit again within authority. Reconcile uncertain effects before retrying. For scheduled streaming use orrery command run --limit S -- COMMAND ARGS... instead. Schedule a heavy pipeline as one command. " +
-	"For your assigned reviewed return gate on clean HEAD, use command_start with argv [\"orrery\",\"task-check\",CHANGE,GATE,FULL_SHA] and no estimates. " +
-	"Use check instead of task-check only to observe an active merge gate on its exact commit. " +
-	"Never bypass a refusal of permission or admission, submit recursively or submit from a Warden decision."
-
 func (sp spawnSpec) launchSpec(id, dir string) holderhost.Spec {
 	model := sp.model
 	if sp.step && sp.harness == roles.HarnessClaude {
@@ -3251,7 +3172,7 @@ func (sp spawnSpec) launchSpec(id, dir string) holderhost.Spec {
 		Resume:             sp.threadID,
 		Model:              model,
 		Effort:             sp.effort,
-		AppendSystemPrompt: strings.TrimSpace(sp.appendSystemPrompt + " " + commandHint),
+		AppendSystemPrompt: sp.appendSystemPrompt,
 		Tools:              sp.tools,
 		DisallowedTools:    sp.disallowedTools,
 		Agent:              sp.agent,

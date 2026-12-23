@@ -6,7 +6,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// callLongs is the stuck clocks of a Director's main-conversation tool calls, held by its liveSession. armed holds the clock
+// callLongs is the stuck clocks of a session's main-conversation tool calls, held by its liveSession. armed holds the clock
 // armed for each open call that is counting, by tool use id (see syncCallLongsLocked). noticed holds the ids of the calls
 // whose engine_call_long is queued, or was stored before a re-adoption, so a call is noticed at most once. The manager's lock
 // guards both.
@@ -37,7 +37,7 @@ func (c *callLongs) notice(id string) {
 	c.noticed[id] = true
 }
 
-// syncCallLongsLocked brings the stuck clocks of live in line with its open calls at the reading at. A Director's open call
+// syncCallLongsLocked brings the stuck clocks of live in line with its open calls at the reading at. An open call
 // that is counting, which is not paused and has not been noticed, has a clock armed for watchToolStuck less its counted time.
 // A clock whose call has closed or is paused is disarmed. A step keeps its own watch and has no clock here. The caller holds
 // the lock.

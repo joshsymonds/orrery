@@ -40,23 +40,15 @@ type SessionHeadlineStore interface {
 	SetSessionHeadline(ctx context.Context, id, headline, summary string, at time.Time) error
 }
 
-// DirectorHeadlines supplies the membership and restart reads for reply-based summaries.
-type DirectorHeadlines interface {
-	DirectsOneDesign(ctx context.Context, session string) (bool, error)
-	MissedDirectorHeadlines(ctx context.Context) ([]string, error)
-}
-
 // SessionHeadlinesConfig configures SessionHeadlines. Store reads the due sessions and their turns and stores their
 // headlines, Haiku makes each headline call, NewTimer arms the one retry a failed read waits on, AfterFunc arms the
 // deadline of each session that waits, Now dates the headline writes and the 5-minute windows, and Logger logs a failed
 // read, call or write. A nil NewTimer wraps time.NewTimer, a nil AfterFunc wraps time.AfterFunc, a nil Now is time.Now,
 // and a nil Logger discards. AfterFunc must run its function on a goroutine of its own, as time.AfterFunc does.
-// Ordinary reads the ordinary delivery's facts (see ordinaryHeadline); a nil Ordinary is the Store's when the
-// Store reads them. Passed is a test seam: when set, Run calls it after each pass. Production leaves it nil.
+// Passed is a test seam: when set, Run calls it after each pass. Production leaves it nil.
 type SessionHeadlinesConfig struct {
 	Store     SessionHeadlineStore
 	Haiku     haikuCaller
-	Ordinary  DirectorHeadlines
 	NewTimer  func(time.Duration) (<-chan time.Time, func() bool)
 	AfterFunc func(time.Duration, func()) (stop func() bool)
 	Now       func() time.Time
@@ -93,9 +85,6 @@ func NewSessionHeadlines(cfg SessionHeadlinesConfig) *SessionHeadlines {
 	}
 	if cfg.Logger == nil {
 		cfg.Logger = slog.New(slog.DiscardHandler)
-	}
-	if cfg.Ordinary == nil {
-		useOrdinaryFacts(&cfg.Ordinary, cfg.Store)
 	}
 	return &SessionHeadlines{
 		cfg: cfg, held: make(map[string]time.Time), wakes: newHousekeepWake(cfg.NewTimer), fullOwed: true,
@@ -143,36 +132,17 @@ func (h *SessionHeadlines) fullPass(ctx context.Context) {
 		h.cfg.Logger.ErrorContext(ctx, "read due sessions", "error", err)
 		return
 	}
-	if h.cfg.Ordinary != nil {
-		missed, readErr := h.cfg.Ordinary.MissedDirectorHeadlines(ctx)
-		if readErr != nil {
-			h.cfg.Logger.ErrorContext(ctx, "read missed Director replies", "error", readErr)
-			return
-		}
-		for _, id := range missed {
-			// Recheck membership. A shared session must never make a model
-			// call just because timestamps tied on restart.
-			h.ordinaryHeadline(ctx, id)
-		}
-	}
 	h.fullOwed = false
 	for _, row := range due {
 		if ctx.Err() != nil {
 			return
 		}
-		if !h.ordinaryHeadline(ctx, row.ID) {
-			h.consider(ctx, row)
-		}
+		h.consider(ctx, row)
 	}
 }
 
-// A turn-end wake can follow the previous headline within one Unix second.
-// Use the latest reply directly for a single Design. The due-time query
-// and rate limit apply to conversations that need a model.
+// wokenSession reads the session with id and considers it when it is due. A failed read is logged and kept for the retry.
 func (h *SessionHeadlines) wokenSession(ctx context.Context, id string) {
-	if h.ordinaryHeadline(ctx, id) {
-		return
-	}
 	row, due, err := h.cfg.Store.HeadlineDueSession(ctx, id)
 	switch {
 	case err != nil:

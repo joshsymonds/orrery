@@ -1731,15 +1731,12 @@ func (m *Manager) owedPrompts(ctx context.Context, id string, written []string) 
 // A controller can restart partway through the history scan before
 // the store has retired the carried prompts. Trimmed spools have long
 // since finished setup and never need a second scan.
-func (m *Manager) readoptDirector(ctx context.Context, row store.EngineRow, saved spawnSpec) (spawnSpec, error) {
+func (m *Manager) readoptSession(ctx context.Context, row store.EngineRow, saved spawnSpec) (spawnSpec, error) {
 	if saved.harness != roles.HarnessCodex {
 		return saved, nil
 	}
 	if saved.threadID == "" {
-		role, err := roles.Get(m.getenv, directorRole)
-		if err == nil {
-			saved.appendSystemPrompt = role.Prompt
-		}
+		saved.appendSystemPrompt = activityHint
 	} else if row.ReplayFrom == 0 {
 		owed, err := m.store.OwedPrompts(ctx, row.ID)
 		if err != nil {
@@ -1758,7 +1755,7 @@ func (m *Manager) readoptSpec(ctx context.Context, row store.EngineRow) (spawnSp
 		return spawnSpec{}, fmt.Errorf("readopt session %s: %w", row.ID, err)
 	}
 	if row.Kind != store.KindStep {
-		return m.readoptDirector(ctx, row, saved)
+		return m.readoptSession(ctx, row, saved)
 	}
 	step, err := m.store.Step(ctx, row.ID)
 	if err != nil {
@@ -1767,19 +1764,12 @@ func (m *Manager) readoptSpec(ctx context.Context, row store.EngineRow) (spawnSp
 	m.mu.Lock()
 	observer := m.stepObservers[row.ID]
 	m.mu.Unlock()
-	schema := step.Schema
-	if saved.harness == roles.HarnessCodex && schema != "" {
-		schema, err = offeredSchema(schema, step.Epic, step.ReadOnly)
-		if err != nil {
-			return spawnSpec{}, err
-		}
-	}
 	sp, err := m.stepSpawn(
 		StepSession{
 			ID:       row.ID,
 			Agent:    step.Agent,
 			Agents:   step.Agents,
-			Schema:   schema,
+			Schema:   step.Schema,
 			ReadOnly: step.ReadOnlyFilesystem(),
 			Observer: observer,
 		},
@@ -1789,7 +1779,7 @@ func (m *Manager) readoptSpec(ctx context.Context, row store.EngineRow) (spawnSp
 	}
 	if sp.harness != saved.harness {
 		sp = spawnSpec{
-			agent: step.Agent, schema: schema, readOnly: step.ReadOnlyFilesystem(), step: true, observer: observer,
+			agent: step.Agent, schema: step.Schema, readOnly: step.ReadOnlyFilesystem(), step: true, observer: observer,
 		}
 	}
 	sp.harness, sp.threadID = saved.harness, saved.threadID

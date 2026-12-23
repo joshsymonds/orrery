@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net"
 	"net/http"
 	"time"
@@ -17,9 +16,6 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
-	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
-	"github.com/joshsymonds/orrery/internal/hostexec"
-	"github.com/joshsymonds/orrery/internal/hostrepo"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -61,113 +57,50 @@ func Listen(socketPath string) (net.Listener, error) {
 	return ln, nil
 }
 
-// ServeConfig is what ServeWith serves. Fields shared with Serve have Serve's nil rules.
-// Options apply to each handler.
+// ServeConfig is what ServeWith serves. Fields shared with Serve have Serve's nil rules. Options apply to each handler.
 type ServeConfig struct {
-	ProofStages    ProjectStages
-	DeliveryLogger *slog.Logger
-	Commands       Commands
-	Steps          StepCommands
-	Epics          EpicCommands
-	Steering       SteeringSessions
-	Pools          PoolCommands
-	Evidence       EvidenceCommands
-	Captures       CaptureCommands
-	Attacher       AttachCommands
-	Lister         CaptureListCommands
-	Leaver         LeaveCommands
-	Crons          CronCommands
-	Changes        *ChangeFeed
-	Contracts      *Contracts
-	Designs        *Designs
-	// Delivery holds agreements, their plans and the executions they authorize. Nil refuses both calls.
-	Delivery *store.Store
-	// Proofs defaults to the Delivery store. Override both read paths together, never the caller's identity.
-	Proofs ProofReads
-	// Assessments addresses fulfillment assessments to the Design's working Director. A nil service refuses the assessment context and the assess action as unavailable.
-	Assessments DirectorAssessments
-	Stage       enginev1connect.StageHandler
-	PaneSends   PaneSendRecorder
-	Accounts    *Accounts
+	Commands  Commands
+	Steps     StepCommands
+	Crons     CronCommands
+	Changes   *ChangeFeed
+	PaneSends PaneSendRecorder
+	Accounts  *Accounts
 	// Fleet is the Fleet service's router, desk and keeper. A nil Fleet refuses ReportSeen and WatchDesk as unavailable,
 	// and a nil Keeper refuses Take, Report and the Hosts RPCs as unavailable.
 	Fleet *Fleet
-	// FleetProofControl and FleetReceipts are separate controller session socket handlers.
-	// Each must authorize its own callers. Nil refuses that service as unavailable.
-	FleetProofControl enginev1connect.FleetProofControlHandler
-	FleetReceipts     enginev1connect.FleetReceiptsHandler
-	// Failures is the failure ledger the Failures service reads and reopens items of. A nil Failures refuses every
-	// Failures RPC as unavailable.
-	Failures FailureStore
-	// Runs is the process run record the Runs service reads. A nil Runs refuses every Runs RPC as unavailable.
-	Runs RunStore
-	// Machines is the machine reads the Machines service answers with. A nil Machines refuses every Machines RPC as
-	// unavailable.
-	Machines MachineReader
-	Signals  SignalAccess
-	// CommandRuns is the command runs the Commands service answers with. A nil CommandRuns refuses every Commands RPC as
-	// unavailable, and any other answers each RPC as unimplemented until its behavior lands.
-	CommandRuns CommandRunner
 	// ClientInbox is the client inbox's handler parts, which serve the Devices and Inbox services. A nil ClientInbox
 	// refuses every Devices and Inbox RPC as unavailable.
 	ClientInbox *clientinbox.Handlers
-	// Host is the name of the controller's host: its create checks run on the Host that Hosts resolves it to, and with
-	// no Placement each epic the Epics service creates is stamped with it.
-	Host string
 	// CallerHost is the orrery name of the host whose panes a call on this listener comes from. ServeWith sets it as the
 	// Orrery-Host of each request, over any Orrery-Host the request sent, and sends no Orrery-Host when it is empty.
 	CallerHost string
-	// Hosts resolves host names to the Hosts that run epic git. Nil resolves every name to this machine.
-	Hosts hostexec.Hosts
-	// Placement places the work of each call on the host it names, and names the default host.
-	Placement HostPlacer
-	// Roots lists each remote host's roots by its orrery name, for the checkouts that work on that host fetches.
-	Roots   map[string]hostrepo.RootLister
-	Options []connect.HandlerOption
+	Options    []connect.HandlerOption
 }
 
-// Serve answers the engine service on ln with commands, the steps service with steps, the epics service with epics and
-// steering, the pools service with pools, the evidence service with evidence, the crons service with crons, the changes
-// service with changes and the contracts service with contracts until ctx ends. It then shuts down within shutdownWait
-// and returns nil. A nil commands refuses every engine RPC as unavailable, a nil steps refuses every step RPC as
-// unavailable, a nil epics refuses every epic RPC as unavailable, a nil steering refuses as unavailable each epic
-// create that needs a steering session started, a nil pools refuses every Acquire as unavailable, a nil evidence
-// refuses every evidence RPC as unavailable, a nil crons refuses every cron call as unavailable, a nil changes
-// refuses every Watch as unavailable, and a nil contracts refuses every Contracts RPC it serves as unavailable. The
-// crons service answers each call for the session in the Orrery-Session header, and refuses a call with no such header
-// as InvalidArgument. With steps served, the engine refuses Say, Answer, Interrupt, Stop and Resume on a step id,
-// Decline on a headless step id, and NotNow and BringBack on a headless step id, since a step is driven only through
-// the Steps service. opts apply to each of the nine handlers. Serve serves no pane sends, so the PaneSends service
-// refuses every RPC as unavailable, no accounts, so the Accounts service refuses every RPC as unavailable, no designs,
-// so the Designs service refuses every RPC as unavailable, no fleet, so the Fleet and Hosts services refuse every RPC
-// they serve as unavailable, no failure ledger, so the Failures service refuses every RPC as unavailable, and no
-// process run store, so the Runs service refuses every RPC as unavailable, and no machine reader, so the Machines
-// service refuses every RPC as unavailable.
+// Serve answers the engine service on ln with commands, the steps service with steps, the crons service with crons and the
+// changes service with changes until ctx ends. It then shuts down within shutdownWait and returns nil. A nil commands
+// refuses every engine RPC as unavailable, a nil steps refuses every step RPC as unavailable, a nil crons refuses every
+// cron call as unavailable, and a nil changes refuses every Watch as unavailable. The crons service answers each call for
+// the session in the Orrery-Session header, and refuses a call with no such header as InvalidArgument. With steps served,
+// the engine refuses Say, Answer, Interrupt, Stop and Resume on a step id, Decline on a headless step id, and NotNow and
+// BringBack on a headless step id, since a step is driven only through the Steps service. opts apply to each handler.
+// Serve serves no pane sends, no accounts and no fleet, so the PaneSends, Accounts, Fleet and Hosts services refuse every
+// RPC they serve as unavailable.
 func Serve(
 	ctx context.Context,
 	ln net.Listener,
 	commands Commands,
 	steps StepCommands,
-	epics EpicCommands,
-	steering SteeringSessions,
-	pools PoolCommands,
-	evidence EvidenceCommands,
 	crons CronCommands,
 	changes *ChangeFeed,
-	contracts *Contracts,
 	opts ...connect.HandlerOption,
 ) error {
 	return ServeWith(ctx, ln, ServeConfig{
-		Commands:  commands,
-		Steps:     steps,
-		Epics:     epics,
-		Steering:  steering,
-		Pools:     pools,
-		Evidence:  evidence,
-		Crons:     crons,
-		Changes:   changes,
-		Contracts: contracts,
-		Options:   opts,
+		Commands: commands,
+		Steps:    steps,
+		Crons:    crons,
+		Changes:  changes,
+		Options:  opts,
 	})
 }
 
@@ -178,13 +111,12 @@ func NewHandler(cfg ServeConfig) http.Handler {
 	hostsPath, hostsHandler := fleetv1connect.NewHostsHandler(&hostsService{fleet: cfg.Fleet}, cfg.Options...)
 	mux.Handle(hostsPath, hostsHandler)
 	mountClientInbox(mux, cfg.ClientInbox, cfg.Options)
-	mountFleetProof(mux, cfg)
 	return mux
 }
 
 // NewRelayHandler returns the handler the relay of --relay-listen serves the calls it admits with: the mux that
-// NewHandler builds without Hosts, Devices, Inbox, FleetProofControl or FleetReceipts. These are served only on the
-// controller's session socket; through the relay they return not found, which Connect reads as unimplemented.
+// NewHandler builds without Hosts, Devices and Inbox. These are served only on the controller's session socket; through
+// the relay they return not found, which Connect reads as unimplemented.
 func NewRelayHandler(cfg ServeConfig) http.Handler {
 	return newServiceMux(cfg)
 }
@@ -192,104 +124,27 @@ func NewRelayHandler(cfg ServeConfig) http.Handler {
 // newServiceMux builds the shared services. Only NewHandler adds the session socket services.
 func newServiceMux(cfg ServeConfig) *http.ServeMux {
 	opts := cfg.Options
-	path, handler := enginev1connect.NewEngineHandler(&service{commands: cfg.Commands, steps: cfg.Steps}, opts...)
-	stepsPath, stepsHandler := enginev1connect.NewStepsHandler(
-		&stepService{steps: cfg.Steps},
-		opts...)
-	poolsPath, poolsHandler := enginev1connect.NewPoolsHandler(
-		&poolService{pools: cfg.Pools, callerHost: cfg.CallerHost}, opts...)
-	cronsPath, cronsHandler := enginev1connect.NewCronsHandler(cronService{crons: cfg.Crons}, opts...)
-	changesPath, changesHandler := NewChangesHandler(cfg.Changes, opts...)
-	designsPath, designsHandler := enginev1connect.NewDesignsHandler(
-		&designService{designs: cfg.Designs, delivery: cfg.Delivery != nil}, opts...)
-	stage := cfg.Stage
-	if stage == nil {
-		stage = enginev1connect.UnimplementedStageHandler{}
-	}
-	stagePath, stageHandler := enginev1connect.NewStageHandler(stage, opts...)
-	paneSendsPath, paneSendsHandler := enginev1connect.NewPaneSendsHandler(
-		paneSendService{sends: cfg.PaneSends, now: time.Now}, opts...)
-	accountsPath, accountsHandler := enginev1connect.NewAccountsHandler(
-		&accountService{accounts: cfg.Accounts}, opts...)
-	fleetPath, fleetHandler := fleetv1connect.NewFleetHandler(&fleetService{fleet: cfg.Fleet}, opts...)
-	failuresPath, failuresHandler := enginev1connect.NewFailuresHandler(
-		&failureService{ledger: cfg.Failures, now: time.Now, signals: cfg.Signals}, opts...)
-	runsPath, runsHandler := enginev1connect.NewRunsHandler(&runsService{runs: cfg.Runs}, opts...)
-	machinesPath, machinesHandler := enginev1connect.NewMachinesHandler(
-		&machineService{reader: cfg.Machines, signals: cfg.Signals}, opts...)
-	commandsPath, commandsHandler := enginev1connect.NewCommandsHandler(
-		&commandService{runs: cfg.CommandRuns}, opts...)
-	draftingPath, draftingHandler := enginev1connect.NewDraftingHandler(draftingStub{}, opts...)
-	straysPath, straysHandler := enginev1connect.NewStraysHandler(straysStub{}, opts...)
 	mux := http.NewServeMux()
-	mux.Handle(path, handler)
-	mux.Handle(stepsPath, stepsHandler)
-	mountDelivery(mux, cfg)
-	mux.Handle(poolsPath, poolsHandler)
-	proofs := newProofService(cfg)
-	mux.Handle(orreryv1connect.NewProofsHandler(proofs, opts...))
-	mux.Handle(enginev1connect.NewEvidenceHandler(&evidenceService{
-		proofs: proofs, evidence: cfg.Evidence, captures: cfg.Captures, attacher: cfg.Attacher,
-		lister: cfg.Lister, leaver: cfg.Leaver,
-	}, opts...))
-	mux.Handle(cronsPath, cronsHandler)
-	mux.Handle(changesPath, changesHandler)
-	mux.Handle(designsPath, designsHandler)
-	mux.Handle(stagePath, stageHandler)
-	mux.Handle(paneSendsPath, paneSendsHandler)
-	mux.Handle(accountsPath, accountsHandler)
-	mux.Handle(fleetPath, fleetHandler)
-	mux.Handle(failuresPath, failuresHandler)
-	mux.Handle(runsPath, runsHandler)
-	mux.Handle(machinesPath, machinesHandler)
-	mux.Handle(commandsPath, commandsHandler)
-	mux.Handle(draftingPath, draftingHandler)
-	mux.Handle(straysPath, straysHandler)
+	mux.Handle(enginev1connect.NewEngineHandler(&service{commands: cfg.Commands, steps: cfg.Steps}, opts...))
+	mux.Handle(enginev1connect.NewStepsHandler(&stepService{steps: cfg.Steps}, opts...))
+	mux.Handle(enginev1connect.NewCronsHandler(cronService{crons: cfg.Crons}, opts...))
+	mux.Handle(NewChangesHandler(cfg.Changes, opts...))
+	mux.Handle(enginev1connect.NewPaneSendsHandler(paneSendService{sends: cfg.PaneSends, now: time.Now}, opts...))
+	mux.Handle(enginev1connect.NewAccountsHandler(&accountService{accounts: cfg.Accounts}, opts...))
+	mux.Handle(fleetv1connect.NewFleetHandler(&fleetService{fleet: cfg.Fleet}, opts...))
 	return mux
 }
 
-// newDeliveryService shares the controller's stage checks and execution preparation between their RPCs and plan activation.
-func newDeliveryService(cfg ServeConfig) *deliveryService {
-	epics := &epicService{
-		stages: cfg.ProofStages,
-		epics:  cfg.Epics, steps: cfg.Steps, steering: cfg.Steering, hosts: cfg.Hosts, host: cfg.Host,
-		placement: cfg.Placement, roots: cfg.Roots, delivery: cfg.Delivery,
-	}
-	contracts := &contractService{contracts: cfg.Contracts, delivery: cfg.Delivery != nil}
-	return &deliveryService{store: cfg.Delivery, contracts: contracts, epics: epics, assessments: cfg.Assessments}
-}
-
-func mountDelivery(mux *http.ServeMux, cfg ServeConfig) {
-	delivery := newDeliveryService(cfg)
-	epics, contracts := delivery.epics, delivery.contracts
-	mux.Handle(enginev1connect.NewEpicsHandler(epics, cfg.Options...))
-	mux.Handle(enginev1connect.NewContractsHandler(contracts, cfg.Options...))
-	mux.Handle(orreryv1connect.NewDeliveryHandler(delivery, cfg.Options...))
-}
-
 // ServeWith answers the services that cfg describes on ln until ctx ends, as Serve does, and also answers the PaneSends
-// service with cfg.PaneSends, the Accounts service with cfg.Accounts, the Designs service with cfg.Designs, the Stage
-// service with cfg.Stage, the Fleet service with cfg.Fleet, the Failures service with cfg.Failures, the Runs service
-// with cfg.Runs and the Machines service with cfg.Machines. It then shuts down within shutdownWait and returns nil. A nil
-// cfg.PaneSends refuses every PaneSends RPC as unavailable, a nil cfg.Accounts refuses every Accounts RPC as unavailable,
-// a nil cfg.Designs refuses every Designs RPC as unavailable, a nil cfg.Failures refuses every Failures RPC as
-// unavailable, a nil cfg.Runs refuses every Runs RPC as unavailable, a nil cfg.Machines refuses every Machines RPC as
-// unavailable, and a nil cfg.Stage answers every Stage RPC as unimplemented. A nil cfg.Fleet refuses ReportSeen and
-// WatchDesk as unavailable, and a nil cfg.Fleet.Keeper refuses Take, Report and the Hosts RPCs as unavailable. A nil
-// cfg.Captures refuses CaptureEvidence as unavailable, and a nil cfg.Attacher refuses AttachEvidence as unavailable. A
-// nil cfg.Lister refuses ListCaptures as unavailable, and a nil cfg.Leaver refuses LeaveEvidence as unavailable. The
-// other fields keep Serve's nil rules, and cfg.Options apply to each handler. Each request is served with its Orrery-Host set as
+// service with cfg.PaneSends, the Accounts service with cfg.Accounts, and the Fleet and Hosts services with cfg.Fleet. It
+// then shuts down within shutdownWait and returns nil. A nil cfg.PaneSends refuses every PaneSends RPC as unavailable, and
+// a nil cfg.Accounts refuses every Accounts RPC as unavailable. A nil cfg.Fleet refuses ReportSeen and WatchDesk as
+// unavailable, and a nil cfg.Fleet.Keeper refuses Take, Report and the Hosts RPCs as unavailable. The other fields keep
+// Serve's nil rules, and cfg.Options apply to each handler. Each request is served with its Orrery-Host set as
 // cfg.CallerHost sets it, so no caller names another host.
 func ServeWith(ctx context.Context, ln net.Listener, cfg ServeConfig) error {
-	if cfg.Delivery != nil && cfg.Contracts != nil && cfg.Epics != nil {
-		worker, cancel := context.WithCancel(ctx)
-		stopped := make(chan struct{})
-		go func() { defer close(stopped); newDeliveryService(cfg).runStarts(worker, cfg.DeliveryLogger) }()
-		defer func() { cancel(); <-stopped }()
-	}
 	srv := &http.Server{
 		Handler:           sessionHandler(ctx, cfg.CallerHost, NewHandler(cfg)),
-		ConnContext:       sessionPeerContext,
 		ReadHeaderTimeout: readHeaderTimeout,
 	}
 
@@ -719,4 +574,9 @@ func commandError(err error) error {
 		code = connect.CodeUnavailable
 	}
 	return errors.Join(connect.NewError(code, err))
+}
+
+// refuse returns the Connect error with code and message that an RPC is refused with.
+func refuse(code connect.Code, message string) error {
+	return errors.Join(connect.NewError(code, errors.New(message)))
 }

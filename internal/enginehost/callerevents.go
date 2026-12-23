@@ -41,8 +41,8 @@ type CallerSenderConfig struct {
 	Logger      *slog.Logger
 }
 
-// CallerSender sends an event to the session that called for it, and marks the event finished once it is done. Both
-// the pending-work pass and the epic pass send through it.
+// CallerSender sends an event to the session that called for it, and marks the event finished once it is done. The
+// pending-work pass sends through it.
 type CallerSender struct {
 	deliver     func(context.Context, DeliverRequest) error
 	deliverStep func(context.Context, DeliverRequest) error
@@ -117,7 +117,7 @@ func (s *CallerSender) Finish(ctx context.Context, caller store.CallerSession, e
 // SendStepEnd sends text, the block of the end of a step with event, to caller. A step caller with a DeliverStep
 // receives text as a prompt of the step it started, whose PromptID is event (see DeliverStep): the event is marked once
 // the prompt is sent, and also when the step has ended or is no step, where nothing is sent. A step that is busy,
-// running its gate, held or limited holds the event, with no error and no mark, until a later send. Any other error is
+// checking its return, held or limited holds the event, with no error and no mark, until a later send. Any other error is
 // returned with no mark. Every other caller, and a step caller when DeliverStep is nil, goes to Send as it does.
 func (s *CallerSender) SendStepEnd(ctx context.Context, caller store.CallerSession, event, text string) error {
 	if caller.Kind != store.KindStep || s.deliverStep == nil {

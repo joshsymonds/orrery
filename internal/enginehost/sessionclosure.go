@@ -28,15 +28,13 @@ type ClosureJudge interface {
 }
 
 // SessionClosuresConfig configures SessionClosures. Store reads each session and its turns and stores its verdict, Judge
-// makes each verdict call, and Logger logs a failed read, call or write, where a nil Logger discards. Ordinary reads the
-// ordinary delivery's facts (see ordinaryClosure); a nil Ordinary is the Store's when the Store reads them.
+// makes each verdict call, and Logger logs a failed read, call or write, where a nil Logger discards.
 // Passed is a test seam: when set, Run calls it after each pass that reads a woken session. Production leaves it nil.
 type SessionClosuresConfig struct {
-	Store    ClosureStore
-	Judge    ClosureJudge
-	Ordinary OrdinaryConversations
-	Logger   *slog.Logger
-	Passed   func()
+	Store  ClosureStore
+	Judge  ClosureJudge
+	Logger *slog.Logger
+	Passed func()
 }
 
 // SessionClosures asks the closure judge once for each headless session whose turn ended done, and stores the verdict
@@ -51,9 +49,6 @@ type SessionClosures struct {
 func NewSessionClosures(cfg SessionClosuresConfig) *SessionClosures {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.New(slog.DiscardHandler)
-	}
-	if cfg.Ordinary == nil {
-		useOrdinaryFacts(&cfg.Ordinary, cfg.Store)
 	}
 	return &SessionClosures{cfg: cfg, wakes: newHousekeepWake(nil)}
 }
@@ -96,9 +91,6 @@ func (c *SessionClosures) closeOut(ctx context.Context, id string) {
 		return
 	}
 	if !ok || sess.State != string(protocol.StateDone) {
-		return
-	}
-	if c.ordinaryClosure(ctx, id, sess) {
 		return
 	}
 	turns, err := c.cfg.Store.RecentTurns(ctx, id, sessionClosureTurns)
