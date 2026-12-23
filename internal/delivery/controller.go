@@ -270,14 +270,11 @@ func (c *Controller) Inspect(
 }
 
 func (c *Controller) list(ctx context.Context) (*connect.Response[v1.InspectResponse], error) {
-	rows, err := c.db.OpenDeliveries(ctx)
+	ids, err := c.db.OpenDeliveryIDs(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list open Designs: %w", err)
 	}
-	out := new(v1.InspectResponse)
-	for _, row := range rows {
-		out.Designs = append(out.Designs, row.ID)
-	}
+	out := &v1.InspectResponse{Designs: ids}
 	return connect.NewResponse(out), nil
 }
 

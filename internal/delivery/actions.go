@@ -11,6 +11,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
 	"github.com/joshsymonds/orrery/internal/delivery/knowledge"
+	"github.com/joshsymonds/orrery/internal/delivery/publication"
 	"github.com/joshsymonds/orrery/internal/delivery/workspace"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/protocol"
@@ -279,6 +280,9 @@ func (c *Controller) observe(
 	obs.Generation = i.Generation
 	obs.Evidence.Blueprints = a.Blueprints
 	obs.Origin = origin
+	if a.Release != "" {
+		obs.Evidence.Limitations = "Ran a sealed copy verified against the destination. Executable path and script name may differ."
+	}
 	if dirty {
 		obs.Evidence.Limitations = "Workspace had uncommitted changes. Revision identifies HEAD only."
 	}
@@ -374,7 +378,20 @@ func (c *Controller) runCapture(
 	}
 	gate := s.gate
 	gate.Unlock()
-	result, runErr := capture.Run(ctx, dir, m.GetCapture().Argv)
+	a := m.GetCapture()
+	var result capture.Result
+	var runErr error
+	if a.Release == "" {
+		result, runErr = capture.Run(ctx, dir, a.Argv)
+	} else {
+		target := publication.Target{
+			Repository:  s.agreement().Repository,
+			Revision:    s.candidate(a.Release).Revision,
+			Artifact:    s.agreement().Artifact,
+			Destination: a.Destination,
+		}
+		result, runErr = target.Capture(ctx, a.Argv)
+	}
 	gate.Lock()
 	if runErr != nil {
 		return capture.Result{}, invalid(runErr.Error())
