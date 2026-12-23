@@ -14,11 +14,6 @@ import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.awaitExactlyOne
 import io.github.joshsymonds.orrery.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.Epic
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicStep
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostEntry as HostEntryProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStat as HostStatProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
@@ -41,7 +36,7 @@ import org.robolectric.annotation.GraphicsMode
  * The offline words on Android, on invented hosts and a fixed clock [NOW] that each screen takes as its now parameter. A
  * host heard 180 s before now is offline, one heard 30 s before is live and says nothing of it, and one waiting on its inbox says how many and
  * how old. The hosts view draws each host's words and keeps the meters of a host that is not offline. An inbox on an
- * offline host draws the offline words on the card head and conversation row, without bringing back work rows.
+ * offline host draws the offline words on the card head and conversation row.
  * After host status lands, check the text, tags, and a state glyph's words and colour through semantics.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -54,14 +49,9 @@ class HostsDroidOfflineRowsTest {
         const val PANES_LIST = "/orrery.v1.Panes/List"
         const val LIST_HEADLESS = "/orrery.v1.Sessions/ListHeadless"
         const val SESSIONS_LIST = "/orrery.v1.Sessions/List"
-        const val EPICS_LIST = "/orrery.v1.Epics/List"
-        const val CONTRACTS_LIST = "/orrery.v1.Contracts/List"
-        const val DESIGNS_LIST = "/orrery.v1.Designs/List"
         const val NOTICES_LIST = "/orrery.v1.Notices/List"
         const val CONVO_ID = "synthetic-convo"
         const val PANE_ID = "%7"
-        const val EPIC_ID = "lighthouse/offline-epic"
-        const val STEP_ID = "offline-step"
 
         // Invented hosts, as the server lists them: the serving host answers, one was heard 30 s ago, one is offline, one is waiting.
         const val SERVING = "example-serving"
@@ -78,8 +68,6 @@ class HostsDroidOfflineRowsTest {
         const val HOST_METERS = "host-meters"
         const val CARD_HEAD = "card-host:$OFFLINE_HOST|/home/user/lighthouse"
         const val CONVO_ROW = "convo:pane:$OFFLINE_HOST:$PANE_ID"
-        const val EPIC_ROW = "hung:epic:$EPIC_ID"
-        const val STEP_ROW = "step:$STEP_ID"
     }
 
     @get:Rule
@@ -203,29 +191,6 @@ class HostsDroidOfflineRowsTest {
             .setSeen(0L)
             .build()
 
-    /** A live epic on the offline host, with one running step on it, steered by no conversation drawn in the inbox. */
-    private fun offlineEpic(): Epic =
-        Epic.newBuilder()
-            .setId(EPIC_ID)
-            .setRepository("lighthouse")
-            .setSlug("offline-epic")
-            .setChanged(NOW - 30)
-            .setLive(true)
-            .setSource("orreryd")
-            .setHost(OFFLINE_HOST)
-            .addRunningSteps(
-                EpicStep.newBuilder()
-                    .setId(STEP_ID)
-                    .setTask("synthetic-task")
-                    .setAgent("synthetic-agent")
-                    .setStatus("working")
-                    .setStarted(NOW - 60)
-                    .setDoing("Synthetic work.")
-                    .setHost(OFFLINE_HOST)
-                    .build(),
-            )
-            .build()
-
     /** Draw the row before its host status arrives, then deliver the hosts on the next refresh. */
     private fun showInboxRow(server: FakeOrreryServer, tag: String, host: String = OFFLINE_HOST) {
         val pane = offlinePane().toBuilder().setHost(host)
@@ -233,9 +198,6 @@ class HostsDroidOfflineRowsTest {
         server.respond(PANES_LIST, PanesListResponse.newBuilder().addPanes(pane).build())
         server.respond(LIST_HEADLESS, ListHeadlessResponse.getDefaultInstance())
         server.respond(SESSIONS_LIST, ListResponse.getDefaultInstance())
-        server.respond(EPICS_LIST, EpicsListResponse.newBuilder().addEpics(offlineEpic()).build())
-        server.respond(CONTRACTS_LIST, ContractsListResponse.getDefaultInstance())
-        server.respond(DESIGNS_LIST, DesignsListResponse.getDefaultInstance())
         server.respond(NOTICES_LIST, NoticesListResponse.getDefaultInstance())
 
         val state = PaneListState()
@@ -289,15 +251,6 @@ class HostsDroidOfflineRowsTest {
             assertEquals(listOf(OrreryTokens.Ink.three), glyphColours(CONVO_ROW, OFFLINE_GLYPH))
             under(CONVO_ROW, hasContentDescription("stopped")).assertCountEquals(0)
             under(CONVO_ROW, hasText(OFFLINE_LAST_HEARD)).assertCountEquals(1)
-        }
-    }
-
-    @Test
-    fun anOfflineHostDoesNotReintroduceWorkRows() {
-        FakeOrreryServer().use { server ->
-            showInboxRow(server, CONVO_ROW)
-            composeRule.onAllNodes(hasTestTag(EPIC_ROW)).assertCountEquals(0)
-            composeRule.onAllNodes(hasTestTag(STEP_ROW)).assertCountEquals(0)
         }
     }
 }

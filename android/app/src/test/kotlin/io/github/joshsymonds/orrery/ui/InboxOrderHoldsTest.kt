@@ -1,17 +1,13 @@
 package io.github.joshsymonds.orrery.ui
 
-import io.github.joshsymonds.orrery.api.ContractRow
-import io.github.joshsymonds.orrery.api.DesignContractRow
-import io.github.joshsymonds.orrery.api.DesignRow
-import io.github.joshsymonds.orrery.api.EpicRow
 import io.github.joshsymonds.orrery.api.Pane
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The inbox holds still: a conversation keeps its row through its state, a stand-in keeps its place through what is under
- * it, and only starting, ending, archiving or unarchiving moves a row. Every time here is an invented unix second.
+ * The inbox holds still: a conversation keeps its row through its state, and only starting, ending, archiving or
+ * unarchiving moves a row. Every time here is an invented unix second.
  */
 class InboxOrderHoldsTest {
     private val serving = "laptop"
@@ -88,85 +84,15 @@ class InboxOrderHoldsTest {
         started = started,
     )
 
-    private fun epic(
-        id: String,
-        steering: String = "",
-        live: Boolean = true,
-        archived: Boolean = false,
-        changed: Long = 100L,
-        created: Long = 0L,
-        phaseAt: Long = 0L,
-    ) = EpicRow(
-        id = id,
-        repository = repo,
-        slug = id,
-        outcome = "",
-        changed = changed,
-        live = live,
-        runningSteps = emptyList(),
-        endedSteps = 0,
-        phaseAt = phaseAt,
-        archived = archived,
-        steering = steering,
-        path = repo,
-        created = created,
-    )
-
-    private fun contract(
-        id: String,
-        state: String = "proposed",
-        changed: Long = 100L,
-        created: Long = 0L,
-    ) = ContractRow(
-        id = id,
-        repository = repo,
-        title = id,
-        care = "",
-        state = state,
-        version = 1L,
-        openDecisions = 0L,
-        conversation = "",
-        created = created,
-        changed = changed,
-    )
-
-    private fun design(id: String, created: Long, contracts: List<String>) = DesignRow(
-        id = id,
-        title = id,
-        conversation = "",
-        created = created,
-        ofOne = false,
-        state = "",
-        contracts = contracts.mapIndexed { index, contractId ->
-            DesignContractRow(
-                id = contractId,
-                title = contractId,
-                repository = repo,
-                state = "proposed",
-                position = index + 1L,
-                after = emptyList(),
-                epic = "",
-                epicPhase = "",
-            )
-        },
-    )
-
     private fun tree(
         panes: List<Pane> = emptyList(),
         archivedIds: Set<String> = emptySet(),
-        epics: List<EpicRow> = emptyList(),
-        contracts: List<ContractRow> = emptyList(),
-        designs: List<DesignRow> = emptyList(),
         view: TreeView = TreeView.INBOX,
     ): List<Project> = inboxTree(
         panes = panes,
         archivedIds = archivedIds,
-        epics = epics,
-        details = emptyMap(),
-        contracts = contracts,
         host = serving,
         view = view,
-        designs = designs,
     )
 
     private fun List<Project>.cardKeys(): List<String> = map { it.key }
@@ -266,40 +192,6 @@ class InboxOrderHoldsTest {
     }
 
     @Test
-    fun standInsSortByFirstMadeTimeAfterTheConversationsAndHoldWhenAThingUnderThemChanges() {
-        val before = tree(
-            panes = listOf(tmux("%1", "o1", repo, started = 100L, changed = 10L)),
-            epics = listOf(
-                epic("e_new", created = 500L, changed = 900L),
-                epic("e_old", created = 200L, changed = 100L),
-            ),
-            contracts = listOf(contract("c_mid", created = 300L, changed = 50L)),
-        ).single()
-        val after = tree(
-            panes = listOf(tmux("%1", "o1", repo, started = 100L, changed = 10L)),
-            epics = listOf(
-                epic("e_new", created = 500L, changed = 5L),
-                epic("e_old", created = 200L, changed = 800L),
-            ),
-            contracts = listOf(contract("c_mid", state = "accepted", created = 300L, changed = 700L)),
-        ).single()
-        val expected = listOf("pane:laptop:%1", "epic:e_old", "contract:c_mid", "epic:e_new")
-        assertEquals(expected, before.rowKeys())
-        assertEquals(expected, after.rowKeys())
-    }
-
-    @Test
-    fun aDesignWithNoDrawnConversationStandsInDatedByItsOwnCreation() {
-        val project = tree(
-            panes = listOf(tmux("%1", "o1", repo, started = 100L)),
-            epics = listOf(epic("e_a", created = 200L)),
-            contracts = listOf(contract("c_mid", created = 300L)),
-            designs = listOf(design("d1", created = 150L, contracts = listOf("c_mid"))),
-        ).single()
-        assertEquals(listOf("pane:laptop:%1", "design:d1", "epic:e_a"), project.rowKeys())
-    }
-
-    @Test
     fun theEndedLineSortsNewestEndedFirstAndHoldsStillOnAStateChange() {
         val before = tree(
             panes = listOf(
@@ -308,11 +200,6 @@ class InboxOrderHoldsTest {
                 headless("h2", repo, state = "stopped", ended = true, endedAt = 300L, changed = 10L),
                 headless("h3", repo, state = "stopped", ended = true, endedAt = 100L, changed = 5L),
             ),
-            epics = listOf(
-                epic("eA", live = false, phaseAt = 90L, changed = 5L),
-                epic("eB", live = false, phaseAt = 120L, changed = 5L),
-            ),
-            designs = listOf(design("dE", created = 10L, contracts = listOf("eA", "eB"))),
         ).single()
         val after = tree(
             panes = listOf(
@@ -321,13 +208,8 @@ class InboxOrderHoldsTest {
                 headless("h2", repo, state = "failed", ended = true, endedAt = 300L, changed = 700L),
                 headless("h3", repo, state = "stopped", ended = true, endedAt = 100L, changed = 5L),
             ),
-            epics = listOf(
-                epic("eA", live = false, phaseAt = 90L, changed = 800L),
-                epic("eB", live = false, phaseAt = 120L, changed = 5L),
-            ),
-            designs = listOf(design("dE", created = 10L, contracts = listOf("eA", "eB"))),
         ).single()
-        val expected = listOf("session:h2", "pane:laptop:%5", "design:dE", "session:h1", "session:h3")
+        val expected = listOf("session:h2", "pane:laptop:%5", "session:h1", "session:h3")
         assertTrue(before.rowKeys().isEmpty())
         assertEquals(expected, before.endedKeys())
         assertEquals(expected, after.endedKeys())
@@ -341,13 +223,9 @@ class InboxOrderHoldsTest {
                 headless("h2", repo, started = 300L, changed = 10L, archived = true),
             ),
             archivedIds = setOf("o1"),
-            epics = listOf(
-                epic("eb", archived = true, created = 20L, changed = 10L),
-                epic("ea", archived = true, created = 50L, changed = 20L),
-            ),
             view = TreeView.ARCHIVED,
         ).single()
-        assertEquals(listOf("session:h2", "pane:laptop:%1", "epic:eb", "epic:ea"), archived.rowKeys())
+        assertEquals(listOf("session:h2", "pane:laptop:%1"), archived.rowKeys())
     }
 
     @Test

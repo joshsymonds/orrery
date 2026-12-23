@@ -489,8 +489,6 @@ class LiveStreamsHolderTest {
         .setState("waiting")
         .setTitle("synthetic title")
         .setBody("synthetic body")
-        .setBlock("")
-        .setMessage(0L)
         .setTime(NOW)
         .setQuiet(false)
         .setSeen(0L)

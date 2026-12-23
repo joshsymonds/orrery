@@ -9,10 +9,8 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import io.github.joshsymonds.orrery.api.EpicRow
 import io.github.joshsymonds.orrery.api.HostEntry
 import io.github.joshsymonds.orrery.api.Pane
-import io.github.joshsymonds.orrery.api.StepRow
 import io.github.joshsymonds.orrery.mainThreadComposeRule
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 import org.junit.Assert.assertEquals
@@ -22,8 +20,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-// The inbox's unreachable rows and card heads on Android: a pane, a headless session, an epic and a step on a host that
-// does not answer, and a card on that host, drawn by inboxTree from invented panes, sessions, an epic and a step. A
+// The inbox's unreachable rows and card heads on Android: a pane and a headless session on a host that does not
+// answer, and a card on that host, drawn by inboxTree from invented panes and sessions. A
 // reachable session on the serving host draws its own glyph as a control. Checks read semantics only: the state glyph's
 // words and its colour on GlyphColourKey, the host mark's ring on HostRingColourKey, and the text a row says. The clock is
 // fixed. Queries read the unmerged tree, since a clickable row merges its children.
@@ -39,10 +37,6 @@ class UnreachableRowsTest {
         const val REMOTE_PANE_ROW = "convo:pane:$REMOTE:%1"
         const val REMOTE_SESSION_ROW = "convo:session:remote-session"
         const val SERVING_SESSION_ROW = "convo:session:serving-session"
-        const val EPIC_ID = "lighthouse/remote-epic"
-        const val EPIC_ROW = "hung:epic:$EPIC_ID"
-        const val REMOTE_STEP_ROW = "step:remote-step"
-        const val SERVING_STEP_ROW = "step:serving-step"
         const val REMOTE_CARD = "card-host:$REMOTE|$DIR"
         const val SERVING_CARD = "card-host:$SERVING|$DIR"
         const val OFFLINE = "offline"
@@ -102,45 +96,11 @@ class UnreachableRowsTest {
     /** A headless session on the serving host, a control that is reachable. */
     private val servingSession = pane(id = "serving-session", host = SERVING, headless = true)
 
-    private fun step(id: String, host: String) = StepRow(
-        id = id,
-        task = "build",
-        agent = "",
-        end = "",
-        status = "",
-        held = false,
-        started = 0L,
-        ended = 0L,
-        doing = "running the suite",
-        checks = emptyList(),
-        reason = "",
-        host = host,
-    )
-
-    /** A live epic on [REMOTE], steered by the [REMOTE] conversation, with one running step on each host. */
-    private val remoteEpic = EpicRow(
-        id = EPIC_ID,
-        repository = DIR,
-        slug = "remote-epic",
-        outcome = "accepted",
-        changed = NOW - 30,
-        live = true,
-        runningSteps = listOf(step("remote-step", REMOTE), step("serving-step", SERVING)),
-        endedSteps = 0,
-        phaseAt = NOW - 600,
-        steering = REMOTE_CONVO,
-        path = DIR,
-        host = REMOTE,
-    )
-
     /** Draws the inbox's cards for the invented rows, as the inbox draws them: the tree placed from the host status. */
     private fun setInbox() {
         val projects = inboxTree(
             panes = listOf(remotePane, remoteSession, servingSession),
             archivedIds = emptySet(),
-            epics = listOf(remoteEpic),
-            details = emptyMap(),
-            contracts = emptyList(),
             host = SERVING,
             view = TreeView.INBOX,
             hosts = hosts,
@@ -155,14 +115,10 @@ class UnreachableRowsTest {
                         endedOpen = false,
                         onFold = {},
                         onEnded = {},
-                        foldOpen = emptySet(),
-                        onConvoFold = {},
-                        convo = { convo, open, onFold ->
+                        convo = { convo ->
                             ConvoRowItem(
                                 convo = convo,
                                 now = NOW,
-                                foldOpen = open,
-                                onFold = onFold,
                                 onOpen = {},
                                 onLongPress = {},
                             )
@@ -207,28 +163,6 @@ class UnreachableRowsTest {
         // The control: a session on the serving host keeps its own state, and says nothing of an offline host.
         assertEquals(listOf(OrreryTokens.State.working), glyphColours(SERVING_SESSION_ROW, "working"))
         under(SERVING_SESSION_ROW, hasText(OFFLINE, substring = true)).assertCountEquals(0)
-    }
-
-    @Test
-    fun anEpicOnAnUnreachableHostNamesItsHostWithTheGreyUnreachableMark() {
-        setInbox()
-
-        assertEquals(listOf(OrreryTokens.Ink.three), ringColours(EPIC_ROW))
-        under(EPIC_ROW, hasTestTag(HOST_OFFLINE)).assertCountEquals(1)
-        under(EPIC_ROW, hasText(REMOTE)).assertCountEquals(1)
-    }
-
-    @Test
-    fun aStepOnAnUnreachableHostDrawsTheGreyRingNeverStoppedAndNamesItsHostUnreachable() {
-        setInbox()
-
-        assertEquals(listOf(OrreryTokens.Ink.three), glyphColours(REMOTE_STEP_ROW, OFFLINE))
-        under(REMOTE_STEP_ROW, hasContentDescription("stopped")).assertCountEquals(0)
-        assertEquals(listOf(OrreryTokens.Ink.three), ringColours(REMOTE_STEP_ROW))
-
-        // The control: a step on the serving host draws its working glyph and no unreachable mark.
-        assertEquals(listOf(OrreryTokens.State.working), glyphColours(SERVING_STEP_ROW, "working"))
-        assertEquals(emptyList<Color>(), ringColours(SERVING_STEP_ROW))
     }
 
     @Test

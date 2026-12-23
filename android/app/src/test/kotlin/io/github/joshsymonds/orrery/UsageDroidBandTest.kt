@@ -15,7 +15,6 @@ import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.gen.orrery.v1.Account
 import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
@@ -56,7 +55,6 @@ private const val NOW = 1_700_000_000L
 
 private const val PANES_PATH = "/orrery.v1.Panes/List"
 private const val LIST_HEADLESS_PATH = "/orrery.v1.Sessions/ListHeadless"
-private const val EPICS_LIST_PATH = "/orrery.v1.Epics/List"
 private const val HOST_STATUS_PATH = "/orrery.v1.Host/Status"
 private const val ACCOUNTS_LIST_PATH = "/orrery.v1.Accounts/List"
 private const val ROUTES_GET_PATH = "/orrery.v1.Routes/Get"
@@ -207,7 +205,6 @@ class UsageDroidBandTest {
     private fun serveInbox() {
         server.respond(PANES_PATH, PanesListResponse.newBuilder().addPanes(paneProto("%1", "alpha-build")).build())
         server.respond(LIST_HEADLESS_PATH, ListHeadlessResponse.getDefaultInstance())
-        server.respond(EPICS_LIST_PATH, EpicsListResponse.getDefaultInstance())
         server.respond(HOST_STATUS_PATH, HostStatusResponse.newBuilder().setHost(HOST).build())
         server.respond(ACCOUNTS_LIST_PATH, accountsProto())
         server.respond(ROUTES_GET_PATH, routesProto())

@@ -27,7 +27,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * A conversation's blocking call, as the phone shows it (R5): the call's line among the activity lines while the call is
+ * A conversation's blocking call, as the phone shows it: the call's line among the activity lines while the call is
  * open, its card open on a tap, and the blocked line a blocked item draws in the transcript. Read through the semantics
  * tree at a fixed clock, from invented state.
  */
@@ -62,27 +62,14 @@ class BlockingLineTest {
     private fun setScreen() {
         composeRule.setContent {
             MaterialTheme {
-                var sheet by remember { mutableStateOf<SheetSubject?>(null) }
-                val lines = activityOf(emptyList(), emptyMap(), blocking.value)
-                ActivityLines(
-                    lines = lines,
-                    now = NOW,
-                    open = (sheet as? SheetSubject.Running)?.id,
-                    onOpen = { sheet = runningSheetAfter(sheet, it, lines) },
-                )
-                val subject = sheet as? SheetSubject.Running
-                val thing = subject?.let { open ->
-                    runningThingOf(lines.firstOrNull { it.key == open.id }, null, emptyList())
-                }
+                var sheet by remember { mutableStateOf<String?>(null) }
+                val lines = activityOf(emptyList(), blocking.value)
+                ActivityLines(lines = lines, now = NOW, open = sheet, onOpen = { sheet = runningSheetAfter(sheet, it) })
+                val thing = lines.firstOrNull { it.key == sheet }?.let { runningThingOf(it, emptyList()) }
                 PhoneSheet(
-                    view = if (subject != null && thing != null) {
-                        SheetView(subject, runningHeadOf(thing, NOW, subject.key), null)
-                    } else {
-                        null
-                    },
+                    view = thing?.let { SheetView(it.key, runningHeadOf(it, NOW)) },
                     animated = false,
                     onClose = { sheet = null },
-                    onUp = {},
                 ) { if (thing != null) RunningThingBody(thing, NOW, ZoneOffset.UTC) }
             }
         }
@@ -115,7 +102,7 @@ class BlockingLineTest {
 
         composeRule.onNodeWithTag(SHEET_NAME_TAG, useUnmergedTree = true).assertTextEquals("Shell · $LABEL")
         composeRule.onNodeWithTag(RUNNING_BRIEF_TAG).assertTextEquals(LABEL)
-        composeRule.onNodeWithTag(SHEET_PILL_TAG_PREFIX + "0", useUnmergedTree = true).assertTextEquals("running · 2:05")
+        composeRule.onNode(hasText("running · 2:05") and hasAnyAncestor(hasTestTag(SHEET_STATE_TAG)), useUnmergedTree = true).assertExists()
         composeRule.onNode(
             hasText("running for 2:05") and hasAnyAncestor(hasTestTag(RUNNING_DOING_TAG)),
             useUnmergedTree = true,

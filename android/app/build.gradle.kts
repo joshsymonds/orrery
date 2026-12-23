@@ -105,18 +105,14 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach 
     }
 }
 
-// The committed Magnum binary fixtures. The JVM tests read them from this directory, which the build hands them as a
-// system property; an input, so a changed fixture reruns the tests.
-val magnumBinpb = file("../../testdata/magnum/binpb")
-
+// The committed usage replay. The JVM tests read it from this path, which the build hands them as a system property; an
+// input, so a changed fixture reruns the tests.
 val usageReplay = file("../../testdata/usage/replay.json")
 
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     jvmArgs("--add-modules", "jdk.httpserver")
     inputs.file(usageReplay)
     systemProperty("orrery.usageReplay", usageReplay.absolutePath)
-    inputs.dir(magnumBinpb)
-    systemProperty("orrery.magnumBinpb", magnumBinpb.absolutePath)
     // Test classes run in parallel JVMs, half the cores and at most four; each JVM starts its own
     // Robolectric sandbox. Four 1 GB forks fit beside Gradle on a 16 GB CI runner. 1 GB is twice
     // Gradle's 512 MB default test heap.
@@ -127,7 +123,6 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     timeout.set(Duration.ofMinutes(20))
     // Gradle names each test that passes, so a run's output shows which tests it ran.
     testLogging { events("passed", "skipped", "failed") }
-    // A test task restored from the build cache runs nothing and names no test, and evidence is judged on those names,
-    // so tests always run.
+    // A test task restored from the build cache runs nothing and names no test, so tests always run.
     outputs.cacheIf { false }
 }

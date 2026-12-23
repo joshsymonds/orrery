@@ -3,8 +3,6 @@ package io.github.joshsymonds.orrery.api
 import io.github.joshsymonds.orrery.gen.orrery.v1.BackgroundTask as BackgroundTaskProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationContext as ConversationContextProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState as ConversationStateProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.Epic as EpicProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession as HeadlessSessionProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListResponse
@@ -21,23 +19,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OrreryClientHeadFieldsTest {
-    @Test
-    fun epicsCarryEachEpicsSteeringAsServed() {
-        FakeOrreryServer().use { server ->
-            server.respond(
-                EPICS_LIST,
-                EpicsListResponse.newBuilder()
-                    .addEpics(EpicProto.newBuilder().setId("example-repo/steered").setSlug("steered").setSteering(SESSION_ID))
-                    .addEpics(EpicProto.newBuilder().setId("example-repo/unsteered").setSlug("unsteered"))
-                    .build(),
-            )
-
-            val steering = OrreryClient(server.baseUrl).epics().associate { it.id to it.steering }
-
-            assertEquals(mapOf("example-repo/steered" to SESSION_ID, "example-repo/unsteered" to ""), steering)
-        }
-    }
-
     @Test
     fun panesCarryEachPanesOrreryIdAndPutOffAsServed() {
         FakeOrreryServer().use { server ->
@@ -194,7 +175,6 @@ class OrreryClientHeadFieldsTest {
 
     private companion object {
         const val SESSION_ID = "0123456789abcdef0123456789abcdef"
-        const val EPICS_LIST = "/orrery.v1.Epics/List"
         const val PANES_LIST = "/orrery.v1.Panes/List"
         const val LIST_HEADLESS = "/orrery.v1.Sessions/ListHeadless"
         const val SESSION_WATCH_CONVERSATION = "/orrery.v1.Sessions/WatchConversation"

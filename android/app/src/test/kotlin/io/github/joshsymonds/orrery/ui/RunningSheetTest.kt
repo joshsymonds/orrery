@@ -24,7 +24,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * A running thing's sheet (round 8, D11, activityPage on touch; audit 1 S10): the phone sheet on a running subject, with
+ * A running thing's sheet: the phone sheet opened on it, with
  * its head, what it is for, what it is doing, and its line above the composer lit while it is open, read through the
  * semantics tree at a fixed clock.
  */
@@ -75,7 +75,7 @@ class RunningSheetTest {
 
     // The running thing of a task, as its line above the composer reads it.
     private fun thingOf(task: BackgroundTask, items: List<ConversationItem> = emptyList()): RunningThing =
-        requireNotNull(runningThingOf(activityOf(listOf(task), emptyMap()).single(), null, items))
+        runningThingOf(activityOf(listOf(task)).single(), items)
 
     @Test
     fun aRunningThingIsWhoAndWhatItIsForBriefedByTheCallThatStartedIt() {
@@ -85,19 +85,17 @@ class RunningSheetTest {
 
         assertEquals(
             RunningThing(
-                key = "${RUNNING_KEY_PREFIX}task-1",
+                key = "task-1",
                 kind = RunKind.AGENT,
                 who = "Explore",
                 what = "Find every caller of keeperFor",
                 brief = brief,
                 started = STARTED,
                 doing = "Grep keeperFor\\(",
-                starter = "this conversation’s turn",
-                design = "",
             ),
             thing,
         )
-        assertEquals(HeldPill("running · 2:11", WordTone.LIVE), runningPill(thing, NOW))
+        assertEquals("running · 2:11", runningHeadOf(thing, NOW).pill)
         assertEquals("Started by this conversation’s turn at 14:20.", startedWords(thing, ZoneOffset.UTC))
     }
 
@@ -116,14 +114,12 @@ class RunningSheetTest {
 
     // The phone sheet open on [thing], as a conversation's screen opens it from its line, with animations off.
     private fun setSheet(thing: RunningThing) {
-        val subject = SheetSubject.Running("task-1")
         composeRule.setContent {
             MaterialTheme {
                 PhoneSheet(
-                    view = SheetView(subject, runningHeadOf(thing, NOW, subject.key), null),
+                    view = SheetView(thing.key, runningHeadOf(thing, NOW)),
                     animated = false,
                     onClose = { closes++ },
-                    onUp = {},
                 ) { RunningThingBody(thing, NOW, ZoneOffset.UTC) }
             }
         }
@@ -135,8 +131,7 @@ class RunningSheetTest {
 
         composeRule.onNodeWithTag(SHEET_NAME_TAG, useUnmergedTree = true).assertTextEquals("Explore · Find every caller of keeperFor")
         composeRule.onNode(hasText("RUNNING") and hasAnyAncestor(hasTestTag(SHEET_HEAD_TAG)), useUnmergedTree = true).assertExists()
-        composeRule.onNodeWithTag(SHEET_PILL_TAG_PREFIX + "0", useUnmergedTree = true)
-            .assertTextEquals("running · 2:11")
+        composeRule.onNode(hasText("running · 2:11") and hasAnyAncestor(hasTestTag(SHEET_STATE_TAG)), useUnmergedTree = true)
             .assert(SemanticsMatcher.expectValue(ChipToneKey, ChipTone.Live))
     }
 
@@ -153,7 +148,7 @@ class RunningSheetTest {
         composeRule.onNode(hasText(RUNNING_NOTE), useUnmergedTree = true).assertExists()
     }
 
-    // Round 8 (audit 1 S11, I6; web/src/runningcard.tsx): the sub-agent's own tool lines, the tool items whose parent is
+    // The sub-agent's own tool lines, the tool items whose parent is
     // the tool use that started it, are what it is doing, oldest first.
     @Test
     fun aSubAgentsOwnCallsAreItsCallsOldestFirst() {
@@ -214,12 +209,12 @@ class RunningSheetTest {
         assertEquals(2, closes)
     }
 
-    // Round 8 (S10, design.css .act.on): the line of the thing whose sheet is open is lit; the others are not.
+    // The line of the thing whose sheet is open is lit; the others are not.
     @Test
     fun theOpenThingsLineIsLit() {
         val shell = agent.copy(id = "task-2", type = "shell", subagentType = "", started = STARTED + 5)
         composeRule.setContent {
-            MaterialTheme { ActivityLines(lines = activityOf(listOf(agent, shell), emptyMap()), now = NOW, open = "task-1", onOpen = {}) }
+            MaterialTheme { ActivityLines(lines = activityOf(listOf(agent, shell)), now = NOW, open = "task-1", onOpen = {}) }
         }
 
         composeRule.onNodeWithTag("activity:task-1").assertIsSelected()

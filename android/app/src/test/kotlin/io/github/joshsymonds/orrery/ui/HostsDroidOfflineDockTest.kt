@@ -31,7 +31,6 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.MarkSeenResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.PendingEvent
 import io.github.joshsymonds.orrery.gen.orrery.v1.QueuedMessage
 import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
@@ -79,7 +78,6 @@ class HostsDroidOfflineDockTest {
         const val SESSION_STREAM = "/orrery.v1.Sessions/WatchConversation"
         const val PANE_ID = "%9"
         const val SESSION_ID = "0123456789abcdef0123456789abcdef"
-        const val GOAL = "synthetic goal text"
         const val DRAFT = "synthetic draft"
         const val QUEUED = "queued"
         const val DOES_NOT_ANSWER = "does not answer"
@@ -167,7 +165,6 @@ class HostsDroidOfflineDockTest {
             PANE_CONVERSATION,
             ConversationResponse.newBuilder()
                 .setOrigin("synthetic origin")
-                .setGoal(GOAL)
                 .addItems(ConversationItemProto.newBuilder().setKind("reply").setText("synthetic reply").build())
                 .build(),
         )
@@ -185,13 +182,12 @@ class HostsDroidOfflineDockTest {
     }
 
     /**
-     * One working headless session on [OFFLINE_HOST], whose first delta holds its state, a queued message and an event
-     * that waits until the owner speaks, and whose stream stays open.
+     * One working headless session on [OFFLINE_HOST], whose first delta holds its state and a queued message, and
+     * whose stream stays open.
      */
     private fun serveSession(server: FakeOrreryServer) {
         val state = ConversationState.newBuilder()
             .setOrigin("synthetic origin")
-            .setGoal(GOAL)
             .setSession(
                 HeadlessSession.newBuilder()
                     .setId(SESSION_ID)
@@ -202,7 +198,6 @@ class HostsDroidOfflineDockTest {
                     .setSeen(NOW - 60)
                     .setHost(OFFLINE_HOST),
             )
-            .addPending(PendingEvent.newBuilder().setId("synthetic-event").setKind("question").setWaits("speak"))
             .build()
         val delta = SessionsWatchConversationResponse.newBuilder()
             .setTranscript(SESSION_ID)

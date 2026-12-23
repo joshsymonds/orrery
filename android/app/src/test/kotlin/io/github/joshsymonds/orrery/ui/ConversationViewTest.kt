@@ -48,7 +48,6 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import io.github.joshsymonds.orrery.api.StepCheckRow
 import io.github.joshsymonds.orrery.api.WaitingItem
 import io.github.joshsymonds.orrery.mainThreadComposeRule
 import kotlinx.coroutines.CoroutineScope
@@ -67,10 +66,6 @@ import java.util.TimeZone
 
 // Unix seconds; the zone is UTC wherever a test says so.
 private const val NOV_14_2213_UTC = 1_700_000_000L
-private const val NOV_14_0800_UTC = 1_699_948_800L
-private const val NOV_14_2330_UTC = 1_700_004_600L
-private const val NOV_15_0010_UTC = 1_700_007_000L
-private const val NOV_9_1030_UTC = 1_699_525_800L
 
 // Made-up unix seconds for the new divider: the seen time sits between the two.
 private const val EARLIER_TIME = 1_000L
@@ -1451,45 +1446,5 @@ class ConversationViewTest {
         assertEquals(900L, reads.lastOrNull())
         assertTrue("reads only grow", reads.zipWithNext().all { (earlier, later) -> later > earlier })
         assertFalse("a row with no time is never reported", 0L in reads)
-    }
-
-    @Test
-    fun briefShowsAsOneFoldedLineAndItsTextOnATapAndClosesOnTheNextTap() {
-        val entry = ConvoEntry.Brief("synthetic brief text", NOV_14_2213_UTC)
-        setList(listOf(entry))
-
-        composeRule.onNodeWithText("Brief").assertIsDisplayed()
-        composeRule.onNodeWithText("from the engine").assertIsDisplayed()
-        composeRule.onAllNodesWithText("synthetic brief text").assertCountEquals(0)
-        composeRule.onNodeWithTag("line:fold").performClick()
-        composeRule.onNodeWithText("synthetic brief text").assertIsDisplayed()
-        composeRule.onNodeWithTag("line:fold").performClick()
-        composeRule.onAllNodesWithText("synthetic brief text").assertCountEquals(0)
-    }
-
-    @Test
-    fun checkRoundDrawsAsAChecksBlockWithTheChipsOfItsRoundFromTheHandedChecks() {
-        val checks = listOf(
-            StepCheckRow(round = 1, name = "synthetic lint", ok = false, stdout = "", stderr = ""),
-            StepCheckRow(round = 2, name = "synthetic test", ok = true, stdout = "", stderr = ""),
-        )
-        composeRule.setContent {
-            MaterialTheme {
-                ConversationView(
-                    entries = listOf(ConvoEntry.Check(2, "synthetic send-back")),
-                    checks = checks,
-                )
-            }
-        }
-
-        composeRule.onNodeWithTag("block:checks").assertIsDisplayed()
-        composeRule.onNodeWithText("round 2 from the engine").assertIsDisplayed()
-        composeRule.onNodeWithText("synthetic test").assertIsDisplayed()
-        composeRule.onAllNodesWithText("synthetic lint").assertCountEquals(0)
-        composeRule.onNodeWithText("synthetic send-back").assertIsDisplayed()
-        composeRule.onNodeWithTag("block:checks").assert(
-            hasAnyDescendant(hasTestTag("rail") and SemanticsMatcher.expectValue(ShapeToneKey, "ok")),
-        )
-        composeRule.onAllNodesWithText("YOU").assertCountEquals(0)
     }
 }

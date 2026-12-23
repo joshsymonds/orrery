@@ -20,7 +20,6 @@ import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.tapInboxAction
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
@@ -50,7 +49,6 @@ class PaneListScreenTest {
         const val CONTROL_START = "/orrery.v1.Control/Start"
         const val STARTED_ID = "fedcba9876543210fedcba9876543210"
         const val LIST_HEADLESS = "/orrery.v1.Sessions/ListHeadless"
-        const val EPICS_LIST = "/orrery.v1.Epics/List"
         const val HOST_STATUS = "/orrery.v1.Host/Status"
         const val HEADLESS_ID = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
         const val HEADLESS_LABEL = "alpha-agent · a1b2c3d4"
@@ -127,7 +125,6 @@ class PaneListScreenTest {
     /** Serves the host as the panes' host, so the panes and the headless sessions of one directory share a card. */
     private fun setScreen(server: FakeOrreryServer) {
         server.respond(HOST_STATUS, HostStatusResponse.newBuilder().setHost(HOST).build())
-        server.respond(EPICS_LIST, EpicsListResponse.getDefaultInstance())
         // Made once, outside the composition, so a recomposition does not hand the screen a client it has not read with.
         val client = OrreryClient(server.baseUrl)
         composeRule.setContent {

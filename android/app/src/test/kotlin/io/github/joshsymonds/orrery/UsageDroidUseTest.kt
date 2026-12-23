@@ -17,7 +17,6 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.Account
 import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsSetDefaultRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsSetDefaultResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
@@ -51,7 +50,6 @@ private const val NOW = 1_700_000_000L
 
 private const val PANES_PATH = "/orrery.v1.Panes/List"
 private const val LIST_HEADLESS_PATH = "/orrery.v1.Sessions/ListHeadless"
-private const val EPICS_LIST_PATH = "/orrery.v1.Epics/List"
 private const val HOST_STATUS_PATH = "/orrery.v1.Host/Status"
 private const val ACCOUNTS_LIST_PATH = "/orrery.v1.Accounts/List"
 private const val ACCOUNTS_SET_DEFAULT_PATH = "/orrery.v1.Accounts/SetDefault"
@@ -138,7 +136,6 @@ class UsageDroidUseTest {
     private fun serveInbox(refused: String?, dropped: Boolean) {
         server.respond(PANES_PATH, PanesListResponse.getDefaultInstance())
         server.respond(LIST_HEADLESS_PATH, ListHeadlessResponse.getDefaultInstance())
-        server.respond(EPICS_LIST_PATH, EpicsListResponse.getDefaultInstance())
         server.respond(HOST_STATUS_PATH, HostStatusResponse.newBuilder().setHost(HOST).build())
         server.route(ACCOUNTS_LIST_PATH) { Reply.Message(accountsProto(), 0L) }
         server.route(ROUTES_GET_PATH) {

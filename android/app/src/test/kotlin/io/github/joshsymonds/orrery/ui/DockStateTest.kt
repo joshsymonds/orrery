@@ -7,7 +7,6 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
@@ -44,14 +43,9 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStatePr
 import io.github.joshsymonds.orrery.gen.orrery.v1.ResumeRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.ResumeResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.StepsHoldRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.StepsHoldResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.StepsStopRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.StepsStopResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.StopRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.StopResponse
 import io.github.joshsymonds.orrery.mainThreadAndroidComposeRule
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -63,7 +57,6 @@ import org.robolectric.annotation.Config
 private const val SESSION_ID = "0123456789abcdef0123456789abcdef"
 private const val PANE_ID = "%3"
 private const val PROJECT = "project"
-private const val STEP_LABEL = "synthetic step"
 private const val SESSION_REASON = "synthetic network"
 private const val REFUSAL_REASON = "synthetic refusal"
 private const val REPLY_TIME = 1_700_000_000L
@@ -74,8 +67,6 @@ private const val WATCH_PATH = "/orrery.v1.Sessions/WatchConversation"
 private const val INTERRUPT_PATH = "/orrery.v1.Control/Interrupt"
 private const val STOP_PATH = "/orrery.v1.Control/Stop"
 private const val RESUME_PATH = "/orrery.v1.Control/Resume"
-private const val HOLD_PATH = "/orrery.v1.Steps/Hold"
-private const val STEPS_STOP_PATH = "/orrery.v1.Steps/Stop"
 private const val PANE_STREAM_PATH = "/orrery.v1.Panes/WatchConversation"
 private const val PANES_PATH = "/orrery.v1.Panes/List"
 private const val PANE_CONVERSATION_PATH = "/orrery.v1.Panes/Conversation"
@@ -107,10 +98,10 @@ class DockStateTest {
     @get:Rule
     val composeRule = mainThreadAndroidComposeRule<ComponentActivity>()
 
-    private fun setSession(server: FakeOrreryServer, reason: String = "", step: StepMode? = null) {
+    private fun setSession(server: FakeOrreryServer, reason: String = "") {
         val client = OrreryClient(server.baseUrl)
         composeRule.setContent {
-            MaterialTheme { SessionScreen(SESSION_ID, client, step = step, reason = reason, clock = { CLOCK_NOW }) }
+            MaterialTheme { SessionScreen(SESSION_ID, client, reason = reason, clock = { CLOCK_NOW }) }
         }
     }
 
@@ -362,100 +353,6 @@ class DockStateTest {
             composeRule.onAllNodesWithText("interrupted by you").assertCountEquals(1)
             dockState(hasAnyDescendant(hasText("interrupted by you"))).assertIsDisplayed()
             composeRule.onAllNodesWithText("Interrupted").assertCountEquals(0)
-        }
-    }
-
-    @Test
-    fun dockControlsDrawTwentyFourHigh() {
-        FakeOrreryServer().use { server ->
-            serveStream(server, streamOf(delta(seq = 1L, state = stateOf("working"))))
-            setSession(server, step = StepMode(held = false, label = STEP_LABEL))
-
-            composeRule.awaitExactlyOne(hasTestTag(DOCK_INTERRUPT))
-            composeRule.onNodeWithTag(DOCK_INTERRUPT).assertHeightIsEqualTo(OrreryTokens.Space.twentyFour)
-            composeRule.onNodeWithTag(DOCK_MORE).assertHeightIsEqualTo(OrreryTokens.Space.twentyFour)
-        }
-    }
-
-    @Test
-    fun stepInterruptHoldsTheStepAndShowsHoldLanded() {
-        FakeOrreryServer().use { server ->
-            serveStream(server, streamOf(delta(seq = 1L, state = stateOf("working"))))
-            server.respond(HOLD_PATH, StepsHoldResponse.getDefaultInstance())
-            setSession(server, step = StepMode(held = false, label = STEP_LABEL))
-
-            composeRule.awaitExactlyOne(hasTestTag(DOCK_INTERRUPT))
-            composeRule.onNodeWithText("running").assertIsDisplayed()
-            composeRule.onNodeWithTag(DOCK_INTERRUPT).performClick()
-            composeRule.awaitExactlyOne(hasText("hold landed"))
-
-            assertEquals(1, countPosts(server, HOLD_PATH))
-            assertEquals(
-                StepsHoldRequest.newBuilder().setId(SESSION_ID).build(),
-                StepsHoldRequest.parseFrom(requestBody(server, HOLD_PATH)),
-            )
-            assertEquals(0, countPosts(server, INTERRUPT_PATH))
-        }
-    }
-
-    @Test
-    fun refusedHoldShowsTheRefusalReason() {
-        FakeOrreryServer().use { server ->
-            serveStream(server, streamOf(delta(seq = 1L, state = stateOf("working"))))
-            server.fail(HOLD_PATH, Code.FAILED_PRECONDITION, REFUSAL_REASON)
-            setSession(server, step = StepMode(held = false, label = STEP_LABEL))
-
-            composeRule.awaitExactlyOne(hasTestTag(DOCK_INTERRUPT))
-            composeRule.onNodeWithTag(DOCK_INTERRUPT).performClick()
-            composeRule.awaitExactlyOne(hasText("refused: $REFUSAL_REASON"))
-        }
-    }
-
-    @Test
-    fun droppedHoldShowsCouldNotReachTheStep() {
-        FakeOrreryServer().use { server ->
-            serveStream(server, streamOf(delta(seq = 1L, state = stateOf("working"))))
-            server.drop(HOLD_PATH)
-            setSession(server, step = StepMode(held = false, label = STEP_LABEL))
-
-            composeRule.awaitExactlyOne(hasTestTag(DOCK_INTERRUPT))
-            composeRule.onNodeWithTag(DOCK_INTERRUPT).performClick()
-            composeRule.awaitExactlyOne(hasText("could not reach the step"))
-        }
-    }
-
-    @Test
-    fun heldStepDrawsHeldAndNoInterrupt() {
-        FakeOrreryServer().use { server ->
-            serveStream(server, streamOf(delta(seq = 1L, state = stateOf("working"))))
-            setSession(server, step = StepMode(held = true, label = STEP_LABEL))
-
-            composeRule.awaitExactlyOne(hasTestTag(DOCK_MORE))
-            composeRule.onNodeWithTag(DOCK_WORD).assertTextEquals("held")
-            composeRule.onAllNodesWithTag(DOCK_INTERRUPT).assertCountEquals(0)
-        }
-    }
-
-    @Test
-    fun stepMoreAsksBeforeStepsStopThenPostsOnce() {
-        FakeOrreryServer().use { server ->
-            serveStream(server, streamOf(delta(seq = 1L, state = stateOf("working"))))
-            server.respond(STEPS_STOP_PATH, StepsStopResponse.getDefaultInstance())
-            setSession(server, step = StepMode(held = false, label = STEP_LABEL))
-
-            composeRule.awaitExactlyOne(hasTestTag(DOCK_MORE))
-            composeRule.onNodeWithTag(DOCK_MORE).performClick()
-            composeRule.onNodeWithText("Stop $STEP_LABEL?").assertIsDisplayed()
-            assertEquals(0, countPosts(server, STEPS_STOP_PATH))
-
-            composeRule.onNodeWithTag(DOCK_STOP_CONFIRM).performClick()
-            composeRule.awaitExactlyOne(hasText("stopped"))
-            assertEquals(1, countPosts(server, STEPS_STOP_PATH))
-            assertEquals(
-                StepsStopRequest.newBuilder().setId(SESSION_ID).build(),
-                StepsStopRequest.parseFrom(requestBody(server, STEPS_STOP_PATH)),
-            )
-            assertEquals(0, countPosts(server, STOP_PATH))
         }
     }
 

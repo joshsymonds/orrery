@@ -33,10 +33,6 @@ import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.gen.orrery.v1.Alert
 import io.github.joshsymonds.orrery.gen.orrery.v1.AlertAckState as AlertAckStateProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.Design
-import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.Epic
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
@@ -60,8 +56,8 @@ class NoticesScreenTest {
         const val HOST = "example-host"
         const val ALPHA = "/home/user/alpha"
         const val BETA = "/home/user/beta"
+        const val OLDER_PANE = "%9"
         const val PANE_ID = "%7"
-        const val EPIC_ID = "example-repo/example-epic"
         const val SESSION_ID = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
         const val ALERT_KEY = "disk-full"
         const val ACCOUNT_KEY = "work-account@1700000000"
@@ -70,14 +66,11 @@ class NoticesScreenTest {
         const val INBOX_LIST = "/orrery.v1.Inbox/List"
         const val PANES_LIST = "/orrery.v1.Panes/List"
         const val LIST_HEADLESS = "/orrery.v1.Sessions/ListHeadless"
-        const val EPICS_LIST = "/orrery.v1.Epics/List"
-        const val DESIGNS_LIST = "/orrery.v1.Designs/List"
-        const val DESIGN_ID = "example-repo/tide-alerts"
         const val UNREAD_WORDS = "unread"
         const val SIXTY_SECONDS = 60_000L
         const val ALERT_PREFERENCES = "orrery-alerts"
         const val NO_NOTICES = "No notices."
-        const val NOTHING_COLLECTS = "Questions, endings and failures from sessions and Changes you are not looking at collect here."
+        const val NOTHING_COLLECTS = "Questions, endings and failures from sessions you are not looking at collect here."
         const val FAILED = "The notices could not be read."
     }
 
@@ -90,7 +83,6 @@ class NoticesScreenTest {
     val composeRule = mainThreadComposeRule()
 
     private val opened = mutableListOf<NoticeRow>()
-    private val landed = mutableListOf<DesignLanding>()
     private var backed = 0
 
     /** An alert of the client inbox, keyed [key] as the server keys it, and read when it is seen at [NOW] when [read] says. */
@@ -101,7 +93,6 @@ class NoticesScreenTest {
         title: String,
         time: Long,
         read: Boolean,
-        block: String = "",
         body: String = "",
     ): Alert = Alert.newBuilder()
         .setId(id)
@@ -109,25 +100,22 @@ class NoticesScreenTest {
         .setState(state)
         .setTitle(title)
         .setBody(body)
-        .setBlock(block)
-        .setMessage(0L)
         .setTime(time)
         .setQuiet(false)
         .setSeen(if (read) NOW else 0L)
         .build()
 
-    /** The alerts the inbox lists: a waiting pane and an alert today, an epic yesterday, read when [allRead] says. */
+    /** The alerts the inbox lists: a waiting pane and an alert today, another pane yesterday, read when [allRead] says. */
     private fun listedHistory(allRead: Boolean = false): List<Alert> = listOf(
-        alert("pane-alpha", "pane:$HOST:$PANE_ID", "waiting", "$ALPHA · $PANE_ID", NOW - 600, read = allRead, block = "question"),
+        alert("pane-alpha", "pane:$HOST:$PANE_ID", "waiting", "$ALPHA · $PANE_ID", NOW - 600, read = allRead),
         alert("alert-disk", "alert:$ALERT_KEY", "firing", "Disk nearly full", NOW - 1200, read = true),
         alert(
-            "epic-example",
-            "epic:$EPIC_ID",
+            "pane-gamma",
+            "pane:$HOST:$OLDER_PANE",
             "waiting",
-            "example-repo · example-epic",
+            "gamma · $OLDER_PANE",
             NOW - 86_400 - 60,
             read = allRead,
-            block = "question",
         ),
     )
 
@@ -165,18 +153,6 @@ class NoticesScreenTest {
         )
         .build()
 
-    private fun epicsBody(): EpicsListResponse = EpicsListResponse.newBuilder()
-        .addEpics(
-            Epic.newBuilder()
-                .setId(EPIC_ID)
-                .setRepository("example-repo")
-                .setSlug("example-epic")
-                .setOutcome("released")
-                .setChanged(NOW - 86_400)
-                .setLive(false),
-        )
-        .build()
-
     /**
      * Serves the tree the rows lead from, and the alerts the inbox lists and takes: [listed] by Inbox.List, then each of
      * [taken] at its seq by Inbox.Take. Procedures not served answer not found, which the tree reads as none.
@@ -188,7 +164,6 @@ class NoticesScreenTest {
     ): FakeInbox {
         server.respond(PANES_LIST, panesBody())
         server.respond(LIST_HEADLESS, headlessBody())
-        server.respond(EPICS_LIST, epicsBody())
         val inbox = FakeInbox(server)
         inbox.listAlerts(*listed.toTypedArray())
         taken.forEachIndexed { index, alert -> inbox.pushAlert(index + 1L, alert) }
@@ -216,7 +191,6 @@ class NoticesScreenTest {
                     client = client,
                     onBack = { backed++ },
                     onOpen = { opened.add(it) },
-                    onOpenDesign = { landed.add(it) },
                     now = { NOW },
                     zone = ZoneOffset.UTC,
                 )
@@ -260,8 +234,8 @@ class NoticesScreenTest {
             assertTrue(topOf("TODAY") < topOf("alpha waiting on you"))
             assertTrue(topOf("alpha waiting on you") < topOf("Disk nearly full"))
             assertTrue(topOf("Disk nearly full") < topOf("YESTERDAY"))
-            assertTrue(topOf("YESTERDAY") < topOf("example-epic asks you a question"))
-            assertTrue(topOf("example-epic asks you a question") < topOf("MONDAY 16 NOVEMBER"))
+            assertTrue(topOf("YESTERDAY") < topOf("gamma waiting on you"))
+            assertTrue(topOf("gamma waiting on you") < topOf("MONDAY 16 NOVEMBER"))
             assertTrue(topOf("MONDAY 16 NOVEMBER") < topOf("beta done"))
         }
     }
@@ -290,11 +264,9 @@ class NoticesScreenTest {
             setScreen(server)
             awaitText("MONDAY 16 NOVEMBER")
 
-            // Round 8 (audit 1 N1): what a row says is one bold line after its directory, so an epic leads with its mark, which
-            // its inbox card draws, then says its slug and its block's words on that line.
-            composeRule.onNodeWithTag("epicmark:$EPIC_ID", useUnmergedTree = true).assertExists()
-            assertEquals(1, countNodes(hasText("example-epic asks you a question")))
-            // A pane leads with its state's glyph, then names its directory's last element and says its state's words.
+            // A pane leads with its state's glyph, then names its directory's last element and says its state's words. One the
+            // tree does not list is named by its title.
+            assertEquals(1, countNodes(hasText("gamma waiting on you")))
             assertEquals(1, countNodes(hasText("alpha waiting on you")))
             assertEquals(1, countNodes(hasText("13:50")))
             assertEquals(1, countNodes(hasText("13:40")))
@@ -322,7 +294,7 @@ class NoticesScreenTest {
             setScreen(server)
             awaitText("MONDAY 16 NOVEMBER")
 
-            // The pane and the epic are unread; the alert and the session are read.
+            // Both panes are unread; the alert and the session are read.
             assertEquals(2, countNodes(hasContentDescription(UNREAD_WORDS)))
         }
     }
@@ -340,42 +312,6 @@ class NoticesScreenTest {
 
             assertEquals(listOf("pane-alpha"), inbox.seenIds())
             assertEquals(listOf(PANE_ID), opened.map { it.pane })
-        }
-    }
-
-    // Round 8 (audit 1 N5): a design's notice is led and worded as the page's other notices, naming the directory of the
-    // conversation that works the design; a tap acks it seen and lands where the notice is about, here the question in that
-    // conversation.
-    @Test
-    fun aDesignsQuestionReadsItsTitleAndATapAcksItSeenAndLandsAtTheQuestion() {
-        FakeOrreryServer().use { server ->
-            val question = alert(
-                "design-question",
-                "design:$DESIGN_ID:question:Q1",
-                "waiting",
-                "tide-alerts · Q1",
-                NOW - 60,
-                read = false,
-            )
-            val inbox = serve(server, listed = listOf(question), taken = emptyList())
-            server.respond(
-                DESIGNS_LIST,
-                DesignsListResponse.newBuilder()
-                    .addDesigns(Design.newBuilder().setId(DESIGN_ID).setTitle("tide-alerts").setConversation(SESSION_ID))
-                    .build(),
-            )
-            setScreen(server)
-            awaitText("beta tide-alerts · Q1")
-
-            composeRule.onNodeWithText("beta tide-alerts · Q1").performClick()
-            composeRule.awaitUntil("the design's question is acked seen") { inbox.seenIds().contains("design-question") }
-            settle()
-
-            assertEquals(listOf("design-question"), inbox.seenIds())
-            assertEquals(0, opened.size)
-            val landing = landed.single() as DesignLanding.Conversation
-            assertEquals(SESSION_ID, landing.pane.id)
-            assertEquals(AskedQuestion(DESIGN_ID, "Q1"), landing.asked)
         }
     }
 
@@ -405,7 +341,6 @@ class NoticesScreenTest {
                 ACCOUNT_TITLE,
                 NOW - 600,
                 read = false,
-                block = "question",
             ),
         )
         FakeOrreryServer().use { server ->
@@ -437,11 +372,11 @@ class NoticesScreenTest {
 
             composeRule.onNodeWithText("Mark all read").performClick()
             composeRule.awaitUntil("the unread rows are acked seen") {
-                inbox.seenIds().toSet() == setOf("pane-alpha", "epic-example")
+                inbox.seenIds().toSet() == setOf("pane-alpha", "pane-gamma")
             }
             settle()
 
-            assertEquals(setOf("pane-alpha", "epic-example"), inbox.seenIds().toSet())
+            assertEquals(setOf("pane-alpha", "pane-gamma"), inbox.seenIds().toSet())
         }
     }
 
@@ -498,7 +433,7 @@ class NoticesScreenTest {
             settle()
 
             composeRule.onNodeWithText("Mark all read").performClick()
-            composeRule.awaitUntil("the epic's alert is acked seen") { inbox.seenIds().contains("epic-example") }
+            composeRule.awaitUntil("the older pane's alert is acked seen") { inbox.seenIds().contains("pane-gamma") }
             settle()
 
             assertEquals(1, requestsTo(server, INBOX_LIST).size)
@@ -558,8 +493,8 @@ class NoticesScreenTest {
         }
     }
 
-    // Round 8 (audit 1 N1): each row's rail is in its notice's tone: a pane waiting on him and an epic's question are
-    // attention, an alert is bad, and a session that is done is untoned.
+    // Round 8 (audit 1 N1): each row's rail is in its notice's tone: a pane waiting on you is attention, an alert
+    // is bad, and a session that is done is untoned.
     @Test
     fun eachRowsRailIsInItsNoticesTone() {
         FakeOrreryServer().use { server ->

@@ -234,7 +234,6 @@ class ThemeTest {
                 onBringBack = null,
                 onDecline = null,
                 onArchive = null,
-                onConfirm = null,
             )
         }
 

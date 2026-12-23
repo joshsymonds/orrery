@@ -25,7 +25,7 @@ class ConversationModelTest {
         tokens: Long = 0L,
         sender: String = "",
         round: Int = 0,
-    ) = ConversationItem(kind, time, text, tool, input, id, error, notice, trigger, tokens, sender = sender, round = round)
+    ) = ConversationItem(kind, time, text, tool, input, id, error, notice, trigger, tokens, sender = sender)
 
     private fun notice(sort: String, text: String = "", error: Boolean = false, time: Long = 0L) =
         item("notice", time = time, text = text, error = error, notice = sort)
@@ -283,26 +283,6 @@ class ConversationModelTest {
                 ConvoEntry.Prompt("synthetic prompt two", 200L),
                 ConvoEntry.Group(listOf(toolCall("c"), toolCall("d"), toolCall("e"))),
                 ConvoEntry.Reply("synthetic reply three", 210L),
-            ),
-            entries,
-        )
-    }
-
-    @Test
-    fun briefAndCheckRoundPromptsBecomeOwnEntriesAndAnOwnerPromptStaysAPrompt() {
-        val entries = fold(
-            listOf(
-                item("prompt", time = 100L, text = "synthetic owner prompt", sender = "owner"),
-                item("prompt", time = 200L, text = "synthetic brief", sender = "brief"),
-                item("prompt", time = 300L, text = "synthetic send-back", sender = "engine", round = 2),
-            ),
-        )
-
-        assertEquals(
-            listOf(
-                ConvoEntry.Prompt("synthetic owner prompt", 100L),
-                ConvoEntry.Brief("synthetic brief", 200L),
-                ConvoEntry.Check(2, "synthetic send-back", 300L),
             ),
             entries,
         )

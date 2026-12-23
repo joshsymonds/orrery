@@ -107,7 +107,7 @@ class SessionSendAtOnceTest {
     }
 
     @Test
-    fun retryShowsTheWholeAboutMessageAndOnlyItsOwnReceiptCanSettleIt() {
+    fun retryShowsTheWholeMessageAndOnlyItsOwnReceiptCanSettleIt() {
         FakeOrreryServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.answerSends {
@@ -117,13 +117,13 @@ class SessionSendAtOnceTest {
                     else -> receipt(it, ReceiptStateProto.RECEIPT_STATE_SENT)
                 }
             }
-            val restart = openWorkspace(server, RowAbout("row", "context"))
+            val restart = openWorkspace(server)
             setDraft(SYNTHETIC_DRAFT)
             composeRule.onNodeWithText("Send").performClick()
             composeRule.awaitExactlyOne(hasText(DockLines.sendUnknown))
             restart()
             val original = inbox.sent.single()
-            assertEquals(aboutMessage("row", "context", SYNTHETIC_DRAFT), original.say.text)
+            assertEquals(SYNTHETIC_DRAFT, original.say.text)
             assertEquals(original.say.text, editField().text.toString())
             composeRule.onNodeWithText("Send").performClick()
             composeRule.awaitExactlyOne(hasText(DockLines.sendRefused))
@@ -176,7 +176,6 @@ class SessionSendAtOnceTest {
     // Recreate every holder of the send, sharing only the phone's persistent stores.
     private fun openWorkspace(
         server: FakeOrreryServer,
-        about: RowAbout? = null,
         snapshot: AtomicReference<WorkspaceBook> = AtomicReference(),
     ): () -> Unit {
         val context = composeRule.activity
@@ -189,7 +188,7 @@ class SessionSendAtOnceTest {
                 val book = remember { snapshot.getAndSet(null) ?: WorkspaceBook(context, client.controllerKey) }
                 val tab = OpenTab(Destination(SESSION_ID), 0)
                 CompositionLocalProvider(LocalWorkspace provides book, LocalOpenTab provides tab) {
-                    MaterialTheme { SessionScreen(SESSION_ID, client, about = about.takeIf { generation.value == 0 }) }
+                    MaterialTheme { SessionScreen(SESSION_ID, client) }
                 }
             }
         }

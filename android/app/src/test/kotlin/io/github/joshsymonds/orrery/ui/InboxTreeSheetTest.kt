@@ -9,19 +9,15 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import com.connectrpc.Code
-import io.github.joshsymonds.orrery.api.EpicRow
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.Epic
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsArchiveRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsArchiveResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsGetResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsUnarchiveRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsUnarchiveResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.ArchiveRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.ArchiveResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.UnarchiveRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.UnarchiveResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
@@ -39,7 +35,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-// The long-press sheet of a conversation or an epic on the inbox: what it offers, and the calls each item makes with its
+// The long-press sheet of a conversation on the inbox: what it offers, and the calls each item makes with its
 // row's kind and id, from synthetic rows at a synthetic clock, checked against the requests the fake server recorded.
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w400dp-h1200dp")
@@ -54,18 +50,13 @@ class InboxTreeSheetTest {
         const val TMUX_SESSION = "00000000000000000000000000000001"
         const val OTHER_SESSION = "00000000000000000000000000000002"
         const val HEADLESS_SESSION = "00000000000000000000000000000005"
-        const val EPIC_ID = "example-repo/example-epic"
-        const val EPIC_REPOSITORY = "example-repo"
-        const val EPIC_SLUG = "example-epic"
         const val PANES_LIST = "/orrery.v1.Panes/List"
         const val LIST_HEADLESS = "/orrery.v1.Sessions/ListHeadless"
-        const val EPICS_LIST = "/orrery.v1.Epics/List"
-        const val EPICS_GET = "/orrery.v1.Epics/Get"
         const val HOST_STATUS = "/orrery.v1.Host/Status"
         const val MARK_SEEN = "/orrery.v1.Panes/MarkSeen"
         const val CONTROL_SEEN = "/orrery.v1.Control/Seen"
-        const val EPICS_ARCHIVE = "/orrery.v1.Epics/Archive"
-        const val EPICS_UNARCHIVE = "/orrery.v1.Epics/Unarchive"
+        const val CONTROL_ARCHIVE = "/orrery.v1.Control/Archive"
+        const val CONTROL_UNARCHIVE = "/orrery.v1.Control/Unarchive"
         const val MARK_SEEN_FAILED = "could not mark seen"
         const val ARCHIVE_FAILED = "could not change archive"
     }
@@ -76,8 +67,6 @@ class InboxTreeSheetTest {
     private fun convoTag(paneId: String): String = "convo:pane:$HOST:$paneId"
 
     private fun sessionTag(sessionId: String): String = "convo:session:$sessionId"
-
-    private fun epicTag(): String = "hung:epic:$EPIC_ID"
 
     private fun paneOf(
         headless: Boolean = false,
@@ -104,18 +93,6 @@ class InboxTreeSheetTest {
         newestReply = newestReply,
         headless = headless,
         orreryId = orreryId,
-        archived = archived,
-    )
-
-    private fun epicOf(archived: Boolean) = EpicRow(
-        id = EPIC_ID,
-        repository = EPIC_REPOSITORY,
-        slug = EPIC_SLUG,
-        outcome = "",
-        changed = NOW - 30,
-        live = true,
-        runningSteps = emptyList(),
-        endedSteps = 0,
         archived = archived,
     )
 
@@ -157,26 +134,14 @@ class InboxTreeSheetTest {
         .setNewestReply(changed)
         .build()
 
-    private fun liveEpic(steering: String): Epic = Epic.newBuilder()
-        .setId(EPIC_ID)
-        .setRepository(EPIC_REPOSITORY)
-        .setSlug(EPIC_SLUG)
-        .setOutcome("")
-        .setChanged(NOW - 30)
-        .setLive(true)
-        .setEndedSteps(0)
-        .setSteering(steering)
-        .build()
-
     /** The host and the empty lists, and a landed answer to each write a sheet item makes. */
     private fun serveDefaults(server: FakeOrreryServer) {
         server.respond(HOST_STATUS, HostStatusResponse.newBuilder().setHost(HOST).build())
-        server.respond(EPICS_LIST, EpicsListResponse.getDefaultInstance())
         server.respond(LIST_HEADLESS, ListHeadlessResponse.getDefaultInstance())
         server.respond(MARK_SEEN, MarkSeenResponse.getDefaultInstance())
         server.respond(CONTROL_SEEN, SeenResponse.getDefaultInstance())
-        server.respond(EPICS_ARCHIVE, EpicsArchiveResponse.getDefaultInstance())
-        server.respond(EPICS_UNARCHIVE, EpicsUnarchiveResponse.getDefaultInstance())
+        server.respond(CONTROL_ARCHIVE, ArchiveResponse.getDefaultInstance())
+        server.respond(CONTROL_UNARCHIVE, UnarchiveResponse.getDefaultInstance())
     }
 
     private fun servePanes(server: FakeOrreryServer, vararg panes: PaneProto) {
@@ -224,40 +189,30 @@ class InboxTreeSheetTest {
 
     @Test
     fun anUnseenPaneOffersMarkSeenThenArchive() {
-        val row = SheetRow.Conversation(paneOf(newestReply = NOW - 30, seen = NOW - 600))
+        val row = paneOf(newestReply = NOW - 30, seen = NOW - 600)
 
         assertEquals(listOf(SheetItem.MARK_SEEN, SheetItem.ARCHIVE), sheetItemsOf(row))
     }
 
     @Test
     fun aSeenPaneOffersArchiveAndNoMarkSeen() {
-        val row = SheetRow.Conversation(paneOf(newestReply = NOW - 600, seen = NOW - 30))
+        val row = paneOf(newestReply = NOW - 600, seen = NOW - 30)
 
         assertEquals(listOf(SheetItem.ARCHIVE), sheetItemsOf(row))
     }
 
     @Test
     fun aPaneWithNoOrreryIdOffersNoArchive() {
-        val row = SheetRow.Conversation(paneOf(orreryId = "", newestReply = NOW - 30, seen = NOW - 600))
+        val row = paneOf(orreryId = "", newestReply = NOW - 30, seen = NOW - 600)
 
         assertEquals(listOf(SheetItem.MARK_SEEN), sheetItemsOf(row))
     }
 
     @Test
     fun anArchivedPaneOffersUnarchiveAndNoArchive() {
-        val row = SheetRow.Conversation(paneOf(archived = true, newestReply = NOW - 600, seen = NOW - 30))
+        val row = paneOf(archived = true, newestReply = NOW - 600, seen = NOW - 30)
 
         assertEquals(listOf(SheetItem.UNARCHIVE), sheetItemsOf(row))
-    }
-
-    @Test
-    fun anEpicOffersArchiveOnly() {
-        assertEquals(listOf(SheetItem.ARCHIVE), sheetItemsOf(SheetRow.Epic(epicOf(archived = false))))
-    }
-
-    @Test
-    fun anArchivedEpicOffersUnarchiveOnly() {
-        assertEquals(listOf(SheetItem.UNARCHIVE), sheetItemsOf(SheetRow.Epic(epicOf(archived = true))))
     }
 
     @Test
@@ -333,7 +288,7 @@ class InboxTreeSheetTest {
             tapSheet("sheet:ARCHIVE")
 
             composeRule.awaitUntil { requestsTo(server, PANES_LIST) == 2 }
-            val sent = server.requests.filter { it.rawPath == EPICS_ARCHIVE }.map { EpicsArchiveRequest.parseFrom(it.body) }
+            val sent = server.requests.filter { it.rawPath == CONTROL_ARCHIVE }.map { ArchiveRequest.parseFrom(it.body) }
             assertEquals(listOf("session" to TMUX_SESSION), sent.map { it.kind to it.id })
             assertEquals(0, requestsTo(server, MARK_SEEN))
         }
@@ -356,29 +311,8 @@ class InboxTreeSheetTest {
             tapSheet("sheet:ARCHIVE")
 
             composeRule.awaitUntil { requestsTo(server, LIST_HEADLESS) == 2 }
-            val sent = server.requests.filter { it.rawPath == EPICS_ARCHIVE }.map { EpicsArchiveRequest.parseFrom(it.body) }
+            val sent = server.requests.filter { it.rawPath == CONTROL_ARCHIVE }.map { ArchiveRequest.parseFrom(it.body) }
             assertEquals(listOf("headless" to HEADLESS_SESSION), sent.map { it.kind to it.id })
-        }
-    }
-
-    @Test
-    fun archivingAConversationThatSteersAnEpicTargetsOnlyTheConversation() {
-        FakeOrreryServer().use { server ->
-            servePanes(server, pane(TMUX_PANE, ALPHA, NOW - 60, NOW - 10, NOW - 60, TMUX_SESSION))
-            server.respond(EPICS_LIST, EpicsListResponse.newBuilder().addEpics(liveEpic(TMUX_SESSION)).build())
-            server.respond(EPICS_GET, EpicsGetResponse.newBuilder().setEpic(liveEpic(TMUX_SESSION)).build())
-            setScreen(server)
-            awaitTag(convoTag(TMUX_PANE))
-            assertEquals(0, countNodes(epicTag()))
-            longPress(convoTag(TMUX_PANE))
-            awaitTag("sheet:ARCHIVE")
-            assertEquals(0, countNodes("sheet:MARK_SEEN"))
-
-            tapSheet("sheet:ARCHIVE")
-
-            composeRule.awaitUntil { requestsTo(server, PANES_LIST) == 2 }
-            val sent = server.requests.filter { it.rawPath == EPICS_ARCHIVE }.map { EpicsArchiveRequest.parseFrom(it.body) }
-            assertEquals(listOf("session" to TMUX_SESSION), sent.map { it.kind to it.id })
         }
     }
 
@@ -405,7 +339,7 @@ class InboxTreeSheetTest {
     fun aRefusedArchiveShowsTheRefusalUnderTheHeadAndReadsNothingAgain() {
         FakeOrreryServer().use { server ->
             servePanes(server, pane(TMUX_PANE, ALPHA, NOW - 60, NOW - 10, NOW - 60, TMUX_SESSION))
-            server.fail(EPICS_ARCHIVE, Code.FAILED_PRECONDITION, "still running")
+            server.fail(CONTROL_ARCHIVE, Code.FAILED_PRECONDITION, "still running")
             setScreen(server)
             awaitTag(convoTag(TMUX_PANE))
             longPress(convoTag(TMUX_PANE))
@@ -421,27 +355,26 @@ class InboxTreeSheetTest {
     }
 
     @Test
-    fun unarchiveInTheArchivedViewSendsEpicsUnarchiveForTheEpic() {
+    fun unarchiveInTheArchivedViewSendsUnarchiveForTheHeadlessSession() {
         FakeOrreryServer().use { server ->
             servePanes(server, pane(TMUX_PANE, ALPHA, NOW - 60, NOW - 10, NOW - 60, TMUX_SESSION))
-            val archived = liveEpic(TMUX_SESSION).toBuilder().setArchived(true).build()
-            server.respond(EPICS_LIST, EpicsListResponse.newBuilder().addEpics(archived).build())
-            server.respond(EPICS_GET, EpicsGetResponse.newBuilder().setEpic(archived).build())
+            val archived = headless(HEADLESS_SESSION, NOW - 60, NOW - 10).toBuilder().setArchived(true).build()
+            server.respond(LIST_HEADLESS, ListHeadlessResponse.newBuilder().addSessions(archived).build())
             setScreen(server)
             awaitTag(convoTag(TMUX_PANE))
             composeRule.onNodeWithTag("open-archived").performClick()
-            awaitTag(epicTag())
+            awaitTag(sessionTag(HEADLESS_SESSION))
 
-            longPress(epicTag())
+            longPress(sessionTag(HEADLESS_SESSION))
 
             awaitTag("sheet:UNARCHIVE")
             assertEquals(0, countNodes("sheet:ARCHIVE"))
             tapSheet("sheet:UNARCHIVE")
 
-            composeRule.awaitUntil { requestsTo(server, EPICS_LIST) == 2 }
-            val sent = server.requests.filter { it.rawPath == EPICS_UNARCHIVE }.map { EpicsUnarchiveRequest.parseFrom(it.body) }
-            assertEquals(listOf("epic" to EPIC_ID), sent.map { it.kind to it.id })
-            assertEquals(0, requestsTo(server, EPICS_ARCHIVE))
+            composeRule.awaitUntil { requestsTo(server, LIST_HEADLESS) == 2 }
+            val sent = server.requests.filter { it.rawPath == CONTROL_UNARCHIVE }.map { UnarchiveRequest.parseFrom(it.body) }
+            assertEquals(listOf("headless" to HEADLESS_SESSION), sent.map { it.kind to it.id })
+            assertEquals(0, requestsTo(server, CONTROL_ARCHIVE))
         }
     }
 }

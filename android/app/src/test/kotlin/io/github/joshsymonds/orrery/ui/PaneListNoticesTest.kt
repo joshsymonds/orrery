@@ -10,7 +10,6 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -26,7 +25,6 @@ import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.gen.orrery.v1.Alert
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
@@ -48,7 +46,6 @@ class PaneListNoticesTest {
         const val HOST_STATUS = "/orrery.v1.Host/Status"
         const val PANES_LIST = "/orrery.v1.Panes/List"
         const val LIST_HEADLESS = "/orrery.v1.Sessions/ListHeadless"
-        const val EPICS_LIST = "/orrery.v1.Epics/List"
         const val NOTICES_LIST = "/orrery.v1.Notices/List"
         const val INBOX_LIST = "/orrery.v1.Inbox/List"
         const val ALERT_PREFERENCES = "orrery-alerts"
@@ -75,8 +72,6 @@ class PaneListNoticesTest {
         .setState("firing")
         .setTitle("Disk nearly full")
         .setBody("")
-        .setBlock("")
-        .setMessage(0L)
         .setTime(NOW - index)
         .setQuiet(false)
         .setSeen(if (read) NOW else 0L)
@@ -91,7 +86,6 @@ class PaneListNoticesTest {
         server.respond(HOST_STATUS, HostStatusResponse.newBuilder().setHost(HOST).build())
         server.respond(PANES_LIST, PanesListResponse.getDefaultInstance())
         server.respond(LIST_HEADLESS, ListHeadlessResponse.getDefaultInstance())
-        server.respond(EPICS_LIST, EpicsListResponse.getDefaultInstance())
         val inbox = FakeInbox(server)
         inbox.listAlerts(*listed.toTypedArray())
         taken.forEachIndexed { index, alert -> inbox.pushAlert(index + 1L, alert) }
@@ -141,7 +135,7 @@ class PaneListNoticesTest {
 
     @Test
     @Config(qualifiers = "w412dp-h1200dp")
-    fun theBellSitsBetweenSearchAndPoolsAndCarriesTheUnreadCount() {
+    fun theBellSitsBetweenSearchAndHostsAndCarriesTheUnreadCount() {
         FakeOrreryServer().use { server ->
             setScreen(server, listed = listOf(alert(0, read = false), alert(1, read = true)), taken = listOf(alert(2, read = false)))
             awaitUnread("2")
@@ -151,8 +145,8 @@ class PaneListNoticesTest {
             composeRule.onNode(hasText("New") and hasAnyAncestor(hasTestTag("inbox-head"))).assertExists()
             val bell = boundsOfTag(BELL)
             assertTrue("the bell sits after Search", boundsOfTag("open-search").right <= bell.left)
-            assertTrue("the bell sits before Pools", bell.right <= boundsOfTag("open-pools").left)
-            assertEquals(boundsOfTag("open-pools").center.y, bell.center.y, 1f)
+            assertTrue("the bell sits before Hosts", bell.right <= boundsOfTag("open-hosts").left)
+            assertEquals(boundsOfTag("open-hosts").center.y, bell.center.y, 1f)
         }
     }
 

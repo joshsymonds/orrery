@@ -2,8 +2,6 @@ package io.github.joshsymonds.orrery.ui
 
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
@@ -15,10 +13,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextInput
-import io.github.joshsymonds.orrery.api.EpicQuestionChoiceRow
-import io.github.joshsymonds.orrery.api.EpicQuestionRow
-import io.github.joshsymonds.orrery.api.EpicRow
 import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.api.SessionRequest
 import io.github.joshsymonds.orrery.mainThreadComposeRule
@@ -29,8 +23,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-// The Ask in each of its states, drawn from the Ask models for a session's request, a tool permission, a pane's
-// question and an epic's question and park. Checked through the node tree and the test tags, against a synthetic
+// The Ask in each of its states, drawn from the Ask models for a session's request, a tool permission and a pane's
+// question. Checked through the node tree and the test tags, against a synthetic
 // clock: NOW is the instant every age is measured from.
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w400dp-h1200dp")
@@ -40,7 +34,6 @@ class AskStatesTest {
         const val DAY = 86_400L
         const val SESSION_ID = "00000000000000000000000000000005"
         const val PANE_ID = "%3"
-        const val EPIC_ID = "example-repo/example-epic"
         const val BASH_COMMAND = "ls -la"
         const val SESSION_QUESTION = "Pick a stack?"
     }
@@ -53,7 +46,6 @@ class AskStatesTest {
     private var bringBacks = 0
     private var declines = 0
     private var archives = 0
-    private val confirms = mutableListOf<Pair<String, String>>()
 
     private fun pane(
         question: String = "",
@@ -89,38 +81,11 @@ class AskStatesTest {
         {"label":"Beta","description":"the second one"}
     """.trimIndent()
 
-    private fun epicOf(): EpicRow = EpicRow(
-        id = EPIC_ID,
-        repository = "example-repo",
-        slug = "example-epic",
-        outcome = "",
-        changed = NOW - 30,
-        live = true,
-        runningSteps = emptyList(),
-        endedSteps = 0,
-        path = "/home/user/example-repo",
-    )
-
-    private fun epicQuestion(): EpicQuestionRow = EpicQuestionRow(
-        id = "question-1",
-        text = "Which way?",
-        turn = 1L,
-        asked = NOW - 120,
-        choices = listOf(
-            EpicQuestionChoiceRow("keep", "keep the current layout"),
-            EpicQuestionChoiceRow("split", "split the screen in two"),
-        ),
-        recommendedChoice = "split",
-        recommendedWhy = "it reads better on a phone",
-    )
-
     private fun setAsk(
         model: AskModel,
         phase: AskPhase = AskPhase.OPEN,
         picked: Int? = null,
         note: String = "",
-        onConfirm: (suspend (String, String) -> String)? = null,
-        offersOther: Boolean = false,
     ) {
         composeRule.setContent {
             Ask(
@@ -134,8 +99,6 @@ class AskStatesTest {
                 onBringBack = { bringBacks++ },
                 onDecline = { declines++ },
                 onArchive = { archives++ },
-                onConfirm = onConfirm,
-                offersOther = offersOther,
             )
         }
     }
@@ -332,91 +295,6 @@ class AskStatesTest {
     }
 
     @Test
-    fun epicQuestionMarksItsRecommendationAndAnswersOnlyOnConfirm() {
-        val model = epicAsk(epicOf(), epicQuestion())
-        setAsk(model, onConfirm = { choice, text ->
-            confirms += choice to text
-            ""
-        })
-
-        composeRule.onNodeWithTag("ask-who").assertTextEquals("example-repo · example-epic")
-        composeRule.onNodeWithTag("ask-recommended:2", useUnmergedTree = true).assertExists()
-        composeRule.onNodeWithTag("ask-option:2").assertTextContains("it reads better on a phone", substring = true)
-        composeRule.onNodeWithTag("ask-not-now").assertDoesNotExist()
-        composeRule.onNodeWithTag("ask-more").assertDoesNotExist()
-
-        composeRule.onNodeWithTag("ask-option:1").performClick()
-        composeRule.waitForIdle()
-        assertEquals(emptyList<Pair<String, String>>(), confirms)
-
-        composeRule.onNodeWithTag("ask-confirm").assertTextEquals("Answer with keep")
-        composeRule.onNodeWithTag("ask-record").assertTextContains("owner: keep the current layout", substring = true)
-        composeRule.onNodeWithTag("ask-confirm").performClick()
-        composeRule.waitForIdle()
-
-        assertEquals(listOf("keep" to "keep the current layout"), confirms)
-        assertEquals(emptyList<Int>(), answers)
-    }
-
-    @Test
-    fun epicSomethingElseSendsTheTypedText() {
-        setAsk(epicAsk(epicOf(), epicQuestion()), offersOther = true, onConfirm = { choice, text ->
-            confirms += choice to text
-            ""
-        })
-
-        composeRule.onNodeWithTag("ask-other").performClick()
-        composeRule.onNodeWithTag("ask-other-text").performTextInput("  go with both  ")
-        composeRule.onNodeWithTag("ask-confirm").performClick()
-        composeRule.waitForIdle()
-
-        assertEquals(listOf("other" to "go with both"), confirms)
-    }
-
-    @Test
-    fun epicConfirmStaysDisabledUntilSomethingElseHasText() {
-        setAsk(epicAsk(epicOf(), epicQuestion()), offersOther = true, onConfirm = { _, _ -> "" })
-
-        composeRule.onNodeWithTag("ask-other").performClick()
-        composeRule.onNodeWithTag("ask-confirm").assertIsNotEnabled()
-        composeRule.onNodeWithTag("ask-other-text").performTextInput("x")
-        composeRule.onNodeWithTag("ask-confirm").assertIsEnabled()
-    }
-
-    @Test
-    fun epicErrorStaysOnTheAskWithItsWords() {
-        setAsk(
-            epicAsk(epicOf(), epicQuestion()),
-            offersOther = true,
-            onConfirm = { _, _ -> "Not answered. Your answer is kept." },
-        )
-
-        composeRule.onNodeWithTag("ask-confirm").performClick()
-        composeRule.waitForIdle()
-
-        composeRule.onNodeWithTag("ask-note").assertTextContains("Not answered. Your answer is kept.", substring = true)
-        composeRule.onNodeWithTag("ask-confirm").assertExists()
-    }
-
-    @Test
-    fun parkDrawsItsReasonWithOnlyRetry() {
-        setAsk(parkAsk(epicOf(), "the tests failed"), onConfirm = { choice, text ->
-            confirms += choice to text
-            ""
-        })
-
-        composeRule.onNodeWithTag("ask-question").assertTextEquals("the tests failed")
-        composeRule.onNodeWithTag("ask-option:1").assertTextContains("Retry", substring = true)
-        composeRule.onNodeWithTag("ask-other").assertDoesNotExist()
-        composeRule.onNodeWithTag("ask-record").assertDoesNotExist()
-        composeRule.onNodeWithTag("ask-option:1").performClick()
-        composeRule.onNodeWithTag("ask-confirm").performClick()
-        composeRule.waitForIdle()
-
-        assertEquals(listOf("Retry" to "Run the parked work again"), confirms)
-    }
-
-    @Test
     fun answeredLineNamesTheOptionAndTheQuestion() {
         composeRule.setContent {
             AskAnsweredLine(n = 2, name = "Beta", question = "Which?")
@@ -427,18 +305,5 @@ class AskStatesTest {
             .assertExists()
         composeRule.onNode(hasText("Beta") and hasAnyAncestor(hasTestTag("ask-answered"))).assertExists()
         composeRule.onNode(hasText("· Which?") and hasAnyAncestor(hasTestTag("ask-answered"))).assertExists()
-    }
-
-    @Test
-    fun settledLineNamesTheEpic() {
-        composeRule.setContent {
-            AskSettledLine(who = "example-repo · example-epic")
-        }
-
-        composeRule.onNodeWithTag("ask-settled").assertExists()
-        composeRule.onNode(hasText("This question is settled.") and hasAnyAncestor(hasTestTag("ask-settled")))
-            .assertExists()
-        composeRule.onNode(hasText("· example-repo · example-epic") and hasAnyAncestor(hasTestTag("ask-settled")))
-            .assertExists()
     }
 }

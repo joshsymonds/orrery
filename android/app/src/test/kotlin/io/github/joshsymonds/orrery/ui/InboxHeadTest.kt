@@ -31,7 +31,6 @@ import io.github.joshsymonds.orrery.api.LocalLiveStreams
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.gen.orrery.v1.Alert
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
@@ -49,7 +48,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * The inbox head after round 6's phone head: the mark and the name, then Search, the Notices bell with its count, Hosts,
- * Pools, Settings and New, with whatever does not fit folded into More. Native graphics, so text is measured in the app's
+ * Settings and New, with whatever does not fit folded into More. Native graphics, so text is measured in the app's
  * font.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -62,8 +61,8 @@ class InboxHeadTest {
         const val UNREAD = "notices-unread"
         const val SETTINGS = "Settings"
 
-        /** Every action of the head by its name, in round 6's order, with Hosts before Pools. */
-        val ACTIONS = listOf("Search conversations", "Notices", "Hosts", "Pools", SETTINGS, "New")
+        /** Every action of the head by its name, in the order the head draws them. */
+        val ACTIONS = listOf("Search conversations", "Notices", "Hosts", SETTINGS, "New")
 
         /** How far, in pixels, a bound may stray from the bar for rounding. */
         const val SLACK = 0.5f
@@ -86,8 +85,6 @@ class InboxHeadTest {
         .setState("firing")
         .setTitle("Disk nearly full")
         .setBody("")
-        .setBlock("")
-        .setMessage(0L)
         .setTime(NOW - index)
         .setQuiet(false)
         .setSeen(0L)
@@ -101,7 +98,6 @@ class InboxHeadTest {
         server.respond("/orrery.v1.Host/Status", HostStatusResponse.newBuilder().setHost("example-host").build())
         server.respond("/orrery.v1.Panes/List", PanesListResponse.getDefaultInstance())
         server.respond("/orrery.v1.Sessions/ListHeadless", ListHeadlessResponse.getDefaultInstance())
-        server.respond("/orrery.v1.Epics/List", EpicsListResponse.getDefaultInstance())
         val inbox = FakeInbox(server)
         val alerts = (0 until unread).map { unreadAlert(it) }
         val listed = unread / 2
@@ -218,17 +214,28 @@ class InboxHeadTest {
     }
 
     @Test
-    fun atFourHundredTwelveHostsPoolsAndSettingsFoldIntoMoreAndTheRestSitWholeInTheBar() {
+    @Config(qualifiers = "w360dp-h800dp")
+    fun atThreeHundredSixtyHostsAndSettingsFoldIntoMoreAndTheRestSitWholeInTheBar() {
         FakeOrreryServer().use { server ->
             setScreen(server, unread = 20)
 
             val folded = assertTheHeadFits()
 
-            assertEquals("Hosts, Pools and Settings fold together at 412", listOf("Hosts", "Pools", SETTINGS), folded)
+            assertEquals("Hosts and Settings fold together at 360", listOf("Hosts", SETTINGS), folded)
             assertEquals(1, nodes(hasContentDescription("More") and inBar).size)
             val shown = ACTIONS - folded.toSet()
             val lefts = shown.map { checkNotNull(shownAction(it)).boundsInRoot.left }
             assertEquals("Search, Notices and New from left to right", lefts.sorted(), lefts)
+        }
+    }
+
+    @Test
+    fun atFourHundredTwelveEveryActionSitsWholeInTheBar() {
+        FakeOrreryServer().use { server ->
+            setScreen(server, unread = 20)
+
+            assertEquals("nothing folds at 412", emptyList<String>(), assertTheHeadFits())
+            assertEquals(0, nodes(hasContentDescription("More") and inBar).size)
         }
     }
 

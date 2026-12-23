@@ -22,13 +22,6 @@ import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.Contract
-import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.Epic
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicQuestion
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicStep
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsGetResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
@@ -41,8 +34,6 @@ import java.io.File
 import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -59,21 +50,13 @@ class InboxTreeScreenTest {
         const val HOST = "example-host"
         const val PANES_LIST = "/orrery.v1.Panes/List"
         const val LIST_HEADLESS = "/orrery.v1.Sessions/ListHeadless"
-        const val EPICS_LIST = "/orrery.v1.Epics/List"
-        const val EPICS_GET = "/orrery.v1.Epics/Get"
-        const val CONTRACTS_LIST = "/orrery.v1.Contracts/List"
         const val HOST_STATUS = "/orrery.v1.Host/Status"
         const val SESSIONS_LIST = "/orrery.v1.Sessions/List"
-        const val EPIC_ID = "example-repo/example-epic"
-        const val EPIC_REPOSITORY = "example-repo"
-        const val EPIC_SLUG = "example-epic"
-        const val CONTRACT_ID = "example-repo/example-contract"
         const val ALPHA_SESSION = "00000000000000000000000000000001"
         const val BETA_SESSION = "00000000000000000000000000000002"
         const val IDLE_SESSION = "00000000000000000000000000000003"
         const val ENDED_SESSION = "00000000000000000000000000000004"
         const val ALPHA_KEY = "$HOST|$ALPHA"
-        const val STEP_ID = "example-step"
         const val EMPTY_HINT = "Start a session in a directory and it shows here, grouped by that directory."
         const val SEARCH_LABEL = "Search conversations"
         const val SEARCH_LOOKS_AT = "Search looks at titles, directories, hosts, and states."
@@ -83,8 +66,6 @@ class InboxTreeScreenTest {
     val composeRule = mainThreadComposeRule()
 
     private var openedPane: Pane? = null
-    private var openedEpic: String? = null
-    private var openedSheet: Pair<Pane, SheetSubject>? = null
     private var backOwner: OnBackPressedDispatcherOwner? = null
 
     private fun projectTag(dir: String): String = "project:$HOST|$dir"
@@ -92,8 +73,6 @@ class InboxTreeScreenTest {
     private fun convoTag(paneId: String): String = "convo:pane:$HOST:$paneId"
 
     private fun sessionTag(sessionId: String): String = "convo:session:$sessionId"
-
-    private fun hungTag(key: String): String = "hung:$key"
 
     private fun pane(
         id: String,
@@ -147,56 +126,9 @@ class InboxTreeScreenTest {
             .setEnded(ended)
             .build()
 
-    private fun liveEpic(steering: String, vararg steps: EpicStep): Epic = Epic.newBuilder()
-        .setId(EPIC_ID)
-        .setRepository(EPIC_REPOSITORY)
-        .setSlug(EPIC_SLUG)
-        .setOutcome("")
-        .setChanged(NOW - 30)
-        .setLive(true)
-        .setEndedSteps(0)
-        .setSteering(steering)
-        .addAllRunningSteps(steps.toList())
-        .build()
-
-    private fun runningStep(id: String): EpicStep = EpicStep.newBuilder()
-        .setId(id)
-        .setTask("synthetic-task")
-        .setAgent("synthetic-agent")
-        .setEnd("")
-        .setStatus("working")
-        .setHeld(false)
-        .setStarted(NOW - 60)
-        .setEnded(0L)
-        .setDoing("Synthetic work.")
-        .setReason("")
-        .build()
-
-    private fun openQuestion(): EpicQuestion = EpicQuestion.newBuilder()
-        .setId("Q1")
-        .setText("Synthetic question text?")
-        .setTurn(1L)
-        .setAsked(NOW - 120L)
-        .build()
-
-    private fun contract(id: String, state: String, conversation: String, repository: String): Contract =
-        Contract.newBuilder()
-            .setId(id)
-            .setRepository(repository)
-            .setTitle("Synthetic contract title")
-            .setCare("serious")
-            .setState(state)
-            .setVersion(1L)
-            .setOpenDecisions(0L)
-            .setConversation(conversation)
-            .setCreated(NOW - 600)
-            .setChanged(NOW - 600)
-            .build()
-
-    /** The host the panes come from is the serving host, and no epics are listed, unless a test says otherwise. */
+    /** The host the panes come from is the serving host, unless a test says otherwise. */
     private fun serveDefaults(server: FakeOrreryServer) {
         server.respond(HOST_STATUS, HostStatusResponse.newBuilder().setHost(HOST).build())
-        server.respond(EPICS_LIST, EpicsListResponse.getDefaultInstance())
     }
 
     /** Whether the screen is in the composition: a test takes it out and puts it back to leave the screen and return. */
@@ -217,8 +149,6 @@ class InboxTreeScreenTest {
                     onOpenPane = { openedPane = it },
                     onStartedSession = {},
                     onOpenSettings = {},
-                    onOpenEpic = { openedEpic = it },
-                    onOpenSheet = { pane, subject -> openedSheet = pane to subject },
                     now = { NOW },
                     state = state,
                 )
@@ -237,16 +167,13 @@ class InboxTreeScreenTest {
         awaitNode(hasText(text))
     }
 
-    private fun nodeTop(matcher: SemanticsMatcher): Float =
-        composeRule.onNode(matcher, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top
-
     private fun requestsTo(server: FakeOrreryServer, path: String): Int = server.requests.count { it.rawPath == path }
 
     /**
-     * Two projects. In alpha, %1 waits on a question and is unseen. In beta, %2 is read and steers an epic with an open
-     * question, so it waits through that epic; %3 is read and does not wait.
+     * Two projects. In alpha, %1 waits on a question and is unseen. In beta, %2 and %3 are read and
+     * do not wait.
      */
-    private fun servePanesAndEpic(server: FakeOrreryServer) {
+    private fun servePanes(server: FakeOrreryServer) {
         serveDefaults(server)
         server.respond(
             PANES_LIST,
@@ -255,11 +182,6 @@ class InboxTreeScreenTest {
                 pane("%2", BETA, "working", NOW - 90, NOW - 90, NOW - 90, BETA_SESSION),
                 pane("%3", BETA, "idle", NOW - 7_200, NOW - 7_200, NOW - 7_200, IDLE_SESSION),
             ),
-        )
-        server.respond(EPICS_LIST, EpicsListResponse.newBuilder().addEpics(liveEpic(BETA_SESSION)).build())
-        server.respond(
-            EPICS_GET,
-            EpicsGetResponse.newBuilder().setEpic(liveEpic(BETA_SESSION)).addQuestions(openQuestion()).build(),
         )
     }
 
@@ -287,33 +209,24 @@ class InboxTreeScreenTest {
     }
 
     @Test
-    fun aConversationDrawsWithoutItsEpicContractOrStep() {
+    fun aTapOnAConversationOpensItsPane() {
         FakeOrreryServer().use { server ->
             serveDefaults(server)
             server.respond(PANES_LIST, panesOf(pane("%1", ALPHA, "working", NOW - 30, NOW - 10, NOW - 30, ALPHA_SESSION)))
-            server.respond(EPICS_LIST, EpicsListResponse.newBuilder().addEpics(liveEpic(ALPHA_SESSION, runningStep(STEP_ID))).build())
-            server.respond(
-                CONTRACTS_LIST,
-                ContractsListResponse.newBuilder().addContracts(contract(CONTRACT_ID, "proposed", ALPHA_SESSION, ALPHA)).build(),
-            )
             setScreen(server)
             awaitNode(hasTestTag(convoTag("%1")))
-            assertEquals(0, countNodes(hasTestTag(hungTag("epic:$EPIC_ID"))))
-            assertEquals(0, countNodes(hasTestTag(hungTag("contract:$CONTRACT_ID"))))
-            assertEquals(0, countNodes(hasTestTag("step:$STEP_ID")))
             composeRule.onNodeWithTag(convoTag("%1")).performClick()
             assertEquals("%1", openedPane?.id)
-            assertNull(openedSheet)
         }
     }
 
     @Test
     fun chipsCountWhatWaitsAndWhatIsNew() {
         FakeOrreryServer().use { server ->
-            servePanesAndEpic(server)
+            servePanes(server)
             setScreen(server)
 
-            // Only %1 waits. The epic question on %2 is outside the inbox. Only %1 is unseen.
+            // Only %1 waits, and only %1 is unseen.
             awaitText("1 waits on you")
             awaitText("1 new")
         }
@@ -322,7 +235,7 @@ class InboxTreeScreenTest {
     @Test
     fun waitingChipNarrowsTheTreeAndPressingItAgainReturnsIt() {
         FakeOrreryServer().use { server ->
-            servePanesAndEpic(server)
+            servePanes(server)
             setScreen(server)
             awaitNode(hasTestTag(convoTag("%3")))
 
@@ -331,7 +244,6 @@ class InboxTreeScreenTest {
             assertEquals("the idle conversation leaves the tree", 0, countNodes(hasTestTag(convoTag("%3"))))
             assertEquals(1, countNodes(hasTestTag(convoTag("%1"))))
             assertEquals(0, countNodes(hasTestTag(convoTag("%2"))))
-            assertEquals("the epic stays out", 0, countNodes(hasTestTag(hungTag("epic:$EPIC_ID"))))
 
             composeRule.onNodeWithText("1 waits on you").performClick()
 
@@ -340,9 +252,9 @@ class InboxTreeScreenTest {
     }
 
     @Test
-    fun newChipNarrowsToUnseenRowsWithNothingHungUnderThem() {
+    fun newChipNarrowsToUnseenRows() {
         FakeOrreryServer().use { server ->
-            servePanesAndEpic(server)
+            servePanes(server)
             setScreen(server)
             awaitNode(hasTestTag(convoTag("%2")))
 
@@ -350,7 +262,6 @@ class InboxTreeScreenTest {
 
             assertEquals(1, countNodes(hasTestTag(convoTag("%1"))))
             assertEquals("a read row leaves the tree", 0, countNodes(hasTestTag(convoTag("%2"))))
-            assertEquals("unseen rows hang nothing", 0, countNodes(hasTestTag(hungTag("epic:$EPIC_ID"))))
 
             composeRule.onNodeWithText("1 new").performClick()
 
@@ -502,26 +413,22 @@ class InboxTreeScreenTest {
     }
 
     @Test
-    fun openingAndReturningToTheInboxRequiresNoWorkReads() {
+    fun returningToTheInboxReadsThePanesAgain() {
         FakeOrreryServer().use { server ->
-            servePanesAndEpic(server)
-            server.fail(EPICS_LIST, Code.INTERNAL_ERROR, "boom")
+            servePanes(server)
             setScreen(server)
             awaitNode(hasTestTag(convoTag("%1")))
             composeRule.runOnIdle { screenShown = false }
             composeRule.runOnIdle { screenShown = true }
             composeRule.awaitUntil { requestsTo(server, PANES_LIST) == 2 }
             awaitNode(hasTestTag(convoTag("%1")))
-            for (path in listOf(EPICS_LIST, EPICS_GET, CONTRACTS_LIST, "/orrery.v1.Designs/List")) {
-                assertEquals(path, 0, requestsTo(server, path))
-            }
         }
     }
 
     @Test
     fun aFailedHeadlessRefreshKeepsTheLastCompleteList() {
         FakeOrreryServer().use { server ->
-            servePanesAndEpic(server)
+            servePanes(server)
             setScreen(server)
             awaitNode(hasTestTag(convoTag("%1")))
             composeRule.runOnIdle { screenShown = false }
@@ -530,19 +437,6 @@ class InboxTreeScreenTest {
             composeRule.runOnIdle { screenShown = true }
             composeRule.awaitUntil { requestsTo(server, LIST_HEADLESS) >= 2 && Quiescence.inFlight() == null }
             composeRule.onNodeWithTag(convoTag("%1")).assertExists()
-        }
-    }
-
-    @Test
-    fun aFailedContractsReadWithNothingHeldDrawsTheTreeWithNoErrorLine() {
-        FakeOrreryServer().use { server ->
-            serveDefaults(server)
-            server.respond(PANES_LIST, panesOf(pane("%1", ALPHA, "working", NOW - 30, NOW - 10, NOW - 30, ALPHA_SESSION)))
-            server.fail(CONTRACTS_LIST, Code.INTERNAL_ERROR, "boom")
-            setScreen(server)
-
-            awaitNode(hasTestTag(convoTag("%1")))
-            assertEquals(0, countNodes(hasText("The server did not answer.")))
         }
     }
 
@@ -600,7 +494,7 @@ class InboxTreeScreenTest {
     }
 
     @Test
-    fun headIsTheOrreryMarkSearchTheBellPoolsSettingsAndNewWithNoFilter() {
+    fun headIsTheOrreryMarkSearchTheBellSettingsAndNewWithNoFilter() {
         FakeOrreryServer().use { server ->
             serveDefaults(server)
             server.respond(PANES_LIST, panesOf(pane("%1", ALPHA, "working", NOW - 30, NOW - 10, NOW - 30)))
@@ -612,9 +506,8 @@ class InboxTreeScreenTest {
             assertEquals(1, countNodes(hasContentDescription(SEARCH_LABEL) and hasTestTag("open-search")))
             assertEquals(1, countNodes(hasContentDescription("Notices") and hasTestTag("open-notices")))
             assertEquals(1, countNodes(hasText("New") and hasAnyAncestor(hasTestTag("picker-new"))))
-            // Pools and Settings are in the bar, or in More when the bar folded them.
+            // Settings is in the bar, or in More when the bar folded it.
             if (countNodes(hasTestTag("inbox-more")) == 1) composeRule.onNodeWithTag("inbox-more").performClick()
-            assertEquals(1, countNodes(hasTestTag("open-pools")))
             assertEquals(1, countNodes(hasTestTag("open-settings")))
             for (tag in listOf("filter-all", "filter-new", "filter-waiting")) {
                 assertEquals("$tag is gone", 0, countNodes(hasTestTag(tag)))
@@ -634,7 +527,7 @@ class InboxTreeScreenTest {
     @Test
     fun theSearchControlOpensTheFieldUnderTheHead() {
         FakeOrreryServer().use { server ->
-            servePanesAndEpic(server)
+            servePanes(server)
             setScreen(server)
             awaitNode(hasTestTag(convoTag("%3")))
             assertEquals(0, countNodes(hasTestTag("search-field")))
@@ -649,7 +542,7 @@ class InboxTreeScreenTest {
     @Test
     fun typingAProjectsWordsKeepsItsRowsAndDropsTheRest() {
         FakeOrreryServer().use { server ->
-            servePanesAndEpic(server)
+            servePanes(server)
             setScreen(server)
             awaitNode(hasTestTag(convoTag("%3")))
 
@@ -665,55 +558,9 @@ class InboxTreeScreenTest {
     }
 
     @Test
-    fun typingAnEpicsWordsDoesNotMatchItsConversation() {
-        FakeOrreryServer().use { server ->
-            servePanesAndEpic(server)
-            setScreen(server)
-            awaitNode(hasTestTag(convoTag("%3")))
-
-            openSearch()
-            typeSearch(EPIC_SLUG)
-
-            assertEquals(0, countNodes(hasTestTag(convoTag("%2"))))
-            assertEquals(0, countNodes(hasTestTag(hungTag("epic:$EPIC_ID"))))
-            assertEquals(0, countNodes(hasTestTag(convoTag("%1"))))
-            assertEquals(0, countNodes(hasTestTag(convoTag("%3"))))
-        }
-    }
-
-    @Test
-    fun typingAContractsWordsDoesNotMatchItsConversation() {
-        FakeOrreryServer().use { server ->
-            serveDefaults(server)
-            server.respond(
-                PANES_LIST,
-                panesOf(
-                    pane("%1", ALPHA, "working", NOW - 30, NOW - 10, NOW - 30, ALPHA_SESSION),
-                    pane("%2", BETA, "idle", NOW - 7_200, NOW - 7_200, NOW - 7_200, BETA_SESSION),
-                ),
-            )
-            server.respond(
-                CONTRACTS_LIST,
-                ContractsListResponse.newBuilder()
-                    .addContracts(contract(CONTRACT_ID, "proposed", ALPHA_SESSION, ALPHA))
-                    .build(),
-            )
-            setScreen(server)
-            awaitNode(hasTestTag(convoTag("%2")))
-
-            openSearch()
-            typeSearch("contract")
-
-            assertEquals(0, countNodes(hasTestTag(convoTag("%1"))))
-            assertEquals(0, countNodes(hasTestTag(hungTag("contract:$CONTRACT_ID"))))
-            assertEquals(0, countNodes(hasTestTag(convoTag("%2"))))
-        }
-    }
-
-    @Test
     fun noMatchDrawsTheWordsAndWhatSearchLooksAt() {
         FakeOrreryServer().use { server ->
-            servePanesAndEpic(server)
+            servePanes(server)
             setScreen(server)
             awaitNode(hasTestTag(convoTag("%3")))
 
@@ -730,7 +577,7 @@ class InboxTreeScreenTest {
     @Test
     fun theClearControlClearsTheWordsAndClosesTheField() {
         FakeOrreryServer().use { server ->
-            servePanesAndEpic(server)
+            servePanes(server)
             setScreen(server)
             awaitNode(hasTestTag(convoTag("%3")))
 
@@ -749,7 +596,7 @@ class InboxTreeScreenTest {
     @Test
     fun theSystemBackClearsTheWordsAndClosesTheField() {
         FakeOrreryServer().use { server ->
-            servePanesAndEpic(server)
+            servePanes(server)
             setScreen(server)
             awaitNode(hasTestTag(convoTag("%3")))
 
@@ -767,7 +614,7 @@ class InboxTreeScreenTest {
     @Test
     fun theSearchWordsSurviveLeavingTheScreenAndComingBack() {
         FakeOrreryServer().use { server ->
-            servePanesAndEpic(server)
+            servePanes(server)
             val state = PaneListState()
             setScreen(server, state)
             awaitNode(hasTestTag(convoTag("%3")))
@@ -784,22 +631,7 @@ class InboxTreeScreenTest {
         }
     }
 
-    @Test
-    fun aContractWithoutAConversationCreatesNoRow() {
-        FakeOrreryServer().use { server ->
-            serveDefaults(server)
-            server.respond(PANES_LIST, panesOf())
-            server.respond(
-                CONTRACTS_LIST,
-                ContractsListResponse.newBuilder().addContracts(contract(CONTRACT_ID, "accepted", "", ALPHA)).build(),
-            )
-            setScreen(server)
-            awaitText("Nothing is running.")
-            assertEquals(0, countNodes(hasTestTag(projectTag(ALPHA))))
-        }
-    }
-
-    /** Two conversations: %1 is archived, with a live epic it steers; %2 is not archived. */
+    /** Two conversations: %1 is archived and %2 is not. */
     private fun serveArchivedAndListed(server: FakeOrreryServer) {
         serveDefaults(server)
         server.respond(
@@ -813,12 +645,10 @@ class InboxTreeScreenTest {
             SESSIONS_LIST,
             ListResponse.newBuilder().addSessions(SessionProto.newBuilder().setId(ALPHA_SESSION).setArchived(true)).build(),
         )
-        server.respond(EPICS_LIST, EpicsListResponse.newBuilder().addEpics(liveEpic(ALPHA_SESSION)).build())
-        server.respond(EPICS_GET, EpicsGetResponse.newBuilder().setEpic(liveEpic(ALPHA_SESSION)).build())
     }
 
     @Test
-    fun theArchivedViewShowsTheArchivedConversationWithWhatItSteeredAndBackReturnsToTheInbox() {
+    fun theArchivedViewShowsTheArchivedConversationAndBackReturnsToTheInbox() {
         FakeOrreryServer().use { server ->
             serveArchivedAndListed(server)
             setScreen(server)
@@ -828,7 +658,6 @@ class InboxTreeScreenTest {
             composeRule.onNodeWithTag("open-archived").performClick()
 
             awaitNode(hasTestTag(convoTag("%1")))
-            assertEquals(1, countNodes(hasTestTag(hungTag("epic:$EPIC_ID"))))
             assertEquals(0, countNodes(hasTestTag(convoTag("%2"))))
 
             composeRule.onNodeWithTag("back-to-inbox").performClick()

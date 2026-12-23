@@ -1,8 +1,5 @@
 package io.github.joshsymonds.orrery.api
 
-import io.github.joshsymonds.orrery.gen.orrery.v1.Epic
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicStep
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsGetResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession as HeadlessSessionProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostEntry as HostEntryProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
@@ -50,24 +47,6 @@ class OrreryClientHostsTest {
             val session = OrreryClient(server.baseUrl).headless().single()
 
             assertEquals("example-remote", session.host)
-        }
-    }
-
-    @Test
-    fun epicAndItsStepsCarryTheHostTheyLiveOnAsServed() {
-        FakeOrreryServer().use { server ->
-            server.respond(
-                EPICS_GET,
-                EpicsGetResponse.newBuilder()
-                    .setEpic(Epic.newBuilder().setId(EPIC_ID).setHost("example-remote"))
-                    .addSteps(EpicStep.newBuilder().setId("example-step-1").setHost("example-controller"))
-                    .build(),
-            )
-
-            val detail = OrreryClient(server.baseUrl).epic(EPIC_ID)
-
-            assertEquals("example-remote", detail?.epic?.host)
-            assertEquals("example-controller", detail?.steps?.single()?.host)
         }
     }
 
@@ -159,10 +138,8 @@ class OrreryClientHostsTest {
 
     private companion object {
         const val SESSION_ID = "0123456789abcdef0123456789abcdef"
-        const val EPIC_ID = "example-repo/example-epic"
         const val PANES_LIST = "/orrery.v1.Panes/List"
         const val LIST_HEADLESS = "/orrery.v1.Sessions/ListHeadless"
-        const val EPICS_GET = "/orrery.v1.Epics/Get"
         const val HOST_STATUS = "/orrery.v1.Host/Status"
         const val PROPOSE = "/orrery.v1.Picker/Propose"
         const val START = "/orrery.v1.Control/Start"

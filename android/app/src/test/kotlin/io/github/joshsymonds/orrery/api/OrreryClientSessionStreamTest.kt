@@ -8,7 +8,6 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.EngineText
 import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession as HeadlessSessionProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.InterruptResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.OpenRequest as OpenRequestProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.PendingEvent
 import io.github.joshsymonds.orrery.gen.orrery.v1.PullQueuedRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.PullQueuedResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.QueuedMessage
@@ -101,7 +100,6 @@ class OrreryClientSessionStreamTest {
         .setState(
             ConversationStateProto.newBuilder()
                 .setOrigin("Example opening prompt.")
-                .setGoal("Example goal.")
                 .addWaiting(WaitingMessage.newBuilder().setText("Example queued.").setTime(1700000300L).setCanceled(false))
                 .addWaiting(WaitingMessage.newBuilder().setText("Example cancelled.").setTime(1700000310L).setCanceled(true))
                 .setContext(ConversationContextProto.newBuilder().setTokens(1200L).setWindow(200000L))
@@ -109,9 +107,7 @@ class OrreryClientSessionStreamTest {
                 .setRequest(exampleRequest)
                 .setInterrupting(true)
                 .setInterruptingSince(1700000400L)
-                .setTurnSince(1700000390L)
-                .addPending(PendingEvent.newBuilder().setId("event-1").setKind("step_end").setWaits("speak"))
-                .addPending(PendingEvent.newBuilder().setId("event-2").setKind("question").setWaits("request")),
+                .setTurnSince(1700000390L),
         )
         .addQueued(
             QueuedMessage.newBuilder()
@@ -174,7 +170,6 @@ class OrreryClientSessionStreamTest {
         ),
         state = ConversationState(
             origin = "Example opening prompt.",
-            goal = "Example goal.",
             waiting = listOf(
                 WaitingItem(text = "Example queued.", time = 1700000300L, canceled = false),
                 WaitingItem(text = "Example cancelled.", time = 1700000310L, canceled = true),
@@ -185,10 +180,6 @@ class OrreryClientSessionStreamTest {
             interrupting = true,
             interruptingSince = 1700000400L,
             turnSince = 1700000390L,
-            pending = listOf(
-                PendingItem(id = "event-1", kind = "step_end", waits = "speak"),
-                PendingItem(id = "event-2", kind = "question", waits = "request"),
-            ),
         ),
         queued = listOf(
             QueuedItem(promptId = "prompt-1", text = "Example queued prompt.", state = "queued", waits = "turn"),
@@ -285,7 +276,6 @@ class OrreryClientSessionStreamTest {
                 id = "",
                 error = false,
                 sender = "brief",
-                round = 0,
             ),
             ConversationItem(
                 kind = "prompt",
@@ -296,7 +286,6 @@ class OrreryClientSessionStreamTest {
                 id = "",
                 error = false,
                 sender = "engine",
-                round = 2,
             ),
             ConversationItem(
                 kind = "prompt",
@@ -324,7 +313,6 @@ class OrreryClientSessionStreamTest {
         items = emptyList(),
         state = ConversationState(
             origin = "Example opening prompt.",
-            goal = "",
             waiting = emptyList(),
             context = null,
             pane = null,
@@ -542,7 +530,6 @@ class OrreryClientSessionStreamTest {
                             id = "",
                             error = false,
                             sender = "brief",
-                            round = 0,
                         ),
                         ConversationItem(kind = "reply", time = 1700000600L, text = "Example reply.", tool = "", input = "", id = "", error = false),
                     ),

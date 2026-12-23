@@ -15,7 +15,6 @@ import io.github.joshsymonds.orrery.push.PushNotifier.Companion.CHANNEL_ID
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_ALERT_ID
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_ANSWER
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_DIR
-import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_EPIC
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_HOST
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_KEY
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_NOTIFICATION_ID
@@ -248,19 +247,6 @@ class PushNotifierTest {
     }
 
     @Test
-    fun epicNoticeOffersOnlyOpen() {
-        notifier.show(idleEvent.copy(pane = "", project = "Work board", epic = "work/rota-export", block = "question"))
-
-        val actions = posted(notificationId(host, "work/rota-export")).actions.orEmpty()
-        assertEquals(listOf("Open"), titlesOf(actions))
-        val intent = intentOf(actions[0].actionIntent)
-        assertEquals(MainActivity::class.java.name, intent.component?.className)
-        assertEquals("work/rota-export", intent.getStringExtra(EXTRA_EPIC))
-        assertEquals(notificationId(host, "work/rota-export"), intent.getIntExtra(EXTRA_NOTIFICATION_ID, -1))
-        assertEquals("Work board", intent.getStringExtra(EXTRA_DIR))
-    }
-
-    @Test
     fun alertNoticesOfferNoActions() {
         notifier.show(idleEvent.copy(pane = "", project = "tide-alerts", state = "done", alert = "severe"))
 
@@ -339,16 +325,6 @@ class PushNotifierTest {
     }
 
     @Test
-    fun epicQuestionTextAndExpandedTextAreItsBody() {
-        notifier.show(idleEvent.copy(pane = "", project = "Work board", epic = "work/rota-export", block = "question", summary = "Which rota?"))
-
-        val notification = posted(notificationId(host, "work/rota-export"))
-        assertEquals("rota-export asks you a question", titleOf(notification))
-        assertEquals("Which rota?", textOf(notification))
-        assertEquals("Which rota?", notification.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString())
-    }
-
-    @Test
     fun noActionIsTitledByABareDigit() {
         val events = listOf(
             questionEvent.copy(question = askStored, options = listOf("Yes, once", "Always")),
@@ -357,7 +333,6 @@ class PushNotifierTest {
             questionEvent.copy(question = askStored, options = listOf("One", "Two", "Three", "Four")),
             idleEvent.copy(pane = "", session = "sess-1", question = "Which fix?", options = listOf("Allow", "Deny")),
             idleEvent.copy(pane = "", session = "sess-2", question = "Which fix?"),
-            idleEvent.copy(pane = "", project = "Work board", epic = "work/rota-export", block = "question"),
         )
 
         val titles = events.flatMap { event ->
@@ -550,34 +525,6 @@ class PushNotifierTest {
         val notification = posted(notificationId(host, pane))
         assertEquals("orrery-demo · running", titleOf(notification))
         assertEquals(SILENT_CHANNEL_ID, notification.channelId)
-    }
-
-    @Test
-    fun epicNoticesAreWordedBySlugAndBlockOnTheirChannel() {
-        val cases = listOf(
-            EpicCase("rota-export", "question", "rota-export asks you a question", CHANNEL_ID),
-            EpicCase("offline-tables", "release_step", "offline-tables: release step 2 failed", CHANNEL_ID),
-            EpicCase("tide-alerts", "", "tide-alerts needs you", CHANNEL_ID),
-            EpicCase("lighthouse", "contract", "lighthouse: a contract is ready to read", SILENT_CHANNEL_ID),
-            EpicCase("holder-scopes", "report", "holder-scopes: its report is ready", SILENT_CHANNEL_ID),
-        )
-        cases.forEach { case ->
-            notifier.show(
-                idleEvent.copy(
-                    pane = "",
-                    project = "Work board",
-                    epic = "work/${case.slug}",
-                    block = case.block,
-                    blockRef = "2",
-                    summary = "Summary for ${case.slug}",
-                ),
-            )
-
-            val notification = posted(notificationId(host, "work/${case.slug}"))
-            assertEquals(case.title, titleOf(notification))
-            assertEquals("Summary for ${case.slug}", textOf(notification))
-            assertEquals(case.channelId, notification.channelId)
-        }
     }
 
     @Test
@@ -812,5 +759,3 @@ class PushNotifierTest {
         assertEquals("alert-7", intent.getStringExtra(EXTRA_ALERT_ID))
     }
 }
-
-private data class EpicCase(val slug: String, val block: String, val title: String, val channelId: String)

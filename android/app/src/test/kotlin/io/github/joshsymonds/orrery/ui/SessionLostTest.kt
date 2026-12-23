@@ -65,13 +65,10 @@ class SessionLostTest {
     private fun noticeRow(state: String): NoticeRow = NoticeRow(
         pane = "",
         session = SESSION_ID,
-        epic = "",
         alert = "",
         state = state,
         title = "/home/user/gamma · $SESSION_ID",
         body = "",
-        blockKind = "",
-        blockRef = "",
         time = NOW,
         read = false,
     )
@@ -121,7 +118,7 @@ class SessionLostTest {
 
     @Test
     fun `SessionLost notice words say lost its process as the state's words`() {
-        val (lead, dir, what) = noticeWordsOf(noticeRow("lost"), null, NOW)
+        val (lead, dir, what) = noticeWordsOf(noticeRow("lost"), null)
 
         assertEquals(NoticeLead.State("lost"), lead)
         assertEquals("/home/user/gamma", dir)
@@ -172,14 +169,12 @@ class SessionLostTest {
 
     @Test
     fun `SessionLost inbox row draws a lost glyph named lost its process in the interrupted colour`() {
-        val convo = Convo(key = "session:$SESSION_ID", pane = pane("lost"), hung = emptyList(), folded = emptyList())
+        val convo = Convo(key = "session:$SESSION_ID", pane = pane("lost"))
         composeRule.setContent {
             MaterialTheme {
                 ConvoRowItem(
                     convo = convo,
                     now = NOW,
-                    foldOpen = false,
-                    onFold = {},
                     onOpen = {},
                     onLongPress = {},
                 )

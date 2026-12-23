@@ -13,9 +13,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import com.connectrpc.Code
-import io.github.joshsymonds.orrery.api.EpicQuestionChoiceRow
-import io.github.joshsymonds.orrery.api.EpicQuestionRow
-import io.github.joshsymonds.orrery.api.EpicRow
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Pane
@@ -23,8 +20,8 @@ import io.github.joshsymonds.orrery.api.SessionRequest
 import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.gen.orrery.v1.DeclineRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.DeclineResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsArchiveRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsArchiveResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.ArchiveRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.ArchiveResponse
 import io.github.joshsymonds.orrery.mainThreadComposeRule
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -45,7 +42,7 @@ class AskDeclineTest {
         const val PANE_ID = "%3"
         const val SESSION_ID = "00000000000000000000000000000005"
         const val DECLINE = "/orrery.v1.Control/Decline"
-        const val ARCHIVE = "/orrery.v1.Epics/Archive"
+        const val ARCHIVE = "/orrery.v1.Control/Archive"
         const val BASH_QUESTION = """{"tool":"Bash","input":{"command":"echo synthetic"}}"""
     }
 
@@ -80,27 +77,6 @@ class AskDeclineTest {
             }
         }
     }
-
-    private fun epicRow(): EpicRow = EpicRow(
-        id = "epic-1",
-        repository = "example-repo",
-        slug = "example-epic",
-        outcome = "",
-        changed = NOW - 30,
-        live = true,
-        runningSteps = emptyList(),
-        endedSteps = 0,
-        path = "/home/user/example-repo",
-        phaseAt = NOW - 60,
-    )
-
-    private fun epicQuestion(): EpicQuestionRow = EpicQuestionRow(
-        id = "question-1",
-        text = "Pick a stack?",
-        turn = 1L,
-        asked = NOW - 60,
-        choices = listOf(EpicQuestionChoiceRow(id = "alpha", does = "Use alpha")),
-    )
 
     // The sheet's Decline is tapped through its click action, as the Ask's own sheet test taps it.
     private fun tapDecline() {
@@ -179,28 +155,9 @@ class AskDeclineTest {
     }
 
     @Test
-    fun anEpicOrParkAskHasNoMoreAndNoDecline() {
+    fun archiveThisSessionCallsArchiveForTheConversation() {
         FakeOrreryServer().use { server ->
-            setHost(server) {}
-
-            model.value = epicAsk(epicRow(), epicQuestion())
-            composeRule.waitForIdle()
-            composeRule.onNodeWithTag("ask").assertIsDisplayed()
-            composeRule.onAllNodesWithTag("ask-more").assertCountEquals(0)
-            composeRule.onAllNodesWithTag("ask-decline").assertCountEquals(0)
-
-            model.value = parkAsk(epicRow(), "Parked")
-            composeRule.waitForIdle()
-            composeRule.onNodeWithTag("ask").assertIsDisplayed()
-            composeRule.onAllNodesWithTag("ask-more").assertCountEquals(0)
-            composeRule.onAllNodesWithTag("ask-decline").assertCountEquals(0)
-        }
-    }
-
-    @Test
-    fun archiveThisSessionCallsEpicsArchiveForTheConversation() {
-        FakeOrreryServer().use { server ->
-            server.respond(ARCHIVE, EpicsArchiveResponse.getDefaultInstance())
+            server.respond(ARCHIVE, ArchiveResponse.getDefaultInstance())
             var refreshes = 0
             model.value = paneAsk(pane(orreryId = "orrery-session-1", changed = NOW - 2 * DAY))
             setHost(server) { refreshes++ }
@@ -209,7 +166,7 @@ class AskDeclineTest {
             composeRule.onNodeWithTag("ask-archive").performClick()
             composeRule.awaitUntil { refreshes == 1 }
 
-            val sent = EpicsArchiveRequest.parseFrom(server.requests.single().body)
+            val sent = ArchiveRequest.parseFrom(server.requests.single().body)
             assertEquals("session", sent.kind)
             assertEquals("orrery-session-1", sent.id)
         }

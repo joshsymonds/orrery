@@ -9,7 +9,6 @@ import androidx.compose.ui.test.performClick
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
@@ -42,7 +41,6 @@ class InboxDroidPlaceTest {
         const val PANES_LIST = "/orrery.v1.Panes/List"
         const val SESSIONS_LIST = "/orrery.v1.Sessions/List"
         const val LIST_HEADLESS = "/orrery.v1.Sessions/ListHeadless"
-        const val EPICS_LIST = "/orrery.v1.Epics/List"
         const val HOST_STATUS = "/orrery.v1.Host/Status"
         const val PROJECT_TAG = "project:$HOST|$ALPHA"
         const val ENDED_TAG = "ended:$HOST|$ALPHA"
@@ -103,12 +101,11 @@ class InboxDroidPlaceTest {
             .build()
 
     /**
-     * The rows, with the host and no epics. The stopped headless session that is not ended stays in the tree, so its place
+     * The rows, with the host. The stopped headless session that is not ended stays in the tree, so its place
      * follows serve's ended flag and not its state.
      */
     private fun serveRows(server: FakeOrreryServer) {
         server.respond(HOST_STATUS, HostStatusResponse.newBuilder().setHost(HOST).build())
-        server.respond(EPICS_LIST, EpicsListResponse.getDefaultInstance())
         server.respond(
             PANES_LIST,
             PanesListResponse.newBuilder()

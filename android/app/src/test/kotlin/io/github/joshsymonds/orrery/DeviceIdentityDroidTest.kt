@@ -12,7 +12,6 @@ import io.github.joshsymonds.orrery.api.OrreryCallException
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.gen.orrery.v1.DeviceKind
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.RegisterResponse
 import io.github.joshsymonds.orrery.push.PushPreferences
@@ -32,7 +31,6 @@ import org.robolectric.annotation.Config
 import org.robolectric.android.controller.ActivityController
 
 private const val PANES_PATH = "/orrery.v1.Panes/List"
-private const val EPICS_LIST_PATH = "/orrery.v1.Epics/List"
 private const val DEVICES_REGISTER_PATH = "/orrery.v1.Devices/Register"
 private const val PUSH_REGISTER_PATH = "/orrery.v1.Push/Register"
 private const val DEVICE_HEADER = "x-orrery-device"
@@ -65,7 +63,6 @@ class DeviceIdentityDroidTest {
         inbox = FakeInbox(server)
         ServerSettings(context).saveServerUrl(server.baseUrl)
         server.respond(PANES_PATH, PanesListResponse.getDefaultInstance())
-        server.respond(EPICS_LIST_PATH, EpicsListResponse.getDefaultInstance())
     }
 
     @After

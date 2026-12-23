@@ -182,7 +182,6 @@ class OrreryPushServiceTest {
         state = "firing",
         title = alert,
         body = "Synthetic alert summary.",
-        block = "",
         message = 0L,
         time = farFuture,
         quiet = false,

@@ -33,7 +33,6 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.Account
 import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsSetDefaultRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsSetDefaultResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
@@ -147,7 +146,6 @@ class UsageAccountsTest {
         with(phone.server) {
             respond("/orrery.v1.Panes/List", PanesListResponse.getDefaultInstance())
             respond("/orrery.v1.Sessions/ListHeadless", ListHeadlessResponse.getDefaultInstance())
-            respond("/orrery.v1.Epics/List", EpicsListResponse.getDefaultInstance())
             respond("/orrery.v1.Host/Status", HostStatusResponse.getDefaultInstance())
             respond("/orrery.v1.Routes/Get", RoutesGetResponse.getDefaultInstance())
             respond(SPEND, if (key == "native") UsageSpendResponse.getDefaultInstance() else UsageSpendResponse.newBuilder()

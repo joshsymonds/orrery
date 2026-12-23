@@ -23,7 +23,7 @@ class AskNotNowClientTest {
                 changed = 1700000000L,
             )
 
-            assertEquals(StepCallResult.Landed, result)
+            assertEquals(CallResult.Landed, result)
             val request = server.requests.single()
             assertConnectRequest(CONTROL_NOT_NOW, request)
             val sent = NotNowRequest.parseFrom(request.body)
@@ -50,7 +50,7 @@ class AskNotNowClientTest {
                 changed = 0L,
             )
 
-            assertEquals(StepCallResult.Landed, result)
+            assertEquals(CallResult.Landed, result)
             val sent = NotNowRequest.parseFrom(server.requests.single().body)
             assertEquals("headless", sent.kind)
             assertEquals(SESSION_ID, sent.id)
@@ -74,7 +74,7 @@ class AskNotNowClientTest {
                 changed = 0L,
             )
 
-            assertEquals(StepCallResult.Refused("question: example-request is not open"), result)
+            assertEquals(CallResult.Refused("question: example-request is not open"), result)
         }
     }
 
@@ -92,7 +92,7 @@ class AskNotNowClientTest {
                 changed = 1700000000L,
             )
 
-            assertEquals(StepCallResult.Landed, result)
+            assertEquals(CallResult.Landed, result)
             val request = server.requests.single()
             assertConnectRequest(CONTROL_BRING_BACK, request)
             val sent = BringBackRequest.parseFrom(request.body)
@@ -119,7 +119,7 @@ class AskNotNowClientTest {
                 changed = 0L,
             )
 
-            assertEquals(StepCallResult.Landed, result)
+            assertEquals(CallResult.Landed, result)
             val request = server.requests.single()
             assertConnectRequest(CONTROL_BRING_BACK, request)
             val sent = BringBackRequest.parseFrom(request.body)
@@ -145,7 +145,7 @@ class AskNotNowClientTest {
                 changed = 0L,
             )
 
-            assertEquals(StepCallResult.Refused("question: example-request is not put off"), result)
+            assertEquals(CallResult.Refused("question: example-request is not put off"), result)
         }
     }
 

@@ -22,7 +22,6 @@ class DockStateWordsTest {
         interruptedAt: Long = 0L,
         putOff: Boolean = false,
         archived: Boolean = false,
-        step: DockStep? = null,
     ) = DockFacts(
         kind = kind,
         name = name,
@@ -36,63 +35,25 @@ class DockStateWordsTest {
         interruptedAt = interruptedAt,
         putOff = putOff,
         archived = archived,
-        step = step,
-    )
-
-    private fun stepFacts(
-        held: Boolean,
-        turnSince: Long = 0L,
-        tool: DockTool? = null,
-        doing: String = "",
-    ) = facts(
-        kind = DockKind.STEP,
-        state = "working",
-        turnSince = turnSince,
-        tool = tool,
-        step = DockStep("the build step", held, doing),
     )
 
     private fun line(facts: DockFacts, zone: java.time.ZoneId = this.zone) = stateLine(facts, now, zone)
 
     @Test
-    fun rule1HeldStepReadsHeldWithNoControl() {
-        assertEquals(
-            StateLine("held", "held", "", "", "", DockControl.NONE),
-            line(stepFacts(held = true)),
-        )
-    }
-
-    @Test
-    fun heldStepSaysWhatTheStepIsDoing() {
-        assertEquals(
-            StateLine("held", "held", "", "running the build", "", DockControl.NONE),
-            line(stepFacts(held = true, doing = "running the build")),
-        )
-    }
-
-    @Test
-    fun rule2RunningStepShowsToolArgAndElapsedFromTurn() {
-        val f = stepFacts(
-            held = false,
+    fun anMcpToolReadsItsShortNameItsArgAndElapsedFromTurn() {
+        val f = facts(
+            state = "working",
             turnSince = now - 75,
             tool = DockTool("mcp__orrery__step_start", "build the app", now - 3),
         )
         assertEquals(
-            StateLine("working", "running", "step_start", "build the app", "1:15", DockControl.INTERRUPT),
+            StateLine("working", "working", "step_start", "build the app", "1:15", DockControl.INTERRUPT),
             line(f),
         )
     }
 
     @Test
-    fun rule2RunningStepWithoutToolSaysThinkingAndNoClockWhenTurnUnset() {
-        assertEquals(
-            StateLine("working", "running", "", "thinking", "", DockControl.INTERRUPT),
-            line(stepFacts(held = false)),
-        )
-    }
-
-    @Test
-    fun rule3InterruptingWhileWorkingSaysInterruptingWithElapsedSinceInterrupt() {
+    fun interruptingWhileWorkingSaysInterruptingWithElapsedSinceInterrupt() {
         val f = facts(state = "working", interrupting = true, interruptingSince = now - 10)
         assertEquals(
             StateLine(
@@ -108,7 +69,7 @@ class DockStateWordsTest {
     }
 
     @Test
-    fun rule3ClockIsEmptyWhenInterruptingSinceIsUnknown() {
+    fun clockIsEmptyWhenInterruptingSinceIsUnknown() {
         val f = facts(state = "working", interrupting = true, interruptingSince = 0L)
         assertEquals(
             StateLine("interrupting", "interrupting…", "", "waiting for the turn to end", "", DockControl.INTERRUPTING),
@@ -135,7 +96,7 @@ class DockStateWordsTest {
     }
 
     @Test
-    fun rule4WorkingClockPrefersTurnSinceThenToolStartThenChanged() {
+    fun workingClockPrefersTurnSinceThenToolStartThenChanged() {
         val tool = DockTool("Bash", "ls -la", now - 5)
         assertEquals(
             StateLine("working", "working", "Shell", "ls -la", "1:15", DockControl.INTERRUPT),
@@ -156,7 +117,7 @@ class DockStateWordsTest {
     }
 
     @Test
-    fun rule4EmptyToolArgSaysThinking() {
+    fun emptyToolArgSaysThinking() {
         assertEquals(
             StateLine("working", "working", "Shell", "thinking", "0:05", DockControl.INTERRUPT),
             line(facts(state = "working", tool = DockTool("Bash", "", now - 5))),
@@ -164,7 +125,7 @@ class DockStateWordsTest {
     }
 
     @Test
-    fun rule5WaitingOnAPutOffQuestionIsIdle() {
+    fun waitingOnAPutOffQuestionIsIdle() {
         assertEquals(
             StateLine("idle", "waiting on a question you put off", "", "", "", DockControl.NONE),
             line(facts(state = "waiting", putOff = true)),
@@ -172,7 +133,7 @@ class DockStateWordsTest {
     }
 
     @Test
-    fun rule6WaitingReadsWaitingOnYou() {
+    fun waitingReadsWaitingOnYou() {
         assertEquals(
             StateLine("waiting", "waiting on you", "", "", "", DockControl.NONE),
             line(facts(state = "waiting")),
@@ -196,7 +157,7 @@ class DockStateWordsTest {
     }
 
     @Test
-    fun rule7InterruptedByYouShowsTimeOfDayInTheGivenZone() {
+    fun interruptedByYouShowsTimeOfDayInTheGivenZone() {
         val interruptedAt = Instant.parse("2026-11-19T09:30:00Z").epochSecond
         val f = facts(state = "done", interruptedAt = interruptedAt)
         assertEquals(
@@ -210,7 +171,7 @@ class DockStateWordsTest {
     }
 
     @Test
-    fun rule8DoneShowsAgoOfItsChange() {
+    fun doneShowsAgoOfItsChange() {
         assertEquals(
             StateLine("done", "done", "", "· 4m ago", "", DockControl.NONE),
             line(facts(state = "done", changed = now - 240)),
@@ -222,7 +183,7 @@ class DockStateWordsTest {
     }
 
     @Test
-    fun rule9CutOffShowsReasonAndAgoAndResumes() {
+    fun cutOffShowsReasonAndAgoAndResumes() {
         assertEquals(
             StateLine("interrupted", "cut off", "", "· tool timed out · 2h ago", "", DockControl.RESUME),
             line(facts(state = "interrupted", reason = "tool timed out", changed = now - 7_200)),
@@ -234,7 +195,7 @@ class DockStateWordsTest {
     }
 
     @Test
-    fun rule10FailedShowsReasonAndAgo() {
+    fun failedShowsReasonAndAgo() {
         assertEquals(
             StateLine("failed", "failed", "", "· boom · 1d ago", "", DockControl.NONE),
             line(facts(state = "failed", reason = "boom", changed = now - 86_400)),
@@ -242,7 +203,7 @@ class DockStateWordsTest {
     }
 
     @Test
-    fun rule11StoppedShowsAgoJustNowUnderAMinute() {
+    fun stoppedShowsAgoJustNowUnderAMinute() {
         assertEquals(
             StateLine("stopped", "stopped", "", "· just now", "", DockControl.NONE),
             line(facts(state = "stopped", changed = now - 30)),
@@ -250,7 +211,7 @@ class DockStateWordsTest {
     }
 
     @Test
-    fun rule12AnythingElseIsIdle() {
+    fun anythingElseIsIdle() {
         assertEquals(
             StateLine("idle", "idle", "", "", "", DockControl.NONE),
             line(facts(kind = DockKind.SHELL)),
@@ -260,22 +221,6 @@ class DockStateWordsTest {
     @Test
     fun placeholderForShellTypesACommand() {
         assertEquals("Type a command…", dockPlaceholder(facts(kind = DockKind.SHELL)))
-    }
-
-    @Test
-    fun placeholderForHeldStepNudgesAndResumes() {
-        assertEquals(
-            "Nudge the build step. It resumes with your words",
-            dockPlaceholder(stepFacts(held = true)),
-        )
-    }
-
-    @Test
-    fun placeholderForRunningStepInterruptsThenGivesWords() {
-        assertEquals(
-            "Nudge the build step. It interrupts the turn, then gives it your words",
-            dockPlaceholder(stepFacts(held = false)),
-        )
     }
 
     @Test

@@ -2,28 +2,12 @@ package io.github.joshsymonds.orrery.api
 
 import io.github.joshsymonds.orrery.gen.orrery.v1.BackgroundTask as BackgroundTaskProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState as ConversationStateProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.Epic
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class OrreryClientBackgroundTest {
-    private val steeredProto = Epic.newBuilder()
-        .setId("example-repo/example-epic")
-        .setRepository("example-repo")
-        .setSlug("example-epic")
-        .setSteering("example-steering-session")
-        .setArchived(true)
-        .build()
-
-    private val unsteeredProto = Epic.newBuilder()
-        .setId("example-repo/example-other")
-        .setRepository("example-repo")
-        .setSlug("example-other")
-        .build()
-
     private val agentTaskProto = BackgroundTaskProto.newBuilder()
         .setId("example-task-1")
         .setToolUseId("example-tool-use-1")
@@ -72,25 +56,6 @@ class OrreryClientBackgroundTest {
         ended = 1700000600L,
     )
 
-    // Steering, and the background fold, are covered by OrreryClientHeadFieldsTest; these cover the archived flag and the
-    // background fields the rail's lists read.
-    @Test
-    fun epicsMapEachEpicsArchivedFlag() {
-        FakeOrreryServer().use { server ->
-            server.respond(
-                EPICS_LIST,
-                EpicsListResponse.newBuilder().addEpics(steeredProto).addEpics(unsteeredProto).build(),
-            )
-
-            val epics = OrreryClient(server.baseUrl).epics()
-
-            assertEquals(
-                listOf(true, false),
-                epics.map { it.archived },
-            )
-        }
-    }
-
     @Test
     fun aWatchedSessionDeltaMapsEachBackgroundTasksActivitySubagentAndTimes() {
         FakeOrreryServer().use { server ->
@@ -117,6 +82,5 @@ class OrreryClientBackgroundTest {
     private companion object {
         const val SESSION_ID = "0123456789abcdef0123456789abcdef"
         const val SESSION_WATCH_CONVERSATION = "/orrery.v1.Sessions/WatchConversation"
-        const val EPICS_LIST = "/orrery.v1.Epics/List"
     }
 }

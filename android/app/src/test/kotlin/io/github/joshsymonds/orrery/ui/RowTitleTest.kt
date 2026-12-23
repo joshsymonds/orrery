@@ -15,9 +15,8 @@ import io.github.joshsymonds.orrery.api.StreamEnd
 import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsArchiveResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsUnarchiveResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.ArchiveResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.UnarchiveResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
@@ -62,12 +61,11 @@ class RowTitleTest {
         const val PANE_CONVERSATION = "/orrery.v1.Panes/Conversation"
         const val SESSION_WATCH = "/orrery.v1.Sessions/WatchConversation"
         const val HOST_STATUS = "/orrery.v1.Host/Status"
-        const val EPICS_LIST = "/orrery.v1.Epics/List"
         const val LIST_HEADLESS = "/orrery.v1.Sessions/ListHeadless"
         const val MARK_SEEN = "/orrery.v1.Panes/MarkSeen"
         const val CONTROL_SEEN = "/orrery.v1.Control/Seen"
-        const val EPICS_ARCHIVE = "/orrery.v1.Epics/Archive"
-        const val EPICS_UNARCHIVE = "/orrery.v1.Epics/Unarchive"
+        const val CONTROL_ARCHIVE = "/orrery.v1.Control/Archive"
+        const val CONTROL_UNARCHIVE = "/orrery.v1.Control/Unarchive"
     }
 
     @get:Rule
@@ -94,15 +92,13 @@ class RowTitleTest {
         orreryId = if (headless) HEADLESS else TMUX_SESSION,
     )
 
-    private fun convo(pane: Pane) = Convo(key = "row:${pane.id}", pane = pane, hung = emptyList(), folded = emptyList())
+    private fun convo(pane: Pane) = Convo(key = "row:${pane.id}", pane = pane)
 
     private fun setRow(label: String, summary: MutableState<String>, headless: Boolean = false) {
         composeRule.setContent {
             ConvoRowItem(
                 convo = convo(rowPane(label, summary.value, headless)),
                 now = NOW,
-                foldOpen = false,
-                onFold = {},
                 onOpen = {},
                 onLongPress = {},
             )
@@ -196,7 +192,6 @@ class RowTitleTest {
     /** The host, the empty lists and the seen writes a page or the inbox reads while it is open. */
     private fun serveDefaults(server: FakeOrreryServer) {
         server.respond(HOST_STATUS, HostStatusResponse.newBuilder().setHost(HOST).build())
-        server.respond(EPICS_LIST, EpicsListResponse.getDefaultInstance())
         server.respond(LIST_HEADLESS, ListHeadlessResponse.getDefaultInstance())
         server.respond(MARK_SEEN, MarkSeenResponse.getDefaultInstance())
         server.respond(CONTROL_SEEN, SeenResponse.getDefaultInstance())
@@ -207,16 +202,16 @@ class RowTitleTest {
         serveDefaults(server)
         server.respond(PANE_CONVERSATION, ConversationResponse.newBuilder().setOrigin("synthetic origin").build())
         server.route(PANE_WATCH) { Reply.Stream(listOf(paneDelta(first), paneDelta(later)), StreamEnd.Open) }
-        server.respond(EPICS_ARCHIVE, EpicsArchiveResponse.getDefaultInstance())
-        server.respond(EPICS_UNARCHIVE, EpicsUnarchiveResponse.getDefaultInstance())
+        server.respond(CONTROL_ARCHIVE, ArchiveResponse.getDefaultInstance())
+        server.respond(CONTROL_UNARCHIVE, UnarchiveResponse.getDefaultInstance())
     }
 
     /** The headless session's stream: its first delta, then a later one whose summary is [later]. */
     private fun serveSession(server: FakeOrreryServer, first: String, later: String) {
         serveDefaults(server)
         server.route(SESSION_WATCH) { Reply.Stream(listOf(sessionDelta(first), sessionDelta(later)), StreamEnd.Open) }
-        server.respond(EPICS_ARCHIVE, EpicsArchiveResponse.getDefaultInstance())
-        server.respond(EPICS_UNARCHIVE, EpicsUnarchiveResponse.getDefaultInstance())
+        server.respond(CONTROL_ARCHIVE, ArchiveResponse.getDefaultInstance())
+        server.respond(CONTROL_UNARCHIVE, UnarchiveResponse.getDefaultInstance())
     }
 
     @Test
@@ -257,7 +252,7 @@ class RowTitleTest {
         val client = OrreryClient("http://localhost")
         composeRule.setContent {
             InboxSheet(
-                row = SheetRow.Conversation(rowPane(label, summary.value, headless)),
+                pane = rowPane(label, summary.value, headless),
                 client = client,
                 onArchived = { _, _, _ -> },
                 onLanded = {},
@@ -359,8 +354,8 @@ class RowTitleTest {
                     StreamEnd.Open,
                 )
             }
-            server.respond(EPICS_ARCHIVE, EpicsArchiveResponse.getDefaultInstance())
-            server.respond(EPICS_UNARCHIVE, EpicsUnarchiveResponse.getDefaultInstance())
+            server.respond(CONTROL_ARCHIVE, ArchiveResponse.getDefaultInstance())
+            server.respond(CONTROL_UNARCHIVE, UnarchiveResponse.getDefaultInstance())
             val client = OrreryClient(server.baseUrl)
             composeRule.setContent { SessionScreen(HEADLESS, client, clock = { NOW }) }
 

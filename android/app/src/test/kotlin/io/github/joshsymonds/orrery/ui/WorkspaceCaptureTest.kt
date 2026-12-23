@@ -17,7 +17,6 @@ import io.github.joshsymonds.orrery.api.LlmAccounts
 import io.github.joshsymonds.orrery.api.LlmRoutes
 import org.junit.Assert.assertEquals
 import androidx.compose.ui.test.*
-import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Pane
@@ -138,7 +137,7 @@ class WorkspaceCaptureTest {
         rule.setContent {
             OrreryTheme {
                 Box(Modifier.fillMaxSize().background(T.Surface.page)) {
-                    ConversationView(entries, work = TranscriptWork(now = { 147 }))
+                    ConversationView(entries, now = { 147 })
                 }
             }
         }
@@ -154,7 +153,7 @@ class WorkspaceCaptureTest {
                 if (i == 1 || i == 2) "waiting" else "idle","", title,0,0,
                 if (i == 1) "Run the wider benchmark on Gnomon?" else "Use the kitchen speaker for the test?", "",headless = true)
         }
-        book.refresh(TreeData(panes,emptySet(),emptyList(),emptyMap(),emptyList(),"gnomon"))
+        book.refresh(TreeData(panes,emptySet(),"gnomon"))
         panes.forEach { book.select(it.destination) }
         book.select(panes[0].destination)
         if (name == "large") book.resize(1.4f)

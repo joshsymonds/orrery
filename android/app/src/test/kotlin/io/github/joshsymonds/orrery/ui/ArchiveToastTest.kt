@@ -22,11 +22,10 @@ import io.github.joshsymonds.orrery.api.StreamEnd
 import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsArchiveRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsArchiveResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsUnarchiveRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsUnarchiveResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.ArchiveRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.ArchiveResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.UnarchiveRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.UnarchiveResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
@@ -62,12 +61,11 @@ class ArchiveToastTest {
         const val PANES_LIST = "/orrery.v1.Panes/List"
         const val SESSIONS_LIST = "/orrery.v1.Sessions/List"
         const val LIST_HEADLESS = "/orrery.v1.Sessions/ListHeadless"
-        const val EPICS_LIST = "/orrery.v1.Epics/List"
         const val HOST_STATUS = "/orrery.v1.Host/Status"
         const val MARK_SEEN = "/orrery.v1.Panes/MarkSeen"
         const val CONTROL_SEEN = "/orrery.v1.Control/Seen"
-        const val EPICS_ARCHIVE = "/orrery.v1.Epics/Archive"
-        const val EPICS_UNARCHIVE = "/orrery.v1.Epics/Unarchive"
+        const val CONTROL_ARCHIVE = "/orrery.v1.Control/Archive"
+        const val CONTROL_UNARCHIVE = "/orrery.v1.Control/Unarchive"
         const val UNDO_NO_ANSWER = "Could not bring it back: the server did not answer."
         const val UNDO_REFUSED = "Could not bring it back: the server refused it."
         const val ONE_DAY_MILLIS = 24L * 60 * 60 * 1000
@@ -113,7 +111,6 @@ class ArchiveToastTest {
     /** The host and the empty lists, and a landed answer to each write a sheet item makes. */
     private fun serveDefaults(server: FakeOrreryServer) {
         server.respond(HOST_STATUS, HostStatusResponse.newBuilder().setHost(HOST).build())
-        server.respond(EPICS_LIST, EpicsListResponse.getDefaultInstance())
         server.respond(LIST_HEADLESS, ListHeadlessResponse.getDefaultInstance())
         server.respond(MARK_SEEN, MarkSeenResponse.getDefaultInstance())
         server.respond(CONTROL_SEEN, SeenResponse.getDefaultInstance())
@@ -130,13 +127,13 @@ class ArchiveToastTest {
             val sessions = archived.map { SessionProto.newBuilder().setId(it).setArchived(true).build() }
             Reply.Message(ListResponse.newBuilder().addAllSessions(sessions).build(), 0L)
         }
-        server.route(EPICS_ARCHIVE) { request ->
-            archived.add(EpicsArchiveRequest.parseFrom(request.body).id)
-            Reply.Message(EpicsArchiveResponse.getDefaultInstance(), 0L)
+        server.route(CONTROL_ARCHIVE) { request ->
+            archived.add(ArchiveRequest.parseFrom(request.body).id)
+            Reply.Message(ArchiveResponse.getDefaultInstance(), 0L)
         }
-        server.route(EPICS_UNARCHIVE) { request ->
-            archived.remove(EpicsUnarchiveRequest.parseFrom(request.body).id)
-            Reply.Message(EpicsUnarchiveResponse.getDefaultInstance(), 0L)
+        server.route(CONTROL_UNARCHIVE) { request ->
+            archived.remove(UnarchiveRequest.parseFrom(request.body).id)
+            Reply.Message(UnarchiveResponse.getDefaultInstance(), 0L)
         }
     }
 
@@ -176,8 +173,8 @@ class ArchiveToastTest {
     private fun requestsTo(server: FakeOrreryServer, path: String): Int = server.requests.count { it.rawPath == path }
 
     private fun unarchivesSent(server: FakeOrreryServer): List<Pair<String, String>> =
-        server.requests.filter { it.rawPath == EPICS_UNARCHIVE }
-            .map { EpicsUnarchiveRequest.parseFrom(it.body) }
+        server.requests.filter { it.rawPath == CONTROL_UNARCHIVE }
+            .map { UnarchiveRequest.parseFrom(it.body) }
             .map { it.kind to it.id }
 
     /** Opens the sheet of the row [tag] with a long press on it. */
@@ -207,8 +204,8 @@ class ArchiveToastTest {
     }
 
     private fun archivesSent(server: FakeOrreryServer): List<Pair<String, String>> =
-        server.requests.filter { it.rawPath == EPICS_ARCHIVE }
-            .map { EpicsArchiveRequest.parseFrom(it.body) }
+        server.requests.filter { it.rawPath == CONTROL_ARCHIVE }
+            .map { ArchiveRequest.parseFrom(it.body) }
             .map { it.kind to it.id }
 
     /** The conversation page's stale Ask: a question left waiting two days, which offers Archive this session. */
@@ -225,8 +222,8 @@ class ArchiveToastTest {
         serveDefaults(server)
         server.respond(PANES_LIST, PanesListResponse.newBuilder().addPanes(pane).build())
         server.respond(CONVERSATION_PATH, ConversationResponse.newBuilder().setOrigin("synthetic origin").build())
-        server.respond(EPICS_ARCHIVE, EpicsArchiveResponse.getDefaultInstance())
-        server.respond(EPICS_UNARCHIVE, EpicsUnarchiveResponse.getDefaultInstance())
+        server.respond(CONTROL_ARCHIVE, ArchiveResponse.getDefaultInstance())
+        server.respond(CONTROL_UNARCHIVE, UnarchiveResponse.getDefaultInstance())
     }
 
     /** One watch answer for the headless session [HEADLESS]: stale since two days ago, with a question open. */
@@ -259,8 +256,8 @@ class ArchiveToastTest {
     private fun serveSession(server: FakeOrreryServer) {
         serveDefaults(server)
         server.route(WATCH_PATH) { Reply.Stream(listOf(sessionDelta()), StreamEnd.Open) }
-        server.respond(EPICS_ARCHIVE, EpicsArchiveResponse.getDefaultInstance())
-        server.respond(EPICS_UNARCHIVE, EpicsUnarchiveResponse.getDefaultInstance())
+        server.respond(CONTROL_ARCHIVE, ArchiveResponse.getDefaultInstance())
+        server.respond(CONTROL_UNARCHIVE, UnarchiveResponse.getDefaultInstance())
     }
 
     /**
@@ -346,7 +343,7 @@ class ArchiveToastTest {
     fun aFailedUndoKeepsTheToastAndItsUndoAndSaysWhy() {
         FakeOrreryServer().use { server ->
             serveRows(server, archivedSet(), pane(TMUX_PANE, TMUX_SESSION))
-            server.drop(EPICS_UNARCHIVE)
+            server.drop(CONTROL_UNARCHIVE)
             setHome(server)
             awaitTag(convoTag(TMUX_PANE))
             archiveFromSheet(TMUX_PANE)
@@ -368,7 +365,7 @@ class ArchiveToastTest {
     fun aRefusedUndoSaysTheServerRefusedIt() {
         FakeOrreryServer().use { server ->
             serveRows(server, archivedSet(), pane(TMUX_PANE, TMUX_SESSION))
-            server.fail(EPICS_UNARCHIVE, Code.FAILED_PRECONDITION, "still running")
+            server.fail(CONTROL_UNARCHIVE, Code.FAILED_PRECONDITION, "still running")
             setHome(server)
             awaitTag(convoTag(TMUX_PANE))
             archiveFromSheet(TMUX_PANE)
@@ -526,7 +523,7 @@ class ArchiveToastTest {
     fun aFailedUndoOnAPaneSaysWhyAndKeepsTheToastAndItsUndo() {
         FakeOrreryServer().use { server ->
             servePage(server, stalePane())
-            server.drop(EPICS_UNARCHIVE)
+            server.drop(CONTROL_UNARCHIVE)
             mountPane(server)
             archiveFromAsk()
             awaitTag("archive-toast")
@@ -629,7 +626,7 @@ class ArchiveToastTest {
     fun aFailedUndoOnASessionSaysWhyAndKeepsTheToastAndItsUndo() {
         FakeOrreryServer().use { server ->
             serveSession(server)
-            server.drop(EPICS_UNARCHIVE)
+            server.drop(CONTROL_UNARCHIVE)
             mountSession(server)
             archiveFromAsk()
             awaitTag("archive-toast")

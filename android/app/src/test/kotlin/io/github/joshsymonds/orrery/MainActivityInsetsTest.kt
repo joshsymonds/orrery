@@ -25,10 +25,6 @@ import io.github.joshsymonds.orrery.api.StreamEnd
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState
-import io.github.joshsymonds.orrery.gen.orrery.v1.Epic
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicQuestion as EpicQuestionProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsGetResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStat as HostStatProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
@@ -53,7 +49,6 @@ import org.robolectric.annotation.Config
 
 private const val NOW = 1_700_000_000L
 private const val PANES_PATH = "/orrery.v1.Panes/List"
-private const val EPICS_LIST_PATH = "/orrery.v1.Epics/List"
 private const val PANE_ROW_TAG = "convo:pane:example-host:%1"
 private const val HEAD_TAG = "head"
 private const val HEAD_TITLE_TAG = "head-title"
@@ -62,10 +57,7 @@ private const val MACHINE_BAND_TAG = "machine-band"
 private const val HEAD_MORE_TAG = "head-more"
 private const val MENU_HIDE_TAG = "head-menu-hide"
 private const val HOST_PATH = "/orrery.v1.Host/Status"
-private const val EPICS_GET_PATH = "/orrery.v1.Epics/Get"
 private const val PANE_ORRERY_ID = "synthetic-orrery-id"
-private const val EPIC_ID = "example-repo/rota-export"
-private const val EPIC_LINK_TAG = "work-link:epic:$EPIC_ID"
 private const val STATUS_LINE_TAG = "dock-state"
 private const val DOCK_TAG = "dock"
 private const val DOCK_TRAY_TAG = "dock-tray"
@@ -77,28 +69,20 @@ private const val WATCH_PATH = "/orrery.v1.Sessions/WatchConversation"
 private const val SESSION_ID = "session-synthetic"
 private const val SESSION_ROW_TAG = "convo:session:$SESSION_ID"
 private const val SESSION_LABEL = "synthetic session"
-private const val SESSION_GOAL = "synthetic goal"
 private const val REPLY_TEXT = "synthetic reply"
 private const val WAITING_TEXT = "synthetic waiting message"
 private const val QUEUED_TEXT = "synthetic queued prompt"
-/**
- * The open header's parts (round 8, D7 and D9): the title row with the steered epic's work link, and the machine's band,
- * which names the host the title row's label once named. The goal and the ask lines are gone. Each draws with the keyboard
- * down.
- */
+/** The open header's parts: the title row, and the machine's band, which names the host. Each draws with the keyboard down. */
 private val OPEN_HEADER = listOf(
     HEAD_TAG,
     HEAD_TITLE_TAG,
     HEAD_TEXT_TAG,
     MACHINE_BAND_TAG,
-    EPIC_LINK_TAG,
 )
 /** The header folded (round 8, audit 1 H2): the title row alone, with no line under it. Each draws with the keyboard down. */
 private val FOLDED_HEADER = listOf(HEAD_TAG, HEAD_TITLE_TAG, HEAD_TEXT_TAG)
-private const val PANE_GOAL = "synthetic pane goal"
 private val CONVERSATION_RESPONSE: ConversationResponse = ConversationResponse.newBuilder()
     .setOrigin("synthetic origin")
-    .setGoal(PANE_GOAL)
     .addItems(ConversationItem.newBuilder().setKind("reply").setTime(0).setText(REPLY_TEXT))
     .addWaiting(WaitingMessage.newBuilder().setText(WAITING_TEXT).setTime(0L).setCanceled(false))
     .build()
@@ -132,7 +116,6 @@ class MainActivityInsetsTest {
         server = FakeOrreryServer()
         ServerSettings(context).saveServerUrl(server.baseUrl)
         server.respond(PANES_PATH, panesProto("%1" to "alpha-build"))
-        server.respond(EPICS_LIST_PATH, EpicsListResponse.getDefaultInstance())
     }
 
     @After
@@ -226,7 +209,6 @@ class MainActivityInsetsTest {
         server.respond(CONVERSATION_PATH, CONVERSATION_RESPONSE)
         server.respond(SEEN_PATH, MarkSeenResponse.getDefaultInstance())
         serveHost()
-        serveAskingEpic(PANE_ORRERY_ID)
         return openRow(PANE_ROW_TAG)
     }
 
@@ -238,32 +220,12 @@ class MainActivityInsetsTest {
         )
         server.route(WATCH_PATH) { Reply.Stream(listOf(sessionDelta()), StreamEnd.Open) }
         serveHost()
-        serveAskingEpic(SESSION_ID)
         return openRow(SESSION_ROW_TAG)
     }
 
     /** This machine's host status: the header names the host, and the pane or session is on this host. */
     private fun serveHost() {
         server.respond(HOST_PATH, HOST_BODY)
-    }
-
-    /** One live epic, [EPIC_ID], steered by [steering] with an open question: its work link draws in the head. */
-    private fun serveAskingEpic(steering: String) {
-        val epic = Epic.newBuilder()
-            .setId(EPIC_ID)
-            .setRepository("example-repo")
-            .setSlug("rota-export")
-            .setLive(true)
-            .setSteering(steering)
-            .build()
-        server.respond(EPICS_LIST_PATH, EpicsListResponse.newBuilder().addEpics(epic).build())
-        server.respond(
-            EPICS_GET_PATH,
-            EpicsGetResponse.newBuilder()
-                .setEpic(epic)
-                .addQuestions(EpicQuestionProto.newBuilder().setId("Q1").setText("Bump the embedded tz database?"))
-                .build(),
-        )
     }
 
     private fun headlessSession(): HeadlessSession = HeadlessSession.newBuilder()
@@ -275,7 +237,7 @@ class MainActivityInsetsTest {
         .setSeen(NOW - 10)
         .build()
 
-    /** The session's stream: its reply, its goal and one queued message, as its first delta. */
+    /** The session's stream: its reply and one queued message, as its first delta. */
     private fun sessionDelta(): SessionsWatchConversationResponse = SessionsWatchConversationResponse.newBuilder()
         .setTranscript(SESSION_ID)
         .setSeq(1L)
@@ -284,7 +246,6 @@ class MainActivityInsetsTest {
         .setState(
             ConversationState.newBuilder()
                 .setOrigin("synthetic origin")
-                .setGoal(SESSION_GOAL)
                 .setSession(headlessSession()),
         )
         .addQueued(
@@ -420,14 +381,14 @@ class MainActivityInsetsTest {
         dispatchInsets(controller, true)
         composeRule.onNodeWithTag("workspace-bar").assertDoesNotExist()
         composeRule.onNodeWithTag("usage-band").assertDoesNotExist()
-        setDraft(controller, "Can we ship this to Gnomon?")
+        setDraft(controller, "Can we try this on the other host?")
         capture("keyboard")
         dispatchInsets(controller, false)
         composeRule.onNodeWithTag("workspace-bar").assertExists()
         controller.get().onBackPressedDispatcher.onBackPressed()
         capture("inbox")
         composeRule.onNodeWithTag(SESSION_ROW_TAG).performClick()
-        composeRule.awaitUntil { findEditText(controller.get().window.decorView)?.text?.toString() == "Can we ship this to Gnomon?" }
+        composeRule.awaitUntil { findEditText(controller.get().window.decorView)?.text?.toString() == "Can we try this on the other host?" }
         capture("draft")
     }
 

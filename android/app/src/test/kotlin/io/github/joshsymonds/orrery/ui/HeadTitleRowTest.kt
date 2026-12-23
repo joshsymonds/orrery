@@ -58,7 +58,6 @@ class HeadTitleRowTest {
         title: String = "Tide table cache warm-up",
         host: String = "",
         presence: HostPresence? = null,
-        work: List<WorkLink> = emptyList(),
     ) {
         composeRule.setContent {
             HeadTitleRow(
@@ -74,7 +73,6 @@ class HeadTitleRowTest {
                 host = host,
                 presence = presence,
                 nowSeconds = NOW,
-                work = work,
             )
         }
     }
@@ -134,28 +132,6 @@ class HeadTitleRowTest {
             assertEquals(OrreryTokens.Size.controlTouch, bounds.right - bounds.left)
             assertEquals(OrreryTokens.Size.controlTouch, bounds.bottom - bounds.top)
         }
-    }
-
-    // Round 8 (audit 1 H8, audit 3 G4): the work links follow the project after a middot in ink 4.
-    @Test
-    fun theWorkLinksFollowTheProjectAfterAMiddot() {
-        val link = WorkLink("epic:repo/tide", WorkKind.EPIC, "repo/tide", "tide", WorkFace.Epic(epicMarkOf(emptyList(), "")))
-        setRow(work = listOf(link))
-
-        composeRule.onNodeWithTag("head-work-sep").assertTextEquals("·")
-        val dir = composeRule.onNodeWithTag("head-dir").getBoundsInRoot()
-        val sep = composeRule.onNodeWithTag("head-work-sep").getBoundsInRoot()
-        val links = composeRule.onNodeWithTag("work-links").getBoundsInRoot()
-        assertTrue("the middot follows the project", sep.left >= dir.right)
-        assertTrue("the links follow the middot", links.left >= sep.right)
-        assertEquals(OrreryTokens.Ink.four, textColour("head-work-sep"))
-    }
-
-    @Test
-    fun noWorkLinksDrawNoMiddot() {
-        setRow()
-
-        composeRule.onAllNodesWithTag("head-work-sep").assertCountEquals(0)
     }
 
     @Test
@@ -294,9 +270,6 @@ class HeadTitleRowTest {
         checkNotNull(node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action).invoke(layouts)
         return layouts.single()
     }
-
-    // The colour a tagged text is laid out in.
-    private fun textColour(tag: String): Color = textLayout(tag).layoutInput.style.color
 
     // The colours a tagged text draws in, read from its annotated spans in the semantics tree.
     private fun assertSpanColours(tag: String, expected: List<Color>) {

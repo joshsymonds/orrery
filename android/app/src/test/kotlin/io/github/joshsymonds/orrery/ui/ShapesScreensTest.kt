@@ -5,23 +5,18 @@ import android.view.ViewGroup
 import android.widget.EditText
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.hasAnyDescendant
-import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
 import com.google.protobuf.MessageLite
 import io.github.joshsymonds.orrery.api.ClientDevice
 import io.github.joshsymonds.orrery.api.ConversationItem
@@ -35,10 +30,6 @@ import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.gen.orrery.v1.BackgroundTask as BackgroundTaskProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem as ConversationItemProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState
-import io.github.joshsymonds.orrery.gen.orrery.v1.Epic
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicQuestion as EpicQuestionProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsGetResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.EngineText
 import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
 import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
@@ -57,10 +48,6 @@ import org.robolectric.annotation.Config
 
 private const val SESSION_ID = "0123456789abcdef0123456789abcdef"
 private const val WATCH_PATH = "/orrery.v1.Sessions/WatchConversation"
-private const val EPICS_LIST_PATH = "/orrery.v1.Epics/List"
-private const val EPICS_GET_PATH = "/orrery.v1.Epics/Get"
-private const val EPIC_ID = "example-repo/rota-export"
-private const val QUESTION_ID = "Q1"
 private const val FIXTURE_CHANGED = 4102444800L
 private const val FIXTURE_SEEN = 4102444900L
 private const val SYNTHETIC_DRAFT = "synthetic draft"
@@ -98,10 +85,10 @@ class ShapesScreensTest {
         override fun nextDeviceSeq(): Long = 1L
     }
 
-    private fun setScreen(server: FakeOrreryServer, clock: () -> Long = { T1 }, onOpenEpic: (String) -> Unit = {}) {
+    private fun setScreen(server: FakeOrreryServer, clock: () -> Long = { T1 }) {
         val client = OrreryClient(server.baseUrl, device = device)
         composeRule.setContent {
-            MaterialTheme { SessionScreen(SESSION_ID, client, onOpenEpic = onOpenEpic, clock = clock) }
+            MaterialTheme { SessionScreen(SESSION_ID, client, clock = clock) }
         }
     }
 
@@ -164,40 +151,6 @@ class ShapesScreensTest {
             .setText(text)
             .build()
 
-    private fun block(kind: String, id: String, body: String): String =
-        "<orrery-event kind=\"$kind\" id=\"$id\">\n$body\n</orrery-event>"
-
-    /**
-     * The epic [EPIC_ID], which the session id steers when [live] is set; its question [QUESTION_ID] is listed as open when
-     * [open] is set.
-     */
-    private fun serveEpic(server: FakeOrreryServer, open: Boolean, live: Boolean = true) {
-        val epic = Epic.newBuilder()
-            .setId(EPIC_ID)
-            .setRepository("example-repo")
-            .setSlug("rota-export")
-            .setLive(live)
-            .setSteering(SESSION_ID)
-        server.respond(EPICS_LIST_PATH, EpicsListResponse.newBuilder().addEpics(epic).build())
-        server.respond(
-            EPICS_GET_PATH,
-            EpicsGetResponse.newBuilder()
-                .setEpic(epic)
-                .apply {
-                    if (open) addQuestions(EpicQuestionProto.newBuilder().setId(QUESTION_ID).setText("Bump the embedded tz database?"))
-                }
-                .build(),
-        )
-    }
-
-    /** The epic event block that asks [QUESTION_ID] of [EPIC_ID]. */
-    private fun epicQuestionItem(): ConversationItemProto = item(
-        "prompt",
-        block("question", "epic:$EPIC_ID:$QUESTION_ID", "Bump the embedded tz database? More."),
-        time = T1,
-        sender = "event",
-    )
-
     private fun backgroundTask(): BackgroundTaskProto =
         BackgroundTaskProto.newBuilder()
             .setId("synthetic-task")
@@ -247,8 +200,7 @@ class ShapesScreensTest {
         }
     }
 
-    // Re-specified for round 8 (BUILD-GAPS 4 "no duplicate task line at the reader's foot", D1, audit I5): a running
-    // background task was also a task line at the transcript's foot; it is now only its activity line above the composer.
+    // A running background task is only its activity line above the composer, not a line at the transcript's foot too.
     @Test
     fun aRunningBackgroundTaskIsItsActivityLineAndNoLineOfTheTranscript() {
         FakeOrreryServer().use { server ->
@@ -272,92 +224,13 @@ class ShapesScreensTest {
 
             composeRule.onNodeWithTag("activity:synthetic-task").performClick()
 
-            composeRule.awaitExactlyOne(hasTestTag("sheet-body:running:synthetic-task"))
+            composeRule.awaitExactlyOne(hasTestTag("sheet-body:synthetic-task"))
             composeRule.onNodeWithTag(SHEET_NAME_TAG).assertTextContains("Explore · $SYNTHETIC_DESCRIPTION")
             composeRule.onNodeWithTag(SHEET_KIND_TAG).assertTextContains("RUNNING")
             composeRule.onNodeWithTag(RUNNING_STARTER_TAG, useUnmergedTree = true)
                 .assertTextContains("Started by this conversation’s turn", substring = true)
             // The last note can be below the fold on a short display.
             composeRule.onNodeWithText(RUNNING_NOTE, useUnmergedTree = true).performScrollTo().assertIsDisplayed()
-        }
-    }
-
-    @Test
-    fun aSessionOpenedOnARunningStepDrawsItsSheetOnceTheStreamSaysItRuns() {
-        val step = BackgroundTaskProto.newBuilder()
-            .setId("synthetic-step")
-            .setType("step")
-            .setDescription("discovery · the four drafts")
-            .setStatus("running")
-            .build()
-        FakeOrreryServer().use { server ->
-            serveStreams(server, streamOf(delta(seq = 1L, state = stateOf("working", listOf(step)))))
-            val client = OrreryClient(server.baseUrl, device = device)
-            composeRule.setContent {
-                MaterialTheme {
-                    SessionScreen(SESSION_ID, client, clock = { T1 }, openSheet = SheetSubject.Running("synthetic-step"))
-                }
-            }
-
-            composeRule.awaitExactlyOne(hasTestTag("sheet-body:running:synthetic-step"))
-            composeRule.onNodeWithTag(SHEET_NAME_TAG).assertTextContains("steelman · discovery · the four drafts")
-        }
-    }
-
-    @Test
-    fun anOpenEpicQuestionDrawsItsAskInsideItsBlock() {
-        FakeOrreryServer().use { server ->
-            serveEpic(server, open = true)
-            serveStreams(server, streamOf(delta(seq = 1L, items = listOf(epicQuestionItem()), state = stateOf("working"))))
-            setScreen(server)
-
-            composeRule.awaitExactlyOne(
-                hasTestTag("block:epicevent") and hasAnyDescendant(hasTestTag("ask")),
-            )
-        }
-    }
-
-    @Test
-    fun aSettledEpicQuestionDrawsTheSettledLineInsideItsBlock() {
-        FakeOrreryServer().use { server ->
-            serveEpic(server, open = false)
-            serveStreams(server, streamOf(delta(seq = 1L, items = listOf(epicQuestionItem()), state = stateOf("working"))))
-            setScreen(server)
-
-            composeRule.awaitExactlyOne(
-                hasTestTag("block:epicevent") and hasAnyDescendant(hasTestTag("ask-settled")),
-            )
-            composeRule.onNodeWithText("· example-repo · rota-export").assertIsDisplayed()
-        }
-    }
-
-    @Test
-    fun aSettledQuestionOfAnEpicTheSessionDoesNotSteerDrawsTheSettledLine() {
-        FakeOrreryServer().use { server ->
-            serveEpic(server, open = false, live = false)
-            serveStreams(server, streamOf(delta(seq = 1L, items = listOf(epicQuestionItem()), state = stateOf("working"))))
-            setScreen(server)
-
-            composeRule.awaitExactlyOne(
-                hasTestTag("block:epicevent") and hasAnyDescendant(hasTestTag("ask-settled")),
-            )
-        }
-    }
-
-    @Test
-    fun theEpicSlugOpensTheEpicWithItsId() {
-        FakeOrreryServer().use { server ->
-            val opened = mutableListOf<String>()
-            serveStreams(server, streamOf(delta(seq = 1L, items = listOf(epicQuestionItem()), state = stateOf("working"))))
-            setScreen(server, onOpenEpic = { opened += it })
-
-            composeRule.awaitExactlyOne(hasContentDescription("Open the Change rota-export"))
-            // The Block clips its content, and a press through that clip misses in Robolectric (as Blocks.kt notes), so the
-            // test runs the control's click action, the one a press and a screen reader both run.
-            composeRule.onNodeWithContentDescription("Open the Change rota-export")
-                .performSemanticsAction(SemanticsActions.OnClick)
-
-            assertEquals(listOf(EPIC_ID), opened)
         }
     }
 

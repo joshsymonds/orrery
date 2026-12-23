@@ -17,7 +17,6 @@ import org.robolectric.annotation.Config
 private const val ALERTS_PREFERENCES = "orrery-alerts"
 private const val NOW = 1_700_000_000L
 private const val DAY = 86_400L
-private const val DESIGN = "example-owner/example-design"
 
 // The alert book's clock is the test's own: each test moves it by setting clock, and no test reads the real one.
 @RunWith(RobolectricTestRunner::class)
@@ -41,7 +40,6 @@ class AlertBookTest {
         state = "waiting",
         title = "Build",
         body = "Build finished",
-        block = "question",
         message = 9L,
         time = time,
         quiet = false,
@@ -53,7 +51,7 @@ class AlertBookTest {
     @Test
     fun anAckMigratesLegacyHistoryWithoutSerializingAllAlertsTogether() {
         val prefs = context.getSharedPreferences(ALERTS_PREFERENCES, Context.MODE_PRIVATE)
-        val old = """{"id":"old","key":"session:test","state":"","title":"t","body":"b","block":"","message":1,
+        val old = """{"id":"old","key":"session:test","state":"","title":"t","body":"b","message":1,
             "time":$NOW,"quiet":false,"seen":0,"seq":7,"deliveredHere":0,"seenHere":0,"read":false}"""
         prefs.edit().putString("alerts", "[$old]").putString("posted", """["old"]""").commit()
         val first = book()
@@ -72,13 +70,10 @@ class AlertBookTest {
         val base = NoticeRow(
             pane = "",
             session = "",
-            epic = "",
             alert = "",
             state = "waiting",
             title = "Build",
             body = "Build finished",
-            blockKind = "question",
-            blockRef = "",
             time = NOW,
             read = false,
             message = 9L,
@@ -87,13 +82,8 @@ class AlertBookTest {
         val cases = listOf(
             "pane:devbox:%7" to base.copy(pane = "%7", host = "devbox"),
             "session:sess-1" to base.copy(session = "sess-1"),
-            "epic:example-repo/example-epic" to base.copy(epic = "example-repo/example-epic"),
             "alert:severe" to base.copy(alert = "severe"),
             "account:work@1700000000" to base.copy(account = "work@1700000000"),
-            "design:$DESIGN:epic:E1" to base.copy(design = DESIGN, designEpic = "E1"),
-            "design:$DESIGN:contract:C1" to base.copy(design = DESIGN, designContract = "C1"),
-            "design:$DESIGN:question:Q3" to base.copy(design = DESIGN, designQuestion = "Q3"),
-            "design:$DESIGN:step:S2" to base.copy(design = DESIGN, designStep = "S2"),
         )
 
         for ((key, expected) in cases) {

@@ -9,7 +9,6 @@ import io.github.joshsymonds.orrery.ui.ToolCall
 import io.github.joshsymonds.orrery.ui.foldConversation
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ConversationContractTest {
@@ -48,7 +47,6 @@ class ConversationContractTest {
                 .setText("Example task finished.")
                 .setNotice("task"),
         )
-        .setGoal("Example goal.")
         .addWaiting(WaitingMessage.newBuilder().setText("Example queued message.").setTime(1700000250L).setCanceled(false))
         .setContext(ConversationContextProto.newBuilder().setTokens(240000L).setWindow(1000000L))
         .build()
@@ -85,17 +83,11 @@ class ConversationContractTest {
                     ConversationItem("result", 1700000210L, "Example output.", "", "", "example-tool-use", false, "", "", 0L),
                     ConversationItem("notice", 1700000300L, "Example task finished.", "", "", "", false, "task", "", 0L),
                 ),
-                goal = "Example goal.",
                 waiting = listOf(WaitingItem("Example queued message.", 1700000250L, false)),
                 context = ConversationContext(tokens = 240000L, window = 1000000L),
             ),
             contractConversation(),
         )
-    }
-
-    @Test
-    fun contractExampleCarriesNonEmptyGoal() {
-        assertTrue(contractResponse.goal.isNotEmpty())
     }
 
     @Test

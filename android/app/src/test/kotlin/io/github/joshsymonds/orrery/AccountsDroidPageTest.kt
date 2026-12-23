@@ -15,7 +15,6 @@ import com.connectrpc.Code
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import io.github.joshsymonds.orrery.gen.orrery.v1.Account
 import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.RouteContext
@@ -33,7 +32,6 @@ import org.robolectric.annotation.Config
 import org.robolectric.android.controller.ActivityController
 
 private const val PANES_PATH = "/orrery.v1.Panes/List"
-private const val EPICS_LIST_PATH = "/orrery.v1.Epics/List"
 private const val ACCOUNTS_LIST_PATH = "/orrery.v1.Accounts/List"
 private const val ROUTES_GET_PATH = "/orrery.v1.Routes/Get"
 private const val PANE_TAG = "convo:pane:example-host:%1"
@@ -58,7 +56,6 @@ class AccountsDroidPageTest {
         server = FakeOrreryServer()
         ServerSettings(context).saveServerUrl(server.baseUrl)
         server.respond(PANES_PATH, PanesListResponse.newBuilder().addPanes(paneProto("%1", "alpha-build")).build())
-        server.respond(EPICS_LIST_PATH, EpicsListResponse.getDefaultInstance())
         server.respond(ACCOUNTS_LIST_PATH, accountsProto())
         server.respond(ROUTES_GET_PATH, routesProto())
     }

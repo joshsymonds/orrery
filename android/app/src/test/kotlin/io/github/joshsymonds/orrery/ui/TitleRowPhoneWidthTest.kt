@@ -23,16 +23,13 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-private const val SLUG = "orrery-style-a2b-glance"
-private const val STATE = "building · 1h 12m"
-private const val BLOCKER = "waiting on the owner's answer"
-private val ACTIONS = listOf("talk", "pause", "stop")
-
+private const val SLUG = "a-synthetic-page-name-24"
+private val ACTIONS = listOf("copy", "rename", "stop")
 
 /**
- * The title row at a phone's width, with the longest content it carries: an epic's slug, a state with its phase time,
- * a blocker, and Talk, Pause and Stop, in the app's own monospace type. One row for all of it measured the state and actions first and left the crumbs
- * about one character, so on a phone (v0.85.3) the slug stood one letter to a line.
+ * The title row at a phone's width, with the longest content it carries: a page's slug and three actions, in the app's
+ * own type. One row for all of it measured the actions first and left the crumbs about one character, so on a phone
+ * (v0.85.3) the slug stood one letter to a line.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w411dp-h891dp")
@@ -43,7 +40,7 @@ class TitleRowPhoneWidthTest {
     val composeRule = mainThreadComposeRule()
 
     @Test
-    fun theEpicPagesSlugStaysOnOneLineBesideStateBlockerAndActions() {
+    fun aPagesSlugStaysOnOneLineBesideItsActions() {
         setRow(listOf(Crumb("orrery") {}, Crumb(SLUG)))
 
         val slug = layout(hasTestTag("crumb:1"))
@@ -54,21 +51,8 @@ class TitleRowPhoneWidthTest {
     }
 
     @Test
-    fun theContractPagesSlugStaysOnOneLineAsAMiddleCrumb() {
-        setRow(listOf(Crumb("orrery") {}, Crumb(SLUG) {}, Crumb("contract")))
-
-        val slug = layout(hasText(SLUG) and hasAnyAncestor(hasTestTag("crumb:1")))
-        assertEquals("the slug's lines", 1, slug.lineCount)
-        assertEquals("the slug's shown characters", SLUG.length, slug.getLineEnd(0, visibleEnd = true))
-        val contract = layout(hasTestTag("crumb:2"))
-        assertEquals("the last crumb's lines", 1, contract.lineCount)
-        assertEquals("the last crumb shows whole", "contract".length, contract.getLineEnd(0, visibleEnd = true))
-        assertAllShown()
-    }
-
-    @Test
-    fun thePhasePageShowsItsOwnCrumbWholeAndTheSlugOnOneLine() {
-        val page = "R12 · integrating"
+    fun aPageUnderTheSlugShowsItsOwnCrumbWholeAndTheSlugOnOneLine() {
+        val page = "account usage"
         setRow(listOf(Crumb("orrery") {}, Crumb(SLUG) {}, Crumb(page)))
 
         val slug = layout(hasText(SLUG) and hasAnyAncestor(hasTestTag("crumb:1")))
@@ -97,7 +81,7 @@ class TitleRowPhoneWidthTest {
     private fun setRow(crumbs: List<Crumb>) {
         composeRule.setContent {
             OrreryTheme {
-                TitleRow(crumbs = crumbs, onBack = {}, state = STATE, blocker = BLOCKER) {
+                TitleRow(crumbs = crumbs, onBack = {}) {
                     ACTIONS.forEach { action ->
                         TextButton(onClick = {}, modifier = Modifier.testTag("action:$action")) {
                             Text(if (action == "stop") "Stop…" else action.replaceFirstChar { it.uppercase() })
@@ -109,10 +93,10 @@ class TitleRowPhoneWidthTest {
         composeRule.waitForIdle()
     }
 
-    /** The state, the blocker and every action lie inside the screen's width. */
+    /** Every action lies inside the screen's width. */
     private fun assertAllShown() {
         val right = rootWidth()
-        (listOf("title-state", "title-blocker") + ACTIONS.map { "action:$it" }).forEach { tag ->
+        ACTIONS.map { "action:$it" }.forEach { tag ->
             val bounds = composeRule.onNode(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
             assertTrue("$tag ends inside the screen", bounds.right <= right)
             assertTrue("$tag has width", bounds.width > 0f)

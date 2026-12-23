@@ -18,16 +18,9 @@ import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.StreamEnd
 import io.github.joshsymonds.orrery.awaitExactlyOne
-import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem as ConversationItemProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState
-import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.Epic
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicStep
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsGetResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsHistoryResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostEntry as HostEntryProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
@@ -36,7 +29,6 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.ListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.MarkSeenResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.PendingEvent
 import io.github.joshsymonds.orrery.gen.orrery.v1.QueuedMessage
 import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.WaitingMessage
@@ -51,12 +43,12 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-// R4 end to end, on invented hosts with one that does not answer: a pane flagged unreachable, a headless session on that
-// host, an epic and a step on it. Each title row draws the offline mark, the grey dashed ring and the words, and never a
-// stopped glyph. A pane's, session's or step's dock on such a host offers its composer, its queue, Interrupt and More
-// stop, as a host that answers does, and never says the host does not answer. A pane on a host that answers draws no
-// mark. The inbox, served the same answers, draws the pane, session and step rows with the grey ring and the word, and the
-// epic's host with the mark. Checks read semantics only, and every screen runs on the fixed clock NOW.
+// R4 end to end, on invented hosts with one that does not answer: a pane flagged unreachable and a headless session on
+// that host. Each head draws the offline mark, the grey dashed ring and the words, and never a stopped glyph. A pane's or
+// session's dock on such a host offers its composer, its queue, Interrupt and More stop, as a host that answers does, and
+// never says the host does not answer. A pane on a host that answers draws no mark. The inbox, served the same answers,
+// draws the pane and session rows with the grey ring and the word. Checks read semantics only, and every screen runs on
+// the fixed clock NOW.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w400dp-h1200dp")
@@ -71,20 +63,9 @@ class HostsDroidUnreachableTest {
         const val SESSION_STREAM = "/orrery.v1.Sessions/WatchConversation"
         const val LIST_HEADLESS = "/orrery.v1.Sessions/ListHeadless"
         const val SESSIONS_LIST = "/orrery.v1.Sessions/List"
-        const val EPICS_LIST = "/orrery.v1.Epics/List"
-        const val EPICS_GET = "/orrery.v1.Epics/Get"
-        const val EPICS_HISTORY = "/orrery.v1.Epics/History"
-        const val CONTRACTS_LIST = "/orrery.v1.Contracts/List"
-        const val DESIGNS_LIST = "/orrery.v1.Designs/List"
         const val CONVO_ID = "synthetic-convo"
-        const val INBOX_EPIC_ID = "lighthouse/silent-epic"
-        const val SILENT_STEP_ID = "silent-step"
-        const val SERVING_STEP_ID = "serving-step"
         const val PANE_ID = "%7"
         const val SESSION_ID = "fedcba9876543210fedcba9876543210"
-        const val STEP_LABEL = "synthetic step"
-        const val GOAL = "synthetic goal text"
-        const val HEAD_TITLE = "head-title"
         const val MACHINE_BAND = "machine-band"
         const val DOCK_WORD = "dock-word"
         const val OFFLINE = "offline"
@@ -96,11 +77,9 @@ class HostsDroidUnreachableTest {
         const val SERVING = "example-serving"
         const val SILENT = "example-silent"
 
-        // The inbox's rows, as the inbox keys them, on the pane, session, epic and step above.
+        // The inbox's rows, as the inbox keys them, on the pane and session above.
         const val INBOX_PANE_ROW = "convo:pane:$SILENT:$PANE_ID"
         const val INBOX_SESSION_ROW = "convo:session:$SESSION_ID"
-        const val INBOX_EPIC_ROW = "hung:epic:$INBOX_EPIC_ID"
-        const val INBOX_STEP_ROW = "step:$SILENT_STEP_ID"
     }
 
     @get:Rule
@@ -187,7 +166,6 @@ class HostsDroidUnreachableTest {
             PANE_CONVERSATION,
             ConversationResponse.newBuilder()
                 .setOrigin("synthetic origin")
-                .setGoal(GOAL)
                 .addItems(ConversationItemProto.newBuilder().setKind("reply").setText("synthetic reply").build())
                 .addWaiting(WaitingMessage.newBuilder().setText("synthetic waiting message").setTime(NOW - 10).build())
                 .build(),
@@ -206,13 +184,12 @@ class HostsDroidUnreachableTest {
     }
 
     /**
-     * One working headless session on [host], whose first delta holds its state and goal, a queued message and an event
-     * that waits until the owner speaks, and whose stream stays open.
+     * One working headless session on [host], whose first delta holds its state and a queued message, and whose stream
+     * stays open.
      */
     private fun serveSession(server: FakeOrreryServer, host: String) {
         val state = ConversationState.newBuilder()
             .setOrigin("synthetic origin")
-            .setGoal(GOAL)
             .setSession(
                 HeadlessSession.newBuilder()
                     .setId(SESSION_ID)
@@ -223,7 +200,6 @@ class HostsDroidUnreachableTest {
                     .setSeen(NOW - 60)
                     .setHost(host),
             )
-            .addPending(PendingEvent.newBuilder().setId("synthetic-event").setKind("question").setWaits("speak"))
             .build()
         val delta = SessionsWatchConversationResponse.newBuilder()
             .setTranscript(SESSION_ID)
@@ -258,29 +234,8 @@ class HostsDroidUnreachableTest {
         }
     }
 
-    /** A step's session whose stream opens with no delta, and the Host.Status read the step's title row waits for. */
-    private fun serveStep(server: FakeOrreryServer) {
-        server.route(SESSION_STREAM) { Reply.Stream(emptyList(), StreamEnd.Open) }
-        server.respond(HOST_STATUS, hostStatus())
-    }
-
-    /** The running step screen of a step on [host], which names its host itself, so the title row draws that host. */
-    private fun setStep(server: FakeOrreryServer, host: String) {
-        val client = OrreryClient(server.baseUrl)
-        composeRule.setContent {
-            MaterialTheme {
-                SessionScreen(
-                    SESSION_ID,
-                    client,
-                    step = StepMode(held = false, label = STEP_LABEL, host = host),
-                    clock = { NOW },
-                )
-            }
-        }
-    }
-
-    // Round 8 (D7, audit 1 H6 and H7): the open head names a down host in the machine's band, with its mark, where the
-    // title row's label carried it; the band is drawn for a down host even with the machine hidden.
+    // The open head names a down host in the machine's band, with its mark; the band is drawn for a down
+    // host even with the machine hidden.
     @Test
     fun aPaneFlaggedUnreachableDrawsTheMarkInItsMachineBandAndItsDockOffersItsWholeDock() {
         FakeOrreryServer().use { server ->
@@ -315,22 +270,6 @@ class HostsDroidUnreachableTest {
     }
 
     @Test
-    fun aStepOnAHostThatDoesNotAnswerDrawsTheMarkInItsTitleRowAndItsDockOffersItsWholeDock() {
-        FakeOrreryServer().use { server ->
-            serveStep(server)
-            setStep(server, SILENT)
-
-            composeRule.awaitExactlyOne(hasTestTag(HOST_OFFLINE))
-            assertEquals(listOf(OrreryTokens.Ink.three), ringColours(hasTestTag(HOST_OFFLINE)))
-            under(HOST_OFFLINE, hasText(OFFLINE_WORDS)).assertCountEquals(1)
-            composeRule.onAllNodes(hasContentDescription("stopped"), useUnmergedTree = true).assertCountEquals(0)
-
-            composeRule.awaitExactlyOne(hasTestTag("dock-more"))
-            assertDockOffers("dock-interrupt", "dock-more")
-        }
-    }
-
-    @Test
     fun aSessionOnAHostThatAnswersOffersItsQueueInterruptAndMoreStop() {
         FakeOrreryServer().use { server ->
             serveSession(server, host = SERVING)
@@ -341,69 +280,6 @@ class HostsDroidUnreachableTest {
             listOf("composer", "dock-waits", "dock-interrupt", "dock-more").forEach { tag ->
                 assertEquals("the $tag on a host that answers", 1, countTag(tag))
             }
-        }
-    }
-
-    @Test
-    fun aStepOnAHostThatAnswersOffersInterruptAndMoreStop() {
-        FakeOrreryServer().use { server ->
-            serveStep(server)
-            setStep(server, SERVING)
-
-            composeRule.awaitExactlyOne(hasTestTag("dock-more"))
-            assertEquals(0, countTag(HOST_OFFLINE))
-            assertEquals(1, countTag("dock-interrupt"))
-        }
-    }
-
-    /** A live epic on [SILENT] with no steps, so the epic's host is the only host mark its screen draws: its title row's. */
-    private fun serveEpic(server: FakeOrreryServer) {
-        val epic = EpicsGetResponse.newBuilder()
-            .setEpic(
-                Epic.newBuilder()
-                    .setId(INBOX_EPIC_ID)
-                    .setRepository("lighthouse")
-                    .setSlug("silent-epic")
-                    .setChanged(NOW - 30)
-                    .setLive(true)
-                    .setSource("orreryd")
-                    .setHost(SILENT),
-            )
-            .build()
-        server.respond(EPICS_GET, epic)
-        server.respond(EPICS_HISTORY, EpicsHistoryResponse.getDefaultInstance())
-        server.respond(HOST_STATUS, hostStatus())
-    }
-
-    /** Mounts the epic screen of [INBOX_EPIC_ID] on a client of [server], on the fixed clock. */
-    private fun setEpic(server: FakeOrreryServer) {
-        val client = OrreryClient(server.baseUrl)
-        composeRule.setContent {
-            MaterialTheme {
-                EpicScreen(
-                    client = client,
-                    epicId = INBOX_EPIC_ID,
-                    onBack = {},
-                    onOpenStep = {},
-                    onOpenContract = {},
-                    onTalk = {},
-                    listedSteerer = { null },
-                    now = { NOW },
-                )
-            }
-        }
-    }
-
-    @Test
-    fun anEpicOnAHostThatDoesNotAnswerDrawsTheMarkInItsTitleRowNeverStopped() {
-        FakeOrreryServer().use { server ->
-            serveEpic(server)
-            setEpic(server)
-
-            composeRule.awaitExactlyOne(hasTestTag(HOST_OFFLINE))
-            assertEquals(listOf(OrreryTokens.Ink.three), ringColours(hasTestTag(HOST_OFFLINE)))
-            under(HOST_OFFLINE, hasText(OFFLINE_WORDS)).assertCountEquals(1)
-            composeRule.onAllNodes(hasContentDescription("stopped"), useUnmergedTree = true).assertCountEquals(0)
         }
     }
 
@@ -460,44 +336,15 @@ class HostsDroidUnreachableTest {
             .setHost(host)
             .build()
 
-    /** A running step on [host], as the epic lists it. */
-    private fun epicStep(id: String, host: String): EpicStep =
-        EpicStep.newBuilder()
-            .setId(id)
-            .setTask("synthetic-task")
-            .setAgent("synthetic-agent")
-            .setStatus("working")
-            .setStarted(NOW - 60)
-            .setDoing("Synthetic work.")
-            .setHost(host)
-            .build()
-
-    /** A live epic on [SILENT], with one running step on [SILENT] and one on [SERVING]. */
-    private fun inboxEpic(): Epic =
-        Epic.newBuilder()
-            .setId(INBOX_EPIC_ID)
-            .setRepository("lighthouse")
-            .setSlug("silent-epic")
-            .setChanged(NOW - 30)
-            .setLive(true)
-            .setSource("orreryd")
-            .setHost(SILENT)
-            .addRunningSteps(epicStep(SILENT_STEP_ID, SILENT))
-            .addRunningSteps(epicStep(SERVING_STEP_ID, SERVING))
-            .build()
-
     /**
-     * The inbox's reads, served from the fake server: an unreachable pane, a headless session, a live epic and a step on
-     * [SILENT], and the host status that says [SILENT] does not answer. The lists the inbox reads with no rows answer empty.
+     * The inbox's reads, served from the fake server: an unreachable pane and a headless session on [SILENT], and the
+     * host status that says [SILENT] does not answer. The lists the inbox reads with no rows answer empty.
      */
     private fun serveInbox(server: FakeOrreryServer) {
         server.respond(HOST_STATUS, hostStatus())
         server.respond(PANES_LIST, PanesListResponse.newBuilder().addPanes(inboxPane(SILENT, unreachable = true)).build())
         server.respond(LIST_HEADLESS, ListHeadlessResponse.newBuilder().addSessions(inboxSession(SILENT)).build())
         server.respond(SESSIONS_LIST, ListResponse.getDefaultInstance())
-        server.respond(EPICS_LIST, EpicsListResponse.newBuilder().addEpics(inboxEpic()).build())
-        server.respond(CONTRACTS_LIST, ContractsListResponse.getDefaultInstance())
-        server.respond(DESIGNS_LIST, DesignsListResponse.getDefaultInstance())
     }
 
     /** Mounts the inbox, as the home page draws it, on a client of [server]. */
@@ -529,8 +376,6 @@ class HostsDroidUnreachableTest {
                 under(row, hasContentDescription("stopped")).assertCountEquals(0)
                 under(row, hasText(OFFLINE_WORDS)).assertCountEquals(1)
             }
-            composeRule.onAllNodes(hasTestTag(INBOX_EPIC_ROW)).assertCountEquals(0)
-            composeRule.onAllNodes(hasTestTag(INBOX_STEP_ROW)).assertCountEquals(0)
         }
     }
 }

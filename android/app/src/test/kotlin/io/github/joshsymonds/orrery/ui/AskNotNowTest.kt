@@ -11,9 +11,6 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import com.connectrpc.Code
-import io.github.joshsymonds.orrery.api.EpicQuestionChoiceRow
-import io.github.joshsymonds.orrery.api.EpicQuestionRow
-import io.github.joshsymonds.orrery.api.EpicRow
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Pane
@@ -69,27 +66,6 @@ class AskNotNowTest {
         putOff = putOff,
     )
 
-    private fun epicRow(): EpicRow = EpicRow(
-        id = "epic-1",
-        repository = "example-repo",
-        slug = "example-epic",
-        outcome = "",
-        changed = NOW - 30,
-        live = true,
-        runningSteps = emptyList(),
-        endedSteps = 0,
-        path = "/home/user/example-repo",
-        phaseAt = NOW - 60,
-    )
-
-    private fun epicQuestion(): EpicQuestionRow = EpicQuestionRow(
-        id = "question-1",
-        text = "Pick a stack?",
-        turn = 1L,
-        asked = NOW - 60,
-        choices = listOf(EpicQuestionChoiceRow(id = "alpha", does = "Use alpha")),
-    )
-
     private fun setHost(server: FakeOrreryServer, onRefresh: () -> Unit) {
         val client = OrreryClient(server.baseUrl)
         composeRule.setContent {
@@ -112,25 +88,6 @@ class AskNotNowTest {
             composeRule.waitForIdle()
 
             composeRule.onNodeWithTag("ask-not-now").assertIsDisplayed()
-            composeRule.onAllNodesWithTag("ask-bring-back").assertCountEquals(0)
-        }
-    }
-
-    @Test
-    fun anEpicOrParkAskDrawsNoNotNowOrBringBack() {
-        FakeOrreryServer().use { server ->
-            setHost(server) {}
-
-            model.value = epicAsk(epicRow(), epicQuestion())
-            composeRule.waitForIdle()
-            composeRule.onNodeWithTag("ask").assertIsDisplayed()
-            composeRule.onAllNodesWithTag("ask-not-now").assertCountEquals(0)
-            composeRule.onAllNodesWithTag("ask-bring-back").assertCountEquals(0)
-
-            model.value = parkAsk(epicRow(), "Parked")
-            composeRule.waitForIdle()
-            composeRule.onNodeWithTag("ask").assertIsDisplayed()
-            composeRule.onAllNodesWithTag("ask-not-now").assertCountEquals(0)
             composeRule.onAllNodesWithTag("ask-bring-back").assertCountEquals(0)
         }
     }

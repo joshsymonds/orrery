@@ -1,9 +1,5 @@
 package io.github.joshsymonds.orrery.ui
 
-import io.github.joshsymonds.orrery.api.EpicRequirementRow
-import io.github.joshsymonds.orrery.api.EpicUsageSession
-import io.github.joshsymonds.orrery.api.EvidenceRunRow
-import io.github.joshsymonds.orrery.api.StepRow
 import io.github.joshsymonds.orrery.api.UsageTotal
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -140,94 +136,6 @@ class UsageFiguresTest {
             listOutputNanoUsd = 30_000_000L,
             listCacheReadNanoUsd = 50_000_000L,
             listCacheWriteNanoUsd = 60_000_000L,
-        ),
-    )
-
-    /** The steps of an invented epic: two steps on task T1, a judge of requirement R2, an orphan judge and a planner. */
-    private val epicSteps = listOf(
-        step("sess-step-t1-impl", task = "T1", agent = "haiku", role = "implementer"),
-        step("sess-step-t1-review", task = "T1", agent = "sonnet", role = "reviewer", readOnly = true),
-        step("sess-step-judge", task = "evidence-run-r2", agent = "opus", role = "evidence", readOnly = true),
-        step("sess-step-orphan", task = "evidence-run-gone", agent = "haiku", role = "evidence", readOnly = true),
-        step("sess-step-plan", agent = "opus", role = "planner"),
-    )
-
-    /** The requirements of the invented epic: R2, whose evidence run is run-r2. */
-    private val epicRequirements = listOf(
-        EpicRequirementRow(
-            id = "R2",
-            text = "The export writes a file",
-            evidence = "the export test",
-            kind = "check",
-            runs = listOf(evidenceRun("run-r2")),
-        ),
-    )
-
-    /**
-     * The invented epic's sessions: its steerer, shared, with two totals sent smallest first; its five steps; and a session
-     * no step is. The steerer's spend is not in the epic's total, so the header leaves it out.
-     */
-    private val epicSessions = listOf(
-        EpicUsageSession(
-            session = "sess-steer-example",
-            shared = true,
-            totals = listOf(
-                total(
-                    model = "haiku-5-5",
-                    agentType = "Explore",
-                    requests = 5L,
-                    cacheWriteTokens = 500L,
-                    billed = 1_500_000_000L,
-                    list = 2_000_000_000L,
-                ),
-                total(
-                    model = "opus-5-5",
-                    requests = 10L,
-                    cacheWriteTokens = 1_000L,
-                    billed = 2_500_000_000L,
-                    list = 3_000_000_000L,
-                ),
-            ),
-        ),
-        EpicUsageSession(
-            session = "sess-step-t1-impl",
-            shared = false,
-            totals = listOf(
-                total(model = "haiku-5-5", requests = 40L, cacheWriteTokens = 9_000L, billed = 480_000_000L, list = 600_000_000L),
-            ),
-        ),
-        EpicUsageSession(
-            session = "sess-step-t1-review",
-            shared = false,
-            totals = listOf(
-                total(model = "sonnet-5-5", requests = 12L, cacheWriteTokens = 3_000L, billed = 180_000_000L, list = 240_000_000L),
-            ),
-        ),
-        EpicUsageSession(
-            session = "sess-step-judge",
-            shared = false,
-            totals = listOf(
-                total(model = "opus-5-5", requests = 6L, cacheWriteTokens = 1_500L, billed = 200_000_000L, list = 250_000_000L),
-            ),
-        ),
-        EpicUsageSession(
-            session = "sess-step-orphan",
-            shared = false,
-            totals = listOf(
-                total(model = "haiku-5-5", requests = 2L, cacheWriteTokens = 100L, billed = 20_000_000L, list = 20_000_000L),
-            ),
-        ),
-        EpicUsageSession(
-            session = "sess-step-plan",
-            shared = false,
-            totals = listOf(
-                total(model = "opus-5-5", requests = 3L, cacheWriteTokens = 400L, billed = 90_000_000L, list = 120_000_000L),
-            ),
-        ),
-        EpicUsageSession(
-            session = "sess-unknown-0123456789",
-            shared = false,
-            totals = listOf(total(model = "sonnet-5-5", requests = 1L, billed = 50_000_000L, list = 60_000_000L)),
         ),
     )
 
@@ -400,96 +308,6 @@ class UsageFiguresTest {
         assertEquals(listOf(0.0), rows.map { it.share })
     }
 
-    @Test
-    fun epicUsageFiguresNamesEachSessionByItsStepTheAgentOrItsIdAndTheSharedOneSteering() {
-        val figures = epicUsageFigures(epicSessions, epicSteps, epicRequirements)
-
-        assertEquals(
-            mapOf(
-                "sess-steer-example" to Pair("steering", "shared · not in total"),
-                "sess-step-t1-impl" to Pair("T1 implement", ""),
-                "sess-step-t1-review" to Pair("T1 review", ""),
-                "sess-step-judge" to Pair("R2 judge", ""),
-                "sess-step-orphan" to Pair("haiku", ""),
-                "sess-step-plan" to Pair("opus", ""),
-                "sess-unknown-0123456789" to Pair("sess-unk", ""),
-            ),
-            figures.rows.associate { it.session to Pair(it.name, it.note) },
-        )
-    }
-
-    @Test
-    fun epicUsageFiguresSumsTheHeaderOverTheSessionsThatAreNotShared() {
-        val figures = epicUsageFigures(epicSessions, epicSteps, epicRequirements)
-
-        assertEquals("$1.29", dollars(figures.list))
-        assertEquals("$1.02", dollars(figures.billed))
-    }
-
-    @Test
-    fun epicUsageFiguresListsItsRowsLargestListFirst() {
-        val figures = epicUsageFigures(epicSessions, epicSteps, epicRequirements)
-
-        assertEquals(
-            listOf(
-                "sess-steer-example",
-                "sess-step-t1-impl",
-                "sess-step-judge",
-                "sess-step-t1-review",
-                "sess-step-plan",
-                "sess-unknown-0123456789",
-                "sess-step-orphan",
-            ),
-            figures.rows.map { it.session },
-        )
-    }
-
-    @Test
-    fun epicUsageFiguresGiveASessionTheModelOfItsLargestTotalAndSumItsRequestsAndCacheWrite() {
-        val figures = epicUsageFigures(epicSessions, epicSteps, epicRequirements)
-
-        assertEquals(
-            EpicUsageRow(
-                session = "sess-steer-example",
-                name = "steering",
-                note = "shared · not in total",
-                model = "opus-5-5",
-                requests = 15L,
-                cacheWriteTokens = 1_500L,
-                list = 5_000_000_000L,
-            ),
-            figures.rows.first(),
-        )
-    }
-
-    @Test
-    fun epicUsageFiguresGiveASessionWithNoTotalsAnEmptyModelAndNoFigures() {
-        val figures = epicUsageFigures(
-            listOf(EpicUsageSession(session = "sess-quiet-0123456789", shared = false, totals = emptyList())),
-            emptyList(),
-            emptyList(),
-        )
-
-        assertEquals(
-            EpicUsageFigures(
-                list = 0L,
-                billed = 0L,
-                rows = listOf(
-                    EpicUsageRow(
-                        session = "sess-quiet-0123456789",
-                        name = "sess-qui",
-                        note = "",
-                        model = "",
-                        requests = 0L,
-                        cacheWriteTokens = 0L,
-                        list = 0L,
-                    ),
-                ),
-            ),
-            figures,
-        )
-    }
-
     /** total builds one total from the fields a test names: every other field is zero, and a kind cost no test names is unset. */
     private fun total(
         model: String = "",
@@ -520,50 +338,5 @@ class UsageFiguresTest {
             listOutputNanoUsd = listOutput,
             listCacheReadNanoUsd = listCacheRead,
             listCacheWriteNanoUsd = listCacheWrite,
-        )
-
-    /** evidenceRun is an evidence run with the given id and every other field empty or zero. */
-    private fun evidenceRun(id: String): EvidenceRunRow =
-        EvidenceRunRow(
-            id = id,
-            phase = "green",
-            source = "captured",
-            state = "ended",
-            exit = 0,
-            timedOut = false,
-            notCaptured = "",
-            verdict = "holds",
-            judgeReason = "",
-            passed = true,
-            revision = "",
-            created = 0L,
-            ended = 0L,
-            logBytes = 0L,
-            stderrBytes = 0L,
-            artifacts = emptyList(),
-        )
-
-    /** step is a step with the given id and every other field empty or zero. */
-    private fun step(
-        id: String,
-        task: String = "",
-        agent: String = "",
-        role: String = "",
-        readOnly: Boolean = false,
-    ): StepRow =
-        StepRow(
-            id = id,
-            task = task,
-            agent = agent,
-            end = "",
-            status = "",
-            held = false,
-            started = 0L,
-            ended = 0L,
-            doing = "",
-            checks = emptyList(),
-            reason = "",
-            role = role,
-            readOnly = readOnly,
         )
 }

@@ -74,7 +74,6 @@ class OrreryClientStreamTest {
         .setState(
             ConversationStateProto.newBuilder()
                 .setOrigin("Example opening prompt.")
-                .setGoal("Example goal.")
                 .addWaiting(WaitingMessage.newBuilder().setText("Example queued.").setTime(1700000300L).setCanceled(false))
                 .addWaiting(WaitingMessage.newBuilder().setText("Example cancelled.").setTime(1700000310L).setCanceled(true))
                 .setContext(ConversationContextProto.newBuilder().setTokens(1200L).setWindow(200000L))
@@ -102,7 +101,6 @@ class OrreryClientStreamTest {
         ),
         state = ConversationState(
             origin = "Example opening prompt.",
-            goal = "Example goal.",
             waiting = listOf(
                 WaitingItem(text = "Example queued.", time = 1700000300L, canceled = false),
                 WaitingItem(text = "Example cancelled.", time = 1700000310L, canceled = true),
@@ -158,7 +156,6 @@ class OrreryClientStreamTest {
         items = emptyList(),
         state = ConversationState(
             origin = "Example opening prompt.",
-            goal = "",
             waiting = emptyList(),
             context = null,
             pane = null,

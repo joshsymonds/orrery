@@ -20,7 +20,7 @@ class AskDeclineClientTest {
                 questionHash = "example-hash",
             )
 
-            assertEquals(StepCallResult.Landed, result)
+            assertEquals(CallResult.Landed, result)
             val request = server.requests.single()
             assertConnectRequest(CONTROL_DECLINE, request)
             val sent = DeclineRequest.parseFrom(request.body)
@@ -45,7 +45,7 @@ class AskDeclineClientTest {
                 questionHash = "",
             )
 
-            assertEquals(StepCallResult.Landed, result)
+            assertEquals(CallResult.Landed, result)
             val sent = DeclineRequest.parseFrom(server.requests.single().body)
             assertEquals("headless", sent.kind)
             assertEquals(SESSION_ID, sent.id)
@@ -67,7 +67,7 @@ class AskDeclineClientTest {
                 questionHash = "",
             )
 
-            assertEquals(StepCallResult.Refused("question: example-request is not open"), result)
+            assertEquals(CallResult.Refused("question: example-request is not open"), result)
         }
     }
 

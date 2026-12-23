@@ -28,7 +28,6 @@ import io.github.joshsymonds.orrery.api.RecordedRequest
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.StreamEnd
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
@@ -62,7 +61,6 @@ import java.nio.ByteBuffer
 
 private const val NOW = 1_700_000_000L
 private const val PANES_PATH = "/orrery.v1.Panes/List"
-private const val EPICS_LIST_PATH = "/orrery.v1.Epics/List"
 private const val SEEN_PATH = "/orrery.v1.Panes/MarkSeen"
 private const val HEADLESS_PATH = "/orrery.v1.Sessions/ListHeadless"
 private const val WATCH_PATH = "/orrery.v1.Sessions/WatchConversation"
@@ -99,7 +97,6 @@ class MainActivityTest {
         server = FakeOrreryServer()
         ServerSettings(context).saveServerUrl(server.baseUrl)
         server.respond(PANES_PATH, panesProto("%1" to "alpha-build", "%2" to "alpha-review"))
-        server.respond(EPICS_LIST_PATH, EpicsListResponse.getDefaultInstance())
         server.respond(SEEN_PATH, MarkSeenResponse.getDefaultInstance())
     }
 
@@ -580,7 +577,6 @@ class MainActivityTest {
         val second = FakeOrreryServer()
         try {
             second.respond(PANES_PATH, panesProto("%9" to "beta-deploy"))
-            second.respond(EPICS_LIST_PATH, EpicsListResponse.getDefaultInstance())
             launch()
             awaitNode(hasTestTag("convo:pane:example-host:%1"))
 

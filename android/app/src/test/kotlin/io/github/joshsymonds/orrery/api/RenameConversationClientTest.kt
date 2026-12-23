@@ -16,7 +16,7 @@ class RenameConversationClientTest {
 
             val result = OrreryClient(server.baseUrl).renamePane(host = HOST, pane = PANE_ID, title = TITLE)
 
-            assertEquals(StepCallResult.Landed, result)
+            assertEquals(CallResult.Landed, result)
             val request = server.requests.single()
             assertConnectRequest(PANES_RENAME, request)
             val sent = PanesRenameRequest.parseFrom(request.body)
@@ -33,7 +33,7 @@ class RenameConversationClientTest {
 
             val result = OrreryClient(server.baseUrl).renameSession(id = SESSION_ID, title = TITLE)
 
-            assertEquals(StepCallResult.Landed, result)
+            assertEquals(CallResult.Landed, result)
             val request = server.requests.single()
             assertConnectRequest(CONTROL_RENAME, request)
             val sent = RenameRequest.parseFrom(request.body)
@@ -49,7 +49,7 @@ class RenameConversationClientTest {
 
             val result = OrreryClient(server.baseUrl).renamePane(host = HOST, pane = PANE_ID, title = TITLE)
 
-            assertEquals(StepCallResult.Refused("pane is gone"), result)
+            assertEquals(CallResult.Refused("pane is gone"), result)
         }
     }
 
@@ -60,7 +60,7 @@ class RenameConversationClientTest {
 
             val result = OrreryClient(server.baseUrl).renameSession(id = SESSION_ID, title = TITLE)
 
-            assertEquals(StepCallResult.Refused("no such session"), result)
+            assertEquals(CallResult.Refused("no such session"), result)
         }
     }
 

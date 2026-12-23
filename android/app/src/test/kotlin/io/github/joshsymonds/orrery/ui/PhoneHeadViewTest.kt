@@ -89,7 +89,7 @@ class PhoneHeadViewTest {
     private fun assertOnlyTheTitleRow() {
         composeRule.onNodeWithTag(TITLE_TAG).assertIsDisplayed()
         composeRule.onAllNodesWithTag(MACHINE_TAG).assertCountEquals(0)
-        listOf("band", "band-goal", "band-hide", "compact-head", "compact-asking").forEach { gone ->
+        listOf("band", "band-hide", "compact-head", "compact-asking").forEach { gone ->
             composeRule.onAllNodesWithTag(gone, useUnmergedTree = true).assertCountEquals(0)
         }
     }
@@ -101,7 +101,7 @@ class PhoneHeadViewTest {
         composeRule.onNodeWithTag(HEAD_TAG).assert(stateIs("open"))
         composeRule.onNodeWithTag(TITLE_TAG).assertIsDisplayed()
         composeRule.onNodeWithTag(MACHINE_TAG).assertIsDisplayed()
-        listOf("band", "band-goal", "compact-head").forEach { gone ->
+        listOf("band", "compact-head").forEach { gone ->
             composeRule.onAllNodesWithTag(gone, useUnmergedTree = true).assertCountEquals(0)
         }
     }

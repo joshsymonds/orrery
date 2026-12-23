@@ -12,7 +12,6 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import io.github.joshsymonds.orrery.api.ConversationItem
-import io.github.joshsymonds.orrery.api.StepFacts
 import io.github.joshsymonds.orrery.mainThreadComposeRule
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 import io.github.joshsymonds.orrery.ui.theme.inLabelCase
@@ -31,8 +30,6 @@ private const val T1 = 1_700_000_000L
 private const val ONE_DAY = 86_400L
 private const val NOW_SAME_DAY = T1
 private val UTC: ZoneId = ZoneId.of("UTC")
-private const val SLUG = "rota"
-private const val EPIC = "synthetic/$SLUG"
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -60,9 +57,6 @@ class ShapesTranscriptTest {
         tokens: Long = 0L,
         promptId: String = "",
         sender: String = "",
-        round: Int = 0,
-        epic: String = "",
-        stepFacts: StepFacts? = null,
     ) = ConversationItem(
         kind = kind,
         time = time,
@@ -76,9 +70,6 @@ class ShapesTranscriptTest {
         tokens = tokens,
         promptId = promptId,
         sender = sender,
-        round = round,
-        epic = epic,
-        stepFacts = stepFacts,
     )
 
     private fun prompt(sender: String, text: String = "synthetic prompt", promptId: String = "") =
@@ -113,92 +104,12 @@ class ShapesTranscriptTest {
     }
 
     @Test
-    fun stepEndEventFoldsToAStepEndWithItsFacts() {
-        val facts = StepFacts(rounds = 1, seconds = 480, counted = true, files = 2, added = 96, removed = 4)
-        val text = block(
-            "step_end",
-            "step:s-1",
-            "Wrote the CSV writer.",
-            " end=\"done\" status=\"done\" agent=\"csv-writer\"",
-        )
+    fun eventFoldsToAnEventWithItsTimeAndPromptId() {
+        val event = block("mystery", "session:x", "Synthetic body.")
 
         assertEquals(
-            // The end carries its step's id, s-1, which a design's record names its steps by (round 8, audit J5).
-            listOf(ConvoEntry.StepEnd("s-1", "csv-writer", "done", "Wrote the CSV writer.", facts, T1, "p-2", step = "s-1")),
-            fold(item("prompt", text = text, sender = "event", promptId = "p-2", stepFacts = facts)),
-        )
-    }
-
-    @Test
-    fun stepEndWhoIsItsTaskWhenTheBlockNamesOne() {
-        val text = block(
-            "step_end",
-            "step:s-1",
-            "Wrote the CSV writer.",
-            " end=\"done\" status=\"done\" agent=\"csv-writer\" task=\"rota-export\"",
-        )
-
-        assertEquals(
-            // Named by its task, the end still carries its step's id, s-1 (round 8, audit J5).
-            listOf(ConvoEntry.StepEnd("rota-export", "csv-writer", "done", "Wrote the CSV writer.", null, T1, "p-2", step = "s-1")),
-            fold(item("prompt", text = text, sender = "event", promptId = "p-2")),
-        )
-    }
-
-    @Test
-    fun epicQuestionParkReleaseAndEndFoldToEpicEvents() {
-        val kinds = listOf("question", "park", "release", "end")
-        val items = kinds.mapIndexed { index, kind ->
-            item(
-                "prompt",
-                text = block(kind, "epic:$EPIC:e-$index", "Synthetic sentence. More."),
-                sender = "event",
-                promptId = "p-$index",
-            )
-        }
-
-        assertEquals(
-            kinds.mapIndexed { index, kind ->
-                ConvoEntry.EpicEvent(kind, EPIC, "e-$index", "Synthetic sentence.", T1, "p-$index")
-            },
-            fold(*items.toTypedArray()),
-        )
-    }
-
-    @Test
-    fun epicCreateWithANonErrorResultFoldsToCreated() {
-        val entries = fold(
-            item("tool", tool = "change_create", id = "c-1", epic = EPIC),
-            item("result", id = "c-1", text = "synthetic ok"),
-        )
-
-        assertEquals(listOf(ConvoEntry.Created(EPIC, T1)), entries)
-    }
-
-    @Test
-    fun epicCreateWithAnErrorResultFoldsToAnOrdinaryCall() {
-        val entries = fold(
-            item("tool", tool = "change_create", id = "c-1", epic = EPIC),
-            item("result", id = "c-1", text = "synthetic failure", error = true),
-        )
-
-        assertEquals(listOf(ConvoEntry.Tool(ToolCall("c-1", "change_create", "synthetic input", "synthetic failure", true, T1, ended = T1))), entries)
-    }
-
-    @Test
-    fun movedEventFoldsToAMoveAndOtherEventsToAnEvent() {
-        val moved = block("moved", "epic:$EPIC:A3", "Synthetic steering for the conversation that took it.")
-        val other = block("mystery", "epic:$EPIC:x", "Synthetic body.")
-
-        assertEquals(
-            listOf(
-                ConvoEntry.Move(MoveLineEvent.Took(EPIC), T1, "p-3"),
-                ConvoEntry.Event(other, T1, "p-4"),
-            ),
-            fold(
-                item("prompt", text = moved, sender = "event", promptId = "p-3"),
-                item("prompt", text = other, sender = "event", promptId = "p-4"),
-            ),
+            listOf(ConvoEntry.Event(event, T1, "p-4")),
+            fold(prompt("event", text = event, promptId = "p-4")),
         )
     }
 
@@ -207,28 +118,6 @@ class ShapesTranscriptTest {
         assertEquals(
             listOf(ConvoEntry.Cron("Nightly sweep.", T1, "p-5")),
             fold(prompt("cron", text = "Nightly sweep.", promptId = "p-5")),
-        )
-    }
-
-    @Test
-    fun briefAndRoundZeroEngineFoldToEngineFolds() {
-        assertEquals(
-            listOf(
-                ConvoEntry.Brief("Brief text.", T1, "p-6"),
-                ConvoEntry.Engine("Engine text.", T1, "p-7"),
-            ),
-            fold(
-                item("prompt", text = "Brief text.", sender = "brief", promptId = "p-6"),
-                item("prompt", text = "Engine text.", sender = "engine", round = 0, promptId = "p-7"),
-            ),
-        )
-    }
-
-    @Test
-    fun engineRoundOneOrLaterFoldsToACheckWithItsRound() {
-        assertEquals(
-            listOf(ConvoEntry.Check(2, "Send back.", T1, "p-8")),
-            fold(item("prompt", text = "Send back.", sender = "engine", round = 2, promptId = "p-8")),
         )
     }
 
@@ -356,80 +245,12 @@ class ShapesTranscriptTest {
     }
 
     @Test
-    fun stepEndDrawsAStepEndBlockWithItsVerdictRailAndFacts() {
-        val facts = StepFacts(rounds = 1, seconds = 480, counted = true, files = 2, added = 96, removed = 4)
-        setEntries(ConvoEntry.StepEnd("rota-export", "csv-writer", "done", "Wrote the CSV writer.", facts, T1, "p-3"))
-
-        composeRule.onNodeWithTag("block:stepend").assertIsDisplayed()
-        composeRule.onNodeWithText("STEP ENDED").assertIsDisplayed()
-        composeRule.onNodeWithText("+96").assertIsDisplayed()
-        assertRailTone("block:stepend", "ok")
-    }
-
-    @Test
-    fun epicQuestionDrawsAnAttentionEpicEventWithItsSlug() {
-        setEntries(ConvoEntry.EpicEvent("question", EPIC, "Q1", "Which rota?", T1, "p-4"))
-
-        composeRule.onNodeWithTag("block:epicevent").assertIsDisplayed()
-        composeRule.onNodeWithText("CHANGE").assertIsDisplayed()
-        composeRule.onNodeWithText("Which rota?").assertIsDisplayed()
-        composeRule.onNodeWithText(SLUG).assertIsDisplayed()
-        composeRule.onNodeWithTag("icon:question").assertIsDisplayed()
-        assertRailTone("block:epicevent", "attention")
-    }
-
-    @Test
-    fun epicEndDrawsAQuietEpicEventWithTheStopIcon() {
-        setEntries(ConvoEntry.EpicEvent("end", EPIC, "synthetic phase", "Ended the epic.", T1, "p-5"))
-
-        composeRule.onNodeWithTag("icon:stop").assertIsDisplayed()
-        assertRailTone("block:epicevent", "quiet")
-    }
-
-    @Test
-    fun createdDrawsAnEngineEpicEventWithTheGaugeIcon() {
-        setEntries(ConvoEntry.Created(EPIC, T1))
-
-        composeRule.onNodeWithTag("block:epicevent").assertIsDisplayed()
-        composeRule.onNodeWithText("Created the Change from the accepted contract.").assertIsDisplayed()
-        composeRule.onNodeWithTag("icon:gauge").assertIsDisplayed()
-        assertRailTone("block:epicevent", "engine")
-    }
-
-    @Test
-    fun movedDrawsTheMoveLine() {
-        setEntries(ConvoEntry.Move(MoveLineEvent.Took(EPIC), T1, "p-6"))
-
-        composeRule.onNodeWithTag("move-line").assertIsDisplayed()
-    }
-
-    @Test
-    fun briefDrawsAnEngineFoldWithFromTheEngineAndNoRail() {
-        setEntries(ConvoEntry.Brief("Brief text.", T1, "p-7"))
-
-        composeRule.onNodeWithTag("line:fold").assertIsDisplayed()
-            .assertTextContains("Brief")
-            .assertTextContains("from the engine")
-        composeRule.onAllNodesWithTag("rail", useUnmergedTree = true).assertCountEquals(0)
-    }
-
-    @Test
-    fun engineRoundZeroDrawsAnEngineFoldNamedByItsFirstLine() {
+    fun anEnginePromptDrawsAnEngineFoldNamedByItsFirstLine() {
         setEntries(ConvoEntry.Engine("First line.\nSecond line.", T1, "p-8"))
 
         composeRule.onNodeWithTag("line:fold").assertIsDisplayed()
             .assertTextContains("Engine")
             .assertTextContains("First line.")
-    }
-
-    @Test
-    fun checkDrawsACheckBlockWithItsRoundAndTheEngineRail() {
-        setEntries(ConvoEntry.Check(2, "Send back.", T1, "p-9"))
-
-        composeRule.onNodeWithTag("block:checks").assertIsDisplayed()
-        composeRule.onNodeWithText("CHECKS").assertIsDisplayed()
-        composeRule.onNodeWithText("round 2 from the engine").assertIsDisplayed()
-        assertRailTone("block:checks", "engine")
     }
 
     @Test
@@ -452,14 +273,6 @@ class ShapesTranscriptTest {
         setEntries(ConvoEntry.Group(listOf(call("a"), call("b"), call("c"))))
 
         composeRule.onNodeWithTag("line:run").assertIsDisplayed().assertTextContains("3 tool calls")
-    }
-
-    @Test
-    fun contractLineDrawsTheContractLineInPlaceOfAToolLine() {
-        setEntries(ConvoEntry.ContractLine(ToolCall("k", "Write", "synthetic", "ok", false, T1, "C-1")))
-
-        composeRule.onAllNodesWithTag("line:tool").assertCountEquals(0)
-        composeRule.onNodeWithTag("contract-line:C-1").assertIsDisplayed()
     }
 
     @Test

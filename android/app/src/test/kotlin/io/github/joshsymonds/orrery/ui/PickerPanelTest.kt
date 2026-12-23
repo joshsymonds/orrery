@@ -315,7 +315,7 @@ class PickerPanelTest {
         FakeOrreryServer().use { server ->
             server.fail(START_PATH, Code.FAILED_PRECONDITION, "the folder is not stamped")
             fillPanel(server)
-            composeRule.onNodeWithText("Director default").assertExists()
+            composeRule.onNodeWithText("Default").assertExists()
             tap("start-harness")
             tap("start-harness:codex")
             composeRule.onNodeWithTag("start-model").performTextInput("  example-native  ")

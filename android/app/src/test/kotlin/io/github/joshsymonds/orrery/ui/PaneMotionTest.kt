@@ -3,29 +3,24 @@ package io.github.joshsymonds.orrery.ui
 import android.content.Context
 import android.provider.Settings
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.core.app.ApplicationProvider
-import com.connectrpc.Code
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.StreamEnd
 import io.github.joshsymonds.orrery.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.Design
-import io.github.joshsymonds.orrery.gen.orrery.v1.DesignContract
-import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsGetRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsGetResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.Epic
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.BackgroundTask as BackgroundTaskProto
+import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState
 import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.WatchConversationResponse
 import io.github.joshsymonds.orrery.mainThreadComposeRule
 import io.github.joshsymonds.orrery.ui.theme.Move
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
@@ -39,9 +34,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-// The motion of the round 8 phone sheet on a pane: it unfolds down from the band under the head, folds back up into it on
+// The motion of the phone sheet on a pane: it unfolds down from the band under the head, folds back up into it on
 // close, switches its body in place, and swaps at once with the animator duration scale at 0. Read through the semantics
-// tree alone, on the virtual clock, with the pane's records invented here.
+// tree alone, on the virtual clock, with the pane invented here.
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w400dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -49,24 +44,16 @@ class PaneMotionTest {
     private companion object {
         const val NOW = 1_700_000_000L
         const val PANE_ID = "%7"
-        const val ORRERY_ID = "synthetic-orrery-id"
+        const val TASK_ID = "synthetic-task"
+        const val TASK_DESCRIPTION = "Map the synthetic rail"
+        const val LINE_TAG = "activity:$TASK_ID"
+        const val BODY_TAG = "sheet-body:$TASK_ID"
+        const val OTHER_TASK_ID = "synthetic-other-task"
+        const val OTHER_LINE_TAG = "activity:$OTHER_TASK_ID"
+        const val OTHER_BODY_TAG = "sheet-body:$OTHER_TASK_ID"
         const val REPOSITORY = "/home/user/lighthouse"
-        const val DESIGN_ID = "synthetic-design"
-        const val DESIGN_TITLE = "Synthetic design"
-        const val DESIGN_STATE = "0 of 1 accepted"
-        const val CONTRACT_ID = "synthetic-owner/synthetic-contract"
-        const val EPIC_ID = "synthetic-owner/synthetic-epic"
-        const val EPIC_SLUG = "synthetic-epic"
-        const val DESIGN_LINK_TAG = "work-link:design:$DESIGN_ID"
-        const val DESIGN_BODY_TAG = "sheet-body:design:$DESIGN_ID"
-        const val CONTRACT_BODY_TAG = "sheet-body:contract:$CONTRACT_ID"
-        const val CONTRACT_ROW_TAG = "design-contract:$CONTRACT_ID"
         const val PANE_WATCH_PATH = "/orrery.v1.Panes/WatchConversation"
         const val PANES_PATH = "/orrery.v1.Panes/List"
-        const val DESIGNS_PATH = "/orrery.v1.Designs/List"
-        const val DESIGN_GET_PATH = "/orrery.v1.Designs/Get"
-        const val EPICS_LIST_PATH = "/orrery.v1.Epics/List"
-        const val CONTRACTS_PATH = "/orrery.v1.Contracts/List"
     }
 
     @get:Rule
@@ -86,14 +73,10 @@ class PaneMotionTest {
         }
     }
 
-    /** Serves the pane [PANE_ID] with the orrery id [ORRERY_ID], and no stream, so its screen polls. */
-    private fun servePane(server: FakeOrreryServer) {
-        server.route(PANE_WATCH_PATH) {
-            Reply.Stream(emptyList(), StreamEnd.Error(Code.NOT_FOUND, "synthetic pane has no stream"))
-        }
+    /** Serves the pane [PANE_ID], streaming a conversation with [tasks] running. */
+    private fun servePane(server: FakeOrreryServer, vararg tasks: BackgroundTaskProto = arrayOf(runningTask())) {
         val pane = PaneProto.newBuilder()
             .setId(PANE_ID)
-            .setOrreryId(ORRERY_ID)
             .setHost("example-host")
             .setCwd(REPOSITORY)
             .setCommand("claude")
@@ -103,62 +86,22 @@ class PaneMotionTest {
             .setSeen(NOW - 10)
             .build()
         server.respond(PANES_PATH, PanesListResponse.newBuilder().addPanes(pane).build())
+        val delta = WatchConversationResponse.newBuilder()
+            .setTranscript("synthetic-transcript")
+            .setSeq(1L)
+            .setState(ConversationState.newBuilder().setOrigin("synthetic origin").setPane(pane).addAllBackground(tasks.toList()))
+            .build()
+        server.route(PANE_WATCH_PATH) { Reply.Stream(listOf(delta), StreamEnd.Open) }
     }
 
-    /**
-     * The designs, epics and contracts the pane's head reads: [designs] and [epics] as the server lists them. Each of
-     * [designs] is also what Designs.Get answers for its id, and an id none of them has is not found.
-     */
-    private fun serveWork(server: FakeOrreryServer, designs: List<Design>, epics: List<Epic>) {
-        server.respond(DESIGNS_PATH, DesignsListResponse.newBuilder().addAllDesigns(designs).build())
-        server.route(DESIGN_GET_PATH) { request ->
-            val id = DesignsGetRequest.parseFrom(request.body).id
-            val design = designs.firstOrNull { it.id == id }
-            if (design == null) {
-                Reply.Failure(Code.NOT_FOUND, "", 0L)
-            } else {
-                Reply.Message(DesignsGetResponse.newBuilder().setDesign(design).build(), 0L)
-            }
-        }
-        server.respond(EPICS_LIST_PATH, EpicsListResponse.newBuilder().addAllEpics(epics).build())
-        server.respond(CONTRACTS_PATH, ContractsListResponse.getDefaultInstance())
-    }
-
-    private fun design(
-        id: String,
-        title: String,
-        conversation: String,
-        contracts: List<DesignContract> = emptyList(),
-    ): Design = Design.newBuilder()
+    /** A sub-agent the conversation has running, which its activity line opens the phone sheet of. */
+    private fun runningTask(id: String = TASK_ID): BackgroundTaskProto = BackgroundTaskProto.newBuilder()
         .setId(id)
-        .setTitle(title)
-        .setConversation(conversation)
-        .setCreated(NOW - 600)
-        .setOfOne(false)
-        .setState(DESIGN_STATE)
-        .addAllContracts(contracts)
-        .build()
-
-    private fun designContract(id: String, epic: String = ""): DesignContract = DesignContract.newBuilder()
-        .setId(id)
-        .setTitle("Synthetic contract")
-        .setRepository("synthetic-owner")
-        .setState("proposed")
-        .setPosition(1L)
-        .setEpic(epic)
-        .build()
-
-    /** An epic [steering] names as its conversation, live, with the id [id] and the slug [slug]. */
-    private fun epic(id: String, slug: String, steering: String): Epic = Epic.newBuilder()
-        .setId(id)
-        .setRepository(REPOSITORY)
-        .setSlug(slug)
-        .setSource("orreryd")
-        .setOutcome("accepted")
-        .setChanged(NOW - 30)
-        .setLive(true)
-        .setEndedSteps(0)
-        .setSteering(steering)
+        .setType("agent")
+        .setSubagentType("Explore")
+        .setDescription(TASK_DESCRIPTION)
+        .setStatus("running")
+        .setStarted(NOW - 60)
         .build()
 
     private fun awaitTag(tag: String) {
@@ -168,13 +111,13 @@ class PaneMotionTest {
     }
 
     /**
-     * Opens the design's sheet from its work link once the link is drawn, then stops the clock: from here on the test
+     * Opens the running task's sheet from its activity line once the line is drawn, then stops the clock: from here on the test
      * moves time only by the virtual clock, and the tap's first frame is the start of the motion.
      */
-    private fun openDesignFromItsLink() {
-        awaitTag(DESIGN_LINK_TAG)
+    private fun openSheetFromItsLine() {
+        awaitTag(LINE_TAG)
         composeRule.mainClock.autoAdvance = false
-        composeRule.onNodeWithTag(DESIGN_LINK_TAG).performClick()
+        composeRule.onNodeWithTag(LINE_TAG).performClick()
     }
 
     /** Advances the clock past the sheet's rise, its delay included, so a rise that began at the last tap has ended. */
@@ -235,9 +178,8 @@ class PaneMotionTest {
         setAnimatorDurationScale(1f)
         FakeOrreryServer().use { server ->
             servePane(server)
-            serveWork(server, designs = listOf(design(DESIGN_ID, DESIGN_TITLE, ORRERY_ID)), epics = emptyList())
             setPane(server)
-            openDesignFromItsLink()
+            openSheetFromItsLine()
 
             composeRule.mainClock.advanceTimeBy(OrreryTokens.Motion.Delay.rise + Move.RISE.millis.toLong() / 2)
 
@@ -264,9 +206,8 @@ class PaneMotionTest {
         setAnimatorDurationScale(1f)
         FakeOrreryServer().use { server ->
             servePane(server)
-            serveWork(server, designs = listOf(design(DESIGN_ID, DESIGN_TITLE, ORRERY_ID)), epics = emptyList())
             setPane(server)
-            openDesignFromItsLink()
+            openSheetFromItsLine()
             settleSheet()
             assertEquals("the sheet rests before it closes", SheetPose.REST, sheetPose())
 
@@ -288,36 +229,29 @@ class PaneMotionTest {
     fun paneMotionSwitchFadesOneBodyIntoAnotherWhileTheSheetStays() {
         setAnimatorDurationScale(1f)
         FakeOrreryServer().use { server ->
-            val epicRow = epic(EPIC_ID, EPIC_SLUG, steering = ORRERY_ID)
-            val tide = design(
-                DESIGN_ID,
-                DESIGN_TITLE,
-                ORRERY_ID,
-                contracts = listOf(designContract(CONTRACT_ID, epic = EPIC_ID)),
-            )
-            servePane(server)
-            serveWork(server, designs = listOf(tide), epics = listOf(epicRow))
+            servePane(server, runningTask(), runningTask(OTHER_TASK_ID))
             setPane(server)
-            awaitTag(DESIGN_LINK_TAG)
-            composeRule.onNodeWithTag(DESIGN_LINK_TAG).performClick()
-            awaitTag(CONTRACT_ROW_TAG)
+            awaitTag(LINE_TAG)
+            composeRule.onNodeWithTag(LINE_TAG).performClick()
+            awaitTag(BODY_TAG)
             composeRule.mainClock.autoAdvance = false
             settleSheet()
 
-            composeRule.onNodeWithTag(CONTRACT_ROW_TAG, useUnmergedTree = true).performScrollTo().performClick()
+            // The open sheet covers the lines, so the other line is pressed through its click action.
+            composeRule.onNodeWithTag(OTHER_LINE_TAG).performSemanticsAction(SemanticsActions.OnClick)
             composeRule.mainClock.advanceTimeBy(Move.LEAVE.millis.toLong() / 2)
 
-            composeRule.onNodeWithTag(DESIGN_BODY_TAG, useUnmergedTree = true).assertExists()
-            composeRule.onNodeWithTag(CONTRACT_BODY_TAG, useUnmergedTree = true).assertExists()
-            assertTrue("the design's body is fading out", sheetFade(DESIGN_BODY_TAG) < 1f)
-            assertTrue("the contract's body is fading in", sheetFade(CONTRACT_BODY_TAG) > 0f)
+            composeRule.onNodeWithTag(BODY_TAG, useUnmergedTree = true).assertExists()
+            composeRule.onNodeWithTag(OTHER_BODY_TAG, useUnmergedTree = true).assertExists()
+            assertTrue("the first task's body is fading out", sheetFade(BODY_TAG) < 1f)
+            assertTrue("the other task's body is fading in", sheetFade(OTHER_BODY_TAG) > 0f)
             assertEquals("the sheet stays at rest through the switch", SheetPose.REST, sheetPose())
 
             composeRule.mainClock.advanceTimeBy(Move.LEAVE.millis.toLong())
 
-            composeRule.onAllNodesWithTag(DESIGN_BODY_TAG, useUnmergedTree = true).assertCountEquals(0)
-            composeRule.onNodeWithTag(CONTRACT_BODY_TAG, useUnmergedTree = true).assertExists()
-            assertEquals("the contract's body is opaque after the fade", 1f, sheetFade(CONTRACT_BODY_TAG), 0f)
+            composeRule.onAllNodesWithTag(BODY_TAG, useUnmergedTree = true).assertCountEquals(0)
+            composeRule.onNodeWithTag(OTHER_BODY_TAG, useUnmergedTree = true).assertExists()
+            assertEquals("the other task's body is opaque after the fade", 1f, sheetFade(OTHER_BODY_TAG), 0f)
         }
     }
 
@@ -326,9 +260,8 @@ class PaneMotionTest {
         setAnimatorDurationScale(0f)
         FakeOrreryServer().use { server ->
             servePane(server)
-            serveWork(server, designs = listOf(design(DESIGN_ID, DESIGN_TITLE, ORRERY_ID)), epics = emptyList())
             setPane(server)
-            openDesignFromItsLink()
+            openSheetFromItsLine()
 
             composeRule.mainClock.advanceTimeByFrame()
 
@@ -347,9 +280,8 @@ class PaneMotionTest {
         setAnimatorDurationScale(1f)
         FakeOrreryServer().use { server ->
             servePane(server)
-            serveWork(server, designs = listOf(design(DESIGN_ID, DESIGN_TITLE, ORRERY_ID)), epics = emptyList())
             setPane(server)
-            openDesignFromItsLink()
+            openSheetFromItsLine()
             val opened = clockNow()
 
             assertEquals("the folded sheet is 0.15 of its height", 0.15f, SheetPose.FOLDED.scaleY, 0f)
@@ -367,9 +299,8 @@ class PaneMotionTest {
         setAnimatorDurationScale(1f)
         FakeOrreryServer().use { server ->
             servePane(server)
-            serveWork(server, designs = listOf(design(DESIGN_ID, DESIGN_TITLE, ORRERY_ID)), epics = emptyList())
             setPane(server)
-            openDesignFromItsLink()
+            openSheetFromItsLine()
             val shown = stepUntilSheetShows(clockNow())
 
             // The fade is counted from the frame the sheet first shows, which is the rise delay's end within a frame.
@@ -394,9 +325,8 @@ class PaneMotionTest {
         setAnimatorDurationScale(1f)
         FakeOrreryServer().use { server ->
             servePane(server)
-            serveWork(server, designs = listOf(design(DESIGN_ID, DESIGN_TITLE, ORRERY_ID)), epics = emptyList())
             setPane(server)
-            openDesignFromItsLink()
+            openSheetFromItsLine()
             settleSheet()
             assertEquals("the sheet rests before it closes", SheetPose.REST, sheetPose())
 
@@ -429,9 +359,8 @@ class PaneMotionTest {
         setAnimatorDurationScale(0f)
         FakeOrreryServer().use { server ->
             servePane(server)
-            serveWork(server, designs = listOf(design(DESIGN_ID, DESIGN_TITLE, ORRERY_ID)), epics = emptyList())
             setPane(server)
-            openDesignFromItsLink()
+            openSheetFromItsLine()
             val opened = clockNow()
 
             // Through the window the rise would take, the sheet is at rest and opaque in every frame: the open is one step.

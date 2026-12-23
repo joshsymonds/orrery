@@ -128,7 +128,7 @@ class DockStateFactsTest {
     @Test
     fun sessionRunningCallSkipsCompletedCallsBeforeTheTrailingRun() {
         val facts = dockFactsOf(
-            DockKind.STEP,
+            DockKind.SESSION,
             "name",
             null,
             stream(items = listOf(call("a", name = "Grep", time = 100L), call("b", name = "Read", time = 200L), result("b"))),
@@ -199,22 +199,19 @@ class DockStateFactsTest {
     }
 
     @Test
-    fun stateChangedReasonAndStepArePassedThrough() {
-        val step = DockStep("the review step", held = true)
+    fun stateChangedAndReasonArePassedThrough() {
         val facts = dockFactsOf(
-            DockKind.STEP,
+            DockKind.PANE,
             "name",
             pane(state = "failed", changed = 777L),
             null,
             reason = "synthetic reason",
-            step = step,
         )
 
         assertEquals("failed", facts.state)
         assertEquals(777L, facts.changed)
         assertEquals("synthetic reason", facts.reason)
-        assertEquals(step, facts.step)
-        assertEquals(DockKind.STEP, facts.kind)
+        assertEquals(DockKind.PANE, facts.kind)
         assertEquals("name", facts.name)
     }
 }

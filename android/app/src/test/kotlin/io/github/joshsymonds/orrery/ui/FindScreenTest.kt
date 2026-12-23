@@ -13,7 +13,6 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
@@ -386,15 +385,12 @@ class FindScreenTest {
         val entries = listOf(
             ConvoEntry.Event("synthetic build event"),
             ConvoEntry.Cron("synthetic build cron"),
-            ConvoEntry.Check(2, "synthetic build note\nsynthetic build rest"),
-            ConvoEntry.StepEnd("synthetic-step", "csv-writer", "done", "synthetic build summary", null),
-            ConvoEntry.EpicEvent("question", "synthetic/rota", "Q1", "synthetic build sentence"),
             ConvoEntry.Task("agent", "Explore", "synthetic build description", "done"),
             ConvoEntry.Compaction("auto", 0L, "synthetic build summary"),
             ConvoEntry.LiveReply("live-1", "synthetic build live"),
         )
 
-        assertEquals(listOf(0, 1, 2, 2, 3, 4, 5, 6, 7), transcriptMatches(entries, QUERY, MarkdownCache()).map { it.entry })
+        assertEquals(listOf(0, 1, 2, 3, 4), transcriptMatches(entries, QUERY, MarkdownCache()).map { it.entry })
     }
 
     @Test
@@ -409,28 +405,6 @@ class FindScreenTest {
         setTranscript(ConvoEntry.Cron("synthetic build cron"))
 
         assertEquals(1, countOf("synthetic build cron", OrreryTokens.Role.mark))
-    }
-
-    @Test
-    fun findMarksACheckRoundsNoteSolidAndOpensItsRestWhenTheRestHoldsTheCurrentMatch() {
-        setTranscript(ConvoEntry.Check(2, "synthetic build note\nsynthetic build rest"), current = 1)
-
-        composeRule.onNodeWithText("synthetic build rest").assertIsDisplayed()
-        assertEquals(1, countOf("synthetic build rest", OrreryTokens.Role.mark))
-    }
-
-    @Test
-    fun findMarksAStepEndsSummarySolidWhenItIsCurrent() {
-        setTranscript(ConvoEntry.StepEnd("synthetic-step", "csv-writer", "done", "synthetic build summary", null))
-
-        assertEquals(1, countOf("synthetic build summary", OrreryTokens.Role.mark))
-    }
-
-    @Test
-    fun findMarksAnEpicEventsSentenceSolidWhenItIsCurrent() {
-        setTranscript(ConvoEntry.EpicEvent("question", "synthetic/rota", "Q1", "synthetic build sentence"))
-
-        assertEquals(1, countOf("synthetic build sentence", OrreryTokens.Role.mark))
     }
 
     @Test

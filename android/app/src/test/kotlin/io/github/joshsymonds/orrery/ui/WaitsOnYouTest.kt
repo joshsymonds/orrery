@@ -1,7 +1,5 @@
 package io.github.joshsymonds.orrery.ui
 
-import io.github.joshsymonds.orrery.api.EpicDetail
-import io.github.joshsymonds.orrery.api.EpicRow
 import io.github.joshsymonds.orrery.api.Pane
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -63,36 +61,11 @@ class WaitsOnYouTest {
         archived = archived,
     )
 
-    private fun epic(id: String, steering: String) = EpicRow(
-        id = id,
-        repository = "/home/user/repo",
-        slug = id,
-        outcome = "",
-        changed = 100L,
-        live = true,
-        runningSteps = emptyList(),
-        endedSteps = 0,
-        archived = false,
-        steering = steering,
-        path = "/home/user/repo",
-    )
-
-    private fun parked(epic: EpicRow, plannerParked: Boolean = false, steererParked: Boolean = false) = EpicDetail(
-        epic = epic,
-        steps = emptyList(),
-        questions = emptyList(),
-        parked = "held",
-        plannerParked = plannerParked,
-        steererParked = steererParked,
-    )
-
     private fun tree(
         panes: List<Pane> = emptyList(),
         archivedIds: Set<String> = emptySet(),
-        epics: List<EpicRow> = emptyList(),
-        details: Map<String, EpicDetail> = emptyMap(),
         view: TreeView = TreeView.INBOX,
-    ): List<Project> = inboxTree(panes, archivedIds, epics, details, emptyList(), serving, view)
+    ): List<Project> = inboxTree(panes, archivedIds, serving, view)
 
     private fun List<Project>.named(key: String): Project = single { it.key == key }
 
@@ -144,36 +117,7 @@ class WaitsOnYouTest {
             listOf("pane:laptop:%1", "pane:laptop:%2"),
             projects.single().convos.map { it.key },
         )
-        assertFalse(convoWaits(projects.single().convos.single { it.key == "pane:laptop:%1" }))
-    }
-
-    @Test
-    fun aPutOffWaitingRowStillCountsWhatWaitsUnderItAndStaysInTheWaitingNarrow() {
-        val e = epic("e1", steering = "o1")
-        val projects = tree(
-            panes = listOf(pane("%1", "o1", "waiting", putOff = true)),
-            epics = listOf(e),
-            details = mapOf("e1" to parked(e)),
-        )
-        assertEquals(1, countsOf(projects).waiting)
-        val kept = narrow(projects, Narrow.WAITING).single().convos.single()
-        assertEquals("pane:laptop:%1", kept.key)
-        assertEquals(listOf("epic:e1"), kept.hung.map { it.key })
-    }
-
-    @Test
-    fun anEpicWhosePlannerOrSteererHoldsItsParkDoesNotWaitOnYou() {
-        val e = epic("e1", steering = "o1")
-        for (held in listOf(parked(e, plannerParked = true), parked(e, steererParked = true))) {
-            val projects = tree(
-                panes = listOf(pane("%1", "o1", "working")),
-                epics = listOf(e),
-                details = mapOf("e1" to held),
-            )
-            assertEquals(0, countsOf(projects).waiting)
-            assertFalse(waits(EpicNode(e, held, contract = null)))
-        }
-        assertTrue(waits(EpicNode(e, parked(e), contract = null)))
+        assertFalse(waitsOnYou(projects.single().convos.single { it.key == "pane:laptop:%1" }.pane))
     }
 
     @Test
@@ -212,21 +156,6 @@ class WaitsOnYouTest {
             view = TreeView.ARCHIVED,
         )
         assertEquals(1, projects.single().convos.size)
-        assertEquals(0, projectWaiting(projects.single()))
-    }
-
-    @Test
-    fun anArchivedWaitingRowCountsNothingHungUnderItInItsCountsOrItsProject() {
-        val e = epic("e1", steering = "o1")
-        val projects = tree(
-            panes = listOf(pane("%1", "o1", "waiting")),
-            archivedIds = setOf("o1"),
-            epics = listOf(e),
-            details = mapOf("e1" to parked(e)),
-            view = TreeView.ARCHIVED,
-        )
-        assertEquals(listOf("epic:e1"), projects.single().convos.single().hung.map { it.key })
-        assertEquals(0, countsOf(projects).waiting)
         assertEquals(0, projectWaiting(projects.single()))
     }
 }

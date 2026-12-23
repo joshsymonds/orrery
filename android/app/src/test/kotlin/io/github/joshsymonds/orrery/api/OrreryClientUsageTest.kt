@@ -1,9 +1,6 @@
 package io.github.joshsymonds.orrery.api
 
 import com.connectrpc.Code
-import io.github.joshsymonds.orrery.gen.orrery.v1.UsageEpicSession as UsageEpicSessionProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.UsageEpicTotalsRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.UsageEpicTotalsResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.UsageSessionTotal as UsageSessionTotalProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.UsageSessionTotalsRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.UsageSessionTotalsResponse
@@ -33,42 +30,6 @@ class OrreryClientUsageTest {
     }
 
     @Test
-    fun epicUsageMapsEachSessionWithItsSharedFlagAndItsTotals() {
-        FakeOrreryServer().use { server ->
-            server.respond(
-                EPIC_TOTALS,
-                UsageEpicTotalsResponse.newBuilder()
-                    .addSessions(
-                        UsageEpicSessionProto.newBuilder()
-                            .setSession("sess-example-step")
-                            .setShared(false)
-                            .addTotals(SUMMED_PROTO),
-                    )
-                    .addSessions(
-                        UsageEpicSessionProto.newBuilder()
-                            .setSession("sess-example-steer")
-                            .setShared(true)
-                            .addTotals(PARTIAL_PROTO),
-                    )
-                    .build(),
-            )
-
-            val sessions = OrreryClient(server.baseUrl).epicUsage("repo-example/epic-example")
-
-            assertEquals(
-                listOf(
-                    EpicUsageSession(session = "sess-example-step", shared = false, totals = listOf(SUMMED_TOTAL)),
-                    EpicUsageSession(session = "sess-example-steer", shared = true, totals = listOf(PARTIAL_TOTAL)),
-                ),
-                sessions,
-            )
-            val request = server.requests.single()
-            assertRequest(EPIC_TOTALS, request)
-            assertEquals("repo-example/epic-example", UsageEpicTotalsRequest.parseFrom(request.body).epic)
-        }
-    }
-
-    @Test
     fun sessionUsageThrowsWhenTheReadFails() {
         FakeOrreryServer().use { server ->
             server.fail(SESSION_TOTALS, Code.UNAVAILABLE, "usage is unavailable")
@@ -82,20 +43,6 @@ class OrreryClientUsageTest {
         }
     }
 
-    @Test
-    fun epicUsageThrowsWhenTheReadFails() {
-        FakeOrreryServer().use { server ->
-            server.fail(EPIC_TOTALS, Code.UNAVAILABLE, "usage is unavailable")
-
-            val error = assertThrows(OrreryCallException::class.java) {
-                OrreryClient(server.baseUrl).epicUsage("repo-example/epic-example")
-            }
-
-            assertEquals(Code.UNAVAILABLE, error.code)
-            assertEquals(listOf(EPIC_TOTALS), server.requests.map { it.rawPath })
-        }
-    }
-
     private fun assertRequest(procedure: String, request: RecordedRequest) {
         assertEquals("POST", request.method)
         assertEquals(procedure, request.rawPath)
@@ -105,7 +52,6 @@ class OrreryClientUsageTest {
 
     private companion object {
         const val SESSION_TOTALS = "/orrery.v1.Usage/SessionTotals"
-        const val EPIC_TOTALS = "/orrery.v1.Usage/EpicTotals"
 
         /** A total with every kind's list cost set. */
         val SUMMED_PROTO: UsageSessionTotalProto = UsageSessionTotalProto.newBuilder()

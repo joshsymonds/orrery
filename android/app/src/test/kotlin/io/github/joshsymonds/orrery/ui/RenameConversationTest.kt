@@ -16,7 +16,6 @@ import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
@@ -55,7 +54,6 @@ class RenameConversationTest {
         const val PANES_RENAME = "/orrery.v1.Panes/Rename"
         const val LIST_HEADLESS = "/orrery.v1.Sessions/ListHeadless"
         const val CONTROL_RENAME = "/orrery.v1.Control/Rename"
-        const val EPICS_LIST = "/orrery.v1.Epics/List"
         const val HOST_STATUS = "/orrery.v1.Host/Status"
     }
 
@@ -98,10 +96,9 @@ class RenameConversationTest {
         .setNewestReply(NOW - 60)
         .build()
 
-    /** The host and the empty epic list, which every inbox read asks for. */
+    /** The host, which every inbox read asks for. */
     private fun serveDefaults(server: FakeOrreryServer) {
         server.respond(HOST_STATUS, HostStatusResponse.newBuilder().setHost(HOST).build())
-        server.respond(EPICS_LIST, EpicsListResponse.getDefaultInstance())
     }
 
     private fun setScreen(server: FakeOrreryServer) {

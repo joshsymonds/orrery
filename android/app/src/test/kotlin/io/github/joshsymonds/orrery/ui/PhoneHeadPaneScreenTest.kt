@@ -27,10 +27,6 @@ import io.github.joshsymonds.orrery.awaitExactlyOne
 import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem as ConversationItemProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.Epic
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicQuestion as EpicQuestionProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsGetResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostEntry as HostEntryProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStat as HostStatProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
@@ -38,7 +34,6 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.MarkSeenResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
 import io.github.joshsymonds.orrery.mainThreadAndroidComposeRule
-import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -53,8 +48,6 @@ private const val CONVERSATION_PATH = "/orrery.v1.Panes/Conversation"
 private const val STREAM_PATH = "/orrery.v1.Panes/WatchConversation"
 private const val SEEN_PATH = "/orrery.v1.Panes/MarkSeen"
 private const val HOST_PATH = "/orrery.v1.Host/Status"
-private const val EPICS_LIST_PATH = "/orrery.v1.Epics/List"
-private const val EPICS_GET_PATH = "/orrery.v1.Epics/Get"
 private const val FIXED_NOW_SECONDS = 1_800_000_000L
 private const val FIXTURE_SEEN = 4102444900L
 private const val REPLY_COUNT = 40
@@ -65,10 +58,8 @@ private const val MENU_HIDE_TAG = "head-menu-hide"
 private const val MENU_SHOW_TAG = "head-menu-show"
 private const val MENU_MACHINE_TAG = "head-menu-machine"
 private const val MACHINE_TAG = "machine-band"
-private const val ROTA_EPIC = "example-repo/rota-export"
 private const val TITLE_TAG = "head-title"
 private const val HOST_LABEL_TAG = "host-label"
-private const val SYNTHETIC_GOAL = "synthetic goal text"
 private const val OTHER_HOST = "other-host"
 
 private val HOST_BODY: HostStatusResponse = HostStatusResponse.newBuilder()
@@ -111,10 +102,9 @@ class PhoneHeadPaneScreenTest {
             )
             .build()
 
-    private fun conversationOf(goal: String = "", replies: Int = REPLY_COUNT): ConversationResponse =
+    private fun conversationOf(replies: Int = REPLY_COUNT): ConversationResponse =
         ConversationResponse.newBuilder()
             .setOrigin("synthetic origin")
-            .setGoal(goal)
             .addAllItems((1..replies).map { ConversationItemProto.newBuilder().setKind("reply").setText("synthetic reply $it").build() })
             .build()
 
@@ -134,19 +124,15 @@ class PhoneHeadPaneScreenTest {
         server.respond(SEEN_PATH, MarkSeenResponse.getDefaultInstance())
     }
 
-
     /** The screen's instance, which a restart replaces; the device's hidden choice outlives it. */
     private val screenInstance = mutableIntStateOf(0)
-
-    /** The epics the screen opened full-screen, which a work link never does: it opens the phone sheet. */
-    private val opened = mutableListOf<String>()
 
     private fun setScreen(server: FakeOrreryServer) {
         val client = OrreryClient(server.baseUrl)
         composeRule.setContent {
             MaterialTheme {
                 key(screenInstance.intValue) {
-                    PaneScreen(PANE_ID, host = "", client = client, clock = { FIXED_NOW_SECONDS }, onOpenEpic = { opened += it })
+                    PaneScreen(PANE_ID, host = "", client = client, clock = { FIXED_NOW_SECONDS })
                 }
             }
         }
@@ -156,24 +142,6 @@ class PhoneHeadPaneScreenTest {
     private fun restartScreen() {
         composeRule.runOnUiThread { screenInstance.intValue++ }
         composeRule.waitForIdle()
-    }
-
-    /** One steered epic, rota-export, whose one open question asks; its id is what the pane's orreryId steers. */
-    private fun serveAskingEpic(server: FakeOrreryServer) {
-        val epic = Epic.newBuilder()
-            .setId(ROTA_EPIC)
-            .setRepository("example-repo")
-            .setSlug("rota-export")
-            .setLive(true)
-            .setSteering(ORRERY_ID)
-        server.respond(EPICS_LIST_PATH, EpicsListResponse.newBuilder().addEpics(epic).build())
-        server.respond(
-            EPICS_GET_PATH,
-            EpicsGetResponse.newBuilder()
-                .setEpic(epic)
-                .addQuestions(EpicQuestionProto.newBuilder().setId("Q1").setText("Bump the embedded tz database?"))
-                .build(),
-        )
     }
 
     private fun stateIs(state: String) = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, state)
@@ -198,9 +166,9 @@ class PhoneHeadPaneScreenTest {
         composeRule.waitForIdle()
     }
 
-    // Nothing under the title row names what waits on the owner (D9), open or folded: no goal, no ask lines, no badges.
+    // Nothing under the title row names what waits on the owner (D9), open or folded: no ask lines, no badges.
     private fun assertNothingAsksInTheHead() {
-        listOf("band", "band-goal", "band-hide", "compact-head", "compact-asking").forEach { gone ->
+        listOf("band", "band-hide", "compact-head", "compact-asking").forEach { gone ->
             composeRule.onAllNodesWithTag(gone, useUnmergedTree = true).assertCountEquals(0)
         }
     }
@@ -221,7 +189,7 @@ class PhoneHeadPaneScreenTest {
     @Test
     fun readingOlderLinesFoldsTheHeadToItsTitleRowAlone() {
         FakeOrreryServer().use { server ->
-            servePane(server, conversation = conversationOf(goal = SYNTHETIC_GOAL))
+            servePane(server, conversation = conversationOf())
             server.respond(HOST_PATH, HOST_BODY)
             setScreen(server)
             awaitNewestReply()
@@ -288,42 +256,20 @@ class PhoneHeadPaneScreenTest {
         }
     }
 
-    // Round 8 (D9, audit 1 H1 and H2): a steered epic that asks, and the pane's own waiting question, reach him in the chat
-    // and on the inbox's row; the head names neither, open or folded. The epic stays the conversation's work link.
+    // Round 8 (D9, audit 1 H1 and H2): the pane's own waiting question reaches the owner in the chat and on the
+    // inbox's row; the head does not name it, open or folded.
     @Test
-    fun anAskingSteeredEpicAndAWaitingPaneAreNotNamedInTheHead() {
+    fun aWaitingPaneIsNotNamedInTheHead() {
         FakeOrreryServer().use { server ->
             servePane(server, state = "waiting")
-            serveAskingEpic(server)
             setScreen(server)
             awaitNewestReply()
-            composeRule.awaitExactlyOne(hasTestTag("work-link:epic:$ROTA_EPIC"))
             assertNothingAsksInTheHead()
 
             scrollToOldest()
 
             composeRule.onNodeWithTag(HEAD_TAG).assert(stateIs("reading"))
-            composeRule.onNodeWithTag("work-link:epic:$ROTA_EPIC").assertIsDisplayed()
             assertNothingAsksInTheHead()
-        }
-    }
-
-    // A steered epic's way in from the head is its work link, which opens it as the phone sheet over the chat (D9); the
-    // band line that opened its page full-screen is gone.
-    @Test
-    fun tappingASteeredEpicsWorkLinkOpensItAsTheSheet() {
-        FakeOrreryServer().use { server ->
-            servePane(server)
-            serveAskingEpic(server)
-            setScreen(server)
-            awaitNewestReply()
-            composeRule.awaitExactlyOne(hasTestTag("work-link:epic:$ROTA_EPIC"))
-
-            composeRule.onNodeWithTag("work-link:epic:$ROTA_EPIC").performClick()
-            composeRule.waitForIdle()
-
-            composeRule.onNodeWithTag(SHEET_BODY_TAG_PREFIX + "epic:$ROTA_EPIC").assertExists()
-            assertEquals(emptyList<String>(), opened)
         }
     }
 

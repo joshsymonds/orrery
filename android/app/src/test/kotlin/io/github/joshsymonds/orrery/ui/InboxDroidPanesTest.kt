@@ -10,7 +10,6 @@ import androidx.compose.ui.test.hasText
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
@@ -46,7 +45,6 @@ class InboxDroidPanesTest {
         const val RESTART_COMMAND = "claude --resume"
         const val PANES_LIST = "/orrery.v1.Panes/List"
         const val LIST_HEADLESS = "/orrery.v1.Sessions/ListHeadless"
-        const val EPICS_LIST = "/orrery.v1.Epics/List"
         const val HOST_STATUS = "/orrery.v1.Host/Status"
     }
 
@@ -89,7 +87,6 @@ class InboxDroidPanesTest {
     fun aTerminalWithNoClaudeSessionDrawsNoRowAndAnUnboundPaneDrawsTheBrokenGlyphAndTheRestartLine() {
         FakeOrreryServer().use { server ->
             server.respond(HOST_STATUS, HostStatusResponse.newBuilder().setHost(HOST).build())
-            server.respond(EPICS_LIST, EpicsListResponse.getDefaultInstance())
             server.respond(PANES_LIST, panesBody())
             server.respond(LIST_HEADLESS, ListHeadlessResponse.getDefaultInstance())
             val client = OrreryClient(server.baseUrl)

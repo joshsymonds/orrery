@@ -5,11 +5,6 @@ import android.view.ViewGroup
 import android.widget.EditText
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
@@ -28,11 +23,7 @@ import org.robolectric.annotation.Config
 
 private const val SHELL_PANE_ID = "%4"
 private const val COMMAND = "ls -la"
-private const val ABOUT = "the parser"
-private const val ABOUT_LINE = "about the parser"
 private const val PLACEHOLDER = "Type a command…"
-private const val ABOUT_TAG = "dock-about"
-private const val NOT_ABOUT_TAG = "dock-not-about"
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -51,7 +42,7 @@ class DockSendTest {
     @Test
     fun shellDockSaysTypeACommandAndSendsThroughSend() {
         val draft = DockDraft().also { it.append(listOf(COMMAND)) }
-        setDock(draft = draft, facts = SHELL_FACTS, paneId = SHELL_PANE_ID, about = null)
+        setDock(draft = draft, facts = SHELL_FACTS, paneId = SHELL_PANE_ID)
         composeRule.waitForIdle()
 
         assertEquals(PLACEHOLDER, editField().hint.toString())
@@ -61,26 +52,11 @@ class DockSendTest {
         assertTrue(server.requests.isEmpty())
     }
 
-    @Test
-    fun aboutLineShowsTheAboutTextUntilNotAboutThisClearsIt() {
-        setDock(draft = DockDraft(), facts = SESSION_FACTS, sessionId = SESSION_ID, about = ABOUT)
-
-        composeRule.onNodeWithTag(ABOUT_TAG).assertTextEquals(ABOUT_LINE)
-        composeRule.onNodeWithTag(NOT_ABOUT_TAG).assertIsDisplayed()
-
-        composeRule.onNodeWithTag(NOT_ABOUT_TAG).performClick()
-        composeRule.awaitUntil("the about line is gone") {
-            composeRule.onAllNodesWithTag(ABOUT_TAG).fetchSemanticsNodes().isEmpty()
-        }
-        composeRule.onAllNodesWithTag(NOT_ABOUT_TAG).assertCountEquals(0)
-    }
-
     private fun setDock(
         draft: DockDraft,
         facts: DockFacts,
         sessionId: String? = null,
         paneId: String? = null,
-        about: String?,
     ) {
         composeRule.setContent {
             MaterialTheme {
@@ -95,7 +71,6 @@ class DockSendTest {
                     },
                     sessionId = sessionId,
                     paneId = paneId,
-                    about = about,
                 )
             }
         }
@@ -115,9 +90,7 @@ class DockSendTest {
     }
 
     private companion object {
-        const val SESSION_ID = "synthetic-session-1"
         const val NOW = 1_000_000L
         val SHELL_FACTS = DockFacts(kind = DockKind.SHELL, name = "synthetic shell", state = "")
-        val SESSION_FACTS = DockFacts(kind = DockKind.SESSION, name = "synthetic session", state = "done")
     }
 }

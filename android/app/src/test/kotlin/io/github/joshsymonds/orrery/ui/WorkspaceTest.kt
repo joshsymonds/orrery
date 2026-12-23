@@ -37,7 +37,7 @@ class WorkspaceTest {
         "", label, 0, 0, if (waiting) "Should we publish?" else "", "", headless = true, orreryId = id,
     )
 
-    private fun rows(vararg panes: Pane) = TreeData(panes.toList(), emptySet(), emptyList(), emptyMap(), emptyList(), "host")
+    private fun rows(vararg panes: Pane) = TreeData(panes.toList(), emptySet(), "host")
 
     private fun open(): WorkspaceBook = WorkspaceBook(context, "server").apply {
         refresh(rows(conversation("one", "Review"), conversation("two", "Release", true)))

@@ -17,7 +17,6 @@ import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.gen.orrery.v1.Alert
 import io.github.joshsymonds.orrery.gen.orrery.v1.AlertAckState as AlertAckStateProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.InboxAckResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
@@ -54,7 +53,6 @@ private const val TAKE_PATH = "/orrery.v1.Inbox/Take"
 private const val HOST_STATUS = "/orrery.v1.Host/Status"
 private const val PANES_LIST = "/orrery.v1.Panes/List"
 private const val LIST_HEADLESS = "/orrery.v1.Sessions/ListHeadless"
-private const val EPICS_LIST = "/orrery.v1.Epics/List"
 private const val BELL = "open-notices"
 private const val NOTICES_BACK = "notices-back"
 private const val NOTICE_ROW = "notice-row"
@@ -95,7 +93,6 @@ class AlertAcksDroidTest {
         server.respond(HOST_STATUS, HostStatusResponse.newBuilder().setHost(HOST).build())
         server.respond(PANES_LIST, PanesListResponse.getDefaultInstance())
         server.respond(LIST_HEADLESS, ListHeadlessResponse.getDefaultInstance())
-        server.respond(EPICS_LIST, EpicsListResponse.getDefaultInstance())
         shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
     }
 
@@ -112,8 +109,6 @@ class AlertAcksDroidTest {
         .setState("firing")
         .setTitle("Synthetic $id")
         .setBody("Synthetic body.")
-        .setBlock("")
-        .setMessage(0L)
         .setTime(ALERT_TIME)
         .setQuiet(false)
         .setSeen(0L)

@@ -9,11 +9,9 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -21,14 +19,10 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.connectrpc.Code
 import io.github.joshsymonds.orrery.api.ClientDevice
@@ -41,24 +35,9 @@ import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.SessionRequest
 import io.github.joshsymonds.orrery.api.StreamEnd
 import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
-import io.github.joshsymonds.orrery.gen.orrery.v1.Contract
-import io.github.joshsymonds.orrery.gen.orrery.v1.ContractDecision
-import io.github.joshsymonds.orrery.gen.orrery.v1.ContractVersion
-import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsGetResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem as ConversationItemProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState
-import io.github.joshsymonds.orrery.gen.orrery.v1.Design
-import io.github.joshsymonds.orrery.gen.orrery.v1.DesignLogLine
-import io.github.joshsymonds.orrery.gen.orrery.v1.DesignQuestion
-import io.github.joshsymonds.orrery.gen.orrery.v1.DesignStage
-import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsGetResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsSayRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.Epic
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicContract
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicQuestion
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsGetResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsHistoryResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
 import io.github.joshsymonds.orrery.gen.orrery.v1.InboxSendResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.MarkSeenResponse
@@ -66,7 +45,6 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageRecei
 import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.RecordMaker
 import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
 import io.github.joshsymonds.orrery.push.KeptReplies
 import io.github.joshsymonds.orrery.push.PushEvent
@@ -77,27 +55,12 @@ import io.github.joshsymonds.orrery.push.PushNotifier.Companion.REMOTE_INPUT_KEY
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.notificationId
 import io.github.joshsymonds.orrery.ui.AskHost
 import io.github.joshsymonds.orrery.ui.AskModel
-import io.github.joshsymonds.orrery.ui.CONTRACT_PAGE_TAG
-import io.github.joshsymonds.orrery.ui.ContractRecord
-import io.github.joshsymonds.orrery.ui.DECISION_ACCEPT_TAG_PREFIX
-import io.github.joshsymonds.orrery.ui.DESIGN_LOG_TAG_PREFIX
-import io.github.joshsymonds.orrery.ui.DESIGN_SECTION_TAG_PREFIX
-import io.github.joshsymonds.orrery.ui.DesignScreen
 import io.github.joshsymonds.orrery.ui.DockLines
-import io.github.joshsymonds.orrery.ui.EpicScreen
 import io.github.joshsymonds.orrery.ui.PaneScreen
-import io.github.joshsymonds.orrery.ui.QUESTION_ACCEPT_TAG
-import io.github.joshsymonds.orrery.ui.QUESTION_BOX_TAG
-import io.github.joshsymonds.orrery.ui.QUESTION_MESSAGE_TAG_PREFIX
-import io.github.joshsymonds.orrery.ui.QUESTION_SENDING_TAG
-import io.github.joshsymonds.orrery.ui.QUESTION_SEND_TAG
-import io.github.joshsymonds.orrery.ui.QUESTION_STATE_TAG
-import io.github.joshsymonds.orrery.ui.RecordWays
 import io.github.joshsymonds.orrery.ui.SessionScreen
 import io.github.joshsymonds.orrery.ui.sessionAsk
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -112,7 +75,7 @@ import org.robolectric.annotation.Config
  * What the sends the phone makes look like on the way: every send goes through Inbox.Send under an id minted once, and the
  * screen draws it as the app draws it today. A pane or session message is drawn at once, while its send is unanswered. A
  * failed receipt or no answer takes it away, shows the error the dock shows and keeps the draft; a queued receipt shows the
- * queued line. Keys, each kind of answer and words said in a design question's thread go through Inbox.Send too: each is
+ * queued line. Keys and answers go through Inbox.Send too: each is
  * one send of its kind, and an answer waits for its receipt, so none is drawn before it. A repeat after no answer goes as
  * the first id, and so does a kept notification reply sent again from the dock. No old send call is made, and no word
  * beyond the app's own is drawn.
@@ -150,29 +113,11 @@ class InboxSendDroidTest {
         const val OLD_SESSION_SEND_PATH = "/orrery.v1.Control/Say"
         const val OLD_KEYS_PATH = "/orrery.v1.Panes/SendKeys"
         const val OLD_ASK_PATH = "/orrery.v1.Control/Answer"
-        const val OLD_EPIC_ANSWER_PATH = "/orrery.v1.Epics/Answer"
-        const val OLD_CONTRACT_ANSWER_PATH = "/orrery.v1.Contracts/Answer"
-        const val OLD_DESIGN_ANSWER_PATH = "/orrery.v1.Designs/Answer"
-        const val OLD_DESIGN_SAY_PATH = "/orrery.v1.Designs/Say"
-        const val EPICS_GET_PATH = "/orrery.v1.Epics/Get"
-        const val EPICS_HISTORY_PATH = "/orrery.v1.Epics/History"
-        const val CONTRACTS_GET_PATH = "/orrery.v1.Contracts/Get"
-        const val DESIGNS_GET_PATH = "/orrery.v1.Designs/Get"
         const val NOW_SECONDS = 1_800_000_000L
         const val ASK_OPTION_TAG = "ask-option:1"
         const val ASK_ANSWERED_TAG = "ask-answered"
         const val MACHINE_TAG = "machine-label"
-        const val DESIGN_LOG_SECTION = "log"
         const val ASK_REQUEST_ID = "req-1"
-        const val ANSWER_TEXT = "synthetic answer"
-        const val EPIC_ID = "example-repo/example-epic"
-        const val EPIC_QUESTION_ID = "example-question-1"
-        const val CONTRACT_ID = "tidepool/office-alerts"
-        const val DECISION_ID = "D1"
-        const val DESIGN_ID = "example-owner/example-design"
-        const val QUESTION_NUMBER = 3L
-        const val SAY_SEQ = 9L
-        const val WORDS = "synthetic words said"
     }
 
     @Test
@@ -527,252 +472,6 @@ class InboxSendDroidTest {
         }
     }
 
-    @Test
-    fun anEpicAnswerIsOneInboxSendOfAnEpicAnswerUnderAMintedIdAndMakesNoEpicsAnswerCall() {
-        FakeOrreryServer().use { server ->
-            val inbox = FakeInbox(server)
-            inbox.answerSends { deliveredReceipt(it) }
-            serveEpic(server)
-            setEpic(clientOn(server))
-            composeRule.awaitUntil("the epic's Other") { drawn("ask-other") }
-            composeRule.onNodeWithTag("ask-other", useUnmergedTree = true).performClick()
-            composeRule.awaitUntil("the Other box is open") { drawn("ask-other-text") }
-            val before = drawnWords()
-
-            composeRule.onNodeWithTag("ask-other-text", useUnmergedTree = true).performTextInput(ANSWER_TEXT)
-            val reads = requestCount(server, EPICS_GET_PATH)
-            composeRule.onNodeWithTag("ask-confirm", useUnmergedTree = true).performClick()
-            composeRule.awaitUntil("the answer landed and the epic was read again") {
-                inbox.sent.size == 1 && requestCount(server, EPICS_GET_PATH) > reads && Quiescence.inFlight() == null
-            }
-            composeRule.waitForIdle()
-
-            val sent = inbox.sent.single()
-            assertEquals(ClientMessage.BodyCase.EPIC_ANSWER, sent.bodyCase)
-            assertTrue(sent.id.isNotEmpty())
-            assertEquals(EPIC_ID, sent.epicAnswer.epicId)
-            assertEquals(EPIC_QUESTION_ID, sent.epicAnswer.question)
-            assertEquals(ANSWER_TEXT, sent.epicAnswer.text)
-            assertEquals(0, requestCount(server, OLD_EPIC_ANSWER_PATH))
-            assertDrawnNothingBeyond(before, setOf(ANSWER_TEXT))
-        }
-    }
-
-    @Test
-    fun anEpicAnswerRepeatedAfterNoAnswerGoesAsTheFirstIdAndDecisionAndMakesNoEpicsAnswerCall() {
-        FakeOrreryServer().use { server ->
-            val inbox = FakeInbox(server)
-            inbox.dropFirstThenDeliver()
-            serveEpic(server)
-            setEpic(clientOn(server))
-            composeRule.awaitUntil("the epic's Other") { drawn("ask-other") }
-            composeRule.onNodeWithTag("ask-other", useUnmergedTree = true).performClick()
-            composeRule.awaitUntil("the Other box is open") { drawn("ask-other-text") }
-            val before = drawnWords()
-
-            // The first send gets no answer; the screen then reads the epic again and clears the box it sent from.
-            composeRule.onNodeWithTag("ask-other-text", useUnmergedTree = true).performTextInput(ANSWER_TEXT)
-            val reads = requestCount(server, EPICS_GET_PATH)
-            composeRule.onNodeWithTag("ask-confirm", useUnmergedTree = true).performClick()
-            awaitAnswered(inbox, 1)
-            composeRule.awaitUntil("the epic was read again after no answer") {
-                requestCount(server, EPICS_GET_PATH) > reads
-            }
-
-            composeRule.onNodeWithTag("ask-other-text", useUnmergedTree = true).performTextInput(ANSWER_TEXT)
-            composeRule.awaitUntil("the answer can be sent again") {
-                composeRule.onAllNodes(hasTestTag("ask-confirm") and isEnabled(), useUnmergedTree = true)
-                    .fetchSemanticsNodes().isNotEmpty()
-            }
-            val readsAgain = requestCount(server, EPICS_GET_PATH)
-            composeRule.onNodeWithTag("ask-confirm", useUnmergedTree = true).performClick()
-            composeRule.awaitUntil("the repeat landed and the epic was read again") {
-                inbox.sent.size == 2 &&
-                    requestCount(server, EPICS_GET_PATH) > readsAgain &&
-                    Quiescence.inFlight() == null
-            }
-            composeRule.waitForIdle()
-
-            val (first, repeated) = inbox.sent
-            assertEquals(ClientMessage.BodyCase.EPIC_ANSWER, repeated.bodyCase)
-            assertEquals(first.id, repeated.id)
-            assertTrue(first.epicAnswer.id.isNotEmpty())
-            assertEquals(first.epicAnswer.id, repeated.epicAnswer.id)
-            assertEquals(EPIC_ID, repeated.epicAnswer.epicId)
-            assertEquals(EPIC_QUESTION_ID, repeated.epicAnswer.question)
-            assertEquals(ANSWER_TEXT, repeated.epicAnswer.text)
-            assertEquals(0, requestCount(server, OLD_EPIC_ANSWER_PATH))
-            assertDrawnNothingBeyond(before, setOf(ANSWER_TEXT))
-        }
-    }
-
-    @Test
-    fun aContractDecisionAnswerIsOneInboxSendOfAContractAnswerUnderAMintedIdAndMakesNoContractsAnswerCall() {
-        FakeOrreryServer().use { server ->
-            val inbox = FakeInbox(server)
-            inbox.answerSends { deliveredReceipt(it) }
-            server.respond(CONTRACTS_GET_PATH, contractWithDecision(answer = ""))
-            setContract(clientOn(server))
-            val accept = hasTestTag(DECISION_ACCEPT_TAG_PREFIX + DECISION_ID)
-            fun awaitDecisionReload(previousReads: Int) {
-                composeRule.awaitUntilAfterIdle("the contract was read and Accept is enabled") {
-                    requestCount(server, CONTRACTS_GET_PATH) > previousReads && Quiescence.inFlight() == null &&
-                        composeRule.onAllNodes(accept and isEnabled()).fetchSemanticsNodes().isNotEmpty()
-                }
-            }
-            awaitDecisionReload(0)
-            composeRule.onNodeWithTag(CONTRACT_PAGE_TAG).performScrollToNode(accept)
-            composeRule.waitForIdle()
-            val before = drawnWords()
-            val reads = requestCount(server, CONTRACTS_GET_PATH)
-
-            composeRule.onNode(accept).performClick()
-            awaitAnswered(inbox, 1)
-            awaitDecisionReload(reads)
-
-            val sent = inbox.sent.single()
-            assertEquals(ClientMessage.BodyCase.CONTRACT_ANSWER, sent.bodyCase)
-            assertTrue(sent.id.isNotEmpty())
-            assertEquals(CONTRACT_ID, sent.contractAnswer.id)
-            assertEquals(DECISION_ID, sent.contractAnswer.decision)
-            assertTrue(sent.contractAnswer.accept)
-            assertEquals(0, requestCount(server, OLD_CONTRACT_ANSWER_PATH))
-            assertDrawnNothingBeyond(before, emptySet())
-        }
-    }
-
-    @Test
-    fun aContractDecisionAnswerRepeatedAfterNoAnswerGoesAsTheFirstId() {
-        FakeOrreryServer().use { server ->
-            val inbox = FakeInbox(server)
-            inbox.dropFirstThenDeliver()
-            server.respond(CONTRACTS_GET_PATH, contractWithDecision(answer = ""))
-            setContract(clientOn(server))
-            composeRule.awaitUntil("the decision's accept") { drawn(DECISION_ACCEPT_TAG_PREFIX + DECISION_ID) }
-            composeRule.onNodeWithTag(CONTRACT_PAGE_TAG).performScrollToNode(hasTestTag(DECISION_ACCEPT_TAG_PREFIX + DECISION_ID))
-
-            composeRule.onNodeWithTag(DECISION_ACCEPT_TAG_PREFIX + DECISION_ID).performClick()
-            awaitAnswered(inbox, 1)
-            composeRule.onNodeWithTag(DECISION_ACCEPT_TAG_PREFIX + DECISION_ID).performClick()
-            awaitAnswered(inbox, 2)
-
-            val (first, repeated) = inbox.sent
-            assertEquals(ClientMessage.BodyCase.CONTRACT_ANSWER, repeated.bodyCase)
-            assertEquals(first.id, repeated.id)
-        }
-    }
-
-    @Test
-    fun aDesignAnswerIsOneInboxSendOfAnAnswerUnderAMintedIdAndMakesNoDesignsAnswerCall() {
-        FakeOrreryServer().use { server ->
-            val inbox = FakeInbox(server)
-            inbox.answerSends { deliveredReceipt(it) }
-            serveDesign(server, AtomicReference(emptyList()))
-            setDesign(clientOn(server))
-            composeRule.awaitUntil("the question's Accept") { drawn(QUESTION_ACCEPT_TAG) }
-            val before = drawnWords()
-
-            val reads = requestCount(server, DESIGNS_GET_PATH)
-            composeRule.onNodeWithTag(QUESTION_ACCEPT_TAG, useUnmergedTree = true).performClick()
-            composeRule.awaitUntil("the answer landed and the design was read again") {
-                inbox.sent.size == 1 && requestCount(server, DESIGNS_GET_PATH) > reads && Quiescence.inFlight() == null
-            }
-            awaitNoSendOut()
-
-            val sent = inbox.sent.single()
-            assertEquals(ClientMessage.BodyCase.DESIGN_ANSWER, sent.bodyCase)
-            assertTrue(sent.id.isNotEmpty())
-            assertEquals(DESIGN_ID, sent.designAnswer.design)
-            assertEquals(QUESTION_NUMBER, sent.designAnswer.question)
-            assertTrue(sent.designAnswer.accept)
-            assertEquals(0, requestCount(server, OLD_DESIGN_ANSWER_PATH))
-            assertDrawnNothingBeyond(before, emptySet())
-        }
-    }
-
-    @Test
-    fun aDesignAnswerRepeatedAfterNoAnswerGoesAsTheFirstId() {
-        FakeOrreryServer().use { server ->
-            val inbox = FakeInbox(server)
-            inbox.dropFirstThenDeliver()
-            serveDesign(server, AtomicReference(emptyList()))
-            setDesign(clientOn(server))
-            composeRule.awaitUntil("the question's Accept") { drawn(QUESTION_ACCEPT_TAG) }
-
-            composeRule.onNodeWithTag(QUESTION_ACCEPT_TAG, useUnmergedTree = true).performClick()
-            awaitAnswered(inbox, 1)
-            composeRule.onNodeWithTag(QUESTION_ACCEPT_TAG, useUnmergedTree = true).performClick()
-            awaitAnswered(inbox, 2)
-
-            val (first, repeated) = inbox.sent
-            assertEquals(ClientMessage.BodyCase.DESIGN_ANSWER, repeated.bodyCase)
-            assertEquals(first.id, repeated.id)
-        }
-    }
-
-    @Test
-    fun wordsSaidInADesignQuestionsThreadAreOneInboxSendOfASayUnderAMintedIdAndMakeNoDesignsSayCall() {
-        FakeOrreryServer().use { server ->
-            val inbox = FakeInbox(server)
-            val log = AtomicReference<List<DesignLogLine>>(emptyList())
-            inbox.answerSends { message ->
-                storeSaid(log, message)
-                deliveredReceipt(message)
-            }
-            serveDesign(server, log)
-            setDesign(clientOn(server))
-            composeRule.awaitUntil("the question's box") { drawn(QUESTION_BOX_TAG) }
-            val before = drawnWords()
-
-            composeRule.onNodeWithTag(QUESTION_BOX_TAG, useUnmergedTree = true).performTextInput(WORDS)
-            val reads = requestCount(server, DESIGNS_GET_PATH)
-            composeRule.onNodeWithTag(QUESTION_SEND_TAG, useUnmergedTree = true).performClick()
-            composeRule.awaitUntil("the words landed and the design was read again") {
-                inbox.sent.size == 1 && requestCount(server, DESIGNS_GET_PATH) > reads && Quiescence.inFlight() == null
-            }
-            awaitNoSendOut()
-            composeRule.awaitUntil("the said line is in the thread") { drawn(QUESTION_MESSAGE_TAG_PREFIX + SAY_SEQ) }
-
-            val sent = inbox.sent.single()
-            assertEquals(ClientMessage.BodyCase.DESIGN_SAY, sent.bodyCase)
-            assertTrue(sent.id.isNotEmpty())
-            assertEquals(DESIGN_ID, sent.designSay.design)
-            assertEquals(QUESTION_NUMBER, sent.designSay.question)
-            assertEquals(WORDS, sent.designSay.words)
-            assertEquals(0, requestCount(server, OLD_DESIGN_SAY_PATH))
-            assertEquals(0, requestCount(server, OLD_DESIGN_ANSWER_PATH))
-            assertDrawnNothingBeyond(
-                before,
-                wordsWithin(QUESTION_MESSAGE_TAG_PREFIX + SAY_SEQ) +
-                    wordsWithin(DESIGN_LOG_TAG_PREFIX + SAY_SEQ) +
-                    wordsWithin(DESIGN_SECTION_TAG_PREFIX + DESIGN_LOG_SECTION) +
-                    wordsWithin(QUESTION_STATE_TAG),
-            )
-        }
-    }
-
-    @Test
-    fun wordsSaidInADesignQuestionsThreadRepeatedAfterNoAnswerGoAsTheFirstId() {
-        FakeOrreryServer().use { server ->
-            val inbox = FakeInbox(server)
-            val log = AtomicReference<List<DesignLogLine>>(emptyList())
-            inbox.dropFirstThenDeliver { message -> storeSaid(log, message) }
-            serveDesign(server, log)
-            setDesign(clientOn(server))
-            composeRule.awaitUntil("the question's box") { drawn(QUESTION_BOX_TAG) }
-
-            composeRule.onNodeWithTag(QUESTION_BOX_TAG, useUnmergedTree = true).performTextInput(WORDS)
-            composeRule.onNodeWithTag(QUESTION_SEND_TAG, useUnmergedTree = true).performClick()
-            awaitAnswered(inbox, 1)
-            composeRule.onNodeWithTag(QUESTION_SEND_TAG, useUnmergedTree = true).performClick()
-            awaitAnswered(inbox, 2)
-
-            val (first, repeated) = inbox.sent
-            assertEquals(ClientMessage.BodyCase.DESIGN_SAY, repeated.bodyCase)
-            assertEquals(first.id, repeated.id)
-        }
-    }
-
     private val context: Context = ApplicationProvider.getApplicationContext<Context>()
     private val manager = context.getSystemService(NotificationManager::class.java)
 
@@ -939,7 +638,7 @@ class InboxSendDroidTest {
         return words
     }
 
-    /** The tree draws no word beyond the ones it drew before, and the [allowed] words the step draws. */
+    /** The tree draws no word beyond the ones it drew before, and the [allowed] words the send draws. */
     private fun assertDrawnNothingBeyond(before: Set<String>, allowed: Set<String>) {
         val beyond = drawnWords() - before - allowed
         assertTrue("the tree draws words the app does not draw today: $beyond", beyond.isEmpty())
@@ -964,11 +663,6 @@ class InboxSendDroidTest {
 
     private fun drawn(tag: String): Boolean =
         composeRule.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-
-    /** Waits until a design's thread has no send out, so what it draws is what the send left on it. */
-    private fun awaitNoSendOut() {
-        composeRule.awaitUntil("no send is out of the design's thread") { !drawn(QUESTION_SENDING_TAG) }
-    }
 
     /** Waits until [count] sends have reached the server and every call has ended, so each answer is on the screen. */
     private fun awaitAnswered(inbox: FakeInbox, count: Int) {
@@ -1010,140 +704,6 @@ class InboxSendDroidTest {
             options = listOf("Alpha", "Beta"),
         )
         return sessionAsk(session, request)
-    }
-
-    /** The epic with one open question that takes an Other answer. */
-    private fun serveEpic(server: FakeOrreryServer) {
-        val epic = Epic.newBuilder()
-            .setId(EPIC_ID)
-            .setRepository("example-repo")
-            .setSlug("example-epic")
-            .setChanged(NOW_SECONDS)
-            .setLive(true)
-            .setSource("orreryd")
-        val question = EpicQuestion.newBuilder()
-            .setId(EPIC_QUESTION_ID)
-            .setText("Example question?")
-            .setTurn(1L)
-            .setAsked(NOW_SECONDS - 120)
-            .setOffersOther(true)
-        server.respond(EPICS_GET_PATH, EpicsGetResponse.newBuilder().setEpic(epic).addQuestions(question).build())
-        server.respond(EPICS_HISTORY_PATH, EpicsHistoryResponse.getDefaultInstance())
-    }
-
-    private fun setEpic(client: OrreryClient) {
-        composeRule.setContent {
-            MaterialTheme {
-                EpicScreen(
-                    client = client,
-                    epicId = EPIC_ID,
-                    onBack = {},
-                    onOpenStep = {},
-                    onOpenContract = {},
-                    onTalk = {},
-                    listedSteerer = { null },
-                    now = { NOW_SECONDS },
-                )
-            }
-        }
-    }
-
-    /** The contract with one decision, answered as [answer] ("" while it is open). */
-    private fun contractWithDecision(answer: String): ContractsGetResponse {
-        val body = EpicContract.newBuilder()
-            .setTitle("Office alerts")
-            .setIntent("Alert the office.")
-            .setCare("severe")
-            .setApproach("Poll the endpoint.")
-            .setChecks("Done: alerts arrive.")
-        val decision = ContractDecision.newBuilder()
-            .setId(DECISION_ID)
-            .setQuestion("Every change, or the next two days?")
-            .addAllOptions(listOf("Every change", "The next two days"))
-            .setRecommendation("The next two days")
-            .setAnswer(answer)
-        val version = ContractVersion.newBuilder()
-            .setVersion(1L)
-            .setContract(body)
-            .setWriter("session")
-            .setTime(NOW_SECONDS)
-            .addDecisions(decision)
-        val contract = Contract.newBuilder()
-            .setId(CONTRACT_ID)
-            .setTitle("Office alerts")
-            .setCare("severe")
-            .setState("proposed")
-            .setVersion(1L)
-            .setConversation(SESSION_ID)
-        return ContractsGetResponse.newBuilder().setContract(contract).addVersions(version).build()
-    }
-
-    private fun setContract(client: OrreryClient) {
-        composeRule.setContent {
-            MaterialTheme {
-                ContractRecord(
-                    client = client,
-                    id = CONTRACT_ID,
-                    design = null,
-                    listed = null,
-                    live = true,
-                    writerOf = { "alerts chat" },
-                    ways = RecordWays(onTalk = {}),
-                    thread = {},
-                    modifier = Modifier.height(800.dp),
-                    now = { NOW_SECONDS },
-                )
-            }
-        }
-    }
-
-    private fun openDesignQuestion(): DesignQuestion = DesignQuestion.newBuilder()
-        .setId(QUESTION_NUMBER)
-        .setText("Every change, or the next two days?")
-        .addOptions("Every change")
-        .addOptions("The next two days")
-        .setRecommendation("The next two days")
-        .setAsked(NOW_SECONDS - 120)
-        .build()
-
-    /** The design with its one open question, read with the design's [log] as it stands. */
-    private fun serveDesign(server: FakeOrreryServer, log: AtomicReference<List<DesignLogLine>>) {
-        val design = Design.newBuilder().setId(DESIGN_ID).setConversation(SESSION_ID).build()
-        val stage = DesignStage.newBuilder().addQuestions(openDesignQuestion())
-        server.route(DESIGNS_GET_PATH) {
-            Reply.Message(DesignsGetResponse.newBuilder().setDesign(design).setStage(stage).addAllLog(log.get()).build(), 0L)
-        }
-    }
-
-    private fun setDesign(client: OrreryClient) {
-        composeRule.setContent {
-            MaterialTheme {
-                DesignScreen(
-                    client = client,
-                    designId = DESIGN_ID,
-                    onBack = {},
-                    onOpenContract = {},
-                    onOpenRow = { _, _ -> },
-                    now = { NOW_SECONDS },
-                )
-            }
-        }
-    }
-
-    /** Stores the line the design's log gets for a said message, as the server stores it once the say lands. */
-    private fun storeSaid(log: AtomicReference<List<DesignLogLine>>, message: ClientMessage) {
-        if (!message.hasDesignSay()) return
-        val said: DesignsSayRequest = message.designSay
-        val line = DesignLogLine.newBuilder()
-            .setSeq(SAY_SEQ)
-            .setTime(NOW_SECONDS - 30)
-            .setMaker(RecordMaker.newBuilder().setKind("owner"))
-            .setWhat("said")
-            .addIds("Q$QUESTION_NUMBER")
-            .setWords(said.words)
-            .setPlace(said.place)
-            .build()
-        log.set(log.get() + line)
     }
 
     /** Every word drawn at the node tagged [tag] and under it, in the merged and the unmerged tree alike. */

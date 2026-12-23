@@ -71,10 +71,8 @@ class RowSummaryLineTest {
     private fun setRow(pane: Pane) {
         composeRule.setContent {
             ConvoRowItem(
-                convo = Convo(key = CONVO_KEY, pane = pane, hung = emptyList(), folded = emptyList()),
+                convo = Convo(key = CONVO_KEY, pane = pane),
                 now = NOW,
-                foldOpen = false,
-                onFold = {},
                 onOpen = {},
                 onLongPress = {},
             )

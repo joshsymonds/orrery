@@ -21,8 +21,6 @@ import io.github.joshsymonds.orrery.api.LocalLiveStreams
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListResponse
@@ -56,8 +54,6 @@ class InboxDroidTickTest {
         const val PANES_LIST = "/orrery.v1.Panes/List"
         const val SESSIONS_LIST = "/orrery.v1.Sessions/List"
         const val LIST_HEADLESS = "/orrery.v1.Sessions/ListHeadless"
-        const val EPICS_LIST = "/orrery.v1.Epics/List"
-        const val CONTRACTS_LIST = "/orrery.v1.Contracts/List"
         const val HOST_STATUS = "/orrery.v1.Host/Status"
         const val INBOX_LIST = "/orrery.v1.Inbox/List"
         const val ACCOUNTS_LIST = "/orrery.v1.Accounts/List"
@@ -107,8 +103,6 @@ class InboxDroidTickTest {
      */
     private fun serve(server: FakeOrreryServer, movingCwd: String) {
         server.respond(HOST_STATUS, HostStatusResponse.newBuilder().setHost(HOST).build())
-        server.respond(EPICS_LIST, EpicsListResponse.getDefaultInstance())
-        server.respond(CONTRACTS_LIST, ContractsListResponse.getDefaultInstance())
         server.respond(LIST_HEADLESS, ListHeadlessResponse.getDefaultInstance())
         server.respond(
             PANES_LIST,

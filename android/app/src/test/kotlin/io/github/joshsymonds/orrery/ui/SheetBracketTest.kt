@@ -7,21 +7,18 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import com.connectrpc.Code
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.StreamEnd
 import io.github.joshsymonds.orrery.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsListResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.BackgroundTask as BackgroundTaskProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState
-import io.github.joshsymonds.orrery.gen.orrery.v1.Design
-import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
 import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.WatchConversationResponse
 import io.github.joshsymonds.orrery.mainThreadComposeRule
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -31,9 +28,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-// The round 8 bracket a phone sheet opened from a work link sits in: the band under the head, the spine down the sheet's
+// The bracket a phone sheet opened from an activity line sits in: the band under the head, the spine down the sheet's
 // left side and the foot under it, drawn while the sheet is open and not while it is closed. Read through the semantics
-// tree alone, with the conversation's records invented here at a fixed clock.
+// tree alone, with the conversation invented here at a fixed clock.
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w400dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -42,18 +39,13 @@ class SheetBracketTest {
         const val NOW = 1_700_000_000L
         const val SESSION_ID = "synthetic-session"
         const val PANE_ID = "%7"
-        const val ORRERY_ID = "synthetic-orrery-id"
+        const val TASK_ID = "synthetic-task"
+        const val TASK_DESCRIPTION = "Map the synthetic rail"
+        const val LINE_TAG = "activity:$TASK_ID"
         const val REPOSITORY = "/home/user/lighthouse"
-        const val DESIGN_ID = "synthetic-design"
-        const val DESIGN_TITLE = "Synthetic design"
-        const val DESIGN_STATE = "0 of 1 accepted"
-        const val DESIGN_LINK_TAG = "work-link:design:$DESIGN_ID"
         const val WATCH_PATH = "/orrery.v1.Sessions/WatchConversation"
         const val PANE_WATCH_PATH = "/orrery.v1.Panes/WatchConversation"
         const val PANES_PATH = "/orrery.v1.Panes/List"
-        const val DESIGNS_PATH = "/orrery.v1.Designs/List"
-        const val EPICS_LIST_PATH = "/orrery.v1.Epics/List"
-        const val CONTRACTS_PATH = "/orrery.v1.Contracts/List"
     }
 
     @get:Rule
@@ -73,7 +65,7 @@ class SheetBracketTest {
         }
     }
 
-    /** Streams the headless session [SESSION_ID], which has nothing running. */
+    /** Streams the headless session [SESSION_ID], with [runningTask] running. */
     private fun serveSession(server: FakeOrreryServer) {
         val session = HeadlessSession.newBuilder()
             .setId(SESSION_ID)
@@ -86,6 +78,7 @@ class SheetBracketTest {
         val state = ConversationState.newBuilder()
             .setOrigin("synthetic origin")
             .setSession(session)
+            .addBackground(runningTask())
             .build()
         val delta = SessionsWatchConversationResponse.newBuilder()
             .setTranscript(SESSION_ID)
@@ -95,14 +88,10 @@ class SheetBracketTest {
         server.route(WATCH_PATH) { Reply.Stream(listOf(delta), StreamEnd.Open) }
     }
 
-    /** Serves the pane [PANE_ID] with the orrery id [ORRERY_ID], and no stream, so its screen polls. */
+    /** Serves the pane [PANE_ID], streaming a conversation with [runningTask] running. */
     private fun servePane(server: FakeOrreryServer) {
-        server.route(PANE_WATCH_PATH) {
-            Reply.Stream(emptyList(), StreamEnd.Error(Code.NOT_FOUND, "synthetic pane has no stream"))
-        }
         val pane = PaneProto.newBuilder()
             .setId(PANE_ID)
-            .setOrreryId(ORRERY_ID)
             .setHost("example-host")
             .setCwd(REPOSITORY)
             .setCommand("claude")
@@ -112,21 +101,22 @@ class SheetBracketTest {
             .setSeen(NOW - 10)
             .build()
         server.respond(PANES_PATH, PanesListResponse.newBuilder().addPanes(pane).build())
+        val delta = WatchConversationResponse.newBuilder()
+            .setTranscript("synthetic-transcript")
+            .setSeq(1L)
+            .setState(ConversationState.newBuilder().setOrigin("synthetic origin").setPane(pane).addBackground(runningTask()))
+            .build()
+        server.route(PANE_WATCH_PATH) { Reply.Stream(listOf(delta), StreamEnd.Open) }
     }
 
-    /** The designs the conversation's head reads, with no epics and no contracts. */
-    private fun serveWork(server: FakeOrreryServer, designs: List<Design>) {
-        server.respond(DESIGNS_PATH, DesignsListResponse.newBuilder().addAllDesigns(designs).build())
-        server.respond(EPICS_LIST_PATH, EpicsListResponse.getDefaultInstance())
-        server.respond(CONTRACTS_PATH, ContractsListResponse.getDefaultInstance())
-    }
-
-    private fun design(id: String, title: String, conversation: String): Design = Design.newBuilder()
+    /** A sub-agent the conversation has running, which its activity line opens the phone sheet of. */
+    private fun runningTask(id: String = TASK_ID): BackgroundTaskProto = BackgroundTaskProto.newBuilder()
         .setId(id)
-        .setTitle(title)
-        .setConversation(conversation)
-        .setCreated(NOW - 600)
-        .setState(DESIGN_STATE)
+        .setType("agent")
+        .setSubagentType("Explore")
+        .setDescription(TASK_DESCRIPTION)
+        .setStatus("running")
+        .setStarted(NOW - 60)
         .build()
 
     private fun awaitTag(tag: String) {
@@ -135,10 +125,10 @@ class SheetBracketTest {
         }
     }
 
-    /** Opens the design's sheet from its work link, which the head draws once the conversation's work has loaded. */
-    private fun openDesignFromItsLink() {
-        awaitTag(DESIGN_LINK_TAG)
-        composeRule.onNodeWithTag(DESIGN_LINK_TAG).performClick()
+    /** Opens the running task's sheet from its activity line, once the stream has drawn the line. */
+    private fun openSheetFromItsLine() {
+        awaitTag(LINE_TAG)
+        composeRule.onNodeWithTag(LINE_TAG).performClick()
         awaitTag(PHONE_SHEET_TAG)
     }
 
@@ -154,14 +144,13 @@ class SheetBracketTest {
     }
 
     @Test
-    fun sheetBracketLightsTheLinkAndDrawsTheBandUnderTheHead() {
+    fun sheetBracketLightsTheLineAndDrawsTheBandUnderTheHead() {
         FakeOrreryServer().use { server ->
             serveSession(server)
-            serveWork(server, designs = listOf(design(DESIGN_ID, DESIGN_TITLE, SESSION_ID)))
             setSession(server)
-            openDesignFromItsLink()
+            openSheetFromItsLine()
 
-            composeRule.onNodeWithTag(DESIGN_LINK_TAG).assertIsSelected()
+            composeRule.onNodeWithTag(LINE_TAG).assertIsSelected()
             val head = node("head-title")
             val band = node(SHEET_BAND_TAG)
             val sheet = node(PHONE_SHEET_TAG)
@@ -174,9 +163,8 @@ class SheetBracketTest {
     fun sheetBracketDrawsTheSpineDownTheSheetsLeftSide() {
         FakeOrreryServer().use { server ->
             serveSession(server)
-            serveWork(server, designs = listOf(design(DESIGN_ID, DESIGN_TITLE, SESSION_ID)))
             setSession(server)
-            openDesignFromItsLink()
+            openSheetFromItsLine()
 
             val sheet = node(PHONE_SHEET_TAG)
             val spine = node(SHEET_SPINE_TAG)
@@ -192,9 +180,8 @@ class SheetBracketTest {
     fun sheetBracketDrawsTheFootUnderTheSheet() {
         FakeOrreryServer().use { server ->
             serveSession(server)
-            serveWork(server, designs = listOf(design(DESIGN_ID, DESIGN_TITLE, SESSION_ID)))
             setSession(server)
-            openDesignFromItsLink()
+            openSheetFromItsLine()
 
             val sheet = node(PHONE_SHEET_TAG)
             val foot = node(SHEET_FOOT_TAG)
@@ -206,11 +193,10 @@ class SheetBracketTest {
     fun sheetBracketIsDrawnAroundTheSheetInAPane() {
         FakeOrreryServer().use { server ->
             servePane(server)
-            serveWork(server, designs = listOf(design(DESIGN_ID, DESIGN_TITLE, ORRERY_ID)))
             setPane(server)
-            openDesignFromItsLink()
+            openSheetFromItsLine()
 
-            composeRule.onNodeWithTag(DESIGN_LINK_TAG).assertIsSelected()
+            composeRule.onNodeWithTag(LINE_TAG).assertIsSelected()
             val head = node("head-title")
             val sheet = node(PHONE_SHEET_TAG)
             val band = node(SHEET_BAND_TAG)
@@ -231,12 +217,11 @@ class SheetBracketTest {
     fun sheetBracketIsNotDrawnWhileTheSheetIsClosed() {
         FakeOrreryServer().use { server ->
             serveSession(server)
-            serveWork(server, designs = listOf(design(DESIGN_ID, DESIGN_TITLE, SESSION_ID)))
             setSession(server)
-            openDesignFromItsLink()
+            openSheetFromItsLine()
             assertBracketCount(1)
 
-            composeRule.onNodeWithTag(DESIGN_LINK_TAG).performClick()
+            composeRule.onNodeWithTag(SHEET_CLOSE_TAG).performClick()
 
             composeRule.onAllNodesWithTag(PHONE_SHEET_TAG, useUnmergedTree = true).assertCountEquals(0)
             assertBracketCount(0)

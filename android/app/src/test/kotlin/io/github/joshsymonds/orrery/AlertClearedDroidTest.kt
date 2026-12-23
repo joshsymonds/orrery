@@ -20,7 +20,6 @@ import io.github.joshsymonds.orrery.api.InboxAlert
 import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.gen.orrery.v1.Alert
 import io.github.joshsymonds.orrery.gen.orrery.v1.AlertCleared
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
@@ -60,7 +59,6 @@ class AlertClearedDroidTest {
         const val HOST_STATUS = "/orrery.v1.Host/Status"
         const val PANES_LIST = "/orrery.v1.Panes/List"
         const val LIST_HEADLESS = "/orrery.v1.Sessions/ListHeadless"
-        const val EPICS_LIST = "/orrery.v1.Epics/List"
         const val ALERT_PREFERENCES = "orrery-alerts"
         const val SETTINGS_PREFERENCES = "orrery-settings"
         const val INSTANCE = "default"
@@ -98,7 +96,6 @@ class AlertClearedDroidTest {
         server.respond(HOST_STATUS, HostStatusResponse.newBuilder().setHost(HOST).build())
         server.respond(PANES_LIST, PanesListResponse.getDefaultInstance())
         server.respond(LIST_HEADLESS, ListHeadlessResponse.getDefaultInstance())
-        server.respond(EPICS_LIST, EpicsListResponse.getDefaultInstance())
         // Both alerts stay open on the server, unseen, from setup to the end of each case: only a clear can mark a row read.
         inbox.listAlerts(proto(cleared), proto(kept))
         shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
@@ -118,8 +115,6 @@ class AlertClearedDroidTest {
         .setState("firing")
         .setTitle(alert.title)
         .setBody("")
-        .setBlock("")
-        .setMessage(0L)
         .setTime(ALERT_TIME)
         .setQuiet(false)
         .setSeen(0L)
@@ -132,7 +127,6 @@ class AlertClearedDroidTest {
         state = "firing",
         title = alert.title,
         body = "",
-        block = "",
         message = 0L,
         time = ALERT_TIME,
         quiet = false,

@@ -10,7 +10,6 @@ import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListResponse
@@ -46,7 +45,6 @@ class InboxDroidMoveQuietTest {
         const val PANES_LIST = "/orrery.v1.Panes/List"
         const val SESSIONS_LIST = "/orrery.v1.Sessions/List"
         const val LIST_HEADLESS = "/orrery.v1.Sessions/ListHeadless"
-        const val EPICS_LIST = "/orrery.v1.Epics/List"
         const val HOST_STATUS = "/orrery.v1.Host/Status"
         const val ARCHIVE_TOAST = "archive-toast"
         const val STAYING_PANE = "%9"
@@ -98,7 +96,6 @@ class InboxDroidMoveQuietTest {
     /** Answers the host, the empty lists and the panes from [served]. */
     private fun serveRoutes(server: FakeOrreryServer) {
         server.respond(HOST_STATUS, HostStatusResponse.newBuilder().setHost(HOST).build())
-        server.respond(EPICS_LIST, EpicsListResponse.getDefaultInstance())
         server.respond(LIST_HEADLESS, ListHeadlessResponse.getDefaultInstance())
         server.route(PANES_LIST) {
             Reply.Message(PanesListResponse.newBuilder().addAllPanes(snapshot().map { tmuxPane(it) }).build(), 0L)

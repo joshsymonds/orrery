@@ -87,10 +87,10 @@ class SessionScreenTest {
         override fun nextDeviceSeq(): Long = 1L
     }
 
-    private fun setScreen(server: FakeOrreryServer, step: StepMode? = null) {
+    private fun setScreen(server: FakeOrreryServer) {
         val client = OrreryClient(server.baseUrl, device = device)
         composeRule.setContent {
-            MaterialTheme { SessionScreen(SESSION_ID, client, step = step) }
+            MaterialTheme { SessionScreen(SESSION_ID, client) }
         }
     }
 
@@ -372,33 +372,6 @@ class SessionScreenTest {
     }
 
     @Test
-    fun heldStepCarriesTheHeldComposerEdgeWhileItsSessionWorks() {
-        FakeOrreryServer().use { server ->
-            serveStreams(
-                server,
-                streamOf(delta(seq = 1L, items = listOf(item("reply", "synthetic held reply")), state = stateOf("working"))),
-            )
-            setScreen(server, step = StepMode(held = true, label = "synthetic step"))
-
-            // The reply draws only once the working delta has landed, so the edge is read after the state arrives.
-            composeRule.awaitExactlyOne(hasText("synthetic held reply"))
-            composeRule.onAllNodesWithTag("composer-edge:held").assertCountEquals(1)
-            composeRule.onAllNodesWithTag("composer-edge:working").assertCountEquals(0)
-        }
-    }
-
-    @Test
-    fun unheldStepCarriesTheEdgeOfItsSessionState() {
-        FakeOrreryServer().use { server ->
-            serveStreams(server, streamOf(delta(seq = 1L, state = stateOf("waiting"))))
-            setScreen(server, step = StepMode(held = false, label = "synthetic step"))
-
-            composeRule.awaitExactlyOne(hasTestTag("composer-edge:waiting"))
-            composeRule.onAllNodesWithTag("composer-edge:held").assertCountEquals(0)
-        }
-    }
-
-    @Test
     fun readingMarksTheSessionSeen() {
         FakeOrreryServer().use { server ->
             serveStreams(
@@ -470,5 +443,4 @@ class SessionScreenTest {
             assertEquals(7L, reconnect.after)
         }
     }
-
 }

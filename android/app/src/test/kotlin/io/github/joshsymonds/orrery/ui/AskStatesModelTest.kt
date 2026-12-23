@@ -1,8 +1,5 @@
 package io.github.joshsymonds.orrery.ui
 
-import io.github.joshsymonds.orrery.api.EpicQuestionChoiceRow
-import io.github.joshsymonds.orrery.api.EpicQuestionRow
-import io.github.joshsymonds.orrery.api.EpicRow
 import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.api.SessionRequest
 import org.junit.Assert.assertEquals
@@ -47,29 +44,14 @@ private fun permission(tool: String, input: String): String =
     """{"tool":"$tool","input":{$input}}"""
 
 private val permissionAnswers = listOf(
-    AskOption(1, "Yes", "", recommended = false, why = "", answerable = true),
+    AskOption(1, "Yes", "", answerable = true),
     AskOption(
         2,
         "Yes, and don’t ask again",
         "for commands like this one in this session",
-        recommended = false,
-        why = "",
         answerable = true,
     ),
-    AskOption(3, "No", "and say what to do instead, below", recommended = false, why = "", answerable = true),
-)
-
-private val epic = EpicRow(
-    id = "repo-a/alpha",
-    repository = "repo-a",
-    slug = "alpha",
-    outcome = "",
-    changed = 0L,
-    live = true,
-    runningSteps = emptyList(),
-    endedSteps = 0,
-    path = "/home/user/repo-a",
-    phaseAt = NOW - 500,
+    AskOption(3, "No", "and say what to do instead, below", answerable = true),
 )
 
 class AskStatesModelTest {
@@ -91,8 +73,8 @@ class AskStatesModelTest {
         assertEquals("Pick a synthetic option?", model.question)
         assertEquals(
             listOf(
-                AskOption(1, "Synthetic one", "First choice.", recommended = false, why = "", answerable = true),
-                AskOption(2, "Synthetic two", "", recommended = false, why = "", answerable = true),
+                AskOption(1, "Synthetic one", "First choice.", answerable = true),
+                AskOption(2, "Synthetic two", "", answerable = true),
             ),
             model.options,
         )
@@ -112,8 +94,8 @@ class AskStatesModelTest {
 
         assertEquals(
             listOf(
-                AskOption(1, "Synthetic one (Recommended)", "First choice.", recommended = false, why = "", answerable = true),
-                AskOption(2, "Synthetic two", "", recommended = false, why = "", answerable = true),
+                AskOption(1, "Synthetic one (Recommended)", "First choice.", answerable = true),
+                AskOption(2, "Synthetic two", "", answerable = true),
             ),
             model.options,
         )
@@ -204,8 +186,8 @@ class AskStatesModelTest {
         assertNull(model.command)
         assertEquals(
             listOf(
-                AskOption(1, "allow", "", recommended = false, why = "", answerable = true),
-                AskOption(2, "deny", "", recommended = false, why = "", answerable = true),
+                AskOption(1, "allow", "", answerable = true),
+                AskOption(2, "deny", "", answerable = true),
             ),
             model.options,
         )
@@ -226,8 +208,8 @@ class AskStatesModelTest {
 
         assertEquals(
             listOf(
-                AskOption(1, "allow (Recommended)", "", recommended = false, why = "", answerable = true),
-                AskOption(2, "deny", "", recommended = false, why = "", answerable = true),
+                AskOption(1, "allow (Recommended)", "", answerable = true),
+                AskOption(2, "deny", "", answerable = true),
             ),
             model.options,
         )
@@ -278,58 +260,6 @@ class AskStatesModelTest {
         val notPutOff = request.copy(putOff = false)
         assertTrue(sessionAsk(pane(id = "session-9", headless = true, putOff = true), notPutOff).putOff)
         assertFalse(sessionAsk(pane(id = "session-9", headless = true), notPutOff).putOff)
-    }
-
-    @Test
-    fun epicQuestionDrawsChoicesWithItsRecommendation() {
-        val question = EpicQuestionRow(
-            id = "q-1",
-            text = "Which path?",
-            turn = 1L,
-            asked = NOW - 3_600,
-            choices = listOf(
-                EpicQuestionChoiceRow("a", "Take path a."),
-                EpicQuestionChoiceRow("b", "Take path b."),
-            ),
-            recommendedChoice = "b",
-            recommendedWhy = "It is smaller.",
-        )
-
-        val model = epicAsk(epic, question)
-
-        assertEquals(AskKind.EPIC, model.kind)
-        assertEquals("repo-a · alpha", model.who)
-        assertEquals("Which path?", model.question)
-        assertEquals(NOW - 3_600, model.asked)
-        assertEquals(
-            listOf(
-                AskOption(1, "a", "Take path a.", recommended = false, why = "", answerable = true),
-                AskOption(2, "b", "Take path b.", recommended = true, why = "It is smaller.", answerable = true),
-            ),
-            model.options,
-        )
-        assertFalse(model.putOff)
-        assertNull(model.archive)
-        assertNull(model.target)
-        assertEquals("repo-a/alpha", model.epicId)
-        assertEquals("q-1", model.questionId)
-    }
-
-    @Test
-    fun parkDrawsItsReasonWithRetry() {
-        val model = parkAsk(epic, "Tests failed.")
-
-        assertEquals(AskKind.PARK, model.kind)
-        assertEquals("Tests failed.", model.question)
-        assertEquals(NOW - 500, model.asked)
-        assertEquals(
-            listOf(
-                AskOption(1, "Retry", "Run the parked work again", recommended = false, why = "", answerable = true),
-            ),
-            model.options,
-        )
-        assertEquals("repo-a/alpha", model.epicId)
-        assertEquals("", model.questionId)
     }
 
     @Test

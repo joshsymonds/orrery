@@ -15,7 +15,6 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -42,8 +41,6 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationContext as ConversationContextProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem as ConversationItemProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.Epic
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsGetResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStat as HostStatProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.MarkSeenRequest
@@ -85,8 +82,6 @@ private const val PANES_PATH = "/orrery.v1.Panes/List"
 private const val CONVERSATION_PATH = "/orrery.v1.Panes/Conversation"
 private const val HOST_PATH = "/orrery.v1.Host/Status"
 private const val STREAM_PATH = "/orrery.v1.Panes/WatchConversation"
-private const val EPICS_GET_PATH = "/orrery.v1.Epics/Get"
-private const val EPIC_ID = "example-repo/rota-export"
 private const val FIXED_NOW_SECONDS = 1_800_000_000L
 private const val FIXTURE_SEEN = 4102444900L
 // Made-up unix seconds for the seen-at-open tests: the pane's seen time sits between the two replies.
@@ -101,7 +96,6 @@ private const val WORKING_HINT = "Queue for project"
 private const val WAITING_HINT = "Answer project"
 private const val DOCK_STATE_TAG = "dock-state"
 private const val DOCK_WORD_TAG = "dock-word"
-private const val BAND_GOAL_TAG = "band-goal"
 private const val NO_CONVERSATION_TAG = "no-conversation"
 private val HOST_BODY: HostStatusResponse = HostStatusResponse.newBuilder()
     .setHost("example-host")
@@ -222,9 +216,6 @@ class PaneScreenTest {
 
     private fun conversationBody(vararg items: ConversationItemProto): ConversationResponse =
         ConversationResponse.newBuilder().setOrigin("synthetic origin").addAllItems(items.toList()).build()
-
-    private fun conversationBodyWithGoal(goal: String, vararg items: ConversationItemProto): ConversationResponse =
-        conversationBody(*items).toBuilder().setGoal(goal).build()
 
     private fun waitingItem(text: String, canceled: Boolean = false): WaitingMessage =
         WaitingMessage.newBuilder().setText(text).setTime(0).setCanceled(canceled).build()
@@ -885,37 +876,6 @@ class PaneScreenTest {
     }
 
     @Test
-    fun conversationWithoutGoalDrawsNoGoalBand() {
-        FakeOrreryServer().use { server ->
-            servePane(
-                server,
-                state = "working",
-                conversation = conversationBody(conversationItem("reply", "synthetic reply")),
-            )
-            setClockedScreen(server)
-
-            composeRule.awaitExactlyOne(hasText("synthetic reply"))
-            composeRule.onNodeWithTag(DOCK_STATE_TAG).assertIsDisplayed()
-            composeRule.onAllNodesWithTag(BAND_GOAL_TAG).assertCountEquals(0)
-        }
-    }
-
-    @Test
-    fun emptyGoalDrawsNoGoalBand() {
-        FakeOrreryServer().use { server ->
-            servePane(
-                server,
-                state = "working",
-                conversation = conversationBodyWithGoal("", conversationItem("reply", "synthetic reply")),
-            )
-            setClockedScreen(server)
-
-            composeRule.awaitExactlyOne(hasText("synthetic reply"))
-            composeRule.onAllNodesWithTag(BAND_GOAL_TAG).assertCountEquals(0)
-        }
-    }
-
-    @Test
     fun noticeInsideARunOfToolCallsFollowsTheGroupAsASlimRow() {
         FakeOrreryServer().use { server ->
             servePane(
@@ -1050,31 +1010,6 @@ class PaneScreenTest {
             composeRule.mainClock.advanceTimeBy(1_000)
             composeRule.awaitExactlyOne(hasText("synthetic reply ${REPLY_COUNT + 1}"))
             composeRule.onAllNodesWithText("SENDING").assertCountEquals(0)
-        }
-    }
-
-    @Config(sdk = [35], qualifiers = "w400dp-h1000dp")
-    @Test
-    fun aSettledQuestionOfAnEpicThePaneDoesNotSteerDrawsTheSettledLine() {
-        FakeOrreryServer().use { server ->
-            val question = ConversationItemProto.newBuilder()
-                .setKind("prompt")
-                .setSender("event")
-                .setText("<orrery-event kind=\"question\" id=\"epic:$EPIC_ID:Q1\">\nBump the embedded tz database? More.\n</orrery-event>")
-                .build()
-            servePane(server, conversation = conversationBody(question))
-            val epic = Epic.newBuilder()
-                .setId(EPIC_ID)
-                .setRepository("example-repo")
-                .setSlug("rota-export")
-                .setLive(false)
-                .build()
-            server.respond(EPICS_GET_PATH, EpicsGetResponse.newBuilder().setEpic(epic).build())
-            setScreen(server)
-
-            composeRule.awaitExactlyOne(
-                hasTestTag("block:epicevent") and hasAnyDescendant(hasTestTag("ask-settled")),
-            )
         }
     }
 }

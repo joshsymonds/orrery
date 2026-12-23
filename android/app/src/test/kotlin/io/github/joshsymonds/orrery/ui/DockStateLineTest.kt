@@ -27,9 +27,9 @@ class DockStateLineTest {
     private var resumes = 0
     private var stops = 0
 
-    private fun setLine(line: StateLine, stepLabel: String? = null) {
-        val stop = stepLabel?.let { label ->
-            DockStop(more = "Stop this step…", name = label, onStop = { stops++ })
+    private fun setLine(line: StateLine, stopLabel: String? = null) {
+        val stop = stopLabel?.let { label ->
+            DockStop(more = "Stop this session…", name = label, onStop = { stops++ })
         }
         composeRule.setContent {
             MaterialTheme {
@@ -137,8 +137,8 @@ class DockStateLineTest {
     }
 
     @Test
-    fun stepMoreRevealsTheConfirmAndStopCallsOnStopStepOnce() {
-        setLine(working(), stepLabel = "build")
+    fun moreRevealsTheConfirmAndStopCallsOnStopOnce() {
+        setLine(working(), stopLabel = "build")
 
         composeRule.onAllNodesWithTag("dock-stop-confirm").assertCountEquals(0)
         composeRule.onNodeWithTag("dock-more").performClick()
@@ -156,7 +156,7 @@ class DockStateLineTest {
 
     @Test
     fun keepItRunningClosesTheConfirmAndCallsNothing() {
-        setLine(working(), stepLabel = "build")
+        setLine(working(), stopLabel = "build")
 
         composeRule.onNodeWithTag("dock-more").performClick()
         composeRule.onNodeWithTag("dock-keep-running").performClick()
@@ -167,24 +167,5 @@ class DockStateLineTest {
         composeRule.onAllNodesWithTag("dock-keep-running").assertCountEquals(0)
         composeRule.onAllNodesWithTag("dock-stop-confirm").assertCountEquals(0)
         composeRule.onAllNodesWithText("Stop build?").assertCountEquals(0)
-    }
-
-    @Test
-    fun heldStepDrawsMoreButNoInterrupt() {
-        setLine(
-            StateLine(
-                tone = "held",
-                word = "held",
-                tool = "",
-                what = "",
-                clock = "",
-                control = DockControl.NONE,
-            ),
-            stepLabel = "build",
-        )
-
-        composeRule.onNodeWithTag("dock-more").assertIsDisplayed()
-        composeRule.onAllNodesWithTag("dock-interrupt").assertCountEquals(0)
-        composeRule.onAllNodesWithTag("dock-resume").assertCountEquals(0)
     }
 }

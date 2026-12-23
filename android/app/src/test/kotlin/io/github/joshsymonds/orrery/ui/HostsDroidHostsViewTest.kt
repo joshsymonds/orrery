@@ -24,7 +24,6 @@ import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem as ConversationItemProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostEntry as HostEntryProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStat as HostStatProto
@@ -67,11 +66,9 @@ class HostsDroidHostsViewTest {
         const val PANE_SEEN = "/orrery.v1.Panes/MarkSeen"
         const val SESSION_STREAM = "/orrery.v1.Sessions/WatchConversation"
         const val HEADLESS_LIST = "/orrery.v1.Sessions/ListHeadless"
-        const val EPICS_LIST = "/orrery.v1.Epics/List"
         const val NOTICES_LIST = "/orrery.v1.Notices/List"
         const val PANE_ID = "%3"
         const val SESSION_ID = "0123456789abcdef0123456789abcdef"
-        const val GOAL = "synthetic goal text"
         const val HEAD = "head"
         const val HEAD_TITLE = "head-title"
         const val MACHINE_BAND = "machine-band"
@@ -133,7 +130,6 @@ class HostsDroidHostsViewTest {
         server.respond(HOST_STATUS, hostStatus())
         server.respond(PANES_LIST, PanesListResponse.getDefaultInstance())
         server.respond(HEADLESS_LIST, ListHeadlessResponse.getDefaultInstance())
-        server.respond(EPICS_LIST, EpicsListResponse.getDefaultInstance())
         server.respond(NOTICES_LIST, NoticesListResponse.getDefaultInstance())
         val client = OrreryClient(server.baseUrl)
         composeRule.setContent {
@@ -181,7 +177,6 @@ class HostsDroidHostsViewTest {
             PANE_CONVERSATION,
             ConversationResponse.newBuilder()
                 .setOrigin("synthetic origin")
-                .setGoal(GOAL)
                 .addItems(ConversationItemProto.newBuilder().setKind("reply").setText("synthetic reply").build())
                 .build(),
         )
@@ -198,11 +193,10 @@ class HostsDroidHostsViewTest {
         }
     }
 
-    /** One session whose first delta holds its state and goal, which names no host, and whose stream stays open. */
+    /** One session whose first delta holds its state, which names no host, and whose stream stays open. */
     private fun serveSession(server: FakeOrreryServer) {
         val state = ConversationState.newBuilder()
             .setOrigin("synthetic origin")
-            .setGoal(GOAL)
             .setSession(
                 HeadlessSession.newBuilder()
                     .setId(SESSION_ID)

@@ -28,7 +28,6 @@ import io.github.joshsymonds.orrery.api.LocalLiveStreams
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.gen.orrery.v1.Alert
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
@@ -56,7 +55,6 @@ class AlertInboxDroidTest {
         const val HOST_STATUS = "/orrery.v1.Host/Status"
         const val PANES_LIST = "/orrery.v1.Panes/List"
         const val LIST_HEADLESS = "/orrery.v1.Sessions/ListHeadless"
-        const val EPICS_LIST = "/orrery.v1.Epics/List"
         const val INBOX_LIST = "/orrery.v1.Inbox/List"
         const val INBOX_TAKE = "/orrery.v1.Inbox/Take"
         const val NOTICES_PREFIX = "/orrery.v1.Notices/"
@@ -82,8 +80,6 @@ class AlertInboxDroidTest {
         .setState("firing")
         .setTitle(title)
         .setBody("")
-        .setBlock("")
-        .setMessage(0L)
         .setTime(time)
         .setQuiet(false)
         .setSeen(if (read) NOW else 0L)
@@ -103,7 +99,6 @@ class AlertInboxDroidTest {
         server.respond(HOST_STATUS, HostStatusResponse.newBuilder().setHost(HOST).build())
         server.respond(PANES_LIST, PanesListResponse.getDefaultInstance())
         server.respond(LIST_HEADLESS, ListHeadlessResponse.getDefaultInstance())
-        server.respond(EPICS_LIST, EpicsListResponse.getDefaultInstance())
         val inbox = FakeInbox(server)
         inbox.listAlerts(*listed.toTypedArray())
         taken.forEachIndexed { index, alert -> inbox.pushAlert(index + 1L, alert) }

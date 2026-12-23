@@ -202,31 +202,31 @@ class HeadMachineBandTest {
     fun machineOfAnotherHostIsItsLoadAndMemoryWhileItAnswers() {
         val entryStats = listOf(HostStat("load", "13%", 13.0, "ok"), HostStat("memory", "41%", 41.0, "ok"))
         val hosts = listOf(
-            HostEntry("gate-7", loadPercent = 12.6, memoryPercent = 40.0, reachable = true, stats = entryStats),
+            HostEntry("atlas-7", loadPercent = 12.6, memoryPercent = 40.0, reachable = true, stats = entryStats),
         )
-        val presence = presenceOf(hosts, "gate-7", NOW)
+        val presence = presenceOf(hosts, "atlas-7", NOW)
 
-        val machine = machineOf("gate-7", HOST, stats, hosts, presence, NOW)
+        val machine = machineOf("atlas-7", HOST, stats, hosts, presence, NOW)
 
         assertEquals(
-            MachineView("gate-7", entryStats, down = false, presence = presence, nowSeconds = NOW),
+            MachineView("atlas-7", entryStats, down = false, presence = presence, nowSeconds = NOW),
             machine,
         )
     }
 
     @Test
     fun machineOfAnotherHostItCannotReadHasNoMeters() {
-        val silent = listOf(HostEntry("gate-7", loadPercent = 0.0, memoryPercent = 0.0, reachable = false))
-        val gone = presenceOf(silent, "gate-7", NOW)
-        val unlisted = presenceOf(silent, "gate-8", NOW)
+        val silent = listOf(HostEntry("atlas-7", loadPercent = 0.0, memoryPercent = 0.0, reachable = false))
+        val gone = presenceOf(silent, "atlas-7", NOW)
+        val unlisted = presenceOf(silent, "atlas-8", NOW)
 
         assertEquals(
-            MachineView("gate-7", emptyList(), down = true, presence = gone, nowSeconds = NOW),
-            machineOf("gate-7", HOST, stats, silent, gone, NOW),
+            MachineView("atlas-7", emptyList(), down = true, presence = gone, nowSeconds = NOW),
+            machineOf("atlas-7", HOST, stats, silent, gone, NOW),
         )
         assertEquals(
-            MachineView("gate-8", emptyList(), down = false, presence = unlisted, nowSeconds = NOW),
-            machineOf("gate-8", HOST, stats, silent, unlisted, NOW),
+            MachineView("atlas-8", emptyList(), down = false, presence = unlisted, nowSeconds = NOW),
+            machineOf("atlas-8", HOST, stats, silent, unlisted, NOW),
         )
     }
 

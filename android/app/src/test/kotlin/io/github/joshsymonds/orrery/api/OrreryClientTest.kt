@@ -976,22 +976,6 @@ class OrreryClientTest {
         }
     }
 
-    private fun conversationGoal(goal: String): String =
-        FakeOrreryServer().use { server ->
-            server.respond(CONVERSATION, ConversationResponse.newBuilder().setGoal(goal).build())
-            requireNotNull(OrreryClient(server.baseUrl).conversation("%3", "example-host")).goal
-        }
-
-    @Test
-    fun conversationReadsAPresentGoal() {
-        assertEquals("Example goal text.", conversationGoal("Example goal text."))
-    }
-
-    @Test
-    fun conversationEmptyGoalIsNone() {
-        assertEquals("", conversationGoal(""))
-    }
-
     private fun conversationWaiting(vararg rows: WaitingMessage): List<WaitingItem> =
         FakeOrreryServer().use { server ->
             server.respond(CONVERSATION, ConversationResponse.newBuilder().addAllWaiting(rows.toList()).build())

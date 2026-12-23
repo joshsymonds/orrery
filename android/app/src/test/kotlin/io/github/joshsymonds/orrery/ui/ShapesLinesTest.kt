@@ -147,25 +147,9 @@ class ShapesLinesTest {
     }
 
     @Test
-    fun briefFoldDrawsBriefFromTheEngineAndOpensToItsText() {
-        setLine { expanded, onToggle ->
-            EngineFold(brief = true, text = "Implement the week query.\nDo not change go.mod.", key = "brief-1", expanded = expanded, onToggle = onToggle)
-        }
-
-        composeRule.onNodeWithTag("line:fold")
-            .assertTextContains("Brief")
-            .assertTextContains("from the engine")
-        composeRule.onAllNodesWithText("Do not change go.mod.", substring = true, useUnmergedTree = true).assertCountEquals(0)
-
-        composeRule.onNodeWithTag("line:fold").performClick()
-        composeRule.onNodeWithText("Do not change go.mod.", substring = true, useUnmergedTree = true).assertIsDisplayed()
-    }
-
-    @Test
     fun engineFoldDrawsEngineWithItsFirstLineAndOpensToTheWholeText() {
         setLine { expanded, onToggle ->
             EngineFold(
-                brief = false,
                 text = "Round 2: the owned-files check failed. Revert go.mod.\nThe other checks passed.",
                 key = "engine-1",
                 expanded = expanded,
@@ -250,7 +234,7 @@ class ShapesLinesTest {
                 ThinkingLine("Check the handler.", key = "thinking-1", expanded = emptySet(), onToggle = {})
                 TaskLine(type = "shell", subagentType = "", description = "pnpm dev", status = "stopped")
                 NoticeLine(ConvoEntry.Notice(sort = "task", text = "Task 3 of 4 is complete.", error = false))
-                EngineFold(brief = true, text = "Implement the week query.", key = "brief-1", expanded = emptySet(), onToggle = {})
+                EngineFold(text = "Implement the week query.", key = "engine-1", expanded = emptySet(), onToggle = {})
             }
         }
 

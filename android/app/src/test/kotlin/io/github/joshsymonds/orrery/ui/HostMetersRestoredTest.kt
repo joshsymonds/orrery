@@ -43,10 +43,10 @@ class HostMetersRestoredTest {
         const val HOST_OFFLINE = "host-offline"
         const val OFFLINE_WORDS = "offline · last heard 3 min ago"
 
-        // Invented hosts. The controller serves; the gate answers with other stats; the quiet host answers with none; the
+        // Invented hosts. The controller serves; the worker answers with other stats; the quiet host answers with none; the
         // offline host was last heard three minutes ago; the unlisted host is named by no entry.
         const val CONTROLLER = "example-controller"
-        const val GATE = "example-gate"
+        const val WORKER = "example-worker"
         const val QUIET = "example-quiet"
         const val OFFLINE = "example-offline"
         const val UNLISTED = "example-unlisted"
@@ -95,11 +95,11 @@ class HostMetersRestoredTest {
             .addAllStats(stats)
             .build()
 
-    /** The controller and the gate, each with its own stats, both heard five seconds ago. */
+    /** The controller and the worker, each with its own stats, both heard five seconds ago. */
     private fun bandHosts(): List<HostEntry> = listOf(
         HostEntry(CONTROLLER, 88.0, 77.0, true, heard = NOW - 5, stats = listOf(stat("cpu", "12%", 12.0))),
         HostEntry(
-            GATE,
+            WORKER,
             88.0,
             77.0,
             true,
@@ -130,21 +130,21 @@ class HostMetersRestoredTest {
         composeRule.onNodeWithTag(MACHINE_BAND, useUnmergedTree = true).assertIsDisplayed()
         assertEquals(1, countNodes(inBand(hasTestTag("meter:cpu"))))
         assertEquals(1, countNodes(inBand(hasText("12%"))))
-        assertEquals("the gate's disk is not the controller's meter", 0, countNodes(inBand(hasTestTag("meter:disk"))))
+        assertEquals("the worker's disk is not the controller's meter", 0, countNodes(inBand(hasTestTag("meter:disk"))))
         assertEquals("the serving host's top-level stats are not drawn", 0, countNodes(inBand(hasTestTag("meter:ram"))))
     }
 
     @Test
     fun aConversationOnAnotherHostDrawsThatHostsOwnEntryStats() {
-        setBand(machineOn(GATE, bandHosts()))
+        setBand(machineOn(WORKER, bandHosts()))
 
         composeRule.onNodeWithTag(MACHINE_BAND, useUnmergedTree = true).assertIsDisplayed()
         assertEquals(1, countNodes(inBand(hasTestTag("meter:disk"))))
         assertEquals(1, countNodes(inBand(hasText("70%"))))
         assertEquals(1, countNodes(inBand(hasTestTag("meter:net"))))
-        assertEquals("the controller's cpu is not the gate's meter", 0, countNodes(inBand(hasTestTag("meter:cpu"))))
-        assertEquals("no load meter the gate's stats do not hold", 0, countNodes(inBand(hasTestTag("meter:load"))))
-        assertEquals("no memory meter the gate's stats do not hold", 0, countNodes(inBand(hasTestTag("meter:memory"))))
+        assertEquals("the controller's cpu is not the worker's meter", 0, countNodes(inBand(hasTestTag("meter:cpu"))))
+        assertEquals("no load meter the worker's stats do not hold", 0, countNodes(inBand(hasTestTag("meter:load"))))
+        assertEquals("no memory meter the worker's stats do not hold", 0, countNodes(inBand(hasTestTag("meter:memory"))))
     }
 
     @Test
@@ -174,7 +174,7 @@ class HostMetersRestoredTest {
         assertEquals(0, countNodes(inBand(anyMeter)))
     }
 
-    /** The hosts view on [server]: the controller, the gate, a quiet host with no stats, and the offline host. */
+    /** The hosts view on [server]: the controller, the worker, a quiet host with no stats, and the offline host. */
     private fun setHosts(server: FakeOrreryServer) {
         server.respond(
             HOST_STATUS,
@@ -185,7 +185,7 @@ class HostMetersRestoredTest {
                 )
                 .addHosts(
                     entryProto(
-                        GATE,
+                        WORKER,
                         heard = NOW - 5,
                         stats = listOf(statProto("disk", "70%", 70.0, "warn"), statProto("net", "↓1M ↑298K", null)),
                     ),
@@ -212,9 +212,9 @@ class HostMetersRestoredTest {
 
             assertEquals(1, countNodes(inRow(CONTROLLER, hasTestTag("meter:cpu"))))
             assertEquals(1, countNodes(inRow(CONTROLLER, hasText("12%"))))
-            assertEquals(1, countNodes(inRow(GATE, hasTestTag("meter:disk"))))
-            assertEquals(1, countNodes(inRow(GATE, hasTestTag("meter:net"))))
-            assertEquals(1, countNodes(inRow(GATE, hasText("70%"))))
+            assertEquals(1, countNodes(inRow(WORKER, hasTestTag("meter:disk"))))
+            assertEquals(1, countNodes(inRow(WORKER, hasTestTag("meter:net"))))
+            assertEquals(1, countNodes(inRow(WORKER, hasText("70%"))))
             assertEquals("the controller's row draws no other host's meter", 0, countNodes(inRow(CONTROLLER, hasTestTag("meter:disk"))))
         }
     }
@@ -226,7 +226,7 @@ class HostMetersRestoredTest {
             composeRule.awaitUntil("the hosts are read") { countNodes(hasTestTag("host-row:$OFFLINE")) == 1 }
 
             // Every entry reports a load of 88% and a memory of 77%, which no row draws, since no stats say so.
-            listOf(CONTROLLER, GATE).forEach { name ->
+            listOf(CONTROLLER, WORKER).forEach { name ->
                 assertEquals("$name draws no load meter", 0, countNodes(inRow(name, hasTestTag("meter:load"))))
                 assertEquals("$name draws no memory meter", 0, countNodes(inRow(name, hasTestTag("meter:memory"))))
             }
@@ -276,7 +276,7 @@ class HostMetersRestoredTest {
                     )
                     .addHosts(
                         HostEntryProto.newBuilder()
-                            .setName(GATE)
+                            .setName(WORKER)
                             .setReachable(true)
                             .setStatsUnread("no health received"),
                     )
@@ -294,7 +294,7 @@ class HostMetersRestoredTest {
                         true,
                         stats = listOf(stat("cpu", "12%", 12.0), stat("disk", "n/a", null, "warn")),
                     ),
-                    HostEntry(GATE, 0.0, 0.0, true, statsUnread = "no health received"),
+                    HostEntry(WORKER, 0.0, 0.0, true, statsUnread = "no health received"),
                 ),
                 hosts,
             )

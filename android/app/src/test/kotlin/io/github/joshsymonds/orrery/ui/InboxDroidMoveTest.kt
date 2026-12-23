@@ -17,7 +17,6 @@ import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListResponse
@@ -51,7 +50,6 @@ class InboxDroidMoveTest {
         const val PANES_LIST = "/orrery.v1.Panes/List"
         const val SESSIONS_LIST = "/orrery.v1.Sessions/List"
         const val LIST_HEADLESS = "/orrery.v1.Sessions/ListHeadless"
-        const val EPICS_LIST = "/orrery.v1.Epics/List"
         const val HOST_STATUS = "/orrery.v1.Host/Status"
         const val ALPHA_TAG = "project:$HOST|$ALPHA"
         const val BETA_TAG = "project:$HOST|$BETA"
@@ -102,7 +100,6 @@ class InboxDroidMoveTest {
     /** Serves the host and the two panes: the moving one in [cwd], ended or not, and the staying one in alpha. */
     private fun serve(server: FakeOrreryServer, cwd: String, ended: Boolean = false) {
         server.respond(HOST_STATUS, HostStatusResponse.newBuilder().setHost(HOST).build())
-        server.respond(EPICS_LIST, EpicsListResponse.getDefaultInstance())
         server.respond(LIST_HEADLESS, ListHeadlessResponse.getDefaultInstance())
         server.respond(
             PANES_LIST,
@@ -312,8 +309,6 @@ class InboxDroidMoveTest {
     private fun convoOf(id: String): Convo = Convo(
         key = "pane:$HOST:$id",
         pane = paneOf(id),
-        hung = emptyList(),
-        folded = emptyList(),
     )
 
     private fun projectOf(
@@ -349,14 +344,6 @@ class InboxDroidMoveTest {
         assertEquals(Spot(ALPHA_KEY, "alpha", RowLine.ENDED), spots["pane:$HOST:2"]?.spot)
         assertEquals(Spot(ALPHA_KEY, "alpha", RowLine.ARCHIVED), spots["pane:$HOST:3"]?.spot)
         assertEquals(paneOf("1"), spots["pane:$HOST:1"]?.pane)
-    }
-
-    @Test
-    fun spotsOfLeavesOutStandInRows() {
-        val standIn = Convo(key = "stand-in", pane = null, hung = emptyList(), folded = emptyList())
-        val inbox = listOf(projectOf(ALPHA_KEY, "alpha", convos = listOf(convoOf("1"), standIn)))
-
-        assertEquals(setOf("pane:$HOST:1"), spotsOf(inbox, emptyList()).keys)
     }
 
     @Test
@@ -414,7 +401,7 @@ class InboxDroidMoveTest {
         state.answered(ended)
         assertEquals("pane:$HOST:1", state.heldKey)
 
-        state.opened = "epic:some-epic"
+        state.opened = "pane:$HOST:2"
         state.answered(ended)
         assertEquals(null, state.heldKey)
     }
