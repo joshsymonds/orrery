@@ -47,15 +47,15 @@ var (
 // U+FFFD, and the middle left out when the text is over 64 KiB. Sanitizing the result again changes nothing. Redaction
 // recognizes names and forms, so it cannot find a credential that has neither. ExitCode and Host stay zero.
 func Sanitize(text string) Result {
-	text, redacted := mask(text)
+	text, redacted := Mask(text)
 	if len(text) <= maxText {
 		return Result{Text: text, Redacted: redacted}
 	}
 	return Result{Text: ends(text, text), Truncated: true, Redacted: redacted}
 }
 
-// mask makes text storable, replaces its credentials and reports whether it found any.
-func mask(text string) (string, bool) {
+// Mask makes text storable, replaces its credentials and reports whether it found any.
+func Mask(text string) (string, bool) {
 	text = strings.ReplaceAll(strings.ToValidUTF8(text, "\uFFFD"), "\x00", "\uFFFD")
 	out := redact.Text(text)
 	out = assignedSecret.ReplaceAllString(out, "${1}${2}${4}"+masked+"${3}${5}")

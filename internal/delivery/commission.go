@@ -17,12 +17,14 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/delivery/brief"
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
+	"github.com/joshsymonds/orrery/internal/delivery/knowledge"
 	"github.com/joshsymonds/orrery/internal/delivery/workspace"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/protocol"
 )
 
 const (
+	inconclusive   = "inconclusive"
 	done           = "done"
 	accepted       = "accepted"
 	released       = "released"
@@ -375,6 +377,11 @@ func (c *Controller) control(ctx context.Context, s *state, m *v1.ControlRequest
 	switch a := m.Action.(type) {
 	case *v1.ControlRequest_Message:
 		return s.message(m.OperationId, a.Message)
+	case *v1.ControlRequest_Observe:
+		if err := knowledge.OwnerObservation(s.Design, m, c.now()); err != nil {
+			return invalid(err.Error())
+		}
+		return nil
 	case *v1.ControlRequest_Grant:
 		return s.grant(a.Grant)
 	case *v1.ControlRequest_Acknowledge:
@@ -432,7 +439,7 @@ func (s *state) retry(id string) error {
 		return nil
 	}
 	if !s.authorized(i) || !s.latest(i) || i.State != ended ||
-		i.Fault == "" && i.Status != blocked && i.Status != "inconclusive" {
+		i.Fault == "" && i.Status != blocked && i.Status != inconclusive {
 		return stale("choose a failed, blocked or inconclusive current execution")
 	}
 	s.resume(i, "retry")
@@ -478,7 +485,9 @@ func (s *state) message(id, text string) error {
 	if strings.TrimSpace(text) == "" {
 		return invalid("supply a message for the Director")
 	}
-	s.direct(id, "owner message", s.agreement().Base)
+	if !s.closed() {
+		s.direct(id, "owner message", s.agreement().Base)
+	}
 	return nil
 }
 

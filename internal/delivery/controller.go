@@ -157,7 +157,8 @@ func (s *state) afterClosure(m mutation) bool {
 		return act.GetObserve() != nil
 	}
 	control, ok := m.(*v1.ControlRequest)
-	return ok && s.Execution == withdrawn && control.GetStop() != ""
+	return ok &&
+		(control.GetObserve() != nil || control.GetMessage() != "" || s.Execution == withdrawn && control.GetStop() != "")
 }
 
 func (s *state) closed() bool { return s.Delivered != nil || s.Execution == withdrawn }

@@ -113,7 +113,11 @@ func (p *page) director(v view) {
 	candidates := make([]string, 0, len(v.d.GetCandidates()))
 	for _, c := range v.d.GetCandidates() {
 		id := c.GetSubmission().GetId()
-		candidates = append(candidates, facts(id, c.GetRevision(), "Review "+v.conclusion(id)))
+		assessment := v.conclusion(id)
+		if c.Generation != v.d.Generation {
+			assessment += fmt.Sprintf(" at generation %d", c.Generation)
+		}
+		candidates = append(candidates, facts(id, c.GetRevision(), "Review "+assessment))
 	}
 	p.list("Candidate", candidates)
 	releases := make([]string, 0, len(v.d.GetReleases()))

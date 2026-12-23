@@ -8,8 +8,8 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/joshsymonds/orrery/internal/delivery/capture"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/orrery/internal/redact"
 )
 
 // reported is the origin of an observation that rests on its author's account, with no captured execution.
@@ -19,7 +19,7 @@ const reported = "reported"
 // the id of the new observation or finding. On an error d is unchanged. Evidence that names no subject is about the
 // actor's own. Credentials are redacted from what is appended and req is left as it came.
 //
-// A note is only validated. Its text belongs in the History entry the caller writes, redacted with redact.Text.
+// A note is only validated. Its text belongs in the History entry the caller writes, redacted by the controller.
 func Record(d *v1.Design, actor *v1.Invocation, req *v1.ActRequest, now time.Time) (string, error) {
 	if actor == nil {
 		return "", fmt.Errorf("%w: knowledge is recorded by an active role", ErrForbidden)
@@ -119,7 +119,7 @@ func (s *scope) resolve(d *v1.Design, given *v1.Disposition) error {
 		return err
 	}
 	disposition := proto.CloneOf(given)
-	disposition.Explanation = redact.Text(disposition.Explanation)
+	disposition.Explanation, _ = capture.Mask(disposition.Explanation)
 	finding.Dispositions = append(finding.Dispositions, disposition)
 	return nil
 }
@@ -145,9 +145,10 @@ func (s *scope) evidence(d *v1.Design, what string, given *v1.Evidence) (*v1.Evi
 	if err := s.cites(d, s.read(d), e.Observations); err != nil {
 		return nil, false, err
 	}
-	e.Text, e.Limitations = redact.Text(e.Text), redact.Text(e.Limitations)
+	e.Text, _ = capture.Mask(e.Text)
+	e.Limitations, _ = capture.Mask(e.Limitations)
 	for n, ref := range e.Artifacts {
-		e.Artifacts[n] = redact.Text(ref)
+		e.Artifacts[n], _ = capture.Mask(ref)
 	}
 	return e, e.Text != given.Text || e.Limitations != given.Limitations ||
 		!slices.Equal(e.Artifacts, given.Artifacts), nil
@@ -249,4 +250,19 @@ func CheckBlueprints(d *v1.Design, actor *v1.Invocation, ids []string) error {
 		}
 	}
 	return nil
+}
+
+// OwnerObservation records a report under the authenticated owner's identity.
+// It has no execution, wake or decision attached.
+func OwnerObservation(d *v1.Design, m *v1.ControlRequest, now time.Time) error {
+	s, err := commission(d, nil)
+	if err != nil {
+		return err
+	}
+	s.actor = &v1.Invocation{
+		Id:         "owner",
+		Generation: m.Generation,
+		Subject:    &v1.Subject{Kind: designKind, Id: m.DesignId},
+	}
+	return s.observe(d, m.OperationId, m.GetObserve(), now)
 }

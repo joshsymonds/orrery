@@ -117,7 +117,7 @@ func (c *collector) result() Result {
 	head, tail := string(c.head), string(c.tail)
 	head = head[:strings.LastIndexByte(head, '\n')+1]
 	_, tail, _ = strings.Cut(tail, "\n")
-	head, headRedacted := mask(head)
-	tail, tailRedacted := mask(tail)
+	head, headRedacted := Mask(head)
+	tail, tailRedacted := Mask(tail)
 	return Result{Text: ends(head, tail), Truncated: true, Redacted: headRedacted || tailRedacted}
 }

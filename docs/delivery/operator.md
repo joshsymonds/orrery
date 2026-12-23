@@ -90,15 +90,29 @@ with the accepted Git blob before replacing anything. If a capture started and i
 unknown, inspect the command's effects before choosing a new operation. The controller will not
 rerun it with the same ID.
 
+For a mandatory check, use the Candidate's `runningCheck` ID with `stop`.
+Use the failed check Observation ID with `retry` to repeat that check on the same
+current Candidate. The earlier result remains in history.
+
 An Engineer uses `assess` to record what to use from an Assignment. Its outcome and any
 mechanical failure remain visible separately. Use `resolve` to record the disposition of a
 Finding sent for correction. The Director must account for every routed correction and cite
-observations for each Release it relies on before it can record fulfillment.
+the Observations supporting fulfillment. The Director judges whether evidence covers
+the claimed result, including a joint experiment across Releases or earlier evidence
+that still applies. Where the agreed goal ends at acceptance, publication may be unnecessary.
 
 [Role tools](../engine-protocol.md#delivery-tools) operate on the same record. A return reports the
 author's conclusion. Check exit codes, Findings, verdicts and publication effects remain separately
 inspectable. Released records publication. Delivered records the Director's judgment and closes the
-mandate. Later regressions require a new commission.
+mandate. Later regressions require a new commission. Owner messages and reported
+Observations can still be recorded after closure without reopening work. For example,
+
+```sh
+echo '{"designId":"list","generation":2,"operationId":"device-report","observe":{"text":"The phone displays []","subject":{"kind":"SUBJECT_KIND_RELEASE","id":"fixed"}}}' | orrery delivery control
+```
+
+The index gives a recent selection and the total Observation count. Use `observations`
+with an ID for a particular result or omit the ID for history.
 
 ## Checks, handoffs and evidence
 
@@ -146,7 +160,11 @@ A Director can revise a commission by using its Change ID again. An explicit own
 path of `.` covers the repository. A timeout-only adjustment applies to future checks
 without advancing the agreement generation.
 
-After an amendment the Director can use `retain` with a Candidate subject and explanation
+After an amendment the Director can retain a Change on the same base using `retain`
+with a Change subject and explanation. Its running Engineer and Implementers receive
+the new generation and a notice to consult the revised agreement.
+
+The Director can also use `retain` with a Candidate subject and explanation
 when its prior acceptance still applies. The original assessment stays historical. A new
 base, check list or artifact requires renewed assessment. Publication needs current authority.
 Use `accounted` on fulfillment to explain the treatment of omitted Changes and incomplete

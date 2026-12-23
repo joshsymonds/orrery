@@ -55,6 +55,9 @@ func View(d *v1.Design, actor *v1.Invocation, part, id string) (*v1.Design, erro
 	}
 	out = proto.CloneOf(out)
 	if part == partIndex {
+		const recentObservations = 16
+		out.ObservationCount = int64(len(out.Observations))
+		out.Observations = out.Observations[max(len(out.Observations)-recentObservations, 0):]
 		compact(out, actor.GetRole())
 	}
 	return out, nil

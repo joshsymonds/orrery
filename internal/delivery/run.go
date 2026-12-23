@@ -250,11 +250,16 @@ func (s *state) resumeAnswered(i *v1.Invocation) {
 	if !awaits(i) {
 		return
 	}
-	for _, w := range s.Waits {
-		if w.Recipient == i.Id && w.Satisfied && (!w.Inline || i.Status == blocked) && !s.consumed(w) {
-			s.resume(i, w.Reason.Event)
-			break
+	last := true
+	for _, w := range slices.Backward(s.Waits) {
+		if w.Recipient != i.Id {
+			continue
 		}
+		if w.Satisfied && (!w.Inline || i.Status == blocked && last) && !s.consumed(w) {
+			s.resume(i, w.Reason.Event)
+			return
+		}
+		last = false
 	}
 }
 
@@ -278,6 +283,7 @@ func (s *state) engineered(i *v1.Invocation) {
 		s.direct(i.Id, "Candidate mismatch", i.Base)
 		return
 	}
+	s.contribution(ch, i.Revision)
 	if slices.ContainsFunc(s.Reviews, func(r *v1.Review) bool { return r.Candidate == k.Submission.Id }) {
 		ch.Phase = "reviewing"
 		if s.accepted(k) {
@@ -473,7 +479,7 @@ func (s *state) recordOutcome(i *v1.Invocation) {
 			r.Conclusion = v1.Conclusion_CONCLUSION_ACCEPTED
 		case "changes_requested":
 			r.Conclusion = v1.Conclusion_CONCLUSION_CHANGES_REQUESTED
-		case "inconclusive":
+		case inconclusive:
 			r.Conclusion = v1.Conclusion_CONCLUSION_INCONCLUSIVE
 		}
 	}
@@ -518,7 +524,7 @@ func (s *state) inform(ch *v1.Change, source, cause string) {
 func (s *state) routeCorrections(i *v1.Invocation, k *v1.Candidate) bool {
 	routed := false
 	for _, f := range s.Findings {
-		if f.Actor != i.Id || f.CorrectionChange == "" || len(f.Dispositions) > 0 {
+		if !s.reviewFinding(i, f) || f.CorrectionChange == "" || len(f.Dispositions) > 0 {
 			continue
 		}
 		ch := s.change(f.CorrectionChange)
@@ -609,7 +615,10 @@ func (s *state) available(ch *v1.Change, i *v1.Invocation) {
 func (s *state) contribution(ch *v1.Change, revision string) bool {
 	used := false
 	for _, w := range s.Waits {
-		if !w.Satisfied && w.Reason.Change == ch.Commission.Id && s.invocation(w.Recipient).Generation == s.Generation {
+		if w.Satisfied || w.Reason.Change != ch.Commission.Id {
+			continue
+		}
+		if i := s.invocation(w.Recipient); i.Generation == s.Generation && s.contributionReady(ch, i) {
 			reply := &v1.Signal{Event: w.Reason.Event, Change: ch.Commission.Id, Detail: revision}
 			s.Signals = append(s.Signals, reply)
 			s.match(w, reply)

@@ -137,7 +137,7 @@ func (c *Controller) runCapture(
 	m *v1.ActRequest,
 	dir string,
 ) (captureRun, error) {
-	c.history(s, i.Id, m.OperationId, "capture started", "", i.Subject)
+	c.history(s, i.Id, m.OperationId, "capture started", captureIntent(m.GetCapture()), i.Subject)
 	if err := c.save(ctx, s); err != nil {
 		return captureRun{}, err
 	}
@@ -227,4 +227,16 @@ func captureWorkspace(ctx context.Context, dir string, argv []string) captureRun
 		run.limits = append(run.limits, "Workspace had uncommitted changes after the command.")
 	}
 	return run
+}
+
+func captureIntent(a *v1.Capture) string {
+	sanitized := proto.CloneOf(a)
+	for index, arg := range a.Argv {
+		var prior string
+		if index > 0 {
+			prior = a.Argv[index-1]
+		}
+		sanitized.Argv[index] = capture.Argument(prior, arg).Text
+	}
+	return capture.Sanitize(sanitized.String()).Text
 }

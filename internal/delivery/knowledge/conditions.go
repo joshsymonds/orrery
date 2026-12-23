@@ -19,42 +19,7 @@ func WithConditions(d *v1.Design) *v1.Design {
 		}
 	}
 	for _, c := range out.Changes {
-		c.Conditions = nil
-		c.AssessedGeneration = 0
-		assessed := false
-		for _, r := range d.Reviews {
-			k := candidate(d, r.Candidate)
-			if !slices.Contains(k.GetSubmission().GetChanges(), c.Commission.Id) || r.Conclusion == 0 {
-				continue
-			}
-			cond := &v1.Condition{
-				Name:       "Accepted",
-				Subject:    &v1.Subject{Kind: candidateKind, Id: r.Candidate},
-				Generation: r.Generation,
-				Source:     r.Execution,
-				UnixMillis: times[r.Execution],
-				Reason:     r.Conclusion.String(),
-			}
-			if r.Conclusion != v1.Conclusion_CONCLUSION_INCONCLUSIVE {
-				cond.Value = proto.Bool(r.Conclusion == v1.Conclusion_CONCLUSION_ACCEPTED)
-			}
-			c.Conditions = append(c.Conditions, cond)
-			c.AssessedGeneration = max(c.AssessedGeneration, r.Generation)
-			if r.Candidate == c.Candidate && r.Generation == d.Generation {
-				assessed = true
-			}
-		}
-		if !assessed && c.Candidate != "" {
-			c.Conditions = append(
-				c.Conditions,
-				&v1.Condition{
-					Name:       "Accepted",
-					Subject:    &v1.Subject{Kind: candidateKind, Id: c.Candidate},
-					Generation: d.Generation,
-					Reason:     "No Review of this Candidate against the current agreement",
-				},
-			)
-		}
+		reviewConditions(out, c, times)
 		checkConditions(d, c)
 	}
 	return out
@@ -86,5 +51,46 @@ func checkConditions(d *v1.Design, c *v1.Change) {
 			}
 		}
 		c.Conditions = append(c.Conditions, test)
+	}
+}
+
+func reviewConditions(d *v1.Design, c *v1.Change, times map[string]int64) {
+	c.Conditions = nil
+	c.AssessedGeneration = 0
+	assessed := false
+	for _, r := range d.Reviews {
+		k := candidate(d, r.Candidate)
+		if !slices.Contains(k.GetSubmission().GetChanges(), c.Commission.Id) || r.Conclusion == 0 {
+			continue
+		}
+		cond := &v1.Condition{
+			Name:       "Accepted",
+			Subject:    &v1.Subject{Kind: candidateKind, Id: r.Candidate},
+			Generation: r.Generation,
+			Source:     r.Execution,
+			UnixMillis: times[r.Execution],
+			Reason:     r.Conclusion.String(),
+		}
+		if r.Conclusion != v1.Conclusion_CONCLUSION_INCONCLUSIVE {
+			cond.Value = proto.Bool(r.Conclusion == v1.Conclusion_CONCLUSION_ACCEPTED)
+		}
+		c.Conditions = append(c.Conditions, cond)
+		if r.Candidate == c.Candidate {
+			c.AssessedGeneration = max(c.AssessedGeneration, r.Generation)
+		}
+		if r.Candidate == c.Candidate && r.Generation == d.Generation {
+			assessed = true
+		}
+	}
+	if !assessed && c.Candidate != "" {
+		c.Conditions = append(
+			c.Conditions,
+			&v1.Condition{
+				Name:       "Accepted",
+				Subject:    &v1.Subject{Kind: candidateKind, Id: c.Candidate},
+				Generation: d.Generation,
+				Reason:     "No Review of this Candidate against the current agreement",
+			},
+		)
 	}
 }

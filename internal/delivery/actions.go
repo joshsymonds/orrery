@@ -198,23 +198,51 @@ func (s *state) wait(i *v1.Invocation, signal *v1.Signal, out *v1.ActResponse) e
 		if ch == nil || signal.QuestionId != "" {
 			return invalid("wait for an existing Change")
 		}
-		if ch.Generation == s.Generation && (ch.Phase == "available" || s.accepted(s.candidate(ch.Candidate))) {
+		if s.contributionReady(ch, i) {
 			out.Answer = &v1.Signal{Event: signal.Event, Change: signal.Change, Detail: ch.Revision}
 			s.Signals = append(s.Signals, out.Answer)
 			w.Inline, w.Satisfied = true, true
 		}
 		return nil
 	}
-	for _, prior := range slices.Backward(s.Signals[i.PriorSignals:]) {
+	s.matchEarlier(i, w, out)
+	return nil
+}
+
+func (s *state) contributionReady(ch *v1.Change, recipient *v1.Invocation) bool {
+	if ch.Generation != s.Generation {
+		return false
+	}
+	if s.accepted(s.candidate(ch.Candidate)) {
+		return true
+	}
+	if recipient.Role == director && ch.Commission.Target == targetAccepted {
+		return false
+	}
+	e := s.invocation(ch.Engineer)
+	return e != nil && e.State == ended && e.Status == "ready" && e.Fault == "" &&
+		e.Revision != "" && e.Revision == ch.Revision
+}
+
+// A second wait on the same event needs a new signal. Other events still
+// have their own histories, including signals that arrived before the wait.
+func (s *state) matchEarlier(i *v1.Invocation, w *v1.Dependency, out *v1.ActResponse) {
+	signal := w.Reason
+	offset := i.PriorSignals
+	for _, prior := range s.Waits {
+		if prior.Recipient == i.Id && prior.Reason.Event == signal.Event {
+			offset = max(offset, prior.SignalPosition)
+		}
+	}
+	for n, prior := range slices.Backward(s.Signals[offset:]) {
 		if prior.Change == "" && prior.Event == signal.Event && prior.QuestionId == "" &&
 			(signal.QuestionId == "" || i.Role == director) {
-			w.Inline = true
+			w.Inline, w.Satisfied = true, true
+			w.SignalPosition = offset + int64(n) + 1
 			out.Answer = prior
-			w.Satisfied = true
 			break
 		}
 	}
-	return nil
 }
 
 func (s *state) signal(signal *v1.Signal) error {
@@ -245,6 +273,7 @@ func (s *state) match(w *v1.Dependency, signal *v1.Signal) {
 		return
 	}
 	w.Satisfied = true
+	w.SignalPosition = int64(len(s.Signals))
 	if i.Generation != s.Generation || !s.responsible(i) {
 		return
 	}

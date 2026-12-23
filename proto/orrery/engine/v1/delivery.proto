@@ -70,6 +70,7 @@ message ControlRequest {
     string acknowledge = 9;
     PublicationGrant grant = 10;
     string message = 11;
+    Evidence observe = 12;
   }
 }
 
@@ -363,6 +364,7 @@ message Dependency {
   string recipient = 2;
   bool satisfied = 3;
   bool inline = 4;
+  int64 signal_position = 5;
 }
 
 message Notice {
@@ -393,6 +395,8 @@ message Design {
   repeated Notice notices = 15;
   Fulfillment delivered = 16;
   string owner = 17;
+  // Scoped total for index readers. Use observations to read earlier entries.
+  int64 observation_count = 18;
 }
 
 // Controller-only persistence envelope. Never served as an Inspect response.

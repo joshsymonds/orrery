@@ -257,3 +257,23 @@ results and subscription usage. They are not estimates of tokens or cost.
   in the same transaction. Scoped reads and receipt replay retrieve them. Focused
   PostgreSQL tests passed, including output conflict rollback, private cutover
   and restart. Historical metadata and short results still grow with the Design.
+
+### Continuing review and corrections
+
+- 05ab59fff passed gnomon preflight, check-changed from dc7b904ef, full check
+  (85.1%, 97 package budgets) and Nix on x86_64-linux. Earlier Fable review
+  07473eee72f52af4b9693c3340568ed5 rejected conformance and engineering.
+  611dfbd52 exposed seven failures including retention, queued events, transient
+  checks, acceptance-only fulfillment and stop. 8ad8a4ebe passed the focused journeys
+  in 24.847 s. Documented how to stop and retry a check and retain live work.
+- Astra 94af92379403e0d139fd2fb051c299a7 exposed 13 more interaction failures.
+  Reproduced in 1bcc9601c. Allow joint evidence across Releases. J2 explicitly waits
+  for the missing device result before the existing refusal assertion. 3ea43f2f0
+  exposed the Director waking on submission before acceptance. 29 focused journeys
+  passed in 64.195 s, including the 13 interactions and J2, J6 and J9. Historical
+  owner reports and messages do not reopen work. Record sanitized intent before
+  experiments and keep specialist Findings available to the lead Reviewer.
+- 2d346f58f reproduced 126,000 bytes of unredacted reported text being reduced to
+  65,536 and labelled redacted. Separate masking from command output bounds.
+  Focused knowledge and capture tests and delivery lint passed. Repeat broad
+  checks and independent reviews on the new integrated revision.

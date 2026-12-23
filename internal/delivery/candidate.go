@@ -101,7 +101,7 @@ func (s *state) correct(i *v1.Invocation, m *v1.Correction) error {
 	}
 	f.CorrectionChange = m.Change
 	if i.Role == reviewer {
-		if ch.Candidate != i.Subject.Id || f.Actor != i.Id {
+		if ch.Candidate != i.Subject.Id || !s.reviewFinding(i, f) {
 			return denied("route a Finding on the reviewed Candidate")
 		}
 		return nil
@@ -292,26 +292,22 @@ func (s *state) accountedFor(m *v1.Fulfillment) error {
 }
 
 func (s *state) supported(m *v1.Fulfillment) error {
-	seen := map[string]bool{}
 	for _, id := range m.Observations {
-		n := slices.IndexFunc(s.Observations, func(o *v1.Observation) bool { return o.Id == id })
-		if n < 0 {
+		if !slices.ContainsFunc(s.Observations, func(o *v1.Observation) bool { return o.Id == id }) {
 			return invalid("cite recorded observations")
-		}
-		o := s.Observations[n]
-		sub := o.Evidence.Subject
-		// Comparisons and reports can inform the decision alongside deployed observations.
-		if sub.GetKind() == releaseKind {
-			seen[sub.Id] = true
-		}
-	}
-	for _, id := range m.Releases {
-		if !seen[id] {
-			return stale("supply observations for Release " + id)
 		}
 	}
 	return nil
 }
+
+func (s *state) reviewFinding(i *v1.Invocation, f *v1.Finding) bool {
+	if f.Actor == i.Id {
+		return true
+	}
+	author := s.invocation(f.Actor)
+	return author != nil && author.Consultation != "" && author.Recipient == i.Id
+}
+
 func selectDestinations(a *v1.AgreeRequest, m *v1.Submission) error {
 	if len(m.Destinations) == 0 {
 		m.Destinations = slices.Clone(a.Destinations)
@@ -472,7 +468,8 @@ func (s *state) unresolved(m *v1.Fulfillment) error {
 // revive publication authority removed by an amendment.
 func (s *state) retryRetained(i *v1.Invocation) bool {
 	r := s.release(i.Subject.Id)
-	if s.Execution != active || r == nil || r.Released || r.Execution != i.Id || i.State != ended ||
+	if s.Execution != active || r == nil || r.Released || r.Execution != i.Id ||
+		i.State != ended && i.State != retired ||
 		!s.publishable(s.candidate(i.Subject.Id)) {
 		return false
 	}

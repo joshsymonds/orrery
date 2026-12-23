@@ -630,6 +630,7 @@ type ControlRequest struct {
 	//	*ControlRequest_Acknowledge
 	//	*ControlRequest_Grant
 	//	*ControlRequest_Message
+	//	*ControlRequest_Observe
 	Action        isControlRequest_Action `protobuf_oneof:"action"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -765,6 +766,15 @@ func (x *ControlRequest) GetMessage() string {
 	return ""
 }
 
+func (x *ControlRequest) GetObserve() *Evidence {
+	if x != nil {
+		if x, ok := x.Action.(*ControlRequest_Observe); ok {
+			return x.Observe
+		}
+	}
+	return nil
+}
+
 type isControlRequest_Action interface {
 	isControlRequest_Action()
 }
@@ -801,6 +811,10 @@ type ControlRequest_Message struct {
 	Message string `protobuf:"bytes,11,opt,name=message,proto3,oneof"`
 }
 
+type ControlRequest_Observe struct {
+	Observe *Evidence `protobuf:"bytes,12,opt,name=observe,proto3,oneof"`
+}
+
 func (*ControlRequest_Execution) isControlRequest_Action() {}
 
 func (*ControlRequest_Signal) isControlRequest_Action() {}
@@ -816,6 +830,8 @@ func (*ControlRequest_Acknowledge) isControlRequest_Action() {}
 func (*ControlRequest_Grant) isControlRequest_Action() {}
 
 func (*ControlRequest_Message) isControlRequest_Action() {}
+
+func (*ControlRequest_Observe) isControlRequest_Action() {}
 
 type ControlResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -3373,13 +3389,14 @@ func (x *Invocation) GetCommissionVersion() uint64 {
 }
 
 type Dependency struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Reason        *Signal                `protobuf:"bytes,1,opt,name=reason,proto3" json:"reason,omitempty"`
-	Recipient     string                 `protobuf:"bytes,2,opt,name=recipient,proto3" json:"recipient,omitempty"`
-	Satisfied     bool                   `protobuf:"varint,3,opt,name=satisfied,proto3" json:"satisfied,omitempty"`
-	Inline        bool                   `protobuf:"varint,4,opt,name=inline,proto3" json:"inline,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Reason         *Signal                `protobuf:"bytes,1,opt,name=reason,proto3" json:"reason,omitempty"`
+	Recipient      string                 `protobuf:"bytes,2,opt,name=recipient,proto3" json:"recipient,omitempty"`
+	Satisfied      bool                   `protobuf:"varint,3,opt,name=satisfied,proto3" json:"satisfied,omitempty"`
+	Inline         bool                   `protobuf:"varint,4,opt,name=inline,proto3" json:"inline,omitempty"`
+	SignalPosition int64                  `protobuf:"varint,5,opt,name=signal_position,json=signalPosition,proto3" json:"signal_position,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Dependency) Reset() {
@@ -3438,6 +3455,13 @@ func (x *Dependency) GetInline() bool {
 		return x.Inline
 	}
 	return false
+}
+
+func (x *Dependency) GetSignalPosition() int64 {
+	if x != nil {
+		return x.SignalPosition
+	}
+	return 0
 }
 
 type Notice struct {
@@ -3533,26 +3557,28 @@ func (x *Notice) GetQuestionId() string {
 }
 
 type Design struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Agreements    []*AgreeRequest        `protobuf:"bytes,1,rep,name=agreements,proto3" json:"agreements,omitempty"`
-	Generation    int64                  `protobuf:"varint,2,opt,name=generation,proto3" json:"generation,omitempty"`
-	Execution     ExecutionIntent        `protobuf:"varint,3,opt,name=execution,proto3,enum=orrery.engine.v1.ExecutionIntent" json:"execution,omitempty"`
-	Changes       []*Change              `protobuf:"bytes,4,rep,name=changes,proto3" json:"changes,omitempty"`
-	Assignments   []*Assignment          `protobuf:"bytes,5,rep,name=assignments,proto3" json:"assignments,omitempty"`
-	Candidates    []*Candidate           `protobuf:"bytes,6,rep,name=candidates,proto3" json:"candidates,omitempty"`
-	Reviews       []*Review              `protobuf:"bytes,7,rep,name=reviews,proto3" json:"reviews,omitempty"`
-	Releases      []*Release             `protobuf:"bytes,8,rep,name=releases,proto3" json:"releases,omitempty"`
-	Observations  []*Observation         `protobuf:"bytes,9,rep,name=observations,proto3" json:"observations,omitempty"`
-	Findings      []*Finding             `protobuf:"bytes,10,rep,name=findings,proto3" json:"findings,omitempty"`
-	Invocations   []*Invocation          `protobuf:"bytes,11,rep,name=invocations,proto3" json:"invocations,omitempty"`
-	History       []*HistoryEntry        `protobuf:"bytes,12,rep,name=history,proto3" json:"history,omitempty"`
-	Waits         []*Dependency          `protobuf:"bytes,13,rep,name=waits,proto3" json:"waits,omitempty"`
-	Signals       []*Signal              `protobuf:"bytes,14,rep,name=signals,proto3" json:"signals,omitempty"`
-	Notices       []*Notice              `protobuf:"bytes,15,rep,name=notices,proto3" json:"notices,omitempty"`
-	Delivered     *Fulfillment           `protobuf:"bytes,16,opt,name=delivered,proto3" json:"delivered,omitempty"`
-	Owner         string                 `protobuf:"bytes,17,opt,name=owner,proto3" json:"owner,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	Agreements   []*AgreeRequest        `protobuf:"bytes,1,rep,name=agreements,proto3" json:"agreements,omitempty"`
+	Generation   int64                  `protobuf:"varint,2,opt,name=generation,proto3" json:"generation,omitempty"`
+	Execution    ExecutionIntent        `protobuf:"varint,3,opt,name=execution,proto3,enum=orrery.engine.v1.ExecutionIntent" json:"execution,omitempty"`
+	Changes      []*Change              `protobuf:"bytes,4,rep,name=changes,proto3" json:"changes,omitempty"`
+	Assignments  []*Assignment          `protobuf:"bytes,5,rep,name=assignments,proto3" json:"assignments,omitempty"`
+	Candidates   []*Candidate           `protobuf:"bytes,6,rep,name=candidates,proto3" json:"candidates,omitempty"`
+	Reviews      []*Review              `protobuf:"bytes,7,rep,name=reviews,proto3" json:"reviews,omitempty"`
+	Releases     []*Release             `protobuf:"bytes,8,rep,name=releases,proto3" json:"releases,omitempty"`
+	Observations []*Observation         `protobuf:"bytes,9,rep,name=observations,proto3" json:"observations,omitempty"`
+	Findings     []*Finding             `protobuf:"bytes,10,rep,name=findings,proto3" json:"findings,omitempty"`
+	Invocations  []*Invocation          `protobuf:"bytes,11,rep,name=invocations,proto3" json:"invocations,omitempty"`
+	History      []*HistoryEntry        `protobuf:"bytes,12,rep,name=history,proto3" json:"history,omitempty"`
+	Waits        []*Dependency          `protobuf:"bytes,13,rep,name=waits,proto3" json:"waits,omitempty"`
+	Signals      []*Signal              `protobuf:"bytes,14,rep,name=signals,proto3" json:"signals,omitempty"`
+	Notices      []*Notice              `protobuf:"bytes,15,rep,name=notices,proto3" json:"notices,omitempty"`
+	Delivered    *Fulfillment           `protobuf:"bytes,16,opt,name=delivered,proto3" json:"delivered,omitempty"`
+	Owner        string                 `protobuf:"bytes,17,opt,name=owner,proto3" json:"owner,omitempty"`
+	// Scoped total for index readers. Use observations to read earlier entries.
+	ObservationCount int64 `protobuf:"varint,18,opt,name=observation_count,json=observationCount,proto3" json:"observation_count,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *Design) Reset() {
@@ -3702,6 +3728,13 @@ func (x *Design) GetOwner() string {
 		return x.Owner
 	}
 	return ""
+}
+
+func (x *Design) GetObservationCount() int64 {
+	if x != nil {
+		return x.ObservationCount
+	}
+	return 0
 }
 
 // Controller-only persistence envelope. Never served as an Inspect response.
@@ -3865,7 +3898,7 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\x06change\x18\x04 \x01(\tR\x06change\"T\n" +
 	"\x10PublicationGrant\x12\x1c\n" +
 	"\tcandidate\x18\x01 \x01(\tR\tcandidate\x12\"\n" +
-	"\fdestinations\x18\x02 \x03(\tR\fdestinations\"\xc8\x03\n" +
+	"\fdestinations\x18\x02 \x03(\tR\fdestinations\"\x80\x04\n" +
 	"\x0eControlRequest\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x1b\n" +
 	"\tdesign_id\x18\x02 \x01(\tR\bdesignId\x12\x1e\n" +
@@ -3880,7 +3913,8 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\vacknowledge\x18\t \x01(\tH\x00R\vacknowledge\x12:\n" +
 	"\x05grant\x18\n" +
 	" \x01(\v2\".orrery.engine.v1.PublicationGrantH\x00R\x05grant\x12\x1a\n" +
-	"\amessage\x18\v \x01(\tH\x00R\amessageB\b\n" +
+	"\amessage\x18\v \x01(\tH\x00R\amessage\x126\n" +
+	"\aobserve\x18\f \x01(\v2\x1a.orrery.engine.v1.EvidenceH\x00R\aobserveB\b\n" +
 	"\x06action\"+\n" +
 	"\x0fControlResponse\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\x03R\aversion\"\xc4\x01\n" +
@@ -4155,13 +4189,14 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\trecipient\x18\x0f \x01(\tR\trecipient\x12#\n" +
 	"\rprior_signals\x18\x10 \x01(\x03R\fpriorSignals\x12\"\n" +
 	"\fconsultation\x18\x11 \x01(\tR\fconsultation\x12-\n" +
-	"\x12commission_version\x18\x12 \x01(\x04R\x11commissionVersion\"\x92\x01\n" +
+	"\x12commission_version\x18\x12 \x01(\x04R\x11commissionVersion\"\xbb\x01\n" +
 	"\n" +
 	"Dependency\x120\n" +
 	"\x06reason\x18\x01 \x01(\v2\x18.orrery.engine.v1.SignalR\x06reason\x12\x1c\n" +
 	"\trecipient\x18\x02 \x01(\tR\trecipient\x12\x1c\n" +
 	"\tsatisfied\x18\x03 \x01(\bR\tsatisfied\x12\x16\n" +
-	"\x06inline\x18\x04 \x01(\bR\x06inline\"\xcc\x01\n" +
+	"\x06inline\x18\x04 \x01(\bR\x06inline\x12'\n" +
+	"\x0fsignal_position\x18\x05 \x01(\x03R\x0esignalPosition\"\xcc\x01\n" +
 	"\x06Notice\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1c\n" +
 	"\trecipient\x18\x02 \x01(\tR\trecipient\x12\x16\n" +
@@ -4170,7 +4205,7 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\fdelivered_to\x18\x05 \x01(\tR\vdeliveredTo\x12\"\n" +
 	"\facknowledged\x18\x06 \x01(\bR\facknowledged\x12\x1f\n" +
 	"\vquestion_id\x18\a \x01(\tR\n" +
-	"questionId\"\xa8\a\n" +
+	"questionId\"\xd5\a\n" +
 	"\x06Design\x12>\n" +
 	"\n" +
 	"agreements\x18\x01 \x03(\v2\x1e.orrery.engine.v1.AgreeRequestR\n" +
@@ -4195,7 +4230,8 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\asignals\x18\x0e \x03(\v2\x18.orrery.engine.v1.SignalR\asignals\x122\n" +
 	"\anotices\x18\x0f \x03(\v2\x18.orrery.engine.v1.NoticeR\anotices\x12;\n" +
 	"\tdelivered\x18\x10 \x01(\v2\x1d.orrery.engine.v1.FulfillmentR\tdelivered\x12\x14\n" +
-	"\x05owner\x18\x11 \x01(\tR\x05owner\"\xfc\x02\n" +
+	"\x05owner\x18\x11 \x01(\tR\x05owner\x12+\n" +
+	"\x11observation_count\x18\x12 \x01(\x03R\x10observationCount\"\xfc\x02\n" +
 	"\x0eDeliveryRecord\x120\n" +
 	"\x06design\x18\x01 \x01(\v2\x18.orrery.engine.v1.DesignR\x06design\x12P\n" +
 	"\n" +
@@ -4309,77 +4345,78 @@ var file_orrery_engine_v1_delivery_proto_depIdxs = []int32{
 	0,  // 2: orrery.engine.v1.ControlRequest.execution:type_name -> orrery.engine.v1.ExecutionIntent
 	7,  // 3: orrery.engine.v1.ControlRequest.signal:type_name -> orrery.engine.v1.Signal
 	8,  // 4: orrery.engine.v1.ControlRequest.grant:type_name -> orrery.engine.v1.PublicationGrant
-	1,  // 5: orrery.engine.v1.Subject.kind:type_name -> orrery.engine.v1.SubjectKind
-	14, // 6: orrery.engine.v1.Evidence.subject:type_name -> orrery.engine.v1.Subject
-	14, // 7: orrery.engine.v1.Accounting.subject:type_name -> orrery.engine.v1.Subject
-	17, // 8: orrery.engine.v1.Fulfillment.accounted:type_name -> orrery.engine.v1.Accounting
-	11, // 9: orrery.engine.v1.ActRequest.commission:type_name -> orrery.engine.v1.Commission
-	12, // 10: orrery.engine.v1.ActRequest.delegate:type_name -> orrery.engine.v1.Delegate
-	13, // 11: orrery.engine.v1.ActRequest.submit:type_name -> orrery.engine.v1.Submission
-	15, // 12: orrery.engine.v1.ActRequest.observe:type_name -> orrery.engine.v1.Evidence
-	15, // 13: orrery.engine.v1.ActRequest.finding:type_name -> orrery.engine.v1.Evidence
-	7,  // 14: orrery.engine.v1.ActRequest.wait:type_name -> orrery.engine.v1.Signal
-	7,  // 15: orrery.engine.v1.ActRequest.ask:type_name -> orrery.engine.v1.Signal
-	16, // 16: orrery.engine.v1.ActRequest.resolve:type_name -> orrery.engine.v1.Disposition
-	18, // 17: orrery.engine.v1.ActRequest.fulfill:type_name -> orrery.engine.v1.Fulfillment
-	19, // 18: orrery.engine.v1.ActRequest.correct:type_name -> orrery.engine.v1.Correction
-	20, // 19: orrery.engine.v1.ActRequest.capture:type_name -> orrery.engine.v1.Capture
-	7,  // 20: orrery.engine.v1.ActRequest.answer:type_name -> orrery.engine.v1.Signal
-	21, // 21: orrery.engine.v1.ActRequest.assess:type_name -> orrery.engine.v1.Assessment
-	17, // 22: orrery.engine.v1.ActRequest.retain:type_name -> orrery.engine.v1.Accounting
-	34, // 23: orrery.engine.v1.ActResponse.observation:type_name -> orrery.engine.v1.Observation
-	32, // 24: orrery.engine.v1.ActResponse.effect:type_name -> orrery.engine.v1.Effect
-	7,  // 25: orrery.engine.v1.ActResponse.answer:type_name -> orrery.engine.v1.Signal
-	39, // 26: orrery.engine.v1.InspectResponse.design:type_name -> orrery.engine.v1.Design
-	14, // 27: orrery.engine.v1.HistoryEntry.subject:type_name -> orrery.engine.v1.Subject
-	11, // 28: orrery.engine.v1.HistoryEntry.commission:type_name -> orrery.engine.v1.Commission
-	21, // 29: orrery.engine.v1.HistoryEntry.assessment:type_name -> orrery.engine.v1.Assessment
-	11, // 30: orrery.engine.v1.Change.commission:type_name -> orrery.engine.v1.Commission
-	28, // 31: orrery.engine.v1.Change.conditions:type_name -> orrery.engine.v1.Condition
-	14, // 32: orrery.engine.v1.Condition.subject:type_name -> orrery.engine.v1.Subject
-	12, // 33: orrery.engine.v1.Assignment.brief:type_name -> orrery.engine.v1.Delegate
-	2,  // 34: orrery.engine.v1.Assignment.outcome:type_name -> orrery.engine.v1.AssignmentOutcome
-	13, // 35: orrery.engine.v1.Candidate.submission:type_name -> orrery.engine.v1.Submission
-	43, // 36: orrery.engine.v1.Candidate.constituents:type_name -> orrery.engine.v1.Candidate.ConstituentsEntry
-	3,  // 37: orrery.engine.v1.Review.conclusion:type_name -> orrery.engine.v1.Conclusion
-	32, // 38: orrery.engine.v1.Release.attempts:type_name -> orrery.engine.v1.Effect
-	15, // 39: orrery.engine.v1.Observation.evidence:type_name -> orrery.engine.v1.Evidence
-	15, // 40: orrery.engine.v1.Finding.evidence:type_name -> orrery.engine.v1.Evidence
-	16, // 41: orrery.engine.v1.Finding.dispositions:type_name -> orrery.engine.v1.Disposition
-	14, // 42: orrery.engine.v1.Invocation.subject:type_name -> orrery.engine.v1.Subject
-	7,  // 43: orrery.engine.v1.Dependency.reason:type_name -> orrery.engine.v1.Signal
-	5,  // 44: orrery.engine.v1.Design.agreements:type_name -> orrery.engine.v1.AgreeRequest
-	0,  // 45: orrery.engine.v1.Design.execution:type_name -> orrery.engine.v1.ExecutionIntent
-	27, // 46: orrery.engine.v1.Design.changes:type_name -> orrery.engine.v1.Change
-	29, // 47: orrery.engine.v1.Design.assignments:type_name -> orrery.engine.v1.Assignment
-	30, // 48: orrery.engine.v1.Design.candidates:type_name -> orrery.engine.v1.Candidate
-	31, // 49: orrery.engine.v1.Design.reviews:type_name -> orrery.engine.v1.Review
-	33, // 50: orrery.engine.v1.Design.releases:type_name -> orrery.engine.v1.Release
-	34, // 51: orrery.engine.v1.Design.observations:type_name -> orrery.engine.v1.Observation
-	35, // 52: orrery.engine.v1.Design.findings:type_name -> orrery.engine.v1.Finding
-	36, // 53: orrery.engine.v1.Design.invocations:type_name -> orrery.engine.v1.Invocation
-	26, // 54: orrery.engine.v1.Design.history:type_name -> orrery.engine.v1.HistoryEntry
-	37, // 55: orrery.engine.v1.Design.waits:type_name -> orrery.engine.v1.Dependency
-	7,  // 56: orrery.engine.v1.Design.signals:type_name -> orrery.engine.v1.Signal
-	38, // 57: orrery.engine.v1.Design.notices:type_name -> orrery.engine.v1.Notice
-	18, // 58: orrery.engine.v1.Design.delivered:type_name -> orrery.engine.v1.Fulfillment
-	39, // 59: orrery.engine.v1.DeliveryRecord.design:type_name -> orrery.engine.v1.Design
-	44, // 60: orrery.engine.v1.DeliveryRecord.operations:type_name -> orrery.engine.v1.DeliveryRecord.OperationsEntry
-	45, // 61: orrery.engine.v1.DeliveryRecord.outputs:type_name -> orrery.engine.v1.DeliveryRecord.OutputsEntry
-	41, // 62: orrery.engine.v1.DeliveryRecord.OperationsEntry.value:type_name -> orrery.engine.v1.OperationReceipt
-	5,  // 63: orrery.engine.v1.Delivery.Agree:input_type -> orrery.engine.v1.AgreeRequest
-	9,  // 64: orrery.engine.v1.Delivery.Control:input_type -> orrery.engine.v1.ControlRequest
-	22, // 65: orrery.engine.v1.Delivery.Act:input_type -> orrery.engine.v1.ActRequest
-	24, // 66: orrery.engine.v1.Delivery.Inspect:input_type -> orrery.engine.v1.InspectRequest
-	6,  // 67: orrery.engine.v1.Delivery.Agree:output_type -> orrery.engine.v1.AgreeResponse
-	10, // 68: orrery.engine.v1.Delivery.Control:output_type -> orrery.engine.v1.ControlResponse
-	23, // 69: orrery.engine.v1.Delivery.Act:output_type -> orrery.engine.v1.ActResponse
-	25, // 70: orrery.engine.v1.Delivery.Inspect:output_type -> orrery.engine.v1.InspectResponse
-	67, // [67:71] is the sub-list for method output_type
-	63, // [63:67] is the sub-list for method input_type
-	63, // [63:63] is the sub-list for extension type_name
-	63, // [63:63] is the sub-list for extension extendee
-	0,  // [0:63] is the sub-list for field type_name
+	15, // 5: orrery.engine.v1.ControlRequest.observe:type_name -> orrery.engine.v1.Evidence
+	1,  // 6: orrery.engine.v1.Subject.kind:type_name -> orrery.engine.v1.SubjectKind
+	14, // 7: orrery.engine.v1.Evidence.subject:type_name -> orrery.engine.v1.Subject
+	14, // 8: orrery.engine.v1.Accounting.subject:type_name -> orrery.engine.v1.Subject
+	17, // 9: orrery.engine.v1.Fulfillment.accounted:type_name -> orrery.engine.v1.Accounting
+	11, // 10: orrery.engine.v1.ActRequest.commission:type_name -> orrery.engine.v1.Commission
+	12, // 11: orrery.engine.v1.ActRequest.delegate:type_name -> orrery.engine.v1.Delegate
+	13, // 12: orrery.engine.v1.ActRequest.submit:type_name -> orrery.engine.v1.Submission
+	15, // 13: orrery.engine.v1.ActRequest.observe:type_name -> orrery.engine.v1.Evidence
+	15, // 14: orrery.engine.v1.ActRequest.finding:type_name -> orrery.engine.v1.Evidence
+	7,  // 15: orrery.engine.v1.ActRequest.wait:type_name -> orrery.engine.v1.Signal
+	7,  // 16: orrery.engine.v1.ActRequest.ask:type_name -> orrery.engine.v1.Signal
+	16, // 17: orrery.engine.v1.ActRequest.resolve:type_name -> orrery.engine.v1.Disposition
+	18, // 18: orrery.engine.v1.ActRequest.fulfill:type_name -> orrery.engine.v1.Fulfillment
+	19, // 19: orrery.engine.v1.ActRequest.correct:type_name -> orrery.engine.v1.Correction
+	20, // 20: orrery.engine.v1.ActRequest.capture:type_name -> orrery.engine.v1.Capture
+	7,  // 21: orrery.engine.v1.ActRequest.answer:type_name -> orrery.engine.v1.Signal
+	21, // 22: orrery.engine.v1.ActRequest.assess:type_name -> orrery.engine.v1.Assessment
+	17, // 23: orrery.engine.v1.ActRequest.retain:type_name -> orrery.engine.v1.Accounting
+	34, // 24: orrery.engine.v1.ActResponse.observation:type_name -> orrery.engine.v1.Observation
+	32, // 25: orrery.engine.v1.ActResponse.effect:type_name -> orrery.engine.v1.Effect
+	7,  // 26: orrery.engine.v1.ActResponse.answer:type_name -> orrery.engine.v1.Signal
+	39, // 27: orrery.engine.v1.InspectResponse.design:type_name -> orrery.engine.v1.Design
+	14, // 28: orrery.engine.v1.HistoryEntry.subject:type_name -> orrery.engine.v1.Subject
+	11, // 29: orrery.engine.v1.HistoryEntry.commission:type_name -> orrery.engine.v1.Commission
+	21, // 30: orrery.engine.v1.HistoryEntry.assessment:type_name -> orrery.engine.v1.Assessment
+	11, // 31: orrery.engine.v1.Change.commission:type_name -> orrery.engine.v1.Commission
+	28, // 32: orrery.engine.v1.Change.conditions:type_name -> orrery.engine.v1.Condition
+	14, // 33: orrery.engine.v1.Condition.subject:type_name -> orrery.engine.v1.Subject
+	12, // 34: orrery.engine.v1.Assignment.brief:type_name -> orrery.engine.v1.Delegate
+	2,  // 35: orrery.engine.v1.Assignment.outcome:type_name -> orrery.engine.v1.AssignmentOutcome
+	13, // 36: orrery.engine.v1.Candidate.submission:type_name -> orrery.engine.v1.Submission
+	43, // 37: orrery.engine.v1.Candidate.constituents:type_name -> orrery.engine.v1.Candidate.ConstituentsEntry
+	3,  // 38: orrery.engine.v1.Review.conclusion:type_name -> orrery.engine.v1.Conclusion
+	32, // 39: orrery.engine.v1.Release.attempts:type_name -> orrery.engine.v1.Effect
+	15, // 40: orrery.engine.v1.Observation.evidence:type_name -> orrery.engine.v1.Evidence
+	15, // 41: orrery.engine.v1.Finding.evidence:type_name -> orrery.engine.v1.Evidence
+	16, // 42: orrery.engine.v1.Finding.dispositions:type_name -> orrery.engine.v1.Disposition
+	14, // 43: orrery.engine.v1.Invocation.subject:type_name -> orrery.engine.v1.Subject
+	7,  // 44: orrery.engine.v1.Dependency.reason:type_name -> orrery.engine.v1.Signal
+	5,  // 45: orrery.engine.v1.Design.agreements:type_name -> orrery.engine.v1.AgreeRequest
+	0,  // 46: orrery.engine.v1.Design.execution:type_name -> orrery.engine.v1.ExecutionIntent
+	27, // 47: orrery.engine.v1.Design.changes:type_name -> orrery.engine.v1.Change
+	29, // 48: orrery.engine.v1.Design.assignments:type_name -> orrery.engine.v1.Assignment
+	30, // 49: orrery.engine.v1.Design.candidates:type_name -> orrery.engine.v1.Candidate
+	31, // 50: orrery.engine.v1.Design.reviews:type_name -> orrery.engine.v1.Review
+	33, // 51: orrery.engine.v1.Design.releases:type_name -> orrery.engine.v1.Release
+	34, // 52: orrery.engine.v1.Design.observations:type_name -> orrery.engine.v1.Observation
+	35, // 53: orrery.engine.v1.Design.findings:type_name -> orrery.engine.v1.Finding
+	36, // 54: orrery.engine.v1.Design.invocations:type_name -> orrery.engine.v1.Invocation
+	26, // 55: orrery.engine.v1.Design.history:type_name -> orrery.engine.v1.HistoryEntry
+	37, // 56: orrery.engine.v1.Design.waits:type_name -> orrery.engine.v1.Dependency
+	7,  // 57: orrery.engine.v1.Design.signals:type_name -> orrery.engine.v1.Signal
+	38, // 58: orrery.engine.v1.Design.notices:type_name -> orrery.engine.v1.Notice
+	18, // 59: orrery.engine.v1.Design.delivered:type_name -> orrery.engine.v1.Fulfillment
+	39, // 60: orrery.engine.v1.DeliveryRecord.design:type_name -> orrery.engine.v1.Design
+	44, // 61: orrery.engine.v1.DeliveryRecord.operations:type_name -> orrery.engine.v1.DeliveryRecord.OperationsEntry
+	45, // 62: orrery.engine.v1.DeliveryRecord.outputs:type_name -> orrery.engine.v1.DeliveryRecord.OutputsEntry
+	41, // 63: orrery.engine.v1.DeliveryRecord.OperationsEntry.value:type_name -> orrery.engine.v1.OperationReceipt
+	5,  // 64: orrery.engine.v1.Delivery.Agree:input_type -> orrery.engine.v1.AgreeRequest
+	9,  // 65: orrery.engine.v1.Delivery.Control:input_type -> orrery.engine.v1.ControlRequest
+	22, // 66: orrery.engine.v1.Delivery.Act:input_type -> orrery.engine.v1.ActRequest
+	24, // 67: orrery.engine.v1.Delivery.Inspect:input_type -> orrery.engine.v1.InspectRequest
+	6,  // 68: orrery.engine.v1.Delivery.Agree:output_type -> orrery.engine.v1.AgreeResponse
+	10, // 69: orrery.engine.v1.Delivery.Control:output_type -> orrery.engine.v1.ControlResponse
+	23, // 70: orrery.engine.v1.Delivery.Act:output_type -> orrery.engine.v1.ActResponse
+	25, // 71: orrery.engine.v1.Delivery.Inspect:output_type -> orrery.engine.v1.InspectResponse
+	68, // [68:72] is the sub-list for method output_type
+	64, // [64:68] is the sub-list for method input_type
+	64, // [64:64] is the sub-list for extension type_name
+	64, // [64:64] is the sub-list for extension extendee
+	0,  // [0:64] is the sub-list for field type_name
 }
 
 func init() { file_orrery_engine_v1_delivery_proto_init() }
@@ -4396,6 +4433,7 @@ func file_orrery_engine_v1_delivery_proto_init() {
 		(*ControlRequest_Acknowledge)(nil),
 		(*ControlRequest_Grant)(nil),
 		(*ControlRequest_Message)(nil),
+		(*ControlRequest_Observe)(nil),
 	}
 	file_orrery_engine_v1_delivery_proto_msgTypes[18].OneofWrappers = []any{
 		(*ActRequest_Commission)(nil),

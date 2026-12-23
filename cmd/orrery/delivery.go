@@ -28,7 +28,7 @@ const deliveryName = "delivery"
 var errDeliveryOwner = errors.New("delivery: only the owner agrees, controls and inspects here, outside any orrery " +
 	"session; `orrery tool --help` lists what this session can run")
 
-// runDelivery implements `orrery delivery agree|control|inspect`, the owner's operations of the Delivery service. It
+// runDelivery implements `orrery delivery agree|control|inspect|tell`, the owner's operations of the Delivery service. It
 // reads the request as one protojson object on stdin, where empty stdin is {}, and prints the response as protojson. A
 // session orrery started is refused.
 func runDelivery(
@@ -38,7 +38,7 @@ func runDelivery(
 		return errDeliveryOwner
 	}
 	if len(args) == 0 {
-		return usagef("delivery: want agree|control|inspect")
+		return usagef("delivery: want agree|control|inspect|tell")
 	}
 	verb := args[0]
 	socket, err := sessionClient(opts, getenv)
@@ -64,7 +64,7 @@ func runDelivery(
 			return stepmcp.CallDelivery(ctx, opts.clock, client.Inspect, input, nil)
 		}
 	default:
-		return usagef("delivery: unknown operation %q, want agree|control|inspect", verb)
+		return usagef("delivery: unknown operation %q, want agree|control|inspect|tell", verb)
 	}
 	if len(args) > 1 {
 		return usagef("delivery %s: takes its request as one JSON object on stdin", verb)
