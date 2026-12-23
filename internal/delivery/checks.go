@@ -15,14 +15,9 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
-const (
-	// checkLimit ends a check that hangs. A project's whole suite can be one
-	// check, so it leaves room for a slow one on a loaded machine.
-	checkLimit = time.Hour
-	// checkStarted is the History cause of each run of a check, committed before
-	// the run. A start that no outcome follows was interrupted.
-	checkStarted = "mandatory check started"
-)
+// checkStarted is the History cause of each run of a check, committed before
+// the run. A start that no outcome follows was interrupted.
+const checkStarted = "mandatory check started"
 
 // checkRun is one run of a Candidate's next mandatory check.
 type checkRun struct {
@@ -30,6 +25,7 @@ type checkRun struct {
 	index              int
 	repo, revision     string
 	argv               []string
+	limit              time.Duration
 	// dir belongs to this run alone. The checkout of an interrupted run can hold
 	// its partial output, and after a crash even its surviving processes.
 	dir string
@@ -96,6 +92,7 @@ func (c *Controller) startCheck(ctx context.Context, s *state, k *v1.Candidate, 
 		revision:  k.Revision,
 		argv:      []string{"sh", "-ec", s.agreement().Checks[index]},
 		dir:       dir(starts),
+		limit:     time.Duration(s.agreement().CheckTimeoutSeconds) * time.Second,
 	}
 	if starts > 0 {
 		run.interrupted = dir(starts - 1)
@@ -133,11 +130,15 @@ func (c *Controller) runCheck(ctx context.Context, design string, run *checkRun)
 	}
 }
 
-// execute runs the command in its fresh checkout within checkLimit. Only a
+// execute runs the command in its fresh checkout within any agreed limit. Only a
 // command seen to exit by itself keeps its exit code.
 func (c *Controller) execute(parent context.Context, run *checkRun) {
-	ctx, cancel := clock.WithTimeout(parent, c.intervals, checkLimit)
-	defer cancel()
+	ctx := parent
+	if run.limit != 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = clock.WithTimeout(parent, c.intervals, run.limit)
+		defer cancel()
+	}
 	if run.interrupted != "" {
 		c.cleanup(ctx, run.repo, run.interrupted)
 	}
@@ -152,7 +153,7 @@ func (c *Controller) execute(parent context.Context, run *checkRun) {
 	reason := capture.Sanitize(err.Error())
 	run.limitation = "No exit was observed: " + reason.Text
 	if errors.Is(context.Cause(ctx), context.DeadlineExceeded) {
-		run.limitation = fmt.Sprintf("Stopped at the %s limit for a mandatory check. %s", checkLimit, reason.Text)
+		run.limitation = fmt.Sprintf("Stopped at the %s limit for a mandatory check. %s", run.limit, reason.Text)
 	}
 	run.result.Redacted = run.result.Redacted || reason.Redacted
 	run.result.ExitCode = capture.NoExit

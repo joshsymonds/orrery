@@ -99,3 +99,31 @@ observations for each Release it relies on before it can record fulfillment.
 author's conclusion. Check exit codes, Findings, verdicts and publication effects remain separately
 inspectable. Released records publication. Delivered records the Director's judgment and closes the
 mandate. Later regressions require a new commission.
+
+## Checks, handoffs and evidence
+
+Each mandatory check has a start and an outcome in history. Set `checkTimeoutSeconds`
+in the agreement when the project requires a time limit per command. Omitting it leaves
+the duration to the project. A timeout retains partial output and the reason. A controller
+interruption leaves the start without an outcome. Recovery runs the check in a new
+checkout, so use repeatable checks and keep publication in the Shipper's operations.
+After a hard kill a child can outlive the controller. Dirty checkouts are retained.
+Clean completed checkouts can be removed while the retained Git revisions remain reachable.
+
+A Reviewer can use `consult` with a focused question. The specialist works read-only on
+that Candidate. The commissioning Reviewer gets its answer and decides the Review.
+An Implementer asks its Engineer first. A running asker gets a notice of an answer,
+and a wait that already has an answer returns it inline. A role can include source
+references in `artifacts` on an observation or finding. A reported source is attributed
+to its author. Orrery does not fetch arbitrary paths or treat the report as a capture.
+
+Compare the timestamps in history for commission, submission, Review, check and Release.
+Use invocation IDs as session IDs with the existing [usage ledger](../usage.md) and
+`Usage.SessionTotals`. Join to the invocation's role, cause, status and fault. Include
+continuations and corrections. Empty totals mean missing attribution until established
+otherwise. List cost alone does not establish subscription usage.
+
+Use `--holder-scope` with the absolute path to systemd-run where available. Without
+scopes, the controller cannot reliably distinguish every orphan from an owner process.
+A detached terminal server started in the same control group after the controller can
+also be ambiguous. Use the original login shell or a separate login in that case.
