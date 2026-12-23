@@ -18,8 +18,9 @@ import (
 )
 
 // Older answers Sessions.Older with one page of a headless session's main-thread items older than before. The limit is
-// checked as Sessions.WatchConversation checks it, and only an engine session is admitted, as there. The page holds the
-// newest limit items below before, oldest first, and more says whether older items remain.
+// checked as Sessions.WatchConversation checks it, and the session is admitted as WatchConversation admits it: an
+// engine session outright, and a step session once StepStatus has found it. The page holds the newest limit items below
+// before, oldest first, and more says whether older items remain.
 func (s sessionsServer) Older(
 	ctx context.Context,
 	req *connect.Request[v1.SessionsOlderRequest],
@@ -34,7 +35,7 @@ func (s sessionsServer) Older(
 	if s.reader == nil {
 		return nil, listError(connect.CodeUnavailable, "store unavailable")
 	}
-	watch := &sessionWatch{reader: s.reader, id: req.Msg.GetId()}
+	watch := &sessionWatch{reader: s.reader, steps: s.steps, id: req.Msg.GetId()}
 	items, oldest, more, err := watch.older(ctx, req.Msg.GetBefore(), limit)
 	if err != nil {
 		return nil, err
@@ -63,7 +64,7 @@ func (w *sessionWatch) older(
 		if err != nil {
 			return nil, 0, false, sessionReadError(err)
 		}
-		if admitErr := admitSession(page.Kind); admitErr != nil {
+		if admitErr := w.admit(ctx, page.Kind); admitErr != nil {
 			return nil, 0, false, admitErr
 		}
 		for _, event := range page.Events {

@@ -27,6 +27,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/cli"
 	"github.com/joshsymonds/orrery/internal/clientinbox"
 	"github.com/joshsymonds/orrery/internal/conversation"
+	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	enginev1connect "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	fleetv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
 	orreryv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
@@ -93,6 +94,30 @@ var errMalformedPaneID = errors.New("malformed pane id")
 // errPaneNotFound reports a well-formed pane ID that tmux does not list.
 var errPaneNotFound = errors.New("pane not found")
 
+// StepClient is the part of orreryd's Steps service serve uses. It has no StartStep, so serve cannot start a step.
+type StepClient interface {
+	StepStatus(
+		context.Context,
+		*connect.Request[enginev1.StepStatusRequest],
+	) (*connect.Response[enginev1.StepStatusResponse], error)
+	ListSteps(
+		context.Context,
+		*connect.Request[enginev1.ListStepsRequest],
+	) (*connect.Response[enginev1.ListStepsResponse], error)
+	HoldStep(
+		context.Context,
+		*connect.Request[enginev1.HoldStepRequest],
+	) (*connect.Response[enginev1.HoldStepResponse], error)
+	NudgeStep(
+		context.Context,
+		*connect.Request[enginev1.NudgeStepRequest],
+	) (*connect.Response[enginev1.NudgeStepResponse], error)
+	StopStep(
+		context.Context,
+		*connect.Request[enginev1.StopStepRequest],
+	) (*connect.Response[enginev1.StopStepResponse], error)
+}
+
 // ReadReporter receives the pane ID and the unix seconds of each read of a pane the phone makes through
 // Panes.Conversation or Panes.Screen.
 type ReadReporter func(pane string, at int64)
@@ -153,6 +178,11 @@ type Config struct {
 	Engine enginev1connect.EngineClient
 	// ControlTimeout bounds each forward to orreryd, or is zero for the default.
 	ControlTimeout time.Duration
+	// Steps is orreryd's Steps client. The Steps API forwards to it, Control asks it before it forwards a session
+	// command, a step's conversation is admitted through it, and the session lists read the callers of its running
+	// steps. It is nil for no steps: the Steps API answers unavailable, Control forwards every session command, and no
+	// step's conversation is found.
+	Steps StepClient
 	// AccountCommands is orreryd's Accounts client, which Accounts.Add, Rename, Remove and SetDefault, Pins.Put and
 	// Remove, and Routes.Replace forward the owner's commands to, or nil, which answers unavailable.
 	AccountCommands enginev1connect.AccountsClient
@@ -205,17 +235,22 @@ func New(cfg Config) (http.Handler, error) {
 	tokens := &pickerTokens{entries: make(map[string]pickerEntry)}
 	changes := newChangeHub(cfg.Changes, cfg.NewTimer)
 	sessionsPath, sessions := newSessionsHandler(
-		cfg.Sessions, cfg.Home, now, changes, cfg.NewTimer, conversationKeepalive, sendTimeout, cfg.Shutdown,
-		cfg.HandlerOptions...,
+		cfg.Sessions, cfg.Home, now, cfg.Steps, changes, cfg.NewTimer, conversationKeepalive, sendTimeout,
+		cfg.Shutdown, cfg.HandlerOptions...,
 	)
 	mux.Handle(sessionsPath, sessions)
 	mux.Handle(imagePath, conversationImages{cfg, hostName})
 	eventsPath, events := newEventsHandler(cfg.Sessions, changes, sendTimeout, cfg.Shutdown, cfg.HandlerOptions...)
 	mux.Handle(eventsPath, events)
 	controlPath, control := newControlHandler(
-		cfg.Engine, cfg.ControlTimeout, cfg.Home, cfg.HostName, cfg.Fleet, cfg.Hosts, cfg.HandlerOptions...,
+		cfg.Engine, cfg.ControlTimeout, cfg.Home, cfg.Steps, cfg.HostName, cfg.Fleet, cfg.Hosts,
+		cfg.HandlerOptions...,
 	)
 	mux.Handle(controlPath, control)
+	stepsPath, stepsService := newStepsHandler(
+		cfg.Steps, cfg.ControlTimeout, rpcretry.SystemClock{}, cfg.HandlerOptions...,
+	)
+	mux.Handle(stepsPath, stepsService)
 	accountsPath, pinsPath, routesPath, usagePath := registerAccountServices(mux, cfg, hostName)
 	panesPath, panesService := newPanesRouter(
 		cfg.Sessions, now, hostName, cfg.Hosts, cfg.Fleet, sendTimeout, cfg.Shutdown, cfg.HandlerOptions...,
@@ -236,8 +271,8 @@ func New(cfg Config) (http.Handler, error) {
 	}
 	tabsPath := mountTabs(mux, cfg)
 	connectPaths := []string{
-		imagePath, sessionsPath, eventsPath, controlPath, panesPath, hostPath, pushPath, pickerPath, presencePath,
-		usagePath, accountsPath, pinsPath, routesPath, devicesPath, inboxPath, tabsPath,
+		imagePath, sessionsPath, eventsPath, controlPath, stepsPath, panesPath, hostPath, pushPath, pickerPath,
+		presencePath, usagePath, accountsPath, pinsPath, routesPath, devicesPath, inboxPath, tabsPath,
 	}
 	guard := deviceGuard{devices: cfg.Devices, logger: deviceLogger(cfg.Logger)}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -597,15 +632,14 @@ func screenFlags(query url.Values) ([]string, bool) {
 }
 
 // conversationAnswer returns the conversation of the pane with the ID id: its opening prompt, its newest limit items,
-// its active goal and its waiting messages. The goal comes from goals and the waiting messages from queues. Each
-// remembers how far each transcript has been read across requests. When the pane is done, the waiting messages are
-// idle and the answer lists only the canceled ones. The transcript is the path in the pane's @orrery_transcript
-// option, never a request value. It fails with a routeError: 404 unless the pane has a live Claude session and that
-// file exists, 400 or 404 for a malformed or absent pane, and 500 otherwise.
+// and its waiting messages. The waiting messages come from queues, which remembers how far each transcript has been read
+// across requests. When the pane is done, the waiting messages are idle and the answer lists only the canceled ones.
+// The transcript is the path in the pane's @orrery_transcript option, never a request value. It fails with a
+// routeError: 404 unless the pane has a live Claude session and that file exists, 400 or 404 for a malformed or absent
+// pane, and 500 otherwise.
 func conversationAnswer(
 	ctx context.Context,
 	tmux *tmuxctl.Client,
-	goals *conversation.Goals,
 	queues *conversation.Queues,
 	id string,
 	limit int,
@@ -625,9 +659,6 @@ func conversationAnswer(
 		return conversation.Conversation{}, routeError{status: http.StatusNotFound, message: "no transcript"}
 	}
 	conv, err := conversation.Read(path, limit)
-	if err == nil {
-		conv.Goal, err = goals.Goal(path)
-	}
 	if err == nil {
 		conv.Waiting, err = queues.Waiting(path, protocol.Idle(pane.State, pane.Held))
 	}

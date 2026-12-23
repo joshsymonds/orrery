@@ -253,7 +253,7 @@ type conversationWatch struct {
 	// sends reads the pane's sends for the echo marking of each delta's prompts, or is nil when there is no store reader
 	// (see markPaneEchoes).
 	sends sendsFunc
-	// betweenReads, when set, runs in each step after the transcript's goal and waiting messages are read and before
+	// betweenReads, when set, runs in each step after the transcript's waiting messages are read and before
 	// its delta is. A test sets it to append to the transcript there. It is nil in production.
 	betweenReads func()
 }
@@ -275,12 +275,12 @@ func (w *conversationWatch) forget() {
 // stepAt reads the transcript at path, the live transcript of pane, once. It returns the delta to send and true, or
 // false when neither the transcript nor the state has changed. The delta resets the stream when the transcript was
 // replaced or the stream has no position in it. A reset, and the first delta, carry the whole state. Later deltas carry
-// the state only when it changed. The goal and the waiting messages are read before the delta, and the transcript only
+// the state only when it changed. The waiting messages are read before the delta, and the transcript only
 // grows, so the seq a delta reaches covers every line its state was read from: a line appended between the two reads
 // moves the seq now and the state at the next step, never the state ahead of its seq. The background tasks are read
 // with the delta, from the same lines it covers.
 func (w *conversationWatch) stepAt(pane *v1.Pane, path string) (*v1.WatchConversationResponse, bool, error) {
-	goal, waiting, err := w.transcriptState(pane, path)
+	waiting, err := w.transcriptWaiting(pane, path)
 	if err != nil {
 		return nil, false, err
 	}
@@ -295,7 +295,6 @@ func (w *conversationWatch) stepAt(pane *v1.Pane, path string) (*v1.WatchConvers
 	w.id = filepath.Base(path)
 	state := &v1.ConversationState{
 		Origin:     w.origin,
-		Goal:       goal,
 		Waiting:    waitingMessages(waiting),
 		Context:    &v1.ConversationContext{Tokens: w.figure.Tokens, Window: w.figure.Window},
 		Pane:       pane,
@@ -398,19 +397,15 @@ func (w *conversationWatch) reset(path string) ([]conversation.Item, int64, erro
 	return conv.Items, conv.Oldest, nil
 }
 
-// transcriptState returns the goal and the waiting messages of the transcript at path. The waiting messages are idle
-// when pane runs no turn (see protocol.Idle).
-func (w *conversationWatch) transcriptState(pane *v1.Pane, path string) (string, []conversation.Waiting, error) {
-	goal, err := w.panes.goals.Goal(path)
-	if err != nil {
-		return "", nil, transcriptError(err)
-	}
+// transcriptWaiting returns the waiting messages of the transcript at path. They are idle when pane runs no turn (see
+// protocol.Idle).
+func (w *conversationWatch) transcriptWaiting(pane *v1.Pane, path string) ([]conversation.Waiting, error) {
 	idle := protocol.Idle(protocol.State(pane.GetState()), pane.GetHeld())
 	waiting, err := w.panes.queues.Waiting(path, idle)
 	if err != nil {
-		return "", nil, transcriptError(err)
+		return nil, transcriptError(err)
 	}
-	return goal, waiting, nil
+	return waiting, nil
 }
 
 // livePane returns the Pane message Panes.List gives for the pane with id, and the transcript path of its live

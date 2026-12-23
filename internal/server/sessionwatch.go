@@ -17,6 +17,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/clientsend"
 	"github.com/joshsymonds/orrery/internal/conversation"
+	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -25,13 +26,14 @@ import (
 // originRunes is the most runes a session's origin keeps.
 const originRunes = 300
 
-// WatchConversation answers Sessions.WatchConversation with the stream of one headless session. The limit is checked as
-// Panes.WatchConversation checks it. The stream sends its first delta at once, then a delta for each read that finds
-// new main-thread items, a changed state, a changed unfinished set or a changed queued set. A read happens when the
-// change feed names the session, and when the background window of an ended task opens or closes (see runWatch). The
-// stream sends a keepalive once keepalive has passed without a message. The stream ends with the error the session read
-// gives, when serve shuts down, or when a send stays blocked past the send deadline. Its send and end-of-stream writes
-// are bounded as Events.Watch's are (see endWithin).
+// WatchConversation answers Sessions.WatchConversation with the stream of one headless session or one step. The limit
+// is checked as Panes.WatchConversation checks it. The stream sends its first delta at once, then a delta for each read
+// that finds new main-thread items, a changed state, a changed unfinished set or a changed queued set. A read happens
+// when the change feed names the session, and when the background window of an ended task opens or closes (see
+// runWatch). The stream sends a keepalive once keepalive has passed without a message. A step session is admitted once,
+// by StepStatus, before its first delta. The stream ends with the error the session read gives, when serve shuts down,
+// or when a send stays blocked past the send deadline. Its send and end-of-stream writes are bounded as Events.Watch's
+// are (see endWithin).
 func (s sessionsServer) WatchConversation(
 	ctx context.Context,
 	req *connect.Request[orreryv1.SessionsWatchConversationRequest],
@@ -47,6 +49,7 @@ func (s sessionsServer) WatchConversation(
 	watch := &sessionWatch{
 		reader: s.reader,
 		home:   s.home,
+		steps:  s.steps,
 		now:    s.now,
 		id:     req.Msg.GetId(),
 		limit:  limit,
@@ -195,9 +198,12 @@ func stopArmed(stop func() bool) {
 type sessionWatch struct {
 	reader *store.Reader
 	// home is the home directory the session's Claude transcript is found under (see transcriptPath).
-	home  string
-	id    string
-	limit int
+	home string
+	// steps is asked about a step session. stepAdmitted is set once StepStatus has found the step.
+	steps        StepClient
+	stepAdmitted bool
+	id           string
+	limit        int
 	// after is the seq the client holds. The first read answers with the items above it, or with a reset when it is 0.
 	after int64
 	// seq is the seq of the newest session event the stream has read.
@@ -215,12 +221,14 @@ type sessionWatch struct {
 	// request is the newest unrefused request the session has raised.
 	request *orreryv1.OpenRequest
 	// interruptSeq is the seq of the newest engine_interrupt the stream has read, and interruptTurning is whether that
-	// record says a turn ran. turnEndSeq is the seq of the newest engine_turn_ended, and leaveSeq is the seq of the newest
-	// engine_changed whose fields set state to a value other than working. A seq of 0 means the stream has read no such
-	// event.
+	// record says a turn ran. turnEndSeq is the seq of the newest engine_turn_ended, and ownerPromptSeq the seq of the
+	// newest engine_prompt whose sender is the owner or the engine, as a resume's prompt is, which clears an interrupt
+	// as the owner's Say does (see store.Store.QuietSessions). leaveSeq is the seq of the newest engine_changed whose
+	// fields set state to a value other than working. A seq of 0 means the stream has read no such event.
 	interruptSeq     int64
 	interruptTurning bool
 	turnEndSeq       int64
+	ownerPromptSeq   int64
 	leaveSeq         int64
 	// interruptAt is the unix seconds of the newest engine_interrupt the stream has read, the time interruptSeq names.
 	interruptAt int64
@@ -261,11 +269,15 @@ func (w *sessionWatch) step(ctx context.Context) (*orreryv1.SessionsWatchConvers
 		return nil, false, err
 	}
 	w.readFigure(history)
+	pending, err := w.pendingEvents(ctx, history)
+	if err != nil {
+		return nil, false, err
+	}
 	putOff, err := w.requestPutOff(ctx, history)
 	if err != nil {
 		return nil, false, err
 	}
-	state, err := w.state(history, putOff)
+	state, err := w.state(history, pending, putOff)
 	if err != nil {
 		return nil, false, err
 	}
@@ -336,9 +348,12 @@ func (w *sessionWatch) withholds(item *orreryv1.ConversationItem) bool {
 // queued returns the owner messages the session has not started, as the stream serves them (see queuedMessages), each
 // waiting on a turn while the session is working and on its start otherwise. It reads the prompt states again, after
 // the step's read of the events (see readPrompts), since a Say stores its queued state in the write that stores its
-// prompt: a prompt whose event the step read is then served with that state in the same delta. A failed read is
-// answered as a failed session read is.
+// prompt: a prompt whose event the step read is then served with that state in the same delta. A step session serves
+// none. A failed read is answered as a failed session read is.
 func (w *sessionWatch) queued(ctx context.Context, history store.EngineHistory) ([]*orreryv1.QueuedMessage, error) {
+	if history.Kind == store.KindStep {
+		return nil, nil
+	}
 	if err := w.readPrompts(ctx); err != nil {
 		return nil, err
 	}
@@ -388,8 +403,59 @@ func queuedMessages(prompts []store.PromptState, waits string) []*orreryv1.Queue
 	return served
 }
 
+// The waits labels of a PendingEvent: speak while the owner's interrupt keeps the session quiet or the session is
+// stopped, request while the session waits on an open request, and free otherwise.
+const (
+	waitsSpeak   = "speak"
+	waitsRequest = "request"
+	waitsFree    = "free"
+)
+
+// pendingEvents returns the step ends the session is owed, as store.Reader.PendingCallerEvents reads them, each with its
+// waits label (see waitsLabel). A step session is owed none. A failed read is answered as a failed session read is.
+func (w *sessionWatch) pendingEvents(
+	ctx context.Context,
+	history store.EngineHistory,
+) ([]*orreryv1.PendingEvent, error) {
+	if history.Kind == store.KindStep {
+		return nil, nil
+	}
+	events, err := w.reader.PendingCallerEvents(ctx, w.id)
+	if err != nil {
+		return nil, sessionReadError(err)
+	}
+	waits := w.waitsLabel(history)
+	pending := make([]*orreryv1.PendingEvent, 0, len(events))
+	for _, event := range events {
+		pending = append(pending, &orreryv1.PendingEvent{
+			Id:     event.ID,
+			Kind:   event.Kind,
+			Step:   event.Step,
+			Agent:  event.Agent,
+			End:    event.End,
+			Status: event.Status,
+			Brief:  event.Brief,
+			Waits:  waits,
+		})
+	}
+	return pending, nil
+}
+
+// waitsLabel returns the waits label of the step ends the session is owed, the first of these that holds: speak when
+// its newest engine_interrupt is newer than its newest owner prompt, even while a request is open; speak when its row is
+// stopped; request when the state serves the session's open request (see servesRequest); and free otherwise.
+func (w *sessionWatch) waitsLabel(history store.EngineHistory) string {
+	switch {
+	case w.interruptSeq > w.ownerPromptSeq, history.State == stateStopped:
+		return waitsSpeak
+	case w.servesRequest(history):
+		return waitsRequest
+	}
+	return waitsFree
+}
+
 // servesRequest reports whether the state serves the session's open request: the row waits on one, and the stream has
-// an unrefused request to serve (see state, which sends it).
+// an unrefused request to serve (see state, which sends it, and waitsLabel).
 func (w *sessionWatch) servesRequest(history store.EngineHistory) bool {
 	return history.State == string(protocol.StateWaiting) && w.request != nil
 }
@@ -567,7 +633,7 @@ func (w *sessionWatch) read(
 		if err != nil {
 			return nil, 0, store.EngineHistory{}, sessionReadError(err)
 		}
-		if admitErr := admitSession(page.Kind); admitErr != nil {
+		if admitErr := w.admit(ctx, page.Kind); admitErr != nil {
 			return nil, 0, store.EngineHistory{}, admitErr
 		}
 		for _, event := range page.Events {
@@ -615,11 +681,37 @@ func keptItems(kept []keptItem, reset bool) ([]*orreryv1.ConversationItem, int64
 	return items, kept[0].seq
 }
 
-// admitSession returns nil for an engine session's kind. Any other kind is not found.
-func admitSession(kind string) error {
-	if kind != store.KindEngine {
+// admit returns nil for an engine session and for a step session StepStatus admits. Any other kind is not found.
+func (w *sessionWatch) admit(ctx context.Context, kind string) error {
+	switch kind {
+	case store.KindEngine:
+		return nil
+	case store.KindStep:
+		return w.checkStep(ctx)
+	default:
 		return sessionNotFound()
 	}
+}
+
+// checkStep asks StepStatus about the step session, once per stream, and admits it when the step is found. A nil client
+// and a step that is not found answer not_found. Any other StepStatus error answers unavailable, and a refused check
+// leaves the stream with nothing sent.
+func (w *sessionWatch) checkStep(ctx context.Context) error {
+	if w.stepAdmitted {
+		return nil
+	}
+	if w.steps == nil {
+		return sessionNotFound()
+	}
+	_, err := w.steps.StepStatus(ctx, connect.NewRequest(&enginev1.StepStatusRequest{Id: w.id}))
+	var connectErr *connect.Error
+	switch {
+	case err != nil && errors.As(err, &connectErr) && connectErr.Code() == connect.CodeNotFound:
+		return sessionNotFound()
+	case err != nil:
+		return listError(connect.CodeUnavailable, stepsUnavailable)
+	}
+	w.stepAdmitted = true
 	return nil
 }
 
@@ -654,9 +746,15 @@ func (w *sessionWatch) collect(
 	return kept, nil
 }
 
+// clearsInterrupt reports whether the prompt item is one that clears an engine_interrupt for the waits label: one the
+// owner sent, or the engine's resume prompt (see store.Store.QuietSessions).
+func clearsInterrupt(item *orreryv1.ConversationItem) bool {
+	return item.GetSender() == store.PromptSenderOwner || item.GetSender() == store.PromptSenderEngine
+}
+
 // track records what an event sets for the stream: the origin, from the session's first prompt; the request, from each
-// unrefused request; the seqs that interrupting reads, and the time of the interrupt, from each engine_interrupt,
-// engine_turn_ended and engine_changed that leaves working; the turn start, from each
+// unrefused request; the seqs that interrupting and waitsLabel read, and the time of the interrupt, from each
+// engine_interrupt, engine_turn_ended, owner prompt and engine_changed that leaves working; the turn start, from each
 // engine_added and engine_changed that sets a state (see trackState); the background task, from each engine_task (see
 // foldTask); and the open blocking call, from each engine_call_long, which a tool result of that call, a turn end or an
 // exit clears (see trackCall, trackCallLong and trackChange). item and ok are sessionItem's result for event. It returns
@@ -667,6 +765,9 @@ func (w *sessionWatch) track(event store.EngineEvent, item *orreryv1.Conversatio
 		if ok && !w.haveOrigin {
 			w.origin = cutRunes(item.GetText(), originRunes)
 			w.haveOrigin = true
+		}
+		if ok && clearsInterrupt(item) {
+			w.ownerPromptSeq = event.Seq
 		}
 	case store.EventEngineTurnEnded:
 		w.turnEndSeq = event.Seq
@@ -802,13 +903,14 @@ func (w *sessionWatch) requestPutOff(ctx context.Context, history store.EngineHi
 
 // state returns the state of the session as history reads it: its origin, its headless session without the summary
 // and newest reply, its context figure when its transcript is read, whether the owner's interrupt is running and when
-// it was made (see interrupting and interruptingSince), when the running turn started (see turnSince), the background
-// tasks it carries at the clock's time (see backgroundRows), the open
+// it was made (see interrupting and interruptingSince), when the running turn started (see turnSince), the step
+// ends it is owed (pending), the background tasks it carries at the clock's time (see backgroundRows), the open
 // blocking call it noticed (see trackCallLong), and the open request while the session waits on one. putOff is whether
 // that request is put off, and the headless session and the request carry it. The request is a copy of w.request, so
 // w.request is not changed.
 func (w *sessionWatch) state(
 	history store.EngineHistory,
+	pending []*orreryv1.PendingEvent,
 	putOff bool,
 ) (*orreryv1.ConversationState, error) {
 	changed, err := parseStamp(history.Changed)
@@ -846,6 +948,7 @@ func (w *sessionWatch) state(
 		Interrupting:      interrupting,
 		InterruptingSince: interruptingSince,
 		TurnSince:         turnSince,
+		Pending:           pending,
 		Background:        w.backgroundRows(w.now().Unix()),
 		Blocking:          w.blocking,
 	}

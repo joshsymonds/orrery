@@ -180,6 +180,41 @@ func TestSessionsOlderChecksLimitAndAnswersTheDefault(t *testing.T) {
 	}
 }
 
+// TestSessionsOlderAdmitsOnlyKnownSteps checks that Sessions.Older answers a step session StepStatus finds, and answers
+// not_found for a step StepStatus does not find and for a step with no step client.
+func TestSessionsOlderAdmitsOnlyKnownSteps(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "orrery.db")
+	s := openEventStore(t, path)
+	addStepSession(t, s, stepSessionName)
+	addStepSession(t, s, stepStatusAbsent)
+	reader := store.NewReader(path)
+	client := sessionsWatchClient(t, watchHandler(t, reader, nil, &stepStatusFake{}))
+
+	resp, err := client.Older(t.Context(), connect.NewRequest(&orreryv1.SessionsOlderRequest{
+		Id: stepSessionName, Before: 1000,
+	}))
+	if err != nil {
+		t.Fatalf("Older of a step: %v", err)
+	}
+	if want := []*orreryv1.ConversationItem{olderPromptItem(), reply(1)}; !sameItems(resp.Msg.GetItems(), want) ||
+		resp.Msg.GetMore() || resp.Msg.GetOldest() != 2 {
+		t.Fatalf("step page = %v, want the prompt and reply 1 at seq 2, no more", resp.Msg)
+	}
+
+	if _, err := client.Older(t.Context(), connect.NewRequest(&orreryv1.SessionsOlderRequest{
+		Id: stepStatusAbsent, Before: 1000,
+	})); connect.CodeOf(err) != connect.CodeNotFound {
+		t.Fatalf("unknown step: code %v, want not_found", connect.CodeOf(err))
+	}
+	noSteps := sessionsWatchClient(t, watchHandler(t, reader, nil, nil))
+	if _, err := noSteps.Older(t.Context(), connect.NewRequest(&orreryv1.SessionsOlderRequest{
+		Id: stepSessionName, Before: 1000,
+	})); connect.CodeOf(err) != connect.CodeNotFound {
+		t.Fatalf("step with no step client: code %v, want not_found", connect.CodeOf(err))
+	}
+}
+
 // TestPanesOlderPagesBackFromResetOldestAcrossTheTailCap pages Panes.Older back from the oldest item of a reset, over a
 // transcript of more than 4 MiB, the size of the tail a reset reads. The reset passes its limit while it looks for the
 // usage line, which is 200 replies above the start of the transcript's newest items, and no item is skipped: each page

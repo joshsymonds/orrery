@@ -68,7 +68,8 @@ func (h conversationImages) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (h conversationImages) workspace(ctx context.Context, q url.Values) (string, string) {
 	if id := q.Get("session"); id != "" {
 		history, err := h.cfg.Sessions.EngineHistory(ctx, id, 0, 1)
-		if err != nil || admitSession(history.Kind) != nil {
+		watch := sessionWatch{id: id, steps: h.cfg.Steps}
+		if err != nil || watch.admit(ctx, history.Kind) != nil {
 			return "", ""
 		}
 		return cmp.Or(history.Host, h.controller), history.Dir

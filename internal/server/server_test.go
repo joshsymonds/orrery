@@ -818,16 +818,6 @@ func awaitPaneExec(t *testing.T, tmux *tmuxctl.Client, pane, program string) {
 	}
 }
 
-// synthGoal is the synthetic goal condition of the goal fixtures.
-const synthGoal = "synthetic goal condition"
-
-// goalRecord returns a goal_status attachment line for condition, met or not met, with its newline.
-func goalRecord(condition string, met bool) string {
-	return fmt.Sprintf(
-		`{"type":"attachment","attachment":{"type":"goal_status","condition":%q,"met":%t,"sentinel":true}}`+"\n",
-		condition, met)
-}
-
 // appendTranscript appends text to the transcript at path.
 func appendTranscript(t *testing.T, path, text string) {
 	t.Helper()
@@ -1363,52 +1353,6 @@ func TestServePaneSeenRejectedRequestReportsNothing(t *testing.T) {
 	assertCode(t, err, connect.CodeNotFound)
 	if calls := reports.seenCalls(); len(calls) != 0 {
 		t.Fatalf("reports = %+v after rejected requests, want none", calls)
-	}
-}
-
-// conversationGoal returns the goal Panes.Conversation answers for pane through client.
-func conversationGoal(t *testing.T, client orreryv1connect.PanesClient, pane string) string {
-	t.Helper()
-	got, err := client.Conversation(t.Context(), connect.NewRequest(&orreryv1.ConversationRequest{Pane: pane}))
-	if err != nil {
-		t.Fatalf("Panes.Conversation: %v", err)
-	}
-	return got.Msg.GetGoal()
-}
-
-func TestServePaneConversationGoal(t *testing.T) {
-	t.Parallel()
-
-	tmux := newTmuxServer(t)
-	path := writeConversation(t, 1)
-	appendTranscript(t, path, goalRecord(synthGoal, false))
-	pane := conversationPane(t, tmux, liveOptions(path))
-	client := hostPanesClient(t, tmux, routingHost)
-
-	if got := conversationGoal(t, client, pane); got != synthGoal {
-		t.Fatalf("goal = %q, want %q", got, synthGoal)
-	}
-	// The handler remembers how far it has read, so a second request reads only the appended reply and keeps the
-	// goal it read before, though a fresh read would now find the overwritten condition.
-	overwriteTranscript(t, path, synthGoal, strings.Repeat("x", len(synthGoal)))
-	reply := `{"type":"assistant","message":{"content":[{"type":"text","text":"synthetic reply"}]}}`
-	appendTranscript(t, path, reply+"\n")
-	if got := conversationGoal(t, client, pane); got != synthGoal {
-		t.Fatalf("goal after appended reply = %q, want %q", got, synthGoal)
-	}
-	appendTranscript(t, path, goalRecord(synthGoal, true))
-	if got := conversationGoal(t, client, pane); got != "" {
-		t.Fatalf("goal after met record = %q, want empty", got)
-	}
-}
-
-func TestServePaneConversationNoGoal(t *testing.T) {
-	t.Parallel()
-
-	tmux := newTmuxServer(t)
-	pane := conversationPane(t, tmux, liveOptions(writeConversation(t, 1)))
-	if got := conversationGoal(t, hostPanesClient(t, tmux, routingHost), pane); got != "" {
-		t.Fatalf("goal = %q, want empty", got)
 	}
 }
 

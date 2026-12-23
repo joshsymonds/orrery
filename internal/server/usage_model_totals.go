@@ -16,17 +16,17 @@ import (
 // usageModelWindow is the fixed message for a model totals read whose window ends before it starts.
 const usageModelWindow = "model window ends before it starts"
 
-// usageKindPane is the session kind ModelTotals answers for a pane session. An engine session is named by its
+// usageKindPane is the session kind ModelTotals answers for a pane session. A step or engine session is named by its
 // sessions.kind, but a pane session's kind is empty in the store, and an empty kind in the answer means no orrery
 // session.
 const usageKindPane = "pane"
 
-// modelUse is what a model total is grouped by: the model and the kind of orrery session.
+// modelUse is what a model total is grouped by: the model, the kind of orrery session and, for a step, its role.
 type modelUse struct {
-	model, kind string
+	model, kind, role string
 }
 
-// ModelTotals answers, for each model and session kind, what the finalized requests that started in a span
+// ModelTotals answers, for each model, session kind and step role, what the finalized requests that started in a span
 // did: their number, their tokens by kind and their costs. The ledger totals the requests for each model and Claude
 // session, and the store says what orrery session, if any, carries each Claude session, so the two are read apart and
 // merged here. A nil ledger or sessions reader answers unavailable, and a window that ends before it starts answers
@@ -61,7 +61,7 @@ func (u usageServer) ModelTotals(
 }
 
 // mergeModelTotals sums totals by model and by the use uses gives each total's Claude session, and returns the sums as
-// messages in model then session kind order.
+// messages in model, session kind then role order.
 func mergeModelTotals(
 	totals []ledger.ModelSessionTotal,
 	uses map[string]store.SessionUse,
@@ -81,7 +81,7 @@ func mergeModelTotals(
 		keys = append(keys, key)
 	}
 	slices.SortFunc(keys, func(a, b modelUse) int {
-		return cmp.Or(cmp.Compare(a.model, b.model), cmp.Compare(a.kind, b.kind))
+		return cmp.Or(cmp.Compare(a.model, b.model), cmp.Compare(a.kind, b.kind), cmp.Compare(a.role, b.role))
 	})
 	answered := make([]*orreryv1.UsageModelTotal, 0, len(keys))
 	for _, key := range keys {
@@ -91,16 +91,20 @@ func mergeModelTotals(
 }
 
 // modelUseOf returns the use of model's requests from claudeSession: no session kind when no orrery session carries the
-// Claude session or it is empty, else the session's kind.
+// Claude session or it is empty, else the session's kind, with the agent as the role for a step.
 func modelUseOf(model, claudeSession string, uses map[string]store.SessionUse) modelUse {
 	use, ok := uses[claudeSession]
 	if !ok {
 		return modelUse{model: model}
 	}
-	if use.Kind == "" {
+	switch use.Kind {
+	case store.KindStep:
+		return modelUse{model: model, kind: use.Kind, role: use.Agent}
+	case "":
 		return modelUse{model: model, kind: usageKindPane}
+	default:
+		return modelUse{model: model, kind: use.Kind}
 	}
-	return modelUse{model: model, kind: use.Kind}
 }
 
 // modelTotalMessage returns the message of the total of key's requests.
@@ -108,6 +112,7 @@ func modelTotalMessage(key modelUse, total *ledger.ModelTotal) *orreryv1.UsageMo
 	return &orreryv1.UsageModelTotal{
 		Model:                 key.model,
 		SessionKind:           key.kind,
+		Role:                  key.role,
 		Requests:              total.Requests,
 		InputTokens:           total.InputTokens,
 		OutputTokens:          total.OutputTokens,

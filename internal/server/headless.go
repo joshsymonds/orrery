@@ -30,7 +30,8 @@ const labelPromptRunes = 40
 const summaryRunes = 300
 
 // ListHeadless answers the headless engine sessions with an event in the last store.EventRetention, in id order.
-// Each row's label, headline and summary are derived when it is read. Store detail never reaches the client.
+// Each row's label, headline and summary are derived when it is read. A done row that a running step names as its caller
+// lists as working. Store detail never reaches the client.
 func (s sessionsServer) ListHeadless(
 	ctx context.Context,
 	_ *connect.Request[orreryv1.ListHeadlessRequest],
@@ -59,6 +60,10 @@ func (s sessionsServer) ListHeadless(
 	if err != nil {
 		return nil, err
 	}
+	busy, err := readRunningCallers(ctx, s.steps)
+	if err != nil {
+		return nil, err
+	}
 	sessions := make([]*orreryv1.HeadlessSession, 0, len(rows))
 	for _, row := range rows {
 		session, convErr := headlessMessage(row)
@@ -73,6 +78,8 @@ func (s sessionsServer) ListHeadless(
 		aged := floorAged(session.GetChanged(), now) || endedAged(session.GetEnded(), session.GetEndedAt(), now)
 		session.Archived = archivedRow(mark, session.GetChanged(), aged)
 		session.PutOff = headlessPutOff(puts, row.ID, row.RequestID, row.State)
+		// Only the listed state takes the busy set. The fields above read the stored state.
+		session.State = busyState(busy, row.ID, session.State)
 		session.ContextFigure = s.contexts.figure(transcriptPath(s.home, row.Dir, row.ClaudeSession))
 		sessions = append(sessions, session)
 	}

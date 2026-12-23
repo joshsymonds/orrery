@@ -28,8 +28,6 @@ const (
 	convKeepalive = 100 * time.Millisecond
 	// convContextWindow is the context window every conversation state reports.
 	convContextWindow = 1_000_000
-	// convGoal is the goal condition the state-change test appends.
-	convGoal = "synthetic conversation goal"
 	// convChangedSession is the session a change to a conversation pane is published under. The panes of these tests
 	// carry no @orrery_id, so their streams wake on any session.
 	convChangedSession = "synthetic session"
@@ -409,20 +407,17 @@ func TestWatchConversationStateChanges(t *testing.T) {
 	first := stream.next(t)
 	stream.settle(t)
 
-	appendTranscript(t, path, goalRecord(convGoal, false))
-	goal := stream.nextDelta(t)
-	if goal.GetReset_() || goal.GetState().GetGoal() != convGoal || len(goal.GetItems()) != 0 {
-		t.Fatalf("goal delta reset=%v goal=%q items=%d, want state with goal %q and no items",
-			goal.GetReset_(), goal.GetState().GetGoal(), len(goal.GetItems()), convGoal)
-	}
-	if goal.GetSeq() <= first.GetSeq() {
-		t.Fatalf("goal delta seq = %d, want past %d", goal.GetSeq(), first.GetSeq())
-	}
-
 	appendTranscript(t, path, queueLine("enqueue", synthQueued, "2026-11-11T00:00:00Z", "")+turnEndLine)
 	queued := stream.nextDelta(t)
+	if queued.GetReset_() || len(queued.GetItems()) != 0 {
+		t.Fatalf("queue delta reset=%v items=%d, want state with no reset and no items",
+			queued.GetReset_(), len(queued.GetItems()))
+	}
 	if waiting := queued.GetState().GetWaiting(); len(waiting) != 1 || waiting[0].GetText() != synthQueued {
 		t.Fatalf("queue delta waiting = %v, want one message %q", waiting, synthQueued)
+	}
+	if queued.GetSeq() <= first.GetSeq() {
+		t.Fatalf("queue delta seq = %d, want past %d", queued.GetSeq(), first.GetSeq())
 	}
 
 	setPaneOption(t, tmux, pane, protocol.OptionState, string(protocol.StateDone))

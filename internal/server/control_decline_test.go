@@ -35,6 +35,22 @@ func TestDeclineControlForwards(t *testing.T) {
 	}
 }
 
+// TestDeclineControlRefusesStep declines on a step id. Control answers failed_precondition before any forward.
+func TestDeclineControlRefusesStep(t *testing.T) {
+	t.Parallel()
+	fake := &fakeEngine{}
+	steps := &fakeSteps{known: synthStepID}
+	control := controlClient(t, newStepControlHandler(t, newFakeOrreryd(t, fake), steps))
+
+	_, err := control.Decline(t.Context(), connect.NewRequest(&orreryv1.DeclineRequest{
+		Id: synthStepID, RequestId: "synthetic-request",
+	}))
+	assertConnectError(t, err, connect.CodeFailedPrecondition, stepRefusedMessage)
+	if calls := fake.recorded(); len(calls) != 0 {
+		t.Fatalf("Decline on a step forwarded %d requests, want none", len(calls))
+	}
+}
+
 // TestDeclineControlPassesRefusal makes the engine refuse a request that is not open. Control answers the caller with
 // the same code and the engine's message.
 func TestDeclineControlPassesRefusal(t *testing.T) {

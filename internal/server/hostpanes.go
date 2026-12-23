@@ -55,7 +55,7 @@ func HostPanesHandler(cfg HostPanesConfig) (string, http.Handler) {
 		keepalive = defaultConversationKeepalive
 	}
 	local := newPanesServer(
-		cfg.Host, cfg.Tmux, nil, conversation.NewNewest(), conversation.NewGoals(), conversation.NewQueues(),
+		cfg.Host, cfg.Tmux, nil, conversation.NewNewest(), conversation.NewQueues(),
 		&paneLocks{locks: make(map[string]*sync.Mutex)}, &paneLocks{locks: make(map[string]*sync.Mutex)},
 		cfg.Seen, cfg.Read, cfg.Sends, now, newChangeHub(cfg.Changes, cfg.NewTimer), cfg.NewTimer,
 		keepalive, defaultEventSendTimeout, nil,

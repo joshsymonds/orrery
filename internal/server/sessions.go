@@ -16,11 +16,13 @@ import (
 
 // sessionsServer answers orrery.v1.Sessions from the store reader. A nil reader answers unavailable. home is the home
 // directory whose Claude transcripts WatchConversation reads a session's context figure from, and an empty home reads
-// none. changes is the change hub WatchConversation streams wake from, and newTimer arms their keepalive and background
+// none. steps is the client WatchConversation asks about a step session, and a nil steps answers not_found for one.
+// changes is the change hub WatchConversation streams wake from, and newTimer arms their keepalive and background
 // timers. keepalive is the time without a message after which WatchConversation sends a keepalive, sendTimeout bounds
 // each of its sends, and closing shutdown ends its streams. A nil shutdown never closes. now is the clock ListHeadless
 // dates its retention window and its aging by, the clock Sessions.List ages its panes by, and the clock
-// WatchConversation reads a background window against.
+// WatchConversation reads a background window against. List and ListHeadless also read steps' running steps, whose
+// callers list as working while done, and a nil steps names none.
 // stepped, when set, is called with the session id of each WatchConversation step before the step reads the session. A
 // test sets it to count the reads of its streams. It is nil in production.
 // contexts is the cache of the context figures that List and ListHeadless serve their rows. newSessionsHandler makes
@@ -29,6 +31,7 @@ type sessionsServer struct {
 	reader      *store.Reader
 	home        string
 	now         func() time.Time
+	steps       StepClient
 	changes     *changeHub
 	newTimer    func(time.Duration) (<-chan time.Time, func() bool)
 	keepalive   time.Duration
@@ -62,6 +65,10 @@ func (s sessionsServer) List(
 	if err != nil {
 		return nil, err
 	}
+	busy, err := readRunningCallers(ctx, s.steps)
+	if err != nil {
+		return nil, err
+	}
 	sessions := make([]*orreryv1.Session, 0, len(snap.Sessions))
 	for _, row := range snap.Sessions {
 		session := sessionMessage(row)
@@ -78,12 +85,14 @@ func (s sessionsServer) List(
 			aged = floorAged(changed, now) || endedAged(session.Ended, session.EndedAt, now)
 		}
 		session.Archived = archivedRow(mark, changed, aged)
+		// Only the listed state takes the busy set. The fields above read the stored state.
+		session.State = busyState(busy, row.ID, session.State)
 		sessions = append(sessions, session)
 	}
 	return connect.NewResponse(&orreryv1.ListResponse{Sessions: sessions, Seq: snap.Seq}), nil
 }
 
-// Blocking answers the turns of the engine session the request names, oldest first: each turn's end, blocked
+// Blocking answers the turns of the engine or step session the request names, oldest first: each turn's end, blocked
 // seconds and longest call, and whether the longest call was long, with the total of the blocked seconds. A turn stored
 // before blocking was recorded has no blocked seconds and no longest call. It answers not_found for an id with no
 // session row, and no store detail reaches the client.
@@ -141,15 +150,16 @@ func sessionMessage(row store.Session) *orreryv1.Session {
 	}
 }
 
-// newSessionsHandler returns the path and handler that serve Sessions over reader, home, the clock now, the change hub
-// changes, and the keepalive and send timings and shutdown signal of sessionsServer. WatchConversation steps when
-// changes wakes its stream, and its keepalive and background timers are armed through newTimer, or through
+// newSessionsHandler returns the path and handler that serve Sessions over reader and steps, home, the clock now, the
+// change hub changes, and the keepalive and send timings and shutdown signal of sessionsServer. WatchConversation steps
+// when changes wakes its stream, and its keepalive and background timers are armed through newTimer, or through
 // time.NewTimer when newTimer is nil. The handler runs under withResponseWriter, so WatchConversation can reach its
 // connection.
 func newSessionsHandler(
 	reader *store.Reader,
 	home string,
 	now func() time.Time,
+	steps StepClient,
 	changes *changeHub,
 	newTimer func(time.Duration) (<-chan time.Time, func() bool),
 	keepalive, sendTimeout time.Duration,
@@ -160,7 +170,7 @@ func newSessionsHandler(
 		newTimer = stdTimer
 	}
 	service := sessionsServer{
-		reader: reader, home: home, now: now, changes: changes, newTimer: newTimer,
+		reader: reader, home: home, now: now, steps: steps, changes: changes, newTimer: newTimer,
 		keepalive: keepalive, sendTimeout: sendTimeout, shutdown: shutdown,
 		contexts: newContextCache(readTranscriptContext),
 	}

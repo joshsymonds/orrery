@@ -202,7 +202,6 @@ func paneFeedSetupWith(t *testing.T, open func() (*inotify.Inotify, error)) *pan
 	_, panesHandler := orreryv1connect.NewPanesHandler(panesServer{
 		tmux:                  rig.tmux,
 		newest:                conversation.NewNewest(),
-		goals:                 conversation.NewGoals(),
 		queues:                conversation.NewQueues(),
 		readReport:            func(pane string, _ int64) { rig.reports <- pane },
 		now:                   func() time.Time { return time.Unix(paneFeedAt, 0) },

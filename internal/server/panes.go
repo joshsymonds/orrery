@@ -32,7 +32,6 @@ type panesServer struct {
 	tmux                  *tmuxctl.Client
 	reader                *store.Reader
 	newest                *conversation.Newest
-	goals                 *conversation.Goals
 	queues                *conversation.Queues
 	textLocks             *paneLocks
 	seenLocks             *paneLocks
@@ -65,7 +64,6 @@ func newPanesServer(
 	tmux *tmuxctl.Client,
 	reader *store.Reader,
 	newest *conversation.Newest,
-	goals *conversation.Goals,
 	queues *conversation.Queues,
 	textLocks, seenLocks *paneLocks,
 	report cli.SeenReporter,
@@ -85,7 +83,6 @@ func newPanesServer(
 		tmux:                  tmux,
 		reader:                reader,
 		newest:                newest,
-		goals:                 goals,
 		queues:                queues,
 		textLocks:             textLocks,
 		seenLocks:             seenLocks,
@@ -228,7 +225,7 @@ func (s panesServer) Conversation(
 	if !ok {
 		return nil, connectError(routeError{status: http.StatusBadRequest, message: badQueryMessage})
 	}
-	conv, err := conversationAnswer(ctx, s.tmux, s.goals, s.queues, req.Msg.GetPane(), limit)
+	conv, err := conversationAnswer(ctx, s.tmux, s.queues, req.Msg.GetPane(), limit)
 	if err != nil {
 		return nil, connectError(err)
 	}
@@ -300,7 +297,6 @@ func conversationMessage(conv conversation.Conversation) *v1.ConversationRespons
 	return &v1.ConversationResponse{
 		Origin:  conv.Origin,
 		Items:   conversationItems(conv.Items),
-		Goal:    conv.Goal,
 		Waiting: waitingMessages(conv.Waiting),
 		Context: figure,
 	}

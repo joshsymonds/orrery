@@ -220,11 +220,14 @@ func parentsUpTo(dir, home string) []string {
 	}
 }
 
-// knownDirs returns every directory the snapshot's host knows, in order: its pane and headless directories, and the
-// directories of the pins. Each is cleaned, so that a directory written two ways is answered once.
+// knownDirs returns every directory the snapshot's host knows, in order: its pane and headless directories, its step
+// workspaces, and the directories of the pins. Each is cleaned, so that a directory written two ways is answered once.
 func knownDirs(snap store.PinsSnapshot) []string {
-	dirs := make([]string, 0, len(snap.ConversationDirs)+len(snap.Pins))
+	dirs := make([]string, 0, len(snap.ConversationDirs)+len(snap.StepDirs)+len(snap.Pins))
 	for _, dir := range snap.ConversationDirs {
+		dirs = append(dirs, filepath.Clean(dir))
+	}
+	for _, dir := range snap.StepDirs {
 		dirs = append(dirs, filepath.Clean(dir))
 	}
 	for _, pin := range snap.Pins {

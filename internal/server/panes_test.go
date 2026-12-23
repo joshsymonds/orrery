@@ -291,13 +291,12 @@ func parityItems() []*orreryv1.ConversationItem {
 	}
 }
 
-// parityConversation returns the conversation answer of writeParityConversation holding items: its opening prompt,
-// its goal that is not met, its two waiting messages and the context its last usage line sets.
+// parityConversation returns the conversation answer of writeParityConversation holding items: its opening prompt, its
+// two waiting messages and the context its last usage line sets.
 func parityConversation(items []*orreryv1.ConversationItem) *orreryv1.ConversationResponse {
 	return &orreryv1.ConversationResponse{
 		Origin: synthOrigin,
 		Items:  items,
-		Goal:   synthGoal,
 		Waiting: []*orreryv1.WaitingMessage{
 			{Text: synthQueued, Time: 1767323048},
 			{Text: synthCanceled, Time: 1767323049, Canceled: true},
@@ -308,8 +307,8 @@ func parityConversation(items []*orreryv1.ConversationItem) *orreryv1.Conversati
 
 // writeParityConversation writes a synthetic transcript to a new file in t.TempDir and returns its path. It holds a
 // prompt, a tool call with its result, a reply, a compaction with its boundary, a reply after the compaction whose
-// usage sets the context figure, a goal that is not met, a queued message and a canceled one. Each line has its own
-// timestamp, so each item and waiting message has its own time.
+// usage sets the context figure, a queued message and a canceled one. Each line has its own timestamp, so each item and
+// waiting message has its own time.
 func writeParityConversation(t *testing.T) string {
 	t.Helper()
 	at := func(second int) string { return fmt.Sprintf("2026-01-02T03:04:%02dZ", second) }
@@ -329,7 +328,6 @@ func writeParityConversation(t *testing.T) string {
 			`"usage":{"input_tokens":1500,"cache_creation_input_tokens":500,"cache_read_input_tokens":2000}}}`,
 			at(7), conversationParityAfter),
 	}, "\n") + "\n" +
-		goalRecord(synthGoal, false) +
 		queueLine("enqueue", synthQueued, at(8), "") +
 		queueLine("enqueue", synthCanceled, at(9), "") +
 		queueLine("remove", synthCanceled, at(10), "cleared_on_cancel")

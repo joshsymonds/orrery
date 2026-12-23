@@ -200,6 +200,26 @@ func (f *fakeEngine) BringBack(
 	return connect.NewResponse(&enginev1.BringBackResponse{}), nil
 }
 
+func (f *fakeEngine) ArchiveRow(
+	ctx context.Context,
+	req *connect.Request[enginev1.ArchiveRowRequest],
+) (*connect.Response[enginev1.ArchiveRowResponse], error) {
+	if err := f.answer(ctx, req.Msg); err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&enginev1.ArchiveRowResponse{}), nil
+}
+
+func (f *fakeEngine) UnarchiveRow(
+	ctx context.Context,
+	req *connect.Request[enginev1.UnarchiveRowRequest],
+) (*connect.Response[enginev1.UnarchiveRowResponse], error) {
+	if err := f.answer(ctx, req.Msg); err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&enginev1.UnarchiveRowResponse{}), nil
+}
+
 // newFakeOrreryd serves fake as orreryd's Engine on a loopback test server and returns a client for it.
 func newFakeOrreryd(t *testing.T, fake *fakeEngine) enginev1connect.EngineClient {
 	t.Helper()
@@ -289,10 +309,10 @@ func replyOf[T any, M interface {
 	return M(resp.Msg), nil
 }
 
-// controlCalls returns the eight Control calls, each with every request field set. Start sends dir and expects the
-// engine to receive resolved, the same directory with its symlinks resolved.
+// controlCalls returns ten Control calls, each with every request field set. Start sends dir and expects the engine to
+// receive resolved, the same directory with its symlinks resolved.
 func controlCalls(dir, resolved string) []controlCall {
-	return []controlCall{
+	return append([]controlCall{
 		{
 			name: "Start",
 			call: func(ctx context.Context, c orreryv1connect.ControlClient) (proto.Message, error) {
@@ -370,7 +390,7 @@ func controlCalls(dir, resolved string) []controlCall {
 			engine: &enginev1.WithdrawRequest{Id: synthSessionID, PromptId: "synthetic-prompt"},
 			reply:  &orreryv1.WithdrawResponse{Texts: fakeWithdrawnTexts()},
 		},
-	}
+	}, archiveCalls("headless", synthSessionID)...)
 }
 
 // controlPaths returns the Connect path of each Control call.
@@ -384,6 +404,8 @@ func controlPaths() []string {
 		orreryv1connect.ControlSeenProcedure,
 		orreryv1connect.ControlResumeProcedure,
 		orreryv1connect.ControlWithdrawProcedure,
+		orreryv1connect.ControlArchiveProcedure,
+		orreryv1connect.ControlUnarchiveProcedure,
 	}
 }
 

@@ -10,13 +10,13 @@ import (
 	"github.com/joshsymonds/orrery/internal/protocol"
 )
 
-// orderGoalLine is a goal record that is not met, which makes its condition the transcript's goal.
-const orderGoalLine = `{"type":"attachment","attachment":{"type":"goal_status","condition":"synthetic goal",` +
-	`"met":false,"sentinel":true}}` + "\n"
+// orderQueueLine is a queue-operation record that enqueues a message, which makes it wait in the transcript's queue.
+const orderQueueLine = `{"type":"queue-operation","operation":"enqueue","timestamp":"2026-01-02T03:04:05Z",` +
+	`"sessionId":"s","content":"synthetic queued message"}` + "\n"
 
-// TestWatchStepSendsNoStateAheadOfItsSeq appends a goal record between the two reads of one step, the transcript
-// state's and the delta's. Whichever step sends the goal, its seq must cover the goal record: a client that resumes at
-// that seq must not be told again of a line whose state it already holds.
+// TestWatchStepSendsNoStateAheadOfItsSeq appends a queue record between the two reads of one step, the transcript
+// state's and the delta's. Whichever step sends the waiting message, its seq must cover the queue record: a client that
+// resumes at that seq must not be told again of a line whose state it already holds.
 func TestWatchStepSendsNoStateAheadOfItsSeq(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "transcript.jsonl")
@@ -25,7 +25,7 @@ func TestWatchStepSendsNoStateAheadOfItsSeq(t *testing.T) {
 		t.Fatalf("write transcript: %v", err)
 	}
 	w := &conversationWatch{
-		panes: panesServer{goals: conversation.NewGoals(), queues: conversation.NewQueues()},
+		panes: panesServer{queues: conversation.NewQueues()},
 		limit: 10,
 	}
 	pane := &v1.Pane{State: string(protocol.StateWorking)}
@@ -33,36 +33,36 @@ func TestWatchStepSendsNoStateAheadOfItsSeq(t *testing.T) {
 		t.Fatalf("first step: %v", err)
 	}
 
-	goalEnd := int64(len(base) + len(orderGoalLine))
+	queueEnd := int64(len(base) + len(orderQueueLine))
 	w.betweenReads = func() {
 		w.betweenReads = nil
 		file, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
 		if err != nil {
 			t.Fatalf("open transcript: %v", err)
 		}
-		if _, err = file.WriteString(orderGoalLine); err != nil {
-			t.Fatalf("append goal record: %v", err)
+		if _, err = file.WriteString(orderQueueLine); err != nil {
+			t.Fatalf("append queue record: %v", err)
 		}
 		if err = file.Close(); err != nil {
 			t.Fatalf("close transcript: %v", err)
 		}
 	}
-	sentGoal := false
+	sentWaiting := false
 	for step := range 2 {
 		msg, send, err := w.stepAt(pane, path)
 		if err != nil {
 			t.Fatalf("step %d: %v", step, err)
 		}
-		if !send || msg.GetState().GetGoal() == "" {
+		if !send || len(msg.GetState().GetWaiting()) == 0 {
 			continue
 		}
-		sentGoal = true
-		if msg.GetSeq() < goalEnd {
-			t.Fatalf("step %d sent goal %q at seq %d, want a seq that covers the goal record, at least %d",
-				step, msg.GetState().GetGoal(), msg.GetSeq(), goalEnd)
+		sentWaiting = true
+		if msg.GetSeq() < queueEnd {
+			t.Fatalf("step %d sent waiting %v at seq %d, want a seq that covers the queue record, at least %d",
+				step, msg.GetState().GetWaiting(), msg.GetSeq(), queueEnd)
 		}
 	}
-	if !sentGoal {
-		t.Fatal("no step sent the goal record's goal")
+	if !sentWaiting {
+		t.Fatal("no step sent the queue record's message")
 	}
 }

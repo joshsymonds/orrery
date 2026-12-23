@@ -1,34 +1,19 @@
 package server_test
 
 import (
-	"fmt"
 	"os"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/exectest"
+	"github.com/joshsymonds/orrery/internal/holdertest"
 )
 
-// TestMain gives the package's tests private provider settings.
+// TestMain gives the package's tests private provider settings, and builds orrery once for the package when a run
+// selects a test whose session runs under orrery holder: the speak-label test and the two waits-label tests start a
+// session, which finds orrery beside the test binary or on PATH. A run that selects none of them skips the build.
 func TestMain(m *testing.M) {
-	os.Exit(runTests(m))
-}
-
-// runTests runs the tests with their provider settings in a temporary directory, and returns the exit code.
-func runTests(m *testing.M) int {
-	dir, err := os.MkdirTemp("", "orrery-server-test-")
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "make provider directory: %v\n", err)
-		return 1
-	}
-	defer func() {
-		if rmErr := os.RemoveAll(dir); rmErr != nil {
-			fmt.Fprintf(os.Stderr, "remove %s: %v\n", dir, rmErr)
-		}
-	}()
-	guard, err := exectest.IsolateProviders(dir)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "isolate test providers: %v\n", err)
-		return 1
-	}
-	return guard.Check(m.Run())
+	os.Exit(holdertest.Main(m,
+		"TestSpeakLabelOwnerSayEndsWaitsSpeak",
+		"TestWaitsLabelFollowsOwnerInterruptSayAndStop",
+		"TestWaitsLabelRequestThenSpeakWhileRequestOpen",
+	))
 }
