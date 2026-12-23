@@ -116,8 +116,8 @@ func (s *CallerSender) Finish(ctx context.Context, caller store.CallerSession, e
 
 // SendStepEnd sends text, the block of the end of a step with event, to caller. A step caller with a DeliverStep
 // receives text as a prompt of the step it started, whose PromptID is event (see DeliverStep): the event is marked once
-// the prompt is sent, and also when the step has ended or is no step, where nothing is sent. A step that is busy,
-// checking its return, held or limited holds the event, with no error and no mark, until a later send. Any other error is
+// the prompt is sent, and also when the step has ended or is no step, where nothing is sent. A step that is held
+// or limited, or that has no loop, holds the event, with no error and no mark, until a later send. Any other error is
 // returned with no mark. Every other caller, and a step caller when DeliverStep is nil, goes to Send as it does.
 func (s *CallerSender) SendStepEnd(ctx context.Context, caller store.CallerSession, event, text string) error {
 	if caller.Kind != store.KindStep || s.deliverStep == nil {
@@ -129,7 +129,7 @@ func (s *CallerSender) SendStepEnd(ctx context.Context, caller store.CallerSessi
 	case err == nil, errors.Is(err, ErrStepNotRunning), errors.Is(err, store.ErrNoStep):
 		_, markErr := s.mark(ctx, caller.ID, event)
 		return markErr
-	case errors.Is(err, ErrSessionBusy), errors.Is(err, ErrStepGating):
+	case errors.Is(err, ErrSessionBusy):
 		return nil
 	default:
 		return fmt.Errorf("deliver step end %s to step %s: %w", event, caller.ID, err)

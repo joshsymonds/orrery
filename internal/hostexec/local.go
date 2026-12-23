@@ -240,10 +240,26 @@ func (*Local) WriteFile(_ context.Context, path string, data []byte, perm fs.Fil
 	return nil
 }
 
+// Symlink makes link a symbolic link to target.
+func (*Local) Symlink(_ context.Context, target, link string) error {
+	if err := os.Symlink(target, link); err != nil {
+		return fmt.Errorf("hostexec: symlink: %w", err)
+	}
+	return nil
+}
+
 // MkdirAll makes path and any missing parents of it.
 func (*Local) MkdirAll(_ context.Context, path string, perm fs.FileMode) error {
 	if err := os.MkdirAll(path, perm); err != nil {
 		return fmt.Errorf("hostexec: mkdir: %w", err)
+	}
+	return nil
+}
+
+// Rename renames the file at from to to, replacing a file at to in one step, as os.Rename does on the same file system.
+func (*Local) Rename(_ context.Context, from, to string) error {
+	if err := os.Rename(from, to); err != nil {
+		return fmt.Errorf("hostexec: rename: %w", err)
 	}
 	return nil
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	"connectrpc.com/connect"
 
@@ -14,15 +13,11 @@ import (
 )
 
 // stepCheckArgs is the arguments of step_check. Id and Check name the step and its check. Round names the round to read
-// the check in, zero for its last round. Lines and Before bound the slice of its output, and Match keeps only the lines
-// that contain it.
+// the check in, zero for its last round.
 type stepCheckArgs struct {
-	ID     string `json:"id"`
-	Check  string `json:"check"`
-	Round  uint32 `json:"round,omitempty"`
-	Lines  uint32 `json:"lines,omitempty"`
-	Before uint32 `json:"before,omitempty"`
-	Match  string `json:"match,omitempty"`
+	ID    string `json:"id"`
+	Check string `json:"check"`
+	Round uint32 `json:"round,omitempty"`
 }
 
 // stepCheckHandler returns the handler of step_check, which reads one check of a step and makes one call for it. The
@@ -43,51 +38,30 @@ func stepCheckHandler(steps enginev1connect.StepsClient, clock rpcretry.Clock) T
 		err := rpcretry.Do(ctx, clock, rpcretry.Unavailable, func(callCtx context.Context) error {
 			var callErr error
 			read, callErr = steps.ReadStepCheck(callCtx, connect.NewRequest(&v1.ReadStepCheckRequest{
-				Id:     args.ID,
-				Check:  args.Check,
-				Round:  args.Round,
-				Lines:  args.Lines,
-				Before: args.Before,
-				Match:  args.Match,
+				Id:    args.ID,
+				Check: args.Check,
+				Round: args.Round,
 			}))
 			return errors.Join(callErr)
 		})
 		if err != nil {
 			return toolFailure(err), nil
 		}
-		text := renderStepCheck(read.Msg, args.Match)
+		text := renderStepCheck(read.Msg)
 		return ToolResult{Content: []Content{{Type: textContentType, Text: text}}}, nil
 	}
 }
 
-// renderStepCheck returns the text of reply, the read of a request that matched match. The first line names the check's
-// round and whether it passed. Its detail follows when it is not empty, then the line that numbers the slice's
-// lines. The slice comes next, and a line naming the before to continue from ends it when more output remains. A
-// slice with no lines reads as a line saying so, naming match when the request gave one.
-func renderStepCheck(reply *v1.ReadStepCheckResponse, match string) string {
-	verdict := "failed"
+// renderStepCheck returns the text of reply. The first line names the check, its round and whether it passed, and its
+// detail follows when it is not empty.
+func renderStepCheck(reply *v1.ReadStepCheckResponse) string {
+	outcome := "failed"
 	if reply.GetOk() {
-		verdict = "passed"
+		outcome = "passed"
 	}
-	lines := []string{fmt.Sprintf("%s round %d: %s", reply.GetName(), reply.GetRound(), verdict)}
+	line := fmt.Sprintf("%s round %d: %s", reply.GetName(), reply.GetRound(), outcome)
 	if detail := reply.GetDetail(); detail != "" {
-		lines = append(lines, detail)
+		return line + "\n" + detail
 	}
-	if reply.GetFirstLine() == 0 {
-		empty := "[no output lines]"
-		if match != "" {
-			empty = fmt.Sprintf(`[no output lines match "%s"]`, match)
-		}
-		return strings.Join(append(lines, empty), "\n")
-	}
-	// The slice's lines are its output's lines, joined by newlines, so its last line is the first plus the newlines.
-	first := int(reply.GetFirstLine())
-	last := first + strings.Count(reply.GetOutput(), "\n")
-	lines = append(lines,
-		fmt.Sprintf("[output lines %d-%d of %d]", first, last, reply.GetTotal()),
-		reply.GetOutput())
-	if next := reply.GetNextBefore(); next != 0 {
-		lines = append(lines, fmt.Sprintf("[earlier lines: continue with before %d]", next))
-	}
-	return strings.Join(lines, "\n")
+	return line
 }

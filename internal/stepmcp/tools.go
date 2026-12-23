@@ -100,7 +100,7 @@ func stepTools(steps enginev1connect.StepsClient, clock rpcretry.Clock) ([]Tool,
 			Name: "step_status",
 			Step: true,
 			Description: "Report a step's current state by id. It returns the state only: " +
-				"no return and no check output.",
+				"no return and no check detail.",
 			InputSchema: idInput,
 			Handler:     statusHandler(steps, clock),
 		},
@@ -118,11 +118,9 @@ func stepTools(steps enginev1connect.StepsClient, clock rpcretry.Clock) ([]Tool,
 		{
 			Name: "step_check",
 			Step: true,
-			Description: "Read one check of a step by id and check name: its round, whether it passed, its detail " +
-				"(at most 4000 runes), and a slice of its stored output. The slice is the last lines lines " +
-				"(default 40, at most 80, each cut at 150 runes) before line before, keeping only lines containing " +
-				"match when given; the result names the before to continue from. round defaults to the check's last " +
-				"round. An unknown check is an error naming the step's checks.",
+			Description: "Read one check of a step by id and check name: its round, whether it passed and its detail " +
+				"(at most 4000 runes). round defaults to the check's last round. An unknown check is an error naming " +
+				"the step's checks.",
 			InputSchema: checkInput,
 			Handler:     stepCheckHandler(steps, clock),
 		},
@@ -316,7 +314,7 @@ func startHandler(steps enginev1connect.StepsClient, clock rpcretry.Clock) ToolH
 	}
 }
 
-// statusHandler returns the handler of step_status, which answers the step's state only: no return and no check output.
+// statusHandler returns the handler of step_status, which answers the step's state only: no return and no check detail.
 func statusHandler(steps enginev1connect.StepsClient, clock rpcretry.Clock) ToolHandler {
 	return func(ctx context.Context, call Call) (ToolResult, error) {
 		var args idArgs
@@ -413,7 +411,7 @@ func isNotLimited(err error) bool {
 const reasonCap = 200
 
 // stepJSON is a step as the tools report it: its state and the size of its prompt, with no return, workspace, revision,
-// read-only flag, worktree or check output. The role, prompt bytes and prompt sections are omitted when the step has
+// read-only flag, worktree or check detail. The role, prompt bytes and prompt sections are omitted when the step has
 // none.
 type stepJSON struct {
 	ID             string              `json:"id"`
@@ -433,7 +431,7 @@ type stepJSON struct {
 	PromptSections []promptSectionJSON `json:"promptSections,omitempty"`
 }
 
-// checkJSON is one check of a step: its round, its name and whether it passed. A check's output is not reported.
+// checkJSON is one check of a step: its round, its name and whether it passed. A check's detail is not reported.
 type checkJSON struct {
 	Round uint32 `json:"round"`
 	Name  string `json:"name"`

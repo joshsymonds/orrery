@@ -7,16 +7,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// callerListings is the optional answer a StepCommands gives to a caller listing: the listings of the steps the
-// caller's session started. Steps satisfies it. A StepCommands that does not is refused a caller listing as
-// unimplemented, so the interface StepCommands itself does not grow.
-type callerListings interface {
-	CallerListings(ctx context.Context, caller store.Caller) ([]store.StepListing, error)
-}
-
-// The compile-time check that *Steps answers caller listings, which the service asserts at run time.
-var _ callerListings = (*Steps)(nil)
-
 // CallerListings returns the listings of the steps the session caller names started, as StepStore.CallerStepListings
 // returns them. A caller that resolves to no sessions row started no steps, so it has no listings and no error. A read
 // error is returned wrapped.

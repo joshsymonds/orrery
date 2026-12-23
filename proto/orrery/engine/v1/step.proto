@@ -3,8 +3,8 @@ syntax = "proto3";
 package orrery.engine.v1;
 
 // Steps runs steps: agent loops that end with a checked status. orreryd serves it on the same private socket as Engine,
-// mode 0600. serve reads ListSteps and StepStatus and forwards the owner's HoldStep, NudgeStep and StopStep through
-// orrery.v1.Steps, and never calls StartStep.
+// mode 0600. serve forwards the owner's HoldStep, NudgeStep and StopStep through orrery.v1.Steps, and never calls
+// StartStep.
 service Steps {
   // StartStep starts a step and returns its id once its row exists. A start that is refused returns the refusal and no
   // id. A writing step runs in its workspace; a read-only step runs in a detached worktree at its revision.
@@ -22,13 +22,13 @@ service Steps {
   // runes: it is cut to the request's limit from its offset, and next_offset names where the rest starts.
   rpc ReadStepResult(ReadStepResultRequest) returns (ReadStepResultResponse);
 
-  // ReadStepCheck returns one check's detail and a slice of its output, bounded. The check is the one the request names,
-  // in the round it names or in its last round. The output is a slice of the check's stored stdout and stderr: at most
-  // 80 lines, each cut to 150 runes, and the detail is cut to 4000 runes.
+  // ReadStepCheck returns whether one check passed and its detail, cut to 4000 runes. The check is the one the request
+  // names, in the round it names or in its last round.
   rpc ReadStepCheck(ReadStepCheckRequest) returns (ReadStepCheckResponse);
 
-  // ListSteps lists the steps, oldest first. A listed step carries no result: its summary carries what a list reads of
-  // it.
+  // ListSteps lists the steps the session the call's caller headers name started: each step still running plus the 20
+  // most recently ended, oldest first. A listed step carries no result: its summary carries what a list reads of it. A
+  // call with no caller headers refuses with failed_precondition.
   rpc ListSteps(ListStepsRequest) returns (ListStepsResponse);
 
   // HoldStep interrupts the step's running turn and holds the step until a nudge or a stop. The interrupted turn is no
@@ -48,7 +48,7 @@ service Steps {
 
 // StartStepRequest asks for a new step.
 message StartStepRequest {
-  reserved 8, 9, 12, 13, 14, 15;
+  reserved 8, 9, 11 to 15;
 
   // The agent the step runs as.
   string agent = 1;
@@ -73,9 +73,6 @@ message StartStepRequest {
 
   // The status the step's done return carries. Empty means "done".
   string done_value = 10;
-
-  // How many seconds of model time the step may use. Zero means 60 minutes.
-  uint32 model_limit_seconds = 11;
 
   // What the step is for. Optional: a start without one gets a model-written purpose.
   string purpose = 16;
@@ -274,8 +271,10 @@ message StepResultField {
   uint32 size = 3;
 }
 
-// ReadStepCheckRequest asks for one check of a step and a slice of its output.
+// ReadStepCheckRequest asks for one check of a step.
 message ReadStepCheckRequest {
+  reserved 4 to 6;
+
   // The step's id.
   string id = 1;
 
@@ -285,21 +284,11 @@ message ReadStepCheckRequest {
   // The round to read the check in. Zero reads the check's last round. A round the check did not run in is refused, and
   // the refusal names the rounds it ran in.
   uint32 round = 3;
-
-  // The most lines the slice holds. Zero means 40, and a larger count reads as 80.
-  uint32 lines = 4;
-
-  // The line the slice ends before, numbered from 1: the slice holds the lines numbered below it. Zero means after the
-  // last line. A number past the total lines + 1 is refused, and next_before pages backward from a slice.
-  uint32 before = 5;
-
-  // Only the lines that contain this text, as plain text. Empty keeps every line.
-  string match = 6;
 }
 
-// ReadStepCheckResponse carries one check's detail and the slice of its output the request asked for.
+// ReadStepCheckResponse carries one check: whether it passed, and its detail.
 message ReadStepCheckResponse {
-  reserved 5;
+  reserved 5 to 9;
 
   // The round the check ran in.
   uint32 round = 1;
@@ -312,37 +301,18 @@ message ReadStepCheckResponse {
 
   // The check's detail, cut to 4000 runes: 3999 runes and an ellipsis when it is longer.
   string detail = 4;
-
-  // The slice's lines joined with newlines, each line cut to 150 runes: 149 runes and an ellipsis when it is longer.
-  string output = 6;
-
-  // The number of the slice's first line, numbered from 1 over the lines that match. Zero when the slice is empty.
-  uint32 first_line = 7;
-
-  // The count of the lines that match the request's match: the lines the slice is taken from.
-  uint32 total = 8;
-
-  // The before that reads the lines above the slice: first_line when it is past line 1, otherwise zero.
-  uint32 next_before = 9;
 }
 
-// ListStepsRequest asks for the steps.
+// ListStepsRequest asks for the steps the calling session started. The call's caller headers name that session.
 message ListStepsRequest {
-  reserved 1, 2;
-
-  // Only steps that have not ended, held ones among them.
-  bool running = 3;
-
-  // When set, the answer lists only the steps whose caller is the session the call's caller headers name. That is each
-  // step still running plus the 20 most recently ended, oldest first. It cannot be combined with running.
-  bool caller = 4;
+  reserved 1 to 4;
 }
 
-// ListStepsResponse carries the matching steps, oldest first.
+// ListStepsResponse carries the caller's steps, oldest first.
 message ListStepsResponse {
   reserved 2;
 
-  // The matching steps.
+  // The caller's steps.
   repeated Step steps = 1;
 }
 
@@ -378,7 +348,7 @@ message ResumeStepResponse {}
 
 // StepCheck is one check a step's return ran.
 message StepCheck {
-  reserved 7;
+  reserved 5 to 7;
 
   // The round the check ran in.
   uint32 round = 1;
@@ -391,10 +361,4 @@ message StepCheck {
 
   // The check's detail, such as the failure it reported.
   string detail = 4;
-
-  // The tail of the check's stdout, redacted.
-  string stdout = 5;
-
-  // The tail of the check's stderr, redacted.
-  string stderr = 6;
 }

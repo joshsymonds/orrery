@@ -7,8 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"net/http"
-	"strings"
 
 	"connectrpc.com/connect"
 
@@ -26,9 +24,7 @@ type StepCommands interface {
 	Start(ctx context.Context, start StepStart) (string, error)
 	Stop(ctx context.Context, id string) error
 	Status(ctx context.Context, id string) (store.StepRow, error)
-	List(ctx context.Context) ([]store.StepRow, error)
-	Listings(ctx context.Context) ([]store.StepListing, error)
-	RunningListings(ctx context.Context) ([]store.StepListing, error)
+	CallerListings(ctx context.Context, caller store.Caller) ([]store.StepListing, error)
 	Hold(ctx context.Context, id string) error
 	Held(id string) bool
 	Nudge(ctx context.Context, id, text string) error
@@ -86,21 +82,6 @@ func (s *stepService) StartStep(
 		return nil, stepCommandError(err)
 	}
 	return connect.NewResponse(&v1.StartStepResponse{Id: id}), nil
-}
-
-// callerOf returns the caller header holds, and false when it holds none. A session names itself. A pane names the tmux
-// socket, the part of TMUX before its first comma, and its TMUX_PANE, as the server column of a pane row does, and the
-// host that Orrery-Host names, as the host column of that row does.
-func callerOf(header http.Header) (store.Caller, bool) {
-	if session := header.Get(protocol.HeaderSession); session != "" {
-		return store.Caller{Session: session}, true
-	}
-	tmux, pane := header.Get(protocol.HeaderTmux), header.Get(protocol.HeaderTmuxPane)
-	if tmux == "" || pane == "" {
-		return store.Caller{}, false
-	}
-	socket, _, _ := strings.Cut(tmux, ",")
-	return store.Caller{Server: "-S " + socket, Pane: pane, Host: header.Get(protocol.HeaderHost)}, true
 }
 
 // stepAssignment persists an explicit provider selection as an inline role
@@ -217,8 +198,8 @@ func (s *stepService) ReadStepCheck(
 	return connect.NewResponse(resp), nil
 }
 
-// ListSteps answers the listing of every step, or of the running ones alone when the request asks for those, each with
-// no result. A caller request answers the steps the call's caller session started instead.
+// ListSteps answers the listing of each step the call's caller session started, with the held flag its id has and no
+// result. The call must carry caller headers that name the session.
 func (s *stepService) ListSteps(
 	ctx context.Context,
 	req *connect.Request[v1.ListStepsRequest],
@@ -226,53 +207,19 @@ func (s *stepService) ListSteps(
 	if err := s.ready(); err != nil {
 		return nil, err
 	}
-	if req.Msg.GetCaller() {
-		return s.listCallerSteps(ctx, req)
-	}
-	read := s.steps.Listings
-	if req.Msg.GetRunning() {
-		read = s.steps.RunningListings
-	}
-	listings, err := read(ctx)
-	if err != nil {
-		return nil, stepCommandError(err)
-	}
-	return s.listedSteps(listings)
-}
-
-// listCallerSteps answers a caller listing: the steps the call's caller session started, each with no result. It cannot
-// be combined with running, and the call must carry caller headers that name the session.
-func (s *stepService) listCallerSteps(
-	ctx context.Context,
-	req *connect.Request[v1.ListStepsRequest],
-) (*connect.Response[v1.ListStepsResponse], error) {
-	if req.Msg.GetRunning() {
-		return nil, errors.Join(connect.NewError(
-			connect.CodeInvalidArgument, errors.New("caller cannot be combined with running")))
-	}
 	caller, ok := callerOf(req.Header())
 	if !ok {
 		return nil, stepCommandError(fmt.Errorf("%w: the call carries no caller headers", ErrNoCaller))
 	}
-	callers, ok := s.steps.(callerListings)
-	if !ok {
-		return nil, errors.Join(connect.NewError(
-			connect.CodeUnimplemented, errors.New("step store cannot list a caller's steps")))
-	}
-	listings, err := callers.CallerListings(ctx, caller)
+	listings, err := s.steps.CallerListings(ctx, caller)
 	if err != nil {
 		return nil, stepCommandError(err)
 	}
-	return s.listedSteps(listings)
-}
-
-// listedSteps answers the Step message of each listing, with the held flag its id has and no result.
-func (s *stepService) listedSteps(listings []store.StepListing) (*connect.Response[v1.ListStepsResponse], error) {
 	steps := make([]*v1.Step, 0, len(listings))
 	for _, listing := range listings {
-		step, err := listingMessage(listing, s.steps.Held(listing.ID))
-		if err != nil {
-			return nil, stepCommandError(err)
+		step, stepErr := listingMessage(listing, s.steps.Held(listing.ID))
+		if stepErr != nil {
+			return nil, stepCommandError(stepErr)
 		}
 		steps = append(steps, step)
 	}
@@ -319,13 +266,14 @@ func (s *stepService) ResumeStep(
 }
 
 // stepMessage returns the Step message of row, with held as its held flag: the message of its listing, with its result,
-// the bytes of its prompt and that prompt's largest sections.
+// its role, the bytes of its prompt and that prompt's largest sections.
 func stepMessage(row store.StepRow, held bool) (*v1.Step, error) {
 	step, err := listingMessage(row.Listing(), held)
 	if err != nil {
 		return nil, err
 	}
 	step.Result = row.Result
+	step.Role = row.Role
 	step.PromptBytes = row.PromptBytes
 	step.PromptSections = promptSectionMessages(row.PromptSections)
 	return step, nil

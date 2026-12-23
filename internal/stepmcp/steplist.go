@@ -34,9 +34,7 @@ func stepListHandler(steps enginev1connect.StepsClient, clock rpcretry.Clock) To
 		var listed *connect.Response[v1.ListStepsResponse]
 		err := rpcretry.Do(ctx, clock, rpcretry.Unavailable, func(callCtx context.Context) error {
 			var callErr error
-			listed, callErr = steps.ListSteps(callCtx, connect.NewRequest(&v1.ListStepsRequest{
-				Caller: true,
-			}))
+			listed, callErr = steps.ListSteps(callCtx, connect.NewRequest(&v1.ListStepsRequest{}))
 			return errors.Join(callErr)
 		})
 		if err != nil {

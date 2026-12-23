@@ -61,12 +61,13 @@ func MachineGradleDir(getenv func(string) string) string {
 	return ""
 }
 
-// GradleFiles is the file system GradleEnviron makes a Gradle home through: a Host's files, and a rename that replaces a
-// file in one step, so a build that starts while the home is written reads either the old file or the new one, never
-// a half-written one. hostexec.Local has it.
+// GradleFiles is the file system GradleEnviron makes a Gradle home through: a Host's files, a rename that replaces a file
+// in one step, so a build that starts while the home is written reads either the old file or the new one, never a
+// half-written one, and a symbolic link, which shares the user's own Gradle files. hostexec.Local has it.
 type GradleFiles interface {
 	hostexec.Files
 	Rename(ctx context.Context, from, to string) error
+	Symlink(ctx context.Context, target, link string) error
 }
 
 // GradleEnviron returns environ with GRADLE_USER_HOME set to the gradle directory under stateDir, for the children a holder
@@ -246,7 +247,7 @@ func UserGradleHome(getenv func(string) string) string {
 
 // linkGradleShared links each gradleShared entry of user into home, when user has it and home has no entry by that name.
 // It inspects and links through files.
-func linkGradleShared(ctx context.Context, files hostexec.Files, home, user string) error {
+func linkGradleShared(ctx context.Context, files GradleFiles, home, user string) error {
 	for _, name := range gradleShared() {
 		target := filepath.Join(user, name)
 		if _, err := files.Stat(ctx, target); err != nil {

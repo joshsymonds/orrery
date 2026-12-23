@@ -43,7 +43,7 @@ func (a *LedgerDueAccounts) DueAccount(ctx context.Context, row store.DueResume)
 // dueGrace is how long past a due row's reset a pass waits before it resumes the row.
 const dueGrace = 60 * time.Second
 
-// dueRetry is how long after a pass a row it leaves due for a check under way or a logged error waits for the next pass.
+// dueRetry is how long after a pass a row it leaves due for a logged error waits for the next pass.
 const dueRetry = 5 * time.Second
 
 // dueKindStep is the kind of due row a limited step has, as the store names it.
@@ -174,8 +174,8 @@ func (d *DuePass) Pass(ctx context.Context) {
 }
 
 // pass is Pass. It also returns the earliest moment a pass is next needed, and whether there is one: the moment of each
-// row still before its time, and now plus dueRetry for each row it leaves due on a check under way or a logged error, or
-// when the read fails.
+// row still before its time, and now plus dueRetry for each row it leaves due on a logged error, or when the read
+// fails.
 func (d *DuePass) pass(ctx context.Context) (time.Time, bool) {
 	defer d.calls.enter()()
 	now := d.cfg.Now()
@@ -324,10 +324,10 @@ func accountReadings(
 }
 
 // resumeStep resumes the limited step of row: a probe row's step for the limit stored at row's since, and any other
-// row's for the reset row names. A refusal while the step's checks run leaves the row due for a retry, which it reports, and so
-// does any other error, which is logged. A probe row whose step the resume finds not running or not limited is kept
-// for its next backoff (rearmProbeRow). Any other step that is not limited at that reset, has ended, or has no row is
-// closed with no resume. A successful resume is closed by its own write.
+// row's for the reset row names. A probe row whose step the resume finds not running or not limited is kept for its next
+// backoff (rearmProbeRow). Any other step that is not limited at that reset, has ended, or has no row is closed with no
+// resume. Any other error is logged and leaves the row due for a retry, which it reports. A successful resume is closed
+// by its own write.
 func (d *DuePass) resumeStep(ctx context.Context, row store.DueResume, now time.Time, next *dueMoment) (retry bool) {
 	var err error
 	if row.Probe {
@@ -337,8 +337,6 @@ func (d *DuePass) resumeStep(ctx context.Context, row store.DueResume, now time.
 	}
 	switch {
 	case err == nil:
-	case errors.Is(err, ErrStepGating):
-		return true
 	case row.Probe && (errors.Is(err, ErrStepNotLimited) || errors.Is(err, ErrStepNotRunning)):
 		return d.rearmProbeRow(ctx, row, now, next)
 	case errors.Is(err, ErrStepNotLimited), errors.Is(err, ErrStepNotRunning), errors.Is(err, store.ErrNoStep):

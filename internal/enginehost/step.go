@@ -65,18 +65,15 @@ type StepStart struct {
 	Arrived   string // the orrery name of the host the start call arrived as, or "" when it arrived as none
 }
 
-// StepStore reads the step rows and listings Steps reports, the turn ends their sessions stored, whether their sessions
-// did work (see store.Store.StepWorked), and the rate limits their sessions were rejected with, the work a session
-// waits on (see store.Store.OpenWork), the listings of the steps a caller started, and the sessions row a caller names,
+// StepStore reads the step rows Steps reports, the turn ends their sessions stored, whether their sessions did work (see
+// store.Store.StepWorked), and the rate limits their sessions were rejected with, the work a session waits on (see
+// store.Store.OpenWork), the listings of the steps a caller started, and the sessions row a caller names,
 // which Start checks a caller against before it stores a step. It also stores a step's purpose once, when the step has
 // none (see SetStepPurpose). *store.Store satisfies it.
 type StepStore interface {
 	Step(ctx context.Context, id string) (store.StepRow, error)
 	SetStepPurpose(ctx context.Context, id, purpose string) error
 	OpenSteps(ctx context.Context) ([]store.StepRow, error)
-	Steps(ctx context.Context) ([]store.StepRow, error)
-	StepListings(ctx context.Context) ([]store.StepListing, error)
-	RunningStepListings(ctx context.Context) ([]store.StepListing, error)
 	StepTurn(ctx context.Context, id string) (store.StepTurnEnd, bool, error)
 	StepWorked(ctx context.Context, id string) (bool, error)
 	StepRateLimit(ctx context.Context, id string) (store.RateLimit, bool, error)
@@ -482,33 +479,6 @@ func (s *Steps) Status(ctx context.Context, id string) (store.StepRow, error) {
 		return store.StepRow{}, fmt.Errorf("read step %s: %w", id, err)
 	}
 	return row, nil
-}
-
-// List returns every step row, oldest first.
-func (s *Steps) List(ctx context.Context) ([]store.StepRow, error) {
-	rows, err := s.store.Steps(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("list steps: %w", err)
-	}
-	return rows, nil
-}
-
-// Listings returns the listing of every step, oldest first.
-func (s *Steps) Listings(ctx context.Context) ([]store.StepListing, error) {
-	listings, err := s.store.StepListings(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("list step listings: %w", err)
-	}
-	return listings, nil
-}
-
-// RunningListings returns the listings of the steps that have not ended, oldest first. It reads no ended step's row.
-func (s *Steps) RunningListings(ctx context.Context) ([]store.StepListing, error) {
-	listings, err := s.store.RunningStepListings(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("list running step listings: %w", err)
-	}
-	return listings, nil
 }
 
 // runLoop runs run in its own goroutine under a context derived from ctx's values, not its cancellation, so the loop
