@@ -10,7 +10,7 @@ pgtest_parallelism() {
     printf '%s\n' "$slots"
 }
 
-# PrivatePIDs can hide another gate's postmaster. Require the directory
+# PrivatePIDs can hide another run's postmaster. Require the directory
 # lock too, even when no PID file is visible (including during initdb).
 reap_pg_cluster() (
     local dir=$1 marker=$1/.pgtest pidfile=$1/data/postmaster.pid pid

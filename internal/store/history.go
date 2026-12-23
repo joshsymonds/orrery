@@ -133,12 +133,8 @@ func (r *Reader) readEngineDB(ctx context.Context, read func(sqlcgen.DBTX) error
 	return err
 }
 
-// readEngineTx runs read in one read transaction on db, so the reads it makes describe the same moment.
-func readEngineTx(ctx context.Context, db *sql.DB, read func(queries *sqlcgen.Queries) error) error {
-	return readEngineDBTx(ctx, db, func(tx sqlcgen.DBTX) error { return read(sqlcgen.New(tx)) })
-}
-
-// readEngineDBTx runs read in one read transaction on db, giving it the transaction itself.
+// readEngineDBTx runs read in one read transaction on db, giving it the transaction itself, so the reads it makes
+// describe the same moment.
 func readEngineDBTx(ctx context.Context, db interface {
 	BeginTx(context.Context, *sql.TxOptions) (*sql.Tx, error)
 }, read func(sqlcgen.DBTX) error) error {

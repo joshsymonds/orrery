@@ -45,6 +45,7 @@ func TestReaderQueryPlans(t *testing.T) {
 		"BilledSeats":         {"ListBilledAccountSeats"},
 		"PromptStates":        {"ListPromptStates"},
 		"ArchivedRows":        {"ListArchivedRows"},
+		"ClosureVerdicts":     {"ListClosureVerdicts"},
 		"PutOffQuestions":     {"ListPutOffQuestions"},
 		"PaneSends":           {"ListPaneSends"},
 		"PendingCallerEvents": {"ListPendingCallerSteps"},

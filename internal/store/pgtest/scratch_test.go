@@ -11,7 +11,7 @@ import (
 )
 
 // Exercise the real pg_ctl fork. A supervisor lock alone can't protect a
-// postmaster in a different PID namespace from the next gate.
+// postmaster in a different PID namespace from the next run.
 func TestScratchLifetime(t *testing.T) {
 	parent := t.TempDir()
 	t.Setenv("ORRERY_TEST_PG_TMPDIR", parent)

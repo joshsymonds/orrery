@@ -46,7 +46,7 @@ cleanup() {
 trap cleanup EXIT
 initdb -U fixture --auth-local=trust --auth-host=reject --no-locale -E UTF8 >/dev/null
 # Repeated template clones generate WAL even after their databases are
-# dropped. Target a quarter of the gate's GiB per cluster for checkpoints.
+# dropped. Checkpoint each cluster before its WAL passes a quarter GiB.
 printf "max_wal_size='256MB'\n" >> "$PGDATA/postgresql.conf"
 printf "listen_addresses=''\nunix_socket_directories='%s'\nmax_connections=%s\nshared_buffers='32MB'\n" \
     "$root" "$pgtest_max_connections" >> "$PGDATA/postgresql.conf"

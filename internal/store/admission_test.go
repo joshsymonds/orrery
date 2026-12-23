@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"reflect"
 	"testing"
 )
 
@@ -17,21 +18,25 @@ func TestAdmissionConcurrentRetries(t *testing.T) {
 	msg := admissionMessage()
 	start := make(chan struct{})
 	type receipt struct {
-		found bool
-		err   error
+		stored ClientMessage
+		found  bool
+		err    error
 	}
 	done := make(chan receipt, 2)
 	for range 2 {
 		go func() {
 			<-start
-			_, found, err := s.StoreClientMessage(t.Context(), msg)
-			done <- receipt{found, err}
+			stored, found, err := s.StoreClientMessage(t.Context(), msg)
+			done <- receipt{stored, found, err}
 		}()
 	}
 	close(start)
 	a, b := <-done, <-done
 	if a.err != nil || b.err != nil || a.found == b.found {
 		t.Fatalf("want one new receipt and one replay, got %+v and %+v", a, b)
+	}
+	if !reflect.DeepEqual(a.stored, msg) || !reflect.DeepEqual(b.stored, msg) {
+		t.Errorf("want both receipts to return the stored message %+v, got %+v and %+v", msg, a.stored, b.stored)
 	}
 	msg.ID = "different-id"
 	if _, _, err := s.StoreClientMessage(t.Context(), msg); !errors.Is(err, ErrClientMessageTaken) {

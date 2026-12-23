@@ -14,14 +14,21 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// Start a private local server, regardless of any service configured in the
-// environment. Use a short socket directory even in long gate worktrees.
-func cluster(t *testing.T, settings string) string {
+// socketDir returns a test directory whose path is short enough to hold a
+// server's Unix socket, even when TMPDIR is a long worktree path.
+func socketDir(t *testing.T) string {
 	t.Helper()
 	if len(os.Getenv("TMPDIR"))+len(t.Name())+len("/XXXXXXXXXX/001/.s.PGSQL.5432") >= 104 {
 		t.Setenv("TMPDIR", "/tmp")
 	}
-	root := t.TempDir()
+	return t.TempDir()
+}
+
+// Start a private local server, regardless of any service configured in the
+// environment.
+func cluster(t *testing.T, settings string) string {
+	t.Helper()
+	root := socketDir(t)
 	data := filepath.Join(root, "data")
 	run := func(name string, args ...string) {
 		t.Helper()

@@ -15,15 +15,7 @@ import (
 // accept them through both of the roles the script creates.
 func TestProvisionedController(t *testing.T) {
 	ctx := t.Context()
-	root, err := os.MkdirTemp("/tmp", "orrery-provision-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if removeErr := os.RemoveAll(root); removeErr != nil {
-			t.Error(removeErr)
-		}
-	})
+	root := socketDir(t)
 	stage := filepath.Join(root, "stage")
 	run := func(name string, args ...string) {
 		t.Helper()
@@ -34,7 +26,7 @@ func TestProvisionedController(t *testing.T) {
 		}
 	}
 	run("bash", "provision.sh", stage)
-	if err = exec.CommandContext(ctx, "bash", "provision.sh", stage).Run(); err == nil {
+	if err := exec.CommandContext(ctx, "bash", "provision.sh", stage).Run(); err == nil {
 		t.Fatal("provisioned over an existing directory")
 	}
 	data := filepath.Join(stage, "pgdata")
