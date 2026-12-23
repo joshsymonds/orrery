@@ -11,7 +11,7 @@ import (
 )
 
 func (s *state) current(k *v1.Candidate) bool {
-	if k == nil || k.Generation != s.Generation {
+	if k == nil || k.Generation != s.Generation && k.RetainedGeneration != s.Generation {
 		return false
 	}
 	for _, id := range k.Submission.Changes {
@@ -124,7 +124,7 @@ func (s *state) accepted(k *v1.Candidate) bool {
 		}
 	}
 	for _, r := range slices.Backward(s.Reviews) {
-		if r.Candidate == k.Submission.Id && r.Generation == s.Generation {
+		if r.Candidate == k.Submission.Id && r.Generation == k.Generation {
 			return r.Conclusion == v1.Conclusion_CONCLUSION_ACCEPTED
 		}
 	}
@@ -244,10 +244,8 @@ func (s *state) fulfill(i *v1.Invocation, m *v1.Fulfillment) error {
 			return stale("record a disposition for correction " + f.Id)
 		}
 	}
-	for _, w := range s.Waits {
-		if !w.Satisfied {
-			return stale("resolve outstanding wait " + w.Reason.Event)
-		}
+	if err := s.unresolved(m); err != nil {
+		return err
 	}
 	for _, other := range s.Invocations {
 		if other != i && (other.State == running || other.State == queued) {
@@ -271,7 +269,7 @@ func (s *state) accountedFor(m *v1.Fulfillment) error {
 		return err
 	}
 	for _, ch := range s.Changes {
-		if ch.Generation != s.Generation {
+		if ch.Generation != s.Generation || omitted(m, ch.Commission.Id) {
 			continue
 		}
 		if ch.Commission.Target == targetAccepted && s.accepted(s.candidate(ch.Candidate)) {
@@ -373,7 +371,7 @@ func (s *state) reconciled(m *v1.Fulfillment) error {
 	outstanding[changeKind] = map[string]bool{}
 	outstanding[releaseKind] = map[string]bool{}
 	for _, ch := range s.Changes {
-		if ch.Generation != s.Generation {
+		if ch.Generation != s.Generation || omitted(m, ch.Commission.Id) {
 			outstanding[changeKind][ch.Commission.Id] = true
 		}
 	}
@@ -386,7 +384,7 @@ func (s *state) reconciled(m *v1.Fulfillment) error {
 		ids := outstanding[entry.Subject.GetKind()]
 		id := entry.Subject.GetId()
 		if !ids[id] || entry.Explanation == "" {
-			return invalid("explain the treatment of a previous Change or incomplete Release")
+			return invalid("explain the treatment of a Change or incomplete Release")
 		}
 		delete(ids, id)
 	}
@@ -405,6 +403,55 @@ func (s *state) assembler(k *v1.Candidate) *v1.Change {
 	// Single-Change records written before the assembler was stored.
 	if len(k.Submission.Changes) == 1 {
 		return s.change(k.Submission.Changes[0])
+	}
+	return nil
+}
+
+// retain records an explicit judgment about unchanged work. The Candidate,
+// Review and check observations keep the generations they actually examined.
+func (s *state) retain(a *v1.Accounting) error {
+	k := s.candidate(a.Subject.GetId())
+	if a.Subject.GetKind() != candidateKind || k == nil || k.Generation >= s.Generation || a.Explanation == "" {
+		return invalid("select an earlier Candidate and explain why its assessment still applies")
+	}
+	old, now := s.Agreements[k.Generation-1], s.agreement()
+	if k.Submission.Base != now.Base || !slices.Equal(old.Checks, now.Checks) || old.Artifact != now.Artifact {
+		return stale("base, checks or artifact changed; submit for renewed assessment")
+	}
+	k.RetainedGeneration = s.Generation
+	if !s.accepted(k) {
+		return stale("select an accepted Candidate still representing its Changes")
+	}
+	for _, id := range k.Submission.Changes {
+		s.change(id).Generation = s.Generation
+	}
+	for _, dest := range k.Submission.Destinations {
+		if !slices.Contains(now.Destinations, dest) {
+			return nil
+		}
+	}
+	if s.release(k.Submission.Id) == nil {
+		s.offer(k)
+	}
+	return nil
+}
+
+func omitted(m *v1.Fulfillment, id string) bool {
+	return slices.ContainsFunc(m.Accounted, func(entry *v1.Accounting) bool {
+		return entry.Subject.GetKind() == changeKind && entry.Subject.Id == id
+	})
+}
+
+func (s *state) unresolved(m *v1.Fulfillment) error {
+	for _, w := range s.Waits {
+		i := s.invocation(w.Recipient)
+		if w.Satisfied || i.Generation != s.Generation || !s.responsible(i) {
+			continue
+		}
+		if i.Role == engineer && omitted(m, i.Subject.Id) {
+			continue
+		}
+		return stale("resolve outstanding wait " + w.Reason.Event)
 	}
 	return nil
 }

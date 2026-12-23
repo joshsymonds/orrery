@@ -268,7 +268,7 @@ func touchedPaths(ctx context.Context, repo, base, head string) ([]string, error
 func checkOwned(owned []string) error {
 	for _, entry := range owned {
 		name := strings.TrimSuffix(entry, "/")
-		if !plainPath(name) {
+		if entry != "." && !plainPath(name) {
 			return fmt.Errorf("%w: owned path %q is not a plain path relative to the repository", ErrScope, entry)
 		}
 	}
@@ -277,7 +277,7 @@ func checkOwned(owned []string) error {
 
 // unowned returns the paths no entry of owned covers. A nil owned covers every path.
 func unowned(paths, owned []string) []string {
-	if owned == nil {
+	if owned == nil || slices.Contains(owned, ".") {
 		return nil
 	}
 	var outside []string

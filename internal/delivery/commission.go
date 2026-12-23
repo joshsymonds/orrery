@@ -16,6 +16,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/orrery/internal/delivery/brief"
+	"github.com/joshsymonds/orrery/internal/delivery/capture"
 	"github.com/joshsymonds/orrery/internal/delivery/workspace"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/protocol"
@@ -171,14 +172,16 @@ func paths(owned, parent []string) bool {
 	}
 	for _, p := range owned {
 		plain := strings.TrimSuffix(p, "/")
-		if !filepath.IsLocal(plain) || filepath.Clean(plain) != plain || plain == "." || plain == ".git" ||
+		if !filepath.IsLocal(plain) || filepath.Clean(plain) != plain || plain == ".git" ||
 			strings.HasPrefix(plain, ".git/") {
 			return false
 		}
 		if parent != nil &&
 			!slices.ContainsFunc(
 				parent,
-				func(root string) bool { return p == root || strings.HasSuffix(root, "/") && strings.HasPrefix(p, root) },
+				func(root string) bool {
+					return root == "." || p == root || strings.HasSuffix(root, "/") && strings.HasPrefix(p, root)
+				},
 			) {
 			return false
 		}
@@ -358,6 +361,8 @@ func (c *Controller) Control(
 
 func (c *Controller) control(ctx context.Context, s *state, m *v1.ControlRequest) error {
 	switch a := m.Action.(type) {
+	case *v1.ControlRequest_Message:
+		return s.message(m.OperationId, a.Message)
 	case *v1.ControlRequest_Grant:
 		return s.grant(a.Grant)
 	case *v1.ControlRequest_Acknowledge:
@@ -449,6 +454,8 @@ func controlDetail(m *v1.ControlRequest) string {
 		return a.Retry
 	case *v1.ControlRequest_Acknowledge:
 		return a.Acknowledge
+	case *v1.ControlRequest_Message:
+		return capture.Sanitize(a.Message).Text
 	case *v1.ControlRequest_Grant:
 		return a.Grant.Candidate
 	case *v1.ControlRequest_Signal:
@@ -456,4 +463,12 @@ func controlDetail(m *v1.ControlRequest) string {
 	default:
 		return ""
 	}
+}
+
+func (s *state) message(id, text string) error {
+	if strings.TrimSpace(text) == "" {
+		return invalid("supply a message for the Director")
+	}
+	s.direct(id, "owner message", s.agreement().Base)
+	return nil
 }

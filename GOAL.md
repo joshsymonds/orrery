@@ -226,3 +226,18 @@ results and subscription usage. They are not estimates of tokens or cost.
   late Observation. d72d7c413 passed all eight (14.419 s), delivery package tests
   and focused lint. A recorded Observation on the still-running final turn remains
   historical. It does not reopen the mandate.
+- Gnomon race run d72d7c413 found J6 and J7 scripts skipped the newly required Director
+  intervention on blocked Engineer. Both now assert the Director handoff before retry
+  or amendment. 24445842a added red journeys for repository scope, owner messages and
+  explicit retention of accepted work. ea670123e exposed the missing treatment of a
+  current unnecessary Change. Focused reruns of both retention cases passed in 8.143 s.
+  Plain-text tell, repository scope and both Director interventions passed. An unrelated
+  answer sharing an event name appeared in the Engineer view. The new test now passes
+  using question identity. Updated both tool example matrices. Tool descriptions took
+  7,223 bytes initially, now 5,864 bytes with 283 bytes of instructions under the
+  unchanged 6,000 and 1,000 limits. Focused brief, view, role tool and CLI checks pass.
+- Remaining engineering limit for assessment: the v1 Design state, bounded captures
+  and receipt index are serialized together in PostgreSQL. Large designs increase
+  read and write costs. External evidence can be reported by reference. The manual
+  owner message path and private local executable installation are documented in
+  docs/delivery/operator.md. No hosted publication or deployment exercised.

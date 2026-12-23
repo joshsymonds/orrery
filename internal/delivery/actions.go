@@ -163,6 +163,10 @@ func (s *state) judge(i *v1.Invocation, m *v1.ActRequest) error {
 		if i.Role == director || i.Role == reviewer && i.Consultation == "" {
 			return s.correct(i, a.Correct)
 		}
+	case *v1.ActRequest_Retain:
+		if i.Role == director {
+			return s.retain(a.Retain)
+		}
 	case *v1.ActRequest_Fulfill:
 		if i.Role == director {
 			return s.fulfill(i, a.Fulfill)
@@ -311,6 +315,8 @@ func (s *state) assess(i *v1.Invocation, m *v1.Assessment) error {
 
 func decisionDetail(m *v1.ActRequest) string {
 	switch a := m.Action.(type) {
+	case *v1.ActRequest_Retain:
+		return a.Retain.Subject.GetId() + " " + capture.Sanitize(a.Retain.Explanation).Text
 	case *v1.ActRequest_Resolve:
 		return a.Resolve.Finding
 	case *v1.ActRequest_Correct:

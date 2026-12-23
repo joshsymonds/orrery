@@ -80,6 +80,9 @@ func deliveryOwnedCheck(ctx context.Context, host hostexec.Host, dir, start stri
 	}
 	slices.Sort(changed)
 	isOwned := ownedPaths(owned)
+	if slices.Contains(owned, ".") {
+		isOwned = func(string) bool { return true }
+	}
 	outside := slices.DeleteFunc(slices.Compact(changed), isOwned)
 	if len(outside) > 0 {
 		return stepCheck{Name: stepGitOwnedName, Detail: stepGitListPaths("changed paths outside owned: ", outside)}

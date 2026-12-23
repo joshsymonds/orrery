@@ -30,6 +30,7 @@ func deliveryRequired() map[protoreflect.Name][]string {
 		"Signal":         {"event"},
 		"Disposition":    {"finding", explanation},
 		"Fulfillment":    {explanation},
+		"Accounting":     {"subject", explanation},
 		"Assessment":     {"assignment", explanation},
 		"Correction":     {"change", "finding"},
 		"Capture":        {"argv"},
@@ -38,28 +39,12 @@ func deliveryRequired() map[protoreflect.Name][]string {
 
 // deliveryNotes returns the descriptions of the fields whose names do not say enough, by message and field.
 func deliveryNotes() map[protoreflect.FullName]string {
-	const act, inspect = "orrery.engine.v1.ActRequest.", "orrery.engine.v1.InspectRequest."
+	const act = "orrery.engine.v1.ActRequest."
 	return map[protoreflect.FullName]string{
-		act + "operation_id":      "New for each action. Repeat it only to repeat the identical call.",
-		act + "generation":        "Agreement generation this was decided under",
-		act + "commission":        "Commission a Change",
-		act + "delegate":          "Give an Implementer an Assignment",
-		act + "submit":            "Offer an assembled Candidate for Review",
-		act + "observe":           "Record an Observation",
-		act + "finding":           "Record a defect, conclusion or uncertainty",
-		act + "note":              "Leave context for a successor",
-		act + "wait":              "Name the event this work waits for",
-		act + "ask":               "Ask the responsible party for a decision",
-		act + "assess":            "Record the Engineer’s decision on returned work",
-		act + "resolve":           "Dispose of a Finding",
-		act + "fulfill":           "Record the Design as Delivered",
-		act + "correct":           "Return a Finding to a Change's Engineer",
-		act + "publish":           "Carry out an authorized publication",
-		act + "capture":           "Run a command and keep its result as an Observation",
-		act + "answer":            "Answer an ask",
-		act + "consult":           "Ask a specialist to investigate this Candidate for the Reviewer",
-		act + "acknowledge":       "Id of a notice you have read",
-		inspect + "after_version": "Wait for a later committed version before reading",
+		act + "operation_id": "Unique in Design. Reuse only for identical retries.",
+		act + "retain":       "Explain reuse of accepted Candidate after amendment",
+		act + "wait":         "Set change to await retained work",
+		act + "consult":      "Ask a specialist Reviewer",
 	}
 }
 

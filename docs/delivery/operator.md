@@ -127,3 +127,31 @@ Use `--holder-scope` with the absolute path to systemd-run where available. With
 scopes, the controller cannot reliably distinguish every orphan from an owner process.
 A detached terminal server started in the same control group after the controller can
 also be ambiguous. Use the original login shell or a separate login in that case.
+
+## Messages and amendments
+
+Send prose to the current Director, or start another Director turn on the active Design.
+Use a unique operation ID within the Design. Repeating the same request under that ID
+returns the original receipt. Read replies and requests for decisions through history
+and work. A message alone grants no authority and changes no agreement.
+
+```sh
+echo 'How will the empty case behave?' | orrery delivery tell list 2 clarify-empty
+echo '{"designId":"list","part":"history"}' | orrery delivery inspect
+```
+
+When several questions share an event, select the ask operation with `questionId`.
+An Engineer can set `change` on a wait for another Change's retained contribution.
+A Director can revise a commission by using its Change ID again. An explicit owned
+path of `.` covers the repository. A timeout-only adjustment applies to future checks
+without advancing the agreement generation.
+
+After an amendment the Director can use `retain` with a Candidate subject and explanation
+when its prior acceptance still applies. The original assessment stays historical. A new
+base, check list or artifact requires renewed assessment. Publication needs current authority.
+Use `accounted` on fulfillment to explain the treatment of omitted Changes and incomplete
+Releases. Each entry names a subject and gives an explanation.
+
+A failed capture start records an Observation with the failure in its limitations.
+Retrying that operation returns its original refusal. Inspect the provenance and
+limitations before relying on results, including workspace changes during an experiment.

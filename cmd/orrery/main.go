@@ -126,6 +126,7 @@ subcommands:
   tool NAME                                     run the tool NAME with its JSON arguments on stdin, and print its
                                                 result; tool --help lists the tools and their descriptions, and
                                                 tool NAME --help the tool's input schema
+  delivery tell DESIGN GENERATION OPERATION     read an owner message for the Director from stdin
   delivery agree|control|inspect                run one of the owner's delivery operations with its JSON request on stdin,
                                                 and print the JSON response; refused inside an orrery session
   roles [--file PATH]                           print each role of the role file, sorted by name, with its harness,

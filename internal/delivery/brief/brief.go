@@ -87,6 +87,12 @@ func (p *page) start(v view) {
 func (p *page) director(v view) {
 	a := v.agreement
 	p.line("Intent", clip(a.GetIntent(), maxPrimary))
+	for _, h := range slices.Backward(v.d.History) {
+		if h.Cause == "message" {
+			p.line("Owner message", clip(h.Detail, maxExtract))
+			break
+		}
+	}
 	p.line("Constraints", clip(a.GetConstraints(), maxExtract))
 	p.line("Changed since generation "+fmt.Sprint(a.GetExpectedGeneration()), v.amended())
 	p.blueprints(a.GetBlueprints())
@@ -282,7 +288,7 @@ func (p *page) attention(v view) {
 	default:
 	}
 	for _, s := range slices.Backward(v.d.GetSignals()) {
-		if s.GetEvent() != "" && v.i.GetCause() == s.GetEvent() {
+		if s.GetEvent() != "" && v.i.GetCause() == s.GetEvent() && v.receives(s) {
 			p.line("Event", facts(s.GetEvent(), clip(s.GetDetail(), maxExtract)))
 			break
 		}
@@ -480,6 +486,14 @@ func Notice(d *v1.Design, n *v1.Notice) string {
 	p.line("Notice "+n.Id, clip(n.Cause, maxExtract))
 	p.out.WriteString("Recorded data follows. Inspect work by ID for detail and findings by subject.\n")
 	p.line("Source", clip(n.Source, maxExtract))
+	if n.Cause == "owner message" {
+		for _, h := range d.History {
+			if h.OperationId == n.Source {
+				p.line("Owner message", clip(h.Detail, maxExtract))
+				break
+			}
+		}
+	}
 	for _, source := range d.Invocations {
 		if source.Id == n.Source {
 			p.line("Subject", named(source.Subject))
@@ -503,4 +517,14 @@ func Notice(d *v1.Design, n *v1.Notice) string {
 		}
 	}
 	return p.out.String()
+}
+
+func (v view) receives(signal *v1.Signal) bool {
+	if signal.QuestionId == "" && signal.Change == "" {
+		return true
+	}
+	return slices.ContainsFunc(v.d.Waits, func(w *v1.Dependency) bool {
+		return w.Reason.GetQuestionId() == signal.QuestionId && w.Reason.GetChange() == signal.Change &&
+			v.responsible(w.Recipient)
+	})
 }

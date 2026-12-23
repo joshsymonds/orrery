@@ -178,15 +178,17 @@ func (s *scope) read(d *v1.Design) *v1.Design {
 	})
 	out.History = keep(d.History, func(h *v1.HistoryEntry) bool { return s.sees(h.Subject) || executions[h.Actor] })
 	out.Notices = keep(d.Notices, func(n *v1.Notice) bool { return s.whole || executions[n.Recipient] })
-	events := make(map[string]bool)
+	type eventKey struct{ event, question, change string }
+	key := func(g *v1.Signal) eventKey { return eventKey{g.GetEvent(), g.GetQuestionId(), g.GetChange()} }
+	events := make(map[eventKey]bool)
 	out.Waits = keep(d.Waits, func(w *v1.Dependency) bool {
 		if !s.whole && !executions[w.Recipient] {
 			return false
 		}
-		events[w.Reason.GetEvent()] = true
+		events[key(w.Reason)] = true
 		return true
 	})
-	out.Signals = keep(d.Signals, func(g *v1.Signal) bool { return s.whole || events[g.Event] })
+	out.Signals = keep(d.Signals, func(g *v1.Signal) bool { return s.whole || events[key(g)] })
 	return out
 }
 

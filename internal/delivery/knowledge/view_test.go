@@ -381,3 +381,15 @@ func TestCommissionedIntegrationCanRetrieveTheOtherRevision(t *testing.T) {
 		t.Fatalf("unrelated change: %v", err)
 	}
 }
+
+func TestAnswersStayWithTheirQuestions(t *testing.T) {
+	d := example(t)
+	d.Signals = append(
+		d.Signals,
+		&v1.Signal{Event: "phone", QuestionId: "owner-only", Detail: "Separate owner decision"},
+	)
+	got := view(t, d, "e-render", "work", "phone")
+	if len(got.Signals) != 1 || got.Signals[0].QuestionId != "" {
+		t.Fatal(got.Signals)
+	}
+}

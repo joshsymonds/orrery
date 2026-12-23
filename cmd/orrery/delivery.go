@@ -6,6 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
+
+	"google.golang.org/protobuf/encoding/protojson"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 
 	"connectrpc.com/connect"
 
@@ -48,6 +53,8 @@ func runDelivery(
 		call = func(input []byte) (string, error) {
 			return stepmcp.CallDelivery(ctx, opts.clock, client.Agree, input, nil)
 		}
+	case "tell":
+		return tellDirector(ctx, args, stdin, stdout, client, opts)
 	case "control":
 		call = func(input []byte) (string, error) {
 			return stepmcp.CallDelivery(ctx, opts.clock, client.Control, input, nil)
@@ -78,6 +85,45 @@ func runDelivery(
 	}
 	if _, err = fmt.Fprintln(stdout, text); err != nil {
 		return fmt.Errorf("delivery %s: print result: %w", verb, err)
+	}
+	return nil
+}
+
+func tellDirector(
+	ctx context.Context,
+	args []string,
+	stdin io.Reader,
+	stdout io.Writer,
+	client enginev1connect.DeliveryClient,
+	opts globals,
+) error {
+	if len(args) != 4 {
+		return usagef("delivery tell DESIGN GENERATION OPERATION reads a message from stdin")
+	}
+	gen, err := strconv.ParseInt(args[2], 10, 64)
+	if err != nil {
+		return usagef("delivery tell requires an agreement generation")
+	}
+	message, err := io.ReadAll(stdin)
+	if err != nil {
+		return fmt.Errorf("read message: %w", err)
+	}
+	data, err := protojson.Marshal(
+		&v1.ControlRequest{
+			DesignId:    args[1],
+			Generation:  gen,
+			OperationId: args[3],
+			Action:      &v1.ControlRequest_Message{Message: string(message)},
+		},
+	)
+	if err != nil {
+		return fmt.Errorf("encode message: %w", err)
+	}
+	if _, err = stepmcp.CallDelivery(ctx, opts.clock, client.Control, data, nil); err != nil {
+		return fmt.Errorf("send message: %w", err)
+	}
+	if _, err = fmt.Fprintln(stdout, "Message recorded for the Director."); err != nil {
+		return fmt.Errorf("print confirmation: %w", err)
 	}
 	return nil
 }

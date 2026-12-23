@@ -102,13 +102,14 @@ func actions(role string, specialist bool) []string {
 	switch role {
 	case Director:
 		return []string{
-			`{"commission":{"id":"new-id","objective":"outcome","blueprints":["id"],"owned":["path"]}} starts a ` +
+			`{"commission":{"id":"new-id","objective":"outcome","blueprints":["id"],"owned":["path"]}} starts or revises a ` +
 				`Change. Add "revision" for existing work or "integrates" for other Change IDs to assemble. Set "target":"Accepted" to stop at acceptance, even under a publication grant.`,
 			`{"capture":{"release":"id","destination":"authorized destination","argv":["authorized destination","arg"],"blueprints":["id"]}} ` +
 				`exercises what was published, records the result and returns its id.`,
 			correct,
+			`{"retain":{"subject":{"kind":"SUBJECT_KIND_CANDIDATE","id":"id"},"explanation":"why unaffected"}} reuses accepted work after amendment.`,
 			`{"fulfill":{"releases":["id"],"observations":["id"],"explanation":"why","limitations":"known gaps"}} ` +
-				`records Delivered and ends all work on the Design.`,
+				`records Delivered. Use accounted for an omitted Change or partial Release (subject, explanation).`,
 			`{"answer":{"event":"question-id","detail":"decision"}} answers a question.`,
 			observe,
 			finding,
