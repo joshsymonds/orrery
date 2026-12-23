@@ -93,7 +93,7 @@ func newHostKeeperOn(
 // reports of the hosts in st, and its Work to the same keeper, which runs the hosts' pane work. A hosts file that does
 // not load is an error, and then no Keeper is set, so the Fleet service refuses its RPCs as unavailable.
 func attachHostKeeper(
-	ctx context.Context, opts options, st *store.Store, hub *relay, logger *slog.Logger, getenv func(string) string,
+	ctx context.Context, opts *options, st *store.Store, hub *relay, logger *slog.Logger, getenv func(string) string,
 ) error {
 	// The Keeper's offline deadlines are timers on the clock orreryd reads its intervals from, which is the wall clock unless
 	// ORRERY_CLOCK names a driven clock (see opts.intervals).
@@ -107,12 +107,16 @@ func attachHostKeeper(
 	}
 	opts.fleet.Keeper = keeper
 	opts.fleet.Work = keeper
+	if opts.sessions {
+		// attachStore can start a remote judge immediately, before startSessions.
+		opts.execHosts, opts.remotes = routedHosts(ctx, *opts, hub.orrery, getenv, logger)
+		hub.hostFiles.set(opts.execHosts)
+	}
 	return nil
 }
 
 // remoteFiles resolves each host's name to the hostexec.Host that orreryd's routing gives it, so a remote pane's transcript
-// and context stamp are read through that host's file ops. startSessions sets it to the routing before the session socket
-// serves, and until then no host resolves.
+// and context stamp are read through that host's file ops. The Keeper installs these routes before notice restoration.
 type remoteFiles struct {
 	mu    sync.Mutex
 	hosts hostexec.Hosts
@@ -222,9 +226,8 @@ func remoteHosts(
 
 // routedHosts returns the hostexec.Map that startSessions resolves each step's host through, and the fleethost.Host of
 // each host by its name (see remoteHosts). The controller's own host is under hostName, the same as each hosts.toml
-// host, so no work runs on this machine but through its node: each host's Exec is under its host's name. The map is also
-// set on opts.hostFiles, so the relay reads a pane's files through the same routing. Without a keeper there is no host,
-// and the map is empty.
+// host, so no work runs on this machine but through its node: each host's Exec is under its host's name. Without a
+// keeper there is no host, and the map is empty.
 func routedHosts(
 	ctx context.Context, opts options, hostName string, getenv func(string) string, logger *slog.Logger,
 ) (hostexec.Map, map[string]*fleethost.Host) {
@@ -238,9 +241,6 @@ func routedHosts(
 	routed := make(hostexec.Map, len(remotes))
 	for name, host := range remotes {
 		routed[name] = host.Exec()
-	}
-	if opts.hostFiles != nil {
-		opts.hostFiles.set(routed)
 	}
 	return routed, remotes
 }

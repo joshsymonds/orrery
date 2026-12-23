@@ -495,24 +495,42 @@ func countedControllerStore(t *testing.T, option store.Option) *store.Store {
 	return st
 }
 
+// A restored notice can ask for its files as soon as the store attaches, before startSessions runs.
+func TestRemoteFilesReadyBeforeNoticeRestore(t *testing.T) {
+	f := newSpawnFixture(t, spawnSeedDone)
+	hub := &relay{orrery: spawnController}
+	opts := options{sessions: true, fleet: &enginehost.Fleet{}}
+	if err := attachHostKeeper(t.Context(), &opts, f.store, hub, slog.New(slog.DiscardHandler), f.getenv); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := hub.hostFiles.host(spawnRemote); err != nil {
+		t.Fatalf("remote judge cannot resolve its host at restore: %v", err)
+	}
+}
+
 // TestControllerRunsNodeNoLocalRouting checks that the controller's routing and the session manager's hosts hold no local host:
 // the controller's name routes to its fleet host's Exec, and the manager runs its sessions on its fleet host, as every host does.
 func TestControllerRunsNodeNoLocalRouting(t *testing.T) {
 	t.Parallel()
 	getenv, root := hostMigrationEnv(t, "")
-	keeper := newTestKeeper(openTempStore(t), []string{controllerNodeName}, routingNow, idleClock{}.After)
+	hub := &relay{orrery: controllerNodeName}
 	opts, err := parseFlags(
-		[]string{"--host", controllerNodeName, "--socket", filepath.Join(root, "orreryd.sock")},
+		[]string{
+			"--sessions", "--session-shell", testShell(t), "--host", controllerNodeName,
+			"--socket", filepath.Join(root, "orreryd.sock"),
+		},
 		getenv,
 	)
 	if err != nil {
 		t.Fatalf("parseFlags: %v", err)
 	}
-	opts.fleet = &enginehost.Fleet{Keeper: keeper, Work: keeper}
-	var files remoteFiles
-	opts.hostFiles = &files
-	_, remotes := routedHosts(t.Context(), opts, controllerNodeName, getenv, slog.New(slog.DiscardHandler))
-	routed, err := files.host(controllerNodeName)
+	opts.fleet = &enginehost.Fleet{}
+	logger := slog.New(slog.DiscardHandler)
+	if err = attachHostKeeper(t.Context(), &opts, openTempStore(t), hub, logger, getenv); err != nil {
+		t.Fatal(err)
+	}
+	remotes := opts.remotes
+	routed, err := hub.hostFiles.host(controllerNodeName)
 	if err != nil {
 		t.Fatalf("file routing of %s: %v", controllerNodeName, err)
 	}

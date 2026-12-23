@@ -192,9 +192,9 @@ type options struct {
 	// clientParts is the client inbox serve builds over the store, which startSessions gives the host. It is the zero
 	// clientInbox without a store, and in a start that does not come through serve.
 	clientParts clientInbox
-	// hostFiles is the relay's routed hosts, which startSessions sets to the Hosts it routes file reads through. serve sets it
-	// to the relay's own (see remoteFiles).
-	hostFiles *remoteFiles
+	// The relay and sessions share the routes built before the router restores notices.
+	execHosts hostexec.Map
+	remotes   map[string]*fleethost.Host
 	// storeRetryAfter is a test seam: openStore waits on the channel it returns for a busy store open to be tried again,
 	// in place of time.After. Production leaves it nil.
 	storeRetryAfter func(time.Duration) <-chan time.Time
@@ -820,7 +820,7 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 		Desk:   desk,
 		Logger: logger,
 	}
-	opts.hostFiles, opts.clientSettled, opts.clientParts = &hub.hostFiles, &hub.clientSettled, clients
+	opts.clientSettled, opts.clientParts = &hub.clientSettled, clients
 	// A row stored under the machine's host name reads the controller's one name, and a row from before the host column
 	// has no host until this names it, so every row reads the host it runs on before the manager reconciles it.
 	startErr := errors.Join(nameControllerRows(ctx, st, opts.host, host), nameUnhosted(ctx, st, host))
@@ -832,7 +832,7 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	// sessions start, below, so the Keeper set here is in place before any report reads it. Without a store there is no
 	// Keeper, and reports are refused as unavailable.
 	if st != nil {
-		startErr = errors.Join(startErr, attachHostKeeper(ctx, opts, st, hub, logger, getenv))
+		startErr = errors.Join(startErr, attachHostKeeper(ctx, &opts, st, hub, logger, getenv))
 	}
 	attachStore(ctx, st, router)
 	hub.attachVerdicts(st)
@@ -1230,7 +1230,10 @@ func startSessions(
 	// The controller's host is the one this machine runs as hostName. The manager starts each session on the remote host of
 	// its host's name, the controller's own included. Each step's git and worktree run on the Exec that hosts gives the
 	// same name.
-	hosts, remotes := routedHosts(ctx, opts, hostName, getenv, logger)
+	hosts, remotes := opts.execHosts, opts.remotes
+	if hosts == nil {
+		hosts, remotes = routedHosts(ctx, opts, hostName, getenv, logger)
+	}
 	placement, err := hostPlacement(hostName, getenv, remotes)
 	if err != nil {
 		return nil, err
