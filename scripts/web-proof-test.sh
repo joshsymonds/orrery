@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Run from a reviewed devenv shell, with the check scripts in an unlinked candidate root.
+# Tests scripts/ensure-web-modules.sh and the page build. Run it from the devenv shell: it copies the build scripts into
+# a checkout with no web/node_modules.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 scratch=$(mktemp -d)
@@ -25,7 +26,7 @@ esbuild web/probe.js --bundle --platform=node --outfile=probe.cjs --log-level=wa
 [[ $(node probe.cjs) == function ]]
 echo 'isolated dependency bundle passed'
 [[ -L web/node_modules && $(readlink web/node_modules) == /nix/store/*/node_modules ]]
-echo 'reviewed shell without candidate export passed'
+echo 'linked modules from the shell'
 
 unlink web/node_modules
 scripts/build-web.sh page

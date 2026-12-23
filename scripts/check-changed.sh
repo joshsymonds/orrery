@@ -1,43 +1,30 @@
 #!/usr/bin/env bash
-# Run only the checks that the changes since BASE can affect. This is the fast gate for a task in progress. Integration
-# and release run the Done gates a verification choice picks for each candidate, every Done gate when the choice falls
-# back, and a gate declared always on every run (see Batch integration in docs/contract.md); an epic whose Done gates
-# are the full `just check` and `just android-test` runs them when its choice says so.
+# Run only the checks that the changes since BASE can affect. This is the fast check for work in progress.
 #
 #   scripts/check-changed.sh [--preflight] [BASE]
 #
-# check-changed diffs from its argument, else ORRERY_GATE_BASE (which orreryd sets to a step's start commit for a step's
-# gate), else the merge base with origin/main. An empty argument counts as none. An ORRERY_GATE_BASE that is not an
-# ancestor of HEAD fails the run before anything is selected. Changes are the files that differ between that base and
-# the working tree (committed and uncommitted, tracked and untracked).
+# check-changed diffs from its argument, else the merge base with origin/main. An empty argument counts as none. Changes
+# are the files that differ between that base and the working tree (committed and uncommitted, tracked and untracked).
 #
-# The run has no wall-clock budget of its own: each check runs to its end, and the gate that runs this script is what
-# ends a hang. The run's elapsed seconds are on its OK line.
-#
-# With ORRERY_GATE_REPORT set, its Go test runs also write their go test -json streams to that report, as CONTRIBUTING.md
-# describes.
+# The run has no wall-clock budget of its own: each check runs to its end. Its elapsed seconds are on its OK line.
 #
 # Selection:
 #   - Go: the package of each changed file, plus every package that imports one of them, directly or not, through its
 #     own code or its tests'. A changed file's package is the nearest directory, its own or one above it, that holds a
-#     .go file, so a file a package embeds or its tests read, such as a role text or a testdata fixture, selects the
+#     .go file, so a file a package embeds or its tests read, such as a testdata fixture, selects the
 #     package it sits under. go ignores testdata, so a .go file under one selects the package above the testdata, which
-#     is also the package --preflight lints for it. A selected cmd/orrery or cmd/orreryd also selects the tests that build and run those
-#     binaries, internal/integration, internal/journeys/suite and, for cmd/orrery, internal/tmuxconf. A selected
+#     is also the package --preflight lints for it. A selected cmd/orrery or cmd/orreryd also selects the tests that
+#     build and run those binaries, internal/integration and, for cmd/orrery, internal/tmuxconf. A selected
 #     cmd/orrery also selects every package whose test variant depends on internal/holdertest, since holdertest.Main
 #     builds cmd/orrery for its tests; that dependency is read from the same go list output, so a new test that uses
 #     holdertest is picked up without an edit. Lint and `go test -race` run on those. A change to go.mod, go.sum,
 #     internal/store SQL, sqlc.yaml or proto/, or to the toolchain (flake.nix, flake.lock, devenv.nix, devenv-base.nix,
-#     devenv.yaml, devenv.lock, .golangci.yml, justfile or scripts/in-devenv), selects every package; that includes the
-#     journeys' tools and store closure, which devenv-base.nix gives the suite. The gate's go test never sees a caller's
-#     ORRERY_JOURNEY_PROOF, so a selected internal/journeys/suite runs its registered smoke cases, as just check does.
+#     devenv.yaml, devenv.lock, .golangci.yml, justfile or scripts/in-devenv), selects every package.
 #     Each tested package's CPU seconds are checked against its baseline (scripts/test-budget.sh), advisorily, and those
-#     budget lines are printed again, before the OK line, as the run's last output: a gate keeps only the tail of its
-#     output, and the checks after the Go tests can print more than it keeps.
+#     budget lines are printed again, before the OK line, as the run's last output.
 #   - The repo-wide scans, when what they read changed and their package is not selected: the Go tests that read the
-#     sources of other packages, such as the host seam's scan, or the web and Android trees, the docs, the README, the
-#     project file or another package's fixtures, which the import graph does not lead to, and the journeys suite when
-#     its entry point, scripts/test-journeys, changed. The scans table below lists each with the changed paths that run
+#     sources of other packages, such as the host seam's scan, or the docs, the README or another package's fixtures,
+#     which the import graph does not lead to. The scans table below lists each with the changed paths that run
 #     it. Only the scan's own tests run, with -race.
 #   - doc-cites when docs/ changed, or when a Go file did, since a rename can leave a doc's cite behind.
 #   - sqlc-diff when internal/store SQL or sqlc.yaml changed.
@@ -46,20 +33,12 @@
 #   - alert-check when observability/ changed.
 #   - android-test when android/ changed. A proto/ change that reaches the Android client regenerates its code under
 #     android/ (gen-diff keeps it committed), so it selects android-test too; one that does not reach it selects nothing.
-#   - gate-remote-test when scripts/gate-remote.sh or its test changed.
 #   - lint-test when scripts/lint.sh or its test changed.
-#   - role-parity-test when the parity script, its test or the fixture schema changed.
-#   - box-cache-test when scripts/box-cache.sh or its test changed.
-#   - lint-cache-test when scripts/lint-cache-test.sh, devenv-base.nix, scripts/box-cache.sh or internal/store/sqlitestats.go
-#     changed.
+#   - lint-cache-test when scripts/lint-cache-test.sh, devenv-base.nix or internal/store/sqlitestats.go changed.
 #   - test-deadline-test when scripts/test-deadline.sh or its test changed.
 #   - test-budget-test when scripts/test-budget.sh or its test changed.
-#   - scripts/test-journeys prove private-delivery-units, focused delivery tests,
-#     when its files changed (its store, planner and enginehost files, and cmd/orreryd's fulfillment
-#     and proofrelease files). The explicit private-delivery pack adds isolated Journeys, which this gate leaves out.
-#   - check-changed-test when scripts/check-changed.sh, its test, go-test-report.sh, test-deadline.sh, justfile or
-#     .github/workflows/ci.yml changed: it also covers the journeys recipes and the CI journeys step.
-#   - gate-tail-test when scripts/verify/gate-tail.sh or its test changed.
+#   - web-proof-test when a script that builds the web page or its stories changed.
+#   - check-changed-test when scripts/check-changed.sh, its test or scripts/test-deadline.sh changed.
 #   - lint-moved-checkout-test when scripts/lint.sh or its test changed.
 #   - pin-check always (it is fast).
 set -euo pipefail
@@ -73,13 +52,6 @@ fi
 if [ -n "${1:-}" ]; then
     base=$1
     base_from=argument
-elif [ -n "${ORRERY_GATE_BASE:-}" ]; then
-    base=$ORRERY_GATE_BASE
-    base_from=ORRERY_GATE_BASE
-    if ! git merge-base --is-ancestor "$base" HEAD 2>/dev/null; then
-        echo "check-changed: ORRERY_GATE_BASE $base is not an ancestor of HEAD" >&2
-        exit 1
-    fi
 else
     base=$(git merge-base HEAD origin/main)
     base_from="merge base"
@@ -115,29 +87,19 @@ pkg_dir() {
 # The repo-wide scans: Go tests that read files the import graph does not lead them to, so the selection above does not
 # pick them for a change to what they read. Each line is a package, the -run pattern of its tests that read those
 # files, and an extended regex of the changed paths that run them. A scan runs when such a path changed and its package
-# is not selected, since a selected package runs every test it has. scripts/test-journeys is the journeys suite's entry
-# point, which no import or package directory leads to, so a change to it runs the suite's default selection, its smoke
-# cases.
+# is not selected, since a selected package runs every test it has.
 scans='
-./internal/integration ^TestProofTraceGuide$ ^CONTRIBUTING\.md$
 ./internal/hostexec ^TestHostSeam$ \.go$
 ./internal/engine ^TestEngineHoldsNoPrivateDetail$ ^internal/engine/
-./internal/guard ^TestKotlinTestsReadAndroidSuite$ ^android/app/src/test/
-./internal/guard ^TestNodeTestsReadWebSuite$ ^web/src/
-./internal/server ^TestRetireNoGambitRecordsClientsCarryNoRecordFields$ ^(web/src/|android/app/src/(main|test)/kotlin/)
 ./internal/help ^TestReadmeDailyUseMatchesCard$ ^README\.md$
 ./internal/store ^TestReaderPoolRestoreOrderIsStated$ ^docs/architecture\.md$
-./internal/enginehost ^(TestOrreryReleaseStepsProjectFileAccepted|TestProjectMigrations_RepoDeclaresTheStoreMigrations|TestProjectRunner_RepoProjectFileParses|TestProjectReport_RepoDeclaresBothGates)$ ^\.orrery/project\.toml$
-./cmd/orreryd ^TestIntegratedReviewKeepsOrreryTestParsimony$ ^\.orrery/(project\.toml|reviewers/test_parsimony\.md)$
-./internal/journeys/suite ^TestParsimonyProjectInputs$ ^\.orrery/(project\.toml|reviewers/test_parsimony\.md)$
 ./cmd/orreryd ^TestMetrics ^observability/
 ./internal/holder . ^internal/enginehost/testdata/
 ./internal/engine/session . ^internal/engine/capture/testdata/
-./internal/journeys/suite . ^scripts/test-journeys$
 '
 
-# Writer diagnostics only. Check directly edited Go packages without expanding to their importers.
-# Run each independent check even after a failure. Never touch the gate's artifacts or report.
+# Fast feedback only. Check directly edited Go packages without expanding to their importers.
+# Run each independent check even after a failure. Never touch the full run's artifacts.
 if [[ $preflight == yes ]]; then
     failed=0
     just pin-check || failed=1
@@ -154,7 +116,7 @@ if [[ $preflight == yes ]]; then
     fi
     while read -r pkg pattern paths; do
         if [[ -n $pkg ]] && has "$paths"; then
-            env -u ORRERY_JOURNEY_PROOF go test -count=1 -run "$pattern" "$pkg" || failed=1
+            go test -count=1 -run "$pattern" "$pkg" || failed=1
         fi
     done <<< "$scans"
     if has '^docs/' || has '\.go$'; then just doc-cites || failed=1; fi
@@ -229,10 +191,9 @@ else
         ;;
     esac
     # The tests that build cmd/orrery and cmd/orreryd and run them read every package the binaries are built from, which
-    # no import names, so a selected binary selects them. The journeys suite builds both binaries side by side and runs
-    # its smoke cases through them, so either one selects it; the suite's own packages and fixtures reach it by import.
+    # no import names, so a selected binary selects them.
     case " $pkgs " in
-        *" ./cmd/orrery "* | *" ./cmd/orreryd "*) pkgs="$pkgs ./internal/integration ./internal/journeys/suite " ;;
+        *" ./cmd/orrery "* | *" ./cmd/orreryd "*) pkgs="$pkgs ./internal/integration " ;;
     esac
     case " $pkgs " in *" ./cmd/orrery "*) pkgs="$pkgs ./internal/tmuxconf " ;; esac
     # shellcheck disable=SC2086 # word splitting is the package list
@@ -271,26 +232,10 @@ if [ -n "$pkgs" ] || [ -n "$scan_runs" ]; then
     # still has room for lint, build and the other checks.
     record="$artifacts/test-budget.record"
     : >"$record"
-    # With ORRERY_GATE_REPORT set, the report is created and emptied here, after the reset, and every go test run
-    # appends its -json stream to it. The console then prints the text that stream gives (scripts/go-test-report.sh),
-    # which is the text go test prints without -json. Without it, each run is go test's own.
-    if [ -n "${ORRERY_GATE_REPORT:-}" ]; then
-        mkdir -p -- "$(dirname -- "$ORRERY_GATE_REPORT")"
-        : >"$ORRERY_GATE_REPORT"
-    fi
-    # A caller's ORRERY_JOURNEY_PROOF would widen the journeys suite past its smoke cases, so go test never sees it.
     go_test() {
-        if [ -n "${ORRERY_GATE_REPORT:-}" ]; then
-            env -u TMUX -u TMUX_PANE -u ORRERY_JOURNEY_PROOF TMPDIR=/var/tmp TMUX_TMPDIR="$dir" \
-                ORRERY_TEST_CPU_FILE="$record" \
-                scripts/test-deadline.sh go test -json -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -artifacts \
-                -outputdir "$artifacts" "$@" | scripts/go-test-report.sh "$ORRERY_GATE_REPORT"
-        else
-            env -u TMUX -u TMUX_PANE -u ORRERY_JOURNEY_PROOF TMPDIR=/var/tmp TMUX_TMPDIR="$dir" \
-                ORRERY_TEST_CPU_FILE="$record" \
-                scripts/test-deadline.sh go test -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -artifacts \
-                -outputdir "$artifacts" "$@"
-        fi
+        env -u TMUX -u TMUX_PANE TMPDIR=/var/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" \
+            scripts/test-deadline.sh go test -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -artifacts \
+            -outputdir "$artifacts" "$@"
     }
     # Fail on independent architecture scans before spending time on the importer suite.
     for scan in $scan_runs; do
@@ -323,22 +268,14 @@ if has '^(internal/store/|devenv-base\.nix$|flake\.nix$|sqlc\.yaml$)'; then just
 if has '^proto/'; then just proto-lint proto-breaking gen-diff; fi
 if printf '%s\n' "$changed" | grep -E '^(scripts/(build-web|ensure-web-modules|gen-stories)\.sh$|web/|android/app/src/main/kotlin/io/github/joshsymonds/orrery/ui/)' | grep -vqE '^web/build/'; then just web-check web-page; fi
 if has '^observability/'; then just alert-check; fi
-if has '^scripts/gate-remote(-test)?\.sh$'; then just gate-remote-test; fi
 if has '^scripts/lint(-test)?\.sh$'; then just lint-test; fi
-if has '^(scripts/role-parity(-test)?\.sh|internal/store/schema\.sql)$'; then just role-parity-test; fi
-if has '^scripts/box-cache(-test)?\.sh$'; then just box-cache-test; fi
-if has '^(scripts/lint-cache-test\.sh|devenv-base\.nix|scripts/box-cache\.sh|internal/store/sqlitestats\.go)$'; then just lint-cache-test; fi
+if has '^(scripts/lint-cache-test\.sh|devenv-base\.nix|internal/store/sqlitestats\.go)$'; then just lint-cache-test; fi
 if has '^scripts/(build-web|ensure-web-modules|gen-stories|web-proof-test)\.sh$'; then scripts/web-proof-test.sh; fi
 if has '^(scripts/test-deadline(-test)?|internal/store/pgtest/scratch)\.sh$'; then just test-deadline-test; fi
 if has '^scripts/test-budget(-test)?\.sh$'; then just test-budget-test; fi
-if has '^(internal/(build/|store/(ordinary|deliveryordinary|deliverywake|queries/delivery_attention\.sql$|queries\.sql$)|kinds/|interpret/(decide|release|proofrelease|reviewers|reviewwork|runner|verify)|planner/(ordinary|deliveryevents|prompt|role\.md|runner|readopt)|enginehost/(ordinary|deliveryservice|epicservice|proofstage|proofmodel|proofrelease|proofrecipe|proofrun|deliveryassess|releasesteps|gate|nodecheck))|cmd/(journey-eval/|orreryd/(main|deliverypolicy|prooffulfillment|fulfillmentdesk|proofrelease|proofstages)))'; then
-    scripts/test-journeys prove private-delivery-units
-fi
-if has '^scripts/test-journeys(-test\.sh)?$'; then bash scripts/test-journeys-test.sh; fi
-if has '^(scripts/(check-changed(-test)?|go-test-report|test-deadline)\.sh|internal/store/pgtest/scratch\.sh|justfile|\.github/workflows/ci\.yml)$'; then
+if has '^(scripts/(check-changed(-test)?|test-deadline)\.sh|internal/store/pgtest/scratch\.sh)$'; then
     bash scripts/check-changed-test.sh
 fi
-if has '^scripts/verify/gate-tail(-test)?\.sh$'; then just gate-tail-test; fi
 if has '^scripts/lint(-moved-checkout-test)?\.sh$'; then just lint-moved-checkout-test; fi
 if has '^android/'; then
     just android-test

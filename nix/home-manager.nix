@@ -25,7 +25,7 @@ let
     in
     lib.filterAttrs (_: value: value != null) (
       {
-        inherit (role) harness model effort prompt writer_guide;
+        inherit (role) harness model effort prompt;
       }
       // lib.optionalAttrs (tools != { }) { inherit tools; }
     );
@@ -350,19 +350,10 @@ in
             prompt = lib.mkOption {
               type = lib.types.nullOr lib.types.str;
               default = null;
-              example = "Plan the change and name each step.";
+              example = "Review the change and cite files and lines.";
               description = ''
                 Prompt the role's sessions start with. Unset, the role's default prompt, and the key is left out of the
                 role file.
-              '';
-            };
-
-            writer_guide = lib.mkOption {
-              type = lib.types.nullOr lib.types.nonEmptyStr;
-              default = null;
-              example = "Prefer for substantial changes.";
-              description = ''
-                Offer this profile as a writer with this selection guidance. Unset leaves it out of the writer choices.
               '';
             };
 
@@ -403,7 +394,7 @@ in
       );
       default = { };
       example = {
-        planner = {
+        reviewer = {
           harness = "claude";
           model = "opus";
           effort = "high";
@@ -411,8 +402,8 @@ in
         };
       };
       description = ''
-        Roles the orrery engine runs, keyed by role name. Each role names its harness, and may name its model, effort,
-        prompt, tools and writer guidance. Written to `$XDG_CONFIG_HOME/orrery/role-definitions.toml` (or
+        Roles a step can run under, keyed by role name. Each role names its harness, and may name its model, effort,
+        prompt and tools. Written to `$XDG_CONFIG_HOME/orrery/role-definitions.toml` (or
         `~/.config/orrery/role-definitions.toml`), which `orrery roles` and orreryd read. Unset fields are left out of
         the file. Empty writes no role file.
       '';

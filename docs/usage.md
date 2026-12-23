@@ -2,7 +2,7 @@
 
 This document specifies orrery's LLM ledger: the record of each LLM request that orrery carries, with the directory and account it ran under, the usage limit claims each answer reported, and the keys' fingerprints. It also says how the reads that answer usage come from it. The gateway writes its requests. For native Codex sessions, `orreryd` writes provider usage and subscription windows directly, even with no gateway running. The limits probes write limit readings through the gateway. The accounts-pins resolver reads readings to judge headroom, and the inbox band reads them too. The session views and the Usage API read totals. The round 9 web and Android clients consume the account and directory reads of section 6.
 
-The schema is the embedded migrations [`00001_ledger.sql`](../internal/ledger/migrations/00001_ledger.sql), [`00002_kind_costs.sql`](../internal/ledger/migrations/00002_kind_costs.sql), [`00003_accounts_pins.sql`](../internal/ledger/migrations/00003_accounts_pins.sql), [`00004_reasoning_effort.sql`](../internal/ledger/migrations/00004_reasoning_effort.sql), [`00005_codex_usage.sql`](../internal/ledger/migrations/00005_codex_usage.sql), [`00006_reading_order.sql`](../internal/ledger/migrations/00006_reading_order.sql) and the independent observation storage described in §1.1. The Go types are in [`internal/ledger`](../internal/ledger/ledger.go): the writer's `Start` and `Finish` in [`write.go`](../internal/ledger/write.go), and the reader's `Readings`, `SessionTotals`, `EpicTotals`, `Spend`, `AccountSpend`, `AccountUse`, `DirectoryTotals` and `ModelSessionTotals` in [`reader.go`](../internal/ledger/reader.go) and the files beside it.
+The schema is the embedded migrations [`00001_ledger.sql`](../internal/ledger/migrations/00001_ledger.sql), [`00002_kind_costs.sql`](../internal/ledger/migrations/00002_kind_costs.sql), [`00003_accounts_pins.sql`](../internal/ledger/migrations/00003_accounts_pins.sql), [`00004_reasoning_effort.sql`](../internal/ledger/migrations/00004_reasoning_effort.sql), [`00005_codex_usage.sql`](../internal/ledger/migrations/00005_codex_usage.sql), [`00006_reading_order.sql`](../internal/ledger/migrations/00006_reading_order.sql) and the independent observation storage described in §1.1. The Go types are in [`internal/ledger`](../internal/ledger/ledger.go): the writer's `Start` and `Finish` in [`write.go`](../internal/ledger/write.go), and the reader's `Readings`, `SessionTotals`, `Spend`, `AccountSpend`, `AccountUse`, `DirectoryTotals` and `ModelSessionTotals` in [`reader.go`](../internal/ledger/reader.go) and the files beside it.
 
 Conventions used throughout:
 
@@ -104,7 +104,7 @@ Migration [`00002_kind_costs.sql`](../internal/ledger/migrations/00002_kind_cost
 
 The migration specifies that the four sum to `list_cost_nano_usd`, and that each is NULL where the request has no list cost. `Finish` stores the four as it is given them (section 2). A NULL kind is a cost the ledger does not know.
 
-**The unknown rule for totals.** A session total (section 5) and a change total each carry the four kinds. For each kind, the total's value is the sum of that kind's column over the total's finalized requests, when every one of them has a non-NULL value for the kind. When any finalized request of the total is NULL for the kind, the total's value for that kind is NULL: the total is unknown for that kind, and no partial sum is given. An in-flight request is not counted, so it does not make its total unknown.
+**The unknown rule for totals.** A session total (section 5) carries the four kinds. For each kind, the total's value is the sum of that kind's column over the total's finalized requests, when every one of them has a non-NULL value for the kind. When any finalized request of the total is NULL for the kind, the total's value for that kind is NULL: the total is unknown for that kind, and no partial sum is given. An in-flight request is not counted, so it does not make its total unknown.
 
 This rule differs from the billed and list cost sums, which skip NULL rows and read 0 when no cost is known. A per-kind sum never skips a row.
 
@@ -277,10 +277,6 @@ A ledger request joins to an Orrery session by the provider's id. The store's `u
 
 `SessionTotals` returns one [`SessionTotal`](../internal/ledger/read_session.go) for each `(account, resolved_model, agent_type)` of the session's finalized requests. A total holds the number of requests, the four token sums, and the billed and list cost sums. The cost sums skip rows whose cost is NULL. It also holds the four per-kind list costs of section 2.1, each NULL when the total is unknown for that kind. An in-flight request is not counted, as section 6.4 states for every read here.
 
-**Change totals.** `EpicTotals` answers the same totals for many sessions in one read. Its input is a list of session keys, and its result is a map keyed by session key, holding for each one the totals `SessionTotals` gives. A session key with no finalized request has no entry. Empty ids are skipped and a duplicate id is read once. An empty list, or an absent ledger, reads nothing and returns nil. The read is one query, [`EpicTotalsQuery`](../internal/ledger/read_epic.go), with one `?` for each id in its `IN` list. It finds the rows through the same `requests_claude_session` index as `SessionTotals`. Its rows are grouped by session key, account, resolved model and agent type. Each total carries the per-kind list costs of section 2.1, under the same unknown rule.
-
-The Usage API's `EpicTotals` answers a change's sessions with it. [`EpicUsageSessions`](../internal/store/epicusage.go) in `orrery.db` lists the change's sessions: its step sessions, and its steerer marked shared. A record change has no steerer row, so its shared sessions are the distinct callers of its steps. The listed session keys go into one `EpicTotals` read. Each session with at least one total is answered once, ordered by session id, with its `Shared` flag. A session with no provider key, and a session no request names, is left out. The listing never reads `epic_sessions`, so a session linked to the change only by an `epic_sessions` row, such as one whose only link is a `change_get` read, is left out too.
-
 The Usage API's `SessionTotals` resolves its session with `SessionClaude`, which reads any kind of session. The kinds are pane, headless and step sessions, so a step session has its totals by id, the same as the others.
 
 ## 6. Spend and use
@@ -323,7 +319,7 @@ Both reads take the window as `Spend` does. The reader groups the rows by `seat`
 
 Unlike the per-kind totals of section 2.1, these sums skip NULL rather than going unknown, and the two counts say how many rows they skipped. A span over many sessions is a sum over many models' requests, and one unpriced model would otherwise leave the whole total unknown.
 
-The Usage API's `ModelTotals(from, to)` groups these totals by use. For each provider key it reads from `orrery.db` the orrery session that carries it, through [`store.Reader.SessionUses`](../internal/store/epicusage.go): the session's kind and, for a step session, the agent the step ran as. When several sessions carry one provider key, the one with the least id answers. The read binds at most 500 session keys in one `IN` list and runs as many queries as it needs in one read transaction. `store.Reader.StepEpics` reads the same way. It then sums the totals by model, session kind and role (`server.mergeModelTotals`):
+The Usage API's `ModelTotals(from, to)` groups these totals by use. For each provider key it reads from `orrery.db` the orrery session that carries it, through [`store.Reader.SessionUses`](../internal/store/epicusage.go): the session's kind and, for a step session, the agent the step ran as. When several sessions carry one provider key, the one with the least id answers. The read binds at most 500 session keys in one `IN` list and runs as many queries as it needs in one read transaction. It then sums the totals by model, session kind and role (`server.mergeModelTotals`):
 
 - **Session kind** is `step`, `engine` or `pane`, the last for a session whose `sessions.kind` is `''`. It is `''` when no orrery session carries the provider key, or when the requests carry none.
 - **Role** is the step's agent for a step session, and `''` for every other kind.
@@ -332,7 +328,7 @@ Each answer is one `UsageModelTotal`, in model, session kind then role order. A 
 
 ### 6.4 In-flight requests
 
-Every read in this document counts a request only when it is finalized, that is, when its `completed_at` is set, and it counts the request in the window its `started_at` falls in. `Spend` does so by its `completed_at IS NOT NULL` filter ([`SpendQuery`](../internal/ledger/read_spend.go)), and `AccountSpend`, `AccountUse`, `DirectoryTotals` and `ModelSessionTotals` use the same filter. `SessionTotals` and `EpicTotals` filter the same way.
+Every read in this document counts a request only when it is finalized, that is, when its `completed_at` is set, and it counts the request in the window its `started_at` falls in. `Spend` does so by its `completed_at IS NOT NULL` filter ([`SpendQuery`](../internal/ledger/read_spend.go)), and `AccountSpend`, `AccountUse`, `DirectoryTotals` and `ModelSessionTotals` use the same filter. `SessionTotals` filters the same way.
 
 So an in-flight request is in no sum and is not an unknown-cost request either: it is simply not yet counted. A read taken while requests are in flight is short by them. Once `Finish` completes a request, the next read counts it in the window its `started_at` names.
 
@@ -340,7 +336,7 @@ So an in-flight request is in no sum and is not an unknown-cost request either: 
 
 | Part | Written by | Read by |
 |---|---|---|
-| The request row (section 2) | gateway through `Start` and `Finish`; `orreryd` through `RecordCodex` | session views, through `SessionTotals` and `EpicTotals`; the Usage API, through `Spend`, `AccountSpend`, `AccountUse`, `DirectoryTotals` and `ModelSessionTotals`; the round 9 web and Android clients, through those reads; `orrery usage`, through `ModelSessionTotals` |
+| The request row (section 2) | gateway through `Start` and `Finish`; `orreryd` through `RecordCodex` | session views, through `SessionTotals`; the Usage API, through `Spend`, `AccountSpend`, `AccountUse`, `DirectoryTotals` and `ModelSessionTotals`; the round 9 web and Android clients, through those reads; `orrery usage`, through `ModelSessionTotals` |
 | `codex_usage` (section 2.4) | `orreryd` through `RecordCodex` | the next native reading for the thread |
 | `request_claims` (section 2) | gateway, in `Finish`, only what the answer reported | `Readings`, with the source request, to verify a legacy marked observation |
 | `limit_readings` (section 3) | `orreryd` in `RecordCodexLimit`; gateway including pinned probes in `Finish`, never for an omitted claim | `Usage.Readings` for the inbox band; the accounts-pins resolver for limits, headroom and questions, through the same ledger reader |

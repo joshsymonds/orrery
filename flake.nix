@@ -97,16 +97,9 @@
             postCheck = ''
               go test ./internal/webui ./internal/store/postgres
               python3 -B -m unittest discover -s internal/store/postgres -p '*_test.py'
-            '' + pkgs.lib.optionalString pkgs.stdenv.isLinux ''
-              go test ./cmd/orrery-fleet-worker
-            '';
-            # The cold Linux bootstrap accepts only standalone, non-PIE ELF images.
-            postBuild = pkgs.lib.optionalString pkgs.stdenv.isLinux ''
-              CGO_ENABLED=0 go build -buildmode=exe -o "$GOPATH/bin/orrery-fleet-worker" ./cmd/orrery-fleet-worker
             '';
             # The build records the commit it was built from, one line with the full commit id, or an empty file for a
-            # tree with no commit, such as a dirty one. A release's update step reads it beside a running unit's exe
-            # (orrery-deploy update, buildinfo.CommitFile) to check that the unit's build contains the released commit.
+            # tree with no commit, such as a dirty one. orrery node reports it (buildinfo.CommitFile).
             postInstall =
               let
                 commit = if self ? rev then self.rev + "\n" else "";
@@ -173,23 +166,21 @@
           withRoles = homeFor {
             package = orrery;
             roles = {
-              director.harness = "claude";
               native = {
                 harness = "codex";
                 model = "gpt-6.3-astra";
               };
-              writer = {
+              engineer = {
                 harness = "claude";
                 model = "chatgpt/astra";
                 effort = "medium";
-                writer_guide = "Prefer for substantial changes.";
                 tools.allow = [ ];
               };
-              planner = {
+              reviewer = {
                 harness = "claude";
                 model = "opus";
                 effort = "high";
-                prompt = "Plan the change.\nKeep it small.";
+                prompt = "Review the change.\nKeep it short.";
                 tools = {
                   allow = [
                     "Read"
@@ -260,26 +251,22 @@
             status=0
             ${orrery}/bin/orrery roles --file "$roleDefinitions" > roles.out || status=$?
             [ "$status" -eq 0 ] || fail "orrery roles --file $roleDefinitions exited $status"
-            grep -qxF "role planner" roles.out || fail "orrery roles prints no role planner"
-            grep -qxF "role writer" roles.out || fail "orrery roles prints no role writer"
-            [ "$(grep -cxF '  writer_guide:' roles.out)" -eq 1 ] || fail "expected guidance for the writer alone"
-            grep -qxF '    Prefer for substantial changes.' roles.out || fail "missing writer guidance"
+            grep -qxF "role reviewer" roles.out || fail "orrery roles prints no role reviewer"
+            grep -qxF "role engineer" roles.out || fail "orrery roles prints no role engineer"
             grep -qxF '  model: chatgpt/astra' roles.out || fail "Astra selector changed"
-            grep -qxF '  effort: medium' roles.out || fail "missing writer effort"
+            grep -qxF '  effort: medium' roles.out || fail "missing engineer effort"
             grep -qxF '  tools.allow: none' roles.out || fail "explicit empty allow list was lost"
-            grep -qxF '  director: (none)' roles.out || fail "director must inherit the harness settings"
             roleField() {
               grep -qxF "  $1: $2" roles.out || fail "orrery roles prints $1 as [$(sed -n "s/^  $1: //p" roles.out)], want [$2]"
             }
             roleField harness claude
             roleField harness codex
-            grep -qF "  director: codex app-server config:" roles.out || fail "missing native Director launch"
             roleField model opus
             roleField effort high
             roleField tools.allow Read,Grep
             roleField tools.deny Bash
-            promptWant=$(printf '  prompt:\n    Plan the change.\n    Keep it small.')
-            promptGot=$(sed -n '/^role planner$/,/^  tools.allow:/p' roles.out | sed -n '/^  prompt:$/,$p' | sed '$d')
+            promptWant=$(printf '  prompt:\n    Review the change.\n    Keep it short.')
+            promptGot=$(sed -n '/^role reviewer$/,/^  tools.allow:/p' roles.out | sed -n '/^  prompt:$/,$p' | sed '$d')
             [ "$promptGot" = "$promptWant" ] || fail "orrery roles prints prompt as [$promptGot], want [$promptWant]"
 
             status=0

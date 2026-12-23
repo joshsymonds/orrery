@@ -330,8 +330,6 @@ func lists(rows []row, next connect.UnaryFunc) connect.UnaryFunc {
 			}
 		}
 		switch req.Any().(type) {
-		case *v1.EpicsListRequest:
-			return connect.NewResponse(&v1.EpicsListResponse{}), nil
 		case *v1.PanesListRequest:
 			return connect.NewResponse(panes), nil
 		case *v1.ListHeadlessRequest:

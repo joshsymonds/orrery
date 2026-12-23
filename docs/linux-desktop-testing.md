@@ -32,7 +32,7 @@ or `combined`. Run each mode separately on the integrated revision. These
 require the corresponding scenario module and the `orrery-desktop` flake
 output. Each invocation builds from the checkout, installs into a private
 Nix profile and launches the installed desktop entry. The independent
-harness does not establish any of the six installed proofs.
+harness does not cover any of the six installed scenarios.
 
 The `focus` scenario sends tab shortcuts through the nested compositor to
 the installed client. Meta+Shift+[ and Ctrl+Shift+Tab select the previous
@@ -53,7 +53,7 @@ Unknown or missing modes, rejected controls, outstanding holds or failures,
 and undeclared, duplicate, false or missing assertions fail the run.
 Check the exit status even when individual assertions passed.
 
-## Isolation and evidence
+## Isolation and reports
 
 The runner creates a private home, XDG directories, session bus and Xvfb
 display hosting niri. Input and screenshots target this nested session.
@@ -82,7 +82,4 @@ DesktopCombined PASS lines and exit zero after cleanup. The revision and
 installed executable path accompany the compositor revision and sanitized
 report summary. Run the six individual modes separately for their matrices.
 
-The live client uses the conversation reader. Magnum's field, conversation
-and work indexes still render placeholders. Its blueprint sheets have an
-adapter but no live timeline shell. They remain unavailable as desktop
-destinations until the corresponding production providers exist.
+The live client uses the conversation reader.

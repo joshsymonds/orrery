@@ -252,7 +252,7 @@ tests:
         exp_alerts: []
 
   # A step prompt over 256 KiB first seen at 5 minutes holds one prompt over the line: its series' first appearance
-  # fires it for the hour, and it is silent after that hour. An epic prompt goes over the line at 30 minutes, and is
+  # fires it for the hour, and it is silent after that hour. A session prompt goes over the line at 30 minutes, and is
   # silent before that. Both are over the line in the hour at 40 minutes, so the heavy summary lists both.
   - interval: 1m
     input_series:
@@ -260,9 +260,9 @@ tests:
         values: '_x5 1x120'
       - series: 'orrery_prompt_bytes_bucket{job="orreryd", instance="busy-host:9464", role="step", section="brief", le="262144"}'
         values: '_x5 0x120'
-      - series: 'orrery_prompt_bytes_count{job="orreryd", instance="busy-host:9464", role="epic", section="reading"}'
+      - series: 'orrery_prompt_bytes_count{job="orreryd", instance="busy-host:9464", role="session", section="reading"}'
         values: '0x30 1x90'
-      - series: 'orrery_prompt_bytes_bucket{job="orreryd", instance="busy-host:9464", role="epic", section="reading", le="262144"}'
+      - series: 'orrery_prompt_bytes_bucket{job="orreryd", instance="busy-host:9464", role="session", section="reading", le="262144"}'
         values: '0x120'
     alert_rule_test:
       - eval_time: 25m
@@ -286,26 +286,26 @@ tests:
               section: "brief"
               severity: "warning"
             exp_annotations:
-              summary: "orrery prompt over 256 KiB: role step, section brief. Over 256 KiB in the last hour: epic/reading, step/brief."
+              summary: "orrery prompt over 256 KiB: role step, section brief. Over 256 KiB in the last hour: session/reading, step/brief."
           - exp_labels:
               job: "orreryd"
               instance: "busy-host:9464"
-              role: "epic"
+              role: "session"
               section: "reading"
               severity: "warning"
             exp_annotations:
-              summary: "orrery prompt over 256 KiB: role epic, section reading. Over 256 KiB in the last hour: epic/reading, step/brief."
+              summary: "orrery prompt over 256 KiB: role session, section reading. Over 256 KiB in the last hour: session/reading, step/brief."
       - eval_time: 70m
         alertname: OrreryPromptHeavy
         exp_alerts:
           - exp_labels:
               job: "orreryd"
               instance: "busy-host:9464"
-              role: "epic"
+              role: "session"
               section: "reading"
               severity: "warning"
             exp_annotations:
-              summary: "orrery prompt over 256 KiB: role epic, section reading. Over 256 KiB in the last hour: epic/reading."
+              summary: "orrery prompt over 256 KiB: role session, section reading. Over 256 KiB in the last hour: session/reading."
 
   # Prompts under the line are silent: a first prompt of 1 in both the count and the 256 KiB bucket, and a series that
   # counts prompts that are all under the line.

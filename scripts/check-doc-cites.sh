@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Doc citation gate: docs/ cites code by stable symbol, never by line number.
+# Doc citation check: docs/ cites code by stable symbol, never by line number.
 # A line number moves with every edit above it, so `file.go:123` citations go
 # stale and conflict on every merge. Cite the enclosing symbol instead:
 #

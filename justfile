@@ -19,53 +19,14 @@ lint *pkgs:
 lint-cache-test:
     scripts/lint-cache-test.sh
 
-# Verify the registry, names in flight and release report against fixture files and a temporary store.
-role-parity-test:
-    scripts/role-parity-test.sh
-
-# Rehearse delivery decisions, execution, restart and publication against private stores.
-[script]
-delivery-rehearsal:
-    unset TMUX TMUX_PANE
-    log=$(mktemp)
-    trap 'rm -f "$log"' EXIT
-    rehearse() {
-        local tests=$1 name
-        shift
-        go test -count=1 -p=2 -parallel=2 -v -run "^(${tests// /|})$" "$@" | tee "$log"
-        # go test returns success for a selector that no longer matches.
-        for name in $tests; do
-            grep -q "^--- PASS: $name " "$log" || { echo "Missing passing scenario $name" >&2; exit 1; }
-        done
-    }
-    rehearse "TestDeliveryBeginRequiresReviewedPlanAndRejectsPartialRows TestDeliveryQuestionRoutesToOwnerThenDirector \
-    TestWriterAndProofsSurviveRecoveredTurn TestProductionEarlyWriterGate TestCleanReviewPlansNothingConcludesWithoutTurn \
-    TestFleetWardenStepStartsOnWakeOneAtATime TestProofWorkCounts TestIndependentMemberVerdicts TestProductionFulfillmentProof TestProductionRetainedFulfillment \
-    TestProductionFulfillmentInventory TestFulfillmentVerifierWork TestFulfillmentRecipeDiscovery TestFulfillmentWake TestFulfillmentRegistrationWake TestFulfillmentReplacementWake \
-    TestFulfillmentBorrowerFirst TestFulfillmentDependencyHold TestDeliveryObservationReads \
-    TestMemberWardenBurst TestMemberWardenFullStalePage TestMemberWardenCorrectsInvalidAnswer TestMemberWardenBrokerRejection TestMemberWardenRepeatedRejection TestMemberWardenCorrectionInterrupted \
-    TestMemberWardenAlternatingRejections TestMemberWardenRejectedPage TestMemberRejectionCauses \
-    TestMemberCommandDemandBatch TestMemberAdmissionDuringProof TestInspectDeliveryBatch \
-    TestProofRecoveryApplicability TestStepLoopReturnCheckEndsDoneWithoutHaikuJudge \
-    TestJudgeLoopMetEndsDoneWithVerdictStored TestJudgeLoopUnmetThenMetSendsOneContinueAndEndsDone \
-    TestOverlappingReleasePushes TestReleaseRereviewsWithTheDelta TestReleaseReviewsInFullWhenTheEpicsChangeMayHaveMoved \
-    TestReleaseReviewerUnresolved TestReleaseLaunchReviewRecovery TestReleaseFenceRecovery TestReleaseLaunchWithoutPolicy TestProductionReleaseAuthority \
-    TestReleaseReviewerStartsOnceBeforeStepOne TestReleaseReviewerRefusalReplans TestReleaseWorkCounts TestReleaseSourceWork TestProofReleaseBarrier \
-    TestReviewUncertainties TestProofSchemaUpgrade TestFixturePackages TestRepositoryFixtureReaders TestStageReaders TestGeneratedReaders TestUncoveredPathBlocksExclusion" ./scripts/proofproject ./internal/planner ./cmd/orreryd ./internal/enginehost ./internal/interpret ./internal/store ./internal/grants
-    rehearse "TestBuildSigkillDuringImplementerStartsItOnce TestReviewKillSigkillResumesReviewFromStore \
-    TestIntegrateKillDoneGateReadoptedOnce TestReleaseRunsStepsThroughRealOrreryd TestProofTrace TestProofJudgment TestProofExecution" \
-        -tags sqlite_preupdate_hook,libsqlite3,proofreplay ./internal/integration
-
-# Measure, on demand and never in check, how soon a restart over a large store serves sessions.sock, against the
-# contract's restart bound (DL11). Run it on an idle machine: the time counts real store writes, which load inflates.
+# Measure, on demand and never in check, how soon a restart over a large store serves sessions.sock. Run it on an idle
+# machine: the time counts real store writes, which load inflates.
 measure-restart-cost:
     env -u TMUX -u TMUX_PANE go test -count=1 -tags measure -run '^TestMeasureRestartCost$' -v ./internal/integration/
 
-# Run a test run's sandbox, and a holder's scope, under this machine's own systemd-run, on demand and never in check: it
-# needs the user's systemd manager, which CI and a sandboxed test run do not have. The tags repeat GOFLAGS', which -tags
-# replaces.
-sandbox-test:
-    go test -count=1 -tags sqlite_preupdate_hook,libsqlite3,systemd -run '^TestTestRunSandboxHidesTheMachine$' -v ./internal/enginehost/
+# Run a holder's scope under this machine's own systemd-run, on demand and never in check: it needs the user's systemd
+# manager, which CI does not have. The tags repeat GOFLAGS', which -tags replaces.
+holder-scope-test:
     go test -count=1 -tags sqlite_preupdate_hook,libsqlite3,systemd -run '^TestScopeKeepsItsCommandLiteral$' -v ./internal/holder/
 
 # Replay the orrery alert rules against their promtool unit tests.
@@ -82,10 +43,9 @@ cover:
     trap 'rm -rf "$dir"' EXIT
     rc=0
     # The run has no wall-clock budget: a slow run on a loaded machine is not a failing one. -timeout=8m is a hang guard
-    # only: the slowest binary, cmd/orreryd, takes 203.2 s on the gate box orrery-gate-erv (64 cores, load 39.68 at
-    # start) and 234.4 s on the 32-core fallback machine vermissian (load 23.58 at start), both under 240 s, half the
-    # guard. A binary still running at it panics and names its running tests, which leaves a gate with a hang inside one
-    # 10-minute shell call room for lint, build and the rest of the gate.
+    # only: the slowest binary, cmd/orreryd, takes 203.2 s on a 64-core machine (load 39.68 at start) and 234.4 s on a
+    # 32-core one (load 23.58 at start), both under 240 s, half the guard. A binary still running at it panics and names
+    # its running tests, and one 10-minute shell call still has room for lint, build and the rest of the check.
     # Each test's artifact directory, which holds the logs of the processes it starts, is kept under test-artifacts, so
     # a run that fails or times out leaves them on disk.
     artifacts="$PWD/test-artifacts"
@@ -93,17 +53,7 @@ cover:
     # scripts/test-deadline.sh appends each package's CPU seconds to the record, checked against the baseline below.
     record="$artifacts/test-budget.record"
     : >"$record"
-    # With ORRERY_GATE_REPORT set, the report is created and emptied here, after the reset, and the run's go test -json
-    # stream is appended to it; the console prints the text that stream gives (scripts/go-test-report.sh). Without it,
-    # the run is go test's own. A caller's ORRERY_JOURNEY_PROOF would replace the journeys suite's smoke cases with
-    # another selection, so go test never sees it and the check always runs the smoke set.
-    if [ -n "${ORRERY_GATE_REPORT:-}" ]; then
-        mkdir -p -- "$(dirname -- "$ORRERY_GATE_REPORT")"
-        : >"$ORRERY_GATE_REPORT"
-        env -u TMUX -u TMUX_PANE -u ORRERY_JOURNEY_PROOF TMPDIR=/var/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" scripts/test-deadline.sh go test -json -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$PWD/coverage.out" -artifacts -outputdir "$artifacts" ./... | scripts/go-test-report.sh "$ORRERY_GATE_REPORT" || rc=$?
-    else
-        env -u TMUX -u TMUX_PANE -u ORRERY_JOURNEY_PROOF TMPDIR=/var/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" scripts/test-deadline.sh go test -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$PWD/coverage.out" -artifacts -outputdir "$artifacts" ./... || rc=$?
-    fi
+    env -u TMUX -u TMUX_PANE TMPDIR=/var/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" scripts/test-deadline.sh go test -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$PWD/coverage.out" -artifacts -outputdir "$artifacts" ./... || rc=$?
     if [ "$rc" -ne 0 ]; then
         exit "$rc"
     fi
@@ -260,10 +210,9 @@ web-check:
         exit 1
     fi
     esbuild $tests --bundle --platform=node --format=esm --outbase=web/src --outdir=web/build --out-extension:.js=.mjs --log-level=warning
-    # A test still running after 120 s fails, named, rather than holding its file until the gate's own limit ends it
-    # with no test named. Most tests here take milliseconds and the slowest a few hundred, so 120 s bounds a hang and
-    # never a test slowed by a loaded machine. The run as a whole has no budget: the gate that runs it ends a hang
-    # outside any test.
+    # A test still running after 120 s fails, named, rather than holding its file with no test named. Most tests here
+    # take milliseconds and the slowest a few hundred, so 120 s bounds a hang and never a test slowed by a loaded
+    # machine. The run as a whole has no budget.
     node --test --test-timeout=120000 $(find web/build -name '*.test.mjs' | sort)
 
 # Write the design tokens from tokens.json: tokens.css, web/src/tokens.css, web/src/tokens/rules.ts and OrreryTokens.kt.
@@ -311,35 +260,13 @@ round6-names:
     esbuild web/src/round6names/round6names.ts --bundle --platform=node --format=esm --external:playwright-core --outfile=web/build/round6names-tool/round6names.mjs --log-level=warning
     node web/build/round6names-tool/round6names.mjs web/visual/wireframe/round6 web/src/catalog/round6.json
 
-# Regenerate the Magnum fixtures in testdata/magnum from the round 11 wireframe: the protojson in json/, converted by
-# scripts/magnum-fixtures.mjs with manifest.json naming each file's message, then the protobuf binary of each orrery.v1
-# fixture beside it in binpb/, which TestMagnumFixturesBinary writes under ORRERY_WRITE_MAGNUM_BINPB=1.
-[script]
-magnum-fixtures:
-    mkdir -p testdata/magnum/json
-    node scripts/magnum-fixtures.mjs testdata/magnum/json
-    ORRERY_WRITE_MAGNUM_BINPB=1 go test -count=1 -run '^TestMagnumFixturesBinary$' ./internal/magnumfixtures/
-
 # Disposable clusters only. No existing server or credentials are used.
 postgres-test:
     python3 -B -m unittest discover -s internal/store/postgres -p '*_test.py'
 
-# Run the registered happy-path journeys: the real orrery and orreryd against private fixtures, with scripted model
-# peers and no live provider. scripts/test-journeys selects and reports them.
-happy:
-    scripts/test-journeys happy
-
-# Run the registered sad-path journeys through scripts/test-journeys.
-sad:
-    scripts/test-journeys sad
-
-# Run every registered journey through scripts/test-journeys, or with NAME only that case. An unknown NAME fails.
-journeys NAME="":
-    scripts/test-journeys {{ if NAME == "" { "all" } else { "case " + quote(NAME) } }}
-
-# Lint, coverage, typed-client, and generated-code gates. The pin check runs first. cover's test-budget lines are
-# printed again last: a gate keeps only the tail of its output, and the checks after cover print far more than it keeps.
-check: reap-test-tmux reap-test-holders pin-check doc-cites lint lint-cache-test proto-lint proto-breaking cover sqlc-diff gen-diff web-check web-page alert-check gate-remote-test lint-test role-parity-test box-cache-test test-deadline-test test-budget-test gate-tail-test postgres-test
+# Lint, coverage, typed-client, and generated-code checks. The pin check runs first. cover's test-budget lines are
+# printed again last.
+check: reap-test-tmux reap-test-holders pin-check doc-cites lint lint-cache-test proto-lint proto-breaking cover sqlc-diff gen-diff web-check web-page alert-check lint-test test-deadline-test test-budget-test postgres-test
     cat test-artifacts/test-budget.lines
 
 # Stop the tmux servers tests started and outlived: a test binary that is killed, times out or panics runs no cleanup,
@@ -356,29 +283,19 @@ reap-test-tmux:
 reap-test-holders:
     go run ./internal/holdertest/cmd/holderreap
 
-# Writer feedback only. Check changed Go files, their packages and relevant repository scans.
+# Fast feedback only. Check changed Go files, their packages and relevant repository scans.
 preflight BASE="":
     scripts/check-changed.sh --preflight {{quote(BASE)}}
 
-# The fast gate for a task in progress: run only the checks the changes since BASE can affect (BASE defaults to the
-# merge base of HEAD and origin/main), and the repo-wide scans when what they read changed. Integration and release run
-# the Done gates a verification choice picks, every Done gate when it falls back, and a gate declared always on every
-# run.
+# The fast check for work in progress: run only the checks the changes since BASE can affect (BASE defaults to the merge
+# base of HEAD and origin/main), and the repo-wide scans when what they read changed.
 check-changed BASE="": reap-test-tmux reap-test-holders
     scripts/check-changed.sh {{BASE}}
-
-# Test scripts/gate-remote.sh against a fake box: a directory and a fake ssh, no AWS and no network.
-gate-remote-test:
-    scripts/gate-remote-test.sh
 
 # Test scripts/lint.sh: a cgo package linted from a second checkout that shares the build cache, after the first is
 # deleted, must not read the first checkout's files.
 lint-test:
     scripts/lint-test.sh
-
-# Test scripts/box-cache.sh, the gate box's content-keyed caches, against a fixture checkout and stub tools.
-box-cache-test:
-    scripts/box-cache-test.sh
 
 # Test scripts/test-deadline.sh, the go test -exec program that, with ORRERY_TEST_CPU_FILE set, records each test
 # binary's CPU seconds.
@@ -389,17 +306,13 @@ test-deadline-test:
 test-budget-test:
     scripts/test-budget-test.sh
 
-# Test scripts/verify/gate-tail.sh against a stub orrery and systemctl and a fixture repository.
-gate-tail-test:
-    scripts/verify/gate-tail-test.sh
-
 # Test scripts/lint.sh after the checkout its Go build cache came from is deleted: with -trimpath, lint opens the deleted
 # checkout's cgo file, and scripts/lint.sh, which runs without -trimpath, passes. Lints two checkouts of the tree, so it
 # is not part of check.
 lint-moved-checkout-test:
     scripts/lint-moved-checkout-test.sh
 
-# Two runs of cover's `go test -race -coverpkg=./... ./...`, the gate's full test run, each package keeping the lower of
+# Two runs of cover's `go test -race -coverpkg=./... ./...`, the full test run, each package keeping the lower of
 # its two CPU seconds. A failing or timed-out run writes nothing. Run it on an idle machine, as load inflates CPU.
 # Re-measure every package's test CPU seconds and rewrite the baseline, testdata/test-budget.json.
 [script]
@@ -410,39 +323,18 @@ test-budget-update: reap-test-tmux reap-test-holders
         mkdir "$dir/tmux$run"
         : >"$dir/run$run"
         rc=0
-        env -u TMUX -u TMUX_PANE -u ORRERY_JOURNEY_PROOF TMPDIR=/var/tmp TMUX_TMPDIR="$dir/tmux$run" ORRERY_TEST_HOLDER_DIR="$dir/tmux$run" ORRERY_TEST_CPU_FILE="$dir/run$run" scripts/test-deadline.sh go test -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$dir/cover$run.out" ./... || rc=$?
+        env -u TMUX -u TMUX_PANE TMPDIR=/var/tmp TMUX_TMPDIR="$dir/tmux$run" ORRERY_TEST_HOLDER_DIR="$dir/tmux$run" ORRERY_TEST_CPU_FILE="$dir/run$run" scripts/test-deadline.sh go test -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$dir/cover$run.out" ./... || rc=$?
         if [ "$rc" -ne 0 ]; then
             echo "test-budget-update: run $run failed (exit $rc); testdata/test-budget.json is unchanged" >&2
             exit "$rc"
         fi
     done
     mkdir -p testdata
-    scripts/test-budget.sh update testdata/test-budget.json "$dir/run1" "$dir/run2" >&2
-    # The baseline goes to stdout too, which is how remote-test-budget-update brings it back from the box.
-    cat testdata/test-budget.json
-
-# A run that fails writes nothing. It runs wherever orreryd places it, through `orrery command run --limit 3600 -- just
-# test-budget-update`, and writes the baseline that run prints here.
-[script]
-remote-test-budget-update:
-    out=$(mktemp)
-    trap 'rm -f "$out" "$out.json"' EXIT
-    orrery command run --limit 3600 -- just test-budget-update >"$out"
-    # The baseline is the last block from a line "{" to a line "}" on the run's stdout.
-    awk '/^\{$/ { block = ""; on = 1 } on { block = block $0 "\n" } /^\}$/ { on = 0; last = block } END { printf "%s", last }' "$out" >"$out.json"
-    if ! jq -e 'type == "object" and length > 0' "$out.json" >/dev/null 2>&1; then
-        echo "remote-test-budget-update: the run printed no baseline; testdata/test-budget.json is unchanged" >&2
-        exit 1
-    fi
-    mkdir -p testdata
-    cp "$out.json" testdata/test-budget.json
-    echo "remote-test-budget-update: wrote $(jq length testdata/test-budget.json) packages to testdata/test-budget.json"
+    scripts/test-budget.sh update testdata/test-budget.json "$dir/run1" "$dir/run2"
 
 # Assemble the debug APK, then run the Android lint and JVM unit tests.
-# On a gate box (ORRERY_BOX_CACHE set by scripts/box-cache.sh run), it runs under scripts/box-cache.sh android, which
-# restores and saves Gradle's caches and the android shell's Nix store paths.
 android-test:
-    ${ORRERY_BOX_CACHE:+scripts/box-cache.sh android "$ORRERY_BOX_CACHE"} nix develop .#android -c gradle -p android assembleDebug lintDebug test
+    nix develop .#android -c gradle -p android assembleDebug lintDebug test
 
 # Build the debug APK and install it on the connected device. A fresh install
 # starts with $ORRERY_DEFAULT_SERVER as its server address (an install that

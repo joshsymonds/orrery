@@ -1,7 +1,0 @@
-case,revision,passed_checks,model_starts,prompts,prompt_bytes,peer_replies,peer_output_bytes,director_replies,director_output_bytes,assessment_pages,assessment_bytes,elapsed_ns
-delivery-proposal,8655710bf310ad498deb63d6492b839e1ebef57e,25,51,61,511308,169,334029,9,13738,0,0,22669007004
-ordinary-satisfied,8655710bf310ad498deb63d6492b839e1ebef57e,7,3,3,117079,5,2240,5,2240,0,0,4288675545
-ordinary-skip,8655710bf310ad498deb63d6492b839e1ebef57e,10,4,5,86662,38,50592,5,2250,0,0,9607040570
-ordinary-refusal,8655710bf310ad498deb63d6492b839e1ebef57e,10,4,5,86125,38,50098,5,2240,0,0,9587114905
-ordinary-restart,8655710bf310ad498deb63d6492b839e1ebef57e,25,5,6,109540,62,132422,29,84576,3,38192,12259393112
-ordinary-delivery,8655710bf310ad498deb63d6492b839e1ebef57e,27,4,5,86661,62,132414,29,84572,3,38192,11758480879

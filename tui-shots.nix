@@ -2,7 +2,7 @@
 
 # VHS screenshot tooling for `just tui-shots`. It loads only with
 # `devenv --profile tui-shots`, so the default shell and the snapshot used by
-# every gate stay free of the vhs, ttyd and ffmpeg closure.
+# every check stay free of the vhs, ttyd and ffmpeg closure.
 #
 # Two runtime notes the `just tui-shots` recipe depends on:
 #   - VHS's headless renderer needs its font on the fontconfig path;

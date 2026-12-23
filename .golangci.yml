@@ -394,11 +394,6 @@ linters:
         # fleethost.Keeper's Feed returns the FollowFeed interface, the reader of a follow's pushes that the Keeper hands
         # out by its contract, and fleetctl.Keeper answers it with the same interface.
         - github.com/joshsymonds/orrery/internal/fleethost.FollowFeed
-        # The fleet transport assembly contract fixes both adapter constructors and the handles they return.
-        - github.com/joshsymonds/orrery/internal/fleettransport.Egress
-        - github.com/joshsymonds/orrery/internal/fleettransport.Spool
-        - github.com/joshsymonds/orrery/internal/fleettransport.ResultStore
-        - github.com/joshsymonds/orrery/internal/fleettransport.Import
 
     wrapcheck:
       ignore-sigs:
@@ -464,11 +459,9 @@ linters:
     misspell:
       locale: US
       # "cancelled" is the spelling the wire gives a command's lifecycle state; the session matches that string as sent.
-      # "centre" is the epic's centre field the wire names, which the generated EpicsGetResponse.Centre carries as sent.
       # "colour" is the account group's colour field the wire, the contract and the palette name, as the group RPCs carry it.
       ignore-rules:
         - cancelled
-        - centre
         - colour
 
   exclusions:
@@ -544,28 +537,28 @@ linters:
           - forbidigo
 
       # The tmuxctl adapter runs the tmux binary from PATH with argv and no shell, so the
-      # G204 subprocess-with-variable-args finding is the intended design (orchestrator decision E1-D2).
+      # G204 subprocess-with-variable-args finding is the intended design.
       - path: 'internal/tmuxctl/tmuxctl\.go'
         linters:
           - gosec
         text: 'G204'
 
       # The intent lookup runs the configured claude binary, with argv and no shell, so the G204 finding is
-      # the intended design, as for tmuxctl (orchestrator decision ED2c-2).
+      # the intended design, as for tmuxctl.
       - path: 'internal/open/intent\.go'
         linters:
           - gosec
         text: 'G204'
 
       # The summarizer runs the configured claude binary with argv and no shell, so the G204
-      # finding is the intended design, as for tmuxctl (effort-3 decision E3-D4).
+      # finding is the intended design, as for tmuxctl.
       - path: 'internal/summary/summary\.go'
         linters:
           - gosec
         text: 'G204'
 
       # The host status runner executes the configured --host-status-cmd path with no arguments and
-      # no shell, so the G204 finding is the intended design, as for tmuxctl (orchestrator decision E1-D7).
+      # no shell, so the G204 finding is the intended design, as for tmuxctl.
       - path: 'internal/hoststatus/hoststatus\.go'
         linters:
           - gosec
@@ -579,28 +572,19 @@ linters:
         text: 'return both a `nil` error and an invalid value'
 
       # A desk link runs its caller-supplied stream command (ssh with the host after --, or the
-      # configured orrery) with argv and no shell; granted by the Director in orrery-desk-notices
-      # review DL-R2, as for hoststatus.
+      # configured orrery) with argv and no shell, as for hoststatus.
       - path: 'internal/desk/link\.go'
         linters:
           - gosec
         text: 'G204'
 
-      # A built-in release step's machine runs nix, systemctl and the update step's configured run argv with argv and
-      # no shell, so the G204 finding is the intended design, as for hoststatus.
-      - path: 'internal/releasestep/machine\.go'
-        linters:
-          - gosec
-        text: 'G204'
-
 run:
-  # 0 means no timeout in golangci-lint v2. The gate that runs the lint is the hang guard, and its own limit ends a hang;
-  # a lint on a loaded host can take longer than 5m with a cold cache, so a fixed timeout here would fail a passing run.
+  # 0 means no timeout in golangci-lint v2. A lint on a loaded host can take longer than 5m with a cold cache, so a fixed timeout here would fail a passing run.
   timeout: 0
   concurrency: 0
   tests: true
   modules-download-mode: readonly
   build-tags: [measure, sqlite_preupdate_hook, libsqlite3]
-  # Independent worktrees share a content-keyed lint cache. Let admitted checks
+  # Independent worktrees share a content-keyed lint cache. Let checks
   # run concurrently instead of queuing again on the host's temporary file lock.
   allow-parallel-runners: true

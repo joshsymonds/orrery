@@ -17,9 +17,8 @@
 #       advisory: a package over budget never fails it. A package with no baseline gets "test-budget: internal/new 12
 #       cpu-s, no baseline". A baseline package missing from RECORD is not mentioned: a run may test only some packages.
 #       The last line counts the packages checked. Exits 0 whatever it prints, and 1 on a malformed RECORD or BASELINE.
-#       With --lines, the lines printed are written to LINES too (it is emptied first),
-#       so a gate that runs more checks afterwards can print them again as its last output: a gate's output is kept
-#       only as a tail, and the budget lines are what the test_parsimony reviewer reads of it.
+#       With --lines, the lines printed are written to LINES too (it is emptied first), so a run that does more checks
+#       afterwards can print them again as its last output.
 #   scripts/test-budget.sh update BASELINE RECORD...
 #       Writes BASELINE from one or more RECORDs, each one run: each package gets the lowest of its runs' CPU seconds,
 #       to one decimal, and a package that no RECORD has is dropped. Exits 1 on a malformed RECORD.

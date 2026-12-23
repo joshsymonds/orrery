@@ -116,7 +116,7 @@ diagnostic() {
     check "$1" "$(cat "$root/stderr")" "go test -p=$2 -parallel=$3 pg_scratch=$4 reason=$5"
 }
 
-# The selected-proof and check-changed fixtures copy just the launcher.
+# The check-changed fixture copies just the launcher.
 check "standalone launcher preserves explicit scratch and sizes the fixture" \
     "$(batch GOMAXPROCS=4 ORRERY_TEST_PG_TMPDIR="$root/fixture")" \
     "$root/fixture | test -p=2 -parallel=2 -timeout=8m -race ./pkg"

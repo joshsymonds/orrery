@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Single-nixpkgs-pin gate: devenv.lock and flake.lock must resolve nixpkgs to
+# Single-nixpkgs-pin check: devenv.lock and flake.lock must resolve nixpkgs to
 # the SAME rev. devenv.yaml and flake.nix pin one literal rev; this check
 # catches the locks drifting apart (someone updated one side by hand, or ran
 # `devenv update` / `nix flake update` directly). The only sanctioned way to

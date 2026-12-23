@@ -8,7 +8,7 @@
 # scripts/test-budget.sh compares those lines with the baseline. The time is this shell's children's time, so nothing
 # before the binary starts a process.
 #
-# Recorded gates use this script twice. The outer call sizes the batch and
+# The checks use this script twice. The outer call sizes the batch and
 # execs go test. The -exec calls measure only the individual test binaries.
 # Usage: scripts/test-deadline.sh go test -exec "$PWD/scripts/test-deadline.sh" ...
 set -u

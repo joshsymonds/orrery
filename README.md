@@ -14,7 +14,7 @@ A Claude Code hook reports each session's state to a local daemon socket, which 
 options, and `orrery tree` and `orrery list` read it back. A pane that waits or
 finishes raises a notice, and the controller, `orreryd`, routes the notice to your
 desk or to your phone. With `--sessions`, `orreryd` also runs headless Claude Code
-sessions, epics and steps on the hosts they name, which the web page and the phone
+sessions and steps on the hosts they name, which the web page and the phone
 can drive.
 
 ## Architecture
@@ -23,7 +23,7 @@ orrery is built as two binaries from this tree. `orrery` is the Claude Code hook
 and the command-line client, and `orrery node` is the host agent that runs on every
 machine that runs work, the controller's own included. The node binds the machine's
 daemon socket and its `notices.sock`, applies hook frames to tmux, and runs the
-machine's sessions, gates and work. The controller, `orreryd`, stores its state in
+machine's sessions and steps. The controller, `orreryd`, stores its state in
 PostgreSQL 18, routes notices and binds only `sessions.sock`, apart from the loopback
 listener that `--metrics-listen` adds. `orrery serve` reads the store and forwards
 control calls to `orreryd`, and the web page and the Android app reach it over
@@ -74,8 +74,8 @@ flowchart LR
 ```
 
 Arrows point the way data moves. `orreryd` is the store's only writer, so
-`orrery serve` reads the store and never writes it. The diagram leaves out the
-epic engine and the CLI; [docs/architecture.md](docs/architecture.md) has the full
+`orrery serve` reads the store and never writes it. The diagram leaves out
+the CLI; [docs/architecture.md](docs/architecture.md) has the full
 component diagram, the sequence of one turn, and the data model.
 
 ## Quick start
@@ -177,11 +177,11 @@ tools yourself; the settings are in
 
 The module's options are `enable`, `package`, `remoteHost`, `roots` and `roles`.
 `roots` lists directories relative to your home directory for the `p` picker, and
-`roles` maps each role to the agent it runs under.
+`roles` defines each named role's harness, model, effort, prompt and tools.
 [section 11 of docs/contract.md](docs/contract.md#11-commands-and-configuration)
 documents the files they write.
 
-The fleet node is `programs.orrery.node`. On the controller's own machine, set
+The host node is `programs.orrery.node`. On the controller's own machine, set
 `programs.orrery.node.sessionSocket` to the absolute path of the controller's
 `sessions.sock`: the node then runs in its controller form, with no relay and no
 secret. Every other machine runs the remote form, which needs `addresses`,
@@ -220,8 +220,6 @@ tree
   c             add a window running `claude` to the row's session, started in the row's directory; the tree stays open
   s             open the shell popup for the row's directory, and close the tree
   N             close the tree and run the picker for the row's directory; the picker's choice switches the client
-  p             show the pools view: each member's state and holder, the waiters, and the holds; p again returns to the panes
-  h             in the pools view, hold the member under the cursor, or free it when it is held
   X             close the row's pane after a y/N prompt, asking twice for a working Claude pane
   D             close every session of the row's project and its shell session after a prompt listing them
   ?             show every key
@@ -233,7 +231,7 @@ The picker offers the directories orrery knows (live sessions', closed panes' in
 ## Phone service and Android app
 
 `orrery serve` exposes the pane list, pane screens and input over HTTP, along with
-headless sessions, epics, pools and notices, so a phone can read and drive them. It
+headless sessions and notices, so a phone can read and drive them. It
 listens on a loopback address and sits behind a proxy such as `tailscale serve`,
 which sets the login header that `--allow-login` checks. Each request also carries
 the `X-Orrery-Client` header that the server requires. Notices reach the phone as
@@ -242,7 +240,7 @@ documents the routes, the guard headers, push registration and the Web Push payl
 
 The Android app lives under `android/`. It is a Kotlin and Jetpack Compose app that
 shows the pane list and each pane, headless sessions with their conversations,
-epics, pools and settings. The server address is a setting the app keeps, and push
+and settings. The server address is a setting the app keeps, and push
 uses UnifiedPush.
 
 Only debug builds are produced. The tree has no release variant and no signing key
@@ -267,18 +265,17 @@ The Go toolchain and the other tools come from the devenv shell (`devenv shell`)
 coverage, generated code, and test conventions. Running `just` with no argument
 lists the recipes.
 
-- `just check-changed` is the fast gate for work in progress. It runs the checks that your changes can affect.
-- `just check` is the full gate. CI runs it; no git hook does.
+- `just check-changed` is the fast check for work in progress. It runs the checks that your changes can affect.
+- `just check` is the full check. CI runs it; no git hook does.
 - `nix flake check` evaluates and checks the flake, and `nix build` builds the packages.
 
 ## Documentation
 
-- [Where Orrery is going](docs/direction.md) introduces the intended design, the [decisions behind it](docs/decisions/README.md) and [engineering plans](docs/plans/README.md).
-- [Design, agreement and delivery](docs/designs.md) explains the current path from an owner's request to a verified result.
-- [docs/architecture.md](docs/architecture.md) explains the processes, what they share, and how a session's state, a headless turn and an epic move between them.
+- [docs/architecture.md](docs/architecture.md) explains the processes, what they share, and how a session's state, a headless turn and a step move between them.
 - [CONTRIBUTING.md](CONTRIBUTING.md) covers the dev shell, the `just` targets, lint and coverage, generated code, and test conventions.
 - [docs/contract.md](docs/contract.md) is the shared contract: wire formats, option values, file modes and exit codes. Its command lines are in [section 11](docs/contract.md#11-commands-and-configuration) and its HTTP API is in [section 12](docs/contract.md#12-http-api).
-- [docs/engine-protocol.md](docs/engine-protocol.md) records what the Claude Code stream-json protocol does, as a live recording showed it.
+- [docs/engine-protocol.md](docs/engine-protocol.md) records what the Claude Code stream-json protocol does, as a live recording showed it, and specifies the step tools.
+- [docs/provider-sessions.md](docs/provider-sessions.md) covers Google Antigravity and Meta Muse Code sessions, [docs/accounts.md](docs/accounts.md) the LLM accounts and [docs/usage.md](docs/usage.md) the usage ledger.
 
 ## License
 

@@ -3,25 +3,6 @@
 # The orrery Go dev shell. devenv.nix imports this module.
 
 let
-  # Bubblewrap receives this closure only. Do not expose the developer shell,
-  # the entire Nix store or the caller's PATH to a private journey.
-  journeyTools = pkgs.buildEnv {
-    name = "orrery-journey-tools";
-    paths = with pkgs; [
-      bash coreutils findutils git gnugrep gnused gawk tmux postgresql_18
-      util-linux procps go_1_27
-    ];
-    # initdb and postgres resolve data and loadable modules relative to bin.
-    pathsToLink = [ "/bin" "/share/postgresql" "/share/git-core" "/libexec/git-core" ];
-    postBuild = ''
-      ln -s ${pkgs.postgresql_18}/lib "$out/lib"
-      # Private Git tag signing uses a disposable key created inside the sandbox.
-      ln -s ${pkgs.openssh}/bin/ssh-keygen "$out/bin/ssh-keygen"
-    '';
-  };
-  journeyClosure = pkgs.closureInfo {
-    rootPaths = [ journeyTools pkgs.sqlite pkgs.stdenv.cc.cc.lib ];
-  };
   # Connect-Kotlin's generator, pinned to its Maven Central jar. The jar is self-contained, and the wrapper runs it
   # on a pinned headless JDK so the generator never picks up the caller's Java.
   protocGenConnectKotlinJar = pkgs.fetchurl {
@@ -36,10 +17,7 @@ let
 in
 
 {
-  env.ORRERY_JOURNEY_TOOLS = pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux "${journeyTools}";
-  env.ORRERY_JOURNEY_CLOSURE = pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux "${journeyClosure}/store-paths";
-
-  packages = pkgs.lib.optional pkgs.stdenv.hostPlatform.isLinux pkgs.bubblewrap ++ [
+  packages = [
     pkgs.buf
     pkgs.delve
     pkgs.esbuild
@@ -48,8 +26,6 @@ in
     pkgs.golangci-lint
     pkgs.goose
     pkgs.gopls
-    # inotifywait: scripts/gate-remote-test.sh waits on file events, never on a clock.
-    pkgs.inotify-tools
     pkgs.jq
     pkgs.just
     pkgs.nodejs
@@ -62,11 +38,10 @@ in
     pkgs.protoc-gen-connect-go
     pkgs.protoc-gen-es
     pkgs.protoc-gen-go
-    # scripts/role-parity.sh reads the registry and the store with tomllib and sqlite3.
+    # The PostgreSQL store's scripts and their tests use psycopg.
     (pkgs.python3.withPackages (ps: [ps.psycopg]))
     pkgs.pyright
     pkgs.ripgrep
-    pkgs.rsync
     pkgs.sqlc
     pkgs.tmux
     pkgs.typescript
@@ -80,7 +55,7 @@ in
   env.GOMODCACHE = "${builtins.getEnv "HOME"}/.cache/orrery/mod";
   env.GOCACHE = "${builtins.getEnv "HOME"}/.cache/orrery/build";
 
-  # The store's SQLite driver, mattn/go-sqlite3, builds its pre-update hook, which records the epics each write moves,
+  # The store's SQLite driver, mattn/go-sqlite3, builds its pre-update hook, which records the rows each write moves,
   # only under sqlite_preupdate_hook; without it the hook is a no-op, and internal/store refuses to compile (see
   # internal/store/needs_preupdate_hook.go). libsqlite3 links nixpkgs' SQLite, which is built with the pre-update hook,
   # in place of compiling the SQLite amalgamation the driver bundles, a single C file a cold build spends about 40 CPU
@@ -89,8 +64,8 @@ in
   # GOFLAGS.
   #
   # -trimpath keeps the checkout's directory out of what Go compiles, and so out of the build cache's keys. Without it
-  # each worktree's packages are cached under that worktree's path, and every new worktree (a task's, an evidence
-  # capture's, a node check's) compiles the whole module again, however warm the shared cache is. With it, worktrees at
+  # each worktree's packages are cached under that worktree's path, and every new worktree compiles the whole module
+  # again, however warm the shared cache is. With it, worktrees at
   # the same source share each compiled package. A cgo package is the exception that names its directory: cgo writes
   # the source path into its generated files, so the package keys its output by it with a `#cgo CFLAGS: -I${SRCDIR}`
   # line of its own (internal/store/sqlitestats.go). CONTRIBUTING.md has the reason. scripts/lint.sh drops -trimpath
