@@ -3,6 +3,7 @@ package io.github.joshsymonds.orrery.ui
 import android.content.Context
 import android.provider.Settings
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.test.assertCountEquals
@@ -239,6 +240,8 @@ class PaneMotionTest {
 
             // The open sheet covers the lines, so the other line is pressed through its click action.
             composeRule.onNodeWithTag(OTHER_LINE_TAG).performSemanticsAction(SemanticsActions.OnClick)
+            // The clock is stopped, so the press's write is applied here: the recomposer sees it before the clock moves.
+            Snapshot.sendApplyNotifications()
             composeRule.mainClock.advanceTimeBy(Move.LEAVE.millis.toLong() / 2)
 
             composeRule.onNodeWithTag(BODY_TAG, useUnmergedTree = true).assertExists()
