@@ -144,13 +144,24 @@ func (r *Runner) releaseBarrier(
 		}
 	}
 	if correction, ok := errors.AsType[*enginehost.CandidateCorrection](err); ok &&
-		position == 1 && mode == authorizeShipment && correction.Change == epic.ID &&
-		correction.Candidate == start && start == epic.StoredBase && epic.DirectAssignment() {
+		canReturnCandidate(epic, correction, position, mode, start) {
 		if returned, returnErr := r.returnCandidate(ctx, epic, act.Run, correction, at); returned || returnErr != nil {
 			return false, returnErr
 		}
 	}
 	return false, r.releaseRefusal(ctx, epic, act, position, start, at, err)
+}
+
+func canReturnCandidate(epic store.ChangeRow, correction *enginehost.CandidateCorrection,
+	position int64, mode shipmentCheck, start string,
+) bool {
+	if mode != authorizeShipment || correction.Change != epic.ID || !epic.DirectAssignment() {
+		return false
+	}
+	if len(epic.ReleaseSteps) == 0 {
+		return position == 0 && correction.Candidate == epic.StoredBase
+	}
+	return position == 1 && correction.Candidate == start
 }
 
 // A request for correction still needs the live policy, target and ownership
@@ -392,14 +403,15 @@ func (r *Runner) proveReleaseFrom(
 	}
 	// With no publishing step the ending is the first and only boundary.
 	// The candidate still owes every pre-release claim before any later checks.
+	var verdict error
 	if len(flow.Epic.ReleaseSteps) == 0 {
 		before := req
 		before.AfterRelease = false
-		if beforeErr := CheckReleaseProof(ctx, stages, before, policy, flow.Epic, drive); beforeErr != nil {
-			return "", beforeErr
-		}
+		verdict = CheckReleaseProof(ctx, stages, before, policy, flow.Epic, drive)
 	}
-	verdict := CheckReleaseProof(ctx, stages, req, policy, flow.Epic, drive)
+	if verdict == nil {
+		verdict = CheckReleaseProof(ctx, stages, req, policy, flow.Epic, drive)
+	}
 	if finalRefusal(verdict) {
 		return "", verdict
 	}

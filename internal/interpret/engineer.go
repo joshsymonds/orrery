@@ -2,6 +2,7 @@ package interpret
 
 import (
 	"slices"
+	"strconv"
 
 	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -38,7 +39,13 @@ func (p pass) engineer(def workflow.Node, run store.NodeRun) []Action {
 		return p.driveEngineer(run, work)
 	}
 	checks := slices.DeleteFunc(slices.Clone(def.Body), func(n workflow.Node) bool { return n.Kind == kindBuild })
-	actions, settled := p.walk(checks, scope{prefix: run.Path + "/candidate/", round: run.Round, where: planBody})
+	prefix := run.Path + "/candidate/"
+	if work.Generation != 0 {
+		// A send_back retains the old batch and its rejected receipts.
+		// Only checks belonging to the new submission can settle it.
+		prefix += "g" + strconv.FormatInt(work.Generation, 10) + "/"
+	}
+	actions, settled := p.walk(checks, scope{prefix: prefix, round: run.Round, where: planBody})
 	if !settled {
 		return actions
 	}

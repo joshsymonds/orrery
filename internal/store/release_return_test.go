@@ -53,6 +53,11 @@ func returnOK(t *testing.T, err error) {
 // assignment through the store's own transitions.
 func refusedCandidate(t *testing.T) *returnCase {
 	t.Helper()
+	return refusedSubmission(t, false)
+}
+
+func refusedSubmission(t *testing.T, merged bool) *returnCase {
+	t.Helper()
 	s := graphStore(t)
 	request := graphProposal()
 	assignChange(t, request.Proposed.Changes[0], nil)
@@ -88,9 +93,15 @@ func refusedCandidate(t *testing.T) *returnCase {
 	release := NodeRun{ID: "release", Node: "release", Path: "release", Kind: releaseKind, Attempt: 1}
 	returnOK(t, s.StartNodes(ctx, id, []NodeRun{release}, nil, at))
 	returnOK(t, s.StartRelease(ctx, id, at))
+	tip := c.candidate
+	var commits []string
+	if merged {
+		c.candidate = strings.Repeat("d", 40)
+		commits = []string{c.candidate}
+	}
 	returnOK(t, s.PrepareNode(ctx, id, "release", 1, c.candidate, ""))
 	returnOK(t, s.RecordRelease(ctx, id, ReleaseRun{
-		Part: ReleasePartCandidate, Attempt: 1, Evidence: "0 origin main", Start: c.candidate, Head: c.candidate, Passed: true, At: at,
+		Part: ReleasePartCandidate, Attempt: 1, Evidence: "0 origin main", Commits: commits, Start: tip, Head: c.candidate, Passed: true, At: at,
 	}))
 	returnOK(t, s.RecordRelease(ctx, id, ReleaseRun{
 		Part: ReleasePartReview, Position: 1, Attempt: 1, Step: returnReviewer, Head: c.candidate,
@@ -373,5 +384,18 @@ func TestReturnCandidateAfterEarlierCorrection(t *testing.T) {
 	returnOK(t, err)
 	if shipping.ID != "" {
 		t.Fatal("refused candidate still selected")
+	}
+}
+
+func TestReturnCandidateFromSelectedMerge(t *testing.T) {
+	t.Parallel()
+	c := refusedSubmission(t, true)
+	integrated := c.flow(t).Epic.StoredBase
+	if returned, err := c.call(t); !returned || err != nil {
+		t.Fatalf("the selected merge could not return: %v, %v", returned, err)
+	}
+	after := c.flow(t)
+	if after.Epic.StoredBase != integrated || integrated == c.candidate || after.Epic.Tasks[0].Build.Base != c.base {
+		t.Fatal("the target's changes entered the assignment")
 	}
 }

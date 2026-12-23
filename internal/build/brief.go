@@ -117,7 +117,7 @@ func assignmentLines(epic store.ChangeRow, task store.ChangeTask) []string {
 			"demonstration and correction of the whole candidate.",
 	}
 	if head := workHead(epic, task); head != task.Build.Base {
-		lines = append(lines, "Continue from rejected candidate "+head+". Address the review findings below. Retain prior work and add a corrective commit.")
+		lines = append(lines, "Continue from the retained submission "+head+". Address the review findings below with a corrective commit. If the refused candidate includes upstream changes, inspect that merge too. Keep upstream edits out of this submission.")
 	}
 	return lines
 }

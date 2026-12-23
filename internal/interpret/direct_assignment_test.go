@@ -137,3 +137,16 @@ func TestEngineerReturnResumesAtWork(t *testing.T) {
 		t.Fatalf("finished correction: %+v", acts)
 	}
 }
+
+func TestEngineerResubmissionAfterFailedIntegration(t *testing.T) {
+	t.Parallel()
+	flow := workflow.Workflow{Nodes: []workflow.Node{kindNode("plan", kindPlan, kindNode("build", kindBuild), kindNode("check", kindIntegrate))}}
+	rows := kinds.Rows{Epic: store.ChangeRow{ID: runEpic, Base: "base", Tasks: []store.ChangeTask{{Seq: 1, Status: taskDone, Generation: 1}}}, Runs: []store.NodeRun{
+		{Path: "plan", Kind: store.EngineerRun, State: store.NodeRunning},
+		{Path: "plan/candidate/check", Kind: kindIntegrate, State: store.NodeEnded, Outcome: "failed", Revision: "rejected"},
+	}}
+	acts := Decide(flow, rows, integrateKinds(kinds.Integrate{}))
+	if len(acts) != 1 || acts[0].Kind != ActStart || acts[0].Runs[0].Kind != kindIntegrate || acts[0].Runs[0].Path == rows.Runs[1].Path {
+		t.Fatalf("reused an ended integration: %+v", acts)
+	}
+}
