@@ -48,6 +48,7 @@ enum ExecutionIntent {
 message Signal {
   string event = 1;
   string detail = 2;
+  string question_id = 3;
 }
 
 message PublicationGrant {
@@ -131,11 +132,17 @@ message Disposition {
   repeated string observations = 3;
 }
 
+message Accounting {
+  Subject subject = 1;
+  string explanation = 2;
+}
+
 message Fulfillment {
   repeated string releases = 1;
   repeated string observations = 2;
   string explanation = 3;
   string limitations = 4;
+  repeated Accounting accounted = 5;
 }
 
 message Correction {
@@ -260,6 +267,7 @@ message Candidate {
   map<string, string> constituents = 4;
   repeated string checks = 5;
   string previous = 6;
+  string assembler = 7;
 }
 
 enum Conclusion {
@@ -345,6 +353,7 @@ message Dependency {
   Signal reason = 1;
   string recipient = 2;
   bool satisfied = 3;
+  bool inline = 4;
 }
 
 message Notice {

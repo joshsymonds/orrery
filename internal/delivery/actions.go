@@ -90,8 +90,10 @@ func (c *Controller) act(ctx context.Context, s *state, i *v1.Invocation, m *v1.
 	case *v1.ActRequest_Assess:
 		return s.assess(i, a.Assess)
 	case *v1.ActRequest_Wait:
+		a.Wait.QuestionId = ""
 		return s.wait(i, a.Wait, out)
 	case *v1.ActRequest_Ask:
+		a.Ask.QuestionId = m.OperationId
 		if err := s.wait(i, a.Ask, out); err != nil {
 			return err
 		}
@@ -159,10 +161,7 @@ func (s *state) judge(i *v1.Invocation, m *v1.ActRequest) error {
 			return s.fulfill(i, a.Fulfill)
 		}
 	case *v1.ActRequest_Answer:
-		if i.Role == director {
-			return s.signal(a.Answer)
-		}
-		if i.Role == engineer {
+		if i.Role == director || i.Role == engineer {
 			return s.answer(i, a.Answer)
 		}
 	default:
@@ -183,7 +182,8 @@ func (s *state) wait(i *v1.Invocation, signal *v1.Signal, out *v1.ActResponse) e
 	w := &v1.Dependency{Reason: signal, Recipient: i.Id}
 	s.Waits = append(s.Waits, w)
 	for _, prior := range slices.Backward(s.Signals[i.PriorSignals:]) {
-		if prior.Event == signal.Event {
+		if prior.Event == signal.Event && prior.QuestionId == "" && (signal.QuestionId == "" || i.Role == director) {
+			w.Inline = true
 			out.Answer = prior
 			w.Satisfied = true
 			break
@@ -196,9 +196,20 @@ func (s *state) signal(signal *v1.Signal) error {
 	if signal.Event == "" {
 		return invalid("name the event")
 	}
+	if signal.QuestionId != "" {
+		return s.answer(nil, signal)
+	}
+	for _, w := range s.Waits {
+		if !w.Satisfied && w.Reason.Event == signal.Event && w.Reason.QuestionId != "" &&
+			s.invocation(w.Recipient).Role == director {
+			return s.answer(nil, signal)
+		}
+	}
 	s.Signals = append(s.Signals, signal)
 	for _, w := range s.Waits {
-		s.match(w, signal)
+		if w.Reason.QuestionId == "" {
+			s.match(w, signal)
+		}
 	}
 	return nil
 }
@@ -223,6 +234,10 @@ func (s *state) match(w *v1.Dependency, signal *v1.Signal) {
 }
 
 func (s *state) resume(i *v1.Invocation, cause string) {
+	if i.Role == director {
+		s.direct(i.Id, cause, i.Base)
+		return
+	}
 	if !s.latest(i) || !s.responsible(i) {
 		return
 	}

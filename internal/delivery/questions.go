@@ -34,29 +34,55 @@ func (s *state) ask(i *v1.Invocation, q *v1.Signal) {
 	case implementer:
 		s.inform(s.change(s.assignment(i.Subject.Id).Change), i.Id, cause)
 	default:
-		for _, recipient := range slices.Backward(s.Invocations) {
-			if recipient.Role == director && recipient.Generation == s.Generation &&
-				(recipient.State == running || recipient.State == queued) {
-				s.notify(recipient.Id, i.Id, cause)
-				return
-			}
-		}
-		s.enqueue(director, cause, s.agreement().Base, subject(designKind, s.id))
+		s.direct(i.Id, cause, s.agreement().Base)
 	}
 }
 
-func (s *state) answer(i *v1.Invocation, answer *v1.Signal) error {
-	for _, w := range s.Waits {
-		if w.Satisfied || w.Reason.Event != answer.Event {
-			continue
+// Use a current Director for concurrent events. Each actionable event still
+// reaches the Design even if an unrelated Director has since finished.
+func (s *state) direct(source, cause, base string) {
+	for _, recipient := range slices.Backward(s.Invocations) {
+		if recipient.Role == director && recipient.Generation == s.Generation &&
+			(recipient.State == running || recipient.State == queued) {
+			s.notify(recipient.Id, source, cause)
+			return
 		}
-		asker := s.invocation(w.Recipient)
-		if asker.Role != implementer || s.assignment(asker.Subject.Id).Change != i.Subject.Id {
-			continue
-		}
-		s.Signals = append(s.Signals, answer)
-		s.match(w, answer)
-		return nil
 	}
-	return denied("answer a question from your Assignment")
+	s.enqueue(director, cause, base, subject(designKind, s.id))
+}
+
+func (s *state) respondent(actor, asker *v1.Invocation) bool {
+	switch asker.Role {
+	case director:
+		return actor == nil
+	case implementer:
+		return actor != nil && actor.Role == engineer && s.assignment(asker.Subject.Id).Change == actor.Subject.Id
+	default:
+		return actor != nil && actor.Role == director
+	}
+}
+
+func (s *state) answer(actor *v1.Invocation, answer *v1.Signal) error {
+	var selected *v1.Dependency
+	for _, w := range s.Waits {
+		q := w.Reason
+		if w.Satisfied || q.QuestionId == "" || q.Event != answer.Event ||
+			(answer.QuestionId != "" && answer.QuestionId != q.QuestionId) {
+			continue
+		}
+		if !s.respondent(actor, s.invocation(w.Recipient)) {
+			continue
+		}
+		if selected != nil {
+			return invalid("several questions have that event; inspect work and select questionId")
+		}
+		selected = w
+	}
+	if selected == nil {
+		return denied("select an outstanding question addressed to you")
+	}
+	answer.QuestionId = selected.Reason.QuestionId
+	s.Signals = append(s.Signals, answer)
+	s.match(selected, answer)
+	return nil
 }

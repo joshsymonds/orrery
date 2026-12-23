@@ -34,7 +34,12 @@ func (s *state) submit(ctx context.Context, i *v1.Invocation, m *v1.Submission) 
 	if m.Base != a.Base {
 		return stale("base changed; seek agreement on the new base")
 	}
-	k := &v1.Candidate{Submission: m, Generation: s.Generation, Constituents: map[string]string{}}
+	k := &v1.Candidate{
+		Assembler:    i.Subject.Id,
+		Submission:   m,
+		Generation:   s.Generation,
+		Constituents: map[string]string{},
+	}
 	var paths []string
 	for _, id := range m.Changes {
 		if id != i.Subject.Id && !slices.Contains(s.change(i.Subject.Id).Commission.Integrates, id) {
@@ -257,7 +262,13 @@ func (s *state) accountedFor(m *v1.Fulfillment) error {
 		}
 	}
 	// A grant permits destinations. Each Release names the actual commitments.
+	if err := s.reconciled(m); err != nil {
+		return err
+	}
 	for _, ch := range s.Changes {
+		if ch.Generation != s.Generation {
+			continue
+		}
 		if ch.Commission.Target == targetAccepted && s.accepted(s.candidate(ch.Candidate)) {
 			continue
 		}
@@ -277,10 +288,10 @@ func (s *state) supported(m *v1.Fulfillment) error {
 		}
 		o := s.Observations[n]
 		sub := o.Evidence.Subject
-		if sub.GetKind() != releaseKind || !slices.Contains(m.Releases, sub.Id) || o.Generation != s.Generation {
-			return invalid("cite observations of the named Releases under the current agreement")
+		// Comparisons and reports can inform the decision alongside deployed observations.
+		if sub.GetKind() == releaseKind && o.Generation == s.Generation {
+			seen[sub.Id] = true
 		}
-		seen[sub.Id] = true
 	}
 	for _, id := range m.Releases {
 		if !seen[id] {
@@ -347,4 +358,48 @@ func (s *state) publishable(k *v1.Candidate) bool {
 		}
 	}
 	return true
+}
+
+// A prior change can be outside the amended intent. A partial installation
+// remains a fact even after its Candidate was superseded. The Director
+// explains the treatment of each without changing any historical verdict.
+func (s *state) reconciled(m *v1.Fulfillment) error {
+	outstanding := make(map[v1.SubjectKind]map[string]bool)
+	outstanding[changeKind] = map[string]bool{}
+	outstanding[releaseKind] = map[string]bool{}
+	for _, ch := range s.Changes {
+		if ch.Generation != s.Generation {
+			outstanding[changeKind][ch.Commission.Id] = true
+		}
+	}
+	for _, r := range s.Releases {
+		if !r.Released {
+			outstanding[releaseKind][r.Candidate] = true
+		}
+	}
+	for _, entry := range m.Accounted {
+		ids := outstanding[entry.Subject.GetKind()]
+		id := entry.Subject.GetId()
+		if !ids[id] || entry.Explanation == "" {
+			return invalid("explain the treatment of a previous Change or incomplete Release")
+		}
+		delete(ids, id)
+	}
+	for kind, ids := range outstanding {
+		for id := range ids {
+			return stale("account for " + kind.String() + " " + id + " in fulfillment")
+		}
+	}
+	return nil
+}
+
+func (s *state) assembler(k *v1.Candidate) *v1.Change {
+	if k.Assembler != "" {
+		return s.change(k.Assembler)
+	}
+	// Single-Change records written before the assembler was stored.
+	if len(k.Submission.Changes) == 1 {
+		return s.change(k.Submission.Changes[0])
+	}
+	return nil
 }

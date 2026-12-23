@@ -198,7 +198,14 @@ func (c *Controller) end(ctx context.Context, s *state, i *v1.Invocation, row st
 	if i.Role == engineer && i.Revision != "" {
 		s.change(i.Subject.Id).Revision = i.Revision
 	}
+	s.routeReturn(i)
+}
+
+func (s *state) routeReturn(i *v1.Invocation) {
 	if i.Fault != "" && i.Role != implementer {
+		if i.Role == reviewer && s.routeCorrections(i, s.candidate(i.Subject.Id)) {
+			return
+		}
 		s.notify(owner, i.Id, "execution failed")
 		return
 	}
@@ -220,7 +227,7 @@ func (s *state) resumeAnswered(i *v1.Invocation) {
 		return
 	}
 	for _, w := range s.Waits {
-		if w.Recipient == i.Id && w.Satisfied {
+		if w.Recipient == i.Id && w.Satisfied && (!w.Inline || i.Status == blocked) {
 			s.resume(i, w.Reason.Event)
 			break
 		}
@@ -237,6 +244,7 @@ func (s *state) engineered(i *v1.Invocation) {
 	k := s.candidate(ch.Candidate)
 	if !s.current(k) {
 		ch.Phase = "available"
+		s.reassemble(ch, i)
 		return
 	}
 	if k.Revision != i.Revision {
@@ -286,7 +294,7 @@ func (s *state) shipped(i *v1.Invocation) {
 		return
 	}
 	r.Released = true
-	s.enqueue(director, "released "+i.Subject.Id, i.Base, subject(designKind, s.id))
+	s.direct(i.Id, "released "+i.Subject.Id, i.Base)
 }
 
 // deliver uses the same prompt identity on recovery. Reading a notice and
@@ -538,4 +546,19 @@ func (c *Controller) drain(ctx context.Context) error {
 		c.schedule(ctx, id)
 	}
 	return nil
+}
+
+// A contributor can correct its own paths on the combined base. The Engineer
+// commissioned to assemble those inputs receives the retained commit.
+func (s *state) reassemble(ch *v1.Change, i *v1.Invocation) {
+	for _, k := range slices.Backward(s.Candidates) {
+		if k.Generation != s.Generation || !slices.Contains(k.Submission.Changes, ch.Commission.Id) {
+			continue
+		}
+		a := s.assembler(k)
+		if a != nil && a != ch && a.Candidate == k.Submission.Id {
+			s.inform(a, i.Id, "reassemble")
+		}
+		return
+	}
 }

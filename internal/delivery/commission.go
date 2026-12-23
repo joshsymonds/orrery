@@ -316,7 +316,7 @@ func (c *Controller) Control(
 			owner,
 			m.OperationId,
 			actionName(m),
-			m.GetSignal().GetDetail(),
+			controlDetail(m),
 			subject(designKind, s.id),
 		)
 		return nil
@@ -406,4 +406,25 @@ func (s *state) latest(i *v1.Invocation) bool {
 		}
 	}
 	return false
+}
+
+func controlDetail(m *v1.ControlRequest) string {
+	switch a := m.Action.(type) {
+	case *v1.ControlRequest_Execution:
+		return a.Execution.String()
+	case *v1.ControlRequest_ReplaceEngineer:
+		return a.ReplaceEngineer
+	case *v1.ControlRequest_Stop:
+		return a.Stop
+	case *v1.ControlRequest_Retry:
+		return a.Retry
+	case *v1.ControlRequest_Acknowledge:
+		return a.Acknowledge
+	case *v1.ControlRequest_Grant:
+		return a.Grant.Candidate
+	case *v1.ControlRequest_Signal:
+		return a.Signal.Event + " " + a.Signal.Detail
+	default:
+		return ""
+	}
 }
