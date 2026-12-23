@@ -135,6 +135,7 @@ func (c *Controller) launch(ctx context.Context, s *state, i *v1.Invocation) err
 		Agent:      i.Profile,
 		Prompt:     brief.Prompt(s.Design, i),
 		Schema:     brief.Schema(i.Role),
+		DoneValue: brief.DoneValue(i.Role),
 		Workspace:  repo,
 		Revision:   i.Base,
 		ReadOnly:   len(owned) == 0,

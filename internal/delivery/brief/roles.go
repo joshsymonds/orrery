@@ -138,3 +138,11 @@ func actions(role string) []string {
 		}
 	}
 }
+
+// DoneValue identifies the successful completion status for a delivery role.
+func DoneValue(role string) string {
+	if values := statuses(role); len(values) > 0 {
+		return values[0]
+	}
+	return ""
+}
