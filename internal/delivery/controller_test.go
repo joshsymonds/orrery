@@ -2,6 +2,7 @@ package delivery
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"path/filepath"
@@ -340,5 +341,55 @@ func TestDecisionWakesOnlyItsDesign(t *testing.T) {
 	drain()
 	if got := counter.Reads("GetDelivery") - n; got != 1 {
 		t.Fatalf("one Design changed, read %d", got)
+	}
+}
+
+func TestDeliveryNotePersistence(t *testing.T) {
+	f := newCheckFixture(t, "true", nil)
+	ctx := t.Context()
+	baseline := f.state(t)
+	var firstSize int
+	for n := range 128 {
+		id := fmt.Sprintf("note-%03d", n)
+		req := &v1.ActRequest{
+			DesignId:    "example",
+			OperationId: id,
+			Generation:  1,
+			Action:      &v1.ActRequest_Note{Note: "Keep this observation for the next reviewer."},
+		}
+		out := &v1.ActResponse{Id: id}
+		err := f.write(ctx, engineer, req, out, func(s *state) error {
+			f.history(s, engineer, id, "note", req.GetNote(), subject(designKind, s.id))
+			out.Version = s.version + 1
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n == 0 || n == 127 {
+			row, _, err := f.db.Delivery(ctx, "example")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n == 0 {
+				firstSize = len(row.Data)
+			} else if len(row.Data) != firstSize {
+				t.Errorf("rewritten state grew from %d to %d bytes for notes alone", firstSize, len(row.Data))
+			}
+		}
+	}
+	restarted := New(f.db,nil,t.TempDir(),"local",slog.Default(),nil)
+	s, err := restarted.load(ctx, "example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.History) != len(baseline.History)+128 {
+		t.Fatal(len(s.History))
+	}
+	for n, h := range s.History[len(baseline.History):] {
+		id := fmt.Sprintf("note-%03d", n)
+		if h.OperationId != id || len(s.record.Operations[id].GetResponse()) == 0 {
+			t.Fatal(h)
+		}
 	}
 }
