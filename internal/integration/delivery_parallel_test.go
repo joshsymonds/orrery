@@ -242,6 +242,23 @@ func TestDeliveryJ2IndependentReleases(t *testing.T) {
 			d.finish(t, "done", "Other Change outstanding")
 		}
 	}
+	d.run(
+		t,
+		fields{
+			"tool": "delivery_act",
+			"input": fields{
+				"designId":    "list",
+				"generation":  1,
+				"operationId": "missing-observation",
+				"fulfill": fields{
+					"releases":     []string{"build-one", "build-two"},
+					"observations": evidence[:1],
+					"explanation":  "One installation examined",
+				},
+			},
+		},
+		false,
+	)
 	d.act(
 		t,
 		"combined",

@@ -75,6 +75,15 @@ func TestDeliveryJ4(t *testing.T) {
 			}
 			s := p.until(t, func(s *v1.Design) bool { return len(s.Notices) > 0 })
 			e.notice(t, "patch")
+			e.act(
+				t,
+				"use",
+				"assess",
+				fields{"assignment": "patch", "explanation": "Keep the example for investigation"},
+			)
+			if got := p.inspect(t, 0).Design.Assignments[0].Disposition; got != "Keep the example for investigation" {
+				t.Fatal(got)
+			}
 			if len(s.Observations) != 1 || len(s.Assignments) != 1 || s.Assignments[0].Revision != rev ||
 				s.Notices[0].Recipient != e.Session {
 				t.Fatal(s)
@@ -129,6 +138,16 @@ func TestDeliveryJ6(t *testing.T) {
 			}
 			if _, err := os.Stat(p.target); !os.IsNotExist(err) {
 				t.Fatal("published without both prerequisites")
+			}
+			if verdict == "inconclusive" {
+				p.control(t, "again", "retry", s.Reviews[0].Execution)
+				r := p.next(t, "Reviewer", "retry")
+				s = p.inspect(t, 0).Design
+				if len(s.Reviews) != 2 || s.Reviews[1].Execution != r.Session || len(s.Candidates[0].Checks) != 1 {
+					t.Fatal(s)
+				}
+				r.finish(t, "accepted", "Investigated missing detail")
+				p.next(t, "Shipper", "accepted")
 			}
 			wantExit(t, daemon.stop(t), 0)
 		})
@@ -232,9 +251,24 @@ func TestDeliveryJ9(t *testing.T) {
 	p.control(t, "early", "signal", signal)
 	e.act(t, "device", "wait", signal)
 	e.finish(t, "blocked", "Await phone")
-	p.next(t, "Engineer", "device-ready")
+	next := p.next(t, "Engineer", "device-ready")
 	p.control(t, "early", "signal", signal)
 	s := p.inspect(t, 0).Design
+	next.act(t, "another-device", "wait", signal)
+	next.finish(t, "blocked", "Next device")
+	later := p.until(t, func(s *v1.Design) bool {
+		for _, i := range s.Invocations {
+			if i.Id == next.Session {
+				return i.State == "ended"
+			}
+		}
+		return false
+	})
+	if len(later.Invocations) != 3 || later.Waits[1].Satisfied {
+		t.Fatal("old signal woke a later wait")
+	}
+	p.control(t, "second", "signal", signal)
+	p.next(t, "Engineer", "device-ready")
 	if len(s.Invocations) != 3 || len(s.Waits) != 1 || !s.Waits[0].Satisfied {
 		t.Fatal(s)
 	}
