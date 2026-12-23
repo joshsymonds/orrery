@@ -381,3 +381,10 @@ results and subscription usage. They are not estimates of tokens or cost.
   writes and fresh contexts still have costs. 12 integration cases passed
   in 18.076 s, plus focused lint, delivery and stepmcp tests. Reassess this
   exact commit independently and repeat mandatory checks against dc7b904ef.
+- 7dc70a31f preflight passed. Nix and check-changed caught missing
+  retryCheck coverage in the CLI operation inventory. 053c2aa74 added
+  its CLI and MCP round trip. cmd/orrery delivery tests and Nix passed.
+  check-changed also caught TestDeliveryContinuityOldWait. Transfer open
+  questions on revisions within one agreement. A fresh commission after
+  amendment leaves prior waits historical unless explicitly retained.
+  Four related journeys passed in 7.705 s. Reviews on 7dc70a31f pending.

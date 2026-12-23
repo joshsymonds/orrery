@@ -191,7 +191,7 @@ func (s *state) commission(ctx context.Context, m *v1.Commission) error {
 	}
 	ch.CommissionVersion++
 	s.assign(ch, "commission")
-	if prior != "" {
+	if prior != "" && s.invocation(prior).Generation == s.Generation {
 		s.transferResponsibility(prior, ch.Engineer)
 	}
 	return nil
