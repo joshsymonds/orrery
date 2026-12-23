@@ -196,12 +196,18 @@ func (p *page) shipper(v view) {
 	p.line("Candidate", facts(id, c.GetRevision(), "Review "+v.conclusion(id)))
 	p.constituents(c)
 	p.checks(v, c)
-	p.destinations(v.agreement.GetDestinations())
 	for _, r := range v.d.GetReleases() {
 		if r.GetCandidate() == id {
+			p.destinations(r.GetDestinations())
 			p.line("Release", released(r))
+			return
 		}
 	}
+	if len(c.GetSubmission().GetDestinations()) > 0 {
+		p.destinations(c.Submission.Destinations)
+		return
+	}
+	p.destinations(v.agreement.GetDestinations())
 }
 
 func (p *page) blueprints(all []*v1.Blueprint) {

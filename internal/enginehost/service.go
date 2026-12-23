@@ -12,6 +12,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/clientinbox"
 	"github.com/joshsymonds/orrery/internal/daemon"
+	"github.com/joshsymonds/orrery/internal/delivery/peer"
 	"github.com/joshsymonds/orrery/internal/engine/session"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
@@ -160,6 +161,7 @@ func newServiceMux(cfg ServeConfig) *http.ServeMux {
 func ServeWith(ctx context.Context, ln net.Listener, cfg ServeConfig) error {
 	srv := &http.Server{
 		Handler:           sessionHandler(ctx, cfg.CallerHost, NewHandler(cfg)),
+		ConnContext:       peer.ConnContext,
 		ReadHeaderTimeout: readHeaderTimeout,
 	}
 
@@ -265,7 +267,8 @@ func sessionHandler(server context.Context, host string, next http.Handler) http
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		// Take waits indefinitely for more work. End it with the listener so
 		// Shutdown can drain finite requests, including outstanding Reports.
-		if req.URL.Path == fleetv1connect.FleetTakeProcedure {
+		if req.URL.Path == fleetv1connect.FleetTakeProcedure ||
+			req.URL.Path == enginev1connect.DeliveryInspectProcedure {
 			ctx, cancel := takeContext(req.Context(), server)
 			defer cancel()
 			req = req.WithContext(ctx)

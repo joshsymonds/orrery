@@ -863,6 +863,7 @@ type Submission struct {
 	Changes       []string               `protobuf:"bytes,2,rep,name=changes,proto3" json:"changes,omitempty"`
 	Inputs        []string               `protobuf:"bytes,3,rep,name=inputs,proto3" json:"inputs,omitempty"`
 	Base          string                 `protobuf:"bytes,4,opt,name=base,proto3" json:"base,omitempty"`
+	Destinations  []string               `protobuf:"bytes,5,rep,name=destinations,proto3" json:"destinations,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -923,6 +924,13 @@ func (x *Submission) GetBase() string {
 		return x.Base
 	}
 	return ""
+}
+
+func (x *Submission) GetDestinations() []string {
+	if x != nil {
+		return x.Destinations
+	}
+	return nil
 }
 
 type Subject struct {
@@ -3389,13 +3397,14 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x14\n" +
 	"\x05brief\x18\x03 \x01(\tR\x05brief\x12\x14\n" +
 	"\x05owned\x18\x04 \x03(\tR\x05owned\x12\x12\n" +
-	"\x04base\x18\x05 \x01(\tR\x04base\"b\n" +
+	"\x04base\x18\x05 \x01(\tR\x04base\"\x86\x01\n" +
 	"\n" +
 	"Submission\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\achanges\x18\x02 \x03(\tR\achanges\x12\x16\n" +
 	"\x06inputs\x18\x03 \x03(\tR\x06inputs\x12\x12\n" +
-	"\x04base\x18\x04 \x01(\tR\x04base\"L\n" +
+	"\x04base\x18\x04 \x01(\tR\x04base\x12\"\n" +
+	"\fdestinations\x18\x05 \x03(\tR\fdestinations\"L\n" +
 	"\aSubject\x121\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x1d.orrery.engine.v1.SubjectKindR\x04kind\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\"\xb9\x01\n" +

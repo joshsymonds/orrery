@@ -119,8 +119,13 @@ func actions(role string) []string {
 			capture + ` Add "revision" to run it at the agreed base.`,
 			`{"delegate":{"id":"new-id","title":"short","brief":"goal","owned":["path"],"base":"commit"}} starts an ` +
 				`Implementer.`,
-			`{"submit":{"id":"new-id","changes":["id"]}} submits your commit as a Candidate for checks and Review.`,
-			observe, finding, resolve, note, ask, wait,
+			`{"submit":{"id":"new-id","changes":["id"]}} submits your commit for checks and Review. Add destinations to select a subset of the grant.`,
+			observe,
+			finding,
+			resolve,
+			note,
+			ask,
+			wait,
 		}
 	case Implementer:
 		return []string{capture, observe, finding, note, ask}

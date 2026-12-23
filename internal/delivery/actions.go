@@ -35,6 +35,9 @@ func (c *Controller) Act(
 	r *connect.Request[v1.ActRequest],
 ) (*connect.Response[v1.ActResponse], error) {
 	actor := r.Header().Get(protocol.HeaderSession)
+	if err := c.authorize(ctx, actor); err != nil {
+		return nil, err
+	}
 	if actor == "" {
 		return nil, denied("act from a commissioned role")
 	}

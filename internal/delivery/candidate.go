@@ -27,6 +27,14 @@ func (s *state) submit(ctx context.Context, i *v1.Invocation, m *v1.Submission) 
 		return invalid("name a new Candidate including your Change")
 	}
 	a := s.agreement()
+	if len(m.Destinations) == 0 {
+		m.Destinations = slices.Clone(a.Destinations)
+	}
+	for n, dest := range m.Destinations {
+		if !slices.Contains(a.Destinations, dest) || slices.Contains(m.Destinations[:n], dest) {
+			return denied("select distinct authorized destinations")
+		}
+	}
 	m.Base = cmp.Or(m.Base, a.Base)
 	if m.Base != a.Base {
 		return stale("base changed; seek agreement on the new base")
@@ -116,7 +124,7 @@ func (s *state) offer(k *v1.Candidate) {
 	i := s.enqueue(shipper, "accepted", k.Revision, subject(releaseKind, k.Submission.Id))
 	s.Releases = append(
 		s.Releases,
-		&v1.Release{Candidate: k.Submission.Id, Destinations: s.agreement().Destinations, Execution: i.Id},
+		&v1.Release{Candidate: k.Submission.Id, Destinations: k.Submission.Destinations, Execution: i.Id},
 	)
 }
 
@@ -188,6 +196,14 @@ func (s *state) fulfill(i *v1.Invocation, m *v1.Fulfillment) error {
 		r := s.release(id)
 		if r == nil || !r.Released {
 			return stale("confirm Release " + id)
+		}
+	}
+	for _, dest := range s.agreement().Destinations {
+		if !slices.ContainsFunc(
+			m.Releases,
+			func(id string) bool { return slices.Contains(s.release(id).Destinations, dest) },
+		) {
+			return stale("destination not accounted for: " + dest)
 		}
 	}
 	for _, ch := range s.Changes {

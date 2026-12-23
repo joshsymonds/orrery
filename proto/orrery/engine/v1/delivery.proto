@@ -90,6 +90,7 @@ message Submission {
   repeated string changes = 2;
   repeated string inputs = 3;
   string base = 4;
+  repeated string destinations = 5;
 }
 
 enum SubjectKind {

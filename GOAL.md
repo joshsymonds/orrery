@@ -59,3 +59,14 @@ revisions and remaining gaps as work progresses. Keep this brief out of the prod
   failed TestPromptOffersOperationsTheControllerDecodes with the stronger assertion. Fixed, brief tests pass.
 - Private gate checkout on gnomon at ~/Personal/orrery.worktrees/delivery-v1-gate/source initialized
   from a local bundle with tags and base, HEAD 96844231b. No broad gate run yet.
+- e8d63b400 integrated knowledge. 38e504ab3 adds explicit integration scope after red
+  TestCommissionedIntegrationCanRetrieveTheOtherRevision. e6c4db667 projects conditions after red
+  TestOwnerSeesStaleReviewWithoutCarryingAcceptance. Focused knowledge, brief, stepmcp passed.
+  Gnomon at e6c4db667 passed just proto-lint, proto-breaking and generate with clean tree.
+  3f0ab8f59 capture, 45a7524e7 local peer authentication reviewed and integrated. 71f56b3cd fixed
+  the test's two arguments for single-argument scopeFlags after just holder-scope-test compile failure.
+  holder-scope-test and TestDaemonStaysInItsScope passed under systemd. Focused Serve/Relay and
+  caller checks passed. J2 independent Releases also red at 7ddebfb60 (404). Shipper brief overstated
+  its destinations before TestShipperSeesOnlyItsDestinations. Both initial grant and narrowed Release
+  assertions now pass. Peer step passed owned, earlier package steps had the directory slash issue.
+  Store and step support still pending. No end-to-end green or independent reviews yet.

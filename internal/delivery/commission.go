@@ -228,6 +228,9 @@ func (c *Controller) Agree(
 	ctx context.Context,
 	r *connect.Request[v1.AgreeRequest],
 ) (*connect.Response[v1.AgreeResponse], error) {
+	if err := c.authorize(ctx, ""); err != nil {
+		return nil, err
+	}
 	if r.Header().Get(protocol.HeaderSession) != "" {
 		return nil, denied("only the owner can agree")
 	}
@@ -277,6 +280,9 @@ func (c *Controller) Control(
 	ctx context.Context,
 	r *connect.Request[v1.ControlRequest],
 ) (*connect.Response[v1.ControlResponse], error) {
+	if err := c.authorize(ctx, ""); err != nil {
+		return nil, err
+	}
 	if r.Header().Get(protocol.HeaderSession) != "" {
 		return nil, denied("only the owner can control execution")
 	}

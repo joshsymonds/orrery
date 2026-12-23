@@ -545,3 +545,12 @@ func TestPromptOfUnknownRoleIsEmpty(t *testing.T) {
 		contains(t, brief.Prompt(&v1.Design{}, i), i.Role, i.Cause, i.Subject.Id, "delivery_inspect")
 	}
 }
+
+func TestShipperSeesOnlyItsDestinations(t *testing.T) {
+	d := record()
+	d.Releases[0].Attempts = nil
+	d.Releases[0].Destinations = []string{target}
+	text := brief.Prompt(d, call("Shipper", "accepted", v1.SubjectKind_SUBJECT_KIND_RELEASE, "fixed"))
+	contains(t, text, target)
+	omits(t, text, target+"-second")
+}

@@ -166,3 +166,98 @@ func TestDeliveryJ2(t *testing.T) {
 	}
 	wantExit(t, daemon.stop(t), 0)
 }
+
+// Two independent builds are installed to different authorized destinations.
+// Neither individual Release discharges the agreement.
+func TestDeliveryJ2IndependentReleases(t *testing.T) {
+	p := newDeliveryProject(t)
+	p.extra = p.target + "-second"
+	daemon := p.startOrreryd(t, true)
+	p.agree(t)
+	d := p.next(t, "Director", "agreement")
+	for _, id := range []string{"one", "two"} {
+		d.act(
+			t,
+			"start-"+id,
+			"commission",
+			fields{
+				"id":         id,
+				"objective":  "Build " + id,
+				"owned":      []string{"list"},
+				"blueprints": []string{"empty", "populated"},
+			},
+		)
+	}
+	d.finish(t, "done", "Separate releases")
+	one, two := p.pair(t, "Engineer", "commission", "Build one")
+	var evidence []string
+	for _, step := range []struct {
+		e        *deliveryPeer
+		id, dest string
+	}{{one, "one", p.target}, {two, "two", p.extra}} {
+		id := step.id
+		step.e.commit(t, `sed -i 's/:-null/-/' list; echo '# `+id+`' >>list`)
+		step.e.act(
+			t,
+			"submit-"+id,
+			"submit",
+			fields{"id": "build-" + id, "changes": []string{id}, "destinations": []string{step.dest}},
+		)
+		step.e.finish(t, "ready", "Example repaired")
+		r := p.next(t, "Reviewer", "candidate")
+		r.example(t, "test-"+id, []string{"./list"}, 0, "[]")
+		r.finish(t, "accepted", "Independent behavior")
+		ship := p.next(t, "Shipper", "accepted")
+		ship.act(t, "install-"+id, "publish", step.dest)
+		ship.finish(t, "released", "Installed")
+		d = p.next(t, "Director", "released")
+		live := d.act(
+			t,
+			"live-"+id,
+			"capture",
+			fields{"release": "build-" + id, "destination": step.dest, "argv": []string{step.dest}},
+		)
+		if strings.TrimSpace(live.Observation.Evidence.Text) != "[]" {
+			t.Fatal(live)
+		}
+		evidence = append(evidence, live.Id)
+		if id == "one" {
+			d.run(
+				t,
+				fields{
+					"tool": "delivery_act",
+					"input": fields{
+						"designId":    "list",
+						"generation":  1,
+						"operationId": "premature",
+						"fulfill": fields{
+							"releases":     []string{"build-one"},
+							"observations": evidence,
+							"explanation":  "Only one",
+						},
+					},
+				},
+				false,
+			)
+			d.finish(t, "done", "Other Change outstanding")
+		}
+	}
+	d.act(
+		t,
+		"combined",
+		"fulfill",
+		fields{
+			"releases":     []string{"build-one", "build-two"},
+			"observations": evidence,
+			"explanation":  "Examined both installations",
+		},
+	)
+	d.finish(t, "done", "Both installed")
+	state := p.until(t, func(s *v1.Design) bool {
+		return s.Delivered != nil && s.Invocations[len(s.Invocations)-1].Status == "done"
+	})
+	if len(state.Releases) != 2 || len(state.Invocations) != 9 || len(state.Delivered.Releases) != 2 {
+		t.Fatal(state)
+	}
+	wantExit(t, daemon.stop(t), 0)
+}

@@ -16,6 +16,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/delivery/knowledge"
+	"github.com/joshsymonds/orrery/internal/delivery/peer"
 	"github.com/joshsymonds/orrery/internal/delivery/workspace"
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
@@ -212,6 +213,9 @@ func (c *Controller) Inspect(
 ) (*connect.Response[v1.InspectResponse], error) {
 	req := r.Msg
 	actor := r.Header().Get(protocol.HeaderSession)
+	if err := c.authorize(ctx, actor); err != nil {
+		return nil, err
+	}
 	if req.DesignId == "" && actor == "" {
 		return c.list(ctx)
 	}
@@ -291,4 +295,11 @@ func New(db *store.Store, steps *enginehost.Steps, dir, host string, logger *slo
 		wake:  make(chan struct{}, 1),
 		now:   time.Now,
 	}
+}
+
+func (c *Controller) authorize(ctx context.Context, actor string) error {
+	if err := peer.Authorize(ctx, filepath.Dir(c.root), actor); err != nil {
+		return denied(err.Error())
+	}
+	return nil
 }
