@@ -92,7 +92,9 @@ func priorReviews(flow store.EpicFlow) []enginehost.ReleasePriorReview {
 		}
 		if review, open := enginehost.PriorReleaseReview(step, flow.Checks...); open {
 			review.Pending = pendingReview(flow, step)
-			prior = append(prior, review)
+			if review.Pending || len(review.Findings) > 0 {
+				prior = append(prior, review)
+			}
 		}
 	}
 	return prior

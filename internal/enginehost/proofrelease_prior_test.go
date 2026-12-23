@@ -147,3 +147,36 @@ func TestReleaseReviewRejectsIncompleteDispositions(t *testing.T) {
 		}
 	}
 }
+
+// The reviewer can return a defect that survived a correction without
+// duplicating the challenge. A new defect does not hide the earlier one.
+func TestReturnUnresolvedPriorFinding(t *testing.T) {
+	t.Parallel()
+	for _, another := range []bool{false, true} {
+		answer := priorAnswer(t, func(a map[string]any, rows []map[string]any) {
+			a["returnToEngineer"] = true
+			rows[0]["resolved"], rows[0]["reason"] = false, "the corrected command still says goodbye"
+			if another {
+				ch := challengeAnswer(a, 2)
+				ch["blocking"], ch["claims"], ch["finding"] = true, []int{2}, "Wrong case."
+				claimAnswer(a, 1)["reviewUncertainties"] = []string{"Wrong case."}
+			}
+		})
+		f := priorFixture(answer)
+		f.brief.Commissioned = true
+		verdicts, err := f.review(t)
+		if err != nil || len(verdicts) != 2 {
+			t.Errorf("extra challenge %t: %v", another, err)
+			continue
+		}
+		for _, v := range verdicts {
+			c := v.Correction
+			if c == nil || !strings.Contains(c.Findings, "goodbye printed") ||
+				!strings.Contains(c.Findings, "still says goodbye") ||
+				strings.Contains(c.Findings, "Wrong case.") != another ||
+				strings.Contains(c.Findings, "no load measurement") {
+				t.Errorf("extra challenge %t: missing or misattributed correction %v", another, c)
+			}
+		}
+	}
+}
