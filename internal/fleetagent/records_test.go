@@ -150,13 +150,8 @@ func harmlessWorks(root string) []*fleetv1.Work {
 	works := []*fleetv1.Work{
 		{Kind: &fleetv1.Work_Cursor{Cursor: &fleetv1.Cursor{}}},
 		{Kind: &fleetv1.Work_Sessions{Sessions: &fleetv1.Sessions{}}},
-		{Kind: &fleetv1.Work_ProcessAlive{ProcessAlive: &fleetv1.ProcessAlive{}}},
-		{Kind: &fleetv1.Work_HolderAlive{HolderAlive: &fleetv1.HolderAlive{}}},
-		{Kind: &fleetv1.Work_ExitRecord{ExitRecord: &fleetv1.ExitRecord{}}},
-		{Kind: &fleetv1.Work_KillLeftovers{KillLeftovers: &fleetv1.KillLeftovers{}}},
 		fileWork(fleetv1.FileOperation_FILE_OPERATION_READ),
 		fileWork(fleetv1.FileOperation_FILE_OPERATION_READ_ROOTED),
-		fileWork(fleetv1.FileOperation_FILE_OPERATION_READ_ROOTED_CHUNK),
 		fileWork(fleetv1.FileOperation_FILE_OPERATION_STAT),
 		fileWork(fleetv1.FileOperation_FILE_OPERATION_LSTAT),
 		fileWork(fleetv1.FileOperation_FILE_OPERATION_READ_DIR),
@@ -184,16 +179,9 @@ func effectWorks() []*fleetv1.Work {
 		{Kind: &fleetv1.Work_Clear{Clear: &fleetv1.Clear{}}},
 		{Kind: &fleetv1.Work_StopOrphan{StopOrphan: &fleetv1.StopOrphan{}}},
 		{Kind: &fleetv1.Work_Git{Git: &fleetv1.Git{}}},
-		{Kind: &fleetv1.Work_Command{Command: &fleetv1.Command{}}},
 		fileWork(fleetv1.FileOperation_FILE_OPERATION_WRITE),
-		fileWork(fleetv1.FileOperation_FILE_OPERATION_SYMLINK),
-		fileWork(fleetv1.FileOperation_FILE_OPERATION_MKDIR_TEMP),
 		fileWork(fleetv1.FileOperation_FILE_OPERATION_MKDIR_ALL),
-		fileWork(fleetv1.FileOperation_FILE_OPERATION_REMOVE),
 		fileWork(fleetv1.FileOperation_FILE_OPERATION_REMOVE_ALL),
-		{Kind: &fleetv1.Work_GateLaunch{GateLaunch: &fleetv1.GateLaunch{}}},
-		{Kind: &fleetv1.Work_GateStop{GateStop: &fleetv1.GateStop{}}},
-		{Kind: &fleetv1.Work_GateClear{GateClear: &fleetv1.GateClear{}}},
 		{Kind: &fleetv1.Work_WakePane{WakePane: &fleetv1.WakePane{}}},
 		{Kind: &fleetv1.Work_DeclinePane{DeclinePane: &fleetv1.DeclinePane{}}},
 	}
@@ -476,9 +464,9 @@ func TestNodeAnswersOnceRestartRerunsHarmless(t *testing.T) {
 			t.Errorf("answer to work %s = %v, want an ok result of build %s", work.GetId(), r, testBuild)
 		}
 	}
-	// The host carries out six host-work kinds and seven file reads.
-	if n := host.total(); n != 13 {
-		t.Errorf("the host carried out %d host works, want 13, once each", n)
+	// The host carries out two host-work kinds and six file reads.
+	if n := host.total(); n != 8 {
+		t.Errorf("the host carried out %d host works, want 8, once each", n)
 	}
 	if counts := panes.callCounts(); !maps.Equal(counts, map[string]int{
 		"Screen": 1, "Conversation": 1, "Older": 1, "PullQueued": 1, "WatchConversation": 1,
@@ -548,40 +536,27 @@ func TestNodeAnswersOnceRestartInterruptsSends(t *testing.T) {
 	}
 }
 
-// TestNodeAnswersOnceUpdateKeepsUnitCheck checks that an install the agent started is recorded as started, and that after a
-// restart it is not run again: the agent checks its unit, and the unit's end answers the Work, which then removes its records.
-func TestNodeAnswersOnceUpdateKeepsUnitCheck(t *testing.T) {
+// TestNodeAnswersOnceEmptyDoneFileHoldsNoResult checks that an empty done file, as an earlier build left for a started install,
+// is not sent as a Result, and that a Work under its id is carried out and answered.
+func TestNodeAnswersOnceEmptyDoneFileHoldsNoResult(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()
-	sys := newFakeSystemd(stateDir)
-	sys.state = unitActiveState
-	cfg := fleetagent.Config{Build: preBuild, StateDir: stateDir, RunUnit: sys.RunUnit, UnitState: sys.UnitState}
-
-	first := startAgent(t, cfg, updateWork())
-	recv(t, first, sys.runs)
-	first.stop(t)
-	var started fleetv1.Work
-	if ok, err := readRecord(stateDir, "started", updateID, &started); !ok || err != nil ||
-		!proto.Equal(&started, updateWork()) {
-		t.Errorf("started file of the install = %v (present %t, err %v), want the update work", &started, ok, err)
+	dir := filepath.Join(stateDir, "fleet", "done")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatalf("make the done directory: %v", err)
 	}
-
-	clock := newFakeClock()
-	cfg.Clock = clock
-	second := startAgent(t, cfg, updateWork())
-	if asked := recv(t, second, sys.asked); asked != unitName {
-		t.Errorf("UnitState was asked about %q, want %q", asked, unitName)
+	if err := os.WriteFile(filepath.Join(dir, "7"), nil, 0o600); err != nil {
+		t.Fatalf("write the empty done file: %v", err)
 	}
-	watch := recv(t, second, clock.waits)
-	if n := len(sys.runs); n != 0 {
-		t.Errorf("RunUnit was called %d times while unit %s is active, want none", n, unitName)
+	host := newCountingHostWork()
+	controller := newPaneController(nil, takeStream{works: []*fleetv1.Work{sessionsWork("7")}, hold: true})
+	cancel, done := startRecordTake(t, fleetagent.Config{StateDir: stateDir, HostWork: host}, controller)
+	got := (<-controller.reports).GetResult()
+	stopRecordTake(t, cancel, done)
+	if want := (&fleetv1.Result{Id: "7", Ok: true, Build: testBuild}); !proto.Equal(got, want) {
+		t.Errorf("first report = %v, want %v", got, want)
 	}
-	sys.state = "inactive"
-	watch.ch <- time.Time{}
-	got := nextResult(t, second)
-	second.stop(t)
-	checkEnded(t, got)
-	if n := len(sys.runs); n != 0 {
-		t.Errorf("RunUnit was called %d times after the restart, want none", n)
+	if n := host.countOf("7"); n != 1 {
+		t.Errorf("work 7 was carried out %d times, want once", n)
 	}
 }

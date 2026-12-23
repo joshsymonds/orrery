@@ -24,14 +24,12 @@ const (
 )
 
 // WorkKind names the kind of a Work, one value for each field of the Work's kind oneof. Each value is the number of the
-// field it names, so WORK_KIND_CANCEL is 37, and 1 names no field.
+// field it names, so WORK_KIND_CANCEL is 37.
 type WorkKind int32
 
 const (
 	// The Work has no kind.
 	WorkKind_WORK_KIND_UNSPECIFIED WorkKind = 0
-	// The kind of update_orrery.
-	WorkKind_WORK_KIND_UPDATE_ORRERY WorkKind = 2
 	// The kind of screen.
 	WorkKind_WORK_KIND_SCREEN WorkKind = 3
 	// The kind of conversation.
@@ -66,24 +64,8 @@ const (
 	WorkKind_WORK_KIND_SESSIONS WorkKind = 20
 	// The kind of git.
 	WorkKind_WORK_KIND_GIT WorkKind = 22
-	// The kind of command.
-	WorkKind_WORK_KIND_COMMAND WorkKind = 23
 	// The kind of file.
 	WorkKind_WORK_KIND_FILE WorkKind = 24
-	// The kind of gate_launch.
-	WorkKind_WORK_KIND_GATE_LAUNCH WorkKind = 25
-	// The kind of gate_stop.
-	WorkKind_WORK_KIND_GATE_STOP WorkKind = 27
-	// The kind of gate_clear.
-	WorkKind_WORK_KIND_GATE_CLEAR WorkKind = 28
-	// The kind of exit_record.
-	WorkKind_WORK_KIND_EXIT_RECORD WorkKind = 29
-	// The kind of kill_leftovers.
-	WorkKind_WORK_KIND_KILL_LEFTOVERS WorkKind = 30
-	// The kind of process_alive.
-	WorkKind_WORK_KIND_PROCESS_ALIVE WorkKind = 31
-	// The kind of holder_alive.
-	WorkKind_WORK_KIND_HOLDER_ALIVE WorkKind = 32
 	// The kind of wake_pane.
 	WorkKind_WORK_KIND_WAKE_PANE WorkKind = 34
 	// The kind of decline_pane.
@@ -98,15 +80,12 @@ const (
 	WorkKind_WORK_KIND_CURSOR WorkKind = 40
 	// The kind of open_pane.
 	WorkKind_WORK_KIND_OPEN_PANE WorkKind = 41
-	// The kind of agent_folder.
-	WorkKind_WORK_KIND_AGENT_FOLDER WorkKind = 42
 )
 
 // Enum value maps for WorkKind.
 var (
 	WorkKind_name = map[int32]string{
 		0:  "WORK_KIND_UNSPECIFIED",
-		2:  "WORK_KIND_UPDATE_ORRERY",
 		3:  "WORK_KIND_SCREEN",
 		4:  "WORK_KIND_CONVERSATION",
 		5:  "WORK_KIND_SEND_TEXT",
@@ -124,15 +103,7 @@ var (
 		18: "WORK_KIND_STOP_ORPHAN",
 		20: "WORK_KIND_SESSIONS",
 		22: "WORK_KIND_GIT",
-		23: "WORK_KIND_COMMAND",
 		24: "WORK_KIND_FILE",
-		25: "WORK_KIND_GATE_LAUNCH",
-		27: "WORK_KIND_GATE_STOP",
-		28: "WORK_KIND_GATE_CLEAR",
-		29: "WORK_KIND_EXIT_RECORD",
-		30: "WORK_KIND_KILL_LEFTOVERS",
-		31: "WORK_KIND_PROCESS_ALIVE",
-		32: "WORK_KIND_HOLDER_ALIVE",
 		34: "WORK_KIND_WAKE_PANE",
 		35: "WORK_KIND_DECLINE_PANE",
 		37: "WORK_KIND_CANCEL",
@@ -140,11 +111,9 @@ var (
 		39: "WORK_KIND_WRITE",
 		40: "WORK_KIND_CURSOR",
 		41: "WORK_KIND_OPEN_PANE",
-		42: "WORK_KIND_AGENT_FOLDER",
 	}
 	WorkKind_value = map[string]int32{
 		"WORK_KIND_UNSPECIFIED":        0,
-		"WORK_KIND_UPDATE_ORRERY":      2,
 		"WORK_KIND_SCREEN":             3,
 		"WORK_KIND_CONVERSATION":       4,
 		"WORK_KIND_SEND_TEXT":          5,
@@ -162,15 +131,7 @@ var (
 		"WORK_KIND_STOP_ORPHAN":        18,
 		"WORK_KIND_SESSIONS":           20,
 		"WORK_KIND_GIT":                22,
-		"WORK_KIND_COMMAND":            23,
 		"WORK_KIND_FILE":               24,
-		"WORK_KIND_GATE_LAUNCH":        25,
-		"WORK_KIND_GATE_STOP":          27,
-		"WORK_KIND_GATE_CLEAR":         28,
-		"WORK_KIND_EXIT_RECORD":        29,
-		"WORK_KIND_KILL_LEFTOVERS":     30,
-		"WORK_KIND_PROCESS_ALIVE":      31,
-		"WORK_KIND_HOLDER_ALIVE":       32,
 		"WORK_KIND_WAKE_PANE":          34,
 		"WORK_KIND_DECLINE_PANE":       35,
 		"WORK_KIND_CANCEL":             37,
@@ -178,7 +139,6 @@ var (
 		"WORK_KIND_WRITE":              39,
 		"WORK_KIND_CURSOR":             40,
 		"WORK_KIND_OPEN_PANE":          41,
-		"WORK_KIND_AGENT_FOLDER":       42,
 	}
 )
 
@@ -227,21 +187,12 @@ const (
 	FileOperation_FILE_OPERATION_READ_DIR FileOperation = 5
 	// WriteFile on the path with the data and permission, as the op write names it.
 	FileOperation_FILE_OPERATION_WRITE FileOperation = 6
-	// Symlink of the target at the path, as the op symlink names it.
-	FileOperation_FILE_OPERATION_SYMLINK FileOperation = 7
-	// MkdirTemp in the path with the pattern, as the op mkdir-temp names it.
-	FileOperation_FILE_OPERATION_MKDIR_TEMP FileOperation = 8
 	// MkdirAll on the path with the permission, as the op mkdir-all names it.
 	FileOperation_FILE_OPERATION_MKDIR_ALL FileOperation = 9
-	// Remove on the path, as the op remove names it.
-	FileOperation_FILE_OPERATION_REMOVE FileOperation = 10
 	// RemoveAll on the path, as the op remove-all names it.
 	FileOperation_FILE_OPERATION_REMOVE_ALL FileOperation = 11
 	// EvalSymlinks on the path, as the op eval-symlinks names it.
 	FileOperation_FILE_OPERATION_EVAL_SYMLINKS FileOperation = 12
-	// A bounded read of a regular file inside root. Older agents refuse this
-	// operation instead of interpreting a range request as a whole-file read.
-	FileOperation_FILE_OPERATION_READ_ROOTED_CHUNK FileOperation = 13
 )
 
 // Enum value maps for FileOperation.
@@ -254,29 +205,21 @@ var (
 		4:  "FILE_OPERATION_LSTAT",
 		5:  "FILE_OPERATION_READ_DIR",
 		6:  "FILE_OPERATION_WRITE",
-		7:  "FILE_OPERATION_SYMLINK",
-		8:  "FILE_OPERATION_MKDIR_TEMP",
 		9:  "FILE_OPERATION_MKDIR_ALL",
-		10: "FILE_OPERATION_REMOVE",
 		11: "FILE_OPERATION_REMOVE_ALL",
 		12: "FILE_OPERATION_EVAL_SYMLINKS",
-		13: "FILE_OPERATION_READ_ROOTED_CHUNK",
 	}
 	FileOperation_value = map[string]int32{
-		"FILE_OPERATION_UNSPECIFIED":       0,
-		"FILE_OPERATION_READ":              1,
-		"FILE_OPERATION_READ_ROOTED":       2,
-		"FILE_OPERATION_STAT":              3,
-		"FILE_OPERATION_LSTAT":             4,
-		"FILE_OPERATION_READ_DIR":          5,
-		"FILE_OPERATION_WRITE":             6,
-		"FILE_OPERATION_SYMLINK":           7,
-		"FILE_OPERATION_MKDIR_TEMP":        8,
-		"FILE_OPERATION_MKDIR_ALL":         9,
-		"FILE_OPERATION_REMOVE":            10,
-		"FILE_OPERATION_REMOVE_ALL":        11,
-		"FILE_OPERATION_EVAL_SYMLINKS":     12,
-		"FILE_OPERATION_READ_ROOTED_CHUNK": 13,
+		"FILE_OPERATION_UNSPECIFIED":   0,
+		"FILE_OPERATION_READ":          1,
+		"FILE_OPERATION_READ_ROOTED":   2,
+		"FILE_OPERATION_STAT":          3,
+		"FILE_OPERATION_LSTAT":         4,
+		"FILE_OPERATION_READ_DIR":      5,
+		"FILE_OPERATION_WRITE":         6,
+		"FILE_OPERATION_MKDIR_ALL":     9,
+		"FILE_OPERATION_REMOVE_ALL":    11,
+		"FILE_OPERATION_EVAL_SYMLINKS": 12,
 	}
 )
 
@@ -371,235 +314,6 @@ func (OpenKind) EnumDescriptor() ([]byte, []int) {
 	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{2}
 }
 
-type FleetWorkKind int32
-
-const (
-	FleetWorkKind_FLEET_WORK_KIND_UNSPECIFIED  FleetWorkKind = 0
-	FleetWorkKind_FLEET_WORK_KIND_GATE         FleetWorkKind = 1
-	FleetWorkKind_FLEET_WORK_KIND_CAPTURE      FleetWorkKind = 2
-	FleetWorkKind_FLEET_WORK_KIND_EVIDENCE_RUN FleetWorkKind = 3
-	FleetWorkKind_FLEET_WORK_KIND_REPRODUCTION FleetWorkKind = 4
-	FleetWorkKind_FLEET_WORK_KIND_COMMAND      FleetWorkKind = 5
-)
-
-// Enum value maps for FleetWorkKind.
-var (
-	FleetWorkKind_name = map[int32]string{
-		0: "FLEET_WORK_KIND_UNSPECIFIED",
-		1: "FLEET_WORK_KIND_GATE",
-		2: "FLEET_WORK_KIND_CAPTURE",
-		3: "FLEET_WORK_KIND_EVIDENCE_RUN",
-		4: "FLEET_WORK_KIND_REPRODUCTION",
-		5: "FLEET_WORK_KIND_COMMAND",
-	}
-	FleetWorkKind_value = map[string]int32{
-		"FLEET_WORK_KIND_UNSPECIFIED":  0,
-		"FLEET_WORK_KIND_GATE":         1,
-		"FLEET_WORK_KIND_CAPTURE":      2,
-		"FLEET_WORK_KIND_EVIDENCE_RUN": 3,
-		"FLEET_WORK_KIND_REPRODUCTION": 4,
-		"FLEET_WORK_KIND_COMMAND":      5,
-	}
-)
-
-func (x FleetWorkKind) Enum() *FleetWorkKind {
-	p := new(FleetWorkKind)
-	*p = x
-	return p
-}
-
-func (x FleetWorkKind) String() string {
-	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
-}
-
-func (FleetWorkKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_orrery_fleet_v1_fleet_proto_enumTypes[3].Descriptor()
-}
-
-func (FleetWorkKind) Type() protoreflect.EnumType {
-	return &file_orrery_fleet_v1_fleet_proto_enumTypes[3]
-}
-
-func (x FleetWorkKind) Number() protoreflect.EnumNumber {
-	return protoreflect.EnumNumber(x)
-}
-
-// Deprecated: Use FleetWorkKind.Descriptor instead.
-func (FleetWorkKind) EnumDescriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{3}
-}
-
-type FleetSource int32
-
-const (
-	FleetSource_FLEET_SOURCE_UNSPECIFIED        FleetSource = 0
-	FleetSource_FLEET_SOURCE_PROJECT            FleetSource = 1
-	FleetSource_FLEET_SOURCE_INSTALLED          FleetSource = 2
-	FleetSource_FLEET_SOURCE_LEGACY_ORIGIN_ONLY FleetSource = 3
-)
-
-// Enum value maps for FleetSource.
-var (
-	FleetSource_name = map[int32]string{
-		0: "FLEET_SOURCE_UNSPECIFIED",
-		1: "FLEET_SOURCE_PROJECT",
-		2: "FLEET_SOURCE_INSTALLED",
-		3: "FLEET_SOURCE_LEGACY_ORIGIN_ONLY",
-	}
-	FleetSource_value = map[string]int32{
-		"FLEET_SOURCE_UNSPECIFIED":        0,
-		"FLEET_SOURCE_PROJECT":            1,
-		"FLEET_SOURCE_INSTALLED":          2,
-		"FLEET_SOURCE_LEGACY_ORIGIN_ONLY": 3,
-	}
-)
-
-func (x FleetSource) Enum() *FleetSource {
-	p := new(FleetSource)
-	*p = x
-	return p
-}
-
-func (x FleetSource) String() string {
-	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
-}
-
-func (FleetSource) Descriptor() protoreflect.EnumDescriptor {
-	return file_orrery_fleet_v1_fleet_proto_enumTypes[4].Descriptor()
-}
-
-func (FleetSource) Type() protoreflect.EnumType {
-	return &file_orrery_fleet_v1_fleet_proto_enumTypes[4]
-}
-
-func (x FleetSource) Number() protoreflect.EnumNumber {
-	return protoreflect.EnumNumber(x)
-}
-
-// Deprecated: Use FleetSource.Descriptor instead.
-func (FleetSource) EnumDescriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{4}
-}
-
-type FleetDecision int32
-
-const (
-	FleetDecision_FLEET_DECISION_UNSPECIFIED FleetDecision = 0
-	FleetDecision_FLEET_DECISION_HOLD        FleetDecision = 1
-	FleetDecision_FLEET_DECISION_GRANT       FleetDecision = 2
-	FleetDecision_FLEET_DECISION_RELEASE     FleetDecision = 3
-	FleetDecision_FLEET_DECISION_RECONCILE   FleetDecision = 4
-	FleetDecision_FLEET_DECISION_DECLINE     FleetDecision = 5
-)
-
-// Enum value maps for FleetDecision.
-var (
-	FleetDecision_name = map[int32]string{
-		0: "FLEET_DECISION_UNSPECIFIED",
-		1: "FLEET_DECISION_HOLD",
-		2: "FLEET_DECISION_GRANT",
-		3: "FLEET_DECISION_RELEASE",
-		4: "FLEET_DECISION_RECONCILE",
-		5: "FLEET_DECISION_DECLINE",
-	}
-	FleetDecision_value = map[string]int32{
-		"FLEET_DECISION_UNSPECIFIED": 0,
-		"FLEET_DECISION_HOLD":        1,
-		"FLEET_DECISION_GRANT":       2,
-		"FLEET_DECISION_RELEASE":     3,
-		"FLEET_DECISION_RECONCILE":   4,
-		"FLEET_DECISION_DECLINE":     5,
-	}
-)
-
-func (x FleetDecision) Enum() *FleetDecision {
-	p := new(FleetDecision)
-	*p = x
-	return p
-}
-
-func (x FleetDecision) String() string {
-	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
-}
-
-func (FleetDecision) Descriptor() protoreflect.EnumDescriptor {
-	return file_orrery_fleet_v1_fleet_proto_enumTypes[5].Descriptor()
-}
-
-func (FleetDecision) Type() protoreflect.EnumType {
-	return &file_orrery_fleet_v1_fleet_proto_enumTypes[5]
-}
-
-func (x FleetDecision) Number() protoreflect.EnumNumber {
-	return protoreflect.EnumNumber(x)
-}
-
-// Deprecated: Use FleetDecision.Descriptor instead.
-func (FleetDecision) EnumDescriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{5}
-}
-
-type FleetOutcome int32
-
-const (
-	FleetOutcome_FLEET_OUTCOME_UNSPECIFIED FleetOutcome = 0
-	FleetOutcome_FLEET_OUTCOME_SUCCEEDED   FleetOutcome = 1
-	FleetOutcome_FLEET_OUTCOME_FAILED      FleetOutcome = 2
-	FleetOutcome_FLEET_OUTCOME_INTERRUPTED FleetOutcome = 3
-	FleetOutcome_FLEET_OUTCOME_UNCERTAIN   FleetOutcome = 4
-	FleetOutcome_FLEET_OUTCOME_CANCELLED   FleetOutcome = 5
-	FleetOutcome_FLEET_OUTCOME_LOST        FleetOutcome = 6
-)
-
-// Enum value maps for FleetOutcome.
-var (
-	FleetOutcome_name = map[int32]string{
-		0: "FLEET_OUTCOME_UNSPECIFIED",
-		1: "FLEET_OUTCOME_SUCCEEDED",
-		2: "FLEET_OUTCOME_FAILED",
-		3: "FLEET_OUTCOME_INTERRUPTED",
-		4: "FLEET_OUTCOME_UNCERTAIN",
-		5: "FLEET_OUTCOME_CANCELLED",
-		6: "FLEET_OUTCOME_LOST",
-	}
-	FleetOutcome_value = map[string]int32{
-		"FLEET_OUTCOME_UNSPECIFIED": 0,
-		"FLEET_OUTCOME_SUCCEEDED":   1,
-		"FLEET_OUTCOME_FAILED":      2,
-		"FLEET_OUTCOME_INTERRUPTED": 3,
-		"FLEET_OUTCOME_UNCERTAIN":   4,
-		"FLEET_OUTCOME_CANCELLED":   5,
-		"FLEET_OUTCOME_LOST":        6,
-	}
-)
-
-func (x FleetOutcome) Enum() *FleetOutcome {
-	p := new(FleetOutcome)
-	*p = x
-	return p
-}
-
-func (x FleetOutcome) String() string {
-	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
-}
-
-func (FleetOutcome) Descriptor() protoreflect.EnumDescriptor {
-	return file_orrery_fleet_v1_fleet_proto_enumTypes[6].Descriptor()
-}
-
-func (FleetOutcome) Type() protoreflect.EnumType {
-	return &file_orrery_fleet_v1_fleet_proto_enumTypes[6]
-}
-
-func (x FleetOutcome) Number() protoreflect.EnumNumber {
-	return protoreflect.EnumNumber(x)
-}
-
-// Deprecated: Use FleetOutcome.Descriptor instead.
-func (FleetOutcome) EnumDescriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{6}
-}
-
 // PaneState names the state of a Claude Code pane, one value for each protocol.State.
 type PaneState int32
 
@@ -641,11 +355,11 @@ func (x PaneState) String() string {
 }
 
 func (PaneState) Descriptor() protoreflect.EnumDescriptor {
-	return file_orrery_fleet_v1_fleet_proto_enumTypes[7].Descriptor()
+	return file_orrery_fleet_v1_fleet_proto_enumTypes[3].Descriptor()
 }
 
 func (PaneState) Type() protoreflect.EnumType {
-	return &file_orrery_fleet_v1_fleet_proto_enumTypes[7]
+	return &file_orrery_fleet_v1_fleet_proto_enumTypes[3]
 }
 
 func (x PaneState) Number() protoreflect.EnumNumber {
@@ -654,7 +368,7 @@ func (x PaneState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use PaneState.Descriptor instead.
 func (PaneState) EnumDescriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{7}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{3}
 }
 
 // ResultCode names why a failed Result failed: a Connect code name, or a holder class the node protocol names.
@@ -786,11 +500,11 @@ func (x ResultCode) String() string {
 }
 
 func (ResultCode) Descriptor() protoreflect.EnumDescriptor {
-	return file_orrery_fleet_v1_fleet_proto_enumTypes[8].Descriptor()
+	return file_orrery_fleet_v1_fleet_proto_enumTypes[4].Descriptor()
 }
 
 func (ResultCode) Type() protoreflect.EnumType {
-	return &file_orrery_fleet_v1_fleet_proto_enumTypes[8]
+	return &file_orrery_fleet_v1_fleet_proto_enumTypes[4]
 }
 
 func (x ResultCode) Number() protoreflect.EnumNumber {
@@ -799,7 +513,7 @@ func (x ResultCode) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ResultCode.Descriptor instead.
 func (ResultCode) EnumDescriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{8}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{4}
 }
 
 // ExitReason names why a child ended, as a holder's exit record gives it.
@@ -812,8 +526,6 @@ const (
 	ExitReason_EXIT_REASON_EXITED ExitReason = 1
 	// A controller's stop, or a signal to the holder, stopped the child, as the reason stopped names it.
 	ExitReason_EXIT_REASON_STOPPED ExitReason = 2
-	// A gate child ran past its gate limit, so the holder stopped it, as the reason limit names it.
-	ExitReason_EXIT_REASON_LIMIT ExitReason = 3
 )
 
 // Enum value maps for ExitReason.
@@ -822,13 +534,11 @@ var (
 		0: "EXIT_REASON_UNSPECIFIED",
 		1: "EXIT_REASON_EXITED",
 		2: "EXIT_REASON_STOPPED",
-		3: "EXIT_REASON_LIMIT",
 	}
 	ExitReason_value = map[string]int32{
 		"EXIT_REASON_UNSPECIFIED": 0,
 		"EXIT_REASON_EXITED":      1,
 		"EXIT_REASON_STOPPED":     2,
-		"EXIT_REASON_LIMIT":       3,
 	}
 )
 
@@ -843,11 +553,11 @@ func (x ExitReason) String() string {
 }
 
 func (ExitReason) Descriptor() protoreflect.EnumDescriptor {
-	return file_orrery_fleet_v1_fleet_proto_enumTypes[9].Descriptor()
+	return file_orrery_fleet_v1_fleet_proto_enumTypes[5].Descriptor()
 }
 
 func (ExitReason) Type() protoreflect.EnumType {
-	return &file_orrery_fleet_v1_fleet_proto_enumTypes[9]
+	return &file_orrery_fleet_v1_fleet_proto_enumTypes[5]
 }
 
 func (x ExitReason) Number() protoreflect.EnumNumber {
@@ -856,7 +566,7 @@ func (x ExitReason) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ExitReason.Descriptor instead.
 func (ExitReason) EnumDescriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{9}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{5}
 }
 
 // FileErrno names an fs error a file answer carries, as the node protocol's FileErrno names it.
@@ -904,11 +614,11 @@ func (x FileErrno) String() string {
 }
 
 func (FileErrno) Descriptor() protoreflect.EnumDescriptor {
-	return file_orrery_fleet_v1_fleet_proto_enumTypes[10].Descriptor()
+	return file_orrery_fleet_v1_fleet_proto_enumTypes[6].Descriptor()
 }
 
 func (FileErrno) Type() protoreflect.EnumType {
-	return &file_orrery_fleet_v1_fleet_proto_enumTypes[10]
+	return &file_orrery_fleet_v1_fleet_proto_enumTypes[6]
 }
 
 func (x FileErrno) Number() protoreflect.EnumNumber {
@@ -917,7 +627,7 @@ func (x FileErrno) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use FileErrno.Descriptor instead.
 func (FileErrno) EnumDescriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{10}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{6}
 }
 
 // DeskLineKind names the kind of a line of the desk stream, one value for each kind the stream carries.
@@ -957,11 +667,11 @@ func (x DeskLineKind) String() string {
 }
 
 func (DeskLineKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_orrery_fleet_v1_fleet_proto_enumTypes[11].Descriptor()
+	return file_orrery_fleet_v1_fleet_proto_enumTypes[7].Descriptor()
 }
 
 func (DeskLineKind) Type() protoreflect.EnumType {
-	return &file_orrery_fleet_v1_fleet_proto_enumTypes[11]
+	return &file_orrery_fleet_v1_fleet_proto_enumTypes[7]
 }
 
 func (x DeskLineKind) Number() protoreflect.EnumNumber {
@@ -970,7 +680,7 @@ func (x DeskLineKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use DeskLineKind.Descriptor instead.
 func (DeskLineKind) EnumDescriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{11}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{7}
 }
 
 // NoticeState names the state a notice reports, one value for each state the desk stream carries.
@@ -1030,11 +740,11 @@ func (x NoticeState) String() string {
 }
 
 func (NoticeState) Descriptor() protoreflect.EnumDescriptor {
-	return file_orrery_fleet_v1_fleet_proto_enumTypes[12].Descriptor()
+	return file_orrery_fleet_v1_fleet_proto_enumTypes[8].Descriptor()
 }
 
 func (NoticeState) Type() protoreflect.EnumType {
-	return &file_orrery_fleet_v1_fleet_proto_enumTypes[12]
+	return &file_orrery_fleet_v1_fleet_proto_enumTypes[8]
 }
 
 func (x NoticeState) Number() protoreflect.EnumNumber {
@@ -1043,7 +753,7 @@ func (x NoticeState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use NoticeState.Descriptor instead.
 func (NoticeState) EnumDescriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{12}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{8}
 }
 
 // TakeRequest asks for the caller's host's work. It has no fields.
@@ -1139,7 +849,6 @@ type Work struct {
 	//
 	// Types that are valid to be assigned to Kind:
 	//
-	//	*Work_UpdateOrrery
 	//	*Work_Screen
 	//	*Work_Conversation
 	//	*Work_SendText
@@ -1157,15 +866,7 @@ type Work struct {
 	//	*Work_StopOrphan
 	//	*Work_Sessions
 	//	*Work_Git
-	//	*Work_Command
 	//	*Work_File
-	//	*Work_GateLaunch
-	//	*Work_GateStop
-	//	*Work_GateClear
-	//	*Work_ExitRecord
-	//	*Work_KillLeftovers
-	//	*Work_ProcessAlive
-	//	*Work_HolderAlive
 	//	*Work_WakePane
 	//	*Work_DeclinePane
 	//	*Work_Cancel
@@ -1173,7 +874,6 @@ type Work struct {
 	//	*Work_Write
 	//	*Work_Cursor
 	//	*Work_OpenPane
-	//	*Work_AgentFolder
 	Kind          isWork_Kind `protobuf_oneof:"kind"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1219,15 +919,6 @@ func (x *Work) GetId() string {
 func (x *Work) GetKind() isWork_Kind {
 	if x != nil {
 		return x.Kind
-	}
-	return nil
-}
-
-func (x *Work) GetUpdateOrrery() *UpdateOrrery {
-	if x != nil {
-		if x, ok := x.Kind.(*Work_UpdateOrrery); ok {
-			return x.UpdateOrrery
-		}
 	}
 	return nil
 }
@@ -1385,82 +1076,10 @@ func (x *Work) GetGit() *Git {
 	return nil
 }
 
-func (x *Work) GetCommand() *Command {
-	if x != nil {
-		if x, ok := x.Kind.(*Work_Command); ok {
-			return x.Command
-		}
-	}
-	return nil
-}
-
 func (x *Work) GetFile() *File {
 	if x != nil {
 		if x, ok := x.Kind.(*Work_File); ok {
 			return x.File
-		}
-	}
-	return nil
-}
-
-func (x *Work) GetGateLaunch() *GateLaunch {
-	if x != nil {
-		if x, ok := x.Kind.(*Work_GateLaunch); ok {
-			return x.GateLaunch
-		}
-	}
-	return nil
-}
-
-func (x *Work) GetGateStop() *GateStop {
-	if x != nil {
-		if x, ok := x.Kind.(*Work_GateStop); ok {
-			return x.GateStop
-		}
-	}
-	return nil
-}
-
-func (x *Work) GetGateClear() *GateClear {
-	if x != nil {
-		if x, ok := x.Kind.(*Work_GateClear); ok {
-			return x.GateClear
-		}
-	}
-	return nil
-}
-
-func (x *Work) GetExitRecord() *ExitRecord {
-	if x != nil {
-		if x, ok := x.Kind.(*Work_ExitRecord); ok {
-			return x.ExitRecord
-		}
-	}
-	return nil
-}
-
-func (x *Work) GetKillLeftovers() *KillLeftovers {
-	if x != nil {
-		if x, ok := x.Kind.(*Work_KillLeftovers); ok {
-			return x.KillLeftovers
-		}
-	}
-	return nil
-}
-
-func (x *Work) GetProcessAlive() *ProcessAlive {
-	if x != nil {
-		if x, ok := x.Kind.(*Work_ProcessAlive); ok {
-			return x.ProcessAlive
-		}
-	}
-	return nil
-}
-
-func (x *Work) GetHolderAlive() *HolderAlive {
-	if x != nil {
-		if x, ok := x.Kind.(*Work_HolderAlive); ok {
-			return x.HolderAlive
 		}
 	}
 	return nil
@@ -1529,22 +1148,8 @@ func (x *Work) GetOpenPane() *OpenPane {
 	return nil
 }
 
-func (x *Work) GetAgentFolder() *AgentFolder {
-	if x != nil {
-		if x, ok := x.Kind.(*Work_AgentFolder); ok {
-			return x.AgentFolder
-		}
-	}
-	return nil
-}
-
 type isWork_Kind interface {
 	isWork_Kind()
-}
-
-type Work_UpdateOrrery struct {
-	// UpdateOrrery asks the host to install the build of orrery that a commit names.
-	UpdateOrrery *UpdateOrrery `protobuf:"bytes,2,opt,name=update_orrery,json=updateOrrery,proto3,oneof"`
 }
 
 type Work_Screen struct {
@@ -1636,52 +1241,9 @@ type Work_Git struct {
 	Git *Git `protobuf:"bytes,22,opt,name=git,proto3,oneof"`
 }
 
-type Work_Command struct {
-	// Command asks the host to run one program, as hostexec.Host.Command does.
-	Command *Command `protobuf:"bytes,23,opt,name=command,proto3,oneof"`
-}
-
 type Work_File struct {
 	// File asks the host to run one file-system method, as hostexec.Files does.
 	File *File `protobuf:"bytes,24,opt,name=file,proto3,oneof"`
-}
-
-type Work_GateLaunch struct {
-	// GateLaunch asks the host to start a gate's child under a holder, as hostexec.Host.Launch does.
-	GateLaunch *GateLaunch `protobuf:"bytes,25,opt,name=gate_launch,json=gateLaunch,proto3,oneof"`
-}
-
-type Work_GateStop struct {
-	// GateStop asks the host to end the holder of a gate directory and leave the directory in place, as hostexec.Host.Stop
-	// does.
-	GateStop *GateStop `protobuf:"bytes,27,opt,name=gate_stop,json=gateStop,proto3,oneof"`
-}
-
-type Work_GateClear struct {
-	// GateClear asks the host to stop the holder of a gate directory and remove the directory, as hostexec.Host.Clear does.
-	GateClear *GateClear `protobuf:"bytes,28,opt,name=gate_clear,json=gateClear,proto3,oneof"`
-}
-
-type Work_ExitRecord struct {
-	// ExitRecord asks the host for the exit record that the holder of a gate directory left, as hostexec.Host.ExitRecord
-	// does.
-	ExitRecord *ExitRecord `protobuf:"bytes,29,opt,name=exit_record,json=exitRecord,proto3,oneof"`
-}
-
-type Work_KillLeftovers struct {
-	// KillLeftovers asks the host to kill the processes that the child of a gate directory left running, as
-	// hostexec.Host.KillLeftovers does.
-	KillLeftovers *KillLeftovers `protobuf:"bytes,30,opt,name=kill_leftovers,json=killLeftovers,proto3,oneof"`
-}
-
-type Work_ProcessAlive struct {
-	// ProcessAlive asks the host whether a process lives under a start time, as grants.HostProcesses.ProcessAlive does.
-	ProcessAlive *ProcessAlive `protobuf:"bytes,31,opt,name=process_alive,json=processAlive,proto3,oneof"`
-}
-
-type Work_HolderAlive struct {
-	// HolderAlive asks the host whether the holder of a gate directory lives.
-	HolderAlive *HolderAlive `protobuf:"bytes,32,opt,name=holder_alive,json=holderAlive,proto3,oneof"`
 }
 
 type Work_WakePane struct {
@@ -1701,12 +1263,11 @@ type Work_Cancel struct {
 }
 
 type Work_Follow struct {
-	// Follow asks the host to follow the holder of a session, or of a gate's holder directory when holder_dir is set. The
-	// host pushes the holder's stdout to the controller as Output reports, from the offset replay_from, for as long as the
-	// follow is unsettled, and it writes the stdin that the Write Works of this Work's id name. The follow settles with
-	// the exit record the holder writes, as an ExitAnswer of its Result. A follow of a holder the host does not have
-	// settles with RESULT_CODE_GONE, and a follow of a live holder of another wire version settles with
-	// RESULT_CODE_UNATTACHABLE.
+	// Follow asks the host to follow the holder of a session. The host pushes the holder's stdout to the controller as
+	// Output reports, from the offset replay_from, for as long as the follow is unsettled, and it writes the stdin that
+	// the Write Works of this Work's id name. The follow settles with the exit record the holder writes, as an ExitAnswer
+	// of its Result. A follow of a holder the host does not have settles with RESULT_CODE_GONE, and a follow of a live
+	// holder of another wire version settles with RESULT_CODE_UNATTACHABLE.
 	Follow *Follow `protobuf:"bytes,38,opt,name=follow,proto3,oneof"`
 }
 
@@ -1727,14 +1288,6 @@ type Work_OpenPane struct {
 	// controller's. The host answers with the session and pane the action reached.
 	OpenPane *OpenPane `protobuf:"bytes,41,opt,name=open_pane,json=openPane,proto3,oneof"`
 }
-
-type Work_AgentFolder struct {
-	// AgentFolder asks the host to resolve a step's agent name against the agent folders, settings and plugins it
-	// reads on the host, and its Result answers with whether the name resolves.
-	AgentFolder *AgentFolder `protobuf:"bytes,42,opt,name=agent_folder,json=agentFolder,proto3,oneof"`
-}
-
-func (*Work_UpdateOrrery) isWork_Kind() {}
 
 func (*Work_Screen) isWork_Kind() {}
 
@@ -1770,23 +1323,7 @@ func (*Work_Sessions) isWork_Kind() {}
 
 func (*Work_Git) isWork_Kind() {}
 
-func (*Work_Command) isWork_Kind() {}
-
 func (*Work_File) isWork_Kind() {}
-
-func (*Work_GateLaunch) isWork_Kind() {}
-
-func (*Work_GateStop) isWork_Kind() {}
-
-func (*Work_GateClear) isWork_Kind() {}
-
-func (*Work_ExitRecord) isWork_Kind() {}
-
-func (*Work_KillLeftovers) isWork_Kind() {}
-
-func (*Work_ProcessAlive) isWork_Kind() {}
-
-func (*Work_HolderAlive) isWork_Kind() {}
 
 func (*Work_WakePane) isWork_Kind() {}
 
@@ -1802,63 +1339,6 @@ func (*Work_Cursor) isWork_Kind() {}
 
 func (*Work_OpenPane) isWork_Kind() {}
 
-func (*Work_AgentFolder) isWork_Kind() {}
-
-// UpdateOrrery asks the host to install a build of orrery on itself, by running the install argv.
-type UpdateOrrery struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The full commit to install.
-	TargetBuild string `protobuf:"bytes,1,opt,name=target_build,json=targetBuild,proto3" json:"target_build,omitempty"`
-	// The install argv the host runs on itself, with {host} already replaced by the host's name.
-	Argv          []string `protobuf:"bytes,2,rep,name=argv,proto3" json:"argv,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *UpdateOrrery) Reset() {
-	*x = UpdateOrrery{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[3]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *UpdateOrrery) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*UpdateOrrery) ProtoMessage() {}
-
-func (x *UpdateOrrery) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[3]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use UpdateOrrery.ProtoReflect.Descriptor instead.
-func (*UpdateOrrery) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{3}
-}
-
-func (x *UpdateOrrery) GetTargetBuild() string {
-	if x != nil {
-		return x.TargetBuild
-	}
-	return ""
-}
-
-func (x *UpdateOrrery) GetArgv() []string {
-	if x != nil {
-		return x.Argv
-	}
-	return nil
-}
-
 // CheckFolder names a directory a check_folder Work resolves on the host.
 type CheckFolder struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1870,7 +1350,7 @@ type CheckFolder struct {
 
 func (x *CheckFolder) Reset() {
 	*x = CheckFolder{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[4]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1882,7 +1362,7 @@ func (x *CheckFolder) String() string {
 func (*CheckFolder) ProtoMessage() {}
 
 func (x *CheckFolder) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[4]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1895,95 +1375,12 @@ func (x *CheckFolder) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckFolder.ProtoReflect.Descriptor instead.
 func (*CheckFolder) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{4}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *CheckFolder) GetDir() string {
 	if x != nil {
 		return x.Dir
-	}
-	return ""
-}
-
-// AgentFolder names a step's agent and the environment of the step's claude process, which an agent_folder Work
-// resolves the name in on the host.
-type AgentFolder struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The agent name to resolve.
-	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	// The directory the step's claude process runs in.
-	Dir string `protobuf:"bytes,2,opt,name=dir,proto3" json:"dir,omitempty"`
-	// The HOME of the step's claude process.
-	Home string `protobuf:"bytes,3,opt,name=home,proto3" json:"home,omitempty"`
-	// The CLAUDE_CONFIG_DIR of the step's claude process, or empty when it is unset.
-	ConfigDir string `protobuf:"bytes,4,opt,name=config_dir,json=configDir,proto3" json:"config_dir,omitempty"`
-	// The managed settings root of the step's claude process, or empty when it reads none.
-	Managed       string `protobuf:"bytes,5,opt,name=managed,proto3" json:"managed,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *AgentFolder) Reset() {
-	*x = AgentFolder{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[5]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *AgentFolder) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*AgentFolder) ProtoMessage() {}
-
-func (x *AgentFolder) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[5]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use AgentFolder.ProtoReflect.Descriptor instead.
-func (*AgentFolder) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{5}
-}
-
-func (x *AgentFolder) GetName() string {
-	if x != nil {
-		return x.Name
-	}
-	return ""
-}
-
-func (x *AgentFolder) GetDir() string {
-	if x != nil {
-		return x.Dir
-	}
-	return ""
-}
-
-func (x *AgentFolder) GetHome() string {
-	if x != nil {
-		return x.Home
-	}
-	return ""
-}
-
-func (x *AgentFolder) GetConfigDir() string {
-	if x != nil {
-		return x.ConfigDir
-	}
-	return ""
-}
-
-func (x *AgentFolder) GetManaged() string {
-	if x != nil {
-		return x.Managed
 	}
 	return ""
 }
@@ -2003,7 +1400,7 @@ type Launch struct {
 
 func (x *Launch) Reset() {
 	*x = Launch{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[6]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2015,7 +1412,7 @@ func (x *Launch) String() string {
 func (*Launch) ProtoMessage() {}
 
 func (x *Launch) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[6]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2028,7 +1425,7 @@ func (x *Launch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Launch.ProtoReflect.Descriptor instead.
 func (*Launch) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{6}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *Launch) GetSession() string {
@@ -2088,7 +1485,7 @@ type LaunchSpec struct {
 
 func (x *LaunchSpec) Reset() {
 	*x = LaunchSpec{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[7]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2100,7 +1497,7 @@ func (x *LaunchSpec) String() string {
 func (*LaunchSpec) ProtoMessage() {}
 
 func (x *LaunchSpec) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[7]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2113,7 +1510,7 @@ func (x *LaunchSpec) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LaunchSpec.ProtoReflect.Descriptor instead.
 func (*LaunchSpec) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{7}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *LaunchSpec) GetDir() string {
@@ -2218,7 +1615,7 @@ type ToolList struct {
 
 func (x *ToolList) Reset() {
 	*x = ToolList{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[8]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2230,7 +1627,7 @@ func (x *ToolList) String() string {
 func (*ToolList) ProtoMessage() {}
 
 func (x *ToolList) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[8]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2243,7 +1640,7 @@ func (x *ToolList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolList.ProtoReflect.Descriptor instead.
 func (*ToolList) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{8}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *ToolList) GetNames() []string {
@@ -2264,7 +1661,7 @@ type Stop struct {
 
 func (x *Stop) Reset() {
 	*x = Stop{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[9]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2276,7 +1673,7 @@ func (x *Stop) String() string {
 func (*Stop) ProtoMessage() {}
 
 func (x *Stop) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[9]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2289,7 +1686,7 @@ func (x *Stop) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Stop.ProtoReflect.Descriptor instead.
 func (*Stop) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{9}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *Stop) GetSession() string {
@@ -2310,7 +1707,7 @@ type Kill struct {
 
 func (x *Kill) Reset() {
 	*x = Kill{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[10]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2322,7 +1719,7 @@ func (x *Kill) String() string {
 func (*Kill) ProtoMessage() {}
 
 func (x *Kill) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[10]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2335,7 +1732,7 @@ func (x *Kill) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Kill.ProtoReflect.Descriptor instead.
 func (*Kill) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{10}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *Kill) GetSession() string {
@@ -2356,7 +1753,7 @@ type Clear struct {
 
 func (x *Clear) Reset() {
 	*x = Clear{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[11]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2368,7 +1765,7 @@ func (x *Clear) String() string {
 func (*Clear) ProtoMessage() {}
 
 func (x *Clear) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[11]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2381,7 +1778,7 @@ func (x *Clear) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Clear.ProtoReflect.Descriptor instead.
 func (*Clear) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{11}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *Clear) GetSession() string {
@@ -2402,7 +1799,7 @@ type StopOrphan struct {
 
 func (x *StopOrphan) Reset() {
 	*x = StopOrphan{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[12]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2414,7 +1811,7 @@ func (x *StopOrphan) String() string {
 func (*StopOrphan) ProtoMessage() {}
 
 func (x *StopOrphan) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[12]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2427,7 +1824,7 @@ func (x *StopOrphan) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopOrphan.ProtoReflect.Descriptor instead.
 func (*StopOrphan) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{12}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *StopOrphan) GetSession() string {
@@ -2446,7 +1843,7 @@ type Sessions struct {
 
 func (x *Sessions) Reset() {
 	*x = Sessions{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[13]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2458,7 +1855,7 @@ func (x *Sessions) String() string {
 func (*Sessions) ProtoMessage() {}
 
 func (x *Sessions) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[13]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2471,7 +1868,7 @@ func (x *Sessions) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Sessions.ProtoReflect.Descriptor instead.
 func (*Sessions) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{13}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{11}
 }
 
 // Git names one git run a git Work makes on the host.
@@ -2485,7 +1882,7 @@ type Git struct {
 
 func (x *Git) Reset() {
 	*x = Git{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[14]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2497,7 +1894,7 @@ func (x *Git) String() string {
 func (*Git) ProtoMessage() {}
 
 func (x *Git) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[14]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2510,7 +1907,7 @@ func (x *Git) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Git.ProtoReflect.Descriptor instead.
 func (*Git) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{14}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *Git) GetGit() *GitSpec {
@@ -2541,7 +1938,7 @@ type GitSpec struct {
 
 func (x *GitSpec) Reset() {
 	*x = GitSpec{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[15]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2553,7 +1950,7 @@ func (x *GitSpec) String() string {
 func (*GitSpec) ProtoMessage() {}
 
 func (x *GitSpec) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[15]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2566,7 +1963,7 @@ func (x *GitSpec) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GitSpec.ProtoReflect.Descriptor instead.
 func (*GitSpec) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{15}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *GitSpec) GetDir() string {
@@ -2611,107 +2008,6 @@ func (x *GitSpec) GetWaitDelay() int64 {
 	return 0
 }
 
-// Command names one program run a command Work makes on the host.
-type Command struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The program run.
-	Command       *CommandSpec `protobuf:"bytes,1,opt,name=command,proto3" json:"command,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *Command) Reset() {
-	*x = Command{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[16]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *Command) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*Command) ProtoMessage() {}
-
-func (x *Command) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[16]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use Command.ProtoReflect.Descriptor instead.
-func (*Command) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{16}
-}
-
-func (x *Command) GetCommand() *CommandSpec {
-	if x != nil {
-		return x.Command
-	}
-	return nil
-}
-
-// CommandSpec is one program run: argv in dir, with no shell, as hostexec.CommandCall describes it.
-type CommandSpec struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The directory the program runs in.
-	Dir string `protobuf:"bytes,1,opt,name=dir,proto3" json:"dir,omitempty"`
-	// The program and its arguments.
-	Argv          []string `protobuf:"bytes,2,rep,name=argv,proto3" json:"argv,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *CommandSpec) Reset() {
-	*x = CommandSpec{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[17]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *CommandSpec) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*CommandSpec) ProtoMessage() {}
-
-func (x *CommandSpec) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[17]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use CommandSpec.ProtoReflect.Descriptor instead.
-func (*CommandSpec) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{17}
-}
-
-func (x *CommandSpec) GetDir() string {
-	if x != nil {
-		return x.Dir
-	}
-	return ""
-}
-
-func (x *CommandSpec) GetArgv() []string {
-	if x != nil {
-		return x.Argv
-	}
-	return nil
-}
-
 // File names one file-system method a file Work calls on the host.
 type File struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -2723,7 +2019,7 @@ type File struct {
 
 func (x *File) Reset() {
 	*x = File{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[18]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2735,7 +2031,7 @@ func (x *File) String() string {
 func (*File) ProtoMessage() {}
 
 func (x *File) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[18]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2748,7 +2044,7 @@ func (x *File) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use File.ProtoReflect.Descriptor instead.
 func (*File) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{18}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *File) GetFile() *FileSpec {
@@ -2762,16 +2058,12 @@ func (x *File) GetFile() *FileSpec {
 // names, and ignores the rest.
 type FileSpec struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The path the method acts on, and for symlink the link.
+	// The path the method acts on.
 	Path string `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
 	// The root that read-rooted opens name inside.
 	Root string `protobuf:"bytes,3,opt,name=root,proto3" json:"root,omitempty"`
 	// The name that read-rooted reads inside root.
 	Name string `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
-	// The target that symlink links to.
-	Target string `protobuf:"bytes,5,opt,name=target,proto3" json:"target,omitempty"`
-	// The pattern that mkdir-temp names its directory from.
-	Pattern string `protobuf:"bytes,6,opt,name=pattern,proto3" json:"pattern,omitempty"`
 	// The data that write writes.
 	Data []byte `protobuf:"bytes,7,opt,name=data,proto3" json:"data,omitempty"`
 	// The permission that write and mkdir-all use.
@@ -2779,20 +2071,14 @@ type FileSpec struct {
 	// The method to call, as the node protocol's FileOp names it.
 	Operation FileOperation `protobuf:"varint,9,opt,name=operation,proto3,enum=orrery.fleet.v1.FileOperation" json:"operation,omitempty"`
 	// A rooted read with a byte limit fails before returning a larger file. Zero reads the whole file.
-	MaxBytes uint32 `protobuf:"varint,10,opt,name=max_bytes,json=maxBytes,proto3" json:"max_bytes,omitempty"`
-	// Starting offset and exact file length for read_rooted_chunk.
-	Offset   int64 `protobuf:"varint,11,opt,name=offset,proto3" json:"offset,omitempty"`
-	FileSize int64 `protobuf:"varint,12,opt,name=file_size,json=fileSize,proto3" json:"file_size,omitempty"`
-	// Additional whole files in the same root for a bounded chunk read.
-	// Older nodes return only the first file.
-	AdditionalFiles []*RootedFile `protobuf:"bytes,13,rep,name=additional_files,json=additionalFiles,proto3" json:"additional_files,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	MaxBytes      uint32 `protobuf:"varint,10,opt,name=max_bytes,json=maxBytes,proto3" json:"max_bytes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *FileSpec) Reset() {
 	*x = FileSpec{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[19]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2804,7 +2090,7 @@ func (x *FileSpec) String() string {
 func (*FileSpec) ProtoMessage() {}
 
 func (x *FileSpec) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[19]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2817,7 +2103,7 @@ func (x *FileSpec) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileSpec.ProtoReflect.Descriptor instead.
 func (*FileSpec) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{19}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *FileSpec) GetPath() string {
@@ -2837,20 +2123,6 @@ func (x *FileSpec) GetRoot() string {
 func (x *FileSpec) GetName() string {
 	if x != nil {
 		return x.Name
-	}
-	return ""
-}
-
-func (x *FileSpec) GetTarget() string {
-	if x != nil {
-		return x.Target
-	}
-	return ""
-}
-
-func (x *FileSpec) GetPattern() string {
-	if x != nil {
-		return x.Pattern
 	}
 	return ""
 }
@@ -2883,556 +2155,6 @@ func (x *FileSpec) GetMaxBytes() uint32 {
 	return 0
 }
 
-func (x *FileSpec) GetOffset() int64 {
-	if x != nil {
-		return x.Offset
-	}
-	return 0
-}
-
-func (x *FileSpec) GetFileSize() int64 {
-	if x != nil {
-		return x.FileSize
-	}
-	return 0
-}
-
-func (x *FileSpec) GetAdditionalFiles() []*RootedFile {
-	if x != nil {
-		return x.AdditionalFiles
-	}
-	return nil
-}
-
-// RootedFile names a direct child of the same root and its exact size.
-type RootedFile struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Size          int64                  `protobuf:"varint,2,opt,name=size,proto3" json:"size,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *RootedFile) Reset() {
-	*x = RootedFile{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[20]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *RootedFile) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*RootedFile) ProtoMessage() {}
-
-func (x *RootedFile) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[20]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use RootedFile.ProtoReflect.Descriptor instead.
-func (*RootedFile) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{20}
-}
-
-func (x *RootedFile) GetName() string {
-	if x != nil {
-		return x.Name
-	}
-	return ""
-}
-
-func (x *RootedFile) GetSize() int64 {
-	if x != nil {
-		return x.Size
-	}
-	return 0
-}
-
-// GateLaunch names the gate child a gate_launch Work starts under a holder on the host.
-type GateLaunch struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The gate child to start.
-	Gate          *GateSpec `protobuf:"bytes,1,opt,name=gate,proto3" json:"gate,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *GateLaunch) Reset() {
-	*x = GateLaunch{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[21]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *GateLaunch) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*GateLaunch) ProtoMessage() {}
-
-func (x *GateLaunch) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[21]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use GateLaunch.ProtoReflect.Descriptor instead.
-func (*GateLaunch) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{21}
-}
-
-func (x *GateLaunch) GetGate() *GateSpec {
-	if x != nil {
-		return x.Gate
-	}
-	return nil
-}
-
-// GateSpec is one gate child: a hostexec.Launch, whose fields it mirrors.
-type GateSpec struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The systemd-run path that runs the holder in its own user scope, or empty to start the holder plainly.
-	Scope string `protobuf:"bytes,1,opt,name=scope,proto3" json:"scope,omitempty"`
-	// The state directory whose holders subdirectory holds the session, or empty for a fresh directory.
-	StateDir string `protobuf:"bytes,2,opt,name=state_dir,json=stateDir,proto3" json:"state_dir,omitempty"`
-	// The session the child runs for.
-	Session string `protobuf:"bytes,3,opt,name=session,proto3" json:"session,omitempty"`
-	// The absolute path of the child's program, or the orrery binary of the host when it is orrery's own.
-	Path string `protobuf:"bytes,4,opt,name=path,proto3" json:"path,omitempty"`
-	// The child's arguments, not counting its program.
-	Args []string `protobuf:"bytes,5,rep,name=args,proto3" json:"args,omitempty"`
-	// The child's working directory, or the current one when empty.
-	Dir string `protobuf:"bytes,6,opt,name=dir,proto3" json:"dir,omitempty"`
-	// The child's environment, which replaces the inherited one when set.
-	Env []string `protobuf:"bytes,7,rep,name=env,proto3" json:"env,omitempty"`
-	// The time, in nanoseconds, after which the holder stops the child. Zero is no limit.
-	Limit int64 `protobuf:"varint,8,opt,name=limit,proto3" json:"limit,omitempty"`
-	// The number of newest output bytes the gate keeps in its exit record. Zero keeps the holder's default.
-	Tail int64 `protobuf:"varint,9,opt,name=tail,proto3" json:"tail,omitempty"`
-	// The stall point of the gate's command in microseconds, the stall past which its run is exceptional. Zero for none.
-	StallPointUsec int64 `protobuf:"varint,10,opt,name=stall_point_usec,json=stallPointUsec,proto3" json:"stall_point_usec,omitempty"`
-	// The number of passing runs the gate's stall point is read from.
-	StallPointRuns int32 `protobuf:"varint,11,opt,name=stall_point_runs,json=stallPointRuns,proto3" json:"stall_point_runs,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
-}
-
-func (x *GateSpec) Reset() {
-	*x = GateSpec{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[22]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *GateSpec) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*GateSpec) ProtoMessage() {}
-
-func (x *GateSpec) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[22]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use GateSpec.ProtoReflect.Descriptor instead.
-func (*GateSpec) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{22}
-}
-
-func (x *GateSpec) GetScope() string {
-	if x != nil {
-		return x.Scope
-	}
-	return ""
-}
-
-func (x *GateSpec) GetStateDir() string {
-	if x != nil {
-		return x.StateDir
-	}
-	return ""
-}
-
-func (x *GateSpec) GetSession() string {
-	if x != nil {
-		return x.Session
-	}
-	return ""
-}
-
-func (x *GateSpec) GetPath() string {
-	if x != nil {
-		return x.Path
-	}
-	return ""
-}
-
-func (x *GateSpec) GetArgs() []string {
-	if x != nil {
-		return x.Args
-	}
-	return nil
-}
-
-func (x *GateSpec) GetDir() string {
-	if x != nil {
-		return x.Dir
-	}
-	return ""
-}
-
-func (x *GateSpec) GetEnv() []string {
-	if x != nil {
-		return x.Env
-	}
-	return nil
-}
-
-func (x *GateSpec) GetLimit() int64 {
-	if x != nil {
-		return x.Limit
-	}
-	return 0
-}
-
-func (x *GateSpec) GetTail() int64 {
-	if x != nil {
-		return x.Tail
-	}
-	return 0
-}
-
-func (x *GateSpec) GetStallPointUsec() int64 {
-	if x != nil {
-		return x.StallPointUsec
-	}
-	return 0
-}
-
-func (x *GateSpec) GetStallPointRuns() int32 {
-	if x != nil {
-		return x.StallPointRuns
-	}
-	return 0
-}
-
-// GateStop names the gate directory whose holder a gate_stop Work ends, leaving the directory in place.
-type GateStop struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The holder directory of the gate.
-	HolderDir string `protobuf:"bytes,1,opt,name=holder_dir,json=holderDir,proto3" json:"holder_dir,omitempty"`
-	// End the holder without asking it, as holder.Kill does. A node that does not know this field stops it as before.
-	Kill          bool `protobuf:"varint,2,opt,name=kill,proto3" json:"kill,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *GateStop) Reset() {
-	*x = GateStop{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[23]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *GateStop) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*GateStop) ProtoMessage() {}
-
-func (x *GateStop) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[23]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use GateStop.ProtoReflect.Descriptor instead.
-func (*GateStop) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{23}
-}
-
-func (x *GateStop) GetHolderDir() string {
-	if x != nil {
-		return x.HolderDir
-	}
-	return ""
-}
-
-func (x *GateStop) GetKill() bool {
-	if x != nil {
-		return x.Kill
-	}
-	return false
-}
-
-// GateClear names the gate directory a gate_clear Work stops the holder of and removes.
-type GateClear struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The holder directory of the gate.
-	HolderDir     string `protobuf:"bytes,1,opt,name=holder_dir,json=holderDir,proto3" json:"holder_dir,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *GateClear) Reset() {
-	*x = GateClear{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[24]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *GateClear) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*GateClear) ProtoMessage() {}
-
-func (x *GateClear) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[24]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use GateClear.ProtoReflect.Descriptor instead.
-func (*GateClear) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{24}
-}
-
-func (x *GateClear) GetHolderDir() string {
-	if x != nil {
-		return x.HolderDir
-	}
-	return ""
-}
-
-// ExitRecord names the gate directory whose holder's exit record an exit_record Work reads.
-type ExitRecord struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The holder directory of the gate.
-	HolderDir     string `protobuf:"bytes,1,opt,name=holder_dir,json=holderDir,proto3" json:"holder_dir,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ExitRecord) Reset() {
-	*x = ExitRecord{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[25]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ExitRecord) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ExitRecord) ProtoMessage() {}
-
-func (x *ExitRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[25]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ExitRecord.ProtoReflect.Descriptor instead.
-func (*ExitRecord) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{25}
-}
-
-func (x *ExitRecord) GetHolderDir() string {
-	if x != nil {
-		return x.HolderDir
-	}
-	return ""
-}
-
-// KillLeftovers names the gate directory whose child's leftover processes a kill_leftovers Work kills.
-type KillLeftovers struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The holder directory of the gate.
-	HolderDir     string `protobuf:"bytes,1,opt,name=holder_dir,json=holderDir,proto3" json:"holder_dir,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *KillLeftovers) Reset() {
-	*x = KillLeftovers{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[26]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *KillLeftovers) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*KillLeftovers) ProtoMessage() {}
-
-func (x *KillLeftovers) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[26]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use KillLeftovers.ProtoReflect.Descriptor instead.
-func (*KillLeftovers) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{26}
-}
-
-func (x *KillLeftovers) GetHolderDir() string {
-	if x != nil {
-		return x.HolderDir
-	}
-	return ""
-}
-
-// ProcessAlive names the process a process_alive Work checks.
-type ProcessAlive struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The process id to check.
-	Pid int64 `protobuf:"varint,1,opt,name=pid,proto3" json:"pid,omitempty"`
-	// The start time the process must have, or 0 to ask only whether the pid lives.
-	Start         int64 `protobuf:"varint,2,opt,name=start,proto3" json:"start,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ProcessAlive) Reset() {
-	*x = ProcessAlive{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[27]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ProcessAlive) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ProcessAlive) ProtoMessage() {}
-
-func (x *ProcessAlive) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[27]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ProcessAlive.ProtoReflect.Descriptor instead.
-func (*ProcessAlive) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{27}
-}
-
-func (x *ProcessAlive) GetPid() int64 {
-	if x != nil {
-		return x.Pid
-	}
-	return 0
-}
-
-func (x *ProcessAlive) GetStart() int64 {
-	if x != nil {
-		return x.Start
-	}
-	return 0
-}
-
-// HolderAlive names the gate directory whose holder a holder_alive Work checks.
-type HolderAlive struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The holder directory of the gate.
-	HolderDir     string `protobuf:"bytes,1,opt,name=holder_dir,json=holderDir,proto3" json:"holder_dir,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *HolderAlive) Reset() {
-	*x = HolderAlive{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[28]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *HolderAlive) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*HolderAlive) ProtoMessage() {}
-
-func (x *HolderAlive) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[28]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use HolderAlive.ProtoReflect.Descriptor instead.
-func (*HolderAlive) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{28}
-}
-
-func (x *HolderAlive) GetHolderDir() string {
-	if x != nil {
-		return x.HolderDir
-	}
-	return ""
-}
-
 // WakePane names the pane a wake_pane Work types into when the pane is idle.
 type WakePane struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -3448,7 +2170,7 @@ type WakePane struct {
 
 func (x *WakePane) Reset() {
 	*x = WakePane{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[29]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3460,7 +2182,7 @@ func (x *WakePane) String() string {
 func (*WakePane) ProtoMessage() {}
 
 func (x *WakePane) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[29]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3473,7 +2195,7 @@ func (x *WakePane) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WakePane.ProtoReflect.Descriptor instead.
 func (*WakePane) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{29}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *WakePane) GetServer() string {
@@ -3510,7 +2232,7 @@ type DeclinePane struct {
 
 func (x *DeclinePane) Reset() {
 	*x = DeclinePane{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[30]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3522,7 +2244,7 @@ func (x *DeclinePane) String() string {
 func (*DeclinePane) ProtoMessage() {}
 
 func (x *DeclinePane) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[30]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3535,7 +2257,7 @@ func (x *DeclinePane) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeclinePane.ProtoReflect.Descriptor instead.
 func (*DeclinePane) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{30}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *DeclinePane) GetPane() string {
@@ -3563,7 +2285,7 @@ type Cancel struct {
 
 func (x *Cancel) Reset() {
 	*x = Cancel{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[31]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3575,7 +2297,7 @@ func (x *Cancel) String() string {
 func (*Cancel) ProtoMessage() {}
 
 func (x *Cancel) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[31]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3588,7 +2310,7 @@ func (x *Cancel) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Cancel.ProtoReflect.Descriptor instead.
 func (*Cancel) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{31}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *Cancel) GetWork() string {
@@ -3598,15 +2320,11 @@ func (x *Cancel) GetWork() string {
 	return ""
 }
 
-// Follow names the holder a follow Work follows: the session's holder, or the holder of a gate directory when gate is set.
+// Follow names the session whose holder a follow Work follows.
 type Follow struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The session whose holder is followed. Its holder is found by this id. Empty when holder_dir names the holder.
+	// The session whose holder is followed. Its holder is found by this id.
 	Session string `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
-	// The holder directory of the gate whose holder is followed, in place of session.
-	HolderDir string `protobuf:"bytes,2,opt,name=holder_dir,json=holderDir,proto3" json:"holder_dir,omitempty"`
-	// Whether the holder is a gate's.
-	Gate bool `protobuf:"varint,3,opt,name=gate,proto3" json:"gate,omitempty"`
 	// The stdout offset the node's pushes of the follow start at.
 	ReplayFrom    int64 `protobuf:"varint,4,opt,name=replay_from,json=replayFrom,proto3" json:"replay_from,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -3615,7 +2333,7 @@ type Follow struct {
 
 func (x *Follow) Reset() {
 	*x = Follow{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[32]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3627,7 +2345,7 @@ func (x *Follow) String() string {
 func (*Follow) ProtoMessage() {}
 
 func (x *Follow) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[32]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3640,7 +2358,7 @@ func (x *Follow) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Follow.ProtoReflect.Descriptor instead.
 func (*Follow) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{32}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *Follow) GetSession() string {
@@ -3648,20 +2366,6 @@ func (x *Follow) GetSession() string {
 		return x.Session
 	}
 	return ""
-}
-
-func (x *Follow) GetHolderDir() string {
-	if x != nil {
-		return x.HolderDir
-	}
-	return ""
-}
-
-func (x *Follow) GetGate() bool {
-	if x != nil {
-		return x.Gate
-	}
-	return false
 }
 
 func (x *Follow) GetReplayFrom() int64 {
@@ -3686,7 +2390,7 @@ type Write struct {
 
 func (x *Write) Reset() {
 	*x = Write{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[33]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3698,7 +2402,7 @@ func (x *Write) String() string {
 func (*Write) ProtoMessage() {}
 
 func (x *Write) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[33]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3711,7 +2415,7 @@ func (x *Write) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Write.ProtoReflect.Descriptor instead.
 func (*Write) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{33}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *Write) GetFollow() string {
@@ -3752,7 +2456,7 @@ type Cursor struct {
 
 func (x *Cursor) Reset() {
 	*x = Cursor{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[34]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3764,7 +2468,7 @@ func (x *Cursor) String() string {
 func (*Cursor) ProtoMessage() {}
 
 func (x *Cursor) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[34]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3777,7 +2481,7 @@ func (x *Cursor) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Cursor.ProtoReflect.Descriptor instead.
 func (*Cursor) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{34}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *Cursor) GetFollow() string {
@@ -3822,7 +2526,7 @@ type OpenPane struct {
 
 func (x *OpenPane) Reset() {
 	*x = OpenPane{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[35]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3834,7 +2538,7 @@ func (x *OpenPane) String() string {
 func (*OpenPane) ProtoMessage() {}
 
 func (x *OpenPane) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[35]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3847,7 +2551,7 @@ func (x *OpenPane) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenPane.ProtoReflect.Descriptor instead.
 func (*OpenPane) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{35}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *OpenPane) GetAction() *OpenAction {
@@ -3884,7 +2588,7 @@ type OpenAction struct {
 
 func (x *OpenAction) Reset() {
 	*x = OpenAction{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[36]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3896,7 +2600,7 @@ func (x *OpenAction) String() string {
 func (*OpenAction) ProtoMessage() {}
 
 func (x *OpenAction) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[36]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3909,7 +2613,7 @@ func (x *OpenAction) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenAction.ProtoReflect.Descriptor instead.
 func (*OpenAction) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{36}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *OpenAction) GetKind() OpenKind {
@@ -3964,7 +2668,7 @@ type OpenAnswer struct {
 
 func (x *OpenAnswer) Reset() {
 	*x = OpenAnswer{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[37]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3976,7 +2680,7 @@ func (x *OpenAnswer) String() string {
 func (*OpenAnswer) ProtoMessage() {}
 
 func (x *OpenAnswer) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[37]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3989,7 +2693,7 @@ func (x *OpenAnswer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenAnswer.ProtoReflect.Descriptor instead.
 func (*OpenAnswer) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{37}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *OpenAnswer) GetSession() string {
@@ -4035,7 +2739,7 @@ type ReportRequest struct {
 
 func (x *ReportRequest) Reset() {
 	*x = ReportRequest{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[38]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4047,7 +2751,7 @@ func (x *ReportRequest) String() string {
 func (*ReportRequest) ProtoMessage() {}
 
 func (x *ReportRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[38]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4060,7 +2764,7 @@ func (x *ReportRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportRequest.ProtoReflect.Descriptor instead.
 func (*ReportRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{38}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *ReportRequest) GetBody() isReportRequest_Body {
@@ -4198,17 +2902,14 @@ type Output struct {
 	Data []byte `protobuf:"bytes,3,opt,name=data,proto3" json:"data,omitempty"`
 	// The attach wait of the follow, when the node reports one. An Output that carries attach_wait carries no data: it is a
 	// report, not a push of bytes.
-	AttachWait *AttachWait `protobuf:"bytes,4,opt,name=attach_wait,json=attachWait,proto3" json:"attach_wait,omitempty"`
-	// The stall of the follow's gate, when the node reports one. An Output that carries stall carries no data, as one
-	// carrying attach_wait does: it is a report, not a push of bytes.
-	Stall         *StallReport `protobuf:"bytes,5,opt,name=stall,proto3" json:"stall,omitempty"`
+	AttachWait    *AttachWait `protobuf:"bytes,4,opt,name=attach_wait,json=attachWait,proto3" json:"attach_wait,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Output) Reset() {
 	*x = Output{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[39]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4220,7 +2921,7 @@ func (x *Output) String() string {
 func (*Output) ProtoMessage() {}
 
 func (x *Output) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[39]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4233,7 +2934,7 @@ func (x *Output) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Output.ProtoReflect.Descriptor instead.
 func (*Output) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{39}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *Output) GetFollow() string {
@@ -4264,13 +2965,6 @@ func (x *Output) GetAttachWait() *AttachWait {
 	return nil
 }
 
-func (x *Output) GetStall() *StallReport {
-	if x != nil {
-		return x.Stall
-	}
-	return nil
-}
-
 // AttachWait is the attach wait of a follow. A follow of a holder that holds its session lock and has not answered its
 // attach reports since, the start of its first failed attempt. Once the holder attaches, the follow reports attached.
 type AttachWait struct {
@@ -4285,7 +2979,7 @@ type AttachWait struct {
 
 func (x *AttachWait) Reset() {
 	*x = AttachWait{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[40]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4297,7 +2991,7 @@ func (x *AttachWait) String() string {
 func (*AttachWait) ProtoMessage() {}
 
 func (x *AttachWait) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[40]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4310,7 +3004,7 @@ func (x *AttachWait) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AttachWait.ProtoReflect.Descriptor instead.
 func (*AttachWait) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{40}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *AttachWait) GetSince() *timestamppb.Timestamp {
@@ -4323,80 +3017,6 @@ func (x *AttachWait) GetSince() *timestamppb.Timestamp {
 func (x *AttachWait) GetAttached() bool {
 	if x != nil {
 		return x.Attached
-	}
-	return false
-}
-
-// StallReport is the stall of a follow's gate as the node reports it: how long its run has stalled, and the stall point
-// the command is judged against.
-type StallReport struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The current stall in microseconds, counted to the newest sample of the run's pulse.
-	StallUsec int64 `protobuf:"varint,1,opt,name=stall_usec,json=stallUsec,proto3" json:"stall_usec,omitempty"`
-	// The stall point of the gate's command in microseconds.
-	PointUsec int64 `protobuf:"varint,2,opt,name=point_usec,json=pointUsec,proto3" json:"point_usec,omitempty"`
-	// The number of passing runs the stall point is read from.
-	PointRuns int32 `protobuf:"varint,3,opt,name=point_runs,json=pointRuns,proto3" json:"point_runs,omitempty"`
-	// Whether progress ended the reported stall.
-	Ended         bool `protobuf:"varint,4,opt,name=ended,proto3" json:"ended,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *StallReport) Reset() {
-	*x = StallReport{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[41]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *StallReport) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*StallReport) ProtoMessage() {}
-
-func (x *StallReport) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[41]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use StallReport.ProtoReflect.Descriptor instead.
-func (*StallReport) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{41}
-}
-
-func (x *StallReport) GetStallUsec() int64 {
-	if x != nil {
-		return x.StallUsec
-	}
-	return 0
-}
-
-func (x *StallReport) GetPointUsec() int64 {
-	if x != nil {
-		return x.PointUsec
-	}
-	return 0
-}
-
-func (x *StallReport) GetPointRuns() int32 {
-	if x != nil {
-		return x.PointRuns
-	}
-	return 0
-}
-
-func (x *StallReport) GetEnded() bool {
-	if x != nil {
-		return x.Ended
 	}
 	return false
 }
@@ -4416,7 +3036,7 @@ type ReportResponse struct {
 
 func (x *ReportResponse) Reset() {
 	*x = ReportResponse{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[42]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4428,7 +3048,7 @@ func (x *ReportResponse) String() string {
 func (*ReportResponse) ProtoMessage() {}
 
 func (x *ReportResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[42]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4441,7 +3061,7 @@ func (x *ReportResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportResponse.ProtoReflect.Descriptor instead.
 func (*ReportResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{42}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *ReportResponse) GetNeed() int64 {
@@ -4471,16 +3091,14 @@ type Heartbeat struct {
 	// The full commit the host's running orrery was built from, or empty when the host does not know it.
 	Build string `protobuf:"bytes,6,opt,name=build,proto3" json:"build,omitempty"`
 	// The version of this protocol the host speaks.
-	Protocol uint32 `protobuf:"varint,7,opt,name=protocol,proto3" json:"protocol,omitempty"`
-	// Absent on older agents. Transport compatibility alone implies neither feature.
-	FleetFeatures *FleetFeatures `protobuf:"bytes,8,opt,name=fleet_features,json=fleetFeatures,proto3" json:"fleet_features,omitempty"`
+	Protocol      uint32 `protobuf:"varint,7,opt,name=protocol,proto3" json:"protocol,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Heartbeat) Reset() {
 	*x = Heartbeat{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[43]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4492,7 +3110,7 @@ func (x *Heartbeat) String() string {
 func (*Heartbeat) ProtoMessage() {}
 
 func (x *Heartbeat) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[43]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4505,7 +3123,7 @@ func (x *Heartbeat) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Heartbeat.ProtoReflect.Descriptor instead.
 func (*Heartbeat) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{43}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *Heartbeat) GetPanes() []*HostPane {
@@ -4543,2743 +3161,6 @@ func (x *Heartbeat) GetProtocol() uint32 {
 	return 0
 }
 
-func (x *Heartbeat) GetFleetFeatures() *FleetFeatures {
-	if x != nil {
-		return x.FleetFeatures
-	}
-	return nil
-}
-
-// FleetFeatures advertises declaration formats separately from execution. No executor is active in v1.
-type FleetFeatures struct {
-	state            protoimpl.MessageState `protogen:"open.v1"`
-	ReaderVersions   []uint32               `protobuf:"varint,1,rep,packed,name=reader_versions,json=readerVersions,proto3" json:"reader_versions,omitempty"`
-	ExecutorVersions []uint32               `protobuf:"varint,2,rep,packed,name=executor_versions,json=executorVersions,proto3" json:"executor_versions,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
-}
-
-func (x *FleetFeatures) Reset() {
-	*x = FleetFeatures{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[44]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *FleetFeatures) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*FleetFeatures) ProtoMessage() {}
-
-func (x *FleetFeatures) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[44]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use FleetFeatures.ProtoReflect.Descriptor instead.
-func (*FleetFeatures) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{44}
-}
-
-func (x *FleetFeatures) GetReaderVersions() []uint32 {
-	if x != nil {
-		return x.ReaderVersions
-	}
-	return nil
-}
-
-func (x *FleetFeatures) GetExecutorVersions() []uint32 {
-	if x != nil {
-		return x.ExecutorVersions
-	}
-	return nil
-}
-
-// FleetDimensions preserves missing measurements and undeclared limits, including on a partial estimate.
-type FleetDimensions struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	CpuCores      *float64               `protobuf:"fixed64,1,opt,name=cpu_cores,json=cpuCores,proto3,oneof" json:"cpu_cores,omitempty"`
-	RamBytes      *int64                 `protobuf:"varint,2,opt,name=ram_bytes,json=ramBytes,proto3,oneof" json:"ram_bytes,omitempty"`
-	GpuCount      *int64                 `protobuf:"varint,3,opt,name=gpu_count,json=gpuCount,proto3,oneof" json:"gpu_count,omitempty"`
-	VramBytes     *int64                 `protobuf:"varint,4,opt,name=vram_bytes,json=vramBytes,proto3,oneof" json:"vram_bytes,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *FleetDimensions) Reset() {
-	*x = FleetDimensions{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[45]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *FleetDimensions) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*FleetDimensions) ProtoMessage() {}
-
-func (x *FleetDimensions) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[45]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use FleetDimensions.ProtoReflect.Descriptor instead.
-func (*FleetDimensions) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{45}
-}
-
-func (x *FleetDimensions) GetCpuCores() float64 {
-	if x != nil && x.CpuCores != nil {
-		return *x.CpuCores
-	}
-	return 0
-}
-
-func (x *FleetDimensions) GetRamBytes() int64 {
-	if x != nil && x.RamBytes != nil {
-		return *x.RamBytes
-	}
-	return 0
-}
-
-func (x *FleetDimensions) GetGpuCount() int64 {
-	if x != nil && x.GpuCount != nil {
-		return *x.GpuCount
-	}
-	return 0
-}
-
-func (x *FleetDimensions) GetVramBytes() int64 {
-	if x != nil && x.VramBytes != nil {
-		return *x.VramBytes
-	}
-	return 0
-}
-
-// FleetMachine identifies an authenticated machine across aliases, but not across replacements.
-type FleetMachine struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	MachineId     string                 `protobuf:"bytes,1,opt,name=machine_id,json=machineId,proto3" json:"machine_id,omitempty"`
-	Incarnation   string                 `protobuf:"bytes,2,opt,name=incarnation,proto3" json:"incarnation,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *FleetMachine) Reset() {
-	*x = FleetMachine{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[46]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *FleetMachine) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*FleetMachine) ProtoMessage() {}
-
-func (x *FleetMachine) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[46]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use FleetMachine.ProtoReflect.Descriptor instead.
-func (*FleetMachine) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{46}
-}
-
-func (x *FleetMachine) GetMachineId() string {
-	if x != nil {
-		return x.MachineId
-	}
-	return ""
-}
-
-func (x *FleetMachine) GetIncarnation() string {
-	if x != nil {
-		return x.Incarnation
-	}
-	return ""
-}
-
-// FleetWorkKey names an existing work occurrence in its owning repository, not a command spelling.
-type FleetWorkKey struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Repository    string                 `protobuf:"bytes,1,opt,name=repository,proto3" json:"repository,omitempty"`
-	Kind          FleetWorkKind          `protobuf:"varint,2,opt,name=kind,proto3,enum=orrery.fleet.v1.FleetWorkKind" json:"kind,omitempty"`
-	WorkId        string                 `protobuf:"bytes,3,opt,name=work_id,json=workId,proto3" json:"work_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *FleetWorkKey) Reset() {
-	*x = FleetWorkKey{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[47]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *FleetWorkKey) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*FleetWorkKey) ProtoMessage() {}
-
-func (x *FleetWorkKey) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[47]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use FleetWorkKey.ProtoReflect.Descriptor instead.
-func (*FleetWorkKey) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{47}
-}
-
-func (x *FleetWorkKey) GetRepository() string {
-	if x != nil {
-		return x.Repository
-	}
-	return ""
-}
-
-func (x *FleetWorkKey) GetKind() FleetWorkKind {
-	if x != nil {
-		return x.Kind
-	}
-	return FleetWorkKind_FLEET_WORK_KIND_UNSPECIFIED
-}
-
-func (x *FleetWorkKey) GetWorkId() string {
-	if x != nil {
-		return x.WorkId
-	}
-	return ""
-}
-
-// FleetRevision pins both the git objects and the digest of the selected content.
-type FleetRevision struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Commit        string                 `protobuf:"bytes,1,opt,name=commit,proto3" json:"commit,omitempty"`
-	Tree          string                 `protobuf:"bytes,2,opt,name=tree,proto3" json:"tree,omitempty"`
-	Blob          string                 `protobuf:"bytes,3,opt,name=blob,proto3" json:"blob,omitempty"`
-	Sha256        string                 `protobuf:"bytes,4,opt,name=sha256,proto3" json:"sha256,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *FleetRevision) Reset() {
-	*x = FleetRevision{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[48]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *FleetRevision) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*FleetRevision) ProtoMessage() {}
-
-func (x *FleetRevision) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[48]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use FleetRevision.ProtoReflect.Descriptor instead.
-func (*FleetRevision) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{48}
-}
-
-func (x *FleetRevision) GetCommit() string {
-	if x != nil {
-		return x.Commit
-	}
-	return ""
-}
-
-func (x *FleetRevision) GetTree() string {
-	if x != nil {
-		return x.Tree
-	}
-	return ""
-}
-
-func (x *FleetRevision) GetBlob() string {
-	if x != nil {
-		return x.Blob
-	}
-	return ""
-}
-
-func (x *FleetRevision) GetSha256() string {
-	if x != nil {
-		return x.Sha256
-	}
-	return ""
-}
-
-type FleetComponent struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Version       string                 `protobuf:"bytes,1,opt,name=version,proto3" json:"version,omitempty"`
-	Sha256        string                 `protobuf:"bytes,2,opt,name=sha256,proto3" json:"sha256,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *FleetComponent) Reset() {
-	*x = FleetComponent{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[49]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *FleetComponent) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*FleetComponent) ProtoMessage() {}
-
-func (x *FleetComponent) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[49]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use FleetComponent.ProtoReflect.Descriptor instead.
-func (*FleetComponent) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{49}
-}
-
-func (x *FleetComponent) GetVersion() string {
-	if x != nil {
-		return x.Version
-	}
-	return ""
-}
-
-func (x *FleetComponent) GetSha256() string {
-	if x != nil {
-		return x.Sha256
-	}
-	return ""
-}
-
-// FleetPins never embeds a mutable ref in place of its resolved objects. Only legacy work lacks a declaration.
-type FleetPins struct {
-	state              protoimpl.MessageState `protogen:"open.v1"`
-	CodeRevision       *FleetRevision         `protobuf:"bytes,1,opt,name=code_revision,json=codeRevision,proto3" json:"code_revision,omitempty"`
-	Source             FleetSource            `protobuf:"varint,2,opt,name=source,proto3,enum=orrery.fleet.v1.FleetSource" json:"source,omitempty"`
-	DeclarationRef     string                 `protobuf:"bytes,3,opt,name=declaration_ref,json=declarationRef,proto3" json:"declaration_ref,omitempty"`
-	Declaration        *FleetRevision         `protobuf:"bytes,4,opt,name=declaration,proto3" json:"declaration,omitempty"`
-	DeclarationVersion uint32                 `protobuf:"varint,5,opt,name=declaration_version,json=declarationVersion,proto3" json:"declaration_version,omitempty"`
-	Profile            string                 `protobuf:"bytes,6,opt,name=profile,proto3" json:"profile,omitempty"`
-	LockPath           string                 `protobuf:"bytes,7,opt,name=lock_path,json=lockPath,proto3" json:"lock_path,omitempty"`
-	LockSha256         string                 `protobuf:"bytes,8,opt,name=lock_sha256,json=lockSha256,proto3" json:"lock_sha256,omitempty"`
-	ToolEntry          string                 `protobuf:"bytes,9,opt,name=tool_entry,json=toolEntry,proto3" json:"tool_entry,omitempty"`
-	Runner             *FleetComponent        `protobuf:"bytes,10,opt,name=runner,proto3" json:"runner,omitempty"`
-	Capabilities       *FleetComponent        `protobuf:"bytes,11,opt,name=capabilities,proto3" json:"capabilities,omitempty"`
-	Policy             *FleetComponent        `protobuf:"bytes,12,opt,name=policy,proto3" json:"policy,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
-}
-
-func (x *FleetPins) Reset() {
-	*x = FleetPins{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[50]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *FleetPins) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*FleetPins) ProtoMessage() {}
-
-func (x *FleetPins) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[50]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use FleetPins.ProtoReflect.Descriptor instead.
-func (*FleetPins) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{50}
-}
-
-func (x *FleetPins) GetCodeRevision() *FleetRevision {
-	if x != nil {
-		return x.CodeRevision
-	}
-	return nil
-}
-
-func (x *FleetPins) GetSource() FleetSource {
-	if x != nil {
-		return x.Source
-	}
-	return FleetSource_FLEET_SOURCE_UNSPECIFIED
-}
-
-func (x *FleetPins) GetDeclarationRef() string {
-	if x != nil {
-		return x.DeclarationRef
-	}
-	return ""
-}
-
-func (x *FleetPins) GetDeclaration() *FleetRevision {
-	if x != nil {
-		return x.Declaration
-	}
-	return nil
-}
-
-func (x *FleetPins) GetDeclarationVersion() uint32 {
-	if x != nil {
-		return x.DeclarationVersion
-	}
-	return 0
-}
-
-func (x *FleetPins) GetProfile() string {
-	if x != nil {
-		return x.Profile
-	}
-	return ""
-}
-
-func (x *FleetPins) GetLockPath() string {
-	if x != nil {
-		return x.LockPath
-	}
-	return ""
-}
-
-func (x *FleetPins) GetLockSha256() string {
-	if x != nil {
-		return x.LockSha256
-	}
-	return ""
-}
-
-func (x *FleetPins) GetToolEntry() string {
-	if x != nil {
-		return x.ToolEntry
-	}
-	return ""
-}
-
-func (x *FleetPins) GetRunner() *FleetComponent {
-	if x != nil {
-		return x.Runner
-	}
-	return nil
-}
-
-func (x *FleetPins) GetCapabilities() *FleetComponent {
-	if x != nil {
-		return x.Capabilities
-	}
-	return nil
-}
-
-func (x *FleetPins) GetPolicy() *FleetComponent {
-	if x != nil {
-		return x.Policy
-	}
-	return nil
-}
-
-// FleetRequest is an immutable record, not a Work. Keys can include a capture and its associated evidence runs.
-type FleetRequest struct {
-	state      protoimpl.MessageState `protogen:"open.v1"`
-	RequestId  string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
-	Arrived    *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=arrived,proto3" json:"arrived,omitempty"`
-	Keys       []*FleetWorkKey        `protobuf:"bytes,3,rep,name=keys,proto3" json:"keys,omitempty"`
-	Argv       []string               `protobuf:"bytes,4,rep,name=argv,proto3" json:"argv,omitempty"`
-	Origin     *FleetMachine          `protobuf:"bytes,5,opt,name=origin,proto3" json:"origin,omitempty"`
-	Pins       *FleetPins             `protobuf:"bytes,6,opt,name=pins,proto3" json:"pins,omitempty"`
-	Minimum    *FleetDimensions       `protobuf:"bytes,7,opt,name=minimum,proto3" json:"minimum,omitempty"`
-	Estimate   *FleetDimensions       `protobuf:"bytes,8,opt,name=estimate,proto3" json:"estimate,omitempty"`
-	OriginOnly bool                   `protobuf:"varint,9,opt,name=origin_only,json=originOnly,proto3" json:"origin_only,omitempty"`
-	Reproduces *FleetWorkKey          `protobuf:"bytes,10,opt,name=reproduces,proto3" json:"reproduces,omitempty"`
-	// Independent of the pinned profile estimate and the hard minimum.
-	Submitted     *FleetDimensions `protobuf:"bytes,11,opt,name=submitted,proto3" json:"submitted,omitempty"`
-	Provenance    *FleetProvenance `protobuf:"bytes,12,opt,name=provenance,proto3" json:"provenance,omitempty"`
-	Prior         []*FleetFeedback `protobuf:"bytes,13,rep,name=prior,proto3" json:"prior,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *FleetRequest) Reset() {
-	*x = FleetRequest{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[51]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *FleetRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*FleetRequest) ProtoMessage() {}
-
-func (x *FleetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[51]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use FleetRequest.ProtoReflect.Descriptor instead.
-func (*FleetRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{51}
-}
-
-func (x *FleetRequest) GetRequestId() string {
-	if x != nil {
-		return x.RequestId
-	}
-	return ""
-}
-
-func (x *FleetRequest) GetArrived() *timestamppb.Timestamp {
-	if x != nil {
-		return x.Arrived
-	}
-	return nil
-}
-
-func (x *FleetRequest) GetKeys() []*FleetWorkKey {
-	if x != nil {
-		return x.Keys
-	}
-	return nil
-}
-
-func (x *FleetRequest) GetArgv() []string {
-	if x != nil {
-		return x.Argv
-	}
-	return nil
-}
-
-func (x *FleetRequest) GetOrigin() *FleetMachine {
-	if x != nil {
-		return x.Origin
-	}
-	return nil
-}
-
-func (x *FleetRequest) GetPins() *FleetPins {
-	if x != nil {
-		return x.Pins
-	}
-	return nil
-}
-
-func (x *FleetRequest) GetMinimum() *FleetDimensions {
-	if x != nil {
-		return x.Minimum
-	}
-	return nil
-}
-
-func (x *FleetRequest) GetEstimate() *FleetDimensions {
-	if x != nil {
-		return x.Estimate
-	}
-	return nil
-}
-
-func (x *FleetRequest) GetOriginOnly() bool {
-	if x != nil {
-		return x.OriginOnly
-	}
-	return false
-}
-
-func (x *FleetRequest) GetReproduces() *FleetWorkKey {
-	if x != nil {
-		return x.Reproduces
-	}
-	return nil
-}
-
-func (x *FleetRequest) GetSubmitted() *FleetDimensions {
-	if x != nil {
-		return x.Submitted
-	}
-	return nil
-}
-
-func (x *FleetRequest) GetProvenance() *FleetProvenance {
-	if x != nil {
-		return x.Provenance
-	}
-	return nil
-}
-
-func (x *FleetRequest) GetPrior() []*FleetFeedback {
-	if x != nil {
-		return x.Prior
-	}
-	return nil
-}
-
-// FleetEvidence references immutable content, never an executable instruction or an inline payload.
-type FleetEvidence struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ArtifactId    string                 `protobuf:"bytes,1,opt,name=artifact_id,json=artifactId,proto3" json:"artifact_id,omitempty"`
-	Sha256        string                 `protobuf:"bytes,2,opt,name=sha256,proto3" json:"sha256,omitempty"`
-	SizeBytes     int64                  `protobuf:"varint,3,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *FleetEvidence) Reset() {
-	*x = FleetEvidence{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[52]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *FleetEvidence) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*FleetEvidence) ProtoMessage() {}
-
-func (x *FleetEvidence) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[52]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use FleetEvidence.ProtoReflect.Descriptor instead.
-func (*FleetEvidence) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{52}
-}
-
-func (x *FleetEvidence) GetArtifactId() string {
-	if x != nil {
-		return x.ArtifactId
-	}
-	return ""
-}
-
-func (x *FleetEvidence) GetSha256() string {
-	if x != nil {
-		return x.Sha256
-	}
-	return ""
-}
-
-func (x *FleetEvidence) GetSizeBytes() int64 {
-	if x != nil {
-		return x.SizeBytes
-	}
-	return 0
-}
-
-// FleetRecord is an immutable entry in one request's history. record_id is the identity of the selected body
-// (e.g. a pulse_id or an attempt_id). Supersession links to the older record, never erases it.
-type FleetRecord struct {
-	state              protoimpl.MessageState `protogen:"open.v1"`
-	RecordId           string                 `protobuf:"bytes,1,opt,name=record_id,json=recordId,proto3" json:"record_id,omitempty"`
-	RequestId          string                 `protobuf:"bytes,2,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
-	Recorded           *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=recorded,proto3" json:"recorded,omitempty"`
-	SupersedesRecordId string                 `protobuf:"bytes,4,opt,name=supersedes_record_id,json=supersedesRecordId,proto3" json:"supersedes_record_id,omitempty"`
-	Evidence           []*FleetEvidence       `protobuf:"bytes,5,rep,name=evidence,proto3" json:"evidence,omitempty"`
-	// Types that are valid to be assigned to Body:
-	//
-	//	*FleetRecord_Board
-	//	*FleetRecord_Ruling
-	//	*FleetRecord_Hold
-	//	*FleetRecord_Lease
-	//	*FleetRecord_Attempt
-	//	*FleetRecord_Wake
-	//	*FleetRecord_NextLook
-	//	*FleetRecord_Pulse
-	//	*FleetRecord_Readings
-	//	*FleetRecord_Feedback
-	//	*FleetRecord_Result
-	Body          isFleetRecord_Body `protobuf_oneof:"body"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *FleetRecord) Reset() {
-	*x = FleetRecord{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[53]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *FleetRecord) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*FleetRecord) ProtoMessage() {}
-
-func (x *FleetRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[53]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use FleetRecord.ProtoReflect.Descriptor instead.
-func (*FleetRecord) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{53}
-}
-
-func (x *FleetRecord) GetRecordId() string {
-	if x != nil {
-		return x.RecordId
-	}
-	return ""
-}
-
-func (x *FleetRecord) GetRequestId() string {
-	if x != nil {
-		return x.RequestId
-	}
-	return ""
-}
-
-func (x *FleetRecord) GetRecorded() *timestamppb.Timestamp {
-	if x != nil {
-		return x.Recorded
-	}
-	return nil
-}
-
-func (x *FleetRecord) GetSupersedesRecordId() string {
-	if x != nil {
-		return x.SupersedesRecordId
-	}
-	return ""
-}
-
-func (x *FleetRecord) GetEvidence() []*FleetEvidence {
-	if x != nil {
-		return x.Evidence
-	}
-	return nil
-}
-
-func (x *FleetRecord) GetBody() isFleetRecord_Body {
-	if x != nil {
-		return x.Body
-	}
-	return nil
-}
-
-func (x *FleetRecord) GetBoard() *FleetBoard {
-	if x != nil {
-		if x, ok := x.Body.(*FleetRecord_Board); ok {
-			return x.Board
-		}
-	}
-	return nil
-}
-
-func (x *FleetRecord) GetRuling() *FleetRuling {
-	if x != nil {
-		if x, ok := x.Body.(*FleetRecord_Ruling); ok {
-			return x.Ruling
-		}
-	}
-	return nil
-}
-
-func (x *FleetRecord) GetHold() *FleetHold {
-	if x != nil {
-		if x, ok := x.Body.(*FleetRecord_Hold); ok {
-			return x.Hold
-		}
-	}
-	return nil
-}
-
-func (x *FleetRecord) GetLease() *FleetLease {
-	if x != nil {
-		if x, ok := x.Body.(*FleetRecord_Lease); ok {
-			return x.Lease
-		}
-	}
-	return nil
-}
-
-func (x *FleetRecord) GetAttempt() *FleetAttempt {
-	if x != nil {
-		if x, ok := x.Body.(*FleetRecord_Attempt); ok {
-			return x.Attempt
-		}
-	}
-	return nil
-}
-
-func (x *FleetRecord) GetWake() *FleetWake {
-	if x != nil {
-		if x, ok := x.Body.(*FleetRecord_Wake); ok {
-			return x.Wake
-		}
-	}
-	return nil
-}
-
-func (x *FleetRecord) GetNextLook() *FleetNextLook {
-	if x != nil {
-		if x, ok := x.Body.(*FleetRecord_NextLook); ok {
-			return x.NextLook
-		}
-	}
-	return nil
-}
-
-func (x *FleetRecord) GetPulse() *FleetPulse {
-	if x != nil {
-		if x, ok := x.Body.(*FleetRecord_Pulse); ok {
-			return x.Pulse
-		}
-	}
-	return nil
-}
-
-func (x *FleetRecord) GetReadings() *FleetReadings {
-	if x != nil {
-		if x, ok := x.Body.(*FleetRecord_Readings); ok {
-			return x.Readings
-		}
-	}
-	return nil
-}
-
-func (x *FleetRecord) GetFeedback() *FleetFeedback {
-	if x != nil {
-		if x, ok := x.Body.(*FleetRecord_Feedback); ok {
-			return x.Feedback
-		}
-	}
-	return nil
-}
-
-func (x *FleetRecord) GetResult() *FleetResult {
-	if x != nil {
-		if x, ok := x.Body.(*FleetRecord_Result); ok {
-			return x.Result
-		}
-	}
-	return nil
-}
-
-type isFleetRecord_Body interface {
-	isFleetRecord_Body()
-}
-
-type FleetRecord_Board struct {
-	Board *FleetBoard `protobuf:"bytes,10,opt,name=board,proto3,oneof"`
-}
-
-type FleetRecord_Ruling struct {
-	Ruling *FleetRuling `protobuf:"bytes,11,opt,name=ruling,proto3,oneof"`
-}
-
-type FleetRecord_Hold struct {
-	Hold *FleetHold `protobuf:"bytes,12,opt,name=hold,proto3,oneof"`
-}
-
-type FleetRecord_Lease struct {
-	Lease *FleetLease `protobuf:"bytes,13,opt,name=lease,proto3,oneof"`
-}
-
-type FleetRecord_Attempt struct {
-	Attempt *FleetAttempt `protobuf:"bytes,14,opt,name=attempt,proto3,oneof"`
-}
-
-type FleetRecord_Wake struct {
-	Wake *FleetWake `protobuf:"bytes,15,opt,name=wake,proto3,oneof"`
-}
-
-type FleetRecord_NextLook struct {
-	NextLook *FleetNextLook `protobuf:"bytes,16,opt,name=next_look,json=nextLook,proto3,oneof"`
-}
-
-type FleetRecord_Pulse struct {
-	Pulse *FleetPulse `protobuf:"bytes,17,opt,name=pulse,proto3,oneof"`
-}
-
-type FleetRecord_Readings struct {
-	Readings *FleetReadings `protobuf:"bytes,18,opt,name=readings,proto3,oneof"`
-}
-
-type FleetRecord_Feedback struct {
-	Feedback *FleetFeedback `protobuf:"bytes,19,opt,name=feedback,proto3,oneof"`
-}
-
-type FleetRecord_Result struct {
-	Result *FleetResult `protobuf:"bytes,20,opt,name=result,proto3,oneof"`
-}
-
-func (*FleetRecord_Board) isFleetRecord_Body() {}
-
-func (*FleetRecord_Ruling) isFleetRecord_Body() {}
-
-func (*FleetRecord_Hold) isFleetRecord_Body() {}
-
-func (*FleetRecord_Lease) isFleetRecord_Body() {}
-
-func (*FleetRecord_Attempt) isFleetRecord_Body() {}
-
-func (*FleetRecord_Wake) isFleetRecord_Body() {}
-
-func (*FleetRecord_NextLook) isFleetRecord_Body() {}
-
-func (*FleetRecord_Pulse) isFleetRecord_Body() {}
-
-func (*FleetRecord_Readings) isFleetRecord_Body() {}
-
-func (*FleetRecord_Feedback) isFleetRecord_Body() {}
-
-func (*FleetRecord_Result) isFleetRecord_Body() {}
-
-type FleetBoard struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Generation    uint64                 `protobuf:"varint,1,opt,name=generation,proto3" json:"generation,omitempty"`
-	RequestIds    []string               `protobuf:"bytes,2,rep,name=request_ids,json=requestIds,proto3" json:"request_ids,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *FleetBoard) Reset() {
-	*x = FleetBoard{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[54]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *FleetBoard) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*FleetBoard) ProtoMessage() {}
-
-func (x *FleetBoard) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[54]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use FleetBoard.ProtoReflect.Descriptor instead.
-func (*FleetBoard) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{54}
-}
-
-func (x *FleetBoard) GetGeneration() uint64 {
-	if x != nil {
-		return x.Generation
-	}
-	return 0
-}
-
-func (x *FleetBoard) GetRequestIds() []string {
-	if x != nil {
-		return x.RequestIds
-	}
-	return nil
-}
-
-type FleetRuling struct {
-	state           protoimpl.MessageState `protogen:"open.v1"`
-	BoardId         string                 `protobuf:"bytes,1,opt,name=board_id,json=boardId,proto3" json:"board_id,omitempty"`
-	BoardGeneration uint64                 `protobuf:"varint,2,opt,name=board_generation,json=boardGeneration,proto3" json:"board_generation,omitempty"`
-	WakeId          string                 `protobuf:"bytes,3,opt,name=wake_id,json=wakeId,proto3" json:"wake_id,omitempty"`
-	Explanation     string                 `protobuf:"bytes,4,opt,name=explanation,proto3" json:"explanation,omitempty"`
-	Decision        FleetDecision          `protobuf:"varint,5,opt,name=decision,proto3,enum=orrery.fleet.v1.FleetDecision" json:"decision,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
-}
-
-func (x *FleetRuling) Reset() {
-	*x = FleetRuling{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[55]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *FleetRuling) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*FleetRuling) ProtoMessage() {}
-
-func (x *FleetRuling) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[55]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use FleetRuling.ProtoReflect.Descriptor instead.
-func (*FleetRuling) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{55}
-}
-
-func (x *FleetRuling) GetBoardId() string {
-	if x != nil {
-		return x.BoardId
-	}
-	return ""
-}
-
-func (x *FleetRuling) GetBoardGeneration() uint64 {
-	if x != nil {
-		return x.BoardGeneration
-	}
-	return 0
-}
-
-func (x *FleetRuling) GetWakeId() string {
-	if x != nil {
-		return x.WakeId
-	}
-	return ""
-}
-
-func (x *FleetRuling) GetExplanation() string {
-	if x != nil {
-		return x.Explanation
-	}
-	return ""
-}
-
-func (x *FleetRuling) GetDecision() FleetDecision {
-	if x != nil {
-		return x.Decision
-	}
-	return FleetDecision_FLEET_DECISION_UNSPECIFIED
-}
-
-type FleetHold struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	RulingId      string                 `protobuf:"bytes,1,opt,name=ruling_id,json=rulingId,proto3" json:"ruling_id,omitempty"`
-	Explanation   string                 `protobuf:"bytes,2,opt,name=explanation,proto3" json:"explanation,omitempty"`
-	NextLookId    string                 `protobuf:"bytes,3,opt,name=next_look_id,json=nextLookId,proto3" json:"next_look_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *FleetHold) Reset() {
-	*x = FleetHold{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[56]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *FleetHold) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*FleetHold) ProtoMessage() {}
-
-func (x *FleetHold) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[56]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use FleetHold.ProtoReflect.Descriptor instead.
-func (*FleetHold) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{56}
-}
-
-func (x *FleetHold) GetRulingId() string {
-	if x != nil {
-		return x.RulingId
-	}
-	return ""
-}
-
-func (x *FleetHold) GetExplanation() string {
-	if x != nil {
-		return x.Explanation
-	}
-	return ""
-}
-
-func (x *FleetHold) GetNextLookId() string {
-	if x != nil {
-		return x.NextLookId
-	}
-	return ""
-}
-
-// The lease record id fences ownership even if the holder name is reused.
-type FleetLease struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	RulingId      string                 `protobuf:"bytes,1,opt,name=ruling_id,json=rulingId,proto3" json:"ruling_id,omitempty"`
-	GrantId       string                 `protobuf:"bytes,2,opt,name=grant_id,json=grantId,proto3" json:"grant_id,omitempty"`
-	HolderId      string                 `protobuf:"bytes,3,opt,name=holder_id,json=holderId,proto3" json:"holder_id,omitempty"`
-	Machine       *FleetMachine          `protobuf:"bytes,4,opt,name=machine,proto3" json:"machine,omitempty"`
-	DeviceIds     []string               `protobuf:"bytes,5,rep,name=device_ids,json=deviceIds,proto3" json:"device_ids,omitempty"`
-	Resources     []string               `protobuf:"bytes,6,rep,name=resources,proto3" json:"resources,omitempty"`
-	ExclusiveHost bool                   `protobuf:"varint,7,opt,name=exclusive_host,json=exclusiveHost,proto3" json:"exclusive_host,omitempty"`
-	Expires       *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=expires,proto3" json:"expires,omitempty"`
-	Released      bool                   `protobuf:"varint,9,opt,name=released,proto3" json:"released,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *FleetLease) Reset() {
-	*x = FleetLease{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[57]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *FleetLease) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*FleetLease) ProtoMessage() {}
-
-func (x *FleetLease) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[57]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use FleetLease.ProtoReflect.Descriptor instead.
-func (*FleetLease) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{57}
-}
-
-func (x *FleetLease) GetRulingId() string {
-	if x != nil {
-		return x.RulingId
-	}
-	return ""
-}
-
-func (x *FleetLease) GetGrantId() string {
-	if x != nil {
-		return x.GrantId
-	}
-	return ""
-}
-
-func (x *FleetLease) GetHolderId() string {
-	if x != nil {
-		return x.HolderId
-	}
-	return ""
-}
-
-func (x *FleetLease) GetMachine() *FleetMachine {
-	if x != nil {
-		return x.Machine
-	}
-	return nil
-}
-
-func (x *FleetLease) GetDeviceIds() []string {
-	if x != nil {
-		return x.DeviceIds
-	}
-	return nil
-}
-
-func (x *FleetLease) GetResources() []string {
-	if x != nil {
-		return x.Resources
-	}
-	return nil
-}
-
-func (x *FleetLease) GetExclusiveHost() bool {
-	if x != nil {
-		return x.ExclusiveHost
-	}
-	return false
-}
-
-func (x *FleetLease) GetExpires() *timestamppb.Timestamp {
-	if x != nil {
-		return x.Expires
-	}
-	return nil
-}
-
-func (x *FleetLease) GetReleased() bool {
-	if x != nil {
-		return x.Released
-	}
-	return false
-}
-
-type FleetAttempt struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	LeaseId       string                 `protobuf:"bytes,1,opt,name=lease_id,json=leaseId,proto3" json:"lease_id,omitempty"`
-	GrantId       string                 `protobuf:"bytes,2,opt,name=grant_id,json=grantId,proto3" json:"grant_id,omitempty"`
-	Machine       *FleetMachine          `protobuf:"bytes,3,opt,name=machine,proto3" json:"machine,omitempty"`
-	HolderId      string                 `protobuf:"bytes,4,opt,name=holder_id,json=holderId,proto3" json:"holder_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *FleetAttempt) Reset() {
-	*x = FleetAttempt{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[58]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *FleetAttempt) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*FleetAttempt) ProtoMessage() {}
-
-func (x *FleetAttempt) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[58]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use FleetAttempt.ProtoReflect.Descriptor instead.
-func (*FleetAttempt) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{58}
-}
-
-func (x *FleetAttempt) GetLeaseId() string {
-	if x != nil {
-		return x.LeaseId
-	}
-	return ""
-}
-
-func (x *FleetAttempt) GetGrantId() string {
-	if x != nil {
-		return x.GrantId
-	}
-	return ""
-}
-
-func (x *FleetAttempt) GetMachine() *FleetMachine {
-	if x != nil {
-		return x.Machine
-	}
-	return nil
-}
-
-func (x *FleetAttempt) GetHolderId() string {
-	if x != nil {
-		return x.HolderId
-	}
-	return ""
-}
-
-type FleetWake struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	NextLookId    string                 `protobuf:"bytes,1,opt,name=next_look_id,json=nextLookId,proto3" json:"next_look_id,omitempty"`
-	PulseId       string                 `protobuf:"bytes,2,opt,name=pulse_id,json=pulseId,proto3" json:"pulse_id,omitempty"`
-	Explanation   string                 `protobuf:"bytes,3,opt,name=explanation,proto3" json:"explanation,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *FleetWake) Reset() {
-	*x = FleetWake{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[59]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *FleetWake) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*FleetWake) ProtoMessage() {}
-
-func (x *FleetWake) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[59]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use FleetWake.ProtoReflect.Descriptor instead.
-func (*FleetWake) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{59}
-}
-
-func (x *FleetWake) GetNextLookId() string {
-	if x != nil {
-		return x.NextLookId
-	}
-	return ""
-}
-
-func (x *FleetWake) GetPulseId() string {
-	if x != nil {
-		return x.PulseId
-	}
-	return ""
-}
-
-func (x *FleetWake) GetExplanation() string {
-	if x != nil {
-		return x.Explanation
-	}
-	return ""
-}
-
-type FleetNextLook struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	RulingId      string                 `protobuf:"bytes,1,opt,name=ruling_id,json=rulingId,proto3" json:"ruling_id,omitempty"`
-	Due           *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=due,proto3" json:"due,omitempty"`
-	Explanation   string                 `protobuf:"bytes,3,opt,name=explanation,proto3" json:"explanation,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *FleetNextLook) Reset() {
-	*x = FleetNextLook{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[60]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *FleetNextLook) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*FleetNextLook) ProtoMessage() {}
-
-func (x *FleetNextLook) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[60]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use FleetNextLook.ProtoReflect.Descriptor instead.
-func (*FleetNextLook) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{60}
-}
-
-func (x *FleetNextLook) GetRulingId() string {
-	if x != nil {
-		return x.RulingId
-	}
-	return ""
-}
-
-func (x *FleetNextLook) GetDue() *timestamppb.Timestamp {
-	if x != nil {
-		return x.Due
-	}
-	return nil
-}
-
-func (x *FleetNextLook) GetExplanation() string {
-	if x != nil {
-		return x.Explanation
-	}
-	return ""
-}
-
-type FleetPulse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	AttemptId     string                 `protobuf:"bytes,1,opt,name=attempt_id,json=attemptId,proto3" json:"attempt_id,omitempty"`
-	ReadingsId    string                 `protobuf:"bytes,2,opt,name=readings_id,json=readingsId,proto3" json:"readings_id,omitempty"`
-	Observation   string                 `protobuf:"bytes,3,opt,name=observation,proto3" json:"observation,omitempty"`
-	Progress      *FleetProgress         `protobuf:"bytes,4,opt,name=progress,proto3" json:"progress,omitempty"`
-	Scope         *FleetSample           `protobuf:"bytes,5,opt,name=scope,proto3" json:"scope,omitempty"`
-	Dumps         []*FleetEvidence       `protobuf:"bytes,6,rep,name=dumps,proto3" json:"dumps,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *FleetPulse) Reset() {
-	*x = FleetPulse{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[61]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *FleetPulse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*FleetPulse) ProtoMessage() {}
-
-func (x *FleetPulse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[61]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use FleetPulse.ProtoReflect.Descriptor instead.
-func (*FleetPulse) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{61}
-}
-
-func (x *FleetPulse) GetAttemptId() string {
-	if x != nil {
-		return x.AttemptId
-	}
-	return ""
-}
-
-func (x *FleetPulse) GetReadingsId() string {
-	if x != nil {
-		return x.ReadingsId
-	}
-	return ""
-}
-
-func (x *FleetPulse) GetObservation() string {
-	if x != nil {
-		return x.Observation
-	}
-	return ""
-}
-
-func (x *FleetPulse) GetProgress() *FleetProgress {
-	if x != nil {
-		return x.Progress
-	}
-	return nil
-}
-
-func (x *FleetPulse) GetScope() *FleetSample {
-	if x != nil {
-		return x.Scope
-	}
-	return nil
-}
-
-func (x *FleetPulse) GetDumps() []*FleetEvidence {
-	if x != nil {
-		return x.Dumps
-	}
-	return nil
-}
-
-// Actuals are scoped to a single attempt. GPU count is distinct from utilization.
-type FleetReadings struct {
-	state                protoimpl.MessageState `protogen:"open.v1"`
-	AttemptId            string                 `protobuf:"bytes,1,opt,name=attempt_id,json=attemptId,proto3" json:"attempt_id,omitempty"`
-	Machine              *FleetMachine          `protobuf:"bytes,2,opt,name=machine,proto3" json:"machine,omitempty"`
-	Actual               *FleetDimensions       `protobuf:"bytes,3,opt,name=actual,proto3" json:"actual,omitempty"`
-	WallUsec             *int64                 `protobuf:"varint,4,opt,name=wall_usec,json=wallUsec,proto3,oneof" json:"wall_usec,omitempty"`
-	CpuUsec              *int64                 `protobuf:"varint,5,opt,name=cpu_usec,json=cpuUsec,proto3,oneof" json:"cpu_usec,omitempty"`
-	GpuUtilization       *float64               `protobuf:"fixed64,6,opt,name=gpu_utilization,json=gpuUtilization,proto3,oneof" json:"gpu_utilization,omitempty"`
-	DeviceIds            []string               `protobuf:"bytes,7,rep,name=device_ids,json=deviceIds,proto3" json:"device_ids,omitempty"`
-	DestinationMax       *FleetSample           `protobuf:"bytes,8,opt,name=destination_max,json=destinationMax,proto3" json:"destination_max,omitempty"`
-	Scope                *FleetSample           `protobuf:"bytes,9,opt,name=scope,proto3" json:"scope,omitempty"`
-	Progress             *FleetProgress         `protobuf:"bytes,10,opt,name=progress,proto3" json:"progress,omitempty"`
-	Dumps                []*FleetEvidence       `protobuf:"bytes,11,rep,name=dumps,proto3" json:"dumps,omitempty"`
-	ExecutionStart       *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=execution_start,json=executionStart,proto3" json:"execution_start,omitempty"`
-	ExecutionEnd         *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=execution_end,json=executionEnd,proto3" json:"execution_end,omitempty"`
-	Devices              []*FleetDeviceUsage    `protobuf:"bytes,14,rep,name=devices,proto3" json:"devices,omitempty"`
-	SampledTreePssBytes  *int64                 `protobuf:"varint,15,opt,name=sampled_tree_pss_bytes,json=sampledTreePssBytes,proto3,oneof" json:"sampled_tree_pss_bytes,omitempty"`
-	WaitMaxRssBytes      *int64                 `protobuf:"varint,16,opt,name=wait_max_rss_bytes,json=waitMaxRssBytes,proto3,oneof" json:"wait_max_rss_bytes,omitempty"`
-	ScopeBlockIo         []*ScopeBlockIO        `protobuf:"bytes,17,rep,name=scope_block_io,json=scopeBlockIo,proto3" json:"scope_block_io,omitempty"`
-	ScopeMemoryPeakBytes *int64                 `protobuf:"varint,18,opt,name=scope_memory_peak_bytes,json=scopeMemoryPeakBytes,proto3,oneof" json:"scope_memory_peak_bytes,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
-}
-
-func (x *FleetReadings) Reset() {
-	*x = FleetReadings{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[62]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *FleetReadings) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*FleetReadings) ProtoMessage() {}
-
-func (x *FleetReadings) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[62]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use FleetReadings.ProtoReflect.Descriptor instead.
-func (*FleetReadings) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{62}
-}
-
-func (x *FleetReadings) GetAttemptId() string {
-	if x != nil {
-		return x.AttemptId
-	}
-	return ""
-}
-
-func (x *FleetReadings) GetMachine() *FleetMachine {
-	if x != nil {
-		return x.Machine
-	}
-	return nil
-}
-
-func (x *FleetReadings) GetActual() *FleetDimensions {
-	if x != nil {
-		return x.Actual
-	}
-	return nil
-}
-
-func (x *FleetReadings) GetWallUsec() int64 {
-	if x != nil && x.WallUsec != nil {
-		return *x.WallUsec
-	}
-	return 0
-}
-
-func (x *FleetReadings) GetCpuUsec() int64 {
-	if x != nil && x.CpuUsec != nil {
-		return *x.CpuUsec
-	}
-	return 0
-}
-
-func (x *FleetReadings) GetGpuUtilization() float64 {
-	if x != nil && x.GpuUtilization != nil {
-		return *x.GpuUtilization
-	}
-	return 0
-}
-
-func (x *FleetReadings) GetDeviceIds() []string {
-	if x != nil {
-		return x.DeviceIds
-	}
-	return nil
-}
-
-func (x *FleetReadings) GetDestinationMax() *FleetSample {
-	if x != nil {
-		return x.DestinationMax
-	}
-	return nil
-}
-
-func (x *FleetReadings) GetScope() *FleetSample {
-	if x != nil {
-		return x.Scope
-	}
-	return nil
-}
-
-func (x *FleetReadings) GetProgress() *FleetProgress {
-	if x != nil {
-		return x.Progress
-	}
-	return nil
-}
-
-func (x *FleetReadings) GetDumps() []*FleetEvidence {
-	if x != nil {
-		return x.Dumps
-	}
-	return nil
-}
-
-func (x *FleetReadings) GetExecutionStart() *timestamppb.Timestamp {
-	if x != nil {
-		return x.ExecutionStart
-	}
-	return nil
-}
-
-func (x *FleetReadings) GetExecutionEnd() *timestamppb.Timestamp {
-	if x != nil {
-		return x.ExecutionEnd
-	}
-	return nil
-}
-
-func (x *FleetReadings) GetDevices() []*FleetDeviceUsage {
-	if x != nil {
-		return x.Devices
-	}
-	return nil
-}
-
-func (x *FleetReadings) GetSampledTreePssBytes() int64 {
-	if x != nil && x.SampledTreePssBytes != nil {
-		return *x.SampledTreePssBytes
-	}
-	return 0
-}
-
-func (x *FleetReadings) GetWaitMaxRssBytes() int64 {
-	if x != nil && x.WaitMaxRssBytes != nil {
-		return *x.WaitMaxRssBytes
-	}
-	return 0
-}
-
-func (x *FleetReadings) GetScopeBlockIo() []*ScopeBlockIO {
-	if x != nil {
-		return x.ScopeBlockIo
-	}
-	return nil
-}
-
-func (x *FleetReadings) GetScopeMemoryPeakBytes() int64 {
-	if x != nil && x.ScopeMemoryPeakBytes != nil {
-		return *x.ScopeMemoryPeakBytes
-	}
-	return 0
-}
-
-type FleetFeedback struct {
-	state       protoimpl.MessageState `protogen:"open.v1"`
-	AttemptId   string                 `protobuf:"bytes,1,opt,name=attempt_id,json=attemptId,proto3" json:"attempt_id,omitempty"`
-	ReadingsId  string                 `protobuf:"bytes,2,opt,name=readings_id,json=readingsId,proto3" json:"readings_id,omitempty"`
-	ResultId    string                 `protobuf:"bytes,3,opt,name=result_id,json=resultId,proto3" json:"result_id,omitempty"`
-	Estimate    *FleetDimensions       `protobuf:"bytes,4,opt,name=estimate,proto3" json:"estimate,omitempty"`
-	Explanation string                 `protobuf:"bytes,5,opt,name=explanation,proto3" json:"explanation,omitempty"`
-	RequestId   string                 `protobuf:"bytes,6,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
-	GrantId     string                 `protobuf:"bytes,7,opt,name=grant_id,json=grantId,proto3" json:"grant_id,omitempty"`
-	Provenance  *FleetProvenance       `protobuf:"bytes,8,opt,name=provenance,proto3" json:"provenance,omitempty"`
-	Submitted   *FleetDimensions       `protobuf:"bytes,9,opt,name=submitted,proto3" json:"submitted,omitempty"`
-	Actual      *FleetDimensions       `protobuf:"bytes,10,opt,name=actual,proto3" json:"actual,omitempty"`
-	// Actual minus submitted; absent unless both operands were measured or supplied.
-	SignedError   *FleetDimensions       `protobuf:"bytes,11,opt,name=signed_error,json=signedError,proto3" json:"signed_error,omitempty"`
-	Outcome       FleetOutcome           `protobuf:"varint,12,opt,name=outcome,proto3,enum=orrery.fleet.v1.FleetOutcome" json:"outcome,omitempty"`
-	Readings      *FleetReadings         `protobuf:"bytes,13,opt,name=readings,proto3" json:"readings,omitempty"`
-	Completed     *timestamppb.Timestamp `protobuf:"bytes,14,opt,name=completed,proto3" json:"completed,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *FleetFeedback) Reset() {
-	*x = FleetFeedback{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[63]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *FleetFeedback) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*FleetFeedback) ProtoMessage() {}
-
-func (x *FleetFeedback) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[63]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use FleetFeedback.ProtoReflect.Descriptor instead.
-func (*FleetFeedback) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{63}
-}
-
-func (x *FleetFeedback) GetAttemptId() string {
-	if x != nil {
-		return x.AttemptId
-	}
-	return ""
-}
-
-func (x *FleetFeedback) GetReadingsId() string {
-	if x != nil {
-		return x.ReadingsId
-	}
-	return ""
-}
-
-func (x *FleetFeedback) GetResultId() string {
-	if x != nil {
-		return x.ResultId
-	}
-	return ""
-}
-
-func (x *FleetFeedback) GetEstimate() *FleetDimensions {
-	if x != nil {
-		return x.Estimate
-	}
-	return nil
-}
-
-func (x *FleetFeedback) GetExplanation() string {
-	if x != nil {
-		return x.Explanation
-	}
-	return ""
-}
-
-func (x *FleetFeedback) GetRequestId() string {
-	if x != nil {
-		return x.RequestId
-	}
-	return ""
-}
-
-func (x *FleetFeedback) GetGrantId() string {
-	if x != nil {
-		return x.GrantId
-	}
-	return ""
-}
-
-func (x *FleetFeedback) GetProvenance() *FleetProvenance {
-	if x != nil {
-		return x.Provenance
-	}
-	return nil
-}
-
-func (x *FleetFeedback) GetSubmitted() *FleetDimensions {
-	if x != nil {
-		return x.Submitted
-	}
-	return nil
-}
-
-func (x *FleetFeedback) GetActual() *FleetDimensions {
-	if x != nil {
-		return x.Actual
-	}
-	return nil
-}
-
-func (x *FleetFeedback) GetSignedError() *FleetDimensions {
-	if x != nil {
-		return x.SignedError
-	}
-	return nil
-}
-
-func (x *FleetFeedback) GetOutcome() FleetOutcome {
-	if x != nil {
-		return x.Outcome
-	}
-	return FleetOutcome_FLEET_OUTCOME_UNSPECIFIED
-}
-
-func (x *FleetFeedback) GetReadings() *FleetReadings {
-	if x != nil {
-		return x.Readings
-	}
-	return nil
-}
-
-func (x *FleetFeedback) GetCompleted() *timestamppb.Timestamp {
-	if x != nil {
-		return x.Completed
-	}
-	return nil
-}
-
-type FleetResult struct {
-	state           protoimpl.MessageState `protogen:"open.v1"`
-	AttemptId       string                 `protobuf:"bytes,1,opt,name=attempt_id,json=attemptId,proto3" json:"attempt_id,omitempty"`
-	LeaseId         string                 `protobuf:"bytes,2,opt,name=lease_id,json=leaseId,proto3" json:"lease_id,omitempty"`
-	Machine         *FleetMachine          `protobuf:"bytes,3,opt,name=machine,proto3" json:"machine,omitempty"`
-	Outcome         FleetOutcome           `protobuf:"varint,4,opt,name=outcome,proto3,enum=orrery.fleet.v1.FleetOutcome" json:"outcome,omitempty"`
-	ExitStatus      *int32                 `protobuf:"varint,5,opt,name=exit_status,json=exitStatus,proto3,oneof" json:"exit_status,omitempty"`
-	Explanation     string                 `protobuf:"bytes,6,opt,name=explanation,proto3" json:"explanation,omitempty"`
-	EffectUncertain bool                   `protobuf:"varint,7,opt,name=effect_uncertain,json=effectUncertain,proto3" json:"effect_uncertain,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
-}
-
-func (x *FleetResult) Reset() {
-	*x = FleetResult{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[64]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *FleetResult) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*FleetResult) ProtoMessage() {}
-
-func (x *FleetResult) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[64]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use FleetResult.ProtoReflect.Descriptor instead.
-func (*FleetResult) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{64}
-}
-
-func (x *FleetResult) GetAttemptId() string {
-	if x != nil {
-		return x.AttemptId
-	}
-	return ""
-}
-
-func (x *FleetResult) GetLeaseId() string {
-	if x != nil {
-		return x.LeaseId
-	}
-	return ""
-}
-
-func (x *FleetResult) GetMachine() *FleetMachine {
-	if x != nil {
-		return x.Machine
-	}
-	return nil
-}
-
-func (x *FleetResult) GetOutcome() FleetOutcome {
-	if x != nil {
-		return x.Outcome
-	}
-	return FleetOutcome_FLEET_OUTCOME_UNSPECIFIED
-}
-
-func (x *FleetResult) GetExitStatus() int32 {
-	if x != nil && x.ExitStatus != nil {
-		return *x.ExitStatus
-	}
-	return 0
-}
-
-func (x *FleetResult) GetExplanation() string {
-	if x != nil {
-		return x.Explanation
-	}
-	return ""
-}
-
-func (x *FleetResult) GetEffectUncertain() bool {
-	if x != nil {
-		return x.EffectUncertain
-	}
-	return false
-}
-
-// Controller-bound requester and comparability keys, never supplied as tool authority.
-type FleetProvenance struct {
-	state       protoimpl.MessageState `protogen:"open.v1"`
-	Session     string                 `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
-	Role        string                 `protobuf:"bytes,2,opt,name=role,proto3" json:"role,omitempty"`
-	Project     string                 `protobuf:"bytes,3,opt,name=project,proto3" json:"project,omitempty"`
-	Workload    string                 `protobuf:"bytes,4,opt,name=workload,proto3" json:"workload,omitempty"`
-	Environment string                 `protobuf:"bytes,5,opt,name=environment,proto3" json:"environment,omitempty"`
-	Sizing      *FleetDimensions       `protobuf:"bytes,6,opt,name=sizing,proto3" json:"sizing,omitempty"`
-	// Keys are FleetDimensions field names. Values identify history, profile, requester or fallback.
-	SizingSources map[string]string `protobuf:"bytes,7,rep,name=sizing_sources,json=sizingSources,proto3" json:"sizing_sources,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *FleetProvenance) Reset() {
-	*x = FleetProvenance{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[65]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *FleetProvenance) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*FleetProvenance) ProtoMessage() {}
-
-func (x *FleetProvenance) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[65]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use FleetProvenance.ProtoReflect.Descriptor instead.
-func (*FleetProvenance) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{65}
-}
-
-func (x *FleetProvenance) GetSession() string {
-	if x != nil {
-		return x.Session
-	}
-	return ""
-}
-
-func (x *FleetProvenance) GetRole() string {
-	if x != nil {
-		return x.Role
-	}
-	return ""
-}
-
-func (x *FleetProvenance) GetProject() string {
-	if x != nil {
-		return x.Project
-	}
-	return ""
-}
-
-func (x *FleetProvenance) GetWorkload() string {
-	if x != nil {
-		return x.Workload
-	}
-	return ""
-}
-
-func (x *FleetProvenance) GetEnvironment() string {
-	if x != nil {
-		return x.Environment
-	}
-	return ""
-}
-
-func (x *FleetProvenance) GetSizing() *FleetDimensions {
-	if x != nil {
-		return x.Sizing
-	}
-	return nil
-}
-
-func (x *FleetProvenance) GetSizingSources() map[string]string {
-	if x != nil {
-		return x.SizingSources
-	}
-	return nil
-}
-
-// Percentages over the kernel's 10 and 60 second intervals, independently optional.
-type FleetPressure struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	SomeAvg10     *float64               `protobuf:"fixed64,1,opt,name=some_avg10,json=someAvg10,proto3,oneof" json:"some_avg10,omitempty"`
-	SomeAvg60     *float64               `protobuf:"fixed64,2,opt,name=some_avg60,json=someAvg60,proto3,oneof" json:"some_avg60,omitempty"`
-	FullAvg10     *float64               `protobuf:"fixed64,3,opt,name=full_avg10,json=fullAvg10,proto3,oneof" json:"full_avg10,omitempty"`
-	FullAvg60     *float64               `protobuf:"fixed64,4,opt,name=full_avg60,json=fullAvg60,proto3,oneof" json:"full_avg60,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *FleetPressure) Reset() {
-	*x = FleetPressure{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[66]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *FleetPressure) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*FleetPressure) ProtoMessage() {}
-
-func (x *FleetPressure) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[66]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use FleetPressure.ProtoReflect.Descriptor instead.
-func (*FleetPressure) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{66}
-}
-
-func (x *FleetPressure) GetSomeAvg10() float64 {
-	if x != nil && x.SomeAvg10 != nil {
-		return *x.SomeAvg10
-	}
-	return 0
-}
-
-func (x *FleetPressure) GetSomeAvg60() float64 {
-	if x != nil && x.SomeAvg60 != nil {
-		return *x.SomeAvg60
-	}
-	return 0
-}
-
-func (x *FleetPressure) GetFullAvg10() float64 {
-	if x != nil && x.FullAvg10 != nil {
-		return *x.FullAvg10
-	}
-	return 0
-}
-
-func (x *FleetPressure) GetFullAvg60() float64 {
-	if x != nil && x.FullAvg60 != nil {
-		return *x.FullAvg60
-	}
-	return 0
-}
-
-type FleetDeviceUsage struct {
-	state          protoimpl.MessageState `protogen:"open.v1"`
-	DeviceId       string                 `protobuf:"bytes,1,opt,name=device_id,json=deviceId,proto3" json:"device_id,omitempty"`
-	HeapId         string                 `protobuf:"bytes,2,opt,name=heap_id,json=heapId,proto3" json:"heap_id,omitempty"`
-	SharedRam      *bool                  `protobuf:"varint,3,opt,name=shared_ram,json=sharedRam,proto3,oneof" json:"shared_ram,omitempty"`
-	Utilization    *float64               `protobuf:"fixed64,4,opt,name=utilization,proto3,oneof" json:"utilization,omitempty"`
-	VramBytes      *int64                 `protobuf:"varint,5,opt,name=vram_bytes,json=vramBytes,proto3,oneof" json:"vram_bytes,omitempty"`
-	VramTotalBytes *int64                 `protobuf:"varint,6,opt,name=vram_total_bytes,json=vramTotalBytes,proto3,oneof" json:"vram_total_bytes,omitempty"`
-	GpuUsec        *int64                 `protobuf:"varint,7,opt,name=gpu_usec,json=gpuUsec,proto3,oneof" json:"gpu_usec,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
-}
-
-func (x *FleetDeviceUsage) Reset() {
-	*x = FleetDeviceUsage{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[67]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *FleetDeviceUsage) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*FleetDeviceUsage) ProtoMessage() {}
-
-func (x *FleetDeviceUsage) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[67]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use FleetDeviceUsage.ProtoReflect.Descriptor instead.
-func (*FleetDeviceUsage) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{67}
-}
-
-func (x *FleetDeviceUsage) GetDeviceId() string {
-	if x != nil {
-		return x.DeviceId
-	}
-	return ""
-}
-
-func (x *FleetDeviceUsage) GetHeapId() string {
-	if x != nil {
-		return x.HeapId
-	}
-	return ""
-}
-
-func (x *FleetDeviceUsage) GetSharedRam() bool {
-	if x != nil && x.SharedRam != nil {
-		return *x.SharedRam
-	}
-	return false
-}
-
-func (x *FleetDeviceUsage) GetUtilization() float64 {
-	if x != nil && x.Utilization != nil {
-		return *x.Utilization
-	}
-	return 0
-}
-
-func (x *FleetDeviceUsage) GetVramBytes() int64 {
-	if x != nil && x.VramBytes != nil {
-		return *x.VramBytes
-	}
-	return 0
-}
-
-func (x *FleetDeviceUsage) GetVramTotalBytes() int64 {
-	if x != nil && x.VramTotalBytes != nil {
-		return *x.VramTotalBytes
-	}
-	return 0
-}
-
-func (x *FleetDeviceUsage) GetGpuUsec() int64 {
-	if x != nil && x.GpuUsec != nil {
-		return *x.GpuUsec
-	}
-	return 0
-}
-
-type FleetNetwork struct {
-	state                protoimpl.MessageState `protogen:"open.v1"`
-	InterfaceId          string                 `protobuf:"bytes,1,opt,name=interface_id,json=interfaceId,proto3" json:"interface_id,omitempty"`
-	RxBytes              *uint64                `protobuf:"varint,2,opt,name=rx_bytes,json=rxBytes,proto3,oneof" json:"rx_bytes,omitempty"`
-	TxBytes              *uint64                `protobuf:"varint,3,opt,name=tx_bytes,json=txBytes,proto3,oneof" json:"tx_bytes,omitempty"`
-	Retransmits          *uint64                `protobuf:"varint,4,opt,name=retransmits,proto3,oneof" json:"retransmits,omitempty"`
-	RxBytesPerSecond     *float64               `protobuf:"fixed64,5,opt,name=rx_bytes_per_second,json=rxBytesPerSecond,proto3,oneof" json:"rx_bytes_per_second,omitempty"`
-	TxBytesPerSecond     *float64               `protobuf:"fixed64,6,opt,name=tx_bytes_per_second,json=txBytesPerSecond,proto3,oneof" json:"tx_bytes_per_second,omitempty"`
-	RetransmitsPerSecond *float64               `protobuf:"fixed64,7,opt,name=retransmits_per_second,json=retransmitsPerSecond,proto3,oneof" json:"retransmits_per_second,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
-}
-
-func (x *FleetNetwork) Reset() {
-	*x = FleetNetwork{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[68]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *FleetNetwork) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*FleetNetwork) ProtoMessage() {}
-
-func (x *FleetNetwork) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[68]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use FleetNetwork.ProtoReflect.Descriptor instead.
-func (*FleetNetwork) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{68}
-}
-
-func (x *FleetNetwork) GetInterfaceId() string {
-	if x != nil {
-		return x.InterfaceId
-	}
-	return ""
-}
-
-func (x *FleetNetwork) GetRxBytes() uint64 {
-	if x != nil && x.RxBytes != nil {
-		return *x.RxBytes
-	}
-	return 0
-}
-
-func (x *FleetNetwork) GetTxBytes() uint64 {
-	if x != nil && x.TxBytes != nil {
-		return *x.TxBytes
-	}
-	return 0
-}
-
-func (x *FleetNetwork) GetRetransmits() uint64 {
-	if x != nil && x.Retransmits != nil {
-		return *x.Retransmits
-	}
-	return 0
-}
-
-func (x *FleetNetwork) GetRxBytesPerSecond() float64 {
-	if x != nil && x.RxBytesPerSecond != nil {
-		return *x.RxBytesPerSecond
-	}
-	return 0
-}
-
-func (x *FleetNetwork) GetTxBytesPerSecond() float64 {
-	if x != nil && x.TxBytesPerSecond != nil {
-		return *x.TxBytesPerSecond
-	}
-	return 0
-}
-
-func (x *FleetNetwork) GetRetransmitsPerSecond() float64 {
-	if x != nil && x.RetransmitsPerSecond != nil {
-		return *x.RetransmitsPerSecond
-	}
-	return 0
-}
-
-// A destination or scope sample. Missing and reset keys are metric paths, not a whole-sample flag.
-type FleetSample struct {
-	state             protoimpl.MessageState `protogen:"open.v1"`
-	SampleId          string                 `protobuf:"bytes,1,opt,name=sample_id,json=sampleId,proto3" json:"sample_id,omitempty"`
-	Machine           *FleetMachine          `protobuf:"bytes,2,opt,name=machine,proto3" json:"machine,omitempty"`
-	BootId            string                 `protobuf:"bytes,3,opt,name=boot_id,json=bootId,proto3" json:"boot_id,omitempty"`
-	Source            string                 `protobuf:"bytes,4,opt,name=source,proto3" json:"source,omitempty"`
-	Observed          *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=observed,proto3" json:"observed,omitempty"`
-	Received          *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=received,proto3" json:"received,omitempty"`
-	Missing           map[string]string      `protobuf:"bytes,7,rep,name=missing,proto3" json:"missing,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	Reset_            []string               `protobuf:"bytes,8,rep,name=reset,proto3" json:"reset,omitempty"`
-	BusyCores         *float64               `protobuf:"fixed64,9,opt,name=busy_cores,json=busyCores,proto3,oneof" json:"busy_cores,omitempty"`
-	AvailableRamBytes *int64                 `protobuf:"varint,10,opt,name=available_ram_bytes,json=availableRamBytes,proto3,oneof" json:"available_ram_bytes,omitempty"`
-	Capacity          *FleetDimensions       `protobuf:"bytes,11,opt,name=capacity,proto3" json:"capacity,omitempty"`
-	Devices           []*FleetDeviceUsage    `protobuf:"bytes,12,rep,name=devices,proto3" json:"devices,omitempty"`
-	Cpu               *FleetPressure         `protobuf:"bytes,13,opt,name=cpu,proto3" json:"cpu,omitempty"`
-	Memory            *FleetPressure         `protobuf:"bytes,14,opt,name=memory,proto3" json:"memory,omitempty"`
-	Io                *FleetPressure         `protobuf:"bytes,15,opt,name=io,proto3" json:"io,omitempty"`
-	OomKills          *uint64                `protobuf:"varint,16,opt,name=oom_kills,json=oomKills,proto3,oneof" json:"oom_kills,omitempty"`
-	Network           []*FleetNetwork        `protobuf:"bytes,17,rep,name=network,proto3" json:"network,omitempty"`
-	UsedRamBytes      *int64                 `protobuf:"varint,18,opt,name=used_ram_bytes,json=usedRamBytes,proto3,oneof" json:"used_ram_bytes,omitempty"`
-	IntervalUsec      *int64                 `protobuf:"varint,19,opt,name=interval_usec,json=intervalUsec,proto3,oneof" json:"interval_usec,omitempty"`
-	Disks             []*FleetDisk           `protobuf:"bytes,20,rep,name=disks,proto3" json:"disks,omitempty"`
-	NodeIo            *FleetPressure         `protobuf:"bytes,21,opt,name=node_io,json=nodeIo,proto3" json:"node_io,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
-}
-
-func (x *FleetSample) Reset() {
-	*x = FleetSample{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[69]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *FleetSample) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*FleetSample) ProtoMessage() {}
-
-func (x *FleetSample) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[69]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use FleetSample.ProtoReflect.Descriptor instead.
-func (*FleetSample) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{69}
-}
-
-func (x *FleetSample) GetSampleId() string {
-	if x != nil {
-		return x.SampleId
-	}
-	return ""
-}
-
-func (x *FleetSample) GetMachine() *FleetMachine {
-	if x != nil {
-		return x.Machine
-	}
-	return nil
-}
-
-func (x *FleetSample) GetBootId() string {
-	if x != nil {
-		return x.BootId
-	}
-	return ""
-}
-
-func (x *FleetSample) GetSource() string {
-	if x != nil {
-		return x.Source
-	}
-	return ""
-}
-
-func (x *FleetSample) GetObserved() *timestamppb.Timestamp {
-	if x != nil {
-		return x.Observed
-	}
-	return nil
-}
-
-func (x *FleetSample) GetReceived() *timestamppb.Timestamp {
-	if x != nil {
-		return x.Received
-	}
-	return nil
-}
-
-func (x *FleetSample) GetMissing() map[string]string {
-	if x != nil {
-		return x.Missing
-	}
-	return nil
-}
-
-func (x *FleetSample) GetReset_() []string {
-	if x != nil {
-		return x.Reset_
-	}
-	return nil
-}
-
-func (x *FleetSample) GetBusyCores() float64 {
-	if x != nil && x.BusyCores != nil {
-		return *x.BusyCores
-	}
-	return 0
-}
-
-func (x *FleetSample) GetAvailableRamBytes() int64 {
-	if x != nil && x.AvailableRamBytes != nil {
-		return *x.AvailableRamBytes
-	}
-	return 0
-}
-
-func (x *FleetSample) GetCapacity() *FleetDimensions {
-	if x != nil {
-		return x.Capacity
-	}
-	return nil
-}
-
-func (x *FleetSample) GetDevices() []*FleetDeviceUsage {
-	if x != nil {
-		return x.Devices
-	}
-	return nil
-}
-
-func (x *FleetSample) GetCpu() *FleetPressure {
-	if x != nil {
-		return x.Cpu
-	}
-	return nil
-}
-
-func (x *FleetSample) GetMemory() *FleetPressure {
-	if x != nil {
-		return x.Memory
-	}
-	return nil
-}
-
-func (x *FleetSample) GetIo() *FleetPressure {
-	if x != nil {
-		return x.Io
-	}
-	return nil
-}
-
-func (x *FleetSample) GetOomKills() uint64 {
-	if x != nil && x.OomKills != nil {
-		return *x.OomKills
-	}
-	return 0
-}
-
-func (x *FleetSample) GetNetwork() []*FleetNetwork {
-	if x != nil {
-		return x.Network
-	}
-	return nil
-}
-
-func (x *FleetSample) GetUsedRamBytes() int64 {
-	if x != nil && x.UsedRamBytes != nil {
-		return *x.UsedRamBytes
-	}
-	return 0
-}
-
-func (x *FleetSample) GetIntervalUsec() int64 {
-	if x != nil && x.IntervalUsec != nil {
-		return *x.IntervalUsec
-	}
-	return 0
-}
-
-func (x *FleetSample) GetDisks() []*FleetDisk {
-	if x != nil {
-		return x.Disks
-	}
-	return nil
-}
-
-func (x *FleetSample) GetNodeIo() *FleetPressure {
-	if x != nil {
-		return x.NodeIo
-	}
-	return nil
-}
-
-// Whole devices only. Windowed rates require continuous identity and counters.
-type FleetDisk struct {
-	state          protoimpl.MessageState `protogen:"open.v1"`
-	Device         string                 `protobuf:"bytes,1,opt,name=device,proto3" json:"device,omitempty"`
-	Operations     uint64                 `protobuf:"varint,2,opt,name=operations,proto3" json:"operations,omitempty"`
-	Sectors        uint64                 `protobuf:"varint,3,opt,name=sectors,proto3" json:"sectors,omitempty"`
-	ServiceMillis  uint64                 `protobuf:"varint,4,opt,name=service_millis,json=serviceMillis,proto3" json:"service_millis,omitempty"`
-	BusyMillis     uint64                 `protobuf:"varint,5,opt,name=busy_millis,json=busyMillis,proto3" json:"busy_millis,omitempty"`
-	InFlight       uint64                 `protobuf:"varint,6,opt,name=in_flight,json=inFlight,proto3" json:"in_flight,omitempty"`
-	BusyPercent    *float64               `protobuf:"fixed64,7,opt,name=busy_percent,json=busyPercent,proto3,oneof" json:"busy_percent,omitempty"`
-	BytesPerSecond *float64               `protobuf:"fixed64,8,opt,name=bytes_per_second,json=bytesPerSecond,proto3,oneof" json:"bytes_per_second,omitempty"`
-	MeanMillis     *float64               `protobuf:"fixed64,9,opt,name=mean_millis,json=meanMillis,proto3,oneof" json:"mean_millis,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
-}
-
-func (x *FleetDisk) Reset() {
-	*x = FleetDisk{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[70]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *FleetDisk) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*FleetDisk) ProtoMessage() {}
-
-func (x *FleetDisk) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[70]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use FleetDisk.ProtoReflect.Descriptor instead.
-func (*FleetDisk) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{70}
-}
-
-func (x *FleetDisk) GetDevice() string {
-	if x != nil {
-		return x.Device
-	}
-	return ""
-}
-
-func (x *FleetDisk) GetOperations() uint64 {
-	if x != nil {
-		return x.Operations
-	}
-	return 0
-}
-
-func (x *FleetDisk) GetSectors() uint64 {
-	if x != nil {
-		return x.Sectors
-	}
-	return 0
-}
-
-func (x *FleetDisk) GetServiceMillis() uint64 {
-	if x != nil {
-		return x.ServiceMillis
-	}
-	return 0
-}
-
-func (x *FleetDisk) GetBusyMillis() uint64 {
-	if x != nil {
-		return x.BusyMillis
-	}
-	return 0
-}
-
-func (x *FleetDisk) GetInFlight() uint64 {
-	if x != nil {
-		return x.InFlight
-	}
-	return 0
-}
-
-func (x *FleetDisk) GetBusyPercent() float64 {
-	if x != nil && x.BusyPercent != nil {
-		return *x.BusyPercent
-	}
-	return 0
-}
-
-func (x *FleetDisk) GetBytesPerSecond() float64 {
-	if x != nil && x.BytesPerSecond != nil {
-		return *x.BytesPerSecond
-	}
-	return 0
-}
-
-func (x *FleetDisk) GetMeanMillis() float64 {
-	if x != nil && x.MeanMillis != nil {
-		return *x.MeanMillis
-	}
-	return 0
-}
-
-// Cumulative scope counters, not host pressure. Held time is not a stall duration.
-type FleetProgress struct {
-	state            protoimpl.MessageState `protogen:"open.v1"`
-	HeldUsec         *int64                 `protobuf:"varint,1,opt,name=held_usec,json=heldUsec,proto3,oneof" json:"held_usec,omitempty"`
-	LongestStallUsec *int64                 `protobuf:"varint,2,opt,name=longest_stall_usec,json=longestStallUsec,proto3,oneof" json:"longest_stall_usec,omitempty"`
-	StallUsec        *int64                 `protobuf:"varint,3,opt,name=stall_usec,json=stallUsec,proto3,oneof" json:"stall_usec,omitempty"`
-	CpuUsec          *int64                 `protobuf:"varint,4,opt,name=cpu_usec,json=cpuUsec,proto3,oneof" json:"cpu_usec,omitempty"`
-	MemoryBytes      *int64                 `protobuf:"varint,5,opt,name=memory_bytes,json=memoryBytes,proto3,oneof" json:"memory_bytes,omitempty"`
-	IoBytes          *int64                 `protobuf:"varint,6,opt,name=io_bytes,json=ioBytes,proto3,oneof" json:"io_bytes,omitempty"`
-	OutputBytes      *int64                 `protobuf:"varint,7,opt,name=output_bytes,json=outputBytes,proto3,oneof" json:"output_bytes,omitempty"`
-	LastProgress     *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=last_progress,json=lastProgress,proto3" json:"last_progress,omitempty"`
-	IoUnreadable     *int64                 `protobuf:"varint,9,opt,name=io_unreadable,json=ioUnreadable,proto3,oneof" json:"io_unreadable,omitempty"`
-	WallUsec         *int64                 `protobuf:"varint,10,opt,name=wall_usec,json=wallUsec,proto3,oneof" json:"wall_usec,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
-}
-
-func (x *FleetProgress) Reset() {
-	*x = FleetProgress{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[71]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *FleetProgress) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*FleetProgress) ProtoMessage() {}
-
-func (x *FleetProgress) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[71]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use FleetProgress.ProtoReflect.Descriptor instead.
-func (*FleetProgress) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{71}
-}
-
-func (x *FleetProgress) GetHeldUsec() int64 {
-	if x != nil && x.HeldUsec != nil {
-		return *x.HeldUsec
-	}
-	return 0
-}
-
-func (x *FleetProgress) GetLongestStallUsec() int64 {
-	if x != nil && x.LongestStallUsec != nil {
-		return *x.LongestStallUsec
-	}
-	return 0
-}
-
-func (x *FleetProgress) GetStallUsec() int64 {
-	if x != nil && x.StallUsec != nil {
-		return *x.StallUsec
-	}
-	return 0
-}
-
-func (x *FleetProgress) GetCpuUsec() int64 {
-	if x != nil && x.CpuUsec != nil {
-		return *x.CpuUsec
-	}
-	return 0
-}
-
-func (x *FleetProgress) GetMemoryBytes() int64 {
-	if x != nil && x.MemoryBytes != nil {
-		return *x.MemoryBytes
-	}
-	return 0
-}
-
-func (x *FleetProgress) GetIoBytes() int64 {
-	if x != nil && x.IoBytes != nil {
-		return *x.IoBytes
-	}
-	return 0
-}
-
-func (x *FleetProgress) GetOutputBytes() int64 {
-	if x != nil && x.OutputBytes != nil {
-		return *x.OutputBytes
-	}
-	return 0
-}
-
-func (x *FleetProgress) GetLastProgress() *timestamppb.Timestamp {
-	if x != nil {
-		return x.LastProgress
-	}
-	return nil
-}
-
-func (x *FleetProgress) GetIoUnreadable() int64 {
-	if x != nil && x.IoUnreadable != nil {
-		return *x.IoUnreadable
-	}
-	return 0
-}
-
-func (x *FleetProgress) GetWallUsec() int64 {
-	if x != nil && x.WallUsec != nil {
-		return *x.WallUsec
-	}
-	return 0
-}
-
 // Health is the health of a host as the host's agent sent it: its clock, the stats of its status command, its readings
 // and its build. A part the host could not give is empty, and its _unread field says why.
 type Health struct {
@@ -7305,7 +3186,7 @@ type Health struct {
 
 func (x *Health) Reset() {
 	*x = Health{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[72]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7317,7 +3198,7 @@ func (x *Health) String() string {
 func (*Health) ProtoMessage() {}
 
 func (x *Health) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[72]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7330,7 +3211,7 @@ func (x *Health) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Health.ProtoReflect.Descriptor instead.
 func (*Health) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{72}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *Health) GetTime() *timestamppb.Timestamp {
@@ -7382,54 +3263,20 @@ func (x *Health) GetProtocol() uint32 {
 	return 0
 }
 
-// HostReadings are a host's readings as its agent samples them: its load and memory, its memory pressure, its memory
-// totals and CPUs, and the gate slice's usage.
+// HostReadings are a host's readings as its agent samples them: its load and memory.
 type HostReadings struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The one-minute load average over the host's online CPUs, times 100. It is not capped.
 	LoadPercent float64 `protobuf:"fixed64,1,opt,name=load_percent,json=loadPercent,proto3" json:"load_percent,omitempty"`
 	// The host's memory in use, (MemTotal - MemAvailable) / MemTotal, times 100.
 	MemoryPercent float64 `protobuf:"fixed64,2,opt,name=memory_percent,json=memoryPercent,proto3" json:"memory_percent,omitempty"`
-	// The some avg10 of the host's memory pressure, from /proc/pressure/memory.
-	PressureSomeAvg10 float64 `protobuf:"fixed64,3,opt,name=pressure_some_avg10,json=pressureSomeAvg10,proto3" json:"pressure_some_avg10,omitempty"`
-	// Whether /proc/pressure/memory was read. It is false when the host has no such file.
-	PressureRead bool `protobuf:"varint,4,opt,name=pressure_read,json=pressureRead,proto3" json:"pressure_read,omitempty"`
-	// The host's total memory in bytes.
-	MemTotal uint64 `protobuf:"varint,5,opt,name=mem_total,json=memTotal,proto3" json:"mem_total,omitempty"`
-	// The host's available memory in bytes.
-	MemAvailable uint64 `protobuf:"varint,6,opt,name=mem_available,json=memAvailable,proto3" json:"mem_available,omitempty"`
-	// The number of the host's CPUs.
-	Cpus int64 `protobuf:"varint,7,opt,name=cpus,proto3" json:"cpus,omitempty"`
-	// The gate slice's cpu.stat usage_usec.
-	GateSliceCpuUsec uint64 `protobuf:"varint,8,opt,name=gate_slice_cpu_usec,json=gateSliceCpuUsec,proto3" json:"gate_slice_cpu_usec,omitempty"`
-	// The gate slice's memory.current in bytes.
-	GateSliceMemory uint64 `protobuf:"varint,9,opt,name=gate_slice_memory,json=gateSliceMemory,proto3" json:"gate_slice_memory,omitempty"`
-	// The memory.current in bytes of each scope unit under the gate slice, by the unit's name.
-	Scopes map[string]uint64 `protobuf:"bytes,10,rep,name=scopes,proto3" json:"scopes,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
-	// The host's cpu as its agent samples it. Unset when the agent read none, as an earlier release's node sends it.
-	Cpu *HostCpu `protobuf:"bytes,11,opt,name=cpu,proto3" json:"cpu,omitempty"`
-	// The host's disk as its agent samples it. Unset when the agent read none.
-	Disk *HostDisk `protobuf:"bytes,12,opt,name=disk,proto3" json:"disk,omitempty"`
-	// The host's network as its agent samples it. Unset when the agent read none.
-	Net *HostNet `protobuf:"bytes,13,opt,name=net,proto3" json:"net,omitempty"`
-	// The CPUs in use between the agent's last two samples of /proc/stat. It is 0 when not read.
-	BusyCpus float64 `protobuf:"fixed64,14,opt,name=busy_cpus,json=busyCpus,proto3" json:"busy_cpus,omitempty"`
-	// The number of the host's GPUs the NVIDIA driver reports. It is 0 when the host has no nvidia-smi.
-	Gpus int64 `protobuf:"varint,15,opt,name=gpus,proto3" json:"gpus,omitempty"`
-	// The GPUs busy over the host, summed over its GPUs: each GPU's utilization over 100. It is 0 when not read.
-	GpuBusy float64 `protobuf:"fixed64,16,opt,name=gpu_busy,json=gpuBusy,proto3" json:"gpu_busy,omitempty"`
-	// The host's total GPU memory in bytes, summed over its GPUs. It is 0 when not read.
-	VramTotal uint64 `protobuf:"varint,17,opt,name=vram_total,json=vramTotal,proto3" json:"vram_total,omitempty"`
-	// The host's GPU memory in use in bytes, summed over its GPUs. It is 0 when not read.
-	VramUsed      uint64       `protobuf:"varint,18,opt,name=vram_used,json=vramUsed,proto3" json:"vram_used,omitempty"`
-	Sample        *FleetSample `protobuf:"bytes,19,opt,name=sample,proto3" json:"sample,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *HostReadings) Reset() {
 	*x = HostReadings{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[73]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7441,7 +3288,7 @@ func (x *HostReadings) String() string {
 func (*HostReadings) ProtoMessage() {}
 
 func (x *HostReadings) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[73]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7454,7 +3301,7 @@ func (x *HostReadings) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostReadings.ProtoReflect.Descriptor instead.
 func (*HostReadings) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{73}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *HostReadings) GetLoadPercent() float64 {
@@ -7467,290 +3314,6 @@ func (x *HostReadings) GetLoadPercent() float64 {
 func (x *HostReadings) GetMemoryPercent() float64 {
 	if x != nil {
 		return x.MemoryPercent
-	}
-	return 0
-}
-
-func (x *HostReadings) GetPressureSomeAvg10() float64 {
-	if x != nil {
-		return x.PressureSomeAvg10
-	}
-	return 0
-}
-
-func (x *HostReadings) GetPressureRead() bool {
-	if x != nil {
-		return x.PressureRead
-	}
-	return false
-}
-
-func (x *HostReadings) GetMemTotal() uint64 {
-	if x != nil {
-		return x.MemTotal
-	}
-	return 0
-}
-
-func (x *HostReadings) GetMemAvailable() uint64 {
-	if x != nil {
-		return x.MemAvailable
-	}
-	return 0
-}
-
-func (x *HostReadings) GetCpus() int64 {
-	if x != nil {
-		return x.Cpus
-	}
-	return 0
-}
-
-func (x *HostReadings) GetGateSliceCpuUsec() uint64 {
-	if x != nil {
-		return x.GateSliceCpuUsec
-	}
-	return 0
-}
-
-func (x *HostReadings) GetGateSliceMemory() uint64 {
-	if x != nil {
-		return x.GateSliceMemory
-	}
-	return 0
-}
-
-func (x *HostReadings) GetScopes() map[string]uint64 {
-	if x != nil {
-		return x.Scopes
-	}
-	return nil
-}
-
-func (x *HostReadings) GetCpu() *HostCpu {
-	if x != nil {
-		return x.Cpu
-	}
-	return nil
-}
-
-func (x *HostReadings) GetDisk() *HostDisk {
-	if x != nil {
-		return x.Disk
-	}
-	return nil
-}
-
-func (x *HostReadings) GetNet() *HostNet {
-	if x != nil {
-		return x.Net
-	}
-	return nil
-}
-
-func (x *HostReadings) GetBusyCpus() float64 {
-	if x != nil {
-		return x.BusyCpus
-	}
-	return 0
-}
-
-func (x *HostReadings) GetGpus() int64 {
-	if x != nil {
-		return x.Gpus
-	}
-	return 0
-}
-
-func (x *HostReadings) GetGpuBusy() float64 {
-	if x != nil {
-		return x.GpuBusy
-	}
-	return 0
-}
-
-func (x *HostReadings) GetVramTotal() uint64 {
-	if x != nil {
-		return x.VramTotal
-	}
-	return 0
-}
-
-func (x *HostReadings) GetVramUsed() uint64 {
-	if x != nil {
-		return x.VramUsed
-	}
-	return 0
-}
-
-func (x *HostReadings) GetSample() *FleetSample {
-	if x != nil {
-		return x.Sample
-	}
-	return nil
-}
-
-// HostCpu is the host's cpu as its agent samples it.
-type HostCpu struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The share of the host's CPU time that was busy over the last sample, from 0 to 100, across its online CPUs.
-	BusyPercent   float64 `protobuf:"fixed64,1,opt,name=busy_percent,json=busyPercent,proto3" json:"busy_percent,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *HostCpu) Reset() {
-	*x = HostCpu{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[74]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *HostCpu) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*HostCpu) ProtoMessage() {}
-
-func (x *HostCpu) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[74]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use HostCpu.ProtoReflect.Descriptor instead.
-func (*HostCpu) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{74}
-}
-
-func (x *HostCpu) GetBusyPercent() float64 {
-	if x != nil {
-		return x.BusyPercent
-	}
-	return 0
-}
-
-// HostDisk is the host's disk as its agent samples it.
-type HostDisk struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The share of the host's disk in use, from 0 to 100.
-	UsedPercent float64 `protobuf:"fixed64,1,opt,name=used_percent,json=usedPercent,proto3" json:"used_percent,omitempty"`
-	// The bytes per second the host's disks read over the last sample.
-	ReadBytesPerSec uint64 `protobuf:"varint,2,opt,name=read_bytes_per_sec,json=readBytesPerSec,proto3" json:"read_bytes_per_sec,omitempty"`
-	// The bytes per second the host's disks wrote over the last sample.
-	WriteBytesPerSec uint64 `protobuf:"varint,3,opt,name=write_bytes_per_sec,json=writeBytesPerSec,proto3" json:"write_bytes_per_sec,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
-}
-
-func (x *HostDisk) Reset() {
-	*x = HostDisk{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[75]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *HostDisk) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*HostDisk) ProtoMessage() {}
-
-func (x *HostDisk) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[75]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use HostDisk.ProtoReflect.Descriptor instead.
-func (*HostDisk) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{75}
-}
-
-func (x *HostDisk) GetUsedPercent() float64 {
-	if x != nil {
-		return x.UsedPercent
-	}
-	return 0
-}
-
-func (x *HostDisk) GetReadBytesPerSec() uint64 {
-	if x != nil {
-		return x.ReadBytesPerSec
-	}
-	return 0
-}
-
-func (x *HostDisk) GetWriteBytesPerSec() uint64 {
-	if x != nil {
-		return x.WriteBytesPerSec
-	}
-	return 0
-}
-
-// HostNet is the host's network as its agent samples it.
-type HostNet struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The bytes per second the host's network received over the last sample.
-	RxBytesPerSec uint64 `protobuf:"varint,1,opt,name=rx_bytes_per_sec,json=rxBytesPerSec,proto3" json:"rx_bytes_per_sec,omitempty"`
-	// The bytes per second the host's network sent over the last sample.
-	TxBytesPerSec uint64 `protobuf:"varint,2,opt,name=tx_bytes_per_sec,json=txBytesPerSec,proto3" json:"tx_bytes_per_sec,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *HostNet) Reset() {
-	*x = HostNet{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[76]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *HostNet) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*HostNet) ProtoMessage() {}
-
-func (x *HostNet) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[76]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use HostNet.ProtoReflect.Descriptor instead.
-func (*HostNet) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{76}
-}
-
-func (x *HostNet) GetRxBytesPerSec() uint64 {
-	if x != nil {
-		return x.RxBytesPerSec
-	}
-	return 0
-}
-
-func (x *HostNet) GetTxBytesPerSec() uint64 {
-	if x != nil {
-		return x.TxBytesPerSec
 	}
 	return 0
 }
@@ -7770,7 +3333,7 @@ type HostPane struct {
 
 func (x *HostPane) Reset() {
 	*x = HostPane{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[77]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7782,7 +3345,7 @@ func (x *HostPane) String() string {
 func (*HostPane) ProtoMessage() {}
 
 func (x *HostPane) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[77]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7795,7 +3358,7 @@ func (x *HostPane) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostPane.ProtoReflect.Descriptor instead.
 func (*HostPane) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{77}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *HostPane) GetPane() *v1.Pane {
@@ -7832,7 +3395,7 @@ type PaneReport struct {
 
 func (x *PaneReport) Reset() {
 	*x = PaneReport{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[78]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7844,7 +3407,7 @@ func (x *PaneReport) String() string {
 func (*PaneReport) ProtoMessage() {}
 
 func (x *PaneReport) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[78]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7857,7 +3420,7 @@ func (x *PaneReport) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PaneReport.ProtoReflect.Descriptor instead.
 func (*PaneReport) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{78}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *PaneReport) GetPane() *HostPane {
@@ -7903,7 +3466,7 @@ type PaneTransition struct {
 
 func (x *PaneTransition) Reset() {
 	*x = PaneTransition{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[79]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7915,7 +3478,7 @@ func (x *PaneTransition) String() string {
 func (*PaneTransition) ProtoMessage() {}
 
 func (x *PaneTransition) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[79]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7928,7 +3491,7 @@ func (x *PaneTransition) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PaneTransition.ProtoReflect.Descriptor instead.
 func (*PaneTransition) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{79}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *PaneTransition) GetCwd() string {
@@ -8016,7 +3579,7 @@ type PaneDelta struct {
 
 func (x *PaneDelta) Reset() {
 	*x = PaneDelta{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[80]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8028,7 +3591,7 @@ func (x *PaneDelta) String() string {
 func (*PaneDelta) ProtoMessage() {}
 
 func (x *PaneDelta) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[80]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8041,7 +3604,7 @@ func (x *PaneDelta) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PaneDelta.ProtoReflect.Descriptor instead.
 func (*PaneDelta) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{80}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *PaneDelta) GetWatch() string {
@@ -8094,17 +3657,12 @@ type Result struct {
 	//	*Result_PullQueued
 	//	*Result_Older
 	//	*Result_Sessions
-	//	*Result_ExitRecord
 	//	*Result_Git
-	//	*Result_Command
 	//	*Result_File
-	//	*Result_ProcessAlive
-	//	*Result_HolderAlive
 	//	*Result_WakePane
 	//	*Result_Follow
 	//	*Result_Write
 	//	*Result_OpenPane
-	//	*Result_AgentFolder
 	Answer        isResult_Answer `protobuf_oneof:"answer"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -8112,7 +3670,7 @@ type Result struct {
 
 func (x *Result) Reset() {
 	*x = Result{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[81]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8124,7 +3682,7 @@ func (x *Result) String() string {
 func (*Result) ProtoMessage() {}
 
 func (x *Result) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[81]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8137,7 +3695,7 @@ func (x *Result) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Result.ProtoReflect.Descriptor instead.
 func (*Result) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{81}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *Result) GetId() string {
@@ -8270,15 +3828,6 @@ func (x *Result) GetSessions() *SessionsAnswer {
 	return nil
 }
 
-func (x *Result) GetExitRecord() *ExitAnswer {
-	if x != nil {
-		if x, ok := x.Answer.(*Result_ExitRecord); ok {
-			return x.ExitRecord
-		}
-	}
-	return nil
-}
-
 func (x *Result) GetGit() *GitAnswer {
 	if x != nil {
 		if x, ok := x.Answer.(*Result_Git); ok {
@@ -8288,37 +3837,10 @@ func (x *Result) GetGit() *GitAnswer {
 	return nil
 }
 
-func (x *Result) GetCommand() *CommandAnswer {
-	if x != nil {
-		if x, ok := x.Answer.(*Result_Command); ok {
-			return x.Command
-		}
-	}
-	return nil
-}
-
 func (x *Result) GetFile() *FileAnswer {
 	if x != nil {
 		if x, ok := x.Answer.(*Result_File); ok {
 			return x.File
-		}
-	}
-	return nil
-}
-
-func (x *Result) GetProcessAlive() *AliveAnswer {
-	if x != nil {
-		if x, ok := x.Answer.(*Result_ProcessAlive); ok {
-			return x.ProcessAlive
-		}
-	}
-	return nil
-}
-
-func (x *Result) GetHolderAlive() *AliveAnswer {
-	if x != nil {
-		if x, ok := x.Answer.(*Result_HolderAlive); ok {
-			return x.HolderAlive
 		}
 	}
 	return nil
@@ -8355,15 +3877,6 @@ func (x *Result) GetOpenPane() *OpenAnswer {
 	if x != nil {
 		if x, ok := x.Answer.(*Result_OpenPane); ok {
 			return x.OpenPane
-		}
-	}
-	return nil
-}
-
-func (x *Result) GetAgentFolder() *AgentFolderAnswer {
-	if x != nil {
-		if x, ok := x.Answer.(*Result_AgentFolder); ok {
-			return x.AgentFolder
 		}
 	}
 	return nil
@@ -8418,34 +3931,14 @@ type Result_Sessions struct {
 	Sessions *SessionsAnswer `protobuf:"bytes,15,opt,name=sessions,proto3,oneof"`
 }
 
-type Result_ExitRecord struct {
-	// ExitRecord answers an exit_record Work with the exit record of the gate directory's holder.
-	ExitRecord *ExitAnswer `protobuf:"bytes,16,opt,name=exit_record,json=exitRecord,proto3,oneof"`
-}
-
 type Result_Git struct {
 	// Git answers a git Work with what git wrote and how it ended.
 	Git *GitAnswer `protobuf:"bytes,19,opt,name=git,proto3,oneof"`
 }
 
-type Result_Command struct {
-	// Command answers a command Work with what the program wrote and how it ended.
-	Command *CommandAnswer `protobuf:"bytes,20,opt,name=command,proto3,oneof"`
-}
-
 type Result_File struct {
 	// File answers a file Work with what the file-system method returned.
 	File *FileAnswer `protobuf:"bytes,21,opt,name=file,proto3,oneof"`
-}
-
-type Result_ProcessAlive struct {
-	// ProcessAlive answers a process_alive Work with whether the process lives.
-	ProcessAlive *AliveAnswer `protobuf:"bytes,22,opt,name=process_alive,json=processAlive,proto3,oneof"`
-}
-
-type Result_HolderAlive struct {
-	// HolderAlive answers a holder_alive Work with whether the holder lives.
-	HolderAlive *AliveAnswer `protobuf:"bytes,23,opt,name=holder_alive,json=holderAlive,proto3,oneof"`
 }
 
 type Result_WakePane struct {
@@ -8468,11 +3961,6 @@ type Result_OpenPane struct {
 	OpenPane *OpenAnswer `protobuf:"bytes,29,opt,name=open_pane,json=openPane,proto3,oneof"`
 }
 
-type Result_AgentFolder struct {
-	// AgentFolder answers an agent_folder Work with whether the agent name resolves on the host.
-	AgentFolder *AgentFolderAnswer `protobuf:"bytes,30,opt,name=agent_folder,json=agentFolder,proto3,oneof"`
-}
-
 func (*Result_Screen) isResult_Answer() {}
 
 func (*Result_Conversation) isResult_Answer() {}
@@ -8491,17 +3979,9 @@ func (*Result_Older) isResult_Answer() {}
 
 func (*Result_Sessions) isResult_Answer() {}
 
-func (*Result_ExitRecord) isResult_Answer() {}
-
 func (*Result_Git) isResult_Answer() {}
 
-func (*Result_Command) isResult_Answer() {}
-
 func (*Result_File) isResult_Answer() {}
-
-func (*Result_ProcessAlive) isResult_Answer() {}
-
-func (*Result_HolderAlive) isResult_Answer() {}
 
 func (*Result_WakePane) isResult_Answer() {}
 
@@ -8510,8 +3990,6 @@ func (*Result_Follow) isResult_Answer() {}
 func (*Result_Write) isResult_Answer() {}
 
 func (*Result_OpenPane) isResult_Answer() {}
-
-func (*Result_AgentFolder) isResult_Answer() {}
 
 // SessionsAnswer is the answer of a sessions Work: the ids of the sessions that have a holder directory on the host.
 type SessionsAnswer struct {
@@ -8524,7 +4002,7 @@ type SessionsAnswer struct {
 
 func (x *SessionsAnswer) Reset() {
 	*x = SessionsAnswer{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[82]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8536,7 +4014,7 @@ func (x *SessionsAnswer) String() string {
 func (*SessionsAnswer) ProtoMessage() {}
 
 func (x *SessionsAnswer) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[82]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8549,7 +4027,7 @@ func (x *SessionsAnswer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionsAnswer.ProtoReflect.Descriptor instead.
 func (*SessionsAnswer) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{82}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *SessionsAnswer) GetSessions() []string {
@@ -8559,8 +4037,7 @@ func (x *SessionsAnswer) GetSessions() []string {
 	return nil
 }
 
-// ExitAnswer is the answer of an exit_record or follow Work: the exit record of a holder, and whether the holder wrote
-// one.
+// ExitAnswer is the answer of a follow Work: the exit record of a holder, and whether the holder wrote one.
 type ExitAnswer struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The exit record. It is set only when written is true.
@@ -8573,7 +4050,7 @@ type ExitAnswer struct {
 
 func (x *ExitAnswer) Reset() {
 	*x = ExitAnswer{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[83]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8585,7 +4062,7 @@ func (x *ExitAnswer) String() string {
 func (*ExitAnswer) ProtoMessage() {}
 
 func (x *ExitAnswer) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[83]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8598,7 +4075,7 @@ func (x *ExitAnswer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExitAnswer.ProtoReflect.Descriptor instead.
 func (*ExitAnswer) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{83}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *ExitAnswer) GetExit() *Exit {
@@ -8624,23 +4101,12 @@ type Exit struct {
 	Signal string `protobuf:"bytes,3,opt,name=signal,proto3" json:"signal,omitempty"`
 	// The stdout offset just past the last byte the holder's spool holds.
 	StdoutEnd int64 `protobuf:"varint,4,opt,name=stdout_end,json=stdoutEnd,proto3" json:"stdout_end,omitempty"`
-	// The tail of the child's stdout. Only a gate keeps one.
-	Stdout string `protobuf:"bytes,5,opt,name=stdout,proto3" json:"stdout,omitempty"`
 	// The tail of the child's stderr.
 	Stderr string `protobuf:"bytes,6,opt,name=stderr,proto3" json:"stderr,omitempty"`
-	// The key lines of the child's stdout and stderr, in the order the child wrote them. Only a gate keeps them.
-	KeyLines []string `protobuf:"bytes,7,rep,name=key_lines,json=keyLines,proto3" json:"key_lines,omitempty"`
 	// The number of processes of the holder's scope that the kernel killed at the scope's memory cap while the child ran.
 	MemoryKills int64 `protobuf:"varint,8,opt,name=memory_kills,json=memoryKills,proto3" json:"memory_kills,omitempty"`
-	// What the gate cost its holder's scope, when the cost could be read.
-	Cost *GateCost `protobuf:"bytes,9,opt,name=cost,proto3" json:"cost,omitempty"`
-	// Why the cost could not be read for a gate, or empty when it was read.
-	CostUnread string `protobuf:"bytes,10,opt,name=cost_unread,json=costUnread,proto3" json:"cost_unread,omitempty"`
-	// The reason the child ended, such as exited, limit or stopped.
+	// The reason the child ended, exited or stopped.
 	ExitReason ExitReason `protobuf:"varint,11,opt,name=exit_reason,json=exitReason,proto3,enum=orrery.fleet.v1.ExitReason" json:"exit_reason,omitempty"`
-	// The total bytes the child wrote to its stdout, of which stdout holds the newest. Only a gate keeps a stdout tail, and a
-	// record that holds none reads 0.
-	StdoutBytes int64 `protobuf:"varint,12,opt,name=stdout_bytes,json=stdoutBytes,proto3" json:"stdout_bytes,omitempty"`
 	// The total bytes the child wrote to its stderr, of which stderr holds the newest, not counting a fault the holder appended.
 	// A record that holds none reads 0.
 	StderrBytes   int64 `protobuf:"varint,13,opt,name=stderr_bytes,json=stderrBytes,proto3" json:"stderr_bytes,omitempty"`
@@ -8650,7 +4116,7 @@ type Exit struct {
 
 func (x *Exit) Reset() {
 	*x = Exit{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[84]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8662,7 +4128,7 @@ func (x *Exit) String() string {
 func (*Exit) ProtoMessage() {}
 
 func (x *Exit) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[84]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8675,7 +4141,7 @@ func (x *Exit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Exit.ProtoReflect.Descriptor instead.
 func (*Exit) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{84}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *Exit) GetCode() int64 {
@@ -8699,25 +4165,11 @@ func (x *Exit) GetStdoutEnd() int64 {
 	return 0
 }
 
-func (x *Exit) GetStdout() string {
-	if x != nil {
-		return x.Stdout
-	}
-	return ""
-}
-
 func (x *Exit) GetStderr() string {
 	if x != nil {
 		return x.Stderr
 	}
 	return ""
-}
-
-func (x *Exit) GetKeyLines() []string {
-	if x != nil {
-		return x.KeyLines
-	}
-	return nil
 }
 
 func (x *Exit) GetMemoryKills() int64 {
@@ -8727,20 +4179,6 @@ func (x *Exit) GetMemoryKills() int64 {
 	return 0
 }
 
-func (x *Exit) GetCost() *GateCost {
-	if x != nil {
-		return x.Cost
-	}
-	return nil
-}
-
-func (x *Exit) GetCostUnread() string {
-	if x != nil {
-		return x.CostUnread
-	}
-	return ""
-}
-
 func (x *Exit) GetExitReason() ExitReason {
 	if x != nil {
 		return x.ExitReason
@@ -8748,162 +4186,9 @@ func (x *Exit) GetExitReason() ExitReason {
 	return ExitReason_EXIT_REASON_UNSPECIFIED
 }
 
-func (x *Exit) GetStdoutBytes() int64 {
-	if x != nil {
-		return x.StdoutBytes
-	}
-	return 0
-}
-
 func (x *Exit) GetStderrBytes() int64 {
 	if x != nil {
 		return x.StderrBytes
-	}
-	return 0
-}
-
-// GateCost is what a gate cost its holder's scope while it ran.
-type GateCost struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The scope's CPU time in microseconds.
-	CpuUsec int64 `protobuf:"varint,1,opt,name=cpu_usec,json=cpuUsec,proto3" json:"cpu_usec,omitempty"`
-	// The most memory the scope reached, in bytes.
-	PeakBytes int64 `protobuf:"varint,2,opt,name=peak_bytes,json=peakBytes,proto3" json:"peak_bytes,omitempty"`
-	// The longest stall of the gate's run, in microseconds. It is unset when the holder sampled none.
-	LongestStallUsec *int64 `protobuf:"varint,3,opt,name=longest_stall_usec,json=longestStallUsec,proto3,oneof" json:"longest_stall_usec,omitempty"`
-	// The time the scope's cpu.pressure counts as full, in microseconds. It is unset when it was not read.
-	HeldUsec *int64 `protobuf:"varint,4,opt,name=held_usec,json=heldUsec,proto3,oneof" json:"held_usec,omitempty"`
-	// What the scope's processes used of the GPUs while the gate ran. It is unset when no GPU was sampled.
-	Gpu           *GPUUse        `protobuf:"bytes,5,opt,name=gpu,proto3" json:"gpu,omitempty"`
-	Execution     *FleetReadings `protobuf:"bytes,6,opt,name=execution,proto3" json:"execution,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *GateCost) Reset() {
-	*x = GateCost{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[85]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *GateCost) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*GateCost) ProtoMessage() {}
-
-func (x *GateCost) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[85]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use GateCost.ProtoReflect.Descriptor instead.
-func (*GateCost) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{85}
-}
-
-func (x *GateCost) GetCpuUsec() int64 {
-	if x != nil {
-		return x.CpuUsec
-	}
-	return 0
-}
-
-func (x *GateCost) GetPeakBytes() int64 {
-	if x != nil {
-		return x.PeakBytes
-	}
-	return 0
-}
-
-func (x *GateCost) GetLongestStallUsec() int64 {
-	if x != nil && x.LongestStallUsec != nil {
-		return *x.LongestStallUsec
-	}
-	return 0
-}
-
-func (x *GateCost) GetHeldUsec() int64 {
-	if x != nil && x.HeldUsec != nil {
-		return *x.HeldUsec
-	}
-	return 0
-}
-
-func (x *GateCost) GetGpu() *GPUUse {
-	if x != nil {
-		return x.Gpu
-	}
-	return nil
-}
-
-func (x *GateCost) GetExecution() *FleetReadings {
-	if x != nil {
-		return x.Execution
-	}
-	return nil
-}
-
-// GPUUse is what a gate's scope's processes used of the GPUs while the gate ran, as the holder sampled it.
-type GPUUse struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The GPU time in microseconds: each sample's SM percent of the scope's processes times the sample's interval,
-	// summed.
-	GpuUsec int64 `protobuf:"varint,1,opt,name=gpu_usec,json=gpuUsec,proto3" json:"gpu_usec,omitempty"`
-	// The most video memory the scope's processes held at once, in bytes.
-	PeakVramBytes int64 `protobuf:"varint,2,opt,name=peak_vram_bytes,json=peakVramBytes,proto3" json:"peak_vram_bytes,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *GPUUse) Reset() {
-	*x = GPUUse{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[86]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *GPUUse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*GPUUse) ProtoMessage() {}
-
-func (x *GPUUse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[86]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use GPUUse.ProtoReflect.Descriptor instead.
-func (*GPUUse) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{86}
-}
-
-func (x *GPUUse) GetGpuUsec() int64 {
-	if x != nil {
-		return x.GpuUsec
-	}
-	return 0
-}
-
-func (x *GPUUse) GetPeakVramBytes() int64 {
-	if x != nil {
-		return x.PeakVramBytes
 	}
 	return 0
 }
@@ -8926,7 +4211,7 @@ type GitAnswer struct {
 
 func (x *GitAnswer) Reset() {
 	*x = GitAnswer{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[87]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8938,7 +4223,7 @@ func (x *GitAnswer) String() string {
 func (*GitAnswer) ProtoMessage() {}
 
 func (x *GitAnswer) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[87]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8951,7 +4236,7 @@ func (x *GitAnswer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GitAnswer.ProtoReflect.Descriptor instead.
 func (*GitAnswer) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{87}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *GitAnswer) GetStarted() bool {
@@ -8982,103 +4267,27 @@ func (x *GitAnswer) GetStderr() []byte {
 	return nil
 }
 
-// CommandAnswer is the answer of a command Work: what the program wrote and how it ended. started is false when the
-// program could not start, and then the other fields are empty.
-type CommandAnswer struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// Whether the program started.
-	Started bool `protobuf:"varint,1,opt,name=started,proto3" json:"started,omitempty"`
-	// The program's exit status, or -1 when a signal ended it.
-	ExitCode int64 `protobuf:"varint,2,opt,name=exit_code,json=exitCode,proto3" json:"exit_code,omitempty"`
-	// What the program wrote to stdout, untrimmed.
-	Stdout []byte `protobuf:"bytes,3,opt,name=stdout,proto3" json:"stdout,omitempty"`
-	// What the program wrote to stderr, untrimmed.
-	Stderr        []byte `protobuf:"bytes,4,opt,name=stderr,proto3" json:"stderr,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *CommandAnswer) Reset() {
-	*x = CommandAnswer{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[88]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *CommandAnswer) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*CommandAnswer) ProtoMessage() {}
-
-func (x *CommandAnswer) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[88]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use CommandAnswer.ProtoReflect.Descriptor instead.
-func (*CommandAnswer) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{88}
-}
-
-func (x *CommandAnswer) GetStarted() bool {
-	if x != nil {
-		return x.Started
-	}
-	return false
-}
-
-func (x *CommandAnswer) GetExitCode() int64 {
-	if x != nil {
-		return x.ExitCode
-	}
-	return 0
-}
-
-func (x *CommandAnswer) GetStdout() []byte {
-	if x != nil {
-		return x.Stdout
-	}
-	return nil
-}
-
-func (x *CommandAnswer) GetStderr() []byte {
-	if x != nil {
-		return x.Stderr
-	}
-	return nil
-}
-
 // FileAnswer is the answer of a file Work: what the file-system method returned, and the fs error it returned when that
 // error is one of the kinds errno names.
 type FileAnswer struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// What a read returns.
 	Data []byte `protobuf:"bytes,1,opt,name=data,proto3" json:"data,omitempty"`
-	// The path that mkdir-temp or eval-symlinks returns.
+	// The path that eval-symlinks returns.
 	Path string `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
 	// What stat or lstat describes.
 	Info *FileInfo `protobuf:"bytes,3,opt,name=info,proto3" json:"info,omitempty"`
 	// What read-dir lists.
 	Entries []*FileInfo `protobuf:"bytes,4,rep,name=entries,proto3" json:"entries,omitempty"`
 	// The fs error the method returned, or FILE_ERRNO_UNSPECIFIED when it returned none of the kinds FileErrno names.
-	Error FileErrno `protobuf:"varint,6,opt,name=error,proto3,enum=orrery.fleet.v1.FileErrno" json:"error,omitempty"`
-	// Additional whole files in request order, including empty files.
-	AdditionalData [][]byte `protobuf:"bytes,7,rep,name=additional_data,json=additionalData,proto3" json:"additional_data,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	Error         FileErrno `protobuf:"varint,6,opt,name=error,proto3,enum=orrery.fleet.v1.FileErrno" json:"error,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *FileAnswer) Reset() {
 	*x = FileAnswer{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[89]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9090,7 +4299,7 @@ func (x *FileAnswer) String() string {
 func (*FileAnswer) ProtoMessage() {}
 
 func (x *FileAnswer) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[89]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9103,7 +4312,7 @@ func (x *FileAnswer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileAnswer.ProtoReflect.Descriptor instead.
 func (*FileAnswer) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{89}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *FileAnswer) GetData() []byte {
@@ -9141,13 +4350,6 @@ func (x *FileAnswer) GetError() FileErrno {
 	return FileErrno_FILE_ERRNO_UNSPECIFIED
 }
 
-func (x *FileAnswer) GetAdditionalData() [][]byte {
-	if x != nil {
-		return x.AdditionalData
-	}
-	return nil
-}
-
 // FileInfo is a file's fs.FileInfo as the host reports it.
 type FileInfo struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -9167,7 +4369,7 @@ type FileInfo struct {
 
 func (x *FileInfo) Reset() {
 	*x = FileInfo{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[90]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9179,7 +4381,7 @@ func (x *FileInfo) String() string {
 func (*FileInfo) ProtoMessage() {}
 
 func (x *FileInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[90]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9192,7 +4394,7 @@ func (x *FileInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileInfo.ProtoReflect.Descriptor instead.
 func (*FileInfo) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{90}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *FileInfo) GetName() string {
@@ -9230,52 +4432,6 @@ func (x *FileInfo) GetIsDir() bool {
 	return false
 }
 
-// AliveAnswer is the answer of a process_alive or holder_alive Work: whether the process or holder lives.
-type AliveAnswer struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// Whether the process or holder lives.
-	Alive         bool `protobuf:"varint,1,opt,name=alive,proto3" json:"alive,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *AliveAnswer) Reset() {
-	*x = AliveAnswer{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[91]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *AliveAnswer) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*AliveAnswer) ProtoMessage() {}
-
-func (x *AliveAnswer) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[91]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use AliveAnswer.ProtoReflect.Descriptor instead.
-func (*AliveAnswer) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{91}
-}
-
-func (x *AliveAnswer) GetAlive() bool {
-	if x != nil {
-		return x.Alive
-	}
-	return false
-}
-
 // WakePaneAnswer is the answer of a wake_pane Work: whether the pane was woken.
 type WakePaneAnswer struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -9287,7 +4443,7 @@ type WakePaneAnswer struct {
 
 func (x *WakePaneAnswer) Reset() {
 	*x = WakePaneAnswer{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[92]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9299,7 +4455,7 @@ func (x *WakePaneAnswer) String() string {
 func (*WakePaneAnswer) ProtoMessage() {}
 
 func (x *WakePaneAnswer) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[92]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9312,7 +4468,7 @@ func (x *WakePaneAnswer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WakePaneAnswer.ProtoReflect.Descriptor instead.
 func (*WakePaneAnswer) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{92}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *WakePaneAnswer) GetWoke() bool {
@@ -9334,7 +4490,7 @@ type WriteAnswer struct {
 
 func (x *WriteAnswer) Reset() {
 	*x = WriteAnswer{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[93]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9346,7 +4502,7 @@ func (x *WriteAnswer) String() string {
 func (*WriteAnswer) ProtoMessage() {}
 
 func (x *WriteAnswer) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[93]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9359,7 +4515,7 @@ func (x *WriteAnswer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WriteAnswer.ProtoReflect.Descriptor instead.
 func (*WriteAnswer) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{93}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *WriteAnswer) GetDuplicate() bool {
@@ -9367,71 +4523,6 @@ func (x *WriteAnswer) GetDuplicate() bool {
 		return x.Duplicate
 	}
 	return false
-}
-
-// AgentFolderAnswer is the answer of an agent_folder Work: whether the agent name resolves on the host, the places
-// checked when it does not, and the read or parse error that stopped the check.
-type AgentFolderAnswer struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// Whether the name resolves: a built-in agent, or one that a folder or an enabled plugin defines.
-	Resolves bool `protobuf:"varint,1,opt,name=resolves,proto3" json:"resolves,omitempty"`
-	// The places checked for the name, set only when the name does not resolve.
-	Checked []string `protobuf:"bytes,2,rep,name=checked,proto3" json:"checked,omitempty"`
-	// The read or parse error that stopped the check, set only when a read or parse failed.
-	ReadError     string `protobuf:"bytes,3,opt,name=read_error,json=readError,proto3" json:"read_error,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *AgentFolderAnswer) Reset() {
-	*x = AgentFolderAnswer{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[94]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *AgentFolderAnswer) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*AgentFolderAnswer) ProtoMessage() {}
-
-func (x *AgentFolderAnswer) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[94]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use AgentFolderAnswer.ProtoReflect.Descriptor instead.
-func (*AgentFolderAnswer) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{94}
-}
-
-func (x *AgentFolderAnswer) GetResolves() bool {
-	if x != nil {
-		return x.Resolves
-	}
-	return false
-}
-
-func (x *AgentFolderAnswer) GetChecked() []string {
-	if x != nil {
-		return x.Checked
-	}
-	return nil
-}
-
-func (x *AgentFolderAnswer) GetReadError() string {
-	if x != nil {
-		return x.ReadError
-	}
-	return ""
 }
 
 // ReportSeenRequest names the tmux pane the caller's host saw, and when.
@@ -9447,7 +4538,7 @@ type ReportSeenRequest struct {
 
 func (x *ReportSeenRequest) Reset() {
 	*x = ReportSeenRequest{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[95]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9459,7 +4550,7 @@ func (x *ReportSeenRequest) String() string {
 func (*ReportSeenRequest) ProtoMessage() {}
 
 func (x *ReportSeenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[95]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9472,7 +4563,7 @@ func (x *ReportSeenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportSeenRequest.ProtoReflect.Descriptor instead.
 func (*ReportSeenRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{95}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *ReportSeenRequest) GetPane() string {
@@ -9498,7 +4589,7 @@ type ReportSeenResponse struct {
 
 func (x *ReportSeenResponse) Reset() {
 	*x = ReportSeenResponse{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[96]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9510,7 +4601,7 @@ func (x *ReportSeenResponse) String() string {
 func (*ReportSeenResponse) ProtoMessage() {}
 
 func (x *ReportSeenResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[96]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9523,7 +4614,7 @@ func (x *ReportSeenResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportSeenResponse.ProtoReflect.Descriptor instead.
 func (*ReportSeenResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{96}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{46}
 }
 
 // ReportReadRequest names the tmux pane the caller's host read, and when.
@@ -9539,7 +4630,7 @@ type ReportReadRequest struct {
 
 func (x *ReportReadRequest) Reset() {
 	*x = ReportReadRequest{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[97]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9551,7 +4642,7 @@ func (x *ReportReadRequest) String() string {
 func (*ReportReadRequest) ProtoMessage() {}
 
 func (x *ReportReadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[97]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9564,7 +4655,7 @@ func (x *ReportReadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportReadRequest.ProtoReflect.Descriptor instead.
 func (*ReportReadRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{97}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *ReportReadRequest) GetPane() string {
@@ -9590,7 +4681,7 @@ type ReportReadResponse struct {
 
 func (x *ReportReadResponse) Reset() {
 	*x = ReportReadResponse{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[98]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9602,7 +4693,7 @@ func (x *ReportReadResponse) String() string {
 func (*ReportReadResponse) ProtoMessage() {}
 
 func (x *ReportReadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[98]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9615,7 +4706,7 @@ func (x *ReportReadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportReadResponse.ProtoReflect.Descriptor instead.
 func (*ReportReadResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{98}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{48}
 }
 
 // ReportInputRequest names when the caller's host had input, and the key of what the web view views with it.
@@ -9626,16 +4717,14 @@ type ReportInputRequest struct {
 	// The tmux pane the web view views, or empty when it views no pane.
 	ViewPane string `protobuf:"bytes,2,opt,name=view_pane,json=viewPane,proto3" json:"view_pane,omitempty"`
 	// The session the web view views, or empty when it views no session.
-	ViewSession string `protobuf:"bytes,3,opt,name=view_session,json=viewSession,proto3" json:"view_session,omitempty"`
-	// The epic the web view views, or empty when it views no epic.
-	ViewEpic      string `protobuf:"bytes,4,opt,name=view_epic,json=viewEpic,proto3" json:"view_epic,omitempty"`
+	ViewSession   string `protobuf:"bytes,3,opt,name=view_session,json=viewSession,proto3" json:"view_session,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ReportInputRequest) Reset() {
 	*x = ReportInputRequest{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[99]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9647,7 +4736,7 @@ func (x *ReportInputRequest) String() string {
 func (*ReportInputRequest) ProtoMessage() {}
 
 func (x *ReportInputRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[99]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9660,7 +4749,7 @@ func (x *ReportInputRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportInputRequest.ProtoReflect.Descriptor instead.
 func (*ReportInputRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{99}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *ReportInputRequest) GetInput() int64 {
@@ -9684,13 +4773,6 @@ func (x *ReportInputRequest) GetViewSession() string {
 	return ""
 }
 
-func (x *ReportInputRequest) GetViewEpic() string {
-	if x != nil {
-		return x.ViewEpic
-	}
-	return ""
-}
-
 // ReportInputResponse is the reply to a ReportInput. It has no fields.
 type ReportInputResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -9700,7 +4782,7 @@ type ReportInputResponse struct {
 
 func (x *ReportInputResponse) Reset() {
 	*x = ReportInputResponse{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[100]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9712,7 +4794,7 @@ func (x *ReportInputResponse) String() string {
 func (*ReportInputResponse) ProtoMessage() {}
 
 func (x *ReportInputResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[100]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9725,7 +4807,7 @@ func (x *ReportInputResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportInputResponse.ProtoReflect.Descriptor instead.
 func (*ReportInputResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{100}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{50}
 }
 
 // PaneSendsRequest names the tmux pane whose sends are read, and the range of unix seconds they are read in.
@@ -9743,7 +4825,7 @@ type PaneSendsRequest struct {
 
 func (x *PaneSendsRequest) Reset() {
 	*x = PaneSendsRequest{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[101]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9755,7 +4837,7 @@ func (x *PaneSendsRequest) String() string {
 func (*PaneSendsRequest) ProtoMessage() {}
 
 func (x *PaneSendsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[101]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9768,7 +4850,7 @@ func (x *PaneSendsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PaneSendsRequest.ProtoReflect.Descriptor instead.
 func (*PaneSendsRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{101}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *PaneSendsRequest) GetPane() string {
@@ -9803,7 +4885,7 @@ type PaneSendsResponse struct {
 
 func (x *PaneSendsResponse) Reset() {
 	*x = PaneSendsResponse{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[102]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9815,7 +4897,7 @@ func (x *PaneSendsResponse) String() string {
 func (*PaneSendsResponse) ProtoMessage() {}
 
 func (x *PaneSendsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[102]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9828,7 +4910,7 @@ func (x *PaneSendsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PaneSendsResponse.ProtoReflect.Descriptor instead.
 func (*PaneSendsResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{102}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *PaneSendsResponse) GetSends() []*PaneSend {
@@ -9855,7 +4937,7 @@ type PaneSend struct {
 
 func (x *PaneSend) Reset() {
 	*x = PaneSend{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[103]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9867,7 +4949,7 @@ func (x *PaneSend) String() string {
 func (*PaneSend) ProtoMessage() {}
 
 func (x *PaneSend) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[103]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9880,7 +4962,7 @@ func (x *PaneSend) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PaneSend.ProtoReflect.Descriptor instead.
 func (*PaneSend) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{103}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *PaneSend) GetText() string {
@@ -9920,7 +5002,7 @@ type WatchDeskRequest struct {
 
 func (x *WatchDeskRequest) Reset() {
 	*x = WatchDeskRequest{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[104]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9932,7 +5014,7 @@ func (x *WatchDeskRequest) String() string {
 func (*WatchDeskRequest) ProtoMessage() {}
 
 func (x *WatchDeskRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[104]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9945,7 +5027,7 @@ func (x *WatchDeskRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchDeskRequest.ProtoReflect.Descriptor instead.
 func (*WatchDeskRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{104}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{54}
 }
 
 // WatchDeskResponse is one line of the desk stream. The first line of a stream is the hello line, of line_kind
@@ -9971,7 +5053,7 @@ type WatchDeskResponse struct {
 
 func (x *WatchDeskResponse) Reset() {
 	*x = WatchDeskResponse{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[105]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9983,7 +5065,7 @@ func (x *WatchDeskResponse) String() string {
 func (*WatchDeskResponse) ProtoMessage() {}
 
 func (x *WatchDeskResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[105]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9996,7 +5078,7 @@ func (x *WatchDeskResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchDeskResponse.ProtoReflect.Descriptor instead.
 func (*WatchDeskResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{105}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *WatchDeskResponse) GetHost() string {
@@ -10050,7 +5132,7 @@ type HostsListRequest struct {
 
 func (x *HostsListRequest) Reset() {
 	*x = HostsListRequest{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[106]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10062,7 +5144,7 @@ func (x *HostsListRequest) String() string {
 func (*HostsListRequest) ProtoMessage() {}
 
 func (x *HostsListRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[106]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10075,7 +5157,7 @@ func (x *HostsListRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostsListRequest.ProtoReflect.Descriptor instead.
 func (*HostsListRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{106}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{56}
 }
 
 // HostsListResponse carries every hosts.toml host.
@@ -10089,7 +5171,7 @@ type HostsListResponse struct {
 
 func (x *HostsListResponse) Reset() {
 	*x = HostsListResponse{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[107]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10101,7 +5183,7 @@ func (x *HostsListResponse) String() string {
 func (*HostsListResponse) ProtoMessage() {}
 
 func (x *HostsListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[107]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10114,7 +5196,7 @@ func (x *HostsListResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostsListResponse.ProtoReflect.Descriptor instead.
 func (*HostsListResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{107}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *HostsListResponse) GetHosts() []*HostRecord {
@@ -10134,16 +5216,14 @@ type HostRecord struct {
 	// The full commit the host's running orrery was built from, or empty when the host does not know it.
 	Build string `protobuf:"bytes,3,opt,name=build,proto3" json:"build,omitempty"`
 	// The version of this protocol the host speaks.
-	Protocol uint32 `protobuf:"varint,4,opt,name=protocol,proto3" json:"protocol,omitempty"`
-	// The host's UpdateOrrery items that have not been settled by a Result.
-	Updates       []*QueuedUpdate `protobuf:"bytes,5,rep,name=updates,proto3" json:"updates,omitempty"`
+	Protocol      uint32 `protobuf:"varint,4,opt,name=protocol,proto3" json:"protocol,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *HostRecord) Reset() {
 	*x = HostRecord{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[108]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10155,7 +5235,7 @@ func (x *HostRecord) String() string {
 func (*HostRecord) ProtoMessage() {}
 
 func (x *HostRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[108]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10168,7 +5248,7 @@ func (x *HostRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostRecord.ProtoReflect.Descriptor instead.
 func (*HostRecord) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{108}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *HostRecord) GetName() string {
@@ -10199,197 +5279,6 @@ func (x *HostRecord) GetProtocol() uint32 {
 	return 0
 }
 
-func (x *HostRecord) GetUpdates() []*QueuedUpdate {
-	if x != nil {
-		return x.Updates
-	}
-	return nil
-}
-
-// QueuedUpdate is an UpdateOrrery item in a host's inbox that has not been settled by a Result.
-type QueuedUpdate struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The controller's inbox id of the item, in decimal.
-	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	// The full commit the item installs.
-	TargetBuild   string `protobuf:"bytes,2,opt,name=target_build,json=targetBuild,proto3" json:"target_build,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *QueuedUpdate) Reset() {
-	*x = QueuedUpdate{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[109]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *QueuedUpdate) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*QueuedUpdate) ProtoMessage() {}
-
-func (x *QueuedUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[109]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use QueuedUpdate.ProtoReflect.Descriptor instead.
-func (*QueuedUpdate) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{109}
-}
-
-func (x *QueuedUpdate) GetId() string {
-	if x != nil {
-		return x.Id
-	}
-	return ""
-}
-
-func (x *QueuedUpdate) GetTargetBuild() string {
-	if x != nil {
-		return x.TargetBuild
-	}
-	return ""
-}
-
-// HostsQueueUpdateRequest asks for an UpdateOrrery to be queued in a host's inbox.
-type HostsQueueUpdateRequest struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The orrery name of the host whose inbox takes the item.
-	Host string `protobuf:"bytes,1,opt,name=host,proto3" json:"host,omitempty"`
-	// The full commit to install.
-	TargetBuild string `protobuf:"bytes,2,opt,name=target_build,json=targetBuild,proto3" json:"target_build,omitempty"`
-	// The install argv the host runs on itself, as UpdateOrrery.argv gives it.
-	Argv []string `protobuf:"bytes,3,rep,name=argv,proto3" json:"argv,omitempty"`
-	// The decimal inbox ids of the host's unsettled UpdateOrrery items the queued item supersedes. Each one that names an
-	// unsettled UpdateOrrery of the host is settled when the item is queued.
-	Supersedes    []string `protobuf:"bytes,4,rep,name=supersedes,proto3" json:"supersedes,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *HostsQueueUpdateRequest) Reset() {
-	*x = HostsQueueUpdateRequest{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[110]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *HostsQueueUpdateRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*HostsQueueUpdateRequest) ProtoMessage() {}
-
-func (x *HostsQueueUpdateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[110]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use HostsQueueUpdateRequest.ProtoReflect.Descriptor instead.
-func (*HostsQueueUpdateRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{110}
-}
-
-func (x *HostsQueueUpdateRequest) GetHost() string {
-	if x != nil {
-		return x.Host
-	}
-	return ""
-}
-
-func (x *HostsQueueUpdateRequest) GetTargetBuild() string {
-	if x != nil {
-		return x.TargetBuild
-	}
-	return ""
-}
-
-func (x *HostsQueueUpdateRequest) GetArgv() []string {
-	if x != nil {
-		return x.Argv
-	}
-	return nil
-}
-
-func (x *HostsQueueUpdateRequest) GetSupersedes() []string {
-	if x != nil {
-		return x.Supersedes
-	}
-	return nil
-}
-
-// HostsQueueUpdateResponse is the reply to a QueueUpdate.
-type HostsQueueUpdateResponse struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The controller's inbox id of the queued item, in decimal.
-	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	// Whether the item was queued in the host's inbox.
-	Queued        bool `protobuf:"varint,2,opt,name=queued,proto3" json:"queued,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *HostsQueueUpdateResponse) Reset() {
-	*x = HostsQueueUpdateResponse{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[111]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *HostsQueueUpdateResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*HostsQueueUpdateResponse) ProtoMessage() {}
-
-func (x *HostsQueueUpdateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[111]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use HostsQueueUpdateResponse.ProtoReflect.Descriptor instead.
-func (*HostsQueueUpdateResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{111}
-}
-
-func (x *HostsQueueUpdateResponse) GetId() string {
-	if x != nil {
-		return x.Id
-	}
-	return ""
-}
-
-func (x *HostsQueueUpdateResponse) GetQueued() bool {
-	if x != nil {
-		return x.Queued
-	}
-	return false
-}
-
 // HostsCallRequest asks for one Work to run on a host.
 type HostsCallRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -10403,7 +5292,7 @@ type HostsCallRequest struct {
 
 func (x *HostsCallRequest) Reset() {
 	*x = HostsCallRequest{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[112]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10415,7 +5304,7 @@ func (x *HostsCallRequest) String() string {
 func (*HostsCallRequest) ProtoMessage() {}
 
 func (x *HostsCallRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[112]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10428,7 +5317,7 @@ func (x *HostsCallRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostsCallRequest.ProtoReflect.Descriptor instead.
 func (*HostsCallRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{112}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *HostsCallRequest) GetHost() string {
@@ -10456,7 +5345,7 @@ type HostsCallResponse struct {
 
 func (x *HostsCallResponse) Reset() {
 	*x = HostsCallResponse{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[113]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10468,7 +5357,7 @@ func (x *HostsCallResponse) String() string {
 func (*HostsCallResponse) ProtoMessage() {}
 
 func (x *HostsCallResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[113]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10481,7 +5370,7 @@ func (x *HostsCallResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostsCallResponse.ProtoReflect.Descriptor instead.
 func (*HostsCallResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{113}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *HostsCallResponse) GetResult() *Result {
@@ -10504,7 +5393,7 @@ type HostsSendRequest struct {
 
 func (x *HostsSendRequest) Reset() {
 	*x = HostsSendRequest{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[114]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10516,7 +5405,7 @@ func (x *HostsSendRequest) String() string {
 func (*HostsSendRequest) ProtoMessage() {}
 
 func (x *HostsSendRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[114]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10529,7 +5418,7 @@ func (x *HostsSendRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostsSendRequest.ProtoReflect.Descriptor instead.
 func (*HostsSendRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{114}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *HostsSendRequest) GetHost() string {
@@ -10562,7 +5451,7 @@ type HostsSendResponse struct {
 
 func (x *HostsSendResponse) Reset() {
 	*x = HostsSendResponse{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[115]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10574,7 +5463,7 @@ func (x *HostsSendResponse) String() string {
 func (*HostsSendResponse) ProtoMessage() {}
 
 func (x *HostsSendResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[115]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10587,7 +5476,7 @@ func (x *HostsSendResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostsSendResponse.ProtoReflect.Descriptor instead.
 func (*HostsSendResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{115}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *HostsSendResponse) GetId() string {
@@ -10624,7 +5513,7 @@ type HostsWatchRequest struct {
 
 func (x *HostsWatchRequest) Reset() {
 	*x = HostsWatchRequest{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[116]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10636,7 +5525,7 @@ func (x *HostsWatchRequest) String() string {
 func (*HostsWatchRequest) ProtoMessage() {}
 
 func (x *HostsWatchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[116]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10649,7 +5538,7 @@ func (x *HostsWatchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostsWatchRequest.ProtoReflect.Descriptor instead.
 func (*HostsWatchRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{116}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *HostsWatchRequest) GetHost() string {
@@ -10677,7 +5566,7 @@ type HostsWatchResponse struct {
 
 func (x *HostsWatchResponse) Reset() {
 	*x = HostsWatchResponse{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[117]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10689,7 +5578,7 @@ func (x *HostsWatchResponse) String() string {
 func (*HostsWatchResponse) ProtoMessage() {}
 
 func (x *HostsWatchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[117]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10702,7 +5591,7 @@ func (x *HostsWatchResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostsWatchResponse.ProtoReflect.Descriptor instead.
 func (*HostsWatchResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{117}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *HostsWatchResponse) GetDelta() *v1.WatchConversationResponse {
@@ -10710,67 +5599,6 @@ func (x *HostsWatchResponse) GetDelta() *v1.WatchConversationResponse {
 		return x.Delta
 	}
 	return nil
-}
-
-// Holder scope counters include holder overhead and exclude late writeback.
-type ScopeBlockIO struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Device        string                 `protobuf:"bytes,1,opt,name=device,proto3" json:"device,omitempty"`
-	ReadBytes     uint64                 `protobuf:"varint,2,opt,name=read_bytes,json=readBytes,proto3" json:"read_bytes,omitempty"`
-	WriteBytes    uint64                 `protobuf:"varint,3,opt,name=write_bytes,json=writeBytes,proto3" json:"write_bytes,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ScopeBlockIO) Reset() {
-	*x = ScopeBlockIO{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[118]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ScopeBlockIO) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ScopeBlockIO) ProtoMessage() {}
-
-func (x *ScopeBlockIO) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[118]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ScopeBlockIO.ProtoReflect.Descriptor instead.
-func (*ScopeBlockIO) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{118}
-}
-
-func (x *ScopeBlockIO) GetDevice() string {
-	if x != nil {
-		return x.Device
-	}
-	return ""
-}
-
-func (x *ScopeBlockIO) GetReadBytes() uint64 {
-	if x != nil {
-		return x.ReadBytes
-	}
-	return 0
-}
-
-func (x *ScopeBlockIO) GetWriteBytes() uint64 {
-	if x != nil {
-		return x.WriteBytes
-	}
-	return 0
 }
 
 // One subscription snapshot. No credentials or login identifiers cross the fleet.
@@ -10786,7 +5614,7 @@ type ProviderQuota struct {
 
 func (x *ProviderQuota) Reset() {
 	*x = ProviderQuota{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[119]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10798,7 +5626,7 @@ func (x *ProviderQuota) String() string {
 func (*ProviderQuota) ProtoMessage() {}
 
 func (x *ProviderQuota) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[119]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10811,7 +5639,7 @@ func (x *ProviderQuota) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProviderQuota.ProtoReflect.Descriptor instead.
 func (*ProviderQuota) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{119}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *ProviderQuota) GetProvider() string {
@@ -10855,7 +5683,7 @@ type ProviderQuota_Window struct {
 
 func (x *ProviderQuota_Window) Reset() {
 	*x = ProviderQuota_Window{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[123]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10867,7 +5695,7 @@ func (x *ProviderQuota_Window) String() string {
 func (*ProviderQuota_Window) ProtoMessage() {}
 
 func (x *ProviderQuota_Window) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[123]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10880,7 +5708,7 @@ func (x *ProviderQuota_Window) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProviderQuota_Window.ProtoReflect.Descriptor instead.
 func (*ProviderQuota_Window) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{119, 0}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{65, 0}
 }
 
 func (x *ProviderQuota_Window) GetGroup() string {
@@ -10918,10 +5746,9 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x1borrery/fleet/v1/fleet.proto\x12\x0forrery.fleet.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x16orrery/v1/orrery.proto\"\r\n" +
 	"\vTakeRequest\"9\n" +
 	"\fTakeResponse\x12)\n" +
-	"\x04work\x18\x01 \x01(\v2\x15.orrery.fleet.v1.WorkR\x04work\"\xfc\x10\n" +
+	"\x04work\x18\x01 \x01(\v2\x15.orrery.fleet.v1.WorkR\x04work\"\xb4\r\n" +
 	"\x04Work\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x12D\n" +
-	"\rupdate_orrery\x18\x02 \x01(\v2\x1d.orrery.fleet.v1.UpdateOrreryH\x00R\fupdateOrrery\x122\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x122\n" +
 	"\x06screen\x18\x03 \x01(\v2\x18.orrery.v1.ScreenRequestH\x00R\x06screen\x12D\n" +
 	"\fconversation\x18\x04 \x01(\v2\x1e.orrery.v1.ConversationRequestH\x00R\fconversation\x129\n" +
 	"\tsend_text\x18\x05 \x01(\v2\x1a.orrery.v1.SendTextRequestH\x00R\bsendText\x129\n" +
@@ -10941,41 +5768,20 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\vstop_orphan\x18\x12 \x01(\v2\x1b.orrery.fleet.v1.StopOrphanH\x00R\n" +
 	"stopOrphan\x127\n" +
 	"\bsessions\x18\x14 \x01(\v2\x19.orrery.fleet.v1.SessionsH\x00R\bsessions\x12(\n" +
-	"\x03git\x18\x16 \x01(\v2\x14.orrery.fleet.v1.GitH\x00R\x03git\x124\n" +
-	"\acommand\x18\x17 \x01(\v2\x18.orrery.fleet.v1.CommandH\x00R\acommand\x12+\n" +
-	"\x04file\x18\x18 \x01(\v2\x15.orrery.fleet.v1.FileH\x00R\x04file\x12>\n" +
-	"\vgate_launch\x18\x19 \x01(\v2\x1b.orrery.fleet.v1.GateLaunchH\x00R\n" +
-	"gateLaunch\x128\n" +
-	"\tgate_stop\x18\x1b \x01(\v2\x19.orrery.fleet.v1.GateStopH\x00R\bgateStop\x12;\n" +
-	"\n" +
-	"gate_clear\x18\x1c \x01(\v2\x1a.orrery.fleet.v1.GateClearH\x00R\tgateClear\x12>\n" +
-	"\vexit_record\x18\x1d \x01(\v2\x1b.orrery.fleet.v1.ExitRecordH\x00R\n" +
-	"exitRecord\x12G\n" +
-	"\x0ekill_leftovers\x18\x1e \x01(\v2\x1e.orrery.fleet.v1.KillLeftoversH\x00R\rkillLeftovers\x12D\n" +
-	"\rprocess_alive\x18\x1f \x01(\v2\x1d.orrery.fleet.v1.ProcessAliveH\x00R\fprocessAlive\x12A\n" +
-	"\fholder_alive\x18  \x01(\v2\x1c.orrery.fleet.v1.HolderAliveH\x00R\vholderAlive\x128\n" +
+	"\x03git\x18\x16 \x01(\v2\x14.orrery.fleet.v1.GitH\x00R\x03git\x12+\n" +
+	"\x04file\x18\x18 \x01(\v2\x15.orrery.fleet.v1.FileH\x00R\x04file\x128\n" +
 	"\twake_pane\x18\" \x01(\v2\x19.orrery.fleet.v1.WakePaneH\x00R\bwakePane\x12A\n" +
 	"\fdecline_pane\x18# \x01(\v2\x1c.orrery.fleet.v1.DeclinePaneH\x00R\vdeclinePane\x121\n" +
 	"\x06cancel\x18% \x01(\v2\x17.orrery.fleet.v1.CancelH\x00R\x06cancel\x121\n" +
 	"\x06follow\x18& \x01(\v2\x17.orrery.fleet.v1.FollowH\x00R\x06follow\x12.\n" +
 	"\x05write\x18' \x01(\v2\x16.orrery.fleet.v1.WriteH\x00R\x05write\x121\n" +
 	"\x06cursor\x18( \x01(\v2\x17.orrery.fleet.v1.CursorH\x00R\x06cursor\x128\n" +
-	"\topen_pane\x18) \x01(\v2\x19.orrery.fleet.v1.OpenPaneH\x00R\bopenPane\x12A\n" +
-	"\fagent_folder\x18* \x01(\v2\x1c.orrery.fleet.v1.AgentFolderH\x00R\vagentFolderB\x06\n" +
-	"\x04kindJ\x04\b$\x10%J\x04\b!\x10\"J\x04\b\x0e\x10\x0fJ\x04\b\x13\x10\x14J\x04\b\x15\x10\x16J\x04\b\x1a\x10\x1bR\bwithdrawR\n" +
-	"host_stateR\x06attachR\x04goneR\x03endR\vgate_attach\"E\n" +
-	"\fUpdateOrrery\x12!\n" +
-	"\ftarget_build\x18\x01 \x01(\tR\vtargetBuild\x12\x12\n" +
-	"\x04argv\x18\x02 \x03(\tR\x04argv\"\x1f\n" +
+	"\topen_pane\x18) \x01(\v2\x19.orrery.fleet.v1.OpenPaneH\x00R\bopenPaneB\x06\n" +
+	"\x04kindJ\x04\b$\x10%J\x04\b!\x10\"J\x04\b\x0e\x10\x0fJ\x04\b\x13\x10\x14J\x04\b\x15\x10\x16J\x04\b\x1a\x10\x1bJ\x04\b\x02\x10\x03J\x04\b\x17\x10\x18J\x04\b\x19\x10\x1aJ\x04\b\x1b\x10\x1cJ\x04\b\x1c\x10\x1dJ\x04\b\x1d\x10\x1eJ\x04\b\x1e\x10\x1fJ\x04\b\x1f\x10 J\x04\b \x10!J\x04\b*\x10+R\bwithdrawR\n" +
+	"host_stateR\x06attachR\x04goneR\x03endR\vgate_attachR\rupdate_orreryR\acommandR\vgate_launchR\tgate_stopR\n" +
+	"gate_clearR\vexit_recordR\x0ekill_leftoversR\rprocess_aliveR\fholder_aliveR\fagent_folder\"\x1f\n" +
 	"\vCheckFolder\x12\x10\n" +
-	"\x03dir\x18\x01 \x01(\tR\x03dir\"\x80\x01\n" +
-	"\vAgentFolder\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\x12\x10\n" +
-	"\x03dir\x18\x02 \x01(\tR\x03dir\x12\x12\n" +
-	"\x04home\x18\x03 \x01(\tR\x04home\x12\x1d\n" +
-	"\n" +
-	"config_dir\x18\x04 \x01(\tR\tconfigDir\x12\x18\n" +
-	"\amanaged\x18\x05 \x01(\tR\amanaged\"\x8c\x01\n" +
+	"\x03dir\x18\x01 \x01(\tR\x03dir\"\x8c\x01\n" +
 	"\x06Launch\x12\x18\n" +
 	"\asession\x18\x01 \x01(\tR\asession\x123\n" +
 	"\x06launch\x18\x02 \x01(\v2\x1b.orrery.fleet.v1.LaunchSpecR\x06launch\x123\n" +
@@ -11018,68 +5824,18 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x05stdin\x18\x04 \x01(\fR\x05stdin\x12\x16\n" +
 	"\x06remote\x18\x05 \x01(\bR\x06remote\x12\x1d\n" +
 	"\n" +
-	"wait_delay\x18\x06 \x01(\x03R\twaitDelay\"A\n" +
-	"\aCommand\x126\n" +
-	"\acommand\x18\x01 \x01(\v2\x1c.orrery.fleet.v1.CommandSpecR\acommand\"3\n" +
-	"\vCommandSpec\x12\x10\n" +
-	"\x03dir\x18\x01 \x01(\tR\x03dir\x12\x12\n" +
-	"\x04argv\x18\x02 \x03(\tR\x04argv\"5\n" +
+	"wait_delay\x18\x06 \x01(\x03R\twaitDelay\"5\n" +
 	"\x04File\x12-\n" +
-	"\x04file\x18\x01 \x01(\v2\x19.orrery.fleet.v1.FileSpecR\x04file\"\x82\x03\n" +
+	"\x04file\x18\x01 \x01(\v2\x19.orrery.fleet.v1.FileSpecR\x04file\"\xa7\x02\n" +
 	"\bFileSpec\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x12\n" +
 	"\x04root\x18\x03 \x01(\tR\x04root\x12\x12\n" +
-	"\x04name\x18\x04 \x01(\tR\x04name\x12\x16\n" +
-	"\x06target\x18\x05 \x01(\tR\x06target\x12\x18\n" +
-	"\apattern\x18\x06 \x01(\tR\apattern\x12\x12\n" +
+	"\x04name\x18\x04 \x01(\tR\x04name\x12\x12\n" +
 	"\x04data\x18\a \x01(\fR\x04data\x12\x12\n" +
 	"\x04perm\x18\b \x01(\rR\x04perm\x12<\n" +
 	"\toperation\x18\t \x01(\x0e2\x1e.orrery.fleet.v1.FileOperationR\toperation\x12\x1b\n" +
 	"\tmax_bytes\x18\n" +
-	" \x01(\rR\bmaxBytes\x12\x16\n" +
-	"\x06offset\x18\v \x01(\x03R\x06offset\x12\x1b\n" +
-	"\tfile_size\x18\f \x01(\x03R\bfileSize\x12F\n" +
-	"\x10additional_files\x18\r \x03(\v2\x1b.orrery.fleet.v1.RootedFileR\x0fadditionalFilesJ\x04\b\x01\x10\x02R\x02op\"4\n" +
-	"\n" +
-	"RootedFile\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
-	"\x04size\x18\x02 \x01(\x03R\x04size\";\n" +
-	"\n" +
-	"GateLaunch\x12-\n" +
-	"\x04gate\x18\x01 \x01(\v2\x19.orrery.fleet.v1.GateSpecR\x04gate\"\xa1\x02\n" +
-	"\bGateSpec\x12\x14\n" +
-	"\x05scope\x18\x01 \x01(\tR\x05scope\x12\x1b\n" +
-	"\tstate_dir\x18\x02 \x01(\tR\bstateDir\x12\x18\n" +
-	"\asession\x18\x03 \x01(\tR\asession\x12\x12\n" +
-	"\x04path\x18\x04 \x01(\tR\x04path\x12\x12\n" +
-	"\x04args\x18\x05 \x03(\tR\x04args\x12\x10\n" +
-	"\x03dir\x18\x06 \x01(\tR\x03dir\x12\x10\n" +
-	"\x03env\x18\a \x03(\tR\x03env\x12\x14\n" +
-	"\x05limit\x18\b \x01(\x03R\x05limit\x12\x12\n" +
-	"\x04tail\x18\t \x01(\x03R\x04tail\x12(\n" +
-	"\x10stall_point_usec\x18\n" +
-	" \x01(\x03R\x0estallPointUsec\x12(\n" +
-	"\x10stall_point_runs\x18\v \x01(\x05R\x0estallPointRuns\"=\n" +
-	"\bGateStop\x12\x1d\n" +
-	"\n" +
-	"holder_dir\x18\x01 \x01(\tR\tholderDir\x12\x12\n" +
-	"\x04kill\x18\x02 \x01(\bR\x04kill\"*\n" +
-	"\tGateClear\x12\x1d\n" +
-	"\n" +
-	"holder_dir\x18\x01 \x01(\tR\tholderDir\"+\n" +
-	"\n" +
-	"ExitRecord\x12\x1d\n" +
-	"\n" +
-	"holder_dir\x18\x01 \x01(\tR\tholderDir\".\n" +
-	"\rKillLeftovers\x12\x1d\n" +
-	"\n" +
-	"holder_dir\x18\x01 \x01(\tR\tholderDir\"6\n" +
-	"\fProcessAlive\x12\x10\n" +
-	"\x03pid\x18\x01 \x01(\x03R\x03pid\x12\x14\n" +
-	"\x05start\x18\x02 \x01(\x03R\x05start\",\n" +
-	"\vHolderAlive\x12\x1d\n" +
-	"\n" +
-	"holder_dir\x18\x01 \x01(\tR\tholderDir\"J\n" +
+	" \x01(\rR\bmaxBytesJ\x04\b\x01\x10\x02J\x04\b\x05\x10\x06J\x04\b\x06\x10\aJ\x04\b\v\x10\fJ\x04\b\f\x10\rJ\x04\b\r\x10\x0eR\x02opR\x06targetR\apatternR\x06offsetR\tfile_sizeR\x10additional_files\"J\n" +
 	"\bWakePane\x12\x16\n" +
 	"\x06server\x18\x01 \x01(\tR\x06server\x12\x12\n" +
 	"\x04pane\x18\x02 \x01(\tR\x04pane\x12\x12\n" +
@@ -11088,14 +5844,12 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x04pane\x18\x01 \x01(\tR\x04pane\x12#\n" +
 	"\rquestion_hash\x18\x02 \x01(\tR\fquestionHash\"\x1c\n" +
 	"\x06Cancel\x12\x12\n" +
-	"\x04work\x18\x01 \x01(\tR\x04work\"v\n" +
+	"\x04work\x18\x01 \x01(\tR\x04work\"a\n" +
 	"\x06Follow\x12\x18\n" +
-	"\asession\x18\x01 \x01(\tR\asession\x12\x1d\n" +
-	"\n" +
-	"holder_dir\x18\x02 \x01(\tR\tholderDir\x12\x12\n" +
-	"\x04gate\x18\x03 \x01(\bR\x04gate\x12\x1f\n" +
+	"\asession\x18\x01 \x01(\tR\asession\x12\x1f\n" +
 	"\vreplay_from\x18\x04 \x01(\x03R\n" +
-	"replayFrom\"N\n" +
+	"replayFromJ\x04\b\x02\x10\x03J\x04\b\x03\x10\x04R\n" +
+	"holder_dirR\x04gate\"N\n" +
 	"\x05Write\x12\x16\n" +
 	"\x06follow\x18\x01 \x01(\tR\x06follow\x12\x19\n" +
 	"\bwrite_id\x18\x02 \x01(\tR\awriteId\x12\x12\n" +
@@ -11130,375 +5884,26 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x06health\x18\x05 \x01(\v2\x17.orrery.fleet.v1.HealthH\x00R\x06health\x121\n" +
 	"\x06output\x18\x06 \x01(\v2\x17.orrery.fleet.v1.OutputH\x00R\x06output\x12G\n" +
 	"\x0eprovider_quota\x18\a \x01(\v2\x1e.orrery.fleet.v1.ProviderQuotaH\x00R\rproviderQuotaB\x06\n" +
-	"\x04body\"\xbe\x01\n" +
+	"\x04body\"\x97\x01\n" +
 	"\x06Output\x12\x16\n" +
 	"\x06follow\x18\x01 \x01(\tR\x06follow\x12\x16\n" +
 	"\x06offset\x18\x02 \x01(\x03R\x06offset\x12\x12\n" +
 	"\x04data\x18\x03 \x01(\fR\x04data\x12<\n" +
 	"\vattach_wait\x18\x04 \x01(\v2\x1b.orrery.fleet.v1.AttachWaitR\n" +
-	"attachWait\x122\n" +
-	"\x05stall\x18\x05 \x01(\v2\x1c.orrery.fleet.v1.StallReportR\x05stall\"Z\n" +
+	"attachWaitJ\x04\b\x05\x10\x06R\x05stall\"Z\n" +
 	"\n" +
 	"AttachWait\x120\n" +
 	"\x05since\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x05since\x12\x1a\n" +
-	"\battached\x18\x02 \x01(\bR\battached\"\x80\x01\n" +
-	"\vStallReport\x12\x1d\n" +
-	"\n" +
-	"stall_usec\x18\x01 \x01(\x03R\tstallUsec\x12\x1d\n" +
-	"\n" +
-	"point_usec\x18\x02 \x01(\x03R\tpointUsec\x12\x1d\n" +
-	"\n" +
-	"point_runs\x18\x03 \x01(\x05R\tpointRuns\x12\x14\n" +
-	"\x05ended\x18\x04 \x01(\bR\x05ended\"8\n" +
+	"\battached\x18\x02 \x01(\bR\battached\"8\n" +
 	"\x0eReportResponse\x12\x12\n" +
 	"\x04need\x18\x01 \x01(\x03R\x04need\x12\x12\n" +
-	"\x04hold\x18\x02 \x01(\bR\x04hold\"\x8f\x02\n" +
+	"\x04hold\x18\x02 \x01(\bR\x04hold\"\xde\x01\n" +
 	"\tHeartbeat\x12/\n" +
 	"\x05panes\x18\x01 \x03(\v2\x19.orrery.fleet.v1.HostPaneR\x05panes\x12\x18\n" +
 	"\afolders\x18\x04 \x03(\tR\afolders\x12\x14\n" +
 	"\x05roots\x18\x05 \x03(\tR\x05roots\x12\x14\n" +
 	"\x05build\x18\x06 \x01(\tR\x05build\x12\x1a\n" +
-	"\bprotocol\x18\a \x01(\rR\bprotocol\x12E\n" +
-	"\x0efleet_features\x18\b \x01(\v2\x1e.orrery.fleet.v1.FleetFeaturesR\rfleetFeaturesJ\x04\b\x02\x10\x03J\x04\b\x03\x10\x04R\fload_percentR\x0ememory_percent\"e\n" +
-	"\rFleetFeatures\x12'\n" +
-	"\x0freader_versions\x18\x01 \x03(\rR\x0ereaderVersions\x12+\n" +
-	"\x11executor_versions\x18\x02 \x03(\rR\x10executorVersions\"\xd4\x01\n" +
-	"\x0fFleetDimensions\x12 \n" +
-	"\tcpu_cores\x18\x01 \x01(\x01H\x00R\bcpuCores\x88\x01\x01\x12 \n" +
-	"\tram_bytes\x18\x02 \x01(\x03H\x01R\bramBytes\x88\x01\x01\x12 \n" +
-	"\tgpu_count\x18\x03 \x01(\x03H\x02R\bgpuCount\x88\x01\x01\x12\"\n" +
-	"\n" +
-	"vram_bytes\x18\x04 \x01(\x03H\x03R\tvramBytes\x88\x01\x01B\f\n" +
-	"\n" +
-	"_cpu_coresB\f\n" +
-	"\n" +
-	"_ram_bytesB\f\n" +
-	"\n" +
-	"_gpu_countB\r\n" +
-	"\v_vram_bytes\"O\n" +
-	"\fFleetMachine\x12\x1d\n" +
-	"\n" +
-	"machine_id\x18\x01 \x01(\tR\tmachineId\x12 \n" +
-	"\vincarnation\x18\x02 \x01(\tR\vincarnation\"{\n" +
-	"\fFleetWorkKey\x12\x1e\n" +
-	"\n" +
-	"repository\x18\x01 \x01(\tR\n" +
-	"repository\x122\n" +
-	"\x04kind\x18\x02 \x01(\x0e2\x1e.orrery.fleet.v1.FleetWorkKindR\x04kind\x12\x17\n" +
-	"\awork_id\x18\x03 \x01(\tR\x06workId\"g\n" +
-	"\rFleetRevision\x12\x16\n" +
-	"\x06commit\x18\x01 \x01(\tR\x06commit\x12\x12\n" +
-	"\x04tree\x18\x02 \x01(\tR\x04tree\x12\x12\n" +
-	"\x04blob\x18\x03 \x01(\tR\x04blob\x12\x16\n" +
-	"\x06sha256\x18\x04 \x01(\tR\x06sha256\"B\n" +
-	"\x0eFleetComponent\x12\x18\n" +
-	"\aversion\x18\x01 \x01(\tR\aversion\x12\x16\n" +
-	"\x06sha256\x18\x02 \x01(\tR\x06sha256\"\xd0\x04\n" +
-	"\tFleetPins\x12C\n" +
-	"\rcode_revision\x18\x01 \x01(\v2\x1e.orrery.fleet.v1.FleetRevisionR\fcodeRevision\x124\n" +
-	"\x06source\x18\x02 \x01(\x0e2\x1c.orrery.fleet.v1.FleetSourceR\x06source\x12'\n" +
-	"\x0fdeclaration_ref\x18\x03 \x01(\tR\x0edeclarationRef\x12@\n" +
-	"\vdeclaration\x18\x04 \x01(\v2\x1e.orrery.fleet.v1.FleetRevisionR\vdeclaration\x12/\n" +
-	"\x13declaration_version\x18\x05 \x01(\rR\x12declarationVersion\x12\x18\n" +
-	"\aprofile\x18\x06 \x01(\tR\aprofile\x12\x1b\n" +
-	"\tlock_path\x18\a \x01(\tR\blockPath\x12\x1f\n" +
-	"\vlock_sha256\x18\b \x01(\tR\n" +
-	"lockSha256\x12\x1d\n" +
-	"\n" +
-	"tool_entry\x18\t \x01(\tR\ttoolEntry\x127\n" +
-	"\x06runner\x18\n" +
-	" \x01(\v2\x1f.orrery.fleet.v1.FleetComponentR\x06runner\x12C\n" +
-	"\fcapabilities\x18\v \x01(\v2\x1f.orrery.fleet.v1.FleetComponentR\fcapabilities\x127\n" +
-	"\x06policy\x18\f \x01(\v2\x1f.orrery.fleet.v1.FleetComponentR\x06policy\"\xa3\x05\n" +
-	"\fFleetRequest\x12\x1d\n" +
-	"\n" +
-	"request_id\x18\x01 \x01(\tR\trequestId\x124\n" +
-	"\aarrived\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\aarrived\x121\n" +
-	"\x04keys\x18\x03 \x03(\v2\x1d.orrery.fleet.v1.FleetWorkKeyR\x04keys\x12\x12\n" +
-	"\x04argv\x18\x04 \x03(\tR\x04argv\x125\n" +
-	"\x06origin\x18\x05 \x01(\v2\x1d.orrery.fleet.v1.FleetMachineR\x06origin\x12.\n" +
-	"\x04pins\x18\x06 \x01(\v2\x1a.orrery.fleet.v1.FleetPinsR\x04pins\x12:\n" +
-	"\aminimum\x18\a \x01(\v2 .orrery.fleet.v1.FleetDimensionsR\aminimum\x12<\n" +
-	"\bestimate\x18\b \x01(\v2 .orrery.fleet.v1.FleetDimensionsR\bestimate\x12\x1f\n" +
-	"\vorigin_only\x18\t \x01(\bR\n" +
-	"originOnly\x12=\n" +
-	"\n" +
-	"reproduces\x18\n" +
-	" \x01(\v2\x1d.orrery.fleet.v1.FleetWorkKeyR\n" +
-	"reproduces\x12>\n" +
-	"\tsubmitted\x18\v \x01(\v2 .orrery.fleet.v1.FleetDimensionsR\tsubmitted\x12@\n" +
-	"\n" +
-	"provenance\x18\f \x01(\v2 .orrery.fleet.v1.FleetProvenanceR\n" +
-	"provenance\x124\n" +
-	"\x05prior\x18\r \x03(\v2\x1e.orrery.fleet.v1.FleetFeedbackR\x05prior\"g\n" +
-	"\rFleetEvidence\x12\x1f\n" +
-	"\vartifact_id\x18\x01 \x01(\tR\n" +
-	"artifactId\x12\x16\n" +
-	"\x06sha256\x18\x02 \x01(\tR\x06sha256\x12\x1d\n" +
-	"\n" +
-	"size_bytes\x18\x03 \x01(\x03R\tsizeBytes\"\xe0\x06\n" +
-	"\vFleetRecord\x12\x1b\n" +
-	"\trecord_id\x18\x01 \x01(\tR\brecordId\x12\x1d\n" +
-	"\n" +
-	"request_id\x18\x02 \x01(\tR\trequestId\x126\n" +
-	"\brecorded\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\brecorded\x120\n" +
-	"\x14supersedes_record_id\x18\x04 \x01(\tR\x12supersedesRecordId\x12:\n" +
-	"\bevidence\x18\x05 \x03(\v2\x1e.orrery.fleet.v1.FleetEvidenceR\bevidence\x123\n" +
-	"\x05board\x18\n" +
-	" \x01(\v2\x1b.orrery.fleet.v1.FleetBoardH\x00R\x05board\x126\n" +
-	"\x06ruling\x18\v \x01(\v2\x1c.orrery.fleet.v1.FleetRulingH\x00R\x06ruling\x120\n" +
-	"\x04hold\x18\f \x01(\v2\x1a.orrery.fleet.v1.FleetHoldH\x00R\x04hold\x123\n" +
-	"\x05lease\x18\r \x01(\v2\x1b.orrery.fleet.v1.FleetLeaseH\x00R\x05lease\x129\n" +
-	"\aattempt\x18\x0e \x01(\v2\x1d.orrery.fleet.v1.FleetAttemptH\x00R\aattempt\x120\n" +
-	"\x04wake\x18\x0f \x01(\v2\x1a.orrery.fleet.v1.FleetWakeH\x00R\x04wake\x12=\n" +
-	"\tnext_look\x18\x10 \x01(\v2\x1e.orrery.fleet.v1.FleetNextLookH\x00R\bnextLook\x123\n" +
-	"\x05pulse\x18\x11 \x01(\v2\x1b.orrery.fleet.v1.FleetPulseH\x00R\x05pulse\x12<\n" +
-	"\breadings\x18\x12 \x01(\v2\x1e.orrery.fleet.v1.FleetReadingsH\x00R\breadings\x12<\n" +
-	"\bfeedback\x18\x13 \x01(\v2\x1e.orrery.fleet.v1.FleetFeedbackH\x00R\bfeedback\x126\n" +
-	"\x06result\x18\x14 \x01(\v2\x1c.orrery.fleet.v1.FleetResultH\x00R\x06resultB\x06\n" +
-	"\x04body\"M\n" +
-	"\n" +
-	"FleetBoard\x12\x1e\n" +
-	"\n" +
-	"generation\x18\x01 \x01(\x04R\n" +
-	"generation\x12\x1f\n" +
-	"\vrequest_ids\x18\x02 \x03(\tR\n" +
-	"requestIds\"\xca\x01\n" +
-	"\vFleetRuling\x12\x19\n" +
-	"\bboard_id\x18\x01 \x01(\tR\aboardId\x12)\n" +
-	"\x10board_generation\x18\x02 \x01(\x04R\x0fboardGeneration\x12\x17\n" +
-	"\awake_id\x18\x03 \x01(\tR\x06wakeId\x12 \n" +
-	"\vexplanation\x18\x04 \x01(\tR\vexplanation\x12:\n" +
-	"\bdecision\x18\x05 \x01(\x0e2\x1e.orrery.fleet.v1.FleetDecisionR\bdecision\"l\n" +
-	"\tFleetHold\x12\x1b\n" +
-	"\truling_id\x18\x01 \x01(\tR\brulingId\x12 \n" +
-	"\vexplanation\x18\x02 \x01(\tR\vexplanation\x12 \n" +
-	"\fnext_look_id\x18\x03 \x01(\tR\n" +
-	"nextLookId\"\xd0\x02\n" +
-	"\n" +
-	"FleetLease\x12\x1b\n" +
-	"\truling_id\x18\x01 \x01(\tR\brulingId\x12\x19\n" +
-	"\bgrant_id\x18\x02 \x01(\tR\agrantId\x12\x1b\n" +
-	"\tholder_id\x18\x03 \x01(\tR\bholderId\x127\n" +
-	"\amachine\x18\x04 \x01(\v2\x1d.orrery.fleet.v1.FleetMachineR\amachine\x12\x1d\n" +
-	"\n" +
-	"device_ids\x18\x05 \x03(\tR\tdeviceIds\x12\x1c\n" +
-	"\tresources\x18\x06 \x03(\tR\tresources\x12%\n" +
-	"\x0eexclusive_host\x18\a \x01(\bR\rexclusiveHost\x124\n" +
-	"\aexpires\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\aexpires\x12\x1a\n" +
-	"\breleased\x18\t \x01(\bR\breleased\"\x9a\x01\n" +
-	"\fFleetAttempt\x12\x19\n" +
-	"\blease_id\x18\x01 \x01(\tR\aleaseId\x12\x19\n" +
-	"\bgrant_id\x18\x02 \x01(\tR\agrantId\x127\n" +
-	"\amachine\x18\x03 \x01(\v2\x1d.orrery.fleet.v1.FleetMachineR\amachine\x12\x1b\n" +
-	"\tholder_id\x18\x04 \x01(\tR\bholderId\"j\n" +
-	"\tFleetWake\x12 \n" +
-	"\fnext_look_id\x18\x01 \x01(\tR\n" +
-	"nextLookId\x12\x19\n" +
-	"\bpulse_id\x18\x02 \x01(\tR\apulseId\x12 \n" +
-	"\vexplanation\x18\x03 \x01(\tR\vexplanation\"|\n" +
-	"\rFleetNextLook\x12\x1b\n" +
-	"\truling_id\x18\x01 \x01(\tR\brulingId\x12,\n" +
-	"\x03due\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x03due\x12 \n" +
-	"\vexplanation\x18\x03 \x01(\tR\vexplanation\"\x94\x02\n" +
-	"\n" +
-	"FleetPulse\x12\x1d\n" +
-	"\n" +
-	"attempt_id\x18\x01 \x01(\tR\tattemptId\x12\x1f\n" +
-	"\vreadings_id\x18\x02 \x01(\tR\n" +
-	"readingsId\x12 \n" +
-	"\vobservation\x18\x03 \x01(\tR\vobservation\x12:\n" +
-	"\bprogress\x18\x04 \x01(\v2\x1e.orrery.fleet.v1.FleetProgressR\bprogress\x122\n" +
-	"\x05scope\x18\x05 \x01(\v2\x1c.orrery.fleet.v1.FleetSampleR\x05scope\x124\n" +
-	"\x05dumps\x18\x06 \x03(\v2\x1e.orrery.fleet.v1.FleetEvidenceR\x05dumps\"\xca\b\n" +
-	"\rFleetReadings\x12\x1d\n" +
-	"\n" +
-	"attempt_id\x18\x01 \x01(\tR\tattemptId\x127\n" +
-	"\amachine\x18\x02 \x01(\v2\x1d.orrery.fleet.v1.FleetMachineR\amachine\x128\n" +
-	"\x06actual\x18\x03 \x01(\v2 .orrery.fleet.v1.FleetDimensionsR\x06actual\x12 \n" +
-	"\twall_usec\x18\x04 \x01(\x03H\x00R\bwallUsec\x88\x01\x01\x12\x1e\n" +
-	"\bcpu_usec\x18\x05 \x01(\x03H\x01R\acpuUsec\x88\x01\x01\x12,\n" +
-	"\x0fgpu_utilization\x18\x06 \x01(\x01H\x02R\x0egpuUtilization\x88\x01\x01\x12\x1d\n" +
-	"\n" +
-	"device_ids\x18\a \x03(\tR\tdeviceIds\x12E\n" +
-	"\x0fdestination_max\x18\b \x01(\v2\x1c.orrery.fleet.v1.FleetSampleR\x0edestinationMax\x122\n" +
-	"\x05scope\x18\t \x01(\v2\x1c.orrery.fleet.v1.FleetSampleR\x05scope\x12:\n" +
-	"\bprogress\x18\n" +
-	" \x01(\v2\x1e.orrery.fleet.v1.FleetProgressR\bprogress\x124\n" +
-	"\x05dumps\x18\v \x03(\v2\x1e.orrery.fleet.v1.FleetEvidenceR\x05dumps\x12C\n" +
-	"\x0fexecution_start\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\x0eexecutionStart\x12?\n" +
-	"\rexecution_end\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\fexecutionEnd\x12;\n" +
-	"\adevices\x18\x0e \x03(\v2!.orrery.fleet.v1.FleetDeviceUsageR\adevices\x128\n" +
-	"\x16sampled_tree_pss_bytes\x18\x0f \x01(\x03H\x03R\x13sampledTreePssBytes\x88\x01\x01\x120\n" +
-	"\x12wait_max_rss_bytes\x18\x10 \x01(\x03H\x04R\x0fwaitMaxRssBytes\x88\x01\x01\x12C\n" +
-	"\x0escope_block_io\x18\x11 \x03(\v2\x1d.orrery.fleet.v1.ScopeBlockIOR\fscopeBlockIo\x12:\n" +
-	"\x17scope_memory_peak_bytes\x18\x12 \x01(\x03H\x05R\x14scopeMemoryPeakBytes\x88\x01\x01B\f\n" +
-	"\n" +
-	"_wall_usecB\v\n" +
-	"\t_cpu_usecB\x12\n" +
-	"\x10_gpu_utilizationB\x19\n" +
-	"\x17_sampled_tree_pss_bytesB\x15\n" +
-	"\x13_wait_max_rss_bytesB\x1a\n" +
-	"\x18_scope_memory_peak_bytes\"\xb6\x05\n" +
-	"\rFleetFeedback\x12\x1d\n" +
-	"\n" +
-	"attempt_id\x18\x01 \x01(\tR\tattemptId\x12\x1f\n" +
-	"\vreadings_id\x18\x02 \x01(\tR\n" +
-	"readingsId\x12\x1b\n" +
-	"\tresult_id\x18\x03 \x01(\tR\bresultId\x12<\n" +
-	"\bestimate\x18\x04 \x01(\v2 .orrery.fleet.v1.FleetDimensionsR\bestimate\x12 \n" +
-	"\vexplanation\x18\x05 \x01(\tR\vexplanation\x12\x1d\n" +
-	"\n" +
-	"request_id\x18\x06 \x01(\tR\trequestId\x12\x19\n" +
-	"\bgrant_id\x18\a \x01(\tR\agrantId\x12@\n" +
-	"\n" +
-	"provenance\x18\b \x01(\v2 .orrery.fleet.v1.FleetProvenanceR\n" +
-	"provenance\x12>\n" +
-	"\tsubmitted\x18\t \x01(\v2 .orrery.fleet.v1.FleetDimensionsR\tsubmitted\x128\n" +
-	"\x06actual\x18\n" +
-	" \x01(\v2 .orrery.fleet.v1.FleetDimensionsR\x06actual\x12C\n" +
-	"\fsigned_error\x18\v \x01(\v2 .orrery.fleet.v1.FleetDimensionsR\vsignedError\x127\n" +
-	"\aoutcome\x18\f \x01(\x0e2\x1d.orrery.fleet.v1.FleetOutcomeR\aoutcome\x12:\n" +
-	"\breadings\x18\r \x01(\v2\x1e.orrery.fleet.v1.FleetReadingsR\breadings\x128\n" +
-	"\tcompleted\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampR\tcompleted\"\xbc\x02\n" +
-	"\vFleetResult\x12\x1d\n" +
-	"\n" +
-	"attempt_id\x18\x01 \x01(\tR\tattemptId\x12\x19\n" +
-	"\blease_id\x18\x02 \x01(\tR\aleaseId\x127\n" +
-	"\amachine\x18\x03 \x01(\v2\x1d.orrery.fleet.v1.FleetMachineR\amachine\x127\n" +
-	"\aoutcome\x18\x04 \x01(\x0e2\x1d.orrery.fleet.v1.FleetOutcomeR\aoutcome\x12$\n" +
-	"\vexit_status\x18\x05 \x01(\x05H\x00R\n" +
-	"exitStatus\x88\x01\x01\x12 \n" +
-	"\vexplanation\x18\x06 \x01(\tR\vexplanation\x12)\n" +
-	"\x10effect_uncertain\x18\a \x01(\bR\x0feffectUncertainB\x0e\n" +
-	"\f_exit_status\"\xef\x02\n" +
-	"\x0fFleetProvenance\x12\x18\n" +
-	"\asession\x18\x01 \x01(\tR\asession\x12\x12\n" +
-	"\x04role\x18\x02 \x01(\tR\x04role\x12\x18\n" +
-	"\aproject\x18\x03 \x01(\tR\aproject\x12\x1a\n" +
-	"\bworkload\x18\x04 \x01(\tR\bworkload\x12 \n" +
-	"\venvironment\x18\x05 \x01(\tR\venvironment\x128\n" +
-	"\x06sizing\x18\x06 \x01(\v2 .orrery.fleet.v1.FleetDimensionsR\x06sizing\x12Z\n" +
-	"\x0esizing_sources\x18\a \x03(\v23.orrery.fleet.v1.FleetProvenance.SizingSourcesEntryR\rsizingSources\x1a@\n" +
-	"\x12SizingSourcesEntry\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xdb\x01\n" +
-	"\rFleetPressure\x12\"\n" +
-	"\n" +
-	"some_avg10\x18\x01 \x01(\x01H\x00R\tsomeAvg10\x88\x01\x01\x12\"\n" +
-	"\n" +
-	"some_avg60\x18\x02 \x01(\x01H\x01R\tsomeAvg60\x88\x01\x01\x12\"\n" +
-	"\n" +
-	"full_avg10\x18\x03 \x01(\x01H\x02R\tfullAvg10\x88\x01\x01\x12\"\n" +
-	"\n" +
-	"full_avg60\x18\x04 \x01(\x01H\x03R\tfullAvg60\x88\x01\x01B\r\n" +
-	"\v_some_avg10B\r\n" +
-	"\v_some_avg60B\r\n" +
-	"\v_full_avg10B\r\n" +
-	"\v_full_avg60\"\xd6\x02\n" +
-	"\x10FleetDeviceUsage\x12\x1b\n" +
-	"\tdevice_id\x18\x01 \x01(\tR\bdeviceId\x12\x17\n" +
-	"\aheap_id\x18\x02 \x01(\tR\x06heapId\x12\"\n" +
-	"\n" +
-	"shared_ram\x18\x03 \x01(\bH\x00R\tsharedRam\x88\x01\x01\x12%\n" +
-	"\vutilization\x18\x04 \x01(\x01H\x01R\vutilization\x88\x01\x01\x12\"\n" +
-	"\n" +
-	"vram_bytes\x18\x05 \x01(\x03H\x02R\tvramBytes\x88\x01\x01\x12-\n" +
-	"\x10vram_total_bytes\x18\x06 \x01(\x03H\x03R\x0evramTotalBytes\x88\x01\x01\x12\x1e\n" +
-	"\bgpu_usec\x18\a \x01(\x03H\x04R\agpuUsec\x88\x01\x01B\r\n" +
-	"\v_shared_ramB\x0e\n" +
-	"\f_utilizationB\r\n" +
-	"\v_vram_bytesB\x13\n" +
-	"\x11_vram_total_bytesB\v\n" +
-	"\t_gpu_usec\"\xb0\x03\n" +
-	"\fFleetNetwork\x12!\n" +
-	"\finterface_id\x18\x01 \x01(\tR\vinterfaceId\x12\x1e\n" +
-	"\brx_bytes\x18\x02 \x01(\x04H\x00R\arxBytes\x88\x01\x01\x12\x1e\n" +
-	"\btx_bytes\x18\x03 \x01(\x04H\x01R\atxBytes\x88\x01\x01\x12%\n" +
-	"\vretransmits\x18\x04 \x01(\x04H\x02R\vretransmits\x88\x01\x01\x122\n" +
-	"\x13rx_bytes_per_second\x18\x05 \x01(\x01H\x03R\x10rxBytesPerSecond\x88\x01\x01\x122\n" +
-	"\x13tx_bytes_per_second\x18\x06 \x01(\x01H\x04R\x10txBytesPerSecond\x88\x01\x01\x129\n" +
-	"\x16retransmits_per_second\x18\a \x01(\x01H\x05R\x14retransmitsPerSecond\x88\x01\x01B\v\n" +
-	"\t_rx_bytesB\v\n" +
-	"\t_tx_bytesB\x0e\n" +
-	"\f_retransmitsB\x16\n" +
-	"\x14_rx_bytes_per_secondB\x16\n" +
-	"\x14_tx_bytes_per_secondB\x19\n" +
-	"\x17_retransmits_per_second\"\xfe\b\n" +
-	"\vFleetSample\x12\x1b\n" +
-	"\tsample_id\x18\x01 \x01(\tR\bsampleId\x127\n" +
-	"\amachine\x18\x02 \x01(\v2\x1d.orrery.fleet.v1.FleetMachineR\amachine\x12\x17\n" +
-	"\aboot_id\x18\x03 \x01(\tR\x06bootId\x12\x16\n" +
-	"\x06source\x18\x04 \x01(\tR\x06source\x126\n" +
-	"\bobserved\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\bobserved\x126\n" +
-	"\breceived\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\breceived\x12C\n" +
-	"\amissing\x18\a \x03(\v2).orrery.fleet.v1.FleetSample.MissingEntryR\amissing\x12\x14\n" +
-	"\x05reset\x18\b \x03(\tR\x05reset\x12\"\n" +
-	"\n" +
-	"busy_cores\x18\t \x01(\x01H\x00R\tbusyCores\x88\x01\x01\x123\n" +
-	"\x13available_ram_bytes\x18\n" +
-	" \x01(\x03H\x01R\x11availableRamBytes\x88\x01\x01\x12<\n" +
-	"\bcapacity\x18\v \x01(\v2 .orrery.fleet.v1.FleetDimensionsR\bcapacity\x12;\n" +
-	"\adevices\x18\f \x03(\v2!.orrery.fleet.v1.FleetDeviceUsageR\adevices\x120\n" +
-	"\x03cpu\x18\r \x01(\v2\x1e.orrery.fleet.v1.FleetPressureR\x03cpu\x126\n" +
-	"\x06memory\x18\x0e \x01(\v2\x1e.orrery.fleet.v1.FleetPressureR\x06memory\x12.\n" +
-	"\x02io\x18\x0f \x01(\v2\x1e.orrery.fleet.v1.FleetPressureR\x02io\x12 \n" +
-	"\toom_kills\x18\x10 \x01(\x04H\x02R\boomKills\x88\x01\x01\x127\n" +
-	"\anetwork\x18\x11 \x03(\v2\x1d.orrery.fleet.v1.FleetNetworkR\anetwork\x12)\n" +
-	"\x0eused_ram_bytes\x18\x12 \x01(\x03H\x03R\fusedRamBytes\x88\x01\x01\x12(\n" +
-	"\rinterval_usec\x18\x13 \x01(\x03H\x04R\fintervalUsec\x88\x01\x01\x120\n" +
-	"\x05disks\x18\x14 \x03(\v2\x1a.orrery.fleet.v1.FleetDiskR\x05disks\x127\n" +
-	"\anode_io\x18\x15 \x01(\v2\x1e.orrery.fleet.v1.FleetPressureR\x06nodeIo\x1a:\n" +
-	"\fMissingEntry\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\r\n" +
-	"\v_busy_coresB\x16\n" +
-	"\x14_available_ram_bytesB\f\n" +
-	"\n" +
-	"_oom_killsB\x11\n" +
-	"\x0f_used_ram_bytesB\x10\n" +
-	"\x0e_interval_usec\"\xf5\x02\n" +
-	"\tFleetDisk\x12\x16\n" +
-	"\x06device\x18\x01 \x01(\tR\x06device\x12\x1e\n" +
-	"\n" +
-	"operations\x18\x02 \x01(\x04R\n" +
-	"operations\x12\x18\n" +
-	"\asectors\x18\x03 \x01(\x04R\asectors\x12%\n" +
-	"\x0eservice_millis\x18\x04 \x01(\x04R\rserviceMillis\x12\x1f\n" +
-	"\vbusy_millis\x18\x05 \x01(\x04R\n" +
-	"busyMillis\x12\x1b\n" +
-	"\tin_flight\x18\x06 \x01(\x04R\binFlight\x12&\n" +
-	"\fbusy_percent\x18\a \x01(\x01H\x00R\vbusyPercent\x88\x01\x01\x12-\n" +
-	"\x10bytes_per_second\x18\b \x01(\x01H\x01R\x0ebytesPerSecond\x88\x01\x01\x12$\n" +
-	"\vmean_millis\x18\t \x01(\x01H\x02R\n" +
-	"meanMillis\x88\x01\x01B\x0f\n" +
-	"\r_busy_percentB\x13\n" +
-	"\x11_bytes_per_secondB\x0e\n" +
-	"\f_mean_millis\"\xb5\x04\n" +
-	"\rFleetProgress\x12 \n" +
-	"\theld_usec\x18\x01 \x01(\x03H\x00R\bheldUsec\x88\x01\x01\x121\n" +
-	"\x12longest_stall_usec\x18\x02 \x01(\x03H\x01R\x10longestStallUsec\x88\x01\x01\x12\"\n" +
-	"\n" +
-	"stall_usec\x18\x03 \x01(\x03H\x02R\tstallUsec\x88\x01\x01\x12\x1e\n" +
-	"\bcpu_usec\x18\x04 \x01(\x03H\x03R\acpuUsec\x88\x01\x01\x12&\n" +
-	"\fmemory_bytes\x18\x05 \x01(\x03H\x04R\vmemoryBytes\x88\x01\x01\x12\x1e\n" +
-	"\bio_bytes\x18\x06 \x01(\x03H\x05R\aioBytes\x88\x01\x01\x12&\n" +
-	"\foutput_bytes\x18\a \x01(\x03H\x06R\voutputBytes\x88\x01\x01\x12?\n" +
-	"\rlast_progress\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\flastProgress\x12(\n" +
-	"\rio_unreadable\x18\t \x01(\x03H\aR\fioUnreadable\x88\x01\x01\x12 \n" +
-	"\twall_usec\x18\n" +
-	" \x01(\x03H\bR\bwallUsec\x88\x01\x01B\f\n" +
-	"\n" +
-	"_held_usecB\x15\n" +
-	"\x13_longest_stall_usecB\r\n" +
-	"\v_stall_usecB\v\n" +
-	"\t_cpu_usecB\x0f\n" +
-	"\r_memory_bytesB\v\n" +
-	"\t_io_bytesB\x0f\n" +
-	"\r_output_bytesB\x10\n" +
-	"\x0e_io_unreadableB\f\n" +
-	"\n" +
-	"_wall_usec\"\x9c\x02\n" +
+	"\bprotocol\x18\a \x01(\rR\bprotocolJ\x04\b\x02\x10\x03J\x04\b\x03\x10\x04J\x04\b\b\x10\tR\fload_percentR\x0ememory_percentR\x0efleet_features\"\x9c\x02\n" +
 	"\x06Health\x12.\n" +
 	"\x04time\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x04time\x12)\n" +
 	"\x05stats\x18\x02 \x03(\v2\x13.orrery.v1.HostStatR\x05stats\x12!\n" +
@@ -11506,41 +5911,11 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\breadings\x18\x04 \x01(\v2\x1d.orrery.fleet.v1.HostReadingsR\breadings\x12'\n" +
 	"\x0freadings_unread\x18\x05 \x01(\tR\x0ereadingsUnread\x12\x14\n" +
 	"\x05build\x18\x06 \x01(\tR\x05build\x12\x1a\n" +
-	"\bprotocol\x18\a \x01(\rR\bprotocol\"\xa1\x06\n" +
+	"\bprotocol\x18\a \x01(\rR\bprotocol\"\x9c\x02\n" +
 	"\fHostReadings\x12!\n" +
 	"\fload_percent\x18\x01 \x01(\x01R\vloadPercent\x12%\n" +
-	"\x0ememory_percent\x18\x02 \x01(\x01R\rmemoryPercent\x12.\n" +
-	"\x13pressure_some_avg10\x18\x03 \x01(\x01R\x11pressureSomeAvg10\x12#\n" +
-	"\rpressure_read\x18\x04 \x01(\bR\fpressureRead\x12\x1b\n" +
-	"\tmem_total\x18\x05 \x01(\x04R\bmemTotal\x12#\n" +
-	"\rmem_available\x18\x06 \x01(\x04R\fmemAvailable\x12\x12\n" +
-	"\x04cpus\x18\a \x01(\x03R\x04cpus\x12-\n" +
-	"\x13gate_slice_cpu_usec\x18\b \x01(\x04R\x10gateSliceCpuUsec\x12*\n" +
-	"\x11gate_slice_memory\x18\t \x01(\x04R\x0fgateSliceMemory\x12A\n" +
-	"\x06scopes\x18\n" +
-	" \x03(\v2).orrery.fleet.v1.HostReadings.ScopesEntryR\x06scopes\x12*\n" +
-	"\x03cpu\x18\v \x01(\v2\x18.orrery.fleet.v1.HostCpuR\x03cpu\x12-\n" +
-	"\x04disk\x18\f \x01(\v2\x19.orrery.fleet.v1.HostDiskR\x04disk\x12*\n" +
-	"\x03net\x18\r \x01(\v2\x18.orrery.fleet.v1.HostNetR\x03net\x12\x1b\n" +
-	"\tbusy_cpus\x18\x0e \x01(\x01R\bbusyCpus\x12\x12\n" +
-	"\x04gpus\x18\x0f \x01(\x03R\x04gpus\x12\x19\n" +
-	"\bgpu_busy\x18\x10 \x01(\x01R\agpuBusy\x12\x1d\n" +
-	"\n" +
-	"vram_total\x18\x11 \x01(\x04R\tvramTotal\x12\x1b\n" +
-	"\tvram_used\x18\x12 \x01(\x04R\bvramUsed\x124\n" +
-	"\x06sample\x18\x13 \x01(\v2\x1c.orrery.fleet.v1.FleetSampleR\x06sample\x1a9\n" +
-	"\vScopesEntry\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\x04R\x05value:\x028\x01\",\n" +
-	"\aHostCpu\x12!\n" +
-	"\fbusy_percent\x18\x01 \x01(\x01R\vbusyPercent\"\x89\x01\n" +
-	"\bHostDisk\x12!\n" +
-	"\fused_percent\x18\x01 \x01(\x01R\vusedPercent\x12+\n" +
-	"\x12read_bytes_per_sec\x18\x02 \x01(\x04R\x0freadBytesPerSec\x12-\n" +
-	"\x13write_bytes_per_sec\x18\x03 \x01(\x04R\x10writeBytesPerSec\"[\n" +
-	"\aHostNet\x12'\n" +
-	"\x10rx_bytes_per_sec\x18\x01 \x01(\x04R\rrxBytesPerSec\x12'\n" +
-	"\x10tx_bytes_per_sec\x18\x02 \x01(\x04R\rtxBytesPerSec\"g\n" +
+	"\x0ememory_percent\x18\x02 \x01(\x01R\rmemoryPercentJ\x04\b\x03\x10\x14R\x13pressure_some_avg10R\rpressure_readR\tmem_totalR\rmem_availableR\x04cpusR\x13gate_slice_cpu_usecR\x11gate_slice_memoryR\x06scopesR\x03cpuR\x04diskR\x03netR\tbusy_cpusR\x04gpusR\bgpu_busyR\n" +
+	"vram_totalR\tvram_usedR\x06sample\"g\n" +
 	"\bHostPane\x12#\n" +
 	"\x04pane\x18\x01 \x01(\v2\x0f.orrery.v1.PaneR\x04pane\x12\x16\n" +
 	"\x06server\x18\x02 \x01(\tR\x06server\x12\x1e\n" +
@@ -11573,7 +5948,7 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\tPaneDelta\x12\x14\n" +
 	"\x05watch\x18\x01 \x01(\tR\x05watch\x12:\n" +
 	"\x05delta\x18\x02 \x01(\v2$.orrery.v1.WatchConversationResponseR\x05delta\x12\x10\n" +
-	"\x03seq\x18\x03 \x01(\x04R\x03seq\"\xa1\v\n" +
+	"\x03seq\x18\x03 \x01(\x04R\x03seq\"\xb3\t\n" +
 	"\x06Result\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x0e\n" +
 	"\x02ok\x18\x02 \x01(\bR\x02ok\x12\x16\n" +
@@ -11592,93 +5967,55 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\vpull_queued\x18\r \x01(\v2\x1d.orrery.v1.PullQueuedResponseH\x00R\n" +
 	"pullQueued\x120\n" +
 	"\x05older\x18\x0e \x01(\v2\x18.orrery.v1.OlderResponseH\x00R\x05older\x12=\n" +
-	"\bsessions\x18\x0f \x01(\v2\x1f.orrery.fleet.v1.SessionsAnswerH\x00R\bsessions\x12>\n" +
-	"\vexit_record\x18\x10 \x01(\v2\x1b.orrery.fleet.v1.ExitAnswerH\x00R\n" +
-	"exitRecord\x12.\n" +
-	"\x03git\x18\x13 \x01(\v2\x1a.orrery.fleet.v1.GitAnswerH\x00R\x03git\x12:\n" +
-	"\acommand\x18\x14 \x01(\v2\x1e.orrery.fleet.v1.CommandAnswerH\x00R\acommand\x121\n" +
-	"\x04file\x18\x15 \x01(\v2\x1b.orrery.fleet.v1.FileAnswerH\x00R\x04file\x12C\n" +
-	"\rprocess_alive\x18\x16 \x01(\v2\x1c.orrery.fleet.v1.AliveAnswerH\x00R\fprocessAlive\x12A\n" +
-	"\fholder_alive\x18\x17 \x01(\v2\x1c.orrery.fleet.v1.AliveAnswerH\x00R\vholderAlive\x12>\n" +
+	"\bsessions\x18\x0f \x01(\v2\x1f.orrery.fleet.v1.SessionsAnswerH\x00R\bsessions\x12.\n" +
+	"\x03git\x18\x13 \x01(\v2\x1a.orrery.fleet.v1.GitAnswerH\x00R\x03git\x121\n" +
+	"\x04file\x18\x15 \x01(\v2\x1b.orrery.fleet.v1.FileAnswerH\x00R\x04file\x12>\n" +
 	"\twake_pane\x18\x19 \x01(\v2\x1f.orrery.fleet.v1.WakePaneAnswerH\x00R\bwakePane\x125\n" +
 	"\x06follow\x18\x1b \x01(\v2\x1b.orrery.fleet.v1.ExitAnswerH\x00R\x06follow\x124\n" +
 	"\x05write\x18\x1c \x01(\v2\x1c.orrery.fleet.v1.WriteAnswerH\x00R\x05write\x12:\n" +
-	"\topen_pane\x18\x1d \x01(\v2\x1b.orrery.fleet.v1.OpenAnswerH\x00R\bopenPane\x12G\n" +
-	"\fagent_folder\x18\x1e \x01(\v2\".orrery.fleet.v1.AgentFolderAnswerH\x00R\vagentFolderB\b\n" +
-	"\x06answerJ\x04\b\x05\x10\x06J\x04\b\x18\x10\x19J\x04\b\x11\x10\x12J\x04\b\x12\x10\x13R\x04codeR\n" +
-	"host_stateR\x03endR\x04gone\",\n" +
+	"\topen_pane\x18\x1d \x01(\v2\x1b.orrery.fleet.v1.OpenAnswerH\x00R\bopenPaneB\b\n" +
+	"\x06answerJ\x04\b\x05\x10\x06J\x04\b\x18\x10\x19J\x04\b\x11\x10\x12J\x04\b\x12\x10\x13J\x04\b\x10\x10\x11J\x04\b\x14\x10\x15J\x04\b\x16\x10\x17J\x04\b\x17\x10\x18J\x04\b\x1e\x10\x1fR\x04codeR\n" +
+	"host_stateR\x03endR\x04goneR\vexit_recordR\acommandR\rprocess_aliveR\fholder_aliveR\fagent_folder\",\n" +
 	"\x0eSessionsAnswer\x12\x1a\n" +
 	"\bsessions\x18\x01 \x03(\tR\bsessions\"Q\n" +
 	"\n" +
 	"ExitAnswer\x12)\n" +
 	"\x04exit\x18\x01 \x01(\v2\x15.orrery.fleet.v1.ExitR\x04exit\x12\x18\n" +
-	"\awritten\x18\x02 \x01(\bR\awritten\"\xa3\x03\n" +
+	"\awritten\x18\x02 \x01(\bR\awritten\"\xcd\x02\n" +
 	"\x04Exit\x12\x12\n" +
 	"\x04code\x18\x02 \x01(\x03R\x04code\x12\x16\n" +
 	"\x06signal\x18\x03 \x01(\tR\x06signal\x12\x1d\n" +
 	"\n" +
 	"stdout_end\x18\x04 \x01(\x03R\tstdoutEnd\x12\x16\n" +
-	"\x06stdout\x18\x05 \x01(\tR\x06stdout\x12\x16\n" +
-	"\x06stderr\x18\x06 \x01(\tR\x06stderr\x12\x1b\n" +
-	"\tkey_lines\x18\a \x03(\tR\bkeyLines\x12!\n" +
-	"\fmemory_kills\x18\b \x01(\x03R\vmemoryKills\x12-\n" +
-	"\x04cost\x18\t \x01(\v2\x19.orrery.fleet.v1.GateCostR\x04cost\x12\x1f\n" +
-	"\vcost_unread\x18\n" +
-	" \x01(\tR\n" +
-	"costUnread\x12<\n" +
+	"\x06stderr\x18\x06 \x01(\tR\x06stderr\x12!\n" +
+	"\fmemory_kills\x18\b \x01(\x03R\vmemoryKills\x12<\n" +
 	"\vexit_reason\x18\v \x01(\x0e2\x1b.orrery.fleet.v1.ExitReasonR\n" +
 	"exitReason\x12!\n" +
-	"\fstdout_bytes\x18\f \x01(\x03R\vstdoutBytes\x12!\n" +
-	"\fstderr_bytes\x18\r \x01(\x03R\vstderrBytesJ\x04\b\x01\x10\x02R\x06reason\"\xa7\x02\n" +
-	"\bGateCost\x12\x19\n" +
-	"\bcpu_usec\x18\x01 \x01(\x03R\acpuUsec\x12\x1d\n" +
-	"\n" +
-	"peak_bytes\x18\x02 \x01(\x03R\tpeakBytes\x121\n" +
-	"\x12longest_stall_usec\x18\x03 \x01(\x03H\x00R\x10longestStallUsec\x88\x01\x01\x12 \n" +
-	"\theld_usec\x18\x04 \x01(\x03H\x01R\bheldUsec\x88\x01\x01\x12)\n" +
-	"\x03gpu\x18\x05 \x01(\v2\x17.orrery.fleet.v1.GPUUseR\x03gpu\x12<\n" +
-	"\texecution\x18\x06 \x01(\v2\x1e.orrery.fleet.v1.FleetReadingsR\texecutionB\x15\n" +
-	"\x13_longest_stall_usecB\f\n" +
-	"\n" +
-	"_held_usec\"K\n" +
-	"\x06GPUUse\x12\x19\n" +
-	"\bgpu_usec\x18\x01 \x01(\x03R\agpuUsec\x12&\n" +
-	"\x0fpeak_vram_bytes\x18\x02 \x01(\x03R\rpeakVramBytes\"r\n" +
+	"\fstderr_bytes\x18\r \x01(\x03R\vstderrBytesJ\x04\b\x01\x10\x02J\x04\b\x05\x10\x06J\x04\b\a\x10\bJ\x04\b\t\x10\n" +
+	"J\x04\b\n" +
+	"\x10\vJ\x04\b\f\x10\rR\x06reasonR\x06stdoutR\tkey_linesR\x04costR\vcost_unreadR\fstdout_bytes\"r\n" +
 	"\tGitAnswer\x12\x18\n" +
 	"\astarted\x18\x01 \x01(\bR\astarted\x12\x1b\n" +
 	"\texit_code\x18\x02 \x01(\x03R\bexitCode\x12\x16\n" +
 	"\x06stdout\x18\x03 \x01(\fR\x06stdout\x12\x16\n" +
-	"\x06stderr\x18\x04 \x01(\fR\x06stderr\"v\n" +
-	"\rCommandAnswer\x12\x18\n" +
-	"\astarted\x18\x01 \x01(\bR\astarted\x12\x1b\n" +
-	"\texit_code\x18\x02 \x01(\x03R\bexitCode\x12\x16\n" +
-	"\x06stdout\x18\x03 \x01(\fR\x06stdout\x12\x16\n" +
-	"\x06stderr\x18\x04 \x01(\fR\x06stderr\"\x80\x02\n" +
+	"\x06stderr\x18\x04 \x01(\fR\x06stderr\"\xee\x01\n" +
 	"\n" +
 	"FileAnswer\x12\x12\n" +
 	"\x04data\x18\x01 \x01(\fR\x04data\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12-\n" +
 	"\x04info\x18\x03 \x01(\v2\x19.orrery.fleet.v1.FileInfoR\x04info\x123\n" +
 	"\aentries\x18\x04 \x03(\v2\x19.orrery.fleet.v1.FileInfoR\aentries\x120\n" +
-	"\x05error\x18\x06 \x01(\x0e2\x1a.orrery.fleet.v1.FileErrnoR\x05error\x12'\n" +
-	"\x0fadditional_data\x18\a \x03(\fR\x0eadditionalDataJ\x04\b\x05\x10\x06R\x05errno\"\x94\x01\n" +
+	"\x05error\x18\x06 \x01(\x0e2\x1a.orrery.fleet.v1.FileErrnoR\x05errorJ\x04\b\x05\x10\x06J\x04\b\a\x10\bR\x05errnoR\x0fadditional_data\"\x94\x01\n" +
 	"\bFileInfo\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04size\x18\x02 \x01(\x03R\x04size\x12\x12\n" +
 	"\x04mode\x18\x03 \x01(\rR\x04mode\x125\n" +
 	"\bmod_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\amodTime\x12\x15\n" +
-	"\x06is_dir\x18\x05 \x01(\bR\x05isDir\"#\n" +
-	"\vAliveAnswer\x12\x14\n" +
-	"\x05alive\x18\x01 \x01(\bR\x05alive\"$\n" +
+	"\x06is_dir\x18\x05 \x01(\bR\x05isDir\"$\n" +
 	"\x0eWakePaneAnswer\x12\x12\n" +
 	"\x04woke\x18\x01 \x01(\bR\x04woke\"+\n" +
 	"\vWriteAnswer\x12\x1c\n" +
-	"\tduplicate\x18\x01 \x01(\bR\tduplicate\"h\n" +
-	"\x11AgentFolderAnswer\x12\x1a\n" +
-	"\bresolves\x18\x01 \x01(\bR\bresolves\x12\x18\n" +
-	"\achecked\x18\x02 \x03(\tR\achecked\x12\x1d\n" +
-	"\n" +
-	"read_error\x18\x03 \x01(\tR\treadError\";\n" +
+	"\tduplicate\x18\x01 \x01(\bR\tduplicate\";\n" +
 	"\x11ReportSeenRequest\x12\x12\n" +
 	"\x04pane\x18\x01 \x01(\tR\x04pane\x12\x12\n" +
 	"\x04seen\x18\x02 \x01(\x03R\x04seen\"\x14\n" +
@@ -11686,12 +6023,11 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x11ReportReadRequest\x12\x12\n" +
 	"\x04pane\x18\x01 \x01(\tR\x04pane\x12\x12\n" +
 	"\x04read\x18\x02 \x01(\x03R\x04read\"\x14\n" +
-	"\x12ReportReadResponse\"\x87\x01\n" +
+	"\x12ReportReadResponse\"{\n" +
 	"\x12ReportInputRequest\x12\x14\n" +
 	"\x05input\x18\x01 \x01(\x03R\x05input\x12\x1b\n" +
 	"\tview_pane\x18\x02 \x01(\tR\bviewPane\x12!\n" +
-	"\fview_session\x18\x03 \x01(\tR\vviewSession\x12\x1b\n" +
-	"\tview_epic\x18\x04 \x01(\tR\bviewEpic\"\x15\n" +
+	"\fview_session\x18\x03 \x01(\tR\vviewSessionJ\x04\b\x04\x10\x05R\tview_epic\"\x15\n" +
 	"\x13ReportInputResponse\"J\n" +
 	"\x10PaneSendsRequest\x12\x12\n" +
 	"\x04pane\x18\x01 \x01(\tR\x04pane\x12\x12\n" +
@@ -11714,27 +6050,13 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\fnotice_state\x18\b \x01(\x0e2\x1c.orrery.fleet.v1.NoticeStateR\vnoticeStateJ\x04\b\x01\x10\x02J\x04\b\x03\x10\x04R\x04kindR\x05state\"\x12\n" +
 	"\x10HostsListRequest\"F\n" +
 	"\x11HostsListResponse\x121\n" +
-	"\x05hosts\x18\x01 \x03(\v2\x1b.orrery.fleet.v1.HostRecordR\x05hosts\"\xa1\x01\n" +
+	"\x05hosts\x18\x01 \x03(\v2\x1b.orrery.fleet.v1.HostRecordR\x05hosts\"w\n" +
 	"\n" +
 	"HostRecord\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05heard\x18\x02 \x01(\x03R\x05heard\x12\x14\n" +
 	"\x05build\x18\x03 \x01(\tR\x05build\x12\x1a\n" +
-	"\bprotocol\x18\x04 \x01(\rR\bprotocol\x127\n" +
-	"\aupdates\x18\x05 \x03(\v2\x1d.orrery.fleet.v1.QueuedUpdateR\aupdates\"A\n" +
-	"\fQueuedUpdate\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
-	"\ftarget_build\x18\x02 \x01(\tR\vtargetBuild\"\x84\x01\n" +
-	"\x17HostsQueueUpdateRequest\x12\x12\n" +
-	"\x04host\x18\x01 \x01(\tR\x04host\x12!\n" +
-	"\ftarget_build\x18\x02 \x01(\tR\vtargetBuild\x12\x12\n" +
-	"\x04argv\x18\x03 \x03(\tR\x04argv\x12\x1e\n" +
-	"\n" +
-	"supersedes\x18\x04 \x03(\tR\n" +
-	"supersedes\"B\n" +
-	"\x18HostsQueueUpdateResponse\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
-	"\x06queued\x18\x02 \x01(\bR\x06queued\"Q\n" +
+	"\bprotocol\x18\x04 \x01(\rR\bprotocolJ\x04\b\x05\x10\x06R\aupdates\"Q\n" +
 	"\x10HostsCallRequest\x12\x12\n" +
 	"\x04host\x18\x01 \x01(\tR\x04host\x12)\n" +
 	"\x04work\x18\x02 \x01(\v2\x15.orrery.fleet.v1.WorkR\x04work\"D\n" +
@@ -11751,13 +6073,7 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x04host\x18\x01 \x01(\tR\x04host\x12=\n" +
 	"\arequest\x18\x02 \x01(\v2#.orrery.v1.WatchConversationRequestR\arequest\"P\n" +
 	"\x12HostsWatchResponse\x12:\n" +
-	"\x05delta\x18\x01 \x01(\v2$.orrery.v1.WatchConversationResponseR\x05delta\"f\n" +
-	"\fScopeBlockIO\x12\x16\n" +
-	"\x06device\x18\x01 \x01(\tR\x06device\x12\x1d\n" +
-	"\n" +
-	"read_bytes\x18\x02 \x01(\x04R\treadBytes\x12\x1f\n" +
-	"\vwrite_bytes\x18\x03 \x01(\x04R\n" +
-	"writeBytes\"\xb3\x02\n" +
+	"\x05delta\x18\x01 \x01(\v2$.orrery.v1.WatchConversationResponseR\x05delta\"\xb3\x02\n" +
 	"\rProviderQuota\x12\x1a\n" +
 	"\bprovider\x18\x01 \x01(\tR\bprovider\x12\x1d\n" +
 	"\n" +
@@ -11770,10 +6086,9 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x04used\x18\x03 \x01(\x01H\x00R\x04used\x88\x01\x01\x12\x1e\n" +
 	"\breset_at\x18\x04 \x01(\x03H\x01R\aresetAt\x88\x01\x01B\a\n" +
 	"\x05_usedB\v\n" +
-	"\t_reset_at*\x9e\b\n" +
+	"\t_reset_at*\xb2\b\n" +
 	"\bWorkKind\x12\x19\n" +
-	"\x15WORK_KIND_UNSPECIFIED\x10\x00\x12\x1b\n" +
-	"\x17WORK_KIND_UPDATE_ORRERY\x10\x02\x12\x14\n" +
+	"\x15WORK_KIND_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10WORK_KIND_SCREEN\x10\x03\x12\x1a\n" +
 	"\x16WORK_KIND_CONVERSATION\x10\x04\x12\x17\n" +
 	"\x13WORK_KIND_SEND_TEXT\x10\x05\x12\x17\n" +
@@ -11791,24 +6106,15 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x0fWORK_KIND_CLEAR\x10\x11\x12\x19\n" +
 	"\x15WORK_KIND_STOP_ORPHAN\x10\x12\x12\x16\n" +
 	"\x12WORK_KIND_SESSIONS\x10\x14\x12\x11\n" +
-	"\rWORK_KIND_GIT\x10\x16\x12\x15\n" +
-	"\x11WORK_KIND_COMMAND\x10\x17\x12\x12\n" +
-	"\x0eWORK_KIND_FILE\x10\x18\x12\x19\n" +
-	"\x15WORK_KIND_GATE_LAUNCH\x10\x19\x12\x17\n" +
-	"\x13WORK_KIND_GATE_STOP\x10\x1b\x12\x18\n" +
-	"\x14WORK_KIND_GATE_CLEAR\x10\x1c\x12\x19\n" +
-	"\x15WORK_KIND_EXIT_RECORD\x10\x1d\x12\x1c\n" +
-	"\x18WORK_KIND_KILL_LEFTOVERS\x10\x1e\x12\x1b\n" +
-	"\x17WORK_KIND_PROCESS_ALIVE\x10\x1f\x12\x1a\n" +
-	"\x16WORK_KIND_HOLDER_ALIVE\x10 \x12\x17\n" +
+	"\rWORK_KIND_GIT\x10\x16\x12\x12\n" +
+	"\x0eWORK_KIND_FILE\x10\x18\x12\x17\n" +
 	"\x13WORK_KIND_WAKE_PANE\x10\"\x12\x1a\n" +
 	"\x16WORK_KIND_DECLINE_PANE\x10#\x12\x14\n" +
 	"\x10WORK_KIND_CANCEL\x10%\x12\x14\n" +
 	"\x10WORK_KIND_FOLLOW\x10&\x12\x13\n" +
 	"\x0fWORK_KIND_WRITE\x10'\x12\x14\n" +
 	"\x10WORK_KIND_CURSOR\x10(\x12\x17\n" +
-	"\x13WORK_KIND_OPEN_PANE\x10)\x12\x1a\n" +
-	"\x16WORK_KIND_AGENT_FOLDER\x10*\"\x04\b\x0e\x10\x0e\"\x04\b\x13\x10\x13\"\x04\b\x15\x10\x15\"\x04\b\x1a\x10\x1a\"\x04\b$\x10$\"\x04\b!\x10!*\x10WORK_KIND_ATTACH*\x0eWORK_KIND_GONE*\rWORK_KIND_END*\x15WORK_KIND_GATE_ATTACH*\x12WORK_KIND_WITHDRAW*\x14WORK_KIND_HOST_STATE*\xad\x03\n" +
+	"\x13WORK_KIND_OPEN_PANE\x10)\"\x04\b\x0e\x10\x0e\"\x04\b\x13\x10\x13\"\x04\b\x15\x10\x15\"\x04\b\x1a\x10\x1a\"\x04\b$\x10$\"\x04\b!\x10!\"\x04\b\x02\x10\x02\"\x04\b\x17\x10\x17\"\x04\b\x19\x10\x19\"\x04\b\x1b\x10\x1b\"\x04\b\x1c\x10\x1c\"\x04\b\x1d\x10\x1d\"\x04\b\x1e\x10\x1e\"\x04\b\x1f\x10\x1f\"\x04\b \x10 \"\x04\b*\x10**\x10WORK_KIND_ATTACH*\x0eWORK_KIND_GONE*\rWORK_KIND_END*\x15WORK_KIND_GATE_ATTACH*\x12WORK_KIND_WITHDRAW*\x14WORK_KIND_HOST_STATE*\x17WORK_KIND_UPDATE_ORRERY*\x11WORK_KIND_COMMAND*\x15WORK_KIND_GATE_LAUNCH*\x13WORK_KIND_GATE_STOP*\x14WORK_KIND_GATE_CLEAR*\x15WORK_KIND_EXIT_RECORD*\x18WORK_KIND_KILL_LEFTOVERS*\x17WORK_KIND_PROCESS_ALIVE*\x16WORK_KIND_HOLDER_ALIVE*\x16WORK_KIND_AGENT_FOLDER*\xb5\x03\n" +
 	"\rFileOperation\x12\x1e\n" +
 	"\x1aFILE_OPERATION_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13FILE_OPERATION_READ\x10\x01\x12\x1e\n" +
@@ -11816,49 +6122,19 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x13FILE_OPERATION_STAT\x10\x03\x12\x18\n" +
 	"\x14FILE_OPERATION_LSTAT\x10\x04\x12\x1b\n" +
 	"\x17FILE_OPERATION_READ_DIR\x10\x05\x12\x18\n" +
-	"\x14FILE_OPERATION_WRITE\x10\x06\x12\x1a\n" +
-	"\x16FILE_OPERATION_SYMLINK\x10\a\x12\x1d\n" +
-	"\x19FILE_OPERATION_MKDIR_TEMP\x10\b\x12\x1c\n" +
-	"\x18FILE_OPERATION_MKDIR_ALL\x10\t\x12\x19\n" +
-	"\x15FILE_OPERATION_REMOVE\x10\n" +
-	"\x12\x1d\n" +
+	"\x14FILE_OPERATION_WRITE\x10\x06\x12\x1c\n" +
+	"\x18FILE_OPERATION_MKDIR_ALL\x10\t\x12\x1d\n" +
 	"\x19FILE_OPERATION_REMOVE_ALL\x10\v\x12 \n" +
-	"\x1cFILE_OPERATION_EVAL_SYMLINKS\x10\f\x12$\n" +
-	" FILE_OPERATION_READ_ROOTED_CHUNK\x10\r*\x90\x01\n" +
+	"\x1cFILE_OPERATION_EVAL_SYMLINKS\x10\f\"\x04\b\a\x10\a\"\x04\b\b\x10\b\"\x04\b\n" +
+	"\x10\n" +
+	"\"\x04\b\r\x10\r*\x16FILE_OPERATION_SYMLINK*\x19FILE_OPERATION_MKDIR_TEMP*\x15FILE_OPERATION_REMOVE* FILE_OPERATION_READ_ROOTED_CHUNK*\x90\x01\n" +
 	"\bOpenKind\x12\x19\n" +
 	"\x15OPEN_KIND_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eOPEN_KIND_JUMP\x10\x01\x12\x12\n" +
 	"\x0eOPEN_KIND_PANE\x10\x02\x12\x14\n" +
 	"\x10OPEN_KIND_RESUME\x10\x03\x12\x16\n" +
 	"\x12OPEN_KIND_CONTINUE\x10\x04\x12\x13\n" +
-	"\x0fOPEN_KIND_FRESH\x10\x05*\xc8\x01\n" +
-	"\rFleetWorkKind\x12\x1f\n" +
-	"\x1bFLEET_WORK_KIND_UNSPECIFIED\x10\x00\x12\x18\n" +
-	"\x14FLEET_WORK_KIND_GATE\x10\x01\x12\x1b\n" +
-	"\x17FLEET_WORK_KIND_CAPTURE\x10\x02\x12 \n" +
-	"\x1cFLEET_WORK_KIND_EVIDENCE_RUN\x10\x03\x12 \n" +
-	"\x1cFLEET_WORK_KIND_REPRODUCTION\x10\x04\x12\x1b\n" +
-	"\x17FLEET_WORK_KIND_COMMAND\x10\x05*\x86\x01\n" +
-	"\vFleetSource\x12\x1c\n" +
-	"\x18FLEET_SOURCE_UNSPECIFIED\x10\x00\x12\x18\n" +
-	"\x14FLEET_SOURCE_PROJECT\x10\x01\x12\x1a\n" +
-	"\x16FLEET_SOURCE_INSTALLED\x10\x02\x12#\n" +
-	"\x1fFLEET_SOURCE_LEGACY_ORIGIN_ONLY\x10\x03*\xb8\x01\n" +
-	"\rFleetDecision\x12\x1e\n" +
-	"\x1aFLEET_DECISION_UNSPECIFIED\x10\x00\x12\x17\n" +
-	"\x13FLEET_DECISION_HOLD\x10\x01\x12\x18\n" +
-	"\x14FLEET_DECISION_GRANT\x10\x02\x12\x1a\n" +
-	"\x16FLEET_DECISION_RELEASE\x10\x03\x12\x1c\n" +
-	"\x18FLEET_DECISION_RECONCILE\x10\x04\x12\x1a\n" +
-	"\x16FLEET_DECISION_DECLINE\x10\x05*\xd5\x01\n" +
-	"\fFleetOutcome\x12\x1d\n" +
-	"\x19FLEET_OUTCOME_UNSPECIFIED\x10\x00\x12\x1b\n" +
-	"\x17FLEET_OUTCOME_SUCCEEDED\x10\x01\x12\x18\n" +
-	"\x14FLEET_OUTCOME_FAILED\x10\x02\x12\x1d\n" +
-	"\x19FLEET_OUTCOME_INTERRUPTED\x10\x03\x12\x1b\n" +
-	"\x17FLEET_OUTCOME_UNCERTAIN\x10\x04\x12\x1b\n" +
-	"\x17FLEET_OUTCOME_CANCELLED\x10\x05\x12\x16\n" +
-	"\x12FLEET_OUTCOME_LOST\x10\x06*l\n" +
+	"\x0fOPEN_KIND_FRESH\x10\x05*l\n" +
 	"\tPaneState\x12\x1a\n" +
 	"\x16PANE_STATE_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12PANE_STATE_WORKING\x10\x01\x12\x16\n" +
@@ -11892,13 +6168,12 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x18RESULT_CODE_OUT_OF_RANGE\x10\x16\x12\x18\n" +
 	"\x14RESULT_CODE_INTERNAL\x10\x17\x12\x19\n" +
 	"\x15RESULT_CODE_DATA_LOSS\x10\x18\x12\x1f\n" +
-	"\x1bRESULT_CODE_UNAUTHENTICATED\x10\x19*q\n" +
+	"\x1bRESULT_CODE_UNAUTHENTICATED\x10\x19*s\n" +
 	"\n" +
 	"ExitReason\x12\x1b\n" +
 	"\x17EXIT_REASON_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12EXIT_REASON_EXITED\x10\x01\x12\x17\n" +
-	"\x13EXIT_REASON_STOPPED\x10\x02\x12\x15\n" +
-	"\x11EXIT_REASON_LIMIT\x10\x03*\x8e\x01\n" +
+	"\x13EXIT_REASON_STOPPED\x10\x02\"\x04\b\x03\x10\x03*\x11EXIT_REASON_LIMIT*\x8e\x01\n" +
 	"\tFileErrno\x12\x1a\n" +
 	"\x16FILE_ERRNO_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14FILE_ERRNO_NOT_EXIST\x10\x01\x12\x14\n" +
@@ -11927,10 +6202,9 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"ReportRead\x12\".orrery.fleet.v1.ReportReadRequest\x1a#.orrery.fleet.v1.ReportReadResponse\x12X\n" +
 	"\vReportInput\x12#.orrery.fleet.v1.ReportInputRequest\x1a$.orrery.fleet.v1.ReportInputResponse\x12R\n" +
 	"\tPaneSends\x12!.orrery.fleet.v1.PaneSendsRequest\x1a\".orrery.fleet.v1.PaneSendsResponse\x12T\n" +
-	"\tWatchDesk\x12!.orrery.fleet.v1.WatchDeskRequest\x1a\".orrery.fleet.v1.WatchDeskResponse0\x012\xac\x03\n" +
+	"\tWatchDesk\x12!.orrery.fleet.v1.WatchDeskRequest\x1a\".orrery.fleet.v1.WatchDeskResponse0\x012\xc8\x02\n" +
 	"\x05Hosts\x12M\n" +
-	"\x04List\x12!.orrery.fleet.v1.HostsListRequest\x1a\".orrery.fleet.v1.HostsListResponse\x12b\n" +
-	"\vQueueUpdate\x12(.orrery.fleet.v1.HostsQueueUpdateRequest\x1a).orrery.fleet.v1.HostsQueueUpdateResponse\x12M\n" +
+	"\x04List\x12!.orrery.fleet.v1.HostsListRequest\x1a\".orrery.fleet.v1.HostsListResponse\x12M\n" +
 	"\x04Call\x12!.orrery.fleet.v1.HostsCallRequest\x1a\".orrery.fleet.v1.HostsCallResponse\x12M\n" +
 	"\x04Send\x12!.orrery.fleet.v1.HostsSendRequest\x1a\".orrery.fleet.v1.HostsSendResponse\x12R\n" +
 	"\x05Watch\x12\".orrery.fleet.v1.HostsWatchRequest\x1a#.orrery.fleet.v1.HostsWatchResponse0\x01B\xc3\x01\n" +
@@ -11949,386 +6223,221 @@ func file_orrery_fleet_v1_fleet_proto_rawDescGZIP() []byte {
 	return file_orrery_fleet_v1_fleet_proto_rawDescData
 }
 
-var file_orrery_fleet_v1_fleet_proto_enumTypes = make([]protoimpl.EnumInfo, 13)
-var file_orrery_fleet_v1_fleet_proto_msgTypes = make([]protoimpl.MessageInfo, 124)
+var file_orrery_fleet_v1_fleet_proto_enumTypes = make([]protoimpl.EnumInfo, 9)
+var file_orrery_fleet_v1_fleet_proto_msgTypes = make([]protoimpl.MessageInfo, 67)
 var file_orrery_fleet_v1_fleet_proto_goTypes = []any{
 	(WorkKind)(0),                        // 0: orrery.fleet.v1.WorkKind
 	(FileOperation)(0),                   // 1: orrery.fleet.v1.FileOperation
 	(OpenKind)(0),                        // 2: orrery.fleet.v1.OpenKind
-	(FleetWorkKind)(0),                   // 3: orrery.fleet.v1.FleetWorkKind
-	(FleetSource)(0),                     // 4: orrery.fleet.v1.FleetSource
-	(FleetDecision)(0),                   // 5: orrery.fleet.v1.FleetDecision
-	(FleetOutcome)(0),                    // 6: orrery.fleet.v1.FleetOutcome
-	(PaneState)(0),                       // 7: orrery.fleet.v1.PaneState
-	(ResultCode)(0),                      // 8: orrery.fleet.v1.ResultCode
-	(ExitReason)(0),                      // 9: orrery.fleet.v1.ExitReason
-	(FileErrno)(0),                       // 10: orrery.fleet.v1.FileErrno
-	(DeskLineKind)(0),                    // 11: orrery.fleet.v1.DeskLineKind
-	(NoticeState)(0),                     // 12: orrery.fleet.v1.NoticeState
-	(*TakeRequest)(nil),                  // 13: orrery.fleet.v1.TakeRequest
-	(*TakeResponse)(nil),                 // 14: orrery.fleet.v1.TakeResponse
-	(*Work)(nil),                         // 15: orrery.fleet.v1.Work
-	(*UpdateOrrery)(nil),                 // 16: orrery.fleet.v1.UpdateOrrery
-	(*CheckFolder)(nil),                  // 17: orrery.fleet.v1.CheckFolder
-	(*AgentFolder)(nil),                  // 18: orrery.fleet.v1.AgentFolder
-	(*Launch)(nil),                       // 19: orrery.fleet.v1.Launch
-	(*LaunchSpec)(nil),                   // 20: orrery.fleet.v1.LaunchSpec
-	(*ToolList)(nil),                     // 21: orrery.fleet.v1.ToolList
-	(*Stop)(nil),                         // 22: orrery.fleet.v1.Stop
-	(*Kill)(nil),                         // 23: orrery.fleet.v1.Kill
-	(*Clear)(nil),                        // 24: orrery.fleet.v1.Clear
-	(*StopOrphan)(nil),                   // 25: orrery.fleet.v1.StopOrphan
-	(*Sessions)(nil),                     // 26: orrery.fleet.v1.Sessions
-	(*Git)(nil),                          // 27: orrery.fleet.v1.Git
-	(*GitSpec)(nil),                      // 28: orrery.fleet.v1.GitSpec
-	(*Command)(nil),                      // 29: orrery.fleet.v1.Command
-	(*CommandSpec)(nil),                  // 30: orrery.fleet.v1.CommandSpec
-	(*File)(nil),                         // 31: orrery.fleet.v1.File
-	(*FileSpec)(nil),                     // 32: orrery.fleet.v1.FileSpec
-	(*RootedFile)(nil),                   // 33: orrery.fleet.v1.RootedFile
-	(*GateLaunch)(nil),                   // 34: orrery.fleet.v1.GateLaunch
-	(*GateSpec)(nil),                     // 35: orrery.fleet.v1.GateSpec
-	(*GateStop)(nil),                     // 36: orrery.fleet.v1.GateStop
-	(*GateClear)(nil),                    // 37: orrery.fleet.v1.GateClear
-	(*ExitRecord)(nil),                   // 38: orrery.fleet.v1.ExitRecord
-	(*KillLeftovers)(nil),                // 39: orrery.fleet.v1.KillLeftovers
-	(*ProcessAlive)(nil),                 // 40: orrery.fleet.v1.ProcessAlive
-	(*HolderAlive)(nil),                  // 41: orrery.fleet.v1.HolderAlive
-	(*WakePane)(nil),                     // 42: orrery.fleet.v1.WakePane
-	(*DeclinePane)(nil),                  // 43: orrery.fleet.v1.DeclinePane
-	(*Cancel)(nil),                       // 44: orrery.fleet.v1.Cancel
-	(*Follow)(nil),                       // 45: orrery.fleet.v1.Follow
-	(*Write)(nil),                        // 46: orrery.fleet.v1.Write
-	(*Cursor)(nil),                       // 47: orrery.fleet.v1.Cursor
-	(*OpenPane)(nil),                     // 48: orrery.fleet.v1.OpenPane
-	(*OpenAction)(nil),                   // 49: orrery.fleet.v1.OpenAction
-	(*OpenAnswer)(nil),                   // 50: orrery.fleet.v1.OpenAnswer
-	(*ReportRequest)(nil),                // 51: orrery.fleet.v1.ReportRequest
-	(*Output)(nil),                       // 52: orrery.fleet.v1.Output
-	(*AttachWait)(nil),                   // 53: orrery.fleet.v1.AttachWait
-	(*StallReport)(nil),                  // 54: orrery.fleet.v1.StallReport
-	(*ReportResponse)(nil),               // 55: orrery.fleet.v1.ReportResponse
-	(*Heartbeat)(nil),                    // 56: orrery.fleet.v1.Heartbeat
-	(*FleetFeatures)(nil),                // 57: orrery.fleet.v1.FleetFeatures
-	(*FleetDimensions)(nil),              // 58: orrery.fleet.v1.FleetDimensions
-	(*FleetMachine)(nil),                 // 59: orrery.fleet.v1.FleetMachine
-	(*FleetWorkKey)(nil),                 // 60: orrery.fleet.v1.FleetWorkKey
-	(*FleetRevision)(nil),                // 61: orrery.fleet.v1.FleetRevision
-	(*FleetComponent)(nil),               // 62: orrery.fleet.v1.FleetComponent
-	(*FleetPins)(nil),                    // 63: orrery.fleet.v1.FleetPins
-	(*FleetRequest)(nil),                 // 64: orrery.fleet.v1.FleetRequest
-	(*FleetEvidence)(nil),                // 65: orrery.fleet.v1.FleetEvidence
-	(*FleetRecord)(nil),                  // 66: orrery.fleet.v1.FleetRecord
-	(*FleetBoard)(nil),                   // 67: orrery.fleet.v1.FleetBoard
-	(*FleetRuling)(nil),                  // 68: orrery.fleet.v1.FleetRuling
-	(*FleetHold)(nil),                    // 69: orrery.fleet.v1.FleetHold
-	(*FleetLease)(nil),                   // 70: orrery.fleet.v1.FleetLease
-	(*FleetAttempt)(nil),                 // 71: orrery.fleet.v1.FleetAttempt
-	(*FleetWake)(nil),                    // 72: orrery.fleet.v1.FleetWake
-	(*FleetNextLook)(nil),                // 73: orrery.fleet.v1.FleetNextLook
-	(*FleetPulse)(nil),                   // 74: orrery.fleet.v1.FleetPulse
-	(*FleetReadings)(nil),                // 75: orrery.fleet.v1.FleetReadings
-	(*FleetFeedback)(nil),                // 76: orrery.fleet.v1.FleetFeedback
-	(*FleetResult)(nil),                  // 77: orrery.fleet.v1.FleetResult
-	(*FleetProvenance)(nil),              // 78: orrery.fleet.v1.FleetProvenance
-	(*FleetPressure)(nil),                // 79: orrery.fleet.v1.FleetPressure
-	(*FleetDeviceUsage)(nil),             // 80: orrery.fleet.v1.FleetDeviceUsage
-	(*FleetNetwork)(nil),                 // 81: orrery.fleet.v1.FleetNetwork
-	(*FleetSample)(nil),                  // 82: orrery.fleet.v1.FleetSample
-	(*FleetDisk)(nil),                    // 83: orrery.fleet.v1.FleetDisk
-	(*FleetProgress)(nil),                // 84: orrery.fleet.v1.FleetProgress
-	(*Health)(nil),                       // 85: orrery.fleet.v1.Health
-	(*HostReadings)(nil),                 // 86: orrery.fleet.v1.HostReadings
-	(*HostCpu)(nil),                      // 87: orrery.fleet.v1.HostCpu
-	(*HostDisk)(nil),                     // 88: orrery.fleet.v1.HostDisk
-	(*HostNet)(nil),                      // 89: orrery.fleet.v1.HostNet
-	(*HostPane)(nil),                     // 90: orrery.fleet.v1.HostPane
-	(*PaneReport)(nil),                   // 91: orrery.fleet.v1.PaneReport
-	(*PaneTransition)(nil),               // 92: orrery.fleet.v1.PaneTransition
-	(*PaneDelta)(nil),                    // 93: orrery.fleet.v1.PaneDelta
-	(*Result)(nil),                       // 94: orrery.fleet.v1.Result
-	(*SessionsAnswer)(nil),               // 95: orrery.fleet.v1.SessionsAnswer
-	(*ExitAnswer)(nil),                   // 96: orrery.fleet.v1.ExitAnswer
-	(*Exit)(nil),                         // 97: orrery.fleet.v1.Exit
-	(*GateCost)(nil),                     // 98: orrery.fleet.v1.GateCost
-	(*GPUUse)(nil),                       // 99: orrery.fleet.v1.GPUUse
-	(*GitAnswer)(nil),                    // 100: orrery.fleet.v1.GitAnswer
-	(*CommandAnswer)(nil),                // 101: orrery.fleet.v1.CommandAnswer
-	(*FileAnswer)(nil),                   // 102: orrery.fleet.v1.FileAnswer
-	(*FileInfo)(nil),                     // 103: orrery.fleet.v1.FileInfo
-	(*AliveAnswer)(nil),                  // 104: orrery.fleet.v1.AliveAnswer
-	(*WakePaneAnswer)(nil),               // 105: orrery.fleet.v1.WakePaneAnswer
-	(*WriteAnswer)(nil),                  // 106: orrery.fleet.v1.WriteAnswer
-	(*AgentFolderAnswer)(nil),            // 107: orrery.fleet.v1.AgentFolderAnswer
-	(*ReportSeenRequest)(nil),            // 108: orrery.fleet.v1.ReportSeenRequest
-	(*ReportSeenResponse)(nil),           // 109: orrery.fleet.v1.ReportSeenResponse
-	(*ReportReadRequest)(nil),            // 110: orrery.fleet.v1.ReportReadRequest
-	(*ReportReadResponse)(nil),           // 111: orrery.fleet.v1.ReportReadResponse
-	(*ReportInputRequest)(nil),           // 112: orrery.fleet.v1.ReportInputRequest
-	(*ReportInputResponse)(nil),          // 113: orrery.fleet.v1.ReportInputResponse
-	(*PaneSendsRequest)(nil),             // 114: orrery.fleet.v1.PaneSendsRequest
-	(*PaneSendsResponse)(nil),            // 115: orrery.fleet.v1.PaneSendsResponse
-	(*PaneSend)(nil),                     // 116: orrery.fleet.v1.PaneSend
-	(*WatchDeskRequest)(nil),             // 117: orrery.fleet.v1.WatchDeskRequest
-	(*WatchDeskResponse)(nil),            // 118: orrery.fleet.v1.WatchDeskResponse
-	(*HostsListRequest)(nil),             // 119: orrery.fleet.v1.HostsListRequest
-	(*HostsListResponse)(nil),            // 120: orrery.fleet.v1.HostsListResponse
-	(*HostRecord)(nil),                   // 121: orrery.fleet.v1.HostRecord
-	(*QueuedUpdate)(nil),                 // 122: orrery.fleet.v1.QueuedUpdate
-	(*HostsQueueUpdateRequest)(nil),      // 123: orrery.fleet.v1.HostsQueueUpdateRequest
-	(*HostsQueueUpdateResponse)(nil),     // 124: orrery.fleet.v1.HostsQueueUpdateResponse
-	(*HostsCallRequest)(nil),             // 125: orrery.fleet.v1.HostsCallRequest
-	(*HostsCallResponse)(nil),            // 126: orrery.fleet.v1.HostsCallResponse
-	(*HostsSendRequest)(nil),             // 127: orrery.fleet.v1.HostsSendRequest
-	(*HostsSendResponse)(nil),            // 128: orrery.fleet.v1.HostsSendResponse
-	(*HostsWatchRequest)(nil),            // 129: orrery.fleet.v1.HostsWatchRequest
-	(*HostsWatchResponse)(nil),           // 130: orrery.fleet.v1.HostsWatchResponse
-	(*ScopeBlockIO)(nil),                 // 131: orrery.fleet.v1.ScopeBlockIO
-	(*ProviderQuota)(nil),                // 132: orrery.fleet.v1.ProviderQuota
-	nil,                                  // 133: orrery.fleet.v1.FleetProvenance.SizingSourcesEntry
-	nil,                                  // 134: orrery.fleet.v1.FleetSample.MissingEntry
-	nil,                                  // 135: orrery.fleet.v1.HostReadings.ScopesEntry
-	(*ProviderQuota_Window)(nil),         // 136: orrery.fleet.v1.ProviderQuota.Window
-	(*v1.ScreenRequest)(nil),             // 137: orrery.v1.ScreenRequest
-	(*v1.ConversationRequest)(nil),       // 138: orrery.v1.ConversationRequest
-	(*v1.SendTextRequest)(nil),           // 139: orrery.v1.SendTextRequest
-	(*v1.SendKeysRequest)(nil),           // 140: orrery.v1.SendKeysRequest
-	(*v1.MarkSeenRequest)(nil),           // 141: orrery.v1.MarkSeenRequest
-	(*v1.PanesRenameRequest)(nil),        // 142: orrery.v1.PanesRenameRequest
-	(*v1.PullQueuedRequest)(nil),         // 143: orrery.v1.PullQueuedRequest
-	(*v1.OlderRequest)(nil),              // 144: orrery.v1.OlderRequest
-	(*v1.WatchConversationRequest)(nil),  // 145: orrery.v1.WatchConversationRequest
-	(*timestamppb.Timestamp)(nil),        // 146: google.protobuf.Timestamp
-	(*v1.HostStat)(nil),                  // 147: orrery.v1.HostStat
-	(*v1.Pane)(nil),                      // 148: orrery.v1.Pane
-	(*v1.WatchConversationResponse)(nil), // 149: orrery.v1.WatchConversationResponse
-	(*v1.ScreenResponse)(nil),            // 150: orrery.v1.ScreenResponse
-	(*v1.ConversationResponse)(nil),      // 151: orrery.v1.ConversationResponse
-	(*v1.SendTextResponse)(nil),          // 152: orrery.v1.SendTextResponse
-	(*v1.SendKeysResponse)(nil),          // 153: orrery.v1.SendKeysResponse
-	(*v1.MarkSeenResponse)(nil),          // 154: orrery.v1.MarkSeenResponse
-	(*v1.PanesRenameResponse)(nil),       // 155: orrery.v1.PanesRenameResponse
-	(*v1.PullQueuedResponse)(nil),        // 156: orrery.v1.PullQueuedResponse
-	(*v1.OlderResponse)(nil),             // 157: orrery.v1.OlderResponse
+	(PaneState)(0),                       // 3: orrery.fleet.v1.PaneState
+	(ResultCode)(0),                      // 4: orrery.fleet.v1.ResultCode
+	(ExitReason)(0),                      // 5: orrery.fleet.v1.ExitReason
+	(FileErrno)(0),                       // 6: orrery.fleet.v1.FileErrno
+	(DeskLineKind)(0),                    // 7: orrery.fleet.v1.DeskLineKind
+	(NoticeState)(0),                     // 8: orrery.fleet.v1.NoticeState
+	(*TakeRequest)(nil),                  // 9: orrery.fleet.v1.TakeRequest
+	(*TakeResponse)(nil),                 // 10: orrery.fleet.v1.TakeResponse
+	(*Work)(nil),                         // 11: orrery.fleet.v1.Work
+	(*CheckFolder)(nil),                  // 12: orrery.fleet.v1.CheckFolder
+	(*Launch)(nil),                       // 13: orrery.fleet.v1.Launch
+	(*LaunchSpec)(nil),                   // 14: orrery.fleet.v1.LaunchSpec
+	(*ToolList)(nil),                     // 15: orrery.fleet.v1.ToolList
+	(*Stop)(nil),                         // 16: orrery.fleet.v1.Stop
+	(*Kill)(nil),                         // 17: orrery.fleet.v1.Kill
+	(*Clear)(nil),                        // 18: orrery.fleet.v1.Clear
+	(*StopOrphan)(nil),                   // 19: orrery.fleet.v1.StopOrphan
+	(*Sessions)(nil),                     // 20: orrery.fleet.v1.Sessions
+	(*Git)(nil),                          // 21: orrery.fleet.v1.Git
+	(*GitSpec)(nil),                      // 22: orrery.fleet.v1.GitSpec
+	(*File)(nil),                         // 23: orrery.fleet.v1.File
+	(*FileSpec)(nil),                     // 24: orrery.fleet.v1.FileSpec
+	(*WakePane)(nil),                     // 25: orrery.fleet.v1.WakePane
+	(*DeclinePane)(nil),                  // 26: orrery.fleet.v1.DeclinePane
+	(*Cancel)(nil),                       // 27: orrery.fleet.v1.Cancel
+	(*Follow)(nil),                       // 28: orrery.fleet.v1.Follow
+	(*Write)(nil),                        // 29: orrery.fleet.v1.Write
+	(*Cursor)(nil),                       // 30: orrery.fleet.v1.Cursor
+	(*OpenPane)(nil),                     // 31: orrery.fleet.v1.OpenPane
+	(*OpenAction)(nil),                   // 32: orrery.fleet.v1.OpenAction
+	(*OpenAnswer)(nil),                   // 33: orrery.fleet.v1.OpenAnswer
+	(*ReportRequest)(nil),                // 34: orrery.fleet.v1.ReportRequest
+	(*Output)(nil),                       // 35: orrery.fleet.v1.Output
+	(*AttachWait)(nil),                   // 36: orrery.fleet.v1.AttachWait
+	(*ReportResponse)(nil),               // 37: orrery.fleet.v1.ReportResponse
+	(*Heartbeat)(nil),                    // 38: orrery.fleet.v1.Heartbeat
+	(*Health)(nil),                       // 39: orrery.fleet.v1.Health
+	(*HostReadings)(nil),                 // 40: orrery.fleet.v1.HostReadings
+	(*HostPane)(nil),                     // 41: orrery.fleet.v1.HostPane
+	(*PaneReport)(nil),                   // 42: orrery.fleet.v1.PaneReport
+	(*PaneTransition)(nil),               // 43: orrery.fleet.v1.PaneTransition
+	(*PaneDelta)(nil),                    // 44: orrery.fleet.v1.PaneDelta
+	(*Result)(nil),                       // 45: orrery.fleet.v1.Result
+	(*SessionsAnswer)(nil),               // 46: orrery.fleet.v1.SessionsAnswer
+	(*ExitAnswer)(nil),                   // 47: orrery.fleet.v1.ExitAnswer
+	(*Exit)(nil),                         // 48: orrery.fleet.v1.Exit
+	(*GitAnswer)(nil),                    // 49: orrery.fleet.v1.GitAnswer
+	(*FileAnswer)(nil),                   // 50: orrery.fleet.v1.FileAnswer
+	(*FileInfo)(nil),                     // 51: orrery.fleet.v1.FileInfo
+	(*WakePaneAnswer)(nil),               // 52: orrery.fleet.v1.WakePaneAnswer
+	(*WriteAnswer)(nil),                  // 53: orrery.fleet.v1.WriteAnswer
+	(*ReportSeenRequest)(nil),            // 54: orrery.fleet.v1.ReportSeenRequest
+	(*ReportSeenResponse)(nil),           // 55: orrery.fleet.v1.ReportSeenResponse
+	(*ReportReadRequest)(nil),            // 56: orrery.fleet.v1.ReportReadRequest
+	(*ReportReadResponse)(nil),           // 57: orrery.fleet.v1.ReportReadResponse
+	(*ReportInputRequest)(nil),           // 58: orrery.fleet.v1.ReportInputRequest
+	(*ReportInputResponse)(nil),          // 59: orrery.fleet.v1.ReportInputResponse
+	(*PaneSendsRequest)(nil),             // 60: orrery.fleet.v1.PaneSendsRequest
+	(*PaneSendsResponse)(nil),            // 61: orrery.fleet.v1.PaneSendsResponse
+	(*PaneSend)(nil),                     // 62: orrery.fleet.v1.PaneSend
+	(*WatchDeskRequest)(nil),             // 63: orrery.fleet.v1.WatchDeskRequest
+	(*WatchDeskResponse)(nil),            // 64: orrery.fleet.v1.WatchDeskResponse
+	(*HostsListRequest)(nil),             // 65: orrery.fleet.v1.HostsListRequest
+	(*HostsListResponse)(nil),            // 66: orrery.fleet.v1.HostsListResponse
+	(*HostRecord)(nil),                   // 67: orrery.fleet.v1.HostRecord
+	(*HostsCallRequest)(nil),             // 68: orrery.fleet.v1.HostsCallRequest
+	(*HostsCallResponse)(nil),            // 69: orrery.fleet.v1.HostsCallResponse
+	(*HostsSendRequest)(nil),             // 70: orrery.fleet.v1.HostsSendRequest
+	(*HostsSendResponse)(nil),            // 71: orrery.fleet.v1.HostsSendResponse
+	(*HostsWatchRequest)(nil),            // 72: orrery.fleet.v1.HostsWatchRequest
+	(*HostsWatchResponse)(nil),           // 73: orrery.fleet.v1.HostsWatchResponse
+	(*ProviderQuota)(nil),                // 74: orrery.fleet.v1.ProviderQuota
+	(*ProviderQuota_Window)(nil),         // 75: orrery.fleet.v1.ProviderQuota.Window
+	(*v1.ScreenRequest)(nil),             // 76: orrery.v1.ScreenRequest
+	(*v1.ConversationRequest)(nil),       // 77: orrery.v1.ConversationRequest
+	(*v1.SendTextRequest)(nil),           // 78: orrery.v1.SendTextRequest
+	(*v1.SendKeysRequest)(nil),           // 79: orrery.v1.SendKeysRequest
+	(*v1.MarkSeenRequest)(nil),           // 80: orrery.v1.MarkSeenRequest
+	(*v1.PanesRenameRequest)(nil),        // 81: orrery.v1.PanesRenameRequest
+	(*v1.PullQueuedRequest)(nil),         // 82: orrery.v1.PullQueuedRequest
+	(*v1.OlderRequest)(nil),              // 83: orrery.v1.OlderRequest
+	(*v1.WatchConversationRequest)(nil),  // 84: orrery.v1.WatchConversationRequest
+	(*timestamppb.Timestamp)(nil),        // 85: google.protobuf.Timestamp
+	(*v1.HostStat)(nil),                  // 86: orrery.v1.HostStat
+	(*v1.Pane)(nil),                      // 87: orrery.v1.Pane
+	(*v1.WatchConversationResponse)(nil), // 88: orrery.v1.WatchConversationResponse
+	(*v1.ScreenResponse)(nil),            // 89: orrery.v1.ScreenResponse
+	(*v1.ConversationResponse)(nil),      // 90: orrery.v1.ConversationResponse
+	(*v1.SendTextResponse)(nil),          // 91: orrery.v1.SendTextResponse
+	(*v1.SendKeysResponse)(nil),          // 92: orrery.v1.SendKeysResponse
+	(*v1.MarkSeenResponse)(nil),          // 93: orrery.v1.MarkSeenResponse
+	(*v1.PanesRenameResponse)(nil),       // 94: orrery.v1.PanesRenameResponse
+	(*v1.PullQueuedResponse)(nil),        // 95: orrery.v1.PullQueuedResponse
+	(*v1.OlderResponse)(nil),             // 96: orrery.v1.OlderResponse
 }
 var file_orrery_fleet_v1_fleet_proto_depIdxs = []int32{
-	15,  // 0: orrery.fleet.v1.TakeResponse.work:type_name -> orrery.fleet.v1.Work
-	16,  // 1: orrery.fleet.v1.Work.update_orrery:type_name -> orrery.fleet.v1.UpdateOrrery
-	137, // 2: orrery.fleet.v1.Work.screen:type_name -> orrery.v1.ScreenRequest
-	138, // 3: orrery.fleet.v1.Work.conversation:type_name -> orrery.v1.ConversationRequest
-	139, // 4: orrery.fleet.v1.Work.send_text:type_name -> orrery.v1.SendTextRequest
-	140, // 5: orrery.fleet.v1.Work.send_keys:type_name -> orrery.v1.SendKeysRequest
-	141, // 6: orrery.fleet.v1.Work.mark_seen:type_name -> orrery.v1.MarkSeenRequest
-	142, // 7: orrery.fleet.v1.Work.rename:type_name -> orrery.v1.PanesRenameRequest
-	143, // 8: orrery.fleet.v1.Work.pull_queued:type_name -> orrery.v1.PullQueuedRequest
-	144, // 9: orrery.fleet.v1.Work.older:type_name -> orrery.v1.OlderRequest
-	145, // 10: orrery.fleet.v1.Work.watch_conversation:type_name -> orrery.v1.WatchConversationRequest
-	17,  // 11: orrery.fleet.v1.Work.check_folder:type_name -> orrery.fleet.v1.CheckFolder
-	19,  // 12: orrery.fleet.v1.Work.launch:type_name -> orrery.fleet.v1.Launch
-	22,  // 13: orrery.fleet.v1.Work.stop:type_name -> orrery.fleet.v1.Stop
-	23,  // 14: orrery.fleet.v1.Work.kill:type_name -> orrery.fleet.v1.Kill
-	24,  // 15: orrery.fleet.v1.Work.clear:type_name -> orrery.fleet.v1.Clear
-	25,  // 16: orrery.fleet.v1.Work.stop_orphan:type_name -> orrery.fleet.v1.StopOrphan
-	26,  // 17: orrery.fleet.v1.Work.sessions:type_name -> orrery.fleet.v1.Sessions
-	27,  // 18: orrery.fleet.v1.Work.git:type_name -> orrery.fleet.v1.Git
-	29,  // 19: orrery.fleet.v1.Work.command:type_name -> orrery.fleet.v1.Command
-	31,  // 20: orrery.fleet.v1.Work.file:type_name -> orrery.fleet.v1.File
-	34,  // 21: orrery.fleet.v1.Work.gate_launch:type_name -> orrery.fleet.v1.GateLaunch
-	36,  // 22: orrery.fleet.v1.Work.gate_stop:type_name -> orrery.fleet.v1.GateStop
-	37,  // 23: orrery.fleet.v1.Work.gate_clear:type_name -> orrery.fleet.v1.GateClear
-	38,  // 24: orrery.fleet.v1.Work.exit_record:type_name -> orrery.fleet.v1.ExitRecord
-	39,  // 25: orrery.fleet.v1.Work.kill_leftovers:type_name -> orrery.fleet.v1.KillLeftovers
-	40,  // 26: orrery.fleet.v1.Work.process_alive:type_name -> orrery.fleet.v1.ProcessAlive
-	41,  // 27: orrery.fleet.v1.Work.holder_alive:type_name -> orrery.fleet.v1.HolderAlive
-	42,  // 28: orrery.fleet.v1.Work.wake_pane:type_name -> orrery.fleet.v1.WakePane
-	43,  // 29: orrery.fleet.v1.Work.decline_pane:type_name -> orrery.fleet.v1.DeclinePane
-	44,  // 30: orrery.fleet.v1.Work.cancel:type_name -> orrery.fleet.v1.Cancel
-	45,  // 31: orrery.fleet.v1.Work.follow:type_name -> orrery.fleet.v1.Follow
-	46,  // 32: orrery.fleet.v1.Work.write:type_name -> orrery.fleet.v1.Write
-	47,  // 33: orrery.fleet.v1.Work.cursor:type_name -> orrery.fleet.v1.Cursor
-	48,  // 34: orrery.fleet.v1.Work.open_pane:type_name -> orrery.fleet.v1.OpenPane
-	18,  // 35: orrery.fleet.v1.Work.agent_folder:type_name -> orrery.fleet.v1.AgentFolder
-	20,  // 36: orrery.fleet.v1.Launch.launch:type_name -> orrery.fleet.v1.LaunchSpec
-	20,  // 37: orrery.fleet.v1.Launch.native:type_name -> orrery.fleet.v1.LaunchSpec
-	21,  // 38: orrery.fleet.v1.LaunchSpec.tools:type_name -> orrery.fleet.v1.ToolList
-	28,  // 39: orrery.fleet.v1.Git.git:type_name -> orrery.fleet.v1.GitSpec
-	30,  // 40: orrery.fleet.v1.Command.command:type_name -> orrery.fleet.v1.CommandSpec
-	32,  // 41: orrery.fleet.v1.File.file:type_name -> orrery.fleet.v1.FileSpec
-	1,   // 42: orrery.fleet.v1.FileSpec.operation:type_name -> orrery.fleet.v1.FileOperation
-	33,  // 43: orrery.fleet.v1.FileSpec.additional_files:type_name -> orrery.fleet.v1.RootedFile
-	35,  // 44: orrery.fleet.v1.GateLaunch.gate:type_name -> orrery.fleet.v1.GateSpec
-	49,  // 45: orrery.fleet.v1.OpenPane.action:type_name -> orrery.fleet.v1.OpenAction
-	2,   // 46: orrery.fleet.v1.OpenAction.kind:type_name -> orrery.fleet.v1.OpenKind
-	56,  // 47: orrery.fleet.v1.ReportRequest.heartbeat:type_name -> orrery.fleet.v1.Heartbeat
-	91,  // 48: orrery.fleet.v1.ReportRequest.pane:type_name -> orrery.fleet.v1.PaneReport
-	94,  // 49: orrery.fleet.v1.ReportRequest.result:type_name -> orrery.fleet.v1.Result
-	93,  // 50: orrery.fleet.v1.ReportRequest.pane_delta:type_name -> orrery.fleet.v1.PaneDelta
-	85,  // 51: orrery.fleet.v1.ReportRequest.health:type_name -> orrery.fleet.v1.Health
-	52,  // 52: orrery.fleet.v1.ReportRequest.output:type_name -> orrery.fleet.v1.Output
-	132, // 53: orrery.fleet.v1.ReportRequest.provider_quota:type_name -> orrery.fleet.v1.ProviderQuota
-	53,  // 54: orrery.fleet.v1.Output.attach_wait:type_name -> orrery.fleet.v1.AttachWait
-	54,  // 55: orrery.fleet.v1.Output.stall:type_name -> orrery.fleet.v1.StallReport
-	146, // 56: orrery.fleet.v1.AttachWait.since:type_name -> google.protobuf.Timestamp
-	90,  // 57: orrery.fleet.v1.Heartbeat.panes:type_name -> orrery.fleet.v1.HostPane
-	57,  // 58: orrery.fleet.v1.Heartbeat.fleet_features:type_name -> orrery.fleet.v1.FleetFeatures
-	3,   // 59: orrery.fleet.v1.FleetWorkKey.kind:type_name -> orrery.fleet.v1.FleetWorkKind
-	61,  // 60: orrery.fleet.v1.FleetPins.code_revision:type_name -> orrery.fleet.v1.FleetRevision
-	4,   // 61: orrery.fleet.v1.FleetPins.source:type_name -> orrery.fleet.v1.FleetSource
-	61,  // 62: orrery.fleet.v1.FleetPins.declaration:type_name -> orrery.fleet.v1.FleetRevision
-	62,  // 63: orrery.fleet.v1.FleetPins.runner:type_name -> orrery.fleet.v1.FleetComponent
-	62,  // 64: orrery.fleet.v1.FleetPins.capabilities:type_name -> orrery.fleet.v1.FleetComponent
-	62,  // 65: orrery.fleet.v1.FleetPins.policy:type_name -> orrery.fleet.v1.FleetComponent
-	146, // 66: orrery.fleet.v1.FleetRequest.arrived:type_name -> google.protobuf.Timestamp
-	60,  // 67: orrery.fleet.v1.FleetRequest.keys:type_name -> orrery.fleet.v1.FleetWorkKey
-	59,  // 68: orrery.fleet.v1.FleetRequest.origin:type_name -> orrery.fleet.v1.FleetMachine
-	63,  // 69: orrery.fleet.v1.FleetRequest.pins:type_name -> orrery.fleet.v1.FleetPins
-	58,  // 70: orrery.fleet.v1.FleetRequest.minimum:type_name -> orrery.fleet.v1.FleetDimensions
-	58,  // 71: orrery.fleet.v1.FleetRequest.estimate:type_name -> orrery.fleet.v1.FleetDimensions
-	60,  // 72: orrery.fleet.v1.FleetRequest.reproduces:type_name -> orrery.fleet.v1.FleetWorkKey
-	58,  // 73: orrery.fleet.v1.FleetRequest.submitted:type_name -> orrery.fleet.v1.FleetDimensions
-	78,  // 74: orrery.fleet.v1.FleetRequest.provenance:type_name -> orrery.fleet.v1.FleetProvenance
-	76,  // 75: orrery.fleet.v1.FleetRequest.prior:type_name -> orrery.fleet.v1.FleetFeedback
-	146, // 76: orrery.fleet.v1.FleetRecord.recorded:type_name -> google.protobuf.Timestamp
-	65,  // 77: orrery.fleet.v1.FleetRecord.evidence:type_name -> orrery.fleet.v1.FleetEvidence
-	67,  // 78: orrery.fleet.v1.FleetRecord.board:type_name -> orrery.fleet.v1.FleetBoard
-	68,  // 79: orrery.fleet.v1.FleetRecord.ruling:type_name -> orrery.fleet.v1.FleetRuling
-	69,  // 80: orrery.fleet.v1.FleetRecord.hold:type_name -> orrery.fleet.v1.FleetHold
-	70,  // 81: orrery.fleet.v1.FleetRecord.lease:type_name -> orrery.fleet.v1.FleetLease
-	71,  // 82: orrery.fleet.v1.FleetRecord.attempt:type_name -> orrery.fleet.v1.FleetAttempt
-	72,  // 83: orrery.fleet.v1.FleetRecord.wake:type_name -> orrery.fleet.v1.FleetWake
-	73,  // 84: orrery.fleet.v1.FleetRecord.next_look:type_name -> orrery.fleet.v1.FleetNextLook
-	74,  // 85: orrery.fleet.v1.FleetRecord.pulse:type_name -> orrery.fleet.v1.FleetPulse
-	75,  // 86: orrery.fleet.v1.FleetRecord.readings:type_name -> orrery.fleet.v1.FleetReadings
-	76,  // 87: orrery.fleet.v1.FleetRecord.feedback:type_name -> orrery.fleet.v1.FleetFeedback
-	77,  // 88: orrery.fleet.v1.FleetRecord.result:type_name -> orrery.fleet.v1.FleetResult
-	5,   // 89: orrery.fleet.v1.FleetRuling.decision:type_name -> orrery.fleet.v1.FleetDecision
-	59,  // 90: orrery.fleet.v1.FleetLease.machine:type_name -> orrery.fleet.v1.FleetMachine
-	146, // 91: orrery.fleet.v1.FleetLease.expires:type_name -> google.protobuf.Timestamp
-	59,  // 92: orrery.fleet.v1.FleetAttempt.machine:type_name -> orrery.fleet.v1.FleetMachine
-	146, // 93: orrery.fleet.v1.FleetNextLook.due:type_name -> google.protobuf.Timestamp
-	84,  // 94: orrery.fleet.v1.FleetPulse.progress:type_name -> orrery.fleet.v1.FleetProgress
-	82,  // 95: orrery.fleet.v1.FleetPulse.scope:type_name -> orrery.fleet.v1.FleetSample
-	65,  // 96: orrery.fleet.v1.FleetPulse.dumps:type_name -> orrery.fleet.v1.FleetEvidence
-	59,  // 97: orrery.fleet.v1.FleetReadings.machine:type_name -> orrery.fleet.v1.FleetMachine
-	58,  // 98: orrery.fleet.v1.FleetReadings.actual:type_name -> orrery.fleet.v1.FleetDimensions
-	82,  // 99: orrery.fleet.v1.FleetReadings.destination_max:type_name -> orrery.fleet.v1.FleetSample
-	82,  // 100: orrery.fleet.v1.FleetReadings.scope:type_name -> orrery.fleet.v1.FleetSample
-	84,  // 101: orrery.fleet.v1.FleetReadings.progress:type_name -> orrery.fleet.v1.FleetProgress
-	65,  // 102: orrery.fleet.v1.FleetReadings.dumps:type_name -> orrery.fleet.v1.FleetEvidence
-	146, // 103: orrery.fleet.v1.FleetReadings.execution_start:type_name -> google.protobuf.Timestamp
-	146, // 104: orrery.fleet.v1.FleetReadings.execution_end:type_name -> google.protobuf.Timestamp
-	80,  // 105: orrery.fleet.v1.FleetReadings.devices:type_name -> orrery.fleet.v1.FleetDeviceUsage
-	131, // 106: orrery.fleet.v1.FleetReadings.scope_block_io:type_name -> orrery.fleet.v1.ScopeBlockIO
-	58,  // 107: orrery.fleet.v1.FleetFeedback.estimate:type_name -> orrery.fleet.v1.FleetDimensions
-	78,  // 108: orrery.fleet.v1.FleetFeedback.provenance:type_name -> orrery.fleet.v1.FleetProvenance
-	58,  // 109: orrery.fleet.v1.FleetFeedback.submitted:type_name -> orrery.fleet.v1.FleetDimensions
-	58,  // 110: orrery.fleet.v1.FleetFeedback.actual:type_name -> orrery.fleet.v1.FleetDimensions
-	58,  // 111: orrery.fleet.v1.FleetFeedback.signed_error:type_name -> orrery.fleet.v1.FleetDimensions
-	6,   // 112: orrery.fleet.v1.FleetFeedback.outcome:type_name -> orrery.fleet.v1.FleetOutcome
-	75,  // 113: orrery.fleet.v1.FleetFeedback.readings:type_name -> orrery.fleet.v1.FleetReadings
-	146, // 114: orrery.fleet.v1.FleetFeedback.completed:type_name -> google.protobuf.Timestamp
-	59,  // 115: orrery.fleet.v1.FleetResult.machine:type_name -> orrery.fleet.v1.FleetMachine
-	6,   // 116: orrery.fleet.v1.FleetResult.outcome:type_name -> orrery.fleet.v1.FleetOutcome
-	58,  // 117: orrery.fleet.v1.FleetProvenance.sizing:type_name -> orrery.fleet.v1.FleetDimensions
-	133, // 118: orrery.fleet.v1.FleetProvenance.sizing_sources:type_name -> orrery.fleet.v1.FleetProvenance.SizingSourcesEntry
-	59,  // 119: orrery.fleet.v1.FleetSample.machine:type_name -> orrery.fleet.v1.FleetMachine
-	146, // 120: orrery.fleet.v1.FleetSample.observed:type_name -> google.protobuf.Timestamp
-	146, // 121: orrery.fleet.v1.FleetSample.received:type_name -> google.protobuf.Timestamp
-	134, // 122: orrery.fleet.v1.FleetSample.missing:type_name -> orrery.fleet.v1.FleetSample.MissingEntry
-	58,  // 123: orrery.fleet.v1.FleetSample.capacity:type_name -> orrery.fleet.v1.FleetDimensions
-	80,  // 124: orrery.fleet.v1.FleetSample.devices:type_name -> orrery.fleet.v1.FleetDeviceUsage
-	79,  // 125: orrery.fleet.v1.FleetSample.cpu:type_name -> orrery.fleet.v1.FleetPressure
-	79,  // 126: orrery.fleet.v1.FleetSample.memory:type_name -> orrery.fleet.v1.FleetPressure
-	79,  // 127: orrery.fleet.v1.FleetSample.io:type_name -> orrery.fleet.v1.FleetPressure
-	81,  // 128: orrery.fleet.v1.FleetSample.network:type_name -> orrery.fleet.v1.FleetNetwork
-	83,  // 129: orrery.fleet.v1.FleetSample.disks:type_name -> orrery.fleet.v1.FleetDisk
-	79,  // 130: orrery.fleet.v1.FleetSample.node_io:type_name -> orrery.fleet.v1.FleetPressure
-	146, // 131: orrery.fleet.v1.FleetProgress.last_progress:type_name -> google.protobuf.Timestamp
-	146, // 132: orrery.fleet.v1.Health.time:type_name -> google.protobuf.Timestamp
-	147, // 133: orrery.fleet.v1.Health.stats:type_name -> orrery.v1.HostStat
-	86,  // 134: orrery.fleet.v1.Health.readings:type_name -> orrery.fleet.v1.HostReadings
-	135, // 135: orrery.fleet.v1.HostReadings.scopes:type_name -> orrery.fleet.v1.HostReadings.ScopesEntry
-	87,  // 136: orrery.fleet.v1.HostReadings.cpu:type_name -> orrery.fleet.v1.HostCpu
-	88,  // 137: orrery.fleet.v1.HostReadings.disk:type_name -> orrery.fleet.v1.HostDisk
-	89,  // 138: orrery.fleet.v1.HostReadings.net:type_name -> orrery.fleet.v1.HostNet
-	82,  // 139: orrery.fleet.v1.HostReadings.sample:type_name -> orrery.fleet.v1.FleetSample
-	148, // 140: orrery.fleet.v1.HostPane.pane:type_name -> orrery.v1.Pane
-	90,  // 141: orrery.fleet.v1.PaneReport.pane:type_name -> orrery.fleet.v1.HostPane
-	92,  // 142: orrery.fleet.v1.PaneReport.transition:type_name -> orrery.fleet.v1.PaneTransition
-	7,   // 143: orrery.fleet.v1.PaneTransition.from_state:type_name -> orrery.fleet.v1.PaneState
-	7,   // 144: orrery.fleet.v1.PaneTransition.to_state:type_name -> orrery.fleet.v1.PaneState
-	149, // 145: orrery.fleet.v1.PaneDelta.delta:type_name -> orrery.v1.WatchConversationResponse
-	8,   // 146: orrery.fleet.v1.Result.result_code:type_name -> orrery.fleet.v1.ResultCode
-	150, // 147: orrery.fleet.v1.Result.screen:type_name -> orrery.v1.ScreenResponse
-	151, // 148: orrery.fleet.v1.Result.conversation:type_name -> orrery.v1.ConversationResponse
-	152, // 149: orrery.fleet.v1.Result.send_text:type_name -> orrery.v1.SendTextResponse
-	153, // 150: orrery.fleet.v1.Result.send_keys:type_name -> orrery.v1.SendKeysResponse
-	154, // 151: orrery.fleet.v1.Result.mark_seen:type_name -> orrery.v1.MarkSeenResponse
-	155, // 152: orrery.fleet.v1.Result.rename:type_name -> orrery.v1.PanesRenameResponse
-	156, // 153: orrery.fleet.v1.Result.pull_queued:type_name -> orrery.v1.PullQueuedResponse
-	157, // 154: orrery.fleet.v1.Result.older:type_name -> orrery.v1.OlderResponse
-	95,  // 155: orrery.fleet.v1.Result.sessions:type_name -> orrery.fleet.v1.SessionsAnswer
-	96,  // 156: orrery.fleet.v1.Result.exit_record:type_name -> orrery.fleet.v1.ExitAnswer
-	100, // 157: orrery.fleet.v1.Result.git:type_name -> orrery.fleet.v1.GitAnswer
-	101, // 158: orrery.fleet.v1.Result.command:type_name -> orrery.fleet.v1.CommandAnswer
-	102, // 159: orrery.fleet.v1.Result.file:type_name -> orrery.fleet.v1.FileAnswer
-	104, // 160: orrery.fleet.v1.Result.process_alive:type_name -> orrery.fleet.v1.AliveAnswer
-	104, // 161: orrery.fleet.v1.Result.holder_alive:type_name -> orrery.fleet.v1.AliveAnswer
-	105, // 162: orrery.fleet.v1.Result.wake_pane:type_name -> orrery.fleet.v1.WakePaneAnswer
-	96,  // 163: orrery.fleet.v1.Result.follow:type_name -> orrery.fleet.v1.ExitAnswer
-	106, // 164: orrery.fleet.v1.Result.write:type_name -> orrery.fleet.v1.WriteAnswer
-	50,  // 165: orrery.fleet.v1.Result.open_pane:type_name -> orrery.fleet.v1.OpenAnswer
-	107, // 166: orrery.fleet.v1.Result.agent_folder:type_name -> orrery.fleet.v1.AgentFolderAnswer
-	97,  // 167: orrery.fleet.v1.ExitAnswer.exit:type_name -> orrery.fleet.v1.Exit
-	98,  // 168: orrery.fleet.v1.Exit.cost:type_name -> orrery.fleet.v1.GateCost
-	9,   // 169: orrery.fleet.v1.Exit.exit_reason:type_name -> orrery.fleet.v1.ExitReason
-	99,  // 170: orrery.fleet.v1.GateCost.gpu:type_name -> orrery.fleet.v1.GPUUse
-	75,  // 171: orrery.fleet.v1.GateCost.execution:type_name -> orrery.fleet.v1.FleetReadings
-	103, // 172: orrery.fleet.v1.FileAnswer.info:type_name -> orrery.fleet.v1.FileInfo
-	103, // 173: orrery.fleet.v1.FileAnswer.entries:type_name -> orrery.fleet.v1.FileInfo
-	10,  // 174: orrery.fleet.v1.FileAnswer.error:type_name -> orrery.fleet.v1.FileErrno
-	146, // 175: orrery.fleet.v1.FileInfo.mod_time:type_name -> google.protobuf.Timestamp
-	116, // 176: orrery.fleet.v1.PaneSendsResponse.sends:type_name -> orrery.fleet.v1.PaneSend
-	11,  // 177: orrery.fleet.v1.WatchDeskResponse.line_kind:type_name -> orrery.fleet.v1.DeskLineKind
-	12,  // 178: orrery.fleet.v1.WatchDeskResponse.notice_state:type_name -> orrery.fleet.v1.NoticeState
-	121, // 179: orrery.fleet.v1.HostsListResponse.hosts:type_name -> orrery.fleet.v1.HostRecord
-	122, // 180: orrery.fleet.v1.HostRecord.updates:type_name -> orrery.fleet.v1.QueuedUpdate
-	15,  // 181: orrery.fleet.v1.HostsCallRequest.work:type_name -> orrery.fleet.v1.Work
-	94,  // 182: orrery.fleet.v1.HostsCallResponse.result:type_name -> orrery.fleet.v1.Result
-	15,  // 183: orrery.fleet.v1.HostsSendRequest.work:type_name -> orrery.fleet.v1.Work
-	94,  // 184: orrery.fleet.v1.HostsSendResponse.result:type_name -> orrery.fleet.v1.Result
-	145, // 185: orrery.fleet.v1.HostsWatchRequest.request:type_name -> orrery.v1.WatchConversationRequest
-	149, // 186: orrery.fleet.v1.HostsWatchResponse.delta:type_name -> orrery.v1.WatchConversationResponse
-	136, // 187: orrery.fleet.v1.ProviderQuota.windows:type_name -> orrery.fleet.v1.ProviderQuota.Window
-	13,  // 188: orrery.fleet.v1.Fleet.Take:input_type -> orrery.fleet.v1.TakeRequest
-	51,  // 189: orrery.fleet.v1.Fleet.Report:input_type -> orrery.fleet.v1.ReportRequest
-	108, // 190: orrery.fleet.v1.Fleet.ReportSeen:input_type -> orrery.fleet.v1.ReportSeenRequest
-	110, // 191: orrery.fleet.v1.Fleet.ReportRead:input_type -> orrery.fleet.v1.ReportReadRequest
-	112, // 192: orrery.fleet.v1.Fleet.ReportInput:input_type -> orrery.fleet.v1.ReportInputRequest
-	114, // 193: orrery.fleet.v1.Fleet.PaneSends:input_type -> orrery.fleet.v1.PaneSendsRequest
-	117, // 194: orrery.fleet.v1.Fleet.WatchDesk:input_type -> orrery.fleet.v1.WatchDeskRequest
-	119, // 195: orrery.fleet.v1.Hosts.List:input_type -> orrery.fleet.v1.HostsListRequest
-	123, // 196: orrery.fleet.v1.Hosts.QueueUpdate:input_type -> orrery.fleet.v1.HostsQueueUpdateRequest
-	125, // 197: orrery.fleet.v1.Hosts.Call:input_type -> orrery.fleet.v1.HostsCallRequest
-	127, // 198: orrery.fleet.v1.Hosts.Send:input_type -> orrery.fleet.v1.HostsSendRequest
-	129, // 199: orrery.fleet.v1.Hosts.Watch:input_type -> orrery.fleet.v1.HostsWatchRequest
-	14,  // 200: orrery.fleet.v1.Fleet.Take:output_type -> orrery.fleet.v1.TakeResponse
-	55,  // 201: orrery.fleet.v1.Fleet.Report:output_type -> orrery.fleet.v1.ReportResponse
-	109, // 202: orrery.fleet.v1.Fleet.ReportSeen:output_type -> orrery.fleet.v1.ReportSeenResponse
-	111, // 203: orrery.fleet.v1.Fleet.ReportRead:output_type -> orrery.fleet.v1.ReportReadResponse
-	113, // 204: orrery.fleet.v1.Fleet.ReportInput:output_type -> orrery.fleet.v1.ReportInputResponse
-	115, // 205: orrery.fleet.v1.Fleet.PaneSends:output_type -> orrery.fleet.v1.PaneSendsResponse
-	118, // 206: orrery.fleet.v1.Fleet.WatchDesk:output_type -> orrery.fleet.v1.WatchDeskResponse
-	120, // 207: orrery.fleet.v1.Hosts.List:output_type -> orrery.fleet.v1.HostsListResponse
-	124, // 208: orrery.fleet.v1.Hosts.QueueUpdate:output_type -> orrery.fleet.v1.HostsQueueUpdateResponse
-	126, // 209: orrery.fleet.v1.Hosts.Call:output_type -> orrery.fleet.v1.HostsCallResponse
-	128, // 210: orrery.fleet.v1.Hosts.Send:output_type -> orrery.fleet.v1.HostsSendResponse
-	130, // 211: orrery.fleet.v1.Hosts.Watch:output_type -> orrery.fleet.v1.HostsWatchResponse
-	200, // [200:212] is the sub-list for method output_type
-	188, // [188:200] is the sub-list for method input_type
-	188, // [188:188] is the sub-list for extension type_name
-	188, // [188:188] is the sub-list for extension extendee
-	0,   // [0:188] is the sub-list for field type_name
+	11, // 0: orrery.fleet.v1.TakeResponse.work:type_name -> orrery.fleet.v1.Work
+	76, // 1: orrery.fleet.v1.Work.screen:type_name -> orrery.v1.ScreenRequest
+	77, // 2: orrery.fleet.v1.Work.conversation:type_name -> orrery.v1.ConversationRequest
+	78, // 3: orrery.fleet.v1.Work.send_text:type_name -> orrery.v1.SendTextRequest
+	79, // 4: orrery.fleet.v1.Work.send_keys:type_name -> orrery.v1.SendKeysRequest
+	80, // 5: orrery.fleet.v1.Work.mark_seen:type_name -> orrery.v1.MarkSeenRequest
+	81, // 6: orrery.fleet.v1.Work.rename:type_name -> orrery.v1.PanesRenameRequest
+	82, // 7: orrery.fleet.v1.Work.pull_queued:type_name -> orrery.v1.PullQueuedRequest
+	83, // 8: orrery.fleet.v1.Work.older:type_name -> orrery.v1.OlderRequest
+	84, // 9: orrery.fleet.v1.Work.watch_conversation:type_name -> orrery.v1.WatchConversationRequest
+	12, // 10: orrery.fleet.v1.Work.check_folder:type_name -> orrery.fleet.v1.CheckFolder
+	13, // 11: orrery.fleet.v1.Work.launch:type_name -> orrery.fleet.v1.Launch
+	16, // 12: orrery.fleet.v1.Work.stop:type_name -> orrery.fleet.v1.Stop
+	17, // 13: orrery.fleet.v1.Work.kill:type_name -> orrery.fleet.v1.Kill
+	18, // 14: orrery.fleet.v1.Work.clear:type_name -> orrery.fleet.v1.Clear
+	19, // 15: orrery.fleet.v1.Work.stop_orphan:type_name -> orrery.fleet.v1.StopOrphan
+	20, // 16: orrery.fleet.v1.Work.sessions:type_name -> orrery.fleet.v1.Sessions
+	21, // 17: orrery.fleet.v1.Work.git:type_name -> orrery.fleet.v1.Git
+	23, // 18: orrery.fleet.v1.Work.file:type_name -> orrery.fleet.v1.File
+	25, // 19: orrery.fleet.v1.Work.wake_pane:type_name -> orrery.fleet.v1.WakePane
+	26, // 20: orrery.fleet.v1.Work.decline_pane:type_name -> orrery.fleet.v1.DeclinePane
+	27, // 21: orrery.fleet.v1.Work.cancel:type_name -> orrery.fleet.v1.Cancel
+	28, // 22: orrery.fleet.v1.Work.follow:type_name -> orrery.fleet.v1.Follow
+	29, // 23: orrery.fleet.v1.Work.write:type_name -> orrery.fleet.v1.Write
+	30, // 24: orrery.fleet.v1.Work.cursor:type_name -> orrery.fleet.v1.Cursor
+	31, // 25: orrery.fleet.v1.Work.open_pane:type_name -> orrery.fleet.v1.OpenPane
+	14, // 26: orrery.fleet.v1.Launch.launch:type_name -> orrery.fleet.v1.LaunchSpec
+	14, // 27: orrery.fleet.v1.Launch.native:type_name -> orrery.fleet.v1.LaunchSpec
+	15, // 28: orrery.fleet.v1.LaunchSpec.tools:type_name -> orrery.fleet.v1.ToolList
+	22, // 29: orrery.fleet.v1.Git.git:type_name -> orrery.fleet.v1.GitSpec
+	24, // 30: orrery.fleet.v1.File.file:type_name -> orrery.fleet.v1.FileSpec
+	1,  // 31: orrery.fleet.v1.FileSpec.operation:type_name -> orrery.fleet.v1.FileOperation
+	32, // 32: orrery.fleet.v1.OpenPane.action:type_name -> orrery.fleet.v1.OpenAction
+	2,  // 33: orrery.fleet.v1.OpenAction.kind:type_name -> orrery.fleet.v1.OpenKind
+	38, // 34: orrery.fleet.v1.ReportRequest.heartbeat:type_name -> orrery.fleet.v1.Heartbeat
+	42, // 35: orrery.fleet.v1.ReportRequest.pane:type_name -> orrery.fleet.v1.PaneReport
+	45, // 36: orrery.fleet.v1.ReportRequest.result:type_name -> orrery.fleet.v1.Result
+	44, // 37: orrery.fleet.v1.ReportRequest.pane_delta:type_name -> orrery.fleet.v1.PaneDelta
+	39, // 38: orrery.fleet.v1.ReportRequest.health:type_name -> orrery.fleet.v1.Health
+	35, // 39: orrery.fleet.v1.ReportRequest.output:type_name -> orrery.fleet.v1.Output
+	74, // 40: orrery.fleet.v1.ReportRequest.provider_quota:type_name -> orrery.fleet.v1.ProviderQuota
+	36, // 41: orrery.fleet.v1.Output.attach_wait:type_name -> orrery.fleet.v1.AttachWait
+	85, // 42: orrery.fleet.v1.AttachWait.since:type_name -> google.protobuf.Timestamp
+	41, // 43: orrery.fleet.v1.Heartbeat.panes:type_name -> orrery.fleet.v1.HostPane
+	85, // 44: orrery.fleet.v1.Health.time:type_name -> google.protobuf.Timestamp
+	86, // 45: orrery.fleet.v1.Health.stats:type_name -> orrery.v1.HostStat
+	40, // 46: orrery.fleet.v1.Health.readings:type_name -> orrery.fleet.v1.HostReadings
+	87, // 47: orrery.fleet.v1.HostPane.pane:type_name -> orrery.v1.Pane
+	41, // 48: orrery.fleet.v1.PaneReport.pane:type_name -> orrery.fleet.v1.HostPane
+	43, // 49: orrery.fleet.v1.PaneReport.transition:type_name -> orrery.fleet.v1.PaneTransition
+	3,  // 50: orrery.fleet.v1.PaneTransition.from_state:type_name -> orrery.fleet.v1.PaneState
+	3,  // 51: orrery.fleet.v1.PaneTransition.to_state:type_name -> orrery.fleet.v1.PaneState
+	88, // 52: orrery.fleet.v1.PaneDelta.delta:type_name -> orrery.v1.WatchConversationResponse
+	4,  // 53: orrery.fleet.v1.Result.result_code:type_name -> orrery.fleet.v1.ResultCode
+	89, // 54: orrery.fleet.v1.Result.screen:type_name -> orrery.v1.ScreenResponse
+	90, // 55: orrery.fleet.v1.Result.conversation:type_name -> orrery.v1.ConversationResponse
+	91, // 56: orrery.fleet.v1.Result.send_text:type_name -> orrery.v1.SendTextResponse
+	92, // 57: orrery.fleet.v1.Result.send_keys:type_name -> orrery.v1.SendKeysResponse
+	93, // 58: orrery.fleet.v1.Result.mark_seen:type_name -> orrery.v1.MarkSeenResponse
+	94, // 59: orrery.fleet.v1.Result.rename:type_name -> orrery.v1.PanesRenameResponse
+	95, // 60: orrery.fleet.v1.Result.pull_queued:type_name -> orrery.v1.PullQueuedResponse
+	96, // 61: orrery.fleet.v1.Result.older:type_name -> orrery.v1.OlderResponse
+	46, // 62: orrery.fleet.v1.Result.sessions:type_name -> orrery.fleet.v1.SessionsAnswer
+	49, // 63: orrery.fleet.v1.Result.git:type_name -> orrery.fleet.v1.GitAnswer
+	50, // 64: orrery.fleet.v1.Result.file:type_name -> orrery.fleet.v1.FileAnswer
+	52, // 65: orrery.fleet.v1.Result.wake_pane:type_name -> orrery.fleet.v1.WakePaneAnswer
+	47, // 66: orrery.fleet.v1.Result.follow:type_name -> orrery.fleet.v1.ExitAnswer
+	53, // 67: orrery.fleet.v1.Result.write:type_name -> orrery.fleet.v1.WriteAnswer
+	33, // 68: orrery.fleet.v1.Result.open_pane:type_name -> orrery.fleet.v1.OpenAnswer
+	48, // 69: orrery.fleet.v1.ExitAnswer.exit:type_name -> orrery.fleet.v1.Exit
+	5,  // 70: orrery.fleet.v1.Exit.exit_reason:type_name -> orrery.fleet.v1.ExitReason
+	51, // 71: orrery.fleet.v1.FileAnswer.info:type_name -> orrery.fleet.v1.FileInfo
+	51, // 72: orrery.fleet.v1.FileAnswer.entries:type_name -> orrery.fleet.v1.FileInfo
+	6,  // 73: orrery.fleet.v1.FileAnswer.error:type_name -> orrery.fleet.v1.FileErrno
+	85, // 74: orrery.fleet.v1.FileInfo.mod_time:type_name -> google.protobuf.Timestamp
+	62, // 75: orrery.fleet.v1.PaneSendsResponse.sends:type_name -> orrery.fleet.v1.PaneSend
+	7,  // 76: orrery.fleet.v1.WatchDeskResponse.line_kind:type_name -> orrery.fleet.v1.DeskLineKind
+	8,  // 77: orrery.fleet.v1.WatchDeskResponse.notice_state:type_name -> orrery.fleet.v1.NoticeState
+	67, // 78: orrery.fleet.v1.HostsListResponse.hosts:type_name -> orrery.fleet.v1.HostRecord
+	11, // 79: orrery.fleet.v1.HostsCallRequest.work:type_name -> orrery.fleet.v1.Work
+	45, // 80: orrery.fleet.v1.HostsCallResponse.result:type_name -> orrery.fleet.v1.Result
+	11, // 81: orrery.fleet.v1.HostsSendRequest.work:type_name -> orrery.fleet.v1.Work
+	45, // 82: orrery.fleet.v1.HostsSendResponse.result:type_name -> orrery.fleet.v1.Result
+	84, // 83: orrery.fleet.v1.HostsWatchRequest.request:type_name -> orrery.v1.WatchConversationRequest
+	88, // 84: orrery.fleet.v1.HostsWatchResponse.delta:type_name -> orrery.v1.WatchConversationResponse
+	75, // 85: orrery.fleet.v1.ProviderQuota.windows:type_name -> orrery.fleet.v1.ProviderQuota.Window
+	9,  // 86: orrery.fleet.v1.Fleet.Take:input_type -> orrery.fleet.v1.TakeRequest
+	34, // 87: orrery.fleet.v1.Fleet.Report:input_type -> orrery.fleet.v1.ReportRequest
+	54, // 88: orrery.fleet.v1.Fleet.ReportSeen:input_type -> orrery.fleet.v1.ReportSeenRequest
+	56, // 89: orrery.fleet.v1.Fleet.ReportRead:input_type -> orrery.fleet.v1.ReportReadRequest
+	58, // 90: orrery.fleet.v1.Fleet.ReportInput:input_type -> orrery.fleet.v1.ReportInputRequest
+	60, // 91: orrery.fleet.v1.Fleet.PaneSends:input_type -> orrery.fleet.v1.PaneSendsRequest
+	63, // 92: orrery.fleet.v1.Fleet.WatchDesk:input_type -> orrery.fleet.v1.WatchDeskRequest
+	65, // 93: orrery.fleet.v1.Hosts.List:input_type -> orrery.fleet.v1.HostsListRequest
+	68, // 94: orrery.fleet.v1.Hosts.Call:input_type -> orrery.fleet.v1.HostsCallRequest
+	70, // 95: orrery.fleet.v1.Hosts.Send:input_type -> orrery.fleet.v1.HostsSendRequest
+	72, // 96: orrery.fleet.v1.Hosts.Watch:input_type -> orrery.fleet.v1.HostsWatchRequest
+	10, // 97: orrery.fleet.v1.Fleet.Take:output_type -> orrery.fleet.v1.TakeResponse
+	37, // 98: orrery.fleet.v1.Fleet.Report:output_type -> orrery.fleet.v1.ReportResponse
+	55, // 99: orrery.fleet.v1.Fleet.ReportSeen:output_type -> orrery.fleet.v1.ReportSeenResponse
+	57, // 100: orrery.fleet.v1.Fleet.ReportRead:output_type -> orrery.fleet.v1.ReportReadResponse
+	59, // 101: orrery.fleet.v1.Fleet.ReportInput:output_type -> orrery.fleet.v1.ReportInputResponse
+	61, // 102: orrery.fleet.v1.Fleet.PaneSends:output_type -> orrery.fleet.v1.PaneSendsResponse
+	64, // 103: orrery.fleet.v1.Fleet.WatchDesk:output_type -> orrery.fleet.v1.WatchDeskResponse
+	66, // 104: orrery.fleet.v1.Hosts.List:output_type -> orrery.fleet.v1.HostsListResponse
+	69, // 105: orrery.fleet.v1.Hosts.Call:output_type -> orrery.fleet.v1.HostsCallResponse
+	71, // 106: orrery.fleet.v1.Hosts.Send:output_type -> orrery.fleet.v1.HostsSendResponse
+	73, // 107: orrery.fleet.v1.Hosts.Watch:output_type -> orrery.fleet.v1.HostsWatchResponse
+	97, // [97:108] is the sub-list for method output_type
+	86, // [86:97] is the sub-list for method input_type
+	86, // [86:86] is the sub-list for extension type_name
+	86, // [86:86] is the sub-list for extension extendee
+	0,  // [0:86] is the sub-list for field type_name
 }
 
 func init() { file_orrery_fleet_v1_fleet_proto_init() }
@@ -12337,7 +6446,6 @@ func file_orrery_fleet_v1_fleet_proto_init() {
 		return
 	}
 	file_orrery_fleet_v1_fleet_proto_msgTypes[2].OneofWrappers = []any{
-		(*Work_UpdateOrrery)(nil),
 		(*Work_Screen)(nil),
 		(*Work_Conversation)(nil),
 		(*Work_SendText)(nil),
@@ -12355,15 +6463,7 @@ func file_orrery_fleet_v1_fleet_proto_init() {
 		(*Work_StopOrphan)(nil),
 		(*Work_Sessions)(nil),
 		(*Work_Git)(nil),
-		(*Work_Command)(nil),
 		(*Work_File)(nil),
-		(*Work_GateLaunch)(nil),
-		(*Work_GateStop)(nil),
-		(*Work_GateClear)(nil),
-		(*Work_ExitRecord)(nil),
-		(*Work_KillLeftovers)(nil),
-		(*Work_ProcessAlive)(nil),
-		(*Work_HolderAlive)(nil),
 		(*Work_WakePane)(nil),
 		(*Work_DeclinePane)(nil),
 		(*Work_Cancel)(nil),
@@ -12371,9 +6471,8 @@ func file_orrery_fleet_v1_fleet_proto_init() {
 		(*Work_Write)(nil),
 		(*Work_Cursor)(nil),
 		(*Work_OpenPane)(nil),
-		(*Work_AgentFolder)(nil),
 	}
-	file_orrery_fleet_v1_fleet_proto_msgTypes[38].OneofWrappers = []any{
+	file_orrery_fleet_v1_fleet_proto_msgTypes[25].OneofWrappers = []any{
 		(*ReportRequest_Heartbeat)(nil),
 		(*ReportRequest_Pane)(nil),
 		(*ReportRequest_Result)(nil),
@@ -12382,30 +6481,8 @@ func file_orrery_fleet_v1_fleet_proto_init() {
 		(*ReportRequest_Output)(nil),
 		(*ReportRequest_ProviderQuota)(nil),
 	}
-	file_orrery_fleet_v1_fleet_proto_msgTypes[45].OneofWrappers = []any{}
-	file_orrery_fleet_v1_fleet_proto_msgTypes[53].OneofWrappers = []any{
-		(*FleetRecord_Board)(nil),
-		(*FleetRecord_Ruling)(nil),
-		(*FleetRecord_Hold)(nil),
-		(*FleetRecord_Lease)(nil),
-		(*FleetRecord_Attempt)(nil),
-		(*FleetRecord_Wake)(nil),
-		(*FleetRecord_NextLook)(nil),
-		(*FleetRecord_Pulse)(nil),
-		(*FleetRecord_Readings)(nil),
-		(*FleetRecord_Feedback)(nil),
-		(*FleetRecord_Result)(nil),
-	}
-	file_orrery_fleet_v1_fleet_proto_msgTypes[62].OneofWrappers = []any{}
-	file_orrery_fleet_v1_fleet_proto_msgTypes[64].OneofWrappers = []any{}
-	file_orrery_fleet_v1_fleet_proto_msgTypes[66].OneofWrappers = []any{}
-	file_orrery_fleet_v1_fleet_proto_msgTypes[67].OneofWrappers = []any{}
-	file_orrery_fleet_v1_fleet_proto_msgTypes[68].OneofWrappers = []any{}
-	file_orrery_fleet_v1_fleet_proto_msgTypes[69].OneofWrappers = []any{}
-	file_orrery_fleet_v1_fleet_proto_msgTypes[70].OneofWrappers = []any{}
-	file_orrery_fleet_v1_fleet_proto_msgTypes[71].OneofWrappers = []any{}
-	file_orrery_fleet_v1_fleet_proto_msgTypes[78].OneofWrappers = []any{}
-	file_orrery_fleet_v1_fleet_proto_msgTypes[81].OneofWrappers = []any{
+	file_orrery_fleet_v1_fleet_proto_msgTypes[33].OneofWrappers = []any{}
+	file_orrery_fleet_v1_fleet_proto_msgTypes[36].OneofWrappers = []any{
 		(*Result_Screen)(nil),
 		(*Result_Conversation)(nil),
 		(*Result_SendText)(nil),
@@ -12415,27 +6492,21 @@ func file_orrery_fleet_v1_fleet_proto_init() {
 		(*Result_PullQueued)(nil),
 		(*Result_Older)(nil),
 		(*Result_Sessions)(nil),
-		(*Result_ExitRecord)(nil),
 		(*Result_Git)(nil),
-		(*Result_Command)(nil),
 		(*Result_File)(nil),
-		(*Result_ProcessAlive)(nil),
-		(*Result_HolderAlive)(nil),
 		(*Result_WakePane)(nil),
 		(*Result_Follow)(nil),
 		(*Result_Write)(nil),
 		(*Result_OpenPane)(nil),
-		(*Result_AgentFolder)(nil),
 	}
-	file_orrery_fleet_v1_fleet_proto_msgTypes[85].OneofWrappers = []any{}
-	file_orrery_fleet_v1_fleet_proto_msgTypes[123].OneofWrappers = []any{}
+	file_orrery_fleet_v1_fleet_proto_msgTypes[66].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orrery_fleet_v1_fleet_proto_rawDesc), len(file_orrery_fleet_v1_fleet_proto_rawDesc)),
-			NumEnums:      13,
-			NumMessages:   124,
+			NumEnums:      9,
+			NumMessages:   67,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

@@ -19,6 +19,7 @@ import (
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/hostload"
 	"github.com/joshsymonds/orrery/internal/hoststatus"
+	"github.com/joshsymonds/orrery/internal/node"
 )
 
 // healthTime is the fake clock's time. It stamps each health message, and it is the time the status command's cache
@@ -27,12 +28,8 @@ func healthTime() time.Time {
 	return time.Date(2026, time.December, 2, 9, 30, 0, 0, time.UTC)
 }
 
-// healthCPUs is the number of CPUs the test host reads its load over, and healthUID is the user whose gate slice the
-// test host reads.
-const (
-	healthCPUs = 4
-	healthUID  = 1000
-)
+// healthCPUs is the number of CPUs the test host reads its load over.
+const healthCPUs = 4
 
 // fiveStatsOutput is what the host status command prints: five stats, the network stat with no percent.
 const fiveStatsOutput = `[
@@ -58,33 +55,19 @@ func writeStatusScript(t *testing.T, output string, status int) string {
 	return path
 }
 
-// hostFS returns the test host's proc files and gate slice: a one-minute load of 1.50 over its CPUs, memory of 16000 kB
-// total and 4000 kB available, a memory pressure of 2.50 avg10, and a gate slice of two scopes.
+// hostFS returns the test host's proc files: a one-minute load of 1.50 over its CPUs, and memory of 16000 kB total and 4000 kB
+// available.
 func hostFS() fstest.MapFS {
-	slice := hostload.GateSliceDir(healthUID)
 	return fstest.MapFS{
-		"proc/loadavg":                        {Data: []byte("1.50 1.20 1.00 2/345 6789\n")},
-		"proc/meminfo":                        {Data: []byte("MemTotal:       16000 kB\nMemAvailable:    4000 kB\n")},
-		"proc/pressure/memory":                {Data: []byte("some avg10=2.50 avg60=1.00 avg300=0.50 total=12345\n")},
-		slice + "/cpu.stat":                   {Data: []byte("usage_usec 5000\nuser_usec 3000\nsystem_usec 2000\n")},
-		slice + "/memory.current":             {Data: []byte("1048576\n")},
-		slice + "/run-1.scope/memory.current": {Data: []byte("2097152\n")},
-		slice + "/run-2.scope/memory.current": {Data: []byte("3145728\n")},
+		"proc/loadavg": {Data: []byte("1.50 1.20 1.00 2/345 6789\n")},
+		"proc/meminfo": {Data: []byte("MemTotal:       16000 kB\nMemAvailable:    4000 kB\n")},
 	}
 }
 
-// testReadings returns the Readings func of the test host, which reads its load and its state from fsys as the node does.
-func testReadings(fsys fs.FS) func(context.Context) (fleetagent.Readings, error) {
-	return func(context.Context) (fleetagent.Readings, error) {
-		load, err := hostload.Read(fsys, healthCPUs)
-		if err != nil {
-			return fleetagent.Readings{}, err
-		}
-		state, err := hostload.ReadState(fsys, hostload.GateSliceDir(healthUID), healthCPUs)
-		if err != nil {
-			return fleetagent.Readings{}, err
-		}
-		return fleetagent.Readings{Load: load, State: state}, nil
+// testReadings returns the Readings func of the test host, which reads its load and memory from fsys as the node does.
+func testReadings(fsys fs.FS) func(context.Context) (node.Load, error) {
+	return func(context.Context) (node.Load, error) {
+		return hostload.Read(fsys, healthCPUs)
 	}
 }
 
@@ -99,21 +82,9 @@ func wantStats() []*orreryv1.HostStat {
 	}
 }
 
-// wantReadings returns the readings hostFS gives: 37.5 percent load, 75 percent memory, the pressure, 16384000 and
-// 4096000 bytes of memory, 4 CPUs, the gate slice's usage, and the memory of each scope.
+// wantReadings returns the readings hostFS gives: 37.5 percent load and 75 percent memory.
 func wantReadings() *fleetv1.HostReadings {
-	return &fleetv1.HostReadings{
-		LoadPercent:       37.5,
-		MemoryPercent:     75,
-		PressureSomeAvg10: 2.5,
-		PressureRead:      true,
-		MemTotal:          16384000,
-		MemAvailable:      4096000,
-		Cpus:              healthCPUs,
-		GateSliceCpuUsec:  5000,
-		GateSliceMemory:   1048576,
-		Scopes:            map[string]uint64{"run-1.scope": 2097152, "run-2.scope": 3145728},
-	}
+	return &fleetv1.HostReadings{LoadPercent: 37.5, MemoryPercent: 75}
 }
 
 // startHealthHost runs Report for the test host with the health seams of seams, which are its Now, HostStatus and

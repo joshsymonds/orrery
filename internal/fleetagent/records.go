@@ -20,9 +20,8 @@ import (
 // not answered. A file holds the marshaled Work, and it is written before the Work is carried out.
 const startedDir = "fleet/started"
 
-// doneDir is the directory under Config.StateDir that holds one file per Work the agent has answered, or has started an
-// install for. A file that holds a Result is the Result the agent answered with, as proto bytes. An empty file marks an
-// UpdateOrrery whose install has started and which has no Result yet.
+// doneDir is the directory under Config.StateDir that holds one file per Work the agent has answered: the Result it
+// answered with, as proto bytes.
 const doneDir = "fleet/done"
 
 // A Work's records are its started file and its done file, both named by its id. Each is removed once the controller has
@@ -39,9 +38,6 @@ const (
 	// restartInterrupt is a Work that changes the host and may already have done so. It is answered with an INTERRUPTED
 	// Result when the agent starts, and it is never carried out again, which includes each send.
 	restartInterrupt
-	// restartInstall is an UpdateOrrery, whose install is checked on its unit as its done file marks it, and not carried
-	// out again.
-	restartInstall
 )
 
 // isReadOp reports whether operation is a file operation that reads and changes nothing, so a Work for it is carried out
@@ -50,7 +46,6 @@ func isReadOp(operation fleetv1.FileOperation) bool {
 	switch operation {
 	case fleetv1.FileOperation_FILE_OPERATION_READ,
 		fleetv1.FileOperation_FILE_OPERATION_READ_ROOTED,
-		fleetv1.FileOperation_FILE_OPERATION_READ_ROOTED_CHUNK,
 		fleetv1.FileOperation_FILE_OPERATION_STAT,
 		fleetv1.FileOperation_FILE_OPERATION_LSTAT,
 		fleetv1.FileOperation_FILE_OPERATION_READ_DIR,
@@ -65,12 +60,9 @@ func isReadOp(operation fleetv1.FileOperation) bool {
 // does not name changes nothing, so it is carried out again, as is a kind this build does not know.
 func restartClassOf(work *fleetv1.Work) restartClass {
 	switch kind := work.GetKind().(type) {
-	case *fleetv1.Work_UpdateOrrery:
-		return restartInstall
 	case *fleetv1.Work_SendText, *fleetv1.Work_SendKeys, *fleetv1.Work_MarkSeen, *fleetv1.Work_Rename,
 		*fleetv1.Work_Launch, *fleetv1.Work_Stop, *fleetv1.Work_Kill, *fleetv1.Work_Clear, *fleetv1.Work_StopOrphan,
-		*fleetv1.Work_Git, *fleetv1.Work_Command, *fleetv1.Work_GateLaunch, *fleetv1.Work_GateStop,
-		*fleetv1.Work_GateClear, *fleetv1.Work_WakePane, *fleetv1.Work_DeclinePane:
+		*fleetv1.Work_Git, *fleetv1.Work_WakePane, *fleetv1.Work_DeclinePane:
 		return restartInterrupt
 	case *fleetv1.Work_File:
 		if isReadOp(kind.File.GetFile().GetOperation()) {
@@ -85,11 +77,6 @@ func restartClassOf(work *fleetv1.Work) restartClass {
 	default:
 		return restartRerun
 	}
-}
-
-// isUpdate reports whether work is an UpdateOrrery.
-func isUpdate(work *fleetv1.Work) bool {
-	return work.GetUpdateOrrery() != nil
 }
 
 // isCancel reports whether work is a cancel Work.
@@ -145,44 +132,37 @@ func recordPath(stateDir, dir, id string) (string, error) {
 	return filepath.Join(stateDir, dir, id), nil
 }
 
-// doneState is what the done file of a Work holds. result is the Result the Work was answered with, or nil. started is
-// whether the file is empty, which marks an install that has started and has no Result yet. A Work with no done file has
-// neither.
-type doneState struct {
-	result  *fleetv1.Result
-	started bool
-}
-
-// readDone returns the state that the done file at path holds. A file that cannot be read or decoded is an error, since
-// the agent cannot tell what it answered or started. An answered Work's Result always names the Work's id, so it is never
-// empty, and an empty file is an install that has started.
-func readDone(path string) (doneState, error) {
+// readDone returns the Result that the done file at path holds, or nil when it holds none. A file that cannot be read or
+// decoded is an error, since the agent cannot tell what it answered. An answered Work's Result always names the Work's id, so
+// an empty file, which marked a started install in an earlier build, holds no Result.
+func readDone(path string) (*fleetv1.Result, error) {
 	//nolint:gosec // G304: the path is the done file of a valid id under the state directory, which donePath builds.
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return doneState{}, nil
+		return nil, nil
 	}
 	if err != nil {
-		return doneState{}, fmt.Errorf("fleetagent: read the done file %s: %w", path, err)
+		return nil, fmt.Errorf("fleetagent: read the done file %s: %w", path, err)
 	}
 	if len(data) == 0 {
-		return doneState{started: true}, nil
+		return nil, nil
 	}
 	result := &fleetv1.Result{}
 	if err = proto.Unmarshal(data, result); err != nil {
-		return doneState{}, fmt.Errorf("fleetagent: decode the done file %s: %w", path, err)
+		return nil, fmt.Errorf("fleetagent: decode the done file %s: %w", path, err)
 	}
-	return doneState{result: result}, nil
+	return result, nil
 }
 
-// doneOf returns the done state of the Work that id names under stateDir. An id that names no record has none.
-func doneOf(stateDir, id string) (doneState, error) {
+// doneOf returns the Result recorded for the Work that id names under stateDir, or nil when none is. An id that names no
+// record has none.
+func doneOf(stateDir, id string) (*fleetv1.Result, error) {
 	if !validRecordID(id) {
-		return doneState{}, nil
+		return nil, nil
 	}
 	path, err := donePath(stateDir, id)
 	if err != nil {
-		return doneState{}, err
+		return nil, err
 	}
 	return readDone(path)
 }
@@ -229,8 +209,8 @@ func readStarted(path string) (*fleetv1.Work, bool, error) {
 }
 
 // writeDone stores data as the done file at path, so that the state it holds survives a restart. The data is written to
-// a temporary file in the same directory, synced, and renamed into place, so a file at path is always whole, and empty
-// data marks a started install. The directory is made when it is missing. A failure removes the temporary file.
+// a temporary file in the same directory, synced, and renamed into place, so a file at path is always whole. The directory
+// is made when it is missing. A failure removes the temporary file.
 func writeDone(path string, data []byte) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -304,9 +284,9 @@ func interruptedResult(id, build string) *fleetv1.Result {
 }
 
 // recoverRecords answers, on this host, each started Work that has no Result and whose kind must not be carried out again:
-// its done file gets an INTERRUPTED Result, which resendRecords sends. A Work of a kind that is carried out again, and an
-// install, keep their started file, and are carried out when they are delivered again. A Work that a live run of runs
-// carries out is left to that run. It runs before each Take stream opens.
+// its done file gets an INTERRUPTED Result, which resendRecords sends. A Work of a kind that is carried out again keeps
+// its started file, and is carried out when it is delivered again. A Work that a live run of runs carries out is left to
+// that run. It runs before each Take stream opens.
 func recoverRecords(cfg Config, runs *hostRuns) error {
 	ids, err := recordIDs(cfg.StateDir, startedDir)
 	if err != nil {
@@ -325,11 +305,11 @@ func recoverRecord(cfg Config, runs *hostRuns, id string) error {
 	if runs.live(id) {
 		return nil
 	}
-	prior, err := doneOf(cfg.StateDir, id)
+	recorded, err := doneOf(cfg.StateDir, id)
 	if err != nil {
 		return err
 	}
-	if prior.result != nil {
+	if recorded != nil {
 		return nil
 	}
 	path, err := startedPath(cfg.StateDir, id)
@@ -371,14 +351,14 @@ func resendRecord(ctx context.Context, cfg Config, runs *hostRuns, id string) er
 	if runs.live(id) {
 		return nil
 	}
-	prior, err := doneOf(cfg.StateDir, id)
+	recorded, err := doneOf(cfg.StateDir, id)
 	if err != nil {
 		return err
 	}
-	if prior.result == nil {
+	if recorded == nil {
 		return nil
 	}
-	return sendRecorded(ctx, cfg, runs, id, prior.result)
+	return sendRecorded(ctx, cfg, runs, id, recorded)
 }
 
 // sendRecorded sends result, which the done file of the Work id holds, through Report. Once Report returns without

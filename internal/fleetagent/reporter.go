@@ -17,7 +17,6 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/fleetctl"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
@@ -224,31 +223,11 @@ func (r *reporter) hostReadings(ctx context.Context) (*fleetv1.HostReadings, str
 	if r.cfg.Readings == nil {
 		return nil, "no readings are configured"
 	}
-	readings, err := r.cfg.Readings(ctx)
-	if err != nil && readings.State.Sample != nil {
-		return &fleetv1.HostReadings{Sample: readings.State.Sample}, err.Error()
-	}
+	load, err := r.cfg.Readings(ctx)
 	if err != nil {
 		return nil, err.Error()
 	}
-	return &fleetv1.HostReadings{
-		Sample:            readings.State.Sample,
-		LoadPercent:       readings.Load.LoadPercent,
-		MemoryPercent:     readings.Load.MemoryPercent,
-		PressureSomeAvg10: readings.State.PressureSomeAvg10,
-		PressureRead:      readings.State.PressureRead,
-		MemTotal:          readings.State.MemTotal,
-		MemAvailable:      readings.State.MemAvailable,
-		Cpus:              int64(readings.State.CPUs),
-		GateSliceCpuUsec:  readings.State.GateSliceCPUUsec,
-		GateSliceMemory:   readings.State.GateSliceMemory,
-		Scopes:            maps.Clone(readings.State.Scopes),
-		BusyCpus:          readings.State.BusyCPUs,
-		Gpus:              int64(readings.State.GPUs),
-		GpuBusy:           readings.State.GPUBusy,
-		VramTotal:         readings.State.VRAMBytes,
-		VramUsed:          readings.State.VRAMUsed,
-	}, ""
+	return &fleetv1.HostReadings{LoadPercent: load.LoadPercent, MemoryPercent: load.MemoryPercent}, ""
 }
 
 // buildHeartbeat returns the host's heartbeat: its panes, its folders and roots, its build and the protocol version. It
@@ -263,12 +242,11 @@ func (r *reporter) buildHeartbeat(ctx context.Context) (*fleetv1.Heartbeat, erro
 		list = node.FoldersUnder
 	}
 	return &fleetv1.Heartbeat{
-		Panes:         r.hostPanes(ctx, listed),
-		Folders:       list(r.cfg.Roots),
-		Roots:         r.cfg.Roots,
-		Build:         r.cfg.Build,
-		Protocol:      fleetctl.ProtocolVersion,
-		FleetFeatures: fleet.ReadOnly{}.Advertise(),
+		Panes:    r.hostPanes(ctx, listed),
+		Folders:  list(r.cfg.Roots),
+		Roots:    r.cfg.Roots,
+		Build:    r.cfg.Build,
+		Protocol: fleetctl.ProtocolVersion,
 	}, nil
 }
 

@@ -17,18 +17,18 @@ import (
 	"github.com/joshsymonds/orrery/internal/holderhost"
 )
 
-// directorKeeper is the Keeper of a host whose node carries out its launches. A launch Work goes to the node in its wire form,
+// nodeLaunchKeeper is the Keeper of a host whose node carries out its launches. A launch Work goes to the node in its wire form,
 // as a remote node receives it, and the node's Agent runs it, so the holder is launched as the node launches it. Its other
 // Works run on the fakeKeeper.
-type directorKeeper struct {
+type nodeLaunchKeeper struct {
 	*fakeKeeper
 }
 
-// Compile-time check that directorKeeper is a fleethost.Keeper.
-var _ fleethost.Keeper = directorKeeper{}
+// Compile-time check that nodeLaunchKeeper is a fleethost.Keeper.
+var _ fleethost.Keeper = nodeLaunchKeeper{}
 
 // CallHost sends a launch Work to the node's Agent through its wire form, and any other Work on the fakeKeeper.
-func (k directorKeeper) CallHost(ctx context.Context, name string, work *fleetv1.Work) (*fleetv1.Result, error) {
+func (k nodeLaunchKeeper) CallHost(ctx context.Context, name string, work *fleetv1.Work) (*fleetv1.Result, error) {
 	if work.GetLaunch() == nil {
 		return k.fakeKeeper.CallHost(ctx, name, work)
 	}
@@ -44,8 +44,8 @@ func (k directorKeeper) CallHost(ctx context.Context, name string, work *fleetv1
 	return k.agent.Answer(ctx, &received), nil
 }
 
-// directorSpec returns a Spec with every Director field set.
-func directorSpec() holderhost.Spec {
+// roleSpec returns a Spec with every role field set.
+func roleSpec() holderhost.Spec {
 	return holderhost.Spec{
 		Model:              "chatgpt/astra",
 		Effort:             "high",
@@ -116,17 +116,17 @@ func nodeArgs(t *testing.T, f *fixture, host *fleethost.Host, id string, spec ho
 	return awaitArgs(t, f, id, sess, dir)
 }
 
-// TestDirectorRoleFieldsReachNodeArgv launches a session with every Director field set through a host whose node launches it.
+// TestRoleFieldsReachNodeArgv launches a session with every role field set through a host whose node launches it.
 // The node's claude is launched with the argv the controller's Local builds for the same Spec, and that argv carries each field
 // as its flag: --effort, --append-system-prompt, --tools and --disallowedTools.
-func TestDirectorRoleFieldsReachNodeArgv(t *testing.T) {
+func TestRoleFieldsReachNodeArgv(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	host := fleethost.New(fleethost.Config{Name: hostName, Keeper: directorKeeper{fakeKeeper: f.keeper}})
-	spec := directorSpec()
+	host := fleethost.New(fleethost.Config{Name: hostName, Keeper: nodeLaunchKeeper{fakeKeeper: f.keeper}})
+	spec := roleSpec()
 
-	got := nodeArgs(t, f, host, "director-node", spec)
-	want := controllerArgs(t, f, "director-controller", spec)
+	got := nodeArgs(t, f, host, "role-node", spec)
+	want := controllerArgs(t, f, "role-controller", spec)
 	if !slices.Equal(got, want) {
 		t.Fatalf("node argv = %q, want the controller's argv %q", got, want)
 	}
@@ -143,12 +143,12 @@ func TestDirectorRoleFieldsReachNodeArgv(t *testing.T) {
 	}
 }
 
-// TestDirectorRoleEmptyAllowListArrivesAsEmptyTools launches a session whose tools list is set and empty through a host whose
+// TestRoleEmptyAllowListArrivesAsEmptyTools launches a session whose tools list is set and empty through a host whose
 // node launches it. The node's claude is launched with --tools and an empty argument, as the controller's Local builds it.
-func TestDirectorRoleEmptyAllowListArrivesAsEmptyTools(t *testing.T) {
+func TestRoleEmptyAllowListArrivesAsEmptyTools(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	host := fleethost.New(fleethost.Config{Name: hostName, Keeper: directorKeeper{fakeKeeper: f.keeper}})
+	host := fleethost.New(fleethost.Config{Name: hostName, Keeper: nodeLaunchKeeper{fakeKeeper: f.keeper}})
 	spec := holderhost.Spec{Tools: []string{}}
 
 	got := nodeArgs(t, f, host, "empty-node", spec)
@@ -161,13 +161,13 @@ func TestDirectorRoleEmptyAllowListArrivesAsEmptyTools(t *testing.T) {
 	}
 }
 
-// TestDirectorRoleNoneSetLaunchesTodaysArgv launches a Spec with no Director field set through a host whose node launches it.
+// TestRoleNoneSetLaunchesTodaysArgv launches a Spec with no role field set through a host whose node launches it.
 // The node's claude is launched with the argv the controller's Local builds for the same Spec, and that argv carries none of the
-// four Director flags.
-func TestDirectorRoleNoneSetLaunchesTodaysArgv(t *testing.T) {
+// four role flags.
+func TestRoleNoneSetLaunchesTodaysArgv(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	host := fleethost.New(fleethost.Config{Name: hostName, Keeper: directorKeeper{fakeKeeper: f.keeper}})
+	host := fleethost.New(fleethost.Config{Name: hostName, Keeper: nodeLaunchKeeper{fakeKeeper: f.keeper}})
 	spec := holderhost.Spec{}
 
 	got := nodeArgs(t, f, host, "plain-node", spec)
@@ -177,7 +177,7 @@ func TestDirectorRoleNoneSetLaunchesTodaysArgv(t *testing.T) {
 	}
 	for _, flag := range []string{"--effort", "--append-system-prompt", "--tools", "--disallowedTools"} {
 		if slices.Contains(got, flag) {
-			t.Fatalf("argv %q carries %s, want none of the Director flags", got, flag)
+			t.Fatalf("argv %q carries %s, want none of the role flags", got, flag)
 		}
 	}
 }
@@ -187,7 +187,7 @@ func TestDirectorRoleNoneSetLaunchesTodaysArgv(t *testing.T) {
 func TestStepRoleReachesNodeWithoutFileLookup(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	host := fleethost.New(fleethost.Config{Name: hostName, Keeper: directorKeeper{fakeKeeper: f.keeper}})
+	host := fleethost.New(fleethost.Config{Name: hostName, Keeper: nodeLaunchKeeper{fakeKeeper: f.keeper}})
 	spec := holderhost.Spec{
 		Step: true, Agent: "writer", Effort: "medium", Schema: `{"type":"object"}`,
 		Agents: `{"writer":{"description":"writer","model":"chatgpt/astra","effort":"medium","prompt":"Write"}}`,

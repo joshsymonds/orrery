@@ -49,8 +49,7 @@ const (
 	fleetSecret = "fleet-secret"
 	// fleetLogin is the login that every node of the fleet is signed in as.
 	fleetLogin = "owner@fleet.test"
-	// fleetBuild is the build that every agent runs. It is the target of the update that marks an agent ready, which an
-	// agent answers without an install since the target is its own build.
+	// fleetBuild is the build that every agent runs.
 	fleetBuild = "fleettest-build"
 	// fleetEpochUnix is the unix second the fleet's clocks start at.
 	fleetEpochUnix = 1700000000
@@ -208,7 +207,7 @@ func StartWith(tb testing.TB, opts Options, agents ...string) *Fleet {
 	}
 	for _, name := range agents {
 		fleet.beat(tb, name)
-		fleet.markReady(tb, name)
+		fleet.awaitReady(name)
 	}
 	return fleet
 }
@@ -624,16 +623,14 @@ func (f *Fleet) serve(tb testing.TB, name string) {
 		recordsRemoved = func(id string) { f.opts.RecordsRemoved(name, id) }
 	}
 	cfg := fleetagent.Config{
-		Host:      name,
-		Fleet:     client,
-		Panes:     fakePanes{panes: f.opts.Panes},
-		Roots:     []string{root},
-		Build:     fleetBuild,
-		StateDir:  stateDir,
-		RunUnit:   runUnitUnsupported,
-		UnitState: unitStateUnsupported,
-		Clock:     rig.clock,
-		HostWork:  countedHostWork{HostWork: agent, host: name, acks: f.acks},
+		Host:     name,
+		Fleet:    client,
+		Panes:    fakePanes{panes: f.opts.Panes},
+		Roots:    []string{root},
+		Build:    fleetBuild,
+		StateDir: stateDir,
+		Clock:    rig.clock,
+		HostWork: countedHostWork{HostWork: agent, host: name, acks: f.acks},
 
 		AfterSettle: f.opts.AfterSettle,
 
@@ -708,7 +705,7 @@ func (f *Fleet) RestartAgent(tb testing.TB, name string) {
 	}
 	f.serve(tb, name)
 	f.beat(tb, name)
-	f.markReady(tb, name)
+	f.awaitReady(name)
 }
 
 // DropTake ends each Take stream that the controller serves for the agent named name, as a connection that drops does, and
@@ -1085,19 +1082,17 @@ func (f *Fleet) beat(tb testing.TB, name string) {
 	f.acks.awaitBeats(name, before+1)
 }
 
-// markReady queues an update for the agent named name whose target is the build the agent runs, so the agent answers it
-// without an install. The Keeper sends a stored item once the agent's Take is open, so the answer shows that the Take
-// is open and that the agent's reports reach the Keeper.
-func (f *Fleet) markReady(tb testing.TB, name string) {
-	tb.Helper()
-	id, queued, err := f.Keeper.QueueUpdate(tb.Context(), name, fleetBuild, nil, nil)
-	if err != nil {
-		tb.Fatalf("queue the update that marks agent %s ready: %v", name, err)
+// awaitReady waits until the Take of the agent named name is open on the controller's current Keeper, so the agent can take
+// work.
+func (f *Fleet) awaitReady(name string) {
+	keeper := f.ctl.current()
+	for {
+		ready, changed := keeper.Ready(name)
+		if ready {
+			return
+		}
+		<-changed
 	}
-	if !queued {
-		tb.Fatalf("the update that marks agent %s ready was not queued", name)
-	}
-	f.acks.awaitResult(id)
 }
 
 // PushCommit commits an empty commit with message onto Origin's main, through a scratch clone of Origin, and returns
@@ -1194,16 +1189,6 @@ func (t secretTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, fmt.Errorf("fleettest: round trip: %w", err)
 	}
 	return resp, nil
-}
-
-// runUnitUnsupported is the RunUnit of each agent. The fleet's agents run no install, so it fails any run.
-func runUnitUnsupported(context.Context, string, []string) error {
-	return errors.New("fleettest: the fleet's agents run no units")
-}
-
-// unitStateUnsupported is the UnitState of each agent. The fleet's agents run no install, so it fails any read.
-func unitStateUnsupported(context.Context, string) (string, error) {
-	return "", errors.New("fleettest: the fleet's agents run no units")
 }
 
 // fakePanes is the HostPanes of each agent. Its Handler serves the panes of the fleet's Options, or lists no panes when

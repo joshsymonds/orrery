@@ -3,7 +3,6 @@ package fleethost_test
 import (
 	"context"
 	"errors"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -11,7 +10,6 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/fleethost"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/node"
 )
 
@@ -92,19 +90,11 @@ func (k *healthKeeper) requireNoWork(t *testing.T) {
 	}
 }
 
-// healthReadings returns the readings of the tests' host: its load and memory, and the rest of its state.
+// healthReadings returns the readings of the tests' host: its load and memory.
 func healthReadings() *fleetv1.HostReadings {
 	return &fleetv1.HostReadings{
-		LoadPercent:       42.5,
-		MemoryPercent:     61.25,
-		PressureSomeAvg10: 1.5,
-		PressureRead:      true,
-		MemTotal:          8 << 30,
-		MemAvailable:      4 << 30,
-		Cpus:              4,
-		GateSliceCpuUsec:  9,
-		GateSliceMemory:   7,
-		Scopes:            map[string]uint64{"unit": 3},
+		LoadPercent:   42.5,
+		MemoryPercent: 61.25,
 	}
 }
 
@@ -119,37 +109,6 @@ func requireNamed(t *testing.T, op string, err error, reasons []string) {
 			t.Fatalf("%s error = %v, want it to name %q", op, err, want)
 		}
 	}
-}
-
-// TestHealthInboxHostStateReadsNewestHealth checks that HostState is the state that the newest health's readings hold, with
-// its scopes copied, and that a read queues no Work for the host.
-func TestHealthInboxHostStateReadsNewestHealth(t *testing.T) {
-	t.Parallel()
-	keeper := &healthKeeper{health: &fleetv1.Health{Readings: healthReadings()}, received: healthReceivedAt()}
-	host := fleethost.New(fleethost.Config{Name: hostName, Keeper: keeper})
-
-	got, err := host.HostState(t.Context())
-	if err != nil {
-		t.Fatalf("HostState: %v", err)
-	}
-	want := grants.HostState{
-		PressureSomeAvg10: 1.5,
-		PressureRead:      true,
-		MemTotal:          8 << 30,
-		MemAvailable:      4 << 30,
-		CPUs:              4,
-		GateSliceCPUUsec:  9,
-		GateSliceMemory:   7,
-		Scopes:            map[string]uint64{"unit": 3},
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("HostState = %+v, want %+v", got, want)
-	}
-	got.Scopes["unit"] = 0
-	if unit := keeper.health.GetReadings().GetScopes()["unit"]; unit != 3 {
-		t.Fatalf("the scopes of HostState share the health's map: its unit is now %d, want 3", unit)
-	}
-	keeper.requireNoWork(t)
 }
 
 // TestHealthInboxLoadReadsNewestHealth checks that Load is the load and memory percents that the newest health's readings
@@ -178,9 +137,9 @@ func TestHealthInboxLoadReadsNewestHealth(t *testing.T) {
 	keeper.requireNoWork(t)
 }
 
-// TestHealthInboxHostStateWithoutReadings checks that a host with no health, whose health says its readings are unread, or
-// whose health carries no readings has no state and no load: each read is an error that names the host and the reason.
-func TestHealthInboxHostStateWithoutReadings(t *testing.T) {
+// TestHealthInboxLoadWithoutReadings checks that a host with no health, whose health says its readings are unread, or
+// whose health carries no readings has no load: the read is an error that names the host and the reason.
+func TestHealthInboxLoadWithoutReadings(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name     string
@@ -212,26 +171,21 @@ func TestHealthInboxHostStateWithoutReadings(t *testing.T) {
 			keeper := &healthKeeper{health: tc.health, received: tc.received}
 			host := fleethost.New(fleethost.Config{Name: hostName, Keeper: keeper})
 
-			_, err := host.HostState(t.Context())
-			requireNamed(t, "HostState", err, tc.reasons)
-			_, err = host.Load(t.Context())
+			_, err := host.Load(t.Context())
 			requireNamed(t, "Load", err, tc.reasons)
 			keeper.requireNoWork(t)
 		})
 	}
 }
 
-// TestHealthInboxHostStateReadError checks that a read of the health that fails is returned wrapped, so that HostState and
-// Load each match the read's own error.
-func TestHealthInboxHostStateReadError(t *testing.T) {
+// TestHealthInboxLoadReadError checks that a read of the health that fails is returned wrapped, so that Load
+// matches the read's own error.
+func TestHealthInboxLoadReadError(t *testing.T) {
 	t.Parallel()
 	readErr := errors.New("read the health: the store is closed")
 	keeper := &healthKeeper{readErr: readErr}
 	host := fleethost.New(fleethost.Config{Name: hostName, Keeper: keeper})
 
-	if _, err := host.HostState(t.Context()); !errors.Is(err, readErr) {
-		t.Fatalf("HostState = %v, want an error matching the read error", err)
-	}
 	if _, err := host.Load(t.Context()); !errors.Is(err, readErr) {
 		t.Fatalf("Load = %v, want an error matching the read error", err)
 	}

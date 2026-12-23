@@ -28,10 +28,10 @@ func (a *Agent) Answer(ctx context.Context, work *fleetv1.Work) *fleetv1.Result 
 	return result
 }
 
-// carryOut runs the work of work's kind, which Answer serves, and sets the answer it gives on result. The holder, gate and
-// session kinds, and the write and cursor kinds of a follow, run here, and the host's own kinds in carryOutHost. Git and command
-// run on ctx alone, since a Work has no connection whose end would end them: the run ends when its ctx ends, which on
-// a host is when the controller withdraws the item or the Take stream that delivered it ends.
+// carryOut runs the work of work's kind, which Answer serves, and sets the answer it gives on result. The holder and session
+// kinds, and the write and cursor kinds of a follow, run here, and the host's own kinds in carryOutHost. Git runs on ctx
+// alone, since a Work has no connection whose end would end it: the run ends when its ctx ends, which on a host is when the
+// controller withdraws the item or the Take stream that delivered it ends.
 func (a *Agent) carryOut(ctx context.Context, work *fleetv1.Work, result *fleetv1.Result) error {
 	switch kind := work.GetKind().(type) {
 	case *fleetv1.Work_Launch:
@@ -46,16 +46,6 @@ func (a *Agent) carryOut(ctx context.Context, work *fleetv1.Work, result *fleetv
 		return a.holderOp(ctx, kind.StopOrphan.GetSession(), a.cfg.Holders.StopOrphan)
 	case *fleetv1.Work_Sessions:
 		return a.sessions(ctx, result)
-	case *fleetv1.Work_GateLaunch:
-		return a.gateLaunch(ctx, kind.GateLaunch.GetGate())
-	case *fleetv1.Work_GateStop:
-		return a.gateStop(ctx, kind.GateStop.GetHolderDir(), kind.GateStop.GetKill())
-	case *fleetv1.Work_GateClear:
-		return a.gateClear(ctx, kind.GateClear.GetHolderDir())
-	case *fleetv1.Work_ExitRecord:
-		return a.exitRecord(kind.ExitRecord.GetHolderDir(), result)
-	case *fleetv1.Work_KillLeftovers:
-		return a.killLeftovers(kind.KillLeftovers.GetHolderDir())
 	case *fleetv1.Work_Write:
 		return a.write(ctx, kind.Write, result)
 	case *fleetv1.Work_Cursor:
@@ -65,24 +55,14 @@ func (a *Agent) carryOut(ctx context.Context, work *fleetv1.Work, result *fleetv
 	}
 }
 
-// carryOutHost runs the work of work's kind when carryOut does not hold it: the host's own git, command, file, liveness,
-// and pane kinds. Any other kind is unimplemented here.
+// carryOutHost runs the work of work's kind when carryOut does not hold it: the host's own git, file and pane kinds. Any
+// other kind is unimplemented here.
 func (a *Agent) carryOutHost(ctx context.Context, work *fleetv1.Work, result *fleetv1.Result) error {
 	switch kind := work.GetKind().(type) {
 	case *fleetv1.Work_Git:
 		return a.git(ctx, kind.Git.GetGit(), result)
-	case *fleetv1.Work_Command:
-		return a.command(ctx, kind.Command.GetCommand(), result)
 	case *fleetv1.Work_File:
 		return a.file(ctx, kind.File.GetFile(), result)
-	case *fleetv1.Work_ProcessAlive:
-		alive := kind.ProcessAlive
-		result.Answer = &fleetv1.Result_ProcessAlive{ProcessAlive: &fleetv1.AliveAnswer{
-			Alive: processAlive(int(alive.GetPid()), alive.GetStart()),
-		}}
-		return nil
-	case *fleetv1.Work_HolderAlive:
-		return a.holderAlive(kind.HolderAlive.GetHolderDir(), result)
 	case *fleetv1.Work_WakePane:
 		return a.wakePane(ctx, kind.WakePane, result)
 	case *fleetv1.Work_DeclinePane:
@@ -201,7 +181,7 @@ func connectResultCodePairs() []connectResultCodePair {
 	}
 }
 
-// KindName returns the name of work's kind as the Work's oneof names it, such as launch or gate_stop, and "" when work has
+// KindName returns the name of work's kind as the Work's oneof names it, such as launch or git, and "" when work has
 // no kind.
 func KindName(work *fleetv1.Work) string {
 	msg := work.ProtoReflect()
@@ -222,38 +202,15 @@ func exitAnswer(exit *holder.Exit) *fleetv1.ExitAnswer {
 
 // exitOf returns the Exit that the exit record exit holds.
 func exitOf(exit *holder.Exit) *fleetv1.Exit {
-	out := &fleetv1.Exit{
+	return &fleetv1.Exit{
 		ExitReason:  exitReasonOf(exit.Reason),
 		Code:        int64(exit.Code),
 		Signal:      exit.Signal,
 		StdoutEnd:   exit.StdoutEnd,
-		Stdout:      exit.Stdout,
-		StdoutBytes: exit.StdoutBytes,
 		Stderr:      exit.Stderr,
 		StderrBytes: exit.StderrBytes,
-		KeyLines:    exit.KeyLines,
 		MemoryKills: int64(exit.MemoryKills),
-		CostUnread:  exit.CostUnread,
 	}
-	if exit.Cost != nil {
-		out.Cost = &fleetv1.GateCost{
-			Execution:        exit.Cost.Execution,
-			CpuUsec:          exit.Cost.CPUUsec,
-			PeakBytes:        exit.Cost.PeakBytes,
-			LongestStallUsec: exit.Cost.LongestStallUsec,
-			HeldUsec:         exit.Cost.HeldUsec,
-			Gpu:              gpuUseOf(exit.Cost.GPU),
-		}
-	}
-	return out
-}
-
-// gpuUseOf returns the fleet/v1 GPUUse that use is, or nil for no GPU use.
-func gpuUseOf(use *holder.GPUUse) *fleetv1.GPUUse {
-	if use == nil {
-		return nil
-	}
-	return &fleetv1.GPUUse{GpuUsec: use.GPUUsec, PeakVramBytes: use.PeakVRAMBytes}
 }
 
 // exitReasonOf returns the ExitReason that the holder's reason names, or EXIT_REASON_UNSPECIFIED when it names none.
@@ -263,8 +220,6 @@ func exitReasonOf(reason string) fleetv1.ExitReason {
 		return fleetv1.ExitReason_EXIT_REASON_EXITED
 	case holder.ReasonStopped:
 		return fleetv1.ExitReason_EXIT_REASON_STOPPED
-	case holder.ReasonLimit:
-		return fleetv1.ExitReason_EXIT_REASON_LIMIT
 	default:
 		return fleetv1.ExitReason_EXIT_REASON_UNSPECIFIED
 	}

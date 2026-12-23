@@ -6,14 +6,10 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"maps"
 	"time"
-
-	"google.golang.org/protobuf/proto"
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
@@ -42,8 +38,8 @@ type Keeper interface {
 	// Health returns host's newest health message and the time the controller received it. A host that has sent none has an
 	// empty Health and the zero time.
 	Health(ctx context.Context, host string) (*fleetv1.Health, time.Time, error)
-	// Follow stores a follow Work in host's inbox, or finds the unsettled follow of the same session or holder_dir, and
-	// returns the follow's id. The follow's pushes are read through Feed, and its cursors are stored through Cursor.
+	// Follow stores a follow Work in host's inbox, or finds the unsettled follow of the same session, and returns
+	// the follow's id. The follow's pushes are read through Feed, and its cursors are stored through Cursor.
 	Follow(ctx context.Context, host string, work *fleetv1.Work) (string, error)
 	// Feed registers the reader of the pushes of the follow named follow on host, from the stdout offset from. The
 	// returned FollowFeed gives the bytes of each push once each, in offset order, and its Close ends the registration.
@@ -92,12 +88,6 @@ type AttachWaitFeed interface {
 	AttachWait() (hostexec.AttachWait, <-chan struct{})
 }
 
-// StallFeed is a FollowFeed that also reports the stall of its follow's gate, as hostexec.StallWatcher describes. A
-// FollowFeed that is not one reports no stall.
-type StallFeed interface {
-	Stall() (hostexec.Stall, <-chan struct{})
-}
-
 // Config is what a Host works with. Name is the orrery name of the host, as hosts.toml names it. Keeper queues the host's
 // Work and reports its reachability and heartbeat. Clock supplies the timers the holder operations wait on. Logger
 // receives what the Host logs.
@@ -109,8 +99,7 @@ type Config struct {
 }
 
 // Host is one remote host's session holders and host reports, reached through the host's inbox. Its methods are those of
-// holderhost.Host and grants.HostProcesses, and HostState, WakePane, DeclinePane, Roots, ListPanes, Load, Heard, Name and
-// Exec.
+// holderhost.Host, and WakePane, DeclinePane, Roots, ListPanes, Load, Heard, Name and Exec.
 type Host struct {
 	cfg Config
 }
@@ -127,11 +116,9 @@ func New(cfg Config) *Host {
 	return &Host{cfg: cfg}
 }
 
-// Reports is what a Host reports of its host. The host's state and load come from the host's newest health, and its folder
-// roots and its panes come from its stored heartbeat.
+// Reports is what a Host reports of its host. The host's load comes from the host's newest health, and its folder roots and
+// its panes come from its stored heartbeat.
 type Reports interface {
-	// HostState returns the host's state, as grants.HostState describes it.
-	HostState(ctx context.Context) (grants.HostState, error)
 	// Roots returns the absolute directories whose folders the host reports.
 	Roots(ctx context.Context) ([]string, error)
 	// ListPanes returns every pane of the host's tmux servers.
@@ -140,74 +127,13 @@ type Reports interface {
 	Load(ctx context.Context) (node.Load, error)
 }
 
-// Compile-time checks that *Host is the holderhost.Host, the grants.HostProcesses and the Reports of its host, and that
-// *Exec is the hostexec.Host of the same host.
+// Compile-time checks that *Host is the holderhost.Host and the Reports of its host, and that *Exec is the hostexec.Host of
+// the same host.
 var (
-	_ holderhost.Host      = (*Host)(nil)
-	_ grants.HostProcesses = (*Host)(nil)
-	_ Reports              = (*Host)(nil)
-	_ hostexec.Host        = (*Exec)(nil)
+	_ holderhost.Host = (*Host)(nil)
+	_ Reports         = (*Host)(nil)
+	_ hostexec.Host   = (*Exec)(nil)
 )
-
-// ProcessAlive reports whether the process with pid lives on the host under the start time start, as the host answers it.
-func (h *Host) ProcessAlive(ctx context.Context, pid int, start int64) (bool, error) {
-	work := &fleetv1.Work{
-		Kind: &fleetv1.Work_ProcessAlive{ProcessAlive: &fleetv1.ProcessAlive{Pid: int64(pid), Start: start}},
-	}
-	res, err := h.call(ctx, "process alive", work)
-	if err != nil {
-		return false, err
-	}
-	return h.aliveOf("process alive", res.GetProcessAlive())
-}
-
-// HolderAlive reports whether the holder directory dir lives on the host, as the host answers it.
-func (h *Host) HolderAlive(ctx context.Context, dir string) (bool, error) {
-	work := &fleetv1.Work{Kind: &fleetv1.Work_HolderAlive{HolderAlive: &fleetv1.HolderAlive{HolderDir: dir}}}
-	res, err := h.call(ctx, "holder alive", work)
-	if err != nil {
-		return false, err
-	}
-	return h.aliveOf("holder alive", res.GetHolderAlive())
-}
-
-// aliveOf returns whether the answer of op says a process or holder lives, or the error of an answer that carries none.
-func (h *Host) aliveOf(op string, answer *fleetv1.AliveAnswer) (bool, error) {
-	if answer == nil {
-		return false, h.missing(op)
-	}
-	return answer.GetAlive(), nil
-}
-
-// HostState returns the host's state, as the newest health the host sent carries it. It queues no Work for the host.
-func (h *Host) HostState(ctx context.Context) (grants.HostState, error) {
-	readings, err := newestReadings(ctx, h)
-	if err != nil {
-		return grants.HostState{Sample: readings.GetSample()}, err
-	}
-	return hostStateOf(readings), nil
-}
-
-// hostStateOf returns the grants.HostState that readings hold. Its Scopes are a copy, so the caller does not share the map
-// of the health message.
-func hostStateOf(readings *fleetv1.HostReadings) grants.HostState {
-	return grants.HostState{
-		Sample:            readings.GetSample(),
-		PressureSomeAvg10: readings.GetPressureSomeAvg10(),
-		PressureRead:      readings.GetPressureRead(),
-		MemTotal:          readings.GetMemTotal(),
-		MemAvailable:      readings.GetMemAvailable(),
-		CPUs:              int(readings.GetCpus()),
-		GateSliceCPUUsec:  readings.GetGateSliceCpuUsec(),
-		GateSliceMemory:   readings.GetGateSliceMemory(),
-		Scopes:            maps.Clone(readings.GetScopes()),
-		BusyCPUs:          readings.GetBusyCpus(),
-		GPUs:              int(readings.GetGpus()),
-		GPUBusy:           readings.GetGpuBusy(),
-		VRAMBytes:         readings.GetVramTotal(),
-		VRAMUsed:          readings.GetVramUsed(),
-	}
-}
 
 // newestReadings returns the readings of host's newest health. A read error is returned wrapped. A host that has sent no
 // health, or whose health carries no readings, is an error that names the host and says why.
@@ -220,14 +146,11 @@ func newestReadings(ctx context.Context, host *Host) (*fleetv1.HostReadings, err
 	if received.IsZero() {
 		return nil, fmt.Errorf("fleethost: host %s has sent no health", name)
 	}
-	readings := proto.CloneOf(health.GetReadings())
-	if readings != nil {
-		readings.Sample = grants.HealthSample(health, received)
-	}
 	if unread := health.GetReadingsUnread(); unread != "" {
-		return readings, fmt.Errorf("fleethost: host %s has no readings: %s", name, unread)
+		return nil, fmt.Errorf("fleethost: host %s has no readings: %s", name, unread)
 	}
-	if health.GetReadings() == nil {
+	readings := health.GetReadings()
+	if readings == nil {
 		return nil, fmt.Errorf("fleethost: host %s sent health with no readings", name)
 	}
 	return readings, nil
@@ -238,7 +161,7 @@ func (h *Host) Name() string {
 	return h.cfg.Name
 }
 
-// Exec returns the git, file-system and process operations of the host.
+// Exec returns the git and file-system operations of the host.
 func (h *Host) Exec() *Exec {
 	return &Exec{host: h}
 }

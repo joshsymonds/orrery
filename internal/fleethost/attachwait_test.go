@@ -27,27 +27,15 @@ const attachWaitMoved = time.Minute
 // attachWaitStdout is the stdout that the holder of an attach-wait test spools once it has ended.
 const attachWaitStdout = "ready\n"
 
-// attachWaitKind is a kind of follow the attach-wait tests run: a session's, which pushes its holder's stdout, or a gate's, which
-// pushes none.
-type attachWaitKind struct {
-	name string
-	gate bool
-}
-
-// attachWaitKinds returns the kinds of follow the attach-wait tests run.
-func attachWaitKinds() []attachWaitKind {
-	return []attachWaitKind{{name: "session"}, {name: "gate", gate: true}}
-}
-
-// attachWaitFollow is a follow of an attach-wait test: the process of a session, or the held of a gate. It exposes the attach wait
-// of its follow, and it settles with its Wait.
+// attachWaitFollow is a follow of an attach-wait test: the process of a session. It exposes the attach wait of its follow, and it
+// settles with its Wait.
 type attachWaitFollow interface {
 	hostexec.AttachWaiter
 	Wait() error
 	Detach() error
 }
 
-// attachHolder is the holder of one session or gate in the attach-wait tests. It is a fake that holds the directory's lock, as a
+// attachHolder is the holder of one session in the attach-wait tests. It is a fake that holds the directory's lock, as a
 // live holder does, names this wire version in its wire file, and serves its socket. It answers no hello until the test answers
 // it, so an attach whose hello is withheld gives up on the agent's clock. Once it answers, it attaches each controller that
 // attaches, and it holds the stream it attached open until the controller goes. It counts the attaches it answers.
@@ -74,7 +62,7 @@ type attachHolder struct {
 	errs []error
 }
 
-// newAttachHolder returns the holder of the session or gate named name on the host, with its lock taken, its wire file written and
+// newAttachHolder returns the holder of the session named name on the host, with its lock taken, its wire file written and
 // its socket served. Its hellos are withheld until the test answers them. The holder is stopped when the test ends.
 func newAttachHolder(t *testing.T, fleet *fleettest.Fleet, name string) *attachHolder {
 	t.Helper()
@@ -348,29 +336,13 @@ func (h *attachHolder) await(t *testing.T, ready func() bool) {
 	}
 }
 
-// startAttachWait starts the follow of the session or gate named name on the attach-wait host, the way the host's holder is
-// followed: a session's process by Reattach at offset 0, and a gate's held by the gate's follow. The follow is detached when the
-// test ends.
-func startAttachWait(t *testing.T, fleet *fleettest.Fleet, kind attachWaitKind, name string) attachWaitFollow {
+// startAttachWait starts the follow of the session named name on the attach-wait host by a Reattach at offset 0. The follow is
+// detached when the test ends.
+func startAttachWait(t *testing.T, fleet *fleettest.Fleet, name string) attachWaitFollow {
 	t.Helper()
-	host := fleet.Holders[attachWaitHost]
-	var started any
-	if kind.gate {
-		dir, err := holder.SessionDir(filepath.Join(fleet.StateDirs[attachWaitHost], "holders"), name)
-		if err != nil {
-			t.Fatalf("holder directory of gate %s: %v", name, err)
-		}
-		held, reattachErr := host.Exec().Reattach(t.Context(), dir, "")
-		if reattachErr != nil {
-			t.Fatalf("follow gate %s: %v", name, reattachErr)
-		}
-		started = held
-	} else {
-		process, _, reattachErr := host.Reattach(t.Context(), name, 0, holder.WireVersion)
-		if reattachErr != nil {
-			t.Fatalf("follow session %s: %v", name, reattachErr)
-		}
-		started = process
+	started, _, err := fleet.Holders[attachWaitHost].Reattach(t.Context(), name, 0, holder.WireVersion)
+	if err != nil {
+		t.Fatalf("follow session %s: %v", name, err)
 	}
 	follow, ok := started.(attachWaitFollow)
 	if !ok {
@@ -414,38 +386,36 @@ func (h *attachHolder) giveUpFirstAttempt(
 }
 
 // TestFollowReportsAttachWait checks the attach wait that a follow reports to the controller. A follow whose holder holds its lock
-// and withholds its answer reports that it waits, and since when, before any output, and the process or the gate exposes it. Once
+// and withholds its answer reports that it waits, and since when, before any output, and the process exposes it. Once
 // the holder answers, the follow reports that it attached, and the wait is no longer reported. A lock that frees while the follow
 // waits settles it as an ended holder's, with no attached report. A follow whose holder answers at once reports no wait, so it reads
 // as attached, as a follow of a node that sends no report does.
 func TestFollowReportsAttachWait(t *testing.T) {
 	t.Parallel()
-	for _, kind := range attachWaitKinds() {
-		t.Run(kind.name+" withheld then answered", func(t *testing.T) {
-			t.Parallel()
-			checkWaitThenAttached(t, kind)
-		})
-		t.Run(kind.name+" lock frees while waiting", func(t *testing.T) {
-			t.Parallel()
-			checkLockFreesWhileWaiting(t, kind)
-		})
-		t.Run(kind.name+" answered at once", func(t *testing.T) {
-			t.Parallel()
-			checkAnsweredAtOnce(t, kind)
-		})
-	}
+	t.Run("withheld then answered", func(t *testing.T) {
+		t.Parallel()
+		checkWaitThenAttached(t)
+	})
+	t.Run("lock frees while waiting", func(t *testing.T) {
+		t.Parallel()
+		checkLockFreesWhileWaiting(t)
+	})
+	t.Run("answered at once", func(t *testing.T) {
+		t.Parallel()
+		checkAnsweredAtOnce(t)
+	})
 }
 
-// checkWaitThenAttached fails the test unless the follow of kind reports its wait since its first attempt, while its holder withholds
+// checkWaitThenAttached fails the test unless the follow reports its wait since its first attempt, while its holder withholds
 // the answer, and reports it attached once the holder answers.
-func checkWaitThenAttached(t *testing.T, kind attachWaitKind) {
+func checkWaitThenAttached(t *testing.T) {
 	t.Helper()
 	fleet := fleettest.Start(t, attachWaitHost)
-	name := "withheld-" + kind.name
+	const name = "withheld"
 	h := newAttachHolder(t, fleet, name)
 	fleet.AdvanceAttachClock(t, attachWaitHost, attachWaitMoved)
 	since := fleet.AttachClockNow(t, attachWaitHost)
-	follow := startAttachWait(t, fleet, kind, name)
+	follow := startAttachWait(t, fleet, name)
 
 	// The first attempt gives up once its bound passes on the agent's clock, and the follow then reports its wait.
 	wait := h.giveUpFirstAttempt(t, fleet, follow)
@@ -468,14 +438,14 @@ func checkWaitThenAttached(t *testing.T, kind attachWaitKind) {
 	h.finishAttached(t, follow)
 }
 
-// checkLockFreesWhileWaiting fails the test unless the follow of kind, whose holder's lock frees while it waits, settles as an ended
+// checkLockFreesWhileWaiting fails the test unless the follow, whose holder's lock frees while it waits, settles as an ended
 // holder's: with the child's exit, and no attach of the holder.
-func checkLockFreesWhileWaiting(t *testing.T, kind attachWaitKind) {
+func checkLockFreesWhileWaiting(t *testing.T) {
 	t.Helper()
 	fleet := fleettest.Start(t, attachWaitHost)
-	name := "ended-" + kind.name
+	const name = "ended"
 	h := newAttachHolder(t, fleet, name)
-	follow := startAttachWait(t, fleet, kind, name)
+	follow := startAttachWait(t, fleet, name)
 	if wait := h.giveUpFirstAttempt(t, fleet, follow); !wait.Waiting {
 		t.Fatal("the follow does not report that it waits once its first attempt gave up")
 	}
@@ -492,15 +462,15 @@ func checkLockFreesWhileWaiting(t *testing.T, kind attachWaitKind) {
 	}
 }
 
-// checkAnsweredAtOnce fails the test unless the follow of kind, whose holder answers its first attempt, reports no wait: it reads as
+// checkAnsweredAtOnce fails the test unless the follow, whose holder answers its first attempt, reports no wait: it reads as
 // attached.
-func checkAnsweredAtOnce(t *testing.T, kind attachWaitKind) {
+func checkAnsweredAtOnce(t *testing.T) {
 	t.Helper()
 	fleet := fleettest.Start(t, attachWaitHost)
-	name := "prompt-" + kind.name
+	const name = "prompt"
 	h := newAttachHolder(t, fleet, name)
 	h.answer()
-	follow := startAttachWait(t, fleet, kind, name)
+	follow := startAttachWait(t, fleet, name)
 	h.await(t, func() bool { return h.attaches > 0 })
 	if wait, _ := follow.AttachWait(); wait.Waiting {
 		t.Fatalf("the follow reads waiting since %v, though its first attempt attached: a follow with no report "+

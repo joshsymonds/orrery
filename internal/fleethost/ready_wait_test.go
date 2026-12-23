@@ -157,13 +157,13 @@ func endReadyTake(t *testing.T, cancel context.CancelFunc, done <-chan error) {
 
 // receiveReadyWork returns the next Work the Take sends, and fails the test when the op answers first, since the op then ended
 // without its Work being sent.
-func receiveReadyWork(t *testing.T, works <-chan *fleetv1.Work, answers <-chan aliveAnswer) *fleetv1.Work {
+func receiveReadyWork(t *testing.T, works <-chan *fleetv1.Work, answers <-chan gitAnswer) *fleetv1.Work {
 	t.Helper()
 	select {
 	case work := <-works:
 		return work
 	case answer := <-answers:
-		t.Fatalf("ProcessAlive answered %v, %v before the host took it", answer.alive, answer.err)
+		t.Fatalf("git answered %q, %v before the host took it", answer.stdout, answer.err)
 	}
 	return nil
 }
@@ -175,22 +175,6 @@ func reportResult(t *testing.T, keeper *fleetctl.Keeper, res *fleetv1.Result) {
 	if _, err := keeper.Report(t.Context(), readyHost, req); err != nil {
 		t.Fatalf("report the Result of %s: %v", res.GetId(), err)
 	}
-}
-
-// aliveAnswer is what a ProcessAlive answered with.
-type aliveAnswer struct {
-	alive bool
-	err   error
-}
-
-// startProcessAlive runs ProcessAlive of process 1 on host in its own goroutine, and returns the channel its answer comes on.
-func startProcessAlive(ctx context.Context, host *fleethost.Host) <-chan aliveAnswer {
-	answers := make(chan aliveAnswer, 1)
-	go func() {
-		alive, err := host.ProcessAlive(ctx, 1, 1)
-		answers <- aliveAnswer{alive: alive, err: err}
-	}()
-	return answers
 }
 
 // gitAnswer is what a git call answered with: the stdout that git wrote, and the error.
@@ -221,7 +205,7 @@ func TestPassMakesNoHostCallHostWaitsReady(t *testing.T) {
 		reportHeartbeat(t, keeper, fleetctl.ProtocolVersion)
 		clock.drain()
 		host := fleethost.New(fleethost.Config{Name: readyHost, Keeper: keeper, Clock: clock})
-		answers := startProcessAlive(t.Context(), host)
+		answers := startGit(t.Context(), host)
 		// The op is stored while the Keeper's lock is held for the read of the clock, so Ready, which takes that lock, answers
 		// once the op is stored, and reports that no Take is open.
 		<-clock.queued
@@ -235,13 +219,13 @@ func TestPassMakesNoHostCallHostWaitsReady(t *testing.T) {
 		}
 		works, cancelTake, takeDone := openReadyTake(t, keeper)
 		work := receiveReadyWork(t, works, answers)
-		if work.GetProcessAlive() == nil {
-			t.Fatalf("the Take sent %v, want the ProcessAlive Work", work)
+		if work.GetGit() == nil {
+			t.Fatalf("the Take sent %v, want the git Work", work)
 		}
 		reportResult(t, keeper, &fleetv1.Result{Id: work.GetId(), Ok: true,
-			Answer: &fleetv1.Result_ProcessAlive{ProcessAlive: &fleetv1.AliveAnswer{Alive: true}}})
-		if answer := <-answers; answer.err != nil || !answer.alive {
-			t.Fatalf("ProcessAlive = %v, %v, want the host's answer true", answer.alive, answer.err)
+			Answer: &fleetv1.Result_Git{Git: &fleetv1.GitAnswer{Started: true, Stdout: []byte("ok\n")}}})
+		if answer := <-answers; answer.err != nil || string(answer.stdout) != "ok\n" {
+			t.Fatalf("git = %q, %v, want the stdout the host answered", answer.stdout, answer.err)
 		}
 		endReadyTake(t, cancelTake, takeDone)
 	})
@@ -253,7 +237,7 @@ func TestPassMakesNoHostCallHostWaitsReady(t *testing.T) {
 		clock.drain()
 		host := fleethost.New(fleethost.Config{Name: readyHost, Keeper: keeper, Clock: clock})
 		works, cancelTake, takeDone := openReadyTake(t, keeper)
-		answers := startProcessAlive(t.Context(), host)
+		answers := startGit(t.Context(), host)
 		<-clock.queued
 		if ready, _ := keeper.Ready(readyHost); ready {
 			t.Fatal("Ready = true for a behind host, want false")
@@ -261,13 +245,13 @@ func TestPassMakesNoHostCallHostWaitsReady(t *testing.T) {
 
 		reportHeartbeat(t, keeper, fleetctl.ProtocolVersion)
 		work := receiveReadyWork(t, works, answers)
-		if work.GetProcessAlive() == nil {
-			t.Fatalf("the Take sent %v, want the ProcessAlive Work", work)
+		if work.GetGit() == nil {
+			t.Fatalf("the Take sent %v, want the git Work", work)
 		}
 		reportResult(t, keeper, &fleetv1.Result{Id: work.GetId(), Ok: true,
-			Answer: &fleetv1.Result_ProcessAlive{ProcessAlive: &fleetv1.AliveAnswer{Alive: true}}})
-		if answer := <-answers; answer.err != nil || !answer.alive {
-			t.Fatalf("ProcessAlive = %v, %v, want the host's answer true", answer.alive, answer.err)
+			Answer: &fleetv1.Result_Git{Git: &fleetv1.GitAnswer{Started: true, Stdout: []byte("ok\n")}}})
+		if answer := <-answers; answer.err != nil || string(answer.stdout) != "ok\n" {
+			t.Fatalf("git = %q, %v, want the stdout the host answered", answer.stdout, answer.err)
 		}
 		endReadyTake(t, cancelTake, takeDone)
 	})
@@ -303,42 +287,4 @@ func TestPassMakesNoHostCallHostWaitsReady(t *testing.T) {
 		}
 		endReadyTake(t, cancelTake, takeDone)
 	})
-}
-
-// A node reconnect must receive the original cleanup work even after a
-// long outage. The gate owner is still waiting for that exact receipt.
-func TestFinishGroupResumesOriginalRequest(t *testing.T) {
-	t.Parallel()
-	clock := newReadyClock()
-	keeper := newReadyKeeper(t, clock)
-	reportHeartbeat(t, keeper, fleetctl.ProtocolVersion)
-	remote := fleethost.New(fleethost.Config{Name: readyHost, Keeper: keeper, Clock: clock})
-	guarded, err := hostexec.GuardPass(hostexec.Map{readyHost: remote.Exec()}, nil).Host(readyHost)
-	if err != nil {
-		t.Fatal(err)
-	}
-	works, cancel, done := openReadyTake(t, keeper)
-	answer := make(chan error, 1)
-	go func() { answer <- hostexec.FinishGroup(t.Context(), guarded, "/gate") }()
-	first := <-works
-	if first.GetKillLeftovers().GetHolderDir() != "/gate" {
-		t.Fatalf("cleanup work %v", first)
-	}
-	endReadyTake(t, cancel, done)
-	clock.advance(15 * time.Minute)
-	reportHeartbeat(t, keeper, fleetctl.ProtocolVersion)
-	again, stop, ended := openReadyTake(t, keeper)
-	defer endReadyTake(t, stop, ended)
-	select {
-	case reply := <-answer:
-		t.Fatalf("ended without acknowledgement: %v", reply)
-	case replay := <-again:
-		if replay.GetId() != first.GetId() || replay.GetKillLeftovers() == nil {
-			t.Fatalf("replayed %v for %v", replay, first)
-		}
-	}
-	reportResult(t, keeper, &fleetv1.Result{Id: first.GetId(), Ok: true})
-	if err = <-answer; err != nil {
-		t.Fatal(err)
-	}
 }

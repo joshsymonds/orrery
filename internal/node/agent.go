@@ -54,13 +54,13 @@ type AgentConfig struct {
 	// Roots are the absolute directories whose folders the agent reports and checks. Each root's folders are reported
 	// together, and a folder is admitted when it lies under any one of them. Empty serves none.
 	Roots []string
-	// ConfigDir is the orrery config directory, ~/.config/orrery or $XDG_CONFIG_HOME/orrery. The git, file, gate and
-	// leftover ops may name paths under it, as they may under Roots and StateDir. Empty allows none.
+	// ConfigDir is the orrery config directory, ~/.config/orrery or $XDG_CONFIG_HOME/orrery. The git and file ops may
+	// name paths under it, as they may under Roots and StateDir. Empty allows none.
 	ConfigDir string
-	// ClaudeDir is Claude's directory, ~/.claude, where its settings live. The git, file, gate and
-	// leftover ops may name paths under it. Empty allows none.
+	// ClaudeDir is Claude's directory, ~/.claude, where its settings live. The git and file ops may name
+	// paths under it. Empty allows none.
 	ClaudeDir string
-	// Local is this machine's hostexec.Local, which the git, file, gate and leftover ops act on. Nil takes
+	// Local is this machine's hostexec.Local, which the git and file ops act on. Nil takes
 	// hostexec.NewLocal().
 	Local *hostexec.Local
 	// WakePane types text into pane of the tmux server column server when the pane is idle, and reports whether it did.

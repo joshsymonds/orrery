@@ -246,9 +246,6 @@ func checkHeartbeat(t *testing.T, hb *fleetv1.Heartbeat) {
 	if hb.GetBuild() != testBuild {
 		t.Errorf("build = %q, want %q", hb.GetBuild(), testBuild)
 	}
-	if want := (&fleetv1.FleetFeatures{ReaderVersions: []uint32{1}}); !proto.Equal(hb.GetFleetFeatures(), want) {
-		t.Errorf("fleet features = %v, want read-only %v", hb.GetFleetFeatures(), want)
-	}
 	if hb.GetProtocol() != fleetctl.ProtocolVersion {
 		t.Errorf("protocol = %d, want %d", hb.GetProtocol(), fleetctl.ProtocolVersion)
 	}

@@ -39,14 +39,11 @@ service Fleet {
   rpc WatchDesk(WatchDeskRequest) returns (stream WatchDeskResponse);
 }
 
-// Hosts is the controller-facing view of the fleet: each hosts.toml host's state and unsettled inbox, and the way to
-// queue work in a host's inbox.
+// Hosts is the controller-facing view of the fleet: each hosts.toml host's state, and the way to queue work in a host's
+// inbox.
 service Hosts {
-  // List returns every hosts.toml host, with the state it last reported and its unsettled UpdateOrrery items.
+  // List returns every hosts.toml host, with the state it last reported.
   rpc List(HostsListRequest) returns (HostsListResponse);
-
-  // QueueUpdate queues an UpdateOrrery in a host's inbox.
-  rpc QueueUpdate(HostsQueueUpdateRequest) returns (HostsQueueUpdateResponse);
 
   // Call runs one Work on a host and answers with the Result the host gives it.
   rpc Call(HostsCallRequest) returns (HostsCallResponse);
@@ -76,9 +73,6 @@ message Work {
 
   // The kind of work the item asks the host to do.
   oneof kind {
-    // UpdateOrrery asks the host to install the build of orrery that a commit names.
-    UpdateOrrery update_orrery = 2;
-
     // Screen asks the host for the text of one of its panes, as orrery.v1.Panes.Screen answers it.
     orrery.v1.ScreenRequest screen = 3;
 
@@ -134,35 +128,8 @@ message Work {
     // Git asks the host to run one git, as hostexec.Host.Git does.
     Git git = 22;
 
-    // Command asks the host to run one program, as hostexec.Host.Command does.
-    Command command = 23;
-
     // File asks the host to run one file-system method, as hostexec.Files does.
     File file = 24;
-
-    // GateLaunch asks the host to start a gate's child under a holder, as hostexec.Host.Launch does.
-    GateLaunch gate_launch = 25;
-
-    // GateStop asks the host to end the holder of a gate directory and leave the directory in place, as hostexec.Host.Stop
-    // does.
-    GateStop gate_stop = 27;
-
-    // GateClear asks the host to stop the holder of a gate directory and remove the directory, as hostexec.Host.Clear does.
-    GateClear gate_clear = 28;
-
-    // ExitRecord asks the host for the exit record that the holder of a gate directory left, as hostexec.Host.ExitRecord
-    // does.
-    ExitRecord exit_record = 29;
-
-    // KillLeftovers asks the host to kill the processes that the child of a gate directory left running, as
-    // hostexec.Host.KillLeftovers does.
-    KillLeftovers kill_leftovers = 30;
-
-    // ProcessAlive asks the host whether a process lives under a start time, as grants.HostProcesses.ProcessAlive does.
-    ProcessAlive process_alive = 31;
-
-    // HolderAlive asks the host whether the holder of a gate directory lives.
-    HolderAlive holder_alive = 32;
 
     // WakePane asks the host to type text into one of its panes when the pane is idle.
     WakePane wake_pane = 34;
@@ -174,12 +141,11 @@ message Work {
     // the item with a canceled Result unless it has given the item a Result already, and answers the cancel ok.
     Cancel cancel = 37;
 
-    // Follow asks the host to follow the holder of a session, or of a gate's holder directory when holder_dir is set. The
-    // host pushes the holder's stdout to the controller as Output reports, from the offset replay_from, for as long as the
-    // follow is unsettled, and it writes the stdin that the Write Works of this Work's id name. The follow settles with
-    // the exit record the holder writes, as an ExitAnswer of its Result. A follow of a holder the host does not have
-    // settles with RESULT_CODE_GONE, and a follow of a live holder of another wire version settles with
-    // RESULT_CODE_UNATTACHABLE.
+    // Follow asks the host to follow the holder of a session. The host pushes the holder's stdout to the controller as
+    // Output reports, from the offset replay_from, for as long as the follow is unsettled, and it writes the stdin that
+    // the Write Works of this Work's id name. The follow settles with the exit record the holder writes, as an ExitAnswer
+    // of its Result. A follow of a holder the host does not have settles with RESULT_CODE_GONE, and a follow of a live
+    // holder of another wire version settles with RESULT_CODE_UNATTACHABLE.
     Follow follow = 38;
 
     // Write asks the host to write data to the stdin of the holder that the follow named by follow reads. The host applies
@@ -193,10 +159,6 @@ message Work {
     // OpenPane asks the host to carry out one picker action on its own tmux, as the picker's Run carries out an action on the
     // controller's. The host answers with the session and pane the action reached.
     OpenPane open_pane = 41;
-
-    // AgentFolder asks the host to resolve a step's agent name against the agent folders, settings and plugins it
-    // reads on the host, and its Result answers with whether the name resolves.
-    AgentFolder agent_folder = 42;
   }
 
   // Field 36 and the name withdraw were the Withdraw field, which Cancel replaces.
@@ -222,16 +184,17 @@ message Work {
   // Field 26 and the name gate_attach were the GateAttach field, which the follow of a gate replaces.
   reserved 26;
   reserved "gate_attach";
+
+  // The kinds this protocol no longer has.
+  reserved 2, 23, 25, 27, 28, 29, 30, 31, 32, 42;
+  reserved "update_orrery", "command", "gate_launch", "gate_stop", "gate_clear", "exit_record", "kill_leftovers", "process_alive", "holder_alive", "agent_folder";
 }
 
 // WorkKind names the kind of a Work, one value for each field of the Work's kind oneof. Each value is the number of the
-// field it names, so WORK_KIND_CANCEL is 37, and 1 names no field.
+// field it names, so WORK_KIND_CANCEL is 37.
 enum WorkKind {
   // The Work has no kind.
   WORK_KIND_UNSPECIFIED = 0;
-
-  // The kind of update_orrery.
-  WORK_KIND_UPDATE_ORRERY = 2;
 
   // The kind of screen.
   WORK_KIND_SCREEN = 3;
@@ -296,36 +259,12 @@ enum WorkKind {
   // The kind of git.
   WORK_KIND_GIT = 22;
 
-  // The kind of command.
-  WORK_KIND_COMMAND = 23;
-
   // The kind of file.
   WORK_KIND_FILE = 24;
-
-  // The kind of gate_launch.
-  WORK_KIND_GATE_LAUNCH = 25;
 
   // The value 26 and the name WORK_KIND_GATE_ATTACH were the kind of gate_attach, which the follow of a gate replaces.
   reserved 26;
   reserved "WORK_KIND_GATE_ATTACH";
-
-  // The kind of gate_stop.
-  WORK_KIND_GATE_STOP = 27;
-
-  // The kind of gate_clear.
-  WORK_KIND_GATE_CLEAR = 28;
-
-  // The kind of exit_record.
-  WORK_KIND_EXIT_RECORD = 29;
-
-  // The kind of kill_leftovers.
-  WORK_KIND_KILL_LEFTOVERS = 30;
-
-  // The kind of process_alive.
-  WORK_KIND_PROCESS_ALIVE = 31;
-
-  // The kind of holder_alive.
-  WORK_KIND_HOLDER_ALIVE = 32;
 
   // The kind of wake_pane.
   WORK_KIND_WAKE_PANE = 34;
@@ -348,9 +287,6 @@ enum WorkKind {
   // The kind of open_pane.
   WORK_KIND_OPEN_PANE = 41;
 
-  // The kind of agent_folder.
-  WORK_KIND_AGENT_FOLDER = 42;
-
   // The value 36 and the name WORK_KIND_WITHDRAW were the kind of withdraw, which cancel replaces.
   reserved 36;
   reserved "WORK_KIND_WITHDRAW";
@@ -358,40 +294,16 @@ enum WorkKind {
   // The value 33 and the name WORK_KIND_HOST_STATE were the kind of host_state, which the host's Health replaces.
   reserved 33;
   reserved "WORK_KIND_HOST_STATE";
-}
 
-// UpdateOrrery asks the host to install a build of orrery on itself, by running the install argv.
-message UpdateOrrery {
-  // The full commit to install.
-  string target_build = 1;
-
-  // The install argv the host runs on itself, with {host} already replaced by the host's name.
-  repeated string argv = 2;
+  // The kinds this protocol no longer has.
+  reserved 2, 23, 25, 27, 28, 29, 30, 31, 32, 42;
+  reserved "WORK_KIND_UPDATE_ORRERY", "WORK_KIND_COMMAND", "WORK_KIND_GATE_LAUNCH", "WORK_KIND_GATE_STOP", "WORK_KIND_GATE_CLEAR", "WORK_KIND_EXIT_RECORD", "WORK_KIND_KILL_LEFTOVERS", "WORK_KIND_PROCESS_ALIVE", "WORK_KIND_HOLDER_ALIVE", "WORK_KIND_AGENT_FOLDER";
 }
 
 // CheckFolder names a directory a check_folder Work resolves on the host.
 message CheckFolder {
   // The directory to resolve.
   string dir = 1;
-}
-
-// AgentFolder names a step's agent and the environment of the step's claude process, which an agent_folder Work
-// resolves the name in on the host.
-message AgentFolder {
-  // The agent name to resolve.
-  string name = 1;
-
-  // The directory the step's claude process runs in.
-  string dir = 2;
-
-  // The HOME of the step's claude process.
-  string home = 3;
-
-  // The CLAUDE_CONFIG_DIR of the step's claude process, or empty when it is unset.
-  string config_dir = 4;
-
-  // The managed settings root of the step's claude process, or empty when it reads none.
-  string managed = 5;
 }
 
 // Launch names the session a launch Work starts under a holder on the host, and the launch it starts it with.
@@ -509,21 +421,6 @@ message GitSpec {
   int64 wait_delay = 6;
 }
 
-// Command names one program run a command Work makes on the host.
-message Command {
-  // The program run.
-  CommandSpec command = 1;
-}
-
-// CommandSpec is one program run: argv in dir, with no shell, as hostexec.CommandCall describes it.
-message CommandSpec {
-  // The directory the program runs in.
-  string dir = 1;
-
-  // The program and its arguments.
-  repeated string argv = 2;
-}
-
 // File names one file-system method a file Work calls on the host.
 message File {
   // The method and its arguments.
@@ -533,7 +430,7 @@ message File {
 // FileSpec names one file-system method and the arguments it reads. The method reads only the fields its operation
 // names, and ignores the rest.
 message FileSpec {
-  // The path the method acts on, and for symlink the link.
+  // The path the method acts on.
   string path = 2;
 
   // The root that read-rooted opens name inside.
@@ -541,12 +438,6 @@ message FileSpec {
 
   // The name that read-rooted reads inside root.
   string name = 4;
-
-  // The target that symlink links to.
-  string target = 5;
-
-  // The pattern that mkdir-temp names its directory from.
-  string pattern = 6;
 
   // The data that write writes.
   bytes data = 7;
@@ -560,23 +451,13 @@ message FileSpec {
   // A rooted read with a byte limit fails before returning a larger file. Zero reads the whole file.
   uint32 max_bytes = 10;
 
-  // Starting offset and exact file length for read_rooted_chunk.
-  int64 offset = 11;
-  int64 file_size = 12;
-
-  // Additional whole files in the same root for a bounded chunk read.
-  // Older nodes return only the first file.
-  repeated RootedFile additional_files = 13;
-
   // Field 1 and the name op were the method to call as the node protocol's FileOp string, which operation replaces.
   reserved 1;
   reserved "op";
-}
 
-// RootedFile names a direct child of the same root and its exact size.
-message RootedFile {
-  string name = 1;
-  int64 size = 2;
+  // The arguments of the methods this protocol no longer has.
+  reserved 5, 6, 11, 12, 13;
+  reserved "target", "pattern", "offset", "file_size", "additional_files";
 }
 
 // FileOperation names one hostexec.Files method, as the node protocol's FileOp names it.
@@ -602,17 +483,8 @@ enum FileOperation {
   // WriteFile on the path with the data and permission, as the op write names it.
   FILE_OPERATION_WRITE = 6;
 
-  // Symlink of the target at the path, as the op symlink names it.
-  FILE_OPERATION_SYMLINK = 7;
-
-  // MkdirTemp in the path with the pattern, as the op mkdir-temp names it.
-  FILE_OPERATION_MKDIR_TEMP = 8;
-
   // MkdirAll on the path with the permission, as the op mkdir-all names it.
   FILE_OPERATION_MKDIR_ALL = 9;
-
-  // Remove on the path, as the op remove names it.
-  FILE_OPERATION_REMOVE = 10;
 
   // RemoveAll on the path, as the op remove-all names it.
   FILE_OPERATION_REMOVE_ALL = 11;
@@ -620,92 +492,9 @@ enum FileOperation {
   // EvalSymlinks on the path, as the op eval-symlinks names it.
   FILE_OPERATION_EVAL_SYMLINKS = 12;
 
-  // A bounded read of a regular file inside root. Older agents refuse this
-  // operation instead of interpreting a range request as a whole-file read.
-  FILE_OPERATION_READ_ROOTED_CHUNK = 13;
-}
-
-// GateLaunch names the gate child a gate_launch Work starts under a holder on the host.
-message GateLaunch {
-  // The gate child to start.
-  GateSpec gate = 1;
-}
-
-// GateSpec is one gate child: a hostexec.Launch, whose fields it mirrors.
-message GateSpec {
-  // The systemd-run path that runs the holder in its own user scope, or empty to start the holder plainly.
-  string scope = 1;
-
-  // The state directory whose holders subdirectory holds the session, or empty for a fresh directory.
-  string state_dir = 2;
-
-  // The session the child runs for.
-  string session = 3;
-
-  // The absolute path of the child's program, or the orrery binary of the host when it is orrery's own.
-  string path = 4;
-
-  // The child's arguments, not counting its program.
-  repeated string args = 5;
-
-  // The child's working directory, or the current one when empty.
-  string dir = 6;
-
-  // The child's environment, which replaces the inherited one when set.
-  repeated string env = 7;
-
-  // The time, in nanoseconds, after which the holder stops the child. Zero is no limit.
-  int64 limit = 8;
-
-  // The number of newest output bytes the gate keeps in its exit record. Zero keeps the holder's default.
-  int64 tail = 9;
-
-  // The stall point of the gate's command in microseconds, the stall past which its run is exceptional. Zero for none.
-  int64 stall_point_usec = 10;
-
-  // The number of passing runs the gate's stall point is read from.
-  int32 stall_point_runs = 11;
-}
-
-// GateStop names the gate directory whose holder a gate_stop Work ends, leaving the directory in place.
-message GateStop {
-  // The holder directory of the gate.
-  string holder_dir = 1;
-  // End the holder without asking it, as holder.Kill does. A node that does not know this field stops it as before.
-  bool kill = 2;
-}
-
-// GateClear names the gate directory a gate_clear Work stops the holder of and removes.
-message GateClear {
-  // The holder directory of the gate.
-  string holder_dir = 1;
-}
-
-// ExitRecord names the gate directory whose holder's exit record an exit_record Work reads.
-message ExitRecord {
-  // The holder directory of the gate.
-  string holder_dir = 1;
-}
-
-// KillLeftovers names the gate directory whose child's leftover processes a kill_leftovers Work kills.
-message KillLeftovers {
-  // The holder directory of the gate.
-  string holder_dir = 1;
-}
-
-// ProcessAlive names the process a process_alive Work checks.
-message ProcessAlive {
-  // The process id to check.
-  int64 pid = 1;
-
-  // The start time the process must have, or 0 to ask only whether the pid lives.
-  int64 start = 2;
-}
-
-// HolderAlive names the gate directory whose holder a holder_alive Work checks.
-message HolderAlive {
-  // The holder directory of the gate.
-  string holder_dir = 1;
+  // The methods this protocol no longer has.
+  reserved 7, 8, 10, 13;
+  reserved "FILE_OPERATION_SYMLINK", "FILE_OPERATION_MKDIR_TEMP", "FILE_OPERATION_REMOVE", "FILE_OPERATION_READ_ROOTED_CHUNK";
 }
 
 // WakePane names the pane a wake_pane Work types into when the pane is idle.
@@ -735,19 +524,17 @@ message Cancel {
   string work = 1;
 }
 
-// Follow names the holder a follow Work follows: the session's holder, or the holder of a gate directory when gate is set.
+// Follow names the session whose holder a follow Work follows.
 message Follow {
-  // The session whose holder is followed. Its holder is found by this id. Empty when holder_dir names the holder.
+  // The session whose holder is followed. Its holder is found by this id.
   string session = 1;
-
-  // The holder directory of the gate whose holder is followed, in place of session.
-  string holder_dir = 2;
-
-  // Whether the holder is a gate's.
-  bool gate = 3;
 
   // The stdout offset the node's pushes of the follow start at.
   int64 replay_from = 4;
+
+  // The fields that named a gate's holder.
+  reserved 2, 3;
+  reserved "holder_dir", "gate";
 }
 
 // Write names one write to the stdin of a followed holder.
@@ -879,9 +666,9 @@ message Output {
   // report, not a push of bytes.
   AttachWait attach_wait = 4;
 
-  // The stall of the follow's gate, when the node reports one. An Output that carries stall carries no data, as one
-  // carrying attach_wait does: it is a report, not a push of bytes.
-  StallReport stall = 5;
+  // Field 5 was the stall of a gate.
+  reserved 5;
+  reserved "stall";
 }
 
 // AttachWait is the attach wait of a follow. A follow of a holder that holds its session lock and has not answered its
@@ -892,22 +679,6 @@ message AttachWait {
 
   // Whether the holder has attached.
   bool attached = 2;
-}
-
-// StallReport is the stall of a follow's gate as the node reports it: how long its run has stalled, and the stall point
-// the command is judged against.
-message StallReport {
-  // The current stall in microseconds, counted to the newest sample of the run's pulse.
-  int64 stall_usec = 1;
-
-  // The stall point of the gate's command in microseconds.
-  int64 point_usec = 2;
-
-  // The number of passing runs the stall point is read from.
-  int32 point_runs = 3;
-
-  // Whether progress ended the reported stall.
-  bool ended = 4;
 }
 
 // ReportResponse is the reply to a Report.
@@ -924,8 +695,8 @@ message ReportResponse {
 // Heartbeat is the state of a host: its panes, the folders under its roots, the roots and the build its running orrery
 // was built from.
 message Heartbeat {
-  reserved 2, 3;
-  reserved "load_percent", "memory_percent";
+  reserved 2, 3, 8;
+  reserved "load_percent", "memory_percent", "fleet_features";
 
   // Every pane of the host's tmux servers: the full listing, not a change.
   repeated HostPane panes = 1;
@@ -941,350 +712,6 @@ message Heartbeat {
 
   // The version of this protocol the host speaks.
   uint32 protocol = 7;
-
-  // Absent on older agents. Transport compatibility alone implies neither feature.
-  FleetFeatures fleet_features = 8;
-}
-
-// FleetFeatures advertises declaration formats separately from execution. No executor is active in v1.
-message FleetFeatures {
-  repeated uint32 reader_versions = 1;
-  repeated uint32 executor_versions = 2;
-}
-
-// FleetDimensions preserves missing measurements and undeclared limits, including on a partial estimate.
-message FleetDimensions {
-  optional double cpu_cores = 1;
-  optional int64 ram_bytes = 2;
-  optional int64 gpu_count = 3;
-  optional int64 vram_bytes = 4;
-}
-
-// FleetMachine identifies an authenticated machine across aliases, but not across replacements.
-message FleetMachine {
-  string machine_id = 1;
-  string incarnation = 2;
-}
-
-// FleetWorkKey names an existing work occurrence in its owning repository, not a command spelling.
-message FleetWorkKey {
-  string repository = 1;
-  FleetWorkKind kind = 2;
-  string work_id = 3;
-}
-
-enum FleetWorkKind {
-  FLEET_WORK_KIND_UNSPECIFIED = 0;
-  FLEET_WORK_KIND_GATE = 1;
-  FLEET_WORK_KIND_CAPTURE = 2;
-  FLEET_WORK_KIND_EVIDENCE_RUN = 3;
-  FLEET_WORK_KIND_REPRODUCTION = 4;
-  FLEET_WORK_KIND_COMMAND = 5;
-}
-
-// FleetRevision pins both the git objects and the digest of the selected content.
-message FleetRevision {
-  string commit = 1;
-  string tree = 2;
-  string blob = 3;
-  string sha256 = 4;
-}
-
-message FleetComponent {
-  string version = 1;
-  string sha256 = 2;
-}
-
-enum FleetSource {
-  FLEET_SOURCE_UNSPECIFIED = 0;
-  FLEET_SOURCE_PROJECT = 1;
-  FLEET_SOURCE_INSTALLED = 2;
-  FLEET_SOURCE_LEGACY_ORIGIN_ONLY = 3;
-}
-
-// FleetPins never embeds a mutable ref in place of its resolved objects. Only legacy work lacks a declaration.
-message FleetPins {
-  FleetRevision code_revision = 1;
-  FleetSource source = 2;
-  string declaration_ref = 3;
-  FleetRevision declaration = 4;
-  uint32 declaration_version = 5;
-  string profile = 6;
-  string lock_path = 7;
-  string lock_sha256 = 8;
-  string tool_entry = 9;
-  FleetComponent runner = 10;
-  FleetComponent capabilities = 11;
-  FleetComponent policy = 12;
-}
-
-// FleetRequest is an immutable record, not a Work. Keys can include a capture and its associated evidence runs.
-message FleetRequest {
-  string request_id = 1;
-  google.protobuf.Timestamp arrived = 2;
-  repeated FleetWorkKey keys = 3;
-  repeated string argv = 4;
-  FleetMachine origin = 5;
-  FleetPins pins = 6;
-  FleetDimensions minimum = 7;
-  FleetDimensions estimate = 8;
-  bool origin_only = 9;
-  FleetWorkKey reproduces = 10;
-  // Independent of the pinned profile estimate and the hard minimum.
-  FleetDimensions submitted = 11;
-  FleetProvenance provenance = 12;
-  repeated FleetFeedback prior = 13;
-}
-
-// FleetEvidence references immutable content, never an executable instruction or an inline payload.
-message FleetEvidence {
-  string artifact_id = 1;
-  string sha256 = 2;
-  int64 size_bytes = 3;
-}
-
-// FleetRecord is an immutable entry in one request's history. record_id is the identity of the selected body
-// (e.g. a pulse_id or an attempt_id). Supersession links to the older record, never erases it.
-message FleetRecord {
-  string record_id = 1;
-  string request_id = 2;
-  google.protobuf.Timestamp recorded = 3;
-  string supersedes_record_id = 4;
-  repeated FleetEvidence evidence = 5;
-  oneof body {
-    FleetBoard board = 10;
-    FleetRuling ruling = 11;
-    FleetHold hold = 12;
-    FleetLease lease = 13;
-    FleetAttempt attempt = 14;
-    FleetWake wake = 15;
-    FleetNextLook next_look = 16;
-    FleetPulse pulse = 17;
-    FleetReadings readings = 18;
-    FleetFeedback feedback = 19;
-    FleetResult result = 20;
-  }
-}
-
-message FleetBoard {
-  uint64 generation = 1;
-  repeated string request_ids = 2;
-}
-
-message FleetRuling {
-  string board_id = 1;
-  uint64 board_generation = 2;
-  string wake_id = 3;
-  string explanation = 4;
-  FleetDecision decision = 5;
-}
-
-enum FleetDecision {
-  FLEET_DECISION_UNSPECIFIED = 0;
-  FLEET_DECISION_HOLD = 1;
-  FLEET_DECISION_GRANT = 2;
-  FLEET_DECISION_RELEASE = 3;
-  FLEET_DECISION_RECONCILE = 4;
-  FLEET_DECISION_DECLINE = 5;
-}
-
-message FleetHold {
-  string ruling_id = 1;
-  string explanation = 2;
-  string next_look_id = 3;
-}
-
-// The lease record id fences ownership even if the holder name is reused.
-message FleetLease {
-  string ruling_id = 1;
-  string grant_id = 2;
-  string holder_id = 3;
-  FleetMachine machine = 4;
-  repeated string device_ids = 5;
-  repeated string resources = 6;
-  bool exclusive_host = 7;
-  google.protobuf.Timestamp expires = 8;
-  bool released = 9;
-}
-
-message FleetAttempt {
-  string lease_id = 1;
-  string grant_id = 2;
-  FleetMachine machine = 3;
-  string holder_id = 4;
-}
-
-message FleetWake {
-  string next_look_id = 1;
-  string pulse_id = 2;
-  string explanation = 3;
-}
-
-message FleetNextLook {
-  string ruling_id = 1;
-  google.protobuf.Timestamp due = 2;
-  string explanation = 3;
-}
-
-message FleetPulse {
-  string attempt_id = 1;
-  string readings_id = 2;
-  string observation = 3;
-  FleetProgress progress = 4;
-  FleetSample scope = 5;
-  repeated FleetEvidence dumps = 6;
-}
-
-// Actuals are scoped to a single attempt. GPU count is distinct from utilization.
-message FleetReadings {
-  string attempt_id = 1;
-  FleetMachine machine = 2;
-  FleetDimensions actual = 3;
-  optional int64 wall_usec = 4;
-  optional int64 cpu_usec = 5;
-  optional double gpu_utilization = 6;
-  repeated string device_ids = 7;
-  FleetSample destination_max = 8;
-  FleetSample scope = 9;
-  FleetProgress progress = 10;
-  repeated FleetEvidence dumps = 11;
-  google.protobuf.Timestamp execution_start = 12;
-  google.protobuf.Timestamp execution_end = 13;
-  repeated FleetDeviceUsage devices = 14;
-  optional int64 sampled_tree_pss_bytes = 15;
-  optional int64 wait_max_rss_bytes = 16;
-  repeated ScopeBlockIO scope_block_io = 17;
-  optional int64 scope_memory_peak_bytes = 18;
-}
-
-message FleetFeedback {
-  string attempt_id = 1;
-  string readings_id = 2;
-  string result_id = 3;
-  FleetDimensions estimate = 4;
-  string explanation = 5;
-  string request_id = 6;
-  string grant_id = 7;
-  FleetProvenance provenance = 8;
-  FleetDimensions submitted = 9;
-  FleetDimensions actual = 10;
-  // Actual minus submitted; absent unless both operands were measured or supplied.
-  FleetDimensions signed_error = 11;
-  FleetOutcome outcome = 12;
-  FleetReadings readings = 13;
-  google.protobuf.Timestamp completed = 14;
-}
-
-message FleetResult {
-  string attempt_id = 1;
-  string lease_id = 2;
-  FleetMachine machine = 3;
-  FleetOutcome outcome = 4;
-  optional int32 exit_status = 5;
-  string explanation = 6;
-  bool effect_uncertain = 7;
-}
-
-enum FleetOutcome {
-  FLEET_OUTCOME_UNSPECIFIED = 0;
-  FLEET_OUTCOME_SUCCEEDED = 1;
-  FLEET_OUTCOME_FAILED = 2;
-  FLEET_OUTCOME_INTERRUPTED = 3;
-  FLEET_OUTCOME_UNCERTAIN = 4;
-  FLEET_OUTCOME_CANCELLED = 5;
-  FLEET_OUTCOME_LOST = 6;
-}
-
-// Controller-bound requester and comparability keys, never supplied as tool authority.
-message FleetProvenance {
-  string session = 1;
-  string role = 2;
-  string project = 3;
-  string workload = 4;
-  string environment = 5;
-  FleetDimensions sizing = 6;
-  // Keys are FleetDimensions field names. Values identify history, profile, requester or fallback.
-  map<string, string> sizing_sources = 7;
-}
-
-// Percentages over the kernel's 10 and 60 second intervals, independently optional.
-message FleetPressure {
-  optional double some_avg10 = 1;
-  optional double some_avg60 = 2;
-  optional double full_avg10 = 3;
-  optional double full_avg60 = 4;
-}
-
-message FleetDeviceUsage {
-  string device_id = 1;
-  string heap_id = 2;
-  optional bool shared_ram = 3;
-  optional double utilization = 4;
-  optional int64 vram_bytes = 5;
-  optional int64 vram_total_bytes = 6;
-  optional int64 gpu_usec = 7;
-}
-
-message FleetNetwork {
-  string interface_id = 1;
-  optional uint64 rx_bytes = 2;
-  optional uint64 tx_bytes = 3;
-  optional uint64 retransmits = 4;
-  optional double rx_bytes_per_second = 5;
-  optional double tx_bytes_per_second = 6;
-  optional double retransmits_per_second = 7;
-}
-
-// A destination or scope sample. Missing and reset keys are metric paths, not a whole-sample flag.
-message FleetSample {
-  string sample_id = 1;
-  FleetMachine machine = 2;
-  string boot_id = 3;
-  string source = 4;
-  google.protobuf.Timestamp observed = 5;
-  google.protobuf.Timestamp received = 6;
-  map<string, string> missing = 7;
-  repeated string reset = 8;
-  optional double busy_cores = 9;
-  optional int64 available_ram_bytes = 10;
-  FleetDimensions capacity = 11;
-  repeated FleetDeviceUsage devices = 12;
-  FleetPressure cpu = 13;
-  FleetPressure memory = 14;
-  FleetPressure io = 15;
-  optional uint64 oom_kills = 16;
-  repeated FleetNetwork network = 17;
-  optional int64 used_ram_bytes = 18;
-  optional int64 interval_usec = 19;
-  repeated FleetDisk disks = 20;
-  FleetPressure node_io = 21;
-}
-
-// Whole devices only. Windowed rates require continuous identity and counters.
-message FleetDisk {
-  string device = 1;
-  uint64 operations = 2;
-  uint64 sectors = 3;
-  uint64 service_millis = 4;
-  uint64 busy_millis = 5;
-  uint64 in_flight = 6;
-  optional double busy_percent = 7;
-  optional double bytes_per_second = 8;
-  optional double mean_millis = 9;
-}
-
-// Cumulative scope counters, not host pressure. Held time is not a stall duration.
-message FleetProgress {
-  optional int64 held_usec = 1;
-  optional int64 longest_stall_usec = 2;
-  optional int64 stall_usec = 3;
-  optional int64 cpu_usec = 4;
-  optional int64 memory_bytes = 5;
-  optional int64 io_bytes = 6;
-  optional int64 output_bytes = 7;
-  google.protobuf.Timestamp last_progress = 8;
-  optional int64 io_unreadable = 9;
-  optional int64 wall_usec = 10;
 }
 
 // Health is the health of a host as the host's agent sent it: its clock, the stats of its status command, its readings
@@ -1313,8 +740,7 @@ message Health {
   uint32 protocol = 7;
 }
 
-// HostReadings are a host's readings as its agent samples them: its load and memory, its memory pressure, its memory
-// totals and CPUs, and the gate slice's usage.
+// HostReadings are a host's readings as its agent samples them: its load and memory.
 message HostReadings {
   // The one-minute load average over the host's online CPUs, times 100. It is not capped.
   double load_percent = 1;
@@ -1322,81 +748,9 @@ message HostReadings {
   // The host's memory in use, (MemTotal - MemAvailable) / MemTotal, times 100.
   double memory_percent = 2;
 
-  // The some avg10 of the host's memory pressure, from /proc/pressure/memory.
-  double pressure_some_avg10 = 3;
-
-  // Whether /proc/pressure/memory was read. It is false when the host has no such file.
-  bool pressure_read = 4;
-
-  // The host's total memory in bytes.
-  uint64 mem_total = 5;
-
-  // The host's available memory in bytes.
-  uint64 mem_available = 6;
-
-  // The number of the host's CPUs.
-  int64 cpus = 7;
-
-  // The gate slice's cpu.stat usage_usec.
-  uint64 gate_slice_cpu_usec = 8;
-
-  // The gate slice's memory.current in bytes.
-  uint64 gate_slice_memory = 9;
-
-  // The memory.current in bytes of each scope unit under the gate slice, by the unit's name.
-  map<string, uint64> scopes = 10;
-
-  // The host's cpu as its agent samples it. Unset when the agent read none, as an earlier release's node sends it.
-  HostCpu cpu = 11;
-
-  // The host's disk as its agent samples it. Unset when the agent read none.
-  HostDisk disk = 12;
-
-  // The host's network as its agent samples it. Unset when the agent read none.
-  HostNet net = 13;
-
-  // The CPUs in use between the agent's last two samples of /proc/stat. It is 0 when not read.
-  double busy_cpus = 14;
-
-  // The number of the host's GPUs the NVIDIA driver reports. It is 0 when the host has no nvidia-smi.
-  int64 gpus = 15;
-
-  // The GPUs busy over the host, summed over its GPUs: each GPU's utilization over 100. It is 0 when not read.
-  double gpu_busy = 16;
-
-  // The host's total GPU memory in bytes, summed over its GPUs. It is 0 when not read.
-  uint64 vram_total = 17;
-
-  // The host's GPU memory in use in bytes, summed over its GPUs. It is 0 when not read.
-  uint64 vram_used = 18;
-  FleetSample sample = 19;
-}
-
-// HostCpu is the host's cpu as its agent samples it.
-message HostCpu {
-  // The share of the host's CPU time that was busy over the last sample, from 0 to 100, across its online CPUs.
-  double busy_percent = 1;
-}
-
-// HostDisk is the host's disk as its agent samples it.
-message HostDisk {
-  // The share of the host's disk in use, from 0 to 100.
-  double used_percent = 1;
-
-  // The bytes per second the host's disks read over the last sample.
-  uint64 read_bytes_per_sec = 2;
-
-  // The bytes per second the host's disks wrote over the last sample.
-  uint64 write_bytes_per_sec = 3;
-}
-
-// HostNet is the host's network as its agent samples it.
-message HostNet {
-  // The bytes per second the host's network received over the last sample.
-  uint64 rx_bytes_per_sec = 1;
-
-  // The bytes per second the host's network sent over the last sample.
-  uint64 tx_bytes_per_sec = 2;
+  // The readings that only placement and capacity used.
+  reserved 3 to 19;
+  reserved "pressure_some_avg10", "pressure_read", "mem_total", "mem_available", "cpus", "gate_slice_cpu_usec", "gate_slice_memory", "scopes", "cpu", "disk", "net", "busy_cpus", "gpus", "gpu_busy", "vram_total", "vram_used", "sample";
 }
 
 // HostPane is one pane of a host's tmux servers, as the host's agent lists it.
@@ -1539,23 +893,11 @@ message Result {
     // Sessions answers a sessions Work with the ids of the sessions that have a holder directory on the host.
     SessionsAnswer sessions = 15;
 
-    // ExitRecord answers an exit_record Work with the exit record of the gate directory's holder.
-    ExitAnswer exit_record = 16;
-
     // Git answers a git Work with what git wrote and how it ended.
     GitAnswer git = 19;
 
-    // Command answers a command Work with what the program wrote and how it ended.
-    CommandAnswer command = 20;
-
     // File answers a file Work with what the file-system method returned.
     FileAnswer file = 21;
-
-    // ProcessAlive answers a process_alive Work with whether the process lives.
-    AliveAnswer process_alive = 22;
-
-    // HolderAlive answers a holder_alive Work with whether the holder lives.
-    AliveAnswer holder_alive = 23;
 
     // WakePane answers a wake_pane Work with whether the pane was woken.
     WakePaneAnswer wake_pane = 25;
@@ -1568,9 +910,6 @@ message Result {
 
     // OpenPane answers an open_pane Work with the session and pane the picker action reached.
     OpenAnswer open_pane = 29;
-
-    // AgentFolder answers an agent_folder Work with whether the agent name resolves on the host.
-    AgentFolderAnswer agent_folder = 30;
   }
 
   reserved 24;
@@ -1583,6 +922,10 @@ message Result {
   // Field 18 and the name gone were the Gone answer, which the follow of a session answers with.
   reserved 18;
   reserved "gone";
+
+  // The answers of the kinds this protocol no longer has.
+  reserved 16, 20, 22, 23, 30;
+  reserved "exit_record", "command", "process_alive", "holder_alive", "agent_folder";
 }
 
 // ResultCode names why a failed Result failed: a Connect code name, or a holder class the node protocol names.
@@ -1672,8 +1015,7 @@ message SessionsAnswer {
   repeated string sessions = 1;
 }
 
-// ExitAnswer is the answer of an exit_record or follow Work: the exit record of a holder, and whether the holder wrote
-// one.
+// ExitAnswer is the answer of a follow Work: the exit record of a holder, and whether the holder wrote one.
 message ExitAnswer {
   // The exit record. It is set only when written is true.
   Exit exit = 1;
@@ -1693,34 +1035,22 @@ message Exit {
   // The stdout offset just past the last byte the holder's spool holds.
   int64 stdout_end = 4;
 
-  // The tail of the child's stdout. Only a gate keeps one.
-  string stdout = 5;
-
   // The tail of the child's stderr.
   string stderr = 6;
-
-  // The key lines of the child's stdout and stderr, in the order the child wrote them. Only a gate keeps them.
-  repeated string key_lines = 7;
 
   // The number of processes of the holder's scope that the kernel killed at the scope's memory cap while the child ran.
   int64 memory_kills = 8;
 
-  // What the gate cost its holder's scope, when the cost could be read.
-  GateCost cost = 9;
-
-  // Why the cost could not be read for a gate, or empty when it was read.
-  string cost_unread = 10;
-
-  // The reason the child ended, such as exited, limit or stopped.
+  // The reason the child ended, exited or stopped.
   ExitReason exit_reason = 11;
 
   // Field 1 and the name reason were the reason the child ended as a string, which exit_reason replaces.
   reserved 1;
   reserved "reason";
 
-  // The total bytes the child wrote to its stdout, of which stdout holds the newest. Only a gate keeps a stdout tail, and a
-  // record that holds none reads 0.
-  int64 stdout_bytes = 12;
+  // The fields that only a gate's record held.
+  reserved 5, 7, 9, 10, 12;
+  reserved "stdout", "key_lines", "cost", "cost_unread", "stdout_bytes";
 
   // The total bytes the child wrote to its stderr, of which stderr holds the newest, not counting a fault the holder appended.
   // A record that holds none reads 0.
@@ -1738,37 +1068,9 @@ enum ExitReason {
   // A controller's stop, or a signal to the holder, stopped the child, as the reason stopped names it.
   EXIT_REASON_STOPPED = 2;
 
-  // A gate child ran past its gate limit, so the holder stopped it, as the reason limit names it.
-  EXIT_REASON_LIMIT = 3;
-}
-
-// GateCost is what a gate cost its holder's scope while it ran.
-message GateCost {
-  // The scope's CPU time in microseconds.
-  int64 cpu_usec = 1;
-
-  // The most memory the scope reached, in bytes.
-  int64 peak_bytes = 2;
-
-  // The longest stall of the gate's run, in microseconds. It is unset when the holder sampled none.
-  optional int64 longest_stall_usec = 3;
-
-  // The time the scope's cpu.pressure counts as full, in microseconds. It is unset when it was not read.
-  optional int64 held_usec = 4;
-
-  // What the scope's processes used of the GPUs while the gate ran. It is unset when no GPU was sampled.
-  GPUUse gpu = 5;
-  FleetReadings execution = 6;
-}
-
-// GPUUse is what a gate's scope's processes used of the GPUs while the gate ran, as the holder sampled it.
-message GPUUse {
-  // The GPU time in microseconds: each sample's SM percent of the scope's processes times the sample's interval,
-  // summed.
-  int64 gpu_usec = 1;
-
-  // The most video memory the scope's processes held at once, in bytes.
-  int64 peak_vram_bytes = 2;
+  // The value 3 was the end of a gate past its limit.
+  reserved 3;
+  reserved "EXIT_REASON_LIMIT";
 }
 
 // GitAnswer is the answer of a git Work: what git wrote and how it ended. started is false when git could not start, and
@@ -1787,29 +1089,13 @@ message GitAnswer {
   bytes stderr = 4;
 }
 
-// CommandAnswer is the answer of a command Work: what the program wrote and how it ended. started is false when the
-// program could not start, and then the other fields are empty.
-message CommandAnswer {
-  // Whether the program started.
-  bool started = 1;
-
-  // The program's exit status, or -1 when a signal ended it.
-  int64 exit_code = 2;
-
-  // What the program wrote to stdout, untrimmed.
-  bytes stdout = 3;
-
-  // What the program wrote to stderr, untrimmed.
-  bytes stderr = 4;
-}
-
 // FileAnswer is the answer of a file Work: what the file-system method returned, and the fs error it returned when that
 // error is one of the kinds errno names.
 message FileAnswer {
   // What a read returns.
   bytes data = 1;
 
-  // The path that mkdir-temp or eval-symlinks returns.
+  // The path that eval-symlinks returns.
   string path = 2;
 
   // What stat or lstat describes.
@@ -1821,12 +1107,13 @@ message FileAnswer {
   // The fs error the method returned, or FILE_ERRNO_UNSPECIFIED when it returned none of the kinds FileErrno names.
   FileErrno error = 6;
 
-  // Additional whole files in request order, including empty files.
-  repeated bytes additional_data = 7;
-
   // Field 5 and the name errno were the fs error the method returned as a string, which error replaces.
   reserved 5;
   reserved "errno";
+
+  // Field 7 was the data of a batched read.
+  reserved 7;
+  reserved "additional_data";
 }
 
 // FileErrno names an fs error a file answer carries, as the node protocol's FileErrno names it.
@@ -1865,12 +1152,6 @@ message FileInfo {
   bool is_dir = 5;
 }
 
-// AliveAnswer is the answer of a process_alive or holder_alive Work: whether the process or holder lives.
-message AliveAnswer {
-  // Whether the process or holder lives.
-  bool alive = 1;
-}
-
 // WakePaneAnswer is the answer of a wake_pane Work: whether the pane was woken.
 message WakePaneAnswer {
   // Whether the pane was woken.
@@ -1882,19 +1163,6 @@ message WakePaneAnswer {
 message WriteAnswer {
   // Whether the write's id was applied already.
   bool duplicate = 1;
-}
-
-// AgentFolderAnswer is the answer of an agent_folder Work: whether the agent name resolves on the host, the places
-// checked when it does not, and the read or parse error that stopped the check.
-message AgentFolderAnswer {
-  // Whether the name resolves: a built-in agent, or one that a folder or an enabled plugin defines.
-  bool resolves = 1;
-
-  // The places checked for the name, set only when the name does not resolve.
-  repeated string checked = 2;
-
-  // The read or parse error that stopped the check, set only when a read or parse failed.
-  string read_error = 3;
 }
 
 // ReportSeenRequest names the tmux pane the caller's host saw, and when.
@@ -1932,8 +1200,9 @@ message ReportInputRequest {
   // The session the web view views, or empty when it views no session.
   string view_session = 3;
 
-  // The epic the web view views, or empty when it views no epic.
-  string view_epic = 4;
+  // Field 4 was the epic the web view viewed.
+  reserved 4;
+  reserved "view_epic";
 }
 
 // ReportInputResponse is the reply to a ReportInput. It has no fields.
@@ -2065,42 +1334,9 @@ message HostRecord {
   // The version of this protocol the host speaks.
   uint32 protocol = 4;
 
-  // The host's UpdateOrrery items that have not been settled by a Result.
-  repeated QueuedUpdate updates = 5;
-}
-
-// QueuedUpdate is an UpdateOrrery item in a host's inbox that has not been settled by a Result.
-message QueuedUpdate {
-  // The controller's inbox id of the item, in decimal.
-  string id = 1;
-
-  // The full commit the item installs.
-  string target_build = 2;
-}
-
-// HostsQueueUpdateRequest asks for an UpdateOrrery to be queued in a host's inbox.
-message HostsQueueUpdateRequest {
-  // The orrery name of the host whose inbox takes the item.
-  string host = 1;
-
-  // The full commit to install.
-  string target_build = 2;
-
-  // The install argv the host runs on itself, as UpdateOrrery.argv gives it.
-  repeated string argv = 3;
-
-  // The decimal inbox ids of the host's unsettled UpdateOrrery items the queued item supersedes. Each one that names an
-  // unsettled UpdateOrrery of the host is settled when the item is queued.
-  repeated string supersedes = 4;
-}
-
-// HostsQueueUpdateResponse is the reply to a QueueUpdate.
-message HostsQueueUpdateResponse {
-  // The controller's inbox id of the queued item, in decimal.
-  string id = 1;
-
-  // Whether the item was queued in the host's inbox.
-  bool queued = 2;
+  // Field 5 was the host's unsettled updates.
+  reserved 5;
+  reserved "updates";
 }
 
 // HostsCallRequest asks for one Work to run on a host.
@@ -2153,13 +1389,6 @@ message HostsWatchRequest {
 message HostsWatchResponse {
   // The delta, as orrery.v1.Panes.WatchConversation streams it.
   orrery.v1.WatchConversationResponse delta = 1;
-}
-
-// Holder scope counters include holder overhead and exclude late writeback.
-message ScopeBlockIO {
-  string device = 1;
-  uint64 read_bytes = 2;
-  uint64 write_bytes = 3;
 }
 
 // One subscription snapshot. No credentials or login identifiers cross the fleet.

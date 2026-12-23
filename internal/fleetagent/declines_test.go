@@ -27,9 +27,9 @@ func unknownKindWork(id string) *fleetv1.Work {
 	return work
 }
 
-// updateWorkWithID is the UpdateOrrery Work of updateWork, under the id given.
-func updateWorkWithID(id string) *fleetv1.Work {
-	work := updateWork()
+// folderWorkWithID is the check_folder Work of folderWork, under the id given.
+func folderWorkWithID(id string) *fleetv1.Work {
+	work := folderWork()
 	work.Id = id
 	return work
 }
@@ -79,18 +79,18 @@ func TestAgentDeclinesUnreadableWork(t *testing.T) {
 	t.Parallel()
 	t.Run("unknown_kind", func(t *testing.T) {
 		t.Parallel()
-		results := answersOnOneStream(t, 2, unknownKindWork("9"), updateWork())
+		results := answersOnOneStream(t, 2, unknownKindWork("9"), folderWork())
 		checkDeclined(t, results[0], "9")
-		if !proto.Equal(results[1], targetResult()) {
-			t.Errorf("answer after the declined work = %v, want the Result of work %s", results[1], updateID)
+		if !proto.Equal(results[1], folderResult(t)) {
+			t.Errorf("answer after the declined work = %v, want the Result of work %s", results[1], folderID)
 		}
 	})
 	t.Run("unparsed_id", func(t *testing.T) {
 		t.Parallel()
-		results := answersOnOneStream(t, 2, updateWorkWithID("h7"), updateWork())
+		results := answersOnOneStream(t, 2, folderWorkWithID("h7"), folderWork())
 		checkDeclined(t, results[0], "h7")
-		if !proto.Equal(results[1], targetResult()) {
-			t.Errorf("answer after the declined work = %v, want the Result of work %s", results[1], updateID)
+		if !proto.Equal(results[1], folderResult(t)) {
+			t.Errorf("answer after the declined work = %v, want the Result of work %s", results[1], folderID)
 		}
 	})
 }

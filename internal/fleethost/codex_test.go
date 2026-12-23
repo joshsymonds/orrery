@@ -17,14 +17,14 @@ import (
 )
 
 // The host launched the process but its first answer was lost. The controller gets only the duplicate's reply.
-type redeliveredLaunch struct{ directorKeeper }
+type redeliveredLaunch struct{ nodeLaunchKeeper }
 
 func (k redeliveredLaunch) CallHost(ctx context.Context, name string, work *fleetv1.Work) (*fleetv1.Result, error) {
-	first, err := k.directorKeeper.CallHost(ctx, name, work)
+	first, err := k.nodeLaunchKeeper.CallHost(ctx, name, work)
 	if err != nil || !first.GetOk() || work.GetLaunch() == nil {
 		return first, err
 	}
-	second, err := k.directorKeeper.CallHost(ctx, name, work)
+	second, err := k.nodeLaunchKeeper.CallHost(ctx, name, work)
 	if err == nil && second.GetResultCode() != fleetv1.ResultCode_RESULT_CODE_HOLDER_LIVE {
 		return nil, fmt.Errorf("duplicate did not report a live holder: %v", second)
 	}
@@ -66,7 +66,7 @@ func TestCodexFleetSingleHandshakeOnRedelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 	host := fleethost.New(
-		fleethost.Config{Name: hostName, Keeper: redeliveredLaunch{directorKeeper{fakeKeeper: f.keeper}}},
+		fleethost.Config{Name: hostName, Keeper: redeliveredLaunch{nodeLaunchKeeper{fakeKeeper: f.keeper}}},
 	)
 	spec := holderhost.Spec{
 		Harness:            roles.HarnessCodex,

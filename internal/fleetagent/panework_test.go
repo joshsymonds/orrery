@@ -32,7 +32,7 @@ func screenAnswer() *orreryv1.ScreenResponse {
 
 // conversationAnswer is the answer of a conversation call.
 func conversationAnswer() *orreryv1.ConversationResponse {
-	return &orreryv1.ConversationResponse{Origin: "origin", Goal: "goal"}
+	return &orreryv1.ConversationResponse{Origin: "origin"}
 }
 
 // sendTextAnswer is the answer of a send_text call.

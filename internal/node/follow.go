@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
-	"path/filepath"
 	"sync"
 	"time"
 
@@ -21,26 +19,23 @@ import (
 type pushFunc = func(context.Context, *fleetv1.Output) (*fleetv1.ReportResponse, error)
 
 // Follow runs the follow work until it settles, and returns its Result, as fleetagent.HostWork describes it. The follow
-// resolves the holder that work names: the session's holder, or the holder directory of a gate. Its tender attaches the
-// holder at the follow's replay_from. A follow of a holder that a live tender already follows takes the holder over:
-// that older tender is cancelled and settles CANCELED, and this follow attaches once the older tender has detached, so
-// the tender is the holder's only attacher.
+// resolves the holder of the session that work names, and its tender attaches the holder at the follow's replay_from. A
+// follow of a holder that a live tender already follows takes the holder over: that older tender is cancelled and settles
+// CANCELED, and this follow attaches once the older tender has detached, so the tender is the holder's only attacher.
 // Each out frame of the holder's stdout is pushed with the follow's id, its offset and its bytes. A push answered with need
 // re-attaches at that offset, and a push answered with hold pushes nothing more until a cursor for the follow arrives, and
 // then pushes from that cursor's replay_from. A registration whose consumed and replay_from are equal, below what the follow has
 // pushed, restarts the pushes at that replay_from. When the child ends, the tender pushes the rest of the spool and settles ok
 // with the exit record. A follow of a holder that has already ended pushes its spool from replay_from and settles the same
-// way. A gate's follow pushes no output and settles with the gate's exit record. A holder the host does not have settles
-// GONE, and a live holder of another wire version settles UNATTACHABLE, without attaching. A holder that refuses the attach,
+// way. A holder the host does not have settles GONE, and a live holder of another wire version settles UNATTACHABLE,
+// without attaching. A holder that refuses the attach,
 // since its child has ended or the follow's offset lies outside the output it retains, settles OUT_OF_RANGE at once, with no
 // attach wait, so the controller queues the follow again at the offset it needs. A live holder that holds its lock
 // but does not answer the attach, whether its socket is not served yet, refuses the connection, or cuts it off, is attached
 // again on the agent's clock, until it answers, its lock is free, or it speaks another wire version. No attempt is stopped
 // and no holder is sent a stop for it. When the follow's first attempt fails so, the follow pushes an attach wait that starts
 // at that attempt, before any output, and once it attaches after that, it pushes an attach wait that says so. A push's
-// answer does not hold or restart the follow (see attachAwaiting). Once the follow has attached its holder, the tender reads the
-// holder's pulse on each tick of the agent's clock until the follow ends, and pushes the stall reports the pulse calls for (see
-// watchStall).
+// answer does not hold or restart the follow (see attachAwaiting).
 func (a *Agent) Follow(
 	ctx context.Context,
 	work *fleetv1.Work,
@@ -112,42 +107,26 @@ func (a *Agent) SettleWrite(follow, write string) {
 	}
 }
 
-// newTender returns the tender that follows the holder spec names, for the follow Work id, with push as its push. A
-// session's holder is found by its id, and a gate's by its holder directory, which must lie in the agent's allowed
-// directories. A holder the host does not have fails with holder.ErrGone.
+// newTender returns the tender that follows the holder of the session spec names, for the follow Work id, with push as its
+// push. A holder the host does not have fails with holder.ErrGone.
 func (a *Agent) newTender(id string, spec *fleetv1.Follow, push pushFunc) (*tender, error) {
-	follower := &tender{
+	dir, err := a.holderOf(spec.GetSession())
+	if err != nil {
+		return nil, err
+	}
+	return &tender{
 		a:             a,
 		id:            id,
+		key:           spec.GetSession(),
+		dir:           dir,
 		from:          spec.GetReplayFrom(),
-		gate:          spec.GetGate(),
 		push:          push,
 		changed:       make(chan struct{}),
 		wake:          make(chan struct{}, 1),
 		writes:        make(map[string]*pendingWrite),
 		settledWrites: make(map[string]bool),
 		dropped:       make(chan struct{}),
-	}
-	if follower.gate {
-		dir := spec.GetHolderDir()
-		if err := a.checkPaths(dir); err != nil {
-			return nil, err
-		}
-		if _, err := lstatUnder(filepath.Dir(dir), filepath.Base(dir)); err != nil {
-			if errors.Is(err, fs.ErrNotExist) {
-				return nil, fmt.Errorf("node: gate %s is unknown: %w", dir, holder.ErrGone)
-			}
-			return nil, fmt.Errorf("node: inspect gate %s: %w", dir, err)
-		}
-		follower.dir, follower.key = dir, filepath.Base(dir)
-		return follower, nil
-	}
-	dir, err := a.holderOf(spec.GetSession())
-	if err != nil {
-		return nil, err
-	}
-	follower.dir, follower.key = dir, spec.GetSession()
-	return follower, nil
+	}, nil
 }
 
 // errSuperseded is the cause of the run of a tender that a later follow of its holder takes over.
@@ -215,7 +194,7 @@ type tender struct {
 	a *Agent
 	// id is the follow Work's id, which the pushes and the writes name.
 	id string
-	// key names the holder the tender follows in its messages: the session, or the base name of the gate directory.
+	// key names the holder the tender follows in its messages: the session.
 	key string
 	// dir is the holder directory the tender follows.
 	dir string
@@ -223,8 +202,6 @@ type tender struct {
 	cancel context.CancelCauseFunc
 	// dropped closes once the tender has been dropped from its agent, which is once it has detached from the holder.
 	dropped chan struct{}
-	// gate reports whether the holder is a gate's, whose follow pushes no output.
-	gate bool
 	// from is the replay_from the follow starts at.
 	from int64
 	// push sends each piece of stdout to the controller.
@@ -236,12 +213,6 @@ type tender struct {
 	// reported has not been reported as attached (see reportWait). Only the follow's run reads and sets them.
 	attempts int
 	waiting  bool
-	// watching is set once the follow has attached its holder, and stopWatch ends the stall watch that the attach starts (see
-	// startWatch). Only the follow's run reads and sets them.
-	watching  bool
-	stopWatch func()
-	// stall is the stall the follow has reported of its holder's run, which guards its own fields (see stallWatch).
-	stall stallWatch
 
 	// mu guards every field below.
 	mu sync.Mutex
@@ -308,12 +279,11 @@ type streamEnd struct {
 // holder's lock, and a later holder of the session may hold that lock before the stop is due, so the follow does not wait on it.
 func (t *tender) run(ctx context.Context) (*holder.Exit, error) {
 	defer t.finish()
-	defer t.endWatch()
 	from := t.from
 	for {
 		end, err := t.follow(ctx, from)
 		if err != nil {
-			return nil, t.runErr(err)
+			return nil, err
 		}
 		if end.done {
 			go t.stopScope(ctx)
@@ -364,7 +334,7 @@ func (t *tender) follow(ctx context.Context, from int64) (streamEnd, error) {
 	case err != nil:
 		return streamEnd{}, err
 	}
-	if err = t.reportAttach(ctx); err != nil {
+	if err = t.reportAttached(ctx); err != nil {
 		t.detach(conn)
 		return streamEnd{}, err
 	}
@@ -500,9 +470,6 @@ func (t *tender) stream(ctx context.Context, conn *holder.Conn) (streamEnd, erro
 		}
 		switch frame.Type {
 		case holder.TypeOut:
-			if t.gate {
-				continue
-			}
 			t.advance(frame.Offset + int64(len(frame.Data)))
 			seen := t.cursorCount()
 			resp, pushErr := t.push(ctx, &fleetv1.Output{Follow: t.id, Offset: frame.Offset, Data: frame.Data})
@@ -530,8 +497,7 @@ func (t *tender) stream(ctx context.Context, conn *holder.Conn) (streamEnd, erro
 	}
 }
 
-// spooled streams the holder's spool from offset from, once the holder has ended, and then returns the child's exit record. A
-// gate's follow pushes no output, and returns the record alone.
+// spooled streams the holder's spool from offset from, once the holder has ended, and then returns the child's exit record.
 func (t *tender) spooled(ctx context.Context, from int64) (streamEnd, error) {
 	gone, err := holder.OpenGone(t.dir, from)
 	// A completed spool cannot recover missing bytes. Use the same refusal
@@ -543,11 +509,9 @@ func (t *tender) spooled(ctx context.Context, from int64) (streamEnd, error) {
 	if err != nil {
 		return streamEnd{}, fmt.Errorf("node: open the spool of follow %s: %w", t.id, err)
 	}
-	if !t.gate {
-		next, stopped, pushErr := t.pushSpool(ctx, gone.Stdout(), from)
-		if pushErr != nil || stopped {
-			return next, pushErr
-		}
+	next, stopped, err := t.pushSpool(ctx, gone.Stdout(), from)
+	if err != nil || stopped {
+		return next, err
 	}
 	exit, found := gone.Exit()
 	end := streamEnd{done: true}

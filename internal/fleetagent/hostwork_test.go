@@ -144,8 +144,8 @@ func TestTakeHostWorkUnimplemented(t *testing.T) {
 	}
 }
 
-// endingHostWork is the HostWork of the run tests. Its Answer of a command blocks until its ctx ends, then records the id of
-// the command on ended, and returns its Result. Any other Work is answered at once. Link is not called in these tests, so the
+// endingHostWork is the HostWork of the run tests. Its Answer of a git run blocks until its ctx ends, then records the id of
+// the run on ended, and returns its Result. Any other Work is answered at once. Link is not called in these tests, so the
 // embedded nil HostWork supplies it.
 type endingHostWork struct {
 	fleetagent.HostWork
@@ -154,7 +154,7 @@ type endingHostWork struct {
 
 // Answer answers work as endingHostWork describes.
 func (h endingHostWork) Answer(ctx context.Context, work *fleetv1.Work) *fleetv1.Result {
-	if work.GetCommand() != nil {
+	if work.GetGit() != nil {
 		<-ctx.Done()
 		h.ended <- work.GetId()
 	}

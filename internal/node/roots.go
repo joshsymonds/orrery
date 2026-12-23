@@ -217,17 +217,3 @@ func lstatUnder(dir, name string) (fs.FileInfo, error) {
 	})
 	return info, err
 }
-
-// readFileUnder returns the contents of the file name under dir, through an os.Root of dir.
-func readFileUnder(dir, name string) ([]byte, error) {
-	var data []byte
-	err := withRoot(dir, func(root *os.Root) error {
-		var readErr error
-		data, readErr = root.ReadFile(name)
-		if readErr != nil {
-			return fmt.Errorf("node: read %s: %w", name, readErr)
-		}
-		return nil
-	})
-	return data, err
-}

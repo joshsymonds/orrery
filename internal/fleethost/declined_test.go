@@ -10,6 +10,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/fleethost"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/holderhost"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 )
 
 // declinedBuild is the build the fake agent of the declined test runs, and declinedDetail the detail of the failed Result it
@@ -93,15 +94,15 @@ func TestAgentDeclinesUnreadableWorkSettlesFailed(t *testing.T) {
 		heard:    heard,
 		changed:  make(chan struct{}),
 	}
-	_, err := newHost(keeper).ProcessAlive(t.Context(), 1, 1)
+	_, err := newHost(keeper).Exec().Git(t.Context(), hostexec.GitCall{Dir: "/", Args: []string{"status"}})
 	if err == nil || !strings.Contains(err.Error(), declinedDetail) {
-		t.Fatalf("ProcessAlive = %v, want an error that carries the declined Result's detail %q", err, declinedDetail)
+		t.Fatalf("Git = %v, want an error that carries the declined Result's detail %q", err, declinedDetail)
 	}
 	if errors.Is(err, holderhost.ErrUnreachable) {
-		t.Errorf("ProcessAlive = %v, want an error that does not match ErrUnreachable", err)
+		t.Errorf("Git = %v, want an error that does not match ErrUnreachable", err)
 	}
 	if keeper.calls != 1 {
-		t.Errorf("ProcessAlive asked the host %d times, want once", keeper.calls)
+		t.Errorf("Git asked the host %d times, want once", keeper.calls)
 	}
 	reachable, changed := keeper.Reach("h1")
 	if !reachable || keeper.Heard("h1") != heard {

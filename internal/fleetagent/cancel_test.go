@@ -13,7 +13,7 @@ import (
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 )
 
-// carryHostWork is the HostWork of the cancel tests. Its Answer of a command counts the carry-out and signals started, and then
+// carryHostWork is the HostWork of the cancel tests. Its Answer of a git run counts the carry-out and signals started, and then
 // waits until release is closed or its ctx ends. When ctx ends first it signals ended, and it answers an ok Result, which the
 // node must not send for a run that a cancel ended. Any other Work is answered at once. Link is not called in these tests, so
 // the embedded nil HostWork supplies it.
@@ -32,7 +32,7 @@ func newCarryHostWork() *carryHostWork {
 
 // Answer answers work as carryHostWork describes.
 func (h *carryHostWork) Answer(ctx context.Context, work *fleetv1.Work) *fleetv1.Result {
-	if work.GetCommand() != nil {
+	if work.GetGit() != nil {
 		h.carried.Add(1)
 		h.started <- struct{}{}
 		select {
@@ -44,10 +44,10 @@ func (h *carryHostWork) Answer(ctx context.Context, work *fleetv1.Work) *fleetv1
 	return &fleetv1.Result{Id: work.GetId(), Ok: true}
 }
 
-// cancelRunWork returns the command host-work item with id, whose run the cancel tests start.
+// cancelRunWork returns the git host-work item with id, whose run the cancel tests start.
 func cancelRunWork(id string) *fleetv1.Work {
-	return &fleetv1.Work{Id: id, Kind: &fleetv1.Work_Command{Command: &fleetv1.Command{
-		Command: &fleetv1.CommandSpec{Dir: "/", Argv: []string{"true"}},
+	return &fleetv1.Work{Id: id, Kind: &fleetv1.Work_Git{Git: &fleetv1.Git{
+		Git: &fleetv1.GitSpec{Dir: "/", Args: []string{"status"}},
 	}}}
 }
 

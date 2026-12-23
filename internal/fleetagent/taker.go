@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strconv"
 	"time"
 
 	"connectrpc.com/connect"
@@ -15,10 +14,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/rpcretry"
 )
 
-// unitWatch is how often the agent checks the units of the installs that its open Take stream has started and not yet
-// answered, while the stream waits for its next Work. It is counted on cfg.Clock.
-const unitWatch = 10 * time.Second
-
 // Take holds the controller's Take stream open for the host and carries out each Work the stream delivers. Each Work is
 // recorded before it is carried out: its started file holds the Work, and each Result it yields is stored in its done file
 // before it is sent through Report. The controller settles a Work by the Result that Report stores, and once Report returns
@@ -27,15 +22,11 @@ const unitWatch = 10 * time.Second
 // started Work that the kind decides must not be carried out again with an INTERRUPTED Result (see restartClassOf). A
 // Work of any other kind that was started and has no Result is carried out again when it is delivered again.
 //
-// An UpdateOrrery keeps its install's done file, which is empty until the install has a Result. A started install is
-// checked on its unit every unitWatch while its stream stays open, and is answered as soon as its unit has ended, with no
-// new delivery. An install that would start waits, unanswered and with no done file, while the unit of any started install
-// is active or activating. Waiting installs start one at a time, in id order, on the unitWatch tick once no such unit is
-// active or activating. A host-work run keeps its run for the process, and it is answered when its run ends, whether or
-// not a stream is open then. A stream that breaks, and an attempt that fails to answer a Work or send a recorded Result,
-// is followed by a new stream after the RPC retry delay on cfg.Clock, with no count of tries. Take returns nil when ctx ends,
-// once each host-work run has settled its item. It returns an error at once when cfg has no state directory, since the
-// records would then be kept in the working directory.
+// A host-work run keeps its run for the process, and it is answered when its run ends, whether or not a stream is open then.
+// A stream that breaks, and an attempt that fails to answer a Work or send a recorded Result, is followed by a new stream
+// after the RPC retry delay on cfg.Clock, with no count of tries. Take returns nil when ctx ends, once each host-work run has
+// settled its item. It returns an error at once when cfg has no state directory, since the records would then be kept in the
+// working directory.
 func Take(ctx context.Context, cfg Config) error {
 	if cfg.StateDir == "" {
 		return errors.New("fleetagent: take: no state directory keeps the work the host has done")
@@ -87,7 +78,7 @@ func takeStream(ctx context.Context, cfg Config, run *runner, runs *hostRuns) er
 		return fmt.Errorf("fleetagent: open the take stream: %w", err)
 	}
 	recv := receiveStream(streamCtx, stream, func(work *fleetv1.Work) error {
-		return answerDelivered(streamCtx, cfg, run, runs, work, nil, nil)
+		return answerDelivered(streamCtx, cfg, run, runs, work)
 	})
 	defer func() {
 		cancel()
@@ -179,27 +170,14 @@ func (r *streamReceiver) halt() {
 	<-r.finished
 }
 
-// serveWorks answers the Works that recv delivers, in order, and checks the units of the installs they started every
-// unitWatch on cfg.Clock while any is pending. An install that must wait for another to end is held in waiting, and
-// startNext starts it. A host-work item runs on a ctx derived from ctx, the Take's, so it outlives the stream, and a cancel
-// that the stream delivers ends its run. Every other Work runs on ctx. It returns once the stream has ended, or with the
-// error that ended it.
+// serveWorks answers the Works that recv delivers, in order. A host-work item runs on a ctx derived from ctx, the Take's, so it
+// outlives the stream, and a cancel that the stream delivers ends its run. Every other Work runs on ctx. It returns once the
+// stream has ended, or with the error that ended it.
 func serveWorks(ctx context.Context, cfg Config, run *runner, runs *hostRuns, recv *streamReceiver) error {
-	// started holds the Works this stream delivered whose installs have started and have no Result yet, by id. waiting
-	// holds the Works whose installs are delivered and have not started, by id. tick fires the next check, and is nil
-	// while nothing is pending.
-	started := map[string]*fleetv1.Work{}
-	waiting := map[string]*fleetv1.Work{}
-	var tick <-chan time.Time
 	for {
 		select {
 		case work := <-recv.works:
-			if err := answerDelivered(ctx, cfg, run, runs, work, started, waiting); err != nil {
-				return err
-			}
-		case <-tick:
-			tick = nil
-			if err := checkUnits(ctx, cfg, run, runs, started); err != nil {
+			if err := answerDelivered(ctx, cfg, run, runs, work); err != nil {
 				return err
 			}
 		case <-recv.finished:
@@ -207,12 +185,6 @@ func serveWorks(ctx context.Context, cfg Config, run *runner, runs *hostRuns, re
 				return fmt.Errorf("fleetagent: take stream: %w", recv.err)
 			}
 			return nil
-		}
-		if err := startNext(ctx, cfg, run, runs, started, waiting); err != nil {
-			return err
-		}
-		if tick == nil && (len(started) > 0 || len(waiting) > 0) {
-			tick = cfg.Clock.After(unitWatch)
 		}
 	}
 }
@@ -222,13 +194,10 @@ func serveWorks(ctx context.Context, cfg Config, run *runner, runs *hostRuns, re
 // A host-work item whose run is live is joined to that run, which settles it. A write at or below the highest write of its
 // follow that the agent has settled is answered failed and not carried out again (see hostRuns.settledWrite). Otherwise the
 // Work starts by its kind: a cancel settles the item it names through runs.cancel, a host-work kind starts its run, and a
-// watch starts on its own goroutine. Each of those keeps its own records and answers on its own. Any other Work is
-// carried out by takeWork, and it is recorded in started when its install has started and yields no Result yet, and removed
-// from started otherwise. An install that work starts when it is carried out waits in waiting, for startNext.
-func answerDelivered(
-	ctx context.Context, cfg Config, run *runner, runs *hostRuns, work *fleetv1.Work,
-	started, waiting map[string]*fleetv1.Work,
-) error {
+// watch starts on its own goroutine. Each of those keeps its own records and answers on its own. Any other Work is recorded as
+// started, carried out here, and settled with the Result it yields. A Work that cannot be answered is returned as an error,
+// which ends the stream, so the controller sends the Work again on the next one.
+func answerDelivered(ctx context.Context, cfg Config, run *runner, runs *hostRuns, work *fleetv1.Work) error {
 	if err := recordable(work); err != nil {
 		// A newer controller can send a Work this build cannot carry out, under an id it cannot store: a kind added after
 		// this build, under a host-work id. The Work fails on its own and the stream goes on, so the controller's other
@@ -244,12 +213,12 @@ func answerDelivered(
 		})
 	}
 	id := work.GetId()
-	prior, err := doneOf(cfg.StateDir, id)
+	recorded, err := doneOf(cfg.StateDir, id)
 	if err != nil {
 		return err
 	}
-	if prior.result != nil {
-		return sendRecorded(ctx, cfg, runs, id, prior.result)
+	if recorded != nil {
+		return sendRecorded(ctx, cfg, runs, id, recorded)
 	}
 	if handled, joinErr := joinOrAnswerSettled(ctx, cfg, runs, work); handled || joinErr != nil {
 		return joinErr
@@ -263,20 +232,12 @@ func answerDelivered(
 	if _, ok := work.GetKind().(*fleetv1.Work_WatchConversation); ok {
 		return run.watch(ctx, cfg, runs, work)
 	}
-	if !prior.started && waitsForInstall(cfg, work) {
-		waiting[id] = work
-		return nil
-	}
-	unanswered, err := takeWork(ctx, cfg, run, runs, work, prior.started)
-	if err != nil {
+	cfg.Logger.InfoContext(ctx, "fleetagent: carrying out work", "id", id)
+	if err = writeStarted(cfg.StateDir, work); err != nil {
 		return err
 	}
-	if unanswered && isUpdate(work) {
-		started[id] = work
-	} else {
-		delete(started, id)
-	}
-	return nil
+	_, err = settle(ctx, cfg, runs, id, carryOut(ctx, cfg, run, work))
+	return err
 }
 
 // joinOrAnswerSettled handles a delivered Work that needs no run of its own. A write whose write id has had its Result reported for
@@ -330,154 +291,38 @@ func answerCancel(ctx context.Context, cfg Config, runs *hostRuns, work *fleetv1
 	return err
 }
 
-// startNext starts the install of the waiting Work with the lowest id, once no started install's unit is active or
-// activating. The units are read only here, when an install is about to start, and while one is running nothing
-// starts. One install starts at a time, so the next waits for a later call, which comes on the next unitWatch tick or
-// delivery. An install that starts is recorded in started, and is checked on its unit until it has ended.
-func startNext(
-	ctx context.Context, cfg Config, run *runner, runs *hostRuns, started, waiting map[string]*fleetv1.Work,
-) error {
-	if len(waiting) == 0 {
-		return nil
-	}
-	id, err := lowestID(waiting)
-	if err != nil {
-		return err
-	}
-	running, err := installRunning(ctx, cfg)
-	if err != nil {
-		return err
-	}
-	if running {
-		return nil
-	}
-	work := waiting[id]
-	delete(waiting, id)
-	cfg.Logger.InfoContext(ctx, "fleetagent: carrying out work", "id", id)
-	unanswered, err := settleWork(ctx, cfg, run, runs, work, false)
-	if err != nil {
-		return err
-	}
-	if unanswered {
-		started[id] = work
-	}
-	return nil
-}
-
-// lowestID returns the lowest id of the Works in waiting. Ids are decimal numbers, so they are compared as numbers.
-func lowestID(waiting map[string]*fleetv1.Work) (string, error) {
-	lowest, lowestN := "", int64(0)
-	for id := range waiting {
-		n, err := strconv.ParseInt(id, 10, 64)
-		if err != nil {
-			return "", fmt.Errorf("fleetagent: work id %q is not a decimal id: %w", id, err)
-		}
-		if lowest == "" || n < lowestN {
-			lowest, lowestN = id, n
-		}
-	}
-	return lowest, nil
-}
-
-// checkUnits checks the unit of each started Work, whose install has started. A Work whose unit has stopped running is
-// answered and stored as settleWork answers one, and is removed from started. A Work whose unit still runs stays
-// started. A unit that cannot be read is returned as an error, which ends the stream.
-func checkUnits(ctx context.Context, cfg Config, run *runner, runs *hostRuns, started map[string]*fleetv1.Work) error {
-	for id, work := range started {
-		unanswered, err := answerWork(ctx, cfg, run, runs, work, true)
-		if err != nil {
-			return err
-		}
-		if !unanswered {
-			delete(started, id)
-		}
-	}
-	return nil
-}
-
-// takeWork carries out one Work that a Take stream delivered, which is not answered from its records. It returns whether the
-// Work is still unanswered, which is so when its install has started and yields no Result yet. A Work that cannot be answered
-// is returned as an error, which ends the stream, so the controller sends the Work again on the next one.
-func takeWork(
-	ctx context.Context, cfg Config, run *runner, runs *hostRuns, work *fleetv1.Work, started bool,
-) (bool, error) {
-	cfg.Logger.InfoContext(ctx, "fleetagent: carrying out work", "id", work.GetId())
-	return settleWork(ctx, cfg, run, runs, work, started)
-}
-
-// settleWork records work as started, then carries it out and settles the Result it yields. started is whether the
-// Work's done file marks an install that has started. It returns whether the Work is still unanswered.
-func settleWork(
-	ctx context.Context, cfg Config, run *runner, runs *hostRuns, work *fleetv1.Work, started bool,
-) (bool, error) {
-	if err := writeStarted(cfg.StateDir, work); err != nil {
-		return false, err
-	}
-	return answerWork(ctx, cfg, run, runs, work, started)
-}
-
-// answerWork carries out work, whose started file is already written, and settles the Result it yields. started is whether
-// the Work's done file marks an install that has started. It returns whether the Work is still unanswered: which is so when
-// it yields no Result yet, or when ctx has ended before it did.
-func answerWork(
-	ctx context.Context, cfg Config, run *runner, runs *hostRuns, work *fleetv1.Work, started bool,
-) (bool, error) {
-	id := work.GetId()
-	path, err := donePath(cfg.StateDir, id)
-	if err != nil {
-		return false, err
-	}
-	result, answered, err := carryOut(ctx, cfg, run, work, path, started)
-	if err != nil {
-		return false, err
-	}
-	if !answered {
-		return true, nil
-	}
-	sent, err := settle(ctx, cfg, runs, id, result)
-	return !sent, err
-}
-
-// carryOut carries out one Work whose done file is at path. It returns the Result the Work answers with, which names
-// the Work's id and the build this host runs, and whether the Work is answered at all: a Work that yields no Result yet
-// is not answered. started is whether the done file marks an install that has started. A pane call goes through the
-// host's Panes handler, which run holds, and a check_folder resolves against the host's roots. A kind of Work that the
-// host does not know answers a failed Result naming the Work's id and this build.
-func carryOut(
-	ctx context.Context, cfg Config, run *runner, work *fleetv1.Work, path string, started bool,
-) (*fleetv1.Result, bool, error) {
+// carryOut carries out one Work, and returns the Result the Work answers with, which names the Work's id and the build this
+// host runs. A pane call goes through the host's Panes handler, which run holds, and a check_folder resolves against the
+// host's roots. A kind of Work that the host does not know answers a failed Result naming the Work's id and this build.
+func carryOut(ctx context.Context, cfg Config, run *runner, work *fleetv1.Work) *fleetv1.Result {
 	id := work.GetId()
 	switch kind := work.GetKind().(type) {
-	case *fleetv1.Work_UpdateOrrery:
-		return updateOrrery(ctx, cfg, id, kind.UpdateOrrery, path, started)
 	case *fleetv1.Work_CheckFolder:
-		return checkFolderResult(id, cfg.Build, cfg.Roots, kind.CheckFolder.GetDir()), true, nil
+		return checkFolderResult(id, cfg.Build, cfg.Roots, kind.CheckFolder.GetDir())
 	case *fleetv1.Work_Screen:
-		return callPane(ctx, cfg, run, id, kind.Screen, orreryv1connect.PanesClient.Screen, setScreen), true, nil
+		return callPane(ctx, cfg, run, id, kind.Screen, orreryv1connect.PanesClient.Screen, setScreen)
 	case *fleetv1.Work_Conversation:
 		return callPane(ctx, cfg, run, id, kind.Conversation, orreryv1connect.PanesClient.Conversation,
-			setConversation), true, nil
+			setConversation)
 	case *fleetv1.Work_SendText:
-		return callPane(ctx, cfg, run, id, kind.SendText, orreryv1connect.PanesClient.SendText, setSendText), true, nil
+		return callPane(ctx, cfg, run, id, kind.SendText, orreryv1connect.PanesClient.SendText, setSendText)
 	case *fleetv1.Work_SendKeys:
-		return callPane(ctx, cfg, run, id, kind.SendKeys, orreryv1connect.PanesClient.SendKeys, setSendKeys), true, nil
+		return callPane(ctx, cfg, run, id, kind.SendKeys, orreryv1connect.PanesClient.SendKeys, setSendKeys)
 	case *fleetv1.Work_MarkSeen:
-		return callPane(ctx, cfg, run, id, kind.MarkSeen, orreryv1connect.PanesClient.MarkSeen, setMarkSeen), true, nil
+		return callPane(ctx, cfg, run, id, kind.MarkSeen, orreryv1connect.PanesClient.MarkSeen, setMarkSeen)
 	case *fleetv1.Work_Rename:
-		return callPane(ctx, cfg, run, id, kind.Rename, orreryv1connect.PanesClient.Rename, setRename), true, nil
+		return callPane(ctx, cfg, run, id, kind.Rename, orreryv1connect.PanesClient.Rename, setRename)
 	case *fleetv1.Work_PullQueued:
-		return callPane(ctx, cfg, run, id, kind.PullQueued, orreryv1connect.PanesClient.PullQueued, setPullQueued),
-			true, nil
+		return callPane(ctx, cfg, run, id, kind.PullQueued, orreryv1connect.PanesClient.PullQueued, setPullQueued)
 	case *fleetv1.Work_Older:
-		return run.older(ctx, cfg, id, work.GetOlder()), true, nil
+		return run.older(ctx, cfg, id, work.GetOlder())
 	default:
-		result := &fleetv1.Result{
+		return &fleetv1.Result{
 			Id:         id,
 			Build:      cfg.Build,
 			ResultCode: fleetv1.ResultCode_RESULT_CODE_UNKNOWN,
 			Detail:     fmt.Sprintf("work %s is of a kind not known to this host, build %s", id, cfg.Build),
 		}
-		return result, true, nil
 	}
 }
 

@@ -51,8 +51,6 @@ const (
 	FleetWatchDeskProcedure = "/orrery.fleet.v1.Fleet/WatchDesk"
 	// HostsListProcedure is the fully-qualified name of the Hosts's List RPC.
 	HostsListProcedure = "/orrery.fleet.v1.Hosts/List"
-	// HostsQueueUpdateProcedure is the fully-qualified name of the Hosts's QueueUpdate RPC.
-	HostsQueueUpdateProcedure = "/orrery.fleet.v1.Hosts/QueueUpdate"
 	// HostsCallProcedure is the fully-qualified name of the Hosts's Call RPC.
 	HostsCallProcedure = "/orrery.fleet.v1.Hosts/Call"
 	// HostsSendProcedure is the fully-qualified name of the Hosts's Send RPC.
@@ -317,10 +315,8 @@ func (UnimplementedFleetHandler) WatchDesk(context.Context, *connect.Request[v1.
 
 // HostsClient is a client for the orrery.fleet.v1.Hosts service.
 type HostsClient interface {
-	// List returns every hosts.toml host, with the state it last reported and its unsettled UpdateOrrery items.
+	// List returns every hosts.toml host, with the state it last reported.
 	List(context.Context, *connect.Request[v1.HostsListRequest]) (*connect.Response[v1.HostsListResponse], error)
-	// QueueUpdate queues an UpdateOrrery in a host's inbox.
-	QueueUpdate(context.Context, *connect.Request[v1.HostsQueueUpdateRequest]) (*connect.Response[v1.HostsQueueUpdateResponse], error)
 	// Call runs one Work on a host and answers with the Result the host gives it.
 	Call(context.Context, *connect.Request[v1.HostsCallRequest]) (*connect.Response[v1.HostsCallResponse], error)
 	// Send queues one Work in a host's inbox and answers with its id. The answer's queued is true when the host was not
@@ -347,12 +343,6 @@ func NewHostsClient(httpClient connect.HTTPClient, baseURL string, opts ...conne
 			connect.WithSchema(hostsMethods.ByName("List")),
 			connect.WithClientOptions(opts...),
 		),
-		queueUpdate: connect.NewClient[v1.HostsQueueUpdateRequest, v1.HostsQueueUpdateResponse](
-			httpClient,
-			baseURL+HostsQueueUpdateProcedure,
-			connect.WithSchema(hostsMethods.ByName("QueueUpdate")),
-			connect.WithClientOptions(opts...),
-		),
 		call: connect.NewClient[v1.HostsCallRequest, v1.HostsCallResponse](
 			httpClient,
 			baseURL+HostsCallProcedure,
@@ -376,21 +366,15 @@ func NewHostsClient(httpClient connect.HTTPClient, baseURL string, opts ...conne
 
 // hostsClient implements HostsClient.
 type hostsClient struct {
-	list        *connect.Client[v1.HostsListRequest, v1.HostsListResponse]
-	queueUpdate *connect.Client[v1.HostsQueueUpdateRequest, v1.HostsQueueUpdateResponse]
-	call        *connect.Client[v1.HostsCallRequest, v1.HostsCallResponse]
-	send        *connect.Client[v1.HostsSendRequest, v1.HostsSendResponse]
-	watch       *connect.Client[v1.HostsWatchRequest, v1.HostsWatchResponse]
+	list  *connect.Client[v1.HostsListRequest, v1.HostsListResponse]
+	call  *connect.Client[v1.HostsCallRequest, v1.HostsCallResponse]
+	send  *connect.Client[v1.HostsSendRequest, v1.HostsSendResponse]
+	watch *connect.Client[v1.HostsWatchRequest, v1.HostsWatchResponse]
 }
 
 // List calls orrery.fleet.v1.Hosts.List.
 func (c *hostsClient) List(ctx context.Context, req *connect.Request[v1.HostsListRequest]) (*connect.Response[v1.HostsListResponse], error) {
 	return c.list.CallUnary(ctx, req)
-}
-
-// QueueUpdate calls orrery.fleet.v1.Hosts.QueueUpdate.
-func (c *hostsClient) QueueUpdate(ctx context.Context, req *connect.Request[v1.HostsQueueUpdateRequest]) (*connect.Response[v1.HostsQueueUpdateResponse], error) {
-	return c.queueUpdate.CallUnary(ctx, req)
 }
 
 // Call calls orrery.fleet.v1.Hosts.Call.
@@ -410,10 +394,8 @@ func (c *hostsClient) Watch(ctx context.Context, req *connect.Request[v1.HostsWa
 
 // HostsHandler is an implementation of the orrery.fleet.v1.Hosts service.
 type HostsHandler interface {
-	// List returns every hosts.toml host, with the state it last reported and its unsettled UpdateOrrery items.
+	// List returns every hosts.toml host, with the state it last reported.
 	List(context.Context, *connect.Request[v1.HostsListRequest]) (*connect.Response[v1.HostsListResponse], error)
-	// QueueUpdate queues an UpdateOrrery in a host's inbox.
-	QueueUpdate(context.Context, *connect.Request[v1.HostsQueueUpdateRequest]) (*connect.Response[v1.HostsQueueUpdateResponse], error)
 	// Call runs one Work on a host and answers with the Result the host gives it.
 	Call(context.Context, *connect.Request[v1.HostsCallRequest]) (*connect.Response[v1.HostsCallResponse], error)
 	// Send queues one Work in a host's inbox and answers with its id. The answer's queued is true when the host was not
@@ -434,12 +416,6 @@ func NewHostsHandler(svc HostsHandler, opts ...connect.HandlerOption) (string, h
 		HostsListProcedure,
 		svc.List,
 		connect.WithSchema(hostsMethods.ByName("List")),
-		connect.WithHandlerOptions(opts...),
-	)
-	hostsQueueUpdateHandler := connect.NewUnaryHandler(
-		HostsQueueUpdateProcedure,
-		svc.QueueUpdate,
-		connect.WithSchema(hostsMethods.ByName("QueueUpdate")),
 		connect.WithHandlerOptions(opts...),
 	)
 	hostsCallHandler := connect.NewUnaryHandler(
@@ -464,8 +440,6 @@ func NewHostsHandler(svc HostsHandler, opts ...connect.HandlerOption) (string, h
 		switch r.URL.Path {
 		case HostsListProcedure:
 			hostsListHandler.ServeHTTP(w, r)
-		case HostsQueueUpdateProcedure:
-			hostsQueueUpdateHandler.ServeHTTP(w, r)
 		case HostsCallProcedure:
 			hostsCallHandler.ServeHTTP(w, r)
 		case HostsSendProcedure:
@@ -483,10 +457,6 @@ type UnimplementedHostsHandler struct{}
 
 func (UnimplementedHostsHandler) List(context.Context, *connect.Request[v1.HostsListRequest]) (*connect.Response[v1.HostsListResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.fleet.v1.Hosts.List is not implemented"))
-}
-
-func (UnimplementedHostsHandler) QueueUpdate(context.Context, *connect.Request[v1.HostsQueueUpdateRequest]) (*connect.Response[v1.HostsQueueUpdateResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.fleet.v1.Hosts.QueueUpdate is not implemented"))
 }
 
 func (UnimplementedHostsHandler) Call(context.Context, *connect.Request[v1.HostsCallRequest]) (*connect.Response[v1.HostsCallResponse], error) {

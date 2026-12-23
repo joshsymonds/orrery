@@ -18,14 +18,15 @@ import (
 	"github.com/joshsymonds/orrery/internal/fleetagent"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
+	"github.com/joshsymonds/orrery/internal/node"
 )
 
 // carryLine is the text of the log line the agent writes each time it carries a Work out. A Work that the done files
 // answer writes none.
 const carryLine = "carrying out work"
 
-// updateID is the id of the UpdateOrrery Work that the take tests deliver.
-const updateID = "7"
+// folderID is the id of the check_folder Work that the take tests deliver.
+const folderID = "7"
 
 // takeStream is one Take stream that the fake controller serves: the works it sends, and whether it holds the stream
 // open after them. A stream that is not held ends at once, which is a break of the stream. ended, when set, is closed
@@ -132,18 +133,24 @@ func newTakeClient(t *testing.T, server fleetv1connect.FleetHandler) fleetv1conn
 	return fleetv1connect.NewFleetClient(srv.Client(), srv.URL)
 }
 
-// updateWork is the UpdateOrrery Work with updateID, which installs testBuild.
-func updateWork() *fleetv1.Work {
-	return &fleetv1.Work{Id: updateID, Kind: &fleetv1.Work_UpdateOrrery{UpdateOrrery: &fleetv1.UpdateOrrery{
-		TargetBuild: testBuild,
-		Argv:        []string{"install-orrery", testBuild},
-	}}}
+// folderWork is the check_folder Work with folderID. The take tests' host has no roots, so it refuses the folder.
+func folderWork() *fleetv1.Work {
+	return &fleetv1.Work{Id: folderID, Kind: &fleetv1.Work_CheckFolder{CheckFolder: &fleetv1.CheckFolder{Dir: "/work"}}}
 }
 
-// targetResult is the ok Result that the host answers updateWork with, since the host runs the target build and so runs
-// no install.
-func targetResult() *fleetv1.Result {
-	return &fleetv1.Result{Id: updateID, Ok: true, Build: testBuild}
+// folderResult is the Result that the host answers folderWork with: the refusal of a folder under none of its roots.
+func folderResult(t *testing.T) *fleetv1.Result {
+	t.Helper()
+	_, err := node.CheckFolder(nil, "/work")
+	if err == nil {
+		t.Fatal("CheckFolder with no roots admits /work, want a refusal")
+	}
+	return &fleetv1.Result{
+		Id:         folderID,
+		Build:      testBuild,
+		ResultCode: fleetv1.ResultCode_RESULT_CODE_INVALID_ARGUMENT,
+		Detail:     err.Error(),
+	}
 }
 
 // takeWorks runs Take over stateDir against a fake controller that delivers works on one held stream. It returns the
@@ -207,7 +214,7 @@ func TestHostTakesRunsEachItemOnce(t *testing.T) {
 	t.Parallel()
 	refusedCh := make(chan *fleetv1.ReportRequest, 4)
 	controller := newPaneController(refuseFirstReport(refusedCh),
-		takeStream{works: []*fleetv1.Work{updateWork()}},
+		takeStream{works: []*fleetv1.Work{folderWork()}},
 		takeStream{hold: true},
 	)
 	clock := newFakeClock()
@@ -227,10 +234,10 @@ func TestHostTakesRunsEachItemOnce(t *testing.T) {
 	go func() { done <- fleetagent.Take(ctx, cfg) }()
 	refused := (<-refusedCh).GetResult()
 	stored := &fleetv1.Result{}
-	if ok, err := readRecord(stateDir, "done", updateID, stored); !ok || err != nil ||
-		!proto.Equal(stored, targetResult()) {
+	if ok, err := readRecord(stateDir, "done", folderID, stored); !ok || err != nil ||
+		!proto.Equal(stored, folderResult(t)) {
 		t.Errorf("done file at the refusal = %v (present %t, err %v), want the Result of work %s", stored, ok, err,
-			updateID)
+			folderID)
 	}
 	(<-clock.waits).ch <- time.Time{}
 	resent := (<-controller.reports).GetResult()
@@ -239,12 +246,12 @@ func TestHostTakesRunsEachItemOnce(t *testing.T) {
 		t.Fatalf("Take: %v", err)
 	}
 	for i, got := range []*fleetv1.Result{refused, resent} {
-		if !proto.Equal(got, targetResult()) {
-			t.Errorf("report %d = %v, want the Result of work %s", i, got, updateID)
+		if !proto.Equal(got, folderResult(t)) {
+			t.Errorf("report %d = %v, want the Result of work %s", i, got, folderID)
 		}
 	}
 	if n := strings.Count(logs.String(), carryLine); n != 1 {
-		t.Errorf("work %s was carried out %d times, want once", updateID, n)
+		t.Errorf("work %s was carried out %d times, want once", folderID, n)
 	}
 }
 
@@ -255,7 +262,7 @@ func TestHostTakesAnswersAgainAfterRestart(t *testing.T) {
 	stateDir := t.TempDir()
 	refusedCh := make(chan *fleetv1.ReportRequest, 4)
 	first := newPaneController(refuseFirstReport(refusedCh),
-		takeStream{works: []*fleetv1.Work{updateWork()}, hold: true})
+		takeStream{works: []*fleetv1.Work{folderWork()}, hold: true})
 	clock := newFakeClock()
 	var firstLogs bytes.Buffer
 	cfg := fleetagent.Config{
@@ -275,8 +282,8 @@ func TestHostTakesAnswersAgainAfterRestart(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatalf("Take: %v", err)
 	}
-	if !proto.Equal(refused, targetResult()) {
-		t.Fatalf("first answer = %v, want the Result of work %s", refused, updateID)
+	if !proto.Equal(refused, folderResult(t)) {
+		t.Fatalf("first answer = %v, want the Result of work %s", refused, folderID)
 	}
 
 	second, secondLogs := takeWorks(t, stateDir, 1)
@@ -284,10 +291,10 @@ func TestHostTakesAnswersAgainAfterRestart(t *testing.T) {
 		t.Errorf("answer after the restart = %v, want the stored %v", second[0], refused)
 	}
 	if n := strings.Count(firstLogs.String(), carryLine); n != 1 {
-		t.Errorf("before the restart work %s was carried out %d times, want once", updateID, n)
+		t.Errorf("before the restart work %s was carried out %d times, want once", folderID, n)
 	}
 	if n := strings.Count(secondLogs, carryLine); n != 0 {
-		t.Errorf("after the restart work %s was carried out %d times, want none", updateID, n)
+		t.Errorf("after the restart work %s was carried out %d times, want none", folderID, n)
 	}
 }
 
@@ -354,7 +361,7 @@ func TestHostTakesReopensAfterABreak(t *testing.T) {
 	t.Parallel()
 	server := &takeServer{streams: make(chan takeStream, 2), reports: make(chan *fleetv1.ReportRequest, 16)}
 	server.streams <- takeStream{}
-	server.streams <- takeStream{works: []*fleetv1.Work{updateWork()}, hold: true}
+	server.streams <- takeStream{works: []*fleetv1.Work{folderWork()}, hold: true}
 	clock := newFakeClock()
 	var logs bytes.Buffer
 	cfg := fleetagent.Config{
@@ -377,8 +384,8 @@ func TestHostTakesReopensAfterABreak(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatalf("Take: %v", err)
 	}
-	if !proto.Equal(got, targetResult()) {
-		t.Errorf("report after the reconnect = %v, want the Result of work %s", got, updateID)
+	if !proto.Equal(got, folderResult(t)) {
+		t.Errorf("report after the reconnect = %v, want the Result of work %s", got, folderID)
 	}
 }
 

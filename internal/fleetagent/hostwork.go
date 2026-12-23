@@ -30,11 +30,9 @@ var _ HostWork = (*node.Agent)(nil)
 func isHostWork(work *fleetv1.Work) bool {
 	switch work.GetKind().(type) {
 	case *fleetv1.Work_Launch, *fleetv1.Work_Stop, *fleetv1.Work_Kill, *fleetv1.Work_Clear, *fleetv1.Work_StopOrphan,
-		*fleetv1.Work_Sessions, *fleetv1.Work_Git, *fleetv1.Work_Command, *fleetv1.Work_File,
-		*fleetv1.Work_GateLaunch, *fleetv1.Work_GateStop, *fleetv1.Work_GateClear, *fleetv1.Work_ExitRecord,
-		*fleetv1.Work_KillLeftovers, *fleetv1.Work_ProcessAlive, *fleetv1.Work_HolderAlive, *fleetv1.Work_WakePane,
+		*fleetv1.Work_Sessions, *fleetv1.Work_Git, *fleetv1.Work_File, *fleetv1.Work_WakePane,
 		*fleetv1.Work_DeclinePane, *fleetv1.Work_Follow, *fleetv1.Work_Write, *fleetv1.Work_Cursor,
-		*fleetv1.Work_OpenPane, *fleetv1.Work_AgentFolder:
+		*fleetv1.Work_OpenPane:
 		return true
 	default:
 		return false
@@ -224,11 +222,11 @@ func (r *hostRuns) cancel(ctx context.Context, cfg Config, id string) error {
 	if acked {
 		return nil
 	}
-	prior, err := doneOf(cfg.StateDir, id)
+	recorded, err := doneOf(cfg.StateDir, id)
 	if err != nil {
 		return err
 	}
-	if prior.result != nil {
+	if recorded != nil {
 		return nil
 	}
 	r.mu.Lock()

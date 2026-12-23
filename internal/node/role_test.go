@@ -24,9 +24,9 @@ printf '%s\n' '{"type":"system","subtype":"init"}'
 while IFS= read -r _; do :; done
 `
 
-// directorAgent returns an Agent that serves over a Local whose claude records its arguments, and the Local. Every session the
+// roleAgent returns an Agent that serves over a Local whose claude records its arguments, and the Local. Every session the
 // Local holds is cleared when the test ends.
-func directorAgent(t *testing.T) (*Agent, *holderhost.Local) {
+func roleAgent(t *testing.T) (*Agent, *holderhost.Local) {
 	t.Helper()
 	sh, err := exec.LookPath("sh")
 	if err != nil {
@@ -96,11 +96,11 @@ func launchArgs(t *testing.T, agent *Agent, local *holderhost.Local, id string, 
 	return recordedArgs(t, dir)
 }
 
-// TestDirectorRoleLaunchSpecFlagsReachArgv launches a LaunchSpec with every Director field set. The session's claude is launched
+// TestRoleLaunchSpecFlagsReachArgv launches a LaunchSpec with every role field set. The session's claude is launched
 // with each field as its flag: --effort, --append-system-prompt, --tools and --disallowedTools.
-func TestDirectorRoleLaunchSpecFlagsReachArgv(t *testing.T) {
+func TestRoleLaunchSpecFlagsReachArgv(t *testing.T) {
 	t.Parallel()
-	agent, local := directorAgent(t)
+	agent, local := roleAgent(t)
 	args := launchArgs(t, agent, local, "director", &fleetv1.LaunchSpec{
 		Model:              "chatgpt/astra",
 		Effort:             "high",
@@ -122,11 +122,11 @@ func TestDirectorRoleLaunchSpecFlagsReachArgv(t *testing.T) {
 	}
 }
 
-// TestDirectorRoleEmptyToolListArrivesAsEmptyTools launches a LaunchSpec whose tools list is set and names no tool. The session's
+// TestRoleEmptyToolListArrivesAsEmptyTools launches a LaunchSpec whose tools list is set and names no tool. The session's
 // claude is launched with --tools and an empty argument, so it may use no tool.
-func TestDirectorRoleEmptyToolListArrivesAsEmptyTools(t *testing.T) {
+func TestRoleEmptyToolListArrivesAsEmptyTools(t *testing.T) {
 	t.Parallel()
-	agent, local := directorAgent(t)
+	agent, local := roleAgent(t)
 	args := launchArgs(t, agent, local, "empty", &fleetv1.LaunchSpec{Tools: &fleetv1.ToolList{}})
 
 	if value := flagValue(t, args, "--tools"); value != "" {
@@ -134,11 +134,11 @@ func TestDirectorRoleEmptyToolListArrivesAsEmptyTools(t *testing.T) {
 	}
 }
 
-// TestDirectorRoleUnsetFieldsLaunchTodaysArgv launches a LaunchSpec with no Director field set. The session's claude is launched
-// with the argv holderhost.Local builds for the same Spec, and that argv carries none of the four Director flags.
-func TestDirectorRoleUnsetFieldsLaunchTodaysArgv(t *testing.T) {
+// TestRoleUnsetFieldsLaunchTodaysArgv launches a LaunchSpec with no role field set. The session's claude is launched
+// with the argv holderhost.Local builds for the same Spec, and that argv carries none of the four role flags.
+func TestRoleUnsetFieldsLaunchTodaysArgv(t *testing.T) {
 	t.Parallel()
-	agent, local := directorAgent(t)
+	agent, local := roleAgent(t)
 	got := launchArgs(t, agent, local, "unset", &fleetv1.LaunchSpec{})
 
 	dir := t.TempDir()
@@ -157,7 +157,7 @@ func TestDirectorRoleUnsetFieldsLaunchTodaysArgv(t *testing.T) {
 	}
 	for _, flag := range []string{"--effort", "--append-system-prompt", "--tools", "--disallowedTools"} {
 		if slices.Contains(got, flag) {
-			t.Fatalf("argv %q carries %s, want none of the Director flags", got, flag)
+			t.Fatalf("argv %q carries %s, want none of the role flags", got, flag)
 		}
 	}
 }
