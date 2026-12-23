@@ -213,11 +213,11 @@ func answerDelivered(ctx context.Context, cfg Config, run *runner, runs *hostRun
 		})
 	}
 	id := work.GetId()
-	recorded, err := doneOf(cfg.StateDir, id)
+	recorded, ok, err := doneOf(cfg.StateDir, id)
 	if err != nil {
 		return err
 	}
-	if recorded != nil {
+	if ok {
 		return sendRecorded(ctx, cfg, runs, id, recorded)
 	}
 	if handled, joinErr := joinOrAnswerSettled(ctx, cfg, runs, work); handled || joinErr != nil {
@@ -229,12 +229,12 @@ func answerDelivered(ctx context.Context, cfg Config, run *runner, runs *hostRun
 	case isHostWork(work):
 		return runs.start(ctx, cfg, work)
 	}
-	if _, ok := work.GetKind().(*fleetv1.Work_WatchConversation); ok {
+	if _, isWatch := work.GetKind().(*fleetv1.Work_WatchConversation); isWatch {
 		return run.watch(ctx, cfg, runs, work)
 	}
 	cfg.Logger.InfoContext(ctx, "fleetagent: carrying out work", "id", id)
-	if err = writeStarted(cfg.StateDir, work); err != nil {
-		return err
+	if startErr := writeStarted(cfg.StateDir, work); startErr != nil {
+		return startErr
 	}
 	_, err = settle(ctx, cfg, runs, id, carryOut(ctx, cfg, run, work))
 	return err

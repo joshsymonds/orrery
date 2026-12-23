@@ -74,15 +74,20 @@ func answersOnOneStream(t *testing.T, n int, works ...*fleetv1.Work) []*fleetv1.
 
 // TestAgentDeclinesUnreadableWork checks that a Work the agent cannot read is answered with a failed Result whose
 // detail names the Work's id and the agent's build, and that the host keeps its stream: the Work that the stream
-// delivers after it is answered on the same stream.
+// delivers after it is answered on the same stream, in either order when that Work is a folder check.
 func TestAgentDeclinesUnreadableWork(t *testing.T) {
 	t.Parallel()
 	t.Run("unknown_kind", func(t *testing.T) {
 		t.Parallel()
 		results := answersOnOneStream(t, 2, unknownKindWork("9"), folderWork())
-		checkDeclined(t, results[0], "9")
-		if !proto.Equal(results[1], folderResult(t)) {
-			t.Errorf("answer after the declined work = %v, want the Result of work %s", results[1], folderID)
+		// A folder check passes ordered work, so its answer can arrive first.
+		declined, folder := results[0], results[1]
+		if declined.GetId() == folderID {
+			declined, folder = folder, declined
+		}
+		checkDeclined(t, declined, "9")
+		if !proto.Equal(folder, folderResult(t)) {
+			t.Errorf("answer beside the declined work = %v, want the Result of work %s", folder, folderID)
 		}
 	})
 	t.Run("unparsed_id", func(t *testing.T) {

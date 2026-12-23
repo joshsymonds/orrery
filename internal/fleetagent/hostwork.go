@@ -222,11 +222,11 @@ func (r *hostRuns) cancel(ctx context.Context, cfg Config, id string) error {
 	if acked {
 		return nil
 	}
-	recorded, err := doneOf(cfg.StateDir, id)
+	_, answered, err := doneOf(cfg.StateDir, id)
 	if err != nil {
 		return err
 	}
-	if recorded != nil {
+	if answered {
 		return nil
 	}
 	r.mu.Lock()

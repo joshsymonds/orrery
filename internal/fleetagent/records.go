@@ -132,37 +132,37 @@ func recordPath(stateDir, dir, id string) (string, error) {
 	return filepath.Join(stateDir, dir, id), nil
 }
 
-// readDone returns the Result that the done file at path holds, or nil when it holds none. A file that cannot be read or
+// readDone returns the Result that the done file at path holds, and whether it holds one. A file that cannot be read or
 // decoded is an error, since the agent cannot tell what it answered. An answered Work's Result always names the Work's id, so
 // an empty file, which marked a started install in an earlier build, holds no Result.
-func readDone(path string) (*fleetv1.Result, error) {
+func readDone(path string) (*fleetv1.Result, bool, error) {
 	//nolint:gosec // G304: the path is the done file of a valid id under the state directory, which donePath builds.
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return nil, false, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("fleetagent: read the done file %s: %w", path, err)
+		return nil, false, fmt.Errorf("fleetagent: read the done file %s: %w", path, err)
 	}
 	if len(data) == 0 {
-		return nil, nil
+		return nil, false, nil
 	}
 	result := &fleetv1.Result{}
 	if err = proto.Unmarshal(data, result); err != nil {
-		return nil, fmt.Errorf("fleetagent: decode the done file %s: %w", path, err)
+		return nil, false, fmt.Errorf("fleetagent: decode the done file %s: %w", path, err)
 	}
-	return result, nil
+	return result, true, nil
 }
 
-// doneOf returns the Result recorded for the Work that id names under stateDir, or nil when none is. An id that names no
-// record has none.
-func doneOf(stateDir, id string) (*fleetv1.Result, error) {
+// doneOf returns the Result recorded for the Work that id names under stateDir, and whether there is one. An id that
+// names no record has none.
+func doneOf(stateDir, id string) (*fleetv1.Result, bool, error) {
 	if !validRecordID(id) {
-		return nil, nil
+		return nil, false, nil
 	}
 	path, err := donePath(stateDir, id)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	return readDone(path)
 }
@@ -305,11 +305,11 @@ func recoverRecord(cfg Config, runs *hostRuns, id string) error {
 	if runs.live(id) {
 		return nil
 	}
-	recorded, err := doneOf(cfg.StateDir, id)
+	_, answered, err := doneOf(cfg.StateDir, id)
 	if err != nil {
 		return err
 	}
-	if recorded != nil {
+	if answered {
 		return nil
 	}
 	path, err := startedPath(cfg.StateDir, id)
@@ -351,11 +351,11 @@ func resendRecord(ctx context.Context, cfg Config, runs *hostRuns, id string) er
 	if runs.live(id) {
 		return nil
 	}
-	recorded, err := doneOf(cfg.StateDir, id)
+	recorded, ok, err := doneOf(cfg.StateDir, id)
 	if err != nil {
 		return err
 	}
-	if recorded == nil {
+	if !ok {
 		return nil
 	}
 	return sendRecorded(ctx, cfg, runs, id, recorded)
