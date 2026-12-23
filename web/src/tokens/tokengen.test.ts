@@ -135,14 +135,13 @@ test("TokenGen: OrreryTokens.Ink holds ink.1 as one, every ink as a Color, and n
   for (const line of ink) assert.match(line, /^val \w+: Color = Color\(0xFF[0-9A-F]{6}\)$/);
 });
 
-test("TokenGen: every colour in OrreryTokens is a Color: Palette, Surface, Line, State, Tone, Level, Prose, Syntax and the solid Role and Series colours equal tokens.json's after its references", () => {
+test("TokenGen: every colour in OrreryTokens is a Color: Palette, Surface, Line, State, Level, Prose, Syntax and the solid Role and Series colours equal tokens.json's after its references", () => {
   const kt = kotlin();
   for (const [objectName, group] of [
     ["Palette", "palette"],
     ["Surface", "surface"],
     ["Line", "line"],
     ["State", "state"],
-    ["Tone", "tone"],
     ["Level", "level"],
     ["Prose", "prose"],
     ["Syntax", "syntax"],
@@ -362,7 +361,7 @@ test("TypeScale: layout meterCell is 160 and meterCellLine 136, in web/src/token
   assert.ok(layout.includes("val meterCellLine: Dp = 136.dp"));
 });
 
-test("TypeScale: the read measure is 70ch, and .epic-page .summary-text, .dline, .contract .intent and .contract .approach take it as max-width; a chat reply runs the column's width, as a tool line does", () => {
+test("TypeScale: the read measure is 70ch, and .running-brief and .ctx-note take it as max-width; a chat reply runs the column's width, as a tool line does", () => {
   assert.equal(cssVars("web/src/tokens.css").get("--o-layout-read-measure-ch"), "70ch");
   const rules = styleRules();
   assert.equal(
@@ -370,7 +369,7 @@ test("TypeScale: the read measure is 70ch, and .epic-page .summary-text, .dline,
     false,
     ".reader .reply sets no max-width",
   );
-  for (const selector of [".epic-page .summary-text", ".dline", ".contract .intent", ".contract .approach"]) {
+  for (const selector of [".running-brief", ".ctx-note"]) {
     const widths = rules
       .filter((rule) => rule.selectors.includes(selector) && rule.declarations.has("max-width"))
       .map((rule) => rule.declarations.get("max-width"));

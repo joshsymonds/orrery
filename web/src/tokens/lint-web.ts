@@ -14,14 +14,6 @@ export interface Problem {
   reason: string;
 }
 
-// The media queries that name a number no token holds. Each is today's layout, and goes when the epic that redraws it
-// lands.
-export const LEGACY_BREAKPOINTS: readonly { readonly px: number; readonly layout: string; readonly epic: string }[] = [
-  { px: 1100, layout: "the inbox", epic: "F2" },
-  { px: 1500, layout: "the right rail", epic: "F4" },
-  { px: 480, layout: "the key list's one-column form", epic: "F2" },
-];
-
 // The repository root. This file, and its bundle in web/build/tokens, are both three directories below it.
 const repo = fileURLToPath(new URL("../../../", import.meta.url));
 const read = (rel: string): string => readFileSync(join(repo, rel), "utf8");
@@ -34,8 +26,7 @@ interface TokenSet {
 
 let tokenSet: TokenSet | undefined;
 // The --o- names tokens.css defines, the two page breakpoints tokens.json's layout names, and the container breakpoints
-// it names: the conversation head's own width, the meter cell's line, and the phone's breakpoint, under which a held
-// card lays its tables out as the phone does (round 8, contract.js: the card in the middle is a container).
+// it names: the conversation head's own width and the meter cell's line.
 function tokens(): TokenSet {
   if (tokenSet === undefined) {
     const { layout } = JSON.parse(read("web/visual/system/tokens.json")) as {
@@ -44,7 +35,7 @@ function tokens(): TokenSet {
     tokenSet = {
       defined: new Set([...read("web/src/tokens.css").matchAll(/(--o-[a-z0-9-]+)\s*:/g)].map((m) => m[1])),
       breakpoints: new Set([layout.breakpointPhone, layout.breakpointNarrow]),
-      containerBreakpoints: new Set([layout.breakpointHeadNarrow, layout.meterCellLine, layout.breakpointPhone]),
+      containerBreakpoints: new Set([layout.breakpointHeadNarrow, layout.meterCellLine]),
     };
   }
   return tokenSet;
@@ -96,7 +87,7 @@ export function lintCss(file: string, css: string): Problem[] {
     if (/^\s*@media/.test(text)) {
       for (const [, digits] of text.matchAll(/(\d+)px/g)) {
         const px = Number(digits);
-        if (breakpoints.has(px) || breakpoints.has(px + 1) || LEGACY_BREAKPOINTS.some((b) => b.px === px)) continue;
+        if (breakpoints.has(px) || breakpoints.has(px + 1)) continue;
         fail(line, `${digits}px is not a breakpoint token: use breakpointPhone or breakpointNarrow, or one less`);
       }
       return;
@@ -105,7 +96,7 @@ export function lintCss(file: string, css: string): Problem[] {
     if (/^\s*@container/.test(text)) {
       for (const [, digits] of text.matchAll(/(\d+)px/g)) {
         if (containerBreakpoints.has(Number(digits))) continue;
-        fail(line, `${digits}px is not a container breakpoint token: use breakpointHeadNarrow, meterCellLine or breakpointPhone`);
+        fail(line, `${digits}px is not a container breakpoint token: use breakpointHeadNarrow or meterCellLine`);
       }
       return;
     }
@@ -133,8 +124,6 @@ const PX = /(?<![\w-])-?\d*\.?\d+px\b/;
 export function lintScript(file: string, text: string): Problem[] {
   // The logo draws its own colours.
   if (basename(file) === "mark.tsx") return [];
-  // rules.ts is generated from tokens.json and holds the blueprint's inks as colours, as OrreryTokens.kt does on Android.
-  if (file.endsWith("web/src/tokens/rules.ts")) return [];
   const body = text
     .split("\n")
     .map((line) => (COMMENT_LINE.test(line) ? "" : line))

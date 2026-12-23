@@ -1,5 +1,5 @@
-// The round-6 glyphs: the icon set and the state glyphs. Every drawing is on a 16 grid, stroked in currentColor, so each
-// takes its colour from the text around it. The data-state and data-tone attributes carry the colour rules the
+// The glyphs: the icon set and the state glyphs. Every drawing is on a 16 grid, stroked in currentColor, so each
+// takes its colour from the text around it. The data-state attribute carries the colour rules the
 // stylesheet sets.
 
 import type { JSX } from "preact";
@@ -34,11 +34,9 @@ const ICONS = defineIcons({
   stop: { d: "M5 4h6a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z", fill: true },
   pause: { d: "M6 4v8M10 4v8" },
   play: { d: "M5 3.5l7 4.5-7 4.5z", fill: true },
-  commit: { d: "M5 2.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM5 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM11 4.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM5 5.5v5M11 7.5c0 2.5-6 1-6 3" },
   doc: { d: "M4 2h5l3 3v9H4zM9 2v3h3M6 8h4M6 11h4" },
   chat: { d: "M3 3h10v7H8l-3 3v-3H3z" },
   gear: { d: "M8 5.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4zM8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4" },
-  pools: { d: "M8 2l6 3-6 3-6-3zM2 8l6 3 6-3M2 11l6 3 6-3" },
   archive: { d: "M2 3h12v3H2zM3 6v7h10V6M6.5 9h3" },
   open: { d: "M6 4h6v6M12 4l-8 8" },
   clock: { d: "M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM8 5v3l2 1.5" },
@@ -51,7 +49,7 @@ const ICONS = defineIcons({
   folder: { d: "M2 4h4l1.5 1.5H14v7H2z" },
   phone: { d: "M6.5 2h3A1.5 1.5 0 0 1 11 3.5v9A1.5 1.5 0 0 1 9.5 14h-3A1.5 1.5 0 0 1 5 12.5v-9A1.5 1.5 0 0 1 6.5 2zM7.5 11.5h1" },
   edit: { d: "M3 13l.5-2.5L11 3l2 2-7.5 7.5z" },
-  goal: { d: "M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM8 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4z" },
+  target: { d: "M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM8 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4z" },
   keys: { d: "M3.5 4h9A1.5 1.5 0 0 1 14 5.5v5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 10.5v-5A1.5 1.5 0 0 1 3.5 4zM5 7h.5M7.8 7h.5M10.6 7h.5M5.5 9.5h5" },
   person: { d: "M8 2.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM3 13.5c0-2.5 2.2-4 5-4s5 1.5 5 4" },
   question: { d: "M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2zM6.3 6.4a1.8 1.8 0 1 1 2.6 1.6c-.6.3-.9.7-.9 1.3M8 11.3v.2" },

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { LEGACY_BREAKPOINTS, lintCss, lintScript, type Problem } from "./lint-web";
+import { lintCss, lintScript, type Problem } from "./lint-web";
 
 // The repository root: this file is bundled to web/build/tokens/, three directories below it.
 const repo = fileURLToPath(new URL("../../../", import.meta.url));
@@ -207,21 +207,6 @@ test("TokenLint: @media on 760, 759 and 1249 passes, each a breakpoint token or 
   assert.deepEqual(problems, []);
 });
 
-test("TokenLint: @media on exactly 1100, 1500 and 480 passes, as the listed legacy breakpoints", () => {
-  const problems = lintCss(
-    "fixture.css",
-    "@media (max-width: 1100px) {\n}\n@media (min-width: 1500px) {\n}\n@media (max-width: 480px) {\n}\n",
-  );
-  assert.deepEqual(problems, []);
-});
-
-test("TokenLint: LEGACY_BREAKPOINTS lists 1100 and 480 with F2 and 1500 with F4", () => {
-  assert.deepEqual(
-    LEGACY_BREAKPOINTS.map((b) => `${b.px} ${b.epic}`),
-    ["1100 F2", "1500 F4", "480 F2"],
-  );
-});
-
 test("TokenLint: @media on 1251 and on 900 fails, each named by its line", () => {
   const problems = lintCss("fixture.css", "@media (min-width: 1251px) {\n}\n@media (max-width: 900px) {\n}\n");
   assert.deepEqual(located(problems), ["fixture.css:1", "fixture.css:3"]);
@@ -231,13 +216,6 @@ test("TokenLint: @media on 1251 and on 900 fails, each named by its line", () =>
 
 test("TokenLint: @container on 900 passes, as the head's breakpointHeadNarrow token", () => {
   const problems = lintCss("fixture.css", "@container head (width < 900px) { .a { display: none; } }\n");
-  assert.deepEqual(problems, []);
-});
-
-// Round 8 makes the held card a container whose tables are the phone's under 760 of it (contract.js: "A table lays itself
-// out for the card's own width"), so the phone's breakpoint is a container breakpoint too, and 760 passes where it failed.
-test("TokenLint: @container on 760 passes, as the phone's breakpointPhone token a held card's tables answer to", () => {
-  const problems = lintCss("fixture.css", "@container card (width < 760px) { .a { display: none; } }\n");
   assert.deepEqual(problems, []);
 });
 
@@ -268,7 +246,7 @@ test("MeterGrid: an @container query at another width, 137px, fails on its line,
   assert.deepEqual(located(problems), ["fixture.css:1"]);
   assert.match(
     reasonsAt(problems, 1),
-    /137px is not a container breakpoint token: use breakpointHeadNarrow, meterCellLine or breakpointPhone/,
+    /137px is not a container breakpoint token: use breakpointHeadNarrow or meterCellLine/,
   );
 });
 

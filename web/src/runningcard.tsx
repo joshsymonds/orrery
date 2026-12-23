@@ -86,7 +86,7 @@ export function RunningCard({ thing, now }: { thing: RunningThing; now: number }
     <div class="running-card">
       <section aria-label="what it is for">
         <div class="sec">
-          <Icon name="goal" />
+          <Icon name="target" />
           <span class="name">What it is for</span>
         </div>
         <div class={mono ? "running-brief mono" : "running-brief"}>
