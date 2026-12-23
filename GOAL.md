@@ -93,3 +93,21 @@ revisions and remaining gaps as work progresses. Keep this brief out of the prod
   explanation. Fixed. ce8f9727f red on changed operation after rolled-back receipt and separate
   token flag. Reserved the request fingerprint with intent. Focused delivery, capture and
   stepmcp tests and lint pass.
+- 07615c445 full gate on gnomon caught missing assess in CLI action matrix and
+  TestReadoptAwaitsLateHolder: free session missing after Reconcile. CLI matrix fixed and
+  passed. ebbd4acbf exposed out-of-scope diff access, rejection of a commissioned disjoint
+  merge and acceptance of edits to imported files. ae12386ef passed all three J2 cases.
+- b02b789bb counted one check, five provider launches and five turns in J1 through replay
+  and restart. J11Unconfirmed refused recovery despite missing receipt. 3e6005a91 fixed
+  this and duplicate retries. d472d493d integrated Opus collision and crash recovery changes
+  after review. J1 and both J11 cases passed with locked inspection. 55eb7fe21 exposed missing
+  typed outcomes in J4, missing revision/time on the J1 Finding and a bad Blueprint accepted
+  by J10Authority. 032e751c1 fixed all three. Focused integration and knowledge passed.
+- Actual build handoffs: nine parallel opus-high steps used 14,212 prompt bytes according
+  to step_status. First start through last return 1,332 seconds, with the store and step
+  contributions last. Eight returned blocked after my directory scope spelling error, one
+  passed first round. All nine contributed usable code after manual review. The subsequent
+  publication hardening step passed all five checks in 581 seconds, 1,007 prompt bytes.
+  These are real engineering handoffs through existing Orrery, not live model trials of the
+  new controller. Scripted journeys establish tool behavior. The step API reports no token,
+  cache or subscription measurements here. No owner intervention, no production release.
