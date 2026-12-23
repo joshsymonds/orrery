@@ -47,8 +47,8 @@ func finishKindRequest(
 }
 
 // seedKindLedger writes the ledger the kind-cost tests read beside the store at storePath, and returns its path.
-// usageClaudeStepA's requests make two totals: one of usageModelOne and usageAgentOne whose four kinds are all known,
-// and one of usageModelTwo and usageAgentTwo that has no kind costs. usageClaudeStepB's two requests make one total, a
+// usageClaudeA's requests make two totals: one of usageModelOne and usageAgentOne whose four kinds are all known,
+// and one of usageModelTwo and usageAgentTwo that has no kind costs. usageClaudeB's two requests make one total, a
 // mixed one: one request has its kinds and the other has none, so the total is unknown for each kind.
 func seedKindLedger(t *testing.T, storePath string) string {
 	t.Helper()
@@ -61,15 +61,15 @@ func seedKindLedger(t *testing.T, storePath string) string {
 	if err != nil {
 		t.Fatalf("open ledger for kind costs: %v", err)
 	}
-	finishKindRequest(t, l, raw, usageStart(usageClaudeStepA, usageAgentOne),
+	finishKindRequest(t, l, raw, usageStart(usageClaudeA, usageAgentOne),
 		kindFinish(usageModelOne, 1000), &[4]int64{100, 200, 300, 400})
-	finishKindRequest(t, l, raw, usageStart(usageClaudeStepA, usageAgentOne),
+	finishKindRequest(t, l, raw, usageStart(usageClaudeA, usageAgentOne),
 		kindFinish(usageModelOne, 10), &[4]int64{1, 2, 3, 4})
-	finishKindRequest(t, l, raw, usageStart(usageClaudeStepA, usageAgentTwo),
+	finishKindRequest(t, l, raw, usageStart(usageClaudeA, usageAgentTwo),
 		kindFinish(usageModelTwo, 40), nil)
-	finishKindRequest(t, l, raw, usageStart(usageClaudeStepB, usageAgentOne),
+	finishKindRequest(t, l, raw, usageStart(usageClaudeB, usageAgentOne),
 		kindFinish(usageModelOne, 30), &[4]int64{7, 8, 9, 10})
-	finishKindRequest(t, l, raw, usageStart(usageClaudeStepB, usageAgentOne),
+	finishKindRequest(t, l, raw, usageStart(usageClaudeB, usageAgentOne),
 		kindFinish(usageModelOne, 20), nil)
 	if err = raw.Close(); err != nil {
 		t.Fatalf("Close ledger handle: %v", err)
@@ -80,10 +80,10 @@ func seedKindLedger(t *testing.T, storePath string) string {
 	return path
 }
 
-// wantKindStepA are the totals of usageStepA. The first sums each kind of its two requests of usageModelOne and
+// wantKindSessionA are the totals of orrery-1. The first sums each kind of its two requests of usageModelOne and
 // usageAgentOne. The second is the request of usageModelTwo and usageAgentTwo, which has no kind costs, so its kinds are
 // unset.
-func wantKindStepA() []*orreryv1.UsageSessionTotal {
+func wantKindSessionA() []*orreryv1.UsageSessionTotal {
 	return []*orreryv1.UsageSessionTotal{
 		{
 			Model: usageModelOne, AgentType: usageAgentOne, Requests: 2,
@@ -95,28 +95,19 @@ func wantKindStepA() []*orreryv1.UsageSessionTotal {
 	}
 }
 
-// wantKindStepB is the total of usageStepB. It counts both its requests, and its list cost sum counts the one with a
+// wantKindSessionB is the total of orrery-2. It counts both its requests, and its list cost sum counts the one with a
 // cost, but its kinds are unset, since one of its requests has none.
-func wantKindStepB() []*orreryv1.UsageSessionTotal {
+func wantKindSessionB() []*orreryv1.UsageSessionTotal {
 	return []*orreryv1.UsageSessionTotal{
 		{Model: usageModelOne, AgentType: usageAgentOne, Requests: 2, BilledCostNanoUsd: 50, ListCostNanoUsd: 50},
 	}
 }
 
-// wantKindEpic are the sessions of usageEpicSteered that have totals. The steerer, the read-only session and the stray
-// have no requests in the ledger, so they are absent.
-func wantKindEpic() []*orreryv1.UsageEpicSession {
-	return []*orreryv1.UsageEpicSession{
-		{Session: usageStepA, Totals: wantKindStepA()},
-		{Session: usageStepB, Totals: wantKindStepB()},
-	}
-}
-
-// TestUsageLedgerKindCost checks that the Usage API answers each session's and each epic session's per-kind list costs
-// as set fields when every request of the total has the kind, and leaves them unset for a total with an unknown kind.
+// TestUsageLedgerKindCost checks that the Usage API answers each session's per-kind list costs as set
+// fields when every request of the total has the kind, and leaves them unset for a total with an unknown kind.
 func TestUsageLedgerKindCost(t *testing.T) {
 	storePath := filepath.Join(t.TempDir(), "orrery.db")
-	seedEpicStore(t, storePath)
+	seedUsageSessions(t, storePath)
 	ledgerPath := seedKindLedger(t, storePath)
 	client := usageClient(t, server.Config{
 		Sessions: store.NewReader(storePath),
@@ -124,12 +115,9 @@ func TestUsageLedgerKindCost(t *testing.T) {
 	})
 
 	t.Run("SessionTotals answers the four summed kinds as set fields", func(t *testing.T) {
-		requireTotals(t, sessionTotals(t, client, usageStepA), wantKindStepA())
+		requireTotals(t, sessionTotals(t, client, "orrery-1"), wantKindSessionA())
 	})
 	t.Run("SessionTotals leaves the kinds of a mixed total unset", func(t *testing.T) {
-		requireTotals(t, sessionTotals(t, client, usageStepB), wantKindStepB())
-	})
-	t.Run("EpicTotals answers each session's kinds, set where summed and unset where unknown", func(t *testing.T) {
-		requireEpicSessions(t, epicTotals(t, client, usageEpicSteered), wantKindEpic())
+		requireTotals(t, sessionTotals(t, client, "orrery-2"), wantKindSessionB())
 	})
 }

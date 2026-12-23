@@ -70,7 +70,7 @@ func expectNoTimerLists(
 		restrictTo(archivedByID(listHeadlessRows(t, sessions)), wantHeadless), wantHeadless)
 }
 
-// TestInboxStatesNoTimer writes both no-timer cases into one store and reads it on the fixed clock epicsNow. The first
+// TestInboxStatesNoTimer writes both no-timer cases into one store and reads it on the fixed clock inboxNow. The first
 // case writes a done pane and a done headless session, each seen at its change and unseen, unchanged 6 days 23 hours,
 // and a failed headless session seen and unchanged 2 days. The second writes the same done rows and a failed headless
 // session seen after it failed, each unchanged 7 days. No timer ages a done or failed row short of the seven-day floor,
@@ -78,7 +78,7 @@ func expectNoTimerLists(
 func TestInboxStatesNoTimer(t *testing.T) {
 	t.Parallel()
 	path := archiveStorePath(t)
-	now := epicsNow()
+	now := inboxNow()
 	short := now.Add(-staleShortAge)
 	week := now.Add(-7 * archiveDay)
 	applyHeadlessAt(t, path, short,
@@ -102,7 +102,7 @@ func TestInboxStatesNoTimer(t *testing.T) {
 		Seen: new(stamp(seenFailed)),
 	}})
 
-	sessions := sessionsClientAt(t, pooledReader(t, path), epicsNow)
+	sessions := sessionsClientAt(t, pooledReader(t, path), inboxNow)
 	t.Run("DoneSixDaysTwentyThreeHoursStaysUnarchived", func(t *testing.T) {
 		t.Parallel()
 		expectNoTimerLists(t, sessions,

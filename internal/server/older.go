@@ -18,9 +18,8 @@ import (
 )
 
 // Older answers Sessions.Older with one page of a headless session's main-thread items older than before. The limit is
-// checked as Sessions.WatchConversation checks it, and the session is admitted as WatchConversation admits it: an
-// engine session outright, and a step session once StepStatus has labeled it. The page holds the newest limit items
-// below before, oldest first, and more says whether older items remain.
+// checked as Sessions.WatchConversation checks it, and only an engine session is admitted, as there. The page holds the
+// newest limit items below before, oldest first, and more says whether older items remain.
 func (s sessionsServer) Older(
 	ctx context.Context,
 	req *connect.Request[v1.SessionsOlderRequest],
@@ -35,7 +34,7 @@ func (s sessionsServer) Older(
 	if s.reader == nil {
 		return nil, listError(connect.CodeUnavailable, "store unavailable")
 	}
-	watch := &sessionWatch{reader: s.reader, steps: s.steps, id: req.Msg.GetId()}
+	watch := &sessionWatch{reader: s.reader, id: req.Msg.GetId()}
 	items, oldest, more, err := watch.older(ctx, req.Msg.GetBefore(), limit)
 	if err != nil {
 		return nil, err
@@ -48,8 +47,7 @@ func (s sessionsServer) Older(
 // older returns the newest limit main-thread items of the session with a seq below before, oldest first, the seq of the
 // oldest of them, and whether items older than them remain. It reads the events backward in pages of eventPageSize. It
 // stops at the first item past limit, which tells it that more remain. It leaves out each item that withholds reports,
-// as the stream does (see readPrompts), and its items carry their step facts (see withStepFacts) and their client
-// messages (see withClientMessages).
+// as the stream does (see readPrompts), and its items carry their client messages (see withClientMessages).
 func (w *sessionWatch) older(
 	ctx context.Context,
 	before int64,
@@ -65,7 +63,7 @@ func (w *sessionWatch) older(
 		if err != nil {
 			return nil, 0, false, sessionReadError(err)
 		}
-		if admitErr := w.admit(ctx, page.Kind); admitErr != nil {
+		if admitErr := admitSession(page.Kind); admitErr != nil {
 			return nil, 0, false, admitErr
 		}
 		for _, event := range page.Events {
@@ -104,9 +102,8 @@ func (w *sessionWatch) newestShown(event store.EngineEvent) ([]*v1.ConversationI
 	return shown, nil
 }
 
-// olderAnswer returns the page of newest (see olderItems) with more as its more flag, after withStepFacts has set the
-// step facts of its items and withClientMessages has set their client messages. A failed facts or message read is
-// answered as a failed session read is.
+// olderAnswer returns the page of newest (see olderItems) with more as its more flag, after withClientMessages has set
+// the client messages of its items. A failed message read is answered as a failed session read is.
 func olderAnswer(
 	ctx context.Context,
 	watch *sessionWatch,
@@ -114,9 +111,6 @@ func olderAnswer(
 	more bool,
 ) ([]*v1.ConversationItem, int64, bool, error) {
 	items, oldest := olderItems(newest)
-	if err := withStepFacts(ctx, watch.reader, items); err != nil {
-		return nil, 0, false, sessionReadError(err)
-	}
 	if err := withClientMessages(ctx, watch.reader, clientsend.SessionTarget(watch.id), items); err != nil {
 		return nil, 0, false, sessionReadError(err)
 	}

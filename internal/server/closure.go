@@ -11,7 +11,7 @@ import (
 )
 
 // endedAge is how long an ended conversation stays listed after it ended before it archives on its own, whether or not
-// the owner has seen it. A final epic ends at its change time, so it ages by endedAge too (see epicAged).
+// the owner has seen it.
 const endedAge = 24 * time.Hour
 
 // readClosureVerdicts reads the newest closure verdict of every session through reader into a map by session id. A nil

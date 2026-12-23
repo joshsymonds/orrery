@@ -125,14 +125,6 @@ func TestPresenceReportViewingKeyPassesToReporter(t *testing.T) {
 			},
 			protocol.ViewKey{Session: "synthetic-session"},
 		},
-		{
-			"viewing epic",
-			&orreryv1.PresenceReportRequest{
-				InputAgeMs: 1500,
-				Viewing:    &orreryv1.PresenceReportRequest_ViewingEpic{ViewingEpic: "synthetic-epic"},
-			},
-			protocol.ViewKey{Epic: "synthetic-epic"},
-		},
 		{"no viewing key", &orreryv1.PresenceReportRequest{InputAgeMs: 1500}, protocol.ViewKey{}},
 	}
 	for _, tc := range cases {

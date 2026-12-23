@@ -13,32 +13,46 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// The status of a background task that runs, and the type of an agent task, as engine_task events carry them.
+// The statuses of a background task that runs and of one that finished, and the type of an agent task, as engine_task
+// events carry them.
 const (
 	taskRunning = "running"
+	taskDone    = "done"
 	taskAgent   = "agent"
 )
+
+// promptKind is the kind of a prompt item.
+const promptKind = "prompt"
+
+// decodePrompt decodes the payload of an engine_prompt event. A stored prompt may carry a key that EnginePrompt no
+// longer has, and such a key is ignored.
+func decodePrompt(payload string) (*orreryv1.EnginePrompt, error) {
+	body := &orreryv1.EnginePrompt{}
+	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal([]byte(payload), body); err != nil {
+		return nil, fmt.Errorf("decode engine prompt: %w", err)
+	}
+	return body, nil
+}
 
 // sessionItem maps one engine event of a headless session to the conversation item it shows, stamped with the event's
 // time. A sub-agent's tool call and tool result are items too, with parent set to the tool use id of the Agent call they
 // belong to; the conversation's own items have an empty parent. It returns false when the event makes no item: a thinking
 // block, a text block that is not the assistant's or is a sub-agent's, a turn end that the owner's interrupt did not end,
 // an engine_task that does not end an agent task (see finishedTaskStatus), and every event kind that is not a prompt, a
-// block, a turn end, a task or a design record. A long turn end's blocked item is not this item: blockedItem makes it,
+// block, a turn end or a task. A long turn end's blocked item is not this item: blockedItem makes it,
 // and shownItems puts it beside this one.
 func sessionItem(event store.EngineEvent) (*orreryv1.ConversationItem, bool, error) {
 	switch event.Kind {
 	case store.EventEnginePrompt:
-		body := &orreryv1.EnginePrompt{}
-		if err := protojson.Unmarshal([]byte(event.Payload), body); err != nil {
+		body, err := decodePrompt(event.Payload)
+		if err != nil {
 			return nil, false, fmt.Errorf("decode %s event %d: %w", event.Kind, event.Seq, err)
 		}
 		return &orreryv1.ConversationItem{
-			Kind:     "prompt",
+			Kind:     promptKind,
 			Time:     event.At,
 			Text:     body.Text,
 			Sender:   body.Sender,
-			Round:    body.Round,
 			PromptId: body.PromptId,
 			Client:   body.Client,
 		}, true, nil
@@ -65,15 +79,13 @@ func sessionItem(event store.EngineEvent) (*orreryv1.ConversationItem, bool, err
 		case "tool_call":
 			input := protocol.ToolInputText(json.RawMessage(body.Input))
 			return &orreryv1.ConversationItem{
-				Kind:     "tool",
-				Time:     event.At,
-				Tool:     body.Name,
-				Input:    input,
-				Command:  conversation.OriginalCommand(body.Name, json.RawMessage(body.Input), input),
-				Id:       body.ToolUseId,
-				Epic:     conversation.CreatedEpic(body.Name, json.RawMessage(body.Input)),
-				Contract: conversation.WrittenContract(body.Name, json.RawMessage(body.Input)),
-				Parent:   body.ParentToolUseId,
+				Kind:    "tool",
+				Time:    event.At,
+				Tool:    body.Name,
+				Input:   input,
+				Command: conversation.OriginalCommand(body.Name, json.RawMessage(body.Input), input),
+				Id:      body.ToolUseId,
+				Parent:  body.ParentToolUseId,
 			}, true, nil
 		case "tool_result":
 			return &orreryv1.ConversationItem{
@@ -85,8 +97,6 @@ func sessionItem(event store.EngineEvent) (*orreryv1.ConversationItem, bool, err
 		}
 	case store.EventEngineTask:
 		return taskItem(event)
-	case store.EventEngineDesign:
-		return designItem(event)
 	default:
 		return nil, false, nil
 	}
@@ -144,7 +154,7 @@ func blockedItem(event store.EngineEvent) (*orreryv1.ConversationItem, bool, err
 // withClientMessages sets the Message of each prompt item of items whose prompt id is the id of a client message of
 // kind say whose target is target, the client-message target of a session (as clientsend.SessionTarget builds it). A
 // session message uses its id as its prompt id, so the Message of such an item is its prompt id. Any other prompt, such
-// as a Control.Say prompt or a step brief, keeps an empty Message. The prompt ids are read in one store read (see
+// as a Control.Say prompt, keeps an empty Message. The prompt ids are read in one store read (see
 // store.Reader.ClientMessagePrompts), and no read is made when no item is a prompt with an id. No other field of any
 // item is changed.
 func withClientMessages(
@@ -176,26 +186,6 @@ func withClientMessages(
 		}
 	}
 	return nil
-}
-
-// designItem maps an engine_design event to the design item it shows: the record of a line of a design's log, stamped
-// with the event's time. Its design is the design's id, with the line's what and the ids it touched, and its text is
-// the line's what, then its words on a new line when the line has any.
-func designItem(event store.EngineEvent) (*orreryv1.ConversationItem, bool, error) {
-	body := &orreryv1.EngineDesign{}
-	if err := protojson.Unmarshal([]byte(event.Payload), body); err != nil {
-		return nil, false, fmt.Errorf("decode %s event %d: %w", event.Kind, event.Seq, err)
-	}
-	text := body.What
-	if body.Words != "" {
-		text += "\n" + body.Words
-	}
-	return &orreryv1.ConversationItem{
-		Kind:   "design",
-		Time:   event.At,
-		Text:   text,
-		Design: &orreryv1.EngineDesign{Design: body.Design, What: body.What, Ids: body.Ids},
-	}, true, nil
 }
 
 // taskItem maps an engine_task event to the agent_finished item it shows: the end of an agent task, stamped with the
@@ -230,7 +220,7 @@ func sessionTask(event store.EngineEvent) (*orreryv1.EngineTask, error) {
 // finishedTaskStatus reports whether status ends a background task: done, failed or stopped.
 func finishedTaskStatus(status string) bool {
 	switch status {
-	case epicEndDone, "failed", "stopped":
+	case taskDone, stateFailed, stateStopped:
 		return true
 	default:
 		return false

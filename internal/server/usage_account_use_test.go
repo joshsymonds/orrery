@@ -43,24 +43,18 @@ const (
 	accountUseDirThree  = "/synthetic/work/three"
 )
 
-// The invented epics. Their steps are the orrery sessions the step Claude sessions below belong to.
-const (
-	accountUseEpicOne = "orrery-7a8b9c0/epic-one"
-	accountUseEpicTwo = "orrery-7a8b9c0/epic-two"
-)
-
-// The invented Claude sessions. The step ones belong to a step session of an epic, and the pane ones to a pane. The
-// late step session has its requests only outside the span or in flight. The stray session made one request before the
+// The invented Claude sessions. The engine ones belong to an engine session, and the pane ones to a pane. The late
+// engine session has its requests only outside the span or in flight. The stray session made one request before the
 // span, for accountUseSubB. The no-session one made a request for accountUseCaller, and no orrery session carries it.
 const (
-	accountUseClaudeStepOne   = "synthetic-claude-step-one"
-	accountUseClaudePaneTwo   = "synthetic-claude-pane-two"
-	accountUseClaudeStepThree = "synthetic-claude-step-three"
-	accountUseClaudePaneFour  = "synthetic-claude-pane-four"
-	accountUseClaudeLateStep  = "synthetic-claude-late-step"
-	accountUseClaudePaneSeven = "synthetic-claude-pane-seven"
-	accountUseClaudeStray     = "synthetic-claude-stray"
-	accountUseClaudeNoSession = "synthetic-claude-no-session"
+	accountUseClaudeEngineOne   = "synthetic-claude-engine-one"
+	accountUseClaudePaneTwo     = "synthetic-claude-pane-two"
+	accountUseClaudeEngineThree = "synthetic-claude-engine-three"
+	accountUseClaudePaneFour    = "synthetic-claude-pane-four"
+	accountUseClaudeEngineLate  = "synthetic-claude-engine-late"
+	accountUseClaudePaneSeven   = "synthetic-claude-pane-seven"
+	accountUseClaudeStray       = "synthetic-claude-stray"
+	accountUseClaudeNoSession   = "synthetic-claude-no-session"
 )
 
 // accountUseRequest is one invented request the account use test ledger holds. A request that is not done is in
@@ -77,17 +71,17 @@ type accountUseRequest struct {
 func accountUseRequests() []accountUseRequest {
 	return []accountUseRequest{
 		{seat: accountUseSeatForward, account: accountUseSubA, directory: accountUseDirOne,
-			claude: accountUseClaudeStepOne, startedAt: accountUseFrom + 100, done: true},
+			claude: accountUseClaudeEngineOne, startedAt: accountUseFrom + 100, done: true},
 		{seat: accountUseSeatForward, account: accountUseSubA, directory: accountUseDirOne,
-			claude: accountUseClaudeStepOne, startedAt: accountUseFrom + 200, done: true},
+			claude: accountUseClaudeEngineOne, startedAt: accountUseFrom + 200, done: true},
 		{seat: accountUseSeatForward, account: accountUseSubA, directory: accountUseDirOne,
 			claude: accountUseClaudePaneTwo, startedAt: accountUseFrom + 300, done: true},
 		{seat: accountUseSeatForward, account: accountUseSubA, directory: accountUseDirOneAPI,
 			claude: accountUseClaudePaneTwo, startedAt: accountUseFrom + 400, done: true},
 		{seat: accountUseSeatMetered, account: accountUseSubA, directory: accountUseDirTwo,
-			claude: accountUseClaudeStepThree, startedAt: accountUseFrom + 500, done: true},
+			claude: accountUseClaudeEngineThree, startedAt: accountUseFrom + 500, done: true},
 		{seat: accountUseSeatMetered, account: "", directory: accountUseDirTwo,
-			claude: accountUseClaudeStepThree, startedAt: accountUseFrom + 600, done: true},
+			claude: accountUseClaudeEngineThree, startedAt: accountUseFrom + 600, done: true},
 		{seat: accountUseSeatForward, account: "", directory: "",
 			claude: accountUseClaudePaneFour, startedAt: accountUseFrom + 700, done: true},
 		{seat: accountUseSeatForward, account: accountUseCaller, directory: accountUseDirTwo,
@@ -95,13 +89,13 @@ func accountUseRequests() []accountUseRequest {
 		{seat: accountUseSeatForward, account: accountUseSubA, directory: accountUseDirThree,
 			claude: "", startedAt: accountUseFrom + 900, done: true},
 		{seat: accountUseSeatForward, account: accountUseSubA, directory: accountUseDirOne,
-			claude: accountUseClaudeLateStep, startedAt: accountUseFrom - 1, done: true},
+			claude: accountUseClaudeEngineLate, startedAt: accountUseFrom - 1, done: true},
 		{seat: accountUseSeatForward, account: accountUseSubB, directory: accountUseDirOne,
 			claude: accountUseClaudeStray, startedAt: accountUseFrom - 1, done: true},
 		{seat: accountUseSeatForward, account: accountUseSubA, directory: accountUseDirOne,
 			claude: accountUseClaudePaneSeven, startedAt: accountUseTo, done: true},
 		{seat: accountUseSeatForward, account: accountUseSubA, directory: accountUseDirOne,
-			claude: accountUseClaudeLateStep, startedAt: accountUseFrom + 950},
+			claude: accountUseClaudeEngineLate, startedAt: accountUseFrom + 950},
 	}
 }
 
@@ -135,8 +129,8 @@ func seedAccountUseLedger(t *testing.T, storePath string) string {
 	return path
 }
 
-// seedAccountUseStore writes the stored accounts, the epics and their step sessions, and the orrery sessions the
-// account use test reads, into the store at storePath. Subscription accounts A and B hold a token, and the billed
+// seedAccountUseStore writes the stored accounts and the orrery sessions the account use test reads into the store at
+// storePath. Subscription accounts A and B hold a token, and the billed
 // account names accountUseSeatMetered and holds none.
 func seedAccountUseStore(t *testing.T, storePath string) {
 	t.Helper()
@@ -156,49 +150,31 @@ func seedAccountUseStore(t *testing.T, storePath string) {
 		{accountUseBilled, "billed", accountUseSeatMetered},
 	}
 	for _, a := range accounts {
-		execEpicRow(t, raw, `INSERT INTO llm_accounts
+		execStoreRow(t, raw, `INSERT INTO llm_accounts
 			(id, name, provider, plan, token, fingerprint, created, kind, seat)
 			VALUES ($1, $2, 'synthetic-provider', '', $3, '', 1700000000, $4, $5)`,
 			a.id, a.id, a.id+"-token", a.kind, a.seat)
 	}
 	sessions := []struct{ id, kind, claude string }{
-		{"account-step-one", store.KindStep, accountUseClaudeStepOne},
+		{"account-engine-one", store.KindEngine, accountUseClaudeEngineOne},
 		{"account-pane-two", "", accountUseClaudePaneTwo},
-		{"account-step-three", store.KindStep, accountUseClaudeStepThree},
+		{"account-engine-three", store.KindEngine, accountUseClaudeEngineThree},
 		{"account-pane-four", "", accountUseClaudePaneFour},
-		{"account-late-step", store.KindStep, accountUseClaudeLateStep},
+		{"account-engine-late", store.KindEngine, accountUseClaudeEngineLate},
 		{"account-pane-seven", "", accountUseClaudePaneSeven},
 	}
 	for _, s := range sessions {
-		execEpicRow(t, raw, `INSERT INTO sessions (id, server, pane, kind, claude_session) VALUES ($1, '', '', $2, $3)`,
+		execStoreRow(t, raw, `INSERT INTO sessions (id, server, pane, kind, claude_session) VALUES ($1, '', '', $2, $3)`,
 			s.id, s.kind, s.claude)
-	}
-	for _, epic := range []string{accountUseEpicOne, accountUseEpicTwo} {
-		execEpicRow(t, raw, `INSERT INTO epics (id, repository, title, approved, intent, care, approach, release_then,
-			checks, phase, created, changed, steerer)
-			VALUES ($1, '/work/repo', 'Epic', 'approved', 'intent', 'serious', 'approach', 'then', 'checks', 'design',
-			1700000000, 1700000000, '')`, epic)
-	}
-	steps := []struct{ id, epic string }{
-		{"account-step-one", accountUseEpicOne},
-		{"account-step-three", accountUseEpicTwo},
-		{"account-late-step", accountUseEpicTwo},
-	}
-	for _, s := range steps {
-		execEpicRow(t, raw, `INSERT INTO steps (id, agent, prompt, output_schema, workspace, revision, worktree,
-			done_value, read_only, owned, gate, gate_limit, started, checks, result, status, end_value, reason, ended,
-			epic, caller)
-			VALUES ($1, 'haiku', 'Do the task', '{}', '/work/ws', 'abc1234', '/work/wt', 'done', FALSE, '[]', '[]', 0,
-			1700000000, '[]', '{}', 'passed', '', '', 1700000600, $2, '')`, s.id, s.epic)
 	}
 }
 
 // wantAccountUses returns the use the account use test expects in the span: the accounts in account id order, with
-// the directories each ran in, its sessions in each, and the epics its step sessions belong to.
+// the directories each ran in and its sessions in each.
 func wantAccountUses() []*orreryv1.UsageAccountUse {
 	return []*orreryv1.UsageAccountUse{
 		{
-			// The caller's own login and the account nothing stores both run on none. Their steps are no epic's.
+			// The caller's own login and the account nothing stores both run on none.
 			Account: "",
 			Directories: []*orreryv1.UsageAccountDirectory{
 				{Directory: "", Sessions: 1},
@@ -211,19 +187,17 @@ func wantAccountUses() []*orreryv1.UsageAccountUse {
 			Directories: []*orreryv1.UsageAccountDirectory{
 				{Directory: accountUseDirTwo, Sessions: 1},
 			},
-			Epics: []string{accountUseEpicTwo},
 		},
 		{
-			// The late step session's requests are outside the span or in flight, so its epic is not listed. The
-			// request at the span's end is not counted, so its pane session is not either. The request with no Claude
-			// session is in its directory but counts toward no session.
+			// The late engine session's requests are outside the span or in flight, so it is not counted. The request at
+			// the span's end is not counted, so its pane session is not either. The request with no Claude session is in
+			// its directory but counts toward no session.
 			Account: accountUseSubA,
 			Directories: []*orreryv1.UsageAccountDirectory{
 				{Directory: accountUseDirOne, Sessions: 2},
 				{Directory: accountUseDirOneAPI, Sessions: 1},
 				{Directory: accountUseDirThree, Sessions: 0},
 			},
-			Epics: []string{accountUseEpicOne},
 		},
 	}
 }
@@ -277,7 +251,7 @@ func TestUsageAccountUse(t *testing.T) {
 	t.Run("accounts over the half-open span", func(t *testing.T) {
 		got := accountUseSpan(t, client, accountUseFrom, accountUseTo)
 		for _, use := range got {
-			t.Logf("account %q: directories %v, epics %v", use.GetAccount(), use.GetDirectories(), use.GetEpics())
+			t.Logf("account %q: directories %v", use.GetAccount(), use.GetDirectories())
 		}
 		requireAccountUses(t, got, wantAccountUses())
 	})

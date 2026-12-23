@@ -33,10 +33,10 @@ func TestInboxStatesFailed(t *testing.T) {
 	t.Run("ReasonInSummary", func(t *testing.T) {
 		t.Parallel()
 		path := archiveStorePath(t)
-		failedAt := epicsNow()
+		failedAt := inboxNow()
 		writeExitedFailing(t, path, failedAt.Add(-time.Hour), failedAt)
 
-		sessions := sessionsClientAt(t, pooledReader(t, path), epicsNow)
+		sessions := sessionsClientAt(t, pooledReader(t, path), inboxNow)
 		rows := listHeadlessRows(t, sessions)
 		if len(rows) != 1 {
 			t.Fatalf("ListHeadless rows = %d, want 1", len(rows))
@@ -57,7 +57,7 @@ func TestInboxStatesFailed(t *testing.T) {
 	t.Run("SeenTwoDaysStaysUnarchived", func(t *testing.T) {
 		t.Parallel()
 		path := archiveStorePath(t)
-		failedAt := epicsNow()
+		failedAt := inboxNow()
 		seenAt := failedAt.Add(time.Hour)
 		writeExitedFailing(t, path, failedAt.Add(-time.Hour), failedAt)
 		applyHeadlessAt(t, path, seenAt, store.EngineSet{ID: failedHeadlessID, Changes: store.EngineChanges{

@@ -343,19 +343,6 @@ func TestServeBlockingSessionsBlockingConversationTurnsOldestFirst(t *testing.T)
 	wantBlocking(t, client, eventEngine, want)
 }
 
-// TestServeBlockingSessionsBlockingStepTurnsOldestFirst writes three turns of a step session, which Sessions.Blocking
-// answers the same way a conversation's turns are answered.
-func TestServeBlockingSessionsBlockingStepTurnsOldestFirst(t *testing.T) {
-	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
-	s := openEventStore(t, path)
-	applyEngineOps(t, s, store.EngineAdd{ID: stepSessionID, Dir: "/a", State: "idle", Kind: store.KindStep})
-	want := writeBlockingTurns(t, s, stepSessionID)
-	client := sessionsWatchClient(t, sessionsHandler(t, store.NewReader(path), nil, nil, 0))
-
-	wantBlocking(t, client, stepSessionID, want)
-}
-
 // TestServeBlockingSessionsBlockingUnknownIDNotFound asks for the turns of an id with no session row. The call answers
 // not_found.
 func TestServeBlockingSessionsBlockingUnknownIDNotFound(t *testing.T) {

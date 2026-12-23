@@ -23,7 +23,6 @@ import (
 const (
 	headlessAlphaID = "0123456789abcdef0123456789abcdef"
 	headlessBetaID  = "fedcba9876543210fedcba9876543210"
-	headlessStepID  = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	headlessOldID   = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 )
 
@@ -102,16 +101,11 @@ func TestListHeadlessAnswersRecentEngineRows(t *testing.T) {
 		ID: headlessBetaID, Kind: "text", Role: "assistant", MessageID: "m-3", Text: "All done.",
 	})
 
-	// The step row has an event in the window, and the old row's only event is past the retention window.
-	applyHeadless(t, s, now, store.StepAdd{
-		ID: headlessStepID, Agent: "implementer", Prompt: "p", Schema: "{}", Workspace: "/w", Revision: "r",
-		Worktree: "/w", DoneValue: "done",
-	})
+	// The old row's only event is past the retention window.
 	applyHeadless(t, s, now.Add(-15*24*time.Hour), store.EngineAdd{ID: headlessOldID, Dir: "/work/old", State: "idle"})
 	applyHeadless(t, s, now.Add(-15*24*time.Hour), store.EngineBlock{
 		ID: headlessOldID, Kind: "text", Role: "assistant", MessageID: "m-4", Text: "Stale.",
 	})
-	insertStepEvent(t, path, headlessStepID, now)
 	if err := s.Close(); err != nil {
 		t.Fatalf("Close store: %v", err)
 	}
@@ -155,27 +149,6 @@ func TestListHeadlessAnswersRecentEngineRows(t *testing.T) {
 	}
 	if !proto.Equal(got.Msg, want) {
 		t.Fatalf("ListHeadless: got %v, want %v", got.Msg, want)
-	}
-}
-
-// insertStepEvent appends one engine event to the session id through a second connection, so a step row has an
-// event in the retention window.
-func insertStepEvent(t *testing.T, path, id string, at time.Time) {
-	t.Helper()
-	db, err := pgtest.Open(t, path)
-	if err != nil {
-		t.Fatalf("open store for step event: %v", err)
-	}
-	_, execErr := pgtest.ExecContext(
-		t.Context(), db,
-		"INSERT INTO events (session_id, kind, at, payload) VALUES ($1, 'engine_block', $2, '{}')",
-		id, at.Unix(),
-	)
-	if closeErr := db.Close(); closeErr != nil {
-		t.Fatalf("close store after step event: %v", closeErr)
-	}
-	if execErr != nil {
-		t.Fatalf("insert step event: %v", execErr)
 	}
 }
 

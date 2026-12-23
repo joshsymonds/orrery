@@ -297,7 +297,9 @@ func TestWatchResumedSendsLaterEventsThenCurrentText(t *testing.T) {
 	wantMessage(t, w.next(t), engineText(2, "resumed text"))
 }
 
-func TestWatchSendsPromptSenderAndRound(t *testing.T) {
+// TestWatchIgnoresRetiredPromptKey stores a prompt with a key EnginePrompt no longer has, as a prompt stored before the
+// key was removed holds. Events.Watch sends the prompt without it.
+func TestWatchIgnoresRetiredPromptKey(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openEventStore(t, path)
@@ -316,8 +318,29 @@ func TestWatchSendsPromptSenderAndRound(t *testing.T) {
 	}
 	wantMessage(t, w.next(t), &orreryv1.WatchResponse{
 		Seq: 2, SessionId: eventEngine, At: eventAt, Event: &orreryv1.WatchResponse_EnginePrompt{
-			EnginePrompt: &orreryv1.EnginePrompt{Text: "fix the build", PromptId: "p-1", Sender: "engine", Round: 2},
+			EnginePrompt: &orreryv1.EnginePrompt{Text: "fix the build", PromptId: "p-1", Sender: "engine"},
 		},
+	})
+}
+
+// TestWatchPassesOverRetiredKind stores an event of a kind Events.Watch has no typed message for, as an event stored
+// before its kind was removed is. Watch passes over it and sends the event after it.
+func TestWatchPassesOverRetiredKind(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "orrery.db")
+	s := openEventStore(t, path)
+	addEngine(t, s)
+	insertRawEvent(t, path, "engine_retired", `{"any":"payload"}`)
+	insertRawEvent(t, path, store.EventEnginePrompt, `{"text":"hi"}`)
+	events := orreryv1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, nil))
+
+	w := openWatch(t, events, 0)
+	if got := w.next(t).GetSeq(); got != 1 {
+		t.Fatalf("engine_added before the retired event: seq %d, want 1", got)
+	}
+	wantMessage(t, w.next(t), &orreryv1.WatchResponse{
+		Seq: 3, SessionId: eventEngine, At: eventAt,
+		Event: &orreryv1.WatchResponse_EnginePrompt{EnginePrompt: &orreryv1.EnginePrompt{Text: "hi"}},
 	})
 }
 
@@ -328,7 +351,7 @@ func TestWatchEndsInternalOnMalformedEnginePayload(t *testing.T) {
 		kind    string
 		payload string
 	}{
-		{name: "prompt with an unknown key", kind: store.EventEnginePrompt, payload: `{"text":"hi","extra":1}`},
+		{name: "block with an unknown key", kind: store.EventEngineBlock, payload: `{"kind":"text","extra":1}`},
 		{name: "prompt with a wrong type", kind: store.EventEnginePrompt, payload: `{"text":1}`},
 		{name: "changed with an unknown top-level key", kind: store.EventEngineChanged,
 			payload: `{"fields":{"state":"idle"},"extra":1}`},

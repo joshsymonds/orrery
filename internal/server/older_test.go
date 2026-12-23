@@ -19,10 +19,15 @@ import (
 // than 100 main-thread items.
 const olderReplies = 150
 
+// olderPromptItem is the conversation item of the prompt seedSessionReplies writes first.
+func olderPromptItem() *orreryv1.ConversationItem {
+	return &orreryv1.ConversationItem{Kind: "prompt", Time: eventAt, Text: "fix the bug"}
+}
+
 // olderSessionConversation returns the items a session holds after seedSessionReplies(t, s, replies), oldest first: the
 // prompt, then replies 1 through replies. Item i is written at seq i+2, since the prompt is at seq 2.
 func olderSessionConversation(replies int) []*orreryv1.ConversationItem {
-	items := []*orreryv1.ConversationItem{stepPromptItem()}
+	items := []*orreryv1.ConversationItem{olderPromptItem()}
 	for n := 1; n <= replies; n++ {
 		items = append(items, reply(n))
 	}
@@ -172,42 +177,6 @@ func TestSessionsOlderChecksLimitAndAnswersTheDefault(t *testing.T) {
 		if !sameItems(resp.Msg.GetItems(), all[len(all)-want:]) || !resp.Msg.GetMore() {
 			t.Fatalf("limit %d: page is not the newest %d items with more", limit, want)
 		}
-	}
-}
-
-// TestSessionsOlderAdmitsStepOnlyWhenLabeled checks that Sessions.Older answers a step session when StepStatus labels
-// it, and answers not_found for an unlabeled step, a step StepStatus does not find, and a step with no step client.
-func TestSessionsOlderAdmitsStepOnlyWhenLabeled(t *testing.T) {
-	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
-	s := openEventStore(t, path)
-	addStepSession(t, s, stepSessionName)
-	addStepSession(t, s, stepStatusUnlabeled)
-	reader := store.NewReader(path)
-	client := sessionsWatchClient(t, watchHandler(t, reader, nil, &stepStatusFake{}))
-
-	resp, err := client.Older(t.Context(), connect.NewRequest(&orreryv1.SessionsOlderRequest{
-		Id: stepSessionName, Before: 1000,
-	}))
-	if err != nil {
-		t.Fatalf("Older of labeled step: %v", err)
-	}
-	if want := []*orreryv1.ConversationItem{stepPromptItem(), reply(1)}; !sameItems(resp.Msg.GetItems(), want) ||
-		resp.Msg.GetMore() || resp.Msg.GetOldest() != 2 {
-		t.Fatalf("labeled step page = %v, want the prompt and reply 1 at seq 2, no more", resp.Msg)
-	}
-
-	unlabeled := sessionsWatchClient(t, watchHandler(t, reader, nil, &stepStatusFake{}))
-	if _, err := unlabeled.Older(t.Context(), connect.NewRequest(&orreryv1.SessionsOlderRequest{
-		Id: stepStatusUnlabeled, Before: 1000,
-	})); connect.CodeOf(err) != connect.CodeNotFound {
-		t.Fatalf("unlabeled step: code %v, want not_found", connect.CodeOf(err))
-	}
-	noSteps := sessionsWatchClient(t, watchHandler(t, reader, nil, nil))
-	if _, err := noSteps.Older(t.Context(), connect.NewRequest(&orreryv1.SessionsOlderRequest{
-		Id: stepSessionName, Before: 1000,
-	})); connect.CodeOf(err) != connect.CodeNotFound {
-		t.Fatalf("step with no step client: code %v, want not_found", connect.CodeOf(err))
 	}
 }
 

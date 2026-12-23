@@ -75,7 +75,7 @@ func writeDonePane(t *testing.T, path, id string, changed, seen time.Time) {
 	pane := store.Pane{ID: id, Pane: "%1", Fields: store.Fields{
 		State: "done", Changed: stamp(changed), Seen: optionalStamp(seen),
 	}}
-	if err := s.SyncPane(t.Context(), "-L tidy", pane, epicsNow()); err != nil {
+	if err := s.SyncPane(t.Context(), "-L tidy", pane, inboxNow()); err != nil {
 		t.Fatalf("SyncPane %s: %v", id, err)
 	}
 	closeStore(t, s)
@@ -97,10 +97,10 @@ func writeDoneHeadless(t *testing.T, path, id string, changed, seen time.Time) {
 func inboxTidyDoneChangedAfterMark(t *testing.T, kind doneKind) {
 	t.Helper()
 	path := archiveStorePath(t)
-	now := epicsNow()
+	now := inboxNow()
 	kind.write(t, path, doneMarkedID, now.Add(-3*time.Hour), time.Time{})
 	archiveRowAt(t, path, kind.mark, doneMarkedID, now.Add(-2*time.Hour))
-	sessions := sessionsClientAt(t, store.NewReader(path), epicsNow)
+	sessions := sessionsClientAt(t, store.NewReader(path), inboxNow)
 	expectArchived(t, kind.name+" before the change", kind.list(t, sessions), map[string]bool{doneMarkedID: true})
 
 	kind.change(t, path, doneMarkedID, now.Add(-time.Hour))

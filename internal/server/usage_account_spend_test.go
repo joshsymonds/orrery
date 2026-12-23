@@ -19,6 +19,14 @@ import (
 	"github.com/joshsymonds/orrery/internal/storetest"
 )
 
+// execStoreRow runs one insert of an invented row on raw, and fails the test on error.
+func execStoreRow(t *testing.T, raw *sql.DB, query string, args ...any) {
+	t.Helper()
+	if _, err := pgtest.ExecContext(t.Context(), raw, query, args...); err != nil {
+		t.Fatalf("insert row: %v", err)
+	}
+}
+
 // The end the account spend test asks its windows before, in unix seconds, and the spans they reach back. Each window
 // is half-open: a request that starts at a window's start counts, and one that starts at the end does not.
 const (
@@ -104,7 +112,7 @@ func seedAccountSpendStore(t *testing.T, storePath string) {
 		{accountSpendSub, "subscription", "", accountSpendSub + "-token"},
 	}
 	for _, a := range accounts {
-		execEpicRow(t, raw, `INSERT INTO llm_accounts
+		execStoreRow(t, raw, `INSERT INTO llm_accounts
 			(id, name, provider, plan, token, fingerprint, created, kind, seat)
 			VALUES ($1, $2, 'synthetic-provider', '', $3, '', 1700000000, $4, $5)`,
 			a.id, a.id, a.token, a.kind, a.seat)

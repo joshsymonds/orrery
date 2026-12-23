@@ -23,9 +23,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// stepSessionID is the id of the step session the not-found test writes. Step rows are never listed or watched.
-const stepSessionID = "step-1"
-
 // sessionsHandler returns the guarded handler that admits allowedLogin and reads sessions from reader, or from no
 // store when reader is nil. Its change feed is the feed of s when s is not nil (see storeFeed), so a write s makes
 // wakes its WatchConversation streams. WatchConversation sends a keepalive after convKeepalive, ends its streams when
@@ -505,21 +502,14 @@ func TestSessionWatchShutdownEndsBlockedSendWithinGrace(t *testing.T) {
 	waitClosed(t, closed, stalledAddr)
 }
 
-// writeStepSession writes a step session with an event, which Sessions.WatchConversation must not stream.
-func writeStepSession(t *testing.T, s *store.Store) {
-	t.Helper()
-	applyEngineOps(t, s, store.EngineAdd{ID: stepSessionID, Dir: "/s", State: "idle", Kind: store.KindStep})
-}
-
 // TestSessionWatchStartErrors checks the answers a stream gives before its first delta: unavailable with no store,
-// not_found for a missing session and a step session, invalid_argument for a limit above 100, and internal with no
+// not_found for a missing session, invalid_argument for a limit above 100, and internal with no
 // store detail for a store that cannot be read.
 func TestSessionWatchStartErrors(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
-	writeStepSession(t, s)
 	garbage := filepath.Join(t.TempDir(), "orrery.db")
 	if err := os.WriteFile(garbage+".postgres", []byte("invalid database locator"), 0o600); err != nil {
 		t.Fatalf("write garbage store: %v", err)
@@ -547,12 +537,6 @@ func TestSessionWatchStartErrors(t *testing.T) {
 			name:   "missing session",
 			reader: store.NewReader(path),
 			req:    sessionReq("engine-404", 0, 0),
-			want:   connect.CodeNotFound,
-		},
-		{
-			name:   "step session",
-			reader: store.NewReader(path),
-			req:    sessionReq(stepSessionID, 0, 0),
 			want:   connect.CodeNotFound,
 		},
 		{

@@ -45,16 +45,15 @@ type eventsServer struct {
 	shutdown    <-chan struct{}
 }
 
-// Watch sends every event after the request's cursor in seq order as its typed message, except an engine_design event,
-// which the events proto has no message for: Watch passes over it, and WatchConversation carries it as a design item
-// (see sessionItem). Then it sends each event stored after that, reading again each time the change feed reports a
-// change to the store. After each read that is not a full page, it also sends the text so far of each unfinished engine
-// block whose text this stream has not sent yet (see sendTexts). Each page is read in its own store read, so no read is
-// held across a send or a wait.
-// Each send must complete within sendTimeout, set as a write deadline on the connection, so a send that stays
-// blocked ends this stream and no other. Connect writes the end of the stream after Watch returns, so that write
-// gets the same deadline, armed when Watch returns. Once the shutdown signal has closed, a blocked send and that end
-// write get shutdownGrace instead. Store detail never reaches the client: every error message is fixed.
+// Watch sends every event after the request's cursor in seq order as its typed message, and passes over a stored event
+// of a kind the events proto has no message for. Then it sends each event stored after that, reading again each time
+// the change feed reports a change to the store. After each read that is not a full page, it also sends the text so far
+// of each unfinished engine block whose text this stream has not sent yet (see sendTexts). Each page is read in its own
+// store read, so no read is held across a send or a wait. Each send must complete within sendTimeout, set as a write
+// deadline on the connection, so a send that stays blocked ends this stream and no other. Connect writes the end of the
+// stream after Watch returns, so that write gets the same deadline, armed when Watch returns. Once the shutdown signal
+// has closed, a blocked send and that end write get shutdownGrace instead. Store detail never reaches the client: every
+// error message is fixed.
 func (e eventsServer) Watch(
 	ctx context.Context,
 	req *connect.Request[orreryv1.WatchRequest],
@@ -108,8 +107,8 @@ func (e eventsServer) watch(
 }
 
 // sendPage sends each event of page after the cursor after in seq order as its typed message, checking the shutdown
-// signal before each send, and passes over each engine_design event, which has no typed message. It returns the seq of
-// the last event read, or after when page holds none.
+// signal before each send, and passes over each event whose kind has no typed message. It returns the seq of the last
+// event read, or after when page holds none.
 func (e eventsServer) sendPage(
 	ctx context.Context,
 	stream *connect.ServerStream[orreryv1.WatchResponse],
@@ -120,13 +119,13 @@ func (e eventsServer) sendPage(
 		if stopping(e.shutdown) {
 			return after, shutdownError()
 		}
-		if event.Kind == store.EventEngineDesign {
-			after = event.Seq
-			continue
-		}
 		msg, err := watchMessage(event)
 		if err != nil {
 			return after, listError(connect.CodeInternal, "read events")
+		}
+		if msg.GetEvent() == nil {
+			after = event.Seq
+			continue
 		}
 		if sendErr := sendWithin(ctx, e.sendTimeout, e.shutdown, stream, msg); sendErr != nil {
 			return after, fmt.Errorf("send event %d: %w", event.Seq, sendErr)
@@ -293,7 +292,8 @@ func checkCursor(after int64, page store.EventPage) error {
 	return nil
 }
 
-// watchMessage converts one store event to its proto message, with the typed payload for its kind.
+// watchMessage converts one store event to its proto message, with the typed payload for its kind, or with no event set
+// for a kind that has no typed message.
 func watchMessage(event store.Event) (*orreryv1.WatchResponse, error) {
 	msg := &orreryv1.WatchResponse{Seq: event.Seq, SessionId: event.SessionID, At: event.At}
 	switch event.Kind {
@@ -326,7 +326,7 @@ func watchMessage(event store.Event) (*orreryv1.WatchResponse, error) {
 }
 
 // setEngineEvent sets the typed payload of msg from the stored payload of an engine event. The payload must decode
-// exactly into its message, so a key the message lacks is an error.
+// exactly into its message, so a key the message lacks is an error, except in a prompt (see decodePrompt).
 func setEngineEvent(msg *orreryv1.WatchResponse, event store.Event) error {
 	switch event.Kind {
 	case store.EventEngineAdded:
@@ -342,8 +342,8 @@ func setEngineEvent(msg *orreryv1.WatchResponse, event store.Event) error {
 		}
 		msg.Event = &orreryv1.WatchResponse_EngineChanged{EngineChanged: body}
 	case store.EventEnginePrompt:
-		body := &orreryv1.EnginePrompt{}
-		if err := protojson.Unmarshal([]byte(event.Payload), body); err != nil {
+		body, err := decodePrompt(event.Payload)
+		if err != nil {
 			return fmt.Errorf("decode %s event %d: %w", event.Kind, event.Seq, err)
 		}
 		msg.Event = &orreryv1.WatchResponse_EnginePrompt{EnginePrompt: body}
@@ -378,7 +378,8 @@ func setEngineEvent(msg *orreryv1.WatchResponse, event store.Event) error {
 }
 
 // setEngineActivityEvent sets the typed payload of msg from the stored payload of an engine_interrupt, engine_task or
-// engine_call_long event. The payload must decode exactly into its message, as setEngineEvent requires.
+// engine_call_long event, and leaves msg as it is for any other kind. The payload must decode exactly into its message,
+// as setEngineEvent requires.
 func setEngineActivityEvent(msg *orreryv1.WatchResponse, event store.Event) error {
 	switch event.Kind {
 	case store.EventEngineInterrupt:
@@ -399,8 +400,6 @@ func setEngineActivityEvent(msg *orreryv1.WatchResponse, event store.Event) erro
 			return fmt.Errorf("decode %s event %d: %w", event.Kind, event.Seq, err)
 		}
 		msg.Event = &orreryv1.WatchResponse_EngineCallLong{EngineCallLong: body}
-	default:
-		return fmt.Errorf("event %d has unknown kind %q", event.Seq, event.Kind)
 	}
 	return nil
 }

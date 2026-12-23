@@ -88,7 +88,7 @@ func (s presenceServer) reportDevice(ctx context.Context, login, device string, 
 	return wrapEngine("devices report", err)
 }
 
-// viewOf returns the viewing key msg names: the pane, session or epic its viewing oneof sets. A message that sets no
+// viewOf returns the viewing key msg names: the pane or session its viewing oneof sets. A message that sets no
 // viewing key returns the zero protocol.ViewKey.
 func viewOf(msg *v1.PresenceReportRequest) protocol.ViewKey {
 	switch viewing := msg.GetViewing().(type) {
@@ -96,8 +96,6 @@ func viewOf(msg *v1.PresenceReportRequest) protocol.ViewKey {
 		return protocol.ViewKey{Pane: viewing.ViewingPane}
 	case *v1.PresenceReportRequest_ViewingSession:
 		return protocol.ViewKey{Session: viewing.ViewingSession}
-	case *v1.PresenceReportRequest_ViewingEpic:
-		return protocol.ViewKey{Epic: viewing.ViewingEpic}
 	default:
 		return protocol.ViewKey{}
 	}

@@ -1,31 +1,11 @@
 package server
 
 import (
-	"net/http"
-	"net/http/httptest"
 	"testing"
 	"time"
 
-	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/store"
 )
-
-// inboxStatesEpicsClient serves Epics over the epics stored holds, and the marks of the store at storePath, on the
-// clock now.
-func inboxStatesEpicsClient(
-	t *testing.T, storePath string, stored EpicStoreClient, now func() time.Time,
-) orreryv1connect.EpicsClient {
-	t.Helper()
-	path, handler := newEpicsHandler(
-		&epicsFake{}, stored, nil, nil, pooledReader(t, storePath), 0, now, newRetryClock(),
-	)
-	mux := http.NewServeMux()
-	mux.Handle(path, handler)
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-	return orreryv1connect.NewEpicsClient(srv.Client(), srv.URL)
-}
 
 // endConversations ends the pane and the headless session of the closure tests at endedAt, by a closed verdict for
 // their change time, in the store at path. A non-zero seenAt marks both seen at that time, and a zero seenAt leaves
@@ -78,34 +58,5 @@ func TestInboxStatesArchiveEnded(t *testing.T) {
 
 		clock.now = endedAt.Add(archiveDay)
 		expectClosureArchived(t, sessions, "a day after it ended", true, true)
-	})
-}
-
-// TestInboxStatesArchiveFinal lists final stored epics, each changed at the fixed clock and seen an hour after. Each list
-// is unarchived 23 hours after its change and archived a day after it.
-func TestInboxStatesArchiveFinal(t *testing.T) {
-	t.Parallel()
-	path := archiveStorePath(t)
-	t.Run("FinalEpicSeenAfterEnd", func(t *testing.T) {
-		t.Parallel()
-		changed := epicsNow()
-		clock := &closureClock{now: changed}
-		phases := inboxTidyFinalPhases()
-		stored := make([]*enginev1.StoredEpic, 0, len(phases))
-		beforeDay := make(map[string]bool, len(phases))
-		aDayOn := make(map[string]bool, len(phases))
-		for _, phase := range phases {
-			id := "repoi/seen-" + phase
-			stored = append(stored, inboxTidyFinalStored(id, phase, changed.Unix(), changed.Add(time.Hour).Unix()))
-			beforeDay[id] = false
-			aDayOn[id] = true
-		}
-		client := inboxStatesEpicsClient(t, path, &epicStoreFake{stored: stored}, clock.Now)
-
-		clock.now = changed.Add(archiveDay - time.Hour)
-		expectArchived(t, "Epics.List 23 hours after the change", archivedByID(epicsList(t, client)), beforeDay)
-
-		clock.now = changed.Add(archiveDay)
-		expectArchived(t, "Epics.List a day after the change", archivedByID(epicsList(t, client)), aDayOn)
 	})
 }

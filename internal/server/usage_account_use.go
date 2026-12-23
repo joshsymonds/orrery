@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
-	"slices"
 
 	"connectrpc.com/connect"
 
@@ -18,10 +16,9 @@ import (
 const usageAccountWindow = "account window ends before it starts"
 
 // AccountUse answers, for each account a request ran on over a span, the directories its requests ran in with the
-// number of sessions in each, and the epics whose step sessions ran on it. The ledger holds each request's seat and
-// account, and the store holds which billed account names each seat, so the account of each request is read from both
-// and mapped with ledger.AccountMap. A nil ledger or sessions reader answers unavailable, and a window that ends before
-// it starts answers invalid argument.
+// number of sessions in each. The ledger holds each request's seat and account, and the store holds which billed
+// account names each seat, so the account of each request is read from both and mapped with ledger.AccountMap. A nil
+// ledger or sessions reader answers unavailable, and a window that ends before it starts answers invalid argument.
 func (u usageServer) AccountUse(
 	ctx context.Context,
 	req *connect.Request[orreryv1.UsageAccountUseRequest],
@@ -44,23 +41,11 @@ func (u usageServer) AccountUse(
 	if err != nil {
 		return nil, listError(connect.CodeInternal, "read account use")
 	}
-	var claudeSessions []string
-	for _, use := range uses {
-		claudeSessions = append(claudeSessions, use.ClaudeSessions...)
-	}
-	epics, err := u.sessions.StepEpics(ctx, claudeSessions)
-	if errors.Is(err, store.ErrUnavailable) {
-		return nil, listError(connect.CodeUnavailable, "store unavailable")
-	}
-	if err != nil {
-		return nil, listError(connect.CodeInternal, "read step epics")
-	}
 	answered := make([]*orreryv1.UsageAccountUse, 0, len(uses))
 	for _, use := range uses {
 		answered = append(answered, &orreryv1.UsageAccountUse{
 			Account:     use.Account,
 			Directories: usageAccountDirectories(use.Directories),
-			Epics:       usageAccountEpics(use.ClaudeSessions, epics),
 		})
 	}
 	return connect.NewResponse(&orreryv1.UsageAccountUseResponse{Accounts: answered}), nil
@@ -91,16 +76,4 @@ func usageAccountDirectories(directories []ledger.DirectorySessions) []*orreryv1
 		answered = append(answered, &orreryv1.UsageAccountDirectory{Directory: d.Directory, Sessions: d.Sessions})
 	}
 	return answered
-}
-
-// usageAccountEpics returns the sorted, distinct epics whose step sessions are among claudeSessions, as epics maps each
-// Claude session to the epics its steps ran on.
-func usageAccountEpics(claudeSessions []string, epics map[string][]string) []string {
-	ids := map[string]bool{}
-	for _, claude := range claudeSessions {
-		for _, epic := range epics[claude] {
-			ids[epic] = true
-		}
-	}
-	return slices.Sorted(maps.Keys(ids))
 }

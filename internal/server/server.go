@@ -27,7 +27,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/cli"
 	"github.com/joshsymonds/orrery/internal/clientinbox"
 	"github.com/joshsymonds/orrery/internal/conversation"
-	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	enginev1connect "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	fleetv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
 	orreryv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
@@ -94,57 +93,6 @@ var errMalformedPaneID = errors.New("malformed pane id")
 // errPaneNotFound reports a well-formed pane ID that tmux does not list.
 var errPaneNotFound = errors.New("pane not found")
 
-// StepClient is the part of orreryd's Steps service serve uses. It has no StartStep, so serve cannot start a step.
-type StepClient interface {
-	StepStatus(
-		context.Context,
-		*connect.Request[enginev1.StepStatusRequest],
-	) (*connect.Response[enginev1.StepStatusResponse], error)
-	ListSteps(
-		context.Context,
-		*connect.Request[enginev1.ListStepsRequest],
-	) (*connect.Response[enginev1.ListStepsResponse], error)
-	HoldStep(
-		context.Context,
-		*connect.Request[enginev1.HoldStepRequest],
-	) (*connect.Response[enginev1.HoldStepResponse], error)
-	NudgeStep(
-		context.Context,
-		*connect.Request[enginev1.NudgeStepRequest],
-	) (*connect.Response[enginev1.NudgeStepResponse], error)
-	StopStep(
-		context.Context,
-		*connect.Request[enginev1.StopStepRequest],
-	) (*connect.Response[enginev1.StopStepResponse], error)
-}
-
-// EpicStoreClient is the part of orreryd's Epics service serve uses: ListEpics and GetEpic, which the Epics service
-// lists and gets epics from. It has no CreateEpic; the owner's epic commands go through Config.EpicCommands.
-type EpicStoreClient interface {
-	ListEpics(
-		context.Context,
-		*connect.Request[enginev1.ListEpicsRequest],
-	) (*connect.Response[enginev1.ListEpicsResponse], error)
-	GetEpic(
-		context.Context,
-		*connect.Request[enginev1.GetEpicRequest],
-	) (*connect.Response[enginev1.GetEpicResponse], error)
-}
-
-// EvidenceClient is the part of orreryd's Evidence service serve uses: ListEvidence, which Epics.Get merges into each
-// Requirement, and GetEvidenceArtifact, which Evidence.Artifact answers from. It has no RunEvidence, so serve cannot
-// start a run.
-type EvidenceClient interface {
-	ListEvidence(
-		context.Context,
-		*connect.Request[enginev1.ListEvidenceRequest],
-	) (*connect.Response[enginev1.ListEvidenceResponse], error)
-	GetEvidenceArtifact(
-		context.Context,
-		*connect.Request[enginev1.GetEvidenceArtifactRequest],
-	) (*connect.Response[enginev1.GetEvidenceArtifactResponse], error)
-}
-
 // ReadReporter receives the pane ID and the unix seconds of each read of a pane the phone makes through
 // Panes.Conversation or Panes.Screen.
 type ReadReporter func(pane string, at int64)
@@ -179,10 +127,9 @@ type Config struct {
 	Tmux *tmuxctl.Client
 	// Push holds the push subscriptions Push.Register and Push.Unregister write.
 	Push *push.Store
-	// Sessions reads the store behind the Sessions and Events Connect APIs, the turn ends of Panes, the sessions
-	// of Epics.Get, and the reports of each hosts.toml host that Panes.List, Host.Status and Picker.Propose answer from,
-	// or is nil when there is no store reader: Sessions and Events answer unavailable, Panes report no turn ends,
-	// Epics.Get lists no sessions, and no host has reported.
+	// Sessions reads the store behind the Sessions and Events Connect APIs, the turn ends of Panes, and the reports of
+	// each hosts.toml host that Panes.List, Host.Status and Picker.Propose answer from, or is nil when there is no store
+	// reader: Sessions and Events answer unavailable, Panes report no turn ends, and no host has reported.
 	Sessions *store.Reader
 	// Changes is orreryd's change feed, which wakes each Events.Watch, Panes.WatchConversation and
 	// Sessions.WatchConversation stream that follows a session it names, and every stream when it opens. It is nil,
@@ -204,29 +151,8 @@ type Config struct {
 	Shutdown <-chan struct{}
 	// Engine forwards the Control API to orreryd's engine socket, or is nil, which answers unavailable.
 	Engine enginev1connect.EngineClient
-	// Pools forwards the Pools API to orreryd's engine Pools service, or is nil, which answers unavailable.
-	Pools enginev1connect.PoolsClient
-	// ControlTimeout bounds each forward to Engine and Pools, or is zero for the default.
+	// ControlTimeout bounds each forward to orreryd, or is zero for the default.
 	ControlTimeout time.Duration
-	// Steps is orreryd's Steps client, which Control asks before it forwards a session command, or is nil, which
-	// forwards every session command as before.
-	Steps StepClient
-	// EpicStore is orreryd's Epics client, which List and Get answer the epics of and Contracts.Get reads each accepted
-	// contract's work from, or nil for no epics.
-	EpicStore EpicStoreClient
-	// EpicCommands is orreryd's Epics client, which Pause, Resume, Stop and Retry forward the owner's commands
-	// to, or nil, which answers unavailable.
-	EpicCommands enginev1connect.EpicsClient
-	// ContractCommands is orreryd's Contracts client, which Accept, SetAside and Reopen forward the owner's commands
-	// to, or nil, which answers unavailable.
-	ContractCommands enginev1connect.ContractsClient
-	// StageCommands is orreryd's Stage client, which Designs.Continue forward to and Contracts.Keep,
-	// Strike and Shown forward to, or nil, which answers unavailable.
-	StageCommands enginev1connect.StageClient
-	// DeliveryCommands forwards Delivery and Designs.Begin as the owner, or nil for unavailable.
-	DeliveryCommands orreryv1connect.DeliveryClient
-	// Proofs forwards read-only proof inspection to the controller, or nil for unavailable.
-	Proofs orreryv1connect.ProofsClient
 	// AccountCommands is orreryd's Accounts client, which Accounts.Add, Rename, Remove and SetDefault, Pins.Put and
 	// Remove, and Routes.Replace forward the owner's commands to, or nil, which answers unavailable.
 	AccountCommands enginev1connect.AccountsClient
@@ -241,9 +167,6 @@ type Config struct {
 	// Ledger is the reader of the LLM ledger the Usage API answers from, or nil, which answers every Usage read
 	// unavailable.
 	Ledger *ledger.Reader
-	// Evidence is orreryd's Evidence client, which Epics.Get and Contracts.Get read each Requirement's runs from and
-	// Evidence.Artifact reads artifacts from, or nil for no runs and no artifacts.
-	Evidence EvidenceClient
 	// Home is the home directory a Control start must name a directory under, after symlinks resolve. An empty,
 	// relative or root Home, or one that does not exist, refuses every start.
 	Home string
@@ -282,27 +205,18 @@ func New(cfg Config) (http.Handler, error) {
 	tokens := &pickerTokens{entries: make(map[string]pickerEntry)}
 	changes := newChangeHub(cfg.Changes, cfg.NewTimer)
 	sessionsPath, sessions := newSessionsHandler(
-		cfg.Sessions, cfg.Home, now, cfg.Steps, cfg.EpicStore, changes, cfg.NewTimer, conversationKeepalive,
-		sendTimeout, cfg.Shutdown, cfg.HandlerOptions...,
+		cfg.Sessions, cfg.Home, now, changes, cfg.NewTimer, conversationKeepalive, sendTimeout, cfg.Shutdown,
+		cfg.HandlerOptions...,
 	)
 	mux.Handle(sessionsPath, sessions)
 	mux.Handle(imagePath, conversationImages{cfg, hostName})
 	eventsPath, events := newEventsHandler(cfg.Sessions, changes, sendTimeout, cfg.Shutdown, cfg.HandlerOptions...)
 	mux.Handle(eventsPath, events)
 	controlPath, control := newControlHandler(
-		cfg.Engine, cfg.ControlTimeout, cfg.Home, cfg.Steps, cfg.HostName, cfg.Fleet, cfg.Hosts,
-		cfg.HandlerOptions...,
+		cfg.Engine, cfg.ControlTimeout, cfg.Home, cfg.HostName, cfg.Fleet, cfg.Hosts, cfg.HandlerOptions...,
 	)
 	mux.Handle(controlPath, control)
-	epicsPath, evidencePath, contractsPath, designsPath, deliveryPath := registerEpicServices(mux, cfg, now)
-	proofsPath := mountProofs(mux, cfg)
 	accountsPath, pinsPath, routesPath, usagePath := registerAccountServices(mux, cfg, hostName)
-	stepsPath, stepsService := newStepsHandler(
-		cfg.Steps, cfg.ControlTimeout, rpcretry.SystemClock{}, cfg.HandlerOptions...,
-	)
-	mux.Handle(stepsPath, stepsService)
-	poolsPath, pools := newPoolsHandler(cfg.Pools, cfg.ControlTimeout, cfg.HandlerOptions...)
-	mux.Handle(poolsPath, pools)
 	panesPath, panesService := newPanesRouter(
 		cfg.Sessions, now, hostName, cfg.Hosts, cfg.Fleet, sendTimeout, cfg.Shutdown, cfg.HandlerOptions...,
 	)
@@ -317,16 +231,13 @@ func New(cfg Config) (http.Handler, error) {
 		cfg.Picker, tokens, cfg.Tmux, cfg.Fleet, cfg.Sessions, now, hostName, cfg.Hosts, cfg.HandlerOptions...,
 	)
 	mux.Handle(pickerPath, pickerService)
-	blueprintsPath := registerBlueprintsStubs(mux, cfg.HandlerOptions...)
-	projectsPath, fieldPath := registerMagnumStubs(mux, cfg.HandlerOptions...)
 	if cfg.Web != nil {
 		mux.Handle("/", newPageHandler(cfg.Web))
 	}
 	tabsPath := mountTabs(mux, cfg)
 	connectPaths := []string{
-		imagePath, sessionsPath, eventsPath, controlPath, epicsPath, evidencePath, stepsPath, poolsPath, panesPath,
-		hostPath, pushPath, pickerPath, presencePath, contractsPath, usagePath, designsPath, accountsPath, pinsPath,
-		routesPath, blueprintsPath, projectsPath, fieldPath, devicesPath, inboxPath, deliveryPath, proofsPath, tabsPath,
+		imagePath, sessionsPath, eventsPath, controlPath, panesPath, hostPath, pushPath, pickerPath, presencePath,
+		usagePath, accountsPath, pinsPath, routesPath, devicesPath, inboxPath, tabsPath,
 	}
 	guard := deviceGuard{devices: cfg.Devices, logger: deviceLogger(cfg.Logger)}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -349,38 +260,6 @@ func New(cfg Config) (http.Handler, error) {
 		}
 		mux.ServeHTTP(w, r)
 	}), nil
-}
-
-// registerEpicServices mounts Epics, Evidence, Contracts, Designs and Delivery on
-// mux, all over the steps, epic store, epic commands, evidence client, contract commands and store reader of cfg, and
-// returns their paths. The Epics service also lists the sessions of cfg's store reader, and dates each listed epic's
-// archive rule from now. The Contracts service reads each accepted contract's work from cfg's epic store and evidence
-// client. The Contracts service and the Designs service forward their stage calls to cfg's stage commands.
-func registerEpicServices(
-	mux *http.ServeMux,
-	cfg Config,
-	now func() time.Time,
-) (string, string, string, string, string) {
-	epicsPath, epicsService := newEpicsHandler(
-		cfg.Steps, cfg.EpicStore, cfg.EpicCommands, cfg.Evidence, cfg.Sessions, cfg.ControlTimeout, now,
-		rpcretry.SystemClock{}, cfg.HandlerOptions...,
-	)
-	mux.Handle(epicsPath, epicsService)
-	evidencePath, evidenceService := newEvidenceHandler(cfg.Evidence, cfg.ControlTimeout, cfg.HandlerOptions...)
-	mux.Handle(evidencePath, evidenceService)
-	contractsPath, contractsService := newContractsHandler(
-		cfg.Sessions, cfg.EpicStore, cfg.Evidence, cfg.ContractCommands, cfg.StageCommands, cfg.ControlTimeout,
-		rpcretry.SystemClock{}, cfg.HandlerOptions...,
-	)
-	mux.Handle(contractsPath, contractsService)
-	delivery := deliveryServer{client: cfg.DeliveryCommands, timeout: cfg.ControlTimeout}
-	deliveryPath, deliveryHandler := orreryv1connect.NewDeliveryHandler(delivery, cfg.HandlerOptions...)
-	mux.Handle(deliveryPath, deliveryHandler)
-	designsPath, designsService := newDesignsHandler(
-		cfg.Sessions, cfg.StageCommands, delivery, cfg.ControlTimeout, rpcretry.SystemClock{}, cfg.HandlerOptions...,
-	)
-	mux.Handle(designsPath, designsService)
-	return epicsPath, evidencePath, contractsPath, designsPath, deliveryPath
 }
 
 // registerAccountServices mounts the Accounts service, the Pins service and the Routes service on mux, reading the

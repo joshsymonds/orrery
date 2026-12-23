@@ -8,7 +8,6 @@ import (
 
 	"connectrpc.com/connect"
 
-	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -36,7 +35,7 @@ func TestInboxOrderHoldsServedStarts(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "orrery.db")
-	paneAt := epicsNow()
+	paneAt := inboxNow()
 	engineAt := paneAt.Add(time.Hour)
 	serveAt := paneAt.Add(3 * time.Hour)
 	serveClock := func() time.Time { return serveAt }
@@ -75,27 +74,5 @@ func TestInboxOrderHoldsServedStarts(t *testing.T) {
 	fresh := sessionsClientAt(t, store.NewReader(path), serveClock)
 	if got := servedStarts(t, fresh); !reflect.DeepEqual(got, want) {
 		t.Fatalf("served starts by a fresh handler: got %v, want %v", got, want)
-	}
-}
-
-func TestInboxOrderHoldsEpicCreated(t *testing.T) {
-	t.Parallel()
-	firstCreated := epicsAgo(3 * time.Hour)
-	secondCreated := epicsAgo(30 * 24 * time.Hour)
-	stored := &epicStoreFake{stored: []*enginev1.StoredEpic{
-		{Contract: &enginev1.EpicContract{Id: "repoa/first"}, Phase: "accepted",
-			Created: firstCreated, Changed: epicsAgo(time.Minute)},
-		{Contract: &enginev1.EpicContract{Id: "repoa/second"}, Phase: "accepted",
-			Created: secondCreated, Changed: epicsAgo(time.Hour)},
-	}}
-	client := epicStoreServe(t, &epicsFake{}, stored)
-
-	got := map[string]int64{}
-	for _, epic := range epicsList(t, client) {
-		got[epic.GetId()] = epic.GetCreated()
-	}
-	want := map[string]int64{"repoa/first": firstCreated, "repoa/second": secondCreated}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("created by epic: got %v, want %v", got, want)
 	}
 }

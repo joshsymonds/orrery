@@ -4,7 +4,6 @@ import (
 	"testing"
 	"time"
 
-	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	orreryv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -76,7 +75,7 @@ func staleWritePane(t *testing.T, path, id, state, changed string) {
 	t.Helper()
 	s := openHeadlessStore(t, path)
 	pane := store.Pane{ID: id, Pane: "%1", Fields: store.Fields{State: state, Changed: changed}}
-	if err := s.SyncPane(t.Context(), "-L stale", pane, epicsNow()); err != nil {
+	if err := s.SyncPane(t.Context(), "-L stale", pane, inboxNow()); err != nil {
 		t.Fatalf("SyncPane %s: %v", id, err)
 	}
 	closeStore(t, s)
@@ -96,27 +95,12 @@ func expectStaleRows(t *testing.T, kind staleKind, now func() time.Time, rows []
 	expectArchived(t, kind.name, kind.list(t, sessions), want)
 }
 
-// TestInboxTidyStaleLiveEpicArchivesAtSevenDays lists a stored accepted epic unchanged seven days as archived, and one
-// unchanged 6 days 23 hours as unarchived. A live epic ages by the seven-day floor alone.
-func TestInboxTidyStaleLiveEpicArchivesAtSevenDays(t *testing.T) {
-	t.Parallel()
-	stored := &epicStoreFake{stored: []*enginev1.StoredEpic{
-		storedEpicOf("repoa/seven", "accepted", epicsAgo(7*archiveDay)),
-		storedEpicOf("repoa/short", "accepted", epicsAgo(staleShortAge)),
-	}}
-	client := archiveEpicsClient(t, archiveStorePath(t), stored)
-	expectArchived(t, "Epics.List", archivedByID(epicsList(t, client)), map[string]bool{
-		"repoa/seven": true,
-		"repoa/short": false,
-	})
-}
-
 // TestInboxTidyStalePaneSevenDaysArchives lists each pane row in working, waiting and done, unchanged seven days, as
 // archived.
 func TestInboxTidyStalePaneSevenDaysArchives(t *testing.T) {
 	t.Parallel()
-	changed := epicsNow().Add(-7 * archiveDay)
-	expectStaleRows(t, stalePane(), epicsNow, []staleRow{
+	changed := inboxNow().Add(-7 * archiveDay)
+	expectStaleRows(t, stalePane(), inboxNow, []staleRow{
 		{id: "stale-pane-working-seven", state: "working", changed: changed, archived: true},
 		{id: "stale-pane-waiting-seven", state: "waiting", changed: changed, archived: true},
 		{id: "stale-pane-done-seven", state: "done", changed: changed, archived: true},
@@ -127,8 +111,8 @@ func TestInboxTidyStalePaneSevenDaysArchives(t *testing.T) {
 // working, waiting or done row has no rule that ages it short of the seven-day floor, so each lists unarchived.
 func TestInboxTidyStalePaneSixDaysTwentyThreeHoursFollowsOtherRules(t *testing.T) {
 	t.Parallel()
-	changed := epicsNow().Add(-staleShortAge)
-	expectStaleRows(t, stalePane(), epicsNow, []staleRow{
+	changed := inboxNow().Add(-staleShortAge)
+	expectStaleRows(t, stalePane(), inboxNow, []staleRow{
 		{id: "stale-pane-working-short", state: "working", changed: changed},
 		{id: "stale-pane-waiting-short", state: "waiting", changed: changed},
 		{id: "stale-pane-done-short", state: "done", changed: changed},
@@ -139,8 +123,8 @@ func TestInboxTidyStalePaneSixDaysTwentyThreeHoursFollowsOtherRules(t *testing.T
 // seven days, as archived.
 func TestInboxTidyStaleHeadlessSevenDaysArchives(t *testing.T) {
 	t.Parallel()
-	changed := epicsNow().Add(-7 * archiveDay)
-	expectStaleRows(t, staleHeadless(), epicsNow, []staleRow{
+	changed := inboxNow().Add(-7 * archiveDay)
+	expectStaleRows(t, staleHeadless(), inboxNow, []staleRow{
 		{id: staleHeadlessWorkingSevenID, state: "working", changed: changed, archived: true},
 		{id: staleHeadlessWaitingSevenID, state: "waiting", changed: changed, archived: true},
 		{id: staleHeadlessDoneSevenID, state: "done", changed: changed, archived: true},
@@ -152,8 +136,8 @@ func TestInboxTidyStaleHeadlessSevenDaysArchives(t *testing.T) {
 // unarchived.
 func TestInboxTidyStaleHeadlessSixDaysTwentyThreeHoursFollowsOtherRules(t *testing.T) {
 	t.Parallel()
-	changed := epicsNow().Add(-staleShortAge)
-	expectStaleRows(t, staleHeadless(), epicsNow, []staleRow{
+	changed := inboxNow().Add(-staleShortAge)
+	expectStaleRows(t, staleHeadless(), inboxNow, []staleRow{
 		{id: staleHeadlessWorkingShortID, state: "working", changed: changed},
 		{id: staleHeadlessWaitingShortID, state: "waiting", changed: changed},
 		{id: staleHeadlessDoneShortID, state: "done", changed: changed},
@@ -165,7 +149,7 @@ func TestInboxTidyStaleHeadlessSixDaysTwentyThreeHoursFollowsOtherRules(t *testi
 func TestInboxTidyStalePaneWithoutChangeTimeNeverAges(t *testing.T) {
 	t.Parallel()
 	path := archiveStorePath(t)
-	later := func() time.Time { return epicsNow().Add(3650 * archiveDay) }
+	later := func() time.Time { return inboxNow().Add(3650 * archiveDay) }
 	want := make(map[string]bool)
 	for _, state := range []string{"working", "waiting", "done"} {
 		for _, column := range []struct{ name, changed string }{{"empty", ""}, {"unparseable", "not a time"}} {

@@ -311,23 +311,21 @@ func conversationItems(items []conversation.Item) []*v1.ConversationItem {
 	out := make([]*v1.ConversationItem, 0, len(items))
 	for _, item := range items {
 		out = append(out, &v1.ConversationItem{
-			Kind:     item.Kind,
-			Time:     item.Time,
-			Text:     item.Text,
-			Tool:     item.Tool,
-			Input:    item.Input,
-			Command:  item.Command,
-			Id:       item.ID,
-			Error:    item.Error,
-			Notice:   item.Notice,
-			Trigger:  item.Trigger,
-			Tokens:   item.Tokens,
-			Epic:     item.Epic,
-			Contract: item.Contract,
-			Added:    item.Added,
-			Removed:  item.Removed,
-			Client:   item.Client,
-			Message:  item.Message,
+			Kind:    item.Kind,
+			Time:    item.Time,
+			Text:    item.Text,
+			Tool:    item.Tool,
+			Input:   item.Input,
+			Command: item.Command,
+			Id:      item.ID,
+			Error:   item.Error,
+			Notice:  item.Notice,
+			Trigger: item.Trigger,
+			Tokens:  item.Tokens,
+			Added:   item.Added,
+			Removed: item.Removed,
+			Client:  item.Client,
+			Message: item.Message,
 		})
 	}
 	return out

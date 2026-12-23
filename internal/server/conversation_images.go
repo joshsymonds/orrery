@@ -53,7 +53,7 @@ func (h conversationImages) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data := result.GetFile().GetData()
-	media := artifactMediaType(name)
+	media := imageMediaType(name)
 	if len(data) > imageBytes || http.DetectContentType(data) != media {
 		http.NotFound(w, r)
 		return
@@ -68,8 +68,7 @@ func (h conversationImages) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (h conversationImages) workspace(ctx context.Context, q url.Values) (string, string) {
 	if id := q.Get("session"); id != "" {
 		history, err := h.cfg.Sessions.EngineHistory(ctx, id, 0, 1)
-		watch := sessionWatch{id: id, steps: h.cfg.Steps}
-		if err != nil || watch.admit(ctx, history.Kind) != nil {
+		if err != nil || admitSession(history.Kind) != nil {
 			return "", ""
 		}
 		return cmp.Or(history.Host, h.controller), history.Dir
@@ -93,7 +92,7 @@ func (h conversationImages) workspace(ctx context.Context, q url.Values) (string
 // directory. Reject traversal before cleaning, including through a symlink.
 func imageName(dir, name string) string {
 	if !filepath.IsAbs(dir) || strings.HasPrefix(name, "//") || strings.ContainsAny(name, ":\\\x00") ||
-		slices.Contains(strings.Split(name, "/"), "..") || !strings.HasPrefix(artifactMediaType(name), "image/") {
+		slices.Contains(strings.Split(name, "/"), "..") || imageMediaType(name) == "" {
 		return ""
 	}
 	if filepath.IsAbs(name) {
@@ -108,4 +107,21 @@ func imageName(dir, name string) string {
 		return ""
 	}
 	return name
+}
+
+// imageMediaType returns the media type of the raster image at name by its extension, compared without case, or "" for
+// any other extension.
+func imageMediaType(name string) string {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".png":
+		return "image/png"
+	case ".jpg", ".jpeg":
+		return "image/jpeg"
+	case ".gif":
+		return "image/gif"
+	case ".webp":
+		return "image/webp"
+	default:
+		return ""
+	}
 }

@@ -18,7 +18,6 @@ import (
 	fleetv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
-	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // defaultControlTimeout bounds each Control forward when Config.ControlTimeout is zero.
@@ -51,7 +50,6 @@ type controlServer struct {
 	engine     enginev1connect.EngineClient
 	timeout    time.Duration
 	home       string
-	steps      StepClient
 	controller string
 	fleet      fleetv1connect.HostsClient
 	hosts      map[string]struct{}
@@ -139,14 +137,11 @@ func callRefused(host string, err error) error {
 	return listError(connect.CodeUnavailable, "host "+host+" is unavailable")
 }
 
-// Say forwards a message to the engine, unless its id names a step.
+// Say forwards a message to the engine.
 func (c controlServer) Say(
 	ctx context.Context,
 	req *connect.Request[orreryv1.SayRequest],
 ) (*connect.Response[orreryv1.SayResponse], error) {
-	if err := c.refuseStep(ctx, req.Msg.GetId()); err != nil {
-		return nil, err
-	}
 	err := c.forward(ctx, func(ctx context.Context, engine enginev1connect.EngineClient) error {
 		_, err := engine.Say(ctx, connect.NewRequest(&enginev1.SayRequest{
 			Id:       req.Msg.GetId(),
@@ -162,14 +157,11 @@ func (c controlServer) Say(
 	return connect.NewResponse(&orreryv1.SayResponse{}), nil
 }
 
-// Answer forwards an answer to the engine, unless its id names a step.
+// Answer forwards an answer to the engine.
 func (c controlServer) Answer(
 	ctx context.Context,
 	req *connect.Request[orreryv1.AnswerRequest],
 ) (*connect.Response[orreryv1.AnswerResponse], error) {
-	if err := c.refuseStep(ctx, req.Msg.GetId()); err != nil {
-		return nil, err
-	}
 	err := c.forward(ctx, func(ctx context.Context, engine enginev1connect.EngineClient) error {
 		_, err := engine.Answer(ctx, connect.NewRequest(&enginev1.AnswerRequest{
 			Id:        req.Msg.GetId(),
@@ -184,15 +176,12 @@ func (c controlServer) Answer(
 	return connect.NewResponse(&orreryv1.AnswerResponse{}), nil
 }
 
-// Interrupt forwards an interrupt to the engine, unless its id names a step. It answers with the texts the engine
-// cancelled from the session's queue at the interrupt, in send order.
+// Interrupt forwards an interrupt to the engine. It answers with the texts the engine cancelled from the session's
+// queue at the interrupt, in send order.
 func (c controlServer) Interrupt(
 	ctx context.Context,
 	req *connect.Request[orreryv1.InterruptRequest],
 ) (*connect.Response[orreryv1.InterruptResponse], error) {
-	if err := c.refuseStep(ctx, req.Msg.GetId()); err != nil {
-		return nil, err
-	}
 	var texts []string
 	err := c.forward(ctx, func(ctx context.Context, engine enginev1connect.EngineClient) error {
 		resp, err := engine.Interrupt(ctx, connect.NewRequest(&enginev1.InterruptRequest{Id: req.Msg.GetId()}))
@@ -208,19 +197,12 @@ func (c controlServer) Interrupt(
 	return connect.NewResponse(&orreryv1.InterruptResponse{Texts: texts}), nil
 }
 
-// Decline forwards a decline to the engine, unless it is a headless call whose id names a step. A pane's decline is not
-// checked against steps, since a step is never a pane. It forwards the kind, question_hash and host unchanged, and answers
-// with the texts the engine cancelled from the session's queue at the decline, in send order, which a pane's decline
-// leaves empty.
+// Decline forwards a decline to the engine, with the kind, question_hash and host unchanged. It answers with the texts
+// the engine cancelled from the session's queue at the decline, in send order, which a pane's decline leaves empty.
 func (c controlServer) Decline(
 	ctx context.Context,
 	req *connect.Request[orreryv1.DeclineRequest],
 ) (*connect.Response[orreryv1.DeclineResponse], error) {
-	if req.Msg.GetKind() != store.PutOffPane {
-		if err := c.refuseStep(ctx, req.Msg.GetId()); err != nil {
-			return nil, err
-		}
-	}
 	var resp *connect.Response[enginev1.DeclineResponse]
 	err := c.forward(ctx, func(ctx context.Context, engine enginev1connect.EngineClient) error {
 		var callErr error
@@ -239,14 +221,11 @@ func (c controlServer) Decline(
 	return connect.NewResponse(&orreryv1.DeclineResponse{Texts: resp.Msg.GetTexts()}), nil
 }
 
-// Stop forwards a stop to the engine, unless its id names a step.
+// Stop forwards a stop to the engine.
 func (c controlServer) Stop(
 	ctx context.Context,
 	req *connect.Request[orreryv1.StopRequest],
 ) (*connect.Response[orreryv1.StopResponse], error) {
-	if err := c.refuseStep(ctx, req.Msg.GetId()); err != nil {
-		return nil, err
-	}
 	err := c.forward(ctx, func(ctx context.Context, engine enginev1connect.EngineClient) error {
 		_, err := engine.Stop(ctx, connect.NewRequest(&enginev1.StopRequest{Id: req.Msg.GetId()}))
 		return wrapEngine("stop", err)
@@ -272,15 +251,12 @@ func (c controlServer) Seen(
 	return connect.NewResponse(&orreryv1.SeenResponse{}), nil
 }
 
-// Resume forwards a resume to the engine, unless its id names a step. orreryd sends the session its resume prompt, or
-// refuses one that is not interrupted or has no Claude session, and the refusal's message passes through.
+// Resume forwards a resume to the engine. orreryd sends the session its resume prompt, or refuses one that is not
+// interrupted or has no Claude session, and the refusal's message passes through.
 func (c controlServer) Resume(
 	ctx context.Context,
 	req *connect.Request[orreryv1.ResumeRequest],
 ) (*connect.Response[orreryv1.ResumeResponse], error) {
-	if err := c.refuseStep(ctx, req.Msg.GetId()); err != nil {
-		return nil, err
-	}
 	err := c.forward(ctx, func(ctx context.Context, engine enginev1connect.EngineClient) error {
 		_, err := engine.Resume(ctx, connect.NewRequest(&enginev1.ResumeRequest{Id: req.Msg.GetId()}))
 		return wrapEngine("resume", err)
@@ -291,16 +267,13 @@ func (c controlServer) Resume(
 	return connect.NewResponse(&orreryv1.ResumeResponse{}), nil
 }
 
-// Withdraw forwards a request to cancel one queued owner message to the engine, unless its id names a step. It answers
-// with that message's text when the engine cancelled it, and none when Claude had already taken it in, when the session
-// is not running, or when prompt_id is empty.
+// Withdraw forwards a request to cancel one queued owner message to the engine. It answers with that message's text
+// when the engine cancelled it, and none when Claude had already taken it in, when the session is not running, or when
+// prompt_id is empty.
 func (c controlServer) Withdraw(
 	ctx context.Context,
 	req *connect.Request[orreryv1.WithdrawRequest],
 ) (*connect.Response[orreryv1.WithdrawResponse], error) {
-	if err := c.refuseStep(ctx, req.Msg.GetId()); err != nil {
-		return nil, err
-	}
 	var texts []string
 	err := c.forward(ctx, func(ctx context.Context, engine enginev1connect.EngineClient) error {
 		resp, err := engine.Withdraw(ctx, connect.NewRequest(&enginev1.WithdrawRequest{
@@ -319,8 +292,7 @@ func (c controlServer) Withdraw(
 	return connect.NewResponse(&orreryv1.WithdrawResponse{Texts: texts}), nil
 }
 
-// NotNow forwards a not-now mark to the engine with every field unchanged, the pane's host among them, with no step
-// check.
+// NotNow forwards a not-now mark to the engine with every field unchanged, the pane's host among them.
 func (c controlServer) NotNow(
 	ctx context.Context,
 	req *connect.Request[orreryv1.NotNowRequest],
@@ -342,8 +314,7 @@ func (c controlServer) NotNow(
 	return connect.NewResponse(&orreryv1.NotNowResponse{}), nil
 }
 
-// BringBack forwards a bring-back to the engine with every field unchanged, the pane's host among them, with no step
-// check.
+// BringBack forwards a bring-back to the engine with every field unchanged, the pane's host among them.
 func (c controlServer) BringBack(
 	ctx context.Context,
 	req *connect.Request[orreryv1.BringBackRequest],
@@ -365,8 +336,7 @@ func (c controlServer) BringBack(
 	return connect.NewResponse(&orreryv1.BringBackResponse{}), nil
 }
 
-// Rename forwards a rename to the engine with its id and title unchanged, with no step check: the engine refuses a
-// step.
+// Rename forwards a rename to the engine with its id and title unchanged.
 func (c controlServer) Rename(
 	ctx context.Context,
 	req *connect.Request[orreryv1.RenameRequest],
@@ -398,27 +368,6 @@ func (c controlServer) forward(
 		return translateError(err)
 	}
 	return nil
-}
-
-// refuseStep answers failed_precondition when id names a step, so a session command cannot drive a step around its own
-// loop. A nil steps client, or a StepStatus that answers not_found, returns nil and lets the command forward. Any other
-// StepStatus error answers as translateError does. The lookup runs under the control timeout.
-func (c controlServer) refuseStep(ctx context.Context, id string) error {
-	if c.steps == nil {
-		return nil
-	}
-	ctx, cancel := context.WithTimeout(ctx, c.timeout)
-	defer cancel()
-	_, err := c.steps.StepStatus(ctx, connect.NewRequest(&enginev1.StepStatusRequest{Id: id}))
-	var connectErr *connect.Error
-	switch {
-	case err == nil:
-		return listError(connect.CodeFailedPrecondition, fmt.Sprintf("%s is a step: drive it through Steps", id))
-	case errors.As(err, &connectErr) && connectErr.Code() == connect.CodeNotFound:
-		return nil
-	default:
-		return translateError(err)
-	}
 }
 
 // resolveSessionDir returns dir with its symlinks resolved when dir is an absolute path to an existing directory equal
@@ -494,7 +443,6 @@ func newControlHandler(
 	engine enginev1connect.EngineClient,
 	timeout time.Duration,
 	home string,
-	steps StepClient,
 	controller string,
 	fleet fleetv1connect.HostsClient,
 	hosts []string,
@@ -502,18 +450,17 @@ func newControlHandler(
 ) (string, http.Handler) {
 	options := append([]connect.HandlerOption{connect.WithReadMaxBytes(maxControlBody)}, opts...)
 	return orreryv1connect.NewControlHandler(
-		newControlServer(engine, timeout, home, steps, controller, fleet, hosts), options...,
+		newControlServer(engine, timeout, home, controller, fleet, hosts), options...,
 	)
 }
 
-// newControlServer returns the Control service over engine and steps for home, each forward bounded by timeout, or by
+// newControlServer returns the Control service over engine for home, each forward bounded by timeout, or by
 // defaultControlTimeout when timeout is zero. controller is the controller's orrery name. fleet is orreryd's Hosts
 // client, which a start on one of hosts goes through, or nil, and hosts names each hosts.toml host.
 func newControlServer(
 	engine enginev1connect.EngineClient,
 	timeout time.Duration,
 	home string,
-	steps StepClient,
 	controller string,
 	fleet fleetv1connect.HostsClient,
 	hosts []string,
@@ -526,6 +473,6 @@ func newControlServer(
 		names[host] = struct{}{}
 	}
 	return controlServer{
-		engine: engine, timeout: timeout, home: home, steps: steps, controller: controller, fleet: fleet, hosts: names,
+		engine: engine, timeout: timeout, home: home, controller: controller, fleet: fleet, hosts: names,
 	}
 }

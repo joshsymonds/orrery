@@ -3,6 +3,7 @@ package server_test
 import (
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -15,6 +16,14 @@ const (
 	// turnBehindLaterAt is the unix second of the events that follow turnBehindMidAt.
 	turnBehindLaterAt = eventAt + 30
 )
+
+// applyEngineOpsAt applies ops to the store in one write, stamped at the unix second at.
+func applyEngineOpsAt(t *testing.T, s *store.Store, at int64, ops ...store.EngineOp) {
+	t.Helper()
+	if err := s.ApplyEngine(t.Context(), ops, time.Unix(at, 0)); err != nil {
+		t.Fatalf("ApplyEngine at %d: %v", at, err)
+	}
+}
 
 // wantTurnSince opens a stream on eventEngine over the store at path and fails the test unless the first delta carries
 // a state whose turn_since is want.

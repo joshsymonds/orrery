@@ -2,15 +2,12 @@ package server
 
 import (
 	"maps"
-	"net/http"
-	"net/http/httptest"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"connectrpc.com/connect"
 
-	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -26,6 +23,11 @@ const (
 	archiveWaitingID = "0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c"
 	archiveMarkedID  = "0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e"
 )
+
+// inboxNow returns the fixed clock the list tests date their rows against.
+func inboxNow() time.Time {
+	return time.Unix(1_700_000_000, 0)
+}
 
 // archiveStorePath returns the path of a store with no rows.
 func archiveStorePath(t *testing.T) string {
@@ -71,20 +73,6 @@ func unarchiveRowAt(t *testing.T, path, kind, id string, at time.Time) {
 	closeStore(t, s)
 }
 
-// archiveEpicsClient serves Epics over the epics stored holds, and the marks of the store at storePath, at epicsNow. A
-// nil stored has no database epics.
-func archiveEpicsClient(t *testing.T, storePath string, stored EpicStoreClient) orreryv1connect.EpicsClient {
-	t.Helper()
-	path, handler := newEpicsHandler(
-		&epicsFake{}, stored, nil, nil, store.NewReader(storePath), 0, epicsNow, newRetryClock(),
-	)
-	mux := http.NewServeMux()
-	mux.Handle(path, handler)
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-	return orreryv1connect.NewEpicsClient(srv.Client(), srv.URL)
-}
-
 // archivableRow is a list row with an id and an archived flag.
 type archivableRow interface {
 	GetId() string
@@ -128,35 +116,20 @@ func listHeadlessRows(t *testing.T, client orreryv1connect.SessionsClient) []*or
 	return resp.Msg.GetSessions()
 }
 
-// TestAutoArchiveLiveEpicArchivesAfterSevenDays expects accepted and ended_with_gaps epics, both live, unchanged 400 days
-// to list archived: the seven-day floor ages a live epic too.
-func TestAutoArchiveLiveEpicArchivesAfterSevenDays(t *testing.T) {
-	t.Parallel()
-	stored := &epicStoreFake{stored: []*enginev1.StoredEpic{
-		storedEpicOf("repoa/accepted", "accepted", epicsAgo(400*archiveDay)),
-		storedEpicOf("repoa/gaps", "ended_with_gaps", epicsAgo(400*archiveDay)),
-	}}
-	client := archiveEpicsClient(t, archiveStorePath(t), stored)
-	expectArchived(t, "Epics.List", archivedByID(epicsList(t, client)), map[string]bool{
-		"repoa/accepted": true,
-		"repoa/gaps":     true,
-	})
-}
-
 // TestAutoArchiveStoppedHeadlessAfterOneDay expects a stopped session unchanged one day to list archived, and one
 // changed a second later to list unarchived. A waiting session unchanged 13 days lists archived: the seven-day floor
 // ages it, though its state has no rule of its own.
 func TestAutoArchiveStoppedHeadlessAfterOneDay(t *testing.T) {
 	t.Parallel()
 	storePath := archiveStorePath(t)
-	now := epicsNow()
+	now := inboxNow()
 	applyHeadlessAt(t, storePath, now.Add(-archiveDay),
 		store.EngineAdd{ID: archiveAgedID, Dir: "/work/aged", State: "stopped"})
 	applyHeadlessAt(t, storePath, now.Add(-archiveDay+time.Second),
 		store.EngineAdd{ID: archiveYoungerID, Dir: "/work/younger", State: "stopped"})
 	applyHeadlessAt(t, storePath, now.Add(-13*archiveDay),
 		store.EngineAdd{ID: archiveWaitingID, Dir: "/work/waiting", State: "waiting"})
-	sessions := sessionsClientAt(t, store.NewReader(storePath), epicsNow)
+	sessions := sessionsClientAt(t, store.NewReader(storePath), inboxNow)
 	expectArchived(t, "ListHeadless", archivedByID(listHeadlessRows(t, sessions)), map[string]bool{
 		archiveAgedID:    true,
 		archiveYoungerID: false,
@@ -164,57 +137,17 @@ func TestAutoArchiveStoppedHeadlessAfterOneDay(t *testing.T) {
 	})
 }
 
-func TestAutoArchiveArchivedRowChangedPastMarkComesBack(t *testing.T) {
-	t.Parallel()
-	storePath := archiveStorePath(t)
-	now := epicsNow()
-	stored := &epicStoreFake{stored: []*enginev1.StoredEpic{
-		storedEpicOf("repob/done", "released", epicsAgo(3*time.Hour)),
-	}}
-	archiveRowAt(t, storePath, archiveKindEpic, "repob/done", now.Add(-2*time.Hour))
-	client := archiveEpicsClient(t, storePath, stored)
-	expectArchived(t, "Epics.List before the change", archivedByID(epicsList(t, client)),
-		map[string]bool{"repob/done": true})
-
-	stored.stored[0] = storedEpicOf("repob/done", "released", epicsAgo(time.Hour))
-	expectArchived(t, "Epics.List after the change", archivedByID(epicsList(t, client)),
-		map[string]bool{"repob/done": false})
-}
-
-func TestAutoArchiveUnarchivedRowWaitsForChange(t *testing.T) {
-	t.Parallel()
-	storePath := archiveStorePath(t)
-	now := epicsNow()
-	stored := &epicStoreFake{stored: []*enginev1.StoredEpic{
-		storedEpicOf("repob/done", "released", epicsAgo(10*archiveDay)),
-	}}
-	unarchiveRowAt(t, storePath, archiveKindEpic, "repob/done", now.Add(-9*archiveDay))
-	client := archiveEpicsClient(t, storePath, stored)
-	expectArchived(t, "Epics.List after the unarchive", archivedByID(epicsList(t, client)),
-		map[string]bool{"repob/done": false})
-
-	stored.stored[0] = storedEpicOf("repob/done", "released", epicsAgo(8*archiveDay))
-	expectArchived(t, "Epics.List after the change", archivedByID(epicsList(t, client)),
-		map[string]bool{"repob/done": true})
-}
-
 func TestArchiveRowsMarkedRowsStayListedAndReadArchived(t *testing.T) {
 	t.Parallel()
 	storePath := filepath.Join(t.TempDir(), "orrery.db")
 	writeStore(t, storePath)
-	now := epicsNow()
+	now := inboxNow()
 	applyHeadlessAt(t, storePath, now.Add(-time.Hour),
 		store.EngineAdd{ID: archiveMarkedID, Dir: "/work/marked", State: "waiting"})
-	stored := &epicStoreFake{stored: []*enginev1.StoredEpic{
-		storedEpicOf("repoa/marked", "accepted", epicsAgo(2*time.Hour)),
-	}}
-	epics := archiveEpicsClient(t, storePath, stored)
-	sessions := sessionsClientAt(t, store.NewReader(storePath), epicsNow)
+	sessions := sessionsClientAt(t, store.NewReader(storePath), inboxNow)
 
 	archiveRowAt(t, storePath, archiveKindSession, "orrery-1", now)
 	archiveRowAt(t, storePath, archiveKindHeadless, archiveMarkedID, now)
-	archiveRowAt(t, storePath, archiveKindEpic, "repoa/marked", now)
-	expectArchived(t, "Epics.List", archivedByID(epicsList(t, epics)), map[string]bool{"repoa/marked": true})
 	expectArchived(t, "Sessions.List", archivedByID(listSessionRows(t, sessions)), map[string]bool{
 		"orrery-1": true,
 		"orrery-2": false,
@@ -225,21 +158,8 @@ func TestArchiveRowsMarkedRowsStayListedAndReadArchived(t *testing.T) {
 
 	unarchiveRowAt(t, storePath, archiveKindSession, "orrery-1", now)
 	unarchiveRowAt(t, storePath, archiveKindHeadless, archiveMarkedID, now)
-	unarchiveRowAt(t, storePath, archiveKindEpic, "repoa/marked", now)
-	expectArchived(t, "Epics.List after the unarchive", archivedByID(epicsList(t, epics)),
-		map[string]bool{"repoa/marked": false})
 	expectArchived(t, "Sessions.List after the unarchive", archivedByID(listSessionRows(t, sessions)),
 		map[string]bool{"orrery-1": false, "orrery-2": false, "orrery-3": false})
 	expectArchived(t, "ListHeadless after the unarchive", archivedByID(listHeadlessRows(t, sessions)),
 		map[string]bool{archiveMarkedID: false})
-}
-
-func TestArchiveRowsMissingStoreAnswersUnavailable(t *testing.T) {
-	t.Parallel()
-	missing := filepath.Join(t.TempDir(), "absent.db")
-	client := archiveEpicsClient(t, missing, nil)
-	_, err := client.List(t.Context(), connect.NewRequest(&orreryv1.EpicsListRequest{}))
-	if code := connect.CodeOf(err); code != connect.CodeUnavailable {
-		t.Fatalf("Epics.List code = %v (%v), want %v", code, err, connect.CodeUnavailable)
-	}
 }

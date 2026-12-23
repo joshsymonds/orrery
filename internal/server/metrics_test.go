@@ -21,7 +21,7 @@ import (
 // connectSeriesFamily is the family of the otelconnect server metrics.
 const connectSeriesFamily = "rpc_server_call_duration_seconds"
 
-// TestEveryServiceRecordsConnectMetrics calls one procedure of each of the fourteen services through the guard and
+// TestEveryServiceRecordsConnectMetrics calls one procedure of each of the services below through the guard and
 // checks that the scrape holds a series for each procedure, labeled with exactly its procedure and its code.
 func TestEveryServiceRecordsConnectMetrics(t *testing.T) {
 	t.Parallel()
@@ -31,12 +31,7 @@ func TestEveryServiceRecordsConnectMetrics(t *testing.T) {
 		orreryv1connect.SessionsListProcedure,
 		orreryv1connect.EventsWatchProcedure,
 		orreryv1connect.ControlStopProcedure,
-		orreryv1connect.EpicsListProcedure,
-		orreryv1connect.EvidenceArtifactProcedure,
-		orreryv1connect.ProofsGetProcedure,
 		orreryv1connect.TabsSyncProcedure,
-		orreryv1connect.StepsHoldProcedure,
-		orreryv1connect.PoolsStatusProcedure,
 		orreryv1connect.PanesListProcedure,
 		orreryv1connect.HostStatusProcedure,
 		orreryv1connect.PushRegisterProcedure,
@@ -83,20 +78,8 @@ func callEveryService(t *testing.T, handler http.Handler) {
 		ctx, connect.NewRequest(&orreryv1.ListRequest{}))
 	_, _ = orreryv1connect.NewControlClient(httpClient, srv.URL).Stop(
 		ctx, connect.NewRequest(&orreryv1.StopRequest{}))
-	_, _ = orreryv1connect.NewEpicsClient(httpClient, srv.URL).List(
-		ctx, connect.NewRequest(&orreryv1.EpicsListRequest{}))
-	_, _ = orreryv1connect.NewEvidenceClient(httpClient, srv.URL).Artifact(
-		ctx, connect.NewRequest(&orreryv1.EvidenceArtifactRequest{}))
-	if _, err := orreryv1connect.NewProofsClient(httpClient, srv.URL).Get(
-		ctx, connect.NewRequest(&orreryv1.ProofsGetRequest{})); connect.CodeOf(err) != connect.CodeUnavailable {
-		t.Fatalf("Proofs.Get: want unavailable, got %v", err)
-	}
 	_, _ = orreryv1connect.NewTabsClient(httpClient, srv.URL).Sync(
 		ctx, connect.NewRequest(&orreryv1.TabsSyncRequest{}))
-	_, _ = orreryv1connect.NewStepsClient(httpClient, srv.URL).Hold(
-		ctx, connect.NewRequest(&orreryv1.StepsHoldRequest{}))
-	_, _ = orreryv1connect.NewPoolsClient(httpClient, srv.URL).Status(
-		ctx, connect.NewRequest(&orreryv1.PoolsStatusRequest{}))
 	_, _ = orreryv1connect.NewPanesClient(httpClient, srv.URL).List(
 		ctx, connect.NewRequest(&orreryv1.PanesListRequest{}))
 	_, _ = orreryv1connect.NewHostClient(httpClient, srv.URL).Status(

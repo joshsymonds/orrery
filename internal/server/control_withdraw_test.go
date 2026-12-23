@@ -47,18 +47,3 @@ func TestWithdrawQueuedControlPassesFailedPreconditionThrough(t *testing.T) {
 	}))
 	assertConnectError(t, err, connect.CodeFailedPrecondition, "synthetic no held message")
 }
-
-// TestWithdrawQueuedControlRefusesAStepWithoutForward withdraws with a step id. Control refuses it as
-// failed_precondition and forwards nothing to the engine.
-func TestWithdrawQueuedControlRefusesAStepWithoutForward(t *testing.T) {
-	t.Parallel()
-	fake := &fakeEngine{}
-	steps := &fakeSteps{known: synthStepID}
-	control := controlClient(t, newStepControlHandler(t, newFakeOrreryd(t, fake), steps))
-
-	_, err := control.Withdraw(t.Context(), connect.NewRequest(&orreryv1.WithdrawRequest{Id: synthStepID}))
-	assertConnectError(t, err, connect.CodeFailedPrecondition, stepRefusedMessage)
-	if calls := fake.recorded(); len(calls) != 0 {
-		t.Fatalf("Withdraw on a step forwarded %d requests, want none", len(calls))
-	}
-}

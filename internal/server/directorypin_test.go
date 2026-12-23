@@ -354,12 +354,9 @@ func TestDirectoryPinListCountsConversationsThroughServe(t *testing.T) {
 	addPinTestSession(t, h, store.EngineAdd{
 		ID: "elsewhere", Dir: "/home/ada/elsewhere", State: "done", Host: pinsTestHost,
 	})
-	// Not counted: a conversation of another host, one with no stored directory, and a step.
+	// Not counted: a conversation of another host and one with no stored directory.
 	addPinTestSession(t, h, store.EngineAdd{ID: "other", Dir: inner, State: "waiting", Host: "other-host"})
 	addPinTestSession(t, h, store.EngineAdd{ID: "undirected", Dir: "", State: "waiting", Host: pinsTestHost})
-	addPinTestSession(t, h, store.EngineAdd{
-		ID: "stepped", Dir: inner, State: "waiting", Kind: store.KindStep, Host: pinsTestHost,
-	})
 
 	if _, err := h.Pins.Put(t.Context(), connect.NewRequest(&orreryv1.PinsPutRequest{
 		Dir: outer, Account: beta,

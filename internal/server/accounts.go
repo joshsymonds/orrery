@@ -37,7 +37,7 @@ const accountsReadMessage = "read accounts"
 // too, and a nil ledger answers a listing of billed accounts unavailable. Add, Rename, Remove, SetDefault and the group
 // rpcs forward to commands with no caller headers, so orreryd records the owner as the one who made each change. A nil
 // commands answers them unavailable. Each forwarded call runs under timeout and is retried only while
-// rpcretry.NeverConnected accepts its error, as the contract commands are. LimitQuestions judges the questions the host's
+// rpcretry.NeverConnected accepts its error. LimitQuestions judges the questions the host's
 // conversations raise, from the store, the ledger's readings and the same rules orreryd raises them by, and AnswerLimit
 // forwards the answer to commands. host is the serving host, whose conversations the questions are judged for.
 type accountsServer struct {
@@ -482,6 +482,29 @@ func forwardAccount[Resp any](
 		return nil, translateError(wrapEngine(op, err))
 	}
 	return reply, nil
+}
+
+// retryUnder runs attempt under timeout, and while retryable accepts its error and rpcretry.Window has not passed on
+// clock, runs it again. It returns the error of the last attempt. rpcretry.Do returns a context error instead when ctx
+// ends the retries, and translateError answers that as an internal failure, so the attempt's own error is returned.
+func retryUnder(
+	ctx context.Context,
+	clock rpcretry.Clock,
+	timeout time.Duration,
+	retryable func(error) bool,
+	attempt func(context.Context) error,
+) error {
+	var last error
+	err := rpcretry.Do(ctx, clock, retryable, func(ctx context.Context) error {
+		ctx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		last = attempt(ctx)
+		return last
+	})
+	if err != nil {
+		return last
+	}
+	return nil
 }
 
 // accountReadError returns the error an account or route read answers with for err: unavailable when the store is, and

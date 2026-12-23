@@ -38,6 +38,18 @@ func seedUndoCases(t *testing.T, path string) {
 	setClosureVerdict(t, path, closureVerdictOf(undoEndedPane, at, true), at)
 }
 
+// pickStates returns the entries of states whose ids are among ids. The store holds the rows of every case, so a case
+// reads only its own rows, and a row it names that is absent is absent from the result.
+func pickStates[V any](states map[string]V, ids ...string) map[string]V {
+	picked := make(map[string]V, len(ids))
+	for _, id := range ids {
+		if state, ok := states[id]; ok {
+			picked[id] = state
+		}
+	}
+	return picked
+}
+
 // expectUndoListed lists the pane and the headless session of one case through sessions, on the clock they were built
 // with, and fails the test unless they give the ended states wantEnded and the archived flags wantArchived, by id. Each
 // map names both rows. The rows of the other cases are not this case's.

@@ -9,7 +9,7 @@ import (
 )
 
 // phoneProcedures lists the Connect procedures of the phone services: Sessions (including the WatchConversation
-// stream), Panes (including the WatchConversation stream), Host, Presence, Push, Picker and Proofs.
+// stream), Panes (including the WatchConversation stream), Host, Presence, Push, Picker and Tabs.
 func phoneProcedures() []string {
 	return []string{
 		orreryv1connect.SessionsListHeadlessProcedure,
@@ -30,7 +30,6 @@ func phoneProcedures() []string {
 		orreryv1connect.PushUnregisterProcedure,
 		orreryv1connect.PickerAskProcedure,
 		orreryv1connect.PickerRunProcedure,
-		orreryv1connect.ProofsGetProcedure,
 		orreryv1connect.TabsSyncProcedure,
 	}
 }
