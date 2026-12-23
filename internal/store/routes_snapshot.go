@@ -31,13 +31,9 @@ type RoutesSnapshot struct {
 	LimitAnswers []LimitAnswer
 
 	// Directories maps the Claude session of each stored orrery session to the directory the session works in: the
-	// stored dir of a pane or headless session, and the workspace of a step session, never its worktree. A session with
+	// stored dir of a pane or headless session. A session with
 	// no directory is left out. A Claude session that several rows carry takes the first row in id order.
 	Directories map[string]string
-
-	// StepWorkspaces maps the worktree of each step to the step's workspace. A request whose working directory is a
-	// step's worktree works in that step's workspace.
-	StepWorkspaces map[string]string
 
 	// SessionDirectory reads, at the call, the directory of the stored orrery session that carries claudeSession. It is
 	// the lookup for a session Directories does not map. It reports false when no stored session carries claudeSession
@@ -138,24 +134,13 @@ func readRoutesSnapshot(ctx context.Context, queries *sqlcgen.Queries) (RoutesSn
 			directories[row.ClaudeSession] = row.Dir
 		}
 	}
-	worktreeRows, err := queries.ListStepWorkspaces(ctx)
-	if err != nil {
-		return RoutesSnapshot{}, fmt.Errorf("list step workspaces: %w", err)
-	}
-	stepWorkspaces := make(map[string]string, len(worktreeRows))
-	for _, row := range worktreeRows {
-		if _, known := stepWorkspaces[row.Worktree]; !known {
-			stepWorkspaces[row.Worktree] = row.Workspace
-		}
-	}
 	return RoutesSnapshot{
-		Routes:         routes,
-		Default:        defaultAccount,
-		AccountTokens:  accountTokens,
-		Pins:           pins,
-		Accounts:       accounts,
-		Directories:    directories,
-		StepWorkspaces: stepWorkspaces,
+		Routes:        routes,
+		Default:       defaultAccount,
+		AccountTokens: accountTokens,
+		Pins:          pins,
+		Accounts:      accounts,
+		Directories:   directories,
 	}, nil
 }
 

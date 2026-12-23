@@ -186,10 +186,10 @@ func independentReceipt(t *testing.T, cfg Config, background *sql.DB) {
 	if _, err := client.ExecContext(ctx, "SET lock_timeout = '250ms'"); err != nil {
 		t.Fatal(err)
 	}
-	proof := Writer{Pool: background, Scope: Proof}
+	prompt := Writer{Pool: background, Scope: Prompt}
 	receipt := Writer{Pool: client, Scope: Receipt}
-	_, err = proof.Write(ctx, nil, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, "SELECT orrery_internal.next_cursor('proof_writes')"); err != nil {
+	_, err = prompt.Write(ctx, nil, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, "SELECT orrery_internal.next_cursor('prompt_states')"); err != nil {
 			return err
 		}
 		_, err := receipt.Write(ctx, nil, func(admission *sql.Tx) error {

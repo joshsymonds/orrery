@@ -73,11 +73,10 @@ func (s *Store) RecordAlert(ctx context.Context, row AlertRow) (bool, error) {
 		}
 		key := row.Key
 		err = queries.InsertAlertNoticeHistory(ctx, sqlcgen.InsertAlertNoticeHistoryParams{
-			Host: key.Host, Pane: key.Pane, Session: key.Session, Epic: key.Epic, Alert: key.Alert,
-			Account: key.Account, Design: key.Design, DesignEpic: key.DesignEpic, DesignContract: key.DesignContract,
-			DesignQuestion: key.DesignQuestion, DesignStep: key.DesignStep,
-			State: row.State, Title: row.Title, Body: row.Body, Block: row.Block, BlockRef: row.BlockRef,
-			Time: row.Time, Message: row.Message, AlertID: row.ID, User: row.User, Quiet: row.Quiet,
+			Host: key.Host, Pane: key.Pane, Session: key.Session, Alert: key.Alert,
+			Account: key.Account,
+			State:   row.State, Title: row.Title, Body: row.Body, Block: row.Block, BlockRef: row.BlockRef,
+			Time: row.Time, AlertID: row.ID, User: row.User, Quiet: row.Quiet,
 		})
 		if err != nil {
 			return fmt.Errorf("insert alert %s: %w", row.ID, err)
@@ -119,9 +118,8 @@ func (s *Store) OpenAlerts(ctx context.Context) ([]AlertRow, error) {
 // NewestAlert returns the newest alert of key, open or cleared, and ErrNoAlert when key has none.
 func (s *Store) NewestAlert(ctx context.Context, key NoticeHistoryKey) (AlertRow, error) {
 	row, err := sqlcgen.New(s.read).GetNewestAlertNoticeHistory(ctx, sqlcgen.GetNewestAlertNoticeHistoryParams{
-		Host: key.Host, Pane: key.Pane, Session: key.Session, Epic: key.Epic, Alert: key.Alert,
-		Account: key.Account, Design: key.Design, DesignEpic: key.DesignEpic, DesignContract: key.DesignContract,
-		DesignQuestion: key.DesignQuestion, DesignStep: key.DesignStep,
+		Host: key.Host, Pane: key.Pane, Session: key.Session, Alert: key.Alert,
+		Account: key.Account,
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return AlertRow{}, fmt.Errorf("newest alert of %+v: %w", key, ErrNoAlert)
@@ -303,12 +301,11 @@ func alertRowOf(row sqlcgen.NoticeHistory) AlertRow {
 		ID:   row.AlertID,
 		User: row.User,
 		Key: NoticeHistoryKey{
-			Host: row.Host, Pane: row.Pane, Session: row.Session, Epic: row.Epic, Alert: row.Alert,
-			Account: row.Account, Design: row.Design, DesignEpic: row.DesignEpic, DesignContract: row.DesignContract,
-			DesignQuestion: row.DesignQuestion, DesignStep: row.DesignStep,
+			Host: row.Host, Pane: row.Pane, Session: row.Session, Alert: row.Alert,
+			Account: row.Account,
 		},
 		State: row.State, Title: row.Title, Body: row.Body, Block: row.Block, BlockRef: row.BlockRef,
-		Message: row.Message, Quiet: row.Quiet, Time: row.Time, Read: row.Read,
+		Quiet: row.Quiet, Time: row.Time, Read: row.Read,
 		Cleared: row.Cleared, ClearedReason: row.ClearedReason,
 	}
 }

@@ -10,7 +10,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
-// ErrBadRowKind reports an archive call that names a row kind other than epic, session or headless.
+// ErrBadRowKind reports an archive call that names a row kind other than session or headless.
 var ErrBadRowKind = errors.New("bad row kind")
 
 // ErrEmptyRowID reports an archive call that names a row by an empty id.
@@ -26,8 +26,8 @@ type ArchiveMark struct {
 }
 
 // ArchiveRow marks the row of kind with id archived at at, replacing the mark an earlier ArchiveRow or UnarchiveRow
-// stored. A kind other than epic, session or headless is ErrBadRowKind, and an empty id is ErrEmptyRowID. It does not
-// require the row to exist in any table, so an epic with only a record can be archived. Archiving a headless row also
+// stored. A kind other than session or headless is ErrBadRowKind, and an empty id is ErrEmptyRowID. It does not
+// require the row to exist in any table. Archiving a headless row also
 // deletes that session's cron jobs, in the same write, so an archived headless session keeps none.
 func (s *Store) ArchiveRow(ctx context.Context, kind, id string, at time.Time) error {
 	if err := checkRowKey(kind, id); err != nil {
@@ -67,7 +67,7 @@ func (s *Store) UnarchiveRow(ctx context.Context, kind, id string, at time.Time)
 // checkRowKey is ErrBadRowKind when kind is not a list row kind, and ErrEmptyRowID when id is empty.
 func checkRowKey(kind, id string) error {
 	switch kind {
-	case "epic", "session", "headless":
+	case "session", "headless":
 	default:
 		return fmt.Errorf("row kind %q: %w", kind, ErrBadRowKind)
 	}

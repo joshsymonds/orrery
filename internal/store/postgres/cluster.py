@@ -2,7 +2,6 @@
 
 import os
 from pathlib import Path
-import sqlite3
 import subprocess
 import tempfile
 import unittest
@@ -14,9 +13,6 @@ HERE = Path(__file__).resolve().parent
 class Cluster(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.source = sqlite3.connect(":memory:")
-        cls.addClassCleanup(cls.source.close)
-        cls.source.executescript((HERE.parent / "schema.sql").read_text())
         # initdb, pg_ctl and psql must never inherit a service or connection
         # string. Use a private socket, no TCP, and a short socket path.
         parent = tempfile.gettempdir()

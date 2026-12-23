@@ -59,7 +59,7 @@ type OwedPrompt struct {
 // OwedPrompts returns the owner messages the engine session id is owed, oldest first. A message is owed when its
 // newest state is queued and no stored engine_turn_ended answers it: a turn end answers a message when its answered
 // column lists the write id, or when its answered column is NULL and it has a greater seq. prompts_from plays no part,
-// so a message queued before a launch is still owed. A step session is owed nothing. It returns none for an id that
+// so a message queued before a launch is still owed. It returns none for an id that
 // names no engine session. It reads the writer's database, as EnginePromptSent does.
 func (s *Store) OwedPrompts(ctx context.Context, id string) ([]OwedPrompt, error) {
 	rows, err := sqlcgen.New(s.read).ListOwedPrompts(ctx, id)
@@ -155,7 +155,7 @@ func (s *Store) StoredBlocking(ctx context.Context, id string) (TurnBlocking, er
 	return state, nil
 }
 
-// EngineSessions returns every engine and step session row, ordered by id.
+// EngineSessions returns every engine session row, ordered by id.
 func (s *Store) EngineSessions(ctx context.Context) ([]EngineRow, error) {
 	rows, err := sqlcgen.New(s.read).ListEngineSessions(ctx)
 	if err != nil {
@@ -197,8 +197,8 @@ func (s *Store) EngineTextSessions(ctx context.Context) (map[string]bool, error)
 
 // QuietSessions returns the ids of the headless engine sessions that the owner's Interrupt left quiet and that no owner
 // Say or engine resume has cleared since: each whose newest engine_interrupt has a higher seq than its newest
-// engine_prompt sent by the owner or by the engine, or that holds an engine_interrupt and no such prompt at all. A step
-// session is never listed. The ids are in id order.
+// engine_prompt sent by the owner or by the engine, or that holds an engine_interrupt and no such prompt at all. The
+// ids are in id order.
 func (s *Store) QuietSessions(ctx context.Context) ([]string, error) {
 	ids, err := sqlcgen.New(s.read).ListQuietSessions(ctx)
 	if err != nil {

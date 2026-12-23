@@ -60,9 +60,8 @@ func checkController(ctx context.Context, conn *pgx.Conn) error {
 	return nil
 }
 
-// Initialize provisions a fresh controller explicitly. The offline importer
-// installs the same manifest after copying an existing store. Never call
-// Initialize during controller startup.
+// Initialize provisions a fresh controller explicitly. Never call Initialize
+// during controller startup.
 func Initialize(ctx context.Context, db *sql.DB) (retErr error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {

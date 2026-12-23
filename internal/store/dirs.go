@@ -9,9 +9,8 @@ import (
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
-// Dirs returns the directories orreryd's store knows: the dir of every engine session and the workspace of every
-// step, newest first, each once, at its newest position. Empty values and the worktrees of step sessions are left
-// out. It does the read in one read transaction on a connection it opens and closes. It returns an error that
+// Dirs returns the directories orreryd's store knows: the dir of every engine session, newest
+// first, each once, at its newest position. Empty values are left out. It does the read in one read transaction on a connection it opens and closes. It returns an error that
 // matches ErrUnavailable when the file is missing or the database is busy. It never creates the file and never
 // writes the database.
 func (r *Reader) Dirs(ctx context.Context) ([]string, error) {

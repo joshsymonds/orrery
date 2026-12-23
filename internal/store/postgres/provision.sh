@@ -1,39 +1,18 @@
 #!/usr/bin/env bash
-# Create and verify a *new* private PostgreSQL cluster. Does not stop the
-# controller, activate a location or alter the source database.
+# Create and verify a *new* private PostgreSQL cluster with an empty
+# controller database. Does not stop the controller or activate a location.
 set -euo pipefail
 umask 077
-options=()
-if [[ ${1:-} == --clear-proofs-and-inbox ]]; then
-    options+=("$1")
-    shift
-fi
-if [[ $# != 2 || ( ! -f $1 && $1 != --fresh ) || $2 != /* || -e $2 ]]; then
-    echo "Usage: $0 [--clear-proofs-and-inbox] CONSOLIDATED_SNAPSHOT NEW_ABSOLUTE_DIRECTORY" >&2
-    echo "       $0 --fresh NEW_ABSOLUTE_DIRECTORY" >&2
+if [[ $# != 1 || $1 != /* || -e $1 ]]; then
+    echo "Usage: $0 NEW_ABSOLUTE_DIRECTORY" >&2
     exit 2
 fi
 here=$(cd "$(dirname "$0")" && pwd)
-target=$2
+target=$1
 [[ $(postgres --version) == 'postgres (PostgreSQL) 18.'* ]] || { echo "PostgreSQL 18 required" >&2; exit 2; }
 # No credentials or startup parameters from other clusters.
 for name in "${!PG@}"; do unset "$name"; done
 mkdir -m 0700 -- "$target"
-if [[ $1 == --fresh ]]; then
-    [[ ${#options[@]} == 0 ]]
-    snapshot="$target/empty.db"
-    python3 -B - "$here/../schema.sql" "$snapshot" <<'PYTHON'
-from contextlib import closing
-from pathlib import Path
-import sqlite3
-import sys
-
-with closing(sqlite3.connect(sys.argv[2])) as db:
-    db.executescript("BEGIN;\n" + Path(sys.argv[1]).read_text() + "\nCOMMIT;")
-PYTHON
-else
-    snapshot=$(realpath "$1")
-fi
 export PGDATA="$target/pgdata" PGUSER=orrery_owner PGDATABASE=orrery
 user=$(id -un)
 [[ $user =~ ^[a-zA-Z_][a-zA-Z0-9_-]*$ ]]
@@ -54,16 +33,13 @@ trap 'pg_ctl -D "$PGDATA" -w -m fast stop && rmdir "$PGHOST"' EXIT
 createdb -T template0 orrery
 sql() { psql -X -v ON_ERROR_STOP=1 "$@"; }
 sql -c 'CREATE ROLE orrery_writer LOGIN; CREATE ROLE orrery_reader LOGIN;'
-python3 -B "$here/migrate.py" --socket "$PGHOST" --role "$PGUSER" --database "$PGDATABASE" \
-    --import-snapshot "$snapshot" "${options[@]}" > "$target/import.json"
+# controller.go checks this version and digest on every connection.
+digest=$({ cat "$here/baseline.sql"; printf '\0'; cat "$here/changes.sql"; } | sha256sum | cut -d' ' -f1)
+sql -1 -f "$here/baseline.sql" -f "$here/changes.sql" \
+    -c "INSERT INTO orrery_internal.controller_schema(version,digest) VALUES (1,'$digest')"
 sql -v writer=orrery_writer -v reader=orrery_reader -f "$here/roles.sql"
 sql -c 'ANALYZE'
-sql -c 'GRANT SELECT ON orrery_internal.import_seal, orrery_internal.stream_heads TO orrery_reader'
-python3 -B "$here/migrate.py" --socket "$PGHOST" --role orrery_reader --database "$PGDATABASE" \
-    --verify > "$target/verified.json"
-sql -c 'REVOKE SELECT ON orrery_internal.import_seal, orrery_internal.stream_heads FROM orrery_reader'
 sql -U orrery_writer -c 'BEGIN; SELECT orrery_internal.begin_write(); SELECT orrery_internal.finish_write(); ROLLBACK;'
-cmp "$target/import.json" "$target/verified.json"
 pg_ctl -D "$PGDATA" -w -m fast stop
 trap - EXIT
 rmdir "$PGHOST"

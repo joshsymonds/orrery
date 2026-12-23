@@ -395,12 +395,9 @@ func appendEvent(ctx context.Context, queries *sqlcgen.Queries, sessionID, kind,
 //
 // The write is one timed store call (see WithLogger), from the wait for the connection until it is free again.
 //
-// A write that commits after one of its statements ran with a context from withEpicEvent calls the hook OnCallerEvent
-// set, once, after the connection is free again, so the hook may read the store. A write that moved the revision of
-// any epic (see runWrite) then calls each listener ListenEpicsChanged added, once, in the order added, with those
-// epics. A write that commits and names a session (see OnSessionEvents) then calls the hook OnSessionEvents set, once,
-// after that. A write that commits calls each housekeeping hook its statements were marked for (see
-// withHousekeepMark), once per id, the same way.
+// A write that commits and names a session (see OnSessionEvents) calls the hook OnSessionEvents set, once, after the
+// connection is free again, so the hook may read the store. A write that commits then calls each housekeeping hook its
+// statements were marked for (see withHousekeepMark), once per id, the same way.
 func (s *Store) write(ctx context.Context, fn func(queries *sqlcgen.Queries) error) error {
 	return s.writeDB(ctx, func(db sqlcgen.DBTX) error { return fn(sqlcgen.New(db)) })
 }
@@ -422,21 +419,15 @@ func (q *writerQueue) gate() *semaphore.Weighted {
 }
 
 // Each independent scope has a reserved connection. All other operations
-// take the three transaction locks in database order. Notify after release
+// take both transaction locks in database order. Notify after release
 // so callbacks can safely open another transaction on the same pool.
-// On success release any additional guards before calling listeners.
-// On error the caller still owns them.
-func (s *Store) writeScoped(
-	ctx context.Context, scope postgres.Scope, fn func(sqlcgen.DBTX) error, afterCommit ...func(),
-) error {
+func (s *Store) writeScoped(ctx context.Context, scope postgres.Scope, fn func(sqlcgen.DBTX) error) error {
 	p := s.db
 	switch scope {
 	case postgres.Receipt:
 		p = s.receiptWriter
 	case postgres.Prompt:
 		p = s.promptWriter
-	case postgres.Proof:
-		p = s.proofWriter
 	}
 	ctx, timer := p.slow.begin(ctx, endByCaller, "")
 	gate := p.writers.gate()
@@ -470,38 +461,16 @@ func (s *Store) writeScoped(
 	if err != nil {
 		return fmt.Errorf("%w", err)
 	}
-	for _, release := range afterCommit {
-		release()
-	}
-	if w.epicEvent {
-		s.fireCallerEvent()
-	}
-	s.fireEpicsChanged(changes.Epics)
 	s.fireSessionEvents(sessionChange{seq: changes.Seq, sessions: changes.Sessions})
 	s.fireHousekeep(w.housekeep)
 	return nil
 }
 
-// epicEventKey is the context key withEpicEvent sets.
-type epicEventKey struct{}
-
-// withEpicEvent returns ctx marked for a statement that creates an epic or contract caller event: an epic question, an
-// epic tell, an epic phase, a stopped release, or a contract state an accept, a set aside or a reopen records. The
-// write's writeConn records the mark when such a statement runs and succeeds, so the write calls the hook once it
-// commits. A helper passes the marked context to its own statement only.
-func withEpicEvent(ctx context.Context) context.Context {
-	return context.WithValue(ctx, epicEventKey{}, true)
-}
-
-// housekeepHook names a housekeeping hook: the one of OnEpicStored, OnEpicEnded, OnFulfillmentReady,
-// OnTurnEnded or OnAccountAdded a write calls for a mark's id.
+// housekeepHook names a housekeeping hook: the one of OnTurnEnded or OnAccountAdded a write calls for a mark's id.
 type housekeepHook int
 
 const (
-	hookEpicStored housekeepHook = iota + 1
-	hookEpicEnded
-	hookFulfillmentReady
-	hookTurnEnded
+	hookTurnEnded housekeepHook = iota + 1
 	hookAccountAdded
 )
 
@@ -528,8 +497,6 @@ type writeConn struct {
 	timer *callTimer
 	store *Store
 	conn  *sql.Tx
-	// epicEvent is set once a statement run with a context from withEpicEvent succeeds in this write.
-	epicEvent bool
 	// housekeep is the marks of the statements run with a context from withHousekeepMark that succeeded in this write,
 	// each once, in the order they first ran. housekeepSeen holds the same marks.
 	housekeep     []housekeepMark
@@ -583,9 +550,6 @@ func (w *writeConn) ExecContext(ctx context.Context, query string, args ...any) 
 	result, err := w.conn.ExecContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("execute store write: %w", err)
-	}
-	if _, marked := ctx.Value(epicEventKey{}).(bool); marked {
-		w.epicEvent = true
 	}
 	if mark, marked := ctx.Value(housekeepMarkKey{}).(housekeepMark); marked {
 		w.recordHousekeep(mark)

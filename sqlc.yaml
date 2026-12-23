@@ -2,9 +2,7 @@ version: "2"
 sql:
   - engine: "postgresql"
     schema: "internal/store/postgres/baseline.sql"
-    queries:
-      - "internal/store/queries.sql"
-      - "internal/store/queries/"
+    queries: "internal/store/queries.sql"
     gen:
       go:
         package: "sqlcgen"
@@ -16,33 +14,17 @@ sql:
             go_type: {type: "any"}
           - column: "alert_pushes.accepted"
             go_type: {type: "any"}
-          - column: "blueprint_regions.place_x"
-            go_type: {type: "any"}
-          - column: "blueprint_regions.place_y"
-            go_type: {type: "any"}
-          - column: "blueprint_regions.place_width"
-            go_type: {type: "any"}
-          - column: "blueprint_regions.place_height"
-            go_type: {type: "any"}
-          - column: "blueprint_sheets.capture_artifact_kind"
-            go_type: {type: "any"}
           - column: "client_messages.work"
             go_type: {type: "any"}
           - column: "client_messages.begun"
             go_type: {type: "any"}
           - column: "device_inbox.settled"
             go_type: {type: "any"}
-          - column: "field_reorganize.accepted"
-            go_type: {type: "any"}
           - column: "host_inbox.taken"
             go_type: {type: "any"}
           - column: "host_inbox.settled"
             go_type: {type: "any"}
           - column: "host_inbox.result"
-            go_type: {type: "any"}
-          - column: "host_inbox.owner_epic"
-            go_type: {type: "any"}
-          - column: "host_inbox.owner_seq"
             go_type: {type: "any"}
           - column: "host_inbox.follow"
             go_type: {type: "any"}

@@ -20,16 +20,13 @@ import (
 // ErrTooNew is retained for callers which classify incompatible stores.
 var ErrTooNew = postgres.ErrSchema
 
-// readConns limits the general read pool. Session routing and proof scans use dedicated readers.
+// readConns limits the general read pool. Session routing uses a dedicated reader.
 const readConns = 4
 
 // Store is an open controller store.
 type Store struct {
-	models, drains                                                modelAdmissions
-	proofReads                                                    proofReadConfig
-	deliveryWake                                                  chan struct{}
-	db, read, routingRead, contextRead, historyRead, recoveryRead *pool
-	proofWriter, promptWriter, receiptWriter                      *pool
+	db, read, routingRead       *pool
+	promptWriter, receiptWriter *pool
 
 	liveMu     sync.Mutex
 	engineLive func() []string
@@ -38,24 +35,11 @@ type Store struct {
 	// read pool reports its calls through its own report.
 	observer CallObserver
 
-	// callerEvent is the hook OnCallerEvent sets, nil when none is set.
-	callerEvent atomic.Pointer[func()]
-	// Foreground command waits are transient. Restart restores asynchronous delivery.
-	commandWaitMu sync.Mutex
-	commandWaits  map[commandWaitKey]int
-	// epicsChanged holds the listeners ListenEpicsChanged adds, in the order added (see epicsListeners).
-	epicsChanged     epicsListeners
-	fulfillmentReady atomic.Pointer[func(string)]
 	// sessionEvents is the hook OnSessionEvents sets, nil when none is set.
 	sessionEvents atomic.Pointer[func(seq int64, sessions []string)]
-	// epicStored, epicEnded, turnEnded and accountAdded are the hooks OnEpicStored, OnEpicEnded,
-	// OnTurnEnded and OnAccountAdded set, nil when none is set.
-	epicStored   atomic.Pointer[func(epic string)]
-	epicEnded    atomic.Pointer[func(epic string)]
+	// turnEnded and accountAdded are the hooks OnTurnEnded and OnAccountAdded set, nil when none is set.
 	turnEnded    atomic.Pointer[func(session string)]
 	accountAdded atomic.Pointer[func(account string)]
-	// processRunRecorded is the hook OnProcessRunRecorded sets, nil when none is set.
-	processRunRecorded atomic.Pointer[func(run ProcessRun)]
 }
 
 // SetEngineLive sets the function that Prune calls for the ids of the engine sessions that are live, each time it reads
@@ -80,62 +64,10 @@ func (s *Store) engineLiveIDs() []string {
 	return ids
 }
 
-// OnCallerEvent sets fn as the hook that a store write creating an epic or contract caller event calls. Such a write
-// inserts an epic question, adds a tell, sets an epic's phase, stops a release, or records an accept, a set aside or a
-// reopen of a contract, and it calls the hook once, synchronously, right after it commits. A write that rolls back or
-// fails to commit calls nothing. A nil fn clears the hook. It is safe to call while writes run.
-func (s *Store) OnCallerEvent(fn func()) {
-	if fn == nil {
-		s.callerEvent.Store(nil)
-		return
-	}
-	s.callerEvent.Store(&fn)
-}
-
-// fireCallerEvent calls the hook OnCallerEvent set, when one is set. It takes no store lock.
-func (s *Store) fireCallerEvent() {
-	if fn := s.callerEvent.Load(); fn != nil {
-		(*fn)()
-	}
-}
-
-// OnEpicStored sets fn as the hook that a store write creating an epic calls, once, with the epic's id, synchronously,
-// right after it commits and its connection is free again. A write that rolls back or fails to commit calls nothing. A
-// nil fn clears the hook. It is safe to call while writes run.
-func (s *Store) OnEpicStored(fn func(epic string)) {
-	if fn == nil {
-		s.epicStored.Store(nil)
-		return
-	}
-	s.epicStored.Store(&fn)
-}
-
-// OnEpicEnded sets fn as the hook that a store write setting an epic to a phase ListUnreportedEpics reports calls, once
-// for the epic, with its id, synchronously, right after it commits and its connection is free again. A write of any
-// other phase, and a write that rolls back or fails to commit, calls nothing. A nil fn clears the hook. It is safe to
-// call while writes run.
-func (s *Store) OnEpicEnded(fn func(epic string)) {
-	if fn == nil {
-		s.epicEnded.Store(nil)
-		return
-	}
-	s.epicEnded.Store(&fn)
-}
-
-// OnFulfillmentReady wakes collection for a Change after a shipment,
-// agreement decision or external evidence commits. A nil fn clears it.
-func (s *Store) OnFulfillmentReady(fn func(string)) {
-	if fn == nil {
-		s.fulfillmentReady.Store(nil)
-		return
-	}
-	s.fulfillmentReady.Store(&fn)
-}
-
 // OnTurnEnded sets fn as the hook that a store write appending an engine session's turn end calls, once for each
 // session it ends a turn of, with the session's id, synchronously, right after it commits and its connection is free
-// again. A step session's turn end, and a write that rolls back or fails to commit, call nothing. A nil fn clears the
-// hook. It is safe to call while writes run.
+// again. A write that rolls back or fails to commit calls nothing. A nil fn clears the hook. It is safe to call while
+// writes run.
 func (s *Store) OnTurnEnded(fn func(session string)) {
 	if fn == nil {
 		s.turnEnded.Store(nil)
@@ -155,29 +87,12 @@ func (s *Store) OnAccountAdded(fn func(account string)) {
 	s.accountAdded.Store(&fn)
 }
 
-// OnProcessRunRecorded sets fn as the hook that RecordProcessRun calls, once, with the run as recorded and its ID set,
-// synchronously, right after its write commits and its connection is free again. A run whose write fails or does not
-// commit calls nothing. A nil fn clears the hook. It is safe to call while writes run.
-func (s *Store) OnProcessRunRecorded(fn func(run ProcessRun)) {
-	if fn == nil {
-		s.processRunRecorded.Store(nil)
-		return
-	}
-	s.processRunRecorded.Store(&fn)
-}
-
 // fireHousekeep calls, in order, the hook each mark names with the mark's id, when that hook is set. It takes no store
 // lock.
 func (s *Store) fireHousekeep(marks []housekeepMark) {
 	for _, mark := range marks {
 		var fn *func(string)
 		switch mark.hook {
-		case hookEpicStored:
-			fn = s.epicStored.Load()
-		case hookEpicEnded:
-			fn = s.epicEnded.Load()
-		case hookFulfillmentReady:
-			fn = s.fulfillmentReady.Load()
 		case hookTurnEnded:
 			fn = s.turnEnded.Load()
 		case hookAccountAdded:
@@ -212,7 +127,7 @@ const (
 )
 
 // BusyTimeout is the default for the daemon lock contention test seam.
-// Ordinary transactions wait for their caller context, including behind a long proof.
+// Ordinary transactions wait for their caller context.
 const BusyTimeout = 5 * time.Second
 
 // Option changes how Open opens the store.
@@ -268,8 +183,8 @@ func WithSynchronous(mode Synchronous) Option {
 	return func(c *openConfig) { c.synchronous = mode }
 }
 
-// DatabaseLocation is installed next to the former database path after the
-// offline import. No default database or credentials come from the environment.
+// DatabaseLocation is read from a file next to the store path. No default
+// database or credentials come from the environment.
 type DatabaseLocation struct {
 	Socket   string `json:"socket"`
 	Database string `json:"database"`
@@ -336,19 +251,14 @@ func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
 	if slow.logger == nil {
 		slow.logger = slog.New(slog.DiscardHandler)
 	}
-	s := &Store{
-		observer:     cfg.observer,
-		deliveryWake: make(chan struct{}, 1),
-		proofReads:   newProofReadConfig(filepath.Dir(path)),
-	}
+	s := &Store{observer: cfg.observer}
 	for _, spec := range []struct {
 		dest **pool
 		read bool
 		size int
 	}{
-		{&s.db, false, 1}, {&s.proofWriter, false, 1}, {&s.promptWriter, false, 1}, {&s.receiptWriter, false, 1},
+		{&s.db, false, 1}, {&s.promptWriter, false, 1}, {&s.receiptWriter, false, 1},
 		{&s.read, true, readConns}, {&s.routingRead, true, 1},
-		{&s.contextRead, true, 1}, {&s.historyRead, true, 1}, {&s.recoveryRead, true, 1},
 	} {
 		db, openErr := loc.open(ctx, spec.read, spec.size, cfg.busyTimeout)
 		if openErr != nil {
@@ -366,10 +276,7 @@ func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
 // Close releases all connections including partially opened pools.
 func (s *Store) Close() error {
 	var err error
-	for _, p := range []*pool{
-		s.routingRead, s.contextRead, s.recoveryRead, s.historyRead, s.read,
-		s.proofWriter, s.promptWriter, s.receiptWriter, s.db,
-	} {
+	for _, p := range []*pool{s.routingRead, s.read, s.promptWriter, s.receiptWriter, s.db} {
 		if p != nil {
 			err = errors.Join(err, p.Close())
 		}

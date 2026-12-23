@@ -1,5 +1,5 @@
 // Package postgres owns the controller's local PostgreSQL connection and
-// transaction boundaries. Only the offline importer reads SQLite snapshots.
+// transaction boundaries.
 package postgres
 
 import (
@@ -112,7 +112,6 @@ func checkDurability(ctx context.Context, conn *pgx.Conn) error {
 
 // Changes names the listeners to wake once Write has returned successfully.
 type Changes struct {
-	Epics    []string `json:"epics"`
 	Sessions []string `json:"sessions"`
 	Seq      int64    `json:"seq"`
 }
@@ -123,7 +122,6 @@ type Scope string
 
 // Independent write scopes for operations audited for concurrent execution.
 const (
-	Proof   Scope = "proof"
 	Prompt  Scope = "prompt"
 	Receipt Scope = "receipt"
 )

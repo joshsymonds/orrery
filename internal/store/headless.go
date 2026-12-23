@@ -37,7 +37,7 @@ type HeadlessRow struct {
 }
 
 // HeadlessSessions reads the headless engine sessions with an event at or after cutoff, in id order, each with its
-// newest main-conversation reply. Step and pane sessions are never listed. It does the read in one read transaction
+// newest main-conversation reply. Pane sessions are never listed. It does the read in one read transaction
 // on a connection it opens and closes. It returns an error that matches ErrUnavailable when the file is missing or
 // the database is busy. It never creates the file and never writes the database.
 func (r *Reader) HeadlessSessions(ctx context.Context, cutoff int64) ([]HeadlessRow, error) {

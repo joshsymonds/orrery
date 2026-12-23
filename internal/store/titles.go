@@ -34,7 +34,7 @@ type UntitledSession struct {
 }
 
 // UntitledSession returns the engine session id as UntitledSessions lists it, and true, when the session is untitled
-// and has a prompt. It returns false, and no error, when it is not: a titled session, a session with no prompt, a step
+// and has a prompt. It returns false, and no error, when it is not: a titled session, a session with no prompt, a
 // or pane session, and an unknown id.
 func (s *Store) UntitledSession(ctx context.Context, id string) (UntitledSession, bool, error) {
 	row, err := sqlcgen.New(s.read).GetUntitledEngineSession(ctx, id)
@@ -61,7 +61,7 @@ func (s *Store) UntitledSessions(ctx context.Context) ([]UntitledSession, error)
 }
 
 // SetSessionTitle stores title as the title of the engine session id when the session has no stored title, and leaves a
-// stored title as it is, so a title is written once. A pane or step session, and an unknown id, is not written and is
+// stored title as it is, so a title is written once. A pane session, and an unknown id, is not written and is
 // not an error.
 func (s *Store) SetSessionTitle(ctx context.Context, id, title string) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {

@@ -9,7 +9,7 @@ import (
 )
 
 // HostPanes returns the pane rows stored under host, in id order: each row's id, the tmux server it runs on, its tmux
-// pane id and its fields. Engine and step rows are left out. It answers in one query, on a connection it opens and
+// pane id and its fields. Engine rows are left out. It answers in one query, on a connection it opens and
 // closes. It returns an error that matches ErrUnavailable when the file is missing or the database is busy. It never
 // creates the file and never writes the database.
 func (r *Reader) HostPanes(ctx context.Context, host string) ([]Session, error) {

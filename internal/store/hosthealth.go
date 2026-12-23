@@ -23,33 +23,16 @@ type HostHealth struct {
 
 // SaveHostHealth stores health as a new health message of host, sent at hostTime by the host's clock and received at
 // received by the controller's. In the same write it prunes every host's rows received before received minus
-// EventRetention. The controller binds the sample to the authenticated host and stamps its receipt.
+// EventRetention. The marshaled health is stored as given.
 func (s *Store) SaveHostHealth(ctx context.Context, host string, hostTime, received time.Time, health []byte) error {
-	stamped, sample, stampErr := nodeSample(host, received, health)
-	if stampErr != nil {
-		return stampErr
-	}
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		err := queries.InsertHostHealth(ctx, sqlcgen.InsertHostHealthParams{
-			Host: host, HostTime: hostTime.Unix(), Received: received.Unix(), Health: stamped,
+			Host: host, HostTime: hostTime.Unix(), Received: received.Unix(), Health: health,
 		})
 		if err != nil {
 			return fmt.Errorf("save host health: %w", err)
 		}
-		if sample != nil {
-			row, readErr := queries.GetNewestHostHealth(ctx, host)
-			if readErr != nil {
-				return fmt.Errorf("find inserted node health: %w", readErr)
-			}
-			if sampleErr := insertSample(ctx, queries, sample, &row.ID); sampleErr != nil {
-				return sampleErr
-			}
-		}
-		// The writer need not enforce ON DELETE CASCADE. Remove linked indexes while the health IDs still exist.
 		cutoff := received.Add(-EventRetention).Unix()
-		if err = queries.PruneHostHealthSamples(ctx, cutoff); err != nil {
-			return fmt.Errorf("prune host health samples: %w", err)
-		}
 		if err = queries.PruneHostHealth(ctx, cutoff); err != nil {
 			return fmt.Errorf("prune host health: %w", err)
 		}
@@ -102,4 +85,20 @@ func hostHealthOf(row sqlcgen.HostHealth) HostHealth {
 		ID: row.ID, Host: row.Host, HostTime: time.Unix(row.HostTime, 0), Received: time.Unix(row.Received, 0),
 		Health: row.Health,
 	}
+}
+
+// HostHealthBetween returns the health messages host sent that the controller received in [from, to], oldest first. It
+// reads on the store's read connection and changes nothing.
+func (s *Store) HostHealthBetween(ctx context.Context, host string, from, to time.Time) ([]HostHealth, error) {
+	rows, err := sqlcgen.New(s.read).ListHostHealthBetween(ctx, sqlcgen.ListHostHealthBetweenParams{
+		Host: host, FromUnix: from.Unix(), ToUnix: to.Unix(),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list health of %s from %s to %s: %w", host, from, to, err)
+	}
+	healths := make([]HostHealth, 0, len(rows))
+	for _, row := range rows {
+		healths = append(healths, hostHealthOf(row))
+	}
+	return healths, nil
 }

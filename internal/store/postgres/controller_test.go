@@ -3,53 +3,50 @@ package postgres
 import (
 	"database/sql"
 	"errors"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 )
 
-func TestImportedController(t *testing.T) {
+// provision.sh records the schema version and digest itself. This binary must
+// accept them through both of the roles the script creates.
+func TestProvisionedController(t *testing.T) {
 	ctx := t.Context()
-	cfg := Config{Socket: cluster(t, ""), Database: "postgres", Role: "fixture", Connections: 1}
-	admin, err := cfg.OpenPool(ctx)
+	root, err := os.MkdirTemp("/tmp", "orrery-provision-")
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { closePool(t, admin) })
-	if _, err = admin.ExecContext(ctx, "CREATE DATABASE imported"); err != nil {
-		t.Fatal(err)
+	t.Cleanup(func() {
+		if removeErr := os.RemoveAll(root); removeErr != nil {
+			t.Error(removeErr)
+		}
+	})
+	stage := filepath.Join(root, "stage")
+	run := func(name string, args ...string) {
+		t.Helper()
+		cmd := exec.Command(name, args...)
+		cmd.Env = slices.DeleteFunc(os.Environ(), func(s string) bool { return strings.HasPrefix(s, "PG") })
+		if out, runErr := cmd.CombinedOutput(); runErr != nil {
+			t.Fatalf("%s: %v: %s", name, runErr, out)
+		}
 	}
-	cfg.Database = "imported"
-	// The Go code reads the schema version and digest written by the
-	// standalone importer. Neither side copies constants from the test.
-	const setup = `
-import os, sqlite3, sys
-from pathlib import Path
-import psycopg
-from migrate import import_snapshot
-for key in list(os.environ):
-    if key.startswith("PG"):
-        del os.environ[key]
-path = Path(sys.argv[1]) / "snapshot.db"
-db = sqlite3.connect(path)
-db.executescript(Path("../schema.sql").read_text())
-db.execute("INSERT INTO sessions(id,server,pane) VALUES ('imported','test','pane')")
-db.commit()
-db.close()
-with psycopg.connect(host=sys.argv[1], user="fixture", dbname="imported", autocommit=True) as pg:
-    import_snapshot(path, pg)
-`
-	cmd := exec.CommandContext(ctx, "python3", "-B", "-c", setup, cfg.Socket)
-	if out, runErr := cmd.CombinedOutput(); runErr != nil {
-		t.Fatalf("import fixture: %v: %s", runErr, out)
+	run("bash", "provision.sh", stage)
+	if err = exec.CommandContext(ctx, "bash", "provision.sh", stage).Run(); err == nil {
+		t.Fatal("provisioned over an existing directory")
 	}
-	reader, err := cfg.OpenController(ctx, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { closePool(t, reader) })
-	var id string
-	if err = reader.QueryRowContext(ctx, "SELECT id FROM sessions").Scan(&id); err != nil || id != "imported" {
-		t.Fatalf("imported session = %q, %v", id, err)
+	data := filepath.Join(stage, "pgdata")
+	run("pg_ctl", "-D", data, "-w", "-o", "-k "+root, "-l", filepath.Join(root, "log"), "start")
+	t.Cleanup(func() { run("pg_ctl", "-D", data, "-w", "-m", "fast", "stop") })
+	for role, readOnly := range map[string]bool{"orrery_reader": true, "orrery_writer": false} {
+		cfg := Config{Socket: root, Database: "orrery", Role: role, Connections: 1}
+		pool, openErr := cfg.OpenController(ctx, readOnly)
+		if openErr != nil {
+			t.Fatalf("open as %s: %v", role, openErr)
+		}
+		closePool(t, pool)
 	}
 }
 
