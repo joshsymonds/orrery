@@ -75,13 +75,13 @@ func restartStepDrain(t *testing.T, rig crashRig, version int) (*Manager, *fakeS
 func startHeldStep(t *testing.T, rig crashRig, dir string, obs StepObserver) {
 	t.Helper()
 	step := testStep(stepA, dir)
-	step.Prompt = "JUDGEHOLDS"
+	step.Prompt = "READDONE"
 	step.Observer = obs
 	if err := rig.manager.StartStep(t.Context(), step); err != nil {
 		t.Fatalf("StartStep: %v", err)
 	}
 	waittest.Until(t, nil, "the fake claude to read the held prompt", func() bool {
-		return stdinLinesWith(t, dir, "JUDGEHOLDS") == 1
+		return stdinLinesWith(t, dir, "READDONE") == 1
 	})
 }
 
