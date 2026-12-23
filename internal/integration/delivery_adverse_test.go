@@ -565,3 +565,44 @@ func TestDeliveryJ7NewBase(t *testing.T) {
 	}
 	wantExit(t, daemon.stop(t), 0)
 }
+
+func TestDeliveryJ11Unconfirmed(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	p.repair(t)
+	p.accept(t)
+	sh := p.next(t, "Shipper", "accepted")
+	if err := os.Mkdir(p.target, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	attempt := sh.act(t, "try", "publish", p.target)
+	if attempt.Effect == nil || attempt.Effect.Confirmed || attempt.Effect.Uncertainty == "" {
+		t.Fatal(attempt)
+	}
+	sh.finish(t, "released", "I think it worked")
+	s := p.until(t, func(s *v1.Design) bool { return s.Invocations[len(s.Invocations)-1].State == "ended" })
+	if s.Releases[0].Released || s.Delivered != nil || len(s.Notices) == 0 {
+		t.Fatal(s)
+	}
+	if err := os.Remove(p.target); err != nil {
+		t.Fatal(err)
+	}
+	p.control(t, "reconcile", "retry", sh.Session)
+	next := p.next(t, "Shipper", "retry")
+	code, _ := p.request(
+		t,
+		"Control",
+		fields{"designId": "list", "operationId": "again", "generation": 1, "retry": sh.Session},
+	)
+	if code == 200 {
+		t.Fatal("retry replaced an active Shipper")
+	}
+	next.act(t, "recovered", "publish", p.target)
+	next.finish(t, "released", "Confirmed")
+	p.next(t, "Director", "released")
+	s = p.inspect(t, 0).Design
+	if !s.Releases[0].Released || len(s.Releases[0].Attempts) != 2 || s.Releases[0].Attempts[0].Uncertainty == "" {
+		t.Fatal(s)
+	}
+	wantExit(t, daemon.stop(t), 0)
+}

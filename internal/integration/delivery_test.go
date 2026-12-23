@@ -53,7 +53,7 @@ func newDeliveryProject(t *testing.T) *deliveryProject {
 	p.git(t, "init", "-q", "-b", "main")
 	for file, script := range map[string]string{
 		"list":  "echo \"[${1:-null}]\"",
-		"check": `test "$(./list)" = '[]' && test "$(./list 3)" = '[3]'`,
+		"check": "echo check >>" + filepath.Join(p.root, "checks") + "\n" + `test "$(./list)" = '[]' && test "$(./list 3)" = '[3]'`,
 	} {
 		if err := os.WriteFile(filepath.Join(p.repo, file), []byte("#!"+f.shell+"\n"+script+"\n"), 0o700); err != nil {
 			t.Fatal(err)
@@ -143,6 +143,10 @@ func TestDeliveryJ1(t *testing.T) {
 	daemon := p.startOrreryd(t, true)
 	p.journey(t)
 	before := p.inspect(t, 0)
+	installed, err := os.Stat(p.target)
+	if err != nil {
+		t.Fatal(err)
+	}
 	wantExit(t, daemon.stop(t), 0)
 	p.git(t, "commit", "--allow-empty", "-qm", "branch moved")
 	driver := newClockDriver(t)
@@ -155,6 +159,16 @@ func TestDeliveryJ1(t *testing.T) {
 	after := p.inspect(t, 0)
 	if before.Version != after.Version || len(after.Design.Invocations) != 5 || len(p.requests) != 0 {
 		t.Fatalf("closed Design woke up: %v", after)
+	}
+	for file, count := range map[string]int{"checks": 1, "launches": 5, "turns": 5} {
+		data, readErr := os.ReadFile(filepath.Join(p.root, file))
+		if readErr != nil || len(strings.Fields(string(data))) != count {
+			t.Fatalf("%s %q, expected %d: %v", file, data, count, readErr)
+		}
+	}
+	again, err := os.Stat(p.target)
+	if err != nil || !os.SameFile(installed, again) {
+		t.Fatal("installation replaced after Delivered")
 	}
 	wantExit(t, daemon.stop(t), 0)
 }

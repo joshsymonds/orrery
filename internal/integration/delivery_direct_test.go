@@ -139,12 +139,15 @@ func (p *deliveryProject) fulfill(t *testing.T, d *deliveryPeer) *v1.Design {
 		}
 		ids = append(ids, r.Observation.Id)
 	}
-	d.act(
-		t,
-		"delivered",
-		"fulfill",
-		fields{"releases": []string{"fixed"}, "observations": ids, "explanation": "Installed CLI meets both examples"},
-	)
+	decision := fields{
+		"releases":     []string{"fixed"},
+		"observations": ids,
+		"explanation":  "Installed CLI meets both examples",
+	}
+	result := d.act(t, "delivered", "fulfill", decision)
+	if again := d.act(t, "delivered", "fulfill", decision); again.Version != result.Version {
+		t.Fatal("replayed fulfillment changed version")
+	}
 	d.finish(t, "done", "Verified both outputs")
 	return p.until(t, func(state *v1.Design) bool {
 		return state.Delivered != nil && state.Invocations[len(state.Invocations)-1].Status == "done"

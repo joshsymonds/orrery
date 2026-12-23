@@ -11,10 +11,16 @@ def option(name):
 def send(**fields):
     print(json.dumps(dict(session_id="session_1", user_message_uuids=answered, **fields)), flush=True)
 
+def count(file):
+    with open(os.path.join(os.path.dirname(sys.argv[1]), file), "a", encoding="utf-8") as log:
+        print(os.environ.get("ORRERY_SESSION", "unattributed"), file=log)
+
+count("launches")
 for line in sys.stdin:
     request = json.loads(line)
     if request["type"] != "user":
         continue
+    count("turns")
     uid = request.get("uuid", "")
     answered = [uid]
     config = json.loads(option("--mcp-config"))["mcpServers"]["orrery"]
