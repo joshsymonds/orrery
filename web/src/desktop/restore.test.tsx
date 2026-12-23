@@ -3,6 +3,7 @@ import { mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
+import { queryObjects } from "node:v8";
 import { create } from "@bufbuild/protobuf";
 import { createRouterTransport } from "@connectrpc/connect";
 import { render } from "preact";
@@ -298,6 +299,22 @@ test("Hidden streams stay warm and draw their latest messages on selection", asy
   await draw(0);
   assert.match(text("one"), /background update/);
   assert.equal(streams.length, 2);
+});
+
+test("Switching retained readers releases obsolete conversation lists", async t => {
+  const { app, tabs, draw, streams } = fixture(t);
+  tabs.push(tab("three"), tab("four"));
+  await draw(0);
+  // Mark one refresh after mount. Once every pane has received newer data,
+  // no reader should still reach that list through a previous render tree.
+  class ListMarker {}
+  app.rows = Object.assign([row], { marker: new ListMarker() });
+  await draw(1);
+  assert.equal(queryObjects(ListMarker, { format: "count" }), 1);
+  app.rows = [row];
+  for (const selected of [2, 3, 0, 1, 2, 3, 0]) await draw(selected);
+  assert.equal(streams.length, tabs.length);
+  assert.equal(queryObjects(ListMarker, { format: "count" }), 0);
 });
 
 test("DesktopRestore resource cleanup", async t => {

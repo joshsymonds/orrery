@@ -504,16 +504,19 @@ export function Reader({
   // A saved answer before this page belongs with its earlier question.
   let answeredDrawn = firstGroup > 0 && answeredAt < groups[firstGroup].indices[0] - 1;
   const today = now === undefined ? undefined : new Date(now * secondsToMillis).toDateString();
-  const mounted = firstGroup === 0 ? groups : groups.slice(firstGroup);
-  mounted.forEach((group, rank) => {
+  // A forEach callback capturing rows shares its scope with long-lived reader
+  // hooks. Mounted VNodes link back to the whole workspace, so a hidden tab
+  // could keep earlier renders of every other tab alive across switches.
+  for (let rank = firstGroup; rank < groups.length; rank++) {
+    const group = groups[rank];
     const { indices, title, progress, live } = group;
     const [first] = indices;
-    if (items[first].kind === "blocked" && !detailed) return;
+    if (items[first].kind === "blocked" && !detailed) continue;
     if (answered !== undefined && !answeredDrawn && first > answeredAt) {
       rows.push(<Fragment key="answered">{answered.line}</Fragment>);
       answeredDrawn = true;
     }
-    if (dayChanged(items, first, today, rank === 0)) {
+    if (dayChanged(items, first, today, rank === firstGroup)) {
       rows.push(<DayRule key={`day/${keys[first]}`} time={items[first].time} />);
     }
     if (first === newIndex) {
@@ -522,7 +525,7 @@ export function Reader({
     // Keep day and unread rules even if the agent sent only the label.
     // When searching the marker use the original Markdown and offsets.
     const prose = currentAt(first) < 0 ? progress : undefined;
-    if (prose === "") return;
+    if (prose === "") continue;
     if (groupActivity(indices.length, !!title, !!live)) {
       const calls = indices.map((index) => ({
         key: keys[index],
@@ -543,7 +546,7 @@ export function Reader({
           tailOf={runCallTail}
         />,
       );
-      return;
+      continue;
     }
     // Only a compaction row draws the open state, so a toggle of it leaves every other row as it was.
     // A skipped row keeps its original child props. Passing unused navigation callbacks
@@ -565,7 +568,7 @@ export function Reader({
         contractCalls={group.contract ? contractCalls : undefined}
       />,
     );
-  });
+  }
   if (answered !== undefined && !answeredDrawn) {
     rows.push(<Fragment key="answered">{answered.line}</Fragment>);
   }
