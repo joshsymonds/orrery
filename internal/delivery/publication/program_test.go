@@ -135,6 +135,7 @@ func TestCaptureRefusesAnotherProgram(t *testing.T) {
 	const accepted = "#!/bin/sh\necho ran > effect\necho accepted\n"
 	for name, change := range map[string]func(t *testing.T, path string) error{
 		"renamed over": func(t *testing.T, path string) error {
+			t.Helper()
 			write(t, path+"-next", impostor, 0o700)
 			return os.Rename(path+"-next", path)
 		},
@@ -231,6 +232,22 @@ func TestCaptureRunsTheAcceptedProgramWhateverReplacesIt(t *testing.T) {
 			p.wantCompiled(t, got, err)
 			wantImpostorNeverRan(t, p)
 		})
+	}
+}
+
+// TestCaptureLetsNoProcessChangeTheProgram: a script holds the only name of what runs, and cannot write to it.
+func TestCaptureLetsNoProcessChangeTheProgram(t *testing.T) {
+	p := newProject(t)
+	const script = `#!/bin/sh
+{ echo changed >"$0"; } 2>/dev/null && echo truncated
+{ echo changed >>"$0"; } 2>/dev/null && echo extended
+{ echo changed 1<>"$0"; } 2>/dev/null && echo overwritten
+cat "$0"
+`
+	target := p.published(t, script)
+	got, err := target.Capture(t.Context(), []string{target.Destination})
+	if err != nil || got.Text != script {
+		t.Fatalf("Capture = %+v, %v; want every write refused and the script unchanged", got, err)
 	}
 }
 

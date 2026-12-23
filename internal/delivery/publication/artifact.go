@@ -119,8 +119,13 @@ func (t Target) git(ctx context.Context, out io.Writer, args ...string) error {
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := childproc.Run(cmd); err != nil {
-		return fmt.Errorf("publication: git %s in %s: %w: %s", args[0], t.Repository, errors.Join(ctx.Err(), err),
-			bytes.TrimSpace(stderr.Bytes()))
+		return fmt.Errorf(
+			"publication: git %s in %s: %w: %s",
+			args[0],
+			t.Repository,
+			errors.Join(context.Cause(ctx), err),
+			bytes.TrimSpace(stderr.Bytes()),
+		)
 	}
 	return nil
 }

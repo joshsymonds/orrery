@@ -10,8 +10,12 @@ import (
 	"syscall"
 )
 
-// markName names the environment entry that every process of one run inherits.
-const markName = "ORRERY_CAPTURE"
+const (
+	// markName names the environment entry that every process of one run inherits.
+	markName = "ORRERY_CAPTURE"
+	// programPath is where a process finds the first file it was given beyond its standard ones.
+	programPath = "/proc/self/fd/3"
+)
 
 // newMark returns an environment entry no other run has.
 func newMark() string {
@@ -19,10 +23,13 @@ func newMark() string {
 }
 
 // command returns argv ready to start in dir, at the head of its own session so that it has no terminal to ask. A name
-// without a slash is looked up on PATH, and a relative path names a file in dir.
-func command(dir string, argv []string, mark string) (*exec.Cmd, error) {
+// without a slash is looked up on PATH, and a relative path names a file in dir. A program that is given runs instead.
+func command(dir string, program *os.File, argv []string, mark string) (*exec.Cmd, error) {
 	path := argv[0]
-	if !strings.Contains(path, "/") {
+	var inherited []*os.File
+	if program != nil {
+		path, inherited = programPath, []*os.File{program}
+	} else if !strings.Contains(path, "/") {
 		var err error
 		if path, err = exec.LookPath(path); err != nil {
 			return nil, fmt.Errorf("capture: find the command: %w", err)
@@ -34,6 +41,7 @@ func command(dir string, argv []string, mark string) (*exec.Cmd, error) {
 		Dir:  dir,
 		Env: append(reducedEnvironment(os.Environ()),
 			"PWD="+dir, "TERM=dumb", "GIT_TERMINAL_PROMPT=0", mark),
+		ExtraFiles:  inherited,
 		SysProcAttr: &syscall.SysProcAttr{Setsid: true},
 	}, nil
 }

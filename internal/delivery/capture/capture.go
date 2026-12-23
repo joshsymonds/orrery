@@ -19,8 +19,8 @@ import (
 const (
 	// settle is how long a run waits, once its command has exited, for the last output of processes it left behind.
 	settle = 2 * time.Second
-	// noExit is the exit code of a command that did not run or whose end was not seen.
-	noExit = -1
+	// NoExit is the exit code of a command that did not run or whose end was not seen.
+	NoExit = -1
 	// signalExit plus a signal's number is the exit code of a command that signal ended, as a shell reports it.
 	signalExit = 128
 )
@@ -45,13 +45,24 @@ type Result struct {
 //
 // Processes the command started are stopped before Run returns. One escapes only by leaving the command's session,
 // dropping its environment and losing the parent it came from, all before Run looks. An error with a result says that
-// the observation is incomplete or that a process could not be stopped. ExitCode is -1 when there was no exit to see.
+// the observation is incomplete or that a process could not be stopped. ExitCode is NoExit when there was no exit to see.
 func Run(ctx context.Context, dir string, argv []string) (Result, error) {
-	return run(ctx, clock.System{}, dir, argv)
+	return run(ctx, clock.System{}, dir, nil, argv)
 }
 
-func run(ctx context.Context, clk clock.Clock, dir string, argv []string) (Result, error) {
-	unseen := Result{ExitCode: noExit}
+// RunProgram is Run for a program that is already open. What runs is program, whatever argv[0] names, and program stays
+// open for the caller to close. A compiled program sees argv as given. The kernel starts a script's interpreter with
+// /proc/self/fd/3 in place of argv[0], so the script's processes also inherit the open file.
+func RunProgram(ctx context.Context, dir string, program *os.File, argv []string) (Result, error) {
+	if program == nil {
+		return Result{ExitCode: NoExit}, errors.New("capture: no program was given")
+	}
+	return run(ctx, clock.System{}, dir, program, argv)
+}
+
+// run is Run without a program, and RunProgram with one.
+func run(ctx context.Context, clk clock.Clock, dir string, program *os.File, argv []string) (Result, error) {
+	unseen := Result{ExitCode: NoExit}
 	if err := checkRequest(ctx, dir, argv); err != nil {
 		return unseen, err
 	}
@@ -61,7 +72,7 @@ func run(ctx context.Context, clk clock.Clock, dir string, argv []string) (Resul
 	}
 	unseen.Host = host
 	mark := newMark()
-	cmd, err := command(dir, argv, mark)
+	cmd, err := command(dir, program, argv, mark)
 	if err != nil {
 		return unseen, err
 	}
@@ -84,7 +95,7 @@ func run(ctx context.Context, clk clock.Clock, dir string, argv []string) (Resul
 	got := written.text.result()
 	got.Truncated = got.Truncated || !seen.output
 	got.Host = host
-	got.ExitCode = noExit
+	got.ExitCode = NoExit
 	if seen.exit {
 		got.ExitCode = exitCode(cmd.ProcessState)
 	}
