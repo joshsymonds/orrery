@@ -114,7 +114,7 @@ func (s *state) accepted(k *v1.Candidate) bool {
 	}
 	for _, id := range k.Checks {
 		if !slices.ContainsFunc(s.Observations, func(o *v1.Observation) bool {
-			return o.Id == id && o.ExitCode != nil && *o.ExitCode == 0 && o.Revision == k.Revision
+			return passedCheck(k, id, o)
 		}) {
 			return false
 		}
@@ -305,4 +305,14 @@ func (s *state) verifyInputs(ctx context.Context, i *v1.Invocation, k *v1.Candid
 		return invalid(err.Error())
 	}
 	return nil
+}
+
+func passedCheck(k *v1.Candidate, id string, o *v1.Observation) bool {
+	sub := o.Evidence.Subject
+	return o.Id == id && o.Actor == "controller" && sub.GetKind() == candidateKind &&
+		sub.Id == k.Submission.Id &&
+		o.Generation == k.Generation &&
+		o.ExitCode != nil &&
+		*o.ExitCode == 0 &&
+		o.Revision == k.Revision
 }

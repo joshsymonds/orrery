@@ -2,6 +2,7 @@ package delivery
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -270,7 +271,10 @@ func (c *Controller) runCheck(ctx context.Context, before *state, k *v1.Candidat
 	a := before.agreement()
 	n := len(k.Checks)
 	id := k.Submission.Id
-	dir := filepath.Join(c.root, fmt.Sprintf("check-%s-%s-%d", before.id, id, n))
+	// The slash cannot occur in an operation id. Separate the namespaces
+	// even when the author chooses a name that resembles a check.
+	checkID := fmt.Sprintf("check/%s/%d", id, n)
+	dir := filepath.Join(c.root, fmt.Sprintf("check-%x", sha256.Sum256([]byte(before.id+"/"+checkID))))
 	argv := []string{"sh", "-ec", a.Checks[n]}
 	err := workspace.Checkout(ctx, a.Repository, dir, k.Revision)
 	var result capture.Result
@@ -292,7 +296,7 @@ func (c *Controller) runCheck(ctx context.Context, before *state, k *v1.Candidat
 		return nil
 	}
 	sub := subject(candidateKind, id)
-	obs := c.observation(s, "controller", fmt.Sprintf("check-%s-%d", id, n), k.Revision, sub, argv, result)
+	obs := c.observation(s, "controller", checkID, k.Revision, sub, argv, result)
 	obs.Generation = k.Generation
 	actual.Checks = append(actual.Checks, obs.Id)
 	c.history(s, "controller", "", "mandatory check", obs.Id, sub)
