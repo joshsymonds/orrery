@@ -376,6 +376,7 @@ message Notice {
   string delivered_to = 5;
   bool acknowledged = 6;
   string question_id = 7;
+  int64 signal_position = 8;
 }
 
 message Design {

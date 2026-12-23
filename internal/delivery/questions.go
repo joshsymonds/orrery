@@ -3,6 +3,7 @@ package delivery
 import (
 	"slices"
 
+	"github.com/joshsymonds/orrery/internal/delivery/capture"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
@@ -12,11 +13,8 @@ func awaits(i *v1.Invocation) bool {
 }
 
 func (s *state) blockedEngineer(ch *v1.Change, i *v1.Invocation) {
-	for _, n := range s.Notices {
-		if n.Recipient == i.Id && n.DeliveredTo == "" && !n.Acknowledged && n.Cause != "answer "+n.Source {
-			s.assign(ch, n.Cause)
-			return
-		}
+	if s.forwardWork(i) {
+		return
 	}
 	for _, a := range s.Assignments {
 		if a.Change == ch.Commission.Id {
@@ -27,7 +25,7 @@ func (s *state) blockedEngineer(ch *v1.Change, i *v1.Invocation) {
 			}
 		}
 	}
-	if !slices.ContainsFunc(s.Waits, func(w *v1.Dependency) bool { return w.Recipient == i.Id }) {
+	if !slices.ContainsFunc(s.Waits, func(w *v1.Dependency) bool { return w.Recipient == i.Id && !w.Inline }) {
 		if s.Execution == paused {
 			s.notify(owner, i.Id, "Engineer blocked")
 			return
@@ -94,6 +92,7 @@ func (s *state) answer(actor *v1.Invocation, answer *v1.Signal) error {
 	if selected == nil {
 		return denied("select an outstanding question addressed to you")
 	}
+	answer.Detail, _ = capture.Mask(answer.Detail)
 	answer.QuestionId = selected.Reason.QuestionId
 	s.Signals = append(s.Signals, answer)
 	s.match(selected, answer)

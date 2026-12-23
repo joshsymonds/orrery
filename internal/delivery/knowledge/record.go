@@ -111,6 +111,9 @@ func (s *scope) resolve(d *v1.Design, given *v1.Disposition) error {
 	if finding == nil {
 		return fmt.Errorf("%w: the Design has no finding %q", ErrNotFound, given.Finding)
 	}
+	if finding.CorrectionChange != "" && s.actor.Role == engineer && s.actor.Subject.Id != finding.CorrectionChange {
+		return s.outside("correction", given.Finding)
+	}
 	visible := s.read(d)
 	if first(visible.Findings, named) == nil {
 		return s.outside("finding", given.Finding)

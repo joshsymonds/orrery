@@ -392,7 +392,7 @@ func TestDeliveryCrossingClarify(t *testing.T) {
 	p.control(t, "tell", "message", "Explain the empty case before I authorize work")
 	s := p.inspect(t, 0).Design
 	if len(s.Invocations) != 1 ||
-		s.Invocations[0].State == "queued" && s.Execution == v1.ExecutionIntent_EXECUTION_INTENT_PAUSED {
+		s.Execution != v1.ExecutionIntent_EXECUTION_INTENT_PAUSED {
 		t.Fatal("clarification cannot launch", s.Invocations)
 	}
 	d := p.next(t, "Director", "owner message")

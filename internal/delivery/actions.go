@@ -15,10 +15,13 @@ import (
 )
 
 func (s *state) authorized(i *v1.Invocation) bool {
-	if i == nil || i.Generation != s.Generation || s.Execution != active || s.Delivered != nil {
+	if i == nil || i.Generation != s.Generation || s.closed() {
 		return false
 	}
-	return s.responsible(i)
+	// An explicit owner message can commission discussion before work
+	// is authorized. It confers no permission to launch implementation.
+	discuss := i.Role == director && i.Cause == "owner message" && !s.agreement().AuthorizeWork
+	return (s.Execution == active || discuss) && s.responsible(i)
 }
 
 func (s *state) responsible(i *v1.Invocation) bool {
@@ -192,6 +195,7 @@ func (s *state) wait(i *v1.Invocation, signal *v1.Signal, out *v1.ActResponse) e
 	if signal.Event == "" || signal.Detail == "" {
 		return invalid("name an event and the reason to wait")
 	}
+	signal.Detail, _ = capture.Mask(signal.Detail)
 	w := &v1.Dependency{Reason: signal, Recipient: i.Id}
 	s.Waits = append(s.Waits, w)
 	if signal.Change != "" {
@@ -221,7 +225,7 @@ func (s *state) contributionReady(ch *v1.Change, recipient *v1.Invocation) bool 
 		return false
 	}
 	e := s.invocation(ch.Engineer)
-	return e != nil && e.State == ended && e.Status == "ready" && e.Fault == "" &&
+	return e != nil && e.State == ended && e.Status == ready && e.Fault == "" &&
 		e.Revision != "" && e.Revision == ch.Revision
 }
 
@@ -250,6 +254,7 @@ func (s *state) signal(signal *v1.Signal) error {
 	if signal.Event == "" {
 		return invalid("name the event")
 	}
+	signal.Detail, _ = capture.Mask(signal.Detail)
 	if signal.QuestionId != "" {
 		return s.answer(nil, signal)
 	}
@@ -285,7 +290,9 @@ func (s *state) match(w *v1.Dependency, signal *v1.Signal) {
 		}
 	case running, queued:
 		s.notify(i.Id, w.Reason.Event, "answer "+w.Reason.Event)
-		s.Notices[len(s.Notices)-1].QuestionId = w.Reason.QuestionId
+		n := s.Notices[len(s.Notices)-1]
+		n.QuestionId = w.Reason.QuestionId
+		n.SignalPosition = w.SignalPosition
 	}
 }
 
@@ -305,6 +312,7 @@ func (s *state) resume(i *v1.Invocation, cause string) {
 		return
 	}
 	next := s.enqueue(i.Role, cause, i.Base, i.Subject)
+	s.transferResponsibility(i.Id, next.Id)
 	next.Recipient = i.Recipient
 	next.CommissionVersion = i.CommissionVersion
 	if i.Role == implementer && i.Revision != "" {

@@ -108,7 +108,7 @@ func (c *Controller) reconcile(ctx context.Context, id string) error {
 			return failure
 		}
 	}
-	if s.Execution == active && !s.closed() {
+	if !s.closed() {
 		if failure := c.deliver(ctx, s); failure != nil {
 			return failure
 		}
@@ -212,6 +212,9 @@ func (s *state) routeReturn(i *v1.Invocation) {
 	switch i.Role {
 	case engineer:
 		s.engineered(i)
+		if i.Status == ready {
+			s.forwardWork(i)
+		}
 	case implementer:
 		ch := s.change(s.assignment(i.Subject.Id).Change)
 		s.inform(ch, i.Id, "assignment returned")
@@ -224,6 +227,19 @@ func (s *state) routeReturn(i *v1.Invocation) {
 		s.forwardDirector(i)
 	}
 	s.resumeAnswered(i)
+}
+
+// Independent Review may proceed while the Engineer assesses a
+// contribution that arrived after submission, including during pause.
+func (s *state) forwardWork(i *v1.Invocation) bool {
+	ch := s.change(i.Subject.Id)
+	for _, n := range s.Notices {
+		if n.Recipient == i.Id && !n.Acknowledged && n.DeliveredTo == "" && n.SignalPosition == 0 {
+			s.assign(ch, n.Cause)
+			return true
+		}
+	}
+	return false
 }
 
 func (s *state) forwardDirector(i *v1.Invocation) {
@@ -241,7 +257,8 @@ func (s *state) forwardDirector(i *v1.Invocation) {
 
 func (s *state) consumed(w *v1.Dependency) bool {
 	return slices.ContainsFunc(s.Notices, func(n *v1.Notice) bool {
-		return n.Recipient == w.Recipient && n.Acknowledged && n.QuestionId == w.Reason.QuestionId &&
+		return n.Recipient == w.Recipient && n.Acknowledged && n.SignalPosition == w.SignalPosition &&
+			n.QuestionId == w.Reason.QuestionId &&
 			n.Cause == "answer "+w.Reason.Event
 	})
 }
@@ -250,22 +267,20 @@ func (s *state) resumeAnswered(i *v1.Invocation) {
 	if !awaits(i) {
 		return
 	}
-	last := true
 	for _, w := range slices.Backward(s.Waits) {
 		if w.Recipient != i.Id {
 			continue
 		}
-		if w.Satisfied && (!w.Inline || i.Status == blocked && last) && !s.consumed(w) {
+		if w.Satisfied && !w.Inline && !s.consumed(w) {
 			s.resume(i, w.Reason.Event)
 			return
 		}
-		last = false
 	}
 }
 
 func (s *state) engineered(i *v1.Invocation) {
 	ch := s.change(i.Subject.Id)
-	if i.Status != "ready" {
+	if i.Status != ready {
 		ch.Phase = blocked
 		s.blockedEngineer(ch, i)
 		return
@@ -274,6 +289,10 @@ func (s *state) engineered(i *v1.Invocation) {
 	if !s.current(k) {
 		ch.Phase = "available"
 		s.available(ch, i)
+		return
+	}
+	if k.Assembler != "" && k.Assembler != i.Subject.Id && k.Constituents[i.Subject.Id] == i.Revision {
+		ch.Phase = s.change(k.Assembler).Phase
 		return
 	}
 	if k.Revision != i.Revision {
@@ -453,7 +472,7 @@ func (c *Controller) started(ctx context.Context, s *state, i *v1.Invocation, st
 
 func (s *state) recordReturn(ctx context.Context, i *v1.Invocation, row store.StepRow) {
 	status, summary, err := brief.Parse(i.Role, row.Result)
-	if i.Role == director && err != nil {
+	if i.Role == director && err != nil && (row.End == done || row.End == "returned") {
 		status, summary, err = done, row.Result, nil
 	}
 	if err != nil {

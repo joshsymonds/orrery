@@ -542,6 +542,9 @@ func (v view) receives(signal *v1.Signal) bool {
 }
 
 func answerText(d *v1.Design, n *v1.Notice) string {
+	if n.SignalPosition > 0 && n.SignalPosition <= int64(len(d.Signals)) {
+		return clip(d.Signals[n.SignalPosition-1].Detail, maxExtract)
+	}
 	for _, answer := range slices.Backward(d.Signals) {
 		if answer.Event == n.Source && answer.QuestionId == n.QuestionId {
 			return clip(answer.Detail, maxExtract)

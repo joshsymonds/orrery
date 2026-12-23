@@ -87,7 +87,18 @@ func (p *deliveryProject) next(t *testing.T, role, cause string) *deliveryPeer {
 		if err := peer.in.Decode(peer); err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(peer.Prompt, role) || !strings.Contains(peer.Prompt, cause) || len(peer.Prompt) > 5000 ||
+		matches := strings.Contains(peer.Prompt, cause)
+		if role != "" {
+			var request struct {
+				Message struct{ Content []struct{ Text string } }
+			}
+			if err := json.Unmarshal([]byte(peer.Prompt), &request); err != nil || len(request.Message.Content) == 0 {
+				t.Fatalf("missing provider message: %v", err)
+			}
+			header := strings.SplitN(request.Message.Content[0].Text, "\n", 4)
+			matches = len(header) == 4 && header[0] == "# Role: "+role && strings.HasPrefix(header[2], "Cause: "+cause)
+		}
+		if !matches || len(peer.Prompt) > 5000 ||
 			strings.Contains(peer.Prompt, "private reasoning") {
 			t.Fatalf("unexpected %s/%s brief %s", role, cause, peer.Prompt)
 		}

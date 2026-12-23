@@ -3468,16 +3468,17 @@ func (x *Dependency) GetSignalPosition() int64 {
 }
 
 type Notice struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Recipient     string                 `protobuf:"bytes,2,opt,name=recipient,proto3" json:"recipient,omitempty"`
-	Source        string                 `protobuf:"bytes,3,opt,name=source,proto3" json:"source,omitempty"`
-	Cause         string                 `protobuf:"bytes,4,opt,name=cause,proto3" json:"cause,omitempty"`
-	DeliveredTo   string                 `protobuf:"bytes,5,opt,name=delivered_to,json=deliveredTo,proto3" json:"delivered_to,omitempty"`
-	Acknowledged  bool                   `protobuf:"varint,6,opt,name=acknowledged,proto3" json:"acknowledged,omitempty"`
-	QuestionId    string                 `protobuf:"bytes,7,opt,name=question_id,json=questionId,proto3" json:"question_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Id             string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Recipient      string                 `protobuf:"bytes,2,opt,name=recipient,proto3" json:"recipient,omitempty"`
+	Source         string                 `protobuf:"bytes,3,opt,name=source,proto3" json:"source,omitempty"`
+	Cause          string                 `protobuf:"bytes,4,opt,name=cause,proto3" json:"cause,omitempty"`
+	DeliveredTo    string                 `protobuf:"bytes,5,opt,name=delivered_to,json=deliveredTo,proto3" json:"delivered_to,omitempty"`
+	Acknowledged   bool                   `protobuf:"varint,6,opt,name=acknowledged,proto3" json:"acknowledged,omitempty"`
+	QuestionId     string                 `protobuf:"bytes,7,opt,name=question_id,json=questionId,proto3" json:"question_id,omitempty"`
+	SignalPosition int64                  `protobuf:"varint,8,opt,name=signal_position,json=signalPosition,proto3" json:"signal_position,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Notice) Reset() {
@@ -3557,6 +3558,13 @@ func (x *Notice) GetQuestionId() string {
 		return x.QuestionId
 	}
 	return ""
+}
+
+func (x *Notice) GetSignalPosition() int64 {
+	if x != nil {
+		return x.SignalPosition
+	}
+	return 0
 }
 
 type Design struct {
@@ -4199,7 +4207,7 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\trecipient\x18\x02 \x01(\tR\trecipient\x12\x1c\n" +
 	"\tsatisfied\x18\x03 \x01(\bR\tsatisfied\x12\x16\n" +
 	"\x06inline\x18\x04 \x01(\bR\x06inline\x12'\n" +
-	"\x0fsignal_position\x18\x05 \x01(\x03R\x0esignalPosition\"\xcc\x01\n" +
+	"\x0fsignal_position\x18\x05 \x01(\x03R\x0esignalPosition\"\xf5\x01\n" +
 	"\x06Notice\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1c\n" +
 	"\trecipient\x18\x02 \x01(\tR\trecipient\x12\x16\n" +
@@ -4208,7 +4216,8 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\fdelivered_to\x18\x05 \x01(\tR\vdeliveredTo\x12\"\n" +
 	"\facknowledged\x18\x06 \x01(\bR\facknowledged\x12\x1f\n" +
 	"\vquestion_id\x18\a \x01(\tR\n" +
-	"questionId\"\xd5\a\n" +
+	"questionId\x12'\n" +
+	"\x0fsignal_position\x18\b \x01(\x03R\x0esignalPosition\"\xd5\a\n" +
 	"\x06Design\x12>\n" +
 	"\n" +
 	"agreements\x18\x01 \x03(\v2\x1e.orrery.engine.v1.AgreeRequestR\n" +

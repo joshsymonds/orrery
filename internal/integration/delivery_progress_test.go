@@ -287,7 +287,10 @@ func TestDeliveryJ9OwnerMessage(t *testing.T) {
 	d.finish(t, "done", "Answered")
 	p.returned(t, d.Session)
 	p.control(t, "follow", "message", "Would that work with CSV?")
-	d = p.next(t, "Director", "Would that work")
+	d = p.next(t, "Director", "owner message")
+	if !strings.Contains(d.Prompt, "Would that work") {
+		t.Fatal("owner message missing")
+	}
 	d.act(t, "question", "ask", fields{"event": "format", "detail": "Should we add CSV?"})
 	d.finish(t, "done", "Asked owner")
 	s := p.returned(t, d.Session)

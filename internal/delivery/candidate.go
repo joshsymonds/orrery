@@ -375,13 +375,7 @@ func (s *state) reconciled(m *v1.Fulfillment) error {
 	outstanding := make(map[v1.SubjectKind]map[string]bool)
 	outstanding[changeKind] = map[string]bool{}
 	outstanding[releaseKind] = map[string]bool{}
-	outstanding[waitKind] = map[string]bool{}
-	for _, w := range s.Waits {
-		i := s.invocation(w.Recipient)
-		if !w.Satisfied && i.Role == director && i.Generation == s.Generation {
-			outstanding[waitKind][w.Reason.Event] = true
-		}
-	}
+	outstanding[waitKind] = s.directorWaits(m)
 	for _, ch := range s.Changes {
 		if ch.Generation != s.Generation || omitted(m, ch.Commission.Id) {
 			outstanding[changeKind][ch.Commission.Id] = true
@@ -501,4 +495,15 @@ func (s *state) accountedExecution(m *v1.Fulfillment, i *v1.Invocation) bool {
 	default:
 		return false
 	}
+}
+
+func (s *state) directorWaits(m *v1.Fulfillment) map[string]bool {
+	waits := map[string]bool{}
+	for _, w := range s.Waits {
+		i := s.invocation(w.Recipient)
+		if !w.Satisfied && i.Role == director && i.Generation == s.Generation && !omitted(m, w.Reason.Change) {
+			waits[w.Reason.Event] = true
+		}
+	}
+	return waits
 }

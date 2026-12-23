@@ -95,6 +95,12 @@ func (c *Controller) startCheck(ctx context.Context, s *state, k *v1.Candidate, 
 	dir := func(attempt int) string {
 		return filepath.Join(c.root, fmt.Sprintf("check-%x-%d", sha256.Sum256([]byte(s.id+"/"+id)), attempt))
 	}
+	// An interrupted run belongs to the agreement that supplied the
+	// command, even if the owner removed or reordered checks since.
+	agreement := s.Agreements[k.Generation-1]
+	if index < 0 || index >= len(agreement.Checks) {
+		return fmt.Errorf("missing command for %s at generation %d", id, k.Generation)
+	}
 	run := &checkRun{
 		key:       key,
 		id:        id,
@@ -102,7 +108,7 @@ func (c *Controller) startCheck(ctx context.Context, s *state, k *v1.Candidate, 
 		index:     index,
 		repo:      s.agreement().Repository,
 		revision:  k.Revision,
-		argv:      []string{"sh", "-ec", s.agreement().Checks[index]},
+		argv:      []string{"sh", "-ec", agreement.Checks[index]},
 		dir:       dir(starts),
 		limit:     time.Duration(s.agreement().CheckTimeoutSeconds) * time.Second,
 	}

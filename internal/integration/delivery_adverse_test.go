@@ -288,6 +288,10 @@ func TestDeliveryJ9(t *testing.T) {
 	if answer := e.act(t, "device", "wait", signal).Answer; answer.GetDetail() != "phone" {
 		t.Fatal("expected immediate answer", answer)
 	}
+	// The inline answer already enabled progress. Wait for another
+	// attachment and race that event against the end of this turn.
+	e.act(t, "reconnect", "wait", signal)
+	p.control(t, "reconnected", "signal", signal)
 	e.finish(t, "blocked", "Await phone")
 	next := p.next(t, "Engineer", "device-ready")
 	p.control(t, "early", "signal", signal)
@@ -302,12 +306,12 @@ func TestDeliveryJ9(t *testing.T) {
 		}
 		return false
 	})
-	if len(later.Invocations) != 3 || later.Waits[1].Satisfied {
+	if len(later.Invocations) != 3 || later.Waits[2].Satisfied {
 		t.Fatal("old signal woke a later wait")
 	}
 	p.control(t, "second", "signal", signal)
 	p.next(t, "Engineer", "device-ready")
-	if len(s.Invocations) != 3 || len(s.Waits) != 1 || !s.Waits[0].Satisfied {
+	if len(s.Invocations) != 3 || len(s.Waits) != 2 || !s.Waits[0].Satisfied || !s.Waits[1].Satisfied {
 		t.Fatal(s)
 	}
 	wantExit(t, daemon.stop(t), 0)

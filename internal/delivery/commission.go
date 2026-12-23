@@ -23,6 +23,7 @@ import (
 
 const (
 	inconclusive   = "inconclusive"
+	ready          = "ready"
 	done           = "done"
 	accepted       = "accepted"
 	released       = "released"
