@@ -50,22 +50,51 @@ func CheckAssignment(spec *enginev1.EpicContract) error {
 			refuse("assignment.%s: empty", field.name)
 		}
 	}
-	if len(a.GetFiles()) == 0 {
-		refuse("assignment.files: no files")
-	}
-	for _, line := range evidence.PathLines("files", a.GetFiles()) {
-		refuse("assignment.%s", line)
-	}
-	for i, file := range a.GetTestChanges() {
-		if !slices.Contains(a.GetFiles(), file) {
-			refuse("assignment.test_changes[%d]: not one of the assignment's files", i)
-		}
-	}
+	checkAssignmentFiles(a, refuse)
 	if candidate := a.GetCandidate(); candidate != "" && !assignmentCommit.MatchString(candidate) {
 		refuse("assignment.candidate: give the full lowercase commit id")
 	}
 	checkAssignmentEvidence(spec, refuse)
 	return errors.Join(refusals...)
+}
+
+// checkAssignmentFiles lets an assignment leave its files to the Engineer, who
+// declares each discovered edit on return. The Director still names every
+// protected test the Engineer may change. An offered commit has no return to
+// declare files in, so its assignment lists them.
+func checkAssignmentFiles(a *enginev1.EngineerAssignment, refuse func(string, ...any)) {
+	files, tests := a.GetFiles(), a.GetTestChanges()
+	if len(files) != 0 {
+		for _, line := range evidence.PathLines("files", files) {
+			refuse("assignment.%s", line)
+		}
+		for i, file := range tests {
+			if !slices.Contains(files, file) {
+				refuse("assignment.test_changes[%d]: not one of the assignment's files", i)
+			}
+		}
+		return
+	}
+	switch {
+	case a.GetCandidate() != "":
+		refuse("assignment.files: an offered commit needs the files it may change")
+	case len(tests) == 0:
+		refuse(
+			"assignment.files: no files; to leave them to the Engineer, name the tests it may change in test_changes",
+		)
+	}
+	for _, line := range evidence.PathLines("test_changes", tests) {
+		refuse("assignment.%s", line)
+	}
+}
+
+// assignmentFiles are the paths the task owns when it starts. Without listed
+// files these are the granted tests, since a writer needs at least one.
+func assignmentFiles(a *enginev1.EngineerAssignment) []string {
+	if files := a.GetFiles(); len(files) != 0 {
+		return files
+	}
+	return a.GetTestChanges()
 }
 
 func checkAssignmentEvidence(spec *enginev1.EpicContract, refuse func(string, ...any)) {
@@ -147,8 +176,8 @@ func (s *Store) Assignment(ctx context.Context, change string) (*enginev1.Engine
 func assignmentTask(row ChangeRow, a *enginev1.EngineerAssignment) EpicTaskInput {
 	task := EpicTaskInput{
 		Title: row.Title, Deliverable: row.Intent + "\n" + row.Approach,
-		Writer: a.GetWriter(), WriterReason: a.GetWriterReason(), Files: a.GetFiles(), TestChanges: a.GetTestChanges(),
-		Gate: a.GetGate(),
+		Writer: a.GetWriter(), WriterReason: a.GetWriterReason(),
+		Files: assignmentFiles(a), TestChanges: a.GetTestChanges(), Gate: a.GetGate(),
 	}
 	if candidate := a.GetCandidate(); candidate != "" {
 		task.Deliverable += "\nOffered commit " + candidate + " against this Change's base. Inspect this work. " +

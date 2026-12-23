@@ -102,6 +102,17 @@ func TestAssignmentCheckedOnExecutionHost(t *testing.T) {
 			},
 			"assignment.additional_evidence[0].judge",
 		},
+		"discovery": {
+			func(spec *enginev1.EpicContract) {
+				spec.Assignment.Files, spec.Assignment.TestChanges = nil, []string{"greeting_test.go"}
+			}, "",
+		},
+		"offered without files": {
+			func(spec *enginev1.EpicContract) {
+				spec.Assignment.Candidate = candidate
+				spec.Assignment.Files, spec.Assignment.TestChanges = nil, []string{"greeting_test.go"}
+			}, "assignment.files",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
