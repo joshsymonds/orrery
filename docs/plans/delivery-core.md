@@ -218,6 +218,8 @@ jq -se 'length == 36 and all(.[]; .Passed and (.Checks | length > 0) and all(.Ch
 
 ### What still needs work
 
+These notes describe the handoff at `ccacd8671`. See [Engineer ownership](#engineer-ownership-on-22-december-2026) for the follow-up and remaining rollout limits.
+
 * Trace the three planner turns in the combined correction. Test whether an Engineer can take the actionable finding directly while preserving independent judgments and the authority to change the Plan. This Journey used 13 starts including two judges and four verifiers.
 * A profile or gate invalidated during a hold may still waste a baseline run before the writer discovers the problem. Exercise the moved base before changing eligibility checks. Keep the attention query aligned with new notification types. Listing every completed assignment would bring back repeated reads.
 * The synthetic turn existed only on development branches. No migration of pending work from those scratch databases has been exercised.
@@ -225,3 +227,80 @@ jq -se 'length == 36 and all(.[]; .Passed and (.Checks | length > 0) and all(.Ch
 * Activate the reviewed policy in a separate rollout after the reader is available. The pinned Journey tests a private project with the same claim and gate structure. A production rollout would require its own observation of the real project.
 * Receipt links describe work at their own revisions. Use the assembled review and delivered evidence for acceptance. Older unlabeled reviews do not automatically contribute findings. The reviewer must now supply an explicit indexed disposition for every prior finding in the brief.
 * This branch grew overall. Much of the added code exercises the new paths and their refusal cases. The removed work includes routine planner starts on direct assignments, unnecessary writer starts for eligible offers, predicted-output routing, routine recovery handoffs for clear defects, and duplicate repository path checks. Independent review and a cutover decision remain before production use.
+
+### Engineer ownership on 22 December 2026
+
+This continues the [handoff](delivery-core-handoff.md) from `ccacd8671`. The owner decision is [0015](../decisions/0015-candidate-delivery.md). The prior 36 private worlds established a useful baseline. They did not settle who would act when the candidate was wrong.
+
+**Which decision belonged to whom?** The three planner starts in `delivery-corrected` came from two unassigned Changes and a correction round. Removing them would have tested a different agreement. We kept that control and added a commissioned case in which the independent reviewer explicitly returns a concrete defect. The Engineer decides how to fix it. The reviewer must still decide whether the new revision resolves the finding. Shipper owns publication and disposition of a group. The Director judges the whole delivered result.
+
+| Control | What went wrong | What now has to hold |
+|---|---|---|
+| `blueprint-engineer` and interpreter controls | The starting tree refused discovery without an implementation file list. It used the first plan's mark and a build child to schedule the assignment. | The terminal Blueprint permits investigation with explicit test grants. The writer declares discovered edits. One Engineer run owns work and submission. A pending decision, question or evidence amendment holds it. An offered revision still needs its scope. |
+| `delivery-paired-delegated` | Earlier proof could show a failing overlay without establishing when someone ran the example. | The Engineer commits and runs a failing CLI example under admission before delegating. Two joined members return distinct contributions. The Engineer recovers and assembles the commits. The observer checks their ancestry and the command order. |
+| `blueprint-return` | A green CLI printed a leading space. The tests missed it and the independent refusal could not reach the writer. | The reviewer compares the retained CLI capture with the Blueprint and refuses that commit. A fresh session gets the original baseline, retained work and the precise finding. The next reviewer must resolve it. Only the corrected revision may publish. |
+| `delivery-comparison-multiple` and ledger controls | Two Requirements fell back to intermediate assessments. A proof could appear under its sibling in the ledger. | A pinned integrated comparison binds each accepted item to its own before and after receipts. Support stays visible. An unrelated control cannot establish the change. The Director checks both Requirements at the destination. |
+| `delivery-mixed-zero` | The old child inventoried a cancelled claim again after the verifier handed it to planning. | The private daemon and project traces showed 25 probes followed by a redundant inventory on the starting tree. The new check requires exactly 25, with the same 11 recipe executions, 12 verifier starts, planner decision and refusal to ship. |
+
+**What was deleted.** The commission no longer enters through a negative plan mark, creates and settles a child build or borrows a successful planner outcome. The default defect path no longer stores an orchestration stage, rediscovers the failed receipt or reconstructs a decision from an ended try. The failed try and its successor share a transaction. A repeated gate can expose a new defect on changed work. Unchanged failures still surface for judgment. Explicit decisions, unassigned Changes, splits and policies that require intermediate judges retain their existing consumers.
+
+The accepted work row T1 holds rights, evidence and checkpoints. It remains visible on the Engineer node. This reuses the existing work executor, store and Warden. Each reopened submission gets fresh workflow checks. Earlier receipts and findings remain inspectable. Correction of a selected merge resumes on the Change's own retained tip, keeping upstream changes out of the Engineer's diff. The selected merge itself remains named in the finding.
+
+**Independent review.** The first read at `70e2de977` exposed stale checks on reopen, a missing return path at a zero-step ending, and refusal of the reviewed merge when the target moved. Regression tests failed before the fixes. The review also identified a crash window after the reviewer finished. A stored decision can now recover only a blocking return to the Engineer on the same question. A changed question, independent sample or approval requires fresh judgment. Live authority and evidence are checked again. The original restart test also failed on `ccacd8671`. Its stale-read fixture now reaches a real retained observation and proves both the initial joint review and the lone current claim on resume, with exactly one launch.
+
+The second read at `f4d15e5b5` found that a completed planner turn between refusal and checkout could strand the retained work. It also found that returning the refused commit untouched could start another review. Both failures reproduced in real Git worktrees. At `aeedd4f83` the checkout and brief retain the submission through the intervention, checks still compare against the original agreement, and handing back the refused commit unchanged pauses for judgment. A completed intervention alone no longer takes away the reviewer's return option. The restart fixture now obtains that option from the production brief.
+
+The third review traced what happens after the first corrective checkout. A ruling or a retry used to replace the evidence base with that checkout's Git base. A later failure could displace the original reviewer finding from the prompt. The new control failed on the missing red receipt, the changed base, and the lost finding after a rerun, a retry and a failed capture. Commit `1783f7312` keeps the comparison and red links across those transitions. The fresh brief includes the outstanding review cause from the current generation in addition to the latest failure. The branch ref still describes Git history accurately.
+
+| Revision | Selection | Result |
+|---|---|---|
+| `15194c6b5` | Original 36 expanded to 59, including commissioned discovery, rejection, attribution, effects and fleet cases | 59 passed, 1,063 checks |
+| `aeedd4f83` | Intervention fix and shared recovery cases | 29 passed, 574 checks, 18 additional scenarios |
+| `b2401590f` | Corrective work after rulings and retries | 10 passed, 205 checks |
+| `2b85f6128` | Reopens, refusal, restart, moved targets and fleet | 15 passed, 320 checks |
+
+The 77 distinct scenarios include refusals. For example, `blueprint-return` required two Engineer sessions, two independent reviews and the Director, one rejected commit and one private publication. `delivery-existing` used no writer. `delivery-paired-delegated` checked the example and two contributions. `delivery-mixed-zero` kept all twelve verifier starts required by the earlier policy.
+
+The fourth review found two ways to lose an unresolved finding. Reopening the assignment could leave the review on the previous generation, and a reviewer who still saw the same defect had to invent a second challenge to return it. Controls at `2be269a98` and `832db4f05` exercise repeated reopens, a refusal based entirely on prior findings and recovery of that decision after a restart. An unresolved prior finding blocks the entire candidate.
+
+The fifth review traced a different refusal. A reviewer can stop publication without requesting direct correction, or an intervening decision can prevent the return. A planner's subsequent `send_back` measured “before” on the refused submission. The new database test showed the wrong base. The worktree tests also lost the baseline receipt after a ruling and attributed the planner's words to the reviewer. At `996735042` the checkout retains the integrated work, a reopened commission measures from the original base and the brief distinguishes earlier independent findings from the current cause. The release replan control first produced a plan child boundary and a mark of −1 for a new assignment. At `618330bcd` it keeps the release trigger, honors the pending decision and dispatches the reopened work to its Engineer.
+
+**Test maintenance.** The starting commit failed both step tool description comparisons and the fleet fingerprint check in isolation. The served description already covered contributor placement (`d1bb6d95a`). The only fleet schema change since the prior pin added the optional quota report (`197d8c8b4`). Both tool fixtures and the test fingerprint now reflect those inputs. The protocol stays at version 6. The build tests now check the direct correction and the later ruling on repeated work. None of these changes remove a mandatory check or raise its budget.
+
+**Rollout boundary.** These are private publications on Vermissian. Joined members used separate Git clones and provisioned paths on this machine. Separate physical hosts, a live provider trial, comparative quality and cost, and migration of earlier scratch assignments remain unproved. Older unlabelled review steps cannot establish a finding automatically. A restart can require another investigation, including when an earlier reviewer was still running. No prior approval supplies fresh authority. Keep the provider Change paused. Policy activation and live cutover need a separate decision.
+
+#### Work observed at `15194c6b5`
+
+A start here uses the Journey runner's attempt count, as in the earlier comparison. Prompt events include continuations. For example the Director receives the opening request and later sees the delivered result. A Go invocation comes from the `go-tests` observer. Elapsed time includes setup and teardown under concurrent load.
+
+| Journey | Starts | Prompt events | Prompt bytes | Discoveries | Recipe runs | Go invocations | Elapsed seconds |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `blueprint-engineer` | 3 | 4 | 29,312 | 12 | 4 | 9 | 22.07 |
+| `delivery-paired-delegated` | 5 | 8 | 26,453 | 12 | 4 | 10 | 24.04 |
+| `blueprint-return` | 5 | 6 | 59,088 | 14 | 6 | 14 | 21.52 |
+| `delivery-comparison-multiple` | 7 | 8 | 61,963 | 26 | 7 | 22 | 31.97 |
+| `delivery-mixed` | 15 | 16 | 114,723 | 38 | 15 | 21 | 33.04 |
+
+The mixed policy still requires its thirteen verifier starts. The earlier branch had already reduced 18 starts to 15. This work kept 15, all 38 discoveries and 21 Go invocations. Delegation paid for one more Go invocation than its earlier nine, the actual failing example before distribution. The comparison policy and the mixed policy authorize different assessment points. Their difference cannot establish a saving for equivalent work.
+
+#### Reproduce the private proof
+
+Run in the development environment on Vermissian. Each run uses its own output directory. The first selection crossed the new ownership, attribution and release boundaries. The second exercised the later intervention fix, including the shared work executor, refusal and recovery under older policy, a moved target, delivery and member loss. Every selected world must appear exactly once with a passing verdict and nonempty checks. The scripted peers demonstrate controller behavior. They do not measure live model quality, API calls or comparative cost.
+
+```sh
+prove_delivery() {
+    local output
+    output=$(mktemp -d) || return 1
+    ORRERY_JOURNEY_OUTPUT="$output" ORRERY_JOURNEY_PROOF=all \
+      go test -p=2 -parallel="$1" -timeout=24m -count=1 -v \
+      -run "^TestJourneys$/^($2)$" ./internal/journeys/suite || return 1
+    jq -se --argjson expected "$3" '
+      length == $expected and (map(.Name) | unique | length) == $expected and
+      all(.[]; .Passed and (.Checks | length > 0) and all(.Checks[]; .Pass))
+    ' "$output"/*.json
+}
+prove_delivery 3 'delivery-comparison.*|delivery-mixed.*|delivery-paired-delegated|delivery-existing|ordinary-(restart|skip|refusal)|fleet-(work|contention|remote-only|join)|delivery-proposal|blueprint-.*|delivery-(group-hold|group-failure|detour|detour-restart|interruption-.*|stalled.*|corrected|paired-repair|policy|policy-retry|roster|correction-regression)|commission-grouped|ordinary-move.*|publication-cut.*' 59
+prove_delivery 2 'repair-(blocked|review|combined|fanout)|delivery-(upstream.*|destination|queued|citations|sibling-conflict)|witness-(split|pause|correction)|fleet-(holder-loss|partition|stopped-node)|blueprint-return|delivery-comparison-multiple|delivery-(proposal|existing|corrected|paired-delegated|comparison-corrected-moved|comparison-pinned|mixed-zero)|blueprint-correction|ordinary-move' 29
+prove_delivery 2 'blueprint-(engineer|return|correction)|delivery-(comparison-corrected-moved|paired-delegated|mixed-zero|comparison-multiple|corrected)|repair-(blocked|review)' 10
+prove_delivery 2 'blueprint-(engineer|return|correction)|delivery-(comparison-corrected-moved|paired-delegated|mixed-zero|comparison-multiple|corrected)|repair-(blocked|review)|ordinary-restart|delivery-upstream-conflict-restart|fleet-join|delivery-policy-retry|delivery-stalled-retry' 15
+```
