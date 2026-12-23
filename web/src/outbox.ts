@@ -32,11 +32,9 @@ export interface SendResult {
   receipt: MessageReceipt;
 }
 
-// DeliverOptions names what deliver calls when its message is queued and then fails later, and the id the message is
-// sent under when the body carries one of its own, such as an epic answer's decision id.
+// DeliverOptions names what deliver calls when its message is queued and then fails later.
 export interface DeliverOptions {
   later?: (failure: ConnectError) => void;
-  id?: string;
 }
 
 // Outbox sends the page's messages through Inbox.Send and follows their receipts.
@@ -248,7 +246,7 @@ export function createOutbox(inbox: OutboxInbox, storage: DeviceStorage | null, 
   }
 
   async function deliver(body: OutboxBody, options: DeliverOptions = {}): Promise<MessageReceipt> {
-    const { id, receipt } = await send(body, options.id);
+    const { id, receipt } = await send(body);
     if (receipt.state === ReceiptState.FAILED) {
       throw failureOf(receipt);
     }

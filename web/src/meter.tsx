@@ -1,5 +1,5 @@
-// Meter: one stat drawn as a meter, its name, its bar and its value. A host's stats, a host's load and memory, and a
-// contract's length draw it alike, so it lives apart from the strip that holds the stats.
+// Meter: one stat drawn as a meter, its name, its bar and its value. A host's stats, and its load
+// and memory, draw it alike, so it lives apart from the strip that holds the stats.
 
 import type { JSX } from "preact";
 

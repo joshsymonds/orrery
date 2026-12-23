@@ -12,7 +12,7 @@ export function control(selector: string): Promise<void> {
 }
 
 export function rowAt(offset: number | "first" | "last"): Promise<void> {
-  const rows = [...document.querySelectorAll<HTMLElement>(".list .row[data-key]:not(.standin)")];
+  const rows = [...document.querySelectorAll<HTMLElement>(".list .row[data-key]")];
   const current = rows.findIndex((row) => row.classList.contains("cur"));
   const index = offset === "first" ? 0 : offset === "last" ? rows.length - 1 : current + offset;
   return click(rows[index], "row " + index);
@@ -36,6 +36,6 @@ export async function markSeen(): Promise<void> {
 }
 
 export function answer(index: number): Promise<void> {
-  const options = [...document.querySelectorAll<HTMLElement>(".read:not(.pinned) .ask .opts button.opt")].filter((el) => !el.closest(".now-block"));
+  const options = [...document.querySelectorAll<HTMLElement>(".read:not(.pinned) .ask .opts button.opt")];
   return click(options[index - 1], "option " + index);
 }
