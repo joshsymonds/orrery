@@ -123,15 +123,6 @@ object OrreryTokens {
         val idle: Color = Color(0xFF9399B2)
     }
 
-    object Tone {
-        val plan: Color = Color(0xFF45475A)
-        val run: Color = Color(0xFFF9E2AF)
-        val mine: Color = Color(0xFFFAB387)
-        val bad: Color = Color(0xFFF38BA8)
-        val acc: Color = Color(0xFF94E2D5)
-        val ok: Color = Color(0xFFA6E3A1)
-    }
-
     object Level {
         val ok: Color = Color(0xFFA6E3A1)
         val warn: Color = Color(0xFFF9E2AF)
@@ -181,21 +172,8 @@ object OrreryTokens {
         val rosewater: Color = Color(0xFFF5E0DC)
     }
 
-    object Blueprint {
-        val ground: Color = Color(0xFF0B0D10)
-        val rule: Color = Color(0xFFFFFFFF).copy(alpha = 0.035f)
-        val today: Color = Color(0xFF8E8778)
-        val goal: Color = Color(0xFFF6F1E3)
-        val ghost: Color = Color(0xFF8B8F99)
-        val red: Color = Color(0xFFFF5A5A)
-        val pin: Color = Color(0xFFE2C98A)
-        val dark: Color = Color(0xFF0B0D10)
-        val edge: Color = Color(0xFF3A3D47)
-        val pigment: List<Color> = listOf(Color(0xFF6B9FE6), Color(0xFF4BB98B), Color(0xFFA990E6), Color(0xFFE282AD), Color(0xFFBCC85C), Color(0xFF4BBFCD))
-    }
-
     object Rule {
-        // rule.series: a series colour tells things apart from each other and means nothing else: one host stat from the next, one kind of contract row from another. It is taken in order.
+        // rule.series: a series colour tells things apart from each other and means nothing else: one host stat from the next. It is taken in order.
         // rule.level: a host stat's level is given by the server as ok, warn or crit; any other value draws as ok. At ok a stat keeps its series colour; at warn or crit its value and bar take the level's. A quantity is never peach: peach is a call on the owner.
         // rule.context: context percent of window, clamped 0..100, drawn as five blocks of 20. Below limits[0] it takes level.ok (green), below limits[1] level.warn, from there level.crit.
         object Context {
@@ -270,8 +248,6 @@ object OrreryTokens {
         val controlDesk: Dp = 32.dp
         val controlTouch: Dp = 48.dp
         val gauge: Dp = 24.dp
-        val mark: Dp = 32.dp
-        val orreryFull: Dp = 320.dp
     }
 
     object Layout {
