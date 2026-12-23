@@ -42,7 +42,7 @@ func deliveryNotes() map[protoreflect.FullName]string {
 	const act = "orrery.engine.v1.ActRequest."
 	return map[protoreflect.FullName]string{
 		act + "operation_id": "Unique in Design. Reuse only for identical retries.",
-		act + "retain":       "Explain reuse of accepted Candidate after amendment",
+		act + "retain":       "Retain a Change or accepted Candidate after amendment",
 		act + "wait":         "Set change to await retained work",
 		act + "consult":      "Ask a specialist Reviewer",
 	}
@@ -50,8 +50,8 @@ func deliveryNotes() map[protoreflect.FullName]string {
 
 // requestSchema returns the input schema of a tool whose arguments are message as protojson, read from its descriptor
 // so that the two cannot differ. Every object is closed.
-func requestSchema(message proto.Message) (json.RawMessage, error) {
-	schema, err := messageSchema(message.ProtoReflect().Descriptor())
+func requestSchema(message proto.Message, role string) (json.RawMessage, error) {
+	schema, err := messageSchema(message.ProtoReflect().Descriptor(), role)
 	if err != nil {
 		return nil, err
 	}
@@ -65,12 +65,15 @@ func requestSchema(message proto.Message) (json.RawMessage, error) {
 // messageSchema returns the closed object schema of message. A message with a oneof takes its required fields and one
 // choice, which it states as a count of properties, because the model providers refuse oneOf at the root of a tool's
 // schema.
-func messageSchema(message protoreflect.MessageDescriptor) (map[string]any, error) {
+func messageSchema(message protoreflect.MessageDescriptor, role string) (map[string]any, error) {
 	required := deliveryRequired()[message.Name()]
 	properties := make(map[string]any, message.Fields().Len())
 	notes := deliveryNotes()
 	for i := range message.Fields().Len() {
 		field := message.Fields().Get(i)
+		if role != "" && !offered(role, field.JSONName()) {
+			continue
+		}
 		property, err := fieldSchema(field)
 		if err != nil {
 			return nil, err
@@ -114,7 +117,7 @@ func valueSchema(field protoreflect.FieldDescriptor) (map[string]any, error) {
 	case protoreflect.EnumKind:
 		return map[string]any{typeKey: stringType, "enum": enumNames(field.Enum())}, nil
 	case protoreflect.MessageKind:
-		return messageSchema(field.Message())
+		return messageSchema(field.Message(), "")
 	default:
 		return nil, fmt.Errorf("input schema: %s is a %s", field.FullName(), field.Kind())
 	}
@@ -141,4 +144,31 @@ func choiceNames(message proto.Message) []string {
 		}
 	}
 	return names
+}
+
+// WithDeliveryRole narrows the displayed choices. The controller checks every request.
+func WithDeliveryRole(role string) Option {
+	return func(opts *serverOptions) { opts.deliveryRole = role }
+}
+
+func offered(role, name string) bool {
+	const director = "Director"
+	switch name {
+	case "commission", "fulfill", "retain":
+		return role == director
+	case "submit", "assess", "delegate":
+		return role == "Engineer"
+	case "consult":
+		return role == "Reviewer"
+	case "publish":
+		return role == "Shipper"
+	case "answer":
+		return role == "Engineer" || role == director
+	case "correct":
+		return role == director || role == "Reviewer"
+	case "resolve":
+		return role != "Implementer" && role != "Shipper"
+	default:
+		return true
+	}
 }

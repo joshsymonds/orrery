@@ -35,11 +35,11 @@ func NewDeliveryTable(delivery enginev1connect.DeliveryClient, opts ...Option) (
 	for _, opt := range opts {
 		opt(&set)
 	}
-	actInput, err := requestSchema(&v1.ActRequest{})
+	actInput, err := requestSchema(&v1.ActRequest{}, set.deliveryRole)
 	if err != nil {
 		return nil, fmt.Errorf("new delivery server: %w", err)
 	}
-	inspectInput, err := requestSchema(&v1.InspectRequest{})
+	inspectInput, err := requestSchema(&v1.InspectRequest{}, "")
 	if err != nil {
 		return nil, fmt.Errorf("new delivery server: %w", err)
 	}

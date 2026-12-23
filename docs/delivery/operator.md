@@ -60,7 +60,9 @@ that leaves no trace is outside this guarantee.
 Only grant work in projects you trust. Commands, checks and provider processes run as the controller
 user. Git ownership checks constrain the retained contribution. They cannot confine a malicious process
 running as that user. Keep credentials out of commands, arguments, prompts and captured material.
-The controller bounds and redacts command output. Redaction cannot recognize every private value.
+The controller bounds and redacts command output. Redaction cannot recognize every private value. It can also mask ordinary prose
+that resembles a credential, including a word following `password:`. Check the
+stored account for `[redacted]` if this distinction matters.
 
 ## Read, pause and recover
 
@@ -78,7 +80,9 @@ For `diff` give the Candidate ID. A positive `afterVersion` waits for a later co
 The owner can resume authorized work with `EXECUTION_INTENT_ACTIVE`, or end the mandate with
 `EXECUTION_INTENT_WITHDRAWN`. A pause prevents new discretionary work. Use `stop` with an execution ID
 to stop a running step, including after withdrawal. Withdrawal leaves confirmed external effects in place.
-While paused, running roles can still record observations, findings and notes. Read owner notices
+While paused, running roles can still record observations, findings, notes and waits.
+An Engineer can submit a committed revision. Review and checks stay queued until resume.
+A wait for the event `resume` wakes on the owner's return to active execution. Read owner notices
 in `work` and use `acknowledge` with the notice ID to mark one read. Answering a question uses
 `signal` with the event ID, independently of that acknowledgment.
 
@@ -168,7 +172,9 @@ The Director can also use `retain` with a Candidate subject and explanation
 when its prior acceptance still applies. The original assessment stays historical. A new
 base, check list or artifact requires renewed assessment. Publication needs current authority.
 Use `accounted` on fulfillment to explain the treatment of omitted Changes and incomplete
-Releases. Each entry names a subject and gives an explanation.
+Releases. Each entry names a subject and gives an explanation. A Director can also account
+for its own obsolete wait with kind `SUBJECT_KIND_WAIT` and the event ID. This leaves
+the wait unanswered in history.
 
 A failed capture start records an Observation with the failure in its limitations.
 Retrying that operation returns its original refusal. Inspect the provenance and

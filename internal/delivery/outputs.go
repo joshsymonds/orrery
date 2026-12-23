@@ -3,6 +3,7 @@ package delivery
 import (
 	"context"
 	"fmt"
+	"unicode/utf8"
 
 	"google.golang.org/protobuf/proto"
 
@@ -13,12 +14,12 @@ import (
 // the Observation. The controller never needs large transcripts to decide
 // authority or schedule work. The caller still receives its complete output.
 func (s *state) separateOutputs() (*v1.DeliveryRecord, map[string][]byte) {
-	const inline = 4096
+	const inline = 160
 	record := s.record
 	var outputs map[string][]byte
 	for n, o := range s.Observations {
 		text := o.Evidence.GetText()
-		if len(text) <= inline {
+		if utf8.RuneCountInString(text) <= inline {
 			continue
 		}
 		if outputs == nil {
@@ -32,7 +33,7 @@ func (s *state) separateOutputs() (*v1.DeliveryRecord, map[string][]byte) {
 			outputs[o.Id] = []byte(text)
 			record.Outputs[o.Id] = true
 		}
-		record.Design.Observations[n].Evidence.Text = ""
+		record.Design.Observations[n].Evidence.Text = string([]rune(text)[:inline-1]) + "…"
 	}
 	return record, outputs
 }

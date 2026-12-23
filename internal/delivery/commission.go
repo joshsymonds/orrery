@@ -3,8 +3,6 @@ package delivery
 import (
 	"cmp"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -95,10 +93,12 @@ func (s *state) finding(id string) *v1.Finding {
 }
 
 func (s *state) enqueue(role, cause, base string, sub *v1.Subject) *v1.Invocation {
-	var nonce [12]byte
-	rand.Read(nonce[:])
+	hint := role
+	if role == reviewer && cause == "specialist" {
+		hint = "Specialist"
+	}
 	i := &v1.Invocation{
-		Id:           "d311beef" + hex.EncodeToString(nonce[:]),
+		Id:           protocol.NewDeliverySession(hint),
 		Role:         role,
 		Subject:      sub,
 		Cause:        cause,
