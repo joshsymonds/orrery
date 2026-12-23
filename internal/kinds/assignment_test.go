@@ -12,19 +12,19 @@ func assignedRows() (store.NodeRun, Rows) {
 	verified := SettleAssignment(plannedGates(), plannedScope())
 	run.Result = withRecorded(unverifiedOne, &verified, nil)
 	rows.Epic.Turns, rows.Epic.Tasks[0].Turn = nil, 0
-	rows.Runs[0].Mark, rows.Runs[1] = -1, run
+	rows.Runs[0].Kind, rows.Runs[1] = "engineer", run
 	return run, rows
 }
 
 func TestDirectAssignmentCompletesItsPlan(t *testing.T) {
 	t.Parallel()
 	run, rows := assignedRows()
-	if !ClosesPlan(run, rows) || !planComplete(-1, rows) {
+	if !ClosesPlan(run, rows) || planComplete(-1, rows) {
 		t.Fatal("the delivered assignment asks for a planner")
 	}
 	for name, change := range map[string]func(*Rows){
 		"an ordinary Change with no turn": func(rows *Rows) { rows.Epic.Tasks[0].Turn = 1 },
-		"a later plan":                    func(rows *Rows) { rows.Runs[0].Mark = 0 },
+		"a later plan":                    func(rows *Rows) { rows.Runs[0].Kind = kindPlan },
 		"a planner turn is running": func(rows *Rows) {
 			rows.Epic.Turns = []store.EpicTurn{{Seq: 1, State: turnRunning}}
 		},

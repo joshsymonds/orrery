@@ -52,17 +52,17 @@ func TestDirectAssignmentVerification(t *testing.T) {
 	}
 }
 
-// TestDirectAssignmentStartsWithoutAPlanner: the first plan starts below the assignment, builds it on the common
-// fan-out, and ends built once its batch lands, with no trigger on the way.
+// The accepted commission has its own work and candidate checkpoints. It never
+// drives the planner, even as a side effect of scheduling the Engineer.
 func TestDirectAssignmentStartsWithoutAPlanner(t *testing.T) {
 	t.Parallel()
 	flow := workflow.Workflow{Nodes: []workflow.Node{{ID: "plan", Kind: kindPlan, Body: []workflow.Node{
 		{ID: "build", Kind: kindBuild}, {ID: "integrate", Kind: kindIntegrate},
 	}}}}
 	reg := integrateKinds(kinds.Integrate{})
-	rows := kinds.Rows{Epic: store.ChangeRow{ID: runEpic, Tasks: []store.ChangeTask{{Seq: 1, Status: taskOpen}}}}
+	rows := kinds.Rows{Epic: store.ChangeRow{ID: runEpic, Base: "main", Tasks: []store.ChangeTask{{Seq: 1, Status: taskOpen}}}}
 	acts := Decide(flow, rows, reg)
-	if len(acts) != 1 || acts[0].Kind != ActStart || acts[0].Trigger != nil || acts[0].Runs[0].Mark != -1 {
+	if len(acts) != 1 || acts[0].Kind != ActStart || acts[0].Trigger != nil || acts[0].Runs[0].Kind != "engineer" || acts[0].Runs[0].Mark != 0 {
 		t.Fatalf("first plan = %+v", acts)
 	}
 	plan := acts[0].Runs[0]
@@ -84,17 +84,28 @@ func TestDirectAssignmentStartsWithoutAPlanner(t *testing.T) {
 	}
 	built := false
 	for _, act := range Decide(flow, rows, reg) {
-		if act.Trigger != nil {
+		if act.Trigger != nil || act.NodeKind == kindPlan {
 			t.Errorf("the assignment woke a planner: %+v", act)
 		}
-		built = built || act.Kind == ActStart && act.Runs[0].Path == "plan/build/T1" && act.Runs[0].Task == 1
+		built = built || act.Kind == ActStart && act.Runs[0].Path == "plan/work" && act.Runs[0].Task == 1
 	}
 	if !built {
 		t.Fatal("the assignment was not built")
 	}
-	rows.Epic.Tasks[0].Status, rows.Epic.Tasks[0].Batch = taskDone, "plan/S1/integrate"
+	rows.Runs = append(rows.Runs, store.NodeRun{Path: "plan/work", Kind: kindBuild, Task: 1, State: store.NodeRunning})
+	acts = Decide(flow, rows, reg)
+	if len(acts) != 1 || acts[0].Kind != ActRun || acts[0].NodeKind != kindBuild || acts[0].Task != 1 {
+		t.Fatalf("engineer dispatch = %+v", acts)
+	}
+	rows.Runs[1].State = store.NodeEnded
+	rows.Epic.Tasks[0].Status = taskDone
+	acts = Decide(flow, rows, reg)
+	if len(acts) != 1 || acts[0].Kind != ActStart || acts[0].Runs[0].Path != "plan/candidate/integrate" {
+		t.Fatalf("checking submitted candidate = %+v", acts)
+	}
+	rows.Epic.Tasks[0].Status, rows.Epic.Tasks[0].Batch = taskDone, "plan/candidate/integrate"
 	rows.Runs = append(rows.Runs, store.NodeRun{
-		Path: "plan/S1/integrate", Kind: kindIntegrate, State: store.NodeEnded, Outcome: outcomePassed, Revision: "c1",
+		Path: "plan/candidate/integrate", Kind: kindIntegrate, State: store.NodeEnded, Outcome: outcomePassed, Revision: "c1",
 		Result: `{"base":"main","candidate":"c1","composed":[{"task":1,"commit":"c1"}],"leftOut":[]}`,
 	})
 	acts = Decide(flow, rows, reg)

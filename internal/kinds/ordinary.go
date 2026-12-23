@@ -266,7 +266,14 @@ func ClosesPlan(run store.NodeRun, rows Rows) bool {
 
 func authorizedCompletion(run store.NodeRun, rows Rows) bool {
 	plan, found := enclosingPlan(run, rows.Runs)
-	if !found || !declaredComplete(plan.Mark, rows) {
+	if !found {
+		return false
+	}
+	if plan.Kind == store.EngineerRun && len(rows.Epic.Turns) == 0 {
+		if !rows.Epic.DirectAssignment() || len(rows.Epic.Tasks) != 1 || rows.Epic.OpenQuestions != 0 {
+			return false
+		}
+	} else if !declaredComplete(plan.Mark, rows) {
 		return false
 	}
 	if _, err := composedSeqs(run.Result); err != nil {
@@ -351,6 +358,6 @@ func unclaimedItems(rows Rows) []string {
 // enclosingPlan returns the running plan run whose body holds run, and whether there is one.
 func enclosingPlan(run store.NodeRun, runs []store.NodeRun) (store.NodeRun, bool) {
 	return firstMatch(runs, func(plan store.NodeRun) bool {
-		return plan.Kind == kindPlan && plan.State == store.NodeRunning && strings.HasPrefix(run.Path, plan.Path+"/")
+		return (plan.Kind == kindPlan || plan.Kind == store.EngineerRun) && plan.State == store.NodeRunning && strings.HasPrefix(run.Path, plan.Path+"/")
 	})
 }

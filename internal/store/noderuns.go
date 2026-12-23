@@ -56,6 +56,10 @@ type NodeTrigger struct {
 	ID, Cause string
 }
 
+// EngineerRun owns a Change from commissioning through candidate submission.
+// Its work record provides the workspace, receipts and attempt history.
+const EngineerRun = "engineer"
+
 // NodeRunID returns the id of a node run of epic at path in round, for cause. It is the first 32 hex digits of the
 // lowercase hex sha256 of the namespace, epic, path, round and cause joined with NUL. The same inputs give the same id,
 // so a run started again under its id is that run.

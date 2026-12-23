@@ -391,7 +391,7 @@ func turnIsRunning(turn store.EpicTurn) bool {
 // hasRunningPlan reports whether runs holds a plan run that is running.
 func hasRunningPlan(runs []store.NodeRun) bool {
 	return slices.ContainsFunc(runs, func(run store.NodeRun) bool {
-		return run.Kind == kindPlan && run.State == store.NodeRunning
+		return (run.Kind == kindPlan || run.Kind == store.EngineerRun) && run.State == store.NodeRunning
 	})
 }
 

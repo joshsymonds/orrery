@@ -266,8 +266,8 @@ func (p pass) frontier(nodes []workflow.Node, at scope) (workflow.Node, store.No
 
 // start returns the action that starts def, which has no run at its path in its scope. A loop starts at its first
 // round. A plan starts with the mark kinds.PlanMark gives, below every open task no plan has built, and the trigger
-// that asks the planner for a turn. The epic's first plan has no trigger and holds every turn, so its mark is 0, or -1
-// for a direct assignment, whose task no turn planned.
+// that asks the planner for a turn. Acceptance can supply the responsible
+// Engineer directly at this boundary. A commission needs no turn or mark.
 func (p pass) start(def workflow.Node, at scope) Action {
 	path := at.prefix + def.ID
 	run := store.NodeRun{
@@ -281,8 +281,8 @@ func (p pass) start(def workflow.Node, at scope) Action {
 	case def.Kind == kindPlan && p.hasPlanRun():
 		run.Mark = kinds.PlanMark(p.rows)
 		act.Trigger = p.planTrigger(path, at.round)
-	case def.Kind == kindPlan:
-		run.Mark = min(0, kinds.PlanMark(p.rows))
+	case def.Kind == kindPlan && p.rows.Epic.DirectAssignment():
+		run.Kind = store.EngineerRun
 	}
 	act.Runs = []store.NodeRun{run}
 	return act
@@ -315,7 +315,7 @@ func kindOf(def workflow.Node) string {
 // hasPlanRun reports whether any node run of the epic is a plan's.
 func (p pass) hasPlanRun() bool {
 	for _, run := range p.rows.Runs {
-		if run.Kind == kindPlan {
+		if run.Kind == kindPlan || run.Kind == store.EngineerRun {
 			return true
 		}
 	}
@@ -377,6 +377,9 @@ func (p pass) running(def workflow.Node, run store.NodeRun, at scope) []Action {
 	}
 	if p.idle(def, run) {
 		return nil
+	}
+	if run.Kind == store.EngineerRun {
+		return p.engineer(def, run)
 	}
 	act := kind.Decide(kinds.Node{Def: def, Run: run}, p.rows)
 	if p.waitingForMergeCheck(def, act) {
@@ -852,13 +855,6 @@ func (p pass) startTasks(run store.NodeRun, build workflow.Node, prefix string) 
 			if stored.Kind == kindBuild && stored.State == store.NodeEnded {
 				acts = append(acts, Action{Kind: ActRebuild, Path: path, Task: task.Seq, Attempt: stored.Attempt})
 			}
-			continue
-		}
-		// An intervention before commissioning gets the first word. Once
-		// built, T1 uses the same recovery path as any other task.
-		if task.DirectAssignment() && task.Generation == 0 &&
-			(p.rows.Pending != 0 || p.rows.Actions != 0 || p.rows.Epic.OpenQuestions != 0 ||
-				slices.ContainsFunc(p.rows.Epic.Turns, turnIsRunning)) {
 			continue
 		}
 		child := store.NodeRun{

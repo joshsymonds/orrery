@@ -208,8 +208,7 @@ func planComplete(mark int64, rows Rows) bool {
 }
 
 // declaredComplete reports whether the planner declared the plan of a run started after turn mark complete: no turn
-// runs, and the epic's highest-seq turn is above mark, succeeded and complete. With no turn, a direct assignment
-// declares the plan that started below it (PlanMark) complete.
+// runs, and the epic's highest-seq turn is above mark, succeeded and complete.
 func declaredComplete(mark int64, rows Rows) bool {
 	var last store.EpicTurn
 	found := false
@@ -222,10 +221,7 @@ func declaredComplete(mark int64, rows Rows) bool {
 			last, found = *turn, true
 		}
 	}
-	if !found {
-		return mark < 0 && rows.Epic.DirectAssignment()
-	}
-	return last.Seq > mark && last.State == turnSucceeded && last.Outcome == outcomeComplete
+	return found && last.Seq > mark && last.State == turnSucceeded && last.Outcome == outcomeComplete
 }
 
 // amending reports whether an evidence amendment of the epic is under way: an amend_evidence action still pending, or an

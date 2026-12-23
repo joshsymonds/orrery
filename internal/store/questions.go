@@ -137,7 +137,7 @@ func parkOffersOther(ctx context.Context, queries *sqlcgen.Queries, epic string)
 
 // runningPlanRun reports whether run is a plan run that is running, the run the stall check looks for (hasRunningPlan).
 func runningPlanRun(run sqlcgen.EpicNodeRun) bool {
-	return run.Kind == "plan" && run.State == NodeRunning
+	return (run.Kind == "plan" || run.Kind == EngineerRun) && run.State == NodeRunning
 }
 
 // minChoices is the fewest choices a question declares.

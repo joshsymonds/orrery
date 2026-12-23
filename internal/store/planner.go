@@ -822,7 +822,7 @@ func planFanOutOf(ctx context.Context, queries *sqlcgen.Queries, epic string) (t
 		return taskFanOut{}, fmt.Errorf("list node runs of epic %s: %w", epic, err)
 	}
 	index := slices.IndexFunc(runs, func(run sqlcgen.EpicNodeRun) bool {
-		return run.Kind == "plan" && run.Task == 0 && run.State == NodeRunning
+		return (run.Kind == "plan" || run.Kind == EngineerRun) && run.Task == 0 && run.State == NodeRunning
 	})
 	if index < 0 {
 		return taskFanOut{}, nil

@@ -137,7 +137,7 @@ func TestSupplementaryReproductionUsesItsOwnOverlay(t *testing.T) {
 		w.pass()
 		w.requireWitness(path, "primary at "+path, "supporting at "+path)
 	}
-	reproduced(reproBuiltBatch, w.base, "README\n"+supportTestFile)
+	reproduced("plan/candidate/integrate", w.base, "README\n"+supportTestFile)
 	origin := mergeOriginCommit(t, w.origin, "main.go")
 	w.ask()
 	w.pass()
