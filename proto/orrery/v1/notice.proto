@@ -29,6 +29,7 @@ service Notices {
 // pane and only with pane.
 message NoticeKey {
   reserved 3, 4, 7, 8, 9, 10, 11;
+  reserved "epic", "limit", "design", "design_epic", "design_contract", "design_question", "design_step";
 
   // The tmux pane id, % followed by digits.
   string pane = 1;
@@ -50,6 +51,7 @@ message NoticeKey {
 // InAppNotice is one notice an open web page shows.
 message InAppNotice {
   reserved 5, 6;
+  reserved "block", "message";
 
   // What the notice is about.
   NoticeKey key = 1;
@@ -91,6 +93,7 @@ message NoticesSeenResponse {}
 // built.
 message ListedNotice {
   reserved 5, 8;
+  reserved "block", "message";
 
   // What the notice is about.
   NoticeKey key = 1;

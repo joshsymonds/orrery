@@ -65,6 +65,7 @@ service PaneSends {
 // StartRequest asks for a new headless session.
 message StartRequest {
   reserved 7, 9, 10, 11, 12, 13;
+  reserved "about", "description", "code", "colour", "place_column", "place_row";
 
   // The existing absolute directory the session runs in.
   string dir = 1;
@@ -102,6 +103,7 @@ message StartResponse {
 // SayRequest sends a text message to a session.
 message SayRequest {
   reserved 5;
+  reserved "about";
 
   // The session's id.
   string id = 1;
