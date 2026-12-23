@@ -28,23 +28,23 @@ type ReleaseClaim struct {
 // ReleaseVerdict is the host-bound answer for one ReleaseClaim. Decision is the applicability decision. Verdicts is
 // set only when the observation applies. Err refuses this claim alone and grants it nothing.
 type ReleaseVerdict struct {
-	Correction *CandidateCorrection
+	Correction *CandidateCorrectionError
 	Decision   *proof.Record
 	Verdicts   *v1.ProofRecord_Verdicts
 	Err        error
 }
 
-// CandidateCorrection carries a blocking reviewer's decision to return the
+// CandidateCorrectionError carries a blocking reviewer's decision to return the
 // integrated candidate. It is actionable only after rechecking live authority.
-type CandidateCorrection struct {
+type CandidateCorrectionError struct {
 	Change, Candidate, Step, Findings string
 }
 
-func (c *CandidateCorrection) Error() string {
+func (c *CandidateCorrectionError) Error() string {
 	return fmt.Sprintf("review %s returned candidate %s for correction: %s", c.Step, c.Candidate, c.Findings)
 }
 
-func (c *CandidateCorrection) Unwrap() error { return proof.ErrInvalid }
+func (c *CandidateCorrectionError) Unwrap() error { return proof.ErrInvalid }
 
 // ReleaseJudge reviews the integrated release candidate and judges every claim it is given in one read-only
 // verifier step. The production controller installs one on the ProofCoordinator. When installed it is the only
@@ -268,6 +268,13 @@ func (m ProofModel) ReviewRelease(
 	for i, c := range claims {
 		out[i] = answer.verdict(id, summary, doubts, i+1, c)
 	}
+	if err := answer.routeCorrection(brief, id, out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (answer releaseAnswer) routeCorrection(brief ReleaseBrief, id string, out []ReleaseVerdict) error {
 	if answer.ReturnToEngineer {
 		var findings []string
 		for _, ch := range answer.Challenges {
@@ -275,7 +282,7 @@ func (m ProofModel) ReviewRelease(
 				findings = append(findings, fmt.Sprintf("%s: %s — %s", ch.Duty, ch.Challenge, ch.Finding))
 			}
 		}
-		request := &CandidateCorrection{
+		request := &CandidateCorrectionError{
 			Change:    brief.Change,
 			Candidate: brief.Candidate,
 			Step:      id,
@@ -283,14 +290,14 @@ func (m ProofModel) ReviewRelease(
 		}
 		for i := range out {
 			if out[i].Err != nil {
-				return nil, out[i].Err
+				return out[i].Err
 			}
 			if answer.blocks(i + 1) {
 				out[i].Correction = request
 			}
 		}
 	}
-	return out, nil
+	return nil
 }
 
 // bindRelease requires every claim to be a bound joint request of this session's actor on one shared candidate, one

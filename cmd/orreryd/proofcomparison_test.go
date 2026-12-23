@@ -118,7 +118,7 @@ func TestSupportingControlBesideSatisfiedRequirement(t *testing.T) {
 	}
 }
 
-// Pairs are labelled with the subject each was accepted for, and cite separate captures.
+// Pairs are labeled with the subject each was accepted for, and cite separate captures.
 func TestComparisonPairsNameTheirRequirement(t *testing.T) {
 	t.Parallel()
 	_, subjects, claims, receipts := pairedAssignment()

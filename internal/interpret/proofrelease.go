@@ -138,21 +138,26 @@ func (r *Runner) releaseBarrier(
 	if err == nil {
 		return true, nil
 	}
-	if recheckSelection(position, mode, err) {
-		if changed, readErr := r.changedSelection(ctx, epic.ID, "", err, at); changed || readErr != nil {
-			return false, readErr
-		}
-	}
-	if correction, ok := errors.AsType[*enginehost.CandidateCorrection](err); ok &&
-		canReturnCandidate(epic, correction, position, mode, start) {
-		if returned, returnErr := r.returnCandidate(ctx, epic, act.Run, correction, at); returned || returnErr != nil {
-			return false, returnErr
-		}
-	}
-	return false, r.releaseRefusal(ctx, epic, act, position, start, at, err)
+	return false, r.refusedSubmission(ctx, epic, act, position, start, mode, at, err)
 }
 
-func canReturnCandidate(epic store.ChangeRow, correction *enginehost.CandidateCorrection,
+func (r *Runner) refusedSubmission(ctx context.Context, epic store.ChangeRow, act Action, position int64,
+	start string, mode shipmentCheck, at time.Time, err error) error {
+	if recheckSelection(position, mode, err) {
+		if changed, readErr := r.changedSelection(ctx, epic.ID, "", err, at); changed || readErr != nil {
+			return readErr
+		}
+	}
+	if correction, ok := errors.AsType[*enginehost.CandidateCorrectionError](err); ok &&
+		canReturnCandidate(epic, correction, position, mode, start) {
+		if returned, returnErr := r.returnCandidate(ctx, epic, act.Run, correction, at); returned || returnErr != nil {
+			return returnErr
+		}
+	}
+	return r.releaseRefusal(ctx, epic, act, position, start, at, err)
+}
+
+func canReturnCandidate(epic store.ChangeRow, correction *enginehost.CandidateCorrectionError,
 	position int64, mode shipmentCheck, start string,
 ) bool {
 	if mode != authorizeShipment || correction.Change != epic.ID || !epic.DirectAssignment() {
@@ -167,12 +172,12 @@ func canReturnCandidate(epic store.ChangeRow, correction *enginehost.CandidateCo
 // A request for correction still needs the live policy, target and ownership
 // checks that precede publication. Stale findings cannot reopen work.
 func finalRefusal(verdict error) bool {
-	_, correction := errors.AsType[*enginehost.CandidateCorrection](verdict)
+	_, correction := errors.AsType[*enginehost.CandidateCorrectionError](verdict)
 	return verdict != nil && !errors.Is(verdict, errReleaseUnknown) && !correction
 }
 
 func (r *Runner) returnCandidate(ctx context.Context, epic store.ChangeRow, release store.NodeRun,
-	request *enginehost.CandidateCorrection, at time.Time,
+	request *enginehost.CandidateCorrectionError, at time.Time,
 ) (bool, error) {
 	flow, err := loadFlow(epic)
 	if err != nil {

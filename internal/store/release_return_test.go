@@ -406,3 +406,20 @@ func TestReturnCandidateFromSelectedMerge(t *testing.T) {
 		t.Fatal("the target's changes entered the assignment")
 	}
 }
+
+func TestCanReturnSubmission(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		shipping string
+		want     bool
+	}{
+		{`{"state":"selected","members":["own"]}`, true},
+		{`{"state":"selected","members":["own","peer"]}`, false},
+		{`{"state":"selected","members":["peer"]}`, false},
+	} {
+		runs := []ReleaseRun{{Part: ReleasePartShipping, Evidence: tc.shipping, Attempt: 1}}
+		if got, err := CanReturnSubmission("own", runs); err != nil || got != tc.want {
+			t.Errorf("selection %s: got %t, %v", tc.shipping, got, err)
+		}
+	}
+}

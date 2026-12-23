@@ -710,7 +710,7 @@ func TestUnpublishedUndeterminedResumesBeforeLanding(t *testing.T) {
 func TestEngineerReturnWithNoPublishingSteps(t *testing.T) {
 	t.Parallel()
 	epic := store.ChangeRow{ID: runEpic, StoredBase: "head", Tasks: []store.ChangeTask{{Seq: 1}}}
-	request := &enginehost.CandidateCorrection{Change: runEpic, Candidate: "head"}
+	request := &enginehost.CandidateCorrectionError{Change: runEpic, Candidate: "head"}
 	if !canReturnCandidate(epic, request, 0, authorizeShipment, "") {
 		t.Error("refusal ignored at the only barrier")
 	}

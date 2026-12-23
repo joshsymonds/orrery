@@ -381,9 +381,15 @@ func (r *releaseReview) brief(ctx context.Context, spec proof.ActivationSpec) (e
 	revision := func(a proof.AgreementRevision) string {
 		return fmt.Sprintf("%s v%d plan %d", a.Contract, a.Version, a.Plan)
 	}
+	solo, err := store.CanReturnSubmission(spec.Change, now.flow.Releases)
+	if err != nil {
+		return brief, fmt.Errorf("check submission: %w", err)
+	}
 	brief = enginehost.ReleaseBrief{
-		Commissioned: attempt.Epic.DirectAssignment() && len(attempt.Epic.Tasks) == 1 && len(attempt.Epic.Turns) == 0 &&
-			(spec.Candidate == attempt.Epic.StoredBase || now.merge != nil) && now.selected.Next == 1,
+		Commissioned: solo && attempt.Epic.DirectAssignment() && len(attempt.Epic.Tasks) == 1 &&
+			len(attempt.Epic.Turns) == 0 &&
+			(spec.Candidate == attempt.Epic.StoredBase || now.merge != nil) &&
+			now.selected.Next == 1,
 		Design:        spec.Design,
 		Contract:      now.delivery.GetContract(),
 		Original:      revision(spec.Original),

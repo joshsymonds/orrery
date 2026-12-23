@@ -80,8 +80,9 @@ func TestPinnedComparisonsCoverEachRequirement(t *testing.T) {
 	if !plan.Required || !reflect.DeepEqual(plan.Tasks, epic.Tasks) {
 		t.Fatalf("plan = %+v, want the required two-Requirement assignment", plan)
 	}
-	var refs []string
-	for _, test := range plan.tests(nil, epic.Requirements) {
+	tests := plan.tests(nil, epic.Requirements)
+	refs := make([]string, 0, len(tests))
+	for _, test := range tests {
 		refs = append(refs, test.ref)
 	}
 	if want := []string{"T1 evidence 0", "T1 evidence 1", "T1 evidence 2"}; !slices.Equal(refs, want) {

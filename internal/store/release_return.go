@@ -124,22 +124,15 @@ func (now *returnState) stands(
 	if selection.Tip != now.head.StoredBase || candidate != selection.Tip && !selection.IntegratorCommit {
 		return false, nil
 	}
-	for _, run := range now.history {
-		switch run.Part {
-		case ReleasePartStep, ReleasePartJudge, ReleasePartAfterRelease:
-			return false, nil
-		case ReleasePartReview:
-			if run.Attempt == release.Attempt && run.Step == reviewer && run.Head == candidate && run.Passed {
-				return false, nil
-			}
-		}
-	}
-	// Recording a replan retires the solo selection. Only the Shipper
-	// may withdraw a group on behalf of the other Changes.
-	shipping, err := LastShipping(now.history)
-	if err != nil || shipping.State == ShippingSelected &&
-		(len(shipping.Members) != 1 || shipping.Members[0] != now.head.ID) {
+	if ok, err := CanReturnSubmission(now.head.ID, now.history); err != nil || !ok {
 		return false, err
+	}
+	for _, run := range now.history {
+		if run.Part == ReleasePartReview && run.Attempt == release.Attempt && run.Step == reviewer &&
+			run.Head == candidate &&
+			run.Passed {
+			return false, nil
+		}
 	}
 	err = (shipmentReturn{}).unpublished(ctx, q, release, now.history, selection.CandidateAttempt, 1)
 	if errors.Is(err, proof.ErrCheckRunning) {
@@ -248,4 +241,21 @@ func correctTask(
 		return fmt.Errorf("insert rung %d of task %d of change %s: %w", to.Attempt, task.Seq, task.Epic, err)
 	}
 	return nil
+}
+
+// CanReturnSubmission restricts the review choice to an unpublished solo
+// submission. A replan retires a solo selection. Only the Shipper may
+// withdraw a group on behalf of the other Changes.
+func CanReturnSubmission(change string, runs []ReleaseRun) (bool, error) {
+	for _, run := range runs {
+		switch run.Part {
+		case ReleasePartStep, ReleasePartJudge, ReleasePartAfterRelease:
+			return false, nil
+		}
+	}
+	shipping, err := LastShipping(runs)
+	if err != nil {
+		return false, err
+	}
+	return shipping.State != ShippingSelected || len(shipping.Members) == 1 && shipping.Members[0] == change, nil
 }
