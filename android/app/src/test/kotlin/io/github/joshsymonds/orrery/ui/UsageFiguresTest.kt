@@ -11,7 +11,7 @@ class UsageFiguresTest {
     private val sessionTotals = listOf(
         UsageTotal(
             model = "sonnet-5-5",
-            agentType = "code-reviewer",
+            agentType = "explorer",
             requests = 30L,
             inputTokens = 100_000L,
             outputTokens = 10_000L,
@@ -56,7 +56,7 @@ class UsageFiguresTest {
         ),
         UsageTotal(
             model = "opus-5-5",
-            agentType = "explorer",
+            agentType = "summarizer",
             requests = 60L,
             inputTokens = 200_000L,
             outputTokens = 40_000L,
@@ -254,7 +254,7 @@ class UsageFiguresTest {
         val rows = modelRows(
             listOf(
                 total(model = "sonnet-5-5", agentType = "", list = 100L, billed = 90L),
-                total(model = "opus-5-5", agentType = "explorer", list = 100L, billed = 0L),
+                total(model = "opus-5-5", agentType = "summarizer", list = 100L, billed = 0L),
                 total(model = "opus-5-5", agentType = "", list = 100L, billed = 50L),
                 total(model = "haiku-5-5", agentType = "Explore", list = 300L, billed = 10L),
             ),
@@ -264,7 +264,7 @@ class UsageFiguresTest {
             listOf(
                 listOf("haiku-5-5", "Explore", 10L, 300L),
                 listOf("opus-5-5", "main", 50L, 100L),
-                listOf("opus-5-5", "explorer", 0L, 100L),
+                listOf("opus-5-5", "summarizer", 0L, 100L),
                 listOf("sonnet-5-5", "main", 90L, 100L),
             ),
             rows.map { listOf(it.model, it.agent, it.billed, it.list) },
@@ -278,9 +278,9 @@ class UsageFiguresTest {
         assertEquals(
             listOf(
                 listOf("opus-5-5", "main", "$1.90", "$2.67"),
-                listOf("opus-5-5", "explorer", "$0.41", "$0.57"),
+                listOf("opus-5-5", "summarizer", "$0.41", "$0.57"),
                 listOf("haiku-5-5", "Explore", "$0.28", "$0.31"),
-                listOf("sonnet-5-5", "code-reviewer", "$0.20", "$0.22"),
+                listOf("sonnet-5-5", "explorer", "$0.20", "$0.22"),
             ),
             rows.map { listOf(it.model, it.agent, dollars(it.billed), dollars(it.list)) },
         )
