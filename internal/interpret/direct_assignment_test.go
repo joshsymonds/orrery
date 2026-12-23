@@ -118,3 +118,30 @@ func TestDirectAssignmentStartsWithoutAPlanner(t *testing.T) {
 		t.Errorf("later mark = %d", mark)
 	}
 }
+
+// On restart the release must hand control to the correction it recorded.
+// An approval of the refused head cannot start publication.
+func TestEngineerReturnResumesAtWork(t *testing.T) {
+	t.Parallel()
+	work := kindNode("work", kindPlan, kindNode("build", kindBuild), kindNode("check", kindIntegrate))
+	release := kindNode("release", kindRelease)
+	flow := workflow.Workflow{Nodes: []workflow.Node{work, release}}
+	reg := integrateKinds(kinds.Integrate{})
+	reg[kindRelease] = kinds.Release{}
+	rows := kinds.Rows{Epic: store.ChangeRow{ID: runEpic, Phase: ledgerPhase, Base: "base", StoredBase: "candidate",
+		Tasks: []store.ChangeTask{{Seq: 1, Status: taskOpen}}}, Runs: []store.NodeRun{
+		{Path: "work", Kind: "engineer", State: store.NodeEnded},
+		{Path: "release", Kind: kindRelease, State: store.NodeRunning, Attempt: 1},
+		{Path: "release/A1/work", Kind: "engineer", State: store.NodeRunning},
+	}}
+	acts := Decide(flow, rows, reg)
+	if len(acts) != 1 || acts[0].Kind != ActStart || acts[0].Runs[0].Path != "release/A1/work/work" || acts[0].Trigger != nil {
+		t.Fatalf("did not resume correction: %+v", acts)
+	}
+	rows.Runs[2].State = store.NodeEnded
+	rows.Epic.Tasks[0].Status = taskDone
+	acts = Decide(flow, rows, reg)
+	if len(acts) != 1 || acts[0].Work != kinds.ActResume {
+		t.Fatalf("finished correction: %+v", acts)
+	}
+}

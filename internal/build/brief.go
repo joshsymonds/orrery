@@ -94,6 +94,34 @@ type PreviousAttempt struct {
 	Step, Outcome, Answer string
 }
 
+// A correction starts on the rejected candidate, while checks and receipts
+// still compare the whole change with the original agreement base.
+func workHead(epic store.ChangeRow, task store.ChangeTask) string {
+	if task.DirectAssignment() && epic.Phase == "correcting" && epic.StoredBase != "" && len(epic.Turns) == 0 {
+		return epic.StoredBase
+	}
+	return task.Build.Base
+}
+
+func assignmentLines(epic store.ChangeRow, task store.ChangeTask) []string {
+	if !task.DirectAssignment() {
+		return []string{fmt.Sprintf("You implement task T%d of epic %s (%s) in this worktree, whose task base is %s.",
+			task.Seq, epic.ID, epic.Title, task.Build.Base), "Task: " + task.Title}
+	}
+	lines := []string{
+		fmt.Sprintf("You are the responsible Engineer for Change %s (%s) in this worktree, whose task base is %s.", epic.ID, epic.Title, task.Build.Base),
+		`Owner (2026-12-22): "this didn't exist. Now it does. And this is how we know."`,
+		"Investigate the agreed outcome. Choose tests and capture a real failure before editing the implementation. " +
+			"Keep passing controls and reconstructed comparisons distinct. Establish shared interfaces, then use step_start " +
+			"for independent contributions on eligible members. Inspect each returned diff and checks. You own assembly, " +
+			"demonstration and correction of the whole candidate.",
+	}
+	if head := workHead(epic, task); head != task.Build.Base {
+		lines = append(lines, "Continue from rejected candidate "+head+". Address the review findings below. Retain prior work and add a corrective commit.")
+	}
+	return lines
+}
+
 // Brief renders the prompt of an implementer step for task T<seq> of epic, as BriefAfter does for a step with no
 // previous attempt: a first attempt, or one whose task has no earlier implementer step.
 func Brief(
@@ -139,16 +167,7 @@ func BriefAfter(
 	}
 	rules = append(rules, "dead code, an unhandled error, a skip, or a suppressed check")
 	lines := slices.Concat(
-		[]string{
-			fmt.Sprintf(
-				"You implement task T%d of epic %s (%s) in this worktree, whose task base is %s.",
-				task.Seq,
-				epic.ID,
-				epic.Title,
-				task.Build.Base,
-			),
-			"Task: " + task.Title,
-		},
+		assignmentLines(epic, task),
 		[]string{
 			"Standing rules a commit is rejected for:",
 		},

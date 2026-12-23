@@ -118,7 +118,7 @@ func (r *Runner) implementerStart(
 		return enginehost.StepStart{}, fmt.Errorf("gate %s is an agent gate, not a command gate", task.Gate)
 	}
 	path := ImplementWorktree(r.stateDir, epic.ID, task)
-	err = r.git.AddTaskWorktree(ctx, host, epic.Repository, epic.ID, task.Seq, path, task.Build.Base)
+	err = r.git.AddTaskWorktree(ctx, host, epic.Repository, epic.ID, task.Seq, path, workHead(epic, task))
 	if err != nil {
 		return enginehost.StepStart{}, fmt.Errorf("prepare worktree: %w", err)
 	}

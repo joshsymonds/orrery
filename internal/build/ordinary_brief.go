@@ -23,11 +23,7 @@ func OrdinaryBrief(
 	previous PreviousAttempt,
 ) string {
 	lines := slices.Concat(
-		[]string{
-			fmt.Sprintf("You implement task T%d of epic %s (%s) in this worktree, whose task base is %s.",
-				task.Seq, epic.ID, epic.Title, task.Build.Base),
-			"Task: " + task.Title,
-		},
+		assignmentLines(epic, task),
 		taskspec.Lines(task),
 		[]string{"Deliverable: " + task.Deliverable, ownedFilesHeading},
 		bullets(task.Files),
