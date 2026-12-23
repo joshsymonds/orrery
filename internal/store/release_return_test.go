@@ -484,6 +484,12 @@ func TestSendBackAfterStoppedCommission(t *testing.T) {
 	task := epic.Tasks[0]
 	if task.Build.Base != c.base || epic.StoredBase != c.candidate || task.Build.Stage != "red" ||
 		task.Build.Failure != action.Reason || task.Build.RedRun != "" || task.SubmissionFinding() != "" {
-		t.Errorf("phase %s, retained %s, want fresh comparison on %s, got %+v", epic.Phase, epic.StoredBase, c.base, task.Build)
+		t.Errorf(
+			"phase %s, retained %s, want fresh comparison on %s, got %+v",
+			epic.Phase,
+			epic.StoredBase,
+			c.base,
+			task.Build,
+		)
 	}
 }
