@@ -156,7 +156,7 @@ func (r *sessionRun) keepaliveSend(ctx context.Context) error {
 // send sends msg on the stream, and arms the keepalive timer for the next keepalive in place of the one armed after the
 // last message.
 func (r *sessionRun) send(ctx context.Context, msg *orreryv1.SessionsWatchConversationResponse) error {
-	if err := sendWithin(ctx, r.server.sendTimeout, r.server.shutdown, r.stream, msg); err != nil {
+	if err := sendWithin(ctx, r.server.sendTimeout, r.server.shutdown, r.stream.Send, msg); err != nil {
 		return fmt.Errorf("send session delta: %w", err)
 	}
 	stopArmed(r.stopKeepalive)

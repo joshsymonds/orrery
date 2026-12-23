@@ -213,7 +213,7 @@ func (w *paneWatch) keepaliveSend(ctx context.Context) error {
 
 // send sends msg on the stream, and arms the keepalive timer for the next keepalive.
 func (w *paneWatch) send(ctx context.Context, msg *v1.WatchConversationResponse) error {
-	if err := sendWithin(ctx, w.server.sendTimeout, w.server.shutdown, w.stream, msg); err != nil {
+	if err := sendWithin(ctx, w.server.sendTimeout, w.server.shutdown, w.stream.Send, msg); err != nil {
 		return fmt.Errorf("send conversation delta: %w", err)
 	}
 	w.stopTimer()

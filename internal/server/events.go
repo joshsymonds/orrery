@@ -127,7 +127,7 @@ func (e eventsServer) sendPage(
 			after = event.Seq
 			continue
 		}
-		if sendErr := sendWithin(ctx, e.sendTimeout, e.shutdown, stream, msg); sendErr != nil {
+		if sendErr := sendWithin(ctx, e.sendTimeout, e.shutdown, stream.Send, msg); sendErr != nil {
 			return after, fmt.Errorf("send event %d: %w", event.Seq, sendErr)
 		}
 		after = event.Seq
@@ -178,7 +178,7 @@ func (e eventsServer) sendTexts(
 				},
 			},
 		}
-		if err := sendWithin(ctx, e.sendTimeout, e.shutdown, stream, msg); err != nil {
+		if err := sendWithin(ctx, e.sendTimeout, e.shutdown, stream.Send, msg); err != nil {
 			return sent, fmt.Errorf("send unfinished text of %s: %w", block.SessionID, err)
 		}
 		next[key] = block.Text
@@ -196,7 +196,33 @@ func stopping(shutdown <-chan struct{}) bool {
 	}
 }
 
-// shutdownError is the Unavailable error that ends a Watch stream when serve shuts down, so a client reconnects
+// relayContext makes an upstream call interruptible even before its first response header.
+// Keep the downstream request alive so Connect can send the client a retryable end frame.
+func relayContext(ctx context.Context, shutdown <-chan struct{}) (context.Context, context.CancelFunc) {
+	upstream, cancel := context.WithCancel(ctx)
+	if stopping(shutdown) {
+		cancel()
+	} else if shutdown != nil {
+		go func() {
+			select {
+			case <-shutdown:
+				cancel()
+			case <-upstream.Done():
+			}
+		}()
+	}
+	return upstream, cancel
+}
+
+// endRelay translates a local shutdown to Unavailable even if upstream cancellation looked like EOF.
+func endRelay(ctx context.Context, err error, timeout time.Duration, shutdown <-chan struct{}) error {
+	if stopping(shutdown) {
+		err = shutdownError()
+	}
+	return endWithin(ctx, err, timeout, shutdown)
+}
+
+// shutdownError is the Unavailable error that ends a stream when serve shuts down, so a client reconnects
 // with its last seq.
 func shutdownError() error {
 	return listError(connect.CodeUnavailable, "serve is shutting down")
@@ -223,14 +249,14 @@ func sendWithin[T any](
 	ctx context.Context,
 	timeout time.Duration,
 	shutdown <-chan struct{},
-	stream *connect.ServerStream[T],
+	send func(*T) error,
 	msg *T,
 ) error {
 	if err := armWriteDeadline(ctx, timeout); err != nil {
 		return err
 	}
 	stopGrace := graceOnShutdown(ctx, shutdown)
-	sendErr := stream.Send(msg)
+	sendErr := send(msg)
 	if graceErr := stopGrace(); graceErr != nil {
 		return errors.Join(sendErr, graceErr)
 	}

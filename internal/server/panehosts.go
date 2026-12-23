@@ -355,26 +355,17 @@ func (r panesRouter) WatchConversation(
 	if r.fleet == nil {
 		return noFleetError(host)
 	}
-	upstreamCtx, cancel := context.WithCancel(ctx)
+	upstreamCtx, cancel := relayContext(ctx, r.shutdown)
 	defer cancel()
 	upstream, err := r.fleet.Watch(upstreamCtx, connect.NewRequest(&fleetv1.HostsWatchRequest{
 		Host: host, Request: req.Msg,
 	}))
 	if err != nil {
-		return errors.Join(err)
+		return endRelay(ctx, err, r.sendTimeout, r.shutdown)
 	}
-	go func() {
-		select {
-		case <-r.shutdown:
-			cancel()
-		case <-upstreamCtx.Done():
-		}
-	}()
-	relayed := r.relayDeltas(ctx, host, upstream, stream)
-	if stopping(r.shutdown) {
-		relayed = shutdownError()
-	}
-	return endWithin(ctx, errors.Join(relayed, upstream.Close()), r.sendTimeout, r.shutdown)
+	relayed := r.relayDeltas(upstreamCtx, host, upstream, stream)
+	cancel()
+	return endRelay(ctx, errors.Join(relayed, upstream.Close()), r.sendTimeout, r.shutdown)
 }
 
 // relayDeltas sends each delta of upstream on stream, bounded as the local stream's sends are. A delta whose state
@@ -395,7 +386,7 @@ func (r panesRouter) relayDeltas(
 				return fmt.Errorf("relay conversation delta: %w", err)
 			}
 		}
-		if err := sendWithin(ctx, r.sendTimeout, r.shutdown, stream, msg); err != nil {
+		if err := sendWithin(ctx, r.sendTimeout, r.shutdown, stream.Send, msg); err != nil {
 			return fmt.Errorf("relay conversation delta: %w", err)
 		}
 	}

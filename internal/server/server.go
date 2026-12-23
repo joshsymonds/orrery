@@ -165,13 +165,13 @@ type Config struct {
 	// timer that sends on its channel once, after a duration, and returns the timer's stop, or is nil for
 	// time.NewTimer.
 	NewTimer func(time.Duration) (<-chan time.Time, func() bool)
-	// EventSendTimeout bounds each Events.Watch, Panes.WatchConversation and Sessions.WatchConversation send, or is zero
+	// EventSendTimeout bounds each event, inbox and conversation stream send, or is zero
 	// for the default. A send that does not complete in time ends its stream, and no other.
 	EventSendTimeout time.Duration
 	// ConversationKeepalive is the time without a message after which Panes.WatchConversation and
 	// Sessions.WatchConversation send a keepalive, or zero for the default.
 	ConversationKeepalive time.Duration
-	// Shutdown ends every open Events.Watch, Panes.WatchConversation and Sessions.WatchConversation stream when it
+	// Shutdown ends every open Events.Watch, Inbox.Take and WatchConversation stream when it
 	// closes, or is nil to leave streams open.
 	Shutdown <-chan struct{}
 	// Engine forwards the Control API to orreryd's engine socket, or is nil, which answers unavailable.

@@ -748,7 +748,7 @@ func serveListening(ctx context.Context, listen, metricsListen string, handler h
 	}
 	fmt.Fprintf(stderr, "%s%s\n", serveListeningPrefix, ln.Addr())
 	if metricsLn == nil {
-		return serveUntilDone(ctx, ln, handler, shutdown)
+		return serveUntilDone(ctx, ln, handler, shutdown, clock.System{})
 	}
 	return serveWithMetrics(ctx, ln, handler, shutdown, metrics, metricsLn)
 }
@@ -791,46 +791,74 @@ func serveWithMetrics(ctx context.Context, ln net.Listener, handler http.Handler
 		}
 		metricsDone <- err
 	}()
-	apiErr := serveUntilDone(runCtx, ln, handler, shutdown)
+	apiErr := serveUntilDone(runCtx, ln, handler, shutdown, clock.System{})
 	cancel()
 	return errors.Join(apiErr, <-metricsDone)
 }
 
-// net/http gives a preconnected client over five seconds to send its first
-// header on Shutdown. Reserve the shutdown window for actual requests instead.
-// A nil waiting map means draining has begun, including for an Accept racing it.
-type firstRequests struct {
-	mu      sync.Mutex
-	waiting map[net.Conn]struct{}
+// Give active requests three of the five seconds. The remainder is for upstream cancellation,
+// the handlers' deferred writes (including gateway accounting) and net/http's shutdown checks.
+const requestDrainTime = serveShutdownTimeout - 2*time.Second
+
+// Track preconnects separately from active requests. net/http otherwise waits more than five
+// seconds for a first header and cannot interrupt a handler blocked in a socket read or write.
+type httpConnections struct {
+	mu       sync.Mutex
+	states   map[net.Conn]http.ConnState
+	draining bool
 }
 
-func (p *firstRequests) observe(conn net.Conn, state http.ConnState) {
+func (p *httpConnections) observe(conn net.Conn, state http.ConnState) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	switch {
-	case state != http.StateNew:
-		delete(p.waiting, conn)
-	case p.waiting == nil:
-		_ = conn.Close()
+	switch state {
+	case http.StateNew, http.StateActive:
+		if p.draining && state == http.StateNew {
+			_ = conn.Close()
+			return
+		}
+		p.states[conn] = state
 	default:
-		p.waiting[conn] = struct{}{}
+		delete(p.states, conn)
 	}
 }
 
-func (p *firstRequests) drain() {
+func (p *httpConnections) drain() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	for conn := range p.waiting {
-		_ = conn.Close()
+	p.draining = true
+	for conn, state := range p.states {
+		if state == http.StateNew {
+			_ = conn.Close()
+		}
 	}
-	p.waiting = nil
 }
 
-// serveUntilDone serves handler on ln until ctx is done, then shuts down and returns nil. It stops the server only
-// when Shutdown returns, which waits for open streams, so it closes shutdown first to end every open Watch stream.
-func serveUntilDone(ctx context.Context, ln net.Listener, handler http.Handler, shutdown chan struct{}) error {
-	pending := firstRequests{waiting: make(map[net.Conn]struct{})}
-	httpServer := &http.Server{Handler: handler, ReadHeaderTimeout: serveHeaderTimeout, ConnState: pending.observe}
+// Expire I/O before canceling the upstreams. A partial model stream must not acquire a successful
+// HTTP end marker. Server.Close would return without waiting for the ledger writes to finish.
+func (p *httpConnections) interrupt() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for conn := range p.states {
+		_ = conn.SetDeadline(time.Unix(1, 0))
+	}
+}
+
+// serveUntilDone stops admission, lets protocol streams end, then interrupts any remaining requests.
+func serveUntilDone(
+	ctx context.Context,
+	ln net.Listener,
+	handler http.Handler,
+	shutdown chan struct{},
+	c clock.Clock,
+) error {
+	conns := httpConnections{states: make(map[net.Conn]http.ConnState)}
+	requests, interrupt := context.WithCancel(context.WithoutCancel(ctx))
+	defer interrupt()
+	httpServer := &http.Server{
+		Handler: handler, ReadHeaderTimeout: serveHeaderTimeout, ConnState: conns.observe,
+		BaseContext: func(net.Listener) context.Context { return requests },
+	}
 	serving := make(chan error, 1)
 	go func() { serving <- httpServer.Serve(ln) }()
 	select {
@@ -838,10 +866,18 @@ func serveUntilDone(ctx context.Context, ln net.Listener, handler http.Handler, 
 		return fmt.Errorf("serve: %w", serveErr)
 	case <-ctx.Done():
 	}
-	close(shutdown)
-	pending.drain()
 	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), serveShutdownTimeout)
 	defer cancel()
+	httpServer.SetKeepAlivesEnabled(false)
+	conns.drain()
+	if shutdown != nil {
+		close(shutdown)
+	}
+	stop := c.AfterFunc(requestDrainTime, func() {
+		conns.interrupt()
+		interrupt()
+	})
+	defer stop()
 	if err := httpServer.Shutdown(shutdownCtx); err != nil {
 		return fmt.Errorf("serve: shutdown: %w", err)
 	}

@@ -23,10 +23,12 @@ const clientInboxUnavailable = "client inbox service unavailable"
 // Register attaches a push subscription to its device through push. Register, List, Send and Ack run under timeout, and
 // Take runs as long as its stream. A nil client answers unavailable.
 type clientInboxForward struct {
-	devices enginev1connect.DevicesClient
-	inbox   enginev1connect.InboxClient
-	push    *push.Store
-	timeout time.Duration
+	devices     enginev1connect.DevicesClient
+	inbox       enginev1connect.InboxClient
+	push        *push.Store
+	timeout     time.Duration
+	sendTimeout time.Duration
+	shutdown    <-chan struct{}
 }
 
 // registerClientInbox mounts the Devices and Inbox services of the client inbox on mux, forwarding to cfg's device and
@@ -38,6 +40,7 @@ func registerClientInbox(mux *http.ServeMux, cfg Config) (string, string) {
 	}
 	forward := clientInboxForward{
 		devices: cfg.DeviceCommands, inbox: cfg.InboxCommands, push: cfg.Push, timeout: timeout,
+		sendTimeout: cfg.EventSendTimeout, shutdown: cfg.Shutdown,
 	}
 	handlers := clientinbox.NewHandlers()
 	handlers.SetRegister(forward.register)
@@ -51,7 +54,7 @@ func registerClientInbox(mux *http.ServeMux, cfg Config) (string, string) {
 	devicesPath, devices := orreryv1connect.NewDevicesHandler(handlers.Serve(), cfg.HandlerOptions...)
 	mux.Handle(devicesPath, devices)
 	inboxPath, inbox := orreryv1connect.NewInboxHandler(handlers.Serve(), cfg.HandlerOptions...)
-	mux.Handle(inboxPath, inbox)
+	mux.Handle(inboxPath, withResponseWriter(inbox))
 	return devicesPath, inboxPath
 }
 
@@ -102,23 +105,28 @@ func (f clientInboxForward) take(
 	if f.inbox == nil {
 		return listError(connect.CodeUnavailable, clientInboxUnavailable)
 	}
-	ctx, cancel := context.WithCancel(ctx)
+	upstream, cancel := relayContext(ctx, f.shutdown)
 	defer cancel()
-	stream, err := f.inbox.Take(ctx, connect.NewRequest(&enginev1.InboxTakeRequest{
+	stream, err := f.inbox.Take(upstream, connect.NewRequest(&enginev1.InboxTakeRequest{
 		Login: caller.Login, Device: caller.Device, Request: req,
 	}))
 	if err != nil {
-		return translateError(wrapEngine("inbox take", err))
+		return endRelay(ctx, translateError(wrapEngine("inbox take", err)), f.sendTimeout, f.shutdown)
 	}
 	for stream.Receive() {
-		if sendErr := send(stream.Msg().GetResponse()); sendErr != nil {
-			return sendErr
+		if stopping(f.shutdown) {
+			break
+		}
+		err = sendWithin(ctx, f.sendTimeout, f.shutdown, send, stream.Msg().GetResponse())
+		if err != nil {
+			break
 		}
 	}
-	if err = stream.Err(); err != nil {
-		return translateError(wrapEngine("inbox take", err))
+	cancel()
+	if receiveErr := stream.Err(); receiveErr != nil && err == nil {
+		err = translateError(wrapEngine("inbox take", receiveErr))
 	}
-	return nil
+	return endRelay(ctx, errors.Join(err, stream.Close()), f.sendTimeout, f.shutdown)
 }
 
 // list forwards Inbox.List to the engine's Inbox.List for the caller's login and device, under the timeout, and

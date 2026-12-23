@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/joshsymonds/orrery/internal/clock"
 	"github.com/joshsymonds/orrery/internal/gateway"
 	"github.com/joshsymonds/orrery/internal/gateway/awssig"
 	"github.com/joshsymonds/orrery/internal/ledger"
@@ -51,7 +52,7 @@ func runGateway(ctx context.Context, args []string, stderr io.Writer, getenv fun
 		gw.Run(runCtx)
 	}()
 	fmt.Fprintf(stderr, "%s%s\n", gatewayListeningPrefix, ln.Addr())
-	serveErr := serveUntilDone(runCtx, ln, gw.Handler(), make(chan struct{}))
+	serveErr := serveUntilDone(runCtx, ln, gw.Handler(), nil, clock.System{})
 	cancelRun()
 	// Run reads the route registry the reader holds, so the reader and the ledger close only once Run has returned.
 	<-running

@@ -23,6 +23,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/joshsymonds/orrery/internal/clientinbox"
+	"github.com/joshsymonds/orrery/internal/clock"
 	"github.com/joshsymonds/orrery/internal/exectest"
 	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
@@ -114,7 +115,7 @@ func TestServeEndsOpenStreamAtShutdown(t *testing.T) {
 	serveDone := make(chan struct{})
 	var serveErr error
 	go func() {
-		serveErr = serveUntilDone(serveCtx, ln, handler, shutdown)
+		serveErr = serveUntilDone(serveCtx, ln, handler, shutdown, clock.System{})
 		close(serveDone)
 	}()
 	t.Cleanup(func() {

@@ -411,7 +411,9 @@ Each host's node also reports the reads of its panes to the controller, the cont
 
 `serve` is meant to sit behind `tailscale serve`, which sets the `Tailscale-User-Login` header that section 12 checks. Do not expose it through Tailscale Funnel.
 
-`SIGINT` and `SIGTERM` stop `serve` and exit 0. Each open `orrery.v1.Events` stream ends first; the [Connect API](#connect-api) section gives the code it ends with.
+`SIGINT` and `SIGTERM` stop `serve` and `gateway`. Both stop accepting connections and allow five seconds for shutdown. `serve` ends open event, conversation and `Inbox.Take` streams with `unavailable` so clients can reconnect from their last cursor. This includes a relay still waiting for its first upstream item. Shutdown does not acknowledge inbox items.
+
+Other requests have three seconds to finish. The server then interrupts unfinished network I/O and cancels the upstream requests, leaving the rest of the five seconds for handlers to finish and the gateway to record observed usage. An interrupted model stream ends with a broken connection rather than a successful end marker. A clean shutdown exits 0; handlers that outlive the full deadline still cause an error.
 
 Example. Every name and address is synthetic:
 
