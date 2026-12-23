@@ -21,11 +21,10 @@ import (
 const answerID = "h1"
 
 // answerRig is what the Answer tests run against: an Agent over a holderhost.Local in a short state directory, and a root
-// that its git, command, file and gate works may name.
+// that its git and file works may name.
 type answerRig struct {
 	agent *Agent
 	root  string
-	state string
 }
 
 // newAnswerRig returns the rig of an Agent configured as extra says. The rest of the configuration is what the Answer
@@ -44,7 +43,7 @@ func newAnswerRig(t *testing.T, extra AgentConfig) answerRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return answerRig{agent: agent, root: root, state: stateDir}
+	return answerRig{agent: agent, root: root}
 }
 
 // answer returns the Result that the rig's Agent answers work with.
@@ -101,30 +100,6 @@ func TestAnswerWorkGit(t *testing.T) {
 		t.Fatalf("git that fails = %v, want ok with its exit code and stderr", failing)
 	}
 	wantCode(t, rig.answer(t, gitWork(v2Sibling(t, rig.root), "status")), fleetv1.ResultCode_RESULT_CODE_REFUSED)
-}
-
-// TestAnswerWorkCommand runs a program through Answer. A program that exits non-zero answers with its exit code, stdout and
-// stderr. A program that cannot start answers ok with Started false and the reason. A directory outside the agent's roots
-// is refused.
-func TestAnswerWorkCommand(t *testing.T) {
-	rig := newAnswerRig(t, AgentConfig{})
-	commandWork := func(dir string, argv ...string) *fleetv1.Work {
-		spec := &fleetv1.CommandSpec{Dir: dir, Argv: argv}
-		return &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_Command{Command: &fleetv1.Command{Command: spec}}}
-	}
-	ran := rig.answer(t, commandWork(rig.root, "sh", "-c", "printf out; printf err >&2; exit 3"))
-	wantResult(t, ran, &fleetv1.Result{
-		Id: answerID,
-		Ok: true,
-		Answer: &fleetv1.Result_Command{Command: &fleetv1.CommandAnswer{
-			Started: true, ExitCode: 3, Stdout: []byte("out"), Stderr: []byte("err"),
-		}},
-	})
-	missing := rig.answer(t, commandWork(rig.root, filepath.Join(rig.root, "no-such-program")))
-	if !missing.GetOk() || missing.GetCommand().GetStarted() || missing.GetDetail() == "" {
-		t.Fatalf("program that cannot start = %v, want ok, not started, with the reason", missing)
-	}
-	wantCode(t, rig.answer(t, commandWork(v2Sibling(t, rig.root), "true")), fleetv1.ResultCode_RESULT_CODE_REFUSED)
 }
 
 // TestAnswerWorkFile runs file-system methods through Answer. A write and a read answer with what was written, a read of a
@@ -193,89 +168,6 @@ func TestAnswerWorkFollowNoExitRecord(t *testing.T) {
 	wantResult(t, followed, &fleetv1.Result{
 		Id: followID, Ok: true, Answer: &fleetv1.Result_Follow{Follow: &fleetv1.ExitAnswer{}},
 	})
-}
-
-// TestAnswerWorkGate runs a gate through Answer. It launches the gate and checks that its holder lives, and that a second
-// launch of the live session answers HOLDER_LIVE. Gate-stop ends the holder, which leaves its exit record, and gate-clear
-// removes the directory with that record.
-func TestAnswerWorkGate(t *testing.T) {
-	rig := newAnswerRig(t, AgentConfig{})
-	g := newV2Gate(t)
-	const session = "gated"
-	spec := v2GateSpec(rig.root, rig.state, g, session, v2HeldScript)
-	launchWork := v2GateLaunchWork(spec)
-	wantResult(t, rig.answer(t, launchWork), &fleetv1.Result{Id: answerID, Ok: true})
-	dir := v2HolderDir(rig.state, session)
-	g.awaitStarted(t)
-	wantCode(t, rig.answer(t, launchWork), fleetv1.ResultCode_RESULT_CODE_HOLDER_LIVE)
-
-	aliveWork := &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_HolderAlive{
-		HolderAlive: &fleetv1.HolderAlive{HolderDir: dir},
-	}}
-	wantResult(t, rig.answer(t, aliveWork), &fleetv1.Result{
-		Id: answerID, Ok: true, Answer: &fleetv1.Result_HolderAlive{HolderAlive: &fleetv1.AliveAnswer{Alive: true}},
-	})
-	stopWork := &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_GateStop{GateStop: &fleetv1.GateStop{HolderDir: dir}}}
-	wantResult(t, rig.answer(t, stopWork), &fleetv1.Result{Id: answerID, Ok: true})
-	wantResult(t, rig.answer(t, aliveWork), &fleetv1.Result{
-		Id: answerID, Ok: true, Answer: &fleetv1.Result_HolderAlive{HolderAlive: &fleetv1.AliveAnswer{}},
-	})
-
-	exitWork := &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_ExitRecord{
-		ExitRecord: &fleetv1.ExitRecord{HolderDir: dir},
-	}}
-	stopped := rig.answer(t, exitWork)
-	if !stopped.GetExitRecord().GetWritten() ||
-		stopped.GetExitRecord().GetExit().GetExitReason() != fleetv1.ExitReason_EXIT_REASON_STOPPED {
-		t.Fatalf("exit record after gate-stop = %v, want a stopped record", stopped)
-	}
-	clearWork := &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_GateClear{
-		GateClear: &fleetv1.GateClear{HolderDir: dir},
-	}}
-	wantResult(t, rig.answer(t, clearWork), &fleetv1.Result{Id: answerID, Ok: true})
-	v2Absent(t, dir)
-	wantResult(t, rig.answer(t, exitWork), &fleetv1.Result{
-		Id: answerID, Ok: true, Answer: &fleetv1.Result_ExitRecord{ExitRecord: &fleetv1.ExitAnswer{}},
-	})
-}
-
-// TestAnswerWorkAlive asks whether this test's process lives under its own start time and not under another. It asks
-// whether a directory with no holder has a live holder, and refuses a holder directory outside the agent's roots.
-func TestAnswerWorkAlive(t *testing.T) {
-	rig := newAnswerRig(t, AgentConfig{})
-	self := os.Getpid()
-	raw, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", self))
-	if err != nil {
-		t.Fatal(err)
-	}
-	began, err := procStart(string(raw))
-	if err != nil {
-		t.Fatal(err)
-	}
-	processWork := func(start int64) *fleetv1.Work {
-		pid := &fleetv1.ProcessAlive{Pid: int64(self), Start: start}
-		return &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_ProcessAlive{ProcessAlive: pid}}
-	}
-	wantResult(t, rig.answer(t, processWork(began)), &fleetv1.Result{
-		Id: answerID, Ok: true, Answer: &fleetv1.Result_ProcessAlive{ProcessAlive: &fleetv1.AliveAnswer{Alive: true}},
-	})
-	wantResult(t, rig.answer(t, processWork(began+1)), &fleetv1.Result{
-		Id: answerID, Ok: true, Answer: &fleetv1.Result_ProcessAlive{ProcessAlive: &fleetv1.AliveAnswer{}},
-	})
-
-	idle := filepath.Join(rig.root, "idle")
-	if err = os.Mkdir(idle, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	holderWork := func(dir string) *fleetv1.Work {
-		return &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_HolderAlive{
-			HolderAlive: &fleetv1.HolderAlive{HolderDir: dir},
-		}}
-	}
-	wantResult(t, rig.answer(t, holderWork(idle)), &fleetv1.Result{
-		Id: answerID, Ok: true, Answer: &fleetv1.Result_HolderAlive{HolderAlive: &fleetv1.AliveAnswer{}},
-	})
-	wantCode(t, rig.answer(t, holderWork(v2Sibling(t, rig.root))), fleetv1.ResultCode_RESULT_CODE_REFUSED)
 }
 
 // TestAnswerWorkWakeDeclineAndState runs the pane kinds through Answer. Wake-pane types its text through the agent's

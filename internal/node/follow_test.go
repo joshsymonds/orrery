@@ -65,11 +65,6 @@ func followWork(session string, from int64) *fleetv1.Work {
 	}}}
 }
 
-// gateFollowWork returns the follow Work of followID that follows the gate whose holder directory is dir.
-func gateFollowWork(dir string) *fleetv1.Work {
-	return &fleetv1.Work{Id: followID, Kind: &fleetv1.Work_Follow{Follow: &fleetv1.Follow{Gate: true, HolderDir: dir}}}
-}
-
 // writeWork returns the write Work of answerID that writes data to the stdin of the follow of followID under the id write.
 func writeWork(write, data string) *fleetv1.Work {
 	return &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_Write{Write: &fleetv1.Write{
@@ -544,39 +539,14 @@ func TestHolderEndMessageTenderEnded(t *testing.T) {
 	wantStream(t, pushes.all(), int64(len(firstLine)), secondLine)
 }
 
-// TestHolderEndMessageTenderGate follows a gate until its child ends. A gate's follow pushes no output, and settles with the gate's
-// exit record, whose stdout tail is the child's last words.
-func TestHolderEndMessageTenderGate(t *testing.T) {
-	agent, dirs := startV2Agent(t)
-	g := newV2Gate(t)
-	const session = "gate-follow"
-	v2Launch(t, agent, v2GateSpec(dirs.root, dirs.state, g, session, v2HeldScript))
-	g.awaitStarted(t)
-
-	pushes := &followPushes{}
-	done := runFollow(t, agent, gateFollowWork(v2HolderDir(dirs.state, session)), pushes)
-	g.releaseChild(t)
-	res := <-done
-	exit := res.GetFollow().GetExit()
-	if !res.GetOk() || !res.GetFollow().GetWritten() || exit.GetExitReason() != fleetv1.ExitReason_EXIT_REASON_EXITED ||
-		exit.GetStdout() != "done\n" {
-		t.Fatalf("gate follow = %v, want ok with the exited record of the gate's stdout done", res)
-	}
-	if n := pushes.count(); n != 0 {
-		t.Fatalf("gate follow pushed %d times, want none", n)
-	}
-}
-
-// TestHolderEndMessageTenderGone follows a session and a gate that the host does not have. Each settles GONE, and pushes nothing.
+// TestHolderEndMessageTenderGone follows a session that the host does not have. It settles GONE, and pushes nothing.
 func TestHolderEndMessageTenderGone(t *testing.T) {
 	local, stateDir := nodeLocal(t)
 	agent := newKeptAgent(t, local, stateDir)
 	pushes := &followPushes{}
 	wantCode(t, agent.Follow(t.Context(), followWork("never", 0), pushes.push), fleetv1.ResultCode_RESULT_CODE_GONE)
-	gate := filepath.Join(stateDir, holdersName, "never-gate")
-	wantCode(t, agent.Follow(t.Context(), gateFollowWork(gate), pushes.push), fleetv1.ResultCode_RESULT_CODE_GONE)
 	if n := pushes.count(); n != 0 {
-		t.Fatalf("follows of holders the host does not have pushed %d times, want none", n)
+		t.Fatalf("follow of a holder the host does not have pushed %d times, want none", n)
 	}
 }
 
@@ -662,23 +632,20 @@ func awaitTenderAttached(t *testing.T, agent *Agent, run *followRun) {
 	}
 }
 
-// TestHolderEndFollowSettlesUnderLaterLock follows a gate whose holder's directory is taken over by a later holder: the
+// TestHolderEndFollowSettlesUnderLaterLock follows a session whose holder's directory is taken over by a later holder: the
 // holder's lock file is replaced by one a later holder holds, so the holder stops its child and ends. The follow is attached
 // when that later lock is taken, so the holder's exit record reaches it on its connection, and the follow settles with that
 // record while the later lock is held, rather than waiting on it to be released.
 func TestHolderEndFollowSettlesUnderLaterLock(t *testing.T) {
-	agent, dirs := startV2Agent(t)
+	local, stateDir := nodeLocal(t)
 	// The agent times its attach attempts on a fake clock, which the test does not move, so the first attempt's bound
 	// shows that the follow has begun its attach.
-	clock := newFollowClock()
-	agent.cfg.Clock = clock
-	g := newV2Gate(t)
+	agent, clock := awaitAgent(t, local, stateDir)
 	const session = "taken-over"
-	v2Launch(t, agent, v2GateSpec(dirs.root, dirs.state, g, session, v2HeldScript))
-	g.awaitStarted(t)
+	launchKeptSession(t, agent, session)
 
-	dir := v2HolderDir(dirs.state, session)
-	run := startFollow(t, agent, gateFollowWork(dir), &followPushes{})
+	dir := v2HolderDir(stateDir, session)
+	run := startFollow(t, agent, followWork(session, 0), &followPushes{})
 	run.awaitTimers(t, clock, 1)
 	awaitTenderAttached(t, agent, run)
 	takeLaterLock(t, dir)

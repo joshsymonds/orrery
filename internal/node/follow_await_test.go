@@ -37,34 +37,6 @@ const (
 	awaitAttemptTimers = 2
 )
 
-// awaitFollow is a kind of follow that the await tests run, each as a subtest. A session's follow pushes its holder's stdout from
-// awaitFrom. A gate's follow pushes nothing, and starts at offset 0.
-type awaitFollow struct {
-	name string
-	gate bool
-}
-
-// awaitFollows returns the kinds of follow the await tests run.
-func awaitFollows() []awaitFollow {
-	return []awaitFollow{{name: "session"}, {name: "gate", gate: true}}
-}
-
-// work returns the follow Work that follows the await tests' holder in stateDir.
-func (k awaitFollow) work(stateDir string) *fleetv1.Work {
-	if k.gate {
-		return gateFollowWork(v2HolderDir(stateDir, awaitSession))
-	}
-	return followWork(awaitSession, awaitFrom)
-}
-
-// from returns the offset the follow attaches its holder at.
-func (k awaitFollow) from() int64 {
-	if k.gate {
-		return 0
-	}
-	return awaitFrom
-}
-
 // awaitAgent returns an Agent that serves the holders in stateDir through local, and that times its waits on a clock of its own,
 // which the test moves.
 func awaitAgent(t *testing.T, local holderhost.Host, stateDir string) (*Agent, *followClock) {
@@ -561,23 +533,23 @@ func (h *awaitHolder) sawType(typ string) bool {
 	return slices.Contains(h.types, typ)
 }
 
-// checkAwaited fails the test unless the follow of kind settled ok with the holder's exit record, after it attached the holder once,
+// checkAwaited fails the test unless the follow settled ok with the holder's exit record, after it attached the holder once,
 // at its offset, and pushed the holder's stdout from there. The holder must not have been sent a stop.
-func checkAwaited(t *testing.T, h *awaitHolder, res *fleetv1.Result, pushes *followPushes, kind awaitFollow) {
+func checkAwaited(t *testing.T, h *awaitHolder, res *fleetv1.Result, pushes *followPushes) {
 	t.Helper()
-	if got := h.answeredAt(); !slices.Equal(got, []int64{kind.from()}) {
-		t.Fatalf("holder answered attaches at %v, want one at %d", got, kind.from())
+	if got := h.answeredAt(); !slices.Equal(got, []int64{awaitFrom}) {
+		t.Fatalf("holder answered attaches at %v, want one at %d", got, awaitFrom)
 	}
 	if h.sawType(holder.TypeStop) {
 		t.Fatal("the follow sent its holder a stop")
 	}
 	h.check(t)
-	checkStreamed(t, res, pushes, kind, true)
+	checkStreamed(t, res, pushes, true)
 }
 
-// checkStreamed fails the test unless res is ok, with its exit record written when exited is set, and unless the follow of kind
-// pushed the await tests' stdout from awaitFrom. A gate's follow pushes none.
-func checkStreamed(t *testing.T, res *fleetv1.Result, pushes *followPushes, kind awaitFollow, exited bool) {
+// checkStreamed fails the test unless res is ok, with its exit record written when exited is set, and unless the follow
+// pushed the await tests' stdout from awaitFrom.
+func checkStreamed(t *testing.T, res *fleetv1.Result, pushes *followPushes, exited bool) {
 	t.Helper()
 	answer := res.GetFollow()
 	if !res.GetOk() || answer.GetWritten() != exited {
@@ -586,12 +558,6 @@ func checkStreamed(t *testing.T, res *fleetv1.Result, pushes *followPushes, kind
 	if exited && answer.GetExit().GetExitReason() != fleetv1.ExitReason_EXIT_REASON_EXITED {
 		t.Fatalf("exit reason = %v, want the child exited", answer.GetExit().GetExitReason())
 	}
-	if kind.gate {
-		if n := pushes.count(); n != 0 {
-			t.Fatalf("gate follow pushed %d times, want none", n)
-		}
-		return
-	}
 	wantStream(t, pushes.all(), awaitFrom, awaitRest)
 }
 
@@ -599,15 +565,13 @@ func checkStreamed(t *testing.T, res *fleetv1.Result, pushes *followPushes, kind
 // passes on the agent's clock, and the next attempt waits AttachTimeout on that clock. Once the hello is released, the follow attaches
 // at its offset and pushes the holder's stdout from there. It settles ok, with no UNATTACHABLE and no stop sent.
 func TestFollowAwaitsLateHolder(t *testing.T) {
-	for _, kind := range awaitFollows() {
-		t.Run(kind.name, func(t *testing.T) {
 			local, stateDir := nodeLocal(t)
 			agent, clock := awaitAgent(t, local, stateDir)
 			h := newAwaitHolder(t, stateDir, strconv.Itoa(holder.WireVersion))
 			h.hold = make(chan struct{})
 			h.listen(t)
 			pushes := &followPushes{}
-			run := startFollow(t, agent, kind.work(stateDir), pushes)
+			run := startFollow(t, agent, followWork(awaitSession, awaitFrom), pushes)
 			for attempt := 1; attempt <= awaitWithheld; attempt++ {
 				run.awaitHellos(t, h, attempt)
 				run.awaitTimers(t, clock, awaitAttemptTimers*(attempt-1)+1)
@@ -617,60 +581,50 @@ func TestFollowAwaitsLateHolder(t *testing.T) {
 			}
 			run.awaitHellos(t, h, awaitWithheld+1)
 			close(h.hold)
-			checkAwaited(t, h, run.await(), pushes, kind)
-		})
-	}
+			checkAwaited(t, h, run.await(), pushes)
 }
 
 // TestFollowAwaitsStartingHolder follows a holder that holds its lock before its socket serves. The dial finds no socket, and the
 // follow waits AttachTimeout on the agent's clock. Once the socket serves, the next attempt attaches the holder.
 func TestFollowAwaitsStartingHolder(t *testing.T) {
-	for _, kind := range awaitFollows() {
-		t.Run(kind.name, func(t *testing.T) {
 			local, stateDir := nodeLocal(t)
 			agent, clock := awaitAgent(t, local, stateDir)
 			h := newAwaitHolder(t, stateDir, strconv.Itoa(holder.WireVersion))
 			pushes := &followPushes{}
-			run := startFollow(t, agent, kind.work(stateDir), pushes)
+			run := startFollow(t, agent, followWork(awaitSession, awaitFrom), pushes)
 			run.awaitTimers(t, clock, awaitAttemptTimers)
 			h.listen(t)
 			clock.Advance(holder.AttachTimeout)
-			checkAwaited(t, h, run.await(), pushes, kind)
-		})
-	}
+			checkAwaited(t, h, run.await(), pushes)
 }
 
 // TestFollowRetriesFailedAttach follows a holder whose attach fails while it holds its lock. A refused dial and a connection cut
 // mid-attach are each retried after the wait on the agent's clock, and the follow attaches once the holder answers. A holder of another
 // wire version settles UNATTACHABLE without being dialed, and arms no timer.
 func TestFollowRetriesFailedAttach(t *testing.T) {
-	for _, kind := range awaitFollows() {
-		t.Run(kind.name, func(t *testing.T) {
-			t.Run("refused", func(t *testing.T) { awaitRefused(t, kind) })
-			t.Run("cut", func(t *testing.T) { awaitCut(t, kind) })
-			t.Run("other wire", func(t *testing.T) { awaitOtherWire(t, kind) })
-		})
-	}
+			t.Run("refused", func(t *testing.T) { awaitRefused(t) })
+			t.Run("cut", func(t *testing.T) { awaitCut(t) })
+			t.Run("other wire", func(t *testing.T) { awaitOtherWire(t) })
 }
 
 // awaitRefused is the refused-dial case of TestFollowRetriesFailedAttach: the socket refuses the first attempt, and serves the next.
-func awaitRefused(t *testing.T, kind awaitFollow) {
+func awaitRefused(t *testing.T) {
 	t.Helper()
 	local, stateDir := nodeLocal(t)
 	agent, clock := awaitAgent(t, local, stateDir)
 	h := newAwaitHolder(t, stateDir, strconv.Itoa(holder.WireVersion))
 	h.refuse(t)
 	pushes := &followPushes{}
-	run := startFollow(t, agent, kind.work(stateDir), pushes)
+	run := startFollow(t, agent, followWork(awaitSession, awaitFrom), pushes)
 	run.awaitTimers(t, clock, awaitAttemptTimers)
 	h.listen(t)
 	clock.Advance(holder.AttachTimeout)
-	checkAwaited(t, h, run.await(), pushes, kind)
+	checkAwaited(t, h, run.await(), pushes)
 }
 
 // awaitCut is the cut case of TestFollowRetriesFailedAttach: the holder cuts off the first attach after it reads it, and answers the
 // next.
-func awaitCut(t *testing.T, kind awaitFollow) {
+func awaitCut(t *testing.T) {
 	t.Helper()
 	local, stateDir := nodeLocal(t)
 	agent, clock := awaitAgent(t, local, stateDir)
@@ -678,22 +632,22 @@ func awaitCut(t *testing.T, kind awaitFollow) {
 	h.cuts = 1
 	h.listen(t)
 	pushes := &followPushes{}
-	run := startFollow(t, agent, kind.work(stateDir), pushes)
+	run := startFollow(t, agent, followWork(awaitSession, awaitFrom), pushes)
 	run.awaitTimers(t, clock, awaitAttemptTimers)
 	clock.Advance(holder.AttachTimeout)
-	checkAwaited(t, h, run.await(), pushes, kind)
+	checkAwaited(t, h, run.await(), pushes)
 }
 
 // awaitOtherWire is the other-wire case of TestFollowRetriesFailedAttach: the holder's wire file names version 1, so the follow settles
 // UNATTACHABLE without dialing it.
-func awaitOtherWire(t *testing.T, kind awaitFollow) {
+func awaitOtherWire(t *testing.T) {
 	t.Helper()
 	local, stateDir := nodeLocal(t)
 	agent, clock := awaitAgent(t, local, stateDir)
 	h := newAwaitHolder(t, stateDir, "1")
 	h.listen(t)
 	pushes := &followPushes{}
-	res := startFollow(t, agent, kind.work(stateDir), pushes).await()
+	res := startFollow(t, agent, followWork(awaitSession, awaitFrom), pushes).await()
 	wantCode(t, res, fleetv1.ResultCode_RESULT_CODE_UNATTACHABLE)
 	if !strings.Contains(res.GetDetail(), "speaks wire version 1") {
 		t.Fatalf("detail = %q, want the holder's wire version named", res.GetDetail())
@@ -714,20 +668,18 @@ func awaitOtherWire(t *testing.T, kind awaitFollow) {
 // follow settles as an ended holder's, reading its spool, with no clock moved. A holder whose exit record is written and whose socket
 // is gone settles as ended, even while another observer holds its lock.
 func TestFollowEndsWhenLockFrees(t *testing.T) {
-	for _, kind := range awaitFollows() {
-		t.Run(kind.name, func(t *testing.T) {
 			t.Run("holder ends", func(t *testing.T) {
 				local, stateDir := nodeLocal(t)
 				agent, clock := awaitAgent(t, local, stateDir)
 				h := newAwaitHolder(t, stateDir, strconv.Itoa(holder.WireVersion))
 				h.writeSpool(t)
 				pushes := &followPushes{}
-				run := startFollow(t, agent, kind.work(stateDir), pushes)
+				run := startFollow(t, agent, followWork(awaitSession, awaitFrom), pushes)
 				run.awaitTimers(t, clock, awaitAttemptTimers)
 				if err := h.release(); err != nil {
 					t.Fatalf("end the lock-holding process: %v", err)
 				}
-				checkStreamed(t, run.await(), pushes, kind, false)
+				checkStreamed(t, run.await(), pushes, false)
 				if n := clock.advances(); n != 0 {
 					t.Fatalf("the clock moved %d times, want none: the wait ends on the lock", n)
 				}
@@ -740,15 +692,13 @@ func TestFollowEndsWhenLockFrees(t *testing.T) {
 				h.writeSpool(t)
 				h.writeExit(t)
 				pushes := &followPushes{}
-				checkStreamed(t, startFollow(t, agent, kind.work(stateDir), pushes).await(), pushes, kind, true)
+				checkStreamed(t, startFollow(t, agent, followWork(awaitSession, awaitFrom), pushes).await(), pushes, true)
 				// The other observer lets go once the follow has settled, so the follow's background stop of the scope does not wait on it.
 				if err := h.release(); err != nil {
 					t.Fatalf("release the other observer's lock: %v", err)
 				}
 				h.check(t)
 			})
-		})
-	}
 }
 
 // TestFollowSettlesRefusedAttach follows a holder that refuses the follow's offset, since its spool was trimmed past it, as a holder

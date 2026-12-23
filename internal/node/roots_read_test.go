@@ -142,8 +142,8 @@ func TestNodeV2OpsRefusesAboveRootsBeyondClaudeSettings(t *testing.T) {
 		})
 	}
 	settings := filepath.Join(f.mid, ".claude", "settings.local.json")
-	v2Refused(t, v2File(t, f.agent, &fleetv1.FileSpec{Operation: fileOpRemove, Path: settings}))
+	v2Refused(t, v2File(t, f.agent, &fleetv1.FileSpec{Operation: fileOpRemoveAll, Path: settings}))
 	if _, err := os.Stat(settings); err != nil {
-		t.Fatalf("refused remove took %s: %v", settings, err)
+		t.Fatalf("refused remove-all took %s: %v", settings, err)
 	}
 }

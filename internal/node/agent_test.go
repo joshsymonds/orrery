@@ -166,10 +166,7 @@ const (
 	fileOpLstat        = fleetv1.FileOperation_FILE_OPERATION_LSTAT
 	fileOpReadDir      = fleetv1.FileOperation_FILE_OPERATION_READ_DIR
 	fileOpWrite        = fleetv1.FileOperation_FILE_OPERATION_WRITE
-	fileOpSymlink      = fleetv1.FileOperation_FILE_OPERATION_SYMLINK
-	fileOpMkdirTemp    = fleetv1.FileOperation_FILE_OPERATION_MKDIR_TEMP
 	fileOpMkdirAll     = fleetv1.FileOperation_FILE_OPERATION_MKDIR_ALL
-	fileOpRemove       = fleetv1.FileOperation_FILE_OPERATION_REMOVE
 	fileOpRemoveAll    = fleetv1.FileOperation_FILE_OPERATION_REMOVE_ALL
 	fileOpEvalSymlinks = fleetv1.FileOperation_FILE_OPERATION_EVAL_SYMLINKS
 )

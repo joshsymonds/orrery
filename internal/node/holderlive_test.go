@@ -79,36 +79,3 @@ func TestNodeAnswersOnceLaunchOverLiveHolder(t *testing.T) {
 		})
 	})
 }
-
-// TestNodeAnswersOnceGateLaunchOverLiveHolder starts a gate, then launches its session's gate again while its holder lives. The
-// second launch answers HOLDER_LIVE with a detail that names the session, and the gate's holder keeps the child it started with.
-func TestNodeAnswersOnceGateLaunchOverLiveHolder(t *testing.T) {
-	agent, dirs := startV2Agent(t)
-	g := newV2Gate(t)
-	const id = "gate-live"
-	spec := v2GateSpec(dirs.root, dirs.state, g, id, v2HeldScript)
-	v2Launch(t, agent, spec)
-	dir := v2HolderDir(dirs.state, id)
-	g.awaitStarted(t)
-	before := v2Pids(t, dir)
-
-	work := &fleetv1.Work{
-		Id:   answerID,
-		Kind: &fleetv1.Work_GateLaunch{GateLaunch: &fleetv1.GateLaunch{Gate: spec}},
-	}
-	wantResult(t, agent.Answer(t.Context(), work), &fleetv1.Result{
-		Id:         answerID,
-		ResultCode: fleetv1.ResultCode_RESULT_CODE_HOLDER_LIVE,
-		Detail:     "node: session gate-live already has a live holder",
-	})
-	if after := v2Pids(t, dir); after != before {
-		t.Fatalf(
-			"pids after the refused launch = %+v, want %+v: the live holder's child is started once",
-			after,
-			before,
-		)
-	}
-	if live, err := holder.Live(dir); err != nil || !live {
-		t.Fatalf("holder live = %v, %v after the refused launch, want the holder still live", live, err)
-	}
-}
