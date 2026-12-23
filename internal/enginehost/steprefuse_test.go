@@ -72,7 +72,6 @@ func newRefusalFixture(t *testing.T) *refusalFixture {
 	steps := NewSteps(StepsConfig{
 		Sessions: manager, Store: s, Writer: writer,
 		Worktrees: worktrees, Environ: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir()}, Logger: logger,
-		GateStateDir: gateShortStateDir(t),
 	})
 	t.Cleanup(func() {
 		steps.mu.Lock()
@@ -154,7 +153,7 @@ func TestStepRefusedUnresolvedAgentStartsNothing(t *testing.T) {
 	t.Parallel()
 	f := newRefusalFixture(t)
 	repo := stepGitTestRepo(t)
-	const agent = "no-such-agent-gate-probe"
+	const agent = "no-such-agent-probe"
 	start := stepStartReadOnly(repo, "HEAD")
 	start.Agent = agent
 

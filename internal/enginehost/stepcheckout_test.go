@@ -205,9 +205,6 @@ func TestStepCheckoutMovedReturnIsSentBackThenEndsWhenStillMoved(t *testing.T) {
 				t.Fatalf("end = %q rounds sent back %+v, want the step open with the round's key stored", row.End,
 					row.LoopFailures)
 			}
-			if len(row.Verdicts) != 0 {
-				t.Errorf("stored %d verdicts, want no judge call", len(row.Verdicts))
-			}
 			check, ok := stepCheckoutCheckIn(row.Checks)
 			if !ok {
 				t.Fatalf("checks = %+v, want a checkout check", row.Checks)
@@ -234,9 +231,6 @@ func TestStepCheckoutMovedReturnIsSentBackThenEndsWhenStillMoved(t *testing.T) {
 			}
 			if got := len(sessions.continuedTexts()); got != 1 {
 				t.Errorf("sent back %d times, want once", got)
-			}
-			if len(row.Verdicts) != 0 {
-				t.Errorf("stored %d verdicts, want no judge call", len(row.Verdicts))
 			}
 		})
 	}
@@ -347,53 +341,6 @@ func TestStepCheckoutNamesAtMostTwentyPaths(t *testing.T) {
 	}
 }
 
-// TestStepCheckoutAgentGateMovedReturnIsSentBackWithNoVerdict checks an agent gate step the same as an ordinary
-// read-only step: a holding return after its checkout moved is sent back, not read as a verdict, and the next return
-// that finds the checkout moved as it was ends checks_failed with no verdict.
-func TestStepCheckoutAgentGateMovedReturnIsSentBackWithNoVerdict(t *testing.T) {
-	t.Parallel()
-	f, sessions := newStepCheckoutFixture(t)
-	repo := stepCheckoutRepo(t)
-	gate := stepAgentGate("reviewer")
-	id, wt := stepCheckoutStart(t, f, StepStart{Prompt: "review", Workspace: repo, ReadOnly: true, AgentGate: &gate})
-	stepGitTestWrite(t, wt, "notes.txt", "notes\n")
-
-	holds := verdictTestJSON(t, "done", verdictTestHolds(), nil)
-	if _, sent := stepCheckoutSentBack(t, f, sessions, id, holds, 1); sent.End != "" {
-		t.Fatalf("end = %q after the first moved return, want the step sent back and open", sent.End)
-	}
-	row := stepCheckoutReturn(t, f, id, holds)
-	if want := stepCheckoutRepeated(2, "changed paths: notes.txt"); row.End != stepLoopEndChecksFailed ||
-		row.Reason != want {
-		t.Fatalf("end = %q reason %q, want %q with %q", row.End, row.Reason, stepLoopEndChecksFailed, want)
-	}
-	if len(row.Verdicts) != 0 {
-		t.Errorf("stored %d verdicts, want no judge call", len(row.Verdicts))
-	}
-	check, ok := stepCheckoutCheckIn(row.Checks)
-	if !ok || check.OK || !strings.Contains(check.Detail, "changed paths: notes.txt") {
-		t.Errorf("checks = %+v, want a failed checkout check naming notes.txt", row.Checks)
-	}
-}
-
-// TestStepCheckoutAgentGateUnmovedReturnKeepsItsChecks checks an agent gate step whose checkout did not move ends as it
-// does today: done on a holding verdict, with no checkout check stored.
-func TestStepCheckoutAgentGateUnmovedReturnKeepsItsChecks(t *testing.T) {
-	t.Parallel()
-	f := newStepStartFixture(t)
-	repo := stepCheckoutRepo(t)
-	gate := stepAgentGate("reviewer")
-	id, _ := stepCheckoutStart(t, f, StepStart{Prompt: "review", Workspace: repo, ReadOnly: true, AgentGate: &gate})
-
-	row := stepCheckoutReturn(t, f, id, verdictTestJSON(t, "done", verdictTestHolds(), nil))
-	if row.End != stepDefaultDone {
-		t.Errorf("end = %q, want %q", row.End, stepDefaultDone)
-	}
-	if check, ok := stepCheckoutCheckIn(row.Checks); ok {
-		t.Errorf("stored checkout check %+v for a checkout that did not move", check)
-	}
-}
-
 // TestStepCheckoutGitErrorAtReturnFailsClosed removes a read-only step's worktree git link before its return. The
 // checkout cannot be read, so the check fails closed and the return is sent back; the next return cannot read it
 // either, and ends the step checks_failed.
@@ -473,8 +420,8 @@ func TestStepLoopResumedCheckoutFailureIsSentBack(t *testing.T) {
 		!strings.HasSuffix(got[0], stepCheckoutRestore("abc123")) {
 		t.Fatalf("continued with %q, want the failed checkout sent back with the restore to abc123", got)
 	}
-	key, lines, _ := f.run.repeatKey(t.Context(), checks)
-	if want := []store.StepLoopFailure{{Round: 1, Key: key, Lines: lines}}; f.row(t).End != "" ||
+	key, _ := f.run.repeatKey(t.Context(), checks)
+	if want := []store.StepLoopFailure{{Round: 1, Key: key}}; f.row(t).End != "" ||
 		!reflect.DeepEqual(f.row(t).LoopFailures, want) {
 		t.Errorf("end = %q rounds sent back %+v, want the step open with %+v", f.row(t).End, f.row(t).LoopFailures,
 			want)
@@ -492,7 +439,7 @@ func TestStepLoopResumedCheckoutStillMovedEndsChecksFailed(t *testing.T) {
 			{Round: round, Name: "checkout", Detail: "changed paths: notes.txt"},
 		}
 	}
-	key, _, _ := repeatKeyRun(nil).repeatKey(t.Context(), moved(1))
+	key, _ := repeatKeyRun().repeatKey(t.Context(), moved(1))
 	f := stepCheckoutResumed(t, append(moved(1), moved(2)...), 2, []store.StepLoopFailure{{Round: 1, Key: key}})
 	_, done := f.start(t)
 	waitRunEnd(t, done)

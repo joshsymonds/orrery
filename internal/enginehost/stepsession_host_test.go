@@ -22,9 +22,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// stepHostEpic is the epic the epic-host test starts its step under. The test stores it on host b.
-const stepHostEpic = "synthetic-repo-0a1b2c3/epic-step-host"
-
 // launchRecordingHost is the holderhost.Host of host b in these tests. Its launches run on a Local under its own state
 // directory, and each Launch is recorded by its session id, so a test can tell which host a step launched on.
 type launchRecordingHost struct {
@@ -115,7 +112,7 @@ type stepHostRig struct {
 }
 
 // newStepHostRig returns a rig over a repository of its own, with a manager and Steps that name host a and know hosts a
-// and b. Its clock and deadline timers are fakes, so no real clock or timer runs.
+// and b. Its clock is fixed, so no real clock runs.
 func newStepHostRig(t *testing.T) stepHostRig {
 	t.Helper()
 	sh, err := exec.LookPath("sh")
@@ -145,11 +142,9 @@ func newStepHostRig(t *testing.T) stepHostRig {
 	t.Cleanup(m.Close)
 	aFiles := hostexectest.NewRecorder(hostexec.NewLocal())
 	bFiles := hostexectest.NewRecorder(hostexec.NewLocal())
-	clock := &watchLoopClock{at: watchEpoch()}
-	timers := &stepDeadlineTimers{}
 	steps := NewSteps(StepsConfig{
 		Sessions: m, Store: st, Writer: writer, Worktrees: t.TempDir(), Environ: environ,
-		Logger: slog.New(slog.DiscardHandler), Now: clock.now, NewTimer: timers.newTimer,
+		Logger: slog.New(slog.DiscardHandler), Now: fixedClock,
 		Host: "a", Hosts: hostexec.Map{"a": aFiles, "b": bFiles},
 	})
 	t.Cleanup(steps.Close)
@@ -160,17 +155,15 @@ func newStepHostRig(t *testing.T) stepHostRig {
 }
 
 // startOnHost starts a read-only step of the rig's repository whose prompt never ends its reply, so its loop runs until
-// the test ends. The call arrives as the host that is given, and the step names the epic that is given. It returns its
-// id.
-func (f stepHostRig) startOnHost(t *testing.T, host, epic string) string {
+// the test ends. The call arrives as the host that is given. It returns its id.
+func (f stepHostRig) startOnHost(t *testing.T, host string) string {
 	t.Helper()
 	start := stepStartReadOnly(f.repo, "")
 	start.Prompt = "STALL"
 	start.Arrived = host
-	start.Epic = epic
 	id, err := f.steps.Start(t.Context(), start)
 	if err != nil {
-		t.Fatalf("Start of a step on host %q under epic %q: %v", host, epic, err)
+		t.Fatalf("Start of a step on host %q: %v", host, err)
 	}
 	return id
 }
@@ -186,39 +179,12 @@ func checkHolderOn(t *testing.T, id, state, other string) {
 	}
 }
 
-// TestStepSessionOnHostEpicStoredOnB covers a step of an epic stored on host b: it launches through b's holders, its row
-// stores b, and its directory is checked through b's file system.
-func TestStepSessionOnHostEpicStoredOnB(t *testing.T) {
-	t.Parallel()
-	f := newStepHostRig(t)
-	created := time.Unix(turnStarted, 0)
-	if err := f.st.CreateEpic(t.Context(), store.ChangeRow{
-		ID: stepHostEpic, Repository: f.repo, Host: "b", Created: created, Changed: created,
-	}); err != nil {
-		t.Fatalf("CreateEpic: %v", err)
-	}
-	id := f.startOnHost(t, "", stepHostEpic)
-	if !slices.Contains(f.b.launched(), id) {
-		t.Errorf("host b launched %v, want step %s", f.b.launched(), id)
-	}
-	checkHolderOn(t, id, f.stateB, f.stateA)
-	if host := historyOf(t, f.path, id).Host; host != "b" {
-		t.Errorf("row host of step %s = %q, want b", id, host)
-	}
-	if !slices.ContainsFunc(f.bFiles.Calls(), func(call hostexectest.Call) bool { return call.Op == "Stat" }) {
-		t.Errorf("host b recorded no stat: the directory of step %s is checked through it: %v", id, f.bFiles.Calls())
-	}
-	if calls := f.aFiles.Calls(); len(calls) != 0 {
-		t.Errorf("host a recorded %d calls, want none: %v", len(calls), calls)
-	}
-}
-
-// TestStepSessionOnHostNoEpicOnCallerHost covers a step with no epic that its caller arrived as host b: it launches on b
+// TestStepSessionOnHostOnCallerHost covers a step that its caller arrived as host b: it launches on b
 // and its row stores b.
-func TestStepSessionOnHostNoEpicOnCallerHost(t *testing.T) {
+func TestStepSessionOnHostOnCallerHost(t *testing.T) {
 	t.Parallel()
 	f := newStepHostRig(t)
-	id := f.startOnHost(t, "b", "")
+	id := f.startOnHost(t, "b")
 	if !slices.Contains(f.b.launched(), id) {
 		t.Errorf("host b launched %v, want step %s", f.b.launched(), id)
 	}
@@ -231,12 +197,12 @@ func TestStepSessionOnHostNoEpicOnCallerHost(t *testing.T) {
 	}
 }
 
-// TestStepSessionOnHostWithoutHost covers a step that names no host and no epic: it launches on the controller's Local,
+// TestStepSessionOnHostWithoutHost covers a step that names no host: it launches on the controller's Local,
 // which keeps its holder under the controller's state directory, and its row stores the controller's name.
 func TestStepSessionOnHostWithoutHost(t *testing.T) {
 	t.Parallel()
 	f := newStepHostRig(t)
-	id := f.startOnHost(t, "", "")
+	id := f.startOnHost(t, "")
 	if launches := f.b.launched(); len(launches) != 0 {
 		t.Errorf("host b launched %v, want none", launches)
 	}
@@ -282,7 +248,7 @@ func TestStepSessionOnHostRefusesUnknownHost(t *testing.T) {
 
 // TestStepSessionOnHostHeader covers the Steps service: the host header of a StartStep call becomes the start's
 // Arrived, and the call's host field becomes its Host. A call with no host header leaves Arrived empty, and one with no
-// host field leaves Host empty, so the epic, the default or the Steps' own host takes it.
+// host field leaves Host empty, so the default or the Steps' own host takes it.
 func TestStepSessionOnHostHeader(t *testing.T) {
 	t.Parallel()
 	fake := &fakeStepCommands{startID: stepA}

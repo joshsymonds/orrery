@@ -89,75 +89,21 @@ func TestStepStampIsReadOnTheStepsHost(t *testing.T) {
 	host := stepStampHostFiles{root: root}
 	s := &Steps{haiku: NewHaiku(HaikuConfig{}), environ: []string{"HOME=" + stepStampRemoteHome}}
 
-	var cfg stepRunConfig
-	if err := s.bindHaiku(t.Context(), host, &cfg, stepStampRemoteHome+"/stamped/repo"); err != nil {
+	caller, err := s.bindHaiku(t.Context(), host, stepStampRemoteHome+"/stamped/repo")
+	if err != nil {
 		t.Fatalf("bindHaiku on the step's host: %v", err)
 	}
-	bound, ok := cfg.haiku.(haikuBound)
+	bound, ok := caller.(haikuBound)
 	if !ok {
-		t.Fatalf("haiku = %T, want the caller bound to the host folder's stamp", cfg.haiku)
+		t.Fatalf("haiku = %T, want the caller bound to the host folder's stamp", caller)
 	}
 	if bound.env["ORRERY_STAMP_MARK"] != "kept" {
 		t.Errorf("bound env = %v, want the stamp's env read from the step's host", bound.env)
 	}
 
-	err := s.bindHaiku(t.Context(), host, &cfg, stepStampRemoteHome+"/missing")
+	_, err = s.bindHaiku(t.Context(), host, stepStampRemoteHome+"/missing")
 	if err == nil || !strings.Contains(err.Error(), stepStampRemoteHome+"/missing") {
 		t.Errorf("bindHaiku of a folder the host lacks = %v, want an error naming it", err)
-	}
-}
-
-// stepStampCountingFiles counts the reads it passes to its host's files.
-type stepStampCountingFiles struct {
-	stepStampHostFiles
-	reads *int
-}
-
-// EvalSymlinks counts the read and resolves path on the host.
-func (f stepStampCountingFiles) EvalSymlinks(ctx context.Context, path string) (string, error) {
-	*f.reads++
-	return f.stepStampHostFiles.EvalSymlinks(ctx, path)
-}
-
-// TestReadoptStepStampIsReadAtFirstCall binds a re-adopted step's Haiku caller: the binding reads nothing from the
-// step's host, so a host that does not answer cannot hold the re-adoption up, and the caller's first call reads the
-// stamp through that host and binds it, failing with the host's error when the folder is missing there.
-func TestReadoptStepStampIsReadAtFirstCall(t *testing.T) {
-	t.Parallel()
-	root := t.TempDir()
-	stepGitTestWrite(t, filepath.Join(root, "stamped"), filepath.Join(".claude", "settings.local.json"), stepStampValid)
-	if err := os.MkdirAll(filepath.Join(root, "stamped", "repo"), 0o750); err != nil {
-		t.Fatal(err)
-	}
-	var reads int
-	host := stepStampCountingFiles{stepStampHostFiles: stepStampHostFiles{root: root}, reads: &reads}
-	s := &Steps{haiku: NewHaiku(HaikuConfig{}), environ: []string{"HOME=" + stepStampRemoteHome}}
-
-	var cfg stepRunConfig
-	if err := s.bindHaikuLazily(host, &cfg, stepStampRemoteHome+"/missing"); err != nil {
-		t.Fatalf("bindHaikuLazily: %v", err)
-	}
-	if reads != 0 {
-		t.Fatalf("binding read the host %d times, want none before the first call", reads)
-	}
-	lazy, ok := cfg.haiku.(*stampedHaiku)
-	if !ok {
-		t.Fatalf("haiku = %T, want the caller that binds at its first call", cfg.haiku)
-	}
-	if _, err := lazy.Call(t.Context(), "{}", "input"); err == nil ||
-		!strings.Contains(err.Error(), stepStampRemoteHome+"/missing") {
-		t.Errorf("first call for a folder the host lacks = %v, want an error naming it", err)
-	}
-	if reads == 0 {
-		t.Errorf("the first call read nothing from the host")
-	}
-	if lazy.bound != nil {
-		t.Errorf("a failed first call bound %T, want nothing bound so the next call reads again", lazy.bound)
-	}
-
-	relative := &Steps{haiku: NewHaiku(HaikuConfig{}), environ: []string{"HOME=relative-home"}}
-	if err := relative.bindHaikuLazily(host, &cfg, stepStampRemoteHome+"/stamped/repo"); err == nil {
-		t.Errorf("bindHaikuLazily with a relative HOME = nil, want the HOME refused at once")
 	}
 }
 

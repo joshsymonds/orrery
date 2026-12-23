@@ -8,9 +8,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/joshsymonds/orrery/internal/gates"
-	"github.com/joshsymonds/orrery/internal/reviewers"
 )
 
 // restrictedAgent is the agent a test defines with a tools array that omits StructuredOutput.
@@ -156,70 +153,6 @@ func TestStructuredOutputInInitReturnsValueAndEndsDone(t *testing.T) {
 	if value.Status != "done" || value.Summary != "fake done" {
 		t.Fatalf("result = %q, want the fake claude's done return", row.Result)
 	}
-}
-
-// TestStructuredOutputModelReviewerStepReturnsVerdict covers R1 and R2 for a model reviewer: its step runs the inline
-// agent that reviewers.Reviewer.Agents builds for the default conformance reviewer, whose tools hold StructuredOutput,
-// so the fake claude returns the verdict and the step ends done.
-func TestStructuredOutputModelReviewerStepReturnsVerdict(t *testing.T) {
-	t.Parallel()
-	reviewer := defaultConformanceReviewer(t)
-	agents, err := reviewer.Agents()
-	if err != nil {
-		t.Fatalf("Agents: %v", err)
-	}
-	gate := reviewer.Gate()
-	gate.Assertions = []gates.Assertion{{Text: "JUDGEHOLDS", Kind: gates.KindMust}}
-
-	rig := newStepsRig(t, nil)
-	repo := stepGitTestRepo(t)
-	revision := stepGitTestRun(t, repo, "rev-parse", "HEAD")
-	start := stepStartReadOnly(repo, revision)
-	start.Agent = ""
-	start.Schema = ""
-	start.Prompt = "review the change"
-	start.Agents = agents
-	start.AgentGate = &gate
-	id, err := rig.steps.Start(t.Context(), start)
-	if err != nil {
-		t.Fatalf("Start: %v", err)
-	}
-	releaseResumedTurn(t, filepath.Join(rig.worktrees, id))
-	waitUntil(t, engineOf(rig.manager, rig.steps), "reviewer step ended", func() bool {
-		return stepRowOf(t, rig.steps, id).End != ""
-	})
-	row := stepRowOf(t, rig.steps, id)
-	if row.End != stepLoopEndDone {
-		t.Fatalf("end = %q, want %q; reason %q", row.End, stepLoopEndDone, row.Reason)
-	}
-	var verdict struct {
-		Status  string `json:"status"`
-		Results []struct {
-			Assertion string `json:"assertion"`
-			Result    string `json:"result"`
-		} `json:"results"`
-	}
-	if err := json.Unmarshal([]byte(row.Result), &verdict); err != nil {
-		t.Fatalf("result %q does not decode: %v", row.Result, err)
-	}
-	if verdict.Status != "done" || len(verdict.Results) != 1 ||
-		verdict.Results[0].Assertion != "JUDGEHOLDS" || verdict.Results[0].Result != "holds" {
-		t.Fatalf("result = %q, want the holding verdict of the fake claude", row.Result)
-	}
-}
-
-// defaultConformanceReviewer returns the default conformance reviewer, merged as a project's reviewers are.
-func defaultConformanceReviewer(t *testing.T) reviewers.Reviewer {
-	t.Helper()
-	merged, err := reviewers.Merge(reviewers.Defaults())
-	if err != nil {
-		t.Fatalf("Merge defaults: %v", err)
-	}
-	i := slices.IndexFunc(merged, func(r reviewers.Reviewer) bool { return r.Name == "conformance" })
-	if i < 0 {
-		t.Fatal("the defaults hold no conformance reviewer")
-	}
-	return merged[i]
 }
 
 // TestStructuredOutputFakeInitListsRestrictedAgentTools covers R2: the fake claude's init lists exactly the tools of

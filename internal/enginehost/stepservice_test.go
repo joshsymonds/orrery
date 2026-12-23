@@ -5,7 +5,6 @@ import (
 	"errors"
 	"reflect"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -20,12 +19,11 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// listCall is one StepCommands.List, Listings or RunningListings invocation with the labels it received. running is
-// set for a RunningListings call, and listings for a Listings or RunningListings call.
+// listCall is one StepCommands.List, Listings or RunningListings invocation. running is set for a RunningListings
+// call, and listings for a Listings or RunningListings call.
 type listCall struct {
-	epic, task string
-	listings   bool
-	running    bool
+	listings bool
+	running  bool
 }
 
 // nudgeCall is one StepCommands.Nudge invocation with the arguments it received.
@@ -43,9 +41,8 @@ type fakeStepCommands struct {
 	startID string
 	row     store.StepRow
 	listed  []store.StepRow
-	// listings answers Listings and RunningListings, and endedBy is the ended count RunningListings answers with.
+	// listings answers Listings and RunningListings.
 	listings []store.StepListing
-	endedBy  map[string]int
 	lists    []listCall
 	holds    []string
 	nudges   []nudgeCall
@@ -75,27 +72,25 @@ func (f *fakeStepCommands) Status(_ context.Context, id string) (store.StepRow, 
 	return f.row, f.err
 }
 
-func (f *fakeStepCommands) List(_ context.Context, epic, task string) ([]store.StepRow, error) {
+func (f *fakeStepCommands) List(context.Context) ([]store.StepRow, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.lists = append(f.lists, listCall{epic: epic, task: task})
+	f.lists = append(f.lists, listCall{})
 	return f.listed, f.err
 }
 
-func (f *fakeStepCommands) Listings(_ context.Context, epic, task string) ([]store.StepListing, error) {
+func (f *fakeStepCommands) Listings(context.Context) ([]store.StepListing, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.lists = append(f.lists, listCall{epic: epic, task: task, listings: true})
+	f.lists = append(f.lists, listCall{listings: true})
 	return f.listings, f.err
 }
 
-func (f *fakeStepCommands) RunningListings(
-	_ context.Context, epic, task string,
-) ([]store.StepListing, map[string]int, error) {
+func (f *fakeStepCommands) RunningListings(context.Context) ([]store.StepListing, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.lists = append(f.lists, listCall{epic: epic, task: task, listings: true, running: true})
-	return f.listings, f.endedBy, f.err
+	f.lists = append(f.lists, listCall{listings: true, running: true})
+	return f.listings, f.err
 }
 
 func (f *fakeStepCommands) Hold(_ context.Context, id string) error {
@@ -194,18 +189,13 @@ func fullStepRow() store.StepRow {
 		DoneValue: "pass",
 		ReadOnly:  true,
 		Owned:     []string{"a.go"},
-		Epic:      "orrery",
-		Task:      "h3e1",
-		Gate:      []string{"go", "test"},
-		GateLimit: time.Minute,
 		Started:   time.Unix(1700000000, 0),
 		Checks: []store.StepCheck{
-			{Round: 1, Name: "gate", OK: false, Detail: "exit 1"},
-			{Round: 2, Name: "gate", OK: true, Detail: ""},
+			{Round: 1, Name: "clean", OK: false, Detail: "exit 1"},
+			{Round: 2, Name: "clean", OK: true, Detail: ""},
 		},
 		Result: `{"summary":"all good","status":"pass"}`,
 		Status: "pass",
-		Doing:  "reading the diff",
 		End:    "done",
 		Reason: "returned",
 		Ended:  time.Unix(1700000600, 0),
@@ -218,8 +208,6 @@ func fullStep() *v1.Step {
 		Agent:     "reviewer",
 		Harness:   "codex",
 		Model:     "gpt-5",
-		Epic:      "orrery",
-		Task:      "h3e1",
 		Workspace: "/work",
 		Revision:  "abc123",
 		ReadOnly:  true,
@@ -227,16 +215,14 @@ func fullStep() *v1.Step {
 		End:       "done",
 		Status:    "pass",
 		Result:    `{"summary":"all good","status":"pass"}`,
-		Doing:     "reading the diff",
 		Checks: []*v1.StepCheck{
-			{Round: 1, Name: "gate", Ok: false, Detail: "exit 1"},
-			{Round: 2, Name: "gate", Ok: true, Detail: ""},
+			{Round: 1, Name: "clean", Ok: false, Detail: "exit 1"},
+			{Round: 2, Name: "clean", Ok: true, Detail: ""},
 		},
-		Reason:           "returned",
-		Started:          1700000000,
-		Ended:            1700000600,
-		GateLimitSeconds: 60,
-		Summary:          "all good",
+		Reason:  "returned",
+		Started: 1700000000,
+		Ended:   1700000600,
+		Summary: "all good",
 	}
 }
 
@@ -258,7 +244,7 @@ func callAllSteps(t *testing.T, client enginev1connect.StepsClient) []error {
 	_, startErr := client.StartStep(ctx, start)
 	_, stopErr := client.StopStep(ctx, connect.NewRequest(&v1.StopStepRequest{Id: "s1"}))
 	_, statusErr := client.StepStatus(ctx, connect.NewRequest(&v1.StepStatusRequest{Id: "s1"}))
-	_, listErr := client.ListSteps(ctx, connect.NewRequest(&v1.ListStepsRequest{Epic: "orrery"}))
+	_, listErr := client.ListSteps(ctx, connect.NewRequest(&v1.ListStepsRequest{}))
 	_, holdErr := client.HoldStep(ctx, connect.NewRequest(&v1.HoldStepRequest{Id: "s1"}))
 	_, nudgeErr := client.NudgeStep(ctx, connect.NewRequest(&v1.NudgeStepRequest{Id: "s1", Text: "continue"}))
 	_, resumeErr := client.ResumeStep(ctx, connect.NewRequest(&v1.ResumeStepRequest{Id: "s1"}))
@@ -272,19 +258,14 @@ func TestStepStartForwardsEveryField(t *testing.T) {
 	client := newStepClient(t, path)
 
 	req := connect.NewRequest(&v1.StartStepRequest{
-		Agent:             "reviewer",
-		Prompt:            "check the change",
-		Schema:            `{"type":"object"}`,
-		Workspace:         "/work",
-		Revision:          "abc123",
-		ReadOnly:          true,
-		OwnedPaths:        []string{"a.go", "b/c.go"},
-		GateName:          "lint",
-		GatesFile:         "/repo/gates.toml",
-		DoneValue:         "pass",
-		ModelLimitSeconds: 90,
-		Epic:              "orrery",
-		Task:              "h3e1",
+		Agent:      "reviewer",
+		Prompt:     "check the change",
+		Schema:     `{"type":"object"}`,
+		Workspace:  "/work",
+		Revision:   "abc123",
+		ReadOnly:   true,
+		OwnedPaths: []string{"a.go", "b/c.go"},
+		DoneValue:  "pass",
 	})
 	req.Header().Set(protocol.HeaderSession, "session-7")
 	started, err := client.StartStep(context.Background(), req)
@@ -299,84 +280,18 @@ func TestStepStartForwardsEveryField(t *testing.T) {
 		t.Fatalf("StartStep id = %q, want %q", got, fake.startID)
 	}
 	want := []StepStart{{
-		Agent:      "reviewer",
-		Prompt:     "check the change",
-		Schema:     `{"type":"object"}`,
-		Workspace:  "/work",
-		Revision:   "abc123",
-		ReadOnly:   true,
-		Owned:      []string{"a.go", "b/c.go"},
-		GateName:   "lint",
-		GatesFile:  "/repo/gates.toml",
-		ModelLimit: 90 * time.Second,
-		DoneValue:  "pass",
-		Epic:       "orrery",
-		Task:       "h3e1",
-		Caller:     store.EpicCaller{Session: "session-7"},
+		Agent:     "reviewer",
+		Prompt:    "check the change",
+		Schema:    `{"type":"object"}`,
+		Workspace: "/work",
+		Revision:  "abc123",
+		ReadOnly:  true,
+		Owned:     []string{"a.go", "b/c.go"},
+		DoneValue: "pass",
+		Caller:    store.Caller{Session: "session-7"},
 	}}
 	if got := fake.recordedStarts(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("StartStep reached commands as %+v, want %+v", got, want)
-	}
-}
-
-func TestStartStepRefusesGateArgvAndGateLimit(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		name  string
-		gate  []string
-		limit uint32
-	}{
-		{name: "gate argv", gate: []string{"go", "test"}},
-		{name: "gate limit", limit: 90},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			fake := &fakeStepCommands{startID: "0123456789abcdef0123456789abcdef"}
-			path, stop := startServerWithSteps(t, nil, fake)
-			client := newStepClient(t, path)
-
-			_, err := client.StartStep(context.Background(), connect.NewRequest(&v1.StartStepRequest{
-				Agent: "reviewer", Prompt: "check", Schema: "{}", Workspace: "/work",
-				Gate: tc.gate, GateLimitSeconds: tc.limit,
-			}))
-			if stopErr := stop(); stopErr != nil {
-				t.Fatalf("Serve: %v", stopErr)
-			}
-			if got := connect.CodeOf(err); got != connect.CodeInvalidArgument {
-				t.Fatalf("StartStep code = %v, want %v (error %v)", got, connect.CodeInvalidArgument, err)
-			}
-			var connectErr *connect.Error
-			if !errors.As(err, &connectErr) || !strings.Contains(connectErr.Message(), ErrBadGate.Error()) {
-				t.Fatalf("StartStep error = %v, want a connect error naming %q", err, ErrBadGate)
-			}
-			if got := fake.recordedStarts(); len(got) != 0 {
-				t.Fatalf("refused StartStep reached commands as %+v, want no start", got)
-			}
-		})
-	}
-}
-
-func TestStartStepZeroModelLimitHandsZero(t *testing.T) {
-	t.Parallel()
-	fake := &fakeStepCommands{startID: "0123456789abcdef0123456789abcdef"}
-	path, stop := startServerWithSteps(t, nil, fake)
-	client := newStepClient(t, path)
-
-	req := connect.NewRequest(&v1.StartStepRequest{
-		Agent: "reviewer", Prompt: "check", Schema: "{}", Workspace: "/work",
-	})
-	req.Header().Set(protocol.HeaderSession, "session-7")
-	if _, err := client.StartStep(context.Background(), req); err != nil {
-		t.Fatalf("StartStep: %v", err)
-	}
-	if err := stop(); err != nil {
-		t.Fatalf("Serve: %v", err)
-	}
-
-	starts := fake.recordedStarts()
-	if len(starts) != 1 || starts[0].ModelLimit != 0 {
-		t.Fatalf("StartStep reached commands as %+v, want one start with a zero ModelLimit", starts)
 	}
 }
 
@@ -424,7 +339,7 @@ func TestStepStatusReportsRunningStepWithZeroEnded(t *testing.T) {
 func TestStepStatusRefusesCheckRoundOutsideUint32AsInternal(t *testing.T) {
 	t.Parallel()
 	row := fullStepRow()
-	row.Checks = []store.StepCheck{{Round: 1 << 40, Name: "gate"}}
+	row.Checks = []store.StepCheck{{Round: 1 << 40, Name: "clean"}}
 	fake := &fakeStepCommands{row: row}
 	path, _ := startServerWithSteps(t, nil, fake)
 	client := newStepClient(t, path)
@@ -453,7 +368,7 @@ func TestStepStatusReportsHeldStep(t *testing.T) {
 	}
 }
 
-func TestListStepsForwardsLabelsAndReturnsListingsInOrder(t *testing.T) {
+func TestListStepsReturnsListingsInOrder(t *testing.T) {
 	t.Parallel()
 	fake := &fakeStepCommands{
 		listings: []store.StepListing{fullStepRow().Listing(), runningStepRow("s2").Listing()},
@@ -462,10 +377,7 @@ func TestListStepsForwardsLabelsAndReturnsListingsInOrder(t *testing.T) {
 	path, stop := startServerWithSteps(t, nil, fake)
 	client := newStepClient(t, path)
 
-	listed, err := client.ListSteps(context.Background(), connect.NewRequest(&v1.ListStepsRequest{
-		Epic: "orrery",
-		Task: "h3e1",
-	}))
+	listed, err := client.ListSteps(context.Background(), connect.NewRequest(&v1.ListStepsRequest{}))
 	if err != nil {
 		t.Fatalf("ListSteps: %v", err)
 	}
@@ -473,7 +385,7 @@ func TestListStepsForwardsLabelsAndReturnsListingsInOrder(t *testing.T) {
 		t.Fatalf("Serve: %v", err)
 	}
 
-	want := []listCall{{epic: "orrery", task: "h3e1", listings: true}}
+	want := []listCall{{listings: true}}
 	if got := fake.recordedLists(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("ListSteps reached commands as %+v, want %+v", got, want)
 	}
@@ -489,24 +401,20 @@ func TestListStepsForwardsLabelsAndReturnsListingsInOrder(t *testing.T) {
 			t.Fatalf("ListSteps step %d = %v, want %v", i, got[i], wantSteps[i])
 		}
 	}
-	if ended := listed.Msg.GetEnded(); len(ended) != 0 {
-		t.Fatalf("ListSteps ended = %v, want none for a list that is not of the running steps", ended)
-	}
 }
 
-// TestListStepsRunningReadsRunningListingsAndEndedCounts proves a ListSteps of the running steps reaches only
-// RunningListings, never the full rows of List, and answers its running listings and its counts of ended steps.
-func TestListStepsRunningReadsRunningListingsAndEndedCounts(t *testing.T) {
+// TestListStepsRunningReadsRunningListings proves a ListSteps of the running steps reaches only RunningListings, never
+// the full rows of List, and answers its running listings.
+func TestListStepsRunningReadsRunningListings(t *testing.T) {
 	t.Parallel()
 	fake := &fakeStepCommands{
 		listings: []store.StepListing{runningStepRow("s2").Listing()},
-		endedBy:  map[string]int{"orrery": 3, "other": 1},
 	}
 	path, stop := startServerWithSteps(t, nil, fake)
 	client := newStepClient(t, path)
 
 	listed, err := client.ListSteps(context.Background(), connect.NewRequest(&v1.ListStepsRequest{
-		Epic: "orrery", Running: true,
+		Running: true,
 	}))
 	if err != nil {
 		t.Fatalf("ListSteps: %v", err)
@@ -515,28 +423,13 @@ func TestListStepsRunningReadsRunningListingsAndEndedCounts(t *testing.T) {
 		t.Fatalf("Serve: %v", err)
 	}
 
-	want := []listCall{{epic: "orrery", listings: true, running: true}}
+	want := []listCall{{listings: true, running: true}}
 	if got := fake.recordedLists(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("ListSteps reached commands as %+v, want %+v", got, want)
 	}
 	steps := listed.Msg.GetSteps()
 	if len(steps) != 1 || !proto.Equal(steps[0], listedStep(runningStep("s2"))) {
 		t.Fatalf("ListSteps steps = %v, want the one running listing", steps)
-	}
-	if got, want := listed.Msg.GetEnded(), map[string]int32{"orrery": 3, "other": 1}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("ListSteps ended = %v, want %v", got, want)
-	}
-}
-
-func TestListStepsRefusesEndedCountOutsideInt32AsInternal(t *testing.T) {
-	t.Parallel()
-	fake := &fakeStepCommands{endedBy: map[string]int{"orrery": 1 << 40}}
-	path, _ := startServerWithSteps(t, nil, fake)
-	client := newStepClient(t, path)
-
-	_, err := client.ListSteps(context.Background(), connect.NewRequest(&v1.ListStepsRequest{Running: true}))
-	if got := connect.CodeOf(err); got != connect.CodeInternal {
-		t.Fatalf("ListSteps code = %v, want %v (error %v)", got, connect.CodeInternal, err)
 	}
 }
 
@@ -675,12 +568,10 @@ func TestStepErrorsMapToConnectCodes(t *testing.T) {
 		{name: "bad harness", err: wrapf(roles.ErrBadHarness, "reviewer"), code: connect.CodeInvalidArgument},
 		{name: "bad directory", err: ErrBadDir, code: connect.CodeInvalidArgument},
 		{name: "bad owned path", err: ErrBadOwned, code: connect.CodeInvalidArgument},
-		{name: "bad gate", err: ErrBadGate, code: connect.CodeInvalidArgument},
 		{name: "not a git tree", err: ErrNotGit, code: connect.CodeInvalidArgument},
 		{name: "main worktree", err: ErrMainWorktree, code: connect.CodeInvalidArgument},
 		{name: "no turn running", err: ErrStepNoTurn, code: connect.CodeFailedPrecondition},
 		{name: "step already held", err: ErrStepHeld, code: connect.CodeFailedPrecondition},
-		{name: "step running its gate", err: ErrStepGating, code: connect.CodeFailedPrecondition},
 		{name: "step not running", err: ErrStepNotRunning, code: connect.CodeFailedPrecondition},
 		{name: "step not limited", err: ErrStepNotLimited, code: connect.CodeFailedPrecondition},
 		{name: "other error is internal", err: errors.New("disk on fire"), code: connect.CodeInternal},
@@ -783,8 +674,6 @@ func runningStep(id string) *v1.Step {
 	step.Ended = 0
 	return step
 }
-
-func (f *fakeStepCommands) StopForPause(ctx context.Context, id string) error { return f.Stop(ctx, id) }
 
 func TestStepStartNativeAssignment(t *testing.T) {
 	t.Parallel()

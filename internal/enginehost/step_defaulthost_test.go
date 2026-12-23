@@ -7,19 +7,14 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/joshsymonds/orrery/internal/fleettest"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// defaultHostEpic is the epic the epic-host test starts its step under. The test stores it on host a, which is not the
-// default host b.
-const defaultHostEpic = "synthetic-repo-0a1b2c3/epic-default-host"
-
 // defaultHostRig is a Steps over a fleet of hosts a and b. The fleet's controller is the Steps' own host, and defaultHost
 // is the default host of its Placement, which places the fleet's clients for reachability. Its sessions are fakes, so
-// a start stores its step's row and runs no session, and its clock and deadline timers are fakes too.
+// a start stores its step's row and runs no session.
 type defaultHostRig struct {
 	fleet *fleettest.Fleet
 	steps *Steps
@@ -33,8 +28,6 @@ func newDefaultHostRig(t *testing.T, defaultHost string) defaultHostRig {
 	st, _ := openStore(t)
 	writer := NewWriter(WriterConfig{Applier: st})
 	startRun(t, writer)
-	clock := &watchLoopClock{at: watchEpoch()}
-	timers := &stepDeadlineTimers{}
 	placement := NewPlacement(PlacementConfig{
 		Controller: fleet.Controller,
 		Default:    defaultHost,
@@ -42,8 +35,8 @@ func newDefaultHostRig(t *testing.T, defaultHost string) defaultHostRig {
 	})
 	steps := NewSteps(StepsConfig{
 		Sessions: &stepStartSessions{writer: writer}, Store: st, Writer: writer, Worktrees: t.TempDir(),
-		Logger: slog.New(slog.DiscardHandler), Now: clock.now, NewTimer: timers.newTimer,
-		Host: fleet.Controller, Hosts: fleet.Hosts, Placement: placement,
+		Logger: slog.New(slog.DiscardHandler),
+		Host:   fleet.Controller, Hosts: fleet.Hosts, Placement: placement,
 	})
 	t.Cleanup(steps.Close)
 	return defaultHostRig{fleet: fleet, steps: steps, st: st}
@@ -92,14 +85,14 @@ func (r defaultHostRig) refused(t *testing.T, start StepStart, want error, name 
 	}
 }
 
-// TestStepStartDefaultHostNoNameStoresDefault covers a start that names no host and no epic: it runs on the default
-// host, and its row stores that host.
+// TestStepStartDefaultHostNoNameStoresDefault covers a start that names no host: it runs on the default host, and
+// its row stores that host.
 func TestStepStartDefaultHostNoNameStoresDefault(t *testing.T) {
 	t.Parallel()
 	f := newDefaultHostRig(t, "b")
 	id, err := f.steps.Start(t.Context(), stepStartWriting(defaultHostWorkspace(t, f.fleet, "b")))
 	if err != nil {
-		t.Fatalf("Start with no host and no epic: %v", err)
+		t.Fatalf("Start with no host: %v", err)
 	}
 	if host := f.rowHost(t, id); host != "b" {
 		t.Errorf("row host of step %s = %q, want the default b", id, host)
@@ -199,77 +192,4 @@ func TestStepStartDefaultHostNoDefaultKeepsToday(t *testing.T) {
 			t.Errorf("row host of step %s = %q, want the controller %q", id, host, f.fleet.Controller)
 		}
 	})
-}
-
-// TestStepStartDefaultHostEpicHostKept covers a start under a stored epic on host a, over the default host b: it runs
-// on a, and its row stores a. A start that names another host than the epic's is refused, naming both hosts and the
-// epic.
-func TestStepStartDefaultHostEpicHostKept(t *testing.T) {
-	t.Parallel()
-	f := newDefaultHostRig(t, "b")
-	workspace := defaultHostWorkspace(t, f.fleet, "a")
-	created := time.Unix(turnStarted, 0)
-	if err := f.st.CreateEpic(t.Context(), store.ChangeRow{
-		ID: defaultHostEpic, Repository: workspace, Host: "a", Created: created, Changed: created,
-	}); err != nil {
-		t.Fatalf("CreateEpic: %v", err)
-	}
-	start := stepStartWriting(workspace)
-	start.Epic = defaultHostEpic
-	id, err := f.steps.Start(t.Context(), start)
-	if err != nil {
-		t.Fatalf("Start under epic %s stored on a: %v", defaultHostEpic, err)
-	}
-	if host := f.rowHost(t, id); host != "a" {
-		t.Errorf("row host of step %s = %q, want the epic's a", id, host)
-	}
-
-	other := stepStartWriting(workspace)
-	other.Epic = defaultHostEpic
-	other.Host = "b"
-	otherID, err := f.steps.Start(t.Context(), other)
-	if err == nil {
-		t.Fatalf("Start naming b under epic %s stored on a = %q, nil error; want a refusal", defaultHostEpic, otherID)
-	}
-	for _, want := range []string{"b", "a", defaultHostEpic} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("refusal %q does not name %q", err, want)
-		}
-	}
-	if otherID != "" {
-		t.Errorf("refused Start returned id %q, want none", otherID)
-	}
-}
-
-func TestDelegateKeepsAuthorizedPlacementAndAssignment(t *testing.T) {
-	t.Parallel()
-	f := newDefaultHostRig(t, "b")
-	a := defaultHostWorkspace(t, f.fleet, "a")
-	b := defaultHostWorkspace(t, f.fleet, "b")
-	created := time.Unix(turnStarted, 0)
-	if err := f.st.CreateEpic(t.Context(), store.ChangeRow{
-		ID: defaultHostEpic, Repository: a, Host: "a", Created: created, Changed: created,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	start := stepStartWriting(a)
-	start.Role, start.Epic, start.Task, start.Unjudged = guidanceRoleImplementer, defaultHostEpic, "T1", true
-	engineer, err := f.steps.Start(t.Context(), start)
-	if err != nil {
-		t.Fatal(err)
-	}
-	child := stepStartWriting(b)
-	child.Caller.Session, child.Host = engineer, "b"
-	id, err := f.steps.Start(t.Context(), child)
-	if err != nil {
-		t.Fatal(err)
-	}
-	row, err := f.st.Step(t.Context(), id)
-	if err != nil || row.Host != "b" || row.Epic != defaultHostEpic || row.Task != "T1" || !row.Unjudged {
-		t.Fatalf("contributor %s on %q for %q/%q unjudged %v: %v", id, row.Host, row.Epic, row.Task, row.Unjudged, err)
-	}
-	child.Epic = defaultHostEpic
-	if _, err = f.steps.Start(t.Context(), child); err == nil {
-		t.Fatal("accepted an explicit Change host mismatch")
-	}
 }

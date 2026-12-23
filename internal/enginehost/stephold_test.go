@@ -11,7 +11,6 @@ import (
 	"reflect"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -95,13 +94,12 @@ func newStepHoldFixture(t *testing.T) *stepHoldFixture {
 	sessions := &holdSessions{stepStartSessions: &stepStartSessions{writer: writer}}
 	worktrees := t.TempDir()
 	steps := NewSteps(StepsConfig{
-		Sessions:     sessions,
-		Store:        s,
-		Writer:       writer,
-		Worktrees:    worktrees,
-		Environ:      []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir()},
-		Logger:       slog.New(slog.DiscardHandler),
-		GateStateDir: gateShortStateDir(t),
+		Sessions:  sessions,
+		Store:     s,
+		Writer:    writer,
+		Worktrees: worktrees,
+		Environ:   []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir()},
+		Logger:    slog.New(slog.DiscardHandler),
 	})
 	t.Cleanup(steps.Close)
 	return &stepHoldFixture{steps: steps, sessions: sessions, store: s, writer: writer, worktrees: worktrees}
@@ -280,18 +278,16 @@ func TestStepsHoldUnknownIDErrorsWithErrNoStep(t *testing.T) {
 	}
 }
 
-// TestStepsHeldTurnEndIsNoRound holds a running turn, then ends it, clean or with an error, with a nudge pending or not.
+// TestStepsHeldTurnEndIsNoRound holds a running turn, then ends it, clean or with an error.
 // The held turn's end stores no return or check, continues nothing and leaves the step held.
 func TestStepsHeldTurnEndIsNoRound(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		name    string
 		isError bool
-		nudge   string
 	}{
 		{name: "clean turn end"},
 		{name: "error turn end", isError: true},
-		{name: "error turn end with a pending nudge", isError: true, nudge: "watchdog nudge"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -302,8 +298,6 @@ func TestStepsHeldTurnEndIsNoRound(t *testing.T) {
 			if err := f.steps.Hold(t.Context(), id); err != nil {
 				t.Fatalf("Hold: %v", err)
 			}
-			run := f.loopRun(t, id)
-			run.nudge = tc.nudge
 
 			observer := f.sessions.first(t).Observer
 			observer.Event(session.TurnEnded{IsError: tc.isError})
@@ -357,51 +351,4 @@ func TestStepsStopOfHeldStepEndsItStopped(t *testing.T) {
 	if f.steps.Held(id) {
 		t.Error("Held = true after Stop, want false")
 	}
-}
-
-func TestStepWatchTurnRunningFollowsTurnEvents(t *testing.T) {
-	t.Parallel()
-	start := time.Unix(1, 0)
-	w := newStepWatch(start, time.Hour)
-	if w.turnRunning() {
-		t.Fatal("turnRunning = true before any turn, want false")
-	}
-	w.event(start, session.Started{})
-	if !w.turnRunning() {
-		t.Fatal("turnRunning = false after Started, want true")
-	}
-	w.event(start.Add(time.Minute), session.TurnEnded{})
-	if w.turnRunning() {
-		t.Error("turnRunning = true after TurnEnded, want false")
-	}
-}
-
-// TestStepRunHeldStepTripsNoBackstop holds a running turn, then hands the run a tick an hour past the one-hour model
-// limit. A checked step would trip overtime and ask the monitor at that tick. The held step's run makes no call and
-// stores no verdict, and an unheld step asks about overtime at the same tick.
-func TestStepRunHeldStepTripsNoBackstop(t *testing.T) {
-	t.Parallel()
-	heldHaiku := &watchLoopHaiku{}
-	held := newWatchLoopFixture(t, heldHaiku, &stepLoopSessions{}, time.Hour)
-	held.event(0, session.Started{})
-	if err := held.run.do(t.Context(), held.run.hold); err != nil {
-		t.Fatalf("hold: %v", err)
-	}
-	held.tick(t, 2*time.Hour)
-	if err := held.run.do(t.Context(), func(context.Context) error { return nil }); err != nil {
-		t.Fatalf("held run ended on a tick: %v", err)
-	}
-	if got := heldHaiku.recorded(); len(got) != 0 {
-		t.Fatalf("held step made %d monitor calls, want none", len(got))
-	}
-	if got := held.row(t).Verdicts; len(got) != 0 {
-		t.Fatalf("held step stored verdicts %+v, want none", got)
-	}
-
-	freeHaiku := &watchLoopHaiku{replies: []watchLoopReply{watchLoopVerdict(watchVerdictProgressing, "working")}}
-	free := newWatchLoopFixture(t, freeHaiku, &stepLoopSessions{}, time.Hour)
-	free.event(0, session.Started{})
-	free.tick(t, 2*time.Hour)
-	verdicts := free.waitVerdicts(t, 1)
-	watchLoopWantVerdict(t, verdicts[0], watchTripOvertime, watchVerdictProgressing, "working", false, "none")
 }

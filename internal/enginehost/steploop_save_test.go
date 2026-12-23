@@ -7,10 +7,8 @@ import (
 	"errors"
 	"log/slog"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -40,8 +38,8 @@ func TestStepLoopSaveRetryStoresRoundAndRepeatKey(t *testing.T) {
 		t.Fatalf("Continue called %d times, want 1 for the failing return", got)
 	}
 	row := f.row(t)
-	key, lines, _ := f.run.repeatKey(t.Context(), stepLoopRoundChecks(row.Checks, 1))
-	if want := []store.StepLoopFailure{{Round: 1, Key: key, Lines: lines}}; row.LoopRound != 1 || key == "" ||
+	key, _ := f.run.repeatKey(t.Context(), stepLoopRoundChecks(row.Checks, 1))
+	if want := []store.StepLoopFailure{{Round: 1, Key: key}}; row.LoopRound != 1 || key == "" ||
 		!reflect.DeepEqual(row.LoopFailures, want) {
 		t.Fatalf("loop round %d rounds sent back %+v, want round 1 and %+v after it is sent back",
 			row.LoopRound, row.LoopFailures, want)
@@ -81,8 +79,8 @@ func TestStepLoopSaveRepeatStoresRoundAndKeyOfRoundBeforeAtChecksFailed(t *testi
 	if row.End != stepLoopEndChecksFailed {
 		t.Fatalf("end = %q, want checks_failed", row.End)
 	}
-	key, lines, _ := f.run.repeatKey(t.Context(), stepLoopRoundChecks(row.Checks, 1))
-	if want := []store.StepLoopFailure{{Round: 1, Key: key, Lines: lines}}; row.LoopRound != 2 ||
+	key, _ := f.run.repeatKey(t.Context(), stepLoopRoundChecks(row.Checks, 1))
+	if want := []store.StepLoopFailure{{Round: 1, Key: key}}; row.LoopRound != 2 ||
 		!reflect.DeepEqual(row.LoopFailures, want) {
 		t.Fatalf("loop round %d rounds sent back %+v, want round 2 and %+v, the round 2 repeated",
 			row.LoopRound, row.LoopFailures, want)
@@ -170,40 +168,6 @@ func TestStepLoopSaveHeldOwnerNudgeSentClearsHeld(t *testing.T) {
 	}
 }
 
-func TestStepLoopSaveWatchdogNudgeStoresNudgeAndNudged(t *testing.T) {
-	t.Parallel()
-	haiku := &watchLoopHaiku{replies: []watchLoopReply{watchLoopVerdict(watchVerdictLooping, watchLoopDoing)}}
-	f := newWatchLoopFixture(t, haiku, &stepLoopSessions{}, watchLoopModelLimit)
-	f.event(0, session.Started{})
-
-	f.tick(t, 5*time.Minute)
-	f.waitVerdicts(t, 1)
-
-	row := f.row(t)
-	watchLoopWantContains(t, row.LoopNudge, "watchdog interrupted", watchLoopDoing)
-	if !row.LoopNudged {
-		t.Fatal("loop nudged = false after a landed watchdog nudge, want true")
-	}
-}
-
-func TestStepLoopSaveJudgeSendBackStoresJudgeSent(t *testing.T) {
-	t.Parallel()
-	haiku := &judgeLoopHaiku{replies: []judgeLoopReply{judgeLoopVerdict("unmet", "the report is missing its summary")}}
-	f := newJudgeLoopFixture(t, haiku, judgeLoopNoConfig)
-	f.start(t)
-
-	f.run.Return(judgeLoopDone("first"))
-	f.loopSettled(t)
-
-	if got := len(f.sessions.continuedTexts()); got != 1 {
-		t.Fatalf("Continue called %d times, want 1 for the judge's send-back", got)
-	}
-	if row := f.row(t); !slices.Equal(row.LoopJudged, []string{""}) {
-		t.Fatalf("loop judged trees = %q after the judge sent a read-only step back, want its empty tree",
-			row.LoopJudged)
-	}
-}
-
 func TestStepLoopSaveFailedPutIsLoggedAndLoopGoesOn(t *testing.T) {
 	t.Parallel()
 	f := newStepLoopFixture(t, nil)
@@ -262,32 +226,5 @@ func TestStepLoopSaveTurnEndClearsOwnerNudgeWithItsPrompt(t *testing.T) {
 	if row.LoopOwnerNudge != text {
 		t.Fatalf("loop owner nudge = %q after a send that did not land, want %q still pending", row.LoopOwnerNudge,
 			text)
-	}
-}
-
-// TestStepLoopSaveTurnEndClearsWatchdogNudgeWithItsPrompt checks that a turn end stores the clear of the pending
-// watchdog text only in the write of the prompt that sends it: a send that does not land leaves the text pending in the
-// store, as a restart before the prompt's write must find it.
-func TestStepLoopSaveTurnEndClearsWatchdogNudgeWithItsPrompt(t *testing.T) {
-	t.Parallel()
-	haiku := &watchLoopHaiku{replies: []watchLoopReply{watchLoopVerdict(watchVerdictLooping, watchLoopDoing)}}
-	sessions := &stepLoopSessions{continueErr: errors.New("session refused")}
-	f := newWatchLoopFixture(t, haiku, sessions, watchLoopModelLimit)
-	f.event(0, session.Started{})
-
-	f.tick(t, 5*time.Minute)
-	f.waitVerdicts(t, 1)
-	pending := f.row(t).LoopNudge
-	if pending == "" {
-		t.Fatal("loop nudge empty after a landed watchdog nudge, want it set")
-	}
-
-	f.turnEnd(5*time.Minute, session.TurnEnded{IsError: true, Subtype: "error_during_execution"})
-	row := f.waitEnd(t)
-	if row.End != stepLoopEndFailed {
-		t.Fatalf("end = %q, want failed by the refused send", row.End)
-	}
-	if row.LoopNudge != pending {
-		t.Fatalf("loop nudge = %q after a send that did not land, want %q still pending", row.LoopNudge, pending)
 	}
 }

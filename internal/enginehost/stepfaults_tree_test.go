@@ -7,7 +7,6 @@ import (
 	"slices"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -41,25 +40,25 @@ func (h *treeReadHost) Git(ctx context.Context, call hostexec.GitCall) ([]byte, 
 	return h.Host.Git(ctx, call)
 }
 
-// treeFaultFixture returns a writing step loop fixture in dir, starting at start, whose gate runs gate and whose HEAD
-// tree can be read for the first readable rounds that read it, then not.
-func treeFaultFixture(t *testing.T, dir, start, gate string, readable int) *stepLoopFixture {
+// treeFaultFixture returns a writing step loop fixture in dir, starting at start, whose HEAD tree can be
+// read for the first readable rounds that read it, then not.
+func treeFaultFixture(t *testing.T, dir, start string, readable int) *stepLoopFixture {
 	t.Helper()
 	return newStepDoneFixture(t, func(cfg *stepRunConfig) {
-		stepDoneWriting(dir, start, []string{gate}, time.Minute, &fakeGatePools{})(cfg)
+		stepDoneWriting(dir, start)(cfg)
 		cfg.host = &treeReadHost{Host: hostexec.NewLocal(), readable: readable}
 	})
 }
 
-// TestStepFaultsReachTheCallerTreeUnreadableEndsAsFault returns a commit to a writing step whose gate fails and whose HEAD
-// tree cannot be read. The failed round is not compared with a round before it or sent back: the step ends failed
-// naming store.StepFaultTree, with the read error as its reason, and nothing is sent back.
+// TestStepFaultsReachTheCallerTreeUnreadableEndsAsFault returns a commit that changes a path a
+// writing step does not own, when the step's HEAD tree cannot be read. The failed round is not compared with a round
+// before it or sent back: the step ends failed naming store.StepFaultTree, with the read error as its reason, and
+// nothing is sent back.
 func TestStepFaultsReachTheCallerTreeUnreadableEndsAsFault(t *testing.T) {
 	t.Parallel()
 	dir, start := stepDoneRepo(t)
-	commit := stepGitTestCommit(t, dir, map[string]string{stepDoneOwned: "owned\n"})
-	gate := stepDoneScript(t, `echo "--- FAIL: TestSame (0.01s)"; exit 1`)
-	f := treeFaultFixture(t, dir, start, gate, 0)
+	commit := stepGitTestCommit(t, dir, map[string]string{"other/outside.txt": "stray\n"})
+	f := treeFaultFixture(t, dir, start, 0)
 	_, done := f.start(t)
 
 	f.run.Return(stepDoneReturn(commit))
@@ -88,9 +87,8 @@ func TestStepFaultsReachTheCallerTreeUnreadableEndsAsFault(t *testing.T) {
 func TestStepFaultsReachTheCallerTreeUnreadableRoundsNotRepeats(t *testing.T) {
 	t.Parallel()
 	dir, start := stepDoneRepo(t)
-	commit := stepGitTestCommit(t, dir, map[string]string{stepDoneOwned: "owned\n"})
-	gate := stepDoneScript(t, `echo "--- FAIL: TestSame (0.01s)"; exit 1`)
-	f := treeFaultFixture(t, dir, start, gate, 1)
+	commit := stepGitTestCommit(t, dir, map[string]string{"other/outside.txt": "stray\n"})
+	f := treeFaultFixture(t, dir, start, 1)
 	_, done := f.start(t)
 
 	f.run.Return(stepDoneReturn(commit))

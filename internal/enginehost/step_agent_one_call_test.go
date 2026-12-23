@@ -20,17 +20,19 @@ func TestStepRoleOnlyStatsTheDirectoryOnTheHost(t *testing.T) {
 			f := newRefusalFixture(t)
 			step := testStep(stepA, t.TempDir())
 			step.Agent = name
-			stepGateWriteFile(
+			stepGitTestWrite(
 				t,
-				filepath.Join(step.Dir, ".claude", "agents", "project-only.md"),
+				step.Dir,
+				filepath.Join(".claude", "agents", "project-only.md"),
 				"---\nname: project-only\ndescription: Project\n---\n",
 			)
-			stepGateWriteFile(
+			stepGitTestWrite(
 				t,
-				filepath.Join(f.home, ".claude", "agents", "home-only.md"),
+				f.home,
+				filepath.Join(".claude", "agents", "home-only.md"),
 				"---\nname: home-only\ndescription: Home\n---\n",
 			)
-			stepGateWriteFile(t, filepath.Join(f.home, ".claude", "plugins", "installed_plugins.json"), "{invalid")
+			stepGitTestWrite(t, f.home, filepath.Join(".claude", "plugins", "installed_plugins.json"), "{invalid")
 			recorder := hostexectest.NewRecorder(hostexec.NewLocal())
 			step.Files = recorder
 			err := f.manager.StartStep(t.Context(), step)

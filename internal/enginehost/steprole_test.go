@@ -19,7 +19,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hostexec/hostexectest"
-	"github.com/joshsymonds/orrery/internal/reviewers"
 	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/roles/rolestest"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -268,27 +267,26 @@ func TestStepRoleCodexReviewerLaunch(t *testing.T) {
 			t.Parallel()
 			host := &selectionHost{}
 			r := newStepRoleRig(t, map[string]holderhost.Host{"b": host})
-			rev := reviewers.Reviewer{
-				Name:    "quality",
-				Harness: roles.HarnessCodex,
-				Model:   "example-review",
-				Effort:  "high",
-				Prompt:  "Review.",
+			role := roles.Role{
+				Name: "quality", Harness: roles.HarnessCodex, Model: "example-review", Effort: "high", Prompt: "Review.",
 			}
-			role := rev.Role()
+			var agents string
 			if mode == "named" {
 				r.writeRoles(t, role)
-				rev = reviewers.Reviewer{Name: rev.Name, Agent: role.Name}
-			}
-			agents, err := rev.Agents()
-			if err != nil {
-				t.Fatal(err)
+			} else {
+				def, err := json.Marshal(map[string]roles.Inline{role.Name: {
+					Prompt: role.Prompt, Harness: role.Harness, Model: role.Model, Effort: role.Effort,
+				}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				agents = string(def)
 			}
 			step := StepSession{
 				ID: stepA, Host: "b", Dir: r.dir, Files: r.files, ReadOnly: true,
-				Agent: rev.Gate().Agent, Agents: agents, Prompt: "Check the proof.", Schema: stepRoleSchema,
+				Agent: role.Name, Agents: agents, Prompt: "Check the proof.", Schema: stepRoleSchema,
 			}
-			err = r.m.StartStep(t.Context(), step)
+			err := r.m.StartStep(t.Context(), step)
 			if err == nil || !strings.Contains(err.Error(), "end of launch probe") {
 				t.Fatalf("StartStep = %v, want the host probe's refusal", err)
 			}
@@ -364,39 +362,6 @@ func TestStepRoleFileRoleLaunchesWithItsDefinition(t *testing.T) {
 		t.Fatalf("args = %q, want no --model", args)
 	}
 	checkNoAgentFolderRead(t, r.files)
-}
-
-func TestOrchestratorPlanToolsSurviveRestrictedRoleAndPlannerFallback(t *testing.T) {
-	t.Parallel()
-	for _, agent := range []string{"orchestrator", "planner"} {
-		t.Run(agent, func(t *testing.T) {
-			t.Parallel()
-			rig := newStepRoleRig(t, nil)
-			allowed := []string{"Read", "mcp__orrery__change_get", "mcp__orrery__plan_get", "mcp__orrery__plan_decide"}
-			rig.writeRoles(
-				t,
-				roles.Role{Name: agent, Harness: roles.HarnessClaude, Allow: allowed, Deny: []string{"Bash", "Write"}},
-			)
-			spawn, err := rig.m.stepSpawn(
-				StepSession{ID: stepA, Role: "orchestrator", Agent: agent, Schema: stepSchema},
-			)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var defs map[string]struct {
-				Tools  []string `json:"tools"`
-				Denied []string `json:"disallowedTools"`
-			}
-			if err = json.Unmarshal([]byte(spawn.agents), &defs); err != nil {
-				t.Fatal(err)
-			}
-			want := slices.Concat(allowed, []string{"StructuredOutput"})
-			if !spawn.step || !slices.Equal(defs[agent].Tools, want) ||
-				!slices.Equal(defs[agent].Denied, []string{"Bash", "Write"}) {
-				t.Fatalf("restricted role lost Plan tools or repository restrictions: %v", defs)
-			}
-		})
-	}
 }
 
 func TestStepRoleSchemaAllowListGetsStructuredOutput(t *testing.T) {
@@ -583,67 +548,5 @@ func TestControllerChatGPTRouting(t *testing.T) {
 	sp, err = rig.m.directorSpawn(t.Context(), "id", rig.dir, "claude", "chatgpt/test")
 	if err != nil || sp.harness != "codex" || sp.model != "gpt-native" {
 		t.Fatalf("director route: %+v %v", sp, err)
-	}
-}
-
-func TestStoredIntegrationReviewerNativeRoute(t *testing.T) {
-	t.Parallel()
-	rig := newStepRoleRig(t, nil)
-	rig.writeRoles(t, fullDirectorRole())
-	route := filepath.Join(rig.home, ".config", "orrery", "routing.toml")
-	if err := os.WriteFile(route, []byte("[models]\n\"chatgpt/astra\"=\"gpt-6.3-astra\""), 0600); err != nil {
-		t.Fatal(err)
-	}
-	defaults, err := reviewers.Merge(reviewers.Defaults())
-	if err != nil {
-		t.Fatal(err)
-	}
-	var legacy reviewers.Reviewer
-	for _, rev := range defaults {
-		if rev.Name == "integration" {
-			legacy = rev
-		}
-	}
-	legacy.Harness, legacy.Model, legacy.Tools = "", "chatgpt/astra", []string{"Read", "Bash"}
-	for _, tc := range []struct {
-		name, role                 string
-		readOnly, custom, wantList bool
-	}{
-		{"stored default", "epic-reviewer", true, false, false},
-		{"explicit restriction", "epic-reviewer", true, true, true},
-		{"writable", "epic-reviewer", false, false, true},
-		{"other role", "writer", true, false, true},
-	} {
-		rev := legacy
-		if tc.custom {
-			rev.Tools = []string{"Read"}
-		}
-		agents, renderErr := rev.Agents()
-		if renderErr != nil {
-			t.Fatal(renderErr)
-		}
-		step := StepSession{
-			Role:     tc.role,
-			ReadOnly: tc.readOnly,
-			Agent:    rev.AgentName(),
-			Agents:   agents,
-			Schema:   stepRoleSchema,
-		}
-		sp, spawnErr := rig.m.stepSpawn(step)
-		if spawnErr != nil || sp.harness != "codex" || sp.model != "gpt-6.3-astra" ||
-			sp.appendSystemPrompt != rev.Prompt ||
-			sp.readOnly != tc.readOnly ||
-			sp.schema != step.Schema ||
-			(sp.tools != nil) != tc.wantList {
-			t.Errorf(
-				"%s: harness=%q model=%q tools=%v readOnly=%t error=%v",
-				tc.name,
-				sp.harness,
-				sp.model,
-				sp.tools,
-				sp.readOnly,
-				spawnErr,
-			)
-		}
 	}
 }

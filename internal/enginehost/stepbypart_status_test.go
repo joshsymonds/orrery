@@ -10,15 +10,13 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// TestStepByPartStatusRPCKeepsFullStep checks that the StepStatus RPC still answers the whole step: the stored result,
-// and each check's detail, stdout, stderr and log. The state-only object is made by the tool, not by this RPC.
+// TestStepByPartStatusRPCKeepsFullStep checks that the StepStatus RPC still answers the whole step: the stored result
+// and each check's detail. The state-only object is made by the tool, not by this RPC.
 func TestStepByPartStatusRPCKeepsFullStep(t *testing.T) {
 	t.Parallel()
 	row := fullStepRow()
 	row.Checks = []store.StepCheck{{
-		Round: 1, Name: "gate", OK: false,
-		Detail: "invented-detail", Stdout: "invented-stdout", Stderr: "invented-stderr",
-		Log: "/invented/gate.log",
+		Round: 1, Name: "clean", OK: false, Detail: "invented-detail",
 	}}
 	fake := &fakeStepCommands{row: row}
 	path, stop := startServerWithSteps(t, nil, fake)
@@ -47,20 +45,5 @@ func TestStepByPartStatusRPCKeepsFullStep(t *testing.T) {
 		t.Errorf("check detail = %q, want invented-detail", got)
 	} else {
 		t.Logf("check detail = %s", got)
-	}
-	if got := check.GetStdout(); got != "invented-stdout" {
-		t.Errorf("check stdout = %q, want invented-stdout", got)
-	} else {
-		t.Logf("check stdout = %s", got)
-	}
-	if got := check.GetStderr(); got != "invented-stderr" {
-		t.Errorf("check stderr = %q, want invented-stderr", got)
-	} else {
-		t.Logf("check stderr = %s", got)
-	}
-	if got := check.GetLog(); got != "/invented/gate.log" {
-		t.Errorf("check log = %q, want /invented/gate.log", got)
-	} else {
-		t.Logf("check log = %s", got)
 	}
 }

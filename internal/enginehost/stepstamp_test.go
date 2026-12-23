@@ -5,13 +5,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 // stepStampValid is the settings file of a stamped folder: a stamp whose env carries a second key beside its base URL.
 const stepStampValid = `{"env":{"ANTHROPIC_BASE_URL":"http://127.0.0.1:9/ctx/example","ORRERY_STAMP_MARK":"kept"}}`
 
-// stepStampSettings is the --settings value of a call from a folder under stepStampValid. The monitor call is a Haiku
+// stepStampSettings is the --settings value of a call from a folder under stepStampValid. The purpose call is a Haiku
 // call, so its user CLAUDE.md is the one under the Haiku caller's HOME, haikuHome.
 const stepStampSettings = `{"disableAllHooks":true,"env":{"ANTHROPIC_BASE_URL":"http://127.0.0.1:9/ctx/example",` +
 	`"ORRERY_STAMP_MARK":"kept"},"claudeMdExcludes":["` + haikuMemory + `"]}`
@@ -50,18 +49,13 @@ func stepStampTestLinked(t *testing.T, home, repo string) string {
 	return resolved
 }
 
-// stepStampStart returns a start with a two-minute model limit: a writing step in a linked worktree of repo, or a
-// read-only step of repo.
+// stepStampStart returns the start of a writing step in a linked worktree of repo, or of a read-only step of repo.
 func stepStampStart(t *testing.T, home, repo string, readOnly bool) StepStart {
 	t.Helper()
-	var start StepStart
 	if readOnly {
-		start = stepStartReadOnly(repo, "")
-	} else {
-		start = stepStartWriting(stepStampTestLinked(t, home, repo))
+		return stepStartReadOnly(repo, "")
 	}
-	start.ModelLimit = 2 * time.Minute
-	return start
+	return stepStartWriting(stepStampTestLinked(t, home, repo))
 }
 
 // newStepStampFixture returns the wiring fixture of newStepWireFixture with environ as the Steps' environment, worktrees
@@ -105,40 +99,25 @@ func TestStepsStartGivesEachStepItsFolderStamp(t *testing.T) {
 			t.Parallel()
 			home, repo := stepStampTestHome(t, tc.body)
 			dir := haikuDir(t)
-			h := NewHaiku(HaikuConfig{Claude: haikuWriteFake(t, dir, haikuFake{stdout: stepWireMonitorLine}),
+			h := NewHaiku(HaikuConfig{Claude: haikuWriteFake(t, dir, haikuFake{stdout: stepPurposeReplyLine}),
 				Environ: haikuEnviron()})
 			environ := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home}
 			f := newStepStampFixture(t, environ, filepath.Join(home, "worktrees"), h)
 
-			start := stepStampStart(t, home, repo, tc.readOnly)
-			// A purpose stops a Haiku call for one from running beside the monitor call the run count below checks.
-			start.Purpose = "Watch the step's limit."
-			id, err := f.steps.Start(t.Context(), start)
+			id, err := f.steps.Start(t.Context(), stepStampStart(t, home, repo, tc.readOnly))
 			if err != nil {
 				t.Fatalf("Start: %v", err)
 			}
-			f.clock.set(2 * time.Minute)
+			stepPurposeWaitIdle(t, f)
 
-			stepStartAwait(t, engineOf(f.steps), "the overtime verdict", func() bool {
-				row, err := f.store.Step(t.Context(), id)
-				return err == nil && len(row.Verdicts) > 0
-			})
-			row, err := f.store.Step(t.Context(), id)
-			if err != nil {
-				t.Fatalf("read step: %v", err)
-			}
-			if len(row.Verdicts) != 1 || row.Verdicts[0].Trip != string(watchTripOvertime) || row.End != "" {
-				t.Fatalf(
-					"verdicts %+v and end %q, want one overtime verdict and the step running",
-					row.Verdicts,
-					row.End,
-				)
+			if row := stepPurposeRow(t, f, id); row.Purpose != stepPurposeAnswer || row.End != "" {
+				t.Fatalf("purpose %q and end %q, want the purpose call's answer and the step running", row.Purpose, row.End)
 			}
 			if runs := haikuRuns(t, dir); runs != 1 {
-				t.Fatalf("haiku claude ran %d times, want one monitor call", runs)
+				t.Fatalf("haiku claude ran %d times, want one purpose call", runs)
 			}
 			if got := stepStampTestSettings(t, dir); got != tc.want {
-				t.Errorf("monitor --settings is %s, want %s", got, tc.want)
+				t.Errorf("purpose call --settings is %s, want %s", got, tc.want)
 			}
 		})
 	}
@@ -162,7 +141,7 @@ func TestStepsStartRefusesStepUnderUnparseableStamp(t *testing.T) {
 				t.Fatal(err)
 			}
 			dir := haikuDir(t)
-			h := NewHaiku(HaikuConfig{Claude: haikuWriteFake(t, dir, haikuFake{stdout: stepWireMonitorLine}),
+			h := NewHaiku(HaikuConfig{Claude: haikuWriteFake(t, dir, haikuFake{stdout: stepPurposeReplyLine}),
 				Environ: haikuEnviron()})
 			f := newStepStampFixture(t, []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home}, worktrees, h)
 
@@ -229,7 +208,7 @@ func TestStepsStartRefusesWithoutAbsoluteHome(t *testing.T) {
 				t.Fatal(err)
 			}
 			dir := haikuDir(t)
-			h := NewHaiku(HaikuConfig{Claude: haikuWriteFake(t, dir, haikuFake{stdout: stepWireMonitorLine}),
+			h := NewHaiku(HaikuConfig{Claude: haikuWriteFake(t, dir, haikuFake{stdout: stepPurposeReplyLine}),
 				Environ: haikuEnviron()})
 			environ := append([]string{"PATH=" + os.Getenv("PATH")}, tc.home(home)...)
 			f := newStepStampFixture(t, environ, worktrees, h)

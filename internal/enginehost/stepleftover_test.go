@@ -131,22 +131,16 @@ func (o *signalObserver) Return(turn session.TurnEnded) {
 	o.handedOnce.Do(func() { close(o.handed) })
 }
 
-// awaitStepEnd waits for the stored end of the step id through a subscription to it, and returns the ended row.
+// awaitStepEnd waits until the loop of step id has ended it, and returns the ended row.
 func awaitStepEnd(t *testing.T, steps *Steps, id string) store.StepRow {
 	t.Helper()
-	sub, err := steps.Subscribe(t.Context(), []string{id})
-	if err != nil {
-		t.Fatalf("Subscribe to step %s: %v", id, err)
+	steps.mu.Lock()
+	run := steps.runs[id]
+	steps.mu.Unlock()
+	if run != nil {
+		<-run.ended
 	}
-	defer sub.Close()
-	for {
-		<-sub.Ready()
-		for _, row := range sub.Take() {
-			if row.End != "" {
-				return row
-			}
-		}
-	}
+	return stepRowOf(t, steps, id)
 }
 
 // TestStepTurnWithOnlyAShellTaskListedIsHanded covers a turn that ends while a background shell task is listed and no

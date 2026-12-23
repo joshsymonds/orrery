@@ -27,30 +27,16 @@ func (a *stepCtlDropApplier) ApplyEngine(ctx context.Context, ops []store.Engine
 	return a.db.ApplyEngine(ctx, ops, now)
 }
 
-// startNoticeStep starts a read-only step at the head of repo under epic, which empty leaves unnamed, and returns its id.
-func (f *stepCtlFixture) startNoticeStep(t *testing.T, repo, epic string) string {
-	t.Helper()
-	start := stepStartReadOnly(repo, stepGitTestRun(t, repo, "rev-parse", "HEAD"))
-	start.Epic = epic
-	id, err := f.steps.Start(t.Context(), start)
-	if err != nil {
-		t.Fatalf("Start read-only step: %v", err)
-	}
-	return id
-}
-
 // restartSteps returns a Steps over the fixture's store and sessions, with writer. It is closed at cleanup.
 func (f *stepCtlFixture) restartSteps(t *testing.T, writer *Writer) *Steps {
 	t.Helper()
 	steps := NewSteps(StepsConfig{
-		Sessions:     f.sessions,
-		Store:        f.store,
-		Writer:       writer,
-		Pools:        f.pools,
-		Worktrees:    f.worktrees,
-		Environ:      f.environ,
-		Logger:       slog.New(slog.DiscardHandler),
-		GateStateDir: f.gateStateDir,
+		Sessions:  f.sessions,
+		Store:     f.store,
+		Writer:    writer,
+		Worktrees: f.worktrees,
+		Environ:   f.environ,
+		Logger:    slog.New(slog.DiscardHandler),
 	})
 	t.Cleanup(steps.Close)
 	return steps
@@ -60,8 +46,8 @@ func TestStepsReconcileEndsTheKeptStepWhenAnotherEndIsDropped(t *testing.T) {
 	t.Parallel()
 	f := newStepCtlFixture(t)
 	repo := stepGitTestRepo(t)
-	kept := f.startNoticeStep(t, repo, "")
-	dropped := f.startNoticeStep(t, repo, "")
+	kept := f.startReadOnly(t, repo)
+	dropped := f.startReadOnly(t, repo)
 	f.steps.Close()
 
 	writer := NewWriter(WriterConfig{

@@ -7,14 +7,11 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
-	"github.com/joshsymonds/orrery/internal/gates"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -41,36 +38,29 @@ func (f *stepCtlSessions) stoppedIDs() []string {
 }
 
 // stepCtlFixture holds a store, a writer and fake sessions shared by every Steps the test builds, with worktrees under
-// t.TempDir() and the gates' holders under a state directory of the test's own, so a restarted Steps finds them. Each
-// Steps is closed at cleanup.
+// t.TempDir(). Each Steps is closed at cleanup.
 type stepCtlFixture struct {
-	steps        *Steps
-	sessions     *stepCtlSessions
-	store        *store.Store
-	writer       *Writer
-	worktrees    string
-	gateStateDir string
-	pools        *fakeGatePools
-	environ      []string
+	steps     *Steps
+	sessions  *stepCtlSessions
+	store     *store.Store
+	writer    *Writer
+	worktrees string
+	environ   []string
 }
 
-// newStepCtlFixture returns a fixture with one Steps over a real store and writer. Its environment names a config home
-// whose machine pool file declares the pools stepGateFileText's gate needs and the default gate pool.
+// newStepCtlFixture returns a fixture with one Steps over a real store and writer.
 func newStepCtlFixture(t *testing.T) *stepCtlFixture {
 	t.Helper()
 	s, _ := openStore(t)
 	writer := NewWriter(WriterConfig{Applier: s})
 	startRun(t, writer)
 	home := t.TempDir()
-	stepGateMachinePoolsFile(t, home, "pool_a", "pool_b", gates.DefaultPool)
 	f := &stepCtlFixture{
-		store:        s,
-		writer:       writer,
-		worktrees:    t.TempDir(),
-		gateStateDir: gateShortStateDir(t),
-		pools:        &fakeGatePools{},
-		environ:      []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + home},
-		sessions:     &stepCtlSessions{stepStartSessions: &stepStartSessions{writer: writer}},
+		store:     s,
+		writer:    writer,
+		worktrees: t.TempDir(),
+		environ:   []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + home},
+		sessions:  &stepCtlSessions{stepStartSessions: &stepStartSessions{writer: writer}},
 	}
 	f.steps = f.newSteps(t)
 	return f
@@ -80,14 +70,12 @@ func newStepCtlFixture(t *testing.T) *stepCtlFixture {
 func (f *stepCtlFixture) newSteps(t *testing.T) *Steps {
 	t.Helper()
 	steps := NewSteps(StepsConfig{
-		Sessions:     f.sessions,
-		Store:        f.store,
-		Writer:       f.writer,
-		Pools:        f.pools,
-		Worktrees:    f.worktrees,
-		Environ:      f.environ,
-		Logger:       slog.New(slog.DiscardHandler),
-		GateStateDir: f.gateStateDir,
+		Sessions:  f.sessions,
+		Store:     f.store,
+		Writer:    f.writer,
+		Worktrees: f.worktrees,
+		Environ:   f.environ,
+		Logger:    slog.New(slog.DiscardHandler),
 	})
 	t.Cleanup(steps.Close)
 	return steps
@@ -118,25 +106,6 @@ func (f *stepCtlFixture) startReadOnly(t *testing.T, repo string) string {
 	return id
 }
 
-// startGated starts a writing step in linked that names gate unit from a gates file in t.TempDir(). The gate writes its
-// pid to pidFile and runs until it is killed, by Stop, Close or the cleanup's Close, so it is running whenever the test
-// acts on it. Its 300-second limit, which a gate must have, only ends a gate nothing killed. Its done return names the
-// workspace's HEAD, so every commit check passes and the gate runs.
-func (f *stepCtlFixture) startGated(t *testing.T, linked, pidFile string) string {
-	t.Helper()
-	gatesFile := filepath.Join(t.TempDir(), "gates.toml")
-	script := fmt.Sprintf(`echo $$ > %q; exec sleep infinity`, pidFile)
-	stepGateWriteFile(t, gatesFile, stepGateFileText(stepGateShell(t), script, 300))
-	id, err := f.steps.Start(t.Context(), stepGateNamedStart(linked, "unit", gatesFile))
-	if err != nil {
-		t.Fatalf("Start writing step: %v", err)
-	}
-	head := stepGitTestRun(t, linked, "rev-parse", "HEAD")
-	raw := fmt.Sprintf(`{"status":%q,"commit":%q}`, stepLoopDone, head)
-	f.started(t, id).Observer.Return(session.TurnEnded{StructuredOutput: []byte(raw)})
-	return id
-}
-
 // endStep returns a done return for step id, with the default done status, and waits until its row ends.
 func (f *stepCtlFixture) endStep(t *testing.T, id string) {
 	t.Helper()
@@ -146,36 +115,6 @@ func (f *stepCtlFixture) endStep(t *testing.T, id string) {
 		row, err := f.steps.Status(t.Context(), id)
 		return err == nil && row.End != ""
 	})
-}
-
-// stepCtlGatePid returns the pid a gate wrote to path, and false until it has written one.
-func stepCtlGatePid(path string) (int, bool) {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return 0, false
-	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
-	return pid, err == nil
-}
-
-// stepCtlAwaitGatePid waits until a gate writes its pid to path and returns it.
-// It fails at once when the work of eng has finished first.
-func stepCtlAwaitGatePid(t *testing.T, eng engine, path string) int {
-	t.Helper()
-	stepStartAwait(t, eng, "the gate to start", func() bool {
-		_, ok := stepCtlGatePid(path)
-		return ok
-	})
-	pid, _ := stepCtlGatePid(path)
-	return pid
-}
-
-// stepCtlRequireKilled fails the test unless no process has pid.
-func stepCtlRequireKilled(t *testing.T, pid int) {
-	t.Helper()
-	if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
-		t.Fatalf("gate process %d still exists after Stop or Close: kill(0) = %v", pid, err)
-	}
 }
 
 func TestStepsStopEndsRunningStepStoppedAndRemovesItsWorktree(t *testing.T) {
@@ -207,31 +146,6 @@ func TestStepsStopEndsRunningStepStoppedAndRemovesItsWorktree(t *testing.T) {
 	}
 	if list := stepWorktreeTestWorktrees(t, repo); strings.Contains(list, id) {
 		t.Errorf("git still lists the step worktree after Stop:\n%s", list)
-	}
-}
-
-func TestStepsStopKillsGateAndReturnsPromptly(t *testing.T) {
-	t.Parallel()
-	f := newStepCtlFixture(t)
-	linked := stepWorktreeTestAddLinked(t, stepGitTestRepo(t))
-	pidFile := filepath.Join(t.TempDir(), "gate.pid")
-	id := f.startGated(t, linked, pidFile)
-	pid := stepCtlAwaitGatePid(t, engineOf(f.steps), pidFile)
-
-	if err := f.steps.Stop(t.Context(), id); err != nil {
-		t.Fatalf("Stop: %v", err)
-	}
-	stepCtlRequireKilled(t, pid)
-
-	row, err := f.steps.Status(t.Context(), id)
-	if err != nil {
-		t.Fatalf("Status: %v", err)
-	}
-	if row.End != "stopped" {
-		t.Errorf("end = %q, want stopped", row.End)
-	}
-	if got := f.sessions.stoppedIDs(); len(got) != 1 || got[0] != id {
-		t.Errorf("session Stop calls = %v, want [%s]", got, id)
 	}
 }
 
@@ -353,32 +267,6 @@ func TestStepsReconcileEndsOpenRowsEngineRestartedAndRemovesWorktrees(t *testing
 	}
 }
 
-func TestStepsCloseKillsGateAndLeavesRowsOpen(t *testing.T) {
-	t.Parallel()
-	f := newStepCtlFixture(t)
-	linked := stepWorktreeTestAddLinked(t, stepGitTestRepo(t))
-	pidFile := filepath.Join(t.TempDir(), "gate.pid")
-	id := f.startGated(t, linked, pidFile)
-	pid := stepCtlAwaitGatePid(t, engineOf(f.steps), pidFile)
-
-	f.steps.Close()
-
-	f.steps.mu.Lock()
-	live := len(f.steps.loops)
-	f.steps.mu.Unlock()
-	if live != 0 {
-		t.Errorf("%d loops still running after Close, want none", live)
-	}
-	stepCtlRequireKilled(t, pid)
-	open, err := f.store.OpenSteps(t.Context())
-	if err != nil {
-		t.Fatalf("OpenSteps: %v", err)
-	}
-	if len(open) != 1 || open[0].ID != id {
-		t.Errorf("open step rows after Close = %v, want [%s]", stepCtlRowIDs(open), id)
-	}
-}
-
 // stepCtlRowIDs returns the ids of rows in order.
 func stepCtlRowIDs(rows []store.StepRow) []string {
 	ids := make([]string, 0, len(rows))
@@ -412,18 +300,5 @@ func TestStepsReconcileEndsEveryRowWhenAWorktreeCannotBeRemoved(t *testing.T) {
 		if row.End != "engine_restarted" {
 			t.Errorf("step %s end = %q, want engine_restarted although its worktree could not be removed", id, row.End)
 		}
-	}
-}
-
-func TestStepsStopForPausePersistsCause(t *testing.T) {
-	t.Parallel()
-	f := newStepCtlFixture(t)
-	id := f.startReadOnly(t, stepGitTestRepo(t))
-	if err := f.steps.StopForPause(t.Context(), id); err != nil {
-		t.Fatal(err)
-	}
-	row, err := f.steps.Status(t.Context(), id)
-	if err != nil || row.End != stepStoppedEnd || row.Reason != store.ChangePauseReason {
-		t.Fatalf("paused step: %s %q %v", row.End, row.Reason, err)
 	}
 }

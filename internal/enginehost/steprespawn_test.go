@@ -150,34 +150,6 @@ func TestStepsStartCarriesInlineAgentsToSessionAndRow(t *testing.T) {
 	}
 }
 
-func TestAgentGateStartMayCarryInlineAgents(t *testing.T) {
-	t.Parallel()
-	f := newStepStartFixture(t)
-	gate := stepAgentGate(inlineAgentName)
-	start := stepStartReadOnly(stepGitTestRepo(t), "HEAD")
-	start.Agent = ""
-	start.Schema = ""
-	start.Prompt = "review the change"
-	start.AgentGate = &gate
-	start.Agents = inlineAgentsJSON
-	id, err := f.steps.Start(t.Context(), start)
-	if err != nil {
-		t.Fatalf("Start of an agent gate with inline agents: %v", err)
-	}
-	session := f.sessions.first(t)
-	if session.Agent != inlineAgentName || session.Agents != inlineAgentsJSON {
-		t.Fatalf("session agent = %q agents = %q, want %q and %q", session.Agent, session.Agents,
-			inlineAgentName, inlineAgentsJSON)
-	}
-	row, err := f.store.Step(t.Context(), id)
-	if err != nil {
-		t.Fatalf("Step: %v", err)
-	}
-	if row.Agents != inlineAgentsJSON {
-		t.Fatalf("steps row agents = %q, want %q", row.Agents, inlineAgentsJSON)
-	}
-}
-
 func TestContinueRespawnsIdleStoppedStepWithStoredLaunch(t *testing.T) {
 	t.Parallel()
 	sink := &fakeSink{}
@@ -224,8 +196,8 @@ func TestContinueRespawnsIdleStoppedStepWithStoredLaunch(t *testing.T) {
 	if !hasFlagValue(args[1], "--agent", "reviewer") {
 		t.Fatalf("respawn args = %q, want --agent reviewer", args[1])
 	}
-	// The step is a writing step with no epic, which is not offered upkeep, so its respawned session is given the schema
-	// as it was started with, and the flag's value is matched whole, not field by field.
+	// The respawned session is given the schema as it was started with, and the flag's value is matched whole, not field
+	// by field.
 	if !strings.Contains(args[1], "--json-schema "+stepSchema) {
 		t.Fatalf("respawn args = %q, want --json-schema %s", args[1], stepSchema)
 	}

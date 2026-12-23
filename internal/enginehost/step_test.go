@@ -104,14 +104,13 @@ func newStepStartFixtureOn(t *testing.T, hosts hostexec.Hosts) *stepStartFixture
 	sessions := &stepStartSessions{writer: writer}
 	worktrees := t.TempDir()
 	steps := NewSteps(StepsConfig{
-		Sessions:     sessions,
-		Store:        s,
-		Writer:       writer,
-		Worktrees:    worktrees,
-		Environ:      []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir()},
-		Logger:       slog.New(slog.DiscardHandler),
-		GateStateDir: gateShortStateDir(t),
-		Hosts:        hosts,
+		Sessions:  sessions,
+		Store:     s,
+		Writer:    writer,
+		Worktrees: worktrees,
+		Environ:   []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir()},
+		Logger:    slog.New(slog.DiscardHandler),
+		Hosts:     hosts,
 	})
 	t.Cleanup(func() {
 		steps.mu.Lock()
@@ -123,7 +122,7 @@ func newStepStartFixtureOn(t *testing.T, hosts hostexec.Hosts) *stepStartFixture
 	return &stepStartFixture{steps: steps, sessions: sessions, store: s, worktrees: worktrees}
 }
 
-// stepStartWriting returns a valid writing start in workspace, with one owned path and no gate.
+// stepStartWriting returns a valid writing start in workspace, with one owned path.
 func stepStartWriting(workspace string) StepStart {
 	return StepStart{
 		Agent:     "implementer",
@@ -260,16 +259,14 @@ func TestStepsStartWritingHandsStartStepTheStepAndRunsItsLoop(t *testing.T) {
 		t.Fatal("StartStep got a nil Observer")
 	}
 	want := store.StepAdd{
-		ID:         id,
-		Agent:      start.Agent,
-		Prompt:     start.Prompt,
-		Schema:     start.Schema,
-		Workspace:  linked,
-		Revision:   commit,
-		DoneValue:  stepLoopDone,
-		Owned:      []string{stepDoneOwned},
-		GateLimit:  stepDefaultGateLimit,
-		ModelLimit: stepDefaultModelLimit,
+		ID:        id,
+		Agent:     start.Agent,
+		Prompt:    start.Prompt,
+		Schema:    start.Schema,
+		Workspace: linked,
+		Revision:  commit,
+		DoneValue: stepLoopDone,
+		Owned:     []string{stepDoneOwned},
 	}
 	want.PromptBytes = int64(len(start.Prompt))
 	if len(step.Ops) != 1 || !reflect.DeepEqual(step.Ops[0], want) {
@@ -290,7 +287,7 @@ func TestStepsStartWritingHandsStartStepTheStepAndRunsItsLoop(t *testing.T) {
 	}
 }
 
-func TestStepsStartWritingDefaultsDoneValueGateLimitAndRevision(t *testing.T) {
+func TestStepsStartWritingDefaultsDoneValueAndRevision(t *testing.T) {
 	t.Parallel()
 	f := newStepStartFixture(t)
 	repo := stepGitTestRepo(t)
@@ -305,16 +302,14 @@ func TestStepsStartWritingDefaultsDoneValueGateLimitAndRevision(t *testing.T) {
 	}
 
 	want := store.StepAdd{
-		ID:         id,
-		Agent:      start.Agent,
-		Prompt:     start.Prompt,
-		Schema:     start.Schema,
-		Workspace:  linked,
-		Revision:   commit,
-		DoneValue:  stepDefaultDone,
-		Owned:      []string{stepDoneOwned},
-		GateLimit:  stepDefaultGateLimit,
-		ModelLimit: stepDefaultModelLimit,
+		ID:        id,
+		Agent:     start.Agent,
+		Prompt:    start.Prompt,
+		Schema:    start.Schema,
+		Workspace: linked,
+		Revision:  commit,
+		DoneValue: stepDefaultDone,
+		Owned:     []string{stepDoneOwned},
 	}
 	want.PromptBytes = int64(len(start.Prompt))
 	got, ok := f.sessions.first(t).Ops[0].(store.StepAdd)

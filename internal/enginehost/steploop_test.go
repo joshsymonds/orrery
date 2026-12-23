@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"reflect"
 	"strings"
@@ -156,11 +157,9 @@ func newStepLoopFixture(t *testing.T, continueErr error) *stepLoopFixture {
 		fixture.cleaned++
 		return nil
 	}
-	// Every fixture's step has the id stepLoopID, so its gate's holder would be named alike in every test. A state
-	// directory of the fixture's own keeps the holders of tests that run in parallel apart.
 	fixture.run = newStepRun(stepRunConfig{
 		id: stepLoopID, schema: stepLoopSchema, doneValue: stepLoopDone, sessions: fixture.sessions, store: s,
-		writer: writer, logger: slog.New(slog.DiscardHandler), cleanup: cleanup, stateDir: gateShortStateDir(t),
+		writer: writer, logger: slog.New(slog.DiscardHandler), cleanup: cleanup,
 		host: hostexec.NewLocal(),
 	})
 	return fixture
@@ -301,53 +300,41 @@ func TestStepLoopSchemaFailureThenGoodReturnIsDone(t *testing.T) {
 	}
 }
 
-// TestStepLoopChangingFailuresAreSentBackPastFourRounds runs a step whose return check refuses five returns, each on
-// another field, and then passes the sixth. Each failed round differs from every one before it, so each is sent back,
-// the fifth too, and the passing return ends the step done.
+// TestStepLoopChangingFailuresAreSentBackPastFourRounds runs a step whose schema refuses five returns, each on another
+// field, and then passes the sixth. Each failed round differs from every one before it, so each is sent back, the fifth
+// too, and the passing return ends the step done.
 func TestStepLoopChangingFailuresAreSentBackPastFourRounds(t *testing.T) {
 	t.Parallel()
-	check := func(_ context.Context, value json.RawMessage) []string {
-		var ret struct {
-			Note string `json:"note"`
-		}
-		if err := json.Unmarshal(value, &ret); err != nil || ret.Note == "final" {
-			return nil
-		}
-		return []string{"tasks[" + ret.Note + "]: is empty"}
-	}
-	f := newStepDoneFixture(t, func(cfg *stepRunConfig) { cfg.returnCheck = check })
+	const schema = `{"type":"object","properties":{"status":{"type":"string"},"a":{"type":"string"},` +
+		`"b":{"type":"string"},"c":{"type":"string"},"d":{"type":"string"},"e":{"type":"string"}}}`
+	f := newStepDoneFixture(t, func(cfg *stepRunConfig) { cfg.schema = schema })
 	_, done := f.start(t)
 
-	failing := []string{"0", "1", "2", "3", "4"}
-	for _, note := range failing {
-		f.run.Return(judgeLoopDone(note))
+	failing := []string{"a", "b", "c", "d", "e"}
+	for _, field := range failing {
+		value := fmt.Sprintf(`{"status":%q,%q:1}`, stepLoopDone, field)
+		f.run.Return(session.TurnEnded{StructuredOutput: json.RawMessage(value)})
 	}
-	f.run.Return(judgeLoopDone("final"))
+	f.run.Return(session.TurnEnded{StructuredOutput: json.RawMessage(`{"status":"DONE"}`)})
 	waitRunEnd(t, done)
 
 	continued := f.sessions.continuedTexts()
 	if len(continued) != len(failing) {
 		t.Fatalf("Continue called %d times, want %d, once for each changed failure", len(continued), len(failing))
 	}
-	if !strings.Contains(continued[4], "tasks[4]: is empty") {
+	if !strings.Contains(continued[4], "$.e: ") {
 		t.Errorf("fifth Continue text %q does not name the fifth failure", continued[4])
 	}
 	row := f.row(t)
 	if row.End != stepLoopEndDone {
 		t.Fatalf("end = %q reason %q, want done", row.End, row.Reason)
 	}
-	var returns []store.StepCheck
-	for _, check := range row.Checks {
-		if check.Name == stepLoopReturnName {
-			returns = append(returns, check)
-		}
+	if len(row.Checks) != len(failing)+1 {
+		t.Fatalf("checks = %+v, want one per round", row.Checks)
 	}
-	if len(returns) != len(failing)+1 {
-		t.Fatalf("return checks = %+v, want one per round", returns)
-	}
-	for i, check := range returns[:len(failing)] {
+	for i, check := range row.Checks[:len(failing)] {
 		if check.Round != i+1 || check.OK {
-			t.Errorf("return check %d = %+v, want round %d failing", i, check, i+1)
+			t.Errorf("check %d = %+v, want round %d failing", i, check, i+1)
 		}
 	}
 }
@@ -384,27 +371,6 @@ func TestStepLoopRoundThatRepeatsAnEarlierRoundEndsChecksFailed(t *testing.T) {
 	}
 	if len(row.Checks) != 3 {
 		t.Fatalf("checks = %+v, want one per round", row.Checks)
-	}
-}
-
-func TestStepRunEventsReachWatch(t *testing.T) {
-	t.Parallel()
-	f := newStepLoopFixture(t, nil)
-	clock := newIdleClock()
-	cfg := f.run.stepRunConfig
-	cfg.now = clock.now
-	cfg.modelLimit = time.Hour
-	f.run = newStepRun(cfg)
-
-	f.run.Event(session.Started{})
-	f.run.Event(session.Block{Kind: session.BlockText, Text: "reply text"})
-	if got := f.run.watch.recent(clock.now()); !strings.Contains(got, "reply text") {
-		t.Fatalf("recent = %q, want the reply block", got)
-	}
-	clock.advance(5 * time.Minute)
-	trip, ok := f.run.watch.due(clock.now())
-	if !ok || trip.Kind != watchTripPeriodic {
-		t.Fatalf("due = %+v, %v, want a periodic trip after five minutes of turn time", trip, ok)
 	}
 }
 

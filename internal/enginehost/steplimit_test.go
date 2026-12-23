@@ -6,56 +6,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
-	"github.com/joshsymonds/orrery/internal/gates"
 	"github.com/joshsymonds/orrery/internal/store"
 )
-
-// TestStepsStartStoresModelLimit covers R1: the StartStep limit on model time is accepted and stored, and zero means
-// the 60 minute default. Both writing and read-only starts store the resolved limit on their step row.
-func TestStepsStartStoresModelLimit(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		name     string
-		limit    time.Duration
-		want     time.Duration
-		readOnly bool
-	}{
-		{name: "writing zero is the default", limit: 0, want: 60 * time.Minute},
-		{name: "writing 90 seconds is stored", limit: 90 * time.Second, want: 90 * time.Second},
-		{name: "read-only zero is the default", limit: 0, want: 60 * time.Minute, readOnly: true},
-		{name: "read-only 90 seconds is stored", limit: 90 * time.Second, want: 90 * time.Second, readOnly: true},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			f := newStepStartFixture(t)
-			repo := stepGitTestRepo(t)
-			var start StepStart
-			if tc.readOnly {
-				revision := stepGitTestRun(t, repo, "rev-parse", "HEAD")
-				start = stepStartReadOnly(repo, revision)
-			} else {
-				start = stepStartWriting(stepWorktreeTestAddLinked(t, repo))
-			}
-			start.ModelLimit = tc.limit
-
-			id, err := f.steps.Start(t.Context(), start)
-			if err != nil {
-				t.Fatalf("Start: %v", err)
-			}
-			row, err := f.steps.Status(t.Context(), id)
-			if err != nil {
-				t.Fatalf("Status: %v", err)
-			}
-			if row.ModelLimit != tc.want {
-				t.Fatalf("ModelLimit = %v, want %v", row.ModelLimit, tc.want)
-			}
-		})
-	}
-}
 
 // stepLimitSessions is a stepLoopSessions whose Release returns releaseErr.
 type stepLimitSessions struct {
@@ -214,21 +168,20 @@ func TestStepErrorWithoutLimitIsNotLimited(t *testing.T) {
 	}
 }
 
-// TestStepLimitDropsHoldAndNudgesAndSpendsNothing covers R1: a limited turn drops the hold and both nudges pending for
-// it, stores that state, and sends no continue, so it spends no round.
-func TestStepLimitDropsHoldAndNudgesAndSpendsNothing(t *testing.T) {
+// TestStepLimitDropsHoldKeepsOwnerWordsAndSpendsNothing covers R1: a limited turn drops the hold, keeps the owner's
+// pending words for the resume, stores that state, and sends no continue, so it spends no round.
+func TestStepLimitDropsHoldKeepsOwnerWordsAndSpendsNothing(t *testing.T) {
 	t.Parallel()
 	f := newStepLimitFixture(t)
 	f.run.held.Store(true)
-	f.run.nudge = "watchdog nudge"
 	f.run.ownerNudge = "owner nudge"
 	f.start(t)
 
 	limitTurn(f.run)
 	row := f.awaitLimited(t)
-	if row.LoopHeld || row.LoopNudge != "" || row.LoopOwnerNudge != "owner nudge" {
-		t.Fatalf("held %t, nudge %q, owner nudge %q, want the hold and the watchdog's nudge dropped and the "+
-			"owner's words kept for the resume", row.LoopHeld, row.LoopNudge, row.LoopOwnerNudge)
+	if row.LoopHeld || row.LoopOwnerNudge != "owner nudge" {
+		t.Fatalf("held %t, owner nudge %q, want the hold dropped and the owner's words kept for the resume",
+			row.LoopHeld, row.LoopOwnerNudge)
 	}
 	if row.LoopRound != 0 || len(row.LoopFailures) != 0 || row.End != "" {
 		t.Fatalf(
@@ -297,33 +250,6 @@ func TestStepLimitedRunIgnoresExit(t *testing.T) {
 	}
 	if row := f.row(t); row.End != "" {
 		t.Fatalf("End = %q after an exit of a limited run, want open", row.End)
-	}
-}
-
-// TestStepLimitedRunSkipsTicks covers R1: a limited run arms no deadline, so the agent gate's limit, passed by the
-// clock's reading, ends nothing.
-func TestStepLimitedRunSkipsTicks(t *testing.T) {
-	t.Parallel()
-	clock := &watchLoopClock{at: watchEpoch()}
-	timers := &stepDeadlineTimers{}
-	f := newStepLimitFixture(t)
-	f.run.newTimer = timers.newTimer
-	f.run.now = clock.now
-	f.run.started = watchEpoch()
-	f.run.agentGate = &gates.Gate{Name: "reviewer", Agent: "reviewer", Limit: time.Minute}
-	f.start(t)
-
-	limitTurn(f.run)
-	f.awaitLimited(t)
-	clock.set(time.Hour)
-	if err := f.run.do(t.Context(), func(context.Context) error { return nil }); err != nil {
-		t.Fatalf("owner action after the gate limit passed a limited run: %v, want the run still running", err)
-	}
-	if _, armed := timers.armedDuration(); armed {
-		t.Fatal("limited run has a deadline armed, want none")
-	}
-	if row := f.row(t); row.End != "" {
-		t.Fatalf("End = %q after the gate limit passed a limited run, want open", row.End)
 	}
 }
 

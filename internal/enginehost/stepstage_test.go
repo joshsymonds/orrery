@@ -1,77 +1,66 @@
 package enginehost
 
 import (
-	"fmt"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/gates"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // stepStageRig is a manager and the Steps that start its steps, over one store, on a fake clock that the Steps and its
-// writer both read. Its pools queue every gate's grant until the test closes the queue, unless it was built unqueued.
+// writer both read.
 type stepStageRig struct {
 	stepsRig
-	clock *watchLoopClock
-	pools *fakeGatePools
+	clock *idleClock
 }
 
-// newStepStageRig returns a rig whose clock reads watchEpoch. Its environment names a config home whose machine pool file
-// declares the default gate pool, and its holders are cleared when the test ends.
+// newStepStageRig returns a rig whose holders are cleared when the test ends.
 func newStepStageRig(t *testing.T) *stepStageRig {
 	t.Helper()
 	s, path := openStore(t)
-	root, gateRoot := holderRoot(t), holderRoot(t)
-	t.Cleanup(func() {
-		clearHolderDirs(t, root)
-		clearHolderDirs(t, gateRoot)
-	})
+	root := holderRoot(t)
+	t.Cleanup(func() { clearHolderDirs(t, root) })
 	home := t.TempDir()
 	writeStepAgents(t, home)
-	stepGateMachinePoolsFile(t, stepConfigHome(home), gates.DefaultPool)
 	rig := &stepStageRig{
 		stepsRig: stepsRig{
-			store: s, path: path, root: root, gateRoot: gateRoot, worktrees: t.TempDir(),
+			store: s, path: path, root: root, worktrees: t.TempDir(),
 			environ: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + stepConfigHome(home)},
-			applier: &crashApplier{inner: s},
 		},
-		clock: &watchLoopClock{at: watchEpoch()},
+		clock: newIdleClock(),
 	}
-	rig.build(t, rig.applier, true)
+	rig.build(t)
 	return rig
 }
 
-// build starts the manager and the Steps of the rig, with a writer over applier that reads the rig's clock. When queued is
-// set, the Steps' pools queue each gate's grant until the test closes the queue; otherwise they grant at once.
-func (r *stepStageRig) build(t *testing.T, applier Applier, queued bool) {
+// build starts the manager and the Steps of the rig, with a writer over a new crashApplier of the store that reads the
+// rig's clock. The applier becomes the rig's, so a later crash refuses every batch this build's writer stores.
+func (r *stepStageRig) build(t *testing.T) {
 	t.Helper()
-	writer := NewWriter(WriterConfig{Applier: applier, Now: r.clock.now})
+	r.applier = &crashApplier{inner: r.store}
+	writer := NewWriter(WriterConfig{Applier: r.applier, Now: r.clock.now})
 	startRun(t, writer)
 	r.manager = newRigManager(t, r.stepsRig, writer)
-	r.pools = &fakeGatePools{}
-	if queued {
-		r.pools.queue = make(chan struct{})
-	}
 	steps := NewSteps(StepsConfig{
-		Sessions: r.manager, Store: r.store, Writer: writer, Pools: r.pools, Worktrees: r.worktrees,
-		Environ: r.environ, Logger: slog.New(slog.DiscardHandler), Now: r.clock.now, GateStateDir: r.gateRoot,
-		GateScope: fakeSystemdRunPath(t),
+		Sessions: r.manager, Store: r.store, Writer: writer, Worktrees: r.worktrees, Environ: r.environ,
+		Logger: slog.New(slog.DiscardHandler), Now: r.clock.now,
 	})
 	t.Cleanup(steps.Close)
 	r.steps = steps
 }
 
-// restartStepStage crashes the rig as a crash leaves it, with its running gate detached under its holder, and restarts it
-// over the store as restart does: a new writer, manager and Steps, then Readopt and Reconcile. queued is build's.
-func (r *stepStageRig) restartStepStage(t *testing.T, queued bool) {
+// restart crashes the rig as a crash leaves it, with its live sessions detached under their holders, and restarts it
+// over the store: a new writer, manager and Steps, then Readopt and Reconcile.
+func (r *stepStageRig) restart(t *testing.T) {
 	t.Helper()
 	r.crash()
 	r.steps.Close()
-	r.build(t, r.store, queued)
+	r.build(t)
 	if err := r.steps.Readopt(t.Context(), r.manager); err != nil {
 		t.Fatalf("Readopt: %v", err)
 	}
@@ -84,16 +73,24 @@ func (r *stepStageRig) restartStepStage(t *testing.T, queued bool) {
 	r.steps.cleanups.Wait()
 }
 
+// awaitStepStage waits until the stored row of id holds its loop in stage.
+func awaitStepStage(t *testing.T, steps *Steps, id, stage string) {
+	t.Helper()
+	waitUntil(t, engineOf(steps), "stored stage "+stage, func() bool {
+		return stepRowOf(t, steps, id).LoopStage == stage
+	})
+}
+
 // requireStepStage fails the test unless the stored row of id is in stage, from the clock reading at.
-func requireStepStage(t *testing.T, steps *Steps, id, stage string, at time.Duration) {
+func requireStepStage(t *testing.T, steps *Steps, id, stage string, at time.Time) {
 	t.Helper()
 	row := stepRowOf(t, steps, id)
-	if row.LoopStage != stage || !row.LoopStageFrom.Equal(watchAt(at)) {
-		t.Fatalf("stored stage %q from %v, want %q from %v", row.LoopStage, row.LoopStageFrom, stage, watchAt(at))
+	if row.LoopStage != stage || !row.LoopStageFrom.Equal(at) {
+		t.Fatalf("stored stage %q from %v, want %q from %v", row.LoopStage, row.LoopStageFrom, stage, at)
 	}
 }
 
-// stepStageWrite writes contents to path, where the fake claude or the gate waits for it.
+// stepStageWrite writes contents to path, where the fake claude waits for it.
 func stepStageWrite(t *testing.T, path, contents string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
@@ -101,88 +98,129 @@ func stepStageWrite(t *testing.T, path, contents string) {
 	}
 }
 
-// TestStepStageSurvivesRestartAtEachStage covers R1: one writing step goes through turn, checks, a queued gate, a granted
-// gate and a usage limit on a fake clock, and is restarted in each. Each stored stage carries the clock reading of its
-// change: the checks start holds through the queue wait, the gate starts at its grant, and every restart keeps both.
-func TestStepStageSurvivesRestartAtEachStage(t *testing.T) {
+// holdRunningTurn holds step id once a turn of it runs.
+func (r *stepStageRig) holdRunningTurn(t *testing.T, id string) {
+	t.Helper()
+	waitUntil(t, engineOf(r.manager, r.steps), "a running turn to hold", func() bool {
+		err := r.steps.Hold(t.Context(), id)
+		if errors.Is(err, ErrStepNoTurn) {
+			return false
+		}
+		if err != nil {
+			t.Fatalf("Hold of the running turn: %v", err)
+		}
+		return true
+	})
+	awaitStepStage(t, r.steps, id, store.StepStageHeld)
+}
+
+// TestStepStagesSurviveRestart covers R1: one read-only step goes through a usage limit, its resume, a hold and an owner
+// resume, on a fake clock, and is restarted at each stage it holds. Each stored stage carries the clock reading of its
+// change, both resumes store turn, and every restart keeps the stage and its start.
+func TestStepStagesSurviveRestart(t *testing.T) {
 	t.Parallel()
 	rig := newStepStageRig(t)
-	gateStarted := filepath.Join(t.TempDir(), "gate.started")
-	gateRelease := filepath.Join(t.TempDir(), "gate.release")
-	gatesFile := filepath.Join(t.TempDir(), "gates.toml")
-	script := fmt.Sprintf(`echo $$ > %q; while [ ! -e %q ]; do sleep 0.05; done; exit 1`, gateStarted, gateRelease)
-	stepGateWriteFile(t, gatesFile, stepGrantGatesText(stepGateShell(t), script, ""))
-	linked := stepWorktreeTestAddLinked(t, stepGitTestRepo(t))
-	start := stepGateNamedStart(linked, "unit", gatesFile)
-	start.Prompt = "STEPDONE"
-	// The fake claude's STEPDONE return is done, which is not the start's default done value.
-	start.DoneValue = "done"
-	id, err := rig.steps.Start(t.Context(), start)
-	if err != nil {
-		t.Fatalf("Start: %v", err)
+	repo := stepGitTestRepo(t)
+	revision := stepGitTestRun(t, repo, "rev-parse", "HEAD")
+
+	// The first turn ends on a usage limit, and the step is stored as limited from there.
+	rig.clock.advance(time.Minute)
+	limited := rig.clock.now()
+	id := startLimitProbe(t, rig.stepsRig, repo, revision, "LIMIT")
+	dir := filepath.Join(rig.worktrees, id)
+	pid := fakePID(t, dir)
+	awaitStepStage(t, rig.steps, id, store.StepStageLimited)
+	requireGone(t, pid)
+	requireStepStage(t, rig.steps, id, store.StepStageLimited, limited)
+	rig.restart(t)
+	requireStepStage(t, rig.steps, id, store.StepStageLimited, limited)
+
+	// The owner resumes the limited step. Its resumed turn plays HANG, which streams until an interrupt.
+	rig.clock.advance(time.Minute)
+	resumed := rig.clock.now()
+	stepStageWrite(t, filepath.Join(dir, "fakeclaude.next"), "HANG")
+	if err := rig.steps.Resume(t.Context(), id); err != nil {
+		t.Fatalf("Resume of the limited step: %v", err)
 	}
-	// A writing step's session runs in its workspace, so the fake claude's files are written there.
-	dir := linked
+	requireStepStage(t, rig.steps, id, store.StepStageTurn, resumed)
+	rig.clock.advance(time.Minute)
+	rig.restart(t)
+	requireStepStage(t, rig.steps, id, store.StepStageTurn, resumed)
 
-	fakePID(t, dir)
-	requireStepStage(t, rig.steps, id, store.StepStageTurn, 0)
-	rig.restartStepStage(t, true)
-	requireStepStage(t, rig.steps, id, store.StepStageTurn, 0)
+	// The hold lands while the resumed turn runs, and the held stage starts there.
+	held := rig.clock.now()
+	rig.holdRunningTurn(t, id)
+	requireStepStage(t, rig.steps, id, store.StepStageHeld, held)
+	rig.clock.advance(time.Minute)
+	rig.restart(t)
+	requireStepStage(t, rig.steps, id, store.StepStageHeld, held)
 
-	// The turn ends at a minute, and its return's checks start there and queue the gate.
-	rig.clock.set(time.Minute)
+	// The owner resumes the held step. Its resumed turn plays READDONE, which waits for the release. The nudge resumes the
+	// step at once when the held turn has already ended, and is kept until that turn's end otherwise, so the turn stage is
+	// awaited: either way it starts at one reading, since the clock stays there until the resumed turn's end.
+	nudged := rig.clock.now()
+	stepStageWrite(t, filepath.Join(dir, "fakeclaude.next"), "READDONE")
+	if err := rig.steps.Nudge(t.Context(), id, "owner resumes"); err != nil {
+		t.Fatalf("Nudge of the held step: %v", err)
+	}
+	awaitStepStage(t, rig.steps, id, store.StepStageTurn)
+	requireStepStage(t, rig.steps, id, store.StepStageTurn, nudged)
+	rig.clock.advance(time.Minute)
+	rig.restart(t)
+	requireStepStage(t, rig.steps, id, store.StepStageTurn, nudged)
+
+	// The resumed turn ends done.
 	stepStageWrite(t, filepath.Join(dir, "fakeclaude.release"), "")
-	waitUntil(
-		t,
-		engineOf(rig.manager, rig.steps),
-		"the gate's grant request",
-		func() bool { return len(rig.pools.requested()) == 1 },
-	)
-	requireStepStage(t, rig.steps, id, store.StepStageChecks, time.Minute)
-	rig.restartStepStage(t, true)
-	requireStepStage(t, rig.steps, id, store.StepStageChecks, time.Minute)
-
-	// The clock moves on while the gate waits for its grant, and the checks start does not.
-	rig.clock.set(2 * time.Minute)
-	waitUntil(
-		t,
-		engineOf(rig.manager, rig.steps),
-		"the gate's grant request after the restart",
-		func() bool { return len(rig.pools.requested()) == 1 },
-	)
-	requireStepStage(t, rig.steps, id, store.StepStageChecks, time.Minute)
-	rig.restartStepStage(t, true)
-	waitUntil(t, engineOf(rig.manager, rig.steps), "the gate's grant request after the second restart", func() bool {
-		return len(rig.pools.requested()) == 1
+	waitUntil(t, engineOf(rig.manager, rig.steps), "the step to end", func() bool {
+		return stepRowOf(t, rig.steps, id).End != ""
 	})
-	requireStepStage(t, rig.steps, id, store.StepStageChecks, time.Minute)
+	if row := stepRowOf(t, rig.steps, id); row.End != stepLoopEndDone {
+		t.Fatalf("End = %q reason %q, want %q", row.End, row.Reason, stepLoopEndDone)
+	}
+}
 
-	// The grant lands at three minutes, and the gate runs from there.
-	rig.clock.set(3 * time.Minute)
-	close(rig.pools.queue)
-	waitUntil(t, engineOf(rig.manager, rig.steps), "the gate running", func() bool {
-		_, err := os.Stat(gateStarted)
-		return err == nil
+// ownerPromptTrigger accepts a batch that stores a prompt the owner sent.
+func ownerPromptTrigger(ops []store.EngineOp) bool {
+	return slices.ContainsFunc(ops, func(op store.EngineOp) bool {
+		prompt, ok := op.(store.EnginePrompt)
+		return ok && prompt.Sender == store.PromptSenderOwner
 	})
-	requireStepStage(t, rig.steps, id, store.StepStageGate, 3*time.Minute)
-	// The restarted gate is re-adopted under its grant, which the restarted pools grant at once.
-	rig.restartStepStage(t, false)
-	requireStepStage(t, rig.steps, id, store.StepStageGate, 3*time.Minute)
+}
 
-	// The gate fails, so the step is sent back, and the resent turn reads the usage limit.
-	rig.clock.set(4 * time.Minute)
-	stepStageWrite(t, filepath.Join(dir, "fakeclaude.next"), "LIMIT")
-	stepStageWrite(t, gateRelease, "")
-	waitUntil(
-		t,
-		engineOf(rig.manager, rig.steps),
-		"step limited",
-		func() bool { return stepRowOf(t, rig.steps, id).LoopLimited },
-	)
-	requireStepStage(t, rig.steps, id, store.StepStageLimited, 4*time.Minute)
-	rig.restartStepStage(t, true)
-	requireStepStage(t, rig.steps, id, store.StepStageLimited, 4*time.Minute)
-	if row := stepRowOf(t, rig.steps, id); row.End != "" {
-		t.Fatalf("End = %q after the restart, want the step open", row.End)
+// TestStepOwnerResumeCrashBeforeItsPromptCountsNoRound: the owner resumes a held step, and orreryd stops before the
+// write that stores the owner's prompt lands. The loop state that resumes the step is stored in that same write, so the
+// restart finds the step as the hold left it, and the turn the hold interrupted is no round: no check is stored, the
+// round stays zero and the step stays open. Stored apart, ahead of the prompt, the resumed loop state let the restart
+// check the interrupted turn as round one.
+func TestStepOwnerResumeCrashBeforeItsPromptCountsNoRound(t *testing.T) {
+	t.Parallel()
+	rig := newStepStageRig(t)
+	repo := stepGitTestRepo(t)
+	revision := stepGitTestRun(t, repo, "rev-parse", "HEAD")
+	id := startLimitProbe(t, rig.stepsRig, repo, revision, "HANG")
+	dir := filepath.Join(rig.worktrees, id)
+	rig.holdRunningTurn(t, id)
+
+	// A prompt resent after the restart plays HANG, so its turn runs on and no later turn end can be checked.
+	stepStageWrite(t, filepath.Join(dir, "fakeclaude.next"), "HANG")
+	rig.applier.armOn(ownerPromptTrigger)
+	// The refused write never lands, as a crash leaves it, so the nudge waits on it until the restart ends its loop.
+	nudged := make(chan error, 1)
+	steps := rig.steps
+	go func() { nudged <- steps.Nudge(t.Context(), id, "owner resumes") }()
+	waitUntil(t, engineOf(rig.manager, rig.steps), "the owner's prompt write to be refused", rig.applier.isRefusing)
+	rig.restart(t)
+	<-nudged
+
+	// An owner call runs on the loop only once it has taken up the turn end it restored, so the row read after it shows
+	// what that turn end did.
+	if err := rig.steps.Hold(t.Context(), id); err != nil && !errors.Is(err, ErrStepHeld) &&
+		!errors.Is(err, ErrStepNoTurn) {
+		t.Fatalf("Hold after the restart: %v", err)
+	}
+	row := stepRowOf(t, rig.steps, id)
+	if row.LoopRound != 0 || len(row.Checks) != 0 || row.End != "" {
+		t.Fatalf("after the restart: round %d, checks %+v, end %q; want round 0, no check and the step open",
+			row.LoopRound, row.Checks, row.End)
 	}
 }

@@ -12,7 +12,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/hostexec"
 )
 
-// stepCheck is one verdict on a step's done return.
+// stepCheck is the result of one check of a step's done return.
 type stepCheck struct {
 	Name   string
 	OK     bool
@@ -41,7 +41,7 @@ type stepCheckout struct {
 }
 
 // stepGit runs git in dir on host and returns its trimmed stdout. On failure the error is the host's, which carries
-// git's stderr. Like proc and the gate runner, it builds the argument vector itself: git runs with argv and no shell.
+// git's stderr. Like proc, it builds the argument vector itself: git runs with argv and no shell.
 func stepGit(ctx context.Context, host hostexec.Host, dir string, args ...string) (string, error) {
 	out, err := host.Git(ctx, hostexec.GitCall{Dir: dir, Args: args})
 	if err != nil {
