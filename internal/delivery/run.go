@@ -186,7 +186,7 @@ func (c *Controller) end(ctx context.Context, s *state, i *v1.Invocation, row st
 	i.State = ended
 	s.recordReturn(ctx, i, row)
 	c.history(s, i.Id, "", "return", i.Status, i.Subject)
-	if i.Role != reviewer || i.Fault == "" || validReviewReturn(i, row) {
+	if i.Role != reviewer || i.Fault == "" || validReadOnlyReturn(i, row) {
 		s.recordOutcome(i)
 	}
 	if s.closed() {
@@ -202,7 +202,7 @@ func (c *Controller) end(ctx context.Context, s *state, i *v1.Invocation, row st
 		return
 	}
 	if i.Consultation != "" {
-		s.notify(i.Recipient, i.Id, "specialist returned")
+		s.advice(i, "specialist returned")
 		return
 	}
 	s.finishExecution(i, row)
@@ -239,17 +239,17 @@ func (s *state) verifiedSubmission(i *v1.Invocation, end string) bool {
 	return s.current(k) && k.Assembler == i.Subject.Id && k.Revision == i.Revision
 }
 
-// A Reviewer's experimental checkout is separate from the immutable
-// Candidate. A typed verdict and a checkout fault can coexist.
-func validReviewReturn(i *v1.Invocation, row store.StepRow) bool {
-	return i.Role == reviewer && row.ReadOnly && row.End == "checks_failed" && row.Status != "" &&
+// Scratch files in a read-only checkout cannot change the submitted
+// Candidate, recorded decisions or confirmed publication effects.
+func validReadOnlyReturn(i *v1.Invocation, row store.StepRow) bool {
+	return row.ReadOnly && row.End == "checks_failed" && row.Status != "" &&
 		row.Status == i.Status
 }
 
 func (s *state) routeReturn(i *v1.Invocation, row store.StepRow) {
 	if i.Fault != "" && (i.Role != engineer || i.Status != blocked) && i.Role != implementer &&
 		!s.verifiedSubmission(i, row.End) &&
-		!validReviewReturn(i, row) {
+		!validReadOnlyReturn(i, row) {
 		if i.Role == reviewer && s.routeCorrections(i, s.candidate(i.Subject.Id)) {
 			return
 		}
@@ -763,12 +763,30 @@ func (s *state) reassemble(ch *v1.Change, i *v1.Invocation) bool {
 	return false
 }
 
+// The consultation ID also names its completion event. A result racing
+// wait registration remains available to the Reviewer as an inline answer.
+func (s *state) advice(i *v1.Invocation, cause string) {
+	reply := &v1.Signal{Event: i.Id, Detail: i.Summary}
+	if reply.Detail == "" {
+		reply.Detail = i.Fault
+	}
+	s.Signals = append(s.Signals, reply)
+	for _, w := range s.Waits {
+		if !w.Satisfied && w.Recipient == i.Recipient && w.Reason.Event == i.Id && w.Reason.QuestionId == "" &&
+			w.Reason.Change == "" {
+			s.match(w, reply)
+			return
+		}
+	}
+	s.notify(i.Recipient, i.Id, cause)
+}
+
 func (s *state) launchFailed(i *v1.Invocation) {
 	switch {
 	case i.Role == implementer:
 		s.inform(s.change(s.assignment(i.Subject.Id).Change), i.Id, "assignment launch failed")
 	case i.Consultation != "":
-		s.notify(i.Recipient, i.Id, "specialist launch failed")
+		s.advice(i, "specialist launch failed")
 	default:
 		s.failedRole(i, "launch failed")
 	}

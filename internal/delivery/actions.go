@@ -31,7 +31,9 @@ func (s *state) responsible(i *v1.Invocation) bool {
 	case reviewer, shipper:
 		if i.Consultation != "" {
 			lead := s.invocation(i.Recipient)
-			return lead != nil && lead.State == running && s.current(s.candidate(i.Subject.Id)) && s.latest(lead)
+			return lead != nil && (lead.State == running || lead.Status == inconclusive) &&
+				s.current(s.candidate(i.Subject.Id)) &&
+				s.latest(lead)
 		}
 		return s.current(s.candidate(i.Subject.Id)) && s.latest(i)
 	case implementer:
@@ -318,8 +320,10 @@ func (s *state) match(w *v1.Dependency, signal *v1.Signal) {
 			s.answerNotice(i.Recipient, w)
 			return
 		}
-		if awaits(i) {
+		if awaits(i) || i.Role == engineer && i.Status == ready {
 			s.resume(i, w.Reason.Event)
+		} else {
+			s.direct(i.Id, w.Reason.Event, s.agreement().Base)
 		}
 	case running, queued:
 		s.answerNotice(i.Id, w)
@@ -357,7 +361,7 @@ func (s *state) resume(i *v1.Invocation, cause string) {
 		next.Base = i.Revision
 	}
 	if i.Role == reviewer {
-		s.Reviews = append(s.Reviews, &v1.Review{Candidate: i.Subject.Id, Execution: next.Id, Generation: s.Generation})
+		s.continueReview(i, next)
 	}
 	if i.Role == implementer {
 		a := s.assignment(i.Subject.Id)
@@ -438,4 +442,13 @@ func (s *state) currentAssignment(i *v1.Invocation, a *v1.Assignment) bool {
 	ch := s.change(a.GetChange())
 	return ch != nil && ch.Generation == i.Generation && a.GetExecution() == i.Id &&
 		ch.CommissionVersion == i.CommissionVersion
+}
+
+func (s *state) continueReview(i, next *v1.Invocation) {
+	for _, peer := range s.Invocations {
+		if peer.Consultation != "" && peer.Recipient == i.Id && (peer.State == running || peer.State == queued) {
+			peer.Recipient = next.Id
+		}
+	}
+	s.Reviews = append(s.Reviews, &v1.Review{Candidate: i.Subject.Id, Execution: next.Id, Generation: s.Generation})
 }

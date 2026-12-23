@@ -264,7 +264,7 @@ func TestPromptOffersOperationsTheControllerDecodes(t *testing.T) {
 			"wait",
 		},
 		"Implementer": {"ask", "capture", "finding", "note", "observe"},
-		"Reviewer":    {"ask", "capture", "consult", "correct", "finding", "note", "observe"},
+		"Reviewer":    {"ask", "capture", "consult", "correct", "finding", "note", "observe", "wait"},
 		"Shipper":     {"ask", "finding", "note", "observe", "publish", "wait"},
 	}
 	for _, i := range calls() {

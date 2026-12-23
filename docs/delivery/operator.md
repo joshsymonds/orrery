@@ -147,7 +147,8 @@ A revised commission can adopt it when the new scope covers the work.
 
 A Reviewer can use `consult` with a focused question. The specialist works read-only on
 that Candidate. The specialist can report disagreement in a Finding. The commissioning Reviewer
-gets its answer and decides the Review. Routing a correction after an earlier disposition
+gets its answer and decides the Review. To end a turn while waiting for advice, use
+the returned specialist ID as the wait event and return `inconclusive`. Routing a correction after an earlier disposition
 preserves that assessment and leaves the new correction open until answered.
 An Implementer asks its Engineer first. A running asker gets a notice of an answer,
 and a wait that already has an answer returns it inline. A role can include source
@@ -193,7 +194,9 @@ The Director can also use `retain` with a Candidate subject and explanation
 when its prior acceptance still applies. The original assessment stays historical. A new
 base, check list or artifact requires renewed assessment. Publication needs current authority.
 Use `accounted` on fulfillment to explain the treatment of omitted Changes and incomplete
-Releases. Each entry names a subject and gives an explanation. A Director can also account
+Releases. A running Assignment can be accounted for by its own ID and
+`SUBJECT_KIND_ASSIGNMENT` when its Change is delivered without that contribution.
+Superseded executions retire at closure. Each entry names a subject and gives an explanation. A Director can also account
 for an obsolete wait with kind `SUBJECT_KIND_WAIT` and its operation ID. An event name
 also works when it identifies one outstanding wait unambiguously. This leaves
 the wait unanswered in history. Accounting for an omitted Change also covers

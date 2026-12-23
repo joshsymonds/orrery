@@ -399,3 +399,13 @@ results and subscription usage. They are not estimates of tokens or cost.
   correction, report stopped Assignments, permit queued stops, wake every
   matching consumer of a corrected contribution, keep Review probe commits
   reachable and leave unchanged agreements in place. Fable verdict pending.
+- 7ca011c88 passed gnomon preflight, check-changed (221 s), full check
+  (84.7%, 97 budgets) and Linux Nix. Astra c377f978 and Fable cad884a4
+  independently reviewing this exact revision. Fable c1a07027 on 7dc70a31f
+  confirmed both earlier gate failures and found seven more cases failing on
+  7ca011c88, recorded in 8e1f9848d. Retire superseded work at closure and
+  account for the optional Assignment itself. Record confirmed effects even
+  with checkout diagnostics. Match specialist completions to explicit waits
+  and route later requested events after a ready return. All seven and five
+  related tests passed together (26.524 s). Focused lint, delivery and MCP
+  tests passed. Keep mandatory checks and assess the integrated fixes.

@@ -389,6 +389,7 @@ func (s *state) publishable(k *v1.Candidate) bool {
 // explains the treatment of each without changing any historical verdict.
 func (s *state) reconciled(m *v1.Fulfillment) error {
 	outstanding := make(map[v1.SubjectKind]map[string]bool)
+	outstanding[assignmentKind] = s.openAssignments(m)
 	outstanding[changeKind] = map[string]bool{}
 	outstanding[releaseKind] = map[string]bool{}
 	waits, aliases := s.outstandingWaits(m)
@@ -489,12 +490,27 @@ func (s *state) retryRetained(i *v1.Invocation) bool {
 	return r.Execution != i.Id
 }
 
+func (s *state) openAssignments(m *v1.Fulfillment) map[string]bool {
+	ids := map[string]bool{}
+	for _, a := range s.Assignments {
+		i := s.invocation(a.Execution)
+		if i != nil && (i.State == queued || i.State == running) && s.currentRecipient(i) && s.responsible(i) &&
+			!omitted(m, a.Change) {
+			ids[a.Brief.Id] = true
+		}
+	}
+	return ids
+}
+
 func (s *state) accountedExecution(m *v1.Fulfillment, i *v1.Invocation) bool {
+	if !s.currentRecipient(i) || !s.responsible(i) {
+		return true
+	}
 	switch i.Role {
 	case engineer:
 		return omitted(m, i.Subject.Id)
 	case implementer:
-		return omitted(m, s.assignment(i.Subject.Id).Change)
+		return true // reconciled requires the Assignment or its Change to be accounted for
 	default:
 		return false
 	}
