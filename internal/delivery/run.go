@@ -1,0 +1,363 @@
+package delivery
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+
+	"github.com/joshsymonds/orrery/internal/delivery/brief"
+	"github.com/joshsymonds/orrery/internal/delivery/capture"
+	"github.com/joshsymonds/orrery/internal/delivery/workspace"
+	"github.com/joshsymonds/orrery/internal/enginehost"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+// Wake coalesces committed updates. The records, rather than this signal, name the work.
+func (c *Controller) Wake() {
+	select {
+	case c.wake <- struct{}{}:
+	default:
+	}
+}
+
+// Start recovers committed obligations and subscribes to changes.
+func (c *Controller) Start(parent context.Context) {
+	ctx, cancel := context.WithCancel(parent)
+	c.cancel = cancel
+	c.wg.Go(func() {
+		c.Wake()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-c.wake:
+				if err := c.scan(ctx); err != nil && ctx.Err() == nil {
+					c.log.ErrorContext(ctx, "delivery recovery", "error", err)
+				}
+			}
+		}
+	})
+}
+
+// Close drains recovery before the step manager and store shut down.
+func (c *Controller) Close() {
+	if c.cancel != nil {
+		c.cancel()
+		c.wg.Wait()
+	}
+}
+
+func (c *Controller) scan(ctx context.Context) error {
+	rows, err := c.db.OpenDeliveries(ctx)
+	if err != nil {
+		return fmt.Errorf("recover Designs: %w", err)
+	}
+	for _, row := range rows {
+		if err = c.reconcile(ctx, row.ID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c *Controller) reconcile(ctx context.Context, id string) error {
+	l := c.gate(id)
+	l.Lock()
+	defer l.Unlock()
+	s, err := c.load(ctx, id)
+	if err != nil {
+		return err
+	}
+	for _, i := range s.Invocations {
+		if i.State != "running" && i.State != "queued" {
+			continue
+		}
+		row, e := c.db.Step(ctx, i.Id)
+		if errors.Is(e, store.ErrNoStep) {
+			if i.State == "queued" && s.authorized(i) {
+				if err = c.launch(ctx, s, i); err != nil {
+					return err
+				}
+			}
+			continue
+		}
+		if e != nil {
+			return fmt.Errorf("recover execution: %w", e)
+		}
+		if row.End != "" {
+			c.end(ctx, s, i, row)
+			if err = c.save(ctx, s); err != nil {
+				return err
+			}
+		} else if i.State == "queued" {
+			i.State = "running"
+			i.Workspace = row.Workspace
+			if row.ReadOnly {
+				i.Workspace = row.Worktree
+			}
+			if err = c.save(ctx, s); err != nil {
+				return err
+			}
+		}
+	}
+	if s.Execution == active && !s.closed() {
+		c.checks(ctx, s)
+	}
+	return nil
+}
+
+func (s *state) owned(i *v1.Invocation) []string {
+	switch i.Role {
+	case engineer:
+		return s.change(i.Subject.Id).Commission.Owned
+	case implementer:
+		return s.assignment(i.Subject.Id).Brief.Owned
+	default:
+		return nil
+	}
+}
+
+func (c *Controller) launch(ctx context.Context, s *state, i *v1.Invocation) error {
+	if err := os.MkdirAll(c.root, 0o700); err != nil {
+		return fmt.Errorf("prepare delivery worktrees: %w", err)
+	}
+	owned := s.owned(i)
+	repo := s.agreement().Repository
+	start := enginehost.StepStart{
+		DeliveryID: i.Id,
+		Agent:      i.Profile,
+		Prompt:     brief.Prompt(s.Design, i),
+		Schema:     brief.Schema(i.Role),
+		Workspace:  repo,
+		Revision:   i.Base,
+		ReadOnly:   len(owned) == 0,
+		Owned:      owned,
+		Purpose:    i.Role + " " + i.Subject.Id,
+		Host:       c.host,
+	}
+	var err error
+	if !start.ReadOnly {
+		start.Workspace = filepath.Join(c.root, i.Id)
+		err = workspace.Checkout(ctx, repo, start.Workspace, i.Base)
+	}
+	if err == nil {
+		_, err = c.steps.Start(ctx, start)
+	}
+	if ctx.Err() != nil {
+		return fmt.Errorf("launch interrupted: %w", ctx.Err())
+	}
+	if err != nil {
+		i.State = "ended"
+		i.Fault = capture.Sanitize(err.Error()).Text
+		s.notify(owner, i.Id, "launch failed")
+		c.history(s, i.Id, "", "launch failed", i.Fault, i.Subject)
+	} else {
+		i.State = "running"
+		i.Workspace = start.Workspace
+		if start.ReadOnly {
+			row, e := c.db.Step(ctx, i.Id)
+			if e != nil {
+				return fmt.Errorf("read started worktree: %w", e)
+			}
+			i.Workspace = row.Worktree
+		}
+		c.history(s, i.Id, "", i.Cause, i.Profile, i.Subject)
+	}
+	return c.save(ctx, s)
+}
+
+func (c *Controller) end(ctx context.Context, s *state, i *v1.Invocation, row store.StepRow) {
+	i.State = "ended"
+	status, summary, err := brief.Parse(i.Role, row.Result)
+	if err != nil {
+		i.Fault = capture.Sanitize(row.Reason + " " + err.Error()).Text
+	} else {
+		i.Status = status
+		i.Summary = capture.Sanitize(summary).Text
+	}
+	if row.End != "returned" && row.End != "done" {
+		i.Fault = capture.Sanitize(row.End + " " + row.Reason).Text
+	}
+	if !row.ReadOnly {
+		rev, e := workspace.Retain(ctx, s.agreement().Repository, i.Workspace, i.Base, s.owned(i))
+		if e != nil {
+			i.Fault = e.Error()
+		} else {
+			i.Revision = rev.Commit
+			i.Paths = rev.Paths
+		}
+	}
+	c.history(s, i.Id, "", "return", i.Status, i.Subject)
+	if i.Role == implementer {
+		a := s.assignment(i.Subject.Id)
+		if a.Execution == i.Id {
+			a.Revision = i.Revision
+			a.Paths = i.Paths
+		}
+	}
+	if s.closed() || s.Generation != i.Generation {
+		return
+	}
+	if i.Role == engineer && s.change(i.Subject.Id).Engineer != i.Id {
+		return
+	}
+	if i.Fault != "" && i.Role != implementer {
+		s.notify(owner, i.Id, "execution failed")
+		return
+	}
+	switch i.Role {
+	case engineer:
+		s.engineered(i)
+	case implementer:
+		ch := s.change(s.assignment(i.Subject.Id).Change)
+		s.notify(ch.Engineer, i.Id, "assignment returned")
+		parent := s.invocation(ch.Engineer)
+		if parent.State == "ended" {
+			s.resume(parent, "assignment returned")
+		}
+	case reviewer:
+		s.reviewed(i)
+	case shipper:
+		s.shipped(i)
+	}
+	for _, w := range s.Waits {
+		if w.Recipient == i.Id && w.Satisfied {
+			s.resume(i, w.Reason.Event)
+			break
+		}
+	}
+}
+
+func (s *state) engineered(i *v1.Invocation) {
+	ch := s.change(i.Subject.Id)
+	if i.Revision != "" {
+		ch.Revision = i.Revision
+	}
+	if i.Status != "ready" {
+		ch.Phase = "blocked"
+		return
+	}
+	k := s.candidate(ch.Candidate)
+	if !s.current(k) {
+		ch.Phase = "available"
+		return
+	}
+	if k.Revision != i.Revision {
+		i.Fault = "submitted Candidate differs from final checkout"
+		return
+	}
+	for _, id := range k.Submission.Changes {
+		s.change(id).Phase = "reviewing"
+	}
+	r := s.enqueue(reviewer, "candidate", k.Revision, subject(candidateKind, k.Submission.Id))
+	r.Recipient = i.Id
+	s.Reviews = append(s.Reviews, &v1.Review{Candidate: k.Submission.Id, Generation: s.Generation, Execution: r.Id})
+}
+
+func (s *state) reviewed(i *v1.Invocation) {
+	k := s.candidate(i.Subject.Id)
+	for _, r := range s.Reviews {
+		if r.Execution != i.Id {
+			continue
+		}
+		switch i.Status {
+		case "accepted":
+			r.Conclusion = v1.Conclusion_CONCLUSION_ACCEPTED
+		case "changes_requested":
+			r.Conclusion = v1.Conclusion_CONCLUSION_CHANGES_REQUESTED
+		case "inconclusive":
+			r.Conclusion = v1.Conclusion_CONCLUSION_INCONCLUSIVE
+		}
+	}
+	if !s.current(k) {
+		return
+	}
+	if i.Status == "accepted" {
+		s.offer(k)
+		return
+	}
+	s.notify(i.Recipient, i.Id, i.Status)
+	if i.Status == "changes_requested" {
+		ch := s.change(s.invocation(i.Recipient).Subject.Id)
+		ch.Revision = k.Revision
+		ch.Candidate = ""
+		s.assign(ch, "correction")
+	}
+}
+
+func (s *state) shipped(i *v1.Invocation) {
+	r := s.release(i.Subject.Id)
+	if r.Execution != i.Id || r.Released {
+		return
+	}
+	if i.Status != "released" || !confirmed(r) {
+		s.notify(owner, i.Id, "publication unresolved")
+		return
+	}
+	r.Released = true
+	s.enqueue(director, "released "+i.Subject.Id, i.Base, subject(designKind, s.id))
+}
+
+func (c *Controller) checks(ctx context.Context, s *state) {
+	for _, k := range s.Candidates {
+		if !s.current(k) || len(k.Checks) >= len(s.agreement().Checks) {
+			continue
+		}
+		if !slices.ContainsFunc(s.Reviews, func(r *v1.Review) bool { return r.Candidate == k.Submission.Id }) {
+			continue
+		}
+		key := fmt.Sprintf("%s/%s/%d", s.id, k.Submission.Id, len(k.Checks))
+		if _, exists := c.checking.LoadOrStore(key, true); exists {
+			continue
+		}
+		c.wg.Go(func() {
+			defer c.checking.Delete(key)
+			if err := c.runCheck(ctx, s, k); err != nil && ctx.Err() == nil {
+				c.log.ErrorContext(ctx, "mandatory check", "error", err)
+			}
+		})
+	}
+}
+
+func (c *Controller) runCheck(ctx context.Context, before *state, k *v1.Candidate) error {
+	a := before.agreement()
+	n := len(k.Checks)
+	id := k.Submission.Id
+	dir := filepath.Join(c.root, fmt.Sprintf("check-%s-%s-%d", before.id, id, n))
+	argv := []string{"sh", "-ec", a.Checks[n]}
+	err := workspace.Checkout(ctx, a.Repository, dir, k.Revision)
+	var result capture.Result
+	if err == nil {
+		result, err = capture.Run(ctx, dir, argv)
+	}
+	if err != nil {
+		result = capture.Sanitize(err.Error())
+		result.ExitCode = -1
+	}
+	before.gate.Lock()
+	defer before.gate.Unlock()
+	s, err := c.load(ctx, before.id)
+	if err != nil {
+		return err
+	}
+	actual := s.candidate(id)
+	if len(actual.Checks) != n {
+		return nil
+	}
+	sub := subject(candidateKind, id)
+	obs := c.observation(s, "controller", fmt.Sprintf("check-%s-%d", id, n), k.Revision, sub, argv, result)
+	obs.Generation = k.Generation
+	actual.Checks = append(actual.Checks, obs.Id)
+	c.history(s, "controller", "", "mandatory check", obs.Id, sub)
+	if s.current(actual) {
+		if result.ExitCode != 0 {
+			s.notify(s.change(k.Submission.Changes[0]).Engineer, obs.Id, "mandatory check failed")
+		}
+		s.offer(actual)
+	}
+	return c.save(ctx, s)
+}

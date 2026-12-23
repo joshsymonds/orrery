@@ -24,7 +24,14 @@ func (p *deliveryProject) git(t *testing.T, args ...string) string {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), "git", args...)
 	cmd.Dir = p.repo
-	cmd.Env = append(p.env, "GIT_CONFIG_NOSYSTEM=1", "GIT_AUTHOR_NAME=Example", "GIT_AUTHOR_EMAIL=author@example.test", "GIT_COMMITTER_NAME=Example", "GIT_COMMITTER_EMAIL=author@example.test")
+	cmd.Env = append(
+		p.env,
+		"GIT_CONFIG_NOSYSTEM=1",
+		"GIT_AUTHOR_NAME=Example",
+		"GIT_AUTHOR_EMAIL=author@example.test",
+		"GIT_COMMITTER_NAME=Example",
+		"GIT_COMMITTER_EMAIL=author@example.test",
+	)
 	b, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("git %v: %v: %s", args, err, b)
@@ -35,7 +42,11 @@ func (p *deliveryProject) git(t *testing.T, args ...string) string {
 func newDeliveryProject(t *testing.T) *deliveryProject {
 	t.Helper()
 	f := newEngineFixture(t)
-	p := &deliveryProject{engineFixture: f, repo: f.homeSessionDir(t), target: filepath.Join(f.root, "home", "installed")}
+	p := &deliveryProject{
+		engineFixture: f,
+		repo:          f.homeSessionDir(t),
+		target:        filepath.Join(f.root, "home", "installed"),
+	}
 	p.script(t)
 	p.git(t, "init", "-q", "-b", "main")
 	for file, script := range map[string]string{
@@ -58,7 +69,12 @@ func (p *deliveryProject) request(t *testing.T, method string, input any) (int, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://localhost/orrery.engine.v1.Delivery/"+method, bytes.NewReader(b))
+	req, err := http.NewRequestWithContext(
+		t.Context(),
+		http.MethodPost,
+		"http://localhost/orrery.engine.v1.Delivery/"+method,
+		bytes.NewReader(b),
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,10 +94,26 @@ func (p *deliveryProject) request(t *testing.T, method string, input any) (int, 
 
 func (p *deliveryProject) agreement() map[string]any {
 	return map[string]any{
-		"operationId": "agree-list", "designId": "list", "intent": "Render lists as JSON",
-		"repository": p.repo, "base": p.base, "checks": []string{"./check"},
-		"blueprints": []map[string]string{{"id": "empty", "expected": "list prints []"}, {"id": "populated", "expected": "list 3 prints [3]"}},
-		"profiles":   map[string]string{"Director": "example-peer", "Engineer": "example-peer", "Implementer": "example-peer", "Reviewer": "example-peer", "Shipper": "example-peer"}, "authorizeWork": true, "destinations": strings.Fields(p.target + " " + p.extra), "artifact": "list",
+		"operationId": "agree-list",
+		"designId":    "list",
+		"intent":      "Render lists as JSON",
+		"repository":  p.repo,
+		"base":        p.base,
+		"checks":      []string{"./check"},
+		"blueprints": []map[string]string{
+			{"id": "empty", "expected": "list prints []"},
+			{"id": "populated", "expected": "list 3 prints [3]"},
+		},
+		"profiles": map[string]string{
+			"Director":    "example-peer",
+			"Engineer":    "example-peer",
+			"Implementer": "example-peer",
+			"Reviewer":    "example-peer",
+			"Shipper":     "example-peer",
+		},
+		"authorizeWork": true,
+		"destinations":  strings.Fields(p.target + " " + p.extra),
+		"artifact":      "list",
 	}
 }
 
@@ -95,7 +127,11 @@ func (p *deliveryProject) agree(t *testing.T) {
 		DesignID   string `json:"designId"`
 		Generation string `json:"generation"`
 	}
-	if err := json.Unmarshal([]byte(body), &result); err != nil || result.DesignID != "list" || result.Generation != "1" {
+	if err := json.Unmarshal(
+		[]byte(body),
+		&result,
+	); err != nil || result.DesignID != "list" ||
+		result.Generation != "1" {
 		t.Fatalf("agreement identity: %s (%v)", body, err)
 	}
 }

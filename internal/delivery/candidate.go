@@ -1,0 +1,216 @@
+package delivery
+
+import (
+	"cmp"
+	"context"
+	"slices"
+
+	"github.com/joshsymonds/orrery/internal/delivery/publication"
+	"github.com/joshsymonds/orrery/internal/delivery/workspace"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+)
+
+func (s *state) current(k *v1.Candidate) bool {
+	if k == nil || k.Generation != s.Generation {
+		return false
+	}
+	for _, id := range k.Submission.Changes {
+		if s.change(id).Candidate != k.Submission.Id {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *state) submit(ctx context.Context, i *v1.Invocation, m *v1.Submission) error {
+	if !validID(m.Id) || s.candidate(m.Id) != nil || !slices.Contains(m.Changes, i.Subject.Id) {
+		return invalid("name a new Candidate including your Change")
+	}
+	a := s.agreement()
+	m.Base = cmp.Or(m.Base, a.Base)
+	if m.Base != a.Base {
+		return stale("base changed; seek agreement on the new base")
+	}
+	k := &v1.Candidate{Submission: m, Generation: s.Generation, Constituents: map[string]string{}}
+	var paths []string
+	for _, id := range m.Changes {
+		ch := s.change(id)
+		if ch == nil || ch.Generation != s.Generation {
+			return stale("select current Changes")
+		}
+		if _, ok := k.Constituents[id]; ok {
+			return invalid("duplicate Change")
+		}
+		k.Constituents[id] = ch.Revision
+		paths = append(paths, ch.Commission.Owned...)
+	}
+	rev, err := workspace.Retain(ctx, a.Repository, i.Workspace, m.Base, paths)
+	if err != nil {
+		return invalid(err.Error())
+	}
+	k.Revision = rev.Commit
+	k.Constituents[i.Subject.Id] = rev.Commit
+	for id, commit := range k.Constituents {
+		ok, e := workspace.Contains(ctx, a.Repository, rev.Commit, commit)
+		if e != nil || !ok {
+			return stale("assemble retained work from " + id)
+		}
+		ch := s.change(id)
+		if id == i.Subject.Id {
+			k.Previous = ch.Candidate
+			ch.Revision = rev.Commit
+		}
+		ch.Candidate = m.Id
+		ch.Phase = "submitted"
+	}
+	s.Candidates = append(s.Candidates, k)
+	return nil
+}
+
+func (s *state) correct(i *v1.Invocation, m *v1.Correction) error {
+	ch := s.change(m.Change)
+	f := s.finding(m.Finding)
+	if ch == nil || f == nil || ch.Generation != s.Generation {
+		return invalid("select a Change and Finding")
+	}
+	if i.Role == reviewer {
+		if ch.Candidate != i.Subject.Id || f.Actor != i.Id {
+			return denied("route a Finding on the reviewed Candidate")
+		}
+		i.Recipient = ch.Engineer
+		return nil
+	}
+	ch.Revision = s.candidate(ch.Candidate).GetRevision()
+	ch.Candidate = ""
+	s.assign(ch, "correction "+m.Finding)
+	return nil
+}
+
+func (s *state) accepted(k *v1.Candidate) bool {
+	if !s.current(k) || len(k.Checks) != len(s.agreement().Checks) {
+		return false
+	}
+	for _, id := range k.Checks {
+		if !slices.ContainsFunc(s.Observations, func(o *v1.Observation) bool {
+			return o.Id == id && o.ExitCode != nil && *o.ExitCode == 0 && o.Revision == k.Revision
+		}) {
+			return false
+		}
+	}
+	for _, r := range s.Reviews {
+		if r.Candidate == k.Submission.Id && r.Generation == s.Generation &&
+			r.Conclusion == v1.Conclusion_CONCLUSION_ACCEPTED {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *state) offer(k *v1.Candidate) {
+	if !s.accepted(k) || s.release(k.Submission.Id) != nil || len(s.agreement().Destinations) == 0 {
+		return
+	}
+	i := s.enqueue(shipper, "accepted", k.Revision, subject(releaseKind, k.Submission.Id))
+	s.Releases = append(
+		s.Releases,
+		&v1.Release{Candidate: k.Submission.Id, Destinations: s.agreement().Destinations, Execution: i.Id},
+	)
+}
+
+func (c *Controller) publish(
+	ctx context.Context,
+	s *state,
+	i *v1.Invocation,
+	m *v1.ActRequest,
+	out *v1.ActResponse,
+) error {
+	r := s.release(i.Subject.Id)
+	k := s.candidate(i.Subject.Id)
+	dest := m.GetPublish()
+	if r == nil || r.Execution != i.Id || !s.accepted(k) || !slices.Contains(r.Destinations, dest) {
+		return denied("publish only the current accepted Candidate to an authorized destination")
+	}
+	a := s.agreement()
+	target := publication.Target{
+		Repository:  a.Repository,
+		Revision:    k.Revision,
+		Artifact:    a.Artifact,
+		Destination: dest,
+	}
+	effect := &v1.Effect{
+		Destination: dest,
+		OperationId: m.OperationId,
+		UnixMillis:  c.now().UnixMilli(),
+		Uncertainty: "awaiting confirmation",
+	}
+	r.Attempts = append(r.Attempts, effect)
+	c.history(s, i.Id, m.OperationId, "publication requested", dest, i.Subject)
+	if err := c.save(ctx, s); err != nil {
+		return err
+	}
+	receipt, err := target.Inspect(ctx)
+	if err == nil && !receipt.Confirmed {
+		receipt, err = target.Install(ctx)
+	}
+	if err != nil {
+		effect.Uncertainty = err.Error()
+	} else if receipt.Confirmed {
+		effect.Confirmed = true
+		effect.Digest = receipt.Digest
+		effect.Uncertainty = ""
+	}
+	effect.UnixMillis = c.now().UnixMilli()
+	out.Effect = effect
+	return nil
+}
+
+func confirmed(r *v1.Release) bool {
+	latest := map[string]bool{}
+	for _, e := range r.Attempts {
+		latest[e.Destination] = e.Confirmed
+	}
+	for _, d := range r.Destinations {
+		if !latest[d] {
+			return false
+		}
+	}
+	return len(r.Destinations) > 0
+}
+
+func (s *state) fulfill(i *v1.Invocation, m *v1.Fulfillment) error {
+	if m.Explanation == "" || len(m.Releases) == 0 || len(m.Observations) == 0 {
+		return invalid("identify Releases, supporting observations and judgment")
+	}
+	for _, id := range m.Releases {
+		r := s.release(id)
+		if r == nil || !r.Released {
+			return stale("confirm Release " + id)
+		}
+	}
+	for _, ch := range s.Changes {
+		if !slices.Contains(m.Releases, ch.Candidate) || !s.current(s.candidate(ch.Candidate)) {
+			return stale("account for Change " + ch.Commission.Id)
+		}
+	}
+	for _, id := range m.Observations {
+		if !slices.ContainsFunc(s.Observations, func(o *v1.Observation) bool {
+			sub := o.Evidence.Subject
+			return o.Id == id && sub.GetKind() == releaseKind && slices.Contains(m.Releases, sub.Id)
+		}) {
+			return invalid("cite observations of the named Releases")
+		}
+	}
+	for _, w := range s.Waits {
+		if !w.Satisfied {
+			return stale("resolve outstanding wait " + w.Reason.Event)
+		}
+	}
+	for _, other := range s.Invocations {
+		if other != i && (other.State == "running" || other.State == "queued") {
+			return stale("resolve outstanding execution " + other.Id)
+		}
+	}
+	s.Delivered = m
+	s.retireQueued()
+	return nil
+}

@@ -1,0 +1,278 @@
+package delivery
+
+import (
+	"context"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"connectrpc.com/connect"
+
+	"github.com/joshsymonds/orrery/internal/delivery/capture"
+	"github.com/joshsymonds/orrery/internal/delivery/knowledge"
+	"github.com/joshsymonds/orrery/internal/delivery/workspace"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/orrery/internal/protocol"
+)
+
+func (s *state) authorized(i *v1.Invocation) bool {
+	if i == nil || i.Generation != s.Generation || s.Execution != active || s.Delivered != nil {
+		return false
+	}
+	switch i.Role {
+	case engineer:
+		return s.change(i.Subject.Id).Engineer == i.Id
+	case reviewer, shipper:
+		return s.current(s.candidate(i.Subject.Id))
+	default:
+		return true
+	}
+}
+
+func (c *Controller) Act(
+	ctx context.Context,
+	r *connect.Request[v1.ActRequest],
+) (*connect.Response[v1.ActResponse], error) {
+	actor := r.Header().Get(protocol.HeaderSession)
+	if actor == "" {
+		return nil, denied("act from a commissioned role")
+	}
+	m := r.Msg
+	out := &v1.ActResponse{Id: m.OperationId}
+	err := c.write(ctx, actor, m, out, func(s *state) error {
+		i := s.invocation(actor)
+		if i == nil {
+			return denied("use the assigned session")
+		}
+		if !s.authorized(i) || i.State != "running" || m.Generation != s.Generation {
+			return stale("execution or generation is no longer current")
+		}
+		if err := c.act(ctx, s, i, m, out); err != nil {
+			return err
+		}
+		out.Version = s.version + 1
+		c.history(s, actor, m.OperationId, fmt.Sprintf("%T", m.Action), capture.Sanitize(m.GetNote()).Text, i.Subject)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(out), nil
+}
+
+func (c *Controller) act(ctx context.Context, s *state, i *v1.Invocation, m *v1.ActRequest, out *v1.ActResponse) error {
+	switch a := m.Action.(type) {
+	case *v1.ActRequest_Observe, *v1.ActRequest_Finding, *v1.ActRequest_Resolve, *v1.ActRequest_Note:
+		id, err := knowledge.Record(s.Design, i, m, c.now())
+		if err != nil {
+			return invalid(err.Error())
+		}
+		out.Id = id
+		return nil
+	case *v1.ActRequest_Capture:
+		return c.observe(ctx, s, i, m, out)
+	case *v1.ActRequest_Wait:
+		return s.wait(i, a.Wait)
+	case *v1.ActRequest_Ask:
+		if err := s.wait(i, a.Ask); err != nil {
+			return err
+		}
+		if i.Role == director {
+			s.notify(owner, i.Id, a.Ask.Event)
+		} else {
+			s.enqueue(director, "question "+a.Ask.Event, s.agreement().Base, subject(designKind, s.id))
+		}
+		return nil
+	case *v1.ActRequest_Acknowledge:
+		for _, n := range s.Notices {
+			if n.Id == a.Acknowledge && n.Recipient == i.Id {
+				n.Acknowledged = true
+				return nil
+			}
+		}
+		return invalid("select a notice addressed to this role")
+	default:
+		return c.decision(ctx, s, i, m, out)
+	}
+}
+
+func (c *Controller) decision(
+	ctx context.Context,
+	s *state,
+	i *v1.Invocation,
+	m *v1.ActRequest,
+	out *v1.ActResponse,
+) error {
+	switch a := m.Action.(type) {
+	case *v1.ActRequest_Commission:
+		if i.Role == director {
+			out.Id = a.Commission.Id
+			return s.commission(ctx, a.Commission)
+		}
+	case *v1.ActRequest_Delegate:
+		if i.Role == engineer {
+			out.Id = a.Delegate.Id
+			return s.delegate(ctx, i, a.Delegate)
+		}
+	case *v1.ActRequest_Submit:
+		if i.Role == engineer {
+			out.Id = a.Submit.Id
+			return s.submit(ctx, i, a.Submit)
+		}
+	case *v1.ActRequest_Publish:
+		if i.Role == shipper {
+			return c.publish(ctx, s, i, m, out)
+		}
+	case *v1.ActRequest_Correct:
+		if i.Role == director || i.Role == reviewer {
+			return s.correct(i, a.Correct)
+		}
+	case *v1.ActRequest_Fulfill:
+		if i.Role == director {
+			return s.fulfill(i, a.Fulfill)
+		}
+	case *v1.ActRequest_Answer:
+		if i.Role == director {
+			return s.signal(a.Answer)
+		}
+	default:
+		return invalid("choose an action")
+	}
+	return denied("outside this role; ask the responsible party")
+}
+
+func (s *state) notify(recipient, source, cause string) {
+	n := &v1.Notice{Id: fmt.Sprintf("notice-%d", len(s.Notices)+1), Recipient: recipient, Source: source, Cause: cause}
+	s.Notices = append(s.Notices, n)
+}
+
+func (s *state) wait(i *v1.Invocation, signal *v1.Signal) error {
+	if signal.Event == "" || signal.Detail == "" {
+		return invalid("name an event and the reason to wait")
+	}
+	w := &v1.Dependency{Reason: signal, Recipient: i.Id}
+	s.Waits = append(s.Waits, w)
+	s.match(w)
+	return nil
+}
+
+func (s *state) signal(signal *v1.Signal) error {
+	if signal.Event == "" {
+		return invalid("name the event")
+	}
+	s.Signals = append(s.Signals, signal)
+	for _, w := range s.Waits {
+		s.match(w)
+	}
+	return nil
+}
+
+func (s *state) match(w *v1.Dependency) {
+	if w.Satisfied || !slices.ContainsFunc(s.Signals, func(e *v1.Signal) bool { return e.Event == w.Reason.Event }) {
+		return
+	}
+	w.Satisfied = true
+	i := s.invocation(w.Recipient)
+	if i.State == "ended" && i.Generation == s.Generation {
+		s.resume(i, w.Reason.Event)
+	}
+}
+
+func (s *state) resume(i *v1.Invocation, cause string) {
+	if i.Role == engineer {
+		ch := s.change(i.Subject.Id)
+		if ch.Engineer == i.Id {
+			s.assign(ch, cause)
+		}
+		return
+	}
+	next := s.enqueue(i.Role, cause, i.Base, i.Subject)
+	next.Recipient = i.Recipient
+	if i.Role == implementer {
+		s.assignment(i.Subject.Id).Execution = next.Id
+	}
+	if i.Role == shipper {
+		s.release(i.Subject.Id).Execution = next.Id
+	}
+}
+
+func (c *Controller) observe(
+	ctx context.Context,
+	s *state,
+	i *v1.Invocation,
+	m *v1.ActRequest,
+	out *v1.ActResponse,
+) error {
+	a := m.GetCapture()
+	if len(a.Argv) == 0 {
+		return invalid("supply command arguments")
+	}
+	dir, rev, origin := i.Workspace, i.Base, "capture"
+	sub := i.Subject
+	if a.Release != "" {
+		r := s.release(a.Release)
+		if i.Role != director || r == nil || !r.Released || !slices.Contains(r.Destinations, a.Destination) ||
+			a.Argv[0] != a.Destination {
+			return denied("observe a confirmed executable at its destination")
+		}
+		sub = subject(releaseKind, a.Release)
+		rev = s.candidate(a.Release).Revision
+	} else if a.Revision != "" {
+		if i.Role != engineer || a.Revision != s.agreement().Base {
+			return denied("select the agreed base for comparison")
+		}
+		rev, origin = a.Revision, "retrospective"
+		dir = filepath.Join(c.root, "comparison-"+i.Id)
+		if err := workspace.Checkout(ctx, s.agreement().Repository, dir, rev); err != nil {
+			return invalid(err.Error())
+		}
+	} else if i.Role == engineer || i.Role == implementer {
+		head, err := capture.Run(ctx, dir, []string{"git", "rev-parse", "HEAD"})
+		if err != nil || head.ExitCode != 0 {
+			return stale("cannot identify workspace")
+		}
+		rev = strings.TrimSpace(head.Text)
+	}
+	result, err := capture.Run(ctx, dir, a.Argv)
+	if err != nil {
+		return invalid(err.Error())
+	}
+	obs := c.observation(s, i.Id, m.OperationId, rev, sub, a.Argv, result)
+	obs.Evidence.Blueprints = a.Blueprints
+	obs.Origin = origin
+	out.Observation = obs
+	return nil
+}
+
+func (c *Controller) observation(
+	s *state,
+	actor, id, rev string,
+	sub *v1.Subject,
+	argv []string,
+	r capture.Result,
+) *v1.Observation {
+	o := &v1.Observation{
+		Id:         id,
+		Actor:      actor,
+		Revision:   rev,
+		Origin:     "capture",
+		Generation: s.Generation,
+		UnixMillis: c.now().UnixMilli(),
+		Host:       r.Host,
+		Evidence: &v1.Evidence{
+			Subject: sub,
+			Text:    r.Text,
+		},
+		ExitCode:  &r.ExitCode,
+		Truncated: r.Truncated,
+		Redacted:  r.Redacted,
+	}
+	for _, arg := range argv {
+		clean := capture.Sanitize(arg)
+		o.Argv = append(o.Argv, clean.Text)
+		o.Redacted = o.Redacted || clean.Redacted
+	}
+	s.Observations = append(s.Observations, o)
+	return o
+}

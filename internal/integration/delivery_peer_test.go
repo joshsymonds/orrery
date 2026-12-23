@@ -10,9 +10,10 @@ import (
 	"strings"
 	"testing"
 
+	"google.golang.org/protobuf/encoding/protojson"
+
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/waittest"
-	"google.golang.org/protobuf/encoding/protojson"
 )
 
 type fields = map[string]any
@@ -59,12 +60,20 @@ func (p *deliveryProject) script(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.fakeClaude = filepath.Join(p.root, "provider")
-	if err = os.WriteFile(p.fakeClaude, fmt.Appendf(nil, "#!%s\nexec %q %q %q \"$@\"\n", p.shell, python, script, sock), 0o700); err != nil {
+	if err = os.WriteFile(
+		p.fakeClaude,
+		fmt.Appendf(nil, "#!%s\nexec %q %q %q \"$@\"\n", p.shell, python, script, sock),
+		0o700,
+	); err != nil {
 		t.Fatal(err)
 	}
 	config := filepath.Join(p.root, "config")
 	p.env = append(p.env, "XDG_CONFIG_HOME="+config, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null")
-	stepReadoptWrite(t, filepath.Join(config, "orrery", "role-definitions.toml"), "[example-peer]\nharness = \"claude\"\n")
+	stepReadoptWrite(
+		t,
+		filepath.Join(config, "orrery", "role-definitions.toml"),
+		"[example-peer]\nharness = \"claude\"\n",
+	)
 }
 
 func (p *deliveryProject) next(t *testing.T, role, cause string) *deliveryPeer {
@@ -78,7 +87,8 @@ func (p *deliveryProject) next(t *testing.T, role, cause string) *deliveryPeer {
 		if err := peer.in.Decode(peer); err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(peer.Prompt, role) || !strings.Contains(peer.Prompt, cause) || len(peer.Prompt) > 5000 || strings.Contains(peer.Prompt, "private reasoning") {
+		if !strings.Contains(peer.Prompt, role) || !strings.Contains(peer.Prompt, cause) || len(peer.Prompt) > 5000 ||
+			strings.Contains(peer.Prompt, "private reasoning") {
 			t.Fatalf("unexpected %s/%s brief %s", role, cause, peer.Prompt)
 		}
 		if peer.Cwd == p.repo || !strings.HasPrefix(peer.Session, "d311beef") {

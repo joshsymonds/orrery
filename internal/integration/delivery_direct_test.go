@@ -13,21 +13,45 @@ func (p *deliveryProject) direct(t *testing.T, revision string) *deliveryPeer {
 	t.Helper()
 	p.agree(t)
 	director := p.next(t, "Director", "agreement")
-	director.act(t, "commission", "commission", fields{"id": "render", "objective": "Repair empty list", "blueprints": []string{"empty", "populated"}, "owned": []string{"list", "example"}, "revision": revision})
+	director.act(
+		t,
+		"commission",
+		"commission",
+		fields{
+			"id":         "render",
+			"objective":  "Repair empty list",
+			"blueprints": []string{"empty", "populated"},
+			"owned":      []string{"list", "example"},
+			"revision":   revision,
+		},
+	)
 	director.finish(t, "done", "Commissioned render")
 	return p.next(t, "Engineer", "commission")
 }
 
 func (d *deliveryPeer) commit(t *testing.T, script string) string {
 	t.Helper()
-	d.run(t, fields{"argv": []string{"sh", "-ec", script + "\ngit add -A\ngit -c user.name=Example -c user.email=writer@example.test commit -qm work"}}, true)
+	d.run(
+		t,
+		fields{
+			"argv": []string{
+				"sh",
+				"-ec",
+				script + "\ngit add -A\ngit -c user.name=Example -c user.email=writer@example.test commit -qm work",
+			},
+		},
+		true,
+	)
 	return d.run(t, fields{"argv": []string{"git", "rev-parse", "HEAD"}}, true)
 }
 
 func (d *deliveryPeer) example(t *testing.T, id string, argv []string, exit int32, output string) string {
 	t.Helper()
 	obs := d.act(t, id, "capture", fields{"argv": argv, "blueprints": []string{"empty", "populated"}}).Observation
-	if obs == nil || obs.ExitCode == nil || *obs.ExitCode != exit || strings.TrimSpace(obs.Evidence.Text) != output || obs.Actor != d.Session || obs.Revision == "" || obs.Origin != "capture" {
+	if obs == nil || obs.ExitCode == nil || *obs.ExitCode != exit || strings.TrimSpace(obs.Evidence.Text) != output ||
+		obs.Actor != d.Session ||
+		obs.Revision == "" ||
+		obs.Origin != "capture" {
 		t.Fatalf("wrong execution observation for %s: %v", id, obs)
 	}
 	return obs.Id
@@ -53,7 +77,16 @@ func (p *deliveryProject) accept(t *testing.T) {
 	t.Helper()
 	reviewer := p.next(t, "Reviewer", "candidate")
 	challenge := reviewer.example(t, "challenge", []string{"./list", "-7"}, 0, "[-7]")
-	reviewer.act(t, "conforms", "finding", fields{"text": "Negative number preserved", "observations": []string{challenge}, "blueprints": []string{"populated"}})
+	reviewer.act(
+		t,
+		"conforms",
+		"finding",
+		fields{
+			"text":         "Negative number preserved",
+			"observations": []string{challenge},
+			"blueprints":   []string{"populated"},
+		},
+	)
 	if _, err := os.Stat(p.target); !os.IsNotExist(err) {
 		t.Fatal("published before Review")
 	}
@@ -90,13 +123,28 @@ func (p *deliveryProject) fulfill(t *testing.T, d *deliveryPeer) *v1.Design {
 		if err != nil || strings.TrimSpace(string(b)) != x.want {
 			t.Fatalf("installation %q: %v", b, err)
 		}
-		r := d.act(t, "installed-"+x.id, "capture", fields{"release": "fixed", "destination": p.target, "argv": append([]string{p.target}, x.args...), "blueprints": []string{x.id}})
+		r := d.act(
+			t,
+			"installed-"+x.id,
+			"capture",
+			fields{
+				"release":     "fixed",
+				"destination": p.target,
+				"argv":        append([]string{p.target}, x.args...),
+				"blueprints":  []string{x.id},
+			},
+		)
 		if strings.TrimSpace(r.GetObservation().GetEvidence().GetText()) != x.want {
 			t.Fatalf("installed capture %v", r)
 		}
 		ids = append(ids, r.Observation.Id)
 	}
-	d.act(t, "delivered", "fulfill", fields{"releases": []string{"fixed"}, "observations": ids, "explanation": "Installed CLI meets both examples"})
+	d.act(
+		t,
+		"delivered",
+		"fulfill",
+		fields{"releases": []string{"fixed"}, "observations": ids, "explanation": "Installed CLI meets both examples"},
+	)
 	d.finish(t, "done", "Verified both outputs")
 	return p.until(t, func(state *v1.Design) bool {
 		return state.Delivered != nil && state.Invocations[len(state.Invocations)-1].Status == "done"
@@ -110,8 +158,11 @@ func (p *deliveryProject) journey(t *testing.T) {
 	state := p.fulfill(t, p.ship(t))
 	if len(state.Invocations) != 5 || len(state.Changes) != 1 || len(state.Changes[0].Commission.Blueprints) != 2 || len(state.Assignments) != 0 ||
 		len(state.Candidates) != 1 || state.Candidates[0].Revision != commit || len(state.Candidates[0].Checks) != 1 ||
-		len(state.Reviews) != 1 || state.Reviews[0].Conclusion != v1.Conclusion_CONCLUSION_ACCEPTED || len(state.Findings) != 1 ||
-		len(state.Releases[0].Attempts) != 1 || len(state.Delivered.Observations) != 2 {
+		len(state.Reviews) != 1 ||
+		state.Reviews[0].Conclusion != v1.Conclusion_CONCLUSION_ACCEPTED ||
+		len(state.Findings) != 1 ||
+		len(state.Releases[0].Attempts) != 1 ||
+		len(state.Delivered.Observations) != 2 {
 		t.Fatalf("direct history %v", state)
 	}
 }

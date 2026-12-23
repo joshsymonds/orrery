@@ -26,6 +26,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/delivery"
+
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/orrery/internal/alertinbox"
@@ -1082,6 +1084,7 @@ func shutdownServe(
 // Changes, Accounts, PaneSends, Fleet, Hosts, Devices and Inbox services on sessions.sock. Without a store the manager,
 // the steps and the writer are nil and every engine and step RPC is refused.
 type sessionHost struct {
+	delivery *delivery.Controller
 	manager  *enginehost.Manager
 	steps    *enginehost.Steps
 	accounts *enginehost.Accounts
@@ -1267,6 +1270,7 @@ func startSessions(
 			HostLoad:    hostLoadOf(remotes),
 		})
 		host.steps = host.newSteps(st, opts, stateDir, childEnviron, haiku, hostName, hosts, placement, logger)
+		host.delivery = delivery.New(st, host.steps, stateDir, hostName, logger)
 		host.wireStore(st, opts.clientParts)
 		commands, steps = host.manager, host.steps
 		host.accounts = &enginehost.Accounts{Store: st, Now: time.Now}
@@ -1289,6 +1293,7 @@ func startSessions(
 	cfg := host.serveConfig(commands, steps, crons, hostName, opts.metricsHandlers)
 	if st != nil {
 		cfg.Rows = st
+		cfg.Delivery = host.delivery
 	}
 	return host.listenSessions(ctx, opts, st, cfg, getenv, logger)
 }
@@ -1330,6 +1335,9 @@ func (h *sessionHost) listenSessions(
 	}
 	if err := h.startSessionSocket(ctx, opts, st, ln, cfg, getenv, logger); err != nil {
 		return nil, err
+	}
+	if h.delivery != nil {
+		h.delivery.Start(ctx)
 	}
 	return h, nil
 }
@@ -1936,6 +1944,9 @@ func (h *sessionHost) shutdown() {
 			h.stopCallerEvents()
 			<-h.callerEventsDone
 		})
+		if h.delivery != nil {
+			h.delivery.Close()
+		}
 		h.phase("steps", h.steps.Close)
 		h.phase("sessions", h.manager.Close)
 	}

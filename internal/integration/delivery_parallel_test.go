@@ -25,12 +25,33 @@ func (p *deliveryProject) parallel(t *testing.T) (*deliveryPeer, *deliveryPeer, 
 	p.agree(t)
 	d := p.next(t, "Director", "agreement")
 	for _, id := range []string{"render", "transport"} {
-		d.act(t, id, "commission", fields{"id": id, "objective": id + " reconnect receipt once", "owned": []string{"list", "left", "right", "wire"}, "blueprints": []string{"empty", "populated"}})
+		d.act(
+			t,
+			id,
+			"commission",
+			fields{
+				"id":         id,
+				"objective":  id + " reconnect receipt once",
+				"owned":      []string{"list", "left", "right", "wire"},
+				"blueprints": []string{"empty", "populated"},
+			},
+		)
 	}
 	d.finish(t, "done", "Combine transport and render")
 	a, b := p.pair(t, "Engineer", "commission", "render")
 	for _, id := range []string{"left", "right"} {
-		a.act(t, "delegate-"+id, "delegate", fields{"id": id, "title": id, "brief": "Supply " + id + " receipt marker", "owned": []string{id}, "base": p.base})
+		a.act(
+			t,
+			"delegate-"+id,
+			"delegate",
+			fields{
+				"id":    id,
+				"title": id,
+				"brief": "Supply " + id + " receipt marker",
+				"owned": []string{id},
+				"base":  p.base,
+			},
+		)
 	}
 	left, right := p.pair(t, "Implementer", "assignment", "left")
 	return a, b, left, right
@@ -63,7 +84,22 @@ func TestDeliveryJ2(t *testing.T) {
 	})
 	for _, i := range s.Invocations {
 		if i.Id == b.Session || i.Id == left.Session || i.Id == right.Session {
-			a.run(t, fields{"argv": []string{"git", "-c", "user.name=Example", "-c", "user.email=test@example.test", "merge", "--no-edit", i.Revision}}, true)
+			a.run(
+				t,
+				fields{
+					"argv": []string{
+						"git",
+						"-c",
+						"user.name=Example",
+						"-c",
+						"user.email=test@example.test",
+						"merge",
+						"--no-edit",
+						i.Revision,
+					},
+				},
+				true,
+			)
 		}
 	}
 	a.commit(t, `sed -i 's/:-null/-/' list
@@ -81,16 +117,29 @@ func TestDeliveryJ2(t *testing.T) {
 	}
 	fix.commit(t, `sed -i 's/cat left wire/cat left/' list`)
 	green := fix.example(t, "one", []string{"./list", "reconnect"}, 0, "receipt")
-	fix.act(t, "resolve", "resolve", fields{"finding": finding.Id, "explanation": "One source", "observations": []string{green}})
+	fix.act(
+		t,
+		"resolve",
+		"resolve",
+		fields{"finding": finding.Id, "explanation": "One source", "observations": []string{green}},
+	)
 	fix.act(t, "resubmit", "submit", fields{"id": "fixed", "changes": []string{"render", "transport"}})
 	fix.finish(t, "ready", "Fixed replay")
 	r = p.next(t, "Reviewer", "candidate")
 	r.example(t, "challenge", []string{"./list", "reconnect"}, 0, "receipt")
 	r.finish(t, "accepted", "Replay now yields one")
 	director := p.ship(t)
-	director.act(t, "live", "capture", fields{"release": "fixed", "destination": p.target, "argv": []string{p.target, "3"}})
+	director.act(
+		t,
+		"live",
+		"capture",
+		fields{"release": "fixed", "destination": p.target, "argv": []string{p.target, "3"}},
+	)
 	s = p.fulfill(t, director)
-	if len(s.Changes) != 2 || len(s.Assignments) != 2 || len(s.Candidates) != 2 || len(s.Reviews) != 2 || len(s.Findings) != 1 || len(s.Findings[0].Dispositions) != 1 || len(s.Invocations) != 10 {
+	if len(s.Changes) != 2 || len(s.Assignments) != 2 || len(s.Candidates) != 2 || len(s.Reviews) != 2 ||
+		len(s.Findings) != 1 ||
+		len(s.Findings[0].Dispositions) != 1 ||
+		len(s.Invocations) != 10 {
 		t.Fatalf("correction history %v", s)
 	}
 	wantExit(t, daemon.stop(t), 0)

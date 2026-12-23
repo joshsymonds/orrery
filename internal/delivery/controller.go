@@ -1,0 +1,294 @@
+// Package delivery serves manually commissioned Designs on the controller socket.
+package delivery
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"log/slog"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
+
+	"github.com/joshsymonds/orrery/internal/delivery/knowledge"
+	"github.com/joshsymonds/orrery/internal/delivery/workspace"
+	"github.com/joshsymonds/orrery/internal/enginehost"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+const (
+	active      = v1.ExecutionIntent_EXECUTION_INTENT_ACTIVE
+	paused      = v1.ExecutionIntent_EXECUTION_INTENT_PAUSED
+	withdrawn   = v1.ExecutionIntent_EXECUTION_INTENT_WITHDRAWN
+	director    = "Director"
+	engineer    = "Engineer"
+	implementer = "Implementer"
+	reviewer    = "Reviewer"
+	shipper     = "Shipper"
+	owner       = "owner"
+)
+
+// Controller serializes decisions for one Design, while unrelated Designs and
+// external checks can proceed independently. PostgreSQL is authoritative.
+type Controller struct {
+	db         *store.Store
+	steps      *enginehost.Steps
+	root, host string
+	log        *slog.Logger
+	locks      sync.Map
+	checking   sync.Map
+	wake       chan struct{}
+	cancel     context.CancelFunc
+	wg         sync.WaitGroup
+	now        func() time.Time
+}
+
+type lock struct {
+	sync.Mutex
+	changed chan struct{}
+}
+
+func (c *Controller) gate(id string) *lock {
+	x, _ := c.locks.LoadOrStore(id, &lock{changed: make(chan struct{})})
+	l, _ := x.(*lock)
+	return l
+}
+
+type state struct {
+	*v1.Design
+	record  *v1.DeliveryRecord
+	version int64
+	id      string
+	gate    *lock
+}
+
+func (s *state) agreement() *v1.AgreeRequest { return s.Agreements[len(s.Agreements)-1] }
+
+func (c *Controller) load(ctx context.Context, id string) (*state, error) {
+	row, found, err := c.db.Delivery(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("read Design: %w", err)
+	}
+	record := &v1.DeliveryRecord{Design: &v1.Design{Owner: owner}}
+	if found {
+		if err = proto.Unmarshal(row.Data, record); err != nil {
+			return nil, fmt.Errorf("decode Design: %w", err)
+		}
+		if record.Design == nil || len(record.Design.Agreements) == 0 {
+			return nil, errors.New("missing durable agreement")
+		}
+	}
+	if record.Operations == nil {
+		record.Operations = make(map[string]*v1.OperationReceipt)
+	}
+	return &state{Design: record.Design, record: record, version: row.Version, id: id, gate: c.gate(id)}, nil
+}
+
+func (c *Controller) save(ctx context.Context, s *state) error {
+	data, err := proto.Marshal(s.record)
+	if err != nil {
+		return fmt.Errorf("encode Design: %w", err)
+	}
+	row := store.DeliveryRecord{ID: s.id, Version: s.version + 1, Data: data, Closed: s.closed() && s.quiet()}
+	if err = c.db.SaveDelivery(ctx, row); err != nil {
+		return fmt.Errorf("commit Design: %w", err)
+	}
+	s.version++
+	close(s.gate.changed)
+	s.gate.changed = make(chan struct{})
+	c.Wake()
+	return nil
+}
+
+func (s *state) closed() bool { return s.Delivered != nil || s.Execution == withdrawn }
+func (s *state) quiet() bool {
+	for _, i := range s.Invocations {
+		if i.State == "running" || i.State == "queued" {
+			return false
+		}
+	}
+	return true
+}
+
+func (c *Controller) history(s *state, actor, op, cause, detail string, sub *v1.Subject) {
+	s.History = append(
+		s.History,
+		&v1.HistoryEntry{
+			Actor:       actor,
+			OperationId: op,
+			Cause:       cause,
+			Detail:      detail,
+			Subject:     sub,
+			Version:     s.version + 1,
+			Generation:  s.Generation,
+			UnixMillis:  c.now().UnixMilli(),
+		},
+	)
+}
+
+func refuse(code connect.Code, msg string) error {
+	return errors.Join(connect.NewError(code, errors.New(msg)))
+}
+func denied(msg string) error  { return refuse(connect.CodePermissionDenied, msg) }
+func invalid(msg string) error { return refuse(connect.CodeInvalidArgument, msg) }
+func stale(msg string) error {
+	return refuse(connect.CodeFailedPrecondition, msg+"; inspect the current Design")
+}
+
+type mutation interface {
+	proto.Message
+	GetDesignId() string
+	GetOperationId() string
+}
+
+func fingerprint(actor string, m mutation) ([]byte, error) {
+	raw, err := proto.MarshalOptions{Deterministic: true}.Marshal(m)
+	if err != nil {
+		return nil, fmt.Errorf("encode operation: %w", err)
+	}
+	key := fmt.Sprintf("%T/%s/", m, actor)
+	sum := sha256.Sum256(append([]byte(key), raw...))
+	return sum[:], nil
+}
+
+func (c *Controller) write(
+	ctx context.Context,
+	actor string,
+	m mutation,
+	out proto.Message,
+	apply func(*state) error,
+) error {
+	id, op := m.GetDesignId(), m.GetOperationId()
+	if !validID(id) || !validID(op) {
+		return invalid("supply stable Design and operation identifiers")
+	}
+	key, err := fingerprint(actor, m)
+	if err != nil {
+		return err
+	}
+	l := c.gate(id)
+	l.Lock()
+	defer l.Unlock()
+	s, err := c.load(ctx, id)
+	if err != nil {
+		return err
+	}
+	if receipt := s.record.Operations[op]; receipt != nil {
+		if !bytes.Equal(key, receipt.Fingerprint) {
+			return refuse(
+				connect.CodeAlreadyExists,
+				"operation identity reused with different input; choose another operation ID",
+			)
+		}
+		if err = proto.Unmarshal(receipt.Response, out); err != nil {
+			return fmt.Errorf("recover operation: %w", err)
+		}
+		return nil
+	}
+	if s.closed() {
+		return stale("mandate ended; start a new Design")
+	}
+	if err = apply(s); err != nil {
+		return err
+	}
+	response, err := proto.Marshal(out)
+	if err != nil {
+		return fmt.Errorf("encode receipt: %w", err)
+	}
+	s.record.Operations[op] = &v1.OperationReceipt{Fingerprint: key, Response: response}
+	return c.save(ctx, s)
+}
+
+func (c *Controller) Inspect(
+	ctx context.Context,
+	r *connect.Request[v1.InspectRequest],
+) (*connect.Response[v1.InspectResponse], error) {
+	req := r.Msg
+	actor := r.Header().Get(protocol.HeaderSession)
+	if req.DesignId == "" && actor == "" {
+		return c.list(ctx)
+	}
+	if !validID(req.DesignId) {
+		return nil, invalid("name a Design")
+	}
+	l := c.gate(req.DesignId)
+	for {
+		l.Lock()
+		s, err := c.load(ctx, req.DesignId)
+		changed := l.changed
+		l.Unlock()
+		if err != nil {
+			return nil, err
+		}
+		if s.version == 0 {
+			return nil, refuse(connect.CodeNotFound, "unknown Design")
+		}
+		if req.AfterVersion < s.version {
+			return c.view(ctx, s, actor, req)
+		}
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("wait for Design: %w", ctx.Err())
+		case <-changed:
+		}
+	}
+}
+
+func (c *Controller) list(ctx context.Context) (*connect.Response[v1.InspectResponse], error) {
+	rows, err := c.db.OpenDeliveries(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list open Designs: %w", err)
+	}
+	out := new(v1.InspectResponse)
+	for _, row := range rows {
+		out.Designs = append(out.Designs, row.ID)
+	}
+	return connect.NewResponse(out), nil
+}
+
+func (c *Controller) view(
+	ctx context.Context,
+	s *state,
+	actor string,
+	r *v1.InspectRequest,
+) (*connect.Response[v1.InspectResponse], error) {
+	i := s.invocation(actor)
+	if actor != "" && (i == nil || i.State != "running") {
+		return nil, denied("inspect from an active role on this Design")
+	}
+	out := &v1.InspectResponse{Version: s.version}
+	var err error
+	if r.Part == "diff" {
+		k := s.candidate(r.Id)
+		if k == nil || i != nil && i.Role == implementer {
+			return nil, denied("select an accessible Candidate")
+		}
+		out.Diff, err = workspace.Diff(ctx, s.agreement().Repository, k.Submission.Base, k.Revision)
+	} else {
+		out.Design, err = knowledge.View(s.Design, i, r.Part, r.Id)
+	}
+	if err != nil {
+		return nil, invalid(err.Error())
+	}
+	return connect.NewResponse(out), nil
+}
+
+// New prepares recovery. Start it after the private socket and step manager are ready.
+func New(db *store.Store, steps *enginehost.Steps, dir, host string, logger *slog.Logger) *Controller {
+	return &Controller{
+		db:    db,
+		steps: steps,
+		root:  filepath.Join(dir, "delivery"),
+		host:  host,
+		log:   logger,
+		wake:  make(chan struct{}, 1),
+		now:   time.Now,
+	}
+}

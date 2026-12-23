@@ -65,6 +65,7 @@ func Listen(socketPath string) (net.Listener, error) {
 
 // ServeConfig is what ServeWith serves. Fields shared with Serve have Serve's nil rules. Options apply to each handler.
 type ServeConfig struct {
+	Delivery  enginev1connect.DeliveryHandler
 	Commands  Commands
 	Steps     StepCommands
 	Crons     CronCommands
@@ -117,6 +118,9 @@ func Serve(
 // the client inbox's Devices and Inbox included, with the nil rules and the options that ServeWith documents.
 func NewHandler(cfg ServeConfig) http.Handler {
 	mux := newServiceMux(cfg)
+	if cfg.Delivery != nil {
+		mux.Handle(enginev1connect.NewDeliveryHandler(cfg.Delivery, cfg.Options...))
+	}
 	hostsPath, hostsHandler := fleetv1connect.NewHostsHandler(&hostsService{fleet: cfg.Fleet}, cfg.Options...)
 	mux.Handle(hostsPath, hostsHandler)
 	mountClientInbox(mux, cfg.ClientInbox, cfg.Options)

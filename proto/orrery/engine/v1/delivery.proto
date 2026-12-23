@@ -341,3 +341,14 @@ message Design {
   Fulfillment delivered = 16;
   string owner = 17;
 }
+
+// Controller-only persistence envelope. Never served as an Inspect response.
+message DeliveryRecord {
+  Design design = 1;
+  map<string, OperationReceipt> operations = 2;
+}
+
+message OperationReceipt {
+  bytes fingerprint = 1;
+  bytes response = 2;
+}

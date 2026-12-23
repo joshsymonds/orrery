@@ -1,0 +1,349 @@
+package delivery
+
+import (
+	"cmp"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"connectrpc.com/connect"
+
+	"github.com/joshsymonds/orrery/internal/delivery/brief"
+	"github.com/joshsymonds/orrery/internal/delivery/workspace"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/orrery/internal/protocol"
+)
+
+const (
+	designKind     = v1.SubjectKind_SUBJECT_KIND_DESIGN
+	changeKind     = v1.SubjectKind_SUBJECT_KIND_CHANGE
+	assignmentKind = v1.SubjectKind_SUBJECT_KIND_ASSIGNMENT
+	candidateKind  = v1.SubjectKind_SUBJECT_KIND_CANDIDATE
+	releaseKind    = v1.SubjectKind_SUBJECT_KIND_RELEASE
+)
+
+func subject(kind v1.SubjectKind, id string) *v1.Subject { return &v1.Subject{Kind: kind, Id: id} }
+
+func validID(id string) bool {
+	const maxID = 128
+	return id != "" && len(id) <= maxID &&
+		strings.Trim(id, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-") == ""
+}
+
+func (s *state) invocation(id string) *v1.Invocation {
+	for _, i := range s.Invocations {
+		if i.Id == id {
+			return i
+		}
+	}
+	return nil
+}
+func (s *state) change(id string) *v1.Change {
+	for _, ch := range s.Changes {
+		if ch.Commission.Id == id {
+			return ch
+		}
+	}
+	return nil
+}
+func (s *state) assignment(id string) *v1.Assignment {
+	for _, a := range s.Assignments {
+		if a.Brief.Id == id {
+			return a
+		}
+	}
+	return nil
+}
+func (s *state) candidate(id string) *v1.Candidate {
+	for _, k := range s.Candidates {
+		if k.Submission.Id == id {
+			return k
+		}
+	}
+	return nil
+}
+func (s *state) release(id string) *v1.Release {
+	for _, r := range s.Releases {
+		if r.Candidate == id {
+			return r
+		}
+	}
+	return nil
+}
+func (s *state) finding(id string) *v1.Finding {
+	for _, f := range s.Findings {
+		if f.Id == id {
+			return f
+		}
+	}
+	return nil
+}
+
+func (s *state) enqueue(role, cause, base string, sub *v1.Subject) *v1.Invocation {
+	var nonce [12]byte
+	rand.Read(nonce[:])
+	i := &v1.Invocation{
+		Id:         "d311beef" + hex.EncodeToString(nonce[:]),
+		Role:       role,
+		Subject:    sub,
+		Cause:      cause,
+		Generation: s.Generation,
+		Base:       base,
+		State:      "queued",
+		Profile:    cmp.Or(s.agreement().Profiles[role], brief.DefaultProfile(role)),
+	}
+	s.Invocations = append(s.Invocations, i)
+	return i
+}
+
+func (s *state) assign(ch *v1.Change, cause string) *v1.Invocation {
+	base := cmp.Or(ch.Revision, ch.Commission.Revision, s.agreement().Base)
+	i := s.enqueue(engineer, cause, base, subject(changeKind, ch.Commission.Id))
+	for _, n := range s.Notices {
+		if n.Recipient == ch.Engineer && !n.Acknowledged {
+			n.Recipient = i.Id
+			n.DeliveredTo = ""
+		}
+	}
+	for _, w := range s.Waits {
+		if w.Recipient == ch.Engineer && !w.Satisfied {
+			w.Recipient = i.Id
+		}
+	}
+	ch.Engineer = i.Id
+	ch.Phase = "engineering"
+	return i
+}
+
+func (s *state) commission(ctx context.Context, m *v1.Commission) error {
+	if !validID(m.Id) || m.Objective == "" || len(m.Blueprints) == 0 || !paths(m.Owned, nil) {
+		return invalid("name a Change, objective, Blueprints and local owned paths")
+	}
+	for _, id := range m.Blueprints {
+		if !slices.ContainsFunc(s.agreement().Blueprints, func(b *v1.Blueprint) bool { return b.Id == id }) {
+			return invalid("unknown Blueprint " + id)
+		}
+	}
+	if m.Revision != "" {
+		ok, err := workspace.Contains(ctx, s.agreement().Repository, m.Revision, s.agreement().Base)
+		if err != nil || !ok {
+			return invalid("supply existing work descended from the agreement base")
+		}
+	}
+	ch := s.change(m.Id)
+	if ch != nil {
+		if ch.Generation == s.Generation {
+			return stale("Change already commissioned")
+		}
+		ch.Commission = m
+		ch.Generation = s.Generation
+		ch.Candidate = ""
+	} else {
+		ch = &v1.Change{Commission: m, Generation: s.Generation}
+		s.Changes = append(s.Changes, ch)
+	}
+	s.assign(ch, "commission")
+	return nil
+}
+
+func paths(owned, parent []string) bool {
+	if len(owned) == 0 {
+		return false
+	}
+	for _, p := range owned {
+		if !filepath.IsLocal(p) || filepath.Clean(p) != p || p == "." || p == ".git" || strings.HasPrefix(p, ".git/") {
+			return false
+		}
+		if parent != nil &&
+			!slices.ContainsFunc(
+				parent,
+				func(root string) bool { return p == root || strings.HasPrefix(p, root+"/") },
+			) {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *state) delegate(ctx context.Context, i *v1.Invocation, m *v1.Delegate) error {
+	ch := s.change(i.Subject.Id)
+	if !validID(m.Id) || m.Title == "" || m.Brief == "" || s.assignment(m.Id) != nil {
+		return invalid("supply a new Assignment with title and brief")
+	}
+	if !paths(m.Owned, ch.Commission.Owned) {
+		return denied("choose paths within this Change")
+	}
+	m.Base = cmp.Or(m.Base, i.Base)
+	ok, err := workspace.Contains(ctx, s.agreement().Repository, m.Base, i.Base)
+	if err != nil || !ok {
+		return invalid("supply a retained base for this Assignment")
+	}
+	worker := s.enqueue(implementer, "assignment", m.Base, subject(assignmentKind, m.Id))
+	worker.Recipient = i.Id
+	s.Assignments = append(s.Assignments, &v1.Assignment{Brief: m, Change: ch.Commission.Id, Execution: worker.Id})
+	return nil
+}
+
+func validateAgreement(ctx context.Context, a *v1.AgreeRequest) error {
+	if !filepath.IsAbs(a.Repository) || a.Intent == "" || len(a.Blueprints) == 0 {
+		return invalid("supply an absolute repository, intent and Blueprints")
+	}
+	ok, err := workspace.Contains(ctx, a.Repository, a.Base, a.Base)
+	if err != nil || !ok {
+		return invalid("supply the full base commit in the repository")
+	}
+	ids := map[string]bool{}
+	for _, b := range a.Blueprints {
+		if !validID(b.Id) || ids[b.Id] || b.Expected == "" {
+			return invalid("supply distinct Blueprint IDs and expectations")
+		}
+		ids[b.Id] = true
+	}
+	if len(a.Destinations) > 0 && (!filepath.IsLocal(a.Artifact) || a.Profiles[shipper] == "") {
+		return invalid("publication requires a relative artifact and Shipper profile")
+	}
+	seen := map[string]bool{}
+	for _, dest := range a.Destinations {
+		if !filepath.IsAbs(dest) || dest != filepath.Clean(dest) || seen[dest] {
+			return invalid("supply distinct absolute destinations")
+		}
+		seen[dest] = true
+	}
+	for _, check := range a.Checks {
+		if strings.TrimSpace(check) == "" {
+			return invalid("empty mandatory check")
+		}
+	}
+	return nil
+}
+
+func (c *Controller) Agree(
+	ctx context.Context,
+	r *connect.Request[v1.AgreeRequest],
+) (*connect.Response[v1.AgreeResponse], error) {
+	if r.Header().Get(protocol.HeaderSession) != "" {
+		return nil, denied("only the owner can agree")
+	}
+	a := r.Msg
+	out := &v1.AgreeResponse{DesignId: a.DesignId, Generation: a.ExpectedGeneration + 1}
+	err := c.write(ctx, owner, a, out, func(s *state) error {
+		if a.ExpectedGeneration != s.Generation {
+			return stale("agreement changed")
+		}
+		if err := validateAgreement(ctx, a); err != nil {
+			return err
+		}
+		cause := "agreement"
+		if s.Generation > 0 {
+			if a.Repository != s.agreement().Repository {
+				return invalid("a different repository needs a new Design")
+			}
+			cause = "amendment"
+			s.retireQueued()
+		}
+		s.Generation++
+		s.Agreements = append(s.Agreements, a)
+		s.Execution = paused
+		sub := subject(designKind, s.id)
+		if a.AuthorizeWork {
+			s.Execution = active
+			s.enqueue(director, cause, a.Base, sub)
+		}
+		c.history(s, owner, a.OperationId, cause, "", sub)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(out), nil
+}
+
+func (s *state) retireQueued() {
+	for _, i := range s.Invocations {
+		if i.State == "queued" {
+			i.State = "retired"
+		}
+	}
+}
+
+func (c *Controller) Control(
+	ctx context.Context,
+	r *connect.Request[v1.ControlRequest],
+) (*connect.Response[v1.ControlResponse], error) {
+	if r.Header().Get(protocol.HeaderSession) != "" {
+		return nil, denied("only the owner can control execution")
+	}
+	m := r.Msg
+	out := new(v1.ControlResponse)
+	err := c.write(ctx, owner, m, out, func(s *state) error {
+		if s.Generation == 0 || s.Generation != m.Generation {
+			return stale("unknown Design revision")
+		}
+		if err := c.control(ctx, s, m); err != nil {
+			return err
+		}
+		out.Version = s.version + 1
+		c.history(
+			s,
+			owner,
+			m.OperationId,
+			fmt.Sprintf("%T", m.Action),
+			m.GetSignal().GetDetail(),
+			subject(designKind, s.id),
+		)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(out), nil
+}
+
+func (c *Controller) control(ctx context.Context, s *state, m *v1.ControlRequest) error {
+	switch a := m.Action.(type) {
+	case *v1.ControlRequest_Execution:
+		switch a.Execution {
+		case active:
+			if !s.agreement().AuthorizeWork {
+				return denied("agree a revision authorizing work first")
+			}
+		case paused:
+		case withdrawn:
+			s.retireQueued()
+		default:
+			return invalid("select active, paused or withdrawn")
+		}
+		s.Execution = a.Execution
+	case *v1.ControlRequest_ReplaceEngineer:
+		ch := s.change(a.ReplaceEngineer)
+		if ch == nil || ch.Generation != s.Generation || s.Execution != active {
+			return stale("choose an active Change")
+		}
+		s.assign(ch, "replacement")
+	case *v1.ControlRequest_Signal:
+		return s.signal(a.Signal)
+	case *v1.ControlRequest_Retry:
+		i := s.invocation(a.Retry)
+		if i == nil || i.State != "ended" || i.Generation != s.Generation || s.Execution != active ||
+			i.Fault == "" && i.Status != "blocked" {
+			return stale("choose a failed or blocked execution")
+		}
+		s.resume(i, "retry")
+	case *v1.ControlRequest_Stop:
+		i := s.invocation(a.Stop)
+		if i == nil || i.State != "running" {
+			return stale("select a running execution")
+		}
+		if err := c.steps.Stop(ctx, i.Id); err != nil {
+			return errors.Join(err)
+		}
+	default:
+		return invalid("select an owner action")
+	}
+	return nil
+}

@@ -3202,6 +3202,111 @@ func (x *Design) GetOwner() string {
 	return ""
 }
 
+// Controller-only persistence envelope. Never served as an Inspect response.
+type DeliveryRecord struct {
+	state         protoimpl.MessageState       `protogen:"open.v1"`
+	Design        *Design                      `protobuf:"bytes,1,opt,name=design,proto3" json:"design,omitempty"`
+	Operations    map[string]*OperationReceipt `protobuf:"bytes,2,rep,name=operations,proto3" json:"operations,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeliveryRecord) Reset() {
+	*x = DeliveryRecord{}
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeliveryRecord) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeliveryRecord) ProtoMessage() {}
+
+func (x *DeliveryRecord) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeliveryRecord.ProtoReflect.Descriptor instead.
+func (*DeliveryRecord) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *DeliveryRecord) GetDesign() *Design {
+	if x != nil {
+		return x.Design
+	}
+	return nil
+}
+
+func (x *DeliveryRecord) GetOperations() map[string]*OperationReceipt {
+	if x != nil {
+		return x.Operations
+	}
+	return nil
+}
+
+type OperationReceipt struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Fingerprint   []byte                 `protobuf:"bytes,1,opt,name=fingerprint,proto3" json:"fingerprint,omitempty"`
+	Response      []byte                 `protobuf:"bytes,2,opt,name=response,proto3" json:"response,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OperationReceipt) Reset() {
+	*x = OperationReceipt{}
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OperationReceipt) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OperationReceipt) ProtoMessage() {}
+
+func (x *OperationReceipt) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OperationReceipt.ProtoReflect.Descriptor instead.
+func (*OperationReceipt) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *OperationReceipt) GetFingerprint() []byte {
+	if x != nil {
+		return x.Fingerprint
+	}
+	return nil
+}
+
+func (x *OperationReceipt) GetResponse() []byte {
+	if x != nil {
+		return x.Response
+	}
+	return nil
+}
+
 var File_orrery_engine_v1_delivery_proto protoreflect.FileDescriptor
 
 const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
@@ -3521,7 +3626,18 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\asignals\x18\x0e \x03(\v2\x18.orrery.engine.v1.SignalR\asignals\x122\n" +
 	"\anotices\x18\x0f \x03(\v2\x18.orrery.engine.v1.NoticeR\anotices\x12;\n" +
 	"\tdelivered\x18\x10 \x01(\v2\x1d.orrery.engine.v1.FulfillmentR\tdelivered\x12\x14\n" +
-	"\x05owner\x18\x11 \x01(\tR\x05owner*\x8d\x01\n" +
+	"\x05owner\x18\x11 \x01(\tR\x05owner\"\xf7\x01\n" +
+	"\x0eDeliveryRecord\x120\n" +
+	"\x06design\x18\x01 \x01(\v2\x18.orrery.engine.v1.DesignR\x06design\x12P\n" +
+	"\n" +
+	"operations\x18\x02 \x03(\v20.orrery.engine.v1.DeliveryRecord.OperationsEntryR\n" +
+	"operations\x1aa\n" +
+	"\x0fOperationsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x128\n" +
+	"\x05value\x18\x02 \x01(\v2\".orrery.engine.v1.OperationReceiptR\x05value:\x028\x01\"P\n" +
+	"\x10OperationReceipt\x12 \n" +
+	"\vfingerprint\x18\x01 \x01(\fR\vfingerprint\x12\x1a\n" +
+	"\bresponse\x18\x02 \x01(\fR\bresponse*\x8d\x01\n" +
 	"\x0fExecutionIntent\x12 \n" +
 	"\x1cEXECUTION_INTENT_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17EXECUTION_INTENT_ACTIVE\x10\x01\x12\x1b\n" +
@@ -3561,50 +3677,53 @@ func file_orrery_engine_v1_delivery_proto_rawDescGZIP() []byte {
 }
 
 var file_orrery_engine_v1_delivery_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_orrery_engine_v1_delivery_proto_msgTypes = make([]protoimpl.MessageInfo, 35)
+var file_orrery_engine_v1_delivery_proto_msgTypes = make([]protoimpl.MessageInfo, 38)
 var file_orrery_engine_v1_delivery_proto_goTypes = []any{
-	(ExecutionIntent)(0),    // 0: orrery.engine.v1.ExecutionIntent
-	(SubjectKind)(0),        // 1: orrery.engine.v1.SubjectKind
-	(Conclusion)(0),         // 2: orrery.engine.v1.Conclusion
-	(*Blueprint)(nil),       // 3: orrery.engine.v1.Blueprint
-	(*AgreeRequest)(nil),    // 4: orrery.engine.v1.AgreeRequest
-	(*AgreeResponse)(nil),   // 5: orrery.engine.v1.AgreeResponse
-	(*Signal)(nil),          // 6: orrery.engine.v1.Signal
-	(*ControlRequest)(nil),  // 7: orrery.engine.v1.ControlRequest
-	(*ControlResponse)(nil), // 8: orrery.engine.v1.ControlResponse
-	(*Commission)(nil),      // 9: orrery.engine.v1.Commission
-	(*Delegate)(nil),        // 10: orrery.engine.v1.Delegate
-	(*Submission)(nil),      // 11: orrery.engine.v1.Submission
-	(*Subject)(nil),         // 12: orrery.engine.v1.Subject
-	(*Evidence)(nil),        // 13: orrery.engine.v1.Evidence
-	(*Disposition)(nil),     // 14: orrery.engine.v1.Disposition
-	(*Fulfillment)(nil),     // 15: orrery.engine.v1.Fulfillment
-	(*Correction)(nil),      // 16: orrery.engine.v1.Correction
-	(*Capture)(nil),         // 17: orrery.engine.v1.Capture
-	(*ActRequest)(nil),      // 18: orrery.engine.v1.ActRequest
-	(*ActResponse)(nil),     // 19: orrery.engine.v1.ActResponse
-	(*InspectRequest)(nil),  // 20: orrery.engine.v1.InspectRequest
-	(*InspectResponse)(nil), // 21: orrery.engine.v1.InspectResponse
-	(*HistoryEntry)(nil),    // 22: orrery.engine.v1.HistoryEntry
-	(*Change)(nil),          // 23: orrery.engine.v1.Change
-	(*Condition)(nil),       // 24: orrery.engine.v1.Condition
-	(*Assignment)(nil),      // 25: orrery.engine.v1.Assignment
-	(*Candidate)(nil),       // 26: orrery.engine.v1.Candidate
-	(*Review)(nil),          // 27: orrery.engine.v1.Review
-	(*Effect)(nil),          // 28: orrery.engine.v1.Effect
-	(*Release)(nil),         // 29: orrery.engine.v1.Release
-	(*Observation)(nil),     // 30: orrery.engine.v1.Observation
-	(*Finding)(nil),         // 31: orrery.engine.v1.Finding
-	(*Invocation)(nil),      // 32: orrery.engine.v1.Invocation
-	(*Dependency)(nil),      // 33: orrery.engine.v1.Dependency
-	(*Notice)(nil),          // 34: orrery.engine.v1.Notice
-	(*Design)(nil),          // 35: orrery.engine.v1.Design
-	nil,                     // 36: orrery.engine.v1.AgreeRequest.ProfilesEntry
-	nil,                     // 37: orrery.engine.v1.Candidate.ConstituentsEntry
+	(ExecutionIntent)(0),     // 0: orrery.engine.v1.ExecutionIntent
+	(SubjectKind)(0),         // 1: orrery.engine.v1.SubjectKind
+	(Conclusion)(0),          // 2: orrery.engine.v1.Conclusion
+	(*Blueprint)(nil),        // 3: orrery.engine.v1.Blueprint
+	(*AgreeRequest)(nil),     // 4: orrery.engine.v1.AgreeRequest
+	(*AgreeResponse)(nil),    // 5: orrery.engine.v1.AgreeResponse
+	(*Signal)(nil),           // 6: orrery.engine.v1.Signal
+	(*ControlRequest)(nil),   // 7: orrery.engine.v1.ControlRequest
+	(*ControlResponse)(nil),  // 8: orrery.engine.v1.ControlResponse
+	(*Commission)(nil),       // 9: orrery.engine.v1.Commission
+	(*Delegate)(nil),         // 10: orrery.engine.v1.Delegate
+	(*Submission)(nil),       // 11: orrery.engine.v1.Submission
+	(*Subject)(nil),          // 12: orrery.engine.v1.Subject
+	(*Evidence)(nil),         // 13: orrery.engine.v1.Evidence
+	(*Disposition)(nil),      // 14: orrery.engine.v1.Disposition
+	(*Fulfillment)(nil),      // 15: orrery.engine.v1.Fulfillment
+	(*Correction)(nil),       // 16: orrery.engine.v1.Correction
+	(*Capture)(nil),          // 17: orrery.engine.v1.Capture
+	(*ActRequest)(nil),       // 18: orrery.engine.v1.ActRequest
+	(*ActResponse)(nil),      // 19: orrery.engine.v1.ActResponse
+	(*InspectRequest)(nil),   // 20: orrery.engine.v1.InspectRequest
+	(*InspectResponse)(nil),  // 21: orrery.engine.v1.InspectResponse
+	(*HistoryEntry)(nil),     // 22: orrery.engine.v1.HistoryEntry
+	(*Change)(nil),           // 23: orrery.engine.v1.Change
+	(*Condition)(nil),        // 24: orrery.engine.v1.Condition
+	(*Assignment)(nil),       // 25: orrery.engine.v1.Assignment
+	(*Candidate)(nil),        // 26: orrery.engine.v1.Candidate
+	(*Review)(nil),           // 27: orrery.engine.v1.Review
+	(*Effect)(nil),           // 28: orrery.engine.v1.Effect
+	(*Release)(nil),          // 29: orrery.engine.v1.Release
+	(*Observation)(nil),      // 30: orrery.engine.v1.Observation
+	(*Finding)(nil),          // 31: orrery.engine.v1.Finding
+	(*Invocation)(nil),       // 32: orrery.engine.v1.Invocation
+	(*Dependency)(nil),       // 33: orrery.engine.v1.Dependency
+	(*Notice)(nil),           // 34: orrery.engine.v1.Notice
+	(*Design)(nil),           // 35: orrery.engine.v1.Design
+	(*DeliveryRecord)(nil),   // 36: orrery.engine.v1.DeliveryRecord
+	(*OperationReceipt)(nil), // 37: orrery.engine.v1.OperationReceipt
+	nil,                      // 38: orrery.engine.v1.AgreeRequest.ProfilesEntry
+	nil,                      // 39: orrery.engine.v1.Candidate.ConstituentsEntry
+	nil,                      // 40: orrery.engine.v1.DeliveryRecord.OperationsEntry
 }
 var file_orrery_engine_v1_delivery_proto_depIdxs = []int32{
 	3,  // 0: orrery.engine.v1.AgreeRequest.blueprints:type_name -> orrery.engine.v1.Blueprint
-	36, // 1: orrery.engine.v1.AgreeRequest.profiles:type_name -> orrery.engine.v1.AgreeRequest.ProfilesEntry
+	38, // 1: orrery.engine.v1.AgreeRequest.profiles:type_name -> orrery.engine.v1.AgreeRequest.ProfilesEntry
 	0,  // 2: orrery.engine.v1.ControlRequest.execution:type_name -> orrery.engine.v1.ExecutionIntent
 	6,  // 3: orrery.engine.v1.ControlRequest.signal:type_name -> orrery.engine.v1.Signal
 	1,  // 4: orrery.engine.v1.Subject.kind:type_name -> orrery.engine.v1.SubjectKind
@@ -3630,7 +3749,7 @@ var file_orrery_engine_v1_delivery_proto_depIdxs = []int32{
 	12, // 24: orrery.engine.v1.Condition.subject:type_name -> orrery.engine.v1.Subject
 	10, // 25: orrery.engine.v1.Assignment.brief:type_name -> orrery.engine.v1.Delegate
 	11, // 26: orrery.engine.v1.Candidate.submission:type_name -> orrery.engine.v1.Submission
-	37, // 27: orrery.engine.v1.Candidate.constituents:type_name -> orrery.engine.v1.Candidate.ConstituentsEntry
+	39, // 27: orrery.engine.v1.Candidate.constituents:type_name -> orrery.engine.v1.Candidate.ConstituentsEntry
 	2,  // 28: orrery.engine.v1.Review.conclusion:type_name -> orrery.engine.v1.Conclusion
 	28, // 29: orrery.engine.v1.Release.attempts:type_name -> orrery.engine.v1.Effect
 	13, // 30: orrery.engine.v1.Observation.evidence:type_name -> orrery.engine.v1.Evidence
@@ -3653,19 +3772,22 @@ var file_orrery_engine_v1_delivery_proto_depIdxs = []int32{
 	6,  // 47: orrery.engine.v1.Design.signals:type_name -> orrery.engine.v1.Signal
 	34, // 48: orrery.engine.v1.Design.notices:type_name -> orrery.engine.v1.Notice
 	15, // 49: orrery.engine.v1.Design.delivered:type_name -> orrery.engine.v1.Fulfillment
-	4,  // 50: orrery.engine.v1.Delivery.Agree:input_type -> orrery.engine.v1.AgreeRequest
-	7,  // 51: orrery.engine.v1.Delivery.Control:input_type -> orrery.engine.v1.ControlRequest
-	18, // 52: orrery.engine.v1.Delivery.Act:input_type -> orrery.engine.v1.ActRequest
-	20, // 53: orrery.engine.v1.Delivery.Inspect:input_type -> orrery.engine.v1.InspectRequest
-	5,  // 54: orrery.engine.v1.Delivery.Agree:output_type -> orrery.engine.v1.AgreeResponse
-	8,  // 55: orrery.engine.v1.Delivery.Control:output_type -> orrery.engine.v1.ControlResponse
-	19, // 56: orrery.engine.v1.Delivery.Act:output_type -> orrery.engine.v1.ActResponse
-	21, // 57: orrery.engine.v1.Delivery.Inspect:output_type -> orrery.engine.v1.InspectResponse
-	54, // [54:58] is the sub-list for method output_type
-	50, // [50:54] is the sub-list for method input_type
-	50, // [50:50] is the sub-list for extension type_name
-	50, // [50:50] is the sub-list for extension extendee
-	0,  // [0:50] is the sub-list for field type_name
+	35, // 50: orrery.engine.v1.DeliveryRecord.design:type_name -> orrery.engine.v1.Design
+	40, // 51: orrery.engine.v1.DeliveryRecord.operations:type_name -> orrery.engine.v1.DeliveryRecord.OperationsEntry
+	37, // 52: orrery.engine.v1.DeliveryRecord.OperationsEntry.value:type_name -> orrery.engine.v1.OperationReceipt
+	4,  // 53: orrery.engine.v1.Delivery.Agree:input_type -> orrery.engine.v1.AgreeRequest
+	7,  // 54: orrery.engine.v1.Delivery.Control:input_type -> orrery.engine.v1.ControlRequest
+	18, // 55: orrery.engine.v1.Delivery.Act:input_type -> orrery.engine.v1.ActRequest
+	20, // 56: orrery.engine.v1.Delivery.Inspect:input_type -> orrery.engine.v1.InspectRequest
+	5,  // 57: orrery.engine.v1.Delivery.Agree:output_type -> orrery.engine.v1.AgreeResponse
+	8,  // 58: orrery.engine.v1.Delivery.Control:output_type -> orrery.engine.v1.ControlResponse
+	19, // 59: orrery.engine.v1.Delivery.Act:output_type -> orrery.engine.v1.ActResponse
+	21, // 60: orrery.engine.v1.Delivery.Inspect:output_type -> orrery.engine.v1.InspectResponse
+	57, // [57:61] is the sub-list for method output_type
+	53, // [53:57] is the sub-list for method input_type
+	53, // [53:53] is the sub-list for extension type_name
+	53, // [53:53] is the sub-list for extension extendee
+	0,  // [0:53] is the sub-list for field type_name
 }
 
 func init() { file_orrery_engine_v1_delivery_proto_init() }
@@ -3705,7 +3827,7 @@ func file_orrery_engine_v1_delivery_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orrery_engine_v1_delivery_proto_rawDesc), len(file_orrery_engine_v1_delivery_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   35,
+			NumMessages:   38,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

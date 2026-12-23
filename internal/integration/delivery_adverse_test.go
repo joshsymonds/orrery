@@ -11,7 +11,11 @@ import (
 
 func (p *deliveryProject) control(t *testing.T, id, action string, value any) {
 	t.Helper()
-	code, body := p.request(t, "Control", fields{"designId": "list", "operationId": id, "generation": "1", action: value})
+	code, body := p.request(
+		t,
+		"Control",
+		fields{"designId": "list", "operationId": id, "generation": "1", action: value},
+	)
 	if code != 200 {
 		t.Fatalf("%s got %d %s", action, code, body)
 	}
@@ -30,7 +34,8 @@ func TestDeliveryJ3(t *testing.T) {
 	e.finish(t, "ready", "Retrospective comparison")
 	p.accept(t)
 	s := p.fulfill(t, p.ship(t))
-	if s.Candidates[0].Revision != revision || s.Observations[0].Revision != p.base || !strings.Contains(s.Observations[0].Origin, "retrospective") {
+	if s.Candidates[0].Revision != revision || s.Observations[0].Revision != p.base ||
+		!strings.Contains(s.Observations[0].Origin, "retrospective") {
 		t.Fatal(s)
 	}
 	wantExit(t, daemon.stop(t), 0)
@@ -42,7 +47,18 @@ func TestDeliveryJ4(t *testing.T) {
 			p := newDeliveryProject(t)
 			daemon := p.startOrreryd(t, true)
 			e := p.direct(t, "")
-			e.act(t, "work", "delegate", fields{"id": "patch", "title": "Render", "brief": "Write example", "owned": []string{"example"}, "base": p.base})
+			e.act(
+				t,
+				"work",
+				"delegate",
+				fields{
+					"id":    "patch",
+					"title": "Render",
+					"brief": "Write example",
+					"owned": []string{"example"},
+					"base":  p.base,
+				},
+			)
 			i := p.next(t, "Implementer", "assignment")
 			rev := i.commit(t, "echo sample >example")
 			i.act(t, "discovery", "observe", fields{"text": "Uncertain selector"})
@@ -57,7 +73,8 @@ func TestDeliveryJ4(t *testing.T) {
 				i.finish(t, status, "Done. Is it sufficient?")
 			}
 			s := p.until(t, func(s *v1.Design) bool { return len(s.Notices) > 0 })
-			if len(s.Observations) != 1 || len(s.Assignments) != 1 || s.Assignments[0].Revision != rev || s.Notices[0].Recipient != e.Session {
+			if len(s.Observations) != 1 || len(s.Assignments) != 1 || s.Assignments[0].Revision != rev ||
+				s.Notices[0].Recipient != e.Session {
 				t.Fatal(s)
 			}
 			for _, v := range s.Invocations {
@@ -141,14 +158,26 @@ func TestDeliveryJ8(t *testing.T) {
 	p := newDeliveryProject(t)
 	daemon := p.startOrreryd(t, true)
 	e := p.direct(t, "")
-	e.act(t, "work", "delegate", fields{"id": "patch", "title": "Render", "brief": "Write example", "owned": []string{"example"}, "base": p.base})
+	e.act(
+		t,
+		"work",
+		"delegate",
+		fields{
+			"id":    "patch",
+			"title": "Render",
+			"brief": "Write example",
+			"owned": []string{"example"},
+			"base":  p.base,
+		},
+	)
 	i := p.next(t, "Implementer", "assignment")
 	p.control(t, "replace", "replaceEngineer", "render")
 	successor := p.next(t, "Engineer", "replacement")
 	rev := i.commit(t, "echo sample >example")
 	i.finish(t, "done", "Example retained")
 	s := p.until(t, func(s *v1.Design) bool { return len(s.Notices) > 0 })
-	if s.Changes[0].Engineer != successor.Session || s.Notices[0].Recipient != successor.Session || s.Assignments[0].Revision != rev {
+	if s.Changes[0].Engineer != successor.Session || s.Notices[0].Recipient != successor.Session ||
+		s.Assignments[0].Revision != rev {
 		t.Fatal(s)
 	}
 	wantExit(t, daemon.stop(t), 0)
