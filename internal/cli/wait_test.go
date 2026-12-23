@@ -2,6 +2,9 @@ package cli_test
 
 import "time"
 
+// pollInterval is how often receiveUntil checks whether what feeds its channel has ended.
+const pollInterval = 10 * time.Millisecond
+
 // receiveUntil receives from ch until ended reports that what feeds ch has ended. It has no deadline of its own: it
 // looks at ended every pollInterval, and once ended reports true it looks at ch once more, so a value sent just before
 // the end is still received. It reports whether it received a value or ch's close, and whether ch was open.

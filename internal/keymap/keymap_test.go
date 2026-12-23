@@ -27,8 +27,6 @@ func treeOrder() []struct {
 		{"c", keymap.ActNewClaude},
 		{"s", keymap.ActShell},
 		{"N", keymap.ActPicker},
-		{"p", keymap.ActPools},
-		{"h", keymap.ActHold},
 		{"X", keymap.ActClosePane},
 		{"D", keymap.ActCloseProject},
 		{"?", keymap.ActHelp},

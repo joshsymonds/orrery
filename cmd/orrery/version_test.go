@@ -34,8 +34,8 @@ func TestVersionCLI(t *testing.T) {
 	refused := func(arg string) string {
 		return fmt.Sprintf("orrery: version takes no arguments, got %q\n%s", arg, usageText)
 	}
-	// The decoy is a git checkout with a build marker of its own; whatever version reads from it is a guess.
-	decoy := stepCallerRepo(t)
+	// The decoy is a working directory with a build marker of its own; whatever version reads from it is a guess.
+	decoy := t.TempDir()
 	decoyMarker := filepath.Join(decoy, buildinfo.CommitFile)
 	if err := os.MkdirAll(filepath.Dir(decoyMarker), 0o700); err != nil {
 		t.Fatalf("make the decoy's marker directory: %v", err)

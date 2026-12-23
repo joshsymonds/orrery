@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,22 +17,17 @@ import (
 	"tailscale.com/tailcfg"
 
 	"github.com/joshsymonds/orrery/internal/cli"
-	"github.com/joshsymonds/orrery/internal/enginehost"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	"github.com/joshsymonds/orrery/internal/hostrelay"
 	"github.com/joshsymonds/orrery/internal/hosts"
 	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// The names of the test controller's sessions and steps. nodeStepID is a step that no session claim names. nodeSessionC
-// is a session that runs on host c, and nodeStepC is a step that runs on host c.
+// nodeLogin is the owner's login. nodeSessionC is a session that runs on host c.
 const (
 	nodeLogin    = "josh@example.com"
-	nodeStepID   = "step-1"
 	nodeSessionC = "session-on-c"
-	nodeStepC    = "step-on-c"
 )
 
 // nodeSecret is the fleet secret that the test controller's relay admits calls by, and that agent b's forwarder sets.
@@ -80,18 +76,30 @@ func (s nodeSessions) SessionHost(_ context.Context, id string) (string, bool, e
 	return host, ok, nil
 }
 
-// nodeSteps is the step store behind the test controller. Status answers each step by its id, and Held holds none. The
-// other StepCommands are not reached by these tests.
-type nodeSteps struct {
-	enginehost.StepCommands
+// nodeCronText is what the test controller's Crons answers each call with.
+const nodeCronText = "No scheduled jobs."
+
+// nodeEngine is the Engine service behind the test controller. Interrupt succeeds for any session. The other methods
+// are not reached by these tests.
+type nodeEngine struct {
+	enginev1connect.UnimplementedEngineHandler
 }
 
-func (nodeSteps) Status(_ context.Context, id string) (store.StepRow, error) {
-	return store.StepRow{ID: id}, nil
+// Interrupt answers that the session was interrupted.
+func (nodeEngine) Interrupt(
+	context.Context, *connect.Request[v1.InterruptRequest],
+) (*connect.Response[v1.InterruptResponse], error) {
+	return connect.NewResponse(&v1.InterruptResponse{}), nil
 }
 
-func (nodeSteps) Held(string) bool {
-	return false
+// nodeControllerHandler returns the test controller's handler: the Crons and Engine services, whose calls are recorded
+// in calls.
+func nodeControllerHandler(calls *nodeCalls) http.Handler {
+	record := connect.WithInterceptors(calls.interceptor())
+	mux := http.NewServeMux()
+	mux.Handle(enginev1connect.NewCronsHandler(&cronCalls{reason: nodeCronText}, record))
+	mux.Handle(enginev1connect.NewEngineHandler(nodeEngine{}, record))
+	return mux
 }
 
 // nodeCall is one Connect call that reached the controller's handler: its procedure, and the Orrery-Host it carried.
@@ -149,11 +157,7 @@ func startNodeRelay(t *testing.T) *nodeRelay {
 		}),
 	}
 	calls := &nodeCalls{}
-	handler := enginehost.NewHandler(enginehost.ServeConfig{
-		Steps:   nodeSteps{},
-		Options: []connect.HandlerOption{connect.WithInterceptors(calls.interceptor())},
-	})
-	sessions := nodeSessions{nodeSessionC: "c", nodeStepC: "c"}
+	sessions := nodeSessions{nodeSessionC: "c"}
 	relay, err := hostrelay.Listen(t.Context(), hostrelay.Config{
 		Address: "127.0.0.1:0",
 		Hosts: []hosts.Host{
@@ -162,7 +166,7 @@ func startNodeRelay(t *testing.T) *nodeRelay {
 		},
 		WhoIs:    whois,
 		Sessions: sessions,
-		Handler:  handler,
+		Handler:  nodeControllerHandler(calls),
 		Secret:   nodeSecret,
 	})
 	if err != nil {
@@ -230,34 +234,29 @@ func runNodeCLI(t *testing.T, getenv func(string) string, args ...string) (int, 
 	return code, stdout.String(), stderr.String()
 }
 
-// runNodeStepStatus runs `orrery tool step_status` for the step id on agent b, with getenv as its environment. It
-// returns the exit code and what the command wrote to stdout and stderr.
-func runNodeStepStatus(t *testing.T, getenv func(string) string, id string) (int, string, string) {
+// runNodeCronList runs `orrery tool cron_list` on agent b, with getenv as its environment. It returns the exit code and
+// what the command wrote to stdout and stderr.
+func runNodeCronList(t *testing.T, getenv func(string) string) (int, string, string) {
 	t.Helper()
-	var stdout, stderr bytes.Buffer
-	code := run([]string{"tool", "step_status"}, toolStdin(t, `{"id":"`+id+`"}`), &stdout, &stderr, getenv)
-	return code, stdout.String(), stderr.String()
+	return runNodeCLI(t, getenv, "tool", "cron_list")
 }
 
-// stepStatusProcedure is the procedure of the Steps call that step_status makes, through `orrery tool` or over MCP.
-const stepStatusProcedure = enginev1connect.StepsStepStatusProcedure
-
-// TestNodeRelayCLIStepArrivesAsHost checks that step_status run through `orrery tool` on agent b reaches the controller
-// as host b.
-func TestNodeRelayCLIStepArrivesAsHost(t *testing.T) {
+// TestNodeRelayCLIToolArrivesAsHost checks that cron_list run through `orrery tool` on agent b reaches the controller as
+// host b.
+func TestNodeRelayCLIToolArrivesAsHost(t *testing.T) {
 	t.Parallel()
 	r := startNodeRelay(t)
-	code, stdout, stderr := runNodeStepStatus(t, r.getenv(""), nodeStepID)
+	code, stdout, stderr := runNodeCronList(t, r.getenv(""))
 	if code != 0 {
 		t.Fatalf("exit code = %d, want 0; stderr %q", code, stderr)
 	}
-	if !strings.Contains(stdout, nodeStepID) {
-		t.Fatalf("stdout %q does not name step %s", stdout, nodeStepID)
+	if !strings.Contains(stdout, nodeCronText) {
+		t.Fatalf("stdout %q does not carry the controller's answer %q", stdout, nodeCronText)
 	}
-	r.requireCalls(t, nodeCall{procedure: stepStatusProcedure, host: "b"})
+	r.requireCalls(t, nodeCall{procedure: enginev1connect.CronsCronCallProcedure, host: "b"})
 }
 
-// TestNodeRelayMCPToolArrivesAsHost checks that a step_status tool call over `orrery mcp` on agent b reaches the
+// TestNodeRelayMCPToolArrivesAsHost checks that a cron_list tool call over `orrery mcp` on agent b reaches the
 // controller as host b.
 func TestNodeRelayMCPToolArrivesAsHost(t *testing.T) {
 	t.Parallel()
@@ -266,12 +265,12 @@ func TestNodeRelayMCPToolArrivesAsHost(t *testing.T) {
 	cmd.send(mcpInitialize)
 	requireResult(t, cmd.receive(), 1)
 	cmd.send(mcpInitialized)
-	cmd.send(mcpStatus)
+	cmd.send(mcpCronList)
 	requireResult(t, cmd.receive(), 3)
 	if code := cmd.finish(); code != 0 {
 		t.Fatalf("exit code = %d, want 0; stderr %q", code, cmd.stderr.String())
 	}
-	r.requireCalls(t, nodeCall{procedure: stepStatusProcedure, host: "b"})
+	r.requireCalls(t, nodeCall{procedure: enginev1connect.CronsCronCallProcedure, host: "b"})
 }
 
 // TestNodeRelayIgnoresStatedHost checks that a call that carries Orrery-Host: c through agent b's socket reaches the
@@ -279,22 +278,22 @@ func TestNodeRelayMCPToolArrivesAsHost(t *testing.T) {
 func TestNodeRelayIgnoresStatedHost(t *testing.T) {
 	t.Parallel()
 	r := startNodeRelay(t)
-	client := enginev1connect.NewStepsClient(cli.SessionHTTPClient(r.sock), cli.SessionBaseURL)
-	req := connect.NewRequest(&v1.StepStatusRequest{Id: nodeStepID})
+	client := enginev1connect.NewCronsClient(cli.SessionHTTPClient(r.sock), cli.SessionBaseURL)
+	req := connect.NewRequest(&v1.CronCallRequest{ToolName: "CronList", ToolInput: "{}"})
 	req.Header().Set(protocol.HeaderHost, "c")
-	if _, err := client.StepStatus(t.Context(), req); err != nil {
+	if _, err := client.CronCall(t.Context(), req); err != nil {
 		t.Fatal(err)
 	}
-	r.requireCalls(t, nodeCall{procedure: stepStatusProcedure, host: "b"})
+	r.requireCalls(t, nodeCall{procedure: enginev1connect.CronsCronCallProcedure, host: "b"})
 }
 
 // TestNodeRelayRefusesSessionClaimOnOtherHost checks that a CLI call from agent b in a session that runs on host c
-// fails as permission_denied, and that the controller sees no call. `orrery change get` sends the session as its
-// Orrery-Session, which `orrery tool step_status` sends only when its environment names a session.
+// fails as permission_denied, and that the controller sees no call. `orrery tool cron_list` sends the session its
+// environment names as its Orrery-Session.
 func TestNodeRelayRefusesSessionClaimOnOtherHost(t *testing.T) {
 	t.Parallel()
 	r := startNodeRelay(t)
-	code, _, stderr := runNodeCLI(t, r.getenv(nodeSessionC), "change", "get", epicTestID)
+	code, _, stderr := runNodeCronList(t, r.getenv(nodeSessionC))
 	if code == 0 {
 		t.Fatal("exit code = 0, want a refusal")
 	}
@@ -304,17 +303,14 @@ func TestNodeRelayRefusesSessionClaimOnOtherHost(t *testing.T) {
 	r.requireCalls(t)
 }
 
-// TestNodeRelayServesTargetOnOtherHost checks that a call with no session in its environment that names a step stored
-// on host c is served: the step it names is the target of the call, not a claim on it.
+// TestNodeRelayServesTargetOnOtherHost checks that `orrery session interrupt` on agent b, which makes no session claim,
+// is served for a session on host c: the session it names is the target of the call, not a claim on it.
 func TestNodeRelayServesTargetOnOtherHost(t *testing.T) {
 	t.Parallel()
 	r := startNodeRelay(t)
-	code, stdout, stderr := runNodeStepStatus(t, r.getenv(""), nodeStepC)
+	code, _, stderr := runNodeCLI(t, r.getenv(""), "session", "interrupt", nodeSessionC)
 	if code != 0 {
 		t.Fatalf("exit code = %d, want 0; stderr %q", code, stderr)
 	}
-	if !strings.Contains(stdout, nodeStepC) {
-		t.Fatalf("stdout %q does not name step %s", stdout, nodeStepC)
-	}
-	r.requireCalls(t, nodeCall{procedure: stepStatusProcedure, host: "b"})
+	r.requireCalls(t, nodeCall{procedure: enginev1connect.EngineInterruptProcedure, host: "b"})
 }

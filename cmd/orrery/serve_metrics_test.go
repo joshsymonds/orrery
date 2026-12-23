@@ -25,7 +25,7 @@ import (
 const serveRPCSeriesFamily = "rpc_server_call_duration_seconds"
 
 // TestServeMetricsListenScrapesConnectSeries runs serve through runServe with --metrics-listen on a free loopback
-// port. After one Pools.Status call through the guard, a scrape of /metrics holds the call's server series, labeled
+// port. After one Control.Interrupt call through the guard, a scrape of /metrics holds the call's server series, labeled
 // with only its procedure and its code, and the process CPU series.
 func TestServeMetricsListenScrapesConnectSeries(t *testing.T) {
 	t.Parallel()
@@ -40,14 +40,14 @@ func TestServeMetricsListenScrapesConnectSeries(t *testing.T) {
 	done, addr, metricsAddr := serveStartWithMetrics(ctx, t, opts, getenv, "--allow-login", serveTestLogin)
 	registerServeDevice(ctx, t, addr)
 
-	// The session socket serves no Pools, so the call answers with an error. The series counts the call whatever its
+	// The session socket serves no Engine, so the call answers with an error. The series counts the call whatever its
 	// answer.
 	httpClient := &http.Client{Transport: serveLoginTransport{base: http.DefaultTransport}}
-	_, _ = orreryv1connect.NewPoolsClient(httpClient, "http://"+addr).Status(
-		ctx, connect.NewRequest(&orreryv1.PoolsStatusRequest{}))
+	_, _ = orreryv1connect.NewControlClient(httpClient, "http://"+addr).Interrupt(
+		ctx, connect.NewRequest(&orreryv1.InterruptRequest{Id: "session-7"}))
 
 	families := serveScrape(ctx, t, metricsAddr)
-	method := strings.TrimPrefix(orreryv1connect.PoolsStatusProcedure, "/")
+	method := strings.TrimPrefix(orreryv1connect.ControlInterruptProcedure, "/")
 	wantLabels := []string{"rpc_method", "rpc_response_status_code"}
 	rpc, ok := families[serveRPCSeriesFamily]
 	if !ok {

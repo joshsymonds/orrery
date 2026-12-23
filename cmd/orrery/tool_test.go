@@ -16,10 +16,11 @@ import (
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
+	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 )
 
-// stepStartPath is the RPC of step_start, which the tests make fail.
-const stepStartPath = "/orrery.engine.v1.Steps/StartStep"
+// cronCallPath is the RPC of cron_list and cron_delete, which the tests make fail.
+const cronCallPath = enginev1connect.CronsCronCallProcedure
 
 // inventedInteger is the integer an invented argument of the tests holds.
 const inventedInteger = 7
@@ -283,34 +284,34 @@ func TestToolEntryRunsEveryToolLikeToolsCall(t *testing.T) {
 	}
 }
 
-// TestToolEntryToolErrorExitsOneOnStderr makes step_start fail at the daemon. Over orrery mcp the call is a tool error
+// TestToolEntryToolErrorExitsOneOnStderr makes cron_delete fail at the daemon. Over orrery mcp the call is a tool error
 // with the failure's text, and orrery tool prints that text on stderr with exit 1, and nothing on stdout.
 func TestToolEntryToolErrorExitsOneOnStderr(t *testing.T) {
 	t.Parallel()
-	fake := &toolFake{failPath: stepStartPath, failMsg: "refused by the fake session socket"}
+	fake := &toolFake{failPath: cronCallPath, failMsg: "refused by the fake session socket"}
 	daemon := startToolDaemon(t, fake)
-	args := `{"prompt":"invented prompt","workspace":"/invented/workspace"}`
+	const args = `{"id":"cron-1"}`
 
 	cmd := startCallerRun(t, envFrom(nil), "--socket", daemon, "mcp")
 	cmd.send(mcpInitialize)
 	requireResult(t, cmd.receive(), 1)
 	cmd.send(mcpInitialized)
-	over := callMCPTool(t, cmd, 2, "step_start", json.RawMessage(args))
+	over := callMCPTool(t, cmd, 2, "cron_delete", json.RawMessage(args))
 	if code := cmd.finish(); code != exitOK {
 		t.Fatalf("orrery mcp exit = %d, want %d; stderr %q", code, exitOK, cmd.stderr.String())
 	}
 	if !over.isError || !strings.Contains(over.text, "refused by the fake session socket") {
-		t.Fatalf("tools/call step_start = %+v, want a tool error naming the refusal", over)
+		t.Fatalf("tools/call cron_delete = %+v, want a tool error naming the refusal", over)
 	}
 	fake.take()
 
-	got := runToolCommand(t, envFrom(nil), daemon, args, "step_start")
+	got := runToolCommand(t, envFrom(nil), daemon, args, "cron_delete")
 	if got.code != exitFailure || got.stdout != "" || got.stderr != over.text+"\n" {
-		t.Fatalf("orrery tool step_start = exit %d stdout %q stderr %q, want exit %d and stderr %q",
+		t.Fatalf("orrery tool cron_delete = exit %d stdout %q stderr %q, want exit %d and stderr %q",
 			got.code, got.stdout, got.stderr, exitFailure, over.text+"\n")
 	}
-	if rpcs := fake.take(); len(rpcs) != 1 || rpcs[0].path != stepStartPath {
-		t.Fatalf("orrery tool step_start made RPCs %q, want one StartStep", rpcKeys(rpcs))
+	if rpcs := fake.take(); len(rpcs) != 1 || rpcs[0].path != cronCallPath {
+		t.Fatalf("orrery tool cron_delete made RPCs %q, want one CronCall", rpcKeys(rpcs))
 	}
 }
 
@@ -329,13 +330,13 @@ func TestToolEntryRefusesUnknownNameAndNonObjectStdin(t *testing.T) {
 		{name: "no tool named"},
 		{name: "unknown name", args: []string{"no_such_tool"}, stdin: "{}"},
 		{name: "unknown name with help", args: []string{"no_such_tool", "--help"}},
-		{name: "extra argument", args: []string{"change_list", "extra"}, stdin: "{}"},
-		{name: "array stdin", args: []string{"step_check"}, stdin: `[1,2]`},
-		{name: "string stdin", args: []string{"step_check"}, stdin: `"text"`},
-		{name: "number stdin", args: []string{"step_check"}, stdin: "42"},
-		{name: "null stdin", args: []string{"step_check"}, stdin: "null"},
-		{name: "truncated stdin", args: []string{"step_check"}, stdin: `{"id":`},
-		{name: "two objects", args: []string{"step_check"}, stdin: `{} {}`},
+		{name: "extra argument", args: []string{"cron_list", "extra"}, stdin: "{}"},
+		{name: "array stdin", args: []string{"cron_delete"}, stdin: `[1,2]`},
+		{name: "string stdin", args: []string{"cron_delete"}, stdin: `"text"`},
+		{name: "number stdin", args: []string{"cron_delete"}, stdin: "42"},
+		{name: "null stdin", args: []string{"cron_delete"}, stdin: "null"},
+		{name: "truncated stdin", args: []string{"cron_delete"}, stdin: `{"id":`},
+		{name: "two objects", args: []string{"cron_delete"}, stdin: `{} {}`},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -353,34 +354,34 @@ func TestToolEntryRefusesUnknownNameAndNonObjectStdin(t *testing.T) {
 	}
 }
 
-// TestToolEntryEmptyStdinIsAnEmptyObject checks that empty stdin reaches a handler as {}: step_status, which needs an
-// id, answers the same as it does for {} and makes no RPC; and change_list, which takes no argument, makes the same RPC
+// TestToolEntryEmptyStdinIsAnEmptyObject checks that empty stdin reaches a handler as {}: cron_delete, which needs an
+// id, answers the same as it does for {} and makes no RPC; and cron_list, which takes no argument, makes the same RPC
 // for empty stdin as for {}.
 func TestToolEntryEmptyStdinIsAnEmptyObject(t *testing.T) {
 	t.Parallel()
 	fake := &toolFake{}
 	daemon := startToolDaemon(t, fake)
 
-	want := runToolCommand(t, envFrom(nil), daemon, "{}", "step_status")
+	want := runToolCommand(t, envFrom(nil), daemon, "{}", "cron_delete")
 	if want.code != exitFailure || !strings.Contains(want.stderr, "id is required") {
-		t.Fatalf("step_status with {} = exit %d stderr %q, want exit %d and an id required", want.code, want.stderr,
+		t.Fatalf("cron_delete with {} = exit %d stderr %q, want exit %d and an id required", want.code, want.stderr,
 			exitFailure)
 	}
 	for _, empty := range []string{"", " \n"} {
-		if got := runToolCommand(t, envFrom(nil), daemon, empty, "step_status"); got != want {
-			t.Errorf("step_status with stdin %q = %+v, want %+v", empty, got, want)
+		if got := runToolCommand(t, envFrom(nil), daemon, empty, "cron_delete"); got != want {
+			t.Errorf("cron_delete with stdin %q = %+v, want %+v", empty, got, want)
 		}
 	}
 	if rpcs := fake.take(); len(rpcs) != 0 {
-		t.Fatalf("step_status made RPCs %q, want none", rpcKeys(rpcs))
+		t.Fatalf("cron_delete made RPCs %q, want none", rpcKeys(rpcs))
 	}
 
-	withEmpty := runToolCommand(t, envFrom(nil), daemon, "", "change_list")
+	withEmpty := runToolCommand(t, envFrom(nil), daemon, "", "cron_list")
 	emptyRPCs := rpcKeys(fake.take())
-	withBraces := runToolCommand(t, envFrom(nil), daemon, "{}", "change_list")
+	withBraces := runToolCommand(t, envFrom(nil), daemon, "{}", "cron_list")
 	bracesRPCs := rpcKeys(fake.take())
 	if withEmpty != withBraces || !slices.Equal(emptyRPCs, bracesRPCs) || len(emptyRPCs) != 1 {
-		t.Fatalf("change_list with empty stdin ran %+v with RPCs %q, with {} %+v with RPCs %q",
+		t.Fatalf("cron_list with empty stdin ran %+v with RPCs %q, with {} %+v with RPCs %q",
 			withEmpty, emptyRPCs, withBraces, bracesRPCs)
 	}
 }

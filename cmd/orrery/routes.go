@@ -24,7 +24,7 @@ const routesImportVerb = "import"
 const routesForm = "import FILE"
 
 // runRoutes runs `orrery routes import FILE`. It calls the Accounts service on the session socket beside the daemon
-// socket, as runContract does, so the command opens no listener and no store.
+// socket, so the command opens no listener and no store.
 func runRoutes(ctx context.Context, opts globals, args []string, stdout io.Writer, getenv func(string) string) error {
 	socket, err := protocol.SocketPath(opts.daemonSocket, getenv)
 	if err != nil {

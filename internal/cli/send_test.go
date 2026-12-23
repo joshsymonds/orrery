@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -213,6 +214,21 @@ func sendAwaitFile(t *testing.T, client *tmuxctl.Client, pane, file, what string
 		return false, nil
 	})
 	return got
+}
+
+// processExited reports whether pid has exited: its /proc entry is gone, or it is a zombie that nothing reaps.
+func processExited(t *testing.T, pid int) bool {
+	t.Helper()
+	stat, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ESRCH) {
+		return true
+	}
+	if err != nil {
+		t.Fatalf("read process %d: %v", pid, err)
+	}
+	// The state follows the command name, which is in parentheses and may hold spaces.
+	fields := strings.Fields(string(stat[bytes.LastIndexByte(stat, ')')+1:]))
+	return fields[0] == "Z" || fields[0] == "X"
 }
 
 func sendSetQuestion(t *testing.T, client *tmuxctl.Client, pane, question string) {

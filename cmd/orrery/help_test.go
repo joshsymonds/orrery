@@ -15,21 +15,11 @@ func TestHelpFlagPrintsUsageAndExitsZero(t *testing.T) {
 	cases := [][]string{
 		{"--help"},
 		{"-h"},
-		{"fleet", "--help"},
-		{"fleet", "validate", "--help"},
 		{"gateway", "--help"},
 		{"gateway", "-help"},
 		{"routes", "--help"},
 		{"routes", "import", "--help"},
-		{"plan", "get", "--help"},
-		{"plan", "trace", "--help"},
-		{"plan", "decide", "--help"},
-		{"change", "--help"},
-		{"change", "get", "--help"},
-		{"change", "get", "some-epic", "--help"},
-		{"change", "answer", "some-epic", "-h"},
 		{"session", "say", "--help"},
-		{"run", "--help"},
 		{"events", "--help"},
 		{"node", "--help"},
 	}
@@ -41,12 +31,6 @@ func TestHelpFlagPrintsUsageAndExitsZero(t *testing.T) {
 			code := run(append([]string{"--socket", daemon}, args...), nil, &stdout, &stderr, envFrom(nil))
 			if code != exitOK {
 				t.Fatalf("exit = %d, want %d\nstderr:\n%s", code, exitOK, stderr.String())
-			}
-			if !strings.Contains(stdout.String(), "fleet validate --explain .orrery/fleet.toml") {
-				t.Error("missing fleet validation usage")
-			}
-			if !strings.Contains(stdout.String(), "plan trace") {
-				t.Error("missing proof trace usage")
 			}
 			if stdout.String() != usageText {
 				t.Errorf("stdout = %q, want the usage text", stdout.String())
@@ -71,7 +55,7 @@ func TestHelpFlagAsTextIsLeftToTheCommand(t *testing.T) {
 		&stdout,
 		&stderr,
 		envFrom(nil),
-		newHoldClock(),
+		newRetryClock(),
 	)
 	if code != exitFailure {
 		t.Fatalf("exit = %d, want %d\nstdout:\n%s\nstderr:\n%s", code, exitFailure, stdout.String(), stderr.String())
@@ -81,45 +65,11 @@ func TestHelpFlagAsTextIsLeftToTheCommand(t *testing.T) {
 	}
 }
 
-func TestUsageTextListsLocalAndRemoteUsage(t *testing.T) {
-	t.Parallel()
-	for _, form := range []string{
-		"usage --url URL [--days N] [--json]",
-		"usage --local [--design ID] [--contract ID] [--change ID] [--task T1] [--requirement ID] [--profile NAME]\n      " +
-			"[--store PATH] [--ledger PATH] [--json]",
-	} {
-		if !strings.Contains(usageText, "\n  "+form+" ") && !strings.Contains(usageText, "\n  "+form+"\n") {
-			t.Errorf("usage text does not list %q:\n%s", form, usageText)
-		}
-	}
-}
-
-// TestUsageTextListsGateTail lists --gate-tail BYTES on the holder gate line, the flag holder takes with --gate-limit.
-func TestUsageTextListsGateTail(t *testing.T) {
-	t.Parallel()
-	const line = "\n  holder --session NAME [--state-dir DIR] --gate-limit SECONDS [--gate-tail BYTES] " +
-		"-- PATH [ARGS...]"
-	if !strings.Contains(usageText, line) {
-		t.Errorf("usage text does not list the gate tail flag:\n%s", usageText)
-	}
-}
-
 // TestUsageTextListsTheToolCommand checks that the usage text lists `orrery tool NAME`, the command that runs a tool.
 func TestUsageTextListsTheToolCommand(t *testing.T) {
 	t.Parallel()
 	if !strings.Contains(usageText, "\n  tool NAME ") {
 		t.Fatalf("usage text does not list `orrery tool NAME`: %q", usageText)
-	}
-}
-
-// TestUsageTextDropsTheStepForms checks that the usage text lists no `orrery step` form: the step tools that replace
-// them are listed by `orrery tool --help`.
-func TestUsageTextDropsTheStepForms(t *testing.T) {
-	t.Parallel()
-	for _, form := range []string{"\n  step resume ID", "\n  step status ID", "\n  step check ID"} {
-		if strings.Contains(usageText, form) {
-			t.Errorf("usage text lists %q, want no step form:\n%s", form, usageText)
-		}
 	}
 }
 

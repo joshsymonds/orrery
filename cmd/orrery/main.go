@@ -1,9 +1,8 @@
 // Command orrery is the orrery CLI. It owns the command line: the global flags before the subcommand, the exit codes,
-// and the dispatch of each subcommand. It handles serve, node, desk, mcp, tool, change, contract, run, gate, hold,
-// holder, help, blueprint, version and tmux-conf itself, and the tmux commands open, debug, shell and tree, which
-// act on the tmux server the global flags name. hook runs internal/hook, and events, notices, session, list, seen and
-// send run their handlers in internal/cli. routes imports a routes file through orreryd. release-step is orreryd's,
-// not the owner's: it runs internal/releasestep, which carries out a release step of a kind under a holder.
+// and the dispatch of each subcommand. It handles serve, gateway, node, desk, mcp, tool, routes, holder, help, version
+// and tmux-conf itself, and the tmux commands open, debug, shell and tree, which act on the tmux server the global
+// flags name. hook runs internal/hook, and events, notices, session, usage, list, seen and send run their handlers in
+// internal/cli.
 package main
 
 import (
@@ -36,7 +35,6 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
-	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/help"
 	"github.com/joshsymonds/orrery/internal/hook"
 	"github.com/joshsymonds/orrery/internal/language"
@@ -46,7 +44,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/providercli"
 	"github.com/joshsymonds/orrery/internal/push"
-	"github.com/joshsymonds/orrery/internal/releasestep"
 	"github.com/joshsymonds/orrery/internal/rpcretry"
 	"github.com/joshsymonds/orrery/internal/server"
 	"github.com/joshsymonds/orrery/internal/shell"
@@ -99,17 +96,8 @@ subcommands:
                                                 and each HOST's notices, until SIGINT or SIGTERM
   list --json                                   print the panes of the tmux server as a JSON array
   events --url URL [--after N] [--follow]       print the event stream of serve as JSON lines
-  fleet exercise SCENARIO EXERCISE_ID          authenticated controller only, outside any work grant
-  fleet verify --latest-receipt --allow-absent [--requirement R10|R11]
-                                                local redacted proof (default R12); absence is not live proof
-  fleet validate --explain .orrery/fleet.toml   inspect a draft offline (no admission or execution)
-  fleet validate --explain --code COMMIT --common-dir DIR [--installed COMMIT] [--profile NAME]
-      [--origin HOST] [--expect-sha256 HEX] .orrery/fleet.toml   inspect immutable local objects
   usage --url URL [--days N] [--json]           print the LLM requests of serve's ledger over the last N days (7)
-                                                by model, session kind and step role, with their list cost
-  usage --local [--design ID] [--contract ID] [--change ID] [--task T1] [--requirement ID] [--profile NAME]
-      [--store PATH] [--ledger PATH] [--json]
-                                                print lifetime outcomes and costs from the local store and ledger
+                                                by model and session kind, with their list cost
   session [--url URL] VERB ...                  run a session VERB below through serve at URL, not orreryd's socket
   session start [--host HOST] [--harness claude|codex|antigravity|muse] [--model MODEL] DIR PROMPT
                                                 start a headless session in DIR and print its id
@@ -133,88 +121,15 @@ subcommands:
   tmux-conf [--binary PATH]                     print the orrery tmux plugin for PATH, or for this binary
   help [--html]                                 print the help card for the tmux server, or the HTML page with --html
   version                                       print the commit this installed orrery was built from, or unknown
-  mcp [--step]                                  serve the orrery tools over MCP on stdio until stdin closes;
-                                                --step serves only the step tools, for a step session
+  mcp                                           serve the orrery tools over MCP on stdio until stdin closes
   tool NAME                                     run the tool NAME with its JSON arguments on stdin, and print its
                                                 result; tool --help lists the tools and their descriptions, and
                                                 tool NAME --help the tool's input schema
-  plan get|proof|history (--design ID | --contract ID | --change ID) [--version N] [--plan N] [--requirement ID] [--snapshot ID]
-                                                print the linked agreement and graph, proof, or decisions as JSON;
-                                                --snapshot selects the exact judgment from plan history
-  plan trace (--design ID | --contract ID [--version N] [--plan N] | --change ID) [--requirement ID]
-             [--snapshot ID] [--continuation TOKEN] [--page-size N]
-             [--record-id ID | --link-id ID | --links ID [--reverse] | --observation-id ID --run ID --kind log|stderr|artifact [--name NAME]]
-                                                read one proof index page or exact detail as JSON
-  plan decide [--url URL --device ID] FILE|-    submit DeliveryDecideRequest JSON from FILE or stdin, including
-                                                contract, version, plan, pendingSeq, reason and action (plan, begin,
-                                                revise, ask, accept, reject or judge). Sessions use the daemon;
-                                                owner decisions need --url and a registered --device outside a session
-  change lineage [--change ID] [--escalated]    list task ladders, versions and confirmed findings
-  change get ID [--part PART] [--task T<n>] [--question Q<n>] [--decision ID] [--turn N] [--requirement ID] [--amendment A<n>] [--offset N] [--limit N]
-                                                print the summary, or the part --part names, paged by --offset/--limit
-  change list                                   print the stored changes as summaries
-  change follow                                 print how often the owner took each label's advice, across changes
-  change answer CHANGE --id ID [--question QN] [--choice C] [TEXT]
-                                                record a decision on CHANGE; --question names the Q<n> it answers,
-                                                --choice the choice it gives
-  change pause ID                               pause a change, so the planner starts no turn for it
-  change resume ID                              clear a change's pause
-  change stop ID                                pause a change and stop the step of its running turn; a change
-                                                with no running turn, whose release is releasing or stopped,
-                                                records the owner's stop of the release, so no further step
-                                                starts, and is not paused
-  change steer ID                               move a change's steering to this conversation, which takes it over
-  change kick ID TEXT                           record TEXT as your decision on an idle change and wake its planner
-                                                with it at the change's next plan run; refused for a paused, parked
-                                                or ended change
-  change upgrade-proof ID BASE REASON           adopt reviewed proof for future writer gates at the given origin commit
-  change take-main ID REASON                    ask a change that is still being built to take origin's default
-                                                branch: once no batch is being integrated, merge it into the
-                                                change's stored base, check the merge and move the change to it;
-                                                refused for a change in release or in a final phase
-  change retry ID [NODE]                        end a change's park, or rerun NODE's parked runs or its failed
-                                                latest integrate run
-  change release ID                             resume a stopped release at its first unfinished step, or
-                                                release a change that ended with gaps on your word, logged as your
-                                                decision
-  change close ID --as superseded|shipped|abandoned [--by CHANGE]
-                                                close a change as superseded by CHANGE (required), shipped by hand
-                                                or abandoned; its open questions are answered by the close
-  change amend ID R<n> --item JSON [--reason TEXT]
-                                                amend R<n>'s evidence item to JSON; it applies only once the new
-                                                item's red at the change's base is judged not to hold there
-  contract list                                 print the stored contracts as summaries
-  contract get ID [--newest]                    print a stored contract with its versions and state changes;
-                                                with --newest, its newest version or draft as the packet renders it
-  contract propose ID FILE WORDS                store the contract in FILE as version 1, proposed, with WORDS
-  contract revise ID FILE WORDS                 append the contract in FILE as a new version, with WORDS
-  contract set-aside ID WORDS                   set a contract aside, with WORDS
-  contract reopen ID [WORDS]                    reopen a set-aside contract, with WORDS
   routes import FILE                            store the routes file FILE as the route registry, replacing
                                                 every stored route; print the seat and context counts it stores
-  blueprint check FILE                          exit 0 and print nothing for a valid outline; otherwise name each
-                                                fault with its line, FILE:LINE: REASON, and exit 1
-  roles [--file PATH]                           print each role of the role file, sorted by name, with its harness,
-                                                model, effort, prompt, writer guide, tools, and the arguments its
-                                                step and Director run with
-  run --needs POOL=N [--needs POOL=N]... -- CMD [ARGS]
-                                                run CMD under a grant of pool members from orreryd
-  run status                                    print the pools orreryd runs
-  pools                                         print the pools orreryd runs, their queue and host samples
-  gate [--gates FILE] NAME                      run a named gate under a grant from orreryd
-  command run --limit S [--] COMMAND ARGS...    run COMMAND from this directory through orreryd, on a machine with
-                                                room; print its output, and exit with its status
-                                                optional before --: --cores N --memory BYTES --gpus N --vram BYTES
-  hold [--off] [--host HOST] MEMBER             place an owner hold on MEMBER of HOST, this host by default, through
-                                                orreryd, or free it with --off
-  runs [--repository PATH]                      list the process runs, newest first, each under its repository, or only
-                                                the runs of the repository PATH
-  runs show ID                                  print a process run's fields, then its tests, longest first
   holder --session NAME [--state-dir DIR] -- PATH [ARGS...]
                                                 run PATH as one session's held child and serve its holder socket
                                                 until the child ends
-  holder --session NAME [--state-dir DIR] --gate-limit SECONDS [--gate-tail BYTES] -- PATH [ARGS...]
-                                                run PATH as a gate: no stdin, stdout/stderr tails, stopped at SECONDS
   serve --listen ADDR --allow-login LOGIN [--allow-login LOGIN]... [--push-host HOST]...
         [--metrics-listen ADDR] [--fleet-secret FILE]
                                                 serve the HTTP API on a loopback address until SIGINT or SIGTERM
@@ -230,10 +145,6 @@ subcommands:
                                                 run the host of the controller NAME on the controller's own machine,
                                                 which takes its work through the controller's sessions.sock at PATH,
                                                 an absolute path, until SIGINT or SIGTERM
-  release-step KIND -candidate SHA [FLAGS] [-- RUN...]
-                                                orreryd's: carry out the release step KIND (push-main, tag or
-                                                command) at SHA in this worktree; exits 0 only when its
-                                                postcondition holds, with the facts that show it on stdout
 `
 
 // usageError is a command line refused before any work. It exits 2 and prints the usage text.
@@ -268,24 +179,8 @@ func (e statusError) Error() string {
 	return fmt.Sprintf("exit status %d", e.code)
 }
 
-// orDash returns text, or a dash when text is empty, so that each field a listing prints is one word.
-func orDash(text string) string {
-	if text == "" {
-		return "-"
-	}
-	return text
-}
-
-// evidenceName, routesName, stepName and toolName are the names of the evidence, routes, step and tool subcommands.
-const (
-	evidenceName = "evidence"
-	routesName   = "routes"
-	stepName     = "step"
-	toolName     = "tool"
-)
-
-// cronVerb is the name of the subcommand `orrery cron`, a form the tool table replaced.
-const cronVerb = "cron"
+// toolName is the name of the subcommand that runs one tool of the tool table.
+const toolName = "tool"
 
 // globals holds the flags that come before the subcommand, and the clock the retries of the commands that take one wait
 // on, which run sets.
@@ -401,72 +296,35 @@ func dispatch(ctx context.Context, opts globals, rest []string, stdin *os.File, 
 		return runDesk(ctx, opts, args)
 	case "mcp":
 		return runMCP(ctx, opts, args, stdin, stdout, getenv)
-	case planName, changeName, contractName:
-		return runDelivery(ctx, opts, name, args, stdin, stdout, stderr, getenv)
-	case "run", "gate", commandName, evidenceName, routesName, "gateway", "node", "pools", runsName, toolName:
-		return orreryCommand(ctx, opts, name, args, stdin, stdout, stderr, getenv)
-	case "hold", stepName:
-		return runOwnerAction(ctx, opts, name, args, stderr, getenv)
-	case "holder", releasestep.Command:
-		return orrerydCommand(ctx, name, args, stdout, stderr, getenv)
+	case "routes", "gateway", "node", toolName:
+		return serviceCommand(ctx, opts, name, args, stdin, stdout, stderr, getenv)
+	case "holder":
+		return runHolder(ctx, args, stderr, getenv)
 	case "session":
 		return runSession(ctx, opts, args, stdout, getenv)
 	default:
-		return dispatchLocal(ctx, opts, name, args, stdin, stdout, stderr, getenv)
+		return dispatchLocal(ctx, opts, name, args, stdin, stdout, getenv)
 	}
 }
 
-// removedFormTools returns the tools that serve the form name, which the tool table replaced, or "" when name is no
-// removed form. Each removed form exits 2 with a usage error, whatever its arguments, a help flag included.
-func removedFormTools(name string) string {
-	switch name {
-	case cronVerb:
-		return "cron_list and cron_delete"
-	case "failures":
-		return "failure_list, failure_get and failure_set"
-	}
-	return ""
-}
-
-// isRemovedForm reports whether name is a subcommand whose form the tool table replaced.
-func isRemovedForm(name string) bool {
-	return removedFormTools(name) != ""
-}
-
-// removedFormUsage returns the usage error of the removed form name, which names the tools that serve it.
-func removedFormUsage(name string) error {
-	return toolUsagef("%s: this form is removed; the tools %s serve it", name, removedFormTools(name))
-}
-
-// dispatchLocal runs fleet validation and verification, blueprint, roles, usage and version without a tmux server or
-// daemon. Only exercise contacts the controller. Refuse removed forms and pass any other name on to dispatchTmux.
+// dispatchLocal runs provider-bridge, usage and version, which need no tmux server and no daemon, and passes any other
+// name on to dispatchTmux.
 func dispatchLocal(
 	ctx context.Context,
 	opts globals,
 	name string,
 	args []string,
 	stdin *os.File,
-	stdout, stderr io.Writer,
+	stdout io.Writer,
 	getenv func(string) string,
 ) error {
 	switch name {
 	case "provider-bridge":
 		return errors.Join(providercli.Serve(ctx, getenv(providercli.ConfigEnv), stdin, stdout))
-	case "blueprint":
-		return blueprintCommand(args, stderr)
-	case "fleet":
-		if len(args) > 0 && args[0] == "exercise" {
-			return exerciseFleet(ctx, opts.daemonSocket, args[1:], stdout, getenv)
-		}
-		return fleetCommand(ctx, args, stdout, getenv)
-	case "roles":
-		return rolesCommand(args, stdout, getenv)
 	case "usage":
 		return errors.Join(cli.Usage(ctx, args, stdout, time.Now))
 	case "version":
 		return versionCommand(args, stdout)
-	case cronVerb, "failures":
-		return removedFormUsage(name)
 	}
 	return dispatchTmux(ctx, opts, name, args, stdin, stdout, getenv)
 }
@@ -475,12 +333,9 @@ func dispatchLocal(
 // first argument, or, for a subcommand that takes a verb, as the verb's first argument. A help flag any later is left
 // to the command, where it may be text or part of an argv it runs, and commands that parse flags return flag.ErrHelp
 // for one among them. hook reads none, since a hook prints nothing, and tool answers its own help flags, since its
-// --help lists the tools and its NAME --help describes one. A removed form reads none either, since it is refused with
-// any argument, a help flag included. step is no longer a subcommand, so a help flag after it is one of the arguments
-// it refuses, and evidence, whose forms are gone, answers every argument with the usage error that names the tools.
+// --help lists the tools and its NAME --help describes one.
 func asksHelp(rest []string) bool {
-	if len(rest) < 2 || rest[0] == "hook" || rest[0] == toolName || isRemovedForm(rest[0]) || rest[0] == stepName ||
-		rest[0] == evidenceName {
+	if len(rest) < 2 || rest[0] == "hook" || rest[0] == toolName {
 		return false
 	}
 	return isHelpFlag(rest[1]) || len(rest) > 2 && takesVerb(rest[0]) && isHelpFlag(rest[2])
@@ -495,37 +350,14 @@ func isHelpFlag(arg string) bool {
 	return false
 }
 
-// takesVerb reports whether subcommand name's first argument names a verb, such as change get, so the verb's first
+// takesVerb reports whether subcommand name's first argument names a verb, such as session start, so the verb's first
 // argument is an id, a file or a flag, never free text.
 func takesVerb(name string) bool {
 	switch name {
-	case "fleet",
-		changeName,
-		planName,
-		contractName,
-		"session",
-		routesName,
-		runsName,
-		"debug",
-		"blueprint",
-		commandName:
+	case "session", "routes", "debug":
 		return true
 	}
 	return false
-}
-
-// orrerydCommand runs a subcommand orreryd runs, not the owner: holder runs a session's held child and serves its
-// holder socket, and release-step carries out a built-in release step and exits by its postcondition with the status
-// releasestep.Main returns.
-func orrerydCommand(ctx context.Context, name string, args []string, stdout, stderr io.Writer,
-	getenv func(string) string) error {
-	if name == "holder" {
-		return runHolder(ctx, args, stderr, getenv)
-	}
-	if code := releasestep.Main(ctx, args, stdout, stderr); code != exitOK {
-		return statusError{code: code}
-	}
-	return nil
 }
 
 // dispatchTmux runs the subcommand named name when it works on the tmux server named by opts, and refuses any other
@@ -538,16 +370,6 @@ func dispatchTmux(ctx context.Context, opts globals, name string, args []string,
 	default:
 		return usagef("unknown subcommand %q", name)
 	}
-}
-
-// runOwnerAction runs `orrery hold`, the owner's command that orreryd answers over the session socket, and refuses
-// `orrery step`: step is no longer a command, and its forms are the step tools, which `orrery tool` runs.
-func runOwnerAction(ctx context.Context, opts globals, name string, args []string, stderr io.Writer,
-	getenv func(string) string) error {
-	if name == stepName {
-		return toolUsagef("step is no longer a subcommand; its tools are step_status, step_check and step_resume")
-	}
-	return runHold(ctx, opts, args, stderr, getenv)
 }
 
 // cronWait is how long `orrery hook cron` waits for orreryd's answer before it denies the call.
@@ -598,11 +420,10 @@ func (c unreachableCrons) CronCall(
 	return nil, c.err
 }
 
-// orreryCommand runs a subcommand that calls one of orreryd's services: run and gate take a grant of pool members,
-// pools reads orreryd's pool status, routes imports a routes file, runs reads the process run record, and tool runs a
-// tool of the tool table. gateway and node are not among those: gateway serves the Claude traffic gateway itself, and
-// node runs the host itself. Both are dispatched here only to keep dispatch under its complexity limit.
-func orreryCommand(
+// serviceCommand runs routes, which imports a routes file through orreryd, tool, which runs a tool of the tool table,
+// gateway, which serves the Claude traffic gateway, and node, which runs a host. They are dispatched here only to keep
+// dispatch under its complexity limit.
+func serviceCommand(
 	ctx context.Context,
 	opts globals,
 	name string,
@@ -612,54 +433,17 @@ func orreryCommand(
 	getenv func(string) string,
 ) error {
 	switch name {
-	case "run":
-		return runCommand(ctx, opts, args, stdin, stdout, stderr, getenv)
-	case evidenceName:
-		return evidenceGone()
 	case toolName:
 		return runTool(ctx, opts, args, stdin, stdout, stderr, getenv)
-	case "gate":
-		return runGate(ctx, opts, args, stdin, stdout, stderr, getenv)
-	case commandName:
-		return runCommandVerb(ctx, opts, args, stdout, stderr, getenv)
-	case "pools":
-		return runPools(ctx, opts, args, stdout, getenv, time.Now)
-	case routesName:
+	case "routes":
 		return runRoutes(ctx, opts, args, stdout, getenv)
 	case "gateway":
 		return runGateway(ctx, args, stderr, getenv)
 	case "node":
 		return runNode(ctx, opts, args, stderr, getenv)
-	case runsName:
-		return runRuns(ctx, opts, args, stdout, stderr, getenv)
 	default:
-		return fmt.Errorf("orrery: %s is not a command orreryCommand runs", name)
+		return fmt.Errorf("orrery: %s is not a command serviceCommand runs", name)
 	}
-}
-
-// evidenceGone answers `orrery evidence` with any arguments, bare included. Its forms are gone: each of its tools is
-// reached as an MCP tool or as `orrery tool NAME` with its arguments as JSON on stdin, and the usage error says where
-// the tools are listed.
-func evidenceGone() error {
-	return toolUsagef("evidence: its forms are gone; its tools are reached as MCP tools or as `orrery tool NAME` " +
-		"with JSON on stdin")
-}
-
-// evidenceCall calls call and retries it while retryable accepts its error and rpcretry.Window has not passed on
-// clock. It returns the response of the call that succeeded. The process run record calls through it as well.
-func evidenceCall[Reply any](
-	ctx context.Context,
-	clock rpcretry.Clock,
-	retryable func(error) bool,
-	call func(context.Context) (*connect.Response[Reply], error),
-) (*connect.Response[Reply], error) {
-	var res *connect.Response[Reply]
-	err := rpcretry.Do(ctx, clock, retryable, func(callCtx context.Context) error {
-		var callErr error
-		res, callErr = call(callCtx)
-		return callErr
-	})
-	return res, errors.Join(err)
 }
 
 // tmuxCommand runs a subcommand that talks to the tmux server named by opts: open, or one of runTmux's commands.
@@ -672,12 +456,7 @@ func tmuxCommand(ctx context.Context, opts globals, name string, args []string, 
 	if name == "open" {
 		return openCommand(ctx, client, opts.server, args, stdin, stdout, getenv)
 	}
-	var pools enginev1connect.PoolsClient
-	if socket, sockErr := protocol.SocketPath(opts.daemonSocket, getenv); sockErr == nil {
-		pools = enginev1connect.NewPoolsClient(
-			cli.SessionHTTPClient(protocol.SessionSocketPath(socket)), cli.SessionBaseURL)
-	}
-	return runTmux(ctx, client, name, args, stdin, stdout, getenv, seenReporter(opts.daemonSocket, getenv), pools)
+	return runTmux(ctx, client, name, args, stdin, stdout, getenv, seenReporter(opts.daemonSocket, getenv))
 }
 
 // runSession runs `orrery session` with the daemon socket, which names the session socket beside it, unless the
@@ -778,83 +557,22 @@ func openServeStores(getenv func(string) string, pushHosts []string) (*push.Stor
 	return pushStore, store.NewPooledReader(dbPath), nil
 }
 
-// runMCP runs `orrery mcp`. With no argument it serves the step, change, contract, evidence, cron, design, stage and
-// failure tools over MCP on stdin and stdout until stdin closes. With --step it serves only the step tools, with the
-// step instructions, which is the server a step session launches. Any other argument is a usage error. The tools are
-// the ones on the session socket beside the daemon socket, so the command opens no listener and no store.
+// runMCP runs `orrery mcp`, which serves the tools of the tool table over MCP on stdin and stdout until stdin closes.
+// Any argument is a usage error. The tools call the services on the session socket beside the daemon socket, so the
+// command opens no listener and no store.
 func runMCP(ctx context.Context, opts globals, args []string, stdin io.Reader, stdout io.Writer,
 	getenv func(string) string) error {
-	step := false
-	switch {
-	case len(args) == 0:
-	case len(args) == 1 && args[0] == "--step":
-		step = true
-	default:
-		return usagef("mcp takes no arguments but --step")
+	if len(args) > 0 {
+		return usagef("mcp takes no arguments")
 	}
 	table, err := newToolTable(opts, getenv)
 	if err != nil {
 		return fmt.Errorf("mcp: %w", err)
 	}
-	server := table.Server()
-	if step {
-		server = table.StepServer()
-	}
-	if err := server.Serve(ctx, stdin, stdout); err != nil {
+	if err := table.Server().Serve(ctx, stdin, stdout); err != nil {
 		return fmt.Errorf("mcp: %w", err)
 	}
 	return nil
-}
-
-// runDelivery calls the same authenticated services as the MCP tools. Plan reads and task lineage
-// use the generated clients directly, so they can return complete historical records.
-func runDelivery(
-	ctx context.Context,
-	opts globals,
-	name string,
-	args []string,
-	stdin io.Reader,
-	stdout, stderr io.Writer,
-	getenv func(string) string,
-) error {
-	if name == contractName && len(args) > 0 && args[0] == "accept" {
-		return usagef(
-			"contract: review the agreement and Plan, then use plan decide --url URL --device ID FILE|- with action begin",
-		)
-	}
-	if name == planName && len(args) > 0 && args[0] == planDecide {
-		target, err := planDecisionTarget(opts, args[1:], getenv)
-		if err != nil {
-			return err
-		}
-		if target.url != "" {
-			delivery := orreryv1connect.NewDeliveryClient(cli.ServeHTTPClient(), target.url)
-			return planCommand(ctx, delivery, []string{planDecide, target.file}, stdin, stdout, target.device)
-		}
-	}
-	socket, err := protocol.SocketPath(opts.daemonSocket, getenv)
-	if err != nil {
-		return fmt.Errorf("%s: %w", name, err)
-	}
-	client := cli.SessionHTTPClient(protocol.SessionSocketPath(socket))
-	caller := connect.WithInterceptors(stepmcp.CallerInterceptor(getenv))
-	if name == planName {
-		if len(args) > 0 && args[0] == "trace" {
-			proofs := orreryv1connect.NewProofsClient(client, cli.SessionBaseURL, caller)
-			return proofTrace(ctx, proofs, args[1:], stdout)
-		}
-		delivery := orreryv1connect.NewDeliveryClient(client, cli.SessionBaseURL, caller)
-		return planCommand(ctx, delivery, args, stdin, stdout, "")
-	}
-	table, err := newToolTable(opts, getenv)
-	if err != nil {
-		return fmt.Errorf("%s: %w", name, err)
-	}
-	if name == contractName {
-		return contractCommand(ctx, table, args, stdout)
-	}
-	epics := enginev1connect.NewEpicsClient(client, cli.SessionBaseURL, caller)
-	return epicCommand(ctx, table, epics, args, stdout, stderr)
 }
 
 // serveOptions is the parsed command line of `orrery serve`. controlTimeout is the --control-timeout test seam: the
@@ -953,33 +671,22 @@ func runServe(ctx context.Context, opts globals, args []string, getenv func(stri
 }
 
 // serveSessionConfig returns a server.Config holding only the clients of orreryd's services on the session socket
-// beside the daemon socket opts names: Engine, Steps, Pools, Changes, Fleet, the Epics client as
-// EpicStore and EpicCommands, Evidence, Proofs, ContractCommands, StageCommands, DeliveryCommands, AccountCommands,
-// DeviceCommands and InboxCommands. None carries a caller header, so a command serve forwards is the owner's.
-// A daemon socket that does not resolve leaves them all nil, and each service they back answers unavailable.
+// beside the daemon socket opts names: Engine, Changes, Fleet, AccountCommands, DeviceCommands and InboxCommands. None
+// carries a caller header, so a command serve forwards is the owner's. A daemon socket that does not resolve leaves
+// them all nil, and each service they back answers unavailable.
 func serveSessionConfig(opts globals, getenv func(string) string) server.Config {
 	daemonSocket, err := protocol.SocketPath(opts.daemonSocket, getenv)
 	if err != nil {
 		return server.Config{}
 	}
 	sessionClient := cli.SessionHTTPClient(protocol.SessionSocketPath(daemonSocket))
-	epics := enginev1connect.NewEpicsClient(sessionClient, cli.SessionBaseURL)
 	return server.Config{
-		Engine:           enginev1connect.NewEngineClient(sessionClient, cli.SessionBaseURL),
-		Steps:            enginev1connect.NewStepsClient(sessionClient, cli.SessionBaseURL),
-		Pools:            enginev1connect.NewPoolsClient(sessionClient, cli.SessionBaseURL),
-		Changes:          enginev1connect.NewChangesClient(sessionClient, cli.SessionBaseURL),
-		Fleet:            fleetv1connect.NewHostsClient(sessionClient, cli.SessionBaseURL),
-		EpicStore:        epics,
-		EpicCommands:     epics,
-		Evidence:         enginev1connect.NewEvidenceClient(sessionClient, cli.SessionBaseURL),
-		ContractCommands: enginev1connect.NewContractsClient(sessionClient, cli.SessionBaseURL),
-		StageCommands:    enginev1connect.NewStageClient(sessionClient, cli.SessionBaseURL),
-		DeliveryCommands: orreryv1connect.NewDeliveryClient(sessionClient, cli.SessionBaseURL),
-		Proofs:           orreryv1connect.NewProofsClient(sessionClient, cli.SessionBaseURL),
-		AccountCommands:  enginev1connect.NewAccountsClient(sessionClient, cli.SessionBaseURL),
-		DeviceCommands:   enginev1connect.NewDevicesClient(sessionClient, cli.SessionBaseURL),
-		InboxCommands:    enginev1connect.NewInboxClient(sessionClient, cli.SessionBaseURL),
+		Engine:          enginev1connect.NewEngineClient(sessionClient, cli.SessionBaseURL),
+		Changes:         enginev1connect.NewChangesClient(sessionClient, cli.SessionBaseURL),
+		Fleet:           fleetv1connect.NewHostsClient(sessionClient, cli.SessionBaseURL),
+		AccountCommands: enginev1connect.NewAccountsClient(sessionClient, cli.SessionBaseURL),
+		DeviceCommands:  enginev1connect.NewDevicesClient(sessionClient, cli.SessionBaseURL),
+		InboxCommands:   enginev1connect.NewInboxClient(sessionClient, cli.SessionBaseURL),
 	}
 }
 
@@ -1159,10 +866,10 @@ func inputReporterTo(flagSocket string, getenv func(string) string, errs io.Writ
 	}
 }
 
-// runTmux runs a subcommand that works on the tmux server client talks to. report is the seen reporter for seen, and
-// pools reads the pools for tree's pools view.
+// runTmux runs a subcommand that works on the tmux server client talks to. report is the seen reporter for seen and
+// tree.
 func runTmux(ctx context.Context, client *tmuxctl.Client, name string, args []string, stdin *os.File,
-	out io.Writer, getenv func(string) string, report cli.SeenReporter, pools enginev1connect.PoolsClient) error {
+	out io.Writer, getenv func(string) string, report cli.SeenReporter) error {
 	// The cli errors already name their subcommand, so errors.Join passes them through unchanged while
 	// keeping errors.Is working for cli.ErrQuestionRefused.
 	switch name {
@@ -1178,7 +885,7 @@ func runTmux(ctx context.Context, client *tmuxctl.Client, name string, args []st
 	case "shell":
 		return shellOpen(ctx, client, args)
 	case "tree":
-		return tree(ctx, client, args, stdin, out, getenv, report, pools)
+		return tree(ctx, client, args, stdin, out, getenv, report)
 	default:
 		return runDebug(ctx, client, args, out, getenv)
 	}
@@ -1205,7 +912,7 @@ func shellOpen(ctx context.Context, client *tmuxctl.Client, args []string) error
 // tree runs `orrery tree`, which shows the pane tree on the client at --client. N on a row runs the picker for that
 // row's directory, and the picker's choice switches the same client.
 func tree(ctx context.Context, client *tmuxctl.Client, args []string, stdin *os.File, stdout io.Writer,
-	getenv func(string) string, report cli.SeenReporter, pools enginev1connect.PoolsClient) error {
+	getenv func(string) string, report cli.SeenReporter) error {
 	flags := flag.NewFlagSet("tree", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	clientTTY := flags.String("client", "", "tty of the client that shows the tree")
@@ -1238,7 +945,7 @@ func tree(ctx context.Context, client *tmuxctl.Client, args []string, stdin *os.
 	}
 
 	result, err := tui.Run(ctx, tui.Options{Client: client, ClientTTY: *clientTTY, ArchivePath: archivePath,
-		ReportSeen: report, Pools: pools, Panes: panes, Input: stdin, Output: stdout})
+		ReportSeen: report, Panes: panes, Input: stdin, Output: stdout})
 	if err != nil {
 		return fmt.Errorf("tree: %w", err)
 	}

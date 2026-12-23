@@ -226,10 +226,6 @@ func serveNode(ctx context.Context, cfg nodeConfig, stderr io.Writer, getenv fun
 	}
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	// The gate slice takes its weight before the holders start. A failure is logged and serving goes on.
-	if err := holderhost.SetGateSliceWeight(ctx); err != nil {
-		logger.ErrorContext(ctx, "set gate slice weight, serving anyway", "error", err)
-	}
 	stateDir, err := nodeStateDirOf(cfg, getenv)
 	if err != nil {
 		return err
@@ -795,7 +791,6 @@ func (l localSockets) reportInput(ctx context.Context, report daemon.ViewReport)
 		Input:       report.Input,
 		ViewPane:    report.View.Pane,
 		ViewSession: report.View.Session,
-		ViewEpic:    report.View.Epic,
 	}))
 	if err != nil {
 		l.logger.WarnContext(ctx, "report input", "input", report.Input, "error", err)
@@ -926,9 +921,9 @@ func noticeStateName(state fleetv1.NoticeState) string {
 }
 
 // nodeHostDirs returns the orrery config directory, $XDG_CONFIG_HOME/orrery or else $HOME/.config/orrery, and Claude's
-// directory, $HOME/.claude. The agent's git, file, gate and leftover ops may name paths under them, beside its roots and
-// its state directory. The Claude directory is empty when HOME is not set. It fails when neither XDG_CONFIG_HOME nor HOME
-// is set, since then there is no config directory.
+// directory, $HOME/.claude. The agent's file ops may name paths under them, beside its roots and its state
+// directory. The Claude directory is empty when HOME is not set. It fails when neither XDG_CONFIG_HOME nor HOME is set,
+// since then there is no config directory.
 func nodeHostDirs(getenv func(string) string) (configDir, claudeDir string, err error) {
 	home := getenv("HOME")
 	configHome := getenv("XDG_CONFIG_HOME")

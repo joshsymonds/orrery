@@ -21,7 +21,6 @@ import (
 
 	"connectrpc.com/connect"
 	"golang.org/x/sys/unix"
-	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/clientinbox"
 	"github.com/joshsymonds/orrery/internal/exectest"
@@ -579,92 +578,21 @@ func serveStartPane(t *testing.T, tmuxServer tmuxctl.Server) string {
 	return strings.TrimSpace(out)
 }
 
-// servePools is an in-process orreryd Pools for the serve test. Each call records its name and member, and Status
-// answers with status.
-type servePools struct {
-	enginev1connect.UnimplementedPoolsHandler
+// serveEngine is an in-process orreryd Engine for the serve test. Interrupt records the id it is sent. The other
+// methods are not reached by the test.
+type serveEngine struct {
+	enginev1connect.UnimplementedEngineHandler
 
-	status *enginev1.PoolsStatusResponse
-	mu     sync.Mutex
-	calls  []string
+	interrupted chan string
 }
 
-// record appends call to the calls the fake has received.
-func (f *servePools) record(call string) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.calls = append(f.calls, call)
-}
-
-// received returns the calls the fake has received, in order.
-func (f *servePools) received() []string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return slices.Clone(f.calls)
-}
-
-// Status implements enginev1connect.PoolsHandler.
-func (f *servePools) Status(
+// Interrupt implements enginev1connect.EngineHandler.
+func (f *serveEngine) Interrupt(
 	_ context.Context,
-	_ *connect.Request[enginev1.PoolsStatusRequest],
-) (*connect.Response[enginev1.PoolsStatusResponse], error) {
-	f.record("Status")
-	return connect.NewResponse(f.status), nil
-}
-
-// Hold implements enginev1connect.PoolsHandler.
-func (f *servePools) Hold(
-	_ context.Context,
-	req *connect.Request[enginev1.PoolsHoldRequest],
-) (*connect.Response[enginev1.PoolsHoldResponse], error) {
-	f.record("Hold " + req.Msg.GetMember())
-	return connect.NewResponse(&enginev1.PoolsHoldResponse{}), nil
-}
-
-// Free implements enginev1connect.PoolsHandler.
-func (f *servePools) Free(
-	_ context.Context,
-	req *connect.Request[enginev1.PoolsFreeRequest],
-) (*connect.Response[enginev1.PoolsFreeResponse], error) {
-	f.record("Free " + req.Msg.GetMember())
-	return connect.NewResponse(&enginev1.PoolsFreeResponse{}), nil
-}
-
-// serveSteps is a fake orreryd Steps. It answers StepStatus with a step labeled with an epic, which serve's Steps
-// forwarding requires before it holds a step, and records the id of each HoldStep. The other calls come from the
-// embedded UnimplementedStepsHandler, since serve's forwarding test holds one step only.
-type serveSteps struct {
-	enginev1connect.UnimplementedStepsHandler
-	mu   sync.Mutex
-	held []string
-}
-
-// StepStatus implements enginev1connect.StepsHandler.
-func (f *serveSteps) StepStatus(
-	_ context.Context,
-	req *connect.Request[enginev1.StepStatusRequest],
-) (*connect.Response[enginev1.StepStatusResponse], error) {
-	return connect.NewResponse(&enginev1.StepStatusResponse{
-		Step: &enginev1.Step{Id: req.Msg.GetId(), Epic: "serve-test-epic"},
-	}), nil
-}
-
-// HoldStep implements enginev1connect.StepsHandler.
-func (f *serveSteps) HoldStep(
-	_ context.Context,
-	req *connect.Request[enginev1.HoldStepRequest],
-) (*connect.Response[enginev1.HoldStepResponse], error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.held = append(f.held, req.Msg.GetId())
-	return connect.NewResponse(&enginev1.HoldStepResponse{}), nil
-}
-
-// heldIDs returns the ids the fake has held, in order.
-func (f *serveSteps) heldIDs() []string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return slices.Clone(f.held)
+	req *connect.Request[enginev1.InterruptRequest],
+) (*connect.Response[enginev1.InterruptResponse], error) {
+	f.interrupted <- req.Msg.GetId()
+	return connect.NewResponse(&enginev1.InterruptResponse{Texts: []string{"queued text"}}), nil
 }
 
 // serveSessionSocket serves the handlers register mounts on the session socket beside a daemon socket in a temporary
@@ -757,16 +685,6 @@ func registerServeDevice(ctx context.Context, t *testing.T, addr string) {
 	}
 }
 
-// serveFakePools serves fake as Pools on the session socket beside a daemon socket in a temporary directory. It
-// returns the daemon socket path that `--socket` names.
-func serveFakePools(t *testing.T, fake *servePools) string {
-	t.Helper()
-	return serveSessionSocket(t, func(mux *http.ServeMux) {
-		path, handler := enginev1connect.NewPoolsHandler(fake)
-		mux.Handle(path, handler)
-	})
-}
-
 // serveLines is runServe's stderr: it keeps what serve writes and wakes a waiter on each write.
 type serveLines struct {
 	mu    sync.Mutex
@@ -844,79 +762,17 @@ func serveStartLines(ctx context.Context, t *testing.T, opts globals, getenv fun
 	}
 }
 
-// TestServeForwardsPools runs serve through runServe with --socket naming a daemon socket whose session socket serves a
-// fake orreryd Pools. A phone's Pools.Status, Hold and Free through the guard reach that Pools, and Status answers with
-// the pools and holds the Pools returns.
-func TestServeForwardsPools(t *testing.T) {
-	fake := &servePools{status: &enginev1.PoolsStatusResponse{
-		Pools: []*enginev1.PoolStatus{{
-			Name:    "builds",
-			Cap:     2,
-			Members: []*enginev1.PoolMemberStatus{{Name: "builds-1", State: "awake"}},
-		}},
-		Holds: []*enginev1.PoolHold{{Member: "builds-2", Since: 1_700_000_000}},
-	}}
-	state := t.TempDir()
-	getenv := func(key string) string { return map[string]string{"XDG_STATE_HOME": state}[key] }
-	dbPath := serveStoreSeeded(t, getenv)
-	daemon := serveSessionSocket(t, func(mux *http.ServeMux) {
-		path, handler := enginev1connect.NewPoolsHandler(fake)
-		mux.Handle(path, handler)
-		mountServeDevices(mux, dbPath)
-	})
-	opts := globals{server: tmuxctl.Server{Name: "orrery-serve-test-unstarted"}, daemonSocket: daemon}
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	done, addr := serveStart(ctx, t, opts, getenv, "--allow-login", serveTestLogin)
-	registerServeDevice(ctx, t, addr)
-
-	pools := orreryv1connect.NewPoolsClient(
-		&http.Client{Transport: serveLoginTransport{base: http.DefaultTransport}}, "http://"+addr)
-	callCtx := ctx
-	status, err := pools.Status(callCtx, connect.NewRequest(&orreryv1.PoolsStatusRequest{}))
-	if err != nil {
-		t.Fatalf("Pools.Status: %v", err)
-	}
-	if _, err := pools.Hold(callCtx, connect.NewRequest(&orreryv1.PoolsHoldRequest{Member: "builds-1"})); err != nil {
-		t.Fatalf("Pools.Hold: %v", err)
-	}
-	if _, err := pools.Free(callCtx, connect.NewRequest(&orreryv1.PoolsFreeRequest{Member: "builds-1"})); err != nil {
-		t.Fatalf("Pools.Free: %v", err)
-	}
-
-	want := &orreryv1.PoolsStatusResponse{
-		Pools: []*orreryv1.PoolStatus{{
-			Name:    "builds",
-			Cap:     2,
-			Members: []*orreryv1.PoolMemberStatus{{Name: "builds-1", State: "awake"}},
-		}},
-		Holds: []*orreryv1.PoolHold{{Member: "builds-2", Since: 1_700_000_000}},
-	}
-	if !proto.Equal(status.Msg, want) {
-		t.Errorf("Pools.Status = %v, want %v", status.Msg, want)
-	}
-	wantCalls := []string{"Status", "Hold builds-1", "Free builds-1"}
-	if got := fake.received(); !slices.Equal(got, wantCalls) {
-		t.Errorf("orreryd received %q, want %q", got, wantCalls)
-	}
-
-	cancel()
-	err = <-done
-	if err != nil {
-		t.Fatalf("runServe returned %v, want nil", err)
-	}
-}
-
-// TestServeForwardsStepHold runs serve through runServe with --socket naming a daemon socket whose session socket serves
-// a fake orreryd Steps. A phone's Steps.Hold through the guard reaches that Steps with the step's id.
-func TestServeForwardsStepHold(t *testing.T) {
+// TestServeForwardsSessionControl runs serve through runServe with --socket naming a daemon socket whose session socket
+// serves a fake orreryd Engine. A phone's Control.Interrupt through the guard reaches that Engine with the session's id,
+// and answers with the texts the Engine returns.
+func TestServeForwardsSessionControl(t *testing.T) {
 	t.Parallel()
-	fake := &serveSteps{}
+	fake := &serveEngine{interrupted: make(chan string, 1)}
 	state := t.TempDir()
 	getenv := func(key string) string { return map[string]string{"XDG_STATE_HOME": state}[key] }
 	dbPath := serveStoreSeeded(t, getenv)
 	daemon := serveSessionSocket(t, func(mux *http.ServeMux) {
-		path, handler := enginev1connect.NewStepsHandler(fake)
+		path, handler := enginev1connect.NewEngineHandler(fake)
 		mux.Handle(path, handler)
 		mountServeDevices(mux, dbPath)
 	})
@@ -926,18 +782,21 @@ func TestServeForwardsStepHold(t *testing.T) {
 	done, addr := serveStart(ctx, t, opts, getenv, "--allow-login", serveTestLogin)
 	registerServeDevice(ctx, t, addr)
 
-	steps := orreryv1connect.NewStepsClient(
+	control := orreryv1connect.NewControlClient(
 		&http.Client{Transport: serveLoginTransport{base: http.DefaultTransport}}, "http://"+addr)
-	if _, err := steps.Hold(ctx, connect.NewRequest(&orreryv1.StepsHoldRequest{Id: "step-7"})); err != nil {
-		t.Fatalf("Steps.Hold: %v", err)
+	resp, err := control.Interrupt(ctx, connect.NewRequest(&orreryv1.InterruptRequest{Id: "session-7"}))
+	if err != nil {
+		t.Fatalf("Control.Interrupt: %v", err)
 	}
-	if got := fake.heldIDs(); !slices.Equal(got, []string{"step-7"}) {
-		t.Errorf("orreryd held steps %q, want [step-7]", got)
+	if got := resp.Msg.GetTexts(); !slices.Equal(got, []string{"queued text"}) {
+		t.Errorf("Control.Interrupt texts = %q, want the Engine's", got)
+	}
+	if got := <-fake.interrupted; got != "session-7" {
+		t.Errorf("orreryd interrupted %q, want session-7", got)
 	}
 
 	cancel()
-	err := <-done
-	if err != nil {
+	if err := <-done; err != nil {
 		t.Fatalf("runServe returned %v, want nil", err)
 	}
 }

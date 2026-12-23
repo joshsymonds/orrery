@@ -15,29 +15,16 @@ import (
 	"connectrpc.com/connect"
 	"tailscale.com/tailcfg"
 
-	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/exectest"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	"github.com/joshsymonds/orrery/internal/hostrelay"
 	"github.com/joshsymonds/orrery/internal/hosts"
 	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// nodeEpics is the epic service behind the test controller. EpicListings answers that no epic exists. The other
-// EpicCommands are not reached by these tests.
-type nodeEpics struct {
-	enginehost.EpicCommands
-}
-
-// EpicListings answers that no epic exists.
-func (nodeEpics) EpicListings(context.Context) ([]store.ChangeRow, error) {
-	return nil, nil
-}
-
 // startNodeForwardController starts the test controller's relay on a free loopback address. The relay admits agent b of
-// hosts.toml, and serves the step and epic fakes to the calls it admits, recording each one. It returns the relay's
+// hosts.toml, and serves the Crons and Engine fakes to the calls it admits, recording each one. It returns the relay's
 // address and the record of its calls. The relay runs until the test ends.
 func startNodeForwardController(t *testing.T) (string, *nodeCalls) {
 	t.Helper()
@@ -46,16 +33,11 @@ func startNodeForwardController(t *testing.T) (string, *nodeCalls) {
 		peer:  nodeAnswer(&tailcfg.Node{Name: "b.tail1234.ts.net.", ComputedName: "b"}),
 	}
 	calls := &nodeCalls{}
-	handler := enginehost.NewHandler(enginehost.ServeConfig{
-		Steps:   nodeSteps{},
-		Epics:   nodeEpics{},
-		Options: []connect.HandlerOption{connect.WithInterceptors(calls.interceptor())},
-	})
 	relay, err := hostrelay.Listen(t.Context(), hostrelay.Config{
 		Address: "127.0.0.1:0",
 		Hosts:   []hosts.Host{{Name: "b", Address: "b.tail1234.ts.net:7443"}},
 		WhoIs:   whois,
-		Handler: handler,
+		Handler: nodeControllerHandler(calls),
 		Secret:  nodeSecret,
 	})
 	if err != nil {
@@ -160,36 +142,36 @@ func TestNodeForwardSocketIsOwnerOnly(t *testing.T) {
 	}
 }
 
-// TestNodeForwardStepArrivesAsHostB checks that step_status run through `orrery tool` on agent b reaches the
+// TestNodeForwardToolArrivesAsHostB checks that cron_list run through `orrery tool` on agent b reaches the controller's
+// relay through sessions.sock, and arrives as host b.
+func TestNodeForwardToolArrivesAsHostB(t *testing.T) {
+	t.Parallel()
+	relayAddr, calls := startNodeForwardController(t)
+	daemonSocket := startNodeForwardAgent(t, relayAddr)
+	code, stdout, stderr := runNodeCronList(t, forwardGetenv(daemonSocket))
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0; stderr %q", code, stderr)
+	}
+	if !strings.Contains(stdout, nodeCronText) {
+		t.Fatalf("stdout %q does not carry the controller's answer %q", stdout, nodeCronText)
+	}
+	requireForwardCalls(t, calls, nodeCall{procedure: enginev1connect.CronsCronCallProcedure, host: "b"})
+}
+
+// TestNodeForwardSessionVerbArrivesAsHostB checks that `orrery session interrupt` run on agent b reaches the
 // controller's relay through sessions.sock, and arrives as host b.
-func TestNodeForwardStepArrivesAsHostB(t *testing.T) {
+func TestNodeForwardSessionVerbArrivesAsHostB(t *testing.T) {
 	t.Parallel()
 	relayAddr, calls := startNodeForwardController(t)
 	daemonSocket := startNodeForwardAgent(t, relayAddr)
-	code, stdout, stderr := runNodeStepStatus(t, forwardGetenv(daemonSocket), nodeStepID)
+	code, _, stderr := runNodeCLI(t, forwardGetenv(daemonSocket), "session", "interrupt", "session-1")
 	if code != 0 {
 		t.Fatalf("exit code = %d, want 0; stderr %q", code, stderr)
 	}
-	if !strings.Contains(stdout, nodeStepID) {
-		t.Fatalf("stdout %q does not name step %s", stdout, nodeStepID)
-	}
-	requireForwardCalls(t, calls, nodeCall{procedure: stepStatusProcedure, host: "b"})
+	requireForwardCalls(t, calls, nodeCall{procedure: enginev1connect.EngineInterruptProcedure, host: "b"})
 }
 
-// TestNodeForwardEpicArrivesAsHostB checks that `orrery change list` run on agent b reaches the controller's relay
-// through sessions.sock, and arrives as host b.
-func TestNodeForwardEpicArrivesAsHostB(t *testing.T) {
-	t.Parallel()
-	relayAddr, calls := startNodeForwardController(t)
-	daemonSocket := startNodeForwardAgent(t, relayAddr)
-	code, _, stderr := runNodeCLI(t, forwardGetenv(daemonSocket), "change", "list")
-	if code != 0 {
-		t.Fatalf("exit code = %d, want 0; stderr %q", code, stderr)
-	}
-	requireForwardCalls(t, calls, nodeCall{procedure: enginev1connect.EpicsListEpicsProcedure, host: "b"})
-}
-
-// TestNodeForwardMCPArrivesAsHostB checks that a step_status tool call over `orrery mcp` run on agent b reaches the
+// TestNodeForwardMCPArrivesAsHostB checks that a cron_list tool call over `orrery mcp` run on agent b reaches the
 // controller's relay through sessions.sock, and arrives as host b.
 func TestNodeForwardMCPArrivesAsHostB(t *testing.T) {
 	t.Parallel()
@@ -199,12 +181,12 @@ func TestNodeForwardMCPArrivesAsHostB(t *testing.T) {
 	cmd.send(mcpInitialize)
 	requireResult(t, cmd.receive(), 1)
 	cmd.send(mcpInitialized)
-	cmd.send(mcpStatus)
+	cmd.send(mcpCronList)
 	requireResult(t, cmd.receive(), 3)
 	if code := cmd.finish(); code != 0 {
 		t.Fatalf("exit code = %d, want 0; stderr %q", code, cmd.stderr.String())
 	}
-	requireForwardCalls(t, calls, nodeCall{procedure: stepStatusProcedure, host: "b"})
+	requireForwardCalls(t, calls, nodeCall{procedure: enginev1connect.CronsCronCallProcedure, host: "b"})
 }
 
 // TestNodeForwardRefusesCallWithoutSecret calls the controller's relay straight from b's node, with no fleet secret.
@@ -214,8 +196,8 @@ func TestNodeForwardMCPArrivesAsHostB(t *testing.T) {
 func TestNodeForwardRefusesCallWithoutSecret(t *testing.T) {
 	t.Parallel()
 	relayAddr, calls := startNodeForwardController(t)
-	client := enginev1connect.NewStepsClient(http.DefaultClient, "http://"+relayAddr)
-	_, err := client.StepStatus(t.Context(), connect.NewRequest(&v1.StepStatusRequest{Id: nodeStepID}))
+	client := enginev1connect.NewCronsClient(http.DefaultClient, "http://"+relayAddr)
+	_, err := client.CronCall(t.Context(), connect.NewRequest(&v1.CronCallRequest{ToolName: "CronList"}))
 	if code := connect.CodeOf(err); code != connect.CodeUnauthenticated {
 		t.Fatalf("code = %v (err %v), want %v", code, err, connect.CodeUnauthenticated)
 	}
@@ -233,11 +215,11 @@ func TestNodeForwardReplacesAStaleSocket(t *testing.T) {
 	if err := startNodeForward(t, relayAddr, daemonSocket); err != nil {
 		t.Fatalf("orrery node over a stale socket: %v", err)
 	}
-	code, _, stderr := runNodeStepStatus(t, forwardGetenv(daemonSocket), nodeStepID)
+	code, _, stderr := runNodeCronList(t, forwardGetenv(daemonSocket))
 	if code != 0 {
 		t.Fatalf("exit code = %d, want 0; stderr %q", code, stderr)
 	}
-	requireForwardCalls(t, calls, nodeCall{procedure: stepStatusProcedure, host: "b"})
+	requireForwardCalls(t, calls, nodeCall{procedure: enginev1connect.CronsCronCallProcedure, host: "b"})
 }
 
 // TestNodeForwardRefusesALiveSocket checks that agent b does not replace a sessions.sock that a listener answers
