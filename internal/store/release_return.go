@@ -112,33 +112,48 @@ func (now *returnState) stands(
 		!releaseStands(now.nodes, release, engineer, candidate) {
 		return false, nil
 	}
-	selection, err := ReleaseProofSelection(now.history, release.Attempt, release.Revision)
-	if errors.Is(err, proof.ErrStale) || err == nil && (selection.Next != 1 || selection.Candidate != candidate) {
-		return false, nil
-	}
-	if err != nil {
+	selection, err := now.currentSelection(release, candidate, reviewer)
+	if err != nil || selection.Candidate == "" {
 		return false, err
-	}
-	// The adapter verified the integrator's exact prepare, round, parents,
-	// gates and review. Never absorb upstream files into this Change's scope.
-	if selection.Tip != now.head.StoredBase || candidate != selection.Tip && !selection.IntegratorCommit {
-		return false, nil
-	}
-	if ok, err := CanReturnSubmission(now.head.ID, now.history); err != nil || !ok {
-		return false, err
-	}
-	for _, run := range now.history {
-		if run.Part == ReleasePartReview && run.Attempt == release.Attempt && run.Step == reviewer &&
-			run.Head == candidate &&
-			run.Passed {
-			return false, nil
-		}
 	}
 	err = (shipmentReturn{}).unpublished(ctx, q, release, now.history, selection.CandidateAttempt, 1)
 	if errors.Is(err, proof.ErrCheckRunning) {
 		return false, nil
 	}
 	return err == nil, err
+}
+
+func (now *returnState) currentSelection(release NodeRun, candidate, reviewer string) (ReleaseSelection, error) {
+	selection, err := ReleaseProofSelection(now.history, release.Attempt, release.Revision)
+	if errors.Is(err, proof.ErrStale) {
+		return ReleaseSelection{}, nil
+	}
+	if err != nil {
+		return ReleaseSelection{}, err
+	}
+	// The adapter verified the integrator's exact prepare, round, parents,
+	// gates and review. Never absorb upstream files into this Change's scope.
+	if selection.Next != 1 || selection.Candidate != candidate || selection.Tip != now.head.StoredBase ||
+		candidate != selection.Tip && !selection.IntegratorCommit {
+		return ReleaseSelection{}, nil
+	}
+	if ok, soloErr := CanReturnSubmission(now.head.ID, now.history); soloErr != nil || !ok {
+		return ReleaseSelection{}, soloErr
+	}
+	if approvedSince(now.history, release.Attempt, candidate, reviewer) {
+		return ReleaseSelection{}, nil
+	}
+	return selection, nil
+}
+
+func approvedSince(history []ReleaseRun, attempt int64, candidate, reviewer string) bool {
+	for _, run := range history {
+		if run.Part == ReleasePartReview && run.Attempt == attempt && run.Step == reviewer &&
+			run.Head == candidate && run.Passed {
+			return true
+		}
+	}
+	return false
 }
 
 // unheld reports whether the Change is releasing with no pause or park, and has neither landed nor been tagged.

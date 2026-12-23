@@ -241,8 +241,7 @@ func (m ProofModel) ReviewRelease(
 	if err = json.Unmarshal([]byte(result), &answer); err != nil {
 		return nil, fmt.Errorf("release review step %s returned no review: %w: %w", id, err, proof.ErrInvalid)
 	}
-	if answer.ReturnToEngineer &&
-		(!brief.Commissioned || !slices.ContainsFunc(answer.Challenges, func(c releaseChallenge) bool { return c.Blocking })) {
+	if !answer.validRoute(brief) {
 		return nil, fmt.Errorf(
 			"release review step %s needs an Engineer and a blocking finding to request correction: %w",
 			id,
@@ -268,16 +267,21 @@ func (m ProofModel) ReviewRelease(
 	for i, c := range claims {
 		out[i] = answer.verdict(id, summary, doubts, i+1, c)
 	}
-	if err := answer.routeCorrection(brief, id, out); err != nil {
-		return nil, err
+	if correctionErr := answer.routeCorrection(brief, id, out); correctionErr != nil {
+		return nil, correctionErr
 	}
 	return out, nil
 }
 
-func (answer releaseAnswer) routeCorrection(brief ReleaseBrief, id string, out []ReleaseVerdict) error {
-	if answer.ReturnToEngineer {
+func (a releaseAnswer) validRoute(brief ReleaseBrief) bool {
+	return !a.ReturnToEngineer || brief.Commissioned && slices.ContainsFunc(a.Challenges,
+		func(c releaseChallenge) bool { return c.Blocking })
+}
+
+func (a releaseAnswer) routeCorrection(brief ReleaseBrief, id string, out []ReleaseVerdict) error {
+	if a.ReturnToEngineer {
 		var findings []string
-		for _, ch := range answer.Challenges {
+		for _, ch := range a.Challenges {
 			if ch.Blocking {
 				findings = append(findings, fmt.Sprintf("%s: %s — %s", ch.Duty, ch.Challenge, ch.Finding))
 			}
@@ -292,7 +296,7 @@ func (answer releaseAnswer) routeCorrection(brief ReleaseBrief, id string, out [
 			if out[i].Err != nil {
 				return out[i].Err
 			}
-			if answer.blocks(i + 1) {
+			if a.blocks(i + 1) {
 				out[i].Correction = request
 			}
 		}
