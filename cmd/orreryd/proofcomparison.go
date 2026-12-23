@@ -32,12 +32,14 @@ func (r *releaseReview) comparisons(
 		if len(due) == 0 {
 			continue
 		}
-		var claims []proof.RecipeClaim
 		if witness.Required {
-			claims, err = r.stages.assignmentClaims(ctx, spec, task, false)
-		} else {
-			claims, err = r.blindClaims(ctx, spec, task, brief.Requirements, due)
+			if err := r.assignedPairs(ctx, spec, witness, task, pairs); err != nil {
+				return fmt.Errorf("identify T%d comparisons: %w", task.Seq, err)
+			}
+			brief.Comparisons = append(brief.Comparisons, pairs...)
+			continue
 		}
+		claims, err := r.blindClaims(ctx, spec, task, brief.Requirements, due)
 		if err != nil {
 			return fmt.Errorf("identify T%d comparisons: %w", task.Seq, err)
 		}
@@ -52,6 +54,56 @@ func (r *releaseReview) comparisons(
 		}
 	}
 	return nil
+}
+
+// assignedPairs gives every pair of a mandatory comparison its subject. The
+// reviewer judges and quotes each separately, whatever receipts they share.
+func (r *releaseReview) assignedPairs(
+	ctx context.Context, spec proof.ActivationSpec, witness kinds.IntegrationWitness, task store.ChangeTask,
+	pairs []enginehost.ReleaseComparison,
+) error {
+	subjects, known := witness.Subjects(task)
+	if !known {
+		return proof.ErrStale
+	}
+	claims, err := r.stages.assignmentClaims(ctx, spec, task, subjects, false)
+	if err != nil {
+		return err
+	}
+	return bindPairs(pairs, claims, subjects)
+}
+
+func bindPairs(pairs []enginehost.ReleaseComparison, claims []proof.RecipeClaim, subjects []string) error {
+	if len(pairs) != len(claims) || len(subjects) != len(claims) {
+		return proof.ErrStale
+	}
+	claims = slices.Clone(claims)
+	for i := range pairs {
+		c := &claims[i]
+		c.Task, c.Run = pairs[i].Task, pairs[i].Before.ID
+		pairs[i].Requirement, pairs[i].Basis, pairs[i].Claim = subjects[i], c.Basis, c.Structured
+	}
+	return checkSubjects(claims, subjects)
+}
+
+// checkSubjects holds a Requirement's own control to a change shown for that
+// Requirement. A supporting control stands for none, so any change the
+// assignment shows accompanies it.
+func checkSubjects(claims []proof.RecipeClaim, subjects []string) error {
+	var owned []proof.RecipeClaim
+	whole := slices.Clone(claims)
+	for i, subject := range subjects {
+		whole[i].Requirement = ""
+		if subject != "" {
+			c := claims[i]
+			c.Requirement = subject
+			owned = append(owned, c)
+		}
+	}
+	if err := checkControls(owned); err != nil {
+		return err
+	}
+	return checkControls(whole)
 }
 
 func comparisonPairs(witness kinds.IntegrationWitness, task store.ChangeTask, checks []store.NodeCheck) (
@@ -155,34 +207,71 @@ func (p *productionStages) prepareComparisons(
 		if spec.Composition != nil && !slices.Contains(spec.Composition.Tasks, task.Seq) {
 			continue
 		}
-		if _, err := p.assignmentClaims(ctx, spec, task, true); err != nil {
+		subjects, known := kinds.AssignmentSubjects(epic.Requirements, task)
+		if !known {
+			return fmt.Errorf("comparison subjects of T%d: %w", task.Seq, proof.ErrStale)
+		}
+		if _, err := p.assignmentClaims(ctx, spec, task, subjects, true); err != nil {
 			return fmt.Errorf("identify comparisons for T%d: %w", task.Seq, err)
 		}
 	}
 	return nil
 }
 
+// assignmentClaims reads one blind answer for every item of task. The host,
+// not the answer, says which Requirement each item proves.
 func (p *productionStages) assignmentClaims(
-	ctx context.Context, spec proof.ActivationSpec, task store.ChangeTask, start bool,
+	ctx context.Context, spec proof.ActivationSpec, task store.ChangeTask, subjects []string, start bool,
 ) ([]proof.RecipeClaim, error) {
-	links := linkedRequirements(task)
-	if len(links) != 1 || task.Build.Revision == "" || task.Build.Base == "" {
+	if len(subjects) != 1+len(task.AdditionalEvidence) || task.Build.Revision == "" || task.Build.Base == "" {
 		return nil, proof.ErrStale
 	}
-	claim, err := p.st.DeliveryClaim(ctx, spec.Effective.Contract, spec.Effective.Version, links[0])
-	if err != nil {
-		return nil, fmt.Errorf("read agreement: %w", err)
+	texts := make(map[string]string)
+	for _, id := range subjects {
+		if _, read := texts[id]; read || id == "" {
+			continue
+		}
+		claim, err := p.st.DeliveryClaim(ctx, spec.Effective.Contract, spec.Effective.Version, id)
+		if err != nil {
+			return nil, fmt.Errorf("read agreement: %w", err)
+		}
+		texts[id] = claim
 	}
 	items := slices.Concat([]evidence.Item{task.Evidence}, task.AdditionalEvidence)
-	return p.identifyItems(ctx, spec, task, items, links[0]+" "+claim, start)
+	return p.identifyItems(ctx, spec, task, items, assignmentQuestion(subjects, texts), start)
+}
+
+// assignmentQuestion states each linked claim once. Several claims also say
+// which item was accepted for which, so an answer is bound to that order.
+func assignmentQuestion(subjects []string, texts map[string]string) string {
+	var claims, items []string
+	for i, id := range subjects {
+		if id == "" {
+			items = append(items, fmt.Sprintf("Item %d supports the assignment.", i+1))
+			continue
+		}
+		items = append(items, fmt.Sprintf("Item %d is the accepted evidence for %s.", i+1, id))
+		if claim := id + " " + texts[id]; !slices.Contains(claims, claim) {
+			claims = append(claims, claim)
+		}
+	}
+	if len(claims) == 1 {
+		return claims[0]
+	}
+	return strings.Join(slices.Concat(claims, items), "\n")
 }
 
 // Attach identities to the exact successful runs. They select what the
 // project must measure again and confer no credit for a different tree.
 func (p *productionStages) integratedClaims(
-	ctx context.Context, spec proof.ActivationSpec, task store.ChangeTask, in proof.InputRequest,
+	ctx context.Context, spec proof.ActivationSpec, requirements []store.ChangeRequirement,
+	task store.ChangeTask, in proof.InputRequest,
 ) ([]proof.RecipeClaim, int64, error) {
-	claims, err := p.assignmentClaims(ctx, spec, task, false)
+	subjects, known := kinds.AssignmentSubjects(requirements, task)
+	if !known {
+		return nil, 0, proof.ErrStale
+	}
+	claims, err := p.assignmentClaims(ctx, spec, task, subjects, false)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -190,19 +279,41 @@ func (p *productionStages) integratedClaims(
 	if err != nil {
 		return nil, 0, fmt.Errorf("candidate receipts: %w", err)
 	}
-	receipts := store.OrdinaryCandidate(checks, task)
+	return receiptClaims(task, subjects, claims, store.OrdinaryCandidate(checks, task), in)
+}
+
+// receiptClaims gives each position its own subject and receipt. The whole
+// assignment must be sound before a receiver of one Requirement reads its
+// part, which includes the supporting evidence and no other Requirement's.
+func receiptClaims(
+	task store.ChangeTask, subjects []string, claims []proof.RecipeClaim, receipts []store.NodeCheck,
+	in proof.InputRequest,
+) ([]proof.RecipeClaim, int64, error) {
 	items := slices.Concat([]evidence.Item{task.Evidence}, task.AdditionalEvidence)
-	link := linkedRequirements(task)[0]
-	var limit int64
+	if len(subjects) != len(items) || len(claims) != len(items) || len(receipts) != len(items) {
+		return nil, 0, proof.ErrStale
+	}
+	claims = slices.Clone(claims)
 	for i, item := range items {
 		if receipts[i].ID == "" {
 			return nil, 0, proof.ErrMissingProgress
 		}
 		c := &claims[i]
-		c.Task, c.Run, c.Requirement = fmt.Sprintf("T%d", task.Seq), receipts[i].ID, link
+		c.Task, c.Run, c.Requirement = fmt.Sprintf("T%d", task.Seq), receipts[i].ID, subjects[i]
 		c.Agreement, c.Phase = in.Receiver.Scope.Effective, in.Receiver.Phase
 		c.Conclusion, c.Argv, c.Witnesses = item.Conclusion, item.Capture, c.Structured.Tests
-		limit = max(limit, item.Limit)
 	}
-	return claims, limit, nil
+	if err := checkSubjects(claims, subjects); err != nil {
+		return nil, 0, err
+	}
+	var due []proof.RecipeClaim
+	var limit int64
+	for i, c := range claims {
+		if id := in.Receiver.Requirement; id != "" && c.Requirement != "" && c.Requirement != id {
+			continue
+		}
+		due = append(due, c)
+		limit = max(limit, items[i].Limit)
+	}
+	return due, limit, nil
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -260,7 +261,7 @@ func integratedTaskComparison(
 	return req.Gate == "" && req.Amendment == 0 &&
 		(req.Stage == proof.TaskBaseline || req.Stage == proof.TaskCandidate) &&
 		integratesClaims(epic, policy) &&
-		kinds.PlainAssignment(task)
+		kinds.PlainAssignment(epic.Requirements, task)
 }
 
 // A delta in the closing slot already supplies independent proof for earlier
@@ -295,7 +296,7 @@ func (p *productionStages) taskControls(
 func checkControls(claims []proof.RecipeClaim) error {
 	if c := proof.UncoveredControl(claims); c != nil {
 		return fmt.Errorf("%w: %s preservation run %s needs separate evidence of the change for %s",
-			enginehost.ErrMissingDelta, c.Task, c.Run, c.Requirement)
+			enginehost.ErrMissingDelta, c.Task, c.Run, cmp.Or(c.Requirement, "the assignment"))
 	}
 	return nil
 }
@@ -1401,14 +1402,7 @@ func (p *productionStages) solutionClaims(
 			return nil, 0, nil
 		}
 	}
-	claims, limit, err := p.sealedTaskClaims(ctx, epic, spec, in, integrated)
-	if err != nil {
-		return nil, 0, err
-	}
-	if err := checkControls(claims); err != nil {
-		return nil, 0, err
-	}
-	return claims, limit, nil
+	return p.sealedTaskClaims(ctx, epic, spec, in, integrated)
 }
 
 func integratesClaims(epic store.ChangeRow, policy proof.StagePolicy) bool {
@@ -1416,6 +1410,8 @@ func integratesClaims(epic store.ChangeRow, policy proof.StagePolicy) bool {
 		policy.CanIntegrateClaims(epic.ProofPin)
 }
 
+// A control and its change belong to one task, so each task's claims are
+// checked as they are read.
 func (p *productionStages) sealedTaskClaims(
 	ctx context.Context, epic store.ChangeRow, spec proof.ActivationSpec, in proof.InputRequest, integrated bool,
 ) ([]proof.RecipeClaim, int64, error) {
@@ -1429,13 +1425,16 @@ func (p *productionStages) sealedTaskClaims(
 		var rows []proof.RecipeClaim
 		var duration int64
 		var err error
-		if integrated && kinds.PlainAssignment(task) {
+		if integrated && kinds.PlainAssignment(epic.Requirements, task) {
 			if task.Status != "done" {
 				continue
 			}
-			rows, duration, err = p.integratedClaims(ctx, spec, task, in)
+			rows, duration, err = p.integratedClaims(ctx, spec, epic.Requirements, task, in)
 		} else {
 			rows, duration, err = p.recordedClaims(ctx, epic.ID, task, in)
+			if err == nil {
+				err = checkControls(rows)
+			}
 		}
 		if err != nil {
 			return nil, 0, fmt.Errorf("claims for T%d: %w", task.Seq, err)
