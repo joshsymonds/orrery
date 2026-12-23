@@ -305,6 +305,7 @@ message Finding {
   repeated Disposition dispositions = 5;
   string revision = 6;
   int64 unix_millis = 7;
+  string correction_change = 8;
 }
 
 message Invocation {

@@ -2797,16 +2797,17 @@ func (x *Observation) GetArtifacts() []string {
 }
 
 type Finding struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Actor         string                 `protobuf:"bytes,2,opt,name=actor,proto3" json:"actor,omitempty"`
-	Generation    int64                  `protobuf:"varint,3,opt,name=generation,proto3" json:"generation,omitempty"`
-	Evidence      *Evidence              `protobuf:"bytes,4,opt,name=evidence,proto3" json:"evidence,omitempty"`
-	Dispositions  []*Disposition         `protobuf:"bytes,5,rep,name=dispositions,proto3" json:"dispositions,omitempty"`
-	Revision      string                 `protobuf:"bytes,6,opt,name=revision,proto3" json:"revision,omitempty"`
-	UnixMillis    int64                  `protobuf:"varint,7,opt,name=unix_millis,json=unixMillis,proto3" json:"unix_millis,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	Id               string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Actor            string                 `protobuf:"bytes,2,opt,name=actor,proto3" json:"actor,omitempty"`
+	Generation       int64                  `protobuf:"varint,3,opt,name=generation,proto3" json:"generation,omitempty"`
+	Evidence         *Evidence              `protobuf:"bytes,4,opt,name=evidence,proto3" json:"evidence,omitempty"`
+	Dispositions     []*Disposition         `protobuf:"bytes,5,rep,name=dispositions,proto3" json:"dispositions,omitempty"`
+	Revision         string                 `protobuf:"bytes,6,opt,name=revision,proto3" json:"revision,omitempty"`
+	UnixMillis       int64                  `protobuf:"varint,7,opt,name=unix_millis,json=unixMillis,proto3" json:"unix_millis,omitempty"`
+	CorrectionChange string                 `protobuf:"bytes,8,opt,name=correction_change,json=correctionChange,proto3" json:"correction_change,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *Finding) Reset() {
@@ -2886,6 +2887,13 @@ func (x *Finding) GetUnixMillis() int64 {
 		return x.UnixMillis
 	}
 	return 0
+}
+
+func (x *Finding) GetCorrectionChange() string {
+	if x != nil {
+		return x.CorrectionChange
+	}
+	return ""
 }
 
 type Invocation struct {
@@ -3739,7 +3747,7 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\bredacted\x18\f \x01(\bR\bredacted\x12\x1c\n" +
 	"\tartifacts\x18\r \x03(\tR\tartifactsB\f\n" +
 	"\n" +
-	"_exit_code\"\x87\x02\n" +
+	"_exit_code\"\xb4\x02\n" +
 	"\aFinding\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05actor\x18\x02 \x01(\tR\x05actor\x12\x1e\n" +
@@ -3750,7 +3758,8 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\fdispositions\x18\x05 \x03(\v2\x1d.orrery.engine.v1.DispositionR\fdispositions\x12\x1a\n" +
 	"\brevision\x18\x06 \x01(\tR\brevision\x12\x1f\n" +
 	"\vunix_millis\x18\a \x01(\x03R\n" +
-	"unixMillis\"\xba\x03\n" +
+	"unixMillis\x12+\n" +
+	"\x11correction_change\x18\b \x01(\tR\x10correctionChange\"\xba\x03\n" +
 	"\n" +
 	"Invocation\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +

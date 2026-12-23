@@ -260,7 +260,7 @@ func (p *page) findings(v view, changes []string) {
 		if settled {
 			answered = "answered, to verify"
 		}
-		entries = append(entries, facts(f.GetId(), answered, text))
+		entries = append(entries, facts(f.GetId(), at("correction for ", f.GetCorrectionChange()), answered, text))
 	}
 	p.list("Finding", entries)
 }

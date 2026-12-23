@@ -56,7 +56,7 @@ func (c *Controller) Act(
 			return err
 		}
 		out.Version = s.version + 1
-		c.history(s, actor, m.OperationId, actionName(m), capture.Sanitize(m.GetNote()).Text, i.Subject)
+		c.history(s, actor, m.OperationId, actionName(m), decisionDetail(m), i.Subject)
 		return nil
 	})
 	if err != nil {
@@ -319,4 +319,23 @@ func (s *state) assess(i *v1.Invocation, m *v1.Assessment) error {
 	}
 	a.Disposition = capture.Sanitize(m.Explanation).Text
 	return nil
+}
+
+func decisionDetail(m *v1.ActRequest) string {
+	switch a := m.Action.(type) {
+	case *v1.ActRequest_Resolve:
+		return a.Resolve.Finding
+	case *v1.ActRequest_Correct:
+		return a.Correct.Finding
+	case *v1.ActRequest_Assess:
+		return a.Assess.Assignment
+	case *v1.ActRequest_Commission:
+		return a.Commission.Id
+	case *v1.ActRequest_Delegate:
+		return a.Delegate.Id
+	case *v1.ActRequest_Submit:
+		return a.Submit.Id
+	default:
+		return capture.Sanitize(m.GetNote()).Text
+	}
 }

@@ -91,6 +91,10 @@ func (s *state) correct(i *v1.Invocation, m *v1.Correction) error {
 	if ch == nil || f == nil || ch.Generation != s.Generation {
 		return invalid("select a Change and Finding")
 	}
+	if f.CorrectionChange != "" || len(f.Dispositions) > 0 {
+		return stale("select an open, unrouted Finding")
+	}
+	f.CorrectionChange = m.Change
 	if i.Role == reviewer {
 		if ch.Candidate != i.Subject.Id || f.Actor != i.Id {
 			return denied("route a Finding on the reviewed Candidate")
@@ -98,7 +102,7 @@ func (s *state) correct(i *v1.Invocation, m *v1.Correction) error {
 		i.Recipient = ch.Engineer
 		return nil
 	}
-	ch.Revision = s.candidate(ch.Candidate).GetRevision()
+	ch.Revision = cmp.Or(s.candidate(ch.Candidate).GetRevision(), ch.Revision)
 	ch.Candidate = ""
 	s.assign(ch, "correction "+m.Finding)
 	return nil
@@ -200,6 +204,11 @@ func (s *state) fulfill(i *v1.Invocation, m *v1.Fulfillment) error {
 	}
 	if err := s.accountedFor(m); err != nil {
 		return err
+	}
+	for _, f := range s.Findings {
+		if f.CorrectionChange != "" && len(f.Dispositions) == 0 {
+			return stale("record a disposition for correction " + f.Id)
+		}
 	}
 	for _, w := range s.Waits {
 		if !w.Satisfied {
