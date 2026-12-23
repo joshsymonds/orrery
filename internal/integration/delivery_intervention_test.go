@@ -115,9 +115,9 @@ func TestDeliveryJ9AskEngineer(t *testing.T) {
 	if len(s.Invocations) != 3 || len(s.Notices) != 1 || s.Notices[0].Recipient != e.Session {
 		t.Fatal("question skipped the Engineer")
 	}
-	e.notice(t, "format")
+	e.notice(t, "format", "JSON or text?")
 	e.act(t, "answer", "answer", fields{"event": "format", "detail": "JSON"})
-	i.notice(t, "format")
+	i.notice(t, "format", "JSON")
 	i.commit(t, "echo sample >example")
 	i.finish(t, "done", "Example retained")
 	s = p.returned(t, i.Session)

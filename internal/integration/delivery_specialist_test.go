@@ -21,7 +21,7 @@ func TestDeliveryJ6Specialist(t *testing.T) {
 	observed := specialist.example(t, "negative", []string{"./list", "-2"}, 0, "[-2]")
 	specialist.act(t, "signed", "finding", fields{"text": "Sign preserved", "observations": []string{observed}})
 	specialist.finish(t, "accepted", "Signed input passed")
-	r.notice(t, "fixed")
+	r.notice(t, "fixed", "Signed input passed", specialist.Session)
 	s := p.returned(t, specialist.Session)
 	if len(s.Reviews) != 1 || s.Reviews[0].Conclusion != 0 || len(s.Releases) > 0 || len(s.Reviews[0].Findings) != 1 {
 		t.Fatal(s)

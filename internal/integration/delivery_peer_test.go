@@ -164,9 +164,14 @@ func (p *deliveryProject) until(t *testing.T, ready func(*v1.Design) bool) *v1.D
 	}
 }
 
-func (d *deliveryPeer) notice(t *testing.T, source string) {
+func (d *deliveryPeer) notice(t *testing.T, source string, details ...string) {
 	t.Helper()
 	text := d.run(t, fields{"notice": true}, true)
+	for _, detail := range details {
+		if !strings.Contains(text, detail) {
+			t.Errorf("notice omits %q: %s", detail, text)
+		}
+	}
 	if !strings.Contains(text, source) || !strings.Contains(text, "notice-") {
 		t.Fatalf("missing return for %s in %s", source, text)
 	}
