@@ -4,9 +4,7 @@ import { test } from "node:test";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 
 import { type Conversation } from "./conversation";
-import { rowFacts, stepFacts } from "./dockfacts";
-import { type StepItem } from "./epics";
-import { EpicStepSchema } from "./gen/orrery/v1/epics_pb";
+import { rowFacts } from "./dockfacts";
 import {
   ConversationItemSchema,
   ConversationStateSchema,
@@ -70,26 +68,6 @@ function item(init: MessageInitShape<typeof ConversationItemSchema>): Conversati
 
 function pane(init: MessageInitShape<typeof PaneSchema> = {}): Pane {
   return create(PaneSchema, init);
-}
-
-function step(over: Partial<StepItem> = {}): StepItem {
-  return {
-    kind: "step",
-    key: "step-1",
-    id: "step-1",
-    epic: "orrery-conversation-dock",
-    epicSlug: "orrery-conversation-dock",
-    label: "deploy",
-    doing: "",
-    held: false,
-    agent: "builder",
-    started: 300,
-    round: 1,
-    pips: [],
-    reason: "",
-    step: create(EpicStepSchema, { id: "step-1", task: "deploy", agent: "builder", doing: "", held: false }),
-    ...over,
-  };
 }
 
 test("DockState: interrupting comes from the stream when the page's mark is off", () => {
@@ -244,26 +222,4 @@ test("DockState: changed is the stream's, else the row's", () => {
   const fromRow = rowFacts(row({ changed: 600 }), conversation(), false);
   assert.equal(streamed.changed, 700);
   assert.equal(fromRow.changed, 600);
-});
-
-test("DockState: a step's facts name the step, say working from its start, and take its running call", () => {
-  const items = [item({ kind: "tool", id: "call-a", tool: "mcp__orrery__step_start", input: "deploy", time: 310n })];
-  const facts = stepFacts(step({ held: false, started: 300 }), conversation({ items }));
-  assert.equal(facts.kind, "step");
-  assert.equal(facts.name, "deploy");
-  assert.equal(facts.state, "working");
-  assert.equal(facts.turnSince, 300);
-  assert.deepEqual(facts.step, { label: "deploy", held: false, doing: "" });
-  assert.deepEqual(facts.tool, { name: "mcp__orrery__step_start", arg: "deploy", start: 310 });
-});
-
-test("DockState: a held step's facts carry the held flag and no running call without a stream", () => {
-  const facts = stepFacts(step({ held: true }), null);
-  assert.deepEqual(facts.step, { label: "deploy", held: true, doing: "" });
-  assert.equal(facts.tool, null);
-});
-
-test("DockState: a step's facts carry its doing, what the step is doing or why it is held", () => {
-  const facts = stepFacts(step({ held: true, doing: "waits on your answer" }), null);
-  assert.deepEqual(facts.step, { label: "deploy", held: true, doing: "waits on your answer" });
 });

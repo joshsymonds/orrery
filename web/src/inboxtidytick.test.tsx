@@ -6,7 +6,6 @@ import { Code, ConnectError, createRouterTransport } from "@connectrpc/connect";
 import { act } from "preact/test-utils";
 
 import { createClients } from "./client";
-import { Epics } from "./gen/orrery/v1/epics_pb";
 import {
   Control,
   Events,
@@ -122,9 +121,6 @@ function fakeServe(): FakeServe {
           streams.events--;
         }
       },
-    });
-    router.service(Epics, {
-      list: () => ({ epics: [] }),
     });
     router.service(Host, {
       status: () => ({ host: "den", stats: [], pageBuild: "" }),

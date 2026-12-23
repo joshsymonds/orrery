@@ -2,42 +2,35 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { create } from "@bufbuild/protobuf";
 import { render, type VNode } from "preact";
 
-import { ConvoRow } from "./convorow";
-import { liveEpoch } from "./fixtures/clock";
+import { ConvoRow, type RunItem } from "./convorow";
 import { shippedSlices } from "./fixtures/slices";
-import { type Design, DesignSchema } from "./gen/orrery/v1/designs_pb";
 import { type HeldMove, type HeldThing, heldMove } from "./held";
-import { HeldCard, HeldSheet } from "./heldcard";
-import { RailLineage } from "./inboxrail";
-import type { LineageConvo } from "./railtiles";
+import { HeldCard, type HeldPill, HeldSheet } from "./heldcard";
 import { type Row, rowsFrom } from "./rows";
 import { assertNone, installTestDom, removeTestDom } from "./testdom";
-import { buildTree, type Convo, type DesignNode } from "./tree";
+import { buildTree, type Convo } from "./tree";
 
 // Each test's name carries the word PaneMotion. The move tests read the DOM the components draw; the CSS tests read
 // style.css as text, with its comments removed. No test waits on the clock.
 
 const noop = () => undefined;
 
-const oneEpic: HeldThing = { kind: "epic", key: "epic:one", convo: "convo:one" };
-const twoEpic: HeldThing = { kind: "epic", key: "epic:two", convo: "convo:one" };
-const otherEpic: HeldThing = { kind: "epic", key: "epic:other", convo: "convo:two" };
+const firstRun: HeldThing = { key: "running:one", convo: "convo:one" };
+const secondRun: HeldThing = { key: "running:two", convo: "convo:one" };
 
 test("PaneMotion heldMove gives open from null to a thing, and close from a thing to null", () => {
-  assert.equal(heldMove(null, oneEpic), "open", "null to a thing is open");
-  assert.equal(heldMove(oneEpic, null), "close", "a thing to null is close");
+  assert.equal(heldMove(null, firstRun), "open", "null to a thing is open");
+  assert.equal(heldMove(firstRun, null), "close", "a thing to null is close");
 });
 
-test("PaneMotion heldMove gives switch for two keys of one convo, and other for two convos", () => {
-  assert.equal(heldMove(oneEpic, twoEpic), "switch", "two keys of one convo are a switch");
-  assert.equal(heldMove(oneEpic, otherEpic), "other", "two convos are other");
+test("PaneMotion heldMove gives switch for two keys", () => {
+  assert.equal(heldMove(firstRun, secondRun), "switch", "two keys are a switch");
 });
 
 test("PaneMotion heldMove gives \"\" for the same key, and for null to null", () => {
-  assert.equal(heldMove(oneEpic, { ...oneEpic }), "", "the same key is no move");
+  assert.equal(heldMove(firstRun, { ...firstRun }), "", "the same key is no move");
   assert.equal(heldMove(null, null), "", "null to null is no move");
 });
 
@@ -62,23 +55,23 @@ function one(root: ParentNode, selector: string): HTMLElement {
   return found;
 }
 
-const moves: HeldMove[] = ["open", "switch", "other", "close"];
+const moves: HeldMove[] = ["open", "switch", "close"];
+const pill: HeldPill = { text: "running · 2:05", tone: "live" };
 
 test("PaneMotion data-move HeldCard and HeldSheet carry their move, and none when it is empty", () =>
   withDom((container) => {
-    const epic: HeldThing = { kind: "epic", key: "epic:invented-epic", convo: "convo:invented-conversation" };
     for (const move of moves) {
       render(
-        <HeldCard thing={epic} title="Invented epic" move={move} mark={null} onFoldBack={noop}>
-          <p>the record</p>
+        <HeldCard title="Explore · Find the caller" pill={pill} move={move} onFoldBack={noop}>
+          <p>what it did</p>
         </HeldCard>,
         container,
       );
       assert.equal(one(container, ".held-card").getAttribute("data-move"), move, `the card carries ${move}`);
 
       render(
-        <HeldSheet thing={epic} title="Invented epic" move={move} mark={null} onClose={noop}>
-          <p>the record</p>
+        <HeldSheet title="Explore · Find the caller" pill={pill} move={move} onClose={noop}>
+          <p>what it did</p>
         </HeldSheet>,
         container,
       );
@@ -86,60 +79,40 @@ test("PaneMotion data-move HeldCard and HeldSheet carry their move, and none whe
     }
 
     render(
-      <HeldCard thing={epic} title="Invented epic" move="" mark={null} onFoldBack={noop}>
-        <p>the record</p>
+      <HeldCard title="Explore · Find the caller" pill={pill} move="" onFoldBack={noop}>
+        <p>what it did</p>
       </HeldCard>,
       container,
     );
     assertNone(container.querySelector("[data-move]"), "a card with no move carries no data-move");
 
     render(
-      <HeldSheet thing={epic} title="Invented epic" move="" mark={null} onClose={noop}>
-        <p>the record</p>
+      <HeldSheet title="Explore · Find the caller" pill={pill} move="" onClose={noop}>
+        <p>what it did</p>
       </HeldSheet>,
       container,
     );
     assertNone(container.querySelector("[data-move]"), "a sheet with no move carries no data-move");
   }));
 
-// The fixture tree of the inbox, as the page places it on the serving host. followupsKey is the conversation that steers four
-// epics, and its design, design-a, is given here as the tree draws a design.
-const now = Date.parse(liveEpoch) / 1000;
+// The fixture tree of the inbox, as the page places it on the serving host. lampKey is the conversation the ConvoRow checks
+// draw, and explore and dev the sub-agent and the shell running for it.
 const tree = buildTree({
   rows: rowsFrom(shippedSlices.panes.panes, shippedSlices.sessions.sessions, shippedSlices.headless.sessions),
-  epics: shippedSlices.epics.epics,
-  details: shippedSlices.gets,
-  contracts: shippedSlices.contracts.contracts,
   host: shippedSlices.host.host,
   view: "inbox",
 });
-const followupsKey = "pane:halyard:%22";
-const followupsEpic = "epic:orrery/orrery-followups";
+const lampKey = "pane:halyard:%11";
+const explore: RunItem = { key: "running:t1", who: "Explore", what: "Find every caller of keeperFor", quiet: false };
+const dev: RunItem = { key: "running:t2", who: "shell", what: "just dev", quiet: true };
 
 // convoOf is the conversation the tree draws for the row key, which the fixtures must hold.
 function convoOf(rowKey: string): Convo {
-  const convo = tree.flatMap((project) => project.convos).find((candidate) => candidate.row?.key === rowKey);
+  const convo = tree.flatMap((project) => project.convos).find((candidate) => candidate.row.key === rowKey);
   if (convo === undefined) {
     throw new Error(`the fixture tree draws no conversation for ${rowKey}`);
   }
   return convo;
-}
-
-// withDesign is convo with a design of its own, design-a, which holds the follow-ups epic.
-function withDesign(convo: Convo): Convo {
-  const child = convo.hung.find((thing) => thing.key === followupsEpic);
-  if (child === undefined) {
-    throw new Error("the fixture conversation does not steer the follow-ups epic");
-  }
-  const design: Design = create(DesignSchema, {
-    id: "design-a",
-    title: "Tide alerts",
-    conversation: "conv-tide",
-    created: 10n,
-    state: "1 building",
-  });
-  const node: DesignNode = { kind: "design", key: "design:design-a", design, hung: [child] };
-  return { ...convo, designs: [node] };
 }
 
 // callerRow draws the conversation's own row as the caller would, marked with its key so the test can find it.
@@ -147,28 +120,23 @@ function callerRow(row: Row): VNode {
   return <p class="caller" data-key={row.key} />;
 }
 
-// heldDesign and heldEpic are the things the conversation holds open in the two ConvoRow checks: its design, and the epic
-// under that design.
-const heldDesign: HeldThing = { kind: "design", key: "design:design-a", convo: followupsKey };
-const heldEpic: HeldThing = { kind: "epic", key: followupsEpic, convo: followupsKey };
+// heldRun is the sub-agent, held open in the lamp's conversation.
+const heldRun: HeldThing = { key: explore.key, convo: lampKey };
 
-// drawConvo renders the conversation's ConvoRow with held held and moved by move, runs check on the container, and removes
+// drawConvo renders the conversation's ConvoRow with the sub-agent held and moved by move, runs check on the container, and removes
 // the DOM again.
-async function drawConvo(held: HeldThing, move: HeldMove, check: (container: HTMLElement) => void): Promise<void> {
+async function drawConvo(move: HeldMove, check: (container: HTMLElement) => void): Promise<void> {
   const window = installTestDom();
   const container = document.createElement("div");
   try {
     render(
       <ConvoRow
-        convo={withDesign(convoOf(followupsKey))}
-        now={now}
-        cursorKey=""
-        endedOpen={false}
-        onEnded={() => {}}
+        convo={convoOf(lampKey)}
         renderRow={callerRow}
         onSelect={() => {}}
-        held={held}
+        held={heldRun}
         move={move}
+        running={[explore, dev]}
       />,
       container,
     );
@@ -179,78 +147,22 @@ async function drawConvo(held: HeldThing, move: HeldMove, check: (container: HTM
   }
 }
 
-test("PaneMotion data-move a held ConvoRow marks its tab, the held design's tab and its conversation row with the move", async () => {
-  await drawConvo(heldDesign, "open", (container) => {
-    assert.equal(one(container, ".convo-block").getAttribute("data-move"), "open", "the held tab carries the move");
-    assert.equal(
-      one(container, '.design-tab[data-key="design:design-a"]').getAttribute("data-move"),
-      "open",
-      "the held design's tab carries the move",
-    );
-    assert.equal(one(container, '[data-held="convo"]').getAttribute("data-move"), "open", "the held conversation row carries the move");
-  });
-  await drawConvo(heldDesign, "", (container) => {
-    assertNone(container.querySelector("[data-move]"), "a held ConvoRow with no move carries no data-move");
-    assert.ok(container.querySelector('.design-tab[data-held="open"]') !== null, "the design is still held open");
-  });
-});
-
-test("PaneMotion data-move a held ConvoRow marks the held epic's row and its tab with the move, and the design's tab with none", async () => {
-  await drawConvo(heldEpic, "switch", (container) => {
-    assert.equal(
-      one(container, `[data-key="${followupsEpic}"][data-held="open"]`).getAttribute("data-move"),
-      "switch",
-      "the held epic's row carries the move",
-    );
+test("PaneMotion data-move a held ConvoRow marks its tab, its conversation row and the open row with the move, and no other row", async () => {
+  await drawConvo("switch", (container) => {
     assert.equal(one(container, ".convo-block").getAttribute("data-move"), "switch", "the held tab carries the move");
-    assertNone(container.querySelector(".design-tab[data-move]"), "the design that is not held carries no data-move");
+    assert.equal(one(container, '[data-held="convo"]').getAttribute("data-move"), "switch", "the held conversation row carries the move");
+    assert.equal(
+      one(container, `[data-key="${explore.key}"][data-held="open"]`).getAttribute("data-move"),
+      "switch",
+      "the open row carries the move",
+    );
+    assertNone(container.querySelector(`[data-key="${dev.key}"][data-move]`), "the row that is not held carries no data-move");
+  });
+  await drawConvo("", (container) => {
+    assertNone(container.querySelector("[data-move]"), "a held ConvoRow with no move carries no data-move");
+    one(container, `[data-key="${explore.key}"][data-held="open"]`);
   });
 });
-
-// heldDesignLineage is a lineage of one conversation holding its design open, with an epic under the design that is not open;
-// heldEpicLineage is a lineage of one conversation holding its own epic open.
-const heldDesignLineage: LineageConvo[] = [
-  {
-    key: "convo:one",
-    held: true,
-    row: true,
-    running: [],
-    own: [],
-    designs: [
-      {
-        key: "design:d",
-        name: "d",
-        open: true,
-        steps: [],
-        marks: [{ key: "epic:in", kind: "epic", name: "in", open: false, detail: null, ended: false }],
-      },
-    ],
-  },
-];
-const heldEpicLineage: LineageConvo[] = [
-  {
-    key: "convo:two",
-    held: true,
-    row: true,
-    running: [],
-    own: [{ key: "epic:own", kind: "epic", name: "own", open: true, detail: null, ended: false }],
-    designs: [],
-  },
-];
-
-test("PaneMotion data-move RailLineage marks the held conversation's neck and the open mark with the move", () =>
-  withDom((container) => {
-    render(<RailLineage projectKey="project:p" convos={heldDesignLineage} move="switch" onPress={noop} />, container);
-    assert.equal(one(container, '.lconv[data-held="convo"]').getAttribute("data-move"), "switch", "the held conversation's neck carries the move");
-    assert.equal(one(container, '.lmark.open[data-held="open"]').getAttribute("data-move"), "switch", "the open design mark carries the move");
-    assertNone(container.querySelector(".lwell [data-move]"), "a mark of a design that is not open carries no data-move");
-
-    render(<RailLineage projectKey="project:p" convos={heldEpicLineage} move="open" onPress={noop} />, container);
-    assert.equal(one(container, '.lmark.open[data-held="open"]').getAttribute("data-move"), "open", "the open epic mark carries the move");
-
-    render(<RailLineage projectKey="project:p" convos={heldEpicLineage} onPress={noop} />, container);
-    assertNone(container.querySelector("[data-move]"), "a lineage with no move carries no data-move");
-  }));
 
 // Rule is one rule of the sheet: its selector, its declarations, and the at-rules it sits in, outermost first.
 interface Rule {
@@ -366,7 +278,7 @@ function waitingRules(): Rule[] {
   return rules.filter((rule) => rule.body.includes("var(--o-delay-rise)"));
 }
 
-const cardRising = '.held-card:is([data-move="open"], [data-move="switch"], [data-move="other"])';
+const cardRising = '.held-card:is([data-move="open"], [data-move="switch"]';
 const cardFolding = '.held-card:is([data-move="close"], [data-move="leave"])';
 const sheetUnfolding = '.held-sheet[data-move="open"]';
 const sheetFolding = '.held-sheet:is([data-move="close"], [data-move="leave"])';
@@ -392,7 +304,7 @@ test("HeldMove motion: opening, a line runs from the open row up the card's spin
   assert.equal(frameOf("held-unfold", "to"), `clip-path: polygon(${whole});`, "the band folds down to the foot");
 });
 
-test("HeldMove motion: the card opens on var(--o-move-state) once the neck has grown, after var(--o-delay-rise), for an open, a switch and an other", () => {
+test("HeldMove motion: the card opens on var(--o-move-state) once the neck has grown, after var(--o-delay-rise), for an open and a switch", () => {
   assert.equal(animationOf(ruleOf(cardRising)), "held-unfold var(--o-move-state) var(--o-delay-rise) backwards");
 });
 
@@ -411,12 +323,15 @@ test("HeldMove motion: folding back, the card folds up into its top, then the li
   assert.equal(frameOf("held-foldup", "to"), `clip-path: polygon(${lineAt});`, "the line has run down into the row");
 });
 
-test("HeldMove motion: the necks draw back var(--o-move-leave) after var(--o-delay-rise), on the rows, the design tabs and the rail's marks", () => {
+test("HeldMove motion: the necks draw back var(--o-move-leave) after var(--o-delay-rise), on the rows", () => {
   const draw = animatedBy("neck-draw");
   assert.equal(draw.length, 1, "one rule draws the necks back");
   const selector = normalized(draw[0].selector);
-  assert.ok(selector.includes('.inbox :is(.row, .design-tab)[data-held]:is([data-move="close"], [data-move="leave"])::before'), "the rows and design tabs draw back");
-  assert.ok(selector.includes('.rail-lineage .lmark[data-held]:is([data-move="close"], [data-move="leave"])::after'), "the rail's marks draw back");
+  assert.match(
+    selector,
+    /\.inbox [^,]*\.row\b.*?\[data-held\]:is\(\[data-move="close"\], \[data-move="leave"\]\)::before/,
+    "the rows draw back",
+  );
   assert.equal(animationOf(draw[0]), "neck-draw var(--o-move-leave) var(--o-delay-rise) both", "the draw-back waits for the card, then runs its own time");
 });
 

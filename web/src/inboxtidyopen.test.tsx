@@ -2,21 +2,18 @@ import * as nav from "./testnavigation";
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
 
-import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
-import { ProjectTreeApp } from "./testprojecttree";
+import { App } from "./app";
 import { createClients, createTransport } from "./client";
-import { type EpicsView, epicsView } from "./epics";
-import { type Epic, EpicSchema, EpicsGetResponseSchema } from "./gen/orrery/v1/epics_pb";
 import { type Address, formatAddress } from "./router";
 import type { Row } from "./rows";
 import { mockTimers } from "./testclock";
 import { installTestDom, removeTestDom, teardownOnce } from "./testdom";
 
 const now = 1000;
-// wideWidth is the window the tests run at, past the 760px the wide layout starts at, where a row's or epic's page draws
+// wideWidth is the window the tests run at, past the 760px the wide layout starts at, where a row's page draws
 // beside the inbox from the start.
 const wideWidth = 1024;
 
@@ -25,10 +22,9 @@ type Clients = ReturnType<typeof createClients>;
 // Report is one address App reported: its hash, and whether it pushed or replaced the entry it shows.
 type Report = [string, "push" | "replace"];
 
-// Setup is what one render of App is given: the conversation rows and the epics the list holds.
+// Setup is what one render of App is given: the conversation rows the list holds.
 interface Setup {
   rows?: Row[];
-  epics?: EpicsView;
 }
 
 // Shown is what a test's check reads: the DOM App draws into, the reports App has made, and a render of App over
@@ -58,11 +54,10 @@ function fakeFetch(): (input: RequestInfo | URL, init?: RequestInit) => Promise<
 function show(container: HTMLElement, clients: Clients, setup: Setup, reports: Report[]): Promise<void> {
   return act(() => {
     render(
-      <ProjectTreeApp
+      <App
         rows={setup.rows ?? []}
         now={now}
         clients={clients}
-        epics={setup.epics}
         onAddress={(address: Address, mode) => {
           reports.push([formatAddress(address), mode]);
         }}
@@ -140,23 +135,6 @@ function archivedIn(list: Row[], key: string): Row[] {
   return list.map((item) => (item.key === key ? { ...item, archived: true } : item));
 }
 
-const repository = "widgets-5d0c1a7";
-
-// epicOf is a live epic of the repository, with the given slug and fields.
-function epicOf(slug: string, init: MessageInitShape<typeof EpicSchema> = {}): Epic {
-  return create(EpicSchema, { id: `${repository}/${slug}`, repository, slug, outcome: "", live: true, ...init });
-}
-
-// twoEpics are the two live epics the tests share, in the inbox order: first, then second. The first is archived when
-// archived is set, as a list answer carries it. Each epic's detail is held.
-function twoEpics(archived: boolean): EpicsView {
-  const epics = [epicOf("first", { archived }), epicOf("second")];
-  return epicsView(epics, new Map(epics.map((epic) => [epic.id, create(EpicsGetResponseSchema, { epic })])));
-}
-
-const firstKey = `epic:${repository}/first`;
-const secondKey = `epic:${repository}/second`;
-
 // unfocus takes the focus off the focused element, so the list's keys reach the list again.
 async function unfocus(): Promise<void> {
   await act(() => {
@@ -176,7 +154,7 @@ async function click(container: HTMLElement, selector: string): Promise<void> {
   await unfocus();
 }
 
-// lineOf is the line of the row or epic under key, which is drawn while the inbox holds it.
+// lineOf is the line of the row under key, which is drawn while the inbox holds it.
 function lineOf(container: HTMLElement, key: string): Element | null {
   return container.querySelector(`[data-key="${key}"]`);
 }
@@ -202,20 +180,4 @@ test("InboxTidyOpenStays: an open conversation a list archives stays drawn and o
     await nav.rowAt(1);
     assert.equal(lineOf(container, key), null, "once the cursor moves on, the archived conversation leaves the inbox");
     assert.notEqual(cursorKey(container), key, "the cursor has moved on");
-  }));
-
-test("InboxTidyOpenStays: an open epic a list archives stays drawn and open until the cursor moves on", (t) =>
-  withApp(t, { epics: twoEpics(false) }, async ({ container, reports, rerender }) => {
-    await click(container, `[data-key="${firstKey}"]`);
-    assert.equal(cursorKey(container), firstKey, "the epic is the cursor entry once it is clicked");
-    const before = reports.length;
-    await rerender({ epics: twoEpics(true) });
-    assert.ok(lineOf(container, firstKey), "the archived epic stays drawn in the inbox");
-    assert.equal(cursorKey(container), firstKey, "the archived epic stays the cursor entry");
-    assert.deepEqual(reports.slice(before), [], "the answer moves no address");
-    await rerender({ epics: twoEpics(true) });
-    assert.ok(lineOf(container, firstKey), "a later answer that still archives it keeps it drawn");
-    await nav.rowAt(1);
-    assert.equal(lineOf(container, firstKey), null, "once the cursor moves on, the archived epic leaves the inbox");
-    assert.equal(cursorKey(container), secondKey, "the cursor moves on to the second epic");
   }));

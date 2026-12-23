@@ -709,15 +709,15 @@ test("a delta with no items reaches onChange when it changes the unfinished set,
     );
     assert.equal(seen[1].items, seen[0].items, "a delta with no items keeps the held items array");
 
-    fake.emit(0, { transcript: "s-t", seq: "9", unfinished: [typing], state: { goal: "ship it" } });
+    fake.emit(0, { transcript: "s-t", seq: "9", unfinished: [typing], state: { origin: "ship it" } });
     await until(t.signal, () => seen.length === 3, "the state change", { step: turn });
-    assert.equal(seen[2].state?.goal, "ship it", "the state change reaches onChange");
+    assert.equal(seen[2].state?.origin, "ship it", "the state change reaches onChange");
 
     fake.emit(0, {
       transcript: "s-t",
       seq: "10",
       unfinished: [typing],
-      state: { goal: "ship it" },
+      state: { origin: "ship it" },
       queued: [{ promptId: "p1", text: "queued", state: "queued" }],
     });
     await until(t.signal, () => seen.length === 4, "the queued change", { step: turn });

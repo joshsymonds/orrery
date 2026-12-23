@@ -2,15 +2,13 @@ import * as nav from "./testnavigation";
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
 
-import { create, type MessageInitShape } from "@bufbuild/protobuf";
+import { create } from "@bufbuild/protobuf";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
 import { emptyBook, listAlerts } from "./alertbook";
-import { ProjectTreeApp } from "./testprojecttree";
+import { App } from "./app";
 import { createClients, createTransport } from "./client";
-import { type EpicsView, epicsView } from "./epics";
-import { EpicSchema, EpicStepSchema, EpicsGetResponseSchema } from "./gen/orrery/v1/epics_pb";
 import { type Alert, AlertSchema } from "./gen/orrery/v1/inbox_pb";
 import { type Address, formatAddress } from "./router";
 import type { Row } from "./rows";
@@ -31,13 +29,11 @@ type Clients = ReturnType<typeof createClients>;
 // Report is one address App reported: its hash, and whether it pushed or replaced the entry it shows.
 type Report = [string, "push" | "replace"];
 
-// Setup is what one test renders App over: the rows and epics the poll holds, the alerts the page holds, the conversation
-// the reader streams, and the address the prop holds.
+// Setup is what one test renders App over: the rows the poll holds, the alerts the page holds, and the
+// address the prop holds.
 interface Setup {
   rows?: Row[];
-  epics?: EpicsView;
   alerts?: Alert[];
-  items?: object[];
   address?: Address;
   // width is the window's width: the wide window unless the test runs narrow.
   width?: number;
@@ -51,32 +47,16 @@ interface Shown {
   rerender: (next: Setup) => Promise<void>;
 }
 
-// envelope frames one message of a streamed answer: a flag byte, a 4-byte length, and the JSON payload.
-function envelope(message: object): Uint8Array {
-  const payload = new TextEncoder().encode(JSON.stringify(message));
-  const bytes = new Uint8Array(5 + payload.byteLength);
-  new DataView(bytes.buffer).setUint32(1, payload.byteLength);
-  bytes.set(payload, 5);
-  return bytes;
-}
-
-// fakeFetch answers each unary call with an empty message. WatchConversation holds its stream open, and first sends
-// items as one reset delta when a test gives them, so the reader draws them as the conversation it follows.
-function fakeFetch(items: object[]) {
-  return async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    const path = new URL(new Request(input, init).url).pathname;
-    if (path.endsWith("/WatchConversation")) {
-      const body = new ReadableStream<Uint8Array>({
-        start(controller) {
-          if (items.length > 0) {
-            controller.enqueue(envelope({ transcript: "t1", seq: "1", reset: true, items, state: {} }));
-          }
-        },
-      });
-      return new Response(body, { status: 200, headers: { "content-type": "application/connect+json" } });
-    }
-    return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
-  };
+// fakeFetch answers each unary call with an empty message, and holds each WatchConversation stream open.
+async function fakeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const path = new URL(new Request(input, init).url).pathname;
+  if (path.endsWith("/WatchConversation")) {
+    return new Response(new ReadableStream<Uint8Array>(), {
+      status: 200,
+      headers: { "content-type": "application/connect+json" },
+    });
+  }
+  return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
 }
 
 function row(init: Partial<Row> & Pick<Row, "key">): Row {
@@ -119,88 +99,16 @@ function historyRows(): Row[] {
   ];
 }
 
-const widgetsRepo = "widgets-5d0c1a7";
-const widgetsFirst = `${widgetsRepo}/first`;
-const widgetsFirstKey = `epic:${widgetsFirst}`;
-const widgetsSecond = `${widgetsRepo}/second`;
-const firstAddress = `#/inbox/epic/${encodeURIComponent(widgetsFirst)}`;
-const secondAddress = `#/inbox/epic/${encodeURIComponent(widgetsSecond)}`;
 const inboxAddress = "#/inbox";
-
-// makeEpic is a synthetic epic whose id is its repository and slug joined, as the record names it.
-function makeEpic(repository: string, slug: string, init: MessageInitShape<typeof EpicSchema> = {}) {
-  return create(EpicSchema, { id: `${repository}/${slug}`, repository, slug, outcome: "", live: true, ...init });
-}
-
-function makeStep(id: string, init: MessageInitShape<typeof EpicStepSchema> = {}) {
-  return create(EpicStepSchema, { id, task: id, agent: "builder", doing: "", held: false, ...init });
-}
-
-// firstEpic is a live epic whose running step is run1, with the detail given. The inbox draws the epic, then
-// its step, before the rows.
-function firstEpic(init: MessageInitShape<typeof EpicsGetResponseSchema> = {}): EpicsView {
-  const epic = makeEpic(widgetsRepo, "first", { runningSteps: [makeStep("run1")] });
-  return epicsView([epic], new Map([[epic.id, create(EpicsGetResponseSchema, { epic, ...init })]]));
-}
-
-// acceptedContract is an accepted contract, whose summary the epic page draws with the Contract door that opens it.
-const acceptedContract = { title: "Show the accepted contract", approved: "approved line", intent: "the intent" };
-
-// contractEpic is a live orreryd epic accepted with its summary and contract, so its page draws the Contract door that
-// drills into the contract.
-function contractEpic(): EpicsView {
-  const epic = makeEpic(widgetsRepo, "first", { source: "orreryd", outcome: "accepted", runningSteps: [makeStep("run1")] });
-  return epicsView(
-    [epic],
-    new Map([[epic.id, create(EpicsGetResponseSchema, { epic, summary: "Ship the demo", contract: acceptedContract })]]),
-  );
-}
-
-// twoEpics are two live epics with no steps and the first with an accepted contract, so the cursor walks from the
-// first straight to the second.
-function twoEpics(): EpicsView {
-  const first = makeEpic(widgetsRepo, "first", { source: "orreryd", outcome: "accepted" });
-  const second = makeEpic(widgetsRepo, "second");
-  const detail = create(EpicsGetResponseSchema, { epic: first, summary: "Ship the demo", contract: acceptedContract });
-  return epicsView(
-    [first, second],
-    new Map([
-      [first.id, detail],
-      [second.id, create(EpicsGetResponseSchema, { epic: second })],
-    ]),
-  );
-}
-
-// phaseEpic is a live epic whose task T1 runs its gate step run1, which puts T1 in checking.
-function phaseEpic(): EpicsView {
-  const run = makeStep("run1", { task: "T1", stage: "gate", doing: "checking the parser", role: "implementer" });
-  const epic = makeEpic(widgetsRepo, "first", { runningSteps: [run] });
-  const detail = create(EpicsGetResponseSchema, {
-    epic,
-    buildTasks: [{ id: "T1", title: "Parser", status: "dispatched", requirements: ["R1"], place: "green", tone: "run" }],
-    requirements: [{ id: "R1", text: "The parser parses" }],
-    steps: [run],
-  });
-  return epicsView([epic], new Map([[epic.id, detail]]));
-}
-
-// cardItems are the conversation items of a session whose change_create call made the epic, and the call's result.
-function cardItems(epic: string): object[] {
-  return [
-    { kind: "tool", time: "100", tool: "change_create", input: "demo-epic", id: "c1", epic },
-    { kind: "result", time: "100", id: "c1", text: "created", error: false },
-  ];
-}
 
 // show renders App over the setup, with onAddress recording each address it reports.
 function show(container: HTMLElement, clients: Clients, setup: Setup, reports: Report[]): Promise<void> {
   return act(() => {
     render(
-      <ProjectTreeApp
+      <App
         rows={setup.rows ?? []}
         now={now}
         clients={clients}
-        epics={setup.epics}
         alerts={listAlerts(emptyBook, setup.alerts ?? [])}
         address={setup.address}
         onAddress={(address, mode) => {
@@ -220,7 +128,7 @@ async function withApp(t: TestContext, setup: Setup, check: (shown: Shown) => vo
   window.happyDOM.setViewport({ width: setup.width ?? wideWidth, height: 800 });
   const container = document.createElement("div");
   document.body.append(container);
-  const transport = createTransport({ baseUrl: "https://orrery.test", fetch: fakeFetch(setup.items ?? []) });
+  const transport = createTransport({ baseUrl: "https://orrery.test", fetch: fakeFetch });
   const clients = createClients(transport);
   const reports: Report[] = [];
   const teardown = teardownOnce(t.signal, async () => {
@@ -266,11 +174,6 @@ async function click(container: HTMLElement, selector: string, text?: string): P
     target.dispatchEvent(new Event("click", { bubbles: true, cancelable: true }));
   });
   await unfocus();
-}
-
-// openEpicLine clicks the epic's line, which moves the cursor to the epic and opens its page.
-async function openEpicLine(container: HTMLElement, key: string): Promise<void> {
-  await click(container, `[data-key="${key}"]`);
 }
 
 // typeFilter types text into the list's filter, as its input event does.
@@ -348,17 +251,6 @@ test("HashRoute: a notice pushes the address of its row, and cursor keys are ine
     },
   ));
 
-test("HashRoute: a card's epic link pushes the address of its epic, and cursor keys are inert", (t) =>
-  withApp(t, { rows: historyRows(), epics: firstEpic(), items: cardItems(widgetsFirst) }, async ({ container, reports }) => {
-    await until(t.signal, () => container.querySelector(".epic-card .epic-link") !== null, "the card", {
-      step: () => act(turn),
-    });
-    await click(container, ".epic-card .epic-link");
-    assert.deepEqual(reports, [[firstAddress, "push"]]);
-    assert.equal(cursorKey(container), widgetsFirstKey);
-    assert.deepEqual(await cursorModes(reports), []);
-  }));
-
 test("HashRoute: the foot's Archived and Back to the inbox push their views, and cursor keys are inert", (t) =>
   withApp(t, { rows: historyRows(), width: narrowWidth }, async ({ container, reports }) => {
     await click(container, '[data-key="session:s1"]');
@@ -367,70 +259,6 @@ test("HashRoute: the foot's Archived and Back to the inbox push their views, and
     await click(container, ".inbox-foot button", "Back to the inbox");
     assert.deepEqual(reports.slice(2), [["#/inbox/session/s0", "push"]]);
     assert.deepEqual(await cursorModes(reports), []);
-  }));
-
-test("HashRoute: a drill into the contract pushes its page, and cursor keys are inert", (t) =>
-  withApp(t, { rows: historyRows(), epics: contractEpic() }, async ({ container, reports }) => {
-    await openEpicLine(container, widgetsFirstKey);
-    await click(container, ".epic-page .door.contract");
-    assert.deepEqual(reports, [
-      [firstAddress, "push"],
-      [`${firstAddress}/contract`, "push"],
-    ]);
-    assert.deepEqual(await cursorModes(reports), []);
-  }));
-
-test("HashRoute: a drill into a phase output pushes its page, and cursor keys are inert", (t) =>
-  withApp(t, { rows: historyRows(), epics: phaseEpic() }, async ({ container, reports }) => {
-    await openEpicLine(container, widgetsFirstKey);
-    await click(container, 'section.page[aria-label="Change"] path[data-task="T1"][data-phase="checking"]');
-    assert.deepEqual(reports.slice(1), [[`${firstAddress}/phase/T1/checking`, "push"]]);
-    assert.deepEqual(await cursorModes(reports), []);
-  }));
-
-test("HashRoute: a drill into a worker session pushes its page, and cursor keys are inert", (t) =>
-  withApp(t, { rows: historyRows(), epics: phaseEpic() }, async ({ container, reports }) => {
-    await openEpicLine(container, widgetsFirstKey);
-    await click(container, 'section.page[aria-label="Change"] path[data-task="T1"][data-phase="checking"]');
-    await click(container, 'section.page[aria-label="Change"] .phase-head .nm', "implement");
-    await click(container, 'section.page[aria-label="Change"] .phase-body .door', "Open the session›");
-    assert.deepEqual(reports.slice(2), [[`${firstAddress}/session/T1/checking/run1`, "push"]]);
-    assert.deepEqual(await cursorModes(reports), []);
-  }));
-
-test("HashRoute: the back caret of a contract pushes the epic page it returns to", (t) =>
-  withApp(t, { rows: historyRows(), epics: contractEpic() }, async ({ container, reports }) => {
-    await openEpicLine(container, widgetsFirstKey);
-    await click(container, ".epic-page .door.contract");
-    const before = reports.length;
-    await click(container, 'section.page[aria-label="Change"] .title-row .back', "‹");
-    assert.deepEqual(reports.slice(before), [[firstAddress, "push"]]);
-  }));
-
-test("HashRoute: the epic crumb of a contract pushes the epic page", (t) =>
-  withApp(t, { rows: historyRows(), epics: contractEpic() }, async ({ container, reports }) => {
-    await openEpicLine(container, widgetsFirstKey);
-    await click(container, ".epic-page .door.contract");
-    const before = reports.length;
-    await click(container, 'section.page[aria-label="Change"] .crumb', "first");
-    assert.deepEqual(reports.slice(before), [[firstAddress, "push"]]);
-  }));
-
-test("HashRoute: the orrery crumb of the epic page closes it and pushes the inbox address", (t) =>
-  withApp(t, { rows: historyRows(), epics: firstEpic() }, async ({ container, reports }) => {
-    await openEpicLine(container, widgetsFirstKey);
-    const before = reports.length;
-    await click(container, 'article.held-card button[aria-label="Fold back"]');
-    assert.deepEqual(reports.slice(before), [[inboxAddress, "push"]]);
-  }));
-
-test("HashRoute: a click on another epic from a contract pushes that epic once, not the contract", (t) =>
-  withApp(t, { rows: historyRows(), epics: twoEpics() }, async ({ container, reports }) => {
-    await openEpicLine(container, widgetsFirstKey);
-    await click(container, ".epic-page .door.contract");
-    const before = reports.length;
-    await nav.rowAt(1);
-    assert.deepEqual(reports.slice(before), [[secondAddress, "push"]]);
   }));
 
 test("HashRoute: a bare load with its rows arriving records nothing", (t) =>
@@ -458,23 +286,6 @@ test("HashRoute: an applied address with no entry, on the order already shown, r
     await nav.rowAt(1);
     assert.deepEqual(reports, [["#/inbox/session/s1", "push"]]);
   }));
-
-test("HashRoute: an applied contract address lands its page and records nothing, and the next click pushes", (t) =>
-  withApp(
-    t,
-    {
-      rows: historyRows(),
-      epics: contractEpic(),
-      address: { view: "inbox", entry: { kind: "epic", id: widgetsFirst, page: { kind: "contract" } } },
-      width: narrowWidth,
-    },
-    async ({ container, reports }) => {
-      assert.equal(container.querySelector('section.page[aria-label="Change"] article.contract') !== null, true);
-      assert.deepEqual(reports, [], "the applied page is not reported");
-      await nav.rowAt(1);
-      assert.deepEqual(reports, [["#/inbox/step/run1", "push"]]);
-    },
-  ));
 
 test("HashRoute: h and filtering before navigation leave the initial address alone", (t) =>
   withApp(t, { rows: historyRows() }, async ({ container, reports }) => {

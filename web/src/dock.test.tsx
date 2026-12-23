@@ -6,16 +6,15 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
+import type { SendOutcome } from "./actions";
 import { type DockHandle, Dock } from "./dock";
 import type { DockFacts } from "./dockwords";
 import { flashMillis } from "./flash";
 import { MessageReceiptSchema, type MessageReceipt, ReceiptState } from "./gen/orrery/v1/inbox_pb";
 import {
   ConversationItemSchema,
-  PendingEventSchema,
   QueuedMessageSchema,
   WaitingMessageSchema,
-  type PendingEvent,
   type QueuedMessage,
   type WaitingMessage,
 } from "./gen/orrery/v1/orrery_pb";
@@ -48,16 +47,18 @@ function dockFacts(init: Partial<DockFacts> = {}): DockFacts {
     interruptedAt: 0,
     putOff: false,
     archived: false,
-    step: null,
     ...init,
   };
 }
+
+// accepted is what a send that landed resolves with.
+const accepted: SendOutcome = { queued: false, id: "prompt-1" };
 
 function baseProps(init: Partial<Props>): Props {
   return {
     facts: dockFacts(),
     now,
-    send: () => Promise.resolve(),
+    send: () => Promise.resolve(accepted),
     pull: null,
     newPromptId: () => "prompt-1",
     ...init,
@@ -283,7 +284,7 @@ async function withRerenderableDock(
 
 test("Immediate Enter reads the last native input even before a redraw", () => {
   const sent: string[] = [];
-  return withDock({ send: async text => { sent.push(text); } }, async box => {
+  return withDock({ send: async (text) => { sent.push(text); return accepted; } }, async box => {
     await act(async () => {
       box.value = "last character";
       box.dispatchEvent(new Event("input", { bubbles: true }));
@@ -300,6 +301,7 @@ test("Enter sends the text once with a prompt id and clears the box on success",
     {
       send: async (text, promptId) => {
         calls.push({ text, promptId });
+        return accepted;
       },
       newPromptId: () => "fresh-id",
     },
@@ -315,7 +317,10 @@ test("Enter sends the text once with a prompt id and clears the box on success",
 
 test("a blank box sends nothing on Enter", async () => {
   let calls = 0;
-  await withDock({ send: async () => void calls++ }, async (box) => {
+  await withDock({ send: async () => {
+    calls++;
+    return accepted;
+  } }, async (box) => {
     await type(box, "   ");
     await press(box, "Enter");
     await settle();
@@ -326,7 +331,10 @@ test("a blank box sends nothing on Enter", async () => {
 
 test("Shift+Enter in a box holding text puts a line break at the cursor and sends nothing", async () => {
   let calls = 0;
-  await withDock({ send: async () => void calls++ }, async (box) => {
+  await withDock({ send: async () => {
+    calls++;
+    return accepted;
+  } }, async (box) => {
     await type(box, "helloworld");
     box.setSelectionRange(5, 5);
     await press(box, "Enter", { shiftKey: true });
@@ -340,7 +348,10 @@ test("Shift+Enter in a box holding text puts a line break at the cursor and send
 
 test("Alt+Enter in a box holding text puts a line break at the cursor and sends nothing", async () => {
   let calls = 0;
-  await withDock({ send: async () => void calls++ }, async (box) => {
+  await withDock({ send: async () => {
+    calls++;
+    return accepted;
+  } }, async (box) => {
     await type(box, "helloworld");
     box.setSelectionRange(5, 5);
     await press(box, "Enter", { altKey: true });
@@ -358,6 +369,7 @@ test("a line break typed with Shift+Enter, then Enter, sends one message with bo
     {
       send: async (text, promptId) => {
         calls.push({ text, promptId });
+        return accepted;
       },
       newPromptId: () => "break-id",
     },
@@ -412,6 +424,7 @@ test("Enter after a rejected send reuses its prompt id while the text is unchang
         if (attempts === 1) {
           throw new Error(serverText);
         }
+        return accepted;
       },
       newPromptId: () => `id-${++minted}`,
     },
@@ -440,6 +453,7 @@ test("Enter after the text changed on a rejected send takes a fresh prompt id", 
         if (attempts === 1) {
           throw new Error(serverText);
         }
+        return accepted;
       },
       newPromptId: () => `id-${++minted}`,
     },
@@ -462,8 +476,8 @@ test("Enter during an in-flight send makes no second call", async () => {
     {
       send: (text) => {
         calls.push(text);
-        return new Promise<void>((resolve) => {
-          finish = resolve;
+        return new Promise<SendOutcome>((resolve) => {
+          finish = () => resolve(accepted);
         });
       },
     },
@@ -550,8 +564,8 @@ test("a rejected pull shows the fixed line and leaves the box empty", async () =
 test("text typed while a send is in flight stays in the box when the send resolves", async () => {
   let resolveSend: () => void = () => {};
   const send = () =>
-    new Promise<void>((resolve) => {
-      resolveSend = resolve;
+    new Promise<SendOutcome>((resolve) => {
+      resolveSend = () => resolve(accepted);
     });
   await withDock({ send }, async (box) => {
     await type(box, "first message");
@@ -610,8 +624,8 @@ test("Enter during an in-flight send does not flash", async (t) => {
   mockTimers(t, ["setTimeout"]);
   let finish: () => void = () => {};
   const send = () =>
-    new Promise<void>((resolve) => {
-      finish = resolve;
+    new Promise<SendOutcome>((resolve) => {
+      finish = () => resolve(accepted);
     });
   await withDock({ send }, async (box, container) => {
     await type(box, "only once");
@@ -838,6 +852,7 @@ test("a click on the send button sends the text once with a prompt id and clears
     {
       send: async (text, promptId) => {
         calls.push({ text, promptId });
+        return accepted;
       },
       newPromptId: () => "button-id",
     },
@@ -858,8 +873,8 @@ test("a second click on the send button while in flight makes no second call", a
     {
       send: (text) => {
         calls.push(text);
-        return new Promise<void>((resolve) => {
-          finish = resolve;
+        return new Promise<SendOutcome>((resolve) => {
+          finish = () => resolve(accepted);
         });
       },
     },
@@ -879,7 +894,10 @@ test("a second click on the send button while in flight makes no second call", a
 
 test("a click on the send button with a blank box sends nothing", async () => {
   let calls = 0;
-  await withDock({ send: async () => void calls++ }, async (box, container) => {
+  await withDock({ send: async () => {
+    calls++;
+    return accepted;
+  } }, async (box, container) => {
     await type(box, "   ");
     await clickSend(container);
     await settle();
@@ -1124,6 +1142,7 @@ test("DockQueue: Send now interrupts, then says each cancelled text again in ord
       },
       send: async (text, promptId) => {
         events.push(`say ${text} ${promptId}`);
+        return accepted;
       },
       newPromptId: () => `id-${++minted}`,
     },
@@ -1154,6 +1173,7 @@ test("DockQueue: a second Send now while the first is in flight interrupts nothi
       },
       send: async (text) => {
         said.push(text);
+        return accepted;
       },
     },
     async (_box, container) => {
@@ -1180,6 +1200,7 @@ test("DockQueue: a refused re-say leaves its text and the later ones in the box,
         if (text === "two") {
           throw new ConnectError("session is busy", Code.FailedPrecondition);
         }
+        return accepted;
       },
     },
     async (box, container) => {
@@ -1249,8 +1270,8 @@ test("a send calls onSending with the text and prompt id at once, while the send
   const sent: SentText[] = [];
   let resolveSend: () => void = () => {};
   const send = () =>
-    new Promise<void>((resolve) => {
-      resolveSend = resolve;
+    new Promise<SendOutcome>((resolve) => {
+      resolveSend = () => resolve(accepted);
     });
   await withDock(
     {
@@ -1304,7 +1325,7 @@ for (const { kind, pull } of [
 ]) {
   test(`a send to a working ${kind} draws above the box as queued, with no note, and leaves when the turn ends`, async () => {
     await withRerenderableDock(
-      { facts: dockFacts({ state: "working" }), pull, send: async () => {} },
+      { facts: dockFacts({ state: "working" }), pull, send: async () => accepted },
       async (box, container, rerender) => {
         await type(box, "hello");
         await press(box, "Enter");
@@ -1322,42 +1343,9 @@ for (const { kind, pull } of [
   });
 }
 
-test("ContractMine: a send with an About records the About-led message it sends, so its echo above the box clears when that prompt arrives", async () => {
-  const sent: string[] = [];
-  const sending: string[] = [];
-  await withRerenderableDock(
-    {
-      facts: dockFacts({ kind: "pane", state: "working" }),
-      about: "the deploy check",
-      aboutId: "F1",
-      pull: async () => "",
-      send: async (text: string) => {
-        sent.push(text);
-      },
-      onSending: (entry) => {
-        sending.push(entry.text);
-      },
-    },
-    async (box, container, rerender) => {
-      await type(box, "hello");
-      await press(box, "Enter");
-      await settleSends();
-      const message = "About F1: the deploy check\n\nhello";
-      assert.deepEqual(sent, [message], "the send leads with the About");
-      assert.deepEqual(sending, [message], "the sending record is the text sent");
-      assert.deepEqual(
-        trayRows(container).map((row) => row.text),
-        [message],
-      );
-      await rerender({ items: [promptItem(message, "", "prompt-1")] });
-      assert.deepEqual(trayRows(container), [], "the echo clears once the pane holds the prompt");
-    },
-  );
-});
-
 test("a pane's queued message with the text a send drew above the box is drawn once", async () => {
   await withRerenderableDock(
-    { facts: dockFacts({ state: "working" }), pull: async () => "", send: async () => {} },
+    { facts: dockFacts({ state: "working" }), pull: async () => "", send: async () => accepted },
     async (box, container, rerender) => {
       await type(box, "hello");
       await press(box, "Enter");
@@ -1379,7 +1367,7 @@ test("a pane's queued message with the text a send drew above the box is drawn o
 
 test("a held message draws one queued row, and the local entry the held set carries under its prompt id is dropped", async () => {
   await withRerenderableDock(
-    { facts: dockFacts({ state: "working" }), send: async () => {}, newPromptId: () => "p1" },
+    { facts: dockFacts({ state: "working" }), send: async () => accepted, newPromptId: () => "p1" },
     async (box, container, rerender) => {
       await type(box, "hello");
       await press(box, "Enter");
@@ -1398,7 +1386,7 @@ function promptItem(text: string, promptId = "", message = promptId) {
 
 test("a message sent to a working session leaves the queue once the conversation's items hold its prompt, while it stays working", async () => {
   await withRerenderableDock(
-    { facts: dockFacts({ state: "working" }), send: async () => {}, newPromptId: () => "p1", items: [promptItem("earlier", "p0")] },
+    { facts: dockFacts({ state: "working" }), send: async () => accepted, newPromptId: () => "p1", items: [promptItem("earlier", "p0")] },
     async (box, container, rerender) => {
       await type(box, "hello");
       await press(box, "Enter");
@@ -1414,7 +1402,7 @@ test("a message sent to a working session leaves the queue once the conversation
 
 test("a message sent to a working session leaves the queue once it leaves the held set it was in", async () => {
   await withRerenderableDock(
-    { facts: dockFacts({ state: "working" }), send: async () => {}, newPromptId: () => "p1" },
+    { facts: dockFacts({ state: "working" }), send: async () => accepted, newPromptId: () => "p1" },
     async (box, container, rerender) => {
       await type(box, "hello");
       await press(box, "Enter");
@@ -1430,7 +1418,7 @@ test("a message sent to a working session leaves the queue once it leaves the he
 test("a message sent to a working pane leaves the queue once the prompt with its message id is held, while the state stays working", async () => {
   const before = [promptItem("hello")];
   await withRerenderableDock(
-    { facts: dockFacts({ state: "working" }), pull: async () => "", send: async () => {}, items: before },
+    { facts: dockFacts({ state: "working" }), pull: async () => "", send: async () => accepted, items: before },
     async (box, container, rerender) => {
       await type(box, "hello");
       await press(box, "Enter");
@@ -1449,7 +1437,7 @@ test("a sent message whose receipt fails after its dock is gone takes nothing aw
   });
   const unsent: string[] = [];
   await withDock(
-    { send: async () => {}, newPromptId: () => "p1", settled: () => receipt, onUnsent: (id) => unsent.push(id) },
+    { send: async () => accepted, newPromptId: () => "p1", settled: () => receipt, onUnsent: (id) => unsent.push(id) },
     async (box, container) => {
       await type(box, "hello");
       await press(box, "Enter");
@@ -1476,7 +1464,7 @@ test("the page's handle appends returned texts after the box's text, joined by b
   await withDock(
     {
       facts: dockFacts({ state: "working" }),
-      send: async () => {},
+      send: async () => accepted,
       newPromptId: () => "p1",
       register: (handle) => {
         if (handle !== null) handles.push(handle);
@@ -1496,51 +1484,6 @@ test("the page's handle appends returned texts after the box's text, joined by b
       assert.deepEqual(trayRows(container), [], "the forgotten message leaves the queue");
     },
   );
-});
-
-// pendingEvent is a pending event of a session that waits as given.
-function pendingEvent(waits: string): PendingEvent {
-  return create(PendingEventSchema, { id: `event-${waits}`, kind: "step_end", waits });
-}
-
-// waitsText is the waits line's text, or null when no line is drawn.
-function waitsText(container: HTMLElement): string | null {
-  return container.querySelector(".dock-waits")?.textContent ?? null;
-}
-
-test("DockWaits: the line counts the events that wait until you speak, else the events that wait on a question you put off", async () => {
-  await withRerenderableDock({ pending: [pendingEvent("speak"), pendingEvent("speak")] }, async (_box, container, rerender) => {
-    assert.equal(waitsText(container), "2 events wait until you speak");
-    await rerender({ pending: [pendingEvent("request")] });
-    assert.equal(waitsText(container), null, "a request waits on nothing while no question is put off");
-    await rerender({ facts: dockFacts({ putOff: true }), pending: [pendingEvent("request")] });
-    assert.equal(waitsText(container), "1 event waits on the question you put off");
-    await rerender({ facts: dockFacts({ putOff: true }), pending: [pendingEvent("free")] });
-    assert.equal(waitsText(container), null, "a free event waits on nothing");
-  });
-});
-
-test("DockWaits: the line is gone once a send resolves, and comes back when the pending events change", async () => {
-  await withRerenderableDock({ pending: [pendingEvent("speak")], send: async () => {} }, async (box, container, rerender) => {
-    assert.equal(waitsText(container), "1 event waits until you speak");
-    await type(box, "reply");
-    await press(box, "Enter");
-    await settleSends();
-    assert.equal(waitsText(container), null, "the line is gone after the send");
-    await rerender({ pending: [pendingEvent("speak"), pendingEvent("speak")] });
-    assert.equal(waitsText(container), "2 events wait until you speak", "a change to the pending events draws the line again");
-  });
-});
-
-test("DockWaits: a later state with the same pending events keeps the line gone after a send", async () => {
-  await withRerenderableDock({ pending: [pendingEvent("speak")], send: async () => {} }, async (box, container, rerender) => {
-    await type(box, "reply");
-    await press(box, "Enter");
-    await settleSends();
-    assert.equal(waitsText(container), null, "the line is gone after the send");
-    await rerender({ pending: [pendingEvent("speak")] });
-    assert.equal(waitsText(container), null, "the same events, newly delivered, do not draw it again");
-  });
 });
 
 test("DockSend: a refused send keeps the draft and shows Not sent as the error line", async () => {
@@ -1577,6 +1520,7 @@ test("DockSend: a shell's box says Type a command… and sends what is typed", a
       facts: dockFacts({ kind: "shell", name: "tidepool", state: "idle" }),
       send: async (text) => {
         calls.push(text);
+        return accepted;
       },
     },
     async (box) => {
@@ -1587,48 +1531,6 @@ test("DockSend: a shell's box says Type a command… and sends what is typed", a
       assert.deepEqual(calls, ["ls -la"]);
     },
   );
-});
-
-// Round 8 names the row the message is about with its contract, in bold, then its words (contract-talk: "about
-// office-alerts R4 · A failed send is retried three times."), where round 6 drew the bare id as a chip.
-test("DockSend: the about line leads with the chat icon, then names the row with its contract in bold before its words", async () => {
-  await withDock({ about: "The harbour office gets the same alert many times.", aboutId: "office-alerts F2" }, async (_box, container) => {
-    const quote = container.querySelector(".quote");
-    assert.equal(quote?.firstElementChild?.getAttribute("data-icon"), "chat", "the about line leads with the chat icon");
-    assert.equal(quote?.querySelector(".text b")?.textContent, "office-alerts F2", "the row is named with its contract, in bold");
-    assertNone(quote?.querySelector(".text .idc"), "the row is not drawn as a bare id chip");
-    assert.equal(textOf(container, ".quote .text"), "about office-alerts F2 · The harbour office gets the same alert many times.");
-  });
-});
-
-test("DockSend: the about line says what the message is about, and Not about this clears it and calls onClearAbout", async () => {
-  let cleared = 0;
-  await withRerenderableDock(
-    {
-      about: "the deploy check",
-      onClearAbout: () => {
-        cleared += 1;
-      },
-    },
-    async (_box, container, rerender) => {
-      assert.equal(textOf(container, ".quote .text"), "about the deploy check");
-      await clickControl(container.querySelector<HTMLButtonElement>('.quote button[aria-label="Not about this"]'));
-      assertNone(container.querySelector(".quote"), "the about line is cleared");
-      assert.equal(cleared, 1, "Not about this calls onClearAbout once");
-      await rerender({ about: "the next check" });
-      assert.equal(textOf(container, ".quote .text"), "about the next check", "a new about draws the line again");
-    },
-  );
-});
-
-test("ContractMine: an about cleared and then given again with the same text draws its line again", async () => {
-  await withRerenderableDock({ about: "the deploy check", onClearAbout: () => {} }, async (_box, container, rerender) => {
-    await clickControl(container.querySelector<HTMLButtonElement>('.quote button[aria-label="Not about this"]'));
-    assertNone(container.querySelector(".quote"), "the about line is cleared");
-    await rerender({ about: undefined });
-    await rerender({ about: "the deploy check" });
-    assert.equal(textOf(container, ".quote .text"), "about the deploy check", "the same about given again draws the line");
-  });
 });
 
 test("DockSend: the box carries focused while its textarea has focus", async () => {
@@ -1645,727 +1547,48 @@ test("DockSend: the box carries focused while its textarea has focus", async () 
   });
 });
 
-// StepInit is a step's test setup: its label, whether it is held, and its calls. A call the test leaves out lands at once.
-interface StepInit {
-  label?: string;
-  held?: boolean;
-  doing?: string;
-  nudge?: (text: string) => Promise<void>;
-  hold?: () => Promise<void>;
-  stop?: () => Promise<void>;
-}
+test("Shift+Enter over a selection replaces the selected text with the line break", async () => {
+  let calls = 0;
+  await withDock({ send: async () => {
+    calls++;
+    return accepted;
+  } }, async (box) => {
+    await type(box, "hello big world");
+    box.setSelectionRange(5, 10);
+    await press(box, "Enter", { shiftKey: true });
+    await settle();
+    assert.equal(box.value, "hello\nworld");
+    assert.equal(box.selectionStart, 6, "the cursor sits just after the break");
+    assert.equal(calls, 0);
+  });
+});
 
-const landed = (): Promise<void> => Promise.resolve();
-const notKnownNudge = "nudge not known: it may have landed; nothing was resent";
-
-// stepRefusals are the codes the server refuses a step's call with; each carries its raw message.
-const stepRefusals: [string, unknown][] = [
-  ["failed_precondition", new ConnectError("step is done", Code.FailedPrecondition)],
-  ["not_found", new ConnectError("no such step", Code.NotFound)],
+// refusals are the codes the server refuses a call with; each carries its raw message.
+const refusals: [string, unknown][] = [
+  ["failed_precondition", new ConnectError("session is done", Code.FailedPrecondition)],
+  ["not_found", new ConnectError("no such session", Code.NotFound)],
   ["invalid_argument", new ConnectError("bad text", Code.InvalidArgument)],
   ["resource_exhausted", new ConnectError("request body over 1 MiB", Code.ResourceExhausted)],
 ];
 
-// stepUnknowns are the failures that leave a step's call outcome unknown.
-const stepUnknowns: [string, unknown][] = [
+// unknowns are the failures that leave a call's outcome unknown.
+const unknowns: [string, unknown][] = [
   ["unavailable", new ConnectError("try later", Code.Unavailable)],
   ["deadline_exceeded", new ConnectError("too slow", Code.DeadlineExceeded)],
   ["a plain Error", new Error(serverText)],
 ];
 
-// withStep mounts a step's dock: a step named label, held or running, whose send is its nudge and whose stepCalls are its
-// hold and stop.
-async function withStep(
-  init: StepInit,
-  check: (box: HTMLTextAreaElement, container: HTMLElement) => Promise<void>,
-): Promise<void> {
-  const nudge = init.nudge ?? landed;
-  await withDock(
-    {
-      facts: dockFacts({
-        kind: "step",
-        name: init.label ?? "api",
-        state: "working",
-        step: { label: init.label ?? "api", held: init.held ?? false, doing: init.doing ?? "" },
-      }),
-      send: (text) => nudge(text),
-      stepCalls: { hold: init.hold ?? landed, stop: init.stop ?? landed },
-    },
-    check,
-  );
-}
-
-test("DockState: a running step's line reads running with its tool and clock, with Interrupt and More", async () => {
-  await withDock(
-    {
-      facts: dockFacts({
-        kind: "step",
-        name: "api",
-        state: "working",
-        turnSince: now - 85,
-        tool: { name: "Bash", arg: "just check", start: now - 20 },
-        step: { label: "api", held: false, doing: "" },
-      }),
-      stepCalls: { hold: landed, stop: landed },
-    },
-    async (_box, container) => {
-      assert.equal(container.querySelector(".statebar .word")?.textContent, "running");
-      assert.equal(container.querySelector(".statebar .clock")?.textContent, "1:25");
-      assert.equal(container.querySelector(".statebar .what .name")?.textContent, "Shell");
-      assert.ok(controlNamed(container, "Interrupt") !== null, "a running step draws Interrupt");
-      assert.ok(container.querySelector('button[aria-label="Stop this step…"]') !== null, "a running step draws More");
-    },
-  );
-});
-
-test("DockState: a held step's line says what the step waits on, in its what", async () => {
-  await withStep({ held: true, doing: "waits on your answer" }, async (_box, container) => {
-    assert.equal(textOf(container, ".statebar .word"), "held");
-    assert.equal(textOf(container, ".statebar .what"), "waits on your answer");
-  });
-});
-
-test("DockState: a held step's line reads held, with More and no Interrupt", async () => {
-  await withStep({ held: true }, async (_box, container) => {
-    assert.equal(container.querySelector(".statebar .word")?.textContent, "held");
-    assert.equal(controlNamed(container, "Interrupt"), null, "a held step draws no Interrupt");
-    assert.ok(container.querySelector('button[aria-label="Stop this step…"]') !== null, "a held step still draws More");
-  });
-});
-
-// stepNotice is the outcome line under a step's box, or null when none is drawn.
-function stepNotice(container: HTMLElement): Element | null {
-  return container.querySelector(".inote");
-}
-
-function assertStepNotice(container: HTMLElement, text: string, role: "status" | "alert"): void {
-  const line = stepNotice(container);
-  assert.ok(line, "the outcome line is shown");
-  assert.equal(line.textContent, text);
-  assert.equal(line.getAttribute("role"), role);
-}
-
-function assertNoStepNotice(container: HTMLElement): void {
-  assert.equal(stepNotice(container) === null, true, "no outcome line is shown");
-}
-
-// stepMore is the step's More control, which opens the question Stop {label}?.
-function stepMore(container: HTMLElement): HTMLButtonElement {
-  const found = container.querySelector<HTMLButtonElement>('button[aria-label="Stop this step…"]');
-  assert.ok(found, "the step draws More");
-  return found;
-}
-
-// stepQuestion is the Stop {label}? question, or null while it is shut.
-function stepQuestion(container: HTMLElement): Element | null {
-  return container.querySelector(".confirm");
-}
-
-// askStop presses More, which opens the question with Stop {label} and Keep it running.
-async function askStop(container: HTMLElement): Promise<void> {
-  await clickControl(stepMore(container));
-}
-
-// confirmStop presses Stop {label} in the open question.
-async function confirmStop(container: HTMLElement): Promise<void> {
-  await clickControl(controlNamed(container, "Stop api"));
-}
-
-test("DockState: a step's Enter sends the nudge text once, shows landed, and clears the draft", async () => {
-  const sent: string[] = [];
-  await withStep(
-    {
-      nudge: async (text) => {
-        sent.push(text);
-      },
-    },
-    async (box, container) => {
-      assert.equal(box.placeholder, "Nudge api. It interrupts the turn, then gives it your words");
-      await type(box, "check the migration");
-      await press(box, "Enter");
-      await settle();
-      assert.deepEqual(sent, ["check the migration"]);
-      assert.equal(box.value, "");
-      assertStepNotice(container, "nudge landed", "status");
-    },
-  );
-});
-
-test("DockState: a step's blank box sends nothing on Enter", async () => {
-  let calls = 0;
-  await withStep({ nudge: async () => void calls++ }, async (box, container) => {
-    await type(box, "   ");
-    await press(box, "Enter");
-    await settle();
-    assert.equal(calls, 0);
-    assert.equal(box.value, "   ");
-    assertNoStepNotice(container);
-  });
-});
-
-test("DockState: a step's Shift+Enter in a box holding text leaves a line break at the cursor and sends nothing", async () => {
-  let nudges = 0;
-  await withStep({ nudge: async () => void nudges++ }, async (box, container) => {
-    await type(box, "first second");
-    box.setSelectionRange(5, 5);
-    const prevented = await press(box, "Enter", { shiftKey: true });
-    await settle();
-    assert.equal(prevented, true, "the box cancels the browser's own Enter");
-    assert.equal(box.value, "first\n second");
-    assert.equal(box.selectionStart, 6, "the caret is just after the break");
-    assert.equal(box.selectionEnd, 6, "the caret is just after the break");
-    assert.equal(nudges, 0);
-    assertNoStepNotice(container);
-  });
-});
-
-test("DockState: a step's Alt+Enter in a box holding text leaves a line break at the cursor and sends nothing", async () => {
-  let nudges = 0;
-  await withStep({ nudge: async () => void nudges++ }, async (box, container) => {
-    await type(box, "first second");
-    box.setSelectionRange(5, 5);
-    const prevented = await press(box, "Enter", { altKey: true });
-    await settle();
-    assert.equal(prevented, true, "the box cancels the browser's own Enter");
-    assert.equal(box.value, "first\n second");
-    assert.equal(box.selectionStart, 6, "the caret is just after the break");
-    assert.equal(box.selectionEnd, 6, "the caret is just after the break");
-    assert.equal(nudges, 0);
-    assertNoStepNotice(container);
-  });
-});
-
-test("DockState: a step's Shift+Enter over a selection replaces the selected text with the line break", async () => {
-  let nudges = 0;
-  await withStep({ nudge: async () => void nudges++ }, async (box) => {
-    await type(box, "one two three");
-    box.setSelectionRange(4, 7);
-    await press(box, "Enter", { shiftKey: true });
-    await settle();
-    assert.equal(box.value, "one \n three");
-    assert.equal(box.selectionStart, 5);
-    assert.equal(box.selectionEnd, 5);
-    assert.equal(nudges, 0);
-  });
-});
-
-test("DockState: a step's line typed, then Shift+Enter, then a second line and Enter nudges both lines as one nudge", async () => {
-  const sent: string[] = [];
-  await withStep(
-    {
-      nudge: async (text) => {
-        sent.push(text);
-      },
-    },
-    async (box, container) => {
-      await type(box, "line one");
-      await press(box, "Enter", { shiftKey: true });
-      assert.deepEqual(sent, [], "Shift+Enter sends nothing");
-      await type(box, `${box.value}line two`);
-      await press(box, "Enter");
-      await settle();
-      assert.deepEqual(sent, ["line one\nline two"]);
-      assert.equal(box.value, "");
-      assertStepNotice(container, "nudge landed", "status");
-    },
-  );
-});
-
-test("DockState: a step's Enter while a nudge is in flight sends nothing more", async () => {
-  const sent: string[] = [];
-  let finish: () => void = () => {};
-  await withStep(
-    {
-      nudge: (text) => {
-        sent.push(text);
-        return new Promise<void>((resolve) => {
-          finish = resolve;
-        });
-      },
-    },
-    async (box, container) => {
-      await type(box, "only once");
-      await press(box, "Enter");
-      await press(box, "Enter");
-      await press(box, "Enter");
-      assert.deepEqual(sent, ["only once"]);
-      finish();
-      await settle();
-      assert.equal(box.value, "");
-      assertStepNotice(container, "nudge landed", "status");
-    },
-  );
-});
-
-test("DockState: a step's text typed while a nudge is in flight stays in the box when it lands", async () => {
-  let finish: () => void = () => {};
-  await withStep(
-    {
-      nudge: () =>
-        new Promise<void>((resolve) => {
-          finish = resolve;
-        }),
-    },
-    async (box) => {
-      await type(box, "first message");
-      await press(box, "Enter");
-      await type(box, "second draft");
-      await act(() => {
-        finish();
-      });
-      await settle();
-      assert.equal(box.value, "second draft");
-    },
-  );
-});
-
-test("DockState: a step's nudge that failed is never resent by the box itself", async () => {
-  let calls = 0;
-  await withStep(
-    {
-      nudge: async () => {
-        calls++;
-        throw new ConnectError("try later", Code.Unavailable);
-      },
-    },
-    async (box) => {
-      await type(box, "once");
-      await press(box, "Enter");
-      await settle();
-      await settle();
-      assert.equal(calls, 1);
-    },
-  );
-});
-
-test("DockState: each Enter after a step's refused nudge sends one nudge", async () => {
-  let calls = 0;
-  await withStep(
-    {
-      nudge: async () => {
-        calls++;
-        throw new ConnectError("step is done", Code.FailedPrecondition);
-      },
-    },
-    async (box) => {
-      await type(box, "again");
-      await press(box, "Enter");
-      await settle();
-      await press(box, "Enter");
-      await settle();
-      assert.equal(calls, 2);
-    },
-  );
-});
-
-test("DockState: Enter after a step's not-known nudge sends nothing while the text is unchanged", async () => {
-  let calls = 0;
-  await withStep(
-    {
-      nudge: async () => {
-        calls++;
-        throw new ConnectError("try later", Code.Unavailable);
-      },
-    },
-    async (box, container) => {
-      await type(box, "maybe landed");
-      await press(box, "Enter");
-      await settle();
-      await press(box, "Enter");
-      await settle();
-      assert.equal(calls, 1, "the unknown text is not sent again");
-      assert.equal(box.value, "maybe landed");
-      assertStepNotice(container, notKnownNudge, "alert");
-    },
-  );
-});
-
-test("DockState: editing a step's text after a not-known nudge lets Enter send it", async () => {
-  const sent: string[] = [];
-  let attempts = 0;
-  await withStep(
-    {
-      nudge: async (text) => {
-        sent.push(text);
-        attempts++;
-        if (attempts === 1) {
-          throw new ConnectError("try later", Code.Unavailable);
-        }
-      },
-    },
-    async (box, container) => {
-      await type(box, "maybe landed");
-      await press(box, "Enter");
-      await settle();
-      await type(box, "maybe landed, retyped");
-      await press(box, "Enter");
-      await settle();
-      assert.deepEqual(sent, ["maybe landed", "maybe landed, retyped"]);
-      assertStepNotice(container, "nudge landed", "status");
-    },
-  );
-});
-
-for (const [name, error] of stepRefusals) {
-  test(`DockState: a step's nudge refused as ${name} keeps the draft and shows the refusal's message`, async () => {
-    await withStep(
-      {
-        nudge: async () => {
-          throw error;
-        },
-      },
-      async (box, container) => {
-        await type(box, "keep me");
-        await press(box, "Enter");
-        await settle();
-        assert.equal(box.value, "keep me");
-        assertStepNotice(container, `nudge refused: ${(error as ConnectError).rawMessage}`, "alert");
-      },
-    );
-  });
-
-  test(`DockState: a step's Interrupt refused as ${name} shows the refusal's message`, async () => {
-    let holds = 0;
-    await withStep(
-      {
-        hold: async () => {
-          holds++;
-          throw error;
-        },
-      },
-      async (_box, container) => {
-        await clickControl(controlNamed(container, "Interrupt"));
-        await settle();
-        assert.equal(holds, 1);
-        assertStepNotice(container, `interrupt refused: ${(error as ConnectError).rawMessage}`, "alert");
-      },
-    );
-  });
-
-  test(`DockState: a step's stop refused as ${name} shows the refusal's message`, async () => {
-    let stops = 0;
-    await withStep(
-      {
-        stop: async () => {
-          stops++;
-          throw error;
-        },
-      },
-      async (_box, container) => {
-        await askStop(container);
-        await confirmStop(container);
-        await settle();
-        assert.equal(stops, 1);
-        assertStepNotice(container, `stop refused: ${(error as ConnectError).rawMessage}`, "alert");
-      },
-    );
-  });
-}
-
-for (const [name, error] of stepUnknowns) {
-  test(`DockState: a step's nudge that fails as ${name} keeps the draft and says it is not known`, async () => {
-    await withStep(
-      {
-        nudge: async () => {
-          throw error;
-        },
-      },
-      async (box, container) => {
-        await type(box, "keep me");
-        await press(box, "Enter");
-        await settle();
-        assert.equal(box.value, "keep me");
-        assertStepNotice(container, notKnownNudge, "alert");
-        assert.equal(container.textContent?.includes("secret-session-7"), false, "server text is never shown");
-      },
-    );
-  });
-
-  test(`DockState: a step's Interrupt that fails as ${name} says it is not known`, async () => {
-    await withStep(
-      {
-        hold: async () => {
-          throw error;
-        },
-      },
-      async (_box, container) => {
-        await clickControl(controlNamed(container, "Interrupt"));
-        await settle();
-        assertStepNotice(container, "interrupt not known", "alert");
-        assert.equal(container.textContent?.includes("secret-session-7"), false, "server text is never shown");
-      },
-    );
-  });
-
-  test(`DockState: a step's stop that fails as ${name} says it is not known`, async () => {
-    await withStep(
-      {
-        stop: async () => {
-          throw error;
-        },
-      },
-      async (_box, container) => {
-        await askStop(container);
-        await confirmStop(container);
-        await settle();
-        assertStepNotice(container, "stop not known", "alert");
-        assert.equal(container.textContent?.includes("secret-session-7"), false, "server text is never shown");
-      },
-    );
-  });
-}
-
-test("DockState: a step's Interrupt calls hold once and shows landed, sending nothing else", async () => {
-  let holds = 0;
-  let nudges = 0;
-  let stops = 0;
-  await withStep(
-    {
-      hold: async () => {
-        holds++;
-      },
-      nudge: async () => {
-        nudges++;
-      },
-      stop: async () => {
-        stops++;
-      },
-    },
-    async (_box, container) => {
-      await clickControl(controlNamed(container, "Interrupt"));
-      await settle();
-      assert.equal(holds, 1);
-      assert.equal(nudges, 0);
-      assert.equal(stops, 0);
-      assertStepNotice(container, "interrupt landed", "status");
-    },
-  );
-});
-
-test("DockState: a running step's box carries the working tone and says a nudge interrupts the turn", async () => {
-  await withStep({ held: false }, async (box, container) => {
-    assert.equal(toneOf(container), "working", "the box carries the working tone");
-    assert.equal(box.placeholder, "Nudge api. It interrupts the turn, then gives it your words");
-  });
-});
-
-test("DockState: a held step's box carries the held tone and says a nudge resumes the step", async () => {
-  await withStep({ held: true }, async (box, container) => {
-    assert.equal(toneOf(container), "held", "the box carries the held tone");
-    assert.equal(box.placeholder, "Nudge api. It resumes with your words");
-  });
-});
-
-test("DockState: a step's foot has no nudge sentence, then Interrupt first on the state line, the input, and More", async () => {
-  await withStep({}, async (box, container) => {
-    assert.equal(container.querySelector(".how") === null, true, "no nudge sentence is drawn");
-    assert.equal(container.textContent?.includes("A message here is a nudge"), false, "no nudge sentence is drawn");
-    assert.equal(container.querySelector(".statebar .end button")?.textContent, "Interrupt");
-    const more = container.querySelector(".statebar .end button:last-child");
-    assert.equal(more?.getAttribute("aria-label"), "Stop this step…");
-    assert.equal(container.querySelector(".dock-input > textarea") === box, true, "the input is below the state line");
-  });
-});
-
-test("DockState: a step draws no Stop until More is pressed, and draws no More while the question is open", async () => {
-  await withStep({}, async (_box, container) => {
-    assertNone(controlNamed(container, "Stop api"), "Stop is not shown before More is pressed");
-    assert.equal(stepMore(container).getAttribute("aria-expanded"), "false");
-    await askStop(container);
-    assert.ok(controlNamed(container, "Stop api"), "Stop is shown once More is pressed");
-    assertNone(container.querySelector('button[aria-label="Stop this step…"]'), "More is not drawn while the question is open");
-  });
-});
-
-test("DockState: a step's open Stop question is the line's only controls, with no Interrupt and no More", async () => {
-  await withStep({}, async (_box, container) => {
-    await askStop(container);
-    const controls = Array.from(container.querySelectorAll<HTMLButtonElement>(".statebar .end button"), (button) => controlName(button));
-    assert.deepEqual(controls, ["Stop api", "Keep it running"]);
-  });
-});
-
-test("DockState: Keep it running on a step's open question closes it and calls nothing", async () => {
-  let stops = 0;
-  await withStep(
-    {
-      stop: async () => {
-        stops++;
-      },
-    },
-    async (_box, container) => {
-      await askStop(container);
-      await clickControl(controlNamed(container, "Keep it running"));
-      await settle();
-      assert.equal(stepQuestion(container), null, "the question closed");
-      assert.equal(stepMore(container).getAttribute("aria-expanded"), "false");
-      assert.equal(stops, 0);
-    },
-  );
-});
-
-test("DockState: a step's send button sends the typed text once, as Enter does, and clears the draft", async () => {
-  const sent: string[] = [];
-  await withStep(
-    {
-      nudge: async (text) => {
-        sent.push(text);
-      },
-    },
-    async (box, container) => {
-      await type(box, "check the migration");
-      await clickSend(container);
-      await settle();
-      assert.deepEqual(sent, ["check the migration"]);
-      assert.equal(box.value, "");
-      assertStepNotice(container, "nudge landed", "status");
-    },
-  );
-});
-
-test("DockState: a step's send button sends nothing for a blank box", async () => {
-  let calls = 0;
-  await withStep({ nudge: async () => void calls++ }, async (box, container) => {
-    await type(box, "   ");
-    await clickSend(container);
-    await settle();
-    assert.equal(calls, 0);
-    assert.equal(box.value, "   ");
-    assertNoStepNotice(container);
-  });
-});
-
-test("DockState: More alone on a step calls nothing and asks Stop api? with Stop api and Keep it running", async () => {
-  let stops = 0;
-  let holds = 0;
-  let nudges = 0;
-  await withStep(
-    {
-      stop: async () => {
-        stops++;
-      },
-      hold: async () => {
-        holds++;
-      },
-      nudge: async () => {
-        nudges++;
-      },
-    },
-    async (_box, container) => {
-      await askStop(container);
-      await settle();
-      assert.equal(stepQuestion(container)?.querySelector("span")?.textContent, "Stop api?");
-      assert.ok(controlNamed(container, "Stop api"), "Stop api is shown");
-      assert.ok(controlNamed(container, "Keep it running"), "Keep it running is shown");
-      assert.equal(stops, 0);
-      assert.equal(holds, 0);
-      assert.equal(nudges, 0);
-      assertNoStepNotice(container);
-    },
-  );
-});
-
-test("DockState: Keep it running closes a step's question and calls nothing", async () => {
-  let stops = 0;
-  await withStep(
-    {
-      stop: async () => {
-        stops++;
-      },
-    },
-    async (_box, container) => {
-      await askStop(container);
-      await clickControl(controlNamed(container, "Keep it running"));
-      await settle();
-      assert.equal(stepQuestion(container), null, "the question closed");
-      assert.equal(controlNamed(container, "Stop api"), null, "Stop api is not shown");
-      assert.equal(stepMore(container).getAttribute("aria-expanded"), "false");
-      assert.equal(stops, 0);
-      assertNoStepNotice(container);
-    },
-  );
-});
-
-test("DockState: Stop api calls a step's stop once and shows stopped", async () => {
-  let stops = 0;
-  await withStep(
-    {
-      stop: async () => {
-        stops++;
-      },
-    },
-    async (_box, container) => {
-      await askStop(container);
-      await confirmStop(container);
-      await settle();
-      assert.equal(stops, 1);
-      assert.equal(stepQuestion(container), null, "the question closed");
-      assertStepNotice(container, "stopped", "status");
-    },
-  );
-});
-
-test("DockState: a step's message with markup is drawn as text, not as elements", async () => {
-  const markup = '<img src="x" onerror="alert(1)"><b>bold</b>';
-  await withStep(
-    {
-      nudge: async () => {
-        throw new ConnectError(markup, Code.FailedPrecondition);
-      },
-    },
-    async (box, container) => {
-      await type(box, "x");
-      await press(box, "Enter");
-      await settle();
-      assertStepNotice(container, `nudge refused: ${markup}`, "alert");
-      assertNone(container.querySelector("img"));
-      assertNone(container.querySelector("b"));
-    },
-  );
-});
-
-test("DockState: outcomeOf refuses failed_precondition, not_found, invalid_argument and resource_exhausted with the raw message", () => {
-  for (const [, error] of stepRefusals) {
+test("DockSend: outcomeOf refuses failed_precondition, not_found, invalid_argument and resource_exhausted with the raw message", () => {
+  for (const [, error] of refusals) {
     const refused = error as ConnectError;
     assert.deepEqual(outcomeOf(refused), { outcome: "refused", message: refused.rawMessage });
   }
 });
 
-test("DockState: outcomeOf calls unavailable, deadline_exceeded and a plain Error not known", () => {
-  for (const [, error] of stepUnknowns) {
+test("DockSend: outcomeOf calls unavailable, deadline_exceeded and a plain Error not known", () => {
+  for (const [, error] of unknowns) {
     assert.deepEqual(outcomeOf(error), { outcome: "unknown" });
   }
-});
-
-test("DockState: a step's Interrupt draws no Escape key hint", async () => {
-  await withStep({}, async (_box, container) => {
-    const interrupt = controlNamed(container, "Interrupt");
-    assert.ok(interrupt, "the running step draws Interrupt");
-    assertNone(interrupt.querySelector("kbd"), "the step's Interrupt draws no key hint");
-  });
-});
-
-test("An unanswered Say cannot reuse an id after the About changed", async () => {
-  const messages: SentText[] = [];
-  await withRerenderableDock(
-    {
-      aboutId: "R1",
-      about: "first",
-      newPromptId: () => "id-" + messages.length,
-      send: async (text, promptId) => {
-        messages.push({ text, promptId });
-        throw new Error("no answer");
-      },
-    },
-    async (box, _container, rerender) => {
-      await type(box, "same draft");
-      await press(box, "Enter");
-      await rerender({ about: "second" });
-      await press(box, "Enter");
-      assert.notEqual(messages[1].text, messages[0].text);
-      assert.notEqual(messages[1].promptId, messages[0].promptId);
-    },
-  );
 });
 
 test("A prompt confirms an unanswered Say only by its message id", async () => {

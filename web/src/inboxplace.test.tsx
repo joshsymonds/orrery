@@ -6,7 +6,6 @@ import { act } from "preact/test-utils";
 
 import { App } from "./app";
 import { createClients, createTransport } from "./client";
-import { epicsView } from "./epics";
 import type { Address } from "./router";
 import type { Row } from "./rows";
 import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testdom";
@@ -71,7 +70,6 @@ async function draw(container: HTMLElement, clients: ReturnType<typeof createCli
         rows={setup.rows}
         now={now}
         clients={clients}
-        epics={epicsView([], new Map())}
         address={setup.address}
         host={null}
         onAddress={() => {}}

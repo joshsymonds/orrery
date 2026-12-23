@@ -6,7 +6,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 
 import { PageStory } from "./catalog/pagestory";
 import type { Stories } from "./catalog/story";
-import { epicSlices, fullSlices, hotSlices, manySlices, scrolledSlices, warmupSession } from "./fixtures/head";
+import { fullSlices, hotSlices, scrolledSlices, warmupSession } from "./fixtures/head";
 import { createFixtureTransport, type FixtureTransport } from "./fixtures/transport";
 import { pagingQuery } from "./reader";
 import type { Address } from "./router";
@@ -63,25 +63,13 @@ async function scrollToTop(root: HTMLElement): Promise<void> {
 function unansweredArchive(): FixtureTransport {
   const fixture = createFixtureTransport();
   const archive = () => Promise.reject(new ConnectError("the server did not answer", Code.Unavailable));
-  return { ...fixture, clients: { ...fixture.clients, epics: { ...fixture.clients.epics, archive } } };
+  return { ...fixture, clients: { ...fixture.clients, control: { ...fixture.clients.control, archive } } };
 }
 
 export const Page: Stories = {
   "convo-hot": () => <PageStory address={warmup} fixture={createFixtureTransport(hotSlices)} />,
   "convo-other-host": () => (
     <PageStory address={{ view: "inbox", entry: { kind: "pane", host: "brine", pane: "%24" } }} />
-  ),
-  "convo-epic": () => (
-    <PageStory
-      address={{ view: "inbox", entry: { kind: "pane", host: "halyard", pane: "%14" } }}
-      fixture={createFixtureTransport(epicSlices)}
-    />
-  ),
-  "convo-many-epics": () => (
-    <PageStory
-      address={{ view: "inbox", entry: { kind: "pane", host: "halyard", pane: "%22" } }}
-      fixture={createFixtureTransport(manySlices)}
-    />
   ),
   "convo-command-error": () => (
     <PageStory

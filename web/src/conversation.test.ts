@@ -72,7 +72,7 @@ function held(init: Partial<Conversation> = {}): Conversation {
     items: [makeItem("old")],
     oldest: 1n,
     more: false,
-    state: makeState({ goal: "ship" }),
+    state: makeState({ origin: "ship" }),
     unfinished: [makeUnfinished("partial")],
     queued: [],
     unsent: [],
@@ -107,7 +107,7 @@ test("a reset holds every item the delta carries, its oldest cursor, its state, 
       reset: true,
       items: [makeItem("a"), makeItem("b"), makeItem("c")],
       oldest: 30n,
-      state: makeState({ goal: "reset goal" }),
+      state: makeState({ origin: "reset origin" }),
       unfinished: [makeUnfinished("fresh")],
     }),
   );
@@ -115,7 +115,7 @@ test("a reset holds every item the delta carries, its oldest cursor, its state, 
   assert.deepEqual(texts(next), ["a", "b", "c"]);
   assert.equal(next.oldest, 30n);
   assert.equal(next.more, true);
-  assert.equal(next.state?.goal, "reset goal");
+  assert.equal(next.state?.origin, "reset origin");
   assert.deepEqual(
     next.unfinished.map((text) => text.text),
     ["fresh"],
@@ -139,7 +139,7 @@ test("a delta applied to nothing held holds its items, its oldest cursor, its st
       seq: 3n,
       items: [makeItem("a"), makeItem("b")],
       oldest: 12n,
-      state: makeState({ goal: "first" }),
+      state: makeState({ origin: "first" }),
       unfinished: [makeUnfinished("open")],
     }),
   );
@@ -147,7 +147,7 @@ test("a delta applied to nothing held holds its items, its oldest cursor, its st
   assert.deepEqual(texts(next), ["a", "b"]);
   assert.equal(next.oldest, 12n);
   assert.equal(next.more, true);
-  assert.equal(next.state?.goal, "first");
+  assert.equal(next.state?.origin, "first");
   assert.deepEqual(
     next.unfinished.map((text) => text.text),
     ["open"],
@@ -211,22 +211,22 @@ test("a later delta replaces the unfinished set even with an empty one", () => {
 
 test("a later delta replaces the state when set", () => {
   const next = applyDelta(
-    held({ state: makeState({ goal: "old goal" }) }),
-    paneDelta({ transcript: "t1", seq: 6n, items: [makeItem("a")], state: makeState({ goal: "new goal" }) }),
+    held({ state: makeState({ origin: "old origin" }) }),
+    paneDelta({ transcript: "t1", seq: 6n, items: [makeItem("a")], state: makeState({ origin: "new origin" }) }),
   );
 
-  assert.equal(next.state?.goal, "new goal");
+  assert.equal(next.state?.origin, "new origin");
 });
 
 test("a later delta keeps the state when unset", () => {
-  const before = makeState({ goal: "kept goal" });
+  const before = makeState({ origin: "kept origin" });
   const next = applyDelta(
     held({ state: before }),
     paneDelta({ transcript: "t1", seq: 6n, items: [makeItem("a")] }),
   );
 
   assert.equal(next.state, before);
-  assert.equal(next.state?.goal, "kept goal");
+  assert.equal(next.state?.origin, "kept origin");
 });
 
 test("a pane keepalive keeps the items, state, oldest and more, and takes its seq", () => {
@@ -268,7 +268,7 @@ test("a session reset holds every item the delta carries, its oldest cursor, its
       reset: true,
       items: [makeItem("a"), makeItem("b"), makeItem("c")],
       oldest: 2n,
-      state: makeState({ goal: "session goal" }),
+      state: makeState({ origin: "session origin" }),
       unfinished: [makeUnfinished("typing")],
     }),
   );
@@ -276,7 +276,7 @@ test("a session reset holds every item the delta carries, its oldest cursor, its
   assert.deepEqual(texts(next), ["a", "b", "c"]);
   assert.equal(next.oldest, 2n);
   assert.equal(next.more, true);
-  assert.equal(next.state?.goal, "session goal");
+  assert.equal(next.state?.origin, "session origin");
   assert.deepEqual(
     next.unfinished.map((text) => text.text),
     ["typing"],
@@ -292,7 +292,7 @@ test("a session delta appends, replaces unfinished, keeps state when unset, and 
       transcript: "s1",
       seq: 4n,
       items: [makeItem("a")],
-      state: makeState({ goal: "session goal" }),
+      state: makeState({ origin: "session origin" }),
       unfinished: [makeUnfinished("typing")],
     }),
   );
@@ -303,7 +303,7 @@ test("a session delta appends, replaces unfinished, keeps state when unset, and 
   );
   assert.deepEqual(texts(appended), ["a", "b"]);
   assert.deepEqual(appended.unfinished, []);
-  assert.equal(appended.state?.goal, "session goal");
+  assert.equal(appended.state?.origin, "session origin");
   assert.equal(appended.seq, 5n);
 
   const keptAlive = applyDelta(appended, sessionDelta({ transcript: "s1", seq: 6n }));
@@ -447,7 +447,7 @@ test("prependOlder takes a session page the same way", () => {
 });
 
 test("prependOlder leaves the transcript, seq, state and unfinished set as they were", () => {
-  const state = makeState({ goal: "kept" });
+  const state = makeState({ origin: "kept" });
   const unfinished = [makeUnfinished("typing")];
   const queuedSet = [makeQueued("p1", "waiting")];
   const before = held({

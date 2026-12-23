@@ -1,21 +1,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
 import { App } from "./app";
 import { createClients, createTransport } from "./client";
-import { type EpicsView, epicsView } from "./epics";
-import { type Epic, EpicSchema } from "./gen/orrery/v1/epics_pb";
 import type { Row } from "./rows";
 import { assertNone, installTestDom, removeTestDom } from "./testdom";
 import { turn, until as waitUntil } from "./testwait";
 
 const now = 1000;
-const archivePath = "/orrery.v1.Epics/Archive";
-const unarchivePath = "/orrery.v1.Epics/Unarchive";
+const archivePath = "/orrery.v1.Control/Archive";
+const unarchivePath = "/orrery.v1.Control/Unarchive";
 // The turns a test lets a key's write run to its end before it reads that nothing was sent.
 const flushRounds = 10;
 
@@ -110,7 +107,6 @@ class FakeServer {
 
 interface Setup {
   rows?: Row[];
-  epics?: EpicsView;
 }
 
 // withInbox mounts the app over a fresh fake server in a fresh DOM and runs check. The app is unmounted, its streams
@@ -125,7 +121,7 @@ async function withInbox(
   const fake = new FakeServer();
   try {
     await act(() => {
-      render(<App rows={setup.rows ?? []} now={now} clients={fake.clients} epics={setup.epics} />, container);
+      render(<App rows={setup.rows ?? []} now={now} clients={fake.clients} />, container);
     });
     await check(container, fake);
   } finally {
@@ -185,11 +181,6 @@ function headless(init: Partial<Row> & Pick<Row, "key">): Row {
   });
 }
 
-// epic is a live or ended orreryd epic with the given fields.
-function epic(init: MessageInitShape<typeof EpicSchema>): Epic {
-  return create(EpicSchema, { repository: "w", outcome: "", live: true, ...init });
-}
-
 // until waits for check, one turn of the event loop at a time, inside act, so the renders it lets through are applied and
 // the wait reads no clock.
 function until(signal: AbortSignal, check: () => boolean, what: string): Promise<void> {
@@ -223,7 +214,7 @@ async function tap(element: Element): Promise<void> {
   await click(element);
 }
 
-// lineOf finds the line of a row, or of an epic by its key, which an epic's line carries as epic:<id>.
+// lineOf finds the line of a row by its key.
 function lineOf(container: HTMLElement, key: string): Element | null {
   return container.querySelector(`[data-key="${key}"]`);
 }
@@ -247,7 +238,7 @@ function menuItemOf(container: HTMLElement, key: string, label: string): HTMLBut
   return item;
 }
 
-// archiveCalls are the requests that archive or unarchive a row or epic.
+// archiveCalls are the requests that archive or unarchive a row.
 function archiveCalls(fake: FakeServer): Call[] {
   return fake.calls.filter((call) => call.path === archivePath || call.path === unarchivePath);
 }
@@ -271,26 +262,19 @@ async function pressKey(setup: Setup, init: KeyboardEventInit, archived: boolean
     }
     await press(init);
     await flush();
-    assert.deepEqual(archiveCalls(fake), [], `the ${keyName(init)} key sends no Epics.Archive or Epics.Unarchive`);
+    assert.deepEqual(archiveCalls(fake), [], `the ${keyName(init)} key sends no Control.Archive or Control.Unarchive`);
   });
 }
 
-// The four setups each key in listKeys is pressed in.
+// The two setups each key in listKeys is pressed in.
 const inboxRows: Setup = {
   rows: [
     session({ key: "s1", id: "s1", label: "notes" }),
     headless({ key: "h1", id: "h1", label: "docs", state: "waiting" }),
   ],
 };
-const inboxEpics: Setup = { epics: epicsView([epic({ id: "w/first", slug: "first", repository: "w" })], new Map()) };
 const archivedRows: Setup = {
   rows: [row({ key: "p", label: "pane" }), headless({ key: "ha", id: "ha", label: "old docs", archived: true })],
-};
-const archivedEpics: Setup = {
-  epics: epicsView(
-    [epic({ id: "w/old", slug: "old", outcome: "released", live: false, archived: true, phaseAt: 99000n })],
-    new Map(),
-  ),
 };
 
 // Each key in listKeys gets a test in each setup, so every test mounts the app once and presses one key.
@@ -298,11 +282,8 @@ for (const init of listKeys) {
   const name = keyName(init);
   test(`InboxTidyKeys: in the inbox, the ${name} key archives no conversation row`, () =>
     pressKey(inboxRows, init, false));
-  test(`InboxTidyKeys: in the inbox, the ${name} key archives no epic`, () => pressKey(inboxEpics, init, false));
   test(`InboxTidyKeys: in the Archived view, the ${name} key unarchives no conversation row`, () =>
     pressKey(archivedRows, init, true));
-  test(`InboxTidyKeys: in the Archived view, the ${name} key unarchives no archived epic`, () =>
-    pressKey(archivedEpics, init, true));
 }
 
 test("InboxTidyKeys: the row menu archives a row in the inbox, and draws no key cap on Archive", (t) =>

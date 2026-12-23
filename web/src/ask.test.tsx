@@ -18,23 +18,9 @@ const fourMinutes = 240;
 const fiveDays = 5 * 86400;
 
 const sessionOptions: AskOption[] = [
-  { n: 1, name: "One query per week", does: "Join keepers in the week query.", recommended: true, why: "", answerable: true },
-  { n: 2, name: "Cache keepers for the request", does: "Keeps the row code as it is.", recommended: false, why: "", answerable: true },
-  { n: 3, name: "Paginate the page", does: "Twenty shifts a page.", recommended: false, why: "", answerable: true },
-];
-
-// epicOptions are an epic's choices. The first is recommended, so it starts picked.
-const epicOptions: AskOption[] = [
-  {
-    n: 1,
-    name: "partial",
-    does: "Add a partial index on open shifts only.",
-    recommended: true,
-    why: "open shifts are the only rows the backfill scans",
-    answerable: true,
-  },
-  { n: 2, name: "composite", does: "Add a composite index on keeper and shift.", recommended: false, why: "", answerable: true },
-  { n: 3, name: "none", does: "Leave the table as it is.", recommended: false, why: "", answerable: true },
+  { n: 1, name: "One query per week", does: "Join keepers in the week query.", answerable: true },
+  { n: 2, name: "Cache keepers for the request", does: "Keeps the row code as it is.", answerable: true },
+  { n: 3, name: "Paginate the page", does: "Twenty shifts a page.", answerable: true },
 ];
 
 // sessionModel is a headless session's open question, which has waited four minutes and has an archive target.
@@ -49,42 +35,7 @@ function sessionModel(init: Partial<AskModel> = {}): AskModel {
     putOff: false,
     archive: { kind: "headless", id: "s-1" },
     target: { kind: "headless", id: "s-1", requestId: "r-1", options: sessionOptions.map((option) => option.name) },
-    epic: null,
     ...init,
-  };
-}
-
-// epicModel is an epic's question, asked four minutes before now.
-function epicModel(init: Partial<AskModel> = {}): AskModel {
-  return {
-    kind: "epic",
-    who: "lighthouse · rota-export",
-    asked: now - fourMinutes,
-    question: "Which index should the backfill add?",
-    command: null,
-    options: epicOptions,
-    putOff: false,
-    archive: null,
-    target: null,
-    epic: { id: "E1", questionId: "Q2" },
-    offersOther: true,
-    ...init,
-  };
-}
-
-// parkModel is an epic's park, with its one answer that runs the parked work again.
-function parkModel(): AskModel {
-  return {
-    kind: "park",
-    who: "lighthouse · rota-export",
-    asked: now - fourMinutes,
-    question: "waiting on the harbour office",
-    command: null,
-    options: [{ n: 1, name: "Retry", does: "Run the parked work again", recommended: false, why: "", answerable: true }],
-    putOff: false,
-    archive: null,
-    target: null,
-    epic: { id: "E1", questionId: "" },
   };
 }
 
@@ -98,10 +49,6 @@ function baseProps(init: Partial<AskProps>): AskProps {
     narrow: false,
     ...init,
   };
-}
-
-function epicProps(init: Partial<AskProps>): AskProps {
-  return baseProps({ model: epicModel(), ...init });
 }
 
 // withTree renders a tree into a fresh container, runs check on it, and removes it.
@@ -127,13 +74,6 @@ async function withAsk(init: Partial<AskProps>, check: (container: HTMLElement) 
   return withTree(<Ask {...baseProps(init)} />, check);
 }
 
-// settle lets a pending answer resolve and its state update render.
-async function settle(): Promise<void> {
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
-}
-
 // findButton returns the first button whose accessible name, or else its text, starts with text.
 function findButton(root: ParentNode, text: string): HTMLButtonElement | undefined {
   return [...root.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
@@ -150,7 +90,7 @@ async function press(root: ParentNode, text: string): Promise<void> {
   });
 }
 
-// options are the option cells of the question in order: each choice, then Something else when the question has it.
+// options are the option cells of the question in order.
 function options(root: ParentNode): HTMLElement[] {
   return [...root.querySelectorAll<HTMLElement>(".opts > .opt")];
 }
@@ -166,23 +106,6 @@ async function clickOption(root: ParentNode, n: number): Promise<void> {
   assert.ok(option, `option ${n} is drawn`);
   await act(() => {
     option.click();
-  });
-}
-
-// pressKey sends a key to the document, as the keyboard does when no field has focus.
-async function pressKey(key: string): Promise<void> {
-  await act(() => {
-    document.dispatchEvent(new KeyboardEvent("keydown", { key, cancelable: true }));
-  });
-}
-
-// typeInto sets the answer box's text as a typist does: its value, then its input event.
-async function typeInto(root: ParentNode, text: string): Promise<void> {
-  const box = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="answer"]');
-  assert.ok(box, "the answer box is drawn");
-  await act(() => {
-    box.value = text;
-    box.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
 
@@ -259,187 +182,6 @@ test("AskAnswer: a refused answer draws its note under the options, and the opti
   );
 });
 
-test("AskAnswer: an epic answers only on confirm, showing the record line", () => {
-  const answers: [string, string][] = [];
-  return withTree(
-    <Ask
-      {...epicProps({
-        onConfirm: (choice, text) => {
-          answers.push([choice, text]);
-          return Promise.resolve("");
-        },
-      })}
-    />,
-    async (container) => {
-      await clickOption(container, 2);
-      assert.deepEqual(answers, [], "a pick answered the epic's question");
-      assert.equal(textOf(container, ".record code"), "owner: Add a composite index on keeper and shift.");
-      await press(container, "Answer with composite");
-      await settle();
-      assert.deepEqual(answers, [["composite", "Add a composite index on keeper and shift."]]);
-    },
-  );
-});
-
-test("AskAnswer: while an epic answer is in flight its pick shows sending and presses send nothing", () => {
-  const answers: string[] = [];
-  let finish: (words: string) => void = () => {};
-  return withTree(
-    <Ask
-      {...epicProps({
-        onConfirm: (choice) => {
-          answers.push(choice);
-          return new Promise((resolve) => {
-            finish = resolve;
-          });
-        },
-      })}
-    />,
-    async (container) => {
-      await press(container, "Answer with partial");
-      assert.equal(textOf(container, ".foot .inote"), "sending…");
-      await clickOption(container, 2);
-      assert.deepEqual(pickedOptions(container), [0], "a press during the answer moved the pick");
-      assert.deepEqual(answers, ["partial"], "a press during the answer sent another answer");
-      await act(() => {
-        finish("");
-      });
-      await settle();
-      assert.equal(textOf(container, ".foot .inote"), null, "sending is still drawn once the answer is recorded");
-    },
-  );
-});
-
-test("AskAnswer: an epic's refused answer shows its words, and a failed one shows the fixed line; both keep the pick", () => {
-  let attempts = 0;
-  return withTree(
-    <Ask
-      {...epicProps({
-        onConfirm: () => {
-          attempts++;
-          return attempts === 1 ? Promise.resolve("question closed") : Promise.reject(new Error("upstream said: secret-7"));
-        },
-      })}
-    />,
-    async (container) => {
-      await clickOption(container, 2);
-      await press(container, "Answer with composite");
-      await settle();
-      assert.equal(textOf(container, ".inote.error"), "question closed");
-      assert.deepEqual(pickedOptions(container), [1], "the refused pick was lost");
-      await press(container, "Answer with composite");
-      await settle();
-      assert.equal(textOf(container, ".inote.error"), "Not answered. Your answer is kept.");
-      assert.equal(container.textContent?.includes("secret-7"), false, "server text is shown");
-      assert.deepEqual(pickedOptions(container), [1], "the failed pick was lost");
-    },
-  );
-});
-
-test("AskAnswer: Something else sends other with the typed text, once it has some", () => {
-  const answers: [string, string][] = [];
-  return withTree(
-    <Ask
-      {...epicProps({
-        onConfirm: (choice, text) => {
-          answers.push([choice, text]);
-          return Promise.resolve("");
-        },
-      })}
-    />,
-    async (container) => {
-      await clickOption(container, 4);
-      assert.ok(container.querySelector('textarea[aria-label="answer"]'), "picking Something else draws no text box");
-      assert.ok(findButton(container, "Answer with Something else")?.disabled, "confirm is enabled while the text is blank");
-      await typeInto(container, "   ");
-      assert.ok(findButton(container, "Answer with Something else")?.disabled, "a blank text enables confirm");
-      await typeInto(container, "  Use main  ");
-      await press(container, "Answer with Something else");
-      await settle();
-      assert.deepEqual(answers, [["other", "Use main"]]);
-    },
-  );
-});
-
-test("AskAnswer: an epic's Something else is a role button that holds its text box, and a key picks it", () =>
-  withTree(
-    <Ask
-      {...epicProps({
-        onConfirm: () => Promise.resolve(""),
-      })}
-    />,
-    async (container) => {
-      const other = options(container)[3];
-      assert.ok(other, "Something else is not the fourth option");
-      assert.equal(other.tagName, "DIV", "Something else is not a div.opt");
-      assert.equal(other.getAttribute("role"), "button", "Something else does not have role button");
-      assert.equal(other.getAttribute("tabindex"), "0", "Something else cannot take focus");
-      assertNone(container.querySelector(".opts + textarea"), "the text box is drawn after the options");
-      await act(() => {
-        other.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
-      });
-      assert.deepEqual(pickedOptions(container), [3], "Enter on Something else did not pick it");
-      await clickOption(container, 1);
-      await act(() => {
-        other.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }));
-      });
-      assert.deepEqual(pickedOptions(container), [3], "Space on Something else did not pick it");
-      const box = options(container)[3]?.querySelector('.field.area textarea[aria-label="answer"]');
-      assert.ok(box, "the text box is not drawn inside Something else");
-      const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
-      await act(() => {
-        box.dispatchEvent(enter);
-      });
-      assert.equal(enter.defaultPrevented, false, "Enter in the text box was taken by Something else");
-    },
-  ));
-
-test("AskAnswer: a park answers with Retry on confirm, with no Something else and no record", () => {
-  const answers: [string, string][] = [];
-  return withTree(
-    <Ask
-      {...baseProps({
-        model: parkModel(),
-        onConfirm: (choice, text) => {
-          answers.push([choice, text]);
-          return Promise.resolve("");
-        },
-      })}
-    />,
-    async (container) => {
-      assert.equal(options(container).length, 1, "a park draws more than its one answer");
-      assertNone(container.querySelector(".record"), "a park draws a record line");
-      await clickOption(container, 1);
-      await press(container, "Answer with Retry");
-      await settle();
-      assert.deepEqual(answers, [["Retry", "Run the parked work again"]]);
-    },
-  );
-});
-
-test("AskAnswer: on an epic's page digits neither pick nor confirm", () => {
-  const answers: string[] = [];
-  return withTree(
-    <Ask
-      {...epicProps({
-        onConfirm: (choice) => {
-          answers.push(choice);
-          return Promise.resolve("");
-        },
-      })}
-    />,
-    async (container) => {
-      await pressKey("2");
-      assert.deepEqual(pickedOptions(container), [0]);
-      await pressKey("4");
-      assert.deepEqual(pickedOptions(container), [0]);
-      await pressKey("9");
-      assert.deepEqual(pickedOptions(container), [0]);
-      assert.deepEqual(answers, [], "a digit confirmed an answer");
-    },
-  );
-});
-
 test("AskAnswer: options have no key caps at either width", async () => {
   await withAsk({}, async (container) => {
     assertNone(container.querySelector("kbd"), "no option shortcuts");
@@ -451,7 +193,7 @@ test("AskAnswer: options have no key caps at either width", async () => {
 
 test("AskAnswer: the answered line folds to one line, without a shortcut hint", async () => {
   await withTree(
-    <AskLine state="answered" n={1} name="One query per week" question="Which fix should I make?" />,
+    <AskLine name="One query per week" question="Which fix should I make?" />,
     async (container) => {
       assert.equal(textOf(container, ".ask.folded .lbl"), "You answered");
       assertNone(container.querySelector("kbd"), "no folded answer shortcut");
@@ -459,12 +201,6 @@ test("AskAnswer: the answered line folds to one line, without a shortcut hint", 
     },
   );
 });
-
-test("AskAnswer: the settled line names its question's project and slug", () =>
-  withTree(<AskLine state="settled" who="lighthouse · rota-export" />, async (container) => {
-    assert.equal(textOf(container, ".ask.folded.settled .lbl"), "Settled");
-    assert.equal(textOf(container, ".ask.folded.settled"), "SettledThis question is settled.· lighthouse · rota-export");
-  }));
 
 test("NotNow: Not now and Bring it back call their callbacks", async () => {
   let notNows = 0;
@@ -554,20 +290,6 @@ test("NotNow: each control draws its icon: Not now the clock, Bring it back the 
   });
 });
 
-test("NotNow: an epic draws neither Not now nor Bring it back", () =>
-  withTree(
-    <Ask
-      {...epicProps({
-        onNotNow: () => {},
-        onBringBack: () => {},
-      })}
-    />,
-    async (container) => {
-      assert.equal(findButton(container, "Not now"), undefined, "an epic's question draws Not now");
-      assert.equal(findButton(container, "Bring it back"), undefined, "an epic's question draws Bring it back");
-    },
-  ));
-
 test("Decline: only inside More, a Sheet when narrow", async () => {
   let declines = 0;
   const onDecline = () => {
@@ -601,19 +323,6 @@ test("Decline: its item is the danger item that denies the request", () =>
     assert.equal(decline.className, "menu-item danger", "Decline is not the danger item");
     assert.equal(decline.querySelector(".sub")?.textContent, "denies the request", "Decline does not say it denies the request");
   }));
-
-test("Decline: none on an epic", () =>
-  withTree(
-    <Ask
-      {...epicProps({
-        onDecline: () => {},
-      })}
-    />,
-    async (container) => {
-      assert.equal(findButton(container, "More for this question"), undefined, "an epic's question draws More");
-      assert.equal(findButton(container, "Decline and end the turn"), undefined, "an epic's question draws Decline");
-    },
-  ));
 
 test("Decline: Archive this session only with an archive target", async () => {
   let archives = 0;

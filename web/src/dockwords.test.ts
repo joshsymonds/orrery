@@ -10,12 +10,11 @@ import {
   stateLine,
   trayLabel,
   trayWhy,
-  waitsLine,
 } from "./dockwords";
 import { clock } from "./reader";
 
 // The dock's words, over fixed instants: every clock reading is computed from `now`, never the wall clock. Each test's
-// name starts with its group token: DockState, DockQueue, DockWaits or DockLines.
+// name starts with its group token: DockState, DockQueue or DockLines.
 
 const now = 100_000;
 
@@ -33,58 +32,9 @@ function facts(over: Partial<DockFacts> = {}): DockFacts {
     interruptedAt: 0,
     putOff: false,
     archived: false,
-    step: null,
     ...over,
   };
 }
-
-test("DockState: a held step says held, with no clock or control", () => {
-  const line = stateLine(facts({ kind: "step", state: "working", step: { label: "deploy", held: true, doing: "" } }), now);
-  assert.deepEqual(line, { tone: "held", word: "held", tool: "", what: "", clock: "", control: "none" });
-});
-
-test("DockState: a held step's line says held with its doing in the what, and no clock or control", () => {
-  const line = stateLine(
-    facts({ kind: "step", state: "working", step: { label: "deploy", held: true, doing: "waits on your answer" } }),
-    now,
-  );
-  assert.deepEqual(line, {
-    tone: "held",
-    word: "held",
-    tool: "",
-    what: "waits on your answer",
-    clock: "",
-    control: "none",
-  });
-});
-
-test("DockState: a step not held says running, its tool, and the turn's elapsed time, even while interrupting", () => {
-  const line = stateLine(
-    facts({
-      kind: "step",
-      state: "working",
-      step: { label: "deploy", held: false, doing: "" },
-      tool: { name: "mcp__orrery__step_start", arg: "deploy", start: now - 30 },
-      turnSince: now - 125,
-      interrupting: true,
-      interruptingSince: now - 5,
-    }),
-    now,
-  );
-  assert.deepEqual(line, {
-    tone: "working",
-    word: "running",
-    tool: "step_start",
-    what: "deploy",
-    clock: "2:05",
-    control: "interrupt",
-  });
-});
-
-test("DockState: a step that is not held with no tool says thinking, with no clock when the turn has no start", () => {
-  const line = stateLine(facts({ kind: "step", step: { label: "deploy", held: false, doing: "" } }), now);
-  assert.deepEqual(line, { tone: "working", word: "running", tool: "", what: "thinking", clock: "", control: "interrupt" });
-});
 
 test("DockState: interrupting while working says interrupting…, with the wait since the interrupt began and no tool", () => {
   const line = stateLine(
@@ -266,16 +216,6 @@ test("DockState: placeholder for a shell is a command prompt", () => {
   assert.equal(placeholder(facts({ kind: "shell", state: "idle" }), false), "Type a command…");
 });
 
-test("DockState: placeholder for a held step says it resumes with your words", () => {
-  const text = placeholder(facts({ kind: "step", step: { label: "deploy", held: true, doing: "" } }), false);
-  assert.equal(text, "Nudge deploy. It resumes with your words");
-});
-
-test("DockState: placeholder for a running step says it interrupts the turn first", () => {
-  const text = placeholder(facts({ kind: "step", step: { label: "deploy", held: false, doing: "" } }), false);
-  assert.equal(text, "Nudge deploy. It interrupts the turn, then gives it your words");
-});
-
 test("DockState: placeholder while interrupting says stopping", () => {
   const text = placeholder(facts({ state: "working", interrupting: true }), false);
   assert.equal(text, "Stopping widgets…");
@@ -389,35 +329,6 @@ test("DockQueue: a session with several start rows says Claude takes them as its
 
 test("DockQueue: a session with no start row says Claude takes them at its next tool result", () => {
   assert.equal(trayWhy("session", [{ waits: "turn", cancelled: false }]), "Claude takes them at its next tool result");
-});
-
-test("DockWaits: one speak event says it waits until you speak", () => {
-  assert.equal(waitsLine([{ waits: "speak" }], false), "1 event waits until you speak");
-});
-
-test("DockWaits: several speak events say they wait until you speak", () => {
-  assert.equal(waitsLine([{ waits: "speak" }, { waits: "speak" }], false), "2 events wait until you speak");
-});
-
-test("DockWaits: a request counts only when a question was put off", () => {
-  assert.equal(waitsLine([{ waits: "request" }], false), "");
-  assert.equal(waitsLine([{ waits: "request" }], true), "1 event waits on the question you put off");
-  assert.equal(
-    waitsLine([{ waits: "request" }, { waits: "request" }], true),
-    "2 events wait on the question you put off",
-  );
-});
-
-test("DockWaits: a free event is never counted", () => {
-  assert.equal(waitsLine([{ waits: "free" }, { waits: "free" }], true), "");
-});
-
-test("DockWaits: speak is said before a request, when both wait", () => {
-  assert.equal(waitsLine([{ waits: "request" }, { waits: "speak" }], true), "1 event waits until you speak");
-});
-
-test("DockWaits: nothing pending says nothing", () => {
-  assert.equal(waitsLine([], true), "");
 });
 
 test("DockLines: the send and take-back lines are exact", () => {

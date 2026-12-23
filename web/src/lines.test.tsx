@@ -7,7 +7,7 @@ import { act } from "preact/test-utils";
 
 import { ConversationItemSchema, type ConversationItem } from "./gen/orrery/v1/orrery_pb";
 import { Icon, type IconName } from "./glyphs";
-import { EngineFold, NoticeLine, ThinkingLine, ToolLine, ToolRun, type RunCall } from "./lines";
+import { NoticeLine, ThinkingLine, ToolLine, ToolRun, type RunCall } from "./lines";
 import { mockTimers } from "./testclock";
 import { assertNone, installTestDom, removeTestDom } from "./testdom";
 
@@ -185,11 +185,6 @@ function notice(kind: string, text: string, error = false): ConversationItem {
   return item({ kind: "notice", time: 100n, notice: kind, text, error });
 }
 
-// prompt is a prompt sent by sender, in round, with text.
-function prompt(sender: string, text: string, round = 0): ConversationItem {
-  return item({ kind: "prompt", time: 100n, sender, round, text });
-}
-
 test("Shapes: an unfinished thinking block draws one ThinkingLine that opens to its text", (t: TestContext) => {
   mockTimers(t, ["setTimeout"]);
   return withDom(<ThinkingLine text="weighing the handler" />, async (container) => {
@@ -228,42 +223,6 @@ test("Shapes: an error notice draws its NoticeLine with the error class", () =>
       assert.equal(line?.querySelector(".notice-kind")?.textContent, "error", "the label is the notice word");
     },
   ));
-
-test("Shapes: a brief draws one EngineFold Brief line with from the engine, and opens to its text", (t: TestContext) => {
-  mockTimers(t, ["setTimeout"]);
-  return withDom(
-    <EngineFold item={prompt("brief", "Goal: export\nOwned: export.go")} query="" current={-1} />,
-    async (container) => {
-      const line = container.querySelector<HTMLButtonElement>('button[data-shape="line"].line.fold.brief');
-      assert.ok(line !== null, "the brief is a button of the line and fold classes");
-      assert.equal(line.querySelector("b")?.textContent, "Brief", "the line reads Brief");
-      assert.equal(line.querySelector(".names")?.textContent, "from the engine", "the line says from the engine");
-      assert.equal(line.nextElementSibling === null, true, "no text is drawn before the line is clicked");
-      await clickControl(line);
-      assert.equal(line.nextElementSibling?.classList.contains("opened"), true, "the brief opens under the line");
-      assert.equal(
-        line.nextElementSibling?.textContent?.includes("Owned: export.go"),
-        true,
-        "the opened line draws the whole brief",
-      );
-    },
-  );
-});
-
-test("Shapes: an engine round-0 prompt draws one EngineFold Engine line named by its first line", (t: TestContext) => {
-  mockTimers(t, ["setTimeout"]);
-  return withDom(
-    <EngineFold item={prompt("engine", "watchdog: no progress\nsecond line")} query="" current={-1} />,
-    async (container) => {
-      const line = container.querySelector<HTMLButtonElement>('button[data-shape="line"].line.fold.engine');
-      assert.ok(line !== null, "the engine prompt is a button of the line and fold classes");
-      assert.equal(line.querySelector("b")?.textContent, "Engine", "the line reads Engine");
-      assert.equal(line.querySelector(".names")?.textContent, "watchdog: no progress", "the line names the first line");
-      await clickControl(line);
-      assert.equal(line.nextElementSibling?.textContent?.includes("second line"), true, "the whole text opens");
-    },
-  );
-});
 
 test("Codex rows hide the quoted launcher until expanded and keep the exact invocation and output", async () => {
   const input = String.raw`/run/current-system/sw/bin/zsh -lc "git status --short && echo 'foo' && printf \"%s\\n\" 'bar'"`;

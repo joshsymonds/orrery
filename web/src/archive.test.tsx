@@ -2,14 +2,12 @@ import * as nav from "./testnavigation";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { create, type MessageInitShape } from "@bufbuild/protobuf";
+import { create } from "@bufbuild/protobuf";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
 import { App } from "./app";
 import { createClients, createTransport } from "./client";
-import { type EpicsView, epicsView } from "./epics";
-import { type Epic, EpicSchema, EpicsGetResponseSchema } from "./gen/orrery/v1/epics_pb";
 import { PaneSchema, SessionSchema } from "./gen/orrery/v1/orrery_pb";
 import { formatAddress } from "./router";
 import { rowsFrom, type Row } from "./rows";
@@ -17,8 +15,8 @@ import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testd
 import { turn, until as waitUntil } from "./testwait";
 
 const now = 1000;
-const archivePath = "/orrery.v1.Epics/Archive";
-const unarchivePath = "/orrery.v1.Epics/Unarchive";
+const archivePath = "/orrery.v1.Control/Archive";
+const unarchivePath = "/orrery.v1.Control/Unarchive";
 const withdrawPath = "/orrery.v1.Control/Withdraw";
 const interruptPath = "/orrery.v1.Control/Interrupt";
 const markPanePath = "/orrery.v1.Panes/MarkSeen";
@@ -83,7 +81,6 @@ class FakeServer {
 
 interface Setup {
   rows?: Row[];
-  epics?: EpicsView;
 }
 
 // withArchive mounts the app over a fake server in a fresh DOM and runs check. The app is unmounted, its streams closed
@@ -107,7 +104,7 @@ async function withArchive(
   });
   try {
     await act(() => {
-      render(<App rows={setup.rows ?? []} now={now} clients={fake.clients} epics={setup.epics} />, container);
+      render(<App rows={setup.rows ?? []} now={now} clients={fake.clients} />, container);
     });
     await check(container, fake);
   } finally {
@@ -162,11 +159,6 @@ function headless(init: Partial<Row> & Pick<Row, "key">): Row {
   });
 }
 
-// epic is a live or ended orreryd epic with the given fields.
-function epic(init: MessageInitShape<typeof EpicSchema>): Epic {
-  return create(EpicSchema, { repository: "w", outcome: "", live: true, ...init });
-}
-
 // until waits for check, one turn of the event loop at a time, so the renders it lets through are applied and the wait
 // reads no clock.
 function until(signal: AbortSignal, check: () => boolean, what: string): Promise<void> {
@@ -211,10 +203,10 @@ async function tap(element: Element): Promise<void> {
 }
 
 function rowKeys(container: HTMLElement): string[] {
-  return [...container.querySelectorAll(".row[data-key]:not(.standin)")].map((element) => element.getAttribute("data-key") ?? "");
+  return [...container.querySelectorAll(".row[data-key]")].map((element) => element.getAttribute("data-key") ?? "");
 }
 
-// lineOf finds the line of a row, or of an epic by its key, which an epic's line carries as epic:<id>.
+// lineOf finds the line of a row by its key.
 function lineOf(container: HTMLElement, key: string): Element | null {
   return container.querySelector(`[data-key="${key}"]`);
 }
@@ -254,7 +246,7 @@ function menuOpen(scope: ParentNode | null): boolean {
   return scope !== null && scope.querySelector(".row-menu-list") !== null;
 }
 
-// cursorKey is the key of the row or epic the cursor rests on.
+// cursorKey is the key of the row the cursor rests on.
 function cursorKey(container: HTMLElement): string | null {
   return container.querySelector(".row.cur")?.getAttribute("data-key") ?? null;
 }
@@ -276,7 +268,7 @@ function archiveCalls(fake: FakeServer): Call[] {
   return fake.calls.filter((call) => call.path === archivePath || call.path === unarchivePath);
 }
 
-test("ArchiveView: Archive on a session row sends Epics.Archive with its kind and id, and the row leaves the inbox", (t) =>
+test("ArchiveView: Archive on a session row sends Control.Archive with its kind and id, and the row leaves the inbox", (t) =>
   withArchive(
     t.signal,
     { rows: [row({ key: "p", label: "pane" }), session({ key: "s1", id: "s1", label: "notes" })] },
@@ -290,7 +282,7 @@ test("ArchiveView: Archive on a session row sends Epics.Archive with its kind an
     },
   ));
 
-test("ArchiveView: Archive from the More menu of a headless row sends Epics.Archive with kind headless, and the row leaves", (t) =>
+test("ArchiveView: Archive from the More menu of a headless row sends Control.Archive with kind headless, and the row leaves", (t) =>
   withArchive(
     t.signal,
     { rows: [headless({ key: "h1", id: "h1", label: "docs", state: "waiting" })] },
@@ -318,21 +310,17 @@ test("ArchiveView: lowercase a and p do nothing and archive nothing", (t) =>
     },
   ));
 
-test("ArchiveView: the Archived view lists the archived row and epic, and the defaults leave them out", (t) =>
+test("ArchiveView: the Archived view lists the archived row, and the defaults leave it out", (t) =>
   withArchive(
     t.signal,
     {
       rows: [row({ key: "p", label: "pane" }), headless({ key: "ha", id: "ha", label: "old docs", archived: true })],
-      epics: epicsView(
-        [epic({ id: "w/old", slug: "old", outcome: "released", live: false, archived: true, phaseAt: 99000n })],
-        new Map(),
-      ),
     },
     async (container) => {
-      assert.deepEqual(rowKeys(container), ["p"], "the inbox leaves the archived row and epic out");
+      assert.deepEqual(rowKeys(container), ["p"], "the inbox leaves the archived row out");
       await nav.menuItem("Archived");
       assert.equal(dataList(container), "archived");
-      assert.deepEqual(rowKeys(container), ["ha", "epic:w/old"]);
+      assert.deepEqual(rowKeys(container), ["ha"]);
       await openMenu(container, "ha");
       assert.ok(menuItem(container, "ha", "Unarchive"), "the headless row's menu holds Unarchive");
       await back(container);
@@ -341,7 +329,7 @@ test("ArchiveView: the Archived view lists the archived row and epic, and the de
     },
   ));
 
-test("InboxTree: RowMenu: the Archived view's menu holds Unarchive and sends Epics.Unarchive with the row's kind and id, and the row returns to the inbox", (t) =>
+test("InboxTree: RowMenu: the Archived view's menu holds Unarchive and sends Control.Unarchive with the row's kind and id, and the row returns to the inbox", (t) =>
   withArchive(
     t.signal,
     { rows: [row({ key: "p", label: "pane" }), headless({ key: "ha", id: "ha", label: "old docs", archived: true })] },
@@ -367,7 +355,7 @@ test("ArchivePaneRow: a pane with no orrery_id opens a More menu with no Archive
     assert.deepEqual(rowKeys(container), ["p"]);
   }));
 
-test("ArchivePaneRow: a pane row with an orrery_id draws a ⋯ menu whose Archive sends Epics.Archive with kind session and that id", (t) =>
+test("ArchivePaneRow: a pane row with an orrery_id draws a ⋯ menu whose Archive sends Control.Archive with kind session and that id", (t) =>
   withArchive(
     t.signal,
     { rows: [row({ key: "p1", id: "%3", archiveId: "sess-7", archiveKind: "session", label: "api" })] },
@@ -421,21 +409,19 @@ test("ArchiveView: a failed archive leaves the row where it was and shows the er
     assert.deepEqual(rowKeys(container), ["s1"]);
   }));
 
-test("RowMenu: a session row draws a More button and no Archive text, and the inbox leaves out the epic", (t) =>
+test("RowMenu: a session row draws a More button and no Archive text", (t) =>
   withArchive(
     t.signal,
     {
       rows: [session({ key: "s1", id: "s1", label: "notes" })],
-      epics: epicsView([epic({ id: "w/first", slug: "first", repository: "w" })], new Map()),
     },
     (container) => {
       assert.equal(moreButtonOf(container, "s1").getAttribute("aria-expanded"), "false", "the row has no menu open");
       assert.doesNotMatch(lineOf(container, "s1")?.textContent ?? "", /Archive/, "the row draws no Archive text");
-      assertNone(lineOf(container, "epic:w/first"));
     },
   ));
 
-test("RowMenu: pressing ⋯ opens a menu with Archive, and choosing it sends Epics.Archive with the row's kind and id", (t) =>
+test("RowMenu: pressing ⋯ opens a menu with Archive, and choosing it sends Control.Archive with the row's kind and id", (t) =>
   withArchive(t.signal, { rows: [session({ key: "s1", id: "s1", label: "notes" })] }, async (container, fake) => {
     await openMenu(container, "s1");
     const item = menuItem(container, "s1", "Archive");
@@ -647,7 +633,7 @@ test("InboxTree: Mark seen from More on a session row sends Control.Seen with th
     },
   ));
 
-test("InboxTree: Archive from More sends Epics.Archive with that row's kind and id, and leaves the other row drawn", (t) =>
+test("InboxTree: Archive from More sends Control.Archive with that row's kind and id, and leaves the other row drawn", (t) =>
   withArchive(
     t.signal,
     { rows: [session({ key: "s1", id: "s1", label: "notes" }), session({ key: "s2", id: "s2", label: "plans" })] },

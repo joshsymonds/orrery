@@ -12,7 +12,6 @@ import { turn, until } from "./testwait";
 
 const panesPath = "/orrery.v1.Panes/List";
 const sessionsPath = "/orrery.v1.Sessions/List";
-const epicsPath = "/orrery.v1.Epics/List";
 const inboxListPath = "/orrery.v1.Inbox/List";
 const inboxTakePath = "/orrery.v1.Inbox/Take";
 const inboxAckPath = "/orrery.v1.Inbox/Ack";
@@ -52,9 +51,6 @@ function fakeServer(listed: object[]): FakeServer {
       }
       if (path === sessionsPath) {
         return json({ sessions: [], seq: "0" });
-      }
-      if (path === epicsPath) {
-        return json({ epics: [] });
       }
       if (path === inboxListPath) {
         return json({ alerts: server.listed });
@@ -267,7 +263,7 @@ function bell(root: HTMLElement): HTMLElement | null {
 
 const web = alertJson("web", "pane:box:%2", "web finished", nowSeconds - 120);
 const backup = alertJson("backup", "alert:backup", "backup failed", nowSeconds - 300);
-const plan = alertJson("plan", "epic:launch", "launch needs an answer", nowSeconds - 60, "question");
+const plan = alertJson("plan", "session:launch", "launch needs an answer", nowSeconds - 60, "question");
 
 test("AlertSeenWeb: active use never acknowledges a newly arrived alert or draws a popup", (t) => {
   mockTimers(t, ["setTimeout", "setInterval", "Date"]);

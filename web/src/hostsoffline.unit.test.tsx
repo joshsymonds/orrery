@@ -8,12 +8,11 @@ import { act } from "preact/test-utils";
 
 import { createClients } from "./client";
 import {
+  Host,
   HostEntrySchema,
   type HostEntry,
   HostStatusResponseSchema,
   type HostStatusResponse,
-  Picker,
-  ProposeResponseSchema,
 } from "./gen/orrery/v1/orrery_pb";
 import { heardAgo, heardWords, hostOffline, inboxWords, liveHosts, sightOf } from "./hostreach";
 import { Starter } from "./starter";
@@ -34,6 +33,7 @@ interface HostInit {
   inboxQueued?: number;
   inboxOldestAge?: number;
   waiting?: boolean;
+  folders?: string[];
 }
 
 // entry is the HostEntry the server would list for init, with heard and the inbox age as unix seconds and seconds.
@@ -45,6 +45,7 @@ function entry(init: HostInit): HostEntry {
     inboxQueued: init.inboxQueued ?? 0,
     inboxOldestAge: BigInt(init.inboxOldestAge ?? 0),
     waiting: init.waiting ?? false,
+    folders: init.folders ?? [],
   });
 }
 
@@ -137,11 +138,11 @@ test("HostsOffline sight: liveHosts names the listed hosts live at the clock, in
   assert.deepEqual(liveHosts(null, now), [], "a null status names none");
 });
 
-// startStarter mounts a Starter over the live hosts of status, with places as the answer Picker.Propose gives, in a fresh
-// DOM. The DOM is removed when the test ends, or as soon as signal aborts first.
+// startStarter mounts a Starter over the live hosts of status, with folders as what Host.Status lists for each host, in a
+// fresh DOM. The DOM is removed when the test ends, or as soon as signal aborts first.
 async function startStarter(
   signal: AbortSignal,
-  places: { host: string; dir: string }[],
+  folders: Record<string, string[]>,
   check: (container: HTMLElement) => Promise<void>,
 ): Promise<void> {
   const window = installTestDom();
@@ -156,8 +157,12 @@ async function startStarter(
   });
   const clients = createClients(
     createRouterTransport((router) => {
-      router.service(Picker, {
-        propose: async () => create(ProposeResponseSchema, { proposals: places }),
+      router.service(Host, {
+        status: async () =>
+          create(HostStatusResponseSchema, {
+            host: status.host,
+            hosts: status.hosts.map((host) => ({ ...host, folders: folders[host.name] ?? [] })),
+          }),
       });
     }),
   );
@@ -180,10 +185,10 @@ async function startStarter(
   }
 }
 
-// promptBox is the Starter's prompt field, which the drawing must hold.
-function promptBox(container: HTMLElement): HTMLInputElement {
-  const box = container.querySelector<HTMLInputElement>('input[aria-label="Prompt"]');
-  assert.ok(box, "the Starter has its prompt field");
+// folderBox is the Starter's folder field, which the drawing must hold.
+function folderBox(container: HTMLElement): HTMLInputElement {
+  const box = container.querySelector<HTMLInputElement>('input[aria-label="Folder"]');
+  assert.ok(box, "the Starter has its folder field");
   return box;
 }
 
@@ -192,64 +197,59 @@ function textOf(container: HTMLElement): string {
   return container.textContent ?? "";
 }
 
-// ask types the prompt and presses ⏎ in it, which sends it to Picker.Propose.
-async function ask(container: HTMLElement, text: string): Promise<void> {
-  const box = promptBox(container);
+// hostChoices are the hosts the Starter's host field lists.
+function hostChoices(container: HTMLElement): string[] {
+  return [...container.querySelectorAll<HTMLOptionElement>('select[aria-label="Host"] option')].map((option) => option.value);
+}
+
+// offered are the folders the Starter lists.
+function offered(container: HTMLElement): (string | null)[] {
+  return [...container.querySelectorAll('[role="listbox"] [role="option"]')].map((option) => option.getAttribute("aria-label"));
+}
+
+// pickHost chooses the host name in the Starter's host field.
+async function pickHost(container: HTMLElement, name: string): Promise<void> {
+  const select = container.querySelector<HTMLSelectElement>('select[aria-label="Host"]');
+  assert.ok(select, "the Starter has its host field");
+  await act(() => {
+    select.value = name;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+}
+
+// search types text in the Starter's folder field.
+async function search(container: HTMLElement, text: string): Promise<void> {
+  const box = folderBox(container);
   await act(() => {
     box.value = text;
     box.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  await act(() => {
-    box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
-  });
 }
 
 test("HostsOffline sight: the starter offers a folder on a host heard 20 s before, and none on a host heard 90 s before", (t) =>
-  startStarter(
-    t.signal,
-    [
-      { host: "kelp", dir: "/work/old" },
-      { host: "dock", dir: "/work/web" },
-    ],
-    async (container) => {
-      await ask(container, "fix the flaky web test");
-      await until(
-        t.signal,
-        () => container.querySelector('[role="listbox"]') !== null,
-        "the proposals are listed",
-        { step: () => act(turn) },
-      );
-      const folders = [...container.querySelectorAll<HTMLElement>('[role="listbox"] [role="option"] .t')].map(
-        (folder) => folder.textContent,
-      );
-      assert.deepEqual(folders, ["/work/web"], "only the folder on the live host is proposed");
-      const hosts = [...container.querySelectorAll<HTMLOptionElement>('select[aria-label="Host"] option')].map(
-        (option) => option.value,
-      );
-      assert.deepEqual(hosts, ["box", "dock"], "the host choice lists only the live hosts");
-      assert.equal(
-        container.querySelector<HTMLInputElement>('input[aria-label="Folder"]')?.value,
-        "/work/web",
-        "the folder set is the live host's",
-      );
-      assert.equal(textOf(container).includes("/work/old"), false, "the offline host's folder is drawn nowhere");
-    },
-  ));
+  startStarter(t.signal, { kelp: ["/work/old"], dock: ["/work/web"] }, async (container) => {
+    assert.deepEqual(hostChoices(container), ["box", "dock"], "the host choice lists only the live hosts");
+    await pickHost(container, "dock");
+    await search(container, "work");
+    await until(t.signal, () => offered(container).length > 0, "the folders are listed", { step: () => act(turn) });
+    assert.deepEqual(offered(container), ["/work/web"], "only the folder on the live host is offered");
+    assert.equal(textOf(container).includes("old"), false, "the offline host's folder is drawn nowhere");
+  }));
 
-test("HostsOffline sight: the starter proposes no folder when the only one is on a host heard 90 s before", (t) =>
-  startStarter(t.signal, [{ host: "kelp", dir: "/work/old" }], async (container) => {
-    await ask(container, "fix the flaky web test");
-    await until(
-      t.signal,
-      () => textOf(container).includes("No reachable host has a folder that fits this"),
-      "the Starter says no host fits",
-      { step: () => act(turn) },
-    );
-    assertNone(container.querySelector('[role="listbox"]'), "no proposal is listed");
-    assert.equal(
-      container.querySelector<HTMLInputElement>('input[aria-label="Folder"]')?.value,
-      "",
-      "no folder is set",
-    );
-    assert.equal(textOf(container).includes("/work/old"), false, "the offline host's folder is drawn nowhere");
+test("HostsOffline sight: the starter offers no folder for a search only a host heard 90 s before could answer", (t) =>
+  startStarter(t.signal, { kelp: ["/work/old"], box: ["/srv/live"] }, async (container) => {
+    // The controller's own folder shows that the status was read before the search for the offline host's.
+    await search(container, "live");
+    await until(t.signal, () => offered(container).length > 0, "the status is read", { step: () => act(turn) });
+    for (const name of hostChoices(container)) {
+      await pickHost(container, name);
+      await search(container, "work");
+      assertNone(container.querySelector('[role="listbox"]'), `no folder is listed on ${name}`);
+      assert.equal(
+        textOf(container).includes("Choose a directory or enter an absolute path."),
+        true,
+        `the Starter asks for a folder on ${name}`,
+      );
+      assert.equal(textOf(container).includes("old"), false, `the offline host's folder is drawn nowhere on ${name}`);
+    }
   }));

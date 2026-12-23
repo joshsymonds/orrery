@@ -1,16 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { create, type MessageInitShape } from "@bufbuild/protobuf";
-import { type JSX, render } from "preact";
+import { create } from "@bufbuild/protobuf";
+import { render } from "preact";
 import { act } from "preact/test-utils";
 
 import { App } from "./app";
 import { createClients, createTransport } from "./client";
-import { type EpicsView, epicsView } from "./epics";
-import { type Epic, EpicSchema, EpicsGetResponseSchema } from "./gen/orrery/v1/epics_pb";
 import { type HostStatusResponse, HostStatusResponseSchema } from "./gen/orrery/v1/orrery_pb";
-import { type HeadStore, localHeadStore, memoryHeadStore } from "./headfold";
+import { type HeadStore, localHeadStore } from "./headfold";
 import type { Row } from "./rows";
 import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testdom";
 import { turn, until as waitUntil } from "./testwait";
@@ -19,7 +17,7 @@ const now = 1000;
 const wideWidth = 1024;
 const phoneWidth = 400;
 const headKey = "orrery.head.hidden";
-const archivePath = "/orrery.v1.Epics/Archive";
+const archivePath = "/orrery.v1.Control/Archive";
 
 const denHost = create(HostStatusResponseSchema, { host: "den", stats: [] });
 
@@ -95,19 +93,6 @@ function row(init: Partial<Row> & Pick<Row, "key">): Row {
   };
 }
 
-// makeEpic is a live epic of the widgets repository with the given slug, steered by the conversation id given.
-function makeEpic(slug: string, init: MessageInitShape<typeof EpicSchema> = {}): Epic {
-  return create(EpicSchema, { id: `widgets/${slug}`, repository: "widgets", slug, outcome: "", live: true, ...init });
-}
-
-// askingEpics is an epic list whose Get answers ask each epic the question each one names.
-function askingEpics(...asks: [Epic, string][]): EpicsView {
-  return epicsView(
-    asks.map(([epic]) => epic),
-    new Map(asks.map(([epic, question]) => [epic.id, create(EpicsGetResponseSchema, { epic, questions: [{ id: `Q-${epic.slug}`, text: question }] })])),
-  );
-}
-
 // memoryStorage is the storage a local head store keeps its setting in, as a Map of its keys.
 function storageOf(items: Map<string, string>): Pick<Storage, "getItem" | "setItem" | "removeItem"> {
   return {
@@ -123,7 +108,6 @@ function storageOf(items: Map<string, string>): Pick<Storage, "getItem" | "setIt
 
 interface Setup {
   rows?: Row[];
-  epics?: EpicsView;
   host?: HostStatusResponse;
   width?: number;
   headStore?: HeadStore;
@@ -157,7 +141,6 @@ async function withHead(signal: AbortSignal, setup: Setup, check: (harness: Harn
           rows={setup.rows ?? [row({ key: "api", label: "api" })]}
           now={now}
           clients={clients}
-          epics={setup.epics}
           host={setup.host ?? denHost}
           headStore={setup.headStore}
         />,
@@ -247,18 +230,11 @@ function shownLabel(container: HTMLElement): string | null {
   return container.querySelector('section[aria-label="reader"] .title-row .crumb.here')?.textContent ?? null;
 }
 
-// onRow is whether the cursor rests on a row, not an epic: an epic's cursor shows its steering conversation in the
-// reader too, with the epic held in its card beside it.
-function onRow(container: HTMLElement): boolean {
-  return container.querySelector('article.held-card[data-kind="epic"]') === null;
-}
-
 // Select the named row if the reader is still showing a different entry.
 async function showRow(container: HTMLElement, label: string): Promise<void> {
-  if (!onRow(container) || shownLabel(container) !== label) {
+  if (shownLabel(container) !== label) {
     await clickOn(container, `.row[data-key="${label}"]`);
   }
-  assert.ok(onRow(container));
   assert.equal(shownLabel(container), label);
 }
 
@@ -268,15 +244,14 @@ function foldOf(container: HTMLElement): string | null {
 
 // streamOf is the stream the app opened for the id given, once it has opened one.
 function streamOf(transport: FakeTransport, id: string): Stream {
-  // The newest stream the app opened for the id: an epic's cursor shows its steering conversation too, so a row's stream
-  // may have been opened, and closed, before the cursor reached the row.
+  // The newest stream the app opened for the id, since a remount opens a row's stream again.
   const stream = [...transport.streams].reverse().find((candidate) => candidate.id === id);
   assert.ok(stream !== undefined, `the stream of ${id} is open`);
   return stream;
 }
 
 // openConversation opens a row's conversation: it waits for the stream the app opened for the id, and feeds it a reset
-// with the items given and the state given over a goal, and waits until the reader draws the conversation in place of its
+// with the items and the state given, and waits until the reader draws the conversation in place of its
 // loading line.
 async function openConversation(
   signal: AbortSignal,
@@ -292,7 +267,7 @@ async function openConversation(
     seq: "1",
     reset: true,
     items,
-    state: { goal: "Ship the rota before Friday.", ...state },
+    state,
   });
   await untilTurn(
     signal,
@@ -318,35 +293,6 @@ function headChildren(container: HTMLElement): string[] {
 function replyBox(container: HTMLElement): HTMLTextAreaElement | null {
   return container.querySelector<HTMLTextAreaElement>('section[aria-label="reader"] .reply:not([hidden]) .dock-input textarea');
 }
-
-test("PhoneHead: an epic this conversation created but another steers is not asked for in the folded head, while the transcript draws its card", (t) => {
-  const steered = makeEpic("rota-export", { steering: "orr-web" });
-  const detail = create(EpicsGetResponseSchema, {
-    epic: steered,
-    questions: [{ id: "Q-rota-export", text: "Which tide table?" }],
-    sessions: [{ id: "orr-api", pane: "", label: "api", call: "change_create", at: 900n, creator: true }],
-  });
-  const epics = epicsView([steered], new Map([[steered.id, detail]]));
-  const rows = [row({ key: "api", label: "api", archiveKind: "session", archiveId: "orr-api" })];
-  const created = [
-    { kind: "tool", time: "100", tool: "change_create", input: "rota-export", id: "c1", epic: steered.id },
-    { kind: "result", time: "100", id: "c1", text: "created", error: false },
-  ];
-  return withHead(t.signal, { width: phoneWidth, rows, epics }, async ({ container, transport }) => {
-    await showRow(container, "api");
-    await openConversation(t.signal, container, transport, "api", {}, created);
-    await untilTurn(t.signal, () => container.querySelector('section[aria-label="reader"] .epic-card') !== null, "the created card");
-    assert.equal(textOf(container, 'section[aria-label="reader"] .epic-card .slug'), "rota-export", "the transcript draws the created card");
-    await clickMoreItem(container, "Hide the header");
-    assert.equal(foldOf(container), "hidden");
-    assert.deepEqual(headChildren(container), ["title-row"], "the folded head is its title row alone (round 8, D9)");
-    assert.equal(
-      container.querySelector('section[aria-label="reader"] .convo-head')?.textContent?.includes("asks") ?? true,
-      false,
-      "the folded head asks for nothing",
-    );
-  });
-});
 
 test("HeadTitle: the title row draws no Orrery icon or count, and opens on the project's name in the inbox's project-name class", (t) =>
   withHead(t.signal, { rows: [row({ key: "api", label: "api", state: "waiting" })] }, ({ container }) => {
@@ -446,14 +392,12 @@ test("PhoneHead: Hide the header keeps it folded in another conversation and aft
   );
 });
 
-test("PhoneHead: a folded head draws no line of asks or badges, though an epic it steers asks and its agents and shells run, round 8's D9", (t) => {
-  const asking = makeEpic("rota-export", { steering: "orr-api" });
-  return withHead(
+test("PhoneHead: a folded head draws no line of asks or badges, though its agents and shells run, round 8's D9", (t) =>
+  withHead(
     t.signal,
     {
       width: phoneWidth,
       rows: [row({ key: "sess", kind: "session", label: "api", state: "waiting", archiveKind: "session", archiveId: "orr-api" })],
-      epics: askingEpics([asking, "Which tide table?"]),
     },
     async ({ container, transport }) => {
       await showRow(container, "api");
@@ -470,8 +414,7 @@ test("PhoneHead: a folded head draws no line of asks or badges, though an epic i
       assert.equal(head.includes("asks"), false, "it names nothing that asks: the chat and the inbox say that");
       assert.equal(head.includes("agents"), false, "and no badge of what runs");
     },
-  );
-});
+  ));
 
 test("PhoneHead: focusing the reply box keeps the title row, and the header's fold", (t) =>
   withHead(t.signal, { width: phoneWidth }, async ({ container, transport }) => {

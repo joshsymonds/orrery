@@ -5,14 +5,6 @@ import { create, type MessageInitShape } from "@bufbuild/protobuf";
 
 import type { Conversation } from "./conversation";
 import {
-  EpicQuestionChoiceSchema,
-  EpicQuestionSchema,
-  EpicRecommendationSchema,
-  EpicSchema,
-  type Epic,
-  type EpicQuestion,
-} from "./gen/orrery/v1/epics_pb";
-import {
   ConversationStateSchema,
   HeadlessSessionSchema,
   OpenRequestSchema,
@@ -22,7 +14,7 @@ import {
   type Pane,
   type HeadlessSession,
 } from "./gen/orrery/v1/orrery_pb";
-import { epicAsk, conversationAsk, parkAsk, staleWords } from "./askmodel";
+import { conversationAsk, staleWords } from "./askmodel";
 import { rowsFrom, type Row } from "./rows";
 
 const secondsPerDay = 86400;
@@ -54,9 +46,9 @@ function requestOf(init: MessageInitShape<typeof OpenRequestSchema>): OpenReques
 }
 
 const permissionOptions = [
-  { n: 1, name: "Yes", does: "", recommended: false, why: "", answerable: true },
-  { n: 2, name: "Yes, and don’t ask again", does: "for commands like this one in this session", recommended: false, why: "", answerable: true },
-  { n: 3, name: "No", does: "and say what to do instead, below", recommended: false, why: "", answerable: true },
+  { n: 1, name: "Yes", does: "", answerable: true },
+  { n: 2, name: "Yes, and don’t ask again", does: "for commands like this one in this session", answerable: true },
+  { n: 3, name: "No", does: "and say what to do instead, below", answerable: true },
 ];
 
 test("Ask: a pane AskUserQuestion draws its options with descriptions and question 1 of 2 for two questions", () => {
@@ -82,17 +74,16 @@ test("Ask: a pane AskUserQuestion draws its options with descriptions and questi
     question: "Which database should the sample use?",
     command: null,
     options: [
-      { n: 1, name: "SQLite", does: "Embedded, one file", recommended: false, why: "", answerable: true },
-      { n: 2, name: "Postgres", does: "", recommended: false, why: "", answerable: true },
+      { n: 1, name: "SQLite", does: "Embedded, one file", answerable: true },
+      { n: 2, name: "Postgres", does: "", answerable: true },
     ],
     putOff: false,
     archive: { kind: "session", id: "orr-1" },
     target: { kind: "pane", id: "%3", host: "box", questionHash: "h1", changed: 1794700000 },
-    epic: null,
   });
 });
 
-test("Ask: a pane Bash permission reads its question and command with the three permission options in the design's words", () => {
+test("Ask: a pane Bash permission reads its question and command with the three permission options", () => {
   const stored = JSON.stringify({ tool: "Bash", input: { command: "make test" } });
 
   const model = conversationAsk(paneRow({ id: "%3", orreryId: "orr-1", question: stored, questionHash: "h2" }), null);
@@ -107,7 +98,6 @@ test("Ask: a pane Bash permission reads its question and command with the three 
     putOff: false,
     archive: { kind: "session", id: "orr-1" },
     target: { kind: "pane", id: "%3", host: "box", questionHash: "h2", changed: 1794700000 },
-    epic: null,
   });
 });
 
@@ -131,13 +121,12 @@ test("Ask: a session question and a session permission draw their served options
     question: "Which fix should I make?",
     command: null,
     options: [
-      { n: 1, name: "One query per week", does: "", recommended: false, why: "", answerable: true },
-      { n: 2, name: "Cache keepers", does: "", recommended: false, why: "", answerable: true },
+      { n: 1, name: "One query per week", does: "", answerable: true },
+      { n: 2, name: "Cache keepers", does: "", answerable: true },
     ],
     putOff: false,
     archive: { kind: "headless", id: row.id },
     target: { kind: "headless", id: row.id, requestId: "req-1", options: ["One query per week", "Cache keepers"] },
-    epic: null,
   });
 
   assert.deepEqual(conversationAsk(row, permission), {
@@ -147,13 +136,12 @@ test("Ask: a session question and a session permission draw their served options
     question: "Use Bash?",
     command: null,
     options: [
-      { n: 1, name: "allow", does: "", recommended: false, why: "", answerable: true },
-      { n: 2, name: "deny", does: "", recommended: false, why: "", answerable: true },
+      { n: 1, name: "allow", does: "", answerable: true },
+      { n: 2, name: "deny", does: "", answerable: true },
     ],
     putOff: false,
     archive: { kind: "headless", id: row.id },
     target: { kind: "headless", id: row.id, requestId: "req-2", options: ["allow", "deny"] },
-    epic: null,
   });
 });
 
@@ -177,7 +165,7 @@ test("Ask: a pane's plain-text question is answered by the three permission answ
   );
 });
 
-test("Ask: a pane AskUserQuestion option is drawn with its served label verbatim, and no option is marked recommended from its label", () => {
+test("Ask: a pane AskUserQuestion option is drawn with its served label verbatim", () => {
   const stored = JSON.stringify({
     questions: [
       {
@@ -193,13 +181,13 @@ test("Ask: a pane AskUserQuestion option is drawn with its served label verbatim
   const model = conversationAsk(paneRow({ id: "%3", orreryId: "orr-1", question: stored, questionHash: "h1" }), null);
 
   assert.deepEqual(model?.options, [
-    { n: 1, name: "SQLite (Recommended)", does: "Embedded, one file", recommended: false, why: "", answerable: true },
-    { n: 2, name: "Postgres", does: "", recommended: false, why: "", answerable: true },
+    { n: 1, name: "SQLite (Recommended)", does: "Embedded, one file", answerable: true },
+    { n: 2, name: "Postgres", does: "", answerable: true },
   ]);
   assert.deepEqual(model?.target, { kind: "pane", id: "%3", host: "box", questionHash: "h1", changed: 1794700000 });
 });
 
-test("Ask: a session option is drawn with its served label verbatim, and no option is marked recommended from its label", () => {
+test("Ask: a session option is drawn with its served label verbatim", () => {
   const served = ["One query per week (Recommended)", "Cache keepers"];
   const row = headlessRow({});
 
@@ -209,8 +197,8 @@ test("Ask: a session option is drawn with its served label verbatim, and no opti
   );
 
   assert.deepEqual(model?.options, [
-    { n: 1, name: "One query per week (Recommended)", does: "", recommended: false, why: "", answerable: true },
-    { n: 2, name: "Cache keepers", does: "", recommended: false, why: "", answerable: true },
+    { n: 1, name: "One query per week (Recommended)", does: "", answerable: true },
+    { n: 2, name: "Cache keepers", does: "", answerable: true },
   ]);
   assert.deepEqual(model?.target, { kind: "headless", id: row.id, requestId: "req-7", options: served });
 });
@@ -256,77 +244,10 @@ test("Ask: an option past the ninth is numbered but not answerable", () => {
   assert.equal(model?.options[9].answerable, false);
 });
 
-const epic: Epic = create(EpicSchema, {
-  id: "harbour-rota/rota-export",
-  repository: "harbour-rota",
-  path: "/home/owner/Code/harbour",
-  slug: "rota-export",
-  phaseAt: 1794700000n,
-  parked: "tz-fixtures failed twice",
-});
-
-test("Ask: an epic question draws its choices, with the recommended one's why, and a park draws Retry", () => {
-  const question: EpicQuestion = create(EpicQuestionSchema, {
-    id: "Q4",
-    text: "Bump the embedded tz database?",
-    asked: 1794700000n,
-    choices: [
-      create(EpicQuestionChoiceSchema, { id: "keep-pin", does: "Skip the Lisbon case." }),
-      create(EpicQuestionChoiceSchema, { id: "allow-bump", does: "Adds go.mod to this task." }),
-    ],
-    recommendation: create(EpicRecommendationSchema, { choice: "keep-pin", why: "Lisbon is not on any rota until March.", confidence: "high" }),
-  });
-
-  assert.deepEqual(epicAsk(epic, question), {
-    kind: "epic",
-    who: "harbour · rota-export",
-    asked: 1794700000,
-    question: "Bump the embedded tz database?",
-    command: null,
-    options: [
-      { n: 1, name: "keep-pin", does: "Skip the Lisbon case.", recommended: true, why: "Lisbon is not on any rota until March.", answerable: true },
-      { n: 2, name: "allow-bump", does: "Adds go.mod to this task.", recommended: false, why: "", answerable: true },
-    ],
-    putOff: false,
-    archive: null,
-    target: null,
-    epic: { id: "harbour-rota/rota-export", questionId: "Q4" },
-  });
-
-  assert.deepEqual(parkAsk(epic, "tz-fixtures failed twice"), {
-    kind: "park",
-    who: "harbour · rota-export",
-    asked: 1794700000,
-    question: "tz-fixtures failed twice",
-    command: null,
-    options: [{ n: 1, name: "Retry", does: "Run the parked work again", recommended: false, why: "", answerable: true }],
-    putOff: false,
-    archive: null,
-    target: null,
-    epic: { id: "harbour-rota/rota-export", questionId: "" },
-  });
-});
-
 test("Ask: staleWords is null before a full day and reads the days from a day on", () => {
   const now = 1794700000;
 
   assert.equal(staleWords(now - (23 * 3600 + 59 * 60), now), null);
   assert.equal(staleWords(now - secondsPerDay, now), "1 day");
   assert.equal(staleWords(now - 5 * secondsPerDay, now), "5 days");
-});
-
-test("SteererHolds: a question its steerer escalated asks as the owner's, carrying the escalation line", () => {
-  const question: EpicQuestion = create(EpicQuestionSchema, {
-    id: "Q5",
-    text: "Retry the gate?",
-    asked: 1794700000n,
-    steererHeld: false,
-    escalated: 1794700300n,
-    escalationBy: "conversation",
-    escalationSession: "sess-steer",
-    escalationReason: "the owner decides release scope",
-  });
-  const model = epicAsk(epic, question);
-  assert.equal(model.escalation, "escalated by session sess-steer: the owner decides release scope");
-  assert.deepEqual(model.epic, { id: "harbour-rota/rota-export", questionId: "Q5" });
 });

@@ -1,160 +1,97 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
-import { ProjectTreeApp } from "./testprojecttree";
+import { App } from "./app";
 import { createClients, createTransport } from "./client";
-import { type EpicsView, epicsView } from "./epics";
-import { contracts as contractList } from "./fixtures/contracts";
-import type { Contract } from "./gen/orrery/v1/contracts_pb";
-import { type Epic, EpicSchema, type EpicsGetResponse, EpicsGetResponseSchema } from "./gen/orrery/v1/epics_pb";
 import type { Address } from "./router";
 import type { Row } from "./rows";
 import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testdom";
+import { turn, until } from "./testwait";
 
-// Each test's name carries the token HeldLayout, FoldBack or OpenColour: HeldLayout is an opened epic or contract held as a
-// card set into its conversation, FoldBack is Fold back and the ] key, and OpenColour is the open colour the held thing and
-// its tree marks draw. The checks read the DOM and the declarations of style.css, never pixels or the clock. Each test mounts
+// Each test's name carries the token HeldLayout or FoldBack: HeldLayout is a running thing held as a card set into its
+// conversation, and FoldBack is Fold back and the ] key. The checks read the DOM, never pixels or the clock. Each test mounts
 // App at a window width of its own, since the layout reads the width when App mounts.
 
 const now = 1000;
-const repository = "widgets-5d0c1a7";
 const desk = 1600;
 
-type Clients = ReturnType<typeof createClients>;
-
-// Setup is what App is drawn with: its rows, its epics, its contracts and its address.
-interface Setup {
-  rows?: Row[];
-  epics?: EpicsView;
-  contracts?: Contract[];
-  address?: Address;
-}
-
-// Mount is what a check gets: the container App draws into, and rerender, which draws App again with the setup given.
-interface Mount {
-  container: HTMLElement;
-  rerender: (setup: Setup) => Promise<void>;
-}
-
-// fakeFetch answers each unary call with an empty message, and holds each conversation stream open.
-async function fakeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  const path = new URL(new Request(input, init).url).pathname;
-  if (path.endsWith("/WatchConversation")) {
-    return new Response(new ReadableStream<Uint8Array>(), {
-      status: 200,
-      headers: { "content-type": "application/connect+json" },
-    });
-  }
-  return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
-}
-
-function row(init: Partial<Row> & Pick<Row, "key">): Row {
+// sessionRow is the headless session s1, whose conversation runs one sub-agent.
+function sessionRow(): Row {
   return {
-    putOff: false,
-    tool: "",
-    id: init.key,
-    kind: "pane",
-    label: init.key,
-    project: "/work/app",
-    host: "box",
-    state: "done",
+    key: "session:s1",
+    id: "s1",
+    archiveId: "s1",
+    kind: "session",
+    archiveKind: "session",
+    label: "auth work",
+    project: "/work/api",
+    host: "",
+    state: "working",
     summary: "",
     question: "",
     questionHash: "",
+    tool: "",
     changed: 0,
     seen: 0,
     unseen: false,
     archived: false,
-    archiveKind: "none",
-    archiveId: "",
-    ...init,
+    putOff: false,
   };
 }
 
-// steererRow is the session row s1, which steers the epics these tests name.
-function steererRow(): Row {
-  return row({
-    key: "session:s1",
-    id: "s1",
-    kind: "session",
-    host: "",
-    label: "auth work",
-    project: "/work/api",
-    archiveId: "s1",
-    archiveKind: "session",
-  });
+const address: Address = { view: "inbox", entry: { kind: "session", id: "s1" } };
+
+// runningState is the conversation as its stream reports it: a sub-agent running for 125 seconds.
+const runningState = {
+  transcript: "t1",
+  seq: "1",
+  reset: true,
+  items: [],
+  state: {
+    background: [
+      {
+        id: "agent-1",
+        type: "agent",
+        description: "Find the caller",
+        subagentType: "Explore",
+        status: "running",
+        started: String(now - 125),
+      },
+    ],
+  },
+};
+
+// envelope is one message on the Connect stream: a flag byte, a 4-byte length and the JSON payload.
+function envelope(message: object): Uint8Array {
+  const payload = new TextEncoder().encode(JSON.stringify(message));
+  const bytes = new Uint8Array(5 + payload.byteLength);
+  new DataView(bytes.buffer).setUint32(1, payload.byteLength);
+  bytes.set(payload, 5);
+  return bytes;
 }
 
-// conversationRow is the session row of the conversation that proposed the tide-alerts contract.
-function conversationRow(): Row {
-  return row({
-    key: "session:sess-tide-16",
-    id: "sess-tide-16",
-    label: "tide work",
-    archiveId: "sess-tide-16",
-    archiveKind: "session",
-  });
+// fakeFetch answers each unary call with an empty message, and each conversation stream with runningState, held open.
+async function fakeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const path = new URL(new Request(input, init).url).pathname;
+  if (path.endsWith("/WatchConversation")) {
+    const body = new ReadableStream<Uint8Array>({ start: (controller) => controller.enqueue(envelope(runningState)) });
+    return new Response(body, { status: 200, headers: { "content-type": "application/connect+json" } });
+  }
+  return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
 }
 
-function epicOf(slug: string, steering: string, init: MessageInitShape<typeof EpicSchema> = {}): Epic {
-  return create(EpicSchema, {
-    id: `${repository}/${slug}`,
-    repository,
-    slug,
-    outcome: "",
-    live: true,
-    steering,
-    ...init,
-  });
-}
+// agentLine is the running sub-agent's line above the composer, which opens it.
+const agentLine = '[aria-label="running now"] .activity-line';
 
-// view is the epics view of the epics, each with a detail whose summary names its slug.
-function view(epics: Epic[]): EpicsView {
-  const details = epics.map((epic): [string, EpicsGetResponse] => [
-    epic.id,
-    create(EpicsGetResponseSchema, { epic, summary: `Ship ${epic.slug}` }),
-  ]);
-  return epicsView(epics, new Map(details));
-}
-
-// epicAddress is the address of an epic's page.
-function epicAddress(slug: string): Address {
-  return { view: "inbox", entry: { kind: "epic", id: `${repository}/${slug}`, page: { kind: "epic" } } };
-}
-
-const steererAddress: Address = { view: "inbox", entry: { kind: "session", id: "s1" } };
-const contractAddress: Address = { view: "inbox", entry: { kind: "contract", id: "tidepool/tide-alerts" } };
-
-const alpha = epicOf("alpha", "s1");
-
-// draw renders App over the setup in the container.
-function draw(container: HTMLElement, clients: Clients, setup: Setup): Promise<void> {
-  return act(() => {
-    render(
-      <ProjectTreeApp
-        rows={setup.rows ?? []}
-        now={now}
-        clients={clients}
-        epics={setup.epics}
-        contracts={setup.contracts}
-        address={setup.address}
-      />,
-      container,
-    );
-  });
-}
-
-// mountApp mounts App at width in a fresh DOM and runs check with the mount. App is unmounted and the DOM removed when the
-// test ends, or as soon as signal aborts first.
+// mountApp mounts App at width in a fresh DOM on the session, waits for its sub-agent's line, and runs check. App is unmounted
+// and the DOM removed when the test ends, or as soon as signal aborts first.
 async function mountApp(
   signal: AbortSignal,
   width: number,
-  setup: Setup,
-  check: (mount: Mount) => void | Promise<void>,
+  check: (container: HTMLElement) => void | Promise<void>,
 ): Promise<void> {
   const window = installTestDom();
   window.innerWidth = width;
@@ -169,124 +106,97 @@ async function mountApp(
     await removeTestDom(window);
   });
   try {
-    await draw(container, clients, setup);
-    await check({ container, rerender: (next) => draw(container, clients, next) });
+    await act(() => {
+      render(<App rows={[sessionRow()]} now={now} clients={clients} address={address} />, container);
+    });
+    await until(signal, () => container.querySelector(agentLine) !== null, "the sub-agent's activity line", {
+      step: () => act(turn),
+    });
+    await check(container);
   } finally {
     await teardown();
   }
 }
 
-// press clicks an element and lets Preact draw what the click changed.
-async function press(element: HTMLElement): Promise<void> {
+// required is the element that matches selector under root, which must be drawn.
+function required(root: ParentNode, selector: string): HTMLElement {
+  const found = root.querySelector<HTMLElement>(selector);
+  assert.ok(found !== null, `no element matches ${selector}`);
+  return found;
+}
+
+// press clicks the first element that matches selector, and lets Preact draw what the click changed.
+async function press(container: HTMLElement, selector: string): Promise<void> {
+  const element = required(container, selector);
   await act(() => {
-    element.dispatchEvent(new Event("click"));
+    element.click();
   });
-}
-
-// pressKey sends a key to the document, as the keyboard does.
-async function pressKey(key: string): Promise<void> {
-  await act(() => {
-    document.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
-  });
-}
-
-// childOf is the child of parent that matches the selector, or null when none does.
-function childOf(parent: Element, selector: string): HTMLElement | null {
-  return ([...parent.children].find((child) => child.matches(selector)) as HTMLElement | undefined) ?? null;
-}
-
-// heldColumn is the conversation's column when it holds a thing, or null.
-function heldColumn(container: HTMLElement): HTMLElement | null {
-  return container.querySelector<HTMLElement>("section.read.held");
 }
 
 // foldBack is the Fold back control of the held card.
-function foldBack(container: HTMLElement): HTMLElement {
-  const control = container.querySelector<HTMLElement>("article.held-card button[aria-label=\"Fold back\"]");
-  assert.ok(control !== null, "the held card draws Fold back");
-  return control;
-}
+const foldBack = 'article.held-card button[aria-label="Fold back"]';
 
-test("HeldLayout: an opened epic is an article.held-card inside the conversation's section.read.held, after its head and before its reader, and no aside.rpanel draws it", (t) =>
-  mountApp(t.signal, desk, { rows: [steererRow()], epics: view([alpha]), address: epicAddress("alpha") }, ({ container }) => {
-    const held = heldColumn(container);
-    assert.ok(held !== null, "the conversation's column is held");
-    const card = childOf(held, "article.held-card");
-    const head = childOf(held, ".convo-head");
-    const reader = childOf(held, ".reader");
-    assert.ok(card !== null, "the epic's card is set into the column");
-    assert.ok(head !== null && reader !== null, "the head and the reader are drawn in the column");
+test("HeldLayout: an opened sub-agent is an article.held-card inside the conversation's section.read.held, after its head and before its reader, and no aside.rpanel draws it", (t) =>
+  mountApp(t.signal, desk, async (container) => {
+    assertNone(container.querySelector("article.held-card"), "no card is held before the press");
+    await press(container, agentLine);
+    const held = required(container, "section.read.held");
     const children = [...held.children];
-    assert.ok(children.indexOf(head) < children.indexOf(card), "the card comes after the head");
-    assert.ok(children.indexOf(card) < children.indexOf(reader), "the card comes before the reader");
-    assertNone(container.querySelector("aside.rpanel"), "no side panel draws the epic");
+    const card = children.indexOf(required(held, ":scope > article.held-card"));
+    assert.ok(children.indexOf(required(held, ":scope > .convo-head")) < card, "the card comes after the head");
+    assert.ok(card < children.indexOf(required(held, ":scope > .reader")), "the card comes before the reader");
+    assertNone(container.querySelector("aside.rpanel"), "no side panel draws the sub-agent");
   }));
 
-test("HeldLayout: a contract opens the same way, its card set into its conversation's column after the head and before the reader", (t) =>
-  mountApp(
-    t.signal,
-    desk,
-    { rows: [conversationRow()], contracts: contractList.contracts, address: contractAddress },
-    ({ container }) => {
-      const held = heldColumn(container);
-      assert.ok(held !== null, "the conversation's column is held");
-      const card = childOf(held, 'article.held-card[data-kind="contract"]');
-      const head = childOf(held, ".convo-head");
-      const reader = childOf(held, ".reader");
-      assert.ok(card !== null, "the contract's card is set into the column");
-      assert.ok(head !== null && reader !== null, "the head and the reader are drawn in the column");
-      const children = [...held.children];
-      assert.ok(children.indexOf(head) < children.indexOf(card), "the card comes after the head");
-      assert.ok(children.indexOf(card) < children.indexOf(reader), "the card comes before the reader");
-      assertNone(container.querySelector("aside.rpanel"), "no side panel draws the contract");
-    },
-  ));
-
-test("HeldLayout: the tree draws the tab and both necks for the held epic", (t) =>
-  mountApp(t.signal, desk, { rows: [steererRow()], epics: view([alpha]), address: epicAddress("alpha") }, ({ container }) => {
-    assert.ok(container.querySelector('.list .convo-block[data-held="tab"]'), "the conversation draws its tab");
-    assert.ok(container.querySelector('.list .row[data-held="convo"]'), "the conversation's row is the first neck");
-    assert.ok(container.querySelector('.list .row[data-held="open"]'), "the epic's row is the open neck");
+test("HeldLayout: the inbox marks the conversation's row for the held sub-agent, which it draws no row for", (t) =>
+  mountApp(t.signal, desk, async (container) => {
+    await press(container, agentLine);
+    const held = container.querySelectorAll(".list [data-held]");
+    assert.equal(held.length, 1, "one row of the tree is marked");
+    assert.equal(held[0].getAttribute("data-held"), "convo", "the conversation's row is the neck");
+    assert.equal(held[0].getAttribute("data-key"), "session:s1");
   }));
 
-test("HeldLayout: the head draws no work link while the epic is held", (t) =>
-  mountApp(t.signal, desk, { rows: [steererRow()], epics: view([alpha]), address: steererAddress }, async ({ container, rerender }) => {
-    assert.ok(container.querySelector(".convo-head .wlink") !== null, "before the epic is held the head names its work link");
-    await rerender({ rows: [steererRow()], epics: view([alpha]), address: epicAddress("alpha") });
-    assertNone(container.querySelector(".convo-head .wlink"), "held, the head names no work link");
-  }));
-
-test("HeldLayout: the card's head is its one title row: it names the epic, draws no back button, and the page under it draws no title row of its own", (t) =>
-  mountApp(t.signal, desk, { rows: [steererRow()], epics: view([alpha]), address: epicAddress("alpha") }, ({ container }) => {
-    const head = container.querySelector<HTMLElement>("article.held-card > .held-head");
-    assert.ok(head !== null, "the card draws its head");
+test("HeldLayout: the card's head is its one title row: it names the sub-agent and draws no back button", (t) =>
+  mountApp(t.signal, desk, async (container) => {
+    await press(container, agentLine);
+    const head = required(container, "article.held-card > .held-head");
     assertNone(head.querySelector(".back"), "the head draws no back button");
-    assert.equal(head.querySelector(".held-title")?.textContent, "alpha", "the head names the epic");
-    assertNone(container.querySelector("article.held-card .held-body .epic-page > .title-row"), "round 8's recordTitle: one head");
+    assert.equal(head.querySelector(".held-title")?.textContent, "Explore · Find the caller", "the head names the sub-agent");
+    assertNone(container.querySelector("article.held-card .held-body .title-row"), "the page under it draws no title row");
   }));
 
-test("HeldLayout: between 760 and 1250 the inbox draws as its rail with its neck and the open mark, and the card is held", (t) =>
-  mountApp(t.signal, 1000, { rows: [steererRow()], epics: view([alpha]), address: epicAddress("alpha") }, ({ container }) => {
+test("HeldLayout: between 760 and 1250 the inbox draws as its rail while the card is held, and as the list again once it folds back", (t) =>
+  mountApp(t.signal, 1000, async (container) => {
+    assertNone(container.querySelector('.panes[data-inbox="collapsed"]'), "the list is drawn before the press");
+    await press(container, agentLine);
+    required(container, "article.held-card");
     assert.equal(container.querySelector(".panes")?.getAttribute("data-inbox"), "collapsed", "the inbox draws as its rail");
-    assert.ok(container.querySelector("nav.rail") !== null, "the rail is drawn");
-    assert.ok(container.querySelector('.rail-lineage .lmark.lconv[data-held="convo"]') !== null, "the rail's conversation mark is its neck");
-    assert.ok(container.querySelector('.rail-lineage .lmark.open[data-held="open"]') !== null, "the rail's open mark is drawn");
-    assert.ok(container.querySelector('article.held-card[data-kind="epic"]') !== null, "the epic is held");
+    required(container, "nav.rail");
+    await press(container, foldBack);
+    assertNone(container.querySelector('.panes[data-inbox="collapsed"]'), "the list is drawn again");
   }));
 
 test("FoldBack: a press on Fold back leaves the conversation alone with the cursor on its row, and no row is held", (t) =>
-  mountApp(t.signal, desk, { rows: [steererRow()], epics: view([alpha]), address: epicAddress("alpha") }, async ({ container }) => {
-    await press(foldBack(container));
+  mountApp(t.signal, desk, async (container) => {
+    await press(container, agentLine);
+    await press(container, foldBack);
     assertNone(container.querySelector("article.held-card"), "Fold back folds the card back");
-    assert.ok(container.querySelector(".reader") !== null, "the conversation's reader is still drawn");
+    required(container, ".reader");
     assert.equal(container.querySelector(".list .row.cur")?.getAttribute("data-key"), "session:s1", "the cursor rests on the conversation's row");
     assert.equal(container.querySelectorAll(".list [data-held]").length, 0, "no row of the tree is held");
   }));
 
 test("FoldBack: ] cannot open or close the held card", (t) =>
-  mountApp(t.signal, desk, { rows: [steererRow()], epics: view([alpha]), address: epicAddress("alpha") }, async ({ container }) => {
-    await pressKey("]");
-    await press(foldBack(container));
-    await pressKey("]");
+  mountApp(t.signal, desk, async (container) => {
+    const pressKey = () =>
+      act(() => {
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "]", bubbles: true }));
+      });
+    await press(container, agentLine);
+    await pressKey();
+    required(container, "article.held-card");
+    await press(container, foldBack);
+    await pressKey();
     assertNone(container.querySelector("article.held-card"), "] leaves the card folded");
   }));

@@ -127,7 +127,7 @@ test("BlockingActivityLine: a call of another tool draws its label as words, not
 test("BlockingActivityLine: a call's card holds its label in full, as machine text, and says it has run for its clock", () =>
   withDom((container) => {
     const [line] = activityOf(conversationOf([], blockingCall("Bash", "go test ./internal/rota -count=1", 125)));
-    const thing = runningThingOf(line, null, []);
+    const thing = runningThingOf(line, []);
     draw(container, <RunningCard thing={thing ?? assert.fail("no thing")} now={now} />);
 
     assert.equal(one(container, ".running-brief.mono code").textContent, "go test ./internal/rota -count=1");
@@ -137,7 +137,7 @@ test("BlockingActivityLine: a call's card holds its label in full, as machine te
     );
   }));
 
-test("BlockingActivityLine: the call's line sits after a step, an agent and a shell under the same fold of three", () => {
+test("BlockingActivityLine: the call's line sits after the agents and the shells under the same fold of three", () => {
   const opened: string[] = [];
   return withDom((container) => {
     const lines = activityOf(
@@ -145,7 +145,7 @@ test("BlockingActivityLine: the call's line sits after a step, an agent and a sh
         [
           runningTask("shell", "shell", "just dev", 900),
           runningTask("agent", "agent", "Find the caller", 90, { subagentType: "Explore" }),
-          runningTask("scout", "step", "Who is on shift?", 60),
+          runningTask("scout", "agent", "Who is on shift?", 60, { subagentType: "scout" }),
         ],
         blockingCall("Bash", "go test ./internal/rota -count=1", 125),
       ),
@@ -154,8 +154,8 @@ test("BlockingActivityLine: the call's line sits after a step, an agent and a sh
 
     assert.deepEqual(
       textsOf(container, ".activity-line:not(.more) .who"),
-      ["scout", "Explore", "shell"],
-      "the step, the agent and the shell are drawn, and the call folds",
+      ["Explore", "scout", "shell"],
+      "the agents and the shell are drawn, and the call folds",
     );
     assert.equal(one(container, ".activity-line.more").textContent, "and 1 more running");
     act(() => one(container, ".activity-line.more").click());
@@ -254,7 +254,7 @@ function callLine(container: HTMLElement): HTMLElement | null {
 
 // callCard is the held card of the call, or null when none is drawn.
 function callCard(container: HTMLElement): HTMLElement | null {
-  return container.querySelector<HTMLElement>('article.held-card[data-kind="running"]:not([data-move="leave"])');
+  return container.querySelector<HTMLElement>('article.held-card:not([data-move="leave"])');
 }
 
 // withApp mounts the page with the rows given over a fake transport, and runs check on the container and the streams

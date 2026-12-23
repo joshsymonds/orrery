@@ -1,5 +1,5 @@
 // The stories of Dir: a project's card in the four states round 6 draws it, on the fixture projects, in the inbox column.
-// The conversations under each head are drawn as the inbox draws them, each row with what it steers under it, and the
+// The conversations under each head are drawn as the inbox draws them, and the
 // projects are what buildTree makes of the fixture rows.
 
 import type { VNode } from "preact";
@@ -21,9 +21,6 @@ const now = Date.parse(liveEpoch) / 1000;
 // projects are the fixture projects, as the inbox tree places the fixture rows on the serving host.
 const projects = buildTree({
   rows: rowsFrom(shippedSlices.panes.panes, shippedSlices.sessions.sessions, shippedSlices.headless.sessions),
-  epics: shippedSlices.epics.epics,
-  details: shippedSlices.gets,
-  contracts: shippedSlices.contracts.contracts,
   host: shippedSlices.host.host,
   view: "inbox",
 });
@@ -58,20 +55,10 @@ function line(row: Row): VNode {
   );
 }
 
-// convoRows draws each conversation of convos as the inbox draws it: its row, with what it steers hung under it, and its
-// ended epics folded under it, shut.
+// convoRows draws each conversation of convos as the inbox draws it.
 function convoRows(convos: readonly Convo[]): VNode[] {
   return convos.map((convo) => (
-    <ConvoRowView
-      key={convo.key}
-      convo={convo}
-      now={now}
-      cursorKey=""
-      endedOpen={false}
-      onEnded={noop}
-      renderRow={line}
-      onSelect={noop}
-    />
+    <ConvoRowView key={convo.key} convo={convo} renderRow={line} onSelect={noop} />
   ));
 }
 

@@ -1,17 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
 import { App } from "./app";
-import type { Address } from "./router";
 import { createClients, createTransport } from "./client";
-import { epicsView, type EpicsView } from "./epics";
 import { accepting, carried, clientsOver, FakeInbox, inboxSendPath, sentJson } from "./fakeinbox";
-import { EpicSchema, EpicStepSchema } from "./gen/orrery/v1/epics_pb";
 import type { ClientMessage } from "./gen/orrery/v1/inbox_pb";
 import type { SayRequest } from "./gen/orrery/v1/orrery_pb";
 import type { Row } from "./rows";
@@ -29,7 +25,6 @@ const interruptPath = "/orrery.v1.Control/Interrupt";
 const pullPath = "/orrery.v1.Panes/PullQueued";
 const takeBackFailedText = "could not take the queued messages back";
 const interruptFailedText = "could not interrupt";
-const widgetsRepo = "widgets-5d0c1a7";
 
 type Clients = ReturnType<typeof createClients>;
 
@@ -188,20 +183,6 @@ const sessionRow = row({
   seen: 30,
 });
 
-// oneEpic is a live epic with two running steps, and no detail.
-function oneEpic(): EpicsView {
-  const step = (id: string) => create(EpicStepSchema, { id, task: id, agent: "builder", doing: "", held: false });
-  const epic = create(EpicSchema, {
-    id: `${widgetsRepo}/first`,
-    repository: widgetsRepo,
-    slug: "first",
-    outcome: "",
-    live: true,
-    runningSteps: [step("s1"), step("s2")],
-  });
-  return epicsView([epic], new Map());
-}
-
 async function press(key: string): Promise<void> {
   await act(() => {
     document.dispatchEvent(new KeyboardEvent("keydown", { key, cancelable: true }));
@@ -231,7 +212,7 @@ function until(signal: AbortSignal, check: () => boolean, what: string): Promise
 // the DOM removed when the test ends, or as soon as the test's signal aborts first.
 async function withApp(
   signal: AbortSignal,
-  props: { rows: Row[]; epics?: EpicsView; address?: Address },
+  props: { rows: Row[] },
   check: (container: HTMLElement, fake: FakeServer) => Promise<void>,
 ): Promise<void> {
   const window = installTestDom();
@@ -248,7 +229,7 @@ async function withApp(
   });
   try {
     await act(() => {
-      render(<App rows={props.rows} now={now} clients={fake.clients} epics={props.epics} address={props.address} />, container);
+      render(<App rows={props.rows} now={now} clients={fake.clients} />, container);
     });
     await check(container, fake);
   } finally {
@@ -390,18 +371,6 @@ test("EscapeInterrupt: Escape on a working pane marks no interrupt, so its line 
     await press("Escape");
     await until(t.signal, () => carried(fake.inbox.messages, "sendKeys").length === 1, "the Escape key");
     assert.equal(headWord(container), "working");
-  }));
-
-test("EscapeInterrupt: Escape in a step's box calls neither Control.Interrupt nor Control.Withdraw", (t) =>
-  withApp(t.signal, { rows: [], epics: oneEpic(), address: { view: "inbox", entry: { kind: "step", id: "s1" } } }, async (container, fake) => {
-    assert.equal(container.querySelector(".title-row .crumb.here")?.textContent, "s1");
-
-    const box = composer(container);
-    assert.equal(document.activeElement === box, true);
-    await pressIn(box, "Escape");
-    assert.equal(document.activeElement === box, true, "Escape keeps focus in the step box");
-    assert.equal(fake.callsTo(withdrawPath).length, 0);
-    assert.equal(fake.callsTo(interruptPath).length, 0);
   }));
 
 test("EscapeInterrupt: composer text already present is kept ahead of the returned messages", (t) =>

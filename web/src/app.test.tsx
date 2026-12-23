@@ -3,26 +3,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { create, type MessageInitShape } from "@bufbuild/protobuf";
+import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
-import { ProjectTreeApp } from "./testprojecttree";
+import { App } from "./app";
 import { createClients, createTransport } from "./client";
-import { type EpicsView, epicsView } from "./epics";
 import { accepting, carried, FakeInbox } from "./fakeinbox";
-import { type Contract, ContractSchema } from "./gen/orrery/v1/contracts_pb";
-import {
-  type Epic,
-  EpicLedgerFindingSchema,
-  EpicReviewVerdictSchema,
-  EpicSchema,
-  type EpicStep,
-  EpicStepSchema,
-  type EpicsGetResponse,
-  EpicsGetResponseSchema,
-} from "./gen/orrery/v1/epics_pb";
 import type { ClientMessage } from "./gen/orrery/v1/inbox_pb";
 import { type HostStatusResponse, HostStatusResponseSchema } from "./gen/orrery/v1/orrery_pb";
 import type { Viewing } from "./presence";
@@ -42,9 +30,8 @@ const pullPath = "/orrery.v1.Panes/PullQueued";
 const queuedText = "queued words";
 const markPanePath = "/orrery.v1.Panes/MarkSeen";
 const markSessionPath = "/orrery.v1.Control/Seen";
-const seenEpicPath = "/orrery.v1.Epics/Seen";
-const archivePath = "/orrery.v1.Epics/Archive";
-const unarchivePath = "/orrery.v1.Epics/Unarchive";
+const archivePath = "/orrery.v1.Control/Archive";
+const unarchivePath = "/orrery.v1.Control/Unarchive";
 const seenFailedText = "could not mark seen";
 // askRefusedText is the Ask's note for an answer the server refused or failed.
 const askRefusedText = "Not answered: the question changed before your answer arrived. This is what it asks now.";
@@ -58,19 +45,7 @@ function answersSent(fake: FakeServer) {
 function keysSent(fake: FakeServer) {
   return carried(fake.inbox.messages, "sendKeys");
 }
-const nudgePath = "/orrery.v1.Steps/Nudge";
-const holdPath = "/orrery.v1.Steps/Hold";
-const stopStepPath = "/orrery.v1.Steps/Stop";
-const refusedNudgeText = "step is not running";
-const getEpicPath = "/orrery.v1.Epics/Get";
-const deliveryGetPath = "/orrery.v1.Delivery/Get";
-const moveEpicPath = "/orrery.v1.Epics/Move";
-const historyPath = "/orrery.v1.Epics/History";
-const pauseEpicPath = "/orrery.v1.Epics/Pause";
-const resumeEpicPath = "/orrery.v1.Epics/Resume";
-const stopEpicPath = "/orrery.v1.Epics/Stop";
-const retryEpicPath = "/orrery.v1.Epics/Retry";
-const answerEpicPath = "/orrery.v1.Epics/Answer";
+
 const startSessionPath = "/orrery.v1.Control/Start";
 const pickerAskPath = "/orrery.v1.Picker/Ask";
 const pickerRunPath = "/orrery.v1.Picker/Run";
@@ -87,8 +62,6 @@ interface Props {
   now: number;
   clients: Clients;
   seen: Seen;
-  epics?: EpicsView;
-  contracts?: Contract[];
   host?: HostStatusResponse | null;
   onViewing?: (viewing: Viewing) => void;
 }
@@ -105,11 +78,9 @@ interface Call {
 // the test feeds through emit. Every call is recorded, and closeStreams ends the ones still open.
 class FakeServer {
   readonly calls: Call[] = [];
-  // inbox takes the page's Inbox.Send messages. An epic answer is carried to epicAnswer, which refuses it as refuseNext
-  // queues for its path. A say is carried to Control.Say and a send-text to Panes.SendText, and each answers at once,
-  // unless the test holds its path. A session's answer and keys are taken and answered at once.
+  // inbox takes the page's Inbox.Send messages. A say is carried to Control.Say and a send-text to Panes.SendText, and
+  // each answers at once, unless the test holds its path. A session's answer and keys are taken and answered at once.
   readonly inbox = new FakeInbox({
-    epics: { answer: () => this.epicAnswer() },
     control: { ...accepting.control, say: () => this.carry(sayPath) },
     panes: { ...accepting.panes, sendText: () => this.carry(sendTextPath) },
   });
@@ -171,17 +142,6 @@ class FakeServer {
 
   readonly clients: Clients = this.inbox.clients(createTransport({ baseUrl: "https://orrery.test", fetch: this.fetch }));
 
-  // epicAnswer answers an Epics.Answer the inbox carries: refused as failed_precondition once when refuseNext queues it,
-  // and answered empty otherwise.
-  private epicAnswer(): object {
-    const refusal = this.refuseNext.get(answerEpicPath);
-    if (refusal !== undefined) {
-      this.refuseNext.delete(answerEpicPath);
-      throw new ConnectError(refusal, Code.FailedPrecondition);
-    }
-    return {};
-  }
-
   // carry answers a message the inbox carries to the old call at path, once the gate the test holds for path opens.
   private async carry(path: string): Promise<object> {
     const gate = this.holds.get(path);
@@ -235,11 +195,6 @@ class FakeServer {
       }
     }
   }
-}
-
-// epicAnswers are the Epics.Answer requests the page sent, in the order the fake inbox took them.
-function epicAnswers(fake: FakeServer) {
-  return fake.inbox.messages.flatMap((message) => (message.body.case === "epicAnswer" ? [message.body.value] : []));
 }
 
 // A clock whose timers fire only when the test advances time.
@@ -412,14 +367,12 @@ function fixture(): Row[] {
 async function mount(container: HTMLElement, props: Props): Promise<void> {
   await act(() => {
     render(
-      <ProjectTreeApp
+      <App
         rows={props.rows}
         now={props.now}
         clients={props.clients}
         seenClock={props.seen.clock}
         seenWindow={props.seen.window}
-        epics={props.epics}
-        contracts={props.contracts}
         host={props.host}
         onViewing={props.onViewing}
       />,
@@ -527,12 +480,9 @@ function readerText(container: HTMLElement): string {
   return container.querySelector(".reader")?.textContent ?? "";
 }
 
-// readerHead is the title row the cursor's reader opens with: a row's title row inside its head, or a step's title row.
-// It is null when that reader draws neither.
+// readerHead is the title row the cursor's reader opens with, or null when that reader draws none.
 function readerHead(container: HTMLElement): Element | null {
-  return container.querySelector(
-    'section[aria-label="reader"] > .convo-head > .title-row, section[aria-label="reader"] > .title-row',
-  );
+  return container.querySelector('section[aria-label="reader"] > .convo-head > .title-row');
 }
 
 // pinnedHead is the title row the pinned reader opens with, or null when no row is pinned.
@@ -675,7 +625,7 @@ function filterInput(container: HTMLElement): HTMLInputElement {
 }
 
 function rowKeys(container: HTMLElement): string[] {
-  return [...container.querySelectorAll(".row[data-key]:not(.standin)")].map((element) => element.getAttribute("data-key") ?? "");
+  return [...container.querySelectorAll(".row[data-key]")].map((element) => element.getAttribute("data-key") ?? "");
 }
 
 function cursorKey(container: HTMLElement): string | null {
@@ -1020,44 +970,6 @@ test("a session's conversation draws the title row: no back button at the desk, 
     assert.equal(dockBox(container)?.querySelector(".statebar .name") === null, true);
   }));
 
-test("a step's head names its epic, agent and round, then the step, and its dock's line runs from the step's start", (t) => {
-  const running = makeStep("s1", { started: BigInt(now - 60) });
-  const epics = epicsView([makeEpic(widgetsRepo, "first", { runningSteps: [running] })], new Map());
-  return withApp(t.signal, { epics }, async (container, fake) => {
-    await onStepOne(t.signal, container, fake);
-    assert.deepEqual(crumbTexts(readerHead(container)), ["first › builder · step · round 1", "s1"]);
-    assert.equal(dockWord(container), "running");
-    assert.equal(dockBox(container)?.querySelector(".statebar .clock")?.textContent, "1:00");
-  });
-});
-
-test("a held step's dock line reads held with no clock", (t) => {
-  const held = makeStep("s1", { held: true });
-  const epics = epicsView([makeEpic(widgetsRepo, "first", { runningSteps: [held] })], new Map());
-  return withApp(t.signal, { epics }, async (container, fake) => {
-    await onStepOne(t.signal, container, fake);
-    assert.equal(dockWord(container), "held");
-    assert.equal(dockBox(container)?.querySelector(".statebar .clock") === null, true);
-  });
-});
-
-test("each step box takes its own step's held flag, and a box the cursor left keeps its own", (t) => {
-  const epics = epicsView(
-    [makeEpic(widgetsRepo, "first", { runningSteps: [makeStep("s1", { held: true }), makeStep("s2")] })],
-    new Map(),
-  );
-  return withApp(t.signal, { epics }, async (container, fake) => {
-    await onStepOne(t.signal, container, fake);
-    assert.equal(toneOf(composer(container)), "held");
-    assert.equal(composer(container).placeholder, "Nudge s1. It resumes with your words");
-    await nav.rowAt(1);
-    assert.equal(cursorKey(container), "step:s2");
-    assert.equal(toneOf(composer(container)), "working");
-    assert.equal(composer(container).placeholder, "Nudge s2. It interrupts the turn, then gives it your words");
-    assert.equal(toneOf(stepInputNamed(container, "s1")), "held", "s1's hidden box keeps its held tone");
-  });
-});
-
 test("a working pane's delta puts its tool and time on the dock's line, and draws no note under the reader", (t) =>
   withApp(t.signal, {}, async (container, fake) => {
     await until(t.signal, () => fake.callsTo(paneWatchPath).length === 1, "the pane stream");
@@ -1161,65 +1073,6 @@ test("the cursor's reader is its head, its conversation and its foot, and nothin
       "div.reader",
       "div.send",
     ]);
-  }));
-
-test("a step's reader is its title row, its conversation and its foot, and nothing else", (t) =>
-  withApp(t.signal, { epics: oneEpic() }, async (container, fake) => {
-    await onStepOne(t.signal, container, fake);
-    assert.deepEqual(sectionChildren(container.querySelector('section[aria-label="reader"]')), [
-      "header.title-row",
-      "div.reader",
-      "div.send",
-    ]);
-  }));
-
-test("a step's reader draws its brief as a fold, its round's checks as a CHECKS block, and the owner's nudge as YOU", (t) =>
-  withApp(t.signal, { epics: checkedEpic() }, async (container, fake) => {
-    await onStepOne(t.signal, container, fake);
-    const [stream] = fake.callsTo(sessionWatchPath);
-    fake.emit(stream, {
-      transcript: "t1",
-      seq: "1",
-      reset: true,
-      items: [
-        { kind: "prompt", text: "the brief", sender: "brief" },
-        { kind: "prompt", text: "lint failed", sender: "engine", round: 1 },
-        { kind: "prompt", text: "please hurry", sender: "owner" },
-      ],
-    });
-    const reader = '[aria-label="reader"] > .reader';
-    await until(t.signal, () => container.querySelector(`${reader} .you`) !== null, "the owner's nudge");
-    assert.equal(container.querySelectorAll(`${reader} button.fold.brief`).length, 1, "one brief fold");
-    assert.equal(container.querySelector(`${reader} button.fold.brief b`)?.textContent, "Brief");
-    assert.equal(container.querySelectorAll(`${reader} [data-shape="block"].checks`).length, 1, "one round block");
-    assert.equal(container.querySelectorAll(`${reader} [data-shape="block"].checks.bad`).length, 1, "a bad edge");
-    const words = container.querySelector(`${reader} .checks .words`)?.textContent ?? "";
-    assert.equal(words, "round 1 from the engine", "the block names round 1");
-    const chips = [...container.querySelectorAll(`${reader} .checks .chip`)].map((chip) => chip.textContent);
-    assert.deepEqual(chips, ["lint", "unit"], "round 1's checks only, in the step's order");
-    assert.equal(container.querySelector(`${reader} .checks > p`)?.textContent, "lint failed");
-    assert.equal(container.querySelectorAll(`${reader} .you`).length, 1, "one YOU bubble");
-    const you = container.querySelector(`${reader} .you`)?.textContent ?? "";
-    assert.equal(you.includes("please hurry"), true, "the YOU bubble holds the nudge");
-    assert.equal(you.includes("lint failed"), false, "the YOU bubble holds no engine text");
-    assert.equal(you.includes("the brief"), false, "the YOU bubble holds no brief");
-  }));
-
-test("a pane row's reader draws an engine send-back as a CHECKS block, with no fold and no YOU", (t) =>
-  withApp(t.signal, {}, async (container, fake) => {
-    await until(t.signal, () => fake.callsTo(paneWatchPath).length === 1, "the pane stream");
-    const [stream] = fake.callsTo(paneWatchPath);
-    fake.emit(stream, {
-      transcript: "t1",
-      seq: "1",
-      reset: true,
-      items: [{ kind: "prompt", text: "lint failed", sender: "engine", round: 1 }],
-    });
-    const reader = '[aria-label="reader"] > .reader';
-    await until(t.signal, () => container.querySelector(`${reader} .checks`) !== null, "the send-back block");
-    assert.equal(container.querySelectorAll(`${reader} .fold`).length, 0, "no fold");
-    assert.equal(container.querySelectorAll(`${reader} .you`).length, 0, "no YOU block");
-    assert.equal(container.querySelector(`${reader} .checks > p`)?.textContent, "lint failed", "the block holds the prompt");
   }));
 
 test("the pinned reader is its head, its conversation and its foot, and nothing else", (t) =>
@@ -1973,16 +1826,11 @@ test("1 2 and 3 do nothing while the filter or a composer has focus", (t) =>
     assert.equal(keysSent(fake).length, 0, "a digit in the reply box answers nothing");
   }));
 
-test("The first choice answers the cursor's session row and selects no epic option", (t) =>
-  withApp(t.signal, { rows: [sessionRow], epics: pageEpic(optionsQuestion) }, async (container, fake) => {
-    await nav.rowAt(1);
-    await nav.rowAt(1);
-    assert.equal(cursorKey(container), "s1", "the cursor rests on the session row, past the epic and its step");
-    assert.equal(epicPageShown(container), false, "the list draws no epic page");
-    // The step entry the cursor passed through streamed the same session, so the row's stream is the last one.
-    await until(t.signal, () => fake.callsTo(sessionWatchPath).length > 0, "the session stream");
-    const stream = fake.callsTo(sessionWatchPath).at(-1);
-    assert.ok(stream, "the session row streams its session");
+test("The first choice answers the cursor's session row", (t) =>
+  withApp(t.signal, { rows: [sessionRow] }, async (container, fake) => {
+    assert.equal(cursorKey(container), "s1", "the cursor rests on the session row");
+    await until(t.signal, () => fake.callsTo(sessionWatchPath).length === 1, "the session stream");
+    const [stream] = fake.callsTo(sessionWatchPath);
     fake.emit(stream, {
       transcript: "t1",
       seq: "1",
@@ -1994,8 +1842,6 @@ test("The first choice answers the cursor's session row and selects no epic opti
     await nav.answer(1);
     await until(t.signal, () => answersSent(fake).length === 1, "the answer");
     assert.deepEqual(answersSent(fake)[0], { id: "s1", requestId: "req-7", answer: "Yes" });
-    assert.equal(epicAnswers(fake).length, 0, "no epic answer is sent");
-    assert.equal(optionCards(container).length, 0, "no epic option is drawn to select");
   }));
 
 const fourOptionQuestion = JSON.stringify({
@@ -2599,147 +2445,23 @@ test("a click on a link in the reader opens the link and moves the cursor nowher
     assert.equal(cursorKey(container), "a");
   }));
 
-const widgetsRepo = "widgets-5d0c1a7";
-const gadgetsRepo = "gadgets-1a2b3c4";
-
-// makeEpic is a synthetic epic whose id is its repository and slug joined, as the record names it.
-// makeEpic is a live epic that steers the fixture's first conversation, a, unless init names another.
-function makeEpic(repository: string, slug: string, init: MessageInitShape<typeof EpicSchema> = {}): Epic {
-  return create(EpicSchema, {
-    id: `${repository}/${slug}`,
-    repository,
-    slug,
-    outcome: "",
-    live: true,
-    steering: "sess-a",
-    ...init,
-  });
-}
-
-function makeStep(id: string, init: MessageInitShape<typeof EpicStepSchema> = {}): EpicStep {
-  return create(EpicStepSchema, { id, task: id, agent: "builder", doing: "", held: false, ...init });
-}
-
-// standing is where the server stands a build task with no step, by its status.
-const standing: Record<string, { place: string; tone: string }> = {
-  done: { place: "integrated", tone: "ok" },
-  integrated: { place: "integrated", tone: "ok" },
-  gap: { place: "implement", tone: "bad" },
-};
-
-// detailOf is the Get response for an epic whose build tasks carry the given statuses, one task per status, each standing
-// as the server stands a task of that status with no step unless lives names where it stands, and its steps.
-function detailOf(
-  epic: Epic,
-  statuses: string[],
-  steps: EpicStep[] = [],
-  lives: { place: string; tone: string }[] = [],
-): EpicsGetResponse {
-  return create(EpicsGetResponseSchema, {
-    epic,
-    buildTasks: statuses.map((status, index) => ({
-      id: `task-${index}`,
-      title: `Subject ${index}`,
-      status,
-      ...(lives[index] ?? standing[status] ?? { place: "planned", tone: "plan" }),
-    })),
-    steps,
-  });
-}
-
-function epicKey(epic: Epic): string {
-  return `epic:${epic.id}`;
-}
-
-// endedAt is when the ended epics released, and endedNow the clock they read at: 12 minutes later, unix seconds.
-const endedAt = 99280n;
-const endedNow = 100000;
-
-// endedEpic is an orreryd epic that is not live, released at endedAt and last seen at seen.
-function endedEpic(slug: string, seen = 0n): Epic {
-  return makeEpic(widgetsRepo, slug, { source: "orreryd", live: false, outcome: "released", phaseAt: endedAt, seen });
-}
-
-// endedLine finds the line that opens the ended conversations of a project's card, when a card draws one.
-function endedLine(container: HTMLElement): HTMLElement | undefined {
-  return [...container.querySelectorAll<HTMLElement>(".dir .fold-line")].find((line) =>
-    (line.textContent ?? "").endsWith(" ended"),
-  );
-}
-
-// oneEpic is a live epic with two running steps, and no detail.
-function oneEpic(): EpicsView {
-  const epic = makeEpic(widgetsRepo, "first", { runningSteps: [makeStep("s1"), makeStep("s2")] });
-  return epicsView([epic], new Map());
-}
-
-// checkedEpic is a live epic with no detail whose first running step carries checks of rounds 1 and 2.
-function checkedEpic(): EpicsView {
-  const checks = [
-    { round: 1, name: "lint", ok: false },
-    { round: 1, name: "unit", ok: true },
-    { round: 2, name: "e2e", ok: true },
-  ];
-  const epic = makeEpic(widgetsRepo, "first", { runningSteps: [makeStep("s1", { checks }), makeStep("s2")] });
-  return epicsView([epic], new Map());
-}
-
 function readerHidden(container: HTMLElement): boolean {
   const reader = container.querySelector('section[aria-label="reader"]');
   assert.ok(reader, "the reader is rendered");
   return reader.hasAttribute("hidden");
 }
 
-// treeRows are the fixture rows, with the conversation ids the tree tests' epics and contracts name: a steers the live
-// epic and the contract, and d the ended one.
+// treeRows are the fixture rows, with d moved into a's project.
 function treeRows(): Row[] {
-  return fixture().map((item) => {
-    if (item.key === "a") {
-      return { ...item, archiveId: "sess-a" };
-    }
-    if (item.key === "d") {
-      return { ...item, archiveId: "sess-d", project: "/work/api" };
-    }
-    return item;
-  });
+  return fixture().map((item) => (item.key === "d" ? { ...item, project: "/work/api" } : item));
 }
 
-// endedTreeRows are the tree rows with d's conversation reported ended, as serve reports one whose steered epic has ended.
+// endedTreeRows are the tree rows with d's conversation reported ended.
 function endedTreeRows(): Row[] {
   return treeRows().map((item) => (item.key === "d" ? { ...item, ended: true } : item));
 }
 
 const treeHost = create(HostStatusResponseSchema, { host: "box" });
-const firstEpic = makeEpic(widgetsRepo, "first", {
-  steering: "sess-a",
-  path: "/work/api",
-  changed: 100n,
-  runningSteps: [makeStep("s1")],
-});
-const oldEpic = makeEpic(widgetsRepo, "old", {
-  source: "orreryd",
-  live: false,
-  outcome: "released",
-  phaseAt: endedAt,
-  steering: "sess-d",
-  path: "/work/api",
-});
-const tideAlerts = `${widgetsRepo}/tide-alerts`;
-
-// proposedTideAlerts is the contract a conversation proposed, which steers no listed epic of its id, changed at changed.
-function proposedTideAlerts(conversation: string, changed = 0n): Contract {
-  return create(ContractSchema, {
-    id: tideAlerts,
-    repository: widgetsRepo,
-    title: "Tide alerts for the harbour office",
-    care: "serious",
-    state: "proposed",
-    version: 2n,
-    openDecisions: 0n,
-    conversation,
-    changed,
-  });
-}
 
 // dirCard is the project card the name names.
 function dirCard(container: HTMLElement, name: string): HTMLElement {
@@ -2748,11 +2470,11 @@ function dirCard(container: HTMLElement, name: string): HTMLElement {
   return card;
 }
 
-// drawnKeys lists the key of each drawn conversation, epic, contract and step under root, in the order the page draws
-// them. A stand-in's line has no key of its own and is left out, and so is the rail's tiles, which a held card draws beside it.
+// drawnKeys lists the key of each drawn conversation under root, in the order the page draws them. The rail's tiles, which a
+// held card draws beside it, are left out.
 function drawnKeys(root: ParentNode): string[] {
   return [...root.querySelectorAll("[data-key]")]
-    .filter((element) => element.closest(".rail") === null && !element.classList.contains("standin"))
+    .filter((element) => element.closest(".rail") === null)
     .map((element) => element.getAttribute("data-key") ?? "");
 }
 
@@ -2784,19 +2506,6 @@ test("InboxTree: each project is a card named by its directory, holding its conv
     assert.equal(dirCard(container, "docs").querySelector(".host-label.heading .name")?.textContent, "laptop", "a project on another host names it");
     assert.equal(dirCard(container, "api").querySelector(".host-label.heading .name")?.textContent, treeHost.host, "a project on the serving host names it too");
   }));
-
-test("InboxTree: an epic and a proposed contract hang under the conversation that steers them, each drawn once", (t) =>
-  withApp(
-    t.signal,
-    { rows: treeRows(), host: treeHost, epics: epicsView([firstEpic], new Map()), contracts: [proposedTideAlerts("sess-a")] },
-    async (container) => {
-      const steers = dirCard(container, "api").querySelector(".steers");
-      assert.ok(steers, "a's epic and contract hang under it");
-      assert.deepEqual(drawnKeys(steers), [epicKey(firstEpic), "step:s1", `contract:${tideAlerts}`]);
-      assert.equal(container.querySelectorAll(`[data-key="${epicKey(firstEpic)}"]`).length, 1, "the epic is drawn once");
-      assert.equal(container.querySelectorAll(`[data-key="contract:${tideAlerts}"]`).length, 1, "the contract is drawn once");
-    },
-  ));
 
 test("InboxTree: folding a project hides its conversations and its head says how many wait on you", (t) =>
   withApp(t.signal, { rows: treeRows(), host: treeHost }, async (container) => {
@@ -2833,13 +2542,13 @@ test("InboxTree: a folded project under a search says what waits in the whole pr
     assert.equal(dirCard(container, "api").querySelector(".is-attention")?.textContent, "1 waiting", "the search narrowed the folded count");
   }));
 
-test("InboxTree: a project's ended line opens to the conversations that ended, with their epics", (t) =>
-  withApp(t.signal, { rows: endedTreeRows(), host: treeHost, epics: epicsView([oldEpic], new Map()) }, async (container) => {
+test("InboxTree: a project's ended line opens to the conversations that ended", (t) =>
+  withApp(t.signal, { rows: endedTreeRows(), host: treeHost }, async (container) => {
     assert.deepEqual(drawnKeys(dirCard(container, "api")), ["a"], "the ended conversation is behind the ended line");
     const line = dirCard(container, "api").querySelector<HTMLElement>(".fold-line");
     assert.equal(line?.textContent, "1 ended");
     await clickElement(line ?? container);
-    assert.deepEqual(drawnKeys(dirCard(container, "api")), ["a", "d", epicKey(oldEpic)]);
+    assert.deepEqual(drawnKeys(dirCard(container, "api")), ["a", "d"]);
   }));
 
 test("InboxTree: the chips count what waits and what is new, narrow the tree, and turn off when their count reaches zero", (t) =>
@@ -2888,26 +2597,26 @@ test("InboxTree: Archived opens from the foot, and its foot returns to the inbox
     assert.deepEqual(drawnKeys(container), ["a", "d", "c", "b"], "Back to the inbox draws the inbox");
   }));
 
-test("InboxTree: the cursor walks the drawn conversations, epics, contracts and steps in tree order", (t) =>
-  withApp(t.signal, { rows: treeRows(), host: treeHost, epics: epicsView([firstEpic], new Map()), contracts: [proposedTideAlerts("sess-a")] }, async (container) => {
+test("InboxTree: the cursor walks the drawn conversations in tree order", (t) =>
+  withApp(t.signal, { rows: treeRows(), host: treeHost }, async (container) => {
     const drawn = drawnKeys(container);
-    assert.deepEqual(drawn, ["a", epicKey(firstEpic), "step:s1", `contract:${tideAlerts}`, "d", "c", "b"]);
+    assert.deepEqual(drawn, ["a", "d", "c", "b"]);
     assert.equal(cursorKeyOf(container), "a");
     for (const key of drawn.slice(1)) {
       await clickRow(container, key);
-      if (!key.startsWith("contract:")) assert.equal(cursorKeyOf(container), key);
+      assert.equal(cursorKeyOf(container), key);
     }
   }));
 
-test("InboxTree: with a project's ended line open the cursor walks its ended conversations and their epics in tree order", (t) =>
-  withApp(t.signal, { rows: endedTreeRows(), host: treeHost, epics: epicsView([firstEpic, oldEpic], new Map()) }, async (container) => {
+test("InboxTree: with a project's ended line open the cursor walks its ended conversations in tree order", (t) =>
+  withApp(t.signal, { rows: endedTreeRows(), host: treeHost }, async (container) => {
     const line = [...dirCard(container, "api").querySelectorAll<HTMLElement>(".fold-line")].find(
       (item) => item.textContent === "1 ended",
     );
     assert.ok(line, "the api card draws its ended line");
     await clickElement(line);
     const drawn = drawnKeys(container);
-    assert.deepEqual(drawn, ["a", epicKey(firstEpic), "step:s1", "d", epicKey(oldEpic), "c", "b"]);
+    assert.deepEqual(drawn, ["a", "d", "c", "b"]);
     assert.equal(cursorKeyOf(container), "a");
     for (const key of drawn.slice(1)) {
       await nav.rowAt(1);
@@ -2915,8 +2624,8 @@ test("InboxTree: with a project's ended line open the cursor walks its ended con
     }
   }));
 
-test("InboxTree: the inbox draws no Needs you, Epics or Just ended section and no need entry", (t) =>
-  withApp(t.signal, { rows: treeRows(), host: treeHost, epics: epicsView([firstEpic, oldEpic], new Map()) }, async (container) => {
+test("InboxTree: the inbox draws no Needs you or Just ended section and no need entry", (t) =>
+  withApp(t.signal, { rows: treeRows(), host: treeHost }, async (container) => {
     assert.equal(container.querySelector(".b-sec") === null, true, "no section head is drawn");
     assert.equal(container.querySelector(".need") === null, true, "no need entry is drawn");
     assert.equal(container.textContent?.includes("Needs you"), false);
@@ -3049,584 +2758,6 @@ test("TitleParts: in the inbox no row draws a directory, and no display: none ru
     },
   ));
 
-test("an epic with an open question draws its blocker in the list, with the time it has waited", (t) => {
-  const epic = makeEpic(widgetsRepo, "asking");
-  const detail = create(EpicsGetResponseSchema, { epic, questions: [{ id: "Q1", text: "Which way?", asked: 880n }] });
-  const epics = epicsView([epic], new Map([[epic.id, detail]]));
-  return withApp(t.signal, { epics }, (container) => {
-    assert.equal(rowElement(container, epicKey(epic)).querySelector(".l3")?.textContent, "waits on your answer · 2 min");
-  });
-});
-
-test("an epic shows four running steps with the held one marked, then its more and tail lines alone", (t) => {
-  const steps = ["one", "two", "three", "four", "five"].map((name) => makeStep(name, { held: name === "two" }));
-  const busy = makeEpic(widgetsRepo, "busy", { runningSteps: steps, endedSteps: 3 });
-  const epics = epicsView([busy], new Map());
-  return withApp(t.signal, { epics }, (container) => {
-    const steers = container.querySelector(".steers");
-    assert.ok(steers, "the epic hangs under the conversation it steers");
-    const entries = [...steers.querySelectorAll(".row.step")];
-    assert.deepEqual(
-      entries.map((entry) => entry.querySelector(".label")?.textContent),
-      ["one", "two", "three", "four"],
-    );
-    assert.deepEqual(
-      entries.map((entry) => entry.classList.contains("held")),
-      [false, true, false, false],
-    );
-    assert.deepEqual(
-      [...steers.querySelectorAll(".fold-line")].map((line) => line.textContent),
-      ["1 more"],
-    );
-  });
-});
-
-test("an ended epic opens from its project's ended line, and its page draws the epic its Epics.Get answers", (t) => {
-  const busy = makeEpic(widgetsRepo, "busy", { runningSteps: [makeStep("s1")] });
-  const released = makeEpic(gadgetsRepo, "shipped", { live: false, outcome: "released" });
-  // The poll loaded the live epic's detail, so only the released epic is asked for.
-  const epics = epicsView([busy, released], new Map([[busy.id, detailOf(busy, [])]]));
-  return withApp(t.signal, { rows: [], epics }, async (container, fake) => {
-    fake.replies.set(getEpicPath, [
-      {
-        epic: { id: released.id, repository: gadgetsRepo, slug: "shipped", outcome: "released" },
-      },
-    ]);
-    assert.ok(endedLine(container), "the released epic sits behind its project's ended line");
-    assertNone(container.querySelector(`[data-key="${epicKey(released)}"]`), "the line starts closed");
-
-    await act(() => {
-      endedLine(container)?.dispatchEvent(clickEvent());
-    });
-    assert.equal(
-      rowElement(container, epicKey(released)).querySelector(".title")?.textContent,
-      "shipped",
-      "opened, the line shows the released epic",
-    );
-
-    await act(() => {
-      rowElement(container, epicKey(released)).dispatchEvent(clickEvent());
-    });
-    await until(
-      t.signal,
-      () => epicPageDrawn(container) && pageSlug(container) === "shipped",
-      "the page of the epic the answer holds",
-    );
-    assert.equal(fake.callsTo(getEpicPath).length, 1, "the epic is asked for once");
-    assert.equal(fake.callsTo(getEpicPath)[0].body.id, released.id);
-
-    await act(() => {
-      rowElement(container, epicKey(busy)).dispatchEvent(clickEvent());
-    });
-    await act(() => {
-      rowElement(container, epicKey(released)).dispatchEvent(clickEvent());
-    });
-    assert.equal(fake.callsTo(getEpicPath).length, 1, "opening the epic again asks for it no more");
-  });
-});
-
-test("the ended earlier epics draw in list order once their line opens, and clicks select them while it is open", (t) => {
-  const busy = makeEpic(widgetsRepo, "busy", { runningSteps: [makeStep("s1")] });
-  // The ended line draws newest ended first: older ended last, so it draws first, as it is listed.
-  const older = makeEpic(widgetsRepo, "older", { live: false, phaseAt: 200n });
-  const newer = makeEpic(widgetsRepo, "newer", { live: false, phaseAt: 100n });
-  const epics = epicsView([busy, older, newer], new Map());
-  return withApp(t.signal, { rows: [], epics }, async (container) => {
-    assert.deepEqual(rowKeys(container), [epicKey(busy), "step:s1"], "closed, the ended earlier epics are not drawn");
-
-    await act(() => {
-      endedLine(container)?.dispatchEvent(clickEvent());
-    });
-    assert.deepEqual(
-      rowKeys(container),
-      [epicKey(busy), "step:s1", epicKey(older), epicKey(newer)],
-      "opened, the ended earlier epics draw in list order",
-    );
-    assert.equal(cursorKey(container), epicKey(busy));
-    await nav.rowAt(1);
-    await nav.rowAt(1);
-    assert.equal(cursorKey(container), epicKey(older), "the cursor reaches the first ended earlier epic by keys");
-    await nav.rowAt(1);
-    assert.equal(cursorKey(container), epicKey(newer), "the cursor reaches the last ended earlier epic by keys");
-  });
-});
-
-// openEndedLine opens the one ended line the container draws, which holds the ended epics of its project.
-async function openEndedLine(container: HTMLElement): Promise<void> {
-  const line = endedLine(container);
-  assert.ok(line, "an ended line is drawn");
-  await clickElement(line);
-}
-
-test("an unseen ended epic writes no Epics.Seen without presence", (t) => {
-  const shipped = endedEpic("shipped");
-  return withApp(t.signal, { rows: [], now: endedNow, epics: epicsView([shipped], new Map()) }, async (container, fake) => {
-    await openEndedLine(container);
-    assert.equal(cursorKeyOf(container), epicKey(shipped), "the cursor rests on the ended epic");
-    fake.seen.advance(5000);
-    await settle();
-    assert.equal(fake.callsTo(seenEpicPath).length, 0, "no input has come, so the page is not present");
-    fake.seen.state.visibilityState = "hidden";
-    fake.seen.input.emit("keydown");
-    fake.seen.advance(5000);
-    await settle();
-    assert.equal(fake.callsTo(seenEpicPath).length, 0, "a hidden page is not present");
-  });
-});
-
-test("resting on an unseen ended epic with presence writes Epics.Seen once, after the dwell", (t) => {
-  const shipped = endedEpic("shipped");
-  return withApp(t.signal, { rows: [], now: endedNow, epics: epicsView([shipped], new Map()) }, async (container, fake) => {
-    await openEndedLine(container);
-    assert.equal(cursorKeyOf(container), epicKey(shipped), "the cursor rests on the ended epic");
-    fake.seen.input.emit("keydown");
-    fake.seen.advance(999);
-    await settle();
-    assert.equal(fake.callsTo(seenEpicPath).length, 0, "not yet a second");
-    fake.seen.advance(1);
-    await settle();
-    assert.equal(fake.callsTo(seenEpicPath).length, 1, "the dwell writes the ending");
-    assert.deepEqual(fake.callsTo(seenEpicPath)[0].body, { id: shipped.id });
-    fake.seen.advance(5000);
-    await settle();
-    assert.equal(fake.callsTo(seenEpicPath).length, 1, "the ending is written once");
-  });
-});
-
-test("resting on an ended epic that reads seen writes no Epics.Seen", (t) => {
-  const busy = makeEpic(widgetsRepo, "busy");
-  const shipped = endedEpic("shipped", endedAt + 60n);
-  return withApp(t.signal, { rows: [], now: endedNow, epics: epicsView([busy, shipped], new Map()) }, async (container, fake) => {
-    await openEndedLine(container);
-    await nav.rowAt(1);
-    assert.equal(cursorKeyOf(container), epicKey(shipped), "the cursor rests on the seen epic");
-    fake.seen.input.emit("keydown");
-    fake.seen.advance(5000);
-    await settle();
-    assert.equal(fake.callsTo(seenEpicPath).length, 0, "a seen epic is not written");
-  });
-});
-
-test("a landed Epics.Seen reads the ending as seen in this page, and its ending is written once", (t) => {
-  const busy = makeEpic(widgetsRepo, "busy");
-  const shipped = endedEpic("shipped");
-  return withApp(t.signal, { rows: [], now: endedNow, epics: epicsView([busy, shipped], new Map()) }, async (container, fake) => {
-    await openEndedLine(container);
-    await nav.rowAt(1);
-    assert.equal(cursorKeyOf(container), epicKey(shipped));
-    fake.seen.input.emit("keydown");
-    fake.seen.advance(1000);
-    await settle();
-    assert.equal(fake.callsTo(seenEpicPath).length, 1, "the dwell writes the ending");
-    assert.deepEqual(fake.callsTo(seenEpicPath)[0].body, { id: shipped.id });
-    fake.seen.advance(5000);
-    await settle();
-    assert.equal(fake.callsTo(seenEpicPath).length, 1, "the ending is not written again while the cursor rests");
-
-    await nav.rowAt(-1);
-    await nav.rowAt(1);
-    fake.seen.input.emit("keydown");
-    fake.seen.advance(5000);
-    await settle();
-    assert.equal(fake.callsTo(seenEpicPath).length, 1, "the landed write reads the ending as seen, so a later rest writes none");
-
-    await mount(container, {
-      rows: [],
-      now: endedNow,
-      clients: fake.clients,
-      seen: fake.seen,
-      epics: epicsView([busy, endedEpic("shipped")], new Map()),
-    });
-    await nav.rowAt(-1);
-    await nav.rowAt(1);
-    fake.seen.input.emit("keydown");
-    fake.seen.advance(5000);
-    await settle();
-    assert.equal(fake.callsTo(seenEpicPath).length, 1, "a poll that still reads the ending unseen keeps the write");
-  });
-});
-
-test("a failed Epics.Seen shows could not mark seen and leaves the epic under the ended line, unseen", (t) => {
-  const busy = makeEpic(widgetsRepo, "busy");
-  const shipped = endedEpic("shipped");
-  return withApp(t.signal, { rows: [], now: endedNow, epics: epicsView([busy, shipped], new Map()) }, async (container, fake) => {
-    fake.failNext.add(seenEpicPath);
-    await openEndedLine(container);
-    await nav.rowAt(1);
-    fake.seen.input.emit("keydown");
-    fake.seen.advance(1000);
-    await settle();
-    assert.equal(fake.callsTo(seenEpicPath).length, 1, "the write was sent once");
-    assert.deepEqual(alertTexts(container), [seenFailedText], "the failed write shows the seen line");
-    await nav.rowAt(-1);
-    assert.deepEqual(drawnKeys(container), [epicKey(busy), epicKey(shipped)], "the epic stays under the ended line");
-  });
-});
-
-test("a later ending of a seen epic reads unseen again and is written after its own dwell", (t) => {
-  const busy = makeEpic(widgetsRepo, "busy");
-  const shipped = endedEpic("shipped");
-  return withApp(t.signal, { rows: [], now: endedNow, epics: epicsView([busy, shipped], new Map()) }, async (container, fake) => {
-    await openEndedLine(container);
-    await nav.rowAt(1);
-    fake.seen.input.emit("keydown");
-    fake.seen.advance(1000);
-    await settle();
-    assert.equal(fake.callsTo(seenEpicPath).length, 1, "the first ending is written");
-    await nav.rowAt(-1);
-    await settle();
-
-    const later = makeEpic(widgetsRepo, "shipped", {
-      source: "orreryd",
-      live: false,
-      outcome: "released",
-      phaseAt: endedAt + 100n,
-    });
-    await mount(container, {
-      rows: [],
-      now: endedNow,
-      clients: fake.clients,
-      seen: fake.seen,
-      epics: epicsView([busy, later], new Map()),
-    });
-    assert.deepEqual(drawnKeys(container), [epicKey(busy), epicKey(later)], "the later ending is drawn under the ended line");
-
-    await nav.rowAt(1);
-    assert.equal(cursorKeyOf(container), epicKey(later));
-    fake.seen.input.emit("keydown");
-    fake.seen.advance(1000);
-    await settle();
-    assert.equal(fake.callsTo(seenEpicPath).length, 2, "the later ending is written after its own dwell");
-    assert.deepEqual(fake.callsTo(seenEpicPath)[1].body, { id: later.id });
-  });
-});
-
-test("an epic under the cursor that another client marks seen stays under the ended line until the cursor moves", (t) => {
-  const busy = makeEpic(widgetsRepo, "busy");
-  const shipped = endedEpic("shipped");
-  return withApp(t.signal, { rows: [], now: endedNow, epics: epicsView([busy, shipped], new Map()) }, async (container, fake) => {
-    await openEndedLine(container);
-    await clickElement(rowElement(container, epicKey(shipped)));
-    assert.equal(cursorKeyOf(container), epicKey(shipped), "the click rests the cursor on the ended epic");
-
-    await mount(container, {
-      rows: [],
-      now: endedNow,
-      clients: fake.clients,
-      seen: fake.seen,
-      epics: epicsView([busy, endedEpic("shipped", endedAt + 60n)], new Map()),
-    });
-    assert.equal(cursorKeyOf(container), epicKey(shipped), "the cursor keeps the epic another client marked seen");
-    assert.deepEqual(drawnKeys(container), [epicKey(busy), epicKey(shipped)], "the ended line still draws the epic");
-
-    await nav.rowAt(-1);
-    assert.equal(cursorKeyOf(container), epicKey(busy), "the cursor moves up to the live epic");
-  });
-});
-
-test("an epic under the cursor that the next view gives released and unseen stays under the ended line while the cursor rests on it", (t) => {
-  const live = makeEpic(widgetsRepo, "shipped", { created: 1n });
-  const busy = makeEpic(widgetsRepo, "busy", { created: 2n });
-  const older = endedEpic("older", endedAt + 60n);
-  return withApp(t.signal, { rows: [], now: endedNow, epics: epicsView([live, busy, older], new Map()) }, async (container, fake) => {
-    assert.equal(cursorKeyOf(container), epicKey(live), "the cursor rests on the live epic");
-    await openEndedLine(container);
-    assert.equal(cursorKeyOf(container), epicKey(live), "opening the ended line keeps the cursor");
-
-    await mount(container, {
-      rows: [],
-      now: endedNow,
-      clients: fake.clients,
-      seen: fake.seen,
-      epics: epicsView([endedEpic("shipped"), busy, older], new Map()),
-    });
-    assert.equal(cursorKeyOf(container), epicKey(live), "the cursor stays on the epic as it turns released");
-    assert.deepEqual(drawnKeys(container), [epicKey(busy), epicKey(older), epicKey(live)], "the released epic draws under the line");
-
-    fake.seen.input.emit("keydown");
-    fake.seen.advance(1000);
-    await settle();
-    assert.equal(fake.callsTo(seenEpicPath).length, 1, "the unseen ending under the cursor is written after its dwell");
-    assert.deepEqual(fake.callsTo(seenEpicPath)[0].body, { id: live.id });
-  });
-});
-
-test("an epic the poll loaded draws its page from the poll, and Epics.Get is not asked", (t) =>
-  withApp(t.signal, { epics: pageEpic() }, async (container, fake) => {
-    await nav.rowAt(1);
-    assert.equal(epicPageDrawn(container), true, "the page draws from the poll's detail");
-    assert.equal(fake.callsTo(getEpicPath).length, 0, "no Epics.Get is asked for an epic the poll loaded");
-  }));
-
-test("an epic whose detail names no state reads its count alone on its second line, and an epic without detail no count", (t) => {
-  const known = makeEpic(widgetsRepo, "first");
-  const unknown = makeEpic(gadgetsRepo, "second");
-  const epics = epicsView([known, unknown], new Map([[known.id, detailOf(known, ["done", "integrated", "pending"])]]));
-  return withApp(t.signal, { epics }, (container) => {
-    assert.equal(rowElement(container, epicKey(known)).querySelector(".l2")?.textContent, "2 of 3 tasks done");
-    assertNone(rowElement(container, epicKey(known)).querySelector(".age"), "the first line is the name alone");
-    assert.equal(rowElement(container, epicKey(unknown)).querySelector(".l2")?.textContent, "");
-    assert.equal(rowElement(container, epicKey(unknown)).textContent?.includes("unavailable"), false);
-  });
-});
-
-test("a one-line epic draws no strip, and a full epic with no detail draws none", (t) => {
-  const quiet = makeEpic(widgetsRepo, "quiet", { outcome: "build" });
-  const busy = makeEpic(gadgetsRepo, "busy", { runningSteps: [makeStep("s1")] });
-  const detail = detailOf(quiet, ["done", "pending"]);
-  const epics = epicsView([quiet, busy], new Map([[quiet.id, detail]]));
-  return withApp(t.signal, { epics }, (container) => {
-    assert.equal(
-      rowElement(container, epicKey(quiet)).querySelector(".strip") === null,
-      true,
-      "a one-line epic has no strip",
-    );
-    assert.equal(rowElement(container, epicKey(busy)).querySelector(".strip") === null, true, "no detail, no strip");
-  });
-});
-
-test("a running step draws its working glyph, its label, its task's five pips and its doing", (t) => {
-  const running = makeStep("s1", { task: "task-0", doing: "writing the test" });
-  const lives = [{ place: "green", tone: "run" }];
-  const epic = makeEpic(widgetsRepo, "first", { runningSteps: [running] });
-  const epics = epicsView([epic], new Map([[epic.id, detailOf(epic, ["dispatched"], [running], lives)]]));
-  return withApp(t.signal, { epics }, (container) => {
-    const step = rowElement(container, "step:s1");
-    assert.equal(step.className, "row step");
-    assert.equal(step.querySelector("svg.glyph")?.getAttribute("data-state"), "working");
-    assert.equal(step.querySelector(".label")?.textContent, "task-0");
-    assert.deepEqual(
-      [...step.querySelectorAll(".pips i")].map((pip) => pip.getAttribute("data-tone")),
-      ["ok", "ok", "run", "none", "none"],
-      "five pips, the task's lifecycle at green",
-    );
-    assert.equal(step.querySelector(".doing")?.textContent, "writing the test");
-  });
-});
-
-test("a held step draws the held glyph and the held row, and a running one does not", (t) => {
-  const withReason = makeStep("s1", { doing: "writing the test", held: true, reason: "waiting on review" });
-  const withoutReason = makeStep("s2", { doing: "writing the test", held: true });
-  const epic = makeEpic(widgetsRepo, "first", { runningSteps: [withReason, withoutReason] });
-  return withApp(t.signal, { epics: epicsView([epic], new Map()) }, (container) => {
-    const reasoned = rowElement(container, "step:s1");
-    assert.equal(reasoned.className, "row step held");
-    assert.equal(reasoned.querySelector("svg.glyph")?.getAttribute("data-state"), "held");
-    assert.equal(rowElement(container, "step:s2").querySelector("svg.glyph")?.getAttribute("data-state"), "held");
-  });
-});
-
-test("Clicking epic and step entries changes the reader; the reader is hidden on an epic and shown on a step", (t) => {
-  return withApp(t.signal, { epics: oneEpic() }, async (container, fake) => {
-    await until(t.signal, () => fake.callsTo(paneWatchPath).length === 1, "the pane stream for a");
-    const [stream] = fake.callsTo(paneWatchPath);
-    const before = fake.calls.length;
-    await nav.rowAt(1);
-    assert.equal(cursorKey(container), `epic:${widgetsRepo}/first`);
-    assert.equal(readerHidden(container), true);
-    assert.equal(stream.signal.aborted, true, "moving onto the epic stops a's stream");
-    assert.equal(fake.calls.length, before, "no call is made for an epic entry");
-    await nav.rowAt(1);
-    assert.equal(cursorKey(container), "step:s1");
-    assert.equal(readerHidden(container), false, "a step shows the reader");
-    await nav.rowAt(1);
-    assert.equal(cursorKey(container), "step:s2");
-    await nav.rowAt(1);
-    assert.equal(cursorKey(container), "d");
-    assert.equal(readerHidden(container), false);
-    await nav.rowAt(-1);
-    assert.equal(cursorKey(container), "step:s2");
-    await nav.rowAt(-1);
-    assert.equal(cursorKey(container), "step:s1");
-    await nav.rowAt(-1);
-    assert.equal(cursorKey(container), `epic:${widgetsRepo}/first`);
-    await nav.rowAt(-1);
-    assert.equal(cursorKey(container), "a");
-    assert.equal(readerHidden(container), false);
-  });
-});
-
-test("x, Enter, e, i, 1, 2, 3 and | on an epic entry call nothing and pin nothing", (t) => {
-  return withApp(t.signal, { epics: oneEpic() }, async (container, fake) => {
-    await until(t.signal, () => fake.callsTo(paneWatchPath).length === 1, "the pane stream for a");
-    const before = fake.calls.length;
-    await nav.rowAt(1);
-    assert.equal(cursorKey(container), `epic:${widgetsRepo}/first`);
-    await pressEach(["x", "Enter", "e", "i", "1", "2", "3", "|"]);
-    await until(t.signal, () => fake.callsTo(historyPath).length === 1, "the History read the page asks for");
-    await settle();
-    assert.deepEqual(
-      fake.calls.slice(before).map((call) => call.path),
-      [getEpicPath, deliveryGetPath, "/orrery.v1.Usage/EpicTotals", historyPath],
-      "only the Change, its parent agreement, usage and history are read; no key reaches the server",
-    );
-    assert.deepEqual(fake.callsTo(deliveryGetPath).map((call) => call.body), [{ change: widgetsFirst }]);
-    assert.equal(container.querySelector(".panes")?.classList.contains("split"), false, "| pinned nothing");
-    assert.equal(cursorKey(container), `epic:${widgetsRepo}/first`);
-  });
-});
-
-test("resting on an epic or step writes no seen, even with input on the page", (t) => {
-  return withApp(t.signal, { epics: oneEpic() }, async (_container, fake) => {
-    fake.seen.input.emit("keydown");
-    await nav.rowAt(1);
-    fake.seen.advance(5000);
-    await nav.rowAt(1);
-    fake.seen.advance(5000);
-    await settle();
-    assert.equal(fake.callsTo(markPanePath).length, 0, "a's dwell was cancelled when the cursor left it");
-    assert.equal(fake.callsTo(markSessionPath).length, 0);
-  });
-});
-
-test("a step's doing text draws as text, never as markup", (t) => {
-  const text = "<img src=x onerror=alert(1)> and <b>bold</b>";
-  const running = makeStep("s1", { doing: text });
-  const epics = epicsView([makeEpic(widgetsRepo, "first", { runningSteps: [running] })], new Map());
-  return withApp(t.signal, { epics }, (container) => {
-    const step = rowElement(container, "step:s1");
-    assert.equal(step.querySelector("img, b") === null, true);
-    assert.equal(step.querySelector(".doing")?.textContent, text);
-  });
-});
-
-test("a click on a step moves the cursor to it, and writes no seen", (t) => {
-  const epics = epicsView([makeEpic(widgetsRepo, "first", { runningSteps: [makeStep("s1")] })], new Map());
-  return withApp(t.signal, { epics }, async (container, fake) => {
-    await until(t.signal, () => fake.callsTo(paneWatchPath).length === 1, "the pane stream for a");
-    await act(() => {
-      rowElement(container, "step:s1").dispatchEvent(clickEvent());
-    });
-    assert.equal(cursorKey(container), "step:s1");
-    await settle();
-    assert.equal(fake.callsTo(markPanePath).length, 0, "a click writes no seen");
-  });
-});
-
-// The widgets epic named first, whose id the page's commands and history are sent under.
-const widgetsFirst = `${widgetsRepo}/first`;
-
-// pageEpic is a live epic with one running step, s1, whose detail carries the fields given. changed is the epic's last
-// write, which its history is read again for.
-// An orreryd one is accepted, since only an orreryd epic draws its history.
-function pageEpic(init: MessageInitShape<typeof EpicsGetResponseSchema> = {}, changed = 0n, orreryd = false): EpicsView {
-  const epic = makeEpic(widgetsRepo, "first", {
-    runningSteps: [makeStep("s1")],
-    changed,
-    ...(orreryd ? { source: "orreryd", outcome: "accepted" } : {}),
-  });
-  return epicsView([epic], new Map([[epic.id, create(EpicsGetResponseSchema, { epic, ...init })]]));
-}
-
-// optionsQuestion is an open question with three choices, the second of which the planner recommends for its why.
-const optionsQuestion = {
-  questions: [
-    {
-      id: "Q1",
-      text: "Which database?",
-      choices: [
-        { id: "postgres", does: "Use PostgreSQL for the store." },
-        { id: "sqlite", does: "Use SQLite for the store." },
-        { id: "memory", does: "Keep the store in memory." },
-      ],
-      recommendation: { choice: "sqlite", why: "one file is enough here", confidence: "medium" },
-      offersOther: true,
-    },
-  ],
-};
-
-// summaryEpic is a live orreryd epic accepted with the summary and contract given, whose summary section and Contract door draw.
-function summaryEpic(): EpicsView {
-  const epic = makeEpic(widgetsRepo, "first", { source: "orreryd", outcome: "accepted" });
-  return epicsView(
-    [epic],
-    new Map([[epic.id, create(EpicsGetResponseSchema, { epic, summary: "Ship the demo", contract: acceptedContract })]]),
-  );
-}
-
-// acceptedContract is an accepted contract whose title the summary shows.
-const acceptedContract = { title: "Show the accepted contract", approved: "approved line", intent: "the intent" };
-
-// epicPageShown is whether the page section is drawn: the cursor rests on an epic entry and the page is not closed.
-function epicPageShown(container: HTMLElement): boolean {
-  return container.querySelector('section.page[aria-label="Change"]:not([hidden])') !== null;
-}
-
-// epicPageDrawn is whether the page section holds the epic page itself, rather than the contract page.
-function epicPageDrawn(container: HTMLElement): boolean {
-  return container.querySelector('section.page[aria-label="Change"] .epic-page') !== null;
-}
-
-// epicReadText is the line the epic page's section draws while the epic's detail is not drawn, or null.
-function epicReadText(container: HTMLElement): string | null {
-  return container.querySelector('section.page[aria-label="Change"] .side-note')?.textContent ?? null;
-}
-
-// epicPageButtons lists the labels of the buttons the epic page's section draws outside its title row.
-function epicPageButtons(container: HTMLElement): (string | null)[] {
-  return [...container.querySelectorAll('section.page[aria-label="Change"] button')]
-    .filter((button) => button.closest(".title-row") === null)
-    .map((button) => button.textContent);
-}
-
-// epicTitleSlug is the slug the epic's head names as the page it is on: the page's own title row where it draws one, else
-// the held card's head (round 8, recordTitle: the page under it draws no title row); null when neither names it.
-function epicTitleSlug(container: HTMLElement): string | null {
-  return (
-    container.querySelector('section.page[aria-label="Change"] .title-row [aria-current="page"]')?.textContent ??
-    container.querySelector('article.held-card[data-kind="epic"] .held-title')?.textContent ??
-    null
-  );
-}
-
-// epicHeadCommands is the selector of where the epic's commands are at the desk: the held card's head, which carries them
-// (round 8, recordTitle).
-const epicHeadCommands = 'article.held-card[data-kind="epic"] .held-cmds';
-
-// epicReply is the Epics.Get answer for an epic with the id and slug, with no detail but its own record.
-function epicReply(id: string, slug: string): object {
-  return { epic: { id, repository: widgetsRepo, slug, outcome: "", live: true } };
-}
-
-// contractDrawn is whether the page section holds the contract page.
-function contractDrawn(container: HTMLElement): boolean {
-  return container.querySelector('section.page[aria-label="Change"] article.contract') !== null;
-}
-
-// pageClass is the class of the page section, which names the move the page made last: drill or leave.
-function pageClass(container: HTMLElement): string | null {
-  return container.querySelector('section.page[aria-label="Change"]')?.getAttribute("class") ?? null;
-}
-
-// pageScroll is the scroll place of the page section, which is the one scroll container of the epic page.
-function pageScroll(container: HTMLElement): number {
-  const page = container.querySelector<HTMLElement>('section.page[aria-label="Change"]');
-  assert.ok(page, "the epic page section is rendered");
-  return page.scrollTop;
-}
-
-// moveScroll sets the scroll place of the page section, as a scroll by the reader does.
-function moveScroll(container: HTMLElement, top: number): void {
-  const page = container.querySelector<HTMLElement>('section.page[aria-label="Change"]');
-  assert.ok(page, "the epic page section is rendered");
-  page.scrollTop = top;
-}
-
-// pageSlug is the crumb the epic section's title row marks as the current page, where the page draws one (a page it has
-// moved to, or the epic drawn alone), else the epic's slug as the held card's head names it.
-function pageSlug(container: HTMLElement): string | null {
-  return (
-    container.querySelector('section.page[aria-label="Change"] .title-row .crumb.here')?.textContent ??
-    container.querySelector('article.held-card[data-kind="epic"] .held-title')?.textContent ??
-    null
-  );
-}
-
-// historyText is the text of the Just happened section, which holds the history the epic page shows.
-function historyText(container: HTMLElement): string {
-  return container.querySelector(".happen.just")?.textContent ?? "";
-}
-
 // clickButton clicks the button in the scope whose text is the label, and lets Preact draw what the click changed.
 async function clickButton(container: HTMLElement, scope: string, label: string): Promise<void> {
   const target = [...container.querySelectorAll<HTMLButtonElement>(`${scope} button`)].find(
@@ -3638,1288 +2769,43 @@ async function clickButton(container: HTMLElement, scope: string, label: string)
   });
 }
 
-test("an epic entry shows the epic page beside the list, and no epic column remains", (t) =>
-  withApp(t.signal, { epics: pageEpic() }, async (container) => {
-    await nav.rowAt(1);
-    assert.equal(cursorKey(container), `epic:${widgetsFirst}`);
-    assert.equal(epicPageShown(container), true, "the epic page shows on an epic entry");
-    assert.equal(epicPageDrawn(container), true, "the page draws the epic page");
-    assert.equal(
-      container.querySelector('article.held-card section.page[aria-label="Change"]') !== null,
-      true,
-      "the page sits in the held card beside the conversation",
-    );
-    assert.equal(container.querySelector("aside.rail") === null, true, "no rail is drawn");
-    assert.equal(pageSlug(container), "first", "the page names the epic");
-  }));
-
-test("an epic page draws no handover, though the epic holds verdicts and ledger findings", (t) =>
-  withApp(t.signal, 
-    {
-      epics: pageEpic({
-        reviews: [
-          create(EpicReviewVerdictSchema, { reviewer: "reviewer-one", verdict: "holds", reason: "the verdict reason" }),
-        ],
-        ledger: [
-          create(EpicLedgerFindingSchema, {
-            id: "reviewer-one-1",
-            reviewer: "reviewer-one",
-            claim: "the ledger claim",
-            result: "holds",
-          }),
-        ],
-      }),
-    },
-    async (container) => {
-      await nav.rowAt(1);
-      assert.equal(epicPageDrawn(container), true, "the page draws the epic page");
-      assert.equal(
-        container.querySelector('section.page[aria-label="Change"] section.handover') === null,
-        true,
-        "no handover section is drawn",
-      );
-      assert.equal(container.textContent?.includes("the verdict reason"), false, "the verdict's reason is not drawn");
-      assert.equal(container.textContent?.includes("the ledger claim"), false, "the ledger's claim is not drawn");
-    },
-  ));
-
-test("an epic page with no reviews, ledger findings or releases shows no handover section", (t) =>
-  withApp(t.signal, { epics: pageEpic() }, async (container) => {
-    await nav.rowAt(1);
-    assert.equal(epicPageDrawn(container), true, "the page draws the epic page");
-    assert.equal(
-      container.querySelector('section.page[aria-label="Change"] section.handover') === null,
-      true,
-      "no handover section is drawn",
-    );
-  }));
-
-test("a step entry shows its reader alone, and no epic page", (t) =>
-  withApp(t.signal, { epics: pageEpic() }, async (container) => {
-    await nav.rowAt(1);
-    await nav.rowAt(1);
-    assert.equal(cursorKey(container), "step:s1");
-    assert.equal(readerHidden(container), false, "the step shows its reader");
-    assert.equal(epicPageShown(container), false, "no epic page shows beside a step");
-    assert.equal(container.querySelector("aside.rpanel") === null, true, "no panel is drawn beside a step");
-  }));
-
-test("a pin splits the panes around a step's reader, and the epic page stays hidden", (t) =>
-  withApp(t.signal, { epics: oneEpic() }, async (container, fake) => {
-
-    await nav.rowAt("first");
-    await nav.togglePin();
-
-    await onStepOne(t.signal, container, fake);
-    assert.equal(container.querySelector(".panes")?.classList.contains("split"), true, "row a is pinned");
-    assert.equal(readerHidden(container), false, "the step's reader shows");
-    assert.equal(epicPageShown(container), false, "no epic page shows beside the step");
-    await nav.rowAt(-1);
-    assert.equal(cursorKey(container), `epic:${widgetsRepo}/first`);
-    assert.equal(epicPageShown(container), true, "the epic page shows on the epic entry");
-    assert.equal(container.querySelector(".panes")?.classList.contains("split"), true, "the pin stays open");
-  }));
-
-test("a pane row hides the epic page, and an epic shows it again", (t) =>
-  withApp(t.signal, { epics: pageEpic() }, async (container) => {
-    await nav.rowAt(1);
-    assert.equal(epicPageShown(container), true, "the page shows on an epic entry");
-    await nav.rowAt(1);
-    await nav.rowAt(1);
-    assert.equal(cursorKey(container), "d");
-    assert.equal(epicPageShown(container), false, "a pane row hides the page");
-    await nav.rowAt(-1);
-    await nav.rowAt(-1);
-    assert.equal(cursorKey(container), `epic:${widgetsFirst}`);
-    assert.equal(epicPageShown(container), true, "the page shows again");
-  }));
-
-test("a session row hides the epic page", (t) =>
-  withApp(t.signal, { rows: [sessionRow], epics: pageEpic() }, async (container) => {
-    assert.equal(cursorKey(container), `epic:${widgetsFirst}`);
-    assert.equal(epicPageShown(container), true, "the page shows on an epic entry");
-    await nav.rowAt(1);
-    await nav.rowAt(1);
-    assert.equal(cursorKey(container), "s1");
-    assert.equal(epicPageShown(container), false, "a session row hides the page");
-  }));
-
-test("EpicCommands: an epic whose read has not answered reads loading the epic, with no button", (t) =>
-  withApp(t.signal, { epics: oneEpic() }, async (container, fake) => {
-    let answer: () => void = () => {};
-    fake.holds.set(
-      getEpicPath,
-      new Promise<void>((resolve) => {
-        answer = resolve;
-      }),
-    );
-    await nav.rowAt(1);
-    try {
-      assert.equal(epicPageDrawn(container), false, "no epic page is drawn before the answer");
-      assert.equal(epicReadText(container), "loading the Change…");
-      assert.equal(epicTitleSlug(container), "first", "the held head names the listed epic above the line");
-      assertNone(
-        container.querySelector('article.held-card .back, section.page[aria-label="Change"] .title-row'),
-        "the held card's head draws no back button, and the page under it no title row of its own",
-      );
-      assert.deepEqual(epicPageButtons(container), [], "no button while the epic loads");
-    } finally {
-      fake.replies.set(getEpicPath, [epicReply(widgetsFirst, "first")]);
-      answer();
-    }
-    await until(t.signal, () => epicPageDrawn(container), "the page the answer holds");
-  }));
-
-test("EpicCommands: an epic the server could not read says so with Try again, which reads it once more, and a step of it shows no page", (t) =>
-  withApp(t.signal, { epics: oneEpic() }, async (container, fake) => {
-    fake.failNext.add(getEpicPath);
-    await nav.rowAt(1);
-    await until(t.signal, () => epicReadText(container) === "The server could not read this Change.", "the could-not-read line");
-    assert.ok(
-      container.querySelector('section.page[aria-label="Change"] p.side-note.unread'),
-      "the could-not-read line is drawn as a failure, not as a quiet note",
-    );
-    assert.equal(epicPageShown(container), true);
-    assert.equal(epicPageDrawn(container), false, "no epic page is drawn without detail");
-    assert.equal(epicTitleSlug(container), "first", "the held head names the listed epic above the line");
-    assert.deepEqual(epicPageButtons(container), ["Try again"]);
-    assert.equal(fake.callsTo(getEpicPath).length, 1, "the failed read is not repeated on its own");
-    fake.replies.set(getEpicPath, [epicReply(widgetsFirst, "first")]);
-    await clickButton(container, 'section.page[aria-label="Change"]', "Try again");
-    await until(t.signal, () => epicPageDrawn(container), "the page the retry answers");
-    assert.equal(fake.callsTo(getEpicPath).length, 2, "Try again reads the epic once");
-    assert.equal(fake.callsTo(getEpicPath)[1].body.id, widgetsFirst);
-    await nav.rowAt(1);
-    assert.equal(cursorKey(container), "step:s1");
-    assert.equal(epicPageShown(container), false, "a step shows no page");
-  }));
-
-test("EpicRecord: under 760px the loading epic's title row draws no host strip, as the page's does not", (t) =>
-  withApp(
-    t.signal,
-    { epics: oneEpic(), host: create(HostStatusResponseSchema, { host: "box" }) },
-    async (container, fake) => {
-      let answer: () => void = () => {};
-      fake.holds.set(
-        getEpicPath,
-        new Promise<void>((resolve) => {
-          answer = resolve;
-        }),
-      );
-      await clickRow(container, `epic:${widgetsFirst}`);
-      try {
-        assert.equal(epicReadText(container), "loading the Change…");
-        const row = container.querySelector('section.page[aria-label="Change"] header.title-row');
-        assert.ok(row, "the loading page draws its title row");
-        assert.deepEqual([...row.children].map((child) => child.className), ["line1"], "nothing follows the commands' line: no strip");
-      } finally {
-        fake.replies.set(getEpicPath, [epicReply(widgetsFirst, "first")]);
-        answer();
-      }
-      await until(t.signal, () => epicPageDrawn(container), "the page the answer holds");
-    },
-    412,
-  ));
-
-test("EpicRecord: under 760px with the epic page shown, no inbox list and no reader column is drawn", (t) =>
-  withApp(t.signal, { epics: pageEpic() }, async (container) => {
-    await clickRow(container, `epic:${widgetsFirst}`);
-    assert.equal(epicPageDrawn(container), true, "the epic page is drawn");
-    const list = container.querySelector<HTMLElement>(".list");
-    assert.ok(list, "the inbox list stays mounted");
-    assert.equal(list.hidden, true, "the inbox list is hidden");
-    assert.equal(readerHidden(container), true, "the reader column is hidden");
-  }, 412));
-
-test("EpicRecord: at 412px a draft survives opening an epic page and coming back", (t) =>
-  withApp(t.signal, { epics: pageEpic() }, async (container, fake) => {
-    fake.replies.set(pullPath, [{ text: "" }]);
-    await clickRow(container, "a");
-    const box = composer(container);
-    await typeInto(box, "half a thought");
-    await pressIn(box, "Escape");
-    assert.equal(document.activeElement === box, true);
-    await nav.control(".back");
-    await clickRow(container, `epic:${widgetsFirst}`);
-    assert.equal(epicPageShown(container), true, "the epic page shows on the epic entry");
-    await nav.control(".back");
-    await clickRow(container, "a");
-    assert.equal(cursorKey(container), "a");
-    assert.equal(composer(container).value, "half a thought", "the draft survived the epic page");
-  }, 412));
-
-test("with a row pinned, the epic page follows the cursor from one epic to another, and a step between them shows its reader", (t) => {
-  const first = makeEpic(widgetsRepo, "first", { runningSteps: [makeStep("s1"), makeStep("s2")] });
-  const second = makeEpic(gadgetsRepo, "second", { runningSteps: [makeStep("s3")] });
-  const epics = epicsView(
-    [first, second],
-    new Map([
-      [first.id, detailOf(first, ["done", "pending"])],
-      [second.id, detailOf(second, ["gap"])],
-    ]),
-  );
-  return withApp(t.signal, { epics }, async (container) => {
-    await nav.togglePin();
-    assert.ok(pinnedColumn(container), "row a is pinned");
-
-    await nav.rowAt(1);
-    assert.equal(cursorKey(container), epicKey(first));
-    assert.equal(pageSlug(container), "first");
-    await nav.rowAt(1);
-    assert.equal(cursorKey(container), "step:s1");
-    assert.equal(epicPageShown(container), false, "a step shows no epic page");
-    assert.equal(readerHidden(container), false, "a step shows its reader");
-    await nav.rowAt(1);
-    await nav.rowAt(1);
-    assert.equal(cursorKey(container), epicKey(second));
-    assert.equal(pageSlug(container), "second");
-    await nav.rowAt(1);
-    assert.equal(cursorKey(container), "step:s3");
-    assert.equal(epicPageShown(container), false);
-    assert.ok(pinnedColumn(container), "the pinned column stays open");
-  });
-});
-
-test("the Contract door opens the contract page in place, and the page moves deeper", (t) =>
-  withApp(t.signal, { epics: summaryEpic() }, async (container) => {
-    await nav.rowAt(1);
-    assert.equal(pageClass(container), "page");
-    await clickFirst(container, ".epic-page .door.contract");
-    assert.equal(epicPageShown(container), true, "the page stays shown");
-    assert.equal(contractDrawn(container), true, "the contract page is drawn");
-    assert.equal(epicPageDrawn(container), false, "the epic page is not");
-    assert.equal(pageClass(container), "page drill", "opening the contract moves the page deeper");
-    assert.equal(pageSlug(container), "contract", "the contract is the current page");
-  }));
-
-test("back and the slug crumb restore the epic page's scroll place, and the page moves back with leave", (t) =>
-  withApp(t.signal, { epics: summaryEpic() }, async (container) => {
-    await nav.rowAt(1);
-    moveScroll(container, 120);
-    await clickFirst(container, ".epic-page .door.contract");
-    assert.equal(pageScroll(container), 0, "the contract opens at its top");
-    await clickButton(container, 'section.page[aria-label="Change"] .title-row', "‹");
-    assert.equal(epicPageDrawn(container), true, "back returns to the epic page");
-    assert.equal(pageClass(container), "page leave", "back moves the page back");
-    assert.equal(pageScroll(container), 120, "back restores the scroll place");
-    await clickFirst(container, ".epic-page .door.contract");
-    assert.equal(pageScroll(container), 0, "the contract opens at its top again");
-    await clickButton(container, 'section.page[aria-label="Change"] .title-row', "first");
-    assert.equal(epicPageDrawn(container), true, "the slug crumb returns to the epic page");
-    assert.equal(pageClass(container), "page leave", "the slug crumb moves the page back");
-    assert.equal(pageScroll(container), 120, "the slug crumb restores the scroll place");
-  }));
-
-test("back closes the epic page until the cursor moves", (t) =>
-  withApp(t.signal, { epics: pageEpic() }, async (container) => {
-    await nav.rowAt(1);
-    await clickFirst(container, "article.held-card .fold-back");
-    assert.equal(epicPageShown(container), false, "Fold back closes the page");
-    assert.equal(cursorKey(container), `epic:${widgetsFirst}`, "the cursor stays on the epic");
-    await nav.rowAt(1);
-    await nav.rowAt(1);
-    await nav.rowAt(-1);
-    await nav.rowAt(-1);
-    assert.equal(cursorKey(container), `epic:${widgetsFirst}`);
-    assert.equal(epicPageShown(container), true, "the page opens again once the cursor has moved");
-  }));
-
-// phaseEpic is a live epic whose task T1, Parser, runs its gate step run1, which puts T1 in checking, and whose task
-// T2, Logout, is planned. T1 names requirement R1, so R1's proof card opens T1.
-function phaseEpic(): EpicsView {
-  const run = makeStep("run1", { task: "T1", stage: "gate", doing: "checking the parser", role: "implementer" });
-  const epic = makeEpic(widgetsRepo, "first", { runningSteps: [run] });
-  const detail = create(EpicsGetResponseSchema, {
-    epic,
-    buildTasks: [
-      { id: "T1", title: "Parser", status: "dispatched", requirements: ["R1"], place: "green", tone: "run" },
-      { id: "T2", title: "Logout", status: "", requirements: ["R2"], place: "planned", tone: "plan" },
-    ],
-    requirements: [{ id: "R1", text: "The parser parses" }],
-    steps: [run],
-  });
-  return epicsView([epic], new Map([[epic.id, detail]]));
-}
-
-const pageTitleRow = 'section.page[aria-label="Change"] .title-row';
-const phaseBody = 'section.page[aria-label="Change"] .phase-body';
-const checkingCell = 'section.page[aria-label="Change"] path[data-task="T1"][data-phase="checking"]';
-
-// phaseOpenName is the name of the stage the task's record has open, or null when the page holds no record.
-function phaseOpenName(container: HTMLElement): string | null {
-  return container.querySelector('section.page[aria-label="Change"] .phase-head[aria-expanded="true"] .nm')?.textContent ?? null;
-}
-
-// phaseOutputShown is whether the page section holds a task's phase output.
-function phaseOutputShown(container: HTMLElement): boolean {
-  return container.querySelector('section.page[aria-label="Change"] .phase-output') !== null;
-}
-
-// deskSession is the middle column's section that draws a worker session at the desk.
-const deskSession = 'section[aria-label="session"]';
-
-// sessionPageShown is whether a step's worker session is drawn: in the middle column at the desk, the epic page under 760px.
-function sessionPageShown(container: HTMLElement): boolean {
-  return container.querySelector(".worker-session") !== null;
-}
-
-// sessionReaderText is the text of the session's reader at the desk.
-function sessionReaderText(container: HTMLElement): string {
-  return container.querySelector(`${deskSession} .reader`)?.textContent ?? "";
-}
-
-// sessionCrumb is the crumb the session's title row marks as the current page, or null when no session is drawn there.
-function sessionCrumb(container: HTMLElement): string | null {
-  return container.querySelector(`${deskSession} .title-row .crumb.here`)?.textContent ?? null;
-}
-
-// sessionClass is the class of the session's section at the desk, which names the move the page made last.
-function sessionClass(container: HTMLElement): string | null {
-  return container.querySelector(deskSession)?.getAttribute("class") ?? null;
-}
-
-// clickFirst clicks the first element the selector finds in the container, and lets Preact draw what the click changed.
-async function clickFirst(container: HTMLElement, selector: string): Promise<void> {
-  const target = container.querySelector(selector);
-  assert.ok(target, `no element matches ${selector}`);
-  await clickIn(target);
-}
-
-// optionCards are the option cards the epic page's question draws, in order, Something else last.
-function optionCards(container: HTMLElement): HTMLElement[] {
-  return [...container.querySelectorAll<HTMLElement>(".epic-page section.now .ask .opts > .opt")];
-}
-
-// selectedCard is the position of the option card that holds the pick, or -1 when none does.
-function selectedCard(container: HTMLElement): number {
-  return optionCards(container).findIndex((card) => card.classList.contains("picked"));
-}
-
-// clickCard clicks the option card at index, as the owner's pointer does.
-async function clickCard(container: HTMLElement, index: number): Promise<void> {
-  const card = optionCards(container)[index];
-  assert.ok(card, `the question draws card ${index + 1}`);
-  await act(() => {
-    card.dispatchEvent(new Event("click"));
-  });
-}
-
-// clickConfirm presses the Ask's foot button, which sends the pick.
-async function clickConfirm(container: HTMLElement): Promise<void> {
-  await clickFirst(container, ".epic-page section.now .ask .foot .btn.primary");
-}
-
-// clickPhaseHead clicks the head of the stage row the task's record draws under its name.
-async function clickPhaseHead(container: HTMLElement, name: string): Promise<void> {
-  const head = [...container.querySelectorAll<HTMLButtonElement>('section.page[aria-label="Change"] .phase-head')].find(
-    (button) => button.querySelector(".nm")?.textContent === name,
-  );
-  assert.ok(head, `no ${name} stage head is drawn`);
-  await clickIn(head);
-}
-
-// openCheckingPhase moves from row a to the phase epic's epic, and clicks T1's checking cell in the orrery.
-async function openCheckingPhase(container: HTMLElement): Promise<void> {
-  await nav.rowAt(1);
-  await clickFirst(container, checkingCell);
-}
-
-test("a click on an orrery cell opens its task's record with the stage the task is in open, and the page moves deeper", (t) =>
-  withApp(t.signal, { epics: phaseEpic() }, async (container) => {
-    await openCheckingPhase(container);
-    assert.equal(phaseOutputShown(container), true, "the task's record is drawn");
-    assert.equal(phaseOpenName(container), "green", "the stage the task is in is open");
-    assert.equal(pageSlug(container), "Parser");
-    assert.equal(pageClass(container), "page drill", "opening the phase output moves the page deeper");
-  }));
-
-test("a click on a task row opens the task's record at the stage the task is in", (t) =>
-  withApp(t.signal, { epics: phaseEpic() }, async (container) => {
-    await nav.rowAt(1);
-    await clickFirst(container, 'section.page[aria-label="Change"] .tasks button.tr');
-    assert.equal(phaseOutputShown(container), true, "the row opens the task's record");
-    assert.equal(phaseOpenName(container), "green", "the row opens the stage its task is in");
-    assert.equal(pageSlug(container), "Parser");
-    assert.equal(pageClass(container), "page drill");
-  }));
-
-test("a stage head opens its stage in place, and no page moves", (t) =>
-  withApp(t.signal, { epics: phaseEpic() }, async (container) => {
-    await openCheckingPhase(container);
-    assert.equal(pageClass(container), "page drill");
-    await clickPhaseHead(container, "implement");
-    assert.equal(phaseOpenName(container), "implement", "the head's stage is open");
-    assert.equal(pageSlug(container), "Parser", "the page is still the task's record");
-    assert.equal(pageClass(container), "page drill", "no page moves for a head");
-    await clickButton(container, pageTitleRow, "‹");
-    assert.equal(epicPageDrawn(container), true, "‹ goes straight to the epic page: the head pushed no page");
-  }));
-
-test("Open the session streams the step's worker session as text, and moves the page deeper", (t) =>
-  withApp(t.signal, { epics: phaseEpic() }, async (container, fake) => {
-    await openCheckingPhase(container);
-    await clickPhaseHead(container, "implement");
-    await clickButton(container, phaseBody, "Open the session›");
-    assert.equal(sessionPageShown(container), true, "the worker session is drawn");
-    assert.equal(sessionCrumb(container), "Worker session");
-    assert.equal(sessionClass(container), "read page drill", "opening the session moves its page deeper");
-    await until(t.signal, () => fake.callsTo(sessionWatchPath).length === 1, "the session stream");
-    assert.deepEqual(
-      fake.callsTo(sessionWatchPath).map((call) => call.body.id),
-      ["run1"],
-      "the stream follows the step's session",
-    );
-    fake.emit(fake.callsTo(sessionWatchPath)[0], {
-      transcript: "t1",
-      seq: "1",
-      reset: true,
-      items: [{ kind: "reply", text: "the checking reply" }],
-    });
-    await until(t.signal, () => sessionReaderText(container).includes("the checking reply"), "the session reply");
-  }));
-
-// openSessionFromRecord opens the implement stage's session from the checking task's record.
-async function openSessionFromRecord(container: HTMLElement): Promise<void> {
-  await openCheckingPhase(container);
-  await clickPhaseHead(container, "implement");
-  await clickButton(container, phaseBody, "Open the session›");
-}
-
-test("WorkerSession: at the desk, opening a step's session draws it in the middle column, and no epic panel beside it", (t) =>
-  withApp(t.signal, { epics: phaseEpic() }, async (container) => {
-    await openSessionFromRecord(container);
-    assert.ok(container.querySelector(`${deskSession} .worker-session`), "the session is drawn in the middle column");
-    assertNone(container.querySelector("article.held-card"), "no epic card is drawn");
-    assert.equal(container.querySelector(".panes")?.getAttribute("data-side"), "rail", "the layout has no panel beside it");
-  }, 1600));
-
-test("WorkerSession: at the desk, the session's back returns to the task's record in the panel", (t) =>
-  withApp(t.signal, { epics: phaseEpic() }, async (container) => {
-    await openSessionFromRecord(container);
-    await clickButton(container, `${deskSession} .title-row`, "‹");
-    assertNone(container.querySelector(deskSession), "the session is no longer drawn in the middle column");
-    assert.ok(container.querySelector("article.held-card"), "the epic card is drawn again");
-    assert.equal(phaseOutputShown(container), true, "the task's record is drawn in the panel");
-    assert.equal(pageSlug(container), "Parser");
-  }, 1600));
-
-test("WorkerSession: at the desk, the session's task crumb returns to the task's record in the panel", (t) =>
-  withApp(t.signal, { epics: phaseEpic() }, async (container) => {
-    await openSessionFromRecord(container);
-    const crumb = [...container.querySelectorAll<HTMLElement>(`${deskSession} .title-row .crumb`)].find(
-      (element) => element.textContent === "Parser",
-    );
-    assert.ok(crumb, "the session's task crumb is drawn");
-    await clickIn(crumb);
-    assertNone(container.querySelector(deskSession), "the session is no longer drawn in the middle column");
-    assert.ok(container.querySelector("article.held-card"), "the epic card is drawn");
-    assert.equal(phaseOutputShown(container), true, "the task's record is drawn in the panel");
-  }, 1600));
-
-test("WorkerSession: under 760px the session is the page, and no session is drawn in the middle column", (t) =>
-  withApp(t.signal, { epics: phaseEpic() }, async (container) => {
-    await clickRow(container, `epic:${widgetsFirst}`);
-    await clickFirst(container, checkingCell);
-    await clickPhaseHead(container, "implement");
-    await clickButton(container, phaseBody, "Open the session›");
-    assertNone(container.querySelector(deskSession), "no session is drawn in the middle column");
-    assertNone(container.querySelector("article.held-card"), "no epic card is drawn");
-    assert.equal(sessionPageShown(container), true, "the session is the epic page");
-  }, 400));
-
-test("the record follows its brief step's session, and draws the planner's brief once that conversation holds it", (t) =>
-  withApp(t.signal, { epics: phaseEpic() }, async (container, fake) => {
-    await openCheckingPhase(container);
-    await until(t.signal, () => fake.callsTo(sessionWatchPath).length === 1, "the brief step's stream");
-    assert.deepEqual(
-      fake.callsTo(sessionWatchPath).map((call) => call.body.id),
-      ["run1"],
-      "the record follows the task's first implementer step",
-    );
-    assertNone(container.querySelector(".brief"), "no brief before the conversation holds it");
-    fake.emit(fake.callsTo(sessionWatchPath)[0], {
-      transcript: "t1",
-      seq: "1",
-      reset: true,
-      items: [{ kind: "prompt", sender: "brief", text: "Parse the lines of the rota." }],
-    });
-    await until(t.signal, () => container.querySelector(".brief p") !== null, "the planner's brief");
-    assert.equal(container.querySelector(".brief p")?.textContent, "Parse the lines of the rota.");
-  }));
-
-test("TaskBand: the record pages back through the brief step's conversation until it holds the planner's brief", (t) =>
-  withApp(t.signal, { epics: phaseEpic() }, async (container, fake) => {
-    await openCheckingPhase(container);
-    await until(t.signal, () => fake.callsTo(sessionWatchPath).length === 1, "the brief step's stream");
-    const [stream] = fake.callsTo(sessionWatchPath);
-    const later = Array.from({ length: 40 }, (_, index) => ({ kind: "assistant", text: `reply ${index}` }));
-    fake.replies.set(sessionOlderPath, [
-      { items: [{ kind: "prompt", sender: "brief", text: "Parse the lines of the rota." }], oldest: "0", more: false },
-    ]);
-    fake.emit(stream, { transcript: "t1", seq: "50", reset: true, oldest: "100", items: later });
-    await until(t.signal, () => fake.callsTo(sessionOlderPath).length === 1, "the older request");
-    assert.deepEqual(fake.callsTo(sessionOlderPath)[0].body, { id: "run1", before: "100", limit: 100 }, "the page before the oldest item is asked");
-    await until(t.signal, () => container.querySelector(".brief p") !== null, "the planner's brief");
-    assert.equal(container.querySelector(".brief p")?.textContent, "Parse the lines of the rota.");
-    assert.equal(fake.callsTo(sessionOlderPath).length, 1, "no older page is asked once the brief is held");
-  }));
-
-test("TaskBand: the record pages back through three pages of the brief step's conversation, asks each once in order, and draws the brief from the third", (t) =>
-  withApp(t.signal, { epics: phaseEpic() }, async (container, fake) => {
-    await openCheckingPhase(container);
-    await untilTurn(t.signal, () => fake.callsTo(sessionWatchPath).length === 1, "the brief step's stream");
-    const [stream] = fake.callsTo(sessionWatchPath);
-    fake.replies.set(sessionOlderPath, [
-      { items: [{ kind: "assistant", text: "older reply 1" }], oldest: "80", more: true },
-      { items: [{ kind: "assistant", text: "older reply 2" }], oldest: "60", more: true },
-      { items: [{ kind: "prompt", sender: "brief", text: "Parse the lines of the rota." }], oldest: "40", more: true },
-    ]);
-    fake.emit(stream, { transcript: "t1", seq: "50", reset: true, oldest: "100", items: [{ kind: "assistant", text: "reply 0" }] });
-    await untilTurn(t.signal, () => fake.callsTo(sessionOlderPath).length === 1, "the first older request");
-    assert.deepEqual(fake.callsTo(sessionOlderPath)[0].body, { id: "run1", before: "100", limit: 100 }, "the first page is asked before the reset's oldest item");
-    assertNone(container.querySelector(".brief"), "no brief once the reset is drawn");
-    await untilTurn(t.signal, () => fake.callsTo(sessionOlderPath).length === 2, "the second older request");
-    assert.deepEqual(fake.callsTo(sessionOlderPath)[1].body, { id: "run1", before: "80", limit: 100 }, "the second page is asked before the first page's oldest item");
-    assertNone(container.querySelector(".brief"), "no brief once the first page is drawn");
-    await untilTurn(t.signal, () => fake.callsTo(sessionOlderPath).length === 3, "the third older request");
-    assert.deepEqual(fake.callsTo(sessionOlderPath)[2].body, { id: "run1", before: "60", limit: 100 }, "the third page is asked before the second page's oldest item");
-    await untilTurn(t.signal, () => container.querySelector(".brief p") !== null, "the planner's brief");
-    assert.equal(container.querySelector(".brief p")?.textContent, "Parse the lines of the rota.");
-    assert.equal(fake.callsTo(sessionOlderPath).length, 3, "no fourth page is asked once the brief is held");
-  }));
-
-test("a worker session whose stream fails before any delta says why in place of loading", (t) =>
-  withApp(t.signal, { epics: phaseEpic() }, async (container, fake) => {
-    await openCheckingPhase(container);
-    await clickPhaseHead(container, "implement");
-    await clickButton(container, phaseBody, "Open the session›");
-    await until(t.signal, () => fake.callsTo(sessionWatchPath).length === 1, "the session stream");
-    fake.fail(fake.callsTo(sessionWatchPath)[0], "unavailable", "store busy");
-    await until(
-      t.signal,
-      () => container.querySelector(".worker-session .reader-loading")?.textContent === "could not load the conversation: store busy. Trying again.",
-      "the session's failing reason",
-    );
-  }));
-
-test("TaskBand: a failed older page draws no brief, and a later delta on the same watch that carries the brief is drawn with no new stream", (t) =>
-  withApp(t.signal, { epics: phaseEpic() }, async (container, fake) => {
-    await openCheckingPhase(container);
-    await untilTurn(t.signal, () => fake.callsTo(sessionWatchPath).length === 1, "the brief step's stream");
-    const [stream] = fake.callsTo(sessionWatchPath);
-    fake.failNext.add(sessionOlderPath);
-    fake.emit(stream, { transcript: "t1", seq: "50", reset: true, oldest: "100", items: [{ kind: "assistant", text: "reply 0" }] });
-    await untilTurn(t.signal, () => fake.callsTo(sessionOlderPath).length === 1, "the older request");
-    assert.deepEqual(fake.callsTo(sessionOlderPath)[0].body, { id: "run1", before: "100", limit: 100 }, "the page before the reset's oldest item is asked");
-    // One more turn lets the refused page's error reach follow, which keeps the page's more and asks nothing again.
-    await act(turn);
-    assertNone(container.querySelector(".brief"), "the failed page draws no brief");
-    assert.equal(fake.callsTo(sessionOlderPath).length, 1, "the failed page is not asked again");
-    fake.emit(stream, { transcript: "t1", seq: "51", items: [{ kind: "prompt", sender: "brief", text: "Parse the lines of the rota." }] });
-    await untilTurn(t.signal, () => container.querySelector(".brief p") !== null, "the planner's brief");
-    assert.equal(container.querySelector(".brief p")?.textContent, "Parse the lines of the rota.");
-    assert.equal(fake.callsTo(sessionWatchPath).length, 1, "no new stream is opened");
-    assert.equal(fake.callsTo(sessionOlderPath).length, 1, "no older page is asked once the brief is held");
-  }));
-
-test("‹ on the session returns to the phase output, and ‹ again to the epic page at its scroll place", (t) =>
-  withApp(t.signal, { epics: phaseEpic() }, async (container, fake) => {
-    await nav.rowAt(1);
-    moveScroll(container, 120);
-    await clickFirst(container, checkingCell);
-    await clickPhaseHead(container, "implement");
-    await clickButton(container, phaseBody, "Open the session›");
-    await until(t.signal, () => fake.callsTo(sessionWatchPath).length === 1, "the session stream");
-    await clickButton(container, `${deskSession} .title-row`, "‹");
-    assert.equal(phaseOutputShown(container), true, "‹ returns to the phase output");
-    assert.equal(sessionPageShown(container), false, "the session is no longer drawn");
-    assert.equal(pageClass(container), "page leave", "the phase output comes back with leave");
-    assert.equal(fake.callsTo(sessionWatchPath).length, 1, "the record reads its brief from the same step: no new stream");
-    assert.equal(fake.callsTo(sessionWatchPath)[0].signal.aborted, false, "the brief step's stream stays under the record");
-    await clickButton(container, pageTitleRow, "‹");
-    assert.equal(epicPageDrawn(container), true, "‹ again returns to the epic page");
-    assert.equal(pageClass(container), "page leave", "the epic page comes back with leave");
-    assert.equal(String(pageScroll(container)), "120", "the epic page's scroll place is restored");
-    assert.equal(fake.callsTo(sessionWatchPath)[0].signal.aborted, true, "leaving the record stops its stream");
-  }));
-
-test("the epic crumb on the phase output returns to the epic page at its scroll place", (t) =>
-  withApp(t.signal, { epics: phaseEpic() }, async (container) => {
-    await nav.rowAt(1);
-    moveScroll(container, 120);
-    await clickFirst(container, checkingCell);
-    await clickButton(container, pageTitleRow, "first");
-    assert.equal(epicPageDrawn(container), true, "the epic crumb returns to the epic page");
-    assert.equal(pageClass(container), "page leave", "the epic page comes back with leave");
-    assert.equal(String(pageScroll(container)), "120", "the epic page's scroll place is restored");
-  }));
-
-test("Interrupt on the record calls Steps.Hold with the running step's id", (t) =>
-  withApp(t.signal, { epics: phaseEpic() }, async (container, fake) => {
-    await openCheckingPhase(container);
-    await clickButton(container, `${pageTitleRow} .acts`, "Interrupt");
-    await until(t.signal, () => fake.callsTo(holdPath).length === 1, "the Hold call");
-    assert.deepEqual(fake.callsTo(holdPath).map((call) => call.body.id), ["run1"]);
-  }));
-
-test("a nudge in the session calls Steps.Nudge with the step's id and the text", (t) =>
-  withApp(t.signal, { epics: phaseEpic() }, async (container, fake) => {
-    await openCheckingPhase(container);
-    await clickPhaseHead(container, "implement");
-    await clickButton(container, phaseBody, "Open the session›");
-    await until(t.signal, () => fake.callsTo(sessionWatchPath).length === 1, "the session stream");
-    const box = container.querySelector<HTMLTextAreaElement>(`${deskSession} .dock-box textarea`);
-    assert.ok(box, "the session's step box has an input");
-    await typeInto(box, "try the other route");
-    await clickFirst(container, `${deskSession} .dock-box button[aria-label="send"]`);
-    await until(t.signal, () => fake.callsTo(nudgePath).length === 1, "the nudge");
-    assert.deepEqual(fake.callsTo(nudgePath).map((call) => [call.body.id, call.body.text]), [
-      ["run1", "try the other route"],
-    ]);
-  }));
-
-test("EpicCommands: Pause sends one Epics.Pause with the epic's id", (t) =>
-  withApp(t.signal, { epics: pageEpic({}, 0n, true) }, async (container, fake) => {
-    await nav.rowAt(1);
-    await clickButton(container, epicHeadCommands, "Pause");
-    await until(t.signal, () => fake.callsTo(pauseEpicPath).length === 1, "the Pause call");
-    await settle();
-    assert.equal(fake.callsTo(pauseEpicPath).length, 1, "the press sent one Epics.Pause");
-    assert.equal(fake.callsTo(pauseEpicPath)[0].body.id, widgetsFirst);
-  }));
-
-test("EpicCommands: Resume sends one Epics.Resume with the epic's id on a paused epic", (t) =>
-  withApp(t.signal, { epics: pageEpic({ paused: true }) }, async (container, fake) => {
-    await nav.rowAt(1);
-    await clickButton(container, epicHeadCommands, "Resume");
-    await until(t.signal, () => fake.callsTo(resumeEpicPath).length === 1, "the Resume call");
-    await settle();
-    assert.equal(fake.callsTo(resumeEpicPath).length, 1, "the press sent one Epics.Resume");
-    assert.equal(fake.callsTo(resumeEpicPath)[0].body.id, widgetsFirst);
-  }));
-
-test("EpicCommands: Stop asks first, Keep it running sends no Epics.Stop, and the confirm sends one", (t) =>
-  withApp(t.signal, { epics: pageEpic({}, 0n, true) }, async (container, fake) => {
-    await nav.rowAt(1);
-    await clickButton(container, epicHeadCommands, "Stop…");
-    await clickButton(container, epicHeadCommands, "Keep it running");
-    await settle();
-    assert.equal(fake.callsTo(stopEpicPath).length, 0, "Keep it running sends no Epics.Stop");
-    await clickButton(container, epicHeadCommands, "Stop…");
-    await clickButton(container, epicHeadCommands, "Stop first");
-    await until(t.signal, () => fake.callsTo(stopEpicPath).length === 1, "the Stop call");
-    await settle();
-    assert.equal(fake.callsTo(stopEpicPath).length, 1, "the confirm sent one Epics.Stop");
-    assert.equal(fake.callsTo(stopEpicPath)[0].body.id, widgetsFirst);
-  }));
-
-test("EpicCommands: a Stop… confirm open on one epic does not carry over to the next epic", (t) => {
-  const first = makeEpic(widgetsRepo, "first", { outcome: "accepted" });
-  const second = makeEpic(gadgetsRepo, "second", { outcome: "accepted" });
-  const epics = epicsView(
-    [first, second],
-    new Map([
-      [first.id, detailOf(first, [])],
-      [second.id, detailOf(second, [])],
-    ]),
-  );
-  return withApp(t.signal, { rows: [], epics }, async (container, fake) => {
-    // The gadgets card draws first, its name sorting before widgets'.
-    assert.equal(cursorKey(container), epicKey(second));
-    assert.equal(pageSlug(container), "second");
-    await clickButton(container, epicHeadCommands, "Stop…");
-    assert.ok(container.querySelector(`${epicHeadCommands} .sure`), "the second epic's confirm shows");
-    await nav.rowAt(1);
-    assert.equal(cursorKey(container), epicKey(first));
-    assert.equal(pageSlug(container), "first");
-    assertNone(container.querySelector(`${epicHeadCommands} .sure`), "the first epic shows no confirm");
-    const labels = [...container.querySelectorAll(`${epicHeadCommands} button`)].map((button) => button.textContent);
-    assert.ok(labels.includes("Stop…"), "the first epic offers Stop…");
-    await settle();
-    assert.equal(fake.callsTo(stopEpicPath).length, 0, "no Epics.Stop was sent");
-  });
-});
-
-test("EpicAsk: a park's Retry sends exactly one Epics.Retry with the epic's id", (t) =>
-  withApp(t.signal, { epics: pageEpic({ parked: "rate limit" }) }, async (container, fake) => {
-    await nav.rowAt(1);
-    await clickCard(container, 0);
-    await clickConfirm(container);
-    await until(t.signal, () => fake.callsTo(retryEpicPath).length === 1, "the Retry call");
-    await settle();
-    assert.equal(fake.callsTo(retryEpicPath).length, 1, "the press sent exactly one Epics.Retry");
-    assert.equal(fake.callsTo(retryEpicPath)[0].body.id, widgetsFirst);
-  }));
-
-test("Confirm sends Epics.Answer with the epic, a fresh decision id, the question's id, and the chosen card's id and what it does", (t) =>
-  withApp(t.signal, { epics: pageEpic(optionsQuestion) }, async (container, fake) => {
-    await nav.rowAt(1);
-    await clickCard(container, 0);
-    await clickConfirm(container);
-    await until(t.signal, () => epicAnswers(fake).length === 1, "the Answer call");
-    const body = epicAnswers(fake)[0];
-    assert.equal(body.epicId, widgetsFirst);
-    assert.equal(body.question, "Q1");
-    assert.equal(body.choice, "postgres");
-    assert.equal(body.text, "Use PostgreSQL for the store.", "the text is what the choice does");
-    assert.equal(typeof body.id === "string" && body.id !== "", true, "the decision has an id");
-    assert.equal(body.id !== widgetsFirst && body.id !== "Q1", true, "the decision id is its own, not the epic's or the question's");
-  }));
-
-test("Something else sends Epics.Answer with the choice other and the typed text, trimmed", (t) =>
-  withApp(t.signal, { epics: pageEpic(optionsQuestion) }, async (container, fake) => {
-    await nav.rowAt(1);
-    await clickCard(container, 3);
-    const box = container.querySelector<HTMLTextAreaElement>('.epic-page section.now textarea[aria-label="answer"]');
-    assert.ok(box, "Something else shows its text box");
-    await typeInto(box, "  use a file  ");
-    await clickConfirm(container);
-    await until(t.signal, () => epicAnswers(fake).length === 1, "the Answer call");
-    const body = epicAnswers(fake)[0];
-    assert.equal(body.question, "Q1");
-    assert.equal(body.choice, "other");
-    assert.equal(body.text, "use a file", "the typed text is sent trimmed");
-  }));
-
-test("a number key leaves the selection alone, a click selects a card, and confirm sends that choice", (t) =>
-  withApp(t.signal, { epics: pageEpic(optionsQuestion) }, async (container, fake) => {
-    await nav.rowAt(1);
-    assert.equal(selectedCard(container), 1, "the recommended card starts selected");
-    await press("1");
-    assert.equal(selectedCard(container), 1);
-    await clickCard(container, 0);
-    assert.equal(selectedCard(container), 0);
-    await clickConfirm(container);
-    await until(t.signal, () => epicAnswers(fake).length === 1, "the Answer call");
-    assert.equal(epicAnswers(fake)[0].choice, "postgres");
-    assert.equal(epicAnswers(fake)[0].text, "Use PostgreSQL for the store.");
-  }));
-
-test("a refused answer shows the server's message under the question's cards", (t) =>
-  withApp(t.signal, { epics: pageEpic(optionsQuestion) }, async (container, fake) => {
-    fake.refuseNext.set(answerEpicPath, "question is closed");
-    await nav.rowAt(1);
-    await clickConfirm(container);
-    await until(t.signal,
-      () => alertTexts(container).some((text) => text.includes("question is closed")),
-      "the refusal line",
-    );
-  }));
-
-test("keys typed in the Something else box are text: j and p do nothing there, and Escape keeps focus", (t) =>
-  withApp(t.signal, { epics: pageEpic(optionsQuestion) }, async (container) => {
-    await nav.rowAt(1);
-    await clickCard(container, 3);
-    const box = container.querySelector<HTMLTextAreaElement>('.epic-page section.now textarea[aria-label="answer"]');
-    assert.ok(box, "Something else shows its text box");
-    const viewOn = () => container.querySelector(".inbox-rows")?.getAttribute("data-list") ?? null;
-    const cursor = cursorKey(container);
-    assert.equal(viewOn(), "inbox", "the view starts on the inbox");
-    await act(() => {
-      box.focus();
-    });
-    assert.equal(document.activeElement === box, true);
-    const jEvent = await pressIn(box, "j");
-    assert.equal(cursorKey(container), cursor, "j in the answer box moves no cursor");
-    assert.equal(epicPageShown(container), true, "j in the answer box leaves the epic page open");
-    assert.equal(jEvent.defaultPrevented, false, "j in the answer box is text, not a handled key");
-    await pressIn(box, "p");
-    assert.equal(viewOn(), "inbox", "p in the answer box leaves the view");
-    assert.equal(document.activeElement === box, true, "the answer box keeps focus through list keys");
-    await pressIn(box, "Escape");
-    assert.equal(document.activeElement === box, true);
-  }));
-
-test("a digit typed in the Something else box selects no card", (t) =>
-  withApp(t.signal, { epics: pageEpic(optionsQuestion) }, async (container) => {
-    await nav.rowAt(1);
-    await clickCard(container, 3);
-    const box = container.querySelector<HTMLTextAreaElement>('.epic-page section.now textarea[aria-label="answer"]');
-    assert.ok(box, "Something else shows its text box");
-    await act(() => {
-      box.focus();
-    });
-    await pressIn(box, "2");
-    assert.equal(selectedCard(container), 3, "the digit is text, so Something else stays selected");
-  }));
-
-test("a command that fails shows its did-not-land line under the held head, and one that lands clears it", (t) =>
-  withApp(t.signal, { epics: pageEpic({}, 0n, true) }, async (container, fake) => {
-    const noteText = () => container.querySelector('article.held-card[data-kind="epic"] .held-note')?.textContent ?? "";
-    fake.failNext.add(pauseEpicPath);
-    await nav.rowAt(1);
-    await clickButton(container, epicHeadCommands, "Pause");
-    await until(t.signal, () => noteText().startsWith("Pause did not land: "), "the did-not-land line");
-    assert.equal(noteText(), "Pause did not land: the server did not answer.", "the line gives the failure's plain reason");
-    await clickButton(container, epicHeadCommands, "Pause");
-    await until(t.signal, () => noteText() === "", "the line to clear");
-  }));
-
-test("Just happened shows the epic's history, read from its first entry", (t) =>
-  withApp(t.signal, { epics: pageEpic({}, 0n, true) }, async (container, fake) => {
-    fake.replies.set(historyPath, [
-      { entries: [{ cursor: "c1", sentence: "Decision by unknown: use postgres.", decision: { id: "d1", text: "use postgres" } }], next: "" },
-    ]);
-    await nav.rowAt(1);
-    await until(t.signal, () => historyText(container).includes("Decision by unknown: use postgres."), "the history entry");
-    const [call] = fake.callsTo(historyPath);
-    assert.equal(call.body.id, widgetsFirst);
-    assert.equal(call.body.after, undefined, "the first page reads from the start");
-    assert.equal(call.body.limit, 200);
-  }));
-
-test("the history reads page by page until a page names no next cursor", (t) =>
-  withApp(t.signal, { epics: pageEpic({}, 0n, true) }, async (container, fake) => {
-    fake.replies.set(historyPath, [
-      { entries: [{ cursor: "c1", sentence: "Decision by unknown: first decision.", decision: { id: "d1", text: "first decision" } }], next: "c1" },
-      { entries: [{ cursor: "c2", sentence: "Decision by unknown: second decision.", decision: { id: "d2", text: "second decision" } }], next: "" },
-    ]);
-    await nav.rowAt(1);
-    await until(t.signal, () => historyText(container).includes("second decision"), "the second page");
-    assert.equal(historyText(container).includes("first decision"), true, "the first page shows too");
-    assert.deepEqual(
-      fake.callsTo(historyPath).map((call) => call.body.after),
-      [undefined, "c1"],
-      "the second page is read after the first's next cursor, and no call follows a page with no next",
-    );
-  }));
-
-test("a change to the epic's last write reads its history again", (t) =>
-  withApp(t.signal, { epics: pageEpic({}, 1n, true) }, async (container, fake) => {
-    fake.replies.set(historyPath, [
-      { entries: [{ cursor: "c1", sentence: "Decision by unknown: before the change.", decision: { id: "d1", text: "before the change" } }], next: "" },
-      { entries: [{ cursor: "c2", sentence: "Decision by unknown: after the change.", decision: { id: "d2", text: "after the change" } }], next: "" },
-    ]);
-    await nav.rowAt(1);
-    await until(t.signal, () => historyText(container).includes("before the change"), "the first history");
-    await mount(container, {
-      rows: fixture(),
-      now,
-      clients: fake.clients,
-      seen: fake.seen,
-      epics: pageEpic({}, 2n, true),
-    });
-    await until(t.signal, () => historyText(container).includes("after the change"), "the reloaded history");
-    assert.equal(fake.callsTo(historyPath).length, 2);
-  }));
-
-test("a history that fails draws no history and no error line, and the page stays open", (t) =>
-  withApp(t.signal, { epics: pageEpic({}, 0n, true) }, async (container, fake) => {
-    fake.failNext.add(historyPath);
-    await nav.rowAt(1);
-    await until(t.signal, () => fake.callsTo(historyPath).length === 1, "the History call");
-    await act(async () => {});
-    assert.equal(historyText(container).includes("decision"), false, "no entries are drawn");
-    assert.deepEqual(alertTexts(container), [], "the failed read shows no error line");
-    assert.equal(epicPageShown(container), true, "the epic page stays open");
-  }));
-
-// onStepOne moves the cursor from row a down to the first step of oneEpic, s1, and waits for its stream to start. It
-// waits as wait does, so a test can pass untilTurn and the wait reads no clock.
-async function onStepOne(
-  signal: AbortSignal,
-  container: HTMLElement,
-  fake: FakeServer,
-  wait: typeof until = until,
-): Promise<void> {
-  await nav.rowAt(1);
-  await nav.rowAt(1);
-  assert.equal(cursorKey(container), "step:s1");
-  await wait(signal, () => fake.callsTo(sessionWatchPath).length === 1, "the step stream");
-}
-
-// stepButtons are the buttons of the cursor's step dock: Interrupt on the state line, More, and, once More is pressed, the
-// Stop question's Stop {label} and Keep it running.
-function stepButtons(container: HTMLElement): HTMLButtonElement[] {
-  return [...container.querySelectorAll<HTMLButtonElement>(".reply:not([hidden]) .dock-box button")];
-}
-
-// stepButton is the cursor's step dock button named label: its text, or its accessible name for the icon-only More.
-function stepButton(container: HTMLElement, label: string): HTMLButtonElement {
-  const button = stepButtons(container).find(
-    (element) => element.textContent === label || element.getAttribute("aria-label") === label,
-  );
-  assert.ok(button, `the step dock has a ${label} button`);
-  return button;
-}
-
-// stepQuestion is the Stop question the cursor's step dock draws once More is pressed, and "" while it is closed.
-function stepQuestion(container: HTMLElement): string {
-  return container.querySelector(".reply:not([hidden]) .dock-box .confirm > span")?.textContent ?? "";
-}
-
-// stepInputNamed is the textarea of the step dock for the step with the given label, shown or hidden.
-function stepInputNamed(container: HTMLElement, label: string): HTMLTextAreaElement {
-  const box = [...container.querySelectorAll<HTMLTextAreaElement>(".reply textarea")].find((element) =>
-    element.placeholder.startsWith(`Nudge ${label}.`),
-  );
-  assert.ok(box, `the step dock for ${label} has an input`);
-  return box;
-}
-
-// stepButtonAbsent reports that the cursor's step dock has no button with the given text.
-function stepButtonAbsent(container: HTMLElement, label: string): boolean {
-  return stepButtons(container).every((element) => element.textContent !== label);
-}
-
 async function clickIn(element: Element): Promise<void> {
   await act(() => {
     element.dispatchEvent(clickEvent());
   });
 }
 
-test("a step entry streams Sessions.WatchConversation by its id, and the reader draws its reply as text", (t) =>
-  withApp(t.signal, { epics: oneEpic() }, async (container, fake) => {
-    await onStepOne(t.signal, container, fake);
-    const [stream] = fake.callsTo(sessionWatchPath);
-    assert.equal(stream.body.id, "s1");
-    fake.emit(stream, {
-      transcript: "t1",
-      seq: "1",
-      reset: true,
-      items: [{ kind: "reply", text: "the step reply" }],
-    });
-    await until(t.signal, () => readerText(container).includes("the step reply"), "the step reply");
-    assert.equal(readerHidden(container), false, "the reader shows on a step");
-    assert.equal(container.querySelector(".ask") === null, true, "a step draws no question");
-  }));
-
-test("a step's reader at its top asks Sessions.Older for the page before its oldest item, and draws the page above", (t) =>
-  withApp(t.signal, { epics: oneEpic() }, async (container, fake) => {
-    await onStepOne(t.signal, container, fake, untilTurn);
+test("a session's reader at its top asks Sessions.Older for the page before its oldest item, and draws the page above", (t) =>
+  withApp(t.signal, { rows: [sessionRow] }, async (container, fake) => {
+    await untilTurn(t.signal, () => fake.callsTo(sessionWatchPath).length === 1, "the session stream");
     const [stream] = fake.callsTo(sessionWatchPath);
     fake.replies.set(sessionOlderPath, [
-      { items: [{ kind: "reply", text: "the step's earlier reply" }], oldest: "4", more: false },
+      { items: [{ kind: "reply", text: "the session's earlier reply" }], oldest: "4", more: false },
     ]);
     fake.emit(stream, {
       transcript: "t1",
       seq: "9",
       reset: true,
       oldest: "9",
-      items: [{ kind: "reply", text: "the step reply" }],
+      items: [{ kind: "reply", text: "the session's reply" }],
     });
     await untilTurn(t.signal, () => fake.callsTo(sessionOlderPath).length === 1, "the older request");
     assert.deepEqual(fake.callsTo(sessionOlderPath)[0].body, { id: "s1", before: "9", limit: 100 });
-    await untilTurn(t.signal, () => readerText(container).includes("the step's earlier reply"), "the older page");
+    await untilTurn(t.signal, () => readerText(container).includes("the session's earlier reply"), "the older page");
     const text = readerText(container);
-    assert.ok(text.indexOf("the step's earlier reply") < text.indexOf("the step reply"), "the older page is drawn above");
+    assert.ok(text.indexOf("the session's earlier reply") < text.indexOf("the session's reply"), "the older page is drawn above");
   }));
 
-test("Enter in a step's box calls Steps.Nudge once with its id and text, and clears the draft when it lands", (t) =>
-  withApp(t.signal, { epics: oneEpic() }, async (container, fake) => {
-    await onStepOne(t.signal, container, fake);
-
-    const box = composer(container);
-    assert.equal(document.activeElement === box, true);
-    await typeInto(box, "try the other route");
-    await pressIn(box, "Enter");
-    await until(t.signal, () => fake.callsTo(nudgePath).length === 1, "the nudge");
-    assert.deepEqual(fake.callsTo(nudgePath)[0].body, { id: "s1", text: "try the other route" });
-    await until(t.signal, () => box.value === "", "the landed draft cleared");
-    await settle();
-    assert.equal(fake.callsTo(nudgePath).length, 1, "the nudge was sent once");
-  }));
-
-test("the send button calls Steps.Nudge once with the step's id and text, and a blank box sends nothing", (t) =>
-  withApp(t.signal, { epics: oneEpic() }, async (container, fake) => {
-    await onStepOne(t.signal, container, fake);
-
-    await typeInto(composer(container), "   ");
-    await clickIn(composerSendButton(container));
-    await settle();
-    assert.equal(fake.callsTo(nudgePath).length, 0, "a blank box sends nothing");
-    await typeInto(composer(container), "try the other route");
-    await clickIn(composerSendButton(container));
-    await until(t.signal, () => fake.callsTo(nudgePath).length === 1, "the nudge");
-    assert.deepEqual(fake.callsTo(nudgePath)[0].body, { id: "s1", text: "try the other route" });
-    await until(t.signal, () => composer(container).value === "", "the landed draft cleared");
-    await settle();
-    assert.equal(fake.callsTo(nudgePath).length, 1, "the nudge was sent once");
-  }));
-
-test("a nudge on the cursor's step calls Steps.Nudge with that step's id, not the first step visited", (t) =>
-  withApp(t.signal, { epics: oneEpic() }, async (container, fake) => {
-    await onStepOne(t.signal, container, fake);
-    await nav.rowAt(1);
-    assert.equal(cursorKey(container), "step:s2");
-
-    await typeInto(composer(container), "on two");
-    await pressIn(composer(container), "Enter");
-    await until(t.signal, () => fake.callsTo(nudgePath).length === 1, "the nudge on s2");
-    assert.deepEqual(fake.callsTo(nudgePath)[0].body, { id: "s2", text: "on two" });
-    await until(t.signal, () => composer(container).value === "", "the landed draft cleared");
-    await typeInto(composer(container), "again on two");
-    await clickIn(composerSendButton(container));
-    await until(t.signal, () => fake.callsTo(nudgePath).length === 2, "the nudge on s2 by the send button");
-    assert.deepEqual(fake.callsTo(nudgePath)[1].body, { id: "s2", text: "again on two" });
-    await until(t.signal, () => composer(container).value === "", "the second landed draft cleared");
-    await pressIn(composer(container), "Escape");
-    await nav.rowAt(-1);
-    assert.equal(cursorKey(container), "step:s1");
-
-    await typeInto(composer(container), "back on one");
-    await pressIn(composer(container), "Enter");
-    await until(t.signal, () => fake.callsTo(nudgePath).length === 3, "the nudge on s1");
-    assert.deepEqual(fake.callsTo(nudgePath)[2].body, { id: "s1", text: "back on one" });
-  }));
-
-test("a refused nudge keeps the step's draft and shows the refusal", (t) =>
-  withApp(t.signal, { epics: oneEpic() }, async (container, fake) => {
-    fake.refuseNext.set(nudgePath, refusedNudgeText);
-    await onStepOne(t.signal, container, fake);
-
-    await typeInto(composer(container), "try again");
-    await pressIn(composer(container), "Enter");
-    await until(t.signal, () => alertTexts(container).includes(`nudge refused: ${refusedNudgeText}`), "the refusal line");
-    assert.equal(composer(container).value, "try again", "the draft is kept");
-  }));
-
-test("an unknown nudge outcome shows not known, keeps the draft, and Enter does not resend it", (t) =>
-  withApp(t.signal, { epics: oneEpic() }, async (container, fake) => {
-    fake.failNext.add(nudgePath);
-    await onStepOne(t.signal, container, fake);
-
-    await typeInto(composer(container), "try again");
-    await pressIn(composer(container), "Enter");
-    await until(t.signal, () => alertTexts(container).some((text) => text.startsWith("nudge not known")), "the unknown line");
-    assert.equal(composer(container).value, "try again", "the draft is kept");
-    await pressIn(composer(container), "Enter");
-    await settle();
-    assert.equal(fake.callsTo(nudgePath).length, 1, "the nudge was not resent");
-  }));
-
-test("Interrupt calls Steps.Hold with the step's id", (t) =>
-  withApp(t.signal, { epics: oneEpic() }, async (container, fake) => {
-    await onStepOne(t.signal, container, fake);
-    await clickIn(stepButton(container, "Interrupt"));
-    await until(t.signal, () => fake.callsTo(holdPath).length === 1, "the hold");
-    assert.deepEqual(fake.callsTo(holdPath)[0].body, { id: "s1" });
-  }));
-
-test("Stop this step… asks first: Keep it running sends nothing, and Stop s1 calls Steps.Stop with the step's id", (t) =>
-  withApp(t.signal, { epics: oneEpic() }, async (container, fake) => {
-    await onStepOne(t.signal, container, fake);
-    assert.equal(stepButtonAbsent(container, "Stop s1"), true, "no Stop until More is pressed");
-    await clickIn(stepButton(container, "Stop this step…"));
-    assert.equal(stepQuestion(container), "Stop s1?", "More asks Stop s1?");
-    assert.equal(fake.callsTo(stopStepPath).length, 0, "More alone sends nothing");
-    await clickIn(stepButton(container, "Keep it running"));
-    await settle();
-    assert.equal(fake.callsTo(stopStepPath).length, 0, "Keep it running sends nothing");
-    assert.equal(stepQuestion(container), "", "Keep it running closes the question");
-    await clickIn(stepButton(container, "Stop this step…"));
-    await clickIn(stepButton(container, "Stop s1"));
-    await until(t.signal, () => fake.callsTo(stopStepPath).length === 1, "the stop");
-    assert.deepEqual(fake.callsTo(stopStepPath)[0].body, { id: "s1" });
-  }));
-
-test("a draft stays with its step across cursor moves, and each step keeps its own box", (t) =>
-  withApp(t.signal, { epics: oneEpic() }, async (container, fake) => {
-    await onStepOne(t.signal, container, fake);
-
-    await typeInto(composer(container), "for one");
-    await pressIn(composer(container), "Escape");
-    await nav.rowAt(1);
-    assert.equal(cursorKey(container), "step:s2");
-    assert.equal(composer(container).value, "", "s2 has its own empty box");
-    await nav.rowAt(-1);
-    assert.equal(cursorKey(container), "step:s1");
-    assert.equal(composer(container).value, "for one", "the draft survived");
-  }));
-
-test("a step's draft survives a poll that no longer lists the step", (t) =>
-  withApp(t.signal, { epics: oneEpic() }, async (container, fake) => {
-    await onStepOne(t.signal, container, fake);
-
-    await typeInto(composer(container), "keep going");
-    await pressIn(composer(container), "Escape");
-    const withoutSteps = epicsView([makeEpic(widgetsRepo, "first")], new Map());
-    await mount(container, { rows: fixture(), now, clients: fake.clients, seen: fake.seen, epics: withoutSteps });
-    await mount(container, { rows: fixture(), now, clients: fake.clients, seen: fake.seen, epics: oneEpic() });
-
-    await nav.rowAt("first");
-    await onStepOne(t.signal, container, fake);
-    assert.equal(composer(container).value, "keep going", "the draft survived the poll");
-  }));
-
-test("Opening a step focuses its box, its keys are text, and Escape keeps focus", (t) =>
-  withApp(t.signal, { epics: oneEpic() }, async (container, fake) => {
-    await onStepOne(t.signal, container, fake);
-
-    const box = composer(container);
-    assert.equal(document.activeElement === box, true);
-    await pressIn(box, "j");
-    await pressIn(box, "?");
-    assert.equal(cursorKey(container), "step:s1");
-    assert.equal(container.querySelector('[role="dialog"][aria-label="Keys"]') === null, true);
-    await pressIn(box, "Escape");
-    assert.equal(document.activeElement === box, true);
-    await nav.rowAt(1);
-    assert.equal(cursorKey(container), "step:s2");
-  }));
-
-test("1, x, e, Enter and | on a step entry call nothing and pin nothing", (t) =>
-  withApp(t.signal, { epics: oneEpic() }, async (container, fake) => {
-    await onStepOne(t.signal, container, fake);
-    const before = fake.calls.length;
-    await pressEach(["x", "Enter", "e", "1", "2", "3", "|"]);
-    await settle();
-    assert.equal(fake.calls.length, before, "no call reaches the server");
-    assert.equal(container.querySelector(".panes")?.classList.contains("split"), false, "| pinned nothing");
-    assert.equal(cursorKey(container), "step:s1");
-  }));
-
-test("no Control or Panes call names a step, and no call starts a step", (t) =>
-  withApp(t.signal, { epics: oneEpic() }, async (container, fake) => {
-    await onStepOne(t.signal, container, fake);
-    await pressEach(["x", "Enter", "e", "1", "2", "3", "|"]);
-
-    await typeInto(composer(container), "keep going");
-    await pressIn(composer(container), "Enter");
-    await until(t.signal, () => fake.callsTo(nudgePath).length === 1, "the nudge");
-    await clickIn(stepButton(container, "Interrupt"));
-    await until(t.signal, () => fake.callsTo(holdPath).length === 1, "the hold");
-    await clickIn(stepButton(container, "Stop this step…"));
-    await clickIn(stepButton(container, "Stop s1"));
-    await until(t.signal, () => fake.callsTo(stopStepPath).length === 1, "the stop");
-    for (const call of fake.calls) {
-      assert.equal(call.path.includes("StartStep"), false, `${call.path} is not a start`);
-      if (call.path.startsWith("/orrery.v1.Panes/") || call.path.startsWith("/orrery.v1.Control/")) {
-        const names = Object.values(call.body).some((value) => value === "s1" || value === "s2");
-        assert.equal(names, false, `${call.path} names no step`);
-      }
-    }
-  }));
-
-test("leaving a step stops its stream, and the stream follows the cursor's step", (t) =>
-  withApp(t.signal, { epics: oneEpic() }, async (container, fake) => {
-    await onStepOne(t.signal, container, fake);
-    const [first] = fake.callsTo(sessionWatchPath);
-    await nav.rowAt(1);
-    assert.equal(cursorKey(container), "step:s2");
-    assert.equal(first.signal.aborted, true, "moving to s2 stops s1's stream");
-    await until(t.signal, () => fake.callsTo(sessionWatchPath).length === 2, "the s2 stream");
-    assert.equal(fake.callsTo(sessionWatchPath)[1].body.id, "s2");
-    await nav.rowAt(1);
-    assert.equal(cursorKey(container), "d");
-    assert.equal(fake.callsTo(sessionWatchPath)[1].signal.aborted, true, "moving to a row stops s2's stream");
-  }));
-
-// steerRow is a listed conversation in the widgets epic's project, by its session id.
-function steerRow(id: string, init: Partial<Row> = {}): Row {
-  return row({
-    key: `session:${id}`,
-    id,
-    archiveId: id,
-    kind: "session",
-    archiveKind: "headless",
-    label: `${id} label`,
-    project: widgetsRepo,
-    state: "working",
-    changed: 500,
-    seen: 500,
-    ...init,
-  });
-}
-
-// deskWidth is a window wide enough for the desk layout, where the steering command is an icon in the title row.
-const deskWidth = 1280;
-
-test("SteerMenu: a choice sends the move as chosen, closes the menu, and moves the middle row to the session the re-read names", (t) => {
-  const epic = makeEpic(widgetsRepo, "first", { runningSteps: [makeStep("s1")], steering: "sess-old", source: "orreryd" });
-  const epics = epicsView([epic], new Map([[epic.id, create(EpicsGetResponseSchema, { epic, repository: widgetsRepo })]]));
-  const rows = [
-    steerRow("sess-old", { kind: "session", archiveKind: "session", state: "done", label: "old steerer" }),
-    steerRow("sess-new", { label: "next steerer" }),
-  ];
-  return withApp(t.signal, { rows: [...fixture(), ...rows], epics }, async (container, fake) => {
-    await clickRow(container, epicKey(epic));
-    const cursorBefore = cursorKey(container);
-    fake.replies.set(getEpicPath, [
-      {
-        epic: { id: epic.id, repository: widgetsRepo, slug: "first", steering: "sess-new", live: true, source: "orreryd" },
-        repository: widgetsRepo,
-      },
-    ]);
-    await act(() => {
-      container.querySelector<HTMLButtonElement>(`${epicHeadCommands} .icon.steer`)?.dispatchEvent(new Event("click"));
-    });
-    assert.ok(container.querySelector(".steer-menu") !== null, "the steering menu opens under the held head's command");
-    await act(() => {
-      container.querySelector<HTMLButtonElement>('.steer-menu [data-session="sess-new"]')?.dispatchEvent(new Event("click"));
-    });
-    await until(t.signal, () => fake.callsTo(getEpicPath).length === 1, "the epic is read again");
-    await until(t.signal, () => container.querySelector(".steer-menu") === null, "the menu closes once it steers");
-    assert.deepEqual(fake.callsTo(moveEpicPath).map((call) => call.body), [{ id: epic.id, session: "sess-new" }], "one move, to the chosen session");
-    assert.equal(cursorKey(container), cursorBefore, "the cursor stays on the epic");
-    await until(
-      t.signal,
-      () => fake.callsTo(sessionWatchPath).some((call) => call.body.id === "sess-new"),
-      "the middle row's conversation, the session the re-read names",
-    );
-  }, deskWidth);
-});
-
-test("SteerMenu: at 412 wide the foot bar's More sheet holds 'Steer it from another conversation', and that item opens the menu in a dialog in its place", (t) => {
-  const epic = makeEpic(widgetsRepo, "first", { runningSteps: [makeStep("s1")], steering: "sess-old", source: "orreryd" });
-  const epics = epicsView([epic], new Map([[epic.id, create(EpicsGetResponseSchema, { epic, repository: widgetsRepo })]]));
-  const rows = [steerRow("sess-old", { kind: "session", archiveKind: "session", state: "done", label: "old steerer" })];
-  return withApp(t.signal, { rows: [...fixture(), ...rows], epics }, async (container) => {
-    await clickRow(container, epicKey(epic));
-    assertNone(container.querySelector(".held-sheet .held-head .steer, .epic-page .title-row .steer"), "the phone's head holds no steering command");
-    const more = [...container.querySelectorAll<HTMLButtonElement>(".epic-page .cmdbar button")].find(
-      (button) => button.textContent === "More",
-    );
-    await act(() => {
-      more?.dispatchEvent(new Event("click"));
-    });
-    const item = [...container.querySelectorAll<HTMLButtonElement>('[role="dialog"][aria-label="first"] button')].find(
-      (button) => button.textContent === "Steer it from another conversation",
-    );
-    assert.ok(item !== undefined, "the More sheet holds the steering item");
-    assertNone(container.querySelector(".steer-anchor"), "no desk anchor is drawn at this width");
-    await act(() => {
-      item.dispatchEvent(new Event("click"));
-    });
-    assert.ok(
-      container.querySelector('[role="dialog"][aria-label="Steer first from"] .steer-menu') !== null,
-      "the item opens the steering menu in a dialog",
-    );
-    assertNone(container.querySelector('[role="dialog"][aria-label="first"]'), "the More sheet closes");
-  }, 412);
-});
-
-test("App reports the cursor's pane, epic, step and session to onViewing as the cursor moves", (t) => {
+test("App reports the cursor's pane and session to onViewing as the cursor moves", (t) => {
   const reported: Viewing[] = [];
-  const epic = makeEpic(widgetsRepo, "first", { runningSteps: [makeStep("step-1")] });
-  const session = row({
-    key: "sess",
-    id: "sess-9",
-    archiveId: "sess-9",
-    kind: "session",
-    archiveKind: "session",
-    label: "notes",
-    project: "",
-    host: "",
-    state: "working",
-    changed: 30,
-    seen: 30,
-  });
-  const epics = epicsView([epic], new Map());
-  return withApp(t.signal, { rows: [paneRow, session], epics, onViewing: (viewing) => reported.push(viewing) }, async (container) => {
+  return withApp(t.signal, { rows: [paneRow, sessionRow], onViewing: (viewing) => reported.push(viewing) }, async (container) => {
     assert.equal(cursorKey(container), "a");
     assert.deepEqual(reported.at(-1), { case: "viewingPane", value: "a" }, "the cursor's pane is reported at mount");
     const atMount = reported.length;
     await nav.rowAt(1);
-    assert.equal(cursorKey(container), epicKey(epic));
-    assert.deepEqual(reported.at(-1), { case: "viewingEpic", value: epic.id }, "an epic entry reports its epic");
-    await nav.rowAt(1);
-    assert.equal(cursorKey(container), "step:step-1");
-    assert.deepEqual(reported.at(-1), { case: "viewingSession", value: "step-1" }, "a step reports its session");
-    await nav.rowAt(1);
-    assert.equal(cursorKey(container), "sess");
-    assert.deepEqual(reported.at(-1), { case: "viewingSession", value: "sess-9" }, "a session row reports its session");
-    assert.equal(reported.length, atMount + 3, "each move reports once");
+    assert.equal(cursorKey(container), "s1");
+    assert.deepEqual(reported.at(-1), { case: "viewingSession", value: "s1" }, "a session row reports its session");
+    assert.equal(reported.length, atMount + 1, "the move reports once");
   });
 });
 
@@ -5329,31 +3215,6 @@ function toastButton(container: HTMLElement): HTMLButtonElement {
   assert.ok(button, "the toast has its action button");
   return button;
 }
-
-test("InboxTree: under 760px an epic whose page Back closed opens again by a click", (t) =>
-  withApp(
-    t.signal,
-    { epics: pageEpic() },
-    async (container) => {
-      await nav.rowAt(1);
-      const drawn = (found: Element | null, what: string): Element => {
-        assert.ok(found, `${what} is drawn`);
-        return found;
-      };
-      const line = () => drawn(container.querySelector(`[data-key="epic:${widgetsFirst}"]`), "the epic's line");
-      const back = () => drawn(container.querySelector('section[aria-label="Change"] button.back'), "the epic page's back");
-      await clickElement(line());
-      await clickElement(back());
-      assert.equal(epicPageShown(container), false, "Back leaves no epic page");
-      await clickElement(line());
-      assert.equal(epicPageShown(container), true, "a click opens the epic's page again");
-      assert.equal(listHidden(container), true, "the reopened page draws alone");
-      await clickElement(back());
-
-      assert.equal(epicPageShown(container), false);
-    },
-    600,
-  ));
 
 // paneArchiveRow is a waiting pane row whose archive id is its orrery_id, which its own id does not hold.
 function paneArchiveRow(): Row {

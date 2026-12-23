@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { JSX } from "preact";
 import { render } from "preact";
 
 import { Dir } from "./dir";
@@ -20,9 +19,9 @@ if (first === undefined || second === undefined || third === undefined) {
   throw new Error("the fixtures hold fewer than three rows");
 }
 
-// convo is a conversation of row, drawn in a project, with nothing hung or folded under it.
+// convo is a conversation of row, drawn in a project.
 function convo(row: Row): Convo {
-  return { key: row.key, row, hung: [], folded: [] };
+  return { key: row.key, row };
 }
 
 // makeProject is the lighthouse project with the conversations and ended conversations given.

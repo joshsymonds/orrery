@@ -1,13 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { create } from "@bufbuild/protobuf";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
 import { App } from "./app";
 import { createClients, createTransport } from "./client";
-import { type Contract, ContractSchema } from "./gen/orrery/v1/contracts_pb";
 import { formatAddress, type Address } from "./router";
 import type { Row } from "./rows";
 import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testdom";
@@ -92,13 +90,12 @@ interface Mounted {
   show: (address: Address | undefined, answered?: boolean) => Promise<void>;
 }
 
-// withApp mounts App over quietFetch, the rows and the contracts, holding address as its prop, and runs check. App is unmounted and the
+// withApp mounts App over quietFetch and the rows, holding address as its prop, and runs check. App is unmounted and the
 // DOM removed when the test ends, or as soon as signal aborts first.
 async function withApp(
   signal: AbortSignal,
   address: Address | undefined,
   check: (mounted: Mounted) => void | Promise<void>,
-  contracts: Contract[] = [],
 ): Promise<void> {
   const window = installTestDom();
   const container = document.createElement("div");
@@ -121,7 +118,6 @@ async function withApp(
       render(
         <App
           rows={shown}
-          contracts={contracts}
           now={now}
           clients={clients}
           answered={answered}
@@ -277,42 +273,6 @@ test("ProjectPage: Enter leaves the page open", (t) =>
     assert.ok(projectPage(container) !== null);
     assert.ok(one(container, 'section[aria-label="reader"]').hidden);
   }));
-
-test("ProjectPage: a press on a contract with no listed conversation, drawn as its own row, opens the contract's panel and closes the page", (t) =>
-  withApp(
-    t.signal,
-    undefined,
-    async ({ container }) => {
-      await press(headOf(container, "api"));
-      const own = one(container, '.pc-row[data-key="contract:api/orphan"]');
-      assert.equal(one(own, ".t").textContent, "orphan", "the row names the contract");
-      assertNone(container.querySelector('article.held-card[data-kind="contract"][aria-label="orphan"]'), "no panel before the press");
-      await press(own);
-      assert.ok(projectPage(container) === null, "the page closes");
-      assert.ok(container.querySelector('article.held-card[data-kind="contract"][aria-label="orphan"]') !== null, "the contract's panel is drawn");
-    },
-    [create(ContractSchema, { id: "api/orphan", repository: apiDir, title: "Orphan", state: "proposed", conversation: "gone", version: 1n, changed: 250n })],
-  ));
-
-test("ProjectPage: a press on a contract's card opens the contract's panel, as the tree's press on it does, and closes the page", (t) =>
-  withApp(
-    t.signal,
-    undefined,
-    async ({ container, reports }) => {
-      await press(headOf(container, "api"));
-      assertNone(container.querySelector('article.held-card[data-kind="contract"][aria-label="orphan"]'), "no panel before the press");
-      await press(one(container, 'section[aria-label="project"] .wcard[data-key="contract:api/orphan"]'));
-      assert.ok(projectPage(container) === null, "the page closes");
-      assert.ok(
-        container.querySelector('article.held-card[data-kind="contract"][aria-label="orphan"]') !== null,
-        "the contract's panel is drawn",
-      );
-      const last = reports[reports.length - 1];
-      assert.ok(last !== undefined, "App reports the address the press opened");
-      assert.deepEqual(last, { view: "inbox", entry: { kind: "contract", id: "api/orphan" } });
-    },
-    [create(ContractSchema, { id: "api/orphan", repository: apiDir, title: "Orphan", state: "proposed", conversation: "gone", version: 1n, changed: 250n })],
-  ));
 
 test("ProjectPage: under 760px the page draws alone, and its Back returns to the inbox", (t) =>
   withApp(t.signal, undefined, async ({ container }) => {

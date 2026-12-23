@@ -2,21 +2,11 @@ import * as nav from "./testnavigation";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
 import { App } from "./app";
-import type { Address } from "./router";
 import { createClients, createTransport } from "./client";
-import { type EpicsView, epicsView } from "./epics";
-import {
-  type Epic,
-  EpicSchema,
-  type EpicStep,
-  EpicStepSchema,
-  EpicsGetResponseSchema,
-} from "./gen/orrery/v1/epics_pb";
 import type { Row } from "./rows";
 import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testdom";
 
@@ -76,28 +66,11 @@ function fixture(): Row[] {
   ];
 }
 
-const widgetsRepo = "widgets-5d0c1a7";
-
-function makeEpic(slug: string, init: MessageInitShape<typeof EpicSchema> = {}): Epic {
-  return create(EpicSchema, {
-    id: `${widgetsRepo}/${slug}`,
-    repository: widgetsRepo,
-    slug,
-    outcome: "",
-    live: true,
-    ...init,
-  });
-}
-
-function makeStep(id: string): EpicStep {
-  return create(EpicStepSchema, { id, task: id, agent: "builder", doing: "", held: false });
-}
-
 // withInbox mounts the app over quietFetch in a fresh DOM and runs check. The app is unmounted and the DOM removed when
 // the test ends, or as soon as signal aborts, as app.test.tsx's withApp does.
 async function withInbox(
   signal: AbortSignal,
-  props: { rows?: Row[]; epics?: EpicsView; address?: Address },
+  props: { rows?: Row[] },
   check: (container: HTMLElement) => void | Promise<void>,
 ): Promise<void> {
   const window = installTestDom();
@@ -114,7 +87,7 @@ async function withInbox(
   try {
     await act(() => {
       render(
-        <App rows={props.rows ?? fixture()} now={now} clients={clients} epics={props.epics} address={props.address} />,
+        <App rows={props.rows ?? fixture()} now={now} clients={clients} />,
         container,
       );
     });
@@ -182,19 +155,6 @@ test("InboxFlyout: the inbox is expanded before a row is opened, and stays expan
     await clickRow(container, "b");
     assert.equal(paneState(container), "expanded");
   }));
-
-test("InboxFlyout: a step entry's page has the step as its page crumb, opening on the epic's crumb with no mark or count before it", (t) => {
-  const epic = makeEpic("first", { runningSteps: [makeStep("s1")] });
-  const detail = create(EpicsGetResponseSchema, { epic, questions: [{ id: "Q1", text: "Which way?" }] });
-  const epics = epicsView([epic], new Map([[epic.id, detail]]));
-  const address: Address = { view: "inbox", entry: { kind: "step", id: "s1" } };
-  return withInbox(t.signal, { rows: [], epics, address }, async (container) => {
-    const reader = 'section[aria-label="reader"] .title-row';
-    assert.equal(container.querySelector(`${reader} .crumb.here`)?.textContent, "s1", "the cursor's step is the page");
-    assert.equal(container.querySelector(`${reader} .crumbs`)?.firstElementChild?.classList.contains("crumb"), true);
-    assertNone(container.querySelector(`${reader} .mark-crumb, ${reader} .needs`));
-  });
-});
 
 test("InboxFlyout: a click on the inbox's collapse control collapses it and the rail's mark expands it, and B does neither", (t) =>
   withInbox(t.signal, {}, async (container) => {

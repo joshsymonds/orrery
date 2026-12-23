@@ -20,8 +20,7 @@ const day = 86400;
 const notNowPath = "/orrery.v1.Control/NotNow";
 const bringBackPath = "/orrery.v1.Control/BringBack";
 const declinePath = "/orrery.v1.Control/Decline";
-const archivePath = "/orrery.v1.Epics/Archive";
-const epicGetPath = "/orrery.v1.Epics/Get";
+const archivePath = "/orrery.v1.Control/Archive";
 const paneWatchPath = "/orrery.v1.Panes/WatchConversation";
 const sessionWatchPath = "/orrery.v1.Sessions/WatchConversation";
 const refusedWords = "Not answered: the question changed before your answer arrived. This is what it asks now.";
@@ -52,8 +51,6 @@ interface Call {
 class FakeServer {
   readonly calls: Call[] = [];
   readonly refuseNext = new Map<string, string>();
-  // replies holds the body a unary call to a path answers with, which is an empty message when none is set.
-  readonly replies = new Map<string, object>();
   private readonly holds = new Map<string, Promise<void>>();
 
   readonly fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
@@ -86,8 +83,7 @@ class FakeServer {
         headers: { "content-type": "application/json" },
       });
     }
-    const reply = this.replies.get(path) ?? {};
-    return new Response(JSON.stringify(reply), { status: 200, headers: { "content-type": "application/json" } });
+    return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
   };
 
   // inbox serves the page's Inbox.Send, which carries each answer and key the page sends.
@@ -520,63 +516,6 @@ test("AskAnswer: with the inbox collapsed beside a project page, 1 to 9 send no 
     );
   }));
 
-// epicQuestionBlock is the transcript's event that an epic asked its question Q1 with, as the server writes it.
-const epicQuestionBlock = `<orrery-event kind="question" id="epic:orrery-1a2b3c4/planner-runner:Q1">
-orrery-1a2b3c4/planner-runner (Plan the runner) asks a question.
-Q1 which-store: which store?
-</orrery-event>`;
-
-// epicGetReply is the epic's read: it is live and holds Q1 open, with two choices.
-const epicGetReply = {
-  epic: {
-    id: "orrery-1a2b3c4/planner-runner",
-    repository: "orrery-1a2b3c4",
-    slug: "planner-runner",
-    outcome: "accepted",
-    live: true,
-    source: "orreryd",
-  },
-  questions: [
-    {
-      id: "Q1",
-      text: "Which index should it add?",
-      turn: "1",
-      asked: "1",
-      label: "which-store",
-      choices: [
-        { id: "composite", does: "Add a composite index." },
-        { id: "none", does: "Leave the table as it is." },
-      ],
-    },
-  ],
-};
-
-test("AskAnswer: with an epic question's Ask in the transcript, clicking option 7 answers the conversation's question and picks nothing in the epic's Ask", (t) =>
-  withApp(t.signal, [headless({ key: "s1", id: "s1", label: "notes" })], async (container, fake) => {
-    fake.replies.set(epicGetPath, epicGetReply);
-    await until(t.signal, () => fake.callsTo(sessionWatchPath).length === 1, "the session stream");
-    fake.emit(fake.callsTo(sessionWatchPath)[0], {
-      ...nineOptionStream,
-      items: [{ kind: "prompt", time: "1", text: epicQuestionBlock }],
-    });
-    await flush();
-    assert.ok(container.querySelector(".now-block .ask") !== null, "the epic's Ask is drawn in the transcript");
-    assert.ok(askOf(container) !== null, "the conversation's Ask is drawn");
-    await nav.answer(7);
-    await flush();
-    assert.deepEqual(
-      answersSent(fake),
-      [{ id: "s1", requestId: "req-7", answer: "Option 7" }],
-      "the conversation's question was answered with option 7",
-    );
-    assert.deepEqual(
-      fake.inbox.messages.filter((message) => message.body.case === "epicAnswer"),
-      [],
-      "no epic answer was sent",
-    );
-    assertNone(container.querySelector(".now-block .opt.picked"), "the epic's Ask picked nothing");
-  }));
-
 test("AskAnswer: a digit past the last option sends nothing", (t) =>
   withApp(t.signal, [headless({ key: "s1", id: "s1", label: "notes" })], async (container, fake) => {
     await until(t.signal, () => fake.callsTo(sessionWatchPath).length === 1, "the session stream");
@@ -824,7 +763,7 @@ function staleRow(init: Partial<Row> & Pick<Row, "key">): Row {
   return headless({ changed: now - 2 * day, seen: now - 2 * day, ...init });
 }
 
-test("Decline: Archive this session on a stale question calls Epics.Archive with its kind and id", (t) =>
+test("Decline: Archive this session on a stale question calls Control.Archive with its kind and id", (t) =>
   withApp(t.signal, [staleRow({ key: "s1", id: "s1", label: "notes" })], async (container, fake) => {
     await until(t.signal, () => fake.callsTo(sessionWatchPath).length === 1, "the session stream");
     fake.emit(fake.callsTo(sessionWatchPath)[0], requestStream);

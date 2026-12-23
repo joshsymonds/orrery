@@ -11,7 +11,7 @@ const firefoxLinux = "Mozilla/5.0 (X11; Linux x86_64; rv:121.0) Gecko/20100101 F
 const deviceHeader = "X-Orrery-Device";
 const registerPath = "/orrery.v1.Devices/Register";
 const panesPath = "/orrery.v1.Panes/List";
-const epicsPath = "/orrery.v1.Epics/List";
+const sessionsPath = "/orrery.v1.Sessions/List";
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 // memoryStorage is the page's local storage as a test holds it, which outlives each load of the page.
@@ -180,12 +180,12 @@ test("DeviceWeb names the device id on every call", async () => {
   const server = deviceServer();
   const { device, clients } = await load(storage, server);
   await clients.panes.list({});
-  await clients.epics.list({});
+  await clients.sessions.list({});
   // Each call names the id, and the server answers it: a call without the id is refused.
   assert.deepEqual(server.calls, [
     { path: registerPath, device: device.id, status: 200 },
     { path: panesPath, device: device.id, status: 200 },
-    { path: epicsPath, device: device.id, status: 200 },
+    { path: sessionsPath, device: device.id, status: 200 },
   ]);
 });
 

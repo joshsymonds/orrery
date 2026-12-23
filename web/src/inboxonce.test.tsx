@@ -1,28 +1,22 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
 import { App } from "./app";
 import { createClients, createTransport } from "./client";
-import { type EpicsView, epicsView } from "./epics";
-import { type Epic, EpicSchema, type EpicsGetResponse, EpicsGetResponseSchema } from "./gen/orrery/v1/epics_pb";
 import type { Address } from "./router";
 import type { Row } from "./rows";
 import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testdom";
 
-// Each test's name carries the prefix InboxWebOnce: a conversation is drawn once in the inbox and in the Archived view,
-// and the ended epics of a conversation in the tree fold under its own row. The App is drawn over invented rows and
-// epics, in a window wide enough for the inbox to draw its rows and its page beside them.
+// Each test's name carries the prefix InboxWebOnce: a conversation is drawn once in the inbox and in the Archived view. The
+// App is drawn over invented rows, in a window wide enough for the inbox to draw its rows and its page beside them.
 
 const now = 1000;
-const repository = "widgets-5d0c1a7";
 const dir = "/home/owner/code/widgets";
 
-// The conversations of the fixture: one in the tree with two ended epics and one live, one behind the ended line with an
-// ended epic of its own, and one archived with an archived epic of its own.
+// The conversations of the fixture: one in the tree, one behind the ended line, and one archived.
 const treeKey = "session:sess-tree";
 const behindKey = "session:sess-behind";
 const archivedKey = "session:sess-old";
@@ -68,43 +62,6 @@ function row(sessionId: string, state: string, label: string, init: Partial<Row>
   };
 }
 
-// epicOf is an epic of the repository, steered by the session given, with the fields init gives. Its id is the repository
-// and its slug.
-function epicOf(slug: string, steering: string, init: MessageInitShape<typeof EpicSchema> = {}): Epic {
-  return create(EpicSchema, {
-    id: `${repository}/${slug}`,
-    repository,
-    slug,
-    outcome: "",
-    live: true,
-    source: "orreryd",
-    steering,
-    ...init,
-  });
-}
-
-// keyOf is the key an epic is drawn under: epic: and its id.
-function keyOf(epic: Epic): string {
-  return `epic:${epic.id}`;
-}
-
-// view is the epics view of the epics, each with a detail whose summary is its slug.
-function view(epics: Epic[]): EpicsView {
-  const details = epics.map((epic): [string, EpicsGetResponse] => [
-    epic.id,
-    create(EpicsGetResponseSchema, { epic, summary: `Ship ${epic.slug}` }),
-  ]);
-  return epicsView(epics, new Map(details));
-}
-
-// The fixture's epics: two ended under the tree conversation, the newer one first in its fold, and one live beside them;
-// one ended behind the ended line; and one archived under the archived conversation.
-const alpha = epicOf("alpha", "sess-tree", { changed: 50n });
-const beta = epicOf("beta", "sess-tree", { live: false, changed: 10n });
-const gamma = epicOf("gamma", "sess-tree", { live: false, changed: 30n });
-const delta = epicOf("delta", "sess-behind", { live: false, changed: 20n });
-const epsilon = epicOf("epsilon", "sess-old", { live: false, archived: true, changed: 40n });
-
 // fixtureRows are the conversations of the fixture: the tree one, the one behind the ended line, and the archived one.
 const fixtureRows: Row[] = [
   row("sess-tree", "done", "Plans the rota"),
@@ -112,16 +69,12 @@ const fixtureRows: Row[] = [
   row("sess-old", "done", "Old plan", { archived: true }),
 ];
 
-// fixtureEpics are the epics of the fixture.
-const fixtureEpics: Epic[] = [alpha, beta, gamma, delta, epsilon];
-
 // inboxAddress is the inbox, and archivedAddress the Archived view.
 const inboxAddress: Address = { view: "inbox", entry: null };
 const archivedAddress: Address = { view: "archived", entry: null };
 
 interface Setup {
   rows: Row[];
-  epics: EpicsView;
   address: Address;
 }
 
@@ -134,7 +87,6 @@ function draw(container: HTMLElement, setup: Setup): Promise<void> {
         rows={setup.rows}
         now={now}
         clients={clients}
-        epics={setup.epics}
         address={setup.address}
         host={null}
         onAddress={() => {}}
@@ -177,9 +129,8 @@ async function press(element: HTMLElement): Promise<void> {
   });
 }
 
-// shutFold is the first fold the list draws shut: a project's ended line, or a conversation's fold of ended epics.
-const shutFold =
-  '.list section.dir > .dir-kids > button.fold-line[aria-expanded="false"], .list .steers-fold[aria-expanded="false"]';
+// shutFold is the first fold the list draws shut: a project's ended line.
+const shutFold = '.list section.dir > .dir-kids > button.fold-line[aria-expanded="false"]';
 
 // openEveryFold presses each shut fold until none is shut. Each press opens one fold, and a fold it reveals is pressed in
 // turn; the bound is far above the folds the fixture holds.
@@ -219,36 +170,29 @@ function behindLineKeys(container: HTMLElement): string[] {
 }
 
 test("InboxWebOnce: no conversation key is drawn twice in the inbox, with every fold open", (t) =>
-  withApp(t.signal, { rows: fixtureRows, epics: view(fixtureEpics), address: inboxAddress }, async (container) => {
+  withApp(t.signal, { rows: fixtureRows, address: inboxAddress }, async (container) => {
     await openEveryFold(container);
     assert.ok(listKeys(container).includes(treeKey), "the inbox draws no conversation in the tree");
     assert.deepEqual(repeatedConversations(container), [], "a conversation key is drawn twice in the inbox");
   }));
 
 test("InboxWebOnce: no conversation key is drawn twice in the Archived view, with every fold open", (t) =>
-  withApp(t.signal, { rows: fixtureRows, epics: view(fixtureEpics), address: archivedAddress }, async (container) => {
+  withApp(t.signal, { rows: fixtureRows, address: archivedAddress }, async (container) => {
     await openEveryFold(container);
     assert.ok(listKeys(container).includes(archivedKey), "the Archived view draws no archived conversation");
     assert.deepEqual(repeatedConversations(container), [], "a conversation key is drawn twice in the Archived view");
   }));
 
-test("InboxWebOnce: opening all folds shows conversations without live or ended work", (t) =>
-  withApp(t.signal, { rows: fixtureRows, epics: view(fixtureEpics), address: inboxAddress }, async (container) => {
+test("InboxWebOnce: opening all folds shows each conversation of the inbox once, the ended one after the tree's", (t) =>
+  withApp(t.signal, { rows: fixtureRows, address: inboxAddress }, async (container) => {
     await openEveryFold(container);
-    assertNone(container.querySelector(".inbox .steers, .inbox .epic, .inbox .steers-fold"));
     assert.deepEqual(listKeys(container), [treeKey, behindKey]);
   }));
 
-test("InboxWebOnce: nothing of a conversation in the tree with ended epics is drawn behind the ended line", (t) =>
-  withApp(t.signal, { rows: fixtureRows, epics: view(fixtureEpics), address: inboxAddress }, async (container) => {
+test("InboxWebOnce: a conversation in the tree is not drawn behind the ended line", (t) =>
+  withApp(t.signal, { rows: fixtureRows, address: inboxAddress }, async (container) => {
     const line = container.querySelector<HTMLButtonElement>(".list section.dir > .dir-kids > button.fold-line");
     assert.ok(line !== null, "the project draws no ended line");
     await press(line);
-    const behind = behindLineKeys(container);
-    assert.ok(behind.includes(behindKey), "the ended line does not draw the conversation behind it");
-    assert.deepEqual(
-      behind.filter((key) => key === treeKey || key === keyOf(beta) || key === keyOf(gamma)),
-      [],
-      "the ended line draws the tree conversation or its ended epics",
-    );
+    assert.deepEqual(behindLineKeys(container), [behindKey], "the ended line does not draw the ended conversation alone");
   }));

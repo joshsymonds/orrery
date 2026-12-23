@@ -1,4 +1,3 @@
-import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
 
 import { render } from "preact";

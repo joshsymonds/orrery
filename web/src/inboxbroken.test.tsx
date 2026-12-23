@@ -6,10 +6,8 @@ import { type JSX, render } from "preact";
 import { act } from "preact/test-utils";
 
 import type { Clients } from "./actions";
-import type { EpicCalls } from "./card";
 import { createClients, createTransport } from "./client";
 import type { Conversation } from "./conversation";
-import { noEpics } from "./epics";
 import { ConversationStateSchema } from "./gen/orrery/v1/orrery_pb";
 import { InboxRow, type RowMore } from "./inboxrow";
 import { ProjectPage } from "./projectpage";
@@ -138,17 +136,6 @@ function neverFetch(): Promise<Response> {
 
 const clients: Clients = createClients(createTransport({ baseUrl: "https://orrery.test", fetch: neverFetch }));
 
-// The epic calls are fakes that do nothing: a column draws without calling them.
-const epicCalls: EpicCalls = {
-  get: () => new Promise(() => {}),
-  answer: () => new Promise(() => {}),
-  openEpic: noop,
-  openStep: noop,
-  stepResult: () => new Promise(() => {}),
-  now: 0,
-  epics: noEpics,
-};
-
 // conversation is a conversation the stream holds no state for and no item of.
 function conversation(): Conversation {
   return {
@@ -174,7 +161,6 @@ function columnProps(row: Row): ReaderColumnProps {
     conversation: conversation(),
     rows: [row],
     interrupts: new Set(),
-    pageStrip: () => undefined,
     head: () => bareHead,
     narrow: false,
     hidden: false,
@@ -190,7 +176,6 @@ function columnProps(row: Row): ReaderColumnProps {
     reader: { current: null },
     older: { current: noop },
     sending: [],
-    epicCalls,
     addSending: noop,
     retractSending: noop,
     open: false,
@@ -223,9 +208,6 @@ test("InboxWebBroken: a failed conversation's page shows its crash reason in its
 test("InboxWebBroken: the project page draws a failed conversation's row with the broken icon", async () => {
   const project = buildTree({
     rows: [failedRow()],
-    epics: [],
-    details: new Map(),
-    contracts: [],
     host: serving,
     view: "inbox",
   }).find((candidate) => candidate.dir === directory);

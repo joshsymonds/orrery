@@ -1,6 +1,6 @@
-// The stories of the Lines: ToolLine draws one call, and ToolRun three or more in a row; ThinkingLine a thought, NoticeLine
-// a notice, and EngineFold a brief or an engine prompt, in round 6's states. Every state draws inside the reader's element,
-// where the reader's CSS applies. A tool line, a run, a thinking state and a brief that open are clicked open once they are
+// The stories of the Lines: ToolLine draws one call, and ToolRun three or more in a row; ThinkingLine a thought, and
+// NoticeLine a notice, in round 6's states. Every state draws inside the reader's element,
+// where the reader's CSS applies. A tool line, a run and a thinking state that open are clicked open once they are
 // drawn, as the owner would open them.
 
 import { create } from "@bufbuild/protobuf";
@@ -10,7 +10,6 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 import { type Stories, inReader } from "./catalog/story";
 import { type ConversationItem, ConversationItemSchema } from "./gen/orrery/v1/orrery_pb";
 import {
-  EngineFold as Fold,
   NoticeLine as Notice,
   ThinkingLine as Thinking,
   ToolLine as Line,
@@ -143,37 +142,14 @@ export const ThinkingLine: Stories = inReader({
 
 export const NoticeLine: Stories = inReader({
   default: () => (
-    <Notice item={noticeItem("task", "Task 3 of 4 is complete: one query per week instead of one per shift.")} query="" current={-1} />
+    <Notice item={noticeItem("task", "The review sub-agent finished: one query per week instead of one per shift.")} query="" current={-1} />
   ),
   error: () => (
     <Notice item={noticeItem("error", "The API refused the request: overloaded. Retrying in 8 s.", true)} query="" current={-1} />
   ),
 });
 
-// promptItem is a prompt sent by sender, in round, with text.
-function promptItem(sender: string, text: string, round = 0): ConversationItem {
-  return create(ConversationItemSchema, { kind: "prompt", sender, round, text });
-}
-
 // noticeItem is a notice of kind with text, failed when error is set.
 function noticeItem(kind: string, text: string, error = false): ConversationItem {
   return create(ConversationItemSchema, { kind: "notice", notice: kind, text, error });
 }
-
-const briefText = "Implement the week query. Own `internal/roster/query.go` and its test. Do not change `go.mod`.";
-
-export const EngineFold: Stories = inReader({
-  "brief-closed": () => <Fold item={promptItem("brief", briefText)} query="" current={-1} />,
-  "brief-open": () => (
-    <Clicked>
-      <Fold item={promptItem("brief", briefText)} query="" current={-1} />
-    </Clicked>
-  ),
-  "engine-closed": () => (
-    <Fold
-      item={promptItem("engine", "Round 2: the owned-files check failed. Revert go.mod.\nThe other checks passed.")}
-      query=""
-      current={-1}
-    />
-  ),
-});

@@ -95,11 +95,6 @@ function noteOf(container: HTMLElement, id: string): string | null {
   return next?.classList.contains("acc-note-row") ? (next.textContent ?? "") : null;
 }
 
-// cellsOf is the text of each cell of an account row, before its actions cell.
-function cellsOf(row: HTMLTableRowElement): string[] {
-  return [...row.querySelectorAll("td")].slice(0, -1).map((cell) => cell.textContent ?? "");
-}
-
 // press clicks element, and lets Preact draw what the click changed.
 async function press(element: HTMLElement): Promise<void> {
   await act(() => {

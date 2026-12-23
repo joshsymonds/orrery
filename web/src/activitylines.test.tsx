@@ -8,7 +8,6 @@ import { act } from "preact/test-utils";
 import { ActivityLines } from "./activitylines";
 import { App } from "./app";
 import { createClients, createTransport } from "./client";
-import { DesignsGetResponseSchema } from "./gen/orrery/v1/designs_pb";
 import { type BackgroundTask, BackgroundTaskSchema } from "./gen/orrery/v1/orrery_pb";
 import type { Row } from "./rows";
 import type { SeenClock, SeenWindow } from "./seen";
@@ -109,44 +108,26 @@ test("ActivityLines: one agent's line shows who, what, what it is doing and its 
     assert.equal(one(line, ".clock").textContent, "2:05");
   }));
 
-test("ActivityLines: a design's steps come first, then agents, then shells, each kind in the order it started", () =>
+test("ActivityLines: agents come first, then shells, each kind in the order it started", () =>
   withDom((container) => {
     const lines = activityOf(
       conversationOf([
         runningTask("shell", "shell", "just dev", 900),
         runningTask("late", "agent", "Review the change", 30, { subagentType: "reviewer" }),
-        runningTask("pass", "step", "discovery · the four drafts", 20),
         runningTask("early", "agent", "Find the caller", 90, { subagentType: "Explore" }),
-        runningTask("scout", "step", "Who is on shift?", 60),
+        runningTask("older", "shell", "just warm", 2400),
       ]),
     );
     draw(container, <ActivityLines lines={lines} now={now} open={null} onOpen={() => undefined} />);
 
-    assert.deepEqual(textsOf(container, ".activity-line:not(.more) .who"), ["scout", "steelman", "Explore"]);
-    assert.deepEqual(textsOf(container, ".activity-line:not(.more) .what"), [
-      "Who is on shift?",
-      "discovery · the four drafts",
-      "Find the caller",
-    ]);
+    assert.deepEqual(textsOf(container, ".activity-line:not(.more) .who"), ["Explore", "reviewer", "shell"]);
+    assert.deepEqual(textsOf(container, ".activity-line:not(.more) .what"), ["Find the caller", "Review the change", "just warm"]);
     assert.deepEqual(
-      lines.map((line) => line.who),
-      ["scout", "steelman", "Explore", "reviewer", "shell"],
-      "the steps, read from serve's words with no record held, then the agents, then the shell",
+      lines.map((line) => line.what),
+      ["Find the caller", "Review the change", "just warm", "just dev"],
+      "the agents, then the shells",
     );
   }));
-
-test("ActivityLines: a step goes by its kind's word and subject from its design's record, when that is held", () => {
-  const record = create(DesignsGetResponseSchema, {
-    stage: { steps: [{ step: "st1", kind: "reproduce", subject: "go test ./tables -run Stale\nwrites fixtures" }] },
-  });
-  const lines = activityOf(conversationOf([runningTask("st1", "step", "go test ./tables -run Stale", 10)]), new Map([
-    ["work/tide", { get: record }],
-  ]));
-  assert.deepEqual(
-    lines.map((line) => [line.who, line.what]),
-    [["reproduce", "go test ./tables -run Stale"]],
-  );
-});
 
 test("ActivityLines: a shell's what is machine text, and an agent's is words", () =>
   withDom((container) => {
@@ -424,7 +405,7 @@ test("ActivityLines: pressing a line in the App holds its thing as a card set in
     await untilTurn(t.signal, () => streams.length === 1, "the session stream");
     emit(streams[0], runningState());
     await untilTurn(t.signal, () => container.querySelector('[aria-label="running now"]') !== null, "the lines");
-    const card = () => container.querySelector('article.held-card[data-kind="running"]:not([data-move="leave"])');
+    const card = () => container.querySelector('article.held-card:not([data-move="leave"])');
     assertNone(card(), "no card is held before a press");
 
     act(() => lineWho(container, "Explore").click());

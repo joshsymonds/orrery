@@ -11,7 +11,6 @@ import { turn, until } from "./testwait";
 
 const panesPath = "/orrery.v1.Panes/List";
 const sessionsPath = "/orrery.v1.Sessions/List";
-const epicsPath = "/orrery.v1.Epics/List";
 const inboxListPath = "/orrery.v1.Inbox/List";
 const inboxTakePath = "/orrery.v1.Inbox/Take";
 const inboxAckPath = "/orrery.v1.Inbox/Ack";
@@ -58,9 +57,6 @@ function fakeServer(setup: Setup): FakeServer {
       }
       if (path === sessionsPath) {
         return json({ sessions: [], seq: "0" });
-      }
-      if (path === epicsPath) {
-        return json({ epics: [] });
       }
       if (path === inboxListPath) {
         if (server.listFails) {

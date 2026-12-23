@@ -55,7 +55,7 @@ function line(row: Row, look: { cursor?: boolean; open?: boolean; hover?: boolea
   );
 }
 
-// Each state draws the fixture row round 6's catalogue draws for it: Unseen is the phase row, which is done and new,
+// Each state draws the fixture row round 6's catalogue draws for it: Unseen is the row that is done and new,
 // Cursor is the waiting row, Hover is the done row, and Open and OpenAndCursor are the working row.
 export const InboxRow: Stories = {
   "waiting-question": () => line(rowOf("pane:halyard:%12")),

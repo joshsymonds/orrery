@@ -145,11 +145,6 @@ function row(init: Partial<Row> & Pick<Row, "key">): Row {
   };
 }
 
-// rowsWith is the page's rows with the row under key changed by changed.
-function rowsWith(key: string, changed: Partial<Row>): Row[] {
-  return rows().map((item) => (item.key === key ? { ...item, ...changed } : item));
-}
-
 interface Setup {
   width: number;
   // alerts is the alert inbox the page holds, which the notice centre is drawn from. It is listed() when
@@ -276,11 +271,6 @@ function markAllOf(container: HTMLElement): HTMLElement | undefined {
   );
 }
 
-// buttonNamed finds the button under root whose text is label, when one is drawn.
-function buttonNamed(root: ParentNode, label: string): HTMLElement | undefined {
-  return Array.from(root.querySelectorAll<HTMLElement>("button")).find((button) => button.textContent === label);
-}
-
 // bellCount reads the unread count the head bell draws, or "" when it draws none.
 function bellCount(container: HTMLElement): string {
   return headBell(container).querySelector(".n.new")?.textContent ?? "";
@@ -365,8 +355,7 @@ function keysSent(server: FakeServer): string[][] {
 }
 
 const markSeenSuffix = "/orrery.v1.Panes/MarkSeen";
-const archiveSuffix = "/orrery.v1.Epics/Archive";
-const bringBackSuffix = "/orrery.v1.Control/BringBack";
+const archiveSuffix = "/orrery.v1.Control/Archive";
 
 test("NoticeBell: the inbox head draws the bell between search and New, labelled Notices", (t) =>
   withDesk(t.signal, { width: wideWidth }, (container) => {

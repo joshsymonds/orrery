@@ -80,13 +80,14 @@ function row(init: Partial<Row> & Pick<Row, "key" | "label">): Row {
 }
 
 const waitingRow: FlyoutRow = {
-  kind: "row",
   key: "ask",
   row: row({ key: "ask", label: "Ship the tide table", state: "waiting", question: "Publish it now?", changed: now - 7200 }),
 };
-const epicRow: FlyoutRow = { kind: "hung", key: "epic:tide/alerts", name: "alerts", ask: "workflow node red", changed: now - 3 * 86400 };
+const olderRow: FlyoutRow = {
+  key: "older",
+  row: row({ key: "older", label: "Check the alerts", state: "waiting", question: "Which workflow?", changed: now - 3 * 86400 }),
+};
 const newRow: FlyoutRow = {
-  kind: "row",
   key: "fresh",
   row: row({ key: "fresh", label: "Building the harbour feed", state: "done", unseen: true, changed: now - 60 }),
 };
@@ -97,7 +98,7 @@ const tidepool: FlyoutModel = {
   path: "~/code/tidepool",
   waits: "2 wait",
   fresh: "1 new",
-  rows: [epicRow, waitingRow, newRow],
+  rows: [olderRow, waitingRow, newRow],
   rest: "and 4 more, none waiting · 6 ended",
 };
 
@@ -287,18 +288,18 @@ test("ProjectFlyout lists its rows in order, the first as the cursor, each with 
     const rows = Array.from(container.querySelectorAll<HTMLElement>(".pfly .pf-row"));
     assert.deepEqual(
       rows.map((item) => item.getAttribute("data-key")),
-      ["epic:tide/alerts", "ask", "fresh"],
+      ["older", "ask", "fresh"],
     );
     assert.deepEqual(
       rows.map((item) => item.classList.contains("cur")),
       [true, false, false],
       "the first row is the cursor",
     );
-    const [epic, ask, fresh] = rows;
-    assert.equal(one(epic, ".t").textContent, "alerts");
-    assert.equal(one(epic, ".age").textContent, "3d");
-    assert.equal(one(epic, ".s.asks").textContent, "workflow node red");
-    assert.equal(one(epic, ".glyph").getAttribute("data-state"), "waiting");
+    const [older, ask, fresh] = rows;
+    assert.equal(one(older, ".t").textContent, "Check the alerts");
+    assert.equal(one(older, ".age").textContent, "3d");
+    assert.equal(one(older, ".asks").textContent, "Which workflow?");
+    assert.equal(one(older, ".glyph").getAttribute("data-state"), "waiting");
     assert.equal(one(ask, ".t").textContent, "Ship the tide table");
     assert.equal(one(ask, ".age").textContent, "2h");
     assert.equal(one(ask, ".asks").textContent, "Publish it now?", "a waiting conversation's second line is its ask");
@@ -337,9 +338,9 @@ test("ProjectFlyout's rows open their rows, and its foot opens the project's pag
     const calls: Calls = [];
     draw(container, <InboxRail {...propsOf(calls)} flyout={tidepool} />);
     one(container, '.pfly .pf-row[data-key="ask"]').click();
-    one(container, '.pfly .pf-row[data-key="epic:tide/alerts"] .s').click();
+    one(container, '.pfly .pf-row[data-key="older"] .asks').click();
     one(container, ".pfly button.pf-open").click();
-    assert.deepEqual(calls, ["row:ask", "row:epic:tide/alerts", "page:tidepool"]);
+    assert.deepEqual(calls, ["row:ask", "row:older", "page:tidepool"]);
   });
 });
 

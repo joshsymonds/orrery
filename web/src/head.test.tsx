@@ -67,10 +67,9 @@ function makeRow(init: Partial<Row>): Row {
   };
 }
 
-// conversationOf is a conversation whose state holds the goal and the context given.
-function conversationOf(goal: string, tokens: bigint, window: bigint): Conversation {
+// conversationOf is a conversation whose state holds the context given.
+function conversationOf(tokens: bigint, window: bigint): Conversation {
   const state = create(ConversationStateSchema, {
-    goal,
     context: create(ConversationContextSchema, { tokens, window }),
   });
   return { transcript: "", seq: 0n, items: [], oldest: 0n, more: false, state, unfinished: [], queued: [], unsent: [] };
@@ -130,7 +129,7 @@ test("HeadTitle: show the listed harness until the stream names the running mode
     assert.equal(container.querySelector(".session-engine")?.textContent, "Codex");
   });
   const conversation = {
-    ...conversationOf("", 0n, 0n),
+    ...conversationOf(0n, 0n),
     state: create(ConversationStateSchema, { session: { ...session, model: "example-director" } }),
   };
   await withHead(<Head {...props} conversation={conversation} />, (container) => {
@@ -153,7 +152,7 @@ test("HeadTitle: the place crumb is the row's directory, the page crumb is the t
 test("HeadTitle: the place crumb names its host only while the machine's band is folded away, round 8's D7", async () => {
   const props = headProps({
     row: makeRow({ project: "/home/owner/code/tidepool" }),
-    conversation: conversationOf("", 174000n, 200000n),
+    conversation: conversationOf(174000n, 200000n),
     host: { host: "halyard" },
     showStrip: true,
   });
@@ -188,7 +187,7 @@ const loadedHost = create(HostStatusResponseSchema, {
 });
 
 test("HeadBand: the context sits in the title row's line, named with its tokens, before Find and More", async () => {
-  const props = headProps({ conversation: conversationOf("", 86000n, 1000000n), host: loadedHost, showStrip: true });
+  const props = headProps({ conversation: conversationOf(86000n, 1000000n), host: loadedHost, showStrip: true });
   await withHead(<Head {...props} />, (container) => {
     const context = container.querySelector(".convo-head > .title-row .line1 .ctx");
     assert.notEqual(context, null, "the context is in the title row's line");
@@ -205,7 +204,7 @@ test("HeadBand: the context sits in the title row's line, named with its tokens,
 
 test("HeadBand: the machine row is its own band after the title row, led by the word machine, then the host and each of its meters, round 8's D7", async () => {
   const props = headProps({
-    conversation: conversationOf("Ship it.", 86000n, 1000000n),
+    conversation: conversationOf(86000n, 1000000n),
     host: { host: loadedHost.host, stats: loadedHost.stats },
     showStrip: true,
   });
@@ -215,7 +214,7 @@ test("HeadBand: the machine row is its own band after the title row, led by the 
     assert.notEqual(band, null, "the machine band is a child of the head");
     assertNone(titleRow?.querySelector(".pane-strip") ?? null, "the title row holds no machine row");
     assert.ok(titleRow?.nextElementSibling === band, "the band follows the title row");
-    assert.ok((band?.nextElementSibling ?? null) === null, "nothing follows the band: the goal and the asks are not in the head");
+    assert.ok((band?.nextElementSibling ?? null) === null, "nothing follows the band: the asks are not in the head");
     assert.ok(band?.firstElementChild?.matches(".machine-lead") === true, "the band begins with its lead");
     assert.equal(band?.querySelector(".machine-lead > .rowlabel")?.textContent ?? null, "machine", "the row says what it is");
     assert.equal(band?.querySelector(".machine-lead .pane-strip-host")?.textContent ?? null, "vermission");
@@ -259,14 +258,14 @@ test("HeadBand: a meter is a cell of the meter's width on the desk's band, and t
 });
 
 test("HeadBand: the context carries its name and tokens as its tooltip, for the widths that drop the word", async () => {
-  const props = headProps({ conversation: conversationOf("", 86000n, 1000000n), host: loadedHost, showStrip: true });
+  const props = headProps({ conversation: conversationOf(86000n, 1000000n), host: loadedHost, showStrip: true });
   await withHead(<Head {...props} />, (container) => {
     assert.equal(container.querySelector(".title-row .ctx")?.getAttribute("title") ?? null, "context: 86k of a 1M window");
   });
 });
 
 test("HeadBand: with no host the head draws no machine band, and with the meters hidden it draws neither band nor context", async () => {
-  const conversation = conversationOf("", 86000n, 1000000n);
+  const conversation = conversationOf(86000n, 1000000n);
   await withHead(<Head {...headProps({ conversation, host: null, showStrip: true })} />, (container) => {
     assertNone(container.querySelector(".machine-band"));
     assert.ok(container.querySelector(".title-row .ctx") !== null, "the context still draws");
@@ -278,7 +277,7 @@ test("HeadBand: with no host the head draws no machine band, and with the meters
 });
 
 test("PhoneHead: a context with no tokens draws no context in the title row", async () => {
-  const props = headProps({ conversation: conversationOf("", 0n, 200000n), showStrip: true, narrow: true });
+  const props = headProps({ conversation: conversationOf(0n, 200000n), showStrip: true, narrow: true });
   await withHead(<Head {...props} />, (container) => {
     assertNone(container.querySelector(".title-row .ctx"), "no empty context beside More");
   });
@@ -286,7 +285,7 @@ test("PhoneHead: a context with no tokens draws no context in the title row", as
 
 test("PhoneHead: folded, the title row keeps the context beside More, and the machine band is not drawn", async () => {
   const props = headProps({
-    conversation: conversationOf("", 30000n, 200000n),
+    conversation: conversationOf(30000n, 200000n),
     host: loadedHost,
     showStrip: true,
     fold: "reading",
@@ -300,7 +299,7 @@ test("PhoneHead: folded, the title row keeps the context beside More, and the ma
 });
 
 test("HeadTitle: with no host the place crumb names none", async () => {
-  const props = headProps({ conversation: conversationOf("", 174000n, 200000n), showStrip: false });
+  const props = headProps({ conversation: conversationOf(174000n, 200000n), showStrip: false });
   await withHead(<Head {...props} />, (container) => {
     assert.equal(container.querySelector(".crumb.place")?.hasAttribute("data-host") ?? null, false);
   });
@@ -452,10 +451,9 @@ test("HeadTitle: a note draws under the row as an alert", async () => {
   });
 });
 
-test("HeadTitle: the open head draws no goal and no ask under the title row, round 8's D9", async () => {
-  const goal = "Every port’s tide table is cached through December 17 and the warm-up is one command.";
+test("HeadTitle: the open head draws no ask under the title row, round 8's D9", async () => {
   await withHead(
-    <Head {...headProps({ conversation: conversationOf(goal, 0n, 0n) })} />,
+    <Head {...headProps({ conversation: conversationOf(0n, 0n) })} />,
     (container) => {
       const head = container.querySelector(".convo-head");
       assert.deepEqual(
@@ -463,7 +461,6 @@ test("HeadTitle: the open head draws no goal and no ask under the title row, rou
         ["title-row"],
         "the head is its title row alone",
       );
-      assert.equal(head?.textContent?.includes(goal) ?? true, false, "the goal is not drawn");
     },
   );
 });
@@ -493,7 +490,7 @@ test("HeadTitle: with no onBack the title row draws no back button", async () =>
 });
 
 test("PhoneHead: a folded head is the title row alone, with no line of asks or badges and no band, round 8's D9", async () => {
-  const conversation = conversationOf("Ship the warm-up.", 174000n, 200000n);
+  const conversation = conversationOf(174000n, 200000n);
   const host = create(HostStatusResponseSchema, {
     host: "halyard",
     stats: [{ label: "cpu", value: "71%", percent: 71, level: "warn" }],

@@ -1,12 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { JSX, VNode } from "preact";
+import type { VNode } from "preact";
 import { render } from "preact";
 
-import { create } from "@bufbuild/protobuf";
-
-import { ContractSchema } from "./gen/orrery/v1/contracts_pb";
 import { Inbox, type InboxProps } from "./inbox";
 import type { Row } from "./rows";
 import { assertNone, installTestDom, removeTestDom } from "./testdom";
@@ -39,9 +36,9 @@ function row(init: Partial<Row> & Pick<Row, "key">): Row {
   };
 }
 
-// convo is a conversation of row drawn in a project, with nothing hung under it.
+// convo is a conversation of row drawn in a project.
 function convo(init: Pick<Row, "key"> & Partial<Row>): Convo {
-  return { key: init.key, row: row(init), hung: [], folded: [] };
+  return { key: init.key, row: row(init) };
 }
 
 // makeProject is a project card with the conversations and ended conversations given.
@@ -273,15 +270,6 @@ test("InboxTree Inbox: each project is a card, with its conversations drawn thro
     assert.equal(cards.length, 2, "the inbox does not draw one card per project");
     assert.ok(cards[0].querySelector('[data-key="a1"]') !== null, "api's conversation is not under api's card");
     assert.ok(cards[1].querySelector('[data-key="w1"]') !== null, "web's conversation is not under web's card");
-  });
-});
-
-test("InboxTree Inbox: a folded project counts a proposed contract hung under a working conversation as waiting", () => {
-  const contract = create(ContractSchema, { id: "api/alpha", state: "proposed", conversation: "a1" });
-  const writer: Convo = { ...convo({ key: "a1", state: "working" }), hung: [{ kind: "contract", key: "contract:api/alpha", contract }] };
-  const api = makeProject({ key: "api", name: "api", convos: [writer] });
-  return withInbox({ projects: [api], folded: new Set(["api"]) }, (container) => {
-    assert.equal(textOf(container, "section.dir .dir-head .is-attention"), "1 waiting", "the folded count leaves out the contract");
   });
 });
 

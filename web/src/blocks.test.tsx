@@ -1,13 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { create } from "@bufbuild/protobuf";
 import { type JSX, render } from "preact";
-import { act } from "preact/test-utils";
 
 import { at } from "./fixtures/clock";
-import { Block, CheckBlock, EventBlock, YouBlock } from "./blocks";
-import { EpicStepCheckSchema, type EpicStepCheck } from "./gen/orrery/v1/epics_pb";
+import { Block, EventBlock, YouBlock } from "./blocks";
 import { Icon, type IconName } from "./glyphs";
 import { clock } from "./reader";
 import { assertNone, installTestDom, removeTestDom } from "./testdom";
@@ -27,11 +24,6 @@ async function withBlock(element: JSX.Element, check: (container: HTMLElement) =
 
 function textOf(root: ParentNode, selector: string): string | null {
   return root.querySelector(selector)?.textContent ?? null;
-}
-
-// checkOf is a check a step holds, of the round it ran in.
-function checkOf(round: number, name: string, ok: boolean): EpicStepCheck {
-  return create(EpicStepCheckSchema, { round, name, ok });
 }
 
 // iconMarkup is the markup Icon draws for a name, so a test can compare the icon a block draws with it.
@@ -147,7 +139,7 @@ test("Shapes: a cron prompt draws an EventBlock labelled CRON with the clock ico
 test("Shapes: a Block draws exactly one block root holding its head and its children as the body", async () => {
   const personIcon = await iconMarkup("person");
   await withBlock(
-    <Block tone="you" kind="you" icon="person" label="YOU" who="owner" words="from your phone" time="14:02" end="done">
+    <Block tone="you" kind="you" icon="person" label="YOU" words="from your phone" time="14:02">
       <p class="child">body</p>
     </Block>,
     (container) => {
@@ -155,163 +147,11 @@ test("Shapes: a Block draws exactly one block root holding its head and its chil
       assert.equal(roots.length, 1, "a Block draws more or fewer than one block root");
       const root = roots[0];
       assert.equal(container.querySelectorAll(".block").length, 1, "a Block draws more than one rail holder");
-      assert.equal(textOf(root, ".head .who"), "owner");
       assert.equal(textOf(root, ".head .words"), "from your phone");
       assert.equal(textOf(root, ".head .at"), "14:02");
-      assert.equal(textOf(root, ".head .end"), "done");
       assert.equal(root.querySelector(".head")?.innerHTML.includes(personIcon), true, "the head does not draw the icon");
       assert.equal(root.querySelector(".child")?.textContent, "body");
       assertNone(root.querySelector(".head .child"), "the body is drawn outside the head");
-    },
-  );
-});
-
-test("Shapes: a CheckBlock draws one block of kind checks: CHECKS, round N from the engine, and its time", async () => {
-  await withBlock(
-    <CheckBlock round={2} checks={[checkOf(2, "tests", true)]} text="All checks pass." time={at("@14:14")} />,
-    (container) => {
-      const roots = container.querySelectorAll<HTMLElement>('[data-shape="block"]');
-      assert.equal(roots.length, 1, "a CheckBlock draws more or fewer than one block root");
-      assert.equal(roots[0].classList.contains("checks"), true, "the block is not of kind checks");
-      assert.equal(textOf(roots[0], ".label"), "CHECKS");
-      assert.equal(textOf(roots[0], ".words"), "round 2 from the engine");
-      assert.equal(textOf(roots[0], ".at"), clock(at("@14:14")));
-    },
-  );
-});
-
-test("Shapes: a CheckBlock draws a chip per check of its round, with the check icon when it passed and the cross when it failed, and tone bad when one failed", async () => {
-  const checkIcon = await iconMarkup("check");
-  const crossIcon = await iconMarkup("cross");
-  await withBlock(
-    <CheckBlock
-      round={2}
-      checks={[checkOf(1, "lint", false), checkOf(2, "tests", true), checkOf(2, "owned files", false)]}
-      text="owned files: the change touches go.mod."
-      time={at("@14:14")}
-    />,
-    (container) => {
-      const root = container.querySelector<HTMLElement>('[data-shape="block"]');
-      assert.ok(root, "the CheckBlock has no block root");
-      assert.equal(root.dataset.tone, "bad");
-      const chips = [...root.querySelectorAll<HTMLElement>(".chip")];
-      assert.deepEqual(
-        chips.map((chip) => chip.textContent),
-        ["tests", "owned files"],
-        "a chip per check of round 2, and none of round 1",
-      );
-      assert.deepEqual(
-        chips.map((chip) => chip.classList.contains("bad")),
-        [false, true],
-        "only the failed check's chip is bad",
-      );
-      assert.deepEqual(
-        chips.map((chip) => chip.classList.contains("ok")),
-        [true, false],
-        "the passed check's chip is ok, so it draws in the ok tone",
-      );
-      assert.equal(chips[0].innerHTML.includes(checkIcon), true, "the passed check does not draw the check icon");
-      assert.equal(chips[0].innerHTML.includes(crossIcon), false, "the passed check draws the cross icon");
-      assert.equal(chips[1].innerHTML.includes(crossIcon), true, "the failed check does not draw the cross icon");
-      assert.equal(chips[1].innerHTML.includes(checkIcon), false, "the failed check draws the check icon");
-    },
-  );
-});
-
-test("Shapes: a CheckBlock whose checks of its round all passed is tone ok", async () => {
-  await withBlock(
-    <CheckBlock
-      round={3}
-      checks={[checkOf(3, "tests", true), checkOf(3, "lint", true)]}
-      text="All checks pass."
-      time={at("@14:19")}
-    />,
-    (container) => {
-      const root = container.querySelector<HTMLElement>('[data-shape="block"]');
-      assert.ok(root, "the CheckBlock has no block root");
-      assert.equal(root.dataset.tone, "ok");
-      assert.equal(root.querySelectorAll(".chip").length, 2, "a chip per check of round 3");
-      assertNone(root.querySelector(".chip.bad"), "no check failed, so no chip is bad");
-    },
-  );
-});
-
-test("Shapes: a CheckBlock given no check of its round draws no chips and the engine tone", async () => {
-  await withBlock(<CheckBlock round={2} checks={[]} text="The checks did not run." time={at("@14:14")} />, (container) => {
-    const root = container.querySelector<HTMLElement>('[data-shape="block"]');
-    assert.ok(root, "the CheckBlock has no block root");
-    assert.equal(root.dataset.tone, "engine");
-    assert.equal(root.querySelectorAll(".chip").length, 0, "a CheckBlock with no checks draws chips");
-  });
-  await withBlock(
-    <CheckBlock round={2} checks={[checkOf(1, "tests", false)]} text="The checks did not run." time={at("@14:14")} />,
-    (container) => {
-      const root = container.querySelector<HTMLElement>('[data-shape="block"]');
-      assert.ok(root, "the CheckBlock has no block root");
-      assert.equal(root.dataset.tone, "engine", "a failed check of another round sets the tone");
-      assert.equal(root.querySelectorAll(".chip").length, 0, "a check of another round draws a chip");
-    },
-  );
-});
-
-test("Shapes: a CheckBlock's note is its text's first line, and a chevron in its end opens the rest under it, and folds it again", async () => {
-  const text = "owned files: the change touches go.mod.\nRevert go.mod, or ask the planner to widen the task.";
-  await withBlock(
-    <CheckBlock round={2} checks={[checkOf(2, "owned files", false)]} text={text} time={at("@14:14")} />,
-    async (container) => {
-      const root = container.querySelector<HTMLElement>('[data-shape="block"]');
-      assert.ok(root, "the CheckBlock has no block root");
-      assertNone(root.querySelector(".opened"), "the rest is open before the chevron is clicked");
-      assert.equal(root.textContent.includes("owned files"), true, "the note is not drawn");
-      assert.equal(root.textContent.includes("Revert go.mod"), false, "the rest is drawn before it is opened");
-      const chevron = root.querySelector<HTMLElement>(".end button");
-      assert.ok(chevron, "the chevron is not in the end");
-      await act(() => {
-        chevron.click();
-      });
-      assert.equal(
-        root.querySelector(".opened")?.textContent?.includes("Revert go.mod"),
-        true,
-        "the rest does not open under the note",
-      );
-      await act(() => {
-        chevron.click();
-      });
-      assertNone(root.querySelector(".opened"), "the rest does not fold again");
-    },
-  );
-});
-
-test("Shapes: a CheckBlock given open draws the rest under its note from the start", async () => {
-  const text = "owned files: the change touches go.mod.\nRevert go.mod, or ask the planner to widen the task.";
-  await withBlock(
-    <CheckBlock round={2} checks={[checkOf(2, "owned files", false)]} text={text} time={at("@14:14")} open />,
-    (container) => {
-      const root = container.querySelector<HTMLElement>('[data-shape="block"]');
-      assert.ok(root, "the CheckBlock has no block root");
-      assert.equal(
-        root.querySelector(".opened")?.textContent?.includes("Revert go.mod"),
-        true,
-        "the rest is not drawn under the note",
-      );
-    },
-  );
-});
-
-test("Shapes: a CheckBlock's fold control is named Show the rest while the rest is folded and Hide the rest while it is open", async () => {
-  const text = "owned files: the change touches go.mod.\nRevert go.mod, or ask the planner to widen the task.";
-  await withBlock(
-    <CheckBlock round={2} checks={[checkOf(2, "owned files", false)]} text={text} time={at("@14:14")} />,
-    async (container) => {
-      const root = container.querySelector<HTMLElement>('[data-shape="block"]');
-      assert.ok(root, "the CheckBlock has no block root");
-      const fold = root.querySelector<HTMLElement>(".end button");
-      assert.ok(fold, "the fold control is not in the end");
-      assert.equal(fold.getAttribute("aria-label"), "Show the rest", "the folded control has no name for showing the rest");
-      await act(() => {
-        fold.click();
-      });
-      assert.equal(fold.getAttribute("aria-label"), "Hide the rest", "the open control has no name for hiding the rest");
     },
   );
 });

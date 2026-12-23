@@ -1,4 +1,4 @@
-// The stories of ActivityLines: one running sub-agent, several things running with a design's scout first, four running
+// The stories of ActivityLines: one running sub-agent, a sub-agent and a shell running, four running
 // folded to three lines and a count, the one line lit whose thing is held open as a card, a blocking Bash call drawn after
 // a sub-agent, and nothing running, which draws no container.
 
@@ -13,17 +13,8 @@ const now = 1_700_000_000;
 
 // line is an activity line with the fields its kind does not use at their empty values.
 function line(init: Pick<ActivityLine, "key" | "type" | "who" | "what" | "doing" | "started">): ActivityLine {
-  return { mono: init.type === "shell", design: "", toolUseId: "", ...init };
+  return { mono: init.type === "shell", toolUseId: "", ...init };
 }
-
-const scout = line({
-  key: "step-publish",
-  type: "step",
-  who: "scout",
-  what: "How is a table published, and what identifies one?",
-  doing: "",
-  started: now - 100,
-});
 
 const explore = line({
   key: "task-explore",
@@ -70,15 +61,14 @@ const bash: ActivityLine = {
   doing: "",
   started: now - 125,
   mono: true,
-  design: "",
   toolUseId: "toolu-bash",
 };
 
 export const ActivityLines: Stories = {
   one: () => <Lines lines={[explore]} now={now} open={null} onOpen={noop} />,
-  several: () => <Lines lines={[scout, explore, dev]} now={now} open={null} onOpen={noop} />,
-  many: () => <Lines lines={[scout, explore, reviewer, dev, warm]} now={now} open={null} onOpen={noop} />,
-  open: () => <Lines lines={[scout, explore, dev]} now={now} open="task-explore" onOpen={noop} />,
+  several: () => <Lines lines={[explore, dev]} now={now} open={null} onOpen={noop} />,
+  many: () => <Lines lines={[explore, reviewer, dev, warm]} now={now} open={null} onOpen={noop} />,
+  open: () => <Lines lines={[explore, dev]} now={now} open="task-explore" onOpen={noop} />,
   call: () => <Lines lines={[explore, bash]} now={now} open={null} onOpen={noop} />,
   nothing: () => (
     <>

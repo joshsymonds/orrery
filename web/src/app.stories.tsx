@@ -3,7 +3,6 @@
 // where none does, an after step clicks the way there.
 
 import { Code } from "@connectrpc/connect";
-import type { VNode } from "preact";
 
 import { PageStory } from "./catalog/pagestory";
 import type { Stories } from "./catalog/story";
@@ -12,51 +11,22 @@ import { convoLoading, convoSendingSlices, convoSentWords, convoSlices, convoWor
 import { dockSlices, gatesSession, warmupSession } from "./fixtures/dock";
 import {
   type AskAnswer,
-  contractStories,
   emptySlices,
-  type EpicScenario,
-  epicScenarios,
   noNoticeSlices,
   noticeStackSlices,
   type PickerRowInit,
   type Slices,
   shippedSlices,
-  taskRecordSlices,
 } from "./fixtures/slices";
-import { endedSlices, handoverSlices, movedSlices } from "./fixtures/steer";
 import { createFixtureTransport, type FixtureTransport } from "./fixtures/transport";
-import type { Address, PageView } from "./router";
+import type { Address } from "./router";
 
-const rota = "lighthouse/rota-export";
-const tide = "tidepool/tide-alerts";
-const holder = "orrery/holder-scopes";
-const notices = "orrery/notices-usable";
-const harbour = "orrery/harbour-map";
-const buoy = "tidepool/buoy-feeds";
-const tideCache = "tidepool/tide-cache";
-const orbit = "orrery/orbit-labels";
-const offline = "tidepool/offline-tables";
-const deck = "commonframe/deck-pipeline";
 const headlessSession = "4be0c6d2-8f3a-4c71-9e25-ephemeris001";
-// The headless session that steers tidepool/buoy-feeds, which runs two sub-agents and one shell.
+// The headless session that runs two sub-agents and one shell.
 const buoySession = "6c2f9e14-3a7b-4d58-9b0e-2f7a1c8d4e55";
-const workerStep = "st-rota-t2-impl";
-// heldStep is tz-fixtures' step, which is held: its worker session is the held page story.
-const heldStep = "st-rota-t1-impl";
-// otherWords is the answer epic-question-other types into Something else.
-const otherWords = "Vendor the Lisbon rule as a fixture file; do not touch go.mod.";
-// panesList is the procedure the inbox's rows wait on: held, it leaves the inbox loading; failed, it leaves the inbox
-// saying the server did not answer.
 const panesList = "orrery.v1.Panes/List";
-// phoneWidth is the width under which the layout is the phone's: the work is in the title row and the epic is a page.
-const phoneWidth = 760;
 
 const inbox: Address = { view: "inbox", entry: null };
-
-// epicAt is the address of an epic's page, or of a sub-page under it, in the inbox.
-function epicAt(id: string, page: PageView): Address {
-  return { view: "inbox", entry: { kind: "epic", id, page } };
-}
 
 // sessionAt is the address of a headless session.
 function sessionAt(id: string): Address {
@@ -66,12 +36,6 @@ function sessionAt(id: string): Address {
 // paneAt is the address of a terminal pane on halyard.
 function paneAt(pane: string): Address {
   return { view: "inbox", entry: { kind: "pane", host: "halyard", pane } };
-}
-
-// contractAt is the address of a contract in the inbox: its panel opens over its conversation, or as the page at a
-// phone's width.
-function contractAt(id: string): Address {
-  return { view: "inbox", entry: { kind: "contract", id } };
 }
 
 // immediate is the process's own setImmediate, where there is one, taken when this module loads. A test's act holds the
@@ -145,56 +109,6 @@ async function typeInto(root: HTMLElement, selector: string, text: string): Prom
   return field;
 }
 
-// openSteer opens the steering menu of the epic page: at the desk its steering command in the held card's head, which is the
-// epic's one title row (round 8, recordTitle), and under the phone's width the foot bar's More and then the More sheet's
-// Steer item, which opens the menu in a sheet.
-async function openSteer(root: HTMLElement): Promise<void> {
-  if (window.innerWidth >= phoneWidth) {
-    await clickWhen(root, ".held-card .held-cmds .icon.steer");
-    return;
-  }
-  await clickWhen(root, "section.page .cmdbar button", "More");
-  await clickWhen(root, '[role="dialog"] button.act', "Steer it from another conversation");
-}
-
-// scrollOpenRowIntoView brings the open requirement row to the top of the epic panel, where its runs and their logs come
-// under it. The row is drawn open by the time the story asks, so the scroll is the page's own call to the browser.
-async function scrollOpenRowIntoView(root: HTMLElement): Promise<void> {
-  const row = await drawnWhen(root, '.epic-page section.requirements button.tr[aria-expanded="true"]');
-  row.scrollIntoView({ block: "start" });
-}
-
-// openRunLog opens the log of the first evidence run whose log is still closed, and lets the page draw the change.
-async function openRunLog(root: HTMLElement): Promise<void> {
-  await clickWhen(root, '.runs .run-line button[aria-expanded="false"]', "log");
-  await nextRound();
-}
-
-// onPhone reports whether the layout is the phone's, where an epic's commands are under More and not in its title row.
-const onPhone = (): boolean => window.innerWidth < phoneWidth;
-
-// pressEpicCommand presses the epic page's command labelled label: in the held card's head at the desk, and under More on
-// the phone, where the command is one of More's sheet. The inbox's card of the epic has commands of its own, so the page's
-// are named by their place.
-async function pressEpicCommand(root: HTMLElement, label: string): Promise<void> {
-  if (onPhone()) {
-    await clickWhen(root, "section.page .cmdbar button", "More");
-    await clickWhen(root, '[role="dialog"] button.act', label);
-    return;
-  }
-  await clickWhen(root, ".held-card .held-cmds button.act", label);
-}
-
-// epicScenario draws the epic at address over the slices of the scenario named. With shown, the section it names is
-// brought into view once the page is drawn.
-const epicScenario = (address: Address, scenario: EpicScenario, shown?: string): VNode => (
-  <PageStory
-    address={address}
-    fixture={createFixtureTransport(epicScenarios[scenario])}
-    after={shown === undefined ? undefined : async (root) => (await drawnWhen(root, shown)).scrollIntoView({ block: "start" })}
-  />
-);
-
 // The inbox's search button and its field, which the search states open and type into.
 const searchButton = 'button[aria-label="Search conversations"]';
 const searchField = 'input[aria-label="Search conversations"]';
@@ -230,13 +144,6 @@ async function pressInShownDock(root: HTMLElement, key: string): Promise<void> {
   const box = await drawnWhen(root, shownDockBox);
   box.focus();
   press(box, key);
-}
-
-// sendInWorkerDock types text into the worker session's dock, presses Enter in it, and waits for the dock to draw its line.
-async function sendInWorkerDock(root: HTMLElement, text: string): Promise<void> {
-  const box = await typeInto(root, ".worker-session .dock textarea", text);
-  press(box, "Enter");
-  await drawnWhen(root, ".worker-session .dock .inote.error");
 }
 
 // sendInShownDock types text into the shown dock and presses Enter once the typing has drawn.
@@ -314,13 +221,6 @@ export const App: Stories = {
   archived: () => <PageStory address={{ view: "archived", entry: null }} />,
   session: () => <PageStory address={{ view: "inbox", entry: { kind: "session", id: headlessSession } }} />,
   pane: () => <PageStory address={{ view: "inbox", entry: { kind: "pane", host: "halyard", pane: "%13" } }} />,
-  step: () => <PageStory address={{ view: "inbox", entry: { kind: "step", id: workerStep } }} />,
-  epic: () => <PageStory address={epicAt(rota, { kind: "epic" })} />,
-  contract: () => <PageStory address={epicAt(rota, { kind: "contract" })} />,
-  phase: () => <PageStory address={epicAt(rota, { kind: "phase", task: "T2", phase: "implementing" })} />,
-  "worker-session": () => (
-    <PageStory address={epicAt(rota, { kind: "session", task: "T2", phase: "implementing", step: workerStep })} />
-  ),
 };
 
 // convoWorkingAt is the reader of pane %11, the page the session finder opens over.
@@ -373,158 +273,6 @@ export const Page: Stories = {
   "inbox-error": () => (
     <PageStory address={inbox} fixture={createFixtureTransport({ ...shippedSlices, fail: new Set([panesList]) })} />
   ),
-  "epic-question": () => <PageStory address={epicAt(rota, { kind: "epic" })} />,
-  "epic-shipped": () => <PageStory address={epicAt(holder, { kind: "epic" })} />,
-  // The review, release and stopped-release scenarios are about one section below the fold of the desk's panel, which
-  // scrolls inside itself, so each story brings that section into view, as round 6 frames the scenario's subject.
-  "epic-reviewing": () => epicScenario(epicAt(rota, { kind: "epic" }), "reviewing", 'section[aria-label="Review"]'),
-  "epic-releasing": () => epicScenario(epicAt(orbit, { kind: "epic" }), "releasing", 'section[aria-label="Release"]'),
-  "epic-release-failed": () =>
-    epicScenario(epicAt(offline, { kind: "epic" }), "releaseFailed", 'section[aria-label="Release"]'),
-  "epic-ended-gaps": () => epicScenario(epicAt(tideCache, { kind: "epic" }), "endedGaps"),
-  "convo-contract": () => (
-    <PageStory address={paneAt("%16")} fixture={createFixtureTransport(contractStories.toAccept)} />
-  ),
-  "contract-to-accept": () => (
-    <PageStory address={contractAt(tide)} fixture={createFixtureTransport(contractStories.toAccept)} />
-  ),
-  "contract-accepted": () => (
-    <PageStory address={contractAt(tide)} fixture={createFixtureTransport(contractStories.accepted)} />
-  ),
-  "contract-talk": () => (
-    <PageStory
-      address={contractAt(tide)}
-      fixture={createFixtureTransport(contractStories.toAccept)}
-      after={async (root) => {
-        // The row's control sets the About, and the draft it types is what the owner sends about that row.
-        await clickWhen(root, 'div.tr[data-row="F2"] button.ctl');
-        // A dock the conversation's first frame has not yet drawn is redrawn by it, so the draft waits for that frame.
-        await drawnWhen(root, "section.read", "Why three retries and not one?");
-        const box = await typeInto(root, shownDockBox, "Make it one alert per table, not per table and day.");
-        box.focus();
-      }}
-    />
-  ),
-  "contract-versions": () => (
-    <PageStory
-      address={contractAt(tide)}
-      fixture={createFixtureTransport(contractStories.toAccept)}
-      after={(root) => clickWhen(root, "button.link", "versions")}
-    />
-  ),
-  "contract-set-aside": () => (
-    <PageStory address={contractAt(tide)} fixture={createFixtureTransport(contractStories.setAside)} />
-  ),
-  "contract-ready": () => (
-    <PageStory
-      address={contractAt(tide)}
-      fixture={createFixtureTransport(contractStories.ready)}
-      after={async (root) => {
-        // The section that cannot be undone is read once it has been on screen, where the page can watch it; the page
-        // then goes back to its head.
-        if (globalThis.IntersectionObserver === undefined) {
-          return;
-        }
-        await whenDrawn(root, 'section[aria-label="What leaves this machine or can’t be undone"]', "", (section) =>
-          section.scrollIntoView(),
-        );
-        await whenDrawn(root, ".cmdbar", "Nothing is left to settle.", () => {});
-        // The held card's body (.held-body) is what scrolls under its head, so the record's top is brought back into view there.
-        await whenDrawn(root, ".held-card .held-body .contract-record", "", (record) => {
-          record.scrollIntoView({ block: "start" });
-        });
-      }}
-    />
-  ),
-  "phase-implement": () => (
-    <PageStory
-      address={epicAt(rota, { kind: "phase", task: "T2", phase: "implementing" })}
-      fixture={createFixtureTransport(taskRecordSlices.implementing)}
-    />
-  ),
-  "phase-red": () => (
-    <PageStory
-      address={epicAt(rota, { kind: "phase", task: "T2", phase: "implementing" })}
-      fixture={createFixtureTransport(taskRecordSlices.implementing)}
-      after={(root) => clickWhen(root, ".phase-head .nm", "red")}
-    />
-  ),
-  "phase-green": () => (
-    <PageStory
-      address={epicAt(rota, { kind: "phase", task: "T2", phase: "checking" })}
-      fixture={createFixtureTransport(taskRecordSlices.green)}
-    />
-  ),
-  "phase-review": () => (
-    <PageStory
-      address={epicAt(rota, { kind: "phase", task: "T2", phase: "reviewing" })}
-      fixture={createFixtureTransport(taskRecordSlices.review)}
-    />
-  ),
-  "phase-integrate": () => (
-    <PageStory
-      address={epicAt(rota, { kind: "phase", task: "T2", phase: "integrating" })}
-      fixture={createFixtureTransport(taskRecordSlices.integrate)}
-    />
-  ),
-  "phase-refused": () => (
-    <PageStory
-      address={epicAt(rota, { kind: "phase", task: "T2", phase: "implementing" })}
-      fixture={createFixtureTransport(taskRecordSlices.refusedHold)}
-      after={(root) => clickWhen(root, ".title-row button, .cmdbar button", "Interrupt")}
-    />
-  ),
-  "worker-running": () => (
-    <PageStory
-      address={epicAt(rota, { kind: "session", task: "T2", phase: "implementing", step: workerStep })}
-      fixture={createFixtureTransport(taskRecordSlices.implementing)}
-    />
-  ),
-  "worker-held": () => (
-    <PageStory
-      address={epicAt(rota, { kind: "session", task: "T1", phase: "implementing", step: heldStep })}
-      fixture={createFixtureTransport(taskRecordSlices.held)}
-    />
-  ),
-  "worker-stop-confirm": () => (
-    <PageStory
-      address={epicAt(rota, { kind: "session", task: "T2", phase: "implementing", step: workerStep })}
-      fixture={createFixtureTransport(taskRecordSlices.implementing)}
-      after={async (root) => {
-        await clickWhen(root, '.worker-session .dock button[aria-label="Stop this step…"]');
-        await drawnWhen(root, ".worker-session .dock .confirm", "Stop export-cli?");
-      }}
-    />
-  ),
-  "worker-ended": () => (
-    <PageStory
-      address={epicAt(rota, { kind: "session", task: "T2", phase: "implementing", step: workerStep })}
-      fixture={createFixtureTransport(taskRecordSlices.integrate)}
-    />
-  ),
-  "worker-note": () => (
-    <PageStory
-      address={epicAt(rota, { kind: "session", task: "T2", phase: "implementing", step: workerStep })}
-      fixture={createFixtureTransport(taskRecordSlices.unansweredNudge)}
-      after={(root) => sendInWorkerDock(root, "Also run the Lisbon fixture before you report.")}
-    />
-  ),
-  "epic-talk": () => (
-    <PageStory
-      address={epicAt(rota, { kind: "epic" })}
-      after={async (root) => {
-        // Under the phone's width the epic is a page, and its foot bar opens the conversation that steers it.
-        if (window.innerWidth < phoneWidth) {
-          await clickWhen(root, ".cmdbar button", "Talk to the session");
-        }
-      }}
-    />
-  ),
-  "work-rail": () => <PageStory address={sessionAt(buoySession)} />,
-  "work-rail-group": () => (
-    <PageStory address={paneAt("%22")} after={(root) => clickWhen(root, ".title-row .wlink.all")} />
-  ),
-  "work-empty": () => <PageStory address={paneAt("%13")} />,
   // dock-running and dock-background hold the session's first sub-agent, and its first shell, open as a card (round 8, D11,
   // section 4), from their lines above the composer.
   "dock-running": () => (
@@ -533,72 +281,6 @@ export const Page: Stories = {
   "dock-background": () => (
     <PageStory address={sessionAt(buoySession)} after={(root) => clickWhen(root, '.activity-line[data-type="shell"]')} />
   ),
-  "epic-handover": () => (
-    <PageStory
-      address={epicAt(rota, { kind: "epic" })}
-      fixture={createFixtureTransport(handoverSlices)}
-      after={openSteer}
-    />
-  ),
-  "epic-moved": () => (
-    <PageStory address={epicAt(rota, { kind: "epic" })} fixture={createFixtureTransport(movedSlices)} />
-  ),
-  "epic-convo-ended": () => (
-    <PageStory address={epicAt(rota, { kind: "epic" })} fixture={createFixtureTransport(endedSlices)} />
-  ),
-  "convo-took-over": () => <PageStory address={paneAt("%11")} fixture={createFixtureTransport(movedSlices)} />,
-  "convo-handed-over": () => <PageStory address={paneAt("%14")} fixture={createFixtureTransport(movedSlices)} />,
-  "epic-building": () => epicScenario(epicAt(rota, { kind: "epic" }), "building"),
-  "epic-question-other": () => (
-    <PageStory
-      address={epicAt(rota, { kind: "epic" })}
-      after={async (root) => {
-        await clickWhen(root, ".ask .opts .opt", "Something else");
-        await typeInto(root, 'textarea[aria-label="answer"]', otherWords);
-      }}
-    />
-  ),
-  "epic-parked": () => epicScenario(epicAt(notices, { kind: "epic" }), "parked"),
-  "epic-planner-parked": () => epicScenario(epicAt(rota, { kind: "epic" }), "plannerParked"),
-  "epic-limited": () => epicScenario(epicAt(rota, { kind: "epic" }), "limited"),
-  "epic-paused": () => <PageStory address={epicAt(harbour, { kind: "epic" })} />,
-  "epic-planning": () => epicScenario(epicAt(buoy, { kind: "epic" }), "planning"),
-  "epic-dense": () => epicScenario(epicAt(deck, { kind: "epic" }), "dense"),
-  "epic-evidence": () => (
-    <PageStory
-      address={epicAt(rota, { kind: "epic" })}
-      fixture={createFixtureTransport(epicScenarios.evidence)}
-      after={async (root) => {
-        await clickWhen(root, "button.tr", "Export refuses to overwrite an existing file.");
-        // The red run's log opens first, then the green run's, which folds its artifacts under it.
-        await openRunLog(root);
-        await openRunLog(root);
-        await scrollOpenRowIntoView(root);
-      }}
-    />
-  ),
-  "epic-stop-confirm": () => (
-    <PageStory
-      address={epicAt(rota, { kind: "epic" })}
-      fixture={createFixtureTransport(epicScenarios.building)}
-      after={async (root) => {
-        await pressEpicCommand(root, "Stop…");
-        await drawnWhen(root, onPhone() ? '[role="dialog"]' : ".sure", "Stop rota-export?");
-      }}
-    />
-  ),
-  "epic-command-error": () => (
-    <PageStory
-      address={epicAt(rota, { kind: "epic" })}
-      fixture={createFixtureTransport(epicScenarios.commandError)}
-      after={async (root) => {
-        await pressEpicCommand(root, "Pause");
-        await drawnWhen(root, ".page-note", "did not land");
-      }}
-    />
-  ),
-  "epic-loading": () => epicScenario(epicAt(tideCache, { kind: "epic" }), "loading"),
-  "epic-unavailable": () => epicScenario(epicAt(rota, { kind: "epic" }), "unavailable"),
   "convo-working": () => <PageStory address={convoWorkingAt} fixture={createFixtureTransport(convoWorkingSlices)} />,
   "convo-blocks": () => (
     <PageStory
@@ -618,13 +300,12 @@ export const Page: Stories = {
       address={paneAt("%26")}
       fixture={createFixtureTransport(convoSlices)}
       after={async (root) => {
-        // Round 6 opens five items: the thought, the tool run, its failed call, the compaction and the brief. The failed call is
-        // one of the run's calls, so the run opens first.
+        // Four items open: the thought, the tool run, its failed call and the compaction. The failed call is one of the run's
+        // calls, so the run opens first.
         await clickWhen(root, "button.line.thinking");
         await clickWhen(root, "button.fold.calls");
         await clickWhen(root, "button.call", "go test ./internal/roster -run Slow");
         await clickWhen(root, "button.rule.compaction");
-        await clickWhen(root, "button.line.fold.brief");
       }}
     />
   ),

@@ -5,10 +5,9 @@ import { create } from "@bufbuild/protobuf";
 import { type JSX, render } from "preact";
 import { act } from "preact/test-utils";
 
-import { stepStrip, stripHost } from "./app";
+import { stripHost } from "./app";
 import { Dir } from "./dir";
 import { liveEpoch } from "./fixtures/clock";
-import { type Epic, EpicSchema, type EpicStep, EpicStepSchema, type EpicsGetResponse, EpicsGetResponseSchema } from "./gen/orrery/v1/epics_pb";
 import {
   HeadlessSessionSchema,
   HostEntrySchema,
@@ -25,7 +24,6 @@ import { ProjectPage } from "./projectpage";
 import { PaneStrip } from "./strip";
 import { type Row, rowsFrom } from "./rows";
 import { assertNone, installTestDom, removeTestDom } from "./testdom";
-import { TitleRow } from "./titlerow";
 import { buildTree, type Project } from "./tree";
 
 // now is the clock the places read their times against, in unix seconds: the fixtures' live instant, so no test reads the
@@ -89,46 +87,9 @@ function session(id: string): Session {
   return create(SessionSchema, { id, state: "done", summary: `session ${id}`, changed: String(now - 60), seen: String(now - 60) });
 }
 
-// stepOn is an invented running step, on host, of the epic beacon.
-function stepOn(id: string, host: string): EpicStep {
-  return create(EpicStepSchema, {
-    id,
-    purpose: id,
-    host,
-    agent: "builder",
-    end: "",
-    doing: "",
-    started: BigInt(now - 120),
-    stageStarted: BigInt(now - 60),
-  });
-}
-
-// epicOn is an invented live epic on host, in /srv/app, steered by the conversation steering, whose running steps are steps.
-function epicOn(host: string, steering: string, steps: EpicStep[]): Epic {
-  return create(EpicSchema, {
-    id: "harbour/beacon",
-    repository: "harbour",
-    slug: "beacon",
-    source: "orreryd",
-    live: true,
-    phaseAt: BigInt(now - 600),
-    changed: BigInt(now - 60),
-    host,
-    path: "/srv/app",
-    steering,
-    runningSteps: steps,
-  });
-}
-
-// detailOf is the epic's Get answer: the epic with its steps.
-function detailOf(listed: Epic): EpicsGetResponse {
-  return create(EpicsGetResponseSchema, { epic: listed, steps: listed.runningSteps });
-}
-
-// treeOf places the rows and epics in the inbox at the serving host, as the app does.
-function treeOf(rows: Row[], epics: Epic[] = []): Project[] {
-  const details = new Map(epics.map((epic) => [epic.id, detailOf(epic)]));
-  return buildTree({ rows, epics, details, contracts: [], host: serving, view: "inbox" });
+// treeOf places the rows in the inbox at the serving host, as the app does.
+function treeOf(rows: Row[]): Project[] {
+  return buildTree({ rows, host: serving, view: "inbox" });
 }
 
 // projectAt is the project with the key, which the tree must draw.
@@ -150,11 +111,9 @@ function onlyRow(rows: Row[]): Row {
 function cardOf(project: Project): JSX.Element {
   return (
     <Dir key={project.key} project={project} folded={false} waiting={0} endedOpen={false} onFold={noop} onEnded={noop} ended={null}>
-      {project.convos.map((convo) =>
-        convo.row === null ? null : (
-          <InboxRow key={convo.key} row={convo.row} now={now} cursor={false} more={noMore} onOpen={noop} onSeen={noop} />
-        ),
-      )}
+      {project.convos.map((convo) => (
+        <InboxRow key={convo.key} row={convo.row} now={now} cursor={false} more={noMore} onOpen={noop} onSeen={noop} />
+      ))}
     </Dir>
   );
 }
@@ -339,21 +298,5 @@ test("HostsWebHostLabel: with one host every place still names it: each card, ea
   });
   await withDrawn(<PaneStrip host={stripHost(onlyRow(rowsFrom([pane("%1", serving, "/srv/app")], [], [])), status)} band />, (container) => {
     assert.deepEqual(hostNames(container, ".pane-strip-host .host-label"), [serving], "the strip names the one host");
-  });
-});
-
-test("HostsWebHostLabel: an epic names its host once in its card on the page, and each step names its own host in its title row, on two hosts", async () => {
-  const lamp = stepOn("lamp", "sextant");
-  const bell = stepOn("bell", "lantern");
-  const projects = treeOf(rowsFrom([pane("%1", serving, "/srv/app", "conv-1")], [], []), [epicOn("sextant", "conv-1", [lamp, bell])]);
-  await withDrawn(<ProjectPage project={projectAt(projects, "|/srv/app")} now={now} narrow={false} {...handlers} />, (container) => {
-    assert.deepEqual(hostNames(one(container, ".proj-head"), "span.host-label"), [serving], "the page names its host once");
-    assert.deepEqual(hostNames(one(container, ".wcard"), "span.host-label"), ["sextant"], "the epic's card names its epic's host once");
-  });
-  await withDrawn(<TitleRow crumbs={[{ label: "beacon" }, { label: "bell" }]} strip={stepStrip(bell)} />, (container) => {
-    assert.deepEqual(hostNames(one(container, ".title-row"), "span.host-label"), ["lantern"], "the bell step's title row names its host");
-  });
-  await withDrawn(<TitleRow crumbs={[{ label: "beacon" }, { label: "lamp" }]} strip={stepStrip(lamp)} />, (container) => {
-    assert.deepEqual(hostNames(one(container, ".title-row"), "span.host-label"), ["sextant"], "the lamp step's title row names its host");
   });
 });
