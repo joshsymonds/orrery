@@ -8,6 +8,8 @@ Use the [development shell](../CONTRIBUTING.md#dev-shell) on Linux. Prepare depe
 
 | Command inside the shell | Coverage |
 | --- | --- |
+| `just journeys blueprint-engineer` | Commission against a terminal Blueprint with only test grants, discover the implementation files and submit for review |
+| `just journeys blueprint-return` | Catch a visible defect missed by passing tests, return the refused head and baseline to a fresh Engineer, settle the prior finding and publish only the correction |
 | `just journeys blueprint-delivery` | Follow an accepted CLI example and open color choice through real capture, independent review, private publication and combined judgment |
 | `just journeys blueprint-image` | Compare a committed PNG with an independently rendered capture during release review and combined judgment |
 | `just journeys blueprint-observation` | Request the owner's own observation, check the published program and require an authenticated answer in the Director's next turn |
@@ -23,6 +25,7 @@ Use the [development shell](../CONTRIBUTING.md#dev-shell) on Linux. Prepare depe
 | `just journeys delivery-proposal` | A new agreement, real Git work, checks, private publication and combined fulfillment |
 | `just journeys delivery-mixed` | One direct assignment with a regression, a passing control and a measurement. Checks exact model starts, discovery calls and test executions through fulfillment. |
 | `just journeys delivery-comparison` | The same three observations under integrated assessment. Require one blind identification, one independent review, the mandatory package gate, private publication and combined fulfillment. |
+| `just journeys delivery-comparison-multiple` | Follow two accepted Requirements and a supporting control from one submission through independent review and separate Director judgments |
 | `just journeys delivery-comparison-pinned` | Opt the original mixed project into integrated comparisons. Keep both task gate reports, test and measurement claims on the assembled and delivered revisions, and the package gate. |
 | `just journeys delivery-comparison-corrected` | Reject a fabricated quotation. A new reviewer must resolve that specific finding against the same receipts before private publication and fulfillment. |
 | `just journeys delivery-comparison-corrected-moved` | Move the target after refusal. Require a checked merge and independent acceptance of that merge, with the original finding retained. |
@@ -55,7 +58,7 @@ Use the [development shell](../CONTRIBUTING.md#dev-shell) on Linux. Prepare depe
 | `just journeys ordinary-move-failure` | Advance private main with a conflicting test and require a stop before publication with the neighboring commit intact |
 | `scripts/test-journeys prove private-delivery` | Run the controller tests and compare ordinary delivery, parsimony, all three moving-target cases and review recovery in a single build |
 | `scripts/test-journeys prove delivery-base` | Hold a writer across sibling integration or a real push to private main. Compare clean and conflicting edits, kill the controller after Git advances, check the recovered attempt and publish the reviewed combination. Include late target movement, a failed merge gate and an early restart as controls. |
-| `just journeys delivery-paired-delegated` | Commission one Engineer. Observe two overlapping contributions on separate joined workers. Verify ownership, common base, both commits in the published candidate and combined behavior. Require one independent review and zero intermediate judges or planning starts. |
+| `just journeys delivery-paired-delegated` | Commission one Engineer. Prove a clean test-only commit failed under a Warden grant before two overlapping contributions on separate joined workers. Verify ownership, common base, both commits in the published candidate and combined behavior. Require one independent review and zero intermediate judges or planning starts. |
 | `scripts/test-journeys case delivery-paired` | Give one Engineer two mutually necessary repairs. Check each repair alone and both together in the release clone. See the [comparison](research/2026-12-21/delivery-moving-base.md). |
 | `scripts/test-journeys prove delivery-paired` | Compare one writer with two separately tested contributions. Reject a premature gate. Break the combination, recover just one contribution and check the [work counts](research/2026-12-21/delivery-paired.md). |
 | `scripts/test-journeys prove delivery-interruption` | Break fleet communication before launch and after a write. Require one write, an honored hold and an unaffected neighbor. Exercise lost launch replies separately. |
