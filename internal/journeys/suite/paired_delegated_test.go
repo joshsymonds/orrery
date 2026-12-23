@@ -82,7 +82,7 @@ func deliveryPairedDelegated() journeys.Scenario {
 			journeys.Check{Name: "example-first", Pass: testFirst(events)})
 	}
 	// countTests' work and one more go test the counter has no name for: the Engineer's run of its example.
-	return countGoWork(sc, map[string]int{"direct": 3, "recipe": 4, "gate": 1, "checkout": 1, "unknown": 1})
+	return countGoWork(sc, map[string]int{"direct": 3, "recipe": 4, "gate": 1, "checkout": 1, "example": 1})
 }
 
 // delegatedCommands is the exact work. The contributors run under the Engineer's own writer role, so its counts hold
