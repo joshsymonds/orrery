@@ -11,13 +11,14 @@ func TestDeliveryJ3ExtraCommit(t *testing.T) {
 	p := newDeliveryProject(t)
 	daemon := p.startOrreryd(t, true)
 	e := p.direct(t, "")
-	e.commit(t, `sed -i 's/:-null/-/' list`)
+	submitted := e.commit(t, `sed -i 's/:-null/-/' list`)
 	e.act(t, "submit", "submit", fields{"id": "fixed", "changes": []string{"render"}})
-	e.commit(t, `echo more >example`)
+	extra := e.commit(t, `echo more >example`)
 	e.finish(t, "ready", "Candidate offered")
 	s := p.returned(t, e.Session)
-	if len(s.Invocations) != 3 || s.Invocations[2].Role != "Director" {
-		t.Fatal("no Director decision scheduled", s.Invocations)
+	if len(s.Invocations) != 3 || s.Invocations[2].Role != "Reviewer" || s.Invocations[2].Base != submitted ||
+		s.Invocations[1].Revision != extra {
+		t.Fatal("lost later work or failed to review the exact submitted commit", s.Invocations)
 	}
 
 	wantExit(t, daemon.stop(t), 0)
