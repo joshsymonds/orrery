@@ -1,35 +1,35 @@
 package stepmcp
 
 import (
-	"encoding/json"
 	"reflect"
 	"testing"
 
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// TestPromptSizeStepObjectCarriesRoleBytesAndSections checks that the step object orrery step status prints carries a
+// TestPromptSizeStepObjectCarriesRoleBytesAndSections checks that the step object returned by step_status carries a
 // step's role, the bytes of its prompt and its largest sections, each section as its name and bytes.
 func TestPromptSizeStepObjectCarriesRoleBytesAndSections(t *testing.T) {
 	t.Parallel()
-	step := &v1.Step{
-		Id:          "s1",
+	row := store.StepRow{
+		ID:          "s1",
 		Agent:       "claude",
 		Role:        "invented-role",
 		PromptBytes: 4096,
-		PromptSections: []*v1.StepPromptSection{
+		PromptSections: []store.PromptSection{
 			{Name: "invented-plan", Bytes: 3000},
 			{Name: "invented-rules", Bytes: 900},
 		},
 	}
-	text, err := StepObject(step)
-	if err != nil {
-		t.Fatalf("StepObject: %v", err)
+	p := newPeer(t, startDaemon(t, &fakeSteps{row: row}))
+	outcome := p.tool("step_status", `{"id":"s1"}`)
+	if outcome.isError {
+		t.Fatalf("step_status: %s", outcome.text)
 	}
-	got := decodeObject(t, string(text))
+	got := decodeObject(t, outcome.text)
 	if got["role"] != "invented-role" || got["promptBytes"] != float64(4096) {
 		t.Errorf("StepObject role = %v, promptBytes = %v, want invented-role and 4096: %s",
-			got["role"], got["promptBytes"], text)
+			got["role"], got["promptBytes"], outcome.text)
 	} else {
 		t.Logf("StepObject role = %v, promptBytes = %v", got["role"], got["promptBytes"])
 	}
@@ -48,17 +48,15 @@ func TestPromptSizeStepObjectCarriesRoleBytesAndSections(t *testing.T) {
 // the three keys in its step object, so the object keeps its state-only shape.
 func TestPromptSizeStepObjectOmitsAnEmptyPromptSize(t *testing.T) {
 	t.Parallel()
-	text, err := StepObject(&v1.Step{Id: "s2", Agent: "claude"})
-	if err != nil {
-		t.Fatalf("StepObject: %v", err)
+	p := newPeer(t, startDaemon(t, &fakeSteps{row: store.StepRow{ID: "s2", Agent: "claude"}}))
+	outcome := p.tool("step_status", `{"id":"s2"}`)
+	if outcome.isError {
+		t.Fatalf("step_status: %s", outcome.text)
 	}
-	var got map[string]json.RawMessage
-	if err := json.Unmarshal(text, &got); err != nil {
-		t.Fatalf("StepObject %q is not a JSON object: %v", text, err)
-	}
+	got := decodeObject(t, outcome.text)
 	for _, key := range []string{"role", "promptBytes", "promptSections"} {
 		if _, ok := got[key]; ok {
-			t.Errorf("StepObject carries %q for a step with none: %s", key, text)
+			t.Errorf("StepObject carries %q for a step with none: %s", key, outcome.text)
 		} else {
 			t.Logf("StepObject omits %q for a step with none", key)
 		}

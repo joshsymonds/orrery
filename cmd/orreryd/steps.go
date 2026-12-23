@@ -148,7 +148,7 @@ func (h *sessionHost) startDue(
 // newCallerEvents builds the caller-event delivery over st as h.callerEvents. Its wake is the trigger of every caller
 // event: the manager's EventWake, the steps' Stored, the store's OnCallerEvent, and a pane that is done. It is built
 // before the manager and the steps, so the wake reaches it from the first stored end. Its one pass is the pending-work
-// pass, which sends the end of each step its caller waits on (see enginehost.PendingWorkEvents).
+// pass, which sends the end of each step its caller waits on (see enginehost.StepEndEvents).
 // The pass sends through one CallerSender: a headless caller gets its event as a prompt through the manager, a pane
 // caller gets it through the pane of its host (see enginehost.HostPaneWake): the controller's own pane through its
 // node's agent in opts.paneAgents, as a remote host's is. A step caller gets the end of its step as a prompt while
@@ -175,14 +175,12 @@ func (h *sessionHost) newCallerEvents(st *store.Store, opts options, logger *slo
 		Now:         time.Now,
 		Logger:      logger,
 	})
-	var pass enginehost.CallerPass = enginehost.NewPendingWorkEvents(enginehost.PendingWorkEventsConfig{
-		Store: st, Sender: sender, Kinds: []enginehost.WorkKind{enginehost.StepWorkKind(st)}, Logger: logger,
-	})
+	var pass enginehost.CallerPass = &enginehost.StepEndEvents{Store: st, Sender: sender}
 	if opts.callerEventPassed != nil {
 		pass = passedPass{pass: pass, passed: opts.callerEventPassed}
 	}
 	h.callerEvents = enginehost.NewCallerEvents(enginehost.CallerEventsConfig{
-		Passes: []enginehost.CallerPass{pass}, NewTimer: opts.callerEventTimer, Logger: logger,
+		Pass: pass, NewTimer: opts.callerEventTimer, Logger: logger,
 	})
 	st.OnCallerEvent(h.callerEvents.Wake)
 }

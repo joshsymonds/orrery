@@ -387,15 +387,13 @@ func (r *stepRun) resume(ctx context.Context, restore stepRestore) bool {
 	return r.turnEnded(ctx, ended)
 }
 
-// awaitingWork reports whether the step stays open for the work its session waits on: value is not its done return and
-// OpenWork lists work of the step, a step it started among it, whether that work still runs or has ended with its end
-// still owed. A failed read is logged and reports true, so the step stays open, since an end cannot be undone and the
-// next turn end reads again.
+// awaitingWork keeps a non-final return open while a child runs or its end is still owed.
+// On read failure the next turn checks again, since ending a step cannot be undone.
 func (r *stepRun) awaitingWork(ctx context.Context, value json.RawMessage) bool {
 	if r.Done(session.TurnEnded{StructuredOutput: value}) {
 		return false
 	}
-	open, err := r.store.OpenWork(ctx, r.id)
+	open, err := r.store.PendingSteps(ctx, r.id)
 	if err != nil {
 		r.logger.ErrorContext(ctx, "read open work of step", "step", r.id, "err", err)
 		return true

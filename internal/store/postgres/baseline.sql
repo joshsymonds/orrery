@@ -441,7 +441,6 @@ CREATE INDEX steps_open ON steps (id) WHERE end_value = '';
 CREATE INDEX steps_unread ON steps (caller, ended, id) WHERE end_value <> '' AND caller <> '';
 CREATE TABLE due_resumes (
     id TEXT PRIMARY KEY,
-    kind TEXT NOT NULL CHECK (kind = 'step'),
     target TEXT NOT NULL,
     resets BIGINT NOT NULL,
     state TEXT NOT NULL CHECK (state IN ('due', 'done')),
@@ -449,23 +448,18 @@ CREATE TABLE due_resumes (
     since BIGINT NOT NULL DEFAULT 0,
     attempt BIGINT NOT NULL DEFAULT 0,
     blind BIGINT NOT NULL DEFAULT 0 CHECK (blind IN (0, 1)),
-    stuck BIGINT NOT NULL DEFAULT 0 CHECK (stuck IN (0, 1)),
-    told BIGINT NOT NULL DEFAULT 0 CHECK (told IN (0, 1)),
-    account TEXT NOT NULL DEFAULT '',
     chain BIGINT NOT NULL DEFAULT 0
 );
-CREATE INDEX due_resumes_target ON due_resumes (kind, target, resets);
+CREATE INDEX due_resumes_target ON due_resumes (target, resets);
 CREATE INDEX due_resumes_due ON due_resumes (resets, id) WHERE state = 'due';
-CREATE TABLE pending_work (
-    session TEXT NOT NULL,
-    kind TEXT NOT NULL,
-    work TEXT NOT NULL,
-    event TEXT NOT NULL,
-    started BIGINT NOT NULL,
-    ended BIGINT NOT NULL DEFAULT 0,
-    PRIMARY KEY (kind, work)
-);
-CREATE INDEX pending_work_session ON pending_work (session);
+CREATE INDEX steps_by_caller ON steps (caller, started, id) WHERE caller <> '';
+CREATE VIEW pending_steps AS
+SELECT id, caller, started, ended, end_value
+FROM steps
+WHERE caller <> '' AND (end_value = '' OR NOT EXISTS (
+    SELECT 1 FROM caller_events
+    WHERE caller_events.event = 'step:' || steps.id AND caller_events.session = steps.caller
+));
 CREATE VIEW step_listings AS
 SELECT
     steps.id,

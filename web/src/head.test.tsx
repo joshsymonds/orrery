@@ -130,10 +130,10 @@ test("HeadTitle: show the listed harness until the stream names the running mode
   });
   const conversation = {
     ...conversationOf(0n, 0n),
-    state: create(ConversationStateSchema, { session: { ...session, model: "example-director" } }),
+    state: create(ConversationStateSchema, { session: { ...session, model: "example-model" } }),
   };
   await withHead(<Head {...props} conversation={conversation} />, (container) => {
-    assert.equal(container.querySelector(".session-engine")?.textContent, "Codex · example-director");
+    assert.equal(container.querySelector(".session-engine")?.textContent, "Codex · example-model");
   });
   await withHead(<Head {...props} conversation={conversation} fold="reading" narrow />, (container) => {
     assertNone(container.querySelector(".session-engine"));

@@ -67,7 +67,7 @@ type StepStart struct {
 
 // StepStore reads the step rows Steps reports, the turn ends their sessions stored, whether their sessions did work (see
 // store.Store.StepWorked), and the rate limits their sessions were rejected with, the work a session waits on (see
-// store.Store.OpenWork), the listings of the steps a caller started, and the sessions row a caller names,
+// store.Store.PendingSteps), the listings of the steps a caller started, and the sessions row a caller names,
 // which Start checks a caller against before it stores a step. It also stores a step's purpose once, when the step has
 // none (see SetStepPurpose). *store.Store satisfies it.
 type StepStore interface {
@@ -77,7 +77,7 @@ type StepStore interface {
 	StepTurn(ctx context.Context, id string) (store.StepTurnEnd, bool, error)
 	StepWorked(ctx context.Context, id string) (bool, error)
 	StepRateLimit(ctx context.Context, id string) (store.RateLimit, bool, error)
-	OpenWork(ctx context.Context, session string) ([]store.PendingWork, error)
+	PendingSteps(ctx context.Context, session string) ([]store.PendingStep, error)
 	RunningStepListings(ctx context.Context) ([]store.StepListing, error)
 	CallerStepListings(ctx context.Context, caller string) ([]store.StepListing, error)
 	CallerSession(ctx context.Context, caller store.Caller) (string, bool, error)

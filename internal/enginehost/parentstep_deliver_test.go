@@ -34,7 +34,7 @@ func neverTimer(time.Duration) (<-chan time.Time, func() bool) {
 }
 
 // deliverRig is a parent rig wired as orreryd wires a step's end: a CallerSender over the rig's store whose
-// DeliverStep is the rig's Steps.DeliverChildEnd, a PendingWorkEvents over the store that sends through it, and a
+// DeliverStep is the rig's Steps.DeliverChildEnd, a StepEndEvents over the store that sends through it, and a
 // CallerEvents that runs that pass on its start and on each wake, whose Wake is the Steps' Stored hook. pass counts
 // the rounds of that pass.
 type deliverRig struct {
@@ -65,7 +65,7 @@ func newDeliverRig(t *testing.T) deliverRig {
 		Now:   fixedClock,
 	})
 	pass := &passRounds{pass: stepEndPass(sender, db)}
-	events := NewCallerEvents(CallerEventsConfig{Passes: []CallerPass{pass}, NewTimer: neverTimer})
+	events := NewCallerEvents(CallerEventsConfig{Pass: pass, NewTimer: neverTimer})
 	rig.steps.stored = events.Wake
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
@@ -83,7 +83,7 @@ func newDeliverRig(t *testing.T) deliverRig {
 
 // childEvent returns the event of the end of the step child: the PromptID its end is delivered under.
 func childEvent(child string) string {
-	return stepEventPrefix + child
+	return "step:" + child
 }
 
 // setNext writes the next file of the fake claude of the step id. The fake takes it in place of the text of the next

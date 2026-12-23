@@ -2,40 +2,11 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"reflect"
 	"testing"
 	"time"
 )
-
-// pendingStepRows returns every pending_work row of s, in order of work.
-func pendingStepRows(t *testing.T, s *Store) []PendingWork {
-	t.Helper()
-	rows, err := s.db.DB.QueryContext(context.Background(),
-		`SELECT session, kind, work, event, started, ended FROM pending_work ORDER BY work`)
-	if err != nil {
-		t.Fatalf("read pending_work: %v", err)
-	}
-	defer rows.Close()
-	var out []PendingWork
-	for rows.Next() {
-		var row PendingWork
-		var started, ended int64
-		if err = rows.Scan(&row.Session, &row.Kind, &row.Work, &row.Event, &started, &ended); err != nil {
-			t.Fatalf("scan pending_work: %v", err)
-		}
-		row.Started = time.Unix(started, 0)
-		if ended != 0 {
-			row.Ended = time.Unix(ended, 0)
-		}
-		out = append(out, row)
-	}
-	if err = rowsDone(rows); err != nil {
-		t.Fatalf("read pending_work: %v", err)
-	}
-	return out
-}
 
 // TestPendingWorkRecordStepStartWritesItsRow starts a step whose caller is a session, and checks that the session waits
 // on it: its pending row names the step as the work, its event as the step event, and the step's start.
@@ -46,12 +17,12 @@ func TestPendingWorkRecordStepStartWritesItsRow(t *testing.T) {
 	startStepAt(t, s, "step-started", "eng-start", pendingAt())
 
 	open := pendingWorkOpen(t, s, "eng-start")
-	want := []PendingWork{{
-		Session: "eng-start", Kind: stepWorkKind, Work: "step-started", Event: "step:step-started",
+	want := []PendingStep{{
+		Caller: "eng-start", ID: "step-started", Event: "step:step-started",
 		Started: pendingAt(),
 	}}
 	if !reflect.DeepEqual(open, want) {
-		t.Fatalf("OpenWork(eng-start) = %+v, want %+v", open, want)
+		t.Fatalf("PendingSteps(eng-start) = %+v, want %+v", open, want)
 	}
 }
 
@@ -73,7 +44,7 @@ func TestPendingWorkRecordStepFailedWriteLeavesNeitherRow(t *testing.T) {
 		t.Errorf("Step(step-rolled) error = %v, want ErrNoStep: the failed write must leave no step", err)
 	}
 	if open := pendingWorkOpen(t, s, "eng-rolled"); len(open) != 0 {
-		t.Errorf("OpenWork(eng-rolled) = %+v after the failed write, want none", open)
+		t.Errorf("PendingSteps(eng-rolled) = %+v after the failed write, want none", open)
 	}
 }
 
@@ -92,11 +63,11 @@ func TestPendingWorkRecordStepDuplicateInsertLeavesNoRow(t *testing.T) {
 	}
 
 	if open := pendingWorkOpen(t, s, "eng-second"); len(open) != 0 {
-		t.Errorf("OpenWork(eng-second) = %+v after the failed insert, want none", open)
+		t.Errorf("PendingSteps(eng-second) = %+v after the failed insert, want none", open)
 	}
 	first := pendingWorkOpen(t, s, "eng-first")
 	if len(first) != 1 || !first[0].Started.Equal(pendingAt()) {
-		t.Errorf("OpenWork(eng-first) = %+v, want the one row the stored step began with at %v", first, pendingAt())
+		t.Errorf("PendingSteps(eng-first) = %+v, want the one row the stored step began with at %v", first, pendingAt())
 	}
 }
 
@@ -121,8 +92,10 @@ func TestPendingWorkRecordStepWithoutCallerWritesNone(t *testing.T) {
 			t.Errorf("Step(%s): %v, want the step stored", id, err)
 		}
 	}
-	if rows := pendingStepRows(t, s); len(rows) != 0 {
-		t.Errorf("pending_work after steps with no caller = %+v, want none", rows)
+	for _, caller := range []string{"", "no-such-session"} {
+		if rows := pendingWorkOpen(t, s, caller); len(rows) != 0 {
+			t.Errorf("pending steps of %q = %+v, want none", caller, rows)
+		}
 	}
 }
 
@@ -145,14 +118,6 @@ func TestPendingWorkRecordStepEndRecordsEndedOnce(t *testing.T) {
 
 	open := pendingWorkOpen(t, s, "eng-ended")
 	if len(open) != 1 || !open[0].Ended.Equal(first) {
-		t.Errorf("OpenWork(eng-ended) = %+v, want the one ended row with its first end %v", open, first)
+		t.Errorf("PendingSteps(eng-ended) = %+v, want the one ended row with its first end %v", open, first)
 	}
-}
-
-// rowsDone closes rows and returns the error that ended them, or the error of the close.
-func rowsDone(rows *sql.Rows) error {
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	return rows.Close()
 }

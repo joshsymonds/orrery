@@ -11,13 +11,13 @@ func TestHarnessIdentitySurvivesRestart(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openWriterAt(t, path)
-	director := EngineAdd{ID: "director", Harness: "codex", Model: "director-model", Effort: "high"}
+	caller := EngineAdd{ID: "caller", Harness: "codex", Model: "caller-model", Effort: "high"}
 	step := EngineAdd{ID: "worker", Kind: KindStep, Harness: "codex", Model: "step-model", Effort: "medium"}
 	ops := []EngineOp{
-		director, step, stepAddOf(step.ID),
-		EngineSet{ID: director.ID, Changes: EngineChanges{NativeThread: strOf("thread-director")}},
-		EngineSet{ID: director.ID, Changes: EngineChanges{State: strOf("idle"), Reason: strOf("cleared")}},
-		EngineClearReason{ID: director.ID, Prefix: "clear"},
+		caller, step, stepAddOf(step.ID),
+		EngineSet{ID: caller.ID, Changes: EngineChanges{NativeThread: strOf("thread-caller")}},
+		EngineSet{ID: caller.ID, Changes: EngineChanges{State: strOf("idle"), Reason: strOf("cleared")}},
+		EngineClearReason{ID: caller.ID, Prefix: "clear"},
 	}
 	if err := s.ApplyEngine(ctx, ops, engineNowAt()); err != nil {
 		t.Fatal(err)
@@ -34,15 +34,15 @@ func TestHarnessIdentitySurvivesRestart(t *testing.T) {
 	if err != nil || len(rows) != 2 {
 		t.Fatalf("EngineSessions: %v, %v", rows, err)
 	}
-	if rows[0].NativeThread != "thread-director" || rows[0].ClaudeSession != "" {
+	if rows[0].NativeThread != "thread-caller" || rows[0].ClaudeSession != "" {
 		t.Errorf(
-			"director after restart: native thread %q, Claude session %q",
+			"caller after restart: native thread %q, Claude session %q",
 			rows[0].NativeThread,
 			rows[0].ClaudeSession,
 		)
 	}
 	reader := NewReader(path)
-	for i, want := range []EngineAdd{director, step} {
+	for i, want := range []EngineAdd{caller, step} {
 		row, err := s.EngineSession(ctx, want.ID)
 		if err != nil || row != rows[i] || row.Harness != want.Harness || row.Model != want.Model ||
 			row.Effort != want.Effort {
@@ -55,9 +55,9 @@ func TestHarnessIdentitySurvivesRestart(t *testing.T) {
 		}
 	}
 	listed, err := reader.HeadlessSessions(ctx, 0)
-	if err != nil || len(listed) != 1 || listed[0].Harness != director.Harness || listed[0].Model != director.Model ||
-		listed[0].Effort != director.Effort || listed[0].ClaudeSession != "" {
-		t.Errorf("HeadlessSessions: %+v, %v; want %+v without a Claude session", listed, err, director)
+	if err != nil || len(listed) != 1 || listed[0].Harness != caller.Harness || listed[0].Model != caller.Model ||
+		listed[0].Effort != caller.Effort || listed[0].ClaudeSession != "" {
+		t.Errorf("HeadlessSessions: %+v, %v; want %+v without a Claude session", listed, err, caller)
 	}
 	checkStepHarness(t, s, step)
 }
@@ -96,10 +96,10 @@ func TestHarnessUsageByThreadWithoutClaudeRouting(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openWriterAt(t, path)
 	step := stepAddOf("worker")
-	step.Caller.Session = "director"
+	step.Caller.Session = "caller"
 	ops := []EngineOp{
 		EngineAdd{ID: step.Caller.Session, Dir: "/workspace", Harness: "codex"},
-		EngineSet{ID: step.Caller.Session, Changes: EngineChanges{NativeThread: strOf("thread-director")}},
+		EngineSet{ID: step.Caller.Session, Changes: EngineChanges{NativeThread: strOf("thread-caller")}},
 		EngineAdd{ID: step.ID, Kind: KindStep, Harness: "codex", Model: "step-model"}, step,
 		EngineSet{ID: step.ID, Changes: EngineChanges{NativeThread: strOf("thread-step")}},
 	}
@@ -111,17 +111,17 @@ func TestHarnessUsageByThreadWithoutClaudeRouting(t *testing.T) {
 		t.Errorf("CallerStepListings: %+v, %v; want the step with its session's harness and model", listed, err)
 	}
 	r := NewReader(path)
-	if key, ok, err := r.SessionClaude(ctx, step.Caller.Session); err != nil || !ok || key != "thread-director" {
-		t.Errorf("director ledger key: %q, %t, %v", key, ok, err)
+	if key, ok, err := r.SessionClaude(ctx, step.Caller.Session); err != nil || !ok || key != "thread-caller" {
+		t.Errorf("caller ledger key: %q, %t, %v", key, ok, err)
 	}
 	if key, ok, err := s.DueClaudeSession(
 		ctx,
-		DueResume{Kind: dueKindStep, Target: step.ID},
+		DueResume{Target: step.ID},
 	); err != nil || !ok ||
 		key != "thread-step" {
 		t.Errorf("step due ledger key: %q, %t, %v", key, ok, err)
 	}
-	ids := []string{"thread-director", "thread-step"}
+	ids := []string{"thread-caller", "thread-step"}
 	uses, err := r.SessionUses(ctx, ids)
 	if err != nil || uses[ids[0]].Kind != KindEngine ||
 		uses[ids[1]] != (SessionUse{Kind: KindStep, Agent: step.Agent}) {

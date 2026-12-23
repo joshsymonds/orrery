@@ -73,7 +73,7 @@ func startCallerRun(t *testing.T, pass CallerPass) *callerRun {
 	ended := make(chan struct{}, 8)
 	clock := &retryClock{armed: make(chan armedRetry, 8)}
 	events := NewCallerEvents(CallerEventsConfig{
-		Passes:   []CallerPass{roundProbe{pass: pass, ended: ended}},
+		Pass:     roundProbe{pass: pass, ended: ended},
 		NewTimer: clock.newTimer,
 	})
 	ctx := t.Context()
@@ -145,19 +145,19 @@ func deliverSender(t *testing.T, s *store.Store, deliver func(context.Context, D
 	})
 }
 
-// flakyOwedWork is a PendingWorkStore whose first read fails, and whose later reads are the store's.
+// flakyOwedWork is a StepEndStore whose first read fails, and whose later reads are the store's.
 type flakyOwedWork struct {
-	PendingWorkStore
+	StepEndStore
 	refused bool
 }
 
-// OwedWork fails its first read, and reads the store after that.
-func (f *flakyOwedWork) OwedWork(ctx context.Context) ([]store.OwedWork, error) {
+// OwedStepEnds fails its first read, and reads the store after that.
+func (f *flakyOwedWork) OwedStepEnds(ctx context.Context) ([]store.OwedStepEnd, error) {
 	if !f.refused {
 		f.refused = true
 		return nil, errors.New("read refused")
 	}
-	return f.PendingWorkStore.OwedWork(ctx)
+	return f.StepEndStore.OwedStepEnds(ctx)
 }
 
 func TestStepEndPushDeliveryStartPassSendsIdleHeadless(t *testing.T) {
@@ -265,10 +265,8 @@ func TestStepEndPushDeliveryFailedReadRetriesOnce(t *testing.T) {
 	t.Parallel()
 	s := storeWithEndedStep(t)
 	log := &deliveryLog{}
-	owed := &flakyOwedWork{PendingWorkStore: s}
-	run := startCallerRun(t, NewPendingWorkEvents(PendingWorkEventsConfig{
-		Store: owed, Sender: deliverSender(t, s, log.deliver), Kinds: []WorkKind{StepWorkKind(s)},
-	}))
+	owed := &flakyOwedWork{StepEndStore: s}
+	run := startCallerRun(t, &StepEndEvents{Store: owed, Sender: deliverSender(t, s, log.deliver)})
 	run.await()
 
 	retry := <-run.clock.armed

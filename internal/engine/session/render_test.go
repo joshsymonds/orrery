@@ -21,17 +21,6 @@ func testRole() roles.Role {
 	}
 }
 
-// wantDirectorArgs spells out the argument vector a Director started from testRole with model runs claude with.
-func wantDirectorArgs(model string) []string {
-	return append(wantSessionArgs(testClaude, testMode),
-		"--model", model,
-		"--effort", "high",
-		"--append-system-prompt", "Summarize the file.",
-		"--tools", "Read,Grep",
-		"--disallowedTools", "Bash",
-	)
-}
-
 func TestStepRoleFullDefinition(t *testing.T) {
 	t.Parallel()
 	agent, agents, err := StepAgents(testRole(), false)
@@ -171,46 +160,31 @@ func TestStepRoleCommandRunsAgentWithoutModel(t *testing.T) {
 	}
 }
 
-func TestDirectorRoleEmptyRoleKeepsCommandArgv(t *testing.T) {
+func TestSessionCommandPromptAndToolFlags(t *testing.T) {
 	t.Parallel()
-	for _, startModel := range []string{"", testModel} {
-		t.Run("start model "+startModel, func(t *testing.T) {
+	for _, model := range []string{"opus", testModel} {
+		t.Run(model, func(t *testing.T) {
 			t.Parallel()
-			base := testConfig()
-			base.Model = startModel
-			want, err := Command(base)
+			cfg := testConfig()
+			cfg.Model = model
+			cfg.Effort = "high"
+			cfg.AppendSystemPrompt = "Summarize the file."
+			cfg.Tools = []string{"Read", "Grep"}
+			cfg.DisallowedTools = []string{"Bash"}
+			command, err := Command(cfg)
 			if err != nil {
 				t.Fatalf("Command: %v", err)
 			}
-			got, err := Command(DirectorConfig(testConfig(), roles.Role{}, startModel))
-			if err != nil {
-				t.Fatalf("Command with an empty role: %v", err)
-			}
-			if !slices.Equal(got.Args, want.Args) {
-				t.Fatalf("args = %q, want %q", got.Args, want.Args)
+			want := append(wantSessionArgs(testClaude, testMode),
+				"--model", model,
+				"--effort", "high",
+				"--append-system-prompt", "Summarize the file.",
+				"--tools", "Read,Grep",
+				"--disallowedTools", "Bash",
+			)
+			if !slices.Equal(command.Args, want) {
+				t.Fatalf("args = %q, want %q", command.Args, want)
 			}
 		})
-	}
-}
-
-func TestDirectorRoleFullRoleGivesFlags(t *testing.T) {
-	t.Parallel()
-	command, err := Command(DirectorConfig(testConfig(), testRole(), ""))
-	if err != nil {
-		t.Fatalf("Command: %v", err)
-	}
-	if want := wantDirectorArgs("opus"); !slices.Equal(command.Args, want) {
-		t.Fatalf("args = %q, want %q", command.Args, want)
-	}
-}
-
-func TestDirectorRoleStartModelReplacesRoleModel(t *testing.T) {
-	t.Parallel()
-	command, err := Command(DirectorConfig(testConfig(), testRole(), testModel))
-	if err != nil {
-		t.Fatalf("Command: %v", err)
-	}
-	if want := wantDirectorArgs(testModel); !slices.Equal(command.Args, want) {
-		t.Fatalf("args = %q, want %q", command.Args, want)
 	}
 }

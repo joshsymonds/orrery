@@ -214,18 +214,8 @@ func (op StepAdd) applyEngine(ctx context.Context, queries *sqlcgen.Queries, now
 	}); err != nil {
 		return fmt.Errorf("insert step %s: %w", op.ID, err)
 	}
-	// A step whose caller resolves to a sessions row is work that row's session waits on. Its pending row is written in
-	// this write, so the step's row and its pending row commit or roll back together.
-	if caller != "" {
-		return BeginWork(ctx, queries, PendingWork{
-			Session: caller, Kind: stepWorkKind, Work: op.ID, Event: stepEventPrefix + op.ID, Started: now,
-		})
-	}
 	return nil
 }
-
-// stepWorkKind is the kind of pending work a step is: the work of a step whose caller waits on it until the step ends.
-const stepWorkKind = "step"
 
 func (op StepReturn) applyEngine(ctx context.Context, queries *sqlcgen.Queries, _ time.Time) error {
 	row, err := requireStep(ctx, queries, op.ID)
@@ -275,7 +265,7 @@ func (op StepLoop) applyEngine(ctx context.Context, queries *sqlcgen.Queries, no
 	// A round past the stored one is a turn end the step made past its limit, so a blind resume of its probe rows made
 	// progress, and the next limit starts a chain of its own.
 	if op.Round > int(row.LoopRound) {
-		if clearErr := clearProbeBlind(ctx, queries, dueKindStep, op.ID); clearErr != nil {
+		if clearErr := clearProbeBlind(ctx, queries, op.ID); clearErr != nil {
 			return clearErr
 		}
 	}
@@ -285,9 +275,9 @@ func (op StepLoop) applyEngine(ctx context.Context, queries *sqlcgen.Queries, no
 	case !op.Limited || row.EndValue != "":
 		return nil
 	case op.LimitResets.IsZero():
-		return insertProbeDueResume(ctx, queries, dueKindStep, op.ID, now)
+		return insertProbeDueResume(ctx, queries, op.ID, now)
 	}
-	return insertDueResume(ctx, queries, dueKindStep, op.ID, op.LimitResets.Unix())
+	return insertDueResume(ctx, queries, op.ID, op.LimitResets.Unix())
 }
 
 func (op StepEnd) applyEngine(ctx context.Context, queries *sqlcgen.Queries, now time.Time) error {
@@ -295,16 +285,16 @@ func (op StepEnd) applyEngine(ctx context.Context, queries *sqlcgen.Queries, now
 	if err != nil {
 		return err
 	}
+	if row.EndValue != "" {
+		return nil
+	}
+	if row.Caller != "" {
+		ctx = withCallerEvent(ctx)
+	}
 	if err = queries.UpdateStepEnd(ctx, sqlcgen.UpdateStepEndParams{
 		EndValue: op.End, Status: op.Status, Reason: op.Reason, Fault: op.Fault, Ended: now.Unix(), ID: op.ID,
 	}); err != nil {
 		return fmt.Errorf("update end of step %s: %w", op.ID, err)
-	}
-	// A step with a caller has a pending row that ends with the step, in this write. EndWork keeps the first end.
-	if row.Caller != "" {
-		if workErr := EndWork(ctx, queries, stepWorkKind, op.ID, now); workErr != nil {
-			return workErr
-		}
 	}
 	return StepDueResumesClosed{ID: op.ID}.applyEngine(ctx, queries, now)
 }

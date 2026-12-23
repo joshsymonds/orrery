@@ -46,14 +46,11 @@ const dueGrace = 60 * time.Second
 // dueRetry is how long after a pass a row it leaves due for a logged error waits for the next pass.
 const dueRetry = 5 * time.Second
 
-// dueKindStep is the kind of due row a limited step has, as the store names it.
-const dueKindStep = "step"
-
 // DueStore reads the due rows and settles them. *store.Store satisfies it.
 type DueStore interface {
 	DueResumes(ctx context.Context) ([]store.DueResume, error)
 	CloseDueResume(ctx context.Context, id string) error
-	MarkProbeBlind(ctx context.Context, id, account string) error
+	MarkProbeBlind(ctx context.Context, id string) error
 	RearmProbeDueResume(ctx context.Context, id string, at time.Time) (bool, error)
 }
 
@@ -187,27 +184,19 @@ func (d *DuePass) pass(ctx context.Context) (time.Time, bool) {
 	var next dueMoment
 	readings := d.probeReadings(ctx, rows)
 	for _, row := range rows {
-		moment, blind, account := row.Resets.Add(dueGrace), false, ""
+		moment, blind := row.Resets.Add(dueGrace), false
 		if row.Probe {
-			moment, blind, account = d.probeMoment(ctx, row, readings, now)
+			moment, blind = d.probeMoment(ctx, row, readings, now)
 		}
 		if now.Before(moment) {
 			next.add(moment)
 			continue
 		}
-		if blind && !d.markBlind(ctx, row, account) {
+		if blind && !d.markBlind(ctx, row) {
 			next.add(now.Add(dueRetry))
 			continue
 		}
-		var retry bool
-		switch row.Kind {
-		case dueKindStep:
-			retry = d.resumeStep(ctx, row, now, &next)
-		default:
-			d.cfg.Logger.ErrorContext(ctx, "due resume of unknown kind", "id", row.ID, "kind", row.Kind)
-			retry = true
-		}
-		if retry {
+		if d.resumeStep(ctx, row, now, &next) {
 			next.add(now.Add(dueRetry))
 		}
 	}
@@ -227,11 +216,9 @@ func (m *dueMoment) add(moment time.Time) {
 	}
 }
 
-// markBlind records that the probe row row is resumed with no reading showing account usable, before the resume, so a
-// limit the resume meets again is stuck (store.Store.MarkProbeBlind). A failed write is logged and reported false, and
-// the row waits for the next pass.
-func (d *DuePass) markBlind(ctx context.Context, row store.DueResume, account string) bool {
-	if err := d.cfg.Store.MarkProbeBlind(ctx, row.ID, account); err != nil {
+// markBlind records a blind retry before resuming so that a repeated limit extends the backoff.
+func (d *DuePass) markBlind(ctx context.Context, row store.DueResume) bool {
+	if err := d.cfg.Store.MarkProbeBlind(ctx, row.ID); err != nil {
 		d.cfg.Logger.ErrorContext(ctx, "mark probe row blind", "id", row.ID, "error", err)
 		return false
 	}
@@ -253,7 +240,7 @@ func (d *DuePass) probeReadings(ctx context.Context, rows []store.DueResume) []l
 }
 
 // probeMoment returns the moment the probe row row is resumed, a row for a limit with no known reset, whether that
-// resume is blind, made with nothing showing the account usable, and the account read for it. Its account is read
+// resume is blind, made with nothing showing the account usable. Its account is read
 // through cfg.Accounts, and its readings from readings, the latest reading of each claim. A reading refuses the account
 // when it is rejected and its reset, if it names one, has not passed. When at least one of them was observed after the
 // limit was stored and none refuses the account, the account is usable again, and the moment is now, as it is when no
@@ -267,26 +254,26 @@ func (d *DuePass) probeMoment(
 	row store.DueResume,
 	readings []ledger.Reading,
 	now time.Time,
-) (time.Time, bool, string) {
+) (time.Time, bool) {
 	backoff := probeBackoff(row.Since, row.Chain)
 	if d.cfg.Accounts == nil || readings == nil {
-		return backoff, true, ""
+		return backoff, true
 	}
 	account, ok, err := d.cfg.Accounts.DueAccount(ctx, row)
 	if err != nil {
 		d.cfg.Logger.ErrorContext(ctx, "read the account of a probe row", "id", row.ID, "error", err)
-		return backoff, true, ""
+		return backoff, true
 	}
 	if !ok {
-		return backoff, true, ""
+		return backoff, true
 	}
 	switch usable, reset, cleared := accountReadings(readings, account, row.Since, now); {
 	case usable, cleared:
-		return now, false, account
+		return now, false
 	case reset != 0:
-		return time.Unix(reset, 0).Add(dueGrace), false, account
+		return time.Unix(reset, 0).Add(dueGrace), false
 	}
-	return backoff, true, account
+	return backoff, true
 }
 
 // probeBackoff returns the moment a probe row stored at since with chain is resumed without a reading: since plus

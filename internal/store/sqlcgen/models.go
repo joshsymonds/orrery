@@ -129,7 +129,6 @@ type DeviceInbox struct {
 
 type DueResume struct {
 	ID      string
-	Kind    string
 	Target  string
 	Resets  int64
 	State   string
@@ -137,9 +136,6 @@ type DueResume struct {
 	Since   int64
 	Attempt int64
 	Blind   int64
-	Stuck   int64
-	Told    int64
-	Account string
 	Chain   int64
 }
 
@@ -277,13 +273,12 @@ type PendingNoticeID struct {
 	High int64
 }
 
-type PendingWork struct {
-	Session string
-	Kind    string
-	Work    string
-	Event   string
-	Started int64
-	Ended   int64
+type PendingStep struct {
+	ID       string
+	Caller   string
+	Started  int64
+	Ended    int64
+	EndValue string
 }
 
 type PromptState struct {

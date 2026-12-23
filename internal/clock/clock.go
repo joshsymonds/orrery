@@ -14,8 +14,7 @@ import (
 const Env = "ORRERY_CLOCK"
 
 // Clock supplies the time and the timers a process measures and waits on. Now and After are the methods of
-// rpcretry.Clock, so a Clock satisfies it. AfterFunc has the signature of the AfterFunc seam of grants.Config, so a
-// Clock's AfterFunc method serves there. A Clock is safe for concurrent use.
+// rpcretry.Clock, so a Clock satisfies it. A Clock is safe for concurrent use.
 type Clock interface {
 	// Now returns the current time.
 	Now() time.Time

@@ -43,25 +43,6 @@ func (e *UnavailableError) Is(target error) bool {
 	return target == holderhost.ErrUnreachable
 }
 
-// BehindError is the error of a host that is behind: its stored heartbeat reports Protocol, a fleet protocol other than
-// ProtocolVersion, the one this controller speaks. A behind host takes no work until it reports that protocol. The error
-// matches holderhost.ErrUnreachable, which a host op asks again after each retry wait.
-type BehindError struct {
-	Host     string
-	Protocol uint32
-}
-
-// Error names the host, the protocol it speaks and the one the controller speaks.
-func (e *BehindError) Error() string {
-	return fmt.Sprintf("host %s is behind: it speaks fleet protocol %d and the controller speaks %d, "+
-		"so its work waits until they match", e.Host, e.Protocol, ProtocolVersion)
-}
-
-// Is reports whether target is holderhost.ErrUnreachable.
-func (e *BehindError) Is(target error) bool {
-	return target == holderhost.ErrUnreachable
-}
-
 // ErrNoWatch is the error a PaneDelta answers with when it names no open watch: the watch it belongs to is not one the
 // controller has open, so there is no stream to send it to.
 var ErrNoWatch = errors.New("no open watch for the pane delta")

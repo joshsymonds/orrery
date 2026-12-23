@@ -37,8 +37,8 @@ func (c *handClock) advance(d time.Duration) {
 	c.now = c.now.Add(d)
 }
 
-// callerSpy is the step store a parent's Steps reads through. It records each OpenWork read by its session, and otherwise
-// reads through the store it embeds. A non-nil fail is returned by every OpenWork read.
+// callerSpy is the step store a parent's Steps reads through. It records each PendingSteps read by its session, and otherwise
+// reads through the store it embeds. A non-nil fail is returned by every PendingSteps read.
 type callerSpy struct {
 	StepStore
 	fail  error
@@ -46,15 +46,15 @@ type callerSpy struct {
 	reads []string
 }
 
-// OpenWork records the read of session's open work, then returns the embedded store's answer, or fail.
-func (s *callerSpy) OpenWork(ctx context.Context, session string) ([]store.PendingWork, error) {
+// PendingSteps records the read of session's open work, then returns the embedded store's answer, or fail.
+func (s *callerSpy) PendingSteps(ctx context.Context, session string) ([]store.PendingStep, error) {
 	s.mu.Lock()
 	s.reads = append(s.reads, session)
 	s.mu.Unlock()
 	if s.fail != nil {
 		return nil, s.fail
 	}
-	return s.StepStore.OpenWork(ctx, session)
+	return s.StepStore.PendingSteps(ctx, session)
 }
 
 // readsOf returns how many reads of the open work of session the spy has recorded.

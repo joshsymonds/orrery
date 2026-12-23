@@ -7,18 +7,11 @@ import (
 	"fmt"
 	"io/fs"
 	"math"
-	"os"
-	"runtime"
 	"strconv"
 	"strings"
 
 	"github.com/joshsymonds/orrery/internal/node"
 )
-
-// Local reads the load of the running host, with runtime.NumCPU CPUs, from the root of its proc filesystem.
-func Local() (node.Load, error) {
-	return Read(os.DirFS("/"), runtime.NumCPU())
-}
 
 // Read reads proc/loadavg and proc/meminfo from fsys and returns the load of the host they describe over cpus CPUs.
 // LoadPercent is the first loadavg field over cpus, times 100, uncapped. MemoryPercent is (MemTotal - MemAvailable)

@@ -487,15 +487,6 @@ func stepFromProto(step *v1.Step) stepJSON {
 	}
 }
 
-// StepObject returns step as the state-only step object that step_status reports, with no trailing newline.
-func StepObject(step *v1.Step) ([]byte, error) {
-	text, err := json.Marshal(stepFromProto(step))
-	if err != nil {
-		return nil, fmt.Errorf("encode step: %w", err)
-	}
-	return text, nil
-}
-
 // textResult returns value as the JSON text of a single text content block.
 func textResult(value any) (ToolResult, error) {
 	text, err := json.Marshal(value)

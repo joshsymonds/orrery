@@ -49,19 +49,19 @@ func endCallerStep(t *testing.T, s *store.Store, id string, at time.Time) {
 }
 
 // owedWorkIDs returns the work ids of rows in order.
-func owedWorkIDs(rows []store.OwedWork) []string {
+func owedWorkIDs(rows []store.OwedStepEnd) []string {
 	ids := make([]string, 0, len(rows))
 	for _, row := range rows {
-		ids = append(ids, row.Work.Work)
+		ids = append(ids, row.Step.ID)
 	}
 	return ids
 }
 
-func listOwedWork(t *testing.T, s *store.Store) []store.OwedWork {
+func listOwedWork(t *testing.T, s *store.Store) []store.OwedStepEnd {
 	t.Helper()
-	rows, err := s.OwedWork(context.Background())
+	rows, err := s.OwedStepEnds(context.Background())
 	if err != nil {
-		t.Fatalf("OwedWork: %v", err)
+		t.Fatalf("OwedStepEnds: %v", err)
 	}
 	return rows
 }
@@ -83,12 +83,12 @@ func TestCallerEventStoreOwedWorkListsUnreadStepWithItsCaller(t *testing.T) {
 
 	got := listOwedWork(t, s)
 	if ids := owedWorkIDs(got); !reflect.DeepEqual(ids, []string{"step-b", "step-a"}) {
-		t.Fatalf("OwedWork = %v, want [step-b step-a]", ids)
+		t.Fatalf("OwedStepEnds = %v, want [step-b step-a]", ids)
 	}
 	wantCaller := store.CallerSession{ID: "engine-1", Kind: "engine", State: "idle"}
 	for _, row := range got {
 		if row.Caller != wantCaller {
-			t.Errorf("caller of %s = %+v, want %+v", row.Work.Work, row.Caller, wantCaller)
+			t.Errorf("caller of %s = %+v, want %+v", row.Step.ID, row.Caller, wantCaller)
 		}
 	}
 }
@@ -113,7 +113,7 @@ func TestCallerEventStoreOwedWorkDropsReadAndMarkedSteps(t *testing.T) {
 	}
 
 	if got := owedWorkIDs(listOwedWork(t, s)); !reflect.DeepEqual(got, []string{"step-kept"}) {
-		t.Fatalf("OwedWork = %v, want [step-kept]", got)
+		t.Fatalf("OwedStepEnds = %v, want [step-kept]", got)
 	}
 }
 

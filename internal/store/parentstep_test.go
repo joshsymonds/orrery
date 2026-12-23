@@ -16,10 +16,10 @@ func startStepAt(t *testing.T, s *Store, id, session string, at time.Time) {
 	}
 }
 
-// TestParentStepStoreOpenWork lists the work engine-1 waits on in start order: the running steps of engine-1, and the ended
+// TestParentStepStorePendingSteps lists the work engine-1 waits on in start order: the running steps of engine-1, and the ended
 // step whose end is owed to it, until the end is marked. It leaves out the marked end and the step of another caller.
 // step-a starts after step-b, so the order is by start and not by id.
-func TestParentStepStoreOpenWork(t *testing.T) {
+func TestParentStepStorePendingSteps(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s, _ := openPendingStore(t)
@@ -33,27 +33,27 @@ func TestParentStepStoreOpenWork(t *testing.T) {
 
 	ids := openWorkIDs(t, s, "engine-1")
 	if want := []string{"step-c", "step-b", "step-a"}; !reflect.DeepEqual(ids, want) {
-		t.Fatalf("OpenWork(engine-1) = %v, want %v with the ended step's end still owed", ids, want)
+		t.Fatalf("PendingSteps(engine-1) = %v, want %v with the ended step's end still owed", ids, want)
 	}
 
 	if err := s.MarkCallerEvent(ctx, stepEventPrefix+"step-c", "engine-1", at.Add(16*time.Second)); err != nil {
 		t.Fatalf("MarkCallerEvent of the end of step-c: %v", err)
 	}
 	if ids = openWorkIDs(t, s, "engine-1"); !reflect.DeepEqual(ids, []string{"step-b", "step-a"}) {
-		t.Fatalf("OpenWork(engine-1) after the mark = %v, want [step-b step-a]", ids)
+		t.Fatalf("PendingSteps(engine-1) after the mark = %v, want [step-b step-a]", ids)
 	}
 }
 
-// openWorkIDs returns the work ids OpenWork lists for session, in the order it lists them, failing the test on an error.
+// openWorkIDs returns the work ids PendingSteps lists for session, in the order it lists them, failing the test on an error.
 func openWorkIDs(t *testing.T, s *Store, session string) []string {
 	t.Helper()
-	open, err := s.OpenWork(context.Background(), session)
+	open, err := s.PendingSteps(context.Background(), session)
 	if err != nil {
-		t.Fatalf("OpenWork(%s): %v", session, err)
+		t.Fatalf("PendingSteps(%s): %v", session, err)
 	}
 	ids := make([]string, 0, len(open))
 	for _, work := range open {
-		ids = append(ids, work.Work)
+		ids = append(ids, work.ID)
 	}
 	return ids
 }

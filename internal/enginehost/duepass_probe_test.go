@@ -240,14 +240,21 @@ func TestDuePassWaitsForTheResetAStaleRefusingReadingNames(t *testing.T) {
 	if len(steps.calls) != 1 || !steps.calls[0].probe {
 		t.Fatalf("resumes at the stale reading's reset plus grace = %+v, want one probe resume", steps.calls)
 	}
-	if rows := allDueRows(t, st); len(rows) != 1 || rows[0].Account != "" {
-		t.Errorf("due rows after a resume at a named reset = %+v, want the row not marked blind", rows)
+	if rows := allDueRows(t, st); len(rows) != 1 {
+		t.Fatalf("due rows after a named reset = %+v, want one", rows)
+	}
+	if err := st.ApplyEngine(t.Context(), []store.EngineOp{
+		store.StepDueResumesClosed{ID: duePassStep}, store.StepLoop{ID: duePassStep},
+		store.StepLoop{ID: duePassStep, Limited: true},
+	}, at); err != nil {
+		t.Fatalf("limit step after named reset: %v", err)
+	}
+	if rows := allDueRows(t, st); len(rows) != 1 || rows[0].Attempt != 2 || rows[0].Chain != 1 {
+		t.Errorf("probe after a named reset = %+v, want a fresh chain at attempt 2", rows)
 	}
 }
 
-// TestDuePassMarksABackoffResumeBlind: a probe row resumed after its backoff, with no reading showing its account
-// usable, is marked blind with the account the pass read before the resume, so the limit the resume meets again is
-// stuck. A row resumed on a usable reading is not.
+// A retry without a usable reading must extend the next probe's backoff.
 func TestDuePassMarksABackoffResumeBlind(t *testing.T) {
 	t.Parallel()
 	st, _ := openStore(t)
@@ -278,8 +285,7 @@ func TestDuePassMarksABackoffResumeBlind(t *testing.T) {
 			again = row
 		}
 	}
-	if !again.Stuck || again.Account != probeAccount || again.Attempt != 2 {
-		t.Errorf("the limit after a blind resume = %+v, want a stuck probe row at attempt 2 naming %s", again,
-			probeAccount)
+	if !again.Probe || again.Chain != 2 || again.Attempt != 2 {
+		t.Errorf("the limit after a blind resume = %+v, want a probe at attempt 2 and chain 2", again)
 	}
 }

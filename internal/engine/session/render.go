@@ -50,18 +50,3 @@ func StepAgents(role roles.Role, schema bool) (agent, agents string, err error) 
 	}
 	return role.Name, string(out), nil
 }
-
-// DirectorConfig returns cfg with the options role gives a Director session: the role's effort, prompt and tools are
-// set on it, and startModel is the model the Director starts with. The model is startModel when it is set, else the
-// role's model.
-func DirectorConfig(cfg Config, role roles.Role, startModel string) Config {
-	cfg.Model = role.Model
-	if startModel != "" {
-		cfg.Model = startModel
-	}
-	cfg.Effort = role.Effort
-	cfg.AppendSystemPrompt = role.Prompt
-	cfg.Tools = role.Allow
-	cfg.DisallowedTools = role.Deny
-	return cfg
-}

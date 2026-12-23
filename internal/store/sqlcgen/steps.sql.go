@@ -12,16 +12,11 @@ import (
 )
 
 const clearProbeDueResumeBlind = `-- name: ClearProbeDueResumeBlind :exec
-UPDATE due_resumes SET blind = 0 WHERE kind = $1 AND target = $2 AND probe = 1 AND blind = 1
+UPDATE due_resumes SET blind = 0 WHERE target = $1 AND probe = 1 AND blind = 1
 `
 
-type ClearProbeDueResumeBlindParams struct {
-	Kind   string
-	Target string
-}
-
-func (q *Queries) ClearProbeDueResumeBlind(ctx context.Context, arg ClearProbeDueResumeBlindParams) error {
-	_, err := q.db.ExecContext(ctx, clearProbeDueResumeBlind, arg.Kind, arg.Target)
+func (q *Queries) ClearProbeDueResumeBlind(ctx context.Context, target string) error {
+	_, err := q.db.ExecContext(ctx, clearProbeDueResumeBlind, target)
 	return err
 }
 
@@ -35,16 +30,11 @@ func (q *Queries) CloseDueResume(ctx context.Context, id string) error {
 }
 
 const closeDueResumesOf = `-- name: CloseDueResumesOf :exec
-UPDATE due_resumes SET state = 'done' WHERE kind = $1 AND target = $2
+UPDATE due_resumes SET state = 'done' WHERE target = $1
 `
 
-type CloseDueResumesOfParams struct {
-	Kind   string
-	Target string
-}
-
-func (q *Queries) CloseDueResumesOf(ctx context.Context, arg CloseDueResumesOfParams) error {
-	_, err := q.db.ExecContext(ctx, closeDueResumesOf, arg.Kind, arg.Target)
+func (q *Queries) CloseDueResumesOf(ctx context.Context, target string) error {
+	_, err := q.db.ExecContext(ctx, closeDueResumesOf, target)
 	return err
 }
 
@@ -65,35 +55,14 @@ func (q *Queries) CountCallerEvent(ctx context.Context, arg CountCallerEventPara
 }
 
 const countProbeDueResumesOf = `-- name: CountProbeDueResumesOf :one
-SELECT COUNT(*) FROM due_resumes WHERE kind = $1 AND target = $2 AND probe = 1
+SELECT COUNT(*) FROM due_resumes WHERE target = $1 AND probe = 1
 `
 
-type CountProbeDueResumesOfParams struct {
-	Kind   string
-	Target string
-}
-
-func (q *Queries) CountProbeDueResumesOf(ctx context.Context, arg CountProbeDueResumesOfParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countProbeDueResumesOf, arg.Kind, arg.Target)
+func (q *Queries) CountProbeDueResumesOf(ctx context.Context, target string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countProbeDueResumesOf, target)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
-}
-
-const endPendingWork = `-- name: EndPendingWork :exec
-UPDATE pending_work SET ended = $1
-WHERE kind = $2 AND work = $3 AND ended = 0
-`
-
-type EndPendingWorkParams struct {
-	Ended int64
-	Kind  string
-	Work  string
-}
-
-func (q *Queries) EndPendingWork(ctx context.Context, arg EndPendingWorkParams) error {
-	_, err := q.db.ExecContext(ctx, endPendingWork, arg.Ended, arg.Kind, arg.Work)
-	return err
 }
 
 const getClaudeSessionDirectory = `-- name: GetClaudeSessionDirectory :one
@@ -113,7 +82,7 @@ func (q *Queries) GetClaudeSessionDirectory(ctx context.Context, claudeSession s
 }
 
 const getDueResume = `-- name: GetDueResume :one
-SELECT id, kind, target, resets, state, probe, since, attempt, blind, stuck, told, account, chain FROM due_resumes WHERE id = $1
+SELECT id, target, resets, state, probe, since, attempt, blind, chain FROM due_resumes WHERE id = $1
 `
 
 func (q *Queries) GetDueResume(ctx context.Context, id string) (DueResume, error) {
@@ -121,7 +90,6 @@ func (q *Queries) GetDueResume(ctx context.Context, id string) (DueResume, error
 	var i DueResume
 	err := row.Scan(
 		&i.ID,
-		&i.Kind,
 		&i.Target,
 		&i.Resets,
 		&i.State,
@@ -129,41 +97,24 @@ func (q *Queries) GetDueResume(ctx context.Context, id string) (DueResume, error
 		&i.Since,
 		&i.Attempt,
 		&i.Blind,
-		&i.Stuck,
-		&i.Told,
-		&i.Account,
 		&i.Chain,
 	)
 	return i, err
 }
 
 const getLatestProbeDueResumeOf = `-- name: GetLatestProbeDueResumeOf :one
-SELECT id, kind, target, resets, state, probe, since, attempt, blind, stuck, told, account, chain FROM due_resumes WHERE kind = $1 AND target = $2 AND probe = 1 ORDER BY attempt DESC LIMIT 1
+SELECT blind, chain FROM due_resumes WHERE target = $1 AND probe = 1 ORDER BY attempt DESC LIMIT 1
 `
 
-type GetLatestProbeDueResumeOfParams struct {
-	Kind   string
-	Target string
+type GetLatestProbeDueResumeOfRow struct {
+	Blind int64
+	Chain int64
 }
 
-func (q *Queries) GetLatestProbeDueResumeOf(ctx context.Context, arg GetLatestProbeDueResumeOfParams) (DueResume, error) {
-	row := q.db.QueryRowContext(ctx, getLatestProbeDueResumeOf, arg.Kind, arg.Target)
-	var i DueResume
-	err := row.Scan(
-		&i.ID,
-		&i.Kind,
-		&i.Target,
-		&i.Resets,
-		&i.State,
-		&i.Probe,
-		&i.Since,
-		&i.Attempt,
-		&i.Blind,
-		&i.Stuck,
-		&i.Told,
-		&i.Account,
-		&i.Chain,
-	)
+func (q *Queries) GetLatestProbeDueResumeOf(ctx context.Context, target string) (GetLatestProbeDueResumeOfRow, error) {
+	row := q.db.QueryRowContext(ctx, getLatestProbeDueResumeOf, target)
+	var i GetLatestProbeDueResumeOfRow
+	err := row.Scan(&i.Blind, &i.Chain)
 	return i, err
 }
 
@@ -178,7 +129,7 @@ type GetPaneSessionParams struct {
 	Host   string
 }
 
-// The queries of standalone steps, with the caller events, pending work and due resumes a step writes, and the
+// The queries of standalone steps, with caller events and due resumes, and the
 // session queries that read a step's workspace or agent.
 func (q *Queries) GetPaneSession(ctx context.Context, arg GetPaneSessionParams) (string, error) {
 	row := q.db.QueryRowContext(ctx, getPaneSession, arg.Server, arg.Pane, arg.Host)
@@ -349,88 +300,49 @@ func (q *Queries) InsertCallerEvent(ctx context.Context, arg InsertCallerEventPa
 }
 
 const insertDueResume = `-- name: InsertDueResume :exec
-INSERT INTO due_resumes (id, kind, target, resets, state)
-SELECT $1, $2, $3, $4, 'due'
+INSERT INTO due_resumes (id, target, resets, state)
+SELECT $1, $2, $3, 'due'
 WHERE NOT EXISTS (
     SELECT 1 FROM due_resumes
-    WHERE due_resumes.kind = $2 AND due_resumes.target = $3
-      AND due_resumes.resets >= $4
+    WHERE due_resumes.target = $2
+      AND due_resumes.resets >= $3
 )
 `
 
 type InsertDueResumeParams struct {
 	ID     string
-	Kind   string
 	Target string
 	Resets int64
 }
 
 func (q *Queries) InsertDueResume(ctx context.Context, arg InsertDueResumeParams) error {
-	_, err := q.db.ExecContext(ctx, insertDueResume,
-		arg.ID,
-		arg.Kind,
-		arg.Target,
-		arg.Resets,
-	)
-	return err
-}
-
-const insertPendingWork = `-- name: InsertPendingWork :exec
-INSERT INTO pending_work (session, kind, work, event, started, ended)
-VALUES ($1, $2, $3, $4, $5, 0)
-`
-
-type InsertPendingWorkParams struct {
-	Session string
-	Kind    string
-	Work    string
-	Event   string
-	Started int64
-}
-
-func (q *Queries) InsertPendingWork(ctx context.Context, arg InsertPendingWorkParams) error {
-	_, err := q.db.ExecContext(ctx, insertPendingWork,
-		arg.Session,
-		arg.Kind,
-		arg.Work,
-		arg.Event,
-		arg.Started,
-	)
+	_, err := q.db.ExecContext(ctx, insertDueResume, arg.ID, arg.Target, arg.Resets)
 	return err
 }
 
 const insertProbeDueResume = `-- name: InsertProbeDueResume :exec
-INSERT INTO due_resumes (id, kind, target, resets, state, probe, since, attempt, stuck, told, account, chain)
-SELECT $1, $2, $3, 0, 'due', 1, $4, $5,
-    $6, $7, $8, $9
+INSERT INTO due_resumes (id, target, resets, state, probe, since, attempt, chain)
+SELECT $1, $2, 0, 'due', 1, $3, $4, $5
 WHERE NOT EXISTS (
     SELECT 1 FROM due_resumes
-    WHERE due_resumes.kind = $2 AND due_resumes.target = $3 AND due_resumes.state = 'due'
+    WHERE due_resumes.target = $2 AND due_resumes.state = 'due'
 )
 `
 
 type InsertProbeDueResumeParams struct {
 	ID      string
-	Kind    string
 	Target  string
 	Since   int64
 	Attempt int64
-	Stuck   int64
-	Told    int64
-	Account string
 	Chain   int64
 }
 
 func (q *Queries) InsertProbeDueResume(ctx context.Context, arg InsertProbeDueResumeParams) error {
 	_, err := q.db.ExecContext(ctx, insertProbeDueResume,
 		arg.ID,
-		arg.Kind,
 		arg.Target,
 		arg.Since,
 		arg.Attempt,
-		arg.Stuck,
-		arg.Told,
-		arg.Account,
 		arg.Chain,
 	)
 	return err
@@ -592,7 +504,7 @@ func (q *Queries) ListClaudeSessionDirectories(ctx context.Context) ([]ListClaud
 }
 
 const listDueResumes = `-- name: ListDueResumes :many
-SELECT id, kind, target, resets, state, probe, since, attempt, blind, stuck, told, account, chain FROM due_resumes WHERE state = 'due' ORDER BY resets, id
+SELECT id, target, resets, state, probe, since, attempt, blind, chain FROM due_resumes WHERE state = 'due' ORDER BY resets, id
 `
 
 func (q *Queries) ListDueResumes(ctx context.Context) ([]DueResume, error) {
@@ -606,7 +518,6 @@ func (q *Queries) ListDueResumes(ctx context.Context) ([]DueResume, error) {
 		var i DueResume
 		if err := rows.Scan(
 			&i.ID,
-			&i.Kind,
 			&i.Target,
 			&i.Resets,
 			&i.State,
@@ -614,9 +525,6 @@ func (q *Queries) ListDueResumes(ctx context.Context) ([]DueResume, error) {
 			&i.Since,
 			&i.Attempt,
 			&i.Blind,
-			&i.Stuck,
-			&i.Told,
-			&i.Account,
 			&i.Chain,
 		); err != nil {
 			return nil, err
@@ -687,45 +595,6 @@ func (q *Queries) ListKnownDirs(ctx context.Context) ([]string, error) {
 			return nil, err
 		}
 		items = append(items, dir)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listOpenPendingWork = `-- name: ListOpenPendingWork :many
-SELECT session, kind, work, event, started, ended FROM pending_work
-WHERE pending_work.session = $1 AND (pending_work.ended = 0 OR NOT EXISTS (
-    SELECT 1 FROM caller_events
-    WHERE caller_events.event = pending_work.event AND caller_events.session = pending_work.session
-))
-ORDER BY started, kind, work
-`
-
-func (q *Queries) ListOpenPendingWork(ctx context.Context, session string) ([]PendingWork, error) {
-	rows, err := q.db.QueryContext(ctx, listOpenPendingWork, session)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []PendingWork
-	for rows.Next() {
-		var i PendingWork
-		if err := rows.Scan(
-			&i.Session,
-			&i.Kind,
-			&i.Work,
-			&i.Event,
-			&i.Started,
-			&i.Ended,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -854,20 +723,16 @@ func (q *Queries) ListOpenSteps(ctx context.Context) ([]StepDetail, error) {
 	return items, nil
 }
 
-const listOwedPendingWork = `-- name: ListOwedPendingWork :many
-SELECT pending_work.session, pending_work.kind, pending_work.work, pending_work.event, pending_work.started, pending_work.ended, sessions.id AS caller_id, sessions.kind AS caller_kind,
+const listOwedStepEnds = `-- name: ListOwedStepEnds :many
+SELECT pending_steps.id, pending_steps.caller, pending_steps.started, pending_steps.ended, pending_steps.end_value, sessions.id AS caller_id, sessions.kind AS caller_kind,
        sessions.server AS caller_server, sessions.pane AS caller_pane, sessions.state AS caller_state
-FROM pending_work
-JOIN sessions ON sessions.id = pending_work.session
-WHERE pending_work.ended <> 0 AND NOT EXISTS (
-    SELECT 1 FROM caller_events
-    WHERE caller_events.event = pending_work.event AND caller_events.session = pending_work.session
-)
-ORDER BY pending_work.ended, pending_work.kind, pending_work.work
+FROM pending_steps JOIN sessions ON sessions.id = pending_steps.caller
+WHERE pending_steps.end_value <> ''
+ORDER BY pending_steps.ended, pending_steps.id
 `
 
-type ListOwedPendingWorkRow struct {
-	PendingWork  PendingWork
+type ListOwedStepEndsRow struct {
+	PendingStep  PendingStep
 	CallerID     string
 	CallerKind   string
 	CallerServer string
@@ -875,22 +740,21 @@ type ListOwedPendingWorkRow struct {
 	CallerState  string
 }
 
-func (q *Queries) ListOwedPendingWork(ctx context.Context) ([]ListOwedPendingWorkRow, error) {
-	rows, err := q.db.QueryContext(ctx, listOwedPendingWork)
+func (q *Queries) ListOwedStepEnds(ctx context.Context) ([]ListOwedStepEndsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listOwedStepEnds)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListOwedPendingWorkRow
+	var items []ListOwedStepEndsRow
 	for rows.Next() {
-		var i ListOwedPendingWorkRow
+		var i ListOwedStepEndsRow
 		if err := rows.Scan(
-			&i.PendingWork.Session,
-			&i.PendingWork.Kind,
-			&i.PendingWork.Work,
-			&i.PendingWork.Event,
-			&i.PendingWork.Started,
-			&i.PendingWork.Ended,
+			&i.PendingStep.ID,
+			&i.PendingStep.Caller,
+			&i.PendingStep.Started,
+			&i.PendingStep.Ended,
+			&i.PendingStep.EndValue,
 			&i.CallerID,
 			&i.CallerKind,
 			&i.CallerServer,
@@ -911,13 +775,9 @@ func (q *Queries) ListOwedPendingWork(ctx context.Context) ([]ListOwedPendingWor
 }
 
 const listPendingCallerSteps = `-- name: ListPendingCallerSteps :many
-SELECT id, agent, prompt, output_schema, workspace, revision, worktree, done_value, read_only, owned, started, checks, result, status, end_value, reason, ended, loop_round, loop_owner_nudge, loop_held, loop_seq, loop_limited, loop_limit_kind, loop_limit_resets, checkout_head, checkout_hash, loop_stage, loop_stage_from, agents, caller, host, purpose, loop_failures, fault, role, prompt_bytes, prompt_sections, harness, model FROM step_details AS steps
-WHERE steps.end_value <> '' AND steps.caller <> '' AND steps.caller = $1
-  AND NOT EXISTS (
-      SELECT 1 FROM caller_events
-      WHERE caller_events.event = 'step:' || steps.id AND caller_events.session = steps.caller
-  )
-ORDER BY steps.ended, steps.id
+SELECT step_details.id, step_details.agent, step_details.prompt, step_details.output_schema, step_details.workspace, step_details.revision, step_details.worktree, step_details.done_value, step_details.read_only, step_details.owned, step_details.started, step_details.checks, step_details.result, step_details.status, step_details.end_value, step_details.reason, step_details.ended, step_details.loop_round, step_details.loop_owner_nudge, step_details.loop_held, step_details.loop_seq, step_details.loop_limited, step_details.loop_limit_kind, step_details.loop_limit_resets, step_details.checkout_head, step_details.checkout_hash, step_details.loop_stage, step_details.loop_stage_from, step_details.agents, step_details.caller, step_details.host, step_details.purpose, step_details.loop_failures, step_details.fault, step_details.role, step_details.prompt_bytes, step_details.prompt_sections, step_details.harness, step_details.model FROM step_details JOIN pending_steps ON pending_steps.id = step_details.id
+WHERE pending_steps.caller = $1 AND pending_steps.end_value <> ''
+ORDER BY pending_steps.ended, pending_steps.id
 `
 
 func (q *Queries) ListPendingCallerSteps(ctx context.Context, caller string) ([]StepDetail, error) {
@@ -969,6 +829,39 @@ func (q *Queries) ListPendingCallerSteps(ctx context.Context, caller string) ([]
 			&i.PromptSections,
 			&i.Harness,
 			&i.Model,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPendingSteps = `-- name: ListPendingSteps :many
+SELECT id, caller, started, ended, end_value FROM pending_steps WHERE caller = $1 ORDER BY started, id
+`
+
+func (q *Queries) ListPendingSteps(ctx context.Context, caller string) ([]PendingStep, error) {
+	rows, err := q.db.QueryContext(ctx, listPendingSteps, caller)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PendingStep
+	for rows.Next() {
+		var i PendingStep
+		if err := rows.Scan(
+			&i.ID,
+			&i.Caller,
+			&i.Started,
+			&i.Ended,
+			&i.EndValue,
 		); err != nil {
 			return nil, err
 		}
@@ -1051,76 +944,18 @@ func (q *Queries) ListStepWorkspaces(ctx context.Context) ([]ListStepWorkspacesR
 	return items, nil
 }
 
-const listStuckStepDueResumes = `-- name: ListStuckStepDueResumes :many
-SELECT due_resumes.id, due_resumes.kind, due_resumes.target, due_resumes.resets, due_resumes.state, due_resumes.probe, due_resumes.since, due_resumes.attempt, due_resumes.blind, due_resumes.stuck, due_resumes.told, due_resumes.account, due_resumes.chain FROM due_resumes
-WHERE due_resumes.state = 'due' AND due_resumes.stuck = 1 AND due_resumes.kind = 'step'
-ORDER BY due_resumes.target
-`
-
-func (q *Queries) ListStuckStepDueResumes(ctx context.Context) ([]DueResume, error) {
-	rows, err := q.db.QueryContext(ctx, listStuckStepDueResumes)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []DueResume
-	for rows.Next() {
-		var i DueResume
-		if err := rows.Scan(
-			&i.ID,
-			&i.Kind,
-			&i.Target,
-			&i.Resets,
-			&i.State,
-			&i.Probe,
-			&i.Since,
-			&i.Attempt,
-			&i.Blind,
-			&i.Stuck,
-			&i.Told,
-			&i.Account,
-			&i.Chain,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const markDueResumeTold = `-- name: MarkDueResumeTold :exec
-UPDATE due_resumes SET told = 1 WHERE id = $1
-`
-
-func (q *Queries) MarkDueResumeTold(ctx context.Context, id string) error {
-	_, err := q.db.ExecContext(ctx, markDueResumeTold, id)
-	return err
-}
-
 const markProbeDueResumeBlind = `-- name: MarkProbeDueResumeBlind :exec
-UPDATE due_resumes SET blind = 1, account = $1 WHERE id = $2 AND probe = 1
+UPDATE due_resumes SET blind = 1 WHERE id = $1 AND probe = 1
 `
 
-type MarkProbeDueResumeBlindParams struct {
-	Account string
-	ID      string
-}
-
-func (q *Queries) MarkProbeDueResumeBlind(ctx context.Context, arg MarkProbeDueResumeBlindParams) error {
-	_, err := q.db.ExecContext(ctx, markProbeDueResumeBlind, arg.Account, arg.ID)
+func (q *Queries) MarkProbeDueResumeBlind(ctx context.Context, id string) error {
+	_, err := q.db.ExecContext(ctx, markProbeDueResumeBlind, id)
 	return err
 }
 
 const rearmProbeDueResume = `-- name: RearmProbeDueResume :execrows
 UPDATE due_resumes SET since = $1, chain = GREATEST(due_resumes.chain, 1) + 1
 WHERE due_resumes.id = $2 AND due_resumes.probe = 1 AND due_resumes.state = 'due'
-  AND due_resumes.kind = 'step'
   AND EXISTS (
     SELECT 1 FROM steps
     WHERE steps.id = due_resumes.target AND steps.end_value = '' AND steps.loop_stage = 'limited'

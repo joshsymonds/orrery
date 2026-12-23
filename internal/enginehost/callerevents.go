@@ -11,10 +11,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// stepEventPrefix heads the event id of a step's end: the prefix and the step id. The store's pending work of the step
-// kind carries this id as its event, and OwedWork lists the step's end until it is marked under this id.
-const stepEventPrefix = "step:"
-
 // callerEventRetry is how long a CallerEvents waits before it runs a round again after a round failed, when its Retry
 // is not positive.
 const callerEventRetry = 5 * time.Second
@@ -211,23 +207,23 @@ type CallerPass interface {
 	Pass(ctx context.Context) error
 }
 
-// CallerEventsConfig configures a CallerEvents. Passes are the passes each round runs, in order. Retry is how long a
+// CallerEventsConfig configures a CallerEvents. Pass delivers the owed step ends. Retry is how long a
 // retry waits after a failed round, and a Retry that is not positive means callerEventRetry. NewTimer arms a timer that
 // sends on its channel once, after a duration, and returns the timer's stop; a nil NewTimer wraps time.NewTimer. A nil
 // Logger discards.
 type CallerEventsConfig struct {
-	Passes   []CallerPass
+	Pass     CallerPass
 	Retry    time.Duration
 	NewTimer func(time.Duration) (<-chan time.Time, func() bool)
 	Logger   *slog.Logger
 }
 
-// CallerEvents runs the caller-event passes on one goroutine: once when Run starts, once on each Wake, and once when a
+// CallerEvents runs the caller-event pass on one goroutine: once when Run starts, once on each Wake, and once when a
 // retry fires. There is no ticker, so a pass runs only when it is woken. A round with a failed pass arms one retry when
 // none is armed; the retry, when it fires, runs one round. A round that fails again arms the next retry, and a clean
 // round arms none. Only Run sends, so a caller is never sent to twice at once.
 type CallerEvents struct {
-	passes   []CallerPass
+	pass     CallerPass
 	retry    time.Duration
 	newTimer func(time.Duration) (<-chan time.Time, func() bool)
 	logger   *slog.Logger
@@ -238,7 +234,7 @@ type CallerEvents struct {
 // NewCallerEvents returns the CallerEvents that cfg describes.
 func NewCallerEvents(cfg CallerEventsConfig) *CallerEvents {
 	events := &CallerEvents{
-		passes: cfg.Passes, retry: cfg.Retry, newTimer: cfg.NewTimer, logger: cfg.Logger,
+		pass: cfg.Pass, retry: cfg.Retry, newTimer: cfg.NewTimer, logger: cfg.Logger,
 		wakes: make(chan struct{}, 1),
 	}
 	if events.retry <= 0 {
@@ -256,7 +252,7 @@ func NewCallerEvents(cfg CallerEventsConfig) *CallerEvents {
 	return events
 }
 
-// Run runs every pass once at once, then once on each wake and each retry, until ctx ends. It stops the armed retry
+// Run runs the pass immediately, then once on each wake and each retry, until ctx ends. It stops the armed retry
 // when it returns.
 func (e *CallerEvents) Run(ctx context.Context) {
 	var fire <-chan time.Time
@@ -282,16 +278,13 @@ func (e *CallerEvents) Run(ctx context.Context) {
 	}
 }
 
-// round runs each pass once, logs the error of each pass that fails, and reports whether any failed.
+// round reports whether delivery failed and needs a retry.
 func (e *CallerEvents) round(ctx context.Context) bool {
-	failed := false
-	for _, pass := range e.passes {
-		if err := pass.Pass(ctx); err != nil {
-			e.logger.ErrorContext(ctx, "caller event pass failed", "err", err)
-			failed = true
-		}
+	if err := e.pass.Pass(ctx); err != nil {
+		e.logger.ErrorContext(ctx, "caller event pass failed", "err", err)
+		return true
 	}
-	return failed
+	return false
 }
 
 // Wake asks Run for a round, without blocking. A wake that comes while one is pending is absorbed by that one.

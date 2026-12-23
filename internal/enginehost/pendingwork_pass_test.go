@@ -11,12 +11,10 @@ import (
 
 // invented names of the work and the sessions of the pending-work pass tests.
 const (
-	passKind       = "invented-kind"
-	passUnknown    = "unregistered-kind"
 	passWork       = "work-alpha"
 	passWorkOther  = "work-beta"
-	passEvent      = "event-alpha"
-	passEventOther = "event-beta"
+	passEvent      = "step:" + passWork
+	passEventOther = "step:" + passWorkOther
 	passSession    = "session-1"
 	passStepCaller = "step-caller-1"
 	passStepWork   = "step-invented"
@@ -30,20 +28,25 @@ type passOwedKey struct {
 // fakeOwedStore is an invented store of owed work. It lists the rows whose event is not marked under their caller, and
 // it records the marks a CallerSender writes, as the store does.
 type fakeOwedStore struct {
-	rows  []store.OwedWork
+	steps map[string]store.StepRow
+	rows  []store.OwedStepEnd
 	marks map[passOwedKey]bool
 }
 
 // newFakeOwedStore returns a fakeOwedStore of rows with no marks.
-func newFakeOwedStore(rows ...store.OwedWork) *fakeOwedStore {
-	return &fakeOwedStore{rows: rows, marks: make(map[passOwedKey]bool)}
+func newFakeOwedStore(rows ...store.OwedStepEnd) *fakeOwedStore {
+	steps := make(map[string]store.StepRow)
+	for _, row := range rows {
+		steps[row.Step.ID] = store.StepRow{ID: row.Step.ID, Agent: "helper", End: "done", Result: row.Step.ID}
+	}
+	return &fakeOwedStore{rows: rows, steps: steps, marks: make(map[passOwedKey]bool)}
 }
 
-// OwedWork returns the rows whose event is not marked under their caller.
-func (f *fakeOwedStore) OwedWork(context.Context) ([]store.OwedWork, error) {
-	var owed []store.OwedWork
+// OwedStepEnds returns the rows whose event is not marked under their caller.
+func (f *fakeOwedStore) OwedStepEnds(context.Context) ([]store.OwedStepEnd, error) {
+	var owed []store.OwedStepEnd
 	for _, row := range f.rows {
-		if !f.marks[passOwedKey{session: row.Caller.ID, event: row.Work.Event}] {
+		if !f.marks[passOwedKey{session: row.Caller.ID, event: row.Step.Event}] {
 			owed = append(owed, row)
 		}
 	}
@@ -56,14 +59,9 @@ func (f *fakeOwedStore) MarkCallerEvent(_ context.Context, event, session string
 	return nil
 }
 
-// fakeStepRows is an invented store of step rows, by id.
-type fakeStepRows struct {
-	rows map[string]store.StepRow
-}
-
 // Step returns the row with id, and an error matching store.ErrNoStep when there is none.
-func (f fakeStepRows) Step(_ context.Context, id string) (store.StepRow, error) {
-	row, ok := f.rows[id]
+func (f *fakeOwedStore) Step(_ context.Context, id string) (store.StepRow, error) {
+	row, ok := f.steps[id]
 	if !ok {
 		return store.StepRow{}, store.ErrNoStep
 	}
@@ -97,41 +95,25 @@ func newPassSender(t *testing.T, d *passDeliveries, marks CallerEventStore) *Cal
 	})
 }
 
-// passEndedRow returns an ended row of kind for work under session, owed to a caller of kind callerKind, whose event is
-// event.
-func passEndedRow(session, callerKind, kind, work, event string) store.OwedWork {
-	return store.OwedWork{
-		Work: store.PendingWork{
-			Session: session, Kind: kind, Work: work, Event: event,
+func passEndedRow(session, callerKind, id string) store.OwedStepEnd {
+	return store.OwedStepEnd{
+		Step: store.PendingStep{
+			Caller: session, ID: id, Event: "step:" + id,
 			Started: fixedClock().Add(-time.Minute), Ended: fixedClock(),
 		},
 		Caller: store.CallerSession{ID: session, Kind: callerKind, State: "idle"},
 	}
 }
 
-// passInventedKind returns a WorkKind named passKind whose end block names the work it ends.
-func passInventedKind() WorkKind {
-	return WorkKind{
-		Name: passKind,
-		EndBlock: func(_ context.Context, work store.PendingWork) (string, error) {
-			return "invented end of " + work.Work, nil
-		},
-	}
-}
-
-// TestPendingWorkRecordPassSendsEndOnceAndMarksIt checks that the end of an ended row of a registered kind is rendered
-// with its kind, sent once to its conversation caller as a prompt whose id is its event, and marked under the caller.
 func TestPendingWorkRecordPassSendsEndOnceAndMarksIt(t *testing.T) {
-	rows := newFakeOwedStore(passEndedRow(passSession, store.KindEngine, passKind, passWork, passEvent))
+	rows := newFakeOwedStore(passEndedRow(passSession, store.KindEngine, passWork))
 	var sent passDeliveries
-	pass := NewPendingWorkEvents(PendingWorkEventsConfig{
-		Store: rows, Sender: newPassSender(t, &sent, rows), Kinds: []WorkKind{passInventedKind()},
-	})
+	pass := &StepEndEvents{Store: rows, Sender: newPassSender(t, &sent, rows)}
 
 	if err := pass.Pass(t.Context()); err != nil {
 		t.Fatalf("Pass: %v", err)
 	}
-	want := DeliverRequest{ID: passSession, Text: "invented end of " + passWork, PromptID: passEvent}
+	want := DeliverRequest{ID: passSession, Text: store.StepEndBlock(rows.steps[passWork]), PromptID: passEvent}
 	if len(sent.deliver) != 1 || sent.deliver[0] != want {
 		t.Fatalf("deliveries = %+v, want %+v once", sent.deliver, want)
 	}
@@ -146,11 +128,9 @@ func TestPendingWorkRecordPassSendsEndOnceAndMarksIt(t *testing.T) {
 // TestPendingWorkRecordPassSecondPassSendsNothing checks that a second pass, after the first sent and marked the end,
 // sends nothing and leaves nothing owed.
 func TestPendingWorkRecordPassSecondPassSendsNothing(t *testing.T) {
-	rows := newFakeOwedStore(passEndedRow(passSession, store.KindEngine, passKind, passWork, passEvent))
+	rows := newFakeOwedStore(passEndedRow(passSession, store.KindEngine, passWork))
 	var sent passDeliveries
-	pass := NewPendingWorkEvents(PendingWorkEventsConfig{
-		Store: rows, Sender: newPassSender(t, &sent, rows), Kinds: []WorkKind{passInventedKind()},
-	})
+	pass := &StepEndEvents{Store: rows, Sender: newPassSender(t, &sent, rows)}
 	if err := pass.Pass(t.Context()); err != nil {
 		t.Fatalf("first Pass: %v", err)
 	}
@@ -161,61 +141,52 @@ func TestPendingWorkRecordPassSecondPassSendsNothing(t *testing.T) {
 	if len(sent.deliver) != 1 {
 		t.Errorf("deliveries after two passes = %d, want the one from the first pass", len(sent.deliver))
 	}
-	owed, err := rows.OwedWork(t.Context())
+	owed, err := rows.OwedStepEnds(t.Context())
 	if err != nil {
-		t.Fatalf("OwedWork: %v", err)
+		t.Fatalf("OwedStepEnds: %v", err)
 	}
 	if len(owed) != 0 {
 		t.Errorf("owed work after two passes = %+v, want none", owed)
 	}
 }
 
-// TestPendingWorkRecordPassUnregisteredKindStaysOwed checks that an ended row of a kind no WorkKind is registered under
-// stays owed and sends nothing, that the pass's error names the kind, and that the pass still sends the registered row.
-func TestPendingWorkRecordPassUnregisteredKindStaysOwed(t *testing.T) {
-	unknown := passEndedRow(passSession, store.KindEngine, passUnknown, passWork, passEvent)
-	registered := passEndedRow(passSession, store.KindEngine, passKind, passWorkOther, passEventOther)
-	rows := newFakeOwedStore(unknown, registered)
+// A failed step read leaves the event owed without holding up other deliveries.
+func TestPendingWorkRecordPassMissingStepStaysOwed(t *testing.T) {
+	rows := newFakeOwedStore(passEndedRow(passSession, store.KindEngine, passWork),
+		passEndedRow(passSession, store.KindEngine, passWorkOther))
+	delete(rows.steps, passWork)
 	var sent passDeliveries
-	pass := NewPendingWorkEvents(PendingWorkEventsConfig{
-		Store: rows, Sender: newPassSender(t, &sent, rows), Kinds: []WorkKind{passInventedKind()},
-	})
+	pass := &StepEndEvents{Store: rows, Sender: newPassSender(t, &sent, rows)}
 
 	err := pass.Pass(t.Context())
-	if err == nil || !strings.Contains(err.Error(), passUnknown) {
-		t.Fatalf("Pass error = %v, want an error naming kind %s", err, passUnknown)
+	if err == nil || !strings.Contains(err.Error(), passWork) {
+		t.Fatalf("Pass error = %v, want an error naming step %s", err, passWork)
 	}
 	if len(sent.deliver) != 1 || sent.deliver[0].PromptID != passEventOther {
-		t.Errorf("deliveries = %+v, want only the registered row %s sent past the unregistered one",
+		t.Errorf("deliveries = %+v, want only the readable step %s",
 			sent.deliver, passEventOther)
 	}
-	owed, owedErr := rows.OwedWork(t.Context())
+	owed, owedErr := rows.OwedStepEnds(t.Context())
 	if owedErr != nil {
-		t.Fatalf("OwedWork: %v", owedErr)
+		t.Fatalf("OwedStepEnds: %v", owedErr)
 	}
-	if len(owed) != 1 || owed[0].Work.Event != passEvent {
-		t.Errorf("owed work = %+v, want the unregistered row alone", owed)
+	if len(owed) != 1 || owed[0].Step.Event != passEvent {
+		t.Errorf("owed work = %+v, want the missing step alone", owed)
 	}
 }
 
-// TestPendingWorkRecordPassStepKindRendersStepEnd checks that the end of a step, owed to its step caller, is sent to
-// the caller as the step_end block of the step that StepWorkKind renders, through the step's prompt, and marked.
-func TestPendingWorkRecordPassStepKindRendersStepEnd(t *testing.T) {
-	steps := fakeStepRows{rows: map[string]store.StepRow{passStepWork: {
+func TestPendingWorkRecordPassRendersStepEnd(t *testing.T) {
+	rows := newFakeOwedStore(passEndedRow(passStepCaller, store.KindStep, passStepWork))
+	rows.steps[passStepWork] = store.StepRow{
 		ID:     passStepWork,
 		Agent:  "implementer",
 		Result: "all green",
 		End:    "done",
 		Status: "passed",
 		Reason: "checks passed",
-	}}}
-	stepKind := StepWorkKind(steps)
-	row := passEndedRow(passStepCaller, store.KindStep, stepKind.Name, passStepWork, stepEventPrefix+passStepWork)
-	rows := newFakeOwedStore(row)
+	}
 	var sent passDeliveries
-	pass := NewPendingWorkEvents(PendingWorkEventsConfig{
-		Store: rows, Sender: newPassSender(t, &sent, rows), Kinds: []WorkKind{stepKind},
-	})
+	pass := &StepEndEvents{Store: rows, Sender: newPassSender(t, &sent, rows)}
 
 	if err := pass.Pass(t.Context()); err != nil {
 		t.Fatalf("Pass: %v", err)
@@ -230,7 +201,7 @@ func TestPendingWorkRecordPassStepKindRendersStepEnd(t *testing.T) {
 	if len(sent.steps) != 1 || sent.steps[0].Text != want || sent.steps[0].ID != passStepCaller {
 		t.Fatalf("step deliveries = %+v, want the step_end block to %s", sent.steps, passStepCaller)
 	}
-	if !rows.marks[passOwedKey{session: passStepCaller, event: stepEventPrefix + passStepWork}] {
-		t.Errorf("step end %s is not marked under %s after its send", stepEventPrefix+passStepWork, passStepCaller)
+	if !rows.marks[passOwedKey{session: passStepCaller, event: "step:" + passStepWork}] {
+		t.Errorf("step end %s is not marked under %s after its send", "step:"+passStepWork, passStepCaller)
 	}
 }

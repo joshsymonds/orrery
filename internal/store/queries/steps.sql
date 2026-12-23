@@ -1,4 +1,4 @@
--- The queries of standalone steps, with the caller events, pending work and due resumes a step writes, and the
+-- The queries of standalone steps, with caller events and due resumes, and the
 -- session queries that read a step's workspace or agent.
 
 -- name: GetPaneSession :one
@@ -62,13 +62,9 @@ SELECT * FROM step_details WHERE id = $1;
 SELECT * FROM step_details WHERE end_value = '' ORDER BY id;
 
 -- name: ListPendingCallerSteps :many
-SELECT * FROM step_details AS steps
-WHERE steps.end_value <> '' AND steps.caller <> '' AND steps.caller = $1
-  AND NOT EXISTS (
-      SELECT 1 FROM caller_events
-      WHERE caller_events.event = 'step:' || steps.id AND caller_events.session = steps.caller
-  )
-ORDER BY steps.ended, steps.id;
+SELECT step_details.* FROM step_details JOIN pending_steps ON pending_steps.id = step_details.id
+WHERE pending_steps.caller = $1 AND pending_steps.end_value <> ''
+ORDER BY pending_steps.ended, pending_steps.id;
 
 -- name: ListOpenStepListings :many
 SELECT * FROM step_session_listings WHERE end_value = '' ORDER BY started, id;
@@ -131,52 +127,42 @@ WHERE engine_rate_limits.session_id = sqlc.arg(id) AND engine_rate_limits.status
   ), 0);
 
 -- name: InsertDueResume :exec
-INSERT INTO due_resumes (id, kind, target, resets, state)
-SELECT sqlc.arg(id), sqlc.arg(kind), sqlc.arg(target), sqlc.arg(resets), 'due'
+INSERT INTO due_resumes (id, target, resets, state)
+SELECT sqlc.arg(id), sqlc.arg(target), sqlc.arg(resets), 'due'
 WHERE NOT EXISTS (
     SELECT 1 FROM due_resumes
-    WHERE due_resumes.kind = sqlc.arg(kind) AND due_resumes.target = sqlc.arg(target)
+    WHERE due_resumes.target = sqlc.arg(target)
       AND due_resumes.resets >= sqlc.arg(resets)
 );
 
 -- name: CountProbeDueResumesOf :one
-SELECT COUNT(*) FROM due_resumes WHERE kind = $1 AND target = $2 AND probe = 1;
+SELECT COUNT(*) FROM due_resumes WHERE target = $1 AND probe = 1;
 
 -- name: InsertProbeDueResume :exec
-INSERT INTO due_resumes (id, kind, target, resets, state, probe, since, attempt, stuck, told, account, chain)
-SELECT sqlc.arg(id), sqlc.arg(kind), sqlc.arg(target), 0, 'due', 1, sqlc.arg(since), sqlc.arg(attempt),
-    sqlc.arg(stuck), sqlc.arg(told), sqlc.arg(account), sqlc.arg(chain)
+INSERT INTO due_resumes (id, target, resets, state, probe, since, attempt, chain)
+SELECT sqlc.arg(id), sqlc.arg(target), 0, 'due', 1, sqlc.arg(since), sqlc.arg(attempt), sqlc.arg(chain)
 WHERE NOT EXISTS (
     SELECT 1 FROM due_resumes
-    WHERE due_resumes.kind = sqlc.arg(kind) AND due_resumes.target = sqlc.arg(target) AND due_resumes.state = 'due'
+    WHERE due_resumes.target = sqlc.arg(target) AND due_resumes.state = 'due'
 );
 
 -- name: GetLatestProbeDueResumeOf :one
-SELECT * FROM due_resumes WHERE kind = $1 AND target = $2 AND probe = 1 ORDER BY attempt DESC LIMIT 1;
+SELECT blind, chain FROM due_resumes WHERE target = $1 AND probe = 1 ORDER BY attempt DESC LIMIT 1;
 
 -- name: MarkProbeDueResumeBlind :exec
-UPDATE due_resumes SET blind = 1, account = $1 WHERE id = $2 AND probe = 1;
+UPDATE due_resumes SET blind = 1 WHERE id = $1 AND probe = 1;
 
 -- name: ClearProbeDueResumeBlind :exec
-UPDATE due_resumes SET blind = 0 WHERE kind = $1 AND target = $2 AND probe = 1 AND blind = 1;
+UPDATE due_resumes SET blind = 0 WHERE target = $1 AND probe = 1 AND blind = 1;
 
 -- name: RearmProbeDueResume :execrows
 UPDATE due_resumes SET since = sqlc.arg(since), chain = GREATEST(due_resumes.chain, 1) + 1
 WHERE due_resumes.id = sqlc.arg(id) AND due_resumes.probe = 1 AND due_resumes.state = 'due'
-  AND due_resumes.kind = 'step'
   AND EXISTS (
     SELECT 1 FROM steps
     WHERE steps.id = due_resumes.target AND steps.end_value = '' AND steps.loop_stage = 'limited'
       AND steps.loop_limit_resets = 0
   );
-
--- name: ListStuckStepDueResumes :many
-SELECT due_resumes.* FROM due_resumes
-WHERE due_resumes.state = 'due' AND due_resumes.stuck = 1 AND due_resumes.kind = 'step'
-ORDER BY due_resumes.target;
-
--- name: MarkDueResumeTold :exec
-UPDATE due_resumes SET told = 1 WHERE id = $1;
 
 -- name: GetDueResume :one
 SELECT * FROM due_resumes WHERE id = $1;
@@ -188,7 +174,7 @@ SELECT * FROM due_resumes WHERE state = 'due' ORDER BY resets, id;
 UPDATE due_resumes SET state = 'done' WHERE id = $1;
 
 -- name: CloseDueResumesOf :exec
-UPDATE due_resumes SET state = 'done' WHERE kind = $1 AND target = $2;
+UPDATE due_resumes SET state = 'done' WHERE target = $1;
 
 -- name: InsertCallerEvent :exec
 INSERT INTO caller_events (event, session, at)
@@ -239,29 +225,12 @@ WHERE caller_events.session = sqlc.arg(id) AND caller_events.event IN (
       )
 );
 
--- name: InsertPendingWork :exec
-INSERT INTO pending_work (session, kind, work, event, started, ended)
-VALUES (sqlc.arg(session), sqlc.arg(kind), sqlc.arg(work), sqlc.arg(event), sqlc.arg(started), 0);
+-- name: ListPendingSteps :many
+SELECT * FROM pending_steps WHERE caller = $1 ORDER BY started, id;
 
--- name: EndPendingWork :exec
-UPDATE pending_work SET ended = sqlc.arg(ended)
-WHERE kind = sqlc.arg(kind) AND work = sqlc.arg(work) AND ended = 0;
-
--- name: ListOpenPendingWork :many
-SELECT * FROM pending_work
-WHERE pending_work.session = sqlc.arg(session) AND (pending_work.ended = 0 OR NOT EXISTS (
-    SELECT 1 FROM caller_events
-    WHERE caller_events.event = pending_work.event AND caller_events.session = pending_work.session
-))
-ORDER BY started, kind, work;
-
--- name: ListOwedPendingWork :many
-SELECT sqlc.embed(pending_work), sessions.id AS caller_id, sessions.kind AS caller_kind,
+-- name: ListOwedStepEnds :many
+SELECT sqlc.embed(pending_steps), sessions.id AS caller_id, sessions.kind AS caller_kind,
        sessions.server AS caller_server, sessions.pane AS caller_pane, sessions.state AS caller_state
-FROM pending_work
-JOIN sessions ON sessions.id = pending_work.session
-WHERE pending_work.ended <> 0 AND NOT EXISTS (
-    SELECT 1 FROM caller_events
-    WHERE caller_events.event = pending_work.event AND caller_events.session = pending_work.session
-)
-ORDER BY pending_work.ended, pending_work.kind, pending_work.work;
+FROM pending_steps JOIN sessions ON sessions.id = pending_steps.caller
+WHERE pending_steps.end_value <> ''
+ORDER BY pending_steps.ended, pending_steps.id;

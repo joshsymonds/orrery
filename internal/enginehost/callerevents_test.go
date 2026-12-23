@@ -27,7 +27,7 @@ func storeOf(t *testing.T, m *Manager) *store.Store {
 // callerStepID is the id of the step the caller event tests end, and callerStepEvent is the event id of its end.
 const (
 	callerStepID    = "step-1"
-	callerStepEvent = stepEventPrefix + callerStepID
+	callerStepEvent = "step:" + callerStepID
 )
 
 // addEndedCallerStep starts the step callerStepID under caller with result, and ends it done, passed for checks passed.
@@ -130,15 +130,13 @@ func newStepEndSender(t *testing.T, m *Manager, marks CallerEventStore) *CallerS
 	})
 }
 
-// stepEndPass returns a PendingWorkEvents over the owed work of s, with the step work kind, that sends through sender.
-func stepEndPass(sender *CallerSender, s *store.Store) *PendingWorkEvents {
-	return NewPendingWorkEvents(PendingWorkEventsConfig{
-		Store: s, Sender: sender, Kinds: []WorkKind{StepWorkKind(s)},
-	})
+// stepEndPass returns a StepEndEvents over the owed work of s, that sends through sender.
+func stepEndPass(sender *CallerSender, s *store.Store) *StepEndEvents {
+	return &StepEndEvents{Store: s, Sender: sender}
 }
 
 // passStep runs pass once over the test's context, and fails the test on its error.
-func passStep(t *testing.T, pass *PendingWorkEvents) {
+func passStep(t *testing.T, pass *StepEndEvents) {
 	t.Helper()
 	if err := pass.Pass(t.Context()); err != nil {
 		t.Fatalf("step caller-event pass: %v", err)

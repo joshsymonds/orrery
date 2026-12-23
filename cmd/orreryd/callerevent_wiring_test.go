@@ -36,7 +36,7 @@ func TestStepEndPushWiringNoTicker(t *testing.T) {
 		t.Fatalf("seeded step end not delivered by the start pass")
 	}
 
-	// EndWork signals the store hook synchronously on commit. Count that wake without forwarding it until we have
+	// StepEnd signals the store hook synchronously on commit. Count that wake without forwarding it until we have
 	// checked the committed end, so the negative assertions cannot race the round the write normally starts.
 	var wakes atomic.Int32
 	st.OnCallerEvent(func() { wakes.Add(1) })
