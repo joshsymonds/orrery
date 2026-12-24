@@ -102,6 +102,7 @@ func section(d *v1.Design, part string) (*v1.Design, error) {
 		return d, nil
 	case partAgreement:
 		out.Agreements = d.Agreements
+		out.Draft = d.Draft
 	case partWork:
 		out.Changes, out.Assignments, out.Candidates = d.Changes, d.Assignments, d.Candidates
 		out.Reviews, out.Invocations = d.Reviews, d.Invocations
@@ -125,6 +126,9 @@ func section(d *v1.Design, part string) (*v1.Design, error) {
 func named(d *v1.Design, id string) *v1.Design {
 	none := &v1.Design{Generation: d.Generation, Execution: d.Execution}
 	out := proto.CloneOf(none)
+	if d.Draft.GetOperationId() == id {
+		out.Draft = d.Draft
+	}
 	for _, a := range d.Agreements {
 		blueprints := keep(a.Blueprints, func(b *v1.Blueprint) bool { return b.Id == id })
 		if a.OperationId != id && len(blueprints) == 0 {
@@ -159,6 +163,9 @@ func named(d *v1.Design, id string) *v1.Design {
 // compact turns a private copy of the records into an index of them.
 func compact(d *v1.Design, role string) {
 	compactAgreements(d.Agreements)
+	if d.Draft != nil {
+		compactAgreements([]*v1.AgreeRequest{d.Draft})
+	}
 	compactWork(d)
 	compactKnowledge(d)
 	for _, i := range d.Invocations {

@@ -20,34 +20,44 @@ const (
 // deliveryRequired returns the fields each Delivery message must carry to mean anything, by message and JSON name. The
 // controller judges the rest.
 func deliveryRequired() map[protoreflect.Name][]string {
+	const designID = "designId"
 	const explanation = "explanation"
 	return map[protoreflect.Name][]string{
-		"ActRequest":     {"operationId", "designId", "generation"},
-		"InspectRequest": {"designId", "part"},
-		"Commission":     {"id"},
-		"Delegate":       {"id", "title", "brief"},
-		"Submission":     {"id"},
-		"Subject":        {"kind", "id"},
-		"Evidence":       {"text"},
-		"WaitRequest":    {eventField, "detail"},
-		"Signal":         {eventField},
-		"Disposition":    {"finding", explanation},
-		"Fulfillment":    {explanation},
-		"Accounting":     {"subject", explanation},
-		"Assessment":     {"assignment", explanation},
-		"Correction":     {"change", "finding"},
-		"Capture":        {"argv"},
+		"SubmitDesignsRequest": {"designs"},
+		"DesignSubmission":     {"operationId", designID, "decision", "ownerInstruction"},
+		"Blueprint":            {"id", "expected"},
+		"ActRequest":           {"operationId", designID, "generation"},
+		"InspectRequest":       {designID, "part"},
+		"Commission":           {"id"},
+		"Delegate":             {"id", "title", "brief"},
+		"Submission":           {"id"},
+		"Subject":              {"kind", "id"},
+		"Evidence":             {"text"},
+		"WaitRequest":          {eventField, "detail"},
+		"Signal":               {eventField},
+		"Disposition":          {"finding", explanation},
+		"Fulfillment":          {explanation},
+		"Accounting":           {"subject", explanation},
+		"Assessment":           {"assignment", explanation},
+		"Correction":           {"change", "finding"},
+		"Capture":              {"argv"},
 	}
 }
 
 // deliveryNotes returns the descriptions of the fields whose names do not say enough, by message and field.
 func deliveryNotes() map[protoreflect.FullName]string {
+	const proposal = "orrery.engine.v1.DesignSubmission."
 	const act = "orrery.engine.v1.ActRequest."
 	return map[protoreflect.FullName]string{
-		act + "operation_id": "Unique in Design. Reuse only for identical retries.",
-		act + "retain":       "Retain a Change or accepted Candidate after amendment",
-		act + "wait":         "Set change for retained work, requireAcceptance for approval",
-		act + "consult":      "Ask a specialist Reviewer",
+		proposal + "operation_id":        "Stable within the Design. Repeat unchanged to recover a receipt.",
+		proposal + "owner_instruction":   "Full latest owner message verbatim. One decision per Design per message.",
+		proposal + "expected_generation": "Current agreed generation, zero for a new Design.",
+		proposal + "expected_draft":      "Current draft operation ID. Omit content to adopt this draft or the current agreement.",
+		proposal + "repository":          "Absolute Git checkout path on the controller. Supply with full base commit, intent and Blueprints for new content.",
+		act + "operation_id":             "Unique in Design. Reuse only for identical retries.",
+		act + "retain":                   "Retain a Change or accepted Candidate after amendment",
+		act + "wait":                     "Set change for retained work, requireAcceptance for approval",
+		act + "consult":                  "Ask a specialist Reviewer",
 	}
 }
 
@@ -144,7 +154,8 @@ func valueSchema(field protoreflect.FieldDescriptor) (map[string]any, error) {
 	}
 	switch field.Kind() {
 	case protoreflect.StringKind:
-		if field.FullName() == "orrery.engine.v1.InspectRequest.part" {
+		if field.FullName() == "orrery.engine.v1.InspectRequest.part" ||
+			field.FullName() == "orrery.engine.v1.ReadDesignRequest.part" {
 			return map[string]any{typeKey: stringType, "enum": deliveryParts()}, nil
 		}
 		return map[string]any{typeKey: stringType}, nil

@@ -26,8 +26,9 @@ for line in sys.stdin:
         sys.exit(5)
     uid = request.get("uuid", "")
     answered = [uid]
-    config = json.loads(option("--mcp-config"))["mcpServers"]["orrery"]
-    send(type="system", subtype="init", agents=[option("--agent")], tools=["StructuredOutput"])
+    config = (json.loads(option("--mcp-config"))["mcpServers"]["orrery"]
+              if "--mcp-config" in sys.argv else {"command": sys.argv[2]})
+    send(type="system", subtype="init", agents=[option("--agent")] if "--agent" in sys.argv else [], tools=["StructuredOutput"])
     with socket.socket(socket.AF_UNIX) as sock:
         sock.connect(sys.argv[1])
         stream = sock.makefile("r")

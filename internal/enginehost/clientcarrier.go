@@ -231,7 +231,12 @@ func clientNameOf(kind orreryv1.DeviceKind) string {
 
 // engine returns the Engine service over the carrier's commands, which answers as serve's Engine service does.
 func (c *ClientCarrier) engine() *service {
-	return &service{commands: c.cfg.Commands, steps: c.cfg.Steps}
+	// The device registry has already authenticated this queued message.
+	return &service{
+		commands:  c.cfg.Commands,
+		steps:     c.cfg.Steps,
+		ownerPeer: func(context.Context) bool { return c.cfg.OwnerPeer != nil },
+	}
 }
 
 // decodeMessage returns the ClientMessage the device sent, read from msg's stored body.

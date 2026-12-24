@@ -4,12 +4,20 @@ This document explains how orrery works in this tree: which processes run, what 
 
 Wire formats, option values, file modes and exit codes live in [the reference](reference.md). This document points there instead of repeating it. [The engine protocol findings](engine-protocol.md) record what the Claude Code stream-json protocol does, as a recording showed it.
 
-## Manual software delivery
+## Software delivery
 
 The [delivery responsibilities](delivery/state.md) can span sessions. The controller serves the
 [private operations](delivery/operator.md) alongside the [steps](#steps) it uses for execution. Only the
 local session listener mounts Delivery. The Unix peer and holder records identify the caller. The controller
 checks the current generation, execution intent and responsible invocation before accepting a decision.
+
+The separate `Designs` service accepts conversational submissions and scoped reads on the session socket
+and the fleet relay. The node verifies the caller against its local holder, replacing any supplied
+attestation. The relay identifies the node and the controller checks the session's host and kind.
+The controller records owner provenance at prompt intake. A conversational Director cites that message
+when choosing draft, agreement or implementation for each Design. An appointed Director instead
+references the latest owner message on its assigned Design. New agreements use the same generation,
+Git retention and scheduling rules as the private owner command.
 
 Each Design has a PostgreSQL version and a protobuf record. The controller serializes decisions on one Design.
 A write commits the decision, the roles or notices it makes due, and the operation receipt together. The

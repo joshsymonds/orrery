@@ -1,0 +1,195 @@
+package integration_test
+
+import (
+	"encoding/json"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/joshsymonds/orrery/internal/waittest"
+)
+
+func (p *deliveryProject) conversation(t *testing.T, prompt string) *deliveryPeer {
+	t.Helper()
+	id := p.start(t, p.repo, prompt)
+	guard, stop := waittest.Guard(t)
+	defer stop()
+	select {
+	case conn := <-p.requests:
+		t.Cleanup(func() { conn.Close() })
+		d := &deliveryPeer{in: json.NewDecoder(conn), out: json.NewEncoder(conn)}
+		if err := d.in.Decode(d); err != nil || d.Session != id {
+			t.Fatalf("expected conversation %s: %+v %v", id, d, err)
+		}
+		return d
+	case <-guard:
+		t.Fatal("no conversation")
+	}
+	return nil
+}
+
+func (p *deliveryProject) proposal(id, mode, words string) fields {
+	return fields{"operationId": "record-" + id, "designId": id, "intent": "Render lists as JSON",
+		"decision": "DESIGN_DECISION_" + mode, "ownerInstruction": words, "repository": p.repo, "base": p.base,
+		"blueprints": []fields{{"id": "empty", "expected": "list prints []"}}}
+}
+
+func submitDesigns(t *testing.T, d *deliveryPeer, items ...fields) string {
+	t.Helper()
+	return d.run(t, fields{"tool": "delivery_submit", "input": fields{"designs": items}}, true)
+}
+
+func TestConversationDelivery(t *testing.T) {
+	p := newDeliveryProject(t)
+	stepReadoptWrite(
+		t,
+		filepath.Join(p.root, "config", "orrery", "role-definitions.toml"),
+		"[astra-high]\nharness = \"claude\"\n",
+	)
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	const words = "Agree list without starting work and save second as a draft."
+	d := p.conversation(t, words)
+	a, b := p.proposal("list", "AGREE", words), p.proposal("second", "DRAFT", words)
+	bad := p.proposal("foreign", "START", "start everything")
+	got := submitDesigns(t, d, a, b, bad)
+	if !strings.Contains(got, "DESIGN_DECISION_AGREE") || !strings.Contains(got, "DESIGN_DECISION_DRAFT") ||
+		!strings.Contains(got, "refusal") {
+		t.Fatal(got)
+	}
+	s := p.inspect(t, 0).Design
+	if s.Generation != 1 || s.Agreements[0].AuthorizeWork || len(s.Invocations) != 0 ||
+		s.History[0].Actor != d.Session {
+		t.Fatal("agreement must be attributed and paused", s)
+	}
+	read := fields{"tool": "delivery_inspect", "input": fields{"designId": "second", "part": "agreement"}}
+	if body := d.run(t, read, true); !strings.Contains(body, "draft") || strings.Contains(body, "agreements") {
+		t.Fatal(body)
+	}
+	if code, _ := p.request(t, "Inspect", fields{"designId": "foreign"}); code == 200 {
+		t.Fatal("invented owner instruction succeeded")
+	}
+	duplicate := fields{
+		"operationId":        "changed",
+		"designId":           "list",
+		"expectedGeneration": 1,
+		"decision":           "DESIGN_DECISION_START",
+		"ownerInstruction":   words,
+	}
+	if result := submitDesigns(t, d, duplicate); !strings.Contains(result, "refusal") {
+		t.Error("same message authorized another decision", result)
+	}
+	other := p.conversation(t, words)
+	other.run(t, read, false)
+	list := fields{"tool": "delivery_inspect"}
+	if ids := d.run(t, list, true); !strings.Contains(ids, `["list","second"]`) {
+		t.Fatal(ids)
+	}
+	if ids := other.run(t, list, true); ids != "{}" {
+		t.Fatal(ids)
+	}
+	a["intent"] = "Different"
+	if result := submitDesigns(t, d, a); !strings.Contains(result, "refusal") {
+		t.Fatal(result)
+	}
+	a["intent"] = "Render lists as JSON"
+	if result := submitDesigns(t, other, b); !strings.Contains(result, "refusal") {
+		t.Fatal(result)
+	}
+	wantExit(t, daemon.stop(t), 0)
+	daemon = p.startOrreryd(t, true)
+	if again := submitDesigns(t, d, a, b, bad); got != again {
+		t.Fatalf("replay %s != %s", again, got)
+	}
+	const start = "Start work on second only."
+	wantExit(t, p.orrery(t, "session", "say", d.Session, start), 0)
+	if text := d.run(t, fields{"notice": true}, true); !strings.Contains(text, start) {
+		t.Fatal(text)
+	}
+	begin := fields{
+		"operationId":      "start",
+		"designId":         "second",
+		"expectedDraft":    "record-second",
+		"ownerInstruction": start,
+		"decision":         "DESIGN_DECISION_START",
+	}
+	begin["expectedDraft"] = "old"
+	if result := submitDesigns(t, d, begin); !strings.Contains(result, "refusal") {
+		t.Fatal(result)
+	}
+	begin["expectedDraft"] = "record-second"
+	if result := submitDesigns(t, d, begin); !strings.Contains(result, "EXECUTION_INTENT_ACTIVE") {
+		t.Fatal(result)
+	}
+	p.next(t, "Director", "agreement")
+	if s = p.inspect(t, 0).Design; len(s.Invocations) != 0 {
+		t.Fatal(s)
+	}
+}
+
+func TestConversationDirector(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	a := p.agreement()
+	a["authorizeWork"] = false
+	delete(a, "artifact")
+	delete(a, "destinations")
+	if code, b := p.request(t, "Agree", a); code != 200 {
+		t.Fatal(b)
+	}
+	const text = "Start work on this Design now."
+	p.control(t, "ask", "message", text)
+	d := p.next(t, "Director", "owner message")
+	request := fields{
+		"operationId":        "start",
+		"designId":           "list",
+		"decision":           "DESIGN_DECISION_START",
+		"ownerInstruction":   text,
+		"expectedGeneration": 1,
+	}
+	if got := submitDesigns(t, d, request); !strings.Contains(got, "EXECUTION_INTENT_ACTIVE") {
+		t.Fatal(got)
+	}
+	next := p.next(t, "Director", "amendment")
+	if next.Session == d.Session {
+		t.Fatal("missing current Director")
+	}
+	if s := p.inspect(t, 0).Design; s.Generation != 2 || !s.Agreements[1].AuthorizeWork || len(s.Invocations) != 2 {
+		t.Fatal(s)
+	}
+}
+
+func TestConversationBatch(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	const words = "Submit all four for agreement without starting work. Keep notes as a draft."
+	d := p.conversation(t, words)
+	items := make([]fields, 0, 6)
+	for _, id := range []string{"list", "search", "export", "import"} {
+		items = append(items, p.proposal(id, "AGREE", words))
+	}
+	items = append(items, p.proposal("notes", "DRAFT", words))
+	bad := p.proposal("bad", "START", "starting work")
+	items = append(items, bad)
+	result := submitDesigns(t, d, items...)
+	if strings.Count(result, "DESIGN_DECISION_AGREE") != 4 || strings.Count(result, "refusal") != 1 ||
+		strings.Count(result, "EXECUTION_INTENT_PAUSED") != 5 {
+		t.Fatal(result)
+	}
+	for _, item := range items[:4] {
+		code, body := p.request(t, "Inspect", fields{"designId": item["designId"]})
+		if code != 200 || strings.Contains(body, "invocations") || !strings.Contains(body, "EXECUTION_INTENT_PAUSED") {
+			t.Fatal(body)
+		}
+	}
+	// A draft can be withdrawn without agreeing to it just to close it.
+	control := fields{"designId": "notes", "operationId": "archive", "execution": "EXECUTION_INTENT_WITHDRAWN"}
+	if code, body := p.request(t, "Control", control); code != 200 {
+		t.Fatal(body)
+	}
+	if list := d.run(t, fields{"tool": "delivery_inspect"}, true); strings.Contains(list, "notes") {
+		t.Fatal(list)
+	}
+}

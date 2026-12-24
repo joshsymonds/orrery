@@ -454,9 +454,11 @@ func TestOtherSessionsKeepTheStandaloneTools(t *testing.T) {
 			full := mcpToolNames(t, getenv, daemon)
 			step := mcpToolNames(t, getenv, daemon, "--step")
 			for _, names := range [][]string{full, step, commandToolNames(t, getenv, daemon)} {
+				conversation := session != "" && slices.Contains(names, "cron_list")
 				if !slices.Contains(names, "step_start") || slices.Contains(names, "delivery_act") ||
-					slices.Contains(names, "delivery_inspect") {
-					t.Errorf("tools = %v, want the standalone tools and no delivery tool", names)
+					slices.Contains(names, "delivery_inspect") != conversation ||
+					slices.Contains(names, "delivery_submit") != conversation {
+					t.Errorf("tools = %v, want standalone tools and conversation access %t", names, conversation)
 				}
 			}
 			if !slices.Contains(full, "cron_list") || slices.Contains(step, "cron_list") {
@@ -747,6 +749,9 @@ func TestDeliveryRoleToolChoices(t *testing.T) {
 			)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if _, ok := table.Lookup("delivery_submit"); ok != (tc.tag == "d1") {
+				t.Fatalf("submission offered to %s: %t", tc.tag, ok)
 			}
 			for _, tool := range table.Tools() {
 				if tool.Name != "delivery_act" {

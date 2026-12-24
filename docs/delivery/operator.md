@@ -1,4 +1,67 @@
-# Manual delivery on a private controller
+# Starting Delivery
+
+## From a conversation
+
+Tell the Director what to record in an ordinary held conversation. One message can cover several Designs
+and give each a different mandate. For example, “Keep search as a draft, agree the catalog Design without
+starting work, and start implementation of the comparison Design.” The Director interprets your intent
+and calls `delivery_submit`. Ask about the result in the same conversation. The Director can use
+`delivery_inspect` to recover the records after a restart.
+
+| Decision | Result |
+|---|---|
+| `DESIGN_DECISION_DRAFT` | Save a proposal. An existing agreement and its execution stay in force. A first draft has no agreement or work authority. |
+| `DESIGN_DECISION_AGREE` | Record an agreed revision with implementation authority withheld. |
+| `DESIGN_DECISION_START` | Record an agreement with implementation authority. First authorization queues a Director to commission Changes. A prior explicit pause on authorized work survives amendment. |
+
+The controller checks the caller, the source and text of the latest owner message, the revision and prior
+use of that message for this Design. **The Director judges the meaning of the message**, including which
+Designs it covers. Use conversational submission with trusted agents and repositories. These decisions
+cannot authorize publication. Use the private owner commands for publication settings and for control
+of running work.
+
+### Tool and CLI example
+
+After the owner says “Save list as a draft”, the session can use the following CLI call or pass the
+same JSON to the MCP tool. The owner does not need to run a command.
+
+```sh
+orrery tool delivery_submit <<'JSON'
+{
+  "designs": [{
+    "operationId": "propose-list",
+    "designId": "list",
+    "decision": "DESIGN_DECISION_DRAFT",
+    "ownerInstruction": "Save list as a draft",
+    "intent": "Render lists as JSON",
+    "blueprints": [{"id":"empty","expected":"list prints []"}]
+  }]
+}
+JSON
+echo '{}' | orrery tool delivery_inspect
+echo '{"designId":"list","part":"agreement"}' | orrery tool delivery_inspect
+```
+
+For an agreement, include an absolute `repository` on the **controller**, a full Git commit in `base`,
+`intent`, and `blueprints` with distinct IDs and expectations. Include any constraints and mandatory checks.
+For a draft, supply intent, identifiers and the owner decision. The owner can withdraw a first draft
+through `delivery control` with generation zero and `EXECUTION_INTENT_WITHDRAWN`. For any update supply
+`expectedGeneration` (zero before agreement) and `expectedDraft` (the pending draft operation ID, if any).
+Omit the content to use that draft or, when there is none, the current agreement. Otherwise provide the
+complete replacement. The default role profiles below apply to new agreements.
+
+Read every entry of `results`. A successful entry gives the decision, generation and execution state at
+that commit. A refusal affects only that item. An identical retry with the same operation ID returns the
+original receipt, including after restart. Inspect current state before amending. An owner message supports
+one decision per Design. A later message can authorize another decision. Quote the latest full message in
+`ownerInstruction`. A message predating support for verified prompts cannot be used for a new submission.
+
+A commissioned Director can use the same tool for its own Design following an owner message sent by
+`delivery tell`. Other commissioned roles and ordinary steps cannot submit. Upgrade the controller and
+node together for remote conversations. The node verifies the session and the controller keeps the
+repository, model profiles and execution on its own host.
+
+## Private owner commands
 
 Run the owner commands on the Linux controller host in a shell outside a held session. They use
 `orreryd --sessions` and its private Unix socket. You can select a private daemon with

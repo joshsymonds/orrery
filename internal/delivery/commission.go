@@ -352,36 +352,46 @@ func (c *Controller) Agree(
 	}
 	out := &v1.AgreeResponse{DesignId: a.DesignId, Generation: a.ExpectedGeneration + 1}
 	err := c.write(ctx, owner, a, out, func(s *state) error {
-		if a.ExpectedGeneration != s.Generation {
-			return stale("agreement changed")
-		}
-		if err := validateAgreement(ctx, a); err != nil {
+		if err := c.applyAgreement(ctx, s, a); err != nil {
 			return err
 		}
-		maskAgreement(a)
-		cause := "agreement"
-		if s.Generation > 0 {
-			if a.Repository != s.agreement().Repository {
-				return invalid("a different repository needs a new Design")
-			}
-			if settingsOnly(s.agreement(), a) {
-				c.updateSettings(s, a)
-				out.Generation = s.Generation
-				return nil
-			}
-			cause = "amendment"
-			s.retireQueued()
-		}
-		if err := workspace.Pin(ctx, a.Repository, a.Base); err != nil {
-			return fmt.Errorf("retain agreement base: %w", err)
-		}
-		c.recordAgreement(s, a, cause)
+		out.Generation = s.Generation
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
 	return connect.NewResponse(out), nil
+}
+
+// applyAgreement is shared by the owner's private command and a Director
+// recording an owner decision. Both have the same generation and retention rules.
+func (c *Controller) applyAgreement(ctx context.Context, s *state, a *v1.AgreeRequest) error {
+	if a.ExpectedGeneration != s.Generation {
+		return stale("agreement changed")
+	}
+	if err := validateAgreement(ctx, a); err != nil {
+		return err
+	}
+	maskAgreement(a)
+	s.Draft = nil
+	cause := "agreement"
+	if s.Generation > 0 {
+		if a.Repository != s.agreement().Repository {
+			return invalid("a different repository needs a new Design")
+		}
+		if settingsOnly(s.agreement(), a) {
+			c.updateSettings(s, a)
+			return nil
+		}
+		cause = "amendment"
+		s.retireQueued()
+	}
+	if err := workspace.Pin(ctx, a.Repository, a.Base); err != nil {
+		return fmt.Errorf("retain agreement base: %w", err)
+	}
+	c.recordAgreement(s, a, cause)
+	return nil
 }
 
 func (c *Controller) recordAgreement(s *state, a *v1.AgreeRequest, cause string) {
@@ -451,7 +461,8 @@ func (c *Controller) Control(
 	m := r.Msg
 	out := new(v1.ControlResponse)
 	err := c.write(ctx, owner, m, out, func(s *state) error {
-		if s.Generation == 0 || s.Generation != m.Generation {
+		withdrawDraft := s.Draft != nil && m.GetExecution() == withdrawn
+		if s.Generation != m.Generation || s.Generation == 0 && !withdrawDraft {
 			return stale("unknown Design revision")
 		}
 		if err := c.control(ctx, s, m); err != nil {

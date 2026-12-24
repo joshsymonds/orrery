@@ -11,12 +11,16 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/delivery/peer"
+	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	"github.com/joshsymonds/orrery/internal/protocol"
 )
 
 // ForwardConfig configures Forward: the controller's relay address, the dialer that reaches it over the tailnet, the
 // logger, and the wait between two dials of a controller that cannot be reached.
 type ForwardConfig struct {
+	// StateDir holds the local session holders used to verify conversational Design calls.
+	StateDir string
 	// Address is the controller's relay address, as host:port.
 	Address string
 	// Dial connects to Address over the tailnet, as net.Dialer.DialContext does. Nil is the DialContext of a net.Dialer.
@@ -76,7 +80,8 @@ func Forward(ctx context.Context, ln net.Listener, cfg ForwardConfig) error {
 		ErrorLog:      slog.NewLogLogger(logger.Handler(), slog.LevelWarn),
 	}
 	srv := &http.Server{
-		Handler:           fullDuplex(proxy, logger),
+		Handler:           fullDuplex(sessionForwarder{proxy, cfg.StateDir}, logger),
+		ConnContext:       peer.ConnContext,
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ReadHeaderTimeout: headerTimeout,
 	}
@@ -114,4 +119,23 @@ func fullDuplex(next http.Handler, logger *slog.Logger) http.Handler {
 		}
 		next.ServeHTTP(w, req)
 	})
+}
+
+// sessionForwarder replaces caller claims with the node's own observation
+// before the proxy forwards a conversational Design request.
+type sessionForwarder struct {
+	next     http.Handler
+	stateDir string
+}
+
+func (f sessionForwarder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	r.Header.Del(verifiedSession)
+	switch r.URL.Path {
+	case enginev1connect.DesignsSubmitDesignsProcedure, enginev1connect.DesignsReadDesignProcedure:
+		session := r.Header.Get(protocol.HeaderSession)
+		if session != "" && peer.Authorize(r.Context(), f.stateDir, session) == nil {
+			r.Header.Set(verifiedSession, session)
+		}
+	}
+	f.next.ServeHTTP(w, r)
 }

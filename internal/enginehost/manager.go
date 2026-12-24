@@ -574,13 +574,14 @@ func (m *Manager) Reach(ctx context.Context, id string) (SessionReach, error) {
 // name of the host the session runs on: empty or the controller's own name runs it on the controller, and a name in
 // Config.Hosts runs it there (see resolveHost).
 type StartRequest struct {
-	Harness string
-	Dir     string
-	Prompt  string
-	Model   string
-	ID      string
-	Client  string
-	Host    string
+	OwnerVerified bool
+	Harness       string
+	Dir           string
+	Prompt        string
+	Model         string
+	ID            string
+	Client        string
+	Host          string
 }
 
 // Start starts a session as req describes and returns its id. An empty req.ID mints one. A non-empty req.ID must be 32
@@ -713,7 +714,13 @@ func (m *Manager) start(ctx context.Context, id string, req StartRequest) (strin
 	add := store.EngineAdd{ID: id, Dir: req.Dir, State: string(protocol.StateWorking), Host: place.name,
 		Harness: sp.harness, Model: sp.model, Effort: sp.effort}
 	launch := store.EngineLaunch{ID: id, Model: sp.model, Effort: sp.effort}
-	prompt := store.EnginePrompt{ID: id, Text: req.Prompt, WriteID: writeID, Client: req.Client}
+	prompt := store.EnginePrompt{
+		ID:            id,
+		Text:          req.Prompt,
+		WriteID:       writeID,
+		Client:        req.Client,
+		OwnerVerified: req.OwnerVerified,
+	}
 	queued := store.EnginePromptState{ID: id, WriteID: writeID, State: store.PromptQueued}
 	if err = m.writer.Commit(ctx, id, add, launch, prompt, queued); err != nil {
 		m.unlockSession(id, lock)
@@ -834,10 +841,11 @@ func (m *Manager) Seen(ctx context.Context, id string) error {
 // PromptID is replaced by a minted one, so the message is stored under a prompt id like every other. Client is the
 // X-Orrery-Client of the request, stored with the prompt; empty when none was sent.
 type SayRequest struct {
-	ID       string
-	Text     string
-	PromptID string
-	Client   string
+	OwnerVerified bool
+	ID            string
+	Text          string
+	PromptID      string
+	Client        string
 }
 
 // Say sends req.Text to the session req.ID as its next prompt. A session that is not live is resumed first, from its
@@ -926,7 +934,12 @@ func (m *Manager) say(ctx context.Context, req SayRequest, sender string) error 
 	live, err := m.live(req.ID)
 	if errors.Is(err, ErrNoSession) {
 		message := store.EnginePrompt{
-			ID: req.ID, Text: req.Text, PromptID: req.PromptID, Sender: sender, Client: req.Client,
+			ID:            req.ID,
+			Text:          req.Text,
+			PromptID:      req.PromptID,
+			Sender:        sender,
+			Client:        req.Client,
+			OwnerVerified: req.OwnerVerified,
 		}
 		var queued bool
 		live, queued, err = m.resumeOrQueue(ctx, req.ID, &message, nil)
@@ -984,7 +997,12 @@ func (m *Manager) decide(ctx context.Context, live *liveSession, req SayRequest,
 		return nil, errSessionEnded
 	}
 	message := store.EnginePrompt{
-		ID: live.id, Text: req.Text, PromptID: req.PromptID, Sender: sender, Client: req.Client,
+		ID:            live.id,
+		Text:          req.Text,
+		PromptID:      req.PromptID,
+		Sender:        sender,
+		Client:        req.Client,
+		OwnerVerified: req.OwnerVerified,
 	}
 	if err := m.declineLocked(ctx, live); err != nil {
 		return nil, err

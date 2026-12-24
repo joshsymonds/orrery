@@ -45,7 +45,11 @@ func NewTable(steps enginev1connect.StepsClient, opts ...Option) (*Table, error)
 	if err != nil {
 		return nil, fmt.Errorf("new orrery server: %w", err)
 	}
-	return sortedTable(slices.Concat(stepList, cronList), serverInstructions, stepInstructions)
+	conversation, err := conversationTools(set)
+	if err != nil {
+		return nil, fmt.Errorf("new orrery server: %w", err)
+	}
+	return sortedTable(slices.Concat(stepList, cronList, conversation), serverInstructions, stepInstructions)
 }
 
 // sortedTable returns the table of tools in name order, whose servers send instructions and stepInstructions.

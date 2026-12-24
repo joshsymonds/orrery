@@ -1,0 +1,268 @@
+package delivery
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"path/filepath"
+	"strings"
+
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
+
+	"github.com/joshsymonds/orrery/internal/delivery/capture"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/orrery/internal/hostrelay"
+	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+const (
+	draftDecision = v1.DesignDecision_DESIGN_DECISION_DRAFT
+	agreeDecision = v1.DesignDecision_DESIGN_DECISION_AGREE
+	startDecision = v1.DesignDecision_DESIGN_DECISION_START
+)
+
+// OwnerPeer marks a private owner or serve connection at the time of a prompt.
+// The session calling a tool later cannot set this bit.
+func (c *Controller) OwnerPeer(ctx context.Context) bool {
+	return c.authorize(ctx, "") == nil
+}
+
+func (c *Controller) conversation(ctx context.Context, h http.Header) (string, error) {
+	id := h.Get(protocol.HeaderSession)
+	if id == "" {
+		return "", denied("submit from an owner conversation or use delivery agree outside Orrery")
+	}
+	host := hostrelay.VerifiedSessionHost(ctx, h, id)
+	if host == "" {
+		if err := c.authorize(ctx, id); err != nil {
+			return "", err
+		}
+		host = c.host
+	}
+	row, err := c.db.EngineSession(ctx, id)
+	if err != nil || row.Host != host || (row.Kind != store.KindEngine && protocol.DeliveryRoleHint(id) != "Director") {
+		return "", denied("use the owner conversation on its original host")
+	}
+	return id, nil
+}
+
+// SubmitDesigns commits each decision independently. A caller recovering a lost
+// response may repeat the batch, including items already committed.
+func (c *Controller) SubmitDesigns(
+	ctx context.Context,
+	r *connect.Request[v1.SubmitDesignsRequest],
+) (*connect.Response[v1.SubmitDesignsResponse], error) {
+	actor, err := c.conversation(ctx, r.Header())
+	if err != nil {
+		return nil, err
+	}
+	if len(r.Msg.Designs) == 0 {
+		return nil, invalid("supply at least one Design")
+	}
+	out := new(v1.SubmitDesignsResponse)
+	for _, item := range r.Msg.Designs {
+		result := new(v1.DesignReceipt)
+		err = c.write(ctx, actor, item, result, func(s *state) error {
+			return c.submit(ctx, s, actor, item, result)
+		})
+		if err != nil {
+			if errors.Is(err, store.ErrCommitUnknown) {
+				return nil, refuse(
+					connect.CodeUnavailable,
+					"unconfirmed Design submission; repeat with the same operation IDs",
+				)
+			}
+			if ctx.Err() != nil {
+				return nil, errors.Join(ctx.Err())
+			}
+			result = &v1.DesignReceipt{DesignId: item.DesignId, OperationId: item.OperationId, Refusal: err.Error()}
+		}
+		out.Results = append(out.Results, result)
+	}
+	return connect.NewResponse(out), nil
+}
+
+func (c *Controller) submit(
+	ctx context.Context,
+	s *state,
+	actor string,
+	m *v1.DesignSubmission,
+	out *v1.DesignReceipt,
+) error {
+	if m.ExpectedGeneration != s.Generation || m.ExpectedDraft != s.Draft.GetOperationId() {
+		return stale("revision changed; inspect the current agreement and draft")
+	}
+	source, err := c.instruction(ctx, s, actor, m.OwnerInstruction)
+	if err != nil {
+		return err
+	}
+	a, err := s.proposed(m)
+	if err != nil {
+		return err
+	}
+	switch m.Decision {
+	case draftDecision:
+		if a.Intent == "" {
+			return invalid("give the draft an intent")
+		}
+		maskAgreement(a)
+		s.Draft = a
+		if s.Generation == 0 {
+			s.Execution = paused
+		}
+		c.history(s, actor, m.OperationId, "draft", "", subject(designKind, s.id))
+		s.History[len(s.History)-1].Proposal = a
+	case agreeDecision, startDecision:
+		if applyErr := c.applyAgreement(ctx, s, a); applyErr != nil {
+			return applyErr
+		}
+	default:
+		return invalid("choose draft, agree or start according to the owner's request")
+	}
+	if !protocol.DeliverySession(actor) {
+		s.record.Conversation = actor
+	}
+	h := s.History[len(s.History)-1]
+	h.Actor = actor
+	h.Detail = strings.TrimSpace(source + "\n" + h.Detail)
+	out.DesignId, out.OperationId, out.Decision = s.id, m.OperationId, m.Decision
+	out.Generation, out.Execution = s.Generation, s.Execution
+	return nil
+}
+
+func (s *state) proposed(m *v1.DesignSubmission) (*v1.AgreeRequest, error) {
+	a := &v1.AgreeRequest{
+		Intent:      m.Intent,
+		Constraints: m.Constraints,
+		Repository:  m.Repository,
+		Base:        m.Base,
+		Blueprints:  m.Blueprints,
+		Checks:      m.Checks,
+	}
+	if proto.Equal(a, &v1.AgreeRequest{}) {
+		switch {
+		case s.Draft != nil:
+			a = proto.CloneOf(s.Draft)
+		case s.Generation > 0:
+			a = proto.CloneOf(s.agreement())
+		default:
+			return nil, invalid("supply Design content")
+		}
+	}
+	if s.Generation > 0 {
+		current := s.agreement()
+		if len(current.Destinations) > 0 || current.Artifact != "" {
+			return nil, denied("use the private owner command to amend a Design with publication settings")
+		}
+		a.Profiles = current.Profiles
+		a.CheckTimeoutSeconds = current.CheckTimeoutSeconds
+	}
+	if a.Repository != "" {
+		a.Repository = filepath.Clean(a.Repository)
+	}
+	a.DesignId, a.OperationId, a.ExpectedGeneration = m.DesignId, m.OperationId, m.ExpectedGeneration
+	a.AuthorizeWork = m.Decision == startDecision
+	return a, nil
+}
+
+// ReadDesign scopes every read, including the index, to the originating conversation.
+func (c *Controller) ReadDesign(
+	ctx context.Context,
+	r *connect.Request[v1.ReadDesignRequest],
+) (*connect.Response[v1.ReadDesignResponse], error) {
+	actor, err := c.conversation(ctx, r.Header())
+	if err != nil {
+		return nil, err
+	}
+	m := r.Msg
+	if m.DesignId == "" {
+		ids, e := c.db.OpenDeliveryIDs(ctx)
+		if e != nil {
+			return nil, fmt.Errorf("list open Designs: %w", e)
+		}
+		out := new(v1.ReadDesignResponse)
+		for _, id := range ids {
+			s, readErr := c.snapshot(ctx, id)
+			if readErr != nil {
+				return nil, readErr
+			}
+			if s.record.Conversation == actor {
+				out.Designs = append(out.Designs, id)
+			}
+		}
+		return connect.NewResponse(out), nil
+	}
+	if !validID(m.DesignId) {
+		return nil, invalid("supply a Design ID")
+	}
+	s, err := c.load(ctx, m.DesignId)
+	if err != nil {
+		return nil, err
+	}
+	if s.record.Conversation != actor {
+		return nil, denied("select a Design from this conversation")
+	}
+	part := m.Part
+	if part == "" {
+		part = "index"
+	}
+	view, err := c.view(ctx, s, "", &v1.InspectRequest{DesignId: m.DesignId, Part: part, Id: m.Id})
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(
+		&v1.ReadDesignResponse{Design: view.Msg.Design, Version: s.version, Diff: view.Msg.Diff},
+	), nil
+}
+
+// The Director judges what the owner requested. Bind its decision to the
+// actual message, never to provider text, a tool return or a step brief.
+func (c *Controller) instruction(ctx context.Context, s *state, actor, words string) (string, error) {
+	words = strings.TrimSpace(words)
+	if words == "" {
+		return "", invalid("cite the owner's instruction")
+	}
+	if protocol.DeliverySession(actor) {
+		return s.directorInstruction(actor, words)
+	}
+	if s.version != 0 && s.record.Conversation != actor {
+		return "", denied("choose a new Design ID or use the originating conversation")
+	}
+	seq, text, err := c.db.DesignInstruction(ctx, actor)
+	if err != nil {
+		return "", fmt.Errorf("check owner instruction: %w", err)
+	}
+	if strings.TrimSpace(text) != words {
+		return "", denied("cite the latest owner message in full and verbatim")
+	}
+	if seq <= s.record.InstructionSeq {
+		return "", stale("owner message already recorded for this Design")
+	}
+	s.record.InstructionSeq = seq
+	return fmt.Sprintf("owner message %d: %s", seq, capture.Summary(words)), nil
+}
+
+func (s *state) directorInstruction(actor, words string) (string, error) {
+	i := s.invocation(actor)
+	if i == nil || i.Role != director || i.State != running || !s.authorized(i) {
+		return "", denied("submit as the active Director of this Design")
+	}
+	for n := len(s.History) - 1; n >= 0; n-- {
+		h := s.History[n]
+		if h.Actor != owner {
+			continue
+		}
+		if h.Generation != s.Generation || h.Cause != "message" || strings.TrimSpace(h.Detail) != words {
+			break
+		}
+		if h.OperationId == s.record.DirectorMessage {
+			return "", stale("owner message already recorded for this Design")
+		}
+		s.record.DirectorMessage = h.OperationId
+		return "owner message " + h.OperationId, nil
+	}
+	return "", denied("cite the current owner message for this Design")
+}

@@ -123,6 +123,38 @@ func (q *Queries) InsertDeliveryOutput(ctx context.Context, arg InsertDeliveryOu
 	return err
 }
 
+const latestDesignInstruction = `-- name: LatestDesignInstruction :one
+SELECT e.seq, e.payload, e.kind, CAST(COALESCE((
+    SELECT state FROM prompt_states WHERE session_id = e.session_id AND write_id = e.write_id
+    ORDER BY seq DESC LIMIT 1
+), '') AS TEXT) AS state
+FROM events e
+WHERE e.session_id = $1 AND (e.kind = 'engine_interrupt' OR
+    (e.kind = 'engine_prompt' AND COALESCE(orrery_internal.project_json(e.payload) #>> '{sender}', '') IN ('', 'owner')))
+ORDER BY e.seq DESC LIMIT 1
+`
+
+type LatestDesignInstructionRow struct {
+	Seq     int64
+	Payload string
+	Kind    string
+	State   string
+}
+
+// Only the opener (no sender) and subsequent owner messages carry intent.
+// A later interrupt or canceled instruction must not expose an older grant.
+func (q *Queries) LatestDesignInstruction(ctx context.Context, sessionID string) (LatestDesignInstructionRow, error) {
+	row := q.db.QueryRowContext(ctx, latestDesignInstruction, sessionID)
+	var i LatestDesignInstructionRow
+	err := row.Scan(
+		&i.Seq,
+		&i.Payload,
+		&i.Kind,
+		&i.State,
+	)
+	return i, err
+}
+
 const listOpenDeliveryIDs = `-- name: ListOpenDeliveryIDs :many
 SELECT id FROM deliveries WHERE NOT closed ORDER BY id
 `

@@ -235,6 +235,7 @@ message HistoryEntry {
   int64 version = 8;
   Commission commission = 9;
   Assessment assessment = 10;
+  AgreeRequest proposal = 11;
 }
 
 message Change {
@@ -418,6 +419,8 @@ message Design {
   reserved 17;
   // Scoped total for index readers. Use observations to read earlier entries.
   int64 observation_count = 18;
+  // A proposed revision grants no authority. Its operation ID identifies the draft.
+  AgreeRequest draft = 19;
 }
 
 // Controller-only persistence envelope. Never served as an Inspect response.
@@ -426,9 +429,71 @@ message DeliveryRecord {
   map<string, OperationReceipt> operations = 2;
   // Observation IDs whose sanitized bodies are stored separately, keyed by Design and ID.
   map<string, bool> outputs = 3;
+  string conversation = 4;
+  int64 instruction_seq = 5;
+  string director_message = 6;
 }
 
 message OperationReceipt {
   bytes fingerprint = 1;
   bytes response = 2;
+}
+
+// A held owner conversation may submit and read only its own Designs.
+// The private Delivery service remains local to the controller.
+service Designs {
+  rpc SubmitDesigns(SubmitDesignsRequest) returns (SubmitDesignsResponse);
+  rpc ReadDesign(ReadDesignRequest) returns (ReadDesignResponse);
+}
+
+enum DesignDecision {
+  DESIGN_DECISION_UNSPECIFIED = 0;
+  DESIGN_DECISION_DRAFT = 1;
+  DESIGN_DECISION_AGREE = 2;
+  DESIGN_DECISION_START = 3;
+}
+
+message DesignSubmission {
+  string operation_id = 1;
+  string design_id = 2;
+  DesignDecision decision = 3;
+  string intent = 4;
+  string repository = 5;
+  string base = 6;
+  repeated Blueprint blueprints = 7;
+  string constraints = 8;
+  repeated string checks = 9;
+  int64 expected_generation = 10;
+  string expected_draft = 11;
+  string owner_instruction = 12;
+}
+
+message SubmitDesignsRequest {
+  repeated DesignSubmission designs = 1;
+}
+
+message DesignReceipt {
+  string design_id = 1;
+  string operation_id = 2;
+  DesignDecision decision = 3;
+  int64 generation = 4;
+  ExecutionIntent execution = 5;
+  string refusal = 6;
+}
+
+message SubmitDesignsResponse {
+  repeated DesignReceipt results = 1;
+}
+
+message ReadDesignRequest {
+  string design_id = 1;
+  string part = 2;
+  string id = 3;
+}
+
+message ReadDesignResponse {
+  Design design = 1;
+  int64 version = 2;
+  string diff = 3;
+  repeated string designs = 4;
 }

@@ -77,6 +77,9 @@ func (s *scope) add(kind v1.SubjectKind, ids ...string) {
 // addDesign adds every subject.
 func (s *scope) addDesign(d *v1.Design) {
 	s.whole = true
+	if d.Draft != nil {
+		s.add(designKind, d.Draft.DesignId)
+	}
 	for _, a := range d.Agreements {
 		s.add(designKind, a.DesignId)
 	}
@@ -157,6 +160,7 @@ func (s *scope) read(d *v1.Design) *v1.Design {
 	out := &v1.Design{Generation: d.Generation, Execution: d.Execution}
 	if s.whole {
 		out.Delivered = d.Delivered
+		out.Draft = d.Draft
 	}
 	out.Agreements = s.agreements(d)
 	out.Changes = keep(d.Changes, func(c *v1.Change) bool { return s.subjects[changeKind][c.Commission.GetId()] })

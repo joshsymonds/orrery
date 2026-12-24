@@ -13,7 +13,7 @@ import (
 )
 
 // newToolTable returns the table of the MCP tools. A delivery session, named by getenv's ORRERY_SESSION, gets the
-// delivery tools and no other. Any other caller gets the step and cron tools. The clients call their services on
+// delivery tools. Other callers get step and cron tools, plus Design tools in held conversations. The clients run on
 // the session socket and stamp the caller's session on their requests, read through getenv. The tools wait on opts'
 // clock. The table opens no listener and no store.
 func newToolTable(opts globals, getenv func(string) string) (*stepmcp.Table, error) {
@@ -30,11 +30,17 @@ func newToolTable(opts globals, getenv func(string) string) (*stepmcp.Table, err
 			delivery,
 			stepmcp.WithClock(opts.clock),
 			stepmcp.WithDeliveryRole(protocol.DeliveryRoleHint(session)),
+			stepmcp.WithDesigns(enginev1connect.NewDesignsClient(client, cli.SessionBaseURL, caller)),
 		)
 	} else {
 		steps := enginev1connect.NewStepsClient(client, cli.SessionBaseURL, caller)
 		crons := enginev1connect.NewCronsClient(client, cli.SessionBaseURL, caller)
-		table, err = stepmcp.NewTable(steps, stepmcp.WithCrons(crons), stepmcp.WithClock(opts.clock))
+		options := []stepmcp.Option{stepmcp.WithCrons(crons), stepmcp.WithClock(opts.clock)}
+		if session != "" {
+			designs := enginev1connect.NewDesignsClient(client, cli.SessionBaseURL, caller)
+			options = append(options, stepmcp.WithDesigns(designs))
+		}
+		table, err = stepmcp.NewTable(steps, options...)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("tool table: %w", err)

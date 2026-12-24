@@ -23,6 +23,8 @@ const _ = connect.IsAtLeastVersion1_13_0
 const (
 	// DeliveryName is the fully-qualified name of the Delivery service.
 	DeliveryName = "orrery.engine.v1.Delivery"
+	// DesignsName is the fully-qualified name of the Designs service.
+	DesignsName = "orrery.engine.v1.Designs"
 )
 
 // These constants are the fully-qualified names of the RPCs defined in this package. They're
@@ -41,6 +43,10 @@ const (
 	DeliveryActProcedure = "/orrery.engine.v1.Delivery/Act"
 	// DeliveryInspectProcedure is the fully-qualified name of the Delivery's Inspect RPC.
 	DeliveryInspectProcedure = "/orrery.engine.v1.Delivery/Inspect"
+	// DesignsSubmitDesignsProcedure is the fully-qualified name of the Designs's SubmitDesigns RPC.
+	DesignsSubmitDesignsProcedure = "/orrery.engine.v1.Designs/SubmitDesigns"
+	// DesignsReadDesignProcedure is the fully-qualified name of the Designs's ReadDesign RPC.
+	DesignsReadDesignProcedure = "/orrery.engine.v1.Designs/ReadDesign"
 )
 
 // DeliveryClient is a client for the orrery.engine.v1.Delivery service.
@@ -189,4 +195,100 @@ func (UnimplementedDeliveryHandler) Act(context.Context, *connect.Request[v1.Act
 
 func (UnimplementedDeliveryHandler) Inspect(context.Context, *connect.Request[v1.InspectRequest]) (*connect.Response[v1.InspectResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.engine.v1.Delivery.Inspect is not implemented"))
+}
+
+// DesignsClient is a client for the orrery.engine.v1.Designs service.
+type DesignsClient interface {
+	SubmitDesigns(context.Context, *connect.Request[v1.SubmitDesignsRequest]) (*connect.Response[v1.SubmitDesignsResponse], error)
+	ReadDesign(context.Context, *connect.Request[v1.ReadDesignRequest]) (*connect.Response[v1.ReadDesignResponse], error)
+}
+
+// NewDesignsClient constructs a client for the orrery.engine.v1.Designs service. By default, it
+// uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses, and sends
+// uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the connect.WithGRPC() or
+// connect.WithGRPCWeb() options.
+//
+// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
+// http://api.acme.com or https://acme.com/grpc).
+func NewDesignsClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) DesignsClient {
+	baseURL = strings.TrimRight(baseURL, "/")
+	designsMethods := v1.File_orrery_engine_v1_delivery_proto.Services().ByName("Designs").Methods()
+	return &designsClient{
+		submitDesigns: connect.NewClient[v1.SubmitDesignsRequest, v1.SubmitDesignsResponse](
+			httpClient,
+			baseURL+DesignsSubmitDesignsProcedure,
+			connect.WithSchema(designsMethods.ByName("SubmitDesigns")),
+			connect.WithClientOptions(opts...),
+		),
+		readDesign: connect.NewClient[v1.ReadDesignRequest, v1.ReadDesignResponse](
+			httpClient,
+			baseURL+DesignsReadDesignProcedure,
+			connect.WithSchema(designsMethods.ByName("ReadDesign")),
+			connect.WithClientOptions(opts...),
+		),
+	}
+}
+
+// designsClient implements DesignsClient.
+type designsClient struct {
+	submitDesigns *connect.Client[v1.SubmitDesignsRequest, v1.SubmitDesignsResponse]
+	readDesign    *connect.Client[v1.ReadDesignRequest, v1.ReadDesignResponse]
+}
+
+// SubmitDesigns calls orrery.engine.v1.Designs.SubmitDesigns.
+func (c *designsClient) SubmitDesigns(ctx context.Context, req *connect.Request[v1.SubmitDesignsRequest]) (*connect.Response[v1.SubmitDesignsResponse], error) {
+	return c.submitDesigns.CallUnary(ctx, req)
+}
+
+// ReadDesign calls orrery.engine.v1.Designs.ReadDesign.
+func (c *designsClient) ReadDesign(ctx context.Context, req *connect.Request[v1.ReadDesignRequest]) (*connect.Response[v1.ReadDesignResponse], error) {
+	return c.readDesign.CallUnary(ctx, req)
+}
+
+// DesignsHandler is an implementation of the orrery.engine.v1.Designs service.
+type DesignsHandler interface {
+	SubmitDesigns(context.Context, *connect.Request[v1.SubmitDesignsRequest]) (*connect.Response[v1.SubmitDesignsResponse], error)
+	ReadDesign(context.Context, *connect.Request[v1.ReadDesignRequest]) (*connect.Response[v1.ReadDesignResponse], error)
+}
+
+// NewDesignsHandler builds an HTTP handler from the service implementation. It returns the path on
+// which to mount the handler and the handler itself.
+//
+// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
+// and JSON codecs. They also support gzip compression.
+func NewDesignsHandler(svc DesignsHandler, opts ...connect.HandlerOption) (string, http.Handler) {
+	designsMethods := v1.File_orrery_engine_v1_delivery_proto.Services().ByName("Designs").Methods()
+	designsSubmitDesignsHandler := connect.NewUnaryHandler(
+		DesignsSubmitDesignsProcedure,
+		svc.SubmitDesigns,
+		connect.WithSchema(designsMethods.ByName("SubmitDesigns")),
+		connect.WithHandlerOptions(opts...),
+	)
+	designsReadDesignHandler := connect.NewUnaryHandler(
+		DesignsReadDesignProcedure,
+		svc.ReadDesign,
+		connect.WithSchema(designsMethods.ByName("ReadDesign")),
+		connect.WithHandlerOptions(opts...),
+	)
+	return "/orrery.engine.v1.Designs/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case DesignsSubmitDesignsProcedure:
+			designsSubmitDesignsHandler.ServeHTTP(w, r)
+		case DesignsReadDesignProcedure:
+			designsReadDesignHandler.ServeHTTP(w, r)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+}
+
+// UnimplementedDesignsHandler returns CodeUnimplemented from all methods.
+type UnimplementedDesignsHandler struct{}
+
+func (UnimplementedDesignsHandler) SubmitDesigns(context.Context, *connect.Request[v1.SubmitDesignsRequest]) (*connect.Response[v1.SubmitDesignsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.engine.v1.Designs.SubmitDesigns is not implemented"))
+}
+
+func (UnimplementedDesignsHandler) ReadDesign(context.Context, *connect.Request[v1.ReadDesignRequest]) (*connect.Response[v1.ReadDesignResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.engine.v1.Designs.ReadDesign is not implemented"))
 }

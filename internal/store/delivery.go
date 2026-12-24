@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -129,4 +130,27 @@ func (s *Store) DeliveryOutput(ctx context.Context, design, observation string) 
 		return nil, fmt.Errorf("read delivery output %s/%s: %w", design, observation, err)
 	}
 	return body, nil
+}
+
+// DesignInstruction identifies the latest owner message in an ordinary conversation.
+// Engine events, step results and withdrawn messages cannot supply a decision.
+func (s *Store) DesignInstruction(ctx context.Context, session string) (int64, string, error) {
+	row, err := sqlcgen.New(s.read).LatestDesignInstruction(ctx, session)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, "", nil
+	}
+	if err != nil {
+		return 0, "", fmt.Errorf("read owner message: %w", err)
+	}
+	if row.Kind != EventEnginePrompt || row.State == PromptCancelled || row.State == PromptDiscarded {
+		return 0, "", nil
+	}
+	var p enginePromptPayload
+	if err = json.Unmarshal([]byte(row.Payload), &p); err != nil {
+		return 0, "", fmt.Errorf("decode owner message: %w", err)
+	}
+	if !p.OwnerVerified {
+		return 0, "", nil
+	}
+	return row.Seq, p.Text, nil
 }

@@ -77,7 +77,15 @@ func (p *deliveryProject) script(t *testing.T) {
 	p.fakeClaude = filepath.Join(p.root, "provider")
 	if err = os.WriteFile(
 		p.fakeClaude,
-		fmt.Appendf(nil, "#!%s\nexec %q %q %q \"$@\"\n", p.shell, python, script, sock),
+		fmt.Appendf(
+			nil,
+			"#!%s\nexec %q %q %q %q \"$@\"\n",
+			p.shell,
+			python,
+			script,
+			sock,
+			filepath.Join(os.Getenv(binDirEnv), "orrery"),
+		),
 		0o700,
 	); err != nil {
 		t.Fatal(err)

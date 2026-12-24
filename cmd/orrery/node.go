@@ -223,6 +223,7 @@ func serveNode(ctx context.Context, cfg nodeConfig, stderr io.Writer, getenv fun
 	if err != nil {
 		return err
 	}
+	fwd.StateDir = stateDir
 	var local localSockets
 	if cfg.serveSessions {
 		if local, err = listenLocal(cfg, logger, getenv); err != nil {

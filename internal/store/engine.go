@@ -98,13 +98,14 @@ const (
 // X-Orrery-Client of the request that sent the prompt, stored only when non-empty. WriteID is the prompt's write id,
 // stored in the event's write_id column and left out of the payload.
 type EnginePrompt struct {
-	ID       string
-	Text     string
-	PromptID string
-	Sender   string
-	Round    int
-	Client   string
-	WriteID  string
+	OwnerVerified bool
+	ID            string
+	Text          string
+	PromptID      string
+	Sender        string
+	Round         int
+	Client        string
+	WriteID       string
 }
 
 // EngineLaunch starts tracking an engine session's consumed offset from zero. It sets consumed and replay_from to
@@ -284,11 +285,12 @@ type engineChangedPayload struct {
 }
 
 type enginePromptPayload struct {
-	Text     string `json:"text"`
-	PromptID string `json:"promptId,omitempty"`
-	Sender   string `json:"sender,omitempty"`
-	Round    int    `json:"round,omitempty"`
-	Client   string `json:"client,omitempty"`
+	OwnerVerified bool   `json:"ownerVerified,omitempty"`
+	Text          string `json:"text"`
+	PromptID      string `json:"promptId,omitempty"`
+	Sender        string `json:"sender,omitempty"`
+	Round         int    `json:"round,omitempty"`
+	Client        string `json:"client,omitempty"`
 }
 
 type engineBlockPayload struct {
@@ -520,7 +522,12 @@ func isEngineSession(ctx context.Context, queries *sqlcgen.Queries, session stri
 
 func (op EnginePrompt) applyEngine(ctx context.Context, queries *sqlcgen.Queries, now time.Time) error {
 	payload, err := json.Marshal(enginePromptPayload{
-		Text: op.Text, PromptID: op.PromptID, Sender: op.Sender, Round: op.Round, Client: op.Client,
+		Text:          op.Text,
+		PromptID:      op.PromptID,
+		Sender:        op.Sender,
+		Round:         op.Round,
+		Client:        op.Client,
+		OwnerVerified: op.OwnerVerified,
 	})
 	if err != nil {
 		return fmt.Errorf("encode %s payload: %w", EventEnginePrompt, err)

@@ -413,3 +413,17 @@ func (l *admitListener) Close() error {
 func (l *admitListener) Addr() net.Addr {
 	return l.inner.Addr()
 }
+
+// An admitted node sets this only after checking the caller's Unix peer and holder.
+// Older nodes cannot vouch for a session.
+const verifiedSession = "Orrery-Verified-Session"
+
+// VerifiedSessionHost returns the admitted host for a session verified at its
+// local socket. A local caller cannot supply the relay's connection identity.
+func VerifiedSessionHost(ctx context.Context, header http.Header, session string) string {
+	host, ok := ctx.Value(hostKey{}).(string)
+	if !ok || session == "" || header.Get(verifiedSession) != session {
+		return ""
+	}
+	return host
+}

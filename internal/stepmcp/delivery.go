@@ -27,9 +27,9 @@ const deliveryActName = "delivery_act"
 //go:embed delivery_instructions.txt
 var deliveryInstructions string
 
-// NewDeliveryTable returns the table of a delivery session: delivery_act and delivery_inspect, each calling delivery,
-// and no other tool. Both of its servers serve the two tools, so a session gets them whether or not its provider starts
-// the step server. The options set the clock retries wait on.
+// NewDeliveryTable gives every commissioned role delivery_act and delivery_inspect.
+// A Director can also record owner decisions through the Designs service.
+// Providers get the same role tools with or without --step.
 func NewDeliveryTable(delivery enginev1connect.DeliveryClient, opts ...Option) (*Table, error) {
 	set := serverOptions{clock: rpcretry.SystemClock{}}
 	for _, opt := range opts {
@@ -43,7 +43,7 @@ func NewDeliveryTable(delivery enginev1connect.DeliveryClient, opts ...Option) (
 	if err != nil {
 		return nil, fmt.Errorf("new delivery server: %w", err)
 	}
-	return sortedTable([]Tool{
+	tools := []Tool{
 		{
 			Name:        deliveryActName,
 			Step:        true,
@@ -62,7 +62,16 @@ func NewDeliveryTable(delivery enginev1connect.DeliveryClient, opts ...Option) (
 				return deliveryResult(CallDelivery(ctx, set.clock, delivery.Inspect, call.Arguments, checkInspect))
 			},
 		},
-	}, deliveryInstructions, deliveryInstructions)
+	}
+	if set.deliveryRole == "Director" && set.designs != nil {
+		submit, schemaErr := submissionTool(set)
+		if schemaErr != nil {
+			return nil, schemaErr
+		}
+		submit.Step = true
+		tools = append(tools, submit)
+	}
+	return sortedTable(tools, deliveryInstructions, deliveryInstructions)
 }
 
 // ErrDeliveryRequest is wrapped by the error CallDelivery returns for a request that is not a well-formed one of its

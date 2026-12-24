@@ -27,3 +27,15 @@ INSERT INTO delivery_history (design_id, version, data) VALUES ($1, $2, $3);
 
 -- name: DeliveryHistory :many
 SELECT data FROM delivery_history WHERE design_id = $1 AND version <= $2 ORDER BY version;
+
+-- name: LatestDesignInstruction :one
+-- Only the opener (no sender) and subsequent owner messages carry intent.
+-- A later interrupt or canceled instruction must not expose an older grant.
+SELECT e.seq, e.payload, e.kind, CAST(COALESCE((
+    SELECT state FROM prompt_states WHERE session_id = e.session_id AND write_id = e.write_id
+    ORDER BY seq DESC LIMIT 1
+), '') AS TEXT) AS state
+FROM events e
+WHERE e.session_id = $1 AND (e.kind = 'engine_interrupt' OR
+    (e.kind = 'engine_prompt' AND COALESCE(orrery_internal.project_json(e.payload) #>> '{sender}', '') IN ('', 'owner')))
+ORDER BY e.seq DESC LIMIT 1;

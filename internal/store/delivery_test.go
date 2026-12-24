@@ -388,3 +388,30 @@ func TestDeliveryOutputConflictRollsBackDecision(t *testing.T) {
 		t.Fatalf("body %q, %v", body, err)
 	}
 }
+
+func TestDesignInstructionRequiresOwner(t *testing.T) {
+	t.Parallel()
+	s := openSyncStore(t)
+	const id = "owner-conversation"
+	write := func(want string, ops ...EngineOp) {
+		t.Helper()
+		if err := s.ApplyEngine(t.Context(), ops, engineNowAt()); err != nil {
+			t.Fatal(err)
+		}
+		seq, text, err := s.DesignInstruction(t.Context(), id)
+		if err != nil || text != want || (seq == 0) != (want == "") {
+			t.Fatalf("instruction %d %q, expected %q, error %v", seq, text, want, err)
+		}
+	}
+	write("", EngineAdd{ID: id, Dir: "/work", State: "working"})
+	write("draft", EnginePrompt{ID: id, Text: "draft", OwnerVerified: true, WriteID: "first"})
+	write("draft", EnginePrompt{ID: id, Text: "start", Sender: PromptSenderEvent, WriteID: "event"})
+	write("", EnginePrompt{ID: id, Text: "start", Sender: PromptSenderOwner, WriteID: "unverified"})
+	write("agree", EnginePrompt{ID: id, Text: "agree", Sender: PromptSenderOwner, WriteID: "next", OwnerVerified: true})
+	write("", EngineInterrupt{ID: id, Turning: true})
+	write(
+		"",
+		EnginePrompt{ID: id, Text: "start", Sender: PromptSenderOwner, WriteID: "last", OwnerVerified: true},
+		EnginePromptState{ID: id, WriteID: "last", State: PromptCancelled},
+	)
+}

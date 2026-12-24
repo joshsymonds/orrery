@@ -66,7 +66,10 @@ func Listen(socketPath string) (net.Listener, error) {
 
 // ServeConfig is what ServeWith serves. Fields shared with Serve have Serve's nil rules. Options apply to each handler.
 type ServeConfig struct {
-	Delivery  enginev1connect.DeliveryHandler
+	Delivery enginev1connect.DeliveryHandler
+	Designs  enginev1connect.DesignsHandler
+	// OwnerPeer checks provenance for Design decisions without restricting ordinary prompts.
+	OwnerPeer func(context.Context) bool
 	Commands  Commands
 	Steps     StepCommands
 	Crons     CronCommands
@@ -129,7 +132,7 @@ func NewHandler(cfg ServeConfig) http.Handler {
 }
 
 // NewRelayHandler returns the handler the relay of --relay-listen serves the calls it admits with: the mux that
-// NewHandler builds without Hosts, Devices and Inbox. These are served only on the controller's session socket; through
+// NewHandler builds without Delivery, Hosts, Devices and Inbox. These are served only on the controller's session socket; through
 // the relay they return not found, which Connect reads as unimplemented.
 func NewRelayHandler(cfg ServeConfig) http.Handler {
 	return newServiceMux(cfg)
@@ -139,8 +142,11 @@ func NewRelayHandler(cfg ServeConfig) http.Handler {
 func newServiceMux(cfg ServeConfig) *http.ServeMux {
 	opts := cfg.Options
 	mux := http.NewServeMux()
+	if cfg.Designs != nil {
+		mux.Handle(enginev1connect.NewDesignsHandler(cfg.Designs, opts...))
+	}
 	mux.Handle(enginev1connect.NewEngineHandler(
-		&service{commands: cfg.Commands, rows: cfg.Rows, steps: cfg.Steps}, opts...,
+		&service{commands: cfg.Commands, rows: cfg.Rows, steps: cfg.Steps, ownerPeer: cfg.OwnerPeer}, opts...,
 	))
 	mux.Handle(enginev1connect.NewStepsHandler(&stepService{steps: cfg.Steps}, opts...))
 	mux.Handle(enginev1connect.NewCronsHandler(cronService{crons: cfg.Crons}, opts...))
@@ -291,9 +297,10 @@ func takeContext(request, server context.Context) (context.Context, context.Canc
 // service implements the Engine RPCs over commands, and its archive RPCs over rows. steps, when set, names the step ids
 // the engine refuses.
 type service struct {
-	commands Commands
-	rows     RowArchiver
-	steps    StepCommands
+	ownerPeer func(context.Context) bool
+	commands  Commands
+	rows      RowArchiver
+	steps     StepCommands
 }
 
 // ready returns the refusal every RPC gets when there is no session store.
@@ -333,13 +340,14 @@ func (s *service) Start(
 		return nil, err
 	}
 	id, err := s.commands.Start(ctx, StartRequest{
-		Dir:     req.Msg.GetDir(),
-		Prompt:  req.Msg.GetPrompt(),
-		Harness: req.Msg.GetHarness(),
-		Model:   req.Msg.GetModel(),
-		ID:      req.Msg.GetId(),
-		Client:  req.Msg.GetClient(),
-		Host:    req.Msg.GetHost(),
+		OwnerVerified: s.ownerPeer != nil && s.ownerPeer(ctx),
+		Dir:           req.Msg.GetDir(),
+		Prompt:        req.Msg.GetPrompt(),
+		Harness:       req.Msg.GetHarness(),
+		Model:         req.Msg.GetModel(),
+		ID:            req.Msg.GetId(),
+		Client:        req.Msg.GetClient(),
+		Host:          req.Msg.GetHost(),
 	})
 	if err != nil {
 		return nil, commandError(err)
@@ -358,10 +366,11 @@ func (s *service) Say(
 		return nil, err
 	}
 	if err := s.commands.Say(ctx, SayRequest{
-		ID:       req.Msg.GetId(),
-		Text:     req.Msg.GetText(),
-		PromptID: req.Msg.GetPromptId(),
-		Client:   req.Msg.GetClient(),
+		OwnerVerified: s.ownerPeer != nil && s.ownerPeer(ctx),
+		ID:            req.Msg.GetId(),
+		Text:          req.Msg.GetText(),
+		PromptID:      req.Msg.GetPromptId(),
+		Client:        req.Msg.GetClient(),
 	}); err != nil {
 		return nil, commandError(err)
 	}

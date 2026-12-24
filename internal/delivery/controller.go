@@ -1,4 +1,4 @@
-// Package delivery serves manually commissioned Designs on the controller socket.
+// Package delivery records Designs and directs their execution on the controller.
 package delivery
 
 import (
@@ -123,7 +123,7 @@ func (c *Controller) snapshot(ctx context.Context, id string) (*state, error) {
 		if err = proto.Unmarshal(row.Data, record); err != nil {
 			return nil, fmt.Errorf("decode Design: %w", err)
 		}
-		if record.Design == nil || len(record.Design.Agreements) == 0 {
+		if record.Design == nil || len(record.Design.Agreements) == 0 && record.Design.Draft == nil {
 			return nil, errors.New("missing durable agreement")
 		}
 	}

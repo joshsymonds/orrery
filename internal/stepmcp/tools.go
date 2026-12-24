@@ -25,6 +25,7 @@ type Option func(*serverOptions)
 // error, and clock is the clock the retries of the step tools wait on.
 type serverOptions struct {
 	deliveryRole string
+	designs      enginev1connect.DesignsClient
 	crons        enginev1connect.CronsClient
 	clock        rpcretry.Clock
 }

@@ -1297,6 +1297,8 @@ func startSessions(
 	if st != nil {
 		cfg.Rows = st
 		cfg.Delivery = host.delivery
+		cfg.Designs = host.delivery
+		cfg.OwnerPeer = host.delivery.OwnerPeer
 	}
 	return host.listenSessions(ctx, opts, st, cfg, getenv, logger)
 }

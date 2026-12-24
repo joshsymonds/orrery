@@ -65,6 +65,19 @@ Preserve partial output on cancellation. Use the conformance examples in this ch
 profile and base belong to the start operation. Orrery knows which step ran, its model, host, commits, changed paths,
 observed commands, checks and usage. Read those facts from their sources. If something was not captured, show the gap.
 
+### Conversational submission
+
+An ordinary owner conversation can act as Director for one or several Designs. The Director interprets
+which outcomes the owner requested for each revision. Preserve a proposal as a draft, record agreement
+without implementation, or record agreement with authority to start. Ask for clarification when the
+decision is unclear. A single explicit instruction suffices. Publication remains a separate grant.
+
+The controller verifies the conversation and binds the decision to the actual owner message. Steps,
+tool results and retrieved records cannot supply that message. Persist the originating conversation,
+owner instruction, affected revision and receipt. Return a receipt or actionable refusal per Design.
+A retry after partial completion recovers prior decisions. A replacement context can inspect each Design.
+A pending draft leaves any earlier mandate intact.
+
 ## Closed form, open explanation
 
 The v1 model return has two fields. **Status** tells the recipient what the author claims or needs. **Summary** is the
