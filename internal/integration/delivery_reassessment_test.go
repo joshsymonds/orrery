@@ -272,3 +272,61 @@ func TestDeliveryRestoreReplaced(t *testing.T) {
 		t.Fatal(s.Releases)
 	}
 }
+
+func TestDeliveryAwaitAssembly(t *testing.T) {
+	p, d := routingSetup(t)
+	d.act(t, "one", "commission", orderedChange("wire", "wire"))
+	wire := p.next(t, "Engineer", "commission")
+	a := orderedChange("render", "list")
+	a["integrates"] = []string{"wire"}
+	d.act(t, "two", "commission", a)
+	render := p.next(t, "Engineer", "commission")
+	d.send(t, fields{"prose": "Combine"})
+	p.returned(t, d.Session)
+	rev := wire.commit(t, "echo wire >wire")
+	wire.finish(t, "ready", "For assembly")
+	p.returned(t, wire.Session)
+	routingMerge(t, render, rev)
+	render.commit(t, "sed -i 's/:-null/-/' list")
+	render.act(t, "sub", "submit", fields{"id": "fixed", "changes": []string{"wire", "render"}})
+	render.act(t, "w", "wait", fields{"event": "reviewed", "change": "render", "requireAcceptance": true, "detail": "verify final acceptance before handing back"})
+	render.finish(t, "ready", "Ready for Review")
+	p.accept(t)
+	s := p.until(t, func(s *v1.Design) bool { return s.Waits[0].Satisfied })
+	if len(s.Invocations) != 5 {
+		t.Fatal("premature Director", s.Invocations)
+	}
+	render = p.next(t, "Engineer", "reviewed")
+	render.finish(t, "ready", "Acceptance confirmed")
+	d = p.next(t, "Director", "accepted")
+	d.act(t, "finish", "fulfill", fields{"explanation": "Combined repair accepted"})
+}
+
+func TestDeliveryReleaseOverlap(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	e := p.direct(t, "")
+	e.commit(t, "sed -i 's/:-null/-/' list")
+	e.act(t, "dev", "wait", fields{"event": "device-ready", "detail": "Check the populated case on the device"})
+	e.act(t, "sub", "submit", fields{"id": "fixed"})
+	e.finish(t, "ready", "Candidate offered, still owe the device exercise")
+	r := p.next(t, "Reviewer", "candidate")
+	p.control(t, "online", "signal", fields{"event": "device-ready", "detail": "Available"})
+	follow := p.next(t, "Engineer", "device-ready")
+	r.finish(t, "accepted", "Verified")
+	ship := p.next(t, "Shipper", "accepted")
+	ship.act(t, "install", "publish", p.target)
+	ship.finish(t, "released", "Installed")
+	s := p.returned(t, ship.Session)
+	if !s.Releases[0].Released || len(s.Invocations) != 5 {
+		t.Fatal("expected publication without a premature fulfillment turn", s.Invocations)
+	}
+	follow.act(t, "verified", "observe", fields{"text": "Device output matches [3]", "blueprints": []string{"populated"}})
+	follow.finish(t, "ready", "Device verified")
+	if s = p.returned(t, follow.Session); len(s.Invocations) != 6 {
+		t.Fatal("missing Director handoff", s.Invocations)
+	}
+	d := p.next(t, "Director", "released")
+	p.fulfill(t, d)
+}

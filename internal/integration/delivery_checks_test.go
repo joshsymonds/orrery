@@ -121,3 +121,49 @@ func TestDeliveryJ6InterruptedCheck(t *testing.T) {
 		})
 	}
 }
+
+func TestDeliveryRemovedInFlight(t *testing.T) {
+	p := newDeliveryProject(t)
+	held := p.holdFirstCheck(t)
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	a := p.agreement()
+	a["checks"] = []string{"test -x ./list", "./check && exit 9"}
+	if c, b := p.request(t, "Agree", a); c != 200 {
+		t.Fatal(b)
+	}
+	d := p.next(t, "Director", "agreement")
+	d.act(t, "work", "commission", orderedChange("render", "list"))
+	d.send(t, fields{"prose": "Commissioned"})
+	p.returned(t, d.Session)
+	e := p.next(t, "Engineer", "commission")
+	e.commit(t, "sed -i 's/:-null/-/' list")
+	e.act(t, "sub", "submit", fields{"id": "fixed"})
+	e.finish(t, "ready", "Ready")
+	p.accept(t)
+	guard, stop := waittest.Guard(t)
+	defer stop()
+	select {
+	case conn := <-held:
+		defer conn.Close()
+		p.until(t, func(s *v1.Design) bool { return s.Reviews[0].Conclusion != 0 })
+		a["operationId"], a["expectedGeneration"] = "drop", 1
+		a["checks"] = []string{"test -x ./list"}
+		if c, b := p.request(t, "Agree", a); c != 200 {
+			t.Fatal(b)
+		}
+		d = p.next(t, "Director", "amendment")
+		d.generation = 2
+		d.act(t, "keep", "retain", fields{"subject": fields{"kind": "SUBJECT_KIND_CANDIDATE", "id": "fixed"}, "explanation": "Check obsolete, no software change"})
+		before := p.inspect(t, 0).Design
+
+		conn.Close()
+		s := p.until(t, func(s *v1.Design) bool { return len(s.Candidates[0].Checks) == 2 })
+		if len(s.Invocations) != len(before.Invocations) || observed(t, s, "check/fixed/1").GetExitCode() != 9 {
+			t.Fatal("obsolete check triggered work", s.Invocations)
+		}
+		d.act(t, "finish", "fulfill", fields{"explanation": "The remaining check passed and the Candidate was accepted"})
+	case <-guard:
+		t.Fatal("missing check")
+	}
+}
