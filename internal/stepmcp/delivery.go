@@ -47,7 +47,7 @@ func NewDeliveryTable(delivery enginev1connect.DeliveryClient, opts ...Option) (
 		{
 			Name:        deliveryActName,
 			Step:        true,
-			Description: "Take one Design action in your role.",
+			Description: "Act.",
 			InputSchema: actInput,
 			Handler: func(ctx context.Context, call Call) (ToolResult, error) {
 				return deliveryResult(CallDelivery(ctx, set.clock, delivery.Act, call.Arguments, checkAct))
@@ -56,7 +56,7 @@ func NewDeliveryTable(delivery enginev1connect.DeliveryClient, opts ...Option) (
 		{
 			Name:        "delivery_inspect",
 			Step:        true,
-			Description: "Read a Design part. Filter by id.",
+			Description: "Inspect.",
 			InputSchema: inspectInput,
 			Handler: func(ctx context.Context, call Call) (ToolResult, error) {
 				return deliveryResult(CallDelivery(ctx, set.clock, delivery.Inspect, call.Arguments, checkInspect))
@@ -169,6 +169,16 @@ func checkInspect(req *v1.InspectRequest) error {
 }
 
 // deliveryParts returns the parts of a Design's record that delivery_inspect reads.
-func deliveryParts() []string {
-	return []string{"index", "agreement", "work", "observations", "findings", "history", "diff", "releases"}
+func deliveryParts() []string { return append(designParts(), "attempt", "batch", "environment") }
+func designParts() []string {
+	return []string{
+		"index",
+		"agreement",
+		"work",
+		"observations",
+		"findings",
+		"history",
+		"diff",
+		"releases",
+	}
 }

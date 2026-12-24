@@ -395,6 +395,7 @@ func TestBoundedCheckRecovery(t *testing.T) {
 			}
 			failed := s.Candidates[0].Checks[0]
 			p.git(t, "config", "--local", "orrery.checkSetup", "mkdir deps && touch deps/ready")
+			p.control(t, "provision", "environment", fields{"activate": "host"})
 			repair := p.next(t, "Engineer", "mandatory check failed")
 			repair.act(t, "restore", "retryCheck", failed)
 			p.until(t, func(d *v1.Design) bool { return d.Candidates[0].Checks[0] != failed })

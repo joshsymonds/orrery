@@ -111,9 +111,8 @@ func (c *Controller) reviewAction(
 			return denied("capture limit reached, report gaps")
 		}
 		t.Captures++
-		command, cancel := clock.WithTimeout(ctx, c.intervals, time.UnixMilli(t.Deadline).Sub(c.now()))
-		defer cancel()
-		return c.observe(command, s, i, m, out)
+		// The worker owns the assignment deadline even after the request returns.
+		return c.observe(ctx, s, i, m, out)
 	case *v1.ActRequest_Correct:
 		route := a.Correct
 		if t.Stage != decision || !slices.Contains(t.Claims, route.Finding) ||

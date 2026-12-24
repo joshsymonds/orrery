@@ -26,6 +26,13 @@ reserved step ID before starting work and delivers a notice with the same prompt
 The step record holds the provider execution. The Design retains its references, work and interpretation.
 A session transcript can disappear without taking the agreement or the next responsibility with it.
 
+For [durable commands](delivery/durable-execution.md) the Design records ordered obligations,
+attempt identity, conditions and batch membership. An independent local worker holds a filesystem
+lease and writes private progress and receipts. The controller can die on either side of process
+creation. A persistent acceptance marker prevents duplicate starts. Open Design scans recover missed
+notifications. An unavailable receipt can leave the outcome uncertain. The source approval and
+private binding snapshot are separate from model-visible evidence.
+
 An Engineer and each Implementer work in linked Git worktrees. The controller checks ancestry and ownership
 and retains exact revisions under Git refs. Review and required checks use separate checkouts of the assembled
 commit. [Bounded Review](delivery/bounded-review.md) stores assignments, group ranges, limits and outcomes

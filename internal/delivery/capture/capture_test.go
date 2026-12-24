@@ -445,3 +445,14 @@ func TestRunCanceledAfterTheCommandExited(t *testing.T) {
 	}
 	wantGone(t, pidsIn(t, got.Text, 1))
 }
+
+func TestBindingRedaction(t *testing.T) {
+	const line = "TestBuild1 passed: 1 failure in build/parser_test.go:11"
+	var c collector
+	c.Write([]byte("using tok-9f8e7d6c5b\n" + line))
+	r := c.result("tok", "tok-9f8e7d6c5b", "1", "as", "ld", "ar")
+	if strings.Contains(r.Text, "9f8e") || !strings.Contains(r.Text, "TestBuild1 passed") ||
+		!strings.Contains(r.Text, "build/parser_test.go:11") {
+		t.Fatal(r)
+	}
+}

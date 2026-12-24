@@ -51,6 +51,23 @@ func Run(ctx context.Context, dir string, argv []string) (Result, error) {
 }
 
 func run(ctx context.Context, clk clock.Clock, dir string, argv []string) (Result, error) {
+	return execute(ctx, clk, dir, argv, Environment{})
+}
+
+// Environment supplies the approved overrides after reduction. Private values
+// are removed before truncation and before any bytes leave the worker.
+type Environment struct {
+	Values   []string
+	Private  []string
+	Progress func(Result)
+}
+
+// Run applies this checkout's environment to a command.
+func (e Environment) Run(ctx context.Context, dir string, argv []string) (Result, error) {
+	return execute(ctx, clock.System{}, dir, argv, e)
+}
+
+func execute(ctx context.Context, clk clock.Clock, dir string, argv []string, e Environment) (Result, error) {
 	unseen := Result{ExitCode: NoExit}
 	if err := checkRequest(ctx, dir, argv); err != nil {
 		return unseen, err
@@ -61,7 +78,7 @@ func run(ctx context.Context, clk clock.Clock, dir string, argv []string) (Resul
 	}
 	unseen.Host = host
 	mark := newMark()
-	cmd, err := command(dir, argv, mark)
+	cmd, err := command(dir, argv, mark, e.Values...)
 	if err != nil {
 		return unseen, err
 	}
@@ -78,10 +95,10 @@ func run(ctx context.Context, clk clock.Clock, dir string, argv []string) (Resul
 		return unseen, fmt.Errorf("capture: start the command: %w", err)
 	}
 
-	written := follow(out)
+	written := followOutput(out, e)
 	seen, runErr := await(ctx, clk, waited, written.ended, processTree{root: cmd.Process.Pid, mark: mark})
 	outErr := written.finish()
-	got := written.text.result()
+	got := written.text.result(e.Private...)
 	got.Truncated = got.Truncated || !seen.output
 	got.Host = host
 	got.ExitCode = NoExit

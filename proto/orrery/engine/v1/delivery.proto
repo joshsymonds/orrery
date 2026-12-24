@@ -68,6 +68,8 @@ message PublicationGrant {
 }
 
 message ControlRequest {
+  // On explicit rebind, the owner has assessed this version's checks as still applicable.
+  string preserve_checks_from = 43;
   string operation_id = 1;
   string design_id = 2;
   int64 generation = 3;
@@ -81,11 +83,15 @@ message ControlRequest {
     PublicationGrant grant = 10;
     string message = 11;
     Evidence observe = 12;
+    RetryChecks retry_checks = 40;
+    string stop_batch = 41;
+    ProjectRecipe environment = 42;
     DiscoveryGrant discovery = 13;
   }
 }
 
 message ControlResponse {
+  RetryBatch batch = 40;
   int64 version = 1;
 }
 
@@ -166,6 +172,8 @@ message Correction {
 }
 
 message Capture {
+  bool async = 40;
+  bool share = 41;
   repeated string argv = 1;
   repeated string blueprints = 2;
   string release = 3;
@@ -203,6 +211,9 @@ message ActRequest {
     Accounting retain = 21;
     string retry_check = 22;
     string retry_review = 23;
+    RetryChecks retry_checks = 40;
+    string stop_batch = 41;
+    string stop_attempt = 42;
     Claim claim = 24;
     Verdict verdict = 25;
     DiscoveryGrant discovery = 26;
@@ -210,6 +221,8 @@ message ActRequest {
 }
 
 message ActResponse {
+  RetryBatch batch = 40;
+  CommandAttempt attempt = 41;
   string id = 1;
   int64 version = 2;
   Observation observation = 3;
@@ -218,6 +231,8 @@ message ActResponse {
 }
 
 message InspectRequest {
+  bool await = 40;
+  int64 cursor = 41;
   string design_id = 1;
   string part = 2;
   string id = 3;
@@ -225,6 +240,11 @@ message InspectRequest {
 }
 
 message InspectResponse {
+  RetryBatch batch = 40;
+  CommandAttempt attempt = 41;
+  Observation observation = 42;
+  int64 cursor = 43;
+  ProjectEnvironment environment = 44;
   Design design = 1;
   int64 version = 2;
   string diff = 3;
@@ -345,6 +365,7 @@ message Release {
 }
 
 message Observation {
+  string attempt = 40;
   string id = 1;
   string actor = 2;
   int64 generation = 3;
@@ -376,6 +397,7 @@ message Finding {
 }
 
 message Invocation {
+  string environment_version = 40;
   string id = 1;
   string role = 2;
   Subject subject = 3;
@@ -424,6 +446,9 @@ message Notice {
 }
 
 message Design {
+  ProjectEnvironment environment = 40;
+  repeated CommandAttempt attempts = 41;
+  repeated RetryBatch batches = 42;
   repeated AgreeRequest agreements = 1;
   int64 generation = 2;
   ExecutionIntent execution = 3;
@@ -449,6 +474,9 @@ message Design {
 
 // Controller-only persistence envelope. Never served as an Inspect response.
 message DeliveryRecord {
+  map<string, string> consumers = 40;
+  // Revision to preparation receipt. An empty key means the binding itself is unavailable.
+  map<string, string> prerequisites = 41;
   Design design = 1;
   map<string, OperationReceipt> operations = 2;
   // Observation IDs whose sanitized bodies are stored separately, keyed by Design and ID.
@@ -520,6 +548,108 @@ message ReadDesignResponse {
   int64 version = 2;
   string diff = 3;
   repeated string designs = 4;
+}
+
+// Values travel only on the private owner request and never enter a Design.
+message ProjectRecipe {
+  string activate = 1;
+  string shell = 2;
+  repeated string export = 3;
+  repeated ProjectFile files = 4;
+  repeated ProjectDependency dependencies = 5;
+  repeated string inputs = 6;
+  map<string, string> bindings = 7;
+  string approved_revision = 8;
+  bool share = 9;
+  string recipe = 10;
+}
+
+message ProjectFile {
+  string source = 1;
+  string destination = 2;
+  repeated string names = 3;
+  bool optional = 4;
+}
+
+message ProjectDependency {
+  repeated string inputs = 1;
+  repeated string prepare = 2;
+  repeated string outputs = 3;
+}
+
+message ExecutionStatus {
+  int64 generation = 1;
+  int64 observed_generation = 2;
+  string phase = 3;
+  Condition condition = 4;
+}
+
+message ProjectEnvironment {
+  string host = 1;
+  string repository = 2;
+  string worktree = 3;
+  string version = 4;
+  ProjectRecipe recipe = 5;
+  repeated string absent = 6;
+  string provenance = 7;
+  ExecutionStatus status = 8;
+  repeated string proposal = 9;
+}
+
+message RetryChecks {
+  repeated string candidates = 1;
+  repeated string observations = 2;
+}
+
+message RetryBatch {
+  string id = 1;
+  string actor = 2;
+  int64 agreement = 3;
+  map<string, string> revisions = 4;
+  repeated string attempts = 5;
+  repeated string joined = 6;
+  repeated string preserved = 7;
+  repeated string excluded = 8;
+  ExecutionStatus status = 9;
+  map<string, int64> counts = 10;
+  repeated string outstanding = 11;
+  bool notified = 12;
+}
+
+message InputManifest {
+  string revision = 1;
+  string tree = 2;
+  string directory = 3;
+  repeated string argv = 4;
+  string platform = 5;
+  string environment = 6;
+  map<string, string> inputs = 7;
+  repeated string store_paths = 8;
+  int64 timeout_seconds = 9;
+  string identity = 10;
+  string limitation = 11;
+}
+
+message CommandAttempt {
+  string id = 1;
+  string actor = 2;
+  int64 agreement = 3;
+  string candidate = 4;
+  string previous = 5;
+  string host = 6;
+  int64 submitted = 7;
+  int64 started = 8;
+  int64 deadline = 9;
+  int64 ended = 10;
+  string cancel = 11;
+  ExecutionStatus status = 12;
+  InputManifest manifest = 13;
+  string observation = 14;
+  bool share = 15;
+  Subject subject = 16;
+  string origin = 17;
+  repeated string blueprints = 18;
+  string execution = 19;
 }
 
 message ReviewLimits {

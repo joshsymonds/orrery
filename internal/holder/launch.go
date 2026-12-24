@@ -144,7 +144,7 @@ func launchIn(ctx context.Context, cfg LaunchConfig, orrery, stateDir string, pr
 // scope, named unit, and orrery's argv follows the scope's arguments. The scope's memory cap is the host's: a systemd
 // drop-in for orrery-hold-*.scope units sets it, as it does for terminal scopes. OOMPolicy=continue keeps the scope, and
 // with it the holder, running past a kill at that cap, so the holder records it in the exit record. The scope's
-// arguments are scopeFlags's.
+// arguments are ScopeFlags's.
 func holderCommand(cfg LaunchConfig, orrery, stateDir, unit string) (string, []string) {
 	argv := slices.Concat(
 		[]string{"holder", "--session", cfg.Session, "--state-dir", stateDir, "--", cfg.Child.Path},
@@ -153,14 +153,14 @@ func holderCommand(cfg LaunchConfig, orrery, stateDir, unit string) (string, []s
 	if cfg.Scope == "" {
 		return orrery, argv
 	}
-	scoped := append(scopeFlags(unit), orrery)
+	scoped := append(ScopeFlags(unit), orrery)
 	return cfg.Scope, append(scoped, argv...)
 }
 
-// scopeFlags returns the systemd-run arguments that run a command in a user scope named unit. They expand no variable in
+// ScopeFlags returns the systemd-run arguments that run a command in a user scope named unit. They expand no variable in
 // the command: systemd-run expands $NAME and ${NAME} in a scope's command line itself, and turns $$ into $, unless told
 // not to, and the holder's argv carries the child's arguments verbatim.
-func scopeFlags(unit string) []string {
+func ScopeFlags(unit string) []string {
 	return []string{
 		"--user", "--scope", "--collect", "--expand-environment=no", "-p", "OOMPolicy=continue", "--unit", unit,
 	}

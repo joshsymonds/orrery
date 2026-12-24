@@ -305,6 +305,12 @@ func (m modelFlag) Set(value string) error {
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == delivery.WorkerFlag {
+		if delivery.Worker() != nil {
+			os.Exit(1)
+		}
+		return
+	}
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, os.Getenv))
 }
 
@@ -1296,6 +1302,7 @@ func startSessions(
 			Logger:   logger,
 		}
 		host.steps.Goals = host.cron.Goals
+		host.delivery.WorkerScope = opts.holderScope
 		host.wireStore(st, opts.clientParts)
 		commands, steps = host.manager, host.steps
 		host.accounts = &enginehost.Accounts{Store: st, Now: time.Now}

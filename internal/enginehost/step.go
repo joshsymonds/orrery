@@ -57,9 +57,10 @@ const stepDefaultDone = "done"
 // Caller, and a Schema of status and summary unless it is a read-only Conversation. Every valid return ends it
 // (see stepRun.settleDelivery).
 type StepStart struct {
-	Goal         *v1.GoalSpec
-	DeliveryID   string
-	Conversation bool // controller conversation with decisions recorded by tools
+	Goal             *v1.GoalSpec
+	DeliveryID       string
+	PreparedWorktree string // a controller-prepared, independent Delivery checkout
+	Conversation     bool   // controller conversation with decisions recorded by tools
 
 	Agent     string
 	Agents    string
@@ -382,22 +383,30 @@ func (s *Steps) addReadOnlyStep(
 	ctx context.Context, host hostexec.Host, start StepStart, id, commit string, add *store.StepAdd, cfg *stepRunConfig,
 ) error {
 	wt := filepath.Join(s.worktrees, id)
-	if start.DeliveryID != "" {
-		if err := clearDeliveryCheckout(ctx, host, start.Workspace, wt); err != nil {
+	if start.DeliveryID != "" && start.PreparedWorktree != "" {
+		wt = start.PreparedWorktree
+	} else {
+		if err := createReadOnly(ctx, host, start, wt, commit); err != nil {
 			return err
 		}
 	}
-	if err := addStepWorktree(ctx, host, start.Workspace, wt, commit); err != nil {
-		return err
-	}
 	add.Worktree = wt
-	cfg.cleanup = func(ctx context.Context) error {
-		return removeStepWorktree(ctx, host, start.Workspace, wt)
+	if start.DeliveryID != "" && start.PreparedWorktree != "" {
+		// The controller owns a prepared checkout through the last capture.
+		// Store it as the workspace as well so readoption keeps this boundary.
+		add.Workspace = wt
+	} else {
+		cfg.cleanup = func(ctx context.Context) error {
+			return removeStepWorktree(ctx, host, start.Workspace, wt)
+		}
 	}
 	cfg.dir = wt
 	checkout, err := stepGitCheckout(ctx, host, wt)
 	if err != nil {
 		return fmt.Errorf("fingerprint worktree %s: %w", wt, err)
+	}
+	if start.PreparedWorktree != "" && checkout.head != commit {
+		return errors.New("prepared worktree at wrong revision")
 	}
 	cfg.checkout = checkout
 	add.CheckoutHead, add.CheckoutHash = checkout.head, checkout.hash
@@ -653,4 +662,13 @@ func (s *Steps) hold(id string) (release func(), taken bool) {
 		defer s.mu.Unlock()
 		delete(s.starting, id)
 	}, true
+}
+
+func createReadOnly(ctx context.Context, host hostexec.Host, start StepStart, wt, commit string) error {
+	if start.DeliveryID != "" {
+		if err := clearDeliveryCheckout(ctx, host, start.Workspace, wt); err != nil {
+			return err
+		}
+	}
+	return addStepWorktree(ctx, host, start.Workspace, wt, commit)
 }

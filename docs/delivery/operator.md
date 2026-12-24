@@ -220,44 +220,25 @@ with an ID for a particular result or omit the ID for history.
 
 ## Checks, handoffs and evidence
 
-Mandatory checks and captures run with a reduced environment. They keep
-`PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TMPDIR`, `XDG_CACHE_HOME`, locale
-and time zone settings, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `NIX_SSL_CERT_FILE`,
-`NIX_LD` and `NIX_LD_LIBRARY_PATH`. Orrery sets the working directory,
-`TERM=dumb` and `GIT_TERMINAL_PROMPT=0`. Set project-specific values such
-as `GOFLAGS` in the check command or project script.
+First authorization requires an explicit [project environment](durable-execution.md).
+A plain source can use `git config --local orrery.environment host`. Existing local
+`orrery.checkSetup` becomes a versioned preparation recipe. Changes require explicit owner
+configuration. Inspect the environment for missing prerequisites and resume with a fresh control.
+Do this before expecting the first commissioned role.
 
 In bounded Review, the assembling Engineer handles failed checks after an accepting or waiting
 decision. Use `retryCheck` on the Observation after repairing setup. For a code defect, submit
 the correction for focused closure and fresh checks. Include failures in any Review correction
 batch. An incomplete Review goes to the Director.
 
-Each mandatory check starts with a fresh worktree of the Candidate. Dependencies installed in
-the controller's main checkout or an Engineer's worktree stay there. For a trusted project, configure
-a repeatable installation command in the controller repository's local Git configuration. For example,
-a project with a committed npm lockfile at the root can use this command.
+Each check has a clean checkout and a host-owned execution. The agreement's optional
+`checkTimeoutSeconds` covers checkout through command exit. A restart collects the original
+receipt or reports uncertainty. Keep publication in the Shipper's operations.
+Use `retryChecks` with an empty object for all failed checks in scope, or select Candidates
+or Observations. Inspect the returned batch ID for outstanding work and the final counts.
+One Candidate runs one check at a time. A failure leaves its slot unsatisfied and the other
+slots continue. A successful repair can complete acceptance with the existing favorable Review.
 
-```sh
-git config --local orrery.checkSetup 'npm ci --no-audit --no-fund'
-```
-
-Orrery reads this setting for each attempt, including retries and recovery. Global configuration and
-includes do not supply it. Setup runs in the fresh worktree under `sh -ec`, with the same reduced
-environment and time budget as the check. The check runs in a separate shell. Install only ignored
-files and use the Candidate's locked inputs. Keep secrets out of the command and its output.
-
-The check Observation links to a separate setup Observation with the command, output and exit status.
-If setup fails, moves HEAD or leaves non-ignored changes, the check stays unsatisfied with no exit
-observed. After fixing setup, retry the failed check by its original Observation ID. Changing the
-setting alone does not repeat past checks. Remove the setting with `git config --local --unset orrery.checkSetup`.
-
-Each mandatory check has a start and an outcome in history. Set `checkTimeoutSeconds`
-in the agreement when the project requires a time limit per command. Omitting it leaves
-the duration to the project. A timeout retains partial output and the reason. A controller
-interruption leaves the start without an outcome. Recovery runs the check in a new
-checkout, so use repeatable checks and keep publication in the Shipper's operations.
-After a hard kill a child can outlive the controller. Dirty checkouts are retained.
-Clean completed checkouts can be removed while the retained Git revisions remain reachable.
 For a single Change, `{"submit":{"id":"fixed"}}` takes the committed revision.
 For assembly, include the Change IDs in `changes`. An explicit destination subset must
 still be authorized when offered for publication. Otherwise the current grant applies. The checkout checks separately record scratch files. If the verified

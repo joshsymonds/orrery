@@ -13,11 +13,14 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 type deliveryProject struct {
 	*engineFixture
 	requests           chan net.Conn
+	legacy             bool
 	bounded            bool
 	extra              string
 	repo, target, base string
@@ -51,8 +54,10 @@ func newDeliveryProject(t *testing.T) *deliveryProject {
 		repo:          f.homeSessionDir(t),
 		target:        filepath.Join(f.root, "home", "installed"),
 	}
+	t.Cleanup(func() { p.awaitWorkers(t) })
 	p.script(t)
 	p.git(t, "init", "-q", "-b", "main")
+	p.git(t, "config", "--local", "orrery.environment", "host")
 	for file, script := range map[string]string{
 		"list":  "echo \"[${1:-null}]\"",
 		"check": "echo check >>" + filepath.Join(p.root, "checks") + "\n" + `test "$(./list)" = '[]' && test "$(./list 3)" = '[3]'`,
@@ -124,7 +129,11 @@ func (p *deliveryProject) agreement() map[string]any {
 
 func (p *deliveryProject) agree(t *testing.T) {
 	t.Helper()
-	code, body := p.request(t, "Agree", p.agreement())
+	a := p.agreement()
+	if p.legacy {
+		delete(a, "singleReviewer")
+	}
+	code, body := p.request(t, "Agree", a)
 	if code != http.StatusOK {
 		t.Fatalf("authorized agreement should commission Director, got HTTP %d %s", code, body)
 	}
@@ -206,4 +215,28 @@ func TestDeliveryJ10NoSelfCommission(t *testing.T) {
 		t.Fatalf("unattributed commission should be refused, got %d %s", code, body)
 	}
 	wantExit(t, daemon.stop(t), 0)
+}
+
+// A stopped daemon can leave an independent worker finishing a receipt.
+// After every controller has stopped, join those workers before the engine
+// fixture removes the temporary database and command directories.
+func (p *deliveryProject) awaitWorkers(t *testing.T) {
+	t.Helper()
+	paths, err := filepath.Glob(filepath.Join(p.root, "state", "orrery", "delivery", "commands", "*", "lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range paths {
+		f, err := os.Open(filepath.Clean(path))
+		if err != nil {
+			t.Error(err)
+			continue
+		}
+		if err = unix.Flock(int(f.Fd()), unix.LOCK_EX); err != nil {
+			t.Error(err)
+		}
+		if err = f.Close(); err != nil {
+			t.Error(err)
+		}
+	}
 }

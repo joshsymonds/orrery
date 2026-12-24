@@ -31,6 +31,7 @@ func deliverySchemas(t *testing.T) map[string]map[string]any {
 		if err := json.Unmarshal(tool.InputSchema, &schema); err != nil {
 			t.Fatalf("decode %s input schema: %v", tool.Name, err)
 		}
+		resolveLocalSchemas(t, schema, schema)
 		schemas[tool.Name] = schema
 	}
 	return schemas
@@ -137,7 +138,19 @@ func TestDeliverySchemasConstrainTheirChoices(t *testing.T) {
 		t.Errorf("delivery_act requires %v and admits %d to %d properties, want three and one action", act.Required,
 			act.MinProperties, act.MaxProperties)
 	}
-	want := []string{"index", "agreement", "work", "observations", "findings", "history", "diff", "releases"}
+	want := []string{
+		"index",
+		"agreement",
+		"work",
+		"observations",
+		"findings",
+		"history",
+		"diff",
+		"releases",
+		"attempt",
+		"batch",
+		"environment",
+	}
 	if got := schemas["delivery_inspect"].Properties["part"].Enum; !slices.Equal(got, want) {
 		t.Errorf("part admits %v, want %v", got, want)
 	}
@@ -210,6 +223,33 @@ func TestDeliveryRoleInputs(t *testing.T) {
 			if _, ok := act.Properties["capture"].Properties[name]; ok != want {
 				t.Errorf("%s capture %s offered %t", role, name, ok)
 			}
+		}
+	}
+}
+
+// Expand local references before checking every nested object against its
+// protobuf descriptor. An absent or external target is a test failure.
+func resolveLocalSchemas(t *testing.T, root, obj map[string]any) {
+	t.Helper()
+	for key, value := range obj {
+		nested, ok := value.(map[string]any)
+		if !ok {
+			continue
+		}
+		if ref, ok := nested["$ref"].(string); ok {
+			if !strings.HasPrefix(ref, "#/") || len(nested) != 1 {
+				t.Fatal("invalid schema reference", ref)
+			}
+			target := root
+			for _, name := range strings.Split(ref[2:], "/") {
+				target, ok = target[name].(map[string]any)
+				if !ok {
+					t.Fatal("missing schema", ref)
+				}
+			}
+			obj[key] = target
+		} else {
+			resolveLocalSchemas(t, root, nested)
 		}
 	}
 }

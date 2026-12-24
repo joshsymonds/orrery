@@ -12,6 +12,7 @@ import (
 
 // The JSON Schema key of a type, and the types of the objects and strings of a delivery request.
 const (
+	enumKey        = "enum"
 	actRequestName = "ActRequest"
 	operationField = "operationId"
 	decisionField  = "decision"
@@ -48,6 +49,7 @@ func deliveryRequired() map[protoreflect.Name][]string {
 		"Assessment":           {"assignment", explanation},
 		"Correction":           {"change", findingField},
 		"Capture":              {"argv"},
+		"RetryChecks":          {"candidates"},
 		"DiscoveryGrant": {
 			"candidate",
 			"risk",
@@ -60,17 +62,13 @@ func deliveryRequired() map[protoreflect.Name][]string {
 // deliveryNotes returns the descriptions of the fields whose names do not say enough, by message and field.
 func deliveryNotes() map[protoreflect.FullName]string {
 	const proposal = "orrery.engine.v1.DesignSubmission."
-	const act = "orrery.engine.v1.ActRequest."
+
 	return map[protoreflect.FullName]string{
 		proposal + "operation_id":        "Stable within the Design. Repeat unchanged to recover a receipt.",
 		proposal + "owner_instruction":   "Full latest owner message verbatim. One decision per Design per message.",
 		proposal + "expected_generation": "Current agreed generation, zero for a new Design.",
 		proposal + "expected_draft":      "Current draft operation ID. Omit content to adopt this draft or the current agreement.",
 		proposal + "repository":          "Absolute Git checkout path on the controller. Supply with full base commit, intent and Blueprints for new content.",
-		act + "operation_id":             "Unique in Design. Reuse only for identical retries.",
-		act + "retain":                   "Retain a Change or accepted Candidate after amendment",
-		act + "wait":                     "Set change for retained work, requireAcceptance for approval",
-		act + "consult":                  "Ask a specialist Reviewer",
 	}
 }
 
@@ -81,11 +79,11 @@ func requestSchema(message proto.Message, role string) (json.RawMessage, error) 
 	if err != nil {
 		return nil, err
 	}
-	// The unrestricted schema contains the long SubjectKind enum four times.
+	// The unrestricted schema contains the Subject schema four times.
 	// Point the other copies at the Finding's definition. Role-specific
 	// schemas stand alone even when that action is absent.
 	if _, ok := message.(*v1.ActRequest); ok && role == "" {
-		shareSubjectKinds(schema)
+		shareSubjects(schema)
 	}
 	text, err := json.Marshal(schema)
 	if err != nil {
@@ -173,9 +171,11 @@ func valueSchema(field protoreflect.FieldDescriptor) (map[string]any, error) {
 	}
 	switch field.Kind() {
 	case protoreflect.StringKind:
-		if field.FullName() == "orrery.engine.v1.InspectRequest.part" ||
-			field.FullName() == "orrery.engine.v1.ReadDesignRequest.part" {
-			return map[string]any{typeKey: stringType, "enum": deliveryParts()}, nil
+		if field.FullName() == "orrery.engine.v1.InspectRequest.part" {
+			return map[string]any{enumKey: deliveryParts()}, nil
+		}
+		if field.FullName() == "orrery.engine.v1.ReadDesignRequest.part" {
+			return map[string]any{enumKey: designParts()}, nil
 		}
 		return map[string]any{typeKey: stringType}, nil
 	case protoreflect.BoolKind:
@@ -183,7 +183,7 @@ func valueSchema(field protoreflect.FieldDescriptor) (map[string]any, error) {
 	case protoreflect.Int64Kind:
 		return map[string]any{typeKey: "integer"}, nil
 	case protoreflect.EnumKind:
-		return map[string]any{typeKey: stringType, "enum": enumNames(field.Enum())}, nil
+		return map[string]any{enumKey: enumNames(field.Enum())}, nil
 	case protoreflect.MessageKind:
 		return messageSchema(field.Message(), "")
 	default:
@@ -236,7 +236,7 @@ func offered(role, name string) bool {
 		return role == "Reviewer"
 	case "publish":
 		return role == "Shipper"
-	case "answer", "retryCheck", "retryReview":
+	case "answer", "retryCheck", "retryReview", "retryChecks", "stopBatch":
 		return role == engineerRole || role == director
 	case "correct":
 		return role == director || role == "Reviewer"
@@ -249,7 +249,7 @@ func offered(role, name string) bool {
 
 func reviewField(role, name string) bool {
 	switch name {
-	case operationField, "generation", "designId", "part", "id", "capture":
+	case operationField, "generation", "designId", "part", "id", "capture", "await", "cursor":
 		return true
 	case "correct":
 		return role == decisionField
@@ -262,16 +262,16 @@ func reviewField(role, name string) bool {
 	}
 }
 
-func shareSubjectKinds(schema map[string]any) {
+func shareSubjects(schema map[string]any) {
 	for key, property := range schema {
 		nested, ok := property.(map[string]any)
 		if !ok || key == findingField {
 			continue
 		}
-		if key == "kind" {
-			schema[key] = map[string]any{"$ref": "#/properties/finding/properties/subject/properties/kind"}
+		if key == "subject" {
+			schema[key] = map[string]any{"$ref": "#/properties/finding/properties/subject"}
 			continue
 		}
-		shareSubjectKinds(nested)
+		shareSubjects(nested)
 	}
 }

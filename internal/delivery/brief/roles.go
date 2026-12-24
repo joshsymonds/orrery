@@ -97,7 +97,7 @@ func meaning(role string) string {
 func (v view) actions() []string {
 	const (
 		retryReview = `{"retryReview":"candidate-id"} retries failed, inconclusive or disputed Review on unchanged work.`
-		retryCheck  = `{"retryCheck":"observation-id"} repeats a failed mandatory check on the same Candidate.`
+		retryCheck  = `{"retryCheck":"observation-id"} retries one failure.`
 		observe     = `{"observe":{"text":"what you saw","blueprints":["id"]}} records what you saw. Add artifacts for source references.`
 		finding     = `{"finding":{"text":"what it establishes","observations":["id"]}} records a conclusion or doubt.`
 		note        = `{"note":"context"} helps a successor.`
@@ -112,7 +112,7 @@ func (v view) actions() []string {
 	}
 	reviewAction := retryReview
 	if !v.agreement.GetSingleReviewer() {
-		reviewAction = `{"discovery":{"candidate":"id","risk":"specific remaining risk"}} authorizes one final pass after incomplete Review if budget remains.`
+		reviewAction = `{"discovery":{"candidate":"id","risk":"specific remaining risk"}} grants one final pass after incomplete Review within budget.`
 	}
 	switch v.i.Role {
 	case Director:
@@ -128,6 +128,7 @@ func (v view) actions() []string {
 			`{"answer":{"event":"question-id","detail":"decision"}} answers a question.`,
 			reviewAction,
 			retryCheck,
+			`{"retryChecks":{"candidates":["id"]}} queues failures. You may end the turn.`,
 			observe,
 			finding,
 			resolve,
@@ -144,6 +145,7 @@ func (v view) actions() []string {
 			`{"assess":{"assignment":"id","explanation":"what to use and why"}} records your decision on returned work.`,
 			`{"submit":{"id":"new-id"}} requests checks and Review of committed HEAD only. For assembly, include "changes" with your ID and integrated IDs. Add destinations for a subset of the grant.`,
 			retryCheck,
+			`{"retryChecks":{"candidates":["id"]}} queues failures. You may end the turn.`,
 			observe,
 			finding,
 			resolve,

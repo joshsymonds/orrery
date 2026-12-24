@@ -37,6 +37,7 @@ test "$(./list)" = '[]'
 		t.Fatal(got)
 	}
 	p.git(t, "config", "--local", "orrery.checkSetup", "mkdir deps && git rev-parse HEAD > deps/revision")
+	p.control(t, "rebind", "environment", fields{"activate": "host"})
 	e.act(t, "repeat", "retryCheck", id)
 	s = p.until(t, func(s *v1.Design) bool { return s.Candidates[0].Checks[0] != id })
 	retry := observed(t, s, s.Candidates[0].Checks[0])

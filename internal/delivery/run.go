@@ -50,6 +50,8 @@ func (c *Controller) Start(parent context.Context) {
 	c.cancel = cancel
 	c.wg.Go(func() {
 		c.wakeDesign("")
+		scan := time.NewTicker(time.Minute)
+		defer scan.Stop()
 		var retry <-chan time.Time
 		var last time.Time
 		const multiplier = 2
@@ -58,6 +60,8 @@ func (c *Controller) Start(parent context.Context) {
 			select {
 			case <-ctx.Done():
 				return
+			case <-scan.C:
+				c.wakeDesign("")
 			case <-c.retryScan:
 				if retry == nil {
 					if c.now().Sub(last) > time.Minute {
@@ -109,6 +113,9 @@ func (c *Controller) reconcile(ctx context.Context, id string) error {
 		return err
 	}
 	defer c.arm(s)
+	if failure := c.upgrade(ctx, s); failure != nil {
+		return failure
+	}
 	if failure := c.reviews(ctx, s); failure != nil {
 		return failure
 	}
@@ -130,8 +137,7 @@ func (c *Controller) reconcile(ctx context.Context, id string) error {
 		// A restart left no running command. Its interrupted start remains visible.
 		return c.save(ctx, s)
 	}
-	c.checks(ctx, s)
-	return nil
+	return c.commands(ctx, s)
 }
 
 func (s *state) owned(i *v1.Invocation) []string {
@@ -173,23 +179,12 @@ func (c *Controller) launch(ctx context.Context, s *state, i *v1.Invocation) err
 		start.Conversation = true
 		start.Schema = ""
 	}
-	var err error
-	if i.ReviewTask != nil {
-		err = c.startReview(ctx, s, i, &start)
-	} else {
-		start.Prompt = brief.Prompt(s.Design, i)
-	}
-	if !start.ReadOnly {
-		start.Workspace = filepath.Join(c.root, i.Id)
-		err = workspace.Checkout(ctx, repo, start.Workspace, i.Base)
-	}
-	if err == nil && i.ReviewTask == nil {
-		_, err = c.steps.Start(ctx, start)
-	}
+	err := c.launchPrepared(ctx, s, i, &start)
 	if ctx.Err() != nil {
 		return fmt.Errorf("launch interrupted: %w", ctx.Err())
 	}
 	if err != nil {
+		c.cleanRole(s, i)
 		i.State = ended
 		i.Fault = capture.Sanitize(err.Error()).Text
 		if i.ReviewTask == nil {
@@ -462,9 +457,10 @@ func (s *state) resumeAssessment(ch *v1.Change, k *v1.Candidate, i *v1.Invocatio
 // check or turn an inconclusive Review into acceptance.
 func (s *state) assessmentBlocked(k *v1.Candidate) bool {
 	for _, id := range s.requiredChecks(k) {
-		if id != "" && id != k.RetryCheck && !slices.ContainsFunc(s.Observations, func(o *v1.Observation) bool {
-			return passedCheck(k, id, o)
-		}) {
+		if id != "" && id != k.RetryCheck && s.retrying(id) == nil &&
+			!slices.ContainsFunc(s.Observations, func(o *v1.Observation) bool {
+				return passedCheck(k, id, o)
+			}) {
 			return true
 		}
 	}
@@ -571,12 +567,11 @@ func (c *Controller) recoverInvocation(ctx context.Context, s *state, i *v1.Invo
 	}
 	if row.End != "" {
 		c.end(ctx, s, i, row)
+		c.clearMaterials(s, i)
 		if failure := c.save(ctx, s); failure != nil {
 			return failure
 		}
-		if !row.ReadOnly && i.Revision != "" {
-			c.cleanup(ctx, s.agreement().Repository, i.Workspace)
-		}
+		c.releaseWorkspace(ctx, s, i)
 	} else if i.State == queued {
 		i.State = running
 		if failure := c.save(ctx, s); failure != nil {
@@ -990,9 +985,37 @@ func (c *Controller) executionRow(ctx context.Context, s *state, i *v1.Invocatio
 	return row, nil
 }
 
+func (c *Controller) startQueued(ctx context.Context, s *state, i *v1.Invocation) error {
+	if i.State == queued && s.authorized(i) {
+		if !i.Discussion &&
+			(s.Environment != nil && s.Environment.Version == "" || projectRole(i) && s.blockedRevision(i.Base)) {
+			return nil
+		}
+		ok, failure := c.roleReady(ctx, s, i)
+		if !ok || failure != nil {
+			return failure
+		}
+		return c.launch(ctx, s, i)
+	}
+	return nil
+}
+
+func (c *Controller) upgrade(ctx context.Context, s *state) error {
+	if c.recoverBinding(s) {
+		return c.save(ctx, s)
+	}
+	if c.steps != nil && s.Generation > 0 && !s.closed() && s.Environment == nil && s.agreement().AuthorizeWork {
+		c.discover(ctx, s)
+		if failure := c.save(ctx, s); failure != nil {
+			return failure
+		}
+	}
+	return nil
+}
+
 func (c *Controller) missingStep(ctx context.Context, s *state, i *v1.Invocation) error {
 	if i.State == queued && s.authorized(i) {
-		return c.launch(ctx, s, i)
+		return c.startQueued(ctx, s, i)
 	}
 	if t := i.ReviewTask; t != nil && (i.State == running || !s.responsible(i)) {
 		i.State, i.Fault = ended, "missing or retired Review step"
@@ -1000,4 +1023,29 @@ func (c *Controller) missingStep(ctx context.Context, s *state, i *v1.Invocation
 		return c.save(ctx, s)
 	}
 	return nil
+}
+
+func (c *Controller) launchPrepared(
+	ctx context.Context,
+	s *state,
+	i *v1.Invocation,
+	start *enginehost.StepStart,
+) error {
+	var err error
+	repo := s.agreement().Repository
+	if start.ReadOnly && i.Role == reviewer {
+		start.PreparedWorktree = c.roleDir(s, i)
+		err = workspace.Checkout(ctx, repo, start.PreparedWorktree, i.Base)
+	}
+	if !start.ReadOnly {
+		start.Workspace = c.roleDir(s, i)
+		err = workspace.Checkout(ctx, repo, start.Workspace, i.Base)
+	}
+	if err == nil && i.ReviewTask != nil {
+		err = c.startReview(ctx, s, i, start)
+	} else if err == nil {
+		start.Prompt = brief.Prompt(s.Design, i)
+		_, err = c.steps.Start(ctx, *start)
+	}
+	return errors.Join(err)
 }
