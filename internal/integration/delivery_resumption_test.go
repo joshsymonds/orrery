@@ -1,6 +1,7 @@
 package integration_test
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -114,5 +115,132 @@ func TestDeliveryResumptionRetarget(t *testing.T) {
 	s := p.inspect(t, 0).Design
 	if len(s.Invocations) != 5 || !s.Waits[0].Satisfied {
 		t.Fatal("device signal should not revive publication", s.Invocations, s.Waits)
+	}
+}
+
+func TestDeliveryResumptionContribution(t *testing.T) {
+	p, d := routingSetup(t)
+	d.act(t, "one", "commission", orderedChange("render", "list"))
+	e := p.next(t, "Engineer", "commission")
+	m := orderedChange("combo", "example")
+	m["integrates"] = []string{"render"}
+	d.act(t, "two", "commission", m)
+	a := p.next(t, "Engineer", "commission")
+	d.send(t, fields{"prose": "Combine both changes"})
+	p.returned(t, d.Session)
+	rev := e.commit(t, "sed -i 's/:-null/-/' list")
+	e.finish(t, "ready", "Here is the render contribution for assembly")
+	p.returned(t, e.Session)
+	if got := a.act(
+		t,
+		"base-wait",
+		"wait",
+		fields{"change": "render", "event": "render-ready", "detail": "ready for assembly"},
+	); got.GetAnswer().
+		GetDetail() !=
+		rev {
+		t.Fatal("control did not find renderer")
+	}
+	d = withdrawDestinations(t, p)
+	d.act(
+		t,
+		"keep",
+		"retain",
+		fields{
+			"subject":     fields{"kind": "SUBJECT_KIND_CHANGE", "id": "render"},
+			"explanation": "Keep completed renderer for assembly, unchanged. Only publication changed.",
+		},
+	)
+	s := p.inspect(t, 0).Design
+	got := d.act(
+		t,
+		"give",
+		"wait",
+		fields{"change": "render", "event": "source", "detail": "need retained contribution to combine"},
+	)
+	if got.GetAnswer().GetDetail() != rev {
+		t.Errorf("ready revision unavailable after retention: %v", got)
+	}
+	if s.Changes[0].Engineer != e.Session {
+		t.Error("started another Engineer for completed work")
+	}
+	a.finish(t, "blocked", "amended")
+}
+func TestDeliveryResumptionReviewWait(t *testing.T) {
+	p := newDeliveryProject(t)
+	marker := filepath.Join(p.root, "seen")
+	stepReadoptWrite(
+		t,
+		filepath.Join(p.repo, "check"),
+		"#!"+p.shell+"\nif [ ! -e "+marker+" ]; then touch "+marker+"; exit 1; fi\n",
+	)
+	p.git(t, "commit", "-qam", "Transient check")
+	p.base = p.git(t, "rev-parse", "HEAD")
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	e := p.direct(t, "")
+	e.commit(t, "sed -i 's/:-null/-/' list")
+	e.act(t, "s", "submit", fields{"id": "fixed"})
+	e.finish(t, "ready", "for review")
+	r := p.next(t, "Reviewer", "candidate")
+	r.act(t, "w", "wait", fields{"event": "phone", "detail": "device unavailable"})
+	r.finish(t, "inconclusive", "Waiting for phone")
+	p.returned(t, r.Session)
+	e = p.next(t, "Engineer", "mandatory check failed")
+	e.act(t, "again", "retryCheck", "check/fixed/0")
+	p.until(t, func(s *v1.Design) bool { return len(s.Observations) == 2 })
+	e.finish(t, "ready", "Check retry passed. Waiting for independent device review")
+	s := p.returned(t, e.Session)
+	if len(s.Invocations) != 4 || s.Observations[1].GetExitCode() != 0 {
+		t.Fatal("unexpected escalation after retry", s.Invocations)
+	}
+	p.control(t, "device", "signal", fields{"event": "phone", "detail": "available"})
+	p.next(t, "Reviewer", "phone")
+}
+
+func TestDeliveryResumptionObsoleteQuestion(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	p.agree(t)
+	d := p.next(t, "Director", "agreement")
+	d.act(t, "old", "ask", fields{"event": "phone", "detail": "Is the original phone required?"})
+	d.send(t, fields{"prose": "await answer"})
+	p.returned(t, d.Session)
+	d = withdrawDestinations(t, p)
+	d.act(t, "need", "wait", fields{"event": "phone", "detail": "waiting for phone observation"})
+	d.send(t, fields{"prose": "wait for phone feedback"})
+	p.returned(t, d.Session)
+	c, b := p.request(
+		t,
+		"Control",
+		fields{
+			"designId":    "list",
+			"operationId": "phone-now",
+			"generation":  2,
+			"signal":      fields{"event": "phone", "detail": "phone shows []"},
+		},
+	)
+	if c != 200 {
+		t.Fatal(b)
+	}
+	wantExit(t, daemon.stop(t), 0)
+	daemon = p.startOrreryd(t, true)
+	c, b = p.request(
+		t,
+		"Control",
+		fields{
+			"designId":    "list",
+			"operationId": "phone-now",
+			"generation":  2,
+			"signal":      fields{"event": "phone", "detail": "phone shows []"},
+		},
+	)
+	if c != 200 {
+		t.Fatal(b)
+	}
+	s := p.inspect(t, 0).Design
+	if s.Waits[0].Satisfied || !s.Waits[1].Satisfied || len(s.Invocations) != 3 {
+		t.Fatal("obsolete question consumed current signal", s.Waits)
 	}
 }
