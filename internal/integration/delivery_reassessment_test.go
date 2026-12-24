@@ -42,7 +42,8 @@ func TestDeliveryReduceChecks(t *testing.T) {
 	})
 	d.act(t, "deliver", "fulfill", fields{"explanation": "The accepted repair meets the agreement"})
 	state := p.inspect(t, 0).Design
-	if state.Delivered == nil || len(state.Reviews) != 1 || checkStarts(state) != 2 || state.Candidates[0].Revision != rev {
+	if state.Delivered == nil || len(state.Reviews) != 1 || checkStarts(state) != 2 ||
+		state.Candidates[0].Revision != rev {
 		t.Fatal("repeated assessment on removal of an obligation", state.Reviews)
 	}
 }
@@ -78,7 +79,17 @@ func TestDeliveryAwaitOwnAcceptance(t *testing.T) {
 	e := p.next(t, "Engineer", "commission")
 	e.commit(t, "sed -i 's/:-null/-/' list")
 	e.act(t, "sub", "submit", fields{"id": "fixed"})
-	e.act(t, "w", "wait", fields{"change": "render", "requireAcceptance": true, "event": "reviewed", "detail": "Verify final acceptance before handing back"})
+	e.act(
+		t,
+		"w",
+		"wait",
+		fields{
+			"change":            "render",
+			"requireAcceptance": true,
+			"event":             "reviewed",
+			"detail":            "Verify final acceptance before handing back",
+		},
+	)
 	e.finish(t, "ready", "Ready for Review")
 	p.accept(t)
 	next := p.next(t, "Engineer", "reviewed")

@@ -139,7 +139,7 @@ func (s *state) correct(i *v1.Invocation, m *v1.Correction) error {
 }
 
 func (s *state) accepted(k *v1.Candidate) bool {
-	if !s.current(k) || len(k.Checks) != len(s.agreement().Checks) {
+	if !s.current(k) || len(k.Checks) != len(s.Agreements[k.Generation-1].Checks) {
 		return false
 	}
 	for _, id := range k.Checks {
@@ -159,13 +159,19 @@ func (s *state) acceptanceOnly(ch *v1.Change) bool {
 	return target == targetAccepted || target == "" && s.agreement().Artifact == ""
 }
 
+// A retry or an explicit wait may still have the Engineer running.
+// Its ready return hands acceptance to the Director in that case.
+func (s *state) acceptanceDue(ch *v1.Change) bool {
+	return s.acceptanceOnly(ch) && s.invocation(ch.Engineer).State == ended
+}
+
 func (s *state) offer(k *v1.Candidate) {
 	if s.accepted(k) {
 		notifyDirector := false
 		for _, id := range k.Submission.Changes {
 			ch := s.change(id)
 			ch.Phase = accepted
-			if !s.contribution(ch) && s.acceptanceOnly(ch) {
+			if !s.contribution(ch) && s.acceptanceDue(ch) {
 				notifyDirector = true
 			}
 		}
@@ -223,7 +229,7 @@ func (s *state) grant(g *v1.PublicationGrant) error {
 		// Keep every attempt, including effects at removed destinations.
 		// Only the new grant can authorize further installations.
 		r.Destinations = slices.Clone(g.Destinations)
-		if r.Released && confirmed(r) {
+		if r.Released && s.confirmed(r) {
 			return nil
 		}
 		r.Released = false
@@ -292,13 +298,19 @@ func (c *Controller) publish(
 	return nil
 }
 
-func confirmed(r *v1.Release) bool {
-	latest := map[string]bool{}
-	for _, e := range r.Attempts {
-		latest[e.Destination] = e.Confirmed
+// A new grant or an unfinished rollout needs the latest effect per
+// destination. A completed Release still records its historical result.
+func (s *state) confirmed(r *v1.Release) bool {
+	latest := map[string]string{}
+	for _, h := range s.History {
+		if h.Cause == "publication requested" {
+			latest[h.Detail] = h.OperationId
+		}
 	}
-	for _, d := range r.Destinations {
-		if !latest[d] {
+	for _, dest := range r.Destinations {
+		if !slices.ContainsFunc(r.Attempts, func(e *v1.Effect) bool {
+			return e.Destination == dest && e.OperationId == latest[dest] && e.Confirmed
+		}) {
 			return false
 		}
 	}
@@ -535,6 +547,22 @@ func (s *state) knownAccounting(sub *v1.Subject) bool {
 	}
 }
 
+// Retention requires a previously accepted assessment. Keep the original
+// observations and command order even if the owner removed an obligation.
+func coversChecks(previous, required []string) bool {
+	counts := make(map[string]int)
+	for _, command := range previous {
+		counts[command]++
+	}
+	for _, command := range required {
+		if counts[command] == 0 {
+			return false
+		}
+		counts[command]--
+	}
+	return true
+}
+
 // retain records an explicit judgment about unchanged work. The Candidate,
 // Review and check observations keep the generations they actually examined.
 func (s *state) retain(a *v1.Accounting) error {
@@ -546,7 +574,7 @@ func (s *state) retain(a *v1.Accounting) error {
 		return invalid("select an earlier Candidate and explain why its assessment still applies")
 	}
 	old, now := s.Agreements[k.Generation-1], s.agreement()
-	if k.Submission.Base != now.Base || !slices.Equal(old.Checks, now.Checks) || old.Artifact != now.Artifact {
+	if k.Submission.Base != now.Base || !coversChecks(old.Checks, now.Checks) || old.Artifact != now.Artifact {
 		return stale("base, checks or artifact changed; submit for renewed assessment")
 	}
 	k.RetainedGeneration = s.Generation

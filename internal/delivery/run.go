@@ -380,18 +380,7 @@ func (s *state) engineered(i *v1.Invocation) {
 	ch.Revision = k.Revision
 	s.contribution(ch)
 	if slices.ContainsFunc(s.Reviews, func(r *v1.Review) bool { return r.Candidate == k.Submission.Id }) {
-		ch.Phase = "reviewing"
-		if s.assessmentBlocked(k) {
-			ch.Phase = blocked
-			s.direct(i.Id, "unresolved assessment", k.Revision)
-			return
-		}
-		if s.accepted(k) {
-			ch.Phase = accepted
-		}
-		if s.release(k.Submission.Id).GetReleased() {
-			ch.Phase = released
-		}
+		s.resumeAssessment(ch, k, i)
 		return
 	}
 	for _, id := range k.Submission.Changes {
@@ -400,6 +389,24 @@ func (s *state) engineered(i *v1.Invocation) {
 	r := s.enqueue(reviewer, "candidate", k.Revision, subject(candidateKind, k.Submission.Id))
 	r.Recipient = i.Id
 	s.Reviews = append(s.Reviews, &v1.Review{Candidate: k.Submission.Id, Generation: s.Generation, Execution: r.Id})
+}
+
+func (s *state) resumeAssessment(ch *v1.Change, k *v1.Candidate, i *v1.Invocation) {
+	ch.Phase = "reviewing"
+	if s.assessmentBlocked(k) {
+		ch.Phase = blocked
+		s.direct(i.Id, "unresolved assessment", k.Revision)
+		return
+	}
+	if s.accepted(k) {
+		ch.Phase = accepted
+		if s.acceptanceDue(ch) {
+			s.direct(k.Submission.Id, "accepted", s.agreement().Base)
+		}
+	}
+	if s.release(k.Submission.Id).GetReleased() {
+		ch.Phase = released
+	}
 }
 
 // A second ready return for the same Candidate cannot clear a failed
@@ -454,7 +461,7 @@ func (s *state) shipped(i *v1.Invocation) {
 	if r.Execution != i.Id || r.Released {
 		return
 	}
-	if i.Status != released || !confirmed(r) {
+	if i.Status != released || !s.confirmed(r) {
 		if i.Status == released {
 			i.Fault = "reported released without confirmation at every destination"
 		}
@@ -577,14 +584,14 @@ func (s *state) recordReturn(ctx context.Context, i *v1.Invocation, row store.St
 		i.Fault = capture.Sanitize(row.End + " " + row.Reason).Text
 	}
 	if !row.ReadOnly {
-		paths := row.Owned
+		base, paths := i.Base, row.Owned
 		if s.responsible(i) && i.Generation == s.Generation {
-			paths = s.returnPaths(i)
+			base, paths = s.returnScope(i)
 		}
 		if i.Status == blocked || i.Fault != "" {
 			recordCheckout(ctx, i)
 		}
-		rev, e := workspace.Archive(ctx, s.agreement().Repository, i.Workspace, i.Base, paths)
+		rev, e := workspace.Archive(ctx, s.agreement().Repository, i.Workspace, base, paths)
 		if e != nil {
 			i.Fault = e.Error()
 			i.OutsideScope = errors.Is(e, workspace.ErrScope)
@@ -660,14 +667,20 @@ func (s *state) checkoutPaths(i *v1.Invocation) []string {
 	return paths
 }
 
-func (s *state) returnPaths(i *v1.Invocation) []string {
+func (s *state) returnScope(i *v1.Invocation) (string, []string) {
 	if i.Role == engineer {
 		ch := s.change(i.Subject.Id)
-		if ch.Engineer == i.Id && s.current(s.candidate(ch.Candidate)) {
-			return s.checkoutPaths(i)
+		k := s.candidate(ch.Candidate)
+		if ch.Engineer == i.Id && s.current(k) {
+			// Submission permits amending a rejected commit. Check the
+			// assembler against the same agreed base on its ready return.
+			if k.Assembler == i.Subject.Id && i.Status == ready {
+				return k.Submission.Base, s.checkoutPaths(i)
+			}
+			return i.Base, s.checkoutPaths(i)
 		}
 	}
-	return s.owned(i)
+	return i.Base, s.owned(i)
 }
 
 // inform leaves a notice and the work needed to receive it in one commit.

@@ -501,7 +501,8 @@ func (c *Controller) replaceEngineer(ctx context.Context, s *state, id string) e
 	// a verified commit. Its scratch changes stay in its own checkout.
 	if e := s.invocation(ch.Engineer); e != nil && e.State == running && e.Workspace != "" {
 		recordCheckout(ctx, e)
-		rev, err := workspace.RetainCommitted(ctx, s.agreement().Repository, e.Workspace, e.Base, s.returnPaths(e))
+		base, scope := s.returnScope(e)
+		rev, err := workspace.RetainCommitted(ctx, s.agreement().Repository, e.Workspace, base, scope)
 		if err == nil {
 			ch.Revision = rev.Commit
 		} else {
