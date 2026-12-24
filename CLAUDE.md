@@ -20,6 +20,9 @@ for every structured return field. Released records publication. Delivered ends 
 
 ## Verification
 
+Deploy Orrery as soon as required local checks pass and rollout prerequisites are met. Do not wait for hosted CI.
+Keep hosted checks running in parallel. Investigate failures and verify the running revision and rollout health.
+
 Start with what changed since the last applicable result, including inputs outside the tree and interactions introduced
 by a merge. Name the behavior at risk and run the smallest check that can expose a regression. Reuse results whose
 inputs and assertions still hold. Explain any broader run by the gap it closes.
