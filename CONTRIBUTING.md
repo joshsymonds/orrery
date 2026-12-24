@@ -131,7 +131,9 @@ No test run has a wall-clock budget: a run is red because a test failed, never b
 `cover` and `check-changed` run each Go test binary through `scripts/test-deadline.sh` for the CPU record, with no deadline of their own. A binary still running at `go test`'s timeout panics and names its running tests. `go test` kills a binary a minute past its own `-timeout` whatever `-test.timeout` the `-exec` program passes, so the guard is set on `go test` itself. A hung test panics with its name and stacks while one 10-minute shell call still has room for lint, build and the other checks.
 
 Recorded Go runs split the available CPU count across package and test parallelism.
-The outer invocation of `scripts/test-deadline.sh` preserves explicit Go settings.
+On GitHub Actions, at least four tests per package can overlap while integration
+fixtures wait on processes and sockets. The package count and PostgreSQL connection
+limit still apply. The outer invocation of `scripts/test-deadline.sh` preserves explicit Go settings.
 For disposable PostgreSQL clusters it selects writable tmpfs at `/dev/shm` when
 space, available memory and visible cgroup limits permit. It estimates 1 GiB of
 scratch per concurrent package and as much additional memory. This estimate
