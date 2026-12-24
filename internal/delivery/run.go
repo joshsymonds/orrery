@@ -193,7 +193,7 @@ func (c *Controller) end(ctx context.Context, s *state, i *v1.Invocation, row st
 	i.State = ended
 	s.recordReturn(ctx, i, row)
 	c.history(s, i.Id, "", "return", i.Status, i.Subject)
-	if i.Role != reviewer || i.Fault == "" || validReadOnlyReturn(i, row) {
+	if i.Role != reviewer || i.Fault == "" || usableReturn(i, row) {
 		s.recordOutcome(i)
 	}
 	if s.closed() {
@@ -254,27 +254,22 @@ func (s *state) stopped(i *v1.Invocation) {
 	}
 }
 
-// The checkout checks describe the workspace at return. Review reads
-// the immutable revision whose ancestry and ownership passed at submit.
-func (s *state) verifiedSubmission(i *v1.Invocation, end string) bool {
-	if end != "checks_failed" || i.Role != engineer || i.Status != ready || i.Revision == "" {
-		return false
-	}
-	k := s.candidate(s.change(i.Subject.Id).Candidate)
-	return s.current(k) && k.Assembler == i.Subject.Id && k.Revision == i.Revision
+// The checkout fault remains visible. Only the in-scope commit is
+// available to the assembler or Reviewer, never the scratch files.
+func committedReady(i *v1.Invocation) bool {
+	return i.Role == engineer && i.Status == ready && i.Revision != "" && !i.OutsideScope
 }
 
 // Scratch files in a read-only checkout cannot change the submitted
 // Candidate, recorded decisions or confirmed publication effects.
-func validReadOnlyReturn(i *v1.Invocation, row store.StepRow) bool {
-	return row.ReadOnly && row.End == "checks_failed" && row.Status != "" &&
-		row.Status == i.Status
+func usableReturn(i *v1.Invocation, row store.StepRow) bool {
+	return row.End == "checks_failed" && row.Status != "" && row.Status == i.Status &&
+		(row.ReadOnly || committedReady(i))
 }
 
 func (s *state) routeReturn(ctx context.Context, i *v1.Invocation, row store.StepRow) {
 	if i.Fault != "" && (i.Role != engineer || i.Status != blocked) && i.Role != implementer &&
-		!s.verifiedSubmission(i, row.End) &&
-		!validReadOnlyReturn(i, row) {
+		!usableReturn(i, row) {
 		if i.Role == reviewer && s.routeCorrections(i, s.candidate(i.Subject.Id)) {
 			return
 		}
@@ -461,7 +456,7 @@ func (s *state) shipped(ctx context.Context, i *v1.Invocation) {
 	if r.Execution != i.Id || r.Released {
 		return
 	}
-	if i.Status != released || !s.confirmed(ctx, r) {
+	if i.Status != released || !s.confirmed(ctx, r, i.Id) {
 		if i.Status == released {
 			i.Fault = "reported released without confirmation at every destination"
 		}

@@ -385,7 +385,10 @@ func TestDeliveryParallelShippers(t *testing.T) {
 	d := p.next(t, "Director", "agreement")
 	for _, id := range []string{"one", "two"} {
 		d.act(t, "start-"+id, "commission", fields{
-			"id": id, "objective": "Build " + id, "owned": []string{"list"}, "blueprints": []string{"empty", "populated"},
+			"id":         id,
+			"objective":  "Build " + id,
+			"owned":      []string{"list"},
+			"blueprints": []string{"empty", "populated"},
 		})
 	}
 	d.finish(t, "done", "Separate releases")
@@ -419,11 +422,37 @@ func TestDeliveryContributorScratch(t *testing.T) {
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.agree(t)
 	d := p.next(t, "Director", "agreement")
-	d.act(t, "transport", "commission", fields{"id": "transport", "objective": "transport receipt", "owned": []string{"wire"}, "blueprints": []string{"empty"}})
-	d.act(t, "render", "commission", fields{"id": "render", "objective": "render receipt", "integrates": []string{"transport"}, "owned": []string{"list"}, "blueprints": []string{"empty"}})
+	d.act(
+		t,
+		"transport",
+		"commission",
+		fields{
+			"id":         "transport",
+			"objective":  "transport receipt",
+			"owned":      []string{"wire"},
+			"blueprints": []string{"empty"},
+		},
+	)
+	d.act(
+		t,
+		"render",
+		"commission",
+		fields{
+			"id":         "render",
+			"objective":  "render receipt",
+			"integrates": []string{"transport"},
+			"owned":      []string{"list"},
+			"blueprints": []string{"empty"},
+		},
+	)
 	d.finish(t, "done", "Combine transport and render")
 	a, b := p.pair(t, "Engineer", "commission", "render receipt")
-	a.act(t, "need", "wait", fields{"event": "wire-ready", "change": "transport", "detail": "Need the transport commit"})
+	a.act(
+		t,
+		"need",
+		"wait",
+		fields{"event": "wire-ready", "change": "transport", "detail": "Need the transport commit"},
+	)
 	a.finish(t, "blocked", "Waiting for transport")
 	p.returned(t, a.Session)
 	rev := b.commit(t, "echo receipt >wire")

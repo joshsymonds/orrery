@@ -240,7 +240,7 @@ func (s *state) grant(ctx context.Context, g *v1.PublicationGrant) error {
 		// Keep every attempt, including effects at removed destinations.
 		// Only the new grant can authorize further installations.
 		r.Destinations = slices.Clone(g.Destinations)
-		if r.Released && s.confirmed(ctx, r) {
+		if r.Released && s.confirmed(ctx, r, "") {
 			return nil
 		}
 		r.Released = false
@@ -309,17 +309,24 @@ func (c *Controller) publish(
 	return nil
 }
 
-// Receipts establish historical effects. At completion and on a fresh
-// grant, check the actual file too. Other Designs can use the same path.
-func (s *state) confirmed(ctx context.Context, r *v1.Release) bool {
-	latest := map[string]bool{}
+// A Shipper's own confirmed effect is a historical fact, even if another
+// installation follows before return. Recheck receipts from earlier runs
+// when relying on them under a fresh grant or on retry.
+func (s *state) confirmed(ctx context.Context, r *v1.Release, execution string) bool {
+	latest := map[string]*v1.Effect{}
 	for _, e := range r.Attempts {
-		latest[e.Destination] = e.Confirmed
+		latest[e.Destination] = e
 	}
 	a := s.agreement()
 	for _, dest := range r.Destinations {
-		if !latest[dest] {
+		effect := latest[dest]
+		if !effect.GetConfirmed() {
 			return false
+		}
+		if execution != "" && slices.ContainsFunc(s.History, func(h *v1.HistoryEntry) bool {
+			return h.Actor == execution && h.OperationId == effect.OperationId
+		}) {
+			continue
 		}
 		target := publication.Target{
 			Repository:  a.Repository,

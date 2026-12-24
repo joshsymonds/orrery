@@ -256,7 +256,7 @@ func (s *state) contributionRevision(ch *v1.Change, w *v1.Dependency) string {
 		if s.current(k) && k.Assembler == ch.Commission.Id {
 			return k.Revision
 		}
-		if e.Fault == "" && e.Revision == ch.Revision {
+		if committedReady(e) && e.Revision == ch.Revision {
 			return e.Revision
 		}
 	}

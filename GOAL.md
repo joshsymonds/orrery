@@ -705,3 +705,22 @@ results and subscription usage. They are not estimates of tokens or cost.
   explicit as ready alone can offer a contribution for assembly. 37 selected
   journeys, delivery tests, focused MCP/CLI and lint passed. Freeze again
   for independent review and exact-source verification on gnomon.
+- ef5b6b9ef passed native Nix and preflight. Gnomon check-changed failed in
+  WakeSignalDuringPause and InteractionRetiredPublication. Both had assumed
+  an amendment resumes work. At eae3c271b they assert the pause, resume and
+  check the original recovery behavior. Both passed. No gate waived.
+- Astra held ef5b6b9ef. PartialAmend, RemoveFailedCheck and RestoreReplaced
+  reproduced lost continuation after an amended correction, obsolete check
+  blocking retention and reliance on an old receipt. fe716f988 uses agreed
+  ancestry and ownership for amended Engineer work, matches successful
+  results to current mandatory commands, and inspects earlier installations.
+  53 focused journeys passed. A separate failing owner status assertion
+  led to 1232ba2b1. 16 selected journeys passed including the status.
+- Fable judged engineering adequate and asked for corrections before parallel
+  handoff. ContributorScratch and ParallelShippers failed at 2a1fa8e8e.
+  Preserve both checkout faults and valid contributions. Each Shipper's
+  confirmed effect stands even if a later installation replaces it before
+  the return. Inspect the destination when relying on an earlier receipt.
+  36 selected journeys passed. After simplifying the return predicate,
+  eight focused journeys, delivery packages, lint and focused CLI/MCP passed.
+  Freeze for independent reassessment and repeat all gates on gnomon.

@@ -56,7 +56,7 @@ ends, an owner can issue a fresh grant for remaining or additional destinations 
 that accepted Candidate before Delivered. The new grant replaces the destination
 list. Prior attempts and receipts remain visible, even for destinations removed
 from the grant. Released applies once every currently requested destination is
-confirmed. Orrery checks the files at completion and again on a fresh grant.
+confirmed. Orrery rechecks the files when relying on earlier receipts after a retry or a fresh grant.
 A new agreement requires a current assessment or an
 explicit retention decision before publication.
 

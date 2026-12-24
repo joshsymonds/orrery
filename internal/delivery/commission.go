@@ -696,7 +696,7 @@ func (s *state) retainEngineer(ch *v1.Change, prior int64) {
 	if awaits(priorEngineer) && s.continuing(ch, priorEngineer) {
 		return
 	}
-	if contribution && priorEngineer.Status == ready && priorEngineer.Fault == "" &&
+	if contribution && committedReady(priorEngineer) &&
 		(available || s.contribution(ch)) {
 		ch.Phase = "available"
 		return
