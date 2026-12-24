@@ -166,10 +166,18 @@ func compact(d *v1.Design, role string) {
 	if d.Draft != nil {
 		compactAgreements([]*v1.AgreeRequest{d.Draft})
 	}
+	for _, r := range d.Reviews {
+		r.Plan = nil
+		shorten(&r.Gap, &r.Risk)
+	}
 	compactWork(d)
 	compactKnowledge(d)
 	for _, i := range d.Invocations {
 		i.Profile, i.Paths = "", nil
+		if t := i.ReviewTask; t != nil {
+			t.Verdicts = nil
+			t.Routes = nil
+		}
 		// A Reviewer derives its challenges before it reads the author's account, which stays in the work part.
 		if role == reviewer && (i.Role == engineer || i.Role == implementer) {
 			i.Summary = ""
@@ -234,6 +242,7 @@ func compactKnowledge(d *v1.Design) {
 		}
 	}
 	for _, f := range d.Findings {
+		f.Claim = nil
 		if f.Evidence != nil {
 			f.Evidence.Artifacts = nil
 			shorten(&f.Evidence.Text, &f.Evidence.Limitations)

@@ -66,7 +66,8 @@ type Controller struct {
 
 type lock struct {
 	sync.Mutex
-	changed chan struct{}
+	changed   chan struct{}
+	stopTimer func() bool
 	// Protected by Controller.mu so a slow reconciliation cannot hold up dispatch.
 	scanning, pending bool
 }
@@ -170,7 +171,8 @@ func (s *state) newHistory() ([]byte, error) {
 
 func (c *Controller) save(ctx context.Context, s *state) error {
 	for _, i := range s.Invocations {
-		if i.State == queued && (s.closed() || i.Generation != s.Generation || !s.responsible(i)) {
+		if i.State == queued && i.GetReviewTask().GetStarted() == 0 &&
+			(s.closed() || i.Generation != s.Generation || !s.responsible(i)) {
 			i.State = retired
 		}
 	}
@@ -196,16 +198,7 @@ func (c *Controller) save(ctx context.Context, s *state) error {
 	s.record.Outputs = record.Outputs
 	s.version++
 	s.rowClosed = row.Closed
-	for _, i := range s.Invocations {
-		if i.State == running || i.State == queued {
-			c.executions.Store(i.Id, s.id)
-		} else {
-			c.executions.Delete(i.Id)
-			if i.State == retired {
-				c.clearMaterials(s, i)
-			}
-		}
-	}
+	c.indexInvocations(s)
 	close(s.gate.changed)
 	s.gate.changed = make(chan struct{})
 	c.wakeDesign(s.id)
@@ -379,6 +372,9 @@ func (c *Controller) view(
 	if actor != "" && (i == nil || i.State != running) {
 		return nil, denied("inspect from an active role on this Design")
 	}
+	if i.GetReviewTask() != nil {
+		return c.reviewView(ctx, s, i, r)
+	}
 	out := &v1.InspectResponse{Version: s.version}
 	var err error
 	if r.Part == "diff" {
@@ -515,7 +511,7 @@ func (c *Controller) permits(ctx context.Context, id, execution string) bool {
 		return false
 	}
 	i := s.invocation(execution)
-	return s.authorized(i) && (i.State == running || i.State == queued)
+	return s.authorized(i) && c.beforeDeadline(i) && (i.State == running || i.State == queued)
 }
 
 func (c *Controller) awaitResponse(ctx context.Context, s *state, m mutation, out proto.Message) error {
@@ -544,7 +540,7 @@ func (c *Controller) inspect(
 		if s.version == 0 {
 			return nil, refuse(connect.CodeNotFound, "unknown Design")
 		}
-		if req.Await || req.Part == "attempt" || req.Part == "batch" || req.Part == environmentPart {
+		if req.Await || req.Part == attemptPart || req.Part == "batch" || req.Part == environmentPart {
 			answer, e := c.executionView(ctx, s, actor, req)
 			if !errors.Is(e, errAwait) {
 				return answer, e
@@ -565,6 +561,19 @@ func (c *Controller) publishSource(ctx context.Context, s *state) {
 		s.publishProfile = false
 		if failure := persist(profilePath(c.root, sourceKey(s.Environment)), s.Environment); failure != nil {
 			c.log.ErrorContext(ctx, "save approved source profile", "design", s.id, "error", failure)
+		}
+	}
+}
+
+func (c *Controller) indexInvocations(s *state) {
+	for _, i := range s.Invocations {
+		if i.State == running || i.State == queued {
+			c.executions.Store(i.Id, s.id)
+		} else {
+			c.executions.Delete(i.Id)
+			if i.State == retired {
+				c.clearMaterials(s, i)
+			}
 		}
 	}
 }

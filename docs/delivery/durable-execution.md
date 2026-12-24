@@ -154,3 +154,9 @@ another approval. With unchanged bindings and recipe, approving an activation ch
 previously approved complete input sets for base comparisons. Approval never combines pieces
 of different sets. Output filtering masks longer bindings first and treats values of up to
 three bytes as whole tokens. Avoid printing private data, including transformed values.
+
+Bounded Review keeps its own assignment and capture limits. A Reviewer can inspect the
+Reviewer's own capture and current mandatory results on that Candidate. Peer work and batch
+controls remain outside that grant. Each capture inherits the assignment deadline. During
+discovery a failed check waits for the Review handoff before requesting an Engineer. A decision
+waiting for checks can continue after a repair without repeating discovery.

@@ -76,10 +76,9 @@ justify reusing a measurement after a changed deployment environment.
 
 ## Independent acceptance
 
-Default to one capable Reviewer in a fresh context on the exact assembled Candidate. Give it the agreement and the
-ability to investigate, without requiring the author's transcript. Let it derive challenges before reading the
-author's justification. Make prior findings and evidence available. It can commission specialist help when the work
-warrants it; honor explicitly required specialist checks. Four questions do not require four model starts:
+Use [bounded parallel Review](bounded-review.md) on the frozen Candidate. Three independent investigators
+cover each group and one covers each connected pair. Keep findings separate through discovery and
+challenge retained claims in a fresh context. The accountable Reviewer considers these questions.
 
 - **Conformance:** does the assembled behavior fulfill the applicable Blueprints, including omissions and interactions?
 - **Security:** are authority, isolation, privacy and data integrity preserved?

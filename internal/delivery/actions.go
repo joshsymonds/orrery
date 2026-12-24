@@ -31,6 +31,9 @@ func (s *state) responsible(i *v1.Invocation) bool {
 	case shipper:
 		return s.publishable(s.candidate(i.Subject.Id)) && s.latest(i)
 	case reviewer:
+		if i.ReviewTask != nil {
+			return s.reviewCurrent(s.reviewFor(i))
+		}
 		if i.Consultation != "" {
 			lead := s.invocation(i.Recipient)
 			return lead != nil && (lead.State == running || lead.Status == inconclusive) &&
@@ -73,7 +76,7 @@ func (c *Controller) Act(
 		if i == nil {
 			return denied("use the assigned session")
 		}
-		if !s.permits(i, m) {
+		if !s.permits(i, m) || !c.beforeDeadline(i) {
 			return stale("this execution cannot act on amended or reassigned work")
 		}
 		if s.Execution == paused && !recordsDuringPause(m) {
@@ -107,7 +110,15 @@ func recordsDuringPause(m *v1.ActRequest) bool {
 }
 
 func (c *Controller) act(ctx context.Context, s *state, i *v1.Invocation, m *v1.ActRequest, out *v1.ActResponse) error {
+	if i.ReviewTask != nil {
+		return c.reviewAction(ctx, s, i, m, out)
+	}
 	switch a := m.Action.(type) {
+	case *v1.ActRequest_Discovery:
+		if i.Role != director {
+			return denied("Director authorization required")
+		}
+		return s.authorizeDiscovery(a.Discovery, c.now())
 	case *v1.ActRequest_Observe, *v1.ActRequest_Finding, *v1.ActRequest_Resolve, *v1.ActRequest_Note:
 		id, err := knowledge.Record(s.Design, i, m, c.now())
 		if err != nil {
@@ -119,14 +130,9 @@ func (c *Controller) act(ctx context.Context, s *state, i *v1.Invocation, m *v1.
 		return c.observe(ctx, s, i, m, out)
 	case *v1.ActRequest_RetryReview:
 		return s.retryReview(i, a.RetryReview)
-	case *v1.ActRequest_RetryCheck:
-		return c.retryAction(s, i, m.OperationId, &v1.RetryChecks{Observations: []string{a.RetryCheck}}, out)
-	case *v1.ActRequest_RetryChecks:
-		return c.retryAction(s, i, m.OperationId, a.RetryChecks, out)
-	case *v1.ActRequest_StopBatch:
-		return c.stopBatch(s, i, a.StopBatch)
-	case *v1.ActRequest_StopAttempt:
-		return s.stopAttempt(i, a.StopAttempt)
+
+	case *v1.ActRequest_RetryCheck, *v1.ActRequest_RetryChecks, *v1.ActRequest_StopBatch, *v1.ActRequest_StopAttempt:
+		return c.commandAction(s, i, m, out)
 	case *v1.ActRequest_Assess:
 		return s.assess(i, a.Assess)
 	case *v1.ActRequest_Wait:
@@ -344,7 +350,7 @@ func (s *state) match(w *v1.Dependency, signal *v1.Signal) {
 			return
 		}
 		if awaits(i) {
-			s.resume(i, w.Reason.Event)
+			s.resumeOnAnswer(i, w)
 		} else if i.Role != implementer {
 			// An Implementer's own Engineer already has the local result.
 			s.direct(i.Id, w.Reason.Event, s.agreement().Base)
@@ -489,4 +495,19 @@ func (s *state) stopAttempt(i *v1.Invocation, id string) error {
 		return denied("choose an active command within your commission")
 	}
 	return nil
+}
+
+func (c *Controller) commandAction(s *state, i *v1.Invocation, m *v1.ActRequest, out *v1.ActResponse) error {
+	switch a := m.Action.(type) {
+	case *v1.ActRequest_RetryCheck:
+		return c.retryAction(s, i, m.OperationId, &v1.RetryChecks{Observations: []string{a.RetryCheck}}, out)
+	case *v1.ActRequest_RetryChecks:
+		return c.retryAction(s, i, m.OperationId, a.RetryChecks, out)
+	case *v1.ActRequest_StopBatch:
+		return c.stopBatch(s, i, a.StopBatch)
+	case *v1.ActRequest_StopAttempt:
+		return s.stopAttempt(i, a.StopAttempt)
+	default:
+		return invalid("select a command action")
+	}
 }

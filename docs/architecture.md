@@ -35,7 +35,9 @@ private binding snapshot are separate from model-visible evidence.
 
 An Engineer and each Implementer work in linked Git worktrees. The controller checks ancestry and ownership
 and retains exact revisions under Git refs. Review and required checks use separate checkouts of the assembled
-commit. Publication records intent before installation, then records destination observations. A restart
+commit. [Bounded Review](delivery/bounded-review.md) stores assignments, group ranges, limits and outcomes
+in the Design. The controller reconstructs timers and joins sealed returns, using the same step IDs
+after restart. Each independent step receives a stage-specific projection. Publication records intent before installation, then records destination observations. A restart
 cannot infer success from an attempt. The Director records fulfillment against actual Releases. Closed records
 remain readable by ID and leave the recovery scan once outstanding executions are accounted for.
 
@@ -315,7 +317,7 @@ Paths follow the XDG base directories, with the fallbacks that [`store.Path`](..
 | `$XDG_RUNTIME_DIR/orrery/notices.sock` | `orrery node` on each machine | The desk stream. |
 | `$XDG_RUNTIME_DIR/orrery/sessions.sock` | `orreryd --sessions` | The session services, at mode `0600`. The controller's node dials it, and each remote host's node reaches it through the relay. |
 | `$XDG_STATE_HOME/orrery/orrery.db.postgres` | provisioning, read by `orreryd` and `serve` | The store's location: its socket, database, and reader and writer roles. |
-| `…/orrery/ledger.db` | `orreryd` and the gateway | The [usage ledger](usage.md). |
+| `…/orrery/ledger.db` | `orreryd` and the gateway | The [usage ledger](usage.md) also stores execution observations. The gateway records HTTP attempts. The controller records holder, helper and step evidence and exposes the combined metrics once. |
 | `…/orrery/push.json` | `orrery serve` (`Push.Register`, `Push.Unregister`), read by `orreryd` | Web Push subscriptions. |
 | `…/orrery/notices.jsonl` | `orreryd` | The notice log. |
 | `…/orrery/archive.jsonl` | the tree's `X` and `D` keys | Closed Claude panes, for resume. |

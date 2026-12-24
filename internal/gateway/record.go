@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/accountroute"
 	"github.com/joshsymonds/orrery/internal/ledger"
@@ -55,6 +56,7 @@ func (g *Gateway) startRecord(
 	place placement,
 	pin string,
 	snap *store.RoutesSnapshot,
+	attempt ledger.Attempt,
 ) *ledgerRecord {
 	var pinnedBy string
 	if pin == "" {
@@ -78,7 +80,7 @@ func (g *Gateway) startRecord(
 		PinnedBy:        pinnedBy,
 		ResolvedAccount: place.route.Account,
 		Reason:          place.reason,
-		StartedAt:       g.clock.Now().Unix(),
+		StartedAt:       time.UnixMilli(attempt.StartedMS).Unix(), Attempt: &attempt,
 	}
 	if observed := observeSubagent(header); observed != nil {
 		start.AgentID = observed.AgentID
@@ -174,9 +176,11 @@ func (g *Gateway) finishRecord(ctx context.Context, rec *ledgerRecord, capture *
 			slog.String("seat", rec.res.SeatID), slog.String("context", rec.res.Context.ID))
 	}
 
-	summary := Summarize(capture.kept, capture.Header().Get(headerContentType))
+	result := readAnswer(capture.kept, capture.Header().Get(headerContentType))
+	summary := summaryOf(result)
+	capture.classify(result, summary)
 	finish := ledger.Finish{
-		CompletedAt:       g.clock.Now().Unix(),
+		CompletedAt: time.UnixMilli(capture.attempt.EndedMS).Unix(), Attempt: &capture.attempt,
 		ResolvedModel:     summary.ResolvedModel,
 		InputTokens:       summary.InputTokens,
 		OutputTokens:      summary.OutputTokens,
@@ -188,11 +192,10 @@ func (g *Gateway) finishRecord(ctx context.Context, rec *ledgerRecord, capture *
 	if rec.ping {
 		finish.PingAccess = pingAccess(capture.status, capture.kept)
 	}
-	// A successful Codex call can end before the translator delivers its usage. Keep its list cost unknown,
-	// including when even the message_start carrying the resolved model is missing.
-	astra := summary.ResolvedModel == ratecard.Astra || rec.res.Seat.Model == ratecard.Astra
-	if !astra || capture.status != http.StatusOK || (summary.Complete && summary.UsagePresent && !capture.overflowed) {
+	if capture.countTokens || capture.status != http.StatusOK || capture.attempt.Usage == "complete" {
 		setListCosts(&finish, summary)
+	} else if capture.attempt.Billing != billingSubscription && capture.attempt.Billing != billingSelfHosted && summary.ProviderCostNanoUSD == nil {
+		finish.BilledCostNanoUSD = nil
 	}
 
 	if err := g.ledger.Finish(ctx, rec.id, finish); err != nil {
@@ -222,6 +225,12 @@ func setListCosts(finish *ledger.Finish, summary Summary) {
 // answerCapture is the ResponseWriter a seat answers a request through. It sends every byte on to the caller, and keeps
 // the bytes the caller was sent, so that the answer's usage and claims can be read once it completes.
 type answerCapture struct {
+	countTokens                                 bool
+	record                                      *ledgerRecord
+	attempt                                     ledger.Attempt
+	model, effort, thread                       string
+	resolved, canceled, transport, disconnected bool
+	cursor, scanned                             int
 	http.ResponseWriter
 	clock      Clock
 	status     int
@@ -244,6 +253,9 @@ func (c *answerCapture) WriteHeader(status int) {
 func (c *answerCapture) Write(chunk []byte) (int, error) {
 	n, err := c.ResponseWriter.Write(chunk)
 	c.keep(chunk[:n])
+	c.output()
+	c.scanned = len(c.kept)
+	c.disconnected = err != nil
 	if err != nil {
 		return n, fmt.Errorf("send the answer to the caller: %w", err)
 	}
@@ -268,4 +280,10 @@ func (c *answerCapture) keep(chunk []byte) {
 		chunk = chunk[:room]
 	}
 	c.kept = append(c.kept, chunk...)
+}
+
+func (c *answerCapture) identify(body []byte) {
+	fields, _ := decodeObject(body)
+	_, c.thread = callerIdentity(fields)
+	c.effort = requestedEffort(fields)
 }

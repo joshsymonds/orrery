@@ -27,6 +27,7 @@ const (
 	inconclusive   = "inconclusive"
 	ready          = "ready"
 	reviewing      = "reviewing"
+	availablePhase = "available"
 	resumeEvent    = "resume"
 	done           = "done"
 	accepted       = "accepted"
@@ -295,6 +296,9 @@ func maskAgreement(a *v1.AgreeRequest) {
 }
 
 func validateAgreement(ctx context.Context, a *v1.AgreeRequest) error {
+	if a.ReviewLimits.GetOverlapPercent() > sharedPercent {
+		return invalid("shared context cannot exceed 20 percent")
+	}
 	if !filepath.IsAbs(a.Repository) || a.Intent == "" || len(a.Blueprints) == 0 {
 		return invalid("supply an absolute repository, intent and Blueprints")
 	}
@@ -377,6 +381,9 @@ func (c *Controller) applyAgreement(ctx context.Context, s *state, a *v1.AgreeRe
 	s.Draft = nil
 	cause := "agreement"
 	if s.Generation > 0 {
+		if a.SingleReviewer && !s.agreement().SingleReviewer {
+			return denied("keep bounded Review on this Design")
+		}
 		if a.Repository != s.agreement().Repository {
 			return invalid("a different repository needs a new Design")
 		}
@@ -444,7 +451,7 @@ func settingsOnly(before, after *v1.AgreeRequest) bool {
 
 func (s *state) retireQueued() {
 	for _, i := range s.Invocations {
-		if i.State == queued {
+		if i.State == queued && i.GetReviewTask().GetStarted() == 0 {
 			i.State = retired
 		}
 	}
@@ -490,6 +497,8 @@ func (c *Controller) Control(
 
 func (c *Controller) control(ctx context.Context, s *state, m *v1.ControlRequest, out *v1.ControlResponse) error {
 	switch a := m.Action.(type) {
+	case *v1.ControlRequest_Discovery:
+		return s.authorizeDiscovery(a.Discovery, c.now())
 	case *v1.ControlRequest_Message:
 		return s.message(m.OperationId, a.Message)
 	case *v1.ControlRequest_Observe:
@@ -508,10 +517,7 @@ func (c *Controller) control(ctx context.Context, s *state, m *v1.ControlRequest
 	case *v1.ControlRequest_Signal:
 		return s.signal(a.Signal)
 	case *v1.ControlRequest_Retry:
-		if !strings.HasPrefix(a.Retry, "check/") {
-			return s.retry(a.Retry)
-		}
-		return c.ownerBatch(s, m.OperationId, &v1.RetryChecks{Observations: []string{a.Retry}}, out)
+		return c.ownerRetry(s, m.OperationId, a.Retry, out)
 	case *v1.ControlRequest_RetryChecks:
 		return c.ownerBatch(s, m.OperationId, a.RetryChecks, out)
 	case *v1.ControlRequest_StopBatch:
@@ -585,6 +591,9 @@ func (s *state) execution(intent v1.ExecutionIntent) error {
 
 func (s *state) retry(id string) error {
 	i := s.invocation(id)
+	if i.GetReviewTask() != nil {
+		return stale("bounded Review cannot be retried as a step")
+	}
 	if i.GetRole() == shipper {
 		if s.release(i.Subject.Id).GetReleased() {
 			return stale("already released")
@@ -724,7 +733,7 @@ func (s *state) retainEngineer(ch *v1.Change, prior int64) {
 	}
 	if contribution && committedReady(priorEngineer) &&
 		(available || s.contribution(ch)) {
-		ch.Phase = "available"
+		ch.Phase = availablePhase
 		return
 	}
 	s.assign(ch, "retained")
@@ -768,4 +777,11 @@ func (s *state) resumeWaiters() {
 		}
 		s.match(w, answer)
 	}
+}
+
+func (c *Controller) ownerRetry(s *state, id, retry string, out *v1.ControlResponse) error {
+	if !strings.HasPrefix(retry, "check/") {
+		return s.retry(retry)
+	}
+	return c.ownerBatch(s, id, &v1.RetryChecks{Observations: []string{retry}}, out)
 }

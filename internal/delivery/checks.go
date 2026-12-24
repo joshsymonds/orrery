@@ -100,7 +100,16 @@ func (c *Controller) check(ctx context.Context, s *state, k *v1.Candidate) error
 		return nil
 	}
 	if !slices.ContainsFunc(s.Reviews, func(r *v1.Review) bool {
-		return r.Candidate == k.Submission.Id && s.invocation(r.Execution).GetState() != queued
+		if r.Candidate != k.Submission.Id {
+			return false
+		}
+		if r.Stage == "" {
+			return s.invocation(r.Execution).GetState() != queued
+		}
+		return slices.ContainsFunc(
+			r.Assignments,
+			func(id string) bool { return s.invocation(id).GetReviewTask().GetStarted() != 0 },
+		)
 	}) {
 		return nil
 	}
@@ -257,18 +266,8 @@ func (c *Controller) applyCheck(s *state, a *v1.CommandAttempt, o *v1.Observatio
 	if a.Cancel == superseded || s.closed() || !s.current(k) || !slices.Contains(s.requiredChecks(k), o.Id) {
 		return
 	}
-	if slots := s.requiredChecks(k); a.Previous == "" && !slices.Contains(slots, "") {
-		for _, id := range slots {
-			if s.passed(k, id) || s.retrying(id) != nil {
-				continue
-			}
-			if ch := s.change(k.Assembler); ch != nil {
-				s.inform(ch, id, "mandatory check failed")
-			} else {
-				s.direct(id, "mandatory check failed", k.Revision)
-			}
-			break
-		}
+	if a.Previous == "" {
+		s.checkHandoff(k)
 	}
 	s.offer(k)
 }
@@ -391,8 +390,42 @@ func (c *Controller) setupObservations(s *state, a *v1.CommandAttempt, r *receip
 }
 
 func (s *state) obsolete(a *v1.CommandAttempt) bool {
+	if i := s.invocation(a.Actor); i.GetReviewTask() != nil && (!s.responsible(i) || i.State == ended) {
+		return true
+	}
 	return s.closed() || a.Started == 0 && a.Agreement != s.Generation ||
 		a.Origin == prepareRole &&
 			(s.invocation(a.Actor).State != queued || a.Manifest.Environment != s.Environment.GetVersion()) ||
 		a.Candidate != "" && !s.stillSubmitted(s.candidate(a.Candidate))
+}
+
+func (s *state) checkFailed(k *v1.Candidate, id string) {
+	if r := s.lastReview(
+		k,
+	); r.GetStage() != "" && r.Stage != waitingChecks &&
+		r.Conclusion != v1.Conclusion_CONCLUSION_ACCEPTED {
+		// A correction batch or inconclusive handoff will carry this
+		// evidence. Never launch competing work on the frozen Candidate.
+		return
+	}
+	if ch := s.change(k.Assembler); ch != nil {
+		s.inform(ch, id, "mandatory check failed")
+	} else {
+		s.direct(id, "mandatory check failed", k.Revision)
+	}
+}
+
+// A failure can arrive before the decision or after it. Give the
+// responsible Engineer the same recovery path in either order.
+func (s *state) checkHandoff(k *v1.Candidate) {
+	slots := s.requiredChecks(k)
+	if slices.Contains(slots, "") {
+		return
+	}
+	for _, id := range slots {
+		if !s.passed(k, id) && s.retrying(id) == nil {
+			s.checkFailed(k, id)
+			return
+		}
+	}
 }

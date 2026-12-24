@@ -98,3 +98,19 @@ passed together with all six TestDeliveryDurableRetry variants after correction.
 The first independent run passed preflight, check-changed on Gnomon and the full local
 check with 82.6% coverage. The review used disposable controllers and capture tests.
 It did not exercise live activation or power loss.
+
+## Integration with v0.89.1
+
+TestDeliveryBoundedBatch initially let one discovery peer inspect another's capture by attempt
+ID. With the bounded Review read grant applied, the peer was refused and the author read the
+same result. The assignment deadline reached the worker. Three failing slots required one
+Engineer handoff and one batch. Three retries produced acceptance with the same independent
+Review, no further discovery and no publication. Both TestBoundedCheckRecovery variants
+initially waited after a local setup edit. Explicit owner approval restored the pinned setup
+and both passed. TestDeliveryUpgrade passed again using a baseline agreement on v0.88.2.
+
+TestDeliveryPromptStaysSmall measured 6214 bytes on the first combined tool table.
+TestPromptIdentifiesTheCommission measured 4033 bytes in the Director brief. Reusing
+the Subject definition and shortening the action examples passed the original limits.
+TestDeliverySchemasAreTheClosedRequests checks the expanded local references.
+The signed release tag records the integrated gates and exact publication revision.

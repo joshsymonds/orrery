@@ -965,3 +965,60 @@ func TestDeliveryStopPreparation(t *testing.T) {
 		t.Fatal(s.Candidates, s.Reviews)
 	}
 }
+
+func TestDeliveryBoundedBatch(t *testing.T) {
+	p := boundedProject(t)
+	p.git(t, "config", "--local", "orrery.checkSetup", "mkdir deps; echo prepared >deps/ready")
+	stepReadoptWrite(t, filepath.Join(p.repo, ".gitignore"), "deps/\n")
+	p.git(t, "add", ".gitignore")
+	p.git(t, "commit", "-qm", "Ignore dependency")
+	p.base = p.git(t, "rev-parse", "HEAD")
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	a := p.agreement()
+	check := "./check && test -e " + p.root + "/ready"
+	a["checks"] = []string{check, check, check}
+	if code, body := p.request(t, "Agree", a); code != 200 {
+		t.Fatal(body)
+	}
+	d := p.next(t, "Director", "agreement")
+	d.act(t, "work", "commission", orderedChange("render", "list"))
+	d.send(t, fields{"prose": "Commissioned"})
+	p.returned(t, d.Session)
+	e := p.next(t, "Engineer", "commission")
+	rev := e.commit(t, "sed -i 's/:-null/-/' list")
+	e.act(t, "submit", "submit", fields{"id": "fixed"})
+	e.finish(t, "ready", "Candidate")
+	peers := wave(t, p, rev)
+	peers[0].example(t, "private-probe", []string{"cat", "deps/ready"}, 0, "prepared")
+	read := fields{
+		"tool":  "delivery_inspect",
+		"input": fields{"designId": "list", "part": "attempt", "id": "private-probe"},
+	}
+	peers[1].run(t, read, false)
+	peers[0].run(t, read, true)
+	s := p.until(t, func(s *v1.Design) bool { return len(s.Candidates[0].Checks) == 3 })
+	for _, a := range s.Attempts {
+		if a.Id == "private-probe" && a.Deadline == 0 {
+			t.Fatal("missing Review deadline")
+		}
+	}
+	if len(p.requests) != 0 {
+		t.Fatal("competing work")
+	}
+	for _, r := range peers {
+		r.finish(t, "done", "Exercised CLI")
+	}
+	p.next(t, "Reviewer", "decision").finish(t, "accepted", "Examples passed")
+	repair := p.next(t, "Engineer", "mandatory check failed")
+	stepReadoptWrite(t, filepath.Join(p.root, "ready"), "ready")
+	repair.act(t, "restore", "retryChecks", fields{"candidates": []string{"fixed"}})
+	repair.finish(t, "ready", "Provisioned")
+	p.returned(t, repair.Session)
+	s = p.until(t, func(s *v1.Design) bool { return s.Changes[0].Phase == "accepted" })
+	if len(s.Reviews) != 1 || checkStarts(s) != 6 || len(s.Releases) != 0 {
+		t.Fatal(s.Reviews, s.Releases)
+	}
+	p.next(t, "Director", "accepted")
+	reviewWork(t, p, s, map[string]int{"discovery": 3, "decision": 1})
+}

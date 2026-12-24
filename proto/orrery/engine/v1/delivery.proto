@@ -31,6 +31,9 @@ message AgreeRequest {
   string constraints = 12;
   map<string, string> profiles = 13;
   uint32 check_timeout_seconds = 14;
+  ReviewLimits review_limits = 15;
+  // Explicit owner selection of the original single-Reviewer contract.
+  bool single_reviewer = 16;
 }
 
 message AgreeResponse {
@@ -83,6 +86,7 @@ message ControlRequest {
     RetryChecks retry_checks = 40;
     string stop_batch = 41;
     ProjectRecipe environment = 42;
+    DiscoveryGrant discovery = 13;
   }
 }
 
@@ -210,6 +214,9 @@ message ActRequest {
     RetryChecks retry_checks = 40;
     string stop_batch = 41;
     string stop_attempt = 42;
+    Claim claim = 24;
+    Verdict verdict = 25;
+    DiscoveryGrant discovery = 26;
   }
 }
 
@@ -323,6 +330,20 @@ message Review {
   int64 generation = 3;
   Conclusion conclusion = 4;
   repeated string findings = 5;
+  string stage = 6;
+  int64 started = 7;
+  int64 deadline = 8;
+  uint32 remaining = 9;
+  repeated string discovered = 10;
+  repeated string prior = 11;
+  ReviewPlan plan = 12;
+  repeated string blockers = 13;
+  string gap = 14;
+  string risk = 15;
+  repeated string assignments = 16;
+  string submitter = 17;
+  int64 sealed = 18;
+  uint32 capacity = 19;
 }
 
 message Effect {
@@ -371,6 +392,8 @@ message Finding {
   string correction_change = 8;
   int64 dispositions_before_correction = 9;
   string correction_actor = 10;
+  Claim claim = 11;
+  string duplicate_of = 12;
 }
 
 message Invocation {
@@ -398,6 +421,7 @@ message Invocation {
   bool stopped = 21;
   // Uncommitted edits were observed at handoff and are outside the retained revision.
   bool uncommitted = 22;
+  ReviewTask review_task = 23;
 }
 
 message Dependency {
@@ -626,4 +650,72 @@ message CommandAttempt {
   string origin = 17;
   repeated string blueprints = 18;
   string execution = 19;
+}
+
+message ReviewLimits {
+  uint32 capacity = 1;
+  uint32 starts = 2;
+  uint32 seconds = 3;
+  optional uint32 overlap_percent = 4;
+}
+
+message DiscoveryGrant {
+  string candidate = 1;
+  string risk = 2;
+}
+
+message Claim {
+  string failure = 1;
+  string anchor = 2;
+  string reproduce = 3;
+}
+
+message Verdict {
+  string finding = 1;
+  string result = 2;
+  string evidence = 3;
+}
+
+message ReviewTask {
+  string stage = 1;
+  string scope = 2;
+  repeated uint32 groups = 3;
+  repeated string claims = 4;
+  repeated Verdict verdicts = 5;
+  int64 started = 6;
+  int64 deadline = 7;
+  int64 sealed = 8;
+  uint32 captures = 9;
+  uint32 retrieved_target = 10;
+  uint32 generated_target = 11;
+  uint32 request_target = 12;
+  repeated Correction routes = 13;
+}
+
+message ReviewPlan {
+  repeated ReviewGroup groups = 1;
+  repeated ReviewPair pairs = 2;
+  string gaps = 3;
+  string markers = 4;
+}
+
+message ReviewGroup {
+  repeated SourceRange primary = 1;
+  repeated SourceRange shared = 2;
+  int64 primary_tokens = 3;
+  int64 shared_tokens = 4;
+}
+
+message SourceRange {
+  string path = 1;
+  string blob = 2;
+  string change = 3;
+  int64 start = 4;
+  int64 end = 5;
+}
+
+message ReviewPair {
+  uint32 left = 1;
+  uint32 right = 2;
+  string references = 3;
 }

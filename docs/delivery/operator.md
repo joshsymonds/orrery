@@ -104,7 +104,7 @@ A publication grant adds `artifact`, a repository-relative executable tracked in
 absolute local filenames in existing private directories. Each installation can replace the regular file
 at that path. Omit destinations to withhold publication. A submission can select a subset. Give the
 Shipper a profile explicitly in `profiles`. Other keys and defaults are Director (`astra-high`),
-Engineer (`opus-high`), Implementer (`haiku-medium`) and Reviewer (`fable-high`). Choose names available
+Engineer (`opus-high`), Implementer (`haiku-medium`) and Reviewer (`opus-high`). Choose names available
 in the controller's role definitions. A missing profile is a launch failure.
 
 If the agreement names the artifact and Shipper but withholds destinations, you can
@@ -171,11 +171,21 @@ with the accepted Git blob before replacing anything. If a capture started and i
 unknown, inspect the command's effects before choosing a new operation. The controller will not
 rerun it with the same ID.
 
+In the original single-Reviewer protocol, if a Reviewer returns inconclusive and a mandatory check has failed, Orrery records the
+answer to the Reviewer's question immediately. Automatic continuation waits for the
+Candidate's mandatory checks to pass. The answer itself does not retry the check.
+
 For a mandatory check, use the Candidate's `runningCheck` ID with `stop`.
 Use the failed check Observation ID with `retry` to repeat that check on the same
 current Candidate. The Director or an Engineer on that Candidate can do this with
 `retryCheck` and the same Observation ID. The earlier result remains in history.
-For a failed or inconclusive Review, either role can use `retryReview` with the Candidate
+See [bounded parallel Review](bounded-review.md) for scope, targets and limits. On an incomplete
+Review the owner through Control or the Director through Act may send
+`{"discovery":{"candidate":"fixed","risk":"unverified interaction with interrupted writes"}}`
+with the usual Design, generation and operation ID. Inspect the prior gap and remaining budget first.
+Step retry cannot reopen discovery.
+
+Only with the original single-Reviewer protocol, either role can use `retryReview` with the Candidate
 ID to request a new Review of the same commit without repeating checks.
 The submitting Engineer can also use `retryReview` to dispute a requested correction
 on that unchanged Candidate. Record the response to the Finding with `resolve`.
@@ -216,6 +226,11 @@ A plain source can use `git config --local orrery.environment host`. Existing lo
 configuration. Inspect the environment for missing prerequisites and resume with a fresh control.
 Do this before expecting the first commissioned role.
 
+In bounded Review, the assembling Engineer handles failed checks after an accepting or waiting
+decision. Use `retryCheck` on the Observation after repairing setup. For a code defect, submit
+the correction for focused closure and fresh checks. Include failures in any Review correction
+batch. An incomplete Review goes to the Director.
+
 Each check has a clean checkout and a host-owned execution. The agreement's optional
 `checkTimeoutSeconds` covers checkout through command exit. A restart collects the original
 receipt or reports uncertainty. Keep publication in the Shipper's operations.
@@ -232,7 +247,7 @@ Later commits stay on the Engineer's return. Review examines the submitted revis
 A commit outside the assigned paths remains reachable with an explicit scope fault.
 A revised commission can adopt it when the new scope covers the work.
 
-A Reviewer can use `consult` with a focused question. The specialist works read-only on
+Only an original single Reviewer can use `consult` with a focused question. The specialist works read-only on
 that Candidate. The specialist can report disagreement in a Finding. The commissioning Reviewer
 gets its answer and decides the Review. To end a turn while waiting for advice, use
 the returned specialist ID as the wait event and return `inconclusive`. Routing a correction after an earlier disposition
@@ -279,7 +294,7 @@ a bare path for one file and `.` for the whole repository. When waiting for an
 Assignment, an Engineer can return blocked. Use `ask` for a Director decision
 even when the Assignment is still running. Reaffirming an identical agreement keeps the current
 generation and execution. Changing only profiles or check timeouts
-applies to future starts, including queued roles, without advancing the agreement generation. If the Engineer or Reviewer
+applies to future starts, including queued roles, without advancing the agreement generation. If an Engineer or original single Reviewer
 cannot start, inspect the owner notice, correct the profile and retry that execution.
 
 After an amendment the Director can retain a Change on the same base using `retain`

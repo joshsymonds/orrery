@@ -43,7 +43,9 @@ func TestDeliveryUpgrade(t *testing.T) {
 	daemon.waitForListener(t, p.socket)
 	daemon.waitForStoreOpen(t)
 	daemon.waitForListener(t, p.sessions)
+	p.legacy = true
 	p.repair(t)
+	p.legacy = false
 	p.accept(t)
 	guard, stop := waittest.Guard(t)
 	defer stop()

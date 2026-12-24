@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
 
@@ -13,6 +14,8 @@ import (
 	"github.com/joshsymonds/orrery/internal/delivery/knowledge"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
+
+const attemptPart = "attempt"
 
 var errAwait = errors.New("await command change")
 
@@ -23,8 +26,11 @@ func (c *Controller) executionView(
 	r *v1.InspectRequest,
 ) (*connect.Response[v1.InspectResponse], error) {
 	i := s.invocation(actor)
-	if actor != "" && (i == nil || i.State != running) {
+	if actor != "" && i.GetState() != running {
 		return nil, denied("inspect from an active commission")
+	}
+	if i.GetReviewTask() != nil && (!s.authorized(i) || !c.beforeDeadline(i) || r.Part != attemptPart) {
+		return nil, denied("inspect only your captures and check results during Review")
 	}
 	out := &v1.InspectResponse{Version: s.version}
 	var st *v1.ExecutionStatus
@@ -39,13 +45,9 @@ func (c *Controller) executionView(
 		}
 		out.Batch = b
 		st = b.Status
-	case "attempt":
-		id := r.Id
-		if linked := s.record.Consumers[id]; linked != "" {
-			id = linked
-		}
-		a := s.attempt(id)
-		if a == nil || !knowledge.CanRead(s.Design, i, a.Subject) {
+	case attemptPart:
+		a := s.visibleAttempt(i, r.Id)
+		if a == nil {
 			return nil, denied("select an accessible attempt")
 		}
 		out.Attempt = a
@@ -107,4 +109,19 @@ func inProgress(st *v1.ExecutionStatus) bool {
 }
 func canReadBatch(i *v1.Invocation, b *v1.RetryBatch) bool {
 	return b != nil && (i == nil || i.Role == director || b.Actor == i.Id)
+}
+
+func (s *state) visibleAttempt(i *v1.Invocation, id string) *v1.CommandAttempt {
+	if linked := s.record.Consumers[id]; linked != "" {
+		id = linked
+	}
+	a := s.attempt(id)
+	if a == nil || !knowledge.CanRead(s.Design, i, a.Subject) {
+		return nil
+	}
+	if i.GetReviewTask() != nil && a.Actor != i.Id &&
+		!slices.Contains(s.candidate(i.Subject.Id).Checks, a.Observation) {
+		return nil
+	}
+	return a
 }

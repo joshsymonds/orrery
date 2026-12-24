@@ -39,11 +39,15 @@ func (j *job) execute(ctx context.Context, clk clock.Clock) *receipt {
 		r.Limit = "No exit was observed: " + capture.Sanitize(err.Error()).Text
 		if errors.Is(context.Cause(ctx), context.DeadlineExceeded) {
 			r.Missing = ""
-			r.Limit = fmt.Sprintf(
-				"Stopped at the %s limit for a mandatory check. %s",
-				time.Duration(a.Manifest.TimeoutSeconds)*time.Second,
-				r.Limit,
-			)
+			if a.Manifest.TimeoutSeconds == 0 {
+				r.Limit = "Review deadline reached. " + r.Limit
+			} else {
+				r.Limit = fmt.Sprintf(
+					"Stopped at the %s limit for a mandatory check. %s",
+					time.Duration(a.Manifest.TimeoutSeconds)*time.Second,
+					r.Limit,
+				)
+			}
 		}
 	}
 	raw, encodeErr := proto.MarshalOptions{Deterministic: true}.Marshal(r.Manifest)

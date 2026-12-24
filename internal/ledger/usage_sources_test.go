@@ -290,8 +290,9 @@ func TestUsageSourcesLedger(t *testing.T) {
 			t,
 			"confirmed native: scope 1 +13, replay +0, scope 2 advance +6",
 			ledger.ModelTotal{
-				Requests:             2,
-				InputTokens:          11,
+				Requests:         2,
+				InputTokens:      11,
+				ReasoningReports: 2, CompleteUsage: 2,
 				OutputTokens:         4,
 				CacheReadTokens:      4,
 				ListInputNanoUSD:     88000,
@@ -345,8 +346,9 @@ func TestUsageSourcesLedger(t *testing.T) {
 			t,
 			"independent ledger measurements only (not unique upstream operations)",
 			ledger.ModelTotal{
-				Requests:             2,
-				InputTokens:          16,
+				Requests:         2,
+				InputTokens:      16,
+				ReasoningReports: 1, CompleteUsage: 1,
 				CacheReadTokens:      4,
 				OutputTokens:         6,
 				ListCostNanoUSD:      369600,

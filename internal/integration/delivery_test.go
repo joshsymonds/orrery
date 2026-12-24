@@ -18,6 +18,8 @@ import (
 type deliveryProject struct {
 	*engineFixture
 	requests           chan net.Conn
+	legacy             bool
+	bounded            bool
 	extra              string
 	repo, target, base string
 }
@@ -98,12 +100,13 @@ func (p *deliveryProject) request(t *testing.T, method string, input any) (int, 
 
 func (p *deliveryProject) agreement() map[string]any {
 	return map[string]any{
-		"operationId": "agree-list",
-		"designId":    "list",
-		"intent":      "Render lists as JSON",
-		"repository":  p.repo,
-		"base":        p.base,
-		"checks":      []string{"./check"},
+		"operationId":    "agree-list",
+		"singleReviewer": !p.bounded,
+		"designId":       "list",
+		"intent":         "Render lists as JSON",
+		"repository":     p.repo,
+		"base":           p.base,
+		"checks":         []string{"./check"},
 		"blueprints": []map[string]string{
 			{"id": "empty", "expected": "list prints []"},
 			{"id": "populated", "expected": "list 3 prints [3]"},
@@ -123,7 +126,11 @@ func (p *deliveryProject) agreement() map[string]any {
 
 func (p *deliveryProject) agree(t *testing.T) {
 	t.Helper()
-	code, body := p.request(t, "Agree", p.agreement())
+	a := p.agreement()
+	if p.legacy {
+		delete(a, "singleReviewer")
+	}
+	code, body := p.request(t, "Agree", a)
 	if code != http.StatusOK {
 		t.Fatalf("authorized agreement should commission Director, got HTTP %d %s", code, body)
 	}

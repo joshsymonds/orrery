@@ -59,14 +59,15 @@ func CodexQuotaKey(login, workspace string) QuotaKey {
 // Usage is a cumulative provider reading for a thread. Replayed readings are not new spend.
 // InputTokens includes CachedTokens, and OutputTokens includes ReasoningTokens.
 type Usage struct {
-	QuotaKey        QuotaKey
-	ThreadID        string
-	TurnID          string
-	Model           string
-	InputTokens     int64
-	CachedTokens    int64
-	OutputTokens    int64
-	ReasoningTokens int64
+	MissingInput, MissingCached, MissingOutput, MissingReasoning bool
+	QuotaKey                                                     QuotaKey
+	ThreadID                                                     string
+	TurnID                                                       string
+	Model                                                        string
+	InputTokens                                                  int64
+	CachedTokens                                                 int64
+	OutputTokens                                                 int64
+	ReasoningTokens                                              int64
 }
 
 func (Usage) isEvent() {}

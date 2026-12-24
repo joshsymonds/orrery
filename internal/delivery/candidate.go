@@ -69,13 +69,38 @@ func (s *state) submit(ctx context.Context, i *v1.Invocation, m *v1.Submission) 
 	return s.attach(ctx, i, k)
 }
 
+// A combined correction must wait for the contributor returns, even
+// when the assembler received a correction in the same batch.
+func (s *state) pendingCorrections(assembler string, changes []string) bool {
+	last, _ := s.priorReview(assembler)
+	if last.GetStage() == "" || last.Conclusion != v1.Conclusion_CONCLUSION_CHANGES_REQUESTED ||
+		last.Generation != s.Generation ||
+		s.candidate(last.Candidate).Assembler != assembler {
+		return false
+	}
+	for _, id := range last.Blockers {
+		change := s.finding(id).CorrectionChange
+		if change != assembler && (!slices.Contains(changes, change) || s.change(change).Phase != availablePhase) {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *state) submissionPaths(k *v1.Candidate) ([]string, error) {
+	if s.pendingCorrections(k.Assembler, k.Submission.Changes) {
+		return nil, stale("wait for and include all corrected inputs")
+	}
 	var paths []string
 	for _, id := range k.Submission.Changes {
 		if id != k.Assembler && !slices.Contains(s.change(k.Assembler).Commission.Integrates, id) {
 			return nil, denied("ask the Director to include this Change for integration")
 		}
 		ch := s.change(id)
+		last, _ := s.priorReview(id)
+		if last.GetStage() != "" && last.Stage != waitingChecks && s.reviewCurrent(last) {
+			return nil, stale("frozen Candidate under Review, Director must explicitly supersede the commission")
+		}
 		if ch == nil || ch.Generation != s.Generation {
 			return nil, stale("select current Changes")
 		}
@@ -120,6 +145,9 @@ func (s *state) correct(i *v1.Invocation, m *v1.Correction) error {
 	if ch == nil || f == nil || ch.Generation != s.Generation {
 		return invalid("select a Change and Finding")
 	}
+	if f.Claim != nil {
+		return denied("Review routes verified blockers in one batch")
+	}
 	if f.CorrectionChange != "" && int64(len(f.Dispositions)) == f.DispositionsBeforeCorrection {
 		return stale("select an open, unrouted Finding")
 	}
@@ -143,13 +171,17 @@ func (s *state) accepted(k *v1.Candidate) bool {
 }
 
 func (s *state) checksPassed(k *v1.Candidate) bool {
-	for _, id := range s.requiredChecks(k) {
-		if id == "" ||
-			!slices.ContainsFunc(s.Observations, func(o *v1.Observation) bool { return passedCheck(k, id, o) }) {
-			return false
-		}
-	}
-	return true
+	ids := s.requiredChecks(k)
+	return !slices.Contains(ids, "") && !s.hasFailedCheck(k, ids)
+}
+
+// An empty slot is pending. A recorded failure still counts during a retry.
+func (s *state) hasFailedCheck(k *v1.Candidate, ids []string) bool {
+	return slices.ContainsFunc(ids, func(id string) bool {
+		return id != "" && !slices.ContainsFunc(s.Observations, func(o *v1.Observation) bool {
+			return passedCheck(k, id, o)
+		})
+	})
 }
 
 // Without an artifact there is no installation to commission. In the
@@ -196,8 +228,22 @@ func (s *state) offer(k *v1.Candidate) {
 		if notifyDirector {
 			s.handoff(k)
 		}
+	} else {
+		s.resumeAfterChecks(k)
 	}
 	s.offerRelease(k)
+}
+
+// The last passing check can release an answer deferred by a failure.
+func (s *state) resumeAfterChecks(k *v1.Candidate) {
+	r := s.lastReview(k)
+	if r.GetConclusion() != v1.Conclusion_CONCLUSION_INCONCLUSIVE || !s.checksPassed(k) {
+		return
+	}
+	i := s.invocation(r.Execution)
+	if i.GetState() == ended && !i.Stopped && s.currentRecipient(i) {
+		s.resumeAnswered(i)
+	}
 }
 
 func (s *state) offerRelease(k *v1.Candidate) {
@@ -446,6 +492,9 @@ func (s *state) retryReview(i *v1.Invocation, id string) error {
 		return denied("select a current Candidate in your commission")
 	}
 	r := s.lastReview(k)
+	if r.GetStage() != "" {
+		return stale("bounded Review cannot refresh discovery, inspect its gap or retry the check")
+	}
 	if r == nil || s.invocation(r.Execution).Stopped {
 		return stale("select an inconclusive or failed Review")
 	}

@@ -77,7 +77,9 @@ func (m *Manager) StartStep(ctx context.Context, step StepSession) error {
 	if err := checkStep(ctx, step); err != nil {
 		return stepRefusedError{err}
 	}
+	from := m.now()
 	sp, err := m.stepSpawn(step)
+	m.interval(ctx, step.ID, "context", from, sp, err)
 	if err != nil {
 		return stepRefusedError{err}
 	}
@@ -203,7 +205,7 @@ func (m *Manager) stepSpawn(step StepSession) (spawnSpec, error) {
 	if err != nil {
 		return spawnSpec{}, fmt.Errorf("step routing: %w", err)
 	}
-	current := role.Harness
+	current, requested := role.Harness, role.Model
 	role.Harness, role.Model, err = routing.Route(current, role.Model)
 	if err != nil {
 		return spawnSpec{}, fmt.Errorf("step routing: %w", err)
@@ -217,8 +219,16 @@ func (m *Manager) stepSpawn(step StepSession) (spawnSpec, error) {
 		role.Prompt, role.Tools, role.DisallowedTools = original.Prompt, original.Tools, original.DisallowedTools
 	}
 	sp := spawnSpec{
-		agent: step.Agent, schema: step.Schema, step: true, observer: step.Observer, readOnly: step.ReadOnly,
-		harness: role.Harness, model: role.Model, effort: role.Effort,
+		requestedModel:   requested,
+		requestedHarness: current,
+		agent:            step.Agent,
+		schema:           step.Schema,
+		step:             true,
+		observer:         step.Observer,
+		readOnly:         step.ReadOnly,
+		harness:          role.Harness,
+		model:            role.Model,
+		effort:           role.Effort,
 	}
 	if roles.Native(role.Harness) {
 		sp.appendSystemPrompt, sp.tools, sp.disallowedTools = role.Prompt, role.Tools, role.DisallowedTools

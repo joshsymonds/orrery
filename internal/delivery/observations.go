@@ -59,6 +59,7 @@ func (c *Controller) observe(
 		Id:         m.OperationId,
 		Agreement:  i.Generation,
 		Submitted:  now,
+		Deadline:   i.GetReviewTask().GetDeadline(),
 		Started:    now,
 		Host:       c.host,
 		Execution:  rand.Text(),

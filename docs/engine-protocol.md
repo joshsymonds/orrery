@@ -423,6 +423,10 @@ These are Claude Code 2.1.321 behaviors that the tool shapes answer to. No code 
 
 ### Delivery tools
 
+[Bounded Review](delivery/bounded-review.md) restricts reads to primary evidence and actions to captures
+and the current stage handoff. Discovery reports `claim`, materiality, verification and closure record
+`verdict`, and the accountable decision can stage `correct`. Every action checks current authority.
+
 In an ordinary held conversation `stepmcp.WithDesigns` adds `delivery_submit` and `delivery_inspect` to the
 full table shared by MCP and `orrery tool`. These use the `Designs` service's `SubmitDesigns` and `ReadDesign`
 RPCs. The step server omits both. See the [operator guide](delivery/operator.md#from-a-conversation)

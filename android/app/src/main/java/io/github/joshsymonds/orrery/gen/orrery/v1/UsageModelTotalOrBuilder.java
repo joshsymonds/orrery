@@ -201,4 +201,54 @@ public interface UsageModelTotalOrBuilder extends
    * @return The unbilledRequests.
    */
   long getUnbilledRequests();
+
+  /**
+   * <pre>
+   * Reported reasoning tokens, already included in output_tokens.
+   * </pre>
+   *
+   * <code>int64 reasoning_tokens = 17 [json_name = "reasoningTokens"];</code>
+   * @return The reasoningTokens.
+   */
+  long getReasoningTokens();
+
+  /**
+   * <pre>
+   * Accounting rows with an explicit reasoning count, including zero.
+   * </pre>
+   *
+   * <code>int64 reasoning_reports = 18 [json_name = "reasoningReports"];</code>
+   * @return The reasoningReports.
+   */
+  long getReasoningReports();
+
+  /**
+   * <pre>
+   * Rows reporting both input and output counts.
+   * </pre>
+   *
+   * <code>int64 complete_usage = 19 [json_name = "completeUsage"];</code>
+   * @return The completeUsage.
+   */
+  long getCompleteUsage();
+
+  /**
+   * <pre>
+   * Rows reporting some usage without a complete input and output pair.
+   * </pre>
+   *
+   * <code>int64 partial_usage = 20 [json_name = "partialUsage"];</code>
+   * @return The partialUsage.
+   */
+  long getPartialUsage();
+
+  /**
+   * <pre>
+   * Rows known to have no usable counts. Older rows have no classification.
+   * </pre>
+   *
+   * <code>int64 missing_usage = 21 [json_name = "missingUsage"];</code>
+   * @return The missingUsage.
+   */
+  long getMissingUsage();
 }
