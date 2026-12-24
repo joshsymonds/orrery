@@ -558,3 +558,17 @@ results and subscription usage. They are not estimates of tokens or cost.
   publication offer. CLI round trips, delivery and MCP packages and lint
   passed. Tool table 5,933 bytes. Reassess integrated HEAD independently
   against the starting base and run exact-source gates on gnomon.
+
+- On 23f419e38 gnomon preflight, changed checks (176s), full check
+  (84.6% coverage, 97 package budgets green) and native flake passed.
+  Astra 26735bd9 confirmed J1 and rejected the candidate. 4cb7ab282
+  reproduced five defects. Retention now satisfies new dependencies
+  even on a released Candidate and avoids notifying the Director of its
+  own judgment. Earlier commission versions retain work and leave a
+  notice without suppressing a new blocker or independently waking a
+  blocked successor. Updated TestDeliveryLateRecommission to expect
+  that Director handoff and still require the actual late revision
+  in the next Engineer brief. Acceptance-only fulfillment can rely on
+  recorded acceptance. Keep the installer's Changed bit on the effect.
+  39 focused journeys passed. Delivery packages, CLI and MCP delivery
+  tests and lint passed. Await Fable review on 23f419e38.

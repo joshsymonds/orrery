@@ -117,13 +117,16 @@ the retained commit containing an interface the Implementer needs.
 An Engineer uses `assess` to record what to use from an Assignment. Its outcome and any
 mechanical failure remain visible separately. Use `resolve` to record the disposition of a
 Finding sent for correction. The Director must account for every routed correction and cite
-the Observations supporting fulfillment. The Director judges whether evidence covers
+the Observations supporting fulfillment of published work. When the agreement
+ends at acceptance, the Director can rely on the recorded Review and explain
+that judgment without repeating the verdict in an Observation. The Director judges whether evidence covers
 the claimed result, including a joint experiment across Releases or earlier evidence
 that still applies. Where the agreed goal ends at acceptance, publication may be unnecessary.
 
 [Role tools](../engine-protocol.md#delivery-tools) operate on the same record. A return reports the
 author's conclusion. Check exit codes, Findings, verdicts and publication effects remain separately
-inspectable. Released records publication. Delivered records the Director's judgment and closes the
+inspectable. For confirmed publication attempts, `changed` distinguishes installing a new file
+from confirming the executable already in place. Released records publication. Delivered records the Director's judgment and closes the
 mandate. Later regressions require a new commission. Owner messages and reported
 Observations can still be recorded after closure without reopening work. For example,
 

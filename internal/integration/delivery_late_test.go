@@ -63,13 +63,18 @@ func TestDeliveryLateRecommission(t *testing.T) {
 	}
 	e2.finish(t, "blocked", "Waiting for patch")
 	p.returned(t, e2.Session)
+	// The new commission has no active Assignment. Its blocker goes to the
+	// Director even though an obsolete Implementer is finishing its work.
+	decision := p.next(t, "Director", "Engineer blocked")
 	rev := i.commit(t, "echo sample >example")
 	i.finish(t, "done", "Example retained")
 	s := p.returned(t, i.Session)
-	if s.Assignments[0].Revision != rev || len(s.Notices) == 0 || s.Changes[0].Engineer == e2.Session {
+	if s.Assignments[0].Revision != rev || len(s.Notices) == 0 || s.Changes[0].Engineer != e2.Session {
 		t.Fatal("lost late contribution", s.Assignments, s.Notices)
 	}
-	next := p.next(t, "Engineer", "assignment returned")
+	decision.act(t, "patch-ready", "finding", fields{"text": "The patch is now available. Recheck rendering."})
+	decision.act(t, "use", "correct", fields{"change": "render", "finding": "patch-ready"})
+	next := p.next(t, "Engineer", "correction")
 	if !strings.Contains(next.Prompt, rev) {
 		t.Fatal("lost partial work", next.Prompt)
 	}

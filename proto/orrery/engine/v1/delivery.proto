@@ -311,6 +311,7 @@ message Effect {
   string uncertainty = 4;
   int64 unix_millis = 5;
   string operation_id = 6;
+  bool changed = 7;
 }
 
 message Release {

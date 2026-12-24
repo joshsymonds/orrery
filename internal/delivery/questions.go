@@ -102,6 +102,6 @@ func (s *state) awaitingAssignment(ch *v1.Change) bool {
 			return false
 		}
 		child := s.invocation(a.Execution)
-		return child != nil && child.Generation == s.Generation && (child.State == running || child.State == queued)
+		return child != nil && s.currentAssignment(child, a) && (child.State == running || child.State == queued)
 	})
 }

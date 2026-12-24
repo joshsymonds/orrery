@@ -256,6 +256,7 @@ func (c *Controller) publish(
 	// Install inspects under the directory lock and reconciles leftovers
 	// even when the destination already contains the accepted executable.
 	receipt, err := target.Install(ctx)
+	effect.Changed = receipt.Changed
 	if err != nil {
 		effect.Uncertainty = err.Error()
 	} else if receipt.Confirmed {
@@ -282,7 +283,7 @@ func confirmed(r *v1.Release) bool {
 }
 
 func (s *state) fulfill(i *v1.Invocation, m *v1.Fulfillment) error {
-	if m.Explanation == "" || len(m.Observations) == 0 {
+	if m.Explanation == "" || len(m.Releases) > 0 && len(m.Observations) == 0 {
 		return invalid("identify Releases, supporting observations and judgment")
 	}
 	if err := s.accountedFor(m); err != nil {
@@ -508,11 +509,11 @@ func (s *state) retain(a *v1.Accounting) error {
 		return stale("select an accepted Candidate still representing its Changes")
 	}
 	for _, id := range k.Submission.Changes {
-		s.change(id).Generation = s.Generation
+		ch := s.change(id)
+		ch.Generation = s.Generation
+		s.contribution(ch)
 	}
-	if s.release(k.Submission.Id) == nil {
-		s.offer(k)
-	}
+	s.offerRelease(k)
 	return nil
 }
 

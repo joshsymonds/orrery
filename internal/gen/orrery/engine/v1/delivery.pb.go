@@ -2919,6 +2919,7 @@ type Effect struct {
 	Uncertainty   string                 `protobuf:"bytes,4,opt,name=uncertainty,proto3" json:"uncertainty,omitempty"`
 	UnixMillis    int64                  `protobuf:"varint,5,opt,name=unix_millis,json=unixMillis,proto3" json:"unix_millis,omitempty"`
 	OperationId   string                 `protobuf:"bytes,6,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
+	Changed       bool                   `protobuf:"varint,7,opt,name=changed,proto3" json:"changed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2993,6 +2994,13 @@ func (x *Effect) GetOperationId() string {
 		return x.OperationId
 	}
 	return ""
+}
+
+func (x *Effect) GetChanged() bool {
+	if x != nil {
+		return x.Changed
+	}
+	return false
 }
 
 type Release struct {
@@ -4287,7 +4295,7 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\n" +
 	"conclusion\x18\x04 \x01(\x0e2\x1c.orrery.engine.v1.ConclusionR\n" +
 	"conclusion\x12\x1a\n" +
-	"\bfindings\x18\x05 \x03(\tR\bfindings\"\xc6\x01\n" +
+	"\bfindings\x18\x05 \x03(\tR\bfindings\"\xe0\x01\n" +
 	"\x06Effect\x12 \n" +
 	"\vdestination\x18\x01 \x01(\tR\vdestination\x12\x16\n" +
 	"\x06digest\x18\x02 \x01(\tR\x06digest\x12\x1c\n" +
@@ -4295,7 +4303,8 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\vuncertainty\x18\x04 \x01(\tR\vuncertainty\x12\x1f\n" +
 	"\vunix_millis\x18\x05 \x01(\x03R\n" +
 	"unixMillis\x12!\n" +
-	"\foperation_id\x18\x06 \x01(\tR\voperationId\"\xbb\x01\n" +
+	"\foperation_id\x18\x06 \x01(\tR\voperationId\x12\x18\n" +
+	"\achanged\x18\a \x01(\bR\achanged\"\xbb\x01\n" +
 	"\aRelease\x12\x1c\n" +
 	"\tcandidate\x18\x01 \x01(\tR\tcandidate\x12\"\n" +
 	"\fdestinations\x18\x02 \x03(\tR\fdestinations\x124\n" +

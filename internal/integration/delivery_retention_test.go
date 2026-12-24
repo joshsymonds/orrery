@@ -1,7 +1,6 @@
 package integration_test
 
 import (
-	"strings"
 	"testing"
 )
 
@@ -169,7 +168,7 @@ func TestDeliveryRetentionEffect(t *testing.T) {
 	sh.finish(t, "released", "confirmed")
 	s := p.returned(t, sh.Session)
 	effects := s.Releases[0].Attempts
-	if !strings.Contains(effects[0].String(), "changed:true") || strings.Contains(effects[1].String(), "changed:true") {
+	if !effects[0].Changed || effects[1].Changed {
 		t.Fatal(effects)
 	}
 }

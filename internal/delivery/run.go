@@ -220,9 +220,7 @@ func (s *state) lateReturn(i *v1.Invocation) {
 			return
 		}
 		ch := s.change(a.Change)
-		if ch.Generation == s.Generation {
-			s.inform(ch, i.Id, "assignment returned")
-		} else if ch.CommissionVersion == i.CommissionVersion {
+		if ch.Generation == s.Generation || ch.CommissionVersion == i.CommissionVersion {
 			s.notify(ch.Engineer, i.Id, "assignment returned")
 		}
 	case reviewer:
