@@ -127,7 +127,11 @@ func (p *page) director(v view) {
 		if c.Generation != v.d.Generation {
 			assessment += fmt.Sprintf(" at generation %d", c.Generation)
 		}
-		candidates = append(candidates, facts(id, c.GetRevision(), "Review "+assessment))
+		review := v.last(Reviewer, v1.SubjectKind_SUBJECT_KIND_CANDIDATE, id)
+		candidates = append(
+			candidates,
+			facts(id, c.GetRevision(), "Review "+assessment, clip(review.GetSummary(), maxExtract)),
+		)
 	}
 	p.list("Candidate", candidates)
 	releases := make([]string, 0, len(v.d.GetReleases()))
@@ -135,6 +139,7 @@ func (p *page) director(v view) {
 		releases = append(releases, released(r))
 	}
 	p.list("Release", releases)
+	p.sharedDestinations(v.d, nil)
 	p.findings(v, nil)
 }
 
@@ -229,6 +234,7 @@ func (p *page) shipper(v view) {
 		if r.GetCandidate() == id {
 			p.destinations(r.GetDestinations())
 			p.line("Release", released(r))
+			p.sharedDestinations(v.d, r.Destinations)
 			return
 		}
 	}
@@ -467,6 +473,40 @@ func returned(i *v1.Invocation) string {
 		outcome = "ended without a valid return"
 	}
 	return facts(outcome, at("retained ", i.GetRevision()), clip(i.GetSummary(), maxExtract))
+}
+
+// A receipt describes one installation. Another Release may have replaced it.
+// Publication requests are serialized, so history orders even same-millisecond writes.
+func (p *page) sharedDestinations(d *v1.Design, only []string) {
+	if len(d.Releases) <= 1 {
+		return
+	}
+	users := make(map[string][]string)
+	confirmed := make(map[string]bool)
+	for _, r := range d.Releases {
+		for _, dest := range r.Destinations {
+			users[dest] = append(users[dest], r.Candidate)
+		}
+		for _, e := range r.Attempts {
+			confirmed[e.OperationId] = e.Confirmed
+		}
+	}
+	last := make(map[string]string)
+	for _, h := range d.History {
+		if h.Cause == "publication requested" && confirmed[h.OperationId] {
+			last[h.Detail] = h.Subject.GetId()
+		}
+	}
+	var entries []string
+	for _, dest := range slices.Sorted(maps.Keys(users)) {
+		if len(users[dest]) > 1 && (only == nil || slices.Contains(only, dest)) {
+			entries = append(
+				entries,
+				facts(dest, strings.Join(users[dest], ", "), at("last confirmed by ", last[dest])),
+			)
+		}
+	}
+	p.list("Shared destination", entries)
 }
 
 // released describes r with the latest effect at each destination, since a later attempt can settle an uncertain one.

@@ -625,3 +625,15 @@ results and subscription usage. They are not estimates of tokens or cost.
   one Candidate, one Review and one check in total. 48 handoff and recovery
   journeys and 10 further publication journeys passed, plus lint and delivery
   unit tests. Await Fable on 0f08fd2ce and reassess the corrected source.
+- f69e10339 passed preflight, check-changed, full check and native flake checks
+  on gnomon. Fable on 0f08fd2ce identified a launch race. At da7e90b6a
+  TestDeliveryLaunchRestart lost six of eight Engineer returns. Traced a
+  tracked live holder skipped because cancellation of prompt acknowledgment
+  at shutdown had recorded a failed start. At 655da7a8f leave that recorded
+  write for the existing holder reconciliation. Twelve consecutive passes.
+  At c07d2a16b TestDeliverySharedDestination and J6AcceptanceOnly exposed
+  missing information in briefs. Show the last confirmed publication at a
+  shared destination and the Review summary to the Director. No new refusal.
+  Explicit commission scope remains required by interfaces.md. Fourteen
+  focused integrated journeys, delivery packages, engine-host startup tests
+  and lint passed. Reassess this integrated revision independently.
