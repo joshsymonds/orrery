@@ -396,14 +396,21 @@ func (s *state) accountedFor(m *v1.Fulfillment) error {
 			hasResult = true
 			continue
 		}
-		if slices.Contains(m.Releases, ch.Candidate) && !s.accepted(s.candidate(ch.Candidate)) {
-			return stale("confirm current Review and mandatory checks for " + ch.Candidate)
+		if slices.Contains(m.Releases, ch.Candidate) {
+			if !s.accepted(s.candidate(ch.Candidate)) {
+				return stale("confirm current Review and mandatory checks for " + ch.Candidate)
+			}
+			continue
 		}
-		if !slices.Contains(m.Releases, ch.Candidate) {
+		if s.release(ch.Candidate).GetReleased() {
 			return stale(
-				"account for Change " + ch.Commission.Id + ", seek a publication grant or set its target to Accepted if publication is unnecessary",
+				"include confirmed Release " + ch.Candidate + " in releases or account for Change " + ch.Commission.Id,
 			)
 		}
+
+		return stale(
+			"account for Change " + ch.Commission.Id + ", seek a publication grant or set its target to Accepted if publication is unnecessary",
+		)
 	}
 	if !hasResult {
 		return stale("identify delivered software or accepted work")

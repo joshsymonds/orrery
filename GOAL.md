@@ -738,3 +738,17 @@ results and subscription usage. They are not estimates of tokens or cost.
   check environments. 20 selected journeys, focused lint, delivery packages
   and focused CLI/MCP passed. Reassess the frozen source with both reviewers
   and the mandatory gnomon gates.
+- 108058429 passed gnomon preflight, check-changed, check (84.4%, integration
+  265.9 CPU seconds) and native Nix. Fable passed both assessments. Both
+  reviewers reproduced blanket replay after addition of a mandatory check.
+  Astra also held for loss of a partial assembly across a wait and obsolete
+  check status after resume. AssemblyResume, AddedCheck and RemovedInFlight
+  failed at 2616c5dca, then AddedCheckAfterRelease caught premature closure
+  with an additional check pending. ba7b3adef matches current commands to
+  original results, runs only uncovered obligations and verifies authorized
+  merged work on recovery. 54 focused journeys passed. ReceiptJudgment
+  also exposed a misleading remedy when a confirmed Release was omitted.
+  Name that Release. Keep explicit Release selection, commit ownership and
+  predecessor observations without granting a former Engineer current work.
+  Eight selected journeys, lint, delivery packages and focused CLI/MCP
+  passed. Freeze again for independent review and exact gnomon verification.
