@@ -1,6 +1,7 @@
 package rollout_test
 
 import (
+	"context"
 	"errors"
 	"maps"
 	"os"
@@ -37,7 +38,8 @@ func TestJourney1Singleton(t *testing.T) {
 			state.Version, again.Version, b.counted(t, "checks"), b.counted(t, "retrievals"))
 	}
 	receipt := state.Receipts()[0]
-	if !receipt.Changed || receipt.Reconciled || receipt.Before != digestOf(earlier) || receipt.Digest != digestOf(accepted) {
+	if !receipt.Changed || receipt.Reconciled || receipt.Before != digestOf(earlier) ||
+		receipt.Digest != digestOf(accepted) {
 		t.Fatalf("receipt is %s", show(receipt))
 	}
 }
@@ -96,7 +98,9 @@ func TestJourney3Authority(t *testing.T) {
 			if again := b.advance(t); again.Version != state.Version {
 				t.Fatal("an unchanged wait was recorded again")
 			}
-			b.allow(t, good)
+			if tc.until.IsZero() {
+				return
+			}
 			b.advanceClock(t, time.Hour)
 			wantStatus(t, b.advance(t), true, rollout.Healthy)
 		})
@@ -367,7 +371,7 @@ func TestJourney6ReleasedAndUnhealthy(t *testing.T) {
 	state := b.advance(t)
 	wantStatus(t, state, true, rollout.Failed)
 	wantStop(t, state, "only", rollout.Failed, "smoke")
-	kinds := map[rollout.EventKind]int{}
+	kinds := make(map[rollout.EventKind]int)
 	for _, event := range b.told(t, "second") {
 		kinds[event.Kind]++
 	}
@@ -389,7 +393,7 @@ func TestJourney6ReleasedAndUnhealthy(t *testing.T) {
 func TestJourney7OnePackage(t *testing.T) {
 	b := newBench(t)
 	var stage rollout.Stage
-	var restarted []<-chan struct{}
+	restarted := make([]<-chan struct{}, 0, 3)
 	supervisors := map[string]*supervisor{}
 	stage.Name = "fleet"
 	for _, id := range []string{"one", "two", "three"} {
@@ -400,7 +404,9 @@ func TestJourney7OnePackage(t *testing.T) {
 	}
 	_, second := services(t)
 	b.start(t, rollout.Plan{
-		Release: "example-release", Artifact: rollout.Artifact{Digest: digestOf(second)}, Stages: []rollout.Stage{stage},
+		Release:  "example-release",
+		Artifact: rollout.Artifact{Digest: digestOf(second)},
+		Stages:   []rollout.Stage{stage},
 	})
 	b.crash(t, diesBeforeReceipt)
 	state := b.advance(t)
@@ -663,7 +669,16 @@ func TestLostActivation(t *testing.T) {
 			write(t, d.Path+"-first", first, 0o700)
 			service.path = d.Path + "-first"
 			service.restart(t)
+			// While the directory is claimed, the controller that asked for the restart may still be at it.
+			lease, err := publication.Claim(d.Path)
+			if err != nil {
+				t.Fatal(err)
+			}
 			state := b.advance(t)
+			lease.Release()
+			wantWait(t, state, "another publication", time.Time{})
+			wantAttempts(t, state.Effects[0].Activations, rollout.Intended)
+			state = b.advance(t)
 			wantStop(t, state, "canary", rollout.Unknown, "activation")
 			wantAttempts(t, state.Effects[0].Activations, rollout.Unknown)
 			service.path = d.Path
@@ -707,7 +722,8 @@ func TestDecisionsAreRecordedOnce(t *testing.T) {
 	if again := b.retry(t, "one"); again.Version != retried.Version {
 		t.Fatal("a repeated decision changed the record")
 	}
-	if _, err := b.engine().Retry(t.Context(), retried, rollout.Decision{ID: "two", Actor: "shipper", Reason: "x"}); err == nil {
+	if _, err := b.engine().
+		Retry(t.Context(), retried, rollout.Decision{ID: "two", Actor: "shipper", Reason: "x"}); err == nil {
 		t.Fatal("a retry was accepted with nothing stopped")
 	}
 	if _, err := b.engine().Rollback(t.Context(), retried, rollout.Decision{
@@ -717,5 +733,85 @@ func TestDecisionsAreRecordedOnce(t *testing.T) {
 	}
 	if !strings.Contains(show(retried.Decisions), show(state.Stop)) {
 		t.Fatalf("the decision lost what it answered: %s", show(retried.Decisions))
+	}
+}
+
+// TestRollbackReadsBackALostWrite: a rollback of one destination also establishes what a lost write did at another, so
+// that the new software there is on record and can be restored too.
+func TestRollbackReadsBackALostWrite(t *testing.T) {
+	for name, dies := range map[string]string{"written": diesBeforeReceipt, "not written": diesBeforeWrite} {
+		t.Run(name, func(t *testing.T) {
+			b := newBench(t)
+			canary, fleet := b.command(t, "canary"), b.command(t, "fleet")
+			b.start(t, plan(canary, fleet))
+			good := policy{Approvals: []string{"publish", "rollback"}, LocalCheck: "passed"}
+			b.permitting = func(question int) {
+				if question == 3 {
+					held := good
+					held.Hold = "held"
+					b.allow(t, held)
+				}
+			}
+			wantWait(t, b.advance(t), "held", time.Time{})
+			b.permitting = nil
+			b.allow(t, good)
+			b.crash(t, dies)
+
+			b.rollback(t, "restore-canary", "canary")
+			state := b.advance(t)
+			wantHolds(t, canary.Path, earlier)
+			if dies == diesBeforeWrite {
+				wantAttempts(t, state.Effects[1].Attempts, rollout.NotApplied)
+				wantHolds(t, fleet.Path, earlier)
+				return
+			}
+			if state.Effects[1].Receipt == nil || !state.Effects[1].Receipt.Reconciled {
+				t.Fatalf("the lost write was not read back: %s", show(state.Effects[1]))
+			}
+			b.rollback(t, "restore-fleet", "fleet")
+			state = b.advance(t)
+			wantHolds(t, fleet.Path, earlier)
+			if got := state.Status(); !slices.Equal(got.Restored, []string{"canary", "fleet"}) {
+				t.Fatalf("status is %s; want both restored", show(got))
+			}
+		})
+	}
+}
+
+// TestCancellationIsNotAHealthResult: ending a call during a check leaves the verification open, with its deadline.
+func TestCancellationIsNotAHealthResult(t *testing.T) {
+	b := newBench(t)
+	d := b.command(t, "canary")
+	started, never := b.path("started"), b.path("never")
+	for _, pipe := range []string{started, never} {
+		if err := unix.Mkfifo(pipe, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	block := `[ -e "$2" ] && exit 0; echo go >"$0"; read -r _ <"$1"`
+	ready := b.path("ready")
+	d.Verify.Checks = []rollout.Check{{Name: "health", Argv: []string{"/bin/sh", "-c", block, started, never, ready}}}
+	held := b.start(t, plan(d))
+	ctx, cancel := context.WithCancelCause(t.Context())
+	defer cancel(nil)
+	paused := errors.New("paused by the owner")
+	go func() {
+		if _, err := os.ReadFile(started); err == nil {
+			cancel(paused)
+		}
+	}()
+	state, err := b.engine().Advance(ctx, held)
+	if !errors.Is(err, paused) {
+		t.Fatalf("Advance = %v, want %v", err, paused)
+	}
+	if got := state.Effects[0].Verifications; state.Stop != nil || len(got) != 1 || got[0].Outcome != rollout.Pending {
+		t.Fatalf("a pause was taken for a result: %s", show(state))
+	}
+	write(t, ready, "", 0o600)
+	b.advanceClock(t, 30*time.Second)
+	state = b.advance(t)
+	wantStatus(t, state, true, rollout.Healthy)
+	if got := state.Effects[0].Verifications; len(got) != 1 {
+		t.Fatalf("the verification was started over: %s", show(got))
 	}
 }

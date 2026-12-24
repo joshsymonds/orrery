@@ -282,8 +282,8 @@ func (s State) effect(action Action, destination string) *Effect {
 }
 
 func newEffect(release string, action Action, destination, digest, expect string) Effect {
-	identity, _ := json.Marshal([]string{release, string(action), destination, digest}) //nolint:errcheck,errchkjson // strings encode
-	sum := sha256.Sum256(identity)
+	// Quoting keeps the parts apart whatever they contain.
+	sum := sha256.Sum256(fmt.Appendf(nil, "%q", []string{release, string(action), destination, digest}))
 	return Effect{
 		ID: "effect-" + hex.EncodeToString(sum[:16]), Action: action, Destination: destination, Digest: digest,
 		Expect: expect,

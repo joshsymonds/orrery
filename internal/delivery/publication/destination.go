@@ -54,6 +54,9 @@ func openDirectory(path string) (directory, error) {
 	if errors.Is(err, unix.ELOOP) {
 		return directory{}, fmt.Errorf("publication: directory %s is reached through a symlink", path)
 	}
+	if errors.Is(err, unix.ENOENT) {
+		return directory{}, fmt.Errorf("%w: open directory %s: %w", ErrOffline, path, err)
+	}
 	if err != nil {
 		return directory{}, fmt.Errorf("publication: open directory %s: %w", path, err)
 	}
@@ -81,8 +84,12 @@ func (d directory) fd() int {
 // lock takes the directory for one installation at a time, across processes, and returns its release. The kernel
 // releases it when the process ends. It does not wait: a directory in use is refused.
 func (d directory) lock() (func(), error) {
-	if err := unix.Flock(d.fd(), unix.LOCK_EX|unix.LOCK_NB); err != nil {
-		return nil, fmt.Errorf("publication: another publication may be using %s: %w", d.file.Name(), err)
+	err := unix.Flock(d.fd(), unix.LOCK_EX|unix.LOCK_NB)
+	if errors.Is(err, unix.EWOULDBLOCK) {
+		return nil, fmt.Errorf("%w in %s: %w", ErrBusy, d.file.Name(), err)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("publication: claim %s: %w", d.file.Name(), err)
 	}
 	return func() {
 		// A child being forked elsewhere can hold a copy of the descriptor for a moment, so closing it is not enough.
@@ -123,9 +130,18 @@ func (d directory) observe(name string, program artifact) (observation, error) {
 	if digest != program.digest {
 		return found, nil
 	}
-	if err = errors.Join(file.Sync(), d.file.Sync()); err != nil {
-		return found, fmt.Errorf(
-			"%w: %s in %s matches but may not be on disk: %w",
+	if settledErr := d.settled(name, found, file); settledErr != nil {
+		return found, settledErr
+	}
+	found.confirmed = true
+	return found, nil
+}
+
+// settled puts file, read as name, on disk and checks that it is still what found observed.
+func (d directory) settled(name string, found observation, file *os.File) error {
+	if err := errors.Join(file.Sync(), d.file.Sync()); err != nil {
+		return fmt.Errorf(
+			"%w: %s in %s was read but may not be on disk: %w",
 			ErrUncertain,
 			name,
 			d.file.Name(),
@@ -134,18 +150,17 @@ func (d directory) observe(name string, program artifact) (observation, error) {
 	}
 	// The file read is the file named, and it did not change while it was read.
 	var read unix.Stat_t
-	if err = unix.Fstat(int(file.Fd()), &read); err != nil {
-		return found, fmt.Errorf("publication: stat %s in %s: %w", name, d.file.Name(), err)
+	if err := unix.Fstat(int(file.Fd()), &read); err != nil {
+		return fmt.Errorf("publication: stat %s in %s: %w", name, d.file.Name(), err)
 	}
 	now, err := d.look(name)
 	if err != nil {
-		return found, err
+		return err
 	}
 	if !now.same(found) || !now.same(observation{exists: true, stat: read}) {
-		return found, fmt.Errorf("publication: %s in %s changed while it was read", name, d.file.Name())
+		return fmt.Errorf("publication: %s in %s changed while it was read", name, d.file.Name())
 	}
-	found.confirmed = true
-	return found, nil
+	return nil
 }
 
 // read opens the regular file at name and returns it with the digest of its content.
@@ -175,7 +190,7 @@ func (d directory) stillHolds(path string, before observation) error {
 		return err
 	}
 	if !sameFile(again.stat, d.stat) || !now.same(before) {
-		return fmt.Errorf("publication: %s was changed by another during the installation, and was left alone", path)
+		return fmt.Errorf("%w: %s was changed by another during the installation, and was left alone", ErrChanged, path)
 	}
 	return nil
 }
