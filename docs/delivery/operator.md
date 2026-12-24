@@ -52,9 +52,11 @@ echo '{"designId":"list","generation":2,"operationId":"allow","grant":{"candidat
 ```
 
 If publication stops short, inspect the actual effects first. A Director can exercise a confirmed destination while others are still pending. After the Shipper
-ends, an owner can issue a fresh grant for the remaining destinations on that
-accepted Candidate. The record keeps prior attempts, even for a destination
-removed from the grant. A new agreement requires a current assessment or an
+ends, an owner can issue a fresh grant for remaining or additional destinations on
+that accepted Candidate before Delivered. The new grant replaces the destination
+list. Prior attempts and receipts remain visible, even for destinations removed
+from the grant. Released applies once every currently requested destination is
+confirmed. A new agreement requires a current assessment or an
 explicit retention decision before publication.
 
 Use a private destination directory that supports Linux unnamed temporary files and

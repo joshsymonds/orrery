@@ -645,6 +645,10 @@ func (s *state) retainChange(a *v1.Accounting) error {
 }
 
 func (s *state) retainWorker(ch *v1.Change, i *v1.Invocation, prior int64) {
+	if i.State == retired && i.Generation == prior {
+		// Amendment retired this queued start before its worker could receive the event.
+		i.Generation, i.State = s.Generation, queued
+	}
 	if i.State == ended && !i.Stopped {
 		s.resumeAnswered(i)
 	}
@@ -675,7 +679,7 @@ func (s *state) retainEngineer(ch *v1.Change, prior int64) {
 			return
 		}
 	}
-	if priorEngineer.State != running {
+	if priorEngineer.State != running && priorEngineer.State != queued {
 		s.assign(ch, "retained")
 	}
 }

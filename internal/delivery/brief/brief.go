@@ -311,15 +311,10 @@ func (p *page) attention(v view) {
 		p.line("Execution", "withdrawn by the owner")
 	default:
 	}
-	for _, s := range slices.Backward(v.d.GetSignals()) {
-		if s.GetEvent() != "" && v.i.GetCause() == s.GetEvent() && v.receives(s) {
-			p.line("Event", facts(s.GetEvent(), clip(s.GetDetail(), maxExtract)))
-			break
-		}
-	}
+	p.line("Event", v.wake())
 	var waits []string
 	for _, w := range v.d.GetWaits() {
-		if !w.GetSatisfied() && v.i.GetCause() == "question "+w.GetReason().GetEvent() {
+		if !w.GetSatisfied() && v.i.Cause == "question "+w.GetReason().GetEvent() && v.answers(w) {
 			p.line("Question", clip(w.GetReason().GetDetail(), maxExtract))
 		}
 		if !w.GetSatisfied() && v.responsible(w.GetRecipient()) {
@@ -565,13 +560,28 @@ func Notice(d *v1.Design, n *v1.Notice) string {
 	return p.out.String()
 }
 
-func (v view) receives(signal *v1.Signal) bool {
-	if signal.QuestionId == "" && signal.Change == "" {
+func (v view) wake() string {
+	// A later signal with the same event name can be waiting for the next request.
+	for _, w := range slices.Backward(v.d.Waits) {
+		pos := w.SignalPosition
+		if w.Satisfied && !w.Inline && w.Reason.GetEvent() == v.i.Cause && v.responsible(w.Recipient) &&
+			pos > 0 && pos <= int64(len(v.d.Signals)) {
+			s := v.d.Signals[pos-1]
+			return facts(s.Event, clip(s.Detail, maxExtract))
+		}
+	}
+	return ""
+}
+
+func (v view) answers(w *v1.Dependency) bool {
+	if w.Reason.GetQuestionId() == "" {
+		return false
+	}
+	if v.i.Role == Director {
 		return true
 	}
-	return slices.ContainsFunc(v.d.Waits, func(w *v1.Dependency) bool {
-		return w.Reason.GetQuestionId() == signal.QuestionId && w.Reason.GetChange() == signal.Change &&
-			v.responsible(w.Recipient)
+	return v.i.Role == Engineer && slices.ContainsFunc(v.d.Assignments, func(a *v1.Assignment) bool {
+		return a.Execution == w.Recipient && a.Change == v.i.Subject.Id
 	})
 }
 

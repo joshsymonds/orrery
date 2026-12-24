@@ -343,6 +343,9 @@ func TestDirectorBrief(t *testing.T) {
 		{Event: "phone", Detail: "owner saw null"},
 		{Event: "tablet", Detail: "unrelated"},
 	}
+	d.Waits = []*v1.Dependency{
+		{Recipient: i.Id, Reason: &v1.Signal{Event: "phone"}, Satisfied: true, SignalPosition: 2},
+	}
 	text := brief.Prompt(d, i)
 	contains(t, text, "Render lists as JSON", "Keep the exit codes", "list prints []", "list 3 prints [3]",
 		"render", "transport", "Commissioned both parts", "Certain that replay is correct", "owner saw null",

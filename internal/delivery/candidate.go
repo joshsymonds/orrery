@@ -196,12 +196,16 @@ func (s *state) grant(g *v1.PublicationGrant) error {
 	}
 	if r := s.release(g.Candidate); r != nil {
 		prior := s.invocation(r.Execution)
-		if r.Released || (prior.State != ended && prior.State != retired) {
-			return stale("select an unpublished Candidate with no active publication, or retry the existing execution")
+		if prior.State != ended && prior.State != retired {
+			return stale("wait for the current publication to end")
 		}
 		// Keep every attempt, including effects at removed destinations.
 		// Only the new grant can authorize further installations.
 		r.Destinations = slices.Clone(g.Destinations)
+		if r.Released && confirmed(r) {
+			return nil
+		}
+		r.Released = false
 		r.Execution = s.enqueue(shipper, accepted, k.Revision, subject(releaseKind, g.Candidate)).Id
 		return nil
 	}

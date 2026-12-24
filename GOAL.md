@@ -613,3 +613,15 @@ results and subscription usage. They are not estimates of tokens or cost.
   checks and publication receipts refer to the old inputs. No automatic
   submission, inbox integration, new model fields or batching barrier.
   Freeze for independent assessment and exact-source gates.
+- 0f08fd2ce passed preflight, check-changed (187s), full check (84.6%,
+  integration 96s, 97 package budgets) and native flake checks on gnomon.
+  Astra reproduced four regressions, all red in TestDeliveryWake at
+  7a5f0d608. Use the matched wait's signal position, constrain Assignment
+  questions to the responsible Engineer and carry a queued start forward
+  when the Director retains its Change. The measured cost of extending a
+  rollout changed the prior decision on completed Releases. A fresh grant
+  before Delivered can replace destinations while preserving prior effects
+  and requiring confirmation of the new set. The second installation used
+  one Candidate, one Review and one check in total. 48 handoff and recovery
+  journeys and 10 further publication journeys passed, plus lint and delivery
+  unit tests. Await Fable on 0f08fd2ce and reassess the corrected source.
