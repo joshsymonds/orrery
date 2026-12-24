@@ -72,7 +72,7 @@ func (c *Controller) Act(
 			return denied("use the assigned session")
 		}
 		if !s.permits(i, m) {
-			return stale("execution or generation is no longer current")
+			return stale("execution or generation is no longer current, inspect the agreement and active work")
 		}
 		if s.Execution == paused && !recordsDuringPause(m) {
 			return stale("execution paused; record evidence, submit retained work or wait for resume")
@@ -112,6 +112,8 @@ func (c *Controller) act(ctx context.Context, s *state, i *v1.Invocation, m *v1.
 		return nil
 	case *v1.ActRequest_Capture:
 		return c.observe(ctx, s, i, m, out)
+	case *v1.ActRequest_RetryReview:
+		return s.retryReview(i, a.RetryReview)
 	case *v1.ActRequest_RetryCheck:
 		return s.repeatCheck(i, a.RetryCheck)
 	case *v1.ActRequest_Assess:
@@ -418,6 +420,8 @@ func (s *state) assess(i *v1.Invocation, m *v1.Assessment) error {
 
 func decisionDetail(m *v1.ActRequest) string {
 	switch a := m.Action.(type) {
+	case *v1.ActRequest_RetryReview:
+		return a.RetryReview
 	case *v1.ActRequest_RetryCheck:
 		return a.RetryCheck
 	case *v1.ActRequest_Retain:

@@ -505,3 +505,23 @@ results and subscription usage. They are not estimates of tokens or cost.
   in-flight work independently of permission to act. 50 focused controller
   journeys passed after correction including J1, J2 and both grant changes.
   Focused lint passed. Fable review of 19c54baf9 pending.
+
+- Fable 97f0633d found the J1 path conformant and engineering sound for
+  v1, with exceptions. c1f41047f reproduced a missing Director judgment
+  at acceptance and inability to request Review again without owner help.
+  Route acceptance to the Director and let the Director or responsible
+  Engineer retry an inconclusive Review without submitting again. The
+  new journey checks two Reviews, one Candidate, one check. Tests also
+  caught missing directory guidance and a scope fault hidden by status.
+  Keep explicit file and directory ownership consistent with scoped steps.
+  A prose block cannot request a decision per interfaces.md. Show ask for
+  that while waiting on an Assignment. Avoid waking a Director for every
+  incomplete Assignment. Keep the observation citation per operator.md,
+  explicit submission for assembly and the Design ID for scoped operations.
+  Remaining costs include fresh contexts, linear history reads and large
+  explicit detail reads. Focused acceptance, grant withdrawal, retry,
+  scope, question and J1 passed. Delivery and MCP tests and lint passed.
+  Tool table 5,945 bytes. Reviewer's accidental two-byte placeholder moved
+  into its ignored test-artifacts, empty wrongly named directory removed.
+  Native flake passed on ac8381b3d, earlier preflight delayed in the
+  unchanged holder package. Verify all gates on the revised candidate.

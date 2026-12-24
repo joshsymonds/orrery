@@ -150,7 +150,7 @@ func (s *state) offer(k *v1.Candidate) {
 			ch := s.change(id)
 			ch.Phase = accepted
 			if !s.contribution(ch) && ch.Commission.Target == targetAccepted {
-				s.notify(owner, k.Submission.Id, "accepted")
+				s.direct(k.Submission.Id, "accepted", s.agreement().Base)
 			}
 		}
 	}
@@ -329,6 +329,23 @@ func (s *state) supported(m *v1.Fulfillment) error {
 		}
 	}
 	return nil
+}
+
+func (s *state) retryReview(i *v1.Invocation, id string) error {
+	k := s.candidate(id)
+	if !s.current(k) ||
+		i.Role != director && (i.Role != engineer || !slices.Contains(k.Submission.Changes, i.Subject.Id)) {
+		return denied("select a current Candidate in your commission")
+	}
+	for _, r := range slices.Backward(s.Reviews) {
+		if r.Candidate == id {
+			if r.Conclusion == v1.Conclusion_CONCLUSION_INCONCLUSIVE {
+				return s.retry(r.Execution)
+			}
+			break
+		}
+	}
+	return stale("select an inconclusive Review")
 }
 
 func (s *state) reviewFinding(i *v1.Invocation, f *v1.Finding) bool {

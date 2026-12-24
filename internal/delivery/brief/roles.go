@@ -55,7 +55,7 @@ func duty(role string) string {
 			"them. Establish what exists or is missing. Work test-first where that applies, and retain the failing " +
 			"example, control or measurement that shows it. Label a comparison made after the work retrospective. " +
 			"Demonstrate the retained commit, including existing work. Submit a Candidate for Review or " +
-			"return a contribution for assembly. Inspect contributions yourself. Return blocked to await an active Assignment. Its return wakes you."
+			"return a contribution for assembly. Inspect contributions yourself. Return blocked to await an Assignment. For a decision, ask the Director even while work runs."
 	case Implementer:
 		return "Complete this Assignment within its owned paths. Test what you write, keep the shared examples as " +
 			"strict as they are and commit usable work, even when it is partial. State doubts and gaps plainly."
@@ -90,21 +90,22 @@ func meaning(role string) string {
 // actions returns the delivery_act actions offered to role, each a complete example followed by what it does.
 func actions(role string, specialist bool) []string {
 	const (
-		retryCheck = `{"retryCheck":"observation-id"} repeats a failed mandatory check on the same Candidate.`
-		observe    = `{"observe":{"text":"what you saw","blueprints":["id"]}} records what you saw. Add artifacts for source references.`
-		finding    = `{"finding":{"text":"what it establishes","observations":["id"]}} records a conclusion or doubt.`
-		note       = `{"note":"context"} helps a successor.`
-		ask        = `{"ask":{"event":"question-id","detail":"question"}} requests a decision.`
-		wait       = `{"wait":{"event":"device-ready","detail":"what is missing"}} records a dependency.`
-		capture    = `{"capture":{"argv":["./tool","arg"],"blueprints":["id"]}} runs a command, records the result and returns its id.`
-		correct    = `{"correct":{"change":"id","finding":"id"}} returns a defect to that Change's Engineer.`
-		resolve    = `{"resolve":{"finding":"id","explanation":"why","observations":["id"]}} answers a finding.`
+		retryReview = `{"retryReview":"candidate-id"} retries an inconclusive Review without repeating checks.`
+		retryCheck  = `{"retryCheck":"observation-id"} repeats a failed mandatory check on the same Candidate.`
+		observe     = `{"observe":{"text":"what you saw","blueprints":["id"]}} records what you saw. Add artifacts for source references.`
+		finding     = `{"finding":{"text":"what it establishes","observations":["id"]}} records a conclusion or doubt.`
+		note        = `{"note":"context"} helps a successor.`
+		ask         = `{"ask":{"event":"question-id","detail":"question"}} requests a decision.`
+		wait        = `{"wait":{"event":"device-ready","detail":"what is missing"}} records a dependency.`
+		capture     = `{"capture":{"argv":["./tool","arg"],"blueprints":["id"]}} runs a command, records the result and returns its id.`
+		correct     = `{"correct":{"change":"id","finding":"id"}} returns a defect to that Change's Engineer.`
+		resolve     = `{"resolve":{"finding":"id","explanation":"why","observations":["id"]}} answers a finding.`
 	)
 	switch role {
 	case Director:
 		return []string{
 			`{"commission":{"id":"new-id","objective":"outcome","blueprints":["id"],"owned":["path"]}} starts or revises a ` +
-				`Change. Add "revision" for existing work or "integrates" for other Change IDs to assemble. Set "target":"Accepted" to stop at acceptance, even under a publication grant.`,
+				`Change. Own a file, dir/ or . for the repository. Add "revision" for existing work or "integrates" for other Change IDs to assemble. Set "target":"Accepted" to stop at acceptance, even under a publication grant.`,
 			`{"capture":{"release":"id","destination":"authorized destination","argv":["authorized destination","arg"],"blueprints":["id"]}} ` +
 				`exercises what was published, records the result and returns its id.`,
 			correct,
@@ -112,6 +113,7 @@ func actions(role string, specialist bool) []string {
 			`{"fulfill":{"releases":["id"],"observations":["id"],"explanation":"why","limitations":"known gaps"}} ` +
 				`records Delivered. Use accounted (subject, explanation) for an omitted Change, Assignment, partial Release or obsolete wait (SUBJECT_KIND_WAIT, operation ID).`,
 			`{"answer":{"event":"question-id","detail":"decision"}} answers a question.`,
+			retryReview,
 			retryCheck,
 			observe,
 			finding,
@@ -124,10 +126,11 @@ func actions(role string, specialist bool) []string {
 		return []string{
 			capture + ` Add "revision" to run it at the agreed base.`,
 			`{"delegate":{"id":"new-id","title":"short","brief":"goal","owned":["path"],"base":"commit"}} starts an ` +
-				`Implementer.`,
+				`Implementer. Own files or dir/ within this Change.`,
 			`{"answer":{"event":"question-id","detail":"decision"}} answers your Implementer.`,
 			`{"assess":{"assignment":"id","explanation":"what to use and why"}} records your decision on returned work.`,
 			`{"submit":{"id":"new-id"}} requests checks and Review. For assembly, include "changes" with your ID and integrated IDs. Add destinations for a subset of the grant.`,
+			retryReview,
 			retryCheck,
 			observe,
 			finding,

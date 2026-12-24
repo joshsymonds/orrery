@@ -247,6 +247,7 @@ func TestPromptOffersOperationsTheControllerDecodes(t *testing.T) {
 			"observe",
 			"resolve",
 			"retryCheck",
+			"retryReview",
 			"wait",
 		},
 		"Engineer": {
@@ -260,6 +261,7 @@ func TestPromptOffersOperationsTheControllerDecodes(t *testing.T) {
 			"observe",
 			"resolve",
 			"retryCheck",
+			"retryReview",
 			"submit",
 			"wait",
 		},
@@ -377,6 +379,18 @@ func TestDirectorBrief(t *testing.T) {
 		d.Execution = v1.ExecutionIntent_EXECUTION_INTENT_PAUSED
 		contains(t, brief.Prompt(d, i), "Work authorized: no", "Publication authorized: none", "Execution: paused")
 	})
+}
+
+func TestDirectoryOwnershipAndBlockerGuidance(t *testing.T) {
+	d := record()
+	for _, i := range calls() {
+		if i.Role == "Director" || i.Role == "Engineer" {
+			contains(t, brief.Prompt(d, i), "dir/")
+		}
+		if i.Role == "Engineer" {
+			contains(t, brief.Prompt(d, i), "ask the Director")
+		}
+	}
 }
 
 func TestEngineerBrief(t *testing.T) {

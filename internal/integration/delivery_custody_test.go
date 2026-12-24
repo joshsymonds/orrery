@@ -25,6 +25,9 @@ func TestDeliveryCustodyScope(t *testing.T) {
 		t.Fatal("missing retained ref")
 	}
 	d := p.next(t, "Director", "Engineer blocked")
+	if !strings.Contains(d.Prompt, "outside scope") {
+		t.Error("Director was not told about the scope fault")
+	}
 	d.act(t, "widen", "commission", orderedChange("render", "."))
 	next := p.next(t, "Engineer", "commission")
 	if got := next.run(t, fields{"argv": []string{"git", "rev-parse", "HEAD"}}, true); strings.TrimSpace(got) != rev {

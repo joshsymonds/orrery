@@ -198,6 +198,7 @@ message ActRequest {
     string consult = 20;
     Accounting retain = 21;
     string retry_check = 22;
+    string retry_review = 23;
   }
 }
 

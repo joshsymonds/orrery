@@ -109,6 +109,8 @@ For a mandatory check, use the Candidate's `runningCheck` ID with `stop`.
 Use the failed check Observation ID with `retry` to repeat that check on the same
 current Candidate. The Director or an Engineer on that Candidate can do this with
 `retryCheck` and the same Observation ID. The earlier result remains in history.
+For an inconclusive Review, either role can use `retryReview` with the Candidate
+ID to request a new Review of the same commit without repeating checks.
 
 An Engineer uses `assess` to record what to use from an Assignment. Its outcome and any
 mechanical failure remain visible separately. Use `resolve` to record the disposition of a
@@ -186,8 +188,10 @@ to wait for the accepted Candidate revision.
 A Director can revise a commission by using its Change ID again. Changing only
 `target` preserves the work and Review. Use `Accepted` if acceptance is sufficient.
 The default, `Released` and `Delivered` all require publication for that Change.
-The Director judges Delivered for the Design as a whole. An explicit owned
-path of `.` covers the repository. Reaffirming an identical agreement keeps the current
+The Director judges Delivered for the Design as a whole. In `owned`, use `dir/` for a directory tree,
+a bare path for one file and `.` for the whole repository. When waiting for an
+Assignment, an Engineer can return blocked. Use `ask` for a Director decision
+even when the Assignment is still running. Reaffirming an identical agreement keeps the current
 generation and execution. Changing only profiles or check timeouts
 applies to future starts, including queued roles, without advancing the agreement generation. If the Reviewer
 cannot start, inspect the owner notice, correct the profile and retry that execution.

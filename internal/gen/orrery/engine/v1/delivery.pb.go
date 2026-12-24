@@ -1723,6 +1723,7 @@ type ActRequest struct {
 	//	*ActRequest_Consult
 	//	*ActRequest_Retain
 	//	*ActRequest_RetryCheck
+	//	*ActRequest_RetryReview
 	Action        isActRequest_Action `protobuf_oneof:"action"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1957,6 +1958,15 @@ func (x *ActRequest) GetRetryCheck() string {
 	return ""
 }
 
+func (x *ActRequest) GetRetryReview() string {
+	if x != nil {
+		if x, ok := x.Action.(*ActRequest_RetryReview); ok {
+			return x.RetryReview
+		}
+	}
+	return ""
+}
+
 type isActRequest_Action interface {
 	isActRequest_Action()
 }
@@ -2037,6 +2047,10 @@ type ActRequest_RetryCheck struct {
 	RetryCheck string `protobuf:"bytes,22,opt,name=retry_check,json=retryCheck,proto3,oneof"`
 }
 
+type ActRequest_RetryReview struct {
+	RetryReview string `protobuf:"bytes,23,opt,name=retry_review,json=retryReview,proto3,oneof"`
+}
+
 func (*ActRequest_Commission) isActRequest_Action() {}
 
 func (*ActRequest_Delegate) isActRequest_Action() {}
@@ -2074,6 +2088,8 @@ func (*ActRequest_Consult) isActRequest_Action() {}
 func (*ActRequest_Retain) isActRequest_Action() {}
 
 func (*ActRequest_RetryCheck) isActRequest_Action() {}
+
+func (*ActRequest_RetryReview) isActRequest_Action() {}
 
 type ActResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -4135,7 +4151,7 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\n" +
 	"assignment\x18\x01 \x01(\tR\n" +
 	"assignment\x12 \n" +
-	"\vexplanation\x18\x02 \x01(\tR\vexplanation\"\x9b\b\n" +
+	"\vexplanation\x18\x02 \x01(\tR\vexplanation\"\xc0\b\n" +
 	"\n" +
 	"ActRequest\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x1b\n" +
@@ -4165,7 +4181,8 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\aconsult\x18\x14 \x01(\tH\x00R\aconsult\x126\n" +
 	"\x06retain\x18\x15 \x01(\v2\x1c.orrery.engine.v1.AccountingH\x00R\x06retain\x12!\n" +
 	"\vretry_check\x18\x16 \x01(\tH\x00R\n" +
-	"retryCheckB\b\n" +
+	"retryCheck\x12#\n" +
+	"\fretry_review\x18\x17 \x01(\tH\x00R\vretryReviewB\b\n" +
 	"\x06action\"\xdc\x01\n" +
 	"\vActResponse\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
@@ -4617,6 +4634,7 @@ func file_orrery_engine_v1_delivery_proto_init() {
 		(*ActRequest_Consult)(nil),
 		(*ActRequest_Retain)(nil),
 		(*ActRequest_RetryCheck)(nil),
+		(*ActRequest_RetryReview)(nil),
 	}
 	file_orrery_engine_v1_delivery_proto_msgTypes[25].OneofWrappers = []any{}
 	file_orrery_engine_v1_delivery_proto_msgTypes[31].OneofWrappers = []any{}

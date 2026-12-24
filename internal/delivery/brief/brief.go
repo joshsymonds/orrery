@@ -448,6 +448,11 @@ func returned(i *v1.Invocation) string {
 	switch {
 	case i.GetStatus() != "":
 		outcome = "returned " + i.GetStatus()
+		if i.OutsideScope {
+			outcome += ", outside scope"
+		} else if i.Fault != "" {
+			outcome += ", inspect fault"
+		}
 	case i.GetFault() != "":
 		outcome = "ended without a valid return"
 	}

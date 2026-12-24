@@ -34,6 +34,9 @@ func TestDeliveryAgreementRemovedGrant(t *testing.T) {
 	e.finish(t, "ready", "Fixed")
 	p.accept(t)
 	p.until(t, func(s *v1.Design) bool { return s.Changes[0].Phase == "accepted" })
+	d = p.next(t, "Director", "accepted")
+	d.finish(t, "done", "Awaiting owner revision")
+	p.returned(t, d.Session)
 	d = withdrawDestinations(t, p)
 	d.act(
 		t,
