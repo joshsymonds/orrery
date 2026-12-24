@@ -72,7 +72,9 @@ func (v view) duty() string {
 	default:
 		return "Publish this accepted Candidate to its authorized destinations only. After an interrupted attempt, " +
 			"publish again to have the destination inspected before anything is repeated. A released return needs a " +
-			"confirmed effect at every destination. Report an uncertain effect as uncertain."
+			"confirmed effect at every destination. Report an uncertain effect as uncertain. Health is a separate " +
+			"fact: say what is unhealthy or unobserved. Orrery decided when this ships and checks each write again. " +
+			"When it waits, record the wait and end this step."
 	}
 }
 
@@ -105,6 +107,8 @@ func (v view) actions() []string {
 		wait        = `{"wait":{"event":"device-ready","detail":"what is missing"}} records a dependency.`
 		capture     = `{"capture":{"argv":["./tool","arg"],"blueprints":["id"]}} runs a command, records the result and returns its id.`
 		correct     = `{"correct":{"change":"id","finding":"id"}} returns a defect to that Change's Engineer.`
+		relate      = `{"relate":{"kind":"companion","change":"id","withDesign":"id","withChange":"id","reason":"why together"}} links a Change that ships with another. Use requires for order and conflicts to keep them apart.`
+		request     = `{"request":"candidate-id"} asks for the checks and Review a Candidate still lacks, without repeating any.`
 		resolve     = `{"resolve":{"finding":"id","explanation":"why","observations":["id"]}} answers a finding.`
 	)
 	if v.i.Discussion {
@@ -126,6 +130,7 @@ func (v view) actions() []string {
 			`{"fulfill":{"releases":["id"],"observations":["id"],"explanation":"why","limitations":"known gaps"}} ` +
 				`records Delivered. Use accounted (subject, explanation) for an omitted Change, Assignment, partial Release or obsolete wait (SUBJECT_KIND_WAIT, operation ID).`,
 			`{"answer":{"event":"question-id","detail":"decision"}} answers a question.`,
+			relate,
 			reviewAction,
 			retryCheck,
 			`{"retryChecks":{"candidates":["id"]}} queues failures. You may end the turn.`,
@@ -144,6 +149,8 @@ func (v view) actions() []string {
 			`{"answer":{"event":"question-id","detail":"decision"}} answers your Implementer.`,
 			`{"assess":{"assignment":"id","explanation":"what to use and why"}} records your decision on returned work.`,
 			`{"submit":{"id":"new-id"}} requests checks and Review of committed HEAD only. For assembly, include "changes" with your ID and integrated IDs. Add destinations for a subset of the grant.`,
+			relate,
+			request,
 			retryCheck,
 			`{"retryChecks":{"candidates":["id"]}} queues failures. You may end the turn.`,
 			observe,
@@ -176,6 +183,8 @@ func (v view) actions() []string {
 	default:
 		return []string{
 			`{"publish":"authorized destination"} installs there, or confirms what is already installed.`,
+			`{"rollout":{"reason":"why"}} examines a stopped rollout again. Add "rollback":["destination"] to restore what it held.`,
+			request,
 			observe, finding, note, ask, wait,
 		}
 	}

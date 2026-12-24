@@ -55,6 +55,14 @@ func (c *Controller) arm(s *state) {
 			next = i.ReviewTask.Deadline
 		}
 	}
+	for _, r := range s.Releases {
+		// A window that opens or a deadline that passes moves a rollout on.
+		if state, err := s.rollout(r.Candidate); err == nil && state != nil && state.Stop == nil && !s.closed() {
+			if at := millis(due(state)); at != 0 && (next == 0 || at < next) {
+				next = at
+			}
+		}
+	}
 	if next != 0 {
 		id := s.id
 		s.gate.stopTimer = c.intervals.AfterFunc(time.UnixMilli(next).Sub(c.now()), func() { c.wakeDesign(id) })

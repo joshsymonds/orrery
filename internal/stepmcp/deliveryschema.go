@@ -3,6 +3,7 @@ package stepmcp
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -50,6 +51,9 @@ func deliveryRequired() map[protoreflect.Name][]string {
 		"Correction":           {"change", findingField},
 		"Capture":              {"argv"},
 		"RetryChecks":          {"candidates"},
+		"Package":              {"digest", "size"},
+		"ShippingRelation":     {"kind", "change", "withDesign", "withChange", "reason"},
+		"RolloutDecision":      {"reason"},
 		"DiscoveryGrant": {
 			"candidate",
 			"risk",
@@ -79,11 +83,12 @@ func requestSchema(message proto.Message, role string) (json.RawMessage, error) 
 	if err != nil {
 		return nil, err
 	}
-	// The unrestricted schema contains the Subject schema four times.
-	// Point the other copies at the Finding's definition. Role-specific
-	// schemas stand alone even when that action is absent.
+	// The unrestricted schema repeats the Subject, the Evidence and lists of
+	// strings. Point the copies at one definition. Role-specific schemas stand
+	// alone, because the action that holds a definition can be absent.
 	if _, ok := message.(*v1.ActRequest); ok && role == "" {
-		shareSubjects(schema)
+		shareCopies(schema)
+		schema["$defs"] = map[string]any{"s": listSchema()}
 	}
 	text, err := json.Marshal(schema)
 	if err != nil {
@@ -144,6 +149,11 @@ func actionInputs(schema map[string]any, action, role string) {
 		delete(fields, "change")
 	case "answer":
 		delete(fields, "change")
+	case "relate":
+		delete(fields, "id")
+		delete(fields, "actor")
+	case "rollout":
+		delete(fields, "candidate")
 	case "capture":
 		if role != "Director" {
 			delete(fields, "destination")
@@ -234,8 +244,12 @@ func offered(role, name string) bool {
 		return role == engineerRole
 	case "consult":
 		return role == "Reviewer"
-	case "publish":
+	case "publish", "rollout":
 		return role == "Shipper"
+	case "request":
+		return role == "Shipper" || role == engineerRole
+	case "relate":
+		return role == engineerRole || role == director
 	case "answer", "retryCheck", "retryReview", "retryChecks", "stopBatch":
 		return role == engineerRole || role == director
 	case "correct":
@@ -262,16 +276,32 @@ func reviewField(role, name string) bool {
 	}
 }
 
-func shareSubjects(schema map[string]any) {
+func listSchema() map[string]any {
+	return map[string]any{typeKey: "array", "items": map[string]any{typeKey: stringType}}
+}
+
+func shareCopies(schema map[string]any) {
 	for key, property := range schema {
 		nested, ok := property.(map[string]any)
-		if !ok || key == findingField {
+		if !ok {
+			continue
+		}
+		if reflect.DeepEqual(nested, listSchema()) {
+			schema[key] = map[string]any{"$ref": "#/$defs/s"}
+			continue
+		}
+		if key == findingField {
+			// Its Subject is the one the others point at.
+			continue
+		}
+		if key == "observe" {
+			schema[key] = map[string]any{"$ref": "#/properties/finding"}
 			continue
 		}
 		if key == "subject" {
 			schema[key] = map[string]any{"$ref": "#/properties/finding/properties/subject"}
 			continue
 		}
-		shareSubjects(nested)
+		shareCopies(nested)
 	}
 }
