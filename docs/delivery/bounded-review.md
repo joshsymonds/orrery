@@ -2,7 +2,7 @@
 
 **Agreement and controller behavior · 24 December 2026.** A commissioned Change gets one independent
 search for defects. The controller freezes each Candidate and charges the work to the Changes it contains.
-The Engineer gets one correction batch. Focused closure checks the new revision, prior blockers and
+The Engineer gets the verified blockers in one correction batch. Focused closure checks the new revision, prior blockers and
 affected interactions. Another commit, assembly, replacement Engineer, restart or check retry cannot
 authorize more discovery.
 
@@ -94,7 +94,21 @@ An amendment or Director recommission supersedes the old subject. Late results r
 A Director or owner may authorize one final discovery after an inconclusive Review, naming the Candidate
 and concrete remaining risk. The original limits still apply. No third pass is available.
 An interrupted closure still owes retests of the original blockers against the original delta after
-a grant. A new confirmed blocker after correction stops progress for the Director.
+a grant. A regression found during closure stops progress for the Director.
+
+### Retesting a correction
+
+After a completed inconclusive closure, the Director can record a Finding on the exact failed
+Candidate and route it to a responsible Engineer. On a changed revision, one new independent
+Reviewer gets the correction, delta, affected interactions and all outstanding blockers. Every
+assigned Finding needs a fixed verdict. All mandatory checks remain due on the new Candidate.
+A further regression requires a new Director decision and a new correction before another retest.
+Each retest consumes the same remaining starts and time. It grants no new discovery.
+
+An interrupted assignment, an unrelated Finding, a repeated revision or an uncovered investigation
+gap cannot use this path. On upgrade, a current correction previously stopped at planning can
+resume once under these same rules. Keep the failed planning record and carry forward only its
+unspent budget. Respect pauses, supersession and fulfillment.
 
 Mandatory checks run independently. A favorable Review cannot publish without all applicable checks.
 A failed check goes to the assembling Engineer after a favorable or waiting decision. If Review

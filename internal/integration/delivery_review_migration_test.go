@@ -53,8 +53,9 @@ func TestBoundedLegacyHandoff(t *testing.T) {
 	if !strings.Contains(r.Prompt, rev) || !strings.Contains(r.Prompt, "changed comparison") {
 		t.Fatal("missing correction delta")
 	}
-	r.finish(t, "inconclusive", "Host failed")
-	p.next(t, "Director", "Review incomplete")
+	r.finish(t, "inconclusive", "Regression: comparison omits zero")
+	d = p.next(t, "Director", "Review incomplete")
+	d.generation = 2
 	code, _ := p.request(
 		t,
 		"Control",
@@ -68,5 +69,39 @@ func TestBoundedLegacyHandoff(t *testing.T) {
 	s := p.inspect(t, 0).Design
 	if code == 200 || len(s.Reviews) != 4 || len(s.Releases) != 0 || s.Changes[0].Phase == "accepted" {
 		t.Fatal("unexpected extra pass or acceptance", code, s.Reviews)
+	}
+	// A Director can send a new defect back without reopening discovery.
+	d.act(t, "zero-regression", "finding", fields{
+		"text":    "Exercise the missing zero comparison",
+		"subject": fields{"kind": "SUBJECT_KIND_CANDIDATE", "id": "revised"},
+	})
+	d.act(t, "route-zero", "correct", fields{"change": "render", "finding": "zero-regression"})
+	d.finish(t, "done", "Return the specific defect")
+	e = p.next(t, "Engineer", "correction")
+	e.generation = 2
+	e.commit(t, `echo 'test "$(./list 0)" = "[0]"' >> example`)
+	e.act(t, "submit-fixed-zero", "submit", fields{"id": "fixed-zero"})
+	e.finish(t, "ready", "Included zero")
+	r = p.next(t, "Reviewer", "closure")
+	r.generation = 2
+	for _, want := range []string{fixed, "zero-regression", "Exercise the missing zero comparison", "./list 0"} {
+		if !strings.Contains(r.Prompt, want) {
+			t.Fatalf("missing retest evidence %q", want)
+		}
+	}
+	r.example(t, "zero-control", []string{"./list", "0"}, 0, "[0]")
+	r.act(
+		t,
+		"zero-verdict",
+		"verdict",
+		fields{"finding": "zero-regression", "result": "fixed", "evidence": "zero-control"},
+	)
+	r.finish(t, "accepted", "Zero preserved")
+	p.next(t, "Director", "accepted")
+	after := p.inspect(t, 0).Design
+	last := after.Reviews[len(after.Reviews)-1]
+	if len(after.Reviews) != 5 || len(last.Discovered) != 0 || len(last.Assignments) != 1 ||
+		last.Remaining+1 != s.Reviews[3].Remaining || after.Changes[0].Phase != "accepted" || len(after.Candidates[2].Checks) != 1 || len(after.Releases) != 0 {
+		t.Fatal("unexpected retest", last)
 	}
 }

@@ -104,7 +104,7 @@ func (s *state) beginReview(k *v1.Candidate, submitter, risk string, now time.Ti
 		}
 		if risk == "" && last.Stage != waitingChecks && last.Conclusion != v1.Conclusion_CONCLUSION_ACCEPTED &&
 			last.Conclusion != v1.Conclusion_CONCLUSION_CHANGES_REQUESTED {
-			r.Gap = "prior investigation incomplete, explicit discovery authorization required"
+			r.Gap = incompletePrior
 		}
 	}
 	s.Reviews = append(s.Reviews, r)
@@ -224,7 +224,10 @@ func (s *state) fits(r *v1.Review, count, reserve int, now time.Time) bool {
 }
 
 func (c *Controller) plan(ctx context.Context, s *state, r *v1.Review) {
-	if r.Gap != "" {
+	if scope := s.retestScope(r); len(scope) > 0 {
+		r.Gap = ""
+		r.Blockers = append(r.Blockers, scope...)
+	} else if r.Gap != "" {
 		s.incomplete(r, r.Gap, c.now())
 		return
 	}
@@ -497,6 +500,9 @@ func (c *Controller) progress(ctx context.Context, s *state, r *v1.Review) bool 
 
 func (c *Controller) reviews(ctx context.Context, s *state) error {
 	for _, r := range s.Reviews {
+		if next := s.recoverRetest(r, c.now()); next != nil {
+			r = next
+		}
 		if r.Stage != "" && r.Sealed == 0 && c.progress(ctx, s, r) {
 			c.history(
 				s,

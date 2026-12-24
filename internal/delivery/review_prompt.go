@@ -137,7 +137,12 @@ func (s *state) sources(ctx context.Context, p *strings.Builder, t *v1.ReviewTas
 }
 
 func (s *state) printClaim(p *strings.Builder, id string) {
-	a := s.finding(id).Claim
+	f := s.finding(id)
+	a := f.Claim
+	if a == nil {
+		fmt.Fprintf(p, "ID %s correction %q limitations %q\n", id, f.Evidence.GetText(), f.Evidence.GetLimitations())
+		return
+	}
 	fmt.Fprintf(p, "ID %s failure %q anchor %q reproduce %q\n", id, a.Failure, a.Anchor, a.Reproduce)
 }
 
