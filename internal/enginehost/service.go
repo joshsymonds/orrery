@@ -12,6 +12,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/clientinbox"
 	"github.com/joshsymonds/orrery/internal/daemon"
+	"github.com/joshsymonds/orrery/internal/delivery/peer"
 	"github.com/joshsymonds/orrery/internal/engine/session"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
@@ -65,6 +66,7 @@ func Listen(socketPath string) (net.Listener, error) {
 
 // ServeConfig is what ServeWith serves. Fields shared with Serve have Serve's nil rules. Options apply to each handler.
 type ServeConfig struct {
+	Delivery  enginev1connect.DeliveryHandler
 	Commands  Commands
 	Steps     StepCommands
 	Crons     CronCommands
@@ -117,6 +119,9 @@ func Serve(
 // the client inbox's Devices and Inbox included, with the nil rules and the options that ServeWith documents.
 func NewHandler(cfg ServeConfig) http.Handler {
 	mux := newServiceMux(cfg)
+	if cfg.Delivery != nil {
+		mux.Handle(enginev1connect.NewDeliveryHandler(cfg.Delivery, cfg.Options...))
+	}
 	hostsPath, hostsHandler := fleetv1connect.NewHostsHandler(&hostsService{fleet: cfg.Fleet}, cfg.Options...)
 	mux.Handle(hostsPath, hostsHandler)
 	mountClientInbox(mux, cfg.ClientInbox, cfg.Options)
@@ -156,6 +161,7 @@ func newServiceMux(cfg ServeConfig) *http.ServeMux {
 func ServeWith(ctx context.Context, ln net.Listener, cfg ServeConfig) error {
 	srv := &http.Server{
 		Handler:           sessionHandler(ctx, cfg.CallerHost, NewHandler(cfg)),
+		ConnContext:       peer.ConnContext,
 		ReadHeaderTimeout: readHeaderTimeout,
 	}
 
@@ -261,7 +267,8 @@ func sessionHandler(server context.Context, host string, next http.Handler) http
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		// Take waits indefinitely for more work. End it with the listener so
 		// Shutdown can drain finite requests, including outstanding Reports.
-		if req.URL.Path == fleetv1connect.FleetTakeProcedure {
+		if req.URL.Path == fleetv1connect.FleetTakeProcedure ||
+			req.URL.Path == enginev1connect.DeliveryInspectProcedure {
 			ctx, cancel := takeContext(req.Context(), server)
 			defer cancel()
 			req = req.WithContext(ctx)
@@ -624,7 +631,7 @@ func commandError(err error) error {
 		errors.Is(err, store.ErrBadTitle):
 		code = connect.CodeInvalidArgument
 	case errors.Is(err, ErrNotResumable), errors.Is(err, ErrUnknownPrompt), errors.Is(err, ErrQuestionNotOpen),
-		errors.Is(err, ErrPaneInMode):
+		errors.Is(err, ErrPaneInMode), errors.Is(err, ErrDeliveryRefused):
 		code = connect.CodeFailedPrecondition
 	case errors.Is(err, ErrNoPane):
 		code = connect.CodeNotFound

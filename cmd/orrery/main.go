@@ -1,6 +1,6 @@
 // Command orrery is the orrery CLI. It owns the command line: the global flags before the subcommand, the exit codes,
-// and the dispatch of each subcommand. It handles serve, gateway, node, desk, mcp, tool, roles, routes, holder, help,
-// version and tmux-conf itself, and the tmux commands open, debug, shell and tree, which act on the tmux server the
+// and the dispatch of each subcommand. It handles serve, gateway, node, desk, mcp, tool, delivery, roles, routes, holder,
+// help, version and tmux-conf itself, and the tmux commands open, debug, shell and tree, which act on the tmux server the
 // global flags name. hook runs internal/hook, and events, notices, session, usage, list, seen and send run their
 // handlers in internal/cli.
 package main
@@ -126,6 +126,9 @@ subcommands:
   tool NAME                                     run the tool NAME with its JSON arguments on stdin, and print its
                                                 result; tool --help lists the tools and their descriptions, and
                                                 tool NAME --help the tool's input schema
+  delivery tell DESIGN GENERATION OPERATION     read an owner message for the Director from stdin
+  delivery agree|control|inspect                run one of the owner's delivery operations with its JSON request on stdin,
+                                                and print the JSON response; refused inside an orrery session
   roles [--file PATH]                           print each role of the role file, sorted by name, with its harness,
                                                 model, effort, prompt, tools, and the arguments its step runs with
   routes import FILE                            store the routes file FILE as the route registry, replacing
@@ -302,7 +305,7 @@ func dispatch(ctx context.Context, opts globals, rest []string, stdin *os.File, 
 		return runDesk(ctx, opts, args)
 	case "mcp":
 		return runMCP(ctx, opts, args, stdin, stdout, getenv)
-	case routesName, "gateway", "node", toolName:
+	case routesName, "gateway", "node", toolName, deliveryName:
 		return serviceCommand(ctx, opts, name, args, stdin, stdout, stderr, getenv)
 	case "holder":
 		return runHolder(ctx, args, stderr, getenv)
@@ -362,7 +365,7 @@ func isHelpFlag(arg string) bool {
 // argument is an id, a file or a flag, never free text.
 func takesVerb(name string) bool {
 	switch name {
-	case "session", routesName, "debug":
+	case "session", routesName, "debug", deliveryName:
 		return true
 	}
 	return false
@@ -429,7 +432,8 @@ func (c unreachableCrons) CronCall(
 }
 
 // serviceCommand runs routes, which imports a routes file through orreryd, tool, which runs a tool of the tool table,
-// gateway, which serves the Claude traffic gateway, and node, which runs a host. They are dispatched here only to keep
+// delivery, which carries the owner's delivery operations, gateway, which serves the Claude traffic gateway, and node,
+// which runs a host. They are dispatched here only to keep
 // dispatch under its complexity limit.
 func serviceCommand(
 	ctx context.Context,
@@ -443,6 +447,8 @@ func serviceCommand(
 	switch name {
 	case toolName:
 		return runTool(ctx, opts, args, stdin, stdout, stderr, getenv)
+	case deliveryName:
+		return runDelivery(ctx, opts, args, stdin, stdout, getenv)
 	case routesName:
 		return runRoutes(ctx, opts, args, stdout, getenv)
 	case "gateway":
@@ -566,7 +572,8 @@ func openServeStores(getenv func(string) string, pushHosts []string) (*push.Stor
 }
 
 // runMCP runs `orrery mcp`, which serves the tools of the tool table over MCP on stdin and stdout until stdin closes.
-// With --step it serves only the table's step tools, for a step session. Any other argument is a usage error. The tools
+// With --step it serves only the table's step tools, for a step session. A delivery session's table holds the delivery
+// tools alone, with --step or without. Any other argument is a usage error. The tools
 // call the services on the session socket beside the daemon socket, so the command opens no listener and no store.
 func runMCP(ctx context.Context, opts globals, args []string, stdin io.Reader, stdout io.Writer,
 	getenv func(string) string) error {

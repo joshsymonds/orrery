@@ -47,6 +47,32 @@ END
 $$;
 SELECT orrery_internal.install_write_guards();
 
+-- A Design's record outlives its mandate. Each write follows the version it
+-- read, no write reopens a closed record, and none removes one.
+CREATE FUNCTION orrery_internal.guard_delivery() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP = 'DELETE' THEN
+        RAISE EXCEPTION 'delivery record % cannot be deleted', OLD.id;
+    END IF;
+    IF TG_OP = 'INSERT' THEN
+        IF NEW.version <> 1 THEN
+            RAISE EXCEPTION 'delivery version of a new record must be 1, got %', NEW.version;
+        END IF;
+        RETURN NEW;
+    END IF;
+    IF NEW.id <> OLD.id OR NEW.version <> OLD.version + 1 THEN
+        RAISE EXCEPTION 'delivery version % of % cannot follow version % of %',
+            NEW.version, NEW.id, OLD.version, OLD.id;
+    END IF;
+    IF OLD.closed AND NOT NEW.closed THEN
+        RAISE EXCEPTION 'closed delivery % cannot reopen', OLD.id;
+    END IF;
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER guard_delivery BEFORE INSERT OR UPDATE OR DELETE ON deliveries
+    FOR EACH ROW EXECUTE FUNCTION orrery_internal.guard_delivery();
+
 CREATE FUNCTION orrery_internal.begin_write(scope TEXT DEFAULT 'all') RETURNS void LANGUAGE plpgsql AS $$
 BEGIN
     IF current_setting('orrery.writing', true) = 'on' THEN

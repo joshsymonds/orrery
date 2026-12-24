@@ -19,6 +19,8 @@ func TestHelpFlagPrintsUsageAndExitsZero(t *testing.T) {
 		{"gateway", "-help"},
 		{"routes", "--help"},
 		{"routes", "import", "--help"},
+		{"delivery", "--help"},
+		{"delivery", "agree", "--help"},
 		{"session", "say", "--help"},
 		{"events", "--help"},
 		{"node", "--help"},

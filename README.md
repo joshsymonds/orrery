@@ -6,9 +6,9 @@ Orrery is a harness for coding-agent sessions. Follow Claude Code panes in tmux,
 run conversations and standalone steps on your hosts, and use the terminal, web,
 Android or desktop client to see what is working, waiting or finished.
 
-The [software delivery specification](docs/delivery.md) describes the agreed next
-version: from an owner's Design to an observed, delivered result. The instructions
-below describe the current harness.
+Use [manual delivery](docs/delivery/operator.md) on a private controller to agree a
+Design, inspect work and evidence, or pause execution. The [specification](docs/delivery.md)
+describes the responsibilities from agreement to observed fulfillment.
 
 ![orrery tree: projects with panes marked working, waiting, or done, and a preview of the selected pane](docs/img/tree.png)
 

@@ -354,13 +354,21 @@ func stepCommandError(err error) error {
 		errors.Is(err, ErrStepHeld),
 		errors.Is(err, ErrStepNotRunning),
 		errors.Is(err, ErrStepNotLimited),
+		errors.Is(err, ErrDeliveryRefused),
 		errors.Is(err, ErrNoCaller):
 		code = connect.CodeFailedPrecondition
-	case errors.Is(err, ErrEmptyPrompt), errors.Is(err, ErrBadSchema), errors.Is(err, ErrBadAgent),
-		errors.Is(err, ErrBadDir), errors.Is(err, ErrBadOwned),
-		errors.Is(err, ErrBadResultRead), errors.Is(err, ErrBadCheckRead), errors.Is(err, ErrNotGit),
+	case errors.Is(err, ErrEmptyPrompt),
+		errors.Is(err, ErrBadDelivery),
+		errors.Is(err, ErrBadSchema),
+		errors.Is(err, ErrBadAgent),
+		errors.Is(err, ErrBadDir),
+		errors.Is(err, ErrBadOwned),
+		errors.Is(err, ErrBadResultRead),
+		errors.Is(err, ErrBadCheckRead),
+		errors.Is(err, ErrNotGit),
 		errors.Is(err, ErrMainWorktree),
-		errors.Is(err, roles.ErrNoRole), errors.Is(err, roles.ErrBadHarness):
+		errors.Is(err, roles.ErrNoRole),
+		errors.Is(err, roles.ErrBadHarness):
 		code = connect.CodeInvalidArgument
 	}
 	return errors.Join(connect.NewError(code, err))

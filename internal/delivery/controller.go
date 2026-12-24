@@ -1,0 +1,523 @@
+// Package delivery serves manually commissioned Designs on the controller socket.
+package delivery
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"log/slog"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
+
+	"github.com/joshsymonds/orrery/internal/clock"
+	"github.com/joshsymonds/orrery/internal/delivery/knowledge"
+	"github.com/joshsymonds/orrery/internal/delivery/peer"
+	"github.com/joshsymonds/orrery/internal/delivery/workspace"
+	"github.com/joshsymonds/orrery/internal/enginehost"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+const (
+	retired     = "retired"
+	running     = "running"
+	blocked     = "blocked"
+	queued      = "queued"
+	ended       = "ended"
+	active      = v1.ExecutionIntent_EXECUTION_INTENT_ACTIVE
+	paused      = v1.ExecutionIntent_EXECUTION_INTENT_PAUSED
+	withdrawn   = v1.ExecutionIntent_EXECUTION_INTENT_WITHDRAWN
+	director    = "Director"
+	engineer    = "Engineer"
+	implementer = "Implementer"
+	reviewer    = "Reviewer"
+	shipper     = "Shipper"
+	owner       = "owner"
+)
+
+// Controller serializes decisions for one Design, while unrelated Designs and
+// external checks can proceed independently. PostgreSQL is authoritative.
+type Controller struct {
+	db         *store.Store
+	steps      *enginehost.Steps
+	root, host string
+	log        *slog.Logger
+	mu         sync.Mutex
+	locks      map[string]*lock
+	checking   sync.Map
+	executions sync.Map // live execution id to Design id, never an authority cache
+	wake       chan struct{}
+	dirty      map[string]bool // Design IDs under mu, empty ID requests full recovery
+	retryScan  chan struct{}
+	intervals  clock.Clock
+	cancel     context.CancelFunc
+	wg         sync.WaitGroup
+	now        func() time.Time
+}
+
+type lock struct {
+	sync.Mutex
+	changed chan struct{}
+	// Protected by Controller.mu so a slow reconciliation cannot hold up dispatch.
+	scanning, pending bool
+}
+
+func (c *Controller) gate(id string) *lock {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.locks[id] == nil {
+		c.locks[id] = &lock{changed: make(chan struct{})}
+	}
+	return c.locks[id]
+}
+
+type state struct {
+	*v1.Design
+	record       *v1.DeliveryRecord
+	version      int64
+	id           string
+	gate         *lock
+	savedEntries int
+	operation    string
+	rowClosed    bool // PostgreSQL has closed this row
+}
+
+func (s *state) agreement() *v1.AgreeRequest { return s.Agreements[len(s.Agreements)-1] }
+
+func (c *Controller) load(ctx context.Context, id string) (*state, error) {
+	s, err := c.snapshot(ctx, id)
+	if err != nil || s.version == 0 {
+		return s, err
+	}
+	batches, err := c.db.DeliveryHistory(ctx, id, s.version)
+	if err != nil {
+		return nil, fmt.Errorf("load Design history: %w", err)
+	}
+	// Protobuf merge appends repeated entries and replaces each receipt by
+	// its latest value, including a completion after an interrupted intent.
+	merge := proto.UnmarshalOptions{Merge: true}
+	for _, data := range batches {
+		if err = merge.Unmarshal(data, s.record); err != nil {
+			return nil, fmt.Errorf("decode Design history: %w", err)
+		}
+	}
+	s.savedEntries = len(s.History)
+	return s, nil
+}
+
+// Continuation authority depends only on current state.
+func (c *Controller) snapshot(ctx context.Context, id string) (*state, error) {
+	row, found, err := c.db.Delivery(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("read Design: %w", err)
+	}
+	record := &v1.DeliveryRecord{Design: &v1.Design{}}
+	if found {
+		if err = proto.Unmarshal(row.Data, record); err != nil {
+			return nil, fmt.Errorf("decode Design: %w", err)
+		}
+		if record.Design == nil || len(record.Design.Agreements) == 0 {
+			return nil, errors.New("missing durable agreement")
+		}
+	}
+	if record.Operations == nil {
+		record.Operations = make(map[string]*v1.OperationReceipt)
+	}
+	return &state{
+		Design:    record.Design,
+		record:    record,
+		version:   row.Version,
+		rowClosed: row.Closed,
+		id:        id,
+		gate:      c.gate(id),
+	}, nil
+}
+
+// A state is private to this operation. Omit the append-only fields
+// while encoding its snapshot without cloning the entire history.
+func marshalSnapshot(record *v1.DeliveryRecord) ([]byte, error) {
+	h, ops := record.Design.History, record.Operations
+	record.Design.History, record.Operations = nil, nil
+	data, err := proto.Marshal(record)
+	record.Design.History, record.Operations = h, ops
+	return data, errors.Join(err)
+}
+
+func (s *state) newHistory() ([]byte, error) {
+	batch := &v1.DeliveryRecord{}
+	if len(s.History) > s.savedEntries {
+		batch.Design = &v1.Design{History: s.History[s.savedEntries:]}
+	}
+	if s.operation != "" {
+		batch.Operations = map[string]*v1.OperationReceipt{s.operation: s.record.Operations[s.operation]}
+	}
+	data, err := proto.Marshal(batch)
+	if err != nil {
+		return nil, fmt.Errorf("encode Design history: %w", err)
+	}
+	return data, nil
+}
+
+func (c *Controller) save(ctx context.Context, s *state) error {
+	for _, i := range s.Invocations {
+		if i.State == queued && (s.closed() || i.Generation != s.Generation || !s.responsible(i)) {
+			i.State = retired
+		}
+	}
+	history, err := s.newHistory()
+	if err != nil {
+		return err
+	}
+	record, outputs := s.separateOutputs()
+	data, err := marshalSnapshot(record)
+	if err != nil {
+		return fmt.Errorf("encode Design: %w", err)
+	}
+	row := store.DeliveryRecord{
+		ID:      s.id,
+		Version: s.version + 1,
+		Data:    data,
+		Closed:  s.closed() && s.quiet() && !c.pendingChecks(s),
+	}
+	if err = c.db.SaveDeliveryVersion(ctx, row, history, outputs); err != nil {
+		return fmt.Errorf("commit Design: %w", err)
+	}
+	s.savedEntries, s.operation = len(s.History), ""
+	s.record.Outputs = record.Outputs
+	s.version++
+	s.rowClosed = row.Closed
+	for _, i := range s.Invocations {
+		if i.State == running || i.State == queued {
+			c.executions.Store(i.Id, s.id)
+		} else {
+			c.executions.Delete(i.Id)
+		}
+	}
+	close(s.gate.changed)
+	s.gate.changed = make(chan struct{})
+	c.wakeDesign(s.id)
+	return nil
+}
+
+func (s *state) afterClosure(m mutation) bool {
+	if act, ok := m.(*v1.ActRequest); ok {
+		return act.GetObserve() != nil
+	}
+	control, ok := m.(*v1.ControlRequest)
+	return ok &&
+		(control.GetObserve() != nil || control.GetMessage() != "" || control.GetStop() != "")
+}
+
+func (s *state) closed() bool { return s.Delivered != nil || s.Execution == withdrawn }
+func (s *state) quiet() bool {
+	for _, i := range s.Invocations {
+		if i.State == running || i.State == queued {
+			return false
+		}
+	}
+	return true
+}
+
+func (c *Controller) history(s *state, actor, op, cause, detail string, sub *v1.Subject) {
+	s.History = append(
+		s.History,
+		&v1.HistoryEntry{
+			Actor:       actor,
+			OperationId: op,
+			Cause:       cause,
+			Detail:      detail,
+			Subject:     sub,
+			Version:     s.version + 1,
+			Generation:  s.Generation,
+			UnixMillis:  c.now().UnixMilli(),
+		},
+	)
+}
+
+func refuse(code connect.Code, msg string) error {
+	return errors.Join(connect.NewError(code, errors.New(msg)))
+}
+func denied(msg string) error  { return refuse(connect.CodePermissionDenied, msg) }
+func invalid(msg string) error { return refuse(connect.CodeInvalidArgument, msg) }
+func stale(msg string) error {
+	return refuse(connect.CodeFailedPrecondition, msg+"; inspect the current Design")
+}
+
+type mutation interface {
+	proto.Message
+	GetDesignId() string
+	GetOperationId() string
+}
+
+func fingerprint(actor string, m mutation) ([]byte, error) {
+	raw, err := proto.MarshalOptions{Deterministic: true}.Marshal(m)
+	if err != nil {
+		return nil, fmt.Errorf("encode operation: %w", err)
+	}
+	key := fmt.Sprintf("%T/%s/", m, actor)
+	sum := sha256.Sum256(append([]byte(key), raw...))
+	return sum[:], nil
+}
+
+func (c *Controller) write(
+	ctx context.Context,
+	actor string,
+	m mutation,
+	out proto.Message,
+	apply func(*state) error,
+) error {
+	id, op := m.GetDesignId(), m.GetOperationId()
+	if !validID(id) || !validID(op) {
+		return invalid("supply stable Design and operation identifiers")
+	}
+	key, err := fingerprint(actor, m)
+	if err != nil {
+		return err
+	}
+	l := c.gate(id)
+	l.Lock()
+	defer l.Unlock()
+	s, err := c.load(ctx, id)
+	if err != nil {
+		return err
+	}
+	receipt := s.record.Operations[op]
+	if receipt != nil && !bytes.Equal(key, receipt.Fingerprint) {
+		return refuse(
+			connect.CodeAlreadyExists,
+			"operation identity reused with different input; choose another operation ID",
+		)
+	}
+	// Every completed response carries at least a version or identity.
+	// A publication intent with no response can be inspected under current authority.
+	if len(receipt.GetResponse()) > 0 {
+		return c.replay(ctx, s, receipt, m, out)
+	}
+	if act, ok := m.(*v1.ActRequest); receipt != nil && ok && act.GetCapture() != nil {
+		return stale("capture pending or interrupted; inspect history before choosing a new operation")
+	}
+	if s.closed() && !s.afterClosure(m) {
+		return stale("mandate ended; start a new Design")
+	}
+	s.operation = op
+	s.record.Operations[op] = &v1.OperationReceipt{Fingerprint: key}
+	if failure := apply(s); failure != nil {
+		return failure
+	}
+	return c.complete(ctx, s, op, key, out)
+}
+
+// complete commits an applied operation with its receipt. A capture attempt is
+// over by now, so record it even for a caller that has gone, and before
+// refusing one whose command could not run.
+func (c *Controller) complete(ctx context.Context, s *state, op string, key []byte, out proto.Message) error {
+	data, err := encodeReceipt(out)
+	if err != nil {
+		return fmt.Errorf("encode receipt: %w", err)
+	}
+	s.operation = op
+	s.record.Operations[op] = &v1.OperationReceipt{Fingerprint: key, Response: data}
+	if response, ok := out.(*v1.ActResponse); ok && response.Observation != nil {
+		ctx = context.WithoutCancel(ctx)
+	}
+	if failure := c.save(ctx, s); failure != nil {
+		return failure
+	}
+	return captureRefusal(out)
+}
+
+// Inspect reads a role projection, optionally waiting for a later version.
+func (c *Controller) Inspect(
+	ctx context.Context,
+	r *connect.Request[v1.InspectRequest],
+) (*connect.Response[v1.InspectResponse], error) {
+	req := r.Msg
+	actor := r.Header().Get(protocol.HeaderSession)
+	if err := c.authorize(ctx, actor); err != nil {
+		return nil, err
+	}
+	if req.DesignId == "" && actor == "" {
+		return c.list(ctx)
+	}
+	if !validID(req.DesignId) {
+		return nil, invalid("name a Design")
+	}
+	l := c.gate(req.DesignId)
+	for {
+		l.Lock()
+		s, err := c.load(ctx, req.DesignId)
+		changed := l.changed
+		l.Unlock()
+		if err != nil {
+			return nil, err
+		}
+		if s.version == 0 {
+			return nil, refuse(connect.CodeNotFound, "unknown Design")
+		}
+		if req.AfterVersion < s.version {
+			return c.view(ctx, s, actor, req)
+		}
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("wait for Design: %w", ctx.Err())
+		case <-changed:
+		}
+	}
+}
+
+func (c *Controller) list(ctx context.Context) (*connect.Response[v1.InspectResponse], error) {
+	ids, err := c.db.OpenDeliveryIDs(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list open Designs: %w", err)
+	}
+	out := &v1.InspectResponse{Designs: ids}
+	return connect.NewResponse(out), nil
+}
+
+func (c *Controller) view(
+	ctx context.Context,
+	s *state,
+	actor string,
+	r *v1.InspectRequest,
+) (*connect.Response[v1.InspectResponse], error) {
+	i := s.invocation(actor)
+	if actor != "" && (i == nil || i.State != running) {
+		return nil, denied("inspect from an active role on this Design")
+	}
+	out := &v1.InspectResponse{Version: s.version}
+	var err error
+	if r.Part == "diff" {
+		k := s.candidate(r.Id)
+		work, accessErr := knowledge.View(s.Design, i, "work", r.Id)
+		if k == nil || accessErr != nil || len(work.GetCandidates()) != 1 {
+			return nil, denied("select an accessible Candidate")
+		}
+		out.Diff, err = workspace.Diff(ctx, s.agreement().Repository, k.Submission.Base, k.Revision)
+	} else {
+		record := s.Design
+		if r.Part == "" || r.Part == "index" || r.Part == "work" {
+			record = knowledge.WithConditions(record)
+		}
+		out.Design, err = knowledge.View(record, i, r.Part, r.Id)
+	}
+	if err != nil {
+		return nil, invalid(err.Error())
+	}
+	if failure := c.restoreView(ctx, s, out.Design, r.Part, actor); failure != nil {
+		return nil, failure
+	}
+	return connect.NewResponse(out), nil
+}
+
+// New prepares recovery. Start it after the private socket and step manager are ready.
+func New(
+	db *store.Store,
+	steps *enginehost.Steps,
+	dir, host string,
+	logger *slog.Logger,
+	intervals clock.Clock,
+) *Controller {
+	if intervals == nil {
+		intervals = clock.System{}
+	}
+	return &Controller{
+		db:        db,
+		locks:     make(map[string]*lock),
+		steps:     steps,
+		root:      filepath.Join(dir, "delivery"),
+		host:      host,
+		log:       logger,
+		wake:      make(chan struct{}, 1),
+		now:       intervals.Now,
+		intervals: intervals,
+		retryScan: make(chan struct{}, 1),
+	}
+}
+
+func (c *Controller) authorize(ctx context.Context, actor string) error {
+	if err := peer.Authorize(ctx, filepath.Dir(c.root), actor); err != nil {
+		return denied(err.Error())
+	}
+	return nil
+}
+
+// actionName uses the stable wire name of the validated decision.
+func actionName(m proto.Message) string {
+	r := m.ProtoReflect()
+	return string(r.WhichOneof(r.Descriptor().Oneofs().ByName("action")).Name())
+}
+
+// The receipt refers to immutable captured output by id.
+func encodeReceipt(out proto.Message) ([]byte, error) {
+	if response, ok := out.(*v1.ActResponse); ok && response.Observation != nil {
+		out = &v1.ActResponse{Id: response.Id, Version: response.Version}
+	}
+	data, err := proto.Marshal(out)
+	return data, errors.Join(err)
+}
+
+func (c *Controller) replay(
+	ctx context.Context,
+	s *state,
+	receipt *v1.OperationReceipt,
+	m mutation,
+	out proto.Message,
+) error {
+	if err := proto.Unmarshal(receipt.Response, out); err != nil {
+		return fmt.Errorf("recover operation: %w", err)
+	}
+	if act, ok := m.(*v1.ActRequest); ok && act.GetCapture() != nil {
+		response, valid := out.(*v1.ActResponse)
+		if !valid {
+			return errors.New("expected a capture response")
+		}
+		for _, o := range s.Observations {
+			if o.Id == act.OperationId {
+				if err := c.restoreOutput(ctx, s, o); err != nil {
+					return err
+				}
+				response.Observation = o
+				return captureRefusal(response)
+			}
+		}
+		return errors.New("missing observation for capture receipt")
+	}
+	return nil
+}
+
+// Allowed rechecks authority at a provider prompt boundary. Steps can call it
+// during launch or notice delivery, while the controller holds the Design lock.
+// Use the last committed state, including on restart before the first scan.
+func (c *Controller) Allowed(ctx context.Context, execution string) bool {
+	if design, ok := c.executions.Load(execution); ok {
+		id, valid := design.(string)
+		return valid && c.permits(ctx, id, execution)
+	}
+	ids, err := c.db.OpenDeliveryIDs(ctx)
+	if err != nil {
+		return false
+	}
+	for _, id := range ids {
+		if c.permits(ctx, id, execution) {
+			c.executions.Store(execution, id)
+			return true
+		}
+	}
+	return false
+}
+
+func (c *Controller) permits(ctx context.Context, id, execution string) bool {
+	s, err := c.snapshot(ctx, id)
+	if err != nil {
+		return false
+	}
+	i := s.invocation(execution)
+	return s.authorized(i) && (i.State == running || i.State == queued)
+}

@@ -56,8 +56,13 @@ func (s *Steps) rowRun(row store.StepRow) (*stepRun, error) {
 		return nil, err
 	}
 	cfg := stepRunConfig{
-		id: row.ID, sessions: s.sessions, writer: s.writer, logger: s.logger, now: s.now, wake: s.stored,
-		host: host,
+		id:       row.ID,
+		sessions: s.sessions,
+		writer:   s.writer,
+		logger:   s.logger,
+		now:      s.now,
+		wake:     s.afterStore(row.ID, row.DoneValue),
+		host:     host,
 	}
 	if row.Worktree != "" {
 		cfg.cleanup = func(ctx context.Context) error {
@@ -129,18 +134,20 @@ func (s *Steps) readoptRun(ctx context.Context, row store.StepRow) (*stepRun, er
 	if err != nil {
 		return nil, err
 	}
+	doneValue, delivery := deliveryDone(row.DoneValue)
 	cfg := stepRunConfig{
 		closing:        s.closing,
 		id:             row.ID,
 		schema:         row.Schema,
-		doneValue:      row.DoneValue,
+		doneValue:      doneValue,
+		delivery:       delivery,
 		prompt:         row.Prompt,
 		sessions:       s.sessions,
 		store:          s.store,
 		writer:         s.writer,
 		logger:         s.logger,
 		now:            s.now,
-		wake:           s.stored,
+		wake:           s.afterStore(row.ID, row.DoneValue),
 		host:           host,
 		writing:        !row.ReadOnly,
 		start:          row.Revision,
@@ -149,6 +156,8 @@ func (s *Steps) readoptRun(ctx context.Context, row store.StepRow) (*stepRun, er
 		promptBytes:    row.PromptBytes,
 		promptSections: row.PromptSections,
 		metrics:        s.metrics,
+
+		deliveryAllowed: s.deliveryAllowed,
 	}
 	readoptPlace(&cfg, row, host)
 	return newStepRun(cfg), nil
@@ -230,8 +239,8 @@ func (s *Steps) endRestarted(ctx context.Context, rows []store.StepRow) error {
 			}
 			continue
 		}
-		if s.stored != nil {
-			s.stored()
+		if wake := s.afterStore(row.ID, row.DoneValue); wake != nil {
+			wake()
 		}
 		s.cleanRestartedStep(ctx, row, adopter)
 	}
@@ -273,14 +282,25 @@ func (s *Steps) cleanRestartedStep(ctx context.Context, row store.StepRow, adopt
 	}()
 }
 
+// BeginClose cancels step loops before the session manager detaches holders.
+// An in-flight prompt can need that detach to unblock. Close joins the loops.
+func (s *Steps) BeginClose() {
+	s.EndStarts()
+	s.closeOnce.Do(func() { close(s.closing) })
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, cancel := range s.loops {
+		cancel()
+	}
+}
+
 // Close cancels every loop and waits until no loop is left, then waits until no purpose call and no restarted step's
 // cleanup is under way. Each step row stays open, for Reconcile to settle after a restart. Close first closes the
 // Steps' closing channel, so a step that is ending as it closes does not wait on a host that cannot answer (see
 // finishEnd), a purpose call or a restarted step's cleanup under way is cancelled, and no start asks for a purpose
 // after it (see askStepPurpose, cleanRestartedStep).
 func (s *Steps) Close() {
-	s.EndStarts()
-	s.closeOnce.Do(func() { close(s.closing) })
+	s.BeginClose()
 	defer s.calls.enter()()
 	s.mu.Lock()
 	for len(s.loops) > 0 {

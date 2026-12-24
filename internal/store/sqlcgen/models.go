@@ -109,6 +109,25 @@ type CronJob struct {
 	LastFireAt    int64
 }
 
+type Delivery struct {
+	ID      string
+	Version int64
+	Data    []byte
+	Closed  bool
+}
+
+type DeliveryHistory struct {
+	DesignID string
+	Version  int64
+	Data     []byte
+}
+
+type DeliveryOutput struct {
+	DesignID      string
+	ObservationID string
+	Body          []byte
+}
+
 type Device struct {
 	ID       string
 	User     string

@@ -1,0 +1,179 @@
+package brief
+
+// The delivery roles, spelled as the record and the owner's profiles spell them.
+const (
+	Director    = "Director"
+	Engineer    = "Engineer"
+	Implementer = "Implementer"
+	Reviewer    = "Reviewer"
+	Shipper     = "Shipper"
+)
+
+// DefaultProfile returns the profile a role runs with when the owner names none. The Shipper has no default, so the
+// owner must supply one. A name that is not a role has none either.
+func DefaultProfile(role string) string {
+	switch role {
+	case Director:
+		return "astra-high"
+	case Engineer:
+		return "opus-high"
+	case Implementer:
+		return "haiku-medium"
+	case Reviewer:
+		return "fable-high"
+	default:
+		return ""
+	}
+}
+
+// statuses returns the words role may return, or nil when role is not a delivery role.
+func statuses(role string) []string {
+	const blocked = "blocked"
+	switch role {
+	case Director, Implementer:
+		return []string{"done", blocked}
+	case Engineer:
+		return []string{"ready", blocked}
+	case Reviewer:
+		return []string{"accepted", "changes_requested", "inconclusive"}
+	case Shipper:
+		return []string{"released", blocked}
+	default:
+		return nil
+	}
+}
+
+func (v view) duty() string {
+	if v.i.Discussion {
+		return "Clarify the agreement with the owner. Work needs owner authorization."
+	}
+	switch v.i.Role {
+	case Director:
+		return "Carry the owner's intent. Commission independent Changes together, resolve their interactions and judge " +
+			"the result against the whole agreement. Released means published. Judge the observed outcome and reuse " +
+			"earlier evidence where it applies. Route a defect to its Engineer. When something is missing, record the wait " +
+			"and end this step: its event starts you again. Ask the owner only what the owner must decide."
+	case Engineer:
+		return "You own this Change through correction. Work directly, or delegate bounded Assignments and integrate " +
+			"them. Establish what exists or is missing. Work test-first where that applies, and retain the failing " +
+			"example, control or measurement that shows it. Label a comparison made after the work retrospective. " +
+			"Demonstrate the retained commit, including existing work. Submit a Candidate for Review or " +
+			"return a contribution for assembly. Inspect contributions yourself. Return blocked to await an Assignment. For a decision, ask the Director even while work runs."
+	case Implementer:
+		return "Complete this Assignment within its owned paths. Test what you write, keep the shared examples as " +
+			"strict as they are and commit usable work, even when it is partial. State doubts and gaps plainly."
+	case Reviewer:
+		return "Decide independently whether this exact Candidate fulfills the agreement. Devise and run your own " +
+			"challenges before you read its authors' accounts. Cover conformance, security, performance, reliability " +
+			"and engineering quality, including how its Changes interact. Record defects and leave the software as it " +
+			"is. You cannot waive a failing mandatory check."
+	default:
+		return "Publish this accepted Candidate to its authorized destinations only. After an interrupted attempt, " +
+			"publish again to have the destination inspected before anything is repeated. A released return needs a " +
+			"confirmed effect at every destination. Report an uncertain effect as uncertain."
+	}
+}
+
+func meaning(role string) string {
+	switch role {
+	case Director:
+		return "This only ends the step. Your recorded actions are the decisions."
+	case Engineer:
+		return "For independent Review, call submit before returning ready. Without submit, ready offers work for assembly. " +
+			"Return blocked with what prevents progress."
+	case Implementer:
+		return "done claims completion. blocked hands back unfinished work."
+	case Reviewer:
+		return "changes_requested reports concrete defects, as findings or in the summary. inconclusive says " +
+			"what you could not establish."
+	default:
+		return "released claims every destination is confirmed. blocked says what remains."
+	}
+}
+
+// actions returns the delivery_act actions offered to role, each a complete example followed by what it does.
+func (v view) actions() []string {
+	const (
+		retryReview = `{"retryReview":"candidate-id"} retries failed, inconclusive or disputed Review on unchanged work.`
+		retryCheck  = `{"retryCheck":"observation-id"} repeats a failed mandatory check on the same Candidate.`
+		observe     = `{"observe":{"text":"what you saw","blueprints":["id"]}} records what you saw. Add artifacts for source references.`
+		finding     = `{"finding":{"text":"what it establishes","observations":["id"]}} records a conclusion or doubt.`
+		note        = `{"note":"context"} helps a successor.`
+		ask         = `{"ask":{"event":"question-id","detail":"question"}} requests a decision.`
+		wait        = `{"wait":{"event":"device-ready","detail":"what is missing"}} records a dependency.`
+		capture     = `{"capture":{"argv":["./tool","arg"],"blueprints":["id"]}} runs a command, records the result and returns its id.`
+		correct     = `{"correct":{"change":"id","finding":"id"}} returns a defect to that Change's Engineer.`
+		resolve     = `{"resolve":{"finding":"id","explanation":"why","observations":["id"]}} answers a finding.`
+	)
+	if v.i.Discussion {
+		return []string{note, ask, observe, finding, resolve, wait}
+	}
+	switch v.i.Role {
+	case Director:
+		return []string{
+			`{"commission":{"id":"new-id","objective":"outcome","blueprints":["id"],"owned":["path"]}} starts or revises a ` +
+				`Change. Own a file, dir/ or . for the repository. Add "revision" for existing work or "integrates" for other Change IDs to assemble. To change only the target, send id and target. "Accepted" stops before publication.`,
+			`{"capture":{"release":"id","destination":"authorized destination","argv":["authorized destination","arg"],"blueprints":["id"]}} ` +
+				`exercises what was published, records the result and returns its id.`,
+			correct,
+			`{"retain":{"subject":{"kind":"SUBJECT_KIND_CANDIDATE","id":"id"},"explanation":"why unaffected"}} retains accepted work or a Change (SUBJECT_KIND_CHANGE) after amendment.`,
+			`{"fulfill":{"releases":["id"],"observations":["id"],"explanation":"why","limitations":"known gaps"}} ` +
+				`records Delivered. Use accounted (subject, explanation) for an omitted Change, Assignment, partial Release or obsolete wait (SUBJECT_KIND_WAIT, operation ID).`,
+			`{"answer":{"event":"question-id","detail":"decision"}} answers a question.`,
+			retryReview,
+			retryCheck,
+			observe,
+			finding,
+			resolve,
+			note,
+			ask,
+			wait,
+		}
+	case Engineer:
+		return []string{
+			capture + ` Add "revision" to run it at the agreed base.`,
+			`{"delegate":{"id":"new-id","title":"short","brief":"goal","owned":["path"]}} starts an Implementer at your committed HEAD. ` +
+				`Own files or dir/ within this Change. Set "base" to a full commit ID to override.`,
+			`{"answer":{"event":"question-id","detail":"decision"}} answers your Implementer.`,
+			`{"assess":{"assignment":"id","explanation":"what to use and why"}} records your decision on returned work.`,
+			`{"submit":{"id":"new-id"}} requests checks and Review of committed HEAD only. For assembly, include "changes" with your ID and integrated IDs. Add destinations for a subset of the grant.`,
+			retryReview,
+			retryCheck,
+			observe,
+			finding,
+			resolve,
+			note,
+			ask,
+			wait,
+		}
+	case Implementer:
+		return []string{capture, observe, finding, note, ask}
+	case Reviewer:
+		if v.i.Consultation != "" {
+			return []string{capture, observe, finding, note, ask}
+		}
+		return []string{
+			capture,
+			observe,
+			finding,
+			correct,
+			note,
+			ask,
+			`{"consult":"focused question"} asks a read-only specialist. To await advice use the returned ID as the wait event and return inconclusive.`,
+			wait,
+		}
+	default:
+		return []string{
+			`{"publish":"authorized destination"} installs there, or confirms what is already installed.`,
+			observe, finding, note, ask, wait,
+		}
+	}
+}
+
+// DoneValue identifies the successful completion status for a delivery role.
+func DoneValue(role string) string {
+	if values := statuses(role); len(values) > 0 {
+		return values[0]
+	}
+	return ""
+}

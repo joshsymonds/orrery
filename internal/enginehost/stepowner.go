@@ -102,8 +102,12 @@ func (r *stepRun) unhold() {
 // coming, such as one waiting for the steps it started, is continued with text at once, which starts its next turn. An
 // interrupt error is returned and leaves nothing pending. A failed continue ends the step failed and is returned. Each
 // landed change stores the loop state: a pending text when it is set, and the held state when a held run resumes, in the
-// write of its prompt.
+// write of its prompt. A delivery execution that may not continue takes no words, and its running turn is not
+// interrupted for them (see refuseContinuation).
 func (r *stepRun) nudgeOwner(ctx context.Context, text string) error {
+	if !r.mayContinue(ctx) {
+		return r.refuseContinuation(ctx)
+	}
 	held := r.held.Load()
 	switch {
 	case held && r.heldEnded:
@@ -162,8 +166,12 @@ func (r *stepRun) probeResumeLimited(ctx context.Context, since time.Time) error
 // the owner's, and the resume clears them and the rounds sent back (see ownerSpoke). A failed Continue ends the step
 // failed, naming the continue fault. A sent resume clears the limit, moves the loop into turn, and stores the loop
 // state with the step's stored rate limit deleted and its due rows closed in one write. A resume that is stored wakes
-// the caller events (see wakeCaller).
+// the caller events (see wakeCaller). A delivery execution that may not continue is ended instead, with its process
+// left stopped (see refuseContinuation).
 func (r *stepRun) resumeWith(ctx context.Context, prompt StepPrompt) error {
+	if !r.mayContinue(ctx) {
+		return r.refuseContinuation(ctx)
+	}
 	if r.ownerNudge != "" {
 		prompt.Text = joinNudges(prompt.Text, r.ownerNudge)
 		prompt.Sender = store.PromptSenderOwner

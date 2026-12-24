@@ -1,0 +1,132 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+
+	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+)
+
+// ErrDeliveryConflict reports a SaveDeliveryVersion that does not follow the stored record: its version is not the next one,
+// or it reopens a closed record. Read the record again before deciding what to save.
+var ErrDeliveryConflict = errors.New("delivery changed since it was read")
+
+// DeliveryRecord is one Design as the store holds it. Data is the controller's serialized protobuf state, with the
+// current status, knowledge and obligations. History and operation receipts append in the same transaction. The store
+// never reads Data. Closed is set once the Design's mandate has ended.
+type DeliveryRecord struct {
+	ID      string
+	Version int64
+	Data    []byte
+	Closed  bool
+}
+
+// Delivery returns the record with id, closed or not. It returns false and no error when no record has id.
+func (s *Store) Delivery(ctx context.Context, id string) (DeliveryRecord, bool, error) {
+	row, err := sqlcgen.New(s.read).GetDelivery(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return DeliveryRecord{}, false, nil
+	}
+	if err != nil {
+		return DeliveryRecord{}, false, fmt.Errorf("get delivery %s: %w", id, err)
+	}
+	return DeliveryRecord(row), true, nil
+}
+
+// OpenDeliveryIDs returns the id of every record that is not closed, in order. It never reads Data, so its cost does
+// not grow with the Designs' histories.
+func (s *Store) OpenDeliveryIDs(ctx context.Context) ([]string, error) {
+	ids, err := sqlcgen.New(s.read).ListOpenDeliveryIDs(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list open delivery ids: %w", err)
+	}
+	return ids, nil
+}
+
+// DeliveryHistory reads immutable batches through the version of the caller's
+// snapshot. A concurrent later commit cannot change the result.
+func (s *Store) DeliveryHistory(ctx context.Context, id string, version int64) ([][]byte, error) {
+	batches, err := sqlcgen.New(s.read).
+		DeliveryHistory(ctx, sqlcgen.DeliveryHistoryParams{DesignID: id, Version: version})
+	if err != nil {
+		return nil, fmt.Errorf("read delivery history: %w", err)
+	}
+	return batches, nil
+}
+
+// SaveDeliveryVersion stores record as version record.Version of its Design, in one transaction. Version 1 inserts the
+// record, and version n replaces version n-1. Any other stored version, an insert over an existing record, and a save
+// that reopens a closed record are refused with an error that matches ErrDeliveryConflict, and store nothing. A closed
+// record still takes later versions that keep it closed, so a late fact can join its history. An empty id is
+// ErrEmptyRowID.
+//
+// An error that matches ErrCommitUnknown leaves open whether the save committed. Read the record to find out.
+func (s *Store) SaveDeliveryVersion(
+	ctx context.Context,
+	record DeliveryRecord,
+	history []byte,
+	outputs map[string][]byte,
+) error {
+	if record.ID == "" {
+		return fmt.Errorf("delivery: %w", ErrEmptyRowID)
+	}
+	if record.Version < 1 {
+		return fmt.Errorf("delivery %s: version %d is below 1", record.ID, record.Version)
+	}
+	if record.Data == nil {
+		// An empty message can marshal to nil, which the driver would send as NULL.
+		record.Data = []byte{}
+	}
+	return s.write(ctx, func(queries *sqlcgen.Queries) error {
+		var saved int64
+		var err error
+		if record.Version == 1 {
+			saved, err = queries.InsertDelivery(ctx, sqlcgen.InsertDeliveryParams{
+				ID: record.ID, Data: record.Data, Closed: record.Closed,
+			})
+		} else {
+			saved, err = queries.ReplaceDelivery(ctx, sqlcgen.ReplaceDeliveryParams{
+				ID: record.ID, Version: record.Version, Data: record.Data, Closed: record.Closed,
+			})
+		}
+		if err == nil && saved == 0 {
+			err = ErrDeliveryConflict
+		}
+		if err != nil {
+			return fmt.Errorf("save delivery %s version %d: %w", record.ID, record.Version, err)
+		}
+		if len(history) > 0 {
+			if err = queries.InsertDeliveryHistory(
+				ctx,
+				sqlcgen.InsertDeliveryHistoryParams{DesignID: record.ID, Version: record.Version, Data: history},
+			); err != nil {
+				return fmt.Errorf("append delivery history: %w", err)
+			}
+		}
+		return insertOutputs(ctx, queries, record.ID, outputs)
+	})
+}
+
+func insertOutputs(ctx context.Context, queries *sqlcgen.Queries, design string, outputs map[string][]byte) error {
+	for id, body := range outputs {
+		if err := queries.InsertDeliveryOutput(
+			ctx,
+			sqlcgen.InsertDeliveryOutputParams{DesignID: design, ObservationID: id, Body: body},
+		); err != nil {
+			return fmt.Errorf("store delivery output %s/%s: %w", design, id, err)
+		}
+	}
+	return nil
+}
+
+// DeliveryOutput retrieves an immutable, separately stored Observation body.
+func (s *Store) DeliveryOutput(ctx context.Context, design, observation string) ([]byte, error) {
+	body, err := sqlcgen.New(s.read).
+		GetDeliveryOutput(ctx, sqlcgen.GetDeliveryOutputParams{DesignID: design, ObservationID: observation})
+	if err != nil {
+		return nil, fmt.Errorf("read delivery output %s/%s: %w", design, observation, err)
+	}
+	return body, nil
+}

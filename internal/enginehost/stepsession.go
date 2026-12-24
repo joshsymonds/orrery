@@ -123,6 +123,12 @@ func (m *Manager) StartStep(ctx context.Context, step StepSession) error {
 	m.metrics.PromptSent(ctx, "", "", int64(len(step.Prompt)))
 	if err = live.sess.Prompt(writeID, step.Prompt); err != nil {
 		m.setTurning(live, false)
+		// The delivery controller cancels its launch context at shutdown. The holder
+		// may have applied this recorded write before its acknowledgement was lost.
+		// Leave it tracked so reconciliation can check the write ID and read the return.
+		if protocol.DeliverySession(step.ID) && ctx.Err() != nil {
+			return fmt.Errorf("delivery prompt interrupted: %w", err)
+		}
 		return m.abandonStep(ctx, live, fmt.Errorf("send prompt of step %s: %w", step.ID, err))
 	}
 	return nil

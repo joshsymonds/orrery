@@ -165,10 +165,8 @@ func stepDeclaredPaths(value json.RawMessage) []string {
 	return paths
 }
 
-// stepGitOwnedCheck passes when every path changed from start to commit is owned: equal to an entry of owned, or under
-// an entry that ends in "/", which owns every path below that directory. An entry without the slash owns that exact
-// path only. A path that is not owned passes when it is among declared, the paths the done return declares with a
-// reason. Without rename detection git reports both the old and the new side of a rename, so both are checked.
+// stepGitOwnedCheck passes when every path changed from start to commit is owned (see ownedPaths). A path that is not
+// owned passes when it is among declared, the paths the done return declares with a reason. Without rename detection git reports both the old and the new side of a rename, so both are checked.
 func stepGitOwnedCheck(
 	ctx context.Context, host hostexec.Host, dir, start, commit string, owned, declared []string,
 ) stepCheck {
@@ -184,22 +182,14 @@ func stepGitOwnedCheck(
 	if err != nil {
 		return stepCheck{Name: stepGitOwnedName, Detail: fmt.Sprintf("diff %s %s: %v", from, to, err)}
 	}
-	allowed := make(map[string]bool, len(owned))
-	var dirs []string
-	for _, p := range owned {
-		if strings.HasSuffix(p, "/") {
-			dirs = append(dirs, p)
-		} else {
-			allowed[p] = true
-		}
-	}
+	isOwned := ownedPaths(owned)
 	declaredSet := make(map[string]bool, len(declared))
 	for _, name := range declared {
 		declaredSet[name] = true
 	}
 	var outside, accepted []string
 	for _, changed := range strings.Split(out, "\x00") {
-		if changed == "" || allowed[changed] || underOwnedDir(changed, dirs) {
+		if changed == "" || isOwned(changed) {
 			continue
 		}
 		if declaredSet[changed] {
@@ -224,6 +214,21 @@ func stepGitOwnedCheck(
 		Detail: detail + "; take those files out of the commit or declare each in declared_files with its reason, " +
 			"and the work in the worktree is kept",
 	}
+}
+
+// ownedPaths returns whether a path is owned: equal to an entry of owned, or under an entry that ends in "/", which owns
+// every path below that directory. An entry without the slash owns that exact path only.
+func ownedPaths(owned []string) func(path string) bool {
+	allowed := make(map[string]bool, len(owned))
+	var dirs []string
+	for _, p := range owned {
+		if strings.HasSuffix(p, "/") {
+			dirs = append(dirs, p)
+		} else {
+			allowed[p] = true
+		}
+	}
+	return func(path string) bool { return allowed[path] || underOwnedDir(path, dirs) }
 }
 
 // underOwnedDir reports whether path lies below one of dirs, each an owned entry ending in "/".

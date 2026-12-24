@@ -25,6 +25,9 @@ var ErrBadArguments = errors.New("tool arguments must be a JSON object")
 // tools/list lists them.
 type Table struct {
 	tools []Tool
+	// instructions and stepInstructions are the texts Server and StepServer send in their initialize replies.
+	instructions     string
+	stepInstructions string
 }
 
 // NewTable returns the table of every tool the orrery MCP server serves: its step tools call steps, and the options set
@@ -42,10 +45,11 @@ func NewTable(steps enginev1connect.StepsClient, opts ...Option) (*Table, error)
 	if err != nil {
 		return nil, fmt.Errorf("new orrery server: %w", err)
 	}
-	return sortedTable(slices.Concat(stepList, cronList))
+	return sortedTable(slices.Concat(stepList, cronList), serverInstructions, stepInstructions)
 }
 
-func sortedTable(tools []Tool) (*Table, error) {
+// sortedTable returns the table of tools in name order, whose servers send instructions and stepInstructions.
+func sortedTable(tools []Tool, instructions, stepInstructions string) (*Table, error) {
 	names := make(map[string]bool, len(tools))
 	for _, tool := range tools {
 		if names[tool.Name] {
@@ -55,7 +59,7 @@ func sortedTable(tools []Tool) (*Table, error) {
 	}
 	// The SDK lists a server's tools sorted by name, so the table keeps that order and every server it builds agrees.
 	slices.SortFunc(tools, func(a, b Tool) int { return strings.Compare(a.Name, b.Name) })
-	return &Table{tools: tools}, nil
+	return &Table{tools: tools, instructions: instructions, stepInstructions: stepInstructions}, nil
 }
 
 // Tools returns the table's tools in the order tools/list lists them, which is by name.
@@ -95,14 +99,14 @@ func (table *Table) Call(ctx context.Context, name string, args json.RawMessage)
 	return result, nil
 }
 
-// Server returns the server that serves every tool of the table, with the instructions of instructions.txt.
+// Server returns the server that serves every tool of the table, with the table's instructions.
 func (table *Table) Server() *Server {
-	return &Server{tools: table.tools, instructions: serverInstructions}
+	return &Server{tools: table.tools, instructions: table.instructions}
 }
 
 // StepServer returns the server a step session is served: the Step-marked tools of the table, in table order, with the
-// instructions of step_instructions.txt.
+// table's step instructions.
 func (table *Table) StepServer() *Server {
 	tools := slices.DeleteFunc(slices.Clone(table.tools), func(tool Tool) bool { return !tool.Step })
-	return &Server{tools: tools, instructions: stepInstructions}
+	return &Server{tools: tools, instructions: table.stepInstructions}
 }

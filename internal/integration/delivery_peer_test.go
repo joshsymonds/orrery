@@ -1,0 +1,204 @@
+package integration_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"google.golang.org/protobuf/encoding/protojson"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/orrery/internal/waittest"
+)
+
+type fields = map[string]any
+
+type deliveryPeer struct {
+	Session    string `json:"session"`
+	Prompt     string `json:"prompt"`
+	Cwd        string `json:"cwd"`
+	Schema     fields `json:"schema"`
+	in         *json.Decoder
+	out        *json.Encoder
+	generation int
+}
+
+func (p *deliveryProject) script(t *testing.T) {
+	t.Helper()
+	sock := filepath.Join(p.root, "peer")
+	listener, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Sessions survive daemon shutdown. Close pending peers and let their
+	// holders finish writing exit records before removing the fixture root.
+	t.Cleanup(func() {
+		listener.Close()
+		for c := range p.requests {
+			c.Close()
+		}
+		dirs, err := filepath.Glob(filepath.Join(filepath.Dir(p.dbPath), "holders", "*"))
+		if err != nil {
+			t.Error(err)
+		}
+		for _, dir := range dirs {
+			clearHolder(t, dir)
+		}
+	})
+	p.requests = make(chan net.Conn, 32)
+	go func() {
+		defer close(p.requests)
+		for {
+			c, e := listener.Accept()
+			if e != nil {
+				return
+			}
+			select {
+			case p.requests <- c:
+			case <-t.Context().Done():
+				c.Close()
+				return
+			}
+		}
+	}()
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	script, err := filepath.Abs("testdata/delivery_peer.py")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.fakeClaude = filepath.Join(p.root, "provider")
+	if err = os.WriteFile(
+		p.fakeClaude,
+		fmt.Appendf(nil, "#!%s\nexec %q %q %q \"$@\"\n", p.shell, python, script, sock),
+		0o700,
+	); err != nil {
+		t.Fatal(err)
+	}
+	config := filepath.Join(p.root, "config")
+	p.env = append(p.env, "XDG_CONFIG_HOME="+config, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null")
+	stepReadoptWrite(
+		t,
+		filepath.Join(config, "orrery", "role-definitions.toml"),
+		"[example-peer]\nharness = \"claude\"\n",
+	)
+}
+
+func (p *deliveryProject) next(t *testing.T, role, cause string) *deliveryPeer {
+	t.Helper()
+	guard, stop := waittest.Guard(t)
+	defer stop()
+	select {
+	case c := <-p.requests:
+		t.Cleanup(func() { c.Close() })
+		peer := &deliveryPeer{in: json.NewDecoder(c), out: json.NewEncoder(c), generation: 1}
+		if err := peer.in.Decode(peer); err != nil {
+			t.Fatal(err)
+		}
+		matches := strings.Contains(peer.Prompt, cause)
+		if role != "" {
+			var request struct {
+				Message struct{ Content []struct{ Text string } }
+			}
+			if err := json.Unmarshal([]byte(peer.Prompt), &request); err != nil || len(request.Message.Content) == 0 {
+				t.Fatalf("missing provider message: %v", err)
+			}
+			header := strings.SplitN(request.Message.Content[0].Text, "\n", 4)
+			matches = len(header) == 4 && header[0] == "# Role: "+role && strings.HasPrefix(header[2], "Cause: "+cause)
+		}
+		if !matches || len(peer.Prompt) > 5000 ||
+			strings.Contains(peer.Prompt, "private reasoning") {
+			t.Fatalf("unexpected %s/%s brief %s", role, cause, peer.Prompt)
+		}
+		if peer.Cwd == p.repo || !strings.HasPrefix(peer.Session, "d311beef") {
+			t.Fatalf("unscoped peer %+v", peer)
+		}
+		return peer
+	case <-guard:
+		t.Fatalf("missing %s for %s", role, cause)
+	}
+	return nil
+}
+
+func (d *deliveryPeer) send(t *testing.T, packet fields) {
+	t.Helper()
+	if err := d.out.Encode(packet); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (d *deliveryPeer) run(t *testing.T, packet fields, pass bool) string {
+	t.Helper()
+	d.send(t, packet)
+	var r struct {
+		Code   int    `json:"code"`
+		Output string `json:"output"`
+	}
+	if err := d.in.Decode(&r); err != nil {
+		t.Fatal(err)
+	}
+	if (r.Code == 0) != pass {
+		t.Fatalf("%v exited %d: %s", packet, r.Code, r.Output)
+	}
+	return strings.TrimSpace(r.Output)
+}
+
+func (d *deliveryPeer) act(t *testing.T, id, action string, value any) *v1.ActResponse {
+	t.Helper()
+	input := fields{"designId": "list", "operationId": id, "generation": d.generation, action: value}
+	raw := d.run(t, fields{"tool": "delivery_act", "input": input}, true)
+	r := new(v1.ActResponse)
+	if err := protojson.Unmarshal([]byte(raw), r); err != nil {
+		t.Fatalf("act %s: %s: %v", action, raw, err)
+	}
+	return r
+}
+
+func (d *deliveryPeer) finish(t *testing.T, status, summary string) {
+	t.Helper()
+	d.send(t, fields{"return": fields{"status": status, "summary": summary}})
+}
+
+func (p *deliveryProject) inspect(t *testing.T, after int64) *v1.InspectResponse {
+	t.Helper()
+	code, body := p.request(t, "Inspect", fields{"designId": "list", "afterVersion": fmt.Sprint(after)})
+	r := new(v1.InspectResponse)
+	if err := protojson.Unmarshal([]byte(body), r); err != nil || code != 200 || r.Design == nil {
+		t.Fatalf("owner inspect %d: %s (%v)", code, body, err)
+	}
+	return r
+}
+
+func (p *deliveryProject) until(t *testing.T, ready func(*v1.Design) bool) *v1.Design {
+	t.Helper()
+	for v := int64(0); ; {
+		r := p.inspect(t, v)
+		if r.Version <= v {
+			t.Fatalf("Inspect after %d did not wait for change", v)
+		}
+		if ready(r.Design) {
+			return r.Design
+		}
+		v = r.Version
+	}
+}
+
+func (d *deliveryPeer) notice(t *testing.T, source string, details ...string) {
+	t.Helper()
+	text := d.run(t, fields{"notice": true}, true)
+	for _, detail := range details {
+		if !strings.Contains(text, detail) {
+			t.Errorf("notice omits %q: %s", detail, text)
+		}
+	}
+	if !strings.Contains(text, source) || !strings.Contains(text, "notice-") {
+		t.Fatalf("missing return for %s in %s", source, text)
+	}
+}
