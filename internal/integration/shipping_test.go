@@ -1,6 +1,7 @@
 package integration_test
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -8,10 +9,12 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/encoding/protojson"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
@@ -559,5 +562,404 @@ printf '#!%s\necho "[$1]"\n' "`+p.shell+`" >list; git add list`)
 	d := p.design(t, "list")
 	if d.Releases[0].Revision != corrected || len(d.Reviews) != 1 || d.Candidates[0].Revision != first {
 		t.Fatalf("the source acceptance should stand and point at the correction: %v", d.Releases)
+	}
+}
+
+// gate makes a named pipe. A command that reads it stands still until the test
+// writes a line, so a journey can act while the command runs.
+func (p *deliveryProject) gate(t *testing.T, name string) string {
+	t.Helper()
+	path := filepath.Join(p.root, name)
+	if err := unix.Mkfifo(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// reached waits until a command reads the gate, and returns the end to answer.
+func reached(t *testing.T, gate string) *os.File {
+	t.Helper()
+	f, err := os.OpenFile(gate, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { f.Close() })
+	return f
+}
+
+func answer(t *testing.T, f *os.File, line string) {
+	t.Helper()
+	if _, err := fmt.Fprintln(f, line); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+}
+
+// canary is a policy with two stages. The first stage's health check is given.
+func (p *deliveryProject) canary(running fields, check fields) fields {
+	first, second := local(p.target), local(p.extra)
+	verify := fields{"running": running, "checks": []fields{check}, "deadlineSeconds": 60}
+	first["verify"] = verify
+	return fields{"stages": []fields{stage("canary", first), stage("everyone", second)}}
+}
+
+// Journey 5. The controller dies after it installed the canary and before it
+// knew the result. It reads the destination back and installs nothing twice.
+// A failed smoke journey then stops the expansion. The rollback needs its own
+// approval, is verified by itself, and leaves the failed attempt on record.
+func TestShippingCanaryRollback(t *testing.T) {
+	p := newDeliveryProject(t)
+	p.extra = p.target + "-everyone"
+	old := "#!" + p.shell + "\necho '[null]'\n"
+	for _, path := range []string{p.target, p.extra} {
+		if err := os.WriteFile(path, []byte(old), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gate := p.gate(t, "smoke")
+	p.policy(t, p.canary(
+		fields{"command": []string{p.target}},
+		fields{"name": "smoke", "argv": []string{p.shell, "-c", "read line <" + gate + "; echo $line"}, "expect": "ready"},
+	))
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	p.accepted(t, p.started(t, "list", "list"), repairList)
+	shipper := p.role(t, "list", "Shipper", "accepted")
+	shipper.send(t, fields{"tool": "delivery_act", "lose": true, "input": fields{
+		"generation": 1, "operationId": "first", "designId": "list", "publish": p.target,
+	}})
+	asked := reached(t, gate)
+	installed, err := os.Stat(p.target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	killOrreryd(t, daemon)
+	asked.Close()
+	daemon = p.startOrreryd(t, true)
+	answer(t, reached(t, gate), "broken")
+	stopped := p.queue(t, func(view *v1.ShippingView) bool {
+		return len(view.Batches) == 1 && strings.Contains(view.Batches[0].Waiting, "stopped")
+	}).Batches[0]
+	again, err := os.Stat(p.target)
+	if err != nil || !os.SameFile(installed, again) || len(stopped.Receipts) != 1 || stopped.Released ||
+		stopped.Health != "failed" {
+		t.Fatalf("want one canary receipt, read back once, and a stop: %v (%v)", stopped, err)
+	}
+	runs(t, p.extra, "[null]")
+
+	p.command(t, "list", "restore", "rollout", fields{
+		"candidate": "list-candidate", "reason": "The smoke journey fails", "rollback": []string{p.target},
+	})
+	p.queue(t, func(view *v1.ShippingView) bool {
+		return strings.Contains(view.Batches[0].Waiting, `approval "owner-rollback" is missing`)
+	})
+	runs(t, p.target, "[]")
+	p.command(t, "list", "approve", "shipping", fields{"text": "Roll it back", "approve": []string{"owner-rollback"}})
+	d := p.await(t, "list", func(d *v1.Design) bool { return d.Releases[0].Failure == "restored" })
+	runs(t, p.target, "[null]")
+	attempts := d.Releases[0].Attempts
+	if len(attempts) != 2 || attempts[0].Rollback || attempts[0].Health != "failed" || !attempts[0].Confirmed ||
+		!attempts[1].Rollback || attempts[1].Health != "healthy" || d.Releases[0].Released {
+		t.Fatalf("want the failed attempt and its verified rollback: %v", attempts)
+	}
+}
+
+// Journey 5, the other causes. A process that kept running the earlier
+// software and a check without a reading both stop the expansion.
+func TestShippingCanaryUnverified(t *testing.T) {
+	t.Parallel()
+	for name, want := range map[string]string{"stale": "is running", "silent": "did not report"} {
+		t.Run(name, func(t *testing.T) {
+			p := newDeliveryProject(t)
+			p.extra = p.target + "-everyone"
+			running, check := fields{"command": []string{p.target}}, fields{
+				"name": "telemetry", "argv": []string{p.shell, "-c", "true"}, "expect": "ready",
+			}
+			if name == "stale" {
+				pid := filepath.Join(p.root, "pid")
+				stepReadoptWrite(t, pid, strconv.Itoa(os.Getpid()))
+				running = fields{"pidFile": pid}
+			}
+			p.policy(t, p.canary(running, check))
+			daemon := p.startOrreryd(t, true)
+			defer func() { wantExit(t, daemon.stop(t), 0) }()
+			p.accepted(t, p.started(t, "list", "list"), repairList)
+			shipper := p.role(t, "list", "Shipper", "accepted")
+			e := shipper.act(t, "install", "publish", p.target).GetEffect()
+			if !e.GetConfirmed() || !strings.Contains(e.GetUncertainty(), want) {
+				t.Fatalf("want a confirmed canary that is not verified: %v", e)
+			}
+			if _, err := os.Stat(p.extra); !os.IsNotExist(err) {
+				t.Fatal("expanded past an unverified canary")
+			}
+			if p.design(t, "list").Releases[0].Released {
+				t.Fatal("Released before every destination has it")
+			}
+		})
+	}
+}
+
+// Journey 6. Every destination has the software and one health criterion
+// fails. The Release is Released and unhealthy, and the Design stays open. Once
+// its Director fulfills it, a late event is recorded and starts nothing.
+func TestShippingUnhealthyRelease(t *testing.T) {
+	p := newDeliveryProject(t)
+	p.extra = p.target + "-second"
+	ready, hosted := filepath.Join(p.root, "ready"), p.gate(t, "hosted")
+	first, second := local(p.target), local(p.extra)
+	second["verify"] = fields{
+		"running":         fields{"command": []string{p.extra}},
+		"checks":          []fields{{"name": "database", "argv": []string{p.shell, "-c", "test -e " + ready}}},
+		"deadlineSeconds": 60,
+	}
+	p.policy(t, fields{
+		"stages": []fields{stage("all", first, second)},
+		"hosted": []fields{{"id": "ci", "command": "read line <" + hosted + "; test \"$line\" = passed"}},
+	})
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	p.accepted(t, p.started(t, "list", "list"), repairList)
+	shipper := p.role(t, "list", "Shipper", "accepted")
+	shipper.act(t, "install", "publish", p.target)
+	shipper.finish(t, "released", "Published to both. The database check fails.")
+	director := p.role(t, "list", "Director", "released")
+	d := p.design(t, "list")
+	if r := d.Releases[0]; !r.Released || r.Health != "failed" || installs(d) != 2 || d.Delivered != nil {
+		t.Fatalf("want Released, failed health and an open Design: %v", r)
+	}
+	if !strings.Contains(director.Prompt, "health failed") {
+		t.Fatalf("the Director does not read the failure: %s", director.Prompt)
+	}
+	stepReadoptWrite(t, ready, "")
+	p.command(t, "list", "again", "rollout", fields{"candidate": "list-candidate", "reason": "The database is up"})
+	d = p.design(t, "list")
+	if d.Releases[0].Health != "healthy" || installs(d) != 2 {
+		t.Fatalf("the second look should verify without installing: %v", d.Releases[0])
+	}
+	director.act(t, "delivered", "fulfill", fields{
+		"releases": []string{"list-candidate"}, "explanation": "Both destinations run it and are healthy",
+	})
+	director.finish(t, "done", "Delivered")
+	closed := p.await(t, "list", func(d *v1.Design) bool {
+		return d.Delivered != nil && d.Invocations[len(d.Invocations)-1].State == "ended"
+	})
+	answer(t, reached(t, hosted), "failed")
+	late := p.await(t, "list", func(d *v1.Design) bool {
+		return slices.ContainsFunc(d.Observations, func(o *v1.Observation) bool { return o.Origin == "hosted" })
+	})
+	if len(late.Invocations) != len(closed.Invocations) || len(late.Notices) != len(closed.Notices) ||
+		len(p.requests) != 0 || installs(late) != 2 {
+		t.Fatalf("a late event restarted work: %v", late.Notices)
+	}
+}
+
+// packaged is a project whose executable Git does not track.
+func (p *deliveryProject) packaged(t *testing.T, artifact fields) []string {
+	t.Helper()
+	all := []string{p.target}
+	for n := range 2 {
+		dir := filepath.Join(p.root, "host-"+strconv.Itoa(n))
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		all = append(all, filepath.Join(dir, "list"))
+	}
+	defined := make([]fields, 0, len(all))
+	for _, path := range all {
+		defined = append(defined, local(path))
+	}
+	p.extra = strings.Join(all[1:], " ")
+	p.policy(t, fields{"artifact": artifact, "stages": []fields{stage("all", defined...)}})
+	return all
+}
+
+// Journey 7. Three destinations have nothing of the software. The accepted
+// package comes out of trusted storage once, and every destination runs it.
+// Nothing is compiled or tested again.
+func TestShippingTrustedPackage(t *testing.T) {
+	p := newDeliveryProject(t)
+	trusted := filepath.Join(p.root, "trusted")
+	if err := os.Mkdir(trusted, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	content := "#!" + p.shell + "\necho \"[${1-}]\"\n"
+	sum := fmt.Sprintf("%x", sha256.Sum256([]byte(content)))
+	if err := os.WriteFile(filepath.Join(trusted, sum), []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	all := p.packaged(t, fields{"configuration": "release", "trusted": trusted, "output": "dist/list"})
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	e := p.packagedDesign(t)
+	e.commit(t, repairList)
+	e.act(t, "submit", "submit", fields{
+		"id": "list-candidate", "package": fields{"digest": "sha256:" + sum, "size": len(content)},
+	})
+	e.finish(t, "ready", "The package was built from this revision")
+	p.role(t, "list", "Reviewer", "candidate").finish(t, "accepted", "Conforms")
+	p.shipsEverywhere(t, all, "sha256:"+sum, 0)
+}
+
+// Journey 7 without a package. The accepted source is built once for all three.
+func TestShippingSharedBuild(t *testing.T) {
+	p := newDeliveryProject(t)
+	builds := filepath.Join(p.root, "builds")
+	all := p.packaged(t, fields{
+		"configuration": "release", "output": "dist/list",
+		"build": "echo build >>" + builds + "; mkdir -p dist; cp list dist/list",
+	})
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	p.accepted(t, p.packagedDesign(t), repairList)
+	p.shipsEverywhere(t, all, "", 1)
+	if n := p.lines(t, "builds"); n != 1 {
+		t.Fatalf("the source was built %d times", n)
+	}
+}
+
+func (p *deliveryProject) packagedDesign(t *testing.T) *deliveryPeer {
+	t.Helper()
+	p.artifact = "dist/list"
+	return p.started(t, "list", ".")
+}
+
+func (p *deliveryProject) shipsEverywhere(t *testing.T, all []string, digest string, builds uint32) {
+	t.Helper()
+	shipper := p.role(t, "list", "Shipper", "accepted")
+	shipper.act(t, "install", "publish", all[0])
+	shipper.finish(t, "released", "Every destination runs it")
+	p.role(t, "list", "Director", "released")
+	r := p.design(t, "list").Releases[0]
+	if len(r.Attempts) != len(all) || !r.Released || r.Health != "healthy" || r.Builds != builds ||
+		digest != "" && r.Digest != digest || p.lines(t, "checks") != 1 {
+		t.Fatalf("want one package at every destination, %d builds and one check: %v", builds, r)
+	}
+	for n, e := range r.Attempts {
+		if e.Digest != r.Digest || e.Health != "healthy" || !e.Confirmed {
+			t.Fatalf("destination %d runs something else: %v", n, e)
+		}
+		runs(t, all[n], "[]")
+	}
+}
+
+// Journey 8. Hosted CI is still running when an approved Release with passing
+// local checks is deployed and verified. When it fails later, the responsible
+// Engineer gets the failure with the revision it tested.
+func TestShippingHostedFailure(t *testing.T) {
+	p := newDeliveryProject(t)
+	hosted := p.gate(t, "hosted")
+	p.policy(t, fields{
+		"stages": []fields{stage("local", local(p.target))},
+		"hosted": []fields{{"id": "ci", "command": "read line <" + hosted + "; echo \"CI $line\"; test \"$line\" = passed"}},
+	})
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	revision := p.accepted(t, p.started(t, "list", "list"), repairList)
+	shipper := p.role(t, "list", "Shipper", "accepted")
+	pending := reached(t, hosted)
+	if e := shipper.act(t, "install", "publish", p.target).GetEffect(); !e.GetConfirmed() || e.Health != "healthy" {
+		t.Fatalf("pending hosted CI held the rollout: %v", e)
+	}
+	shipper.finish(t, "released", "Deployed while CI runs")
+	director := p.role(t, "list", "Director", "released")
+	view := p.shipping(t)
+	if len(view.Hosted) != 1 || view.Hosted[0].State != "pending" || view.Hosted[0].Revision != revision {
+		t.Fatalf("the owner should see CI pending for the running revision: %v", view.Hosted)
+	}
+	answer(t, pending, "failed")
+	e := p.role(t, "list", "Engineer", "hosted check failed")
+	if !strings.Contains(e.Prompt, revision) {
+		t.Fatalf("the failure does not name the revision it tested: %s", e.Prompt)
+	}
+	d := p.design(t, "list")
+	n := slices.IndexFunc(d.Observations, func(o *v1.Observation) bool { return o.Origin == "hosted" })
+	if n < 0 || d.Observations[n].Revision != revision || d.Observations[n].GetExitCode() == 0 ||
+		!d.Releases[0].Released || installs(d) != 1 {
+		t.Fatalf("want the failed result beside an unchanged Release: %v", d.Observations)
+	}
+	director.finish(t, "blocked", "Waiting for the repair")
+}
+
+// Journey 8, the control. A failed required check on this host still blocks.
+func TestShippingLocalFailure(t *testing.T) {
+	p := newDeliveryProject(t)
+	p.policy(t, fields{
+		"stages": []fields{stage("local", local(p.target))}, "hosted": []fields{{"id": "ci", "command": "true"}},
+	})
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	e := p.started(t, "list", "list")
+	e.commit(t, "sed -i 's/:-null/:-nothing/' list")
+	e.act(t, "submit", "submit", fields{"id": "list-candidate"})
+	e.finish(t, "ready", "Submitted")
+	p.role(t, "list", "Reviewer", "candidate").finish(t, "accepted", "Conforms")
+	p.role(t, "list", "Engineer", "mandatory check failed")
+	d := p.design(t, "list")
+	if view := p.shipping(t); len(view.Batches) != 0 || len(view.Hosted) != 0 || len(d.Releases) != 0 {
+		t.Fatalf("a failed required check started a Release: %v", view)
+	}
+}
+
+// Journey 9. Two Candidates pass alone and fail only together: the notes read
+// a field that the repaired list no longer prints. Nothing ships, the source
+// acceptances stand, one Engineer corrects the combination, and it needs a
+// verdict of its own. Asking again for acceptance starts nothing.
+func TestShippingAbsentField(t *testing.T) {
+	p := newDeliveryProject(t)
+	policy := p.together()
+	policy["interface"] = []fields{{
+		"id": "reader", "command": "sh reader", "assertion": "The reader accepts a list without a value",
+	}}
+	p.policy(t, policy)
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	list, notes := p.started(t, "list", "list"), p.started(t, "notes", ".")
+	companion(t, list, "notes")
+	first := p.accepted(t, list, repairList)
+	second := p.accepted(t, notes, repairList+`; echo 'test "$(./list)" = "[null]"' >reader`)
+	id := p.queue(t, batches(1)).Batches[0].Batch.Id
+	for range 3 {
+		p.role(t, id, "Reviewer", "discovery").finish(t, "done", "Exercised the combination")
+	}
+	p.role(t, id, "Reviewer", "decision").finish(t, "accepted", "Nothing beyond the failed check")
+	e := p.role(t, id, "Engineer", "mandatory check failed")
+	if _, err := os.Stat(p.target); !os.IsNotExist(err) || len(p.requests) != 0 {
+		t.Fatal("published or started more than one correction")
+	}
+	for design, revision := range map[string]string{"list": first, "notes": second} {
+		d := p.design(t, design)
+		if d.Candidates[0].Revision != revision || len(d.Reviews) != 1 || d.Changes[0].Phase != "accepted" {
+			t.Fatalf("the acceptance of %s changed: %v", design, d.Changes[0])
+		}
+	}
+	e.commit(t, `echo 'test "$(./list)" = "[]"' >reader`)
+	e.act(t, "submit", "submit", fields{"id": "agreed"})
+	e.act(t, "ask", "request", "agreed")
+	e.act(t, "ask-again", "request", "agreed")
+	e.finish(t, "ready", "The reader accepts the empty list")
+	p.closure(t, id)
+	shipper := p.role(t, id, "Shipper", "accepted")
+	host := p.design(t, id)
+	if n := len(host.Candidates); n != 2 || len(host.Reviews) != 2 || len(host.Candidates[1].Checks) != 2 {
+		t.Fatalf("want one new verdict and one run of each check: %v", host.Reviews)
+	}
+	shipper.act(t, "install", "publish", p.target)
+	shipper.finish(t, "released", "Installed the repaired combination")
+	p.each(t, "Director", "released", "list", "notes")
+}
+
+// closure finishes the Review of a correction, whatever stages it needs.
+func (p *deliveryProject) closure(t *testing.T, batch string) {
+	t.Helper()
+	for {
+		r := p.next(t, "Reviewer", "")
+		if r.design = serves(t, r); r.design != batch {
+			t.Fatalf("want a Review of %s: %s", batch, r.Prompt)
+		}
+		if strings.Contains(r.Prompt, `\nCause: decision`) || strings.Contains(r.Prompt, `\nCause: closure`) {
+			r.finish(t, "accepted", "The repaired combination works")
+			return
+		}
+		r.finish(t, "done", "Exercised the correction. No gaps.")
 	}
 }

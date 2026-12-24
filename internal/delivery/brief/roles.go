@@ -138,7 +138,6 @@ func (v view) actions() []string {
 			`{"fulfill":{"releases":["id"],"observations":["id"],"explanation":"why","limitations":"known gaps"}} ` +
 				`records Delivered. Use accounted (subject, explanation) for an omitted Change, Assignment, partial Release or obsolete wait (SUBJECT_KIND_WAIT, operation ID).`,
 			`{"answer":{"event":"question-id","detail":"decision"}} answers a question.`,
-			relate,
 			reviewAction,
 			retryCheck,
 			`{"retryChecks":{"candidates":["id"]}} queues failures. You may end the turn.`,

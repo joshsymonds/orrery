@@ -2,6 +2,7 @@ package integration_test
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"io"
 	"net"
@@ -23,6 +24,7 @@ type deliveryProject struct {
 	legacy             bool
 	bounded            bool
 	extra              string
+	artifact           string // "list" when empty
 	repo, target, base string
 }
 
@@ -123,7 +125,7 @@ func (p *deliveryProject) agreement() map[string]any {
 		},
 		"authorizeWork": true,
 		"destinations":  strings.Fields(p.target + " " + p.extra),
-		"artifact":      "list",
+		"artifact":      cmp.Or(p.artifact, "list"),
 	}
 }
 

@@ -371,10 +371,14 @@ func (p *page) notices(v view) {
 
 func (p *page) finish(v view) {
 	id := quote(v.agreement.GetDesignId())
+	parts := "releases, shipping"
+	if v.i.Role == Engineer || v.i.Role == Shipper {
+		parts += ", acceptance"
+	}
 	p.out.WriteString(
-		"\n## Tools\nRead by part (index, agreement, work, observations, findings, history, diff, releases, shipping, acceptance) and optional id:\n" +
+		"\n## Tools\nRead by part (index, agreement, work, observations, findings, history, diff, " + parts + ") and optional id:\n" +
 			`delivery_inspect {"designId":` + id + `,"part":"index"}` + "\n" +
-			"Record one action per call, with a new operationId. Repeat an operationId only to retry the same call:\n" +
+			"Record one action per call, with a new operationId. Repeat one only to retry the same call:\n" +
 			`delivery_act {"designId":` + id + `,"operationId":"new-unique-id","generation":` +
 			fmt.Sprint(
 				v.i.GetGeneration(),
