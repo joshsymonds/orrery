@@ -143,13 +143,17 @@ func (s *state) accepted(k *v1.Candidate) bool {
 }
 
 func (s *state) checksPassed(k *v1.Candidate) bool {
-	for _, id := range s.requiredChecks(k) {
-		if id == "" ||
-			!slices.ContainsFunc(s.Observations, func(o *v1.Observation) bool { return passedCheck(k, id, o) }) {
-			return false
-		}
-	}
-	return true
+	ids := s.requiredChecks(k)
+	return !slices.Contains(ids, "") && !s.hasFailedCheck(k, ids)
+}
+
+// An empty slot is pending. A recorded failure still counts during a retry.
+func (s *state) hasFailedCheck(k *v1.Candidate, ids []string) bool {
+	return slices.ContainsFunc(ids, func(id string) bool {
+		return id != "" && !slices.ContainsFunc(s.Observations, func(o *v1.Observation) bool {
+			return passedCheck(k, id, o)
+		})
+	})
 }
 
 // Without an artifact there is no installation to commission. In the
@@ -196,8 +200,22 @@ func (s *state) offer(k *v1.Candidate) {
 		if notifyDirector {
 			s.handoff(k)
 		}
+	} else {
+		s.resumeAfterChecks(k)
 	}
 	s.offerRelease(k)
+}
+
+// The last passing check can release an answer deferred by a failure.
+func (s *state) resumeAfterChecks(k *v1.Candidate) {
+	r := s.lastReview(k)
+	if r.GetConclusion() != v1.Conclusion_CONCLUSION_INCONCLUSIVE || !s.checksPassed(k) {
+		return
+	}
+	i := s.invocation(r.Execution)
+	if i.GetState() == ended && !i.Stopped && s.currentRecipient(i) {
+		s.resumeAnswered(i)
+	}
 }
 
 func (s *state) offerRelease(k *v1.Candidate) {
