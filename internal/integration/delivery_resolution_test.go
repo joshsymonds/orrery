@@ -40,6 +40,12 @@ func TestDeliveryResolutionVerdictAfterExperiment(t *testing.T) {
 			}
 			if tc.status == "accepted" {
 				p.next(t, "Shipper", "accepted")
+				code, body := p.request(t, "Control", fields{
+					"designId": "list", "operationId": "retry", "generation": 1, "retry": r.Session,
+				})
+				if code == 200 || len(p.inspect(t, 0).Design.Reviews) != 1 {
+					t.Fatalf("scratch file reopened a decided Review: %d %s", code, body)
+				}
 			} else {
 				p.next(t, "Engineer", "correction")
 			}
