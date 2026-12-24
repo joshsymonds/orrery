@@ -76,7 +76,8 @@ func meaning(role string) string {
 	case Director:
 		return "This only ends the step. Your recorded actions are the decisions."
 	case Engineer:
-		return "ready offers the work for investigation. blocked hands back what prevents progress."
+		return "For independent Review, call submit before returning ready. Without submit, ready offers work for assembly. " +
+			"Return blocked with what prevents progress."
 	case Implementer:
 		return "done claims completion. blocked hands back unfinished work."
 	case Reviewer:

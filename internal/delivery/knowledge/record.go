@@ -122,7 +122,7 @@ func (s *scope) resolve(d *v1.Design, given *v1.Disposition) error {
 		return err
 	}
 	disposition := proto.CloneOf(given)
-	disposition.Explanation, _ = capture.Mask(disposition.Explanation)
+	disposition.Explanation, _ = capture.Prose(disposition.Explanation)
 	finding.Dispositions = append(finding.Dispositions, disposition)
 	return nil
 }
@@ -148,10 +148,10 @@ func (s *scope) evidence(d *v1.Design, what string, given *v1.Evidence) (*v1.Evi
 	if err := s.cites(d, s.read(d), e.Observations); err != nil {
 		return nil, false, err
 	}
-	e.Text, _ = capture.Mask(e.Text)
-	e.Limitations, _ = capture.Mask(e.Limitations)
+	e.Text, _ = capture.Prose(e.Text)
+	e.Limitations, _ = capture.Prose(e.Limitations)
 	for n, ref := range e.Artifacts {
-		e.Artifacts[n], _ = capture.Mask(ref)
+		e.Artifacts[n], _ = capture.Prose(ref)
 	}
 	return e, e.Text != given.Text || e.Limitations != given.Limitations ||
 		!slices.Equal(e.Artifacts, given.Artifacts), nil

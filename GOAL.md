@@ -572,3 +572,18 @@ results and subscription usage. They are not estimates of tokens or cost.
   recorded acceptance. Keep the installer's Changed bit on the effect.
   39 focused journeys passed. Delivery packages, CLI and MCP delivery
   tests and lint passed. Await Fable review on 23f419e38.
+- cb85daa96 passed gnomon preflight, check-changed, full check (84.6%,
+  all 97 package budgets) and native flake checks. Fable on 23f419e38
+  found ordinary prose changed by command redaction and unclear guidance
+  for ready and reassignment. Reproduced in TestDeliveryAgreementProse,
+  TestEngineerBrief and TestDeliveryCustodyRevise (2f8bb3381). Check the
+  JSON example in the stored agreement and escaped provider envelope.
+  Preserve colon prose and JSON examples while masking direct credential
+  assignments. Command output retains its existing filter. Explain submit
+  versus assembly. Keep a fresh scoped execution on a changed grant since
+  the path checks are fixed at launch. Transfer the revision and answer,
+  and explain reassignment to the former execution on refusal. No new
+  launch for ordinary work. Pause defers starts, failed roles still permit
+  explicit retry, and available contributions can progress independently.
+  29 focused journeys, delivery package tests and lint passed. Reassess
+  both conformance and engineering independently on this integrated source.

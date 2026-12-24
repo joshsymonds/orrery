@@ -72,7 +72,7 @@ func (c *Controller) Act(
 			return denied("use the assigned session")
 		}
 		if !s.permits(i, m) {
-			return stale("inspect current work. After amendment wait for Director retention or a new commission")
+			return stale("this execution cannot act on amended or reassigned work")
 		}
 		if s.Execution == paused && !recordsDuringPause(m) {
 			return stale("execution paused; record evidence, submit retained work or wait for resume")
@@ -151,7 +151,7 @@ func (c *Controller) decision(
 			}
 			peer := s.enqueue("Specialist", "specialist", i.Base, i.Subject)
 			peer.Recipient = i.Id
-			peer.Consultation = capture.Sanitize(a.Consult).Text
+			peer.Consultation = capture.Summary(a.Consult)
 			out.Id = peer.Id
 			return nil
 		}
@@ -213,7 +213,7 @@ func (s *state) wait(i *v1.Invocation, signal *v1.Signal, requireAcceptance bool
 	if signal.Event == "" || signal.Detail == "" {
 		return invalid("name an event and the reason to wait")
 	}
-	signal.Detail, _ = capture.Mask(signal.Detail)
+	signal.Detail, _ = capture.Prose(signal.Detail)
 	w := &v1.Dependency{Reason: signal, Recipient: i.Id, OperationId: out.Id, RequireAcceptance: requireAcceptance}
 	s.Waits = append(s.Waits, w)
 	if signal.Change != "" {
@@ -283,7 +283,7 @@ func (s *state) signal(signal *v1.Signal) error {
 	if signal.Event == "" {
 		return invalid("name the event")
 	}
-	signal.Detail, _ = capture.Mask(signal.Detail)
+	signal.Detail, _ = capture.Prose(signal.Detail)
 	if signal.QuestionId != "" {
 		return s.answer(nil, signal)
 	}
@@ -414,7 +414,7 @@ func (s *state) assess(i *v1.Invocation, m *v1.Assessment) error {
 	if s.invocation(a.Execution).State != ended || strings.TrimSpace(m.Explanation) == "" {
 		return invalid("explain how you will use the returned work")
 	}
-	a.Disposition = capture.Sanitize(m.Explanation).Text
+	a.Disposition = capture.Summary(m.Explanation)
 	return nil
 }
 
@@ -425,7 +425,7 @@ func decisionDetail(m *v1.ActRequest) string {
 	case *v1.ActRequest_RetryCheck:
 		return a.RetryCheck
 	case *v1.ActRequest_Retain:
-		return a.Retain.Subject.GetId() + " " + capture.Sanitize(a.Retain.Explanation).Text
+		return a.Retain.Subject.GetId() + " " + capture.Summary(a.Retain.Explanation)
 	case *v1.ActRequest_Resolve:
 		return a.Resolve.Finding
 	case *v1.ActRequest_Correct:
@@ -439,7 +439,7 @@ func decisionDetail(m *v1.ActRequest) string {
 	case *v1.ActRequest_Submit:
 		return a.Submit.Id
 	default:
-		return capture.Sanitize(m.GetNote()).Text
+		return capture.Summary(m.GetNote())
 	}
 }
 

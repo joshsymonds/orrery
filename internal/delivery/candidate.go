@@ -299,10 +299,10 @@ func (s *state) fulfill(i *v1.Invocation, m *v1.Fulfillment) error {
 			return stale("resolve outstanding execution " + other.Id)
 		}
 	}
-	m.Explanation, _ = capture.Mask(m.Explanation)
-	m.Limitations, _ = capture.Mask(m.Limitations)
+	m.Explanation, _ = capture.Prose(m.Explanation)
+	m.Limitations, _ = capture.Prose(m.Limitations)
 	for _, entry := range m.Accounted {
-		entry.Explanation, _ = capture.Mask(entry.Explanation)
+		entry.Explanation, _ = capture.Prose(entry.Explanation)
 	}
 	s.Delivered = m
 	s.retireQueued()

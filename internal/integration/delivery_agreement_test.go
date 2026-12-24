@@ -318,7 +318,7 @@ func TestDeliveryAgreementProse(t *testing.T) {
 	const example = `GET /usage returns {"input_token": 3, "next_page_token": null}`
 	const objective = "Reject a request when token: is missing"
 	a["intent"] = intent
-	a["blueprints"].([]map[string]string)[0]["expected"] = example
+	a["blueprints"] = []map[string]string{{"id": "empty", "expected": example}}
 	if code, body := p.request(t, "Agree", a); code != 200 {
 		t.Fatal(body)
 	}
@@ -330,13 +330,17 @@ func TestDeliveryAgreementProse(t *testing.T) {
 	c["objective"] = objective
 	d.act(t, "c", "commission", c)
 	e := p.next(t, "Engineer", "commission")
-	for _, want := range []string{example, objective} {
+	for _, want := range []string{strings.ReplaceAll(example, `"`, `\"`), objective} {
 		if !strings.Contains(e.Prompt, want) {
 			t.Errorf("Engineer lost %q", want)
 		}
 	}
 	e.finish(t, "blocked", objective)
-	for _, i := range p.returned(t, e.Session).Invocations {
+	s := p.returned(t, e.Session)
+	if got := s.Agreements[0].Blueprints[0].Expected; got != example {
+		t.Errorf("changed Blueprint to %q", got)
+	}
+	for _, i := range s.Invocations {
 		if i.Id == e.Session && i.Summary != objective {
 			t.Errorf("changed return to %q", i.Summary)
 		}

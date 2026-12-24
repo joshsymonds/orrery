@@ -89,7 +89,7 @@ func (s *state) answer(actor *v1.Invocation, answer *v1.Signal) error {
 	if selected == nil {
 		return denied("select an outstanding question addressed to you")
 	}
-	answer.Detail, _ = capture.Mask(answer.Detail)
+	answer.Detail, _ = capture.Prose(answer.Detail)
 	answer.QuestionId = selected.Reason.QuestionId
 	s.Signals = append(s.Signals, answer)
 	s.match(selected, answer)

@@ -179,7 +179,7 @@ func (s *state) commission(ctx context.Context, m *v1.Commission) error {
 	default:
 		return invalid("select Accepted, Released or Delivered as the target")
 	}
-	m.Objective, _ = capture.Mask(m.Objective)
+	m.Objective, _ = capture.Prose(m.Objective)
 	ch := s.change(m.Id)
 	if ch != nil && ch.Generation == s.Generation && targetEdit(ch.Commission, m) {
 		if ch.Commission.Target == m.Target {
@@ -269,8 +269,8 @@ func (s *state) delegate(ctx context.Context, i *v1.Invocation, m *v1.Delegate) 
 	if err != nil || !ok {
 		return invalid("supply a retained base for this Assignment")
 	}
-	m.Title, _ = capture.Mask(m.Title)
-	m.Brief, _ = capture.Mask(m.Brief)
+	m.Title, _ = capture.Prose(m.Title)
+	m.Brief, _ = capture.Prose(m.Brief)
 	worker := s.enqueue(implementer, "assignment", m.Base, subject(assignmentKind, m.Id))
 	worker.Recipient = i.Id
 	worker.CommissionVersion = ch.CommissionVersion
@@ -279,10 +279,10 @@ func (s *state) delegate(ctx context.Context, i *v1.Invocation, m *v1.Delegate) 
 }
 
 func maskAgreement(a *v1.AgreeRequest) {
-	a.Intent, _ = capture.Mask(a.Intent)
-	a.Constraints, _ = capture.Mask(a.Constraints)
+	a.Intent, _ = capture.Prose(a.Intent)
+	a.Constraints, _ = capture.Prose(a.Constraints)
 	for _, b := range a.Blueprints {
-		b.Expected, _ = capture.Mask(b.Expected)
+		b.Expected, _ = capture.Prose(b.Expected)
 	}
 }
 
@@ -583,7 +583,7 @@ func controlDetail(m *v1.ControlRequest) string {
 	case *v1.ControlRequest_Acknowledge:
 		return a.Acknowledge
 	case *v1.ControlRequest_Message:
-		return capture.Sanitize(a.Message).Text
+		return capture.Summary(a.Message)
 	case *v1.ControlRequest_Grant:
 		return fmt.Sprintf("%s %q", a.Grant.Candidate, a.Grant.Destinations)
 	case *v1.ControlRequest_Signal:

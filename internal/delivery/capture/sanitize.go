@@ -21,15 +21,18 @@ const (
 const secretName = `(?:token|password|passwd|passphrase|secret|credentials?|_auth` +
 	`|(?:api|access|private|secret|signing|encryption)[_-]?key)`
 
+const secretValue = `(?:((?:=[ \t]*)?")(?:[^"\\\r\n]|\\.)+("?)|((?:=[ \t]*)?')[^'\r\n]+('?)` +
+	`|(?:\\+["']|[\[{]["']?)?[^\s"'=\[\]{}][^\s"']*)`
+
 var (
 	// Each pattern keeps its first group. It also keeps the quotes in its later groups, so quoted text still parses.
 
 	// assignedSecret matches a named credential's value after =, : or :=, quoted or bare. A bare value may start with
 	// an escaped quote, as JSON inside a JSON string has, or with a list or object. An empty value stays, and so does
 	// an expression after := or ==, which is source text.
-	assignedSecret = regexp.MustCompile(`(?i)(` + secretName + `\\*["']?[ \t]*[=:][ \t]*)` +
-		`(?:((?:=[ \t]*)?")(?:[^"\\\r\n]|\\.)+("?)|((?:=[ \t]*)?')[^'\r\n]+('?)` +
-		`|(?:\\+["']|[\[{]["']?)?[^\s"'=\[\]{}][^\s"']*)`)
+	assignedSecret = regexp.MustCompile(`(?i)(` + secretName + `\\*["']?[ \t]*[=:][ \t]*)` + secretValue)
+	// In prose, colons introduce explanations and JSON examples. Only treat a direct NAME=value as an assignment.
+	proseSecret = regexp.MustCompile(`(?i)(` + secretName + `=)` + secretValue)
 	// flagSecret matches the value of a command line flag that names a credential.
 	flagSecret = regexp.MustCompile(`(?i)((?:^|\s)--?[\w.-]*` + secretName + `[ \t]+)[^\s-]\S*`)
 	// userSecret matches the NAME:PASSWORD of a -u or --user flag.
@@ -47,7 +50,15 @@ var (
 // U+FFFD, and the middle left out when the text is over 64 KiB. Sanitizing the result again changes nothing. Redaction
 // recognizes names and forms, so it cannot find a credential that has neither. ExitCode and Host stay zero.
 func Sanitize(text string) Result {
-	text, redacted := Mask(text)
+	return bounded(Mask(text))
+}
+
+// Summary bounds authored text using the same limit as captured output.
+func Summary(text string) string {
+	return bounded(Prose(text)).Text
+}
+
+func bounded(text string, redacted bool) Result {
 	if len(text) <= maxText {
 		return Result{Text: text, Redacted: redacted}
 	}
@@ -56,9 +67,18 @@ func Sanitize(text string) Result {
 
 // Mask makes text storable, replaces its credentials and reports whether it found any.
 func Mask(text string) (string, bool) {
+	return mask(text, assignedSecret)
+}
+
+// Prose preserves discussion of credential fields in owner and model text.
+func Prose(text string) (string, bool) {
+	return mask(text, proseSecret)
+}
+
+func mask(text string, assignment *regexp.Regexp) (string, bool) {
 	text = strings.ReplaceAll(strings.ToValidUTF8(text, "\uFFFD"), "\x00", "\uFFFD")
 	out := redact.Text(text)
-	out = assignedSecret.ReplaceAllString(out, "${1}${2}${4}"+masked+"${3}${5}")
+	out = assignment.ReplaceAllString(out, "${1}${2}${4}"+masked+"${3}${5}")
 	out = flagSecret.ReplaceAllString(out, "${1}"+masked)
 	out = userSecret.ReplaceAllString(out, "${1}"+masked)
 	out = urlSecret.ReplaceAllString(out, "${1}"+masked+"${2}")

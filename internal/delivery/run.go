@@ -565,7 +565,7 @@ func (s *state) recordReturn(ctx context.Context, i *v1.Invocation, row store.St
 		i.Fault = capture.Sanitize(row.Reason + " " + err.Error()).Text
 	} else {
 		i.Status = status
-		i.Summary = capture.Sanitize(summary).Text
+		i.Summary = capture.Summary(summary)
 	}
 	if row.End != "returned" && row.End != done {
 		i.Fault = capture.Sanitize(row.End + " " + row.Reason).Text
