@@ -44,25 +44,25 @@ func (c *Controller) arm(s *state) {
 		s.gate.stopTimer()
 		s.gate.stopTimer = nil
 	}
-	var next int64
+	var alarms []int64
 	for _, r := range s.Reviews {
-		if r.Stage != "" && r.Sealed == 0 && (next == 0 || r.Deadline < next) {
-			next = r.Deadline
+		if r.Stage != "" && r.Sealed == 0 {
+			alarms = append(alarms, r.Deadline)
 		}
 	}
 	for _, i := range s.Invocations {
-		if i.ReviewTask != nil && i.State == running && (next == 0 || i.ReviewTask.Deadline < next) {
-			next = i.ReviewTask.Deadline
+		if i.ReviewTask != nil && i.State == running {
+			alarms = append(alarms, i.ReviewTask.Deadline)
 		}
 	}
 	for _, r := range s.Releases {
 		// A window that opens or a deadline that passes moves a rollout on.
-		if at := c.nextLook(s, r); at != 0 && (next == 0 || at < next) {
-			next = at
+		if at := c.nextLook(s, r); at != 0 {
+			alarms = append(alarms, at)
 		}
 	}
-	if next != 0 {
-		id := s.id
+	if len(alarms) > 0 {
+		id, next := s.id, slices.Min(alarms)
 		s.gate.stopTimer = c.intervals.AfterFunc(time.UnixMilli(next).Sub(c.now()), func() { c.wakeDesign(id) })
 	}
 }

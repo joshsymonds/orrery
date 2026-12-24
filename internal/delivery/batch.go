@@ -121,7 +121,7 @@ func (c *Controller) newCheck(s *state, k *v1.Candidate, id, prior string) *v1.C
 	a := &v1.CommandAttempt{
 		Id:        id,
 		Previous:  prior,
-		Actor:     "controller",
+		Actor:     controllerActor,
 		Agreement: s.Generation,
 		Candidate: k.Submission.Id,
 		Host:      c.host,

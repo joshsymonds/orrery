@@ -127,19 +127,8 @@ func (c *Controller) reconcile(ctx context.Context, id string) error {
 	if failure := c.reviews(ctx, s); failure != nil {
 		return failure
 	}
-	for _, i := range s.Invocations {
-		if i.State != running && i.State != queued {
-			continue
-		}
-		c.executions.Store(i.Id, id)
-		if failure := c.recoverInvocation(ctx, s, i); failure != nil {
-			return failure
-		}
-	}
-	if !s.closed() {
-		if failure := c.deliver(ctx, s); failure != nil {
-			return failure
-		}
+	if failure := c.recoverAll(ctx, s); failure != nil {
+		return failure
 	}
 	if s.closed() && !s.rowClosed && s.quiet() && !c.pendingChecks(s) {
 		// A restart left no running command. Its interrupted start remains visible.
@@ -149,6 +138,22 @@ func (c *Controller) reconcile(ctx context.Context, id string) error {
 		return failure
 	}
 	return c.commands(ctx, s)
+}
+
+func (c *Controller) recoverAll(ctx context.Context, s *state) error {
+	for _, i := range s.Invocations {
+		if i.State != running && i.State != queued {
+			continue
+		}
+		c.executions.Store(i.Id, s.id)
+		if failure := c.recoverInvocation(ctx, s, i); failure != nil {
+			return failure
+		}
+	}
+	if s.closed() {
+		return nil
+	}
+	return c.deliver(ctx, s)
 }
 
 func (s *state) owned(i *v1.Invocation) []string {
@@ -557,7 +562,7 @@ func (c *Controller) deliver(ctx context.Context, s *state) error {
 			return fmt.Errorf("deliver notice: %w", err)
 		}
 		n.DeliveredTo = i.Id
-		c.history(s, "controller", "", "notice", n.Id, i.Subject)
+		c.history(s, controllerActor, "", "notice", n.Id, i.Subject)
 		if failure := c.save(ctx, s); failure != nil {
 			return failure
 		}

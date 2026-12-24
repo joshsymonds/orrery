@@ -78,7 +78,8 @@ func parsePolicy(data []byte) (*shippingPolicy, error) {
 	if err := decoder.Decode(p); err != nil {
 		return nil, fmt.Errorf("read the policy: %w", err)
 	}
-	return p, p.validate()
+	err := p.validate()
+	return p, err
 }
 
 func (p *shippingPolicy) validate() error {

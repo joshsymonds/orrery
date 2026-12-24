@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -118,35 +119,10 @@ func combinedAgreement(b *v1.ShippingBatch, designs []*state, policy *shippingPo
 		OperationId: b.Id, DesignId: b.Id, AuthorizeWork: true, Base: b.Base, Destinations: b.Destinations,
 		Profiles: map[string]string{}, ReviewLimits: combinedLimits(b, designs),
 	}
-	var names []string
+	names := make([]string, 0, len(b.Members))
 	for _, m := range b.Members {
-		s := find(designs, m.Design)
-		from := s.agreement()
-		a.Repository, a.Artifact = from.Repository, from.Artifact
-		a.Base = cmp.Or(a.Base, from.Base)
 		names = append(names, m.Design+"/"+m.Candidate+" at "+m.Revision)
-		for role, profile := range from.Profiles {
-			a.Profiles[role] = profile
-		}
-		counts := map[string]int{}
-		for _, check := range from.Checks {
-			counts[check]++
-			if repeated(a.Checks, check) < counts[check] {
-				a.Checks = append(a.Checks, check)
-			}
-		}
-		if t := from.CheckTimeoutSeconds; t != 0 && (a.CheckTimeoutSeconds == 0 || t < a.CheckTimeoutSeconds) {
-			a.CheckTimeoutSeconds = t
-		}
-		for _, id := range s.covered(m.Changes) {
-			for _, blueprint := range from.Blueprints {
-				if blueprint.Id == id {
-					next := proto.CloneOf(blueprint)
-					next.Id = m.Design + "." + id
-					a.Blueprints = append(a.Blueprints, next)
-				}
-			}
-		}
+		owe(a, find(designs, m.Design), m)
 	}
 	if policy != nil && len(b.Members) > 1 {
 		for _, check := range policy.Interface {
@@ -157,6 +133,32 @@ func combinedAgreement(b *v1.ShippingBatch, designs []*state, policy *shippingPo
 	a.Intent = "Ship these accepted Candidates as one: " + strings.Join(names, ", ")
 	a.Constraints = "Each source keeps its own acceptance. This verdict covers only the combination."
 	return a
+}
+
+// owe adds one source's obligations to a combination.
+func owe(a *v1.AgreeRequest, s *state, m *v1.ShippingMember) {
+	from := s.agreement()
+	a.Repository, a.Artifact = from.Repository, from.Artifact
+	a.Base = cmp.Or(a.Base, from.Base)
+	maps.Copy(a.Profiles, from.Profiles)
+	counts := map[string]int{}
+	for _, check := range from.Checks {
+		counts[check]++
+		if repeated(a.Checks, check) < counts[check] {
+			a.Checks = append(a.Checks, check)
+		}
+	}
+	if t := from.CheckTimeoutSeconds; t != 0 && (a.CheckTimeoutSeconds == 0 || t < a.CheckTimeoutSeconds) {
+		a.CheckTimeoutSeconds = t
+	}
+	covered := s.covered(m.Changes)
+	for _, blueprint := range from.Blueprints {
+		if slices.Contains(covered, blueprint.Id) {
+			next := proto.CloneOf(blueprint)
+			next.Id = m.Design + "." + blueprint.Id
+			a.Blueprints = append(a.Blueprints, next)
+		}
+	}
 }
 
 // combinedLimits leaves the new Review what every source has left. Combining
@@ -231,13 +233,20 @@ func (c *Controller) assemble(ctx context.Context, s *state) error {
 	if err != nil {
 		return fmt.Errorf("assemble %s: %w", b.Id, err)
 	}
-	if err = s.keepLedger(l); err != nil {
-		return err
+	if failure := s.keepLedger(l); failure != nil {
+		return failure
 	}
 	if made.Conflict != nil {
 		ch.Revision = s.agreement().Base
 		ch.Commission.Objective += " " + conflictText(made.Conflict)
-		c.history(s, controllerActor, "", assemblyConflict, conflictText(made.Conflict), subject(changeKind, ch.Commission.Id))
+		c.history(
+			s,
+			controllerActor,
+			"",
+			assemblyConflict,
+			conflictText(made.Conflict),
+			subject(changeKind, ch.Commission.Id),
+		)
 		s.assign(ch, assemblyConflict)
 		return c.save(ctx, s)
 	}
@@ -347,17 +356,7 @@ func (s *state) evidence(in acceptance.Inputs, l *acceptance.Ledger) acceptance.
 		if err != nil {
 			continue
 		}
-		slot, occurrence := -1, w.Obligation.Occurrence
-		for n, check := range s.agreement().Checks {
-			if check != command {
-				continue
-			}
-			if occurrence == 0 {
-				slot = n
-				break
-			}
-			occurrence--
-		}
+		slot := nth(s.agreement().Checks, command, w.Obligation.Occurrence)
 		if slot < 0 {
 			continue
 		}
@@ -373,6 +372,20 @@ func (s *state) evidence(in acceptance.Inputs, l *acceptance.Ledger) acceptance.
 		}
 	}
 	return out
+}
+
+// nth is the index of one occurrence of a value, or -1.
+func nth(all []string, one string, occurrence int) int {
+	for n, s := range all {
+		if s != one {
+			continue
+		}
+		if occurrence == 0 {
+			return n
+		}
+		occurrence--
+	}
+	return -1
 }
 
 // report derives the acceptance of one Candidate of this record.
@@ -418,9 +431,9 @@ func (c *Controller) authorizeMembers(ctx context.Context, s *state, k *v1.Candi
 	}
 	for _, m := range b.Members {
 		ref := acceptance.Ref{Design: m.Design, Candidate: m.Candidate}
-		source, err := l.Inspect(ctx, in, ref)
-		if err != nil {
-			return fmt.Errorf("derive acceptance: %w", err)
+		source, inspectErr := l.Inspect(ctx, in, ref)
+		if inspectErr != nil {
+			return fmt.Errorf("derive acceptance: %w", inspectErr)
 		}
 		if source.Subject.Revision != m.Revision {
 			return fmt.Errorf("%s/%s is now %s", m.Design, m.Candidate, source.Subject.Revision)
@@ -464,6 +477,29 @@ func (c *Controller) workRequested(ctx context.Context, s *state) error {
 		return err
 	}
 	before := slices.Clone(s.record.Acceptance)
+	if err = c.requestMissing(ctx, s, l); errors.Is(err, errRefusedWork) {
+		// The lane sees the same stale member and dissolves the batch.
+		return c.explain(ctx, s, "acceptance work refused", err.Error())
+	} else if err != nil {
+		return err
+	}
+	for _, w := range l.Work {
+		if k := s.candidate(w.Subject.Candidate); w.Settled == 0 && k != nil {
+			if failure := c.settleWork(ctx, s, l, w.ID, k); failure != nil {
+				return failure
+			}
+		}
+	}
+	if err = s.keepLedger(l); err != nil || string(before) == string(s.record.Acceptance) {
+		return err
+	}
+	return c.save(ctx, s)
+}
+
+// errRefusedWork is why no acceptance work can start for a combination.
+var errRefusedWork = errors.New("refused")
+
+func (c *Controller) requestMissing(ctx context.Context, s *state, l *acceptance.Ledger) error {
 	for _, k := range s.Candidates {
 		if !s.current(k) || slices.ContainsFunc(l.Work, func(w acceptance.Work) bool {
 			return w.Subject.Candidate == k.Submission.Id
@@ -478,27 +514,27 @@ func (c *Controller) workRequested(ctx context.Context, s *state) error {
 			continue
 		}
 		if _, err = l.Request(ctx, in, ref, controllerActor, c.now()); err != nil {
-			// The lane sees the same stale member and dissolves the batch.
-			return c.explain(ctx, s, "acceptance work refused", err.Error())
+			return fmt.Errorf("%w: %w", errRefusedWork, err)
 		}
 	}
-	for _, w := range l.Work {
-		k := s.candidate(w.Subject.Candidate)
-		if w.Settled != 0 || k == nil {
-			continue
-		}
-		in, _, _, err := c.report(ctx, s, l, k)
-		if err != nil {
-			return err
-		}
-		if _, err = l.Settle(ctx, in, w.ID, c.now()); err != nil && !errors.Is(err, acceptance.ErrUnfinished) {
-			return fmt.Errorf("settle acceptance work: %w", err)
-		}
-	}
-	if err = s.keepLedger(l); err != nil || string(before) == string(s.record.Acceptance) {
+	return nil
+}
+
+func (c *Controller) settleWork(
+	ctx context.Context,
+	s *state,
+	l *acceptance.Ledger,
+	id string,
+	k *v1.Candidate,
+) error {
+	in, _, _, err := c.report(ctx, s, l, k)
+	if err != nil {
 		return err
 	}
-	return c.save(ctx, s)
+	if _, err = l.Settle(ctx, in, id, c.now()); err != nil && !errors.Is(err, acceptance.ErrUnfinished) {
+		return fmt.Errorf("settle acceptance work: %w", err)
+	}
+	return nil
 }
 
 func (c *Controller) acceptanceView(ctx context.Context, s *state, id string) (*v1.AcceptanceView, error) {

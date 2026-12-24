@@ -21,7 +21,6 @@ func (c *Controller) shipmentView(
 	s *state,
 	i *v1.Invocation,
 	r *v1.InspectRequest,
-	out *v1.InspectResponse,
 ) (*connect.Response[v1.InspectResponse], error) {
 	if i.GetRole() == implementer || i.GetConsultation() != "" {
 		return nil, denied("ask your Engineer about release decisions")
@@ -29,6 +28,7 @@ func (c *Controller) shipmentView(
 	if len(s.Agreements) == 0 {
 		return nil, invalid("the draft has no agreement to ship under yet")
 	}
+	out := &v1.InspectResponse{Version: s.version}
 	var err error
 	if r.Part == shippingPart {
 		out.Shipping, err = c.shippingView(ctx, s)
@@ -68,8 +68,10 @@ func (c *Controller) shippingView(ctx context.Context, s *state) (*v1.ShippingVi
 		out.Batches = append(out.Batches, batchView(b, designs))
 	}
 	if policyErr != nil {
-		out.Targets = []*v1.ShippingTarget{{Action: "blocked", Why: "the shipping policy is invalid: " + policyErr.Error()}}
-		return out, nil
+		out.Targets = []*v1.ShippingTarget{{
+			Action: "blocked", Why: "the shipping policy is invalid: " + policyErr.Error(),
+		}}
+		return out, nil //nolint:nilerr // The view carries the problem.
 	}
 	targets := l.targets(policy, designs)
 	if len(targets) == 0 {
@@ -77,31 +79,36 @@ func (c *Controller) shippingView(ctx context.Context, s *state) (*v1.ShippingVi
 		targets = []string{"none"}
 	}
 	for _, target := range targets {
-		in, err := l.input(policy, designs, target, c.now())
-		if err != nil {
-			return nil, err
+		in, inputErr := l.input(policy, designs, target, c.now())
+		if inputErr != nil {
+			return nil, inputErr
 		}
-		d, _, err := selection.Decide(in)
-		if err != nil {
-			return nil, invalid(err.Error())
+		d, _, decideErr := selection.Decide(in)
+		if decideErr != nil {
+			return nil, invalid(decideErr.Error())
 		}
 		out.Targets = append(out.Targets, targetView(l, d, in))
-		for _, o := range d.Obligations {
-			next := &v1.ShippingObligation{
-				Design: o.Design, Change: o.Change, Owed: string(o.Owed), Destination: o.Destination,
-			}
-			if o.Batch != "" {
-				next.Batch = l.batchID(target, o.Batch)
-			}
-			if !slices.ContainsFunc(out.Obligations, func(other *v1.ShippingObligation) bool {
-				return other.Design == next.Design && other.Change == next.Change && other.Owed == next.Owed &&
-					other.Destination == next.Destination
-			}) {
-				out.Obligations = append(out.Obligations, next)
-			}
-		}
+		l.owed(out, d, target)
 	}
 	return out, nil
+}
+
+// owed adds what each open Design still has left, once across all targets.
+func (l *lane) owed(out *v1.ShippingView, d selection.Decision, target string) {
+	for _, o := range d.Obligations {
+		next := &v1.ShippingObligation{
+			Design: o.Design, Change: o.Change, Owed: string(o.Owed), Destination: o.Destination,
+		}
+		if o.Batch != "" {
+			next.Batch = l.batchID(target, o.Batch)
+		}
+		if !slices.ContainsFunc(out.Obligations, func(other *v1.ShippingObligation) bool {
+			return other.Design == next.Design && other.Change == next.Change && other.Owed == next.Owed &&
+				other.Destination == next.Destination
+		}) {
+			out.Obligations = append(out.Obligations, next)
+		}
+	}
 }
 
 func targetView(l *lane, d selection.Decision, in selection.Input) *v1.ShippingTarget {
@@ -168,22 +175,28 @@ func batchView(b *v1.ShippingBatch, designs []*state) *v1.ShippingBatchView {
 		out.Receipts, out.Released, out.Health, out.Waiting = r.Attempts, r.Released, r.Health, r.Waiting
 		out.Builds = r.Builds
 	}
-	if host := find(designs, b.Host); host != nil && host.combination() != nil {
-		// A combination has no Director and is not listed with the Designs, so
-		// what only the owner can decide about it shows here.
-		for _, n := range host.Notices {
-			if n.Recipient == owner && !n.Acknowledged {
-				out.Notices = append(out.Notices, n)
-			}
-		}
-		out.Reviews = uint32(len(host.Reviews)) //nolint:gosec // Bounded by the Review allowance.
-		for _, a := range host.Attempts {
-			if a.Candidate != "" {
-				out.Checks++
-			}
+	combinationView(out, find(designs, b.Host))
+	return out
+}
+
+// combinationView adds what the record of a combination did to be accepted.
+func combinationView(out *v1.ShippingBatchView, host *state) {
+	if host == nil || host.combination() == nil {
+		return
+	}
+	// A combination has no Director and is not listed with the Designs, so
+	// what only the owner can decide about it shows here.
+	for _, n := range host.Notices {
+		if n.Recipient == owner && !n.Acknowledged {
+			out.Notices = append(out.Notices, n)
 		}
 	}
-	return out
+	out.Reviews = uint32(len(host.Reviews)) //nolint:gosec // Bounded by the Review allowance.
+	for _, a := range host.Attempts {
+		if a.Candidate != "" {
+			out.Checks++
+		}
+	}
 }
 
 func hostedResults(s *state) []*v1.HostedResult {

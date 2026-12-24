@@ -506,12 +506,8 @@ func (c *Controller) control(ctx context.Context, s *state, m *v1.ControlRequest
 			return invalid(err.Error())
 		}
 		return nil
-	case *v1.ControlRequest_Grant:
-		return s.grant(ctx, m.OperationId, a.Grant, c.now())
-	case *v1.ControlRequest_Shipping:
-		return s.instruct(m.OperationId, a.Shipping, c.now())
-	case *v1.ControlRequest_Rollout:
-		return c.steer(ctx, s, owner, m.OperationId, a.Rollout)
+	case *v1.ControlRequest_Grant, *v1.ControlRequest_Shipping, *v1.ControlRequest_Rollout:
+		return c.shippingControl(ctx, s, m)
 	case *v1.ControlRequest_Acknowledge:
 		return s.acknowledge(owner, a.Acknowledge)
 	case *v1.ControlRequest_Execution:
@@ -532,6 +528,17 @@ func (c *Controller) control(ctx context.Context, s *state, m *v1.ControlRequest
 		return c.stopWork(ctx, s, a.Stop)
 	default:
 		return invalid("select an owner action")
+	}
+}
+
+func (c *Controller) shippingControl(ctx context.Context, s *state, m *v1.ControlRequest) error {
+	switch a := m.Action.(type) {
+	case *v1.ControlRequest_Grant:
+		return s.grant(ctx, m.OperationId, a.Grant, c.now())
+	case *v1.ControlRequest_Shipping:
+		return s.instruct(m.OperationId, a.Shipping, c.now())
+	default:
+		return c.steer(ctx, s, owner, m.OperationId, m.GetRollout())
 	}
 }
 

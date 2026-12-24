@@ -312,32 +312,36 @@ func (s *state) grant(ctx context.Context, op string, g *v1.PublicationGrant, no
 	}
 	s.Grants = append(s.Grants, record)
 	if r := s.release(g.Candidate); r != nil {
-		if r.Host != "" || r.Execution == "" || len(s.record.Rollouts[r.Candidate]) > 0 {
-			if !sameDestinations(r.Destinations, g.Destinations) {
-				return stale("the destinations of this Release are frozen; grant them for a new Candidate")
-			}
-			return nil
-		}
-		prior := s.invocation(r.Execution)
-		if prior.State != ended && prior.State != retired {
-			return stale("wait for the current publication to end")
-		}
-		// Keep every attempt, including effects at removed destinations.
-		// Only the new grant can authorize further installations.
-		r.Destinations = slices.Clone(g.Destinations)
-		if r.Released && s.confirmed(ctx, r, "") {
-			return nil
-		}
-		r.Released = false
-		for _, id := range k.Submission.Changes {
-			s.change(id).Phase = accepted
-		}
-		r.Execution = s.enqueue(shipper, accepted, k.Revision, subject(releaseKind, g.Candidate)).Id
-		return nil
+		return s.regrant(ctx, r, k, g.Destinations)
 	}
 	if !s.inLane() {
 		s.requestRelease(k, g.Destinations)
 	}
+	return nil
+}
+
+func (s *state) regrant(ctx context.Context, r *v1.Release, k *v1.Candidate, destinations []string) error {
+	if r.Host != "" || r.Execution == "" || len(s.record.Rollouts[r.Candidate]) > 0 {
+		if !sameDestinations(r.Destinations, destinations) {
+			return stale("the destinations of this Release are frozen; grant them for a new Candidate")
+		}
+		return nil
+	}
+	prior := s.invocation(r.Execution)
+	if prior.State != ended && prior.State != retired {
+		return stale("wait for the current publication to end")
+	}
+	// Keep every attempt, including effects at removed destinations.
+	// Only the new grant can authorize further installations.
+	r.Destinations = slices.Clone(destinations)
+	if r.Released && s.confirmed(ctx, r, "") {
+		return nil
+	}
+	r.Released = false
+	for _, id := range k.Submission.Changes {
+		s.change(id).Phase = accepted
+	}
+	r.Execution = s.enqueue(shipper, accepted, k.Revision, subject(releaseKind, r.Candidate)).Id
 	return nil
 }
 
@@ -356,7 +360,8 @@ func (c *Controller) publish(
 	k := s.candidate(i.Subject.Id)
 	dest := m.GetPublish()
 	planned := r != nil && len(s.record.Rollouts[r.Candidate]) > 0
-	if r == nil || r.Released && !planned || r.Host != "" || r.Execution != i.Id || !s.publishable(k) || !slices.Contains(r.Destinations, dest) {
+	if r == nil || r.Released && !planned || r.Host != "" || r.Execution != i.Id || !s.publishable(k) ||
+		!slices.Contains(r.Destinations, dest) {
 		return denied("publish only the current accepted Candidate to an authorized destination")
 	}
 	if planned {
@@ -612,7 +617,7 @@ func (s *state) verifyInputs(ctx context.Context, i *v1.Invocation, k *v1.Candid
 
 func passedCheck(k *v1.Candidate, id string, o *v1.Observation) bool {
 	sub := o.Evidence.Subject
-	return o.Id == id && o.Actor == "controller" && sub.GetKind() == candidateKind &&
+	return o.Id == id && o.Actor == controllerActor && sub.GetKind() == candidateKind &&
 		sub.Id == k.Submission.Id &&
 		o.Generation >= k.Generation &&
 		o.ExitCode != nil &&

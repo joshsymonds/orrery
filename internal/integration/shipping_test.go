@@ -72,18 +72,6 @@ func (p *deliveryProject) queue(t *testing.T, ready func(*v1.ShippingView) bool)
 	return view
 }
 
-func (p *deliveryProject) steer(t *testing.T, design, id, action string, value any) (int, string) {
-	t.Helper()
-	return p.request(t, "Control", fields{"designId": design, "operationId": id, "generation": "1", action: value})
-}
-
-func (p *deliveryProject) command(t *testing.T, design, id, action string, value any) {
-	t.Helper()
-	if code, body := p.steer(t, design, id, action, value); code != 200 {
-		t.Fatalf("%s: HTTP %d %s", action, code, body)
-	}
-}
-
 // installs counts how often a destination was replaced, from the receipts.
 // Designs that share a Release share its receipts.
 func installs(designs ...*v1.Design) int {
@@ -233,11 +221,11 @@ func (p *deliveryProject) started(t *testing.T, design, owned string, destinatio
 }
 
 // companion records an Engineer's judgement that its Change ships better with
-// another Design's.
-func companion(t *testing.T, e *deliveryPeer, other string) {
+// the notes.
+func companion(t *testing.T, e *deliveryPeer) {
 	t.Helper()
 	e.act(t, "companion", "relate", fields{
-		"kind": "companion", "change": e.design + "-change", "withDesign": other, "withChange": other + "-change",
+		"kind": "companion", "change": e.design + "-change", "withDesign": "notes", "withChange": "notes-change",
 		"reason": "One announcement covers both",
 	})
 }
@@ -263,7 +251,7 @@ func (p *deliveryProject) verdict(t *testing.T, batch string) {
 }
 
 func members(b *v1.ShippingBatchView) string {
-	var names []string
+	names := make([]string, 0, len(b.GetBatch().GetMembers()))
 	for _, m := range b.GetBatch().GetMembers() {
 		names = append(names, m.Design+"/"+m.Candidate+" "+strings.Join(m.Changes, ","))
 	}
@@ -318,7 +306,7 @@ func TestShippingPair(t *testing.T) {
 	daemon := p.startOrreryd(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	list, notes := p.started(t, "list", "list"), p.started(t, "notes", ".")
-	companion(t, list, "notes")
+	companion(t, list)
 	first := p.accepted(t, list, repairList)
 	held := p.queue(t, func(view *v1.ShippingView) bool {
 		return len(view.Targets[0].Ready) == 1 && len(view.Targets[0].Coming) == 1
@@ -374,7 +362,7 @@ func TestShippingSharedReceipt(t *testing.T) {
 	daemon := p.startOrreryd(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	list, notes := p.started(t, "list", "list"), p.started(t, "notes", ".")
-	companion(t, list, "notes")
+	companion(t, list)
 	p.accepted(t, list, repairList)
 	p.accepted(t, notes, writeNotes)
 	id := p.queue(t, batches(1)).Batches[0].Batch.Id
@@ -389,7 +377,7 @@ func TestShippingSharedReceipt(t *testing.T) {
 	daemon = p.startOrreryd(t, true)
 	shipper.finish(t, "released", "Installed once")
 	directors := p.each(t, "Director", "released", "list", "notes")
-	var records []*v1.Design
+	records := make([]*v1.Design, 0, 2)
 	for _, design := range []string{"list", "notes"} {
 		records = append(records, p.design(t, design))
 	}
@@ -410,7 +398,8 @@ func TestShippingSharedReceipt(t *testing.T) {
 	directors["list"].finish(t, "done", "Delivered")
 	directors["notes"].finish(t, "blocked", "The announcement is missing")
 	delivered := p.await(t, "list", func(d *v1.Design) bool {
-		return d.Delivered != nil && !slices.ContainsFunc(d.Invocations, func(i *v1.Invocation) bool { return i.State == "running" })
+		return d.Delivered != nil &&
+			!slices.ContainsFunc(d.Invocations, func(i *v1.Invocation) bool { return i.State == "running" })
 	})
 	if p.design(t, "notes").Delivered != nil {
 		t.Fatal("one Director decided for the other")
@@ -441,7 +430,7 @@ func TestShippingStalledCompanion(t *testing.T) {
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	list := p.started(t, "list", "list")
 	p.started(t, "notes", ".")
-	companion(t, list, "notes")
+	companion(t, list)
 	p.accepted(t, list, repairList)
 	waiting := p.queue(t, func(view *v1.ShippingView) bool { return view.Targets[0].Action == "waiting" })
 	deadline := waiting.Targets[0].Wake
@@ -453,7 +442,7 @@ func TestShippingStalledCompanion(t *testing.T) {
 		t.Fatal(err)
 	}
 	daemon = p.startOrreryd(t, true)
-	p.command(t, "list", "longer", "shipping", fields{"text": "Wait an hour for companions", "waitSeconds": 3600})
+	p.control(t, "longer", "shipping", fields{"text": "Wait an hour for companions", "waitSeconds": 3600})
 	if again := p.shipping(t).Targets[0]; again.Wake != deadline || again.Action != "waiting" {
 		t.Fatalf("the deadline moved: %v", again)
 	}
@@ -465,8 +454,8 @@ func TestShippingStalledCompanion(t *testing.T) {
 		opening != "14:00" {
 		t.Fatalf("the next opening should be 14:00: %v", scheduled)
 	}
-	p.command(t, "list", "hold", "shipping", fields{"text": "Not before I say so", "hold": true})
-	p.command(t, "list", "revoke", "grant", fields{
+	p.control(t, "hold", "shipping", fields{"text": "Not before I say so", "hold": true})
+	p.control(t, "revoke", "grant", fields{
 		"candidate": "list-candidate", "destinations": []string{p.target}, "revoke": true,
 	})
 	if err := driver.Advance(5 * time.Hour); err != nil {
@@ -480,12 +469,12 @@ func TestShippingStalledCompanion(t *testing.T) {
 		}
 	}
 	p.queue(t, blocked("hold"))
-	p.command(t, "list", "go", "shipping", fields{"text": "Go ahead", "withdraw": "hold"})
+	p.control(t, "go", "shipping", fields{"text": "Go ahead", "withdraw": "hold"})
 	p.queue(t, blocked("authority"))
 	if _, err := os.Stat(p.target); !os.IsNotExist(err) || len(p.requests) != 0 {
 		t.Fatal("something shipped or started without authority")
 	}
-	p.command(t, "list", "again", "grant", fields{"candidate": "list-candidate", "destinations": []string{p.target}})
+	p.control(t, "again", "grant", fields{"candidate": "list-candidate", "destinations": []string{p.target}})
 	shipper := p.role(t, "list", "Shipper", "accepted")
 	if e := shipper.act(t, "install", "publish", p.target).GetEffect(); !e.GetConfirmed() {
 		t.Fatalf("the open window and the grant should permit the write: %v", e)
@@ -619,7 +608,11 @@ func TestShippingCanaryRollback(t *testing.T) {
 	gate := p.gate(t, "smoke")
 	p.policy(t, p.canary(
 		fields{"command": []string{p.target}},
-		fields{"name": "smoke", "argv": []string{p.shell, "-c", "read line <" + gate + "; echo $line"}, "expect": "ready"},
+		fields{
+			"name":   "smoke",
+			"argv":   []string{p.shell, "-c", "read line <" + gate + "; echo $line"},
+			"expect": "ready",
+		},
 	))
 	daemon := p.startOrreryd(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
@@ -647,14 +640,14 @@ func TestShippingCanaryRollback(t *testing.T) {
 	}
 	runs(t, p.extra, "[null]")
 
-	p.command(t, "list", "restore", "rollout", fields{
+	p.control(t, "restore", "rollout", fields{
 		"candidate": "list-candidate", "reason": "The smoke journey fails", "rollback": []string{p.target},
 	})
 	p.queue(t, func(view *v1.ShippingView) bool {
 		return strings.Contains(view.Batches[0].Waiting, `approval "owner-rollback" is missing`)
 	})
 	runs(t, p.target, "[]")
-	p.command(t, "list", "approve", "shipping", fields{"text": "Roll it back", "approve": []string{"owner-rollback"}})
+	p.control(t, "approve", "shipping", fields{"text": "Roll it back", "approve": []string{"owner-rollback"}})
 	d := p.await(t, "list", func(d *v1.Design) bool { return d.Releases[0].Failure == "restored" })
 	runs(t, p.target, "[null]")
 	attempts := d.Releases[0].Attempts
@@ -731,7 +724,7 @@ func TestShippingUnhealthyRelease(t *testing.T) {
 		t.Fatalf("the Director does not read the failure: %s", director.Prompt)
 	}
 	stepReadoptWrite(t, ready, "")
-	p.command(t, "list", "again", "rollout", fields{"candidate": "list-candidate", "reason": "The database is up"})
+	p.control(t, "again", "rollout", fields{"candidate": "list-candidate", "reason": "The database is up"})
 	d = p.design(t, "list")
 	if d.Releases[0].Health != "healthy" || installs(d) != 2 {
 		t.Fatalf("the second look should verify without installing: %v", d.Releases[0])
@@ -756,7 +749,8 @@ func TestShippingUnhealthyRelease(t *testing.T) {
 // packaged is a project whose executable Git does not track.
 func (p *deliveryProject) packaged(t *testing.T, artifact fields) []string {
 	t.Helper()
-	all := []string{p.target}
+	all := make([]string, 0, 3)
+	all = append(all, p.target)
 	for n := range 2 {
 		dir := filepath.Join(p.root, "host-"+strconv.Itoa(n))
 		if err := os.Mkdir(dir, 0o700); err != nil {
@@ -850,7 +844,9 @@ func TestShippingHostedFailure(t *testing.T) {
 	hosted := p.gate(t, "hosted")
 	p.policy(t, fields{
 		"stages": []fields{stage("local", local(p.target))},
-		"hosted": []fields{{"id": "ci", "command": "read line <" + hosted + "; echo \"CI $line\"; test \"$line\" = passed"}},
+		"hosted": []fields{
+			{"id": "ci", "command": "read line <" + hosted + "; echo \"CI $line\"; test \"$line\" = passed"},
+		},
 	})
 	daemon := p.startOrreryd(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
@@ -914,7 +910,7 @@ func TestShippingAbsentField(t *testing.T) {
 	daemon := p.startOrreryd(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	list, notes := p.started(t, "list", "list"), p.started(t, "notes", ".")
-	companion(t, list, "notes")
+	companion(t, list)
 	first := p.accepted(t, list, repairList)
 	second := p.accepted(t, notes, repairList+`; echo 'test "$(./list)" = "[null]"' >reader`)
 	id := p.queue(t, batches(1)).Batches[0].Batch.Id

@@ -190,6 +190,22 @@ func (c *Controller) decision(
 			}
 			return c.resolve(ctx, s, a.Submit)
 		}
+	case *v1.ActRequest_Relate, *v1.ActRequest_Request, *v1.ActRequest_Rollout, *v1.ActRequest_Publish:
+		return c.shippingAction(ctx, s, i, m, out)
+	default:
+		return s.judge(i, m)
+	}
+	return denied("outside this role; ask the responsible party")
+}
+
+func (c *Controller) shippingAction(
+	ctx context.Context,
+	s *state,
+	i *v1.Invocation,
+	m *v1.ActRequest,
+	out *v1.ActResponse,
+) error {
+	switch a := m.Action.(type) {
 	case *v1.ActRequest_Relate:
 		if (i.Role == director || i.Role == engineer) && s.combination() == nil {
 			return s.relate(i, m.OperationId, a.Relate)
@@ -199,21 +215,16 @@ func (c *Controller) decision(
 			return c.requestAcceptance(ctx, s, i.Id, a.Request)
 		}
 	case *v1.ActRequest_Rollout:
-		if i.Role == shipper {
-			if a.Rollout.Candidate == "" {
-				a.Rollout.Candidate = i.Subject.Id
-			}
-			if a.Rollout.Candidate != i.Subject.Id {
-				return denied("decide about your own Release")
-			}
+		if a.Rollout.Candidate == "" {
+			a.Rollout.Candidate = i.Subject.Id
+		}
+		if i.Role == shipper && a.Rollout.Candidate == i.Subject.Id {
 			return c.steer(ctx, s, i.Id, m.OperationId, a.Rollout)
 		}
 	case *v1.ActRequest_Publish:
 		if i.Role == shipper {
 			return c.publish(ctx, s, i, m, out)
 		}
-	default:
-		return s.judge(i, m)
 	}
 	return denied("outside this role; ask the responsible party")
 }

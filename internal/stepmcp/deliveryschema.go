@@ -24,6 +24,10 @@ const (
 	typeKey        = "type"
 	objectType     = "object"
 	stringType     = "string"
+	arrayType      = "array"
+	itemsKey       = "items"
+	referenceKey   = "$ref"
+	shipperRole    = "Shipper"
 )
 
 // deliveryRequired returns the fields each Delivery message must carry to mean anything, by message and JSON name. The
@@ -171,7 +175,7 @@ func fieldSchema(field protoreflect.FieldDescriptor) (map[string]any, error) {
 	if err != nil || !field.IsList() {
 		return value, err
 	}
-	return map[string]any{typeKey: "array", "items": value}, nil
+	return map[string]any{typeKey: arrayType, itemsKey: value}, nil
 }
 
 // valueSchema returns the schema of one value of field. A kind no delivery tool takes is an error.
@@ -244,21 +248,21 @@ func offered(role, name string) bool {
 		return role == engineerRole
 	case "consult":
 		return role == "Reviewer"
-	case "publish", "rollout":
-		return role == "Shipper"
-	case "request":
-		return role == "Shipper" || role == engineerRole
-	case "relate":
-		return role == engineerRole || role == director
-	case "answer", "retryCheck", "retryReview", "retryChecks", "stopBatch":
+	case "publish", "rollout", "request":
+		return releaseField(role, name)
+	case "answer", "relate", "retryCheck", "retryReview", "retryChecks", "stopBatch":
 		return role == engineerRole || role == director
 	case "correct":
 		return role == director || role == "Reviewer"
 	case "resolve":
-		return role != "Implementer" && role != "Shipper" && role != "Specialist"
+		return role != "Implementer" && role != shipperRole && role != "Specialist"
 	default:
 		return true
 	}
+}
+
+func releaseField(role, name string) bool {
+	return role == shipperRole || role == engineerRole && name == "request"
 }
 
 func reviewField(role, name string) bool {
@@ -277,7 +281,7 @@ func reviewField(role, name string) bool {
 }
 
 func listSchema() map[string]any {
-	return map[string]any{typeKey: "array", "items": map[string]any{typeKey: stringType}}
+	return map[string]any{typeKey: arrayType, itemsKey: map[string]any{typeKey: stringType}}
 }
 
 func shareCopies(schema map[string]any) {
@@ -287,7 +291,7 @@ func shareCopies(schema map[string]any) {
 			continue
 		}
 		if reflect.DeepEqual(nested, listSchema()) {
-			schema[key] = map[string]any{"$ref": "#/$defs/s"}
+			schema[key] = map[string]any{referenceKey: "#/$defs/s"}
 			continue
 		}
 		if key == findingField {
@@ -295,11 +299,11 @@ func shareCopies(schema map[string]any) {
 			continue
 		}
 		if key == "observe" {
-			schema[key] = map[string]any{"$ref": "#/properties/finding"}
+			schema[key] = map[string]any{referenceKey: "#/properties/finding"}
 			continue
 		}
 		if key == "subject" {
-			schema[key] = map[string]any{"$ref": "#/properties/finding/properties/subject"}
+			schema[key] = map[string]any{referenceKey: "#/properties/finding/properties/subject"}
 			continue
 		}
 		shareCopies(nested)

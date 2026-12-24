@@ -87,60 +87,83 @@ func (c *Controller) change(ctx context.Context, id string, apply func(*state) b
 // carry takes one batch through its record and gives every member the shared
 // receipt. Each step can repeat after a crash, because each finds what it did.
 func (c *Controller) carry(ctx context.Context, l *lane, b *v1.ShippingBatch, designs []*state) error {
-	host := find(designs, b.Host)
+	host, r := find(designs, b.Host), hosted(designs, b)
 	combined := b.Host == b.Id
-	if b.State == batchActive {
-		switch {
-		case combined && host == nil:
-			return c.combine(ctx, b, designs)
-		case host == nil:
-			return nil
-		case !combined && hosted(designs, b) == nil:
-			return c.change(ctx, b.Host, func(s *state) bool {
-				k := s.candidate(b.Candidate)
-				if !s.publishable(k) || s.closed() {
-					return false
-				}
-				if r := s.release(b.Candidate); r != nil {
-					if r.Batch != "" || r.Released {
-						return false
-					}
-					// It began before the project stated any timing.
-					r.Batch, r.Revision = b.Id, k.Revision
-					return true
-				}
-				s.admitRelease(b, k, b.Destinations)
-				c.history(s, controllerActor, "", "admitted to "+b.Id, b.Why, subject(releaseKind, b.Candidate))
-				return true
-			})
-		}
-	}
-	if host == nil {
+	switch {
+	case host == nil && combined && b.State == batchActive:
+		return c.combine(ctx, b, designs)
+	case host == nil:
 		return nil
+	case r == nil && !combined && b.State == batchActive:
+		return c.admitBatch(ctx, b)
 	}
-	r := hosted(designs, b)
-	if b.State == batchActive && r != nil && (r.Execution == "" || r.Waiting != "") {
+	if b.State == batchDissolved && len(r.GetAttempts()) == 0 {
+		return c.releaseBatch(ctx, b)
+	}
+	if b.State == batchActive && held(r) {
 		// Time or a record may now allow what its last look could not start.
 		c.wakeDesign(b.Host)
 	}
-	if b.State == batchDissolved && r.GetFailure() != restored {
-		return c.releaseBatch(ctx, l, b)
+	if err := c.linkMembers(ctx, b, r); err != nil || !combined {
+		return err
+	}
+	return c.finishBatch(ctx, l, b, host, r, designs)
+}
+
+// held reports a Release that has not begun or that waits for something.
+func held(r *v1.Release) bool { return r != nil && (r.Execution == "" || r.Waiting != "") }
+
+// finishBatch passes on what a combination still learns, and closes its
+// record when nobody can have to decide about it any more.
+func (c *Controller) finishBatch(
+	ctx context.Context,
+	l *lane,
+	b *v1.ShippingBatch,
+	host *state,
+	r *v1.Release,
+	designs []*state,
+) error {
+	if err := c.routeHosted(ctx, host, b); err != nil {
+		return err
+	}
+	if b.State == batchDissolved || b.State == batchReleased && c.done(l, b, r, designs) {
+		return c.close(ctx, b)
+	}
+	return nil
+}
+
+// admitBatch starts the Release of an unchanged Candidate in its own Design.
+func (c *Controller) admitBatch(ctx context.Context, b *v1.ShippingBatch) error {
+	return c.change(ctx, b.Host, func(s *state) bool {
+		k := s.candidate(b.Candidate)
+		if !s.publishable(k) || s.closed() {
+			return false
+		}
+		if r := s.release(b.Candidate); r != nil {
+			if r.Batch != "" || r.Released {
+				return false
+			}
+			// It began before the project stated any timing.
+			r.Batch, r.Revision = b.Id, k.Revision
+			return true
+		}
+		s.admitRelease(b, k, b.Destinations)
+		c.history(s, controllerActor, "", "admitted to "+b.Id, b.Why, subject(releaseKind, b.Candidate))
+		return true
+	})
+}
+
+func (c *Controller) linkMembers(ctx context.Context, b *v1.ShippingBatch, r *v1.Release) error {
+	if r == nil {
+		return nil
 	}
 	for _, m := range b.Members {
-		if r == nil || m.Design == b.Host {
+		if m.Design == b.Host {
 			continue
 		}
 		if err := c.link(ctx, b, m, r); err != nil {
 			return err
 		}
-	}
-	if combined {
-		if err := c.routeHosted(ctx, host, b); err != nil {
-			return err
-		}
-	}
-	if combined && b.State != batchActive && (b.State == batchDissolved || c.done(l, b, r, designs)) {
-		return c.close(ctx, b)
 	}
 	return nil
 }
@@ -172,7 +195,7 @@ func (c *Controller) close(ctx context.Context, b *v1.ShippingBatch) error {
 
 // releaseBatch withdraws whatever a dissolved batch had started. Nothing was
 // written for it, or every write is known and stays in the record.
-func (c *Controller) releaseBatch(ctx context.Context, l *lane, b *v1.ShippingBatch) error {
+func (c *Controller) releaseBatch(ctx context.Context, b *v1.ShippingBatch) error {
 	if b.Host == b.Id {
 		return c.close(ctx, b)
 	}
@@ -358,9 +381,10 @@ func (s *state) instruct(op string, i *v1.ShippingInstruction, now time.Time) er
 	if i.Change != "" && s.change(i.Change) == nil {
 		return invalid("name a Change of this Design")
 	}
-	if !i.Hold && i.WaitSeconds == nil && i.Limit == nil && len(i.Windows) == 0 && !i.IgnoreWindows &&
-		len(i.Approve) == 0 && i.Withdraw == "" {
-		return invalid("say what the instruction does: hold, waitSeconds, limit, windows, ignoreWindows, approve or withdraw")
+	if !decides(i) {
+		return invalid(
+			"say what the instruction does: hold, waitSeconds, limit, windows, ignoreWindows, approve or withdraw",
+		)
 	}
 	if i.Until != 0 && i.Until <= i.From || i.GetWaitSeconds() < 0 || i.GetLimit() < 0 {
 		return invalid("give the instruction an end after its start and no negative setting")
@@ -374,6 +398,11 @@ func (s *state) instruct(op string, i *v1.ShippingInstruction, now time.Time) er
 	}
 	s.Instructions = append(s.Instructions, i)
 	return nil
+}
+
+func decides(i *v1.ShippingInstruction) bool {
+	return i.Hold || i.WaitSeconds != nil || i.Limit != nil || len(i.Windows) > 0 || i.IgnoreWindows ||
+		len(i.Approve) > 0 || i.Withdraw != ""
 }
 
 func windows(all []*v1.ShippingWindow) []selection.Window {

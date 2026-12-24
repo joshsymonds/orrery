@@ -56,8 +56,8 @@ func (u *supplies) edit(ctx context.Context, key string, change func(*v1.Artifac
 	if err != nil {
 		return err
 	}
-	if err = change(record); err != nil {
-		return err
+	if failure := change(record); failure != nil {
+		return failure
 	}
 	data, err := proto.Marshal(&v1.DeliveryRecord{Artifact: record})
 	if err != nil {
@@ -225,7 +225,7 @@ func (c *Controller) produced(
 	}
 	service, err := c.supply(s, k, p.Trusted)
 	if err != nil {
-		return nil, err.Error(), nil
+		return nil, err.Error(), nil //nolint:nilerr // The Release records why it waits.
 	}
 	in := artifactInput(s, k, p)
 	request := artifacts.Request{
@@ -240,7 +240,7 @@ func (c *Controller) produced(
 	}
 	record, err := service.Request(ctx, request)
 	if err != nil {
-		return nil, "the executable is not established: " + err.Error(), nil
+		return nil, "the executable is not established: " + err.Error(), nil //nolint:nilerr // As above.
 	}
 	if record, err = service.Advance(ctx, record.Key); err != nil {
 		return nil, "", fmt.Errorf("prepare the executable: %w", err)

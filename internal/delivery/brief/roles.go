@@ -195,7 +195,11 @@ func (v view) actions() []string {
 			`{"publish":"authorized destination"} installs there, or confirms what is already installed.`,
 			`{"rollout":{"reason":"why"}} examines a stopped rollout again. Add "rollback":["destination"] to restore what it held.`,
 			request,
-			observe, finding, note, ask, wait,
+			observe,
+			finding,
+			note,
+			ask,
+			wait,
 		}
 	}
 }

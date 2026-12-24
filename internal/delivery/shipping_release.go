@@ -276,7 +276,7 @@ func (c *Controller) holdRelease(ctx context.Context, s *state, r *v1.Release, w
 		return nil
 	}
 	r.Waiting = why
-	c.history(s, "controller", "", "release waits", why, subject(releaseKind, r.Candidate))
+	c.history(s, controllerActor, "", "release waits", why, subject(releaseKind, r.Candidate))
 	return c.save(ctx, s)
 }
 
@@ -373,7 +373,7 @@ func (h *shipment) Retrieve(ctx context.Context, digest string, out io.Writer) e
 func (h *shipment) Report(_ context.Context, event rollout.Event) error {
 	sub := subject(releaseKind, h.r.Candidate)
 	detail := strings.TrimSpace(event.Destination + " " + string(event.Outcome) + " " + event.Detail)
-	h.c.history(h.s, "controller", "", "release "+string(event.Kind), capture.Summary(detail), sub)
+	h.c.history(h.s, controllerActor, "", "release "+string(event.Kind), capture.Summary(detail), sub)
 	if event.Kind != rollout.StoppedEvent {
 		return nil
 	}
@@ -432,6 +432,17 @@ func mirror(r *v1.Release, state rollout.State) {
 	}
 }
 
+func destinationID(plan rollout.Plan, path string) string {
+	for _, stage := range plan.Stages {
+		for _, d := range stage.Destinations {
+			if d.Path == path {
+				return d.ID
+			}
+		}
+	}
+	return path
+}
+
 func path(plan rollout.Plan, id string) string {
 	for _, stage := range plan.Stages {
 		for _, d := range stage.Destinations {
@@ -468,8 +479,8 @@ func (c *Controller) permit(
 		return refuse(err.Error())
 	}
 	if r.Batch == "" {
-		if err = c.unbatched(l, policy, designs, s, r, k, dest); err != nil {
-			return rollout.Permit{}, err
+		if failure := c.unbatched(l, policy, designs, s, r, k, dest); failure != nil {
+			return rollout.Permit{}, failure
 		}
 		return rollout.Permit{Approvals: []string{grantApproval}}, nil
 	}
@@ -488,11 +499,11 @@ func (c *Controller) permit(
 	if !s.publishable(k) {
 		return refuse(r.Candidate + " is no longer the accepted work")
 	}
-	if err = c.timing(ctx, l, policy, b, k, in); err != nil {
-		return rollout.Permit{}, err
+	if failure := c.timing(ctx, l, policy, b, k, in); failure != nil {
+		return rollout.Permit{}, failure
 	}
-	if err = holding(in, b.Members, dest); err != nil {
-		return rollout.Permit{}, err
+	if failure := holding(in, b.Members, dest); failure != nil {
+		return rollout.Permit{}, failure
 	}
 	if policy != nil {
 		if err = c.authorizeMembers(ctx, s, k, b); err != nil {
@@ -562,8 +573,8 @@ func (c *Controller) unbatched(
 			Design: s.id, Candidate: k.Submission.Id, Changes: k.Submission.Changes,
 		}},
 	}}}
-	if err = refusedBy(selection.Validate(in, selection.Effect{Batch: k.Submission.Id})); err != nil {
-		return err
+	if failure := refusedBy(selection.Validate(in, selection.Effect{Batch: k.Submission.Id})); failure != nil {
+		return failure
 	}
 	return holding(in, []*v1.ShippingMember{{Design: s.id, Changes: k.Submission.Changes}}, dest)
 }
@@ -609,9 +620,8 @@ func (l *lane) approvals(designs []*state, b *v1.ShippingBatch, dest string, now
 		withdrawn[i.Withdraw] = true
 	}
 	for _, i := range all {
-		if withdrawn[i.Id] || i.From > now.UnixMilli() || i.Until != 0 && i.Until <= now.UnixMilli() ||
-			i.Destination != "" && i.Destination != dest ||
-			i.Design != "" && !slices.ContainsFunc(b.Members, func(m *v1.ShippingMember) bool { return m.Design == i.Design }) {
+		if withdrawn[i.Id] || !inForce(i, now) || i.Destination != "" && i.Destination != dest ||
+			!concerns(i, b.Members) {
 			continue
 		}
 		given.Approvals = append(given.Approvals, i.Approve...)
@@ -620,6 +630,16 @@ func (l *lane) approvals(designs []*state, b *v1.ShippingBatch, dest string, now
 		}
 	}
 	return given
+}
+
+func inForce(i *v1.ShippingInstruction, now time.Time) bool {
+	return i.From <= now.UnixMilli() && (i.Until == 0 || i.Until > now.UnixMilli())
+}
+
+func concerns(i *v1.ShippingInstruction, members []*v1.ShippingMember) bool {
+	return i.Design == "" || slices.ContainsFunc(members, func(m *v1.ShippingMember) bool {
+		return m.Design == i.Design && (i.Change == "" || slices.Contains(m.Changes, i.Change))
+	})
 }
 
 // publishRollout carries a planned Release as far as it can go now. The
@@ -637,8 +657,8 @@ func (c *Controller) publishRollout(
 		return err
 	}
 	c.history(s, r.Execution, m.OperationId, publicationRequested, m.GetPublish(), subject(releaseKind, r.Candidate))
-	if err = c.save(ctx, s); err != nil {
-		return err
+	if failure := c.save(ctx, s); failure != nil {
+		return failure
 	}
 	if _, err = c.engine(s, r, k).Advance(ctx, *recorded); err != nil {
 		return fmt.Errorf("carry out the Release: %w", err)
@@ -677,15 +697,7 @@ func (c *Controller) steer(ctx context.Context, s *state, actor, op string, d *v
 	}
 	choice := rollout.Decision{ID: op, Actor: actor, Reason: capture.Summary(d.Reason)}
 	for _, dest := range d.Rollback {
-		id := dest
-		for _, stage := range recorded.Plan.Stages {
-			for _, known := range stage.Destinations {
-				if known.Path == dest {
-					id = known.ID
-				}
-			}
-		}
-		choice.Rollback = append(choice.Rollback, id)
+		choice.Rollback = append(choice.Rollback, destinationID(recorded.Plan, dest))
 	}
 	e := c.engine(s, r, k)
 	decide := e.Retry

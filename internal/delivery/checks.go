@@ -129,7 +129,7 @@ func (c *Controller) check(ctx context.Context, s *state, k *v1.Candidate) error
 		a = c.newCheck(s, k, id, k.RetryCheck)
 	}
 	k.RunningCheck, k.RetryCheck = a.Id, a.Previous
-	c.history(s, "controller", "", checkStarted, a.Id, a.Subject)
+	c.history(s, controllerActor, "", checkStarted, a.Id, a.Subject)
 	return c.dispatch(ctx, s, a)
 }
 
@@ -219,15 +219,7 @@ func (c *Controller) record(ctx context.Context, s *state, a *v1.CommandAttempt,
 	o.Generation, o.UnixMillis, o.Attempt = a.Agreement, a.Ended, a.Id
 	o.Evidence.Observations, o.Evidence.Limitations, o.Evidence.Blueprints = sources, r.Limit, a.Blueprints
 	a.Observation = o.Id
-	phase := passed
-	switch {
-	case a.Cancel != "":
-		phase = a.Cancel
-	case r.Result.ExitCode < 0:
-		phase = uncertain
-	case r.Result.ExitCode != 0:
-		phase = failed
-	}
+	phase := outcome(a, r)
 	assess(a.Status, phase, fmt.Sprintf("%s (exit %d) %s", phase, r.Result.ExitCode, r.Limit), o.Id, a.Ended)
 	switch {
 	case a.Origin == prepareRole:
@@ -252,9 +244,22 @@ func (c *Controller) record(ctx context.Context, s *state, a *v1.CommandAttempt,
 	return c.save(ctx, s)
 }
 
+func outcome(a *v1.CommandAttempt, r *receipt) string {
+	switch {
+	case a.Cancel != "":
+		return a.Cancel
+	case r.Result.ExitCode < 0:
+		return uncertain
+	case r.Result.ExitCode != 0:
+		return failed
+	default:
+		return passed
+	}
+}
+
 func (c *Controller) applyCheck(s *state, a *v1.CommandAttempt, o *v1.Observation) {
 	k := s.candidate(a.Candidate)
-	c.history(s, "controller", "", "mandatory check", o.Id, a.Subject)
+	c.history(s, controllerActor, "", "mandatory check", o.Id, a.Subject)
 	if k.RunningCheck != a.Id {
 		return
 	}
@@ -349,7 +354,7 @@ func (c *Controller) blockCheck(ctx context.Context, s *state, a *v1.CommandAtte
 	for n, setup := range r.Setup {
 		o := c.observation(
 			s,
-			"controller",
+			controllerActor,
 			fmt.Sprintf("%s/%d", prior.Id, n),
 			a.Manifest.Revision,
 			sub,
@@ -358,10 +363,10 @@ func (c *Controller) blockCheck(ctx context.Context, s *state, a *v1.CommandAtte
 		)
 		o.Attempt, o.Generation, o.UnixMillis = prior.Id, a.Agreement, setup.Ended
 	}
-	o := c.observation(s, "controller", prior.Id, a.Manifest.Revision, sub, nil, r.Result)
+	o := c.observation(s, controllerActor, prior.Id, a.Manifest.Revision, sub, nil, r.Result)
 	o.Attempt, o.Generation, o.UnixMillis = prior.Id, a.Agreement, r.Ended
 	o.Evidence.Limitations = r.Limit
-	c.history(s, "controller", "", "preparation failed", prior.Id, sub)
+	c.history(s, controllerActor, "", "preparation failed", prior.Id, sub)
 	k := s.candidate(a.Candidate)
 	k.RunningCheck, k.RetryCheck = "", ""
 	a.Started, a.Execution, a.Deadline = 0, "", 0
@@ -388,7 +393,7 @@ func (c *Controller) setupObservations(s *state, a *v1.CommandAttempt, r *receip
 		if n > 0 {
 			id += strconv.Itoa(n)
 		}
-		o := c.observation(s, "controller", id, a.Manifest.Revision, a.Subject, setup.Argv, setup.Result)
+		o := c.observation(s, controllerActor, id, a.Manifest.Revision, a.Subject, setup.Argv, setup.Result)
 		o.Generation, o.UnixMillis, o.Attempt = a.Agreement, setup.Ended, a.Id
 		sources = append(sources, o.Id)
 	}

@@ -109,7 +109,7 @@ func (c *Controller) prepared(s *state, a *v1.CommandAttempt, r *receipt) {
 			s.Environment.Status.Condition.Source = a.Id
 		}
 	}
-	c.history(s, "controller", "", "workspace preparation", a.Id, i.Subject)
+	c.history(s, controllerActor, "", "workspace preparation", a.Id, i.Subject)
 }
 
 // Replacement bindings must never race a previous preparation in the

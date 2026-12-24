@@ -386,11 +386,20 @@ func (c *Controller) view(
 	if i.GetReviewTask() != nil {
 		return c.reviewView(ctx, s, i, r)
 	}
+	if r.Part == shippingPart || r.Part == acceptancePart {
+		return c.shipmentView(ctx, s, i, r)
+	}
+	return c.recordView(ctx, s, i, r)
+}
+
+func (c *Controller) recordView(
+	ctx context.Context,
+	s *state,
+	i *v1.Invocation,
+	r *v1.InspectRequest,
+) (*connect.Response[v1.InspectResponse], error) {
 	out := &v1.InspectResponse{Version: s.version}
 	var err error
-	if r.Part == shippingPart || r.Part == acceptancePart {
-		return c.shipmentView(ctx, s, i, r, out)
-	}
 	if r.Part == "diff" {
 		k := s.candidate(r.Id)
 		work, accessErr := knowledge.View(s.Design, i, "work", r.Id)
@@ -408,7 +417,7 @@ func (c *Controller) view(
 	if err != nil {
 		return nil, invalid(err.Error())
 	}
-	if failure := c.restoreView(ctx, s, out.Design, r.Part, actor); failure != nil {
+	if failure := c.restoreView(ctx, s, out.Design, r.Part, i.GetId()); failure != nil {
 		return nil, failure
 	}
 	return connect.NewResponse(out), nil

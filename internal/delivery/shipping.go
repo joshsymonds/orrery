@@ -111,14 +111,9 @@ func (c *Controller) designs(ctx context.Context, l *lane) ([]*state, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list Designs that ship together: %w", err)
 	}
-	for _, b := range l.Batches {
-		if b.State != batchActive {
-			continue
-		}
-		for _, m := range b.Members {
-			if !slices.Contains(ids, m.Design) {
-				ids = append(ids, m.Design)
-			}
+	for _, id := range l.waiting() {
+		if !slices.Contains(ids, id) {
+			ids = append(ids, id)
 		}
 	}
 	out := make([]*state, 0, len(ids))
@@ -126,22 +121,45 @@ func (c *Controller) designs(ctx context.Context, l *lane) ([]*state, error) {
 		if reserved(id) {
 			continue
 		}
-		s, err := c.snapshot(ctx, id)
-		if err != nil {
-			return nil, err
+		s, readErr := c.shares(ctx, id, l.Repository)
+		if readErr != nil {
+			return nil, readErr
 		}
-		if len(s.Agreements) == 0 || s.agreement().Repository != l.Repository {
-			continue
+		if s != nil {
+			out = append(out, s)
 		}
-		if len(s.Candidates) > 0 {
-			// Readiness is the time of the return that completed it.
-			if s, err = c.load(ctx, id); err != nil {
-				return nil, err
-			}
-		}
-		out = append(out, s)
 	}
 	return out, nil
+}
+
+// waiting names the Designs that the lane's unfinished batches cover.
+func (l *lane) waiting() []string {
+	var ids []string
+	for _, b := range l.Batches {
+		if b.State != batchActive {
+			continue
+		}
+		for _, m := range b.Members {
+			ids = append(ids, m.Design)
+		}
+	}
+	return ids
+}
+
+// shares reads a record of the repository, or returns nil for another one's.
+func (c *Controller) shares(ctx context.Context, id, repository string) (*state, error) {
+	s, err := c.snapshot(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if len(s.Agreements) == 0 || s.agreement().Repository != repository {
+		return nil, nil //nolint:nilnil // The row belongs to another project or to a draft.
+	}
+	if len(s.Candidates) == 0 {
+		return s, nil
+	}
+	// Readiness is the time of the return that completed it.
+	return c.load(ctx, id)
 }
 
 // destinations are where the current authority sends a Candidate.
@@ -195,7 +213,8 @@ func (s *state) restrict(p *shippingPolicy, target string) *v1.Design {
 	}
 	for _, ch := range s.Changes {
 		if foreign[ch.Candidate] ||
-			ch.Candidate == "" && len(s.agreement().Destinations) > 0 && p.primary(s.agreement().Destinations) != target {
+			ch.Candidate == "" && len(s.agreement().Destinations) > 0 &&
+				p.primary(s.agreement().Destinations) != target {
 			continue
 		}
 		out.Changes = append(out.Changes, ch)
@@ -346,30 +365,35 @@ func apart(designs []*state) []selection.Relation {
 			}
 		}
 	}
+	why := func(a, b candidate) string {
+		same := sameDestinations(a.s.destinations(a.k), b.s.destinations(b.k))
+		switch {
+		case !same:
+			return "they are authorized for different destinations"
+		case a.k.Revision == b.k.Revision:
+			return ""
+		case a.s.agreement().Artifact != b.s.agreement().Artifact:
+			return "they deliver different artifacts"
+		case a.s.Environment.GetVersion() != b.s.Environment.GetVersion():
+			return "they were checked in different approved environments"
+		case a.s == b.s:
+			return "both belong to one Design, whose Director decides how they combine"
+		default:
+			return ""
+		}
+	}
 	var out []selection.Relation
 	for n, a := range all {
 		for _, b := range all[n+1:] {
-			reason := ""
-			left, right := slices.Sorted(slices.Values(a.s.destinations(a.k))), slices.Sorted(slices.Values(b.s.destinations(b.k)))
-			switch {
-			case a.k.Revision == b.k.Revision && slices.Equal(left, right):
-				continue
-			case !slices.Equal(left, right):
-				reason = "they are authorized for different destinations"
-			case a.s.agreement().Artifact != b.s.agreement().Artifact:
-				reason = "they deliver different artifacts"
-			case a.s.Environment.GetVersion() != b.s.Environment.GetVersion():
-				reason = "they were checked in different approved environments"
-			case a.s == b.s:
-				reason = "both belong to one Design, whose Director decides how they combine"
-			default:
+			reason := why(a, b)
+			if reason == "" {
 				continue
 			}
 			out = append(out, selection.Relation{
 				Kind:   selection.Conflicts,
 				Of:     selection.ChangeRef{Design: a.s.id, Change: a.k.Submission.Changes[0]},
 				With:   selection.ChangeRef{Design: b.s.id, Change: b.k.Submission.Changes[0]},
-				Source: "controller", Reason: reason,
+				Source: controllerActor, Reason: reason,
 			})
 		}
 	}
@@ -394,24 +418,24 @@ func (c *Controller) ship(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	if err = c.approvePolicy(ctx, l.ShippingLane, designs); err != nil {
-		return err
+	if failure := c.approvePolicy(ctx, l.ShippingLane, designs); failure != nil {
+		return failure
 	}
 	l.adopt(designs)
 	policy, invalidPolicy := readPolicy(ctx, l.Repository, l.PolicyRevision)
 	var wake time.Time
 	switch {
 	case invalidPolicy != nil:
-		if err = c.reportPolicy(ctx, designs, invalidPolicy); err != nil {
-			return err
+		if failure := c.reportPolicy(ctx, designs, invalidPolicy); failure != nil {
+			return failure
 		}
 	case policy != nil || l.directed(designs):
 		if wake, err = c.decide(ctx, l, policy, designs); err != nil {
 			return err
 		}
 	}
-	if err = c.saveLane(ctx, l); err != nil {
-		return err
+	if failure := c.saveLane(ctx, l); failure != nil {
+		return failure
 	}
 	c.armLane(gate, id, wake)
 	// A step below can wake this lane again. It takes only other gates.
@@ -436,7 +460,10 @@ func (c *Controller) reportPolicy(ctx context.Context, designs []*state, problem
 		}
 		if err := c.change(ctx, d.id, func(s *state) bool {
 			const cause = "shipping policy invalid"
-			if slices.ContainsFunc(s.History, func(h *v1.HistoryEntry) bool { return h.Cause == cause && h.Detail == why }) {
+			if slices.ContainsFunc(
+				s.History,
+				func(h *v1.HistoryEntry) bool { return h.Cause == cause && h.Detail == why },
+			) {
 				return false
 			}
 			c.history(s, controllerActor, "", cause, why, subject(designKind, s.id))
@@ -506,31 +533,12 @@ func (c *Controller) decide(
 ) (time.Time, error) {
 	var wake time.Time
 	for _, target := range l.targets(policy, designs) {
-		if err := c.settle(ctx, l, policy, target, designs); err != nil {
-			return wake, err
-		}
-		in, err := l.input(policy, designs, target, c.now())
+		next, err := c.decideTarget(ctx, l, policy, target, designs)
 		if err != nil {
 			return wake, err
 		}
-		d, next, err := selection.Decide(in)
-		if err != nil {
-			return wake, fmt.Errorf("select releases for %s: %w", target, err)
-		}
-		if b := in.State.Batch; b != nil && (next.Batch == nil || next.Batch.ID != b.ID) {
-			// Every member already has a receipt of its own.
-			if kept := l.batch(l.batchID(target, b.ID)); kept != nil && kept.State == batchActive {
-				kept.State = batchReleased
-			}
-		}
-		if next.Batch != nil && (in.State.Batch == nil || in.State.Batch.ID != next.Batch.ID) {
-			l.freeze(target, next.Batch, designs)
-		}
-		if err = l.remember(target, next); err != nil {
-			return wake, err
-		}
-		if !d.Wake.IsZero() && (wake.IsZero() || d.Wake.Before(wake)) {
-			wake = d.Wake
+		if !next.IsZero() && (wake.IsZero() || next.Before(wake)) {
+			wake = next
 		}
 	}
 	for _, b := range l.Batches {
@@ -541,6 +549,38 @@ func (c *Controller) decide(
 		}
 	}
 	return wake, nil
+}
+
+// decideTarget settles and selects for one target. It returns when to look again.
+func (c *Controller) decideTarget(
+	ctx context.Context,
+	l *lane,
+	policy *shippingPolicy,
+	target string,
+	designs []*state,
+) (time.Time, error) {
+	if err := c.settle(ctx, l, policy, target, designs); err != nil {
+		return time.Time{}, err
+	}
+	in, err := l.input(policy, designs, target, c.now())
+	if err != nil {
+		return time.Time{}, err
+	}
+	d, next, err := selection.Decide(in)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("select releases for %s: %w", target, err)
+	}
+	was, is := in.State.Batch, next.Batch
+	if was != nil && (is == nil || is.ID != was.ID) {
+		// Every member already has a receipt of its own.
+		if kept := l.batch(l.batchID(target, was.ID)); kept != nil && kept.State == batchActive {
+			kept.State = batchReleased
+		}
+	}
+	if is != nil && (was == nil || was.ID != is.ID) {
+		l.freeze(target, is, designs)
+	}
+	return d.Wake, l.remember(target, next)
 }
 
 func (l *lane) remember(target string, next selection.State) error {
