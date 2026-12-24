@@ -15,6 +15,7 @@ Orrery's job on that Design is over. The record stays readable. No more checks, 
 |---|---|
 | [Durable state and reconciliation](delivery/state.md) | What the database remembers, who acts next, when to wake and when to stop |
 | [Communication contracts](delivery/interfaces.md) | What crosses each boundary, what the model returns and what the framework enforces |
+| [Bounded parallel Review](delivery/bounded-review.md) | Discovery scope, independent stages, correction, closure and limits |
 | [Evidence and evaluation](delivery/evidence.md) | What the owner sees, how to challenge a Candidate and how to tell whether Orrery helps |
 
 ## The nouns
@@ -51,7 +52,7 @@ separate Contract, Epic, Task, Lead Engineer, Planner or Orchestrator in this mo
 | Director | The owner's intent, Design revisions and clarifications, commissioning Changes, resolving interactions between them and judging fulfillment. | Astra High |
 | Engineer | One Change: investigation, architecture, test strategy, implementation, delegation, integration, demonstration and correction. | Opus High |
 | Implementer | One Assignment: local decisions, focused tests, implementation and an honest account of the result or obstacle. | Haiku Medium |
-| Reviewer | Independent acceptance of the exact assembled Candidate, including interactions, omissions and previously reported defects. | Fable High |
+| Reviewer | Independent acceptance of the exact assembled Candidate, including interactions, omissions and previously reported defects. | Opus 5.6 High |
 | Shipper | Combining compatible work for publication, respecting release authority, reconciling partial effects and establishing the actual Release. | Undecided |
 
 The owner controls scope, priorities, agreement and delegated authority. Initially the Director is the conversational

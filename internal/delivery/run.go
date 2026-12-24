@@ -108,6 +108,10 @@ func (c *Controller) reconcile(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
+	defer c.arm(s)
+	if failure := c.reviews(ctx, s); failure != nil {
+		return failure
+	}
 	for _, i := range s.Invocations {
 		if i.State != running && i.State != queued {
 			continue
@@ -142,6 +146,12 @@ func (s *state) owned(i *v1.Invocation) []string {
 }
 
 func (c *Controller) launch(ctx context.Context, s *state, i *v1.Invocation) error {
+	if i.ReviewTask != nil {
+		ok, failure := c.admit(ctx, s, i)
+		if !ok || failure != nil {
+			return failure
+		}
+	}
 	if err := os.MkdirAll(c.root, 0o700); err != nil {
 		return fmt.Errorf("prepare delivery worktrees: %w", err)
 	}
@@ -150,9 +160,8 @@ func (c *Controller) launch(ctx context.Context, s *state, i *v1.Invocation) err
 	start := enginehost.StepStart{
 		DeliveryID: i.Id,
 		Agent:      i.Profile,
-		Prompt:     brief.Prompt(s.Design, i),
-		Schema:     brief.Schema(i.Role),
-		DoneValue:  brief.DoneValue(i.Role),
+		Schema:     brief.Schema(returnRole(i)),
+		DoneValue:  brief.DoneValue(returnRole(i)),
 		Workspace:  repo,
 		Revision:   i.Base,
 		ReadOnly:   len(owned) == 0,
@@ -165,11 +174,16 @@ func (c *Controller) launch(ctx context.Context, s *state, i *v1.Invocation) err
 		start.Schema = ""
 	}
 	var err error
+	if i.ReviewTask != nil {
+		err = c.startReview(ctx, s, i, &start)
+	} else {
+		start.Prompt = brief.Prompt(s.Design, i)
+	}
 	if !start.ReadOnly {
 		start.Workspace = filepath.Join(c.root, i.Id)
 		err = workspace.Checkout(ctx, repo, start.Workspace, i.Base)
 	}
-	if err == nil {
+	if err == nil && i.ReviewTask == nil {
 		_, err = c.steps.Start(ctx, start)
 	}
 	if ctx.Err() != nil {
@@ -178,7 +192,11 @@ func (c *Controller) launch(ctx context.Context, s *state, i *v1.Invocation) err
 	if err != nil {
 		i.State = ended
 		i.Fault = capture.Sanitize(err.Error()).Text
-		s.launchFailed(i)
+		if i.ReviewTask == nil {
+			s.launchFailed(i)
+		} else {
+			i.ReviewTask.Sealed = c.now().UnixMilli()
+		}
 		c.history(s, i.Id, "", "launch failed", i.Fault, i.Subject)
 	} else {
 		if failure := c.started(ctx, s, i, start); failure != nil {
@@ -193,6 +211,24 @@ func (c *Controller) end(ctx context.Context, s *state, i *v1.Invocation, row st
 	i.State = ended
 	s.recordReturn(ctx, i, row)
 	c.history(s, i.Id, "", "return", i.Status, i.Subject)
+	if i.ReviewTask != nil {
+		t := i.ReviewTask
+		t.Sealed = c.now().UnixMilli()
+		// Step end is durable at second resolution. Use it when the
+		// entire second precedes the deadline, including after restart.
+		if !row.Ended.IsZero() && row.Ended.Add(time.Second).UnixMilli() <= t.Deadline {
+			t.Sealed = max(t.Started, row.Ended.UnixMilli())
+		}
+		if usableReturn(i, row) {
+			c.history(s, i.Id, "", "read-only checkout", i.Fault, i.Subject)
+			i.Uncommitted = true
+			i.Fault = ""
+		}
+		if t.Sealed >= t.Deadline {
+			i.Fault = "assignment deadline exceeded"
+		}
+		return
+	}
 	if i.Role != reviewer || i.Fault == "" || usableReturn(i, row) {
 		s.recordOutcome(i)
 	}
@@ -207,7 +243,7 @@ func (c *Controller) end(ctx context.Context, s *state, i *v1.Invocation, row st
 		s.advice(i, "specialist returned")
 		return
 	}
-	s.finishExecution(ctx, i, row)
+	s.finishExecution(ctx, i, row, c.now())
 }
 
 // Earlier contributions are still information for the responsible Engineer.
@@ -230,7 +266,7 @@ func (s *state) lateReturn(i *v1.Invocation) {
 	}
 }
 
-func (s *state) finishExecution(ctx context.Context, i *v1.Invocation, row store.StepRow) {
+func (s *state) finishExecution(ctx context.Context, i *v1.Invocation, row store.StepRow, now time.Time) {
 	if i.Role == engineer && i.Revision != "" && !i.OutsideScope {
 		s.change(i.Subject.Id).Revision = i.Revision
 	}
@@ -238,7 +274,7 @@ func (s *state) finishExecution(ctx context.Context, i *v1.Invocation, row store
 		s.stopped(i)
 		return
 	}
-	s.routeReturn(ctx, i, row)
+	s.routeReturn(ctx, i, row, now)
 }
 
 // Stopping a worker ends its execution. Its Engineer still needs the outcome.
@@ -267,7 +303,7 @@ func usableReturn(i *v1.Invocation, row store.StepRow) bool {
 		(row.ReadOnly || committedReady(i))
 }
 
-func (s *state) routeReturn(ctx context.Context, i *v1.Invocation, row store.StepRow) {
+func (s *state) routeReturn(ctx context.Context, i *v1.Invocation, row store.StepRow, now time.Time) {
 	if i.Fault != "" && (i.Role != engineer || i.Status != blocked) && i.Role != implementer &&
 		!usableReturn(i, row) {
 		if i.Role == reviewer && s.routeCorrections(i, s.candidate(i.Subject.Id)) {
@@ -278,7 +314,7 @@ func (s *state) routeReturn(ctx context.Context, i *v1.Invocation, row store.Ste
 	}
 	switch i.Role {
 	case engineer:
-		s.engineered(i)
+		s.engineered(i, now)
 		if i.Status == ready {
 			s.forwardWork(i)
 		}
@@ -360,7 +396,7 @@ func (s *state) resumeAnswered(i *v1.Invocation) {
 	}
 }
 
-func (s *state) engineered(i *v1.Invocation) {
+func (s *state) engineered(i *v1.Invocation, now time.Time) {
 	ch := s.change(i.Subject.Id)
 	if i.Status != ready {
 		ch.Phase = blocked
@@ -396,6 +432,10 @@ func (s *state) engineered(i *v1.Invocation) {
 	}
 	for _, id := range k.Submission.Changes {
 		s.change(id).Phase = reviewing
+	}
+	if !s.agreement().SingleReviewer {
+		s.beginReview(k, i.Id, "", now)
+		return
 	}
 	r := s.enqueue(reviewer, "candidate", k.Revision, subject(candidateKind, k.Submission.Id))
 	r.Recipient = i.Id
@@ -457,7 +497,7 @@ func (s *state) reviewed(i *v1.Invocation) {
 	}
 	ch := s.change(s.invocation(i.Recipient).Subject.Id)
 	cause := i.Status
-	if i.Status == "changes_requested" {
+	if i.Status == changesRequested {
 		ch.Revision = k.Revision
 		ch.Candidate = ""
 		cause = "correction"
@@ -518,10 +558,7 @@ func (c *Controller) deliver(ctx context.Context, s *state) error {
 func (c *Controller) recoverInvocation(ctx context.Context, s *state, i *v1.Invocation) error {
 	row, err := c.executionRow(ctx, s, i)
 	if errors.Is(err, store.ErrNoStep) {
-		if i.State == queued && s.authorized(i) {
-			return c.launch(ctx, s, i)
-		}
-		return nil
+		return c.missingStep(ctx, s, i)
 	}
 	if err != nil {
 		return fmt.Errorf("recover execution: %w", err)
@@ -582,7 +619,7 @@ func executionReturn(role string, row store.StepRow) (string, string, error) {
 }
 
 func (s *state) recordReturn(ctx context.Context, i *v1.Invocation, row store.StepRow) {
-	status, summary, err := executionReturn(i.Role, row)
+	status, summary, err := executionReturn(returnRole(i), row)
 	if err != nil {
 		i.Fault = capture.Sanitize(row.Reason + " " + err.Error()).Text
 	} else {
@@ -689,7 +726,7 @@ func (s *state) recordOutcome(i *v1.Invocation) {
 		switch i.Status {
 		case accepted:
 			r.Conclusion = v1.Conclusion_CONCLUSION_ACCEPTED
-		case "changes_requested":
+		case changesRequested:
 			r.Conclusion = v1.Conclusion_CONCLUSION_CHANGES_REQUESTED
 		case inconclusive:
 			r.Conclusion = v1.Conclusion_CONCLUSION_INCONCLUSIVE
@@ -811,7 +848,7 @@ func (c *Controller) drain(ctx context.Context) error {
 }
 
 func (s *state) available(ch *v1.Change, i *v1.Invocation) {
-	ch.Phase = "available"
+	ch.Phase = availablePhase
 	used := s.reassemble(ch, i)
 	for _, a := range s.Changes {
 		if a.Generation == s.Generation && slices.Contains(a.Commission.Integrates, ch.Commission.Id) {
@@ -856,7 +893,15 @@ func (s *state) reassemble(ch *v1.Change, i *v1.Invocation) bool {
 			continue
 		}
 		a := s.change(k.Assembler)
-		if a != nil && a != ch && a.Candidate == k.Submission.Id {
+		if a == nil || a == ch {
+			break
+		}
+		r := s.lastReview(k)
+		batch := r.GetStage() != "" && r.Conclusion == v1.Conclusion_CONCLUSION_CHANGES_REQUESTED
+		if batch && s.pendingCorrections(k.Assembler, k.Submission.Changes) {
+			return true
+		}
+		if a.Candidate == k.Submission.Id || batch && a.Candidate == "" {
 			s.inform(a, i.Id, "reassemble")
 			return true
 		}
@@ -931,7 +976,8 @@ func (c *Controller) executionRow(ctx context.Context, s *state, i *v1.Invocatio
 	if err != nil {
 		return row, fmt.Errorf("read step: %w", err)
 	}
-	if row.End != "" || !s.closed() || s.closingDirector(i) {
+	stopReview := i.ReviewTask != nil && (!s.responsible(i) || !c.beforeDeadline(i))
+	if row.End != "" || !stopReview && (!s.closed() || s.closingDirector(i)) {
 		return row, nil
 	}
 	if err = c.steps.Stop(ctx, i.Id); err != nil {
@@ -942,4 +988,16 @@ func (c *Controller) executionRow(ctx context.Context, s *state, i *v1.Invocatio
 		return row, fmt.Errorf("read stopped step: %w", err)
 	}
 	return row, nil
+}
+
+func (c *Controller) missingStep(ctx context.Context, s *state, i *v1.Invocation) error {
+	if i.State == queued && s.authorized(i) {
+		return c.launch(ctx, s, i)
+	}
+	if t := i.ReviewTask; t != nil && (i.State == running || !s.responsible(i)) {
+		i.State, i.Fault = ended, "missing or retired Review step"
+		t.Sealed = c.now().UnixMilli()
+		return c.save(ctx, s)
+	}
+	return nil
 }

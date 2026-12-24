@@ -101,6 +101,11 @@ func (p *deliveryProject) script(t *testing.T) {
 
 func (p *deliveryProject) next(t *testing.T, role, cause string) *deliveryPeer {
 	t.Helper()
+	return p.nextPacket(t, role, cause, 5000)
+}
+
+func (p *deliveryProject) nextPacket(t *testing.T, role, cause string, limit int) *deliveryPeer {
+	t.Helper()
 	guard, stop := waittest.Guard(t)
 	defer stop()
 	select {
@@ -121,7 +126,7 @@ func (p *deliveryProject) next(t *testing.T, role, cause string) *deliveryPeer {
 			header := strings.SplitN(request.Message.Content[0].Text, "\n", 4)
 			matches = len(header) == 4 && header[0] == "# Role: "+role && strings.HasPrefix(header[2], "Cause: "+cause)
 		}
-		if !matches || len(peer.Prompt) > 5000 ||
+		if !matches || len(peer.Prompt) > limit ||
 			strings.Contains(peer.Prompt, "private reasoning") {
 			t.Fatalf("unexpected %s/%s brief %s", role, cause, peer.Prompt)
 		}

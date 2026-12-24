@@ -31,6 +31,9 @@ func (s *state) responsible(i *v1.Invocation) bool {
 	case shipper:
 		return s.publishable(s.candidate(i.Subject.Id)) && s.latest(i)
 	case reviewer:
+		if i.ReviewTask != nil {
+			return s.reviewCurrent(s.reviewFor(i))
+		}
 		if i.Consultation != "" {
 			lead := s.invocation(i.Recipient)
 			return lead != nil && (lead.State == running || lead.Status == inconclusive) &&
@@ -73,7 +76,7 @@ func (c *Controller) Act(
 		if i == nil {
 			return denied("use the assigned session")
 		}
-		if !s.permits(i, m) {
+		if !s.permits(i, m) || !c.beforeDeadline(i) {
 			return stale("this execution cannot act on amended or reassigned work")
 		}
 		if s.Execution == paused && !recordsDuringPause(m) {
@@ -107,7 +110,15 @@ func recordsDuringPause(m *v1.ActRequest) bool {
 }
 
 func (c *Controller) act(ctx context.Context, s *state, i *v1.Invocation, m *v1.ActRequest, out *v1.ActResponse) error {
+	if i.ReviewTask != nil {
+		return c.reviewAction(ctx, s, i, m, out)
+	}
 	switch a := m.Action.(type) {
+	case *v1.ActRequest_Discovery:
+		if i.Role != director {
+			return denied("Director authorization required")
+		}
+		return s.authorizeDiscovery(a.Discovery, c.now())
 	case *v1.ActRequest_Observe, *v1.ActRequest_Finding, *v1.ActRequest_Resolve, *v1.ActRequest_Note:
 		id, err := knowledge.Record(s.Design, i, m, c.now())
 		if err != nil {

@@ -317,11 +317,7 @@ func (c *Controller) recordCheck(ctx context.Context, s *state, run *checkRun) e
 	// outcome still belongs to the command and generation that ran it.
 	if !s.closed() && s.current(k) && slices.Contains(s.requiredChecks(k), obs.Id) {
 		if obs.GetExitCode() != 0 {
-			if ch := s.change(k.Assembler); ch != nil {
-				s.inform(ch, obs.Id, "mandatory check failed")
-			} else {
-				s.direct(obs.Id, "mandatory check failed", k.Revision)
-			}
+			s.checkFailed(k, obs.Id)
 		}
 		s.offer(k)
 	}
@@ -386,4 +382,31 @@ func (s *state) retryWork(id string) error {
 		return stale("select a failed or interrupted check")
 	}
 	return s.retry(id)
+}
+
+func (s *state) checkFailed(k *v1.Candidate, id string) {
+	if r := s.lastReview(
+		k,
+	); r.GetStage() != "" && r.Stage != waitingChecks &&
+		r.Conclusion != v1.Conclusion_CONCLUSION_ACCEPTED {
+		// A correction batch or inconclusive handoff will carry this
+		// evidence. Never launch competing work on the frozen Candidate.
+		return
+	}
+	if ch := s.change(k.Assembler); ch != nil {
+		s.inform(ch, id, "mandatory check failed")
+	} else {
+		s.direct(id, "mandatory check failed", k.Revision)
+	}
+}
+
+// A failure can arrive before the decision or after it. Give the
+// responsible Engineer the same recovery path in either order.
+func (s *state) checkHandoff(k *v1.Candidate) {
+	for _, id := range s.requiredChecks(k) {
+		if id != "" && id != k.RetryCheck &&
+			!slices.ContainsFunc(s.Observations, func(o *v1.Observation) bool { return passedCheck(k, id, o) }) {
+			s.checkFailed(k, id)
+		}
+	}
 }

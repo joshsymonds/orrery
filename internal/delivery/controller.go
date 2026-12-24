@@ -64,7 +64,8 @@ type Controller struct {
 
 type lock struct {
 	sync.Mutex
-	changed chan struct{}
+	changed   chan struct{}
+	stopTimer func() bool
 	// Protected by Controller.mu so a slow reconciliation cannot hold up dispatch.
 	scanning, pending bool
 }
@@ -167,7 +168,8 @@ func (s *state) newHistory() ([]byte, error) {
 
 func (c *Controller) save(ctx context.Context, s *state) error {
 	for _, i := range s.Invocations {
-		if i.State == queued && (s.closed() || i.Generation != s.Generation || !s.responsible(i)) {
+		if i.State == queued && i.GetReviewTask().GetStarted() == 0 &&
+			(s.closed() || i.Generation != s.Generation || !s.responsible(i)) {
 			i.State = retired
 		}
 	}
@@ -391,6 +393,9 @@ func (c *Controller) view(
 	if actor != "" && (i == nil || i.State != running) {
 		return nil, denied("inspect from an active role on this Design")
 	}
+	if i.GetReviewTask() != nil {
+		return c.reviewView(ctx, s, i, r)
+	}
 	out := &v1.InspectResponse{Version: s.version}
 	var err error
 	if r.Part == "diff" {
@@ -519,5 +524,5 @@ func (c *Controller) permits(ctx context.Context, id, execution string) bool {
 		return false
 	}
 	i := s.invocation(execution)
-	return s.authorized(i) && (i.State == running || i.State == queued)
+	return s.authorized(i) && c.beforeDeadline(i) && (i.State == running || i.State == queued)
 }

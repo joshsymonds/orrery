@@ -104,7 +104,8 @@ Use the same two-field shape with the applicable vocabulary at each return bound
 |---|---|---|
 | Implementer | `done`, `blocked` | Claims completion or hands back unfinished work. Engineer inspects the actual contribution in either case. |
 | Engineer | `ready`, `blocked` | Offers the identified Candidate for investigation or explains what prevents progress. Director can resolve an agreement issue. |
-| Reviewer | `accepted`, `changes_requested`, `inconclusive` | Supplies an independent conclusion about the named Candidate. Return defects to the Engineer; expose missing information without pretending rejection or acceptance. |
+| Reviewer investigators | `done`, `blocked` | Seal evidence and any assigned [claims or verdicts](bounded-review.md). Missing verdicts block acceptance. |
+| Accountable Reviewer | `accepted`, `changes_requested`, `awaiting_checks`, `inconclusive` | Supplies an independent conclusion about the named Candidate. Return defects to the Engineer; expose missing information without pretending rejection or acceptance. |
 | Shipper | `released`, `blocked` | Reports a conclusion or unresolved publication. Check actual effects separately, including partial success or a lost reply. |
 | Director | Explicit typed decisions | Owner conversation has no compulsory terminal JSON. A decision such as fulfillment names its subject through a constrained operation. |
 

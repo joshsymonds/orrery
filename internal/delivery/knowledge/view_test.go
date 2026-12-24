@@ -304,6 +304,9 @@ func TestViewIndexStaysCompact(t *testing.T) {
 	d.Findings[0].Evidence.Text, d.Findings[0].Dispositions[0].Explanation = long, long
 	d.Invocations[1].Summary, d.Invocations[1].Fault, d.Invocations[1].Paths = long, long, many
 	d.Waits[0].Reason.Detail = long
+	d.Reviews[0].Plan = &v1.ReviewPlan{Markers: long, Gaps: long}
+	d.Invocations[1].ReviewTask = &v1.ReviewTask{Verdicts: []*v1.Verdict{{Evidence: long}}}
+	d.Findings[0].Claim = &v1.Claim{Reproduce: long}
 	for _, actor := range []string{"", "e-render"} {
 		got := view(t, d, actor, "index", "")
 		text, err := protojson.Marshal(got)

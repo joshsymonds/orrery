@@ -28,7 +28,9 @@ A session transcript can disappear without taking the agreement or the next resp
 
 An Engineer and each Implementer work in linked Git worktrees. The controller checks ancestry and ownership
 and retains exact revisions under Git refs. Review and required checks use separate checkouts of the assembled
-commit. Publication records intent before installation, then records destination observations. A restart
+commit. [Bounded Review](delivery/bounded-review.md) stores assignments, group ranges, limits and outcomes
+in the Design. The controller reconstructs timers and joins sealed returns, using the same step IDs
+after restart. Each independent step receives a stage-specific projection. Publication records intent before installation, then records destination observations. A restart
 cannot infer success from an attempt. The Director records fulfillment against actual Releases. Closed records
 remain readable by ID and leave the recovery scan once outstanding executions are accounted for.
 
