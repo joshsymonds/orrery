@@ -144,21 +144,54 @@ func TestDeliveryMilestoneRetarget(t *testing.T) {
 	p.until(t, func(s *v1.Design) bool { return s.Changes[0].Phase == "accepted" })
 	p.control(t, "say", "message", "Acceptance completes this Design.")
 	d := p.next(t, "Director", "owner message")
-	d.act(
-		t,
-		"amend-target",
-		"commission",
-		fields{
-			"id":         "render",
-			"objective":  "Repair empty list",
-			"owned":      []string{"list", "example"},
-			"blueprints": []string{"empty", "populated"},
-			"target":     "Accepted",
-		},
-	)
+	d.act(t, "amend-target", "commission", fields{"id": "render", "target": "Accepted"})
 	s := p.inspect(t, 0).Design
 	if s.Changes[0].Candidate != "fixed" || len(s.Invocations) != 4 {
 		t.Fatal("retarget discarded acceptance", s.Changes)
 	}
 	d.act(t, "done", "fulfill", fields{"observations": []string{"challenge"}, "explanation": "Accepted as requested"})
+}
+
+func TestDeliveryMilestoneMinimalAgreement(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	a := p.agreement()
+	delete(a, "artifact")
+	delete(a, "destinations")
+	if code, b := p.request(t, "Agree", a); code != 200 {
+		t.Fatal(b)
+	}
+	d := p.next(t, "Director", "agreement")
+	m := orderedChange("render", "list")
+	delete(m, "target")
+	d.act(t, "work", "commission", m)
+	d.finish(t, "done", "Commissioned")
+	e := p.next(t, "Engineer", "commission")
+	e.commit(t, "sed -i 's/:-null/-/' list")
+	e.act(t, "send", "submit", fields{"id": "fixed"})
+	e.finish(t, "ready", "Fixed")
+	p.accept(t)
+	s := p.until(t, func(s *v1.Design) bool { return s.Changes[0].Phase == "accepted" })
+	if len(s.Invocations) != 4 || len(s.Releases) > 0 {
+		t.Fatal("accepted and stranded", s.Notices)
+	}
+	d = p.next(t, "Director", "accepted")
+	d.act(t, "done", "fulfill", fields{"observations": []string{"challenge"}, "explanation": "Agreed work accepted"})
+}
+
+func TestDeliveryMilestoneRetryFailedReview(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	p.repair(t)
+	r := p.next(t, "Reviewer", "candidate")
+	r.send(t, fields{"die": true})
+	p.returned(t, r.Session)
+	p.control(t, "status", "message", "Continue the review")
+	d := p.next(t, "Director", "owner message")
+	d.act(t, "again", "retryReview", "fixed")
+	r = p.next(t, "Reviewer", "retry")
+	r.finish(t, "accepted", "Verified")
+	p.next(t, "Shipper", "accepted")
 }

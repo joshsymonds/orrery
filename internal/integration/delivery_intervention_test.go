@@ -185,6 +185,12 @@ func TestDeliveryJ1UnusedPermission(t *testing.T) {
 			"releases":     []string{"fixed"},
 			"observations": []string{live.Id},
 			"explanation":  "The agreed installation renders the list.",
+			"accounted": []fields{
+				{
+					"subject":     fields{"kind": "SUBJECT_KIND_RELEASE", "id": "fixed"},
+					"explanation": "Second destination was optional.",
+				},
+			},
 		},
 	)
 	director.finish(t, "done", "Delivered")
