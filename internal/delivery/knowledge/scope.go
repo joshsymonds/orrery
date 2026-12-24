@@ -156,7 +156,7 @@ func (s *scope) sees(subject *v1.Subject) bool {
 func (s *scope) read(d *v1.Design) *v1.Design {
 	out := &v1.Design{Generation: d.Generation, Execution: d.Execution}
 	if s.whole {
-		out.Owner, out.Delivered = d.Owner, d.Delivered
+		out.Delivered = d.Delivered
 	}
 	out.Agreements = s.agreements(d)
 	out.Changes = keep(d.Changes, func(c *v1.Change) bool { return s.subjects[changeKind][c.Commission.GetId()] })

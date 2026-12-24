@@ -8,6 +8,7 @@ import (
 )
 
 func TestDeliveryHandoffNewBlocker(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"received", "acknowledged"} {
 		t.Run(mode, func(t *testing.T) {
 			p := newDeliveryProject(t)
@@ -34,6 +35,7 @@ func TestDeliveryHandoffNewBlocker(t *testing.T) {
 }
 
 func TestDeliveryHandoffScratch(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"example", "scratch.log"} {
 		t.Run(name, func(t *testing.T) {
 			p := newDeliveryProject(t)

@@ -64,6 +64,7 @@ func checkStarts(s *v1.Design) int {
 // next controller runs it again in a checkout the interrupted run never touched,
 // and what follows from the check happens once.
 func TestDeliveryJ6InterruptedCheck(t *testing.T) {
+	t.Parallel()
 	for _, end := range []string{"stopped", "killed"} {
 		t.Run(end, func(t *testing.T) {
 			p := newDeliveryProject(t)

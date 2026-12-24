@@ -1,9 +1,6 @@
 -- name: GetDelivery :one
 SELECT id, version, data, closed FROM deliveries WHERE id = $1;
 
--- name: ListOpenDeliveries :many
-SELECT id, version, data, closed FROM deliveries WHERE NOT closed ORDER BY id;
-
 -- name: ListOpenDeliveryIDs :many
 SELECT id FROM deliveries WHERE NOT closed ORDER BY id;
 

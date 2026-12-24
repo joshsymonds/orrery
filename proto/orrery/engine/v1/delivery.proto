@@ -411,7 +411,7 @@ message Design {
   repeated Signal signals = 14;
   repeated Notice notices = 15;
   Fulfillment delivered = 16;
-  string owner = 17;
+  reserved 17;
   // Scoped total for index readers. Use observations to read earlier entries.
   int64 observation_count = 18;
 }

@@ -51,15 +51,22 @@ func (c *Controller) Start(parent context.Context) {
 	c.wg.Go(func() {
 		c.wakeDesign("")
 		var retry <-chan time.Time
+		var last time.Time
+		const multiplier = 2
+		delay := time.Second
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-c.retryScan:
 				if retry == nil {
-					retry = c.intervals.After(time.Second)
+					if c.now().Sub(last) > time.Minute {
+						delay = time.Second
+					}
+					retry = c.intervals.After(delay)
+					delay = min(multiplier*delay, time.Minute)
 				}
-			case <-retry:
+			case last = <-retry:
 				retry = nil
 				c.wakeDesign("")
 			case <-c.wake:
@@ -763,7 +770,7 @@ func (s *state) reassemble(ch *v1.Change, i *v1.Invocation) bool {
 		if k.Generation != s.Generation || !slices.Contains(k.Submission.Changes, ch.Commission.Id) {
 			continue
 		}
-		a := s.assembler(k)
+		a := s.change(k.Assembler)
 		if a != nil && a != ch && a.Candidate == k.Submission.Id {
 			s.inform(a, i.Id, "reassemble")
 			return true

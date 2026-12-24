@@ -88,6 +88,7 @@ func newCheckFixture(t *testing.T, script string, intervals clock.Clock) *checkF
 		Commission: &v1.Commission{Id: "render"}, Generation: 1, Candidate: "fixed", Engineer: "engineer",
 	}}
 	s.Candidates = []*v1.Candidate{{
+		Assembler:  "render",
 		Submission: &v1.Submission{Id: "fixed", Changes: []string{"render"}}, Revision: revision, Generation: 1,
 	}}
 	s.Reviews = []*v1.Review{{Candidate: "fixed", Generation: 1}}

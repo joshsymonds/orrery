@@ -186,14 +186,11 @@ func (s *scope) about(d *v1.Design, subject *v1.Subject) error {
 	return nil
 }
 
-// expects checks that a Blueprint is in the agreement the actor was commissioned under and is the actor's concern.
+// expects checks that a Blueprint is in the agreement the actor was commissioned under.
 func (s *scope) expects(d *v1.Design, id string) error {
 	i := inForce(d, s.actor.Generation)
 	if i < 0 || !slices.ContainsFunc(d.Agreements[i].Blueprints, func(b *v1.Blueprint) bool { return b.Id == id }) {
 		return fmt.Errorf("%w: agreement revision %d has no blueprint %q", ErrNotFound, s.actor.Generation, id)
-	}
-	if !s.subjects[blueprintKind][id] {
-		return s.outside("blueprint", id)
 	}
 	return nil
 }

@@ -43,6 +43,7 @@ func TestDeliveryJ3(t *testing.T) {
 }
 
 func TestDeliveryJ4(t *testing.T) {
+	t.Parallel()
 	for _, status := range []string{"done", "blocked", "death", "malformed"} {
 		t.Run(status, func(t *testing.T) {
 			p := newDeliveryProject(t)
@@ -141,6 +142,7 @@ func TestDeliveryJ5(t *testing.T) {
 }
 
 func TestDeliveryJ6(t *testing.T) {
+	t.Parallel()
 	for _, verdict := range []string{"accepted", "inconclusive"} {
 		t.Run(verdict, func(t *testing.T) {
 			p := newDeliveryProject(t)

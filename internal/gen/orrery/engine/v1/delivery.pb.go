@@ -3725,7 +3725,6 @@ type Design struct {
 	Signals      []*Signal              `protobuf:"bytes,14,rep,name=signals,proto3" json:"signals,omitempty"`
 	Notices      []*Notice              `protobuf:"bytes,15,rep,name=notices,proto3" json:"notices,omitempty"`
 	Delivered    *Fulfillment           `protobuf:"bytes,16,opt,name=delivered,proto3" json:"delivered,omitempty"`
-	Owner        string                 `protobuf:"bytes,17,opt,name=owner,proto3" json:"owner,omitempty"`
 	// Scoped total for index readers. Use observations to read earlier entries.
 	ObservationCount int64 `protobuf:"varint,18,opt,name=observation_count,json=observationCount,proto3" json:"observation_count,omitempty"`
 	unknownFields    protoimpl.UnknownFields
@@ -3872,13 +3871,6 @@ func (x *Design) GetDelivered() *Fulfillment {
 		return x.Delivered
 	}
 	return nil
-}
-
-func (x *Design) GetOwner() string {
-	if x != nil {
-		return x.Owner
-	}
-	return ""
 }
 
 func (x *Design) GetObservationCount() int64 {
@@ -4374,7 +4366,7 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\facknowledged\x18\x06 \x01(\bR\facknowledged\x12\x1f\n" +
 	"\vquestion_id\x18\a \x01(\tR\n" +
 	"questionId\x12'\n" +
-	"\x0fsignal_position\x18\b \x01(\x03R\x0esignalPosition\"\xd5\a\n" +
+	"\x0fsignal_position\x18\b \x01(\x03R\x0esignalPosition\"\xc5\a\n" +
 	"\x06Design\x12>\n" +
 	"\n" +
 	"agreements\x18\x01 \x03(\v2\x1e.orrery.engine.v1.AgreeRequestR\n" +
@@ -4398,9 +4390,8 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\x05waits\x18\r \x03(\v2\x1c.orrery.engine.v1.DependencyR\x05waits\x122\n" +
 	"\asignals\x18\x0e \x03(\v2\x18.orrery.engine.v1.SignalR\asignals\x122\n" +
 	"\anotices\x18\x0f \x03(\v2\x18.orrery.engine.v1.NoticeR\anotices\x12;\n" +
-	"\tdelivered\x18\x10 \x01(\v2\x1d.orrery.engine.v1.FulfillmentR\tdelivered\x12\x14\n" +
-	"\x05owner\x18\x11 \x01(\tR\x05owner\x12+\n" +
-	"\x11observation_count\x18\x12 \x01(\x03R\x10observationCount\"\xfc\x02\n" +
+	"\tdelivered\x18\x10 \x01(\v2\x1d.orrery.engine.v1.FulfillmentR\tdelivered\x12+\n" +
+	"\x11observation_count\x18\x12 \x01(\x03R\x10observationCountJ\x04\b\x11\x10\x12\"\xfc\x02\n" +
 	"\x0eDeliveryRecord\x120\n" +
 	"\x06design\x18\x01 \x01(\v2\x18.orrery.engine.v1.DesignR\x06design\x12P\n" +
 	"\n" +

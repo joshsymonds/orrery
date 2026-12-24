@@ -230,7 +230,7 @@ func TestRecordRefusesWithoutEffect(t *testing.T) {
 		},
 		{"unrelated observation", "r2", citing("sink-full"), ErrForbidden},
 		{"another Change", "e-render", about(v1.SubjectKind_SUBJECT_KIND_CHANGE, "audit"), ErrForbidden},
-		{"another Change's Blueprint", "e-render", observe(&v1.Evidence{Text: "Seen", Blueprints: []string{"logged"}}), ErrForbidden},
+		{"unagreed Blueprint", "e-render", observe(&v1.Evidence{Text: "Seen", Blueprints: []string{"unagreed"}}), ErrNotFound},
 		{"another Assignment", "i-left", about(v1.SubjectKind_SUBJECT_KIND_ASSIGNMENT, "right"), ErrForbidden},
 		{"Implementer on the Change", "i-left", about(v1.SubjectKind_SUBJECT_KIND_CHANGE, "render"), ErrForbidden},
 		{"another candidate", "r2", about(v1.SubjectKind_SUBJECT_KIND_CANDIDATE, "k9"), ErrForbidden},

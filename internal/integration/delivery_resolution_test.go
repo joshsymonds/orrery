@@ -9,6 +9,7 @@ import (
 
 // A Reviewer experiments in its own scratch checkout, then gives a valid verdict.
 func TestDeliveryResolutionVerdictAfterExperiment(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, script, status string }{
 		{"edit-accepted", "echo 'echo experiment' >>list", "accepted"},
 		{"edit-changes", "echo 'echo experiment' >>list", "changes_requested"},
@@ -72,6 +73,7 @@ func TestDeliveryResolutionProfileOnlyAmendment(t *testing.T) {
 }
 
 func TestDeliveryResolutionReviewerFailure(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"launch", "death"} {
 		t.Run(mode, func(t *testing.T) {
 			p := newDeliveryProject(t)

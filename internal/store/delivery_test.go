@@ -16,7 +16,7 @@ import (
 
 func saveDelivery(t *testing.T, s *Store, record DeliveryRecord) {
 	t.Helper()
-	if err := s.SaveDelivery(t.Context(), record); err != nil {
+	if err := s.SaveDeliveryVersion(t.Context(), record, nil, nil); err != nil {
 		t.Fatalf("SaveDelivery(%s version %d) = %v", record.ID, record.Version, err)
 	}
 }
@@ -31,12 +31,9 @@ func checkDelivery(t *testing.T, s *Store, want DeliveryRecord) {
 
 func checkOpenDeliveries(t *testing.T, s *Store, want ...DeliveryRecord) {
 	t.Helper()
-	got, err := s.OpenDeliveries(t.Context())
-	if err != nil || len(got) != len(want) || (len(want) > 0 && !reflect.DeepEqual(got, want)) {
-		t.Errorf("OpenDeliveries = %+v, %v; want %+v", got, err, want)
-	}
 	wantIDs := make([]string, 0, len(want))
 	for _, record := range want {
+		checkDelivery(t, s, record)
 		wantIDs = append(wantIDs, record.ID)
 	}
 	ids, err := s.OpenDeliveryIDs(t.Context())
@@ -81,7 +78,12 @@ func TestSaveDeliveryRefusesOtherVersions(t *testing.T) {
 		{"version skipped", "design", 4},
 		{"replacement of a missing record", "absent", 2},
 	} {
-		err := s.SaveDelivery(t.Context(), DeliveryRecord{ID: tc.id, Version: tc.version, Data: []byte("late")})
+		err := s.SaveDeliveryVersion(
+			t.Context(),
+			DeliveryRecord{ID: tc.id, Version: tc.version, Data: []byte("late")},
+			nil,
+			nil,
+		)
 		if !errors.Is(err, ErrDeliveryConflict) {
 			t.Errorf("%s: SaveDelivery = %v, want ErrDeliveryConflict", tc.name, err)
 		}
@@ -95,12 +97,12 @@ func TestSaveDeliveryRefusesOtherVersions(t *testing.T) {
 func TestSaveDeliveryRefusesInvalidRecords(t *testing.T) {
 	t.Parallel()
 	s := openSyncStore(t)
-	if err := s.SaveDelivery(t.Context(), DeliveryRecord{Version: 1}); !errors.Is(err, ErrEmptyRowID) {
+	if err := s.SaveDeliveryVersion(t.Context(), DeliveryRecord{Version: 1}, nil, nil); !errors.Is(err, ErrEmptyRowID) {
 		t.Errorf("SaveDelivery without an id = %v, want ErrEmptyRowID", err)
 	}
 	// A version below one can never follow a stored version. Rereading the record would not help the caller.
 	for _, version := range []int64{0, -1} {
-		err := s.SaveDelivery(t.Context(), DeliveryRecord{ID: "design", Version: version})
+		err := s.SaveDeliveryVersion(t.Context(), DeliveryRecord{ID: "design", Version: version}, nil, nil)
 		if err == nil || errors.Is(err, ErrDeliveryConflict) {
 			t.Errorf("SaveDelivery version %d = %v, want a refusal other than a conflict", version, err)
 		}
@@ -121,7 +123,12 @@ func TestClosedDeliveryStaysClosed(t *testing.T) {
 	saveDelivery(t, s, other)
 	saveDelivery(t, s, DeliveryRecord{ID: "design", Version: 2, Data: []byte("delivered"), Closed: true})
 	checkOpenDeliveries(t, s, other, last)
-	err := s.SaveDelivery(t.Context(), DeliveryRecord{ID: "design", Version: 3, Data: []byte("reopened")})
+	err := s.SaveDeliveryVersion(
+		t.Context(),
+		DeliveryRecord{ID: "design", Version: 3, Data: []byte("reopened")},
+		nil,
+		nil,
+	)
 	if !errors.Is(err, ErrDeliveryConflict) {
 		t.Errorf("reopening a closed record = %v, want ErrDeliveryConflict", err)
 	}
@@ -149,7 +156,7 @@ func TestSaveDeliveryAdmitsOneOfConcurrentWriters(t *testing.T) {
 			record := DeliveryRecord{ID: "design", Version: version, Data: fmt.Appendf(nil, "%d from %d", version, i)}
 			go func() {
 				<-start
-				done <- outcome{record, s.SaveDelivery(context.WithoutCancel(t.Context()), record)}
+				done <- outcome{record, s.SaveDeliveryVersion(context.WithoutCancel(t.Context()), record, nil, nil)}
 			}()
 		}
 		close(start)
@@ -176,7 +183,15 @@ func TestSaveDeliveryLeavesNothingWhenCanceled(t *testing.T) {
 	saveDelivery(t, s, want)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := s.SaveDelivery(ctx, DeliveryRecord{ID: "design", Version: 2}); !errors.Is(err, context.Canceled) {
+	if err := s.SaveDeliveryVersion(
+		ctx,
+		DeliveryRecord{ID: "design", Version: 2},
+		nil,
+		nil,
+	); !errors.Is(
+		err,
+		context.Canceled,
+	) {
 		t.Errorf("SaveDelivery on a canceled context = %v, want context.Canceled", err)
 	}
 	checkDelivery(t, s, want)
@@ -217,7 +232,7 @@ func TestDeliveryTableGuards(t *testing.T) {
 // Closed records accumulate and hold whole histories, so listing the open ones must not read them.
 func TestOpenDeliveriesQueryPlan(t *testing.T) {
 	t.Parallel()
-	const name = "ListOpenDeliveries"
+	const name = "ListOpenDeliveryIDs"
 	text, ok := sqlcQueryTexts(t)[name]
 	if !ok {
 		t.Fatalf("query %s is not defined in %s", name, queryPlanSource)

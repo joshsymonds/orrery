@@ -43,6 +43,7 @@ func (p *deliveryProject) git(t *testing.T, args ...string) string {
 
 func newDeliveryProject(t *testing.T) *deliveryProject {
 	t.Helper()
+	t.Parallel()
 	f := newEngineFixture(t)
 	p := &deliveryProject{
 		engineFixture: f,

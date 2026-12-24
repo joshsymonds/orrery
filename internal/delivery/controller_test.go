@@ -226,9 +226,9 @@ func TestRecoveryIsolatesDesignFailures(t *testing.T) {
 	c := New(db, nil, dir, "local", slog.Default(), nil)
 	ids := []string{"a", "b"}
 	for _, id := range ids {
-		if failure := db.SaveDelivery(
+		if failure := db.SaveDeliveryVersion(
 			t.Context(),
-			store.DeliveryRecord{ID: id, Version: 1, Data: []byte{0xff}},
+			store.DeliveryRecord{ID: id, Version: 1, Data: []byte{0xff}}, nil, nil,
 		); failure != nil {
 			t.Fatal(failure)
 		}
@@ -238,8 +238,8 @@ func TestRecoveryIsolatesDesignFailures(t *testing.T) {
 	if reads := counter.Reads("GetDelivery"); reads != len(ids) {
 		t.Errorf("visited %d of %d after error %v", reads, len(ids), failure)
 	}
-	if reads := counter.Reads("ListOpenDeliveries"); reads != 0 {
-		t.Errorf("fetched all Design bodies %d times", reads)
+	if reads := counter.Reads("ListOpenDeliveryIDs"); reads != 1 {
+		t.Errorf("listed open Design IDs %d times", reads)
 	}
 }
 
@@ -420,9 +420,9 @@ func TestRecoveryBacksOff(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	if err := db.SaveDelivery(
+	if err := db.SaveDeliveryVersion(
 		t.Context(),
-		store.DeliveryRecord{ID: "broken", Version: 1, Data: []byte{0xff}},
+		store.DeliveryRecord{ID: "broken", Version: 1, Data: []byte{0xff}}, nil, nil,
 	); err != nil {
 		t.Fatal(err)
 	}

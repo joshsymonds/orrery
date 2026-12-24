@@ -98,8 +98,8 @@ func (s *state) finding(id string) *v1.Finding {
 
 func (s *state) enqueue(role, cause, base string, sub *v1.Subject) *v1.Invocation {
 	hint := role
-	if role == reviewer && cause == "specialist" {
-		hint = "Specialist"
+	if role == "Specialist" {
+		role = reviewer
 	}
 	i := &v1.Invocation{
 		Id:           protocol.NewDeliverySession(hint),
@@ -174,6 +174,17 @@ func (s *state) commission(ctx context.Context, m *v1.Commission) error {
 		return err
 	}
 	ch := s.change(m.Id)
+	if ch != nil && ch.Generation == s.Generation && ch.Commission.Target != m.Target {
+		revised := proto.CloneOf(ch.Commission)
+		revised.Target = m.Target
+		if proto.Equal(revised, m) {
+			ch.Commission = m
+			if k := s.candidate(ch.Candidate); s.accepted(k) {
+				s.offer(k)
+			}
+			return nil
+		}
+	}
 	var prior string
 	if ch != nil {
 		prior = ch.Engineer
@@ -617,6 +628,12 @@ func (s *state) retainWorker(ch *v1.Change, i *v1.Invocation, prior int64) {
 
 func (s *state) retainEngineer(ch *v1.Change, prior int64) {
 	priorEngineer := s.invocation(ch.Engineer)
+	// A return between amendment and retention belongs to the earlier
+	// generation. The Director has now chosen to continue that work.
+	if priorEngineer.Generation == prior && priorEngineer.State == ended &&
+		priorEngineer.Revision != "" && !priorEngineer.OutsideScope && ch.Candidate == "" {
+		ch.Revision = priorEngineer.Revision
+	}
 	s.retainWorker(ch, priorEngineer, prior)
 	if priorEngineer.State == ended && awaits(priorEngineer) {
 		if ch.Engineer != priorEngineer.Id || slices.ContainsFunc(s.Waits, func(w *v1.Dependency) bool {

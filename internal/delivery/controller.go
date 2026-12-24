@@ -118,7 +118,7 @@ func (c *Controller) snapshot(ctx context.Context, id string) (*state, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read Design: %w", err)
 	}
-	record := &v1.DeliveryRecord{Design: &v1.Design{Owner: owner}}
+	record := &v1.DeliveryRecord{Design: &v1.Design{}}
 	if found {
 		if err = proto.Unmarshal(row.Data, record); err != nil {
 			return nil, fmt.Errorf("decode Design: %w", err)

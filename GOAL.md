@@ -464,3 +464,24 @@ results and subscription usage. They are not estimates of tokens or cost.
   including J2 rejection through renewed Review and parallel correction.
   No extra common-path fields or starts are required. Apply that criterion
   to every correction and independent review. Fable on 909a44078 outstanding.
+
+- dc59e02df passed gnomon preflight, check-changed (241s), full check
+  (84.7%, 97 package budgets within limits) and native flake checks.
+  Fable df9f0fb8 on 909a44078 judged conformance with exceptions, engineering
+  not ready. Integration ran in 168s/173s on gnomon, but Fable measured
+  367s and 484s on a loaded host. Let Go run the independent fixtures in
+  parallel, retaining private daemons, deadlines and all checks.
+- 7a98239f3 reproduced discarded acceptance on target-only revision, loss
+  of a retained base, event names selecting specialist tools, refusal to
+  link evidence to another agreed Blueprint and 1s repeated recovery scans.
+  Preserve the Candidate, start from retained work, select tools by role,
+  allow agreed Blueprint links without expanding read or edit scope and
+  back off failed scans up to one minute. Released and Delivered target
+  spellings both require publication of the Change. Only the Director
+  judges Design fulfillment. Document those semantics without introducing
+  additional gates. Removed the unused owner field, legacy assembler
+  fallback, duplicate store save and unused full-row listing. Query plan
+  and store behavior tests now use the production methods.
+  Focused lint, delivery and knowledge race tests, focused store race
+  tests and parallel J1, J4, J6 specialist and retargeting tests passed.
+  Reassess this source independently and on gnomon against dc7b904ef.

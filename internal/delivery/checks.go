@@ -212,7 +212,7 @@ func (c *Controller) recordCheck(ctx context.Context, s *state, run *checkRun) e
 	c.history(s, "controller", "", "mandatory check", obs.Id, sub)
 	if !s.closed() && s.current(k) {
 		if obs.GetExitCode() != 0 {
-			if ch := s.assembler(k); ch != nil {
+			if ch := s.change(k.Assembler); ch != nil {
 				s.inform(ch, obs.Id, "mandatory check failed")
 			} else {
 				s.direct(obs.Id, "mandatory check failed", k.Revision)

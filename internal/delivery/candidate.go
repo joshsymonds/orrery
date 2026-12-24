@@ -424,17 +424,6 @@ func (s *state) reconciled(m *v1.Fulfillment) error {
 	return nil
 }
 
-func (s *state) assembler(k *v1.Candidate) *v1.Change {
-	if k.Assembler != "" {
-		return s.change(k.Assembler)
-	}
-	// Single-Change records written before the assembler was stored.
-	if len(k.Submission.Changes) == 1 {
-		return s.change(k.Submission.Changes[0])
-	}
-	return nil
-}
-
 // retain records an explicit judgment about unchanged work. The Candidate,
 // Review and check observations keep the generations they actually examined.
 func (s *state) retain(a *v1.Accounting) error {

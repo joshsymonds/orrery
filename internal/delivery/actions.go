@@ -147,7 +147,7 @@ func (c *Controller) decision(
 			if strings.TrimSpace(a.Consult) == "" {
 				return invalid("supply the specialist question")
 			}
-			peer := s.enqueue(reviewer, "specialist", i.Base, i.Subject)
+			peer := s.enqueue("Specialist", "specialist", i.Base, i.Subject)
 			peer.Recipient = i.Id
 			peer.Consultation = capture.Sanitize(a.Consult).Text
 			out.Id = peer.Id

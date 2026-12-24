@@ -181,7 +181,10 @@ echo '{"designId":"list","part":"history"}' | orrery delivery inspect
 When several questions share an event, select the ask operation with `questionId`.
 Set `change` on a wait for a Change's retained contribution. Add `requireAcceptance: true`
 to wait for the accepted Candidate revision.
-A Director can revise a commission by using its Change ID again. An explicit owned
+A Director can revise a commission by using its Change ID again. Changing only
+`target` preserves the work and Review. Use `Accepted` if acceptance is sufficient.
+The default, `Released` and `Delivered` all require publication for that Change.
+The Director judges Delivered for the Design as a whole. An explicit owned
 path of `.` covers the repository. Reaffirming an identical agreement keeps the current
 generation and execution. Changing only profiles or check timeouts
 applies to future starts, including queued roles, without advancing the agreement generation. If the Reviewer

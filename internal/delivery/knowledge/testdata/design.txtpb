@@ -2,7 +2,6 @@
 # proto-message: orrery.engine.v1.Design
 generation: 2
 execution: EXECUTION_INTENT_ACTIVE
-owner: "example-owner"
 agreements {
   operation_id: "agree-list" design_id: "list" intent: "Render lists as JSON" repository: "/home/user/project"
   base: "base1" checks: "./check" authorize_work: true destinations: "/home/user/installed" artifact: "list"
