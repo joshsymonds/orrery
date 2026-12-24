@@ -126,3 +126,127 @@ func TestShippingSingleton(t *testing.T) {
 		t.Fatalf("repeated work: %d Reviews, %d checks, %d installs", len(d.Reviews), p.lines(t, "checks"), installs(d))
 	}
 }
+
+// policy commits the project's shipping policy, which the controller reads at
+// the agreed base and never from a Candidate.
+func (p *deliveryProject) policy(t *testing.T, policy fields) {
+	t.Helper()
+	data, err := json.Marshal(policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.MkdirAll(filepath.Join(p.repo, ".orrery"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	stepReadoptWrite(t, filepath.Join(p.repo, ".orrery", "shipping.json"), string(data))
+	p.git(t, "add", ".")
+	p.git(t, "commit", "-qm", "Shipping policy")
+	p.base = p.git(t, "rev-parse", "HEAD")
+}
+
+// The edits of the companions. Only repairList makes the mandatory check pass,
+// so notes carries it too. The two changes merge without a conflict.
+const (
+	repairList = "sed -i 's/:-null/-/' list"
+	writeNotes = repairList + "; echo notes >notes"
+)
+
+// role takes the next peer of a Design.
+func (p *deliveryProject) role(t *testing.T, design, role, cause string) *deliveryPeer {
+	t.Helper()
+	peer := p.next(t, role, cause)
+	if !strings.Contains(peer.Prompt, "Design: "+design+", generation") {
+		t.Fatalf("want %s of Design %s, got %s", role, design, peer.Prompt)
+	}
+	peer.design = design
+	return peer
+}
+
+// started agrees a Design and returns its working Engineer. From here on the
+// Design is a named, plausible companion for others on the same target.
+func (p *deliveryProject) started(t *testing.T, design, owned string) *deliveryPeer {
+	t.Helper()
+	a := p.agreement()
+	a["designId"], a["operationId"] = design, "agree-"+design
+	if code, body := p.request(t, "Agree", a); code != 200 {
+		t.Fatal(body)
+	}
+	d := p.role(t, design, "Director", "agreement")
+	d.act(t, "commission", "commission", fields{
+		"id": design + "-change", "objective": "Deliver " + design,
+		"blueprints": []string{"empty", "populated"}, "owned": []string{owned},
+	})
+	d.finish(t, "done", "Commissioned")
+	return p.role(t, design, "Engineer", "commission")
+}
+
+// accepted carries an Engineer's Design to independent acceptance of its one
+// Candidate, named after the Design, and returns the revision.
+func (p *deliveryProject) accepted(t *testing.T, e *deliveryPeer, script string) string {
+	t.Helper()
+	revision := e.commit(t, script)
+	e.act(t, "submit", "submit", fields{"id": e.design + "-candidate"})
+	e.finish(t, "ready", "Both examples pass")
+	p.role(t, e.design, "Reviewer", "candidate").finish(t, "accepted", "Conforms")
+	return revision
+}
+
+// Journey 2. Two Designs finish inside one hold. They ship as one frozen
+// combination that was accepted in its own right, and a third arrival waits.
+func TestShippingPair(t *testing.T) {
+	p := newDeliveryProject(t)
+	p.policy(t, fields{"holdSeconds": 600, "batchLimit": 2})
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	list, notes := p.started(t, "list", "list"), p.started(t, "notes", ".")
+	first := p.accepted(t, list, repairList)
+	if held := p.shipping(t).Shipping; len(held.Ready) != 1 || len(held.Coming) != 1 || len(held.Batches) != 0 {
+		t.Fatalf("the first Candidate should wait for the named companion: %+v", held)
+	}
+	second := p.accepted(t, notes, writeNotes)
+
+	view := p.shipping(t)
+	if len(view.Shipping.Batches) != 1 || len(view.Shipping.Batches[0].Members) != 2 {
+		t.Fatalf("both accepted Candidates belong in one batch: %+v", view)
+	}
+	frozen := fmt.Sprint(view.Shipping.Batches[0].Members)
+	p.accepted(t, p.started(t, "late", "."), repairList+"; echo late >late")
+	if after := p.shipping(t); fmt.Sprint(after.Shipping.Batches[0].Members) != frozen {
+		t.Fatalf("a later arrival changed the frozen batch: %+v", after)
+	}
+	shipper := p.next(t, "Shipper", "accepted")
+	for _, revision := range []string{first, second} {
+		if !strings.Contains(shipper.Prompt, revision) {
+			t.Fatalf("the combination does not name source %s: %s", revision, shipper.Prompt)
+		}
+	}
+}
+
+// Journey 10. The controller dies after the one external effect and before the
+// second Director hears of it. Both Designs recover the same receipt, nothing
+// is installed again, and each Director decides alone.
+func TestShippingSharedReceipt(t *testing.T) {
+	p := newDeliveryProject(t)
+	p.policy(t, fields{"holdSeconds": 600, "batchLimit": 2})
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	first, second := p.started(t, "list", "list"), p.started(t, "notes", ".")
+	p.accepted(t, first, repairList)
+	p.accepted(t, second, writeNotes)
+	shipper := p.next(t, "Shipper", "accepted")
+	shipper.act(t, "install", "publish", p.target)
+	killOrreryd(t, daemon)
+	daemon = p.startOrreryd(t, true)
+	shipper.finish(t, "released", "Installed once")
+	for range 2 {
+		p.next(t, "Director", "released")
+	}
+	list, notes := p.design(t, "list"), p.design(t, "notes")
+	if len(list.Releases) != 1 || len(notes.Releases) != 1 || installs(list, notes) != 1 ||
+		list.Releases[0].Attempts[0].OperationId != notes.Releases[0].Attempts[0].OperationId {
+		t.Fatalf("want one shared receipt and one write: %v %v", list.Releases, notes.Releases)
+	}
+	if list.Delivered != nil || notes.Delivered != nil {
+		t.Fatal("a receipt decided fulfillment")
+	}
+}
