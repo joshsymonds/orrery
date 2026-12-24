@@ -43,6 +43,12 @@ func Prompt(d *v1.Design, i *v1.Invocation) string {
 	default:
 		p.shipper(v)
 	}
+	for _, h := range slices.Backward(d.GetHistory()) {
+		if h.Cause == "note" && about(h.Subject, i.GetSubject().GetKind(), i.GetSubject().GetId()) {
+			p.line("Latest note (see history)", clip(h.Detail, maxExtract))
+			break
+		}
+	}
 	p.attention(v)
 	p.finish(v)
 	return p.out.String()

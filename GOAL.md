@@ -752,3 +752,14 @@ results and subscription usage. They are not estimates of tokens or cost.
   predecessor observations without granting a former Engineer current work.
   Eight selected journeys, lint, delivery packages and focused CLI/MCP
   passed. Freeze again for independent review and exact gnomon verification.
+- 8cbcaba64 passed all gnomon gates (84.4%, integration 277.1 CPU
+  seconds). Fable passed both assessments. Astra held. Both reviewers
+  reproduced a check bypass by accounting for a Change while still citing
+  its Release. AddedCheckAfterRelease and DeviceBeforeRetention failed
+  first at bc04d7faa. d3a319a94 validates every cited Release and restores
+  the answered wait upon retention. 87 selected journeys passed, then
+  five after extracting Release validation. J8 also failed on a missing
+  predecessor note. Include one bounded extract on the same subject with
+  a history pointer. 24 selected journeys, focused lint, delivery packages
+  and focused CLI/MCP passed. Freeze for independent reassessment and
+  exact-source gnomon verification.
