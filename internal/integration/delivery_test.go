@@ -18,6 +18,7 @@ import (
 type deliveryProject struct {
 	*engineFixture
 	requests           chan net.Conn
+	bounded            bool
 	extra              string
 	repo, target, base string
 }
@@ -97,12 +98,13 @@ func (p *deliveryProject) request(t *testing.T, method string, input any) (int, 
 
 func (p *deliveryProject) agreement() map[string]any {
 	return map[string]any{
-		"operationId": "agree-list",
-		"designId":    "list",
-		"intent":      "Render lists as JSON",
-		"repository":  p.repo,
-		"base":        p.base,
-		"checks":      []string{"./check"},
+		"operationId":    "agree-list",
+		"singleReviewer": !p.bounded,
+		"designId":       "list",
+		"intent":         "Render lists as JSON",
+		"repository":     p.repo,
+		"base":           p.base,
+		"checks":         []string{"./check"},
 		"blueprints": []map[string]string{
 			{"id": "empty", "expected": "list prints []"},
 			{"id": "populated", "expected": "list 3 prints [3]"},

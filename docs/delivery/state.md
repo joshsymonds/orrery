@@ -34,7 +34,7 @@ The same facts must serve the owner interface, a replacement Engineer and a futu
 | Change | Design and Blueprint references, objective, base, authorization and target | One current Engineer, prior assignments of responsibility, decisions, retained work, Candidate, unresolved findings and next cause for progress |
 | Assignment | Change, brief, interface or reference, scope and allowed work | Implementer, step and workspace references, base, partial work, commits, return, checks, observations and disposition by the Engineer |
 | Candidate | Immutable assembled identity, base, exact inputs and constituent revisions | Checks on their actual subjects, demonstrations, Reviews, differences from previous Candidates and what used this one |
-| Review | Requested investigation, agreement revision, exact Candidate and independent reviewer | Challenges, findings, corrections, prior dispositions, remaining uncertainty and attributed conclusion |
+| Review | [Pass allowance, scope and deadline](bounded-review.md), requested investigation, agreement revision, exact Candidate and independent reviewer | Challenges, findings, corrections, prior dispositions, remaining uncertainty and attributed conclusion |
 | Release | Authorized Candidate, publication request, intended effects and destinations | Per-destination attempts, observed effects, outstanding uncertainty, resulting versions and post-publication observations |
 | Observation and Finding | Subject, origin and attribution | [Evidence, limitations, references and later assessments](evidence.md#what-to-keep) |
 

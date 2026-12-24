@@ -295,6 +295,9 @@ func maskAgreement(a *v1.AgreeRequest) {
 }
 
 func validateAgreement(ctx context.Context, a *v1.AgreeRequest) error {
+	if a.ReviewLimits.GetOverlapPercent() > sharedPercent {
+		return invalid("shared context cannot exceed 20 percent")
+	}
 	if !filepath.IsAbs(a.Repository) || a.Intent == "" || len(a.Blueprints) == 0 {
 		return invalid("supply an absolute repository, intent and Blueprints")
 	}
@@ -377,6 +380,9 @@ func (c *Controller) applyAgreement(ctx context.Context, s *state, a *v1.AgreeRe
 	s.Draft = nil
 	cause := "agreement"
 	if s.Generation > 0 {
+		if a.SingleReviewer && !s.agreement().SingleReviewer {
+			return denied("keep bounded Review on this Design")
+		}
 		if a.Repository != s.agreement().Repository {
 			return invalid("a different repository needs a new Design")
 		}
@@ -441,7 +447,7 @@ func settingsOnly(before, after *v1.AgreeRequest) bool {
 
 func (s *state) retireQueued() {
 	for _, i := range s.Invocations {
-		if i.State == queued {
+		if i.State == queued && i.GetReviewTask().GetStarted() == 0 {
 			i.State = retired
 		}
 	}
@@ -487,6 +493,8 @@ func (c *Controller) Control(
 
 func (c *Controller) control(ctx context.Context, s *state, m *v1.ControlRequest) error {
 	switch a := m.Action.(type) {
+	case *v1.ControlRequest_Discovery:
+		return s.authorizeDiscovery(a.Discovery, c.now())
 	case *v1.ControlRequest_Message:
 		return s.message(m.OperationId, a.Message)
 	case *v1.ControlRequest_Observe:
@@ -573,6 +581,9 @@ func (s *state) execution(intent v1.ExecutionIntent) error {
 
 func (s *state) retry(id string) error {
 	i := s.invocation(id)
+	if i.GetReviewTask() != nil {
+		return stale("bounded Review cannot be retried as a step")
+	}
 	if i.GetRole() == shipper {
 		if s.release(i.Subject.Id).GetReleased() {
 			return stale("already released")

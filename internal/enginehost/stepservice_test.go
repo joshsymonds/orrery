@@ -704,3 +704,30 @@ func TestStepStartNativeAssignment(t *testing.T) {
 		}
 	}
 }
+
+func TestReviewStepsAreIsolated(t *testing.T) {
+	fake := &fakeStepCommands{row: fullStepRow()}
+	service := stepService{steps: fake}
+	actor := protocol.NewDeliverySession("verification")
+	finder := protocol.NewDeliverySession("discovery")
+	read := connect.NewRequest(&v1.StepStatusRequest{Id: finder})
+	read.Header().Set(protocol.HeaderSession, actor)
+	_, err := service.StepStatus(t.Context(), read)
+	if connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Errorf("peer transcript allowed: %v", err)
+	}
+	send := connect.NewRequest(&v1.NudgeStepRequest{Id: finder, Text: "continue"})
+	send.Header().Set(protocol.HeaderSession, actor)
+	_, err = service.NudgeStep(t.Context(), send)
+	if connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Errorf("peer messaging allowed: %v", err)
+	}
+	start := connect.NewRequest(
+		&v1.StartStepRequest{Agent: "reviewer", Prompt: "again", Schema: "{}", Workspace: "/work"},
+	)
+	start.Header().Set(protocol.HeaderSession, actor)
+	_, err = service.StartStep(t.Context(), start)
+	if connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Errorf("dispatch allowed: %v", err)
+	}
+}

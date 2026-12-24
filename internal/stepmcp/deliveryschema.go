@@ -6,15 +6,22 @@ import (
 
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
 // The JSON Schema key of a type, and the types of the objects and strings of a delivery request.
 const (
-	eventField   = "event"
-	engineerRole = "Engineer"
-	typeKey      = "type"
-	objectType   = "object"
-	stringType   = "string"
+	actRequestName = "ActRequest"
+	operationField = "operationId"
+	decisionField  = "decision"
+	findingField   = "finding"
+	discoveryRole  = "discovery"
+	eventField     = "event"
+	engineerRole   = "Engineer"
+	typeKey        = "type"
+	objectType     = "object"
+	stringType     = "string"
 )
 
 // deliveryRequired returns the fields each Delivery message must carry to mean anything, by message and JSON name. The
@@ -24,9 +31,9 @@ func deliveryRequired() map[protoreflect.Name][]string {
 	const explanation = "explanation"
 	return map[protoreflect.Name][]string{
 		"SubmitDesignsRequest": {"designs"},
-		"DesignSubmission":     {"operationId", designID, "decision", "ownerInstruction"},
+		"DesignSubmission":     {operationField, designID, decisionField, "ownerInstruction"},
 		"Blueprint":            {"id", "expected"},
-		"ActRequest":           {"operationId", designID, "generation"},
+		actRequestName:         {operationField, designID, "generation"},
 		"InspectRequest":       {designID, "part"},
 		"Commission":           {"id"},
 		"Delegate":             {"id", "title", "brief"},
@@ -35,12 +42,18 @@ func deliveryRequired() map[protoreflect.Name][]string {
 		"Evidence":             {"text"},
 		"WaitRequest":          {eventField, "detail"},
 		"Signal":               {eventField},
-		"Disposition":          {"finding", explanation},
+		"Disposition":          {findingField, explanation},
 		"Fulfillment":          {explanation},
 		"Accounting":           {"subject", explanation},
 		"Assessment":           {"assignment", explanation},
-		"Correction":           {"change", "finding"},
+		"Correction":           {"change", findingField},
 		"Capture":              {"argv"},
+		"DiscoveryGrant": {
+			"candidate",
+			"risk",
+		},
+		"Claim":   {"failure", "anchor", "reproduce"},
+		"Verdict": {findingField, "result", "evidence"},
 	}
 }
 
@@ -68,6 +81,12 @@ func requestSchema(message proto.Message, role string) (json.RawMessage, error) 
 	if err != nil {
 		return nil, err
 	}
+	// The unrestricted schema contains the long SubjectKind enum four times.
+	// Point the other copies at the Finding's definition. Role-specific
+	// schemas stand alone even when that action is absent.
+	if _, ok := message.(*v1.ActRequest); ok && role == "" {
+		shareSubjectKinds(schema)
+	}
 	text, err := json.Marshal(schema)
 	if err != nil {
 		return nil, fmt.Errorf("encode input schema: %w", err)
@@ -91,10 +110,10 @@ func messageSchema(message protoreflect.MessageDescriptor, role string) (map[str
 		if err != nil {
 			return nil, err
 		}
-		if note := notes[field.FullName()]; note != "" {
+		if note := notes[field.FullName()]; note != "" && (message.Name() != actRequestName || role != "") {
 			property["description"] = note
 		}
-		if message.Name() == "ActRequest" {
+		if message.Name() == actRequestName {
 			actionInputs(property, field.JSONName(), role)
 		}
 		properties[field.JSONName()] = property
@@ -202,8 +221,14 @@ func WithDeliveryRole(role string) Option {
 
 func offered(role, name string) bool {
 	const director = "Director"
+	switch role {
+	case discoveryRole, "verification", "materiality", "closure", decisionField:
+		return reviewField(role, name)
+	}
 	switch name {
-	case "commission", "fulfill", "retain":
+	case "claim", "verdict":
+		return false
+	case discoveryRole, "commission", "fulfill", "retain":
 		return role == director
 	case "submit", "assess", "delegate":
 		return role == engineerRole
@@ -219,5 +244,34 @@ func offered(role, name string) bool {
 		return role != "Implementer" && role != "Shipper" && role != "Specialist"
 	default:
 		return true
+	}
+}
+
+func reviewField(role, name string) bool {
+	switch name {
+	case operationField, "generation", "designId", "part", "id", "capture":
+		return true
+	case "correct":
+		return role == decisionField
+	case "claim":
+		return role == discoveryRole
+	case "verdict":
+		return role != discoveryRole && role != decisionField
+	default:
+		return false
+	}
+}
+
+func shareSubjectKinds(schema map[string]any) {
+	for key, property := range schema {
+		nested, ok := property.(map[string]any)
+		if !ok || key == findingField {
+			continue
+		}
+		if key == "kind" {
+			schema[key] = map[string]any{"$ref": "#/properties/finding/properties/subject/properties/kind"}
+			continue
+		}
+		shareSubjectKinds(nested)
 	}
 }

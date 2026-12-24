@@ -76,6 +76,9 @@ func (s *state) submissionPaths(k *v1.Candidate) ([]string, error) {
 			return nil, denied("ask the Director to include this Change for integration")
 		}
 		ch := s.change(id)
+		if last, _ := s.priorReview(id); last != nil && last.Stage != "" && last.Sealed == 0 && s.reviewCurrent(last) {
+			return nil, stale("frozen Candidate under Review, Director must explicitly supersede the commission")
+		}
 		if ch == nil || ch.Generation != s.Generation {
 			return nil, stale("select current Changes")
 		}
@@ -119,6 +122,9 @@ func (s *state) correct(i *v1.Invocation, m *v1.Correction) error {
 	f := s.finding(m.Finding)
 	if ch == nil || f == nil || ch.Generation != s.Generation {
 		return invalid("select a Change and Finding")
+	}
+	if f.Claim != nil {
+		return denied("Review routes verified blockers in one batch")
 	}
 	if f.CorrectionChange != "" && int64(len(f.Dispositions)) == f.DispositionsBeforeCorrection {
 		return stale("select an open, unrouted Finding")
@@ -446,6 +452,9 @@ func (s *state) retryReview(i *v1.Invocation, id string) error {
 		return denied("select a current Candidate in your commission")
 	}
 	r := s.lastReview(k)
+	if r.GetStage() != "" {
+		return stale("bounded Review cannot refresh discovery, inspect its gap or retry the check")
+	}
 	if r == nil || s.invocation(r.Execution).Stopped {
 		return stale("select an inconclusive or failed Review")
 	}

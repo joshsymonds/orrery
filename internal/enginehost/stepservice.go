@@ -38,7 +38,12 @@ type stepService struct {
 }
 
 // ready returns the refusal every step RPC gets when there is no step store.
-func (s *stepService) ready() error {
+func (s *stepService) ready(session string) error {
+	if protocol.DeliverySession(session) {
+		return errors.Join(
+			connect.NewError(connect.CodePermissionDenied, errors.New("use the commissioned Delivery tools")),
+		)
+	}
 	if s.steps == nil {
 		return errors.Join(connect.NewError(connect.CodeUnavailable, errors.New(stepsUnavailableMessage)))
 	}
@@ -49,7 +54,7 @@ func (s *stepService) StartStep(
 	ctx context.Context,
 	req *connect.Request[v1.StartStepRequest],
 ) (*connect.Response[v1.StartStepResponse], error) {
-	if err := s.ready(); err != nil {
+	if err := s.ready(req.Header().Get(protocol.HeaderSession)); err != nil {
 		return nil, err
 	}
 	// A step's end goes back to its caller, so a call that names no caller is refused before anything is started.
@@ -132,7 +137,7 @@ func (s *stepService) StopStep(
 	ctx context.Context,
 	req *connect.Request[v1.StopStepRequest],
 ) (*connect.Response[v1.StopStepResponse], error) {
-	if err := s.ready(); err != nil {
+	if err := s.ready(req.Header().Get(protocol.HeaderSession)); err != nil {
 		return nil, err
 	}
 	if err := s.steps.Stop(ctx, req.Msg.GetId()); err != nil {
@@ -145,7 +150,7 @@ func (s *stepService) StepStatus(
 	ctx context.Context,
 	req *connect.Request[v1.StepStatusRequest],
 ) (*connect.Response[v1.StepStatusResponse], error) {
-	if err := s.ready(); err != nil {
+	if err := s.ready(req.Header().Get(protocol.HeaderSession)); err != nil {
 		return nil, err
 	}
 	row, err := s.steps.Status(ctx, req.Msg.GetId())
@@ -164,7 +169,7 @@ func (s *stepService) ReadStepResult(
 	ctx context.Context,
 	req *connect.Request[v1.ReadStepResultRequest],
 ) (*connect.Response[v1.ReadStepResultResponse], error) {
-	if err := s.ready(); err != nil {
+	if err := s.ready(req.Header().Get(protocol.HeaderSession)); err != nil {
 		return nil, err
 	}
 	row, err := s.steps.Status(ctx, req.Msg.GetId())
@@ -185,7 +190,7 @@ func (s *stepService) ReadStepCheck(
 	ctx context.Context,
 	req *connect.Request[v1.ReadStepCheckRequest],
 ) (*connect.Response[v1.ReadStepCheckResponse], error) {
-	if err := s.ready(); err != nil {
+	if err := s.ready(req.Header().Get(protocol.HeaderSession)); err != nil {
 		return nil, err
 	}
 	row, err := s.steps.Status(ctx, req.Msg.GetId())
@@ -204,7 +209,7 @@ func (s *stepService) ListSteps(
 	ctx context.Context,
 	req *connect.Request[v1.ListStepsRequest],
 ) (*connect.Response[v1.ListStepsResponse], error) {
-	if err := s.ready(); err != nil {
+	if err := s.ready(req.Header().Get(protocol.HeaderSession)); err != nil {
 		return nil, err
 	}
 	var listings []store.StepListing
@@ -236,7 +241,7 @@ func (s *stepService) HoldStep(
 	ctx context.Context,
 	req *connect.Request[v1.HoldStepRequest],
 ) (*connect.Response[v1.HoldStepResponse], error) {
-	if err := s.ready(); err != nil {
+	if err := s.ready(req.Header().Get(protocol.HeaderSession)); err != nil {
 		return nil, err
 	}
 	if err := s.steps.Hold(ctx, req.Msg.GetId()); err != nil {
@@ -249,7 +254,7 @@ func (s *stepService) NudgeStep(
 	ctx context.Context,
 	req *connect.Request[v1.NudgeStepRequest],
 ) (*connect.Response[v1.NudgeStepResponse], error) {
-	if err := s.ready(); err != nil {
+	if err := s.ready(req.Header().Get(protocol.HeaderSession)); err != nil {
 		return nil, err
 	}
 	if err := s.steps.Nudge(ctx, req.Msg.GetId(), req.Msg.GetText()); err != nil {
@@ -262,7 +267,7 @@ func (s *stepService) ResumeStep(
 	ctx context.Context,
 	req *connect.Request[v1.ResumeStepRequest],
 ) (*connect.Response[v1.ResumeStepResponse], error) {
-	if err := s.ready(); err != nil {
+	if err := s.ready(req.Header().Get(protocol.HeaderSession)); err != nil {
 		return nil, err
 	}
 	if err := s.steps.Resume(ctx, req.Msg.GetId()); err != nil {

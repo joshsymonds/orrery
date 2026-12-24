@@ -75,3 +75,27 @@ For each journey record its test name, first meaningful failure, passing result 
 invariants separately where a black-box run cannot distinguish failure causes. A scripted judgment proves the backend
 honors the decision, not that an actual model would make it. Exercise representative real role handoffs separately,
 reporting model usage, corrections, critical path and quality without turning that evidence into timing assertions.
+
+## Bounded Review acceptance · 24 December 2026
+
+The [bounded Review](bounded-review.md) journeys run through the private daemon and scripted provider
+peers in `internal/integration/delivery_bounded_test.go`. Run them with
+`scripts/in-devenv -c 'go test -count=1 -run "^TestBounded" ./internal/integration'`.
+The original single-Reviewer journeys explicitly select that contract. The new fixtures leave it unset.
+
+| Journey | First observed failure or control | Passing observation |
+|---|---|---|
+| TestBoundedClean | Base v0.88.2 sent one Candidate decision prompt instead of discovery. | Three independent returns, zero Findings, one decision, one check and one installation. Both CLI examples work. Restart and replay after Delivered cause no work. |
+| TestBoundedDefect | Same base failure. With two distinct blockers a first implementation sent two correction notices and then failed fulfillment because closure left a correction open. | Three IDs at one anchor yield two independently reproduced blockers and a duplicate link. One notice, one correction, one closure and both retests on the new revision. Only that revision ships. |
+| TestBoundedDeadline | The base had no discovery deadline. | Driving time past five minutes stops outstanding steps, preserves the completed ledger and leaves one inconclusive Review without publication. |
+| TestBoundedRecovery | Restart control passed on first run. | Original allowance survives restart, a blocked investigation prevents acceptance and ordinary retry fails. One risk grant spends the same allowance. A third pass fails. |
+| TestBoundedSupersession | Amendment control passed on first run. | Replacement cannot substitute a Candidate mid-pass. Amendment retires the three investigators. No stale acceptance or Release. |
+| TestBoundedAssembly | The accountable decision could not route the combined defect to the contributor. | Contributor corrects, assembler reassembles. A remaining defect contradicting acceptance blocks Release and goes to the Director. |
+| TestBoundedCheckRecovery | Both recovery controls passed on first run. | A missing dependency blocks publication. After setup recovery only the check repeats, plus a decision if explicitly requested. The original failure remains inspectable. |
+| TestBoundedReserve and TestBoundedPairCapacity | Resource controls passed on first run. | Six available starts cannot cover discovery and reserves. Two large connected groups run seven discovery assignments in waves of two, including one integration assignment for both references. |
+
+Additional focused regressions passed. TestReviewStepsAreIsolated first allowed peer reads, nudges
+and dispatch. TestReviewChangedContract missed an unchanged consumer and included an unrelated file.
+TestViewIndexStaysCompact exceeded the existing size limit when given full Review evidence. Packet
+and assembly tests use synthetic retained Git trees. These results cover controller behavior and
+scripted decisions. They do not estimate real model recall, token consumption or fleet throughput.

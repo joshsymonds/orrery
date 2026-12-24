@@ -317,11 +317,7 @@ func (c *Controller) recordCheck(ctx context.Context, s *state, run *checkRun) e
 	// outcome still belongs to the command and generation that ran it.
 	if !s.closed() && s.current(k) && slices.Contains(s.requiredChecks(k), obs.Id) {
 		if obs.GetExitCode() != 0 {
-			if ch := s.change(k.Assembler); ch != nil {
-				s.inform(ch, obs.Id, "mandatory check failed")
-			} else {
-				s.direct(obs.Id, "mandatory check failed", k.Revision)
-			}
+			s.checkFailed(k, obs.Id)
 		}
 		s.offer(k)
 	}
@@ -386,4 +382,14 @@ func (s *state) retryWork(id string) error {
 		return stale("select a failed or interrupted check")
 	}
 	return s.retry(id)
+}
+
+func (s *state) checkFailed(k *v1.Candidate, id string) {
+	if s.lastReview(k).GetStage() != "" {
+		s.notify(owner, id, "mandatory check failed, inspect and retry this check")
+	} else if ch := s.change(k.Assembler); ch != nil {
+		s.inform(ch, id, "mandatory check failed")
+	} else {
+		s.direct(id, "mandatory check failed", k.Revision)
+	}
 }

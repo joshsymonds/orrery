@@ -20,7 +20,7 @@ func DefaultProfile(role string) string {
 	case Implementer:
 		return "haiku-medium"
 	case Reviewer:
-		return "fable-high"
+		return "opus-high"
 	default:
 		return ""
 	}
@@ -30,6 +30,8 @@ func DefaultProfile(role string) string {
 func statuses(role string) []string {
 	const blocked = "blocked"
 	switch role {
+	case "Review decision":
+		return append(statuses(Reviewer), "awaiting_checks")
 	case Director, Implementer:
 		return []string{"done", blocked}
 	case Engineer:
@@ -108,6 +110,10 @@ func (v view) actions() []string {
 	if v.i.Discussion {
 		return []string{note, ask, observe, finding, resolve, wait}
 	}
+	reviewAction := retryReview
+	if !v.agreement.GetSingleReviewer() {
+		reviewAction = `{"discovery":{"candidate":"id","risk":"specific remaining risk"}} authorizes one final pass after incomplete Review if budget remains.`
+	}
 	switch v.i.Role {
 	case Director:
 		return []string{
@@ -120,7 +126,7 @@ func (v view) actions() []string {
 			`{"fulfill":{"releases":["id"],"observations":["id"],"explanation":"why","limitations":"known gaps"}} ` +
 				`records Delivered. Use accounted (subject, explanation) for an omitted Change, Assignment, partial Release or obsolete wait (SUBJECT_KIND_WAIT, operation ID).`,
 			`{"answer":{"event":"question-id","detail":"decision"}} answers a question.`,
-			retryReview,
+			reviewAction,
 			retryCheck,
 			observe,
 			finding,
@@ -130,14 +136,13 @@ func (v view) actions() []string {
 			wait,
 		}
 	case Engineer:
-		return []string{
+		actions := []string{
 			capture + ` Add "revision" to run it at the agreed base.`,
 			`{"delegate":{"id":"new-id","title":"short","brief":"goal","owned":["path"]}} starts an Implementer at your committed HEAD. ` +
 				`Own files or dir/ within this Change. Set "base" to a full commit ID to override.`,
 			`{"answer":{"event":"question-id","detail":"decision"}} answers your Implementer.`,
 			`{"assess":{"assignment":"id","explanation":"what to use and why"}} records your decision on returned work.`,
 			`{"submit":{"id":"new-id"}} requests checks and Review of committed HEAD only. For assembly, include "changes" with your ID and integrated IDs. Add destinations for a subset of the grant.`,
-			retryReview,
 			retryCheck,
 			observe,
 			finding,
@@ -146,6 +151,10 @@ func (v view) actions() []string {
 			ask,
 			wait,
 		}
+		if v.agreement.GetSingleReviewer() {
+			actions = append(actions, retryReview)
+		}
+		return actions
 	case Implementer:
 		return []string{capture, observe, finding, note, ask}
 	case Reviewer:
