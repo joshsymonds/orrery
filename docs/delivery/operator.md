@@ -224,10 +224,11 @@ with a Change subject and explanation. Its running Engineer and Implementers rec
 the new generation and a notice to consult the revised agreement.
 
 The Director can also use `retain` with a Candidate subject and explanation
-when independent acceptance still applies and the original passing results cover
-every current mandatory check. Removing a check preserves its historical result,
-including a failure. A new base, artifact or uncovered check requires renewed
-assessment. Publication needs current authority.
+when independent acceptance still applies. Orrery reuses applicable passing
+checks and runs uncovered commands on the retained revision. A new mandatory
+check must pass before fulfillment, even for a previously published Release.
+Removing a check preserves its historical result, including a failure.
+A new base or artifact requires renewed assessment. Publication needs current authority.
 Use `accounted` on fulfillment to explain the treatment of omitted Changes and incomplete
 Releases. A running Assignment can be accounted for by its own ID and
 `SUBJECT_KIND_ASSIGNMENT` when its Change is delivered without that contribution.

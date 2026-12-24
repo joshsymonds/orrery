@@ -142,23 +142,12 @@ func (s *state) accepted(k *v1.Candidate) bool {
 	return s.current(k) && s.lastReview(k).GetConclusion() == v1.Conclusion_CONCLUSION_ACCEPTED && s.checksPassed(k)
 }
 
-// Match successful observations to the current obligations. An amendment
-// can remove a failed check without erasing its historical result.
 func (s *state) checksPassed(k *v1.Candidate) bool {
-	original := s.Agreements[k.Generation-1].Checks
-	passed := make(map[string]int)
-	for index, id := range k.Checks {
-		if slices.ContainsFunc(s.Observations, func(o *v1.Observation) bool {
-			return passedCheck(k, id, o)
-		}) {
-			passed[original[index]]++
-		}
-	}
-	for _, cmd := range s.agreement().Checks {
-		if passed[cmd] == 0 {
+	for _, id := range s.requiredChecks(k) {
+		if id == "" ||
+			!slices.ContainsFunc(s.Observations, func(o *v1.Observation) bool { return passedCheck(k, id, o) }) {
 			return false
 		}
-		passed[cmd]--
 	}
 	return true
 }
@@ -192,10 +181,14 @@ func (s *state) handoff(k *v1.Candidate) {
 
 func (s *state) offer(k *v1.Candidate) {
 	if s.accepted(k) {
-		notifyDirector := false
+		published := s.release(k.Submission.Id).GetReleased()
+		notifyDirector := published
 		for _, id := range k.Submission.Changes {
 			ch := s.change(id)
 			ch.Phase = accepted
+			if published {
+				ch.Phase = released
+			}
 			if !s.contribution(ch) && s.acceptanceOnly(ch) {
 				notifyDirector = true
 			}
@@ -403,7 +396,10 @@ func (s *state) accountedFor(m *v1.Fulfillment) error {
 			hasResult = true
 			continue
 		}
-		if !slices.Contains(m.Releases, ch.Candidate) || !s.current(s.candidate(ch.Candidate)) {
+		if slices.Contains(m.Releases, ch.Candidate) && !s.accepted(s.candidate(ch.Candidate)) {
+			return stale("confirm current Review and mandatory checks for " + ch.Candidate)
+		}
+		if !slices.Contains(m.Releases, ch.Candidate) {
 			return stale(
 				"account for Change " + ch.Commission.Id + ", seek a publication grant or set its target to Accepted if publication is unnecessary",
 			)
@@ -510,7 +506,7 @@ func passedCheck(k *v1.Candidate, id string, o *v1.Observation) bool {
 	sub := o.Evidence.Subject
 	return o.Id == id && o.Actor == "controller" && sub.GetKind() == candidateKind &&
 		sub.Id == k.Submission.Id &&
-		o.Generation == k.Generation &&
+		o.Generation >= k.Generation &&
 		o.ExitCode != nil &&
 		*o.ExitCode == 0 &&
 		o.Revision == k.Revision
@@ -601,15 +597,17 @@ func (s *state) retain(a *v1.Accounting) error {
 		return stale("base or artifact changed; submit for renewed assessment")
 	}
 	k.RetainedGeneration = s.Generation
-	if !s.accepted(k) {
-		return stale(
-			"select a current Candidate with independent acceptance and passing results for all required checks",
-		)
+	if !s.current(k) || s.lastReview(k).GetConclusion() != v1.Conclusion_CONCLUSION_ACCEPTED || s.assessmentBlocked(k) {
+		return stale("select an independently accepted Candidate without failed required checks")
+	}
+	phase := reviewing
+	if s.checksPassed(k) {
+		phase = accepted
 	}
 	for _, id := range k.Submission.Changes {
 		ch := s.change(id)
 		ch.Generation = s.Generation
-		ch.Phase = accepted
+		ch.Phase = phase
 		if s.release(k.Submission.Id).GetReleased() {
 			ch.Phase = released
 		}

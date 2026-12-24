@@ -236,14 +236,29 @@ func TestDeliveryAddedCheckAfterRelease(t *testing.T) {
 	}
 	d = p.next(t, "Director", "amendment")
 	d.generation = 2
-	d.act(t, "keep", "retain", fields{"subject": fields{"kind": "SUBJECT_KIND_CANDIDATE", "id": "fixed"}, "explanation": "Same release, additional command"})
+	d.act(
+		t,
+		"keep",
+		"retain",
+		fields{
+			"subject":     fields{"kind": "SUBJECT_KIND_CANDIDATE", "id": "fixed"},
+			"explanation": "Same release, additional command",
+		},
+	)
 	guard, stop := waittest.Guard(t)
 	defer stop()
 	select {
 	case conn := <-held:
 		defer conn.Close()
 		decision := fields{"releases": []string{"fixed"}, "explanation": "Accepted installation"}
-		d.run(t, fields{"tool": "delivery_act", "input": fields{"generation": 2, "designId": "list", "operationId": "early", "fulfill": decision}}, false)
+		d.run(
+			t,
+			fields{
+				"tool":  "delivery_act",
+				"input": fields{"generation": 2, "designId": "list", "operationId": "early", "fulfill": decision},
+			},
+			false,
+		)
 		d.finish(t, "done", "Pending new check")
 		p.returned(t, d.Session)
 		conn.Close()

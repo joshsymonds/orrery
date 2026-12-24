@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -25,6 +27,7 @@ const checkStarted = "mandatory check started"
 type checkRun struct {
 	key, id, candidate string
 	index              int
+	generation         int64
 	repo, revision     string
 	argv               []string
 	limit              time.Duration
@@ -68,27 +71,77 @@ func (c *Controller) checks(ctx context.Context, s *state) {
 	}
 }
 
+// Controller-issued IDs carry the command index in the agreement
+// that ran it. Resolve the original command there, never from redacted
+// display arguments. A suffix distinguishes retries and later agreements.
+func checkIndex(id string) int {
+	fields := strings.Split(id, "/")
+	const position = 2
+	if len(fields) <= position {
+		return -1
+	}
+	n, err := strconv.Atoi(fields[position])
+	if err != nil {
+		return -1
+	}
+	return n
+}
+
+// Match once per required command, preserving duplicate obligations. Keep
+// every historical Observation, including failures removed by amendment.
+func (s *state) requiredChecks(k *v1.Candidate) []string {
+	required := s.agreement().Checks
+	slots := make([]string, len(required))
+	for _, o := range s.Observations {
+		if !slices.Contains(k.Checks, o.Id) {
+			continue
+		}
+		commands := s.Agreements[o.Generation-1].Checks
+		n := checkIndex(o.Id)
+		if n < 0 || n >= len(commands) {
+			continue
+		}
+		for j, cmd := range required {
+			if slots[j] == "" && cmd == commands[n] {
+				slots[j] = o.Id
+				break
+			}
+		}
+	}
+	return slots
+}
+
 func (s *state) owesCheck(k *v1.Candidate) bool {
-	return s.current(k) && (k.RetryCheck != "" || len(k.Checks) < len(s.agreement().Checks)) &&
+	return s.current(k) && (k.RetryCheck != "" || slices.Contains(s.requiredChecks(k), "")) &&
 		slices.ContainsFunc(s.Reviews, func(r *v1.Review) bool { return r.Candidate == k.Submission.Id })
+}
+
+func (s *state) nextCheck(k *v1.Candidate) string {
+	if k.RunningCheck != "" {
+		return k.RunningCheck
+	}
+	index := slices.Index(s.requiredChecks(k), k.RetryCheck)
+	id := fmt.Sprintf("check/%s/%d", k.Submission.Id, index)
+	if k.Generation != s.Generation {
+		id += fmt.Sprintf("/g%d", s.Generation)
+	}
+	if k.RetryCheck != "" {
+		id += fmt.Sprintf("/%d", len(s.Observations))
+	}
+	return id
 }
 
 // startCheck commits the start before anything runs.
 func (c *Controller) startCheck(ctx context.Context, s *state, k *v1.Candidate, key string) error {
-	index := len(k.Checks)
-	// The slash cannot occur in an operation id. Separate the namespaces
-	// even when the author chooses a name that resembles a check.
-	id := fmt.Sprintf("check/%s/%d", k.Submission.Id, index)
-	if k.RetryCheck != "" {
-		index = slices.Index(k.Checks, k.RetryCheck)
-		id = fmt.Sprintf("check/%s/%d/%d", k.Submission.Id, index, len(s.Observations))
-	}
-	if k.RunningCheck != "" {
-		id = k.RunningCheck
-	}
+	id := s.nextCheck(k)
+	index := checkIndex(id)
+	generation := s.Generation
 	starts := 0
 	for _, h := range s.History {
 		if h.Cause == checkStarted && h.Detail == id {
+			if starts == 0 {
+				generation = h.Generation
+			}
 			starts++
 		}
 	}
@@ -97,20 +150,21 @@ func (c *Controller) startCheck(ctx context.Context, s *state, k *v1.Candidate, 
 	}
 	// An interrupted run belongs to the agreement that supplied the
 	// command, even if the owner removed or reordered checks since.
-	agreement := s.Agreements[k.Generation-1]
+	agreement := s.Agreements[generation-1]
 	if index < 0 || index >= len(agreement.Checks) {
-		return fmt.Errorf("missing command for %s at generation %d", id, k.Generation)
+		return fmt.Errorf("missing command for %s at generation %d", id, generation)
 	}
 	run := &checkRun{
-		key:       key,
-		id:        id,
-		candidate: k.Submission.Id,
-		index:     index,
-		repo:      s.agreement().Repository,
-		revision:  k.Revision,
-		argv:      []string{"sh", "-ec", agreement.Checks[index]},
-		dir:       dir(starts),
-		limit:     time.Duration(s.agreement().CheckTimeoutSeconds) * time.Second,
+		key:        key,
+		id:         id,
+		candidate:  k.Submission.Id,
+		index:      slices.Index(k.Checks, k.RetryCheck),
+		generation: generation,
+		repo:       s.agreement().Repository,
+		revision:   k.Revision,
+		argv:       []string{"sh", "-ec", agreement.Checks[index]},
+		dir:        dir(starts),
+		limit:      time.Duration(s.agreement().CheckTimeoutSeconds) * time.Second,
 	}
 	if starts > 0 {
 		run.interrupted = dir(starts - 1)
@@ -196,7 +250,7 @@ func (c *Controller) recordCheck(ctx context.Context, s *state, run *checkRun) e
 	}
 	sub := subject(candidateKind, run.candidate)
 	obs := c.observation(s, "controller", run.id, run.revision, sub, run.argv, run.result)
-	obs.Generation = k.Generation
+	obs.Generation = run.generation
 	obs.UnixMillis = run.ended.UnixMilli()
 	obs.Evidence.Limitations = run.limitation
 	if k.StopCheck {
@@ -212,7 +266,7 @@ func (c *Controller) recordCheck(ctx context.Context, s *state, run *checkRun) e
 	c.history(s, "controller", "", "mandatory check", obs.Id, sub)
 	// A retained assessment already covers the new agreement. A late
 	// outcome still belongs to the command and generation that ran it.
-	if !s.closed() && k.Generation == s.Generation && s.stillSubmitted(k) {
+	if !s.closed() && s.current(k) && slices.Contains(s.requiredChecks(k), obs.Id) {
 		if obs.GetExitCode() != 0 {
 			if ch := s.change(k.Assembler); ch != nil {
 				s.inform(ch, obs.Id, "mandatory check failed")
@@ -268,7 +322,7 @@ func (s *state) repeatCheck(i *v1.Invocation, id string) error {
 // independent Review remain attached to the same Candidate.
 func (s *state) retryWork(id string) error {
 	for _, k := range s.Candidates {
-		if !slices.Contains(k.Checks, id) {
+		if !slices.Contains(s.requiredChecks(k), id) {
 			continue
 		}
 		if s.Execution != active || !s.current(k) || k.RunningCheck != "" || k.RetryCheck != "" {

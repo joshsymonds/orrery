@@ -26,6 +26,7 @@ import (
 const (
 	inconclusive   = "inconclusive"
 	ready          = "ready"
+	reviewing      = "reviewing"
 	resumeEvent    = "resume"
 	done           = "done"
 	accepted       = "accepted"

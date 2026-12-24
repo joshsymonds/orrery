@@ -382,7 +382,7 @@ func (s *state) engineered(i *v1.Invocation) {
 		return
 	}
 	for _, id := range k.Submission.Changes {
-		s.change(id).Phase = "reviewing"
+		s.change(id).Phase = reviewing
 	}
 	r := s.enqueue(reviewer, "candidate", k.Revision, subject(candidateKind, k.Submission.Id))
 	r.Recipient = i.Id
@@ -390,7 +390,7 @@ func (s *state) engineered(i *v1.Invocation) {
 }
 
 func (s *state) resumeAssessment(ch *v1.Change, k *v1.Candidate, i *v1.Invocation) {
-	ch.Phase = "reviewing"
+	ch.Phase = reviewing
 	if s.assessmentBlocked(k) {
 		ch.Phase = blocked
 		s.direct(i.Id, "unresolved assessment", k.Revision)
@@ -408,8 +408,8 @@ func (s *state) resumeAssessment(ch *v1.Change, k *v1.Candidate, i *v1.Invocatio
 // A second ready return for the same Candidate cannot clear a failed
 // check or turn an inconclusive Review into acceptance.
 func (s *state) assessmentBlocked(k *v1.Candidate) bool {
-	for _, id := range k.Checks {
-		if id != k.RetryCheck && !slices.ContainsFunc(s.Observations, func(o *v1.Observation) bool {
+	for _, id := range s.requiredChecks(k) {
+		if id != "" && id != k.RetryCheck && !slices.ContainsFunc(s.Observations, func(o *v1.Observation) bool {
 			return passedCheck(k, id, o)
 		}) {
 			return true
@@ -608,10 +608,31 @@ func (s *state) archive(ctx context.Context, i *v1.Invocation, paths []string) (
 	if i.Role == engineer && i.Base != a.Base && errors.Is(err, workspace.ErrNotDescendant) {
 		rev, err = workspace.Archive(ctx, a.Repository, i.Workspace, a.Base, paths)
 	}
+	if errors.Is(err, workspace.ErrScope) && i.Role == engineer && s.responsible(i) && i.Generation == s.Generation &&
+		s.imported(ctx, i, rev.Commit) {
+		return rev, nil
+	}
 	if err != nil {
 		return rev, fmt.Errorf("retain returned work: %w", err)
 	}
 	return rev, nil
+}
+
+// A partially assembled commit can contain authorized inputs before
+// submission. Verify only the contributions actually merged so far.
+func (s *state) imported(ctx context.Context, i *v1.Invocation, head string) bool {
+	a := s.agreement()
+	var inputs []workspace.Input
+	for _, id := range s.change(i.Subject.Id).Commission.Integrates {
+		ch := s.change(id)
+		if ch == nil || ch.Generation != s.Generation || ch.Revision == "" {
+			continue
+		}
+		if ok, err := workspace.Contains(ctx, a.Repository, head, ch.Revision); err == nil && ok {
+			inputs = append(inputs, workspace.Input{Commit: ch.Revision, Owned: ch.Commission.Owned})
+		}
+	}
+	return len(inputs) > 0 && workspace.VerifyAssembly(ctx, a.Repository, a.Base, head, s.owned(i), inputs) == nil
 }
 
 // A handoff takes only committed work. Leave the earlier checkout available for inspection.
