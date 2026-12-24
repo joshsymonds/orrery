@@ -122,7 +122,11 @@ func TestDeliveryJ6InterruptedCheck(t *testing.T) {
 	}
 }
 
-func TestDeliveryRemovedInFlight(t *testing.T) {
+func TestDeliveryRemovedInFlight(t *testing.T)       { removedInFlight(t, false) }
+func TestDeliveryDeviceBeforeRetention(t *testing.T) { removedInFlight(t, true) }
+
+func removedInFlight(t *testing.T, early bool) {
+	t.Helper()
 	p := newDeliveryProject(t)
 	held := p.holdFirstCheck(t)
 	daemon := p.startOrreryd(t, true)
@@ -155,6 +159,24 @@ func TestDeliveryRemovedInFlight(t *testing.T) {
 		}
 		d = p.next(t, "Director", "amendment")
 		d.generation = 2
+		signal := func() {
+			t.Helper()
+			if code, b := p.request(
+				t,
+				"Control",
+				fields{
+					"designId":    "list",
+					"generation":  2,
+					"operationId": "available",
+					"signal":      fields{"event": "device", "detail": "Available"},
+				},
+			); code != 200 {
+				t.Fatal(b)
+			}
+		}
+		if early {
+			signal()
+		}
 		d.act(
 			t,
 			"keep",
@@ -173,17 +195,11 @@ func TestDeliveryRemovedInFlight(t *testing.T) {
 		}
 		d.send(t, fields{"prose": "Pending device exercise"})
 		p.returned(t, d.Session)
-		if code, b := p.request(
-			t,
-			"Control",
-			fields{
-				"designId":    "list",
-				"generation":  2,
-				"operationId": "available",
-				"signal":      fields{"event": "device", "detail": "Available"},
-			},
-		); code != 200 {
-			t.Fatal(b)
+		if !early {
+			signal()
+		}
+		if len(p.inspect(t, 0).Design.Invocations) != 5 {
+			t.Fatal("lost device wake across retention")
 		}
 		follow := p.next(t, "Engineer", "device")
 		follow.generation = 2
@@ -236,6 +252,12 @@ func TestDeliveryAddedCheckAfterRelease(t *testing.T) {
 	}
 	d = p.next(t, "Director", "amendment")
 	d.generation = 2
+	accounted := func(id string) {
+		t.Helper()
+		decision := fields{"releases": []string{"fixed"}, "explanation": "Already installed", "accounted": []fields{{"subject": fields{"kind": "SUBJECT_KIND_CHANGE", "id": "render"}, "explanation": "No further engineering needed"}}}
+		d.run(t, fields{"tool": "delivery_act", "input": fields{"generation": 2, "designId": "list", "operationId": id, "fulfill": decision}}, false)
+	}
+	accounted("before-retention")
 	d.act(
 		t,
 		"keep",
@@ -259,6 +281,7 @@ func TestDeliveryAddedCheckAfterRelease(t *testing.T) {
 			},
 			false,
 		)
+		accounted("during-check")
 		d.finish(t, "done", "Pending new check")
 		p.returned(t, d.Session)
 		conn.Close()
