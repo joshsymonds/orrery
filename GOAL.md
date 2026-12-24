@@ -676,3 +676,14 @@ results and subscription usage. They are not estimates of tokens or cost.
   one actual command, one Candidate and both independent verdicts. Fixed
   its fixture name to match the history counter. The other 33 selected
   journeys, delivery package tests and lint passed. Await Fable on d3ea9406f.
+- Fable passed conformance and engineering on d3ea9406f with cost advice.
+  TestDeliveryDelegateInterface reproduced a stale implicit Assignment base.
+  TestDeliveryReadyGuidance and TestDeliveryCustodyScope exposed missing
+  handoff remedies. The Engineer's committed HEAD is now the default, with
+  explicit override. Explain assembly vs submission and how to revise scope.
+  Keep the execution's original ownership boundary. Widening still requires
+  a new execution, and ready remains usable for assembly without submission.
+  All 22 selected journeys passed. After extracting constituent validation
+  to satisfy lint, the three new cases, J1, J2 and ReviewDispute passed
+  again, as did lint, delivery packages and focused CLI/MCP tests.
+  Freeze for fresh independent assessments and exact gnomon verification.

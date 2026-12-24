@@ -3,6 +3,7 @@ package delivery
 import (
 	"cmp"
 	"context"
+	"errors"
 	"slices"
 
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
@@ -52,28 +53,39 @@ func (s *state) submit(ctx context.Context, i *v1.Invocation, m *v1.Submission) 
 		Generation:   s.Generation,
 		Constituents: map[string]string{},
 	}
-	var paths []string
-	for _, id := range m.Changes {
-		if id != i.Subject.Id && !slices.Contains(s.change(i.Subject.Id).Commission.Integrates, id) {
-			return denied("ask the Director to include this Change for integration")
-		}
-		ch := s.change(id)
-		if ch == nil || ch.Generation != s.Generation {
-			return stale("select current Changes")
-		}
-		if _, ok := k.Constituents[id]; ok {
-			return invalid("duplicate Change")
-		}
-		k.Constituents[id] = ch.Revision
-		paths = append(paths, ch.Commission.Owned...)
+	paths, err := s.submissionPaths(k)
+	if err != nil {
+		return err
 	}
 	rev, err := workspace.RetainCommitted(ctx, a.Repository, i.Workspace, m.Base, paths)
+	if errors.Is(err, workspace.ErrScope) {
+		return invalid(err.Error() + ". Ask the Director to revise the owned paths or submit only work within scope")
+	}
 	if err != nil {
 		return invalid(err.Error())
 	}
 	k.Revision = rev.Commit
 	k.Constituents[i.Subject.Id] = rev.Commit
 	return s.attach(ctx, i, k)
+}
+
+func (s *state) submissionPaths(k *v1.Candidate) ([]string, error) {
+	var paths []string
+	for _, id := range k.Submission.Changes {
+		if id != k.Assembler && !slices.Contains(s.change(k.Assembler).Commission.Integrates, id) {
+			return nil, denied("ask the Director to include this Change for integration")
+		}
+		ch := s.change(id)
+		if ch == nil || ch.Generation != s.Generation {
+			return nil, stale("select current Changes")
+		}
+		if _, ok := k.Constituents[id]; ok {
+			return nil, invalid("duplicate Change")
+		}
+		k.Constituents[id] = ch.Revision
+		paths = append(paths, ch.Commission.Owned...)
+	}
+	return paths, nil
 }
 
 func (s *state) attach(ctx context.Context, i *v1.Invocation, k *v1.Candidate) error {

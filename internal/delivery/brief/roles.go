@@ -132,8 +132,8 @@ func (v view) actions() []string {
 	case Engineer:
 		return []string{
 			capture + ` Add "revision" to run it at the agreed base.`,
-			`{"delegate":{"id":"new-id","title":"short","brief":"goal","owned":["path"],"base":"commit"}} starts an ` +
-				`Implementer. Own files or dir/ within this Change.`,
+			`{"delegate":{"id":"new-id","title":"short","brief":"goal","owned":["path"]}} starts an Implementer at your committed HEAD. ` +
+				`Own files or dir/ within this Change. Set "base" to a full commit ID to override.`,
 			`{"answer":{"event":"question-id","detail":"decision"}} answers your Implementer.`,
 			`{"assess":{"assignment":"id","explanation":"what to use and why"}} records your decision on returned work.`,
 			`{"submit":{"id":"new-id"}} requests checks and Review. For assembly, include "changes" with your ID and integrated IDs. Add destinations for a subset of the grant.`,

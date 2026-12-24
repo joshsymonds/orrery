@@ -87,6 +87,9 @@ func (p *page) start(v view) {
 func (p *page) director(v view) {
 	a := v.agreement
 	p.line("Intent", clip(a.GetIntent(), maxPrimary))
+	if v.i.Cause == "ready without Candidate" {
+		p.line("Next", "Use the contribution for assembly or recommission the Change for submission to Review.")
+	}
 	// Several messages can share one Director start, particularly during a pause.
 	var messages []string
 	for _, h := range slices.Backward(v.d.History) {

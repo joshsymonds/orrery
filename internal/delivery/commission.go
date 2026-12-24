@@ -264,10 +264,17 @@ func (s *state) delegate(ctx context.Context, i *v1.Invocation, m *v1.Delegate) 
 	if !paths(m.Owned, ch.Commission.Owned) {
 		return denied("choose paths within this Change")
 	}
-	m.Base = cmp.Or(m.Base, i.Base)
-	ok, err := exactAncestor(ctx, s.agreement().Repository, m.Base, i.Base)
-	if err != nil || !ok {
-		return invalid("supply a retained base for this Assignment")
+	repo := s.agreement().Repository
+	if m.Base == "" {
+		head, err := workspace.RetainCommitted(ctx, repo, i.Workspace, i.Base, s.checkoutPaths(i))
+		if err != nil {
+			return invalid(err.Error() + ". Supply the full commit ID of an available interface")
+		}
+		m.Base = head.Commit
+	} else if ok, err := exactAncestor(ctx, repo, m.Base, i.Base); err != nil || !ok {
+		return invalid(
+			"omit base for your committed HEAD or supply a full commit ID descended from your starting revision",
+		)
 	}
 	m.Title, _ = capture.Prose(m.Title)
 	m.Brief, _ = capture.Prose(m.Brief)

@@ -117,8 +117,8 @@ The submitting Engineer can also use `retryReview` to dispute a requested correc
 on that unchanged Candidate. Record the response to the Finding with `resolve`.
 The earlier verdict remains visible and an independent Reviewer judges the dispute.
 
-A delegated Assignment starts from the Engineer's starting revision. Set `base` to
-the retained commit containing an interface the Implementer needs.
+A delegated Assignment starts from the Engineer's committed HEAD. Commit the interface
+before delegating. To use a different retained revision, set `base` to its full commit ID.
 An Engineer uses `assess` to record what to use from an Assignment. Its outcome and any
 mechanical failure remain visible separately. Use `resolve` to record the disposition of a
 Finding sent for correction. The Director must account for every routed correction and cite
