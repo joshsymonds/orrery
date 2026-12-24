@@ -206,3 +206,37 @@ func TestGrants(t *testing.T) {
 		t.Fatalf("refusal %v", r)
 	}
 }
+
+// An assembly stops being ready as soon as one of its Changes moves on, and its other Change is not lost.
+func TestPartlySupersededAssembly(t *testing.T) {
+	d := agreed("list", "a", "b")
+	accept(d, "both", "r1", noon(), "a", "b")
+	submit(d, "again", "r2", "a")
+	got := newLine(selection.Policy{}, d).expect(t, selection.Idle)
+	if e := entry(t, got.Coming, "list", "b"); e.Covers[0].Candidate != "both" ||
+		!slices.Equal(kinds(e), []selection.BlockerKind{selection.BlockedAgreement}) {
+		t.Fatalf("entry %+v", e)
+	}
+	if e := entry(t, got.Coming, "list", "a"); len(got.Coming) != 2 || len(e.Blockers) == 0 {
+		t.Fatalf("coming %+v", got.Coming)
+	}
+}
+
+// Work agreed only through acceptance is owed until it is accepted, and is never offered for publication.
+func TestAcceptanceOnly(t *testing.T) {
+	d := agreed("list", "study")
+	d.Changes[0].Commission.Target = "Accepted"
+	submit(d, "k", "r", "study")
+	review(d, "k", v1.Conclusion_CONCLUSION_ACCEPTED, noon())
+	l := newLine(selection.Policy{}, d)
+	owed := selection.Obligation{Design: "list", Change: "study", Owed: selection.OwedAcceptance}
+	got := l.expect(t, selection.Idle)
+	if !slices.Contains(got.Obligations, owed) || len(got.Coming) != 0 {
+		t.Fatalf("before the check: %+v", got.Queue)
+	}
+	check(d, "k", 0, noon())
+	got = l.expect(t, selection.Idle)
+	if slices.Contains(got.Obligations, owed) || len(got.Ready)+len(got.Coming) != 0 {
+		t.Fatalf("after the check: %+v", got.Queue)
+	}
+}
