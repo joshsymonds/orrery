@@ -79,7 +79,7 @@ func (v view) conclusion(candidate string) string {
 func (v view) last(role string, kind v1.SubjectKind, id string) *v1.Invocation {
 	for _, i := range slices.Backward(v.d.GetInvocations()) {
 		if i.Consultation == "" && i.GetId() != v.i.GetId() && i.GetRole() == role && about(i.GetSubject(), kind, id) &&
-			i.GetStatus()+i.GetFault()+i.GetRevision() != "" {
+			(i.Uncommitted || i.GetStatus()+i.GetFault()+i.GetRevision() != "") {
 			return i
 		}
 	}

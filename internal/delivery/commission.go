@@ -493,6 +493,7 @@ func (c *Controller) replaceEngineer(ctx context.Context, s *state, id string) e
 	// A live predecessor has not returned its revision yet. Adopt only
 	// a verified commit. Its scratch changes stay in its own checkout.
 	if e := s.invocation(ch.Engineer); e != nil && e.State == running && e.Workspace != "" {
+		recordCheckout(ctx, e)
 		rev, err := workspace.RetainCommitted(ctx, s.agreement().Repository, e.Workspace, e.Base, s.returnPaths(e))
 		if err == nil {
 			ch.Revision = rev.Commit

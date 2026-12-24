@@ -3358,8 +3358,10 @@ type Invocation struct {
 	Discussion        bool                   `protobuf:"varint,19,opt,name=discussion,proto3" json:"discussion,omitempty"`
 	OutsideScope      bool                   `protobuf:"varint,20,opt,name=outside_scope,json=outsideScope,proto3" json:"outside_scope,omitempty"`
 	Stopped           bool                   `protobuf:"varint,21,opt,name=stopped,proto3" json:"stopped,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// Uncommitted edits were observed at handoff and are outside the retained revision.
+	Uncommitted   bool `protobuf:"varint,22,opt,name=uncommitted,proto3" json:"uncommitted,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Invocation) Reset() {
@@ -3535,6 +3537,13 @@ func (x *Invocation) GetOutsideScope() bool {
 func (x *Invocation) GetStopped() bool {
 	if x != nil {
 		return x.Stopped
+	}
+	return false
+}
+
+func (x *Invocation) GetUncommitted() bool {
+	if x != nil {
+		return x.Uncommitted
 	}
 	return false
 }
@@ -4345,7 +4354,7 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\x11correction_change\x18\b \x01(\tR\x10correctionChange\x12D\n" +
 	"\x1edispositions_before_correction\x18\t \x01(\x03R\x1cdispositionsBeforeCorrection\x12)\n" +
 	"\x10correction_actor\x18\n" +
-	" \x01(\tR\x0fcorrectionActor\"\xec\x04\n" +
+	" \x01(\tR\x0fcorrectionActor\"\x8e\x05\n" +
 	"\n" +
 	"Invocation\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
@@ -4373,7 +4382,8 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"discussion\x18\x13 \x01(\bR\n" +
 	"discussion\x12#\n" +
 	"\routside_scope\x18\x14 \x01(\bR\foutsideScope\x12\x18\n" +
-	"\astopped\x18\x15 \x01(\bR\astopped\"\x8d\x02\n" +
+	"\astopped\x18\x15 \x01(\bR\astopped\x12 \n" +
+	"\vuncommitted\x18\x16 \x01(\bR\vuncommitted\"\x8d\x02\n" +
 	"\n" +
 	"Dependency\x120\n" +
 	"\x06reason\x18\x01 \x01(\v2\x18.orrery.engine.v1.SignalR\x06reason\x12\x1c\n" +

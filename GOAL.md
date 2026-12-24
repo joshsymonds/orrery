@@ -655,3 +655,12 @@ results and subscription usage. They are not estimates of tokens or cost.
   integration 107.5s and 112.2s. The generated 97-package baseline
   measures integration at 268.2 CPU-s versus 124.9 CPU-s at dc7b904ef.
   Kept all tests and thresholds. No tracked recipe edits.
+- Fable on 4b34eab25 judged manual v1 conformant with reservations. At
+  fac0a5fd2 the blocked J4 Implementer, FollowupAssignment and
+  FollowupReplacement all left uncommitted edits invisible to the
+  recipient. Record observed uncommitted work on the invocation and
+  refer to that execution in handoffs. Preserve the edits in place.
+  No model input, automatic adoption or escalation added. 28 targeted
+  journeys, delivery packages, CLI, MCP, store and lint passed.
+  Freeze this candidate for gnomon verification and fresh independent
+  conformance and engineering assessments against dc7b904ef.

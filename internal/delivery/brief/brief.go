@@ -472,6 +472,9 @@ func returned(i *v1.Invocation) string {
 	case i.GetFault() != "":
 		outcome = "ended without a valid return"
 	}
+	if i.Uncommitted {
+		outcome = facts(outcome, "uncommitted edits outside the revision, inspect work "+i.Id)
+	}
 	return facts(outcome, at("retained ", i.GetRevision()), clip(i.GetSummary(), maxExtract))
 }
 

@@ -373,6 +373,8 @@ message Invocation {
   bool discussion = 19;
   bool outside_scope = 20;
   bool stopped = 21;
+  // Uncommitted edits were observed at handoff and are outside the retained revision.
+  bool uncommitted = 22;
 }
 
 message Dependency {

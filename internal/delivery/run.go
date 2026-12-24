@@ -575,6 +575,9 @@ func (s *state) recordReturn(ctx context.Context, i *v1.Invocation, row store.St
 		if s.responsible(i) && i.Generation == s.Generation {
 			paths = s.returnPaths(i)
 		}
+		if i.Status == blocked || i.Fault != "" {
+			recordCheckout(ctx, i)
+		}
 		rev, e := workspace.Archive(ctx, s.agreement().Repository, i.Workspace, i.Base, paths)
 		if e != nil {
 			i.Fault = e.Error()
@@ -585,6 +588,13 @@ func (s *state) recordReturn(ctx context.Context, i *v1.Invocation, row store.St
 			i.Paths = rev.Paths
 			quotePaths(i.Paths)
 		}
+	}
+}
+
+// A handoff takes only committed work. Leave the earlier checkout available for inspection.
+func recordCheckout(ctx context.Context, i *v1.Invocation) {
+	if _, dirty, err := workspace.Head(ctx, i.Workspace); err == nil {
+		i.Uncommitted = dirty
 	}
 }
 
