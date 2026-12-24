@@ -510,6 +510,7 @@ func roleCalls(t *testing.T) []roleCall {
 		"consult":     `"Review signed numbers"`,
 		"retain":      `{"subject":{"kind":"SUBJECT_KIND_CANDIDATE","id":"fixed"},"explanation":"Independent work"}`,
 		"retryCheck":  `"check/fixed/0"`,
+		"retryReview": `"fixed"`,
 	} {
 		args := `{"operationId":"op-1","designId":"list","generation":2,"` + action + `":` + value + `}`
 		request := &v1.ActRequest{}
