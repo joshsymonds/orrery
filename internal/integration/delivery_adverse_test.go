@@ -247,8 +247,12 @@ func TestDeliveryJ8(t *testing.T) {
 		},
 	)
 	i := p.next(t, "Implementer", "assignment")
+	e.act(t, "handoff", "note", "The populated example already works. Keep its comparison.")
 	p.control(t, "replace", "replaceEngineer", "render")
 	successor := p.next(t, "Engineer", "replacement")
+	if !strings.Contains(successor.Prompt, "The populated example already works") {
+		t.Error("successor missing Engineer note")
+	}
 	for _, peer := range []*deliveryPeer{e, successor, i} {
 		t.Cleanup(func() { clearHolder(t, filepath.Join(filepath.Dir(p.dbPath), "holders", peer.Session)) })
 	}
