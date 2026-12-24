@@ -207,7 +207,7 @@ func (c *Controller) end(ctx context.Context, s *state, i *v1.Invocation, row st
 		s.advice(i, "specialist returned")
 		return
 	}
-	s.finishExecution(i, row)
+	s.finishExecution(ctx, i, row)
 }
 
 // Earlier contributions are still information for the responsible Engineer.
@@ -230,7 +230,7 @@ func (s *state) lateReturn(i *v1.Invocation) {
 	}
 }
 
-func (s *state) finishExecution(i *v1.Invocation, row store.StepRow) {
+func (s *state) finishExecution(ctx context.Context, i *v1.Invocation, row store.StepRow) {
 	if i.Role == engineer && i.Revision != "" && !i.OutsideScope {
 		s.change(i.Subject.Id).Revision = i.Revision
 	}
@@ -238,7 +238,7 @@ func (s *state) finishExecution(i *v1.Invocation, row store.StepRow) {
 		s.stopped(i)
 		return
 	}
-	s.routeReturn(i, row)
+	s.routeReturn(ctx, i, row)
 }
 
 // Stopping a worker ends its execution. Its Engineer still needs the outcome.
@@ -271,7 +271,7 @@ func validReadOnlyReturn(i *v1.Invocation, row store.StepRow) bool {
 		row.Status == i.Status
 }
 
-func (s *state) routeReturn(i *v1.Invocation, row store.StepRow) {
+func (s *state) routeReturn(ctx context.Context, i *v1.Invocation, row store.StepRow) {
 	if i.Fault != "" && (i.Role != engineer || i.Status != blocked) && i.Role != implementer &&
 		!s.verifiedSubmission(i, row.End) &&
 		!validReadOnlyReturn(i, row) {
@@ -293,7 +293,7 @@ func (s *state) routeReturn(i *v1.Invocation, row store.StepRow) {
 	case reviewer:
 		s.reviewed(i)
 	case shipper:
-		s.shipped(i)
+		s.shipped(ctx, i)
 	}
 	if i.Role == director {
 		s.forwardDirector(i)
@@ -456,12 +456,12 @@ func (s *state) reviewed(i *v1.Invocation) {
 	s.inform(ch, i.Id, cause)
 }
 
-func (s *state) shipped(i *v1.Invocation) {
+func (s *state) shipped(ctx context.Context, i *v1.Invocation) {
 	r := s.release(i.Subject.Id)
 	if r.Execution != i.Id || r.Released {
 		return
 	}
-	if i.Status != released || !s.confirmed(r) {
+	if i.Status != released || !s.confirmed(ctx, r) {
 		if i.Status == released {
 			i.Fault = "reported released without confirmation at every destination"
 		}
@@ -584,14 +584,14 @@ func (s *state) recordReturn(ctx context.Context, i *v1.Invocation, row store.St
 		i.Fault = capture.Sanitize(row.End + " " + row.Reason).Text
 	}
 	if !row.ReadOnly {
-		base, paths := i.Base, row.Owned
+		paths := row.Owned
 		if s.responsible(i) && i.Generation == s.Generation {
-			base, paths = s.returnScope(i)
+			paths = s.returnPaths(i)
 		}
 		if i.Status == blocked || i.Fault != "" {
 			recordCheckout(ctx, i)
 		}
-		rev, e := workspace.Archive(ctx, s.agreement().Repository, i.Workspace, base, paths)
+		rev, e := s.archive(ctx, i, paths)
 		if e != nil {
 			i.Fault = e.Error()
 			i.OutsideScope = errors.Is(e, workspace.ErrScope)
@@ -602,6 +602,20 @@ func (s *state) recordReturn(ctx context.Context, i *v1.Invocation, row store.St
 			quotePaths(i.Paths)
 		}
 	}
+}
+
+// An Engineer may amend a rejected commit before a wait or interruption.
+// Check an amended history against the agreement and the same ownership.
+func (s *state) archive(ctx context.Context, i *v1.Invocation, paths []string) (workspace.Revision, error) {
+	a := s.Agreements[i.Generation-1]
+	rev, err := workspace.Archive(ctx, a.Repository, i.Workspace, i.Base, paths)
+	if i.Role == engineer && i.Base != a.Base && errors.Is(err, workspace.ErrNotDescendant) {
+		rev, err = workspace.Archive(ctx, a.Repository, i.Workspace, a.Base, paths)
+	}
+	if err != nil {
+		return rev, fmt.Errorf("retain returned work: %w", err)
+	}
+	return rev, nil
 }
 
 // A handoff takes only committed work. Leave the earlier checkout available for inspection.
@@ -667,20 +681,14 @@ func (s *state) checkoutPaths(i *v1.Invocation) []string {
 	return paths
 }
 
-func (s *state) returnScope(i *v1.Invocation) (string, []string) {
+func (s *state) returnPaths(i *v1.Invocation) []string {
 	if i.Role == engineer {
 		ch := s.change(i.Subject.Id)
-		k := s.candidate(ch.Candidate)
-		if ch.Engineer == i.Id && s.current(k) {
-			// Submission permits amending a rejected commit. Check the
-			// assembler against the same agreed base on its ready return.
-			if k.Assembler == i.Subject.Id && i.Status == ready {
-				return k.Submission.Base, s.checkoutPaths(i)
-			}
-			return i.Base, s.checkoutPaths(i)
+		if ch.Engineer == i.Id && s.current(s.candidate(ch.Candidate)) {
+			return s.checkoutPaths(i)
 		}
 	}
-	return i.Base, s.owned(i)
+	return s.owned(i)
 }
 
 // inform leaves a notice and the work needed to receive it in one commit.

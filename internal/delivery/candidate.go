@@ -139,17 +139,28 @@ func (s *state) correct(i *v1.Invocation, m *v1.Correction) error {
 }
 
 func (s *state) accepted(k *v1.Candidate) bool {
-	if !s.current(k) || len(k.Checks) != len(s.Agreements[k.Generation-1].Checks) {
-		return false
-	}
-	for _, id := range k.Checks {
-		if !slices.ContainsFunc(s.Observations, func(o *v1.Observation) bool {
+	return s.current(k) && s.lastReview(k).GetConclusion() == v1.Conclusion_CONCLUSION_ACCEPTED && s.checksPassed(k)
+}
+
+// Match successful observations to the current obligations. An amendment
+// can remove a failed check without erasing its historical result.
+func (s *state) checksPassed(k *v1.Candidate) bool {
+	original := s.Agreements[k.Generation-1].Checks
+	passed := make(map[string]int)
+	for index, id := range k.Checks {
+		if slices.ContainsFunc(s.Observations, func(o *v1.Observation) bool {
 			return passedCheck(k, id, o)
 		}) {
-			return false
+			passed[original[index]]++
 		}
 	}
-	return s.lastReview(k).GetConclusion() == v1.Conclusion_CONCLUSION_ACCEPTED
+	for _, cmd := range s.agreement().Checks {
+		if passed[cmd] == 0 {
+			return false
+		}
+		passed[cmd]--
+	}
+	return true
 }
 
 // Without an artifact there is no installation to commission. In the
@@ -207,7 +218,7 @@ func (s *state) offerRelease(k *v1.Candidate) {
 	s.requestRelease(k, destinations)
 }
 
-func (s *state) grant(g *v1.PublicationGrant) error {
+func (s *state) grant(ctx context.Context, g *v1.PublicationGrant) error {
 	k := s.candidate(g.Candidate)
 	if !s.publishable(k) {
 		return stale("select an accepted Candidate awaiting publication")
@@ -229,7 +240,7 @@ func (s *state) grant(g *v1.PublicationGrant) error {
 		// Keep every attempt, including effects at removed destinations.
 		// Only the new grant can authorize further installations.
 		r.Destinations = slices.Clone(g.Destinations)
-		if r.Released && s.confirmed(r) {
+		if r.Released && s.confirmed(ctx, r) {
 			return nil
 		}
 		r.Released = false
@@ -298,19 +309,26 @@ func (c *Controller) publish(
 	return nil
 }
 
-// A new grant or an unfinished rollout needs the latest effect per
-// destination. A completed Release still records its historical result.
-func (s *state) confirmed(r *v1.Release) bool {
-	latest := map[string]string{}
-	for _, h := range s.History {
-		if h.Cause == "publication requested" {
-			latest[h.Detail] = h.OperationId
-		}
+// Receipts establish historical effects. At completion and on a fresh
+// grant, check the actual file too. Other Designs can use the same path.
+func (s *state) confirmed(ctx context.Context, r *v1.Release) bool {
+	latest := map[string]bool{}
+	for _, e := range r.Attempts {
+		latest[e.Destination] = e.Confirmed
 	}
+	a := s.agreement()
 	for _, dest := range r.Destinations {
-		if !slices.ContainsFunc(r.Attempts, func(e *v1.Effect) bool {
-			return e.Destination == dest && e.OperationId == latest[dest] && e.Confirmed
-		}) {
+		if !latest[dest] {
+			return false
+		}
+		target := publication.Target{
+			Repository:  a.Repository,
+			Revision:    s.candidate(r.Candidate).Revision,
+			Artifact:    a.Artifact,
+			Destination: dest,
+		}
+		receipt, err := target.Inspect(ctx)
+		if err != nil || !receipt.Confirmed {
 			return false
 		}
 	}
@@ -547,22 +565,6 @@ func (s *state) knownAccounting(sub *v1.Subject) bool {
 	}
 }
 
-// Retention requires a previously accepted assessment. Keep the original
-// observations and command order even if the owner removed an obligation.
-func coversChecks(previous, required []string) bool {
-	counts := make(map[string]int)
-	for _, command := range previous {
-		counts[command]++
-	}
-	for _, command := range required {
-		if counts[command] == 0 {
-			return false
-		}
-		counts[command]--
-	}
-	return true
-}
-
 // retain records an explicit judgment about unchanged work. The Candidate,
 // Review and check observations keep the generations they actually examined.
 func (s *state) retain(a *v1.Accounting) error {
@@ -574,12 +576,14 @@ func (s *state) retain(a *v1.Accounting) error {
 		return invalid("select an earlier Candidate and explain why its assessment still applies")
 	}
 	old, now := s.Agreements[k.Generation-1], s.agreement()
-	if k.Submission.Base != now.Base || !coversChecks(old.Checks, now.Checks) || old.Artifact != now.Artifact {
-		return stale("base, checks or artifact changed; submit for renewed assessment")
+	if k.Submission.Base != now.Base || old.Artifact != now.Artifact {
+		return stale("base or artifact changed; submit for renewed assessment")
 	}
 	k.RetainedGeneration = s.Generation
 	if !s.accepted(k) {
-		return stale("select an accepted Candidate still representing its Changes")
+		return stale(
+			"select a current Candidate with independent acceptance and passing results for all required checks",
+		)
 	}
 	for _, id := range k.Submission.Changes {
 		ch := s.change(id)

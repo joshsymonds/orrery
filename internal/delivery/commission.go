@@ -483,7 +483,7 @@ func (c *Controller) control(ctx context.Context, s *state, m *v1.ControlRequest
 		}
 		return nil
 	case *v1.ControlRequest_Grant:
-		return s.grant(a.Grant)
+		return s.grant(ctx, a.Grant)
 	case *v1.ControlRequest_Acknowledge:
 		return s.acknowledge(owner, a.Acknowledge)
 	case *v1.ControlRequest_Execution:
@@ -510,8 +510,7 @@ func (c *Controller) replaceEngineer(ctx context.Context, s *state, id string) e
 	// a verified commit. Its scratch changes stay in its own checkout.
 	if e := s.invocation(ch.Engineer); e != nil && e.State == running && e.Workspace != "" {
 		recordCheckout(ctx, e)
-		base, scope := s.returnScope(e)
-		rev, err := workspace.RetainCommitted(ctx, s.agreement().Repository, e.Workspace, base, scope)
+		rev, err := s.archive(ctx, e, s.returnPaths(e))
 		if err == nil {
 			ch.Revision = rev.Commit
 		} else {
