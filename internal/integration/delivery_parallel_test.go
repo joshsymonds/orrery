@@ -243,6 +243,18 @@ func independentReleases(t *testing.T, shared bool) {
 			if !strings.Contains(d.Prompt, "last confirmed by build-two") {
 				t.Error("Director missing replacement of first installation")
 			}
+			d.finish(t, "done", "Owner requests the first build again")
+			p.returned(t, d.Session)
+			p.control(t, "restore", "grant", fields{"candidate": "build-one", "destinations": []string{p.target}})
+			if s := p.inspect(t, 0).Design; s.Releases[0].Released {
+				t.Fatal("new grant counted a superseded receipt")
+			}
+			ship = p.next(t, "Shipper", "accepted")
+			ship.act(t, "restore-one", "publish", p.target)
+			ship.finish(t, "released", "Restored")
+			if s := p.returned(t, ship.Session); !s.Releases[0].Released || !s.Releases[1].Released {
+				t.Fatal(s.Releases)
+			}
 			wantExit(t, daemon.stop(t), 0)
 			return
 		}
