@@ -217,6 +217,25 @@ and time zone settings, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `NIX_SSL_CERT_FILE`,
 `TERM=dumb` and `GIT_TERMINAL_PROMPT=0`. Set project-specific values such
 as `GOFLAGS` in the check command or project script.
 
+Each mandatory check starts with a fresh worktree of the Candidate. Dependencies installed in
+the controller's main checkout or an Engineer's worktree stay there. For a trusted project, configure
+a repeatable installation command in the controller repository's local Git configuration. For example,
+a project with a committed npm lockfile at the root can use this command.
+
+```sh
+git config --local orrery.checkSetup 'npm ci --no-audit --no-fund'
+```
+
+Orrery reads this setting for each attempt, including retries and recovery. Global configuration and
+includes do not supply it. Setup runs in the fresh worktree under `sh -ec`, with the same reduced
+environment and time budget as the check. The check runs in a separate shell. Install only ignored
+files and use the Candidate's locked inputs. Keep secrets out of the command and its output.
+
+The check Observation links to a separate setup Observation with the command, output and exit status.
+If setup fails, moves HEAD or leaves non-ignored changes, the check stays unsatisfied with no exit
+observed. After fixing setup, retry the failed check by its original Observation ID. Changing the
+setting alone does not repeat past checks. Remove the setting with `git config --local --unset orrery.checkSetup`.
+
 Each mandatory check has a start and an outcome in history. Set `checkTimeoutSeconds`
 in the agreement when the project requires a time limit per command. Omitting it leaves
 the duration to the project. A timeout retains partial output and the reason. A controller

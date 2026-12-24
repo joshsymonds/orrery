@@ -36,6 +36,7 @@ type checkRun struct {
 	dir string
 	// interrupted is the checkout of the run before it, when there was one.
 	interrupted string
+	setup       *checkSetup
 	// The outcome, set once the command has ended.
 	result     capture.Result
 	limitation string
@@ -210,6 +211,41 @@ func (c *Controller) runCheck(ctx, command context.Context, design string, run *
 	}
 }
 
+// Setup has its own evidence. Only the agreed command can satisfy the check.
+type checkSetup struct {
+	argv   []string
+	result capture.Result
+	ended  time.Time
+}
+
+func (c *Controller) prepareCheck(ctx context.Context, run *checkRun) error {
+	command, err := workspace.CheckSetup(ctx, run.repo)
+	if err != nil {
+		return fmt.Errorf("configure check setup: %w", err)
+	}
+	if command == "" {
+		return nil
+	}
+	setup := &checkSetup{argv: []string{"sh", "-ec", command}}
+	run.setup = setup
+	setup.result, err = capture.Run(ctx, run.dir, setup.argv)
+	setup.ended = c.now()
+	if err != nil {
+		return fmt.Errorf("check setup: %w", err)
+	}
+	if setup.result.ExitCode != 0 {
+		return fmt.Errorf("check setup failed with exit %d", setup.result.ExitCode)
+	}
+	head, dirty, err := workspace.Head(ctx, run.dir)
+	if err != nil {
+		return fmt.Errorf("inspect check setup: %w", err)
+	}
+	if dirty || head != run.revision {
+		return errors.New("check setup changed the Candidate; install only ignored files")
+	}
+	return nil
+}
+
 // execute runs the command in its fresh checkout within any agreed limit. Only a
 // command seen to exit by itself keeps its exit code.
 func (c *Controller) execute(parent context.Context, run *checkRun) {
@@ -223,6 +259,9 @@ func (c *Controller) execute(parent context.Context, run *checkRun) {
 		c.cleanup(ctx, run.repo, run.interrupted)
 	}
 	err := workspace.Checkout(ctx, run.repo, run.dir, run.revision)
+	if err == nil {
+		err = c.prepareCheck(ctx, run)
+	}
 	if err == nil {
 		run.result, err = capture.Run(ctx, run.dir, run.argv)
 	}
@@ -249,9 +288,19 @@ func (c *Controller) recordCheck(ctx context.Context, s *state, run *checkRun) e
 		return nil
 	}
 	sub := subject(candidateKind, run.candidate)
-	obs := c.observation(s, "controller", run.id, run.revision, sub, run.argv, run.result)
-	obs.Generation = run.generation
-	obs.UnixMillis = run.ended.UnixMilli()
+	record := func(id string, argv []string, result capture.Result, ended time.Time) *v1.Observation {
+		o := c.observation(s, "controller", id, run.revision, sub, argv, result)
+		o.Generation = run.generation
+		o.UnixMillis = ended.UnixMilli()
+		return o
+	}
+	var sources []string
+	if setup := run.setup; setup != nil {
+		o := record(run.id+"/setup", setup.argv, setup.result, setup.ended)
+		sources = []string{o.Id}
+	}
+	obs := record(run.id, run.argv, run.result, run.ended)
+	obs.Evidence.Observations = sources
 	obs.Evidence.Limitations = run.limitation
 	if k.StopCheck {
 		obs.ExitCode = proto.Int32(capture.NoExit)

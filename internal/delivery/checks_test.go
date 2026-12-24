@@ -289,3 +289,36 @@ func TestCheckIsBounded(t *testing.T) {
 		t.Errorf("notices %v", notices)
 	}
 }
+
+func TestCheckSetupFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name, command, reason string
+		exit                  int32
+	}{
+		{"install", "echo 'install failed'; exit 17", "exit 17", 17},
+		{"dirty", "echo injected > source", "changed", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newCheckFixture(t, "exit 0", nil)
+			repo := f.state(t).agreement().Repository
+			args := []string{"-C", repo, "config", "--local", "orrery.checkSetup", tc.command}
+			cmd := exec.CommandContext(t.Context(), "git", args...)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("configure setup: %s: %v", out, err)
+			}
+			f.settle(t)
+			f.wantRuns(t, 0)
+			s := f.state(t)
+			if len(s.Observations) != 2 || len(s.Candidates[0].Checks) != 1 {
+				t.Fatalf("expected separate setup and check evidence: %v", s.Observations)
+			}
+			setup, check := s.Observations[0], s.Observations[1]
+			if setup.GetExitCode() != tc.exit || check.GetExitCode() != -1 ||
+				!strings.Contains(check.Evidence.Limitations, tc.reason) ||
+				!slices.Equal(check.Evidence.Observations, []string{setup.Id}) ||
+				s.Candidates[0].Checks[0] != check.Id || s.checksPassed(s.Candidates[0]) {
+				t.Fatal(setup, check)
+			}
+		})
+	}
+}

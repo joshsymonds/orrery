@@ -1018,3 +1018,19 @@ func TestLostWorktreeSomeoneLockedStays(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckSetupOnlyFromLocalConfig(t *testing.T) {
+	f := newFixture(t)
+	config := filepath.Join(t.TempDir(), "external")
+	git(t, f.repo, "config", "--file", config, "orrery.checkSetup", "external")
+	t.Setenv("GIT_CONFIG_GLOBAL", config)
+	git(t, f.repo, "config", "--local", "include.path", config)
+	if got, err := workspace.CheckSetup(t.Context(), f.repo); err != nil || got != "" {
+		t.Fatalf("inherited setup %q: %v", got, err)
+	}
+	const local = "mkdir build\necho installed > build/tool"
+	git(t, f.repo, "config", "--local", "orrery.checkSetup", local)
+	if got, err := workspace.CheckSetup(t.Context(), f.repo); err != nil || got != local {
+		t.Fatalf("local setup %q: %v", got, err)
+	}
+}
