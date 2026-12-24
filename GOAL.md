@@ -525,3 +525,20 @@ results and subscription usage. They are not estimates of tokens or cost.
   into its ignored test-artifacts, empty wrongly named directory removed.
   Native flake passed on ac8381b3d, earlier preflight delayed in the
   unchanged holder package. Verify all gates on the revised candidate.
+
+- Earlier ac8381b3d preflight timed out in the existing capped-holder
+  test. Unmodified holder tests passed in subsequent preflights. Changed
+  checks on cdbe3dc28 caught the missing retryReview CLI inventory entry.
+  On d9b57dfaa both MCP/CLI round trips and gnomon preflight,
+  check-changed (176s), full check (84.7%, 97 package budgets within limits)
+  and native flake passed.
+- Astra 1ce11508 verified the direct case and rejected the candidate.
+  cf5c2240b reproduced five faults. Stop superseded Directors after
+  fulfillment while allowing the author of that decision to finish.
+  Route recorded corrections even on Reviewer stop, use retained
+  combinations for reassembly, notify once per combined acceptance and
+  carry a summary-only rejection with the execution ID to its Engineer.
+  No new handoff fields. Nineteen journeys passed including all five,
+  J1 and J2. Repeated five after requiring the summary and its source.
+  Focused lint and controller and brief race tests passed. Await Fable
+  on cdbe3dc28 and repeat exact candidate checks after corrections.

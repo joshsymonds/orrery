@@ -249,6 +249,8 @@ func (s *state) stopped(i *v1.Invocation) {
 	switch i.Role {
 	case engineer:
 		s.change(i.Subject.Id).Phase = blocked
+	case reviewer:
+		s.routeCorrections(i, s.candidate(i.Subject.Id))
 	case implementer:
 		s.inform(s.change(s.assignment(i.Subject.Id).Change), i.Id, "assignment stopped")
 	}
@@ -776,7 +778,7 @@ func (s *state) contribution(ch *v1.Change) bool {
 // commissioned to assemble those inputs receives the retained commit.
 func (s *state) reassemble(ch *v1.Change, i *v1.Invocation) bool {
 	for _, k := range slices.Backward(s.Candidates) {
-		if k.Generation != s.Generation || !slices.Contains(k.Submission.Changes, ch.Commission.Id) {
+		if !s.applicable(k) || !slices.Contains(k.Submission.Changes, ch.Commission.Id) {
 			continue
 		}
 		a := s.change(k.Assembler)
@@ -833,6 +835,18 @@ func (s *state) failedRole(i *v1.Invocation, cause string) {
 	}
 }
 
+func (s *state) closingDirector(i *v1.Invocation) bool {
+	if s.Delivered == nil || i.Role != director {
+		return false
+	}
+	for _, h := range slices.Backward(s.History) {
+		if h.Cause == "fulfill" && h.OperationId != "" {
+			return h.Actor == i.Id
+		}
+	}
+	return false
+}
+
 // Closure is durable before Stop. Recover the same obligation after a restart.
 // The Director recording Delivered can finish its turn.
 func (c *Controller) executionRow(ctx context.Context, s *state, i *v1.Invocation) (store.StepRow, error) {
@@ -840,7 +854,7 @@ func (c *Controller) executionRow(ctx context.Context, s *state, i *v1.Invocatio
 	if err != nil {
 		return row, fmt.Errorf("read step: %w", err)
 	}
-	if row.End != "" || !s.closed() || s.Delivered != nil && i.Role == director {
+	if row.End != "" || !s.closed() || s.closingDirector(i) {
 		return row, nil
 	}
 	if err = c.steps.Stop(ctx, i.Id); err != nil {

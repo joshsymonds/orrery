@@ -112,6 +112,8 @@ current Candidate. The Director or an Engineer on that Candidate can do this wit
 For an inconclusive Review, either role can use `retryReview` with the Candidate
 ID to request a new Review of the same commit without repeating checks.
 
+A delegated Assignment starts from the Engineer's starting revision. Set `base` to
+the retained commit containing an interface the Implementer needs.
 An Engineer uses `assess` to record what to use from an Assignment. Its outcome and any
 mechanical failure remain visible separately. Use `resolve` to record the disposition of a
 Finding sent for correction. The Director must account for every routed correction and cite

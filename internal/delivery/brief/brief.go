@@ -377,6 +377,9 @@ func (v view) expected(changes []string) []*v1.Blueprint {
 func (v view) source(id string) string {
 	for _, i := range v.d.GetInvocations() {
 		if i.GetId() == id {
+			if i.Role == Reviewer {
+				return facts(named(i.Subject), i.Id, clip(i.Summary, maxExtract))
+			}
 			return named(i.GetSubject())
 		}
 	}

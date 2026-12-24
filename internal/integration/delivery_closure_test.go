@@ -49,13 +49,10 @@ func TestDeliveryClosureStaleDirector(t *testing.T) {
 	p.returned(t, d.Session)
 	wantExit(t, daemon.stop(t), 0)
 	daemon = p.startOrreryd(t, true)
-	_, list := p.request(t, "Inspect", fields{})
-	s := p.inspect(t, 0).Design
-	for _, i := range s.Invocations {
-		if i.Id == first.Session && i.State == "running" {
-			text := first.run(t, fields{"argv": []string{"echo", "still running"}}, true)
-			t.Errorf("Delivered=%v old Director %s after restart, open list=%s", s.Delivered != nil, text, list)
-		}
+	p.returned(t, first.Session)
+	code, list := p.request(t, "Inspect", fields{})
+	if code != 200 || strings.Contains(list, `"list"`) {
+		t.Fatal("Delivered Design still open", list)
 	}
 }
 
@@ -101,6 +98,7 @@ func acceptedCombination(t *testing.T) (*deliveryProject, *deliveryPeer, *delive
 	p.until(t, func(s *v1.Design) bool { return s.Changes[1].Phase == "accepted" })
 	return p, d, render
 }
+
 func TestDeliveryClosureDuplicate(t *testing.T) {
 	p, d, _ := acceptedCombination(t)
 	d.notice(t, "accepted", "fixed")
@@ -110,6 +108,7 @@ func TestDeliveryClosureDuplicate(t *testing.T) {
 		t.Errorf("two notices for same candidate delivered: %v", s.Notices)
 	}
 }
+
 func TestDeliveryClosureRetainedCorrection(t *testing.T) {
 	p, d, assembler := acceptedCombination(t)
 	for _, n := range p.inspect(t, 0).Design.Notices {
@@ -169,12 +168,9 @@ func TestDeliveryClosureSummaryOnly(t *testing.T) {
 	defect := "The tab escape in list output is broken"
 	r.finish(t, "changes_requested", defect)
 	e := p.next(t, "Engineer", "correction")
-	s := p.inspect(t, 0).Design
-	work := e.run(
-		t,
-		fields{"tool": "delivery_inspect", "input": fields{"designId": "list", "part": "work", "id": "fixed"}},
-		true,
-	)
+	if !strings.Contains(e.Prompt, defect) || !strings.Contains(e.Prompt, r.Session) {
+		t.Fatal("correction needs the Reviewer's account and the reference for detail")
+	}
 	review := e.run(
 		t,
 		fields{"tool": "delivery_inspect", "input": fields{"designId": "list", "part": "work", "id": r.Session}},
@@ -182,13 +178,5 @@ func TestDeliveryClosureSummaryOnly(t *testing.T) {
 	)
 	if !strings.Contains(review, defect) {
 		t.Fatal("summary missing even by execution")
-	}
-	if !strings.Contains(e.Prompt, defect) {
-		t.Errorf(
-			"no Reviewer summary in handoff. notice=%v, work[fixed] includes summary=%v, prompt includes review ID=%v",
-			s.Notices,
-			strings.Contains(work, defect),
-			strings.Contains(e.Prompt, r.Session),
-		)
 	}
 }

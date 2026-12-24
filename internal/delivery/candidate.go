@@ -12,10 +12,11 @@ import (
 )
 
 func (s *state) current(k *v1.Candidate) bool {
-	if k == nil || k.Generation != s.Generation && k.RetainedGeneration != s.Generation {
-		return false
-	}
-	return s.stillSubmitted(k)
+	return s.applicable(k) && s.stillSubmitted(k)
+}
+
+func (s *state) applicable(k *v1.Candidate) bool {
+	return k != nil && (k.Generation == s.Generation || k.RetainedGeneration == s.Generation)
 }
 
 func (s *state) stillSubmitted(k *v1.Candidate) bool {
@@ -146,12 +147,16 @@ func (s *state) accepted(k *v1.Candidate) bool {
 
 func (s *state) offer(k *v1.Candidate) {
 	if s.accepted(k) {
+		notifyDirector := false
 		for _, id := range k.Submission.Changes {
 			ch := s.change(id)
 			ch.Phase = accepted
 			if !s.contribution(ch) && ch.Commission.Target == targetAccepted {
-				s.direct(k.Submission.Id, "accepted", s.agreement().Base)
+				notifyDirector = true
 			}
+		}
+		if notifyDirector {
+			s.direct(k.Submission.Id, "accepted", s.agreement().Base)
 		}
 	}
 	if !s.publishable(k) || s.release(k.Submission.Id) != nil {
