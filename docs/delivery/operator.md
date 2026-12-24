@@ -56,7 +56,8 @@ ends, an owner can issue a fresh grant for remaining or additional destinations 
 that accepted Candidate before Delivered. The new grant replaces the destination
 list. Prior attempts and receipts remain visible, even for destinations removed
 from the grant. Released applies once every currently requested destination is
-confirmed. A new agreement requires a current assessment or an
+confirmed. Orrery checks the files at completion and again on a fresh grant.
+A new agreement requires a current assessment or an
 explicit retention decision before publication.
 
 Use a private destination directory that supports Linux unnamed temporary files and
@@ -206,7 +207,7 @@ a bare path for one file and `.` for the whole repository. When waiting for an
 Assignment, an Engineer can return blocked. Use `ask` for a Director decision
 even when the Assignment is still running. Reaffirming an identical agreement keeps the current
 generation and execution. Changing only profiles or check timeouts
-applies to future starts, including queued roles, without advancing the agreement generation. If the Reviewer
+applies to future starts, including queued roles, without advancing the agreement generation. If the Engineer or Reviewer
 cannot start, inspect the owner notice, correct the profile and retry that execution.
 
 After an amendment the Director can retain a Change on the same base using `retain`
@@ -214,8 +215,10 @@ with a Change subject and explanation. Its running Engineer and Implementers rec
 the new generation and a notice to consult the revised agreement.
 
 The Director can also use `retain` with a Candidate subject and explanation
-when its prior acceptance still applies. The original assessment stays historical. A new
-base, check list or artifact requires renewed assessment. Publication needs current authority.
+when independent acceptance still applies and the original passing results cover
+every current mandatory check. Removing a check preserves its historical result,
+including a failure. A new base, artifact or uncovered check requires renewed
+assessment. Publication needs current authority.
 Use `accounted` on fulfillment to explain the treatment of omitted Changes and incomplete
 Releases. A running Assignment can be accounted for by its own ID and
 `SUBJECT_KIND_ASSIGNMENT` when its Change is delivered without that contribution.

@@ -588,6 +588,10 @@ func (s *state) retain(a *v1.Accounting) error {
 	for _, id := range k.Submission.Changes {
 		ch := s.change(id)
 		ch.Generation = s.Generation
+		ch.Phase = accepted
+		if s.release(k.Submission.Id).GetReleased() {
+			ch.Phase = released
+		}
 		s.contribution(ch)
 	}
 	s.offerRelease(k)
