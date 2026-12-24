@@ -90,7 +90,7 @@ func meaning(role string) string {
 // actions returns the delivery_act actions offered to role, each a complete example followed by what it does.
 func actions(role string, specialist bool) []string {
 	const (
-		retryReview = `{"retryReview":"candidate-id"} retries an inconclusive Review without repeating checks.`
+		retryReview = `{"retryReview":"candidate-id"} retries a failed or inconclusive Review without repeating checks.`
 		retryCheck  = `{"retryCheck":"observation-id"} repeats a failed mandatory check on the same Candidate.`
 		observe     = `{"observe":{"text":"what you saw","blueprints":["id"]}} records what you saw. Add artifacts for source references.`
 		finding     = `{"finding":{"text":"what it establishes","observations":["id"]}} records a conclusion or doubt.`
@@ -105,7 +105,7 @@ func actions(role string, specialist bool) []string {
 	case Director:
 		return []string{
 			`{"commission":{"id":"new-id","objective":"outcome","blueprints":["id"],"owned":["path"]}} starts or revises a ` +
-				`Change. Own a file, dir/ or . for the repository. Add "revision" for existing work or "integrates" for other Change IDs to assemble. Set "target":"Accepted" to stop at acceptance, even under a publication grant.`,
+				`Change. Own a file, dir/ or . for the repository. Add "revision" for existing work or "integrates" for other Change IDs to assemble. To change only the target, send id and target. "Accepted" stops before publication.`,
 			`{"capture":{"release":"id","destination":"authorized destination","argv":["authorized destination","arg"],"blueprints":["id"]}} ` +
 				`exercises what was published, records the result and returns its id.`,
 			correct,

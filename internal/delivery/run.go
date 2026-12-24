@@ -829,7 +829,7 @@ func (s *state) failedRole(i *v1.Invocation, cause string) {
 		for _, id := range s.candidate(i.Subject.Id).Submission.Changes {
 			s.change(id).Phase = blocked
 		}
-		s.notify(owner, i.Id, "Review "+cause+"; check the profile and retry this execution")
+		s.notify(owner, i.Id, "Review "+cause+"; inspect the failure and retry this execution")
 	default:
 		s.notify(owner, i.Id, cause)
 	}

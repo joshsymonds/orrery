@@ -146,12 +146,16 @@ func (s *state) transferResponsibility(from, to string) {
 	}
 }
 
-func (s *state) validateCommission(ctx context.Context, m *v1.Commission) error {
-	switch m.Target {
-	case "", targetAccepted, "Released", "Delivered":
-	default:
-		return invalid("select Accepted, Released or Delivered as the target")
+func targetEdit(current, m *v1.Commission) bool {
+	if m.Target != "" && proto.Equal(m, &v1.Commission{Id: m.Id, Target: m.Target}) {
+		return true
 	}
+	prior := proto.CloneOf(current)
+	prior.Target = m.Target
+	return current.Target != m.Target && proto.Equal(prior, m)
+}
+
+func (s *state) validateCommission(ctx context.Context, m *v1.Commission) error {
 	if !validID(m.Id) || m.Objective == "" || len(m.Blueprints) == 0 || !paths(m.Owned, nil) {
 		return invalid("name a Change, objective, Blueprints and local owned paths")
 	}
@@ -170,21 +174,23 @@ func (s *state) validateCommission(ctx context.Context, m *v1.Commission) error 
 }
 
 func (s *state) commission(ctx context.Context, m *v1.Commission) error {
-	m.Objective, _ = capture.Mask(m.Objective)
-	if err := s.validateCommission(ctx, m); err != nil {
-		return err
+	switch m.Target {
+	case "", targetAccepted, "Released", "Delivered":
+	default:
+		return invalid("select Accepted, Released or Delivered as the target")
 	}
+	m.Objective, _ = capture.Mask(m.Objective)
 	ch := s.change(m.Id)
-	if ch != nil && ch.Generation == s.Generation && ch.Commission.Target != m.Target {
-		revised := proto.CloneOf(ch.Commission)
-		revised.Target = m.Target
-		if proto.Equal(revised, m) {
-			ch.Commission = m
-			if k := s.candidate(ch.Candidate); s.accepted(k) {
-				s.offer(k)
-			}
+	if ch != nil && ch.Generation == s.Generation && targetEdit(ch.Commission, m) {
+		if ch.Commission.Target == m.Target {
 			return nil
 		}
+		ch.Commission.Target = m.Target
+		s.offerRelease(s.candidate(ch.Candidate))
+		return nil
+	}
+	if err := s.validateCommission(ctx, m); err != nil {
+		return err
 	}
 	var prior string
 	if ch != nil {

@@ -542,3 +542,19 @@ results and subscription usage. They are not estimates of tokens or cost.
   J1 and J2. Repeated five after requiring the summary and its source.
   Focused lint and controller and brief race tests passed. Await Fable
   on cdbe3dc28 and repeat exact candidate checks after corrections.
+
+- 24af0f343 passed gnomon preflight, check-changed (175s), full check
+  (84.6%, package budgets green) and native flake checks. Fable 4cd1a16c
+  confirmed J1–J12 on cdbe3dc28 and caught the missing CLI example
+  already fixed in d9b57dfaa. 8d7f98bc8 reproduced a minimal agreement
+  stranded without an artifact, mandatory restatement on retarget,
+  inability to retry a failed Review from the Director and rejection of
+  extra context about a confirmed Release. Return accepted work to the
+  Director when no artifact or target was specified. Keep the distinct
+  withheld-grant path when an executable is specified. A target-only
+  commission needs the Change ID and target. Changing the objective
+  commissions new work. Permit additional accounting for known subjects.
+  31 focused journeys passed and eight repeated after extracting the
+  publication offer. CLI round trips, delivery and MCP packages and lint
+  passed. Tool table 5,933 bytes. Reassess integrated HEAD independently
+  against the starting base and run exact-source gates on gnomon.

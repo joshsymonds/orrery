@@ -109,7 +109,7 @@ For a mandatory check, use the Candidate's `runningCheck` ID with `stop`.
 Use the failed check Observation ID with `retry` to repeat that check on the same
 current Candidate. The Director or an Engineer on that Candidate can do this with
 `retryCheck` and the same Observation ID. The earlier result remains in history.
-For an inconclusive Review, either role can use `retryReview` with the Candidate
+For a failed or inconclusive Review, either role can use `retryReview` with the Candidate
 ID to request a new Review of the same commit without repeating checks.
 
 A delegated Assignment starts from the Engineer's starting revision. Set `base` to
@@ -187,9 +187,12 @@ echo '{"designId":"list","part":"history"}' | orrery delivery inspect
 When several questions share an event, select the ask operation with `questionId`.
 Set `change` on a wait for a Change's retained contribution. Add `requireAcceptance: true`
 to wait for the accepted Candidate revision.
-A Director can revise a commission by using its Change ID again. Changing only
-`target` preserves the work and Review. Use `Accepted` if acceptance is sufficient.
-The default, `Released` and `Delivered` all require publication for that Change.
+A Director can revise a commission by using its Change ID again. To change only
+the target while preserving work and Review, send `{"commission":{"id":"render","target":"Accepted"}}`.
+Changing the objective commissions new work. Without an artifact, the default
+returns accepted work to the Director for judgment. With an artifact, the default
+requires publication. Use `Accepted` to stop at acceptance or `Released` or
+`Delivered` to require publication of that Change.
 The Director judges Delivered for the Design as a whole. In `owned`, use `dir/` for a directory tree,
 a bare path for one file and `.` for the whole repository. When waiting for an
 Assignment, an Engineer can return blocked. Use `ask` for a Director decision

@@ -22,7 +22,7 @@ func deliveryRequired() map[protoreflect.Name][]string {
 	return map[protoreflect.Name][]string{
 		"ActRequest":     {"operationId", "designId", "generation"},
 		"InspectRequest": {"designId", "part"},
-		"Commission":     {"id", "objective"},
+		"Commission":     {"id"},
 		"Delegate":       {"id", "title", "brief"},
 		"Submission":     {"id"},
 		"Subject":        {"kind", "id"},

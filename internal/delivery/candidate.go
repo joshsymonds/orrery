@@ -145,13 +145,20 @@ func (s *state) accepted(k *v1.Candidate) bool {
 	return false
 }
 
+// Without an artifact there is no installation to commission. In the
+// absence of an explicit target, return acceptance to the Director.
+func (s *state) acceptanceOnly(ch *v1.Change) bool {
+	target := ch.Commission.Target
+	return target == targetAccepted || target == "" && s.agreement().Artifact == ""
+}
+
 func (s *state) offer(k *v1.Candidate) {
 	if s.accepted(k) {
 		notifyDirector := false
 		for _, id := range k.Submission.Changes {
 			ch := s.change(id)
 			ch.Phase = accepted
-			if !s.contribution(ch) && ch.Commission.Target == targetAccepted {
+			if !s.contribution(ch) && s.acceptanceOnly(ch) {
 				notifyDirector = true
 			}
 		}
@@ -159,6 +166,10 @@ func (s *state) offer(k *v1.Candidate) {
 			s.direct(k.Submission.Id, "accepted", s.agreement().Base)
 		}
 	}
+	s.offerRelease(k)
+}
+
+func (s *state) offerRelease(k *v1.Candidate) {
 	if !s.publishable(k) || s.release(k.Submission.Id) != nil {
 		return
 	}
@@ -313,12 +324,14 @@ func (s *state) accountedFor(m *v1.Fulfillment) error {
 		if ch.Generation != s.Generation || omitted(m, ch.Commission.Id) {
 			continue
 		}
-		if ch.Commission.Target == targetAccepted && s.accepted(s.candidate(ch.Candidate)) {
+		if s.acceptanceOnly(ch) && s.accepted(s.candidate(ch.Candidate)) {
 			hasResult = true
 			continue
 		}
 		if !slices.Contains(m.Releases, ch.Candidate) || !s.current(s.candidate(ch.Candidate)) {
-			return stale("account for Change " + ch.Commission.Id)
+			return stale(
+				"account for Change " + ch.Commission.Id + ", seek a publication grant or set its target to Accepted if publication is unnecessary",
+			)
 		}
 	}
 	if !hasResult {
@@ -344,13 +357,16 @@ func (s *state) retryReview(i *v1.Invocation, id string) error {
 	}
 	for _, r := range slices.Backward(s.Reviews) {
 		if r.Candidate == id {
-			if r.Conclusion == v1.Conclusion_CONCLUSION_INCONCLUSIVE {
+			prior := s.invocation(r.Execution)
+			if r.Conclusion == v1.Conclusion_CONCLUSION_INCONCLUSIVE ||
+				r.Conclusion == v1.Conclusion_CONCLUSION_UNSPECIFIED && prior != nil && !prior.Stopped &&
+					prior.Fault != "" {
 				return s.retry(r.Execution)
 			}
 			break
 		}
 	}
-	return stale("select an inconclusive Review")
+	return stale("select an inconclusive or failed Review")
 }
 
 func (s *state) reviewFinding(i *v1.Invocation, f *v1.Finding) bool {
@@ -408,7 +424,7 @@ func (s *state) publishable(k *v1.Candidate) bool {
 		return false
 	}
 	for _, id := range k.Submission.Changes {
-		if s.change(id).Commission.Target == targetAccepted {
+		if s.acceptanceOnly(s.change(id)) {
 			return false
 		}
 	}
@@ -441,9 +457,13 @@ func (s *state) reconciled(m *v1.Fulfillment) error {
 		if entry.Subject.GetKind() == waitKind && !ids[id] && aliases[id] != "" {
 			id = aliases[id]
 		}
-		if !ids[id] || entry.Explanation == "" {
-			return invalid("explain the treatment of a Change, wait or incomplete Release")
+		if entry.Explanation == "" {
+			return invalid("explain the treatment of " + id)
 		}
+		if !ids[id] && !s.knownAccounting(entry.Subject) {
+			return invalid("identify a recorded Change, Assignment, Release or wait by ID")
+		}
+
 		delete(ids, id)
 	}
 	for kind, ids := range outstanding {
@@ -452,6 +472,21 @@ func (s *state) reconciled(m *v1.Fulfillment) error {
 		}
 	}
 	return nil
+}
+
+func (s *state) knownAccounting(sub *v1.Subject) bool {
+	switch sub.GetKind() {
+	case releaseKind:
+		return s.release(sub.Id) != nil
+	case assignmentKind:
+		return s.assignment(sub.Id) != nil
+	case changeKind:
+		return s.change(sub.Id) != nil
+	case waitKind:
+		return slices.ContainsFunc(s.Waits, func(w *v1.Dependency) bool { return w.OperationId == sub.Id })
+	default:
+		return false
+	}
 }
 
 // retain records an explicit judgment about unchanged work. The Candidate,

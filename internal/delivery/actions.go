@@ -72,7 +72,7 @@ func (c *Controller) Act(
 			return denied("use the assigned session")
 		}
 		if !s.permits(i, m) {
-			return stale("execution or generation is no longer current, inspect the agreement and active work")
+			return stale("inspect current work. After amendment wait for Director retention or a new commission")
 		}
 		if s.Execution == paused && !recordsDuringPause(m) {
 			return stale("execution paused; record evidence, submit retained work or wait for resume")
