@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"google.golang.org/protobuf/encoding/protojson"
 
@@ -417,5 +418,146 @@ func TestShippingSharedReceipt(t *testing.T) {
 	p.started(t, "later", ".")
 	if again := p.design(t, "list"); len(again.Invocations) != len(delivered.Invocations) || len(p.requests) != 0 {
 		t.Fatalf("a later change reopened the Delivered Design: %v", again.Invocations)
+	}
+}
+
+// Journey 3. A predicted companion stalls. The first deadline still holds
+// after a restart and a longer instruction. The window has closed by then, so
+// the batch waits for the next opening, and nothing is written while a hold is
+// in force or a grant is gone.
+func TestShippingStalledCompanion(t *testing.T) {
+	p := newDeliveryProject(t)
+	driver := newClockDriver(t) // starts at 09:00 UTC
+	p.env = clockEnv(p.env, driver)
+	policy := p.together()
+	policy["windows"] = []fields{
+		{"start": "08:00", "end": "09:05", "zone": "UTC"}, {"start": "14:00", "end": "15:00", "zone": "UTC"},
+	}
+	p.policy(t, policy)
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	list := p.started(t, "list", "list")
+	p.started(t, "notes", ".")
+	companion(t, list, "notes")
+	p.accepted(t, list, repairList)
+	waiting := p.queue(t, func(view *v1.ShippingView) bool { return view.Targets[0].Action == "waiting" })
+	deadline := waiting.Targets[0].Wake
+	if at := time.UnixMilli(deadline).UTC().Format("15:04"); at != "09:10" {
+		t.Fatalf("the wait should end ten minutes after readiness, not at %s", at)
+	}
+	wantExit(t, daemon.stop(t), 0)
+	if err := driver.Advance(4 * time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	daemon = p.startOrreryd(t, true)
+	p.command(t, "list", "longer", "shipping", fields{"text": "Wait an hour for companions", "waitSeconds": 3600})
+	if again := p.shipping(t).Targets[0]; again.Wake != deadline || again.Action != "waiting" {
+		t.Fatalf("the deadline moved: %v", again)
+	}
+	if err := driver.Advance(6 * time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	scheduled := p.queue(t, batches(1)).Targets[0]
+	if opening := time.UnixMilli(scheduled.Wake).UTC().Format("15:04"); scheduled.Action != "scheduled" ||
+		opening != "14:00" {
+		t.Fatalf("the next opening should be 14:00: %v", scheduled)
+	}
+	p.command(t, "list", "hold", "shipping", fields{"text": "Not before I say so", "hold": true})
+	p.command(t, "list", "revoke", "grant", fields{
+		"candidate": "list-candidate", "destinations": []string{p.target}, "revoke": true,
+	})
+	if err := driver.Advance(5 * time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	blocked := func(kind string) func(*v1.ShippingView) bool {
+		return func(view *v1.ShippingView) bool {
+			return slices.ContainsFunc(view.Targets[0].Ready, func(e *v1.ShippingEntry) bool {
+				return slices.ContainsFunc(e.Blockers, func(b *v1.ShippingBlocker) bool { return b.Kind == kind })
+			})
+		}
+	}
+	p.queue(t, blocked("hold"))
+	p.command(t, "list", "go", "shipping", fields{"text": "Go ahead", "withdraw": "hold"})
+	p.queue(t, blocked("authority"))
+	if _, err := os.Stat(p.target); !os.IsNotExist(err) || len(p.requests) != 0 {
+		t.Fatal("something shipped or started without authority")
+	}
+	p.command(t, "list", "again", "grant", fields{"candidate": "list-candidate", "destinations": []string{p.target}})
+	shipper := p.role(t, "list", "Shipper", "accepted")
+	if e := shipper.act(t, "install", "publish", p.target).GetEffect(); !e.GetConfirmed() {
+		t.Fatalf("the open window and the grant should permit the write: %v", e)
+	}
+	shipper.finish(t, "released", "Installed")
+	p.role(t, "list", "Director", "released")
+}
+
+// A destination that the policy does not define has no publisher. Nothing is
+// guessed, and the queue says what is missing.
+func TestShippingUndefinedPublisher(t *testing.T) {
+	p := newDeliveryProject(t)
+	p.policy(t, fields{"stages": []fields{stage("elsewhere", local(p.target+"-other"))}})
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	p.accepted(t, p.started(t, "list", "list"), repairList)
+	view := p.queue(t, func(view *v1.ShippingView) bool { return len(view.Targets[0].Ready) == 1 })
+	blockers := view.Targets[0].Ready[0].Blockers
+	if len(blockers) != 1 || blockers[0].Kind != "publisher" || len(view.Batches) != 0 || len(p.requests) != 0 {
+		t.Fatalf("want one missing publisher and no Release: %v", view)
+	}
+}
+
+// Journey 4. The target's base moves after approval and changes the same file.
+// The approved revision no longer ships, one Engineer gets the conflict, and
+// unrelated work goes ahead. The correction ships after its own acceptance.
+func TestShippingMovedBase(t *testing.T) {
+	p := newDeliveryProject(t)
+	other := p.target + "-other"
+	p.policy(t, fields{
+		"base": "refs/heads/main", "stages": []fields{stage("local", local(p.target), local(other))},
+	})
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	first := p.accepted(t, p.started(t, "list", "list"), repairList)
+	shipper := p.role(t, "list", "Shipper", "accepted")
+	stepReadoptWrite(t, filepath.Join(p.repo, "list"), "#!"+p.shell+"\necho \"<${1:-null}>\"\n")
+	p.git(t, "commit", "-qam", "Another format")
+	moved := p.git(t, "rev-parse", "HEAD")
+	if e := shipper.act(t, "install", "publish", p.target).GetEffect(); e.GetConfirmed() ||
+		!strings.Contains(e.GetUncertainty(), "accept a new assembly") {
+		t.Fatalf("a stale revision was not refused: %v", e)
+	}
+	e := p.next(t, "Engineer", "assembly conflict")
+	e.design = serves(t, e)
+	batch := p.queue(t, batches(2))
+	if batch.Batches[0].Batch.State != "dissolved" || batch.Batches[1].Batch.Id != e.design ||
+		!strings.Contains(e.Prompt, "list/list-candidate does not merge") {
+		t.Fatalf("the conflict should reach the Engineer of a new combination: %v %s", batch, e.Prompt)
+	}
+	if _, err := os.Stat(p.target); !os.IsNotExist(err) {
+		t.Fatal("the stale revision was published")
+	}
+
+	p.base = moved
+	p.accepted(t, p.started(t, "notes", ".", other), `printf '#!%s\necho "[$1]"\n' "`+p.shell+`" >list`)
+	unrelated := p.role(t, "notes", "Shipper", "accepted")
+	unrelated.act(t, "install", "publish", other)
+	unrelated.finish(t, "released", "Unrelated work is out")
+	p.role(t, "notes", "Director", "released")
+
+	const merge = "git -c user.name=Example -c user.email=writer@example.test merge -q "
+	corrected := e.commit(t, merge+moved+" || true; "+merge+first+` || true
+printf '#!%s\necho "[$1]"\n' "`+p.shell+`" >list; git add list`)
+	e.act(t, "submit", "submit", fields{"id": "resolved"})
+	e.finish(t, "ready", "Resolved the format")
+	p.verdict(t, e.design)
+	again := p.role(t, e.design, "Shipper", "accepted")
+	if d := again.act(t, "install", "publish", p.target).GetEffect(); !d.GetConfirmed() {
+		t.Fatalf("the accepted correction should ship: %v", d)
+	}
+	again.finish(t, "released", "Installed the correction")
+	p.role(t, "list", "Director", "released")
+	d := p.design(t, "list")
+	if d.Releases[0].Revision != corrected || len(d.Reviews) != 1 || d.Candidates[0].Revision != first {
+		t.Fatalf("the source acceptance should stand and point at the correction: %v", d.Releases)
 	}
 }

@@ -26,6 +26,7 @@ const (
 	lanePrefix     = "shipping/"
 	artifactPrefix = "artifact/"
 	batchPrefix    = "ship-"
+	batchActive    = "active"
 	batchReleased  = "released"
 	batchDissolved = "dissolved"
 	shortIdentity  = 12
@@ -110,7 +111,7 @@ func (c *Controller) designs(ctx context.Context, l *lane) ([]*state, error) {
 		return nil, fmt.Errorf("list Designs that ship together: %w", err)
 	}
 	for _, b := range l.Batches {
-		if b.State != active.String() {
+		if b.State != batchActive {
 			continue
 		}
 		for _, m := range b.Members {
@@ -398,12 +399,13 @@ func (c *Controller) ship(ctx context.Context, id string) error {
 	l.adopt(designs)
 	policy, invalidPolicy := readPolicy(ctx, l.Repository, l.PolicyRevision)
 	var wake time.Time
-	if invalidPolicy == nil {
+	switch {
+	case invalidPolicy != nil:
+		c.log.ErrorContext(ctx, "shipping policy", "repository", l.Repository, "error", invalidPolicy)
+	case policy != nil || l.directed(designs):
 		if wake, err = c.decide(ctx, l, policy, designs); err != nil {
 			return err
 		}
-	} else {
-		c.log.ErrorContext(ctx, "shipping policy", "repository", l.Repository, "error", invalidPolicy)
 	}
 	if err = c.saveLane(ctx, l); err != nil {
 		return err
@@ -412,11 +414,36 @@ func (c *Controller) ship(ctx context.Context, id string) error {
 	// A step below can wake this lane again. It takes only other gates.
 	var failures []error
 	for _, b := range l.Batches {
-		if b.State == active.String() || find(designs, b.Host) != nil {
+		if b.State == batchActive || find(designs, b.Host) != nil {
 			failures = append(failures, c.carry(ctx, l, b, designs))
 		}
 	}
 	return errors.Join(failures...)
+}
+
+// managed reports whether the repository's lane decides when this record's
+// work ships. A project that states no policy, with an owner and roles that
+// state no timing, publishes each accepted Candidate at once as before.
+func (c *Controller) managed(ctx context.Context, s *state) bool {
+	if len(s.Instructions)+len(s.Relations) > 0 {
+		return true
+	}
+	a := s.agreement()
+	if workspace.Object(ctx, a.Repository, a.Base, policyFile) != "" {
+		return true
+	}
+	l, err := c.loadLane(ctx, laneID(a.Repository))
+	// A lane that cannot be read decides later instead of being passed over.
+	return err != nil || l.PolicyVersion != "" || len(l.Instructions) > 0
+}
+
+func (s *state) inLane() bool { return s.managed != nil && s.managed(s) }
+
+// directed reports whether somebody stated timing for a project without a policy.
+func (l *lane) directed(designs []*state) bool {
+	return len(l.Instructions) > 0 || len(l.Batches) > 0 || slices.ContainsFunc(designs, func(s *state) bool {
+		return len(s.Instructions)+len(s.Relations) > 0
+	})
 }
 
 // adopt keeps a repository-wide instruction after its Design has closed.
@@ -451,7 +478,7 @@ func (c *Controller) decide(
 ) (time.Time, error) {
 	var wake time.Time
 	for _, target := range l.targets(policy, designs) {
-		if err := c.settle(l, target, designs); err != nil {
+		if err := c.settle(ctx, l, policy, target, designs); err != nil {
 			return wake, err
 		}
 		in, err := l.input(policy, designs, target, c.now())
@@ -461,6 +488,12 @@ func (c *Controller) decide(
 		d, next, err := selection.Decide(in)
 		if err != nil {
 			return wake, fmt.Errorf("select releases for %s: %w", target, err)
+		}
+		if b := in.State.Batch; b != nil && (next.Batch == nil || next.Batch.ID != b.ID) {
+			// Every member already has a receipt of its own.
+			if kept := l.batch(l.batchID(target, b.ID)); kept != nil && kept.State == batchActive {
+				kept.State = batchReleased
+			}
 		}
 		if next.Batch != nil && (in.State.Batch == nil || in.State.Batch.ID != next.Batch.ID) {
 			l.freeze(target, next.Batch, designs)
@@ -473,7 +506,7 @@ func (c *Controller) decide(
 		}
 	}
 	for _, b := range l.Batches {
-		if b.State == active.String() && b.Host == "" {
+		if b.State == batchActive && b.Host == "" {
 			if err := c.place(ctx, l, policy, b); err != nil {
 				return wake, err
 			}
@@ -501,7 +534,7 @@ func (l *lane) batchID(target, batch string) string {
 func (l *lane) freeze(target string, b *selection.Batch, designs []*state) {
 	next := &v1.ShippingBatch{
 		Id: l.batchID(target, b.ID), Destination: target, Why: b.Why, Frozen: millis(b.FrozenAt),
-		State: active.String(),
+		State: batchActive,
 	}
 	for _, m := range b.Members {
 		for _, covered := range m.Covers {
@@ -530,7 +563,13 @@ func find(designs []*state, id string) *state {
 // settle ends the frozen batch of a target when its Release is complete, or
 // when a member is no longer the work that was frozen and nothing uncertain
 // was written for it.
-func (c *Controller) settle(l *lane, target string, designs []*state) error {
+func (c *Controller) settle(
+	ctx context.Context,
+	l *lane,
+	policy *shippingPolicy,
+	target string,
+	designs []*state,
+) error {
 	var kept selection.State
 	if data := l.Selections[target]; len(data) > 0 {
 		if err := json.Unmarshal(data, &kept); err != nil {
@@ -544,6 +583,10 @@ func (c *Controller) settle(l *lane, target string, designs []*state) error {
 	if b == nil {
 		return nil
 	}
+	moved, err := c.moved(ctx, l, policy, b, designs)
+	if err != nil {
+		return err
+	}
 	outcome := selection.Released
 	switch r := hosted(designs, b); {
 	case completed(r) && linked(designs, b):
@@ -554,6 +597,9 @@ func (c *Controller) settle(l *lane, target string, designs []*state) error {
 		b.State, b.Detail, outcome = batchDissolved, "the earlier software was restored", selection.Dissolved
 	case !frozen(designs, b):
 		b.State, b.Detail, outcome = batchDissolved, "a member is no longer the accepted work", selection.Dissolved
+	case moved != "" && len(r.GetAttempts()) == 0:
+		// The same members are combined with the new base and accepted again.
+		b.State, b.Detail, outcome = batchDissolved, "the target moved to "+moved, selection.Dissolved
 	default:
 		return nil
 	}
@@ -562,6 +608,35 @@ func (c *Controller) settle(l *lane, target string, designs []*state) error {
 		return fmt.Errorf("finish shipping batch: %w", err)
 	}
 	return l.remember(target, next)
+}
+
+// moved returns the target's base when a batch no longer contains it.
+func (c *Controller) moved(
+	ctx context.Context,
+	l *lane,
+	policy *shippingPolicy,
+	b *v1.ShippingBatch,
+	designs []*state,
+) (string, error) {
+	base, err := l.targetBase(ctx, policy, b.Destination)
+	if err != nil || base == "" || base == b.Base {
+		return "", err
+	}
+	revision := b.Revision
+	if host := find(designs, b.Host); host != nil && host.combination() != nil && len(host.Candidates) > 0 {
+		revision = host.Candidates[len(host.Candidates)-1].Revision
+	}
+	if revision == "" {
+		return base, nil
+	}
+	contained, err := workspace.Contains(ctx, l.Repository, revision, base)
+	if err != nil {
+		return "", fmt.Errorf("compare with the target's base: %w", err)
+	}
+	if contained {
+		return "", nil
+	}
+	return base, nil
 }
 
 // hosted returns the Release that carries out a batch, or nil before it has one.

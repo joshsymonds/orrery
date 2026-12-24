@@ -1,5 +1,7 @@
 package brief
 
+import "slices"
+
 // The delivery roles, spelled as the record and the owner's profiles spell them.
 const (
 	Director    = "Director"
@@ -56,6 +58,12 @@ func (v view) duty() string {
 			"earlier evidence where it applies. Route a defect to its Engineer. When something is missing, record the wait " +
 			"and end this step: its event starts you again. Ask the owner only what the owner must decide."
 	case Engineer:
+		if len(v.d.Sources) > 0 {
+			return "You own this combination of accepted Candidates through correction. Merge every source commit, keep " +
+				"what each one does, and change only what makes them work together. Retain the failing example that " +
+				"shows the problem. Submit the committed result for its own checks and Review. The owner decides what " +
+				"the sources leave open."
+		}
 		return "You own this Change through correction. Work directly, or delegate bounded Assignments and integrate " +
 			"them. Establish what exists or is missing. Work test-first where that applies, and retain the failing " +
 			"example, control or measurement that shows it. Label a comparison made after the work retrospective. " +
@@ -107,7 +115,7 @@ func (v view) actions() []string {
 		wait        = `{"wait":{"event":"device-ready","detail":"what is missing"}} records a dependency.`
 		capture     = `{"capture":{"argv":["./tool","arg"],"blueprints":["id"]}} runs a command, records the result and returns its id.`
 		correct     = `{"correct":{"change":"id","finding":"id"}} returns a defect to that Change's Engineer.`
-		relate      = `{"relate":{"kind":"companion","change":"id","withDesign":"id","withChange":"id","reason":"why together"}} links a Change that ships with another. Use requires for order and conflicts to keep them apart.`
+		relate      = `{"relate":{"kind":"companion","change":"id","withDesign":"id","withChange":"id","reason":"why"}} says what ships together. Other kinds: requires, conflicts.`
 		request     = `{"request":"candidate-id"} asks for the checks and Review a Candidate still lacks, without repeating any.`
 		resolve     = `{"resolve":{"finding":"id","explanation":"why","observations":["id"]}} answers a finding.`
 	)
@@ -162,6 +170,9 @@ func (v view) actions() []string {
 		}
 		if v.agreement.GetSingleReviewer() {
 			actions = append(actions, retryReview)
+		}
+		if len(v.d.Sources) > 0 {
+			actions = slices.DeleteFunc(actions, func(a string) bool { return a == relate })
 		}
 		return actions
 	case Implementer:

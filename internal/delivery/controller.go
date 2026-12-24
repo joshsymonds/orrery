@@ -95,6 +95,7 @@ type state struct {
 	operation      string
 	publishProfile bool
 	rowClosed      bool // PostgreSQL has closed this row
+	managed        func(*state) bool
 }
 
 func (s *state) agreement() *v1.AgreeRequest { return s.Agreements[len(s.Agreements)-1] }
@@ -145,6 +146,7 @@ func (c *Controller) snapshot(ctx context.Context, id string) (*state, error) {
 		rowClosed: row.Closed,
 		id:        id,
 		gate:      c.gate(id),
+		managed:   func(s *state) bool { return c.managed(ctx, s) },
 	}, nil
 }
 
@@ -222,7 +224,7 @@ func (s *state) afterClosure(m mutation) bool {
 
 func (s *state) closed() bool {
 	b := s.combination()
-	return s.Delivered != nil || s.Execution == withdrawn || b != nil && b.State != active.String()
+	return s.Delivered != nil || s.Execution == withdrawn || b != nil && b.State != batchActive
 }
 func (s *state) quiet() bool {
 	for _, i := range s.Invocations {

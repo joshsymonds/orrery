@@ -156,6 +156,7 @@ func (p *page) engineer(v view) {
 	id := v.i.GetSubject().GetId()
 	c := v.change(id)
 	p.line("Integrate Changes", strings.Join(c.GetCommission().GetIntegrates(), ", "))
+	p.sources(v.d.Sources)
 	p.line("Target", c.GetCommission().GetTarget())
 	p.line("Objective", clip(c.GetCommission().GetObjective(), maxPrimary))
 	p.line("Constraints", clip(v.agreement.GetConstraints(), maxExtract))
@@ -265,15 +266,21 @@ func (p *page) blueprints(all []*v1.Blueprint) {
 	p.list("Blueprint", entries)
 }
 
+func (p *page) sources(all []*v1.ShippingMember) {
+	entries := make([]string, 0, len(all))
+	for _, m := range all {
+		entries = append(entries, facts(m.Design+"/"+m.Candidate, m.Revision))
+	}
+	p.list("Source", entries)
+}
+
 func (p *page) constituents(c *v1.Candidate) {
 	parts := make([]string, 0, len(c.GetConstituents()))
 	for _, id := range slices.Sorted(maps.Keys(c.GetConstituents())) {
 		parts = append(parts, id+" "+c.GetConstituents()[id])
 	}
-	for _, source := range c.GetSources() {
-		parts = append(parts, source.Design+"/"+source.Candidate+" "+source.Revision)
-	}
 	p.line("Combines", strings.Join(parts, ", "))
+	p.sources(c.GetSources())
 }
 
 func (p *page) checks(v view, c *v1.Candidate) {

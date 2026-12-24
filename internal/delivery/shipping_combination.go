@@ -92,6 +92,7 @@ func (c *Controller) combine(ctx context.Context, b *v1.ShippingBatch, designs [
 	last := b.Members[len(b.Members)-1]
 	lead := find(designs, last.Design)
 	s.record.Combination = proto.CloneOf(b)
+	s.Sources = s.record.Combination.Members
 	s.Environment = proto.CloneOf(lead.Environment)
 	s.Generation, s.Execution, s.Agreements = 1, active, []*v1.AgreeRequest{a}
 	ids := make([]string, 0, len(a.Blueprints))
@@ -235,6 +236,7 @@ func (c *Controller) assemble(ctx context.Context, s *state) error {
 	}
 	if made.Conflict != nil {
 		ch.Revision = s.agreement().Base
+		ch.Commission.Objective += " " + conflictText(made.Conflict)
 		c.history(s, controllerActor, "", assemblyConflict, conflictText(made.Conflict), subject(changeKind, ch.Commission.Id))
 		s.assign(ch, assemblyConflict)
 		return c.save(ctx, s)

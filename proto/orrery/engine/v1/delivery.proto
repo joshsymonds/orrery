@@ -510,6 +510,8 @@ message Design {
   repeated ShippingRelation relations = 20;
   repeated ShippingInstruction instructions = 21;
   repeated GrantRecord grants = 22;
+  // The accepted Candidates that this record combines. Empty for an owner's Design.
+  repeated ShippingMember sources = 23;
 }
 
 // Controller-only persistence envelope. Never served as an Inspect response.

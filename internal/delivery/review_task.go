@@ -57,10 +57,8 @@ func (c *Controller) arm(s *state) {
 	}
 	for _, r := range s.Releases {
 		// A window that opens or a deadline that passes moves a rollout on.
-		if state, err := s.rollout(r.Candidate); err == nil && state != nil && state.Stop == nil && !s.closed() {
-			if at := millis(due(state)); at != 0 && (next == 0 || at < next) {
-				next = at
-			}
+		if at := c.nextLook(s, r); at != 0 && (next == 0 || at < next) {
+			next = at
 		}
 	}
 	if next != 0 {

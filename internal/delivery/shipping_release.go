@@ -31,9 +31,11 @@ const (
 	// grantApproval is the approval that every member Design's own publication grant gives.
 	grantApproval = "grant"
 	hostedOrigin  = "hosted"
+	// lookAgain is the pause before a wait without a known end is looked at again.
+	lookAgain = time.Minute
 	// publicationRequested is the History cause of each decision to publish.
 	publicationRequested = "publication requested"
-	healthy       = string(rollout.Healthy)
+	healthy              = string(rollout.Healthy)
 )
 
 // completed reports whether nothing of a Release is still under way.
@@ -73,6 +75,13 @@ func (c *Controller) release(ctx context.Context, s *state, r *v1.Release, k *v1
 	if r.Execution == "" {
 		return c.prepareRelease(ctx, s, r, k)
 	}
+	if r.Released && s.invocation(r.Execution).State == ended && s.publicationOwed(k) {
+		// The rollout went on after its Shipper had returned.
+		s.publicationDone(k)
+		if err := c.save(ctx, s); err != nil {
+			return err
+		}
+	}
 	recorded, err := s.rollout(r.Candidate)
 	if err != nil || recorded == nil || recorded.Stop != nil || s.beginning(r, recorded) {
 		return err
@@ -109,6 +118,20 @@ func due(state *rollout.State) time.Time {
 	return next
 }
 
+// nextLook is when a rollout that waits should look again, in Unix
+// milliseconds. Nothing announces that a destination is back online, so a
+// wait without a time of its own is looked at every so often.
+func (c *Controller) nextLook(s *state, r *v1.Release) int64 {
+	recorded, err := s.rollout(r.Candidate)
+	if err != nil || recorded == nil || recorded.Stop != nil || len(recorded.Waits) == 0 || s.closed() {
+		return 0
+	}
+	if at := due(recorded); !at.IsZero() {
+		return millis(at)
+	}
+	return millis(c.now().Add(lookAgain))
+}
+
 func (s *state) rollout(candidate string) (*rollout.State, error) {
 	data := s.record.Rollouts[candidate]
 	if len(data) == 0 {
@@ -138,6 +161,13 @@ func (c *Controller) prepareRelease(ctx context.Context, s *state, r *v1.Release
 	if err != nil {
 		return err
 	}
+	var refused *rollout.RefusalError
+	if err = c.opening(ctx, s, r, k); errors.As(err, &refused) {
+		// The lane wakes this record again when time or a decision allows it.
+		return c.holdRelease(ctx, s, r, refusal(refused))
+	} else if err != nil {
+		return err
+	}
 	if policy != nil {
 		ready, prepareErr := c.planRelease(ctx, s, r, k, policy)
 		if prepareErr != nil || !ready {
@@ -148,6 +178,49 @@ func (c *Controller) prepareRelease(ctx context.Context, s *state, r *v1.Release
 	r.Waiting = ""
 	r.Execution = s.enqueue(shipper, accepted, k.Revision, subject(releaseKind, k.Submission.Id)).Id
 	return c.save(ctx, s)
+}
+
+func refusal(r *rollout.RefusalError) string {
+	if r.Next.IsZero() {
+		return r.Reason
+	}
+	return r.Reason + " (next at " + r.Next.UTC().Format(time.RFC3339) + ")"
+}
+
+// opening asks whether timing would let a first write happen now. A Shipper
+// starts only when it has something to do.
+func (c *Controller) opening(ctx context.Context, s *state, r *v1.Release, k *v1.Candidate) error {
+	l, policy, err := c.laneOf(ctx, s)
+	if err != nil {
+		return err
+	}
+	b := l.batch(r.Batch)
+	if b == nil {
+		return &rollout.RefusalError{Reason: "batch " + r.Batch + " is not in the shipping lane"}
+	}
+	designs, err := c.designs(ctx, l)
+	if err != nil {
+		return err
+	}
+	in, err := l.input(policy, designs, b.Destination, c.now())
+	if err != nil {
+		return err
+	}
+	return c.timing(ctx, l, policy, b, k, in)
+}
+
+func (s *state) publicationOwed(k *v1.Candidate) bool {
+	return slices.ContainsFunc(k.Submission.Changes, func(id string) bool {
+		ch := s.change(id)
+		return ch.Candidate == k.Submission.Id && ch.Phase != released
+	})
+}
+
+func (s *state) publicationDone(k *v1.Candidate) {
+	for _, id := range k.Submission.Changes {
+		s.change(id).Phase = released
+	}
+	s.handoff(k)
 }
 
 // planRelease establishes the bytes and the state of each destination, and
@@ -275,7 +348,7 @@ func (h *shipment) Save(ctx context.Context, state rollout.State) error {
 
 // Permit decides on one write from the records as they are now.
 func (h *shipment) Permit(ctx context.Context, request rollout.Request) (rollout.Permit, error) {
-	return h.c.permit(ctx, h.s, h.r, h.k, request.Action == rollout.Rollback)
+	return h.c.permit(ctx, h.s, h.r, h.k, request.Destination.Path, request.Action == rollout.Rollback)
 }
 
 // Retrieve supplies an executable that Git does not track.
@@ -365,6 +438,7 @@ func (c *Controller) permit(
 	s *state,
 	r *v1.Release,
 	k *v1.Candidate,
+	dest string,
 	rollback bool,
 ) (rollout.Permit, error) {
 	refuse := func(reason string) (rollout.Permit, error) {
@@ -377,19 +451,25 @@ func (c *Controller) permit(
 	if err != nil {
 		return refuse(err.Error())
 	}
-	b := l.batch(r.Batch)
-	if b == nil {
-		return refuse("batch " + r.Batch + " is not in the shipping lane")
-	}
 	designs, err := c.designs(ctx, l)
 	if err != nil {
 		return refuse(err.Error())
+	}
+	if r.Batch == "" {
+		if err = c.unbatched(l, policy, designs, s, r, k, dest); err != nil {
+			return rollout.Permit{}, err
+		}
+		return rollout.Permit{Approvals: []string{grantApproval}}, nil
+	}
+	b := l.batch(r.Batch)
+	if b == nil {
+		return refuse("batch " + r.Batch + " is not in the shipping lane")
 	}
 	in, err := l.input(policy, designs, b.Destination, c.now())
 	if err != nil {
 		return refuse(err.Error())
 	}
-	given := l.approvals(designs, b, c.now())
+	given := l.approvals(designs, b, dest, c.now())
 	if rollback {
 		return given, nil
 	}
@@ -397,6 +477,9 @@ func (c *Controller) permit(
 		return refuse(r.Candidate + " is no longer the accepted work")
 	}
 	if err = c.timing(ctx, l, policy, b, k, in); err != nil {
+		return rollout.Permit{}, err
+	}
+	if err = holding(in, b.Members, dest); err != nil {
 		return rollout.Permit{}, err
 	}
 	if policy != nil {
@@ -420,8 +503,8 @@ func (c *Controller) timing(
 	if b.State == batchDissolved {
 		return &rollout.RefusalError{Reason: b.Id + " was dissolved: " + b.Detail}
 	}
-	if b.State != active.String() || in.State.Batch == nil {
-		return holding(in, b)
+	if b.State != batchActive || in.State.Batch == nil {
+		return holding(in, b.Members, b.Destination)
 	}
 	base, err := l.targetBase(ctx, policy, b.Destination)
 	if err != nil {
@@ -438,8 +521,44 @@ func (c *Controller) timing(
 			c.wakeDesign(l.id)
 		}
 	}
+	return refusedBy(selection.Validate(in, effect))
+}
+
+// unbatched applies holds, windows and grants that arrived after a Release
+// had already started without a batch.
+func (c *Controller) unbatched(
+	l *lane,
+	policy *shippingPolicy,
+	designs []*state,
+	s *state,
+	r *v1.Release,
+	k *v1.Candidate,
+	dest string,
+) error {
+	if !l.directed(designs) && !slices.ContainsFunc(s.Grants, func(g *v1.GrantRecord) bool {
+		return g.Grant.Revoke || g.Grant.Expires != 0
+	}) {
+		return nil
+	}
+	in, err := l.input(policy, designs, policy.primary(r.Destinations), c.now())
+	if err != nil {
+		return &rollout.RefusalError{Reason: err.Error()}
+	}
+	in.State.Batch = &selection.Batch{ID: k.Submission.Id, Members: []selection.Member{{
+		Revision: k.Revision,
+		Covers: []selection.Covered{{
+			Design: s.id, Candidate: k.Submission.Id, Changes: k.Submission.Changes,
+		}},
+	}}}
+	if err = refusedBy(selection.Validate(in, selection.Effect{Batch: k.Submission.Id})); err != nil {
+		return err
+	}
+	return holding(in, []*v1.ShippingMember{{Design: s.id, Changes: k.Submission.Changes}}, dest)
+}
+
+// refusedBy keeps the time at which selection says to ask again.
+func refusedBy(err error) error {
 	var refused *selection.RefusedError
-	err = selection.Validate(in, effect)
 	switch {
 	case errors.As(err, &refused):
 		return &rollout.RefusalError{Reason: refused.Error(), Next: refused.Wake}
@@ -449,14 +568,15 @@ func (c *Controller) timing(
 	return nil
 }
 
-// holding applies owner holds to what is left of a batch that already released.
-func holding(in selection.Input, b *v1.ShippingBatch) error {
+// holding applies the owner's holds to one destination. Selection covers only
+// the destination that a batch competes for, and only until it is released.
+func holding(in selection.Input, members []*v1.ShippingMember, dest string) error {
 	for _, i := range in.Instructions {
 		if !i.Hold || i.From.After(in.Now) || !i.Until.IsZero() && !in.Now.Before(i.Until) ||
-			i.Scope.Destination != "" && i.Scope.Destination != b.Destination {
+			i.Scope.Destination != "" && i.Scope.Destination != dest {
 			continue
 		}
-		if i.Scope.Design == "" || slices.ContainsFunc(b.Members, func(m *v1.ShippingMember) bool {
+		if i.Scope.Design == "" || slices.ContainsFunc(members, func(m *v1.ShippingMember) bool {
 			return m.Design == i.Scope.Design && (i.Scope.Change == "" || slices.Contains(m.Changes, i.Scope.Change))
 		}) {
 			return &rollout.RefusalError{Reason: "hold " + i.ID, Next: i.Until}
@@ -465,8 +585,8 @@ func holding(in selection.Input, b *v1.ShippingBatch) error {
 	return nil
 }
 
-// approvals lists what the owner approved for this batch and until when.
-func (l *lane) approvals(designs []*state, b *v1.ShippingBatch, now time.Time) rollout.Permit {
+// approvals lists what the owner approved for a destination and until when.
+func (l *lane) approvals(designs []*state, b *v1.ShippingBatch, dest string, now time.Time) rollout.Permit {
 	var given rollout.Permit
 	all := slices.Clone(l.Instructions)
 	for _, s := range designs {
@@ -478,7 +598,7 @@ func (l *lane) approvals(designs []*state, b *v1.ShippingBatch, now time.Time) r
 	}
 	for _, i := range all {
 		if withdrawn[i.Id] || i.From > now.UnixMilli() || i.Until != 0 && i.Until <= now.UnixMilli() ||
-			i.Destination != "" && !slices.Contains(b.Destinations, i.Destination) ||
+			i.Destination != "" && i.Destination != dest ||
 			i.Design != "" && !slices.ContainsFunc(b.Members, func(m *v1.ShippingMember) bool { return m.Design == i.Design }) {
 			continue
 		}

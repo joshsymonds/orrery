@@ -531,10 +531,7 @@ func (s *state) shipped(ctx context.Context, i *v1.Invocation) {
 		return
 	}
 	r.Released = true
-	for _, id := range s.candidate(r.Candidate).Submission.Changes {
-		s.change(id).Phase = released
-	}
-	s.handoff(s.candidate(r.Candidate))
+	s.publicationDone(s.candidate(r.Candidate))
 }
 
 // deliver uses the same prompt identity on recovery. Reading a notice and

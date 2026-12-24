@@ -89,7 +89,7 @@ func (c *Controller) change(ctx context.Context, id string, apply func(*state) b
 func (c *Controller) carry(ctx context.Context, l *lane, b *v1.ShippingBatch, designs []*state) error {
 	host := find(designs, b.Host)
 	combined := b.Host == b.Id
-	if b.State == active.String() {
+	if b.State == batchActive {
 		switch {
 		case combined && host == nil:
 			return c.combine(ctx, b, designs)
@@ -98,8 +98,16 @@ func (c *Controller) carry(ctx context.Context, l *lane, b *v1.ShippingBatch, de
 		case !combined && hosted(designs, b) == nil:
 			return c.change(ctx, b.Host, func(s *state) bool {
 				k := s.candidate(b.Candidate)
-				if !s.publishable(k) || s.closed() || s.release(b.Candidate) != nil {
+				if !s.publishable(k) || s.closed() {
 					return false
+				}
+				if r := s.release(b.Candidate); r != nil {
+					if r.Batch != "" || r.Released {
+						return false
+					}
+					// It began before the project stated any timing.
+					r.Batch, r.Revision = b.Id, k.Revision
+					return true
 				}
 				s.admitRelease(b, k, b.Destinations)
 				c.history(s, controllerActor, "", "admitted to "+b.Id, b.Why, subject(releaseKind, b.Candidate))
@@ -111,6 +119,10 @@ func (c *Controller) carry(ctx context.Context, l *lane, b *v1.ShippingBatch, de
 		return nil
 	}
 	r := hosted(designs, b)
+	if b.State == batchActive && r != nil && (r.Execution == "" || r.Waiting != "") {
+		// Time or a record may now allow what its last look could not start.
+		c.wakeDesign(b.Host)
+	}
 	if b.State == batchDissolved && r.GetFailure() != restored {
 		return c.releaseBatch(ctx, l, b)
 	}
@@ -127,7 +139,7 @@ func (c *Controller) carry(ctx context.Context, l *lane, b *v1.ShippingBatch, de
 			return err
 		}
 	}
-	if combined && b.State != active.String() && (b.State == batchDissolved || c.done(l, b, r, designs)) {
+	if combined && b.State != batchActive && (b.State == batchDissolved || c.done(l, b, r, designs)) {
 		return c.close(ctx, b)
 	}
 	return nil

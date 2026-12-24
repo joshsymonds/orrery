@@ -272,7 +272,20 @@ func (s *state) offerRelease(k *v1.Candidate) {
 	destinations := s.destinations(k)
 	if len(destinations) == 0 || validateDestinations(s.agreement(), k.Submission) != nil {
 		s.notify(owner, k.Submission.Id, "publication authority needed")
+		return
 	}
+	if !s.inLane() {
+		s.requestRelease(k, destinations)
+	}
+}
+
+// requestRelease publishes one Candidate at once, by itself.
+func (s *state) requestRelease(k *v1.Candidate, destinations []string) {
+	i := s.enqueue(shipper, accepted, k.Revision, subject(releaseKind, k.Submission.Id))
+	s.Releases = append(
+		s.Releases,
+		&v1.Release{Candidate: k.Submission.Id, Destinations: destinations, Execution: i.Id},
+	)
 }
 
 func (s *state) grant(ctx context.Context, op string, g *v1.PublicationGrant, now time.Time) error {
@@ -322,6 +335,9 @@ func (s *state) grant(ctx context.Context, op string, g *v1.PublicationGrant, no
 		r.Execution = s.enqueue(shipper, accepted, k.Revision, subject(releaseKind, g.Candidate)).Id
 		return nil
 	}
+	if !s.inLane() {
+		s.requestRelease(k, g.Destinations)
+	}
 	return nil
 }
 
@@ -346,10 +362,8 @@ func (c *Controller) publish(
 	if planned {
 		return c.publishRollout(ctx, s, r, k, m, out)
 	}
-	if r.Batch != "" {
-		if _, err := c.permit(ctx, s, r, k, false); err != nil {
-			return denied("nothing was written: " + err.Error())
-		}
+	if _, err := c.permit(ctx, s, r, k, dest, false); err != nil {
+		return denied("nothing was written: " + err.Error())
 	}
 	a := s.agreement()
 	target := publication.Target{
