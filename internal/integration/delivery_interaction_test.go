@@ -245,7 +245,7 @@ func TestDeliveryInteractionRetiredPublication(t *testing.T) {
 	if code, body := p.request(t, "Agree", amend); code != 200 {
 		t.Fatal(body)
 	}
-	d := p.next(t, "Director", "amendment")
+	d := p.resumeAmendment(t)
 	d.generation = 2
 	d.act(
 		t,

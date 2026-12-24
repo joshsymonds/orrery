@@ -147,7 +147,7 @@ func TestDeliveryWakeSignalDuringPause(t *testing.T) {
 	if c, b := p.request(t, "Agree", a); c != 200 {
 		t.Fatal(b)
 	}
-	d := p.next(t, "Director", "amendment")
+	d := p.resumeAmendment(t)
 	d.generation = 2
 	d.act(
 		t,

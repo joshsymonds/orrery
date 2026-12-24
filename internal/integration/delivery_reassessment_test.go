@@ -150,6 +150,11 @@ func TestDeliveryPausedAmendment(t *testing.T) {
 	if code, b := p.request(t, "Agree", a); code != 200 {
 		t.Fatal(b)
 	}
+	p.resumeAmendment(t)
+}
+
+func (p *deliveryProject) resumeAmendment(t *testing.T) *deliveryPeer {
+	t.Helper()
 	s := p.inspect(t, 0).Design
 	if s.Execution != v1.ExecutionIntent_EXECUTION_INTENT_PAUSED || s.Generation != 2 ||
 		s.Invocations[len(s.Invocations)-1].State != "queued" {
@@ -162,7 +167,7 @@ func TestDeliveryPausedAmendment(t *testing.T) {
 	); code != 200 {
 		t.Fatal(b)
 	}
-	p.next(t, "Director", "amendment")
+	return p.next(t, "Director", "amendment")
 }
 
 func TestDeliveryEngineerLaunch(t *testing.T) {
