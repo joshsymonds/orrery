@@ -616,12 +616,14 @@ func (s *state) retain(a *v1.Accounting) error {
 		return stale("base or artifact changed; submit for renewed assessment")
 	}
 	k.RetainedGeneration = s.Generation
-	if !s.current(k) || s.lastReview(k).GetConclusion() != v1.Conclusion_CONCLUSION_ACCEPTED || s.assessmentBlocked(k) {
-		return stale("select an independently accepted Candidate without failed required checks")
+	if !s.current(k) || s.lastReview(k).GetConclusion() != v1.Conclusion_CONCLUSION_ACCEPTED {
+		return stale("select an independently accepted Candidate still representing its Changes")
 	}
 	phase := reviewing
 	if s.checksPassed(k) {
 		phase = accepted
+	} else if s.assessmentBlocked(k) {
+		phase = blocked
 	}
 	for _, id := range k.Submission.Changes {
 		ch := s.change(id)

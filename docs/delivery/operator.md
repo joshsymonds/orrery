@@ -225,7 +225,9 @@ the new generation and a notice to consult the revised agreement.
 
 The Director can also use `retain` with a Candidate subject and explanation
 when independent acceptance still applies. Orrery reuses applicable passing
-checks and runs uncovered commands on the retained revision. A new mandatory
+checks and runs uncovered commands on the retained revision. A failed
+check remains outstanding. Use its Observation ID with `retryCheck` when
+ready to repeat it without repeating Review. A new mandatory
 check must pass before fulfillment, even for a previously published Release.
 Removing a check preserves its historical result, including a failure.
 A new base or artifact requires renewed assessment. Publication needs current authority.

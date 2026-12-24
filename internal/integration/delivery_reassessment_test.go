@@ -158,12 +158,28 @@ func acceptanceRetry(t *testing.T, amend bool) {
 		p.returned(t, next.Session)
 		d = p.next(t, "Director", "amendment")
 		d.generation = 2
-		d.act(t, "keep", "retain", fields{"subject": fields{"kind": "SUBJECT_KIND_CANDIDATE", "id": "fixed"}, "explanation": "README unchanged. Same Review applies."})
+		d.act(
+			t,
+			"keep",
+			"retain",
+			fields{
+				"subject":     fields{"kind": "SUBJECT_KIND_CANDIDATE", "id": "fixed"},
+				"explanation": "README unchanged. Same Review applies.",
+			},
+		)
 		decision := fields{"explanation": "Repair independently accepted"}
-		d.run(t, fields{"tool": "delivery_act", "input": fields{"designId": "list", "generation": 2, "operationId": "early", "fulfill": decision}}, false)
+		d.run(
+			t,
+			fields{
+				"tool":  "delivery_act",
+				"input": fields{"designId": "list", "generation": 2, "operationId": "early", "fulfill": decision},
+			},
+			false,
+		)
 		d.act(t, "retry", "retryCheck", "check/fixed/0")
 		state := p.until(t, func(s *v1.Design) bool { return s.Changes[0].Phase == "accepted" })
-		if len(state.Invocations) != 5 || len(state.Reviews) != 1 || checkStarts(state) != 2 || observed(t, state, "check/fixed/0").GetExitCode() == 0 {
+		if len(state.Invocations) != 5 || len(state.Reviews) != 1 || checkStarts(state) != 2 ||
+			observed(t, state, "check/fixed/0").GetExitCode() == 0 {
 			t.Fatal(state.Invocations)
 		}
 		d.act(t, "finish", "fulfill", decision)

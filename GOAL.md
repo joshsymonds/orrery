@@ -763,3 +763,13 @@ results and subscription usage. They are not estimates of tokens or cost.
   a history pointer. 24 selected journeys, focused lint, delivery packages
   and focused CLI/MCP passed. Freeze for independent reassessment and
   exact-source gnomon verification.
+- 6dd0dfce5 passed preflight, check-changed, check (84.4%, integration
+  268.4 CPU seconds) and native Nix. Fable passed both assessments, with
+  the known costs of changing execution ownership and missing submit.
+  Astra held for a transient check failure blocking retention of an
+  independent Review. RetainRetry failed at b4a5b28e1. Separate keeping
+  the verdict from satisfying the check. Keep the failure visible and
+  retry only its command. The test refuses premature fulfillment and
+  observes one Review. 27 selected journeys, focused lint, delivery packages
+  and focused CLI/MCP passed. Freeze for exact gnomon gates and fresh
+  independent conformance and engineering reassessment.
