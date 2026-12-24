@@ -185,7 +185,28 @@ func (c *Controller) decision(
 	case *v1.ActRequest_Submit:
 		if i.Role == engineer {
 			out.Id = a.Submit.Id
-			return s.submit(ctx, i, a.Submit)
+			if failure := s.submit(ctx, i, a.Submit); failure != nil {
+				return failure
+			}
+			return c.resolve(ctx, s, a.Submit)
+		}
+	case *v1.ActRequest_Relate:
+		if (i.Role == director || i.Role == engineer) && s.combination() == nil {
+			return s.relate(i, m.OperationId, a.Relate)
+		}
+	case *v1.ActRequest_Request:
+		if i.Role == engineer || i.Role == shipper {
+			return c.requestAcceptance(ctx, s, i.Id, a.Request)
+		}
+	case *v1.ActRequest_Rollout:
+		if i.Role == shipper {
+			if a.Rollout.Candidate == "" {
+				a.Rollout.Candidate = i.Subject.Id
+			}
+			if a.Rollout.Candidate != i.Subject.Id {
+				return denied("decide about your own Release")
+			}
+			return c.steer(ctx, s, i.Id, m.OperationId, a.Rollout)
 		}
 	case *v1.ActRequest_Publish:
 		if i.Role == shipper {
@@ -450,6 +471,12 @@ func decisionDetail(m *v1.ActRequest) string {
 		return a.Delegate.Id
 	case *v1.ActRequest_Submit:
 		return a.Submit.Id
+	case *v1.ActRequest_Relate:
+		return a.Relate.Kind + " " + a.Relate.WithDesign + "/" + a.Relate.WithChange
+	case *v1.ActRequest_Request:
+		return a.Request
+	case *v1.ActRequest_Rollout:
+		return capture.Summary(a.Rollout.Reason)
 	default:
 		return capture.Summary(m.GetNote())
 	}

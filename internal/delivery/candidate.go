@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
 	"github.com/joshsymonds/orrery/internal/delivery/publication"
@@ -136,7 +137,7 @@ func (s *state) attach(ctx context.Context, i *v1.Invocation, k *v1.Candidate) e
 		ch.Phase = "submitted"
 	}
 	s.Candidates = append(s.Candidates, k)
-	return nil
+	return s.containsSources(ctx, k)
 }
 
 func (s *state) correct(i *v1.Invocation, m *v1.Correction) error {
@@ -251,6 +252,9 @@ func (s *state) offerRelease(k *v1.Candidate) {
 		return
 	}
 	if r := s.release(k.Submission.Id); r != nil {
+		if r.Host != "" || r.Execution == "" {
+			return
+		}
 		// Restore a queued request only while its grant still applies. A previous
 		// attempt requires reconciliation, even if its result is unknown.
 		i := s.invocation(r.Execution)
@@ -259,20 +263,28 @@ func (s *state) offerRelease(k *v1.Candidate) {
 		}
 		return
 	}
-	// Keep an explicit subset distinct from the default current grant.
-	destinations := k.Submission.Destinations
-	if len(destinations) == 0 {
-		destinations = s.agreement().Destinations
-	}
-	if len(destinations) == 0 || validateDestinations(s.agreement(), k.Submission) != nil {
-		s.notify(owner, k.Submission.Id, "publication authority needed")
+	if s.combination() != nil {
+		s.admitRelease(s.combination(), k, s.agreement().Destinations)
 		return
 	}
-	s.requestRelease(k, destinations)
+	// The repository's shipping lane decides when this Candidate ships, and
+	// with what. Without a destination only the owner can move it on.
+	destinations := s.destinations(k)
+	if len(destinations) == 0 || validateDestinations(s.agreement(), k.Submission) != nil {
+		s.notify(owner, k.Submission.Id, "publication authority needed")
+	}
 }
 
-func (s *state) grant(ctx context.Context, g *v1.PublicationGrant) error {
+func (s *state) grant(ctx context.Context, op string, g *v1.PublicationGrant, now time.Time) error {
 	k := s.candidate(g.Candidate)
+	record := &v1.GrantRecord{Id: op, Recorded: now.UnixMilli(), Grant: g}
+	if g.Revoke {
+		if k == nil || len(g.Destinations) == 0 {
+			return invalid("name the Candidate and the destinations that lose authority")
+		}
+		s.Grants = append(s.Grants, record)
+		return nil
+	}
 	if !s.publishable(k) {
 		return stale("select an accepted Candidate awaiting publication")
 	}
@@ -285,7 +297,14 @@ func (s *state) grant(ctx context.Context, g *v1.PublicationGrant) error {
 	); err != nil {
 		return err
 	}
+	s.Grants = append(s.Grants, record)
 	if r := s.release(g.Candidate); r != nil {
+		if r.Host != "" || r.Execution == "" || len(s.record.Rollouts[r.Candidate]) > 0 {
+			if !sameDestinations(r.Destinations, g.Destinations) {
+				return stale("the destinations of this Release are frozen; grant them for a new Candidate")
+			}
+			return nil
+		}
 		prior := s.invocation(r.Execution)
 		if prior.State != ended && prior.State != retired {
 			return stale("wait for the current publication to end")
@@ -303,16 +322,11 @@ func (s *state) grant(ctx context.Context, g *v1.PublicationGrant) error {
 		r.Execution = s.enqueue(shipper, accepted, k.Revision, subject(releaseKind, g.Candidate)).Id
 		return nil
 	}
-	s.requestRelease(k, g.Destinations)
 	return nil
 }
 
-func (s *state) requestRelease(k *v1.Candidate, destinations []string) {
-	i := s.enqueue(shipper, accepted, k.Revision, subject(releaseKind, k.Submission.Id))
-	s.Releases = append(
-		s.Releases,
-		&v1.Release{Candidate: k.Submission.Id, Destinations: destinations, Execution: i.Id},
-	)
+func sameDestinations(a, b []string) bool {
+	return slices.Equal(slices.Sorted(slices.Values(a)), slices.Sorted(slices.Values(b)))
 }
 
 func (c *Controller) publish(
@@ -325,8 +339,17 @@ func (c *Controller) publish(
 	r := s.release(i.Subject.Id)
 	k := s.candidate(i.Subject.Id)
 	dest := m.GetPublish()
-	if r == nil || r.Released || r.Execution != i.Id || !s.publishable(k) || !slices.Contains(r.Destinations, dest) {
+	planned := r != nil && len(s.record.Rollouts[r.Candidate]) > 0
+	if r == nil || r.Released && !planned || r.Host != "" || r.Execution != i.Id || !s.publishable(k) || !slices.Contains(r.Destinations, dest) {
 		return denied("publish only the current accepted Candidate to an authorized destination")
+	}
+	if planned {
+		return c.publishRollout(ctx, s, r, k, m, out)
+	}
+	if r.Batch != "" {
+		if _, err := c.permit(ctx, s, r, k, false); err != nil {
+			return denied("nothing was written: " + err.Error())
+		}
 	}
 	a := s.agreement()
 	target := publication.Target{
@@ -342,7 +365,7 @@ func (c *Controller) publish(
 		Uncertainty: "awaiting confirmation",
 	}
 	r.Attempts = append(r.Attempts, effect)
-	c.history(s, i.Id, m.OperationId, "publication requested", dest, i.Subject)
+	c.history(s, i.Id, m.OperationId, publicationRequested, dest, i.Subject)
 	if failure := c.save(ctx, s); failure != nil {
 		return failure
 	}
@@ -366,6 +389,9 @@ func (c *Controller) publish(
 // installation follows before return. Recheck receipts from earlier runs
 // when relying on them under a fresh grant or on retry.
 func (s *state) confirmed(ctx context.Context, r *v1.Release, execution string) bool {
+	if len(s.record.Rollouts[r.Candidate]) > 0 {
+		return r.Released
+	}
 	latest := map[string]*v1.Effect{}
 	for _, e := range r.Attempts {
 		latest[e.Destination] = e
@@ -701,7 +727,7 @@ func omitted(m *v1.Fulfillment, id string) bool {
 // revive publication authority removed by an amendment.
 func (s *state) retryRetained(i *v1.Invocation) bool {
 	r := s.release(i.Subject.Id)
-	if s.Execution != active || r == nil || r.Released || r.Execution != i.Id ||
+	if s.Execution != active || r == nil || r.Released || r.Host != "" || r.Execution != i.Id ||
 		i.State != ended && i.State != retired ||
 		!s.publishable(s.candidate(i.Subject.Id)) {
 		return false

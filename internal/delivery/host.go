@@ -260,7 +260,7 @@ func (c *Controller) collect(ctx context.Context, id, key, execution string, r *
 	if a == nil || a.Execution != execution || a.Ended != 0 {
 		return nil
 	}
-	if a.Candidate != "" && !s.stillSubmitted(s.candidate(a.Candidate)) || s.closed() {
+	if a.Candidate != "" && !s.stillSubmitted(s.candidate(a.Candidate)) || s.closed() && a.Origin != hostedOrigin {
 		cancelAttempt(a, superseded)
 	}
 	if failure := c.record(ctx, s, a, r); failure != nil {
@@ -392,7 +392,8 @@ func (c *Controller) teardown(ctx context.Context, s *state, a *v1.CommandAttemp
 		return
 	}
 	c.dropTemporary(a)
-	if a.Candidate != "" || a.Origin == baseCapture || j.Prepare {
+	if a.Candidate != "" || a.Origin == baseCapture || a.Origin == hostedOrigin || a.Origin == artifactOrigin ||
+		j.Prepare {
 		eraseFiles(j.Dir, c.spool(a))
 		c.cleanup(ctx, s.agreement().Repository, j.Dir)
 	}

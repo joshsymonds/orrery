@@ -232,6 +232,12 @@ func (c *Controller) record(ctx context.Context, s *state, a *v1.CommandAttempt,
 	switch {
 	case a.Origin == prepareRole:
 		c.prepared(s, a, r)
+	case a.Origin == hostedOrigin, a.Origin == artifactOrigin:
+		o.Origin = a.Origin
+		c.history(s, controllerActor, "", a.Origin+" command completed", o.Id+" "+r.Limit, a.Subject)
+		if a.Origin == hostedOrigin {
+			c.hostedResult(s, a, o)
+		}
 	case a.Candidate != "":
 		c.applyCheck(s, a, o)
 	default:
@@ -390,6 +396,10 @@ func (c *Controller) setupObservations(s *state, a *v1.CommandAttempt, r *receip
 }
 
 func (s *state) obsolete(a *v1.CommandAttempt) bool {
+	if a.Origin == hostedOrigin && a.Started != 0 {
+		// The result is a fact about published software, even after Delivered.
+		return false
+	}
 	if i := s.invocation(a.Actor); i.GetReviewTask() != nil && (!s.responsible(i) || i.State == ended) {
 		return true
 	}

@@ -233,8 +233,7 @@ message ActRequest {
     ShippingRelation relate = 27;
     // The Candidate whose missing acceptance work is requested.
     string request = 28;
-    Equivalence equate = 29;
-    RolloutDecision rollout = 30;
+    RolloutDecision rollout = 29;
   }
 }
 
@@ -531,6 +530,8 @@ message DeliveryRecord {
   // The package state of internal/delivery/acceptance, as JSON.
   bytes acceptance = 9;
   ArtifactRecord artifact = 10;
+  // Set on a record that ships one combination of other Designs' Candidates.
+  ShippingBatch combination = 11;
 }
 
 message OperationReceipt {
@@ -820,21 +821,6 @@ message GrantRecord {
   PublicationGrant grant = 3;
 }
 
-// An attributed judgement that a passing check on another revision still holds.
-message Equivalence {
-  string candidate = 1;
-  string key = 2;
-  string obligation = 3;
-  string observation = 4;
-  string revision = 5;
-  repeated EquivalentClaim claims = 6;
-}
-
-message EquivalentClaim {
-  string assertion = 1;
-  string explanation = 2;
-}
-
 // A decision about a stopped rollout. Without destinations to restore, the
 // failed or uncertain part is examined again.
 message RolloutDecision {
@@ -863,6 +849,11 @@ message ShippingBatch {
   // "active", "released" or "dissolved".
   string state = 8;
   string detail = 9;
+  // The target revision observed when it was admitted. Empty without one.
+  string base = 10;
+  repeated string destinations = 11;
+  // The published revision.
+  string revision = 12;
 }
 
 // Durable release selection of one repository.

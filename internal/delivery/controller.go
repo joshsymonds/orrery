@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -54,6 +56,8 @@ type Controller struct {
 	mu          sync.Mutex
 	locks       map[string]*lock
 	checking    sync.Map
+	lanes       sync.Map // lane ID to repository
+	shippable   sync.Map // Design ID to the digest of what its lane last read
 	executions  sync.Map // live execution id to Design id, never an authority cache
 	wake        chan struct{}
 	dirty       map[string]bool // Design IDs under mu, empty ID requests full recovery
@@ -202,6 +206,7 @@ func (c *Controller) save(ctx context.Context, s *state) error {
 	close(s.gate.changed)
 	s.gate.changed = make(chan struct{})
 	c.wakeDesign(s.id)
+	c.wakeLane(s)
 	c.publishSource(ctx, s)
 	return nil
 }
@@ -215,7 +220,10 @@ func (s *state) afterClosure(m mutation) bool {
 		(control.GetObserve() != nil || control.GetMessage() != "" || control.GetStop() != "")
 }
 
-func (s *state) closed() bool { return s.Delivered != nil || s.Execution == withdrawn }
+func (s *state) closed() bool {
+	b := s.combination()
+	return s.Delivered != nil || s.Execution == withdrawn || b != nil && b.State != active.String()
+}
 func (s *state) quiet() bool {
 	for _, i := range s.Invocations {
 		if i.State == running || i.State == queued {
@@ -358,6 +366,7 @@ func (c *Controller) list(ctx context.Context) (*connect.Response[v1.InspectResp
 	if err != nil {
 		return nil, fmt.Errorf("list open Designs: %w", err)
 	}
+	ids = slices.DeleteFunc(ids, func(id string) bool { return reserved(id) || strings.HasPrefix(id, batchPrefix) })
 	out := &v1.InspectResponse{Designs: ids}
 	return connect.NewResponse(out), nil
 }
@@ -377,6 +386,9 @@ func (c *Controller) view(
 	}
 	out := &v1.InspectResponse{Version: s.version}
 	var err error
+	if r.Part == shippingPart || r.Part == acceptancePart {
+		return c.shipmentView(ctx, s, i, r, out)
+	}
 	if r.Part == "diff" {
 		k := s.candidate(r.Id)
 		work, accessErr := knowledge.View(s.Design, i, "work", r.Id)
@@ -497,7 +509,7 @@ func (c *Controller) Allowed(ctx context.Context, execution string) bool {
 		return false
 	}
 	for _, id := range ids {
-		if c.permits(ctx, id, execution) {
+		if !reserved(id) && c.permits(ctx, id, execution) {
 			c.executions.Store(execution, id)
 			return true
 		}

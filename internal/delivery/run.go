@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -105,6 +106,13 @@ func (c *Controller) scan(ctx context.Context) error {
 }
 
 func (c *Controller) reconcile(ctx context.Context, id string) error {
+	switch {
+	case strings.HasPrefix(id, lanePrefix):
+		return c.ship(ctx, id)
+	case reserved(id):
+		// An artifact advances with the Release that waits for it.
+		return nil
+	}
 	l := c.gate(id)
 	l.Lock()
 	defer l.Unlock()
@@ -136,6 +144,9 @@ func (c *Controller) reconcile(ctx context.Context, id string) error {
 	if s.closed() && !s.rowClosed && s.quiet() && !c.pendingChecks(s) {
 		// A restart left no running command. Its interrupted start remains visible.
 		return c.save(ctx, s)
+	}
+	if failure := c.shipments(ctx, s); failure != nil {
+		return failure
 	}
 	return c.commands(ctx, s)
 }
@@ -503,8 +514,14 @@ func (s *state) reviewed(i *v1.Invocation) {
 
 func (s *state) shipped(ctx context.Context, i *v1.Invocation) {
 	r := s.release(i.Subject.Id)
-	if r.Execution != i.Id || r.Released {
+	planned := len(s.record.Rollouts[r.GetCandidate()]) > 0
+	if r == nil || r.Execution != i.Id || r.Released && !planned {
 		return
+	}
+	if planned && r.Released && i.Status != released {
+		// Publication happened, whatever is wrong with the health.
+		s.notify(owner, i.Id, "publication unresolved")
+		i.Status = released
 	}
 	if i.Status != released || !s.confirmed(ctx, r, i.Id) {
 		if i.Status == released {

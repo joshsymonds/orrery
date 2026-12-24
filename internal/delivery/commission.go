@@ -507,7 +507,11 @@ func (c *Controller) control(ctx context.Context, s *state, m *v1.ControlRequest
 		}
 		return nil
 	case *v1.ControlRequest_Grant:
-		return s.grant(ctx, a.Grant)
+		return s.grant(ctx, m.OperationId, a.Grant, c.now())
+	case *v1.ControlRequest_Shipping:
+		return s.instruct(m.OperationId, a.Shipping, c.now())
+	case *v1.ControlRequest_Rollout:
+		return c.steer(ctx, s, owner, m.OperationId, a.Rollout)
 	case *v1.ControlRequest_Acknowledge:
 		return s.acknowledge(owner, a.Acknowledge)
 	case *v1.ControlRequest_Execution:
@@ -647,6 +651,10 @@ func controlDetail(m *v1.ControlRequest) string {
 		return capture.Summary(a.Message)
 	case *v1.ControlRequest_Grant:
 		return fmt.Sprintf("%s %q", a.Grant.Candidate, a.Grant.Destinations)
+	case *v1.ControlRequest_Shipping:
+		return capture.Summary(a.Shipping.Text)
+	case *v1.ControlRequest_Rollout:
+		return capture.Summary(a.Rollout.Candidate + " " + a.Rollout.Reason)
 	case *v1.ControlRequest_Signal:
 		return a.Signal.Event + " " + a.Signal.Detail
 	default:

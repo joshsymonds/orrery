@@ -1,0 +1,198 @@
+package delivery
+
+import (
+	"context"
+	"slices"
+
+	"connectrpc.com/connect"
+
+	"github.com/joshsymonds/orrery/internal/delivery/knowledge"
+	"github.com/joshsymonds/orrery/internal/delivery/selection"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+)
+
+const (
+	shippingPart   = "shipping"
+	acceptancePart = "acceptance"
+)
+
+func (c *Controller) shipmentView(
+	ctx context.Context,
+	s *state,
+	i *v1.Invocation,
+	r *v1.InspectRequest,
+	out *v1.InspectResponse,
+) (*connect.Response[v1.InspectResponse], error) {
+	if i.GetRole() == implementer || i.GetConsultation() != "" {
+		return nil, denied("ask your Engineer about release decisions")
+	}
+	var err error
+	if r.Part == shippingPart {
+		out.Shipping, err = c.shippingView(ctx, s)
+	} else {
+		if _, scope := knowledge.View(s.Design, i, "work", r.Id); scope != nil {
+			return nil, invalid(scope.Error())
+		}
+		out.Acceptance, err = c.acceptanceView(ctx, s, r.Id)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(out), nil
+}
+
+// shippingView explains one repository's releases from the current records.
+// It reads the committed decision and commits none of its own.
+func (c *Controller) shippingView(ctx context.Context, s *state) (*v1.ShippingView, error) {
+	l, policy, policyErr := c.laneOf(ctx, s)
+	if l == nil {
+		return nil, policyErr
+	}
+	designs, err := c.designs(ctx, l)
+	if err != nil {
+		return nil, err
+	}
+	out := &v1.ShippingView{Repository: l.Repository, Policy: l.PolicyVersion, Instructions: l.Instructions}
+	for _, d := range designs {
+		for _, i := range d.Instructions {
+			if !slices.ContainsFunc(out.Instructions, func(o *v1.ShippingInstruction) bool { return o.Id == i.Id }) {
+				out.Instructions = append(out.Instructions, i)
+			}
+		}
+		out.Hosted = append(out.Hosted, hostedResults(d)...)
+	}
+	for _, b := range l.Batches {
+		out.Batches = append(out.Batches, batchView(b, designs))
+	}
+	if policyErr != nil {
+		out.Targets = []*v1.ShippingTarget{{Action: "blocked", Why: "the shipping policy is invalid: " + policyErr.Error()}}
+		return out, nil
+	}
+	targets := l.targets(policy, designs)
+	if len(targets) == 0 {
+		// Work without a destination still shows what its Designs owe.
+		targets = []string{"none"}
+	}
+	for _, target := range targets {
+		in, err := l.input(policy, designs, target, c.now())
+		if err != nil {
+			return nil, err
+		}
+		d, _, err := selection.Decide(in)
+		if err != nil {
+			return nil, invalid(err.Error())
+		}
+		out.Targets = append(out.Targets, targetView(l, d, in))
+		for _, o := range d.Obligations {
+			next := &v1.ShippingObligation{
+				Design: o.Design, Change: o.Change, Owed: string(o.Owed), Destination: o.Destination,
+			}
+			if o.Batch != "" {
+				next.Batch = l.batchID(target, o.Batch)
+			}
+			if !slices.ContainsFunc(out.Obligations, func(other *v1.ShippingObligation) bool {
+				return other.Design == next.Design && other.Change == next.Change && other.Owed == next.Owed &&
+					other.Destination == next.Destination
+			}) {
+				out.Obligations = append(out.Obligations, next)
+			}
+		}
+	}
+	return out, nil
+}
+
+func targetView(l *lane, d selection.Decision, in selection.Input) *v1.ShippingTarget {
+	out := &v1.ShippingTarget{
+		Destination: d.Target.Destination, Action: string(d.Action), Why: d.Why, Wake: millis(d.Wake),
+		Ready: entries(d.Ready), Coming: entries(d.Coming),
+	}
+	if d.Batch != nil && in.State.Batch != nil {
+		out.Batch = l.batchID(d.Target.Destination, d.Batch.ID)
+	}
+	for _, r := range d.Rules {
+		out.Rules = append(out.Rules, &v1.ShippingRule{Name: r.Name, Value: r.Value, Source: r.Source})
+	}
+	for _, companion := range d.Companions {
+		r := companion.Relation
+		out.Companions = append(out.Companions, &v1.ShippingCompanion{
+			Relation: &v1.ShippingRelation{
+				Id: r.Source, Kind: string(r.Kind), Change: r.Of.Design + "/" + r.Of.Change,
+				WithDesign: r.With.Design, WithChange: r.With.Change, Reason: r.Reason, Expected: millis(r.Expected),
+			},
+			Waiting: companion.Waiting, Why: companion.Why,
+		})
+	}
+	return out
+}
+
+func entries(all []selection.Entry) []*v1.ShippingEntry {
+	out := make([]*v1.ShippingEntry, 0, len(all))
+	for _, e := range all {
+		next := &v1.ShippingEntry{
+			Revision: e.Revision, Phase: e.Phase, Ready: millis(e.ReadyAt), Deadline: millis(e.Deadline),
+			Expected: millis(e.Expected), Uncertain: e.Uncertain,
+		}
+		for _, covered := range e.Covers {
+			next.Covers = append(next.Covers, &v1.ShippingMember{
+				Design: covered.Design, Candidate: covered.Candidate, Changes: covered.Changes,
+			})
+		}
+		for _, d := range e.Dependencies {
+			next.Dependencies = append(next.Dependencies, &v1.ShippingDependency{
+				Design: d.On.Design, Change: d.On.Change, Met: d.Met, Source: d.Source, Reason: d.Reason,
+			})
+		}
+		for _, b := range e.Blockers {
+			next.Blockers = append(next.Blockers, &v1.ShippingBlocker{Kind: string(b.Kind), Detail: b.Detail})
+		}
+		out = append(out, next)
+	}
+	return out
+}
+
+func batchView(b *v1.ShippingBatch, designs []*state) *v1.ShippingBatchView {
+	out := &v1.ShippingBatchView{Batch: b}
+	r := hosted(designs, b)
+	if r == nil {
+		// The record that shipped it has closed. Any member still open has the receipt.
+		for _, m := range b.Members {
+			if s := find(designs, m.Design); s != nil && s.release(m.Candidate).GetBatch() == b.Id {
+				r = s.release(m.Candidate)
+			}
+		}
+	}
+	if r != nil {
+		out.Receipts, out.Released, out.Health, out.Waiting = r.Attempts, r.Released, r.Health, r.Waiting
+		out.Builds = r.Builds
+	}
+	if host := find(designs, b.Host); host != nil && host.combination() != nil {
+		out.Reviews = uint32(len(host.Reviews)) //nolint:gosec // Bounded by the Review allowance.
+		for _, a := range host.Attempts {
+			if a.Candidate != "" {
+				out.Checks++
+			}
+		}
+	}
+	return out
+}
+
+func hostedResults(s *state) []*v1.HostedResult {
+	var out []*v1.HostedResult
+	for _, a := range s.Attempts {
+		if a.Origin != hostedOrigin {
+			continue
+		}
+		next := &v1.HostedResult{
+			Design: s.id, Candidate: a.Subject.GetId(), Name: a.Id, Revision: a.Manifest.GetRevision(),
+			State: pending, Observation: a.Observation,
+		}
+		if a.Ended != 0 {
+			next.State = failed
+			if a.Status.GetPhase() == passed {
+				next.State = passed
+			}
+		}
+		out = append(out, next)
+	}
+	return out
+}
