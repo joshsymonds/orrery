@@ -130,3 +130,35 @@ func TestDeliveryMilestoneAcceptanceRevision(t *testing.T) {
 		t.Errorf("acceptance wait cites blocked unsubmitted revision")
 	}
 }
+
+func TestDeliveryMilestoneRetarget(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	p.target = ""
+	e := p.direct(t, "")
+	e.commit(t, "sed -i 's/:-null/-/' list")
+	e.act(t, "offer", "submit", fields{"id": "fixed", "changes": []string{"render"}})
+	e.finish(t, "ready", "Ready for Review")
+	p.accept(t)
+	p.until(t, func(s *v1.Design) bool { return s.Changes[0].Phase == "accepted" })
+	p.control(t, "say", "message", "Acceptance completes this Design.")
+	d := p.next(t, "Director", "owner message")
+	d.act(
+		t,
+		"amend-target",
+		"commission",
+		fields{
+			"id":         "render",
+			"objective":  "Repair empty list",
+			"owned":      []string{"list", "example"},
+			"blueprints": []string{"empty", "populated"},
+			"target":     "Accepted",
+		},
+	)
+	s := p.inspect(t, 0).Design
+	if s.Changes[0].Candidate != "fixed" || len(s.Invocations) != 4 {
+		t.Fatal("retarget discarded acceptance", s.Changes)
+	}
+	d.act(t, "done", "fulfill", fields{"observations": []string{"challenge"}, "explanation": "Accepted as requested"})
+}

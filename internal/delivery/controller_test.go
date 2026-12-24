@@ -12,6 +12,8 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/joshsymonds/orrery/internal/clock"
+
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -391,5 +393,47 @@ func TestDeliveryNotePersistence(t *testing.T) {
 		if h.OperationId != id || len(s.record.Operations[id].GetResponse()) == 0 {
 			t.Fatal(h)
 		}
+	}
+}
+
+type recoveryClock struct {
+	clock.System
+	delays chan time.Duration
+	fire   chan time.Time
+}
+
+func (c recoveryClock) After(d time.Duration) <-chan time.Time {
+	c.delays <- d
+	return c.fire
+}
+
+func TestRecoveryBacksOff(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "private")
+	storetest.Seed(t, file)
+	db, err := store.Open(t.Context(), file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	if err := db.SaveDelivery(
+		t.Context(),
+		store.DeliveryRecord{ID: "broken", Version: 1, Data: []byte{0xff}},
+	); err != nil {
+		t.Fatal(err)
+	}
+	clk := recoveryClock{delays: make(chan time.Duration, 1), fire: make(chan time.Time)}
+	c := New(db, nil, dir, "local", slog.New(slog.DiscardHandler), clk)
+	c.Start(t.Context())
+	defer c.Wait()
+	defer c.Stop()
+	first := <-clk.delays
+	clk.fire <- clk.Now()
+	if next := <-clk.delays; next <= first {
+		t.Errorf("retry interval stayed at %s after repeated failure", next)
 	}
 }

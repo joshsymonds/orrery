@@ -3,6 +3,8 @@ package delivery
 import (
 	"testing"
 
+	"github.com/joshsymonds/orrery/internal/protocol"
+
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
@@ -90,5 +92,30 @@ func TestEveryRoutedCorrectionReachesItsEngineer(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestReviewCauseDoesNotSelectTools(t *testing.T) {
+	s := sampleState()
+	i := s.enqueue(reviewer, "specialist", "base", subject(candidateKind, "fixed"))
+	if protocol.DeliveryRoleHint(i.Id) != reviewer {
+		t.Fatalf("lead Reviewer has %s tools", protocol.DeliveryRoleHint(i.Id))
+	}
+}
+
+func TestRetainUsesLateCommit(t *testing.T) {
+	s := sampleState()
+	ch := &v1.Change{Commission: &v1.Commission{Id: "render"}, Generation: 1}
+	s.Changes = []*v1.Change{ch}
+	s.assign(ch, "commission")
+	i := s.invocation(ch.Engineer)
+	s.Agreements = append(s.Agreements, s.agreement())
+	s.Generation++
+	i.State, i.Status, i.Revision = ended, ready, "late"
+	if err := s.retainChange(&v1.Accounting{Subject: i.Subject, Explanation: "still relevant"}); err != nil {
+		t.Fatal(err)
+	}
+	if next := s.invocation(ch.Engineer); next.Base != "late" {
+		t.Fatal("lost retained base", next.Base)
 	}
 }

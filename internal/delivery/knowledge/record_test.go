@@ -298,3 +298,12 @@ func TestLongReportPreservesUnredactedAccount(t *testing.T) {
 		t.Fatalf("retained %d of %d bytes, redacted=%t", len(o.Evidence.Text), len(account), o.Redacted)
 	}
 }
+
+func TestEvidenceLinksOtherAgreedBehavior(t *testing.T) {
+	for _, actor := range []string{"e-render", "i-left"} {
+		t.Run(actor, func(t *testing.T) {
+			d := example(t)
+			record(t, d, actor, observe(&v1.Evidence{Text: "Also affects the log", Blueprints: []string{"logged"}}))
+		})
+	}
+}
