@@ -267,9 +267,24 @@ func TestDeliveryReceiptJudgment(t *testing.T) {
 	p.repair(t)
 	p.accept(t)
 	d := p.ship(t)
-	decision := fields{"releases": []string{"fixed"}, "explanation": "Independent examples covered the agreed CLI. The receipt confirms installation of that exact executable."}
+	decision := fields{
+		"releases":    []string{"fixed"},
+		"explanation": "Independent examples covered the agreed CLI. The receipt confirms installation of that exact executable.",
+	}
 	decision["observations"] = []string{"unknown"}
-	d.run(t, fields{"tool": "delivery_act", "input": fields{"generation": 1, "designId": "list", "operationId": "unknown-reference", "fulfill": decision}}, false)
+	d.run(
+		t,
+		fields{
+			"tool": "delivery_act",
+			"input": fields{
+				"generation":  1,
+				"designId":    "list",
+				"operationId": "unknown-reference",
+				"fulfill":     decision,
+			},
+		},
+		false,
+	)
 	delete(decision, "observations")
 	d.act(t, "finish", "fulfill", decision)
 	got := p.inspect(t, 0).Design.Delivered

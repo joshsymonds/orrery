@@ -122,8 +122,10 @@ A delegated Assignment starts from the Engineer's committed HEAD. Commit the int
 before delegating. To use a different retained revision, set `base` to its full commit ID.
 An Engineer uses `assess` to record what to use from an Assignment. Its outcome and any
 mechanical failure remain visible separately. Use `resolve` to record the disposition of a
-Finding sent for correction. The Director must account for every routed correction and cite
-the Observations supporting fulfillment of published work. When the agreement
+Finding sent for correction. The Director must account for every routed correction.
+Cite the Observations used to judge fulfillment. When a confirmed Release and the
+independent Review suffice, explain why without creating a duplicate Observation.
+Every cited ID must exist. When the agreement
 ends at acceptance, the Director can rely on the recorded Review and explain
 that judgment without repeating the verdict in an Observation. The Director judges whether evidence covers
 the claimed result, including a joint experiment across Releases or earlier evidence
@@ -144,6 +146,13 @@ The index gives a recent selection and the total Observation count. Use `observa
 with an ID for a particular result or omit the ID for history.
 
 ## Checks, handoffs and evidence
+
+Mandatory checks and captures run with a reduced environment. They keep
+`PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TMPDIR`, `XDG_CACHE_HOME`, locale
+and time zone settings, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `NIX_SSL_CERT_FILE`,
+`NIX_LD` and `NIX_LD_LIBRARY_PATH`. Orrery sets the working directory,
+`TERM=dumb` and `GIT_TERMINAL_PROMPT=0`. Set project-specific values such
+as `GOFLAGS` in the check command or project script.
 
 Each mandatory check has a start and an outcome in history. Set `checkTimeoutSeconds`
 in the agreement when the project requires a time limit per command. Omitting it leaves

@@ -136,7 +136,7 @@ func (v view) actions() []string {
 				`Own files or dir/ within this Change. Set "base" to a full commit ID to override.`,
 			`{"answer":{"event":"question-id","detail":"decision"}} answers your Implementer.`,
 			`{"assess":{"assignment":"id","explanation":"what to use and why"}} records your decision on returned work.`,
-			`{"submit":{"id":"new-id"}} requests checks and Review. For assembly, include "changes" with your ID and integrated IDs. Add destinations for a subset of the grant.`,
+			`{"submit":{"id":"new-id"}} requests checks and Review of committed HEAD only. For assembly, include "changes" with your ID and integrated IDs. Add destinations for a subset of the grant.`,
 			retryReview,
 			retryCheck,
 			observe,

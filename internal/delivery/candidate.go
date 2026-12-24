@@ -357,8 +357,8 @@ func (s *state) confirmed(ctx context.Context, r *v1.Release, execution string) 
 }
 
 func (s *state) fulfill(i *v1.Invocation, m *v1.Fulfillment) error {
-	if m.Explanation == "" || len(m.Releases) > 0 && len(m.Observations) == 0 {
-		return invalid("identify Releases, supporting observations and judgment")
+	if m.Explanation == "" {
+		return invalid("explain how the result fulfills the agreed Design")
 	}
 	if err := s.accountedFor(m); err != nil {
 		return err

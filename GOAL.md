@@ -724,3 +724,17 @@ results and subscription usage. They are not estimates of tokens or cost.
   36 selected journeys passed. After simplifying the return predicate,
   eight focused journeys, delivery packages, lint and focused CLI/MCP passed.
   Freeze for independent reassessment and repeat all gates on gnomon.
+- b3c793d1f passed preflight, check-changed, check (84.5%, integration
+  260.7 CPU seconds) and native Nix on gnomon. Astra held for handoff and
+  late checks. RemovedInFlight, AwaitAssembly and ReleaseOverlap failed
+  first at 1b3330027. b16949615 keeps a late obsolete outcome historical
+  and coordinates Director handoff across the Candidate's Engineers.
+  63 focused journeys passed.
+- Fable passed conformance and engineering on b3c793d1f. Removed its noted
+  extra count gate after ReceiptJudgment failed at 30c0cfefe. A Director can
+  rely on confirmed publication and prior independent acceptance, explaining
+  the judgment without a duplicate Observation. Unknown citations still fail.
+  Made committed HEAD explicit in the submit example and documented reduced
+  check environments. 20 selected journeys, focused lint, delivery packages
+  and focused CLI/MCP passed. Reassess the frozen source with both reviewers
+  and the mandatory gnomon gates.
