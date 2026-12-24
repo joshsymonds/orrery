@@ -49,6 +49,11 @@ func TestDeliveryCustodyRevise(t *testing.T) {
 		t.Fatal(s.Invocations, s.Waits)
 	}
 	next.notice(t, "answer scope")
+	input := fields{"designId": "list", "generation": 1, "operationId": "old", "submit": fields{"id": "old"}}
+	out := e.run(t, fields{"tool": "delivery_act", "input": input}, false)
+	if !strings.Contains(out, "reassigned") {
+		t.Errorf("superseded Engineer needs accurate guidance: %s", out)
+	}
 }
 
 func TestDeliveryCustodyStop(t *testing.T) {

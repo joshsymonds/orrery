@@ -400,6 +400,7 @@ func TestEngineerBrief(t *testing.T) {
 	contains(
 		t,
 		text,
+		"submit before returning ready",
 		"render reconnect receipt once",
 		"list prints []",
 		"base0001",

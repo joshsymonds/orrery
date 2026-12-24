@@ -308,3 +308,37 @@ func TestDeliveryAgreementOmittedReview(t *testing.T) {
 		},
 	)
 }
+
+func TestDeliveryAgreementProse(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	a := p.agreement()
+	const intent = "Usage view shows token: counts per model"
+	const example = `GET /usage returns {"input_token": 3, "next_page_token": null}`
+	const objective = "Reject a request when token: is missing"
+	a["intent"] = intent
+	a["blueprints"].([]map[string]string)[0]["expected"] = example
+	if code, body := p.request(t, "Agree", a); code != 200 {
+		t.Fatal(body)
+	}
+	d := p.next(t, "Director", "agreement")
+	if !strings.Contains(d.Prompt, intent) {
+		t.Error("Director lost owner wording")
+	}
+	c := orderedChange("render", "list")
+	c["objective"] = objective
+	d.act(t, "c", "commission", c)
+	e := p.next(t, "Engineer", "commission")
+	for _, want := range []string{example, objective} {
+		if !strings.Contains(e.Prompt, want) {
+			t.Errorf("Engineer lost %q", want)
+		}
+	}
+	e.finish(t, "blocked", objective)
+	for _, i := range p.returned(t, e.Session).Invocations {
+		if i.Id == e.Session && i.Summary != objective {
+			t.Errorf("changed return to %q", i.Summary)
+		}
+	}
+}
