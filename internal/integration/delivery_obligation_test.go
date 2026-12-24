@@ -271,6 +271,10 @@ func TestDeliveryReceiptJudgment(t *testing.T) {
 		"releases":    []string{"fixed"},
 		"explanation": "Independent examples covered the agreed CLI. The receipt confirms installation of that exact executable.",
 	}
+	out := d.run(t, fields{"tool": "delivery_act", "input": fields{"generation": 1, "designId": "list", "operationId": "missing-release", "fulfill": fields{"explanation": decision["explanation"]}}}, false)
+	if !strings.Contains(out, "fixed") {
+		t.Error("missing confirmed Release remedy", out)
+	}
 	decision["observations"] = []string{"unknown"}
 	d.run(
 		t,
