@@ -172,6 +172,10 @@ func TestHolderWhoseDirectoryIsReplacedLeavesTheNewHolder(t *testing.T) {
 	removeDir(t, cfg.Dir)
 	next, _, nextChildClock := newWatchedConfig(t)
 	next.Dir = cfg.Dir
+	// The ordinary fake exits on QUIT. Only the replacement must wait
+	// for the stop grace, even if it runs before escalation is armed.
+	next.Child.Path = shPath(t)
+	next.Child.Args = []string{"-c", `trap '' QUIT; exec "$0"`, fakeClaudePath(t)}
 	nextRun := startHolder(t.Context(), t, next)
 	nextPid := awaitChildPid(t, nextRun, next.Child.Dir)
 	dialHolder(t, nextRun, sock).hello(WireVersion)
@@ -198,6 +202,9 @@ func TestHolderWhoseDirectoryIsReplacedLeavesTheNewHolder(t *testing.T) {
 		t.Fatalf("second Run = %v, want nil", err)
 	}
 	exit := readExitFile(t, cfg.Dir)
+	if exit.Signal != childSignalTerm {
+		t.Errorf("replacement exited on %q, want %q after grace", exit.Signal, childSignalTerm)
+	}
 	if exit.Reason != ReasonStopped || strings.Contains(exit.Stderr, dirGoneLine(cfg.Dir)) {
 		t.Errorf("exit file = %+v, want the new holder's stop, reason %q", exit, ReasonStopped)
 	}
