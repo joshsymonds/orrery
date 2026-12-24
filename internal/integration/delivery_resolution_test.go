@@ -76,6 +76,7 @@ func TestDeliveryResolutionProfileOnlyAmendment(t *testing.T) {
 		t.Fatal(s.Invocations)
 	}
 	p.next(t, "Reviewer", "candidate")
+	p.until(t, func(s *v1.Design) bool { return len(s.Candidates[0].Checks) == 1 })
 }
 
 func TestDeliveryResolutionReviewerFailure(t *testing.T) {

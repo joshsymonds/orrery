@@ -47,6 +47,7 @@ func newCheckFixture(t *testing.T, script string, intervals clock.Clock) *checkF
 		t.Fatal(err)
 	}
 	git("init", "-q", "-b", "main")
+	git("config", "--local", "orrery.environment", "host")
 	git("commit", "-q", "--allow-empty", "-m", "Example")
 	revision := git("rev-parse", "HEAD")
 
@@ -217,6 +218,7 @@ func TestCheckIsBounded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Setenv(clock.Env, driver.Path())
 	driven, err := clock.OpenDriven(driver.Path())
 	if err != nil {
 		t.Fatal(err)
@@ -321,4 +323,14 @@ func TestCheckSetupFailure(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestMain(m *testing.M) {
+	if len(os.Args) == 2 && os.Args[1] == WorkerFlag {
+		if Worker() != nil {
+			os.Exit(1)
+		}
+		return
+	}
+	os.Exit(m.Run())
 }

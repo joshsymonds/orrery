@@ -391,6 +391,9 @@ func (c *Controller) applyAgreement(ctx context.Context, s *state, a *v1.AgreeRe
 		return fmt.Errorf("retain agreement base: %w", err)
 	}
 	c.recordAgreement(s, a, cause)
+	if a.AuthorizeWork && s.Environment == nil {
+		c.discover(ctx, s)
+	}
 	return nil
 }
 
@@ -465,7 +468,7 @@ func (c *Controller) Control(
 		if s.Generation != m.Generation || s.Generation == 0 && !withdrawDraft {
 			return stale("unknown Design revision")
 		}
-		if err := c.control(ctx, s, m); err != nil {
+		if err := c.control(ctx, s, m, out); err != nil {
 			return err
 		}
 		out.Version = s.version + 1
@@ -485,7 +488,7 @@ func (c *Controller) Control(
 	return connect.NewResponse(out), nil
 }
 
-func (c *Controller) control(ctx context.Context, s *state, m *v1.ControlRequest) error {
+func (c *Controller) control(ctx context.Context, s *state, m *v1.ControlRequest, out *v1.ControlResponse) error {
 	switch a := m.Action.(type) {
 	case *v1.ControlRequest_Message:
 		return s.message(m.OperationId, a.Message)
@@ -505,7 +508,16 @@ func (c *Controller) control(ctx context.Context, s *state, m *v1.ControlRequest
 	case *v1.ControlRequest_Signal:
 		return s.signal(a.Signal)
 	case *v1.ControlRequest_Retry:
-		return s.retryWork(a.Retry)
+		if !strings.HasPrefix(a.Retry, "check/") {
+			return s.retry(a.Retry)
+		}
+		return c.ownerBatch(s, m.OperationId, &v1.RetryChecks{Observations: []string{a.Retry}}, out)
+	case *v1.ControlRequest_RetryChecks:
+		return c.ownerBatch(s, m.OperationId, a.RetryChecks, out)
+	case *v1.ControlRequest_StopBatch:
+		return c.stopBatch(s, nil, a.StopBatch)
+	case *v1.ControlRequest_Environment:
+		return c.configure(ctx, s, a.Environment, m.PreserveChecksFrom)
 	case *v1.ControlRequest_Stop:
 		return c.stopWork(ctx, s, a.Stop)
 	default:
@@ -616,6 +628,8 @@ func controlDetail(m *v1.ControlRequest) string {
 		return a.ReplaceEngineer
 	case *v1.ControlRequest_Stop:
 		return a.Stop
+	case *v1.ControlRequest_Environment:
+		return m.PreserveChecksFrom
 	case *v1.ControlRequest_Retry:
 		return a.Retry
 	case *v1.ControlRequest_Acknowledge:

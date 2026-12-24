@@ -1,6 +1,7 @@
 package capture
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -29,8 +30,10 @@ type output struct {
 }
 
 // follow starts reading file.
-func follow(file *os.File) *output {
+func follow(file *os.File) *output { return followOutput(file, Environment{}) }
+func followOutput(file *os.File, e Environment) *output {
 	o := &output{file: file, ended: make(chan struct{})}
+	o.text.env = e
 	go func() {
 		defer close(o.ended)
 		_, o.err = io.Copy(&o.text, file)
@@ -84,6 +87,8 @@ func (o *output) waiting() (int, error) {
 type collector struct {
 	head, tail []byte
 	dropped    bool
+	env        Environment
+	reported   int
 }
 
 // Write keeps what p adds to either end. It never fails, so the command is never held up by its own output.
@@ -96,7 +101,27 @@ func (c *collector) Write(p []byte) (int, error) {
 	if len(c.tail) >= 2*maxEnd {
 		c.trim()
 	}
+	c.progress()
 	return n, nil
+}
+
+// Offer complete lines only, within the permanently retained prefix.
+// Limit write amplification even for commands printing byte by byte.
+func (c *collector) progress() {
+	const limit = 16 << 10
+	if c.env.Progress == nil || len(c.head) > limit || len(c.head) < 2*c.reported {
+		return
+	}
+	end := bytes.LastIndexByte(c.head, '\n') + 1
+	if end <= c.reported {
+		return
+	}
+	c.reported = end
+	preview := collector{head: c.head[:end]}
+	r := preview.result(c.env.Private...)
+	if len(r.Text) <= limit && !r.Truncated {
+		c.env.Progress(r)
+	}
 }
 
 // trim drops all but the last maxEnd bytes of the tail.
@@ -109,15 +134,26 @@ func (c *collector) trim() {
 
 // result returns the collected output fit to retain. The line at each edge of the dropped bytes is dropped too, since
 // it may hold part of a credential.
-func (c *collector) result() Result {
+func (c *collector) result(private ...string) Result {
+	hide := func(text string) (string, bool) {
+		changed := false
+		for _, value := range private {
+			if value != "" && strings.Contains(text, value) {
+				text = strings.ReplaceAll(text, value, masked)
+				changed = true
+			}
+		}
+		cleaned, redacted := Mask(text)
+		return cleaned, changed || redacted
+	}
 	c.trim()
 	if !c.dropped {
-		return Sanitize(string(c.head) + string(c.tail))
+		return bounded(hide(string(c.head) + string(c.tail)))
 	}
 	head, tail := string(c.head), string(c.tail)
 	head = head[:strings.LastIndexByte(head, '\n')+1]
 	_, tail, _ = strings.Cut(tail, "\n")
-	head, headRedacted := Mask(head)
-	tail, tailRedacted := Mask(tail)
+	head, headRedacted := hide(head)
+	tail, tailRedacted := hide(tail)
 	return Result{Text: ends(head, tail), Truncated: true, Redacted: headRedacted || tailRedacted}
 }

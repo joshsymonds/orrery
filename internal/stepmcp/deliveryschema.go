@@ -10,6 +10,7 @@ import (
 
 // The JSON Schema key of a type, and the types of the objects and strings of a delivery request.
 const (
+	enumKey      = "enum"
 	eventField   = "event"
 	engineerRole = "Engineer"
 	typeKey      = "type"
@@ -41,23 +42,20 @@ func deliveryRequired() map[protoreflect.Name][]string {
 		"Assessment":           {"assignment", explanation},
 		"Correction":           {"change", "finding"},
 		"Capture":              {"argv"},
+		"RetryChecks":          {"candidates"},
 	}
 }
 
 // deliveryNotes returns the descriptions of the fields whose names do not say enough, by message and field.
 func deliveryNotes() map[protoreflect.FullName]string {
 	const proposal = "orrery.engine.v1.DesignSubmission."
-	const act = "orrery.engine.v1.ActRequest."
+
 	return map[protoreflect.FullName]string{
 		proposal + "operation_id":        "Stable within the Design. Repeat unchanged to recover a receipt.",
 		proposal + "owner_instruction":   "Full latest owner message verbatim. One decision per Design per message.",
 		proposal + "expected_generation": "Current agreed generation, zero for a new Design.",
 		proposal + "expected_draft":      "Current draft operation ID. Omit content to adopt this draft or the current agreement.",
 		proposal + "repository":          "Absolute Git checkout path on the controller. Supply with full base commit, intent and Blueprints for new content.",
-		act + "operation_id":             "Unique in Design. Reuse only for identical retries.",
-		act + "retain":                   "Retain a Change or accepted Candidate after amendment",
-		act + "wait":                     "Set change for retained work, requireAcceptance for approval",
-		act + "consult":                  "Ask a specialist Reviewer",
 	}
 }
 
@@ -154,9 +152,11 @@ func valueSchema(field protoreflect.FieldDescriptor) (map[string]any, error) {
 	}
 	switch field.Kind() {
 	case protoreflect.StringKind:
-		if field.FullName() == "orrery.engine.v1.InspectRequest.part" ||
-			field.FullName() == "orrery.engine.v1.ReadDesignRequest.part" {
-			return map[string]any{typeKey: stringType, "enum": deliveryParts()}, nil
+		if field.FullName() == "orrery.engine.v1.InspectRequest.part" {
+			return map[string]any{enumKey: deliveryParts()}, nil
+		}
+		if field.FullName() == "orrery.engine.v1.ReadDesignRequest.part" {
+			return map[string]any{enumKey: designParts()}, nil
 		}
 		return map[string]any{typeKey: stringType}, nil
 	case protoreflect.BoolKind:
@@ -164,7 +164,7 @@ func valueSchema(field protoreflect.FieldDescriptor) (map[string]any, error) {
 	case protoreflect.Int64Kind:
 		return map[string]any{typeKey: "integer"}, nil
 	case protoreflect.EnumKind:
-		return map[string]any{typeKey: stringType, "enum": enumNames(field.Enum())}, nil
+		return map[string]any{enumKey: enumNames(field.Enum())}, nil
 	case protoreflect.MessageKind:
 		return messageSchema(field.Message(), "")
 	default:
@@ -211,7 +211,7 @@ func offered(role, name string) bool {
 		return role == "Reviewer"
 	case "publish":
 		return role == "Shipper"
-	case "answer", "retryCheck", "retryReview":
+	case "answer", "retryCheck", "retryReview", "retryChecks", "stopBatch":
 		return role == engineerRole || role == director
 	case "correct":
 		return role == director || role == "Reviewer"

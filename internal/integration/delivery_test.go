@@ -52,6 +52,7 @@ func newDeliveryProject(t *testing.T) *deliveryProject {
 	}
 	p.script(t)
 	p.git(t, "init", "-q", "-b", "main")
+	p.git(t, "config", "--local", "orrery.environment", "host")
 	for file, script := range map[string]string{
 		"list":  "echo \"[${1:-null}]\"",
 		"check": "echo check >>" + filepath.Join(p.root, "checks") + "\n" + `test "$(./list)" = '[]' && test "$(./list 3)" = '[3]'`,

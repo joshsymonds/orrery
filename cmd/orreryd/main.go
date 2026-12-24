@@ -303,6 +303,12 @@ func (m modelFlag) Set(value string) error {
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == delivery.WorkerFlag {
+		if delivery.Worker() != nil {
+			os.Exit(1)
+		}
+		return
+	}
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, os.Getenv))
 }
 
@@ -1274,6 +1280,7 @@ func startSessions(
 		})
 		host.steps = host.newSteps(st, opts, stateDir, childEnviron, haiku, hostName, hosts, placement, logger)
 		host.delivery = delivery.New(st, host.steps, stateDir, hostName, logger, opts.intervals)
+		host.delivery.WorkerScope = opts.holderScope
 		host.wireStore(st, opts.clientParts)
 		commands, steps = host.manager, host.steps
 		host.accounts = &enginehost.Accounts{Store: st, Now: time.Now}

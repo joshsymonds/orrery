@@ -208,8 +208,8 @@ func TestCaptureThatCannotStartIsRecorded(t *testing.T) {
 	}
 }
 
-// Losing the caller stops its command. What the command wrote before that is
-// still an observation, whose limits say it was stopped.
+// Losing the caller only detaches. Explicit cancellation stops the command
+// and preserves the output written before the stop.
 func TestStoppedCaptureKeepsItsOutput(t *testing.T) {
 	f := newCaptureFixture(t)
 	socket := filepath.Join(filepath.Dir(f.root), "held")
@@ -243,9 +243,22 @@ s.recv(1)
 	select {
 	case err = <-done:
 	case <-guard:
-		t.Fatal("capture outlived its caller")
+		t.Fatal("caller failed to detach")
 	}
-	t.Logf("caller was told %v", err)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("detach: %v", err)
+	}
+	state := f.state(t)
+	if len(state.Observations) != 0 || !state.stopCheck("long") {
+		t.Fatal("lost contact ended capture")
+	}
+	if err = f.save(t.Context(), state); err != nil {
+		t.Fatal(err)
+	}
+	if err = f.follow(t.Context(), state, state.attempt("long")); err != nil {
+		t.Fatal(err)
+	}
+	f.Wait()
 	o := f.recorded(t, "long")
 	if o.Evidence.Text != "partial\n" || o.GetExitCode() == 0 || !strings.Contains(o.Evidence.Limitations, "stopped") {
 		t.Errorf("stopped capture %v", o)
@@ -256,8 +269,8 @@ s.recv(1)
 	}
 }
 
-// Control: with no outcome on record, nobody knows what the command did.
-func TestInterruptedCaptureStaysUncertain(t *testing.T) {
+// A committed host receipt survives a rolled back controller write.
+func TestInterruptedCaptureRecoversReceipt(t *testing.T) {
 	f := newCaptureFixture(t)
 	lost := errors.New("outcome lost")
 	f.writes.Fail(func(store.Call) bool { _, err := os.Stat(f.runs); return err == nil }, lost)
@@ -265,13 +278,13 @@ func TestInterruptedCaptureStaysUncertain(t *testing.T) {
 	if _, err := f.capture(t.Context(), f.Controller, reviewer, "once", request); !errors.Is(err, lost) {
 		t.Fatalf("got %v", err)
 	}
-	_, err := f.capture(t.Context(), f.restarted(), reviewer, "once", request)
-	if connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "interrupted") {
-		t.Errorf("replay %v", err)
+	got, err := f.capture(t.Context(), f.restarted(), reviewer, "once", request)
+	if err != nil || got.ExitCode == nil || *got.ExitCode != 0 {
+		t.Fatalf("replay %v, %v", got, err)
 	}
 	f.wantRuns(t, 1)
-	if s := f.state(t); len(s.Observations) != 0 {
-		t.Errorf("invented an outcome: %v", s.Observations)
+	if s := f.state(t); len(s.Observations) != 1 {
+		t.Errorf("expected exactly one recovered outcome: %v", s.Observations)
 	}
 }
 

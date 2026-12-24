@@ -57,6 +57,11 @@ func runDelivery(
 		return tellDirector(ctx, args, stdin, stdout, client, opts)
 	case "control":
 		call = func(input []byte) (string, error) {
+			data, err := bindExports(input, getenv)
+			if err != nil {
+				return "", err
+			}
+			input = data
 			return stepmcp.CallDelivery(ctx, opts.clock, client.Control, input, nil)
 		}
 	case "inspect":
@@ -126,4 +131,23 @@ func tellDirector(
 		return fmt.Errorf("print confirmation: %w", err)
 	}
 	return nil
+}
+
+func bindExports(input []byte, getenv func(string) string) ([]byte, error) {
+	var req v1.ControlRequest
+	if err := protojson.Unmarshal(input, &req); err != nil {
+		return nil, fmt.Errorf("%w: %w", stepmcp.ErrDeliveryRequest, err)
+	}
+	if req.GetEnvironment() == nil {
+		return input, nil
+	}
+	recipe := req.GetEnvironment()
+	recipe.Bindings = map[string]string{}
+	for _, name := range recipe.Export {
+		if value := getenv(name); value != "" {
+			recipe.Bindings[name] = value
+		}
+	}
+	data, err := protojson.Marshal(&req)
+	return data, errors.Join(err)
 }

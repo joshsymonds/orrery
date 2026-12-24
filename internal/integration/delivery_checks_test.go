@@ -60,9 +60,7 @@ func checkStarts(s *v1.Design) int {
 	return count
 }
 
-// A mandatory check that the controller's end interrupts has no outcome. The
-// next controller runs it again in a checkout the interrupted run never touched,
-// and what follows from the check happens once.
+// The same physical check survives a controller restart.
 func TestDeliveryJ6InterruptedCheck(t *testing.T) {
 	t.Parallel()
 	for _, end := range []string{"stopped", "killed"} {
@@ -86,12 +84,9 @@ func TestDeliveryJ6InterruptedCheck(t *testing.T) {
 				killOrreryd(t, daemon)
 			} else {
 				wantExit(t, daemon.stop(t), 0)
-				if n, err := conn.Read(make([]byte, 1)); n != 0 || err == nil {
-					t.Fatal("check outlived a graceful stop")
-				}
 			}
-
 			daemon = p.startOrreryd(t, true)
+			conn.Close()
 			s := p.until(t, func(s *v1.Design) bool { return len(s.Candidates[0].Checks) > 0 })
 			for _, o := range s.Observations {
 				if o.Id == s.Candidates[0].Checks[0] && (o.ExitCode == nil || *o.ExitCode != 0) {
@@ -104,8 +99,8 @@ func TestDeliveryJ6InterruptedCheck(t *testing.T) {
 			if starts := checkStarts(during); starts != 1 || len(during.Candidates[0].Checks) != 0 {
 				t.Errorf("running check shows %d starts and outcomes %v", starts, during.Candidates[0].Checks)
 			}
-			if starts := checkStarts(s); starts != 2 {
-				t.Errorf("history shows %d starts, want the interrupted run and its successor", starts)
+			if starts := checkStarts(s); starts != 1 {
+				t.Errorf("history shows %d starts, want one physical run", starts)
 			}
 			if len(s.Notices) != 0 || len(s.Candidates[0].Checks) != 1 || len(s.Invocations) != 5 {
 				t.Errorf("interruption caused other work: %v", s)
@@ -114,7 +109,7 @@ func TestDeliveryJ6InterruptedCheck(t *testing.T) {
 				t.Errorf("publication repeated: %v", s.Releases)
 			}
 			runs, err := os.ReadFile(filepath.Join(p.root, "checks"))
-			if err != nil || len(strings.Fields(string(runs))) != 2 {
+			if err != nil || len(strings.Fields(string(runs))) != 1 {
 				t.Errorf("check runs %q: %v", runs, err)
 			}
 			wantExit(t, daemon.stop(t), 0)

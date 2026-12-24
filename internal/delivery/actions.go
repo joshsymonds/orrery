@@ -60,8 +60,8 @@ func (c *Controller) Act(
 	r *connect.Request[v1.ActRequest],
 ) (*connect.Response[v1.ActResponse], error) {
 	actor := r.Header().Get(protocol.HeaderSession)
-	if err := c.authorize(ctx, actor); err != nil {
-		return nil, err
+	if failure := c.authorize(ctx, actor); failure != nil {
+		return nil, failure
 	}
 	if actor == "" {
 		return nil, denied("act from a commissioned role")
@@ -82,8 +82,8 @@ func (c *Controller) Act(
 			}
 			return stale("execution paused; record evidence, submit retained work or wait for resume")
 		}
-		if err := c.act(ctx, s, i, m, out); err != nil {
-			return err
+		if failure := c.act(ctx, s, i, m, out); failure != nil {
+			return failure
 		}
 		out.Version = s.version + 1
 		c.decisionHistory(s, i, m)
@@ -120,7 +120,13 @@ func (c *Controller) act(ctx context.Context, s *state, i *v1.Invocation, m *v1.
 	case *v1.ActRequest_RetryReview:
 		return s.retryReview(i, a.RetryReview)
 	case *v1.ActRequest_RetryCheck:
-		return s.repeatCheck(i, a.RetryCheck)
+		return c.retryAction(s, i, m.OperationId, &v1.RetryChecks{Observations: []string{a.RetryCheck}}, out)
+	case *v1.ActRequest_RetryChecks:
+		return c.retryAction(s, i, m.OperationId, a.RetryChecks, out)
+	case *v1.ActRequest_StopBatch:
+		return c.stopBatch(s, i, a.StopBatch)
+	case *v1.ActRequest_StopAttempt:
+		return s.stopAttempt(i, a.StopAttempt)
 	case *v1.ActRequest_Assess:
 		return s.assess(i, a.Assess)
 	case *v1.ActRequest_Wait:
@@ -129,8 +135,8 @@ func (c *Controller) act(ctx context.Context, s *state, i *v1.Invocation, m *v1.
 		return s.wait(i, reason, w.RequireAcceptance, out)
 	case *v1.ActRequest_Ask:
 		a.Ask.QuestionId = m.OperationId
-		if err := s.wait(i, a.Ask, false, out); err != nil {
-			return err
+		if failure := s.wait(i, a.Ask, false, out); failure != nil {
+			return failure
 		}
 		s.ask(i, a.Ask)
 		return nil
@@ -473,4 +479,14 @@ func (s *state) continueReview(i, next *v1.Invocation) {
 		}
 	}
 	s.Reviews = append(s.Reviews, &v1.Review{Candidate: i.Subject.Id, Execution: next.Id, Generation: s.Generation})
+}
+
+func (s *state) stopAttempt(i *v1.Invocation, id string) error {
+	attempt := s.attempt(id)
+	if attempt == nil ||
+		attempt.Actor != i.Id && (attempt.Candidate == "" || !s.canRetry(i, s.candidate(attempt.Candidate))) ||
+		!s.stopCheck(attempt.Id) {
+		return denied("choose an active command within your commission")
+	}
+	return nil
 }

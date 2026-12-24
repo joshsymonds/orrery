@@ -290,3 +290,9 @@ func describe(subject *v1.Subject) string {
 func kindName(subject *v1.Subject) string {
 	return strings.ToLower(strings.TrimPrefix(subject.GetKind().String(), "SUBJECT_KIND_"))
 }
+
+// CanRead applies the Observation reader's scope to a command before its result exists.
+func CanRead(d *v1.Design, actor *v1.Invocation, subject *v1.Subject) bool {
+	s, err := commission(d, actor)
+	return err == nil && s.sees(subject)
+}

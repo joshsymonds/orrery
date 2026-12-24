@@ -1,0 +1,412 @@
+package delivery
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"syscall"
+	"time"
+
+	"github.com/joshsymonds/orrery/internal/clock"
+	"github.com/joshsymonds/orrery/internal/delivery/capture"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/orrery/internal/holder"
+)
+
+// WorkerFlag is private to the local command host. The working directory is the spool. The host owns the process group, timeout and terminal receipt.
+const WorkerFlag = "--delivery-worker"
+const refresh = 100 * time.Millisecond
+
+type job struct {
+	Root     string             `json:"root"`
+	Repo     string             `json:"repo"`
+	Dir      string             `json:"dir"`
+	Attempt  *v1.CommandAttempt `json:"attempt"`
+	Argv     []string           `json:"argv"`
+	Artifact string             `json:"artifact"`
+	Prepare  bool               `json:"prepare"`
+}
+
+type preparation struct {
+	Argv   []string       `json:"argv"`
+	Result capture.Result `json:"result"`
+	Ended  int64          `json:"ended"`
+}
+
+type receipt struct {
+	Execution string            `json:"execution"`
+	Result    capture.Result    `json:"result"`
+	Ended     int64             `json:"ended"`
+	Manifest  *v1.InputManifest `json:"manifest"`
+	Limit     string            `json:"limit"`
+	Setup     []preparation     `json:"setup"`
+	Missing   string            `json:"missing"`
+}
+
+func lostReceipt(reason string) *receipt {
+	return &receipt{Result: capture.Result{ExitCode: capture.NoExit}, Limit: reason}
+}
+
+func persist(path string, value any) error {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return fmt.Errorf("encode private record: %w", err)
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), ".writing-*")
+	if err != nil {
+		return fmt.Errorf("create private record: %w", err)
+	}
+	tmp := filepath.Clean(f.Name())
+	_, err = f.Write(data)
+	if err = errors.Join(err, f.Sync(), f.Close()); err == nil {
+		err = os.Rename(tmp, path)
+	}
+	if err != nil {
+		return fmt.Errorf("commit private record: %w", errors.Join(err, os.Remove(tmp)))
+	}
+	return syncDirectory(filepath.Dir(path))
+}
+
+func syncDirectory(dir string) error {
+	f, err := os.Open(filepath.Clean(dir))
+	if err != nil {
+		return fmt.Errorf("open spool: %w", err)
+	}
+	return errors.Join(f.Sync(), f.Close())
+}
+
+func readPrivate(path string, value any) error {
+	b, err := os.ReadFile(filepath.Clean(path))
+	if err == nil {
+		err = json.Unmarshal(b, value)
+	}
+	if err != nil {
+		return fmt.Errorf("read private record: %w", err)
+	}
+	return nil
+}
+
+func mark(dir, name string) error {
+	f, err := os.OpenFile(filepath.Clean(filepath.Join(dir, name)), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return fmt.Errorf("mark %s: %w", name, err)
+	}
+	return errors.Join(f.Close(), syncDirectory(dir))
+}
+
+// Worker acquires a lifetime lease before accepting a job. The permanent
+// acceptance marker fences a crash between accepting and observing spawn.
+func Worker() error {
+	dir, err := os.Getwd()
+	if err != nil {
+		return fmt.Errorf("locate spool: %w", err)
+	}
+	if !filepath.IsAbs(dir) || filepath.Base(filepath.Dir(dir)) != "commands" {
+		return errors.New("invalid spool directory")
+	}
+	return work(filepath.Clean(dir))
+}
+func work(dir string) error {
+	const inherited = 3
+	lock := os.NewFile(inherited, "command lease")
+	if lock == nil {
+		return errors.New("missing command lease")
+	}
+	info, err := lock.Stat()
+	expected, statErr := os.Stat(filepath.Join(dir, "lock"))
+	if err != nil || statErr != nil || !os.SameFile(info, expected) {
+		return errors.New("invalid command lease")
+	}
+	syscall.CloseOnExec(inherited)
+	defer lock.Close()
+	var j job
+	if failure := readPrivate(filepath.Join(dir, "request"), &j); failure != nil {
+		return failure
+	}
+	if failure := mark(dir, "accepted"); failure != nil {
+		return failure
+	}
+	clk, err := clock.FromEnv(os.Getenv)
+	if err != nil {
+		return fmt.Errorf("open command clock: %w", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if deadline := j.Attempt.Deadline; deadline != 0 {
+		left := time.UnixMilli(deadline).Sub(clk.Now())
+		if left <= 0 {
+			return persist(filepath.Join(dir, "receipt"), j.failure(clk, "deadline expired before launch"))
+		}
+		var stop context.CancelFunc
+		ctx, stop = clock.WithTimeout(ctx, clk, left)
+		defer stop()
+	}
+	if exists(dir, "cancel") {
+		cancel()
+	}
+	go watchStop(ctx, dir, cancel)
+	result := j.execute(ctx, clk)
+	return persist(filepath.Join(dir, "receipt"), result)
+}
+
+func watchStop(ctx context.Context, dir string, cancel context.CancelFunc) {
+	tick := time.NewTicker(refresh)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			if exists(dir, "cancel") {
+				cancel()
+				return
+			}
+		}
+	}
+}
+
+func exists(dir, name string) bool {
+	_, err := os.Lstat(filepath.Join(dir, name))
+	return !errors.Is(err, os.ErrNotExist)
+}
+
+func (j *job) failure(clk clock.Clock, why string) *receipt {
+	r := lostReceipt(why)
+	r.Execution = j.Attempt.Execution
+	r.Ended = clk.Now().UnixMilli()
+	return r
+}
+
+func (c *Controller) spool(a *v1.CommandAttempt) string {
+	return filepath.Join(c.root, "commands", a.Execution)
+}
+
+func (c *Controller) stage(s *state, a *v1.CommandAttempt, argv ...string) error {
+	dir := c.spool(a)
+	if err := holder.PrepareDir(dir); err != nil {
+		return fmt.Errorf("prepare command spool: %w", err)
+	}
+	j := job{
+		Root:    c.root,
+		Repo:    s.agreement().Repository,
+		Attempt: a,
+		Argv:    s.command(a),
+		Dir:     filepath.Join(c.root, "attempt-"+a.Execution),
+	}
+	if len(argv) > 0 {
+		j.Argv = argv
+	}
+	switch a.Origin {
+	case workspaceCapture:
+		j.Dir = s.invocation(a.Actor).Workspace
+	case baseCapture:
+		j.Dir = filepath.Join(c.root, "comparison-"+a.Actor+"-"+a.Id)
+	case installedCapture:
+		j.Artifact = s.Agreements[s.candidate(a.Subject.Id).Generation-1].Artifact
+	case prepareRole:
+		j.Dir = filepath.Join(c.root, a.Actor)
+		j.Prepare = true
+	}
+	return persist(filepath.Join(dir, "request"), j)
+}
+
+func (c *Controller) follow(ctx context.Context, s *state, a *v1.CommandAttempt) error {
+	dir := c.spool(a)
+	if a.Cancel != "" && !exists(dir, "cancel") && exists(dir, "request") {
+		if err := mark(dir, "cancel"); err != nil && !errors.Is(err, os.ErrExist) {
+			return err
+		}
+	}
+	if s.Execution == paused && a.Cancel == "" && !exists(dir, "accepted") {
+		return nil
+	}
+	if failure := c.accept(ctx, a); failure != nil {
+		return failure
+	}
+	if _, busy := c.checking.LoadOrStore(a.Execution, true); busy {
+		return nil
+	}
+	id, key, execution := s.id, a.Id, a.Execution
+	c.wg.Go(func() {
+		result, err := c.monitor(ctx, dir, execution)
+		gate := c.gate(id)
+		gate.Lock()
+		defer gate.Unlock()
+		defer c.checking.Delete(execution)
+		if ctx.Err() != nil {
+			return
+		}
+		if err == nil {
+			err = c.collect(ctx, id, key, execution, result)
+		}
+		if err != nil {
+			c.recoverLater(ctx, id, err)
+		}
+	})
+	return nil
+}
+
+func (c *Controller) collect(ctx context.Context, id, key, execution string, r *receipt) error {
+	s, err := c.load(ctx, id)
+	if err != nil {
+		return err
+	}
+	a := s.attempt(key)
+	if a == nil || a.Execution != execution || a.Ended != 0 {
+		return nil
+	}
+	if a.Candidate != "" && !s.stillSubmitted(s.candidate(a.Candidate)) || s.closed() {
+		cancelAttempt(a, superseded)
+	}
+	if failure := c.record(ctx, s, a, r); failure != nil {
+		return failure
+	}
+	if a.Ended != 0 {
+		c.teardown(ctx, s, a)
+	}
+	return nil
+}
+
+func (c *Controller) monitor(ctx context.Context, dir, execution string) (*receipt, error) {
+	tick := time.NewTicker(refresh)
+	defer tick.Stop()
+	for {
+		r, err := c.probe(ctx, dir, execution)
+		if !errors.Is(err, errAwait) {
+			return r, err
+		}
+		select {
+		case <-tick.C:
+		case <-ctx.Done():
+			return nil, fmt.Errorf("detach: %w", ctx.Err())
+		}
+	}
+}
+
+func (c *Controller) probe(ctx context.Context, dir, execution string) (*receipt, error) {
+	if !exists(dir, "request") {
+		return lostReceipt("Command spool missing. Verify effects before retrying."), nil
+	}
+	lock, err := holder.Lock(filepath.Join(dir, "lock"))
+	if errors.Is(err, holder.ErrLocked) {
+		return nil, errAwait
+	}
+	if err != nil {
+		return nil, fmt.Errorf("contact command host: %w", err)
+	}
+	defer lock.Close()
+	if exists(dir, "receipt") {
+		var r receipt
+		if failure := readPrivate(filepath.Join(dir, "receipt"), &r); failure != nil || r.Execution != execution {
+			return lostReceipt("Unverifiable receipt. Inspect original execution."), nil
+		}
+		return &r, nil
+	}
+	if exists(dir, "accepted") {
+		lost := lostReceipt("Execution lost after acceptance. Inspect effects and fence before retrying.")
+		var partial capture.Result
+		if readPrivate(filepath.Join(dir, "progress"), &partial) == nil {
+			lost.Result = partial
+			lost.Result.ExitCode = capture.NoExit
+			lost.Result.Truncated = true
+		}
+		return lost, nil
+	}
+	if exists(dir, "cancel") {
+		return lostReceipt("Cancelled before acceptance"), nil
+	}
+	// Each launcher can die before exec. Only the worker accepts the command.
+	// One reconnect is safe while the original lease and acceptance are both absent.
+	if exists(dir, "reconnected") {
+		return lostReceipt("Worker failed to accept. Inspect the command host."), nil
+	}
+	name := "offered"
+	if exists(dir, name) {
+		name = "reconnected"
+	}
+	if failure := mark(dir, name); failure != nil {
+		return nil, failure
+	}
+	if failure := c.spawnWorker(ctx, dir, lock); failure != nil {
+		return nil, failure
+	}
+	return nil, errAwait
+}
+
+func (c *Controller) spawnWorker(ctx context.Context, dir string, lock *os.File) error {
+	binary, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("resolve worker: %w", err)
+	}
+	args := []string{WorkerFlag}
+	if c.WorkerScope != "" {
+		args = append(holder.ScopeFlags("orrery-command-"+filepath.Base(dir)), binary, WorkerFlag)
+		binary = c.WorkerScope
+	}
+	//nolint:gosec // Re-execute this binary with the generated spool path.
+	cmd := exec.CommandContext(context.WithoutCancel(ctx), binary, args...)
+	cmd.Dir = dir
+	cmd.Env = capture.HostEnvironment()
+	for _, key := range []string{clock.Env, "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_GLOBAL", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"} {
+		if value, ok := os.LookupEnv(key); ok {
+			cmd.Env = append(cmd.Env, key+"="+value)
+		}
+	}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	cmd.ExtraFiles = []*os.File{lock}
+	if err = cmd.Start(); err != nil {
+		return fmt.Errorf("launch command host: %w", err)
+	}
+	go func() {
+		if cmd.Wait() != nil {
+			return
+		}
+	}()
+	return nil
+}
+
+func (c *Controller) dropTemporary(a *v1.CommandAttempt) {
+	if a.Execution == "" {
+		return
+	}
+	if err := os.RemoveAll(filepath.Join(c.spool(a), "tmp")); err != nil {
+		c.log.Warn("retained command scratch", "attempt", a.Id, "error", err)
+	}
+}
+
+func (c *Controller) teardown(ctx context.Context, s *state, a *v1.CommandAttempt) {
+	var j job
+	if readPrivate(filepath.Join(c.spool(a), "request"), &j) != nil {
+		return
+	}
+	if a.Origin == workspaceCapture {
+		c.releaseWorkspace(ctx, s, s.invocation(a.Actor))
+	}
+	if j.Prepare && a.Status.Phase == passed && a.Manifest.Environment == s.Environment.GetVersion() &&
+		s.invocation(a.Actor).GetState() == queued {
+		return
+	}
+	c.dropTemporary(a)
+	if a.Candidate != "" || a.Origin == baseCapture || j.Prepare {
+		eraseFiles(j.Dir, c.spool(a))
+		c.cleanup(ctx, s.agreement().Repository, j.Dir)
+	}
+}
+
+// Serialize first acceptance with pause and withdrawal on the Design gate.
+// After acceptance, contact is independent of controller and client lifetime.
+func (c *Controller) accept(ctx context.Context, a *v1.CommandAttempt) error {
+	dir := c.spool(a)
+	if exists(dir, "accepted") {
+		return nil
+	}
+	_, err := c.probe(ctx, dir, a.Execution)
+	if errors.Is(err, errAwait) {
+		return nil
+	}
+	return err
+}

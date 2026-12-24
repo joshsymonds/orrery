@@ -14,6 +14,7 @@ Orrery's job on that Design is over. The record stays readable. No more checks, 
 | Read next | Decision it specifies |
 |---|---|
 | [Durable state and reconciliation](delivery/state.md) | What the database remembers, who acts next, when to wake and when to stop |
+| [Project environments and durable execution](delivery/durable-execution.md) | Source approval, private bindings, check batches, command receipts and recovery |
 | [Communication contracts](delivery/interfaces.md) | What crosses each boundary, what the model returns and what the framework enforces |
 | [Evidence and evaluation](delivery/evidence.md) | What the owner sees, how to challenge a Candidate and how to tell whether Orrery helps |
 

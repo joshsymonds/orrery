@@ -64,7 +64,7 @@ func (s *Steps) rowRun(row store.StepRow) (*stepRun, error) {
 		wake:     s.afterStore(row.ID, row.DoneValue),
 		host:     host,
 	}
-	if row.Worktree != "" {
+	if row.Worktree != "" && !controllerCheckout(row) {
 		cfg.cleanup = func(ctx context.Context) error {
 			return s.removeRowWorktree(ctx, row)
 		}
@@ -173,6 +173,9 @@ func readoptPlace(cfg *stepRunConfig, row store.StepRow, host hostexec.Host) {
 	cfg.dir = row.Worktree
 	// A row started before the checkout was fingerprinted stores no state, so its return is not compared.
 	cfg.checkout = stepCheckout{head: row.CheckoutHead, hash: row.CheckoutHash}
+	if controllerCheckout(row) {
+		return
+	}
 	cfg.cleanup = func(ctx context.Context) error {
 		return removeStepWorktree(ctx, host, row.Workspace, row.Worktree)
 	}
@@ -336,4 +339,9 @@ func cancelOnClose(ctx context.Context, closing <-chan struct{}) (context.Contex
 		}
 	}()
 	return ctx, cancel
+}
+
+func controllerCheckout(row store.StepRow) bool {
+	_, delivery := deliveryDone(row.DoneValue)
+	return delivery && row.Workspace == row.Worktree
 }

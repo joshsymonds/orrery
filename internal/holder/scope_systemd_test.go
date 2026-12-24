@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// TestScopeKeepsItsCommandLiteral runs a command in a real user scope with scopeFlags, under this machine's own
+// TestScopeKeepsItsCommandLiteral runs a command in a real user scope with ScopeFlags, under this machine's own
 // systemd-run, so it needs one: it is built only with the systemd tag (`just sandbox-test`). The command prints its
 // arguments, and each comes back as written: systemd-run expands no variable in a scope's command and turns no $$
 // into $, as it does by default.
@@ -25,7 +25,7 @@ func TestScopeKeepsItsCommandLiteral(t *testing.T) {
 	}
 	literal := []string{`$$`, `${HOME##*/}`, `$HOME`, `"$@"`, `$1`}
 	unit := "orrery-scope-literal-test-" + strconv.Itoa(os.Getpid())
-	argv := append(scopeFlags(unit), printf, `%s\n`)
+	argv := append(ScopeFlags(unit), printf, `%s\n`)
 	cmd := exec.Command(systemdRun, append(argv, literal...)...)
 	var stdout, stderr strings.Builder
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

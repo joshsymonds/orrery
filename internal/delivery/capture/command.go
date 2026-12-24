@@ -2,9 +2,11 @@ package capture
 
 import (
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -20,11 +22,11 @@ func newMark() string {
 
 // command returns argv ready to start in dir, at the head of its own session so that it has no terminal to ask. A name
 // without a slash is looked up on PATH, and a relative path names a file in dir.
-func command(dir string, argv []string, mark string) (*exec.Cmd, error) {
+func command(dir string, argv []string, mark string, extra ...string) (*exec.Cmd, error) {
 	path := argv[0]
 	if !strings.Contains(path, "/") {
 		var err error
-		if path, err = exec.LookPath(path); err != nil {
+		if path, err = lookup(path, extra); err != nil {
 			return nil, fmt.Errorf("capture: find the command: %w", err)
 		}
 	}
@@ -32,7 +34,7 @@ func command(dir string, argv []string, mark string) (*exec.Cmd, error) {
 		Path: path,
 		Args: argv,
 		Dir:  dir,
-		Env: append(reducedEnvironment(os.Environ()),
+		Env: append(append(reducedEnvironment(os.Environ()), extra...),
 			"PWD="+dir, "TERM=dumb", "GIT_TERMINAL_PROMPT=0", mark),
 		SysProcAttr: &syscall.SysProcAttr{Setsid: true},
 	}, nil
@@ -56,3 +58,23 @@ func reducedEnvironment(environ []string) []string {
 	}
 	return out
 }
+
+func lookup(file string, extra []string) (string, error) {
+	for _, kv := range slices.Backward(extra) {
+		if path, ok := strings.CutPrefix(kv, "PATH="); ok {
+			for _, dir := range filepath.SplitList(path) {
+				if filepath.IsAbs(dir) {
+					if p, err := exec.LookPath(filepath.Join(dir, file)); err == nil {
+						return p, nil
+					}
+				}
+			}
+			return "", fmt.Errorf("activated path: %w", exec.ErrNotFound)
+		}
+	}
+	p, err := exec.LookPath(file)
+	return p, errors.Join(err)
+}
+
+// HostEnvironment is the baseline shared by activation and command hosts.
+func HostEnvironment() []string { return reducedEnvironment(os.Environ()) }

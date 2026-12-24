@@ -45,21 +45,23 @@ const (
 // Controller serializes decisions for one Design, while unrelated Designs and
 // external checks can proceed independently. PostgreSQL is authoritative.
 type Controller struct {
-	db         *store.Store
-	steps      *enginehost.Steps
-	root, host string
-	log        *slog.Logger
-	mu         sync.Mutex
-	locks      map[string]*lock
-	checking   sync.Map
-	executions sync.Map // live execution id to Design id, never an authority cache
-	wake       chan struct{}
-	dirty      map[string]bool // Design IDs under mu, empty ID requests full recovery
-	retryScan  chan struct{}
-	intervals  clock.Clock
-	cancel     context.CancelFunc
-	wg         sync.WaitGroup
-	now        func() time.Time
+	// WorkerScope is the configured systemd-run path, set before Start.
+	WorkerScope string
+	db          *store.Store
+	steps       *enginehost.Steps
+	root, host  string
+	log         *slog.Logger
+	mu          sync.Mutex
+	locks       map[string]*lock
+	checking    sync.Map
+	executions  sync.Map // live execution id to Design id, never an authority cache
+	wake        chan struct{}
+	dirty       map[string]bool // Design IDs under mu, empty ID requests full recovery
+	retryScan   chan struct{}
+	intervals   clock.Clock
+	cancel      context.CancelFunc
+	wg          sync.WaitGroup
+	now         func() time.Time
 }
 
 type lock struct {
@@ -80,13 +82,14 @@ func (c *Controller) gate(id string) *lock {
 
 type state struct {
 	*v1.Design
-	record       *v1.DeliveryRecord
-	version      int64
-	id           string
-	gate         *lock
-	savedEntries int
-	operation    string
-	rowClosed    bool // PostgreSQL has closed this row
+	record         *v1.DeliveryRecord
+	version        int64
+	id             string
+	gate           *lock
+	savedEntries   int
+	operation      string
+	publishProfile bool
+	rowClosed      bool // PostgreSQL has closed this row
 }
 
 func (s *state) agreement() *v1.AgreeRequest { return s.Agreements[len(s.Agreements)-1] }
@@ -198,11 +201,15 @@ func (c *Controller) save(ctx context.Context, s *state) error {
 			c.executions.Store(i.Id, s.id)
 		} else {
 			c.executions.Delete(i.Id)
+			if i.State == retired {
+				c.clearMaterials(s, i)
+			}
 		}
 	}
 	close(s.gate.changed)
 	s.gate.changed = make(chan struct{})
 	c.wakeDesign(s.id)
+	c.publishSource(ctx, s)
 	return nil
 }
 
@@ -311,12 +318,13 @@ func (c *Controller) write(
 	if failure := apply(s); failure != nil {
 		return failure
 	}
-	return c.complete(ctx, s, op, key, out)
+	if failure := c.complete(ctx, s, op, key, out); failure != nil {
+		return failure
+	}
+	return c.awaitResponse(ctx, s, m, out)
 }
 
-// complete commits an applied operation with its receipt. A capture attempt is
-// over by now, so record it even for a caller that has gone, and before
-// refusing one whose command could not run.
+// Commit intent and its receipt before dispatch or subscription.
 func (c *Controller) complete(ctx context.Context, s *state, op string, key []byte, out proto.Message) error {
 	data, err := encodeReceipt(out)
 	if err != nil {
@@ -324,7 +332,7 @@ func (c *Controller) complete(ctx context.Context, s *state, op string, key []by
 	}
 	s.operation = op
 	s.record.Operations[op] = &v1.OperationReceipt{Fingerprint: key, Response: data}
-	if response, ok := out.(*v1.ActResponse); ok && response.Observation != nil {
+	if response, ok := out.(*v1.ActResponse); ok && (response.Observation != nil || response.Attempt != nil) {
 		ctx = context.WithoutCancel(ctx)
 	}
 	if failure := c.save(ctx, s); failure != nil {
@@ -340,8 +348,8 @@ func (c *Controller) Inspect(
 ) (*connect.Response[v1.InspectResponse], error) {
 	req := r.Msg
 	actor := r.Header().Get(protocol.HeaderSession)
-	if err := c.authorize(ctx, actor); err != nil {
-		return nil, err
+	if failure := c.authorize(ctx, actor); failure != nil {
+		return nil, failure
 	}
 	if req.DesignId == "" && actor == "" {
 		return c.list(ctx)
@@ -349,27 +357,7 @@ func (c *Controller) Inspect(
 	if !validID(req.DesignId) {
 		return nil, invalid("name a Design")
 	}
-	l := c.gate(req.DesignId)
-	for {
-		l.Lock()
-		s, err := c.load(ctx, req.DesignId)
-		changed := l.changed
-		l.Unlock()
-		if err != nil {
-			return nil, err
-		}
-		if s.version == 0 {
-			return nil, refuse(connect.CodeNotFound, "unknown Design")
-		}
-		if req.AfterVersion < s.version {
-			return c.view(ctx, s, actor, req)
-		}
-		select {
-		case <-ctx.Done():
-			return nil, fmt.Errorf("wait for Design: %w", ctx.Err())
-		case <-changed:
-		}
-	}
+	return c.inspect(ctx, actor, req)
 }
 
 func (c *Controller) list(ctx context.Context) (*connect.Response[v1.InspectResponse], error) {
@@ -456,7 +444,7 @@ func actionName(m proto.Message) string {
 
 // The receipt refers to immutable captured output by id.
 func encodeReceipt(out proto.Message) ([]byte, error) {
-	if response, ok := out.(*v1.ActResponse); ok && response.Observation != nil {
+	if response, ok := out.(*v1.ActResponse); ok && (response.Observation != nil || response.Attempt != nil) {
 		out = &v1.ActResponse{Id: response.Id, Version: response.Version}
 	}
 	data, err := proto.Marshal(out)
@@ -473,23 +461,31 @@ func (c *Controller) replay(
 	if err := proto.Unmarshal(receipt.Response, out); err != nil {
 		return fmt.Errorf("recover operation: %w", err)
 	}
-	if act, ok := m.(*v1.ActRequest); ok && act.GetCapture() != nil {
-		response, valid := out.(*v1.ActResponse)
-		if !valid {
-			return errors.New("expected a capture response")
-		}
-		for _, o := range s.Observations {
-			if o.Id == act.OperationId {
-				if err := c.restoreOutput(ctx, s, o); err != nil {
-					return err
-				}
-				response.Observation = o
-				return captureRefusal(response)
-			}
-		}
-		return errors.New("missing observation for capture receipt")
+	act, ok := m.(*v1.ActRequest)
+	if !ok || act.GetCapture() == nil {
+		return nil
 	}
-	return nil
+	response, valid := out.(*v1.ActResponse)
+	if !valid {
+		return errors.New("expected a capture response")
+	}
+	if s.record.Consumers[act.OperationId] != "" {
+		a := s.attempt(s.record.Consumers[act.OperationId])
+		if a != nil && a.Ended == 0 && !act.GetCapture().Async && !exists(c.spool(a), "receipt") {
+			return stale("capture in progress; inspect attempt " + a.Id)
+		}
+		return c.captureAnswer(ctx, s, act, response)
+	}
+	for _, o := range s.Observations {
+		if o.Id == act.OperationId {
+			if failure := c.restoreOutput(ctx, s, o); failure != nil {
+				return failure
+			}
+			response.Observation = o
+			return captureRefusal(response)
+		}
+	}
+	return errors.New("missing observation for capture receipt")
 }
 
 // Allowed rechecks authority at a provider prompt boundary. Steps can call it
@@ -520,4 +516,55 @@ func (c *Controller) permits(ctx context.Context, id, execution string) bool {
 	}
 	i := s.invocation(execution)
 	return s.authorized(i) && (i.State == running || i.State == queued)
+}
+
+func (c *Controller) awaitResponse(ctx context.Context, s *state, m mutation, out proto.Message) error {
+	if act, ok := m.(*v1.ActRequest); ok && act.GetCapture() != nil {
+		if response, valid := out.(*v1.ActResponse); valid {
+			return c.captureAnswer(ctx, s, act, response)
+		}
+	}
+	return nil
+}
+
+func (c *Controller) inspect(
+	ctx context.Context,
+	actor string,
+	req *v1.InspectRequest,
+) (*connect.Response[v1.InspectResponse], error) {
+	l := c.gate(req.DesignId)
+	for {
+		l.Lock()
+		s, err := c.load(ctx, req.DesignId)
+		changed := l.changed
+		l.Unlock()
+		if err != nil {
+			return nil, err
+		}
+		if s.version == 0 {
+			return nil, refuse(connect.CodeNotFound, "unknown Design")
+		}
+		if req.Await || req.Part == "attempt" || req.Part == "batch" || req.Part == environmentPart {
+			answer, e := c.executionView(ctx, s, actor, req)
+			if !errors.Is(e, errAwait) {
+				return answer, e
+			}
+		} else if req.AfterVersion < s.version {
+			return c.view(ctx, s, actor, req)
+		}
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("wait for Design: %w", ctx.Err())
+		case <-changed:
+		}
+	}
+}
+
+func (c *Controller) publishSource(ctx context.Context, s *state) {
+	if s.publishProfile {
+		s.publishProfile = false
+		if failure := persist(profilePath(c.root, sourceKey(s.Environment)), s.Environment); failure != nil {
+			c.log.ErrorContext(ctx, "save approved source profile", "design", s.id, "error", failure)
+		}
+	}
 }

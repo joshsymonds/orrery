@@ -50,6 +50,8 @@ func (c *Controller) Start(parent context.Context) {
 	c.cancel = cancel
 	c.wg.Go(func() {
 		c.wakeDesign("")
+		scan := time.NewTicker(time.Minute)
+		defer scan.Stop()
 		var retry <-chan time.Time
 		var last time.Time
 		const multiplier = 2
@@ -58,6 +60,8 @@ func (c *Controller) Start(parent context.Context) {
 			select {
 			case <-ctx.Done():
 				return
+			case <-scan.C:
+				c.wakeDesign("")
 			case <-c.retryScan:
 				if retry == nil {
 					if c.now().Sub(last) > time.Minute {
@@ -108,6 +112,9 @@ func (c *Controller) reconcile(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
+	if failure := c.upgrade(ctx, s); failure != nil {
+		return failure
+	}
 	for _, i := range s.Invocations {
 		if i.State != running && i.State != queued {
 			continue
@@ -126,8 +133,7 @@ func (c *Controller) reconcile(ctx context.Context, id string) error {
 		// A restart left no running command. Its interrupted start remains visible.
 		return c.save(ctx, s)
 	}
-	c.checks(ctx, s)
-	return nil
+	return c.commands(ctx, s)
 }
 
 func (s *state) owned(i *v1.Invocation) []string {
@@ -165,6 +171,10 @@ func (c *Controller) launch(ctx context.Context, s *state, i *v1.Invocation) err
 		start.Schema = ""
 	}
 	var err error
+	if start.ReadOnly && i.Role == reviewer {
+		start.PreparedWorktree = filepath.Join(c.root, i.Id)
+		err = workspace.Checkout(ctx, repo, start.PreparedWorktree, i.Base)
+	}
 	if !start.ReadOnly {
 		start.Workspace = filepath.Join(c.root, i.Id)
 		err = workspace.Checkout(ctx, repo, start.Workspace, i.Base)
@@ -176,6 +186,7 @@ func (c *Controller) launch(ctx context.Context, s *state, i *v1.Invocation) err
 		return fmt.Errorf("launch interrupted: %w", ctx.Err())
 	}
 	if err != nil {
+		c.cleanRole(s, i)
 		i.State = ended
 		i.Fault = capture.Sanitize(err.Error()).Text
 		s.launchFailed(i)
@@ -409,9 +420,10 @@ func (s *state) resumeAssessment(ch *v1.Change, k *v1.Candidate, i *v1.Invocatio
 // check or turn an inconclusive Review into acceptance.
 func (s *state) assessmentBlocked(k *v1.Candidate) bool {
 	for _, id := range s.requiredChecks(k) {
-		if id != "" && id != k.RetryCheck && !slices.ContainsFunc(s.Observations, func(o *v1.Observation) bool {
-			return passedCheck(k, id, o)
-		}) {
+		if id != "" && id != k.RetryCheck && s.retrying(id) == nil &&
+			!slices.ContainsFunc(s.Observations, func(o *v1.Observation) bool {
+				return passedCheck(k, id, o)
+			}) {
 			return true
 		}
 	}
@@ -505,10 +517,7 @@ func (c *Controller) deliver(ctx context.Context, s *state) error {
 func (c *Controller) recoverInvocation(ctx context.Context, s *state, i *v1.Invocation) error {
 	row, err := c.executionRow(ctx, s, i)
 	if errors.Is(err, store.ErrNoStep) {
-		if i.State == queued && s.authorized(i) {
-			return c.launch(ctx, s, i)
-		}
-		return nil
+		return c.startQueued(ctx, s, i)
 	}
 	if err != nil {
 		return fmt.Errorf("recover execution: %w", err)
@@ -521,12 +530,11 @@ func (c *Controller) recoverInvocation(ctx context.Context, s *state, i *v1.Invo
 	}
 	if row.End != "" {
 		c.end(ctx, s, i, row)
+		c.clearMaterials(s, i)
 		if failure := c.save(ctx, s); failure != nil {
 			return failure
 		}
-		if !row.ReadOnly && i.Revision != "" {
-			c.cleanup(ctx, s.agreement().Repository, i.Workspace)
-		}
+		c.releaseWorkspace(ctx, s, i)
 	} else if i.State == queued {
 		i.State = running
 		if failure := c.save(ctx, s); failure != nil {
@@ -929,4 +937,28 @@ func (c *Controller) executionRow(ctx context.Context, s *state, i *v1.Invocatio
 		return row, fmt.Errorf("read stopped step: %w", err)
 	}
 	return row, nil
+}
+
+func (c *Controller) startQueued(ctx context.Context, s *state, i *v1.Invocation) error {
+	if i.State == queued && s.authorized(i) {
+		if s.Environment.GetStatus().GetPhase() == waiting && !i.Discussion {
+			return nil
+		}
+		ok, failure := c.roleReady(ctx, s, i)
+		if !ok || failure != nil {
+			return failure
+		}
+		return c.launch(ctx, s, i)
+	}
+	return nil
+}
+
+func (c *Controller) upgrade(ctx context.Context, s *state) error {
+	if c.steps != nil && s.Generation > 0 && !s.closed() && s.Environment == nil && s.agreement().AuthorizeWork {
+		c.discover(ctx, s)
+		if failure := c.save(ctx, s); failure != nil {
+			return failure
+		}
+	}
+	return nil
 }

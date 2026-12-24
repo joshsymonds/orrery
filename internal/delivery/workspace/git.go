@@ -130,3 +130,41 @@ func checkAbsolute(paths ...string) error {
 func plainPath(name string) bool {
 	return name != "." && filepath.IsLocal(name) && path.Clean(name) == name
 }
+
+// Source identifies the selected repository and worktree independently.
+func Source(ctx context.Context, repo string) (string, string, error) {
+	out, err := git(ctx, repo, nil, "rev-parse", "--path-format=absolute", "--git-common-dir", "--git-dir")
+	common, admin, ok := strings.Cut(strings.TrimSuffix(out, "\n"), "\n")
+	if err != nil || !ok || strings.Contains(admin, "\n") {
+		return "", "", fmt.Errorf("identify source %q: %w", repo, err)
+	}
+	return common, admin, nil
+}
+
+// HostProfile recognizes only an explicit local host selection.
+func HostProfile(ctx context.Context, repo string) bool {
+	text, err := git(ctx, repo, nil, "config", "--local", "--no-includes", "--get", "orrery.environment")
+	return err == nil && strings.TrimSpace(text) == "host"
+}
+
+// Object resolves a tracked input without reading it from a different checkout.
+func Object(ctx context.Context, repo, revision, name string) string {
+	out, err := git(ctx, repo, nil, "rev-parse", "--verify", "--end-of-options", revision+":"+name)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(out)
+}
+
+// Ignored requires an untracked, ignored destination so an ordinary add
+// cannot sweep a private file into a contribution.
+func Ignored(ctx context.Context, repo, name string) bool {
+	_, err := git(ctx, repo, nil, "check-ignore", "-q", "--", name)
+	return err == nil
+}
+
+// Matches verifies that activation will read the approved bytes.
+func Matches(ctx context.Context, dir, id string, data []byte) bool {
+	out, err := git(ctx, dir, data, "hash-object", "--stdin")
+	return err == nil && strings.TrimSpace(out) == id
+}

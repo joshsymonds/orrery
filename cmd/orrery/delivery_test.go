@@ -477,7 +477,19 @@ type roleCall struct {
 // roleCalls returns one call for each part delivery_inspect reads and one for each action delivery_act takes.
 func roleCalls(t *testing.T) []roleCall {
 	t.Helper()
-	parts := []string{"index", "agreement", "work", "observations", "findings", "history", "diff", "releases"}
+	parts := []string{
+		"index",
+		"agreement",
+		"work",
+		"observations",
+		"findings",
+		"history",
+		"diff",
+		"releases",
+		"attempt",
+		"batch",
+		"environment",
+	}
 	calls := make(
 		[]roleCall,
 		0,
@@ -513,6 +525,9 @@ func roleCalls(t *testing.T) []roleCall {
 		"retain":      `{"subject":{"kind":"SUBJECT_KIND_CANDIDATE","id":"fixed"},"explanation":"Independent work"}`,
 		"retryCheck":  `"check/fixed/0"`,
 		"retryReview": `"fixed"`,
+		"retryChecks": `{"candidates":["fixed"]}`,
+		"stopAttempt": `"check/fixed/0"`,
+		"stopBatch":   `"batch-id"`,
 	} {
 		args := `{"operationId":"op-1","designId":"list","generation":2,"` + action + `":` + value + `}`
 		request := &v1.ActRequest{}

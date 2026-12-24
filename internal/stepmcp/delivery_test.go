@@ -137,7 +137,19 @@ func TestDeliverySchemasConstrainTheirChoices(t *testing.T) {
 		t.Errorf("delivery_act requires %v and admits %d to %d properties, want three and one action", act.Required,
 			act.MinProperties, act.MaxProperties)
 	}
-	want := []string{"index", "agreement", "work", "observations", "findings", "history", "diff", "releases"}
+	want := []string{
+		"index",
+		"agreement",
+		"work",
+		"observations",
+		"findings",
+		"history",
+		"diff",
+		"releases",
+		"attempt",
+		"batch",
+		"environment",
+	}
 	if got := schemas["delivery_inspect"].Properties["part"].Enum; !slices.Equal(got, want) {
 		t.Errorf("part admits %v, want %v", got, want)
 	}
