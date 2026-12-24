@@ -38,13 +38,14 @@ type preparation struct {
 }
 
 type receipt struct {
-	Execution string            `json:"execution"`
-	Result    capture.Result    `json:"result"`
-	Ended     int64             `json:"ended"`
-	Manifest  *v1.InputManifest `json:"manifest"`
-	Limit     string            `json:"limit"`
-	Setup     []preparation     `json:"setup"`
-	Missing   string            `json:"missing"`
+	Execution      string            `json:"execution"`
+	Result         capture.Result    `json:"result"`
+	Ended          int64             `json:"ended"`
+	Manifest       *v1.InputManifest `json:"manifest"`
+	Limit          string            `json:"limit"`
+	Setup          []preparation     `json:"setup"`
+	BindingMissing bool              `json:"bindingMissing"`
+	Missing        string            `json:"missing"`
 }
 
 func lostReceipt(reason string) *receipt {
@@ -208,7 +209,7 @@ func (c *Controller) stage(s *state, a *v1.CommandAttempt, argv ...string) error
 	case installedCapture:
 		j.Artifact = s.Agreements[s.candidate(a.Subject.Id).Generation-1].Artifact
 	case prepareRole:
-		j.Dir = filepath.Join(c.root, a.Actor)
+		j.Dir = c.preparedDir(a)
 		j.Prepare = true
 	}
 	return persist(filepath.Join(dir, "request"), j)

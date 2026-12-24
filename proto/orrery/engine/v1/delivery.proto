@@ -451,6 +451,8 @@ message Design {
 // Controller-only persistence envelope. Never served as an Inspect response.
 message DeliveryRecord {
   map<string, string> consumers = 40;
+  // Revision to preparation receipt. An empty key means the binding itself is unavailable.
+  map<string, string> prerequisites = 41;
   Design design = 1;
   map<string, OperationReceipt> operations = 2;
   // Observation IDs whose sanitized bodies are stored separately, keyed by Design and ID.

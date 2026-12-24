@@ -4225,10 +4225,12 @@ func (x *Design) GetDraft() *AgreeRequest {
 
 // Controller-only persistence envelope. Never served as an Inspect response.
 type DeliveryRecord struct {
-	state      protoimpl.MessageState       `protogen:"open.v1"`
-	Consumers  map[string]string            `protobuf:"bytes,40,rep,name=consumers,proto3" json:"consumers,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	Design     *Design                      `protobuf:"bytes,1,opt,name=design,proto3" json:"design,omitempty"`
-	Operations map[string]*OperationReceipt `protobuf:"bytes,2,rep,name=operations,proto3" json:"operations,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Consumers map[string]string      `protobuf:"bytes,40,rep,name=consumers,proto3" json:"consumers,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// Revision to preparation receipt. An empty key means the binding itself is unavailable.
+	Prerequisites map[string]string            `protobuf:"bytes,41,rep,name=prerequisites,proto3" json:"prerequisites,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Design        *Design                      `protobuf:"bytes,1,opt,name=design,proto3" json:"design,omitempty"`
+	Operations    map[string]*OperationReceipt `protobuf:"bytes,2,rep,name=operations,proto3" json:"operations,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// Observation IDs whose sanitized bodies are stored separately, keyed by Design and ID.
 	Outputs         map[string]bool `protobuf:"bytes,3,rep,name=outputs,proto3" json:"outputs,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
 	Conversation    string          `protobuf:"bytes,4,opt,name=conversation,proto3" json:"conversation,omitempty"`
@@ -4271,6 +4273,13 @@ func (*DeliveryRecord) Descriptor() ([]byte, []int) {
 func (x *DeliveryRecord) GetConsumers() map[string]string {
 	if x != nil {
 		return x.Consumers
+	}
+	return nil
+}
+
+func (x *DeliveryRecord) GetPrerequisites() map[string]string {
+	if x != nil {
+		return x.Prerequisites
 	}
 	return nil
 }
@@ -6146,9 +6155,10 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\anotices\x18\x0f \x03(\v2\x18.orrery.engine.v1.NoticeR\anotices\x12;\n" +
 	"\tdelivered\x18\x10 \x01(\v2\x1d.orrery.engine.v1.FulfillmentR\tdelivered\x12+\n" +
 	"\x11observation_count\x18\x12 \x01(\x03R\x10observationCount\x124\n" +
-	"\x05draft\x18\x13 \x01(\v2\x1e.orrery.engine.v1.AgreeRequestR\x05draftJ\x04\b\x11\x10\x12\"\x81\x05\n" +
+	"\x05draft\x18\x13 \x01(\v2\x1e.orrery.engine.v1.AgreeRequestR\x05draftJ\x04\b\x11\x10\x12\"\x9e\x06\n" +
 	"\x0eDeliveryRecord\x12M\n" +
-	"\tconsumers\x18( \x03(\v2/.orrery.engine.v1.DeliveryRecord.ConsumersEntryR\tconsumers\x120\n" +
+	"\tconsumers\x18( \x03(\v2/.orrery.engine.v1.DeliveryRecord.ConsumersEntryR\tconsumers\x12Y\n" +
+	"\rprerequisites\x18) \x03(\v23.orrery.engine.v1.DeliveryRecord.PrerequisitesEntryR\rprerequisites\x120\n" +
 	"\x06design\x18\x01 \x01(\v2\x18.orrery.engine.v1.DesignR\x06design\x12P\n" +
 	"\n" +
 	"operations\x18\x02 \x03(\v20.orrery.engine.v1.DeliveryRecord.OperationsEntryR\n" +
@@ -6158,6 +6168,9 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\x0finstruction_seq\x18\x05 \x01(\x03R\x0einstructionSeq\x12)\n" +
 	"\x10director_message\x18\x06 \x01(\tR\x0fdirectorMessage\x1a<\n" +
 	"\x0eConsumersEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a@\n" +
+	"\x12PrerequisitesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1aa\n" +
 	"\x0fOperationsEntry\x12\x10\n" +
@@ -6375,7 +6388,7 @@ func file_orrery_engine_v1_delivery_proto_rawDescGZIP() []byte {
 }
 
 var file_orrery_engine_v1_delivery_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
-var file_orrery_engine_v1_delivery_proto_msgTypes = make([]protoimpl.MessageInfo, 63)
+var file_orrery_engine_v1_delivery_proto_msgTypes = make([]protoimpl.MessageInfo, 64)
 var file_orrery_engine_v1_delivery_proto_goTypes = []any{
 	(ExecutionIntent)(0),          // 0: orrery.engine.v1.ExecutionIntent
 	(SubjectKind)(0),              // 1: orrery.engine.v1.SubjectKind
@@ -6439,12 +6452,13 @@ var file_orrery_engine_v1_delivery_proto_goTypes = []any{
 	nil,                           // 59: orrery.engine.v1.AgreeRequest.ProfilesEntry
 	nil,                           // 60: orrery.engine.v1.Candidate.ConstituentsEntry
 	nil,                           // 61: orrery.engine.v1.DeliveryRecord.ConsumersEntry
-	nil,                           // 62: orrery.engine.v1.DeliveryRecord.OperationsEntry
-	nil,                           // 63: orrery.engine.v1.DeliveryRecord.OutputsEntry
-	nil,                           // 64: orrery.engine.v1.ProjectRecipe.BindingsEntry
-	nil,                           // 65: orrery.engine.v1.RetryBatch.RevisionsEntry
-	nil,                           // 66: orrery.engine.v1.RetryBatch.CountsEntry
-	nil,                           // 67: orrery.engine.v1.InputManifest.InputsEntry
+	nil,                           // 62: orrery.engine.v1.DeliveryRecord.PrerequisitesEntry
+	nil,                           // 63: orrery.engine.v1.DeliveryRecord.OperationsEntry
+	nil,                           // 64: orrery.engine.v1.DeliveryRecord.OutputsEntry
+	nil,                           // 65: orrery.engine.v1.ProjectRecipe.BindingsEntry
+	nil,                           // 66: orrery.engine.v1.RetryBatch.RevisionsEntry
+	nil,                           // 67: orrery.engine.v1.RetryBatch.CountsEntry
+	nil,                           // 68: orrery.engine.v1.InputManifest.InputsEntry
 }
 var file_orrery_engine_v1_delivery_proto_depIdxs = []int32{
 	5,   // 0: orrery.engine.v1.AgreeRequest.blueprints:type_name -> orrery.engine.v1.Blueprint
@@ -6523,47 +6537,48 @@ var file_orrery_engine_v1_delivery_proto_depIdxs = []int32{
 	20,  // 73: orrery.engine.v1.Design.delivered:type_name -> orrery.engine.v1.Fulfillment
 	6,   // 74: orrery.engine.v1.Design.draft:type_name -> orrery.engine.v1.AgreeRequest
 	61,  // 75: orrery.engine.v1.DeliveryRecord.consumers:type_name -> orrery.engine.v1.DeliveryRecord.ConsumersEntry
-	41,  // 76: orrery.engine.v1.DeliveryRecord.design:type_name -> orrery.engine.v1.Design
-	62,  // 77: orrery.engine.v1.DeliveryRecord.operations:type_name -> orrery.engine.v1.DeliveryRecord.OperationsEntry
-	63,  // 78: orrery.engine.v1.DeliveryRecord.outputs:type_name -> orrery.engine.v1.DeliveryRecord.OutputsEntry
-	4,   // 79: orrery.engine.v1.DesignSubmission.decision:type_name -> orrery.engine.v1.DesignDecision
-	5,   // 80: orrery.engine.v1.DesignSubmission.blueprints:type_name -> orrery.engine.v1.Blueprint
-	44,  // 81: orrery.engine.v1.SubmitDesignsRequest.designs:type_name -> orrery.engine.v1.DesignSubmission
-	4,   // 82: orrery.engine.v1.DesignReceipt.decision:type_name -> orrery.engine.v1.DesignDecision
-	0,   // 83: orrery.engine.v1.DesignReceipt.execution:type_name -> orrery.engine.v1.ExecutionIntent
-	46,  // 84: orrery.engine.v1.SubmitDesignsResponse.results:type_name -> orrery.engine.v1.DesignReceipt
-	41,  // 85: orrery.engine.v1.ReadDesignResponse.design:type_name -> orrery.engine.v1.Design
-	51,  // 86: orrery.engine.v1.ProjectRecipe.files:type_name -> orrery.engine.v1.ProjectFile
-	52,  // 87: orrery.engine.v1.ProjectRecipe.dependencies:type_name -> orrery.engine.v1.ProjectDependency
-	64,  // 88: orrery.engine.v1.ProjectRecipe.bindings:type_name -> orrery.engine.v1.ProjectRecipe.BindingsEntry
-	30,  // 89: orrery.engine.v1.ExecutionStatus.condition:type_name -> orrery.engine.v1.Condition
-	50,  // 90: orrery.engine.v1.ProjectEnvironment.recipe:type_name -> orrery.engine.v1.ProjectRecipe
-	53,  // 91: orrery.engine.v1.ProjectEnvironment.status:type_name -> orrery.engine.v1.ExecutionStatus
-	65,  // 92: orrery.engine.v1.RetryBatch.revisions:type_name -> orrery.engine.v1.RetryBatch.RevisionsEntry
-	53,  // 93: orrery.engine.v1.RetryBatch.status:type_name -> orrery.engine.v1.ExecutionStatus
-	66,  // 94: orrery.engine.v1.RetryBatch.counts:type_name -> orrery.engine.v1.RetryBatch.CountsEntry
-	67,  // 95: orrery.engine.v1.InputManifest.inputs:type_name -> orrery.engine.v1.InputManifest.InputsEntry
-	53,  // 96: orrery.engine.v1.CommandAttempt.status:type_name -> orrery.engine.v1.ExecutionStatus
-	57,  // 97: orrery.engine.v1.CommandAttempt.manifest:type_name -> orrery.engine.v1.InputManifest
-	16,  // 98: orrery.engine.v1.CommandAttempt.subject:type_name -> orrery.engine.v1.Subject
-	43,  // 99: orrery.engine.v1.DeliveryRecord.OperationsEntry.value:type_name -> orrery.engine.v1.OperationReceipt
-	6,   // 100: orrery.engine.v1.Delivery.Agree:input_type -> orrery.engine.v1.AgreeRequest
-	11,  // 101: orrery.engine.v1.Delivery.Control:input_type -> orrery.engine.v1.ControlRequest
-	24,  // 102: orrery.engine.v1.Delivery.Act:input_type -> orrery.engine.v1.ActRequest
-	26,  // 103: orrery.engine.v1.Delivery.Inspect:input_type -> orrery.engine.v1.InspectRequest
-	45,  // 104: orrery.engine.v1.Designs.SubmitDesigns:input_type -> orrery.engine.v1.SubmitDesignsRequest
-	48,  // 105: orrery.engine.v1.Designs.ReadDesign:input_type -> orrery.engine.v1.ReadDesignRequest
-	7,   // 106: orrery.engine.v1.Delivery.Agree:output_type -> orrery.engine.v1.AgreeResponse
-	12,  // 107: orrery.engine.v1.Delivery.Control:output_type -> orrery.engine.v1.ControlResponse
-	25,  // 108: orrery.engine.v1.Delivery.Act:output_type -> orrery.engine.v1.ActResponse
-	27,  // 109: orrery.engine.v1.Delivery.Inspect:output_type -> orrery.engine.v1.InspectResponse
-	47,  // 110: orrery.engine.v1.Designs.SubmitDesigns:output_type -> orrery.engine.v1.SubmitDesignsResponse
-	49,  // 111: orrery.engine.v1.Designs.ReadDesign:output_type -> orrery.engine.v1.ReadDesignResponse
-	106, // [106:112] is the sub-list for method output_type
-	100, // [100:106] is the sub-list for method input_type
-	100, // [100:100] is the sub-list for extension type_name
-	100, // [100:100] is the sub-list for extension extendee
-	0,   // [0:100] is the sub-list for field type_name
+	62,  // 76: orrery.engine.v1.DeliveryRecord.prerequisites:type_name -> orrery.engine.v1.DeliveryRecord.PrerequisitesEntry
+	41,  // 77: orrery.engine.v1.DeliveryRecord.design:type_name -> orrery.engine.v1.Design
+	63,  // 78: orrery.engine.v1.DeliveryRecord.operations:type_name -> orrery.engine.v1.DeliveryRecord.OperationsEntry
+	64,  // 79: orrery.engine.v1.DeliveryRecord.outputs:type_name -> orrery.engine.v1.DeliveryRecord.OutputsEntry
+	4,   // 80: orrery.engine.v1.DesignSubmission.decision:type_name -> orrery.engine.v1.DesignDecision
+	5,   // 81: orrery.engine.v1.DesignSubmission.blueprints:type_name -> orrery.engine.v1.Blueprint
+	44,  // 82: orrery.engine.v1.SubmitDesignsRequest.designs:type_name -> orrery.engine.v1.DesignSubmission
+	4,   // 83: orrery.engine.v1.DesignReceipt.decision:type_name -> orrery.engine.v1.DesignDecision
+	0,   // 84: orrery.engine.v1.DesignReceipt.execution:type_name -> orrery.engine.v1.ExecutionIntent
+	46,  // 85: orrery.engine.v1.SubmitDesignsResponse.results:type_name -> orrery.engine.v1.DesignReceipt
+	41,  // 86: orrery.engine.v1.ReadDesignResponse.design:type_name -> orrery.engine.v1.Design
+	51,  // 87: orrery.engine.v1.ProjectRecipe.files:type_name -> orrery.engine.v1.ProjectFile
+	52,  // 88: orrery.engine.v1.ProjectRecipe.dependencies:type_name -> orrery.engine.v1.ProjectDependency
+	65,  // 89: orrery.engine.v1.ProjectRecipe.bindings:type_name -> orrery.engine.v1.ProjectRecipe.BindingsEntry
+	30,  // 90: orrery.engine.v1.ExecutionStatus.condition:type_name -> orrery.engine.v1.Condition
+	50,  // 91: orrery.engine.v1.ProjectEnvironment.recipe:type_name -> orrery.engine.v1.ProjectRecipe
+	53,  // 92: orrery.engine.v1.ProjectEnvironment.status:type_name -> orrery.engine.v1.ExecutionStatus
+	66,  // 93: orrery.engine.v1.RetryBatch.revisions:type_name -> orrery.engine.v1.RetryBatch.RevisionsEntry
+	53,  // 94: orrery.engine.v1.RetryBatch.status:type_name -> orrery.engine.v1.ExecutionStatus
+	67,  // 95: orrery.engine.v1.RetryBatch.counts:type_name -> orrery.engine.v1.RetryBatch.CountsEntry
+	68,  // 96: orrery.engine.v1.InputManifest.inputs:type_name -> orrery.engine.v1.InputManifest.InputsEntry
+	53,  // 97: orrery.engine.v1.CommandAttempt.status:type_name -> orrery.engine.v1.ExecutionStatus
+	57,  // 98: orrery.engine.v1.CommandAttempt.manifest:type_name -> orrery.engine.v1.InputManifest
+	16,  // 99: orrery.engine.v1.CommandAttempt.subject:type_name -> orrery.engine.v1.Subject
+	43,  // 100: orrery.engine.v1.DeliveryRecord.OperationsEntry.value:type_name -> orrery.engine.v1.OperationReceipt
+	6,   // 101: orrery.engine.v1.Delivery.Agree:input_type -> orrery.engine.v1.AgreeRequest
+	11,  // 102: orrery.engine.v1.Delivery.Control:input_type -> orrery.engine.v1.ControlRequest
+	24,  // 103: orrery.engine.v1.Delivery.Act:input_type -> orrery.engine.v1.ActRequest
+	26,  // 104: orrery.engine.v1.Delivery.Inspect:input_type -> orrery.engine.v1.InspectRequest
+	45,  // 105: orrery.engine.v1.Designs.SubmitDesigns:input_type -> orrery.engine.v1.SubmitDesignsRequest
+	48,  // 106: orrery.engine.v1.Designs.ReadDesign:input_type -> orrery.engine.v1.ReadDesignRequest
+	7,   // 107: orrery.engine.v1.Delivery.Agree:output_type -> orrery.engine.v1.AgreeResponse
+	12,  // 108: orrery.engine.v1.Delivery.Control:output_type -> orrery.engine.v1.ControlResponse
+	25,  // 109: orrery.engine.v1.Delivery.Act:output_type -> orrery.engine.v1.ActResponse
+	27,  // 110: orrery.engine.v1.Delivery.Inspect:output_type -> orrery.engine.v1.InspectResponse
+	47,  // 111: orrery.engine.v1.Designs.SubmitDesigns:output_type -> orrery.engine.v1.SubmitDesignsResponse
+	49,  // 112: orrery.engine.v1.Designs.ReadDesign:output_type -> orrery.engine.v1.ReadDesignResponse
+	107, // [107:113] is the sub-list for method output_type
+	101, // [101:107] is the sub-list for method input_type
+	101, // [101:101] is the sub-list for extension type_name
+	101, // [101:101] is the sub-list for extension extendee
+	0,   // [0:101] is the sub-list for field type_name
 }
 
 func init() { file_orrery_engine_v1_delivery_proto_init() }
@@ -6618,7 +6633,7 @@ func file_orrery_engine_v1_delivery_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orrery_engine_v1_delivery_proto_rawDesc), len(file_orrery_engine_v1_delivery_proto_rawDesc)),
 			NumEnums:      5,
-			NumMessages:   63,
+			NumMessages:   64,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

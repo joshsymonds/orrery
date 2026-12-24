@@ -154,8 +154,8 @@ func (c *Controller) updateBatches(s *state) {
 		unresolved := s.countBatch(b)
 
 		if len(b.Outstanding) > 0 {
-			if env := s.Environment.GetStatus(); env.GetPhase() == waiting {
-				assess(b.Status, waiting, env.Condition.Reason, b.Id, c.now().UnixMilli())
+			if reason := s.batchPrerequisite(b); reason != "" {
+				assess(b.Status, waiting, reason, b.Id, c.now().UnixMilli())
 			} else if b.Status.Phase == waiting {
 				assess(b.Status, pending, "queued", b.Id, c.now().UnixMilli())
 			}

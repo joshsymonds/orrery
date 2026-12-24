@@ -78,3 +78,23 @@ the superseded result on its original Candidate. No Release was offered from tha
 Preflight on the starting base, Android assembly, lint and JVM tests passed. Earlier broad runs
 exposed the startup and specialist races above. Release requires fresh full checks on the
 integrated revision. The review and final gate results belong with the release record.
+
+## Independent review and one correction round
+
+Opus high on vermissian reviewed 75262e9abd93130d5f65127b4b4e4f467fa3190f against
+25746853ce89463dd3d79307e23061d933a4f90f in step 254ba86a0da0bd34dc8a76e97cfaba3c.
+The pass completed with seven supported findings. All were accepted. The following tests
+passed together with all six TestDeliveryDurableRetry variants after correction.
+
+| Finding | Fixture and first failure | Verified correction |
+|---|---|---|
+| 1 | TestDeliveryIndependentPreparation saw only the owner notice and the reviewer reproduced a blocked healthy Candidate | A waiting revision informs its Engineer. A different revision passes and is accepted without publication. |
+| 2 | TestDeliveryStopPreparation lost the stopped first slot | One stopped outcome, one authorized retry, retained Review and acceptance. |
+| 3 | TestDeliveryPreparationResume could not reuse a dirty checkout | The fixed recipe prepares a fresh tree and launches the held commission. |
+| 4 | The reviewer reproduced a denied base comparison after approval in TestDeliveryTrustChange's scenario | The extended test reads the previous input on the base after inspecting the changed Candidate. |
+| 5 and 6 | TestBindingRedaction retained a private suffix and damaged test names | Overlapping values are masked and short token handling preserves identifiers. |
+| 7 | TestDeliveryLostBinding timed out after restoring the private file | A restarted controller resumes on the identical version with no owner rebind. |
+
+The first independent run passed preflight, check-changed on Gnomon and the full local
+check with 82.6% coverage. The review used disposable controllers and capture tests.
+It did not exercise live activation or power loss.

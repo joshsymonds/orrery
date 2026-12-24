@@ -5,9 +5,11 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -293,7 +295,8 @@ func (j *job) loadProfile(ctx context.Context, r *receipt, p *profile) error {
 			profilePath(j.Root, m.Environment),
 			p,
 		); err != nil ||
-			p.Public.GetVersion() != m.Environment || p.Source != sourceKey(p.Public) {
+			p.Public.GetVersion() != m.Environment || p.Public.Host != j.Attempt.Host || p.Source != sourceKey(p.Public) {
+			r.BindingMissing = true
 			r.Missing = "restore approved binding " + m.Environment + " or explicitly rebind"
 			return errors.New(r.Missing)
 		}
@@ -345,20 +348,8 @@ func (j *job) identify(ctx context.Context, p *profile, r *receipt) error {
 }
 
 func (j *job) identities(ctx context.Context, p *profile, m *v1.InputManifest) error {
-	for name, id := range p.Trusted {
-		if id == "" && !exists(j.Dir, name) {
-			continue
-		}
-		data, err := privateFile(j.Dir, name)
-		if err != nil || workspace.Object(ctx, j.Dir, m.Revision, name) != id ||
-			!workspace.Matches(ctx, j.Dir, id, data) {
-			return fmt.Errorf(
-				"approve changed activation input %s after inspecting diff against %s",
-				name,
-				p.Public.Recipe.ApprovedRevision,
-			)
-		}
-		m.Inputs[name] = id
+	if err := j.activationInputs(ctx, p, m); err != nil {
+		return err
 	}
 	for _, dep := range p.Public.Recipe.Dependencies {
 		for _, name := range dep.Inputs {
@@ -370,5 +361,34 @@ func (j *job) identities(ctx context.Context, p *profile, m *v1.InputManifest) e
 		}
 	}
 
+	return nil
+}
+
+func (j *job) activationInputs(ctx context.Context, p *profile, m *v1.InputManifest) error {
+	changed := ""
+	ids := map[string]string{}
+	for name, expected := range p.Trusted {
+		id := workspace.Object(ctx, j.Dir, m.Revision, name)
+		ids[name] = id
+		if id != expected {
+			changed = name
+		}
+		if id == "" && !exists(j.Dir, name) {
+			continue
+		}
+		data, err := privateFile(j.Dir, name)
+		if id == "" || err != nil || !workspace.Matches(ctx, j.Dir, id, data) {
+			return fmt.Errorf("restore trusted activation input %s in this checkout", name)
+		}
+		m.Inputs[name] = id
+	}
+	if changed != "" &&
+		!slices.ContainsFunc(p.Approved, func(set map[string]string) bool { return maps.Equal(set, ids) }) {
+		return fmt.Errorf(
+			"approve changed activation input %s after inspecting diff against %s",
+			changed,
+			p.Public.Recipe.ApprovedRevision,
+		)
+	}
 	return nil
 }

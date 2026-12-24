@@ -358,7 +358,7 @@ func TestDeliveryPreparationResume(t *testing.T) {
 				"prepare": []string{
 					"sh",
 					"-ec",
-					"echo prepare >>" + path + "; test -f " + p.root + "/fixed; mkdir deps",
+					"echo prepare >>" + path + "; test -f " + p.root + "/fixed || echo edited >> list; mkdir deps",
 				},
 				"outputs": []string{"deps"},
 			},
@@ -377,6 +377,12 @@ func TestDeliveryPreparationResume(t *testing.T) {
 	daemon = p.startOrreryd(t, true)
 	stepReadoptWrite(t, p.root+"/fixed", "ready")
 	p.control(t, "resume", "environment", recipe)
+	recovered := p.until(t, func(s *v1.Design) bool {
+		return s.Environment.Status.Phase == "waiting" || s.Invocations[1].State == "running"
+	})
+	if recovered.Environment.Status.Phase == "waiting" {
+		t.Fatal(recovered.Environment)
+	}
 	e := p.next(t, "Engineer", "commission")
 	e.example(t, "checkdeps", []string{"test", "-d", "deps"}, 0, "")
 	if data, err := os.ReadFile(path); err != nil || string(data) != "prepare\nprepare\n" {
@@ -392,7 +398,11 @@ func TestDeliveryTrustChange(t *testing.T) {
 	p.base = p.git(t, "rev-parse", "HEAD")
 	daemon := p.startOrreryd(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
-	p.agree(t)
+	agreement := p.agreement()
+	agreement["checks"] = []string{"test -x ./list"}
+	if code, body := p.request(t, "Agree", agreement); code != 200 {
+		t.Fatal(body)
+	}
 	p.control(t, "profile", "environment", fields{"activate": "host", "inputs": []string{".envrc"}})
 	d := p.next(t, "Director", "agreement")
 	d.act(t, "work", "commission", orderedChange("render", ".envrc"))
@@ -418,6 +428,22 @@ func TestDeliveryTrustChange(t *testing.T) {
 	r := p.next(t, "Reviewer", "candidate")
 	r.finish(t, "inconclusive", "Inspected")
 	p.returned(t, r.Session)
+	restored := p.until(t, func(s *v1.Design) bool {
+		return s.Environment.Status.Phase == "waiting" || len(s.Invocations) > 3 && s.Invocations[3].State == "running"
+	})
+	if restored.Environment.Status.Phase == "waiting" {
+		t.Fatal(restored.Environment)
+	}
+	next := p.next(t, "Engineer", "inconclusive")
+	o := next.act(
+		t,
+		"base-check",
+		"capture",
+		fields{"revision": p.base, "argv": []string{"grep", "previous", ".envrc"}},
+	).Observation
+	if o == nil || o.GetExitCode() != 0 {
+		t.Fatal(o)
+	}
 }
 
 func TestDeliveryTwoCandidateBatch(t *testing.T) {
@@ -822,7 +848,8 @@ func TestDeliveryLostBinding(t *testing.T) {
 	wantExit(t, got, 0)
 	d := p.next(t, "Director", "agreement")
 	version := p.inspect(t, 0).Design.Environment.Version
-	if err := os.Remove(filepath.Join(filepath.Dir(p.dbPath), "delivery", "profiles", version)); err != nil {
+	path := filepath.Join(filepath.Dir(p.dbPath), "delivery", "profiles", version)
+	if err := os.Rename(path, path+".away"); err != nil {
 		t.Fatal(err)
 	}
 	d.act(t, "work", "commission", orderedChange("render", "list"))
@@ -835,8 +862,16 @@ func TestDeliveryLostBinding(t *testing.T) {
 		len(p.requests) > 0 {
 		t.Fatal("launched without binding", s.Environment)
 	}
-	p.control(t, "rebind", "environment", fields{"activate": "host"})
-	p.next(t, "Engineer", "commission")
+	wantExit(t, daemon.stop(t), 0)
+	if err := os.Rename(path+".away", path); err != nil {
+		t.Fatal(err)
+	}
+	daemon = p.startOrreryd(t, true)
+	e := p.next(t, "Engineer", "commission")
+	e.example(t, "restore", []string{"sh", "-c", `test -n "$SELECTED"`}, 0, "")
+	if p.inspect(t, 0).Design.Environment.Version != version {
+		t.Fatal("silently rebound")
+	}
 }
 
 func TestDeliverySupersededCheck(t *testing.T) {
@@ -865,5 +900,68 @@ func TestDeliverySupersededCheck(t *testing.T) {
 		}
 	case <-guard:
 		t.Fatal("check did not start")
+	}
+}
+
+func TestDeliveryIndependentPreparation(t *testing.T) {
+	p := newDeliveryProject(t)
+	p.git(t, "config", "--local", "orrery.checkSetup", "! grep -q broken list")
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	p.agree(t)
+	d := p.next(t, "Director", "agreement")
+	for _, id := range []string{"broken-subject", "other-subject"} {
+		d.act(t, "start-"+id, "commission", orderedChange(id, "list"))
+	}
+	d.send(t, fields{"prose": "Two independent Changes"})
+	p.returned(t, d.Session)
+	one, two := p.pair(t, "Engineer", "commission", "broken-subject")
+	one.commit(t, "echo '# broken' >> list")
+	one.act(t, "submit-broken", "submit", fields{"id": "broken"})
+	one.finish(t, "ready", "Submitted")
+	s := p.until(t, func(s *v1.Design) bool { return s.Environment.Status.Phase == "waiting" })
+	if len(s.Notices) < 2 {
+		t.Fatal("missing responsible Engineer notice", s.Notices)
+	}
+	two.commit(t, "sed -i 's/:-null/-/' list")
+	two.act(t, "submit-fixed", "submit", fields{"id": "fixed"})
+	two.finish(t, "ready", "Submitted")
+	r := p.next(t, "Reviewer", "candidate")
+	r.finish(t, "accepted", "Good")
+	s = p.until(t, func(s *v1.Design) bool { return s.Changes[1].Phase == "accepted" })
+	if checkStarts(s) != 1 || len(s.Candidates[0].Checks) != 0 || len(s.Candidates[1].Checks) != 1 ||
+		len(s.Releases) != 0 {
+		t.Fatal(s.Candidates, s.Releases)
+	}
+}
+
+func TestDeliveryStopPreparation(t *testing.T) {
+	p := newDeliveryProject(t)
+	p.git(t, "config", "--local", "orrery.checkSetup", "case $PWD in */attempt-*) exit 7;; esac")
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	p.repair(t)
+	p.accept(t)
+	p.until(t, func(s *v1.Design) bool {
+		return s.Environment.Status.Phase == "waiting" && s.Reviews[0].Conclusion != 0
+	})
+	p.control(t, "withdraw-check", "stop", "check/fixed/0")
+	s := p.until(t, func(s *v1.Design) bool {
+		for _, a := range s.Attempts {
+			if a.Id == "check/fixed/0" && a.Ended != 0 {
+				return true
+			}
+		}
+		return false
+	})
+	if len(s.Candidates[0].Checks) != 1 {
+		t.Fatal("missing stopped outcome")
+	}
+	p.git(t, "config", "--local", "--unset", "orrery.checkSetup")
+	p.control(t, "repair", "environment", fields{"activate": "host"})
+	p.control(t, "recheck", "retryChecks", fields{})
+	s = p.until(t, func(s *v1.Design) bool { return s.Changes[0].Phase == "accepted" })
+	if len(s.Reviews) != 1 || s.Candidates[0].Checks[0] == "check/fixed/0" || checkStarts(s) != 2 {
+		t.Fatal(s.Candidates, s.Reviews)
 	}
 }

@@ -40,12 +40,13 @@ func sourceID(dir string) string {
 }
 
 type profile struct {
-	Public  *v1.ProjectEnvironment `json:"public"`
-	Values  map[string]string      `json:"values"`
-	Files   map[string][]byte      `json:"files"`
-	Trusted map[string]string      `json:"trusted"`
-	Source  string                 `json:"source"`
-	Setup   string                 `json:"setup"`
+	Public   *v1.ProjectEnvironment `json:"public"`
+	Values   map[string]string      `json:"values"`
+	Files    map[string][]byte      `json:"files"`
+	Approved []map[string]string    `json:"approved"`
+	Trusted  map[string]string      `json:"trusted"`
+	Source   string                 `json:"source"`
+	Setup    string                 `json:"setup"`
 }
 
 func profilePath(root, version string) string { return filepath.Join(root, "profiles", version) }
@@ -103,7 +104,7 @@ func (c *Controller) prerequisite(s *state, reason string) {
 		e.Status = &v1.ExecutionStatus{Generation: 1}
 	}
 	assess(e.Status, waiting, reason, e.Version, c.now().UnixMilli())
-	e.Status.Condition.Name = "Ready"
+	e.Status.Condition.Name = readyCondition
 	s.notify(owner, environmentPart, reason)
 }
 
@@ -127,12 +128,13 @@ func (c *Controller) configure(ctx context.Context, s *state, r *v1.ProjectRecip
 	env.Version = rand.Text()
 	env.Recipe = proto.CloneOf(r)
 	env.Recipe.Bindings = nil
+	c.retainTrust(s, &p)
 	if err := c.compatible(s, p, preserve); err != nil {
 		return err
 	}
 	env.Status = &v1.ExecutionStatus{Generation: s.Environment.GetStatus().GetGeneration() + 1}
 	assess(env.Status, "ready", "approved source profile", env.Version, c.now().UnixMilli())
-	env.Status.Condition.Name = "Ready"
+	env.Status.Condition.Name = readyCondition
 	if err := holder.PrepareDir(filepath.Join(c.root, "profiles")); err != nil {
 		return fmt.Errorf("protect profiles: %w", err)
 	}
@@ -308,6 +310,7 @@ func noLinks(root *os.Root, name string) error {
 
 func (c *Controller) rebind(s *state, env *v1.ProjectEnvironment) {
 	s.Environment = env
+	s.record.Prerequisites = nil
 	for _, n := range s.Notices {
 		if n.Source == environmentPart && n.Recipient == owner {
 			n.Acknowledged = true
@@ -463,4 +466,30 @@ func (s *state) carriesChecks() bool {
 		}
 	}
 	return false
+}
+
+// Keep complete previously approved sets for the same grant. Never form
+// an unreviewed combination of activation files, or transfer an approval
+// to a different binding or recipe.
+func (c *Controller) retainTrust(s *state, p *profile) {
+	var prev profile
+	if s.Environment.GetVersion() == "" || readPrivate(profilePath(c.root, s.Environment.Version), &prev) != nil {
+		return
+	}
+	old := proto.CloneOf(prev.Public.GetRecipe())
+	if old == nil {
+		return
+	}
+	old.ApprovedRevision = p.Public.Recipe.ApprovedRevision
+	prev.Public.Recipe = old
+	trusted := prev.Trusted
+	prev.Trusted = p.Trusted
+	if !equivalentProfile(prev, *p) {
+		return
+	}
+	p.Approved = prev.Approved
+	if !maps.Equal(trusted, p.Trusted) &&
+		!slices.ContainsFunc(p.Approved, func(v map[string]string) bool { return maps.Equal(v, trusted) }) {
+		p.Approved = append(p.Approved, trusted)
+	}
 }

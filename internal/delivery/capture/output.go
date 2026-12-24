@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"golang.org/x/sys/unix"
 )
@@ -135,12 +137,15 @@ func (c *collector) trim() {
 // result returns the collected output fit to retain. The line at each edge of the dropped bytes is dropped too, since
 // it may hold part of a credential.
 func (c *collector) result(private ...string) Result {
+	private = slices.Clone(private)
+	slices.SortFunc(private, func(a, b string) int { return len(b) - len(a) })
 	hide := func(text string) (string, bool) {
 		changed := false
 		for _, value := range private {
 			if value != "" && strings.Contains(text, value) {
-				text = strings.ReplaceAll(text, value, masked)
-				changed = true
+				clean := redactBinding(text, value)
+				changed = changed || clean != text
+				text = clean
 			}
 		}
 		cleaned, redacted := Mask(text)
@@ -156,4 +161,32 @@ func (c *collector) result(private ...string) Result {
 	head, headRedacted := hide(head)
 	tail, tailRedacted := hide(tail)
 	return Result{Text: ends(head, tail), Truncated: true, Redacted: headRedacted || tailRedacted}
+}
+
+// Short flags and tool names are common inside unrelated words. Mask them
+// as complete tokens. Always remove longer bindings even inside a word.
+func redactBinding(text, value string) string {
+	const short = 3
+	if len(value) > short {
+		return strings.ReplaceAll(text, value, masked)
+	}
+	word := func(b byte) bool { return b == '_' || unicode.IsLetter(rune(b)) || unicode.IsDigit(rune(b)) }
+	var result strings.Builder
+	for offset := 0; offset < len(text); {
+		n := strings.Index(text[offset:], value)
+		if n < 0 {
+			result.WriteString(text[offset:])
+			break
+		}
+		start := offset + n
+		end := start + len(value)
+		result.WriteString(text[offset:start])
+		if (start == 0 || !word(text[start-1])) && (end == len(text) || !word(text[end])) {
+			result.WriteString(masked)
+		} else {
+			result.WriteString(value)
+		}
+		offset = end
+	}
+	return result.String()
 }

@@ -142,3 +142,15 @@ Existing Design records and operation receipts remain readable. The protobuf add
 cutover. A pending legacy single retry retains its target. A legacy running check without a verifiable
 receipt becomes uncertain or stopped. Historical captures are never replayed to invent an outcome.
 See the [journey evidence](durable-execution-evidence.md) for coverage and limitations.
+
+## Preparation recovery
+
+A failed checkout or setup records the revision that is waiting, its receipt and a notice for
+the owner and the responsible Engineer on a Candidate. Other revisions can proceed. Each new
+preparation has a separate directory. Inspect a dirty failed tree before removing it. A stopped
+initial check occupies its slot with a stopped outcome, so recovery uses an explicit retry.
+Restoring the exact missing binding resumes work on the next scan. Changing the grant needs
+another approval. With unchanged bindings and recipe, approving an activation change preserves
+previously approved complete input sets for base comparisons. Approval never combines pieces
+of different sets. Output filtering masks longer bindings first and treats values of up to
+three bytes as whole tokens. Avoid printing private data, including transformed values.

@@ -172,11 +172,11 @@ func (c *Controller) launch(ctx context.Context, s *state, i *v1.Invocation) err
 	}
 	var err error
 	if start.ReadOnly && i.Role == reviewer {
-		start.PreparedWorktree = filepath.Join(c.root, i.Id)
+		start.PreparedWorktree = c.roleDir(s, i)
 		err = workspace.Checkout(ctx, repo, start.PreparedWorktree, i.Base)
 	}
 	if !start.ReadOnly {
-		start.Workspace = filepath.Join(c.root, i.Id)
+		start.Workspace = c.roleDir(s, i)
 		err = workspace.Checkout(ctx, repo, start.Workspace, i.Base)
 	}
 	if err == nil {
@@ -941,7 +941,8 @@ func (c *Controller) executionRow(ctx context.Context, s *state, i *v1.Invocatio
 
 func (c *Controller) startQueued(ctx context.Context, s *state, i *v1.Invocation) error {
 	if i.State == queued && s.authorized(i) {
-		if s.Environment.GetStatus().GetPhase() == waiting && !i.Discussion {
+		if !i.Discussion &&
+			(s.Environment != nil && s.Environment.Version == "" || projectRole(i) && s.blockedRevision(i.Base)) {
 			return nil
 		}
 		ok, failure := c.roleReady(ctx, s, i)
@@ -954,6 +955,9 @@ func (c *Controller) startQueued(ctx context.Context, s *state, i *v1.Invocation
 }
 
 func (c *Controller) upgrade(ctx context.Context, s *state) error {
+	if c.recoverBinding(s) {
+		return c.save(ctx, s)
+	}
 	if c.steps != nil && s.Generation > 0 && !s.closed() && s.Environment == nil && s.agreement().AuthorizeWork {
 		c.discover(ctx, s)
 		if failure := c.save(ctx, s); failure != nil {

@@ -96,7 +96,7 @@ func (c *Controller) check(ctx context.Context, s *state, k *v1.Candidate) error
 		}
 		return nil
 	}
-	if s.closed() || s.Execution != active || !s.current(k) || s.Environment.GetStatus().GetPhase() == waiting {
+	if s.closed() || s.Execution != active || !s.current(k) || s.blockedRevision(k.Revision) {
 		return nil
 	}
 	if !slices.ContainsFunc(s.Reviews, func(r *v1.Review) bool {
@@ -308,6 +308,11 @@ func (c *Controller) advanceAttempt(ctx context.Context, s *state, a *v1.Command
 			return failure
 		}
 	case a.Cancel != "":
+		if a.Candidate != "" && a.Previous == "" {
+			k := s.candidate(a.Candidate)
+			k.RunningCheck = a.Id
+			return c.record(ctx, s, a, lostReceipt("Withdrawn before test launch."))
+		}
 		a.Ended = c.now().UnixMilli()
 		assess(a.Status, a.Cancel, "withdrawn before dispatch", a.Id, a.Ended)
 		c.updateBatches(s)
@@ -357,7 +362,7 @@ func (c *Controller) blockCheck(ctx context.Context, s *state, a *v1.CommandAtte
 	a.Started, a.Execution, a.Deadline = 0, "", 0
 	if a.Manifest.Environment == s.Environment.Version {
 		assess(a.Status, waiting, r.Missing, prior.Id, c.now().UnixMilli())
-		c.prerequisite(s, r.Missing)
+		c.holdPreparation(s, prior, r, r.Missing)
 	} else {
 		a.Manifest.Environment = s.Environment.Version
 		a.Status.Generation++
