@@ -332,6 +332,19 @@ func (s *state) consumed(w *v1.Dependency) bool {
 	})
 }
 
+// A decision about a failed check is not a passing Observation. Leave the
+// answer on the dependency until the check retries finish. Explicit Review
+// retries and ordinary event subscriptions are independent of questions.
+func (s *state) resumeOnAnswer(i *v1.Invocation, w *v1.Dependency) {
+	if i.Role == reviewer && i.Status == inconclusive && i.Consultation == "" && w.Reason.QuestionId != "" {
+		k := s.candidate(i.Subject.Id)
+		if s.hasFailedCheck(k, s.requiredChecks(k)) {
+			return
+		}
+	}
+	s.resume(i, w.Reason.Event)
+}
+
 func (s *state) resumeAnswered(i *v1.Invocation) {
 	if !awaits(i) {
 		return
@@ -341,7 +354,7 @@ func (s *state) resumeAnswered(i *v1.Invocation) {
 			continue
 		}
 		if w.Satisfied && !w.Inline && !s.consumed(w) {
-			s.resume(i, w.Reason.Event)
+			s.resumeOnAnswer(i, w)
 			return
 		}
 	}
