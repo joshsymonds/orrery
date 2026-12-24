@@ -90,7 +90,13 @@ func TestRequiredCompanions(t *testing.T) {
 	accept(other, "kd", "rd", noon().Add(2*time.Second), "d")
 	l := newLine(selection.Policy{Limit: 2}, list, search, other)
 	need := func(of, with selection.ChangeRef) selection.Relation {
-		return selection.Relation{Kind: selection.Requires, Of: of, With: with, Source: "note", Reason: "shared wire format"}
+		return selection.Relation{
+			Kind:   selection.Requires,
+			Of:     of,
+			With:   with,
+			Source: "note",
+			Reason: "shared wire format",
+		}
 	}
 	// search needs list/a, which needs list/b, which is not submitted. That also blocks search.
 	l.in.Relations = []selection.Relation{
@@ -112,11 +118,22 @@ func TestRequiredCompanions(t *testing.T) {
 		need(ref("list", "b"), ref("list", "a")),
 		need(ref("list", "a"), ref("search", "c")),
 	)
-	if got = l.expect(t, selection.Blocked); !slices.Contains(kinds(entry(t, got.Ready, "search", "c")), selection.BlockedLimit) {
+	if got = l.expect(
+		t,
+		selection.Blocked,
+	); !slices.Contains(
+		kinds(entry(t, got.Ready, "search", "c")),
+		selection.BlockedLimit,
+	) {
 		t.Fatalf("limit hidden: %+v", got.Ready)
 	}
 	// Only an owner's decision raises the limit.
-	raise := selection.Instruction{ID: "raise", At: noon(), Limit: new(3), Scope: selection.Scope{Destination: destination}}
+	raise := selection.Instruction{
+		ID:    "raise",
+		At:    noon(),
+		Limit: new(3),
+		Scope: selection.Scope{Destination: destination},
+	}
 	l.in.Instructions = []selection.Instruction{raise}
 	l.expect(t, selection.Blocked)
 	l.in.Instructions[0].Authority = "message-1"
@@ -175,7 +192,10 @@ func TestInstructionScope(t *testing.T) {
 
 	l.in.Instructions = []selection.Instruction{urgent}
 	got := probe(selection.Scheduled, morning, "list/ka", "search/kc")
-	if !slices.ContainsFunc(got.Rules, func(r selection.Rule) bool { return r.Source == "urgent" && r.Name == "ignored" }) {
+	if !slices.ContainsFunc(
+		got.Rules,
+		func(r selection.Rule) bool { return r.Source == "urgent" && r.Name == "ignored" },
+	) {
 		t.Fatalf("an instruction without authority vanished: %+v", got.Rules)
 	}
 	l.in.Instructions[0].Authority = "message-1"

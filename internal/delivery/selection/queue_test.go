@@ -182,7 +182,15 @@ func TestSharedWorkWithoutAuthority(t *testing.T) {
 	accept(second, "same", "shared", noon(), "same")
 	second.Agreements[0].Destinations = nil
 	got := newLine(selection.Policy{}, first, second).expect(t, selection.Proceed, "list/fixed")
-	if e := entry(t, got.Ready, "search", "same"); !slices.Equal(kinds(e), []selection.BlockerKind{selection.BlockedAuthority}) {
+	if e := entry(
+		t,
+		got.Ready,
+		"search",
+		"same",
+	); !slices.Equal(
+		kinds(e),
+		[]selection.BlockerKind{selection.BlockedAuthority},
+	) {
 		t.Fatalf("second Design %+v", e)
 	}
 }
@@ -231,23 +239,35 @@ func TestUnrelatedRecords(t *testing.T) {
 
 func TestInvalidInput(t *testing.T) {
 	for name, spoil := range map[string]func(in *selection.Input){
-		"no time":         func(in *selection.Input) { in.Now = time.Time{} },
-		"no target":       func(in *selection.Input) { in.Target.Destination = "" },
-		"unversioned":     func(in *selection.Input) { in.Policies[0].Version = "" },
-		"negative wait":   func(in *selection.Input) { in.Policies[0].WaitSeconds = -1 },
-		"negative limit":  func(in *selection.Input) { in.Policies[0].Limit = -1 },
-		"ambiguous":       func(in *selection.Input) { in.Policies = append(in.Policies, in.Policies[0]) },
-		"policy scope":    func(in *selection.Input) { in.Policies[0].Scope.Design = "list" },
-		"unknown day":     func(in *selection.Input) { in.Policies[0].Windows = []selection.Window{{Days: []string{"noday"}, Start: "09:00", End: "10:00"}} },
-		"unknown time":    func(in *selection.Input) { in.Policies[0].Windows = []selection.Window{{Start: "9am", End: "10:00"}} },
-		"unknown zone":    func(in *selection.Input) { in.Policies[0].Windows = []selection.Window{{Start: "09:00", End: "10:00", Zone: "Mars/Base"}} },
-		"instruction id":  func(in *selection.Input) { in.Instructions = []selection.Instruction{{Hold: true}} },
-		"bare change":     func(in *selection.Input) { in.Instructions = []selection.Instruction{{ID: "i", Scope: selection.Scope{Change: "c"}}} },
-		"negative owner":  func(in *selection.Input) { in.Instructions = []selection.Instruction{{ID: "i", Limit: new(-1)}} },
-		"unnamed grant":   func(in *selection.Input) { in.Grants = []selection.Grant{{Design: "list"}} },
-		"no source":       func(in *selection.Input) { in.Relations = []selection.Relation{{Kind: selection.Requires, Of: ref("a", "b"), With: ref("c", "d")}} },
-		"unknown kind":    func(in *selection.Input) { in.Relations = []selection.Relation{{Kind: "near", Of: ref("a", "b"), With: ref("c", "d"), Source: "s"}} },
-		"itself":          func(in *selection.Input) { in.Relations = []selection.Relation{{Kind: selection.Requires, Of: ref("a", "b"), With: ref("a", "b"), Source: "s"}} },
+		"no time":        func(in *selection.Input) { in.Now = time.Time{} },
+		"no target":      func(in *selection.Input) { in.Target.Destination = "" },
+		"unversioned":    func(in *selection.Input) { in.Policies[0].Version = "" },
+		"negative wait":  func(in *selection.Input) { in.Policies[0].WaitSeconds = -1 },
+		"negative limit": func(in *selection.Input) { in.Policies[0].Limit = -1 },
+		"ambiguous":      func(in *selection.Input) { in.Policies = append(in.Policies, in.Policies[0]) },
+		"policy scope":   func(in *selection.Input) { in.Policies[0].Scope.Design = "list" },
+		"unknown day": func(in *selection.Input) {
+			in.Policies[0].Windows = []selection.Window{{Days: []string{"noday"}, Start: "09:00", End: "10:00"}}
+		},
+		"unknown time": func(in *selection.Input) { in.Policies[0].Windows = []selection.Window{{Start: "9am", End: "10:00"}} },
+		"unknown zone": func(in *selection.Input) {
+			in.Policies[0].Windows = []selection.Window{{Start: "09:00", End: "10:00", Zone: "Mars/Base"}}
+		},
+		"instruction id": func(in *selection.Input) { in.Instructions = []selection.Instruction{{Hold: true}} },
+		"bare change": func(in *selection.Input) {
+			in.Instructions = []selection.Instruction{{ID: "i", Scope: selection.Scope{Change: "c"}}}
+		},
+		"negative owner": func(in *selection.Input) { in.Instructions = []selection.Instruction{{ID: "i", Limit: new(-1)}} },
+		"unnamed grant":  func(in *selection.Input) { in.Grants = []selection.Grant{{Design: "list"}} },
+		"no source": func(in *selection.Input) {
+			in.Relations = []selection.Relation{{Kind: selection.Requires, Of: ref("a", "b"), With: ref("c", "d")}}
+		},
+		"unknown kind": func(in *selection.Input) {
+			in.Relations = []selection.Relation{{Kind: "near", Of: ref("a", "b"), With: ref("c", "d"), Source: "s"}}
+		},
+		"itself": func(in *selection.Input) {
+			in.Relations = []selection.Relation{{Kind: selection.Requires, Of: ref("a", "b"), With: ref("a", "b"), Source: "s"}}
+		},
 		"repeated design": func(in *selection.Input) { in.Designs = append(in.Designs, in.Designs[0]) },
 		"another state":   func(in *selection.Input) { in.State.Target = selection.Target{Repository: "/a", Destination: "/b"} },
 	} {

@@ -222,9 +222,17 @@ func review(d *v1.Design, id string, conclusion v1.Conclusion, at time.Time) {
 func check(d *v1.Design, id string, exit int32, at time.Time) {
 	k := d.Candidates[slices.IndexFunc(d.Candidates, func(k *v1.Candidate) bool { return k.Submission.Id == id })]
 	o := &v1.Observation{
-		Id: fmt.Sprintf("check/%s/0/r%d", id, len(k.Checks)), Actor: "controller", Generation: d.Generation, UnixMillis: at.UnixMilli(),
-		Revision: k.Revision, ExitCode: proto.Int32(exit),
-		Evidence: &v1.Evidence{Subject: &v1.Subject{Kind: v1.SubjectKind_SUBJECT_KIND_CANDIDATE, Id: id}},
+		Id: fmt.Sprintf(
+			"check/%s/0/r%d",
+			id,
+			len(k.Checks),
+		),
+		Actor:      "controller",
+		Generation: d.Generation,
+		UnixMillis: at.UnixMilli(),
+		Revision:   k.Revision,
+		ExitCode:   proto.Int32(exit),
+		Evidence:   &v1.Evidence{Subject: &v1.Subject{Kind: v1.SubjectKind_SUBJECT_KIND_CANDIDATE, Id: id}},
 	}
 	k.Checks = append(k.Checks, o.Id)
 	d.Observations = append(d.Observations, o)
@@ -237,8 +245,9 @@ func accept(d *v1.Design, id, revision string, at time.Time, changes ...string) 
 	check(d, id, 0, at)
 }
 
+// release records a Release for every granted destination, with attempts at some of them.
 func release(d *v1.Design, id string, at time.Time, confirmed bool, destinations ...string) {
-	r := &v1.Release{Candidate: id, Destinations: destinations}
+	r := &v1.Release{Candidate: id, Destinations: d.Agreements[0].Destinations}
 	for _, dest := range destinations {
 		e := &v1.Effect{Destination: dest, Confirmed: confirmed, UnixMillis: at.UnixMilli()}
 		if !confirmed {
@@ -284,7 +293,6 @@ func (s *site) git(t *testing.T, args ...string) string {
 func (s *site) commit(t *testing.T, files map[string]string) string {
 	t.Helper()
 	for name, body := range files {
-		//nolint:gosec // the fixture's program must be executable
 		if err := os.WriteFile(filepath.Join(s.repo, name), []byte(body), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -298,7 +306,7 @@ func (s *site) commit(t *testing.T, files map[string]string) string {
 func (s *site) publish(t *testing.T, l *line, e selection.Effect, revision string) error {
 	t.Helper()
 	if err := selection.Validate(l.load(t), e); err != nil {
-		return err //nolint:wrapcheck // the test inspects the refusal itself
+		return err
 	}
 	receipt, err := publication.Target{
 		Repository: s.repo, Revision: revision, Artifact: program, Destination: s.target,
