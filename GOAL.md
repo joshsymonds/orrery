@@ -647,3 +647,11 @@ results and subscription usage. They are not estimates of tokens or cost.
   the wait decision with other returns. 27 focused journeys, delivery
   packages and lint passed. Remeasure test costs on gnomon as prescribed
   in CONTRIBUTING.md and await Fable on 4b34eab25.
+- Remeasured 8a903dccb on gnomon per CONTRIBUTING.md. The stock
+  test-budget-update temporary directory exceeded the Unix socket path
+  limit in four existing tmux tests. No baseline written. Repeated with
+  only the recipe's temporary directory shortened to /var/tmp/ob.XXXXXX
+  in a temporary justfile. Both full race-and-coverage runs passed,
+  integration 107.5s and 112.2s. The generated 97-package baseline
+  measures integration at 268.2 CPU-s versus 124.9 CPU-s at dc7b904ef.
+  Kept all tests and thresholds. No tracked recipe edits.
