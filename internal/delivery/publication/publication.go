@@ -30,6 +30,11 @@ type Target struct {
 	Revision string
 	// Artifact is the slash-separated path in the commit of a file that Git records as executable.
 	Artifact string
+	// Package is the absolute path of a retained executable to publish in place of a tracked one. It needs a Digest and
+	// excludes Repository, Revision and Artifact.
+	Package string
+	// Digest is what the content must have. A tracked executable is identified by its commit and can omit it.
+	Digest string
 	// Destination is the absolute path of the file, free of symlinks. Its directory exists and belongs to this user.
 	Destination string
 }
