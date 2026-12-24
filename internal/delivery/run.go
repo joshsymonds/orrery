@@ -362,6 +362,9 @@ func (s *state) engineered(i *v1.Invocation) {
 	if k.Assembler != "" && k.Assembler != i.Subject.Id {
 		if k.Constituents[i.Subject.Id] == i.Revision {
 			ch.Phase = s.change(k.Assembler).Phase
+			if s.accepted(k) {
+				s.handoff(k)
+			}
 			return
 		}
 		// The old Candidate still names its original inputs. Offer the new commit
@@ -395,9 +398,7 @@ func (s *state) resumeAssessment(ch *v1.Change, k *v1.Candidate, i *v1.Invocatio
 	}
 	if s.accepted(k) {
 		ch.Phase = accepted
-		if s.acceptanceDue(ch) {
-			s.direct(k.Submission.Id, "accepted", s.agreement().Base)
-		}
+		s.handoff(k)
 	}
 	if s.release(k.Submission.Id).GetReleased() {
 		ch.Phase = released
@@ -467,7 +468,7 @@ func (s *state) shipped(ctx context.Context, i *v1.Invocation) {
 	for _, id := range s.candidate(r.Candidate).Submission.Changes {
 		s.change(id).Phase = released
 	}
-	s.direct(i.Id, "released "+i.Subject.Id, i.Base)
+	s.handoff(s.candidate(r.Candidate))
 }
 
 // deliver uses the same prompt identity on recovery. Reading a notice and

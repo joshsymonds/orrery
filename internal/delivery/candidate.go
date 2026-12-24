@@ -170,10 +170,24 @@ func (s *state) acceptanceOnly(ch *v1.Change) bool {
 	return target == targetAccepted || target == "" && s.agreement().Artifact == ""
 }
 
-// A retry or an explicit wait may still have the Engineer running.
-// Its ready return hands acceptance to the Director in that case.
-func (s *state) acceptanceDue(ch *v1.Change) bool {
-	return s.acceptanceOnly(ch) && s.invocation(ch.Engineer).State == ended
+// Review and publication can finish before an Engineer returns from a
+// wait. The last relevant return hands the result back to the Director.
+// Unrelated Changes can progress independently.
+func (s *state) handoff(k *v1.Candidate) {
+	acceptance := false
+	for _, id := range k.Submission.Changes {
+		ch := s.change(id)
+		e := s.invocation(ch.Engineer)
+		if e.State == running || e.State == queued {
+			return
+		}
+		acceptance = acceptance || s.acceptanceOnly(ch)
+	}
+	if r := s.release(k.Submission.Id); r.GetReleased() {
+		s.direct(r.Execution, "released "+r.Candidate, k.Revision)
+	} else if acceptance {
+		s.direct(k.Submission.Id, "accepted", s.agreement().Base)
+	}
 }
 
 func (s *state) offer(k *v1.Candidate) {
@@ -182,12 +196,12 @@ func (s *state) offer(k *v1.Candidate) {
 		for _, id := range k.Submission.Changes {
 			ch := s.change(id)
 			ch.Phase = accepted
-			if !s.contribution(ch) && s.acceptanceDue(ch) {
+			if !s.contribution(ch) && s.acceptanceOnly(ch) {
 				notifyDirector = true
 			}
 		}
 		if notifyDirector {
-			s.direct(k.Submission.Id, "accepted", s.agreement().Base)
+			s.handoff(k)
 		}
 	}
 	s.offerRelease(k)

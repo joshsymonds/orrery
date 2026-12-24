@@ -210,7 +210,9 @@ func (c *Controller) recordCheck(ctx context.Context, s *state, run *checkRun) e
 	}
 	k.RunningCheck, k.RetryCheck, k.StopCheck = "", "", false
 	c.history(s, "controller", "", "mandatory check", obs.Id, sub)
-	if !s.closed() && s.current(k) {
+	// A retained assessment already covers the new agreement. A late
+	// outcome still belongs to the command and generation that ran it.
+	if !s.closed() && k.Generation == s.Generation && s.stillSubmitted(k) {
 		if obs.GetExitCode() != 0 {
 			if ch := s.change(k.Assembler); ch != nil {
 				s.inform(ch, obs.Id, "mandatory check failed")

@@ -289,7 +289,17 @@ func TestDeliveryAwaitAssembly(t *testing.T) {
 	routingMerge(t, render, rev)
 	render.commit(t, "sed -i 's/:-null/-/' list")
 	render.act(t, "sub", "submit", fields{"id": "fixed", "changes": []string{"wire", "render"}})
-	render.act(t, "w", "wait", fields{"event": "reviewed", "change": "render", "requireAcceptance": true, "detail": "verify final acceptance before handing back"})
+	render.act(
+		t,
+		"w",
+		"wait",
+		fields{
+			"event":             "reviewed",
+			"change":            "render",
+			"requireAcceptance": true,
+			"detail":            "verify final acceptance before handing back",
+		},
+	)
 	render.finish(t, "ready", "Ready for Review")
 	p.accept(t)
 	s := p.until(t, func(s *v1.Design) bool { return s.Waits[0].Satisfied })
@@ -322,7 +332,12 @@ func TestDeliveryReleaseOverlap(t *testing.T) {
 	if !s.Releases[0].Released || len(s.Invocations) != 5 {
 		t.Fatal("expected publication without a premature fulfillment turn", s.Invocations)
 	}
-	follow.act(t, "verified", "observe", fields{"text": "Device output matches [3]", "blueprints": []string{"populated"}})
+	follow.act(
+		t,
+		"verified",
+		"observe",
+		fields{"text": "Device output matches [3]", "blueprints": []string{"populated"}},
+	)
 	follow.finish(t, "ready", "Device verified")
 	if s = p.returned(t, follow.Session); len(s.Invocations) != 6 {
 		t.Fatal("missing Director handoff", s.Invocations)

@@ -154,7 +154,15 @@ func TestDeliveryRemovedInFlight(t *testing.T) {
 		}
 		d = p.next(t, "Director", "amendment")
 		d.generation = 2
-		d.act(t, "keep", "retain", fields{"subject": fields{"kind": "SUBJECT_KIND_CANDIDATE", "id": "fixed"}, "explanation": "Check obsolete, no software change"})
+		d.act(
+			t,
+			"keep",
+			"retain",
+			fields{
+				"subject":     fields{"kind": "SUBJECT_KIND_CANDIDATE", "id": "fixed"},
+				"explanation": "Check obsolete, no software change",
+			},
+		)
 		before := p.inspect(t, 0).Design
 
 		conn.Close()
@@ -162,7 +170,12 @@ func TestDeliveryRemovedInFlight(t *testing.T) {
 		if len(s.Invocations) != len(before.Invocations) || observed(t, s, "check/fixed/1").GetExitCode() != 9 {
 			t.Fatal("obsolete check triggered work", s.Invocations)
 		}
-		d.act(t, "finish", "fulfill", fields{"explanation": "The remaining check passed and the Candidate was accepted"})
+		d.act(
+			t,
+			"finish",
+			"fulfill",
+			fields{"explanation": "The remaining check passed and the Candidate was accepted"},
+		)
 	case <-guard:
 		t.Fatal("missing check")
 	}
