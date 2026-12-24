@@ -119,3 +119,33 @@ A read-only planner replay of the one-file revision `6dd0dfce5` fell from 493 di
 to three. Planning the reviewed Candidate itself against its base fell from 627 to 52 starts.
 These are planned counts on retained trees. No model calls or private fixtures are needed to
 compute them. The lexical index can still miss real dependencies or connect unrelated groups.
+
+## Shipping acceptance · 24 December 2026
+
+The ten journeys of [shipping across Designs](shipping.md) run through the private daemon, real Git, PostgreSQL and
+scripted provider peers in `internal/integration/shipping_test.go`. Destinations are disposable directories. Clocks are
+driven. Run them with `scripts/in-devenv -c 'go test -count=1 -run "^TestShipping" ./internal/integration'`.
+
+**Red first** means that the journey failed on the base before the controller existed. **Retrospective** means that it
+was written after the code. For those, a control removed the named behavior from a copy of the source and the journey
+failed. The control is not a test in the tree.
+
+| Journey | First observed failure or control | Passing observation |
+|---|---|---|
+| 1 · TestShippingSingleton | Red first: the base has no shipping view. | One accepted Candidate freezes at once. No build, no repeated check or Review, one installation, fresh health. |
+| 2 · TestShippingPair | Red first, for the same reason. Control: freezing the batch again lets a later arrival in. | Two Designs ship as one reviewed combination. The third arrival waits for the next batch. |
+| 3 · TestShippingStalledCompanion and TestShippingUndefinedPublisher | Retrospective. Control: without the policy's wait the queue never waits. | The deadline survives a restart and a longer instruction. The next opening is shown. A hold, a revoked grant and a missing publisher each block. |
+| 4 · TestShippingMovedBase | Retrospective. Control: without the target's base a stale revision is installed. | A stale revision is refused. One Engineer gets the conflict, unrelated work ships, and the corrected assembly needs its own verdict. |
+| 5 · TestShippingCanaryRollback and TestShippingCanaryUnverified | Retrospective. Control: when every look counts as healthy, no canary stops. | After a lost reply and a restart the canary is read back, not reinstalled. A failed smoke check, a stale process and missing telemetry stop expansion. An approved rollback has its own receipt and health. |
+| 6 · TestShippingUnhealthyRelease | Retrospective. Control: a late failure on a closed Design sends a notice. | Released with failed health, and the Design stays open. A second look installs nothing. After Delivered a late failure is recorded and starts nothing. |
+| 7 · TestShippingTrustedPackage and TestShippingSharedBuild | Retrospective. Control: without trusted storage no Shipper starts. | Three empty destinations get one retrieval and no build, or one build. All hold the same digest. |
+| 8 · TestShippingHostedFailure and TestShippingLocalFailure | Retrospective. Control: without routing no Engineer hears of it. The local case has no control. | A pending hosted check holds nothing. Its late failure reaches the Engineer with the tested revision. A failed mandatory check still blocks. |
+| 9 · TestShippingAbsentField | Retrospective. Control: without interface checks the broken combination reaches a Shipper. | Nothing ships. Source acceptances stay, one Engineer corrects, a new verdict follows, and a duplicate request starts nothing. |
+| 10 · TestShippingSharedReceipt | Red first, for the same reason. Control: without links the second Director is never started. | After a crash both Designs hold one effect ID and there is one write. The Directors decide apart. A later target change reopens nothing. |
+| TestShippingSeparateHolds | Red first: a second Design's hold with the same operation ID was lost. | Each hold stands until it is withdrawn, and a withdrawal lasts after its Design closes. |
+
+A first controller sent every release through the queue. Existing delivery journeys then failed or hung, because a
+project that had stated no timing now waited for it. Only a policy, an instruction or a relation starts the queue now.
+
+These results cover controller behavior and scripted decisions. No model, hosted runner, remote host or real
+deployment took part. `scripts/hosted-ci.sh` ran only against a fake `gh`.

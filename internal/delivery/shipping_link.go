@@ -377,7 +377,9 @@ func (s *state) instruct(op string, i *v1.ShippingInstruction, shared []*v1.Ship
 			i.Withdraw = s.id + "/" + i.Withdraw
 		}
 		if standing := inEffect(merge(shared, s.Instructions)); !slices.Contains(standing, i.Withdraw) {
-			return invalid("withdraw an instruction that stands: " + cmp.Or(strings.Join(standing, ", "), "there is none"))
+			return invalid(
+				"withdraw an instruction that stands: " + cmp.Or(strings.Join(standing, ", "), "there is none"),
+			)
 		}
 	}
 	i.Text, _ = capture.Prose(i.Text)
