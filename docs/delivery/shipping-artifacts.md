@@ -2,8 +2,8 @@
 
 Package `internal/delivery/artifacts` takes one accepted Candidate configuration to verified bytes and
 carries those bytes unchanged to each destination store. Destinations receive content. They never build
-or run a suite. The package is a library for the controller. On its own it adds no command, tool or
-stored table. [Durable execution](durable-execution.md) describes the command service it builds on.
+or run a suite. The [shipping controller](shipping.md) uses it to establish an executable that Git does not
+track. It then installs through the [rollout](shipping-effects.md) and does not call `Distribute`. [Durable execution](durable-execution.md) describes the command service it builds on.
 
 ## What is pinned
 

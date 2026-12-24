@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -51,6 +52,11 @@ func identity(parts ...string) string {
 func laneID(repository string) string { return lanePrefix + identity(repository) }
 
 func reserved(id string) bool { return strings.Contains(id, "/") }
+
+var combinationID = regexp.MustCompile(`^` + batchPrefix + `[0-9a-f]{12}-batch-\d+$`)
+
+// combines reports whether an ID belongs to the record of a combination.
+func combines(id string) bool { return combinationID.MatchString(id) }
 
 func (s *state) combination() *v1.ShippingBatch { return s.record.GetCombination() }
 
@@ -291,11 +297,7 @@ func (l *lane) input(p *shippingPolicy, designs []*state, target string, now tim
 			continue
 		}
 		in.Designs = append(in.Designs, s.restrict(p, target))
-		for _, i := range s.Instructions {
-			if !slices.ContainsFunc(instructions, func(o *v1.ShippingInstruction) bool { return o.Id == i.Id }) {
-				instructions = append(instructions, i)
-			}
-		}
+		instructions = merge(instructions, s.Instructions)
 		for _, r := range s.Relations {
 			in.Relations = append(in.Relations, selection.Relation{
 				Kind:     selection.RelationKind(r.Kind),
@@ -321,13 +323,10 @@ func (l *lane) input(p *shippingPolicy, designs []*state, target string, now tim
 }
 
 func (l *lane) instructions(all []*v1.ShippingInstruction) []selection.Instruction {
-	withdrawn := map[string]bool{}
-	for _, i := range all {
-		withdrawn[i.Withdraw] = true
-	}
+	standing := inEffect(all)
 	var out []selection.Instruction
 	for _, i := range all {
-		if withdrawn[i.Id] || i.Withdraw != "" {
+		if !slices.Contains(standing, i.Id) {
 			continue
 		}
 		next := selection.Instruction{
@@ -501,18 +500,22 @@ func (l *lane) directed(designs []*state) bool {
 	})
 }
 
-// adopt keeps a repository-wide instruction after its Design has closed.
+// adopt keeps a repository-wide instruction, and what withdraws it, after the
+// Design that recorded it has closed.
 func (l *lane) adopt(designs []*state) {
-	for _, s := range designs {
-		for _, i := range s.Instructions {
-			if i.Repository && !slices.ContainsFunc(
-				l.Instructions,
-				func(o *v1.ShippingInstruction) bool { return o.Id == i.Id },
-			) {
-				l.Instructions = append(l.Instructions, i)
+	keep := func(lasting func(*v1.ShippingInstruction) bool) {
+		for _, s := range designs {
+			for _, i := range s.Instructions {
+				if lasting(i) {
+					l.Instructions = merge(l.Instructions, []*v1.ShippingInstruction{i})
+				}
 			}
 		}
 	}
+	keep(func(i *v1.ShippingInstruction) bool { return i.Repository })
+	keep(func(i *v1.ShippingInstruction) bool {
+		return slices.ContainsFunc(l.Instructions, func(o *v1.ShippingInstruction) bool { return o.Id == i.Withdraw })
+	})
 }
 
 func (c *Controller) armLane(gate *lock, id string, wake time.Time) {

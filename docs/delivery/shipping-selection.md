@@ -2,8 +2,8 @@
 
 **Library behavior · 24 December 2026.** `internal/delivery/selection` says which accepted work should ship next to
 one destination of one repository, when, and why. It is a pure Go package. It reads records, returns a decision and
-writes nothing. No command, tool or controller loop calls it yet. The controller integration owns persistence, the
-CLI and MCP views, assembly, acceptance of the assembly and the external effect.
+writes nothing. The [shipping controller](shipping.md) keeps its state, calls it for each target and checks it again
+before each write. Assembly, acceptance of the assembly and the external effect belong to the controller.
 
 A decision covers membership and timing. **It is never authority to publish and never acceptance of a combination.**
 

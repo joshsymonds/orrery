@@ -1,11 +1,17 @@
 package delivery
 
 import (
+	"log/slog"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/delivery/rollout"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/storetest"
 )
 
 const definedDestination = `{"stages":[{"name":"local","destinations":[{"path":"/srv/app","publisher":"local-executable"}]}]`
@@ -63,5 +69,52 @@ func TestProjectPolicy(t *testing.T) {
 	}
 	if _, err = os.Stat("../../" + p.Hosted[0].Command); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The example in the guide is a policy that Orrery accepts and can plan.
+func TestDocumentedPolicy(t *testing.T) {
+	guide, err := os.ReadFile("../../docs/delivery/shipping.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, example, _ := strings.Cut(string(guide), "```json\n")
+	example, _, _ = strings.Cut(example, "```")
+	p, err := parsePolicy([]byte(example))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := p.plan("fixed", []string{"/srv/canary/app"})
+	if err != nil || len(plan.Stages) != 1 || p.timing("/srv/canary/app").Limit != 3 {
+		t.Fatalf("the example should define one stage and batches of three: %v %v", plan, err)
+	}
+}
+
+// The owner's list leaves out the lane's own records and nothing else.
+func TestListOwnersDesigns(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "private")
+	storetest.Seed(t, file)
+	db, err := store.Open(t.Context(), file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if closeErr := db.Close(); closeErr != nil {
+			t.Error(closeErr)
+		}
+	}()
+	c := New(db, nil, dir, "local", slog.Default(), nil)
+	combination := (&lane{ShippingLane: &v1.ShippingLane{Repository: "/repo"}}).batchID("/bin/app", "batch-1")
+	for _, id := range []string{"ship-notes", combination, laneID("/repo"), artifactPrefix + "key"} {
+		if failure := db.SaveDeliveryVersion(
+			t.Context(), store.DeliveryRecord{ID: id, Version: 1}, nil, nil,
+		); failure != nil {
+			t.Fatal(failure)
+		}
+	}
+	out, err := c.list(t.Context())
+	if err != nil || !slices.Equal(out.Msg.Designs, []string{"ship-notes"}) {
+		t.Fatalf("want only the owner's Design: %v %v", out.Msg.GetDesigns(), err)
 	}
 }

@@ -2,8 +2,9 @@
 
 [Delivery specification](../delivery.md) · Behavior of `internal/delivery/publication` and `internal/delivery/rollout`,
 24 December 2026. These packages carry out a frozen Release on destinations of this machine. The controller decides what
-is frozen, supplies authority and storage, and links receipts to Designs. The [current Shipper operation](operator.md)
-does not use the rollout until the controller adopts it.
+is frozen, supplies authority and storage, and links receipts to Designs. It uses the rollout for projects with a
+[shipping policy](shipping.md). Without one, the Shipper installs a tracked executable as the
+[operator guide](operator.md) describes.
 
 ## What the owner can rely on
 

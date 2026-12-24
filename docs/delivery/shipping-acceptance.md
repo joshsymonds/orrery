@@ -2,9 +2,9 @@
 
 **Package behavior · 24 December 2026.** `internal/delivery/acceptance` answers three questions for
 Engineers and Shippers alike. Is this exact subject accepted? What does it still lack? What happens when
-accepted Candidates from several Designs are combined? The package is a library. No tool, role or
-controller operation calls it yet. The [integration](#what-the-controller-supplies) section lists what
-that takes. [State](state.md), [evidence](evidence.md) and [bounded Review](bounded-review.md) set the
+accepted Candidates from several Designs are combined? The [shipping controller](shipping.md) uses it for
+combinations, for the `acceptance` view and before every planned write. The
+[integration](#what-the-controller-supplies) section lists what a caller owes. The controller does not offer `Equate`. [State](state.md), [evidence](evidence.md) and [bounded Review](bounded-review.md) set the
 rules it follows.
 
 ## The subject

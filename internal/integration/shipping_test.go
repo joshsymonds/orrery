@@ -483,6 +483,62 @@ func TestShippingStalledCompanion(t *testing.T) {
 	p.role(t, "list", "Director", "released")
 }
 
+// Two owners' decisions with one operation ID are two decisions. Ending one
+// leaves the other, and an ended repository hold stays ended after the Design
+// that ended it has closed.
+func TestShippingSeparateHolds(t *testing.T) {
+	p := newDeliveryProject(t)
+	p.policy(t, p.together())
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	list := p.started(t, "list", "list")
+	p.started(t, "notes", ".")
+	instruct := func(design, op string, i fields) {
+		t.Helper()
+		if code, body := p.request(t, "Control", fields{
+			"designId": design, "generation": 1, "operationId": op, "shipping": i,
+		}); code != 200 {
+			t.Fatal(body)
+		}
+	}
+	hold := fields{"text": "Not yet", "hold": true}
+	instruct("notes", "hold", hold)
+	instruct("list", "hold", hold)
+	instruct("notes", "go", fields{"text": "Notes can ship", "withdraw": "hold"})
+	instruct("list", "freeze", fields{"text": "Nothing ships", "hold": true, "repository": true})
+	p.accepted(t, list, repairList)
+	held := func(want int) func(*v1.ShippingView) bool {
+		return func(view *v1.ShippingView) bool {
+			got := 0
+			for _, e := range view.Targets[0].Ready {
+				for _, b := range e.Blockers {
+					if b.Kind == "hold" {
+						got++
+					}
+				}
+			}
+			return len(view.Targets[0].Ready) == 1 && got == want
+		}
+	}
+	p.queue(t, held(2))
+	if code, body := p.request(t, "Control", fields{
+		"designId": "notes", "generation": 1, "operationId": "typo",
+		"shipping": fields{"text": "End it", "withdraw": "frezee"},
+	}); code == 200 || !strings.Contains(body, "list/freeze") {
+		t.Fatalf("an unknown instruction should be refused with those in force: %d %s", code, body)
+	}
+	instruct("notes", "thaw", fields{"text": "The freeze is over", "withdraw": "list/freeze"})
+	p.queue(t, held(1))
+	if code, body := p.request(t, "Control", fields{
+		"designId": "notes", "generation": 1, "operationId": "drop", "execution": "EXECUTION_INTENT_WITHDRAWN",
+	}); code != 200 {
+		t.Fatal(body)
+	}
+	p.queue(t, held(1))
+	instruct("list", "go", fields{"text": "List can ship", "withdraw": "hold"})
+	p.role(t, "list", "Shipper", "accepted")
+}
+
 // A destination that the policy does not define has no publisher. Nothing is
 // guessed, and the queue says what is missing.
 func TestShippingUndefinedPublisher(t *testing.T) {

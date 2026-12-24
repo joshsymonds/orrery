@@ -372,6 +372,7 @@ Subcommands:
   - An unknown operation, an extra argument, an unknown or repeated field, a second `action`, or an `agree` or `control` without an `operationId` exits 2, and nothing is sent. A refusal from `orreryd` exits 1 with its message.
   - An `Unavailable` answer is retried with the same request for up to `rpcretry.Window`, 60 seconds. The service recognises a repeated mutation by its `operationId`.
   - Owner control accepts an approved `environment`, `retryChecks` and `stopBatch`. Inspect `environment`, `batch` or `attempt` for conditions and evidence. See [project environments and durable execution](delivery/durable-execution.md) for the CLI, trust boundary and upgrade rules.
+  - Owner control accepts `shipping` for release timing, `rollout` for a stopped rollout, and a `grant` that expires or revokes. Inspect `shipping` for the repository's release queue. See [shipping across Designs](delivery/shipping.md).
   - `orreryd --sessions` serves Delivery locally. The [operator guide](delivery/operator.md) describes authorization, subject selection and recovery.
 
 Exit codes:
@@ -1625,6 +1626,8 @@ The `deliveries` table has one row for each Design of the [delivery backend](del
 | `version` | `BIGINT` | 1 for a new record, and one more for each save. It counts saves, and is not the agreement's revision or generation |
 | `data` | `BYTEA` | the serialized current state of the Design, including status, knowledge and obligations |
 | `closed` | `BOOLEAN` | whether the Design's mandate has ended |
+
+Three kinds of record in the table are not Designs of an owner. `shipping/HASH` is the release lane of one repository and `artifact/KEY` is one executable build, and a Design ID cannot contain a slash. `ship-HASH-batch-N` is a combination of accepted Candidates and has the form of a Design. The Design list leaves out all three (`delivery.reserved`, `delivery.laneID`).
 
 - `delivery_history` appends history entries and operation receipts by Design and version in the same transaction as the snapshot. The controller reads batches through the snapshot version, in order. A later receipt completes a pending operation. Continuation checks need only the current snapshot.
 - `delivery_outputs` holds sanitized Observation bodies over 160 characters under the composite key of Design and Observation IDs. `store.Store.SaveDeliveryVersion` inserts these bytes in the transaction recording their references. Scoped reads and matching operation retries retrieve the bytes. Scheduling uses a short preview.

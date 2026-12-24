@@ -371,6 +371,9 @@ func (c *Controller) Agree(
 // applyAgreement is shared by the owner's private command and a Director
 // recording an owner decision. Both have the same generation and retention rules.
 func (c *Controller) applyAgreement(ctx context.Context, s *state, a *v1.AgreeRequest) error {
+	if combines(a.DesignId) {
+		return invalid("this ID belongs to a combination; amend the Design of one of its sources")
+	}
 	if a.ExpectedGeneration != s.Generation {
 		return stale("agreement changed")
 	}
@@ -536,7 +539,11 @@ func (c *Controller) shippingControl(ctx context.Context, s *state, m *v1.Contro
 	case *v1.ControlRequest_Grant:
 		return s.grant(ctx, m.OperationId, a.Grant, c.now())
 	case *v1.ControlRequest_Shipping:
-		return s.instruct(m.OperationId, a.Shipping, c.now())
+		l, err := c.loadLane(ctx, laneID(s.agreement().Repository))
+		if err != nil {
+			return err
+		}
+		return s.instruct(m.OperationId, a.Shipping, l.Instructions, c.now())
 	default:
 		return c.steer(ctx, s, owner, m.OperationId, m.GetRollout())
 	}

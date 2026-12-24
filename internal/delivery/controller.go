@@ -10,7 +10,6 @@ import (
 	"log/slog"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -368,7 +367,7 @@ func (c *Controller) list(ctx context.Context) (*connect.Response[v1.InspectResp
 	if err != nil {
 		return nil, fmt.Errorf("list open Designs: %w", err)
 	}
-	ids = slices.DeleteFunc(ids, func(id string) bool { return reserved(id) || strings.HasPrefix(id, batchPrefix) })
+	ids = slices.DeleteFunc(ids, func(id string) bool { return reserved(id) || combines(id) })
 	out := &v1.InspectResponse{Designs: ids}
 	return connect.NewResponse(out), nil
 }

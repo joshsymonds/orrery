@@ -611,16 +611,13 @@ func holding(in selection.Input, members []*v1.ShippingMember, dest string) erro
 // approvals lists what the owner approved for a destination and until when.
 func (l *lane) approvals(designs []*state, b *v1.ShippingBatch, dest string, now time.Time) rollout.Permit {
 	var given rollout.Permit
-	all := slices.Clone(l.Instructions)
+	all := l.Instructions
 	for _, s := range designs {
-		all = append(all, s.Instructions...)
+		all = merge(all, s.Instructions)
 	}
-	withdrawn := map[string]bool{}
+	standing := inEffect(all)
 	for _, i := range all {
-		withdrawn[i.Withdraw] = true
-	}
-	for _, i := range all {
-		if withdrawn[i.Id] || !inForce(i, now) || i.Destination != "" && i.Destination != dest ||
+		if !slices.Contains(standing, i.Id) || !inForce(i, now) || i.Destination != "" && i.Destination != dest ||
 			!concerns(i, b.Members) {
 			continue
 		}

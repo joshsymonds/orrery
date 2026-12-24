@@ -57,11 +57,7 @@ func (c *Controller) shippingView(ctx context.Context, s *state) (*v1.ShippingVi
 	}
 	out := &v1.ShippingView{Repository: l.Repository, Policy: l.PolicyVersion, Instructions: l.Instructions}
 	for _, d := range designs {
-		for _, i := range d.Instructions {
-			if !slices.ContainsFunc(out.Instructions, func(o *v1.ShippingInstruction) bool { return o.Id == i.Id }) {
-				out.Instructions = append(out.Instructions, i)
-			}
-		}
+		out.Instructions = merge(out.Instructions, d.Instructions)
 		out.Hosted = append(out.Hosted, hostedResults(d)...)
 	}
 	for _, b := range l.Batches {

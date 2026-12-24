@@ -368,9 +368,18 @@ func (s *state) relate(i *v1.Invocation, op string, r *v1.ShippingRelation) erro
 }
 
 // instruct records an owner decision about timing. Orrery applies it from the
-// next decision on, and again before each write.
-func (s *state) instruct(op string, i *v1.ShippingInstruction, now time.Time) error {
-	i.Id, i.Recorded, i.Design = op, now.UnixMilli(), s.id
+// next decision on, and again before each write. Operation IDs are unique in
+// one Design only, so the Design is part of the instruction's own ID.
+func (s *state) instruct(op string, i *v1.ShippingInstruction, shared []*v1.ShippingInstruction, now time.Time) error {
+	i.Id, i.Recorded, i.Design = s.id+"/"+op, now.UnixMilli(), s.id
+	if i.Withdraw != "" {
+		if !strings.Contains(i.Withdraw, "/") {
+			i.Withdraw = s.id + "/" + i.Withdraw
+		}
+		if standing := inEffect(merge(shared, s.Instructions)); !slices.Contains(standing, i.Withdraw) {
+			return invalid("withdraw an instruction that stands: " + cmp.Or(strings.Join(standing, ", "), "there is none"))
+		}
+	}
 	i.Text, _ = capture.Prose(i.Text)
 	if i.Repository {
 		if i.Change != "" {
@@ -398,6 +407,32 @@ func (s *state) instruct(op string, i *v1.ShippingInstruction, now time.Time) er
 	}
 	s.Instructions = append(s.Instructions, i)
 	return nil
+}
+
+// merge joins instructions without repeating one that both lists hold.
+func merge(all []*v1.ShippingInstruction, more []*v1.ShippingInstruction) []*v1.ShippingInstruction {
+	out := slices.Clone(all)
+	for _, i := range more {
+		if !slices.ContainsFunc(out, func(o *v1.ShippingInstruction) bool { return o.Id == i.Id }) {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
+// inEffect names the instructions that nobody has withdrawn.
+func inEffect(all []*v1.ShippingInstruction) []string {
+	withdrawn := map[string]bool{}
+	for _, i := range all {
+		withdrawn[i.Withdraw] = true
+	}
+	var out []string
+	for _, i := range all {
+		if !withdrawn[i.Id] {
+			out = append(out, i.Id)
+		}
+	}
+	return out
 }
 
 func decides(i *v1.ShippingInstruction) bool {
