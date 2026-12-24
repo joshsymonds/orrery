@@ -27,6 +27,7 @@ const (
 	inconclusive   = "inconclusive"
 	ready          = "ready"
 	reviewing      = "reviewing"
+	availablePhase = "available"
 	resumeEvent    = "resume"
 	done           = "done"
 	accepted       = "accepted"
@@ -721,7 +722,7 @@ func (s *state) retainEngineer(ch *v1.Change, prior int64) {
 	}
 	if contribution && committedReady(priorEngineer) &&
 		(available || s.contribution(ch)) {
-		ch.Phase = "available"
+		ch.Phase = availablePhase
 		return
 	}
 	s.assign(ch, "retained")

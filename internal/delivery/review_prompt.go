@@ -72,6 +72,10 @@ func (s *state) reviewPrompt(ctx context.Context, i *v1.Invocation) (string, err
 		}
 	}
 	if t.Stage == closure {
+		if r.Plan != nil {
+			p.WriteString("Reconcile the authorized pass as well as the mandatory retests.\n")
+			s.ledger(&p, r)
+		}
 		for _, id := range r.Prior {
 			prior := s.candidate(id)
 			diff, err := workspace.Diff(ctx, a.Repository, prior.Revision, i.Base)
@@ -139,6 +143,11 @@ func (s *state) printClaim(p *strings.Builder, id string) {
 
 func (s *state) ledger(p *strings.Builder, r *v1.Review) {
 	fmt.Fprintf(p, "Coverage limitations %s. Confirmed blockers %v\n", r.Plan.GetGaps(), r.Blockers)
+	for _, id := range r.Blockers {
+		if !slices.Contains(r.Findings, id) {
+			s.printClaim(p, id)
+		}
+	}
 	for _, id := range r.Findings {
 		if f := s.finding(id); f.DuplicateOf != "" {
 			fmt.Fprintf(p, "%s duplicate of %s\n", id, f.DuplicateOf)

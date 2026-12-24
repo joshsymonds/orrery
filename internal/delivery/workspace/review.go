@@ -122,22 +122,88 @@ func stem(name string) string {
 	return s
 }
 
-func (x *index) include(f *v1.SourceRange, text string, words *regexp.Regexp) bool {
-	if strings.ContainsRune(text, 0) || !utf8.ValidString(text) {
-		x.gap("binary " + f.Path)
-		return false
+// Only identifiers in changed lines and their enclosing hunks nominate
+// unchanged files. Rank scarce matches ahead of ubiquitous vocabulary.
+// Bound the entire supplement, even when every line is a possible match.
+func (x *index) consumers(contents map[string]string, words *regexp.Regexp, target int) {
+	rank := x.consumerRank(contents, words)
+
+	order := slices.Collect(maps.Keys(rank))
+	slices.SortFunc(order, func(a, b *v1.SourceRange) int {
+		return cmp.Or(cmp.Compare(rank[a], rank[b]), strings.Compare(a.Path, b.Path))
+	})
+	const contextFraction = 4
+	left := int64(target / contextFraction)
+	for _, f := range order {
+		if tokens(f) > left {
+			x.gap("unchanged context limit, inspect " + f.Path)
+			continue
+		}
+		left -= tokens(f)
+		x.add(f, contents[f.Blob], target, words)
 	}
-	if f.Change == unchanged {
-		return x.stems[stem(f.Path)] ||
-			slices.ContainsFunc(words.FindAllString(text, -1), func(w string) bool { return x.names[w] })
+}
+
+func (x *index) consumerRank(contents map[string]string, words *regexp.Regexp) map[*v1.SourceRange]int {
+	const maxUses = 16
+	uses := map[string][]*v1.SourceRange{}
+	rank := map[*v1.SourceRange]int{}
+	x.findConsumers(contents, words, uses, rank, maxUses)
+	var common bool
+	for _, files := range uses {
+		if len(files) > maxUses {
+			common = true
+			continue
+		}
+		for _, f := range files {
+			if old, ok := rank[f]; !ok || old > len(files) {
+				rank[f] = len(files)
+			}
+		}
 	}
-	x.stems[stem(f.Path)] = true
-	return true
+	if common {
+		x.gap("common references omitted, inspect unchanged callers")
+	}
+	return rank
+}
+
+func (x *index) findConsumers(
+	contents map[string]string,
+	words *regexp.Regexp,
+	uses map[string][]*v1.SourceRange,
+	rank map[*v1.SourceRange]int,
+	maxUses int,
+) {
+	for _, f := range x.files {
+		if f.Change != unchanged {
+			continue
+		}
+		if x.stems[stem(f.Path)] {
+			rank[f] = 0
+		}
+		text := contents[f.Blob]
+		if strings.ContainsRune(text, 0) {
+			continue
+		}
+		for _, name := range words.FindAllString(text, -1) {
+			if !x.names[name] {
+				continue
+			}
+			files := uses[name]
+			if len(files) <= maxUses && (len(files) == 0 || files[len(files)-1] != f) {
+				uses[name] = append(files, f)
+			}
+		}
+	}
 }
 
 func (x *index) add(f *v1.SourceRange, text string, target int, words *regexp.Regexp) {
-	if !x.include(f, text, words) {
+	if strings.ContainsRune(text, 0) || !utf8.ValidString(text) {
+		x.gap("binary " + f.Path)
 		return
+	}
+	if f.Change != unchanged {
+		x.stems[stem(f.Path)] = true
 	}
 	for off := 0; ; {
 		if len(x.units) >= maxUnits {
@@ -182,9 +248,6 @@ func (u *source) indexNames(words *regexp.Regexp, x *index) {
 			}
 			if u.names[name] == nil {
 				u.names[name] = span(u.ref, off, off+len(line))
-				if u.ref.Change != unchanged {
-					x.names[name] = true
-				}
 			}
 		}
 		off += len(line) + 1
@@ -239,7 +302,9 @@ func (x *index) changes(ctx context.Context, repo, base, head string, words *reg
 		case strings.HasPrefix(line, "@@ "):
 			hunk, _, _ := strings.Cut(line[3:], " @@")
 			markers.WriteString("@@ " + hunk + " @@\n")
-		case strings.HasPrefix(line, "-") && !strings.HasPrefix(line, "---"):
+			fallthrough
+		case strings.HasPrefix(line, "-") && !strings.HasPrefix(line, "---"),
+			strings.HasPrefix(line, "+") && !strings.HasPrefix(line, "+++"):
 			for _, name := range words.FindAllString(line, -1) {
 				if symbol(name) {
 					x.names[name] = true
@@ -267,8 +332,11 @@ func (x *index) load(ctx context.Context, repo, base, head string, target int) e
 		return failure
 	}
 	for _, f := range x.files {
-		x.add(f, contents[f.Blob], target, words)
+		if f.Change != unchanged {
+			x.add(f, contents[f.Blob], target, words)
+		}
 	}
+	x.consumers(contents, words, target)
 	return nil
 }
 

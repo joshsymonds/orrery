@@ -99,3 +99,23 @@ and dispatch. TestReviewChangedContract missed an unchanged consumer and include
 TestViewIndexStaysCompact exceeded the existing size limit when given full Review evidence. Packet
 and assembly tests use synthetic retained Git trees. These results cover controller behavior and
 scripted decisions. They do not estimate real model recall, token consumption or fleet throughput.
+
+### Correction evidence
+
+A single independent read-only Opus pass on `e02c926d2` (base `25746853c`, step
+`e730cb640eeaf321e3225690981d57a6`) reported five issues. The following regression cases
+exercise them through the planner or private daemon.
+
+| Case | First meaningful failure | Required outcome |
+|---|---|---|
+| F1 · TestReviewCommonNames | A single rename among 90 files sharing common helper names produced 12 groups and 66 pairs. | One group includes the unchanged caller of the removed name and records omitted common matches. |
+| F2 · TestBoundedDelayedFix | A fix arriving after 61 minutes went straight to the Director as incomplete. | Unused time and starts carry through the correction, then closure and publication succeed. |
+| F3 · TestBoundedClean | A read-only reproduction leaving a scratch file sent the Review to the Director. | A peer cannot see the file. The completed investigation counts and the frozen Candidate ships. |
+| F4 · TestBoundedClosureRecovery | After an interrupted closure the authorized pass asked for a decision with two bare blocker IDs. | One grant leads to both retests with the original claims and delta. No duplicate correction or third discovery. |
+| F5 · TestBoundedCheckDefect and TestBoundedCheckRecovery | Only the owner received the failed check. | The Engineer can correct a broken Candidate and close the delta or retry setup on the same commit. Every released Candidate has passing receipts. |
+| TestBoundedMixedAssembly | Submission of a combined Candidate succeeded while the contributor was still correcting its input. | The assembler must wait for the retained correction. Conflicting closure evidence still blocks publication. |
+
+A read-only planner replay of the one-file revision `6dd0dfce5` fell from 493 discovery starts
+to three. Planning the reviewed Candidate itself against its base fell from 627 to 52 starts.
+These are planned counts on retained trees. No model calls or private fixtures are needed to
+compute them. The lexical index can still miss real dependencies or connect unrelated groups.

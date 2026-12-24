@@ -223,6 +223,11 @@ and time zone settings, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `NIX_SSL_CERT_FILE`,
 `TERM=dumb` and `GIT_TERMINAL_PROMPT=0`. Set project-specific values such
 as `GOFLAGS` in the check command or project script.
 
+In bounded Review, the assembling Engineer handles failed checks after an accepting or waiting
+decision. Use `retryCheck` on the Observation after repairing setup. For a code defect, submit
+the correction for focused closure and fresh checks. Include failures in any Review correction
+batch. An incomplete Review goes to the Director.
+
 Each mandatory check starts with a fresh worktree of the Candidate. Dependencies installed in
 the controller's main checkout or an Engineer's worktree stay there. For a trusted project, configure
 a repeatable installation command in the controller repository's local Git configuration. For example,

@@ -385,11 +385,28 @@ func (s *state) retryWork(id string) error {
 }
 
 func (s *state) checkFailed(k *v1.Candidate, id string) {
-	if s.lastReview(k).GetStage() != "" {
-		s.notify(owner, id, "mandatory check failed, inspect and retry this check")
-	} else if ch := s.change(k.Assembler); ch != nil {
+	if r := s.lastReview(
+		k,
+	); r.GetStage() != "" && r.Stage != waitingChecks &&
+		r.Conclusion != v1.Conclusion_CONCLUSION_ACCEPTED {
+		// A correction batch or inconclusive handoff will carry this
+		// evidence. Never launch competing work on the frozen Candidate.
+		return
+	}
+	if ch := s.change(k.Assembler); ch != nil {
 		s.inform(ch, id, "mandatory check failed")
 	} else {
 		s.direct(id, "mandatory check failed", k.Revision)
+	}
+}
+
+// A failure can arrive before the decision or after it. Give the
+// responsible Engineer the same recovery path in either order.
+func (s *state) checkHandoff(k *v1.Candidate) {
+	for _, id := range s.requiredChecks(k) {
+		if id != "" && id != k.RetryCheck &&
+			!slices.ContainsFunc(s.Observations, func(o *v1.Observation) bool { return passedCheck(k, id, o) }) {
+			s.checkFailed(k, id)
+		}
 	}
 }

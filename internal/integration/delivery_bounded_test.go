@@ -4,6 +4,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -80,7 +81,8 @@ func TestBoundedClean(t *testing.T) {
 	daemon := p.startOrreryd(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	peers := wave(t, p, p.repair(t))
-	peers[0].example(t, "probe", []string{"./list"}, 0, "[]")
+	peers[0].example(t, "probe", []string{"sh", "-ec", "echo x >repro.txt; ./list"}, 0, "[]")
+	peers[1].example(t, "isolated", []string{"sh", "-ec", "test ! -e repro.txt"}, 0, "")
 	for _, r := range peers {
 		if !strings.Contains(r.Prompt, "test ") || !strings.Contains(r.Prompt, "example") {
 			t.Fatal("missing complete test", r.Prompt)
@@ -105,8 +107,15 @@ func TestBoundedClean(t *testing.T) {
 	}
 }
 
-func TestBoundedDefect(t *testing.T) {
+func TestBoundedDefect(t *testing.T)          { boundedDefect(t, false, false) }
+func TestBoundedDelayedFix(t *testing.T)      { boundedDefect(t, true, false) }
+func TestBoundedClosureRecovery(t *testing.T) { boundedDefect(t, false, true) }
+
+func boundedDefect(t *testing.T, delay, interrupted bool) {
+	t.Helper()
 	p := boundedProject(t)
+	driver := newClockDriver(t)
+	p.env = clockEnv(p.env, driver)
 	daemon := p.startOrreryd(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
@@ -193,11 +202,42 @@ func TestBoundedDefect(t *testing.T) {
 		!strings.Contains(e.Prompt, "pop") {
 		t.Fatalf("want one batch of two confirmed failures, got %d notices, %v", notices, s.Reviews)
 	}
+	if delay {
+		if err := driver.Advance(61 * time.Minute); err != nil {
+			t.Fatal(err)
+		}
+	}
 	fixed := e.commit(t, `sed -i 's/2:-null/1-/' list`)
 	e.act(t, "fix", "submit", fields{"id": "fixed"})
 	e.finish(t, "ready", "Corrected")
 	r := p.next(t, "Reviewer", "closure")
-	for _, want := range []string{rev, fixed, id, "affected interactions"} {
+	wantWork := map[string]int{
+		"discovery":    3,
+		"materiality":  1,
+		"verification": 2,
+		"decision":     1,
+		"correction":   1,
+		"closure":      1,
+	}
+	if interrupted {
+		r.finish(t, "inconclusive", "lost test evidence")
+		d = p.next(t, "Director", "Review incomplete")
+		d.act(
+			t,
+			"risk",
+			"discovery",
+			fields{"candidate": "fixed", "risk": "Corrected empty and nonempty cases lacked retest evidence"},
+		)
+		d.finish(t, "done", "authorized")
+		p.returned(t, d.Session)
+		for _, peer := range wave(t, p, fixed) {
+			peer.finish(t, "done", "no additional failures")
+		}
+		r = p.next(t, "Reviewer", "closure")
+		wantWork["discovery"] += 3
+		wantWork["closure"]++
+	}
+	for _, want := range []string{rev, fixed, id, "affected interactions", "Empty list produces"} {
 		if !strings.Contains(r.Prompt, want) {
 			t.Fatal(r.Prompt)
 		}
@@ -208,20 +248,8 @@ func TestBoundedDefect(t *testing.T) {
 	r.act(t, "resolved-pop", "verdict", fields{"finding": "pop", "result": "fixed", "evidence": "./list 3 prints [3]"})
 	r.finish(t, "accepted", "Checked fix and populated case")
 	s = p.fulfill(t, p.ship(t))
-	reviewWork(
-		t,
-		p,
-		s,
-		map[string]int{
-			"discovery":    3,
-			"materiality":  1,
-			"verification": 2,
-			"decision":     1,
-			"correction":   1,
-			"closure":      1,
-		},
-	)
-	if len(s.Reviews) != 2 || len(s.Candidates[0].Checks) != 1 || len(s.Candidates[1].Checks) != 1 {
+	reviewWork(t, p, s, wantWork)
+	if len(s.Reviews) != wantWork["closure"]+1 || len(s.Candidates[0].Checks) != 1 || len(s.Candidates[1].Checks) != 1 {
 		t.Fatal(s)
 	}
 }
@@ -298,7 +326,8 @@ func TestBoundedRecovery(t *testing.T) {
 	}
 	s := p.inspect(t, 0).Design
 	reviewWork(t, p, s, map[string]int{"discovery": 6})
-	if len(s.Reviews) != 2 || s.Reviews[1].Remaining >= before.Remaining || s.Reviews[1].Deadline != before.Deadline ||
+	if len(s.Reviews) != 2 || s.Reviews[1].Remaining >= before.Remaining ||
+		s.Reviews[1].Deadline-s.Reviews[1].Started != after.Deadline-after.Sealed ||
 		len(s.Releases) > 0 {
 		t.Fatal(s)
 	}
@@ -366,7 +395,11 @@ func TestBoundedCheckRecovery(t *testing.T) {
 			}
 			failed := s.Candidates[0].Checks[0]
 			p.git(t, "config", "--local", "orrery.checkSetup", "mkdir deps && touch deps/ready")
-			p.control(t, "restore", "retry", failed)
+			repair := p.next(t, "Engineer", "mandatory check failed")
+			repair.act(t, "restore", "retryCheck", failed)
+			p.until(t, func(d *v1.Design) bool { return d.Candidates[0].Checks[0] != failed })
+			repair.finish(t, "ready", "Dependency restored, original Candidate unchanged")
+			p.returned(t, repair.Session)
 			if status == "awaiting_checks" {
 				p.next(t, "Reviewer", "decision").finish(t, "accepted", "Reviewed recovered receipt")
 			}
@@ -402,7 +435,10 @@ func TestBoundedReserve(t *testing.T) {
 	}
 }
 
-func TestBoundedAssembly(t *testing.T) {
+func TestBoundedAssembly(t *testing.T)      { boundedAssembly(t, false) }
+func TestBoundedMixedAssembly(t *testing.T) { boundedAssembly(t, true) }
+func boundedAssembly(t *testing.T, mixed bool) {
+	t.Helper()
 	p := boundedProject(t)
 	daemon := p.startOrreryd(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
@@ -436,25 +472,61 @@ func TestBoundedAssembly(t *testing.T) {
 		"claim",
 		fields{"failure": "wire incompatible with list", "anchor": "wire", "reproduce": "cat wire"},
 	)
+	if mixed {
+		peers[1].act(
+			t,
+			"list-format",
+			"claim",
+			fields{"failure": "list output misses wire", "anchor": "list", "reproduce": "./list"},
+		)
+	}
 	for _, r := range peers {
 		r.finish(t, "done", "checked")
 	}
-	verdict := func(stage, result string) {
-		t.Helper()
-		r := p.next(t, "Reviewer", stage)
-		r.act(t, result, "verdict", fields{"finding": "wire-format", "result": result, "evidence": "wire says bad"})
-		r.finish(t, "done", "observed")
+	ids := []string{"wire-format"}
+	if mixed {
+		ids = append(ids, "list-format")
 	}
-	verdict("materiality", "blocking")
-	verdict("verification", "confirmed")
+	m := p.next(t, "Reviewer", "materiality")
+	for _, id := range ids {
+		m.act(t, "block-"+id, "verdict", fields{"finding": id, "result": "blocking", "evidence": "incompatible"})
+	}
+	m.finish(t, "done", "incompatible")
+	for range ids {
+		v := p.next(t, "Reviewer", "verification")
+		id := "wire-format"
+		if strings.Contains(v.Prompt, "list-format") {
+			id = "list-format"
+		}
+		v.act(t, "verify-"+id, "verdict", fields{"finding": id, "result": "confirmed", "evidence": "wire says bad"})
+		v.finish(t, "done", "observed")
+	}
 	d = p.next(t, "Reviewer", "decision")
 	d.act(t, "route", "correct", fields{"change": "wire", "finding": "wire-format"})
 	d.finish(t, "changes_requested", "fix wire")
-	b = p.next(t, "Engineer", "correction")
+	if mixed {
+		a, b = p.pair(t, "Engineer", "correction", "Assemble list")
+		if strings.Contains(a.Prompt, "Subject: change wire") {
+			a, b = b, a
+		}
+		early := fields{"id": "premature", "changes": []string{"wire", "render"}}
+		input := fields{"designId": "list", "generation": 1, "operationId": "early", "submit": early}
+		a.run(t, fields{"tool": "delivery_act", "input": input}, false)
+	} else {
+		b = p.next(t, "Engineer", "correction")
+	}
 	corrected := b.commit(t, "echo good >wire")
 	b.finish(t, "ready", "corrected input")
-	a = p.next(t, "Engineer", "reassemble")
+	if mixed {
+		p.returned(t, b.Session)
+		a.notice(t, b.Session, "reassemble", corrected)
+	} else {
+		a = p.next(t, "Engineer", "reassemble")
+	}
 	a.run(t, fields{"argv": []string{"git", "merge", "--ff-only", corrected}}, true)
+	if mixed {
+		a.commit(t, "echo '# revised' >>list")
+	}
 	submit(a, "corrected")
 	r := p.next(t, "Reviewer", "closure")
 	r.act(
@@ -526,4 +598,46 @@ PY`)
 	p.next(t, "Director", "accepted")
 	s := p.inspect(t, 0).Design
 	reviewWork(t, p, s, map[string]int{"discovery": 7, "decision": 1})
+}
+
+func TestBoundedCheckDefect(t *testing.T) {
+	p := boundedProject(t)
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	e := p.direct(t, "")
+	bad := e.commit(t, "echo '# still broken' >> list")
+	e.act(t, "submit", "submit", fields{"id": "broken"})
+	e.finish(t, "ready", "submitted")
+	for _, r := range wave(t, p, bad) {
+		r.finish(t, "done", "no claims")
+	}
+	p.next(t, "Reviewer", "decision").finish(t, "accepted", "no blockers found")
+	s := p.until(t, func(s *v1.Design) bool { return len(s.Candidates[0].Checks) > 0 && s.Reviews[0].Sealed != 0 })
+	if len(s.Releases) != 0 ||
+		!slices.ContainsFunc(
+			s.Invocations,
+			func(i *v1.Invocation) bool { return i.Cause == "mandatory check failed" && i.Role == "Engineer" },
+		) {
+		t.Fatal("missing check repair or unexpected release", s.Notices)
+	}
+	e = p.next(t, "Engineer", "mandatory check failed")
+	fixed := e.commit(t, "sed -i 's/:-null/-/' list")
+	e.act(t, "fixed", "submit", fields{"id": "fixed"})
+	e.finish(t, "ready", "fixed failed check")
+	r := p.next(t, "Reviewer", "closure")
+	if !strings.Contains(r.Prompt, bad) || !strings.Contains(r.Prompt, fixed) {
+		t.Fatal("no delta")
+	}
+	r.finish(t, "accepted", "verified check fix and preserved behavior")
+	s = p.fulfill(t, p.ship(t))
+	reviewWork(t, p, s, map[string]int{"discovery": 3, "decision": 1, "closure": 1})
+	if checkStarts(s) != 1 || len(s.Candidates[0].Checks) != 1 || len(s.Candidates[1].Checks) != 1 ||
+		observed(
+			t,
+			s,
+			s.Candidates[0].Checks[0],
+		).GetExitCode() ==
+			0 || observed(t, s, s.Candidates[1].Checks[0]).GetExitCode() != 0 {
+		t.Fatal("missing check on corrected revision")
+	}
 }

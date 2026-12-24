@@ -28,7 +28,10 @@ about impact belong to independent Reviewers.
 Orrery reads the retained base and Candidate Git trees, including deletions. It rebuilds a portable
 lexical index every time it plans discovery. A stale checkout, editor index or language service has
 no authority. A matching identifier is a possible dependency. Matching implementation and test stems
-have a stronger affinity across directories. A largest-first packing pass prefers connected neighbors
+have a stronger affinity across directories. Only changed lines and enclosing hunk headers nominate
+unchanged consumers. Prefer matching test stems and scarce identifiers. Record gaps for names in
+more than 16 unchanged files and for whole files beyond a quarter of one group across the plan.
+This supplement counts against primary tokens. A largest-first packing pass prefers connected neighbors
 then the lighter group. Whole files fit first. Large files split near line boundaries. The target is
 64,000 primary source tokens per group, estimated at three bytes per token.
 
@@ -46,6 +49,8 @@ Investigators report coverage and gaps. Only the accountable Reviewer judges ade
 
 The controller reserves IDs and checks the current subject on recovery, continuation, reads and writes.
 These are fresh read-only Delivery steps on separate checkouts. Each has its own return and captures.
+As for other read-only steps, scratch files leave a checkout warning in history. A valid return
+remains usable because the retained Candidate and other steps are isolated.
 Each stage closes before the next starts. The allowed handoffs are as follows.
 
 | Stage | Assignment and return | Consumer |
@@ -68,7 +73,9 @@ The private agreement can set `reviewLimits`, for example
 `{"capacity":8,"starts":64,"seconds":3600,"overlapPercent":20}`. These are the starting defaults.
 Capacity limits concurrent Review steps per Design. The total spend allowance is in step starts
 per Change, including later stages and interrupted work. A combined Candidate inherits the tightest
-remaining bounds. The controller charges reserved assignments up front. It reserves four later starts
+remaining bounds. A sealed Review carries forward unused time and starts. Time spent outside Review
+on a correction, assembly or a grant decision does not consume this window. An open Review keeps
+its absolute deadline even across restart. The controller charges reserved assignments up front. It reserves four later starts
 and time for materiality, verification, decision and closure before discovery. Verification fan-out
 must still leave room for decision and closure. A plan that cannot fit leaves a visible gap.
 
@@ -86,9 +93,15 @@ An invalid or missing return, stopped step, deadline or essential evidence gap l
 An amendment or Director recommission supersedes the old subject. Late results remain historical.
 A Director or owner may authorize one final discovery after an inconclusive Review, naming the Candidate
 and concrete remaining risk. The original limits still apply. No third pass is available.
+An interrupted closure still owes retests of the original blockers against the original delta after
+a grant. A new confirmed blocker after correction stops progress for the Director.
 
 Mandatory checks run independently. A favorable Review cannot publish without all applicable checks.
-Retry a failed check by Observation ID. Only a decision explicitly awaiting checks resumes on success.
+A failed check goes to the assembling Engineer after a favorable or waiting decision. If Review
+requests corrections, address failed checks alongside those corrections. For an inconclusive
+Review the Director gets the handoff. Retry a failed check by Observation ID after setup repair.
+Only a decision explicitly awaiting checks resumes on success. Submitting a code fix replaces the
+old subject and requires focused closure and mandatory checks on the new Candidate.
 Publication and Delivered retain their separate [authority and evidence requirements](state.md).
 
 ## Upgrade

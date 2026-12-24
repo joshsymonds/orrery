@@ -1,6 +1,7 @@
 package workspace_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -93,5 +94,35 @@ func TestReviewAssemblyOnlyNewScope(t *testing.T) {
 	body, err := workspace.Packet(t.Context(), f.repo, plan.Groups[0])
 	if err != nil || !strings.Contains(body, "early.lib [unchanged]") || !strings.Contains(body, "new.lib [added]") {
 		t.Fatal(body, err)
+	}
+}
+
+func TestReviewCommonNames(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	for n := range 90 {
+		write(
+			t,
+			f.repo,
+			fmt.Sprintf("other%03d.lib", n),
+			"append(values, Errorf(message))\n"+strings.Repeat("# filler\n", 2500),
+		)
+	}
+	write(t, f.repo, "real.lib", "FormerReader()\n")
+	write(t, f.repo, "api.lib", "func FormerReader(){ append(values, Errorf(message)) }\n")
+	base := commit(t, f.repo, "common helpers")
+	write(t, f.repo, "api.lib", "func NextReader(){ append(values, Errorf(message)) }\n")
+	head := commit(t, f.repo, "rename")
+	plan, err := workspace.Plan(t.Context(), f.repo, base, head, 64000, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Groups) != 1 || len(plan.Pairs) != 0 {
+		t.Fatalf("small change cost %d groups, %d pairs", len(plan.Groups), len(plan.Pairs))
+	}
+	body, err := workspace.Packet(t.Context(), f.repo, plan.Groups[0])
+	if err != nil || !strings.Contains(body, "real.lib") || strings.Contains(body, "other000.lib") ||
+		!strings.Contains(plan.Gaps, "common") {
+		t.Fatalf("consumer selection %v %s", err, plan.Gaps)
 	}
 }

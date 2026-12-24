@@ -212,8 +212,19 @@ func (c *Controller) end(ctx context.Context, s *state, i *v1.Invocation, row st
 	s.recordReturn(ctx, i, row)
 	c.history(s, i.Id, "", "return", i.Status, i.Subject)
 	if i.ReviewTask != nil {
-		i.ReviewTask.Sealed = c.now().UnixMilli()
-		if !c.beforeDeadline(i) {
+		t := i.ReviewTask
+		t.Sealed = c.now().UnixMilli()
+		// Step end is durable at second resolution. Use it when the
+		// entire second precedes the deadline, including after restart.
+		if !row.Ended.IsZero() && row.Ended.Add(time.Second).UnixMilli() <= t.Deadline {
+			t.Sealed = max(t.Started, row.Ended.UnixMilli())
+		}
+		if usableReturn(i, row) {
+			c.history(s, i.Id, "", "read-only checkout", i.Fault, i.Subject)
+			i.Uncommitted = true
+			i.Fault = ""
+		}
+		if t.Sealed >= t.Deadline {
 			i.Fault = "assignment deadline exceeded"
 		}
 		return
@@ -824,7 +835,7 @@ func (c *Controller) drain(ctx context.Context) error {
 }
 
 func (s *state) available(ch *v1.Change, i *v1.Invocation) {
-	ch.Phase = "available"
+	ch.Phase = availablePhase
 	used := s.reassemble(ch, i)
 	for _, a := range s.Changes {
 		if a.Generation == s.Generation && slices.Contains(a.Commission.Integrates, ch.Commission.Id) {
@@ -869,7 +880,15 @@ func (s *state) reassemble(ch *v1.Change, i *v1.Invocation) bool {
 			continue
 		}
 		a := s.change(k.Assembler)
-		if a != nil && a != ch && a.Candidate == k.Submission.Id {
+		if a == nil || a == ch {
+			break
+		}
+		r := s.lastReview(k)
+		batch := r.GetStage() != "" && r.Conclusion == v1.Conclusion_CONCLUSION_CHANGES_REQUESTED
+		if batch && s.pendingCorrections(k.Assembler, k.Submission.Changes) {
+			return true
+		}
+		if a.Candidate == k.Submission.Id || batch && a.Candidate == "" {
 			s.inform(a, i.Id, "reassemble")
 			return true
 		}

@@ -56,6 +56,12 @@ func (s *state) priorReview(id string) (*v1.Review, int) {
 	return last, passes
 }
 
+// A sealed Review spends no more time while an Engineer works on
+// corrections or the Director considers an explicit risk grant.
+func remainingWindow(r *v1.Review, now int64) int64 {
+	return max(0, r.Deadline-max(r.Started, cmp.Or(r.Sealed, now)))
+}
+
 func (s *state) beginReview(k *v1.Candidate, submitter, risk string, now time.Time) {
 	l := s.agreement().ReviewLimits
 	duration := cmp.Or(time.Duration(l.GetSeconds())*time.Second, reviewWindow)
@@ -80,7 +86,7 @@ func (s *state) beginReview(k *v1.Candidate, submitter, risk string, now time.Ti
 		}
 		if last.Stage != "" {
 			r.Remaining = min(r.Remaining, last.Remaining)
-			r.Deadline = min(r.Deadline, last.Deadline)
+			r.Deadline = min(r.Deadline, r.Started+remainingWindow(last, r.Started))
 		}
 		if !slices.Contains(r.Prior, last.Candidate) {
 			r.Prior = append(r.Prior, last.Candidate)
@@ -88,7 +94,7 @@ func (s *state) beginReview(k *v1.Candidate, submitter, risk string, now time.Ti
 				r.Blockers = append(r.Blockers, last.Blockers...)
 			}
 		}
-		if risk == "" && last.Conclusion != v1.Conclusion_CONCLUSION_ACCEPTED &&
+		if risk == "" && last.Stage != waitingChecks && last.Conclusion != v1.Conclusion_CONCLUSION_ACCEPTED &&
 			last.Conclusion != v1.Conclusion_CONCLUSION_CHANGES_REQUESTED {
 			r.Gap = "prior investigation incomplete, explicit discovery authorization required"
 		}
@@ -111,11 +117,21 @@ func (s *state) authorizeDiscovery(g *v1.DiscoveryGrant, now time.Time) error {
 			return stale("discovery allowance spent")
 		}
 	}
-	if last.Remaining < laterStages+3 || last.Deadline < now.Add((laterStages+1)*taskWindow).UnixMilli() {
+	if last.Remaining < laterStages+3 ||
+		remainingWindow(last, now.UnixMilli()) < ((laterStages+1)*taskWindow).Milliseconds() {
 		return stale("insufficient remaining Review time or starts")
 	}
 	s.beginReview(k, last.Submitter, capture.Summary(g.Risk), now)
+	if s.closingReview(last) {
+		// Preserve the original delta for the final retest, not a diff
+		// between two passes on the same commit.
+		s.lastReview(k).Prior = slices.Clone(last.Prior)
+	}
 	return nil
+}
+
+func (s *state) closingReview(r *v1.Review) bool {
+	return r.Stage == closure || r.Stage == waitingChecks && s.invocation(r.Execution).ReviewTask.Stage == closure
 }
 
 func (s *state) reviewFor(i *v1.Invocation) *v1.Review {
@@ -240,7 +256,23 @@ func (c *Controller) plan(ctx context.Context, s *state, r *v1.Review) {
 	}
 }
 
+func (s *state) owesClosure(r *v1.Review) bool {
+	if r.Risk != "" && !slices.Contains(r.Prior, r.Candidate) {
+		return true
+	}
+	return slices.ContainsFunc(r.Blockers, func(id string) bool { return s.finding(id).CorrectionActor != "" })
+}
+
 func (s *state) finalTask(r *v1.Review, stage string, now time.Time) {
+	// Discovery after an interrupted closure still owes a retest.
+	// A fresh blocker at this point cannot authorize another correction.
+	if stage == decision && s.owesClosure(r) {
+		stage = closure
+		if slices.ContainsFunc(r.Blockers, func(id string) bool { return s.finding(id).CorrectionActor == "" }) {
+			s.incomplete(r, "new blocker after correction", now)
+			return
+		}
+	}
 	reserve := 0
 	if stage == decision {
 		reserve = 1
@@ -379,6 +411,7 @@ func (s *state) conclude(r *v1.Review, i *v1.Invocation, now time.Time) {
 	k := s.candidate(r.Candidate)
 	if i.Status == waitingChecks && s.canAwaitChecks(r, i) {
 		r.Stage = waitingChecks
+		s.checkHandoff(k)
 		return
 	}
 	if i.Status == accepted && closureSatisfied(r, i.ReviewTask) {
@@ -391,6 +424,7 @@ func (s *state) conclude(r *v1.Review, i *v1.Invocation, now time.Time) {
 				&v1.Disposition{Finding: id, Explanation: "fixed on " + k.Revision + ", see closure verdict " + i.Id},
 			)
 		}
+		s.checkHandoff(k)
 		s.offer(k)
 		return
 	}
