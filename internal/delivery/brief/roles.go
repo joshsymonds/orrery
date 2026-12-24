@@ -43,8 +43,11 @@ func statuses(role string) []string {
 	}
 }
 
-func duty(role string) string {
-	switch role {
+func (v view) duty() string {
+	if v.i.Discussion {
+		return "Clarify the agreement with the owner. Work needs owner authorization."
+	}
+	switch v.i.Role {
 	case Director:
 		return "Carry the owner's intent. Commission independent Changes together, resolve their interactions and judge " +
 			"the result against the whole agreement. Released means published. Judge the observed outcome and reuse " +
@@ -89,7 +92,7 @@ func meaning(role string) string {
 }
 
 // actions returns the delivery_act actions offered to role, each a complete example followed by what it does.
-func actions(role string, specialist bool) []string {
+func (v view) actions() []string {
 	const (
 		retryReview = `{"retryReview":"candidate-id"} retries a failed or inconclusive Review without repeating checks.`
 		retryCheck  = `{"retryCheck":"observation-id"} repeats a failed mandatory check on the same Candidate.`
@@ -102,7 +105,10 @@ func actions(role string, specialist bool) []string {
 		correct     = `{"correct":{"change":"id","finding":"id"}} returns a defect to that Change's Engineer.`
 		resolve     = `{"resolve":{"finding":"id","explanation":"why","observations":["id"]}} answers a finding.`
 	)
-	switch role {
+	if v.i.Discussion {
+		return []string{note, ask, observe, finding, resolve, wait}
+	}
+	switch v.i.Role {
 	case Director:
 		return []string{
 			`{"commission":{"id":"new-id","objective":"outcome","blueprints":["id"],"owned":["path"]}} starts or revises a ` +
@@ -143,7 +149,7 @@ func actions(role string, specialist bool) []string {
 	case Implementer:
 		return []string{capture, observe, finding, note, ask}
 	case Reviewer:
-		if specialist {
+		if v.i.Consultation != "" {
 			return []string{capture, observe, finding, note, ask}
 		}
 		return []string{

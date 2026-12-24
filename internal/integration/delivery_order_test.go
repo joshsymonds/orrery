@@ -48,7 +48,12 @@ func TestDeliveryOrderDiscussion(t *testing.T) {
 	if strings.Contains(d.Prompt, "commission") || strings.Contains(d.Prompt, "paused by the owner") {
 		t.Error("discussion offers unauthorized work or tells the Director to resume")
 	}
-	input := fields{"designId": "list", "generation": 1, "operationId": "early", "commission": orderedChange("render", "list")}
+	input := fields{
+		"designId":    "list",
+		"generation":  1,
+		"operationId": "early",
+		"commission":  orderedChange("render", "list"),
+	}
 	refusal := d.run(t, fields{"tool": "delivery_act", "input": input}, false)
 	if !strings.Contains(refusal, "authoriz") {
 		t.Errorf("missing authorization guidance: %s", refusal)

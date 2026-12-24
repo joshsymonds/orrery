@@ -601,3 +601,15 @@ results and subscription usage. They are not estimates of tokens or cost.
   package tests and lint passed. One Release may cover many destinations,
   with no extension of a completed Release to a new destination. Await
   Fable on 9b1f6e8e7 before commissioning fresh independent reassessment.
+- ff480cac9 passed preflight, check-changed (181s), full check (84.6%,
+  integration 95s, 97 package budgets) and native flake checks on gnomon.
+  Fable found no release blocker on 9b1f6e8e7 and independently drove the
+  CLI to Delivered. TestDeliveryOrderDiscussion failed at 88cd0b63e on
+  misleading pre-authorization instructions and refusal. Shorten discussion
+  to the work available and distinguish authorization from resume. Ten
+  targeted journeys, package tests and lint passed. Keep explicit submit
+  because ready can offer an assembly input. Keep renewed assessment when
+  mandatory commands or released artifact identity change, since earlier
+  checks and publication receipts refer to the old inputs. No automatic
+  submission, inbox integration, new model fields or batching barrier.
+  Freeze for independent assessment and exact-source gates.

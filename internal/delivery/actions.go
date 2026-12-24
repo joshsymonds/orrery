@@ -77,6 +77,9 @@ func (c *Controller) Act(
 			return stale("this execution cannot act on amended or reassigned work")
 		}
 		if s.Execution == paused && !recordsDuringPause(m) {
+			if !s.agreement().AuthorizeWork {
+				return denied("discuss the agreement with the owner and request work authorization before starting")
+			}
 			return stale("execution paused; record evidence, submit retained work or wait for resume")
 		}
 		if err := c.act(ctx, s, i, m, out); err != nil {
