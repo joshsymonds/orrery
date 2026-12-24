@@ -147,10 +147,10 @@ func TestDeliverySchemasConstrainTheirChoices(t *testing.T) {
 		"history",
 		"diff",
 		"releases",
+		"shipping",
 		"attempt",
 		"batch",
 		"environment",
-		"shipping",
 		"acceptance",
 	}
 	if got := schemas["delivery_inspect"].Properties["part"].Enum; !slices.Equal(got, want) {

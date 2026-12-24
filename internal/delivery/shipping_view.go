@@ -26,6 +26,9 @@ func (c *Controller) shipmentView(
 	if i.GetRole() == implementer || i.GetConsultation() != "" {
 		return nil, denied("ask your Engineer about release decisions")
 	}
+	if len(s.Agreements) == 0 {
+		return nil, invalid("the draft has no agreement to ship under yet")
+	}
 	var err error
 	if r.Part == shippingPart {
 		out.Shipping, err = c.shippingView(ctx, s)
@@ -166,6 +169,13 @@ func batchView(b *v1.ShippingBatch, designs []*state) *v1.ShippingBatchView {
 		out.Builds = r.Builds
 	}
 	if host := find(designs, b.Host); host != nil && host.combination() != nil {
+		// A combination has no Director and is not listed with the Designs, so
+		// what only the owner can decide about it shows here.
+		for _, n := range host.Notices {
+			if n.Recipient == owner && !n.Acknowledged {
+				out.Notices = append(out.Notices, n)
+			}
+		}
 		out.Reviews = uint32(len(host.Reviews)) //nolint:gosec // Bounded by the Review allowance.
 		for _, a := range host.Attempts {
 			if a.Candidate != "" {

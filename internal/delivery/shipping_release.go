@@ -246,15 +246,27 @@ func (c *Controller) planRelease(
 	if why == "" {
 		why = observeTargets(&plan)
 	}
-	if why != "" || artifact == nil {
-		return false, c.holdRelease(ctx, s, r, cmp.Or(why, "the executable is being prepared"))
+	if why != "" {
+		return false, c.blockRelease(ctx, s, r, why)
+	}
+	if artifact == nil {
+		return false, c.holdRelease(ctx, s, r, "the executable is being prepared")
 	}
 	plan.Artifact = *artifact
 	r.Digest = artifact.Digest
 	if _, err = c.engine(s, r, k).Start(ctx, plan, nil); err != nil {
-		return false, c.holdRelease(ctx, s, r, err.Error())
+		return false, c.blockRelease(ctx, s, r, err.Error())
 	}
 	return true, nil
+}
+
+// blockRelease tells the owner, once per reason, that only a decision or a
+// repair outside Orrery lets this Release go on.
+func (c *Controller) blockRelease(ctx context.Context, s *state, r *v1.Release, why string) error {
+	if r.Waiting != capture.Summary(why) {
+		s.notify(owner, r.Candidate, "release blocked")
+	}
+	return c.holdRelease(ctx, s, r, why)
 }
 
 // holdRelease records why a Release cannot start, once per reason.

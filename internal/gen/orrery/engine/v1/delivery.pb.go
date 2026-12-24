@@ -8395,15 +8395,17 @@ func (x *ShippingObligation) GetBatch() string {
 }
 
 type ShippingBatchView struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Batch         *ShippingBatch         `protobuf:"bytes,1,opt,name=batch,proto3" json:"batch,omitempty"`
-	Receipts      []*Effect              `protobuf:"bytes,2,rep,name=receipts,proto3" json:"receipts,omitempty"`
-	Released      bool                   `protobuf:"varint,3,opt,name=released,proto3" json:"released,omitempty"`
-	Health        string                 `protobuf:"bytes,4,opt,name=health,proto3" json:"health,omitempty"`
-	Waiting       string                 `protobuf:"bytes,5,opt,name=waiting,proto3" json:"waiting,omitempty"`
-	Builds        uint32                 `protobuf:"varint,6,opt,name=builds,proto3" json:"builds,omitempty"`
-	Checks        uint32                 `protobuf:"varint,7,opt,name=checks,proto3" json:"checks,omitempty"`
-	Reviews       uint32                 `protobuf:"varint,8,opt,name=reviews,proto3" json:"reviews,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Batch    *ShippingBatch         `protobuf:"bytes,1,opt,name=batch,proto3" json:"batch,omitempty"`
+	Receipts []*Effect              `protobuf:"bytes,2,rep,name=receipts,proto3" json:"receipts,omitempty"`
+	Released bool                   `protobuf:"varint,3,opt,name=released,proto3" json:"released,omitempty"`
+	Health   string                 `protobuf:"bytes,4,opt,name=health,proto3" json:"health,omitempty"`
+	Waiting  string                 `protobuf:"bytes,5,opt,name=waiting,proto3" json:"waiting,omitempty"`
+	Builds   uint32                 `protobuf:"varint,6,opt,name=builds,proto3" json:"builds,omitempty"`
+	Checks   uint32                 `protobuf:"varint,7,opt,name=checks,proto3" json:"checks,omitempty"`
+	Reviews  uint32                 `protobuf:"varint,8,opt,name=reviews,proto3" json:"reviews,omitempty"`
+	// Unread owner notices of a combination, whose record is the batch ID.
+	Notices       []*Notice `protobuf:"bytes,9,rep,name=notices,proto3" json:"notices,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -8492,6 +8494,13 @@ func (x *ShippingBatchView) GetReviews() uint32 {
 		return x.Reviews
 	}
 	return 0
+}
+
+func (x *ShippingBatchView) GetNotices() []*Notice {
+	if x != nil {
+		return x.Notices
+	}
+	return nil
 }
 
 type HostedResult struct {
@@ -9670,7 +9679,7 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\x06change\x18\x02 \x01(\tR\x06change\x12\x12\n" +
 	"\x04owed\x18\x03 \x01(\tR\x04owed\x12 \n" +
 	"\vdestination\x18\x04 \x01(\tR\vdestination\x12\x14\n" +
-	"\x05batch\x18\x05 \x01(\tR\x05batch\"\x98\x02\n" +
+	"\x05batch\x18\x05 \x01(\tR\x05batch\"\xcc\x02\n" +
 	"\x11ShippingBatchView\x125\n" +
 	"\x05batch\x18\x01 \x01(\v2\x1f.orrery.engine.v1.ShippingBatchR\x05batch\x124\n" +
 	"\breceipts\x18\x02 \x03(\v2\x18.orrery.engine.v1.EffectR\breceipts\x12\x1a\n" +
@@ -9679,7 +9688,8 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\awaiting\x18\x05 \x01(\tR\awaiting\x12\x16\n" +
 	"\x06builds\x18\x06 \x01(\rR\x06builds\x12\x16\n" +
 	"\x06checks\x18\a \x01(\rR\x06checks\x12\x18\n" +
-	"\areviews\x18\b \x01(\rR\areviews\"\xac\x01\n" +
+	"\areviews\x18\b \x01(\rR\areviews\x122\n" +
+	"\anotices\x18\t \x03(\v2\x18.orrery.engine.v1.NoticeR\anotices\"\xac\x01\n" +
 	"\fHostedResult\x12\x16\n" +
 	"\x06design\x18\x01 \x01(\tR\x06design\x12\x1c\n" +
 	"\tcandidate\x18\x02 \x01(\tR\tcandidate\x12\x12\n" +
@@ -10019,26 +10029,27 @@ var file_orrery_engine_v1_delivery_proto_depIdxs = []int32{
 	71,  // 148: orrery.engine.v1.ShippingCompanion.relation:type_name -> orrery.engine.v1.ShippingRelation
 	75,  // 149: orrery.engine.v1.ShippingBatchView.batch:type_name -> orrery.engine.v1.ShippingBatch
 	35,  // 150: orrery.engine.v1.ShippingBatchView.receipts:type_name -> orrery.engine.v1.Effect
-	74,  // 151: orrery.engine.v1.AcceptanceView.sources:type_name -> orrery.engine.v1.ShippingMember
-	89,  // 152: orrery.engine.v1.AcceptanceView.items:type_name -> orrery.engine.v1.AcceptanceItem
-	44,  // 153: orrery.engine.v1.DeliveryRecord.OperationsEntry.value:type_name -> orrery.engine.v1.OperationReceipt
-	6,   // 154: orrery.engine.v1.Delivery.Agree:input_type -> orrery.engine.v1.AgreeRequest
-	11,  // 155: orrery.engine.v1.Delivery.Control:input_type -> orrery.engine.v1.ControlRequest
-	25,  // 156: orrery.engine.v1.Delivery.Act:input_type -> orrery.engine.v1.ActRequest
-	27,  // 157: orrery.engine.v1.Delivery.Inspect:input_type -> orrery.engine.v1.InspectRequest
-	46,  // 158: orrery.engine.v1.Designs.SubmitDesigns:input_type -> orrery.engine.v1.SubmitDesignsRequest
-	49,  // 159: orrery.engine.v1.Designs.ReadDesign:input_type -> orrery.engine.v1.ReadDesignRequest
-	7,   // 160: orrery.engine.v1.Delivery.Agree:output_type -> orrery.engine.v1.AgreeResponse
-	12,  // 161: orrery.engine.v1.Delivery.Control:output_type -> orrery.engine.v1.ControlResponse
-	26,  // 162: orrery.engine.v1.Delivery.Act:output_type -> orrery.engine.v1.ActResponse
-	28,  // 163: orrery.engine.v1.Delivery.Inspect:output_type -> orrery.engine.v1.InspectResponse
-	48,  // 164: orrery.engine.v1.Designs.SubmitDesigns:output_type -> orrery.engine.v1.SubmitDesignsResponse
-	50,  // 165: orrery.engine.v1.Designs.ReadDesign:output_type -> orrery.engine.v1.ReadDesignResponse
-	160, // [160:166] is the sub-list for method output_type
-	154, // [154:160] is the sub-list for method input_type
-	154, // [154:154] is the sub-list for extension type_name
-	154, // [154:154] is the sub-list for extension extendee
-	0,   // [0:154] is the sub-list for field type_name
+	41,  // 151: orrery.engine.v1.ShippingBatchView.notices:type_name -> orrery.engine.v1.Notice
+	74,  // 152: orrery.engine.v1.AcceptanceView.sources:type_name -> orrery.engine.v1.ShippingMember
+	89,  // 153: orrery.engine.v1.AcceptanceView.items:type_name -> orrery.engine.v1.AcceptanceItem
+	44,  // 154: orrery.engine.v1.DeliveryRecord.OperationsEntry.value:type_name -> orrery.engine.v1.OperationReceipt
+	6,   // 155: orrery.engine.v1.Delivery.Agree:input_type -> orrery.engine.v1.AgreeRequest
+	11,  // 156: orrery.engine.v1.Delivery.Control:input_type -> orrery.engine.v1.ControlRequest
+	25,  // 157: orrery.engine.v1.Delivery.Act:input_type -> orrery.engine.v1.ActRequest
+	27,  // 158: orrery.engine.v1.Delivery.Inspect:input_type -> orrery.engine.v1.InspectRequest
+	46,  // 159: orrery.engine.v1.Designs.SubmitDesigns:input_type -> orrery.engine.v1.SubmitDesignsRequest
+	49,  // 160: orrery.engine.v1.Designs.ReadDesign:input_type -> orrery.engine.v1.ReadDesignRequest
+	7,   // 161: orrery.engine.v1.Delivery.Agree:output_type -> orrery.engine.v1.AgreeResponse
+	12,  // 162: orrery.engine.v1.Delivery.Control:output_type -> orrery.engine.v1.ControlResponse
+	26,  // 163: orrery.engine.v1.Delivery.Act:output_type -> orrery.engine.v1.ActResponse
+	28,  // 164: orrery.engine.v1.Delivery.Inspect:output_type -> orrery.engine.v1.InspectResponse
+	48,  // 165: orrery.engine.v1.Designs.SubmitDesigns:output_type -> orrery.engine.v1.SubmitDesignsResponse
+	50,  // 166: orrery.engine.v1.Designs.ReadDesign:output_type -> orrery.engine.v1.ReadDesignResponse
+	161, // [161:167] is the sub-list for method output_type
+	155, // [155:161] is the sub-list for method input_type
+	155, // [155:155] is the sub-list for extension type_name
+	155, // [155:155] is the sub-list for extension extendee
+	0,   // [0:155] is the sub-list for field type_name
 }
 
 func init() { file_orrery_engine_v1_delivery_proto_init() }

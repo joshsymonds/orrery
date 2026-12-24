@@ -1,0 +1,7 @@
+{
+  "waitSeconds": 0,
+  "limit": 1,
+  "hosted": [
+    {"id": "ci", "command": "scripts/hosted-ci.sh"}
+  ]
+}

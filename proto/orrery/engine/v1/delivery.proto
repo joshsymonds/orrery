@@ -955,6 +955,8 @@ message ShippingBatchView {
   uint32 builds = 6;
   uint32 checks = 7;
   uint32 reviews = 8;
+  // Unread owner notices of a combination, whose record is the batch ID.
+  repeated Notice notices = 9;
 }
 
 message HostedResult {

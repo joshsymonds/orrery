@@ -14,6 +14,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/joshsymonds/orrery/internal/delivery/capture"
 	"github.com/joshsymonds/orrery/internal/delivery/selection"
 	"github.com/joshsymonds/orrery/internal/delivery/workspace"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
@@ -401,7 +402,9 @@ func (c *Controller) ship(ctx context.Context, id string) error {
 	var wake time.Time
 	switch {
 	case invalidPolicy != nil:
-		c.log.ErrorContext(ctx, "shipping policy", "repository", l.Repository, "error", invalidPolicy)
+		if err = c.reportPolicy(ctx, designs, invalidPolicy); err != nil {
+			return err
+		}
 	case policy != nil || l.directed(designs):
 		if wake, err = c.decide(ctx, l, policy, designs); err != nil {
 			return err
@@ -419,6 +422,31 @@ func (c *Controller) ship(ctx context.Context, id string) error {
 		}
 	}
 	return errors.Join(failures...)
+}
+
+// reportPolicy tells the owner of every accepted Candidate that an unreadable
+// policy holds it, once per policy and cause.
+func (c *Controller) reportPolicy(ctx context.Context, designs []*state, problem error) error {
+	why := capture.Summary(problem.Error())
+	for _, d := range designs {
+		if d.combination() != nil || !slices.ContainsFunc(d.Candidates, func(k *v1.Candidate) bool {
+			return d.publishable(k) && !d.release(k.Submission.Id).GetReleased()
+		}) {
+			continue
+		}
+		if err := c.change(ctx, d.id, func(s *state) bool {
+			const cause = "shipping policy invalid"
+			if slices.ContainsFunc(s.History, func(h *v1.HistoryEntry) bool { return h.Cause == cause && h.Detail == why }) {
+				return false
+			}
+			c.history(s, controllerActor, "", cause, why, subject(designKind, s.id))
+			s.notify(owner, s.id, cause)
+			return true
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // managed reports whether the repository's lane decides when this record's
@@ -678,11 +706,15 @@ func settled(r *v1.Release) bool {
 func frozen(designs []*state, b *v1.ShippingBatch) bool {
 	return !slices.ContainsFunc(b.Members, func(m *v1.ShippingMember) bool {
 		s := find(designs, m.Design)
-		if s == nil || s.closed() {
-			return true
+		if s == nil {
+			return false
+		}
+		if s.Delivered != nil {
+			// Fulfillment ends its authority for anything not published yet.
+			return !s.release(m.Candidate).GetReleased()
 		}
 		k := s.candidate(m.Candidate)
-		return k == nil || k.Revision != m.Revision || !s.accepted(k)
+		return s.closed() || k == nil || k.Revision != m.Revision || !s.accepted(k)
 	})
 }
 

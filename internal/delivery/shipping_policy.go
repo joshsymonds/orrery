@@ -39,7 +39,7 @@ type shippingPolicy struct {
 	// in the order that a rollout reaches them.
 	Stages []rollout.Stage `json:"stages"`
 
-	version, revision string
+	version string
 }
 
 type artifactPolicy struct {
@@ -63,16 +63,22 @@ func readPolicy(ctx context.Context, repo, revision string) (*shippingPolicy, er
 	if err != nil || version == "" {
 		return nil, errors.Join(err)
 	}
-	p := &shippingPolicy{version: version, revision: revision}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err = decoder.Decode(p); err == nil {
-		err = p.validate()
-	}
+	p, err := parsePolicy(data)
 	if err != nil {
 		return nil, fmt.Errorf("%s %s at %s: %w", policyFile, version, revision, err)
 	}
+	p.version = version
 	return p, nil
+}
+
+func parsePolicy(data []byte) (*shippingPolicy, error) {
+	p := new(shippingPolicy)
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(p); err != nil {
+		return nil, fmt.Errorf("read the policy: %w", err)
+	}
+	return p, p.validate()
 }
 
 func (p *shippingPolicy) validate() error {

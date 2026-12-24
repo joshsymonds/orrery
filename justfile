@@ -286,7 +286,7 @@ postgres-test:
 
 # Lint, coverage, typed-client, and generated-code checks. The pin check runs first. cover's test-budget lines are
 # printed again last.
-check: reap-test-tmux reap-test-holders pin-check doc-cites lint lint-cache-test proto-lint proto-breaking cover sqlc-diff gen-diff web-check web-page alert-check lint-test test-deadline-test test-budget-test postgres-test
+check: reap-test-tmux reap-test-holders pin-check doc-cites lint lint-cache-test proto-lint proto-breaking cover sqlc-diff gen-diff web-check web-page alert-check lint-test test-deadline-test test-budget-test hosted-ci-test postgres-test
     cat test-artifacts/test-budget.lines
 
 # Stop the tmux servers tests started and outlived: a test binary that is killed, times out or panics runs no cleanup,
@@ -325,6 +325,10 @@ test-deadline-test:
 # Test scripts/test-budget.sh, the per-package CPU budget check, against synthetic records and baselines.
 test-budget-test:
     scripts/test-budget-test.sh
+
+# Test the reading of hosted CI results against a fake gh.
+hosted-ci-test:
+    scripts/hosted-ci-test.sh
 
 # Test scripts/lint.sh after the checkout its Go build cache came from is deleted: with -trimpath, lint opens the deleted
 # checkout's cgo file, and scripts/lint.sh, which runs without -trimpath, passes. Lints two checkouts of the tree, so it
