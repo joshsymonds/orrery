@@ -122,12 +122,7 @@ if [[ $bin == go && ${1:-} == test ]]; then
     if [[ ! -v parallel ]]; then
         parallel=$slots
         if [[ -f $helper ]]; then
-            # Hosted runners otherwise serialize hundreds of mostly waiting
-            # integration tests in pairs, exhausting the 8m package guard.
-            if [[ ${GITHUB_ACTIONS:-} == true ]] && (( parallel < 4 )); then
-                parallel=4
-            fi
-            parallel=$(pgtest_parallelism "$parallel") || exit 1
+            parallel=$(pgtest_parallelism "$slots") || exit 1
         fi
         defaults+=("-parallel=$parallel")
     fi

@@ -106,7 +106,7 @@ launch() {
         settings+=("$1")
         shift
     done
-    env -u GITHUB_ACTIONS -u GOMAXPROCS -u ORRERY_TEST_PG_TMPDIR GOFLAGS=-trimpath PATH="$root/bin:$PATH" \
+    env -u GOMAXPROCS -u ORRERY_TEST_PG_TMPDIR GOFLAGS=-trimpath PATH="$root/bin:$PATH" \
         ORRERY_TEST_CPU_FILE="$record" "${settings[@]}" "$root/tree/scripts/batch" go test "$@" 2>"$root/stderr"
 }
 batch() {
@@ -121,13 +121,6 @@ check "standalone launcher preserves explicit scratch and sizes the fixture" \
     "$(batch GOMAXPROCS=4 ORRERY_TEST_PG_TMPDIR="$root/fixture")" \
     "$root/fixture | test -p=2 -parallel=2 -timeout=8m -race ./pkg"
 cp "$helper" "$root/tree/internal/store/pgtest/"
-
-check "hosted checks overlap waiting tests without starting more packages" \
-    "$(batch GITHUB_ACTIONS=true GOMAXPROCS=4)" \
-    "$root/shm | test -p=2 -parallel=4 -timeout=8m -race ./pkg"
-check "hosted checks honor explicit parallelism" \
-    "$(batch GITHUB_ACTIONS=true GOMAXPROCS=4 -parallel=1)" \
-    "$root/shm | test -p=2 -parallel=1 -timeout=8m -race ./pkg"
 
 check "64 CPUs share eight packages by eight tests and eight GiB of scratch" "$(batch)" \
     "$root/shm | test -p=8 -parallel=8 -timeout=8m -race ./pkg"

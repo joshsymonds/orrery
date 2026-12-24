@@ -53,7 +53,34 @@ cover:
     # scripts/test-deadline.sh appends each package's CPU seconds to the record, checked against the baseline below.
     record="$artifacts/test-budget.record"
     : >"$record"
-    env -u TMUX -u TMUX_PANE TMPDIR=/var/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" scripts/test-deadline.sh go test -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$PWD/coverage.out" -artifacts -outputdir "$artifacts" ./... || rc=$?
+    run_coverage() {
+        local profile=$1
+        shift
+        env -u TMUX -u TMUX_PANE TMPDIR=/var/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" scripts/test-deadline.sh go test -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$profile" -artifacts -outputdir "$artifacts" "$@" || rc=$?
+    }
+    if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+        # One integration binary can exceed the hang guard on a hosted runner.
+        # Keep all other packages together, then partition the integration
+        # tests with complementary -run and -skip filters on top-level names.
+        integration=$(go list ./internal/integration)
+        go list ./... > "$dir/packages"
+        grep -Fxq "$integration" "$dir/packages"
+        grep -Fxv "$integration" "$dir/packages" > "$dir/others"
+        mapfile -t others < "$dir/others"
+        run_coverage "$PWD/coverage.out" "${others[@]}"
+        run_coverage "$dir/other.out" -skip '^TestDelivery' "$integration"
+        run_coverage "$dir/first.out" -run '^TestDelivery[A-L]' "$integration"
+        run_coverage "$dir/rest.out" -run '^TestDelivery' -skip '^TestDelivery[A-L]' "$integration"
+        # go tool cover sums counts for repeated blocks in atomic mode.
+        if (( rc == 0 )); then
+            for profile in "$dir"/{other,first,rest}.out; do
+                test "$(head -1 "$profile")" = 'mode: atomic'
+                tail -n +2 "$profile" >> coverage.out
+            done
+        fi
+    else
+        run_coverage "$PWD/coverage.out" ./...
+    fi
     if [ "$rc" -ne 0 ]; then
         exit "$rc"
     fi
