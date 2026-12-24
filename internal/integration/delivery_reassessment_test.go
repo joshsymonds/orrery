@@ -7,12 +7,20 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
-func TestDeliveryReduceChecks(t *testing.T) {
+func TestDeliveryReduceChecks(t *testing.T)      { reduceChecks(t, false) }
+func TestDeliveryRemoveFailedCheck(t *testing.T) { reduceChecks(t, true) }
+
+func reduceChecks(t *testing.T, failed bool) {
+	t.Helper()
 	p := newDeliveryProject(t)
 	daemon := p.startOrreryd(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	original := p.agreement()
-	original["checks"] = []string{"./check", "test -x ./list"}
+	second := "test -x ./list"
+	if failed {
+		second = "test -x ./obsolete"
+	}
+	original["checks"] = []string{"./check", second}
 	if code, b := p.request(t, "Agree", original); code != 200 {
 		t.Fatal(b)
 	}
@@ -24,9 +32,14 @@ func TestDeliveryReduceChecks(t *testing.T) {
 	e.act(t, "sub", "submit", fields{"id": "fixed"})
 	e.finish(t, "ready", "Ready")
 	p.accept(t)
-	d = p.next(t, "Director", "accepted")
-	d.send(t, fields{"prose": "Awaiting owner feedback"})
-	p.returned(t, d.Session)
+	if failed {
+		e = p.next(t, "Engineer", "mandatory check failed")
+		p.until(t, func(s *v1.Design) bool { return s.Reviews[0].Conclusion != 0 })
+	} else {
+		d = p.next(t, "Director", "accepted")
+		d.send(t, fields{"prose": "Awaiting owner feedback"})
+		p.returned(t, d.Session)
+	}
 	a := p.agreement()
 
 	a["operationId"] = "drop-check"
@@ -35,6 +48,10 @@ func TestDeliveryReduceChecks(t *testing.T) {
 		t.Fatal(b)
 	}
 	d = p.next(t, "Director", "amendment")
+	if failed {
+		e.finish(t, "blocked", "Obsolete check removed by owner")
+		p.returned(t, e.Session)
+	}
 	d.generation = 2
 	d.act(t, "keep", "retain", fields{
 		"subject":     fields{"kind": "SUBJECT_KIND_CANDIDATE", "id": "fixed"},
@@ -200,4 +217,55 @@ func TestDeliveryEngineerLaunch(t *testing.T) {
 	}
 	p.control(t, "recover", "retry", failed)
 	p.next(t, "Engineer", "retry")
+}
+
+func TestDeliveryPartialAmend(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	rejected := p.repair(t)
+	r := p.next(t, "Reviewer", "candidate")
+	r.finish(t, "changes_requested", "Handle two arguments and check on phone")
+	e := p.next(t, "Engineer", "correction")
+	e.run(t, fields{"argv": []string{"sh", "-ec", `sed -i '2i if [ "$#" -eq 2 ]; then echo "[$1,$2]"; exit; fi' list
+ git -c user.name=Example -c user.email=writer@example.test commit -qam corrected --amend`}}, true)
+	amended := e.run(t, fields{"argv": []string{"git", "rev-parse", "HEAD"}}, true)
+	e.act(t, "needphone", "wait", fields{"event": "device", "detail": "Still need device"})
+	e.finish(t, "blocked", "Amended the fix. Awaiting verification on phone before submitting.")
+	s := p.returned(t, e.Session)
+	i := s.Invocations[3]
+	wantExit(t, daemon.stop(t), 0)
+	daemon = p.startOrreryd(t, true)
+	p.control(t, "online", "signal", fields{"event": "device", "detail": "phone ready"})
+	next := p.next(t, "Engineer", "device")
+	head := next.run(t, fields{"argv": []string{"git", "rev-parse", "HEAD"}}, true)
+	if i.Revision != amended || head != amended {
+		t.Errorf("amended %s, rejected %s, resumed %s", amended, rejected, head)
+	}
+}
+func TestDeliveryRestoreReplaced(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	p.repair(t)
+	p.accept(t)
+	d := p.ship(t)
+	d.finish(t, "done", "Pending device verification")
+	p.returned(t, d.Session)
+	if err := os.WriteFile(p.target, []byte("#!"+p.shell+"\necho replacement\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	p.control(t, "restore", "grant", fields{"candidate": "fixed", "destinations": []string{p.target}})
+	if s := p.inspect(t, 0).Design; s.Releases[0].Released {
+		t.Fatal("fresh grant trusted obsolete receipt")
+	}
+	sh := p.next(t, "Shipper", "accepted")
+	result := sh.act(t, "restore-file", "publish", p.target)
+	if !result.GetEffect().GetChanged() {
+		t.Fatal(result)
+	}
+	sh.finish(t, "released", "Restored")
+	if s := p.returned(t, sh.Session); !s.Releases[0].Released || len(s.Releases[0].Attempts) != 2 {
+		t.Fatal(s.Releases)
+	}
 }
