@@ -345,3 +345,62 @@ func TestDeliveryReleaseOverlap(t *testing.T) {
 	d := p.next(t, "Director", "released")
 	p.fulfill(t, d)
 }
+
+func TestDeliveryAssemblyResume(t *testing.T) {
+	p, d := routingSetup(t)
+	d.act(t, "one", "commission", orderedChange("wire", "wire"))
+	wire := p.next(t, "Engineer", "commission")
+	a := orderedChange("render", "list")
+	a["integrates"] = []string{"wire"}
+	d.act(t, "two", "commission", a)
+	e := p.next(t, "Engineer", "commission")
+	d.send(t, fields{"prose": "Combine"})
+	p.returned(t, d.Session)
+	rev := wire.commit(t, "echo wire >wire")
+	wire.finish(t, "ready", "For assembly")
+	p.returned(t, wire.Session)
+	routingMerge(t, e, rev)
+	combined := e.commit(t, "sed -i 's/:-null/-/' list")
+	e.act(t, "need", "wait", fields{"event": "phone", "detail": "Exercise assembly before submission"})
+	e.finish(t, "blocked", "Assembly committed. Device needed before submission")
+	s := p.returned(t, e.Session)
+	p.control(t, "online", "signal", fields{"event": "phone", "detail": "Available"})
+	follow := p.next(t, "Engineer", "phone")
+	head := follow.run(t, fields{"argv": []string{"git", "rev-parse", "HEAD"}}, true)
+	if head != combined || s.Invocations[2].OutsideScope {
+		t.Fatal("lost partial assembly", head, s.Invocations[2])
+	}
+	follow.act(t, "offer", "submit", fields{"id": "combined", "changes": []string{"wire", "render"}})
+	follow.finish(t, "ready", "Combined on the verified device")
+	p.next(t, "Reviewer", "candidate")
+}
+
+func TestDeliveryAddedCheck(t *testing.T) {
+	p, d := routingSetup(t)
+	d.act(t, "work", "commission", orderedChange("render", "list"))
+	d.send(t, fields{"prose": "Review"})
+	p.returned(t, d.Session)
+	e := p.next(t, "Engineer", "commission")
+	head := e.commit(t, "sed -i 's/:-null/-/' list")
+	e.act(t, "offer", "submit", fields{"id": "fixed"})
+	e.finish(t, "ready", "Fixed")
+	p.accept(t)
+	d = p.next(t, "Director", "accepted")
+	d.send(t, fields{"prose": "Owner adding one check"})
+	p.returned(t, d.Session)
+	a := p.agreement()
+	a["operationId"], a["expectedGeneration"] = "plus", 1
+	a["checks"] = []string{"./check", "test -x ./list"}
+	if code, b := p.request(t, "Agree", a); code != 200 {
+		t.Fatal(b)
+	}
+	d = p.next(t, "Director", "amendment")
+	d.generation = 2
+	d.act(t, "keep", "retain", fields{"subject": fields{"kind": "SUBJECT_KIND_CANDIDATE", "id": "fixed"}, "explanation": "Same software and review scope. Run the additional check."})
+	state := p.until(t, func(s *v1.Design) bool { return len(s.Candidates[0].Checks) == 2 })
+	extra := observed(t, state, state.Candidates[0].Checks[1])
+	if extra.Generation != 2 || extra.Revision != head || extra.GetExitCode() != 0 || extra.Argv[2] != "test -x ./list" || len(state.Reviews) != 1 || checkStarts(state) != 2 || len(state.Invocations) != 5 {
+		t.Fatal(extra, state.Invocations)
+	}
+	d.act(t, "finish", "fulfill", fields{"explanation": "Accepted behavior and additional check verified"})
+}

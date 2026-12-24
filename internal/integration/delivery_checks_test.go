@@ -139,6 +139,7 @@ func TestDeliveryRemovedInFlight(t *testing.T) {
 	e := p.next(t, "Engineer", "commission")
 	e.commit(t, "sed -i 's/:-null/-/' list")
 	e.act(t, "sub", "submit", fields{"id": "fixed"})
+	e.act(t, "exercise", "wait", fields{"event": "device", "detail": "Check on device when online"})
 	e.finish(t, "ready", "Ready")
 	p.accept(t)
 	guard, stop := waittest.Guard(t)
@@ -170,6 +171,21 @@ func TestDeliveryRemovedInFlight(t *testing.T) {
 		if len(s.Invocations) != len(before.Invocations) || observed(t, s, "check/fixed/1").GetExitCode() != 9 {
 			t.Fatal("obsolete check triggered work", s.Invocations)
 		}
+		d.send(t, fields{"prose": "Pending device exercise"})
+		p.returned(t, d.Session)
+		if code, b := p.request(t, "Control", fields{"designId": "list", "generation": 2, "operationId": "available", "signal": fields{"event": "device", "detail": "Available"}}); code != 200 {
+			t.Fatal(b)
+		}
+		follow := p.next(t, "Engineer", "device")
+		follow.generation = 2
+		follow.act(t, "deviceok", "observe", fields{"text": "Device verified"})
+		follow.finish(t, "ready", "Verified")
+		after := p.returned(t, follow.Session)
+		if after.Changes[0].Phase != "accepted" {
+			t.Fatal("obsolete check blocked resumed work", after.Changes[0])
+		}
+		d = p.next(t, "Director", "accepted")
+		d.generation = 2
 		d.act(
 			t,
 			"finish",
