@@ -78,7 +78,11 @@ func TestDeliveryJ4(t *testing.T) {
 				i.finish(t, status, "Done. Is it sufficient?")
 			}
 			s := p.until(t, func(s *v1.Design) bool { return len(s.Notices) > 0 })
-			e.notice(t, "patch")
+			if status == "blocked" {
+				e.notice(t, "patch", "uncommitted", i.Session)
+			} else {
+				e.notice(t, "patch")
+			}
 			if status == "done" || status == "blocked" {
 				_, body := p.request(t, "Inspect", fields{"designId": "list", "part": "work", "id": "patch"})
 				if !strings.Contains(body, "ASSIGNMENT_OUTCOME_"+strings.ToUpper(status)) {

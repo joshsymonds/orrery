@@ -12,8 +12,12 @@ func TestDeliveryFollowupReplacement(t *testing.T) {
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	rev := e.commit(t, `sed -i 's/:-null/-/' list`)
+	e.run(t, fields{"argv": []string{"sh", "-c", "echo partial >example"}}, true)
 	p.control(t, "replace", "replaceEngineer", "render")
 	next := p.next(t, "Engineer", "replacement")
+	if !strings.Contains(next.Prompt, "uncommitted") || !strings.Contains(next.Prompt, e.Session) {
+		t.Error("replacement missing the previous checkout's uncommitted work")
+	}
 	head := next.run(t, fields{"argv": []string{"git", "rev-parse", "HEAD"}}, true)
 	e.finish(t, "blocked", "Replaced")
 	s := p.returned(t, e.Session)
@@ -60,13 +64,17 @@ func TestDeliveryFollowupAssignment(t *testing.T) {
 		},
 	)
 	i := p.next(t, "Implementer", "assignment")
+	e.run(t, fields{"argv": []string{"sh", "-c", "echo partial >>list"}}, true)
 	e.finish(t, "blocked", "Waiting on patch")
 	if s := p.returned(t, e.Session); len(s.Invocations) != 3 {
 		t.Fatal("unexpected escalation", s.Invocations[3].Cause)
 	}
 	i.commit(t, "echo sample >example")
 	i.finish(t, "done", "Example written")
-	p.next(t, "Engineer", "assignment returned")
+	next := p.next(t, "Engineer", "assignment returned")
+	if !strings.Contains(next.Prompt, "uncommitted") || !strings.Contains(next.Prompt, e.Session) {
+		t.Error("resumed Engineer missing uncommitted work")
+	}
 }
 
 func TestDeliveryFollowupResume(t *testing.T) {
