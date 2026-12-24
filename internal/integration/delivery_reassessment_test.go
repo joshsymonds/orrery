@@ -122,7 +122,11 @@ func TestDeliveryAwaitOwnAcceptance(t *testing.T) {
 	d.act(t, "finish", "fulfill", fields{"explanation": "Acceptance fulfills the Design"})
 }
 
-func TestDeliveryAcceptanceRetry(t *testing.T) {
+func TestDeliveryAcceptanceRetry(t *testing.T) { acceptanceRetry(t, false) }
+func TestDeliveryRetainRetry(t *testing.T)     { acceptanceRetry(t, true) }
+
+func acceptanceRetry(t *testing.T, amend bool) {
+	t.Helper()
 	p := newDeliveryProject(t)
 	daemon := p.startOrreryd(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
@@ -144,6 +148,26 @@ func TestDeliveryAcceptanceRetry(t *testing.T) {
 	p.until(t, func(s *v1.Design) bool { return s.Reviews[0].Conclusion != 0 })
 	if err := os.WriteFile(p.root+"/available", []byte("now available"), 0600); err != nil {
 		t.Fatal(err)
+	}
+	if amend {
+		a["operationId"], a["expectedGeneration"], a["constraints"] = "amend", 1, "Leave README alone"
+		if code, b := p.request(t, "Agree", a); code != 200 {
+			t.Fatal(b)
+		}
+		next.finish(t, "blocked", "Test resource was offline")
+		p.returned(t, next.Session)
+		d = p.next(t, "Director", "amendment")
+		d.generation = 2
+		d.act(t, "keep", "retain", fields{"subject": fields{"kind": "SUBJECT_KIND_CANDIDATE", "id": "fixed"}, "explanation": "README unchanged. Same Review applies."})
+		decision := fields{"explanation": "Repair independently accepted"}
+		d.run(t, fields{"tool": "delivery_act", "input": fields{"designId": "list", "generation": 2, "operationId": "early", "fulfill": decision}}, false)
+		d.act(t, "retry", "retryCheck", "check/fixed/0")
+		state := p.until(t, func(s *v1.Design) bool { return s.Changes[0].Phase == "accepted" })
+		if len(state.Invocations) != 5 || len(state.Reviews) != 1 || checkStarts(state) != 2 || observed(t, state, "check/fixed/0").GetExitCode() == 0 {
+			t.Fatal(state.Invocations)
+		}
+		d.act(t, "finish", "fulfill", decision)
+		return
 	}
 	next.act(t, "redo", "retryCheck", "check/fixed/0")
 	p.until(t, func(s *v1.Design) bool { return s.Changes[0].Phase == "accepted" })
