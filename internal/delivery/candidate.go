@@ -137,12 +137,7 @@ func (s *state) accepted(k *v1.Candidate) bool {
 			return false
 		}
 	}
-	for _, r := range slices.Backward(s.Reviews) {
-		if r.Candidate == k.Submission.Id && r.Generation == k.Generation {
-			return r.Conclusion == v1.Conclusion_CONCLUSION_ACCEPTED
-		}
-	}
-	return false
+	return s.lastReview(k).GetConclusion() == v1.Conclusion_CONCLUSION_ACCEPTED
 }
 
 // Without an artifact there is no installation to commission. In the
@@ -356,18 +351,19 @@ func (s *state) retryReview(i *v1.Invocation, id string) error {
 		i.Role != director && (i.Role != engineer || !slices.Contains(k.Submission.Changes, i.Subject.Id)) {
 		return denied("select a current Candidate in your commission")
 	}
-	for _, r := range slices.Backward(s.Reviews) {
-		if r.Candidate == id {
-			prior := s.invocation(r.Execution)
-			if r.Conclusion == v1.Conclusion_CONCLUSION_INCONCLUSIVE ||
-				r.Conclusion == v1.Conclusion_CONCLUSION_UNSPECIFIED && prior != nil && !prior.Stopped &&
-					prior.Fault != "" {
-				return s.retry(r.Execution)
-			}
-			break
-		}
+	if r := s.lastReview(k); r != nil && !s.invocation(r.Execution).GetStopped() {
+		return s.retry(r.Execution)
 	}
 	return stale("select an inconclusive or failed Review")
+}
+
+func (s *state) lastReview(k *v1.Candidate) *v1.Review {
+	for _, r := range slices.Backward(s.Reviews) {
+		if r.Candidate == k.Submission.Id && r.Generation == k.Generation {
+			return r
+		}
+	}
+	return nil
 }
 
 func (s *state) reviewFinding(i *v1.Invocation, f *v1.Finding) bool {

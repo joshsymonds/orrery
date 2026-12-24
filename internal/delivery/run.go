@@ -406,12 +406,7 @@ func (s *state) assessmentBlocked(k *v1.Candidate) bool {
 			return true
 		}
 	}
-	for _, r := range slices.Backward(s.Reviews) {
-		if r.Candidate == k.Submission.Id && r.Generation == k.Generation {
-			return r.Conclusion == v1.Conclusion_CONCLUSION_INCONCLUSIVE
-		}
-	}
-	return false
+	return s.lastReview(k).GetConclusion() == v1.Conclusion_CONCLUSION_INCONCLUSIVE
 }
 
 func (s *state) reviewed(i *v1.Invocation) {
@@ -761,15 +756,23 @@ func (s *state) contribution(ch *v1.Change) bool {
 		if w.Satisfied || w.Reason.Change != ch.Commission.Id {
 			continue
 		}
-		revision := s.contributionRevision(ch, w)
-		if revision != "" && s.currentRecipient(s.invocation(w.Recipient)) {
-			reply := &v1.Signal{Event: w.Reason.Event, Change: ch.Commission.Id, Detail: revision}
-			s.Signals = append(s.Signals, reply)
-			s.match(w, reply)
+		if s.offerContribution(ch, w) {
 			used = true
 		}
 	}
 	return used
+}
+
+// Either side of a dependency can become current last.
+func (s *state) offerContribution(ch *v1.Change, w *v1.Dependency) bool {
+	revision := s.contributionRevision(ch, w)
+	if revision == "" || !s.currentRecipient(s.invocation(w.Recipient)) {
+		return false
+	}
+	reply := &v1.Signal{Event: w.Reason.Event, Change: ch.Commission.Id, Detail: revision}
+	s.Signals = append(s.Signals, reply)
+	s.match(w, reply)
+	return true
 }
 
 // A contributor can correct its own paths on the combined base. The Engineer

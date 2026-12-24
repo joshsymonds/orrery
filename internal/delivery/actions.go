@@ -28,7 +28,9 @@ func (s *state) responsible(i *v1.Invocation) bool {
 	switch i.Role {
 	case engineer:
 		return s.change(i.Subject.Id).Engineer == i.Id
-	case reviewer, shipper:
+	case shipper:
+		return s.publishable(s.candidate(i.Subject.Id)) && s.latest(i)
+	case reviewer:
 		if i.Consultation != "" {
 			lead := s.invocation(i.Recipient)
 			return lead != nil && (lead.State == running || lead.Status == inconclusive) &&
@@ -340,7 +342,8 @@ func (s *state) match(w *v1.Dependency, signal *v1.Signal) {
 		}
 		if awaits(i) {
 			s.resume(i, w.Reason.Event)
-		} else {
+		} else if i.Role != implementer {
+			// An Implementer's own Engineer already has the local result.
 			s.direct(i.Id, w.Reason.Event, s.agreement().Base)
 		}
 	case running, queued:

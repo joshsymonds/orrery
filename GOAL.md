@@ -587,3 +587,17 @@ results and subscription usage. They are not estimates of tokens or cost.
   explicit retry, and available contributions can progress independently.
   29 focused journeys, delivery package tests and lint passed. Reassess
   both conformance and engineering independently on this integrated source.
+- 9b1f6e8e7 passed gnomon preflight, check-changed (164s), full check
+  (84.6%, 97 package budgets, integration 105s) and native flake checks.
+  Astra reproduced a missed retained dependency, omitted first queued
+  owner message, stale Shipper wake and Director wake on a completed
+  Implementer's local answer. All four TestDeliveryResumption cases failed
+  at 284ea0a1b. The existing contribution and publication checks now apply
+  at resumption. The Director gets bounded queued messages with IDs and
+  one start. The Engineer keeps the local answer. 43 focused journeys passed.
+  At 7647e9661 TestDeliveryResolutionVerdictAfterExperiment also reproduced
+  an owner retry reopening acceptance after a scratch file. Share Review
+  lookup and preserve conclusive verdicts. 22 focused journeys, delivery
+  package tests and lint passed. One Release may cover many destinations,
+  with no extension of a completed Release to a new destination. Await
+  Fable on 9b1f6e8e7 before commissioning fresh independent reassessment.

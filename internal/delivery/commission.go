@@ -544,15 +544,24 @@ func (s *state) execution(intent v1.ExecutionIntent) error {
 
 func (s *state) retry(id string) error {
 	i := s.invocation(id)
-	if i != nil && i.Role == shipper && s.release(i.Subject.Id).GetReleased() {
-		return stale("already released")
-	}
-	if i != nil && i.Role == shipper && i.Generation != s.Generation && s.retryRetained(i) {
-		return nil
+	if i.GetRole() == shipper {
+		if s.release(i.Subject.Id).GetReleased() {
+			return stale("already released")
+		}
+		if i.Generation != s.Generation && s.retryRetained(i) {
+			return nil
+		}
 	}
 	if !s.authorized(i) || !s.latest(i) || i.State != ended ||
 		i.Fault == "" && i.Status != blocked && i.Status != inconclusive {
 		return stale("choose a failed, blocked or inconclusive current execution")
+	}
+	if i.Role == reviewer {
+		// A scratch checkout fault does not undo a recorded verdict.
+		v := s.lastReview(s.candidate(i.Subject.Id)).GetConclusion()
+		if v == v1.Conclusion_CONCLUSION_ACCEPTED || v == v1.Conclusion_CONCLUSION_CHANGES_REQUESTED {
+			return stale("select an inconclusive or failed Review")
+		}
 	}
 	s.resume(i, "retry")
 	return nil
@@ -627,6 +636,11 @@ func (s *state) retainChange(a *v1.Accounting) error {
 		}
 	}
 	s.retainEngineer(ch, prior)
+	for _, w := range s.Waits {
+		if !w.Satisfied && w.Reason.Change != "" {
+			s.offerContribution(s.change(w.Reason.Change), w)
+		}
+	}
 	return nil
 }
 

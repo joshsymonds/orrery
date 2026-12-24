@@ -87,12 +87,22 @@ func (p *page) start(v view) {
 func (p *page) director(v view) {
 	a := v.agreement
 	p.line("Intent", clip(a.GetIntent(), maxPrimary))
+	// Several messages can share one Director start, particularly during a pause.
+	var messages []string
 	for _, h := range slices.Backward(v.d.History) {
-		if h.Cause == "message" {
-			p.line("Owner message", clip(h.Detail, maxPrimary))
+		if h.Cause == "return" && h.Subject.GetKind() == v1.SubjectKind_SUBJECT_KIND_DESIGN {
 			break
 		}
+		if h.Actor == "owner" && h.Cause == "message" {
+			limit := maxExtract
+			if len(messages) == 0 {
+				limit = maxPrimary
+			}
+			messages = append(messages, facts(h.OperationId, clip(h.Detail, limit)))
+		}
 	}
+	slices.Reverse(messages)
+	p.list("Owner message", messages)
 	p.line("Constraints", clip(a.GetConstraints(), maxExtract))
 	p.line("Changed since generation "+fmt.Sprint(a.GetExpectedGeneration()), v.amended())
 	p.blueprints(a.GetBlueprints())
