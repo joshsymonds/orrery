@@ -952,6 +952,7 @@ func (w *sessionWatch) state(
 		Background:        w.backgroundRows(w.now().Unix()),
 		Blocking:          w.blocking,
 	}
+	showGoal(state.Session, history.GoalData, w.now(), true)
 	if w.transcript != "" {
 		state.Context = &orreryv1.ConversationContext{Tokens: w.figure.Tokens, Window: w.figure.Window}
 	}

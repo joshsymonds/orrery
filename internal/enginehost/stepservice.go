@@ -34,6 +34,7 @@ type StepCommands interface {
 
 // stepService implements the Steps RPCs over steps.
 type stepService struct {
+	goals *Goals
 	steps StepCommands
 }
 
@@ -54,7 +55,7 @@ func (s *stepService) StartStep(
 	ctx context.Context,
 	req *connect.Request[v1.StartStepRequest],
 ) (*connect.Response[v1.StartStepResponse], error) {
-	if err := s.ready(req.Header().Get(protocol.HeaderSession)); err != nil {
+	if err := s.admitGoalStart(ctx, req); err != nil {
 		return nil, err
 	}
 	// A step's end goes back to its caller, so a call that names no caller is refused before anything is started.

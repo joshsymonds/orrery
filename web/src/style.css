@@ -1712,3 +1712,13 @@ button.link { min-height: 0; padding: 0; border: 0; border-radius: 0; background
 @media (prefers-reduced-motion: reduce) {
   .glyph[data-state="working"] .arc, .glyph[data-state="interrupting"] { animation: none; }
 }
+
+.goal-panel {
+  max-height: 24vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: var(--o-space-4) var(--o-space-8);
+  font: var(--o-type-small);
+}
+.goal-panel summary { cursor: pointer; }
+.goal-panel button { margin: var(--o-space-4) var(--o-space-8) 0 0; padding: var(--o-space-4) var(--o-space-8); }

@@ -68,7 +68,7 @@ func Listen(socketPath string) (net.Listener, error) {
 type ServeConfig struct {
 	Delivery enginev1connect.DeliveryHandler
 	Designs  enginev1connect.DesignsHandler
-	Goals    enginev1connect.GoalsHandler
+	Goals    *Goals
 	// OwnerPeer checks provenance for Design decisions without restricting ordinary prompts.
 	OwnerPeer func(context.Context) bool
 	Commands  Commands
@@ -150,9 +150,16 @@ func newServiceMux(cfg ServeConfig) *http.ServeMux {
 		mux.Handle(enginev1connect.NewDesignsHandler(cfg.Designs, opts...))
 	}
 	mux.Handle(enginev1connect.NewEngineHandler(
-		&service{commands: cfg.Commands, rows: cfg.Rows, steps: cfg.Steps, ownerPeer: cfg.OwnerPeer}, opts...,
+		&service{
+			goals:     cfg.Goals,
+			commands:  cfg.Commands,
+			rows:      cfg.Rows,
+			steps:     cfg.Steps,
+			ownerPeer: cfg.OwnerPeer,
+		},
+		opts...,
 	))
-	mux.Handle(enginev1connect.NewStepsHandler(&stepService{steps: cfg.Steps}, opts...))
+	mux.Handle(enginev1connect.NewStepsHandler(&stepService{steps: cfg.Steps, goals: cfg.Goals}, opts...))
 	mux.Handle(enginev1connect.NewCronsHandler(cronService{crons: cfg.Crons}, opts...))
 	mux.Handle(NewChangesHandler(cfg.Changes, opts...))
 	mux.Handle(enginev1connect.NewPaneSendsHandler(paneSendService{sends: cfg.PaneSends, now: time.Now}, opts...))
@@ -301,6 +308,7 @@ func takeContext(request, server context.Context) (context.Context, context.Canc
 // service implements the Engine RPCs over commands, and its archive RPCs over rows. steps, when set, names the step ids
 // the engine refuses.
 type service struct {
+	goals     *Goals
 	ownerPeer func(context.Context) bool
 	commands  Commands
 	rows      RowArchiver
@@ -344,7 +352,9 @@ func (s *service) Start(
 		return nil, err
 	}
 	if req.Msg.Goal != nil && (s.ownerPeer == nil || !s.ownerPeer(ctx)) {
-		return nil, errors.Join(connect.NewError(connect.CodePermissionDenied, errors.New("start a Goal from an owner client")))
+		return nil, errors.Join(
+			connect.NewError(connect.CodePermissionDenied, errors.New("start a Goal from an owner client")),
+		)
 	}
 	id, err := s.commands.Start(ctx, StartRequest{
 		Goal:          req.Msg.Goal,
@@ -372,6 +382,9 @@ func (s *service) Say(
 	}
 	if err := s.refuseStep(ctx, req.Msg.GetId()); err != nil {
 		return nil, err
+	}
+	if s.goals != nil && isGoalCommand(req.Msg.Text) {
+		return s.goalCommand(ctx, req.Msg)
 	}
 	if err := s.commands.Say(ctx, SayRequest{
 		OwnerVerified: s.ownerPeer != nil && s.ownerPeer(ctx),

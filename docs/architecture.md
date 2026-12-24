@@ -343,3 +343,16 @@ Each row gives a decision, its reason, and the code that carries it. A reason is
 | A read-only step runs in a detached worktree at its start commit. | A checkout that moves during a read-only step fails its return, which is sent back to restore the checkout, so a reviewing step cannot change the tree it reviews unnoticed. A writing step never runs in the main working tree. | [`addReadOnlyStep`](../internal/enginehost/step.go) |
 | A pane closes only after its Claude conversation is archived. | The archive keeps the session id, so `orrery open` can resume the conversation after the pane is gone. | [`closer.Close`](../internal/closer/closer.go) |
 | Every routing event is logged as one JSON line. | An owner can see after the fact why a notice was held, sent, or ended. | [`route.Log`](../internal/route/log.go) |
+
+## Goal reconciliation
+
+The controller keeps the Goal snapshot, version, operation fingerprints, history and event cursor in PostgreSQL.
+An opening Goal and its execution commit together. Changes advance by compare-and-swap and publish a session change.
+The execution ID ties provider observations in the usage ledger to the work window. The controller reads the existing
+trace and never inserts a second spend record.
+
+The cron scheduler runs the same reconciliation pass on startup, a wake or its next timer. The controller reads
+turn boundaries and interruptions after the cursor and resolves a named child against its durable step end. A receipt
+survives restart. A keyed continuation uses the existing prompt path. The step loop waits for explicit completion
+before processing its ordinary return. A tool, CLI command or authenticated conversation control reaches the same
+state transitions. Clients receive a compact projection through the headless list and conversation stream.

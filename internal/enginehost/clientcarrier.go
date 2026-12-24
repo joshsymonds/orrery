@@ -233,6 +233,7 @@ func clientNameOf(kind orreryv1.DeviceKind) string {
 func (c *ClientCarrier) engine() *service {
 	// The device registry has already authenticated this queued message.
 	return &service{
+		goals:     c.cfg.Goals,
 		commands:  c.cfg.Commands,
 		steps:     c.cfg.Steps,
 		ownerPeer: func(context.Context) bool { return c.cfg.OwnerPeer != nil },

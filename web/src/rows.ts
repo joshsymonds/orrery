@@ -178,7 +178,7 @@ export function rowsFrom(panes: Pane[], sessions: Session[], headless: HeadlessS
       model: session.model,
       state: session.state,
       summary: session.summary,
-      conversationSummary: session.conversationSummary,
+      conversationSummary: [session.goalSummary, session.conversationSummary].filter(Boolean).join(" · "),
       question: session.question,
       questionHash: "",
       tool: "",

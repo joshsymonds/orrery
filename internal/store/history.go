@@ -26,6 +26,7 @@ type EngineEvent struct {
 // row holds, empty when it has none. Host is the orrery name of the host the session runs on, or "" when none is
 // named. Unfinished is empty when the session has no unfinished block.
 type EngineHistory struct {
+	GoalData      []byte
 	Harness       string
 	Model         string
 	Effort        string
@@ -193,8 +194,13 @@ func readEngineHistory(
 			ParentToolUseID: text.ParentToolUseID, Kind: text.Kind, Text: text.Text,
 		})
 	}
+	data, e := queries.GetGoal(ctx, id)
+	if e != nil && !errors.Is(e, sql.ErrNoRows) {
+		return EngineHistory{}, fmt.Errorf("read goal: %w", e)
+	}
 	return EngineHistory{
-		Harness: session.Harness, Model: session.Model, Effort: session.Effort,
+		GoalData: data,
+		Harness:  session.Harness, Model: session.Model, Effort: session.Effort,
 		Kind: session.Kind, Dir: session.Dir, Host: session.Host, Title: session.Title,
 		FirstPrompt: session.FirstPromptText, State: session.State, Changed: session.Changed,
 		Seen: session.Seen, Question: session.Question, Reason: session.Reason,

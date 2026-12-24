@@ -80,6 +80,7 @@ func (s sessionsServer) ListHeadless(
 		session.PutOff = headlessPutOff(puts, row.ID, row.RequestID, row.State)
 		// Only the listed state takes the busy set. The fields above read the stored state.
 		session.State = busyState(busy, row.ID, session.State)
+		showGoal(session, row.GoalData, now, false)
 		session.ContextFigure = s.contexts.figure(transcriptPath(s.home, row.Dir, row.ClaudeSession))
 		sessions = append(sessions, session)
 	}

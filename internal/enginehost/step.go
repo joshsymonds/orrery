@@ -317,12 +317,8 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		Schema: start.Schema, Host: stepSessionHost(hostName, s.host), Files: host,
 		ReadOnly: start.ReadOnly, Observer: run, Ops: []store.EngineOp{add},
 	}
-	if start.Goal != nil {
-		opening, e := openingGoal(id, start.Caller.Session, start.Goal, s.now())
-		if e != nil {
-			return s.refuseStart(ctx, id, cfg.cleanup, e)
-		}
-		step.Ops = append(step.Ops, opening)
+	if e := s.prepareGoal(ctx, start, &step); e != nil {
+		return s.refuseStart(ctx, id, cfg.cleanup, e)
 	}
 	if err = s.sessions.StartStep(ctx, step); err != nil {
 		// A shutdown can detach while the initial prompt is waiting for

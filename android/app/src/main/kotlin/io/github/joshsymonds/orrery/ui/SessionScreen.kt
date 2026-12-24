@@ -9,6 +9,11 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -354,6 +359,30 @@ internal fun SessionScreen(
                             scope.launch { sentTexts = sentTexts.filterNot { it.promptId == promptId } }
                         },
                     )
+                }
+                if (pane != null && pane.goalSummary.isNotEmpty()) {
+                    var expanded by remember(sessionId) { mutableStateOf(false) }
+                    Column(Modifier.heightIn(max = OrreryTokens.Space.twentyFour * 7).verticalScroll(rememberScrollState())) {
+                        Text(pane.goalSummary)
+                        Row {
+                            TextButton(onClick = { expanded = !expanded }) { Text("History") }
+                            pane.goalActions.forEach { action ->
+                                TextButton(onClick = {
+                                    scope.launch {
+                                        try {
+                                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                                sender.send("/goal $action", null) { }
+                                            }
+                                        } catch (e: Exception) {
+                                            if (e is kotlinx.coroutines.CancellationException) throw e
+                                            headNote = e.message ?: "Goal action failed"
+                                        }
+                                    }
+                                }) { Text(action) }
+                            }
+                        }
+                        if (expanded) pane.goalHistory.forEach { Text(it) }
+                    }
                 }
                 Dock(
                     facts = dockFactsOf(

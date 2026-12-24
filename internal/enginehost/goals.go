@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+
 	"github.com/joshsymonds/orrery/internal/delivery/peer"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/goal"
@@ -19,6 +20,11 @@ import (
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
 )
+
+const goalOwner = "owner"
+const goalCancelled = "cancelled"
+const goalControl = "goal_control"
+const goalWaiting = "waiting"
 
 // Goals serializes decisions with dispatch. Prompt IDs survive lost acknowledgments.
 type Goals struct {
@@ -28,6 +34,7 @@ type Goals struct {
 	StateDir string
 	Wake     func()
 	Logger   *slog.Logger
+	Steps    *Steps
 }
 
 func (c *Goals) load(ctx context.Context, id string) (goal.State, error) {
@@ -42,7 +49,14 @@ func (c *Goals) load(ctx context.Context, id string) (goal.State, error) {
 func goalWrite(g *goal.State, version int64) (store.GoalWrite, error) {
 	g.Revision = version + 1
 	data, err := json.Marshal(g)
-	return store.GoalWrite{ID: g.Session, Version: g.Revision, Active: g.Open(), Data: data}, errors.Join(err)
+	return store.GoalWrite{
+		ID:      g.Session,
+		Version: g.Revision,
+		Active:  g.Open() || g.Settling,
+		Data:    data,
+	}, errors.Join(
+		err,
+	)
 }
 
 func (c *Goals) save(ctx context.Context, g *goal.State, version int64) error {
@@ -53,7 +67,11 @@ func (c *Goals) save(ctx context.Context, g *goal.State, version int64) error {
 	return errors.Join(c.DB.ApplyEngine(ctx, []store.EngineOp{op}, time.Now()))
 }
 
-func (c *Goals) ApplyGoal(ctx context.Context, r *connect.Request[v1.ApplyGoalRequest]) (*connect.Response[v1.ApplyGoalResponse], error) {
+// ApplyGoal checks the socket peer before accepting a command.
+func (c *Goals) ApplyGoal(
+	ctx context.Context,
+	r *connect.Request[v1.ApplyGoalRequest],
+) (*connect.Response[v1.ApplyGoalResponse], error) {
 	actor := r.Header().Get(protocol.HeaderSession)
 	host := hostrelay.VerifiedSessionHost(ctx, r.Header(), actor)
 	if host == "" || actor == "" {
@@ -117,13 +135,23 @@ func (c *Goals) apply(ctx context.Context, actor, tool string, a goal.Command) (
 	if err != nil {
 		return nil, err
 	}
-	if actor != "" && actor != a.Session && actor != g.Caller {
+	if actor != a.Session && !visible(actor, &g) {
 		return nil, errors.New("target your own session or commissioned step")
 	}
 	if tool == "goal_get" {
 		g.Receipts = nil
 		return g, nil
 	}
+	return c.writeCommand(ctx, actor, tool, a, row, g)
+}
+
+func (c *Goals) writeCommand(
+	ctx context.Context,
+	actor, tool string,
+	a goal.Command,
+	row store.EngineRow,
+	g goal.State,
+) (any, error) {
 	if strings.TrimSpace(a.Operation) == "" {
 		return nil, errors.New("supply a stable operationId")
 	}
@@ -144,65 +172,58 @@ func (c *Goals) apply(ctx context.Context, actor, tool string, a goal.Command) (
 	if a.Expected != 0 && a.Expected != version {
 		return nil, errors.New("revision changed, use goal_get")
 	}
-	if err = c.mutate(ctx, &g, row, actor, tool, a); err != nil {
-		return nil, err
+	if mutateErr := c.mutate(ctx, &g, row, actor, tool, a); mutateErr != nil {
+		return nil, mutateErr
 	}
 	g.Receipts[key] = digest
-	if err = c.save(ctx, &g, version); err != nil {
-		return nil, err
+	if saveErr := c.save(ctx, &g, version); saveErr != nil {
+		return nil, saveErr
 	}
-	c.Wake()
+	c.afterCommand(ctx, &g, tool, a)
+	g.History = nil
 	g.Receipts = nil
 	return g, nil
 }
 
-func (c *Goals) mutate(ctx context.Context, g *goal.State, row store.EngineRow, actor, tool string, a goal.Command) error {
+func (c *Goals) afterCommand(ctx context.Context, g *goal.State, tool string, a goal.Command) {
+	if g.Status == goalCancelled {
+		c.stopLimited(ctx, g)
+	}
+	if tool == goalControl && a.Action == "resume" {
+		c.Manager.allowGoal(g.Session)
+	}
+	c.Wake()
+}
+
+func (c *Goals) mutate(
+	ctx context.Context,
+	g *goal.State,
+	row store.EngineRow,
+	actor, tool string,
+	a goal.Command,
+) error {
 	now := time.Now()
 	g.Expire(now)
 	if tool == "goal_update" {
-		if actor != "" && actor != a.Session || a.Spec != (goal.Spec{}) {
-			return errors.New("only report on your own goal")
-		}
-		if a.Status == "waiting" {
-			step, err := c.DB.Step(ctx, a.Dependency)
-			if err != nil || step.Caller != a.Session {
-				return errors.New("name a step you commissioned")
-			}
-		}
-		return errors.Join(g.Report(a, now))
+		return c.report(ctx, g, actor, a, now)
 	}
-	if actor != "" && actor == a.Session {
-		seq, words, err := c.DB.DesignInstruction(ctx, actor)
-		if row.Kind != store.KindEngine || err != nil || seq <= g.Instruction || strings.TrimSpace(words) == "" || words != a.Instruction {
-			return errors.New("quote the latest unused owner instruction verbatim or report with goal_update")
-		}
-		g.Instruction = seq
+	if err := c.authorize(ctx, g, row, actor, a); err != nil {
+		return err
 	}
 	switch tool {
-	case "goal_control":
-		if actor != "" && actor != a.Session && a.Action == "extend" {
+	case goalControl:
+		if actor != "" && actor != a.Session && (a.Action == "extend" || a.Action == "amend") {
 			return errors.New("ask the owner to extend delegated limits")
 		}
 		return errors.Join(g.Control(a, now))
 	case "goal_set":
-		if g.ID != "" {
-			return errors.New("goal already established, use goal_control")
-		}
-		if row.Kind != store.KindEngine {
-			return errors.New("commission a step goal at step_start")
-		}
-		cursor, err := c.DB.GoalCursor(ctx, a.Session)
-		if err != nil {
-			return fmt.Errorf("goal cursor: %w", err)
-		}
-		g.Cursor = cursor
-		g.Ready = row.State != string(protocol.StateWorking)
-		return errors.Join(g.Set(a.Session, "owner", a.Spec, now))
+		return c.establish(ctx, g, row, actor, a, now)
 	default:
 		return errors.New("unknown goal command")
 	}
 }
 
+// Pass reconciles open executions and returns their earliest deadline.
 func (c *Goals) Pass(ctx context.Context, now time.Time) time.Time {
 	ids, err := c.DB.GoalSessions(ctx, false)
 	if err != nil {
@@ -244,12 +265,13 @@ func (c *Goals) observe(ctx context.Context, g *goal.State, now time.Time) error
 			g.End(end.Failed, end.Interrupted, now)
 		}
 	}
-	if g.Status == "waiting" {
+	if g.Status == goalWaiting {
 		step, e := c.DB.Step(ctx, g.Dependency)
 		if e != nil {
 			return fmt.Errorf("dependency: %w", e)
 		}
 		if step.End != "" {
+			g.Received = append(g.Received, g.Dependency)
 			g.Change("active", "received step "+g.Dependency+" "+step.End, now)
 			g.Dependency = ""
 			g.Ready = true
@@ -262,24 +284,28 @@ func (c *Goals) reconcile(ctx context.Context, id string, now time.Time) (time.T
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	g, err := c.load(ctx, id)
+	if err == nil && g.Settling {
+		return time.Time{}, c.settle(ctx, &g, now)
+	}
 	if err != nil || !g.Open() {
 		return time.Time{}, err
 	}
 	version, cursor := g.Revision, g.Cursor
-	if !g.Expire(now) {
-		if err = c.observe(ctx, &g, now); err != nil {
-			return time.Time{}, err
-		}
+	if updateErr := c.advance(ctx, &g, now); updateErr != nil {
+		return time.Time{}, updateErr
 	}
 	if g.Revision != version || cursor != g.Cursor {
-		if err = c.save(ctx, &g, version); err != nil {
-			return time.Time{}, err
+		if saveErr := c.save(ctx, &g, version); saveErr != nil {
+			return time.Time{}, saveErr
 		}
 	}
 	if !g.Open() {
+		if g.Status == "limited" || g.Status == goalCancelled {
+			c.stopLimited(ctx, &g)
+		}
 		return time.Time{}, nil
 	}
-	if g.Status != "active" || !g.Ready {
+	if !c.ready(&g) {
 		return g.Until, nil
 	}
 	return g.Until, c.dispatch(ctx, &g, now)
@@ -289,10 +315,10 @@ func (c *Goals) dispatch(ctx context.Context, g *goal.State, now time.Time) erro
 	key := fmt.Sprintf("goal:%s:%d", g.ID, g.Continuations+1)
 	text := g.Prompt(now)
 	var err error
-	if g.Caller == "owner" {
+	if g.Caller == goalOwner {
 		err = c.Manager.DeliverCron(ctx, DeliverRequest{ID: g.Session, PromptID: key, Text: text})
 	} else {
-		err = c.Manager.Continue(ctx, g.Session, StepPrompt{PromptID: key, Text: text})
+		err = c.Steps.DeliverChildEnd(ctx, DeliverRequest{ID: g.Session, PromptID: key, Text: text})
 	}
 	if errors.Is(err, ErrSessionBusy) {
 		return nil
@@ -316,7 +342,18 @@ func openingGoal(id, caller string, s *v1.GoalSpec, now time.Time) (store.GoalWr
 		return store.GoalWrite{}, errors.New("a delegated Goal needs a session caller")
 	}
 	var g goal.State
-	err := g.Set(id, caller, goal.Spec{Objective: s.Objective, Duration: s.Duration, Deadline: s.Deadline, TokenBudget: s.TokenBudget, AtLimit: s.AtLimit}, now)
+	err := g.Set(
+		id,
+		caller,
+		goal.Spec{
+			Objective:   s.Objective,
+			Duration:    s.Duration,
+			Deadline:    s.Deadline,
+			TokenBudget: s.TokenBudget,
+			AtLimit:     s.AtLimit,
+		},
+		now,
+	)
 	if err != nil {
 		return store.GoalWrite{}, fmt.Errorf("opening goal: %w", err)
 	}
@@ -334,4 +371,328 @@ func (c *Goals) holdStep(ctx context.Context, id string) bool {
 	}
 	c.Wake()
 	return true
+}
+
+func (c *Goals) report(ctx context.Context, g *goal.State, actor string, a goal.Command, now time.Time) error {
+	if actor != "" && actor != a.Session || a.Spec != (goal.Spec{}) {
+		return errors.New("only report on your own goal")
+	}
+	if a.Status == goalWaiting {
+		step, err := c.DB.Step(ctx, a.Dependency)
+		if err != nil || step.Caller != a.Session {
+			return errors.New("name a step you commissioned")
+		}
+	}
+	if err := g.Report(a, now); err != nil {
+		return fmt.Errorf("goal report: %w", err)
+	}
+	g.Settling = g.Status == "complete"
+	return nil
+}
+
+func visible(actor string, g *goal.State) bool {
+	return actor == "" || actor == g.Session || actor == g.Caller
+}
+
+func (m *Manager) goalBusy(id string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	live := m.sessions[id]
+	return live != nil && (live.turning || live.sending > 0 || live.interrupting || live.closing)
+}
+
+func (c *Goals) account(ctx context.Context, g *goal.State, now time.Time) error {
+	usage, err := c.Manager.nativeUsage.GoalUsage(ctx, g.Session, g.Started.UnixMilli())
+	if err != nil {
+		return fmt.Errorf("goal usage: %w", err)
+	}
+	g.Tokens, g.Requests, g.Billed, g.Incomplete = usage.Tokens, usage.Requests, usage.Billed, usage.Incomplete
+	if g.Open() && g.TokenBudget > 0 && g.Tokens >= g.TokenBudget {
+		g.Change("limited", "token budget exhausted", now)
+	}
+	return nil
+}
+
+func (c *Goals) stopLimited(ctx context.Context, g *goal.State) {
+	var err error
+	if g.Caller != goalOwner {
+		err = c.Steps.Stop(ctx, g.Session)
+	} else if c.Manager.goalBusy(g.Session) {
+		err = c.Manager.Interrupt(ctx, g.Session)
+	}
+	if err != nil {
+		c.Logger.WarnContext(ctx, "stop limited goal", "session", g.Session, "err", err)
+	}
+}
+
+// Absorb consumes redundant wakes when the Goal already owns the corresponding continuation.
+func (c *Goals) Absorb(ctx context.Context, req DeliverRequest, cron bool) (bool, error) {
+	g, err := c.load(ctx, req.ID)
+	if err != nil || g.ID == "" {
+		return false, err
+	}
+	if cron || g.Status == goalWaiting || g.Status == "paused" || g.Status == "limited" || g.Status == goalCancelled {
+		return true, nil
+	}
+	for _, id := range g.Received {
+		if req.PromptID == "step:"+id {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func isGoalCommand(text string) bool {
+	name, _, _ := strings.Cut(text, " ")
+	return name == "/goal"
+}
+
+func (s *service) goalCommand(ctx context.Context, m *v1.SayRequest) (*connect.Response[v1.SayResponse], error) {
+	if s.ownerPeer == nil || !s.ownerPeer(ctx) {
+		return nil, errors.New("use an authenticated owner client")
+	}
+	arg := strings.TrimSpace(strings.TrimPrefix(m.Text, "/goal"))
+	verb, value, _ := strings.Cut(arg, " ")
+	a := goal.Command{Session: m.Id, Operation: m.PromptId}
+	tool := goalControl
+	switch verb {
+	case "", "get":
+		tool = "goal_get"
+	case "set":
+		tool = "goal_set"
+		a.Objective = value
+	case "pause", "cancel", "resume":
+		a.Action = verb
+	case "extend":
+		a.Action = verb
+		a.Duration = value
+	default:
+		return nil, errors.New("use /goal set OBJECTIVE, pause, resume, extend DURATION or cancel")
+	}
+	s.goals.mu.Lock()
+	defer s.goals.mu.Unlock()
+	if _, err := s.goals.apply(ctx, "", tool, a); err != nil {
+		return nil, errors.Join(connect.NewError(connect.CodeFailedPrecondition, err))
+	}
+	return connect.NewResponse(&v1.SayResponse{}), nil
+}
+
+func (c *Goals) authorize(ctx context.Context, g *goal.State, row store.EngineRow, actor string, a goal.Command) error {
+	if actor != "" && actor == a.Session {
+		seq, words, err := c.DB.DesignInstruction(ctx, actor)
+		if row.Kind != store.KindEngine || err != nil || seq <= g.Instruction || strings.TrimSpace(words) == "" ||
+			words != a.Instruction {
+			return errors.New("quote the latest unused owner instruction verbatim or report with goal_update")
+		}
+		g.Instruction = seq
+	}
+	return nil
+}
+
+func amendGoal(g *goal.State, a goal.Command, now time.Time) error {
+	if !g.Open() || a.Expected != g.Revision || strings.TrimSpace(a.Objective) == "" {
+		return errors.New("amend an open Goal with its current expectedRevision and objective")
+	}
+	if a.Duration != "" || a.Deadline != "" || a.TokenBudget != 0 {
+		return errors.New("use extend for bounds")
+	}
+	g.Objective = a.Objective
+	if a.AtLimit != "" {
+		g.AtLimit = a.AtLimit
+	}
+	g.Change(g.Status, "objective amended", now)
+	return nil
+}
+
+func (m *Manager) allowGoal(id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.quiet, id)
+}
+
+func (s *Steps) prepareGoal(ctx context.Context, start StepStart, step *StepSession) error {
+	if start.Goal == nil {
+		return nil
+	}
+	opening, err := openingGoal(step.ID, start.Caller.Session, start.Goal, s.now())
+	if err != nil {
+		return err
+	}
+	var g goal.State
+	if err = json.Unmarshal(opening.Data, &g); err != nil {
+		return fmt.Errorf("step goal: %w", err)
+	}
+	if e := s.checkParentGoal(ctx, start, &g); e != nil {
+		return e
+	}
+	step.Ops = append(step.Ops, opening)
+	step.Prompt += "\n\n" + g.Prompt(
+		s.now(),
+	) + " After explicit completion also return the required structured step result."
+	return nil
+}
+
+func (c *Goals) retire(ctx context.Context, g *goal.State, now time.Time) error {
+	if g.Caller == goalOwner {
+		return nil
+	}
+	if protocol.DeliverySession(g.Caller) && !c.permitted(ctx, g.Caller) {
+		g.Change(goalCancelled, "parent mandate closed", now)
+		return nil
+	}
+	step, err := c.DB.Step(ctx, g.Session)
+	if err != nil {
+		return fmt.Errorf("goal step: %w", err)
+	}
+	if step.End != "" {
+		g.Change(goalCancelled, "step ended", now)
+		return nil
+	}
+	parent, err := c.load(ctx, g.Caller)
+	if err != nil {
+		return err
+	}
+	parent.Expire(now)
+	if parent.ID != "" && !parent.Open() {
+		g.Change(goalCancelled, "parent goal closed", now)
+		return nil
+	}
+	row, err := c.DB.EngineSession(ctx, g.Caller)
+	if err != nil {
+		return fmt.Errorf("parent execution: %w", err)
+	}
+	if row.State == stateStopped {
+		g.Change(goalCancelled, "parent stopped", now)
+	}
+	if row.Kind == store.KindStep {
+		caller, e := c.DB.Step(ctx, g.Caller)
+		if e != nil {
+			return fmt.Errorf("caller step: %w", e)
+		}
+		if caller.End != "" {
+			g.Change(goalCancelled, "parent step ended", now)
+		}
+	}
+	return nil
+}
+
+func (s *Steps) checkParentGoal(ctx context.Context, start StepStart, g *goal.State) error {
+	if s.Goals == nil {
+		return nil
+	}
+	parent, e := s.Goals.load(ctx, start.Caller.Session)
+	if e != nil {
+		return e
+	}
+	if parent.ID != "" {
+		if parent.Status != "active" ||
+			!parent.Until.IsZero() && (g.Until.IsZero() || g.Until.After(parent.Until)) {
+			return errors.New("stay inside the caller's active work window")
+		}
+		if parent.TokenBudget > 0 && (g.TokenBudget == 0 || g.TokenBudget > parent.TokenBudget-parent.Tokens) {
+			return errors.New("stay inside the caller's remaining tokens")
+		}
+	}
+	return nil
+}
+
+func (c *Goals) advance(ctx context.Context, g *goal.State, now time.Time) error {
+	if retireErr := c.retire(ctx, g, now); retireErr != nil {
+		return retireErr
+	}
+	if g.Open() && !g.Expire(now) {
+		if accountErr := c.account(ctx, g, now); accountErr != nil {
+			return accountErr
+		}
+		if g.Open() {
+			if observeErr := c.observe(ctx, g, now); observeErr != nil {
+				return observeErr
+			}
+		}
+	}
+	return nil
+}
+
+func (s *stepService) admitGoalStart(ctx context.Context, r *connect.Request[v1.StartStepRequest]) error {
+	actor := r.Header().Get(protocol.HeaderSession)
+	if r.Msg.Goal == nil {
+		return s.ready(actor)
+	}
+	if s.goals == nil || actor == "" {
+		return errors.New("commission Goals from a verified session")
+	}
+	host := hostrelay.VerifiedSessionHost(ctx, r.Header(), actor)
+	if host == "" {
+		if err := peer.Authorize(ctx, s.goals.StateDir, actor); err != nil {
+			return fmt.Errorf("verify commissioner: %w", err)
+		}
+	} else if row, err := s.goals.DB.EngineSession(ctx, actor); err != nil || row.Host != host {
+		return errors.New("wrong commissioner host")
+	}
+	if !protocol.DeliverySession(actor) {
+		return s.ready(actor)
+	}
+	return s.admitInvestigation(ctx, actor, r.Msg)
+}
+
+func (s *stepService) admitInvestigation(ctx context.Context, actor string, m *v1.StartStepRequest) error {
+	if protocol.DeliveryRoleHint(actor) != "Director" || !m.ReadOnly ||
+		m.Goal.Duration == "" && m.Goal.Deadline == "" ||
+		!s.goals.permitted(ctx, actor) {
+		return errors.New("only an active Director may commission a bounded read-only investigation")
+	}
+	parent, err := s.goals.DB.Step(ctx, actor)
+	if err != nil || parent.Workspace != m.Workspace {
+		return errors.New("use the Director's commissioned workspace")
+	}
+	return nil
+}
+
+func (c *Goals) permitted(ctx context.Context, actor string) bool {
+	return c.Steps.deliveryAllowed != nil && c.Steps.deliveryAllowed(ctx, actor)
+}
+
+func (c *Goals) settle(ctx context.Context, g *goal.State, now time.Time) error {
+	if c.Manager.goalBusy(g.Session) {
+		return nil
+	}
+	if err := c.account(ctx, g, now); err != nil {
+		return err
+	}
+	g.Settling = false
+	return c.save(ctx, g, g.Revision)
+}
+
+func (c *Goals) establish(
+	ctx context.Context,
+	g *goal.State,
+	row store.EngineRow,
+	actor string,
+	a goal.Command,
+	now time.Time,
+) error {
+	if actor != "" && actor != a.Session {
+		return errors.New("only the owner may change a delegated objective")
+	}
+	if g.ID != "" {
+		return amendGoal(g, a, now)
+	}
+	if row.Kind != store.KindEngine {
+		return errors.New("commission a step goal at step_start")
+	}
+	if managed, e := c.DB.ManagedGoals(ctx, a.Session); e != nil || !managed {
+		return errors.New(
+			"cannot verify the prior provider’s Goal settings. Retire any native Goal in its original harness, then migrate explicitly with session start --goal in a fresh session",
+		)
+	}
+	cursor, err := c.DB.GoalCursor(ctx, a.Session)
+	if err != nil {
+		return fmt.Errorf("goal cursor: %w", err)
+	}
+	g.Cursor = cursor
+	g.Ready = row.State != string(protocol.StateWorking)
+	return errors.Join(g.Set(a.Session, goalOwner, a.Spec, now))
+}
+func (c *Goals) ready(g *goal.State) bool {
+	return g.Status == "active" && g.Ready && !c.Manager.goalBusy(g.Session) && !c.Manager.waitingAttach(g.Session)
 }

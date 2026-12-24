@@ -25,11 +25,12 @@ type Option func(*serverOptions)
 // serverOptions is what the options of NewServer set. A nil crons leaves the cron tools to answer each call with a tool
 // error, and clock is the clock the retries of the step tools wait on.
 type serverOptions struct {
-	goals        enginev1connect.GoalsClient
-	deliveryRole string
-	designs      enginev1connect.DesignsClient
-	crons        enginev1connect.CronsClient
-	clock        rpcretry.Clock
+	investigations enginev1connect.StepsClient
+	goals          enginev1connect.GoalsClient
+	deliveryRole   string
+	designs        enginev1connect.DesignsClient
+	crons          enginev1connect.CronsClient
+	clock          rpcretry.Clock
 }
 
 // WithClock returns the option that makes the retries of the step tools wait on clock. A nil clock leaves
@@ -92,7 +93,7 @@ func stepTools(steps enginev1connect.StepsClient, clock rpcretry.Clock) ([]Tool,
 			Handler: modelList,
 		},
 		{
-			Name: "step_start",
+			Name: startStepTool,
 			Step: true,
 			Description: "Start a step: an agent working in a workspace. Returns the step id and next. host names " +
 				"the host the step runs on: omitted, hosts.toml's default, else the controller; an unknown or " +
@@ -506,5 +507,11 @@ func stepGoal(s *goal.Spec) *v1.GoalSpec {
 	if s == nil {
 		return nil
 	}
-	return &v1.GoalSpec{Objective: s.Objective, Duration: s.Duration, Deadline: s.Deadline, TokenBudget: s.TokenBudget, AtLimit: s.AtLimit}
+	return &v1.GoalSpec{
+		Objective:   s.Objective,
+		Duration:    s.Duration,
+		Deadline:    s.Deadline,
+		TokenBudget: s.TokenBudget,
+		AtLimit:     s.AtLimit,
+	}
 }

@@ -60,6 +60,27 @@
         "host": {
           "description": "the host the step runs on, a hosts.toml host or the controller; omitted, hosts.toml's default, else the controller",
           "type": "string"
+        },
+        "goal": {
+          "additionalProperties": false,
+          "properties": {
+            "atLimit": {
+              "type": "string"
+            },
+            "deadline": {
+              "type": "string"
+            },
+            "duration": {
+              "type": "string"
+            },
+            "objective": {
+              "type": "string"
+            },
+            "tokenBudget": {
+              "type": "integer"
+            }
+          },
+          "type": "object"
         }
       },
       "required": [

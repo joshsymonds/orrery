@@ -175,8 +175,8 @@ SELECT
     sessions.latest_reply AS reply,
     sessions.newest_reply_at AS newest_reply,
     sessions.first_prompt_text AS first_prompt,
-    sessions.latest_request_id AS request_id
-FROM sessions
+    sessions.latest_request_id AS request_id, goals.data AS goal_data
+FROM sessions LEFT JOIN goals ON goals.session_id = sessions.id
 WHERE sessions.kind = 'engine'
   AND EXISTS (SELECT 1 FROM events WHERE events.session_id = sessions.id AND events.at >= sqlc.arg(cutoff))
 ORDER BY sessions.id;

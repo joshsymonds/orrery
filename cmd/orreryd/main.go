@@ -1287,7 +1287,14 @@ func startSessions(
 		})
 		host.steps = host.newSteps(st, opts, stateDir, childEnviron, haiku, hostName, hosts, placement, logger)
 		host.delivery = delivery.New(st, host.steps, stateDir, hostName, logger, opts.intervals)
-		host.cron.Goals = &enginehost.Goals{DB: st, Manager: host.manager, StateDir: stateDir, Wake: host.cron.Changed, Logger: logger}
+		host.cron.Goals = &enginehost.Goals{
+			DB:       st,
+			Steps:    host.steps,
+			Manager:  host.manager,
+			StateDir: stateDir,
+			Wake:     host.cron.Changed,
+			Logger:   logger,
+		}
 		host.steps.Goals = host.cron.Goals
 		host.wireStore(st, opts.clientParts)
 		commands, steps = host.manager, host.steps
@@ -1670,6 +1677,11 @@ func (h *sessionHost) newCron(opts options, st *store.Store, logger *slog.Logger
 	deliver := func(ctx context.Context, req enginehost.DeliverRequest) error {
 		if opts.cronDeliver != nil {
 			return opts.cronDeliver(ctx, req)
+		}
+		if h.cron.Goals != nil {
+			if skip, e := h.cron.Goals.Absorb(ctx, req, true); skip || e != nil {
+				return errors.Join(e)
+			}
 		}
 		return h.manager.DeliverCron(ctx, req)
 	}

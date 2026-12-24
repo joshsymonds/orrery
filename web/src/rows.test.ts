@@ -418,3 +418,8 @@ test("a row carries its conversation's summary: a pane's, a session's and a head
     ["session:head-5", "Fixes the build."],
   ]);
 });
+
+test("a waiting Goal stays visible alongside conversation context", () => {
+  const [row] = rowsFrom([], [], [makeHeadless({ id: "goal", goalSummary: "Goal · waiting", conversationSummary: "Parser" })]);
+  assert.equal(row.conversationSummary, "Goal · waiting · Parser");
+});

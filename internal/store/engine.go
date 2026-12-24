@@ -52,14 +52,15 @@ type EngineOp interface {
 // Host is the orrery name of the host the session runs on, stored in the row's host column; empty stores "".
 // Harness, Model and Effort record the launch choice with the session. An empty Harness means Claude.
 type EngineAdd struct {
-	Harness string
-	Model   string
-	Effort  string
-	ID      string
-	Dir     string
-	State   string
-	Kind    string
-	Host    string
+	ManagedGoals bool
+	Harness      string
+	Model        string
+	Effort       string
+	ID           string
+	Dir          string
+	State        string
+	Kind         string
+	Host         string
 }
 
 // EngineChanges holds the fields an EngineSet may change. A nil field is left as it is, except Reason and Held: a State
@@ -276,8 +277,9 @@ type EngineTextClear struct {
 }
 
 type engineAddedPayload struct {
-	Dir   string `json:"dir"`
-	State string `json:"state"`
+	ManagedGoals bool   `json:"managedGoals,omitempty"`
+	Dir          string `json:"dir"`
+	State        string `json:"state"`
 }
 
 type engineChangedPayload struct {
@@ -418,7 +420,7 @@ func (op EngineAdd) applyEngine(ctx context.Context, queries *sqlcgen.Queries, n
 		return fmt.Errorf("insert engine session %s: %w", op.ID, err)
 	}
 	return appendEnginePayload(ctx, queries, op.ID, EventEngineAdded,
-		engineAddedPayload{Dir: op.Dir, State: op.State}, now)
+		engineAddedPayload{Dir: op.Dir, State: op.State, ManagedGoals: op.ManagedGoals}, now)
 }
 
 func (op EngineSet) applyEngine(ctx context.Context, queries *sqlcgen.Queries, now time.Time) error {

@@ -135,7 +135,7 @@ func (l *Local) Launch(ctx context.Context, spec Spec) (*session.Attached, error
 		Effort:             spec.Effort,
 		AppendSystemPrompt: spec.AppendSystemPrompt,
 		Tools:              spec.Tools,
-		DisallowedTools:    spec.DisallowedTools,
+		DisallowedTools:    append(append([]string{}, spec.DisallowedTools...), "Skill(goal)"),
 		Name:               spec.Session,
 		HolderScope:        l.cfg.Scope,
 		StateDir:           l.cfg.StateDir,

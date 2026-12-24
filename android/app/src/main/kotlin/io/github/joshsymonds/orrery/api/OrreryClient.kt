@@ -197,6 +197,9 @@ data class Pane(
     val unreachable: Boolean = false,
     /** The conversation's stored summary of what it is about and where it stands, at most two lines; "" when it has none. */
     val conversationSummary: String = "",
+    val goalSummary: String = "",
+    val goalActions: List<String> = emptyList(),
+    val goalHistory: List<String> = emptyList(),
     /** The row's context figure, read from its transcript; null when none was read, or from an older server. */
     val context: ConversationContext? = null,
     /** A headless session's harness and native model, empty when unknown. */
@@ -1509,7 +1512,10 @@ class OrreryClient(
             ended = ended,
             endedAt = endedAt,
             started = started,
-            conversationSummary = conversationSummary,
+            conversationSummary = listOf(goalSummary, conversationSummary).filter { it.isNotEmpty() }.joinToString(" · "),
+            goalSummary = goalSummary,
+            goalActions = goalActionsList,
+            goalHistory = goalHistoryList,
             context = if (hasContextFigure()) contextFigure.toConversationContext() else null,
             harness = harness,
             model = model,

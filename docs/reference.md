@@ -2657,3 +2657,49 @@ The controller reads no holder's spool itself, on any machine: a holder's stdout
 `Call`, `Send` and `Watch` do not check the host's name against `hosts.toml`, and they are reached only on the session socket.
 
 **Protocol version.** `protocol.FleetProtocolVersion` is the fleet protocol version a build speaks. `fleetctl.ProtocolVersion` is its value: a host reports it in each `Heartbeat` it builds (`fleetagent.reporter.buildHeartbeat`) and in each `Health` it builds (`fleetagent.reporter.health`), and the controller reports it in each `HostRecord` (`internal/protocol/protocol.go: FleetProtocolVersion`, `fleetctl.ProtocolVersion`). It changes with a change of `proto/orrery/fleet/v1/fleet.proto` that breaks the wire, and with the Work id form, which is the decimal inbox id of every item, host work included (`fleetctl.workOf`). An additive change to the proto keeps it: a new RPC or a new field that an older peer ignores does not raise it. `TestFleetProtocolCoversWire` (`internal/fleetctl/wire_test.go`) fails when the fleet wire changes without the version changing: `wireFingerprints` pins, for each version, the sha256 of the deterministic marshal of the fleet proto's descriptor followed by the Work id form, and the test fails until `FleetProtocolVersion` is raised and a row for the new version is added, or, for an additive change, until the current version's row is re-pinned to the new fingerprint. The wire conventions outside the proto are not fingerprinted, so a change to one of them is raised by hand. Every fleet message, kind, code, operation, reason and state is protobuf in `proto/orrery/fleet/v1/fleet.proto`: the kinds are `WorkKind`, the codes `ResultCode`, the file operations `FileOperation`, the file errnos `FileErrno`, the exit reasons `ExitReason`, the pane states `PaneState`, the desk line kinds `DeskLineKind` and the notice states `NoticeState`, so the fingerprint covers each of them. The holder's own `holder.WireVersion` is a separate version (see [Versioning](#versioning)).
+
+## Native Goals
+
+A Goal is optional. An opening prompt gives context. An objective tells Orrery why to continue after the worker
+stops speaking. Use an ordinary conversation, or include a Goal in a step commission. No role gains one by default.
+
+```sh
+orrery session start --goal 'Test the parser' --duration 2h --token-budget 50000 \
+  --at-limit 'Save evidence and the next test' "$PWD" 'Investigate incomplete records'
+orrery goal list
+orrery goal get SESSION
+orrery goal set SESSION --duration 2h 'Test the parser'
+orrery goal pause SESSION
+orrery goal extend SESSION --duration 30m
+orrery goal resume SESSION
+orrery goal cancel SESSION
+```
+
+Use the private controller socket for these commands. Web, desktop and Android show the Goal beside the conversation.
+Send `/goal set OBJECTIVE`, `/goal pause`, `/goal resume`, `/goal extend 30m` or `/goal cancel`. Recent history
+is expandable. Inspect the full record with `goal_get`. Use `--operation-id` for retries and `--revision` for conditional
+changes. To amend the objective, set it again with its current revision.
+
+MCP and `orrery tool` accept the same JSON. A write requires an operationId. Use expectedRevision to reject stale
+decisions. Set session to the target execution, or omit it inside the session. Conversational establishment and
+control require the latest unused, verified owner message as ownerInstruction, quoted in full. Clarify ambiguous
+instructions before acting. A worker may update only its own progress. A commissioner may inspect and control its
+delegated work. Ask the owner for more time.
+
+| Tool | Action |
+| --- | --- |
+| goal_set | Supply objective and optionally duration, deadline, tokenBudget and atLimit. The same fields go in step_start.goal. |
+| goal_update | Report progress, evidence or an explicit status. complete requires evidence, blocked requires reason, waiting requires dependency naming a commissioned step. |
+| goal_get | Read the execution, bounds, counters and transition history. |
+| goal_list | List visible executions without transition history. |
+| goal_control | Supply action pause, resume, cancel or extend. An extension adds duration to the later of now and the old end. tokenBudget is the new total. |
+
+Duration uses elapsed wall time including pauses, waits and downtime. The earlier of the resulting end and an absolute
+RFC3339 deadline wins. Omitting both leaves an owner Goal untimed. Token budgets count reported uncached input,
+cache reads, cache writes and output once. Reasoning already in output adds nothing. Limits are checked against
+available observations. A request may consume more than the remaining budget before its usage arrives. Unknown cost
+is null. A worker should record partial evidence early and follow atLimit before its authority expires.
+
+The worker decides completion. Three consecutive turns without changed progress or evidence block automatic work.
+A failed turn blocks it too. A step still owes its usual structured return and checks. A reported completion alone
+cannot satisfy that contract. See [verification and upgrade](native-goals.md).

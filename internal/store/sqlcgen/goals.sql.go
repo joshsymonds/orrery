@@ -89,6 +89,18 @@ func (q *Queries) GoalEvents(ctx context.Context, arg GoalEventsParams) ([]GoalE
 	return items, nil
 }
 
+const goalLaunch = `-- name: GoalLaunch :one
+SELECT payload FROM events WHERE session_id = $1 AND kind = 'engine_added'
+ORDER BY seq DESC LIMIT 1
+`
+
+func (q *Queries) GoalLaunch(ctx context.Context, sessionID string) (string, error) {
+	row := q.db.QueryRowContext(ctx, goalLaunch, sessionID)
+	var payload string
+	err := row.Scan(&payload)
+	return payload, err
+}
+
 const goalSessions = `-- name: GoalSessions :many
 SELECT session_id FROM goals WHERE active OR $1::boolean ORDER BY session_id
 `

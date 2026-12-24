@@ -14,7 +14,15 @@ import (
 	"github.com/joshsymonds/orrery/internal/goal"
 )
 
-func runGoal(ctx context.Context, opts globals, args []string, out, stderr io.Writer, getenv func(string) string) error {
+const goalListVerb = "list"
+
+func runGoal(
+	ctx context.Context,
+	opts globals,
+	args []string,
+	out, stderr io.Writer,
+	getenv func(string) string,
+) error {
 	if len(args) == 0 {
 		return errors.New("goal list|get|set|pause|resume|cancel|extend [SESSION] [options]")
 	}
@@ -40,7 +48,7 @@ func runGoal(ctx context.Context, opts globals, args []string, out, stderr io.Wr
 	switch verb {
 	case "set":
 		a.Objective = strings.Join(f.Args(), " ")
-	case "list", "get":
+	case goalListVerb, "get":
 	case "pause", "resume", "cancel", "extend":
 		a.Action = verb
 		verb = "control"

@@ -712,15 +712,23 @@ func (m *Manager) start(ctx context.Context, id string, req StartRequest) (strin
 	if err != nil {
 		return "", err
 	}
-	opening, err := openingGoal(id, "owner", req.Goal, m.now())
+	opening, err := openingGoal(id, goalOwner, req.Goal, m.now())
 	if err != nil {
 		return "", err
 	}
 	// Record the launch boundary before its first prompt in the same transaction.
 	// Re-adoption can then send the original write if the holder missed it.
 	lock := m.lockSession(id)
-	add := store.EngineAdd{ID: id, Dir: req.Dir, State: string(protocol.StateWorking), Host: place.name,
-		Harness: sp.harness, Model: sp.model, Effort: sp.effort}
+	add := store.EngineAdd{
+		ManagedGoals: true,
+		ID:           id,
+		Dir:          req.Dir,
+		State:        string(protocol.StateWorking),
+		Host:         place.name,
+		Harness:      sp.harness,
+		Model:        sp.model,
+		Effort:       sp.effort,
+	}
 	launch := store.EngineLaunch{ID: id, Model: sp.model, Effort: sp.effort}
 	prompt := store.EnginePrompt{
 		ID:            id,
@@ -739,6 +747,10 @@ func (m *Manager) start(ctx context.Context, id string, req StartRequest) (strin
 		return "", fmt.Errorf("record session %s: %w", id, err)
 	}
 	sp.opening = &store.HolderPrompt{WriteID: writeID, Text: req.Prompt}
+	if req.Goal != nil {
+		sp.opening.Text += "\n\nOrrery Goal: " + req.Goal.Objective + ". Read goal_get for bounds and guidance. Report progress or completion with evidence via goal_update."
+		m.wakeCron(id)
+	}
 	// Keep the per-session lock through registration. Stop, resume and host
 	// reconciliation must not get ahead of the launch that owns this row.
 	finish := func() error {

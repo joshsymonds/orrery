@@ -70,6 +70,11 @@ func NewDeliveryTable(delivery enginev1connect.DeliveryClient, opts ...Option) (
 		}
 		submit.Step = true
 		tools = append(tools, submit)
+		extra, e := directorGoals(set)
+		if e != nil {
+			return nil, e
+		}
+		tools = append(tools, extra...)
 	}
 	return sortedTable(tools, deliveryInstructions, deliveryInstructions)
 }

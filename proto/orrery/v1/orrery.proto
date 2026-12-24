@@ -242,6 +242,9 @@ message HeadlessSession {
 
   // The model selected for this session, when known.
   string model = 29;
+  string goal_summary = 30;
+  repeated string goal_actions = 31;
+  repeated string goal_history = 32;
 }
 
 // SessionsWatchConversationRequest asks for the conversation of one headless session. limit follows

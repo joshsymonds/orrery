@@ -131,6 +131,13 @@ func TestLocalHostLaunchRunsSessionUnderConfiguredClaude(t *testing.T) {
 	l := testLocal(t, claude, false)
 	sess, dir := launch(t, l, "launched")
 	awaitFirstLine(t, sess)
+	if args := readArgs(
+		t,
+		dir,
+	); !strings.Contains(strings.Join(args, " "), "Skill(goal)") ||
+		slices.Contains(args, "--disable-slash-commands") {
+		t.Fatalf("goal skill isolation: %q", args)
+	}
 
 	if args := readArgs(t, dir); args[0] != claude {
 		t.Fatalf("claude ran as %q, want the configured claude %q", args[0], claude)

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"path/filepath"
@@ -56,7 +57,9 @@ func (h *sessionHost) newSteps(
 // stepStored is the steps' Stored. It wakes the caller-event delivery, and then the due pass, since a step limit publishes
 // its due row once the write that stores it has committed. It does not block.
 func (h *sessionHost) stepStored() {
-	h.cron.Changed()
+	if h.cron != nil {
+		h.cron.Changed()
+	}
 	h.callerEvents.Wake()
 	h.dueWake.Wake()
 }
@@ -171,9 +174,19 @@ func (h *sessionHost) newCallerEvents(st *store.Store, opts options, logger *slo
 	}
 	sender := enginehost.NewCallerSender(enginehost.CallerSenderConfig{
 		Deliver: func(ctx context.Context, req enginehost.DeliverRequest) error {
+			if h.cron != nil && h.cron.Goals != nil {
+				if skip, e := h.cron.Goals.Absorb(ctx, req, false); skip || e != nil {
+					return errors.Join(e)
+				}
+			}
 			return h.manager.Deliver(ctx, req)
 		},
 		DeliverStep: func(ctx context.Context, req enginehost.DeliverRequest) error {
+			if h.cron != nil && h.cron.Goals != nil {
+				if skip, e := h.cron.Goals.Absorb(ctx, req, false); skip || e != nil {
+					return errors.Join(e)
+				}
+			}
 			return h.steps.DeliverChildEnd(ctx, req)
 		},
 		WakePane:    enginehost.HostPaneWake(opts.orrery, local, opts.paneAgents),

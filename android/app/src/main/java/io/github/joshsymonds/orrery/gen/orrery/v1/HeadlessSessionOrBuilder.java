@@ -359,4 +359,66 @@ public interface HeadlessSessionOrBuilder extends
    */
   com.google.protobuf.ByteString
       getModelBytes();
+
+  /**
+   * <code>string goal_summary = 30 [json_name = "goalSummary"];</code>
+   * @return The goalSummary.
+   */
+  java.lang.String getGoalSummary();
+  /**
+   * <code>string goal_summary = 30 [json_name = "goalSummary"];</code>
+   * @return The bytes for goalSummary.
+   */
+  com.google.protobuf.ByteString
+      getGoalSummaryBytes();
+
+  /**
+   * <code>repeated string goal_actions = 31 [json_name = "goalActions"];</code>
+   * @return A list containing the goalActions.
+   */
+  java.util.List<java.lang.String>
+      getGoalActionsList();
+  /**
+   * <code>repeated string goal_actions = 31 [json_name = "goalActions"];</code>
+   * @return The count of goalActions.
+   */
+  int getGoalActionsCount();
+  /**
+   * <code>repeated string goal_actions = 31 [json_name = "goalActions"];</code>
+   * @param index The index of the element to return.
+   * @return The goalActions at the given index.
+   */
+  java.lang.String getGoalActions(int index);
+  /**
+   * <code>repeated string goal_actions = 31 [json_name = "goalActions"];</code>
+   * @param index The index of the element to return.
+   * @return The goalActions at the given index.
+   */
+  com.google.protobuf.ByteString
+      getGoalActionsBytes(int index);
+
+  /**
+   * <code>repeated string goal_history = 32 [json_name = "goalHistory"];</code>
+   * @return A list containing the goalHistory.
+   */
+  java.util.List<java.lang.String>
+      getGoalHistoryList();
+  /**
+   * <code>repeated string goal_history = 32 [json_name = "goalHistory"];</code>
+   * @return The count of goalHistory.
+   */
+  int getGoalHistoryCount();
+  /**
+   * <code>repeated string goal_history = 32 [json_name = "goalHistory"];</code>
+   * @param index The index of the element to return.
+   * @return The goalHistory at the given index.
+   */
+  java.lang.String getGoalHistory(int index);
+  /**
+   * <code>repeated string goal_history = 32 [json_name = "goalHistory"];</code>
+   * @param index The index of the element to return.
+   * @return The goalHistory at the given index.
+   */
+  com.google.protobuf.ByteString
+      getGoalHistoryBytes(int index);
 }

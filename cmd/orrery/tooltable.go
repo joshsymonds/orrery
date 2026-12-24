@@ -30,6 +30,8 @@ func newToolTable(opts globals, getenv func(string) string) (*stepmcp.Table, err
 			delivery,
 			stepmcp.WithClock(opts.clock),
 			stepmcp.WithDeliveryRole(protocol.DeliveryRoleHint(session)),
+			stepmcp.WithInvestigations(enginev1connect.NewStepsClient(client, cli.SessionBaseURL, caller)),
+			stepmcp.WithGoals(enginev1connect.NewGoalsClient(client, cli.SessionBaseURL, caller)),
 			stepmcp.WithDesigns(enginev1connect.NewDesignsClient(client, cli.SessionBaseURL, caller)),
 		)
 	} else {

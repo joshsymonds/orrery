@@ -160,7 +160,14 @@ func toolHandler(connCtx context.Context, handler ToolHandler, detached bool) mc
 // connection does.
 func mutatingTool(name string) bool {
 	switch name {
-	case "step_start", "step_stop", "step_resume", deliveryActName, submitDesignsName:
+	case "goal_set",
+		"goal_update",
+		controlGoalTool,
+		startStepTool,
+		"step_stop",
+		"step_resume",
+		deliveryActName,
+		submitDesignsName:
 		return true
 	}
 	return false

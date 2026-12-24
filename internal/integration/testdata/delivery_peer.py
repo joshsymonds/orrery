@@ -49,7 +49,7 @@ for line in sys.stdin:
                 continue
             if "prose" in call:
                 send(type="result", subtype="success", is_error=False, num_turns=1,
-                     terminal_reason="completed", result=call["prose"])
+                     terminal_reason="completed", result=call["prose"], usage=call.get("usage", {}))
                 break
             if "return" in call:
                 reject_further = call.get("rejectFurther", False)

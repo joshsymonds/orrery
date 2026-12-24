@@ -460,7 +460,10 @@ type HeadlessSession struct {
 	// The session harness (claude or codex). Empty on records predating harness selection.
 	Harness string `protobuf:"bytes,28,opt,name=harness,proto3" json:"harness,omitempty"`
 	// The model selected for this session, when known.
-	Model         string `protobuf:"bytes,29,opt,name=model,proto3" json:"model,omitempty"`
+	Model         string   `protobuf:"bytes,29,opt,name=model,proto3" json:"model,omitempty"`
+	GoalSummary   string   `protobuf:"bytes,30,opt,name=goal_summary,json=goalSummary,proto3" json:"goal_summary,omitempty"`
+	GoalActions   []string `protobuf:"bytes,31,rep,name=goal_actions,json=goalActions,proto3" json:"goal_actions,omitempty"`
+	GoalHistory   []string `protobuf:"bytes,32,rep,name=goal_history,json=goalHistory,proto3" json:"goal_history,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -640,6 +643,27 @@ func (x *HeadlessSession) GetModel() string {
 		return x.Model
 	}
 	return ""
+}
+
+func (x *HeadlessSession) GetGoalSummary() string {
+	if x != nil {
+		return x.GoalSummary
+	}
+	return ""
+}
+
+func (x *HeadlessSession) GetGoalActions() []string {
+	if x != nil {
+		return x.GoalActions
+	}
+	return nil
+}
+
+func (x *HeadlessSession) GetGoalHistory() []string {
+	if x != nil {
+		return x.GoalHistory
+	}
+	return nil
 }
 
 // SessionsWatchConversationRequest asks for the conversation of one headless session. limit follows
@@ -8155,7 +8179,7 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\x0econtext_figure\x18\x13 \x01(\v2\x1e.orrery.v1.ConversationContextR\rcontextFigure\"\x15\n" +
 	"\x13ListHeadlessRequest\"N\n" +
 	"\x14ListHeadlessResponse\x126\n" +
-	"\bsessions\x18\x01 \x03(\v2\x1a.orrery.v1.HeadlessSessionR\bsessions\"\xea\x05\n" +
+	"\bsessions\x18\x01 \x03(\v2\x1a.orrery.v1.HeadlessSessionR\bsessions\"\xd3\x06\n" +
 	"\x0fHeadlessSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
 	"\x03dir\x18\x02 \x01(\tR\x03dir\x12\x14\n" +
@@ -8178,7 +8202,10 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\x0econtext_figure\x18\x13 \x01(\v2\x1e.orrery.v1.ConversationContextR\rcontextFigure\x12#\n" +
 	"\rstart_failure\x18\x1b \x01(\tR\fstartFailure\x12\x18\n" +
 	"\aharness\x18\x1c \x01(\tR\aharness\x12\x14\n" +
-	"\x05model\x18\x1d \x01(\tR\x05modelJ\x04\b\x10\x10\x11J\x04\b\x14\x10\x15J\x04\b\x15\x10\x16J\x04\b\x16\x10\x17J\x04\b\x17\x10\x18J\x04\b\x18\x10\x19J\x04\b\x19\x10\x1aJ\x04\b\x1a\x10\x1bR\adesignsR\x04codeR\x06colourR\x06symbolR\fplace_columnR\tplace_rowR\vdescriptionR\x0etitle_by_owner\"^\n" +
+	"\x05model\x18\x1d \x01(\tR\x05model\x12!\n" +
+	"\fgoal_summary\x18\x1e \x01(\tR\vgoalSummary\x12!\n" +
+	"\fgoal_actions\x18\x1f \x03(\tR\vgoalActions\x12!\n" +
+	"\fgoal_history\x18  \x03(\tR\vgoalHistoryJ\x04\b\x10\x10\x11J\x04\b\x14\x10\x15J\x04\b\x15\x10\x16J\x04\b\x16\x10\x17J\x04\b\x17\x10\x18J\x04\b\x18\x10\x19J\x04\b\x19\x10\x1aJ\x04\b\x1a\x10\x1bR\adesignsR\x04codeR\x06colourR\x06symbolR\fplace_columnR\tplace_rowR\vdescriptionR\x0etitle_by_owner\"^\n" +
 	" SessionsWatchConversationRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05limit\x18\x02 \x01(\rR\x05limit\x12\x14\n" +

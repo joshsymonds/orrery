@@ -33,6 +33,9 @@ public  final class HeadlessSession extends
     startFailure_ = "";
     harness_ = "";
     model_ = "";
+    goalSummary_ = "";
+    goalActions_ = emptyProtobufList();
+    goalHistory_ = emptyProtobufList();
   }
   private int bitField0_;
   public static final int ID_FIELD_NUMBER = 1;
@@ -1237,6 +1240,239 @@ public  final class HeadlessSession extends
     checkByteStringIsUtf8(value);
     model_ = value.toStringUtf8();
 
+  }
+
+  public static final int GOAL_SUMMARY_FIELD_NUMBER = 30;
+  private java.lang.String goalSummary_;
+  /**
+   * <code>string goal_summary = 30 [json_name = "goalSummary"];</code>
+   * @return The goalSummary.
+   */
+  @java.lang.Override
+  public java.lang.String getGoalSummary() {
+    return goalSummary_;
+  }
+  /**
+   * <code>string goal_summary = 30 [json_name = "goalSummary"];</code>
+   * @return The bytes for goalSummary.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getGoalSummaryBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(goalSummary_);
+  }
+  /**
+   * <code>string goal_summary = 30 [json_name = "goalSummary"];</code>
+   * @param value The goalSummary to set.
+   */
+  private void setGoalSummary(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    goalSummary_ = value;
+  }
+  /**
+   * <code>string goal_summary = 30 [json_name = "goalSummary"];</code>
+   */
+  private void clearGoalSummary() {
+
+    goalSummary_ = getDefaultInstance().getGoalSummary();
+  }
+  /**
+   * <code>string goal_summary = 30 [json_name = "goalSummary"];</code>
+   * @param value The bytes for goalSummary to set.
+   */
+  private void setGoalSummaryBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    goalSummary_ = value.toStringUtf8();
+
+  }
+
+  public static final int GOAL_ACTIONS_FIELD_NUMBER = 31;
+  private com.google.protobuf.Internal.ProtobufList<java.lang.String> goalActions_;
+  /**
+   * <code>repeated string goal_actions = 31 [json_name = "goalActions"];</code>
+   * @return A list containing the goalActions.
+   */
+  @java.lang.Override
+  public java.util.List<java.lang.String> getGoalActionsList() {
+    return goalActions_;
+  }
+  /**
+   * <code>repeated string goal_actions = 31 [json_name = "goalActions"];</code>
+   * @return The count of goalActions.
+   */
+  @java.lang.Override
+  public int getGoalActionsCount() {
+    return goalActions_.size();
+  }
+  /**
+   * <code>repeated string goal_actions = 31 [json_name = "goalActions"];</code>
+   * @param index The index of the element to return.
+   * @return The goalActions at the given index.
+   */
+  @java.lang.Override
+  public java.lang.String getGoalActions(int index) {
+    return goalActions_.get(index);
+  }
+  /**
+   * <code>repeated string goal_actions = 31 [json_name = "goalActions"];</code>
+   * @param index The index of the value to return.
+   * @return The bytes of the goalActions at the given index.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getGoalActionsBytes(int index) {
+    return com.google.protobuf.ByteString.copyFromUtf8(
+        goalActions_.get(index));
+  }
+  private void ensureGoalActionsIsMutable() {
+    com.google.protobuf.Internal.ProtobufList<java.lang.String> tmp =
+        goalActions_;  if (!tmp.isModifiable()) {
+      goalActions_ =
+          com.google.protobuf.GeneratedMessageLite.mutableCopy(tmp);
+     }
+  }
+  /**
+   * <code>repeated string goal_actions = 31 [json_name = "goalActions"];</code>
+   * @param index The index to set the value at.
+   * @param value The goalActions to set.
+   */
+  private void setGoalActions(
+      int index, java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+    ensureGoalActionsIsMutable();
+    goalActions_.set(index, value);
+  }
+  /**
+   * <code>repeated string goal_actions = 31 [json_name = "goalActions"];</code>
+   * @param value The goalActions to add.
+   */
+  private void addGoalActions(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+    ensureGoalActionsIsMutable();
+    goalActions_.add(value);
+  }
+  /**
+   * <code>repeated string goal_actions = 31 [json_name = "goalActions"];</code>
+   * @param values The goalActions to add.
+   */
+  private void addAllGoalActions(
+      java.lang.Iterable<java.lang.String> values) {
+    ensureGoalActionsIsMutable();
+    com.google.protobuf.AbstractMessageLite.addAll(
+        values, goalActions_);
+  }
+  /**
+   * <code>repeated string goal_actions = 31 [json_name = "goalActions"];</code>
+   */
+  private void clearGoalActions() {
+    goalActions_ = emptyProtobufList();
+  }
+  /**
+   * <code>repeated string goal_actions = 31 [json_name = "goalActions"];</code>
+   * @param value The bytes of the goalActions to add.
+   */
+  private void addGoalActionsBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    ensureGoalActionsIsMutable();
+    goalActions_.add(value.toStringUtf8());
+  }
+
+  public static final int GOAL_HISTORY_FIELD_NUMBER = 32;
+  private com.google.protobuf.Internal.ProtobufList<java.lang.String> goalHistory_;
+  /**
+   * <code>repeated string goal_history = 32 [json_name = "goalHistory"];</code>
+   * @return A list containing the goalHistory.
+   */
+  @java.lang.Override
+  public java.util.List<java.lang.String> getGoalHistoryList() {
+    return goalHistory_;
+  }
+  /**
+   * <code>repeated string goal_history = 32 [json_name = "goalHistory"];</code>
+   * @return The count of goalHistory.
+   */
+  @java.lang.Override
+  public int getGoalHistoryCount() {
+    return goalHistory_.size();
+  }
+  /**
+   * <code>repeated string goal_history = 32 [json_name = "goalHistory"];</code>
+   * @param index The index of the element to return.
+   * @return The goalHistory at the given index.
+   */
+  @java.lang.Override
+  public java.lang.String getGoalHistory(int index) {
+    return goalHistory_.get(index);
+  }
+  /**
+   * <code>repeated string goal_history = 32 [json_name = "goalHistory"];</code>
+   * @param index The index of the value to return.
+   * @return The bytes of the goalHistory at the given index.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getGoalHistoryBytes(int index) {
+    return com.google.protobuf.ByteString.copyFromUtf8(
+        goalHistory_.get(index));
+  }
+  private void ensureGoalHistoryIsMutable() {
+    com.google.protobuf.Internal.ProtobufList<java.lang.String> tmp =
+        goalHistory_;  if (!tmp.isModifiable()) {
+      goalHistory_ =
+          com.google.protobuf.GeneratedMessageLite.mutableCopy(tmp);
+     }
+  }
+  /**
+   * <code>repeated string goal_history = 32 [json_name = "goalHistory"];</code>
+   * @param index The index to set the value at.
+   * @param value The goalHistory to set.
+   */
+  private void setGoalHistory(
+      int index, java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+    ensureGoalHistoryIsMutable();
+    goalHistory_.set(index, value);
+  }
+  /**
+   * <code>repeated string goal_history = 32 [json_name = "goalHistory"];</code>
+   * @param value The goalHistory to add.
+   */
+  private void addGoalHistory(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+    ensureGoalHistoryIsMutable();
+    goalHistory_.add(value);
+  }
+  /**
+   * <code>repeated string goal_history = 32 [json_name = "goalHistory"];</code>
+   * @param values The goalHistory to add.
+   */
+  private void addAllGoalHistory(
+      java.lang.Iterable<java.lang.String> values) {
+    ensureGoalHistoryIsMutable();
+    com.google.protobuf.AbstractMessageLite.addAll(
+        values, goalHistory_);
+  }
+  /**
+   * <code>repeated string goal_history = 32 [json_name = "goalHistory"];</code>
+   */
+  private void clearGoalHistory() {
+    goalHistory_ = emptyProtobufList();
+  }
+  /**
+   * <code>repeated string goal_history = 32 [json_name = "goalHistory"];</code>
+   * @param value The bytes of the goalHistory to add.
+   */
+  private void addGoalHistoryBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    ensureGoalHistoryIsMutable();
+    goalHistory_.add(value.toStringUtf8());
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession parseFrom(
@@ -2590,6 +2826,239 @@ public  final class HeadlessSession extends
       return this;
     }
 
+    /**
+     * <code>string goal_summary = 30 [json_name = "goalSummary"];</code>
+     * @return The goalSummary.
+     */
+    @java.lang.Override
+    public java.lang.String getGoalSummary() {
+      return instance.getGoalSummary();
+    }
+    /**
+     * <code>string goal_summary = 30 [json_name = "goalSummary"];</code>
+     * @return The bytes for goalSummary.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getGoalSummaryBytes() {
+      return instance.getGoalSummaryBytes();
+    }
+    /**
+     * <code>string goal_summary = 30 [json_name = "goalSummary"];</code>
+     * @param value The goalSummary to set.
+     * @return This builder for chaining.
+     */
+    public Builder setGoalSummary(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setGoalSummary(value);
+      return this;
+    }
+    /**
+     * <code>string goal_summary = 30 [json_name = "goalSummary"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearGoalSummary() {
+      copyOnWrite();
+      instance.clearGoalSummary();
+      return this;
+    }
+    /**
+     * <code>string goal_summary = 30 [json_name = "goalSummary"];</code>
+     * @param value The bytes for goalSummary to set.
+     * @return This builder for chaining.
+     */
+    public Builder setGoalSummaryBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setGoalSummaryBytes(value);
+      return this;
+    }
+
+    /**
+     * <code>repeated string goal_actions = 31 [json_name = "goalActions"];</code>
+     * @return A list containing the goalActions.
+     */
+    @java.lang.Override
+    public java.util.List<java.lang.String>
+        getGoalActionsList() {
+      return java.util.Collections.unmodifiableList(
+          instance.getGoalActionsList());
+    }
+    /**
+     * <code>repeated string goal_actions = 31 [json_name = "goalActions"];</code>
+     * @return The count of goalActions.
+     */
+    @java.lang.Override
+    public int getGoalActionsCount() {
+      return instance.getGoalActionsCount();
+    }
+    /**
+     * <code>repeated string goal_actions = 31 [json_name = "goalActions"];</code>
+     * @param index The index of the element to return.
+     * @return The goalActions at the given index.
+     */
+    @java.lang.Override
+    public java.lang.String getGoalActions(int index) {
+      return instance.getGoalActions(index);
+    }
+    /**
+     * <code>repeated string goal_actions = 31 [json_name = "goalActions"];</code>
+     * @param index The index of the value to return.
+     * @return The bytes of the goalActions at the given index.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getGoalActionsBytes(int index) {
+      return instance.getGoalActionsBytes(index);
+    }
+    /**
+     * <code>repeated string goal_actions = 31 [json_name = "goalActions"];</code>
+     * @param index The index to set the value at.
+     * @param value The goalActions to set.
+     * @return This builder for chaining.
+     */
+    public Builder setGoalActions(
+        int index, java.lang.String value) {
+      copyOnWrite();
+      instance.setGoalActions(index, value);
+      return this;
+    }
+    /**
+     * <code>repeated string goal_actions = 31 [json_name = "goalActions"];</code>
+     * @param value The goalActions to add.
+     * @return This builder for chaining.
+     */
+    public Builder addGoalActions(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.addGoalActions(value);
+      return this;
+    }
+    /**
+     * <code>repeated string goal_actions = 31 [json_name = "goalActions"];</code>
+     * @param values The goalActions to add.
+     * @return This builder for chaining.
+     */
+    public Builder addAllGoalActions(
+        java.lang.Iterable<java.lang.String> values) {
+      copyOnWrite();
+      instance.addAllGoalActions(values);
+      return this;
+    }
+    /**
+     * <code>repeated string goal_actions = 31 [json_name = "goalActions"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearGoalActions() {
+      copyOnWrite();
+      instance.clearGoalActions();
+      return this;
+    }
+    /**
+     * <code>repeated string goal_actions = 31 [json_name = "goalActions"];</code>
+     * @param value The bytes of the goalActions to add.
+     * @return This builder for chaining.
+     */
+    public Builder addGoalActionsBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.addGoalActionsBytes(value);
+      return this;
+    }
+
+    /**
+     * <code>repeated string goal_history = 32 [json_name = "goalHistory"];</code>
+     * @return A list containing the goalHistory.
+     */
+    @java.lang.Override
+    public java.util.List<java.lang.String>
+        getGoalHistoryList() {
+      return java.util.Collections.unmodifiableList(
+          instance.getGoalHistoryList());
+    }
+    /**
+     * <code>repeated string goal_history = 32 [json_name = "goalHistory"];</code>
+     * @return The count of goalHistory.
+     */
+    @java.lang.Override
+    public int getGoalHistoryCount() {
+      return instance.getGoalHistoryCount();
+    }
+    /**
+     * <code>repeated string goal_history = 32 [json_name = "goalHistory"];</code>
+     * @param index The index of the element to return.
+     * @return The goalHistory at the given index.
+     */
+    @java.lang.Override
+    public java.lang.String getGoalHistory(int index) {
+      return instance.getGoalHistory(index);
+    }
+    /**
+     * <code>repeated string goal_history = 32 [json_name = "goalHistory"];</code>
+     * @param index The index of the value to return.
+     * @return The bytes of the goalHistory at the given index.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getGoalHistoryBytes(int index) {
+      return instance.getGoalHistoryBytes(index);
+    }
+    /**
+     * <code>repeated string goal_history = 32 [json_name = "goalHistory"];</code>
+     * @param index The index to set the value at.
+     * @param value The goalHistory to set.
+     * @return This builder for chaining.
+     */
+    public Builder setGoalHistory(
+        int index, java.lang.String value) {
+      copyOnWrite();
+      instance.setGoalHistory(index, value);
+      return this;
+    }
+    /**
+     * <code>repeated string goal_history = 32 [json_name = "goalHistory"];</code>
+     * @param value The goalHistory to add.
+     * @return This builder for chaining.
+     */
+    public Builder addGoalHistory(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.addGoalHistory(value);
+      return this;
+    }
+    /**
+     * <code>repeated string goal_history = 32 [json_name = "goalHistory"];</code>
+     * @param values The goalHistory to add.
+     * @return This builder for chaining.
+     */
+    public Builder addAllGoalHistory(
+        java.lang.Iterable<java.lang.String> values) {
+      copyOnWrite();
+      instance.addAllGoalHistory(values);
+      return this;
+    }
+    /**
+     * <code>repeated string goal_history = 32 [json_name = "goalHistory"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearGoalHistory() {
+      copyOnWrite();
+      instance.clearGoalHistory();
+      return this;
+    }
+    /**
+     * <code>repeated string goal_history = 32 [json_name = "goalHistory"];</code>
+     * @param value The bytes of the goalHistory to add.
+     * @return This builder for chaining.
+     */
+    public Builder addGoalHistoryBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.addGoalHistoryBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.HeadlessSession)
   }
   @java.lang.Override
@@ -2628,12 +3097,15 @@ public  final class HeadlessSession extends
             "startFailure_",
             "harness_",
             "model_",
+            "goalSummary_",
+            "goalActions_",
+            "goalHistory_",
           };
           java.lang.String info =
-              "\u0000\u0015\u0000\u0001\u0001\u001d\u0015\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
-              "\u0003\u0208\u0004\u0208\u0005\u0002\u0006\u0002\u0007\u0208\b\u0208\t\u0002\n\u0007" +
-              "\u000b\u0208\f\u0007\r\u0007\u000e\u0002\u000f\u0208\u0011\u0002\u0012\u0208\u0013" +
-              "\u1009\u0000\u001b\u0208\u001c\u0208\u001d\u0208";
+              "\u0000\u0018\u0000\u0001\u0001 \u0018\u0000\u0002\u0000\u0001\u0208\u0002\u0208\u0003" +
+              "\u0208\u0004\u0208\u0005\u0002\u0006\u0002\u0007\u0208\b\u0208\t\u0002\n\u0007\u000b" +
+              "\u0208\f\u0007\r\u0007\u000e\u0002\u000f\u0208\u0011\u0002\u0012\u0208\u0013\u1009" +
+              "\u0000\u001b\u0208\u001c\u0208\u001d\u0208\u001e\u0208\u001f\u021a \u021a";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

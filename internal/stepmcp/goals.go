@@ -5,11 +5,16 @@ import (
 	"fmt"
 
 	"connectrpc.com/connect"
+
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	"github.com/joshsymonds/orrery/internal/goal"
 )
 
+const controlGoalTool = "goal_control"
+const startStepTool = "step_start"
+
+// WithGoals enables the native Goal tools.
 func WithGoals(client enginev1connect.GoalsClient) Option {
 	return func(s *serverOptions) { s.goals = client }
 }
@@ -24,19 +29,63 @@ func goalTools(set serverOptions) ([]Tool, error) {
 	}
 	var tools []Tool
 	for name, description := range map[string]string{
-		"goal_set":     "Establish an explicit owner Goal. Quote ownerInstruction verbatim. Duration is elapsed wall time (2h), deadline RFC3339. Token budget includes cached input and output. Use a stable operationId.",
-		"goal_update":  "Report progress, complete with evidence, waiting with dependency step ID or blocked with reason. Supply operationId.",
-		"goal_control": "Pause, resume, cancel or extend by action and operationId. Quote a new ownerInstruction verbatim for your session.",
-		"goal_get":     "Inspect current Goal and history by session.",
-		"goal_list":    "List visible Goals.",
+		"goal_set":      "Establish an explicit owner Goal. Quote ownerInstruction verbatim. Duration is elapsed wall time (2h), deadline RFC3339. Token budget includes cached input and output. Use a stable operationId.",
+		"goal_update":   "Report progress, complete with evidence, waiting with dependency step ID or blocked with reason. Supply operationId.",
+		controlGoalTool: "Pause, resume, cancel or extend by action and operationId. Quote a new ownerInstruction verbatim for your session.",
+		"goal_get":      "Inspect current Goal and history by session.",
+		"goal_list":     "List visible Goals.",
 	} {
-		tools = append(tools, Tool{Name: name, Description: description, InputSchema: schema, Step: true, Handler: func(ctx context.Context, call Call) (ToolResult, error) {
-			response, e := set.goals.ApplyGoal(ctx, connect.NewRequest(&v1.ApplyGoalRequest{Tool: name, Arguments: string(call.Arguments)}))
-			if e != nil {
-				return toolFailure(fmt.Errorf("%s: %w", name, e)), nil
-			}
-			return deliveryResult(response.Msg.Result, nil)
-		}})
+		tools = append(
+			tools,
+			Tool{
+				Name:        name,
+				Description: description,
+				InputSchema: schema,
+				Step:        true,
+				Handler: func(ctx context.Context, call Call) (ToolResult, error) {
+					response, e := set.goals.ApplyGoal(
+						ctx,
+						connect.NewRequest(&v1.ApplyGoalRequest{Tool: name, Arguments: string(call.Arguments)}),
+					)
+					if e != nil {
+						return toolFailure(fmt.Errorf("%s: %w", name, e)), nil
+					}
+					return deliveryResult(response.Msg.Result, nil)
+				},
+			},
+		)
+	}
+	return tools, nil
+}
+
+// WithInvestigations lets the Director commission bounded read-only investigations.
+func WithInvestigations(steps enginev1connect.StepsClient) Option {
+	return func(s *serverOptions) { s.investigations = steps }
+}
+
+func directorGoals(set serverOptions) ([]Tool, error) {
+	if set.investigations == nil {
+		return nil, nil
+	}
+	steps, err := stepTools(set.investigations, set.clock)
+	if err != nil {
+		return nil, err
+	}
+	reports, err := goalTools(set)
+	if err != nil {
+		return nil, err
+	}
+	var tools []Tool
+	for _, tool := range steps {
+		if tool.Name == startStepTool {
+			tool.Description = "Commission a bounded read-only investigation within this Design. Supply goal with duration or deadline."
+			tools = append(tools, tool)
+		}
+	}
+	for _, tool := range reports {
+		if tool.Name == "goal_get" || tool.Name == "goal_list" || tool.Name == controlGoalTool {
+			tools = append(tools, tool)
+		}
 	}
 	return tools, nil
 }

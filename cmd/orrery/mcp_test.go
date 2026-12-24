@@ -179,6 +179,7 @@ func TestMCPServesToolsOverDaemon(t *testing.T) {
 	want := []string{
 		"cron_delete",
 		"cron_list",
+		"goal_control", "goal_get", "goal_list", "goal_set", "goal_update",
 		"model_list",
 		"step_check",
 		"step_list",

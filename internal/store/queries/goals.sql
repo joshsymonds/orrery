@@ -18,3 +18,7 @@ AND kind IN ('engine_turn_ended','engine_interrupt','engine_prompt') ORDER BY se
 
 -- name: GoalCursor :one
 SELECT COALESCE(max(seq),0)::bigint FROM events WHERE session_id = $1;
+
+-- name: GoalLaunch :one
+SELECT payload FROM events WHERE session_id = $1 AND kind = 'engine_added'
+ORDER BY seq DESC LIMIT 1;

@@ -131,7 +131,10 @@ type sessionForwarder struct {
 func (f sessionForwarder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r.Header.Del(verifiedSession)
 	switch r.URL.Path {
-	case enginev1connect.DesignsSubmitDesignsProcedure, enginev1connect.DesignsReadDesignProcedure:
+	case enginev1connect.DesignsSubmitDesignsProcedure,
+		enginev1connect.DesignsReadDesignProcedure,
+		enginev1connect.GoalsApplyGoalProcedure,
+		enginev1connect.StepsStartStepProcedure:
 		session := r.Header.Get(protocol.HeaderSession)
 		if session != "" && peer.Authorize(r.Context(), f.stateDir, session) == nil {
 			r.Header.Set(verifiedSession, session)

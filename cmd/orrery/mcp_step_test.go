@@ -38,6 +38,7 @@ func TestStepMCPServerCommandListsTheStepTools(t *testing.T) {
 	}
 	slices.Sort(names)
 	want := []string{
+		"goal_control", "goal_get", "goal_list", "goal_set", "goal_update",
 		"model_list",
 		"step_check",
 		"step_list",

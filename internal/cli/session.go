@@ -137,10 +137,7 @@ func parseStartArgs(args []string) (sessionStartArgs, bool) {
 	for len(args) >= sessionTwoArgs {
 		switch args[0] {
 		case "--goal", "--duration", "--deadline", "--at-limit", "--token-budget":
-			if start.goal == nil {
-				start.goal = new(v1.GoalSpec)
-			}
-			if !startGoalFlag(start.goal, args[0], args[1]) {
+			if !startGoalFlag(&start, args[0], args[1]) {
 				return sessionStartArgs{}, false
 			}
 		case "--host":
@@ -402,7 +399,11 @@ func sessionRPCFailure(verb string, err error) error {
 	return fmt.Errorf("session %s: %w", verb, err)
 }
 
-func startGoalFlag(g *v1.GoalSpec, name, value string) bool {
+func startGoalFlag(start *sessionStartArgs, name, value string) bool {
+	if start.goal == nil {
+		start.goal = new(v1.GoalSpec)
+	}
+	g := start.goal
 	switch name {
 	case "--goal":
 		g.Objective = value

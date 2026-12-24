@@ -202,6 +202,8 @@ export function ReaderColumn({
   const view = column === "cursor" && row && ownsRow(desktop, row) ? desktop : undefined;
   const names = columnNames[column];
   const rowKey = row?.key ?? "";
+  const goal = conversation?.state?.session;
+  const [goalIssue, setGoalIssue] = useState("");
   // section is the column's root, and reading is where the page sat when the find bar it draws last opened.
   const section = useRef<HTMLElement>(null);
   const reading = useRef<Reading | null>(null);
@@ -316,6 +318,21 @@ export function ReaderColumn({
       <div class="send" hidden={sheet !== undefined}>
         {!atNewest && shown && sheet === undefined && <JumpToLatest reader={reader} />}
         {activity}
+        {row && goal?.goalSummary && goal.id === row.id && (
+          <div class="goal-panel">
+            <details><summary>{goal.goalSummary}</summary>
+              {goal.goalHistory.map((line, index) => <div key={index}>{line}</div>)}
+            </details>
+            {goal.goalActions.map((action) => (
+              <button key={action} type="button" onClick={() => {
+                setGoalIssue("");
+                void actions.send(clients, row, "/goal " + action, actions.newPromptId())
+                  .catch((error: unknown) => setGoalIssue(String(error)));
+              }}>{action} Goal</button>
+            ))}
+            {goalIssue && <span role="alert">{goalIssue}</span>}
+          </div>
+        )}
         {dockRows(rows, row).map((entry) => (
           <div key={entry.key} class={names.reply} hidden={entry.key !== rowKey}>
             <Dock

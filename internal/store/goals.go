@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -18,13 +19,16 @@ type GoalWrite struct {
 	Data    []byte
 }
 
-func (g GoalWrite) applyEngine(ctx context.Context, q *sqlcgen.Queries, _ time.Time) error {
+func (g GoalWrite) applyEngine(ctx context.Context, q *sqlcgen.Queries, now time.Time) error {
 	var n int64
 	var err error
 	if g.Version == 1 {
 		n, err = q.CreateGoal(ctx, sqlcgen.CreateGoalParams{SessionID: g.ID, Data: g.Data, Active: g.Active})
 	} else {
-		n, err = q.SaveGoal(ctx, sqlcgen.SaveGoalParams{SessionID: g.ID, Version: g.Version, Data: g.Data, Active: g.Active})
+		n, err = q.SaveGoal(
+			ctx,
+			sqlcgen.SaveGoalParams{SessionID: g.ID, Version: g.Version, Data: g.Data, Active: g.Active},
+		)
 	}
 	if err != nil {
 		return fmt.Errorf("write goal: %w", err)
@@ -32,9 +36,17 @@ func (g GoalWrite) applyEngine(ctx context.Context, q *sqlcgen.Queries, _ time.T
 	if n != 1 {
 		return errors.New("goal changed, read it again")
 	}
-	return nil
+	return appendEnginePayload(
+		ctx,
+		q,
+		g.ID,
+		EventEngineChanged,
+		engineChangedPayload{Fields: map[string]string{"goal": fmt.Sprint(g.Version)}},
+		now,
+	)
 }
 
+// Goal reads the saved snapshot or nil.
 func (s *Store) Goal(ctx context.Context, id string) ([]byte, error) {
 	b, err := sqlcgen.New(s.read).GetGoal(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -43,17 +55,37 @@ func (s *Store) Goal(ctx context.Context, id string) ([]byte, error) {
 	return b, errors.Join(err)
 }
 
+// GoalSessions lists active executions or all retained records.
 func (s *Store) GoalSessions(ctx context.Context, all bool) ([]string, error) {
 	ids, err := sqlcgen.New(s.read).GoalSessions(ctx, all)
 	return ids, errors.Join(err)
 }
 
+// GoalCursor marks the last event before establishment.
 func (s *Store) GoalCursor(ctx context.Context, id string) (int64, error) {
 	seq, err := sqlcgen.New(s.read).GoalCursor(ctx, id)
 	return seq, errors.Join(err)
 }
 
+// GoalEvents returns input, interruption and turn boundaries in order.
 func (s *Store) GoalEvents(ctx context.Context, id string, after int64) ([]sqlcgen.GoalEventsRow, error) {
 	rows, err := sqlcgen.New(s.read).GoalEvents(ctx, sqlcgen.GoalEventsParams{SessionID: id, Seq: after})
 	return rows, errors.Join(err)
+}
+
+// ManagedGoals identifies a session created with controller-owned continuation.
+// A missing launch record cannot establish the launch policy of an older holder.
+func (s *Store) ManagedGoals(ctx context.Context, id string) (bool, error) {
+	data, err := sqlcgen.New(s.read).GoalLaunch(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("goal launch: %w", err)
+	}
+	var launch engineAddedPayload
+	if err = json.Unmarshal([]byte(data), &launch); err != nil {
+		return false, fmt.Errorf("launch metadata: %w", err)
+	}
+	return launch.ManagedGoals, nil
 }
