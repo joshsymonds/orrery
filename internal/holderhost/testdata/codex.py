@@ -40,6 +40,20 @@ for line in sys.stdin:
                   'model': params['model'], 'cwd': str(Path.cwd()),
                   'sandbox': {'type': mode},
                   'approvalPolicy': params['approvalPolicy']}
+    elif method == 'turn/start':
+        def emit(method, **params):
+            print(json.dumps({'method': method, 'params': dict(threadId='example-thread', **params)}), flush=True)
+        turn = {'id': os.environ['ORRERY_SESSION'], 'status': 'inProgress'}
+        print(json.dumps({'id': request['id'], 'result': {'turn': turn}}), flush=True)
+        fixture = json.loads(Path('reports.json').read_text())
+        for sample in fixture['reports']:
+            emit('thread/tokenUsage/updated', turnId=turn['id'], tokenUsage={'total': sample})
+        turn['status'] = fixture['end']
+        if turn['status'] == 'completed':
+            emit('item/completed', turnId=turn['id'], item={'type': 'agentMessage', 'phase': 'final_answer',
+                 'id': 'message', 'text': '{"status":"ok"}'})
+        emit('turn/completed', turn=turn)
+        continue
     elif method == 'thread/items/list':
         params = request['params']
         assert params['threadId'] == 'example-thread' and params['limit'] > 0

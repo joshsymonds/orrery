@@ -120,6 +120,23 @@ func writeUsage(out io.Writer, from, to int64, totals []*orreryv1.UsageModelTota
 	if err := table.Flush(); err != nil {
 		return fmt.Errorf("orrery usage: write the models: %w", err)
 	}
+	if sum.GetCompleteUsage()+sum.GetPartialUsage()+sum.GetMissingUsage() > 0 {
+		fmt.Fprintf(
+			&text,
+			"\nAccounting rows with classified usage: %d complete, %d partial, %d missing. Counts include aggregate reports.\n",
+			sum.GetCompleteUsage(),
+			sum.GetPartialUsage(),
+			sum.GetMissingUsage(),
+		)
+		if sum.GetReasoningReports() > 0 {
+			fmt.Fprintf(
+				&text,
+				"Output includes %d reasoning tokens across %d reports.\n",
+				sum.GetReasoningTokens(),
+				sum.GetReasoningReports(),
+			)
+		}
+	}
 	text.WriteString("\nKIND is the orrery session that made the requests (- for none), and ROLE a step's agent.\n\n")
 	table = tabwriter.NewWriter(&text, 0, 0, usageColumnGap, ' ', 0)
 	fmt.Fprintln(table, "MODEL\tKIND\tROLE\tREQUESTS\tLIST\tBILLED\tUNPRICED")
@@ -157,6 +174,11 @@ func usageByModel(totals []*orreryv1.UsageModelTotal) []*orreryv1.UsageModelTota
 // addUsage adds total's requests, tokens, costs and counts to sum.
 func addUsage(sum, total *orreryv1.UsageModelTotal) {
 	sum.Requests += total.GetRequests()
+	sum.ReasoningTokens += total.GetReasoningTokens()
+	sum.ReasoningReports += total.GetReasoningReports()
+	sum.CompleteUsage += total.GetCompleteUsage()
+	sum.PartialUsage += total.GetPartialUsage()
+	sum.MissingUsage += total.GetMissingUsage()
 	sum.InputTokens += total.GetInputTokens()
 	sum.OutputTokens += total.GetOutputTokens()
 	sum.CacheReadTokens += total.GetCacheReadTokens()

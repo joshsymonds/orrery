@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"strconv"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/closurejudge"
 	"github.com/joshsymonds/orrery/internal/daemon"
 	"github.com/joshsymonds/orrery/internal/enginehost"
+	"github.com/joshsymonds/orrery/internal/ledger"
 	"github.com/joshsymonds/orrery/internal/stamp"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/telemetry"
@@ -31,9 +33,14 @@ type closureSite struct {
 
 // newClosureJudge returns the judge of closed conversations, which asks claude for each verdict under the per-context
 // models, and observes each verdict's prompt on metrics.
-func newClosureJudge(claude string, models map[string]string, metrics *telemetry.Daemon) *closurejudge.Judge {
-	return closurejudge.New(enginehost.NewHaiku(enginehost.HaikuConfig{
-		Claude: claude, Environ: os.Environ(), Metrics: metrics,
+func newClosureJudge(
+	claude string,
+	models map[string]string,
+	metrics *telemetry.Daemon,
+	usage *ledger.Ledger, logger *slog.Logger,
+) *closurejudge.Judge {
+	return closurejudge.New(enginehost.NewHaiku(enginehost.HaikuConfig{Logger: logger,
+		Claude: claude, Environ: os.Environ(), Metrics: metrics, Usage: usage,
 	}), models)
 }
 

@@ -6,7 +6,7 @@ The schema is the embedded migrations [`00001_ledger.sql`](../internal/ledger/mi
 
 Conventions used throughout:
 
-- Times are unix seconds: `started_at`, `completed_at`, `observed_at`, `updated_at` and `reset_at`.
+- Unless marked in milliseconds, times are Unix seconds: `started_at`, `completed_at`, `observed_at`, `updated_at` and `reset_at`.
 - Costs are integers in nano US dollars, where one nano-USD is 10⁻⁹ USD. No cost is a float.
 - NULL means unknown, never zero. A NULL cost is a cost the ledger does not know.
 
@@ -31,6 +31,36 @@ The ledger is `ledger.db`, its own SQLite file in the directory of the store's p
 **Producer boundary.** `Claim.Name` is still the legacy routing key. Supply `Claim.Provider` per claim, `Slot` independent of duration (including `primary` and `secondary`), and only a reported positive `DurationSeconds`. Standalone claims carry their own `Source`; a request can supply it on `Start`. A key verified for one provider never identifies another provider's claim. Zero-valued metadata conveys no evidence. `NativeStart` and `NativeClaim` convert the event itself for `RecordCodex` and `RecordCodexLimit`, respectively; neither consults a mutable current login. The thread cursor still spans model, turn, host and scope changes: only an advance gets a new request attributed to the scope on that event. A switch never relabels prior requests. Without verified evidence on replay use the unknown path.
 
 **Key spaces.** Scope keys are compared within a provider. `quota:` plus a lowercase SHA-256 digest is reserved for verified provider scopes. `session.CodexQuotaKey` hashes a versioned domain and separately quoted verified login and workspace, returning empty if either is missing. `stored:` is reserved for a separately substantiated local identity, not a login guessed from a shared seat. `source:` hashes a separate versioned domain and framed provider, path and local relation; `Attribution.Membership` uses that source key as the unresolved scope when no matching verified key is available. A changed stored relation therefore cannot reassign a source's history. Never include raw provider identifiers, personal attributes, credentials or their fingerprints in event metadata, source keys, labels or ledger evidence. No key here grants routing authority.
+
+### 1.2 Execution observations (00010)
+
+[Migration 10](../internal/ledger/migrations/00010_observability.sql) extends the existing file. It leaves historical requests and cursors intact. There is no backfill. A reader can still read model and session totals before upgrade. Stop writers and back up the ledger with SQLite's backup facility before a rollback. The migration's Down removes all new evidence and counters, leaving the previous accounting tables. A binary that predates the migration refuses the newer file.
+
+Use `orrery usage --url URL --json` for totals. `requests` remains the only source of spend. The request count is a count of **accounting rows**. It can include a refusal after resolution, a Codex cumulative advance, a provider turn summary or a model completion. Neither that count nor tokens divided by elapsed time establishes the number or latency of upstream model calls.
+
+For individual observations open the controller's ledger read-only, for example with `sqlite3 -readonly /path/to/ledger.db`. Set `:step` to an ordinary step ID using a bound text parameter. These queries also work from any SQLite client.
+
+```sql
+SELECT id, parent_id, role, step_outcome, stage, turn_id, provider_turn, retry_of,
+       kind, request_id, provider, harness, requested_model, routed_model, resolved_model,
+       effort, seat, pinned_by, reason, billing, observed_ms, started_ms, dispatch_ms,
+       first_ms, ended_ms, outcome, failure, http_status, usage_state,
+       input_tokens, cache_read_tokens, cache_write_tokens, output_tokens,
+       reasoning_tokens, list_cost_nano_usd, billed_cost_nano_usd
+FROM llm_trace WHERE step_id = :step OR parent_id = :step ORDER BY observed_ms, id;
+
+SELECT kind, elapsed_ms FROM llm_elapsed WHERE session_id = :step;
+SELECT kind, outcome, failure, count(*) FROM llm_trace
+WHERE outcome IN ('open','incomplete','abandoned') GROUP BY kind, outcome, failure;
+SELECT operation, failures, last_ms FROM llm_failures;
+```
+
+- **Attribution.** The controller projects committed session, prompt, step, stage, tool and answer operations. The native execution ID takes precedence over a thread. A gateway thread maps through `llm_bindings` only if exactly one execution claims it. A binding can arrive after the HTTP request. A reported write ID takes precedence over the one open turn at observation time. Overlapping windows without explicit identity leave the turn unknown. `ref` and `parent_ref` retain local tool or write relationships. A step's parent and agent come from its ordinary caller and role. Follow existing step IDs in Design, Change, Assignment and Review evidence to attribute their work. There is no Delivery-specific producer or new model turn. A later `step_outcome` applies to all the step's observations. `superseded_by` retains explicit Claude replacements without erasing prior work.
+- **Routing.** The context interval captures the selection before model routing. The launch shows the chosen harness and model. The request's selector, returned model, explicit effort, chosen seat, pin source and failover reason come from the existing request. `last_session_model` is mutable context only. A helper invocation can bind its Claude result's thread and carry a parent. Some calls have neither. Prompt text, replies, source, arguments, command lines, error details and account credentials have no observation columns. The ledger still contains sensitive local identifiers and existing account evidence. Keep it private.
+- **Gateway.** `admission` and `preflight` never crossed the HTTP client boundary. A resolved refusal retains its historical accounting row. `gateway` records client dispatch, first observed successful body write or streamed content block, and handler end, including local processing, transport and client backpressure. Failures distinguish authentication, rate limiting, transport, HTTP, provider, stream and cancellation evidence. No visibility into upstream internal retries. The 16 MiB capture limit or an interrupted stream can leave partial counts. Missing counters read NULL in the trace, explicit zeros read 0. An input/output pair constitutes complete usage on a complete reply. Cache and reasoning fields can independently be unknown.
+- **Native and secondary reports.** `codex_advance` records only the difference from the thread cursor, separating cached input. `codex_partial` retains incomplete cumulative fields separately and leaves the cursor untouched. The next complete sample can cover a gap. `turn_summary` (Antigravity) and `model_completion` (Muse) use existing completion keys. Native inserts and deduplication commit together. `claude_summary` and `claude_completion` are secondary reports, never additional spend. The SDK's duration and API duration remain `reported_ms` and `reported_api_ms`. All these events are instants with no inferred start or end. Reasoning is included in output. Subscription usage, list price estimates and billed amounts answer different questions.
+- **Intervals.** Times ending in `_ms` are Unix milliseconds for instants and milliseconds for durations. The controller observes context preparation, launch, prompt queue to take, turn (write through answer), tool or command call to result, checks, held and limited stages, outstanding questions, retries to resumed output or turn end, and the containing step. A stage is attributed by the observed interval, with ordinary step work outside checks and holds classified as turn work. A retry can name the preceding turn via `retry_of`. More than one write can be answered together. Controller timing includes transport, scheduling and replay delays. `llm_elapsed` unions completed intervals per session and kind. Never add across kinds or sessions to get wall time. For example a command can run inside a turn while another tool is active.
+- **Recovery.** Open rows survive restarts. A lost execution or terminal step closes outstanding work as abandoned. A failed finish can leave an incomplete row with no end. A gateway crash can leave an open row indefinitely. Inspect the last observed boundary before assuming work is live. Neither open nor unfinalized requests enter totals. Controller projection follows the store commit in a separate database, so failure or process death between writes can leave gaps. A best-effort failure counter is written outside failed transactions. A broken ledger can also lose that counter. Check daemon and gateway logs and the scrape's readability gauge. Correlation cannot recover unreported work, operations before upgrade, or activity wholly outside the instrumented controller and gateway.
 
 ## 2. The request row
 
@@ -73,7 +103,7 @@ Migration `00004_reasoning_effort.sql` adds `reasoning_effort TEXT NOT NULL DEFA
 
 **The list price.** The gateway sets the list cost with `gateway.setListCosts`, by these rules in order:
 
-1. A successful Astra response with missing, all-zero, malformed or incomplete usage leaves all five list costs NULL. CLIProxyAPI starts a stream with zero placeholders. The gateway waits for actual counts in the final Messages delta, and counts an interrupted or truncated stream as unpriced.
+1. A successful response with missing, malformed or incomplete usage, including an Astra stream with only its opening placeholder, leaves all five list costs NULL. CLIProxyAPI starts a stream with zero placeholders. The gateway waits for actual counts in the final Messages delta, and counts an interrupted or truncated stream as unpriced.
 2. Otherwise an answer without usage, such as a refusal, has 0 in all five list costs (section 2.2, rule 1).
 3. Otherwise the request is priced at the rate card's price of its `resolved_model` ([`ratecard.Price`](../internal/ratecard/ratecard.go)). A model or cache-write lifetime with no applicable price leaves all five columns NULL.
 
@@ -112,7 +142,7 @@ This rule differs from the billed and list cost sums, which skip NULL rows and r
 
 For gateway requests, `Finish` takes the billed cost from [`BilledCost`](../internal/gateway/billed.go), which reads these rules in order.
 
-1. An answer that returned no usage costs nothing.
+1. A non-success response without usage retains a zero charge. On a successful response with incomplete usage, a missing reported price stays unknown outside subscription billing.
 2. An answer whose upstream reported a cost costs that reported cost.
 3. A forward seat costs nothing. So does a seat billed as a subscription or self-hosted.
 4. A sigv4 request's billed cost is the rate card's price of the Claude model the answer names, as `resolved_model` holds it. It is the rate card's price, not AWS's charge. A model the card does not name stays unknown, and the billed cost is NULL.
@@ -272,12 +302,12 @@ A request whose `reason` is not `''` ran on an account other than its `resolved_
 A ledger request joins to an Orrery session by the provider's id. The store's `usage_key` is `sessions.native_thread` when nonempty, otherwise `sessions.claude_session`. Codex stores its thread separately so it never becomes a Claude routing id. The ledger's `requests.claude_session` column holds the matching key for either harness.
 
 - **Orrery sessions only.** A request with no matching session has no session view. Empty keys join nothing.
-- **No SQL across files.** A session view reads the key from the store, then calls [`SessionTotals`](../internal/ledger/read_session.go) on `ledger.db` with that key.
+- **No SQL across files.** A session view reads the key from the store, then calls [`ExecutionTotals`](../internal/ledger/read_session.go) on `ledger.db` with that key.
 - **The serving controller only.** The controller records native usage from sessions it manages, including holders on remote hosts. It reads its own ledger, not another controller's file.
 
 `SessionTotals` returns one [`SessionTotal`](../internal/ledger/read_session.go) for each `(account, resolved_model, agent_type)` of the session's finalized requests. A total holds the number of requests, the four token sums, and the billed and list cost sums. The cost sums skip rows whose cost is NULL. It also holds the four per-kind list costs of section 2.1, each NULL when the total is unknown for that kind. An in-flight request is not counted, as section 6.4 states for every read here.
 
-The Usage API's `SessionTotals` resolves its session with `SessionClaude`, which reads any kind of session. The kinds are pane, headless and step sessions, so a step session has its totals by id, the same as the others.
+The Usage API's `SessionTotals` resolves its session with `SessionClaude`, which reads any kind of session. The kinds are pane, headless and step sessions, so each has totals by ID. Native rows with direct execution evidence are restricted to the requested session even when another step uses the same provider thread.
 
 ## 6. Spend and use
 
@@ -310,7 +340,7 @@ Both reads take the window as `Spend` does. The reader groups the rows by `seat`
 
 ### 6.3 Totals by model and use
 
-**`ModelSessionTotals(from, to)`** returns, for each resolved model and session key of the finalized requests in the window, one [`ModelSessionTotal`](../internal/ledger/read_model_totals.go). The window is as in section 6.0, and the query reads through `requests_started_at` ([`ModelSessionTotalsQuery`](../internal/ledger/read_model_totals.go)). A total holds:
+**`ModelSessionTotals(from, to)`** returns, for each resolved model, session key and known native execution of the finalized requests in the window, one [`ModelSessionTotal`](../internal/ledger/read_model_totals.go). The window is as in section 6.0, and the query reads through `requests_started_at` ([`ModelSessionTotalsQuery`](../internal/ledger/read_model_totals.go)). A total holds:
 
 - `Requests` and the four token sums.
 - `BilledCostNanoUSD` and `ListCostNanoUSD`, each the sum over the rows whose cost is known, skipping NULL.
@@ -319,10 +349,12 @@ Both reads take the window as `Spend` does. The reader groups the rows by `seat`
 
 Unlike the per-kind totals of section 2.1, these sums skip NULL rather than going unknown, and the two counts say how many rows they skipped. A span over many sessions is a sum over many models' requests, and one unpriced model would otherwise leave the whole total unknown.
 
-The Usage API's `ModelTotals(from, to)` groups these totals by use. For each provider key it reads from the store the orrery session that carries it, through [`store.Reader.SessionUses`](../internal/store/sessionusage.go): the session's kind and, for a step session, the agent the step ran as. When several sessions carry one provider key, the one with the least id answers. The read binds at most 500 session keys in one `IN` list and runs as many queries as it needs in one read transaction. It then sums the totals by model, session kind and role (`server.mergeModelTotals`):
+The Usage API's `ModelTotals(from, to)` groups these totals by use. Native reports with execution evidence retain their original role. For other rows, for each provider key it reads from the store the orrery session that carries it, through [`store.Reader.SessionUses`](../internal/store/sessionusage.go): the session's kind and, for a step session, the agent the step ran as. When several sessions carry one provider key, the one with the least id answers. The read binds at most 500 session keys in one `IN` list and runs as many queries as it needs in one read transaction. It then sums the totals by model, session kind and role (`server.mergeModelTotals`):
 
 - **Session kind** is `step`, `engine` or `pane`, the last for a session whose `sessions.kind` is `''`. It is `''` when no orrery session carries the provider key, or when the requests carry none.
 - **Role** is the step's agent for a step session, and `''` for every other kind.
+
+The API exposes `reasoning_tokens` as a subset of output and `reasoning_reports` as the number of contributing rows, including reported zeroes. `complete_usage`, `partial_usage` and `missing_usage` count classified rows. The difference from `requests` is unclassified history. Token totals sum known counts, so consult completeness before interpreting zero as measured.
 
 Each answer is one `UsageModelTotal`, in model, session kind then role order. A window that ends before it starts is invalid argument, and a missing ledger or store reader is unavailable. `orrery usage` prints this read (reference.md, the CLI).
 

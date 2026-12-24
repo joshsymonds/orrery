@@ -22,14 +22,21 @@ type BridgeFrame struct {
 // TurnUsage contains disjoint token counts for one provider completion.
 // Reasoning is a subset of output. ID is stable across holder replay.
 type TurnUsage struct {
-	Thread     string `json:"thread"`
-	ID         string `json:"id"`
-	Model      string `json:"model"`
-	Input      int64  `json:"input"`
-	CacheRead  int64  `json:"cacheRead"`
-	CacheWrite int64  `json:"cacheWrite"`
-	Output     int64  `json:"output"`
-	Reasoning  int64  `json:"reasoning"`
+	MissingInput     bool   `json:"missingInput,omitempty"`
+	MissingOutput    bool   `json:"missingOutput,omitempty"`
+	MissingRead      bool   `json:"missingRead,omitempty"`
+	MissingWrite     bool   `json:"missingWrite,omitempty"`
+	MissingReasoning bool   `json:"missingReasoning,omitempty"`
+	Turn             string `json:"turn,omitempty"`
+	WriteID          string `json:"writeId,omitempty"`
+	Thread           string `json:"thread"`
+	ID               string `json:"id"`
+	Model            string `json:"model"`
+	Input            int64  `json:"input"`
+	CacheRead        int64  `json:"cacheRead"`
+	CacheWrite       int64  `json:"cacheWrite"`
+	Output           int64  `json:"output"`
+	Reasoning        int64  `json:"reasoning"`
 }
 
 func (TurnUsage) isEvent() {}

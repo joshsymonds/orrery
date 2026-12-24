@@ -228,6 +228,7 @@ func (g *Gateway) bedrockExchange(
 		return
 	}
 
+	g.dispatch(r.Context(), w)
 	resp, err := g.client.Do(req)
 	if err != nil {
 		g.abort(ctx, w, http.StatusBadGateway, errorTypeAPI, msgUpstreamFailed,
@@ -393,6 +394,9 @@ func (g *Gateway) streamBedrock(ctx context.Context, w http.ResponseWriter, resp
 		msg, err := decoder.Next()
 		if err != nil {
 			if !errors.Is(err, io.EOF) {
+				if c, ok := w.(*answerCapture); ok {
+					c.transport = true
+				}
 				g.logger.WarnContext(ctx, "bedrock stream ended early", slog.Any("error", err))
 			}
 

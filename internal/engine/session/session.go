@@ -461,7 +461,7 @@ func (s *Session) run(offset int64) {
 		s.observeLine(offset, events)
 		s.answerPrompts(events)
 		s.routeControlReply(raw)
-		if !s.send(Line{Start: offset, End: end, Events: events}) {
+		if !s.send(Line{Start: offset, End: end, Events: events, Report: s.observedReport(raw, events)}) {
 			break
 		}
 		offset = end

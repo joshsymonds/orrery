@@ -39,7 +39,7 @@ func (u usageServer) SessionTotals(
 	if err != nil {
 		return nil, err
 	}
-	totals, err := u.ledger.WithAccounts(owners).SessionTotals(ctx, claudeSession)
+	totals, err := u.ledger.WithAccounts(owners).ExecutionTotals(ctx, req.Msg.GetSession(), claudeSession)
 	if err != nil {
 		return nil, listError(connect.CodeInternal, "read session totals")
 	}

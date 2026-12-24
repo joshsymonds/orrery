@@ -22,6 +22,7 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 
 	"github.com/joshsymonds/orrery/internal/fleetctl"
+	"github.com/joshsymonds/orrery/internal/ledger"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -161,6 +162,7 @@ type DaemonOption func(*daemonConfig)
 
 // daemonConfig is what the DaemonOptions set before NewDaemon registers its series.
 type daemonConfig struct {
+	usage    *ledger.Reader
 	inbox    *store.Reader
 	inboxNow func() time.Time
 }
@@ -180,6 +182,11 @@ func NewDaemon(ctx context.Context, p *Provider, start time.Time, opts ...Daemon
 	var cfg daemonConfig
 	for _, opt := range opts {
 		opt(&cfg)
+	}
+	if cfg.usage != nil {
+		if err := p.registry.Register(newLedgerMetrics(cfg.usage)); err != nil {
+			return nil, fmt.Errorf("register ledger metrics: %w", err)
+		}
 	}
 	meter := p.meterProvider.Meter("github.com/joshsymonds/orrery/internal/telemetry")
 	startGauge, err := meter.Float64Gauge(

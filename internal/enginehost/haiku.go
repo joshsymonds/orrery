@@ -6,15 +6,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os/exec"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/childproc"
+	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/holderhost"
+	"github.com/joshsymonds/orrery/internal/ledger"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/stamp"
+	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/telemetry"
 )
 
@@ -40,6 +44,8 @@ const haikuBaseURLPrefix = "ANTHROPIC_BASE_URL="
 // HaikuConfig configures a Haiku caller. Timeout 0 means 60 seconds. Metrics observes the bytes of each call's prompt
 // (see telemetry.Daemon.PromptSent), or nil observes none.
 type HaikuConfig struct {
+	Logger  *slog.Logger
+	Usage   *ledger.Ledger
 	Claude  string
 	Environ []string
 	Timeout time.Duration
@@ -48,6 +54,8 @@ type HaikuConfig struct {
 
 // Haiku runs short structured Haiku calls through the claude binary.
 type Haiku struct {
+	logger  *slog.Logger
+	usage   *ledger.Ledger
 	claude  string
 	environ []string
 	timeout time.Duration
@@ -65,7 +73,11 @@ func NewHaiku(cfg HaikuConfig) *Haiku {
 	if timeout == 0 {
 		timeout = haikuDefaultTimeout
 	}
-	return &Haiku{
+	if cfg.Logger == nil {
+		cfg.Logger = slog.New(slog.DiscardHandler)
+	}
+	return &Haiku{logger: cfg.Logger,
+		usage:   cfg.Usage,
 		claude:  cfg.Claude,
 		environ: cfg.Environ,
 		timeout: timeout,
@@ -134,23 +146,48 @@ func (b haikuBound) Call(ctx context.Context, schema, input string) (json.RawMes
 func (h *Haiku) call(ctx context.Context, settings, baseURL, model, schema, input string) (json.RawMessage, error) {
 	ctx, cancel := context.WithTimeout(ctx, h.timeout)
 	defer cancel()
-	return h.run(ctx, settings, baseURL, model, schema, input)
+	start := time.Now()
+	var stdout bytes.Buffer
+	output, err := h.run(ctx, settings, baseURL, model, schema, input, &stdout)
+	if h.usage != nil {
+		e := ledger.Execution{
+			Action:  "interval",
+			Role:    "helper",
+			Model:   model,
+			Harness: "claude",
+			From:    start.UnixMilli(),
+			At:      time.Now().UnixMilli(),
+			Outcome: observedSuccess,
+		}
+		if err != nil {
+			e.Outcome, e.Failure = stateFailed, "helper"
+		}
+		if ctx.Err() != nil {
+			e.Outcome, e.Failure = store.PromptCancelled, observedCancel
+		}
+		h.observeHelper(context.WithoutCancel(ctx), e, session.ClaudeReport(stdout.Bytes()))
+	}
+	return output, err
 }
 
 // run executes claude once on model with settings as its --settings value and parses its result line.
-func (h *Haiku) run(ctx context.Context, settings, baseURL, model, schema, input string) (json.RawMessage, error) {
+func (h *Haiku) run(
+	ctx context.Context,
+	settings, baseURL, model, schema, input string,
+	stdout *bytes.Buffer,
+) (json.RawMessage, error) {
 	path, err := exec.LookPath(h.claude)
 	if err != nil {
 		return nil, fmt.Errorf("haiku: find claude: %w", err)
 	}
-	var stdout, stderr bytes.Buffer
+	var stderr bytes.Buffer
 	cmd := &exec.Cmd{
 		Path:        path,
 		Args:        append([]string{path}, haikuArgv(model, schema, settings)...),
 		Dir:         "/",
 		Env:         haikuEnv(h.environ, baseURL),
 		Stdin:       strings.NewReader(input),
-		Stdout:      &stdout,
+		Stdout:      stdout,
 		Stderr:      &stderr,
 		WaitDelay:   haikuKillGrace,
 		SysProcAttr: &syscall.SysProcAttr{Setpgid: true},
@@ -245,7 +282,7 @@ func haikuResultOutput(stdout []byte) (json.RawMessage, error) {
 	if isError {
 		return nil, errors.New("haiku: result reported is_error")
 	}
-	if subtype != "success" {
+	if subtype != observedSuccess {
 		return nil, fmt.Errorf("haiku: result subtype is %q, not success", subtype)
 	}
 	output := fields["structured_output"]
@@ -306,4 +343,32 @@ func haikuEnv(environ []string, baseURL string) []string {
 		env = append(env, haikuBaseURLPrefix+baseURL)
 	}
 	return append(env, protocol.EnvSummarizer+"="+protocol.SummarizerValue)
+}
+
+type helperParent struct{}
+
+func (h *Haiku) observeHelper(ctx context.Context, e ledger.Execution, r *session.Report) {
+	id, err := newSessionID()
+	if err != nil {
+		h.logger.WarnContext(ctx, "allocate helper observation", "error", err)
+		return
+	}
+	parent, ok := ctx.Value(helperParent{}).(string)
+	if !ok {
+		parent = ""
+	}
+	link := ledger.Execution{Action: "restore", Session: id, Harness: e.Harness, Model: e.Model, Parent: parent}
+	e.Session = id
+	if r != nil {
+		link.Thread = r.Thread
+	}
+	if err = h.usage.Observe(ctx, []ledger.Execution{link, e}); err != nil {
+		h.logger.WarnContext(ctx, "record helper interval", "error", err)
+	}
+	if r != nil {
+		r.WriteID = id
+		if err = h.usage.RecordClaude(ctx, id, e.At, r); err != nil {
+			h.logger.WarnContext(ctx, "record helper report", "error", err)
+		}
+	}
 }

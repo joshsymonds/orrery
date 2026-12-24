@@ -399,6 +399,21 @@ message UsageModelTotal {
 
   // The number of the requests whose billed cost is unknown.
   int64 unbilled_requests = 16;
+
+  // Reported reasoning tokens, already included in output_tokens.
+  int64 reasoning_tokens = 17;
+
+  // Accounting rows with an explicit reasoning count, including zero.
+  int64 reasoning_reports = 18;
+
+  // Rows reporting both input and output counts.
+  int64 complete_usage = 19;
+
+  // Rows reporting some usage without a complete input and output pair.
+  int64 partial_usage = 20;
+
+  // Rows known to have no usable counts. Older rows have no classification.
+  int64 missing_usage = 21;
 }
 
 // UsageModelTotalsResponse carries the totals of each model, session kind and role over the span.

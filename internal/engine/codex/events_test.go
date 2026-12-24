@@ -294,3 +294,25 @@ func TestSteerOnlyRetiresOpenItemsOfItsOwnTurn(t *testing.T) {
 		t.Fatalf("repeated boundary: %v", got)
 	}
 }
+
+func TestInferencePartialCounters(t *testing.T) {
+	p, d := open(t)
+	partial := event[session.Usage](t, feed(t, p, d, sampleUsage))
+	explicit := event[session.Usage](
+		t,
+		feed(
+			t,
+			p,
+			d,
+			strings.Replace(
+				sampleUsage,
+				`"inputTokens":40`,
+				`"inputTokens":40,"outputTokens":0,"reasoningOutputTokens":0,"cachedInputTokens":0`,
+				1,
+			),
+		),
+	)
+	if partial == explicit {
+		t.Fatal("missing usage counters became observed zeroes")
+	}
+}

@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/ledger"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/telemetry"
 )
@@ -42,6 +43,7 @@ type Applier interface {
 // returns the timer's stop; a nil NewTimer wraps time.NewTimer. A zero Limit is 256. A nil Now is time.Now, a nil
 // Logger discards, and a nil Metrics records nothing.
 type WriterConfig struct {
+	Usage    *ledger.Ledger
 	Applier  Applier
 	Retry    time.Duration
 	NewTimer func(time.Duration) (<-chan time.Time, func() bool)
@@ -78,13 +80,15 @@ type textKey struct {
 // when the retry timer fires, except an op whose session row is gone (store.ErrNoEngineSession) or whose step row is
 // gone (store.ErrNoStep): that op is dropped, never sent again, and its Commit fails.
 type Writer struct {
-	applier  Applier
-	retry    time.Duration
-	newTimer func(time.Duration) (<-chan time.Time, func() bool)
-	limit    int
-	now      func() time.Time
-	logger   *slog.Logger
-	metrics  *telemetry.Daemon
+	sawOutput map[string]bool // Owned by the flush loop.
+	usage     *ledger.Ledger
+	applier   Applier
+	retry     time.Duration
+	newTimer  func(time.Duration) (<-chan time.Time, func() bool)
+	limit     int
+	now       func() time.Time
+	logger    *slog.Logger
+	metrics   *telemetry.Daemon
 
 	// failing is read and written only by flush, which only Run calls.
 	failing bool
@@ -115,7 +119,8 @@ type Writer struct {
 
 // NewWriter returns a Writer that is not running. Call Run to start it.
 func NewWriter(cfg WriterConfig) *Writer {
-	writer := &Writer{
+	writer := &Writer{sawOutput: map[string]bool{},
+		usage:    cfg.Usage,
 		applier:  cfg.Applier,
 		retry:    cfg.Retry,
 		newTimer: cfg.NewTimer,
@@ -450,6 +455,7 @@ func (w *Writer) flush(ctx context.Context) bool {
 
 	batch, dropped, err := w.applyBatch(ctx, batch)
 	if err == nil && len(batch) > 0 {
+		w.observe(ctx, batch)
 		w.metrics.SessionPersisted(ctx, w.now().Sub(batch[0].queued))
 	}
 	w.mu.Lock()

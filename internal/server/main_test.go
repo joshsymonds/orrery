@@ -12,6 +12,7 @@ import (
 // session, which finds orrery beside the test binary or on PATH. A run that selects none of them skips the build.
 func TestMain(m *testing.M) {
 	os.Exit(holdertest.Main(m,
+		"TestInferenceUsageJourney",
 		"TestSpeakLabelOwnerSayEndsWaitsSpeak",
 		"TestWaitsLabelFollowsOwnerInterruptSayAndStop",
 		"TestWaitsLabelRequestThenSpeakWhileRequestOpen",

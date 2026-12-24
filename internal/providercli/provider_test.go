@@ -120,3 +120,33 @@ func TestReadOnlyWorkspace(t *testing.T) {
 		t.Fatal("unmanaged workspace accepted")
 	}
 }
+
+func TestInferencePartialReports(t *testing.T) {
+	for _, h := range []string{"muse", "antigravity"} {
+		var out bytes.Buffer
+		b := bridge{
+			Config: Config{Provider: Provider{Harness: h}},
+			model:  "model",
+			thread: "thread",
+			turn:   "t",
+			active: "write",
+			out:    json.NewEncoder(&out),
+		}
+		var err error
+		if h == "muse" {
+			err = b.museEvent(
+				packet{
+					Method: "session/tokenUsage",
+					Params: json.RawMessage(
+						`{"sessionId":"thread","turnId":"t","viewCursor":"cursor","usage":{"inputTokens":5}}`,
+					),
+				},
+			)
+		} else {
+			err = b.googleResult(json.RawMessage(`{"stopReason":"end_turn","usage":{"inputTokens":5}}`))
+		}
+		if err != nil || !strings.Contains(out.String(), `"missingOutput":true`) {
+			t.Errorf("%s omitted output: %s, %v", h, out.String(), err)
+		}
+	}
+}

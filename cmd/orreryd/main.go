@@ -170,8 +170,10 @@ type options struct {
 	metricsHandlers []connect.HandlerOption // set by startMetrics when metricsListen is set, nil otherwise
 	webhook         *alerts.Webhook         // the POST /alerts intake, set by startMetrics when metricsListen is set
 	metricsStop     func()                  // stops and waits for the metrics listener; set by startMetrics, nil otherwise
-	inboxStore      *store.Reader           // the store the host inbox gauge reads per scrape; set by run, nil when unnamed
-	notifySocket    string                  // the NOTIFY_SOCKET value orreryd started with, "" when unset
+	usage           *ledger.Ledger
+	usageReader     *ledger.Reader
+	inboxStore      *store.Reader // the store the host inbox gauge reads per scrape; set by run, nil when unnamed
+	notifySocket    string        // the NOTIFY_SOCKET value orreryd started with, "" when unset
 	// holdReconcile is a test seam: reconcile calls it before it starts, and production leaves it nil.
 	holdReconcile func(ctx context.Context)
 	// clock is a test seam: the clock the flight recorder times the start and reconcile phases on. Production leaves
@@ -336,6 +338,9 @@ func run(args []string, stdout, stderr io.Writer, getenv func(string) string) in
 	opts.flight = startFlight(ctx, getenv, flightThreshold, logger)
 	defer shutdownPhase(logger, "flight recorder", opts.flight.Stop)
 	opts.inboxStore = inboxStoreReader(ctx, getenv, logger)
+	if path, pathErr := store.Path(getenv); pathErr == nil {
+		opts.usageReader = ledger.NewReader(ledger.Path(path))
+	}
 	if opts.inboxStore != nil {
 		defer shutdownPhase(logger, "inbox reader", func() {
 			if err := opts.inboxStore.Close(); err != nil {
@@ -685,8 +690,8 @@ func serveRelay(opts options, home string, logger *slog.Logger) *relay {
 		orrery:   opts.orrery,
 		home:     home,
 		logger:   logger,
-		judge:    newDoneJudge(opts.claude, opts.models, opts.metrics),
-		closures: newClosureJudge(opts.claude, opts.models, opts.metrics),
+		judge:    newDoneJudge(opts.claude, opts.models, opts.metrics, opts.usage, logger),
+		closures: newClosureJudge(opts.claude, opts.models, opts.metrics, opts.usage, logger),
 		reads:    newReadTimes(),
 		webhook:  opts.webhook,
 		views:    newDoneViews(),
@@ -802,6 +807,7 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	defer watchShutdown(ctx, logger, stacksDir(getenv), shutdownStacksAfter)()
 	// The desk hub holds the desk streams that Fleet.WatchDesk streams. The hub closes last, after the sessions and
 	// notices that post to it have stopped.
+	defer openUsage(ctx, &opts, storePath, logger)()
 	desk := deskstream.NewHub(host, logger)
 	defer shutdownPhase(logger, "desk", desk.Close)
 	// The viewing tracker holds the notices of the key the web view views, and is fed by each input report.
@@ -1017,7 +1023,13 @@ func startMetrics(ctx context.Context, opts *options, start time.Time, logger *s
 	if err != nil {
 		return errors.Join(fmt.Errorf("metrics provider: %w", err), ln.Close())
 	}
-	daemon, err := telemetry.NewDaemon(ctx, provider, start, telemetry.WithInbox(opts.inboxStore, time.Now))
+	daemon, err := telemetry.NewDaemon(
+		ctx,
+		provider,
+		start,
+		telemetry.WithInbox(opts.inboxStore, time.Now),
+		telemetry.WithLedger(opts.usageReader),
+	)
 	if err != nil {
 		return errors.Join(fmt.Errorf("metrics daemon: %w", err), ln.Close())
 	}
@@ -1153,6 +1165,7 @@ type sessionHost struct {
 	paneSends enginehost.PaneSendRecorder
 	// nativeUsage stays open until the last session pump has returned.
 	nativeUsage *ledger.Ledger
+	closeUsage  func()
 	// logger logs each phase of the shutdown.
 	logger *slog.Logger
 }
@@ -1246,11 +1259,11 @@ func startSessions(
 		if err != nil {
 			return nil, err
 		}
-		host.newWriters(ctx, opts, st, getenv)
+		host.newWriters(ctx, &opts, st, getenv)
 		host.newCron(opts, st, logger)
 		opts.paneAgents = paneWaiters(remotes)
 		host.newCallerEvents(st, opts, logger)
-		haiku := newSessionHaiku(opts)
+		haiku := newSessionHaiku(opts, logger)
 		host.manager = enginehost.NewManager(enginehost.Config{
 			Shell:       opts.sessionShell,
 			Claude:      opts.claude,
@@ -1630,19 +1643,19 @@ func baseEnviron(environ []string) []string {
 	return environ
 }
 
-// newWriters builds the session and step event writer and opens the usage ledger beside the store.
+// newWriters connects the session and step event writer to the shared usage ledger.
 // Native processes report usage through their session pumps even when no gateway is running.
-func (h *sessionHost) newWriters(ctx context.Context, opts options, st *store.Store, getenv func(string) string) {
-	h.writer = enginehost.NewWriter(enginehost.WriterConfig{
-		Applier: st, Logger: h.logger, Metrics: opts.metrics,
-	})
-	storePath, err := store.Path(getenv)
-	if err == nil {
-		h.nativeUsage, err = ledger.Open(ctx, ledger.Path(storePath))
+func (h *sessionHost) newWriters(ctx context.Context, opts *options, st *store.Store, getenv func(string) string) {
+	if opts.usage == nil && opts.usageReader == nil {
+		if path, pathErr := store.Path(getenv); pathErr == nil {
+			h.closeUsage = openUsage(ctx, opts, path, h.logger)
+		}
 	}
-	if err != nil {
-		h.logger.WarnContext(ctx, "native usage ledger unavailable", "err", err)
-	} else if opts.fleet != nil {
+	h.nativeUsage = opts.usage
+	h.writer = enginehost.NewWriter(
+		enginehost.WriterConfig{Applier: st, Logger: h.logger, Metrics: opts.metrics, Usage: h.nativeUsage},
+	)
+	if h.nativeUsage != nil && opts.fleet != nil {
 		opts.fleet.Subscription = h.nativeUsage.RecordSubscription
 	}
 }
@@ -1959,16 +1972,14 @@ func (h *sessionHost) shutdown() {
 			h.phase("delivery", h.delivery.Wait)
 		}
 	}
-	if h.nativeUsage != nil {
-		if err := h.nativeUsage.Close(); err != nil {
-			h.logger.Warn("close native usage ledger", "err", err)
-		}
-	}
 	if h.writer != nil {
 		h.phase("writer", func() {
 			h.stopWriter()
 			<-h.writerDone
 		})
+	}
+	if h.closeUsage != nil {
+		h.closeUsage()
 	}
 }
 
@@ -2218,17 +2229,22 @@ type paneText struct {
 }
 
 // newSessionHaiku returns the Haiku caller a controller's sessions use, which observes its prompts on opts' metrics.
-func newSessionHaiku(opts options) *enginehost.Haiku {
-	return enginehost.NewHaiku(enginehost.HaikuConfig{
-		Claude: opts.claude, Environ: baseEnviron(opts.environ), Metrics: opts.metrics,
+func newSessionHaiku(opts options, logger *slog.Logger) *enginehost.Haiku {
+	return enginehost.NewHaiku(enginehost.HaikuConfig{Logger: logger,
+		Claude: opts.claude, Environ: baseEnviron(opts.environ), Metrics: opts.metrics, Usage: opts.usage,
 	})
 }
 
 // newDoneJudge returns the judge of done notices, which asks claude for each verdict under the per-context models, and
 // observes each verdict's prompt on metrics.
-func newDoneJudge(claude string, models map[string]string, metrics *telemetry.Daemon) *donejudge.Judge {
-	return donejudge.New(enginehost.NewHaiku(enginehost.HaikuConfig{
-		Claude: claude, Environ: os.Environ(), Metrics: metrics,
+func newDoneJudge(
+	claude string,
+	models map[string]string,
+	metrics *telemetry.Daemon,
+	usage *ledger.Ledger, logger *slog.Logger,
+) *donejudge.Judge {
+	return donejudge.New(enginehost.NewHaiku(enginehost.HaikuConfig{Logger: logger,
+		Claude: claude, Environ: os.Environ(), Metrics: metrics, Usage: usage,
 	}), models)
 }
 
@@ -2301,4 +2317,18 @@ func (r *relay) judgeOn(
 // wait returns once every closure check has finished, so each verdict is stored before serve closes the store.
 func (r *relay) wait() {
 	r.closing.Wait()
+}
+
+func openUsage(ctx context.Context, opts *options, path string, logger *slog.Logger) func() {
+	usage, err := ledger.Open(ctx, ledger.Path(path))
+	if err != nil {
+		logger.WarnContext(ctx, "usage ledger unavailable", "err", err)
+		return func() {}
+	}
+	opts.usage = usage
+	return func() {
+		if err := usage.Close(); err != nil {
+			logger.WarnContext(ctx, "close usage ledger", "err", err)
+		}
+	}
 }
