@@ -91,6 +91,9 @@ func TestDeliveryJ6AcceptanceOnly(t *testing.T) {
 		t.Fatal("expected fulfillment judgment after acceptance without publication", s.Invocations)
 	}
 	d = p.next(t, "Director", "accepted")
+	if !strings.Contains(d.Prompt, "Conforms including negatives") {
+		t.Error("Director missing Review summary")
+	}
 	d.act(
 		t,
 		"delivered",

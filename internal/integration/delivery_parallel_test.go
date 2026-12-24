@@ -185,7 +185,12 @@ func TestDeliveryJ2(t *testing.T) {
 
 // Two independent builds are installed to different authorized destinations.
 // Neither individual Release discharges the agreement.
-func TestDeliveryJ2IndependentReleases(t *testing.T) {
+func TestDeliveryJ2IndependentReleases(t *testing.T) { independentReleases(t, false) }
+
+func TestDeliverySharedDestination(t *testing.T) { independentReleases(t, true) }
+
+func independentReleases(t *testing.T, shared bool) {
+	t.Helper()
 	p := newDeliveryProject(t)
 	p.extra = p.target + "-second"
 	daemon := p.startOrreryd(t, true)
@@ -206,11 +211,15 @@ func TestDeliveryJ2IndependentReleases(t *testing.T) {
 	}
 	d.finish(t, "done", "Separate releases")
 	one, two := p.pair(t, "Engineer", "commission", "Build one")
+	second := p.extra
+	if shared {
+		second = p.target
+	}
 	evidence := make([]string, 0, 2)
 	for _, step := range []struct {
 		e        *deliveryPeer
 		id, dest string
-	}{{one, "one", p.target}, {two, "two", p.extra}} {
+	}{{one, "one", p.target}, {two, "two", second}} {
 		id := step.id
 		step.e.commit(t, `sed -i 's/:-null/-/' list; echo '# `+id+`' >>list`)
 		step.e.act(
@@ -224,9 +233,19 @@ func TestDeliveryJ2IndependentReleases(t *testing.T) {
 		r.example(t, "test-"+id, []string{"./list"}, 0, "[]")
 		r.finish(t, "accepted", "Independent behavior")
 		ship := p.next(t, "Shipper", "accepted")
+		if shared && id == "two" && !strings.Contains(ship.Prompt, "last confirmed by build-one") {
+			t.Error("Shipper missing earlier installation")
+		}
 		ship.act(t, "install-"+id, "publish", step.dest)
 		ship.finish(t, "released", "Installed")
 		d = p.next(t, "Director", "released")
+		if shared && id == "two" {
+			if !strings.Contains(d.Prompt, "last confirmed by build-two") {
+				t.Error("Director missing replacement of first installation")
+			}
+			wantExit(t, daemon.stop(t), 0)
+			return
+		}
 		live := d.act(
 			t,
 			"live-"+id,
