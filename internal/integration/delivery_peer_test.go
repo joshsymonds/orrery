@@ -35,9 +35,24 @@ func (p *deliveryProject) script(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { listener.Close() })
+	// Sessions survive daemon shutdown. Close pending peers and let their
+	// holders finish writing exit records before removing the fixture root.
+	t.Cleanup(func() {
+		listener.Close()
+		for c := range p.requests {
+			c.Close()
+		}
+		dirs, err := filepath.Glob(filepath.Join(filepath.Dir(p.dbPath), "holders", "*"))
+		if err != nil {
+			t.Error(err)
+		}
+		for _, dir := range dirs {
+			clearHolder(t, dir)
+		}
+	})
 	p.requests = make(chan net.Conn, 32)
 	go func() {
+		defer close(p.requests)
 		for {
 			c, e := listener.Accept()
 			if e != nil {
