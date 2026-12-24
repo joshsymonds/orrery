@@ -258,13 +258,10 @@ func TestDeliveryInteractionRetiredPublication(t *testing.T) {
 	)
 	d.finish(t, "done", "Ready to publish under same grant")
 	p.returned(t, d.Session)
-	if code, body := p.request(
-		t,
-		"Control",
-		fields{"designId": "list", "generation": 2, "operationId": "retry", "retry": queued},
-	); code != 200 {
-		t.Fatal(body)
+	if p.inspect(t, 0).Design.Releases[0].Execution == queued {
+		t.Fatal("retained publication stranded on a retired Shipper")
 	}
+	p.next(t, "Shipper", "retry")
 	wantExit(t, daemon.stop(t), 0)
 	daemon = p.startOrreryd(t, true)
 	s = p.inspect(t, 0).Design

@@ -76,6 +76,10 @@ func TestDeliveryWakeRetainedRebuild(t *testing.T) {
 	if c != 200 {
 		t.Fatal(b)
 	}
+	pending := p.inspect(t, 0).Design
+	if pending.Releases[0].Released || pending.Changes[0].Phase == "released" {
+		t.Error("additional installation is pending")
+	}
 	sh := p.next(t, "Shipper", "accepted")
 	sh.generation = 2
 	if !sh.act(t, "add-install", "publish", p.extra).GetEffect().GetConfirmed() {

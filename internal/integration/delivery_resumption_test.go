@@ -244,3 +244,83 @@ func TestDeliveryResumptionObsoleteQuestion(t *testing.T) {
 		t.Fatal("obsolete question consumed current signal", s.Waits)
 	}
 }
+
+func TestDeliveryResumptionLateContribution(t *testing.T) {
+	p, d := routingSetup(t)
+	w := orderedChange("wire", "wire")
+	w["owned"] = []string{"wire", "example"}
+	d.act(t, "cw", "commission", w)
+	b := p.next(t, "Engineer", "commission")
+	m := orderedChange("render", "list")
+	m["integrates"] = []string{"wire"}
+	d.act(t, "ca", "commission", m)
+	a := p.next(t, "Engineer", "commission")
+	d.send(t, fields{"prose": "Assemble both"})
+	p.returned(t, d.Session)
+	b.act(
+		t,
+		"delegate",
+		"delegate",
+		fields{"id": "doc", "title": "Example", "brief": "check wire", "owned": []string{"example"}},
+	)
+	i := p.next(t, "Implementer", "assignment")
+	rev := b.commit(t, "echo v1 >wire")
+	b.finish(t, "ready", "wire contribution")
+	p.returned(t, b.Session)
+	routingMerge(t, a, rev)
+	original := a.commit(t, "sed -i 's/:-null/-/' list")
+	a.act(t, "combine", "submit", fields{"id": "combined", "changes": []string{"render", "wire"}})
+	a.finish(t, "ready", "assembled")
+	r := p.next(t, "Reviewer", "candidate")
+	i.finish(t, "done", "Found another required case")
+	next := p.next(t, "Engineer", "assignment returned")
+	revised := next.commit(t, "echo v2 >wire")
+	next.finish(t, "ready", "revised wire for assembly")
+	s := p.returned(t, next.Session)
+	if s.Changes[0].Revision != revised || s.Candidates[0].Revision != original {
+		t.Fatal("lost contribution or moved Candidate", s.Changes, s.Candidates)
+	}
+	lead := p.next(t, "Engineer", "reassemble")
+	routingMerge(t, lead, revised)
+	lead.act(t, "combine2", "submit", fields{"id": "combined2", "changes": []string{"render", "wire"}})
+	r.finish(t, "accepted", "original reviewed")
+	s = p.returned(t, r.Session)
+	if s.Changes[0].Candidate != "combined2" || len(s.Releases) > 0 {
+		t.Fatal("stale Review advanced new Candidate")
+	}
+}
+
+func TestDeliveryResumptionRetainAtReturn(t *testing.T) {
+	p, d := routingSetup(t)
+	d.act(t, "cw", "commission", orderedChange("wire", "wire"))
+	b := p.next(t, "Engineer", "commission")
+	m := orderedChange("render", "list")
+	m["integrates"] = []string{"wire"}
+	d.act(t, "ca", "commission", m)
+	a := p.next(t, "Engineer", "commission")
+	a.act(t, "need", "wait", fields{"event": "wire-ready", "detail": "combine the two", "change": "wire"})
+	a.finish(t, "blocked", "await wire")
+	p.returned(t, a.Session)
+	d.send(t, fields{"prose": "Assemble both"})
+	p.returned(t, d.Session)
+	rev := b.commit(t, "echo v1 >wire")
+	d = withdrawDestinations(t, p)
+	b.finish(t, "ready", "wire contribution")
+	p.returned(t, b.Session)
+	for _, id := range []string{"render", "wire"} {
+		d.act(
+			t,
+			"keep-"+id,
+			"retain",
+			fields{
+				"subject":     fields{"kind": "SUBJECT_KIND_CHANGE", "id": id},
+				"explanation": "only removed publication, preserve engineering",
+			},
+		)
+	}
+	s := p.inspect(t, 0).Design
+	if s.Changes[0].Engineer != b.Session || !s.Waits[0].Satisfied || s.Changes[0].Revision != rev {
+		t.Fatal("retention should wake the assembler", s.Changes, s.Waits)
+	}
+	p.next(t, "Engineer", "wire-ready")
+}
