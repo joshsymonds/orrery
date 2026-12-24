@@ -376,12 +376,24 @@ func (s *state) fulfill(i *v1.Invocation, m *v1.Fulfillment) error {
 	return nil
 }
 
-func (s *state) accountedFor(m *v1.Fulfillment) error {
+func (s *state) validateReleases(m *v1.Fulfillment) error {
 	for _, id := range m.Releases {
 		r := s.release(id)
 		if r == nil || !r.Released {
 			return stale("confirm Release " + id)
 		}
+		if !s.checksPassed(s.candidate(id)) {
+			return stale(
+				"retain or reassess " + id + " and complete current mandatory checks before citing this Release",
+			)
+		}
+	}
+	return nil
+}
+
+func (s *state) accountedFor(m *v1.Fulfillment) error {
+	if err := s.validateReleases(m); err != nil {
+		return err
 	}
 	// A grant permits destinations. Each Release names the actual commitments.
 	if err := s.reconciled(m); err != nil {
@@ -613,10 +625,14 @@ func (s *state) retain(a *v1.Accounting) error {
 	}
 	for _, id := range k.Submission.Changes {
 		ch := s.change(id)
+		prior := ch.Generation
 		ch.Generation = s.Generation
 		ch.Phase = phase
 		if s.release(k.Submission.Id).GetReleased() {
 			ch.Phase = released
+		}
+		if prior != s.Generation {
+			s.retainWorker(ch, s.invocation(ch.Engineer), prior)
 		}
 		s.contribution(ch)
 	}

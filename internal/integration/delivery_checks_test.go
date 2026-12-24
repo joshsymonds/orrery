@@ -254,8 +254,24 @@ func TestDeliveryAddedCheckAfterRelease(t *testing.T) {
 	d.generation = 2
 	accounted := func(id string) {
 		t.Helper()
-		decision := fields{"releases": []string{"fixed"}, "explanation": "Already installed", "accounted": []fields{{"subject": fields{"kind": "SUBJECT_KIND_CHANGE", "id": "render"}, "explanation": "No further engineering needed"}}}
-		d.run(t, fields{"tool": "delivery_act", "input": fields{"generation": 2, "designId": "list", "operationId": id, "fulfill": decision}}, false)
+		decision := fields{
+			"releases":    []string{"fixed"},
+			"explanation": "Already installed",
+			"accounted": []fields{
+				{
+					"subject":     fields{"kind": "SUBJECT_KIND_CHANGE", "id": "render"},
+					"explanation": "No further engineering needed",
+				},
+			},
+		}
+		d.run(
+			t,
+			fields{
+				"tool":  "delivery_act",
+				"input": fields{"generation": 2, "designId": "list", "operationId": id, "fulfill": decision},
+			},
+			false,
+		)
 	}
 	accounted("before-retention")
 	d.act(
