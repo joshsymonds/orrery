@@ -687,3 +687,21 @@ results and subscription usage. They are not estimates of tokens or cost.
   to satisfy lint, the three new cases, J1, J2 and ReviewDispute passed
   again, as did lint, delivery packages and focused CLI/MCP tests.
   Freeze for fresh independent assessments and exact gnomon verification.
+- c765f7db3 passed preflight, check-changed, check (84.5% coverage,
+  integration 263.1 CPU seconds) and native Nix on gnomon. Both reviews
+  confirmed the 5-turn base case. Astra held for four issues. Five red
+  regressions at 0b354e50e, corrected c2eaeec6e. SharedDestination checks
+  the latest installation on a renewed grant. AwaitOwnAcceptance and
+  AcceptanceRetry defer fulfillment until the Engineer has finished.
+  AmendCorrection uses the same agreed base for submitted work at return.
+  ReduceChecks retains the full original assessment when it still covers
+  mandatory commands. 57 selected journeys passed.
+- Fable judged the same candidate adequate for private manual use subject
+  to pause and escalation corrections. PausedAmendment, EngineerLaunch,
+  SchemasConstrainTheirChoices and RoleInputs failed first (5d1761f39).
+  Preserve pause across authorized amendments, give Engineer launch failures
+  to the owner for repair and retry, expose actual role inputs. Keep the
+  Implementer's outcome visible to its Engineer. Keep Candidate submission
+  explicit as ready alone can offer a contribution for assembly. 37 selected
+  journeys, delivery tests, focused MCP/CLI and lint passed. Freeze again
+  for independent review and exact-source verification on gnomon.

@@ -88,7 +88,7 @@ The first read lists open Designs. Naming a Design retrieves its record even aft
 Use `part` to read the index, agreement, work, observations, findings, history or releases.
 For `diff` give the Candidate ID. A positive `afterVersion` waits for a later committed version.
 The owner can resume authorized work with `EXECUTION_INTENT_ACTIVE`, or end the mandate with
-`EXECUTION_INTENT_WITHDRAWN`. A pause prevents new discretionary work. Use `stop` with an execution ID
+`EXECUTION_INTENT_WITHDRAWN`. A pause prevents new discretionary work and survives amendments to authorized work. Use `stop` with an execution ID
 to stop queued or running work, including a running step after withdrawal or Delivered. Withdrawal leaves confirmed external effects in place.
 Stopping an Implementer reports the partial result to the Engineer. Stopping an Engineer leaves the Change blocked until a decision to retry or reassign it.
 Orrery stops running work after withdrawal. At Delivered it stops omitted work and

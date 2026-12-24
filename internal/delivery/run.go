@@ -847,6 +847,9 @@ func (s *state) advice(i *v1.Invocation, cause string) {
 
 func (s *state) launchFailed(i *v1.Invocation) {
 	switch {
+	case i.Role == engineer:
+		s.change(i.Subject.Id).Phase = blocked
+		s.notify(owner, i.Id, "Engineer launch failed. Inspect the profile and retry this execution.")
 	case i.Role == implementer:
 		s.inform(s.change(s.assignment(i.Subject.Id).Change), i.Id, "assignment launch failed")
 	case i.Consultation != "":

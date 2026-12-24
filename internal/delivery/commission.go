@@ -374,21 +374,30 @@ func (c *Controller) Agree(
 		if err := workspace.Pin(ctx, a.Repository, a.Base); err != nil {
 			return fmt.Errorf("retain agreement base: %w", err)
 		}
-		s.Generation++
-		s.Agreements = append(s.Agreements, a)
-		s.Execution = paused
-		sub := subject(designKind, s.id)
-		if a.AuthorizeWork {
-			s.Execution = active
-			s.enqueue(director, cause, a.Base, sub)
-		}
-		c.history(s, owner, a.OperationId, cause, "", sub)
+		c.recordAgreement(s, a, cause)
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
 	return connect.NewResponse(out), nil
+}
+
+func (c *Controller) recordAgreement(s *state, a *v1.AgreeRequest, cause string) {
+	// First authorization starts work. Amending authorized work does
+	// not revoke the owner's explicit pause.
+	keepPaused := s.Generation > 0 && s.agreement().AuthorizeWork && s.Execution == paused
+	s.Generation++
+	s.Agreements = append(s.Agreements, a)
+	s.Execution = paused
+	sub := subject(designKind, s.id)
+	if a.AuthorizeWork {
+		if !keepPaused {
+			s.Execution = active
+		}
+		s.enqueue(director, cause, a.Base, sub)
+	}
+	c.history(s, owner, a.OperationId, cause, "", sub)
 }
 
 func (c *Controller) updateSettings(s *state, a *v1.AgreeRequest) {

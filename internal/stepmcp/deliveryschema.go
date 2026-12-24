@@ -10,9 +10,11 @@ import (
 
 // The JSON Schema key of a type, and the types of the objects and strings of a delivery request.
 const (
-	typeKey    = "type"
-	objectType = "object"
-	stringType = "string"
+	eventField   = "event"
+	engineerRole = "Engineer"
+	typeKey      = "type"
+	objectType   = "object"
+	stringType   = "string"
 )
 
 // deliveryRequired returns the fields each Delivery message must carry to mean anything, by message and JSON name. The
@@ -27,8 +29,8 @@ func deliveryRequired() map[protoreflect.Name][]string {
 		"Submission":     {"id"},
 		"Subject":        {"kind", "id"},
 		"Evidence":       {"text"},
-		"WaitRequest":    {"event"},
-		"Signal":         {"event"},
+		"WaitRequest":    {eventField, "detail"},
+		"Signal":         {eventField},
 		"Disposition":    {"finding", explanation},
 		"Fulfillment":    {explanation},
 		"Accounting":     {"subject", explanation},
@@ -82,6 +84,9 @@ func messageSchema(message protoreflect.MessageDescriptor, role string) (map[str
 		if note := notes[field.FullName()]; note != "" {
 			property["description"] = note
 		}
+		if message.Name() == "ActRequest" {
+			actionInputs(property, field.JSONName(), role)
+		}
 		properties[field.JSONName()] = property
 	}
 	schema := map[string]any{
@@ -91,6 +96,36 @@ func messageSchema(message protoreflect.MessageDescriptor, role string) (map[str
 		schema["minProperties"], schema["maxProperties"] = len(required)+1, len(required)+1
 	}
 	return schema, nil
+}
+
+// Shared protocol messages also carry fields supplied by the controller
+// or reserved for a different action.
+func actionInputs(schema map[string]any, action, role string) {
+	if action == "ask" {
+		schema["required"] = []string{eventField, "detail"}
+	}
+	if role == "" {
+		return
+	}
+	fields, ok := schema["properties"].(map[string]any)
+	if !ok {
+		return
+	}
+	switch action {
+	case "ask":
+		delete(fields, "questionId")
+		delete(fields, "change")
+	case "answer":
+		delete(fields, "change")
+	case "capture":
+		if role != "Director" {
+			delete(fields, "destination")
+			delete(fields, "release")
+		}
+		if role != engineerRole {
+			delete(fields, "revision")
+		}
+	}
 }
 
 // fieldSchema returns the schema of field as protojson writes it, an array of its values when it is repeated.
@@ -160,13 +195,13 @@ func offered(role, name string) bool {
 	case "commission", "fulfill", "retain":
 		return role == director
 	case "submit", "assess", "delegate":
-		return role == "Engineer"
+		return role == engineerRole
 	case "consult":
 		return role == "Reviewer"
 	case "publish":
 		return role == "Shipper"
 	case "answer", "retryCheck", "retryReview":
-		return role == "Engineer" || role == director
+		return role == engineerRole || role == director
 	case "correct":
 		return role == director || role == "Reviewer"
 	case "resolve":

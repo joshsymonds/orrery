@@ -151,10 +151,15 @@ func TestDeliveryPausedAmendment(t *testing.T) {
 		t.Fatal(b)
 	}
 	s := p.inspect(t, 0).Design
-	if s.Execution != v1.ExecutionIntent_EXECUTION_INTENT_PAUSED || s.Generation != 2 || s.Invocations[len(s.Invocations)-1].State != "queued" {
+	if s.Execution != v1.ExecutionIntent_EXECUTION_INTENT_PAUSED || s.Generation != 2 ||
+		s.Invocations[len(s.Invocations)-1].State != "queued" {
 		t.Fatal("amendment overrode pause", s.Execution, s.Invocations)
 	}
-	if code, b := p.request(t, "Control", fields{"operationId": "resume", "designId": "list", "generation": 2, "execution": "EXECUTION_INTENT_ACTIVE"}); code != 200 {
+	if code, b := p.request(
+		t,
+		"Control",
+		fields{"operationId": "resume", "designId": "list", "generation": 2, "execution": "EXECUTION_INTENT_ACTIVE"},
+	); code != 200 {
 		t.Fatal(b)
 	}
 	p.next(t, "Director", "amendment")
@@ -179,7 +184,8 @@ func TestDeliveryEngineerLaunch(t *testing.T) {
 	s := p.returned(t, d.Session)
 	failed := s.Changes[0].Engineer
 	s = p.returned(t, failed)
-	if len(s.Invocations) != 2 || len(s.Notices) != 1 || s.Notices[0].Recipient != "owner" || s.Notices[0].Source != failed {
+	if len(s.Invocations) != 2 || len(s.Notices) != 1 || s.Notices[0].Recipient != "owner" ||
+		s.Notices[0].Source != failed {
 		t.Fatal("missing launch remedy for owner", s.Notices, s.Invocations)
 	}
 	a = p.agreement()
