@@ -15,6 +15,10 @@ func TestDeliveryCustodyScope(t *testing.T) {
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	rev := e.commit(t, "echo '# widen' >>check; sed -i 's/:-null/-/' list")
+	input := fields{"designId": "list", "operationId": "offer", "generation": 1, "submit": fields{"id": "fixed"}}
+	if out := e.run(t, fields{"tool": "delivery_act", "input": input}, false); !strings.Contains(out, "Director") {
+		t.Error("scope refusal lacks a remedy", out)
+	}
 	e.finish(t, "blocked", "Need check too")
 	s := p.returned(t, e.Session)
 	if s.Invocations[1].Revision != rev || s.Invocations[1].Fault == "" || s.Changes[0].Revision == rev ||
