@@ -171,6 +171,10 @@ with the accepted Git blob before replacing anything. If a capture started and i
 unknown, inspect the command's effects before choosing a new operation. The controller will not
 rerun it with the same ID.
 
+In the original single-Reviewer protocol, if a Reviewer returns inconclusive and a mandatory check has failed, Orrery records the
+answer to the Reviewer's question immediately. Automatic continuation waits for the
+Candidate's mandatory checks to pass. The answer itself does not retry the check.
+
 For a mandatory check, use the Candidate's `runningCheck` ID with `stop`.
 Use the failed check Observation ID with `retry` to repeat that check on the same
 current Candidate. The Director or an Engineer on that Candidate can do this with

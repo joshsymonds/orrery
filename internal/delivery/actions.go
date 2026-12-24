@@ -349,7 +349,7 @@ func (s *state) match(w *v1.Dependency, signal *v1.Signal) {
 			return
 		}
 		if awaits(i) {
-			s.resume(i, w.Reason.Event)
+			s.resumeOnAnswer(i, w)
 		} else if i.Role != implementer {
 			// An Implementer's own Engineer already has the local result.
 			s.direct(i.Id, w.Reason.Event, s.agreement().Base)
