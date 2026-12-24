@@ -148,6 +148,11 @@ func TestStepStagesSurviveRestart(t *testing.T) {
 	requireStepStage(t, rig.steps, id, store.StepStageTurn, resumed)
 
 	// The hold lands while the resumed turn runs, and the held stage starts there.
+	// Wait for the peer to consume the HANG instruction before replacing
+	// fakeclaude.next with READDONE. A stored prompt can precede that read.
+	waitHistory(t, engineOf(rig.manager), rig.path, id, "resumed turn streaming", func(h store.EngineHistory) bool {
+		return hasBlock(t, h, "fake hanging 2")
+	})
 	held := rig.clock.now()
 	rig.holdRunningTurn(t, id)
 	requireStepStage(t, rig.steps, id, store.StepStageHeld, held)

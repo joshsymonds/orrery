@@ -86,6 +86,13 @@ func (c *Goals) save(ctx context.Context, g *goal.State, version int64) error {
 // Preserve a validated non-success return with the limit decision. Stop still
 // records the terminal end. No check retry may commission more work at a bound.
 func (c *Goals) partialReturn(ctx context.Context, id string) (store.StepReturn, error) {
+	// recordLine writes usage before it commits the turn carrying that usage.
+	// Join that write before reading the partial result. A legitimately
+	// unfinished turn still stops without waiting for another provider event.
+	if live, err := c.Manager.live(id); err == nil {
+		live.order.Lock()
+		defer live.order.Unlock()
+	}
 	turn, found, err := c.DB.StepTurn(ctx, id)
 	if err != nil {
 		return store.StepReturn{}, fmt.Errorf("read partial turn: %w", err)
