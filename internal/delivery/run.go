@@ -406,7 +406,14 @@ func (s *state) assessmentBlocked(k *v1.Candidate) bool {
 			return true
 		}
 	}
-	return s.lastReview(k).GetConclusion() == v1.Conclusion_CONCLUSION_INCONCLUSIVE
+	r := s.lastReview(k)
+	return r.GetConclusion() == v1.Conclusion_CONCLUSION_INCONCLUSIVE && !s.waitingForAnswer(r.Execution)
+}
+
+func (s *state) waitingForAnswer(id string) bool {
+	return slices.ContainsFunc(s.Waits, func(w *v1.Dependency) bool {
+		return w.Recipient == id && !w.Inline && (!w.Satisfied || !s.consumed(w))
+	})
 }
 
 func (s *state) reviewed(i *v1.Invocation) {
@@ -423,9 +430,7 @@ func (s *state) reviewed(i *v1.Invocation) {
 	}
 	// A Reviewer who asked for information has already routed the
 	// uncertainty. The answer resumes that Review.
-	if i.Status == inconclusive && slices.ContainsFunc(s.Waits, func(w *v1.Dependency) bool {
-		return w.Recipient == i.Id && !w.Inline && !s.consumed(w)
-	}) {
+	if i.Status == inconclusive && s.waitingForAnswer(i.Id) {
 		return
 	}
 	ch := s.change(s.invocation(i.Recipient).Subject.Id)

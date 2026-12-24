@@ -664,24 +664,28 @@ func (s *state) retainWorker(ch *v1.Change, i *v1.Invocation, prior int64) {
 
 func (s *state) retainEngineer(ch *v1.Change, prior int64) {
 	priorEngineer := s.invocation(ch.Engineer)
+	if priorEngineer.State != ended {
+		s.retainWorker(ch, priorEngineer, prior)
+		return
+	}
 	// A return between amendment and retention belongs to the earlier
 	// generation. The Director has now chosen to continue that work.
-	if priorEngineer.Generation == prior && priorEngineer.State == ended &&
-		priorEngineer.Revision != "" && !priorEngineer.OutsideScope && ch.Candidate == "" {
+	contribution := ch.Candidate == "" && priorEngineer.Revision != "" && !priorEngineer.OutsideScope
+	available := contribution && ch.Revision == priorEngineer.Revision
+	if contribution && priorEngineer.Generation == prior {
 		ch.Revision = priorEngineer.Revision
 	}
 	s.retainWorker(ch, priorEngineer, prior)
-	if priorEngineer.State == ended && awaits(priorEngineer) {
-		if ch.Engineer != priorEngineer.Id || s.forwardWork(priorEngineer) || s.awaitingAssignment(ch) ||
-			slices.ContainsFunc(s.Waits, func(w *v1.Dependency) bool {
-				return w.Recipient == priorEngineer.Id && !w.Satisfied
-			}) {
-			return
-		}
+	if awaits(priorEngineer) &&
+		(ch.Engineer != priorEngineer.Id || s.forwardWork(priorEngineer) || s.awaitingAssignment(ch) || s.waitingForAnswer(priorEngineer.Id)) {
+		return
 	}
-	if priorEngineer.State != running && priorEngineer.State != queued {
-		s.assign(ch, "retained")
+	if available && priorEngineer.Status == ready && priorEngineer.Fault == "" {
+		// The Director retained this contribution for assembly. Nothing is owed by its author.
+		ch.Phase = "available"
+		return
 	}
+	s.assign(ch, "retained")
 }
 
 func (c *Controller) stopWork(ctx context.Context, s *state, id string) error {

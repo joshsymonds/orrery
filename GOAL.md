@@ -637,3 +637,13 @@ results and subscription usage. They are not estimates of tokens or cost.
   Explicit commission scope remains required by interfaces.md. Fourteen
   focused integrated journeys, delivery packages, engine-host startup tests
   and lint passed. Reassess this integrated revision independently.
+- 4b34eab25 passed gnomon preflight, check-changed (203s), full check
+  (84.6%, integration 114s) and native flake checks. Advisory integration
+  cost 275 CPU-s versus the original 125. Astra's three reproductions failed
+  at a8279e468. Only current questions consume owner signals. Retaining
+  available work keeps the contribution without another Engineer. A late
+  commit still supplies the base for a current assessment (TestRetainUsesLateCommit).
+  A successful check retry respects the existing Reviewer wait, sharing
+  the wait decision with other returns. 27 focused journeys, delivery
+  packages and lint passed. Remeasure test costs on gnomon as prescribed
+  in CONTRIBUTING.md and await Fable on 4b34eab25.

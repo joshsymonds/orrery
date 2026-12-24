@@ -20,9 +20,7 @@ func (s *state) blockedEngineer(ch *v1.Change, i *v1.Invocation) {
 	if s.awaitingAssignment(ch) {
 		return
 	}
-	if !slices.ContainsFunc(s.Waits, func(w *v1.Dependency) bool {
-		return w.Recipient == i.Id && !w.Inline && (!w.Satisfied || !s.consumed(w))
-	}) {
+	if !s.waitingForAnswer(i.Id) {
 		if s.Execution == paused {
 			s.notify(owner, i.Id, "Engineer blocked")
 			return
@@ -78,7 +76,8 @@ func (s *state) answer(actor *v1.Invocation, answer *v1.Signal) error {
 			(answer.QuestionId != "" && answer.QuestionId != q.QuestionId) {
 			continue
 		}
-		if !s.respondent(actor, s.invocation(w.Recipient)) {
+		asker := s.invocation(w.Recipient)
+		if !s.currentRecipient(asker) || !s.responsible(asker) || !s.respondent(actor, asker) {
 			continue
 		}
 		if selected != nil {
@@ -86,10 +85,13 @@ func (s *state) answer(actor *v1.Invocation, answer *v1.Signal) error {
 		}
 		selected = w
 	}
+	answer.Detail, _ = capture.Prose(answer.Detail)
 	if selected == nil {
+		if actor == nil && answer.QuestionId == "" {
+			return s.broadcast(answer)
+		}
 		return denied("select an outstanding question addressed to you")
 	}
-	answer.Detail, _ = capture.Prose(answer.Detail)
 	answer.QuestionId = selected.Reason.QuestionId
 	s.Signals = append(s.Signals, answer)
 	s.match(selected, answer)

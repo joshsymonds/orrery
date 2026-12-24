@@ -288,16 +288,10 @@ func (s *state) signal(signal *v1.Signal) error {
 	if signal.Event == "" {
 		return invalid("name the event")
 	}
-	signal.Detail, _ = capture.Prose(signal.Detail)
-	if signal.QuestionId != "" {
-		return s.answer(nil, signal)
-	}
-	for _, w := range s.Waits {
-		if !w.Satisfied && w.Reason.Event == signal.Event && w.Reason.QuestionId != "" &&
-			s.invocation(w.Recipient).Role == director {
-			return s.answer(nil, signal)
-		}
-	}
+	return s.answer(nil, signal)
+}
+
+func (s *state) broadcast(signal *v1.Signal) error {
 	s.Signals = append(s.Signals, signal)
 	for _, w := range s.Waits {
 		if w.Reason.QuestionId == "" && w.Reason.Change == "" {
