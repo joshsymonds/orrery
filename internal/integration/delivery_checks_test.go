@@ -173,7 +173,16 @@ func TestDeliveryRemovedInFlight(t *testing.T) {
 		}
 		d.send(t, fields{"prose": "Pending device exercise"})
 		p.returned(t, d.Session)
-		if code, b := p.request(t, "Control", fields{"designId": "list", "generation": 2, "operationId": "available", "signal": fields{"event": "device", "detail": "Available"}}); code != 200 {
+		if code, b := p.request(
+			t,
+			"Control",
+			fields{
+				"designId":    "list",
+				"generation":  2,
+				"operationId": "available",
+				"signal":      fields{"event": "device", "detail": "Available"},
+			},
+		); code != 200 {
 			t.Fatal(b)
 		}
 		follow := p.next(t, "Engineer", "device")
@@ -194,5 +203,58 @@ func TestDeliveryRemovedInFlight(t *testing.T) {
 		)
 	case <-guard:
 		t.Fatal("missing check")
+	}
+}
+
+func TestDeliveryAddedCheckAfterRelease(t *testing.T) {
+	p := newDeliveryProject(t)
+	held := p.holdFirstCheck(t)
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	a := p.agreement()
+	a["checks"] = []string{"test -x ./list"}
+	if code, b := p.request(t, "Agree", a); code != 200 {
+		t.Fatal(b)
+	}
+	d := p.next(t, "Director", "agreement")
+	change := orderedChange("render", "list")
+	delete(change, "target")
+	d.act(t, "work", "commission", change)
+	d.finish(t, "done", "Commissioned")
+	e := p.next(t, "Engineer", "commission")
+	e.commit(t, "sed -i 's/:-null/-/' list")
+	e.act(t, "sub", "submit", fields{"id": "fixed"})
+	e.finish(t, "ready", "Fixed")
+	p.accept(t)
+	d = p.ship(t)
+	d.finish(t, "done", "Owner requested additional testing")
+	p.returned(t, d.Session)
+	a["operationId"], a["expectedGeneration"] = "more", 1
+	a["checks"] = []string{"./check", "test -x ./list"}
+	if code, b := p.request(t, "Agree", a); code != 200 {
+		t.Fatal(b)
+	}
+	d = p.next(t, "Director", "amendment")
+	d.generation = 2
+	d.act(t, "keep", "retain", fields{"subject": fields{"kind": "SUBJECT_KIND_CANDIDATE", "id": "fixed"}, "explanation": "Same release, additional command"})
+	guard, stop := waittest.Guard(t)
+	defer stop()
+	select {
+	case conn := <-held:
+		defer conn.Close()
+		decision := fields{"releases": []string{"fixed"}, "explanation": "Accepted installation"}
+		d.run(t, fields{"tool": "delivery_act", "input": fields{"generation": 2, "designId": "list", "operationId": "early", "fulfill": decision}}, false)
+		d.finish(t, "done", "Pending new check")
+		p.returned(t, d.Session)
+		conn.Close()
+		s := p.until(t, func(s *v1.Design) bool { return len(s.Candidates[0].Checks) == 2 })
+		if len(s.Invocations) != 7 || len(s.Releases[0].Attempts) != 1 || checkStarts(s) != 2 {
+			t.Fatal(s.Invocations)
+		}
+		d = p.next(t, "Director", "released")
+		d.generation = 2
+		d.act(t, "finish", "fulfill", decision)
+	case <-guard:
+		t.Fatal("new check never started")
 	}
 }

@@ -396,10 +396,22 @@ func TestDeliveryAddedCheck(t *testing.T) {
 	}
 	d = p.next(t, "Director", "amendment")
 	d.generation = 2
-	d.act(t, "keep", "retain", fields{"subject": fields{"kind": "SUBJECT_KIND_CANDIDATE", "id": "fixed"}, "explanation": "Same software and review scope. Run the additional check."})
+	d.act(
+		t,
+		"keep",
+		"retain",
+		fields{
+			"subject":     fields{"kind": "SUBJECT_KIND_CANDIDATE", "id": "fixed"},
+			"explanation": "Same software and review scope. Run the additional check.",
+		},
+	)
 	state := p.until(t, func(s *v1.Design) bool { return len(s.Candidates[0].Checks) == 2 })
 	extra := observed(t, state, state.Candidates[0].Checks[1])
-	if extra.Generation != 2 || extra.Revision != head || extra.GetExitCode() != 0 || extra.Argv[2] != "test -x ./list" || len(state.Reviews) != 1 || checkStarts(state) != 2 || len(state.Invocations) != 5 {
+	if extra.Generation != 2 || extra.Revision != head || extra.GetExitCode() != 0 ||
+		extra.Argv[2] != "test -x ./list" ||
+		len(state.Reviews) != 1 ||
+		checkStarts(state) != 2 ||
+		len(state.Invocations) != 5 {
 		t.Fatal(extra, state.Invocations)
 	}
 	d.act(t, "finish", "fulfill", fields{"explanation": "Accepted behavior and additional check verified"})
