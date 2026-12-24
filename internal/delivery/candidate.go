@@ -492,7 +492,7 @@ func (s *state) retryReview(i *v1.Invocation, id string) error {
 		return denied("select a current Candidate in your commission")
 	}
 	r := s.lastReview(k)
-	if r.GetStage() != "" {
+	if !s.agreement().SingleReviewer || r.GetStage() != "" {
 		return stale("bounded Review cannot refresh discovery, inspect its gap or retry the check")
 	}
 	if r == nil || s.invocation(r.Execution).Stopped {

@@ -107,7 +107,16 @@ Publication and Delivered retain their separate [authority and evidence requirem
 ## Upgrade
 
 The controller stores additive protobuf fields in the existing versioned Design record. No PostgreSQL
-schema or request-ledger change is involved. Original Review records and pending executions keep their
-protocol. An earlier Review counts against discovery when the same Change returns. The owner can
-explicitly pin the original single-Reviewer protocol with `singleReviewer: true` at creation for older
+schema or request-ledger change is involved. Preserve prior verdicts, Findings, receipts and in-flight executions.
+All single-Reviewer attempts for one Change together count as its first investigation. They carry
+no bounded clock or start ledger. Each bounded discovery still consumes a pass and the existing
+limits on time and starts still apply across revisions, assemblies and restarts.
+
+For a completed, inconclusive legacy Review on an upgraded Design, the Director or owner can name
+a specific risk and grant the remaining discovery on the current Candidate. A late answer routes to
+the Director. Ordinary retry cannot restart the old protocol. If planning stopped before closure of
+a correction, the final pass preserves the earlier Candidate for the retest. No grant confers acceptance,
+clears a failed check or permits a third pass.
+
+The owner can explicitly pin the original single-Reviewer protocol with `singleReviewer: true` at creation for older
 clients. A bounded Design cannot switch back. Keep the controller and role tools on the same version.

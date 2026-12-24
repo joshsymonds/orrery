@@ -607,11 +607,20 @@ func (s *state) retry(id string) error {
 		return stale("choose a failed, blocked or inconclusive current execution")
 	}
 	if i.Role == reviewer {
-		// A scratch checkout fault does not undo a recorded verdict.
-		v := s.lastReview(s.candidate(i.Subject.Id)).GetConclusion()
-		if v == v1.Conclusion_CONCLUSION_ACCEPTED || v == v1.Conclusion_CONCLUSION_CHANGES_REQUESTED {
-			return stale("select an inconclusive or failed Review")
-		}
+		return s.retrySingleReviewer(i)
+	}
+	s.resume(i, "retry")
+	return nil
+}
+
+func (s *state) retrySingleReviewer(i *v1.Invocation) error {
+	if !s.agreement().SingleReviewer {
+		return stale("name the remaining risk with discovery for an inconclusive legacy Review")
+	}
+	// A scratch checkout fault does not undo a recorded verdict.
+	v := s.lastReview(s.candidate(i.Subject.Id)).GetConclusion()
+	if v == v1.Conclusion_CONCLUSION_ACCEPTED || v == v1.Conclusion_CONCLUSION_CHANGES_REQUESTED {
+		return stale("select an inconclusive or failed Review")
 	}
 	s.resume(i, "retry")
 	return nil

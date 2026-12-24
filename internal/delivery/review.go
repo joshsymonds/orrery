@@ -43,15 +43,23 @@ const (
 // and amendment. The tightest remaining bound governs a combination.
 func (s *state) priorReview(id string) (*v1.Review, int) {
 	var last *v1.Review
+	// The old protocol had no passes. Its repeated attempts establish a
+	// single prior investigation, never a grant for a second discovery.
+	legacy := false
 	passes := 0
 	for _, r := range s.Reviews {
 		if !slices.Contains(s.candidate(r.Candidate).Submission.Changes, id) {
 			continue
 		}
-		if slices.Contains(r.Discovered, id) || r.Stage == "" {
+		if r.Stage == "" {
+			legacy = true
+		} else if slices.Contains(r.Discovered, id) {
 			passes++
 		}
 		last = r
+	}
+	if legacy {
+		passes++
 	}
 	return last, passes
 }
@@ -109,25 +117,45 @@ func (s *state) authorizeDiscovery(g *v1.DiscoveryGrant, now time.Time) error {
 		return stale("name an active, unpublished Candidate and a concrete remaining risk")
 	}
 	last := s.lastReview(k)
-	if last.GetStage() == "" || last.Sealed == 0 || last.Conclusion != v1.Conclusion_CONCLUSION_INCONCLUSIVE {
-		return stale("select an incomplete bounded Review")
+	if last.GetConclusion() != v1.Conclusion_CONCLUSION_INCONCLUSIVE {
+		return stale("select an inconclusive Review")
+	}
+	submitter, err := s.discoverySubmitter(last, now)
+	if err != nil {
+		return err
 	}
 	for _, id := range k.Submission.Changes {
 		if _, passes := s.priorReview(id); passes >= maxPasses {
 			return stale("discovery allowance spent")
 		}
 	}
-	if last.Remaining < laterStages+3 ||
-		remainingWindow(last, now.UnixMilli()) < ((laterStages+1)*taskWindow).Milliseconds() {
-		return stale("insufficient remaining Review time or starts")
-	}
-	s.beginReview(k, last.Submitter, capture.Summary(g.Risk), now)
-	if s.closingReview(last) {
+	s.beginReview(k, submitter, capture.Summary(g.Risk), now)
+	if s.closingReview(last) || last.Stage == planning && len(last.Discovered) == 0 && len(last.Prior) > 0 {
 		// Preserve the original delta for the final retest, not a diff
 		// between two passes on the same commit.
 		s.lastReview(k).Prior = slices.Clone(last.Prior)
 	}
 	return nil
+}
+
+func (s *state) discoverySubmitter(last *v1.Review, now time.Time) (string, error) {
+	if last.Stage == "" {
+		// Pre-upgrade Reviews have no seal, clock or assignment ledger.
+		// Only a finished lead can hand off to the bounded protocol.
+		lead := s.invocation(last.Execution)
+		if s.agreement().SingleReviewer || lead.GetState() != ended || lead.Stopped || !s.authorized(lead) {
+			return "", stale("select a completed legacy Review on a bounded Design")
+		}
+		return lead.Recipient, nil
+	}
+	if last.Sealed == 0 {
+		return "", stale("select a sealed Review")
+	}
+	if last.Remaining < laterStages+3 ||
+		remainingWindow(last, now.UnixMilli()) < ((laterStages+1)*taskWindow).Milliseconds() {
+		return "", stale("insufficient remaining Review time or starts")
+	}
+	return last.Submitter, nil
 }
 
 func (s *state) closingReview(r *v1.Review) bool {

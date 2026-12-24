@@ -11,9 +11,10 @@ import (
 // An answer can arrive after the Reviewer sends its return but before the
 // controller records it. Only an unread answer can justify a later wake.
 func TestReviewerAnswerCrossesReturn(t *testing.T) {
-	for _, disposition := range []string{"unread", "consumed", "stopped"} {
+	for _, disposition := range []string{"unread", "consumed", "stopped", "upgrade"} {
 		t.Run(disposition, func(t *testing.T) {
 			s := sampleState()
+			s.Agreements[0].SingleReviewer = disposition != "upgrade"
 			s.Agreements[0].Checks = []string{"test"}
 			k := &v1.Candidate{Generation: 1, Submission: &v1.Submission{Id: "fixed"}, Revision: "rev"}
 			s.Candidates = []*v1.Candidate{k}
@@ -52,6 +53,10 @@ func TestReviewerAnswerCrossesReturn(t *testing.T) {
 			record("check/fixed/0/2", 0)
 			s.offer(k)
 			s.offer(k)
+			if disposition == "upgrade" && (len(s.Invocations) != 2 || s.Invocations[1].Role != director ||
+				w.Recipient != s.Invocations[1].Id) {
+				t.Fatal("expected one handoff to the Director", s.Invocations)
+			}
 			want := 1
 			if disposition == "unread" {
 				want++

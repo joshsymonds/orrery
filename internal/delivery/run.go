@@ -373,6 +373,17 @@ func (s *state) resumeOnAnswer(i *v1.Invocation, w *v1.Dependency) {
 			return
 		}
 	}
+	// Route an old lead's answer to the Director once. Only a named
+	// discovery grant can resume this investigation under bounded Review.
+	if i.Role == reviewer && i.Consultation == "" && !s.agreement().SingleReviewer {
+		if s.lastReview(s.candidate(i.Subject.Id)).GetExecution() == i.Id && s.responsible(i) {
+			next := s.direct(i.Id, "Review incomplete", i.Base)
+			s.transferResponsibility(i.Id, next.Id)
+			w.Recipient = next.Id
+			s.answerNotice(next.Id, w)
+		}
+		return
+	}
 	s.resume(i, w.Reason.Event)
 }
 
