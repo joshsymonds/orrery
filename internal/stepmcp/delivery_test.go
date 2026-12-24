@@ -125,6 +125,9 @@ func TestDeliverySchemasConstrainTheirChoices(t *testing.T) {
 	}
 	act := schemas["delivery_act"]
 	for _, action := range []string{"wait", "ask", "answer"} {
+		if action != "answer" && !slices.Contains(act.Properties[action].Required, "detail") {
+			t.Errorf("%s omits required reason", action)
+		}
 		_, ok := act.Properties[action].Properties["requireAcceptance"]
 		if ok != (action == "wait") {
 			t.Errorf("unexpected acceptance choice on %s: %t", action, ok)
@@ -183,6 +186,30 @@ func TestDeliveryServersSendTheDeliveryInstructions(t *testing.T) {
 		}
 		if want := []string{"delivery_act", "delivery_inspect"}; !slices.Equal(served, want) {
 			t.Errorf("the %s serves %v, want %v", name, served, want)
+		}
+	}
+}
+
+func TestDeliveryRoleInputs(t *testing.T) {
+	t.Parallel()
+	for _, role := range []string{"Implementer", "Engineer", "Director", "Reviewer"} {
+		raw, err := requestSchema(&v1.ActRequest{}, role)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var act choiceSchema
+		if err = json.Unmarshal(raw, &act); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"change", "questionId"} {
+			if _, ok := act.Properties["ask"].Properties[name]; ok {
+				t.Errorf("ask offers %s", name)
+			}
+		}
+		for name, want := range map[string]bool{"release": role == "Director", "destination": role == "Director", "revision": role == "Engineer"} {
+			if _, ok := act.Properties["capture"].Properties[name]; ok != want {
+				t.Errorf("%s capture %s offered %t", role, name, ok)
+			}
 		}
 	}
 }

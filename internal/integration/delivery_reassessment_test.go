@@ -138,3 +138,55 @@ func TestDeliveryAcceptanceRetry(t *testing.T) {
 	d = p.next(t, "Director", "accepted")
 	d.act(t, "finish", "fulfill", fields{"explanation": "Acceptance fulfills the Design"})
 }
+
+func TestDeliveryPausedAmendment(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	p.direct(t, "")
+	p.control(t, "pause", "execution", "EXECUTION_INTENT_PAUSED")
+	a := p.agreement()
+	a["expectedGeneration"], a["operationId"], a["constraints"] = 1, "amend", "Preserve POSIX compatibility"
+	if code, b := p.request(t, "Agree", a); code != 200 {
+		t.Fatal(b)
+	}
+	s := p.inspect(t, 0).Design
+	if s.Execution != v1.ExecutionIntent_EXECUTION_INTENT_PAUSED || s.Generation != 2 || s.Invocations[len(s.Invocations)-1].State != "queued" {
+		t.Fatal("amendment overrode pause", s.Execution, s.Invocations)
+	}
+	if code, b := p.request(t, "Control", fields{"operationId": "resume", "designId": "list", "generation": 2, "execution": "EXECUTION_INTENT_ACTIVE"}); code != 200 {
+		t.Fatal(b)
+	}
+	p.next(t, "Director", "amendment")
+}
+
+func TestDeliveryEngineerLaunch(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	a := p.agreement()
+	profiles, ok := a["profiles"].(map[string]string)
+	if !ok {
+		t.Fatal("missing profiles")
+	}
+	profiles["Engineer"] = "example-undefined"
+	if code, b := p.request(t, "Agree", a); code != 200 {
+		t.Fatal(b)
+	}
+	d := p.next(t, "Director", "agreement")
+	d.act(t, "work", "commission", orderedChange("render", "list"))
+	d.finish(t, "done", "Commissioned")
+	s := p.returned(t, d.Session)
+	failed := s.Changes[0].Engineer
+	s = p.returned(t, failed)
+	if len(s.Invocations) != 2 || len(s.Notices) != 1 || s.Notices[0].Recipient != "owner" || s.Notices[0].Source != failed {
+		t.Fatal("missing launch remedy for owner", s.Notices, s.Invocations)
+	}
+	a = p.agreement()
+	a["expectedGeneration"], a["operationId"] = 1, "profile"
+	if code, b := p.request(t, "Agree", a); code != 200 {
+		t.Fatal(b)
+	}
+	p.control(t, "recover", "retry", failed)
+	p.next(t, "Engineer", "retry")
+}
