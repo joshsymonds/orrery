@@ -114,3 +114,10 @@ TestPromptIdentifiesTheCommission measured 4033 bytes in the Director brief. Reu
 the Subject definition and shortening the action examples passed the original limits.
 TestDeliverySchemasAreTheClosedRequests checks the expanded local references.
 The signed release tag records the integrated gates and exact publication revision.
+
+The first integrated check-changed failed TestDeliveryObligationAmendmentScope on removal
+of its command directory. A worker was still writing a receipt after controller shutdown.
+Fixture teardown now waits for the disposable workers' leases before removing their root.
+The assertions and production lifetime are unchanged. A read-only Go test overlay on
+TestDeliveryBoundedBatch also checked the merged usage ledger. All four independent Review
+steps retained separate missing-usage reports, with zero spend rows across six check attempts.
