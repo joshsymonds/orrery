@@ -91,7 +91,7 @@ func (f *files) Update(_ context.Context, key string, change func(*artifacts.Rec
 		return err
 	}
 	defer lock.Close()
-	if err = unix.Flock(int(lock.Fd()), unix.LOCK_EX); err != nil {
+	if err := unix.Flock(int(lock.Fd()), unix.LOCK_EX); err != nil {
 		return err
 	}
 	name := filepath.Join(f.dir, key+".json")
@@ -103,11 +103,11 @@ func (f *files) Update(_ context.Context, key string, change func(*artifacts.Rec
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if err = change(&r); err != nil {
+	if err := change(&r); err != nil {
 		return err
 	}
 	if f.refuse != nil {
-		if err = f.refuse(r); err != nil {
+		if err := f.refuse(r); err != nil {
 			return err
 		}
 	}
@@ -132,10 +132,14 @@ type trusted struct {
 	*artifacts.Directory
 
 	opens atomic.Int32
+	fault error
 }
 
 func (s *trusted) Open(ctx context.Context, digest string) (io.ReadCloser, error) {
 	s.opens.Add(1)
+	if s.fault != nil {
+		return nil, s.fault
+	}
 	return s.Directory.Open(ctx, digest)
 }
 
@@ -251,9 +255,9 @@ func (s *site) start(t *testing.T) *artifacts.Service {
 	}))(t)
 }
 
-func (s *site) store(t *testing.T, content string) {
+func (s *site) store(t *testing.T) {
 	t.Helper()
-	if err := s.storage.Receive(t.Context(), blobOf(content), strings.NewReader(content)); err != nil {
+	if err := s.storage.Receive(t.Context(), blobOf(program), strings.NewReader(program)); err != nil {
 		t.Fatalf("fill trusted storage: %v", err)
 	}
 }
@@ -269,15 +273,15 @@ func shelves(t *testing.T, names ...string) (map[string]*shelf, map[string]artif
 	return made, targets
 }
 
-// wantContent reads what a store holds without the package's help.
-func (s *shelf) wantContent(t *testing.T, content string) {
+// wantProgram reads what a store holds without the package's help.
+func (s *shelf) wantProgram(t *testing.T) {
 	t.Helper()
 	entries := must(os.ReadDir(s.root))(t)
 	if len(entries) != 1 {
 		t.Fatalf("store holds %v, want one file", entries)
 	}
-	if got := string(must(os.ReadFile(filepath.Join(s.root, entries[0].Name())))(t)); got != content {
-		t.Errorf("store holds %q, want %q", got, content)
+	if got := string(must(os.ReadFile(filepath.Join(s.root, entries[0].Name())))(t)); got != program {
+		t.Errorf("store holds %q, want %q", got, program)
 	}
 }
 

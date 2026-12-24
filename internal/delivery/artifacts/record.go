@@ -32,7 +32,7 @@ type Record struct {
 }
 
 // Outstanding reports whether Advance has something to do.
-func (r Record) Outstanding() bool { return r.Phase == Retrieving || r.Phase == Building }
+func (r *Record) Outstanding() bool { return r.Phase == Retrieving || r.Phase == Building }
 
 // Consumer is one party waiting for or using the artifact.
 type Consumer struct {

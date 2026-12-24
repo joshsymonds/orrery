@@ -17,7 +17,7 @@ import (
 // Journeys 1 and 7 with an accepted package. One retrieval serves three empty stores and nothing is built.
 func TestAcceptedBytesReachEveryStoreUnchanged(t *testing.T) {
 	s := newSite(t)
-	s.store(t, program)
+	s.store(t)
 	service := s.start(t)
 	r, err := service.Request(t.Context(), accepted("release-1", input(), program))
 	wantPhase(t, r, err, artifacts.Retrieving)
@@ -38,7 +38,7 @@ func TestAcceptedBytesReachEveryStoreUnchanged(t *testing.T) {
 		wantPhase(t, r, err, artifacts.Ready)
 	}
 	for name, store := range made {
-		store.wantContent(t, program)
+		store.wantProgram(t)
 		if n := store.sends.Load(); n != 1 {
 			t.Errorf("%s was sent the content %d times", name, n)
 		}
@@ -160,17 +160,24 @@ func TestRequestRefusals(t *testing.T) {
 // Content that is not what was accepted never becomes an artifact, whatever storage says.
 func TestCorruptStorageIsRefused(t *testing.T) {
 	s := newSite(t)
-	s.store(t, program)
+	s.store(t)
 	entries := must(os.ReadDir(s.shelf))(t)
 	name := filepath.Join(s.shelf, entries[0].Name())
-	if err := errors.Join(os.Chmod(name, 0o600), os.WriteFile(name, []byte("#!/bin/sh\necho tampered\n"), 0o600)); err != nil {
+	if err := errors.Join(
+		os.Chmod(name, 0o600),
+		os.WriteFile(name, []byte("#!/bin/sh\necho tampered\n"), 0o600),
+	); err != nil {
 		t.Fatal(err)
 	}
 	r := must(s.start(t).Request(t.Context(), accepted("release-1", input(), program)))(t)
 	r, err := s.start(t).Advance(t.Context(), r.Key)
 	wantPhase(t, r, err, artifacts.Failed)
 	made, targets := shelves(t, "north")
-	if _, err = s.start(t).Distribute(t.Context(), r.Key, blobOf(program).Digest, targets); !errors.Is(err, artifacts.ErrNotReady) {
+	if _, err = s.start(t).
+		Distribute(t.Context(), r.Key, blobOf(program).Digest, targets); !errors.Is(
+		err,
+		artifacts.ErrNotReady,
+	) {
 		t.Errorf("distribution: %v", err)
 	}
 	if made["north"].sends.Load() != 0 || s.host.starts != 0 {
@@ -181,7 +188,7 @@ func TestCorruptStorageIsRefused(t *testing.T) {
 	if err = os.Remove(name); err != nil {
 		t.Fatal(err)
 	}
-	s.store(t, program)
+	s.store(t)
 	must(s.start(t).Request(t.Context(), accepted("release-1", input(), program)))(t)
 	r, err = s.start(t).Advance(t.Context(), r.Key)
 	wantPhase(t, r, err, artifacts.Ready)
@@ -265,7 +272,7 @@ func TestBuildResultMustMatchItsInputs(t *testing.T) {
 		"revision":    {edit: func(o *artifacts.Outcome) { o.Revision = strings.Repeat("b", 40) }, want: "revision"},
 		"platform":    {edit: func(o *artifacts.Outcome) { o.Platform = "linux/arm64" }, want: "platform"},
 		"environment": {edit: func(o *artifacts.Outcome) { o.Environment = "v2" }, want: "environment"},
-		"exit":        {build: "echo broken; exit 3", want: "exit 3"},
+		"exit":        {build: "seq 5000; exit 3", want: "exit 3"},
 		"no output":   {build: "true", want: "exit 1"},
 		"directory":   {build: "mkdir out/tool", want: "exit 1"},
 	} {
@@ -283,7 +290,7 @@ func TestBuildResultMustMatchItsInputs(t *testing.T) {
 				r, err = s.start(t).Advance(t.Context(), r.Key)
 				wantPhase(t, r, err, artifacts.Failed)
 			}
-			if !strings.Contains(r.Reason, tc.want) || r.Artifact != nil || s.host.starts != 1 {
+			if !strings.Contains(r.Reason, tc.want) || len(r.Reason) > 500 || r.Artifact != nil || s.host.starts != 1 {
 				t.Errorf("reason %q, artifact %v, %d builds", r.Reason, r.Artifact, s.host.starts)
 			}
 		})
@@ -347,7 +354,7 @@ func TestDeadlineDoesNotMoveOnRestart(t *testing.T) {
 // A lost reply is settled by reading the store. A store that changed the bytes is reported and leaves the others alone.
 func TestDistributionReadsBackEveryStore(t *testing.T) {
 	s := newSite(t)
-	s.store(t, program)
+	s.store(t)
 	r := must(s.start(t).Request(t.Context(), accepted("release-1", input(), program)))(t)
 	digest := blobOf(program).Digest
 	made, targets := shelves(t, "good", "silent", "broken")
@@ -355,7 +362,11 @@ func TestDistributionReadsBackEveryStore(t *testing.T) {
 		t.Fatalf("before retrieval: %v", err)
 	}
 	must(s.start(t).Advance(t.Context(), r.Key))(t)
-	if _, err := s.start(t).Distribute(t.Context(), r.Key, blobOf("other").Digest, targets); !errors.Is(err, artifacts.ErrStale) {
+	if _, err := s.start(t).
+		Distribute(t.Context(), r.Key, blobOf("other").Digest, targets); !errors.Is(
+		err,
+		artifacts.ErrStale,
+	) {
 		t.Fatalf("another digest: %v", err)
 	}
 
@@ -386,6 +397,62 @@ func TestDistributionReadsBackEveryStore(t *testing.T) {
 		t.Errorf("sends %s, %d fetches", got, s.storage.opens.Load())
 	}
 	for _, store := range made {
-		store.wantContent(t, program)
+		store.wantProgram(t)
+	}
+}
+
+// An unreachable storage settles nothing. Losing the holdings costs one more retrieval and no build.
+func TestRetrievalRecovers(t *testing.T) {
+	s := newSite(t)
+	s.store(t)
+	s.storage.fault = errors.New("storage unreachable")
+	r := must(s.start(t).Request(t.Context(), accepted("release-1", input(), program)))(t)
+	if _, err := s.start(t).Advance(t.Context(), r.Key); !errors.Is(err, s.storage.fault) {
+		t.Fatalf("unreachable storage: %v", err)
+	}
+	if got := s.ledger.read(t, r.Key); !got.Outstanding() || got.Fetches != 1 {
+		t.Fatalf("record %+v", got)
+	}
+	s.storage.fault = nil
+	r, err := s.start(t).Advance(t.Context(), r.Key)
+	wantPhase(t, r, err, artifacts.Ready)
+
+	s.holdings = t.TempDir()
+	made, targets := shelves(t, "north")
+	r, err = s.start(t).Distribute(t.Context(), r.Key, blobOf(program).Digest, targets)
+	wantPhase(t, r, err, artifacts.Ready)
+	made["north"].wantProgram(t)
+	if r.Fetches != 3 || s.host.starts != 0 {
+		t.Errorf("%d fetches, %d builds", r.Fetches, s.host.starts)
+	}
+}
+
+// The controller can die after it has recorded a result and before it has cleaned up, or before it has recorded one.
+func TestCollectionSurvivesACrash(t *testing.T) {
+	s := newSite(t)
+	r := must(s.start(t).Request(t.Context(), request("release-1", input())))(t)
+	r = must(s.start(t).Advance(t.Context(), r.Key))(t)
+	s.host.finish(t, r.Builds[0].ID, nil)
+	fault := errors.New("controller stopped")
+	s.ledger.refuse = func(next artifacts.Record) error {
+		if next.Phase == artifacts.Ready {
+			return fault
+		}
+		return nil
+	}
+	if _, err := s.start(t).Advance(t.Context(), r.Key); !errors.Is(err, fault) {
+		t.Fatalf("lost result: %v", err)
+	}
+	s.ledger.refuse = nil
+	r, err := s.start(t).Advance(t.Context(), r.Key)
+	wantPhase(t, r, err, artifacts.Ready)
+
+	left := filepath.Join(s.staging, r.Builds[0].ID)
+	if err = os.WriteFile(left, []byte(program), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	must(s.start(t).Advance(t.Context(), r.Key))(t)
+	if _, err = os.Stat(left); !errors.Is(err, os.ErrNotExist) || s.host.starts != 1 {
+		t.Errorf("staged output: %v after %d builds", err, s.host.starts)
 	}
 }

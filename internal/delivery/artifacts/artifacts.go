@@ -142,7 +142,8 @@ func (r Request) validate() error {
 type Ledger interface {
 	// Update applies change to the Record stored under key, or to a zero Record when there is none, and commits the
 	// result before it returns. Updates of one key are serialized across every process that shares the Ledger. An
-	// error from change is returned as it is and commits nothing. change has no other effect and can run again.
+	// error from change is returned as it is and commits nothing. change has no other effect and can run again, each time
+	// on a Record that nothing else holds.
 	Update(ctx context.Context, key string, change func(*Record) error) error
 }
 

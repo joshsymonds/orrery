@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"connectrpc.com/connect"
+	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/delivery"
@@ -35,11 +36,11 @@ type durable struct {
 	*delivery.Controller
 
 	repo string
-	// caller is this process on the controller's private socket.
-	caller context.Context //nolint:containedctx // it carries the caller's identity, not a lifetime
+	// caller is a unix socket with this process at the other end, like a connection to the controller's private one.
+	caller net.Conn
 }
 
-func (d *durable) Submit(_ context.Context, c artifacts.Command) error {
+func (d *durable) Submit(ctx context.Context, c artifacts.Command) error {
 	if c.Repository != d.repo || c.Environment != "" || c.Platform != runtime.GOOS+"/"+runtime.GOARCH {
 		return errors.New("this host does not serve that command")
 	}
@@ -48,18 +49,18 @@ func (d *durable) Submit(_ context.Context, c artifacts.Command) error {
 		Action: &v1.ActRequest_Capture{Capture: &v1.Capture{Argv: c.Argv, Revision: c.Revision, Async: true}},
 	})
 	r.Header().Set(protocol.HeaderSession, engineer)
-	_, err := d.Act(d.caller, r)
+	_, err := d.Act(peer.ConnContext(ctx, d.caller), r)
 	return err
 }
 
-func (d *durable) Inspect(_ context.Context, id string) (artifacts.Outcome, error) {
-	return d.attempt(id, false)
+func (d *durable) Inspect(ctx context.Context, id string) (artifacts.Outcome, error) {
+	return d.attempt(ctx, id, false)
 }
 
-func (d *durable) attempt(id string, wait bool) (artifacts.Outcome, error) {
+func (d *durable) attempt(ctx context.Context, id string, wait bool) (artifacts.Outcome, error) {
 	r := connect.NewRequest(&v1.InspectRequest{DesignId: design, Part: "attempt", Id: id, Await: wait})
 	r.Header().Set(protocol.HeaderSession, engineer)
-	reply, err := d.Controller.Inspect(d.caller, r)
+	reply, err := d.Controller.Inspect(peer.ConnContext(ctx, d.caller), r)
 	if connect.CodeOf(err) == connect.CodePermissionDenied && strings.Contains(err.Error(), "accessible attempt") {
 		return artifacts.Outcome{State: artifacts.CommandUnknown}, nil
 	}
@@ -81,17 +82,21 @@ func (d *durable) attempt(id string, wait bool) (artifacts.Outcome, error) {
 	return out, nil
 }
 
-// identify returns a context that says, as the kernel does, that this process is on the other end of a unix socket.
-func identify(t *testing.T, dir string) context.Context {
+// connection returns a unix socket whose peer the kernel names as this process.
+func connection(t *testing.T) net.Conn {
 	t.Helper()
-	listener := must(net.Listen("unix", filepath.Join(dir, "s")))(t)
-	defer listener.Close()
-	var dialer net.Dialer
-	near := must(dialer.DialContext(t.Context(), "unix", listener.Addr().String()))(t)
-	defer near.Close()
-	far := must(listener.Accept())(t)
+	ends := must(unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM|unix.SOCK_CLOEXEC, 0))(t)
+	far := os.NewFile(uintptr(ends[1]), "far end")
 	defer far.Close()
-	return peer.ConnContext(t.Context(), far)
+	near := os.NewFile(uintptr(ends[0]), "near end")
+	defer near.Close()
+	conn := must(net.FileConn(near))(t)
+	t.Cleanup(func() {
+		if err := conn.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return conn
 }
 
 // commission records this process as the session of an Engineer at work on source. Commissioning one through the
@@ -121,7 +126,12 @@ func commission(t *testing.T, state, repo, base string, db *store.Store) {
 		}},
 	}}
 	data := must(proto.Marshal(record))(t)
-	if err := db.SaveDeliveryVersion(t.Context(), store.DeliveryRecord{ID: design, Version: 1, Data: data}, nil, nil); err != nil {
+	if err := db.SaveDeliveryVersion(
+		t.Context(),
+		store.DeliveryRecord{ID: design, Version: 1, Data: data},
+		nil,
+		nil,
+	); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -164,10 +174,10 @@ func TestSourceBuildsOnceAcrossARestart(t *testing.T) {
 		}
 	})
 	commission(t, state, repo, base, db)
-	caller := identify(t, state)
-	boot := func() *durable {
+	caller := connection(t)
+	boot := func(ctx context.Context) *durable {
 		c := delivery.New(db, nil, state, "local", slog.New(slog.DiscardHandler), nil)
-		c.Start(t.Context())
+		c.Start(ctx)
 		return &durable{Controller: c, repo: repo, caller: caller}
 	}
 
@@ -180,7 +190,7 @@ func TestSourceBuildsOnceAcrossARestart(t *testing.T) {
 		Build: "echo build >>'" + runs + "'; cat '" + gate + "'; mkdir out; cp tool.in out/tool",
 	}
 	s := newSite(t)
-	first := boot()
+	first := boot(t.Context())
 	s.commands = first
 	key := must(in.Key())(t)
 
@@ -213,7 +223,7 @@ func TestSourceBuildsOnceAcrossARestart(t *testing.T) {
 	first.Stop()
 	first.Wait()
 
-	second := boot()
+	second := boot(t.Context())
 	t.Cleanup(func() { second.Stop(); second.Wait() })
 	s.commands = second
 	ask(6)
@@ -221,7 +231,7 @@ func TestSourceBuildsOnceAcrossARestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	build := s.ledger.read(t, key).Builds[0]
-	if o := must(second.attempt(build.ID, true))(t); o.State != artifacts.CommandExited {
+	if o := must(second.attempt(t.Context(), build.ID, true))(t); o.State != artifacts.CommandExited {
 		t.Fatalf("build ended as %+v", o)
 	}
 	service := s.start(t)
@@ -232,7 +242,7 @@ func TestSourceBuildsOnceAcrossARestart(t *testing.T) {
 	r, err = service.Distribute(t.Context(), key, r.Artifact.Digest, targets)
 	wantPhase(t, r, err, artifacts.Ready)
 	for _, store := range made {
-		store.wantContent(t, program)
+		store.wantProgram(t)
 	}
 	if got := string(must(os.ReadFile(runs))(t)); got != "build\n" {
 		t.Errorf("builds that ran: %q", got)
