@@ -56,7 +56,7 @@ func (s *Steps) askStepPurpose(ctx context.Context, id string, start StepStart, 
 // storeStepPurpose calls haiku for the purpose of step id from prompt and stores the purpose the reply holds. A failed
 // call, reply or write is logged and leaves the purpose empty.
 func (s *Steps) storeStepPurpose(ctx context.Context, id, prompt string, haiku haikuCaller) {
-	raw, err := haiku.Call(ctx, stepPurposeSchema,
+	raw, err := haiku.Call(context.WithValue(ctx, helperParent{}, id), stepPurposeSchema,
 		haikuprompt.Input(stepPurposeInstruction, haikuprompt.Part{Tag: "step_prompt", Text: prompt}))
 	if err != nil {
 		s.logger.ErrorContext(ctx, "ask for step purpose", "step", id, "error", err)

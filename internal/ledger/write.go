@@ -26,6 +26,8 @@ type Claim struct {
 // routed from, PinnedBy the pin that chose its account, ResolvedAccount the account routing resolved to and Reason why;
 // each is empty when none applies. ReasoningEffort is the caller's explicit level, empty when unobserved.
 type Start struct {
+	Attempt                                                                                  *Attempt
+	ObservedMS                                                                               int64
 	Account, CallerAccount, Seat, Context, RequestedModel, ClaudeSession, AgentID, AgentType string
 	Directory, PinnedBy, ResolvedAccount, Reason, ReasoningEffort                            string
 	StartedAt                                                                                int64
@@ -35,6 +37,8 @@ type Start struct {
 // Finish is a request as it completes. A nil BilledCostNanoUSD or ListCostNanoUSD is an unknown cost. The four
 // ListXCostNanoUSD fields are the list cost by token kind, which sum to ListCostNanoUSD; a nil one is an unknown kind.
 type Finish struct {
+	Attempt                   *Attempt
+	ReasoningTokens           *int64
 	PingAccess                string // Empty except for a check pinned to a stored subscription.
 	CompletedAt               int64
 	ResolvedModel             string
@@ -72,8 +76,9 @@ const insertClaimSQL = `INSERT INTO request_claims (request_id, claim, utilizati
 
 // Start records the start of a request and returns the id the request is known by. The request is stored under
 // Start.Account, or under Start.CallerAccount when Account is empty.
-func (l *Ledger) Start(ctx context.Context, start Start) (int64, error) {
-	if start.Source == (Attribution{}) {
+func (l *Ledger) Start(ctx context.Context, start Start) (requestID int64, resultErr error) {
+	defer l.track(ctx, "start", &resultErr)
+	if start.Attempt == nil && start.Source == (Attribution{}) {
 		return startRequest(ctx, l.db, start)
 	}
 	tx, err := l.db.BeginTx(ctx, nil)
@@ -118,19 +123,53 @@ func startRequest(ctx context.Context, db interface {
 			return 0, fmt.Errorf("insert request source: %w", err)
 		}
 	}
+	if a := start.Attempt; a != nil {
+		_, err = db.ExecContext(ctx, `INSERT INTO llm_events(request_id,kind,observed_ms,started_ms,provider,billing)
+ VALUES(?,'preflight',?,?,nullif(?,''),nullif(?,''))`, id, a.StartedMS, a.StartedMS, a.Provider, a.Billing)
+		if err != nil {
+			return 0, fmt.Errorf("start observation: %w", err)
+		}
+	}
 	return id, nil
 }
 
 // Finish records the completion of the request id, with its tokens, its costs and the claims it reported, and it
 // writes the account's usage limit readings from those claims. It runs in one transaction, and it refuses an id with
 // no row, or a request already finalized, with an error and no change.
-func (l *Ledger) Finish(ctx context.Context, id int64, finish Finish) error {
+func (l *Ledger) Finish(ctx context.Context, id int64, finish Finish) (resultErr error) {
+	defer l.track(ctx, "finish", &resultErr)
+	if finish.Attempt != nil {
+		defer l.incomplete(ctx, id, &resultErr)
+	}
 	tx, err := l.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin finish: %w", err)
 	}
 	if err = finishIn(ctx, tx, id, finish); err != nil {
 		return errors.Join(err, tx.Rollback())
+	}
+	if a := finish.Attempt; a != nil {
+		_, err = tx.ExecContext(
+			ctx,
+			`UPDATE llm_events SET kind=?,dispatch_ms=?,first_ms=?,ended_ms=?,http_status=?,outcome=?,failure=?,usage_state=?,reasoning_tokens=?,missing_input=?,missing_output=?,missing_read=?,missing_write=? WHERE request_id=?`,
+			a.Kind,
+			a.DispatchMS,
+			a.FirstMS,
+			a.EndedMS,
+			a.Status,
+			a.Outcome,
+			a.Failure,
+			a.Usage,
+			a.Reasoning,
+			a.MissingInput,
+			a.MissingOutput,
+			a.MissingRead,
+			a.MissingWrite,
+			id,
+		)
+		if err != nil {
+			return errors.Join(fmt.Errorf("finish observation: %w", err), tx.Rollback())
+		}
 	}
 	if finish.PingAccess != "" {
 		if err = writePing(ctx, tx, id, finish); err != nil {
@@ -173,4 +212,13 @@ func finishIn(ctx context.Context, tx *sql.Tx, id int64, finish Finish) error {
 		}
 	}
 	return nil
+}
+
+func (l *Ledger) incomplete(ctx context.Context, id int64, resultErr *error) {
+	if *resultErr == nil {
+		return
+	}
+	_, err := l.db.ExecContext(context.WithoutCancel(ctx), `UPDATE llm_events SET outcome='incomplete',failure='write'
+ WHERE request_id=? AND outcome='open' AND EXISTS(SELECT 1 FROM requests WHERE id=? AND completed_at IS NULL)`, id, id)
+	*resultErr = errors.Join(*resultErr, err)
 }

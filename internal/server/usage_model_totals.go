@@ -69,6 +69,12 @@ func mergeModelTotals(
 	merged := map[modelUse]*ledger.ModelTotal{}
 	for _, total := range totals {
 		key := modelUseOf(total.Model, total.ClaudeSession, uses)
+		if total.Execution != "" {
+			key = modelUse{model: total.Model, kind: store.KindEngine}
+			if total.Role != "" {
+				key.kind, key.role = store.KindStep, total.Role
+			}
+		}
 		sum, ok := merged[key]
 		if !ok {
 			sum = &ledger.ModelTotal{}
@@ -111,6 +117,11 @@ func modelUseOf(model, claudeSession string, uses map[string]store.SessionUse) m
 func modelTotalMessage(key modelUse, total *ledger.ModelTotal) *orreryv1.UsageModelTotal {
 	return &orreryv1.UsageModelTotal{
 		Model:                 key.model,
+		ReasoningTokens:       total.ReasoningTokens,
+		ReasoningReports:      total.ReasoningReports,
+		CompleteUsage:         total.CompleteUsage,
+		PartialUsage:          total.PartialUsage,
+		MissingUsage:          total.MissingUsage,
 		SessionKind:           key.kind,
 		Role:                  key.role,
 		Requests:              total.Requests,

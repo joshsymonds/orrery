@@ -37,10 +37,10 @@ type notification struct {
 
 type tokenUsage struct {
 	Total struct {
-		Input     int64 `json:"inputTokens"`
-		Cached    int64 `json:"cachedInputTokens"`
-		Output    int64 `json:"outputTokens"`
-		Reasoning int64 `json:"reasoningOutputTokens"`
+		Input     *int64 `json:"inputTokens"`
+		Cached    *int64 `json:"cachedInputTokens"`
+		Output    *int64 `json:"outputTokens"`
+		Reasoning *int64 `json:"reasoningOutputTokens"`
 	} `json:"total"`
 }
 
@@ -107,14 +107,18 @@ func (d *Driver) report(msg envelope, note notification, raw []byte) []session.E
 		total := note.TokenUsage.Total
 		return []session.Event{
 			session.Usage{
-				QuotaKey:        msg.quotaKey(),
-				ThreadID:        note.ThreadID,
-				TurnID:          note.TurnID,
-				Model:           d.model,
-				InputTokens:     total.Input,
-				CachedTokens:    total.Cached,
-				OutputTokens:    total.Output,
-				ReasoningTokens: total.Reasoning,
+				MissingInput:     total.Input == nil,
+				MissingCached:    total.Cached == nil,
+				MissingOutput:    total.Output == nil,
+				MissingReasoning: total.Reasoning == nil,
+				QuotaKey:         msg.quotaKey(),
+				ThreadID:         note.ThreadID,
+				TurnID:           note.TurnID,
+				Model:            d.model,
+				InputTokens:      countValue(total.Input),
+				CachedTokens:     countValue(total.Cached),
+				OutputTokens:     countValue(total.Output),
+				ReasoningTokens:  countValue(total.Reasoning),
 			},
 		}
 	case limitUpdate:
@@ -373,4 +377,11 @@ func edits(changes []change) (added, removed int64) {
 		}
 	}
 	return added, removed
+}
+
+func countValue(n *int64) int64 {
+	if n != nil {
+		return *n
+	}
+	return 0
 }

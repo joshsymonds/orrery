@@ -164,7 +164,9 @@ func testSourceReset(t *testing.T) {
 		answer(w, r)
 	})
 	clock := newLedgerClock()
-	clock.times = append(clock.times, time.Unix(ledgerCompleted+100, 0))
+	// Ingress, dispatch, response headers, first output and finish.
+	clock.times = []time.Time{time.Unix(ledgerStarted, 0), time.Unix(ledgerStarted+1, 0),
+		time.Unix(ledgerCompleted, 0), time.Unix(ledgerCompleted+1, 0), time.Unix(ledgerCompleted+100, 0)}
 	recorder := &recordingLedger{}
 	gw := newLedgerGateway(t, ledgerRoutes(nil), fake.url(), recorder, clock, discardLogger())
 	body := ledgerBody(t, ledgerRequested, "")

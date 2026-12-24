@@ -701,7 +701,9 @@ func (m *Manager) start(ctx context.Context, id string, req StartRequest) (strin
 	if err := m.checkOpen(); err != nil {
 		return "", err
 	}
+	from := m.now()
 	sp, err := m.sessionSpawn(req.Harness, req.Model)
+	m.interval(ctx, id, "context", from, sp, err)
 	if err != nil {
 		return "", err
 	}
@@ -1072,8 +1074,16 @@ func (m *Manager) declineLocked(ctx context.Context, live *liveSession) error {
 	}
 	working := string(protocol.StateWorking)
 	question := ""
-	if err := m.writer.Put(ctx, live.id, store.EngineSet{ID: live.id,
-		Changes: store.EngineChanges{State: &working, Question: &question}}); err != nil {
+	if err := m.writer.Put(ctx, live.id, observedOp{
+		store.EngineSet{
+			ID: live.id,
+			Changes: store.EngineChanges{
+				State:    &working,
+				Question: &question,
+			},
+		},
+		ledger.Execution{Action: observedAnswer, Ref: "", Outcome: "declined"},
+	}); err != nil {
 		return fmt.Errorf("record session %s working: %w", live.id, err)
 	}
 	if !live.step {
@@ -1709,8 +1719,16 @@ func (m *Manager) Answer(ctx context.Context, id, requestID, answer string) erro
 	m.closeRequest(live, requestID)
 	working := string(protocol.StateWorking)
 	question := ""
-	if err = m.writer.Put(ctx, id, store.EngineSet{ID: id,
-		Changes: store.EngineChanges{State: &working, Question: &question}}); err != nil {
+	if err = m.writer.Put(ctx, id, observedOp{
+		store.EngineSet{
+			ID: id,
+			Changes: store.EngineChanges{
+				State:    &working,
+				Question: &question,
+			},
+		},
+		ledger.Execution{Action: observedAnswer, Ref: requestID, Outcome: "answered"},
+	}); err != nil {
 		return fmt.Errorf("record answer of session %s: %w", id, err)
 	}
 	if !live.step {
@@ -2217,7 +2235,9 @@ func (m *Manager) spawnLive(ctx context.Context, id, dir string, sp spawnSpec) (
 
 // launchLive starts a recorded launch and registers its process.
 func (m *Manager) launchLive(ctx context.Context, id, dir string, sp spawnSpec) (*liveSession, error) {
+	from := m.now()
 	sess, err := sp.host.Launch(ctx, sp.launchSpec(id, dir))
+	m.interval(ctx, id, "launch", from, sp, err)
 	if err != nil {
 		return nil, fmt.Errorf("spawn session %s: %w", id, err)
 	}
@@ -2310,6 +2330,7 @@ func (m *Manager) register(
 			return nil, err
 		}
 	}
+	m.observeBinding(ctx, id, sp, re != nil)
 	if err := m.submitOpening(ctx, live, sp.opening); err != nil {
 		cancel()
 		return nil, errors.Join(err, sess.Stop())
@@ -2611,8 +2632,16 @@ func (m *Manager) markWorking(ctx context.Context, live *liveSession, row store.
 	}
 	working := string(protocol.StateWorking)
 	question := ""
-	if err := m.writer.Put(ctx, live.id, store.EngineSet{ID: live.id,
-		Changes: store.EngineChanges{State: &working, Question: &question}}); err != nil {
+	if err := m.writer.Put(ctx, live.id, observedOp{
+		store.EngineSet{
+			ID: live.id,
+			Changes: store.EngineChanges{
+				State:    &working,
+				Question: &question,
+			},
+		},
+		ledger.Execution{Action: observedAnswer, Ref: "", Outcome: "abandoned"},
+	}); err != nil {
 		return fmt.Errorf("record session %s working: %w", live.id, err)
 	}
 	if !live.step {
@@ -3131,23 +3160,24 @@ func newWriteID() (string, error) {
 // step session. The step's role supplies its effort, prompt and tool flags. host starts the process.
 // carried holds owner messages still owed, recorded by write id on this launch (see resume).
 type spawnSpec struct {
-	hostName           string
-	harness            string
-	readOnly           bool
-	threadID           string
-	model              string
-	agent              string
-	agents             string
-	schema             string
-	step               bool
-	observer           StepObserver
-	effort             string
-	appendSystemPrompt string
-	tools              []string
-	disallowedTools    []string
-	host               holderhost.Host
-	opening            *store.HolderPrompt
-	carried            []store.HolderPrompt
+	requestedModel, requestedHarness string
+	hostName                         string
+	harness                          string
+	readOnly                         bool
+	threadID                         string
+	model                            string
+	agent                            string
+	agents                           string
+	schema                           string
+	step                             bool
+	observer                         StepObserver
+	effort                           string
+	appendSystemPrompt               string
+	tools                            []string
+	disallowedTools                  []string
+	host                             holderhost.Host
+	opening                          *store.HolderPrompt
+	carried                          []store.HolderPrompt
 }
 
 // activityHint makes the intent available in the ordinary progress text, even on clients
@@ -3174,6 +3204,7 @@ func (m *Manager) sessionSpawn(harness, model string) (spawnSpec, error) {
 		}
 		harness, model, effort = c.Harness, c.Model, c.Effort
 	}
+	requestedHarness, requestedModel := harness, model
 	harness, model, routeErr := routing.Route(harness, model)
 	if routeErr != nil {
 		return spawnSpec{}, fmt.Errorf("session routing: %w", routeErr)
@@ -3185,7 +3216,14 @@ func (m *Manager) sessionSpawn(harness, model string) (spawnSpec, error) {
 	if err := roles.CheckHarness(harness); err != nil {
 		return spawnSpec{}, fmt.Errorf("session: %w", err)
 	}
-	return spawnSpec{harness: harness, model: model, effort: effort, appendSystemPrompt: activityHint}, nil
+	return spawnSpec{
+		requestedModel:     requestedModel,
+		requestedHarness:   requestedHarness,
+		harness:            harness,
+		model:              model,
+		effort:             effort,
+		appendSystemPrompt: activityHint,
+	}, nil
 }
 
 // getenv returns the value of name in the environment sessions start with (see Config.Environ), or "" when it has none.
@@ -3347,6 +3385,7 @@ func (m *Manager) recordLine(
 	ctx context.Context, live *liveSession, rec *recorder, line session.Line, reply string,
 ) string {
 	live.order.Lock()
+	m.observeLine(ctx, live, line)
 	ops, recorded, reply := m.lineOps(ctx, live, rec, line, reply)
 	written := m.storeLine(ctx, live, line, ops)
 	live.order.Unlock()
@@ -3425,7 +3464,7 @@ func (m *Manager) storeLine(ctx context.Context, live *liveSession, line session
 			m.mu.Unlock()
 			consumed.Awaited = &awaited
 		}
-		ops = append(ops, consumed)
+		ops = appendConsumed(ops, consumed, line)
 	}
 	written := true
 	if err := m.writeLine(ctx, live, ops, ended || holdsExit(line)); err != nil {

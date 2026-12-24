@@ -208,7 +208,11 @@ func (h *SessionHeadlines) headline(ctx context.Context, row store.HeadlineDueSe
 		h.hold(row.ID)
 		return
 	}
-	raw, err := h.cfg.Haiku.Call(ctx, sessionHeadlineSchema, sessionHeadlineInput(row, turns))
+	raw, err := h.cfg.Haiku.Call(
+		context.WithValue(ctx, helperParent{}, row.ID),
+		sessionHeadlineSchema,
+		sessionHeadlineInput(row, turns),
+	)
 	if err != nil {
 		h.cfg.Logger.ErrorContext(ctx, "headline session", "session", row.ID, "error", err)
 		h.hold(row.ID)

@@ -1403,8 +1403,18 @@ type UsageModelTotal struct {
 	UnpricedRequests int64 `protobuf:"varint,15,opt,name=unpriced_requests,json=unpricedRequests,proto3" json:"unpriced_requests,omitempty"`
 	// The number of the requests whose billed cost is unknown.
 	UnbilledRequests int64 `protobuf:"varint,16,opt,name=unbilled_requests,json=unbilledRequests,proto3" json:"unbilled_requests,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// Reported reasoning tokens, already included in output_tokens.
+	ReasoningTokens int64 `protobuf:"varint,17,opt,name=reasoning_tokens,json=reasoningTokens,proto3" json:"reasoning_tokens,omitempty"`
+	// Accounting rows with an explicit reasoning count, including zero.
+	ReasoningReports int64 `protobuf:"varint,18,opt,name=reasoning_reports,json=reasoningReports,proto3" json:"reasoning_reports,omitempty"`
+	// Rows reporting both input and output counts.
+	CompleteUsage int64 `protobuf:"varint,19,opt,name=complete_usage,json=completeUsage,proto3" json:"complete_usage,omitempty"`
+	// Rows reporting some usage without a complete input and output pair.
+	PartialUsage int64 `protobuf:"varint,20,opt,name=partial_usage,json=partialUsage,proto3" json:"partial_usage,omitempty"`
+	// Rows known to have no usable counts. Older rows have no classification.
+	MissingUsage  int64 `protobuf:"varint,21,opt,name=missing_usage,json=missingUsage,proto3" json:"missing_usage,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *UsageModelTotal) Reset() {
@@ -1545,6 +1555,41 @@ func (x *UsageModelTotal) GetUnpricedRequests() int64 {
 func (x *UsageModelTotal) GetUnbilledRequests() int64 {
 	if x != nil {
 		return x.UnbilledRequests
+	}
+	return 0
+}
+
+func (x *UsageModelTotal) GetReasoningTokens() int64 {
+	if x != nil {
+		return x.ReasoningTokens
+	}
+	return 0
+}
+
+func (x *UsageModelTotal) GetReasoningReports() int64 {
+	if x != nil {
+		return x.ReasoningReports
+	}
+	return 0
+}
+
+func (x *UsageModelTotal) GetCompleteUsage() int64 {
+	if x != nil {
+		return x.CompleteUsage
+	}
+	return 0
+}
+
+func (x *UsageModelTotal) GetPartialUsage() int64 {
+	if x != nil {
+		return x.PartialUsage
+	}
+	return 0
+}
+
+func (x *UsageModelTotal) GetMissingUsage() int64 {
+	if x != nil {
+		return x.MissingUsage
 	}
 	return 0
 }
@@ -2203,7 +2248,7 @@ const file_orrery_v1_usage_proto_rawDesc = "" +
 	"\vdirectories\x18\x01 \x03(\v2\x1e.orrery.v1.UsageDirectoryTotalR\vdirectories\"=\n" +
 	"\x17UsageModelTotalsRequest\x12\x12\n" +
 	"\x04from\x18\x01 \x01(\x03R\x04from\x12\x0e\n" +
-	"\x02to\x18\x02 \x01(\x03R\x02to\"\xa6\x05\n" +
+	"\x02to\x18\x02 \x01(\x03R\x02to\"\xef\x06\n" +
 	"\x0fUsageModelTotal\x12\x14\n" +
 	"\x05model\x18\x01 \x01(\tR\x05model\x12!\n" +
 	"\fsession_kind\x18\x02 \x01(\tR\vsessionKind\x12\x12\n" +
@@ -2221,7 +2266,12 @@ const file_orrery_v1_usage_proto_rawDesc = "" +
 	"\x18list_cache_read_nano_usd\x18\r \x01(\x03R\x14listCacheReadNanoUsd\x128\n" +
 	"\x19list_cache_write_nano_usd\x18\x0e \x01(\x03R\x15listCacheWriteNanoUsd\x12+\n" +
 	"\x11unpriced_requests\x18\x0f \x01(\x03R\x10unpricedRequests\x12+\n" +
-	"\x11unbilled_requests\x18\x10 \x01(\x03R\x10unbilledRequests\"N\n" +
+	"\x11unbilled_requests\x18\x10 \x01(\x03R\x10unbilledRequests\x12)\n" +
+	"\x10reasoning_tokens\x18\x11 \x01(\x03R\x0freasoningTokens\x12+\n" +
+	"\x11reasoning_reports\x18\x12 \x01(\x03R\x10reasoningReports\x12%\n" +
+	"\x0ecomplete_usage\x18\x13 \x01(\x03R\rcompleteUsage\x12#\n" +
+	"\rpartial_usage\x18\x14 \x01(\x03R\fpartialUsage\x12#\n" +
+	"\rmissing_usage\x18\x15 \x01(\x03R\fmissingUsage\"N\n" +
 	"\x18UsageModelTotalsResponse\x122\n" +
 	"\x06totals\x18\x01 \x03(\v2\x1a.orrery.v1.UsageModelTotalR\x06totals2\xe6\x04\n" +
 	"\x05Usage\x12Y\n" +

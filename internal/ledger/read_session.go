@@ -59,11 +59,17 @@ type SessionTotal struct {
 // agent type. The account of each request is named by the reader's accounts, as WithAccounts sets them. An in-flight
 // request is not counted. It returns nil, and no error, when the ledger file is absent.
 func (r *Reader) SessionTotals(ctx context.Context, claudeSession string) ([]SessionTotal, error) {
+	return r.ExecutionTotals(ctx, "", claudeSession)
+}
+
+// ExecutionTotals restricts reports with a known execution to that session.
+// Gateway and legacy rows retain their thread join.
+func (r *Reader) ExecutionTotals(ctx context.Context, id, claudeSession string) ([]SessionTotal, error) {
 	db, ok, err := r.open(ctx)
 	if err != nil || !ok {
 		return nil, err
 	}
-	totals, err := querySessionTotals(ctx, db, claudeSession, r.accounts)
+	totals, err := querySessionTotals(ctx, db, claudeSession, r.accounts, id)
 	return totals, errors.Join(err, db.Close())
 }
 
@@ -73,9 +79,23 @@ func querySessionTotals(
 	ctx context.Context,
 	db *sql.DB,
 	claudeSession string,
-	accounts AccountMap,
+	accounts AccountMap, id string,
 ) (totals []SessionTotal, err error) {
-	rows, err := db.QueryContext(ctx, SessionTotalsQuery, claudeSession)
+	query := SessionTotalsQuery
+	args := []any{claudeSession}
+	if id != "" {
+		var enabled bool
+		enabled, err = hasObservations(ctx, db)
+		if err != nil {
+			return nil, err
+		}
+		if enabled {
+			query = `SELECT ` + totalsColumns + ` FROM requests WHERE claude_session=? AND completed_at IS NOT NULL
+ AND NOT EXISTS(SELECT 1 FROM llm_events e WHERE e.request_id=requests.id AND e.session_id<>?) GROUP BY ` + totalsGroupBy
+			args = append(args, id)
+		}
+	}
+	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("query session totals: %w", err)
 	}

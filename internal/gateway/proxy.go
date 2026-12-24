@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/joshsymonds/orrery/internal/accountroute"
+	"github.com/joshsymonds/orrery/internal/ledger"
 	"github.com/joshsymonds/orrery/internal/llmroutes"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -84,16 +85,28 @@ type errorPayload struct {
 // the seat that context chooses for its model and subagent identity answer it. A leading /dir/<escaped> segment names
 // the request's directory, honored from a loopback peer only, and the request continues without it.
 func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	bound, ok := g.bindPathDirectory(w, r)
+	capture := &answerCapture{
+		ResponseWriter: w,
+		clock:          g.clock,
+		attempt: ledger.Attempt{
+			Kind:      "preflight",
+			StartedMS: g.clock.Now().UnixMilli(),
+			Failure:   "routing",
+			Usage:     "missing",
+		},
+	}
+	defer g.complete(r.Context(), capture)
+	bound, ok := g.bindPathDirectory(capture, r)
 	if !ok {
 		return
 	}
-	g.serve(w, bound)
+	g.serve(capture, bound)
 }
 
 // serve serves a request whose leading directory segment, if it had one, is bound to its context. See ServeHTTP.
-func (g *Gateway) serve(w http.ResponseWriter, r *http.Request) {
+func (g *Gateway) serve(w *answerCapture, r *http.Request) {
 	if !g.tryAdmission() {
+		w.attempt.Kind, w.attempt.Failure = "admission", "capacity"
 		g.refuseOverload(w, r)
 		return
 	}
@@ -105,7 +118,8 @@ func (g *Gateway) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	name, _ := SplitContext(r.URL.EscapedPath())
+	name, rest := SplitContext(r.URL.EscapedPath())
+	w.countTokens = rest == messagesCountPath
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, requestLimitBytes))
 	if err != nil {
 		g.abort(r.Context(), w, readFailureStatus(err), errorTypeAPI, msgBodyUnreadable,
@@ -113,18 +127,32 @@ func (g *Gateway) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	res, err := Resolve(snap.Routes, name, requestModel(body), observeSubagent(r.Header))
+	w.model = requestModel(body)
+	res, err := Resolve(snap.Routes, name, w.model, observeSubagent(r.Header))
 	if err != nil {
+		w.identify(body)
 		g.refuseResolution(r.Context(), w, err)
 		return
 	}
 
 	res, place, err := g.routeRequest(r, snap, body, res)
 	if err != nil {
+		w.identify(body)
 		g.abort(r.Context(), w, http.StatusServiceUnavailable, errorTypeAPI, msgAccountUnresolved, err)
 		return
 	}
 
+	g.serveResolved(w, r, snap, res, place, body)
+}
+
+func (g *Gateway) serveResolved(
+	w *answerCapture,
+	r *http.Request,
+	snap *store.RoutesSnapshot,
+	res Resolution,
+	place placement,
+	body []byte,
+) {
 	// An account pin is judged before the seat is served, so that a pin no loopback peer makes, or one that names no
 	// stored account or a seat other than forward, is refused before anything is sent upstream. A refused pin is empty
 	// and sends no account's token, so the request is recorded under the caller's own account.
@@ -134,9 +162,10 @@ func (g *Gateway) serve(w http.ResponseWriter, r *http.Request) {
 	// started before anything is sent upstream, and finished once the answer is served. The answer goes through capture,
 	// which keeps it so that its usage can be read.
 	ledgerCtx := context.WithoutCancel(r.Context())
-	rec := g.startRecord(ledgerCtx, r.Header, body, res, place, pin, snap)
-	capture := &answerCapture{ResponseWriter: w, clock: g.clock}
-	defer g.finishRecord(ledgerCtx, rec, capture)
+	capture := w
+	capture.resolved = true
+	capture.route(res)
+	capture.record = g.startRecord(ledgerCtx, r.Header, body, res, place, pin, snap, capture.attempt)
 
 	if pinRefused != nil {
 		g.abort(r.Context(), capture, pinRefused.status, pinRefused.errType, pinRefused.message, pinRefused.err)
@@ -273,7 +302,7 @@ func (g *Gateway) exchange(
 	bearer string,
 	body []byte,
 ) {
-	resp, err := g.send(r, seat, base, bearer, body)
+	resp, err := g.send(w, r, seat, base, bearer, body)
 	if errors.Is(err, errBuildRequest) {
 		g.abort(r.Context(), w, http.StatusInternalServerError, errorTypeAPI, msgRequestBuild, err)
 		return
@@ -315,6 +344,7 @@ func accountToken(account string, tokens map[string]string) (string, error) {
 // The request is built and sent in one function, so that the request the client sends is the one this function built.
 // It returns an error wrapping errBuildRequest when the request cannot be built, and any other error is the upstream's.
 func (g *Gateway) send(
+	w http.ResponseWriter,
 	r *http.Request,
 	seat llmroutes.Seat,
 	base *url.URL,
@@ -349,6 +379,7 @@ func (g *Gateway) send(
 		applyAuth(req.Header, bearer)
 	}
 
+	g.dispatch(r.Context(), w)
 	resp, err := g.client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("gateway: upstream request failed: %w", err)
@@ -379,6 +410,9 @@ func (g *Gateway) relay(ctx context.Context, w http.ResponseWriter, resp *http.R
 
 		if readErr != nil {
 			if !errors.Is(readErr, io.EOF) {
+				if c, ok := w.(*answerCapture); ok {
+					c.transport = true
+				}
 				g.logger.WarnContext(ctx, "upstream stream ended early", slog.Any("error", readErr))
 			}
 			return
@@ -408,6 +442,9 @@ func (g *Gateway) abort(
 	errType, message string,
 	err error,
 ) {
+	if c, ok := w.(*answerCapture); ok && message == msgUpstreamFailed {
+		c.transport = true
+	}
 	w.Header().Set(headerContentType, "application/json")
 	w.WriteHeader(status)
 

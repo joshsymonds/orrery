@@ -15,10 +15,11 @@ func (m *Manager) recordNativeUsage(ctx context.Context, live *liveSession, even
 		return
 	}
 	if u, ok := event.(session.TurnUsage); ok && live.sess != nil && roles.Bridged(live.sess.Harness) {
-		s := ledger.Start{
+		now := m.now()
+		s := ledger.Start{ObservedMS: now.UnixMilli(),
 			Context:         live.id,
 			Directory:       live.dir,
-			StartedAt:       m.now().Unix(),
+			StartedAt:       now.Unix(),
 			RequestedModel:  live.model,
 			ReasoningEffort: live.effort,
 		}
@@ -47,8 +48,9 @@ func (m *Manager) writeNativeUsage(ctx context.Context, writer nativeWriter, liv
 		if ev.Model == "" && live.rec != nil && live.rec.threadID == ev.ThreadID {
 			ev.Model = live.rec.model
 		}
-		start := ledger.NativeStart(live.hostName, ledger.Start{
-			Context: live.id, Directory: live.dir, StartedAt: m.now().Unix(),
+		now := m.now()
+		start := ledger.NativeStart(live.hostName, ledger.Start{ObservedMS: now.UnixMilli(),
+			Context: live.id, Directory: live.dir, StartedAt: now.Unix(),
 			RequestedModel: live.model, ReasoningEffort: live.effort,
 		}, ev)
 		if live.step {

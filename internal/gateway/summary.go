@@ -62,16 +62,20 @@ type Summary struct {
 // server-sent events of a stream, and any other body as one JSON answer. Summarize reports what it can read and
 // nothing it cannot, and it never fails: a body that is not an answer yields an empty Summary with Complete false.
 func Summarize(body []byte, contentType string) Summary {
+	return summaryOf(readAnswer(body, contentType))
+}
+func readAnswer(body []byte, contentType string) answer {
 	if strings.Contains(strings.ToLower(contentType), eventStreamType) {
-		return summaryOf(readStream(body))
+		return readStream(body)
 	}
 
-	return summaryOf(readMessage(body))
+	return readMessage(body)
 }
 
 // answer accumulates what one answer reports. Usage objects merge into it, and the latest figure a field reports wins,
 // since a stream revises its output count as it goes and only the final figure is the real one.
 type answer struct {
+	failed       bool
 	model        string
 	usagePresent bool
 	usage        usageReport
@@ -80,6 +84,7 @@ type answer struct {
 
 // usageReport is the accounting one usage object reports. A nil count is one the object omits.
 type usageReport struct {
+	reasoning     *int64
 	input         *int64
 	output        *int64
 	cacheRead     *int64
@@ -108,6 +113,8 @@ func readMessage(body []byte) answer {
 
 	result := answer{complete: true}
 	result.absorb(fields)
+	typ, _ := decodeString(fields["type"])
+	result.failed = typ == errorEventName
 
 	return result
 }
@@ -157,6 +164,8 @@ func readStream(body []byte) answer {
 // incomplete, but whatever it decodes is still kept.
 func (a *answer) applyEvent(eventType string, fields map[string]json.RawMessage, state *lifecycle) {
 	switch eventType {
+	case errorEventName:
+		a.failed = true
 	case eventMessageStart:
 		if state.started || state.stopped {
 			a.complete = false
@@ -249,6 +258,7 @@ func (r *usageReport) hasTokens() bool {
 
 // merge folds a later usage object into the report: each count it gives replaces the earlier one, and so does a cost.
 func (r *usageReport) merge(next usageReport) {
+	r.reasoning = keepLatest(r.reasoning, next.reasoning)
 	r.input = keepLatest(r.input, next.input)
 	r.output = keepLatest(r.output, next.output)
 	r.cacheRead = keepLatest(r.cacheRead, next.cacheRead)
@@ -270,6 +280,13 @@ func decodeUsage(raw json.RawMessage) (usageReport, bool) {
 	}
 
 	var report usageReport
+	report.reasoning, _ = decodeToken(fields, "reasoning_tokens")
+	if details, found := decodeObject(fields["output_tokens_details"]); found {
+		report.reasoning = keepLatest(report.reasoning, reasoningOf(details))
+	}
+	if report.reasoning == nil {
+		report.reasoning, _ = decodeToken(fields, "thinking_tokens")
+	}
 	valid := true
 
 	counts := []struct {
@@ -509,4 +526,9 @@ func decodeString(raw json.RawMessage) (string, bool) {
 // isNull reports whether raw is the JSON null, ignoring surrounding whitespace.
 func isNull(raw json.RawMessage) bool {
 	return bytes.Equal(bytes.TrimSpace(raw), []byte("null"))
+}
+
+func reasoningOf(fields map[string]json.RawMessage) *int64 {
+	n, _ := decodeToken(fields, "thinking_tokens")
+	return n
 }

@@ -725,6 +725,196 @@ public  final class UsageModelTotal extends
     unbilledRequests_ = 0L;
   }
 
+  public static final int REASONING_TOKENS_FIELD_NUMBER = 17;
+  private long reasoningTokens_;
+  /**
+   * <pre>
+   * Reported reasoning tokens, already included in output_tokens.
+   * </pre>
+   *
+   * <code>int64 reasoning_tokens = 17 [json_name = "reasoningTokens"];</code>
+   * @return The reasoningTokens.
+   */
+  @java.lang.Override
+  public long getReasoningTokens() {
+    return reasoningTokens_;
+  }
+  /**
+   * <pre>
+   * Reported reasoning tokens, already included in output_tokens.
+   * </pre>
+   *
+   * <code>int64 reasoning_tokens = 17 [json_name = "reasoningTokens"];</code>
+   * @param value The reasoningTokens to set.
+   */
+  private void setReasoningTokens(long value) {
+    
+    reasoningTokens_ = value;
+  }
+  /**
+   * <pre>
+   * Reported reasoning tokens, already included in output_tokens.
+   * </pre>
+   *
+   * <code>int64 reasoning_tokens = 17 [json_name = "reasoningTokens"];</code>
+   */
+  private void clearReasoningTokens() {
+
+    reasoningTokens_ = 0L;
+  }
+
+  public static final int REASONING_REPORTS_FIELD_NUMBER = 18;
+  private long reasoningReports_;
+  /**
+   * <pre>
+   * Accounting rows with an explicit reasoning count, including zero.
+   * </pre>
+   *
+   * <code>int64 reasoning_reports = 18 [json_name = "reasoningReports"];</code>
+   * @return The reasoningReports.
+   */
+  @java.lang.Override
+  public long getReasoningReports() {
+    return reasoningReports_;
+  }
+  /**
+   * <pre>
+   * Accounting rows with an explicit reasoning count, including zero.
+   * </pre>
+   *
+   * <code>int64 reasoning_reports = 18 [json_name = "reasoningReports"];</code>
+   * @param value The reasoningReports to set.
+   */
+  private void setReasoningReports(long value) {
+    
+    reasoningReports_ = value;
+  }
+  /**
+   * <pre>
+   * Accounting rows with an explicit reasoning count, including zero.
+   * </pre>
+   *
+   * <code>int64 reasoning_reports = 18 [json_name = "reasoningReports"];</code>
+   */
+  private void clearReasoningReports() {
+
+    reasoningReports_ = 0L;
+  }
+
+  public static final int COMPLETE_USAGE_FIELD_NUMBER = 19;
+  private long completeUsage_;
+  /**
+   * <pre>
+   * Rows reporting both input and output counts.
+   * </pre>
+   *
+   * <code>int64 complete_usage = 19 [json_name = "completeUsage"];</code>
+   * @return The completeUsage.
+   */
+  @java.lang.Override
+  public long getCompleteUsage() {
+    return completeUsage_;
+  }
+  /**
+   * <pre>
+   * Rows reporting both input and output counts.
+   * </pre>
+   *
+   * <code>int64 complete_usage = 19 [json_name = "completeUsage"];</code>
+   * @param value The completeUsage to set.
+   */
+  private void setCompleteUsage(long value) {
+    
+    completeUsage_ = value;
+  }
+  /**
+   * <pre>
+   * Rows reporting both input and output counts.
+   * </pre>
+   *
+   * <code>int64 complete_usage = 19 [json_name = "completeUsage"];</code>
+   */
+  private void clearCompleteUsage() {
+
+    completeUsage_ = 0L;
+  }
+
+  public static final int PARTIAL_USAGE_FIELD_NUMBER = 20;
+  private long partialUsage_;
+  /**
+   * <pre>
+   * Rows reporting some usage without a complete input and output pair.
+   * </pre>
+   *
+   * <code>int64 partial_usage = 20 [json_name = "partialUsage"];</code>
+   * @return The partialUsage.
+   */
+  @java.lang.Override
+  public long getPartialUsage() {
+    return partialUsage_;
+  }
+  /**
+   * <pre>
+   * Rows reporting some usage without a complete input and output pair.
+   * </pre>
+   *
+   * <code>int64 partial_usage = 20 [json_name = "partialUsage"];</code>
+   * @param value The partialUsage to set.
+   */
+  private void setPartialUsage(long value) {
+    
+    partialUsage_ = value;
+  }
+  /**
+   * <pre>
+   * Rows reporting some usage without a complete input and output pair.
+   * </pre>
+   *
+   * <code>int64 partial_usage = 20 [json_name = "partialUsage"];</code>
+   */
+  private void clearPartialUsage() {
+
+    partialUsage_ = 0L;
+  }
+
+  public static final int MISSING_USAGE_FIELD_NUMBER = 21;
+  private long missingUsage_;
+  /**
+   * <pre>
+   * Rows known to have no usable counts. Older rows have no classification.
+   * </pre>
+   *
+   * <code>int64 missing_usage = 21 [json_name = "missingUsage"];</code>
+   * @return The missingUsage.
+   */
+  @java.lang.Override
+  public long getMissingUsage() {
+    return missingUsage_;
+  }
+  /**
+   * <pre>
+   * Rows known to have no usable counts. Older rows have no classification.
+   * </pre>
+   *
+   * <code>int64 missing_usage = 21 [json_name = "missingUsage"];</code>
+   * @param value The missingUsage to set.
+   */
+  private void setMissingUsage(long value) {
+    
+    missingUsage_ = value;
+  }
+  /**
+   * <pre>
+   * Rows known to have no usable counts. Older rows have no classification.
+   * </pre>
+   *
+   * <code>int64 missing_usage = 21 [json_name = "missingUsage"];</code>
+   */
+  private void clearMissingUsage() {
+
+    missingUsage_ = 0L;
+  }
+
   public static io.github.joshsymonds.orrery.gen.orrery.v1.UsageModelTotal parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -1560,6 +1750,206 @@ public  final class UsageModelTotal extends
       return this;
     }
 
+    /**
+     * <pre>
+     * Reported reasoning tokens, already included in output_tokens.
+     * </pre>
+     *
+     * <code>int64 reasoning_tokens = 17 [json_name = "reasoningTokens"];</code>
+     * @return The reasoningTokens.
+     */
+    @java.lang.Override
+    public long getReasoningTokens() {
+      return instance.getReasoningTokens();
+    }
+    /**
+     * <pre>
+     * Reported reasoning tokens, already included in output_tokens.
+     * </pre>
+     *
+     * <code>int64 reasoning_tokens = 17 [json_name = "reasoningTokens"];</code>
+     * @param value The reasoningTokens to set.
+     * @return This builder for chaining.
+     */
+    public Builder setReasoningTokens(long value) {
+      copyOnWrite();
+      instance.setReasoningTokens(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Reported reasoning tokens, already included in output_tokens.
+     * </pre>
+     *
+     * <code>int64 reasoning_tokens = 17 [json_name = "reasoningTokens"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearReasoningTokens() {
+      copyOnWrite();
+      instance.clearReasoningTokens();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * Accounting rows with an explicit reasoning count, including zero.
+     * </pre>
+     *
+     * <code>int64 reasoning_reports = 18 [json_name = "reasoningReports"];</code>
+     * @return The reasoningReports.
+     */
+    @java.lang.Override
+    public long getReasoningReports() {
+      return instance.getReasoningReports();
+    }
+    /**
+     * <pre>
+     * Accounting rows with an explicit reasoning count, including zero.
+     * </pre>
+     *
+     * <code>int64 reasoning_reports = 18 [json_name = "reasoningReports"];</code>
+     * @param value The reasoningReports to set.
+     * @return This builder for chaining.
+     */
+    public Builder setReasoningReports(long value) {
+      copyOnWrite();
+      instance.setReasoningReports(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Accounting rows with an explicit reasoning count, including zero.
+     * </pre>
+     *
+     * <code>int64 reasoning_reports = 18 [json_name = "reasoningReports"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearReasoningReports() {
+      copyOnWrite();
+      instance.clearReasoningReports();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * Rows reporting both input and output counts.
+     * </pre>
+     *
+     * <code>int64 complete_usage = 19 [json_name = "completeUsage"];</code>
+     * @return The completeUsage.
+     */
+    @java.lang.Override
+    public long getCompleteUsage() {
+      return instance.getCompleteUsage();
+    }
+    /**
+     * <pre>
+     * Rows reporting both input and output counts.
+     * </pre>
+     *
+     * <code>int64 complete_usage = 19 [json_name = "completeUsage"];</code>
+     * @param value The completeUsage to set.
+     * @return This builder for chaining.
+     */
+    public Builder setCompleteUsage(long value) {
+      copyOnWrite();
+      instance.setCompleteUsage(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Rows reporting both input and output counts.
+     * </pre>
+     *
+     * <code>int64 complete_usage = 19 [json_name = "completeUsage"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearCompleteUsage() {
+      copyOnWrite();
+      instance.clearCompleteUsage();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * Rows reporting some usage without a complete input and output pair.
+     * </pre>
+     *
+     * <code>int64 partial_usage = 20 [json_name = "partialUsage"];</code>
+     * @return The partialUsage.
+     */
+    @java.lang.Override
+    public long getPartialUsage() {
+      return instance.getPartialUsage();
+    }
+    /**
+     * <pre>
+     * Rows reporting some usage without a complete input and output pair.
+     * </pre>
+     *
+     * <code>int64 partial_usage = 20 [json_name = "partialUsage"];</code>
+     * @param value The partialUsage to set.
+     * @return This builder for chaining.
+     */
+    public Builder setPartialUsage(long value) {
+      copyOnWrite();
+      instance.setPartialUsage(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Rows reporting some usage without a complete input and output pair.
+     * </pre>
+     *
+     * <code>int64 partial_usage = 20 [json_name = "partialUsage"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearPartialUsage() {
+      copyOnWrite();
+      instance.clearPartialUsage();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * Rows known to have no usable counts. Older rows have no classification.
+     * </pre>
+     *
+     * <code>int64 missing_usage = 21 [json_name = "missingUsage"];</code>
+     * @return The missingUsage.
+     */
+    @java.lang.Override
+    public long getMissingUsage() {
+      return instance.getMissingUsage();
+    }
+    /**
+     * <pre>
+     * Rows known to have no usable counts. Older rows have no classification.
+     * </pre>
+     *
+     * <code>int64 missing_usage = 21 [json_name = "missingUsage"];</code>
+     * @param value The missingUsage to set.
+     * @return This builder for chaining.
+     */
+    public Builder setMissingUsage(long value) {
+      copyOnWrite();
+      instance.setMissingUsage(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Rows known to have no usable counts. Older rows have no classification.
+     * </pre>
+     *
+     * <code>int64 missing_usage = 21 [json_name = "missingUsage"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearMissingUsage() {
+      copyOnWrite();
+      instance.clearMissingUsage();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.UsageModelTotal)
   }
   @java.lang.Override
@@ -1592,11 +1982,17 @@ public  final class UsageModelTotal extends
             "listCacheWriteNanoUsd_",
             "unpricedRequests_",
             "unbilledRequests_",
+            "reasoningTokens_",
+            "reasoningReports_",
+            "completeUsage_",
+            "partialUsage_",
+            "missingUsage_",
           };
           java.lang.String info =
-              "\u0000\u0010\u0000\u0000\u0001\u0010\u0010\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
+              "\u0000\u0015\u0000\u0000\u0001\u0015\u0015\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
               "\u0003\u0208\u0004\u0002\u0005\u0002\u0006\u0002\u0007\u0002\b\u0002\t\u0002\n\u0002" +
-              "\u000b\u0002\f\u0002\r\u0002\u000e\u0002\u000f\u0002\u0010\u0002";
+              "\u000b\u0002\f\u0002\r\u0002\u000e\u0002\u000f\u0002\u0010\u0002\u0011\u0002\u0012" +
+              "\u0002\u0013\u0002\u0014\u0002\u0015\u0002";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

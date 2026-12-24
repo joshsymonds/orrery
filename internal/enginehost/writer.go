@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/ledger"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/telemetry"
 )
@@ -42,6 +43,7 @@ type Applier interface {
 // returns the timer's stop; a nil NewTimer wraps time.NewTimer. A zero Limit is 256. A nil Now is time.Now, a nil
 // Logger discards, and a nil Metrics records nothing.
 type WriterConfig struct {
+	Usage    *ledger.Ledger
 	Applier  Applier
 	Retry    time.Duration
 	NewTimer func(time.Duration) (<-chan time.Time, func() bool)
@@ -60,10 +62,11 @@ type outcome struct {
 
 // entry is one queued op. result is the op's outcome, and queued is when the op was queued.
 type entry struct {
-	id     string
-	op     store.EngineOp
-	result *outcome
-	queued time.Time
+	observation *ledger.Execution
+	id          string
+	op          store.EngineOp
+	result      *outcome
+	queued      time.Time
 }
 
 // textKey names the unfinished-text row an EngineText or EngineTextDone op addresses.
@@ -78,13 +81,15 @@ type textKey struct {
 // when the retry timer fires, except an op whose session row is gone (store.ErrNoEngineSession) or whose step row is
 // gone (store.ErrNoStep): that op is dropped, never sent again, and its Commit fails.
 type Writer struct {
-	applier  Applier
-	retry    time.Duration
-	newTimer func(time.Duration) (<-chan time.Time, func() bool)
-	limit    int
-	now      func() time.Time
-	logger   *slog.Logger
-	metrics  *telemetry.Daemon
+	sawOutput map[string]bool // Owned by the flush loop.
+	usage     *ledger.Ledger
+	applier   Applier
+	retry     time.Duration
+	newTimer  func(time.Duration) (<-chan time.Time, func() bool)
+	limit     int
+	now       func() time.Time
+	logger    *slog.Logger
+	metrics   *telemetry.Daemon
 
 	// failing is read and written only by flush, which only Run calls.
 	failing bool
@@ -115,7 +120,8 @@ type Writer struct {
 
 // NewWriter returns a Writer that is not running. Call Run to start it.
 func NewWriter(cfg WriterConfig) *Writer {
-	writer := &Writer{
+	writer := &Writer{sawOutput: map[string]bool{},
+		usage:    cfg.Usage,
 		applier:  cfg.Applier,
 		retry:    cfg.Retry,
 		newTimer: cfg.NewTimer,
@@ -354,13 +360,17 @@ func (w *Writer) enqueueLocked(id string, op store.EngineOp) *outcome {
 			return coalesced
 		}
 	}
-	if consumed, ok := op.(store.EngineConsumed); ok {
+	var observation *ledger.Execution
+	if v, ok := op.(observedOp); ok {
+		op, observation = v.EngineOp, &v.observation
+	}
+	if consumed, ok := op.(store.EngineConsumed); ok && observation == nil {
 		if coalesced, done := w.coalesceConsumedLocked(id, consumed); done {
 			return coalesced
 		}
 	}
 	result := &outcome{done: make(chan struct{})}
-	w.queue = append(w.queue, entry{id: id, op: op, result: result, queued: w.now()})
+	w.queue = append(w.queue, entry{id: id, op: op, result: result, queued: w.now(), observation: observation})
 	if countsAgainstLimit(op) {
 		w.unstored[id]++
 	}
@@ -375,6 +385,9 @@ func (w *Writer) coalesceLocked(id string, text store.EngineText) (*outcome, boo
 		queued := &w.queue[i]
 		if queued.id != id {
 			continue
+		}
+		if queued.observation != nil {
+			return nil, false
 		}
 		switch prev := queued.op.(type) {
 		case store.EngineTextClear:
@@ -403,6 +416,9 @@ func (w *Writer) coalesceConsumedLocked(id string, consumed store.EngineConsumed
 		queued := &w.queue[i]
 		if queued.id != id {
 			continue
+		}
+		if queued.observation != nil {
+			return nil, false
 		}
 		switch prev := queued.op.(type) {
 		case store.EngineAdd, store.EngineLaunch, store.EngineUntrack:
@@ -450,6 +466,7 @@ func (w *Writer) flush(ctx context.Context) bool {
 
 	batch, dropped, err := w.applyBatch(ctx, batch)
 	if err == nil && len(batch) > 0 {
+		w.observe(ctx, batch)
 		w.metrics.SessionPersisted(ctx, w.now().Sub(batch[0].queued))
 	}
 	w.mu.Lock()
@@ -626,6 +643,9 @@ func opsOf(batch []entry) []store.EngineOp {
 // countsAgainstLimit reports whether op counts against a session's limit. The unfinished-text ops, the consumed offset and
 // its untrack do not.
 func countsAgainstLimit(op store.EngineOp) bool {
+	if v, ok := op.(observedOp); ok {
+		op = v.EngineOp
+	}
 	switch op.(type) {
 	case store.EngineText, store.EngineTextDone, store.EngineTextClear, store.EngineConsumed, store.EngineUntrack:
 		return false

@@ -1,6 +1,7 @@
 package providercli
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -314,11 +315,11 @@ func (b *bridge) googleResult(raw json.RawMessage) error {
 	var r struct {
 		StopReason string `json:"stopReason"`
 		Usage      *struct {
-			InputTokens       int64 `json:"inputTokens"`
-			OutputTokens      int64 `json:"outputTokens"`
-			CachedReadTokens  int64 `json:"cachedReadTokens"`
-			CachedWriteTokens int64 `json:"cachedWriteTokens"`
-			ThoughtTokens     int64 `json:"thoughtTokens"`
+			InputTokens       *int64 `json:"inputTokens"`
+			OutputTokens      *int64 `json:"outputTokens"`
+			CachedReadTokens  *int64 `json:"cachedReadTokens"`
+			CachedWriteTokens *int64 `json:"cachedWriteTokens"`
+			ThoughtTokens     *int64 `json:"thoughtTokens"`
 		} `json:"usage"`
 	}
 	if err := json.Unmarshal(raw, &r); err != nil {
@@ -330,14 +331,20 @@ func (b *bridge) googleResult(raw json.RawMessage) error {
 	if u := r.Usage; u != nil {
 		if err := b.emit(
 			session.BridgeFrame{Usage: &session.TurnUsage{
-				ID:         b.active,
-				Thread:     b.thread,
-				Model:      b.model,
-				Input:      u.InputTokens,
-				Output:     u.OutputTokens,
-				CacheRead:  u.CachedReadTokens,
-				CacheWrite: u.CachedWriteTokens,
-				Reasoning:  u.ThoughtTokens,
+				WriteID:          b.active,
+				MissingInput:     u.InputTokens == nil,
+				MissingOutput:    u.OutputTokens == nil,
+				MissingRead:      u.CachedReadTokens == nil,
+				MissingWrite:     u.CachedWriteTokens == nil,
+				MissingReasoning: u.ThoughtTokens == nil,
+				ID:               b.active,
+				Thread:           b.thread,
+				Model:            b.model,
+				Input:            countValue(u.InputTokens),
+				Output:           countValue(u.OutputTokens),
+				CacheRead:        countValue(u.CachedReadTokens),
+				CacheWrite:       countValue(u.CachedWriteTokens),
+				Reasoning:        countValue(u.ThoughtTokens),
 			}},
 		); err != nil {
 			return err
@@ -364,12 +371,12 @@ func (b *bridge) museEvent(msg packet) error {
 		ViewCursor string   `json:"viewCursor"`
 		Item       museItem `json:"item"`
 		Usage      *struct {
-			InputTokens      int64 `json:"inputTokens"`
-			OutputTokens     int64 `json:"outputTokens"`
-			CachedTokens     int64 `json:"cachedTokens"`
-			CacheReadTokens  int64 `json:"cacheReadTokens"`
-			CacheWriteTokens int64 `json:"cacheWriteTokens"`
-			ReasoningTokens  int64 `json:"reasoningTokens"`
+			InputTokens      *int64 `json:"inputTokens"`
+			OutputTokens     *int64 `json:"outputTokens"`
+			CachedTokens     *int64 `json:"cachedTokens"`
+			CacheReadTokens  *int64 `json:"cacheReadTokens"`
+			CacheWriteTokens *int64 `json:"cacheWriteTokens"`
+			ReasoningTokens  *int64 `json:"reasoningTokens"`
 		} `json:"usage"`
 	}
 	switch msg.Method {
@@ -393,20 +400,29 @@ func (b *bridge) museEvent(msg packet) error {
 		return b.museItem(i, msg.Method == itemCompleted)
 	case "session/tokenUsage":
 		if u := p.Usage; u != nil {
-			if p.ModelID == "" {
-				p.ModelID = b.model
+			p.ModelID = cmp.Or(p.ModelID, b.model)
+			cached := max(countValue(u.CacheReadTokens), countValue(u.CachedTokens))
+			input := int64(0)
+			if u.InputTokens != nil {
+				input = *u.InputTokens - cached - countValue(u.CacheWriteTokens)
 			}
-			cached := max(u.CacheReadTokens, u.CachedTokens)
 			return b.emit(
 				session.BridgeFrame{Usage: &session.TurnUsage{
-					Thread:     b.thread,
-					ID:         b.active + ":" + p.ViewCursor,
-					Model:      p.ModelID,
-					Input:      u.InputTokens - cached - u.CacheWriteTokens,
-					CacheRead:  cached,
-					CacheWrite: u.CacheWriteTokens,
-					Output:     u.OutputTokens,
-					Reasoning:  u.ReasoningTokens,
+					Thread:           b.thread,
+					Turn:             b.turn,
+					WriteID:          b.active,
+					MissingInput:     u.InputTokens == nil,
+					MissingOutput:    u.OutputTokens == nil,
+					MissingRead:      u.CacheReadTokens == nil && u.CachedTokens == nil,
+					MissingWrite:     u.CacheWriteTokens == nil,
+					MissingReasoning: u.ReasoningTokens == nil,
+					ID:               b.active + ":" + p.ViewCursor,
+					Model:            p.ModelID,
+					Input:            input,
+					CacheRead:        cached,
+					CacheWrite:       countValue(u.CacheWriteTokens),
+					Output:           countValue(u.OutputTokens),
+					Reasoning:        countValue(u.ReasoningTokens),
 				}},
 			)
 		}
@@ -447,4 +463,11 @@ func (b *bridge) museItem(i museItem, done bool) error {
 	}
 
 	return nil
+}
+
+func countValue(n *int64) int64 {
+	if n != nil {
+		return *n
+	}
+	return 0
 }

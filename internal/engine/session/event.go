@@ -15,6 +15,7 @@ type Event interface {
 // the start of the stream: Start is the line's first byte and End is just past its LF, so the next line
 // starts at End. Events is in order and may be empty.
 type Line struct {
+	Report     *Report
 	Start, End int64
 	Events     []Event
 }

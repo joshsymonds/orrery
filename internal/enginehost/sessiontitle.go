@@ -148,7 +148,7 @@ func (t *SessionTitles) wokenSession(ctx context.Context, id string) {
 // session. A good reply forgets the session's failures. The write ignores ctx's cancellation, so a stop that lands after a reply still
 // stores it, and a write the store refuses is logged and kept for a retry to write again.
 func (t *SessionTitles) title(ctx context.Context, row store.UntitledSession) {
-	raw, err := t.cfg.Haiku.Call(ctx, sessionTitleSchema,
+	raw, err := t.cfg.Haiku.Call(context.WithValue(ctx, helperParent{}, row.ID), sessionTitleSchema,
 		haikuprompt.Input(sessionTitleInstruction, haikuprompt.Part{Tag: "first_prompt", Text: row.FirstPrompt}))
 	if err != nil {
 		t.cfg.Logger.ErrorContext(ctx, "title session", "session", row.ID, "error", err)
