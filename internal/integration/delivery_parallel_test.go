@@ -376,3 +376,69 @@ func TestDeliveryJ2ForeignEdit(t *testing.T) {
 	}
 	wantExit(t, daemon.stop(t), 0)
 }
+
+func TestDeliveryParallelShippers(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	p.agree(t)
+	d := p.next(t, "Director", "agreement")
+	for _, id := range []string{"one", "two"} {
+		d.act(t, "start-"+id, "commission", fields{
+			"id": id, "objective": "Build " + id, "owned": []string{"list"}, "blueprints": []string{"empty", "populated"},
+		})
+	}
+	d.finish(t, "done", "Separate releases")
+	one, two := p.pair(t, "Engineer", "commission", "Build one")
+	for id, e := range map[string]*deliveryPeer{"one": one, "two": two} {
+		e.commit(t, `sed -i 's/:-null/-/' list; echo '# `+id+`' >>list`)
+		e.act(t, "submit-"+id, "submit", fields{"id": "build-" + id})
+		e.finish(t, "ready", "Example repaired")
+	}
+	ra, rb := p.next(t, "Reviewer", "candidate"), p.next(t, "Reviewer", "candidate")
+	ra.finish(t, "accepted", "ok")
+	rb.finish(t, "accepted", "ok")
+	sa, sb := p.next(t, "Shipper", "accepted"), p.next(t, "Shipper", "accepted")
+	first := sa.act(t, "install-a", "publish", p.target)
+	second := sb.act(t, "install-b", "publish", p.target)
+	if !first.Effect.Confirmed || !second.Effect.Confirmed {
+		t.Fatal(first, second)
+	}
+	sa.finish(t, "released", "Installed and confirmed")
+	p.returned(t, sa.Session)
+	sb.finish(t, "released", "Installed and confirmed")
+	s := p.returned(t, sb.Session)
+	if !s.Releases[0].Released || !s.Releases[1].Released {
+		t.Fatal("return order changed confirmed effects", s.Releases)
+	}
+}
+
+func TestDeliveryContributorScratch(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	p.agree(t)
+	d := p.next(t, "Director", "agreement")
+	d.act(t, "transport", "commission", fields{"id": "transport", "objective": "transport receipt", "owned": []string{"wire"}, "blueprints": []string{"empty"}})
+	d.act(t, "render", "commission", fields{"id": "render", "objective": "render receipt", "integrates": []string{"transport"}, "owned": []string{"list"}, "blueprints": []string{"empty"}})
+	d.finish(t, "done", "Combine transport and render")
+	a, b := p.pair(t, "Engineer", "commission", "render receipt")
+	a.act(t, "need", "wait", fields{"event": "wire-ready", "change": "transport", "detail": "Need the transport commit"})
+	a.finish(t, "blocked", "Waiting for transport")
+	p.returned(t, a.Session)
+	rev := b.commit(t, "echo receipt >wire")
+
+	b.run(t, fields{"argv": []string{"sh", "-c", "echo scratch >>wire; ./list >probe.txt"}}, true)
+	b.finish(t, "ready", "Transport contribution committed")
+	s := p.returned(t, b.Session)
+
+	if !s.Waits[0].Satisfied || len(s.Invocations) != 4 || s.Invocations[3].Role != "Engineer" {
+		t.Fatal("committed work stranded", s.Waits, s.Invocations)
+	}
+	for _, i := range s.Invocations {
+		if i.Id == b.Session && (i.Revision != rev || i.Fault == "" || !i.Uncommitted) {
+			t.Fatal("missing checkout facts", i)
+		}
+	}
+	p.next(t, "Engineer", "wire-ready")
+}
