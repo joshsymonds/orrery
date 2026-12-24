@@ -43,6 +43,9 @@ type Command struct {
 
 // Entry captures the evidence at a transition.
 type Entry struct {
+	ID        string `json:"id"`
+	Objective string `json:"objective,omitempty"`
+
 	At       time.Time `json:"at"`
 	Status   string    `json:"status"`
 	Reason   string    `json:"reason"`
@@ -52,6 +55,10 @@ type Entry struct {
 
 // State is the durable snapshot including receipts and observations.
 type State struct {
+	Resumed   bool   `json:"-"`
+	Parent    string `json:"parent,omitempty"`
+	Allocated int64  `json:"allocated,omitempty"`
+
 	Spec
 	ID            string            `json:"id"`
 	Session       string            `json:"session"`
@@ -92,10 +99,23 @@ func (g *State) Set(id, caller string, s Spec, now time.Time) error {
 	if err != nil {
 		return err
 	}
+	if g.ID != "" {
+		*g = State{
+			Revision:    g.Revision,
+			Cursor:      g.Cursor,
+			Ready:       g.Ready,
+			History:     g.History,
+			Receipts:    g.Receipts,
+			Instruction: g.Instruction,
+			Received:    g.Received,
+		}
+	}
 	g.ID = fmt.Sprintf("%s-%d", id, g.Revision+1)
 	g.Session, g.Caller, g.Spec, g.Started, g.Until = id, caller, s, now, until
 	g.Incomplete = true
-	g.Receipts = make(map[string]string)
+	if g.Receipts == nil {
+		g.Receipts = make(map[string]string)
+	}
 	g.Change(active, "established", now)
 	return nil
 }
@@ -134,7 +154,15 @@ func (g *State) Change(status, reason string, now time.Time) {
 	g.Revision++
 	g.History = append(
 		g.History,
-		Entry{At: now, Status: status, Reason: reason, Progress: g.Progress, Evidence: g.Evidence},
+		Entry{
+			ID:        g.ID,
+			Objective: g.Objective,
+			At:        now,
+			Status:    status,
+			Reason:    reason,
+			Progress:  g.Progress,
+			Evidence:  g.Evidence,
+		},
 	)
 }
 
@@ -202,7 +230,7 @@ func (g *State) extend(c Command, now time.Time) error {
 	if c.TokenBudget != 0 {
 		budget = c.TokenBudget
 	}
-	if budget < g.TokenBudget || budget > 0 && budget <= g.Tokens || !until.IsZero() && !until.After(now) {
+	if budget < g.TokenBudget || budget > 0 && budget <= g.Tokens+g.Allocated || !until.IsZero() && !until.After(now) {
 		return errors.New("extend all exhausted bounds")
 	}
 	g.Until, g.TokenBudget = until, budget
@@ -297,7 +325,7 @@ func (g *State) Prompt(now time.Time) string {
 		budget = g.Until.Sub(now).String() + " left"
 	}
 	if g.TokenBudget > 0 {
-		budget += fmt.Sprintf(", %d tokens left", g.TokenBudget-g.Tokens)
+		budget += fmt.Sprintf(", %d tokens left", g.TokenBudget-g.Allocated-g.Tokens)
 	}
 	return fmt.Sprintf(
 		"Goal %s (%s): %s\n%s. Progress: %.400s. Evidence: %.400s. Continue useful work. Report via goal_update with operationId and progress, status waiting with dependency step ID, blocked with reason, or complete with evidence. Preserve partial results before limits: %s",

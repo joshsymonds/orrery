@@ -3453,7 +3453,9 @@ type EngineAdded struct {
 	// The directory the session runs in.
 	Dir string `protobuf:"bytes,1,opt,name=dir,proto3" json:"dir,omitempty"`
 	// The session's state when it was inserted.
-	State         string `protobuf:"bytes,2,opt,name=state,proto3" json:"state,omitempty"`
+	State string `protobuf:"bytes,2,opt,name=state,proto3" json:"state,omitempty"`
+	// The session was launched with Orrery Goal controls.
+	ManagedGoals  bool `protobuf:"varint,3,opt,name=managed_goals,json=managedGoals,proto3" json:"managed_goals,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3502,6 +3504,13 @@ func (x *EngineAdded) GetState() string {
 	return ""
 }
 
+func (x *EngineAdded) GetManagedGoals() bool {
+	if x != nil {
+		return x.ManagedGoals
+	}
+	return false
+}
+
 // EngineChanged carries the columns that changed on a headless session. Each field is set only when its column changed.
 type EngineChanged struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -3520,7 +3529,11 @@ type EngineChanged struct {
 	// The model the driver reported for the session.
 	Model *string `protobuf:"bytes,7,opt,name=model,proto3,oneof" json:"model,omitempty"`
 	// The Codex thread id, kept separate from a Claude Code session id.
-	NativeThread  *string `protobuf:"bytes,8,opt,name=native_thread,json=nativeThread,proto3,oneof" json:"native_thread,omitempty"`
+	NativeThread *string `protobuf:"bytes,8,opt,name=native_thread,json=nativeThread,proto3,oneof" json:"native_thread,omitempty"`
+	// The current revision of the session's Goal.
+	GoalRevision *string `protobuf:"bytes,9,opt,name=goal_revision,json=goalRevision,proto3,oneof" json:"goal_revision,omitempty"`
+	// Explicit owner authorization to resume after interruption.
+	GoalResumed   *string `protobuf:"bytes,10,opt,name=goal_resumed,json=goalResumed,proto3,oneof" json:"goal_resumed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3607,6 +3620,20 @@ func (x *EngineChanged) GetModel() string {
 func (x *EngineChanged) GetNativeThread() string {
 	if x != nil && x.NativeThread != nil {
 		return *x.NativeThread
+	}
+	return ""
+}
+
+func (x *EngineChanged) GetGoalRevision() string {
+	if x != nil && x.GoalRevision != nil {
+		return *x.GoalRevision
+	}
+	return ""
+}
+
+func (x *EngineChanged) GetGoalResumed() string {
+	if x != nil && x.GoalResumed != nil {
+		return *x.GoalResumed
 	}
 	return ""
 }
@@ -8398,10 +8425,11 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\x10UnarchiveRequest\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\"\x13\n" +
-	"\x11UnarchiveResponse\"5\n" +
+	"\x11UnarchiveResponse\"Z\n" +
 	"\vEngineAdded\x12\x10\n" +
 	"\x03dir\x18\x01 \x01(\tR\x03dir\x12\x14\n" +
-	"\x05state\x18\x02 \x01(\tR\x05state\"\xf7\x02\n" +
+	"\x05state\x18\x02 \x01(\tR\x05state\x12#\n" +
+	"\rmanaged_goals\x18\x03 \x01(\bR\fmanagedGoals\"\xec\x03\n" +
 	"\rEngineChanged\x12\x19\n" +
 	"\x05state\x18\x01 \x01(\tH\x00R\x05state\x88\x01\x01\x12\x1d\n" +
 	"\achanged\x18\x02 \x01(\tH\x01R\achanged\x88\x01\x01\x12\x17\n" +
@@ -8410,7 +8438,10 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\x0eclaude_session\x18\x05 \x01(\tH\x04R\rclaudeSession\x88\x01\x01\x12\x1b\n" +
 	"\x06reason\x18\x06 \x01(\tH\x05R\x06reason\x88\x01\x01\x12\x19\n" +
 	"\x05model\x18\a \x01(\tH\x06R\x05model\x88\x01\x01\x12(\n" +
-	"\rnative_thread\x18\b \x01(\tH\aR\fnativeThread\x88\x01\x01B\b\n" +
+	"\rnative_thread\x18\b \x01(\tH\aR\fnativeThread\x88\x01\x01\x12(\n" +
+	"\rgoal_revision\x18\t \x01(\tH\bR\fgoalRevision\x88\x01\x01\x12&\n" +
+	"\fgoal_resumed\x18\n" +
+	" \x01(\tH\tR\vgoalResumed\x88\x01\x01B\b\n" +
 	"\x06_stateB\n" +
 	"\n" +
 	"\b_changedB\a\n" +
@@ -8419,7 +8450,9 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\x0f_claude_sessionB\t\n" +
 	"\a_reasonB\b\n" +
 	"\x06_modelB\x10\n" +
-	"\x0e_native_thread\"\x85\x01\n" +
+	"\x0e_native_threadB\x10\n" +
+	"\x0e_goal_revisionB\x0f\n" +
+	"\r_goal_resumed\"\x85\x01\n" +
 	"\fEnginePrompt\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x12\x1b\n" +
 	"\tprompt_id\x18\x02 \x01(\tR\bpromptId\x12\x16\n" +

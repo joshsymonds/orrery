@@ -241,4 +241,62 @@ public interface EngineChangedOrBuilder extends
    */
   com.google.protobuf.ByteString
       getNativeThreadBytes();
+
+  /**
+   * <pre>
+   * The current revision of the session's Goal.
+   * </pre>
+   *
+   * <code>optional string goal_revision = 9 [json_name = "goalRevision"];</code>
+   * @return Whether the goalRevision field is set.
+   */
+  boolean hasGoalRevision();
+  /**
+   * <pre>
+   * The current revision of the session's Goal.
+   * </pre>
+   *
+   * <code>optional string goal_revision = 9 [json_name = "goalRevision"];</code>
+   * @return The goalRevision.
+   */
+  java.lang.String getGoalRevision();
+  /**
+   * <pre>
+   * The current revision of the session's Goal.
+   * </pre>
+   *
+   * <code>optional string goal_revision = 9 [json_name = "goalRevision"];</code>
+   * @return The bytes for goalRevision.
+   */
+  com.google.protobuf.ByteString
+      getGoalRevisionBytes();
+
+  /**
+   * <pre>
+   * Explicit owner authorization to resume after interruption.
+   * </pre>
+   *
+   * <code>optional string goal_resumed = 10 [json_name = "goalResumed"];</code>
+   * @return Whether the goalResumed field is set.
+   */
+  boolean hasGoalResumed();
+  /**
+   * <pre>
+   * Explicit owner authorization to resume after interruption.
+   * </pre>
+   *
+   * <code>optional string goal_resumed = 10 [json_name = "goalResumed"];</code>
+   * @return The goalResumed.
+   */
+  java.lang.String getGoalResumed();
+  /**
+   * <pre>
+   * Explicit owner authorization to resume after interruption.
+   * </pre>
+   *
+   * <code>optional string goal_resumed = 10 [json_name = "goalResumed"];</code>
+   * @return The bytes for goalResumed.
+   */
+  com.google.protobuf.ByteString
+      getGoalResumedBytes();
 }

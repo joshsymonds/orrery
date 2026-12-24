@@ -24,7 +24,7 @@ func showGoal(row *v1.HeadlessSession, data []byte, now time.Time, detail bool) 
 		summary += " · " + g.Until.Sub(now).Round(time.Second).String() + " left"
 	}
 	if g.TokenBudget > 0 {
-		summary += fmt.Sprintf(" · %d tokens left", max(0, g.TokenBudget-g.Tokens))
+		summary += fmt.Sprintf(" · %d tokens left", max(0, g.TokenBudget-g.Allocated-g.Tokens))
 	}
 	if g.Incomplete {
 		summary += " · usage incomplete"

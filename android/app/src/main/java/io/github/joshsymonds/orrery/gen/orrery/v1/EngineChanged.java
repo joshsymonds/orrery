@@ -27,6 +27,8 @@ public  final class EngineChanged extends
     reason_ = "";
     model_ = "";
     nativeThread_ = "";
+    goalRevision_ = "";
+    goalResumed_ = "";
   }
   private int bitField0_;
   public static final int STATE_FIELD_NUMBER = 1;
@@ -659,6 +661,164 @@ public  final class EngineChanged extends
     checkByteStringIsUtf8(value);
     nativeThread_ = value.toStringUtf8();
     bitField0_ |= 0x00000080;
+  }
+
+  public static final int GOAL_REVISION_FIELD_NUMBER = 9;
+  private java.lang.String goalRevision_;
+  /**
+   * <pre>
+   * The current revision of the session's Goal.
+   * </pre>
+   *
+   * <code>optional string goal_revision = 9 [json_name = "goalRevision"];</code>
+   * @return Whether the goalRevision field is set.
+   */
+  @java.lang.Override
+  public boolean hasGoalRevision() {
+    return ((bitField0_ & 0x00000100) != 0);
+  }
+  /**
+   * <pre>
+   * The current revision of the session's Goal.
+   * </pre>
+   *
+   * <code>optional string goal_revision = 9 [json_name = "goalRevision"];</code>
+   * @return The goalRevision.
+   */
+  @java.lang.Override
+  public java.lang.String getGoalRevision() {
+    return goalRevision_;
+  }
+  /**
+   * <pre>
+   * The current revision of the session's Goal.
+   * </pre>
+   *
+   * <code>optional string goal_revision = 9 [json_name = "goalRevision"];</code>
+   * @return The bytes for goalRevision.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getGoalRevisionBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(goalRevision_);
+  }
+  /**
+   * <pre>
+   * The current revision of the session's Goal.
+   * </pre>
+   *
+   * <code>optional string goal_revision = 9 [json_name = "goalRevision"];</code>
+   * @param value The goalRevision to set.
+   */
+  private void setGoalRevision(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+    bitField0_ |= 0x00000100;
+    goalRevision_ = value;
+  }
+  /**
+   * <pre>
+   * The current revision of the session's Goal.
+   * </pre>
+   *
+   * <code>optional string goal_revision = 9 [json_name = "goalRevision"];</code>
+   */
+  private void clearGoalRevision() {
+    bitField0_ = (bitField0_ & ~0x00000100);
+    goalRevision_ = getDefaultInstance().getGoalRevision();
+  }
+  /**
+   * <pre>
+   * The current revision of the session's Goal.
+   * </pre>
+   *
+   * <code>optional string goal_revision = 9 [json_name = "goalRevision"];</code>
+   * @param value The bytes for goalRevision to set.
+   */
+  private void setGoalRevisionBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    goalRevision_ = value.toStringUtf8();
+    bitField0_ |= 0x00000100;
+  }
+
+  public static final int GOAL_RESUMED_FIELD_NUMBER = 10;
+  private java.lang.String goalResumed_;
+  /**
+   * <pre>
+   * Explicit owner authorization to resume after interruption.
+   * </pre>
+   *
+   * <code>optional string goal_resumed = 10 [json_name = "goalResumed"];</code>
+   * @return Whether the goalResumed field is set.
+   */
+  @java.lang.Override
+  public boolean hasGoalResumed() {
+    return ((bitField0_ & 0x00000200) != 0);
+  }
+  /**
+   * <pre>
+   * Explicit owner authorization to resume after interruption.
+   * </pre>
+   *
+   * <code>optional string goal_resumed = 10 [json_name = "goalResumed"];</code>
+   * @return The goalResumed.
+   */
+  @java.lang.Override
+  public java.lang.String getGoalResumed() {
+    return goalResumed_;
+  }
+  /**
+   * <pre>
+   * Explicit owner authorization to resume after interruption.
+   * </pre>
+   *
+   * <code>optional string goal_resumed = 10 [json_name = "goalResumed"];</code>
+   * @return The bytes for goalResumed.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getGoalResumedBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(goalResumed_);
+  }
+  /**
+   * <pre>
+   * Explicit owner authorization to resume after interruption.
+   * </pre>
+   *
+   * <code>optional string goal_resumed = 10 [json_name = "goalResumed"];</code>
+   * @param value The goalResumed to set.
+   */
+  private void setGoalResumed(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+    bitField0_ |= 0x00000200;
+    goalResumed_ = value;
+  }
+  /**
+   * <pre>
+   * Explicit owner authorization to resume after interruption.
+   * </pre>
+   *
+   * <code>optional string goal_resumed = 10 [json_name = "goalResumed"];</code>
+   */
+  private void clearGoalResumed() {
+    bitField0_ = (bitField0_ & ~0x00000200);
+    goalResumed_ = getDefaultInstance().getGoalResumed();
+  }
+  /**
+   * <pre>
+   * Explicit owner authorization to resume after interruption.
+   * </pre>
+   *
+   * <code>optional string goal_resumed = 10 [json_name = "goalResumed"];</code>
+   * @param value The bytes for goalResumed to set.
+   */
+  private void setGoalResumedBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    goalResumed_ = value.toStringUtf8();
+    bitField0_ |= 0x00000200;
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.EngineChanged parseFrom(
@@ -1410,6 +1570,168 @@ public  final class EngineChanged extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The current revision of the session's Goal.
+     * </pre>
+     *
+     * <code>optional string goal_revision = 9 [json_name = "goalRevision"];</code>
+     * @return Whether the goalRevision field is set.
+     */
+    @java.lang.Override
+    public boolean hasGoalRevision() {
+      return instance.hasGoalRevision();
+    }
+    /**
+     * <pre>
+     * The current revision of the session's Goal.
+     * </pre>
+     *
+     * <code>optional string goal_revision = 9 [json_name = "goalRevision"];</code>
+     * @return The goalRevision.
+     */
+    @java.lang.Override
+    public java.lang.String getGoalRevision() {
+      return instance.getGoalRevision();
+    }
+    /**
+     * <pre>
+     * The current revision of the session's Goal.
+     * </pre>
+     *
+     * <code>optional string goal_revision = 9 [json_name = "goalRevision"];</code>
+     * @return The bytes for goalRevision.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getGoalRevisionBytes() {
+      return instance.getGoalRevisionBytes();
+    }
+    /**
+     * <pre>
+     * The current revision of the session's Goal.
+     * </pre>
+     *
+     * <code>optional string goal_revision = 9 [json_name = "goalRevision"];</code>
+     * @param value The goalRevision to set.
+     * @return This builder for chaining.
+     */
+    public Builder setGoalRevision(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setGoalRevision(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The current revision of the session's Goal.
+     * </pre>
+     *
+     * <code>optional string goal_revision = 9 [json_name = "goalRevision"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearGoalRevision() {
+      copyOnWrite();
+      instance.clearGoalRevision();
+      return this;
+    }
+    /**
+     * <pre>
+     * The current revision of the session's Goal.
+     * </pre>
+     *
+     * <code>optional string goal_revision = 9 [json_name = "goalRevision"];</code>
+     * @param value The bytes for goalRevision to set.
+     * @return This builder for chaining.
+     */
+    public Builder setGoalRevisionBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setGoalRevisionBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * Explicit owner authorization to resume after interruption.
+     * </pre>
+     *
+     * <code>optional string goal_resumed = 10 [json_name = "goalResumed"];</code>
+     * @return Whether the goalResumed field is set.
+     */
+    @java.lang.Override
+    public boolean hasGoalResumed() {
+      return instance.hasGoalResumed();
+    }
+    /**
+     * <pre>
+     * Explicit owner authorization to resume after interruption.
+     * </pre>
+     *
+     * <code>optional string goal_resumed = 10 [json_name = "goalResumed"];</code>
+     * @return The goalResumed.
+     */
+    @java.lang.Override
+    public java.lang.String getGoalResumed() {
+      return instance.getGoalResumed();
+    }
+    /**
+     * <pre>
+     * Explicit owner authorization to resume after interruption.
+     * </pre>
+     *
+     * <code>optional string goal_resumed = 10 [json_name = "goalResumed"];</code>
+     * @return The bytes for goalResumed.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getGoalResumedBytes() {
+      return instance.getGoalResumedBytes();
+    }
+    /**
+     * <pre>
+     * Explicit owner authorization to resume after interruption.
+     * </pre>
+     *
+     * <code>optional string goal_resumed = 10 [json_name = "goalResumed"];</code>
+     * @param value The goalResumed to set.
+     * @return This builder for chaining.
+     */
+    public Builder setGoalResumed(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setGoalResumed(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Explicit owner authorization to resume after interruption.
+     * </pre>
+     *
+     * <code>optional string goal_resumed = 10 [json_name = "goalResumed"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearGoalResumed() {
+      copyOnWrite();
+      instance.clearGoalResumed();
+      return this;
+    }
+    /**
+     * <pre>
+     * Explicit owner authorization to resume after interruption.
+     * </pre>
+     *
+     * <code>optional string goal_resumed = 10 [json_name = "goalResumed"];</code>
+     * @param value The bytes for goalResumed to set.
+     * @return This builder for chaining.
+     */
+    public Builder setGoalResumedBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setGoalResumedBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.EngineChanged)
   }
   @java.lang.Override
@@ -1435,11 +1757,13 @@ public  final class EngineChanged extends
             "reason_",
             "model_",
             "nativeThread_",
+            "goalRevision_",
+            "goalResumed_",
           };
           java.lang.String info =
-              "\u0000\b\u0000\u0001\u0001\b\b\u0000\u0000\u0000\u0001\u1208\u0000\u0002\u1208\u0001" +
+              "\u0000\n\u0000\u0001\u0001\n\n\u0000\u0000\u0000\u0001\u1208\u0000\u0002\u1208\u0001" +
               "\u0003\u1208\u0002\u0004\u1208\u0003\u0005\u1208\u0004\u0006\u1208\u0005\u0007\u1208" +
-              "\u0006\b\u1208\u0007";
+              "\u0006\b\u1208\u0007\t\u1208\b\n\u1208\t";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

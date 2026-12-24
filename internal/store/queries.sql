@@ -376,8 +376,9 @@ WHERE sessions.kind = 'engine' AND EXISTS (
     WHERE interrupts.session_id = sessions.id AND interrupts.kind = 'engine_interrupt'
       AND interrupts.seq > COALESCE((
           SELECT MAX(owners.seq) FROM events AS owners
-          WHERE owners.session_id = sessions.id AND owners.kind = 'engine_prompt'
-            AND COALESCE((orrery_internal.project_json(owners.payload) #>> '{sender}'), '') IN ('owner', 'engine')
+          WHERE owners.session_id = sessions.id AND ((owners.kind = 'engine_prompt'
+            AND COALESCE((orrery_internal.project_json(owners.payload) #>> '{sender}'), '') IN ('owner', 'engine'))
+            OR (owners.kind = 'engine_changed' AND orrery_internal.project_json(owners.payload) #>> '{fields,goalResumed}' = 'true'))
       ), 0)
 )
 ORDER BY sessions.id;

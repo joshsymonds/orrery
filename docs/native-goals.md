@@ -2,6 +2,7 @@
 
 The agreed base is `752b90e15ae23fe3b5751cd5650847c46a126a14` (v0.89.0). This independent Change is outside
 Delivery. The branch incorporates the v0.89.1 observation ledger at `13107fb4ec3590181184498f6dd42fd640856c19`.
+The branch also incorporates v0.90.0 durable execution at `93ec9b2f9b4c2c0ea97a0d992bb00daf9e0ce676`.
 See [owner commands](reference.md#native-goals) and [controller boundaries](architecture.md#goal-reconciliation).
 
 ## Decisions
@@ -16,7 +17,7 @@ See [owner commands](reference.md#native-goals) and [controller boundaries](arch
   result. Time includes waits, pause and controller downtime. Read attributed token increments from the usage trace.
   Primary requests take precedence over assistant reports and summaries for a turn. A summary cannot establish
   how many distinct requests occurred.
-* Treat pre-existing provider work conservatively. A newly established Goal requires a fresh managed process.
+* Treat pre-existing provider work conservatively. Admission requires the managed launch marker stored at creation.
   If the holder was reattached with unknown launch settings, inspect and retire any provider Goal in its original
   interface, then explicitly commission a new session with the remaining absolute deadline and unused tokens.
   Already admitted Orrery Goals retain the original window on reattachment. No native record is deleted.
@@ -40,8 +41,7 @@ comparison only. Unknown usage, elapsed time or price is shown as unknown, never
 | Clock and failure | No state machine at base | Controlled 60 s working, 3540 s waiting, 100 tokens. Earlier 1 h deadline won over 2 h duration. 3 empty calls, 2 continuations. | Blocked on error or lack of progress, paused on interruption, denied expired resume. |
 | Provider and clients | Codex flag and Claude deny rule absent. Web list showed only Parser. | Both launch fixtures include targeted controls. Web checks passed 2725 tests. Android debug assembly, lint and JVM tests passed. | No device deployment or live inference. |
 
-The evidence does not establish live provider exclusivity, an actual Director reaching Delivered during a child
-dispatch, a physical host failure mid-write, or migration of an existing third-party Goal. Those remain distinct
+The evidence does not establish live provider exclusivity, a physical host failure mid-write, or migration of an existing third-party Goal. Those remain distinct
 from the scripted restart and cancellation evidence.
 
 ## Upgrade
@@ -52,3 +52,31 @@ The schema digest changes. During a separate maintenance window, follow the
 [stopped-controller cutover](../internal/store/postgres/README.md#cut-over-to-a-new-schema), verify the copy,
 keep the source intact for rollback, and activate the new configuration and matching binaries together.
 Upgrade participating hosts before enabling Goals there. Publication alone does not perform activation.
+
+## Independent review and correction
+
+The single read-only opus-high review of `f89679e064976456ff8c85797b1ff368be952890` ran as
+`fcb6e06a2871655b56ffd70f27b53b56`. I accepted all six findings. The first three blocked release.
+The reviewer reproduced the first five in a disposable copy and identified the sixth by inspection.
+One correction round addressed these and the compatibility failures from the first broad check.
+
+| Finding | Correction and observed result |
+| --- | --- |
+| Lost cron and child events | Hold unrelated fires and collect finished siblings. The test first omitted the sibling, then recorded both IDs in one continuation. Three initial calls, zero waiting calls, one continuation. A store fixture checks held and released cron and step events. |
+| Interrupted dispatch | Recover numbering from the committed prompt and retain its write ID on detach. The immediate restart test first timed out, then completed three calls including two continuations. A separate store fixture replays the unsaved receipt twice. |
+| Stranded blocker | Preserve error checks and permit checked non-success returns. The blocked return initially timed out. The caller now receives one blocked handoff in three total calls. |
+| Lost resume | Explicit resume commits a marker read by quiet-session recovery. Interrupt, resume, restart and progress yield three calls. |
+| One lifetime Goal | Preserve history and operation fingerprints across identities. A second set initially failed. Cancellation, new establishment and slash amendment now succeed. Child authority references the commissioning identity. |
+| Reused delegated budget | Reserve child tokens in the opening transaction. With 100 tokens, a first 60-token grant succeeded, a second was refused and exactly two provider calls occurred. Allocation does not inflate measured consumption. |
+
+The scripted Director fulfilled a Design with an outstanding investigation. Five normal Delivery calls plus one
+investigation call ended with Delivered and a cancelled child. No extra turn was needed. All sixteen isolated Goal
+integration tests passed three consecutive runs. The earlier broad run also exposed mismatched managed Claude
+arguments and strict event decoding. Updated fixtures check the added deny rule and the event schema carries
+managed launch, revision and resume changes. The v0.90.0 integration retained worker scopes and prepared worktrees.
+
+A seventeenth integration journey exercised an exhausted delegated budget. Initially the caller could not read
+the result field after Stop. At 80 input plus 20 output tokens the child now retains its schema-checked partial
+result for step_result and ends without success. The shutdown test also exposed a wait for host cleanup during
+the scheduler drain. Starting step shutdown before joining that drain released it. The limit, blocker, dispatch
+restart and shutdown cases passed three further runs together.

@@ -155,6 +155,11 @@ func TestGoalSlash(t *testing.T) {
 
 func (p *deliveryProject) goalChild(t *testing.T, d *deliveryPeer) {
 	t.Helper()
+	p.goalGrant(t, d, 0, true)
+}
+
+func (p *deliveryProject) goalGrant(t *testing.T, d *deliveryPeer, tokens int, ok bool) {
+	t.Helper()
 	d.run(
 		t,
 		fields{
@@ -170,10 +175,10 @@ func (p *deliveryProject) goalChild(t *testing.T, d *deliveryPeer) {
 				"prompt":    "check",
 				"purpose":   "parser",
 				"readOnly":  true,
-				"goal":      fields{"objective": "investigate", "duration": "1h"},
+				"goal":      fields{"objective": "investigate", "duration": "1h", "tokenBudget": tokens},
 			},
 		},
-		true,
+		ok,
 	)
 }
 
@@ -327,4 +332,195 @@ func TestGoalUnguided(t *testing.T) {
 		t.Fatal(out.stdout)
 	}
 	p.assertGoalTurns(t, 1)
+}
+
+func TestGoalReopen(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	d := p.conversation(t, "test")
+	wantExit(t, p.orrery(t, "goal", "set", d.Session, "first"), 0)
+	wantExit(t, p.orrery(t, "goal", "cancel", d.Session), 0)
+	wantExit(t, p.orrery(t, "goal", "set", d.Session, "second"), 0)
+	wantExit(t, p.orrery(t, "session", "say", d.Session, "/goal set revised"), 0)
+	out := p.orrery(t, "goal", "get", d.Session)
+	for _, word := range []string{"first", "revised", "cancelled"} {
+		if !strings.Contains(out.stdout, word) {
+			t.Fatal(out.stdout)
+		}
+	}
+}
+
+func TestGoalBlockedHandoff(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	d := p.conversation(t, "commission")
+	p.goalChild(t, d)
+	child := p.goalPeer(t)
+	child.run(
+		t,
+		fields{
+			"tool":  "goal_update",
+			"input": fields{"operationId": "blocked", "status": "blocked", "reason": "need input"},
+		},
+		true,
+	)
+	child.send(t, fields{"return": fields{"status": "blocked", "result": "need input"}})
+	d.send(t, fields{"prose": "waiting"})
+	receipt := p.goalPeer(t)
+	if receipt.Session != d.Session || !strings.Contains(receipt.Prompt, "blocked") {
+		t.Fatal(receipt.Prompt)
+	}
+	p.assertGoalTurns(t, 3)
+}
+
+func TestGoalDispatchRestart(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	d := p.conversation(t, "test")
+	wantExit(t, p.orrery(t, "goal", "set", d.Session, "objective"), 0)
+	d.send(t, fields{"prose": "next"})
+	next := p.goalPeer(t)
+	wantExit(t, daemon.stop(t), 0)
+	daemon = p.startOrreryd(t, true)
+	next.run(
+		t,
+		fields{"tool": "goal_update", "input": fields{"operationId": "response", "progress": "investigating"}},
+		true,
+	)
+	next.send(t, fields{"prose": "continue"})
+	after := p.goalPeer(t)
+	if after.Session != d.Session || !strings.Contains(after.Prompt, "objective") {
+		t.Fatal(after.Prompt)
+	}
+	p.assertGoalTurns(t, 3)
+}
+
+func TestGoalDirectorDelivered(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	p.repair(t)
+	p.accept(t)
+	d := p.ship(t)
+	p.goalChild(t, d)
+	child := p.goalPeer(t)
+	p.fulfill(t, d)
+	waittest.Until(t, nil, "Delivered retires the child", func() bool {
+		return strings.Contains(p.orrery(t, "goal", "get", child.Session).stdout, "cancelled")
+	})
+	p.assertGoalTurns(t, 6)
+}
+
+func TestGoalReserve(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	d := p.conversation(t, "commission")
+	wantExit(t, p.orrery(t, "goal", "set", d.Session, "--token-budget", "100", "investigate"), 0)
+	p.goalGrant(t, d, 60, true)
+	p.goalPeer(t)
+	p.goalGrant(t, d, 60, false)
+	if out := p.orrery(t, "goal", "get", d.Session); !strings.Contains(out.stdout, `"allocated":60`) {
+		t.Fatal(out)
+	}
+	p.assertGoalTurns(t, 2)
+}
+
+func TestGoalResumeRestart(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	d := p.conversation(t, "start")
+	wantExit(t, p.orrery(t, "goal", "set", d.Session, "inspect"), 0)
+	wantExit(t, p.orrery(t, "goal", "pause", d.Session), 0)
+	d.send(t, fields{"prose": "paused"})
+	wantExit(t, p.orrery(t, "session", "interrupt", d.Session), 0)
+	wantExit(t, p.orrery(t, "goal", "resume", d.Session), 0)
+	next := p.goalPeer(t)
+	wantExit(t, daemon.stop(t), 0)
+	daemon = p.startOrreryd(t, true)
+	next.run(t, fields{"tool": "goal_update", "input": fields{"operationId": "next", "progress": "first test"}}, true)
+	next.send(t, fields{"prose": "continue"})
+	if after := p.goalPeer(t); after.Session != d.Session {
+		t.Fatal(after.Session)
+	}
+	p.assertGoalTurns(t, 3)
+}
+
+func TestGoalIndependentEnds(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	d := p.conversation(t, "test")
+	wantExit(t, p.orrery(t, "goal", "set", d.Session, "--duration", "2h", "investigate"), 0)
+	p.goalChild(t, d)
+	first := p.goalPeer(t)
+	p.goalChild(t, d)
+	other := p.goalPeer(t)
+	d.run(
+		t,
+		fields{
+			"tool":  "goal_update",
+			"input": fields{"operationId": "wait", "status": "waiting", "dependency": first.Session},
+		},
+		true,
+	)
+	for _, child := range []*deliveryPeer{other, first} {
+		child.run(
+			t,
+			fields{
+				"tool":  "goal_update",
+				"input": fields{"operationId": "done", "status": "complete", "evidence": "passed"},
+			},
+			true,
+		)
+		child.send(t, fields{"return": fields{"status": "done", "result": "ok"}})
+		if child == other {
+			waittest.Until(t, nil, "independent step ended", func() bool {
+				return strings.Contains(
+					d.run(t, fields{"tool": "step_status", "input": fields{"id": other.Session}}, true),
+					`"end":"done"`,
+				)
+			})
+			p.assertGoalTurns(t, 3)
+			d.send(t, fields{"prose": "waiting"})
+		}
+	}
+	receipt := p.goalPeer(t)
+	for _, child := range []*deliveryPeer{first, other} {
+		if !strings.Contains(receipt.Prompt, child.Session) {
+			t.Fatalf("missing %s in %s", child.Session, receipt.Prompt)
+		}
+	}
+	p.assertGoalTurns(t, 4)
+}
+
+func TestGoalStepLimit(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	d := p.conversation(t, "commission")
+	p.goalGrant(t, d, 100, true)
+	child := p.goalPeer(t)
+	child.send(
+		t,
+		fields{
+			"return": fields{"status": "partial", "result": "next test"},
+			"usage":  fields{"input_tokens": 80, "output_tokens": 20},
+		},
+	)
+	waittest.Until(t, nil, "step stopped at token limit", func() bool {
+		out := d.run(t, fields{"tool": "step_status", "input": fields{"id": child.Session}}, true)
+		if strings.Contains(out, `"end":"done"`) {
+			t.Fatal(out)
+		}
+		return strings.Contains(out, `"end":"stopped"`) || strings.Contains(out, `"status":"partial"`)
+	})
+	out := d.run(t, fields{"tool": "step_result", "input": fields{"id": child.Session, "field": "result"}}, true)
+	if !strings.Contains(out, "next test") {
+		t.Fatal(out)
+	}
 }

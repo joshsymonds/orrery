@@ -335,6 +335,7 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 	}
 	s.askStepPurpose(ctx, id, start, haiku)
 	s.runLoop(ctx, id, run)
+	s.wakeGoal(start)
 	return id, nil
 }
 
@@ -671,4 +672,10 @@ func createReadOnly(ctx context.Context, host hostexec.Host, start StepStart, wt
 		}
 	}
 	return addStepWorktree(ctx, host, start.Workspace, wt, commit)
+}
+
+func (s *Steps) wakeGoal(start StepStart) {
+	if s.Goals != nil && start.Goal != nil {
+		s.Goals.Wake()
+	}
 }

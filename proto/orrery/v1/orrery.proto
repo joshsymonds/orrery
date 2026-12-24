@@ -761,6 +761,9 @@ message EngineAdded {
 
   // The session's state when it was inserted.
   string state = 2;
+
+  // The session was launched with Orrery Goal controls.
+  bool managed_goals = 3;
 }
 
 // EngineChanged carries the columns that changed on a headless session. Each field is set only when its column changed.
@@ -788,6 +791,12 @@ message EngineChanged {
 
   // The Codex thread id, kept separate from a Claude Code session id.
   optional string native_thread = 8;
+
+  // The current revision of the session's Goal.
+  optional string goal_revision = 9;
+
+  // Explicit owner authorization to resume after interruption.
+  optional string goal_resumed = 10;
 }
 
 // EnginePrompt carries a prompt sent to a headless session.

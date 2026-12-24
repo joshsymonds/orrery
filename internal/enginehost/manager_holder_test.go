@@ -190,8 +190,17 @@ func TestStartWithHolderScopeRunsSessionUnderScopedHolder(t *testing.T) {
 		t.Fatalf("find sh: %v", err)
 	}
 	child, err := session.Command(session.Config{
-		Shell: sh, Claude: fakeClaudePath(t), Dir: dir, PermissionMode: holderhost.PermissionMode, Name: id,
-		Settings: cronSettingsWant("", orrery), AppendSystemPrompt: activityHint,
+		Shell:          sh,
+		Claude:         fakeClaudePath(t),
+		Dir:            dir,
+		PermissionMode: holderhost.PermissionMode,
+		Name:           id,
+		Settings: cronSettingsWant(
+			"",
+			orrery,
+		),
+		AppendSystemPrompt: activityHint,
+		DisallowedTools:    []string{"Skill(goal)"},
 	})
 	if err != nil {
 		t.Fatalf("session command: %v", err)

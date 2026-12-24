@@ -1977,6 +1977,9 @@ func (h *sessionHost) shutdown() {
 		}
 		h.phase("cron fires", func() {
 			h.stopCron()
+			// A Goal limit can be joining a step stop in the scheduler.
+			// Release host cleanup before waiting for that pass.
+			h.steps.BeginClose()
 			<-h.cronDone
 		})
 		h.stopTurnEnded()
@@ -1987,7 +1990,6 @@ func (h *sessionHost) shutdown() {
 		if h.delivery != nil {
 			h.delivery.Stop()
 		}
-		h.steps.BeginClose()
 		h.phase("sessions", h.manager.Close)
 		h.phase("steps", h.steps.Close)
 		if h.delivery != nil {

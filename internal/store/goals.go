@@ -16,6 +16,7 @@ type GoalWrite struct {
 	ID      string
 	Version int64
 	Active  bool
+	Resumed bool
 	Data    []byte
 }
 
@@ -36,12 +37,16 @@ func (g GoalWrite) applyEngine(ctx context.Context, q *sqlcgen.Queries, now time
 	if n != 1 {
 		return errors.New("goal changed, read it again")
 	}
+	fields := map[string]string{"goalRevision": fmt.Sprint(g.Version)}
+	if g.Resumed {
+		fields["goalResumed"] = "true"
+	}
 	return appendEnginePayload(
 		ctx,
 		q,
 		g.ID,
 		EventEngineChanged,
-		engineChangedPayload{Fields: map[string]string{"goal": fmt.Sprint(g.Version)}},
+		engineChangedPayload{Fields: fields},
 		now,
 	)
 }

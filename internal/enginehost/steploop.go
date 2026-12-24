@@ -470,8 +470,10 @@ func (r *stepRun) turnEnded(ctx context.Context, ended session.TurnEnded) bool {
 	if owner != "" {
 		return goesOn(r.continueStep(ctx, StepPrompt{Text: owner, Sender: store.PromptSenderOwner}))
 	}
-	if r.goals != nil && r.goals.holdStep(ctx, r.id) {
-		return true
+	if r.goals != nil {
+		if held, goOn := r.goalTurn(ctx, ended); held {
+			return goOn
+		}
 	}
 	if r.awaitingWork(ctx, ended.StructuredOutput) {
 		return true

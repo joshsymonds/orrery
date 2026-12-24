@@ -135,7 +135,7 @@ func TestRoleFieldsReachNodeArgv(t *testing.T) {
 		{"--effort", "high"},
 		{"--append-system-prompt", spec.AppendSystemPrompt},
 		{"--tools", "Read,Grep"},
-		{"--disallowedTools", "Bash"},
+		{"--disallowedTools", "Bash,Skill(goal)"},
 	} {
 		if value := flagValue(t, got, flag.name); value != flag.value {
 			t.Fatalf("%s = %q, want %q", flag.name, value, flag.value)
@@ -175,7 +175,10 @@ func TestRoleNoneSetLaunchesTodaysArgv(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("node argv = %q, want the controller's argv %q", got, want)
 	}
-	for _, flag := range []string{"--effort", "--append-system-prompt", "--tools", "--disallowedTools"} {
+	if flagValue(t, got, "--disallowedTools") != "Skill(goal)" {
+		t.Fatal("missing managed Goal deny rule")
+	}
+	for _, flag := range []string{"--effort", "--append-system-prompt", "--tools"} {
 		if slices.Contains(got, flag) {
 			t.Fatalf("argv %q carries %s, want none of the role flags", got, flag)
 		}

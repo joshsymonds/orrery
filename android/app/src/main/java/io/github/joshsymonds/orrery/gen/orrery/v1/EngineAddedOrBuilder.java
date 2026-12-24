@@ -49,4 +49,14 @@ public interface EngineAddedOrBuilder extends
    */
   com.google.protobuf.ByteString
       getStateBytes();
+
+  /**
+   * <pre>
+   * The session was launched with Orrery Goal controls.
+   * </pre>
+   *
+   * <code>bool managed_goals = 3 [json_name = "managedGoals"];</code>
+   * @return The managedGoals.
+   */
+  boolean getManagedGoals();
 }

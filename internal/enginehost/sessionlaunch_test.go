@@ -195,7 +195,7 @@ func TestSessionLaunchAddsOnlyActivityHint(t *testing.T) {
 			sink := newReplySink()
 			m := newLaunchManager(t, launchEnviron(t, t.TempDir()), sink, "", nil)
 			id, dir, start := startLaunchSession(t, m, sink, "", tc.model)
-			const hint = " --append-system-prompt " + activityHint
+			const hint = " --append-system-prompt " + activityHint + " --disallowedTools Skill(goal)"
 			if start != tc.start+hint {
 				t.Fatalf("start argv = %q, want %q", start, tc.start+hint)
 			}
@@ -261,7 +261,10 @@ func TestStepLaunchTakesOnlyItsOwnFlags(t *testing.T) {
 	if !hasFlagValue(args, "--agent", "reviewer") || !hasArg(args, "--strict-mcp-config") {
 		t.Fatalf("step args = %q, want --agent reviewer and --strict-mcp-config", args)
 	}
-	for _, flag := range []string{"--model", "--effort", "--append-system-prompt", "--tools", "--disallowedTools"} {
+	if !hasFlagValue(args, "--disallowedTools", "Skill(goal)") {
+		t.Fatal("missing managed Goal deny rule")
+	}
+	for _, flag := range []string{"--model", "--effort", "--append-system-prompt", "--tools"} {
 		if hasArg(args, flag) {
 			t.Fatalf("step args = %q, want no %s", args, flag)
 		}

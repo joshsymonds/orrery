@@ -19,6 +19,10 @@ reject_further = False
 count("launches")
 for line in sys.stdin:
     request = json.loads(line)
+    if request["type"] == "control_request" and request["request"]["subtype"] == "interrupt":
+        print(json.dumps(dict(type="control_response", response=dict(
+            subtype="success", request_id=request["request_id"], response=dict(cancelled=[])))), flush=True)
+        continue
     if request["type"] != "user":
         continue
     count("turns")
@@ -54,7 +58,7 @@ for line in sys.stdin:
             if "return" in call:
                 reject_further = call.get("rejectFurther", False)
                 send(type="result", subtype="success", is_error=False, num_turns=1,
-                     terminal_reason="completed", result="reported", structured_output=call["return"])
+                     terminal_reason="completed", result="reported", structured_output=call["return"], usage=call.get("usage", {}))
                 break
             if "die" in call:
                 sys.exit(3)

@@ -1476,6 +1476,14 @@ func (m *Manager) send(
 	}
 	m.metrics.PromptSent(ctx, promptRoleContinue, "", int64(len(prompt.Text)))
 	if err = m.transmit(live, prompt.Text, writeID); err != nil {
+		// A detached holder can have accepted the prompt before its receipt
+		// reached the controller. Retain the write ID for re-adoption.
+		m.mu.Lock()
+		detached := live.closing && m.detaches(live)
+		m.mu.Unlock()
+		if detached && strings.HasPrefix(prompt.PromptID, "goal:") {
+			return err
+		}
 		return m.failSend(ctx, live, err)
 	}
 	return nil
@@ -1912,6 +1920,7 @@ func (m *Manager) recordOwnerInterrupt(ctx context.Context, live *liveSession) e
 	if err := m.writer.Commit(ctx, live.id, store.EngineInterrupt{ID: live.id, Turning: turning}); err != nil {
 		return fmt.Errorf("record interrupt: %w", err)
 	}
+	m.wakeCron(live.id)
 	if turning {
 		m.mu.Lock()
 		live.ownerInterrupt = true

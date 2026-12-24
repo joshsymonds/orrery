@@ -2679,7 +2679,8 @@ orrery goal cancel SESSION
 Use the private controller socket for these commands. Web, desktop and Android show the Goal beside the conversation.
 Send `/goal set OBJECTIVE`, `/goal pause`, `/goal resume`, `/goal extend 30m` or `/goal cancel`. Recent history
 is expandable. Inspect the full record with `goal_get`. Use `--operation-id` for retries and `--revision` for conditional
-changes. To amend the objective, set it again with its current revision.
+changes. Setting the objective again amends an open Goal. Setting it after closure creates a new identity and
+retains the previous history. Explicit resume clears an owner interruption across restarts.
 
 MCP and `orrery tool` accept the same JSON. A write requires an operationId. Use expectedRevision to reject stale
 decisions. Set session to the target execution, or omit it inside the session. Conversational establishment and
@@ -2697,10 +2698,13 @@ delegated work. Ask the owner for more time.
 
 Duration uses elapsed wall time including pauses, waits and downtime. The earlier of the resulting end and an absolute
 RFC3339 deadline wins. Omitting both leaves an owner Goal untimed. Token budgets count reported uncached input,
-cache reads, cache writes and output once. Reasoning already in output adds nothing. Limits are checked against
+cache reads, cache writes and output once. Reasoning already in output adds nothing. A bounded caller allocates
+the entire child token allowance at commission and must leave tokens for its own work. Allocations stay committed
+even if a child ends early. Actual child spend remains attributed to the child. Limits are checked against
 available observations. A request may consume more than the remaining budget before its usage arrives. Unknown cost
 is null. A worker should record partial evidence early and follow atLimit before its authority expires.
 
 The worker decides completion. Three consecutive turns without changed progress or evidence block automatic work.
-A failed turn blocks it too. A step still owes its usual structured return and checks. A reported completion alone
+A failed conversation turn blocks it too. Steps retain their existing error checks and bounded retries.
+A blocked step should report the blocker and return a structured non-success result in the same turn. A reported completion alone
 cannot satisfy that contract. See [verification and upgrade](native-goals.md).

@@ -114,7 +114,7 @@ func TestRoleLaunchSpecFlagsReachArgv(t *testing.T) {
 		{"--effort", "high"},
 		{"--append-system-prompt", "Review the change; say what you checked."},
 		{"--tools", "Read,Grep"},
-		{"--disallowedTools", "Bash"},
+		{"--disallowedTools", "Bash,Skill(goal)"},
 	} {
 		if value := flagValue(t, args, flag.name); value != flag.value {
 			t.Fatalf("%s = %q, want %q", flag.name, value, flag.value)
@@ -155,7 +155,10 @@ func TestRoleUnsetFieldsLaunchTodaysArgv(t *testing.T) {
 	if want := recordedArgs(t, dir); !slices.Equal(got, want) {
 		t.Fatalf("argv of an unset launch = %q, want the Local's argv %q", got, want)
 	}
-	for _, flag := range []string{"--effort", "--append-system-prompt", "--tools", "--disallowedTools"} {
+	if flagValue(t, got, "--disallowedTools") != "Skill(goal)" {
+		t.Fatal("missing managed Goal deny rule")
+	}
+	for _, flag := range []string{"--effort", "--append-system-prompt", "--tools"} {
 		if slices.Contains(got, flag) {
 			t.Fatalf("argv %q carries %s, want none of the role flags", got, flag)
 		}

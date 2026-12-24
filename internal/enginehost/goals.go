@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/orrery/internal/delivery/peer"
+	"github.com/joshsymonds/orrery/internal/engine/session"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/goal"
 	"github.com/joshsymonds/orrery/internal/hostrelay"
@@ -24,6 +26,9 @@ import (
 const goalOwner = "owner"
 const goalCancelled = "cancelled"
 const goalControl = "goal_control"
+const goalResume = "resume"
+const goalActive = "active"
+const goalLimited = "limited"
 const goalWaiting = "waiting"
 
 // Goals serializes decisions with dispatch. Prompt IDs survive lost acknowledgments.
@@ -53,6 +58,7 @@ func goalWrite(g *goal.State, version int64) (store.GoalWrite, error) {
 		ID:      g.Session,
 		Version: g.Revision,
 		Active:  g.Open() || g.Settling,
+		Resumed: g.Resumed,
 		Data:    data,
 	}, errors.Join(
 		err,
@@ -64,7 +70,45 @@ func (c *Goals) save(ctx context.Context, g *goal.State, version int64) error {
 	if err != nil {
 		return err
 	}
-	return errors.Join(c.DB.ApplyEngine(ctx, []store.EngineOp{op}, time.Now()))
+	ops := []store.EngineOp{op}
+	if g.Status == goalLimited && g.Caller != goalOwner {
+		partial, e := c.partialReturn(ctx, g.Session)
+		if e != nil {
+			return e
+		}
+		if partial.ID != "" {
+			ops = append(ops, partial)
+		}
+	}
+	return errors.Join(c.DB.ApplyEngine(ctx, ops, time.Now()))
+}
+
+// Preserve a validated non-success return with the limit decision. Stop still
+// records the terminal end. No check retry may commission more work at a bound.
+func (c *Goals) partialReturn(ctx context.Context, id string) (store.StepReturn, error) {
+	turn, found, err := c.DB.StepTurn(ctx, id)
+	if err != nil {
+		return store.StepReturn{}, fmt.Errorf("read partial turn: %w", err)
+	}
+	if !found || turn.Returned || turn.Output == "" {
+		return store.StepReturn{}, nil
+	}
+	row, err := c.DB.Step(ctx, id)
+	if err != nil {
+		return store.StepReturn{}, fmt.Errorf("read partial step: %w", err)
+	}
+	var head stepReturnHead
+	value := json.RawMessage(turn.Output)
+	valid := validateReturn(row.Schema, value) == nil && json.Unmarshal(value, &head) == nil
+	if row.End != "" || !valid ||
+		head.Status == row.DoneValue {
+		return store.StepReturn{}, nil
+	}
+	return store.StepReturn{
+		ID:     id,
+		Result: turn.Output,
+		Checks: []store.StepCheck{stepLoopSchemaRecord(row.LoopRound+1, nil)},
+	}, nil
 }
 
 // ApplyGoal checks the socket peer before accepting a command.
@@ -176,6 +220,7 @@ func (c *Goals) writeCommand(
 		return nil, mutateErr
 	}
 	g.Receipts[key] = digest
+	g.Resumed = tool == goalControl && a.Action == goalResume
 	if saveErr := c.save(ctx, &g, version); saveErr != nil {
 		return nil, saveErr
 	}
@@ -186,10 +231,10 @@ func (c *Goals) writeCommand(
 }
 
 func (c *Goals) afterCommand(ctx context.Context, g *goal.State, tool string, a goal.Command) {
-	if g.Status == goalCancelled {
+	if g.Status == goalCancelled && tool == goalControl {
 		c.stopLimited(ctx, g)
 	}
-	if tool == goalControl && a.Action == "resume" {
+	if tool == goalControl && a.Action == goalResume {
 		c.Manager.allowGoal(g.Session)
 	}
 	c.Wake()
@@ -253,7 +298,9 @@ func (c *Goals) observe(ctx context.Context, g *goal.State, now time.Time) error
 		case "engine_interrupt":
 			g.Change("paused", "owner interrupted", now)
 		case "engine_prompt":
-			g.Ready = false
+			if e2 := observePrompt(g, e.Payload, now); e2 != nil {
+				return e2
+			}
 		case "engine_turn_ended":
 			var end struct {
 				Failed      bool `json:"isError"`
@@ -262,22 +309,49 @@ func (c *Goals) observe(ctx context.Context, g *goal.State, now time.Time) error
 			if err = json.Unmarshal([]byte(e.Payload), &end); err != nil {
 				return fmt.Errorf("read turn: %w", err)
 			}
-			g.End(end.Failed, end.Interrupted, now)
+			if !end.Failed || g.Caller == goalOwner || end.Interrupted {
+				g.End(end.Failed, end.Interrupted, now)
+			}
 		}
 	}
+	return c.receive(ctx, g, now)
+}
+
+func (c *Goals) receive(ctx context.Context, g *goal.State, now time.Time) error {
 	if g.Status == goalWaiting {
 		step, e := c.DB.Step(ctx, g.Dependency)
 		if e != nil {
 			return fmt.Errorf("dependency: %w", e)
 		}
 		if step.End != "" {
-			g.Received = append(g.Received, g.Dependency)
-			g.Change("active", "received step "+g.Dependency+" "+step.End, now)
+			reason, e2 := c.collectSteps(ctx, g, step.End)
+			if e2 != nil {
+				return e2
+			}
+			g.Change(goalActive, reason, now)
 			g.Dependency = ""
 			g.Ready = true
 		}
 	}
 	return nil
+}
+
+// collectSteps folds any other finished work held during a wait into the same
+// receipt. The receipt and readiness are committed before any prompt is sent.
+func (c *Goals) collectSteps(ctx context.Context, g *goal.State, end string) (string, error) {
+	pending, err := c.DB.PendingSteps(ctx, g.Session)
+	if err != nil {
+		return "", fmt.Errorf("read completed work: %w", err)
+	}
+	g.Received = append(g.Received, g.Dependency)
+	reason := "received step " + g.Dependency + " " + end
+	for _, row := range pending {
+		if !row.Ended.IsZero() && !slices.Contains(g.Received, row.ID) {
+			g.Received = append(g.Received, row.ID)
+			reason += "; also ended " + row.ID
+		}
+	}
+	return reason, nil
 }
 
 func (c *Goals) reconcile(ctx context.Context, id string, now time.Time) (time.Time, error) {
@@ -300,7 +374,7 @@ func (c *Goals) reconcile(ctx context.Context, id string, now time.Time) (time.T
 		}
 	}
 	if !g.Open() {
-		if g.Status == "limited" || g.Status == goalCancelled {
+		if g.Status == goalLimited || g.Status == goalCancelled && g.Reason != "step ended" {
 			c.stopLimited(ctx, &g)
 		}
 		return time.Time{}, nil
@@ -312,7 +386,10 @@ func (c *Goals) reconcile(ctx context.Context, id string, now time.Time) (time.T
 }
 
 func (c *Goals) dispatch(ctx context.Context, g *goal.State, now time.Time) error {
-	key := fmt.Sprintf("goal:%s:%d", g.ID, g.Continuations+1)
+	if ctx.Err() != nil {
+		return errors.Join(ctx.Err())
+	}
+	key := nextGoalPrompt(g)
 	text := g.Prompt(now)
 	var err error
 	if g.Caller == goalOwner {
@@ -327,11 +404,16 @@ func (c *Goals) dispatch(ctx context.Context, g *goal.State, now time.Time) erro
 	if err != nil {
 		g.Change("blocked", err.Error(), now)
 	} else {
-		g.Continuations++
-		g.Ready = false
-		g.Change("active", "continued", now)
+		// The prompt event is the durable receipt, even across a crash before save.
+		if e := c.observe(ctx, g, now); e != nil {
+			return e
+		}
 	}
 	return c.save(ctx, g, version)
+}
+
+func nextGoalPrompt(g *goal.State) string {
+	return fmt.Sprintf("goal:%s:%d", g.ID, g.Continuations+1)
 }
 
 func openingGoal(id, caller string, s *v1.GoalSpec, now time.Time) (store.GoalWrite, error) {
@@ -360,17 +442,34 @@ func openingGoal(id, caller string, s *v1.GoalSpec, now time.Time) (store.GoalWr
 	return goalWrite(&g, 0)
 }
 
-func (c *Goals) holdStep(ctx context.Context, id string) bool {
-	g, err := c.load(ctx, id)
-	if err != nil {
-		c.Logger.ErrorContext(ctx, "read step goal", "err", err)
-		return true
+func (r *stepRun) goalTurn(ctx context.Context, ended session.TurnEnded) (bool, bool) {
+	c := r.goals
+	g, err := c.load(ctx, r.id)
+	if err == nil && g.Open() {
+		err = c.observe(ctx, &g, r.now())
 	}
-	if !g.Open() {
-		return false
+	if err != nil {
+		r.finish(ctx, stepLoopEndFailed, "", err.Error())
+		return true, false
+	}
+	if g.ID == "" || g.Status == "complete" {
+		return false, false
 	}
 	c.Wake()
-	return true
+	if g.Status == goalLimited {
+		return true, true
+	}
+	if g.Status == "blocked" {
+		if len(ended.StructuredOutput) > 0 && !r.Done(ended) {
+			return true, r.checkReturn(ctx, r.round+1, ended)
+		}
+		r.finish(ctx, stepLoopEndFailed, "", g.Reason)
+		return true, false
+	}
+	if ended.IsError && !r.Done(ended) && g.Status == goalActive {
+		return true, r.checkReturn(ctx, r.round+1, ended)
+	}
+	return true, true
 }
 
 func (c *Goals) report(ctx context.Context, g *goal.State, actor string, a goal.Command, now time.Time) error {
@@ -407,8 +506,8 @@ func (c *Goals) account(ctx context.Context, g *goal.State, now time.Time) error
 		return fmt.Errorf("goal usage: %w", err)
 	}
 	g.Tokens, g.Requests, g.Billed, g.Incomplete = usage.Tokens, usage.Requests, usage.Billed, usage.Incomplete
-	if g.Open() && g.TokenBudget > 0 && g.Tokens >= g.TokenBudget {
-		g.Change("limited", "token budget exhausted", now)
+	if g.Open() && g.TokenBudget > 0 && g.Tokens+g.Allocated >= g.TokenBudget {
+		g.Change(goalLimited, "token budget exhausted", now)
 	}
 	return nil
 }
@@ -429,13 +528,34 @@ func (c *Goals) stopLimited(ctx context.Context, g *goal.State) {
 func (c *Goals) Absorb(ctx context.Context, req DeliverRequest, cron bool) (bool, error) {
 	g, err := c.load(ctx, req.ID)
 	if err != nil || g.ID == "" {
+		if err == nil && protocol.DeliverySession(req.ID) && !c.permitted(ctx, req.ID) {
+			return true, nil
+		}
 		return false, err
 	}
-	if cron || g.Status == goalWaiting || g.Status == "paused" || g.Status == "limited" || g.Status == goalCancelled {
+	if !cron && g.Dependency != "" && req.PromptID == "step:"+g.Dependency {
 		return true, nil
 	}
 	for _, id := range g.Received {
 		if req.PromptID == "step:"+id {
+			return true, nil
+		}
+	}
+	if g.Open() && (cron || g.Status != goalActive) {
+		return false, ErrSessionBusy
+	}
+	if cron {
+		return false, nil
+	}
+	return c.retiredChild(ctx, &g, req.PromptID)
+}
+func (c *Goals) retiredChild(ctx context.Context, g *goal.State, key string) (bool, error) {
+	if strings.HasPrefix(key, "step:") {
+		child, e := c.load(ctx, strings.TrimPrefix(key, "step:"))
+		if e != nil {
+			return false, e
+		}
+		if child.Parent != "" && (child.Parent != g.ID || !g.Open()) {
 			return true, nil
 		}
 	}
@@ -461,7 +581,7 @@ func (s *service) goalCommand(ctx context.Context, m *v1.SayRequest) (*connect.R
 	case "set":
 		tool = "goal_set"
 		a.Objective = value
-	case "pause", "cancel", "resume":
+	case "pause", "cancel", goalResume:
 		a.Action = verb
 	case "extend":
 		a.Action = verb
@@ -490,8 +610,8 @@ func (c *Goals) authorize(ctx context.Context, g *goal.State, row store.EngineRo
 }
 
 func amendGoal(g *goal.State, a goal.Command, now time.Time) error {
-	if !g.Open() || a.Expected != g.Revision || strings.TrimSpace(a.Objective) == "" {
-		return errors.New("amend an open Goal with its current expectedRevision and objective")
+	if strings.TrimSpace(a.Objective) == "" {
+		return errors.New("supply the new objective")
 	}
 	if a.Duration != "" || a.Deadline != "" || a.TokenBudget != 0 {
 		return errors.New("use extend for bounds")
@@ -522,8 +642,12 @@ func (s *Steps) prepareGoal(ctx context.Context, start StepStart, step *StepSess
 	if err = json.Unmarshal(opening.Data, &g); err != nil {
 		return fmt.Errorf("step goal: %w", err)
 	}
-	if e := s.checkParentGoal(ctx, start, &g); e != nil {
+	if e := s.checkParentGoal(ctx, start, &g, step); e != nil {
 		return e
+	}
+	opening, err = goalWrite(&g, 0)
+	if err != nil {
+		return err
 	}
 	step.Ops = append(step.Ops, opening)
 	step.Prompt += "\n\n" + g.Prompt(
@@ -553,7 +677,7 @@ func (c *Goals) retire(ctx context.Context, g *goal.State, now time.Time) error 
 		return err
 	}
 	parent.Expire(now)
-	if parent.ID != "" && !parent.Open() {
+	if g.Parent != "" && (parent.ID != g.Parent || !parent.Open()) {
 		g.Change(goalCancelled, "parent goal closed", now)
 		return nil
 	}
@@ -576,7 +700,7 @@ func (c *Goals) retire(ctx context.Context, g *goal.State, now time.Time) error 
 	return nil
 }
 
-func (s *Steps) checkParentGoal(ctx context.Context, start StepStart, g *goal.State) error {
+func (s *Steps) checkParentGoal(ctx context.Context, start StepStart, g *goal.State, step *StepSession) error {
 	if s.Goals == nil {
 		return nil
 	}
@@ -584,14 +708,28 @@ func (s *Steps) checkParentGoal(ctx context.Context, start StepStart, g *goal.St
 	if e != nil {
 		return e
 	}
-	if parent.ID != "" {
-		if parent.Status != "active" ||
-			!parent.Until.IsZero() && (g.Until.IsZero() || g.Until.After(parent.Until)) {
-			return errors.New("stay inside the caller's active work window")
+	if !parent.Open() {
+		return nil
+	}
+	g.Parent = parent.ID
+	parent.Expire(s.now())
+	if parent.Status != goalActive ||
+		!parent.Until.IsZero() && (g.Until.IsZero() || g.Until.After(parent.Until)) {
+		return errors.New("stay inside the caller's active work window")
+	}
+	if parent.TokenBudget > 0 &&
+		(g.TokenBudget == 0 || g.TokenBudget >= parent.TokenBudget-parent.Tokens-parent.Allocated) {
+		return errors.New("leave tokens for the caller inside its remaining budget")
+	}
+	if parent.TokenBudget > 0 {
+		version := parent.Revision
+		parent.Allocated += g.TokenBudget
+		parent.Change(parent.Status, "allocated tokens to "+g.Session, s.now())
+		reservation, err := goalWrite(&parent, version)
+		if err != nil {
+			return err
 		}
-		if parent.TokenBudget > 0 && (g.TokenBudget == 0 || g.TokenBudget > parent.TokenBudget-parent.Tokens) {
-			return errors.New("stay inside the caller's remaining tokens")
-		}
+		step.Ops = append(step.Ops, reservation)
 	}
 	return nil
 }
@@ -674,7 +812,7 @@ func (c *Goals) establish(
 	if actor != "" && actor != a.Session {
 		return errors.New("only the owner may change a delegated objective")
 	}
-	if g.ID != "" {
+	if g.Open() {
 		return amendGoal(g, a, now)
 	}
 	if row.Kind != store.KindEngine {
@@ -694,5 +832,22 @@ func (c *Goals) establish(
 	return errors.Join(g.Set(a.Session, goalOwner, a.Spec, now))
 }
 func (c *Goals) ready(g *goal.State) bool {
-	return g.Status == "active" && g.Ready && !c.Manager.goalBusy(g.Session) && !c.Manager.waitingAttach(g.Session)
+	return g.Status == goalActive && g.Ready && !c.Manager.goalBusy(g.Session) && !c.Manager.waitingAttach(g.Session)
+}
+
+func observePrompt(g *goal.State, payload string, now time.Time) error {
+	var prompt struct {
+		ID     string `json:"promptId"`
+		Sender string `json:"sender"`
+	}
+	if err := json.Unmarshal([]byte(payload), &prompt); err != nil {
+		return fmt.Errorf("read prompt: %w", err)
+	}
+	if (prompt.Sender == store.PromptSenderCron || prompt.Sender == store.PromptSenderEvent) &&
+		prompt.ID == nextGoalPrompt(g) {
+		g.Continuations++
+		g.Change(g.Status, "continued", now)
+	}
+	g.Ready = false
+	return nil
 }

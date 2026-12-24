@@ -156,6 +156,44 @@ public  final class EngineAdded extends
 
   }
 
+  public static final int MANAGED_GOALS_FIELD_NUMBER = 3;
+  private boolean managedGoals_;
+  /**
+   * <pre>
+   * The session was launched with Orrery Goal controls.
+   * </pre>
+   *
+   * <code>bool managed_goals = 3 [json_name = "managedGoals"];</code>
+   * @return The managedGoals.
+   */
+  @java.lang.Override
+  public boolean getManagedGoals() {
+    return managedGoals_;
+  }
+  /**
+   * <pre>
+   * The session was launched with Orrery Goal controls.
+   * </pre>
+   *
+   * <code>bool managed_goals = 3 [json_name = "managedGoals"];</code>
+   * @param value The managedGoals to set.
+   */
+  private void setManagedGoals(boolean value) {
+    
+    managedGoals_ = value;
+  }
+  /**
+   * <pre>
+   * The session was launched with Orrery Goal controls.
+   * </pre>
+   *
+   * <code>bool managed_goals = 3 [json_name = "managedGoals"];</code>
+   */
+  private void clearManagedGoals() {
+
+    managedGoals_ = false;
+  }
+
   public static io.github.joshsymonds.orrery.gen.orrery.v1.EngineAdded parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -395,6 +433,46 @@ public  final class EngineAdded extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The session was launched with Orrery Goal controls.
+     * </pre>
+     *
+     * <code>bool managed_goals = 3 [json_name = "managedGoals"];</code>
+     * @return The managedGoals.
+     */
+    @java.lang.Override
+    public boolean getManagedGoals() {
+      return instance.getManagedGoals();
+    }
+    /**
+     * <pre>
+     * The session was launched with Orrery Goal controls.
+     * </pre>
+     *
+     * <code>bool managed_goals = 3 [json_name = "managedGoals"];</code>
+     * @param value The managedGoals to set.
+     * @return This builder for chaining.
+     */
+    public Builder setManagedGoals(boolean value) {
+      copyOnWrite();
+      instance.setManagedGoals(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The session was launched with Orrery Goal controls.
+     * </pre>
+     *
+     * <code>bool managed_goals = 3 [json_name = "managedGoals"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearManagedGoals() {
+      copyOnWrite();
+      instance.clearManagedGoals();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.EngineAdded)
   }
   @java.lang.Override
@@ -413,10 +491,11 @@ public  final class EngineAdded extends
           java.lang.Object[] objects = new java.lang.Object[] {
             "dir_",
             "state_",
+            "managedGoals_",
           };
           java.lang.String info =
-              "\u0000\u0002\u0000\u0000\u0001\u0002\u0002\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
-              "";
+              "\u0000\u0003\u0000\u0000\u0001\u0003\u0003\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
+              "\u0003\u0007";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

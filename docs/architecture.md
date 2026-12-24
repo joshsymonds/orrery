@@ -360,6 +360,7 @@ trace and never inserts a second spend record.
 
 The cron scheduler runs the same reconciliation pass on startup, a wake or its next timer. The controller reads
 turn boundaries and interruptions after the cursor and resolves a named child against its durable step end. A receipt
-survives restart. A keyed continuation uses the existing prompt path. The step loop waits for explicit completion
-before processing its ordinary return. A tool, CLI command or authenticated conversation control reaches the same
+survives restart. A keyed continuation uses the existing prompt path. The recorded prompt determines the next
+sequence number if a controller exits before saving a receipt. Waiting holds unrelated wakes. Finished siblings
+can share one receipt. A checked step needs explicit completion for success and can hand back a real blocker. A tool, CLI command or authenticated conversation control reaches the same
 state transitions. Clients receive a compact projection through the headless list and conversation stream.
