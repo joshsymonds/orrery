@@ -56,6 +56,7 @@ func (s *Steps) rowRun(row store.StepRow) (*stepRun, error) {
 		return nil, err
 	}
 	cfg := stepRunConfig{
+		goals:    s.Goals,
 		id:       row.ID,
 		sessions: s.sessions,
 		writer:   s.writer,
@@ -136,6 +137,7 @@ func (s *Steps) readoptRun(ctx context.Context, row store.StepRow) (*stepRun, er
 	}
 	doneValue, delivery := deliveryDone(row.DoneValue)
 	cfg := stepRunConfig{
+		goals:          s.Goals,
 		closing:        s.closing,
 		id:             row.ID,
 		schema:         row.Schema,

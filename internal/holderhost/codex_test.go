@@ -138,7 +138,7 @@ func TestCodexLocalLaunch(t *testing.T) {
 			}
 			for _, want := range []string{
 				`model_reasoning_effort="high"`,
-				`agents.enabled=false`, `features.multi_agent_v2=false`, `features.apps=false`,
+				`agents.enabled=false`, `features.multi_agent_v2=false`, `features.apps=false`, `features.goals=false`,
 				`features.plugins=false`, hooks, `approval_policy="never"`, sandbox,
 				`project_doc_fallback_filenames=["CLAUDE.md"]`, `mcp_servers.orrery.command="` + orrery + `"`,
 				`mcp_servers.orrery.env_vars=["ORRERY_SESSION"]`, `mcp_servers.orrery.required=true`,

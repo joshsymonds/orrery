@@ -56,6 +56,7 @@ func (h *sessionHost) newSteps(
 // stepStored is the steps' Stored. It wakes the caller-event delivery, and then the due pass, since a step limit publishes
 // its due row once the write that stores it has committed. It does not block.
 func (h *sessionHost) stepStored() {
+	h.cron.Changed()
 	h.callerEvents.Wake()
 	h.dueWake.Wake()
 }

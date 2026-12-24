@@ -15,6 +15,7 @@ import (
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
+	"github.com/joshsymonds/orrery/internal/goal"
 	"github.com/joshsymonds/orrery/internal/rpcretry"
 )
 
@@ -24,6 +25,7 @@ type Option func(*serverOptions)
 // serverOptions is what the options of NewServer set. A nil crons leaves the cron tools to answer each call with a tool
 // error, and clock is the clock the retries of the step tools wait on.
 type serverOptions struct {
+	goals        enginev1connect.GoalsClient
 	deliveryRole string
 	designs      enginev1connect.DesignsClient
 	crons        enginev1connect.CronsClient
@@ -160,6 +162,7 @@ const startedNext = "The step runs in the background. Its end arrives in this co
 
 // startArgs is the arguments of step_start. A step's workspace and prompt are required; the rest are optional.
 type startArgs struct {
+	Goal       *goal.Spec      `json:"goal,omitempty"`
 	Harness    string          `json:"harness,omitempty"    jsonschema:"For an ad hoc assignment instead of agent: antigravity (Gemini) or muse (Ember). Use model_list on the target node for IDs."`
 	Model      string          `json:"model,omitempty"      jsonschema:"Exact provider ID for harness. Omit for its default."`
 	Effort     string          `json:"effort,omitempty"`
@@ -296,6 +299,7 @@ func startHandler(steps enginev1connect.StepsClient, clock rpcretry.Clock) ToolH
 		err = rpcretry.Do(ctx, clock, rpcretry.NeverConnected, func(callCtx context.Context) error {
 			var callErr error
 			started, callErr = steps.StartStep(callCtx, connect.NewRequest(&v1.StartStepRequest{
+				Goal:  stepGoal(args.Goal),
 				Agent: args.Agent, Harness: args.Harness, Model: args.Model, Effort: args.Effort,
 				Prompt:     args.Prompt,
 				Schema:     schema,
@@ -496,4 +500,11 @@ func textResult(value any) (ToolResult, error) {
 		return ToolResult{}, fmt.Errorf("encode result: %w", err)
 	}
 	return ToolResult{Content: []Content{{Type: textContentType, Text: string(text)}}}, nil
+}
+
+func stepGoal(s *goal.Spec) *v1.GoalSpec {
+	if s == nil {
+		return nil
+	}
+	return &v1.GoalSpec{Objective: s.Objective, Duration: s.Duration, Deadline: s.Deadline, TokenBudget: s.TokenBudget, AtLimit: s.AtLimit}
 }

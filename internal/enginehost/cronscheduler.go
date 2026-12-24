@@ -48,6 +48,7 @@ type CronSchedulerConfig struct {
 // job's last fire, so a job never has more than one fire waiting: the matches that pass while a fire waits are not
 // queued.
 type CronScheduler struct {
+	Goals    *Goals
 	store    CronFireStore
 	deliver  func(context.Context, DeliverRequest) error
 	now      func() time.Time
@@ -134,6 +135,9 @@ func (s *CronScheduler) pass(ctx context.Context) {
 		return
 	}
 	var earliest time.Time
+	if s.Goals != nil {
+		earliest = s.Goals.Pass(ctx, now)
+	}
 	for _, job := range jobs {
 		due, final := cronNextFire(job, loc)
 		switch {

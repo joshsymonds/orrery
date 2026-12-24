@@ -590,3 +590,11 @@ END
 $$;
 CREATE TRIGGER usage_account_default_delete AFTER DELETE ON account_default
     FOR EACH ROW EXECUTE FUNCTION orrery_internal.usage_account_default_delete();
+
+CREATE TABLE goals (
+    session_id TEXT PRIMARY KEY,
+    version BIGINT NOT NULL,
+    active BOOLEAN NOT NULL,
+    data BYTEA NOT NULL
+);
+CREATE INDEX goals_active ON goals (session_id) WHERE active;

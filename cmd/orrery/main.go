@@ -309,6 +309,8 @@ func dispatch(ctx context.Context, opts globals, rest []string, stdin *os.File, 
 		return serviceCommand(ctx, opts, name, args, stdin, stdout, stderr, getenv)
 	case "holder":
 		return runHolder(ctx, args, stderr, getenv)
+	case "goal":
+		return runGoal(ctx, opts, args, stdout, stderr, getenv)
 	case "session":
 		return runSession(ctx, opts, args, stdout, getenv)
 	default:

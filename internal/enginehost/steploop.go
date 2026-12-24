@@ -103,6 +103,7 @@ const (
 // once each stored end or usage-limit hold, after each prompt the run sends its session and after each resume of a
 // limited run, so a caller event that waited on the step is offered again, and a nil wake does nothing.
 type stepRunConfig struct {
+	goals *Goals
 	// closing closes when the Steps that runs the step's loop closes. A step's end bounds its work on its host by it, so
 	// a shutdown never waits on a host that cannot answer (see finishEnd). Nil never closes: a run with no loop, which an
 	// explicit Stop ends, is bounded by its caller's context alone.
@@ -468,6 +469,9 @@ func (r *stepRun) turnEnded(ctx context.Context, ended session.TurnEnded) bool {
 	}
 	if owner != "" {
 		return goesOn(r.continueStep(ctx, StepPrompt{Text: owner, Sender: store.PromptSenderOwner}))
+	}
+	if r.goals != nil && r.goals.holdStep(ctx, r.id) {
+		return true
 	}
 	if r.awaitingWork(ctx, ended.StructuredOutput) {
 		return true

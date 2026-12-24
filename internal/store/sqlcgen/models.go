@@ -185,6 +185,13 @@ type Event struct {
 	Answered  sql.NullString
 }
 
+type Goal struct {
+	SessionID string
+	Version   int64
+	Active    bool
+	Data      []byte
+}
+
 type HostHealth struct {
 	ID       int64
 	Host     string

@@ -19,6 +19,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/engine/transport"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
@@ -574,6 +575,7 @@ func (m *Manager) Reach(ctx context.Context, id string) (SessionReach, error) {
 // name of the host the session runs on: empty or the controller's own name runs it on the controller, and a name in
 // Config.Hosts runs it there (see resolveHost).
 type StartRequest struct {
+	Goal          *v1.GoalSpec
 	OwnerVerified bool
 	Harness       string
 	Dir           string
@@ -708,6 +710,10 @@ func (m *Manager) start(ctx context.Context, id string, req StartRequest) (strin
 	if err != nil {
 		return "", err
 	}
+	opening, err := openingGoal(id, "owner", req.Goal, m.now())
+	if err != nil {
+		return "", err
+	}
 	// Record the launch boundary before its first prompt in the same transaction.
 	// Re-adoption can then send the original write if the holder missed it.
 	lock := m.lockSession(id)
@@ -722,7 +728,11 @@ func (m *Manager) start(ctx context.Context, id string, req StartRequest) (strin
 		OwnerVerified: req.OwnerVerified,
 	}
 	queued := store.EnginePromptState{ID: id, WriteID: writeID, State: store.PromptQueued}
-	if err = m.writer.Commit(ctx, id, add, launch, prompt, queued); err != nil {
+	ops := []store.EngineOp{add, launch, prompt, queued}
+	if req.Goal != nil {
+		ops = append(ops, opening)
+	}
+	if err = m.writer.Commit(ctx, id, ops...); err != nil {
 		m.unlockSession(id, lock)
 		return "", fmt.Errorf("record session %s: %w", id, err)
 	}

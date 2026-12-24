@@ -70,6 +70,7 @@ func (s *stepService) StartStep(
 		return nil, err
 	}
 	id, err := s.steps.Start(ctx, StepStart{
+		Goal:      req.Msg.Goal,
 		Agent:     agent,
 		Agents:    agents,
 		Prompt:    req.Msg.GetPrompt(),

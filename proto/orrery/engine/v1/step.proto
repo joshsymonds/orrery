@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package orrery.engine.v1;
 
+import "orrery/engine/v1/goals.proto";
+
 // Steps runs steps: agent loops that end with a checked status. orreryd serves it on the same private socket as Engine,
 // mode 0600. serve forwards the owner's HoldStep, NudgeStep and StopStep through orrery.v1.Steps, and never calls
 // StartStep.
@@ -86,6 +88,7 @@ message StartStepRequest {
   string harness = 18;
   string model = 19;
   string effort = 20;
+  GoalSpec goal = 21;
 }
 
 // StartStepResponse names the started step.

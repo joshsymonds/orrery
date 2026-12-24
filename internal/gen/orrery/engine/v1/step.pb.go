@@ -46,9 +46,10 @@ type StartStepRequest struct {
 	// as, else the controller.
 	Host string `protobuf:"bytes,17,opt,name=host,proto3" json:"host,omitempty"`
 	// An ad hoc native assignment instead of a named agent.
-	Harness       string `protobuf:"bytes,18,opt,name=harness,proto3" json:"harness,omitempty"`
-	Model         string `protobuf:"bytes,19,opt,name=model,proto3" json:"model,omitempty"`
-	Effort        string `protobuf:"bytes,20,opt,name=effort,proto3" json:"effort,omitempty"`
+	Harness       string    `protobuf:"bytes,18,opt,name=harness,proto3" json:"harness,omitempty"`
+	Model         string    `protobuf:"bytes,19,opt,name=model,proto3" json:"model,omitempty"`
+	Effort        string    `protobuf:"bytes,20,opt,name=effort,proto3" json:"effort,omitempty"`
+	Goal          *GoalSpec `protobuf:"bytes,21,opt,name=goal,proto3" json:"goal,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -172,6 +173,13 @@ func (x *StartStepRequest) GetEffort() string {
 		return x.Effort
 	}
 	return ""
+}
+
+func (x *StartStepRequest) GetGoal() *GoalSpec {
+	if x != nil {
+		return x.Goal
+	}
+	return nil
 }
 
 // StartStepResponse names the started step.
@@ -1549,7 +1557,7 @@ var File_orrery_engine_v1_step_proto protoreflect.FileDescriptor
 
 const file_orrery_engine_v1_step_proto_rawDesc = "" +
 	"\n" +
-	"\x1borrery/engine/v1/step.proto\x12\x10orrery.engine.v1\"\xc9\x03\n" +
+	"\x1borrery/engine/v1/step.proto\x12\x10orrery.engine.v1\x1a\x1correry/engine/v1/goals.proto\"\xf9\x03\n" +
 	"\x10StartStepRequest\x12\x14\n" +
 	"\x05agent\x18\x01 \x01(\tR\x05agent\x12\x16\n" +
 	"\x06prompt\x18\x02 \x01(\tR\x06prompt\x12\x16\n" +
@@ -1566,7 +1574,8 @@ const file_orrery_engine_v1_step_proto_rawDesc = "" +
 	"\x04host\x18\x11 \x01(\tR\x04host\x12\x18\n" +
 	"\aharness\x18\x12 \x01(\tR\aharness\x12\x14\n" +
 	"\x05model\x18\x13 \x01(\tR\x05model\x12\x16\n" +
-	"\x06effort\x18\x14 \x01(\tR\x06effortJ\x04\b\b\x10\tJ\x04\b\t\x10\n" +
+	"\x06effort\x18\x14 \x01(\tR\x06effort\x12.\n" +
+	"\x04goal\x18\x15 \x01(\v2\x1a.orrery.engine.v1.GoalSpecR\x04goalJ\x04\b\b\x10\tJ\x04\b\t\x10\n" +
 	"J\x04\b\v\x10\x10R\x04gateR\x12gate_limit_secondsR\x13model_limit_secondsR\x04epicR\x04taskR\tgate_nameR\n" +
 	"gates_file\"#\n" +
 	"\x11StartStepResponse\x12\x0e\n" +
@@ -1710,36 +1719,38 @@ var file_orrery_engine_v1_step_proto_goTypes = []any{
 	(*ResumeStepRequest)(nil),      // 19: orrery.engine.v1.ResumeStepRequest
 	(*ResumeStepResponse)(nil),     // 20: orrery.engine.v1.ResumeStepResponse
 	(*StepCheck)(nil),              // 21: orrery.engine.v1.StepCheck
+	(*GoalSpec)(nil),               // 22: orrery.engine.v1.GoalSpec
 }
 var file_orrery_engine_v1_step_proto_depIdxs = []int32{
-	6,  // 0: orrery.engine.v1.StepStatusResponse.step:type_name -> orrery.engine.v1.Step
-	21, // 1: orrery.engine.v1.Step.checks:type_name -> orrery.engine.v1.StepCheck
-	7,  // 2: orrery.engine.v1.Step.prompt_sections:type_name -> orrery.engine.v1.StepPromptSection
-	10, // 3: orrery.engine.v1.ReadStepResultResponse.outline:type_name -> orrery.engine.v1.StepResultField
-	6,  // 4: orrery.engine.v1.ListStepsResponse.steps:type_name -> orrery.engine.v1.Step
-	0,  // 5: orrery.engine.v1.Steps.StartStep:input_type -> orrery.engine.v1.StartStepRequest
-	2,  // 6: orrery.engine.v1.Steps.StopStep:input_type -> orrery.engine.v1.StopStepRequest
-	4,  // 7: orrery.engine.v1.Steps.StepStatus:input_type -> orrery.engine.v1.StepStatusRequest
-	8,  // 8: orrery.engine.v1.Steps.ReadStepResult:input_type -> orrery.engine.v1.ReadStepResultRequest
-	11, // 9: orrery.engine.v1.Steps.ReadStepCheck:input_type -> orrery.engine.v1.ReadStepCheckRequest
-	13, // 10: orrery.engine.v1.Steps.ListSteps:input_type -> orrery.engine.v1.ListStepsRequest
-	15, // 11: orrery.engine.v1.Steps.HoldStep:input_type -> orrery.engine.v1.HoldStepRequest
-	17, // 12: orrery.engine.v1.Steps.NudgeStep:input_type -> orrery.engine.v1.NudgeStepRequest
-	19, // 13: orrery.engine.v1.Steps.ResumeStep:input_type -> orrery.engine.v1.ResumeStepRequest
-	1,  // 14: orrery.engine.v1.Steps.StartStep:output_type -> orrery.engine.v1.StartStepResponse
-	3,  // 15: orrery.engine.v1.Steps.StopStep:output_type -> orrery.engine.v1.StopStepResponse
-	5,  // 16: orrery.engine.v1.Steps.StepStatus:output_type -> orrery.engine.v1.StepStatusResponse
-	9,  // 17: orrery.engine.v1.Steps.ReadStepResult:output_type -> orrery.engine.v1.ReadStepResultResponse
-	12, // 18: orrery.engine.v1.Steps.ReadStepCheck:output_type -> orrery.engine.v1.ReadStepCheckResponse
-	14, // 19: orrery.engine.v1.Steps.ListSteps:output_type -> orrery.engine.v1.ListStepsResponse
-	16, // 20: orrery.engine.v1.Steps.HoldStep:output_type -> orrery.engine.v1.HoldStepResponse
-	18, // 21: orrery.engine.v1.Steps.NudgeStep:output_type -> orrery.engine.v1.NudgeStepResponse
-	20, // 22: orrery.engine.v1.Steps.ResumeStep:output_type -> orrery.engine.v1.ResumeStepResponse
-	14, // [14:23] is the sub-list for method output_type
-	5,  // [5:14] is the sub-list for method input_type
-	5,  // [5:5] is the sub-list for extension type_name
-	5,  // [5:5] is the sub-list for extension extendee
-	0,  // [0:5] is the sub-list for field type_name
+	22, // 0: orrery.engine.v1.StartStepRequest.goal:type_name -> orrery.engine.v1.GoalSpec
+	6,  // 1: orrery.engine.v1.StepStatusResponse.step:type_name -> orrery.engine.v1.Step
+	21, // 2: orrery.engine.v1.Step.checks:type_name -> orrery.engine.v1.StepCheck
+	7,  // 3: orrery.engine.v1.Step.prompt_sections:type_name -> orrery.engine.v1.StepPromptSection
+	10, // 4: orrery.engine.v1.ReadStepResultResponse.outline:type_name -> orrery.engine.v1.StepResultField
+	6,  // 5: orrery.engine.v1.ListStepsResponse.steps:type_name -> orrery.engine.v1.Step
+	0,  // 6: orrery.engine.v1.Steps.StartStep:input_type -> orrery.engine.v1.StartStepRequest
+	2,  // 7: orrery.engine.v1.Steps.StopStep:input_type -> orrery.engine.v1.StopStepRequest
+	4,  // 8: orrery.engine.v1.Steps.StepStatus:input_type -> orrery.engine.v1.StepStatusRequest
+	8,  // 9: orrery.engine.v1.Steps.ReadStepResult:input_type -> orrery.engine.v1.ReadStepResultRequest
+	11, // 10: orrery.engine.v1.Steps.ReadStepCheck:input_type -> orrery.engine.v1.ReadStepCheckRequest
+	13, // 11: orrery.engine.v1.Steps.ListSteps:input_type -> orrery.engine.v1.ListStepsRequest
+	15, // 12: orrery.engine.v1.Steps.HoldStep:input_type -> orrery.engine.v1.HoldStepRequest
+	17, // 13: orrery.engine.v1.Steps.NudgeStep:input_type -> orrery.engine.v1.NudgeStepRequest
+	19, // 14: orrery.engine.v1.Steps.ResumeStep:input_type -> orrery.engine.v1.ResumeStepRequest
+	1,  // 15: orrery.engine.v1.Steps.StartStep:output_type -> orrery.engine.v1.StartStepResponse
+	3,  // 16: orrery.engine.v1.Steps.StopStep:output_type -> orrery.engine.v1.StopStepResponse
+	5,  // 17: orrery.engine.v1.Steps.StepStatus:output_type -> orrery.engine.v1.StepStatusResponse
+	9,  // 18: orrery.engine.v1.Steps.ReadStepResult:output_type -> orrery.engine.v1.ReadStepResultResponse
+	12, // 19: orrery.engine.v1.Steps.ReadStepCheck:output_type -> orrery.engine.v1.ReadStepCheckResponse
+	14, // 20: orrery.engine.v1.Steps.ListSteps:output_type -> orrery.engine.v1.ListStepsResponse
+	16, // 21: orrery.engine.v1.Steps.HoldStep:output_type -> orrery.engine.v1.HoldStepResponse
+	18, // 22: orrery.engine.v1.Steps.NudgeStep:output_type -> orrery.engine.v1.NudgeStepResponse
+	20, // 23: orrery.engine.v1.Steps.ResumeStep:output_type -> orrery.engine.v1.ResumeStepResponse
+	15, // [15:24] is the sub-list for method output_type
+	6,  // [6:15] is the sub-list for method input_type
+	6,  // [6:6] is the sub-list for extension type_name
+	6,  // [6:6] is the sub-list for extension extendee
+	0,  // [0:6] is the sub-list for field type_name
 }
 
 func init() { file_orrery_engine_v1_step_proto_init() }
@@ -1747,6 +1758,7 @@ func file_orrery_engine_v1_step_proto_init() {
 	if File_orrery_engine_v1_step_proto != nil {
 		return
 	}
+	file_orrery_engine_v1_goals_proto_init()
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

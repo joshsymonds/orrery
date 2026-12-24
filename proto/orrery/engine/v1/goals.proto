@@ -1,0 +1,24 @@
+syntax = "proto3";
+
+package orrery.engine.v1;
+
+service Goals {
+  rpc ApplyGoal(ApplyGoalRequest) returns (ApplyGoalResponse);
+}
+
+message GoalSpec {
+  string objective = 1;
+  string duration = 2;
+  string deadline = 3;
+  int64 token_budget = 4;
+  string at_limit = 5;
+}
+
+message ApplyGoalRequest {
+  string tool = 1;
+  string arguments = 2;
+}
+
+message ApplyGoalResponse {
+  string result = 1;
+}

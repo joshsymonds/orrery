@@ -68,6 +68,7 @@ func Listen(socketPath string) (net.Listener, error) {
 type ServeConfig struct {
 	Delivery enginev1connect.DeliveryHandler
 	Designs  enginev1connect.DesignsHandler
+	Goals    enginev1connect.GoalsHandler
 	// OwnerPeer checks provenance for Design decisions without restricting ordinary prompts.
 	OwnerPeer func(context.Context) bool
 	Commands  Commands
@@ -142,6 +143,9 @@ func NewRelayHandler(cfg ServeConfig) http.Handler {
 func newServiceMux(cfg ServeConfig) *http.ServeMux {
 	opts := cfg.Options
 	mux := http.NewServeMux()
+	if cfg.Goals != nil {
+		mux.Handle(enginev1connect.NewGoalsHandler(cfg.Goals, opts...))
+	}
 	if cfg.Designs != nil {
 		mux.Handle(enginev1connect.NewDesignsHandler(cfg.Designs, opts...))
 	}
@@ -339,7 +343,11 @@ func (s *service) Start(
 	if err := s.ready(); err != nil {
 		return nil, err
 	}
+	if req.Msg.Goal != nil && (s.ownerPeer == nil || !s.ownerPeer(ctx)) {
+		return nil, errors.Join(connect.NewError(connect.CodePermissionDenied, errors.New("start a Goal from an owner client")))
+	}
 	id, err := s.commands.Start(ctx, StartRequest{
+		Goal:          req.Msg.Goal,
 		OwnerVerified: s.ownerPeer != nil && s.ownerPeer(ctx),
 		Dir:           req.Msg.GetDir(),
 		Prompt:        req.Msg.GetPrompt(),

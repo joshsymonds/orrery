@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"connectrpc.com/connect"
@@ -122,6 +123,7 @@ func session(
 
 // sessionStartArgs is the parsed arguments of `session start`.
 type sessionStartArgs struct {
+	goal    *v1.GoalSpec
 	host    string
 	harness string
 	model   string
@@ -134,6 +136,13 @@ func parseStartArgs(args []string) (sessionStartArgs, bool) {
 	var start sessionStartArgs
 	for len(args) >= sessionTwoArgs {
 		switch args[0] {
+		case "--goal", "--duration", "--deadline", "--at-limit", "--token-budget":
+			if start.goal == nil {
+				start.goal = new(v1.GoalSpec)
+			}
+			if !startGoalFlag(start.goal, args[0], args[1]) {
+				return sessionStartArgs{}, false
+			}
 		case "--host":
 			if start.host != "" || args[1] == "" {
 				return sessionStartArgs{}, false
@@ -185,6 +194,7 @@ func sessionStart(
 	attempt := askingAttempt(daemonSocket, func(callCtx context.Context) error {
 		var callErr error
 		resp, callErr = client.Start(callCtx, connect.NewRequest(&v1.StartRequest{
+			Goal:    start.goal,
 			Host:    start.host,
 			Dir:     dir,
 			Prompt:  start.prompt,
@@ -390,4 +400,24 @@ func sessionRPCFailure(verb string, err error) error {
 		return fmt.Errorf("session %s: %s", verb, connectErr.Message())
 	}
 	return fmt.Errorf("session %s: %w", verb, err)
+}
+
+func startGoalFlag(g *v1.GoalSpec, name, value string) bool {
+	switch name {
+	case "--goal":
+		g.Objective = value
+	case "--duration":
+		g.Duration = value
+	case "--deadline":
+		g.Deadline = value
+	case "--at-limit":
+		g.AtLimit = value
+	case "--token-budget":
+		n, err := strconv.ParseInt(value, 10, 64)
+		if err != nil || n <= 0 {
+			return false
+		}
+		g.TokenBudget = n
+	}
+	return value != ""
 }

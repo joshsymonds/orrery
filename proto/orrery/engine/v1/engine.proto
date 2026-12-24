@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package orrery.engine.v1;
 
+import "orrery/engine/v1/goals.proto";
+
 // Engine drives headless Claude Code sessions. orreryd serves it on a private socket in the runtime directory, mode
 // 0600, and never on the public orrery serve API.
 service Engine {
@@ -92,6 +94,7 @@ message StartRequest {
 
   // The requested harness (claude or codex). Empty selects the default harness.
   string harness = 14;
+  GoalSpec goal = 15;
 }
 
 // StartResponse names the started session.

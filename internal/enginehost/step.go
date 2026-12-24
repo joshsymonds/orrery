@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/promptsize"
@@ -56,6 +57,7 @@ const stepDefaultDone = "done"
 // Caller, and a Schema of status and summary unless it is a read-only Conversation. Every valid return ends it
 // (see stepRun.settleDelivery).
 type StepStart struct {
+	Goal         *v1.GoalSpec
 	DeliveryID   string
 	Conversation bool // controller conversation with decisions recorded by tools
 
@@ -143,6 +145,7 @@ type StepAdopter interface {
 // each sweep of a worktree in progress (see hold), so a sweep leaves the worktree of a start whose row is not stored
 // yet. stored is the StepsConfig Stored callback.
 type Steps struct {
+	Goals     *Goals
 	sessions  stepSessions
 	store     StepStore
 	writer    *Writer
@@ -272,6 +275,7 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		PromptBytes: size.Bytes, PromptSections: promptSectionsOf(size),
 	}
 	cfg := stepRunConfig{
+		goals:          s.Goals,
 		id:             id,
 		schema:         start.Schema,
 		doneValue:      doneValue,
@@ -312,6 +316,13 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		ID: id, Dir: cfg.dir, Prompt: start.Prompt, Agent: start.Agent, Agents: start.Agents,
 		Schema: start.Schema, Host: stepSessionHost(hostName, s.host), Files: host,
 		ReadOnly: start.ReadOnly, Observer: run, Ops: []store.EngineOp{add},
+	}
+	if start.Goal != nil {
+		opening, e := openingGoal(id, start.Caller.Session, start.Goal, s.now())
+		if e != nil {
+			return s.refuseStart(ctx, id, cfg.cleanup, e)
+		}
+		step.Ops = append(step.Ops, opening)
 	}
 	if err = s.sessions.StartStep(ctx, step); err != nil {
 		// A shutdown can detach while the initial prompt is waiting for

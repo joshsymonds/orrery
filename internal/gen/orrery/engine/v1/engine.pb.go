@@ -41,7 +41,8 @@ type StartRequest struct {
 	// The new conversation's title. Empty means none.
 	Title string `protobuf:"bytes,8,opt,name=title,proto3" json:"title,omitempty"`
 	// The requested harness (claude or codex). Empty selects the default harness.
-	Harness       string `protobuf:"bytes,14,opt,name=harness,proto3" json:"harness,omitempty"`
+	Harness       string    `protobuf:"bytes,14,opt,name=harness,proto3" json:"harness,omitempty"`
+	Goal          *GoalSpec `protobuf:"bytes,15,opt,name=goal,proto3" json:"goal,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -130,6 +131,13 @@ func (x *StartRequest) GetHarness() string {
 		return x.Harness
 	}
 	return ""
+}
+
+func (x *StartRequest) GetGoal() *GoalSpec {
+	if x != nil {
+		return x.Goal
+	}
+	return nil
 }
 
 // StartResponse names the started session.
@@ -1613,7 +1621,7 @@ var File_orrery_engine_v1_engine_proto protoreflect.FileDescriptor
 
 const file_orrery_engine_v1_engine_proto_rawDesc = "" +
 	"\n" +
-	"\x1dorrery/engine/v1/engine.proto\x12\x10orrery.engine.v1\"\x99\x02\n" +
+	"\x1dorrery/engine/v1/engine.proto\x12\x10orrery.engine.v1\x1a\x1correry/engine/v1/goals.proto\"\xc9\x02\n" +
 	"\fStartRequest\x12\x10\n" +
 	"\x03dir\x18\x01 \x01(\tR\x03dir\x12\x16\n" +
 	"\x06prompt\x18\x02 \x01(\tR\x06prompt\x12\x14\n" +
@@ -1622,7 +1630,8 @@ const file_orrery_engine_v1_engine_proto_rawDesc = "" +
 	"\x06client\x18\x05 \x01(\tR\x06client\x12\x12\n" +
 	"\x04host\x18\x06 \x01(\tR\x04host\x12\x14\n" +
 	"\x05title\x18\b \x01(\tR\x05title\x12\x18\n" +
-	"\aharness\x18\x0e \x01(\tR\aharnessJ\x04\b\a\x10\bJ\x04\b\t\x10\n" +
+	"\aharness\x18\x0e \x01(\tR\aharness\x12.\n" +
+	"\x04goal\x18\x0f \x01(\v2\x1a.orrery.engine.v1.GoalSpecR\x04goalJ\x04\b\a\x10\bJ\x04\b\t\x10\n" +
 	"J\x04\b\n" +
 	"\x10\vJ\x04\b\v\x10\fJ\x04\b\f\x10\rJ\x04\b\r\x10\x0eR\x05aboutR\vdescriptionR\x04codeR\x06colourR\fplace_columnR\tplace_row\"\x1f\n" +
 	"\rStartResponse\x12\x0e\n" +
@@ -1767,43 +1776,45 @@ var file_orrery_engine_v1_engine_proto_goTypes = []any{
 	(*UnarchiveRowResponse)(nil),    // 27: orrery.engine.v1.UnarchiveRowResponse
 	(*PaneSendsRecordRequest)(nil),  // 28: orrery.engine.v1.PaneSendsRecordRequest
 	(*PaneSendsRecordResponse)(nil), // 29: orrery.engine.v1.PaneSendsRecordResponse
+	(*GoalSpec)(nil),                // 30: orrery.engine.v1.GoalSpec
 }
 var file_orrery_engine_v1_engine_proto_depIdxs = []int32{
-	0,  // 0: orrery.engine.v1.Engine.Start:input_type -> orrery.engine.v1.StartRequest
-	2,  // 1: orrery.engine.v1.Engine.Say:input_type -> orrery.engine.v1.SayRequest
-	4,  // 2: orrery.engine.v1.Engine.Answer:input_type -> orrery.engine.v1.AnswerRequest
-	6,  // 3: orrery.engine.v1.Engine.Interrupt:input_type -> orrery.engine.v1.InterruptRequest
-	8,  // 4: orrery.engine.v1.Engine.Decline:input_type -> orrery.engine.v1.DeclineRequest
-	10, // 5: orrery.engine.v1.Engine.Stop:input_type -> orrery.engine.v1.StopRequest
-	12, // 6: orrery.engine.v1.Engine.Seen:input_type -> orrery.engine.v1.SeenRequest
-	14, // 7: orrery.engine.v1.Engine.Resume:input_type -> orrery.engine.v1.ResumeRequest
-	16, // 8: orrery.engine.v1.Engine.Withdraw:input_type -> orrery.engine.v1.WithdrawRequest
-	18, // 9: orrery.engine.v1.Engine.NotNow:input_type -> orrery.engine.v1.NotNowRequest
-	20, // 10: orrery.engine.v1.Engine.BringBack:input_type -> orrery.engine.v1.BringBackRequest
-	22, // 11: orrery.engine.v1.Engine.Rename:input_type -> orrery.engine.v1.RenameRequest
-	24, // 12: orrery.engine.v1.Engine.ArchiveRow:input_type -> orrery.engine.v1.ArchiveRowRequest
-	26, // 13: orrery.engine.v1.Engine.UnarchiveRow:input_type -> orrery.engine.v1.UnarchiveRowRequest
-	28, // 14: orrery.engine.v1.PaneSends.Record:input_type -> orrery.engine.v1.PaneSendsRecordRequest
-	1,  // 15: orrery.engine.v1.Engine.Start:output_type -> orrery.engine.v1.StartResponse
-	3,  // 16: orrery.engine.v1.Engine.Say:output_type -> orrery.engine.v1.SayResponse
-	5,  // 17: orrery.engine.v1.Engine.Answer:output_type -> orrery.engine.v1.AnswerResponse
-	7,  // 18: orrery.engine.v1.Engine.Interrupt:output_type -> orrery.engine.v1.InterruptResponse
-	9,  // 19: orrery.engine.v1.Engine.Decline:output_type -> orrery.engine.v1.DeclineResponse
-	11, // 20: orrery.engine.v1.Engine.Stop:output_type -> orrery.engine.v1.StopResponse
-	13, // 21: orrery.engine.v1.Engine.Seen:output_type -> orrery.engine.v1.SeenResponse
-	15, // 22: orrery.engine.v1.Engine.Resume:output_type -> orrery.engine.v1.ResumeResponse
-	17, // 23: orrery.engine.v1.Engine.Withdraw:output_type -> orrery.engine.v1.WithdrawResponse
-	19, // 24: orrery.engine.v1.Engine.NotNow:output_type -> orrery.engine.v1.NotNowResponse
-	21, // 25: orrery.engine.v1.Engine.BringBack:output_type -> orrery.engine.v1.BringBackResponse
-	23, // 26: orrery.engine.v1.Engine.Rename:output_type -> orrery.engine.v1.RenameResponse
-	25, // 27: orrery.engine.v1.Engine.ArchiveRow:output_type -> orrery.engine.v1.ArchiveRowResponse
-	27, // 28: orrery.engine.v1.Engine.UnarchiveRow:output_type -> orrery.engine.v1.UnarchiveRowResponse
-	29, // 29: orrery.engine.v1.PaneSends.Record:output_type -> orrery.engine.v1.PaneSendsRecordResponse
-	15, // [15:30] is the sub-list for method output_type
-	0,  // [0:15] is the sub-list for method input_type
-	0,  // [0:0] is the sub-list for extension type_name
-	0,  // [0:0] is the sub-list for extension extendee
-	0,  // [0:0] is the sub-list for field type_name
+	30, // 0: orrery.engine.v1.StartRequest.goal:type_name -> orrery.engine.v1.GoalSpec
+	0,  // 1: orrery.engine.v1.Engine.Start:input_type -> orrery.engine.v1.StartRequest
+	2,  // 2: orrery.engine.v1.Engine.Say:input_type -> orrery.engine.v1.SayRequest
+	4,  // 3: orrery.engine.v1.Engine.Answer:input_type -> orrery.engine.v1.AnswerRequest
+	6,  // 4: orrery.engine.v1.Engine.Interrupt:input_type -> orrery.engine.v1.InterruptRequest
+	8,  // 5: orrery.engine.v1.Engine.Decline:input_type -> orrery.engine.v1.DeclineRequest
+	10, // 6: orrery.engine.v1.Engine.Stop:input_type -> orrery.engine.v1.StopRequest
+	12, // 7: orrery.engine.v1.Engine.Seen:input_type -> orrery.engine.v1.SeenRequest
+	14, // 8: orrery.engine.v1.Engine.Resume:input_type -> orrery.engine.v1.ResumeRequest
+	16, // 9: orrery.engine.v1.Engine.Withdraw:input_type -> orrery.engine.v1.WithdrawRequest
+	18, // 10: orrery.engine.v1.Engine.NotNow:input_type -> orrery.engine.v1.NotNowRequest
+	20, // 11: orrery.engine.v1.Engine.BringBack:input_type -> orrery.engine.v1.BringBackRequest
+	22, // 12: orrery.engine.v1.Engine.Rename:input_type -> orrery.engine.v1.RenameRequest
+	24, // 13: orrery.engine.v1.Engine.ArchiveRow:input_type -> orrery.engine.v1.ArchiveRowRequest
+	26, // 14: orrery.engine.v1.Engine.UnarchiveRow:input_type -> orrery.engine.v1.UnarchiveRowRequest
+	28, // 15: orrery.engine.v1.PaneSends.Record:input_type -> orrery.engine.v1.PaneSendsRecordRequest
+	1,  // 16: orrery.engine.v1.Engine.Start:output_type -> orrery.engine.v1.StartResponse
+	3,  // 17: orrery.engine.v1.Engine.Say:output_type -> orrery.engine.v1.SayResponse
+	5,  // 18: orrery.engine.v1.Engine.Answer:output_type -> orrery.engine.v1.AnswerResponse
+	7,  // 19: orrery.engine.v1.Engine.Interrupt:output_type -> orrery.engine.v1.InterruptResponse
+	9,  // 20: orrery.engine.v1.Engine.Decline:output_type -> orrery.engine.v1.DeclineResponse
+	11, // 21: orrery.engine.v1.Engine.Stop:output_type -> orrery.engine.v1.StopResponse
+	13, // 22: orrery.engine.v1.Engine.Seen:output_type -> orrery.engine.v1.SeenResponse
+	15, // 23: orrery.engine.v1.Engine.Resume:output_type -> orrery.engine.v1.ResumeResponse
+	17, // 24: orrery.engine.v1.Engine.Withdraw:output_type -> orrery.engine.v1.WithdrawResponse
+	19, // 25: orrery.engine.v1.Engine.NotNow:output_type -> orrery.engine.v1.NotNowResponse
+	21, // 26: orrery.engine.v1.Engine.BringBack:output_type -> orrery.engine.v1.BringBackResponse
+	23, // 27: orrery.engine.v1.Engine.Rename:output_type -> orrery.engine.v1.RenameResponse
+	25, // 28: orrery.engine.v1.Engine.ArchiveRow:output_type -> orrery.engine.v1.ArchiveRowResponse
+	27, // 29: orrery.engine.v1.Engine.UnarchiveRow:output_type -> orrery.engine.v1.UnarchiveRowResponse
+	29, // 30: orrery.engine.v1.PaneSends.Record:output_type -> orrery.engine.v1.PaneSendsRecordResponse
+	16, // [16:31] is the sub-list for method output_type
+	1,  // [1:16] is the sub-list for method input_type
+	1,  // [1:1] is the sub-list for extension type_name
+	1,  // [1:1] is the sub-list for extension extendee
+	0,  // [0:1] is the sub-list for field type_name
 }
 
 func init() { file_orrery_engine_v1_engine_proto_init() }
@@ -1811,6 +1822,7 @@ func file_orrery_engine_v1_engine_proto_init() {
 	if File_orrery_engine_v1_engine_proto != nil {
 		return
 	}
+	file_orrery_engine_v1_goals_proto_init()
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

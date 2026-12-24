@@ -144,6 +144,8 @@ func (l *Local) codexArgs(spec Spec) ([]string, error) {
 		"-c",
 		`features.apps=false`,
 		"-c",
+		`features.goals=false`,
+		"-c",
 		`features.plugins=false`,
 		"-c",
 		fmt.Sprintf("features.hooks=%t", !spec.ReadOnly),

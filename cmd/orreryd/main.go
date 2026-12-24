@@ -1274,6 +1274,8 @@ func startSessions(
 		})
 		host.steps = host.newSteps(st, opts, stateDir, childEnviron, haiku, hostName, hosts, placement, logger)
 		host.delivery = delivery.New(st, host.steps, stateDir, hostName, logger, opts.intervals)
+		host.cron.Goals = &enginehost.Goals{DB: st, Manager: host.manager, StateDir: stateDir, Wake: host.cron.Changed, Logger: logger}
+		host.steps.Goals = host.cron.Goals
 		host.wireStore(st, opts.clientParts)
 		commands, steps = host.manager, host.steps
 		host.accounts = &enginehost.Accounts{Store: st, Now: time.Now}
@@ -1298,6 +1300,7 @@ func startSessions(
 		cfg.Rows = st
 		cfg.Delivery = host.delivery
 		cfg.Designs = host.delivery
+		cfg.Goals = host.cron.Goals
 		cfg.OwnerPeer = host.delivery.OwnerPeer
 	}
 	return host.listenSessions(ctx, opts, st, cfg, getenv, logger)
