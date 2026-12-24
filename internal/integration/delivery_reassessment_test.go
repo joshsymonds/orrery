@@ -57,6 +57,9 @@ func reduceChecks(t *testing.T, failed bool) {
 		"subject":     fields{"kind": "SUBJECT_KIND_CANDIDATE", "id": "fixed"},
 		"explanation": "Only the second check was removed.",
 	})
+	if got := p.inspect(t, 0).Design.Changes[0].Phase; got != "accepted" {
+		t.Errorf("retained phase %q, want accepted", got)
+	}
 	d.act(t, "deliver", "fulfill", fields{"explanation": "The accepted repair meets the agreement"})
 	state := p.inspect(t, 0).Design
 	if state.Delivered == nil || len(state.Reviews) != 1 || checkStarts(state) != 2 ||
