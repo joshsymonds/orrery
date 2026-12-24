@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -29,8 +28,8 @@ import (
 const (
 	// crashEnv has TestControllerProcess run as a controller that dies at a chosen moment.
 	crashEnv = "ORRERY_ROLLOUT_TEST_CRASH"
-	// serviceArg has the test binary, published as a compiled service, run until its input ends.
-	serviceArg = "example-service"
+	// serviceRun has a published copy of the system shell run until its input ends.
+	serviceRun = "read -r _ || :"
 
 	earlier  = "#!/bin/sh\necho earlier\n"
 	accepted = "#!/bin/sh\necho accepted\n"
@@ -137,7 +136,7 @@ func (b *bench) trust(t *testing.T, content string) string {
 func (b *bench) recorded() (*rollout.State, error) {
 	data, err := os.ReadFile(b.path("state.json"))
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
+		return nil, nil //nolint:nilnil // no record is an answer that Engine.Start takes
 	}
 	if err != nil {
 		return nil, err
@@ -164,7 +163,7 @@ func (b *bench) Save(_ context.Context, state rollout.State) error {
 	if err != nil {
 		return err
 	}
-	if err = os.WriteFile(b.path("next.json"), data, 0o600); err != nil {
+	if err := os.WriteFile(b.path("next.json"), data, 0o600); err != nil {
 		return err
 	}
 	return os.Rename(b.path("next.json"), b.path("state.json"))
@@ -202,19 +201,19 @@ func (b *bench) Permit(_ context.Context, request rollout.Request) (rollout.Perm
 		return rollout.Permit{}, err
 	}
 	var p policy
-	if err = json.Unmarshal(data, &p); err != nil {
+	if err := json.Unmarshal(data, &p); err != nil {
 		return rollout.Permit{}, err
 	}
 	now := b.clock.Now()
 	switch {
 	case p.Hold != "":
-		return rollout.Permit{}, &rollout.Refusal{Reason: p.Hold}
+		return rollout.Permit{}, &rollout.RefusalError{Reason: p.Hold}
 	case p.LocalCheck != "passed":
-		return rollout.Permit{}, &rollout.Refusal{Reason: "required local check " + p.LocalCheck}
+		return rollout.Permit{}, &rollout.RefusalError{Reason: "required local check " + p.LocalCheck}
 	case p.AssembledOn != p.Base:
-		return rollout.Permit{}, &rollout.Refusal{Reason: "the base moved after acceptance"}
+		return rollout.Permit{}, &rollout.RefusalError{Reason: "the base moved after acceptance"}
 	case now.Before(p.Opens):
-		return rollout.Permit{}, &rollout.Refusal{Reason: "the window is closed", Next: p.Opens}
+		return rollout.Permit{}, &rollout.RefusalError{Reason: "the window is closed", Next: p.Opens}
 	}
 	expires := p.GrantExpires
 	if !p.Closes.IsZero() {
@@ -265,7 +264,7 @@ func (b *bench) Report(_ context.Context, event rollout.Event) error {
 		if _, err = file.Write(data); err != nil {
 			return err
 		}
-		if err = file.Close(); err != nil {
+		if err := file.Close(); err != nil {
 			return err
 		}
 	}
@@ -419,8 +418,7 @@ func (b *bench) crash(t *testing.T, dies string) {
 	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestControllerProcess$")
 	cmd.Env = append(os.Environ(), crashEnv+"="+b.root+"\n"+b.drive.Path()+"\n"+dies)
 	out, err := cmd.CombinedOutput()
-	var exit *exec.ExitError
-	if !errors.As(err, &exit) || exit.Sys().(syscall.WaitStatus).Signal() != syscall.SIGKILL {
+	if status, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); !ok || status.Signal() != syscall.SIGKILL {
 		t.Fatalf("the controller ended with %v, want SIGKILL when %s: %s", err, dies, out)
 	}
 }
@@ -442,16 +440,6 @@ func TestControllerProcess(t *testing.T) {
 	}
 	state, err := b.engine().Advance(t.Context(), *held)
 	t.Fatalf("survived with %+v, error %v", state.Status(), err)
-}
-
-// TestServiceProcess is not a test. A supervisor runs the published test binary with it.
-func TestServiceProcess(t *testing.T) {
-	if flag.Arg(0) != serviceArg {
-		return
-	}
-	if _, err := io.Copy(io.Discard, os.Stdin); err != nil {
-		t.Fatal(err)
-	}
 }
 
 // supervisor keeps one process of the program at path running and records its ID, as a service manager does.
@@ -495,9 +483,10 @@ func (b *bench) serve(t *testing.T, id string) (rollout.Destination, *supervisor
 	}, s
 }
 
+// services returns two revisions of a compiled program: the system shell with a mark after its end.
 func services(t *testing.T) (first, second string) {
 	t.Helper()
-	binary, err := os.ReadFile("/proc/self/exe")
+	binary, err := os.ReadFile("/bin/sh")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -518,7 +507,7 @@ func (s *supervisor) stop(t *testing.T) {
 func (s *supervisor) restart(t *testing.T) {
 	t.Helper()
 	s.stop(t)
-	cmd := exec.Command(s.path, "-test.run=^TestServiceProcess$", serviceArg)
+	cmd := exec.Command(s.path, "-c", serviceRun)
 	input, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -602,13 +591,19 @@ func wantWait(t *testing.T, state rollout.State, reason string, until time.Time)
 	t.Helper()
 	if state.Stop != nil || len(state.Waits) != 1 || !strings.Contains(state.Waits[0].Reason, reason) ||
 		!state.Waits[0].Until.Equal(until) {
-		t.Fatalf("waits are %s, stop %s; want one about %q until %v", show(state.Waits), show(state.Stop), reason, until)
+		t.Fatalf(
+			"waits are %s, stop %s; want one about %q until %v",
+			show(state.Waits),
+			show(state.Stop),
+			reason,
+			until,
+		)
 	}
 }
 
 func wantAttempts(t *testing.T, attempts []rollout.Attempt, outcomes ...rollout.Outcome) {
 	t.Helper()
-	var got []rollout.Outcome
+	got := make([]rollout.Outcome, 0, len(attempts))
 	for _, a := range attempts {
 		got = append(got, a.Outcome)
 	}

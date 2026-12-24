@@ -221,6 +221,9 @@ func TestStoreKeepsOneVerifiedCopy(t *testing.T) {
 	got, err := target.Install(t.Context())
 	wantReceipt(t, got, err, Receipt{Digest: digest, Confirmed: true, Changed: true})
 
+	if err = os.Remove(store.Package(digest)); err != nil {
+		t.Fatal(err)
+	}
 	write(t, store.Package(digest), "damaged\n", 0o600)
 	if err = store.Keep(t.Context(), digest, fill(listOne)); err != nil || fills != 3 {
 		t.Fatalf("Keep = %v after %d fills, want the damaged copy replaced", err, fills)

@@ -26,12 +26,12 @@ func (t Target) Capture(ctx context.Context, argv []string) (capture.Result, err
 		return unseen, err
 	}
 	if !before.confirmed {
+		source := fmt.Sprintf("%q of revision %s", t.Artifact, t.Revision)
+		if t.Package != "" {
+			source = "package " + t.Digest
+		}
 		return unseen, fmt.Errorf(
-			"publication: %s does not hold %q of revision %s as a program its owner can run",
-			t.Destination,
-			t.Artifact,
-			t.Revision,
-		)
+			"publication: %s does not hold %s as a program its owner can run", t.Destination, source)
 	}
 	result, err := capture.Run(ctx, filepath.Dir(t.Destination), argv)
 	if err != nil {
