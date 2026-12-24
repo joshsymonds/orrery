@@ -183,7 +183,7 @@ There are no local git hooks. Consult the results already available from CI befo
 CI is `.github/workflows/ci.yml`. It runs on pushes to `main` and on every pull request, as three jobs that run in parallel:
 
 1. `check` runs `TMPDIR=/tmp just check` after installing the pinned devenv CLI.
-2. `flake` runs `nix flake check`.
+2. `flake` runs `nix flake check`. Its `package` check runs the CLI, daemon, embedded web UI and PostgreSQL tests. The Home Manager and embedded-page checks use the default package that `nix build` and fleet deployments build without running the test suite.
 3. `android` runs `just android-test`, only when `android/`, `proto/`, `flake.nix` or `flake.lock` changed since the base commit or the pull request's base.
 
 A push can pass `just check` and still fail CI's flake or Android job.

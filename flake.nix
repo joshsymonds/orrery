@@ -56,6 +56,8 @@
           default = (pkgs.buildGoModule.override { go = pkgs.go_1_27; }) {
             pname = "orrery";
             version = "0.0.0";
+            # Fleet builds install this package. The package check below runs the suite in CI.
+            doCheck = false;
             src = ./.;
             go = pkgs.go_1_27;
             vendorHash = "sha256-6+kywA8smj8kdxoz7kUHdLd+m9jc5ZAsqreC56yAMgw=";
@@ -197,7 +199,11 @@
           withRolesFile = withRoles.config.xdg.configFile."orrery/roles.toml".source or "";
         in
         {
-          package = self.packages.${system}.default;
+          # Keep deployment builds free of tests. Home Manager and the embedded-page
+          # check still exercise the default package that the fleet installs.
+          package =
+            assert !orrery.doCheck;
+            orrery.overrideAttrs { doCheck = true; };
 
           home-manager = pkgs.runCommand "orrery-home-manager-check" { } ''
             set -eu
