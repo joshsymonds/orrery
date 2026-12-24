@@ -23,6 +23,10 @@ func TestAssemblyIsRepeatable(t *testing.T) {
 		third.Key != first.Key || len(p.ledger.Assemblies) != 1 {
 		t.Fatalf("repeated assembly differs: %+v then %+v", first, second)
 	}
+	// Two runs within one second would also agree by accident.
+	if at := p.git(p.repo, "show", "-s", "--format=@%ct +0000", first.Subject.Revision); at != committed {
+		t.Fatalf("the combination is dated %s, not by its sources", at)
+	}
 	plan.Interface[0].Command = "true"
 	_, err := p.ledger.Assemble(t.Context(), p.in, plan, p.now)
 	p.refused(err, acceptance.ErrInput)

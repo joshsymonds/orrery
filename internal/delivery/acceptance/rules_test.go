@@ -179,9 +179,12 @@ func TestEquivalenceCoversOneOccurrence(t *testing.T) {
 	e := acceptance.Equivalence{
 		Subject: id, Key: r.Key, Obligation: r.Subject.Obligations[0].ID, Observation: "check/alpha-candidate/0",
 		Revision: a.Candidates[0].Revision, Author: "engineer", UnixMillis: p.now.UnixMilli(),
-		Claims: []acceptance.Claim{{
-			Assertion: "the first emitted line is the name", Explanation: "the batch adds only the guide to this emitter",
-		}},
+		Claims: []acceptance.Claim{
+			{
+				Assertion:   "the first emitted line is the name",
+				Explanation: "the batch adds only the guide to this emitter",
+			},
+		},
 	}
 	for name, change := range map[string]func(*acceptance.Equivalence){
 		"no claim":            func(e *acceptance.Equivalence) { e.Claims = nil },
@@ -400,5 +403,139 @@ func TestReviewDefectJoinsTheCorrection(t *testing.T) {
 	if len(causes) != 2 || !slices.Equal(causes[1].Findings, []string{"defect-1"}) ||
 		!strings.Contains(causes[1].Detail, "./show") {
 		t.Fatalf("causes %+v", causes)
+	}
+}
+
+// A mandate that ended while checks ran leaves the result as history.
+func TestClosedDesignGetsNoCorrection(t *testing.T) {
+	t.Parallel()
+	p := newProject(t)
+	a, b := p.accepted("alpha", p.emitter()), p.accepted("beta", p.reader())
+	p.assemble(p.plan("batch-1", a, b))
+	id := acceptance.Ref{Candidate: "batch-1"}
+	works := p.request(id, "shipper").Started
+	for _, w := range works {
+		p.perform(w)
+	}
+	a.Delivered = &v1.Fulfillment{Explanation: "accepted another way"}
+	for _, w := range works {
+		if s := p.settle(w); s.Work.Stale == "" || s.Correction != "" {
+			t.Fatalf("a closed Design was given work: %+v", s)
+		}
+	}
+	a.Observations = append(a.Observations, &v1.Observation{
+		Id: "hosted/1", Origin: "hosted", Revision: a.Candidates[0].Revision, ExitCode: proto.Int32(1),
+		Evidence: &v1.Evidence{Subject: &v1.Subject{Id: "alpha-candidate"}},
+	})
+	if got, err := p.ledger.Advise(t.Context(), p.in, ref(a), "hosted/1", p.now); err != nil || got != "" {
+		t.Fatalf("Advise = %q, %v", got, err)
+	}
+	if len(p.ledger.Corrections) != 0 || len(p.inspect(ref(a)).Advisories) != 1 {
+		t.Fatalf("late facts gave %+v", p.ledger.Corrections)
+	}
+}
+
+// Designs in different environments each keep their own obligation, and the tighter limits govern.
+func TestEnvironmentsAndLimitsStayDistinct(t *testing.T) {
+	t.Parallel()
+	p := newProject(t)
+	a, b := p.accepted("alpha", p.emitter()), p.accepted("beta", p.reader())
+	b.Environment.Version = "environment-2"
+	b.Attempts[0].Manifest.Environment = "environment-2"
+	b.Agreements[0].CheckTimeoutSeconds = 30
+	p.assemble(p.plan("batch-1", a, b))
+	id := acceptance.Ref{Candidate: "batch-1"}
+	before := p.inspect(id)
+	seen := map[string]int{}
+	for _, w := range p.request(id, "shipper").Started {
+		if w.Kind == acceptance.KindReview {
+			continue
+		}
+		seen[string(w.Kind)+" "+w.Obligation.Environment]++
+		if want := w.Obligation.Environment == "environment-2" && w.Kind == acceptance.KindCheck; want !=
+			(w.Obligation.TimeoutSeconds == 30) {
+			t.Fatalf("limit %d in %s", w.Obligation.TimeoutSeconds, w.Obligation.Environment)
+		}
+	}
+	if len(seen) != 4 {
+		t.Fatalf("started %v", seen)
+	}
+	// Tuning a limit leaves the subject and its evidence alone.
+	b.Agreements[0].CheckTimeoutSeconds = 60
+	if after := p.inspect(id); after.Key != before.Key {
+		t.Fatal("a check timeout changed the subject")
+	}
+}
+
+// A retained amendment keeps a Candidate accepted and still makes it a different subject. Nothing approved, judged or
+// combined under the earlier agreement carries over by itself.
+func TestRetainedAmendmentIsAnotherSubject(t *testing.T) {
+	t.Parallel()
+	p := newProject(t)
+	a, b := p.accepted("alpha", p.emitter()), p.accepted("beta", p.reader())
+	c := p.design("gamma", p.change(p.base, map[string]string{"guide": "new guide\n"}))
+	p.assemble(p.plan("batch-1", a, b))
+	approved, open := p.inspect(ref(a)), p.inspect(ref(c))
+	if err := p.ledger.Equate(t.Context(), p.in, acceptance.Equivalence{
+		Subject: ref(c), Key: open.Key, Obligation: open.Subject.Obligations[0].ID,
+		Observation: "check/beta-candidate/0", Revision: b.Candidates[0].Revision, Author: "engineer",
+		Claims: []acceptance.Claim{{Assertion: "the emitter names the record", Explanation: "same emitter"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := item(p.inspect(ref(c)), acceptance.KindCheck); got.Applicability != acceptance.Equivalent {
+		t.Fatalf("judgment ignored: %+v", got)
+	}
+
+	// An unrelated write advances only the store version.
+	p.in.Designs[0].Version++
+	if r := p.inspect(ref(a)); r.Key != approved.Key || r.Subject.Sources[0].Version != 8 {
+		t.Fatalf("store version changed the subject: %+v", r.Subject.Sources[0])
+	}
+	p.accept(p.inspect(acceptance.Ref{Candidate: "batch-1"}), false)
+
+	for _, d := range []*v1.Design{a, c} {
+		d.Agreements = append(d.Agreements, proto.CloneOf(d.Agreements[0]))
+		d.Generation, d.Candidates[0].RetainedGeneration = 2, 2
+	}
+	retained := p.inspect(ref(a))
+	p.accept(retained, true)
+	if retained.Key == approved.Key {
+		t.Fatal("the agreement's generation is not pinned")
+	}
+	_, err := p.ledger.Authorize(t.Context(), p.in, ref(a), approved.Key, p.base)
+	p.refused(err, acceptance.ErrStale)
+	if got := item(p.inspect(acceptance.Ref{Candidate: "batch-1"}), acceptance.KindSource); got.Standing !=
+		acceptance.Superseded {
+		t.Fatalf("a combination of the earlier agreement stands: %+v", got)
+	}
+	if got := item(p.inspect(ref(c)), acceptance.KindCheck); got.Standing != acceptance.Missing {
+		t.Fatalf("a judgment outlived its subject: %+v", got)
+	}
+}
+
+// A failure needs a decision first, so nothing else is spent on that subject.
+func TestFailureStopsFurtherWork(t *testing.T) {
+	t.Parallel()
+	p := newProject(t)
+	d := p.design("alpha", p.emitter(), "false")
+	p.check(d, 0)
+	got := p.request(ref(d), "shipper")
+	if len(got.Started) != 0 || item(got.Report, acceptance.KindReview).Standing != acceptance.Missing {
+		t.Fatalf("a failed Candidate started %+v", got.Started)
+	}
+}
+
+// The check still establishes what it ran. The request it answered belonged to the earlier agreement.
+func TestResultForEarlierAgreementIsLate(t *testing.T) {
+	t.Parallel()
+	p := newProject(t)
+	d := p.design("alpha", p.emitter())
+	w := p.request(ref(d), "engineer").Started[0]
+	d.Agreements = append(d.Agreements, proto.CloneOf(d.Agreements[0]))
+	d.Generation, d.Candidates[0].RetainedGeneration = 2, 2
+	p.check(d, 0)
+	if s := p.settle(w); s.Work.Stale == "" || item(s.Report, acceptance.KindCheck).Standing != acceptance.Satisfied {
+		t.Fatalf("settled %+v", s)
 	}
 }

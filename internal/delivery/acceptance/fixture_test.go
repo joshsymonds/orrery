@@ -28,6 +28,7 @@ func TestMain(m *testing.M) {
 		{"GIT_AUTHOR_EMAIL", "author@example.test"},
 		{"GIT_COMMITTER_NAME", "Example"},
 		{"GIT_COMMITTER_EMAIL", "author@example.test"},
+		{"GIT_COMMITTER_DATE", committed},
 	} {
 		if err := os.Setenv(kv[0], kv[1]); err != nil {
 			fmt.Fprintf(os.Stderr, "set %s: %v\n", kv[0], err)
@@ -42,6 +43,7 @@ const (
 	host         = "local"
 	environment  = "environment-1"
 	bounded      = "decision"
+	committed    = "@1700000000 +0000"
 )
 
 // project stands in for the controller around a disposable repository. It runs the commands it is told to run on
@@ -87,7 +89,6 @@ func (p *project) git(dir string, args ...string) string {
 
 func (p *project) write(name, content string) {
 	p.t.Helper()
-	//nolint:gosec // G306: the fixture's programs must be executable.
 	if err := os.WriteFile(filepath.Join(p.repo, name), []byte(content), 0o755); err != nil {
 		p.t.Fatal(err)
 	}
@@ -139,7 +140,11 @@ func (p *project) design(id, revision string, checks ...string) *v1.Design {
 			DesignId: id, Repository: p.repo, Base: p.base, Checks: checks, AuthorizeWork: true,
 			ReviewLimits: &v1.ReviewLimits{Capacity: 4, Starts: 32, Seconds: 1800},
 		}},
-		Environment: &v1.ProjectEnvironment{Host: host, Repository: filepath.Join(p.repo, ".git"), Version: environment},
+		Environment: &v1.ProjectEnvironment{
+			Host:       host,
+			Repository: filepath.Join(p.repo, ".git"),
+			Version:    environment,
+		},
 		Changes: []*v1.Change{{
 			Commission: &v1.Commission{Id: id + "-change", Owned: []string{"emit", "show", "guide", "check"}},
 			Generation: 1, Engineer: id + "-engineer", Candidate: id + "-candidate", Revision: revision,
@@ -184,7 +189,7 @@ func (p *project) execute(revision, command string) int32 {
 	if err != nil && !errors.As(err, &exit) {
 		p.t.Fatal(err)
 	}
-	return int32(cmd.ProcessState.ExitCode()) //nolint:gosec // G115: an exit status fits.
+	return int32(cmd.ProcessState.ExitCode())
 }
 
 func (p *project) observe(
@@ -195,14 +200,14 @@ func (p *project) observe(
 	p.now = p.now.Add(time.Second)
 	sub := &v1.Subject{Kind: v1.SubjectKind_SUBJECT_KIND_CANDIDATE, Id: candidate}
 	return &v1.CommandAttempt{
-			Id: id, Actor: "controller", Agreement: generation, Candidate: candidate, Host: host, Origin: "mandatory",
-			Started: p.now.UnixMilli(), Ended: p.now.UnixMilli(), Observation: id, Subject: sub,
-			Manifest: &v1.InputManifest{Revision: revision, Directory: ".", Environment: environment},
-		}, &v1.Observation{
-			Id: id, Attempt: id, Actor: "controller", Generation: generation, Revision: revision, Host: host,
-			ExitCode: proto.Int32(p.execute(revision, command)), UnixMillis: p.now.UnixMilli(),
-			Evidence: &v1.Evidence{Subject: sub},
-		}
+		Id: id, Actor: "controller", Agreement: generation, Candidate: candidate, Host: host, Origin: "mandatory",
+		Started: p.now.UnixMilli(), Ended: p.now.UnixMilli(), Observation: id, Subject: sub,
+		Manifest: &v1.InputManifest{Revision: revision, Directory: ".", Environment: environment},
+	}, &v1.Observation{
+		Id: id, Attempt: id, Actor: "controller", Generation: generation, Revision: revision, Host: host,
+		ExitCode: proto.Int32(p.execute(revision, command)), UnixMillis: p.now.UnixMilli(),
+		Evidence: &v1.Evidence{Subject: sub},
+	}
 }
 
 // check runs the nth agreed check on the design's Candidate.
@@ -355,7 +360,7 @@ func (p *project) counts(checks, reviews int) {
 // snapshot copies the records so a test can prove nothing wrote to them.
 func (p *project) snapshot() func() {
 	p.t.Helper()
-	var before []proto.Message
+	before := make([]proto.Message, 0, len(p.in.Designs))
 	for _, r := range p.in.Designs {
 		before = append(before, proto.Clone(r.Design))
 	}

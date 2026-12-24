@@ -78,13 +78,13 @@ func TestJourney2CombinationEarnsItsOwnAcceptance(t *testing.T) {
 	id := acceptance.Ref{Candidate: "batch-1"}
 	p.accept(p.inspect(id), false)
 	first := p.request(id, "shipper")
-	kinds := map[acceptance.Kind]int{}
+	kinds := map[string]int{}
 	for _, w := range first.Started {
-		kinds[w.Kind]++
+		kinds[string(w.Kind)]++
 	}
 	// Both Designs owe the same command in the same environment, so it runs once.
-	if len(first.Started) != 3 || kinds[acceptance.KindCheck] != 1 || kinds[acceptance.KindInterface] != 1 ||
-		kinds[acceptance.KindReview] != 1 {
+	if len(first.Started) != 3 || kinds["check"] != 1 || kinds["interface"] != 1 ||
+		kinds["review"] != 1 {
 		t.Fatalf("started %v", kinds)
 	}
 	if owed := first.Report.Subject.Obligations[0].Owed; len(owed) != 2 {
@@ -179,7 +179,6 @@ func (p *project) reproduces(r acceptance.Reproducer) {
 	if err := workspace.Checkout(p.t.Context(), r.Repository, dir, r.Revision); err != nil {
 		p.t.Fatal(err)
 	}
-	//nolint:gosec // G204: the argv under test comes from the fixture's own ledger.
 	cmd := exec.CommandContext(p.t.Context(), r.Argv[0], r.Argv[1:]...)
 	cmd.Dir = dir
 	if out, err := cmd.CombinedOutput(); err == nil {
@@ -190,7 +189,6 @@ func (p *project) reproduces(r acceptance.Reproducer) {
 func (p *project) resolve(r acceptance.Reproducer, emit string) string {
 	p.t.Helper()
 	dir := filepath.Join(p.root, "reproduce", r.Revision)
-	//nolint:gosec // G306: the fixture's program must be executable.
 	if err := os.WriteFile(filepath.Join(dir, "emit"), []byte(emit), 0o755); err != nil {
 		p.t.Fatal(err)
 	}
