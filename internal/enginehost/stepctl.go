@@ -57,7 +57,6 @@ func (s *Steps) rowRun(row store.StepRow) (*stepRun, error) {
 	}
 	cfg := stepRunConfig{
 		goals:    s.Goals,
-		closing:  s.closing,
 		id:       row.ID,
 		sessions: s.sessions,
 		writer:   s.writer,

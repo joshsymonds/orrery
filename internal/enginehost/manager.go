@@ -1920,11 +1920,14 @@ func (m *Manager) recordOwnerInterrupt(ctx context.Context, live *liveSession) e
 	if err := m.writer.Commit(ctx, live.id, store.EngineInterrupt{ID: live.id, Turning: turning}); err != nil {
 		return fmt.Errorf("record interrupt: %w", err)
 	}
-	m.wakeCron(live.id)
 	if turning {
 		m.mu.Lock()
 		live.ownerInterrupt = true
 		m.mu.Unlock()
+	} else {
+		// An active turn wakes the scheduler when its end is stored. Only an
+		// idle interruption needs a separate wake to pause a waiting Goal.
+		m.wakeCron(live.id)
 	}
 	return nil
 }
