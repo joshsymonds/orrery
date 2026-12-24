@@ -199,21 +199,8 @@ func (c *Controller) end(ctx context.Context, s *state, i *v1.Invocation, row st
 	if s.closed() {
 		return
 	}
-	if s.Generation != i.Generation {
-		if i.Role == reviewer && i.Consultation == "" && s.stillSubmitted(s.candidate(i.Subject.Id)) {
-			s.direct(i.Id, "prior Review", s.agreement().Base)
-		}
-		return
-	}
-	if !s.responsible(i) {
-		// A revision withdraws the old worker's authority. Its retained
-		// contribution is still information for the responsible Engineer.
-		if i.Role == implementer {
-			a := s.assignment(i.Subject.Id)
-			if a.Execution == i.Id {
-				s.inform(s.change(a.Change), i.Id, "assignment returned")
-			}
-		}
+	if s.Generation != i.Generation || !s.responsible(i) {
+		s.lateReturn(i)
 		return
 	}
 	if i.Consultation != "" {
@@ -221,6 +208,28 @@ func (c *Controller) end(ctx context.Context, s *state, i *v1.Invocation, row st
 		return
 	}
 	s.finishExecution(i, row)
+}
+
+// Earlier contributions are still information for the responsible Engineer.
+// After an amendment the Director must first decide what work to retain.
+func (s *state) lateReturn(i *v1.Invocation) {
+	switch i.Role {
+	case implementer:
+		a := s.assignment(i.Subject.Id)
+		if a.Execution != i.Id {
+			return
+		}
+		ch := s.change(a.Change)
+		if ch.Generation == s.Generation {
+			s.inform(ch, i.Id, "assignment returned")
+		} else if ch.CommissionVersion == i.CommissionVersion {
+			s.notify(ch.Engineer, i.Id, "assignment returned")
+		}
+	case reviewer:
+		if i.Generation != s.Generation && i.Consultation == "" && s.stillSubmitted(s.candidate(i.Subject.Id)) {
+			s.direct(i.Id, "prior Review", s.agreement().Base)
+		}
+	}
 }
 
 func (s *state) finishExecution(i *v1.Invocation, row store.StepRow) {

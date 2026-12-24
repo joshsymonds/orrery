@@ -139,7 +139,9 @@ interruption leaves the start without an outcome. Recovery runs the check in a n
 checkout, so use repeatable checks and keep publication in the Shipper's operations.
 After a hard kill a child can outlive the controller. Dirty checkouts are retained.
 Clean completed checkouts can be removed while the retained Git revisions remain reachable.
-Submission takes the committed revision. The checkout checks separately record scratch files. If the verified
+For a single Change, `{"submit":{"id":"fixed"}}` takes the committed revision.
+For assembly, include the Change IDs in `changes`. An explicit destination subset must
+still be authorized when offered for publication. Otherwise the current grant applies. The checkout checks separately record scratch files. If the verified
 commit is unchanged, Review proceeds on that exact revision in its own workspace.
 Later commits stay on the Engineer's return. Review examines the submitted revision.
 A commit outside the assigned paths remains reachable with an explicit scope fault.

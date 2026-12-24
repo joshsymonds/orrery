@@ -127,7 +127,7 @@ func actions(role string, specialist bool) []string {
 				`Implementer.`,
 			`{"answer":{"event":"question-id","detail":"decision"}} answers your Implementer.`,
 			`{"assess":{"assignment":"id","explanation":"what to use and why"}} records your decision on returned work.`,
-			`{"submit":{"id":"new-id","changes":["id"]}} submits your commit for checks and Review. Add destinations to select a subset of the grant.`,
+			`{"submit":{"id":"new-id"}} requests checks and Review. For assembly, include "changes" with your ID and integrated IDs. Add destinations for a subset of the grant.`,
 			retryCheck,
 			observe,
 			finding,

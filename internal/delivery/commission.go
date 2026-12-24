@@ -170,6 +170,7 @@ func (s *state) validateCommission(ctx context.Context, m *v1.Commission) error 
 }
 
 func (s *state) commission(ctx context.Context, m *v1.Commission) error {
+	m.Objective, _ = capture.Mask(m.Objective)
 	if err := s.validateCommission(ctx, m); err != nil {
 		return err
 	}
@@ -262,11 +263,21 @@ func (s *state) delegate(ctx context.Context, i *v1.Invocation, m *v1.Delegate) 
 	if err != nil || !ok {
 		return invalid("supply a retained base for this Assignment")
 	}
+	m.Title, _ = capture.Mask(m.Title)
+	m.Brief, _ = capture.Mask(m.Brief)
 	worker := s.enqueue(implementer, "assignment", m.Base, subject(assignmentKind, m.Id))
 	worker.Recipient = i.Id
 	worker.CommissionVersion = ch.CommissionVersion
 	s.Assignments = append(s.Assignments, &v1.Assignment{Brief: m, Change: ch.Commission.Id, Execution: worker.Id})
 	return nil
+}
+
+func maskAgreement(a *v1.AgreeRequest) {
+	a.Intent, _ = capture.Mask(a.Intent)
+	a.Constraints, _ = capture.Mask(a.Constraints)
+	for _, b := range a.Blueprints {
+		b.Expected, _ = capture.Mask(b.Expected)
+	}
 }
 
 func validateAgreement(ctx context.Context, a *v1.AgreeRequest) error {
@@ -333,6 +344,7 @@ func (c *Controller) Agree(
 		if err := validateAgreement(ctx, a); err != nil {
 			return err
 		}
+		maskAgreement(a)
 		cause := "agreement"
 		if s.Generation > 0 {
 			if a.Repository != s.agreement().Repository {
@@ -636,9 +648,10 @@ func (s *state) retainEngineer(ch *v1.Change, prior int64) {
 	}
 	s.retainWorker(ch, priorEngineer, prior)
 	if priorEngineer.State == ended && awaits(priorEngineer) {
-		if ch.Engineer != priorEngineer.Id || slices.ContainsFunc(s.Waits, func(w *v1.Dependency) bool {
-			return w.Recipient == priorEngineer.Id && !w.Satisfied
-		}) {
+		if ch.Engineer != priorEngineer.Id || s.forwardWork(priorEngineer) || s.awaitingAssignment(ch) ||
+			slices.ContainsFunc(s.Waits, func(w *v1.Dependency) bool {
+				return w.Recipient == priorEngineer.Id && !w.Satisfied
+			}) {
 			return
 		}
 	}

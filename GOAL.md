@@ -485,3 +485,23 @@ results and subscription usage. They are not estimates of tokens or cost.
   Focused lint, delivery and knowledge race tests, focused store race
   tests and parallel J1, J4, J6 specialist and retargeting tests passed.
   Reassess this source independently and on gnomon against dc7b904ef.
+
+- 19c54baf9 passed gnomon preflight, native flakes and check-changed (185s,
+  integration race 91s). Full cover exposed cleanup racing a holder writing
+  exit.json in TestDeliveryContinuityLateAssignment. Drain scripted peers
+  and clear holders with the existing helper. Three focused race repetitions
+  passed and gnomon full check passed on b42c28478 (integration 94.8s,
+  coverage 84.7%, budgets green).
+- Astra a24612b0 confirmed J1, rejected conformance and engineering.
+  62def9bc1 reproduced nine failures. A retained Candidate used stale grant
+  destinations on retarget and missed newly granted destinations. Preserve
+  explicit selection, default to current authority and validate before offer.
+  Honor outstanding Assignments and carry returns during amendment through
+  retention without unnecessary Engineer starts. Preserve links to Findings
+  across Reviewer changes on the same Candidate. Allow a wholly omitted
+  alternative's Review to retire. Mask commission and Assignment text, show
+  the agreed comparison base and allow single-Change submission by ID.
+  Focused regressions caught an extra Director on late recommission. Await
+  in-flight work independently of permission to act. 50 focused controller
+  journeys passed after correction including J1, J2 and both grant changes.
+  Focused lint passed. Fable review of 19c54baf9 pending.

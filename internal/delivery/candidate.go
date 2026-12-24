@@ -5,6 +5,7 @@ import (
 	"context"
 	"slices"
 
+	"github.com/joshsymonds/orrery/internal/delivery/capture"
 	"github.com/joshsymonds/orrery/internal/delivery/publication"
 	"github.com/joshsymonds/orrery/internal/delivery/workspace"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
@@ -30,11 +31,14 @@ func (s *state) stillSubmitted(k *v1.Candidate) bool {
 }
 
 func (s *state) submit(ctx context.Context, i *v1.Invocation, m *v1.Submission) error {
+	if len(m.Changes) == 0 && len(s.change(i.Subject.Id).Commission.Integrates) == 0 {
+		m.Changes = []string{i.Subject.Id}
+	}
 	if !validID(m.Id) || s.candidate(m.Id) != nil || !slices.Contains(m.Changes, i.Subject.Id) {
 		return invalid("name a new Candidate including your Change")
 	}
 	a := s.agreement()
-	if err := selectDestinations(a, m); err != nil {
+	if err := validateDestinations(a, m); err != nil {
 		return err
 	}
 	m.Base = cmp.Or(m.Base, a.Base)
@@ -153,11 +157,16 @@ func (s *state) offer(k *v1.Candidate) {
 	if !s.publishable(k) || s.release(k.Submission.Id) != nil {
 		return
 	}
-	if len(k.Submission.Destinations) == 0 {
+	// Keep an explicit subset distinct from the default current grant.
+	destinations := k.Submission.Destinations
+	if len(destinations) == 0 {
+		destinations = s.agreement().Destinations
+	}
+	if len(destinations) == 0 || validateDestinations(s.agreement(), k.Submission) != nil {
 		s.notify(owner, k.Submission.Id, "publication authority needed")
 		return
 	}
-	s.requestRelease(k, k.Submission.Destinations)
+	s.requestRelease(k, destinations)
 }
 
 func (s *state) grant(g *v1.PublicationGrant) error {
@@ -273,6 +282,11 @@ func (s *state) fulfill(i *v1.Invocation, m *v1.Fulfillment) error {
 			return stale("resolve outstanding execution " + other.Id)
 		}
 	}
+	m.Explanation, _ = capture.Mask(m.Explanation)
+	m.Limitations, _ = capture.Mask(m.Limitations)
+	for _, entry := range m.Accounted {
+		entry.Explanation, _ = capture.Mask(entry.Explanation)
+	}
 	s.Delivered = m
 	s.retireQueued()
 	return nil
@@ -318,17 +332,11 @@ func (s *state) supported(m *v1.Fulfillment) error {
 }
 
 func (s *state) reviewFinding(i *v1.Invocation, f *v1.Finding) bool {
-	if f.Actor == i.Id {
-		return true
-	}
 	author := s.invocation(f.Actor)
-	return author != nil && author.Consultation != "" && author.Recipient == i.Id
+	return author != nil && author.Role == reviewer && author.Subject.Id == i.Subject.Id
 }
 
-func selectDestinations(a *v1.AgreeRequest, m *v1.Submission) error {
-	if len(m.Destinations) == 0 {
-		m.Destinations = slices.Clone(a.Destinations)
-	}
+func validateDestinations(a *v1.AgreeRequest, m *v1.Submission) error {
 	for n, dest := range m.Destinations {
 		if !slices.Contains(a.Destinations, dest) || slices.Contains(m.Destinations[:n], dest) {
 			return denied("select distinct authorized destinations")
@@ -445,11 +453,6 @@ func (s *state) retain(a *v1.Accounting) error {
 	for _, id := range k.Submission.Changes {
 		s.change(id).Generation = s.Generation
 	}
-	for _, dest := range k.Submission.Destinations {
-		if !slices.Contains(now.Destinations, dest) {
-			return nil
-		}
-	}
 	if s.release(k.Submission.Id) == nil {
 		s.offer(k)
 	}
@@ -499,6 +502,13 @@ func (s *state) accountedExecution(m *v1.Fulfillment, i *v1.Invocation) bool {
 	switch i.Role {
 	case engineer:
 		return omitted(m, i.Subject.Id)
+	case reviewer:
+		for _, id := range s.candidate(i.Subject.Id).Submission.Changes {
+			if !omitted(m, id) {
+				return false
+			}
+		}
+		return true
 	case implementer:
 		return true // reconciled requires the Assignment or its Change to be accounted for
 	default:
@@ -516,7 +526,8 @@ func (s *state) outstandingWaits(m *v1.Fulfillment) (map[string]bool, map[string
 		if w.Satisfied || !s.currentRecipient(i) || !s.responsible(i) {
 			continue
 		}
-		if i.Role == engineer && omitted(m, i.Subject.Id) || i.Role == director && omitted(m, w.Reason.Change) {
+		if (i.Role == engineer || i.Role == reviewer) && s.accountedExecution(m, i) ||
+			i.Role == director && omitted(m, w.Reason.Change) {
 			continue
 		}
 		id := cmp.Or(w.OperationId, w.Reason.Event)

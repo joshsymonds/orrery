@@ -17,14 +17,8 @@ func (s *state) blockedEngineer(ch *v1.Change, i *v1.Invocation) {
 	if s.forwardWork(i) {
 		return
 	}
-	for _, a := range s.Assignments {
-		if a.Change == ch.Commission.Id {
-			child := s.invocation(a.Execution)
-			if child != nil &&
-				child.Generation == i.Generation && (child.State == running || child.State == queued) {
-				return
-			}
-		}
+	if s.awaitingAssignment(ch) {
+		return
 	}
 	if !slices.ContainsFunc(s.Waits, func(w *v1.Dependency) bool {
 		return w.Recipient == i.Id && !w.Inline && (!w.Satisfied || !s.consumed(w))
@@ -100,4 +94,14 @@ func (s *state) answer(actor *v1.Invocation, answer *v1.Signal) error {
 	s.Signals = append(s.Signals, answer)
 	s.match(selected, answer)
 	return nil
+}
+
+func (s *state) awaitingAssignment(ch *v1.Change) bool {
+	return slices.ContainsFunc(s.Assignments, func(a *v1.Assignment) bool {
+		if a.Change != ch.Commission.Id {
+			return false
+		}
+		child := s.invocation(a.Execution)
+		return child != nil && child.Generation == s.Generation && (child.State == running || child.State == queued)
+	})
 }

@@ -137,7 +137,10 @@ func (p *page) engineer(v view) {
 	p.line("Constraints", clip(v.agreement.GetConstraints(), maxExtract))
 	p.blueprints(v.expected([]string{id}))
 	p.line("Owned paths", strings.Join(c.GetCommission().GetOwned(), ", "))
-	p.line("Base", v.base())
+	p.line("Base", v.agreement.GetBase())
+	if v.base() != v.agreement.GetBase() {
+		p.line("Checkout", v.base())
+	}
 	if revision := c.GetCommission().GetRevision(); revision != "" {
 		p.line("Existing work", revision+". Compare it with the base and call the comparison retrospective")
 	}
