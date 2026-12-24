@@ -192,3 +192,27 @@ func TestInferenceClaudeSuperseded(t *testing.T) {
 		t.Fatalf("superseded: %d %v", count, err)
 	}
 }
+
+func TestInferenceIncompleteBridge(t *testing.T) {
+	l := observations(t)
+	ctx := t.Context()
+	s := ledger.Start{StartedAt: 10, Context: "step", AgentType: "reviewer", AgentID: "step"}
+	for range 2 {
+		for _, r := range []session.TurnUsage{
+			{Thread: "t", ID: "partial", Model: "m", Input: 5, Reasoning: 3, MissingOutput: true},
+			{Thread: "t", ID: "empty", Model: "m", MissingInput: true, MissingOutput: true, MissingRead: true, MissingWrite: true, MissingReasoning: true},
+		} {
+			if err := l.RecordCompletion(ctx, "muse", "host", s, r); err != nil {
+				t.Error(err)
+			}
+		}
+		l.reopen(t)
+	}
+	totals, err := ledger.NewReader(l.path).ModelSessionTotals(ctx, 0, 20)
+	if err != nil || len(totals) != 1 || totals[0].Requests != 2 || totals[0].PartialUsage != 1 ||
+		totals[0].MissingUsage != 1 ||
+		totals[0].ReasoningTokens != 3 ||
+		totals[0].InputTokens != 5 {
+		t.Errorf("bridge totals: %+v %v", totals, err)
+	}
+}

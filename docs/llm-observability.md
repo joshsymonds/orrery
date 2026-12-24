@@ -25,3 +25,18 @@ The second peer deliberately reuses the thread across distinct steps. This tests
 | `TestInferenceRecoveryAndOverlap`, `TestInferenceMetrics`, `TestInferenceMigration` | Missing elapsed view, unfinished write reported as active and unknown queue time treated as elapsed. Now rollback leaves incomplete evidence, counters stay bounded, overlapping tools contribute 30 ms and the Down to 9 and Up preserve historical spend. |
 
 Focused Go runs passed across ledger, gateway, telemetry, enginehost, Codex, provider bridge, server and daemon. The annotated Release and local verification logs identify the published revision and final checks.
+
+## Independent Review and single correction
+
+Opus step `6cf5044ebd0bc10c665a5cb43c262f1d` reviewed Candidate `f85280479d9fa0d4f5f0009786c577c3e09ff86b` on vermissian. Eight findings were reproduced in isolation. All eight received changes in one round.
+
+| Findings in return order | Reproduction and disposition |
+|---|---|
+| 1 and 6 | `TestInferenceQueued` showed a self-started turn completing queued work and output assigned before a take. Require a started turn for implicit attribution. |
+| 2 | `TestInferenceHeldStep` saw only one of two mid-turn retries resume. Queue retries with consumed offsets and preserve ordering across coalescing. |
+| 3 and 4 | `TestInferenceBilling` saw unknown billing on a free seat and unknown list cost for token counting. Keep both zeroes. A partial generation keeps measured input and leaves the total price unknown when the final output count is absent. |
+| 5 | `TestInferenceQueued` closed a second wait when the first was withdrawn. Carry answer identity alongside the committed operation. A cleared display question alone closes nothing. |
+| 7 | `TestInferenceHelperDeadline` recorded cancel for timeout. Classify the returned error to distinguish deadlines, cancellation and launch failure. |
+| 8 | `TestInferenceIncompleteBridge` lost input with reasoning and omitted output, and classified empty usage as partial. Preserve the report with nullable fields and separate missing usage. |
+
+The focused reproductions passed after correction. The first full race run also identified two aggregate expectations in `TestUsageSourcesLedger` that omitted the new report counts. Their original spend and token assertions remain intact. An unchanged holder process-exit assertion failed once and passed ten focused race repetitions.

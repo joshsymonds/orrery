@@ -21,7 +21,7 @@ func (l *Ledger) RecordClaude(ctx context.Context, id string, at int64, r *sessi
 	if ref == "" {
 		return nil
 	}
-	state := "missing"
+	state := usageMissing
 	if r.Input != nil || r.Output != nil || r.CacheRead != nil || r.CacheWrite != nil {
 		state = usagePartial
 	}

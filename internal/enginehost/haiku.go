@@ -18,7 +18,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/ledger"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/stamp"
-	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/telemetry"
 )
 
@@ -162,9 +161,7 @@ func (h *Haiku) call(ctx context.Context, settings, baseURL, model, schema, inpu
 		if err != nil {
 			e.Outcome, e.Failure = stateFailed, "helper"
 		}
-		if ctx.Err() != nil {
-			e.Outcome, e.Failure = store.PromptCancelled, observedCancel
-		}
+		classifyInterval(&e, err)
 		h.observeHelper(context.WithoutCancel(ctx), e, session.ClaudeReport(stdout.Bytes()))
 	}
 	return output, err

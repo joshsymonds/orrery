@@ -101,7 +101,7 @@ func codexAdvance(ctx context.Context, tx *sql.Tx, usage session.Usage) (Finish,
 func (l *Ledger) partialSample(ctx context.Context, s Start, u session.Usage) error {
 	state := usagePartial
 	if u.MissingInput && u.MissingCached && u.MissingOutput && u.MissingReasoning {
-		state = "missing"
+		state = usageMissing
 	}
 	key := fmt.Sprintf(
 		"%q:%q:%d:%d:%d:%d:%t:%t:%t:%t",

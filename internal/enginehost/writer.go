@@ -62,10 +62,11 @@ type outcome struct {
 
 // entry is one queued op. result is the op's outcome, and queued is when the op was queued.
 type entry struct {
-	id     string
-	op     store.EngineOp
-	result *outcome
-	queued time.Time
+	observation *ledger.Execution
+	id          string
+	op          store.EngineOp
+	result      *outcome
+	queued      time.Time
 }
 
 // textKey names the unfinished-text row an EngineText or EngineTextDone op addresses.
@@ -359,13 +360,17 @@ func (w *Writer) enqueueLocked(id string, op store.EngineOp) *outcome {
 			return coalesced
 		}
 	}
-	if consumed, ok := op.(store.EngineConsumed); ok {
+	var observation *ledger.Execution
+	if v, ok := op.(observedOp); ok {
+		op, observation = v.EngineOp, &v.observation
+	}
+	if consumed, ok := op.(store.EngineConsumed); ok && observation == nil {
 		if coalesced, done := w.coalesceConsumedLocked(id, consumed); done {
 			return coalesced
 		}
 	}
 	result := &outcome{done: make(chan struct{})}
-	w.queue = append(w.queue, entry{id: id, op: op, result: result, queued: w.now()})
+	w.queue = append(w.queue, entry{id: id, op: op, result: result, queued: w.now(), observation: observation})
 	if countsAgainstLimit(op) {
 		w.unstored[id]++
 	}
@@ -380,6 +385,9 @@ func (w *Writer) coalesceLocked(id string, text store.EngineText) (*outcome, boo
 		queued := &w.queue[i]
 		if queued.id != id {
 			continue
+		}
+		if queued.observation != nil {
+			return nil, false
 		}
 		switch prev := queued.op.(type) {
 		case store.EngineTextClear:
@@ -408,6 +416,9 @@ func (w *Writer) coalesceConsumedLocked(id string, consumed store.EngineConsumed
 		queued := &w.queue[i]
 		if queued.id != id {
 			continue
+		}
+		if queued.observation != nil {
+			return nil, false
 		}
 		switch prev := queued.op.(type) {
 		case store.EngineAdd, store.EngineLaunch, store.EngineUntrack:
@@ -632,6 +643,9 @@ func opsOf(batch []entry) []store.EngineOp {
 // countsAgainstLimit reports whether op counts against a session's limit. The unfinished-text ops, the consumed offset and
 // its untrack do not.
 func countsAgainstLimit(op store.EngineOp) bool {
+	if v, ok := op.(observedOp); ok {
+		op = v.EngineOp
+	}
 	switch op.(type) {
 	case store.EngineText, store.EngineTextDone, store.EngineTextClear, store.EngineConsumed, store.EngineUntrack:
 		return false

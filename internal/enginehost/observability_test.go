@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -162,10 +163,18 @@ func TestInferenceHeldStep(t *testing.T) {
 	config := filepath.Join(home, ".config")
 	rolestest.Write(t, config, reviewerRole("check"))
 	fake := filepath.Join(home, "fake")
-	script := `#!/bin/sh
-echo '{"type":"system","subtype":"api_retry","attempt":1,"max_retries":2,"retry_delay_ms":25,"error_status":429,"error":"private"}'
-exec '` + fakeClaudePath(t) + `' "$@"
-`
+	source, err := os.ReadFile("testdata/fakeclaude.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := strings.Replace(
+		string(source),
+		`text_block 0 "fake reply $n" "fake " "reply $n"`,
+		`text_block 0 "first" "first"
+ echo '{"type":"system","subtype":"api_retry","attempt":1,"max_retries":2,"retry_delay_ms":25,"error_status":429,"error":"private"}'
+ text_block 1 "second" "second"`,
+		1,
+	)
 	if err = os.WriteFile(fake, []byte(script), 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +221,7 @@ exec '` + fakeClaudePath(t) + `' "$@"
 		"kind='launch' AND outcome='success'":                                                         1,
 		"kind='turn' AND outcome='success'":                                                           2,
 		"kind='turn' AND retry_of IS NOT NULL":                                                        1,
-		"kind='retry' AND ended_ms>=started_ms":                                                       1,
+		"kind='retry' AND outcome='resumed' AND ended_ms>=started_ms":                                 2,
 		"kind='claude_summary' AND usage_state='complete' AND output_tokens=0 AND request_id IS NULL": 2,
 	} {
 		var count int
@@ -221,5 +230,94 @@ exec '` + fakeClaudePath(t) + `' "$@"
 			count != want {
 			t.Errorf("%s: %d, %v", clause, count, err)
 		}
+	}
+}
+
+func TestInferenceQueued(t *testing.T) {
+	ctx := t.Context()
+	st, path := openStore(t)
+	l, err := ledger.Open(ctx, ledger.Path(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	clock := newSessionClock(time.UnixMilli(1000))
+	w := NewWriter(WriterConfig{Applier: st, Usage: l, Now: clock.Now})
+	stop := startRun(t, w)
+	defer stop()
+	const id = "queue"
+	commit := func(ops ...store.EngineOp) {
+		t.Helper()
+		if err := w.Commit(ctx, id, ops...); err != nil {
+			t.Fatal(err)
+		}
+		clock.advance(100 * time.Millisecond)
+	}
+	prompt := func(ref string) store.EnginePrompt {
+		return store.EnginePrompt{ID: id, WriteID: ref, Text: "input", Sender: "owner"}
+	}
+	take := func(ref string) store.EnginePromptState {
+		return store.EnginePromptState{ID: id, WriteID: ref, State: store.PromptStarted}
+	}
+	output := store.EngineBlock{ID: id, Role: "assistant", Kind: "text", Text: "private"}
+	commit(store.EngineAdd{ID: id, Kind: "engine", State: "working"}, prompt("a"))
+	commit(output, store.EngineTurnEnded{ID: id, Origin: "task-notification"})
+	commit(take("a"), prompt("b"))
+	commit(output, store.EngineTurnEnded{ID: id, Answered: []string{"a"}, IsError: true})
+	commit(take("b"))
+	commit(output, store.EngineRequest{ID: id, RequestID: "1"}, store.EngineRequest{ID: id, RequestID: "2"})
+	commit(
+		store.EngineRequestCancelled{ID: id, RequestID: "1"},
+		store.EngineSet{ID: id, Changes: store.EngineChanges{Question: new("")}},
+	)
+	commit(store.EngineRequestCancelled{ID: id, RequestID: "2"})
+	commit(store.EngineTurnEnded{ID: id, Answered: []string{"b"}})
+	db, err := sql.Open("sqlite3", ledger.Path(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, clause := range []string{
+		"kind='turn' AND ref='a' AND first_ms=1300 AND outcome='failed' AND ended_ms=1300",
+		"kind='queue' AND ref='a' AND ended_ms=1200",
+		"kind='queue' AND ref='b' AND turn_id='b' AND ended_ms=1400",
+		"kind='turn' AND ref='b' AND first_ms=1500",
+		"kind='wait' AND ref='2' AND ended_ms=1700 AND outcome='canceled'",
+	} {
+		var n int
+		if err = db.QueryRow("SELECT count(*) FROM llm_trace WHERE " + clause).Scan(&n); err != nil || n != 1 {
+			t.Errorf("%s: %d %v", clause, n, err)
+		}
+	}
+}
+
+func TestInferenceHelperDeadline(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ledger.db")
+	l, err := ledger.Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	h := NewHaiku(
+		HaikuConfig{
+			Claude:  haikuWriteFake(t, haikuDir(t), haikuFake{extra: "exec sleep 30"}),
+			Environ: haikuEnviron(),
+			Timeout: time.Nanosecond,
+			Usage:   l,
+		},
+	)
+	if _, err = h.Call(t.Context(), haikuSchema, "private"); err == nil {
+		t.Fatal("expected timeout")
+	}
+	db, err := sql.Open("sqlite3", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var outcome, failure string
+	if err = db.QueryRow("SELECT outcome,failure FROM llm_trace WHERE kind='helper'").
+		Scan(&outcome, &failure); err != nil || outcome != "timeout" ||
+		failure != "deadline" {
+		t.Fatalf("helper deadline: %s %s %v", outcome, failure, err)
 	}
 }

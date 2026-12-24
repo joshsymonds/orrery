@@ -64,7 +64,7 @@ SELECT e.id,e.request_id,e.kind,coalesce(s.session_id,e.session_id) AS session_i
         CASE WHEN e.kind IN ('launch','context','step','checks','held','limited') THEN e.kind ELSE 'turn' END)
     END AS stage,
     coalesce(e.turn_id, (SELECT min(t.turn_id) FROM llm_events t
-        WHERE t.session_id=s.session_id AND t.kind='turn' AND t.started_ms<=e.observed_ms
+        WHERE t.session_id=s.session_id AND t.kind='turn' AND t.dispatch_ms<=e.observed_ms
         AND (t.ended_ms IS NULL OR t.ended_ms>=e.observed_ms) HAVING count(*)=1)) AS turn_id,
     coalesce(c.turn_id,e.provider_turn) AS provider_turn,p.completion_id,e.ref,e.parent_ref,e.retry_of,e.superseded_by,e.reported_ms,e.reported_api_ms,
     coalesce(e.harness,s.harness) AS harness,e.provider,

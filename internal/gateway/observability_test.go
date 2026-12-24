@@ -11,6 +11,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/gateway"
 	"github.com/joshsymonds/orrery/internal/ledger"
+	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
@@ -188,5 +189,62 @@ func TestInferenceMissingFields(t *testing.T) {
 		Scan(&count); err != nil ||
 		count != 1 {
 		t.Fatalf("missing vs zero: %d %v", count, err)
+	}
+}
+
+func TestInferenceBilling(t *testing.T) {
+	l, db := traceLedger(t)
+	fake := newFakeAnthropic(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/messages/count_tokens" {
+			ledgerAnswer(t, 200, nil, `{"input_tokens":123}`)(w, r)
+			return
+		}
+		ledgerAnswer(
+			t,
+			200,
+			map[string]string{"Content-Type": "text/event-stream"},
+			`data: {"type":"message_start","message":{"model":"claude-sonnet-5-5","usage":{"input_tokens":4000}}}`+"\n\n",
+		)(
+			w,
+			r,
+		)
+	})
+	routes := callerKeyRegistry(fake.url())
+	routes.Seats[1].Billing = "self_hosted"
+	key := writeKeyFile(t, exampleInjectedKey)
+	gw, err := gateway.New(
+		gateway.Config{
+			Routes:            fakeRoutes{snapshot: store.RoutesSnapshot{Routes: routes}},
+			Ledger:            l,
+			CallerKeyFile:     writeKeyFile(t, exampleCallerKey),
+			AnthropicUpstream: fake.url(),
+			Getenv:            func(string) string { return key },
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = gw.Load(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if w := postInject(t, gw); w.Code != 200 {
+		t.Fatalf("inject %d", w.Code)
+	}
+	w := httptest.NewRecorder()
+	gw.ServeHTTP(
+		w,
+		newProxyRequest(t, http.MethodPost, "/ctx/main/v1/messages/count_tokens", ledgerBody(t, "forward", "")),
+	)
+	if w.Code != 200 {
+		t.Fatalf("count %d", w.Code)
+	}
+	for _, clause := range []string{
+		"billing='self_hosted' AND outcome='incomplete' AND input_tokens=4000 AND output_tokens IS NULL AND billed_cost_nano_usd=0 AND list_cost_nano_usd IS NULL",
+		"kind='count_tokens' AND first_ms IS NULL AND list_cost_nano_usd=0 AND billed_cost_nano_usd=0",
+	} {
+		var n int
+		if err = db.QueryRow("SELECT count(*) FROM llm_trace WHERE " + clause).Scan(&n); err != nil || n != 1 {
+			t.Errorf("%s: %d %v", clause, n, err)
+		}
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/engine/session"
 )
 
+const usageMissing = "missing"
 const usagePartial = "partial"
 
 // Attempt records boundary observations. Aggregate reports never have timing intervals.
@@ -99,6 +100,9 @@ func recordReport(
 	}
 	if u.MissingInput || u.MissingOutput {
 		state = usagePartial
+		if u.MissingInput && u.MissingOutput && u.MissingRead && u.MissingWrite && u.MissingReasoning {
+			state = usageMissing
+		}
 	}
 	_, err = tx.ExecContext(
 		ctx,

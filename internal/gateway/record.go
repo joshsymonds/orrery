@@ -192,9 +192,9 @@ func (g *Gateway) finishRecord(ctx context.Context, rec *ledgerRecord, capture *
 	if rec.ping {
 		finish.PingAccess = pingAccess(capture.status, capture.kept)
 	}
-	if capture.status != http.StatusOK || capture.attempt.Usage == "complete" {
+	if capture.countTokens || capture.status != http.StatusOK || capture.attempt.Usage == "complete" {
 		setListCosts(&finish, summary)
-	} else if capture.attempt.Billing != billingSubscription && summary.ProviderCostNanoUSD == nil {
+	} else if capture.attempt.Billing != billingSubscription && capture.attempt.Billing != billingSelfHosted && summary.ProviderCostNanoUSD == nil {
 		finish.BilledCostNanoUSD = nil
 	}
 
@@ -225,6 +225,7 @@ func setListCosts(finish *ledger.Finish, summary Summary) {
 // answerCapture is the ResponseWriter a seat answers a request through. It sends every byte on to the caller, and keeps
 // the bytes the caller was sent, so that the answer's usage and claims can be read once it completes.
 type answerCapture struct {
+	countTokens                                 bool
 	record                                      *ledgerRecord
 	attempt                                     ledger.Attempt
 	model, effort, thread                       string

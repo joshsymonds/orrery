@@ -118,7 +118,8 @@ func (g *Gateway) serve(w *answerCapture, r *http.Request) {
 		return
 	}
 
-	name, _ := SplitContext(r.URL.EscapedPath())
+	name, rest := SplitContext(r.URL.EscapedPath())
+	w.countTokens = rest == messagesCountPath
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, requestLimitBytes))
 	if err != nil {
 		g.abort(r.Context(), w, readFailureStatus(err), errorTypeAPI, msgBodyUnreadable,

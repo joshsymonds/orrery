@@ -1064,8 +1064,16 @@ func (m *Manager) declineLocked(ctx context.Context, live *liveSession) error {
 	}
 	working := string(protocol.StateWorking)
 	question := ""
-	if err := m.writer.Put(ctx, live.id, store.EngineSet{ID: live.id,
-		Changes: store.EngineChanges{State: &working, Question: &question}}); err != nil {
+	if err := m.writer.Put(ctx, live.id, observedOp{
+		store.EngineSet{
+			ID: live.id,
+			Changes: store.EngineChanges{
+				State:    &working,
+				Question: &question,
+			},
+		},
+		ledger.Execution{Action: observedAnswer, Ref: "", Outcome: "declined"},
+	}); err != nil {
 		return fmt.Errorf("record session %s working: %w", live.id, err)
 	}
 	if !live.step {
@@ -1701,8 +1709,16 @@ func (m *Manager) Answer(ctx context.Context, id, requestID, answer string) erro
 	m.closeRequest(live, requestID)
 	working := string(protocol.StateWorking)
 	question := ""
-	if err = m.writer.Put(ctx, id, store.EngineSet{ID: id,
-		Changes: store.EngineChanges{State: &working, Question: &question}}); err != nil {
+	if err = m.writer.Put(ctx, id, observedOp{
+		store.EngineSet{
+			ID: id,
+			Changes: store.EngineChanges{
+				State:    &working,
+				Question: &question,
+			},
+		},
+		ledger.Execution{Action: observedAnswer, Ref: requestID, Outcome: "answered"},
+	}); err != nil {
 		return fmt.Errorf("record answer of session %s: %w", id, err)
 	}
 	if !live.step {
@@ -2606,8 +2622,16 @@ func (m *Manager) markWorking(ctx context.Context, live *liveSession, row store.
 	}
 	working := string(protocol.StateWorking)
 	question := ""
-	if err := m.writer.Put(ctx, live.id, store.EngineSet{ID: live.id,
-		Changes: store.EngineChanges{State: &working, Question: &question}}); err != nil {
+	if err := m.writer.Put(ctx, live.id, observedOp{
+		store.EngineSet{
+			ID: live.id,
+			Changes: store.EngineChanges{
+				State:    &working,
+				Question: &question,
+			},
+		},
+		ledger.Execution{Action: observedAnswer, Ref: "", Outcome: "abandoned"},
+	}); err != nil {
 		return fmt.Errorf("record session %s working: %w", live.id, err)
 	}
 	if !live.step {
@@ -3430,7 +3454,7 @@ func (m *Manager) storeLine(ctx context.Context, live *liveSession, line session
 			m.mu.Unlock()
 			consumed.Awaited = &awaited
 		}
-		ops = append(ops, consumed)
+		ops = appendConsumed(ops, consumed, line)
 	}
 	written := true
 	if err := m.writeLine(ctx, live, ops, ended || holdsExit(line)); err != nil {

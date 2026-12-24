@@ -109,7 +109,14 @@ func (w *executionWriter) activity() {
 		w.open("queue")
 	case "taken", "canceled", "discarded":
 		w.close("queue", w.Action)
-		if w.Action != "taken" {
+		if w.Action == "taken" {
+			w.write(
+				`UPDATE llm_events SET dispatch_ms=? WHERE session_id=? AND kind='turn' AND ref=? AND outcome='open' AND dispatch_ms IS NULL`,
+				w.At,
+				w.Session,
+				w.Ref,
+			)
+		} else {
 			w.write(
 				`UPDATE llm_events SET ended_ms=?,outcome=? WHERE session_id=? AND ref=? AND kind='turn' AND outcome='open'
  AND EXISTS(SELECT 1 FROM llm_events WHERE session_id=? AND ref=? AND kind='queue' AND outcome=?)`,
@@ -124,7 +131,8 @@ func (w *executionWriter) activity() {
 		}
 	case "output", "tool", "command":
 		w.write(
-			`UPDATE llm_events SET first_ms=? WHERE session_id=? AND outcome='open' AND kind='turn' AND first_ms IS NULL`,
+			`UPDATE llm_events SET first_ms=? WHERE session_id=? AND outcome='open' AND kind='turn' AND first_ms IS NULL AND dispatch_ms IS NOT NULL
+ AND id=(SELECT min(t.id) FROM llm_events t WHERE t.session_id=llm_events.session_id AND t.kind='turn' AND t.outcome='open' AND t.dispatch_ms IS NOT NULL HAVING count(*)=1)`,
 			w.At,
 			w.Session,
 		)
@@ -156,19 +164,19 @@ func (w *executionWriter) turnEnd() {
 		w.close("queue", "unknown")
 	}
 	if w.Answered == nil {
-		w.Ref = ""
-		w.close("turn", w.Outcome)
-		w.close("queue", "unknown")
+		// Self-started turns can finish while owner writes are still queued.
+		w.write(`UPDATE llm_events SET ended_ms=?,outcome=?,failure=? WHERE id=(
+ SELECT min(id) FROM llm_events WHERE session_id=? AND kind='turn' AND outcome='open' AND dispatch_ms IS NOT NULL HAVING count(*)=1)`, w.At, w.Outcome, w.Failure, w.Session)
 	}
 }
 
 func (w *executionWriter) open(kind string) {
 	w.write(`INSERT INTO llm_events(session_id,kind,ref,parent_ref,observed_ms,started_ms,turn_id,retry_of)
  SELECT ?,?,nullif(?,''),nullif(?,''),?,?,
- (SELECT min(turn_id) FROM llm_events WHERE session_id=? AND kind='turn' AND outcome='open' HAVING count(*)=1),
- (SELECT max(id) FROM llm_events WHERE session_id=? AND kind='turn' AND outcome='open' AND ?='retry')
+ CASE WHEN ?='queue' THEN ? ELSE (SELECT min(turn_id) FROM llm_events WHERE session_id=? AND kind='turn' AND outcome='open' AND dispatch_ms IS NOT NULL HAVING count(*)=1) END,
+ (SELECT min(id) FROM llm_events WHERE session_id=? AND kind='turn' AND outcome='open' AND dispatch_ms IS NOT NULL AND ?='retry' HAVING count(*)=1)
  WHERE NOT EXISTS (SELECT 1 FROM llm_events WHERE session_id=? AND kind=? AND outcome='open' AND ref IS nullif(?,''))
- ON CONFLICT DO NOTHING`, w.Session, kind, w.Ref, w.Parent, w.At, w.At, w.Session, w.Session, kind, w.Session, kind, w.Ref)
+ ON CONFLICT DO NOTHING`, w.Session, kind, w.Ref, w.Parent, w.At, w.At, kind, w.Ref, w.Session, w.Session, kind, w.Session, kind, w.Ref)
 }
 
 func (w *executionWriter) close(kind, outcome string) {

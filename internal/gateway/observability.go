@@ -73,7 +73,7 @@ func (c *answerCapture) route(res Resolution) {
 // For a stream only a content block counts as output. A ping, transport
 // envelope or usage placeholder does not. Scan each completed line once.
 func (c *answerCapture) output() {
-	if c.attempt.FirstMS != nil || c.status != http.StatusOK || len(c.kept) == 0 {
+	if c.countTokens || c.attempt.FirstMS != nil || c.status != http.StatusOK || len(c.kept) == 0 {
 		return
 	}
 	if !strings.Contains(strings.ToLower(c.Header().Get(headerContentType)), eventStreamType) {
@@ -116,6 +116,9 @@ func (c *answerCapture) classify(result answer, summary Summary) {
 		a.Reasoning = n
 	}
 	c.classifyResponse(result)
+	if c.countTokens && a.DispatchMS != nil {
+		a.Kind = "count_tokens"
+	}
 }
 func (c *answerCapture) classifyResponse(result answer) {
 	a := &c.attempt

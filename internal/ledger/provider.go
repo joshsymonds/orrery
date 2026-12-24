@@ -19,9 +19,7 @@ import (
 // including for models that also have an unrelated gateway rate.
 func (l *Ledger) RecordCompletion(ctx context.Context, h, host string, s Start, u session.TurnUsage) (resultErr error) {
 	defer l.track(ctx, "provider", &resultErr)
-	if !roles.Bridged(h) || u.Thread == "" || u.ID == "" || u.Model == "" ||
-		min(u.Input, u.Output, u.CacheRead, u.CacheWrite, u.Reasoning) < 0 ||
-		u.Reasoning > u.Output {
+	if invalidCompletion(h, u) {
 		return errors.New("invalid native provider completion")
 	}
 	s.Account = h + "-native:" + host
@@ -179,4 +177,10 @@ func replaceSubscription(ctx context.Context, tx *sql.Tx, host string, q *fleet.
 		changes.Windows = append(changes.Windows, slot)
 	}
 	return writeUsageIn(ctx, tx, changes)
+}
+
+func invalidCompletion(h string, u session.TurnUsage) bool {
+	return !roles.Bridged(h) || u.Thread == "" || u.ID == "" || u.Model == "" ||
+		min(u.Input, u.Output, u.CacheRead, u.CacheWrite, u.Reasoning) < 0 ||
+		(!u.MissingOutput && u.Reasoning > u.Output)
 }

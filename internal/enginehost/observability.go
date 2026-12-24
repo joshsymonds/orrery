@@ -2,6 +2,7 @@ package enginehost
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strconv"
 	"time"
@@ -13,6 +14,7 @@ import (
 
 const (
 	observedSuccess = "success"
+	observedAnswer  = "answer"
 	observedOutput  = "output"
 	observedCancel  = "cancel"
 	assistantRole   = "assistant"
@@ -25,14 +27,19 @@ func (w *Writer) observe(ctx context.Context, batch []entry) {
 	var events []ledger.Execution
 	for _, item := range batch {
 		e := ledger.Execution{Session: item.id, At: item.queued.UnixMilli()}
-		projectOp(&e, item.op)
+		if item.observation != nil {
+			e = *item.observation
+			e.At, e.Session = item.queued.UnixMilli(), item.id
+		} else {
+			projectOp(&e, item.op)
+		}
 		if e.Action == observedOutput && w.sawOutput[e.Session] {
 			continue
 		}
 		switch e.Action {
 		case observedOutput:
 			w.sawOutput[e.Session] = true
-		case "prompt", "turn_end", "exit", "end":
+		case "prompt", "taken", "retry", "turn_end", "exit", "end":
 			delete(w.sawOutput, e.Session)
 		}
 		if e.Action != "" {
@@ -92,7 +99,7 @@ func projectTurn(e *ledger.Execution, op store.EngineOp) {
 			e.Action, e.Ref, e.Parent = "wait", v.RequestID, v.ToolUseID
 		}
 	case store.EngineRequestCancelled:
-		e.Action, e.Ref, e.Outcome = "answer", v.RequestID, store.PromptCancelled
+		e.Action, e.Ref, e.Outcome = observedAnswer, v.RequestID, store.PromptCancelled
 	case store.EngineTurnEnded:
 		e.Action, e.Answered, e.Outcome = "turn_end", v.Answered, observedSuccess
 		if v.IsError {
@@ -114,9 +121,6 @@ func projectSet(e *ledger.Execution, v store.EngineSet) {
 	}
 	if e.Thread == "" && e.Model == "" {
 		e.Action = ""
-	}
-	if v.Changes.Question != nil && *v.Changes.Question == "" {
-		e.Action, e.Outcome = "answer", "answered"
 	}
 }
 
@@ -163,9 +167,7 @@ func (m *Manager) interval(ctx context.Context, id, kind string, from time.Time,
 	if cause != nil {
 		e.Outcome, e.Failure = stateFailed, kind
 	}
-	if ctx.Err() != nil {
-		e.Outcome, e.Failure = store.PromptCancelled, observedCancel
-	}
+	classifyInterval(&e, cause)
 	m.capture(ctx, e)
 }
 
@@ -184,18 +186,33 @@ func (m *Manager) observeLine(ctx context.Context, live *liveSession, line sessi
 			m.logger.WarnContext(ctx, "record Claude usage", "error", err)
 		}
 	}
+}
+
+// Carry the observation alongside a real store operation so a later flush
+// cannot reorder prompt output, retries or replies to concurrent questions.
+type observedOp struct {
+	store.EngineOp
+	observation ledger.Execution
+}
+
+func appendConsumed(ops []store.EngineOp, op store.EngineConsumed, line session.Line) []store.EngineOp {
 	for _, event := range line.Events {
 		if n, ok := event.(session.Notice); ok && n.Kind == session.NoticeAPIRetry {
-			m.capture(
-				ctx,
-				ledger.Execution{
-					Session: live.id,
-					Action:  "retry",
-					Ref:     strconv.FormatInt(line.Start, 10),
-					At:      m.now().UnixMilli(),
-				},
+			return append(
+				ops,
+				observedOp{op, ledger.Execution{Action: "retry", Ref: strconv.FormatInt(line.Start, 10)}},
 			)
 		}
+	}
+	return append(ops, op)
+}
+
+func classifyInterval(e *ledger.Execution, cause error) {
+	switch {
+	case errors.Is(cause, context.DeadlineExceeded):
+		e.Outcome, e.Failure = "timeout", "deadline"
+	case errors.Is(cause, context.Canceled):
+		e.Outcome, e.Failure = store.PromptCancelled, observedCancel
 	}
 }
 
