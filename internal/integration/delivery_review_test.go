@@ -129,7 +129,7 @@ func TestDeliveryReviewDispute(t *testing.T) {
 	p.returned(t, d.Session)
 	e := p.next(t, "Engineer", "commission")
 	rev := e.commit(t, "sed -i 's/:-null/-/' list")
-	e.act(t, "sub", "submit", fields{"id": "k1"})
+	e.act(t, "sub", "submit", fields{"id": "fixed"})
 	e.finish(t, "ready", "empty fixed")
 	r := p.next(t, "Reviewer", "candidate")
 	p.until(t, func(s *v1.Design) bool { return len(s.Candidates[0].Checks) > 0 })
@@ -146,12 +146,16 @@ func TestDeliveryReviewDispute(t *testing.T) {
 			"explanation": "The Blueprint explicitly requires [] and the existing check covers it.",
 		},
 	)
-	e.act(t, "again", "retryReview", "k1")
+	e.act(t, "again", "retryReview", "fixed")
 	e.finish(t, "ready", "Reconsider the same commit against the Blueprint")
 	p.returned(t, e.Session)
 	r = p.next(t, "Reviewer", "retry")
 	r.finish(t, "accepted", "Independently checked the empty example")
 	s := p.returned(t, r.Session)
+	checks, err := os.ReadFile(filepath.Join(p.root, "checks"))
+	if err != nil || len(strings.Fields(string(checks))) != 1 {
+		t.Fatalf("expected one actual check, got %q (%v)", checks, err)
+	}
 	if len(s.Candidates) != 1 || s.Candidates[0].Revision != rev || len(s.Reviews) != 2 ||
 		s.Reviews[0].Conclusion != v1.Conclusion_CONCLUSION_CHANGES_REQUESTED ||
 		s.Reviews[1].Conclusion != v1.Conclusion_CONCLUSION_ACCEPTED || checkStarts(s) != 1 {

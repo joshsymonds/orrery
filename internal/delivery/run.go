@@ -361,12 +361,18 @@ func (s *state) engineered(i *v1.Invocation) {
 	}
 	k := s.candidate(ch.Candidate)
 	if !s.current(k) {
-		ch.Phase = "available"
 		s.available(ch, i)
 		return
 	}
-	if k.Assembler != "" && k.Assembler != i.Subject.Id && k.Constituents[i.Subject.Id] == i.Revision {
-		ch.Phase = s.change(k.Assembler).Phase
+	if k.Assembler != "" && k.Assembler != i.Subject.Id {
+		if k.Constituents[i.Subject.Id] == i.Revision {
+			ch.Phase = s.change(k.Assembler).Phase
+			return
+		}
+		// The old Candidate still names its original inputs. Offer the new commit
+		// to its assembler just as for an explicitly requested correction.
+		ch.Candidate = ""
+		s.available(ch, i)
 		return
 	}
 	// Submit identifies the exact Candidate. Keep later commits on the
@@ -754,6 +760,7 @@ func (c *Controller) drain(ctx context.Context) error {
 }
 
 func (s *state) available(ch *v1.Change, i *v1.Invocation) {
+	ch.Phase = "available"
 	used := s.reassemble(ch, i)
 	for _, a := range s.Changes {
 		if a.Generation == s.Generation && slices.Contains(a.Commission.Integrates, ch.Commission.Id) {

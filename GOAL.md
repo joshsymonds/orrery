@@ -664,3 +664,15 @@ results and subscription usage. They are not estimates of tokens or cost.
   journeys, delivery packages, CLI, MCP, store and lint passed.
   Freeze this candidate for gnomon verification and fresh independent
   conformance and engineering assessments against dc7b904ef.
+- d3ea9406f passed preflight, check-changed (194s), full check (84.6%,
+  integration 105.6s, 253.1 CPU-s) and native flake checks. Astra found
+  four interactions red at a6cb03962. Offer revised contributions to the
+  assembler without altering the prior Candidate. Retention routes a late
+  return to the waiting assembler. Restore a retired publication with no
+  attempts only under continuing authority. Extending the rollout resets
+  the Change summary to accepted until confirmed. TestDeliveryReviewDispute
+  failed on retryReview at 41fb272c4. Permit the submitting Engineer to
+  seek independent reconsideration on unchanged work. The journey verifies
+  one actual command, one Candidate and both independent verdicts. Fixed
+  its fixture name to match the history counter. The other 33 selected
+  journeys, delivery package tests and lint passed. Await Fable on d3ea9406f.

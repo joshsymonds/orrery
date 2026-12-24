@@ -672,21 +672,24 @@ func (s *state) retainEngineer(ch *v1.Change, prior int64) {
 	// A return between amendment and retention belongs to the earlier
 	// generation. The Director has now chosen to continue that work.
 	contribution := ch.Candidate == "" && priorEngineer.Revision != "" && !priorEngineer.OutsideScope
-	available := contribution && ch.Revision == priorEngineer.Revision
+	available := ch.Revision == priorEngineer.Revision
 	if contribution && priorEngineer.Generation == prior {
 		ch.Revision = priorEngineer.Revision
 	}
 	s.retainWorker(ch, priorEngineer, prior)
-	if awaits(priorEngineer) &&
-		(ch.Engineer != priorEngineer.Id || s.forwardWork(priorEngineer) || s.awaitingAssignment(ch) || s.waitingForAnswer(priorEngineer.Id)) {
+	if awaits(priorEngineer) && s.continuing(ch, priorEngineer) {
 		return
 	}
-	if available && priorEngineer.Status == ready && priorEngineer.Fault == "" {
-		// The Director retained this contribution for assembly. Nothing is owed by its author.
+	if contribution && priorEngineer.Status == ready && priorEngineer.Fault == "" &&
+		(available || s.contribution(ch)) {
 		ch.Phase = "available"
 		return
 	}
 	s.assign(ch, "retained")
+}
+
+func (s *state) continuing(ch *v1.Change, i *v1.Invocation) bool {
+	return ch.Engineer != i.Id || s.forwardWork(i) || s.awaitingAssignment(ch) || s.waitingForAnswer(i.Id)
 }
 
 func (c *Controller) stopWork(ctx context.Context, s *state, id string) error {

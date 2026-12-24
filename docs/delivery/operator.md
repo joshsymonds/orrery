@@ -113,6 +113,9 @@ current Candidate. The Director or an Engineer on that Candidate can do this wit
 `retryCheck` and the same Observation ID. The earlier result remains in history.
 For a failed or inconclusive Review, either role can use `retryReview` with the Candidate
 ID to request a new Review of the same commit without repeating checks.
+The submitting Engineer can also use `retryReview` to dispute a requested correction
+on that unchanged Candidate. Record the response to the Finding with `resolve`.
+The earlier verdict remains visible and an independent Reviewer judges the dispute.
 
 A delegated Assignment starts from the Engineer's starting revision. Set `base` to
 the retained commit containing an interface the Implementer needs.

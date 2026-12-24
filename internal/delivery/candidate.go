@@ -165,7 +165,16 @@ func (s *state) offer(k *v1.Candidate) {
 }
 
 func (s *state) offerRelease(k *v1.Candidate) {
-	if !s.publishable(k) || s.release(k.Submission.Id) != nil {
+	if !s.publishable(k) {
+		return
+	}
+	if r := s.release(k.Submission.Id); r != nil {
+		// Restore a queued request only while its grant still applies. A previous
+		// attempt requires reconciliation, even if its result is unknown.
+		i := s.invocation(r.Execution)
+		if len(r.Attempts) == 0 && i.State == retired && !s.retryRetained(i) {
+			s.notify(owner, r.Candidate, "publication authority needed")
+		}
 		return
 	}
 	// Keep an explicit subset distinct from the default current grant.
@@ -206,6 +215,9 @@ func (s *state) grant(g *v1.PublicationGrant) error {
 			return nil
 		}
 		r.Released = false
+		for _, id := range k.Submission.Changes {
+			s.change(id).Phase = accepted
+		}
 		r.Execution = s.enqueue(shipper, accepted, k.Revision, subject(releaseKind, g.Candidate)).Id
 		return nil
 	}
@@ -351,14 +363,35 @@ func (s *state) supported(m *v1.Fulfillment) error {
 
 func (s *state) retryReview(i *v1.Invocation, id string) error {
 	k := s.candidate(id)
-	if !s.current(k) ||
+	if !s.applicable(k) ||
 		i.Role != director && (i.Role != engineer || !slices.Contains(k.Submission.Changes, i.Subject.Id)) {
 		return denied("select a current Candidate in your commission")
 	}
-	if r := s.lastReview(k); r != nil && !s.invocation(r.Execution).GetStopped() {
-		return s.retry(r.Execution)
+	r := s.lastReview(k)
+	if r == nil || s.invocation(r.Execution).Stopped {
+		return stale("select an inconclusive or failed Review")
 	}
-	return stale("select an inconclusive or failed Review")
+	if r.Conclusion == v1.Conclusion_CONCLUSION_CHANGES_REQUESTED && i.Role == engineer {
+		return s.reconsider(i, k, s.invocation(r.Execution))
+	}
+	return s.retry(r.Execution)
+}
+
+// A correction can dispute a Finding on the exact submission. Restore only
+// that Engineer's link and check every other contributor is still current.
+func (s *state) reconsider(i *v1.Invocation, k *v1.Candidate, prior *v1.Invocation) error {
+	ch := s.change(i.Subject.Id)
+	author := s.invocation(prior.Recipient)
+	if ch.Candidate != "" || ch.Revision != k.Revision || k.Generation != s.Generation ||
+		author.Subject.Id != ch.Commission.Id || author.CommissionVersion != ch.CommissionVersion {
+		return stale("submit the current work for Review")
+	}
+	ch.Candidate = k.Submission.Id
+	if !s.current(k) || !s.responsible(prior) {
+		return stale("assemble the current contributions for Review")
+	}
+	s.resume(prior, "retry")
+	return nil
 }
 
 func (s *state) lastReview(k *v1.Candidate) *v1.Review {

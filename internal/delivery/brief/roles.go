@@ -94,7 +94,7 @@ func meaning(role string) string {
 // actions returns the delivery_act actions offered to role, each a complete example followed by what it does.
 func (v view) actions() []string {
 	const (
-		retryReview = `{"retryReview":"candidate-id"} retries a failed or inconclusive Review without repeating checks.`
+		retryReview = `{"retryReview":"candidate-id"} retries failed, inconclusive or disputed Review on unchanged work.`
 		retryCheck  = `{"retryCheck":"observation-id"} repeats a failed mandatory check on the same Candidate.`
 		observe     = `{"observe":{"text":"what you saw","blueprints":["id"]}} records what you saw. Add artifacts for source references.`
 		finding     = `{"finding":{"text":"what it establishes","observations":["id"]}} records a conclusion or doubt.`
