@@ -87,8 +87,34 @@ func TestDeliveryJ6AcceptanceOnly(t *testing.T) {
 	s := p.until(t, func(s *v1.Design) bool {
 		return len(s.Reviews) > 0 && s.Reviews[0].Conclusion != 0 && len(s.Candidates[0].Checks) > 0
 	})
-	if len(s.Releases) != 0 || len(s.Invocations) != 3 {
-		t.Fatal("acceptance-only commission started publication")
+	if len(s.Releases) != 0 || len(s.Invocations) != 4 || s.Invocations[3].Role != "Director" {
+		t.Fatal("expected fulfillment judgment after acceptance without publication", s.Invocations)
 	}
+	d = p.next(t, "Director", "accepted")
+	d.act(
+		t,
+		"delivered",
+		"fulfill",
+		fields{"explanation": "The accepted CLI meets the agreement", "observations": []string{"challenge"}},
+	)
 	wantExit(t, daemon.stop(t), 0)
+}
+
+func TestDeliveryReviewRetrySameCandidate(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	p.repair(t)
+	r := p.next(t, "Reviewer", "candidate")
+	r.finish(t, "inconclusive", "The comparison host was unavailable")
+	e := p.next(t, "Engineer", "inconclusive")
+	e.act(t, "again", "retryReview", "fixed")
+	e.finish(t, "ready", "Host recovered. Same commit.")
+	p.returned(t, e.Session)
+	p.next(t, "Reviewer", "retry").finish(t, "accepted", "Compared successfully")
+	p.next(t, "Shipper", "accepted")
+	s := p.inspect(t, 0).Design
+	if len(s.Reviews) != 2 || len(s.Candidates) != 1 || len(s.Candidates[0].Checks) != 1 || len(s.Invocations) != 6 {
+		t.Fatal("repeated checks or work", s.Invocations)
+	}
 }
