@@ -85,15 +85,15 @@ The original single-Reviewer journeys explicitly select that contract. The new f
 
 | Journey | First observed failure or control | Passing observation |
 |---|---|---|
-| TestBoundedClean | Base v0.88.2 sent one Candidate decision prompt instead of discovery. | Three independent returns, zero Findings, one decision, one check and one installation. Both CLI examples work. Restart and replay after Delivered cause no work. |
+| TestBoundedClean | Base v0.88.2 sent one Candidate decision prompt instead of discovery. | Four independent returns, zero Findings, one decision, one check and one installation. Both CLI examples work. Restart and replay after Delivered cause no work. |
 | TestBoundedDefect | Same base failure. With two distinct blockers a first implementation sent two correction notices and then failed fulfillment because closure left a correction open. | Three IDs at one anchor yield two independently reproduced blockers and a duplicate link. One notice, one correction, one closure and both retests on the new revision. Only that revision ships. |
 | TestBoundedNoDeadline | Advancing the clock used to stop discovery. | Outstanding investigations finish and acceptance still requires all returns. |
 | TestBoundedLegacyHandoff | The corrected Candidate returned to the Director after exhausting discovery. | Reject a third pass. Route a specific regression and verify just the correction, its delta, one assignment and a fresh mandatory check. |
 | TestBoundedRecovery | Restart control passed on first run. | Discovery history survives restart, a blocked investigation prevents acceptance and ordinary retry fails. One risk grant authorizes a final pass. A third pass fails. |
-| TestBoundedSupersession | Amendment control passed on first run. | Replacement cannot substitute a Candidate mid-pass. Amendment retires the three investigators. No stale acceptance or Release. |
+| TestBoundedSupersession | Amendment control passed on first run. | Replacement cannot substitute a Candidate mid-pass. Amendment retires all four investigators. No stale acceptance or Release. |
 | TestBoundedAssembly | The accountable decision could not route the combined defect to the contributor. | Contributor corrects, assembler reassembles. A remaining defect contradicting acceptance blocks Release and goes to the Director. |
 | TestBoundedCheckRecovery | Both recovery controls passed on first run. | A missing dependency blocks publication. After setup recovery only the check repeats, plus a decision if explicitly requested. The original failure remains inspectable. |
-| TestBoundedLegacyLimits and TestReviewInterfacePlanning | A projection could prevent discovery and every pair required an investigator. | Ignore legacy limits. Two groups start six specialists. Only a specific uncovered question adds a seventh, with selected primary evidence from both groups. |
+| TestBoundedLegacyLimits and TestReviewInterfacePlanning | A projection could prevent discovery and every pair required an investigator. | Ignore legacy limits. Two groups start eight specialists even without test files. Only a specific uncovered question adds a ninth, with selected primary evidence from both groups. |
 
 Additional focused regressions passed. TestReviewStepsAreIsolated first allowed peer reads, nudges
 and dispatch. TestReviewChangedContract missed an unchanged consumer and included an unrelated file.

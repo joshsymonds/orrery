@@ -403,6 +403,7 @@ func TestEngineerBrief(t *testing.T) {
 		t,
 		text,
 		"submit before returning ready",
+		"unrequested limits", "reuse test harnesses",
 		"render reconnect receipt once",
 		"list prints []",
 		"base0001",

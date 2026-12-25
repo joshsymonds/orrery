@@ -200,7 +200,7 @@ func (x *reviewIndex) trace(pairs map[[2]int]*v1.ReviewPair, key [2]int, l depen
 
 // Repeatedly match strongly connected neighbors, assign the resulting
 // clusters together, then refine at each finer level. The uncoarsened
-// solution remains a candidate: extra groups cost three whole packets.
+// solution remains a candidate since every extra group needs all specialists.
 func partition(units []*unit, size int64) []int64 {
 	var total int64
 	for _, u := range units {

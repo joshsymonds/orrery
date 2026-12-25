@@ -59,6 +59,8 @@ func (v view) duty() string {
 		return "You own this Change through correction. Work directly, or delegate bounded Assignments and integrate " +
 			"them. Establish what exists or is missing. Work test-first where that applies, and retain the failing " +
 			"example, control or measurement that shows it. Label a comparison made after the work retrospective. " +
+			"Keep the design simple. Avoid unrequested limits and policies. Give each test a distinct regression to catch. " +
+			"Assert observable behavior, reuse test harnesses and share costly setup where isolation and coverage hold. " +
 			"Demonstrate the retained commit, including existing work. Submit a Candidate for Review or " +
 			"return a contribution for assembly. Inspect contributions yourself. Return blocked to await an Assignment. For a decision, ask the Director even while work runs."
 	case Implementer:

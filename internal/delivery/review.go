@@ -234,12 +234,18 @@ func (c *Controller) plan(ctx context.Context, s *state, r *v1.Review) {
 	s.discover(r, nil)
 }
 
+const (
+	conformanceScope = "conformance, rigidity, omissions, reliability and engineering quality"
+	parsimonyScope   = "test parsimony"
+)
+
 func (s *state) discover(r *v1.Review, extra []brief.Investigation) {
 	plan := r.Plan
 	scopes := []string{
-		"conformance, omissions, reliability and engineering quality",
+		conformanceScope,
 		"specified protective controls and their test evidence (defensive security requirements)",
 		"performance under representative load, including resource limits",
+		parsimonyScope,
 	}
 	r.Stage = discovery
 	for n := range plan.Groups {

@@ -76,11 +76,12 @@ justify reusing a measurement after a changed deployment environment.
 
 ## Independent acceptance
 
-Use [bounded parallel Review](bounded-review.md) on the frozen Candidate. Three independent investigators
+Use [bounded parallel Review](bounded-review.md) on the frozen Candidate. Four independent investigators
 cover each group. Commission additional investigation only for a specific unresolved interaction. Keep findings separate through discovery and
 challenge retained claims in a fresh context. The accountable Reviewer considers these questions.
 
-- **Conformance:** does the assembled behavior fulfill the applicable Blueprints, including omissions and interactions?
+- **Conformance and rigidity** — Does the assembly fulfill the Blueprints, including interactions, without imposing unnecessary constraints?
+- **Test parsimony** — What does each test establish, how might it break and can we keep that evidence at lower cost?
 - **Security:** are authority, isolation, privacy and data integrity preserved?
 - **Performance:** does the result hold up under representative data, load and concurrency?
 - **Reliability and engineering quality:** what happens on interruption, retry, failure, unusual input and future modification?

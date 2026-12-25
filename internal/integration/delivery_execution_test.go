@@ -1020,5 +1020,5 @@ func TestDeliveryBoundedBatch(t *testing.T) {
 		t.Fatal(s.Reviews, s.Releases)
 	}
 	p.next(t, "Director", "accepted")
-	reviewWork(t, p, s, map[string]int{"discovery": 3, "decision": 1})
+	reviewWork(t, p, s, map[string]int{"discovery": 4, "decision": 1})
 }

@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -47,6 +48,33 @@ func TestRejectUnsupportedInvestigation(t *testing.T) {
 		s.mapped(r, &v1.Invocation{Summary: `{"summary":"coverage","investigations":[` + q + `]}`}, time.Now())
 		if r.Sealed == 0 || r.Gap == "" || len(r.Assignments) != 0 {
 			t.Error(q, r)
+		}
+	}
+}
+
+func TestDiscoveryOnProductionCode(t *testing.T) {
+	s, r := blockedCorrection()
+	r.Plan = &v1.ReviewPlan{Groups: []*v1.ReviewGroup{
+		{Primary: []*v1.SourceRange{{Path: "render.go"}}},
+		{Primary: []*v1.SourceRange{{Path: "client.ts"}}},
+	}}
+	s.discover(r, nil)
+	for group := range r.Plan.Groups {
+		var scopes []string
+		for _, id := range r.Assignments {
+			task := s.invocation(id).ReviewTask
+			if len(task.Groups) == 1 && int(task.Groups[0]) == group {
+				scopes = append(scopes, task.Scope)
+			}
+		}
+		joined := strings.Join(scopes, " ")
+		for _, want := range []string{"conformance", "rigidity", "protective controls", "performance", "test parsimony"} {
+			if !strings.Contains(joined, want) {
+				t.Errorf("group %d missing %s among %v", group, want, scopes)
+			}
+		}
+		if len(scopes) != 4 {
+			t.Errorf("group %d got %d specialists", group, len(scopes))
 		}
 	}
 }

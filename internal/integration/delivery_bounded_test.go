@@ -22,8 +22,11 @@ func boundedProject(t *testing.T) *deliveryProject {
 
 func wave(t *testing.T, p *deliveryProject, rev string) []*deliveryPeer {
 	t.Helper()
-	peers := make([]*deliveryPeer, 3)
-	var prompts string
+	peers := make([]*deliveryPeer, 4)
+	scopes := map[string]string{
+		"conformance": "unrequested limits", "specified protective controls": "test evidence",
+		"performance": "representative load", "test parsimony": "tautologies",
+	}
 	for j := range peers {
 		r := p.next(t, "Reviewer", "discovery")
 		for _, want := range []string{rev, "list prints []", "./check", "semantic boundary", "zero Findings"} {
@@ -34,13 +37,16 @@ func wave(t *testing.T, p *deliveryProject, rev string) []*deliveryPeer {
 		if strings.Contains(r.Prompt, "Hard deadline") || strings.Contains(r.Prompt, "Soft targets") {
 			t.Fatal("legacy quota in prompt")
 		}
-		prompts += r.Prompt
+		for scope, detail := range scopes {
+			if strings.Contains(r.Prompt, "Independent read-only "+scope) && strings.Contains(r.Prompt, detail) {
+				delete(scopes, scope)
+				break
+			}
+		}
 		peers[j] = r
 	}
-	for _, want := range []string{"conformance", "protective controls", "performance"} {
-		if !strings.Contains(prompts, want) {
-			t.Fatal("missing independent scope", want)
-		}
+	if len(scopes) != 0 {
+		t.Fatal("missing independent Review instructions", scopes)
 	}
 	return peers
 }
@@ -94,9 +100,9 @@ func TestBoundedClean(t *testing.T) {
 		r.finish(t, "done", "Exercised empty and populated lists. No gaps.")
 	}
 	r := p.next(t, "Reviewer", "decision")
-	r.finish(t, "accepted", "All three independent challenges passed")
+	r.finish(t, "accepted", "All four independent challenges passed")
 	s := p.fulfill(t, p.ship(t))
-	reviewWork(t, p, s, map[string]int{"discovery": 3, "decision": 1})
+	reviewWork(t, p, s, map[string]int{"discovery": 4, "decision": 1})
 	before := p.inspect(t, 0)
 	wantExit(t, daemon.stop(t), 0)
 	daemon = p.startOrreryd(t, true)
@@ -104,7 +110,7 @@ func TestBoundedClean(t *testing.T) {
 	if after := p.inspect(t, 0); after.Version != before.Version {
 		t.Fatal("work after Delivered", after)
 	}
-	reviewWork(t, p, s, map[string]int{"discovery": 3, "decision": 1})
+	reviewWork(t, p, s, map[string]int{"discovery": 4, "decision": 1})
 	if len(s.Reviews) != 1 || s.Reviews[0].Execution != r.Session || len(s.Findings) != 0 ||
 		len(s.Candidates[0].Checks) != 1 {
 		t.Fatal(s)
@@ -148,7 +154,7 @@ func boundedDefect(t *testing.T, delay, interrupted bool) {
 		r.finish(t, "done", "private-finder-text")
 	}
 	m := p.next(t, "Reviewer", "materiality")
-	if !strings.Contains(m.Prompt, "[null]") {
+	if !strings.Contains(m.Prompt, "[null]") || !strings.Contains(m.Prompt, "recurring cost") {
 		t.Fatal(m.Prompt)
 	}
 	s := p.inspect(t, 0).Design
@@ -216,7 +222,7 @@ func boundedDefect(t *testing.T, delay, interrupted bool) {
 	e.finish(t, "ready", "Corrected")
 	r := p.next(t, "Reviewer", "closure")
 	wantWork := map[string]int{
-		"discovery":    3,
+		"discovery":    4,
 		"materiality":  1,
 		"verification": 2,
 		"decision":     1,
@@ -238,7 +244,7 @@ func boundedDefect(t *testing.T, delay, interrupted bool) {
 			peer.finish(t, "done", "no additional failures")
 		}
 		r = p.next(t, "Reviewer", "closure")
-		wantWork["discovery"] += 3
+		wantWork["discovery"] += 4
 		wantWork["closure"]++
 	}
 	for _, want := range []string{rev, fixed, id, "affected interactions", "Empty list produces"} {
@@ -275,7 +281,7 @@ func TestBoundedNoDeadline(t *testing.T) {
 		peer.finish(t, "done", "verified")
 	}
 	p.next(t, "Reviewer", "decision").finish(t, "accepted", "independent verification")
-	reviewWork(t, p, p.fulfill(t, p.ship(t)), map[string]int{"discovery": 3, "decision": 1})
+	reviewWork(t, p, p.fulfill(t, p.ship(t)), map[string]int{"discovery": 4, "decision": 1})
 }
 
 func TestBoundedRecovery(t *testing.T) {
@@ -289,7 +295,9 @@ func TestBoundedRecovery(t *testing.T) {
 	wantExit(t, daemon.stop(t), 0)
 	daemon = p.startOrreryd(t, true)
 	peers[1].finish(t, "blocked", "missing required evidence")
-	peers[2].finish(t, "done", "security controls hold")
+	for _, r := range peers[2:] {
+		r.finish(t, "done", "checks hold")
+	}
 	d := p.next(t, "Director", "Review incomplete")
 	after := p.inspect(t, 0).Design.Reviews[0]
 	if before.Deadline != after.Deadline || before.Remaining != after.Remaining || after.Gap == "" {
@@ -329,7 +337,7 @@ func TestBoundedRecovery(t *testing.T) {
 		t.Fatal("third pass")
 	}
 	s := p.inspect(t, 0).Design
-	reviewWork(t, p, s, map[string]int{"discovery": 6})
+	reviewWork(t, p, s, map[string]int{"discovery": 8})
 	if len(s.Reviews) != 2 || s.Reviews[1].Remaining != 0 ||
 		s.Reviews[1].Deadline != 0 ||
 		len(s.Releases) > 0 {
@@ -371,7 +379,7 @@ func TestBoundedSupersession(t *testing.T) {
 			t.Fatal(s)
 		}
 	}
-	reviewWork(t, p, p.inspect(t, 0).Design, map[string]int{"discovery": 3})
+	reviewWork(t, p, p.inspect(t, 0).Design, map[string]int{"discovery": 4})
 }
 
 func TestBoundedCheckRecovery(t *testing.T) {
@@ -438,7 +446,7 @@ func TestBoundedLegacyLimits(t *testing.T) {
 	}
 	p.next(t, "Reviewer", "decision").finish(t, "accepted", "reviewed")
 	p.next(t, "Director", "accepted")
-	reviewWork(t, p, p.inspect(t, 0).Design, map[string]int{"discovery": 3, "decision": 1})
+	reviewWork(t, p, p.inspect(t, 0).Design, map[string]int{"discovery": 4, "decision": 1})
 }
 
 func TestBoundedAssembly(t *testing.T)      { boundedAssembly(t, false) }
@@ -581,10 +589,13 @@ PY`)
 	e.act(t, "submit", "submit", fields{"id": "fixed"})
 	e.finish(t, "ready", "combined")
 	planner := p.nextPacket(t, "Reviewer", "mapping", 512<<10)
+	if !strings.Contains(planner.Prompt, "repeated setup") {
+		t.Fatal("mapping missed shared test costs")
+	}
 	if !strings.Contains(planner.Prompt, "SharedReader") || !strings.Contains(planner.Prompt, "SharedWriter") {
 		t.Fatal("missing resolved dependencies", planner.Prompt)
 	}
-	count := 6
+	count := 8
 	questions := []fields{}
 	if extra {
 		questions = append(
@@ -619,7 +630,7 @@ PY`)
 		peers = append(peers, r)
 	}
 	s := p.inspect(t, 0).Design
-	if len(s.Reviews[0].Assignments) != count+1 || targeted != count-6 {
+	if len(s.Reviews[0].Assignments) != count+1 || targeted != count-8 {
 		t.Fatal("wrong assignments", s.Reviews[0].Assignments, targeted)
 	}
 	for _, r := range peers {
@@ -660,7 +671,7 @@ func TestBoundedCheckDefect(t *testing.T) {
 	}
 	r.finish(t, "accepted", "verified check fix and preserved behavior")
 	s = p.fulfill(t, p.ship(t))
-	reviewWork(t, p, s, map[string]int{"discovery": 3, "decision": 1, "closure": 1})
+	reviewWork(t, p, s, map[string]int{"discovery": 4, "decision": 1, "closure": 1})
 	if checkStarts(s) != 1 || len(s.Candidates[0].Checks) != 1 || len(s.Candidates[1].Checks) != 1 ||
 		observed(
 			t,

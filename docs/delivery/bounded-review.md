@@ -47,6 +47,23 @@ range indices and crossing references. Specialists see related groups and symbol
 dependency until its contract is established. Look further to resolve a specific uncertainty.
 Report gaps and return zero Findings when appropriate.
 
+## What to challenge
+
+Check conformance in both directions. Look for missing behavior and for unrequested limits, policies
+or complexity. Show which valid operation is lost or which concrete maintenance burden a simpler
+implementation avoids. Account for necessary safeguards and recovery behavior.
+
+Every group gets a test parsimony Reviewer, even if its paths look like production code. Ask what
+regression each test catches, whether it checks observable behavior independently and whether valid
+changes would break it. Check for redundant launches, unnecessary waits and opportunities to reuse
+harnesses without losing isolation or coverage. Report zero Findings when nothing relevant is affected.
+Mapping can ask a focused question about setup repeated across groups when the local evidence cannot
+settle it. Reuse of the same harness alone is insufficient.
+
+Engineers apply these principles when designing the Change and its tests. Materiality considers
+demonstrable recurring costs and maintenance burden. Exclude speculative savings and style preferences.
+All mandatory checks remain in force.
+
 ## Independent steps
 
 The controller reserves IDs and checks the current subject on recovery, continuation, reads and writes.
@@ -58,7 +75,7 @@ Each stage closes before the next starts. The allowed handoffs are as follows.
 | Stage | Assignment and return | Consumer |
 |---|---|---|
 | Mapping | For multiple groups one independent Reviewer inspects the architecture, primary and shared ranges, resolved crossings and omissions. Return a coverage assessment and zero or more distinct behavioral questions. | Each extra investigation needs a gap explaining why group coverage is insufficient and one selected primary range for each of at least two groups. Invalid plans stop before discovery. |
-| Discovery | Three independent Opus 5.6 high assignments per group for conformance including omissions, specified protective controls and their tests, and performance. Specialists cover visible interactions. Only an explicit question from mapping adds an investigator with selected code from all named groups. Each may submit zero or more claims and returns evidence and gaps. | The controller links identical failure, anchor and reproduction triples, retaining every Finding ID. |
+| Discovery | Four independent Opus 5.6 high assignments per group cover conformance and rigidity, specified protective controls and their tests, performance, and test parsimony. Specialists cover visible interactions. Only an explicit question from mapping adds an investigator with selected code from all named groups. Each may submit zero or more claims and returns evidence and gaps. | The controller links identical failure, anchor and reproduction triples, retaining every Finding ID. |
 | Materiality | A fresh Reviewer receives distinct claims. Each gets a reason and a blocking, advisory, excluded or gap disposition. | Verification receives retained claims individually. Exclusions remain visible. A scope gap blocks progress. |
 | Verification | Fresh Reviewers receive only their assigned ID, falsifiable claim, anchor and reproduction alongside primary evidence. Independently confirm, refute or record a gap with evidence. | The accountable Reviewer receives the sealed evidence, limitations and check status. |
 | Decision | Accept, request one correction batch, request essential check evidence or report inconclusive. Route verified blockers to constituent Changes with `correct`. The assembler owns unassigned blockers. | The controller applies routes together on a valid correction return. A confirmed blocking claim prevents acceptance. |
