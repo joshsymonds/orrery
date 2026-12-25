@@ -43,8 +43,6 @@ func TestAssembleRefusals(t *testing.T) {
 	shared.accepted("alpha", shared.emitter())
 	shared.accepted("beta", shared.reader())
 	for name, tc := range map[string]struct {
-		// own rows change the repository or write a directory, so they cannot share the built project.
-		own    bool
 		change func(*project, *acceptance.Plan, *v1.Design)
 		want   error
 	}{
@@ -72,14 +70,13 @@ func TestAssembleRefusals(t *testing.T) {
 		"outside owner": {want: acceptance.ErrInput, change: func(_ *project, plan *acceptance.Plan, _ *v1.Design) {
 			plan.Owner = acceptance.Owner{Design: "alpha", Change: "beta-change"}
 		}},
-		"unrelated base": {own: true, want: acceptance.ErrStale, change: func(p *project, plan *acceptance.Plan, _ *v1.Design) {
-			p.git(p.repo, "checkout", "-q", "--orphan", "other")
-			plan.Base = p.commit("Unrelated")
+		"unrelated base": {want: acceptance.ErrStale, change: func(p *project, plan *acceptance.Plan, _ *v1.Design) {
+			plan.Base = p.git(p.repo, "commit-tree", "-m", "Unrelated", p.base+"^{tree}")
 		}},
 		"single unchanged source": {want: acceptance.ErrInput, change: func(_ *project, plan *acceptance.Plan, _ *v1.Design) {
 			plan.Sources = plan.Sources[:1]
 		}},
-		"occupied directory": {own: true, want: acceptance.ErrInput, change: func(p *project, plan *acceptance.Plan, _ *v1.Design) {
+		"occupied directory": {want: acceptance.ErrInput, change: func(p *project, plan *acceptance.Plan, _ *v1.Design) {
 			if err := os.MkdirAll(filepath.Join(plan.Directory, "work"), 0o700); err != nil {
 				p.t.Fatal(err)
 			}
@@ -95,10 +92,6 @@ func TestAssembleRefusals(t *testing.T) {
 			t.Parallel()
 			p := shared.fork(t)
 			a, b := p.in.Designs[0].Design, p.in.Designs[1].Design
-			if tc.own {
-				p = newProject(t)
-				a, b = p.accepted("alpha", p.emitter()), p.accepted("beta", p.reader())
-			}
 			plan := p.plan("batch-1", a, b)
 			tc.change(p, &plan, a)
 			_, err := p.ledger.Assemble(t.Context(), p.in, plan, p.now)

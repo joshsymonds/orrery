@@ -78,14 +78,12 @@ func newProject(t *testing.T) *project {
 	return p
 }
 
-// fork gives a test its own copy of p's records, evidence and Ledger, for t, over the same repository. A table builds its
-// project once and forks it per row. The fork may change its records and evidence, but must not write the repository,
-// run a command or assemble into a shared directory: those rows need newProject.
+// fork gives a test its own copy of p's records, evidence and Ledger, and its own directory, over the same repository. A
+// table builds its project once and forks it per row. A fork may add commits but must not move the repository's checkout.
 func (p *project) fork(t *testing.T) *project {
 	t.Helper()
-	ledger := *p.ledger
 	f := &project{
-		t: t, root: p.root, repo: p.repo, base: p.base, now: p.now, ledger: &ledger,
+		t: t, root: t.TempDir(), repo: p.repo, base: p.base, now: p.now, ledger: p.ledger,
 		in: acceptance.Inputs{
 			Designs: make([]acceptance.Record, len(p.in.Designs)),
 			Evidence: acceptance.Evidence{
@@ -100,6 +98,7 @@ func (p *project) fork(t *testing.T) *project {
 	for n, r := range p.in.Designs {
 		f.in.Designs[n] = acceptance.Record{Design: proto.CloneOf(r.Design), Version: r.Version}
 	}
+	f.restart()
 	return f
 }
 
@@ -236,14 +235,14 @@ func (p *project) observe(
 	p.now = p.now.Add(time.Second)
 	sub := &v1.Subject{Kind: v1.SubjectKind_SUBJECT_KIND_CANDIDATE, Id: candidate}
 	return &v1.CommandAttempt{
-		Id: id, Actor: "controller", Agreement: generation, Candidate: candidate, Host: host, Origin: "mandatory",
-		Started: p.now.UnixMilli(), Ended: p.now.UnixMilli(), Observation: id, Subject: sub,
-		Manifest: &v1.InputManifest{Revision: revision, Directory: ".", Environment: environment},
-	}, &v1.Observation{
-		Id: id, Attempt: id, Actor: "controller", Generation: generation, Revision: revision, Host: host,
-		ExitCode: proto.Int32(p.execute(revision, command)), UnixMillis: p.now.UnixMilli(),
-		Evidence: &v1.Evidence{Subject: sub},
-	}
+			Id: id, Actor: "controller", Agreement: generation, Candidate: candidate, Host: host, Origin: "mandatory",
+			Started: p.now.UnixMilli(), Ended: p.now.UnixMilli(), Observation: id, Subject: sub,
+			Manifest: &v1.InputManifest{Revision: revision, Directory: ".", Environment: environment},
+		}, &v1.Observation{
+			Id: id, Attempt: id, Actor: "controller", Generation: generation, Revision: revision, Host: host,
+			ExitCode: proto.Int32(p.execute(revision, command)), UnixMillis: p.now.UnixMilli(),
+			Evidence: &v1.Evidence{Subject: sub},
+		}
 }
 
 // check runs the nth agreed check on the design's Candidate.
