@@ -882,6 +882,9 @@ message ShippingLane {
   map<string, bytes> selections = 4;
   repeated ShippingInstruction instructions = 5;
   repeated ShippingBatch batches = 6;
+  // A digest of the records that the last decision read, so that each new
+  // decision is a new version of the queue.
+  bytes read = 7;
 }
 
 message ArtifactRecord {

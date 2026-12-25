@@ -100,6 +100,9 @@ func (c *Controller) saveLane(ctx context.Context, l *lane) error {
 		return fmt.Errorf("commit shipping lane: %w", err)
 	}
 	l.version, l.saved = row.Version, data
+	gate := c.gate(l.id)
+	close(gate.changed)
+	gate.changed = make(chan struct{})
 	return nil
 }
 
@@ -565,6 +568,9 @@ func (c *Controller) ship(ctx context.Context, id string) error {
 			return err
 		}
 	}
+	if policy != nil || invalidPolicy != nil || l.directed(designs) {
+		l.Read = inputs(designs)
+	}
 	if failure := c.saveLane(ctx, l); failure != nil {
 		return failure
 	}
@@ -577,6 +583,47 @@ func (c *Controller) ship(ctx context.Context, id string) error {
 		}
 	}
 	return errors.Join(failures...)
+}
+
+// inputs is a digest of what a lane reads of its Designs.
+func inputs(designs []*state) []byte {
+	all := sha256.New()
+	for _, s := range designs {
+		sum := s.shippingInputs()
+		all.Write(append([]byte(s.id), sum[:]...))
+	}
+	return all.Sum(nil)
+}
+
+// queueVersion waits until the queue of a repository is newer than a version
+// that was read before. It returns the version, which counts from one because
+// zero asks for the queue as it is.
+func (c *Controller) queueVersion(ctx context.Context, s *state, after int64) (int64, error) {
+	id := laneID(s.agreement().Repository)
+	gate := c.gate(id)
+	for {
+		l, err := c.loadLane(ctx, id)
+		if err != nil {
+			return 0, err
+		}
+		if l.version+1 > after {
+			return l.version + 1, nil
+		}
+		// The gate is held while the lane works, so only a reader that waits
+		// for its result takes it.
+		gate.Lock()
+		changed := gate.changed
+		l, err = c.loadLane(ctx, id)
+		gate.Unlock()
+		if err != nil || l.version+1 > after {
+			continue
+		}
+		select {
+		case <-ctx.Done():
+			return 0, fmt.Errorf("wait for the release queue: %w", ctx.Err())
+		case <-changed:
+		}
+	}
 }
 
 // reportPolicy tells the owner of every accepted Candidate that an unreadable

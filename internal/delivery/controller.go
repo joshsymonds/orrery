@@ -586,7 +586,7 @@ func (c *Controller) inspect(
 			if !errors.Is(e, errAwait) {
 				return answer, e
 			}
-		} else if req.AfterVersion < s.version {
+		} else if req.AfterVersion < s.version || req.Part == shippingPart {
 			return c.view(ctx, s, actor, req)
 		}
 		select {

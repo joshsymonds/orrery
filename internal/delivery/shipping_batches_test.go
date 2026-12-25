@@ -959,3 +959,44 @@ func TestCombinationReusesItsSource(t *testing.T) {
 		t.Fatalf("the reused result does not count: %v %v", y.state(b.Id).Candidates, y.state(b.Id).Reviews)
 	}
 }
+
+// A reader of the queue waits for the next decision instead of asking again.
+func TestQueueIsReadByVersion(t *testing.T) {
+	y := newYard(t)
+	y.staged("app")
+	y.singleton(shippedList, "elsewhere")
+	first, err := y.inspect(t.Context(), "", &v1.InspectRequest{DesignId: "list", Part: shippingPart})
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := make(chan *v1.InspectResponse, 1)
+	go func() {
+		again, waitErr := y.inspect(t.Context(), "", &v1.InspectRequest{
+			DesignId: "list", Part: shippingPart, AfterVersion: first.Msg.Version,
+		})
+		if waitErr != nil {
+			t.Error(waitErr)
+			next <- nil
+			return
+		}
+		next <- again.Msg
+	}()
+	y.pass(laneID(y.repo))
+	select {
+	case <-next:
+		t.Fatal("nothing changed, and the reader was woken")
+	default:
+	}
+	// This changes what the queue shows and no decision that the lane keeps.
+	y.tell("list", "stop", &v1.ShippingInstruction{Text: "Not yet", Hold: true})
+	y.pass(laneID(y.repo))
+	got := <-next
+	if got == nil || got.Version <= first.Msg.Version {
+		t.Fatalf("want a newer queue: %v", got)
+	}
+	if !slices.ContainsFunc(got.Shipping.Targets[0].Ready[0].Blockers, func(b *v1.ShippingBlocker) bool {
+		return b.Kind == "hold"
+	}) {
+		t.Fatalf("the reader does not see the hold: %v", got.Shipping.Targets)
+	}
+}

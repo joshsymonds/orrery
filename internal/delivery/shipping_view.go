@@ -33,6 +33,10 @@ func (c *Controller) shipmentView(
 	out := &v1.InspectResponse{Version: s.version}
 	var err error
 	if r.Part == shippingPart {
+		// The version is read first, so a later one shows whatever this misses.
+		if out.Version, err = c.queueVersion(ctx, s, r.AfterVersion); err != nil {
+			return nil, err
+		}
 		out.Shipping, err = c.shippingView(ctx, s)
 	} else {
 		if _, scope := knowledge.View(s.Design, i, "work", r.Id); scope != nil {

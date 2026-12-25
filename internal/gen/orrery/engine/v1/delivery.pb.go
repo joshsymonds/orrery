@@ -7683,9 +7683,12 @@ type ShippingLane struct {
 	PolicyRevision string `protobuf:"bytes,2,opt,name=policy_revision,json=policyRevision,proto3" json:"policy_revision,omitempty"`
 	PolicyVersion  string `protobuf:"bytes,3,opt,name=policy_version,json=policyVersion,proto3" json:"policy_version,omitempty"`
 	// The package state of internal/delivery/selection by destination, as JSON.
-	Selections    map[string][]byte      `protobuf:"bytes,4,rep,name=selections,proto3" json:"selections,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	Instructions  []*ShippingInstruction `protobuf:"bytes,5,rep,name=instructions,proto3" json:"instructions,omitempty"`
-	Batches       []*ShippingBatch       `protobuf:"bytes,6,rep,name=batches,proto3" json:"batches,omitempty"`
+	Selections   map[string][]byte      `protobuf:"bytes,4,rep,name=selections,proto3" json:"selections,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Instructions []*ShippingInstruction `protobuf:"bytes,5,rep,name=instructions,proto3" json:"instructions,omitempty"`
+	Batches      []*ShippingBatch       `protobuf:"bytes,6,rep,name=batches,proto3" json:"batches,omitempty"`
+	// A digest of the records that the last decision read, so that each new
+	// decision is a new version of the queue.
+	Read          []byte `protobuf:"bytes,7,opt,name=read,proto3" json:"read,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7758,6 +7761,13 @@ func (x *ShippingLane) GetInstructions() []*ShippingInstruction {
 func (x *ShippingLane) GetBatches() []*ShippingBatch {
 	if x != nil {
 		return x.Batches
+	}
+	return nil
+}
+
+func (x *ShippingLane) GetRead() []byte {
+	if x != nil {
+		return x.Read
 	}
 	return nil
 }
@@ -9678,7 +9688,7 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\x0fpolicy_revision\x18\r \x01(\tR\x0epolicyRevision\x12\x18\n" +
 	"\aholding\x18\x0e \x03(\tR\aholding\x12\x1a\n" +
 	"\brestored\x18\x0f \x01(\x03R\brestored\x12\x1c\n" +
-	"\tselection\x18\x10 \x01(\fR\tselection\"\x93\x03\n" +
+	"\tselection\x18\x10 \x01(\fR\tselection\"\xa7\x03\n" +
 	"\fShippingLane\x12\x1e\n" +
 	"\n" +
 	"repository\x18\x01 \x01(\tR\n" +
@@ -9689,7 +9699,8 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"selections\x18\x04 \x03(\v2..orrery.engine.v1.ShippingLane.SelectionsEntryR\n" +
 	"selections\x12I\n" +
 	"\finstructions\x18\x05 \x03(\v2%.orrery.engine.v1.ShippingInstructionR\finstructions\x129\n" +
-	"\abatches\x18\x06 \x03(\v2\x1f.orrery.engine.v1.ShippingBatchR\abatches\x1a=\n" +
+	"\abatches\x18\x06 \x03(\v2\x1f.orrery.engine.v1.ShippingBatchR\abatches\x12\x12\n" +
+	"\x04read\x18\a \x01(\fR\x04read\x1a=\n" +
 	"\x0fSelectionsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\fR\x05value:\x028\x01\"P\n" +

@@ -31,6 +31,16 @@ func (c *Controller) wakeLane(s *state) {
 	if !s.ships() {
 		return
 	}
+	id := laneID(s.agreement().Repository)
+	c.lanes.Store(id, s.agreement().Repository)
+	sum := s.shippingInputs()
+	if last, ok := c.shippable.Swap(s.id, sum); !ok || last != sum {
+		c.wakeDesign(id)
+	}
+}
+
+// shippingInputs is a digest of everything a lane reads of one record.
+func (s *state) shippingInputs() [sha256.Size]byte {
 	parts := &v1.Design{
 		Agreements: s.Agreements, Generation: s.Generation, Execution: s.Execution, Delivered: s.Delivered,
 		Changes: s.Changes, Candidates: s.Candidates, Releases: s.Releases, Relations: s.Relations,
@@ -47,14 +57,9 @@ func (c *Controller) wakeLane(s *state) {
 	}
 	data, err := proto.MarshalOptions{Deterministic: true}.Marshal(parts)
 	if err != nil {
-		return
+		return [sha256.Size]byte{}
 	}
-	id := laneID(s.agreement().Repository)
-	c.lanes.Store(id, s.agreement().Repository)
-	sum := sha256.Sum256(data)
-	if last, ok := c.shippable.Swap(s.id, sum); !ok || last != sum {
-		c.wakeDesign(id)
-	}
+	return sha256.Sum256(data)
 }
 
 func (c *Controller) repository(lane string) string {
