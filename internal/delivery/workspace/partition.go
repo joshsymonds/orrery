@@ -207,11 +207,20 @@ func partition(units []*unit, size int64) []int64 {
 		total += tokens(u.ref)
 	}
 	count := max(1, (total+size-1)/size)
+	if count == 1 {
+		for _, u := range units {
+			u.group = 0
+		}
+		return []int64{total}
+	}
 	levels := [][]*unit{units}
 	var parents []map[*unit]*unit
 	for int64(len(units)) > count {
 		next, parent := coarsen(units, size)
-		if len(next) == len(units) {
+		// Require geometric shrinkage. In particular a hub can otherwise
+		// absorb a single caller per level, retaining a quadratic hierarchy.
+		const minReductionPercent = 10
+		if (len(units)-len(next))*percent < len(units)*minReductionPercent {
 			break
 		}
 		levels = append(levels, next)
