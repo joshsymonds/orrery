@@ -185,6 +185,12 @@ const (
 // EnvSession is the marker that names an orrery-started headless session.
 const EnvSession = "ORRERY_SESSION"
 
+// EnvGeneration and HeaderGeneration identify the placement that sent a tool call.
+const EnvGeneration = "ORRERY_SESSION_GENERATION"
+
+// HeaderGeneration carries the calling placement generation.
+const HeaderGeneration = "Orrery-Session-Generation"
+
 // deliverySessionPrefix starts the id of every delivery session, and deliverySessionLen is the length of the id.
 const (
 	deliverySessionPrefix = "d311beef"

@@ -192,6 +192,7 @@ func (a *Agent) launch(ctx context.Context, launch *fleetv1.Launch) error {
 		Schema:             spec.GetSchema(),
 		Effort:             spec.GetEffort(),
 		AppendSystemPrompt: spec.GetAppendSystemPrompt(),
+		Generation:         spec.GetGeneration(),
 		Tools:              toolNames(spec.GetTools()),
 		DisallowedTools:    spec.GetDisallowedTools(),
 		Step:               spec.GetStep(),

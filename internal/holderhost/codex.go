@@ -133,6 +133,10 @@ func (l *Local) codexArgs(spec Spec) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("encode Codex MCP binary: %w", err)
 	}
+	envVars := protocol.EnvSession
+	if spec.Generation != 0 {
+		envVars += `","` + protocol.EnvGeneration
+	}
 	sandbox := fmt.Sprintf("sandbox_mode=%q", CodexConfig(spec).SandboxMode())
 	args := []string{
 		"app-server",
@@ -160,7 +164,7 @@ func (l *Local) codexArgs(spec Spec) ([]string, error) {
 		"-c",
 		"mcp_servers.orrery.args=" + string(encoded),
 		"-c",
-		`mcp_servers.orrery.env_vars=["` + protocol.EnvSession + `"]`,
+		`mcp_servers.orrery.env_vars=["` + envVars + `"]`,
 		"-c",
 		`mcp_servers.orrery.required=true`,
 		// With approval_policy=never, Codex rejects even step_list without an explicit
@@ -334,6 +338,9 @@ func (l *Local) codexEnv(home string, spec Spec) []string {
 	}
 	if l.cfg.Socket != "" {
 		env = append(env, protocol.EnvSocket+"="+l.cfg.Socket)
+	}
+	if spec.Generation != 0 {
+		env = append(env, fmt.Sprintf("%s=%d", protocol.EnvGeneration, spec.Generation))
 	}
 	return append(env, "CODEX_HOME="+home, protocol.EnvSession+"="+spec.Session)
 }

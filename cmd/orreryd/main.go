@@ -1288,6 +1288,7 @@ func startSessions(
 			PutOffs:     st,
 			Panes:       controllerPaneQuestions(opts, router, remotes),
 			Hosts:       holderHosts(remotes),
+			Files:       hosts,
 			LossJudge:   enginehost.NewLossJudge(haiku),
 			HostLoad:    hostLoadOf(remotes),
 		})
@@ -1633,7 +1634,7 @@ func sessionState(
 // built in clients, or, for a start that does not come through serve and so is given none, parts built over st with a receipt
 // renderer and no alert inbox.
 func (h *sessionHost) wireStore(st *store.Store, clients clientInbox) {
-	st.SetEngineLive(h.manager.Live)
+	st.SetEngineLive(h.manager.RetainedSessions)
 	h.changes = enginehost.NewChangeFeed()
 	st.OnSessionEvents(h.changes.Publish)
 	h.paneSends = st
@@ -1712,7 +1713,10 @@ func (h *sessionHost) startIdle(ctx context.Context) {
 	var idleCtx context.Context
 	idleCtx, h.stopIdle = context.WithCancel(ctx)
 	go func() {
+		movesDone := make(chan struct{})
+		go func() { defer close(movesDone); h.manager.RunMoves(idleCtx) }()
 		h.manager.RunIdle(idleCtx)
+		<-movesDone
 		close(h.idleDone)
 	}()
 }

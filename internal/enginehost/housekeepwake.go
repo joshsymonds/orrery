@@ -42,6 +42,10 @@ func (w *housekeepWake) Wake(id string) {
 	w.mu.Lock()
 	w.pending[id] = true
 	w.mu.Unlock()
+	w.signalRun()
+}
+
+func (w *housekeepWake) signalRun() {
 	select {
 	case w.signal <- struct{}{}:
 	default:

@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
@@ -178,6 +179,7 @@ type Store interface {
 // means a loss that needs a judgement tells the owner instead. HostLoad returns the latest load and memory of the host
 // it names, which a LossJudge is shown for a lost session.
 type Config struct {
+	Files         hostexec.Hosts
 	NativeUsage   *ledger.Ledger
 	Shell         string
 	Claude        string
@@ -307,9 +309,14 @@ type liveSession struct {
 // Manager starts, stops and tracks headless sessions. Each running session has a pump goroutine that records its
 // events through the Writer. Close stops every session and waits for the pumps.
 type Manager struct {
-	nativeUsage *ledger.Ledger
-	environ     []string
-	holderScope string
+	files                          hostexec.Hosts
+	moves                          *housekeepWake
+	generations, moving, transfers sync.Map
+	placementUnread                atomic.Bool
+	actionCounts                   map[string]int
+	nativeUsage                    *ledger.Ledger
+	environ                        []string
+	holderScope                    string
 	// hostName and hosts are Config.HostName and Config.Hosts, which resolveHost names a start's host from. The controller's
 	// own host is one of hosts, under hostName.
 	hostName string
@@ -429,6 +436,8 @@ type Manager struct {
 // NewManager returns a Manager for cfg.
 func NewManager(cfg Config) *Manager {
 	manager := &Manager{
+		files: cfg.Files, moves: newHousekeepWake(nil),
+		actionCounts:  map[string]int{},
 		nativeUsage:   cfg.NativeUsage,
 		processLocks:  make(map[string]*processLock),
 		watching:      map[string]*hostWatch{},
@@ -955,6 +964,9 @@ func (m *Manager) promptRecorded(ctx context.Context, id, promptID string) (bool
 // inbox until the host answers. A session that ends between the lookup and the delivery is resumed once more, then the
 // delivery fails.
 func (m *Manager) say(ctx context.Context, req SayRequest, sender string) error {
+	if queued, err := m.queueMove(ctx, req, sender); queued {
+		return err
+	}
 	live, err := m.live(req.ID)
 	if errors.Is(err, ErrNoSession) {
 		message := store.EnginePrompt{
@@ -1230,6 +1242,9 @@ func (m *Manager) deliverTo(
 	claim func(ctx context.Context, id string, message store.EnginePrompt) (func() error, error),
 	admit func(store.EngineRow) error,
 ) error {
+	if m.isMoving(req.ID) {
+		return errMoving
+	}
 	message := store.EnginePrompt{ID: req.ID, Text: req.Text, PromptID: req.PromptID, Sender: sender}
 	send, err := claim(ctx, req.ID, message)
 	if errors.Is(err, ErrNoSession) {
@@ -2083,6 +2098,9 @@ func (m *Manager) resumeSession(
 ) (*liveSession, error) {
 	lock := m.lockSession(id)
 	defer m.unlockSession(id, lock)
+	if m.placementUnread.Load() || m.isMoving(id) {
+		return nil, errMoving
+	}
 	if live, err := m.live(id); err == nil {
 		return live, nil
 	}
@@ -2214,6 +2232,9 @@ func (m *Manager) resume(ctx context.Context, row store.EngineRow) (*liveSession
 		return nil, fmt.Errorf("resume session %s: %w", row.ID, err)
 	}
 	sp.appendSystemPrompt = activityHint
+	if handoffErr := m.handoff(ctx, row, &sp); handoffErr != nil {
+		return nil, handoffErr
+	}
 	sp.host, sp.hostName = place.host, place.name
 	sp.carried = carriedPrompts(owed)
 	live, err := m.spawnLive(ctx, row.ID, row.Dir, sp)
@@ -3184,6 +3205,7 @@ func newWriteID() (string, error) {
 // step session. The step's role supplies its effort, prompt and tool flags. host starts the process.
 // carried holds owner messages still owed, recorded by write id on this launch (see resume).
 type spawnSpec struct {
+	generation                       int64
 	requestedModel, requestedHarness string
 	hostName                         string
 	harness                          string
@@ -3279,6 +3301,7 @@ func (sp spawnSpec) launchSpec(id, dir string) holderhost.Spec {
 		model = ""
 	}
 	return holderhost.Spec{
+		Generation:       sp.generation,
 		ReconcileHistory: len(sp.carried) != 0,
 		Harness:          sp.harness, ReadOnly: sp.readOnly,
 		Session:            id,
@@ -3872,11 +3895,15 @@ func (m *Manager) stopRetired(live *liveSession) {
 // untrackStopped untracks the row of live, whose holder this manager has stopped on purpose and whose pump has recorded its
 // last line, so a restart does not re-adopt a holder that is gone (see store.EngineUntrack). It runs once the pump's lines
 // have closed, since the pump records the consumed offset of each line up to the stream's end, which would track the row
-// again. The untrack is queued after those offsets and not waited for: a stop does not wait on the store, and an untrack
+// again. A move waits for the untrack as its store barrier. Other stops queue it without waiting. An untrack
 // the store never takes leaves the row for a restart, which finds the holder gone and settles the row quietly (see
 // goneClass). The session's next launch tracks the row again. A failed queue is logged.
 func (m *Manager) untrackStopped(ctx context.Context, live *liveSession) {
-	if err := m.writer.Put(ctx, live.id, store.EngineUntrack{ID: live.id}); err != nil {
+	write := m.writer.Put
+	if m.isMoving(live.id) {
+		write = m.writer.Commit
+	}
+	if err := write(ctx, live.id, store.EngineUntrack{ID: live.id}); err != nil {
 		m.logger.WarnContext(ctx, "untrack stopped session", "session", live.id, "err", err)
 	}
 }
@@ -3900,6 +3927,9 @@ func (m *Manager) endStop(live *liveSession) {
 	}
 	m.mu.Unlock()
 	close(live.stopped)
+	if m.isMoving(live.id) {
+		m.moves.Wake(live.id)
+	}
 }
 
 // notify sends the owner a notice of session id in dir, in state with body. It sends nothing without a notifier.

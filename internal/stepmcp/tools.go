@@ -27,6 +27,8 @@ type Option func(*serverOptions)
 type serverOptions struct {
 	investigations enginev1connect.StepsClient
 	goals          enginev1connect.GoalsClient
+	placement      enginev1connect.SessionPlacementClient
+	held           bool
 	deliveryRole   string
 	designs        enginev1connect.DesignsClient
 	crons          enginev1connect.CronsClient

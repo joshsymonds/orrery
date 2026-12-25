@@ -1617,6 +1617,602 @@ func (*PaneSendsRecordResponse) Descriptor() ([]byte, []int) {
 	return file_orrery_engine_v1_engine_proto_rawDescGZIP(), []int{29}
 }
 
+type MoveRequest struct {
+	state              protoimpl.MessageState `protogen:"open.v1"`
+	Id                 string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Host               string                 `protobuf:"bytes,2,opt,name=host,proto3" json:"host,omitempty"`
+	Harness            string                 `protobuf:"bytes,3,opt,name=harness,proto3" json:"harness,omitempty"`
+	Model              string                 `protobuf:"bytes,4,opt,name=model,proto3" json:"model,omitempty"`
+	Operation          string                 `protobuf:"bytes,5,opt,name=operation,proto3" json:"operation,omitempty"`
+	ExpectedGeneration int64                  `protobuf:"varint,6,opt,name=expected_generation,json=expectedGeneration,proto3" json:"expected_generation,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
+}
+
+func (x *MoveRequest) Reset() {
+	*x = MoveRequest{}
+	mi := &file_orrery_engine_v1_engine_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MoveRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MoveRequest) ProtoMessage() {}
+
+func (x *MoveRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_engine_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MoveRequest.ProtoReflect.Descriptor instead.
+func (*MoveRequest) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_engine_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *MoveRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *MoveRequest) GetHost() string {
+	if x != nil {
+		return x.Host
+	}
+	return ""
+}
+
+func (x *MoveRequest) GetHarness() string {
+	if x != nil {
+		return x.Harness
+	}
+	return ""
+}
+
+func (x *MoveRequest) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
+}
+
+func (x *MoveRequest) GetOperation() string {
+	if x != nil {
+		return x.Operation
+	}
+	return ""
+}
+
+func (x *MoveRequest) GetExpectedGeneration() int64 {
+	if x != nil {
+		return x.ExpectedGeneration
+	}
+	return 0
+}
+
+type InspectSessionRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InspectSessionRequest) Reset() {
+	*x = InspectSessionRequest{}
+	mi := &file_orrery_engine_v1_engine_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InspectSessionRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InspectSessionRequest) ProtoMessage() {}
+
+func (x *InspectSessionRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_engine_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InspectSessionRequest.ProtoReflect.Descriptor instead.
+func (*InspectSessionRequest) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_engine_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *InspectSessionRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+type MoveResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Placement     *Placement             `protobuf:"bytes,1,opt,name=placement,proto3" json:"placement,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MoveResponse) Reset() {
+	*x = MoveResponse{}
+	mi := &file_orrery_engine_v1_engine_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MoveResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MoveResponse) ProtoMessage() {}
+
+func (x *MoveResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_engine_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MoveResponse.ProtoReflect.Descriptor instead.
+func (*MoveResponse) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_engine_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *MoveResponse) GetPlacement() *Placement {
+	if x != nil {
+		return x.Placement
+	}
+	return nil
+}
+
+type InspectSessionResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Placement     *Placement             `protobuf:"bytes,1,opt,name=placement,proto3" json:"placement,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InspectSessionResponse) Reset() {
+	*x = InspectSessionResponse{}
+	mi := &file_orrery_engine_v1_engine_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InspectSessionResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InspectSessionResponse) ProtoMessage() {}
+
+func (x *InspectSessionResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_engine_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InspectSessionResponse.ProtoReflect.Descriptor instead.
+func (*InspectSessionResponse) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_engine_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *InspectSessionResponse) GetPlacement() *Placement {
+	if x != nil {
+		return x.Placement
+	}
+	return nil
+}
+
+type Placement struct {
+	state                protoimpl.MessageState `protogen:"open.v1"`
+	Id                   string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Operation            string                 `protobuf:"bytes,2,opt,name=operation,proto3" json:"operation,omitempty"`
+	Generation           int64                  `protobuf:"varint,3,opt,name=generation,proto3" json:"generation,omitempty"`
+	Phase                string                 `protobuf:"bytes,4,opt,name=phase,proto3" json:"phase,omitempty"`
+	Reason               string                 `protobuf:"bytes,5,opt,name=reason,proto3" json:"reason,omitempty"`
+	Actual               *SessionLocation       `protobuf:"bytes,6,opt,name=actual,proto3" json:"actual,omitempty"`
+	Desired              *SessionLocation       `protobuf:"bytes,7,opt,name=desired,proto3" json:"desired,omitempty"`
+	Checkpoint           *SessionLocation       `protobuf:"bytes,8,opt,name=checkpoint,proto3" json:"checkpoint,omitempty"`
+	Queued               int64                  `protobuf:"varint,9,opt,name=queued,proto3" json:"queued,omitempty"`
+	ActualGeneration     int64                  `protobuf:"varint,10,opt,name=actual_generation,json=actualGeneration,proto3" json:"actual_generation,omitempty"`
+	CheckpointGeneration int64                  `protobuf:"varint,11,opt,name=checkpoint_generation,json=checkpointGeneration,proto3" json:"checkpoint_generation,omitempty"`
+	CheckpointRevision   string                 `protobuf:"bytes,12,opt,name=checkpoint_revision,json=checkpointRevision,proto3" json:"checkpoint_revision,omitempty"`
+	State                string                 `protobuf:"bytes,13,opt,name=state,proto3" json:"state,omitempty"`
+	StateReason          string                 `protobuf:"bytes,14,opt,name=state_reason,json=stateReason,proto3" json:"state_reason,omitempty"`
+	Reachable            bool                   `protobuf:"varint,15,opt,name=reachable,proto3" json:"reachable,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
+}
+
+func (x *Placement) Reset() {
+	*x = Placement{}
+	mi := &file_orrery_engine_v1_engine_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Placement) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Placement) ProtoMessage() {}
+
+func (x *Placement) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_engine_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Placement.ProtoReflect.Descriptor instead.
+func (*Placement) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_engine_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *Placement) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *Placement) GetOperation() string {
+	if x != nil {
+		return x.Operation
+	}
+	return ""
+}
+
+func (x *Placement) GetGeneration() int64 {
+	if x != nil {
+		return x.Generation
+	}
+	return 0
+}
+
+func (x *Placement) GetPhase() string {
+	if x != nil {
+		return x.Phase
+	}
+	return ""
+}
+
+func (x *Placement) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *Placement) GetActual() *SessionLocation {
+	if x != nil {
+		return x.Actual
+	}
+	return nil
+}
+
+func (x *Placement) GetDesired() *SessionLocation {
+	if x != nil {
+		return x.Desired
+	}
+	return nil
+}
+
+func (x *Placement) GetCheckpoint() *SessionLocation {
+	if x != nil {
+		return x.Checkpoint
+	}
+	return nil
+}
+
+func (x *Placement) GetQueued() int64 {
+	if x != nil {
+		return x.Queued
+	}
+	return 0
+}
+
+func (x *Placement) GetActualGeneration() int64 {
+	if x != nil {
+		return x.ActualGeneration
+	}
+	return 0
+}
+
+func (x *Placement) GetCheckpointGeneration() int64 {
+	if x != nil {
+		return x.CheckpointGeneration
+	}
+	return 0
+}
+
+func (x *Placement) GetCheckpointRevision() string {
+	if x != nil {
+		return x.CheckpointRevision
+	}
+	return ""
+}
+
+func (x *Placement) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *Placement) GetStateReason() string {
+	if x != nil {
+		return x.StateReason
+	}
+	return ""
+}
+
+func (x *Placement) GetReachable() bool {
+	if x != nil {
+		return x.Reachable
+	}
+	return false
+}
+
+type SessionLocation struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Host          string                 `protobuf:"bytes,1,opt,name=host,proto3" json:"host,omitempty"`
+	Dir           string                 `protobuf:"bytes,2,opt,name=dir,proto3" json:"dir,omitempty"`
+	Harness       string                 `protobuf:"bytes,3,opt,name=harness,proto3" json:"harness,omitempty"`
+	Model         string                 `protobuf:"bytes,4,opt,name=model,proto3" json:"model,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SessionLocation) Reset() {
+	*x = SessionLocation{}
+	mi := &file_orrery_engine_v1_engine_proto_msgTypes[35]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SessionLocation) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SessionLocation) ProtoMessage() {}
+
+func (x *SessionLocation) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_engine_proto_msgTypes[35]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SessionLocation.ProtoReflect.Descriptor instead.
+func (*SessionLocation) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_engine_proto_rawDescGZIP(), []int{35}
+}
+
+func (x *SessionLocation) GetHost() string {
+	if x != nil {
+		return x.Host
+	}
+	return ""
+}
+
+func (x *SessionLocation) GetDir() string {
+	if x != nil {
+		return x.Dir
+	}
+	return ""
+}
+
+func (x *SessionLocation) GetHarness() string {
+	if x != nil {
+		return x.Harness
+	}
+	return ""
+}
+
+func (x *SessionLocation) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
+}
+
+type SessionHistoryRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Before        int64                  `protobuf:"varint,1,opt,name=before,proto3" json:"before,omitempty"`
+	Count         int32                  `protobuf:"varint,2,opt,name=count,proto3" json:"count,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SessionHistoryRequest) Reset() {
+	*x = SessionHistoryRequest{}
+	mi := &file_orrery_engine_v1_engine_proto_msgTypes[36]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SessionHistoryRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SessionHistoryRequest) ProtoMessage() {}
+
+func (x *SessionHistoryRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_engine_proto_msgTypes[36]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SessionHistoryRequest.ProtoReflect.Descriptor instead.
+func (*SessionHistoryRequest) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_engine_proto_rawDescGZIP(), []int{36}
+}
+
+func (x *SessionHistoryRequest) GetBefore() int64 {
+	if x != nil {
+		return x.Before
+	}
+	return 0
+}
+
+func (x *SessionHistoryRequest) GetCount() int32 {
+	if x != nil {
+		return x.Count
+	}
+	return 0
+}
+
+type SessionHistoryResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Entries       []*SessionHistoryEntry `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SessionHistoryResponse) Reset() {
+	*x = SessionHistoryResponse{}
+	mi := &file_orrery_engine_v1_engine_proto_msgTypes[37]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SessionHistoryResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SessionHistoryResponse) ProtoMessage() {}
+
+func (x *SessionHistoryResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_engine_proto_msgTypes[37]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SessionHistoryResponse.ProtoReflect.Descriptor instead.
+func (*SessionHistoryResponse) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_engine_proto_rawDescGZIP(), []int{37}
+}
+
+func (x *SessionHistoryResponse) GetEntries() []*SessionHistoryEntry {
+	if x != nil {
+		return x.Entries
+	}
+	return nil
+}
+
+type SessionHistoryEntry struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Seq           int64                  `protobuf:"varint,1,opt,name=seq,proto3" json:"seq,omitempty"`
+	Kind          string                 `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`
+	Payload       string                 `protobuf:"bytes,3,opt,name=payload,proto3" json:"payload,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SessionHistoryEntry) Reset() {
+	*x = SessionHistoryEntry{}
+	mi := &file_orrery_engine_v1_engine_proto_msgTypes[38]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SessionHistoryEntry) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SessionHistoryEntry) ProtoMessage() {}
+
+func (x *SessionHistoryEntry) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_engine_proto_msgTypes[38]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SessionHistoryEntry.ProtoReflect.Descriptor instead.
+func (*SessionHistoryEntry) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_engine_proto_rawDescGZIP(), []int{38}
+}
+
+func (x *SessionHistoryEntry) GetSeq() int64 {
+	if x != nil {
+		return x.Seq
+	}
+	return 0
+}
+
+func (x *SessionHistoryEntry) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *SessionHistoryEntry) GetPayload() string {
+	if x != nil {
+		return x.Payload
+	}
+	return ""
+}
+
 var File_orrery_engine_v1_engine_proto protoreflect.FileDescriptor
 
 const file_orrery_engine_v1_engine_proto_rawDesc = "" +
@@ -1711,7 +2307,55 @@ const file_orrery_engine_v1_engine_proto_rawDesc = "" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x16\n" +
 	"\x06client\x18\x03 \x01(\tR\x06client\x12\x12\n" +
 	"\x04host\x18\x04 \x01(\tR\x04host\"\x19\n" +
-	"\x17PaneSendsRecordResponse2\xdf\b\n" +
+	"\x17PaneSendsRecordResponse\"\xb0\x01\n" +
+	"\vMoveRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04host\x18\x02 \x01(\tR\x04host\x12\x18\n" +
+	"\aharness\x18\x03 \x01(\tR\aharness\x12\x14\n" +
+	"\x05model\x18\x04 \x01(\tR\x05model\x12\x1c\n" +
+	"\toperation\x18\x05 \x01(\tR\toperation\x12/\n" +
+	"\x13expected_generation\x18\x06 \x01(\x03R\x12expectedGeneration\"'\n" +
+	"\x15InspectSessionRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"I\n" +
+	"\fMoveResponse\x129\n" +
+	"\tplacement\x18\x01 \x01(\v2\x1b.orrery.engine.v1.PlacementR\tplacement\"S\n" +
+	"\x16InspectSessionResponse\x129\n" +
+	"\tplacement\x18\x01 \x01(\v2\x1b.orrery.engine.v1.PlacementR\tplacement\"\xc4\x04\n" +
+	"\tPlacement\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1c\n" +
+	"\toperation\x18\x02 \x01(\tR\toperation\x12\x1e\n" +
+	"\n" +
+	"generation\x18\x03 \x01(\x03R\n" +
+	"generation\x12\x14\n" +
+	"\x05phase\x18\x04 \x01(\tR\x05phase\x12\x16\n" +
+	"\x06reason\x18\x05 \x01(\tR\x06reason\x129\n" +
+	"\x06actual\x18\x06 \x01(\v2!.orrery.engine.v1.SessionLocationR\x06actual\x12;\n" +
+	"\adesired\x18\a \x01(\v2!.orrery.engine.v1.SessionLocationR\adesired\x12A\n" +
+	"\n" +
+	"checkpoint\x18\b \x01(\v2!.orrery.engine.v1.SessionLocationR\n" +
+	"checkpoint\x12\x16\n" +
+	"\x06queued\x18\t \x01(\x03R\x06queued\x12+\n" +
+	"\x11actual_generation\x18\n" +
+	" \x01(\x03R\x10actualGeneration\x123\n" +
+	"\x15checkpoint_generation\x18\v \x01(\x03R\x14checkpointGeneration\x12/\n" +
+	"\x13checkpoint_revision\x18\f \x01(\tR\x12checkpointRevision\x12\x14\n" +
+	"\x05state\x18\r \x01(\tR\x05state\x12!\n" +
+	"\fstate_reason\x18\x0e \x01(\tR\vstateReason\x12\x1c\n" +
+	"\treachable\x18\x0f \x01(\bR\treachable\"g\n" +
+	"\x0fSessionLocation\x12\x12\n" +
+	"\x04host\x18\x01 \x01(\tR\x04host\x12\x10\n" +
+	"\x03dir\x18\x02 \x01(\tR\x03dir\x12\x18\n" +
+	"\aharness\x18\x03 \x01(\tR\aharness\x12\x14\n" +
+	"\x05model\x18\x04 \x01(\tR\x05model\"E\n" +
+	"\x15SessionHistoryRequest\x12\x16\n" +
+	"\x06before\x18\x01 \x01(\x03R\x06before\x12\x14\n" +
+	"\x05count\x18\x02 \x01(\x05R\x05count\"Y\n" +
+	"\x16SessionHistoryResponse\x12?\n" +
+	"\aentries\x18\x01 \x03(\v2%.orrery.engine.v1.SessionHistoryEntryR\aentries\"U\n" +
+	"\x13SessionHistoryEntry\x12\x10\n" +
+	"\x03seq\x18\x01 \x01(\x03R\x03seq\x12\x12\n" +
+	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x18\n" +
+	"\apayload\x18\x03 \x01(\tR\apayload2\xdf\b\n" +
 	"\x06Engine\x12H\n" +
 	"\x05Start\x12\x1e.orrery.engine.v1.StartRequest\x1a\x1f.orrery.engine.v1.StartResponse\x12B\n" +
 	"\x03Say\x12\x1c.orrery.engine.v1.SayRequest\x1a\x1d.orrery.engine.v1.SayResponse\x12K\n" +
@@ -1729,7 +2373,11 @@ const file_orrery_engine_v1_engine_proto_rawDesc = "" +
 	"ArchiveRow\x12#.orrery.engine.v1.ArchiveRowRequest\x1a$.orrery.engine.v1.ArchiveRowResponse\x12]\n" +
 	"\fUnarchiveRow\x12%.orrery.engine.v1.UnarchiveRowRequest\x1a&.orrery.engine.v1.UnarchiveRowResponse2j\n" +
 	"\tPaneSends\x12]\n" +
-	"\x06Record\x12(.orrery.engine.v1.PaneSendsRecordRequest\x1a).orrery.engine.v1.PaneSendsRecordResponseB\xcb\x01\n" +
+	"\x06Record\x12(.orrery.engine.v1.PaneSendsRecordRequest\x1a).orrery.engine.v1.PaneSendsRecordResponse2\xa3\x02\n" +
+	"\x10SessionPlacement\x12E\n" +
+	"\x04Move\x12\x1d.orrery.engine.v1.MoveRequest\x1a\x1e.orrery.engine.v1.MoveResponse\x12c\n" +
+	"\x0eInspectSession\x12'.orrery.engine.v1.InspectSessionRequest\x1a(.orrery.engine.v1.InspectSessionResponse\x12c\n" +
+	"\x0eSessionHistory\x12'.orrery.engine.v1.SessionHistoryRequest\x1a(.orrery.engine.v1.SessionHistoryResponseB\xcb\x01\n" +
 	"\x14com.orrery.engine.v1B\vEngineProtoP\x01ZDgithub.com/joshsymonds/orrery/internal/gen/orrery/engine/v1;enginev1\xa2\x02\x03OEX\xaa\x02\x10Orrery.Engine.V1\xca\x02\x10Orrery\\Engine\\V1\xe2\x02\x1cOrrery\\Engine\\V1\\GPBMetadata\xea\x02\x12Orrery::Engine::V1b\x06proto3"
 
 var (
@@ -1744,7 +2392,7 @@ func file_orrery_engine_v1_engine_proto_rawDescGZIP() []byte {
 	return file_orrery_engine_v1_engine_proto_rawDescData
 }
 
-var file_orrery_engine_v1_engine_proto_msgTypes = make([]protoimpl.MessageInfo, 30)
+var file_orrery_engine_v1_engine_proto_msgTypes = make([]protoimpl.MessageInfo, 39)
 var file_orrery_engine_v1_engine_proto_goTypes = []any{
 	(*StartRequest)(nil),            // 0: orrery.engine.v1.StartRequest
 	(*StartResponse)(nil),           // 1: orrery.engine.v1.StartResponse
@@ -1776,45 +2424,66 @@ var file_orrery_engine_v1_engine_proto_goTypes = []any{
 	(*UnarchiveRowResponse)(nil),    // 27: orrery.engine.v1.UnarchiveRowResponse
 	(*PaneSendsRecordRequest)(nil),  // 28: orrery.engine.v1.PaneSendsRecordRequest
 	(*PaneSendsRecordResponse)(nil), // 29: orrery.engine.v1.PaneSendsRecordResponse
-	(*GoalSpec)(nil),                // 30: orrery.engine.v1.GoalSpec
+	(*MoveRequest)(nil),             // 30: orrery.engine.v1.MoveRequest
+	(*InspectSessionRequest)(nil),   // 31: orrery.engine.v1.InspectSessionRequest
+	(*MoveResponse)(nil),            // 32: orrery.engine.v1.MoveResponse
+	(*InspectSessionResponse)(nil),  // 33: orrery.engine.v1.InspectSessionResponse
+	(*Placement)(nil),               // 34: orrery.engine.v1.Placement
+	(*SessionLocation)(nil),         // 35: orrery.engine.v1.SessionLocation
+	(*SessionHistoryRequest)(nil),   // 36: orrery.engine.v1.SessionHistoryRequest
+	(*SessionHistoryResponse)(nil),  // 37: orrery.engine.v1.SessionHistoryResponse
+	(*SessionHistoryEntry)(nil),     // 38: orrery.engine.v1.SessionHistoryEntry
+	(*GoalSpec)(nil),                // 39: orrery.engine.v1.GoalSpec
 }
 var file_orrery_engine_v1_engine_proto_depIdxs = []int32{
-	30, // 0: orrery.engine.v1.StartRequest.goal:type_name -> orrery.engine.v1.GoalSpec
-	0,  // 1: orrery.engine.v1.Engine.Start:input_type -> orrery.engine.v1.StartRequest
-	2,  // 2: orrery.engine.v1.Engine.Say:input_type -> orrery.engine.v1.SayRequest
-	4,  // 3: orrery.engine.v1.Engine.Answer:input_type -> orrery.engine.v1.AnswerRequest
-	6,  // 4: orrery.engine.v1.Engine.Interrupt:input_type -> orrery.engine.v1.InterruptRequest
-	8,  // 5: orrery.engine.v1.Engine.Decline:input_type -> orrery.engine.v1.DeclineRequest
-	10, // 6: orrery.engine.v1.Engine.Stop:input_type -> orrery.engine.v1.StopRequest
-	12, // 7: orrery.engine.v1.Engine.Seen:input_type -> orrery.engine.v1.SeenRequest
-	14, // 8: orrery.engine.v1.Engine.Resume:input_type -> orrery.engine.v1.ResumeRequest
-	16, // 9: orrery.engine.v1.Engine.Withdraw:input_type -> orrery.engine.v1.WithdrawRequest
-	18, // 10: orrery.engine.v1.Engine.NotNow:input_type -> orrery.engine.v1.NotNowRequest
-	20, // 11: orrery.engine.v1.Engine.BringBack:input_type -> orrery.engine.v1.BringBackRequest
-	22, // 12: orrery.engine.v1.Engine.Rename:input_type -> orrery.engine.v1.RenameRequest
-	24, // 13: orrery.engine.v1.Engine.ArchiveRow:input_type -> orrery.engine.v1.ArchiveRowRequest
-	26, // 14: orrery.engine.v1.Engine.UnarchiveRow:input_type -> orrery.engine.v1.UnarchiveRowRequest
-	28, // 15: orrery.engine.v1.PaneSends.Record:input_type -> orrery.engine.v1.PaneSendsRecordRequest
-	1,  // 16: orrery.engine.v1.Engine.Start:output_type -> orrery.engine.v1.StartResponse
-	3,  // 17: orrery.engine.v1.Engine.Say:output_type -> orrery.engine.v1.SayResponse
-	5,  // 18: orrery.engine.v1.Engine.Answer:output_type -> orrery.engine.v1.AnswerResponse
-	7,  // 19: orrery.engine.v1.Engine.Interrupt:output_type -> orrery.engine.v1.InterruptResponse
-	9,  // 20: orrery.engine.v1.Engine.Decline:output_type -> orrery.engine.v1.DeclineResponse
-	11, // 21: orrery.engine.v1.Engine.Stop:output_type -> orrery.engine.v1.StopResponse
-	13, // 22: orrery.engine.v1.Engine.Seen:output_type -> orrery.engine.v1.SeenResponse
-	15, // 23: orrery.engine.v1.Engine.Resume:output_type -> orrery.engine.v1.ResumeResponse
-	17, // 24: orrery.engine.v1.Engine.Withdraw:output_type -> orrery.engine.v1.WithdrawResponse
-	19, // 25: orrery.engine.v1.Engine.NotNow:output_type -> orrery.engine.v1.NotNowResponse
-	21, // 26: orrery.engine.v1.Engine.BringBack:output_type -> orrery.engine.v1.BringBackResponse
-	23, // 27: orrery.engine.v1.Engine.Rename:output_type -> orrery.engine.v1.RenameResponse
-	25, // 28: orrery.engine.v1.Engine.ArchiveRow:output_type -> orrery.engine.v1.ArchiveRowResponse
-	27, // 29: orrery.engine.v1.Engine.UnarchiveRow:output_type -> orrery.engine.v1.UnarchiveRowResponse
-	29, // 30: orrery.engine.v1.PaneSends.Record:output_type -> orrery.engine.v1.PaneSendsRecordResponse
-	16, // [16:31] is the sub-list for method output_type
-	1,  // [1:16] is the sub-list for method input_type
-	1,  // [1:1] is the sub-list for extension type_name
-	1,  // [1:1] is the sub-list for extension extendee
-	0,  // [0:1] is the sub-list for field type_name
+	39, // 0: orrery.engine.v1.StartRequest.goal:type_name -> orrery.engine.v1.GoalSpec
+	34, // 1: orrery.engine.v1.MoveResponse.placement:type_name -> orrery.engine.v1.Placement
+	34, // 2: orrery.engine.v1.InspectSessionResponse.placement:type_name -> orrery.engine.v1.Placement
+	35, // 3: orrery.engine.v1.Placement.actual:type_name -> orrery.engine.v1.SessionLocation
+	35, // 4: orrery.engine.v1.Placement.desired:type_name -> orrery.engine.v1.SessionLocation
+	35, // 5: orrery.engine.v1.Placement.checkpoint:type_name -> orrery.engine.v1.SessionLocation
+	38, // 6: orrery.engine.v1.SessionHistoryResponse.entries:type_name -> orrery.engine.v1.SessionHistoryEntry
+	0,  // 7: orrery.engine.v1.Engine.Start:input_type -> orrery.engine.v1.StartRequest
+	2,  // 8: orrery.engine.v1.Engine.Say:input_type -> orrery.engine.v1.SayRequest
+	4,  // 9: orrery.engine.v1.Engine.Answer:input_type -> orrery.engine.v1.AnswerRequest
+	6,  // 10: orrery.engine.v1.Engine.Interrupt:input_type -> orrery.engine.v1.InterruptRequest
+	8,  // 11: orrery.engine.v1.Engine.Decline:input_type -> orrery.engine.v1.DeclineRequest
+	10, // 12: orrery.engine.v1.Engine.Stop:input_type -> orrery.engine.v1.StopRequest
+	12, // 13: orrery.engine.v1.Engine.Seen:input_type -> orrery.engine.v1.SeenRequest
+	14, // 14: orrery.engine.v1.Engine.Resume:input_type -> orrery.engine.v1.ResumeRequest
+	16, // 15: orrery.engine.v1.Engine.Withdraw:input_type -> orrery.engine.v1.WithdrawRequest
+	18, // 16: orrery.engine.v1.Engine.NotNow:input_type -> orrery.engine.v1.NotNowRequest
+	20, // 17: orrery.engine.v1.Engine.BringBack:input_type -> orrery.engine.v1.BringBackRequest
+	22, // 18: orrery.engine.v1.Engine.Rename:input_type -> orrery.engine.v1.RenameRequest
+	24, // 19: orrery.engine.v1.Engine.ArchiveRow:input_type -> orrery.engine.v1.ArchiveRowRequest
+	26, // 20: orrery.engine.v1.Engine.UnarchiveRow:input_type -> orrery.engine.v1.UnarchiveRowRequest
+	28, // 21: orrery.engine.v1.PaneSends.Record:input_type -> orrery.engine.v1.PaneSendsRecordRequest
+	30, // 22: orrery.engine.v1.SessionPlacement.Move:input_type -> orrery.engine.v1.MoveRequest
+	31, // 23: orrery.engine.v1.SessionPlacement.InspectSession:input_type -> orrery.engine.v1.InspectSessionRequest
+	36, // 24: orrery.engine.v1.SessionPlacement.SessionHistory:input_type -> orrery.engine.v1.SessionHistoryRequest
+	1,  // 25: orrery.engine.v1.Engine.Start:output_type -> orrery.engine.v1.StartResponse
+	3,  // 26: orrery.engine.v1.Engine.Say:output_type -> orrery.engine.v1.SayResponse
+	5,  // 27: orrery.engine.v1.Engine.Answer:output_type -> orrery.engine.v1.AnswerResponse
+	7,  // 28: orrery.engine.v1.Engine.Interrupt:output_type -> orrery.engine.v1.InterruptResponse
+	9,  // 29: orrery.engine.v1.Engine.Decline:output_type -> orrery.engine.v1.DeclineResponse
+	11, // 30: orrery.engine.v1.Engine.Stop:output_type -> orrery.engine.v1.StopResponse
+	13, // 31: orrery.engine.v1.Engine.Seen:output_type -> orrery.engine.v1.SeenResponse
+	15, // 32: orrery.engine.v1.Engine.Resume:output_type -> orrery.engine.v1.ResumeResponse
+	17, // 33: orrery.engine.v1.Engine.Withdraw:output_type -> orrery.engine.v1.WithdrawResponse
+	19, // 34: orrery.engine.v1.Engine.NotNow:output_type -> orrery.engine.v1.NotNowResponse
+	21, // 35: orrery.engine.v1.Engine.BringBack:output_type -> orrery.engine.v1.BringBackResponse
+	23, // 36: orrery.engine.v1.Engine.Rename:output_type -> orrery.engine.v1.RenameResponse
+	25, // 37: orrery.engine.v1.Engine.ArchiveRow:output_type -> orrery.engine.v1.ArchiveRowResponse
+	27, // 38: orrery.engine.v1.Engine.UnarchiveRow:output_type -> orrery.engine.v1.UnarchiveRowResponse
+	29, // 39: orrery.engine.v1.PaneSends.Record:output_type -> orrery.engine.v1.PaneSendsRecordResponse
+	32, // 40: orrery.engine.v1.SessionPlacement.Move:output_type -> orrery.engine.v1.MoveResponse
+	33, // 41: orrery.engine.v1.SessionPlacement.InspectSession:output_type -> orrery.engine.v1.InspectSessionResponse
+	37, // 42: orrery.engine.v1.SessionPlacement.SessionHistory:output_type -> orrery.engine.v1.SessionHistoryResponse
+	25, // [25:43] is the sub-list for method output_type
+	7,  // [7:25] is the sub-list for method input_type
+	7,  // [7:7] is the sub-list for extension type_name
+	7,  // [7:7] is the sub-list for extension extendee
+	0,  // [0:7] is the sub-list for field type_name
 }
 
 func init() { file_orrery_engine_v1_engine_proto_init() }
@@ -1829,9 +2498,9 @@ func file_orrery_engine_v1_engine_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orrery_engine_v1_engine_proto_rawDesc), len(file_orrery_engine_v1_engine_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   30,
+			NumMessages:   39,
 			NumExtensions: 0,
-			NumServices:   2,
+			NumServices:   3,
 		},
 		GoTypes:           file_orrery_engine_v1_engine_proto_goTypes,
 		DependencyIndexes: file_orrery_engine_v1_engine_proto_depIdxs,

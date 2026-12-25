@@ -38,7 +38,13 @@ func newToolTable(opts globals, getenv func(string) string) (*stepmcp.Table, err
 		steps := enginev1connect.NewStepsClient(client, cli.SessionBaseURL, caller)
 		crons := enginev1connect.NewCronsClient(client, cli.SessionBaseURL, caller)
 		options := []stepmcp.Option{stepmcp.WithCrons(crons), stepmcp.WithClock(opts.clock)}
-		options = append(options, stepmcp.WithGoals(enginev1connect.NewGoalsClient(client, cli.SessionBaseURL, caller)))
+		options = append(
+			options,
+			stepmcp.WithPlacement(
+				enginev1connect.NewSessionPlacementClient(client, cli.SessionBaseURL, caller),
+				session != "",
+			),
+			stepmcp.WithGoals(enginev1connect.NewGoalsClient(client, cli.SessionBaseURL, caller)))
 		if session != "" {
 			designs := enginev1connect.NewDesignsClient(client, cli.SessionBaseURL, caller)
 			options = append(options, stepmcp.WithDesigns(designs))

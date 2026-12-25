@@ -25,6 +25,8 @@ const (
 	EngineName = "orrery.engine.v1.Engine"
 	// PaneSendsName is the fully-qualified name of the PaneSends service.
 	PaneSendsName = "orrery.engine.v1.PaneSends"
+	// SessionPlacementName is the fully-qualified name of the SessionPlacement service.
+	SessionPlacementName = "orrery.engine.v1.SessionPlacement"
 )
 
 // These constants are the fully-qualified names of the RPCs defined in this package. They're
@@ -65,6 +67,14 @@ const (
 	EngineUnarchiveRowProcedure = "/orrery.engine.v1.Engine/UnarchiveRow"
 	// PaneSendsRecordProcedure is the fully-qualified name of the PaneSends's Record RPC.
 	PaneSendsRecordProcedure = "/orrery.engine.v1.PaneSends/Record"
+	// SessionPlacementMoveProcedure is the fully-qualified name of the SessionPlacement's Move RPC.
+	SessionPlacementMoveProcedure = "/orrery.engine.v1.SessionPlacement/Move"
+	// SessionPlacementInspectSessionProcedure is the fully-qualified name of the SessionPlacement's
+	// InspectSession RPC.
+	SessionPlacementInspectSessionProcedure = "/orrery.engine.v1.SessionPlacement/InspectSession"
+	// SessionPlacementSessionHistoryProcedure is the fully-qualified name of the SessionPlacement's
+	// SessionHistory RPC.
+	SessionPlacementSessionHistoryProcedure = "/orrery.engine.v1.SessionPlacement/SessionHistory"
 )
 
 // EngineClient is a client for the orrery.engine.v1.Engine service.
@@ -589,4 +599,126 @@ type UnimplementedPaneSendsHandler struct{}
 
 func (UnimplementedPaneSendsHandler) Record(context.Context, *connect.Request[v1.PaneSendsRecordRequest]) (*connect.Response[v1.PaneSendsRecordResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.engine.v1.PaneSends.Record is not implemented"))
+}
+
+// SessionPlacementClient is a client for the orrery.engine.v1.SessionPlacement service.
+type SessionPlacementClient interface {
+	Move(context.Context, *connect.Request[v1.MoveRequest]) (*connect.Response[v1.MoveResponse], error)
+	InspectSession(context.Context, *connect.Request[v1.InspectSessionRequest]) (*connect.Response[v1.InspectSessionResponse], error)
+	SessionHistory(context.Context, *connect.Request[v1.SessionHistoryRequest]) (*connect.Response[v1.SessionHistoryResponse], error)
+}
+
+// NewSessionPlacementClient constructs a client for the orrery.engine.v1.SessionPlacement service.
+// By default, it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped
+// responses, and sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the
+// connect.WithGRPC() or connect.WithGRPCWeb() options.
+//
+// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
+// http://api.acme.com or https://acme.com/grpc).
+func NewSessionPlacementClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) SessionPlacementClient {
+	baseURL = strings.TrimRight(baseURL, "/")
+	sessionPlacementMethods := v1.File_orrery_engine_v1_engine_proto.Services().ByName("SessionPlacement").Methods()
+	return &sessionPlacementClient{
+		move: connect.NewClient[v1.MoveRequest, v1.MoveResponse](
+			httpClient,
+			baseURL+SessionPlacementMoveProcedure,
+			connect.WithSchema(sessionPlacementMethods.ByName("Move")),
+			connect.WithClientOptions(opts...),
+		),
+		inspectSession: connect.NewClient[v1.InspectSessionRequest, v1.InspectSessionResponse](
+			httpClient,
+			baseURL+SessionPlacementInspectSessionProcedure,
+			connect.WithSchema(sessionPlacementMethods.ByName("InspectSession")),
+			connect.WithClientOptions(opts...),
+		),
+		sessionHistory: connect.NewClient[v1.SessionHistoryRequest, v1.SessionHistoryResponse](
+			httpClient,
+			baseURL+SessionPlacementSessionHistoryProcedure,
+			connect.WithSchema(sessionPlacementMethods.ByName("SessionHistory")),
+			connect.WithClientOptions(opts...),
+		),
+	}
+}
+
+// sessionPlacementClient implements SessionPlacementClient.
+type sessionPlacementClient struct {
+	move           *connect.Client[v1.MoveRequest, v1.MoveResponse]
+	inspectSession *connect.Client[v1.InspectSessionRequest, v1.InspectSessionResponse]
+	sessionHistory *connect.Client[v1.SessionHistoryRequest, v1.SessionHistoryResponse]
+}
+
+// Move calls orrery.engine.v1.SessionPlacement.Move.
+func (c *sessionPlacementClient) Move(ctx context.Context, req *connect.Request[v1.MoveRequest]) (*connect.Response[v1.MoveResponse], error) {
+	return c.move.CallUnary(ctx, req)
+}
+
+// InspectSession calls orrery.engine.v1.SessionPlacement.InspectSession.
+func (c *sessionPlacementClient) InspectSession(ctx context.Context, req *connect.Request[v1.InspectSessionRequest]) (*connect.Response[v1.InspectSessionResponse], error) {
+	return c.inspectSession.CallUnary(ctx, req)
+}
+
+// SessionHistory calls orrery.engine.v1.SessionPlacement.SessionHistory.
+func (c *sessionPlacementClient) SessionHistory(ctx context.Context, req *connect.Request[v1.SessionHistoryRequest]) (*connect.Response[v1.SessionHistoryResponse], error) {
+	return c.sessionHistory.CallUnary(ctx, req)
+}
+
+// SessionPlacementHandler is an implementation of the orrery.engine.v1.SessionPlacement service.
+type SessionPlacementHandler interface {
+	Move(context.Context, *connect.Request[v1.MoveRequest]) (*connect.Response[v1.MoveResponse], error)
+	InspectSession(context.Context, *connect.Request[v1.InspectSessionRequest]) (*connect.Response[v1.InspectSessionResponse], error)
+	SessionHistory(context.Context, *connect.Request[v1.SessionHistoryRequest]) (*connect.Response[v1.SessionHistoryResponse], error)
+}
+
+// NewSessionPlacementHandler builds an HTTP handler from the service implementation. It returns the
+// path on which to mount the handler and the handler itself.
+//
+// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
+// and JSON codecs. They also support gzip compression.
+func NewSessionPlacementHandler(svc SessionPlacementHandler, opts ...connect.HandlerOption) (string, http.Handler) {
+	sessionPlacementMethods := v1.File_orrery_engine_v1_engine_proto.Services().ByName("SessionPlacement").Methods()
+	sessionPlacementMoveHandler := connect.NewUnaryHandler(
+		SessionPlacementMoveProcedure,
+		svc.Move,
+		connect.WithSchema(sessionPlacementMethods.ByName("Move")),
+		connect.WithHandlerOptions(opts...),
+	)
+	sessionPlacementInspectSessionHandler := connect.NewUnaryHandler(
+		SessionPlacementInspectSessionProcedure,
+		svc.InspectSession,
+		connect.WithSchema(sessionPlacementMethods.ByName("InspectSession")),
+		connect.WithHandlerOptions(opts...),
+	)
+	sessionPlacementSessionHistoryHandler := connect.NewUnaryHandler(
+		SessionPlacementSessionHistoryProcedure,
+		svc.SessionHistory,
+		connect.WithSchema(sessionPlacementMethods.ByName("SessionHistory")),
+		connect.WithHandlerOptions(opts...),
+	)
+	return "/orrery.engine.v1.SessionPlacement/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case SessionPlacementMoveProcedure:
+			sessionPlacementMoveHandler.ServeHTTP(w, r)
+		case SessionPlacementInspectSessionProcedure:
+			sessionPlacementInspectSessionHandler.ServeHTTP(w, r)
+		case SessionPlacementSessionHistoryProcedure:
+			sessionPlacementSessionHistoryHandler.ServeHTTP(w, r)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+}
+
+// UnimplementedSessionPlacementHandler returns CodeUnimplemented from all methods.
+type UnimplementedSessionPlacementHandler struct{}
+
+func (UnimplementedSessionPlacementHandler) Move(context.Context, *connect.Request[v1.MoveRequest]) (*connect.Response[v1.MoveResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.engine.v1.SessionPlacement.Move is not implemented"))
+}
+
+func (UnimplementedSessionPlacementHandler) InspectSession(context.Context, *connect.Request[v1.InspectSessionRequest]) (*connect.Response[v1.InspectSessionResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.engine.v1.SessionPlacement.InspectSession is not implemented"))
+}
+
+func (UnimplementedSessionPlacementHandler) SessionHistory(context.Context, *connect.Request[v1.SessionHistoryRequest]) (*connect.Response[v1.SessionHistoryResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.engine.v1.SessionPlacement.SessionHistory is not implemented"))
 }

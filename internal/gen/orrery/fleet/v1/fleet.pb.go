@@ -1478,7 +1478,9 @@ type LaunchSpec struct {
 	// The session harness (claude or codex). Empty on records predating harness selection.
 	Harness string `protobuf:"bytes,12,opt,name=harness,proto3" json:"harness,omitempty"`
 	// Require a read-only workspace in the harness.
-	ReadOnly      bool `protobuf:"varint,13,opt,name=read_only,json=readOnly,proto3" json:"read_only,omitempty"`
+	ReadOnly bool `protobuf:"varint,13,opt,name=read_only,json=readOnly,proto3" json:"read_only,omitempty"`
+	// Placement generation for ordinary session callers.
+	Generation    int64 `protobuf:"varint,14,opt,name=generation,proto3" json:"generation,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1602,6 +1604,13 @@ func (x *LaunchSpec) GetReadOnly() bool {
 		return x.ReadOnly
 	}
 	return false
+}
+
+func (x *LaunchSpec) GetGeneration() int64 {
+	if x != nil {
+		return x.Generation
+	}
+	return 0
 }
 
 // ToolList is a list of tool names. Its presence in a message tells a set list, even an empty one, from an unset one.
@@ -5785,7 +5794,7 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x06Launch\x12\x18\n" +
 	"\asession\x18\x01 \x01(\tR\asession\x123\n" +
 	"\x06launch\x18\x02 \x01(\v2\x1b.orrery.fleet.v1.LaunchSpecR\x06launch\x123\n" +
-	"\x06native\x18\x03 \x01(\v2\x1b.orrery.fleet.v1.LaunchSpecR\x06native\"\x83\x03\n" +
+	"\x06native\x18\x03 \x01(\v2\x1b.orrery.fleet.v1.LaunchSpecR\x06native\"\xa3\x03\n" +
 	"\n" +
 	"LaunchSpec\x12\x10\n" +
 	"\x03dir\x18\x01 \x01(\tR\x03dir\x12\x16\n" +
@@ -5801,7 +5810,10 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	" \x01(\v2\x19.orrery.fleet.v1.ToolListR\x05tools\x12)\n" +
 	"\x10disallowed_tools\x18\v \x03(\tR\x0fdisallowedTools\x12\x18\n" +
 	"\aharness\x18\f \x01(\tR\aharness\x12\x1b\n" +
-	"\tread_only\x18\r \x01(\bR\breadOnly\" \n" +
+	"\tread_only\x18\r \x01(\bR\breadOnly\x12\x1e\n" +
+	"\n" +
+	"generation\x18\x0e \x01(\x03R\n" +
+	"generation\" \n" +
 	"\bToolList\x12\x14\n" +
 	"\x05names\x18\x01 \x03(\tR\x05names\" \n" +
 	"\x04Stop\x12\x18\n" +

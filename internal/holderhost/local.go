@@ -15,6 +15,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/holder"
+	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/stamp"
 )
@@ -142,6 +143,7 @@ func (l *Local) Launch(ctx context.Context, spec Spec) (*session.Attached, error
 		Environ: append(
 			l.cfg.Environ[:len(l.cfg.Environ):len(l.cfg.Environ)],
 			"ORRERY_LANGUAGE_ROOT="+spec.Dir,
+			fmt.Sprintf("%s=%d", protocol.EnvGeneration, spec.Generation),
 		),
 	})
 	if err != nil {

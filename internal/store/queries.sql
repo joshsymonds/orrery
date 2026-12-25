@@ -42,6 +42,9 @@ SELECT seq, session_id, kind, at, payload, write_id, answered FROM events WHERE 
 DELETE FROM events WHERE events.seq IN (
     SELECT pruned.seq FROM events AS pruned
     WHERE pruned.at < sqlc.arg(cutoff) AND pruned.seq < (SELECT MAX(newest.seq) FROM events AS newest)
+    AND NOT (pruned.kind = 'session_placement' AND EXISTS (SELECT 1 FROM sessions WHERE id = pruned.session_id)
+        AND NOT EXISTS (SELECT 1 FROM events AS later WHERE later.session_id = pruned.session_id
+            AND later.kind = pruned.kind AND later.seq > pruned.seq))
     LIMIT sqlc.arg(batch)::bigint
 );
 

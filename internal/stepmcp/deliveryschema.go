@@ -180,7 +180,7 @@ func valueSchema(field protoreflect.FieldDescriptor) (map[string]any, error) {
 		return map[string]any{typeKey: stringType}, nil
 	case protoreflect.BoolKind:
 		return map[string]any{typeKey: "boolean"}, nil
-	case protoreflect.Int64Kind:
+	case protoreflect.Int64Kind, protoreflect.Int32Kind:
 		return map[string]any{typeKey: "integer"}, nil
 	case protoreflect.EnumKind:
 		return map[string]any{enumKey: enumNames(field.Enum())}, nil

@@ -26,6 +26,9 @@ func CallerInterceptor(getenv func(string) string) connect.UnaryInterceptorFunc 
 func stampCaller(header http.Header, getenv func(string) string) {
 	if session := getenv(protocol.EnvSession); session != "" {
 		header.Set(protocol.HeaderSession, session)
+		if generation := getenv(protocol.EnvGeneration); generation != "" {
+			header.Set(protocol.HeaderGeneration, generation)
+		}
 		return
 	}
 	tmux, pane := getenv("TMUX"), getenv("TMUX_PANE")
