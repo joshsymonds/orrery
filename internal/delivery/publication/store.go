@@ -33,7 +33,8 @@ func (s Store) Package(digest string) string {
 }
 
 // Keep makes the Store hold the content with digest. Only when it does not yet, fill writes that content, once, while
-// other calls for the same digest get ErrBusy. Other digests are not affected. A damaged copy is replaced.
+// other calls for the same digest get ErrBusy. Other digests are not affected. What has another digest is not kept, and
+// a damaged copy is replaced.
 func (s Store) Keep(ctx context.Context, digest string, fill func(context.Context, io.Writer) error) error {
 	if !ValidDigest(digest) {
 		return fmt.Errorf("publication: digest %q is not a sha256 digest", digest)
@@ -51,6 +52,10 @@ func (s Store) Keep(ctx context.Context, digest string, fill func(context.Contex
 	if err != nil || held.Digest == digest {
 		return err
 	}
+	// The digest's directory is made durable before it holds a package, so a package that is found is there to stay.
+	if err = s.sync(); err != nil {
+		return err
+	}
 	content := sha256.New()
 	file, err := lease.dir.write(packageMode, func(file io.Writer) error {
 		return fill(ctx, io.MultiWriter(file, content))
@@ -63,6 +68,19 @@ func (s Store) Keep(ctx context.Context, digest string, fill func(context.Contex
 		return fmt.Errorf("publication: the retrieved package has digest %s, not %s", got, digest)
 	}
 	return lease.adopt(file, held.Digest != Absent)
+}
+
+// sync puts the names of the digests' directories on disk.
+func (s Store) sync() error {
+	dir, err := openDirectory(s.Dir)
+	if err != nil {
+		return err
+	}
+	defer dir.file.Close()
+	if err = dir.file.Sync(); err != nil {
+		return fmt.Errorf("publication: sync the store %s: %w", s.Dir, err)
+	}
+	return nil
 }
 
 // adopt gives file the claimed name, in place of a damaged file that has it.

@@ -640,6 +640,7 @@ func (b *bench) tracked(t *testing.T, content string) *rollout.Tracked {
 	}
 	git("init", "-q")
 	git("config", "maintenance.auto", "false")
+	git("config", "commit.gpgsign", "false")
 	write(t, filepath.Join(repo, "example"), content, 0o700)
 	git("add", ".")
 	git("commit", "-qm", "Add example")
