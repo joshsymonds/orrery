@@ -53,8 +53,8 @@ func (s Store) Keep(ctx context.Context, digest string, fill func(context.Contex
 		return err
 	}
 	// The digest's directory is made durable before it holds a package, so a package that is found is there to stay.
-	if err = s.sync(); err != nil {
-		return err
+	if syncErr := s.sync(); syncErr != nil {
+		return syncErr
 	}
 	content := sha256.New()
 	file, err := lease.dir.write(packageMode, func(file io.Writer) error {
