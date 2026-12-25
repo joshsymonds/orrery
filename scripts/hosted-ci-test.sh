@@ -14,7 +14,11 @@ cat >"$root/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 echo "$*" >>"$FAKE_ROOT/calls"
 case "$2" in
-list) cat "$FAKE_ROOT/run" ;;
+list)
+    cat "$FAKE_ROOT/run"
+    # What a later question finds, as after a push.
+    if [ -e "$FAKE_ROOT/pushed" ]; then mv "$FAKE_ROOT/pushed" "$FAKE_ROOT/run"; fi
+    ;;
 watch) exit "$(cat "$FAKE_ROOT/exit")" ;;
 view) echo "seen https://ci.example.test/7" ;;
 esac
@@ -41,11 +45,12 @@ run() {
 }
 
 : >run
-check "a revision without a run is not a pass" "$(run)" 75
-echo 7 >run
 echo 0 >"exit"
+check "a revision without a run is not a pass" "$(HOSTED_CI_WAIT=0 run)" 75
+echo 7 >pushed
+check "a commit pushed later is found" "$(HOSTED_CI_POLL=0 run)" 0
 check "a passing run passes" "$(run)" 0
-check "it asks about the checked-out revision" "$(grep -c -- "--commit $(git rev-parse HEAD)" calls)" 2
+check "it asks about the checked-out revision" "$(grep -c -- "--commit $(git rev-parse HEAD)" calls)" 4
 echo 1 >"exit"
 check "a failed run fails" "$(run)" 1
 check "it names the run" "$(cat out)" "seen https://ci.example.test/7"
