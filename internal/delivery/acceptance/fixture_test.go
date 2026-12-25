@@ -235,14 +235,14 @@ func (p *project) observe(
 	p.now = p.now.Add(time.Second)
 	sub := &v1.Subject{Kind: v1.SubjectKind_SUBJECT_KIND_CANDIDATE, Id: candidate}
 	return &v1.CommandAttempt{
-			Id: id, Actor: "controller", Agreement: generation, Candidate: candidate, Host: host, Origin: "mandatory",
-			Started: p.now.UnixMilli(), Ended: p.now.UnixMilli(), Observation: id, Subject: sub,
-			Manifest: &v1.InputManifest{Revision: revision, Directory: ".", Environment: environment},
-		}, &v1.Observation{
-			Id: id, Attempt: id, Actor: "controller", Generation: generation, Revision: revision, Host: host,
-			ExitCode: proto.Int32(p.execute(revision, command)), UnixMillis: p.now.UnixMilli(),
-			Evidence: &v1.Evidence{Subject: sub},
-		}
+		Id: id, Actor: "controller", Agreement: generation, Candidate: candidate, Host: host, Origin: "mandatory",
+		Started: p.now.UnixMilli(), Ended: p.now.UnixMilli(), Observation: id, Subject: sub,
+		Manifest: &v1.InputManifest{Revision: revision, Directory: ".", Environment: environment},
+	}, &v1.Observation{
+		Id: id, Attempt: id, Actor: "controller", Generation: generation, Revision: revision, Host: host,
+		ExitCode: proto.Int32(p.execute(revision, command)), UnixMillis: p.now.UnixMilli(),
+		Evidence: &v1.Evidence{Subject: sub},
+	}
 }
 
 // check runs the nth agreed check on the design's Candidate.

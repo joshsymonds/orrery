@@ -296,7 +296,9 @@ func TestCompletionRevalidatesSources(t *testing.T) {
 func TestHeldDesignStartsNothing(t *testing.T) {
 	t.Parallel()
 	shared := newProject(t)
-	shared.assemble(shared.plan("batch-1", shared.accepted("alpha", shared.emitter()), shared.accepted("beta", shared.reader())))
+	shared.assemble(
+		shared.plan("batch-1", shared.accepted("alpha", shared.emitter()), shared.accepted("beta", shared.reader())),
+	)
 	for name, hold := range map[string]func(*v1.Design){
 		"paused":    func(d *v1.Design) { d.Execution = v1.ExecutionIntent_EXECUTION_INTENT_PAUSED },
 		"withdrawn": func(d *v1.Design) { d.Execution = v1.ExecutionIntent_EXECUTION_INTENT_WITHDRAWN },
