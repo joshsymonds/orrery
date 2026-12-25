@@ -70,13 +70,26 @@ func TestDeliveryPortableRescue(t *testing.T) {
 		t.Fatal(err)
 	}
 	witness := fmt.Sprintf(`
+test "$WORKSPACE" = "$PWD" || exit 76
 case "$PWD" in %q/*) git merge-base --is-ancestor %s HEAD ;; *) exit 77 ;; esac
 `, filepath.Join(p.root, "destination"), p.base)
 	script = append([]byte(strings.TrimSuffix(string(script), "\n")), []byte(" || exit 1"+witness)...)
 	if err = os.WriteFile(check, script, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	p.git(t, "commit", "-qam", "Require destination check with ancestry")
+	for _, file := range []string{"devenv.nix", "devenv.yaml", "devenv.lock"} {
+		stepReadoptWrite(t, filepath.Join(p.repo, file), "approved")
+	}
+	writeFile(t, filepath.Join(p.root, "devenv"), "#!"+p.shell+"\n"+`set -e
+test "$1 $2" = "shell --"
+test "$(cat devenv.lock)" = approved
+shift 2
+export WORKSPACE="$PWD"
+exec "$@"
+`, 0o700)
+	p.env = append(withoutEnv(p.env, "PATH"), "PATH="+p.root+":"+envLookup(p.env)("PATH"))
+	p.git(t, "add", ".")
+	p.git(t, "commit", "-qm", "Require activated destination check with ancestry")
 	p.base = p.git(t, "rev-parse", "HEAD")
 	writeFile(
 		t,
@@ -90,6 +103,7 @@ case "$PWD" in %q/*) git merge-base --is-ancestor %s HEAD ;; *) exit 77 ;; esac
 	daemon := start()
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.agree(t)
+	p.control(t, "activate", "environment", fields{"activate": "devenv"})
 	d := p.next(t, "Director", "agreement")
 	d.act(
 		t,
