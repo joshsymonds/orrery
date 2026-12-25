@@ -112,6 +112,8 @@ func (c *Controller) carry(ctx context.Context, l *lane, b *v1.ShippingBatch, de
 		return c.admitBatch(ctx, b)
 	case b.State == batchDissolved && len(r.GetAttempts()) == 0:
 		return c.releaseBatch(ctx, b, designs)
+	case outdated(designs, b):
+		return c.discardPlan(ctx, b)
 	}
 	if held(r) {
 		// Time or a record may now allow what its last look could not start.
@@ -199,6 +201,30 @@ func (s *state) withdraw(r *v1.Release) string {
 	return ""
 }
 
+// outdated reports the plan of a batch that was set aside before it wrote
+// anything. Other work can change the destinations meanwhile. A stopped rollout
+// keeps its plan until somebody has decided about it.
+func outdated(designs []*state, b *v1.ShippingBatch) bool {
+	plan := unwritten(designs, b)
+	return b.State == batchAside && plan != nil && plan.Stop == nil
+}
+
+// discardPlan withdraws the Release of an outdated plan. A new one is planned
+// when the batch has its place again.
+func (c *Controller) discardPlan(ctx context.Context, b *v1.ShippingBatch) error {
+	stop := ""
+	err := c.change(ctx, b.Host, func(s *state) bool {
+		r := hosted([]*state{s}, b)
+		if r == nil || len(r.Attempts) > 0 {
+			return false
+		}
+		stop = s.withdraw(r)
+		c.history(s, controllerActor, "", "batch set aside", b.Id+" "+b.Detail, subject(releaseKind, r.Candidate))
+		return true
+	})
+	return c.stopWithdrawn(ctx, b, stop, err)
+}
+
 func (c *Controller) stopWithdrawn(ctx context.Context, b *v1.ShippingBatch, id string, err error) error {
 	if err == nil && id != "" {
 		err = c.steps.Stop(ctx, id)
@@ -256,11 +282,15 @@ func (l *lane) over(b *v1.ShippingBatch, host *state, r *v1.Release, designs []*
 	return b.State == batchReleased && r.Waiting == "" && (r.Health == "" || r.Health == healthy)
 }
 
-// replaced reports whether later batches hold every destination of this one.
+// replaced reports whether other batches have written to every destination of
+// this one since. One that it has not reached counts from its last write.
 func (l *lane) replaced(b *v1.ShippingBatch) bool {
-	later := l.Batches[slices.Index(l.Batches, b)+1:]
+	last := b.Frozen
+	for _, at := range b.Holding {
+		last = max(last, at)
+	}
 	return !slices.ContainsFunc(b.Destinations, func(d string) bool {
-		return !slices.ContainsFunc(later, func(o *v1.ShippingBatch) bool { return slices.Contains(o.Holding, d) })
+		return l.holder(d, b).GetHolding()[d] <= cmp.Or(b.Holding[d], last)
 	})
 }
 

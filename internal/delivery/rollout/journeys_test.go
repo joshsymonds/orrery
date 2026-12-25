@@ -695,6 +695,28 @@ func TestFailedReportIsRepeated(t *testing.T) {
 	}
 }
 
+// TestRetryCoversAChangedDestination: a decision about a destination that another program changed covers what it holds at
+// that moment. A later change stops the rollout again.
+func TestRetryCoversAChangedDestination(t *testing.T) {
+	b := newBench(t)
+	d := b.command(t, "canary")
+	b.start(t, plan(d))
+	change := func(content string) {
+		t.Helper()
+		if err := os.WriteFile(d.Path, []byte(content), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	change("first")
+	wantStop(t, b.advance(t), "canary", rollout.Failed, "does not hold the expected content")
+	b.retry(t, "one")
+	change("second")
+	wantStop(t, b.advance(t), "canary", rollout.Failed, "does not hold the expected content")
+	wantHolds(t, d.Path, "second")
+	b.retry(t, "two")
+	wantStatus(t, b.advance(t), true, rollout.Healthy)
+}
+
 // TestDecisionsAreRecordedOnce: a decision answers one Stop, and its ID cannot be reused for another.
 func TestDecisionsAreRecordedOnce(t *testing.T) {
 	b := newBench(t)

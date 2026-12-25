@@ -1,0 +1,225 @@
+package delivery
+
+import (
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+)
+
+// otherList works like shippedList and is another executable.
+const otherList = "#!/bin/sh\necho '[]' # other\n"
+
+func (y *yard) hold(design string) {
+	y.t.Helper()
+	y.tell(design, "wait", &v1.ShippingInstruction{Text: "Wait", Hold: true})
+	y.settle()
+}
+
+// unhold ends the hold of list.
+func (y *yard) unhold() {
+	y.t.Helper()
+	y.tell("list", "go", &v1.ShippingInstruction{Text: "Go", Withdraw: "wait"})
+	y.settle()
+}
+
+// ships publishes a Design's work and expects the executable to be there.
+func (y *yard) ships(design, content string) {
+	y.t.Helper()
+	y.publish(design)
+	y.settle()
+	y.holds("app", content)
+}
+
+// A batch that was planned and then set aside replaces what the batch that
+// shipped meanwhile has left at the destination.
+func TestResumedBatchFollowsAnotherRelease(t *testing.T) {
+	y := newYard(t)
+	y.policy["base"] = "refs/heads/main"
+	y.singleton(shippedList, "app")
+	y.hold("list")
+	y.design("notes", y.commit(y.base, map[string]string{"list": otherList}), nil)
+	y.settle()
+	y.ships("notes", otherList)
+	y.unhold()
+	y.wantStates("active list; released notes")
+	y.ships("list", shippedList)
+	y.wantStates("released list; released notes")
+	if r := y.released("list"); installs(r) != 1 || r.Waiting != "" {
+		t.Fatalf("want one installation and nothing left to decide: %v", r)
+	}
+}
+
+// A batch that was set aside and can go on takes the place of one that cannot.
+func TestAsideBatchReplacesAnImpededOne(t *testing.T) {
+	y := newYard(t)
+	y.singleton(shippedList, "app")
+	y.hold("list")
+	y.design("notes", y.commit(y.base, map[string]string{"list": otherList}), nil)
+	y.settle()
+	y.wantStates("aside list; active notes")
+	y.hold("notes")
+	y.wantStates("aside list; active notes")
+	y.unhold()
+	y.wantStates("active list; aside notes")
+	y.ships("list", shippedList)
+}
+
+// The base of later work is what was written last, whatever froze first.
+func TestBaseIsTheLatestWrite(t *testing.T) {
+	y := newYard(t)
+	y.agree()
+	notes := y.commit(y.base, map[string]string{"list": otherList})
+	revision := y.commit(notes, map[string]string{"list": shippedList})
+	y.design("list", revision, nil)
+	y.settle()
+	y.hold("list")
+	y.design("notes", notes, nil)
+	y.settle()
+	y.ships("notes", otherList)
+	y.unhold()
+	y.ships("list", shippedList)
+	y.wantStates("released list; released notes")
+
+	y.design("more", y.commit(notes, map[string]string{"other": "more\n"}), nil)
+	y.settle()
+	if last := y.lane().Batches[2]; last.Host != last.Id || last.Base != revision {
+		t.Fatalf("more would remove the released list: %v", last)
+	}
+}
+
+// A combination that resumed is what the destination has. Its record stays
+// open for the owner's decision about its health.
+func TestResumedCombinationStaysOpen(t *testing.T) {
+	y := newYard(t)
+	y.part("app", "verify")["checks"] = []any{
+		map[string]any{"name": "smoke", "argv": []string{"/bin/sh", "-c", "grep -q good " + y.target("health")}},
+	}
+	id := y.pair()
+	y.accept(id)
+	y.settle()
+	y.hold("list")
+	y.design("third", y.state("notes").Candidates[0].Revision, nil)
+	y.settle()
+	y.wantStates("aside list notes; active third")
+	y.install("health", "good\n")
+	y.publish("third")
+	y.settle()
+	y.unhold()
+	y.wantStates("active list notes; released third")
+	y.install("health", "bad\n")
+	y.ships(id, shippedList)
+	if s := y.state(id); s.closed() || s.Releases[0].Health != "failed" {
+		t.Fatalf("nobody can decide about the failed combination: %v", s.Releases)
+	}
+}
+
+// A rollout that stopped before it wrote needs a decision, so other work goes
+// first. The decision takes what the destination holds then.
+func TestStoppedRolloutLetsOtherWorkShip(t *testing.T) {
+	y := newYard(t)
+	y.policy["base"] = "refs/heads/main"
+	y.singleton(shippedList, "app")
+	y.install("app", "#!/bin/sh\necho mine\n")
+	y.publish("list")
+	y.settle()
+	if r := y.released("list"); !strings.Contains(r.Waiting, "stopped") || len(r.Attempts) != 0 {
+		t.Fatalf("an unexpected program was replaced: %v", r)
+	}
+	y.design("notes", y.commit(y.base, map[string]string{"list": otherList}), nil)
+	y.settle()
+	y.wantStates("aside list; active notes")
+	y.ships("notes", otherList)
+	y.wantStates("aside list; released notes")
+	if err := y.decide("again", &v1.RolloutDecision{Candidate: "list-candidate", Reason: "Replace it"}); err != nil {
+		t.Fatal(err)
+	}
+	// The Shipper had asked for it already, so it goes on by itself.
+	y.settle()
+	y.wantStates("released list; released notes")
+	y.holds("app", shippedList)
+}
+
+// Looking again after an unexpected change replaces what is there now.
+func TestRetryReplacesWhatTheDestinationHolds(t *testing.T) {
+	y := newYard(t)
+	y.singleton(shippedList, "app")
+	y.install("app", "#!/bin/sh\necho mine\n")
+	y.publish("list")
+	y.holds("app", "#!/bin/sh\necho mine\n")
+	if err := y.decide("again", &v1.RolloutDecision{Candidate: "list-candidate", Reason: "Replace it"}); err != nil {
+		t.Fatal(err)
+	}
+	y.settle()
+	y.holds("app", shippedList)
+}
+
+// The queue shows a batch that was set aside however many finished after it.
+func TestViewShowsOldAsideBatch(t *testing.T) {
+	y := newYard(t)
+	y.singleton(shippedList, "app")
+	y.design("notes", y.commit(y.base, map[string]string{"notes": "two\n"}), nil)
+	l := y.lane()
+	l.Batches[0].State = batchAside
+	for n := range recentBatches + 1 {
+		l.Batches = append(l.Batches, &v1.ShippingBatch{Id: "done-" + strconv.Itoa(n), State: batchReleased})
+	}
+	if err := y.saveLane(t.Context(), l); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(y.view("notes").Batches, func(b *v1.ShippingBatchView) bool {
+		return b.Batch.State == batchAside
+	}) {
+		t.Fatal("nobody sees that list waits")
+	}
+}
+
+// A Release says nothing about work that its Change has moved on to.
+func TestReleaseLeavesNewerWorkOpen(t *testing.T) {
+	y := newYard(t)
+	y.singleton(shippedList, "app")
+	y.edit("list", func(s *state) {
+		k := s.candidate("list-candidate")
+		s.change("list-change").Candidate = "newer"
+		s.publicationDone(k)
+		if s.change("list-change").Phase == released {
+			t.Error("the newer work counts as released")
+		}
+	})
+}
+
+// A combination that already gave up its place once keeps it while a failed
+// check is corrected.
+func TestFailedCheckKeepsThePlace(t *testing.T) {
+	y := newYard(t)
+	y.together()
+	y.agree()
+	owns := func(d *v1.Design) { d.Changes[0].Commission.Owned = []string{"notes"} }
+	first := y.commit(y.base, map[string]string{"notes": "one\n"})
+	second := y.commit(y.base, map[string]string{"notes": "two\n"})
+	y.design("first", first, owns)
+	y.design("second", second, owns)
+	y.settle()
+	shipped := y.commit(y.base, map[string]string{"list": shippedList})
+	y.design("list", shipped, nil)
+	y.settle()
+	y.ships("list", shippedList)
+	y.resolved(y.lane().Batches[0].Id, first, second, nil)
+	y.settle()
+	y.wantStates("dissolved first second; released list; active first second")
+
+	y.git("checkout", "-q", "--detach", shipped)
+	y.git("merge", "-q", "-s", "ours", "-m", "Merge the first", first)
+	y.resolved(y.lane().Batches[2].Id, y.git("rev-parse", "HEAD"), second,
+		map[string]string{"list": "#!/bin/sh\nexit 1\n"})
+	y.settle()
+	y.design("more", y.commit(shipped, map[string]string{"other": "more\n"}), nil)
+	y.settle()
+	b := y.lane().Batches[2]
+	if why := y.state(b.Id).impediment(); why != failedCheck {
+		t.Fatalf("want a failed check, got %q", why)
+	}
+	y.wantStates("dissolved first second; released list; active first second")
+}

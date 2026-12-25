@@ -144,6 +144,8 @@ type Stop struct {
 	Outcome     Outcome   `json:"outcome"`
 	Reason      string    `json:"reason"`
 	At          time.Time `json:"at"`
+	// Changed is set when the destination held something else than expected. A Retry then expects what it holds.
+	Changed bool `json:"changed,omitempty"`
 }
 
 // Wait is something that can change without a Decision.

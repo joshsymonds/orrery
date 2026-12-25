@@ -178,5 +178,20 @@ Design and before the other. No earlier test controlled that moment.
 The canary journey now covers a stale process and missing telemetry with one daemon. The journeys follow the queue by its
 version and no longer ask for it every few milliseconds.
 
+### Corrections to setting a batch aside · 25 December 2026
+
+Review of `f8c270940` found that a batch could lose or keep its place wrongly after it had been set aside. The tests in
+`shipping_aside_test.go` ship another batch between setting one aside and resuming it. Each failed on `f8c270940` first,
+except where the table names a control.
+
+| Behavior | Tests | First observed failure |
+|---|---|---|
+| A resumed batch replaces what the destination holds by then | TestResumedBatchFollowsAnotherRelease | The rollout kept its old expectation and stopped. |
+| A batch that can go on takes the place of one that cannot | TestAsideBatchReplacesAnImpededOne, TestStoppedRolloutLetsOtherWorkShip | It stayed aside behind a held batch. A rollout that had stopped before any write kept the target. |
+| The base is what was written last | TestBaseIsTheLatestWrite, TestResumedCombinationStaysOpen | The resumed batch could not ship. Control: with batches compared in the order they froze, later work was based on the replaced release, and the live combination's record closed. |
+| A decision to look again can succeed | TestRetryReplacesWhatTheDestinationHolds, TestRetryCoversAChangedDestination | Every retry stopped at the same expectation. The second test was written after the code. |
+| A corrected combination keeps its place during a failed check | TestFailedCheckKeepsThePlace | Control: without the rule it is set aside again. |
+| Records and view | TestReleaseLeavesNewerWorkOpen, TestViewShowsOldAsideBatch | A newer Candidate's Change counted as released. An old batch that was set aside was not shown. |
+
 These results cover controller behavior and scripted decisions. No model, hosted runner, remote host or real
 deployment took part. `scripts/hosted-ci.sh` ran only against a fake `gh`.

@@ -129,6 +129,7 @@ func (e Engine) ReadBack(ctx context.Context, state State) (State, error) {
 }
 
 // Retry answers a Stop: the failed or uncertain part is examined again by the next Advance. Earlier results are kept.
+// After a Stop because the destination had changed, what it holds now may be replaced.
 func (e Engine) Retry(ctx context.Context, state State, decision Decision) (State, error) {
 	decision.Rollback = nil
 	r, repeated, err := e.decide(state, decision)
@@ -137,6 +138,13 @@ func (e Engine) Retry(ctx context.Context, state State, decision Decision) (Stat
 	}
 	if state.Stop == nil {
 		return state, errors.New("rollout: nothing is stopped, advance the rollout instead")
+	}
+	if e := r.state.effect(Publish, state.Stop.Destination); state.Stop.Changed && e != nil && e.Receipt == nil {
+		// The decision covers what the destination holds now. Offline, the first look settles it.
+		e.Expect = ""
+		if held, lookErr := publication.Look(r.state.destination(e.Destination).Path); lookErr == nil {
+			e.Expect = held.Digest
+		}
 	}
 	return r.end(ctx, nil)
 }

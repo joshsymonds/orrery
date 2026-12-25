@@ -7523,8 +7523,9 @@ type ShippingBatch struct {
 	Revision string `protobuf:"bytes,12,opt,name=revision,proto3" json:"revision,omitempty"`
 	// The approved commit whose policy governed the batch when it was frozen.
 	PolicyRevision string `protobuf:"bytes,13,opt,name=policy_revision,json=policyRevision,proto3" json:"policy_revision,omitempty"`
-	// The destinations confirmed to hold this batch's software.
-	Holding []string `protobuf:"bytes,14,rep,name=holding,proto3" json:"holding,omitempty"`
+	// When this batch's software was written to each destination that still has
+	// it, unless a later write replaced it. In Unix milliseconds.
+	Holding map[string]int64 `protobuf:"bytes,14,rep,name=holding,proto3" json:"holding,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
 	// When every replaced destination had its earlier software back.
 	Restored int64 `protobuf:"varint,15,opt,name=restored,proto3" json:"restored,omitempty"`
 	// The frozen selection of a batch that is set aside, as JSON.
@@ -7654,7 +7655,7 @@ func (x *ShippingBatch) GetPolicyRevision() string {
 	return ""
 }
 
-func (x *ShippingBatch) GetHolding() []string {
+func (x *ShippingBatch) GetHolding() map[string]int64 {
 	if x != nil {
 		return x.Holding
 	}
@@ -9670,7 +9671,7 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\brevision\x18\x04 \x01(\tR\brevision\x12\x1e\n" +
 	"\n" +
 	"generation\x18\x05 \x01(\x03R\n" +
-	"generation\"\xd8\x03\n" +
+	"generation\"\xc2\x04\n" +
 	"\rShippingBatch\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12 \n" +
 	"\vdestination\x18\x02 \x01(\tR\vdestination\x12:\n" +
@@ -9685,10 +9686,13 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	" \x01(\tR\x04base\x12\"\n" +
 	"\fdestinations\x18\v \x03(\tR\fdestinations\x12\x1a\n" +
 	"\brevision\x18\f \x01(\tR\brevision\x12'\n" +
-	"\x0fpolicy_revision\x18\r \x01(\tR\x0epolicyRevision\x12\x18\n" +
-	"\aholding\x18\x0e \x03(\tR\aholding\x12\x1a\n" +
+	"\x0fpolicy_revision\x18\r \x01(\tR\x0epolicyRevision\x12F\n" +
+	"\aholding\x18\x0e \x03(\v2,.orrery.engine.v1.ShippingBatch.HoldingEntryR\aholding\x12\x1a\n" +
 	"\brestored\x18\x0f \x01(\x03R\brestored\x12\x1c\n" +
-	"\tselection\x18\x10 \x01(\fR\tselection\"\xa7\x03\n" +
+	"\tselection\x18\x10 \x01(\fR\tselection\x1a:\n" +
+	"\fHoldingEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x01\"\xa7\x03\n" +
 	"\fShippingLane\x12\x1e\n" +
 	"\n" +
 	"repository\x18\x01 \x01(\tR\n" +
@@ -9855,7 +9859,7 @@ func file_orrery_engine_v1_delivery_proto_rawDescGZIP() []byte {
 }
 
 var file_orrery_engine_v1_delivery_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
-var file_orrery_engine_v1_delivery_proto_msgTypes = make([]protoimpl.MessageInfo, 97)
+var file_orrery_engine_v1_delivery_proto_msgTypes = make([]protoimpl.MessageInfo, 98)
 var file_orrery_engine_v1_delivery_proto_goTypes = []any{
 	(ExecutionIntent)(0),          // 0: orrery.engine.v1.ExecutionIntent
 	(SubjectKind)(0),              // 1: orrery.engine.v1.SubjectKind
@@ -9958,7 +9962,8 @@ var file_orrery_engine_v1_delivery_proto_goTypes = []any{
 	nil,                           // 98: orrery.engine.v1.RetryBatch.RevisionsEntry
 	nil,                           // 99: orrery.engine.v1.RetryBatch.CountsEntry
 	nil,                           // 100: orrery.engine.v1.InputManifest.InputsEntry
-	nil,                           // 101: orrery.engine.v1.ShippingLane.SelectionsEntry
+	nil,                           // 101: orrery.engine.v1.ShippingBatch.HoldingEntry
+	nil,                           // 102: orrery.engine.v1.ShippingLane.SelectionsEntry
 }
 var file_orrery_engine_v1_delivery_proto_depIdxs = []int32{
 	5,   // 0: orrery.engine.v1.AgreeRequest.blueprints:type_name -> orrery.engine.v1.Blueprint
@@ -10094,45 +10099,46 @@ var file_orrery_engine_v1_delivery_proto_depIdxs = []int32{
 	70,  // 130: orrery.engine.v1.ShippingInstruction.windows:type_name -> orrery.engine.v1.ShippingWindow
 	10,  // 131: orrery.engine.v1.GrantRecord.grant:type_name -> orrery.engine.v1.PublicationGrant
 	74,  // 132: orrery.engine.v1.ShippingBatch.members:type_name -> orrery.engine.v1.ShippingMember
-	101, // 133: orrery.engine.v1.ShippingLane.selections:type_name -> orrery.engine.v1.ShippingLane.SelectionsEntry
-	69,  // 134: orrery.engine.v1.ShippingLane.instructions:type_name -> orrery.engine.v1.ShippingInstruction
-	75,  // 135: orrery.engine.v1.ShippingLane.batches:type_name -> orrery.engine.v1.ShippingBatch
-	79,  // 136: orrery.engine.v1.ShippingView.targets:type_name -> orrery.engine.v1.ShippingTarget
-	86,  // 137: orrery.engine.v1.ShippingView.batches:type_name -> orrery.engine.v1.ShippingBatchView
-	85,  // 138: orrery.engine.v1.ShippingView.obligations:type_name -> orrery.engine.v1.ShippingObligation
-	69,  // 139: orrery.engine.v1.ShippingView.instructions:type_name -> orrery.engine.v1.ShippingInstruction
-	87,  // 140: orrery.engine.v1.ShippingView.hosted:type_name -> orrery.engine.v1.HostedResult
-	80,  // 141: orrery.engine.v1.ShippingTarget.ready:type_name -> orrery.engine.v1.ShippingEntry
-	80,  // 142: orrery.engine.v1.ShippingTarget.coming:type_name -> orrery.engine.v1.ShippingEntry
-	83,  // 143: orrery.engine.v1.ShippingTarget.rules:type_name -> orrery.engine.v1.ShippingRule
-	84,  // 144: orrery.engine.v1.ShippingTarget.companions:type_name -> orrery.engine.v1.ShippingCompanion
-	74,  // 145: orrery.engine.v1.ShippingEntry.covers:type_name -> orrery.engine.v1.ShippingMember
-	81,  // 146: orrery.engine.v1.ShippingEntry.dependencies:type_name -> orrery.engine.v1.ShippingDependency
-	82,  // 147: orrery.engine.v1.ShippingEntry.blockers:type_name -> orrery.engine.v1.ShippingBlocker
-	71,  // 148: orrery.engine.v1.ShippingCompanion.relation:type_name -> orrery.engine.v1.ShippingRelation
-	75,  // 149: orrery.engine.v1.ShippingBatchView.batch:type_name -> orrery.engine.v1.ShippingBatch
-	35,  // 150: orrery.engine.v1.ShippingBatchView.receipts:type_name -> orrery.engine.v1.Effect
-	41,  // 151: orrery.engine.v1.ShippingBatchView.notices:type_name -> orrery.engine.v1.Notice
-	74,  // 152: orrery.engine.v1.AcceptanceView.sources:type_name -> orrery.engine.v1.ShippingMember
-	89,  // 153: orrery.engine.v1.AcceptanceView.items:type_name -> orrery.engine.v1.AcceptanceItem
-	44,  // 154: orrery.engine.v1.DeliveryRecord.OperationsEntry.value:type_name -> orrery.engine.v1.OperationReceipt
-	6,   // 155: orrery.engine.v1.Delivery.Agree:input_type -> orrery.engine.v1.AgreeRequest
-	11,  // 156: orrery.engine.v1.Delivery.Control:input_type -> orrery.engine.v1.ControlRequest
-	25,  // 157: orrery.engine.v1.Delivery.Act:input_type -> orrery.engine.v1.ActRequest
-	27,  // 158: orrery.engine.v1.Delivery.Inspect:input_type -> orrery.engine.v1.InspectRequest
-	46,  // 159: orrery.engine.v1.Designs.SubmitDesigns:input_type -> orrery.engine.v1.SubmitDesignsRequest
-	49,  // 160: orrery.engine.v1.Designs.ReadDesign:input_type -> orrery.engine.v1.ReadDesignRequest
-	7,   // 161: orrery.engine.v1.Delivery.Agree:output_type -> orrery.engine.v1.AgreeResponse
-	12,  // 162: orrery.engine.v1.Delivery.Control:output_type -> orrery.engine.v1.ControlResponse
-	26,  // 163: orrery.engine.v1.Delivery.Act:output_type -> orrery.engine.v1.ActResponse
-	28,  // 164: orrery.engine.v1.Delivery.Inspect:output_type -> orrery.engine.v1.InspectResponse
-	48,  // 165: orrery.engine.v1.Designs.SubmitDesigns:output_type -> orrery.engine.v1.SubmitDesignsResponse
-	50,  // 166: orrery.engine.v1.Designs.ReadDesign:output_type -> orrery.engine.v1.ReadDesignResponse
-	161, // [161:167] is the sub-list for method output_type
-	155, // [155:161] is the sub-list for method input_type
-	155, // [155:155] is the sub-list for extension type_name
-	155, // [155:155] is the sub-list for extension extendee
-	0,   // [0:155] is the sub-list for field type_name
+	101, // 133: orrery.engine.v1.ShippingBatch.holding:type_name -> orrery.engine.v1.ShippingBatch.HoldingEntry
+	102, // 134: orrery.engine.v1.ShippingLane.selections:type_name -> orrery.engine.v1.ShippingLane.SelectionsEntry
+	69,  // 135: orrery.engine.v1.ShippingLane.instructions:type_name -> orrery.engine.v1.ShippingInstruction
+	75,  // 136: orrery.engine.v1.ShippingLane.batches:type_name -> orrery.engine.v1.ShippingBatch
+	79,  // 137: orrery.engine.v1.ShippingView.targets:type_name -> orrery.engine.v1.ShippingTarget
+	86,  // 138: orrery.engine.v1.ShippingView.batches:type_name -> orrery.engine.v1.ShippingBatchView
+	85,  // 139: orrery.engine.v1.ShippingView.obligations:type_name -> orrery.engine.v1.ShippingObligation
+	69,  // 140: orrery.engine.v1.ShippingView.instructions:type_name -> orrery.engine.v1.ShippingInstruction
+	87,  // 141: orrery.engine.v1.ShippingView.hosted:type_name -> orrery.engine.v1.HostedResult
+	80,  // 142: orrery.engine.v1.ShippingTarget.ready:type_name -> orrery.engine.v1.ShippingEntry
+	80,  // 143: orrery.engine.v1.ShippingTarget.coming:type_name -> orrery.engine.v1.ShippingEntry
+	83,  // 144: orrery.engine.v1.ShippingTarget.rules:type_name -> orrery.engine.v1.ShippingRule
+	84,  // 145: orrery.engine.v1.ShippingTarget.companions:type_name -> orrery.engine.v1.ShippingCompanion
+	74,  // 146: orrery.engine.v1.ShippingEntry.covers:type_name -> orrery.engine.v1.ShippingMember
+	81,  // 147: orrery.engine.v1.ShippingEntry.dependencies:type_name -> orrery.engine.v1.ShippingDependency
+	82,  // 148: orrery.engine.v1.ShippingEntry.blockers:type_name -> orrery.engine.v1.ShippingBlocker
+	71,  // 149: orrery.engine.v1.ShippingCompanion.relation:type_name -> orrery.engine.v1.ShippingRelation
+	75,  // 150: orrery.engine.v1.ShippingBatchView.batch:type_name -> orrery.engine.v1.ShippingBatch
+	35,  // 151: orrery.engine.v1.ShippingBatchView.receipts:type_name -> orrery.engine.v1.Effect
+	41,  // 152: orrery.engine.v1.ShippingBatchView.notices:type_name -> orrery.engine.v1.Notice
+	74,  // 153: orrery.engine.v1.AcceptanceView.sources:type_name -> orrery.engine.v1.ShippingMember
+	89,  // 154: orrery.engine.v1.AcceptanceView.items:type_name -> orrery.engine.v1.AcceptanceItem
+	44,  // 155: orrery.engine.v1.DeliveryRecord.OperationsEntry.value:type_name -> orrery.engine.v1.OperationReceipt
+	6,   // 156: orrery.engine.v1.Delivery.Agree:input_type -> orrery.engine.v1.AgreeRequest
+	11,  // 157: orrery.engine.v1.Delivery.Control:input_type -> orrery.engine.v1.ControlRequest
+	25,  // 158: orrery.engine.v1.Delivery.Act:input_type -> orrery.engine.v1.ActRequest
+	27,  // 159: orrery.engine.v1.Delivery.Inspect:input_type -> orrery.engine.v1.InspectRequest
+	46,  // 160: orrery.engine.v1.Designs.SubmitDesigns:input_type -> orrery.engine.v1.SubmitDesignsRequest
+	49,  // 161: orrery.engine.v1.Designs.ReadDesign:input_type -> orrery.engine.v1.ReadDesignRequest
+	7,   // 162: orrery.engine.v1.Delivery.Agree:output_type -> orrery.engine.v1.AgreeResponse
+	12,  // 163: orrery.engine.v1.Delivery.Control:output_type -> orrery.engine.v1.ControlResponse
+	26,  // 164: orrery.engine.v1.Delivery.Act:output_type -> orrery.engine.v1.ActResponse
+	28,  // 165: orrery.engine.v1.Delivery.Inspect:output_type -> orrery.engine.v1.InspectResponse
+	48,  // 166: orrery.engine.v1.Designs.SubmitDesigns:output_type -> orrery.engine.v1.SubmitDesignsResponse
+	50,  // 167: orrery.engine.v1.Designs.ReadDesign:output_type -> orrery.engine.v1.ReadDesignResponse
+	162, // [162:168] is the sub-list for method output_type
+	156, // [156:162] is the sub-list for method input_type
+	156, // [156:156] is the sub-list for extension type_name
+	156, // [156:156] is the sub-list for extension extendee
+	0,   // [0:156] is the sub-list for field type_name
 }
 
 func init() { file_orrery_engine_v1_delivery_proto_init() }
@@ -10198,7 +10204,7 @@ func file_orrery_engine_v1_delivery_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orrery_engine_v1_delivery_proto_rawDesc), len(file_orrery_engine_v1_delivery_proto_rawDesc)),
 			NumEnums:      5,
-			NumMessages:   97,
+			NumMessages:   98,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

@@ -199,13 +199,17 @@ func (r *run) outside(ctx context.Context, step func()) error {
 	return nil
 }
 
-// stop ends the rollout until a Decision.
+// stop ends the rollout until a Decision, and records that.
 func (r *run) stop(ctx context.Context, e *Effect, outcome Outcome, reason string) error {
+	r.halt(e, outcome, reason)
+	return r.record(ctx)
+}
+
+func (r *run) halt(e *Effect, outcome Outcome, reason string) {
 	now := r.now()
 	r.state.Stop = &Stop{Effect: e.ID, Destination: e.Destination, Outcome: outcome, Reason: reason, At: now}
 	// Each Stop is answered by one Decision before there can be another.
 	r.event(e, StoppedEvent, strconv.Itoa(len(r.state.Decisions)), Event{Outcome: outcome, Detail: reason, At: now})
-	return r.record(ctx)
 }
 
 // event makes a fact due for reporting, in the same save that records it.
@@ -235,7 +239,8 @@ func (r *run) cannot(ctx context.Context, e *Effect, err error) error {
 	case ctx.Err() != nil:
 		return fmt.Errorf("rollout: %w", context.Cause(ctx))
 	default:
-		return r.stop(ctx, e, Failed, err.Error())
+		r.halt(e, Failed, err.Error())
+		r.state.Stop.Changed = errors.Is(err, publication.ErrChanged)
 	}
 	return r.record(ctx)
 }

@@ -276,7 +276,9 @@ func (s *state) publicationOwed(k *v1.Candidate) bool {
 
 func (s *state) publicationDone(k *v1.Candidate) {
 	for _, id := range k.Submission.Changes {
-		s.change(id).Phase = released
+		if ch := s.change(id); ch.Candidate == k.Submission.Id {
+			ch.Phase = released
+		}
 	}
 	s.handoff(k)
 }

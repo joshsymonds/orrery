@@ -782,7 +782,7 @@ func (c *Controller) decideTarget(
 		return time.Time{}, fmt.Errorf("select releases for %s: %w", target, err)
 	}
 	if b := l.follow(target, in.State.Batch, next.Batch, designs); b != nil {
-		if why := l.impeded(b, d, designs); why != "" && (why != needsCorrection || !l.yielded(b)) {
+		if why := l.impeded(b, d, designs); why != "" && (!corrected(why) || !l.yielded(b)) {
 			return c.yield(ctx, l, policy, b, next, why, designs, d.Wake)
 		}
 	}
@@ -838,6 +838,9 @@ func (l *lane) impeded(b *v1.ShippingBatch, d selection.Decision, designs []*sta
 			return why
 		}
 	}
+	if plan := unwritten(designs, b); plan != nil && plan.Stop != nil {
+		return "its rollout stopped at " + plan.Stop.Destination + ": " + plan.Stop.Reason
+	}
 	if b.Host == "" && b.Detail != "" {
 		return b.Detail
 	}
@@ -847,8 +850,9 @@ func (l *lane) impeded(b *v1.ShippingBatch, d selection.Decision, designs []*sta
 	return ""
 }
 
-// yield sets an impeded batch aside when other work could have its place. The
-// batch keeps its members and whatever its combination has done so far.
+// yield sets an impeded batch aside when other work could have its place. A
+// batch that was set aside earlier goes before new work. The impeded one keeps
+// its members and whatever its combination has done so far.
 func (c *Controller) yield(
 	ctx context.Context,
 	l *lane,
@@ -870,6 +874,9 @@ func (c *Controller) yield(
 	if failure := l.remember(b.Destination, free); failure != nil {
 		return wake, failure
 	}
+	if failure := c.reassess(ctx, l, policy, b.Destination, designs); failure != nil {
+		return wake, failure
+	}
 	in, err := c.input(ctx, l, policy, designs, b.Destination)
 	if err != nil {
 		return wake, err
@@ -880,9 +887,10 @@ func (c *Controller) yield(
 	}
 	if next.Batch == nil {
 		b.State, b.Detail, b.Selection = state, detail, nil
-		return wake, l.remember(b.Destination, kept)
+		next.Batch = kept.Batch
+		return wake, l.remember(b.Destination, next)
 	}
-	l.freeze(b.Destination, next.Batch, designs)
+	l.follow(b.Destination, in.State.Batch, next.Batch, designs)
 	return earlier(wake, d.Wake), l.remember(b.Destination, next)
 }
 
@@ -977,7 +985,8 @@ func (c *Controller) returns(
 		_, err = l.targetBase(ctx, policy, b)
 		return next, !errors.Is(err, errApart), nil
 	}
-	return next, l.impeded(b, d, designs) == "", nil
+	// Its old plan expects what the destinations had before other work shipped.
+	return next, l.impeded(b, d, designs) == "" && unwritten(designs, b) == nil, nil
 }
 
 // ended says why a batch can never ship as it was frozen, or nothing.
@@ -1005,7 +1014,7 @@ func (l *lane) observe(b *v1.ShippingBatch, r *v1.Release, now time.Time) error 
 	if r == nil {
 		return nil
 	}
-	b.Holding = holding(r)
+	b.Holding = written(r)
 	if len(b.Holding) > 0 {
 		b.Revision = r.Revision
 	}
@@ -1052,6 +1061,30 @@ func holding(r *v1.Release) []string {
 		}
 	}
 	return out
+}
+
+// written says when a Release wrote what its destinations still have of it.
+func written(r *v1.Release) map[string]int64 {
+	held := holding(r)
+	out := map[string]int64{}
+	for _, e := range r.Attempts {
+		if e.Confirmed && !e.Rollback && slices.Contains(held, e.Destination) {
+			out[e.Destination] = e.UnixMillis
+		}
+	}
+	return out
+}
+
+// holder is the batch whose software a destination has, because it wrote there
+// last. Batches do not write in the order in which they were frozen.
+func (l *lane) holder(dest string, except *v1.ShippingBatch) *v1.ShippingBatch {
+	var last *v1.ShippingBatch
+	for _, b := range l.Batches {
+		if at := b.Holding[dest]; b != except && at != 0 && at >= last.GetHolding()[dest] {
+			last = b
+		}
+	}
+	return last
 }
 
 func (l *lane) remember(target string, next selection.State) error {
@@ -1214,6 +1247,20 @@ func hosted(designs []*state, b *v1.ShippingBatch) *v1.Release {
 	return nil
 }
 
+// unwritten returns the rollout of a batch that was planned and has written
+// nothing, or nil.
+func unwritten(designs []*state, b *v1.ShippingBatch) *rollout.State {
+	r := hosted(designs, b)
+	if r == nil || len(r.Attempts) > 0 {
+		return nil
+	}
+	recorded, err := find(designs, b.Host).rollout(r.Candidate)
+	if err != nil {
+		return nil
+	}
+	return recorded
+}
+
 // linked reports whether every member Design has the shared receipt.
 func linked(designs []*state, b *v1.ShippingBatch) bool {
 	return !slices.ContainsFunc(b.Members, func(m *v1.ShippingMember) bool {
@@ -1265,14 +1312,8 @@ func (l *lane) targetBase(ctx context.Context, policy *shippingPolicy, b *v1.Shi
 	}
 	var held []string
 	for _, d := range b.Destinations {
-		for _, other := range slices.Backward(l.Batches) {
-			if other.Id == b.Id || !slices.Contains(other.Holding, d) {
-				continue
-			}
-			if !slices.Contains(held, other.Revision) {
-				held = append(held, other.Revision)
-			}
-			break
+		if other := l.holder(d, b); other != nil && !slices.Contains(held, other.Revision) {
+			held = append(held, other.Revision)
 		}
 	}
 	return newest(ctx, l.Repository, held)

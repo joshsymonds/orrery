@@ -94,7 +94,7 @@ echo '{"designId":"list","generation":1,"operationId":"back","rollout":{"candida
 |---|---|
 | `shipping` | One instruction: `hold`, `waitSeconds`, `limit`, `windows`, `ignoreWindows` or `approve`. It covers the Design, or one `change`, one `destination` or, with `repository`, every Design of the project. `from` and `until` bound it in Unix milliseconds. `withdraw` ends an earlier one by its operation ID, or by its ID in the view, such as `list/freeze`, from another Design. `dissolve` ends an unfinished batch by its ID. Its members then ship one at a time, and a single member waits for a new grant. |
 | `grant` | As before, and decided for each destination by itself. `expires` ends it at a time. `revoke` removes authority for the named destinations. A grant for fewer destinations narrows a Release that has written nothing. |
-| `rollout` | Answers a stopped rollout. Without `rollback` it looks again, repeats a failed build or retrieves a named package again. None of these happens without a decision. With `rollback` it restores those destinations, once their own approval is there. A hold also stops a rollback. |
+| `rollout` | Answers a stopped rollout. Without `rollback` it looks again, repeats a failed build or retrieves a named package again. If the rollout stopped because a destination had changed, it may then replace what is there now. None of these happens without a decision. With `rollback` it restores those destinations, once their own approval is there. A hold also stops a rollback. |
 | `discovery` | On a combination whose Review ran out, it gives a new allowance of the default size. |
 
 The view shows for each target what is Ready and Coming, with exact Changes, blockers and dependencies. It gives the
@@ -130,9 +130,13 @@ under which the batch froze. Nobody directs a combination, so what its Engineer 
 under the batch as `notices`.
 
 **A batch that nobody can move on now does not hold up other work.** It may wait for a correction, a hold, a decision
-about its Review or sources that cannot be assembled. If other work could ship meanwhile, the batch is set `aside` and
-the target goes to that work. The batch comes back, with everything it has done, as soon as it can go on and the target
-is free. After a correction it keeps its place, so that later work cannot move the base under it again and again.
+about its Review or a stopped rollout, or sources that cannot be assembled. If other work could ship meanwhile, the
+batch is set `aside` and the target goes to that work. An earlier batch that was set aside goes before new work. The
+batch comes back, with everything it has done, as soon as it can go on and the target is free or held by a batch that
+cannot. After a correction it keeps its place, so that later work cannot move the base under it again and again.
+
+A batch is set aside only while it has written nothing. Its Release is then withdrawn and planned again when it comes
+back, so that it replaces what the destinations hold by then. A stopped rollout keeps its plan until it is decided.
 
 A single Candidate is also combined with the target when the target moved past its base. If the base moves while a
 rollout is half done, the destinations that are left get a new combination. Candidates never share a batch if they go to

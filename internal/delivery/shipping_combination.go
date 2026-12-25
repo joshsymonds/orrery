@@ -397,8 +397,13 @@ func (c *Controller) unassembled(ctx context.Context, s *state, problem error) e
 	return c.save(ctx, s)
 }
 
-// needsCorrection is the impediment that an Engineer removes.
-const needsCorrection = "its sources need a correction before they work together"
+// These are the impediments that an Engineer removes.
+const (
+	needsCorrection = "its sources need a correction before they work together"
+	failedCheck     = "a check of the combination failed"
+)
+
+func corrected(why string) bool { return why == needsCorrection || why == failedCheck }
 
 // impediment says what a combination needs from somebody before it can be
 // accepted, or nothing. A Review or a check that still runs is no impediment.
@@ -417,7 +422,7 @@ func (s *state) impediment() string {
 	case s.lastReview(k).GetConclusion() == v1.Conclusion_CONCLUSION_INCONCLUSIVE:
 		return "its Review is inconclusive"
 	case s.hasFailedCheck(k, s.requiredChecks(k)):
-		return "a check of the combination failed"
+		return failedCheck
 	}
 	return ""
 }

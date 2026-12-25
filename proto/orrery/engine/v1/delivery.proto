@@ -864,8 +864,9 @@ message ShippingBatch {
   string revision = 12;
   // The approved commit whose policy governed the batch when it was frozen.
   string policy_revision = 13;
-  // The destinations confirmed to hold this batch's software.
-  repeated string holding = 14;
+  // When this batch's software was written to each destination that still has
+  // it, unless a later write replaced it. In Unix milliseconds.
+  map<string, int64> holding = 14;
   // When every replaced destination had its earlier software back.
   int64 restored = 15;
   // The frozen selection of a batch that is set aside, as JSON.

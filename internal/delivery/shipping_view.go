@@ -67,7 +67,7 @@ func (c *Controller) shippingView(ctx context.Context, s *state) (*v1.ShippingVi
 		out.Hosted = append(out.Hosted, hostedResults(d)...)
 	}
 	for n, b := range l.Batches {
-		if b.State != batchActive && n < len(l.Batches)-recentBatches {
+		if !unfinished(b) && n < len(l.Batches)-recentBatches {
 			continue
 		}
 		host := find(designs, b.Host)

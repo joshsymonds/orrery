@@ -40,7 +40,7 @@ CI that is still pending, is simply not a reason to refuse.
 |---|---|
 | `Start` | Records a plan. The same plan returns the existing State. A different plan for a started Release is refused. |
 | `Advance` | Goes as far as is possible now, then returns with the rollout complete, stopped or waiting. |
-| `Retry` | Answers a stop. The next `Advance` examines the failed or uncertain part again, with a new deadline. |
+| `Retry` | Answers a stop. The next `Advance` examines the failed or uncertain part again, with a new deadline. After a stop because the destination had changed, it expects what the destination holds at that moment. |
 | `Rollback` | Requests that named destinations be restored. Nothing more is published for this Release. |
 | `ReadBack` | Establishes the result of a write that is unknown, and writes nothing. It serves a Release that may not go on. |
 
