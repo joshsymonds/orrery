@@ -561,7 +561,7 @@ func TestHealthRetriesUntilTheOriginalDeadline(t *testing.T) {
 	}
 }
 
-// TestHealthDeadlinePassesWhileDown: health that was never seen in time is unknown, although it would pass now.
+// TestHealthDeadlinePassesWhileDown: a failure recorded before the deadline stands, although health would pass now.
 func TestHealthDeadlinePassesWhileDown(t *testing.T) {
 	b := newBench(t)
 	d := b.command(t, "canary")
@@ -778,40 +778,53 @@ func TestRollbackReadsBackALostWrite(t *testing.T) {
 	}
 }
 
-// TestCancellationIsNotAHealthResult: ending a call during a check leaves the verification open, with its deadline.
+// TestCancellationIsNotAHealthResult: ending a call during a check leaves the verification open, with its deadline. When
+// that passes before the next look, health is unknown and holds back the next stage, although a look would pass now.
 func TestCancellationIsNotAHealthResult(t *testing.T) {
-	b := newBench(t)
-	d := b.command(t, "canary")
-	started, never := b.path("started"), b.path("never")
-	for _, pipe := range []string{started, never} {
-		if err := unix.Mkfifo(pipe, 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	block := `[ -e "$2" ] && exit 0; echo go >"$0"; read -r _ <"$1"`
-	ready := b.path("ready")
-	d.Verify.Checks = []rollout.Check{{Name: "health", Argv: []string{"/bin/sh", "-c", block, started, never, ready}}}
-	held := b.start(t, plan(d))
-	ctx, cancel := context.WithCancelCause(t.Context())
-	defer cancel(nil)
-	paused := errors.New("paused by the owner")
-	go func() {
-		if _, err := os.ReadFile(started); err == nil {
-			cancel(paused)
-		}
-	}()
-	state, err := b.engine().Advance(ctx, held)
-	if !errors.Is(err, paused) {
-		t.Fatalf("Advance = %v, want %v", err, paused)
-	}
-	if got := state.Effects[0].Verifications; state.Stop != nil || len(got) != 1 || got[0].Outcome != rollout.Pending {
-		t.Fatalf("a pause was taken for a result: %s", show(state))
-	}
-	write(t, ready, "", 0o600)
-	b.advanceClock(t, 30*time.Second)
-	state = b.advance(t)
-	wantStatus(t, state, true, rollout.Healthy)
-	if got := state.Effects[0].Verifications; len(got) != 1 {
-		t.Fatalf("the verification was started over: %s", show(got))
+	for name, later := range map[string]time.Duration{"in time": 30 * time.Second, "too late": 2 * time.Minute} {
+		t.Run(name, func(t *testing.T) {
+			b := newBench(t)
+			d, fleet := b.command(t, "canary"), b.command(t, "fleet")
+			started, never := b.path("started"), b.path("never")
+			for _, pipe := range []string{started, never} {
+				if err := unix.Mkfifo(pipe, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			block := `[ -e "$2" ] && exit 0; echo go >"$0"; read -r _ <"$1"`
+			ready := b.path("ready")
+			d.Verify.Checks = []rollout.Check{
+				{Name: "health", Argv: []string{"/bin/sh", "-c", block, started, never, ready}},
+			}
+			held := b.start(t, plan(d, fleet))
+			ctx, cancel := context.WithCancelCause(t.Context())
+			defer cancel(nil)
+			paused := errors.New("paused by the owner")
+			go func() {
+				if _, err := os.ReadFile(started); err == nil {
+					cancel(paused)
+				}
+			}()
+			state, err := b.engine().Advance(ctx, held)
+			if !errors.Is(err, paused) {
+				t.Fatalf("Advance = %v, want %v", err, paused)
+			}
+			if got := state.Effects[0].Verifications; state.Stop != nil || len(got) != 1 ||
+				got[0].Outcome != rollout.Pending {
+				t.Fatalf("a pause was taken for a result: %s", show(state))
+			}
+			write(t, ready, "", 0o600)
+			b.advanceClock(t, later)
+			state = b.advance(t)
+			if later > time.Minute {
+				wantStop(t, state, "canary", rollout.Unknown, "deadline")
+				wantHolds(t, fleet.Path, earlier)
+			} else {
+				wantStatus(t, state, true, rollout.Healthy)
+			}
+			if got := state.Effects[0].Verifications; len(got) != 1 {
+				t.Fatalf("the verification was started over: %s", show(got))
+			}
+		})
 	}
 }
