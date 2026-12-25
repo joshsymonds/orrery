@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,7 +17,11 @@ import (
 // packageMode lets only this user read a retained package, and nobody run it.
 const packageMode = 0o400
 
-// Store keeps verified executables by digest in one directory of this user.
+// packageName is the name of the file that holds a package, inside the directory of its digest.
+const packageName = "package"
+
+// Store keeps verified executables by digest in one directory of this user. Each digest has a directory of its own,
+// so a copy of one digest never holds up another.
 type Store struct {
 	// Dir is the absolute path of the directory, free of symlinks. It exists.
 	Dir string
@@ -24,16 +29,19 @@ type Store struct {
 
 // Package returns where the Store keeps the content with digest. A Target with that Package verifies it on every use.
 func (s Store) Package(digest string) string {
-	return filepath.Join(s.Dir, strings.Replace(digest, ":", "-", 1))
+	return filepath.Join(s.Dir, strings.Replace(digest, ":", "-", 1), packageName)
 }
 
 // Keep makes the Store hold the content with digest. Only when it does not yet, fill writes that content, once, while
-// other calls get ErrBusy. What has another digest is not kept, and a damaged copy is replaced.
+// other calls for the same digest get ErrBusy. Other digests are not affected. A damaged copy is replaced.
 func (s Store) Keep(ctx context.Context, digest string, fill func(context.Context, io.Writer) error) error {
 	if !ValidDigest(digest) {
 		return fmt.Errorf("publication: digest %q is not a sha256 digest", digest)
 	}
 	path := s.Package(digest)
+	if err := os.Mkdir(filepath.Dir(path), 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		return fmt.Errorf("publication: prepare the store for %s: %w", digest, err)
+	}
 	lease, err := Claim(path)
 	if err != nil {
 		return err

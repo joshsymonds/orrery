@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -208,7 +209,9 @@ func TestStoreKeepsOneVerifiedCopy(t *testing.T) {
 	if err := store.Keep(t.Context(), digest, fill(listTwo)); err == nil || !strings.Contains(err.Error(), digest) {
 		t.Fatalf("Keep = %v, want the wrong content refused", err)
 	}
-	wantHolds(t, p.installed, "")
+	if _, err := os.Stat(store.Package(digest)); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("a refused package was kept: %v", err)
+	}
 	for range 2 {
 		if err := store.Keep(t.Context(), digest, fill(listOne)); err != nil {
 			t.Fatal(err)
@@ -230,5 +233,45 @@ func TestStoreKeepsOneVerifiedCopy(t *testing.T) {
 	}
 	if err = store.Keep(t.Context(), "../escape", fill(listOne)); err == nil || fills != 3 {
 		t.Fatalf("Keep = %v, want the name refused", err)
+	}
+}
+
+// TestStoreKeepsDigestsApart: a copy under way for one digest does not hold up another digest, while the same digest
+// is still refused until its copy is complete.
+func TestStoreKeepsDigestsApart(t *testing.T) {
+	p := newProject(t)
+	store := Store{Dir: p.installed}
+	started := make(chan struct{})
+	release := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		done <- store.Keep(t.Context(), digestOf(listOne), func(_ context.Context, out io.Writer) error {
+			close(started)
+			<-release
+			_, err := io.WriteString(out, listOne)
+			return err
+		})
+	}()
+	<-started
+	if err := store.Keep(t.Context(), digestOf(listTwo), func(_ context.Context, out io.Writer) error {
+		_, err := io.WriteString(out, listTwo)
+		return err
+	}); err != nil {
+		t.Fatalf("Keep of another digest = %v, want it kept while the first is under way", err)
+	}
+	if err := store.Keep(t.Context(), digestOf(listOne), func(context.Context, io.Writer) error {
+		t.Fatal("the same digest was obtained twice")
+		return nil
+	}); !errors.Is(err, ErrBusy) {
+		t.Fatalf("Keep of the same digest = %v, want ErrBusy", err)
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	for digest, content := range map[string]string{digestOf(listOne): listOne, digestOf(listTwo): listTwo} {
+		if data, err := os.ReadFile(store.Package(digest)); err != nil || string(data) != content {
+			t.Fatalf("package %s = %q, %v, want its content", digest, data, err)
+		}
 	}
 }
