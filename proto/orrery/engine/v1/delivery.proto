@@ -67,6 +67,12 @@ message PublicationGrant {
   repeated string destinations = 2;
 }
 
+message DesignPlacement {
+  string host = 1;
+  string observed_host = 2;
+  string status = 3;
+}
+
 message ControlRequest {
   // On explicit rebind, the owner has assessed this version's checks as still applicable.
   string preserve_checks_from = 43;
@@ -74,6 +80,7 @@ message ControlRequest {
   string design_id = 2;
   int64 generation = 3;
   oneof action {
+    string move_host = 60;
     ExecutionIntent execution = 4;
     Signal signal = 5;
     string replace_engineer = 6;
@@ -91,6 +98,7 @@ message ControlRequest {
 }
 
 message ControlResponse {
+  DesignPlacement placement = 60;
   RetryBatch batch = 40;
   int64 version = 1;
 }
@@ -397,6 +405,7 @@ message Finding {
 }
 
 message Invocation {
+  string host = 60;
   string environment_version = 40;
   string id = 1;
   string role = 2;
@@ -446,6 +455,7 @@ message Notice {
 }
 
 message Design {
+  DesignPlacement placement = 60;
   ProjectEnvironment environment = 40;
   repeated CommandAttempt attempts = 41;
   repeated RetryBatch batches = 42;

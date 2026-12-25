@@ -24,16 +24,14 @@ func (c *Controller) roleReady(ctx context.Context, s *state, i *v1.Invocation) 
 	if r == nil || !c.preparationAvailable(ctx, s, i) {
 		return false, nil
 	}
-	if r.Activate == hostTools && len(r.Files) == 0 && len(r.Dependencies) == 0 && len(r.Inputs) == 0 &&
-		r.Recipe == "" && len(r.Export) == 0 &&
-		e.Provenance == "source approval" {
+	if plainRole(e) {
 		i.EnvironmentVersion = e.Version
 		return true, nil
 	}
 	id := "prepare/" + i.Id + "/" + e.Version
 	previous := ""
 	if a := s.latestPreparation(i, e.Version); a != nil {
-		if a.Ended != 0 && a.Status.Phase != passed {
+		if a.Ended != 0 && (a.Status.Phase != passed || a.Host != c.placementHost(s)) {
 			previous = a.Id
 			id += fmt.Sprintf("/r%d", len(s.Attempts)+1)
 		} else {
@@ -49,7 +47,7 @@ func (c *Controller) roleReady(ctx context.Context, s *state, i *v1.Invocation) 
 		Id:    id,
 		Actor: i.Id, Previous: previous,
 		Agreement: s.Generation,
-		Host:      c.host,
+		Host:      c.placementHost(s),
 		Submitted: now,
 		Subject:   i.Subject,
 		Origin:    prepareRole,
@@ -81,6 +79,12 @@ func (c *Controller) releaseWorkspace(ctx context.Context, s *state, i *v1.Invoc
 		return
 	}
 	c.cleanRole(s, i)
+	if s.remote(i) {
+		if i.Workspace == c.roleDir(s, i) {
+			c.releaseRemote(ctx, i.Host, i.Workspace, i.Base, i.Revision)
+		}
+		return
+	}
 	if i.Revision != "" || i.Role == reviewer {
 		c.cleanup(ctx, s.agreement().Repository, i.Workspace)
 	}
@@ -91,6 +95,10 @@ func (c *Controller) cleanRole(s *state, i *v1.Invocation) {
 		return
 	}
 	if a := s.latestPreparation(i, i.EnvironmentVersion); a != nil && a.Ended != 0 {
+		if a.Host != "" && a.Host != c.host {
+			c.cleanRemoteRole(a)
+			return
+		}
 		eraseFiles(c.preparedDir(a), c.spool(a))
 		c.dropTemporary(a)
 	}
@@ -116,16 +124,15 @@ func (c *Controller) prepared(s *state, a *v1.CommandAttempt, r *receipt) {
 // reserved invocation's directory. Release old materials before reuse.
 func (c *Controller) preparationAvailable(ctx context.Context, s *state, i *v1.Invocation) bool {
 	for _, a := range s.Attempts {
-		if a.Origin != prepareRole || a.Actor != i.Id || a.Manifest.Environment == s.Environment.Version {
+		if a.Origin != prepareRole || a.Actor != i.Id ||
+			a.Manifest.Environment == s.Environment.Version && a.Host == c.placementHost(s) {
 			continue
 		}
 		if a.Ended == 0 {
 			return false
 		}
-		if i.EnvironmentVersion == a.Manifest.Environment {
-			c.cleanRole(s, i)
-			c.cleanup(ctx, s.agreement().Repository, c.preparedDir(a))
-			i.EnvironmentVersion = ""
+		if i.EnvironmentVersion == a.Manifest.Environment && s.latestPreparation(i, i.EnvironmentVersion) == a {
+			c.releasePreparation(ctx, s, i, a)
 		}
 	}
 	return true
@@ -153,4 +160,11 @@ func (c *Controller) roleDir(s *state, i *v1.Invocation) string {
 		return c.preparedDir(a)
 	}
 	return filepath.Join(c.root, i.Id)
+}
+
+func plainRole(e *v1.ProjectEnvironment) bool {
+	r := e.Recipe
+	return r.Activate == hostTools && len(r.Files) == 0 && len(r.Dependencies) == 0 && len(r.Inputs) == 0 &&
+		r.Recipe == "" && len(r.Export) == 0 &&
+		e.Provenance == "source approval"
 }

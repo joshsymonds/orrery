@@ -679,3 +679,46 @@ func (s *Steps) wakeGoal(start StepStart) {
 		s.Goals.Wake()
 	}
 }
+
+// DeliveryHost resolves an exact fleet name using the same placement and
+// filesystem as a step start. The implicit local resolver cannot place work
+// away from the controller.
+func (s *Steps) DeliveryHost(name string) (hostexec.Host, error) {
+	if s == nil || name == "" || s.hosts == nil && name != s.host {
+		return nil, fmt.Errorf("%w: %q", ErrUnknownHost, name)
+	}
+	if s.placement != nil {
+		placed, err := s.place(name)
+		if err != nil {
+			return nil, err
+		}
+		if placed != name {
+			return nil, fmt.Errorf("use the canonical host name %q", placed)
+		}
+	}
+	return s.hostNamed(name)
+}
+
+// DeliveryContext ends synchronous checkout work on loss of contact. A
+// Design holds its decision lock during transfer and must remain controllable
+// while the fleet is offline. The next reconciliation reuses the same paths.
+func (s *Steps) DeliveryContext(parent context.Context, name string) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(parent)
+	p, ok := s.placement.(*Placement)
+	if !ok || p == nil || p.cfg.Hosts[name] == nil {
+		return ctx, cancel
+	}
+	online, changed := p.cfg.Hosts[name].Reach()
+	if !online {
+		cancel()
+		return ctx, cancel
+	}
+	go func() {
+		select {
+		case <-ctx.Done():
+		case <-changed:
+			cancel()
+		}
+	}()
+	return ctx, cancel
+}

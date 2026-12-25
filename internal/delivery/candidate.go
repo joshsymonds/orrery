@@ -57,7 +57,7 @@ func (s *state) submit(ctx context.Context, i *v1.Invocation, m *v1.Submission) 
 	if err != nil {
 		return err
 	}
-	rev, err := workspace.RetainCommitted(ctx, a.Repository, i.Workspace, m.Base, paths)
+	rev, err := s.committed(ctx, i, a.Repository, m.Base, paths)
 	if errors.Is(err, workspace.ErrScope) {
 		return invalid(err.Error() + ". Ask the Director to revise the owned paths or submit only work within scope")
 	}

@@ -130,6 +130,7 @@ subcommands:
                                                 result; tool --help lists the tools and their descriptions, and
                                                 tool NAME --help the tool's input schema
   delivery tell DESIGN GENERATION OPERATION     read an owner message for the Director from stdin
+  delivery move DESIGN --host HOST              place future Design work on a configured host
   delivery agree|control|inspect                run one of the owner's delivery operations with its JSON request on stdin,
                                                 and print the JSON response; refused inside an orrery session
   roles [--file PATH]                           print each role of the role file, sorted by name, with its harness,

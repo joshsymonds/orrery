@@ -347,3 +347,29 @@ func emptyDir(dir string) bool {
 	entries, err := os.ReadDir(dir)
 	return err == nil && len(entries) == 0
 }
+
+// ArchiveCommit applies the same ancestry and path rules to an exact commit
+// already retained from an independent repository. Scope failures keep the
+// revision for inspection, as in Archive.
+func ArchiveCommit(ctx context.Context, repo, head, base string, owned []string) (Revision, error) {
+	if err := checkOwned(owned); err != nil {
+		return Revision{}, err
+	}
+	for _, id := range []string{head, base} {
+		if _, err := exactCommit(ctx, repo, id); err != nil {
+			return Revision{}, err
+		}
+	}
+	ok, err := isAncestor(ctx, repo, base, head)
+	if err != nil {
+		return Revision{}, err
+	}
+	if !ok {
+		return Revision{}, ErrNotDescendant
+	}
+	paths, err := touchedPaths(ctx, repo, base, head)
+	if err != nil {
+		return Revision{}, err
+	}
+	return Revision{Commit: head, Paths: paths}, checkScope(paths, owned)
+}

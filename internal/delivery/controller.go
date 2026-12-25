@@ -82,6 +82,7 @@ func (c *Controller) gate(id string) *lock {
 }
 
 type state struct {
+	controller *Controller
 	*v1.Design
 	record         *v1.DeliveryRecord
 	version        int64
@@ -135,7 +136,7 @@ func (c *Controller) snapshot(ctx context.Context, id string) (*state, error) {
 		record.Operations = make(map[string]*v1.OperationReceipt)
 	}
 	return &state{
-		Design:    record.Design,
+		controller: c, Design: record.Design,
 		record:    record,
 		version:   row.Version,
 		rowClosed: row.Closed,
@@ -341,7 +342,7 @@ func (c *Controller) Inspect(
 ) (*connect.Response[v1.InspectResponse], error) {
 	req := r.Msg
 	actor := r.Header().Get(protocol.HeaderSession)
-	if failure := c.authorize(ctx, actor); failure != nil {
+	if failure := c.authorizeRole(ctx, r.Header(), actor); failure != nil {
 		return nil, failure
 	}
 	if req.DesignId == "" && actor == "" {

@@ -157,7 +157,7 @@ func (s *scope) sees(subject *v1.Subject) bool {
 
 // read returns the records in scope. They are shared with d, so the caller copies what it hands out.
 func (s *scope) read(d *v1.Design) *v1.Design {
-	out := &v1.Design{Generation: d.Generation, Execution: d.Execution}
+	out := &v1.Design{Generation: d.Generation, Execution: d.Execution, Placement: d.Placement}
 	if s.whole {
 		out.Delivered = d.Delivered
 		out.Draft = d.Draft

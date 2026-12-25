@@ -1,0 +1,233 @@
+package delivery
+
+import (
+	"context"
+	"errors"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"connectrpc.com/connect"
+
+	"github.com/joshsymonds/orrery/internal/delivery/workspace"
+	"github.com/joshsymonds/orrery/internal/enginehost"
+	"github.com/joshsymonds/orrery/internal/fleettest"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
+	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/portable"
+	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+func TestPlacementRelay(t *testing.T) {
+	srv := httptest.NewServer(enginehost.NewRelayHandler(enginehost.ServeConfig{Delivery: &Controller{}}))
+	defer srv.Close()
+	client := enginev1connect.NewDeliveryClient(srv.Client(), srv.URL)
+	req := connect.NewRequest(&v1.ActRequest{})
+	req.Header().Set(protocol.HeaderSession, "forged")
+	req.Header().Set("Orrery-Verified-Session", "forged")
+	_, act := client.Act(t.Context(), req)
+	_, inspect := client.Inspect(t.Context(), connect.NewRequest(&v1.InspectRequest{}))
+	_, control := client.Control(t.Context(), connect.NewRequest(&v1.ControlRequest{}))
+	if connect.CodeOf(act) != connect.CodePermissionDenied || connect.CodeOf(inspect) != connect.CodePermissionDenied ||
+		connect.CodeOf(control) != connect.CodeUnimplemented {
+		t.Fatal(act, inspect, control)
+	}
+}
+
+type placedSession struct {
+	*enginehost.Manager
+	step enginehost.StepSession
+	stop func()
+}
+
+func (p *placedSession) StartStep(_ context.Context, step enginehost.StepSession) error {
+	p.step = step
+	p.stop()
+	return context.Canceled
+}
+
+func TestPlacementFleetRoles(t *testing.T) {
+	f := newCheckFixture(t, "true", nil)
+	fleet := fleettest.Start(t, "build")
+	f.root = filepath.Join(fleet.Roots["build"], "delivery")
+	s := f.state(t)
+	s.Invocations = nil
+	s.Placement = &v1.DesignPlacement{Host: "build"}
+	base := s.agreement().Base
+	ch := s.Changes[0]
+	ch.Commission.Owned = []string{"file"}
+	s.assign(ch, "correction")
+	e := s.invocation(ch.Engineer)
+	d := s.enqueue(director, "agreement", base, subject(designKind, s.id))
+	a := s.enqueue(implementer, "assignment", base, subject(assignmentKind, "task"))
+	s.Assignments = []*v1.Assignment{
+		{Change: "render", Execution: a.Id, Brief: &v1.Delegate{Id: "task", Owned: []string{"file"}}},
+	}
+	roles := make([]*v1.Invocation, 0, 9)
+	roles = append(roles, e, d, a)
+	r := s.Reviews[0]
+	r.Plan = &v1.ReviewPlan{}
+	for _, stage := range []string{mapping, discovery, materiality, verification, decision, closure} {
+		r.Stage = stage
+		s.task(r, "scope", nil, nil)
+		roles = append(roles, s.Invocations[len(s.Invocations)-1])
+	}
+	for _, i := range roles {
+		t.Run(i.Role+"-"+i.Cause, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			p := new(placedSession)
+			f.steps = enginehost.NewSteps(
+				enginehost.StepsConfig{Sessions: p, Store: f.db, Hosts: fleet.Hosts, Host: "controller"},
+			)
+			p.stop = func() { cancel(); f.steps.EndStarts() }
+			err := f.launch(ctx, s, i)
+			if !errors.Is(err, context.Canceled) || p.step.Host != "build" || p.step.Dir != f.roleDir(s, i) ||
+				p.step.Files != fleet.Hosts["build"] ||
+				p.step.ReadOnly != (i != e && i != a) {
+				t.Fatal(err, i.Fault, p.step.Dir, p.step.Host)
+			}
+			if _, err = os.Stat(filepath.Join(p.step.Dir, ".git")); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	if fleet.RoundTrips(t, "build") == 0 {
+		t.Fatal("no node operations")
+	}
+	if !t.Failed() {
+		f.checkPlacedReturn(t, s, e)
+	}
+}
+
+func roleGit(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	out, err := hostexec.NewLocal().Git(t.Context(), hostexec.GitCall{Dir: dir, Args: args})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
+}
+
+func (f *checkFixture) checkPlacedReturn(t *testing.T, s *state, e *v1.Invocation) {
+	t.Helper()
+	ctx := t.Context()
+	e.Host = "build"
+	e.Workspace = f.roleDir(s, e)
+	e.State = running
+	if err := os.WriteFile(filepath.Join(e.Workspace, "file"), []byte("corrected"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	roleGit(t, e.Workspace, "add", "file")
+	roleGit(
+		t,
+		e.Workspace,
+		"-c",
+		"user.name=Example",
+		"-c",
+		"user.email=test@example.test",
+		"commit",
+		"-m",
+		"correction",
+	)
+	head := strings.TrimSpace(roleGit(t, e.Workspace, "rev-parse", "HEAD"))
+	if err := s.delegate(
+		ctx,
+		e,
+		&v1.Delegate{Id: "extra", Title: "Extra", Brief: "test", Owned: []string{"file"}},
+	); err != nil {
+		t.Fatal(err)
+	}
+	s.Reviews[0].Sealed = 1
+	if err := s.submit(
+		ctx,
+		e,
+		&v1.Submission{Id: "corrected"},
+	); err != nil ||
+		s.candidate("corrected").Revision != head {
+		t.Fatal("remote submission", err)
+	}
+	if s.assignment("extra").Brief.Base != head {
+		t.Fatal("delegate missed correction")
+	}
+	if _, err := s.archive(ctx, e, []string{"another"}); !errors.Is(err, workspace.ErrScope) {
+		t.Fatalf("lost scope refusal %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(e.Workspace, "scratch"), []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	row := store.StepRow{End: "stopped", Host: "build"}
+	if err := s.recordReturn(ctx, e, row); err != nil {
+		t.Fatal(err)
+	}
+	f.end(ctx, s, e, row)
+	if !e.Uncommitted || e.Revision != head || s.Changes[0].Revision != head || len(e.Paths) != 1 {
+		t.Fatal(e)
+	}
+	repo := s.agreement().Repository
+	if roleGit(t, repo, "show", "refs/orrery/retained/"+head+":file") != "corrected" ||
+		strings.TrimSpace(roleGit(t, repo, "rev-parse", "HEAD")) != e.Base {
+		t.Fatal("controller checkout changed or commit lost")
+	}
+	f.releaseWorkspace(ctx, s, e)
+	if _, err := os.Stat(filepath.Join(e.Workspace, "scratch")); err != nil {
+		t.Fatal("discarded scratch")
+	}
+}
+
+func TestPlacementPreparedReviewer(t *testing.T) {
+	f := newCheckFixture(t, "true", nil)
+	s := f.state(t)
+	ctx := t.Context()
+	f.steps = placementSteps(hostexec.Map{"build": hostexec.NewLocal()})
+	s.Placement = &v1.DesignPlacement{Host: "build"}
+	f.discover(ctx, s)
+	i := s.enqueue(reviewer, closure, s.agreement().Base, subject(candidateKind, "fixed"))
+	i.EnvironmentVersion = s.Environment.Version
+	attempt := &v1.CommandAttempt{
+		Origin:    prepareRole,
+		Execution: "placed",
+		Host:      "build",
+		Actor:     i.Id,
+		Ended:     1,
+		Status:    &v1.ExecutionStatus{Phase: passed},
+		Manifest:  &v1.InputManifest{Environment: i.EnvironmentVersion, Revision: i.Base},
+	}
+	s.Attempts = append(s.Attempts, attempt)
+	dir := f.preparedDir(attempt)
+	if err := portable.Copy(
+		ctx,
+		localSource(s.agreement().Repository),
+		localSource(dir+"-source"),
+		i.Base,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err := workspace.Checkout(ctx, dir+"-source", dir, i.Base); err != nil {
+		t.Fatal(err)
+	}
+	start := enginehost.StepStart{Host: "build", ReadOnly: true}
+	if err := f.placeRole(ctx, s, i, &start); err != nil || start.PreparedWorktree != dir {
+		t.Fatal(err, start)
+	}
+	i.State = ended
+	i.Workspace = dir
+	i.Host = "build"
+	a := &v1.CommandAttempt{Origin: workspaceCapture, Actor: i.Id, Host: "build"}
+	s.Attempts = append(s.Attempts, a)
+	f.releaseWorkspace(ctx, s, i)
+	if _, err := os.Stat(dir); err != nil {
+		t.Fatal("removed active capture")
+	}
+	a.Ended = 2
+	f.releaseWorkspace(ctx, s, i)
+	for _, path := range []string{dir, dir + "-source"} {
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("left %s: %v", path, err)
+		}
+	}
+}
