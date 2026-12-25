@@ -174,7 +174,7 @@ func checkInspect(req *v1.InspectRequest) error {
 
 // deliveryParts returns the parts of a Design's record that delivery_inspect reads.
 func deliveryParts() []string {
-	return append(designParts(), "source", "search", "attempt", "batch", "environment")
+	return append(designParts(), "source", "search", "attempt", "batch", "environment", "acceptance")
 }
 func designParts() []string {
 	return []string{
@@ -186,6 +186,7 @@ func designParts() []string {
 		"history",
 		"diff",
 		"releases",
+		"shipping",
 	}
 }
 

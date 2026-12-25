@@ -89,8 +89,8 @@ func sizeUnit(kind string) string {
 	switch kind {
 	case "string":
 		return "runes"
-	case "array":
-		return "items"
+	case arrayType:
+		return itemsKey
 	case "object":
 		return "keys"
 	default:

@@ -94,6 +94,10 @@ const capture = `
    if test -f "$original"; then cp "$original" "$GIT_INDEX_FILE"; fi
 ` + objects + `
    index=$(git write-tree)
+   # A copied index loses Git’s racy timestamp protection. Rebuild it
+   # from the staged tree so add reads even same-size, same-tick edits.
+   rm -f "$GIT_INDEX_FILE"
+   git read-tree "$index"
    git -c core.safecrlf=true add -A -- . >&2
    work=$(git write-tree)
  fi

@@ -3,6 +3,7 @@ package stepmcp
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -12,6 +13,7 @@ import (
 
 // The JSON Schema key of a type, and the types of the objects and strings of a delivery request.
 const (
+	answerKey       = "answer"
 	refKey          = "$ref"
 	closureRole     = "closure"
 	assessmentRole  = "assessment"
@@ -33,6 +35,9 @@ const (
 	typeKey         = "type"
 	objectType      = "object"
 	stringType      = "string"
+	arrayType       = "array"
+	itemsKey        = "items"
+	shipperRole     = "Shipper"
 )
 
 // deliveryRequired returns the fields each Delivery message must carry to mean anything, by message and JSON name. The
@@ -62,6 +67,9 @@ func deliveryRequired() map[protoreflect.Name][]string {
 		"Guidance":             {"change", detailField},
 		"Capture":              {"argv"},
 		"RetryChecks":          {"candidates"},
+		"Package":              {"digest", "size"},
+		"ShippingRelation":     {"reason"},
+		"RolloutDecision":      {"reason"},
 		"DiscoveryGrant": {
 			"candidate",
 			"risk",
@@ -92,17 +100,12 @@ func requestSchema(message proto.Message, role string) (json.RawMessage, error) 
 	if err != nil {
 		return nil, err
 	}
-	// The unrestricted schema contains the Subject schema four times.
-	// Point the other copies at the Finding's definition. Role-specific
-	// schemas stand alone even when that action is absent.
+	// The unrestricted schema repeats protocol messages and lists of
+	// strings. Point the copies at one definition. Role-specific schemas stand
+	// alone, because the action that holds a definition can be absent.
 	if _, ok := message.(*v1.ActRequest); ok && role == "" {
-		shareSubjects(schema)
-		props, found := schema["properties"].(map[string]any)
-		if !found {
-			return nil, fmt.Errorf("missing action properties")
-		}
-		props["observe"] = map[string]any{refKey: "#/properties/finding"}
-		props["answer"] = map[string]any{refKey: "#/properties/ask"}
+		shareCopies(schema, false)
+		schema["$defs"] = map[string]any{"s": listSchema()}
 	}
 	text, err := json.Marshal(schema)
 	if err != nil {
@@ -157,18 +160,28 @@ func actionInputs(schema map[string]any, action, role string) {
 	if action == "ask" {
 		schema["required"] = []string{eventField, detailField}
 	}
-	if role == "" {
-		return
-	}
 	fields, ok := schema["properties"].(map[string]any)
 	if !ok {
 		return
 	}
 	switch action {
+	case "relate":
+		delete(fields, "id")
+		delete(fields, "actor")
+	case "rollout":
+		delete(fields, "candidate")
+	}
+	if role == "" {
+		return
+	}
+	roleInputs(schema, fields, action, role)
+}
+func roleInputs(schema, fields map[string]any, action, role string) {
+	switch action {
 	case "ask":
 		delete(fields, "questionId")
 		delete(fields, "change")
-	case "answer":
+	case answerKey:
 		delete(fields, "change")
 	case discoveryRole:
 		if role != closureRole {
@@ -199,7 +212,7 @@ func fieldSchema(field protoreflect.FieldDescriptor) (map[string]any, error) {
 	if err != nil || !field.IsList() {
 		return value, err
 	}
-	return map[string]any{typeKey: "array", "items": value}, nil
+	return map[string]any{typeKey: arrayType, itemsKey: value}, nil
 }
 
 // valueSchema returns the schema of one value of field. A kind no delivery tool takes is an error.
@@ -291,17 +304,21 @@ func offered(role, name string) bool {
 		return role == engineerRole
 	case "consult":
 		return role == reviewerRole
-	case "publish":
-		return role == "Shipper"
-	case "answer", "retryCheck", "retryReview", "retryChecks", "stopBatch":
+	case "publish", "rollout", "request":
+		return releaseField(role, name)
+	case answerKey, "relate", "retryCheck", "retryReview", "retryChecks", "stopBatch":
 		return role == engineerRole || role == director
 	case "correct":
 		return role == director || role == reviewerRole
 	case "resolve":
-		return role != "Implementer" && role != "Shipper" && role != "Specialist"
+		return role != "Implementer" && role != shipperRole && role != "Specialist"
 	default:
 		return true
 	}
+}
+
+func releaseField(role, name string) bool {
+	return role == shipperRole || role == engineerRole && name == "request"
 }
 
 func reviewField(role, name string) bool {
@@ -323,17 +340,40 @@ func reviewField(role, name string) bool {
 	}
 }
 
-func shareSubjects(schema map[string]any) {
+func listSchema() map[string]any {
+	return map[string]any{typeKey: arrayType, itemsKey: map[string]any{typeKey: stringType}}
+}
+
+func shareCopies(schema map[string]any, inFinding bool) {
 	for key, property := range schema {
 		nested, ok := property.(map[string]any)
-		if !ok || key == findingField {
+		if !ok {
 			continue
 		}
-		if key == "subject" {
+		if reflect.DeepEqual(nested, listSchema()) {
+			schema[key] = map[string]any{refKey: "#/$defs/s"}
+			continue
+		}
+		switch key {
+		case findingField:
+			shareCopies(nested, true)
+		case answerKey:
+			schema[key] = map[string]any{refKey: "#/properties/ask"}
+		case "observe":
+			schema[key] = map[string]any{refKey: "#/properties/finding"}
+		case "accounted":
+			nested[itemsKey] = map[string]any{refKey: "#/properties/retain"}
+		case "subject":
+			if inFinding {
+				continue
+			}
 			schema[key] = map[string]any{refKey: "#/properties/finding/properties/subject"}
-			continue
+		default:
+			if fields, found := nested["properties"].(map[string]any); key == verdictField && found {
+				fields["rating"] = map[string]any{refKey: "#/properties/claim/properties/rating"}
+			}
+			shareCopies(nested, inFinding)
 		}
-		shareSubjects(nested)
 	}
 }
 

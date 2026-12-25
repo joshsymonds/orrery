@@ -345,3 +345,28 @@ func TestUnsupportedState(t *testing.T) {
 		})
 	}
 }
+
+// A copied index can have a later timestamp than a same-size working edit.
+// Model a coarse filesystem where both writes have the same visible stat.
+func TestSameStatTransfer(t *testing.T) {
+	dir := t.TempDir()
+	h := hostexec.NewLocal()
+	src := portable.Location{Host: h, Dir: filepath.Join(dir, "source")}
+	dst := portable.Location{Host: h, Dir: filepath.Join(dir, "target")}
+	repo(t, src.Dir)
+	git(t, src.Dir, "config", "core.trustctime", "false")
+	git(t, src.Dir, "config", "core.checkStat", "minimal")
+	file := filepath.Join(src.Dir, "file")
+	stamp := time.Now().Add(-time.Hour)
+	write(t, src.Dir, "file", "stage")
+	must(t, os.Chtimes(file, stamp, stamp))
+	git(t, src.Dir, "add", "file")
+	write(t, src.Dir, "file", "dirty")
+	must(t, os.Chtimes(file, stamp, stamp))
+	must(t, portable.Copy(t.Context(), src, dst, ""))
+	data, err := os.ReadFile(filepath.Join(dst.Dir, "file"))
+	must(t, err)
+	if string(data) != "dirty" || git(t, dst.Dir, "show", ":file") != "stage" {
+		t.Fatalf("snapshot lost working edit: %q", data)
+	}
+}

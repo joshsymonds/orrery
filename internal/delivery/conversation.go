@@ -172,7 +172,8 @@ func (s *state) proposed(m *v1.DesignSubmission) (*v1.AgreeRequest, error) {
 	return a, nil
 }
 
-// ReadDesign scopes every read, including the index, to the originating conversation.
+// ReadDesign scopes every read, including the index, to the originating conversation. The release queue of such a
+// Design also names the other Designs that compete for its target.
 func (c *Controller) ReadDesign(
 	ctx context.Context,
 	r *connect.Request[v1.ReadDesignRequest],
@@ -189,6 +190,9 @@ func (c *Controller) ReadDesign(
 		}
 		out := new(v1.ReadDesignResponse)
 		for _, id := range ids {
+			if reserved(id) {
+				continue
+			}
 			s, readErr := c.snapshot(ctx, id)
 			if readErr != nil {
 				return nil, readErr

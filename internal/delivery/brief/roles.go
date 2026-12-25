@@ -1,5 +1,7 @@
 package brief
 
+import "slices"
+
 // The delivery roles, spelled as the record and the owner's profiles spell them.
 const (
 	Director    = "Director"
@@ -56,6 +58,12 @@ func (v view) duty() string {
 			"earlier evidence where it applies. Route a defect to its Engineer. When something is missing, record the wait " +
 			"and end this step: its event starts you again. Ask the owner only what the owner must decide."
 	case Engineer:
+		if len(v.d.Sources) > 0 {
+			return "You own this combination of accepted Candidates through correction. Merge every source commit, keep " +
+				"what each one does, and change only what makes them work together. Retain the failing example that " +
+				"shows the problem. Submit the committed result for its own checks and Review. The owner decides what " +
+				"the sources leave open."
+		}
 		return "You own this Change through correction. Check existing Assignments first. Integrate parallel fixes before resubmitting. Work directly, or delegate bounded Assignments and integrate " +
 			"them. Establish what exists or is missing. Work test-first where that applies, and retain the failing " +
 			"example, control or measurement that shows it. Label a comparison made after the work retrospective. " +
@@ -73,7 +81,9 @@ func (v view) duty() string {
 	default:
 		return "Publish this accepted Candidate to its authorized destinations only. After an interrupted attempt, " +
 			"publish again to have the destination inspected before anything is repeated. A released return needs a " +
-			"confirmed effect at every destination. Report an uncertain effect as uncertain."
+			"confirmed effect at every destination. Report an uncertain effect as uncertain. Health is a separate " +
+			"fact: say what is unhealthy or unobserved. Orrery decided when this ships and checks each write again. " +
+			"When it waits, record the wait and end this step."
 	}
 }
 
@@ -105,6 +115,8 @@ func (v view) actions() []string {
 		wait        = `{"wait":{"event":"device-ready","detail":"what is missing"}} records a dependency.`
 		capture     = `{"capture":{"argv":["./tool","arg"],"blueprints":["id"]}} runs a command, records the result and returns its id.`
 		correct     = `{"correct":{"change":"id","finding":"id"}} returns a defect to that Change's Engineer.`
+		relate      = `{"relate":{"kind":"companion","change":"id","withDesign":"id","withChange":"id","reason":"why"}} says what ships together. Other kinds: requires, conflicts. {"relate":{"withdraw":"operation-id","reason":"why"}} ends one.`
+		request     = `{"request":"candidate-id"} asks for the checks and Review a Candidate still lacks, without repeating any.`
 		resolve     = `{"resolve":{"finding":"id","explanation":"why","observations":["id"]}} answers a finding.`
 	)
 	if v.i.Discussion {
@@ -144,7 +156,8 @@ func (v view) actions() []string {
 			`{"answer":{"event":"question-id","detail":"decision"}} answers your Implementer.`,
 			`{"assess":{"assignment":"id","explanation":"what to use and why"}} records your decision on returned work.`,
 			`{"submit":{"id":"new-id"}} requests Review of committed HEAD only. For assembly, include "changes" with your ID and integrated IDs. Add destinations for a subset of the grant.`,
-
+			relate,
+			request,
 			observe,
 			finding,
 			resolve,
@@ -154,6 +167,9 @@ func (v view) actions() []string {
 		}
 		if v.agreement.GetSingleReviewer() {
 			actions = append(actions, retryReview)
+		}
+		if len(v.d.Sources) > 0 {
+			actions = slices.DeleteFunc(actions, func(a string) bool { return a == relate })
 		}
 		return actions
 	case Implementer:
@@ -174,7 +190,13 @@ func (v view) actions() []string {
 	default:
 		return []string{
 			`{"publish":"authorized destination"} installs there, or confirms what is already installed.`,
-			observe, finding, note, ask, wait,
+			`{"rollout":{"reason":"why"}} examines a stopped rollout again. Add "rollback":["destination"] to restore what it held.`,
+			request,
+			observe,
+			finding,
+			note,
+			ask,
+			wait,
 		}
 	}
 }

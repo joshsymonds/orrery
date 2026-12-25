@@ -116,6 +116,11 @@ authorize an accepted Candidate later without changing its agreement or repeatin
 echo '{"designId":"list","generation":2,"operationId":"allow","grant":{"candidate":"fixed","destinations":["/private/bin/list"]}}' | orrery delivery control
 ```
 
+Set `expires` in the grant to end its authority at a time, in Unix milliseconds. Send `revoke` with the
+Candidate and `destinations` to withdraw it. Orrery checks both again before each write. The owner can also
+hold, time and combine releases across Designs, and answer a stopped rollout. See
+[Shipping across Designs](shipping.md) for these controls and the project's shipping policy.
+
 If publication stops short, inspect the actual effects first. A Director can exercise a confirmed destination while others are still pending. After the Shipper
 ends, an owner can issue a fresh grant for remaining or additional destinations on
 that accepted Candidate before Delivered. The new grant replaces the destination
@@ -151,7 +156,8 @@ echo '{"designId":"list","generation":2,"operationId":"pause","execution":"EXECU
 ```
 
 The first read lists open Designs. Naming a Design retrieves its record even after closure.
-Use `part` to read the index, agreement, work, observations, findings, history or releases.
+Use `part` to read the index, agreement, work, observations, findings, history or releases. Part `shipping`
+explains the repository's release queue, and `acceptance` with a Candidate ID lists what its acceptance covers.
 For `diff` give the Candidate ID. A positive `afterVersion` waits for a later committed version.
 The owner can resume authorized work with `EXECUTION_INTENT_ACTIVE`, or end the mandate with
 `EXECUTION_INTENT_WITHDRAWN`. A pause prevents new discretionary work and survives amendments to authorized work. Use `stop` with an execution ID

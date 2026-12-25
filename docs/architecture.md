@@ -38,7 +38,10 @@ and retains exact revisions under Git refs. Static Reviewers share a read-only c
 commit on each host. Experiments and writers keep separate worktrees. [Bounded Review](delivery/bounded-review.md) stores assignments, mapped ranges, coverage gaps and outcomes
 in the Design. The controller joins sealed returns, using the same step IDs
 after restart. Each independent step receives a stage-specific projection. Publication records intent before installation, then records destination observations. A restart
-cannot infer success from an attempt. The Director records fulfillment against actual Releases. Closed records
+cannot infer success from an attempt. For [shipping across Designs](delivery/shipping.md) each repository
+has one more record, its lane, which serializes release decisions. The controller commits a batch there first, then
+its Release in the record that ships it, then the receipt in every member Design. Each step finds what an earlier
+one did, so a restart can repeat all of them. The Director records fulfillment against actual Releases. Closed records
 remain readable by ID and leave the recovery scan once outstanding executions are accounted for.
 
 ## What orrery is

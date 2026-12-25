@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -106,10 +107,25 @@ func (c *Controller) scan(ctx context.Context) error {
 	for _, id := range ids {
 		c.schedule(ctx, id)
 	}
+	// A lane has no row until its first decision is saved. A wake that got
+	// lost before that, or a decision that failed, is repeated here.
+	c.lanes.Range(func(key, _ any) bool {
+		if id, ok := key.(string); ok && !slices.Contains(ids, id) {
+			c.schedule(ctx, id)
+		}
+		return true
+	})
 	return nil
 }
 
 func (c *Controller) reconcile(ctx context.Context, id string) error {
+	switch {
+	case strings.HasPrefix(id, lanePrefix):
+		return c.ship(ctx, id)
+	case reserved(id):
+		// An artifact advances with the Release that waits for it.
+		return nil
+	}
 	l := c.gate(id)
 	l.Lock()
 	defer l.Unlock()
@@ -124,25 +140,33 @@ func (c *Controller) reconcile(ctx context.Context, id string) error {
 	if failure := c.reviews(ctx, s); failure != nil {
 		return failure
 	}
+	if failure := c.recoverAll(ctx, s); failure != nil {
+		return failure
+	}
+	if !s.rowClosed && c.finished(s) {
+		// A restart left no running command. Its interrupted start remains visible.
+		return c.save(ctx, s)
+	}
+	if failure := c.shipments(ctx, s); failure != nil {
+		return failure
+	}
+	return c.commands(ctx, s)
+}
+
+func (c *Controller) recoverAll(ctx context.Context, s *state) error {
 	for _, i := range s.Invocations {
 		if i.State != running && i.State != queued {
 			continue
 		}
-		c.executions.Store(i.Id, id)
+		c.executions.Store(i.Id, s.id)
 		if failure := c.recoverInvocation(ctx, s, i); failure != nil {
 			return failure
 		}
 	}
-	if !s.closed() {
-		if failure := c.deliver(ctx, s); failure != nil {
-			return failure
-		}
+	if s.closed() {
+		return nil
 	}
-	if s.closed() && !s.rowClosed && s.quiet() && !c.pendingChecks(s) {
-		// A restart left no running command. Its interrupted start remains visible.
-		return c.save(ctx, s)
-	}
-	return c.commands(ctx, s)
+	return c.deliver(ctx, s)
 }
 
 func (s *state) owned(i *v1.Invocation) []string {
@@ -517,8 +541,14 @@ func (s *state) reviewed(i *v1.Invocation) {
 
 func (s *state) shipped(ctx context.Context, i *v1.Invocation) {
 	r := s.release(i.Subject.Id)
-	if r.Execution != i.Id || r.Released {
+	planned := len(s.record.Rollouts[r.GetCandidate()]) > 0
+	if r == nil || r.Execution != i.Id || r.Released && !planned {
 		return
+	}
+	if planned && r.Released && i.Status != released {
+		// Publication happened, whatever is wrong with the health.
+		s.notify(owner, i.Id, "publication unresolved")
+		i.Status = released
 	}
 	if i.Status != released || !s.confirmed(ctx, r, i.Id) {
 		if i.Status == released {
@@ -528,10 +558,9 @@ func (s *state) shipped(ctx context.Context, i *v1.Invocation) {
 		return
 	}
 	r.Released = true
-	for _, id := range s.candidate(r.Candidate).Submission.Changes {
-		s.change(id).Phase = released
+	if completed(r) {
+		s.publicationDone(s.candidate(r.Candidate))
 	}
-	s.handoff(s.candidate(r.Candidate))
 }
 
 // deliver uses the same prompt identity on recovery. Reading a notice and
@@ -560,7 +589,7 @@ func (c *Controller) deliver(ctx context.Context, s *state) error {
 			return fmt.Errorf("deliver notice: %w", err)
 		}
 		n.DeliveredTo = i.Id
-		c.history(s, "controller", "", "notice", n.Id, i.Subject)
+		c.history(s, controllerActor, "", "notice", n.Id, i.Subject)
 		if failure := c.save(ctx, s); failure != nil {
 			return failure
 		}
@@ -1008,15 +1037,17 @@ func (s *state) closingDirector(i *v1.Invocation) bool {
 	return false
 }
 
-// Closure is durable before Stop. Recover the same obligation after a restart.
+// Closure is durable before Stop, and so is the withdrawal of a Shipper's
+// Release. Recover the same obligation after a restart.
 // The Director recording Delivered can finish its turn.
 func (c *Controller) executionRow(ctx context.Context, s *state, i *v1.Invocation) (store.StepRow, error) {
 	row, err := c.db.Step(ctx, i.Id)
 	if err != nil {
 		return row, fmt.Errorf("read step: %w", err)
 	}
-	stopReview := i.ReviewTask != nil && !s.responsible(i)
-	if row.End != "" || !stopReview && (!s.closed() || s.closingDirector(i)) {
+	over := i.ReviewTask != nil && !s.responsible(i) ||
+		i.Role == shipper && s.release(i.Subject.Id).GetExecution() != i.Id
+	if row.End != "" || !over && (!s.closed() || s.closingDirector(i)) {
 		return row, nil
 	}
 	if err = c.steps.Stop(ctx, i.Id); err != nil {

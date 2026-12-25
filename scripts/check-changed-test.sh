@@ -166,6 +166,7 @@ while [ "$#" -gt 0 ]; do
 done
 EOF
 cp "$(dirname "$checked")/test-deadline.sh" scripts/test-deadline.sh
+printf '#!/usr/bin/env bash\n' | tee scripts/hosted-ci.sh >scripts/hosted-ci-test.sh
 mkdir -p internal/store/pgtest
 cp "$(dirname "$checked")/../internal/store/pgtest/scratch.sh" internal/store/pgtest/scratch.sh
 chmod +x scripts/*.sh
@@ -329,6 +330,17 @@ for launcher in scripts/test-deadline.sh internal/store/pgtest/scratch.sh; do
         pass "$launcher selects both script readers"
     else
         fail "missing launcher reader for $launcher" "$out"
+    fi
+done
+
+for f in scripts/hosted-ci.sh scripts/hosted-ci-test.sh; do
+    printf '# edit\n' >>"$repo/$f"
+    run_check "$base_head"
+    printf '#!/usr/bin/env bash\n' >"$repo/$f"
+    if [ "$rc" -eq 0 ] && contains "$out" "just hosted-ci-test"; then
+        pass "a change to $f selects hosted-ci-test"
+    else
+        fail "a change to $f does not select hosted-ci-test" "$out"
     fi
 done
 

@@ -173,3 +173,24 @@ func Lookup(ctx context.Context, repo, revision, part, query string) (string, er
 	}
 	return git(ctx, repo, nil, "cat-file", "blob", revision+":"+query)
 }
+
+// File returns the tracked bytes of name at revision and the ID of its blob, which is empty when revision has none.
+func File(ctx context.Context, repo, revision, name string) ([]byte, string, error) {
+	id := Object(ctx, repo, revision, name)
+	if id == "" {
+		return nil, "", nil
+	}
+	out, err := git(ctx, repo, nil, "cat-file", "blob", id)
+	if err != nil {
+		return nil, "", fmt.Errorf("read tracked %s: %w", name, err)
+	}
+	return []byte(out), id, nil
+}
+
+// Reference returns the commit that a full ref name points to now.
+func Reference(ctx context.Context, repo, ref string) (string, error) {
+	if !strings.HasPrefix(ref, "refs/") {
+		return "", fmt.Errorf("%q is not a full ref name", ref)
+	}
+	return resolveCommit(ctx, repo, ref)
+}

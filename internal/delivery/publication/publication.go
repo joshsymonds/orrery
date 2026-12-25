@@ -1,4 +1,5 @@
-// Package publication installs one executable from an exact Git commit at one authorized path on this machine.
+// Package publication installs one executable, from an exact Git commit or from retained bytes with a known digest, at
+// one authorized path on this machine.
 //
 // The destination itself is the record of the effect: a Receipt is always read back from it by content, so a caller that
 // lost a reply, or restarted, learns what happened by asking again. The package checks no authority. Its caller decides
@@ -22,7 +23,7 @@ import (
 // anything about it. Any other error from Install means that call left the destination as it was.
 var ErrUncertain = errors.New("publication: outcome uncertain")
 
-// Target names one executable of one commit, and the one file it is to become.
+// Target names one executable, tracked by a commit or retained in a Package, and the one file it is to become.
 type Target struct {
 	// Repository is the absolute path of the repository: a worktree's top directory or a git directory.
 	Repository string
@@ -30,6 +31,11 @@ type Target struct {
 	Revision string
 	// Artifact is the slash-separated path in the commit of a file that Git records as executable.
 	Artifact string
+	// Package is the absolute path of a retained executable to publish in place of a tracked one. It needs a Digest and
+	// excludes Repository, Revision and Artifact.
+	Package string
+	// Digest is what the content must have. A tracked executable is identified by its commit and can omit it.
+	Digest string
 	// Destination is the absolute path of the file, free of symlinks. Its directory exists and belongs to this user.
 	Destination string
 }
@@ -71,8 +77,18 @@ func (t Target) Install(ctx context.Context) (Receipt, error) {
 	return t.install(ctx, unix.Renameat2)
 }
 
+// Replace is Install under a guard. An error that is not ErrUncertain means that this call replaced nothing.
+func (t Target) Replace(ctx context.Context, guard Guard) (Receipt, error) {
+	return t.replace(ctx, &guard, unix.Renameat2)
+}
+
 // install is Install, replacing the destination with rename.
 func (t Target) install(ctx context.Context, rename renameFunc) (Receipt, error) {
+	return t.replace(ctx, nil, rename)
+}
+
+// replace is Replace with rename, or Install without a guard.
+func (t Target) replace(ctx context.Context, guard *Guard, rename renameFunc) (Receipt, error) {
 	program, err := t.resolve(ctx)
 	if err != nil {
 		return Receipt{}, err
@@ -98,7 +114,10 @@ func (t Target) install(ctx context.Context, rename renameFunc) (Receipt, error)
 	if err = dir.recover(name); err != nil || before.confirmed {
 		return receipt, err
 	}
-	staged, err := t.stage(ctx, dir, program, before)
+	if changedErr := guard.expects(dir, name); changedErr != nil {
+		return receipt, changedErr
+	}
+	staged, err := t.stage(ctx, dir, program, before, guard)
 	if err != nil {
 		return receipt, err
 	}
@@ -115,17 +134,25 @@ func (t Target) install(ctx context.Context, rename renameFunc) (Receipt, error)
 	return t.settle(program, before, staged, kept, err)
 }
 
-// stage writes program beside the destination and names it once it is complete and the destination is still what before
-// observed.
-func (t Target) stage(ctx context.Context, dir directory, program artifact, before observation) (stagedFile, error) {
+// stage writes program beside the destination and names it once it is complete, the guard has answered and the
+// destination is still what before observed.
+func (t Target) stage(
+	ctx context.Context,
+	dir directory,
+	program artifact,
+	before observation,
+	guard *Guard,
+) (stagedFile, error) {
 	file, err := dir.write(before.installedMode(), func(file io.Writer) error {
-		_, copyErr := t.copyBlob(ctx, program, file)
-		return copyErr
+		return t.copyTo(ctx, program, file)
 	})
 	if err != nil {
 		return stagedFile{}, err
 	}
 	defer file.Close()
+	if refusedErr := guard.answer(ctx); refusedErr != nil {
+		return stagedFile{}, refusedErr
+	}
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return stagedFile{}, fmt.Errorf("publication: install %s: %w", t.Destination, ctxErr)
 	}
@@ -174,10 +201,24 @@ func (t Target) observe(program artifact) (observation, error) {
 
 // validate refuses a target whose fields are not in the one exact form each takes.
 func (t Target) validate() error {
-	for field, value := range map[string]string{"repository": t.Repository, "destination": t.Destination} {
-		if !filepath.IsAbs(value) || filepath.Clean(value) != value || strings.ContainsRune(value, 0) {
-			return fmt.Errorf("publication: %s %q is not a clean absolute path", field, value)
-		}
+	if err := cleanPath("destination", t.Destination); err != nil {
+		return err
+	}
+	if (t.Package != "" || t.Digest != "") && !ValidDigest(t.Digest) {
+		return fmt.Errorf("publication: digest %q is not a sha256 digest", t.Digest)
+	}
+	if t.Package == "" {
+		return t.validateTracked()
+	}
+	if t.Repository != "" || t.Revision != "" || t.Artifact != "" {
+		return errors.New("publication: name either a package or a tracked executable, not both")
+	}
+	return cleanPath("package", t.Package)
+}
+
+func (t Target) validateTracked() error {
+	if err := cleanPath("repository", t.Repository); err != nil {
+		return err
 	}
 	if !regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`).MatchString(t.Revision) {
 		return fmt.Errorf("publication: revision %q is not a full commit id", t.Revision)
@@ -185,6 +226,13 @@ func (t Target) validate() error {
 	if !filepath.IsLocal(t.Artifact) || path.Clean(t.Artifact) != t.Artifact || t.Artifact == "." ||
 		strings.ContainsRune(t.Artifact, 0) {
 		return fmt.Errorf("publication: artifact %q is not a clean path inside the repository", t.Artifact)
+	}
+	return nil
+}
+
+func cleanPath(field, value string) error {
+	if !filepath.IsAbs(value) || filepath.Clean(value) != value || strings.ContainsRune(value, 0) {
+		return fmt.Errorf("publication: %s %q is not a clean absolute path", field, value)
 	}
 	return nil
 }

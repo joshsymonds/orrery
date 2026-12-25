@@ -1,0 +1,1437 @@
+package delivery
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"google.golang.org/protobuf/proto"
+
+	"github.com/joshsymonds/orrery/internal/delivery/capture"
+	"github.com/joshsymonds/orrery/internal/delivery/rollout"
+	"github.com/joshsymonds/orrery/internal/delivery/selection"
+	"github.com/joshsymonds/orrery/internal/delivery/workspace"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+// The row of a repository's lane, and the prefix of the records that ship a
+// combination. No Design can have an ID with a slash, so the two never meet.
+const (
+	lanePrefix     = "shipping/"
+	artifactPrefix = "artifact/"
+	batchPrefix    = "ship-"
+	batchActive    = "active"
+	batchAside     = "aside"
+	batchReleased  = "released"
+	batchDissolved = "dissolved"
+	shortIdentity  = 12
+)
+
+// lane is the release selection shared by every Design of one repository.
+// Its own row serializes decisions that span Designs. Nothing holds a
+// Design's gate while it waits for a lane's, or the reverse.
+type lane struct {
+	*v1.ShippingLane
+	id      string
+	version int64
+	saved   []byte
+}
+
+func identity(parts ...string) string {
+	sum := sha256.Sum256(fmt.Appendf(nil, "%q", parts))
+	return hex.EncodeToString(sum[:])[:shortIdentity]
+}
+
+func laneID(repository string) string { return lanePrefix + identity(repository) }
+
+func reserved(id string) bool { return strings.Contains(id, "/") }
+
+var combinationID = regexp.MustCompile(`^` + batchPrefix + `[0-9a-f]{12}-batch-\d+$`)
+
+// combines reports whether an ID belongs to the record of a combination.
+func combines(id string) bool { return combinationID.MatchString(id) }
+
+func (s *state) combination() *v1.ShippingBatch { return s.record.GetCombination() }
+
+func (c *Controller) loadLane(ctx context.Context, id string) (*lane, error) {
+	row, found, err := c.db.Delivery(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("read shipping lane: %w", err)
+	}
+	record := &v1.DeliveryRecord{}
+	if found {
+		if err = proto.Unmarshal(row.Data, record); err != nil {
+			return nil, fmt.Errorf("decode shipping lane: %w", err)
+		}
+	}
+	if record.Lane == nil {
+		record.Lane = &v1.ShippingLane{}
+	}
+	l := &lane{ShippingLane: record.Lane, id: id, version: row.Version}
+	l.saved, err = l.encode()
+	return l, err
+}
+
+func (l *lane) encode() ([]byte, error) {
+	data, err := proto.MarshalOptions{Deterministic: true}.Marshal(&v1.DeliveryRecord{Lane: l.ShippingLane})
+	if err != nil {
+		return nil, fmt.Errorf("encode shipping lane: %w", err)
+	}
+	return data, nil
+}
+
+// saveLane commits the decision before anything acts on it.
+func (c *Controller) saveLane(ctx context.Context, l *lane) error {
+	data, err := l.encode()
+	if err != nil || bytes.Equal(data, l.saved) {
+		return err
+	}
+	row := store.DeliveryRecord{ID: l.id, Version: l.version + 1, Data: data}
+	if err = c.db.SaveDeliveryVersion(ctx, row, nil, nil); err != nil {
+		return fmt.Errorf("commit shipping lane: %w", err)
+	}
+	l.version, l.saved = row.Version, data
+	gate := c.gate(l.id)
+	close(gate.changed)
+	gate.changed = make(chan struct{})
+	return nil
+}
+
+func (l *lane) batch(id string) *v1.ShippingBatch {
+	for _, b := range l.Batches {
+		if b.Id == id {
+			return b
+		}
+	}
+	return nil
+}
+
+// unfinished reports a batch that has the target or waits to have it again.
+func unfinished(b *v1.ShippingBatch) bool { return b.State == batchActive || b.State == batchAside }
+
+// designs loads every open Design of a repository, and the closed ones that
+// an unfinished batch still names.
+func (c *Controller) designs(ctx context.Context, l *lane) ([]*state, error) {
+	ids, err := c.db.OpenDeliveryIDs(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list Designs that ship together: %w", err)
+	}
+	for _, id := range l.waiting() {
+		if !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	out := make([]*state, 0, len(ids))
+	for _, id := range ids {
+		if reserved(id) {
+			continue
+		}
+		s, readErr := c.shares(ctx, id, l.Repository)
+		if readErr != nil {
+			return nil, readErr
+		}
+		if s != nil {
+			out = append(out, s)
+		}
+	}
+	return out, nil
+}
+
+// waiting names the records that the lane's unfinished batches cover, or that
+// ship them.
+func (l *lane) waiting() []string {
+	var ids []string
+	for _, b := range l.Batches {
+		if !unfinished(b) {
+			continue
+		}
+		for _, m := range b.Members {
+			ids = append(ids, m.Design)
+		}
+		if b.Host != "" {
+			ids = append(ids, b.Host)
+		}
+	}
+	return ids
+}
+
+// shares reads a record of the repository, or returns nil for another one's.
+func (c *Controller) shares(ctx context.Context, id, repository string) (*state, error) {
+	s, err := c.snapshot(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if len(s.Agreements) == 0 || s.agreement().Repository != repository {
+		return nil, nil //nolint:nilnil // The row belongs to another project or to a draft.
+	}
+	// Readiness is the time of the return that completed it. Only a Review
+	// that did not record its own end needs the history for that.
+	if !slices.ContainsFunc(s.Reviews, func(r *v1.Review) bool {
+		return r.Sealed == 0 && r.Conclusion != v1.Conclusion_CONCLUSION_UNSPECIFIED
+	}) {
+		return s, nil
+	}
+	return s, c.recall(ctx, s)
+}
+
+// destinations are where the current authority sends a Candidate.
+func (s *state) destinations(k *v1.Candidate) []string {
+	if k == nil {
+		return s.agreement().Destinations
+	}
+	r := s.release(k.Submission.Id)
+	if r != nil && r.Failure == "" {
+		return r.Destinations
+	}
+	for _, g := range slices.Backward(s.Grants) {
+		if g.Grant.Candidate == k.Submission.Id && !g.Grant.Revoke {
+			return g.Grant.Destinations
+		}
+	}
+	if r != nil {
+		return r.Destinations
+	}
+	if len(k.Submission.Destinations) > 0 {
+		return k.Submission.Destinations
+	}
+	return s.agreement().Destinations
+}
+
+// primary identifies the target a Candidate competes for.
+func (p *shippingPolicy) primary(destinations []string) string {
+	if len(destinations) == 0 {
+		return ""
+	}
+	return p.order(destinations)[0]
+}
+
+// restrict leaves the work of one target in a copy of a Design, without the
+// Candidates that the lane withholds. A Release is shown as published only
+// when all of it is, so a batch stays frozen while its rollout is under way.
+// One that was undone is not shown at all.
+func (s *state) restrict(p *shippingPolicy, target string, withheld map[string]bool) *v1.Design {
+	out := &v1.Design{
+		Agreements: s.shippingAgreements(p), Generation: s.Generation, Execution: s.Execution, Reviews: s.Reviews,
+		Observations: s.Observations, History: s.History, Waits: s.Waits, Delivered: s.Delivered,
+	}
+	foreign := map[string]bool{}
+	for _, k := range s.Candidates {
+		id := k.Submission.Id
+		r := s.release(id)
+		if p.primary(s.destinations(k)) != target && len(s.destinations(k)) > 0 || withheld[s.id+"/"+id] {
+			foreign[id] = true
+			continue
+		}
+		if !slices.Equal(k.Submission.Destinations, s.destinations(k)) && (r == nil || r.Failure != "") {
+			k = proto.CloneOf(k)
+			k.Submission.Destinations = s.destinations(k)
+		}
+		out.Candidates = append(out.Candidates, s.shippingCandidate(k, out.Agreements[len(out.Agreements)-1].Checks))
+	}
+	for _, ch := range s.Changes {
+		if foreign[ch.Candidate] ||
+			ch.Candidate == "" && len(s.agreement().Destinations) > 0 &&
+				p.primary(s.agreement().Destinations) != target {
+			continue
+		}
+		out.Changes = append(out.Changes, ch)
+	}
+	out.Releases = s.standing(foreign)
+	return out
+}
+
+// standing lists the last Release of each Candidate that nobody undid. One
+// that is under way shows no receipts yet.
+func (s *state) standing(foreign map[string]bool) []*v1.Release {
+	var out []*v1.Release
+	for _, r := range s.Releases {
+		if foreign[r.Candidate] || r.Failure != "" || s.release(r.Candidate) != r {
+			continue
+		}
+		if !completed(r) {
+			r = &v1.Release{Candidate: r.Candidate, Destinations: r.Destinations}
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+func (l *lane) targets(p *shippingPolicy, designs []*state) []string {
+	var out []string
+	add := func(destinations []string) {
+		if t := p.primary(destinations); t != "" && !slices.Contains(out, t) {
+			out = append(out, t)
+		}
+	}
+	for _, s := range designs {
+		if s.combination() != nil || s.closed() {
+			continue
+		}
+		add(s.agreement().Destinations)
+		for _, k := range s.Candidates {
+			if s.current(k) {
+				add(s.destinations(k))
+			}
+		}
+	}
+	for t := range l.Selections {
+		if !slices.Contains(out, t) {
+			out = append(out, t)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func moment(millis int64) time.Time {
+	if millis == 0 {
+		return time.Time{}
+	}
+	return time.UnixMilli(millis).UTC()
+}
+
+func millis(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return t.UnixMilli()
+}
+
+// terms gathers the rules of one destination: the policy, the owner's
+// instructions and the grants. They come from the current records, so a caller
+// can ask again before each effect.
+func (l *lane) terms(p *shippingPolicy, designs []*state, target string, now time.Time) selection.Input {
+	in := selection.Input{
+		Now:      now,
+		Target:   selection.Target{Repository: l.Repository, Destination: target},
+		Policies: []selection.Policy{p.timing(target)},
+	}
+	if p == nil && !l.directed(designs) {
+		// Outside the queue, the agreement's tracked executable and absolute
+		// path define how to publish.
+		in.Policies[0].Publisher = rollout.LocalExecutable
+	}
+	instructions := slices.Clone(l.Instructions)
+	for _, s := range designs {
+		if s.combination() != nil {
+			continue
+		}
+		instructions = merge(instructions, s.Instructions)
+		for _, g := range s.Grants {
+			for _, d := range g.Grant.Destinations {
+				in.Grants = append(in.Grants, selection.Grant{
+					ID: g.Id, Design: s.id, Candidate: g.Grant.Candidate, Destination: d, At: moment(g.Recorded),
+					Expires: moment(g.Grant.Expires), Revoked: g.Grant.Revoke,
+				})
+			}
+		}
+	}
+	in.Instructions = l.instructions(instructions)
+	return in
+}
+
+// input adds to the terms of one target the work that competes for it.
+func (c *Controller) input(
+	ctx context.Context,
+	l *lane,
+	p *shippingPolicy,
+	designs []*state,
+	target string,
+) (selection.Input, error) {
+	in := l.terms(p, designs, target, c.now())
+	var err error
+	if in.State, err = l.selection(target); err != nil {
+		return in, err
+	}
+	withheld := l.withheld(designs)
+	for _, s := range designs {
+		if s.combination() != nil {
+			continue
+		}
+		in.Designs = append(in.Designs, s.restrict(p, target, withheld))
+		for _, r := range s.relations() {
+			in.Relations = append(in.Relations, selection.Relation{
+				Kind:     selection.RelationKind(r.Kind),
+				Of:       selection.ChangeRef{Design: s.id, Change: r.Change},
+				With:     selection.ChangeRef{Design: r.WithDesign, Change: r.WithChange},
+				Source:   r.Actor + "/" + r.Id,
+				Reason:   r.Reason,
+				Expected: moment(r.Expected),
+			})
+		}
+	}
+	if in.Met, err = c.met(ctx, designs, in.Relations); err != nil {
+		return in, err
+	}
+	in.Relations = append(in.Relations, l.apart(designs)...)
+	return in, nil
+}
+
+// selection reads what the lane remembers about one target.
+func (l *lane) selection(target string) (selection.State, error) {
+	var kept selection.State
+	if data := l.Selections[target]; len(data) > 0 {
+		if err := json.Unmarshal(data, &kept); err != nil {
+			return kept, fmt.Errorf("decode shipping selection: %w", err)
+		}
+	}
+	return kept, nil
+}
+
+// withheld names the Candidates that are not offered now. A batch that was set
+// aside still has its members. The same members do not ship again after a
+// rollback until one of them changes or the owner grants one again.
+func (l *lane) withheld(designs []*state) map[string]bool {
+	out := map[string]bool{}
+	for _, b := range l.Batches {
+		if b.State != batchAside && !barred(designs, b) {
+			continue
+		}
+		for _, m := range b.Members {
+			out[m.Design+"/"+m.Candidate] = true
+		}
+	}
+	return out
+}
+
+func barred(designs []*state, b *v1.ShippingBatch) bool {
+	return b.Restored != 0 && !slices.ContainsFunc(b.Members, func(m *v1.ShippingMember) bool {
+		s := find(designs, m.Design)
+		return !stands(s, m) || slices.ContainsFunc(s.Grants, func(g *v1.GrantRecord) bool {
+			return g.Grant.Candidate == m.Candidate && !g.Grant.Revoke && g.Recorded > b.Restored
+		})
+	})
+}
+
+// stands reports whether a member is still the accepted work of an open
+// Design.
+func stands(s *state, m *v1.ShippingMember) bool {
+	if s == nil || s.closed() {
+		return false
+	}
+	k := s.candidate(m.Candidate)
+	return k != nil && k.Revision == m.Revision && s.accepted(k)
+}
+
+// met lists the required Changes that have shipped, wherever that was. This
+// target's own records do not show the work of a closed Design or of one that
+// publishes elsewhere.
+func (c *Controller) met(
+	ctx context.Context,
+	designs []*state,
+	relations []selection.Relation,
+) ([]selection.ChangeRef, error) {
+	var out []selection.ChangeRef
+	for _, e := range relations {
+		if e.Kind != selection.Requires || slices.Contains(out, e.With) {
+			continue
+		}
+		s := find(designs, e.With.Design)
+		if s == nil {
+			var err error
+			if s, err = c.snapshot(ctx, e.With.Design); err != nil {
+				return nil, err
+			}
+		}
+		if s.provided(e.With.Change) {
+			out = append(out, e.With)
+		}
+	}
+	return out, nil
+}
+
+// provided reports whether a Release that still stands has shipped a Change to
+// every destination it was meant for.
+func (s *state) provided(change string) bool {
+	return slices.ContainsFunc(s.Releases, func(r *v1.Release) bool {
+		return completed(r) && r.Failure == "" &&
+			slices.Contains(s.candidate(r.Candidate).GetSubmission().GetChanges(), change)
+	})
+}
+
+func (l *lane) instructions(all []*v1.ShippingInstruction) []selection.Instruction {
+	standing := inEffect(all)
+	var out []selection.Instruction
+	for _, i := range all {
+		if !slices.Contains(standing, i.Id) {
+			continue
+		}
+		next := selection.Instruction{
+			ID: i.Id, Authority: owner, Text: i.Text, At: moment(i.Recorded), From: moment(i.From),
+			Until: moment(i.Until), Hold: i.Hold, WaitSeconds: i.WaitSeconds, IgnoreWindows: i.IgnoreWindows,
+			Scope: selection.Scope{
+				Repository: l.Repository, Destination: i.Destination, Design: i.Design, Change: i.Change,
+			},
+		}
+		if i.Limit != nil {
+			limit := int(i.GetLimit())
+			next.Limit = &limit
+		}
+		next.Windows = windows(i.Windows)
+		out = append(out, next)
+	}
+	return out
+}
+
+// apart keeps Candidates out of one batch when a single Release could not
+// serve both: they go to different places, deliver different files or were
+// checked in different environments. Members that the owner separated also
+// ship one at a time.
+func (l *lane) apart(designs []*state) []selection.Relation {
+	var all []offer
+	for _, s := range designs {
+		if s.combination() != nil || s.closed() {
+			continue
+		}
+		for _, k := range s.Candidates {
+			if s.publishable(k) {
+				all = append(all, offer{s, k})
+			}
+		}
+	}
+	var out []selection.Relation
+	for n, a := range all {
+		for _, b := range all[n+1:] {
+			reason := l.separates(a, b)
+			if reason == "" {
+				continue
+			}
+			out = append(out, selection.Relation{
+				Kind:   selection.Conflicts,
+				Of:     selection.ChangeRef{Design: a.s.id, Change: a.k.Submission.Changes[0]},
+				With:   selection.ChangeRef{Design: b.s.id, Change: b.k.Submission.Changes[0]},
+				Source: controllerActor, Reason: reason,
+			})
+		}
+	}
+	return out
+}
+
+// offer is a Candidate that a batch could take, with its Design.
+type offer struct {
+	s *state
+	k *v1.Candidate
+}
+
+func (o offer) in(b *v1.ShippingBatch) bool {
+	return slices.ContainsFunc(b.Members, func(m *v1.ShippingMember) bool {
+		return m.Design == o.s.id && m.Candidate == o.k.Submission.Id
+	})
+}
+
+// separates says why two Candidates cannot share a Release, or nothing.
+func (l *lane) separates(a, b offer) string {
+	switch {
+	case !sameDestinations(a.s.destinations(a.k), b.s.destinations(b.k)):
+		return "they are authorized for different destinations"
+	case a.s.agreement().Artifact != b.s.agreement().Artifact:
+		return "they deliver different artifacts"
+	case a.s.Environment.GetVersion() != b.s.Environment.GetVersion():
+		return "they were checked in different approved environments"
+	}
+	for _, old := range l.Batches {
+		if !unfinished(old) && l.dismissed(old) && a.in(old) && b.in(old) {
+			return "the owner dissolved " + old.Id
+		}
+	}
+	return ""
+}
+
+// dismissed reports whether the owner told the batch to give up its place.
+func (l *lane) dismissed(b *v1.ShippingBatch) bool {
+	return slices.ContainsFunc(l.Instructions, func(i *v1.ShippingInstruction) bool { return i.Dissolve == b.Id })
+}
+
+// ship decides and carries out the timing of one repository's releases.
+func (c *Controller) ship(ctx context.Context, id string) error {
+	gate := c.gate(id)
+	gate.Lock()
+	defer gate.Unlock()
+	l, err := c.loadLane(ctx, id)
+	if err != nil {
+		return err
+	}
+	if l.Repository == "" {
+		if l.Repository = c.repository(id); l.Repository == "" {
+			return nil
+		}
+	}
+	designs, err := c.designs(ctx, l)
+	if err != nil {
+		return err
+	}
+	if failure := c.approvePolicy(ctx, l.ShippingLane, designs); failure != nil {
+		return failure
+	}
+	l.adopt(designs)
+	wake, err := c.consider(ctx, l, designs)
+	if err != nil {
+		return err
+	}
+	if failure := c.saveLane(ctx, l); failure != nil {
+		return failure
+	}
+	c.armLane(gate, id, wake)
+	return c.advanceLane(ctx, l, designs)
+}
+
+func (c *Controller) advanceLane(ctx context.Context, l *lane, designs []*state) error {
+	// A step below can wake this lane again. It takes only other gates.
+	var failures []error
+	for _, b := range l.Batches {
+		if unfinished(b) || find(designs, b.Host) != nil {
+			failures = append(failures, c.carry(ctx, l, b, designs))
+		}
+	}
+	return errors.Join(failures...)
+}
+
+// consider decides under the policy in force, or reports that nobody can read
+// it. A repository that never entered the queue has nothing to decide.
+func (c *Controller) consider(ctx context.Context, l *lane, designs []*state) (time.Time, error) {
+	policy, problem := readPolicy(ctx, l.Repository, l.PolicyRevision)
+	if problem == nil && policy == nil && !l.directed(designs) {
+		return time.Time{}, nil
+	}
+	var wake time.Time
+	var err error
+	if problem != nil {
+		err = c.reportPolicy(ctx, designs, problem)
+	} else {
+		if checksErr := c.localChecks(ctx, designs, policy); checksErr != nil {
+			return time.Time{}, checksErr
+		}
+		wake, err = c.decide(ctx, l, policy, designs)
+	}
+	l.Read = inputs(designs)
+	return wake, err
+}
+
+// inputs is a digest of what a lane reads of its Designs.
+func inputs(designs []*state) []byte {
+	all := sha256.New()
+	for _, s := range designs {
+		sum := s.shippingInputs()
+		all.Write(append([]byte(s.id), sum[:]...))
+	}
+	return all.Sum(nil)
+}
+
+// queueVersion waits until the queue of a repository is newer than a version
+// that was read before. It returns the version, which counts from one because
+// zero asks for the queue as it is.
+func (c *Controller) queueVersion(ctx context.Context, s *state, after int64) (int64, error) {
+	id := laneID(s.agreement().Repository)
+	gate := c.gate(id)
+	for {
+		l, err := c.loadLane(ctx, id)
+		if err != nil {
+			return 0, err
+		}
+		if l.version+1 > after {
+			return l.version + 1, nil
+		}
+		// The gate is held while the lane works, so only a reader that waits
+		// for its result takes it.
+		gate.Lock()
+		changed := gate.changed
+		l, err = c.loadLane(ctx, id)
+		gate.Unlock()
+		if err != nil || l.version+1 > after {
+			continue
+		}
+		select {
+		case <-ctx.Done():
+			return 0, fmt.Errorf("wait for the release queue: %w", ctx.Err())
+		case <-changed:
+		}
+	}
+}
+
+// reportPolicy tells the owner of every accepted Candidate that an unreadable
+// policy holds it, once per policy and cause.
+func (c *Controller) reportPolicy(ctx context.Context, designs []*state, problem error) error {
+	why := capture.Summary(problem.Error())
+	for _, d := range designs {
+		if d.combination() != nil || !slices.ContainsFunc(d.Candidates, func(k *v1.Candidate) bool {
+			return d.publishable(k) && !d.release(k.Submission.Id).GetReleased()
+		}) {
+			continue
+		}
+		if err := c.change(ctx, d.id, func(s *state) bool {
+			const cause = "shipping policy invalid"
+			if slices.ContainsFunc(
+				s.History,
+				func(h *v1.HistoryEntry) bool { return h.Cause == cause && h.Detail == why },
+			) {
+				return false
+			}
+			c.history(s, controllerActor, "", cause, why, subject(designKind, s.id))
+			s.notify(owner, s.id, cause)
+			return true
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// managed reports whether the repository's lane decides when this record's
+// work ships. A project that states no policy, with an owner and roles that
+// state no timing, publishes each accepted Candidate at once as before.
+func (c *Controller) managed(ctx context.Context, s *state) bool {
+	if len(s.Instructions)+len(s.Relations) > 0 {
+		return true
+	}
+	a := s.agreement()
+	if workspace.Object(ctx, a.Repository, a.Base, policyFile) != "" {
+		return true
+	}
+	l, err := c.loadLane(ctx, laneID(a.Repository))
+	// A lane that cannot be read decides later instead of being passed over.
+	return err != nil || l.PolicyVersion != "" || l.entered()
+}
+
+func (s *state) inLane() bool { return s.managed != nil && s.managed(s) }
+
+// entered reports whether the queue has ever decided for this project. Work
+// that waits in it cannot leave when whatever put it there has ended.
+func (l *lane) entered() bool { return len(l.Instructions)+len(l.Selections) > 0 }
+
+// directed reports whether a project without a policy is in the queue.
+func (l *lane) directed(designs []*state) bool {
+	return l.entered() || slices.ContainsFunc(designs, func(s *state) bool {
+		return len(s.Instructions)+len(s.Relations) > 0
+	})
+}
+
+// adopt keeps an instruction about the repository or a batch, and what
+// withdraws it, after the Design that recorded it has closed. An owner who
+// withdraws the record of a combination dissolves its batch.
+func (l *lane) adopt(designs []*state) {
+	for _, b := range l.Batches {
+		if s := find(designs, b.Id); unfinished(b) && s != nil && s.Execution == withdrawn {
+			l.Instructions = merge(l.Instructions, []*v1.ShippingInstruction{{
+				Id: b.Id + "/withdrawn", Text: "The combination was withdrawn", Dissolve: b.Id,
+			}})
+		}
+	}
+	keep := func(lasting func(*v1.ShippingInstruction) bool) {
+		for _, s := range designs {
+			for _, i := range s.Instructions {
+				if lasting(i) {
+					l.Instructions = merge(l.Instructions, []*v1.ShippingInstruction{i})
+				}
+			}
+		}
+	}
+	keep(func(i *v1.ShippingInstruction) bool { return i.Repository || i.Dissolve != "" })
+	keep(func(i *v1.ShippingInstruction) bool {
+		return slices.ContainsFunc(l.Instructions, func(o *v1.ShippingInstruction) bool { return o.Id == i.Withdraw })
+	})
+}
+
+func (c *Controller) armLane(gate *lock, id string, wake time.Time) {
+	if gate.stopTimer != nil {
+		gate.stopTimer()
+		gate.stopTimer = nil
+	}
+	if !wake.IsZero() {
+		gate.stopTimer = c.intervals.AfterFunc(wake.Sub(c.now()), func() { c.wakeDesign(id) })
+	}
+}
+
+func (c *Controller) decide(
+	ctx context.Context,
+	l *lane,
+	policy *shippingPolicy,
+	designs []*state,
+) (time.Time, error) {
+	var wake time.Time
+	for _, b := range l.Batches {
+		if err := l.observe(b, hosted(designs, b), c.now()); err != nil {
+			return wake, err
+		}
+	}
+	for _, target := range l.targets(policy, designs) {
+		next, err := c.decideTarget(ctx, l, policy, target, designs)
+		if err != nil {
+			return wake, err
+		}
+		if !next.IsZero() && (wake.IsZero() || next.Before(wake)) {
+			wake = next
+		}
+	}
+	for _, b := range l.Batches {
+		if b.State == batchActive && b.Host == "" {
+			if err := c.place(ctx, l, policy, b, designs); err != nil {
+				return wake, err
+			}
+		}
+	}
+	return wake, nil
+}
+
+// decideTarget settles and selects for one target. It returns when to look again.
+func (c *Controller) decideTarget(
+	ctx context.Context,
+	l *lane,
+	policy *shippingPolicy,
+	target string,
+	designs []*state,
+) (time.Time, error) {
+	if err := c.reassess(ctx, l, policy, target, designs); err != nil {
+		return time.Time{}, err
+	}
+	in, err := c.input(ctx, l, policy, designs, target)
+	if err != nil {
+		return time.Time{}, err
+	}
+	d, next, err := selection.Decide(in)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("select releases for %s: %w", target, err)
+	}
+	if b := l.follow(target, in.State.Batch, next.Batch, designs); b != nil {
+		why, impededErr := c.impeded(ctx, l, policy, b, d, designs)
+		if impededErr != nil {
+			return time.Time{}, impededErr
+		}
+		b.Detail = why
+		if why != "" {
+			return c.yield(ctx, l, policy, b, next, why, designs, d.Wake)
+		}
+	}
+	return d.Wake, l.remember(target, next)
+}
+
+// follow records what a selection did with the batch of a target. It returns
+// the batch if that stays the same.
+func (l *lane) follow(target string, was, is *selection.Batch, designs []*state) *v1.ShippingBatch {
+	if was != nil && is != nil && was.ID == is.ID {
+		return l.batch(l.batchID(target, is.ID))
+	}
+	if was != nil {
+		// Every member already has a receipt of its own.
+		if kept := l.batch(l.batchID(target, was.ID)); kept != nil && kept.State == batchActive {
+			kept.State = batchReleased
+		}
+	}
+	if is != nil {
+		l.freeze(target, is, designs)
+	}
+	return nil
+}
+
+// reassess ends the batch of a target that can end, and gives a free target
+// back to one that was set aside.
+func (c *Controller) reassess(
+	ctx context.Context,
+	l *lane,
+	policy *shippingPolicy,
+	target string,
+	designs []*state,
+) error {
+	if err := c.settle(ctx, l, policy, target, designs); err != nil {
+		return err
+	}
+	resumed, err := c.resume(ctx, l, policy, target, designs)
+	if err != nil || !resumed {
+		return err
+	}
+	// The target may have moved while the batch was set aside.
+	return c.settle(ctx, l, policy, target, designs)
+}
+
+// impeded says why a frozen batch that has written nothing cannot go on until
+// somebody decides or repairs something, or nothing when it can. It answers
+// the same for a batch that has the target and for one that wants it back.
+func (c *Controller) impeded(
+	ctx context.Context,
+	l *lane,
+	policy *shippingPolicy,
+	b *v1.ShippingBatch,
+	d selection.Decision,
+	designs []*state,
+) (string, error) {
+	r := hosted(designs, b)
+	if len(r.GetAttempts()) > 0 {
+		return "", nil
+	}
+	if host := find(designs, b.Host); host != nil {
+		// A second correction keeps the place, unless it cannot go on either.
+		if why := host.impediment(); why != "" &&
+			(!corrected(why) || d.Action == selection.Blocked || !l.yielded(b)) {
+			return why, nil
+		}
+	}
+	if plan := unwritten(designs, b); plan != nil && plan.Stop != nil {
+		return "its rollout stopped at " + plan.Stop.Destination + ": " + plan.Stop.Reason, nil
+	}
+	if r.GetBlocked() {
+		return r.Waiting, nil
+	}
+	if d.Action == selection.Blocked {
+		return d.Why, nil
+	}
+	if _, err := l.targetBase(ctx, policy, b); errors.Is(err, errApart) {
+		return err.Error(), c.cannotPlace(ctx, b, designs, err.Error())
+	} else if err != nil {
+		return "", err
+	}
+	return "", nil
+}
+
+// yield sets an impeded batch aside when other work could have its place. A
+// batch that was set aside earlier goes before new work. The impeded one keeps
+// its members and whatever its combination has done so far.
+func (c *Controller) yield(
+	ctx context.Context,
+	l *lane,
+	policy *shippingPolicy,
+	b *v1.ShippingBatch,
+	kept selection.State,
+	why string,
+	designs []*state,
+	wake time.Time,
+) (time.Time, error) {
+	frozen, err := json.Marshal(kept.Batch)
+	if err != nil {
+		return wake, fmt.Errorf("encode shipping selection: %w", err)
+	}
+	free := kept
+	free.Batch = nil
+	state, detail := b.State, b.Detail
+	b.State, b.Detail, b.Selection = batchAside, why, frozen
+	if failure := l.remember(b.Destination, free); failure != nil {
+		return wake, failure
+	}
+	if failure := c.reassess(ctx, l, policy, b.Destination, designs); failure != nil {
+		return wake, failure
+	}
+	in, err := c.input(ctx, l, policy, designs, b.Destination)
+	if err != nil {
+		return wake, err
+	}
+	d, next, err := selection.Decide(in)
+	if err != nil {
+		return wake, fmt.Errorf("select releases for %s: %w", b.Destination, err)
+	}
+	if next.Batch == nil {
+		b.State, b.Detail, b.Selection = state, detail, nil
+		next.Batch = kept.Batch
+		return wake, l.remember(b.Destination, next)
+	}
+	l.follow(b.Destination, in.State.Batch, next.Batch, designs)
+	return earlier(wake, d.Wake), l.remember(b.Destination, next)
+}
+
+// yielded reports whether the members already gave up their place once. They
+// keep it during a second correction, or work that ships meanwhile could move
+// the base under every one.
+func (l *lane) yielded(b *v1.ShippingBatch) bool {
+	return slices.ContainsFunc(l.Batches, func(old *v1.ShippingBatch) bool {
+		return old != b && len(old.Selection) > 0 && sharesMember(old, b)
+	})
+}
+
+// earlier treats zero as unknown.
+func earlier(a, b time.Time) time.Time {
+	if a.IsZero() || !b.IsZero() && b.Before(a) {
+		return b
+	}
+	return a
+}
+
+// resume gives a free target back to the oldest batch that was set aside and
+// can go on. One whose members changed ends instead.
+func (c *Controller) resume(
+	ctx context.Context,
+	l *lane,
+	policy *shippingPolicy,
+	target string,
+	designs []*state,
+) (bool, error) {
+	free, err := l.selection(target)
+	if err != nil {
+		return false, err
+	}
+	for _, b := range l.Batches {
+		if b.State != batchAside || b.Destination != target {
+			continue
+		}
+		if why := l.ended(b, designs); why != "" {
+			b.State, b.Detail = batchDissolved, why
+			l.bar(b, c.now())
+			continue
+		}
+		if free.Batch != nil {
+			continue
+		}
+		next, ready, readyErr := c.returns(ctx, l, policy, b, free, designs)
+		if readyErr != nil {
+			return false, readyErr
+		}
+		if ready {
+			b.State, b.Detail = batchActive, ""
+			return true, l.remember(target, next)
+		}
+	}
+	return false, nil
+}
+
+// returns reports whether a batch that was set aside could go on now, and the
+// selection that has it.
+func (c *Controller) returns(
+	ctx context.Context,
+	l *lane,
+	policy *shippingPolicy,
+	b *v1.ShippingBatch,
+	free selection.State,
+	designs []*state,
+) (selection.State, bool, error) {
+	next := free
+	if err := json.Unmarshal(b.Selection, &next.Batch); err != nil {
+		return next, false, fmt.Errorf("decode shipping selection: %w", err)
+	}
+	in, err := c.input(ctx, l, policy, designs, b.Destination)
+	if err != nil {
+		return next, false, err
+	}
+	in.State, in.Designs = next, nil
+	others := l.withheld(designs)
+	for _, m := range b.Members {
+		delete(others, m.Design+"/"+m.Candidate)
+	}
+	for _, s := range designs {
+		if s.combination() == nil {
+			in.Designs = append(in.Designs, s.restrict(policy, b.Destination, others))
+		}
+	}
+	d, _, err := selection.Decide(in)
+	if err != nil {
+		return next, false, fmt.Errorf("select releases for %s: %w", b.Destination, err)
+	}
+	why, err := c.impeded(ctx, l, policy, b, d, designs)
+	if err != nil {
+		return next, false, err
+	}
+	if why != "" {
+		b.Detail = why
+	}
+	// Its old plan expects what the destinations had before other work shipped.
+	return next, why == "" && unwritten(designs, b) == nil, nil
+}
+
+// ended says why a batch can never ship as it was frozen, or nothing.
+func (l *lane) ended(b *v1.ShippingBatch, designs []*state) string {
+	switch {
+	case l.dismissed(b):
+		return "the owner dissolved it"
+	case !frozen(designs, b):
+		return "a member is no longer the accepted work"
+	}
+	return ""
+}
+
+// bar keeps a single member that the owner took out of the queue from coming
+// back at once. It waits for a new grant. Several members ship one at a time.
+func (l *lane) bar(b *v1.ShippingBatch, now time.Time) {
+	if l.dismissed(b) && len(b.Members) == 1 && b.Restored == 0 {
+		b.Restored = millis(now)
+	}
+}
+
+// observe copies what the Release of a batch has established to the lane,
+// which outlives the record that ships it.
+func (l *lane) observe(b *v1.ShippingBatch, r *v1.Release, now time.Time) error {
+	if r == nil {
+		return nil
+	}
+	b.Holding = written(r)
+	if len(b.Holding) > 0 {
+		b.Revision = r.Revision
+	}
+	if r.Failure == "" || b.Restored != 0 || !settled(r) {
+		return nil
+	}
+	b.Restored = millis(now)
+	if b.State != batchReleased {
+		return nil
+	}
+	// What it brought is gone, so nothing may count on it any more.
+	b.State, b.Detail = batchDissolved, undone(r)
+	kept, err := l.selection(b.Destination)
+	if err != nil {
+		return err
+	}
+	kept.Shipped = slices.DeleteFunc(kept.Shipped, func(e selection.Shipped) bool {
+		return slices.ContainsFunc(b.Members, func(m *v1.ShippingMember) bool {
+			return m.Design == e.Design && m.Revision == e.Revision && slices.Contains(m.Changes, e.Change)
+		})
+	})
+	return l.remember(b.Destination, kept)
+}
+
+func undone(r *v1.Release) string {
+	if r.Failure == restored {
+		return "the earlier software was restored"
+	}
+	return "the earlier software was restored, except at " + strings.Join(holding(r), ", ")
+}
+
+// holding lists the destinations that have a Release's software, as far as is
+// known. After a rollback, a destination that already had the content before
+// the Release says nothing about it.
+func holding(r *v1.Release) []string {
+	latest := map[string]*v1.Effect{}
+	for _, e := range r.Attempts {
+		latest[e.Destination] = e
+	}
+	var out []string
+	for _, d := range r.Destinations {
+		if e := latest[d]; e != nil && e.Confirmed != e.Rollback && (r.Failure == "" || e.Changed) {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// written says when a Release wrote what its destinations still have of it.
+func written(r *v1.Release) map[string]int64 {
+	held := holding(r)
+	out := map[string]int64{}
+	for _, e := range r.Attempts {
+		if e.Confirmed && !e.Rollback && slices.Contains(held, e.Destination) {
+			out[e.Destination] = e.UnixMillis
+		}
+	}
+	return out
+}
+
+// holder is the batch whose software a destination has, because it wrote there
+// last. Batches do not write in the order in which they were frozen.
+func (l *lane) holder(dest string, except *v1.ShippingBatch) *v1.ShippingBatch {
+	var last *v1.ShippingBatch
+	for _, b := range l.Batches {
+		if at := b.Holding[dest]; b != except && at != 0 && at >= last.GetHolding()[dest] {
+			last = b
+		}
+	}
+	return last
+}
+
+func (l *lane) remember(target string, next selection.State) error {
+	data, err := json.Marshal(next)
+	if err != nil {
+		return fmt.Errorf("encode shipping selection: %w", err)
+	}
+	if l.Selections == nil {
+		l.Selections = map[string][]byte{}
+	}
+	l.Selections[target] = data
+	return nil
+}
+
+func (l *lane) batchID(target, batch string) string {
+	return batchPrefix + identity(l.Repository, target) + "-" + batch
+}
+
+func (l *lane) freeze(target string, b *selection.Batch, designs []*state) {
+	next := &v1.ShippingBatch{
+		Id: l.batchID(target, b.ID), Destination: target, Why: b.Why, Frozen: millis(b.FrozenAt),
+		State: batchActive, PolicyRevision: l.PolicyRevision,
+	}
+	for _, m := range b.Members {
+		for _, covered := range m.Covers {
+			member := &v1.ShippingMember{
+				Design: covered.Design, Candidate: covered.Candidate, Changes: covered.Changes, Revision: m.Revision,
+			}
+			if s := find(designs, covered.Design); s != nil {
+				member.Generation = s.Generation
+				next.Destinations = s.destinations(s.candidate(covered.Candidate))
+			}
+			next.Members = append(next.Members, member)
+		}
+	}
+	l.Batches = append(l.Batches, next)
+}
+
+func find(designs []*state, id string) *state {
+	for _, s := range designs {
+		if s.id == id {
+			return s
+		}
+	}
+	return nil
+}
+
+// settle ends the frozen batch of a target when its Release is complete, or
+// when a member is no longer the work that was frozen and nothing uncertain
+// was written for it.
+func (c *Controller) settle(
+	ctx context.Context,
+	l *lane,
+	policy *shippingPolicy,
+	target string,
+	designs []*state,
+) error {
+	kept, err := l.selection(target)
+	if err != nil || kept.Batch == nil {
+		return err
+	}
+	b := l.batch(l.batchID(target, kept.Batch.ID))
+	if b == nil {
+		return nil
+	}
+	if err = c.conclude(ctx, l, policy, b, designs); err != nil || b.State == batchActive {
+		return err
+	}
+	outcome := selection.Dissolved
+	if b.State == batchReleased {
+		outcome = selection.Released
+	}
+	next, err := selection.Finish(kept, kept.Batch.ID, outcome)
+	if err != nil {
+		return fmt.Errorf("finish shipping batch: %w", err)
+	}
+	return l.remember(target, next)
+}
+
+// conclude gives an active batch its end, if it has come to one.
+func (c *Controller) conclude(
+	ctx context.Context,
+	l *lane,
+	policy *shippingPolicy,
+	b *v1.ShippingBatch,
+	designs []*state,
+) error {
+	r := hosted(designs, b)
+	switch why := l.ended(b, designs); {
+	case b.Restored != 0:
+		b.State, b.Detail = batchDissolved, undone(r)
+	case completed(r) && linked(designs, b), r.GetReleased() && settled(r) && find(designs, b.Host).closed():
+		// Nobody follows the health of a Release whose Design has closed.
+		b.State, b.Revision = batchReleased, r.Revision
+	case r != nil && !settled(r):
+	case why != "":
+		b.State, b.Detail = batchDissolved, why
+		l.bar(b, c.now())
+	case r.GetReleased() || !verified(r):
+	default:
+		// The same members are combined with the new base and accepted again.
+		// Receipts that they already have stay.
+		moved, err := c.moved(ctx, l, policy, b, designs)
+		if err != nil || moved == "" {
+			return err
+		}
+		b.State, b.Detail = batchDissolved, "the target moved to "+moved
+	}
+	return nil
+}
+
+// verified reports whether everything a Release has written so far is healthy.
+func verified(r *v1.Release) bool {
+	return !slices.ContainsFunc(r.GetAttempts(), func(e *v1.Effect) bool { return e.Confirmed && e.Health != healthy })
+}
+
+// moved returns the target's base when a batch no longer contains it.
+func (c *Controller) moved(
+	ctx context.Context,
+	l *lane,
+	policy *shippingPolicy,
+	b *v1.ShippingBatch,
+	designs []*state,
+) (string, error) {
+	base, err := l.targetBase(ctx, policy, b)
+	if errors.Is(err, errApart) {
+		return "", nil
+	}
+	if err != nil || base == "" || base == b.Base {
+		return "", err
+	}
+	revision := b.Revision
+	if host := find(designs, b.Host); host != nil && host.combination() != nil && len(host.Candidates) > 0 {
+		revision = host.Candidates[len(host.Candidates)-1].Revision
+	}
+	if revision == "" {
+		return base, nil
+	}
+	contained, err := workspace.Contains(ctx, l.Repository, revision, base)
+	if err != nil {
+		return "", fmt.Errorf("compare with the target's base: %w", err)
+	}
+	if contained {
+		return "", nil
+	}
+	return base, nil
+}
+
+// hosted returns the Release that carries out a batch, or nil before it has one.
+func hosted(designs []*state, b *v1.ShippingBatch) *v1.Release {
+	host := find(designs, b.Host)
+	if host == nil {
+		return nil
+	}
+	for _, r := range slices.Backward(host.Releases) {
+		if r.Batch == b.Id && r.Host == "" {
+			return r
+		}
+	}
+	return nil
+}
+
+// unwritten returns the rollout of a batch that was planned and has written
+// nothing, or nil.
+func unwritten(designs []*state, b *v1.ShippingBatch) *rollout.State {
+	r := hosted(designs, b)
+	if r == nil || len(r.Attempts) > 0 {
+		return nil
+	}
+	recorded, err := find(designs, b.Host).rollout(r.Candidate)
+	if err != nil {
+		return nil
+	}
+	return recorded
+}
+
+// linked reports whether every member Design has the shared receipt.
+func linked(designs []*state, b *v1.ShippingBatch) bool {
+	return !slices.ContainsFunc(b.Members, func(m *v1.ShippingMember) bool {
+		s := find(designs, m.Design)
+		return s != nil && !s.closed() && !s.release(m.Candidate).GetReleased()
+	})
+}
+
+// settled reports whether every write of a Release has a known outcome.
+func settled(r *v1.Release) bool {
+	latest := map[string]*v1.Effect{}
+	for _, e := range r.Attempts {
+		latest[e.Destination] = e
+	}
+	for _, e := range latest {
+		if !e.Confirmed {
+			return false
+		}
+	}
+	return true
+}
+
+func frozen(designs []*state, b *v1.ShippingBatch) bool {
+	return !slices.ContainsFunc(b.Members, func(m *v1.ShippingMember) bool {
+		s := find(designs, m.Design)
+		if s == nil {
+			return false
+		}
+		if s.Delivered != nil {
+			// Fulfillment ends its authority for anything not published yet.
+			return !s.release(m.Candidate).GetReleased()
+		}
+		return !stands(s, m) || !sameDestinations(s.destinations(s.candidate(m.Candidate)), b.Destinations)
+	})
+}
+
+// errApart means that no single commit holds what a batch would replace.
+var errApart = errors.New(
+	"the destinations hold revisions of which none contains the others; name a base in the policy",
+)
+
+// targetBase is the commit that a revision must contain to replace what its
+// destinations have. The policy names a ref, or else the last Release from
+// here that each destination still holds stands in for it. It is empty when
+// neither is known.
+func (l *lane) targetBase(ctx context.Context, policy *shippingPolicy, b *v1.ShippingBatch) (string, error) {
+	if policy == nil || policy.Base != "" {
+		return policy.base(), nil
+	}
+	var held []string
+	for _, d := range b.Destinations {
+		if other := l.holder(d, b); other != nil && !slices.Contains(held, other.Revision) {
+			held = append(held, other.Revision)
+		}
+	}
+	return newest(ctx, l.Repository, held)
+}
+
+// newest is the revision that contains all the others.
+func newest(ctx context.Context, repository string, all []string) (string, error) {
+	for _, one := range all {
+		whole := true
+		for _, other := range all {
+			contained, err := workspace.Contains(ctx, repository, one, other)
+			if err != nil {
+				return "", fmt.Errorf("compare revisions: %w", err)
+			}
+			whole = whole && contained
+		}
+		if whole {
+			return one, nil
+		}
+	}
+	if len(all) > 0 {
+		return "", errApart
+	}
+	return "", nil
+}
+
+// place decides which record ships a batch. A revision that is accepted as it
+// stands ships unchanged from its own Design. Anything else is a new
+// combination with an acceptance of its own.
+func (c *Controller) place(
+	ctx context.Context,
+	l *lane,
+	policy *shippingPolicy,
+	b *v1.ShippingBatch,
+	designs []*state,
+) error {
+	base, err := l.targetBase(ctx, policy, b)
+	if errors.Is(err, errApart) {
+		return c.cannotPlace(ctx, b, designs, err.Error())
+	}
+	if err != nil {
+		return err
+	}
+	first := b.Members[0]
+	combine := slices.ContainsFunc(b.Members, func(m *v1.ShippingMember) bool { return m.Revision != first.Revision })
+	if !combine && base != "" {
+		current, e := workspace.Contains(ctx, l.Repository, first.Revision, base)
+		if e != nil {
+			return fmt.Errorf("compare with the target's base: %w", e)
+		}
+		combine = !current
+	}
+	b.Base, b.Host, b.Candidate, b.Revision, b.Detail = base, first.Design, first.Candidate, first.Revision, ""
+	if combine {
+		b.Host, b.Candidate, b.Revision = b.Id, "", ""
+	}
+	return nil
+}
+
+// cannotPlace tells the owner once why a batch has nowhere to go.
+func (c *Controller) cannotPlace(ctx context.Context, b *v1.ShippingBatch, designs []*state, why string) error {
+	if b.Detail == why {
+		return nil
+	}
+	b.Detail = why
+	for _, m := range b.Members {
+		if s := find(designs, m.Design); s == nil || s.closed() {
+			continue
+		}
+		if err := c.change(ctx, m.Design, func(s *state) bool {
+			c.history(s, controllerActor, "", "batch not placed", why, subject(designKind, s.id))
+			s.notify(owner, b.Id, "batch not placed")
+			return true
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}

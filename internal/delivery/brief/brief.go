@@ -182,6 +182,7 @@ func (p *page) engineer(v view) {
 		}
 	}
 	p.line("Integrate Changes", strings.Join(c.GetCommission().GetIntegrates(), ", "))
+	p.sources(v.d.Sources)
 	p.line("Target", c.GetCommission().GetTarget())
 	p.line("Objective", clip(c.GetCommission().GetObjective(), maxPrimary))
 	p.line("Constraints", clip(v.agreement.GetConstraints(), maxExtract))
@@ -294,12 +295,21 @@ func (p *page) blueprints(all []*v1.Blueprint) {
 	p.list("Blueprint", entries)
 }
 
+func (p *page) sources(all []*v1.ShippingMember) {
+	entries := make([]string, 0, len(all))
+	for _, m := range all {
+		entries = append(entries, facts(m.Design+"/"+m.Candidate, m.Revision))
+	}
+	p.list("Source", entries)
+}
+
 func (p *page) constituents(c *v1.Candidate) {
 	parts := make([]string, 0, len(c.GetConstituents()))
 	for _, id := range slices.Sorted(maps.Keys(c.GetConstituents())) {
 		parts = append(parts, id+" "+c.GetConstituents()[id])
 	}
 	p.line("Combines", strings.Join(parts, ", "))
+	p.sources(c.GetSources())
 }
 
 func (p *page) destinations(all []string) {
@@ -381,10 +391,14 @@ func (p *page) notices(v view) {
 
 func (p *page) finish(v view) {
 	id := quote(v.agreement.GetDesignId())
+	parts := "releases, shipping"
+	if v.i.Role == Engineer || v.i.Role == Shipper {
+		parts += ", acceptance"
+	}
 	p.out.WriteString(
-		"\n## Tools\nRead by part (index, agreement, work, observations, findings, history, diff, releases) and optional id:\n" +
+		"\n## Tools\nRead by part (index, agreement, work, observations, findings, history, diff, " + parts + ") and optional id:\n" +
 			`delivery_inspect {"designId":` + id + `,"part":"index"}` + "\n" +
-			"Record one action per call, with a new operationId. Repeat an operationId only to retry the same call:\n" +
+			"Record one action per call, with a new operationId. Repeat one only to retry the same call:\n" +
 			`delivery_act {"designId":` + id + `,"operationId":"new-unique-id","generation":` +
 			fmt.Sprint(
 				v.i.GetGeneration(),
@@ -513,17 +527,18 @@ func (p *page) sharedDestinations(d *v1.Design, only []string) {
 	if len(d.Releases) <= 1 {
 		return
 	}
-	users := make(map[string][]string)
+	users := destinationUsers(d)
 	confirmed := make(map[string]bool)
+	last := make(map[string]string)
+	latest := make(map[string]int64)
 	for _, r := range d.Releases {
-		for _, dest := range r.Destinations {
-			users[dest] = append(users[dest], r.Candidate)
-		}
 		for _, e := range r.Attempts {
 			confirmed[e.OperationId] = e.Confirmed
+			if e.Confirmed && r.Digest != "" && e.UnixMillis >= latest[e.Destination] {
+				last[e.Destination], latest[e.Destination] = r.Candidate, e.UnixMillis
+			}
 		}
 	}
-	last := make(map[string]string)
 	for _, h := range d.History {
 		if h.Cause == "publication requested" && confirmed[h.OperationId] {
 			last[h.Detail] = h.Subject.GetId()
@@ -539,6 +554,19 @@ func (p *page) sharedDestinations(d *v1.Design, only []string) {
 		}
 	}
 	p.list("Shared destination", entries)
+}
+
+// destinationUsers lists the Candidates that have a Release at each destination. One can have several.
+func destinationUsers(d *v1.Design) map[string][]string {
+	users := make(map[string][]string)
+	for _, r := range d.Releases {
+		for _, dest := range r.Destinations {
+			if !slices.Contains(users[dest], r.Candidate) {
+				users[dest] = append(users[dest], r.Candidate)
+			}
+		}
+	}
+	return users
 }
 
 // released describes r with the latest effect at each destination, since a later attempt can settle an uncertain one.
@@ -562,7 +590,8 @@ func released(r *v1.Release) string {
 	for _, destination := range slices.Sorted(maps.Keys(latest)) {
 		effects = append(effects, destination+latest[destination])
 	}
-	return facts(r.GetCandidate(), state, facts(effects...))
+	return facts(r.GetCandidate(), state, facts(effects...), at("health ", r.GetHealth()),
+		clip(r.GetWaiting(), maxExtract), r.GetFailure(), at("shared as ", r.GetBatch()))
 }
 
 // facts joins the parts that are known.

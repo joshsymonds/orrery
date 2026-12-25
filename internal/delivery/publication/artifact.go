@@ -17,14 +17,17 @@ import (
 	"strconv"
 	"strings"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/joshsymonds/orrery/internal/childproc"
 )
 
 // executableMode is the mode Git records for an executable file.
 const executableMode = "100755"
 
-// artifact is an executable as one commit records it.
+// artifact is an executable as its source records it.
 type artifact struct {
+	// object is the name Git gave a tracked executable. A package has none.
 	object string
 	size   int64
 	digest string
@@ -34,6 +37,9 @@ type artifact struct {
 func (t Target) resolve(ctx context.Context) (artifact, error) {
 	if err := t.validate(); err != nil {
 		return artifact{}, err
+	}
+	if t.Package != "" {
+		return t.resolvePackage()
 	}
 	kind, err := t.gitText(ctx, "cat-file", "-t", t.Revision)
 	if err != nil {
@@ -65,7 +71,60 @@ func (t Target) resolve(ctx context.Context) (artifact, error) {
 	}
 	program := artifact{object: fields[2], size: size}
 	program.digest, err = t.copyBlob(ctx, program, io.Discard)
+	if err == nil && t.Digest != "" && t.Digest != program.digest {
+		return artifact{}, fmt.Errorf("publication: %q in revision %s has digest %s, not the accepted %s",
+			t.Artifact, t.Revision, program.digest, t.Digest)
+	}
 	return program, err
+}
+
+// resolvePackage reads the package once to check it.
+func (t Target) resolvePackage() (artifact, error) {
+	program := artifact{digest: t.Digest}
+	var err error
+	program.size, err = t.copyPackage(io.Discard)
+	return program, err
+}
+
+// Copy writes the executable to out after checking it. An error means that what was written must not be used.
+func (t Target) Copy(ctx context.Context, out io.Writer) error {
+	program, err := t.resolve(ctx)
+	if err != nil {
+		return err
+	}
+	return t.copyTo(ctx, program, out)
+}
+
+// copyTo writes program to out. It fails when what it wrote is not program.
+func (t Target) copyTo(ctx context.Context, program artifact, out io.Writer) error {
+	if t.Package != "" {
+		_, err := t.copyPackage(out)
+		return err
+	}
+	digest, err := t.copyBlob(ctx, program, out)
+	if err == nil && digest != program.digest {
+		err = fmt.Errorf("publication: object %s changed while it was read", program.object)
+	}
+	return err
+}
+
+// copyPackage writes the package to out and returns its size. It fails when the content does not have the digest.
+func (t Target) copyPackage(out io.Writer) (int64, error) {
+	fd, err := unix.Open(t.Package, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return 0, fmt.Errorf("publication: open package %s: %w", t.Package, err)
+	}
+	file := os.NewFile(uintptr(fd), t.Package)
+	defer file.Close()
+	content := sha256.New()
+	size, err := io.Copy(io.MultiWriter(out, content), file)
+	if err != nil {
+		return 0, fmt.Errorf("publication: read package %s: %w", t.Package, err)
+	}
+	if digest := digestText(content); digest != t.Digest {
+		return 0, fmt.Errorf("publication: package %s has digest %s, not the accepted %s", t.Package, digest, t.Digest)
+	}
+	return size, nil
 }
 
 // copyBlob writes program's content to out and returns its digest. It fails when the content is not what the object's

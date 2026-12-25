@@ -35,9 +35,9 @@ func (c *Controller) observe(
 		origin, sub, revision, version = installedCapture, subject(
 			releaseKind,
 			a.Release,
-		), s.candidate(
+		), s.publishedRevision(
 			a.Release,
-		).Revision, ""
+		), ""
 	case a.Revision != "":
 		if i.Role != engineer || a.Revision != s.agreement().Base {
 			return denied("select the agreed base for comparison")

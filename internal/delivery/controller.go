@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/clock"
+	"github.com/joshsymonds/orrery/internal/delivery/artifacts"
 	"github.com/joshsymonds/orrery/internal/delivery/knowledge"
 	"github.com/joshsymonds/orrery/internal/delivery/peer"
 	"github.com/joshsymonds/orrery/internal/delivery/workspace"
@@ -56,6 +58,11 @@ type Controller struct {
 	locks       map[string]*lock
 	snapshots   map[string]chan struct{} // under mu, only during snapshot admission or cleanup
 	checking    sync.Map
+	lanes       sync.Map // lane ID to repository
+	shippable   sync.Map // Design ID to the digest of what its lane last read
+	artifacts   artifacts.Turns
+	underway    sync.Map // Rollouts whose activation or health check runs without the Design's gate
+	moves       sync.Map // Batch ID to the base that its lane was last told of
 	executions  sync.Map // live execution id to Design id, never an authority cache
 	wake        chan struct{}
 	dirty       map[string]bool // Design IDs under mu, empty ID requests full recovery
@@ -67,6 +74,7 @@ type Controller struct {
 }
 
 type lock struct {
+	stopTimer func() bool
 	sync.Mutex
 	changed chan struct{}
 
@@ -94,6 +102,7 @@ type state struct {
 	operation      string
 	publishProfile bool
 	rowClosed      bool // PostgreSQL has closed this row
+	managed        func(*state) bool
 }
 
 func (s *state) agreement() *v1.AgreeRequest { return s.Agreements[len(s.Agreements)-1] }
@@ -103,20 +112,28 @@ func (c *Controller) load(ctx context.Context, id string) (*state, error) {
 	if err != nil || s.version == 0 {
 		return s, err
 	}
-	batches, err := c.db.DeliveryHistory(ctx, id, s.version)
+	if failure := c.recall(ctx, s); failure != nil {
+		return nil, failure
+	}
+	return s, nil
+}
+
+// recall adds the complete history to a snapshot.
+func (c *Controller) recall(ctx context.Context, s *state) error {
+	batches, err := c.db.DeliveryHistory(ctx, s.id, s.version)
 	if err != nil {
-		return nil, fmt.Errorf("load Design history: %w", err)
+		return fmt.Errorf("load Design history: %w", err)
 	}
 	// Protobuf merge appends repeated entries and replaces each receipt by
 	// its latest value, including a completion after an interrupted intent.
 	merge := proto.UnmarshalOptions{Merge: true}
 	for _, data := range batches {
 		if err = merge.Unmarshal(data, s.record); err != nil {
-			return nil, fmt.Errorf("decode Design history: %w", err)
+			return fmt.Errorf("decode Design history: %w", err)
 		}
 	}
 	s.savedEntries = len(s.History)
-	return s, nil
+	return nil
 }
 
 // Continuation authority depends only on current state.
@@ -144,6 +161,7 @@ func (c *Controller) snapshot(ctx context.Context, id string) (*state, error) {
 		rowClosed: row.Closed,
 		id:        id,
 		gate:      c.gate(id),
+		managed:   func(s *state) bool { return c.managed(ctx, s) },
 	}, nil
 }
 
@@ -192,7 +210,7 @@ func (c *Controller) save(ctx context.Context, s *state) error {
 		ID:      s.id,
 		Version: s.version + 1,
 		Data:    data,
-		Closed:  s.closed() && s.quiet() && !c.pendingChecks(s),
+		Closed:  c.finished(s),
 	}
 	if err = c.db.SaveDeliveryVersion(ctx, row, history, outputs); err != nil {
 		return fmt.Errorf("commit Design: %w", err)
@@ -205,6 +223,7 @@ func (c *Controller) save(ctx context.Context, s *state) error {
 	close(s.gate.changed)
 	s.gate.changed = make(chan struct{})
 	c.wakeDesign(s.id)
+	c.wakeLane(s)
 	c.publishSource(ctx, s)
 	return nil
 }
@@ -218,7 +237,17 @@ func (s *state) afterClosure(m mutation) bool {
 		(control.GetObserve() != nil || control.GetMessage() != "" || control.GetStop() != "")
 }
 
-func (s *state) closed() bool { return s.Delivered != nil || s.Execution == withdrawn }
+func (s *state) closed() bool {
+	b := s.combination()
+	return s.Delivered != nil || s.Execution == withdrawn || b != nil && b.State != batchActive
+}
+
+// finished reports a closed Design in which nothing runs and no write has an
+// unknown result.
+func (c *Controller) finished(s *state) bool {
+	return s.closed() && s.quiet() && !c.pendingChecks(s) && !s.uncertain()
+}
+
 func (s *state) quiet() bool {
 	for _, i := range s.Invocations {
 		if i.State == running || i.State == queued {
@@ -361,6 +390,7 @@ func (c *Controller) list(ctx context.Context) (*connect.Response[v1.InspectResp
 	if err != nil {
 		return nil, fmt.Errorf("list open Designs: %w", err)
 	}
+	ids = slices.DeleteFunc(ids, func(id string) bool { return reserved(id) || combines(id) })
 	out := &v1.InspectResponse{Designs: ids}
 	return connect.NewResponse(out), nil
 }
@@ -378,6 +408,18 @@ func (c *Controller) view(
 	if scopedReviewRead(i, r.Part) {
 		return c.reviewView(ctx, s, i, r)
 	}
+	if r.Part == shippingPart || r.Part == acceptancePart {
+		return c.shipmentView(ctx, s, i, r)
+	}
+	return c.recordView(ctx, s, i, r)
+}
+
+func (c *Controller) recordView(
+	ctx context.Context,
+	s *state,
+	i *v1.Invocation,
+	r *v1.InspectRequest,
+) (*connect.Response[v1.InspectResponse], error) {
 	out := &v1.InspectResponse{Version: s.version}
 	var err error
 	if r.Part == "diff" {
@@ -397,7 +439,7 @@ func (c *Controller) view(
 	if err != nil {
 		return nil, invalid(err.Error())
 	}
-	if failure := c.restoreView(ctx, s, out.Design, r.Part, actor); failure != nil {
+	if failure := c.restoreView(ctx, s, out.Design, r.Part, i.GetId()); failure != nil {
 		return nil, failure
 	}
 	return connect.NewResponse(out), nil
@@ -502,7 +544,7 @@ func (c *Controller) Allowed(ctx context.Context, execution string) bool {
 		return false
 	}
 	for _, id := range ids {
-		if c.permits(ctx, id, execution) {
+		if !reserved(id) && c.permits(ctx, id, execution) {
 			c.executions.Store(execution, id)
 			return true
 		}
@@ -550,7 +592,7 @@ func (c *Controller) inspect(
 			if !errors.Is(e, errAwait) {
 				return answer, e
 			}
-		} else if req.AfterVersion < s.version {
+		} else if req.AfterVersion < s.version || req.Part == shippingPart {
 			return c.view(ctx, s, actor, req)
 		}
 		select {

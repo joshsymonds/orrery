@@ -29,7 +29,8 @@ func (s *state) responsible(i *v1.Invocation) bool {
 	case engineer:
 		return s.change(i.Subject.Id).Engineer == i.Id
 	case shipper:
-		return s.publishable(s.candidate(i.Subject.Id)) && s.latest(i)
+		// It ends with the Release that it was started for.
+		return s.publishable(s.candidate(i.Subject.Id)) && s.release(i.Subject.Id).GetExecution() == i.Id
 	case reviewer:
 		if i.ReviewTask != nil {
 			return s.reviewCurrent(s.reviewFor(i))
@@ -187,14 +188,46 @@ func (c *Controller) decision(
 	case *v1.ActRequest_Submit:
 		if i.Role == engineer {
 			out.Id = a.Submit.Id
-			return s.submit(ctx, i, a.Submit)
+			if failure := s.submit(ctx, i, a.Submit); failure != nil {
+				return failure
+			}
+			return c.resolve(ctx, s, a.Submit)
+		}
+	case *v1.ActRequest_Relate, *v1.ActRequest_Request, *v1.ActRequest_Rollout, *v1.ActRequest_Publish:
+		return c.shippingAction(ctx, s, i, m, out)
+	default:
+		return s.judge(i, m)
+	}
+	return denied("outside this role; ask the responsible party")
+}
+
+func (c *Controller) shippingAction(
+	ctx context.Context,
+	s *state,
+	i *v1.Invocation,
+	m *v1.ActRequest,
+	out *v1.ActResponse,
+) error {
+	switch a := m.Action.(type) {
+	case *v1.ActRequest_Relate:
+		if (i.Role == director || i.Role == engineer) && s.combination() == nil {
+			return s.relate(i, m.OperationId, a.Relate)
+		}
+	case *v1.ActRequest_Request:
+		if i.Role == engineer || i.Role == shipper {
+			return c.requestAcceptance(ctx, s, i.Id, a.Request)
+		}
+	case *v1.ActRequest_Rollout:
+		if a.Rollout.Candidate == "" {
+			a.Rollout.Candidate = i.Subject.Id
+		}
+		if i.Role == shipper && a.Rollout.Candidate == i.Subject.Id {
+			return c.steer(ctx, s, i.Id, m.OperationId, a.Rollout)
 		}
 	case *v1.ActRequest_Publish:
 		if i.Role == shipper {
 			return c.publish(ctx, s, i, m, out)
 		}
-	default:
-		return s.judge(i, m)
 	}
 	return denied("outside this role; ask the responsible party")
 }
@@ -452,6 +485,12 @@ func decisionDetail(m *v1.ActRequest) string {
 		return a.Delegate.Id
 	case *v1.ActRequest_Submit:
 		return a.Submit.Id
+	case *v1.ActRequest_Relate:
+		return a.Relate.Kind + " " + a.Relate.WithDesign + "/" + a.Relate.WithChange
+	case *v1.ActRequest_Request:
+		return a.Request
+	case *v1.ActRequest_Rollout:
+		return capture.Summary(a.Rollout.Reason)
 	default:
 		return capture.Summary(m.GetNote())
 	}

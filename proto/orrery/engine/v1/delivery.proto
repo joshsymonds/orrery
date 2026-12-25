@@ -65,6 +65,9 @@ message WaitRequest {
 message PublicationGrant {
   string candidate = 1;
   repeated string destinations = 2;
+  // First Unix millisecond without authority. Zero does not expire.
+  int64 expires = 3;
+  bool revoke = 4;
 }
 
 message DesignPlacement {
@@ -94,6 +97,8 @@ message ControlRequest {
     string stop_batch = 41;
     ProjectRecipe environment = 42;
     DiscoveryGrant discovery = 13;
+    ShippingInstruction shipping = 14;
+    RolloutDecision rollout = 15;
   }
 }
 
@@ -128,6 +133,14 @@ message Submission {
   repeated string inputs = 3;
   string base = 4;
   repeated string destinations = 5;
+  // The accepted executable, when trusted storage already holds it.
+  Package package = 6;
+}
+
+message Package {
+  // "sha256:" and the hex digest of the content.
+  string digest = 1;
+  int64 size = 2;
 }
 
 enum SubjectKind {
@@ -232,6 +245,10 @@ message ActRequest {
     Claim claim = 24;
     Verdict verdict = 25;
     DiscoveryGrant discovery = 26;
+    ShippingRelation relate = 27;
+    // The Candidate whose missing acceptance work is requested.
+    string request = 28;
+    RolloutDecision rollout = 29;
   }
 }
 
@@ -255,6 +272,8 @@ message InspectRequest {
 }
 
 message InspectResponse {
+  ShippingView shipping = 45;
+  AcceptanceView acceptance = 46;
   RetryBatch batch = 40;
   CommandAttempt attempt = 41;
   Observation observation = 42;
@@ -331,6 +350,8 @@ message Candidate {
   string running_check = 9;
   string retry_check = 10;
   bool stop_check = 11;
+  // The accepted Candidates of other Designs that this one combines.
+  repeated ShippingMember sources = 12;
 }
 
 enum Conclusion {
@@ -374,6 +395,9 @@ message Effect {
   int64 unix_millis = 5;
   string operation_id = 6;
   bool changed = 7;
+  // The outcome of the latest verification of the running software.
+  string health = 8;
+  bool rollback = 9;
 }
 
 message Release {
@@ -382,6 +406,21 @@ message Release {
   repeated Effect attempts = 3;
   bool released = 4;
   string execution = 5;
+  // The frozen batch this Release publishes.
+  string batch = 6;
+  // The published revision, when it combines this Candidate with others.
+  string revision = 7;
+  // The record that carries out a shared Release. Empty when this one does.
+  string host = 8;
+  string digest = 9;
+  string health = 10;
+  // Why the Release waits or stopped. Empty when nothing is outstanding.
+  string waiting = 11;
+  uint32 builds = 12;
+  // Artifact preparation that needs a decision.
+  string failure = 13;
+  // It cannot be planned until somebody decides or repairs what waiting says.
+  bool blocked = 14;
 }
 
 message Observation {
@@ -492,6 +531,11 @@ message Design {
   int64 observation_count = 18;
   // A proposed revision grants no authority. Its operation ID identifies the draft.
   AgreeRequest draft = 19;
+  repeated ShippingRelation relations = 20;
+  repeated ShippingInstruction instructions = 21;
+  repeated GrantRecord grants = 22;
+  // The accepted Candidates that this record combines. Empty for an owner's Design.
+  repeated ShippingMember sources = 23;
 }
 
 // Controller-only persistence envelope. Never served as an Inspect response.
@@ -508,6 +552,14 @@ message DeliveryRecord {
   string conversation = 4;
   int64 instruction_seq = 5;
   string director_message = 6;
+  ShippingLane lane = 7;
+  // The package state of internal/delivery/rollout by Candidate, as JSON.
+  map<string, bytes> rollouts = 8;
+  // The package state of internal/delivery/acceptance, as JSON.
+  bytes acceptance = 9;
+  ArtifactRecord artifact = 10;
+  // Set on a record that ships one combination of other Designs' Candidates.
+  ShippingBatch combination = 11;
 }
 
 message OperationReceipt {
@@ -764,4 +816,249 @@ message ReviewPair {
   uint32 left = 1;
   uint32 right = 2;
   string references = 3;
+}
+
+// One owner decision about when accepted work ships. It covers the Design it
+// is recorded on unless repository is set.
+message ShippingInstruction {
+  string id = 1;
+  // The owner's words.
+  string text = 2;
+  int64 recorded = 3;
+  bool repository = 4;
+  string destination = 5;
+  string change = 6;
+  // Unix milliseconds. Zero is unbounded.
+  int64 from = 7;
+  int64 until = 8;
+  bool hold = 9;
+  optional int64 wait_seconds = 10;
+  optional int64 limit = 11;
+  repeated ShippingWindow windows = 12;
+  bool ignore_windows = 13;
+  // Approvals this instruction gives, by the names the project's policy uses.
+  repeated string approve = 14;
+  // The ID of an earlier instruction that no longer applies.
+  string withdraw = 15;
+  string design = 16;
+  // The ID of an unfinished batch that gives up its place. Its members return
+  // to the queue.
+  string dissolve = 17;
+}
+
+message ShippingWindow {
+  repeated string days = 1;
+  string start = 2;
+  string end = 3;
+  string zone = 4;
+}
+
+// A judgement that one Change bears on another. Orrery never infers one.
+message ShippingRelation {
+  string id = 1;
+  string actor = 2;
+  // "companion", "requires" or "conflicts".
+  string kind = 3;
+  // A Change of this Design.
+  string change = 4;
+  string with_design = 5;
+  string with_change = 6;
+  string reason = 7;
+  // When the other Change should be ready, in Unix milliseconds.
+  int64 expected = 8;
+  // The ID of an earlier relation of this Design that no longer applies.
+  string withdraw = 9;
+}
+
+message GrantRecord {
+  string id = 1;
+  int64 recorded = 2;
+  PublicationGrant grant = 3;
+}
+
+// A decision about a stopped rollout. Without destinations to restore, the
+// failed or uncertain part is examined again.
+message RolloutDecision {
+  string candidate = 1;
+  string reason = 2;
+  repeated string rollback = 3;
+}
+
+message ShippingMember {
+  string design = 1;
+  string candidate = 2;
+  repeated string changes = 3;
+  string revision = 4;
+  int64 generation = 5;
+}
+
+message ShippingBatch {
+  string id = 1;
+  string destination = 2;
+  repeated ShippingMember members = 3;
+  string why = 4;
+  int64 frozen = 5;
+  // The record that ships it, and its Candidate there.
+  string host = 6;
+  string candidate = 7;
+  // "active", "aside", "released" or "dissolved". A batch set aside keeps its
+  // members and lets other work have the target until it can go on.
+  string state = 8;
+  string detail = 9;
+  // The target revision observed when it was admitted. Empty without one.
+  string base = 10;
+  repeated string destinations = 11;
+  // The published revision.
+  string revision = 12;
+  // The approved commit whose policy governed the batch when it was frozen.
+  string policy_revision = 13;
+  // When this batch's software was written to each destination that still has
+  // it, unless a later write replaced it. In Unix milliseconds.
+  map<string, int64> holding = 14;
+  // When every replaced destination had its earlier software back.
+  int64 restored = 15;
+  // The frozen selection of a batch that is set aside, as JSON.
+  bytes selection = 16;
+}
+
+// Durable release selection of one repository.
+message ShippingLane {
+  string repository = 1;
+  // The approved commit that supplies the policy, and the policy's version.
+  string policy_revision = 2;
+  string policy_version = 3;
+  // The package state of internal/delivery/selection by destination, as JSON.
+  map<string, bytes> selections = 4;
+  repeated ShippingInstruction instructions = 5;
+  repeated ShippingBatch batches = 6;
+  // A digest of the records that the last decision read, so that each new
+  // decision is a new version of the queue.
+  bytes read = 7;
+}
+
+message ArtifactRecord {
+  // The package state of internal/delivery/artifacts, as JSON.
+  bytes state = 1;
+  // The record whose command service runs the build.
+  string host = 2;
+  // The build that the host claimed.
+  string build = 3;
+}
+
+message ShippingView {
+  string repository = 1;
+  string policy = 2;
+  repeated ShippingTarget targets = 3;
+  repeated ShippingBatchView batches = 4;
+  repeated ShippingObligation obligations = 5;
+  repeated ShippingInstruction instructions = 6;
+  // Results outside the acceptance obligations, such as hosted CI.
+  repeated HostedResult hosted = 7;
+}
+
+message ShippingTarget {
+  string destination = 1;
+  // "idle", "waiting", "blocked", "scheduled" or "proceed".
+  string action = 2;
+  string why = 3;
+  int64 wake = 4;
+  string batch = 5;
+  repeated ShippingEntry ready = 6;
+  repeated ShippingEntry coming = 7;
+  repeated ShippingRule rules = 8;
+  repeated ShippingCompanion companions = 9;
+}
+
+message ShippingEntry {
+  repeated ShippingMember covers = 1;
+  string revision = 2;
+  string phase = 3;
+  int64 ready = 4;
+  int64 deadline = 5;
+  int64 expected = 6;
+  string uncertain = 7;
+  repeated ShippingDependency dependencies = 8;
+  repeated ShippingBlocker blockers = 9;
+}
+
+message ShippingDependency {
+  string design = 1;
+  string change = 2;
+  bool met = 3;
+  string source = 4;
+  string reason = 5;
+}
+
+message ShippingBlocker {
+  string kind = 1;
+  string detail = 2;
+}
+
+message ShippingRule {
+  string name = 1;
+  string value = 2;
+  string source = 3;
+}
+
+message ShippingCompanion {
+  ShippingRelation relation = 1;
+  bool waiting = 2;
+  string why = 3;
+}
+
+message ShippingObligation {
+  string design = 1;
+  string change = 2;
+  string owed = 3;
+  string destination = 4;
+  string batch = 5;
+}
+
+message ShippingBatchView {
+  ShippingBatch batch = 1;
+  repeated Effect receipts = 2;
+  bool released = 3;
+  string health = 4;
+  string waiting = 5;
+  uint32 builds = 6;
+  uint32 checks = 7;
+  uint32 reviews = 8;
+  // Unread owner notices of a combination, whose record is the batch ID.
+  repeated Notice notices = 9;
+}
+
+message HostedResult {
+  string design = 1;
+  string candidate = 2;
+  string name = 3;
+  string revision = 4;
+  // "pending", "passed", "failed" or "no result".
+  string state = 5;
+  string observation = 6;
+}
+
+message AcceptanceView {
+  string candidate = 1;
+  // Identifies the exact subject.
+  string key = 2;
+  string base = 3;
+  string revision = 4;
+  bool accepted = 5;
+  repeated ShippingMember sources = 6;
+  repeated AcceptanceItem items = 7;
+  // Work this request started and work it joined.
+  repeated string started = 8;
+  repeated string joined = 9;
+}
+
+message AcceptanceItem {
+  string kind = 1;
+  string obligation = 2;
+  string command = 3;
+  string standing = 4;
+  string applicability = 5;
+  string observation = 6;
+  string revision = 7;
+  string environment = 8;
+  string reason = 9;
 }

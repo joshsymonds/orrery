@@ -46,8 +46,11 @@ func checkSchemaMatches(t *testing.T, path string, schema map[string]any, messag
 	}
 	properties, _ := schema["properties"].(map[string]any)
 	want := message.Fields().Len()
-	if message.Name() == actRequestName {
+	switch message.Name() {
+	case actRequestName, "ShippingRelation":
 		want -= 2
+	case "RolloutDecision":
+		want--
 	}
 	if len(properties) != want {
 		t.Errorf("%s has %d properties, want the %d fields of %s", path, len(properties), want,
@@ -65,9 +68,11 @@ func checkSchemaMatches(t *testing.T, path string, schema map[string]any, messag
 	for i := range message.Fields().Len() {
 		field := message.Fields().Get(i)
 		property, ok := properties[field.JSONName()].(map[string]any)
-		if field.JSONName() == "retryCheck" || field.JSONName() == "retryChecks" {
+		if field.JSONName() == "retryCheck" || field.JSONName() == "retryChecks" ||
+			message.Name() == "ShippingRelation" && (field.JSONName() == "id" || field.JSONName() == "actor") ||
+			message.Name() == "RolloutDecision" && field.JSONName() == "candidate" {
 			if ok {
-				t.Errorf("retired command %s still offered", field.JSONName())
+				t.Errorf("controller or retired field %s still offered", field.JSONName())
 			}
 			continue
 		}
@@ -144,6 +149,9 @@ func TestDeliverySchemasConstrainTheirChoices(t *testing.T) {
 			t.Errorf("unexpected acceptance choice on %s: %t", action, ok)
 		}
 	}
+	if got := act.Properties["relate"].Required; !slices.Equal(got, []string{"reason"}) {
+		t.Errorf("relate requires %v, so a relation cannot be withdrawn by its ID and a reason alone", got)
+	}
 	if len(act.Required) != 3 || act.MinProperties != 4 || act.MaxProperties != 4 {
 		t.Errorf("delivery_act requires %v and admits %d to %d properties, want three and one action", act.Required,
 			act.MinProperties, act.MaxProperties)
@@ -156,10 +164,11 @@ func TestDeliverySchemasConstrainTheirChoices(t *testing.T) {
 		"findings",
 		"history",
 		"diff",
-		"releases", "source", "search",
+		"releases", "shipping", "source", "search",
 		"attempt",
 		"batch",
 		"environment",
+		"acceptance",
 	}
 	if got := schemas["delivery_inspect"].Properties["part"].Enum; !slices.Equal(got, want) {
 		t.Errorf("part admits %v, want %v", got, want)

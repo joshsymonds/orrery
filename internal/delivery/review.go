@@ -517,7 +517,7 @@ func (c *Controller) reviews(ctx context.Context, s *state) error {
 		if r.Stage != "" && r.Sealed == 0 && c.progress(ctx, s, r) {
 			c.history(
 				s,
-				"controller",
+				controllerActor,
 				"",
 				"Review "+r.Stage,
 				fmt.Sprintf("%s %s", r.Conclusion, r.Gap),

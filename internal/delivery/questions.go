@@ -47,6 +47,12 @@ func (s *state) ask(i *v1.Invocation, q *v1.Signal) {
 // Use a current Director for concurrent events. Each actionable event still
 // reaches the Design even if an unrelated Director has since finished.
 func (s *state) direct(source, cause, base string) *v1.Invocation {
+	if s.combination() != nil {
+		// Nobody directs a combination. Its sources' Directors each judge
+		// their own Design, so the owner decides what is left over.
+		s.notify(owner, source, cause)
+		return new(v1.Invocation)
+	}
 	for _, recipient := range slices.Backward(s.Invocations) {
 		if recipient.Role == director && recipient.Generation == s.Generation &&
 			(recipient.State == running || recipient.State == queued) {
@@ -64,7 +70,7 @@ func (s *state) respondent(actor, asker *v1.Invocation) bool {
 	case implementer:
 		return actor != nil && actor.Role == engineer && s.assignment(asker.Subject.Id).Change == actor.Subject.Id
 	default:
-		return actor != nil && actor.Role == director
+		return actor != nil && actor.Role == director || actor == nil && s.combination() != nil
 	}
 }
 

@@ -286,7 +286,7 @@ postgres-test:
 
 # Lint, coverage, typed-client, and generated-code checks. The pin check runs first. cover's test-budget lines are
 # printed again last.
-check: reap-test-tmux reap-test-holders pin-check doc-cites lint lint-cache-test proto-lint proto-breaking cover sqlc-diff gen-diff web-check web-page alert-check lint-test test-deadline-test test-budget-test postgres-test
+check: reap-test-tmux reap-test-holders pin-check doc-cites lint lint-cache-test proto-lint proto-breaking cover sqlc-diff gen-diff web-check web-page alert-check lint-test test-deadline-test test-budget-test hosted-ci-test postgres-test
     cat test-artifacts/test-budget.lines
 
 # Stop the tmux servers tests started and outlived: a test binary that is killed, times out or panics runs no cleanup,
@@ -326,6 +326,10 @@ test-deadline-test:
 test-budget-test:
     scripts/test-budget-test.sh
 
+# Test the reading of hosted CI results against a fake gh.
+hosted-ci-test:
+    scripts/hosted-ci-test.sh
+
 # Test scripts/lint.sh after the checkout its Go build cache came from is deleted: with -trimpath, lint opens the deleted
 # checkout's cgo file, and scripts/lint.sh, which runs without -trimpath, passes. Lints two checkouts of the tree, so it
 # is not part of check.
@@ -337,13 +341,14 @@ lint-moved-checkout-test:
 # Re-measure every package's test CPU seconds and rewrite the baseline, testdata/test-budget.json.
 [script]
 test-budget-update: reap-test-tmux reap-test-holders
-    dir=$(mktemp -d /var/tmp/orrery-budget.XXXXXX)
+    # Keep the per-run directory short enough for tmux Unix socket names.
+    dir=$(mktemp -d /var/tmp/orrery.XXXXXX)
     trap 'rm -rf "$dir"' EXIT
     for run in 1 2; do
-        mkdir "$dir/tmux$run"
+        mkdir "$dir/$run"
         : >"$dir/run$run"
         rc=0
-        env -u TMUX -u TMUX_PANE TMPDIR=/var/tmp TMUX_TMPDIR="$dir/tmux$run" ORRERY_TEST_HOLDER_DIR="$dir/tmux$run" ORRERY_TEST_CPU_FILE="$dir/run$run" scripts/test-deadline.sh go test -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$dir/cover$run.out" ./... || rc=$?
+        env -u TMUX -u TMUX_PANE TMPDIR=/var/tmp TMUX_TMPDIR="$dir/$run" ORRERY_TEST_HOLDER_DIR="$dir/$run" ORRERY_TEST_CPU_FILE="$dir/run$run" scripts/test-deadline.sh go test -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$dir/cover$run.out" ./... || rc=$?
         if [ "$rc" -ne 0 ]; then
             echo "test-budget-update: run $run failed (exit $rc); testdata/test-budget.json is unchanged" >&2
             exit "$rc"

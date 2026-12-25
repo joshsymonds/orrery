@@ -153,19 +153,34 @@ func (c *Controller) record(ctx context.Context, s *state, a *v1.CommandAttempt,
 	o.Generation, o.UnixMillis, o.Attempt = a.Agreement, a.Ended, a.Id
 	o.Evidence.Observations, o.Evidence.Limitations, o.Evidence.Blueprints = sources, r.Limit, a.Blueprints
 	a.Observation = o.Id
-	phase := passed
-	switch {
-	case a.Cancel != "":
-		phase = a.Cancel
-	case r.Result.ExitCode < 0:
-		phase = uncertain
-	case r.Result.ExitCode != 0:
-		phase = failed
-	}
+	phase := outcome(a, r)
 	assess(a.Status, phase, fmt.Sprintf("%s (exit %d) %s", phase, r.Result.ExitCode, r.Limit), o.Id, a.Ended)
 	switch {
+	case a.Origin == shippingOrigin:
+		o.Origin = a.Origin
+		c.history(s, controllerActor, "", "shipping check completed", o.Id+" "+r.Limit, a.Subject)
+		k := s.candidate(a.Subject.Id)
+		if s.current(k) && a.Agreement == s.Generation {
+			k.Checks = append(k.Checks, o.Id)
+			switch phase {
+			case failed:
+				ch := s.change(k.Assembler)
+				ch.Revision, ch.Candidate = k.Revision, ""
+				s.inform(ch, o.Id, "shipping check failed")
+			case passed:
+				s.offerRelease(k)
+			default:
+				s.notify(owner, o.Id, "shipping check outcome uncertain")
+			}
+		}
 	case a.Origin == prepareRole:
 		c.prepared(s, a, r)
+	case a.Origin == hostedOrigin, a.Origin == artifactOrigin:
+		o.Origin = a.Origin
+		c.history(s, controllerActor, "", a.Origin+" command completed", o.Id+" "+r.Limit, a.Subject)
+		if a.Origin == hostedOrigin {
+			c.hostedResult(s, a, o)
+		}
 	case a.Candidate != "":
 		c.applyCheck(s, a, o)
 	default:
@@ -180,9 +195,22 @@ func (c *Controller) record(ctx context.Context, s *state, a *v1.CommandAttempt,
 	return c.save(ctx, s)
 }
 
+func outcome(a *v1.CommandAttempt, r *receipt) string {
+	switch {
+	case a.Cancel != "":
+		return a.Cancel
+	case r.Result.ExitCode < 0:
+		return uncertain
+	case r.Result.ExitCode != 0:
+		return failed
+	default:
+		return passed
+	}
+}
+
 func (c *Controller) applyCheck(s *state, a *v1.CommandAttempt, o *v1.Observation) {
 	k := s.candidate(a.Candidate)
-	c.history(s, "controller", "", "mandatory check", o.Id, a.Subject)
+	c.history(s, controllerActor, "", "mandatory check", o.Id, a.Subject)
 	if k.RunningCheck != a.Id {
 		return
 	}
@@ -235,7 +263,7 @@ func (c *Controller) setupObservations(s *state, a *v1.CommandAttempt, r *receip
 		if n > 0 {
 			id += strconv.Itoa(n)
 		}
-		o := c.observation(s, "controller", id, a.Manifest.Revision, a.Subject, setup.Argv, setup.Result)
+		o := c.observation(s, controllerActor, id, a.Manifest.Revision, a.Subject, setup.Argv, setup.Result)
 		o.Generation, o.UnixMillis, o.Attempt = a.Agreement, setup.Ended, a.Id
 		sources = append(sources, o.Id)
 	}
@@ -243,6 +271,13 @@ func (c *Controller) setupObservations(s *state, a *v1.CommandAttempt, r *receip
 }
 
 func (s *state) obsolete(a *v1.CommandAttempt) bool {
+	if a.Origin == shippingOrigin {
+		return s.staleShippingCheck(a)
+	}
+	if a.Origin == hostedOrigin && a.Started != 0 {
+		// The result is a fact about published software, even after Delivered.
+		return false
+	}
 	if a.Candidate != "" {
 		return true
 	}

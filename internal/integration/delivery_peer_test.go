@@ -1,6 +1,7 @@
 package integration_test
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -26,6 +27,7 @@ type deliveryPeer struct {
 	in         *json.Decoder
 	out        *json.Encoder
 	generation int
+	design     string // the Design this peer serves, "list" when a journey has only one
 }
 
 func (p *deliveryProject) script(t *testing.T) {
@@ -165,7 +167,7 @@ func (d *deliveryPeer) run(t *testing.T, packet fields, pass bool) string {
 
 func (d *deliveryPeer) act(t *testing.T, id, action string, value any) *v1.ActResponse {
 	t.Helper()
-	input := fields{"designId": "list", "operationId": id, "generation": d.generation, action: value}
+	input := fields{"designId": cmp.Or(d.design, "list"), "operationId": id, "generation": d.generation, action: value}
 	raw := d.run(t, fields{"tool": "delivery_act", "input": input}, true)
 	r := new(v1.ActResponse)
 	if err := protojson.Unmarshal([]byte(raw), r); err != nil {

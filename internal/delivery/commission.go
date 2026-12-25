@@ -82,7 +82,8 @@ func (s *state) candidate(id string) *v1.Candidate {
 	return nil
 }
 func (s *state) release(id string) *v1.Release {
-	for _, r := range s.Releases {
+	// An earlier Release of the same Candidate was restored or ended early.
+	for _, r := range slices.Backward(s.Releases) {
 		if r.Candidate == id {
 			return r
 		}
@@ -374,6 +375,9 @@ func (c *Controller) Agree(
 // applyAgreement is shared by the owner's private command and a Director
 // recording an owner decision. Both have the same generation and retention rules.
 func (c *Controller) applyAgreement(ctx context.Context, s *state, a *v1.AgreeRequest) error {
+	if combines(a.DesignId) {
+		return invalid("this ID belongs to a combination; amend the Design of one of its sources")
+	}
 	if a.ExpectedGeneration != s.Generation {
 		return stale("agreement changed")
 	}
@@ -510,8 +514,8 @@ func (c *Controller) control(ctx context.Context, s *state, m *v1.ControlRequest
 			return invalid(err.Error())
 		}
 		return nil
-	case *v1.ControlRequest_Grant:
-		return s.grant(ctx, a.Grant)
+	case *v1.ControlRequest_Grant, *v1.ControlRequest_Shipping, *v1.ControlRequest_Rollout:
+		return c.shippingControl(ctx, s, m)
 	case *v1.ControlRequest_Acknowledge:
 		return s.acknowledge(owner, a.Acknowledge)
 	case *v1.ControlRequest_Execution:
@@ -544,6 +548,40 @@ func (c *Controller) controlCommands(
 	default:
 		return invalid("select an owner action")
 	}
+}
+
+func (c *Controller) shippingControl(ctx context.Context, s *state, m *v1.ControlRequest) error {
+	if b := s.combination(); b != nil && ownAuthority(m) {
+		return stale("a combination has no authority of its own; decide on its Designs: " + designsOf(b))
+	}
+	switch a := m.Action.(type) {
+	case *v1.ControlRequest_Grant:
+		return s.grant(ctx, m.OperationId, a.Grant, c.now())
+	case *v1.ControlRequest_Shipping:
+		l, err := c.loadLane(ctx, laneID(s.agreement().Repository))
+		if err != nil {
+			return err
+		}
+		return s.instruct(m.OperationId, a.Shipping, l, c.now())
+	default:
+		return c.steer(ctx, s, owner, m.OperationId, m.GetRollout())
+	}
+}
+
+// ownAuthority reports a decision about one Design's own authority or timing.
+func ownAuthority(m *v1.ControlRequest) bool {
+	i := m.GetShipping()
+	return m.GetGrant() != nil || i != nil && !i.Repository && i.Dissolve == "" && i.Withdraw == ""
+}
+
+func designsOf(b *v1.ShippingBatch) string {
+	names := make([]string, 0, len(b.Members))
+	for _, m := range b.Members {
+		if !slices.Contains(names, m.Design) {
+			names = append(names, m.Design)
+		}
+	}
+	return strings.Join(names, ", ")
 }
 
 func (c *Controller) replaceEngineer(ctx context.Context, s *state, id string) error {
@@ -673,6 +711,10 @@ func controlDetail(m *v1.ControlRequest) string {
 		return capture.Summary(a.Message)
 	case *v1.ControlRequest_Grant:
 		return fmt.Sprintf("%s %q", a.Grant.Candidate, a.Grant.Destinations)
+	case *v1.ControlRequest_Shipping:
+		return capture.Summary(a.Shipping.Text)
+	case *v1.ControlRequest_Rollout:
+		return capture.Summary(a.Rollout.Candidate + " " + a.Rollout.Reason)
 	case *v1.ControlRequest_Signal:
 		return a.Signal.Event + " " + a.Signal.Detail
 	default:

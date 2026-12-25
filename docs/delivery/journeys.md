@@ -123,3 +123,109 @@ A historical read-only planner replay of the one-file revision `6dd0dfce5` fell 
 to three. Planning the reviewed Candidate itself against its base fell from 627 to 52 starts.
 These are planned counts on retained trees. No model calls or private fixtures are needed to
 compute them. That planner has since been replaced. TestReviewDeclarationAffinity checks grouping across files, TestReviewNoWordOrBasenameEdges rejects invented dependencies and TestTypeScriptReview checks an aliased import.
+
+
+## Shipping acceptance · 24 December 2026
+
+The ten journeys of [shipping across Designs](shipping.md) run through the private daemon, real Git, PostgreSQL and
+scripted provider peers in `internal/integration/shipping_test.go`. Destinations are disposable directories. Clocks are
+driven. Run them with `scripts/in-devenv -c 'go test -count=1 -run "^TestShipping" ./internal/integration'`.
+
+**Red first** means that the journey failed on the base before the controller existed. **Retrospective** means that it
+was written after the code. For those, a control removed the named behavior from a copy of the source and the journey
+failed. The control is not a test in the tree.
+
+| Journey | First observed failure or control | Passing observation |
+|---|---|---|
+| 1 · TestShippingSingleton | Red first: the base has no shipping view. | One accepted Candidate freezes at once. No build, no repeated check or Review, one installation, fresh health. |
+| 2 · TestShippingPair | Red first, for the same reason. Control: freezing the batch again lets a later arrival in. | Two Designs ship as one reviewed combination. The third arrival waits for the next batch. |
+| 3 · TestShippingStalledCompanion and TestShippingUndefinedPublisher | Retrospective. Control: without the policy's wait the queue never waits. | The deadline survives a restart and a longer instruction. The next opening is shown. A hold, a revoked grant and a missing publisher each block. |
+| 3 · TestShippingMissingPolicy | Red first: `ctl-red-missing-policy-01` shows a relation alone admitting a batch with an assumed publisher. Control: without the queue's memory a Shipper starts. | With no policy, a relation, an instruction, its withdrawal and the end of its Design each leave the work blocked for a publisher. No Shipper, Release or write follows. |
+| 4 · TestShippingMovedBase | Retrospective. Control: without the target's base a stale revision is installed. | A stale revision is refused. One Engineer gets the conflict, unrelated work ships, and the corrected assembly needs its own verdict. |
+| 5 · TestShippingCanaryRollback and TestShippingCanaryUnverified | Retrospective. Control: when every look counts as healthy, no canary stops. | After a lost reply and a restart the canary is read back, not reinstalled. A failed smoke check, a stale process and missing telemetry stop expansion. An approved rollback has its own receipt and health. |
+| 6 · TestShippingUnhealthyRelease | Retrospective. Control: a late failure on a closed Design sends a notice. | Released with failed health, and the Design stays open. A second look installs nothing. After Delivered a late failure is recorded and starts nothing. |
+| 7 · TestShippingTrustedPackage and TestShippingSharedBuild | Retrospective. Control: without trusted storage no Shipper starts. | Three empty destinations get one retrieval and no build, or one build. All hold the same digest. |
+| 8 · TestShippingHostedFailure and TestShippingLocalFailure | Retrospective. Control: without routing no Engineer hears of it. The local case has no control. | A pending hosted check holds nothing. Its late failure reaches the Engineer with the tested revision. A failed local release check blocks publication. |
+| 9 · TestShippingAbsentField | Retrospective. Control: without interface checks the broken combination reaches a Shipper. | Nothing ships. Source acceptances stay, one Engineer corrects, a new verdict follows, and a duplicate request starts nothing. |
+| 10 · TestShippingSharedReceipt | Red first, for the same reason. Control: without links the second Director is never started. | After a crash both Designs hold one effect ID and there is one write. The Directors decide apart. A later target change reopens nothing. |
+| TestShippingSeparateHolds | Red first: a second Design's hold with the same operation ID was lost. | Each hold stands until it is withdrawn, and a withdrawal lasts after its Design closes. |
+
+Component tests in `internal/delivery/shipping_test.go` seed accepted records and drive the same controller in one
+process. They cover refusals and faults that the journeys do not reach. They found three defects after the journeys
+passed: every wake retrieved a missing package again, a blocked Release rewrote its artifact record on each pass, and
+a finished combination lost its check and Review counts in the view.
+
+A first controller sent every release through the queue. Existing delivery journeys then failed or hung, because a
+project that had stated no timing now waited for it. Only a policy, an instruction or a relation starts the queue now.
+
+### Corrections after the combined Review · 25 December 2026
+
+Independent Review of `5adc6ea03` asked for 69 corrections. Component tests for the controller's part are in
+`shipping_batches_test.go` and `shipping_writes_test.go`. The new files were copied onto `72e1ad1f9`, the revision before
+the corrections, together with the new generated records and the name of the state `aside`. Of 44 tests there, 43 failed
+for the behavior they name. All pass now.
+
+| Behavior | Tests | First observed failure |
+|---|---|---|
+| Work that somebody has to move on does not hold up other work | TestConflictLetsOtherWorkShip, TestHeldBatchLetsOtherWorkShip, TestReviewAllowanceOfCombinations | The impeded batch kept the target and nothing else shipped. |
+| The owner and the roles can undo what they said | TestOwnerDissolvesBatch, TestRelationIsWithdrawn, TestGrantNarrowsAWaitingRelease | No control existed, or the grant was refused. |
+| Authority, holds and approvals apply to each destination | TestGrantCoversOneDestination, TestApprovalCoversEveryMember, TestRollbackObeysHolds | The software was installed without them. |
+| The base is what each destination has | TestBaseOfLaterStage, TestBaseMovesDuringRollout, TestRemovedSoftwareIsNoBase | A newer program would have been replaced, or the batch stayed frozen for good. |
+| A rollback ends as it was reported | TestRestoredBatchStaysOut, TestPartialRollbackStaysOpen, TestRollbackGoesOn | The removed software was installed again at once, or the rollback stopped half way. |
+| Offline destinations | TestAwayDestinationIsReachedLater, TestOptionalDestinationReturns | No Shipper started, or the returned destination never got the software. |
+| The Director judges with health known | TestDirectorWaitsForHealth, TestLostWriteOfWithdrawnDesign, TestLateHostedResult | The Director started during the health check. A late result was lost. |
+| Decisions during a long health check | TestRevocationDuringHealthCheck | The owner's revocation waited for the check to end. |
+| No repeated work | TestExactCheckRunsOnce, TestCombinationReusesItsSource, TestLaneReadsNoHistory, TestMovedBaseLeavesTheControllerQuiet | The same check ran twice or three times. Two records woke each other without end. |
+
+TestLinkingResumesBetweenMembers passed at once. It closes a gap in Journey 10: the controller stops after it linked one
+Design and before the other. No earlier test controlled that moment.
+
+The canary journey now covers a stale process and missing telemetry with one daemon. The journeys follow the queue by its
+version and no longer ask for it every few milliseconds.
+
+### Corrections to setting a batch aside · 25 December 2026
+
+Review of `f8c270940` found that a batch could lose or keep its place wrongly after it had been set aside. The tests in
+`shipping_aside_test.go` ship another batch between setting one aside and resuming it. Each failed on `f8c270940` first,
+except where the table names a control.
+
+| Behavior | Tests | First observed failure |
+|---|---|---|
+| A resumed batch replaces what the destination holds by then | TestResumedBatchFollowsAnotherRelease | The rollout kept its old expectation and stopped. |
+| A batch that can go on takes the place of one that cannot | TestAsideBatchReplacesAnImpededOne, TestStoppedRolloutLetsOtherWorkShip | It stayed aside behind a held batch. A rollout that had stopped before any write kept the target. |
+| The base is what was written last | TestBaseIsTheLatestWrite, TestResumedCombinationStaysOpen | The resumed batch could not ship. Control: with batches compared in the order they froze, later work was based on the replaced release, and the live combination's record closed. |
+| A decision to look again can succeed | TestRetryReplacesWhatTheDestinationHolds, TestRetryCoversAChangedDestination | Every retry stopped at the same expectation. The second test was written after the code. |
+| A corrected combination keeps its place during a failed check | TestFailedCheckKeepsThePlace | Control: without the rule it is set aside again. |
+| Records and view | TestReleaseLeavesNewerWorkOpen, TestViewShowsOldAsideBatch | A newer Candidate's Change counted as released. An old batch that was set aside was not shown. |
+
+### Correction to resuming a combination · 25 December 2026
+
+Review of `b711fbb5a` found that an accepted combination kept its target without a Release after it came back. The test
+helper had offered the Release on every pass, which the controller does only once, at acceptance. The helper now does the
+same.
+
+| Behavior | Tests | First observed failure |
+|---|---|---|
+| An accepted combination that comes back is planned for what the destination holds by then, and written once | TestResumedCombinationIsPlannedAgain, TestResumedCombinationStaysOpen | It had its target and no Release. |
+| One without an acceptance, or with a changed member, does not ship | TestResumedCombinationAwaitsItsAcceptance, TestStaleCombinationStaysWithdrawn | Both passed before the correction. They guard it. |
+
+### Corrections to batches that cannot go on · 25 December 2026
+
+Review of `a48293c3d` found ten ways in which a batch kept its target without being able to ship, or lost what it needed
+to come back. The tests in `shipping_impeded_test.go` failed on `a48293c3d` first, except where the table says otherwise.
+
+| Behavior | Tests | First observed failure |
+|---|---|---|
+| A failed build or an unreadable destination gives the target to other work, and its repair brings the batch back | TestFailedBuildLetsOtherWorkShip, TestUnreadableDestinationLetsOtherWorkShip | The batch stayed active. |
+| Batches that no plan can carry out come to rest | TestUnusablePlansComeToRest | They replaced each other without end. This failed on a draft of the correction, not on `a48293c3d`. |
+| A paused member or a paused combination does not hold up other work | TestPausedCorrectionLetsOtherWorkShip, TestPausedCombinationLetsOtherWorkShip | The batch stayed active. |
+| A batch whose destinations hold unrelated revisions stays aside, and its owner learns why | TestUnrelatedDestinationsKeepABatchAside | It took the target back and waited there. |
+| Withdrawing a combination dissolves its batch | TestWithdrawnCombinationFreesTheTarget | The batch stayed active without a record. |
+| A grant or hold on a combination is refused with the names of its Designs | TestCombinationHasNoAuthorityOfItsOwn | It was accepted and had no effect. |
+| Only the current Candidate of a combination has a Release | TestSupersededReleaseDoesNotHoldTheTarget | The earlier one's Release kept the current one from getting its own. |
+| A combination that had no record when its batch was set aside starts when it returns | TestCombinationStartsAfterItsBatchReturns | Its record was created closed. |
+| A rollout that stops while the lane decides keeps its plan | TestStopDuringALanePassIsKept | The plan was withdrawn. |
+| A Shipper ends with its Release | TestWithdrawnShipperStaysEnded, TestShippingSetAside | A retry crashed the controller. The second is a public journey, written after the code. Control: without the stop, the earlier Shipper runs on. |
+
+These results cover controller behavior and scripted decisions. No model, hosted runner, remote host or real
+deployment took part. `scripts/hosted-ci.sh` ran only against a fake `gh`.

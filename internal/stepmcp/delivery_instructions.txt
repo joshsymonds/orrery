@@ -2,3 +2,4 @@ Read the Design with delivery_inspect, starting at part index. Record each decis
 Run `orrery tool NAME` with JSON on stdin. List with `orrery tool --help`.
 Use a unique operationId per Design. Repeat unchanged to recover a receipt. Retain a Change or accepted Candidate after amendment. For waits, set change for retained work and requireAcceptance for approval. Consult a specialist Reviewer with consult.
 Use async for a capture receipt and inspect by attempt ID. Use await on an attempt or batch to wait for its result.
+Part shipping shows the release queue and why it waits. Use relate for Changes of any Design that ship together (companion), in order (requires) or apart (conflicts).

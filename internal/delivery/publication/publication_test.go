@@ -53,6 +53,9 @@ func newProject(t *testing.T, initArgs ...string) *project {
 		}
 	}
 	p.git(t, append([]string{"init", "-q", "-b", "main"}, initArgs...)...)
+	// A commit otherwise starts maintenance in the background, which changes the repository while a test compares it.
+	p.git(t, "config", "maintenance.auto", "false")
+	p.git(t, "config", "commit.gpgsign", "false")
 	write(t, filepath.Join(p.repo, "notes"), "Not a program.\n", 0o600)
 	if err = os.Symlink("bin/list", filepath.Join(p.repo, "alias")); err != nil {
 		t.Fatal(err)
