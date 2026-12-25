@@ -55,7 +55,6 @@ type policy struct {
 	// AssembledOn is the base of the accepted assembly, and Base is where the base is now.
 	AssembledOn, Base string
 	LocalCheck        string
-	HostedCI          string
 }
 
 // bench is a disposable controller, its durable directory and the destinations it publishes to. Everything it knows is
