@@ -91,7 +91,6 @@ func (p *project) fork(t *testing.T) *project {
 				Observations: cloneAll(p.in.Evidence.Observations),
 				Reviews:      cloneAll(p.in.Evidence.Reviews),
 				Invocations:  cloneAll(p.in.Evidence.Invocations),
-				Findings:     cloneAll(p.in.Evidence.Findings),
 			},
 		},
 	}
@@ -328,14 +327,12 @@ func (p *project) judge(w acceptance.Work, conclusion v1.Conclusion) {
 	})
 }
 
-func (p *project) settle(w acceptance.Work) acceptance.Settlement {
+func (p *project) settle(w acceptance.Work) {
 	p.t.Helper()
-	s, err := p.ledger.Settle(p.t.Context(), p.in, w.ID, p.now)
-	if err != nil {
+	if err := p.ledger.Settle(p.t.Context(), p.in, w.ID, p.now); err != nil {
 		p.t.Fatalf("Settle %s: %v", w.ID, err)
 	}
 	p.restart()
-	return s
 }
 
 // finish requests, performs and settles everything a subject lacks.

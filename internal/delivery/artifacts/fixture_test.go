@@ -143,25 +143,6 @@ func (s *trusted) Open(ctx context.Context, digest string) (io.ReadCloser, error
 	return s.Directory.Open(ctx, digest)
 }
 
-// shelf is a disposable destination store that counts what it is sent.
-type shelf struct {
-	*artifacts.Directory
-
-	root  string
-	sends atomic.Int32
-	// after sees the outcome of a real receive and decides the reply.
-	after func(error) error
-}
-
-func (s *shelf) Receive(ctx context.Context, b artifacts.Blob, content io.Reader) error {
-	s.sends.Add(1)
-	err := s.Directory.Receive(ctx, b, content)
-	if s.after != nil {
-		return s.after(err)
-	}
-	return err
-}
-
 // host is a command service that keeps its commands and never runs one until told. Its counts are the ones that
 // matter: a command that starts, not a request for it.
 type host struct {
@@ -233,6 +214,7 @@ type site struct {
 	commands artifacts.Commands
 	host     *host
 	clock    clock.Clock
+	turns    artifacts.Turns
 }
 
 func newSite(t *testing.T) *site {
@@ -251,7 +233,7 @@ func (s *site) start(t *testing.T) *artifacts.Service {
 	t.Helper()
 	return must(artifacts.New(artifacts.Config{
 		Ledger: s.ledger, Commands: s.commands, Source: s.storage, Staging: s.staging,
-		Holdings: must(artifacts.NewDirectory(s.holdings))(t), Clock: s.clock,
+		Holdings: must(artifacts.NewDirectory(s.holdings))(t), Clock: s.clock, Turns: &s.turns,
 	}))(t)
 }
 
@@ -262,26 +244,13 @@ func (s *site) store(t *testing.T) {
 	}
 }
 
-func shelves(t *testing.T, names ...string) (map[string]*shelf, map[string]artifacts.Destination) {
+// wantProgram reads the ready artifact the way a publisher does.
+func (s *site) wantProgram(t *testing.T, key string) {
 	t.Helper()
-	made, targets := map[string]*shelf{}, map[string]artifacts.Destination{}
-	for _, name := range names {
-		root := t.TempDir()
-		made[name] = &shelf{Directory: must(artifacts.NewDirectory(root))(t), root: root}
-		targets[name] = made[name]
-	}
-	return made, targets
-}
-
-// wantProgram reads what a store holds without the package's help.
-func (s *shelf) wantProgram(t *testing.T) {
-	t.Helper()
-	entries := must(os.ReadDir(s.root))(t)
-	if len(entries) != 1 {
-		t.Fatalf("store holds %v, want one file", entries)
-	}
-	if got := string(must(os.ReadFile(filepath.Join(s.root, entries[0].Name())))(t)); got != program {
-		t.Errorf("store holds %q, want %q", got, program)
+	file := must(s.start(t).Open(t.Context(), key, blobOf(program).Digest))(t)
+	defer file.Close()
+	if got := string(must(io.ReadAll(file))(t)); got != program {
+		t.Errorf("publisher reads %q, want %q", got, program)
 	}
 }
 

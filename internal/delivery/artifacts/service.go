@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"slices"
 	"sync"
@@ -157,43 +156,6 @@ func (s *Service) Retry(ctx context.Context, key, build string) (Record, error) 
 	})
 }
 
-// Distribute makes each named destination hold the ready artifact, whose digest the caller decided to publish, and
-// records what each one holds. Destinations proceed independently and the error names each that is not verified. A
-// destination that already holds the content is sent nothing. A lost reply is settled by reading the content back.
-func (s *Service) Distribute(
-	ctx context.Context, key, digest string, targets map[string]Destination,
-) (Record, error) {
-	release, err := s.turn(ctx, key)
-	if err != nil {
-		return Record{}, err
-	}
-	defer release()
-	rec, err := s.ready(ctx, key, digest)
-	if err != nil {
-		return rec, err
-	}
-	blob := rec.Artifact.Blob
-	if failure := s.hold(ctx, key, blob); failure != nil {
-		return rec, failure
-	}
-	var wg sync.WaitGroup
-	failures := make(chan error, len(targets))
-	for name, target := range targets {
-		wg.Go(func() {
-			if sendErr := s.send(ctx, key, name, blob, target); sendErr != nil {
-				failures <- fmt.Errorf("destination %s: %w", name, sendErr)
-			}
-		})
-	}
-	wg.Wait()
-	close(failures)
-	for failure := range failures {
-		err = errors.Join(err, failure)
-	}
-	rec, readErr := s.read(ctx, key)
-	return rec, errors.Join(err, readErr)
-}
-
 // Open returns the ready artifact for a publisher, at its start. The content was verified through this same open file.
 // The caller closes it.
 func (s *Service) Open(ctx context.Context, key, digest string) (*os.File, error) {
@@ -267,54 +229,6 @@ func (s *Service) hold(ctx context.Context, key string, blob Blob) error {
 	return errors.Join(s.Holdings.Receive(ctx, blob, content), closed(content))
 }
 
-// send makes one destination hold blob and records what it holds.
-func (s *Service) send(ctx context.Context, key, name string, blob Blob, target Destination) error {
-	err := target.Verify(ctx, blob)
-	if errors.Is(err, ErrMissing) || errors.Is(err, ErrMismatch) {
-		if _, err = s.transfer(ctx, key, name, blob, func(t *Transfer) { t.Sends++ }); err != nil {
-			return err
-		}
-		var content *os.File
-		if content, err = s.Holdings.open(blob.Digest); err != nil {
-			return err
-		}
-		sent := &counter{from: content}
-		sendErr := errors.Join(target.Receive(ctx, blob, sent), closed(content))
-		// The reply decides nothing. A receive can report a failure after it took effect, or miss one.
-		if err = target.Verify(ctx, blob); err != nil {
-			err = errors.Join(err, sendErr)
-		}
-		return s.checked(ctx, key, name, blob, sent.size, err)
-	}
-	return s.checked(ctx, key, name, blob, 0, err)
-}
-
-// checked records the last look at a destination and returns what was found.
-func (s *Service) checked(ctx context.Context, key, name string, blob Blob, sent int64, found error) error {
-	_, err := s.transfer(ctx, key, name, blob, func(t *Transfer) {
-		t.Sent += sent
-		t.Verified, t.Checked, t.Reason = found == nil, s.Clock.Now().UnixMilli(), ""
-		if found != nil {
-			t.Reason = found.Error()
-		}
-	})
-	return errors.Join(found, err)
-}
-
-func (s *Service) transfer(
-	ctx context.Context, key, name string, blob Blob, edit func(*Transfer),
-) (Record, error) {
-	return s.change(ctx, key, func(rec *Record) error {
-		n := slices.IndexFunc(rec.Transfers, func(t Transfer) bool { return t.Destination == name })
-		if n < 0 {
-			n = len(rec.Transfers)
-			rec.Transfers = append(rec.Transfers, Transfer{Destination: name, Blob: blob})
-		}
-		edit(&rec.Transfers[n])
-		return nil
-	})
-}
-
 // change edits a Record that must exist.
 func (s *Service) change(ctx context.Context, key string, edit func(*Record) error) (Record, error) {
 	return s.update(ctx, key, func(rec *Record) error {
@@ -366,15 +280,3 @@ func (s *Service) turn(ctx context.Context, key string) (func(), error) {
 }
 
 func (s *Service) now() time.Time { return s.Clock.Now() }
-
-// counter counts the bytes a destination really read.
-type counter struct {
-	from io.Reader
-	size int64
-}
-
-func (c *counter) Read(p []byte) (int, error) {
-	n, err := c.from.Read(p)
-	c.size += int64(n)
-	return n, err //nolint:wrapcheck // io.EOF must stay as it is
-}

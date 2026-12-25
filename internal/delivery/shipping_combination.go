@@ -499,7 +499,7 @@ func (c *Controller) resolve(ctx context.Context, s *state, m *v1.Submission) er
 // evidence presents this record's own checks and Reviews under the identities
 // that the acceptance package gave the work.
 func (s *state) evidence(in acceptance.Inputs, l *acceptance.Ledger) acceptance.Evidence {
-	out := acceptance.Evidence{Reviews: s.Reviews, Invocations: s.Invocations, Findings: s.Findings}
+	out := acceptance.Evidence{Reviews: s.Reviews, Invocations: s.Invocations}
 	for _, w := range l.Work {
 		k := s.candidate(w.Subject.Candidate)
 		if k == nil || w.Kind == acceptance.KindReview {
@@ -694,7 +694,7 @@ func (c *Controller) settleWork(
 	if err != nil {
 		return err
 	}
-	if _, err = l.Settle(ctx, in, id, c.now()); err != nil && !errors.Is(err, acceptance.ErrUnfinished) {
+	if err = l.Settle(ctx, in, id, c.now()); err != nil && !errors.Is(err, acceptance.ErrUnfinished) {
 		return fmt.Errorf("settle acceptance work: %w", err)
 	}
 	return nil

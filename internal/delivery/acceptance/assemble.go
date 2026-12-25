@@ -13,8 +13,8 @@ import (
 // Assemble integrates accepted Candidates, in the order given, on the target's current base. The result is a new
 // subject that inherits no acceptance. Its commits depend only on the sources and the base, so repeating an interrupted
 // call finds the same revision. The result is retained and checked out alone in Plan.Directory. No existing checkout,
-// branch or source record is touched. When a source does not merge, the Assembly records the conflict and its Owner
-// gets the one Correction. The caller may assemble other sources meanwhile.
+// branch or source record is touched. When a source does not merge, the Assembly records the conflict.
+// The caller may assemble other sources meanwhile.
 func (l *Ledger) Assemble(ctx context.Context, in Inputs, plan Plan, now time.Time) (Assembly, error) {
 	plan.Sources, plan.Interface = slices.Clone(plan.Sources), slices.Clone(plan.Interface)
 	x, err := l.gather(ctx, in, &plan)
@@ -49,12 +49,6 @@ func (l *Ledger) Assemble(ctx context.Context, in Inputs, plan Plan, now time.Ti
 	l.Assemblies = append(l.Assemblies, a)
 	if prior := l.assembly(plan.Previous); prior != nil {
 		prior.Successor = plan.ID
-		if c := l.correction(Ref{Candidate: plan.Previous}); c != nil {
-			c.Successor = plan.ID
-		}
-	}
-	if a.Conflict != nil {
-		l.correct(x, x.conflict(a.Conflict), now)
 	}
 	return a, nil
 }
@@ -78,10 +72,6 @@ func (l *Ledger) gather(ctx context.Context, in Inputs, plan *Plan) (examination
 	repository, err := sharedRepository(ctx, x.origins)
 	if err != nil {
 		return examination{}, err
-	}
-	last := x.origins[len(x.origins)-1]
-	if plan.Owner == (Owner{}) {
-		plan.Owner = Owner{Design: last.pin.Design, Change: last.responsible()}
 	}
 	x.subject = Subject{Ref: Ref{Candidate: plan.ID}, Repository: repository, Base: plan.Base}
 	for _, o := range x.origins {
@@ -179,11 +169,6 @@ func validPlan(in Inputs, plan Plan, x examination) error {
 			return fmt.Errorf("%w: give each interface check its own ID, command and assertion", ErrInput)
 		}
 	}
-	if !slices.ContainsFunc(x.origins, func(o origin) bool {
-		return o.pin.Design == plan.Owner.Design && slices.Contains(o.pin.Changes, plan.Owner.Change)
-	}) {
-		return fmt.Errorf("%w: the owner must be a Change of a source", ErrInput)
-	}
 	return nil
 }
 
@@ -229,16 +214,4 @@ func (a *Assembly) materialize(ctx context.Context) error {
 		return fmt.Errorf("check out the combination: %w", err)
 	}
 	return nil
-}
-
-func (x examination) conflict(c *Conflict) Cause {
-	source := x.subject.Sources[slices.IndexFunc(x.subject.Sources, func(s Source) bool { return s.Ref == c.Source })]
-	return Cause{
-		Kind: KindConflict, Paths: slices.Clone(c.Paths),
-		Detail: fmt.Sprintf("%s/%s does not merge onto %s", c.Source.Design, c.Source.Candidate, c.Onto),
-		Reproducer: Reproducer{
-			Repository: x.subject.Repository, Revision: c.Onto,
-			Argv: []string{"git", "merge", "--no-ff", "--no-commit", source.Revision},
-		},
-	}
 }

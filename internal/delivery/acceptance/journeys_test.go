@@ -97,7 +97,8 @@ func TestJourney2CombinationEarnsItsOwnAcceptance(t *testing.T) {
 	}
 	for _, w := range first.Started {
 		p.perform(w)
-		p.accept(p.settle(w).Report, w.ID == first.Started[2].ID)
+		p.settle(w)
+		p.accept(p.inspect(id), w.ID == first.Started[2].ID)
 	}
 	p.counts(2, 1)
 	r := p.inspect(id)
@@ -134,14 +135,6 @@ func TestJourney4MovedBaseAndConflict(t *testing.T) {
 		!slices.Equal(made.Conflict.Paths, []string{"emit"}) {
 		t.Fatalf("conflict not recorded: %+v", made)
 	}
-	if len(p.ledger.Corrections) != 1 {
-		t.Fatalf("conflict reached %d Engineers", len(p.ledger.Corrections))
-	}
-	c := p.ledger.Corrections[0]
-	if c.Owner != (acceptance.Owner{Design: "alpha", Change: "alpha-change"}) {
-		t.Fatalf("conflict given to %+v", c.Owner)
-	}
-	p.reproduces(c.Causes[0].Reproducer)
 	id := acceptance.Ref{Candidate: "batch-1"}
 	_, err = p.ledger.Request(t.Context(), p.in, id, "shipper", p.now)
 	p.refused(err, acceptance.ErrNotAccepted)
@@ -157,13 +150,13 @@ func TestJourney4MovedBaseAndConflict(t *testing.T) {
 		t.Fatalf("unrelated work held back: %v", err)
 	}
 
-	// The Engineer merges by hand from the commit the reproducer names.
-	fixed := p.resolve(c.Causes[0].Reproducer, "#!/bin/sh\necho name=one\n")
+	// The Engineer merges by hand onto the commit the conflict names.
+	fixed := p.resolve(made.Conflict.Onto, a.Candidates[0].Revision, "#!/bin/sh\necho name=one\n")
 	next := p.plan("batch-3", b, a)
 	next.Base, next.Previous, next.Resolution = moved, "batch-1", fixed
 	repaired := p.assemble(next)
-	if repaired.Subject.Revision != fixed || p.ledger.Corrections[0].Successor != "batch-3" {
-		t.Fatalf("correction not linked: %+v", p.ledger.Corrections)
+	if repaired.Subject.Revision != fixed || p.ledger.Assemblies[0].Successor != "batch-3" {
+		t.Fatalf("correction not linked: %+v", p.ledger.Assemblies)
 	}
 	corrected := acceptance.Ref{Candidate: "batch-3"}
 	p.accept(p.inspect(corrected), false)
@@ -173,22 +166,18 @@ func TestJourney4MovedBaseAndConflict(t *testing.T) {
 	unchanged()
 }
 
-func (p *project) reproduces(r acceptance.Reproducer) {
+// resolve merges a source by hand and writes the conflicting file.
+func (p *project) resolve(onto, source, emit string) string {
 	p.t.Helper()
-	dir := filepath.Join(p.root, "reproduce", r.Revision)
-	if err := workspace.Checkout(p.t.Context(), r.Repository, dir, r.Revision); err != nil {
+	dir := filepath.Join(p.root, "resolve", onto)
+	if err := workspace.Checkout(p.t.Context(), p.repo, dir, onto); err != nil {
 		p.t.Fatal(err)
 	}
-	cmd := exec.CommandContext(p.t.Context(), r.Argv[0], r.Argv[1:]...)
+	cmd := exec.CommandContext(p.t.Context(), "git", "merge", "--no-ff", "--no-commit", source)
 	cmd.Dir = dir
 	if out, err := cmd.CombinedOutput(); err == nil {
-		p.t.Fatalf("%v succeeded: %s", r.Argv, out)
+		p.t.Fatalf("the source merges after all: %s", out)
 	}
-}
-
-func (p *project) resolve(r acceptance.Reproducer, emit string) string {
-	p.t.Helper()
-	dir := filepath.Join(p.root, "reproduce", r.Revision)
 	if err := os.WriteFile(filepath.Join(dir, "emit"), []byte(emit), 0o755); err != nil {
 		p.t.Fatal(err)
 	}
@@ -201,15 +190,23 @@ func (p *project) resolve(r acceptance.Reproducer, emit string) string {
 	return revision
 }
 
-// Journey 8. Hosted CI never holds back acceptance. Its late failure reaches the Engineer with the tested revision.
+// Journey 8. Hosted CI never holds back acceptance, and its failure leaves acceptance as it was.
 func TestJourney8HostedResultIsAdvisory(t *testing.T) {
 	t.Parallel()
 	p := newProject(t)
 	d := p.accepted("alpha", p.emitter())
-	revision := d.Candidates[0].Revision
-	d.Attempts = append(d.Attempts, &v1.CommandAttempt{
+	hosted := &v1.CommandAttempt{
 		Id: "hosted/1", Candidate: "alpha-candidate", Origin: "hosted", Actor: "controller",
-		Manifest: &v1.InputManifest{Revision: revision},
+		Manifest: &v1.InputManifest{Revision: d.Candidates[0].Revision},
+	}
+	d.Attempts = append(d.Attempts, hosted)
+	p.accept(p.inspect(ref(d)), true)
+	hosted.Ended, hosted.Observation = p.now.UnixMilli(), "hosted/1"
+	d.Observations = append(d.Observations, &v1.Observation{
+		Id: "hosted/1", Origin: "hosted", Revision: d.Candidates[0].Revision, ExitCode: proto.Int32(1),
+		Evidence: &v1.Evidence{Text: "hosted package job failed", Subject: &v1.Subject{
+			Kind: v1.SubjectKind_SUBJECT_KIND_CANDIDATE, Id: "alpha-candidate",
+		}},
 	})
 	r := p.inspect(ref(d))
 	p.accept(r, true)
@@ -217,46 +214,12 @@ func TestJourney8HostedResultIsAdvisory(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	hosted := func(id, revision string) {
-		d.Observations = append(d.Observations, &v1.Observation{
-			Id: id, Origin: "hosted", Revision: revision, ExitCode: proto.Int32(1),
-			Evidence: &v1.Evidence{Text: "hosted package job failed", Subject: &v1.Subject{
-				Kind: v1.SubjectKind_SUBJECT_KIND_CANDIDATE, Id: "alpha-candidate",
-			}},
-		})
-	}
-	hosted("hosted/1", revision)
-	hosted("hosted/2", p.base)
-	for range 2 {
-		id, err := p.ledger.Advise(t.Context(), p.in, ref(d), "hosted/1", p.now)
-		if err != nil || id == "" {
-			t.Fatalf("Advise = %q, %v", id, err)
-		}
-		p.restart()
-	}
-	if len(p.ledger.Corrections) != 1 || len(p.ledger.Corrections[0].Causes) != 1 {
-		t.Fatalf("one hosted failure opened %+v", p.ledger.Corrections)
-	}
-	if c := p.ledger.Corrections[0]; c.Owner.Change != "alpha-change" || c.Causes[0].Observation != "hosted/1" ||
-		c.Revision != revision || c.Causes[0].Reproducer.Revision != revision {
-		t.Fatalf("the Engineer cannot tell what failed: %+v", c)
-	}
-	_, err := p.ledger.Advise(t.Context(), p.in, ref(d), "hosted/2", p.now)
-	p.refused(err, acceptance.ErrInput)
-	after := p.inspect(ref(d))
-	p.accept(after, true)
-	if len(after.Advisories) != 1 || after.Advisories[0].Passed {
-		t.Fatalf("late failure not visible: %+v", after.Advisories)
-	}
-
 	// The same failure on a required local check does block.
 	d.Observations[0].ExitCode = proto.Int32(1)
 	failed := p.inspect(ref(d))
 	p.accept(failed, false)
-	_, err = p.ledger.Authorize(t.Context(), p.in, ref(d), failed.Key, p.base)
+	_, err := p.ledger.Authorize(t.Context(), p.in, ref(d), failed.Key, p.base)
 	p.refused(err, acceptance.ErrNotAccepted)
-	_, err = p.ledger.Advise(t.Context(), p.in, ref(d), d.Observations[0].Id, p.now)
-	p.refused(err, acceptance.ErrInput)
 }
 
 // Journey 9. Both sources pass. Only their combination loses a record whose field is absent.
@@ -268,16 +231,9 @@ func TestJourney9InterfaceFailure(t *testing.T) {
 	unchanged := p.snapshot()
 	p.assemble(p.plan("batch-1", a, b))
 	id := acceptance.Ref{Candidate: "batch-1"}
-	var corrections []string
 	for _, w := range p.request(id, "shipper").Started {
 		p.perform(w)
-		s := p.settle(w)
-		if s.Correction != "" {
-			corrections = append(corrections, s.Correction)
-		}
-		if again := p.settle(w); again.Correction != s.Correction {
-			t.Fatalf("a replayed completion answered %q, then %q", s.Correction, again.Correction)
-		}
+		p.settle(w)
 	}
 	r := p.inspect(id)
 	p.accept(r, false)
@@ -287,14 +243,6 @@ func TestJourney9InterfaceFailure(t *testing.T) {
 	}
 	_, err := p.ledger.Authorize(t.Context(), p.in, id, r.Key, p.base)
 	p.refused(err, acceptance.ErrNotAccepted)
-	if len(corrections) != 1 || len(p.ledger.Corrections) != 1 || len(p.ledger.Corrections[0].Causes) != 1 {
-		t.Fatalf("one failure produced corrections %v: %+v", corrections, p.ledger.Corrections)
-	}
-	c := p.ledger.Corrections[0]
-	if c.Owner.Design != "beta" || c.Revision != r.Subject.Revision {
-		t.Fatalf("correction not accountable: %+v", c)
-	}
-	p.reproduces(c.Causes[0].Reproducer)
 	if again := p.request(id, "engineer"); len(again.Started)+len(again.Joined) != 0 {
 		t.Fatalf("a failed combination started %+v", again)
 	}
@@ -310,7 +258,7 @@ func TestJourney9InterfaceFailure(t *testing.T) {
 	p.checks, p.review = 0, 0
 	p.accept(p.finish(repaired), true)
 	p.counts(2, 1)
-	if len(p.request(repaired, "shipper").Started) != 0 || len(p.ledger.Corrections) != 1 {
+	if len(p.request(repaired, "shipper").Started) != 0 {
 		t.Fatal("a duplicate acceptance request started work")
 	}
 	_, err = p.ledger.Request(t.Context(), p.in, id, "shipper", p.now)

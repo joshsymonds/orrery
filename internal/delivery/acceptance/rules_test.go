@@ -1,7 +1,6 @@
 package acceptance_test
 
 import (
-	"slices"
 	"strings"
 	"testing"
 
@@ -27,16 +26,14 @@ func TestRequestStartsOnlyWhatIsMissing(t *testing.T) {
 	if got := p.request(ref(d), "shipper"); len(got.Started) != 0 || len(got.Joined) != 2 {
 		t.Fatalf("a second reader started %+v", got.Started)
 	}
-	if _, err := p.ledger.Settle(t.Context(), p.in, first.Started[0].ID, p.now); err == nil {
+	if err := p.ledger.Settle(t.Context(), p.in, first.Started[0].ID, p.now); err == nil {
 		t.Fatal("settled a check with no recorded result")
 	}
 	// The controller runs it under its own check identity and starts its own Review.
 	p.check(d, 2)
 	p.verdict(d, v1.Conclusion_CONCLUSION_ACCEPTED)
 	for _, w := range first.Started {
-		if got := p.settle(w); got.Work.Outcome != acceptance.Satisfied {
-			t.Fatalf("settled %+v", got.Work)
-		}
+		p.settle(w)
 	}
 	p.accept(p.inspect(ref(d)), true)
 }
@@ -172,97 +169,6 @@ func TestExactRevisionReusesChecks(t *testing.T) {
 	}
 }
 
-func TestEquivalenceCoversOneOccurrence(t *testing.T) {
-	t.Parallel()
-	p := newProject(t)
-	a := p.accepted("alpha", p.emitter(), projectCheck, projectCheck)
-	b := p.accepted("beta", p.change(p.base, map[string]string{"guide": "new guide\n"}), "test -f guide")
-	p.assemble(p.plan("batch-1", a, b))
-	id := acceptance.Ref{Candidate: "batch-1"}
-	r := p.inspect(id)
-	if got := item(r, acceptance.KindCheck); got.Standing != acceptance.Missing {
-		t.Fatalf("a changed subject inherited a check: %+v", got)
-	}
-	e := acceptance.Equivalence{
-		Subject: id, Key: r.Key, Obligation: r.Subject.Obligations[0].ID, Observation: "check/alpha-candidate/0",
-		Revision: a.Candidates[0].Revision, Author: "engineer", UnixMillis: p.now.UnixMilli(),
-		Claims: []acceptance.Claim{
-			{
-				Assertion:   "the first emitted line is the name",
-				Explanation: "the batch adds only the guide to this emitter",
-			},
-		},
-	}
-	for name, change := range map[string]func(*acceptance.Equivalence){
-		"no claim":            func(e *acceptance.Equivalence) { e.Claims = nil },
-		"no explanation":      func(e *acceptance.Equivalence) { e.Claims = []acceptance.Claim{{Assertion: "same"}} },
-		"no author":           func(e *acceptance.Equivalence) { e.Author = "" },
-		"relabeled revision":  func(e *acceptance.Equivalence) { e.Revision = r.Subject.Revision },
-		"another check":       func(e *acceptance.Equivalence) { e.Observation = "check/beta-candidate/0" },
-		"another occurrence":  func(e *acceptance.Equivalence) { e.Observation = "check/alpha-candidate/1" },
-		"unknown observation": func(e *acceptance.Equivalence) { e.Observation = "check/none/0" },
-		"new interface": func(e *acceptance.Equivalence) {
-			e.Obligation = r.Subject.Obligations[len(r.Subject.Obligations)-1].ID
-		},
-	} {
-		bad := e
-		change(&bad)
-		if err := p.ledger.Equate(t.Context(), p.in, bad); err == nil {
-			t.Errorf("%s: equivalence recorded", name)
-		}
-	}
-	old := e
-	old.Key = "earlier"
-	p.refused(p.ledger.Equate(t.Context(), p.in, old), acceptance.ErrStale)
-	for range 2 {
-		if err := p.ledger.Equate(t.Context(), p.in, e); err != nil {
-			t.Fatal(err)
-		}
-		p.restart()
-	}
-	if len(p.ledger.Equivalences) != 1 {
-		t.Fatalf("recorded %d equivalences", len(p.ledger.Equivalences))
-	}
-	r = p.inspect(id)
-	var kinds []acceptance.Applicability
-	for _, i := range r.Items {
-		if i.Kind == acceptance.KindCheck {
-			kinds = append(kinds, i.Applicability)
-		}
-	}
-	if !slices.Equal(kinds, []acceptance.Applicability{acceptance.Equivalent, "", ""}) {
-		t.Fatalf("one judgment covered %q", kinds)
-	}
-	if got := item(r, acceptance.KindCheck).Proof; got.Revision != a.Candidates[0].Revision {
-		t.Fatalf("evidence relabeled: %+v", got)
-	}
-	if len(p.request(id, "shipper").Started) != 4 {
-		t.Fatal("the equivalent occurrence ran again")
-	}
-	a.Observations[0].ExitCode = proto.Int32(1)
-	if got := item(p.inspect(id), acceptance.KindCheck); got.Standing == acceptance.Satisfied {
-		t.Fatalf("equivalence outlived its evidence: %+v", got)
-	}
-	a.Observations[0].ExitCode = proto.Int32(0)
-	// Once the check has run on the actual subject, its failure outranks a judgment that still holds.
-	judged := p.ledger.Equivalences
-	p.ledger.Equivalences = nil
-	rerun := p.request(id, "shipper").Started
-	if len(rerun) != 1 {
-		t.Fatalf("without the judgment, started %+v", rerun)
-	}
-	p.ledger.Equivalences = judged
-	if got := item(p.inspect(id), acceptance.KindCheck); got.Applicability != acceptance.Equivalent {
-		t.Fatalf("restored evidence does not support its judgment: %+v", got)
-	}
-	p.perform(rerun[0])
-	p.in.Evidence.Observations[0].ExitCode = proto.Int32(1)
-	if got := item(p.inspect(id), acceptance.KindCheck); got.Standing != acceptance.Failed ||
-		got.Proof.Observation != rerun[0].ID {
-		t.Fatalf("a judgment hid the subject's own failure: %+v", got)
-	}
-}
-
 // A source that moves while the combination is being checked makes the late result history.
 func TestCompletionRevalidatesSources(t *testing.T) {
 	t.Parallel()
@@ -276,14 +182,10 @@ func TestCompletionRevalidatesSources(t *testing.T) {
 	}
 	a.Changes[0].Candidate = "alpha-later"
 	for _, w := range works {
-		if s := p.settle(w); s.Work.Stale == "" || s.Report.Accepted || s.Correction != "" {
-			t.Fatalf("late result counted: %+v", s)
-		}
-	}
-	if len(p.ledger.Corrections) != 0 {
-		t.Fatal("superseded work woke an Engineer")
+		p.settle(w)
 	}
 	r := p.inspect(id)
+	p.accept(r, false)
 	if item(r, acceptance.KindSource).Standing != acceptance.Superseded {
 		t.Fatal(describe(r))
 	}
@@ -321,70 +223,14 @@ func TestHeldDesignStartsNothing(t *testing.T) {
 	}
 }
 
-// A setup failure is retried once on the same revision, and a pass clears that cause only.
-func TestRetryReplacesOneFailure(t *testing.T) {
-	t.Parallel()
-	p := newProject(t)
-	a, b := p.accepted("alpha", p.emitter()), p.accepted("beta", p.reader())
-	p.assemble(p.plan("batch-1", a, b))
-	id := acceptance.Ref{Candidate: "batch-1"}
-	works := p.request(id, "shipper").Started
-	for _, w := range works {
-		p.perform(w)
-	}
-	if len(works) != 3 {
-		t.Fatalf("started %d of a check, an interface check and a Review", len(works))
-	}
-	broken := p.in.Evidence.Observations[0]
-	broken.ExitCode = proto.Int32(127)
-	for _, w := range works {
-		p.settle(w)
-	}
-	if len(p.ledger.Corrections) != 1 || len(p.ledger.Corrections[0].Causes) != 2 {
-		t.Fatalf("two failures reached %+v", p.ledger.Corrections)
-	}
-	var retry acceptance.Work
-	for range 2 {
-		got, err := p.ledger.Retry(t.Context(), p.in, id, broken.Id, "engineer", p.now)
-		if err != nil || retry.ID != "" && got.ID != retry.ID {
-			t.Fatalf("Retry = %+v, %v after %q", got, err, retry.ID)
-		}
-		retry = got
-		p.restart()
-	}
-	if retry.Previous != broken.Id || retry.ID == works[0].ID {
-		t.Fatalf("retry lost its history: %+v", retry)
-	}
-	if got := item(p.inspect(id), acceptance.KindCheck); got.Standing != acceptance.Pending {
-		t.Fatalf("retried check stands %s", got.Standing)
-	}
-	p.perform(retry)
-	p.settle(retry)
-	r := p.inspect(id)
-	if item(r, acceptance.KindCheck).Standing != acceptance.Satisfied || r.Accepted {
-		t.Fatal(describe(r))
-	}
-	causes := p.ledger.Corrections[0].Causes
-	if causes[0].Cleared != retry.ID || causes[1].Cleared != "" {
-		t.Fatalf("causes %+v", causes)
-	}
-	_, err := p.ledger.Retry(t.Context(), p.in, id, broken.Id, "engineer", p.now)
-	p.refused(err, acceptance.ErrStale)
-}
-
 func TestCombinationNeedsAnIndependentBoundedVerdict(t *testing.T) {
 	t.Parallel()
 	shared := newProject(t)
 	a := shared.accepted("alpha", shared.emitter())
 	b := shared.accepted("beta", shared.change(shared.base, map[string]string{"guide": "new guide\n"}))
-	b.Reviews[0].Remaining, b.Agreements[0].ReviewLimits.Capacity = 11, 2
 	shared.assemble(shared.plan("batch-1", a, b))
 	id := acceptance.Ref{Candidate: "batch-1"}
 	for _, w := range shared.request(id, "shipper").Started {
-		if w.Kind == acceptance.KindReview && (w.Bounds.Starts != 11 || w.Bounds.Capacity != 2 ||
-			w.Bounds.WindowMillis != (29*60*1000)) {
-			t.Fatalf("Review not bounded by its sources: %+v", w.Bounds)
-		}
 		shared.perform(w)
 	}
 	shared.accept(shared.inspect(id), true)
@@ -403,63 +249,6 @@ func TestCombinationNeedsAnIndependentBoundedVerdict(t *testing.T) {
 			change(p.in.Evidence.Reviews[0], p.in.Evidence.Invocations[0])
 			p.accept(p.inspect(id), false)
 		})
-	}
-}
-
-// A rejecting Review joins the same correction as a failed check.
-func TestReviewDefectJoinsTheCorrection(t *testing.T) {
-	t.Parallel()
-	p := newProject(t)
-	a, b := p.accepted("alpha", p.emitter()), p.accepted("beta", p.reader())
-	p.assemble(p.plan("batch-1", a, b))
-	for _, w := range p.request(acceptance.Ref{Candidate: "batch-1"}, "shipper").Started {
-		if w.Kind == acceptance.KindReview {
-			p.judge(w, v1.Conclusion_CONCLUSION_CHANGES_REQUESTED)
-			p.in.Evidence.Reviews[0].Blockers = []string{"defect-1"}
-			p.in.Evidence.Findings = []*v1.Finding{{
-				Id: "defect-1", Claim: &v1.Claim{Failure: "absent note", Anchor: "show", Reproduce: "./show"},
-			}}
-		} else {
-			p.perform(w)
-		}
-		p.settle(w)
-	}
-	if len(p.ledger.Corrections) != 1 {
-		t.Fatalf("one combination reached %d Engineers", len(p.ledger.Corrections))
-	}
-	causes := p.ledger.Corrections[0].Causes
-	if len(causes) != 2 || !slices.Equal(causes[1].Findings, []string{"defect-1"}) ||
-		!strings.Contains(causes[1].Detail, "./show") {
-		t.Fatalf("causes %+v", causes)
-	}
-}
-
-// A mandate that ended while checks ran leaves the result as history.
-func TestClosedDesignGetsNoCorrection(t *testing.T) {
-	t.Parallel()
-	p := newProject(t)
-	a, b := p.accepted("alpha", p.emitter()), p.accepted("beta", p.reader())
-	p.assemble(p.plan("batch-1", a, b))
-	id := acceptance.Ref{Candidate: "batch-1"}
-	works := p.request(id, "shipper").Started
-	for _, w := range works {
-		p.perform(w)
-	}
-	a.Delivered = &v1.Fulfillment{Explanation: "accepted another way"}
-	for _, w := range works {
-		if s := p.settle(w); s.Work.Stale == "" || s.Correction != "" {
-			t.Fatalf("a closed Design was given work: %+v", s)
-		}
-	}
-	a.Observations = append(a.Observations, &v1.Observation{
-		Id: "hosted/1", Origin: "hosted", Revision: a.Candidates[0].Revision, ExitCode: proto.Int32(1),
-		Evidence: &v1.Evidence{Subject: &v1.Subject{Id: "alpha-candidate"}},
-	})
-	if got, err := p.ledger.Advise(t.Context(), p.in, ref(a), "hosted/1", p.now); err != nil || got != "" {
-		t.Fatalf("Advise = %q, %v", got, err)
-	}
-	if len(p.ledger.Corrections) != 0 || len(p.inspect(ref(a)).Advisories) != 1 {
-		t.Fatalf("late facts gave %+v", p.ledger.Corrections)
 	}
 }
 
@@ -495,26 +284,14 @@ func TestEnvironmentsAndLimitsStayDistinct(t *testing.T) {
 	}
 }
 
-// A retained amendment keeps a Candidate accepted and still makes it a different subject. Nothing approved, judged or
+// A retained amendment keeps a Candidate accepted and still makes it a different subject. Nothing approved or
 // combined under the earlier agreement carries over by itself.
 func TestRetainedAmendmentIsAnotherSubject(t *testing.T) {
 	t.Parallel()
 	p := newProject(t)
 	a, b := p.accepted("alpha", p.emitter()), p.accepted("beta", p.reader())
-	c := p.design("gamma", p.change(p.base, map[string]string{"guide": "new guide\n"}))
 	p.assemble(p.plan("batch-1", a, b))
-	approved, open := p.inspect(ref(a)), p.inspect(ref(c))
-	if err := p.ledger.Equate(t.Context(), p.in, acceptance.Equivalence{
-		Subject: ref(c), Key: open.Key, Obligation: open.Subject.Obligations[0].ID,
-		Observation: "check/beta-candidate/0", Revision: b.Candidates[0].Revision, Author: "engineer",
-		Claims: []acceptance.Claim{{Assertion: "the emitter names the record", Explanation: "same emitter"}},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if got := item(p.inspect(ref(c)), acceptance.KindCheck); got.Applicability != acceptance.Equivalent {
-		t.Fatalf("judgment ignored: %+v", got)
-	}
-
+	approved := p.inspect(ref(a))
 	// An unrelated write advances only the store version.
 	p.in.Designs[0].Version++
 	if r := p.inspect(ref(a)); r.Key != approved.Key || r.Subject.Sources[0].Version != 8 {
@@ -522,10 +299,8 @@ func TestRetainedAmendmentIsAnotherSubject(t *testing.T) {
 	}
 	p.accept(p.inspect(acceptance.Ref{Candidate: "batch-1"}), false)
 
-	for _, d := range []*v1.Design{a, c} {
-		d.Agreements = append(d.Agreements, proto.CloneOf(d.Agreements[0]))
-		d.Generation, d.Candidates[0].RetainedGeneration = 2, 2
-	}
+	a.Agreements = append(a.Agreements, proto.CloneOf(a.Agreements[0]))
+	a.Generation, a.Candidates[0].RetainedGeneration = 2, 2
 	retained := p.inspect(ref(a))
 	p.accept(retained, true)
 	if retained.Key == approved.Key {
@@ -536,9 +311,6 @@ func TestRetainedAmendmentIsAnotherSubject(t *testing.T) {
 	if got := item(p.inspect(acceptance.Ref{Candidate: "batch-1"}), acceptance.KindSource); got.Standing !=
 		acceptance.Superseded {
 		t.Fatalf("a combination of the earlier agreement stands: %+v", got)
-	}
-	if got := item(p.inspect(ref(c)), acceptance.KindCheck); got.Standing != acceptance.Missing {
-		t.Fatalf("a judgment outlived its subject: %+v", got)
 	}
 }
 
@@ -551,19 +323,5 @@ func TestFailureStopsFurtherWork(t *testing.T) {
 	got := p.request(ref(d), "shipper")
 	if len(got.Started) != 0 || item(got.Report, acceptance.KindReview).Standing != acceptance.Missing {
 		t.Fatalf("a failed Candidate started %+v", got.Started)
-	}
-}
-
-// The check still establishes what it ran. The request it answered belonged to the earlier agreement.
-func TestResultForEarlierAgreementIsLate(t *testing.T) {
-	t.Parallel()
-	p := newProject(t)
-	d := p.design("alpha", p.emitter())
-	w := p.request(ref(d), "engineer").Started[0]
-	d.Agreements = append(d.Agreements, proto.CloneOf(d.Agreements[0]))
-	d.Generation, d.Candidates[0].RetainedGeneration = 2, 2
-	p.check(d, 0)
-	if s := p.settle(w); s.Work.Stale == "" || item(s.Report, acceptance.KindCheck).Standing != acceptance.Satisfied {
-		t.Fatalf("settled %+v", s)
 	}
 }

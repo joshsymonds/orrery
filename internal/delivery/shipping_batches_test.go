@@ -81,24 +81,6 @@ func (y *yard) move(name string) {
 	y.git("commit", "-qm", "Move main")
 }
 
-// replace submits and accepts another Candidate of a Design.
-func (y *yard) replace(design, revision string) {
-	y.t.Helper()
-	if err := workspace.Pin(y.t.Context(), y.repo, revision); err != nil {
-		y.t.Fatal(err)
-	}
-	y.edit(design, func(s *state) {
-		id := design + "-candidate-2"
-		s.Candidates = append(s.Candidates, &v1.Candidate{
-			Submission: &v1.Submission{Id: id, Changes: []string{design + "-change"}, Base: y.base},
-			Revision:   revision, Generation: 1, Assembler: design + "-change",
-			Constituents: map[string]string{design + "-change": revision},
-		})
-		s.change(design + "-change").Candidate = id
-	})
-	y.accept(design)
-}
-
 // The first wake of a lane that has no row yet survives a full scan that is
 // taken with it, and a first decision that failed is repeated.
 func TestFirstLaneWakeIsKept(t *testing.T) {

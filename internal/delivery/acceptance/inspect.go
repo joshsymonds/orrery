@@ -20,11 +20,6 @@ func (l *Ledger) Inspect(ctx context.Context, in Inputs, id Ref) (Report, error)
 func (x examination) report(items []Item) Report {
 	r := Report{Key: x.key, Subject: x.subject, Items: items}
 	r.Accepted = !slices.ContainsFunc(items, func(i Item) bool { return i.Standing != Satisfied })
-	for _, a := range x.ledger.Advisories {
-		if a.Subject == x.subject.Ref {
-			r.Advisories = append(r.Advisories, a)
-		}
-	}
 	return r
 }
 

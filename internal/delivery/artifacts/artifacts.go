@@ -193,12 +193,3 @@ type Source interface {
 	// Open returns the content named by digest, or an error that matches ErrMissing.
 	Open(ctx context.Context, digest string) (io.ReadCloser, error)
 }
-
-// Destination is the artifact store of one destination. It receives bytes and offers no way to run anything there.
-type Destination interface {
-	// Verify reads the stored content back. It returns nil only when that is exactly blob, and otherwise an error
-	// that matches ErrMissing or ErrMismatch, or one that says the content could not be read.
-	Verify(ctx context.Context, blob Blob) error
-	// Receive stores blob from content. An error leaves the outcome to Verify.
-	Receive(ctx context.Context, blob Blob, content io.Reader) error
-}

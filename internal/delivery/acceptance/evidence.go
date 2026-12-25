@@ -3,7 +3,6 @@ package acceptance
 import (
 	"fmt"
 	"slices"
-	"strings"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
@@ -229,59 +228,10 @@ func (x examination) reuse(i Item, elsewhere []proof, running bool) Item {
 		}
 		i.Reason = "results on the same revision and environment include a failure"
 	}
-	for _, e := range x.ledger.Equivalences {
-		if e.Subject != x.subject.Ref || e.Key != x.key || e.Obligation != i.Obligation.ID {
-			continue
-		}
-		p, err := x.equivalent(e, i.Obligation)
-		if err != nil {
-			i.Reason = err.Error()
-			continue
-		}
-		i.Standing, i.Applicability, i.Proof, i.Work = Satisfied, Equivalent, p.Proof, ""
-		i.Equivalence = digest(e)
-		i.Reason = fmt.Sprintf("%s judged %s on %s equivalent: %s", e.Author, p.Observation, p.Revision,
-			claims(e.Claims))
-		return i
-	}
 	if running {
 		i.Standing, i.Reason = Pending, requested
 	}
 	return i
-}
-
-func claims(all []Claim) string {
-	text := make([]string, 0, len(all))
-	for _, c := range all {
-		text = append(text, c.Assertion+" ("+c.Explanation+")")
-	}
-	return strings.Join(text, "; ")
-}
-
-// equivalent finds the passing result an Equivalence relies on. It must still be what was judged.
-func (x examination) equivalent(e Equivalence, o Obligation) (proof, error) {
-	if o.Kind != KindCheck {
-		return proof{}, fmt.Errorf("%w: a new interface check has no earlier result to rely on", ErrInput)
-	}
-	for _, p := range x.proofs {
-		if p.Observation != e.Observation || p.Revision != e.Revision || p.signature != o.Signature {
-			continue
-		}
-		if !p.passed {
-			return proof{}, fmt.Errorf("%w: %s", ErrInput, p.reason)
-		}
-		if !x.subject.covers(o, p) {
-			return proof{}, fmt.Errorf(
-				"%w: %s ran in environment %q; only the owner can keep checks across environments",
-				ErrInput,
-				p.Observation,
-				p.Environment,
-			)
-		}
-		return p, nil
-	}
-	return proof{}, fmt.Errorf("%w: no effective result %s of this check occurrence on %s",
-		ErrInput, e.Observation, e.Revision)
 }
 
 // running reports whether the controller is already running a Candidate's own check.

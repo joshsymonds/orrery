@@ -67,9 +67,6 @@ func TestAssembleRefusals(t *testing.T) {
 		"branch as base": {want: acceptance.ErrInput, change: func(_ *project, plan *acceptance.Plan, _ *v1.Design) {
 			plan.Base = "main"
 		}},
-		"outside owner": {want: acceptance.ErrInput, change: func(_ *project, plan *acceptance.Plan, _ *v1.Design) {
-			plan.Owner = acceptance.Owner{Design: "alpha", Change: "beta-change"}
-		}},
 		"unrelated base": {want: acceptance.ErrStale, change: func(p *project, plan *acceptance.Plan, _ *v1.Design) {
 			plan.Base = p.git(p.repo, "commit-tree", "-m", "Unrelated", p.base+"^{tree}")
 		}},
@@ -96,7 +93,7 @@ func TestAssembleRefusals(t *testing.T) {
 			tc.change(p, &plan, a)
 			_, err := p.ledger.Assemble(t.Context(), p.in, plan, p.now)
 			p.refused(err, tc.want)
-			if len(p.ledger.Assemblies)+len(p.ledger.Corrections) != 0 {
+			if len(p.ledger.Assemblies) != 0 {
 				t.Fatal("a refusal left state")
 			}
 		})

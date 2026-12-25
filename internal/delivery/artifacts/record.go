@@ -25,10 +25,9 @@ type Record struct {
 	Artifact  *Artifact  `json:"artifact,omitempty"`
 	Consumers []Consumer `json:"consumers"`
 	Builds    []Build    `json:"builds,omitempty"`
-	// Fetches counts retrievals from trusted storage. Like a build or a transfer, each is committed before it starts,
+	// Fetches counts retrievals from trusted storage. Like a build, each is committed before it starts,
 	// so a crash can count one that never began and never omits one.
-	Fetches   int        `json:"fetches,omitempty"`
-	Transfers []Transfer `json:"transfers,omitempty"`
+	Fetches int `json:"fetches,omitempty"`
 }
 
 // Outstanding reports whether Advance has something to do.
@@ -51,17 +50,4 @@ type Build struct {
 	Phase     Phase  `json:"phase"`
 	Evidence  string `json:"evidence,omitempty"`
 	Reason    string `json:"reason,omitempty"`
-}
-
-// Transfer is what is known of the artifact at one destination.
-type Transfer struct {
-	Destination string `json:"destination"`
-	Blob
-	// Sends counts the times the content was sent there, and Sent the bytes that were read for it.
-	Sends int   `json:"sends,omitempty"`
-	Sent  int64 `json:"sent,omitempty"`
-	// Verified is set when the destination's content was last read back and matched.
-	Verified bool   `json:"verified,omitempty"`
-	Checked  int64  `json:"checked,omitempty"`
-	Reason   string `json:"reason,omitempty"`
 }

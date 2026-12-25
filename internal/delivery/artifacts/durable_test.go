@@ -238,18 +238,13 @@ func TestSourceBuildsOnceAcrossARestart(t *testing.T) {
 	r, err := service.Advance(t.Context(), key)
 	wantPhase(t, r, err, artifacts.Ready)
 
-	made, targets := shelves(t, "north", "south", "west")
-	r, err = service.Distribute(t.Context(), key, r.Artifact.Digest, targets)
-	wantPhase(t, r, err, artifacts.Ready)
-	for _, store := range made {
-		store.wantProgram(t)
-	}
+	s.wantProgram(t, key)
 	if got := string(must(os.ReadFile(runs))(t)); got != "build\n" {
 		t.Errorf("builds that ran: %q", got)
 	}
 	if len(r.Builds) != 1 || len(r.Consumers) != 3 || r.Fetches != 0 || s.storage.opens.Load() != 0 ||
 		r.Artifact.Blob != blobOf(program) || r.Artifact.Input != in || r.Artifact.Tree == "" ||
-		len(r.Transfers) != 3 || len(r.Artifact.Evidence) != 1 || r.Artifact.Evidence[0] != build.ID {
+		len(r.Artifact.Evidence) != 1 || r.Artifact.Evidence[0] != build.ID {
 		t.Errorf("record %+v with artifact %+v", r, r.Artifact)
 	}
 	if left := must(os.ReadDir(s.staging))(t); len(left) != 0 {

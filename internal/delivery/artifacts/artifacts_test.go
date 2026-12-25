@@ -2,8 +2,6 @@ package artifacts_test
 
 import (
 	"errors"
-	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,17 +12,17 @@ import (
 	"github.com/joshsymonds/orrery/internal/delivery/artifacts"
 )
 
-// Journeys 1 and 7 with an accepted package. One retrieval serves three empty stores and nothing is built.
-func TestAcceptedBytesReachEveryStoreUnchanged(t *testing.T) {
+// Journeys 1 and 7 with an accepted package. One retrieval serves every use and nothing is built.
+func TestAcceptedBytesAreFetchedOnce(t *testing.T) {
 	s := newSite(t)
 	s.store(t)
-	service := s.start(t)
-	r, err := service.Request(t.Context(), accepted("release-1", input(), program))
+	r, err := s.start(t).Request(t.Context(), accepted("release-1", input(), program))
 	wantPhase(t, r, err, artifacts.Retrieving)
 
-	// Two Designs and a recovery scan can all notice the same obligation.
+	// Two Designs and a recovery scan can all notice the same obligation, each with a Service of its own.
 	var wg sync.WaitGroup
 	for range 8 {
+		service := s.start(t)
 		wg.Go(func() {
 			if _, advanceErr := service.Advance(t.Context(), r.Key); advanceErr != nil {
 				t.Error(advanceErr)
@@ -32,33 +30,11 @@ func TestAcceptedBytesReachEveryStoreUnchanged(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	made, targets := shelves(t, "north", "south", "west")
-	for range 2 { // The second time, also from a new controller, sends nothing.
-		r, err = s.start(t).Distribute(t.Context(), r.Key, blobOf(program).Digest, targets)
-		wantPhase(t, r, err, artifacts.Ready)
-	}
-	for name, store := range made {
-		store.wantProgram(t)
-		if n := store.sends.Load(); n != 1 {
-			t.Errorf("%s was sent the content %d times", name, n)
-		}
-	}
+	s.wantProgram(t, r.Key)
+	r = s.ledger.read(t, r.Key)
 	if s.storage.opens.Load() != 1 || s.host.starts != 0 || r.Fetches != 1 || len(r.Builds) != 0 {
 		t.Errorf("%d fetches (%d recorded), %d builds (%d recorded)",
 			s.storage.opens.Load(), r.Fetches, s.host.starts, len(r.Builds))
-	}
-	if len(r.Transfers) != 3 {
-		t.Fatalf("transfers %v", r.Transfers)
-	}
-	for _, sent := range r.Transfers {
-		if !sent.Verified || sent.Blob != blobOf(program) || sent.Sends != 1 || sent.Sent != int64(len(program)) {
-			t.Errorf("transfer %+v", sent)
-		}
-	}
-	file := must(service.Open(t.Context(), r.Key, blobOf(program).Digest))(t)
-	defer file.Close()
-	if got := string(must(io.ReadAll(file))(t)); got != program {
-		t.Errorf("publisher reads %q", got)
 	}
 }
 
@@ -172,16 +148,11 @@ func TestCorruptStorageIsRefused(t *testing.T) {
 	r := must(s.start(t).Request(t.Context(), accepted("release-1", input(), program)))(t)
 	r, err := s.start(t).Advance(t.Context(), r.Key)
 	wantPhase(t, r, err, artifacts.Failed)
-	made, targets := shelves(t, "north")
-	if _, err = s.start(t).
-		Distribute(t.Context(), r.Key, blobOf(program).Digest, targets); !errors.Is(
-		err,
-		artifacts.ErrNotReady,
-	) {
-		t.Errorf("distribution: %v", err)
+	if _, err = s.start(t).Open(t.Context(), r.Key, blobOf(program).Digest); !errors.Is(err, artifacts.ErrNotReady) {
+		t.Errorf("tampered content was handed out: %v", err)
 	}
-	if made["north"].sends.Load() != 0 || s.host.starts != 0 {
-		t.Error("tampered content was sent or rebuilt")
+	if s.host.starts != 0 {
+		t.Error("tampered content was rebuilt")
 	}
 
 	// Once storage is repaired, the same accepted artifact is asked for again.
@@ -351,56 +322,6 @@ func TestDeadlineDoesNotMoveOnRestart(t *testing.T) {
 	}
 }
 
-// A lost reply is settled by reading the store. A store that changed the bytes is reported and leaves the others alone.
-func TestDistributionReadsBackEveryStore(t *testing.T) {
-	s := newSite(t)
-	s.store(t)
-	r := must(s.start(t).Request(t.Context(), accepted("release-1", input(), program)))(t)
-	digest := blobOf(program).Digest
-	made, targets := shelves(t, "good", "silent", "broken")
-	if _, err := s.start(t).Distribute(t.Context(), r.Key, digest, targets); !errors.Is(err, artifacts.ErrNotReady) {
-		t.Fatalf("before retrieval: %v", err)
-	}
-	must(s.start(t).Advance(t.Context(), r.Key))(t)
-	if _, err := s.start(t).
-		Distribute(t.Context(), r.Key, blobOf("other").Digest, targets); !errors.Is(
-		err,
-		artifacts.ErrStale,
-	) {
-		t.Fatalf("another digest: %v", err)
-	}
-
-	made["silent"].after = func(error) error { return errors.New("connection reset") }
-	made["broken"].after = func(error) error {
-		entries, err := os.ReadDir(made["broken"].root)
-		if err == nil {
-			name := filepath.Join(made["broken"].root, entries[0].Name())
-			err = errors.Join(os.Chmod(name, 0o600), os.WriteFile(name, []byte("damaged"), 0o600))
-		}
-		return err
-	}
-	r, err := s.start(t).Distribute(t.Context(), r.Key, digest, targets)
-	if !errors.Is(err, artifacts.ErrMismatch) || !strings.Contains(err.Error(), "broken") ||
-		strings.Contains(err.Error(), "silent") {
-		t.Errorf("distribution: %v", err)
-	}
-	for _, sent := range r.Transfers {
-		if sent.Verified == (sent.Destination == "broken") {
-			t.Errorf("transfer %+v", sent)
-		}
-	}
-	made["broken"].after = nil
-	r, err = s.start(t).Distribute(t.Context(), r.Key, digest, targets)
-	wantPhase(t, r, err, artifacts.Ready)
-	got := fmt.Sprint(made["good"].sends.Load(), made["silent"].sends.Load(), made["broken"].sends.Load())
-	if got != "1 1 2" || s.storage.opens.Load() != 1 {
-		t.Errorf("sends %s, %d fetches", got, s.storage.opens.Load())
-	}
-	for _, store := range made {
-		store.wantProgram(t)
-	}
-}
-
 // An unreachable storage settles nothing. Losing the holdings costs one more retrieval and no build.
 func TestRetrievalRecovers(t *testing.T) {
 	s := newSite(t)
@@ -418,10 +339,11 @@ func TestRetrievalRecovers(t *testing.T) {
 	wantPhase(t, r, err, artifacts.Ready)
 
 	s.holdings = t.TempDir()
-	made, targets := shelves(t, "north")
-	r, err = s.start(t).Distribute(t.Context(), r.Key, blobOf(program).Digest, targets)
-	wantPhase(t, r, err, artifacts.Ready)
-	made["north"].wantProgram(t)
+	s.wantProgram(t, r.Key)
+	if _, err = s.start(t).Open(t.Context(), r.Key, blobOf("other").Digest); !errors.Is(err, artifacts.ErrStale) {
+		t.Errorf("another digest: %v", err)
+	}
+	r = s.ledger.read(t, r.Key)
 	if r.Fetches != 3 || s.host.starts != 0 {
 		t.Errorf("%d fetches, %d builds", r.Fetches, s.host.starts)
 	}
