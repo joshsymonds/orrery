@@ -118,5 +118,7 @@ without writing, so its outcome is on record too.
 
 - Remote hosts need an adapter. Offline destinations and separate hosts are exercised as directories on one machine.
 - The Store never removes a package. The controller can delete those no open Release needs.
+- Each digest has its own directory in the Store, so keeping one package does not hold up a rollout that needs another.
+  Two rollouts that keep the same content at once still conflict: the second waits for its next `Advance`.
 - Destinations in one stage are taken one after another.
 - A verified destination is not watched afterwards.

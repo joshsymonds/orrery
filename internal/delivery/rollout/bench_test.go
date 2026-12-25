@@ -55,7 +55,6 @@ type policy struct {
 	// AssembledOn is the base of the accepted assembly, and Base is where the base is now.
 	AssembledOn, Base string
 	LocalCheck        string
-	HostedCI          string
 }
 
 // bench is a disposable controller, its durable directory and the destinations it publishes to. Everything it knows is
@@ -641,6 +640,7 @@ func (b *bench) tracked(t *testing.T, content string) *rollout.Tracked {
 	}
 	git("init", "-q")
 	git("config", "maintenance.auto", "false")
+	git("config", "commit.gpgsign", "false")
 	write(t, filepath.Join(repo, "example"), content, 0o700)
 	git("add", ".")
 	git("commit", "-qm", "Add example")
