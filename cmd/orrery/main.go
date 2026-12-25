@@ -30,6 +30,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/cli"
 	"github.com/joshsymonds/orrery/internal/clock"
 	"github.com/joshsymonds/orrery/internal/conversation"
+	"github.com/joshsymonds/orrery/internal/delivery"
 	"github.com/joshsymonds/orrery/internal/desk"
 	"github.com/joshsymonds/orrery/internal/deskstream"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
@@ -129,6 +130,8 @@ subcommands:
   tool NAME                                     run the tool NAME with its JSON arguments on stdin, and print its
                                                 result; tool --help lists the tools and their descriptions, and
                                                 tool NAME --help the tool's input schema
+  run --host HOST [--id ID] [--async] -- ARGV   run a durable command and print its JSON receipt
+  run --id ID [--await | --cancel]               retrieve or cancel the command
   delivery tell DESIGN GENERATION OPERATION     read an owner message for the Director from stdin
   delivery agree|control|inspect                run one of the owner's delivery operations with its JSON request on stdin,
                                                 and print the JSON response; refused inside an orrery session
@@ -203,6 +206,12 @@ type globals struct {
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == delivery.WorkerFlag {
+		if delivery.Worker() != nil {
+			os.Exit(1)
+		}
+		return
+	}
 	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr, os.Getenv))
 }
 
@@ -308,7 +317,7 @@ func dispatch(ctx context.Context, opts globals, rest []string, stdin *os.File, 
 		return runDesk(ctx, opts, args)
 	case "mcp":
 		return runMCP(ctx, opts, args, stdin, stdout, getenv)
-	case routesName, "gateway", "node", toolName, deliveryName:
+	case routesName, "gateway", "node", toolName, deliveryName, "run":
 		return serviceCommand(ctx, opts, name, args, stdin, stdout, stderr, getenv)
 	case "holder":
 		return runHolder(ctx, args, stderr, getenv)
@@ -452,6 +461,8 @@ func serviceCommand(
 	switch name {
 	case toolName:
 		return runTool(ctx, opts, args, stdin, stdout, stderr, getenv)
+	case "run":
+		return placedRun(ctx, opts, args, stdout, stderr, getenv)
 	case deliveryName:
 		return runDelivery(ctx, opts, args, stdin, stdout, getenv)
 	case routesName:

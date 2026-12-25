@@ -68,12 +68,22 @@ func displayArgs(argv []string) []string {
 }
 
 func (j *job) run(ctx context.Context, clk clock.Clock, r *receipt) error {
-	m := r.Manifest
+	if j.Attempt.Origin == ordinary {
+		env := capture.Environment{}
+		var err error
+		r.Result, err = env.Run(ctx, j.Dir, j.Argv)
+		return errors.Join(err)
+	}
 	if j.Attempt.Origin == installedCapture {
 		return j.installed(ctx, r)
 	}
+	return j.runProject(ctx, clk, r)
+}
+
+func (j *job) runProject(ctx context.Context, clk clock.Clock, r *receipt) error {
+	m := r.Manifest
 	var p profile
-	if failure := j.loadProfile(ctx, r, &p); failure != nil {
+	if failure := j.loadProfile(ctx, r, &p, j.Attempt.Host); failure != nil {
 		return failure
 	}
 
@@ -91,7 +101,7 @@ func (j *job) run(ctx context.Context, clk clock.Clock, r *receipt) error {
 	}
 	m.Tree = workspace.Object(ctx, j.Dir, m.Revision, "")
 	env, err := j.environment(ctx, &p, r)
-	if err == nil && j.Attempt.Origin != workspaceCapture {
+	if err == nil && (j.Attempt.Origin != workspaceCapture || j.Disposable) {
 		err = j.prepare(ctx, clk, &p, env, r)
 	}
 	if err != nil {
@@ -166,7 +176,7 @@ func (j *job) files(ctx context.Context, p *profile, env *capture.Environment) e
 		if !workspace.Ignored(ctx, j.Dir, name) {
 			return fmt.Errorf("private file collision at %s", name)
 		}
-		if j.Attempt.Origin != workspaceCapture {
+		if j.Attempt.Origin != workspaceCapture || j.Disposable {
 			if failure := j.materialize(name, data); failure != nil {
 				return failure
 			}
@@ -276,7 +286,7 @@ func (j *job) prepare(ctx context.Context, clk clock.Clock, p *profile, env capt
 		return nil
 	}
 	head, dirty, err := workspace.Head(ctx, j.Dir)
-	if err != nil || dirty || head != r.Manifest.Revision {
+	if err != nil || head != r.Manifest.Revision || dirty && j.Attempt.Origin != workspaceCapture {
 		return errors.New("check setup changed the Candidate; install only ignored files")
 	}
 	return nil
@@ -291,15 +301,19 @@ func (j *job) complete(dep *v1.ProjectDependency) bool {
 	return true
 }
 
-func (j *job) loadProfile(ctx context.Context, r *receipt, p *profile) error {
+func (j *job) loadProfile(ctx context.Context, r *receipt, p *profile, source string) error {
 	m := r.Manifest
 
+	if j.OnNode && j.Profile != nil {
+		*p = *j.Profile
+		return nil
+	}
 	if m.Environment != "" {
 		if err := readPrivate(
 			profilePath(j.Root, m.Environment),
 			p,
 		); err != nil ||
-			p.Public.GetVersion() != m.Environment || p.Public.Host != j.Attempt.Host || p.Source != sourceKey(p.Public) {
+			p.Public.GetVersion() != m.Environment || p.Public.Host != source || p.Source != sourceKey(p.Public) {
 			r.BindingMissing = true
 			r.Missing = "restore approved binding " + m.Environment + " or explicitly rebind"
 			return errors.New(r.Missing)

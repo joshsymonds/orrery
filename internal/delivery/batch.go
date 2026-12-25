@@ -77,6 +77,9 @@ func (c *Controller) retries(s *state, i *v1.Invocation, id string, q *v1.RetryC
 		return nil, err
 	}
 
+	if _, err := c.commandHost(s, i, q.Host); err != nil {
+		return nil, err
+	}
 	b := &v1.RetryBatch{
 		Id:        id,
 		Agreement: s.Generation,
@@ -124,7 +127,7 @@ func (c *Controller) newCheck(s *state, k *v1.Candidate, id, prior string) *v1.C
 		Actor:     "controller",
 		Agreement: s.Generation,
 		Candidate: k.Submission.Id,
-		Host:      c.host,
+		Host:      c.placementHost(s),
 		Submitted: now,
 		Subject:   subject(candidateKind, k.Submission.Id),
 		Origin:    "mandatory",
@@ -244,6 +247,9 @@ func (c *Controller) addSlots(
 		if a == nil {
 			key := fmt.Sprintf("check/%s/%d/r%d", name, n, len(s.Attempts)+1)
 			a = c.newCheck(s, k, key, slot)
+			if q.Host != "" {
+				a.Host = q.Host
+			}
 		} else {
 			b.Joined = append(b.Joined, a.Id)
 		}

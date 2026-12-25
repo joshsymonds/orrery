@@ -31,6 +31,7 @@ func deliveryRequired() map[protoreflect.Name][]string {
 	const designID = "designId"
 	const explanation = "explanation"
 	return map[protoreflect.Name][]string{
+		"RunCommandRequest":    {operationField},
 		"SubmitDesignsRequest": {"designs"},
 		"DesignSubmission":     {operationField, designID, decisionField, "ownerInstruction"},
 		"Blueprint":            {"id", "expected"},

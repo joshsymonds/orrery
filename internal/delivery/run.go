@@ -50,6 +50,7 @@ func (c *Controller) Start(parent context.Context) {
 	c.cancel = cancel
 	c.wg.Go(func() {
 		c.wakeDesign("")
+		c.resumeCommands(ctx)
 		scan := time.NewTicker(time.Minute)
 		defer scan.Stop()
 		var retry <-chan time.Time
@@ -60,8 +61,11 @@ func (c *Controller) Start(parent context.Context) {
 			select {
 			case <-ctx.Done():
 				return
+			case <-c.commandWake:
+				c.resumeCommands(ctx)
 			case <-scan.C:
 				c.wakeDesign("")
+				c.resumeCommands(ctx)
 			case <-c.retryScan:
 				if retry == nil {
 					if c.now().Sub(last) > time.Minute {
@@ -73,6 +77,7 @@ func (c *Controller) Start(parent context.Context) {
 			case last = <-retry:
 				retry = nil
 				c.wakeDesign("")
+				c.resumeCommands(ctx)
 			case <-c.wake:
 				if err := c.drain(ctx); err != nil && ctx.Err() == nil {
 					c.recoverLater(ctx, "", err)

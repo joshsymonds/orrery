@@ -1,0 +1,288 @@
+package delivery
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	fleet "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/holder"
+	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/portable"
+)
+
+type commandNode interface {
+	RunCommand(context.Context, *fleet.CommandWork) (*fleet.CommandAnswer, error)
+}
+
+type commandTarget struct {
+	hostexec.Host
+	send func(context.Context, *fleet.CommandWork) (*fleet.CommandAnswer, error)
+}
+
+func (c *Controller) target(name string) (commandTarget, error) {
+	h, err := c.placementFiles(name)
+	if err != nil {
+		return commandTarget{}, err
+	}
+	if name == c.host {
+		return commandTarget{h, func(ctx context.Context, q *fleet.CommandWork) (*fleet.CommandAnswer, error) {
+			return NodeCommand(ctx, filepath.Join(c.root, "incoming"), c.WorkerScope, q)
+		}}, nil
+	}
+	node, ok := h.(commandNode)
+	if !ok {
+		return commandTarget{}, errors.New("host has no command worker")
+	}
+	return commandTarget{h, node.RunCommand}, nil
+}
+
+func (c *Controller) commandHost(s *state, i *v1.Invocation, override string) (string, error) {
+	host := c.placementHost(s)
+	if override == "" || override == host {
+		return host, nil
+	}
+	if i != nil && !slices.Contains(s.Environment.GetRecipe().GetCommandHosts(), override) {
+		return "", denied("command host outside the approved project hosts")
+	}
+	if _, err := c.target(override); err != nil {
+		return "", invalid("select a configured command host")
+	}
+	return override, nil
+}
+
+func (c *Controller) placed(j *job) bool {
+	return !j.OnNode &&
+		(j.Attempt.Host != "" && j.Attempt.Host != c.host || j.SourceHost != "" && j.SourceHost != c.host)
+}
+
+// The controller authorizes dispatch under the Design gate, then hands off
+// outside it. The staged marker survives lost launch replies and prevents
+// recreating a missing node spool after any possible execution.
+func (c *Controller) watch(ctx context.Context, dir, id, host string) (*receipt, error) {
+	j, valid := readJob(dir, id, host)
+	if !valid {
+		return lostReceipt("Unverifiable command request. Inspect effects before retrying."), nil
+	}
+	if !c.placed(j) {
+		return c.monitor(ctx, dir, id)
+	}
+	if exists(dir, "receipt") {
+		return savedReceipt(dir, id)
+	}
+	target, err := c.target(j.Attempt.Host)
+	if err != nil {
+		return nil, err
+	}
+	return c.watchNode(ctx, dir, j, target)
+}
+
+func savedReceipt(dir, id string) (*receipt, error) {
+	var r receipt
+	if valid := readPrivate(filepath.Join(dir, "receipt"), &r) == nil && r.Execution == id; !valid {
+		return lostReceipt("Unverifiable receipt. Inspect original execution."), nil
+	}
+	return &r, nil
+}
+
+func (c *Controller) watchNode(ctx context.Context, dir string, j *job, target commandTarget) (*receipt, error) {
+	id := j.Attempt.Execution
+	if !exists(dir, "staged") {
+		r, err := c.stageRemote(ctx, dir, j, target)
+		if r != nil || err != nil && !errors.Is(err, errAwait) {
+			return r, err
+		}
+	}
+	return target.follow(ctx, dir, id, j.Prepare)
+}
+
+func (target commandTarget) follow(ctx context.Context, dir, id string, prepare bool) (*receipt, error) {
+	wait, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go watchStop(wait, dir, cancel)
+	var answer *fleet.CommandAnswer
+	var err error
+	if !exists(dir, "cancel") {
+		answer, err = target.send(wait, &fleet.CommandWork{Operation: waitCommand, Execution: id})
+	}
+	if exists(dir, "cancel") && ctx.Err() == nil {
+		answer, err = target.send(ctx, &fleet.CommandWork{Operation: cancelCommand, Execution: id})
+		if err == nil && answer.Receipt == nil {
+			answer, err = target.send(ctx, &fleet.CommandWork{Operation: waitCommand, Execution: id})
+		}
+	}
+	if err != nil {
+		return nil, fmt.Errorf("follow command: %w", err)
+	}
+	r, err := decodeReceipt(answer.GetReceipt(), id)
+	if err != nil {
+		return nil, err
+	}
+	if !prepare || r.Result.ExitCode != 0 || exists(dir, "cancel") {
+		if _, err = target.send(ctx, &fleet.CommandWork{Operation: cleanCommand, Execution: id}); err != nil {
+			return nil, fmt.Errorf("clean command: %w", err)
+		}
+	}
+	if failure := persist(filepath.Join(dir, "receipt"), r); failure != nil {
+		return nil, failure
+	}
+	return r, nil
+}
+
+func (c *Controller) stageRemote(ctx context.Context, dir string, j *job, target commandTarget) (*receipt, error) {
+	lock, err := holder.Lock(filepath.Join(dir, "transfer"))
+	if err != nil {
+		return nil, fmt.Errorf("lock command transfer: %w", err)
+	}
+	defer lock.Close()
+	if exists(dir, "staged") {
+		return nil, errAwait
+	}
+	if exists(dir, "cancel") {
+		return lostReceipt("Cancelled before transfer"), nil
+	}
+	id := j.Attempt.Execution
+	transfer, stop := context.WithCancel(ctx)
+	defer stop()
+	go watchStop(transfer, dir, stop)
+	answer, err := target.send(transfer, &fleet.CommandWork{Operation: reserveCommand, Execution: id})
+	if err != nil {
+		if exists(dir, "cancel") {
+			return lostReceipt("Cancelled before staging"), nil
+		}
+		return nil, fmt.Errorf("reserve command: %w", err)
+	}
+	if answer.Staged {
+		return nil, mark(dir, "staged")
+	}
+	return c.installJob(transfer, dir, j, target, answer.Root)
+}
+
+func (c *Controller) installJob(
+	ctx context.Context,
+	dir string,
+	j *job,
+	target commandTarget,
+	root string,
+) (*receipt, error) {
+	id := j.Attempt.Execution
+	r := lostReceipt("")
+	r.Manifest = j.Attempt.Manifest
+	if j.Attempt.Origin != ordinary {
+		p := new(profile)
+
+		if loaded := j.loadProfile(ctx, r, p, c.host) == nil; !loaded {
+			r.Limit = "Restore approved project environment."
+			return r, nil
+		}
+		if !p.allows(j.Attempt.Host) {
+			r.Missing = "Approve private bindings for this command host."
+			r.Limit = r.Missing
+			return r, nil
+		}
+		j.Profile = p
+	}
+	work := filepath.Join(root, "commands", id, "work")
+	if failure := c.transfer(ctx, j, target, work); failure != nil {
+		if exists(dir, "cancel") {
+			return lostReceipt("Cancelled during transfer"), nil
+		}
+		if ctx.Err() != nil {
+			return nil, failure
+		}
+		r.Limit = "Could not transfer the Git workspace. Check the source revision, destination and host access."
+		r.Missing = r.Limit
+		return r, nil
+	}
+	data := encodeJob(j)
+	_, err := target.send(
+		ctx,
+		&fleet.CommandWork{Operation: stageCommand, Execution: id, Request: data, Directory: j.Dir, Repository: j.Repo},
+	)
+	if err != nil {
+		return nil, fmt.Errorf("stage command: %w", err)
+	}
+	return nil, mark(dir, "staged")
+}
+
+func (c *Controller) transfer(ctx context.Context, j *job, target commandTarget, work string) error {
+	if j.Attempt.Origin == ordinary || j.Attempt.Origin == workspaceCapture {
+		if j.SourceHost == j.Attempt.Host {
+			j.Repo = j.Dir
+			return nil
+		}
+		source, err := c.placementFiles(j.SourceHost)
+		if err != nil {
+			return err
+		}
+		return transferDirty(ctx, j, source, target.Host, work)
+	}
+	from := portable.Location{Host: hostexec.NewLocal(), Dir: j.Repo}
+	if j.Prepare {
+		j.Repo = j.Dir + "-source"
+	} else {
+		j.Disposable = true
+		j.Dir = filepath.Join(work, "checkout")
+		j.Repo = filepath.Join(work, "source")
+	}
+	if err := portable.Copy(
+		ctx,
+		from,
+		portable.Location{Host: target.Host, Dir: j.Repo},
+		j.Attempt.Manifest.Revision,
+	); err != nil {
+		return fmt.Errorf("copy command revision: %w", err)
+	}
+	return nil
+}
+
+func transferDirty(ctx context.Context, j *job, source, target hostexec.Host, work string) error {
+	out, err := source.Git(ctx, hostexec.GitCall{Dir: j.Dir, Args: []string{"rev-parse", "--show-toplevel"}})
+	if err != nil {
+		return errors.New("cross-host command requires a Git workspace")
+	}
+	root := strings.TrimSuffix(string(out), "\n")
+	sub, err := filepath.Rel(root, j.Dir)
+	if err != nil || !filepath.IsLocal(sub) {
+		return errors.New("command directory outside checkout")
+	}
+	j.Disposable = true
+	j.Repo = filepath.Join(work, "snapshot")
+	j.Dir = filepath.Join(j.Repo, sub)
+	j.Attempt.Manifest.Directory = sub
+	if err = portable.Copy(
+		ctx,
+		portable.Location{Host: source, Dir: root},
+		portable.Location{Host: target, Dir: j.Repo},
+		"",
+	); err != nil {
+		return fmt.Errorf("copy command workspace: %w", err)
+	}
+	return nil
+}
+
+func (c *Controller) cleanRemoteRole(a *v1.CommandAttempt) {
+	c.cleanRoleOnHost(context.Background(), a)
+}
+
+func (c *Controller) cleanRoleOnHost(ctx context.Context, a *v1.CommandAttempt) {
+	target, err := c.target(a.Host)
+	if err == nil {
+		_, err = target.send(ctx, &fleet.CommandWork{Operation: cleanCommand, Execution: a.Execution})
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		c.log.WarnContext(ctx, "remote role cleanup failed", "attempt", a.Id, "error", err)
+	}
+}
+
+func readJob(dir, id, host string) (*job, bool) {
+	var j job
+	ok := readPrivate(filepath.Join(dir, "request"), &j) == nil && j.Attempt.GetExecution() == id &&
+		j.Attempt.Host == host
+	return &j, ok
+}

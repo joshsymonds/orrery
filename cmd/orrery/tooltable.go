@@ -41,7 +41,11 @@ func newToolTable(opts globals, getenv func(string) string) (*stepmcp.Table, err
 		options = append(options, stepmcp.WithGoals(enginev1connect.NewGoalsClient(client, cli.SessionBaseURL, caller)))
 		if session != "" {
 			designs := enginev1connect.NewDesignsClient(client, cli.SessionBaseURL, caller)
-			options = append(options, stepmcp.WithDesigns(designs))
+			options = append(
+				options,
+				stepmcp.WithDesigns(designs),
+				stepmcp.WithCommands(enginev1connect.NewCommandsClient(client, cli.SessionBaseURL, caller)),
+			)
 		}
 		table, err = stepmcp.NewTable(steps, options...)
 	}

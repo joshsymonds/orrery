@@ -1,0 +1,43 @@
+syntax = "proto3";
+package orrery.engine.v1;
+
+import "orrery/engine/v1/delivery.proto";
+
+service Commands {
+  rpc RunCommand(RunCommandRequest) returns (RunCommandResponse);
+}
+
+message RunCommandRequest {
+  string operation_id = 1;
+  string host = 2;
+  repeated string argv = 3;
+  string directory = 4;
+  bool cancel = 5;
+  bool await = 6;
+}
+
+message RunCommandResponse {
+  string operation_id = 1;
+  string host = 2;
+  string phase = 3;
+  optional int32 exit_code = 4;
+  string output = 5;
+  bool truncated = 6;
+  bool redacted = 7;
+  string limitation = 8;
+  string execution = 9;
+}
+
+// Private worker input. Never included in a Commands service response.
+message CommandProfile {
+  ProjectEnvironment public = 1;
+  map<string, string> values = 2;
+  map<string, bytes> files = 3;
+  map<string, string> trusted = 4;
+  repeated ApprovedInputs approved = 5;
+  string setup = 6;
+}
+
+message ApprovedInputs {
+  map<string, string> inputs = 1;
+}

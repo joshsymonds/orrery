@@ -131,7 +131,7 @@ type sessionForwarder struct {
 func (f sessionForwarder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r.Header.Del(verifiedSession)
 	switch r.URL.Path {
-	case enginev1connect.DesignsSubmitDesignsProcedure,
+	case enginev1connect.CommandsRunCommandProcedure, enginev1connect.DesignsSubmitDesignsProcedure,
 		enginev1connect.DesignsReadDesignProcedure,
 		enginev1connect.GoalsApplyGoalProcedure,
 		enginev1connect.StepsStartStepProcedure:

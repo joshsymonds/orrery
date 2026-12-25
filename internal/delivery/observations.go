@@ -29,12 +29,7 @@ func (c *Controller) observe(
 		return invalid("supply command arguments")
 	}
 	origin, sub, revision := workspaceCapture, i.Subject, i.Base
-	version := i.EnvironmentVersion
-	if !projectRole(i) {
-		version = ""
-	} else if version == "" {
-		version = s.Environment.GetVersion()
-	}
+	version := s.captureEnvironment(i)
 	switch {
 	case a.Release != "":
 		if !s.canObserveRelease(i, a.Release, a.Destination, a.Argv[0]) {
@@ -53,6 +48,10 @@ func (c *Controller) observe(
 		origin, revision = baseCapture, a.Revision
 		version = s.Environment.GetVersion()
 	}
+	host, failure := c.captureHost(s, i, a)
+	if failure != nil {
+		return failure
+	}
 	now := c.now().UnixMilli()
 	attempt := &v1.CommandAttempt{
 		Actor:     i.Id,
@@ -61,7 +60,7 @@ func (c *Controller) observe(
 		Submitted: now,
 
 		Started:    now,
-		Host:       c.host,
+		Host:       host,
 		Execution:  rand.Text(),
 		Subject:    sub,
 		Origin:     origin,
@@ -85,8 +84,8 @@ func (c *Controller) observe(
 
 	if attempt.Id == m.OperationId {
 		s.Attempts = append(s.Attempts, attempt)
-		if failure := c.stage(s, attempt, a.Argv...); failure != nil {
-			return failure
+		if err := c.stage(s, attempt, a.Argv...); err != nil {
+			return err
 		}
 	}
 	if s.record.Consumers == nil {
@@ -209,7 +208,8 @@ func (s *state) shared(attempt *v1.CommandAttempt, a *v1.Capture) (*v1.CommandAt
 			return nil, denied("sharing requires approved, unredacted base comparisons")
 		}
 		for _, other := range s.Attempts {
-			if other.Ended == 0 && other.Cancel == "" && other.Share && other.Agreement == attempt.Agreement &&
+			if other.Ended == 0 && other.Cancel == "" && other.Share && other.Host == attempt.Host &&
+				other.Agreement == attempt.Agreement &&
 				proto.Equal(attempt.Manifest, other.Manifest) &&
 				proto.Equal(other.Subject, attempt.Subject) &&
 				slices.Equal(other.Blueprints, a.Blueprints) {
@@ -227,7 +227,7 @@ func (c *Controller) waitCapture(ctx context.Context, s *state, a *v1.CommandAtt
 	}
 	gate := s.gate
 	gate.Unlock()
-	result, err := c.monitor(ctx, c.spool(a), a.Execution)
+	result, err := c.watch(ctx, c.spool(a), a.Execution, a.Host)
 	gate.Lock()
 	if err != nil {
 		return err
@@ -246,4 +246,24 @@ func (c *Controller) waitCapture(ctx context.Context, s *state, a *v1.CommandAtt
 	}
 	out.Attempt = a
 	return nil
+}
+
+func (c *Controller) captureHost(s *state, i *v1.Invocation, a *v1.Capture) (string, error) {
+	if a.Release != "" {
+		if a.Host != "" && a.Host != c.host {
+			return "", denied("installed captures require the confirmed publication host")
+		}
+		return c.host, nil
+	}
+	return c.commandHost(s, i, a.Host)
+}
+
+func (s *state) captureEnvironment(i *v1.Invocation) string {
+	if !projectRole(i) {
+		return ""
+	}
+	if i.EnvironmentVersion != "" {
+		return i.EnvironmentVersion
+	}
+	return s.Environment.GetVersion()
 }

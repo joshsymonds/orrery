@@ -1721,6 +1721,7 @@ func (x *Correction) GetFinding() string {
 
 type Capture struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
+	Host          string                 `protobuf:"bytes,80,opt,name=host,proto3" json:"host,omitempty"`
 	Async         bool                   `protobuf:"varint,40,opt,name=async,proto3" json:"async,omitempty"`
 	Share         bool                   `protobuf:"varint,41,opt,name=share,proto3" json:"share,omitempty"`
 	Argv          []string               `protobuf:"bytes,1,rep,name=argv,proto3" json:"argv,omitempty"`
@@ -1760,6 +1761,13 @@ func (x *Capture) ProtoReflect() protoreflect.Message {
 // Deprecated: Use Capture.ProtoReflect.Descriptor instead.
 func (*Capture) Descriptor() ([]byte, []int) {
 	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *Capture) GetHost() string {
+	if x != nil {
+		return x.Host
+	}
+	return ""
 }
 
 func (x *Capture) GetAsync() bool {
@@ -5030,6 +5038,8 @@ func (x *ReadDesignResponse) GetDesigns() []string {
 // Values travel only on the private owner request and never enter a Design.
 type ProjectRecipe struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
+	BindingHosts     []string               `protobuf:"bytes,80,rep,name=binding_hosts,json=bindingHosts,proto3" json:"binding_hosts,omitempty"`
+	CommandHosts     []string               `protobuf:"bytes,81,rep,name=command_hosts,json=commandHosts,proto3" json:"command_hosts,omitempty"`
 	Activate         string                 `protobuf:"bytes,1,opt,name=activate,proto3" json:"activate,omitempty"`
 	Shell            string                 `protobuf:"bytes,2,opt,name=shell,proto3" json:"shell,omitempty"`
 	Export           []string               `protobuf:"bytes,3,rep,name=export,proto3" json:"export,omitempty"`
@@ -5072,6 +5082,20 @@ func (x *ProjectRecipe) ProtoReflect() protoreflect.Message {
 // Deprecated: Use ProjectRecipe.ProtoReflect.Descriptor instead.
 func (*ProjectRecipe) Descriptor() ([]byte, []int) {
 	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{45}
+}
+
+func (x *ProjectRecipe) GetBindingHosts() []string {
+	if x != nil {
+		return x.BindingHosts
+	}
+	return nil
+}
+
+func (x *ProjectRecipe) GetCommandHosts() []string {
+	if x != nil {
+		return x.CommandHosts
+	}
+	return nil
 }
 
 func (x *ProjectRecipe) GetActivate() string {
@@ -5450,6 +5474,7 @@ func (x *ProjectEnvironment) GetProposal() []string {
 
 type RetryChecks struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
+	Host          string                 `protobuf:"bytes,80,opt,name=host,proto3" json:"host,omitempty"`
 	Candidates    []string               `protobuf:"bytes,1,rep,name=candidates,proto3" json:"candidates,omitempty"`
 	Observations  []string               `protobuf:"bytes,2,rep,name=observations,proto3" json:"observations,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -5484,6 +5509,13 @@ func (x *RetryChecks) ProtoReflect() protoreflect.Message {
 // Deprecated: Use RetryChecks.ProtoReflect.Descriptor instead.
 func (*RetryChecks) Descriptor() ([]byte, []int) {
 	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{50}
+}
+
+func (x *RetryChecks) GetHost() string {
+	if x != nil {
+		return x.Host
+	}
+	return ""
 }
 
 func (x *RetryChecks) GetCandidates() []string {
@@ -6741,8 +6773,9 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\n" +
 	"Correction\x12\x16\n" +
 	"\x06change\x18\x01 \x01(\tR\x06change\x12\x18\n" +
-	"\afinding\x18\x02 \x01(\tR\afinding\"\xc1\x01\n" +
-	"\aCapture\x12\x14\n" +
+	"\afinding\x18\x02 \x01(\tR\afinding\"\xd5\x01\n" +
+	"\aCapture\x12\x12\n" +
+	"\x04host\x18P \x01(\tR\x04host\x12\x14\n" +
 	"\x05async\x18( \x01(\bR\x05async\x12\x14\n" +
 	"\x05share\x18) \x01(\bR\x05share\x12\x12\n" +
 	"\x04argv\x18\x01 \x03(\tR\x04argv\x12\x1e\n" +
@@ -7127,8 +7160,10 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\x06design\x18\x01 \x01(\v2\x18.orrery.engine.v1.DesignR\x06design\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\x03R\aversion\x12\x12\n" +
 	"\x04diff\x18\x03 \x01(\tR\x04diff\x12\x18\n" +
-	"\adesigns\x18\x04 \x03(\tR\adesigns\"\xd2\x03\n" +
-	"\rProjectRecipe\x12\x1a\n" +
+	"\adesigns\x18\x04 \x03(\tR\adesigns\"\x9c\x04\n" +
+	"\rProjectRecipe\x12#\n" +
+	"\rbinding_hosts\x18P \x03(\tR\fbindingHosts\x12#\n" +
+	"\rcommand_hosts\x18Q \x03(\tR\fcommandHosts\x12\x1a\n" +
 	"\bactivate\x18\x01 \x01(\tR\bactivate\x12\x14\n" +
 	"\x05shell\x18\x02 \x01(\tR\x05shell\x12\x16\n" +
 	"\x06export\x18\x03 \x03(\tR\x06export\x123\n" +
@@ -7172,8 +7207,9 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"provenance\x18\a \x01(\tR\n" +
 	"provenance\x129\n" +
 	"\x06status\x18\b \x01(\v2!.orrery.engine.v1.ExecutionStatusR\x06status\x12\x1a\n" +
-	"\bproposal\x18\t \x03(\tR\bproposal\"Q\n" +
-	"\vRetryChecks\x12\x1e\n" +
+	"\bproposal\x18\t \x03(\tR\bproposal\"e\n" +
+	"\vRetryChecks\x12\x12\n" +
+	"\x04host\x18P \x01(\tR\x04host\x12\x1e\n" +
 	"\n" +
 	"candidates\x18\x01 \x03(\tR\n" +
 	"candidates\x12\"\n" +

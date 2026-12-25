@@ -137,6 +137,7 @@ type agentRig struct {
 // holderhost.LocalConfig takes them, and each agent's node.Agent wakes panes with WakePane, as node.AgentConfig
 // takes it. The zero Options is the fleet Start makes, whose agents run no session and wake no pane.
 type Options struct {
+	RunCommand func(context.Context, string, string, *fleetv1.CommandWork) (*fleetv1.CommandAnswer, error)
 	// Shell is the shell that each agent's sessions run their claude through, as holderhost.LocalConfig.Shell has it.
 	Shell string
 	// Claude is the claude binary that each agent's sessions run, as holderhost.LocalConfig.Claude has it.
@@ -599,6 +600,7 @@ func (f *Fleet) serve(tb testing.TB, name string, driven ...string) {
 		attach:      newFakeClock(fleetEpoch()),
 	}
 	agent, err := node.NewAgent(node.AgentConfig{
+		RunCommand: f.opts.RunCommand,
 		Holders: holderhost.NewLocal(holderhost.LocalConfig{
 			Shell:    f.opts.Shell,
 			Claude:   f.opts.Claude,

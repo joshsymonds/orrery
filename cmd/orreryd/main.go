@@ -1327,6 +1327,7 @@ func startSessions(
 		cfg.Rows = st
 		cfg.Delivery = host.delivery
 		cfg.Designs = host.delivery
+		cfg.Runs = host.delivery
 		cfg.Goals = host.cron.Goals
 		cfg.OwnerPeer = host.delivery.OwnerPeer
 	}

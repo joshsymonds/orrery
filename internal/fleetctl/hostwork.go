@@ -29,7 +29,7 @@ const kindCancel = fleetv1.WorkKind_WORK_KIND_CANCEL
 func hostKind(kind string) bool {
 	switch kind {
 	case "launch", "stop", "kill", "clear", "stop_orphan", "sessions", "git", "file",
-		"wake_pane", "decline_pane", "follow", "write", "cursor", "open_pane":
+		"wake_pane", "decline_pane", "follow", "write", "cursor", "open_pane", "run_command":
 		return true
 	}
 	return false
