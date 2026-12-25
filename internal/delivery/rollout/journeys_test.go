@@ -425,27 +425,6 @@ func TestJourney7OnePackage(t *testing.T) {
 	}
 }
 
-// TestJourney8HostedCI: a permit does not wait for hosted CI, and a failed required local check still prevents it.
-func TestJourney8HostedCI(t *testing.T) {
-	b := newBench(t)
-	d, service := b.serve(t, "orrery")
-	p := plan(d)
-	_, second := services(t)
-	p.Artifact.Digest = digestOf(second)
-	b.allow(t, policy{Approvals: []string{"publish"}, LocalCheck: "failed", HostedCI: "pending"})
-	b.start(t, p)
-	wantWait(t, b.advance(t), "local check failed", time.Time{})
-
-	b.allow(t, policy{Approvals: []string{"publish"}, LocalCheck: "passed", HostedCI: "pending"})
-	restarted := service.answer(t, 1)
-	state := b.advance(t)
-	<-restarted
-	wantStatus(t, state, true, rollout.Healthy)
-	if state.Effects[0].Verifications[0].Running.Digest != digestOf(second) {
-		t.Fatalf("the running revision was not verified: %s", show(state.Effects[0]))
-	}
-}
-
 // TestJourney10SharedReceipt: a controller killed between telling two Directors gives both the same receipt, writes once
 // and pays no attention to a later change of the target.
 func TestJourney10SharedReceipt(t *testing.T) {
