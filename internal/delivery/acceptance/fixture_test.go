@@ -78,6 +78,41 @@ func newProject(t *testing.T) *project {
 	return p
 }
 
+// fork gives a test its own copy of p's records, evidence and Ledger, and its own directory, over the same repository. A
+// table builds its project once and forks it per row. A fork may add commits but must not move the repository's checkout.
+func (p *project) fork(t *testing.T) *project {
+	t.Helper()
+	f := &project{
+		t: t, root: t.TempDir(), repo: p.repo, base: p.base, now: p.now, ledger: p.ledger,
+		in: acceptance.Inputs{
+			Designs: make([]acceptance.Record, len(p.in.Designs)),
+			Evidence: acceptance.Evidence{
+				Attempts:     cloneAll(p.in.Evidence.Attempts),
+				Observations: cloneAll(p.in.Evidence.Observations),
+				Reviews:      cloneAll(p.in.Evidence.Reviews),
+				Invocations:  cloneAll(p.in.Evidence.Invocations),
+				Findings:     cloneAll(p.in.Evidence.Findings),
+			},
+		},
+	}
+	for n, r := range p.in.Designs {
+		f.in.Designs[n] = acceptance.Record{Design: proto.CloneOf(r.Design), Version: r.Version}
+	}
+	f.restart()
+	return f
+}
+
+func cloneAll[M proto.Message](messages []M) []M {
+	if messages == nil {
+		return nil
+	}
+	out := make([]M, len(messages))
+	for n, m := range messages {
+		out[n] = proto.CloneOf(m)
+	}
+	return out
+}
+
 func (p *project) git(dir string, args ...string) string {
 	p.t.Helper()
 	out, err := exec.CommandContext(p.t.Context(), "git", append([]string{"-C", dir}, args...)...).CombinedOutput()
