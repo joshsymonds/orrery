@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	fleet "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
@@ -92,11 +93,24 @@ func savedReceipt(dir, id string) (*receipt, error) {
 
 func (c *Controller) watchNode(ctx context.Context, dir string, j *job, target commandTarget) (*receipt, error) {
 	id := j.Attempt.Execution
-	if !exists(dir, "staged") {
+	// The capture caller and recovery scan may both observe acceptance.
+	// Wait for the transfer owner, or take over if it exits before staging.
+	for !exists(dir, "staged") {
 		r, err := c.stageRemote(ctx, dir, j, target)
-		if r != nil || err != nil && !errors.Is(err, errAwait) {
-			return r, err
+		if !errors.Is(err, holder.ErrLocked) {
+			if r != nil || err != nil && !errors.Is(err, errAwait) {
+				return r, err
+			}
+			break
 		}
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("wait for transfer: %w", ctx.Err())
+		case <-time.After(refresh):
+		}
+	}
+	if exists(dir, "receipt") {
+		return savedReceipt(dir, id)
 	}
 	return target.follow(ctx, dir, id, j.Prepare)
 }

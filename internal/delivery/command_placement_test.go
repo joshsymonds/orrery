@@ -9,11 +9,13 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"testing/synctest"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/fleettest"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	fleet "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 )
 
@@ -453,4 +455,43 @@ func TestLostStageReply(t *testing.T) {
 	if err != nil || r.Result.Text != "first\n" {
 		t.Fatalf("receipt %+v %v", r, err)
 	}
+}
+
+// A recovery scan can start staging just as the caller begins waiting for
+// its capture. The observer must join that execution, even on a fast return.
+func TestConcurrentTransferObserver(t *testing.T) {
+	dir := t.TempDir()
+	lock, err := holder.Lock(filepath.Join(dir, "transfer"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	synctest.Test(t, func(t *testing.T) {
+		const id = "capture"
+		j := &job{Attempt: &v1.CommandAttempt{Execution: id}}
+		target := commandTarget{send: func(context.Context, *fleet.CommandWork) (*fleet.CommandAnswer, error) {
+			return nil, errors.New("dispatched again after receipt")
+		}}
+		done := make(chan error, 1)
+		go func() {
+			got, watchErr := new(Controller).watchNode(t.Context(), dir, j, target)
+			if watchErr == nil && (got == nil || got.Execution != id) {
+				watchErr = errors.New("missing shared receipt")
+			}
+			done <- watchErr
+		}()
+		synctest.Wait()
+		if e := mark(dir, "staged"); e != nil {
+			t.Fatal(e)
+		}
+		if e := persist(filepath.Join(dir, "receipt"), &receipt{Execution: id}); e != nil {
+			t.Fatal(e)
+		}
+		if e := lock.Close(); e != nil {
+			t.Fatal(e)
+		}
+		if e := <-done; e != nil {
+			t.Fatal(e)
+		}
+	})
 }
