@@ -61,6 +61,8 @@ func TestRequestJoinsControllerWork(t *testing.T) {
 
 func TestInspectFailsClosed(t *testing.T) {
 	t.Parallel()
+	shared := newProject(t)
+	shared.accepted("alpha", shared.emitter())
 	for name, tc := range map[string]struct {
 		breaks func(*v1.Design)
 		want   error
@@ -102,8 +104,8 @@ func TestInspectFailsClosed(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			p := newProject(t)
-			d := p.accepted("alpha", p.emitter())
+			p := shared.fork(t)
+			d := p.in.Designs[0].Design
 			id := ref(d)
 			tc.breaks(d)
 			r, err := p.ledger.Inspect(t.Context(), p.in, id)
@@ -347,6 +349,20 @@ func TestRetryReplacesOneFailure(t *testing.T) {
 
 func TestCombinationNeedsAnIndependentBoundedVerdict(t *testing.T) {
 	t.Parallel()
+	shared := newProject(t)
+	a := shared.accepted("alpha", shared.emitter())
+	b := shared.accepted("beta", shared.change(shared.base, map[string]string{"guide": "new guide\n"}))
+	b.Reviews[0].Remaining, b.Agreements[0].ReviewLimits.Capacity = 11, 2
+	shared.assemble(shared.plan("batch-1", a, b))
+	id := acceptance.Ref{Candidate: "batch-1"}
+	for _, w := range shared.request(id, "shipper").Started {
+		if w.Kind == acceptance.KindReview && (w.Bounds.Starts != 11 || w.Bounds.Capacity != 2 ||
+			w.Bounds.WindowMillis != (29*60*1000)) {
+			t.Fatalf("Review not bounded by its sources: %+v", w.Bounds)
+		}
+		shared.perform(w)
+	}
+	shared.accept(shared.inspect(id), true)
 	for name, change := range map[string]func(*v1.Review, *v1.Invocation){
 		"its own Engineer":  func(r *v1.Review, i *v1.Invocation) { r.Execution, i.Id = "beta-engineer", "beta-engineer" },
 		"another role":      func(_ *v1.Review, i *v1.Invocation) { i.Role = "Engineer" },
@@ -358,20 +374,7 @@ func TestCombinationNeedsAnIndependentBoundedVerdict(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			p := newProject(t)
-			a := p.accepted("alpha", p.emitter())
-			b := p.accepted("beta", p.change(p.base, map[string]string{"guide": "new guide\n"}))
-			b.Reviews[0].Remaining, b.Agreements[0].ReviewLimits.Capacity = 11, 2
-			p.assemble(p.plan("batch-1", a, b))
-			id := acceptance.Ref{Candidate: "batch-1"}
-			for _, w := range p.request(id, "shipper").Started {
-				if w.Kind == acceptance.KindReview && (w.Bounds.Starts != 11 || w.Bounds.Capacity != 2 ||
-					w.Bounds.WindowMillis != (29*60*1000)) {
-					t.Fatalf("Review not bounded by its sources: %+v", w.Bounds)
-				}
-				p.perform(w)
-			}
-			p.accept(p.inspect(id), true)
+			p := shared.fork(t)
 			change(p.in.Evidence.Reviews[0], p.in.Evidence.Invocations[0])
 			p.accept(p.inspect(id), false)
 		})
