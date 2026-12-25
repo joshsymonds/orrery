@@ -554,6 +554,55 @@ func TestShippingUndefinedPublisher(t *testing.T) {
 	}
 }
 
+// Journey 3. An instruction or a relation puts a project without a policy in
+// the queue. The grant names a destination and defines neither a publisher nor
+// health checks, so nothing starts until a policy does. Ending what put the
+// project there does not let its waiting work go around the queue.
+func TestShippingMissingPolicy(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	list, notes := p.started(t, "list", "list"), p.started(t, "notes", ".")
+	other := p.started(t, "other", ".")
+	unpublished := func(b *v1.ShippingBlocker) bool {
+		return b.Kind == "publisher" && strings.Contains(b.Detail, "no shipping policy")
+	}
+	ships := func(i *v1.Invocation) bool { return i.Role == "Shipper" }
+	blocked := func(why string, ready ...string) {
+		t.Helper()
+		view := p.queue(t, func(view *v1.ShippingView) bool {
+			return len(view.Targets) == 1 && len(view.Targets[0].Ready) == len(ready)
+		})
+		for _, e := range view.Targets[0].Ready {
+			if !slices.Contains(ready, e.Covers[0].Design) || !slices.ContainsFunc(e.Blockers, unpublished) {
+				t.Fatalf("%s: want %v to wait for a publisher: %v", why, ready, view)
+			}
+		}
+		_, err := os.Stat(p.target)
+		if len(view.Batches) != 0 || !os.IsNotExist(err) {
+			t.Fatalf("%s: something shipped without a publisher: %v (%v)", why, view, err)
+		}
+		for _, id := range []string{"list", "notes", "other"} {
+			if d := p.design(t, id); len(d.Releases) != 0 || slices.ContainsFunc(d.Invocations, ships) {
+				t.Fatalf("%s: %s started a Release: %v", why, id, d.Releases)
+			}
+		}
+	}
+	companion(t, list)
+	p.queue(t, func(view *v1.ShippingView) bool { return len(view.Targets) == 1 })
+	p.accepted(t, notes, writeNotes)
+	blocked("a relation of another Design", "notes")
+	p.control(t, "urgent", "shipping", fields{"text": "Ship outside the window", "ignoreWindows": true})
+	p.accepted(t, list, repairList)
+	blocked("an instruction", "list", "notes")
+	p.control(t, "normal", "shipping", fields{"text": "Nothing special", "withdraw": "urgent"})
+	blocked("a withdrawn instruction", "list", "notes")
+	p.control(t, "drop", "execution", "EXECUTION_INTENT_WITHDRAWN")
+	blocked("a withdrawn Design", "notes")
+	p.accepted(t, other, writeNotes)
+	blocked("a later arrival", "notes", "other")
+}
+
 // Journey 4. The target's base moves after approval and changes the same file.
 // The approved revision no longer ships, one Engineer gets the conflict, and
 // unrelated work goes ahead. The correction ships after its own acceptance.

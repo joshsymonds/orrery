@@ -169,9 +169,8 @@ func (p *shippingPolicy) plan(release string, destinations []string) (rollout.Pl
 // timing is the policy as selection reads it for one target.
 func (p *shippingPolicy) timing(destination string) selection.Policy {
 	if p == nil {
-		// The agreement names a tracked executable and an absolute path, which
-		// defines the publisher. A missing policy adds no wait and no batch.
-		return selection.Policy{Version: "no policy", Publisher: rollout.LocalExecutable, Limit: 1}
+		// A missing policy adds no wait and no batch, and supplies no publisher.
+		return selection.Policy{Version: "no shipping policy", Limit: 1}
 	}
 	out := selection.Policy{
 		Version: p.version, WaitSeconds: p.WaitSeconds, Limit: p.Limit, Windows: p.Windows,

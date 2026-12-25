@@ -16,6 +16,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
+	"github.com/joshsymonds/orrery/internal/delivery/rollout"
 	"github.com/joshsymonds/orrery/internal/delivery/selection"
 	"github.com/joshsymonds/orrery/internal/delivery/workspace"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
@@ -286,6 +287,11 @@ func (l *lane) input(p *shippingPolicy, designs []*state, target string, now tim
 		Target:   selection.Target{Repository: l.Repository, Destination: target},
 		Policies: []selection.Policy{p.timing(target)},
 	}
+	if p == nil && !l.directed(designs) {
+		// Outside the queue, the agreement's tracked executable and absolute
+		// path define how to publish.
+		in.Policies[0].Publisher = rollout.LocalExecutable
+	}
 	if data := l.Selections[target]; len(data) > 0 {
 		if err := json.Unmarshal(data, &in.State); err != nil {
 			return in, fmt.Errorf("decode shipping selection: %w", err)
@@ -488,14 +494,18 @@ func (c *Controller) managed(ctx context.Context, s *state) bool {
 	}
 	l, err := c.loadLane(ctx, laneID(a.Repository))
 	// A lane that cannot be read decides later instead of being passed over.
-	return err != nil || l.PolicyVersion != "" || len(l.Instructions) > 0
+	return err != nil || l.PolicyVersion != "" || l.entered()
 }
 
 func (s *state) inLane() bool { return s.managed != nil && s.managed(s) }
 
-// directed reports whether somebody stated timing for a project without a policy.
+// entered reports whether the queue has ever decided for this project. Work
+// that waits in it cannot leave when whatever put it there has ended.
+func (l *lane) entered() bool { return len(l.Instructions)+len(l.Selections) > 0 }
+
+// directed reports whether a project without a policy is in the queue.
 func (l *lane) directed(designs []*state) bool {
-	return len(l.Instructions) > 0 || len(l.Batches) > 0 || slices.ContainsFunc(designs, func(s *state) bool {
+	return l.entered() || slices.ContainsFunc(designs, func(s *state) bool {
 		return len(s.Instructions)+len(s.Relations) > 0
 	})
 }

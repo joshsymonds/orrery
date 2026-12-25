@@ -134,7 +134,8 @@ func (c *Controller) finishBatch(
 
 // admitBatch starts the Release of an unchanged Candidate in its own Design.
 func (c *Controller) admitBatch(ctx context.Context, b *v1.ShippingBatch) error {
-	return c.change(ctx, b.Host, func(s *state) bool {
+	stop := ""
+	err := c.change(ctx, b.Host, func(s *state) bool {
 		k := s.candidate(b.Candidate)
 		if !s.publishable(k) || s.closed() {
 			return false
@@ -143,14 +144,42 @@ func (c *Controller) admitBatch(ctx context.Context, b *v1.ShippingBatch) error 
 			if r.Batch != "" || r.Released {
 				return false
 			}
-			// It began before the project stated any timing.
-			r.Batch, r.Revision = b.Id, k.Revision
-			return true
+			if len(r.Attempts) > 0 {
+				// It wrote before the project entered the queue. Its receipts stay.
+				r.Batch, r.Revision = b.Id, k.Revision
+				return true
+			}
+			stop = s.withdraw(r)
 		}
 		s.admitRelease(b, k, b.Destinations)
 		c.history(s, controllerActor, "", "admitted to "+b.Id, b.Why, subject(releaseKind, b.Candidate))
 		return true
 	})
+	return c.stopWithdrawn(ctx, b, stop, err)
+}
+
+// withdraw removes a Release that wrote nothing. It returns the Shipper that
+// still has to be stopped, if one is running.
+func (s *state) withdraw(r *v1.Release) string {
+	s.Releases = slices.DeleteFunc(s.Releases, func(other *v1.Release) bool { return other == r })
+	delete(s.record.Rollouts, r.Candidate)
+	switch i := s.invocation(r.Execution); i.GetState() {
+	case queued:
+		i.State = retired
+	case running:
+		return i.Id
+	}
+	return ""
+}
+
+func (c *Controller) stopWithdrawn(ctx context.Context, b *v1.ShippingBatch, id string, err error) error {
+	if err == nil && id != "" {
+		err = c.steps.Stop(ctx, id)
+	}
+	if err != nil {
+		return fmt.Errorf("withdraw the earlier Release for %s: %w", b.Id, err)
+	}
+	return nil
 }
 
 func (c *Controller) linkMembers(ctx context.Context, b *v1.ShippingBatch, r *v1.Release) error {
@@ -205,23 +234,11 @@ func (c *Controller) releaseBatch(ctx context.Context, b *v1.ShippingBatch) erro
 		if r == nil || r.Batch != b.Id || len(r.Attempts) > 0 || s.closed() {
 			return false
 		}
-		s.Releases = slices.DeleteFunc(s.Releases, func(other *v1.Release) bool { return other == r })
-		delete(s.record.Rollouts, r.Candidate)
-		if i := s.invocation(r.Execution); i.GetState() == queued {
-			i.State = retired
-		} else if i.GetState() == running {
-			stop = i.Id
-		}
+		stop = s.withdraw(r)
 		c.history(s, controllerActor, "", "batch dissolved", b.Id+" "+b.Detail, subject(releaseKind, b.Candidate))
 		return true
 	})
-	if err == nil && stop != "" {
-		err = c.steps.Stop(ctx, stop)
-	}
-	if err != nil {
-		return fmt.Errorf("withdraw %s: %w", b.Id, err)
-	}
-	return nil
+	return c.stopWithdrawn(ctx, b, stop, err)
 }
 
 // link gives one member Design the shared receipt. A closed Design keeps the

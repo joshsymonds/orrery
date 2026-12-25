@@ -313,7 +313,8 @@ func (r *rules) limit(group []*work, t time.Time) int {
 func (r *rules) blockers(w *work, t time.Time) []Blocker {
 	var out []Blocker
 	if r.policy.Publisher == "" {
-		out = append(out, Blocker{BlockedPublisher, r.policy.Version + " defines no publisher for this target"})
+		why := "no publisher is defined for this target (" + r.policy.Version + ")"
+		out = append(out, Blocker{BlockedPublisher, why})
 	}
 	for _, i := range r.at(w, t).holds {
 		out = append(out, Blocker{BlockedHold, i.ID + " " + holdText(i)})

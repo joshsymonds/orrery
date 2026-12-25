@@ -17,9 +17,18 @@ still judges fulfillment alone.
 
 ## Projects without a policy
 
-Nothing changes. Each accepted Candidate with a destination starts its own Shipper at once, by itself. An owner
-instruction or a relation between Changes puts the repository under the queue as well. A hold, a revoked grant and an
-expired grant stop a write in every project.
+A project that never enters the queue ships as before. Each accepted Candidate with a destination starts its own Shipper
+at once, by itself. No health check runs. A revoked or expired grant still stops a write.
+
+An owner instruction or a relation between Changes puts the whole repository in the queue. **Its work then waits until a
+policy defines the publisher, the health checks and their deadlines.** The view shows the blocker `publisher` with `no
+shipping policy`, and no Shipper starts. A grant authorizes a destination and defines none of this. Withdrawing the
+instruction, or closing the Design that recorded the relation, ends that constraint but leaves the project in the queue.
+To release the work, commit a policy and agree a Design with a destination on a base that has it.
+
+A Release that had already started is refused at its next write. If it wrote nothing, the queue ships it again under the
+policy. If it had begun to write, it keeps its receipts and finishes without the policy's health checks once a publisher
+is defined.
 
 ## The policy file
 

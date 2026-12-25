@@ -715,29 +715,33 @@ func TestShippingDecisionsRefused(t *testing.T) {
 	}
 }
 
-// A Release that began before anybody stated timing is still guarded.
-func TestUnbatchedReleaseObeysLateDecisions(t *testing.T) {
-	y := newYard(t)
+// began starts a Release in a project that has stated no policy and no timing.
+func (y *yard) began() func(want string) {
+	y.t.Helper()
 	y.policy = nil
 	y.agree()
 	y.design("list", y.commit(y.base, map[string]string{"list": shippedList}), nil)
 	y.settle()
 	if r := y.state("list").release("list-candidate"); r.GetExecution() == "" || r.Batch != "" {
-		t.Fatalf("without a policy the Release starts at once: %v", r)
+		y.t.Fatalf("without a policy the Release starts at once: %v", r)
 	}
-	try := func() error {
+	return func(want string) {
+		y.t.Helper()
 		_, err := y.act("list", shipper, &v1.ActRequest{
 			OperationId: "install", Action: &v1.ActRequest_Publish{Publish: y.target("app")},
 		})
-		return err
+		refusedWith(y.t, err, want)
+		if _, err = os.Stat(y.target("app")); !errors.Is(err, os.ErrNotExist) {
+			y.t.Fatal("something was written without authority")
+		}
 	}
-	if err := y.instruct("hold", &v1.ShippingInstruction{Text: "Wait", Hold: true}); err != nil {
-		t.Fatal(err)
-	}
-	refusedWith(t, try(), "nothing was written")
-	if err := y.instruct("go", &v1.ShippingInstruction{Text: "Go", Withdraw: "hold"}); err != nil {
-		t.Fatal(err)
-	}
+}
+
+// Outside the queue only the grant can stop a Release that has started. The
+// agreement still defines the publisher there.
+func TestStandaloneReleaseObeysRevocation(t *testing.T) {
+	y := newYard(t)
+	refused := y.began()
 	revoke := &v1.PublicationGrant{
 		Candidate: "list-candidate", Destinations: []string{y.target("app")}, Revoke: true,
 	}
@@ -746,8 +750,45 @@ func TestUnbatchedReleaseObeysLateDecisions(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	refusedWith(t, try(), "nothing was written")
-	if _, err := os.Stat(y.target("app")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("something was written without authority")
+	refused("nothing was written: selection: effect refused: authority")
+}
+
+// A Release that began before its project entered the queue writes nothing
+// until a policy defines the publisher. The queue then ships it with the
+// policy's health checks, and not as it had begun.
+func TestStartedReleaseWaitsForPolicy(t *testing.T) {
+	y := newYard(t)
+	policy := y.policy
+	refused := y.began()
+	if err := y.instruct("hold", &v1.ShippingInstruction{Text: "Wait", Hold: true}); err != nil {
+		t.Fatal(err)
 	}
+	y.settle()
+	refused("list/hold until withdrawn")
+	if err := y.instruct("go", &v1.ShippingInstruction{Text: "Go", Withdraw: "hold"}); err != nil {
+		t.Fatal(err)
+	}
+	y.settle()
+	refused("nothing was written: selection: effect refused: publisher")
+
+	y.policy = policy
+	y.agree()
+	y.design("notes", y.commit(y.base, map[string]string{"notes": "two\n"}), nil)
+	y.settle()
+	if e := y.publish("list"); !e.Confirmed || e.Health != healthy {
+		t.Fatalf("want a verified installation under the new policy: %v", e)
+	}
+	if r := y.state("list").release("list-candidate"); r.Batch == "" || installs(r) != 1 {
+		t.Fatalf("want one installation by the queue: %v", r)
+	}
+}
+
+func installs(r *v1.Release) int {
+	changed := 0
+	for _, e := range r.Attempts {
+		if e.Changed {
+			changed++
+		}
+	}
+	return changed
 }
