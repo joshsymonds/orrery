@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -960,11 +961,14 @@ func TestCombinationReusesItsSource(t *testing.T) {
 	}
 }
 
-// A reader of the queue waits for the next decision instead of asking again.
+// A reader of the queue waits for the next decision instead of asking again,
+// also for one about another Design.
 func TestQueueIsReadByVersion(t *testing.T) {
 	y := newYard(t)
 	y.staged("app")
 	y.singleton(shippedList, "elsewhere")
+	y.design("notes", y.commit(y.base, map[string]string{"notes": "two notes\n"}), y.to("elsewhere"))
+	y.settle()
 	first, err := y.inspect(t.Context(), "", &v1.InspectRequest{DesignId: "list", Part: shippingPart})
 	if err != nil {
 		t.Fatal(err)
@@ -974,12 +978,9 @@ func TestQueueIsReadByVersion(t *testing.T) {
 		again, waitErr := y.inspect(t.Context(), "", &v1.InspectRequest{
 			DesignId: "list", Part: shippingPart, AfterVersion: first.Msg.Version,
 		})
-		if waitErr != nil {
-			t.Error(waitErr)
-			next <- nil
-			return
+		if waitErr == nil {
+			next <- again.Msg
 		}
-		next <- again.Msg
 	}()
 	y.pass(laneID(y.repo))
 	select {
@@ -988,15 +989,46 @@ func TestQueueIsReadByVersion(t *testing.T) {
 	default:
 	}
 	// This changes what the queue shows and no decision that the lane keeps.
-	y.tell("list", "stop", &v1.ShippingInstruction{Text: "Not yet", Hold: true})
+	y.tell("notes", "stop", &v1.ShippingInstruction{Text: "Not yet", Hold: true})
 	y.pass(laneID(y.repo))
-	got := <-next
-	if got == nil || got.Version <= first.Msg.Version {
-		t.Fatalf("want a newer queue: %v", got)
+	select {
+	case got := <-next:
+		if got.Version <= first.Msg.Version || !slices.ContainsFunc(
+			got.Shipping.Targets[0].Ready[1].Blockers,
+			func(b *v1.ShippingBlocker) bool { return b.Kind == "hold" },
+		) {
+			t.Fatalf("the reader does not see the hold: %v", got.Shipping.Targets)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("the reader was not told about the new decision")
 	}
-	if !slices.ContainsFunc(got.Shipping.Targets[0].Ready[0].Blockers, func(b *v1.ShippingBlocker) bool {
-		return b.Kind == "hold"
-	}) {
-		t.Fatalf("the reader does not see the hold: %v", got.Shipping.Targets)
+}
+
+// Records wake each other when they change. Nothing changes once the base has
+// moved under half a rollout, so the waking ends.
+func TestMovedBaseLeavesTheControllerQuiet(t *testing.T) {
+	y := newYard(t)
+	y.policy["base"] = "refs/heads/main"
+	y.staged("app", "rest")
+	y.singleton(shippedList, "app", "rest")
+	y.tell("list", "not-yet", &v1.ShippingInstruction{Text: "Later", Hold: true, Destination: y.target("rest")})
+	y.publish("list")
+	y.move("other")
+	y.tell("list", "go", &v1.ShippingInstruction{Text: "Go", Withdraw: "not-yet"})
+	for range 30 {
+		y.mu.Lock()
+		woken := slices.Sorted(maps.Keys(y.dirty))
+		clear(y.dirty)
+		y.mu.Unlock()
+		if len(woken) == 0 {
+			return
+		}
+		for _, id := range woken {
+			if id != "" {
+				y.pass(id)
+			}
+		}
+		y.Wait()
 	}
+	t.Fatalf("the records still wake each other: %v", y.released("list"))
 }
