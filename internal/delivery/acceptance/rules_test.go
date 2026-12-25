@@ -163,6 +163,11 @@ func TestExactRevisionReusesChecks(t *testing.T) {
 	if got := item(p.inspect(ref(b)), acceptance.KindCheck); got.Standing != acceptance.Missing {
 		t.Fatalf("contradictory evidence stands %s", got.Standing)
 	}
+	// A subject's own failure outranks another Candidate's pass on the same inputs.
+	if got := item(p.inspect(ref(c)), acceptance.KindCheck); got.Standing != acceptance.Failed ||
+		got.Proof.Subject != ref(c) {
+		t.Fatalf("a failed subject borrowed a pass: %+v", got)
+	}
 }
 
 func TestEquivalenceCoversOneOccurrence(t *testing.T) {
@@ -229,13 +234,30 @@ func TestEquivalenceCoversOneOccurrence(t *testing.T) {
 	if got := item(r, acceptance.KindCheck).Proof; got.Revision != a.Candidates[0].Revision {
 		t.Fatalf("evidence relabeled: %+v", got)
 	}
-	// A failure on the actual subject outranks the judgment.
 	if len(p.request(id, "shipper").Started) != 4 {
 		t.Fatal("the equivalent occurrence ran again")
 	}
 	a.Observations[0].ExitCode = proto.Int32(1)
 	if got := item(p.inspect(id), acceptance.KindCheck); got.Standing == acceptance.Satisfied {
 		t.Fatalf("equivalence outlived its evidence: %+v", got)
+	}
+	a.Observations[0].ExitCode = proto.Int32(0)
+	// Once the check has run on the actual subject, its failure outranks a judgment that still holds.
+	judged := p.ledger.Equivalences
+	p.ledger.Equivalences = nil
+	rerun := p.request(id, "shipper").Started
+	if len(rerun) != 1 {
+		t.Fatalf("without the judgment, started %+v", rerun)
+	}
+	p.ledger.Equivalences = judged
+	if got := item(p.inspect(id), acceptance.KindCheck); got.Applicability != acceptance.Equivalent {
+		t.Fatalf("restored evidence does not support its judgment: %+v", got)
+	}
+	p.perform(rerun[0])
+	p.in.Evidence.Observations[0].ExitCode = proto.Int32(1)
+	if got := item(p.inspect(id), acceptance.KindCheck); got.Standing != acceptance.Failed ||
+		got.Proof.Observation != rerun[0].ID {
+		t.Fatalf("a judgment hid the subject's own failure: %+v", got)
 	}
 }
 
