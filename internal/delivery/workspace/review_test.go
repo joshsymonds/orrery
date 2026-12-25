@@ -230,3 +230,21 @@ func TestReviewDeclarationAffinity(t *testing.T) {
 		t.Fatal("split independent call chains by file", plan)
 	}
 }
+
+func TestReviewPacketCombinesAdjacentDeclarations(t *testing.T) {
+	f := newFixture(t)
+	src := "package demo\nfunc A(){}\nfunc LongerName(){A()}\nfunc B(){}\n"
+	write(t, f.repo, "module.go", src)
+	head := commit(t, f.repo, "several declarations")
+	plan, err := workspace.Plan(t.Context(), f.repo, f.base, head, 1000, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := plan.Groups[0]
+	order := slices.Clone(g.Primary)
+	body, err := workspace.Packet(t.Context(), f.repo, g)
+	if err != nil || strings.Count(body, "module.go") != 1 || !strings.Contains(body, src) ||
+		!slices.Equal(g.Primary, order) {
+		t.Fatal(err, body)
+	}
+}

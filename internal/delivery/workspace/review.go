@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -87,17 +88,55 @@ func Packet(ctx context.Context, repo string, g *v1.ReviewGroup) (string, error)
 		return "", err
 	}
 	var out strings.Builder
-	for i, f := range refs {
-		if i == len(g.Primary) {
-			out.WriteString("Shared interfaces and uses\n")
+	if e := writeRanges(&out, data, g.Primary); e != nil {
+		return "", e
+	}
+	if len(g.Shared) > 0 {
+		out.WriteString("Shared interfaces and uses\n")
+		if e := writeRanges(&out, data, g.Shared); e != nil {
+			return "", e
 		}
-		body := data[f.Blob]
-		if f.Start < 0 || f.End < f.Start || f.End > int64(len(body)) {
-			return "", fmt.Errorf("stale range %s", f.Path)
-		}
-		fmt.Fprintf(&out, "%s [%s] bytes %d..%d\n%s\n", f.Path, f.Change, f.Start, f.End, body[f.Start:f.End])
 	}
 	return out.String(), nil
+}
+
+// SourceOrder keeps the plan's assignment indices stable while presenting
+// related excerpts in file order.
+func SourceOrder(refs []*v1.SourceRange) []int {
+	order := make([]int, len(refs))
+	for i := range refs {
+		order[i] = i
+	}
+	slices.SortFunc(order, func(i, j int) int {
+		a, b := refs[i], refs[j]
+		return cmp.Or(
+			strings.Compare(a.Path, b.Path),
+			strings.Compare(a.Change, b.Change),
+			strings.Compare(a.Blob, b.Blob),
+			cmp.Compare(a.Start, b.Start),
+		)
+	})
+	return order
+}
+
+func writeRanges(out *strings.Builder, data map[string]string, refs []*v1.SourceRange) error {
+	var prev *v1.SourceRange
+	for _, i := range SourceOrder(refs) {
+		f := refs[i]
+		body := data[f.Blob]
+		if f.Start < 0 || f.End < f.Start || f.End > int64(len(body)) {
+			return fmt.Errorf("stale range %s", f.Path)
+		}
+		if prev == nil || prev.Path != f.Path || prev.Change != f.Change || prev.Blob != f.Blob {
+			fmt.Fprintf(out, "\n%s [%s] @%d\n", f.Path, f.Change, f.Start)
+		} else if prev.End != f.Start {
+			fmt.Fprintf(out, "\n@%d\n", f.Start)
+		}
+		out.WriteString(body[f.Start:f.End])
+		prev = f
+	}
+	out.WriteByte('\n')
+	return nil
 }
 
 // Previously accepted inputs remain available as interface context. A path

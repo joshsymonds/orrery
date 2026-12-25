@@ -41,7 +41,9 @@ Missing links cannot establish independence. Inspect the retained diff and check
 A packet that cannot be delivered leaves Review incomplete.
 
 The initial prompt supplies the agreement, Blueprints, constituent revisions, check references,
-assigned code and shared evidence. Aim to finish in two or three turns when possible. Follow a
+assigned code and shared evidence. Print each source path once per revision and section. Join
+adjacent ranges in file order and label gaps by byte offset. The mapping Reviewer sees exact
+range indices and crossing references. Specialists see related groups and symbol names. Aim to finish in two or three turns when possible. Follow a
 dependency until its contract is established. Look further to resolve a specific uncertainty.
 Report gaps and return zero Findings when appropriate.
 

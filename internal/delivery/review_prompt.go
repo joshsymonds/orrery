@@ -165,26 +165,30 @@ func (s *state) ledger(p *strings.Builder, r *v1.Review) {
 }
 
 func printMap(p *strings.Builder, t *v1.ReviewTask, plan *v1.ReviewPlan) {
-	for n, g := range plan.Groups {
-		fmt.Fprintf(p, "Group %d:", n)
-		if t.Stage == mapping {
-			fmt.Fprintf(p, " primary %d shared %d estimated tokens", g.PrimaryTokens, g.SharedTokens)
+	if t.Stage == mapping {
+		for n, g := range plan.Groups {
+			fmt.Fprintf(p, "Group %d: primary %d shared %d estimated tokens", n, g.PrimaryTokens, g.SharedTokens)
 			ranges(p, "primary", g.Primary)
 			ranges(p, "shared", g.Shared)
-		} else {
-			seen := map[string]bool{}
-			for _, f := range g.Primary {
-				if !seen[f.Path] {
-					fmt.Fprintf(p, " %q", f.Path)
-					seen[f.Path] = true
-				}
-			}
+			p.WriteByte('\n')
 		}
-		p.WriteByte('\n')
+	} else {
+		p.WriteString("Source in file order. @ gives the starting byte offset. Shared evidence follows primary code.\n")
 	}
 	for _, pair := range plan.Pairs {
-		if t.Stage == mapping || slices.Contains(t.Groups, pair.Left) || slices.Contains(t.Groups, pair.Right) {
+		if t.Stage == mapping {
 			fmt.Fprintf(p, "Groups %d/%d %s", pair.Left, pair.Right, pair.References)
+		} else if slices.Contains(t.Groups, pair.Left) || slices.Contains(t.Groups, pair.Right) {
+			fmt.Fprintf(p, "Groups %d/%d shared symbols:", pair.Left, pair.Right)
+			seen := map[string]bool{}
+			for line := range strings.SplitSeq(pair.References, "\n") {
+				if j := strings.LastIndexByte(line, ' '); j >= 0 && !seen[line[j+1:]] {
+					name := line[j+1:]
+					seen[name] = true
+					fmt.Fprintf(p, " %s", name)
+				}
+			}
+			p.WriteByte('\n')
 		}
 	}
 }
@@ -192,11 +196,16 @@ func printMap(p *strings.Builder, t *v1.ReviewTask, plan *v1.ReviewPlan) {
 func ranges(p *strings.Builder, label string, refs []*v1.SourceRange) {
 	fmt.Fprintf(p, "\n%s byte ranges", label)
 	last := ""
-	for j, r := range refs {
+	for _, j := range workspace.SourceOrder(refs) {
+		r := refs[j]
 		if last != r.Path+r.Change {
 			fmt.Fprintf(p, "\n%q %s", r.Path, r.Change)
 			last = r.Path + r.Change
 		}
-		fmt.Fprintf(p, " %d[%d:%d]", j, r.Start, r.End)
+		if label == "primary" {
+			fmt.Fprintf(p, " %d[%d:%d]", j, r.Start, r.End)
+		} else {
+			fmt.Fprintf(p, " [%d:%d]", r.Start, r.End)
+		}
 	}
 }
