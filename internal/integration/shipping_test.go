@@ -23,12 +23,19 @@ import (
 // shipping reads the release queue of the project's repository as the owner.
 func (p *deliveryProject) shipping(t *testing.T) *v1.ShippingView {
 	t.Helper()
-	code, body := p.request(t, "Inspect", fields{"designId": "list", "part": "shipping"})
+	return p.queued(t, 0).Shipping
+}
+
+func (p *deliveryProject) queued(t *testing.T, after int64) *v1.InspectResponse {
+	t.Helper()
+	code, body := p.request(t, "Inspect", fields{
+		"designId": "list", "part": "shipping", "afterVersion": fmt.Sprint(after),
+	})
 	out := new(v1.InspectResponse)
 	if err := protojson.Unmarshal([]byte(body), out); err != nil || code != 200 || out.Shipping == nil {
 		t.Fatalf("read the release queue: HTTP %d %s (%v)", code, body, err)
 	}
-	return out.Shipping
+	return out
 }
 
 func (p *deliveryProject) read(t *testing.T, id string, after int64) *v1.InspectResponse {
@@ -61,15 +68,16 @@ func (p *deliveryProject) await(t *testing.T, id string, ready func(*v1.Design) 
 }
 
 // queue waits until the release queue shows what ready asks for. The lane
-// decides on its own time, so a test cannot read it once.
+// decides on its own time, so the test waits for its next decisions.
 func (p *deliveryProject) queue(t *testing.T, ready func(*v1.ShippingView) bool) *v1.ShippingView {
 	t.Helper()
-	var view *v1.ShippingView
-	waitUntil(t, func() bool {
-		view = p.shipping(t)
-		return ready(view)
-	})
-	return view
+	for v := int64(0); ; {
+		r := p.queued(t, v)
+		if ready(r.Shipping) {
+			return r.Shipping
+		}
+		v = r.Version
+	}
 }
 
 // installs counts how often a destination was replaced, from the receipts.
@@ -765,35 +773,39 @@ func TestShippingCanaryRollback(t *testing.T) {
 // Journey 5, the other causes. A process that kept running the earlier
 // software and a check without a reading both stop the expansion.
 func TestShippingCanaryUnverified(t *testing.T) {
-	t.Parallel()
-	for name, want := range map[string]string{"stale": "is running", "silent": "did not report"} {
-		t.Run(name, func(t *testing.T) {
-			p := newDeliveryProject(t)
-			p.extra = p.target + "-everyone"
-			running, check := fields{"command": []string{p.target}}, fields{
-				"name": "telemetry", "argv": []string{p.shell, "-c", "true"}, "expect": "ready",
-			}
-			if name == "stale" {
-				pid := filepath.Join(p.root, "pid")
-				stepReadoptWrite(t, pid, strconv.Itoa(os.Getpid()))
-				running = fields{"pidFile": pid}
-			}
-			p.policy(t, p.canary(running, check))
-			daemon := p.startOrreryd(t, true)
-			defer func() { wantExit(t, daemon.stop(t), 0) }()
-			p.accepted(t, p.started(t, "list", "list"), repairList)
-			shipper := p.role(t, "list", "Shipper", "accepted")
-			e := shipper.act(t, "install", "publish", p.target).GetEffect()
-			if !e.GetConfirmed() || !strings.Contains(e.GetUncertainty(), want) {
-				t.Fatalf("want a confirmed canary that is not verified: %v", e)
-			}
-			if _, err := os.Stat(p.extra); !os.IsNotExist(err) {
-				t.Fatal("expanded past an unverified canary")
-			}
-			if p.design(t, "list").Releases[0].Released {
-				t.Fatal("Released before every destination has it")
-			}
-		})
+	p := newDeliveryProject(t)
+	stale, silent := p.target, p.target+"-silent"
+	pid := filepath.Join(p.root, "pid")
+	stepReadoptWrite(t, pid, strconv.Itoa(os.Getpid()))
+	old, unread := local(stale), local(silent)
+	old["verify"] = fields{
+		"running": fields{"pidFile": pid}, "checks": []fields{{"name": "smoke", "argv": []string{stale}}},
+		"deadlineSeconds": 60,
+	}
+	unread["verify"] = fields{
+		"running": fields{"command": []string{silent}}, "deadlineSeconds": 60,
+		"checks": []fields{{"name": "telemetry", "argv": []string{p.shell, "-c", "true"}, "expect": "ready"}},
+	}
+	p.policy(t, fields{"base": "refs/heads/main", "stages": []fields{
+		stage("canary", old, unread), stage("everyone", local(stale+"-rest"), local(silent+"-rest")),
+	}})
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	for _, one := range []struct{ design, target, want string }{
+		{"list", stale, "is running"}, {"notes", silent, "did not report"},
+	} {
+		p.accepted(t, p.started(t, one.design, ".", one.target, one.target+"-rest"), repairList)
+		shipper := p.role(t, one.design, "Shipper", "accepted")
+		e := shipper.act(t, "install", "publish", one.target).GetEffect()
+		if !e.GetConfirmed() || !strings.Contains(e.GetUncertainty(), one.want) {
+			t.Fatalf("%s: want a confirmed canary that is not verified: %v", one.design, e)
+		}
+		if _, err := os.Stat(one.target + "-rest"); !os.IsNotExist(err) {
+			t.Fatalf("%s: expanded past an unverified canary", one.design)
+		}
+		if p.design(t, one.design).Releases[0].Released {
+			t.Fatalf("%s: Released before every destination has it", one.design)
+		}
 	}
 }
 
