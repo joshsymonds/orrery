@@ -54,6 +54,7 @@ type Controller struct {
 	log         *slog.Logger
 	mu          sync.Mutex
 	locks       map[string]*lock
+	snapshots   map[string]chan struct{} // under mu, only during snapshot admission or cleanup
 	checking    sync.Map
 	executions  sync.Map // live execution id to Design id, never an authority cache
 	wake        chan struct{}
@@ -416,6 +417,7 @@ func New(
 	return &Controller{
 		db:          db,
 		locks:       make(map[string]*lock),
+		snapshots:   make(map[string]chan struct{}),
 		steps:       steps,
 		root:        filepath.Join(dir, "delivery"),
 		host:        host,

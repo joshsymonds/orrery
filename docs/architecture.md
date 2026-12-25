@@ -34,8 +34,8 @@ notifications. An unavailable receipt can leave the outcome uncertain. The sourc
 private binding snapshot are separate from model-visible evidence.
 
 An Engineer and each Implementer work in linked Git worktrees. The controller checks ancestry and ownership
-and retains exact revisions under Git refs. Review and required checks use separate checkouts of the assembled
-commit. [Bounded Review](delivery/bounded-review.md) stores assignments, mapped ranges, coverage gaps and outcomes
+and retains exact revisions under Git refs. Static Reviewers share a read-only checkout of the assembled
+commit on each host. Experiments and writers keep separate worktrees. [Bounded Review](delivery/bounded-review.md) stores assignments, mapped ranges, coverage gaps and outcomes
 in the Design. The controller joins sealed returns, using the same step IDs
 after restart. Each independent step receives a stage-specific projection. Publication records intent before installation, then records destination observations. A restart
 cannot infer success from an attempt. The Director records fulfillment against actual Releases. Closed records

@@ -56,8 +56,12 @@ the invocation. Restore a replaced source or explicitly approve the environment 
 
 The node must allow the absolute Delivery directory under the controller's configured state path
 on that machine. The node needs Git, the chosen model tools and the approved project environment.
-The controller keeps the agreed source. Each remote invocation gets an independent repository
-and a linked worktree at its exact revision. Prepared trees use the preparation execution ID.
+The controller keeps the agreed source. Static Reviewers on the same host share one read-only
+checkout per source repository and exact commit. A remote reader uses the transferred repository
+directly. Each reader keeps its own session, checkout fingerprint and evidence. The controller checks
+open step records before cleanup so a restart or a held reader preserves the snapshot.
+Writers, experimental execution and other remote roles keep private repositories and linked worktrees.
+Prepared trees use the preparation execution ID.
 The Director and independent Review roles run read-only. Mapping, discovery, materiality,
 verification, assessment, convergence and closure use the native Review handoffs. Remote role tools require a
 node that authenticates the calling holder and a matching active step on the admitted host.
@@ -66,6 +70,7 @@ Agreement and Control stay on the private owner socket.
 The controller verifies ancestry and ownership against retained commits. Assignment contributions
 and integrated Changes are transferred into the Engineer's repository for assembly. Returning work
 does not check out a new revision in the owner's source. Cleanup waits for workspace captures and
-keeps dirty or unverified checkouts for inspection. Cleanup is best effort. A disconnect can leave
+keeps dirty or unverified checkouts for inspection. Copies retain the original tag names and object IDs
+so unchanged release tags allow cleanup. Changed or additional refs preserve the copy. Cleanup is best effort. A disconnect can leave
 a worktree and its adjacent `-source` repository. Verify retention and inspect both before removing
 leftovers. Placement does not change publication destinations.

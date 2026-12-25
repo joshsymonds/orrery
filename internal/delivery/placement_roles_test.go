@@ -231,3 +231,107 @@ func TestPlacementPreparedReviewer(t *testing.T) {
 		}
 	}
 }
+
+func TestPlacementSharedReview(t *testing.T) {
+	f := newCheckFixture(t, "true", nil)
+	s := f.state(t)
+	ctx := t.Context()
+	f.steps = placementSteps(hostexec.Map{"build": hostexec.NewLocal()})
+	s.Placement = &v1.DesignPlacement{Host: "build"}
+	base := s.agreement().Base
+	roleGit(t, s.agreement().Repository, "tag", "v1", base)
+	place := func(stage string) *v1.Invocation {
+		t.Helper()
+		r := s.Reviews[0]
+		r.Stage = stage
+		s.task(r, "scope", nil, nil)
+		i := s.Invocations[len(s.Invocations)-1]
+		start := enginehost.StepStart{Host: "build", ReadOnly: true}
+		if err := f.placeRole(ctx, s, i, &start); err != nil {
+			t.Fatal(err)
+		}
+		i.Host, i.Workspace, i.State = start.Host, start.PreparedWorktree, running
+		return i
+	}
+	first := place(discovery)
+	scratch := filepath.Join(first.Workspace, "scratch")
+	if err := os.WriteFile(scratch, []byte("local work"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.placeRole(ctx, s, first, &enginehost.StepStart{Host: "build", ReadOnly: true}); err == nil {
+		t.Fatal("reused a dirty snapshot")
+	}
+	if err := os.Remove(scratch); err != nil {
+		t.Fatal(err)
+	}
+	second := place(discovery)
+	if first.Workspace != second.Workspace {
+		t.Fatalf("duplicated snapshot %s and %s", first.Workspace, second.Workspace)
+	}
+	if _, err := os.Stat(first.Workspace + "-source"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("static reader has a second source tree")
+	}
+	if strings.TrimSpace(roleGit(t, first.Workspace, "rev-parse", "v1")) != base {
+		t.Fatal("missing original tag")
+	}
+	other := v1.Invocation{Role: reviewer, Host: "another", Base: base}
+	if f.roleDir(s, &other) == first.Workspace {
+		t.Fatal("shared across hosts")
+	}
+	other.Host, other.Base = first.Host, strings.Repeat("a", len(base))
+	if f.roleDir(s, &other) == first.Workspace || place(experiment).Workspace == first.Workspace {
+		t.Fatal("shared across revisions or with experimental execution")
+	}
+	// Only the durable step row tells the recovering controller about its peer.
+	add := store.StepAdd{ID: second.Id, Host: second.Host, Agent: second.Profile, Prompt: "inspect", Revision: base,
+		Workspace: second.Workspace, Worktree: second.Workspace, ReadOnly: true}
+	if err := f.db.ApplyEngine(ctx, []store.EngineOp{add}, f.now()); err != nil {
+		t.Fatal(err)
+	}
+	recovered := f.state(t)
+	first.State = ended
+	f.releaseWorkspace(ctx, recovered, first)
+	if _, err := os.Stat(second.Workspace); err != nil {
+		t.Fatal("removed peer checkout", err)
+	}
+	if err := f.db.ApplyEngine(
+		ctx,
+		[]store.EngineOp{store.StepEnd{ID: second.Id, End: "stopped"}},
+		f.now(),
+	); err != nil {
+		t.Fatal(err)
+	}
+	second.State = ended
+	f.releaseWorkspace(ctx, recovered, second)
+	if _, err := os.Stat(second.Workspace); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("last reader left checkout", err)
+	}
+}
+
+func TestPlacementTagCleanup(t *testing.T) {
+	f := newCheckFixture(t, "true", nil)
+	s := f.state(t)
+	ctx := t.Context()
+	repo, base := s.agreement().Repository, s.agreement().Base
+	roleGit(t, repo, "-c", "user.name=Example", "-c", "user.email=a@example.org", "tag", "-am", "release", "v1", base)
+	dir := filepath.Join(f.root, "writer")
+	src := localSource(dir + "-source")
+	if err := copyRole(ctx, src, repo, dir, base); err != nil {
+		t.Fatal(err)
+	}
+	original := strings.TrimSpace(roleGit(t, src.Dir, "rev-parse", "v1"))
+	roleGit(t, src.Dir, "worktree", "remove", dir)
+	roleGit(t, src.Dir, "tag", "-f", "v1", base)
+	if discardSource(ctx, src, base) == nil {
+		t.Fatal("removed modified tag")
+	}
+	roleGit(t, src.Dir, "update-ref", "refs/tags/v1", original)
+	roleGit(t, src.Dir, "tag", "extra", base)
+	if discardSource(ctx, src, base) == nil {
+		t.Fatal("removed additional tag")
+	}
+	roleGit(t, src.Dir, "tag", "-d", "extra")
+	if err := discardSource(ctx, src, base); err != nil {
+		t.Fatalf("original tags prevented cleanup: %v", err)
+	}
+}

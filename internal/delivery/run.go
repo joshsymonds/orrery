@@ -184,6 +184,10 @@ func (c *Controller) launch(ctx context.Context, s *state, i *v1.Invocation) err
 		start.Conversation = true
 		start.Schema = ""
 	}
+	shared := staticReviewer(i) && s.latestPreparation(i, i.EnvironmentVersion) == nil
+	if shared {
+		defer c.lockSnapshot(c.roleDir(s, i))()
+	}
 	if start.Host != c.host {
 		if err := c.placeRole(ctx, s, i, &start); err != nil {
 			return c.placementFailure(ctx, s, err)
@@ -193,6 +197,19 @@ func (c *Controller) launch(ctx context.Context, s *state, i *v1.Invocation) err
 	if ctx.Err() != nil {
 		return fmt.Errorf("launch interrupted: %w", ctx.Err())
 	}
+	if err != nil && shared && start.PreparedWorktree != "" {
+		c.releaseSnapshot(ctx, s, start.Host, start.PreparedWorktree, i.Base)
+	}
+	return c.recordLaunch(ctx, s, i, start, err)
+}
+
+func (c *Controller) recordLaunch(
+	ctx context.Context,
+	s *state,
+	i *v1.Invocation,
+	start enginehost.StepStart,
+	err error,
+) error {
 	if err != nil {
 		c.cleanRole(ctx, s, i)
 		i.State = ended
@@ -1064,8 +1081,10 @@ func (c *Controller) launchPrepared(
 	var err error
 	repo := s.agreement().Repository
 	if start.Host == c.host && start.ReadOnly && i.Role == reviewer {
-		start.PreparedWorktree = c.roleDir(s, i)
-		err = workspace.Checkout(ctx, repo, start.PreparedWorktree, i.Base)
+		dir := c.roleDir(s, i)
+		if err = workspace.Checkout(ctx, repo, dir, i.Base); err == nil {
+			start.PreparedWorktree = dir
+		}
 	}
 	if start.Host == c.host && !start.ReadOnly {
 		start.Workspace = c.roleDir(s, i)

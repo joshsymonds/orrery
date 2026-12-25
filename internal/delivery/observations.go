@@ -266,7 +266,7 @@ func (s *state) captureEnvironment(i *v1.Invocation) string {
 }
 
 func (s *state) validateCapture(i *v1.Invocation, a *v1.Capture) error {
-	if i.Role == reviewer && !projectRole(i) {
+	if staticReviewer(i) {
 		return denied("Review is static")
 	}
 

@@ -56,15 +56,23 @@ func (c *Controller) placeRole(ctx context.Context, s *state, i *v1.Invocation, 
 		return enginehost.ErrHostUnreachable
 	}
 	dir := c.roleDir(s, i)
-	source := portable.Location{Host: h, Dir: dir + "-source"}
-	if a := s.latestPreparation(i, i.EnvironmentVersion); a == nil {
+	checkout := portable.Location{Host: h, Dir: dir}
+	a := s.latestPreparation(i, i.EnvironmentVersion)
+	if a == nil && staticReviewer(i) {
+		if failure := placeSnapshot(ctx, checkout, s.agreement().Repository, i.Base); failure != nil {
+			return failure
+		}
+		start.Workspace, start.PreparedWorktree = dir, dir
+		return nil
+	}
+	if a == nil {
+		source := portable.Location{Host: h, Dir: dir + "-source"}
 		if failure := copyRole(ctx, source, s.agreement().Repository, dir, i.Base); failure != nil {
 			return failure
 		}
 	} else if a.Host != start.Host || a.Status.Phase != passed {
 		return errors.New("preparation belongs to another host or did not pass")
 	}
-	checkout := portable.Location{Host: h, Dir: dir}
 	head, dirty, err := roleHead(ctx, checkout)
 	if err != nil {
 		return err

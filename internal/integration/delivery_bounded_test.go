@@ -97,6 +97,12 @@ func TestBoundedClean(t *testing.T) {
 	daemon := p.startOrreryd(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	peers := wave(t, p, p.repair(t))
+	snapshot := peers[0].Cwd
+	for _, peer := range peers[1:] {
+		if peer.Cwd != snapshot || peer.Session == peers[0].Session {
+			t.Fatal("expected independent readers of the same Candidate snapshot")
+		}
+	}
 	peers[0].run(
 		t,
 		fields{
@@ -144,6 +150,9 @@ func TestBoundedClean(t *testing.T) {
 	r := p.next(t, "Reviewer", "materiality")
 	r.finish(t, "done", "All five independent challenges passed")
 	s := p.fulfill(t, p.ship(t))
+	if _, err := os.Stat(snapshot); !os.IsNotExist(err) {
+		t.Fatalf("snapshot after Review: %v", err)
+	}
 	reviewWork(t, p, s, map[string]int{"discovery": 5, "materiality": 1})
 	before := p.inspect(t, 0)
 	wantExit(t, daemon.stop(t), 0)

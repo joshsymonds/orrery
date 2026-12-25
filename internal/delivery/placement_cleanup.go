@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"path/filepath"
 	"strings"
 
@@ -11,7 +12,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/portable"
 )
 
-// A remote checkout and its independent copy belong to one invocation.
+// A private remote checkout and its independent copy belong to one invocation.
 // Never force-remove a changed checkout or erase an unrelated repository.
 func (c *Controller) releaseRemote(ctx context.Context, host, dir, base, retained string) {
 	if filepath.Dir(dir) != c.root {
@@ -48,27 +49,49 @@ func (c *Controller) removeRemote(ctx context.Context, host, dir, base, retained
 	return discardSource(ctx, source, base)
 }
 
-func discardSource(ctx context.Context, source portable.Location, base string) error {
+func cleanSource(ctx context.Context, source portable.Location, base string) error {
+	marker, err := source.Host.ReadRooted(ctx, source.Dir, ".git/orrery-copy")
+	if err != nil || !strings.HasPrefix(string(marker), base+" ") {
+		return errors.New("unrecognized role source")
+	}
 	value, err := roleCommand(ctx, source, "rev-parse", "HEAD")
 	if err != nil || value != base {
 		return errors.New("changed source HEAD")
 	}
-	status, err := roleCommand(ctx, source, "status", "--porcelain", "--ignored")
+	status, err := roleCommand(ctx, source, "status", "--porcelain", "--untracked-files=all", "--ignored")
 	if err != nil || status != "" {
 		return errors.New("changed source checkout")
+	}
+	return nil
+}
+
+func discardSource(ctx context.Context, source portable.Location, base string) error {
+	if err := cleanSource(ctx, source, base); err != nil {
+		return err
 	}
 	list, err := roleCommand(ctx, source, "worktree", "list", "--porcelain")
 	if err != nil || strings.Count(list, "worktree ") != 1 {
 		return errors.New("other worktrees present")
 	}
-	refs, err := roleCommand(ctx, source, "for-each-ref", "--format=%(refname)")
+	// The transfer installs the original reachable tags, including annotated tag objects.
+	// Any other ref outside the retained namespace could represent local work.
+	tags, err := source.Host.ReadRooted(ctx, source.Dir, ".git/orrery-tags")
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("read copied tags: %w", err)
+	}
+	refs, err := roleCommand(
+		ctx,
+		source,
+		"for-each-ref",
+		"--sort=refname",
+		"--exclude=refs/orrery/retained/*",
+		"--format=create %(refname) %(objectname)",
+	)
 	if err != nil {
 		return err
 	}
-	for ref := range strings.SplitSeq(refs, "\n") {
-		if ref != "" && !strings.HasPrefix(ref, "refs/orrery/retained/") {
-			return errors.New("additional references present")
-		}
+	if refs != strings.TrimSuffix(string(tags), "\n") {
+		return errors.New("changed source references")
 	}
 	if err = source.Host.RemoveAll(ctx, source.Dir); err != nil {
 		return fmt.Errorf("remove role source: %w", err)

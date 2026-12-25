@@ -77,9 +77,14 @@ func (c *Controller) releaseWorkspace(ctx context.Context, s *state, i *v1.Invoc
 	if i == nil || i.State != ended || s.usingWorkspace(i) {
 		return
 	}
+	if staticReviewer(i) && i.Workspace == c.snapshotDir(s, i) {
+		defer c.lockSnapshot(i.Workspace)()
+		c.releaseSnapshot(ctx, s, i.Host, i.Workspace, i.Base)
+		return
+	}
 	c.cleanRole(ctx, s, i)
 	if s.remote(i) {
-		if i.Workspace == c.roleDir(s, i) {
+		if i.Workspace == c.roleDir(s, i) || i.Workspace == filepath.Join(c.root, i.Id) {
 			c.releaseRemote(ctx, i.Host, i.Workspace, i.Base, i.Revision)
 		}
 		return
@@ -157,6 +162,9 @@ func (c *Controller) preparedDir(a *v1.CommandAttempt) string {
 func (c *Controller) roleDir(s *state, i *v1.Invocation) string {
 	if a := s.latestPreparation(i, i.EnvironmentVersion); a != nil {
 		return c.preparedDir(a)
+	}
+	if staticReviewer(i) {
+		return c.snapshotDir(s, i)
 	}
 	return filepath.Join(c.root, i.Id)
 }

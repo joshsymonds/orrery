@@ -182,9 +182,8 @@ func (snap snapshot) verify(ctx context.Context, to Location) error {
 
 const restore = `
  if test "$4" != -; then
-   git cat-file blob "$4" > .git/tags
-   git update-ref --stdin < .git/tags
-   rm -- .git/tags
+   git cat-file blob "$4" > .git/orrery-tags
+   git update-ref --stdin < .git/orrery-tags
  fi
  git update-ref --no-deref HEAD "$1"
  git read-tree "$3"
