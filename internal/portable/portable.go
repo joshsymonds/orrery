@@ -81,7 +81,7 @@ func Copy(ctx context.Context, from, to Location, revision string) error {
 		return fmt.Errorf("portable: invalid destination %q", to.Dir)
 	}
 	source := scratch(from)
-	snap, err := source.capture(ctx, revision)
+	snap, err := source.capture(ctx, revision, true)
 	if err != nil {
 		return err
 	}
@@ -124,7 +124,7 @@ func (snap snapshot) install(ctx context.Context, source area, to Location) (err
 	if transferErr := transfer(ctx, source, target, snap, true); transferErr != nil {
 		return transferErr
 	}
-	if _, err = stage.run(ctx, nil, restore, snap.head, snap.index, snap.work); err != nil {
+	if _, err = stage.run(ctx, nil, restore, snap.head, snap.index, snap.work, snap.tags); err != nil {
 		return err
 	}
 	if verifyErr := snap.verify(ctx, stage); verifyErr != nil {
@@ -141,7 +141,7 @@ func Retain(ctx context.Context, from, to Location, revision string) error {
 		return errors.New("portable: retain requires a commit")
 	}
 	source := scratch(from)
-	snap, err := source.capture(ctx, revision)
+	snap, err := source.capture(ctx, revision, false)
 	if err != nil {
 		return err
 	}
@@ -157,7 +157,7 @@ func Retain(ctx context.Context, from, to Location, revision string) error {
 	return err
 }
 
-type snapshot struct{ head, index, work string }
+type snapshot struct{ head, index, work, tags string }
 
 func (snap snapshot) verify(ctx context.Context, to Location) error {
 	marker, err := to.Host.ReadRooted(ctx, to.Dir, ".git/orrery-copy")
@@ -168,7 +168,7 @@ func (snap snapshot) verify(ctx context.Context, to Location) error {
 		return fmt.Errorf("portable: unrelated destination %s", to.Dir)
 	}
 	check := scratch(to)
-	got, err := check.capture(ctx, "")
+	got, err := check.capture(ctx, "", true)
 	if err != nil {
 		return err
 	}
@@ -181,6 +181,11 @@ func (snap snapshot) verify(ctx context.Context, to Location) error {
 }
 
 const restore = `
+ if test "$4" != -; then
+   git cat-file blob "$4" > .git/tags
+   git update-ref --stdin < .git/tags
+   rm -- .git/tags
+ fi
  git update-ref --no-deref HEAD "$1"
  git read-tree "$3"
  tmp=.git

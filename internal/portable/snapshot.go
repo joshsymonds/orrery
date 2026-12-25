@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -38,18 +39,18 @@ func (a area) discard(ctx context.Context) {
 	}
 }
 
-func (a area) capture(ctx context.Context, revision string) (snapshot, error) {
-	raw, err := a.run(ctx, nil, rootCheck+locate+capture, a.name, revision)
+func (a area) capture(ctx context.Context, revision string, includeTags bool) (snapshot, error) {
+	raw, err := a.run(ctx, nil, rootCheck+locate+capture, a.name, revision, strconv.FormatBool(includeTags))
 	if err != nil {
 		return snapshot{}, err
 	}
 	ids := strings.Fields(string(raw))
-	const snapshotFields = 3
+	const snapshotFields = 4
 	if len(ids) != snapshotFields {
 		a.discard(ctx)
 		return snapshot{}, fmt.Errorf("portable: invalid snapshot %q", raw)
 	}
-	return snapshot{head: ids[0], index: ids[1], work: ids[2]}, nil
+	return snapshot{head: ids[0], index: ids[1], work: ids[2], tags: ids[3]}, nil
 }
 
 // Use an alternate object directory and private index. Even write-tree and
@@ -100,6 +101,15 @@ const capture = `
    git ls-tree -r "$tree" > "$tmp/entries"
    if grep -q '^160000 ' "$tmp/entries"; then fail "submodules and nested repositories are unsupported"; fi
  done
- echo "$head $index $work"
+ # Snapshot tag names and their original object IDs together. Keep the
+ # manifest in the private object directory, even for a clean revision.
+ tags=-
+ if test "$2" = true; then
+   git for-each-ref --sort=refname --merged="$head" --format='create %(refname) %(objectname)' refs/tags > "$tmp/tags"
+   if test -s "$tmp/tags"; then
+     tags=$(GIT_OBJECT_DIRECTORY="$tmp/objects" git hash-object -w "$tmp/tags")
+   fi
+ fi
+ echo "$head $index $work $tags"
  trap - EXIT
 `

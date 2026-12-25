@@ -69,8 +69,11 @@ func TestDeliveryPortableRescue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	p.git(t, "tag", "-am", "Prior release", "v1.0.0", p.base)
 	witness := fmt.Sprintf(`
 test "$WORKSPACE" = "$PWD" || exit 76
+test "$(git tag --merged HEAD --sort=-v:refname)" = v1.0.0 || exit 78
+test "$(git cat-file -t refs/tags/v1.0.0)" = tag || exit 79
 case "$PWD" in %q/*) git merge-base --is-ancestor %s HEAD ;; *) exit 77 ;; esac
 `, filepath.Join(p.root, "destination"), p.base)
 	script = append([]byte(strings.TrimSuffix(string(script), "\n")), []byte(" || exit 1"+witness)...)

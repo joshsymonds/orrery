@@ -61,7 +61,7 @@ func transfer(ctx context.Context, source, target area, s snapshot, fresh bool) 
 			base = ""
 		}
 	}
-	if base == s.head && s.index == s.work {
+	if base == s.head && s.index == s.work && s.tags == "-" {
 		tree, err := target.run(ctx, nil, `git rev-parse "$1^{tree}"`, base)
 		if err != nil {
 			return err
@@ -70,7 +70,7 @@ func transfer(ctx context.Context, source, target area, s snapshot, fresh bool) 
 			return nil
 		}
 	}
-	raw, err := source.run(ctx, nil, locate+objects+pack, source.name, s.head, s.index, s.work, base)
+	raw, err := source.run(ctx, nil, locate+objects+pack, source.name, s.head, s.index, s.work, base, s.tags)
 	if err != nil {
 		return err
 	}
@@ -93,14 +93,23 @@ const seedBase = `
 `
 
 const pack = `
+ # Include the tag objects themselves, even when a local seed supplies
+ # every commit. Walking only HEAD would lose annotations and signatures.
+ echo "$1" > "$tmp/revs"
+ if test "$5" != -; then
+   echo "$5" >> "$tmp/revs"
+   cut -d ' ' -f 3 "$tmp/tags" >> "$tmp/revs"
+ fi
  if test -z "$4"; then
-   printf '%s\n' "$1" "$2" "$3" | git pack-objects --stdout --revs > "$tmp/pack"
+   printf '%s\n' "$2" "$3" >> "$tmp/revs"
+   git pack-objects --stdout --revs < "$tmp/revs" > "$tmp/pack"
  else
    # A negative commit excludes ancestors in the commit walk, but Git
    # still walks explicit tree arguments in full. Subtract the HEAD tree
    # locally so dirty files cannot cause a second copy of the checkout.
    export LC_ALL=C
-   git rev-list --objects --no-object-names "$1" "^$4" > "$tmp/send"
+   echo "^$4" >> "$tmp/revs"
+   git rev-list --objects --no-object-names --stdin < "$tmp/revs" > "$tmp/send"
    git rev-list --objects --no-object-names "$1^{tree}" > "$tmp/head"
    git rev-list --objects --no-object-names "$2" "$3" > "$tmp/dirty"
    sort -u -o "$tmp/head" "$tmp/head"

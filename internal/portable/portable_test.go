@@ -57,6 +57,7 @@ func TestFleetTransfer(t *testing.T) {
 	src := portable.Location{Host: f.Hosts["a"], Dir: filepath.Join(f.Roots["a"], "source ' repo")}
 	dst := portable.Location{Host: f.Hosts["b"], Dir: filepath.Join(f.Roots["b"], "new", "repo")}
 	base := repo(t, src.Dir)
+	git(t, src.Dir, "tag", "-am", "Release notes", "v1")
 	data := make([]byte, 5<<20)
 	_, err := rand.Read(data)
 	must(t, err)
@@ -64,6 +65,7 @@ func TestFleetTransfer(t *testing.T) {
 	git(t, src.Dir, "add", "big")
 	git(t, src.Dir, "commit", "-qm", "binary")
 	head := git(t, src.Dir, "rev-parse", "HEAD")
+	git(t, src.Dir, "tag", "baseline", head)
 	write(t, src.Dir, "file", "index")
 	git(t, src.Dir, "add", "file")
 	write(t, src.Dir, "file", "work")
@@ -77,6 +79,21 @@ func TestFleetTransfer(t *testing.T) {
 	before := git(t, src.Dir, "status", "--porcelain", "-z")
 	start := time.Now()
 	must(t, portable.Copy(ctx, src, dst, ""))
+	if got := git(
+		t,
+		dst.Dir,
+		"show-ref",
+		"--tags",
+		"--dereference",
+	); got != git(
+		t,
+		src.Dir,
+		"show-ref",
+		"--tags",
+		"--dereference",
+	) {
+		t.Fatalf("release tags or annotated objects changed: %s", got)
+	}
 	trips := f.RoundTrips(t, "a") + f.RoundTrips(t, "b")
 	t.Logf("cold 5 MiB + 100 untracked: %d host calls in %v", trips, time.Since(start))
 	if trips >= 100 {
@@ -117,7 +134,11 @@ func TestFleetTransfer(t *testing.T) {
 	must(t, portable.Copy(ctx, src, dst, ""))
 	git(t, dst.Dir, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "-qm", "remote")
 	tip := git(t, dst.Dir, "rev-parse", "HEAD")
+	git(t, dst.Dir, "tag", "worker-only")
 	must(t, portable.Retain(ctx, dst, src, tip))
+	if git(t, src.Dir, "tag", "-l", "worker-only") != "" {
+		t.Fatal("retaining a commit imported a worker tag")
+	}
 	ref := "refs/orrery/retained/" + tip
 	git(t, src.Dir, "update-ref", "-d", ref)
 	must(t, portable.Retain(ctx, dst, src, tip))
@@ -130,6 +151,30 @@ func TestFleetTransfer(t *testing.T) {
 	}
 	if portable.Retain(ctx, dst, src, strings.Repeat("1", 40)) == nil {
 		t.Fatal("accepted missing commit")
+	}
+}
+
+func TestReleaseTagsOnSeededCopy(t *testing.T) {
+	src := portable.Location{Host: hostexec.NewLocal(), Dir: t.TempDir()}
+	dst := portable.Location{Host: src.Host, Dir: filepath.Join(t.TempDir(), "copy")}
+	base := repo(t, src.Dir)
+	git(t, src.Dir, "tag", "-am", "Release notes", "v1")
+	git(t, src.Dir, "tag", "stable")
+	git(t, src.Dir, "commit", "--allow-empty", "-qm", "later")
+	git(t, src.Dir, "tag", "v2")
+	git(t, src.Dir, "pack-refs", "--all")
+	must(t, portable.Copy(t.Context(), src, dst, base))
+	if got := git(t, dst.Dir, "tag", "--merged", "HEAD", "--sort=refname"); got != "stable\nv1" {
+		t.Fatalf("release tags at base = %q", got)
+	}
+	if git(t, dst.Dir, "tag", "-l", "v2") != "" ||
+		git(t, dst.Dir, "rev-parse", "refs/tags/v1") != git(t, src.Dir, "rev-parse", "refs/tags/v1") {
+		t.Fatal("copy imported a future release or rewrote an annotated tag")
+	}
+	must(t, portable.Copy(t.Context(), src, dst, base))
+	git(t, dst.Dir, "tag", "-d", "stable")
+	if portable.Copy(t.Context(), src, dst, base) == nil {
+		t.Fatal("accepted incomplete tags on retry")
 	}
 }
 

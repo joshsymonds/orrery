@@ -17,8 +17,12 @@ checkouts. Use the same destination when reconciling a lost response.
   index. The other records the working files, including nonignored untracked files.
   A temporary index and object store keep this operation out of the source index,
   refs and permanent objects.
+- Both forms copy tags pointing at the selected commit or its ancestors. Lightweight
+  tags keep their targets. Annotated tags keep their exact Git objects, including
+  signatures. Release checks using `git tag --merged HEAD` can run offline. Tags
+  from later or unrelated history stay behind.
 - The receiver creates a standalone repository with detached HEAD. It checks out
-  the working tree, restores the index, verifies the three IDs and checks history
+  the working tree, restores the index, verifies the three IDs and tag set, and checks history
   connectivity. It then publishes the directory with a same-parent no-clobber move.
   No origin, branch names, hooks, personal configuration or credentials are installed.
 
@@ -32,7 +36,7 @@ record of that transition.
 
 Pass a full commit ID to `Retain` and an existing target repository. After checking
 that the history is present, it creates `refs/orrery/retained/<commit-id>`. The operation
-leaves HEAD, the index and working files alone. Repeating it repairs a missing ref.
+leaves HEAD, tags, the index and working files alone. Repeating it repairs a missing ref.
 An occupied ref naming a different commit fails the update.
 
 ## Transport and recovery
