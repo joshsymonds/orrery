@@ -489,6 +489,8 @@ func roleCalls(t *testing.T) []roleCall {
 		"attempt",
 		"batch",
 		"environment",
+		"shipping",
+		"acceptance",
 	}
 	calls := make(
 		[]roleCall,
@@ -507,7 +509,7 @@ func roleCalls(t *testing.T) []roleCall {
 	for action, value := range map[string]string{
 		"commission":  `{"id":"c1","objective":"x","blueprints":["b"],"owned":["a"],"revision":"r","target":"Accepted"}`,
 		"delegate":    `{"id":"a1","title":"t","brief":"x","owned":["a"],"base":"r"}`,
-		"submit":      `{"id":"k1","changes":["c1"],"inputs":["i"],"base":"r"}`,
+		"submit":      `{"id":"k1","changes":["c1"],"inputs":["i"],"base":"r","package":{"digest":"sha256:0","size":"1"}}`,
 		"observe":     evidence,
 		"finding":     evidence,
 		"note":        `"context"`,
@@ -531,6 +533,9 @@ func roleCalls(t *testing.T) []roleCall {
 		"claim":       `{"failure":"incorrect output","anchor":"empty","reproduce":"./list"}`,
 		"verdict":     `{"finding":"f1","result":"confirmed","evidence":"printed null"}`,
 		"discovery":   `{"candidate":"fixed","risk":"missing coverage"}`,
+		"relate":      `{"kind":"companion","change":"c1","withDesign":"notes","withChange":"n1","reason":"one announcement"}`,
+		"request":     `"k1"`,
+		"rollout":     `{"candidate":"k1","reason":"smoke fails","rollback":["d"]}`,
 	} {
 		args := `{"operationId":"op-1","designId":"list","generation":2,"` + action + `":` + value + `}`
 		request := &v1.ActRequest{}
