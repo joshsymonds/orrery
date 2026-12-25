@@ -75,14 +75,14 @@ func (s *state) resolveQuestions(r *v1.Review, now time.Time) {
 func (s *state) resolveAssessment(r *v1.Review, t *v1.ReviewTask, now time.Time) {
 	for _, v := range t.Verdicts {
 		switch v.Result {
-		case blockingClaim:
+		case blockingClaim, correctClaim:
 			r.Blockers = append(r.Blockers, v.Finding)
 		case claimGap:
 			s.incomplete(r, "unresolved material question "+v.Finding, now)
 			return
 		}
 	}
-	s.finalTask(r, decision, now)
+	s.finishMateriality(r, t, now)
 }
 
 func (s *state) measure(r *v1.Review, ids []string) {

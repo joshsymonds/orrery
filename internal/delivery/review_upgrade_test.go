@@ -144,6 +144,7 @@ func quotaHandoff() (*state, *v1.Review) {
 	for _, stage := range []string{discovery, materiality} {
 		r.Stage = stage
 		task := s.task(r, stage, nil, []string{"original"})
+		task.Scored = false
 		task.Sealed = 600
 		if stage == materiality {
 			task.Verdicts = []*v1.Verdict{{Finding: "original", Result: blockingClaim, Evidence: "data loss"}}

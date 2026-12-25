@@ -203,9 +203,9 @@ func inspectParts(role string) []string {
 	switch role {
 	case experimentRole:
 		return append(parts, "observations", "attempt")
-	case materialityRole, "assessment":
+	case materialityRole, assessmentRole:
 		return append(parts, "observations", "findings", "work")
-	case "closure", decisionField:
+	case closureRole, decisionField:
 		return append(parts, "observations")
 	}
 	return parts

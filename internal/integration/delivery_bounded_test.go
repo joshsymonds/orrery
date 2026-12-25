@@ -19,12 +19,19 @@ func boundedProject(t *testing.T) *deliveryProject {
 	return p
 }
 
+func reviewRating() fields {
+	return fields{"impact": 3, "reach": 1, "frequency": 2, "persistence": 1}
+}
+
 func wave(t *testing.T, p *deliveryProject, rev string) []*deliveryPeer {
 	t.Helper()
-	peers := make([]*deliveryPeer, 4)
+	peers := make([]*deliveryPeer, 5)
 	scopes := map[string]string{
-		"conformance": "unrequested limits", "specified protective controls": "test evidence",
-		"performance": "representative load", "test parsimony": "tautologies",
+		"conformance":                   "missing behavior",
+		"rigidity":                      "unrequested limits",
+		"specified protective controls": "test evidence",
+		"performance":                   "representative load",
+		"test parsimony":                "tautologies",
 	}
 	for j := range peers {
 		r := p.next(t, "Reviewer", "discovery")
@@ -134,10 +141,10 @@ func TestBoundedClean(t *testing.T) {
 		}
 		r.finish(t, "done", "Exercised empty and populated lists. No gaps.")
 	}
-	r := p.next(t, "Reviewer", "decision")
-	r.finish(t, "accepted", "All four independent challenges passed")
+	r := p.next(t, "Reviewer", "materiality")
+	r.finish(t, "done", "All five independent challenges passed")
 	s := p.fulfill(t, p.ship(t))
-	reviewWork(t, p, s, map[string]int{"discovery": 4, "decision": 1})
+	reviewWork(t, p, s, map[string]int{"discovery": 5, "materiality": 1})
 	before := p.inspect(t, 0)
 	wantExit(t, daemon.stop(t), 0)
 	daemon = p.startOrreryd(t, true)
@@ -145,7 +152,7 @@ func TestBoundedClean(t *testing.T) {
 	if after := p.inspect(t, 0); after.Version != before.Version {
 		t.Fatal("work after Delivered", after)
 	}
-	reviewWork(t, p, s, map[string]int{"discovery": 4, "decision": 1})
+	reviewWork(t, p, s, map[string]int{"discovery": 5, "materiality": 1})
 	if len(s.Reviews) != 1 || s.Reviews[0].Execution != r.Session || len(s.Findings) != 0 ||
 		len(s.Candidates[0].Checks) != 0 {
 		t.Fatal(s)
@@ -169,7 +176,25 @@ func boundedDefect(t *testing.T, delay, interrupted bool) {
 	e.act(t, "submit", "submit", fields{"id": "bad"})
 	e.finish(t, "ready", "List")
 	peers := wave(t, p, rev)
-	claim := fields{"failure": "Empty list produces [null]", "anchor": "list:2", "reproduce": "./list"}
+	claim := fields{
+		"rating":    reviewRating(),
+		"failure":   "Empty list produces [null]",
+		"anchor":    "list:2",
+		"reproduce": "./list",
+	}
+	peers[0].run(
+		t,
+		fields{
+			"tool": "delivery_act",
+			"input": fields{
+				"designId":    "list",
+				"generation":  1,
+				"operationId": "unrated",
+				"claim":       fields{"failure": "empty", "anchor": "list", "reproduce": "list"},
+			},
+		},
+		false,
+	)
 	peers[0].act(t, "first", "claim", claim)
 	peers[0].run(
 		t,
@@ -184,12 +209,23 @@ func boundedDefect(t *testing.T, delay, interrupted bool) {
 		t,
 		"pop",
 		"claim",
-		fields{"failure": "Populated list drops input", "anchor": "list:2", "reproduce": "./list 3"},
+		fields{
+			"rating":    reviewRating(),
+			"failure":   "Populated list drops input",
+			"anchor":    "list:2",
+			"reproduce": "./list 3",
+		},
 	)
 	for _, r := range peers {
 		r.finish(t, "done", "private-finder-text")
 	}
 	m := p.next(t, "Reviewer", "materiality")
+	for _, part := range []string{"findings", "work"} {
+		view := m.run(t, fields{"tool": "delivery_inspect", "input": fields{"designId": "list", "part": part}}, true)
+		if strings.Contains(view, "persistence") || strings.Contains(view, "private-finder-text") {
+			t.Fatal("Discovery leaked to Materiality", view)
+		}
+	}
 	index := m.run(
 		t,
 		fields{"tool": "delivery_inspect", "input": fields{"designId": "list", "part": "observations"}},
@@ -211,18 +247,25 @@ func boundedDefect(t *testing.T, delay, interrupted bool) {
 		t.Fatal(m.Prompt)
 	}
 	s := p.inspect(t, 0).Design
-	if len(s.Findings) != 3 || s.Findings[1].DuplicateOf != "first" || s.Findings[2].DuplicateOf != "" {
+	if len(s.Findings) != 3 || s.Findings[0].Claim.GetRating().GetImpact() != 3 ||
+		s.Findings[1].DuplicateOf != "first" ||
+		s.Findings[2].DuplicateOf != "" {
 		t.Fatal(s.Findings)
 	}
 	id := s.Findings[0].Id
-	m.act(t, "weigh", "verdict", fields{"finding": id, "result": "blocking", "evidence": "private-impact"})
-	m.act(t, "weigh-pop", "verdict", fields{"finding": "pop", "result": "blocking", "evidence": "private-reach"})
+	m.act(
+		t,
+		"weigh",
+		"verdict",
+		fields{"finding": id, "rating": reviewRating(), "result": "correct", "evidence": "private-impact"},
+	)
+	m.act(
+		t,
+		"weigh-pop",
+		"verdict",
+		fields{"finding": "pop", "rating": reviewRating(), "result": "correct", "evidence": "private-reach"},
+	)
 	m.finish(t, "done", "private-assessment")
-	d := p.next(t, "Reviewer", "decision")
-	if !strings.Contains(d.Prompt, "private-impact") {
-		t.Fatal(d.Prompt)
-	}
-	d.finish(t, "changes_requested", "Correct empty case")
 	e = p.next(t, "Engineer", "correction")
 	s = p.inspect(t, 0).Design
 	var notices int
@@ -246,16 +289,15 @@ func boundedDefect(t *testing.T, delay, interrupted bool) {
 	e.finish(t, "ready", "Corrected")
 	r := p.next(t, "Reviewer", "closure")
 	wantWork := map[string]int{
-		"discovery":   4,
+		"discovery":   5,
 		"materiality": 1,
 
-		"decision":   1,
 		"correction": 1,
 		"closure":    1,
 	}
 	if interrupted {
 		r.finish(t, "inconclusive", "lost test evidence")
-		d = p.next(t, "Director", "Review incomplete")
+		d := p.next(t, "Director", "Review incomplete")
 		d.act(
 			t,
 			"risk",
@@ -298,8 +340,8 @@ func TestBoundedNoDeadline(t *testing.T) {
 	for _, peer := range peers[1:] {
 		peer.finish(t, "done", "verified")
 	}
-	p.next(t, "Reviewer", "decision").finish(t, "accepted", "independent verification")
-	reviewWork(t, p, p.fulfill(t, p.ship(t)), map[string]int{"discovery": 4, "decision": 1})
+	p.next(t, "Reviewer", "materiality").finish(t, "done", "independent verification")
+	reviewWork(t, p, p.fulfill(t, p.ship(t)), map[string]int{"discovery": 5, "materiality": 1})
 }
 
 func TestBoundedRecovery(t *testing.T) {
@@ -355,7 +397,7 @@ func TestBoundedRecovery(t *testing.T) {
 		t.Fatal("third pass")
 	}
 	s := p.inspect(t, 0).Design
-	reviewWork(t, p, s, map[string]int{"discovery": 8})
+	reviewWork(t, p, s, map[string]int{"discovery": 10})
 	if len(s.Reviews) != 2 || s.Reviews[1].Remaining != 0 ||
 		s.Reviews[1].Deadline != 0 ||
 		len(s.Releases) > 0 {
@@ -397,7 +439,7 @@ func TestBoundedSupersession(t *testing.T) {
 			t.Fatal(s)
 		}
 	}
-	reviewWork(t, p, p.inspect(t, 0).Design, map[string]int{"discovery": 4})
+	reviewWork(t, p, p.inspect(t, 0).Design, map[string]int{"discovery": 5})
 }
 
 func TestBoundedLegacyLimits(t *testing.T) {
@@ -419,9 +461,9 @@ func TestBoundedLegacyLimits(t *testing.T) {
 	for _, peer := range wave(t, p, rev) {
 		peer.finish(t, "done", "verified")
 	}
-	p.next(t, "Reviewer", "decision").finish(t, "accepted", "reviewed")
+	p.next(t, "Reviewer", "materiality").finish(t, "done", "reviewed")
 	p.next(t, "Director", "accepted")
-	reviewWork(t, p, p.inspect(t, 0).Design, map[string]int{"discovery": 4, "decision": 1})
+	reviewWork(t, p, p.inspect(t, 0).Design, map[string]int{"discovery": 5, "materiality": 1})
 }
 
 func TestBoundedAssembly(t *testing.T)      { boundedAssembly(t, false) }
@@ -459,14 +501,24 @@ func boundedAssembly(t *testing.T, mixed bool) {
 		t,
 		"wire-format",
 		"claim",
-		fields{"failure": "wire incompatible with list", "anchor": "wire", "reproduce": "cat wire"},
+		fields{
+			"rating":    reviewRating(),
+			"failure":   "wire incompatible with list",
+			"anchor":    "wire",
+			"reproduce": "cat wire",
+		},
 	)
 	if mixed {
 		peers[1].act(
 			t,
 			"list-format",
 			"claim",
-			fields{"failure": "list output misses wire", "anchor": "list", "reproduce": "./list"},
+			fields{
+				"rating":    reviewRating(),
+				"failure":   "list output misses wire",
+				"anchor":    "list",
+				"reproduce": "./list",
+			},
 		)
 	}
 	for _, r := range peers {
@@ -478,12 +530,13 @@ func boundedAssembly(t *testing.T, mixed bool) {
 	}
 	m := p.next(t, "Reviewer", "materiality")
 	for _, id := range ids {
-		m.act(t, "block-"+id, "verdict", fields{"finding": id, "result": "blocking", "evidence": "incompatible"})
+		v := fields{"finding": id, "rating": reviewRating(), "result": "correct", "evidence": "incompatible"}
+		if id == "wire-format" {
+			v["change"] = "wire"
+		}
+		m.act(t, "block-"+id, "verdict", v)
 	}
 	m.finish(t, "done", "incompatible")
-	d = p.next(t, "Reviewer", "decision")
-	d.act(t, "route", "correct", fields{"change": "wire", "finding": "wire-format"})
-	d.finish(t, "changes_requested", "fix wire")
 	if mixed {
 		a, b = p.pair(t, "Engineer", "correction", "Assemble list")
 		if strings.Contains(a.Prompt, "Subject: change wire") {
@@ -561,7 +614,7 @@ PY`)
 	if !strings.Contains(planner.Prompt, "SharedReader") || !strings.Contains(planner.Prompt, "SharedWriter") {
 		t.Fatal("missing resolved dependencies", planner.Prompt)
 	}
-	count := 8
+	count := 10
 	questions := []fields{}
 	if extra {
 		questions = append(
@@ -596,31 +649,42 @@ PY`)
 		peers = append(peers, r)
 	}
 	s := p.inspect(t, 0).Design
-	if len(s.Reviews[0].Assignments) != count+1 || targeted != count-8 {
+	if len(s.Reviews[0].Assignments) != count+1 || targeted != count-10 {
 		t.Fatal("wrong assignments", s.Reviews[0].Assignments, targeted)
 	}
 	for _, r := range peers {
 		r.finish(t, "done", "checked both interfaces")
 	}
-	p.next(t, "Reviewer", "decision").finish(t, "accepted", "interactions covered")
+	p.next(t, "Reviewer", "materiality").finish(t, "done", "interactions covered")
 	p.next(t, "Director", "accepted")
-	reviewWork(t, p, p.inspect(t, 0).Design, map[string]int{"mapping": 1, "discovery": count, "decision": 1})
+	reviewWork(t, p, p.inspect(t, 0).Design, map[string]int{"mapping": 1, "discovery": count, "materiality": 1})
 }
 
 func TestBoundedExperiment(t *testing.T) {
-	for _, outcome := range []string{"excluded", "gap"} {
+	for _, outcome := range []string{"dismiss", "gap"} {
 		t.Run(outcome, func(t *testing.T) {
 			p := boundedProject(t)
 			daemon := p.startOrreryd(t, true)
 			defer func() { wantExit(t, daemon.stop(t), 0) }()
 			peers := wave(t, p, p.repair(t))
 			for n, id := range []string{"first", "variant", "other", "advice"} {
-				peers[n].act(t, id, "claim", fields{"failure": id, "anchor": "list", "reproduce": "./list"})
+				peers[n].act(
+					t,
+					id,
+					"claim",
+					fields{"rating": reviewRating(), "failure": id, "anchor": "list", "reproduce": "./list"},
+				)
 				peers[n].finish(t, "done", "source trace")
 			}
+			peers[4].finish(t, "done", "covered")
 			m := p.next(t, "Reviewer", "materiality")
 			for _, id := range []string{"first", "variant", "other", "advice"} {
-				item := fields{"finding": id, "result": "observe", "evidence": "measure rendering and trailing newline"}
+				item := fields{
+					"rating":   reviewRating(),
+					"finding":  id,
+					"result":   "observe",
+					"evidence": "measure rendering and trailing newline",
+				}
 				if id == "variant" {
 					item["sameAs"] = "first"
 				}
@@ -629,7 +693,7 @@ func TestBoundedExperiment(t *testing.T) {
 					item["evidence"] = "Trace the newline path"
 				}
 				if id == "advice" {
-					item["result"] = "advisory"
+					item["result"] = "dismiss"
 				}
 				m.act(t, "impact-"+id, "verdict", item)
 			}
@@ -681,11 +745,16 @@ func TestBoundedExperiment(t *testing.T) {
 				t.Fatal(result)
 			}
 			for _, id := range []string{"first", "other"} {
-				a.act(t, "resolve-"+id, "verdict", fields{"finding": id, "result": outcome, "evidence": "measure"})
+				a.act(
+					t,
+					"resolve-"+id,
+					"verdict",
+					fields{"finding": id, "rating": reviewRating(), "result": outcome, "evidence": "measure"},
+				)
 			}
 			a.finish(t, "done", "adjudicated")
 			work := map[string]int{
-				"discovery":    4,
+				"discovery":    5,
 				"materiality":  1,
 				"verification": 1,
 				"experiment":   1,
@@ -696,9 +765,262 @@ func TestBoundedExperiment(t *testing.T) {
 				reviewWork(t, p, p.inspect(t, 0).Design, work)
 				return
 			}
-			p.nextPacket(t, "Reviewer", "decision", 8000).finish(t, "accepted", "both refuted")
-			work["decision"] = 1
 			reviewWork(t, p, p.fulfill(t, p.ship(t)), work)
 		})
 	}
+}
+
+func TestConvergencePackets(t *testing.T) {
+	p := boundedProject(t)
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	a := p.agreement()
+	if code, body := p.request(t, "Agree", a); code != 200 {
+		t.Fatal(body)
+	}
+	d := p.next(t, "Director", "agreement")
+	d.act(t, "commission", "commission", orderedChange("render", "."))
+	d.finish(t, "done", "commissioned")
+	e := p.next(t, "Engineer", "commission")
+	rev := e.commit(t, "echo '# untouched-marker' >>list")
+	e.act(t, "submit", "submit", fields{"id": "first"})
+	e.finish(t, "ready", "combined")
+	peers := wave(t, p, rev)
+	peers[0].act(
+		t,
+		"bad",
+		"claim",
+		fields{"rating": reviewRating(), "failure": "bad", "anchor": "list", "reproduce": "empty"},
+	)
+	for _, r := range peers {
+		r.finish(t, "done", "covered")
+	}
+	m := p.next(t, "Reviewer", "materiality")
+	m.act(
+		t,
+		"fix",
+		"verdict",
+		fields{"finding": "bad", "rating": reviewRating(), "result": "correct", "evidence": "missing cases"},
+	)
+	m.finish(t, "done", "correct")
+	e = p.next(t, "Engineer", "correction")
+	e.commit(t, `python3 - <<'PY'
+for key in ('Alpha','Beta'):
+    open(key+'.go','w').write('package demo\nfunc '+key+'(){\n'+('// '+key+'\n')*14000+'}\n')
+PY`)
+	e.act(t, "repaired", "submit", fields{"id": "repaired"})
+	e.finish(t, "ready", "repaired")
+	seen := map[string]bool{}
+	var instructions string
+	for range 2 {
+		r := p.nextPacket(t, "Reviewer", "convergence", 180<<10)
+		prefix, _, ok := strings.Cut(r.Prompt, "Evidence follows")
+		if !ok || instructions != "" && prefix != instructions || strings.Contains(r.Prompt, "untouched-marker") {
+			t.Fatal("convergence context or instructions")
+		}
+		instructions = prefix
+		for _, key := range []string{"Alpha", "Beta"} {
+			if strings.Contains(r.Prompt, "// "+key) {
+				if seen[key] {
+					t.Fatal("repeated group", key)
+				}
+				seen[key] = true
+			}
+		}
+		r.finish(t, "done", "covered interaction")
+	}
+	lead := p.nextPacket(t, "Reviewer", "closure", 16000)
+	if len(seen) != 2 || strings.Count(lead.Prompt, "covered interaction") != 2 ||
+		strings.Contains(lead.Prompt, "// Alpha") {
+		t.Fatal("incomplete or unbounded handoff")
+	}
+	lead.act(t, "closed", "verdict", fields{"finding": "bad", "result": "fixed", "evidence": "confirmed both cases"})
+	lead.act(
+		t,
+		"changed",
+		"discovery",
+		fields{"candidate": "repaired", "risk": "group zero introduces a different call boundary", "groups": []int{0}},
+	)
+	lead.finish(t, "inconclusive", "review changed contract")
+	for range 5 {
+		reviewer := p.nextPacket(t, "Reviewer", "discovery", 180<<10)
+		if !strings.Contains(reviewer.Prompt, "groups [0]") ||
+			!strings.Contains(reviewer.Prompt, "different call boundary") {
+			t.Fatal("discovery escaped selected group")
+		}
+		reviewer.finish(t, "done", "checked changed contract")
+	}
+	p.next(t, "Reviewer", "materiality").finish(t, "done", "no further defects")
+	lead = p.nextPacket(t, "Reviewer", "closure", 16000)
+	if strings.Count(lead.Prompt, "covered interaction") != 2 {
+		t.Fatal("lost convergence evidence")
+	}
+	lead.run(
+		t,
+		fields{
+			"tool": "delivery_act",
+			"input": fields{
+				"designId":    "list",
+				"generation":  1,
+				"operationId": "again",
+				"discovery":   fields{"candidate": "repaired", "risk": "repeat", "groups": []int{1}},
+			},
+		},
+		false,
+	)
+	lead.act(t, "final", "verdict", fields{"finding": "bad", "result": "fixed", "evidence": "resolved"})
+	lead.finish(t, "accepted", "covered")
+	p.next(t, "Director", "accepted")
+}
+
+func TestLargeDiscoveryDeclaration(t *testing.T) {
+	p := boundedProject(t)
+	prior := "package demo\nconst Removed = \"" + strings.Repeat("山", 70000) + "\""
+	if err := os.WriteFile(filepath.Join(p.repo, "gone.go"), []byte(prior), 0600); err != nil {
+		t.Fatal(err)
+	}
+	p.git(t, "add", "gone.go")
+	p.git(t, "commit", "-qm", "old contract")
+	p.base = p.git(t, "rev-parse", "HEAD")
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	if code, body := p.request(t, "Agree", p.agreement()); code != 200 {
+		t.Fatal(body)
+	}
+	d := p.next(t, "Director", "agreement")
+	d.act(t, "commission", "commission", orderedChange("render", "."))
+	d.finish(t, "done", "commissioned")
+	e := p.next(t, "Engineer", "commission")
+	e.commit(t, `git rm gone.go
+python3 - <<'PY'
+open('large.go','w').write('package demo\nconst Big = "BEGINλ' + '🌲'*80000 + 'λEND"')
+PY`)
+	e.act(t, "submitted", "submit", fields{"id": "large"})
+	e.finish(t, "ready", "large")
+	planner := p.nextPacket(t, "Reviewer", "mapping", 16000)
+	planner.finish(t, "done", `{"summary":"single declaration","investigations":[]}`)
+	s := p.inspect(t, 0).Design
+	groups := s.Reviews[0].Plan.Groups
+	if len(groups) < 2 {
+		t.Fatal("oversized declaration unsplit")
+	}
+	var trees, starts, ends int
+	counts := map[string]int{}
+	removed := map[string]int{}
+	for range len(groups) * 5 {
+		r := p.nextPacket(t, "Reviewer", "discovery", 230<<10)
+		if strings.Contains(r.Prompt, "�") {
+			t.Fatal("split multibyte code point")
+		}
+		trees += strings.Count(r.Prompt, "🌲")
+		starts += strings.Count(r.Prompt, "BEGINλ")
+		ends += strings.Count(r.Prompt, "λEND")
+		_, scope, ok := strings.Cut(r.Prompt, "Independent read-only ")
+		if !ok {
+			t.Fatal("missing scope")
+		}
+		key, _, _ := strings.Cut(scope, ". No messaging")
+		removed[key] += strings.Count(r.Prompt, "山")
+		counts[key] += strings.Count(r.Prompt, "🌲")
+		r.finish(t, "done", "checked")
+	}
+	if trees != 5*80000 || starts != 5 || ends != 5 || len(counts) != 5 {
+		t.Fatal(trees, starts, ends, counts)
+	}
+	for key, n := range counts {
+		if n != 80000 || removed[key] != 70000 {
+			t.Fatal(key, n)
+		}
+	}
+	p.next(t, "Reviewer", "materiality").finish(t, "done", "covered")
+	p.next(t, "Director", "accepted")
+}
+
+func TestMaterialityParallelCorrections(t *testing.T) {
+	p := boundedProject(t)
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	e := p.direct(t, "")
+	rev := e.commit(t, "echo true >example")
+	e.act(t, "submit", "submit", fields{"id": "broken"})
+	e.finish(t, "ready", "check both")
+	peers := wave(t, p, rev)
+	paths := []string{"list", "example"}
+	for n, path := range paths {
+		peers[n].act(
+			t,
+			path,
+			"claim",
+			fields{
+				"failure":   "empty output unverified",
+				"anchor":    path,
+				"reproduce": "empty input",
+				"rating":    reviewRating(),
+			},
+		)
+	}
+	for _, peer := range peers {
+		peer.finish(t, "done", "covered")
+	}
+	m := p.next(t, "Reviewer", "materiality")
+	for _, path := range paths {
+		m.act(
+			t,
+			"route-"+path,
+			"verdict",
+			fields{
+				"finding":  path,
+				"result":   "correct",
+				"rating":   reviewRating(),
+				"evidence": "null output",
+				"owned":    []string{path},
+			},
+		)
+	}
+	m.finish(t, "done", "two disjoint fixes")
+	// All three can start in any order. Nobody returns before the last launch.
+	workers := map[string]*deliveryPeer{}
+	for range 3 {
+		r := p.nextPacket(t, "", "", 9000)
+		if strings.Contains(r.Prompt, "# Role: Engineer") {
+			e = r
+			continue
+		}
+		for _, path := range paths {
+			if strings.Contains(r.Prompt, "Title: Correction "+path) {
+				workers[path] = r
+			}
+		}
+	}
+	if len(workers) != 2 || workers["list"].Cwd == workers["example"].Cwd ||
+		!strings.Contains(e.Prompt, "Correction list") ||
+		!strings.Contains(e.Prompt, "Correction example") {
+		t.Fatal("missing parallel corrections", e.Prompt)
+	}
+	for _, path := range paths {
+		w := workers[path]
+		script := `sed -i 's/:-null/-/' list`
+		if path == "example" {
+			script = `echo 'test "$(./list)" = "[]"' >example`
+		}
+		head := w.commit(t, script)
+		w.finish(t, "done", "fixed "+path)
+		p.returned(t, w.Session)
+		e.notice(t, w.Session, "assignment returned", head)
+		routingMerge(t, e, head)
+	}
+	e.example(t, "combined", []string{"sh", "example"}, 0, "")
+	e.act(t, "corrected", "submit", fields{"id": "fixed"})
+	e.finish(t, "ready", "integrated")
+	lead := p.next(t, "Reviewer", "closure")
+	for _, path := range paths {
+		lead.act(
+			t,
+			"close-"+path,
+			"verdict",
+			fields{"finding": path, "result": "fixed", "evidence": "empty case handled"},
+		)
+	}
+	lead.finish(t, "accepted", "resolved")
+	p.fulfill(t, p.ship(t))
 }

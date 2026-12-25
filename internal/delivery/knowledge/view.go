@@ -168,6 +168,7 @@ func compact(d *v1.Design, role string) {
 	}
 	for _, r := range d.Reviews {
 		r.Plan = nil
+		r.Delta = nil
 		shorten(&r.Gap, &r.Risk)
 	}
 	compactWork(d)

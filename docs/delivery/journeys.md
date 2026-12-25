@@ -85,7 +85,10 @@ The original single-Reviewer journeys explicitly select that contract. The new f
 
 | Journey | First observed failure or control | Passing observation |
 |---|---|---|
-| TestBoundedClean | Base v0.88.2 sent one Candidate decision prompt instead of discovery. | Four independent returns, zero Findings, one decision, zero Review commands and one installation. Both CLI examples work. Restart and replay after Delivered cause no work. |
+| TestLargeDiscoveryDeclaration | A single declaration and a deleted file each exceed the group budget. | Every specialty receives all multibyte source from both revisions once, without broken code points. |
+| TestMaterialityParallelCorrections | Two independent fixes within one Change could queue behind the same Engineer. | Both Implementers and their Engineer start together. The Engineer integrates the two independent commits and runs a combined example before Closure and fulfillment. |
+| TestConvergencePackets | A large correction previously went to a single Reviewer. | Two packets with identical instructions cover the corrections. The lead receives both summaries and reopens one group. A third Discovery is refused. |
+| TestBoundedClean | Base v0.88.2 sent one Candidate decision prompt instead of discovery. | Five independent returns, zero Findings, one Materiality decision, zero Review commands and one installation. Both CLI examples work. Restart and replay after Delivered cause no work. |
 | TestBoundedDefect | Same base failure. With two distinct blockers a first implementation sent two correction notices and then failed fulfillment because closure left a correction open. | Three IDs at one anchor yield two material blockers with no extra verifier and a duplicate link. One notice, one correction, one closure and both retests on the new revision. Only that revision ships. |
 | TestBoundedNoDeadline | Advancing the clock used to stop discovery. | Outstanding investigations finish and acceptance still requires all returns. |
 | TestBoundedLegacyHandoff | The corrected Candidate returned to the Director after exhausting discovery. | Reject a third pass. Route a specific regression and verify just the correction, its delta and one assignment. |
@@ -93,7 +96,7 @@ The original single-Reviewer journeys explicitly select that contract. The new f
 | TestBoundedSupersession | Amendment control passed on first run. | Replacement cannot substitute a Candidate mid-pass. Amendment retires all four investigators. No stale acceptance or Release. |
 | TestBoundedAssembly | The accountable decision could not route the combined defect to the contributor. | Contributor corrects, assembler reassembles. A remaining defect contradicting acceptance blocks Release and goes to the Director. |
 | TestBoundedExperiment | Materiality could only trigger a verifier for every retained claim. | One source inquiry and one direct measurement request share an experiment. Accept only after adjudication. A gap prevents acceptance. |
-| TestBoundedLegacyLimits and TestReviewInterfacePlanning | A projection could prevent discovery and every pair required an investigator. | Ignore legacy limits. Two groups start eight specialists even without test files. Only a specific uncovered question adds a ninth, with selected primary evidence from both groups. |
+| TestBoundedLegacyLimits and TestReviewInterfacePlanning | A projection could prevent discovery and every pair required an investigator. | Ignore legacy limits. Two groups start ten specialists even without test files. Only a specific uncovered question adds an eleventh, with selected primary evidence from both groups. |
 
 Additional focused regressions passed. TestReviewStepsAreIsolated first allowed peer reads, nudges
 and dispatch. TestReviewChangedContract missed an unchanged consumer and included an unrelated file.

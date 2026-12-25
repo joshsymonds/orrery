@@ -76,7 +76,7 @@ func TestDiscoveryOnProductionCode(t *testing.T) {
 				t.Errorf("group %d missing %s among %v", group, want, scopes)
 			}
 		}
-		if len(scopes) != 4 {
+		if len(scopes) != 5 {
 			t.Errorf("group %d got %d specialists", group, len(scopes))
 		}
 	}
@@ -90,7 +90,7 @@ func TestStaticReview(t *testing.T) {
 	if r.Stage != decision {
 		t.Errorf("advice triggered %s", r.Stage)
 	}
-	for _, stage := range []string{mapping, discovery, materiality, verification, assessment, decision, closure} {
+	for _, stage := range []string{mapping, discovery, materiality, verification, assessment, decision, convergence, closure} {
 		r.Stage = stage
 		task := s.task(r, stage, nil, nil)
 		i := s.invocation(r.Assignments[len(r.Assignments)-1])
@@ -123,11 +123,12 @@ func TestMaterialityDirectAndSelective(t *testing.T) {
 	s.Findings = append(s.Findings, &v1.Finding{Id: "same"}, &v1.Finding{Id: "different"}, &v1.Finding{Id: "unclear"})
 	m := s.task(r, "impact", nil, r.Findings)
 	for _, v := range []*v1.Verdict{
-		{Finding: "original", Result: blockingClaim, Evidence: "impact"},
-		{Finding: "same", Result: blockingClaim, Evidence: "same failure", SameAs: "original"},
+		{Finding: "original", Result: correctClaim, Evidence: "impact"},
+		{Finding: "same", Result: correctClaim, Evidence: "same failure", SameAs: "original"},
 		{Finding: "different", Result: "observe", Evidence: "measure latency with a cold cache"},
 		{Finding: "unclear", Result: "investigate", Evidence: "is the queue reachable after restart?"},
 	} {
+		v.Rating = &v1.ReviewRating{Impact: 2, Frequency: 2, Reach: 1, Persistence: 1}
 		if err := s.verdict(m, v); err != nil {
 			t.Fatal(err)
 		}
@@ -220,5 +221,169 @@ func TestExperimentOrdersProbes(t *testing.T) {
 	err := new(Controller).reviewAction(t.Context(), s, worker, request, &v1.ActResponse{})
 	if err == nil || worker.ReviewTask.Captures != 0 {
 		t.Fatal("accepted overlapping probe", err)
+	}
+}
+
+func TestConvergenceScopedOnce(t *testing.T) {
+	s, r := blockedCorrection()
+	r.Sealed = 0
+	r.Gap = ""
+	r.Delta = &v1.ReviewPlan{Groups: []*v1.ReviewGroup{{}, {}}}
+	s.converge(r)
+	if len(r.Assignments) != 2 {
+		t.Fatal("expected parallel delta review", r)
+	}
+	for _, id := range r.Assignments {
+		i := s.invocation(id)
+		i.State, i.Status, i.Summary = ended, done, "covered"
+		i.ReviewTask.Sealed = 123
+	}
+	s.advance(r, time.Now())
+	i := s.invocation(r.Execution)
+	g := &v1.DiscoveryGrant{Candidate: "new", Risk: "new retry policy changes cancellation", Groups: []uint32{1}}
+	if err := s.reopen(r, i.ReviewTask, g); err != nil {
+		t.Fatal(err)
+	}
+	i.Status = inconclusive
+	i.ReviewTask.Verdicts = []*v1.Verdict{{Finding: "original", Result: "fixed"}}
+	s.conclude(r, i, time.Now())
+	next := s.lastReview(s.candidate("new"))
+	if next == r || len(next.Assignments) != 7 {
+		t.Fatal("expected one affected group", next)
+	}
+	for _, id := range next.Assignments[2:] {
+		if s.invocation(id).ReviewTask.Groups[0] != 1 {
+			t.Fatal("unaffected code reviewed")
+		}
+	}
+	next.Delta = r.Delta
+	next.Stage = closure
+	if s.reopen(next, s.task(next, "lead", nil, nil), g) == nil {
+		t.Fatal("recursive discovery")
+	}
+}
+
+func TestInterruptedClosureAfterTwoPasses(t *testing.T) {
+	s, r := blockedCorrection()
+	r.Discovered = []string{"render"}
+	r.Stage = closure
+	r.Execution = s.Reviews[0].Execution
+	s.invocation(r.Execution).Stopped = true
+	if err := s.authorizeDiscovery(&v1.DiscoveryGrant{Candidate: "new", Risk: "interrupted"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	next := s.lastReview(s.candidate("new"))
+	if next == r || len(next.Discovered) > 0 || next.Prior[0] != "old" {
+		t.Fatal(next)
+	}
+}
+
+func TestIndependentCorrectionAssignments(t *testing.T) {
+	s, r := blockedCorrection()
+	k := s.candidate("new")
+	k.Assembler = "render"
+	ch := s.change("render")
+	ch.Commission.Owned = []string{"src/"}
+	s.assign(ch, "work")
+	s.invocation(ch.Engineer).State = ended
+	r.Stage = materiality
+	r.Blockers = nil
+	r.Sealed = 0
+	task := s.task(r, "assess", nil, []string{"zero", "original"})
+	for n, id := range task.Claims {
+		v := &v1.Verdict{Finding: id, Result: correctClaim, Owned: []string{"elsewhere"}}
+		if s.validateRoute(k, task, v) == nil {
+			t.Fatal("escaped Change")
+		}
+		v.Owned = []string{"src/" + id}
+		task.Verdicts = append(task.Verdicts, v)
+		if n == 0 &&
+			s.validateRoute(
+				k,
+				task,
+				&v1.Verdict{Finding: "original", Result: correctClaim, Owned: []string{"src/"}},
+			) == nil {
+			t.Fatal("overlapping writers")
+		}
+	}
+	s.adjudicate(r, task, time.Now())
+	if len(s.Assignments) != 2 || r.Conclusion != v1.Conclusion_CONCLUSION_CHANGES_REQUESTED {
+		t.Fatal(r, s.Assignments)
+	}
+	for _, a := range s.Assignments {
+		w := s.invocation(a.Execution)
+		if w.Recipient != ch.Engineer || w.Base != "new" || !s.authorized(w) {
+			t.Fatal(w)
+		}
+	}
+}
+
+func TestGrantAfterSupersededClosure(t *testing.T) {
+	s, r := blockedCorrection()
+	prior := s.Reviews[0]
+	prior.Gap = "superseded"
+	prior.Prior = []string{"base"}
+	s.invocation(prior.Execution).Stopped = true
+	s.Reviews = append([]*v1.Review{{Candidate: "old", Stage: discovery, Discovered: []string{"render"}}}, s.Reviews...)
+	if err := s.authorizeDiscovery(
+		&v1.DiscoveryGrant{Candidate: "new", Risk: "complete interrupted delta"},
+		time.Now(),
+	); err != nil {
+		t.Fatal(err)
+	}
+	next := s.lastReview(s.candidate("new"))
+	if next == r || len(next.Discovered) > 0 || next.Prior[0] != "base" || len(next.Blockers) != 2 {
+		t.Fatal(next)
+	}
+}
+
+func TestDiscoveryInterruptionReplacesOnlyMissingWork(t *testing.T) {
+	s, r := blockedCorrection()
+	r.Discovered = []string{"render"}
+	r.Plan = &v1.ReviewPlan{Groups: []*v1.ReviewGroup{{}}}
+	s.discover(r, nil)
+	for _, id := range r.Assignments {
+		i := s.invocation(id)
+		i.State, i.Status, i.Summary, i.ReviewTask.Sealed = ended, done, "complete", 101
+	}
+	f := s.finding("original")
+	f.Actor = r.Assignments[1]
+	r.Findings = []string{f.Id}
+	s.invocation(r.Assignments[0]).Stopped = true
+	before := len(s.Invocations)
+	if err := s.authorizeDiscovery(
+		&v1.DiscoveryGrant{Candidate: "new", Risk: "lost one peer"},
+		time.Now(),
+	); err != nil {
+		t.Fatal(err)
+	}
+	next, used := s.priorReview("render")
+	if used != 2 || len(s.Invocations) != before+1 || len(next.Assignments) != 5 || len(next.Findings) != 1 ||
+		next.Findings[0] != f.Id {
+		t.Fatal(next)
+	}
+}
+
+func TestFocusedRepairStopsOnRepeatedFailure(t *testing.T) {
+	s, r := blockedCorrection()
+	k := s.candidate("new")
+	k.Assembler = "render"
+	s.assign(s.change("render"), "work")
+	s.invocation(s.change("render").Engineer).State = ended
+	r.Stage = closure
+	r.Sealed = 0
+	task := s.task(r, "check", nil, r.Blockers)
+	i := s.invocation(r.Execution)
+	i.Status = changesRequested
+	task.Verdicts = []*v1.Verdict{{Finding: "original", Result: "remaining"}}
+	s.conclude(r, i, time.Now())
+	if !r.TargetedRepair || r.Conclusion != v1.Conclusion_CONCLUSION_CHANGES_REQUESTED ||
+		s.finding("original").CorrectionActor != i.Id {
+		t.Fatal(r)
+	}
+	s.beginReview(k, "engineer", "", time.Now())
+	next := s.lastReview(k)
+	if s.resolveDelta(next, i, time.Now()) {
+		t.Fatal("unbounded repair")
 	}
 }

@@ -3270,28 +3270,31 @@ func (x *Candidate) GetStopCheck() bool {
 }
 
 type Review struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Candidate     string                 `protobuf:"bytes,1,opt,name=candidate,proto3" json:"candidate,omitempty"`
-	Execution     string                 `protobuf:"bytes,2,opt,name=execution,proto3" json:"execution,omitempty"`
-	Generation    int64                  `protobuf:"varint,3,opt,name=generation,proto3" json:"generation,omitempty"`
-	Conclusion    Conclusion             `protobuf:"varint,4,opt,name=conclusion,proto3,enum=orrery.engine.v1.Conclusion" json:"conclusion,omitempty"`
-	Findings      []string               `protobuf:"bytes,5,rep,name=findings,proto3" json:"findings,omitempty"`
-	Stage         string                 `protobuf:"bytes,6,opt,name=stage,proto3" json:"stage,omitempty"`
-	Started       int64                  `protobuf:"varint,7,opt,name=started,proto3" json:"started,omitempty"`
-	Deadline      int64                  `protobuf:"varint,8,opt,name=deadline,proto3" json:"deadline,omitempty"`
-	Remaining     uint32                 `protobuf:"varint,9,opt,name=remaining,proto3" json:"remaining,omitempty"`
-	Discovered    []string               `protobuf:"bytes,10,rep,name=discovered,proto3" json:"discovered,omitempty"`
-	Prior         []string               `protobuf:"bytes,11,rep,name=prior,proto3" json:"prior,omitempty"`
-	Plan          *ReviewPlan            `protobuf:"bytes,12,opt,name=plan,proto3" json:"plan,omitempty"`
-	Blockers      []string               `protobuf:"bytes,13,rep,name=blockers,proto3" json:"blockers,omitempty"`
-	Gap           string                 `protobuf:"bytes,14,opt,name=gap,proto3" json:"gap,omitempty"`
-	Risk          string                 `protobuf:"bytes,15,opt,name=risk,proto3" json:"risk,omitempty"`
-	Assignments   []string               `protobuf:"bytes,16,rep,name=assignments,proto3" json:"assignments,omitempty"`
-	Submitter     string                 `protobuf:"bytes,17,opt,name=submitter,proto3" json:"submitter,omitempty"`
-	Sealed        int64                  `protobuf:"varint,18,opt,name=sealed,proto3" json:"sealed,omitempty"`
-	Capacity      uint32                 `protobuf:"varint,19,opt,name=capacity,proto3" json:"capacity,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Candidate      string                 `protobuf:"bytes,1,opt,name=candidate,proto3" json:"candidate,omitempty"`
+	Execution      string                 `protobuf:"bytes,2,opt,name=execution,proto3" json:"execution,omitempty"`
+	Generation     int64                  `protobuf:"varint,3,opt,name=generation,proto3" json:"generation,omitempty"`
+	Conclusion     Conclusion             `protobuf:"varint,4,opt,name=conclusion,proto3,enum=orrery.engine.v1.Conclusion" json:"conclusion,omitempty"`
+	Findings       []string               `protobuf:"bytes,5,rep,name=findings,proto3" json:"findings,omitempty"`
+	Stage          string                 `protobuf:"bytes,6,opt,name=stage,proto3" json:"stage,omitempty"`
+	Started        int64                  `protobuf:"varint,7,opt,name=started,proto3" json:"started,omitempty"`
+	Deadline       int64                  `protobuf:"varint,8,opt,name=deadline,proto3" json:"deadline,omitempty"`
+	Remaining      uint32                 `protobuf:"varint,9,opt,name=remaining,proto3" json:"remaining,omitempty"`
+	Discovered     []string               `protobuf:"bytes,10,rep,name=discovered,proto3" json:"discovered,omitempty"`
+	Prior          []string               `protobuf:"bytes,11,rep,name=prior,proto3" json:"prior,omitempty"`
+	Plan           *ReviewPlan            `protobuf:"bytes,12,opt,name=plan,proto3" json:"plan,omitempty"`
+	Blockers       []string               `protobuf:"bytes,13,rep,name=blockers,proto3" json:"blockers,omitempty"`
+	Gap            string                 `protobuf:"bytes,14,opt,name=gap,proto3" json:"gap,omitempty"`
+	Risk           string                 `protobuf:"bytes,15,opt,name=risk,proto3" json:"risk,omitempty"`
+	Assignments    []string               `protobuf:"bytes,16,rep,name=assignments,proto3" json:"assignments,omitempty"`
+	Submitter      string                 `protobuf:"bytes,17,opt,name=submitter,proto3" json:"submitter,omitempty"`
+	Sealed         int64                  `protobuf:"varint,18,opt,name=sealed,proto3" json:"sealed,omitempty"`
+	Capacity       uint32                 `protobuf:"varint,19,opt,name=capacity,proto3" json:"capacity,omitempty"`
+	Delta          *ReviewPlan            `protobuf:"bytes,20,opt,name=delta,proto3" json:"delta,omitempty"`
+	ReopenedGroups []uint32               `protobuf:"varint,21,rep,packed,name=reopened_groups,json=reopenedGroups,proto3" json:"reopened_groups,omitempty"`
+	TargetedRepair bool                   `protobuf:"varint,22,opt,name=targeted_repair,json=targetedRepair,proto3" json:"targeted_repair,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Review) Reset() {
@@ -3455,6 +3458,27 @@ func (x *Review) GetCapacity() uint32 {
 		return x.Capacity
 	}
 	return 0
+}
+
+func (x *Review) GetDelta() *ReviewPlan {
+	if x != nil {
+		return x.Delta
+	}
+	return nil
+}
+
+func (x *Review) GetReopenedGroups() []uint32 {
+	if x != nil {
+		return x.ReopenedGroups
+	}
+	return nil
+}
+
+func (x *Review) GetTargetedRepair() bool {
+	if x != nil {
+		return x.TargetedRepair
+	}
+	return false
 }
 
 type Effect struct {
@@ -6157,6 +6181,7 @@ type DiscoveryGrant struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Candidate     string                 `protobuf:"bytes,1,opt,name=candidate,proto3" json:"candidate,omitempty"`
 	Risk          string                 `protobuf:"bytes,2,opt,name=risk,proto3" json:"risk,omitempty"`
+	Groups        []uint32               `protobuf:"varint,3,rep,packed,name=groups,proto3" json:"groups,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -6205,18 +6230,95 @@ func (x *DiscoveryGrant) GetRisk() string {
 	return ""
 }
 
+func (x *DiscoveryGrant) GetGroups() []uint32 {
+	if x != nil {
+		return x.Groups
+	}
+	return nil
+}
+
+type ReviewRating struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Impact        uint32                 `protobuf:"varint,1,opt,name=impact,proto3" json:"impact,omitempty"`
+	Frequency     uint32                 `protobuf:"varint,2,opt,name=frequency,proto3" json:"frequency,omitempty"`
+	Reach         uint32                 `protobuf:"varint,3,opt,name=reach,proto3" json:"reach,omitempty"`
+	Persistence   uint32                 `protobuf:"varint,4,opt,name=persistence,proto3" json:"persistence,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReviewRating) Reset() {
+	*x = ReviewRating{}
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[57]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReviewRating) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReviewRating) ProtoMessage() {}
+
+func (x *ReviewRating) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[57]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReviewRating.ProtoReflect.Descriptor instead.
+func (*ReviewRating) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{57}
+}
+
+func (x *ReviewRating) GetImpact() uint32 {
+	if x != nil {
+		return x.Impact
+	}
+	return 0
+}
+
+func (x *ReviewRating) GetFrequency() uint32 {
+	if x != nil {
+		return x.Frequency
+	}
+	return 0
+}
+
+func (x *ReviewRating) GetReach() uint32 {
+	if x != nil {
+		return x.Reach
+	}
+	return 0
+}
+
+func (x *ReviewRating) GetPersistence() uint32 {
+	if x != nil {
+		return x.Persistence
+	}
+	return 0
+}
+
 type Claim struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Failure       string                 `protobuf:"bytes,1,opt,name=failure,proto3" json:"failure,omitempty"`
 	Anchor        string                 `protobuf:"bytes,2,opt,name=anchor,proto3" json:"anchor,omitempty"`
 	Reproduce     string                 `protobuf:"bytes,3,opt,name=reproduce,proto3" json:"reproduce,omitempty"`
+	Rating        *ReviewRating          `protobuf:"bytes,4,opt,name=rating,proto3" json:"rating,omitempty"`
+	Experiment    string                 `protobuf:"bytes,5,opt,name=experiment,proto3" json:"experiment,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Claim) Reset() {
 	*x = Claim{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[57]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6228,7 +6330,7 @@ func (x *Claim) String() string {
 func (*Claim) ProtoMessage() {}
 
 func (x *Claim) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[57]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6241,7 +6343,7 @@ func (x *Claim) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Claim.ProtoReflect.Descriptor instead.
 func (*Claim) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{57}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *Claim) GetFailure() string {
@@ -6265,20 +6367,37 @@ func (x *Claim) GetReproduce() string {
 	return ""
 }
 
+func (x *Claim) GetRating() *ReviewRating {
+	if x != nil {
+		return x.Rating
+	}
+	return nil
+}
+
+func (x *Claim) GetExperiment() string {
+	if x != nil {
+		return x.Experiment
+	}
+	return ""
+}
+
 type Verdict struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	Finding  string                 `protobuf:"bytes,1,opt,name=finding,proto3" json:"finding,omitempty"`
 	Result   string                 `protobuf:"bytes,2,opt,name=result,proto3" json:"result,omitempty"`
 	Evidence string                 `protobuf:"bytes,3,opt,name=evidence,proto3" json:"evidence,omitempty"`
 	// Canonical Finding with the same material counterexample.
-	SameAs        string `protobuf:"bytes,4,opt,name=same_as,json=sameAs,proto3" json:"same_as,omitempty"`
+	SameAs        string        `protobuf:"bytes,4,opt,name=same_as,json=sameAs,proto3" json:"same_as,omitempty"`
+	Rating        *ReviewRating `protobuf:"bytes,5,opt,name=rating,proto3" json:"rating,omitempty"`
+	Change        string        `protobuf:"bytes,6,opt,name=change,proto3" json:"change,omitempty"`
+	Owned         []string      `protobuf:"bytes,7,rep,name=owned,proto3" json:"owned,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Verdict) Reset() {
 	*x = Verdict{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[58]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6290,7 +6409,7 @@ func (x *Verdict) String() string {
 func (*Verdict) ProtoMessage() {}
 
 func (x *Verdict) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[58]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6303,7 +6422,7 @@ func (x *Verdict) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Verdict.ProtoReflect.Descriptor instead.
 func (*Verdict) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{58}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *Verdict) GetFinding() string {
@@ -6334,6 +6453,27 @@ func (x *Verdict) GetSameAs() string {
 	return ""
 }
 
+func (x *Verdict) GetRating() *ReviewRating {
+	if x != nil {
+		return x.Rating
+	}
+	return nil
+}
+
+func (x *Verdict) GetChange() string {
+	if x != nil {
+		return x.Change
+	}
+	return ""
+}
+
+func (x *Verdict) GetOwned() []string {
+	if x != nil {
+		return x.Owned
+	}
+	return nil
+}
+
 type ReviewTask struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	Stage           string                 `protobuf:"bytes,1,opt,name=stage,proto3" json:"stage,omitempty"`
@@ -6350,14 +6490,16 @@ type ReviewTask struct {
 	RequestTarget   uint32                 `protobuf:"varint,12,opt,name=request_target,json=requestTarget,proto3" json:"request_target,omitempty"`
 	Routes          []*Correction          `protobuf:"bytes,13,rep,name=routes,proto3" json:"routes,omitempty"`
 	// One primary range index per group for a focused investigation.
-	Focus         []uint32 `protobuf:"varint,14,rep,packed,name=focus,proto3" json:"focus,omitempty"`
+	Focus         []uint32        `protobuf:"varint,14,rep,packed,name=focus,proto3" json:"focus,omitempty"`
+	Reopen        *DiscoveryGrant `protobuf:"bytes,15,opt,name=reopen,proto3" json:"reopen,omitempty"`
+	Scored        bool            `protobuf:"varint,16,opt,name=scored,proto3" json:"scored,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ReviewTask) Reset() {
 	*x = ReviewTask{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[59]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6369,7 +6511,7 @@ func (x *ReviewTask) String() string {
 func (*ReviewTask) ProtoMessage() {}
 
 func (x *ReviewTask) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[59]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6382,7 +6524,7 @@ func (x *ReviewTask) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReviewTask.ProtoReflect.Descriptor instead.
 func (*ReviewTask) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{59}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *ReviewTask) GetStage() string {
@@ -6483,6 +6625,20 @@ func (x *ReviewTask) GetFocus() []uint32 {
 	return nil
 }
 
+func (x *ReviewTask) GetReopen() *DiscoveryGrant {
+	if x != nil {
+		return x.Reopen
+	}
+	return nil
+}
+
+func (x *ReviewTask) GetScored() bool {
+	if x != nil {
+		return x.Scored
+	}
+	return false
+}
+
 type ReviewPlan struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Groups        []*ReviewGroup         `protobuf:"bytes,1,rep,name=groups,proto3" json:"groups,omitempty"`
@@ -6495,7 +6651,7 @@ type ReviewPlan struct {
 
 func (x *ReviewPlan) Reset() {
 	*x = ReviewPlan{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[60]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6507,7 +6663,7 @@ func (x *ReviewPlan) String() string {
 func (*ReviewPlan) ProtoMessage() {}
 
 func (x *ReviewPlan) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[60]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6520,7 +6676,7 @@ func (x *ReviewPlan) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReviewPlan.ProtoReflect.Descriptor instead.
 func (*ReviewPlan) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{60}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *ReviewPlan) GetGroups() []*ReviewGroup {
@@ -6563,7 +6719,7 @@ type ReviewGroup struct {
 
 func (x *ReviewGroup) Reset() {
 	*x = ReviewGroup{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[61]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6575,7 +6731,7 @@ func (x *ReviewGroup) String() string {
 func (*ReviewGroup) ProtoMessage() {}
 
 func (x *ReviewGroup) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[61]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6588,7 +6744,7 @@ func (x *ReviewGroup) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReviewGroup.ProtoReflect.Descriptor instead.
 func (*ReviewGroup) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{61}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *ReviewGroup) GetPrimary() []*SourceRange {
@@ -6632,7 +6788,7 @@ type SourceRange struct {
 
 func (x *SourceRange) Reset() {
 	*x = SourceRange{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[62]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6644,7 +6800,7 @@ func (x *SourceRange) String() string {
 func (*SourceRange) ProtoMessage() {}
 
 func (x *SourceRange) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[62]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6657,7 +6813,7 @@ func (x *SourceRange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SourceRange.ProtoReflect.Descriptor instead.
 func (*SourceRange) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{62}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *SourceRange) GetPath() string {
@@ -6706,7 +6862,7 @@ type ReviewPair struct {
 
 func (x *ReviewPair) Reset() {
 	*x = ReviewPair{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[63]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6718,7 +6874,7 @@ func (x *ReviewPair) String() string {
 func (*ReviewPair) ProtoMessage() {}
 
 func (x *ReviewPair) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[63]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6731,7 +6887,7 @@ func (x *ReviewPair) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReviewPair.ProtoReflect.Descriptor instead.
 func (*ReviewPair) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{63}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *ReviewPair) GetLeft() uint32 {
@@ -7058,7 +7214,7 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"stop_check\x18\v \x01(\bR\tstopCheck\x1a?\n" +
 	"\x11ConstituentsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xc6\x04\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xcc\x05\n" +
 	"\x06Review\x12\x1c\n" +
 	"\tcandidate\x18\x01 \x01(\tR\tcandidate\x12\x1c\n" +
 	"\texecution\x18\x02 \x01(\tR\texecution\x12\x1e\n" +
@@ -7085,7 +7241,10 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\vassignments\x18\x10 \x03(\tR\vassignments\x12\x1c\n" +
 	"\tsubmitter\x18\x11 \x01(\tR\tsubmitter\x12\x16\n" +
 	"\x06sealed\x18\x12 \x01(\x03R\x06sealed\x12\x1a\n" +
-	"\bcapacity\x18\x13 \x01(\rR\bcapacity\"\xe0\x01\n" +
+	"\bcapacity\x18\x13 \x01(\rR\bcapacity\x122\n" +
+	"\x05delta\x18\x14 \x01(\v2\x1c.orrery.engine.v1.ReviewPlanR\x05delta\x12'\n" +
+	"\x0freopened_groups\x18\x15 \x03(\rR\x0ereopenedGroups\x12'\n" +
+	"\x0ftargeted_repair\x18\x16 \x01(\bR\x0etargetedRepair\"\xe0\x01\n" +
 	"\x06Effect\x12 \n" +
 	"\vdestination\x18\x01 \x01(\tR\vdestination\x12\x16\n" +
 	"\x06digest\x18\x02 \x01(\tR\x06digest\x12\x1c\n" +
@@ -7409,19 +7568,32 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\x06starts\x18\x02 \x01(\rR\x06starts\x12\x18\n" +
 	"\aseconds\x18\x03 \x01(\rR\aseconds\x12,\n" +
 	"\x0foverlap_percent\x18\x04 \x01(\rH\x00R\x0eoverlapPercent\x88\x01\x01B\x12\n" +
-	"\x10_overlap_percent\"B\n" +
+	"\x10_overlap_percent\"Z\n" +
 	"\x0eDiscoveryGrant\x12\x1c\n" +
 	"\tcandidate\x18\x01 \x01(\tR\tcandidate\x12\x12\n" +
-	"\x04risk\x18\x02 \x01(\tR\x04risk\"W\n" +
+	"\x04risk\x18\x02 \x01(\tR\x04risk\x12\x16\n" +
+	"\x06groups\x18\x03 \x03(\rR\x06groups\"|\n" +
+	"\fReviewRating\x12\x16\n" +
+	"\x06impact\x18\x01 \x01(\rR\x06impact\x12\x1c\n" +
+	"\tfrequency\x18\x02 \x01(\rR\tfrequency\x12\x14\n" +
+	"\x05reach\x18\x03 \x01(\rR\x05reach\x12 \n" +
+	"\vpersistence\x18\x04 \x01(\rR\vpersistence\"\xaf\x01\n" +
 	"\x05Claim\x12\x18\n" +
 	"\afailure\x18\x01 \x01(\tR\afailure\x12\x16\n" +
 	"\x06anchor\x18\x02 \x01(\tR\x06anchor\x12\x1c\n" +
-	"\treproduce\x18\x03 \x01(\tR\treproduce\"p\n" +
+	"\treproduce\x18\x03 \x01(\tR\treproduce\x126\n" +
+	"\x06rating\x18\x04 \x01(\v2\x1e.orrery.engine.v1.ReviewRatingR\x06rating\x12\x1e\n" +
+	"\n" +
+	"experiment\x18\x05 \x01(\tR\n" +
+	"experiment\"\xd6\x01\n" +
 	"\aVerdict\x12\x18\n" +
 	"\afinding\x18\x01 \x01(\tR\afinding\x12\x16\n" +
 	"\x06result\x18\x02 \x01(\tR\x06result\x12\x1a\n" +
 	"\bevidence\x18\x03 \x01(\tR\bevidence\x12\x17\n" +
-	"\asame_as\x18\x04 \x01(\tR\x06sameAs\"\xd2\x03\n" +
+	"\asame_as\x18\x04 \x01(\tR\x06sameAs\x126\n" +
+	"\x06rating\x18\x05 \x01(\v2\x1e.orrery.engine.v1.ReviewRatingR\x06rating\x12\x16\n" +
+	"\x06change\x18\x06 \x01(\tR\x06change\x12\x14\n" +
+	"\x05owned\x18\a \x03(\tR\x05owned\"\xa4\x04\n" +
 	"\n" +
 	"ReviewTask\x12\x14\n" +
 	"\x05stage\x18\x01 \x01(\tR\x05stage\x12\x14\n" +
@@ -7438,7 +7610,9 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\x10generated_target\x18\v \x01(\rR\x0fgeneratedTarget\x12%\n" +
 	"\x0erequest_target\x18\f \x01(\rR\rrequestTarget\x124\n" +
 	"\x06routes\x18\r \x03(\v2\x1c.orrery.engine.v1.CorrectionR\x06routes\x12\x14\n" +
-	"\x05focus\x18\x0e \x03(\rR\x05focus\"\xa5\x01\n" +
+	"\x05focus\x18\x0e \x03(\rR\x05focus\x128\n" +
+	"\x06reopen\x18\x0f \x01(\v2 .orrery.engine.v1.DiscoveryGrantR\x06reopen\x12\x16\n" +
+	"\x06scored\x18\x10 \x01(\bR\x06scored\"\xa5\x01\n" +
 	"\n" +
 	"ReviewPlan\x125\n" +
 	"\x06groups\x18\x01 \x03(\v2\x1d.orrery.engine.v1.ReviewGroupR\x06groups\x122\n" +
@@ -7516,7 +7690,7 @@ func file_orrery_engine_v1_delivery_proto_rawDescGZIP() []byte {
 }
 
 var file_orrery_engine_v1_delivery_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
-var file_orrery_engine_v1_delivery_proto_msgTypes = make([]protoimpl.MessageInfo, 74)
+var file_orrery_engine_v1_delivery_proto_msgTypes = make([]protoimpl.MessageInfo, 75)
 var file_orrery_engine_v1_delivery_proto_goTypes = []any{
 	(ExecutionIntent)(0),          // 0: orrery.engine.v1.ExecutionIntent
 	(SubjectKind)(0),              // 1: orrery.engine.v1.SubjectKind
@@ -7580,27 +7754,28 @@ var file_orrery_engine_v1_delivery_proto_goTypes = []any{
 	(*CommandAttempt)(nil),        // 59: orrery.engine.v1.CommandAttempt
 	(*ReviewLimits)(nil),          // 60: orrery.engine.v1.ReviewLimits
 	(*DiscoveryGrant)(nil),        // 61: orrery.engine.v1.DiscoveryGrant
-	(*Claim)(nil),                 // 62: orrery.engine.v1.Claim
-	(*Verdict)(nil),               // 63: orrery.engine.v1.Verdict
-	(*ReviewTask)(nil),            // 64: orrery.engine.v1.ReviewTask
-	(*ReviewPlan)(nil),            // 65: orrery.engine.v1.ReviewPlan
-	(*ReviewGroup)(nil),           // 66: orrery.engine.v1.ReviewGroup
-	(*SourceRange)(nil),           // 67: orrery.engine.v1.SourceRange
-	(*ReviewPair)(nil),            // 68: orrery.engine.v1.ReviewPair
-	nil,                           // 69: orrery.engine.v1.AgreeRequest.ProfilesEntry
-	nil,                           // 70: orrery.engine.v1.Candidate.ConstituentsEntry
-	nil,                           // 71: orrery.engine.v1.DeliveryRecord.ConsumersEntry
-	nil,                           // 72: orrery.engine.v1.DeliveryRecord.PrerequisitesEntry
-	nil,                           // 73: orrery.engine.v1.DeliveryRecord.OperationsEntry
-	nil,                           // 74: orrery.engine.v1.DeliveryRecord.OutputsEntry
-	nil,                           // 75: orrery.engine.v1.ProjectRecipe.BindingsEntry
-	nil,                           // 76: orrery.engine.v1.RetryBatch.RevisionsEntry
-	nil,                           // 77: orrery.engine.v1.RetryBatch.CountsEntry
-	nil,                           // 78: orrery.engine.v1.InputManifest.InputsEntry
+	(*ReviewRating)(nil),          // 62: orrery.engine.v1.ReviewRating
+	(*Claim)(nil),                 // 63: orrery.engine.v1.Claim
+	(*Verdict)(nil),               // 64: orrery.engine.v1.Verdict
+	(*ReviewTask)(nil),            // 65: orrery.engine.v1.ReviewTask
+	(*ReviewPlan)(nil),            // 66: orrery.engine.v1.ReviewPlan
+	(*ReviewGroup)(nil),           // 67: orrery.engine.v1.ReviewGroup
+	(*SourceRange)(nil),           // 68: orrery.engine.v1.SourceRange
+	(*ReviewPair)(nil),            // 69: orrery.engine.v1.ReviewPair
+	nil,                           // 70: orrery.engine.v1.AgreeRequest.ProfilesEntry
+	nil,                           // 71: orrery.engine.v1.Candidate.ConstituentsEntry
+	nil,                           // 72: orrery.engine.v1.DeliveryRecord.ConsumersEntry
+	nil,                           // 73: orrery.engine.v1.DeliveryRecord.PrerequisitesEntry
+	nil,                           // 74: orrery.engine.v1.DeliveryRecord.OperationsEntry
+	nil,                           // 75: orrery.engine.v1.DeliveryRecord.OutputsEntry
+	nil,                           // 76: orrery.engine.v1.ProjectRecipe.BindingsEntry
+	nil,                           // 77: orrery.engine.v1.RetryBatch.RevisionsEntry
+	nil,                           // 78: orrery.engine.v1.RetryBatch.CountsEntry
+	nil,                           // 79: orrery.engine.v1.InputManifest.InputsEntry
 }
 var file_orrery_engine_v1_delivery_proto_depIdxs = []int32{
 	5,   // 0: orrery.engine.v1.AgreeRequest.blueprints:type_name -> orrery.engine.v1.Blueprint
-	69,  // 1: orrery.engine.v1.AgreeRequest.profiles:type_name -> orrery.engine.v1.AgreeRequest.ProfilesEntry
+	70,  // 1: orrery.engine.v1.AgreeRequest.profiles:type_name -> orrery.engine.v1.AgreeRequest.ProfilesEntry
 	60,  // 2: orrery.engine.v1.AgreeRequest.review_limits:type_name -> orrery.engine.v1.ReviewLimits
 	0,   // 3: orrery.engine.v1.ControlRequest.execution:type_name -> orrery.engine.v1.ExecutionIntent
 	8,   // 4: orrery.engine.v1.ControlRequest.signal:type_name -> orrery.engine.v1.Signal
@@ -7630,8 +7805,8 @@ var file_orrery_engine_v1_delivery_proto_depIdxs = []int32{
 	24,  // 28: orrery.engine.v1.ActRequest.assess:type_name -> orrery.engine.v1.Assessment
 	20,  // 29: orrery.engine.v1.ActRequest.retain:type_name -> orrery.engine.v1.Accounting
 	56,  // 30: orrery.engine.v1.ActRequest.retry_checks:type_name -> orrery.engine.v1.RetryChecks
-	62,  // 31: orrery.engine.v1.ActRequest.claim:type_name -> orrery.engine.v1.Claim
-	63,  // 32: orrery.engine.v1.ActRequest.verdict:type_name -> orrery.engine.v1.Verdict
+	63,  // 31: orrery.engine.v1.ActRequest.claim:type_name -> orrery.engine.v1.Claim
+	64,  // 32: orrery.engine.v1.ActRequest.verdict:type_name -> orrery.engine.v1.Verdict
 	61,  // 33: orrery.engine.v1.ActRequest.discovery:type_name -> orrery.engine.v1.DiscoveryGrant
 	57,  // 34: orrery.engine.v1.ActResponse.batch:type_name -> orrery.engine.v1.RetryBatch
 	59,  // 35: orrery.engine.v1.ActResponse.attempt:type_name -> orrery.engine.v1.CommandAttempt
@@ -7653,86 +7828,90 @@ var file_orrery_engine_v1_delivery_proto_depIdxs = []int32{
 	15,  // 51: orrery.engine.v1.Assignment.brief:type_name -> orrery.engine.v1.Delegate
 	2,   // 52: orrery.engine.v1.Assignment.outcome:type_name -> orrery.engine.v1.AssignmentOutcome
 	16,  // 53: orrery.engine.v1.Candidate.submission:type_name -> orrery.engine.v1.Submission
-	70,  // 54: orrery.engine.v1.Candidate.constituents:type_name -> orrery.engine.v1.Candidate.ConstituentsEntry
+	71,  // 54: orrery.engine.v1.Candidate.constituents:type_name -> orrery.engine.v1.Candidate.ConstituentsEntry
 	3,   // 55: orrery.engine.v1.Review.conclusion:type_name -> orrery.engine.v1.Conclusion
-	65,  // 56: orrery.engine.v1.Review.plan:type_name -> orrery.engine.v1.ReviewPlan
-	35,  // 57: orrery.engine.v1.Release.attempts:type_name -> orrery.engine.v1.Effect
-	18,  // 58: orrery.engine.v1.Observation.evidence:type_name -> orrery.engine.v1.Evidence
-	18,  // 59: orrery.engine.v1.Finding.evidence:type_name -> orrery.engine.v1.Evidence
-	19,  // 60: orrery.engine.v1.Finding.dispositions:type_name -> orrery.engine.v1.Disposition
-	62,  // 61: orrery.engine.v1.Finding.claim:type_name -> orrery.engine.v1.Claim
-	17,  // 62: orrery.engine.v1.Invocation.subject:type_name -> orrery.engine.v1.Subject
-	64,  // 63: orrery.engine.v1.Invocation.review_task:type_name -> orrery.engine.v1.ReviewTask
-	8,   // 64: orrery.engine.v1.Dependency.reason:type_name -> orrery.engine.v1.Signal
-	11,  // 65: orrery.engine.v1.Design.placement:type_name -> orrery.engine.v1.DesignPlacement
-	55,  // 66: orrery.engine.v1.Design.environment:type_name -> orrery.engine.v1.ProjectEnvironment
-	59,  // 67: orrery.engine.v1.Design.attempts:type_name -> orrery.engine.v1.CommandAttempt
-	57,  // 68: orrery.engine.v1.Design.batches:type_name -> orrery.engine.v1.RetryBatch
-	6,   // 69: orrery.engine.v1.Design.agreements:type_name -> orrery.engine.v1.AgreeRequest
-	0,   // 70: orrery.engine.v1.Design.execution:type_name -> orrery.engine.v1.ExecutionIntent
-	30,  // 71: orrery.engine.v1.Design.changes:type_name -> orrery.engine.v1.Change
-	32,  // 72: orrery.engine.v1.Design.assignments:type_name -> orrery.engine.v1.Assignment
-	33,  // 73: orrery.engine.v1.Design.candidates:type_name -> orrery.engine.v1.Candidate
-	34,  // 74: orrery.engine.v1.Design.reviews:type_name -> orrery.engine.v1.Review
-	36,  // 75: orrery.engine.v1.Design.releases:type_name -> orrery.engine.v1.Release
-	37,  // 76: orrery.engine.v1.Design.observations:type_name -> orrery.engine.v1.Observation
-	38,  // 77: orrery.engine.v1.Design.findings:type_name -> orrery.engine.v1.Finding
-	39,  // 78: orrery.engine.v1.Design.invocations:type_name -> orrery.engine.v1.Invocation
-	29,  // 79: orrery.engine.v1.Design.history:type_name -> orrery.engine.v1.HistoryEntry
-	40,  // 80: orrery.engine.v1.Design.waits:type_name -> orrery.engine.v1.Dependency
-	8,   // 81: orrery.engine.v1.Design.signals:type_name -> orrery.engine.v1.Signal
-	41,  // 82: orrery.engine.v1.Design.notices:type_name -> orrery.engine.v1.Notice
-	21,  // 83: orrery.engine.v1.Design.delivered:type_name -> orrery.engine.v1.Fulfillment
-	6,   // 84: orrery.engine.v1.Design.draft:type_name -> orrery.engine.v1.AgreeRequest
-	71,  // 85: orrery.engine.v1.DeliveryRecord.consumers:type_name -> orrery.engine.v1.DeliveryRecord.ConsumersEntry
-	72,  // 86: orrery.engine.v1.DeliveryRecord.prerequisites:type_name -> orrery.engine.v1.DeliveryRecord.PrerequisitesEntry
-	42,  // 87: orrery.engine.v1.DeliveryRecord.design:type_name -> orrery.engine.v1.Design
-	73,  // 88: orrery.engine.v1.DeliveryRecord.operations:type_name -> orrery.engine.v1.DeliveryRecord.OperationsEntry
-	74,  // 89: orrery.engine.v1.DeliveryRecord.outputs:type_name -> orrery.engine.v1.DeliveryRecord.OutputsEntry
-	4,   // 90: orrery.engine.v1.DesignSubmission.decision:type_name -> orrery.engine.v1.DesignDecision
-	5,   // 91: orrery.engine.v1.DesignSubmission.blueprints:type_name -> orrery.engine.v1.Blueprint
-	45,  // 92: orrery.engine.v1.SubmitDesignsRequest.designs:type_name -> orrery.engine.v1.DesignSubmission
-	4,   // 93: orrery.engine.v1.DesignReceipt.decision:type_name -> orrery.engine.v1.DesignDecision
-	0,   // 94: orrery.engine.v1.DesignReceipt.execution:type_name -> orrery.engine.v1.ExecutionIntent
-	47,  // 95: orrery.engine.v1.SubmitDesignsResponse.results:type_name -> orrery.engine.v1.DesignReceipt
-	42,  // 96: orrery.engine.v1.ReadDesignResponse.design:type_name -> orrery.engine.v1.Design
-	52,  // 97: orrery.engine.v1.ProjectRecipe.files:type_name -> orrery.engine.v1.ProjectFile
-	53,  // 98: orrery.engine.v1.ProjectRecipe.dependencies:type_name -> orrery.engine.v1.ProjectDependency
-	75,  // 99: orrery.engine.v1.ProjectRecipe.bindings:type_name -> orrery.engine.v1.ProjectRecipe.BindingsEntry
-	31,  // 100: orrery.engine.v1.ExecutionStatus.condition:type_name -> orrery.engine.v1.Condition
-	51,  // 101: orrery.engine.v1.ProjectEnvironment.recipe:type_name -> orrery.engine.v1.ProjectRecipe
-	54,  // 102: orrery.engine.v1.ProjectEnvironment.status:type_name -> orrery.engine.v1.ExecutionStatus
-	76,  // 103: orrery.engine.v1.RetryBatch.revisions:type_name -> orrery.engine.v1.RetryBatch.RevisionsEntry
-	54,  // 104: orrery.engine.v1.RetryBatch.status:type_name -> orrery.engine.v1.ExecutionStatus
-	77,  // 105: orrery.engine.v1.RetryBatch.counts:type_name -> orrery.engine.v1.RetryBatch.CountsEntry
-	78,  // 106: orrery.engine.v1.InputManifest.inputs:type_name -> orrery.engine.v1.InputManifest.InputsEntry
-	54,  // 107: orrery.engine.v1.CommandAttempt.status:type_name -> orrery.engine.v1.ExecutionStatus
-	58,  // 108: orrery.engine.v1.CommandAttempt.manifest:type_name -> orrery.engine.v1.InputManifest
-	17,  // 109: orrery.engine.v1.CommandAttempt.subject:type_name -> orrery.engine.v1.Subject
-	63,  // 110: orrery.engine.v1.ReviewTask.verdicts:type_name -> orrery.engine.v1.Verdict
-	22,  // 111: orrery.engine.v1.ReviewTask.routes:type_name -> orrery.engine.v1.Correction
-	66,  // 112: orrery.engine.v1.ReviewPlan.groups:type_name -> orrery.engine.v1.ReviewGroup
-	68,  // 113: orrery.engine.v1.ReviewPlan.pairs:type_name -> orrery.engine.v1.ReviewPair
-	67,  // 114: orrery.engine.v1.ReviewGroup.primary:type_name -> orrery.engine.v1.SourceRange
-	67,  // 115: orrery.engine.v1.ReviewGroup.shared:type_name -> orrery.engine.v1.SourceRange
-	44,  // 116: orrery.engine.v1.DeliveryRecord.OperationsEntry.value:type_name -> orrery.engine.v1.OperationReceipt
-	6,   // 117: orrery.engine.v1.Delivery.Agree:input_type -> orrery.engine.v1.AgreeRequest
-	12,  // 118: orrery.engine.v1.Delivery.Control:input_type -> orrery.engine.v1.ControlRequest
-	25,  // 119: orrery.engine.v1.Delivery.Act:input_type -> orrery.engine.v1.ActRequest
-	27,  // 120: orrery.engine.v1.Delivery.Inspect:input_type -> orrery.engine.v1.InspectRequest
-	46,  // 121: orrery.engine.v1.Designs.SubmitDesigns:input_type -> orrery.engine.v1.SubmitDesignsRequest
-	49,  // 122: orrery.engine.v1.Designs.ReadDesign:input_type -> orrery.engine.v1.ReadDesignRequest
-	7,   // 123: orrery.engine.v1.Delivery.Agree:output_type -> orrery.engine.v1.AgreeResponse
-	13,  // 124: orrery.engine.v1.Delivery.Control:output_type -> orrery.engine.v1.ControlResponse
-	26,  // 125: orrery.engine.v1.Delivery.Act:output_type -> orrery.engine.v1.ActResponse
-	28,  // 126: orrery.engine.v1.Delivery.Inspect:output_type -> orrery.engine.v1.InspectResponse
-	48,  // 127: orrery.engine.v1.Designs.SubmitDesigns:output_type -> orrery.engine.v1.SubmitDesignsResponse
-	50,  // 128: orrery.engine.v1.Designs.ReadDesign:output_type -> orrery.engine.v1.ReadDesignResponse
-	123, // [123:129] is the sub-list for method output_type
-	117, // [117:123] is the sub-list for method input_type
-	117, // [117:117] is the sub-list for extension type_name
-	117, // [117:117] is the sub-list for extension extendee
-	0,   // [0:117] is the sub-list for field type_name
+	66,  // 56: orrery.engine.v1.Review.plan:type_name -> orrery.engine.v1.ReviewPlan
+	66,  // 57: orrery.engine.v1.Review.delta:type_name -> orrery.engine.v1.ReviewPlan
+	35,  // 58: orrery.engine.v1.Release.attempts:type_name -> orrery.engine.v1.Effect
+	18,  // 59: orrery.engine.v1.Observation.evidence:type_name -> orrery.engine.v1.Evidence
+	18,  // 60: orrery.engine.v1.Finding.evidence:type_name -> orrery.engine.v1.Evidence
+	19,  // 61: orrery.engine.v1.Finding.dispositions:type_name -> orrery.engine.v1.Disposition
+	63,  // 62: orrery.engine.v1.Finding.claim:type_name -> orrery.engine.v1.Claim
+	17,  // 63: orrery.engine.v1.Invocation.subject:type_name -> orrery.engine.v1.Subject
+	65,  // 64: orrery.engine.v1.Invocation.review_task:type_name -> orrery.engine.v1.ReviewTask
+	8,   // 65: orrery.engine.v1.Dependency.reason:type_name -> orrery.engine.v1.Signal
+	11,  // 66: orrery.engine.v1.Design.placement:type_name -> orrery.engine.v1.DesignPlacement
+	55,  // 67: orrery.engine.v1.Design.environment:type_name -> orrery.engine.v1.ProjectEnvironment
+	59,  // 68: orrery.engine.v1.Design.attempts:type_name -> orrery.engine.v1.CommandAttempt
+	57,  // 69: orrery.engine.v1.Design.batches:type_name -> orrery.engine.v1.RetryBatch
+	6,   // 70: orrery.engine.v1.Design.agreements:type_name -> orrery.engine.v1.AgreeRequest
+	0,   // 71: orrery.engine.v1.Design.execution:type_name -> orrery.engine.v1.ExecutionIntent
+	30,  // 72: orrery.engine.v1.Design.changes:type_name -> orrery.engine.v1.Change
+	32,  // 73: orrery.engine.v1.Design.assignments:type_name -> orrery.engine.v1.Assignment
+	33,  // 74: orrery.engine.v1.Design.candidates:type_name -> orrery.engine.v1.Candidate
+	34,  // 75: orrery.engine.v1.Design.reviews:type_name -> orrery.engine.v1.Review
+	36,  // 76: orrery.engine.v1.Design.releases:type_name -> orrery.engine.v1.Release
+	37,  // 77: orrery.engine.v1.Design.observations:type_name -> orrery.engine.v1.Observation
+	38,  // 78: orrery.engine.v1.Design.findings:type_name -> orrery.engine.v1.Finding
+	39,  // 79: orrery.engine.v1.Design.invocations:type_name -> orrery.engine.v1.Invocation
+	29,  // 80: orrery.engine.v1.Design.history:type_name -> orrery.engine.v1.HistoryEntry
+	40,  // 81: orrery.engine.v1.Design.waits:type_name -> orrery.engine.v1.Dependency
+	8,   // 82: orrery.engine.v1.Design.signals:type_name -> orrery.engine.v1.Signal
+	41,  // 83: orrery.engine.v1.Design.notices:type_name -> orrery.engine.v1.Notice
+	21,  // 84: orrery.engine.v1.Design.delivered:type_name -> orrery.engine.v1.Fulfillment
+	6,   // 85: orrery.engine.v1.Design.draft:type_name -> orrery.engine.v1.AgreeRequest
+	72,  // 86: orrery.engine.v1.DeliveryRecord.consumers:type_name -> orrery.engine.v1.DeliveryRecord.ConsumersEntry
+	73,  // 87: orrery.engine.v1.DeliveryRecord.prerequisites:type_name -> orrery.engine.v1.DeliveryRecord.PrerequisitesEntry
+	42,  // 88: orrery.engine.v1.DeliveryRecord.design:type_name -> orrery.engine.v1.Design
+	74,  // 89: orrery.engine.v1.DeliveryRecord.operations:type_name -> orrery.engine.v1.DeliveryRecord.OperationsEntry
+	75,  // 90: orrery.engine.v1.DeliveryRecord.outputs:type_name -> orrery.engine.v1.DeliveryRecord.OutputsEntry
+	4,   // 91: orrery.engine.v1.DesignSubmission.decision:type_name -> orrery.engine.v1.DesignDecision
+	5,   // 92: orrery.engine.v1.DesignSubmission.blueprints:type_name -> orrery.engine.v1.Blueprint
+	45,  // 93: orrery.engine.v1.SubmitDesignsRequest.designs:type_name -> orrery.engine.v1.DesignSubmission
+	4,   // 94: orrery.engine.v1.DesignReceipt.decision:type_name -> orrery.engine.v1.DesignDecision
+	0,   // 95: orrery.engine.v1.DesignReceipt.execution:type_name -> orrery.engine.v1.ExecutionIntent
+	47,  // 96: orrery.engine.v1.SubmitDesignsResponse.results:type_name -> orrery.engine.v1.DesignReceipt
+	42,  // 97: orrery.engine.v1.ReadDesignResponse.design:type_name -> orrery.engine.v1.Design
+	52,  // 98: orrery.engine.v1.ProjectRecipe.files:type_name -> orrery.engine.v1.ProjectFile
+	53,  // 99: orrery.engine.v1.ProjectRecipe.dependencies:type_name -> orrery.engine.v1.ProjectDependency
+	76,  // 100: orrery.engine.v1.ProjectRecipe.bindings:type_name -> orrery.engine.v1.ProjectRecipe.BindingsEntry
+	31,  // 101: orrery.engine.v1.ExecutionStatus.condition:type_name -> orrery.engine.v1.Condition
+	51,  // 102: orrery.engine.v1.ProjectEnvironment.recipe:type_name -> orrery.engine.v1.ProjectRecipe
+	54,  // 103: orrery.engine.v1.ProjectEnvironment.status:type_name -> orrery.engine.v1.ExecutionStatus
+	77,  // 104: orrery.engine.v1.RetryBatch.revisions:type_name -> orrery.engine.v1.RetryBatch.RevisionsEntry
+	54,  // 105: orrery.engine.v1.RetryBatch.status:type_name -> orrery.engine.v1.ExecutionStatus
+	78,  // 106: orrery.engine.v1.RetryBatch.counts:type_name -> orrery.engine.v1.RetryBatch.CountsEntry
+	79,  // 107: orrery.engine.v1.InputManifest.inputs:type_name -> orrery.engine.v1.InputManifest.InputsEntry
+	54,  // 108: orrery.engine.v1.CommandAttempt.status:type_name -> orrery.engine.v1.ExecutionStatus
+	58,  // 109: orrery.engine.v1.CommandAttempt.manifest:type_name -> orrery.engine.v1.InputManifest
+	17,  // 110: orrery.engine.v1.CommandAttempt.subject:type_name -> orrery.engine.v1.Subject
+	62,  // 111: orrery.engine.v1.Claim.rating:type_name -> orrery.engine.v1.ReviewRating
+	62,  // 112: orrery.engine.v1.Verdict.rating:type_name -> orrery.engine.v1.ReviewRating
+	64,  // 113: orrery.engine.v1.ReviewTask.verdicts:type_name -> orrery.engine.v1.Verdict
+	22,  // 114: orrery.engine.v1.ReviewTask.routes:type_name -> orrery.engine.v1.Correction
+	61,  // 115: orrery.engine.v1.ReviewTask.reopen:type_name -> orrery.engine.v1.DiscoveryGrant
+	67,  // 116: orrery.engine.v1.ReviewPlan.groups:type_name -> orrery.engine.v1.ReviewGroup
+	69,  // 117: orrery.engine.v1.ReviewPlan.pairs:type_name -> orrery.engine.v1.ReviewPair
+	68,  // 118: orrery.engine.v1.ReviewGroup.primary:type_name -> orrery.engine.v1.SourceRange
+	68,  // 119: orrery.engine.v1.ReviewGroup.shared:type_name -> orrery.engine.v1.SourceRange
+	44,  // 120: orrery.engine.v1.DeliveryRecord.OperationsEntry.value:type_name -> orrery.engine.v1.OperationReceipt
+	6,   // 121: orrery.engine.v1.Delivery.Agree:input_type -> orrery.engine.v1.AgreeRequest
+	12,  // 122: orrery.engine.v1.Delivery.Control:input_type -> orrery.engine.v1.ControlRequest
+	25,  // 123: orrery.engine.v1.Delivery.Act:input_type -> orrery.engine.v1.ActRequest
+	27,  // 124: orrery.engine.v1.Delivery.Inspect:input_type -> orrery.engine.v1.InspectRequest
+	46,  // 125: orrery.engine.v1.Designs.SubmitDesigns:input_type -> orrery.engine.v1.SubmitDesignsRequest
+	49,  // 126: orrery.engine.v1.Designs.ReadDesign:input_type -> orrery.engine.v1.ReadDesignRequest
+	7,   // 127: orrery.engine.v1.Delivery.Agree:output_type -> orrery.engine.v1.AgreeResponse
+	13,  // 128: orrery.engine.v1.Delivery.Control:output_type -> orrery.engine.v1.ControlResponse
+	26,  // 129: orrery.engine.v1.Delivery.Act:output_type -> orrery.engine.v1.ActResponse
+	28,  // 130: orrery.engine.v1.Delivery.Inspect:output_type -> orrery.engine.v1.InspectResponse
+	48,  // 131: orrery.engine.v1.Designs.SubmitDesigns:output_type -> orrery.engine.v1.SubmitDesignsResponse
+	50,  // 132: orrery.engine.v1.Designs.ReadDesign:output_type -> orrery.engine.v1.ReadDesignResponse
+	127, // [127:133] is the sub-list for method output_type
+	121, // [121:127] is the sub-list for method input_type
+	121, // [121:121] is the sub-list for extension type_name
+	121, // [121:121] is the sub-list for extension extendee
+	0,   // [0:121] is the sub-list for field type_name
 }
 
 func init() { file_orrery_engine_v1_delivery_proto_init() }
@@ -7793,7 +7972,7 @@ func file_orrery_engine_v1_delivery_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orrery_engine_v1_delivery_proto_rawDesc), len(file_orrery_engine_v1_delivery_proto_rawDesc)),
 			NumEnums:      5,
-			NumMessages:   74,
+			NumMessages:   75,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

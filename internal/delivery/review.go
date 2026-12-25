@@ -18,6 +18,9 @@ import (
 const (
 	changesRequested = "changes_requested"
 	blockingClaim    = "blocking"
+	fixedClaim       = "fixed"
+	correctClaim     = "correct"
+	convergence      = "convergence"
 	claimGap         = "gap"
 	planning         = "planning"
 	mapping          = "mapping"
@@ -81,6 +84,7 @@ func (s *state) beginReview(k *v1.Candidate, submitter, risk string, now time.Ti
 		if last == nil {
 			continue
 		}
+		r.TargetedRepair = r.TargetedRepair || last.TargetedRepair
 		if !slices.Contains(r.Prior, last.Candidate) {
 			r.Prior = append(r.Prior, last.Candidate)
 			if last.Conclusion != v1.Conclusion_CONCLUSION_ACCEPTED {
@@ -110,30 +114,13 @@ func (s *state) authorizeDiscovery(g *v1.DiscoveryGrant, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	if s.resumeVerification(last, capture.Summary(g.Risk), now) {
+	if s.resumeReview(last, capture.Summary(g.Risk), now) {
 		return nil
 	}
 	for _, id := range k.Submission.Changes {
 		if _, passes := s.priorReview(id); passes >= maxPasses {
 			return stale("discovery allowance spent")
 		}
-	}
-	if s.closingReview(last) {
-		// A grant to complete a retest preserves the delta and never reopens Discovery.
-		next := &v1.Review{
-			Candidate:  last.Candidate,
-			Generation: s.Generation,
-			Submitter:  submitter,
-			Prior: slices.Clone(
-				last.Prior,
-			),
-			Blockers: slices.Clone(last.Blockers),
-			Started:  now.UnixMilli(),
-			Risk:     capture.Summary(g.Risk),
-		}
-		s.Reviews = append(s.Reviews, next)
-		s.finalTask(next, closure, now)
-		return nil
 	}
 	s.beginReview(k, submitter, capture.Summary(g.Risk), now)
 	if last.Stage == planning && len(last.Discovered) == 0 && len(last.Prior) > 0 {
@@ -191,6 +178,7 @@ func (s *state) task(r *v1.Review, scope string, groups []uint32, claims []strin
 	i.Recipient = r.Submitter
 	i.ReviewTask = &v1.ReviewTask{
 		Stage:  r.Stage,
+		Scored: true,
 		Scope:  scope,
 		Groups: groups,
 		Claims: claims,
@@ -224,16 +212,19 @@ func (c *Controller) plan(ctx context.Context, s *state, r *v1.Review) {
 		s.incomplete(r, r.Gap, c.now())
 		return
 	}
-	if len(r.Discovered) == 0 {
-		s.finalTask(r, closure, c.now())
-		return
-	}
 	a := s.agreement()
-	overlap := sharedPercent
-	if a.ReviewLimits != nil && a.ReviewLimits.OverlapPercent != nil {
-		overlap = int(a.ReviewLimits.GetOverlapPercent())
-	}
+	overlap := s.reviewOverlap()
 	k := s.candidate(r.Candidate)
+	if len(r.Discovered) == 0 || s.owesClosure(r) {
+		if err := s.planDelta(ctx, r, overlap); err != nil {
+			s.incomplete(r, "correction delta: "+capture.Summary(err.Error()), c.now())
+			return
+		}
+		if len(r.Discovered) == 0 {
+			s.converge(r)
+			return
+		}
+	}
 	var acceptedInputs []string
 	if r.Risk == "" {
 		for _, id := range r.Prior {
@@ -265,20 +256,24 @@ func (c *Controller) plan(ctx context.Context, s *state, r *v1.Review) {
 }
 
 const (
-	conformanceScope = "conformance, rigidity, omissions, reliability and engineering quality"
+	conformanceScope = "conformance, omissions and reliability"
+	rigidityScope    = "rigidity and unnecessary complexity"
 	parsimonyScope   = "test parsimony"
 )
 
 func (s *state) discover(r *v1.Review, extra []brief.Investigation) {
 	plan := r.Plan
 	scopes := []string{
-		conformanceScope,
+		conformanceScope, rigidityScope,
 		"specified protective controls and their test evidence (defensive security requirements)",
 		"performance under representative load, including resource limits",
 		parsimonyScope,
 	}
 	r.Stage = discovery
 	for n := range plan.Groups {
+		if len(r.ReopenedGroups) > 0 && !slices.Contains(r.ReopenedGroups, uint32(n)) {
+			continue
+		}
 		for _, scope := range scopes {
 			s.task(r, scope, []uint32{uint32(n)}, nil)
 		}
@@ -358,7 +353,7 @@ func (s *state) advance(r *v1.Review, now time.Time) bool {
 	case mapping:
 		s.mapped(r, tasks[0], now)
 	case discovery:
-		s.reconcileClaims(r, now)
+		s.reconcileClaims(r)
 	case materiality:
 		s.adjudicate(r, tasks[len(tasks)-1].ReviewTask, now)
 	case verification:
@@ -367,6 +362,8 @@ func (s *state) advance(r *v1.Review, now time.Time) bool {
 		s.resolveAssessment(r, tasks[0].ReviewTask, now)
 	case experiment:
 		s.measured(r, tasks[0].ReviewTask, now)
+	case convergence:
+		s.finalTask(r, closure, now)
 	case decision, closure:
 		s.conclude(r, tasks[len(tasks)-1], now)
 	}
@@ -375,7 +372,7 @@ func (s *state) advance(r *v1.Review, now time.Time) bool {
 
 func completeTask(i *v1.Invocation) bool {
 	t := i.ReviewTask
-	if t.Sealed == 0 || i.Fault != "" || strings.TrimSpace(i.Summary) == "" {
+	if i.Stopped || t.Sealed == 0 || i.Fault != "" || strings.TrimSpace(i.Summary) == "" {
 		return false
 	}
 	if t.Stage == decision || t.Stage == closure {
@@ -384,7 +381,7 @@ func completeTask(i *v1.Invocation) bool {
 	return i.Status == done && (t.Stage == discovery || len(t.Verdicts) == len(t.Claims))
 }
 
-func (s *state) reconcileClaims(r *v1.Review, now time.Time) {
+func (s *state) reconcileClaims(r *v1.Review) {
 	var ids []string
 	seen := map[[3]string]string{}
 	for _, id := range r.Findings {
@@ -401,10 +398,7 @@ func (s *state) reconcileClaims(r *v1.Review, now time.Time) {
 		seen[key] = id
 		ids = append(ids, id)
 	}
-	if len(ids) == 0 {
-		s.finalTask(r, decision, now)
-		return
-	}
+
 	r.Stage = materiality
 	s.task(r, "judge impact, likelihood, reach and reversibility", nil, ids)
 }
@@ -422,7 +416,7 @@ func (s *state) adjudicate(r *v1.Review, t *v1.ReviewTask, now time.Time) {
 			continue
 		}
 		switch v.Result {
-		case blockingClaim:
+		case blockingClaim, correctClaim:
 			r.Blockers = append(r.Blockers, v.Finding)
 		case investigateClaim:
 			trace = append(trace, v.Finding)
@@ -442,13 +436,16 @@ func (s *state) adjudicate(r *v1.Review, t *v1.ReviewTask, now time.Time) {
 	case len(measure) > 0:
 		s.measure(r, measure)
 	default:
-		s.finalTask(r, decision, now)
+		s.finishMateriality(r, t, now)
 	}
 }
 
 func (s *state) conclude(r *v1.Review, i *v1.Invocation, now time.Time) {
 	k := s.candidate(r.Candidate)
 	if r.Stage == closure && s.closureExperiment(r, i, now) {
+		return
+	}
+	if r.Stage == closure && s.resolveDelta(r, i, now) {
 		return
 	}
 	if i.Status == accepted && closureSatisfied(r, i.ReviewTask) {
@@ -478,7 +475,7 @@ func closureSatisfied(r *v1.Review, t *v1.ReviewTask) bool {
 		return len(r.Blockers) == 0
 	}
 	return len(t.Verdicts) == len(r.Blockers) &&
-		!slices.ContainsFunc(t.Verdicts, func(v *v1.Verdict) bool { return v.Result != "fixed" })
+		!slices.ContainsFunc(t.Verdicts, func(v *v1.Verdict) bool { return v.Result != fixedClaim })
 }
 
 func (c *Controller) progress(ctx context.Context, s *state, r *v1.Review) bool {
@@ -528,7 +525,9 @@ func (s *state) correctionBatch(i *v1.Invocation, k *v1.Candidate, ids []string)
 	for _, id := range ids {
 		f := s.finding(id)
 		f.CorrectionActor = i.Id
-		f.CorrectionChange = k.Assembler
+		if f.CorrectionChange == "" {
+			f.CorrectionChange = k.Assembler
+		}
 		for _, route := range i.ReviewTask.Routes {
 			if id == route.Finding {
 				f.CorrectionChange = route.Change
@@ -545,4 +544,13 @@ func (s *state) correctionBatch(i *v1.Invocation, k *v1.Candidate, ids []string)
 		ch.Candidate = ""
 		s.inform(ch, i.Id, "correction")
 	}
+}
+
+func (s *state) reviewOverlap() int {
+	a := s.agreement()
+	overlap := sharedPercent
+	if a.ReviewLimits != nil && a.ReviewLimits.OverlapPercent != nil {
+		overlap = int(a.ReviewLimits.GetOverlapPercent())
+	}
+	return overlap
 }

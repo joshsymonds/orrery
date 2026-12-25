@@ -67,11 +67,11 @@ func TestPlacementFleetRoles(t *testing.T) {
 	s.Assignments = []*v1.Assignment{
 		{Change: "render", Execution: a.Id, Brief: &v1.Delegate{Id: "task", Owned: []string{"file"}}},
 	}
-	roles := make([]*v1.Invocation, 0, 9)
+	roles := make([]*v1.Invocation, 0, 11)
 	roles = append(roles, e, d, a)
 	r := s.Reviews[0]
 	r.Plan = &v1.ReviewPlan{}
-	for _, stage := range []string{mapping, discovery, materiality, verification, decision, closure} {
+	for _, stage := range []string{mapping, discovery, materiality, verification, assessment, decision, closure, convergence} {
 		r.Stage = stage
 		s.task(r, "scope", nil, nil)
 		roles = append(roles, s.Invocations[len(s.Invocations)-1])

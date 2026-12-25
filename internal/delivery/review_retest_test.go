@@ -59,6 +59,7 @@ func TestRecoverCorrectionOnce(t *testing.T) {
 		t.Fatal("lost or repeated blocked Review")
 	}
 	c := &Controller{now: func() time.Time { return now }}
+	next.Delta = &v1.ReviewPlan{}
 	c.plan(t.Context(), s, next)
 	if next.Stage != closure || len(next.Assignments) != 1 || next.Remaining != 0 ||
 		next.Deadline != 0 ||
@@ -116,6 +117,7 @@ func TestRetestIgnoresLegacyBudget(t *testing.T) {
 				t.Fatal("expected a pending recovery")
 			}
 			c := &Controller{now: func() time.Time { return now }}
+			next.Delta = &v1.ReviewPlan{}
 			c.plan(t.Context(), s, next)
 			if next.Sealed != 0 || len(next.Assignments) != 1 || next.Gap != "" || s.recoverRetest(next, now) != nil {
 				t.Fatal("legacy budget prevented retest")

@@ -176,8 +176,11 @@ func (p *page) engineer(v view) {
 	for _, a := range v.d.GetAssignments() {
 		if a.GetChange() == id {
 			name := a.GetBrief().GetId()
-			assignments = append(assignments, facts(name, at("work ", a.GetRevision()),
-				returned(v.last(Implementer, v1.SubjectKind_SUBJECT_KIND_ASSIGNMENT, name))))
+			assignments = append(
+				assignments,
+				facts(name, clip(a.GetBrief().GetTitle(), maxExtract), at("work ", a.GetRevision()),
+					returned(v.last(Implementer, v1.SubjectKind_SUBJECT_KIND_ASSIGNMENT, name))),
+			)
 		}
 	}
 	p.list("Assignment", assignments)

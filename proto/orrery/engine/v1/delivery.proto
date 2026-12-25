@@ -353,6 +353,9 @@ message Review {
   string submitter = 17;
   int64 sealed = 18;
   uint32 capacity = 19;
+  ReviewPlan delta = 20;
+  repeated uint32 reopened_groups = 21;
+  bool targeted_repair = 22;
 }
 
 message Effect {
@@ -678,12 +681,22 @@ message ReviewLimits {
 message DiscoveryGrant {
   string candidate = 1;
   string risk = 2;
+  repeated uint32 groups = 3;
+}
+
+message ReviewRating {
+  uint32 impact = 1;
+  uint32 frequency = 2;
+  uint32 reach = 3;
+  uint32 persistence = 4;
 }
 
 message Claim {
   string failure = 1;
   string anchor = 2;
   string reproduce = 3;
+  ReviewRating rating = 4;
+  string experiment = 5;
 }
 
 message Verdict {
@@ -692,6 +705,9 @@ message Verdict {
   string evidence = 3;
   // Canonical Finding with the same material counterexample.
   string same_as = 4;
+  ReviewRating rating = 5;
+  string change = 6;
+  repeated string owned = 7;
 }
 
 message ReviewTask {
@@ -710,6 +726,8 @@ message ReviewTask {
   repeated Correction routes = 13;
   // One primary range index per group for a focused investigation.
   repeated uint32 focus = 14;
+  DiscoveryGrant reopen = 15;
+  bool scored = 16;
 }
 
 message ReviewPlan {

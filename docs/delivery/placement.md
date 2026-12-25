@@ -59,7 +59,7 @@ on that machine. The node needs Git, the chosen model tools and the approved pro
 The controller keeps the agreed source. Each remote invocation gets an independent repository
 and a linked worktree at its exact revision. Prepared trees use the preparation execution ID.
 The Director and independent Review roles run read-only. Mapping, discovery, materiality,
-verification, decision and closure use the native Review handoffs. Remote role tools require a
+verification, assessment, convergence and closure use the native Review handoffs. Remote role tools require a
 node that authenticates the calling holder and a matching active step on the admitted host.
 Agreement and Control stay on the private owner socket.
 

@@ -56,7 +56,7 @@ func (s *state) reviewPrompt(ctx context.Context, i *v1.Invocation) (string, err
 	}
 	switch t.Stage {
 	case discovery, mapping:
-		if err := s.sources(ctx, &p, t, r); err != nil {
+		if err := s.sources(ctx, &p, t, r.Plan, r); err != nil {
 			return "", err
 		}
 	case decision:
@@ -68,18 +68,15 @@ func (s *state) reviewPrompt(ctx context.Context, i *v1.Invocation) (string, err
 	case experiment, assessment, closure, verification:
 		s.questions(&p, r, t)
 	}
-	if t.Stage == closure {
-		if r.Plan != nil {
-			p.WriteString("Reconcile the authorized pass as well as the outstanding blockers.\n")
-			s.ledger(&p, r)
+	if adjudicator(t.Stage) {
+		fmt.Fprintf(&p, "Coverage limits %s. Scope %v. Risk %s\n", r.Plan.GetGaps(), r.ReopenedGroups, r.Risk)
+		for _, id := range k.Submission.Changes {
+			fmt.Fprintf(&p, "Change %s owns %q\n", id, s.change(id).Commission.Owned)
 		}
-		for _, id := range r.Prior {
-			prior := s.candidate(id)
-			diff, err := workspace.Diff(ctx, a.Repository, prior.Revision, i.Base)
-			if err != nil {
-				return "", fmt.Errorf("closure delta: %w", err)
-			}
-			fmt.Fprintf(&p, "Prior %s %s delta\n%s\n", id, prior.Revision, diff)
+	}
+	if t.Stage == convergence || t.Stage == closure {
+		if err := s.deltaPrompt(ctx, &p, r, t); err != nil {
+			return "", err
 		}
 	}
 	return p.String(), nil
@@ -88,7 +85,9 @@ func (s *state) reviewPrompt(ctx context.Context, i *v1.Invocation) (string, err
 func discoveryInstructions(scope string) string {
 	switch scope {
 	case conformanceScope:
-		return `Check the agreement in both directions. Identify missing behavior and challenge unrequested limits, defaults, policies and abstractions. Distinguish necessary safeguards and engineering choices from invented restrictions. For excess complexity, show a valid operation prevented or concrete maintenance burden avoidable with a simpler design preserving the agreement. `
+		return `Check the agreement for missing behavior, incorrect results and reliability failures. `
+	case rigidityScope:
+		return `Challenge unrequested limits, defaults, policies and abstractions. Distinguish necessary safeguards and engineering choices from invented restrictions. For excess complexity, show a valid operation prevented or concrete maintenance burden avoidable with a simpler design preserving the agreement. `
 	case parsimonyScope:
 		return `For each changed test, identify a plausible regression it uniquely helps catch. Check for tautologies, brittle snapshots or assertions tied to incidental implementation details. Inspect shared harnesses and other callers as needed. Look for avoidable waits, duplicated coverage and repeated expensive launches. Show how to reuse setup or batch calls while preserving isolation, meaningful coverage and outstanding uncertainty. Cite evidence of cost or a counterexample. If no relevant tests or infrastructure are affected, return zero Findings. `
 	default:
@@ -96,40 +95,54 @@ func discoveryInstructions(scope string) string {
 	}
 }
 
+const ratingGuide = ` Rate each axis independently from 1 to 3. Impact measures consequence (minor cost, meaningful impairment, loss of essential behavior), frequency measures incidence (rare, occasional, routine), reach measures affected users or paths (local, several, widespread), persistence measures recovery (transient, intervention, lasting harm). Scores are descriptive, never a threshold.`
+
+const routingGuide = ` For each assigned ID give "verdict":{"finding":"id","result":"correct","evidence":"mechanism and cited proof","rating":{"impact":2,"frequency":1,"reach":1,"persistence":2}}. Independently score and decide. Correct substantiated problems worth fixing including unnecessary constraints, recurring cost and brittle tests. Dismiss refuted, speculative or negligible claims with result dismiss. Use gap only for essential unresolved uncertainty. For a canonical correction set change to its constituent Change ID (default assembler). Fan independent fixes out by setting owned to disjoint file paths or directory prefixes ending in / within that Change. Each owned list creates a parallel Implementer Assignment. Omit owned for coupled work the Engineer must integrate directly. Return done only for complete coverage and decisions, otherwise blocked.` + ratingGuide
+
+const convergenceGuide = `Check only the correction, delta and affected interactions, including assembly. Look for incomplete fixes, regressions and materially changed behavior invalidating prior coverage. Favor acceptance once those are resolved. Avoid new quality hunts. Size alone never warrants Discovery. `
+
 func stageInstructions(t *v1.ReviewTask) string {
 	switch t.Stage {
 	case mapping:
-		return `Read the architecture, agreement, dependencies, overlap and gaps. Each group covers conformance and rigidity, protective controls, performance and test parsimony. Consider shared test harnesses and repeated setup across groups, including redundant process launches. Identify ONLY concrete behavioral questions that no individual group can settle, including across missing mappings. Use inspection or the checkout as needed. Return status done. Your summary string must contain only a JSON object like {"summary":"coverage assessment","investigations":[]} when covered. An investigation looks like {"groups":[0,1],"focus":[2,0],"question":"Does cancellation survive reconnect?","gap":"The two ends use separate clocks."}. Otherwise include one investigation per distinct uncovered behavior with question, gap explaining why existing coverage cannot answer it, and the relevant distinct zero-based groups. In focus select one zero-based primary range per group, in the same order. Its code will be supplied directly. A shared dependency alone is insufficient. Return blocked for unresolved planning gaps. Do not submit findings.`
+		return `Read the architecture, agreement, dependencies, overlap and gaps. Each group covers conformance, rigidity, protective controls, performance and test parsimony. Consider shared test harnesses and repeated setup across groups, including redundant process launches. Identify ONLY concrete behavioral questions that no individual group can settle, including across missing mappings. Use inspection or the checkout as needed. Return status done. Your summary string must contain only a JSON object like {"summary":"coverage assessment","investigations":[]} when covered. An investigation looks like {"groups":[0,1],"focus":[2,0],"question":"Does cancellation survive reconnect?","gap":"The two ends use separate clocks."}. Otherwise include one investigation per distinct uncovered behavior with question, gap explaining why existing coverage cannot answer it, and the relevant distinct zero-based groups. In focus select one zero-based primary range per group, in the same order. Its code will be supplied directly. A shared dependency alone is insufficient. Return blocked for unresolved planning gaps. Do not submit findings.`
 	case discovery:
 		specialty := discoveryInstructions(t.Scope)
-		return specialty + `Review the supplied code and its interactions against the architectural map and Blueprints. Aim to conclude in two or three turns when the packet suffices. Follow a dependency only to the semantic boundary where its contract is established. Look up more only to resolve a specific material uncertainty. Report coverage gaps. Investigate omissions too. Leave consolidation, materiality and correction to later stages. Report zero Findings when appropriate. For each falsifiable failure use "claim":{"failure":"behavior and counterexample","anchor":"source or Blueprint","reproduce":"minimal steps"}. No advocacy, severity or rationale. 2048 bytes per field. Return done or blocked.`
+		return specialty + `Review the supplied code and its interactions against the architectural map and Blueprints. Aim to conclude in two or three turns when the packet suffices. Follow a dependency only to the semantic boundary where its contract is established. Look up more only to resolve a specific material uncertainty. Report coverage gaps. Investigate omissions too. Leave consolidation, materiality and correction to later stages. Report zero Findings when appropriate. For each falsifiable failure use "claim":{"failure":"observable behavior versus contract","anchor":"path:line or Blueprint","reproduce":"minimal triggering inputs","rating":{"impact":2,"frequency":1,"reach":1,"persistence":3}}. Optionally give experiment inside claim as a distinguishing probe, never run it. No advocacy or suggested priority. 2048 bytes per text field. Return done for complete coverage or blocked for any essential gap.` + ratingGuide
 	case materiality:
-		return `Consolidate reports and adjudicate each ID. Compare independent accounts, source, prior investigations and applicable command evidence. Weigh observable impact, likelihood, reach, reversibility, recurring cost and maintenance burden. Use "verdict":{"finding":"id","result":"blocking","evidence":"reason and relevant evidence IDs"}. A supported material failure goes straight to correction. Use advisory for minor issues, excluded for refuted or immaterial claims, gap for an unresolved essential issue. Link equivalent failures with "sameAs":"canonical-id" and the same result, retaining distinct conditions that could need different fixes. Agreement alone is not proof. Only if uncertainty could change the disposition, use investigate for an independent source trace or observe for a necessary runtime measurement. In evidence state the precise question, alternatives and what would distinguish them. Prefer the correcting Engineer's regression test when a fix is already warranted. Return done or blocked.`
+		return `Consolidate by underlying failure, linking equivalent findings via sameAs to a canonical ID with the same result. Keep distinct triggering conditions. Compare actual source and existing evidence. Only for decision-changing uncertainty use investigate for a static trace or observe for a batched measurement. Give the precise hypothesis, probe and distinguishing outcomes in evidence. Prefer a regression test during correction when the fix is clear. With zero claims confirm coverage or report a concrete gap.` + routingGuide
 	case verification:
 		return `Answer only the requested question from source. Trace reachability and safeguards. Use "verdict":{"finding":"id","result":"confirmed","evidence":"source and reasoning"}. Results confirmed, refuted, observe or gap. Request observation only if runtime behavior decides the question. Give a minimal probe and distinguishing outcomes. Materiality judges the answer. Return done or blocked.`
 	case experiment:
 		return `Use only delivery_act "capture":{"argv":["./tool","arg"]} on this Candidate. Run sequentially. Consolidate compatible questions, reuse builds, isolate trials, and keep temporary probes disposable. No broad suite. Return one "verdict":{"finding":"id","result":"observed","evidence":"capture-operation-id"} per question. A capture may answer multiple questions. Use gap with explanation when unmeasurable. Return done or blocked. Report observations only.`
 	case assessment:
-		return `Complete materiality for the assigned questions using the returned traces, observations and applicable earlier evidence. Give "verdict":{"finding":"id","result":"blocking","evidence":"reason and evidence IDs"}. Choose blocking, advisory, excluded or gap. Do not request further investigation. An unresolved essential uncertainty is a gap. Return done or blocked.`
+		return `Resolve the assigned questions using traces, measurements and earlier evidence. No further investigations.` + routingGuide
+	case convergence:
+		return convergenceGuide + `Report done with a concise summary of your group's coverage, relevant Finding IDs and source evidence. Identify any affected groups and concrete invalidated assumption. Return blocked for missing evidence. The lead resolves the full set.`
 	case closure:
-		return `Check only the correction, delta and affected interactions, including assembly. Explain what prior evidence applies. For each blocking ID use "verdict":{"finding":"id","result":"fixed","evidence":"independent source trace"}. Results fixed, remaining or gap. If a runtime measurement is essential and none was requested yet, use observe with the hypothesis, probe and distinguishing outcomes, finish inconclusive. After measurement use delivery_inspect part observations with the cited ID. No repeat requests. Return accepted, or inconclusive for any regression or gap.`
+		return convergenceGuide + `Reconcile every group and give each assigned ID a verdict like "verdict":{"finding":"id","result":"fixed","evidence":"independent source trace"}. Use remaining for incomplete fixes and return changes_requested, or gap and inconclusive for essential uncertainty. If measurement is essential use observe once with the hypothesis, probe and distinguishing outcomes then finish inconclusive. Inspect cited observations after measurement. When all fixes hold return accepted. Only if substantial behavior changed beyond prior coverage and another pass is available, stage "discovery":{"candidate":"id","risk":"specific invalidated assumption","groups":[0]} with just affected delta group indices and return inconclusive. After that pass report any fundamental uncertainty to the Director via inconclusive.`
 	default:
 		return `Reconcile scope, gaps, verdicts and outstanding uncertainty. For a blocker owned by a contributor, stage "correct":{"change":"id","finding":"id"} before returning. Others go to the assembler. Return accepted, changes_requested for all confirmed blockers together, or inconclusive. No new discovery.`
 	}
 }
 
-func (s *state) sources(ctx context.Context, p *strings.Builder, t *v1.ReviewTask, r *v1.Review) error {
-	fmt.Fprintf(p, "Scope %v groups %v, risk %s\n%s\n", r.Discovered, t.Groups, r.Risk, r.Plan.Gaps)
+func (s *state) sources(
+	ctx context.Context,
+	p *strings.Builder,
+	t *v1.ReviewTask,
+	plan *v1.ReviewPlan,
+	r *v1.Review,
+) error {
+	fmt.Fprintf(p, "Scope %v groups %v, risk %s\n%s\n", r.Discovered, t.Groups, r.Risk, plan.Gaps)
 	var index strings.Builder
-	index.WriteString(r.Plan.Markers)
-	printMap(&index, t, r.Plan)
+	index.WriteString(plan.Markers)
+	printMap(&index, t, plan)
 	info, _ := capture.Mask(index.String())
 	p.WriteString(info)
 	if t.Stage == mapping {
 		return nil
 	}
 	for j, n := range t.Groups {
-		g := r.Plan.Groups[n]
+		g := plan.Groups[n]
 		if len(t.Groups) > 1 {
 			if len(t.Focus) > 0 {
 				g = &v1.ReviewGroup{Primary: []*v1.SourceRange{g.Primary[t.Focus[j]]}}
@@ -156,6 +169,9 @@ func (s *state) printClaim(p *strings.Builder, id string) {
 		return
 	}
 	fmt.Fprintf(p, "ID %s failure %q anchor %q reproduce %q\n", id, a.Failure, a.Anchor, a.Reproduce)
+	if a.Experiment != "" {
+		fmt.Fprintf(p, "Proposed observation %q\n", a.Experiment)
+	}
 }
 
 func (s *state) ledger(p *strings.Builder, r *v1.Review) {
@@ -263,4 +279,40 @@ func (s *state) assignedClaims(p *strings.Builder, r *v1.Review, t *v1.ReviewTas
 			fmt.Fprintf(p, "One verdict for canonical ID %s. Account for all variants.\n", id)
 		}
 	}
+}
+
+func (s *state) deltaPrompt(ctx context.Context, p *strings.Builder, r *v1.Review, t *v1.ReviewTask) error {
+	if r.Delta == nil {
+		return fmt.Errorf("correction map missing, request focused recovery")
+	}
+	for _, id := range r.Prior {
+		fmt.Fprintf(p, "Prior %s %s\n", id, s.candidate(id).Revision)
+	}
+	if t.Stage == convergence {
+		for _, id := range r.Blockers {
+			s.printClaim(p, id)
+		}
+		return s.sources(ctx, p, t, r.Delta, r)
+	}
+	if !s.passAvailable(r) {
+		p.WriteString("No further Discovery available.\n")
+	}
+	if len(r.ReopenedGroups) > 0 {
+		fmt.Fprintf(p, "Scoped Discovery completed on %v for %q.\n", r.ReopenedGroups, r.Risk)
+	}
+	for _, id := range r.Assignments {
+		a := s.invocation(id)
+		if a.ReviewTask.Stage == convergence && completeTask(a) {
+			fmt.Fprintf(p, "Group %v evidence %q\n", a.ReviewTask.Groups, a.Summary)
+		}
+	}
+	switch len(r.Delta.Groups) {
+	case 0:
+		p.WriteString("No source delta. Check evidence and outstanding Findings.\n")
+	case 1:
+		return s.sources(ctx, p, &v1.ReviewTask{Stage: closure, Groups: []uint32{0}}, r.Delta, r)
+	default:
+		return s.sources(ctx, p, &v1.ReviewTask{Stage: mapping}, r.Delta, r)
+	}
+	return nil
 }

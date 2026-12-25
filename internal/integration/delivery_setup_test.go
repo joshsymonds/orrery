@@ -17,7 +17,7 @@ func TestDeliveryCheckSetup(t *testing.T) {
 	for _, r := range peers {
 		r.finish(t, "done", "source checked")
 	}
-	p.next(t, "Reviewer", "decision").finish(t, "accepted", "No blockers")
+	p.next(t, "Reviewer", "materiality").finish(t, "done", "No blockers")
 	s := p.fulfill(t, p.ship(t))
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
 		t.Fatal("implicit setup ran")

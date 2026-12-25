@@ -17,6 +17,7 @@ func deliveryHints() map[string]string {
 		"c6": "mapping",
 		"c7": "experiment",
 		"c8": "assessment",
+		"c9": "convergence",
 		"d1": "Director",
 		"e1": "Engineer",
 		"a1": "Implementer",

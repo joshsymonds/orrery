@@ -241,6 +241,7 @@ func (m *Manager) stepSpawn(step StepSession) (spawnSpec, error) {
 		"discovery",
 		"materiality",
 		"verification",
+		"convergence",
 		"assessment",
 		"decision",
 		"closure",

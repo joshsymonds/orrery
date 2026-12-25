@@ -161,14 +161,14 @@ func verifyPortableAcceptance(t *testing.T, p *deliveryProject, rev string) {
 	e.act(t, "submit", "submit", fields{"id": "fixed", "changes": []string{"render"}})
 	e.finish(t, "ready", "Correction retained")
 	peers := wave(t, p, rev)
-	ids := make([]string, 0, len(peers)+3) // Engineer, decision and Director.
+	ids := make([]string, 0, len(peers)+3) // Engineer, Materiality and Director.
 	ids = append(ids, e.Session)
 	for _, r := range peers {
 		ids = append(ids, r.Session)
 		r.finish(t, "done", "No gaps")
 	}
-	r := p.next(t, "Reviewer", "decision")
-	r.finish(t, "accepted", "All challenges passed")
+	r := p.next(t, "Reviewer", "materiality")
+	r.finish(t, "done", "All challenges passed")
 	d := p.next(t, "Director", "accepted")
 	ids = append(ids, r.Session, d.Session)
 	d.act(

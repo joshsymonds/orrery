@@ -12,6 +12,9 @@ import (
 
 // The JSON Schema key of a type, and the types of the objects and strings of a delivery request.
 const (
+	refKey          = "$ref"
+	closureRole     = "closure"
+	assessmentRole  = "assessment"
 	materialityRole = "materiality"
 	partField       = "part"
 	reviewerRole    = "Reviewer"
@@ -61,8 +64,9 @@ func deliveryRequired() map[protoreflect.Name][]string {
 			"candidate",
 			"risk",
 		},
-		"Claim":   {"failure", "anchor", "reproduce"},
-		"Verdict": {findingField, "result", "evidence"},
+		"Claim":        {"failure", "anchor", "reproduce", "rating"},
+		"ReviewRating": {"impact", "frequency", "reach", "persistence"},
+		"Verdict":      {findingField, "result", "evidence"},
 	}
 }
 
@@ -91,6 +95,12 @@ func requestSchema(message proto.Message, role string) (json.RawMessage, error) 
 	// schemas stand alone even when that action is absent.
 	if _, ok := message.(*v1.ActRequest); ok && role == "" {
 		shareSubjects(schema)
+		props, found := schema["properties"].(map[string]any)
+		if !found {
+			return nil, fmt.Errorf("missing action properties")
+		}
+		props["observe"] = map[string]any{refKey: "#/properties/finding"}
+		props["answer"] = map[string]any{refKey: "#/properties/ask"}
 	}
 	text, err := json.Marshal(schema)
 	if err != nil {
@@ -158,10 +168,14 @@ func actionInputs(schema map[string]any, action, role string) {
 		delete(fields, "change")
 	case "answer":
 		delete(fields, "change")
-	case verdictField:
-		if role != materialityRole {
-			delete(fields, "sameAs")
+	case discoveryRole:
+		if role != closureRole {
+			delete(fields, "groups")
+		} else {
+			schema["required"] = []string{"candidate", "risk", "groups"}
 		}
+	case verdictField:
+		verdictInputs(schema, fields, role)
 	case captureField:
 		if role == experimentRole {
 			delete(fields, "share")
@@ -202,7 +216,7 @@ func valueSchema(field protoreflect.FieldDescriptor) (map[string]any, error) {
 		return map[string]any{typeKey: stringType}, nil
 	case protoreflect.BoolKind:
 		return map[string]any{typeKey: "boolean"}, nil
-	case protoreflect.Int64Kind, protoreflect.Int32Kind:
+	case protoreflect.Int64Kind, protoreflect.Int32Kind, protoreflect.Uint32Kind:
 		return map[string]any{typeKey: "integer"}, nil
 	case protoreflect.EnumKind:
 		return map[string]any{enumKey: enumNames(field.Enum())}, nil
@@ -246,12 +260,13 @@ func legacyReviewer(role string) bool { return role == reviewerRole || role == "
 func reviewStage(role string) bool {
 	switch role {
 	case experimentRole,
-		"assessment",
+		assessmentRole,
 		"mapping",
 		discoveryRole,
 		"verification",
+		"convergence",
 		materialityRole,
-		"closure",
+		closureRole,
 		decisionField:
 		return true
 	}
@@ -293,12 +308,14 @@ func reviewField(role, name string) bool {
 		return role == experimentRole
 	case operationField, "generation", "designId", partField, "id":
 		return true
+	case discoveryRole:
+		return role == closureRole
 	case "correct":
 		return role == decisionField
 	case "claim":
 		return role == discoveryRole
 	case verdictField:
-		return role != discoveryRole && role != decisionField && role != "mapping"
+		return role != discoveryRole && role != decisionField && role != "mapping" && role != "convergence"
 	default:
 		return false
 	}
@@ -311,9 +328,22 @@ func shareSubjects(schema map[string]any) {
 			continue
 		}
 		if key == "subject" {
-			schema[key] = map[string]any{"$ref": "#/properties/finding/properties/subject"}
+			schema[key] = map[string]any{refKey: "#/properties/finding/properties/subject"}
 			continue
 		}
 		shareSubjects(nested)
+	}
+}
+
+func verdictInputs(schema, fields map[string]any, role string) {
+	if role == materialityRole || role == assessmentRole {
+		schema["required"] = []string{findingField, "result", "evidence", "rating"}
+	} else {
+		delete(fields, "rating")
+		delete(fields, "owned")
+		delete(fields, "change")
+	}
+	if role != materialityRole {
+		delete(fields, "sameAs")
 	}
 }

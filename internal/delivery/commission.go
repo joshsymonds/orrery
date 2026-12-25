@@ -280,11 +280,15 @@ func (s *state) delegate(ctx context.Context, i *v1.Invocation, m *v1.Delegate) 
 	}
 	m.Title, _ = capture.Prose(m.Title)
 	m.Brief, _ = capture.Prose(m.Brief)
+	s.startAssignment(ch, m)
+	return nil
+}
+
+func (s *state) startAssignment(ch *v1.Change, m *v1.Delegate) {
 	worker := s.enqueue(implementer, "assignment", m.Base, subject(assignmentKind, m.Id))
-	worker.Recipient = i.Id
+	worker.Recipient = ch.Engineer
 	worker.CommissionVersion = ch.CommissionVersion
 	s.Assignments = append(s.Assignments, &v1.Assignment{Brief: m, Change: ch.Commission.Id, Execution: worker.Id})
-	return nil
 }
 
 func maskAgreement(a *v1.AgreeRequest) {

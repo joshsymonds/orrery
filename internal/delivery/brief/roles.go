@@ -56,7 +56,7 @@ func (v view) duty() string {
 			"earlier evidence where it applies. Route a defect to its Engineer. When something is missing, record the wait " +
 			"and end this step: its event starts you again. Ask the owner only what the owner must decide."
 	case Engineer:
-		return "You own this Change through correction. Work directly, or delegate bounded Assignments and integrate " +
+		return "You own this Change through correction. Check existing Assignments first. Integrate parallel fixes before resubmitting. Work directly, or delegate bounded Assignments and integrate " +
 			"them. Establish what exists or is missing. Work test-first where that applies, and retain the failing " +
 			"example, control or measurement that shows it. Label a comparison made after the work retrospective. " +
 			"Keep the design simple. Avoid unrequested limits and policies. Identify what changed and which uncertainty remains. " +
@@ -112,7 +112,7 @@ func (v view) actions() []string {
 	}
 	reviewAction := retryReview
 	if !v.agreement.GetSingleReviewer() {
-		reviewAction = `{"discovery":{"candidate":"id","risk":"specific remaining risk"}} authorizes another discovery after incomplete Review.`
+		reviewAction = `{"discovery":{"candidate":"id","risk":"specific remaining risk"}} resumes interrupted work or authorizes remaining Discovery after incomplete Review.`
 	}
 	switch v.i.Role {
 	case Director:

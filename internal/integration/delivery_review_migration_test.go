@@ -49,6 +49,7 @@ func TestBoundedLegacyHandoff(t *testing.T) {
 	for _, peer := range wave(t, p, fixed) {
 		peer.finish(t, "done", "No claims")
 	}
+	p.next(t, "Reviewer", "materiality").finish(t, "done", "No outstanding claims")
 	r := p.next(t, "Reviewer", "closure")
 	if !strings.Contains(r.Prompt, rev) || !strings.Contains(r.Prompt, "changed comparison") {
 		t.Fatal("missing correction delta")

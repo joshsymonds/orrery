@@ -39,6 +39,11 @@ func (c *Controller) admit(ctx context.Context, s *state, i *v1.Invocation) (boo
 		return false, nil
 	}
 	t := i.ReviewTask
+	if t.Stage == closure && t.Started == 0 {
+		if ok, err := c.prepareClosure(ctx, s, i); !ok || err != nil {
+			return ok, err
+		}
+	}
 	if t.Started == 0 {
 		t.Started = c.now().UnixMilli()
 		if err := c.save(ctx, s); err != nil {
@@ -69,21 +74,20 @@ func (c *Controller) reviewAction(
 		}
 		t.Captures++
 		return c.observe(ctx, s, i, m, out)
+	case *v1.ActRequest_Discovery:
+		return s.reopen(s.reviewFor(i), t, a.Discovery)
 	case *v1.ActRequest_Correct:
-		route := a.Correct
-		if t.Stage != decision || !slices.Contains(t.Claims, route.Finding) ||
-			!slices.Contains(s.candidate(i.Subject.Id).Submission.Changes, route.Change) {
-			return denied("route only a verified blocker to a constituent Change")
-		}
-		if slices.ContainsFunc(t.Routes, func(item *v1.Correction) bool { return item.Finding == route.Finding }) {
-			return stale("blocker already routed")
-		}
-		t.Routes = append(t.Routes, route)
-		return nil
+		return s.stageRoute(i, a.Correct)
 	case *v1.ActRequest_Claim:
 		return s.claim(i, m.OperationId, a.Claim, c.now())
 	case *v1.ActRequest_Verdict:
-		return s.verdict(t, a.Verdict)
+		v := a.Verdict
+		if v.Change != "" || len(v.Owned) > 0 {
+			if err := s.validateRoute(s.candidate(i.Subject.Id), t, v); err != nil {
+				return err
+			}
+		}
+		return s.verdict(t, v)
 	default:
 		return denied("use only your assigned Review handoff")
 	}
@@ -102,6 +106,12 @@ func (s *state) claim(i *v1.Invocation, id string, a *v1.Claim, now time.Time) e
 	if t.Stage != discovery {
 		return denied("only discovery may submit bounded claims")
 	}
+	if t.Scored && (!validRating(a.Rating) || len(a.Experiment) > maxClaimBytes) {
+		return invalid(
+			"rate impact, frequency, reach and persistence from 1 to 3 and keep any proposed experiment within 2048 bytes",
+		)
+	}
+	a.Experiment = capture.Summary(a.Experiment)
 	if !boundedText(a.Failure) || !boundedText(a.Anchor) || !boundedText(a.Reproduce) {
 		return invalid("supply failure, anchor and reproduction, each within 2048 bytes")
 	}
@@ -125,14 +135,11 @@ func (s *state) claim(i *v1.Invocation, id string, a *v1.Claim, now time.Time) e
 }
 
 func (s *state) verdict(t *v1.ReviewTask, v *v1.Verdict) error {
-	results := map[string][]string{
-		materiality:  {blockingClaim, "advisory", "excluded", claimGap, investigateClaim, observeClaim},
-		verification: {confirmedClaim, "refuted", claimGap, observeClaim},
-		assessment:   {blockingClaim, "advisory", "excluded", claimGap},
-		experiment:   {observedResult, claimGap},
-		closure:      {"fixed", "remaining", claimGap, observeClaim},
+	allowed, err := verdictOptions(t, v)
+	if err != nil {
+		return err
 	}
-	if !slices.Contains(t.Claims, v.Finding) || !slices.Contains(results[t.Stage], v.Result) ||
+	if !slices.Contains(t.Claims, v.Finding) || !slices.Contains(allowed, v.Result) ||
 		!boundedText(v.Evidence) {
 		return invalid("give an assigned ID, a stage verdict and independent evidence within 2048 bytes")
 	}
@@ -180,6 +187,7 @@ func (c *Controller) reviewView(
 		if err != nil {
 			return nil, invalid(err.Error())
 		}
+		blindDiscovery(view)
 		out.Design = view
 	case "agreement":
 		d.Agreements = []*v1.AgreeRequest{s.agreement()}
@@ -243,4 +251,56 @@ func (c *Controller) reviewEvidence(
 		}
 	}
 	return connect.NewResponse(out), nil
+}
+
+func validRating(r *v1.ReviewRating) bool {
+	return r != nil && min(r.Impact, r.Frequency, r.Reach, r.Persistence) >= 1 &&
+		max(r.Impact, r.Frequency, r.Reach, r.Persistence) <= 3
+}
+
+func (s *state) stageRoute(i *v1.Invocation, route *v1.Correction) error {
+	t := i.ReviewTask
+	if t.Stage != decision || !slices.Contains(t.Claims, route.Finding) ||
+		!slices.Contains(s.candidate(i.Subject.Id).Submission.Changes, route.Change) {
+		return denied("route only a verified blocker to a constituent Change")
+	}
+	if slices.ContainsFunc(t.Routes, func(item *v1.Correction) bool { return item.Finding == route.Finding }) {
+		return stale("blocker already routed")
+	}
+	t.Routes = append(t.Routes, route)
+	return nil
+}
+
+func verdictOptions(t *v1.ReviewTask, v *v1.Verdict) ([]string, error) {
+	results := map[string][]string{
+		materiality:  {blockingClaim, "advisory", "excluded", claimGap, investigateClaim, observeClaim},
+		verification: {confirmedClaim, "refuted", claimGap, observeClaim},
+		assessment:   {blockingClaim, "advisory", "excluded", claimGap},
+		experiment:   {observedResult, claimGap},
+		closure:      {fixedClaim, "remaining", claimGap, observeClaim},
+	}
+	if t.Scored && adjudicator(t.Stage) {
+		if !validRating(v.Rating) {
+			return nil, invalid("rate impact, frequency, reach and persistence from 1 to 3 independently")
+		}
+		results[materiality] = []string{correctClaim, "dismiss", claimGap, investigateClaim, observeClaim}
+		results[assessment] = []string{correctClaim, "dismiss", claimGap}
+	} else if v.Rating != nil {
+		return nil, invalid("only Materiality scores verdicts")
+	}
+
+	return results[t.Stage], nil
+}
+
+func blindDiscovery(view *v1.Design) {
+	for _, f := range view.Findings {
+		if f.Claim != nil {
+			f.Claim.Rating = nil
+		}
+	}
+	for _, call := range view.Invocations {
+		if call.GetReviewTask().GetStage() == discovery {
+			call.Summary = ""
+		}
+	}
 }
