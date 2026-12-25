@@ -12,7 +12,6 @@ import (
 )
 
 func (s *state) reviewPrompt(ctx context.Context, i *v1.Invocation) (string, error) {
-	const packetBytes = 512 << 10
 	r := s.reviewFor(i)
 	a := s.agreement()
 	k := s.candidate(r.Candidate)
@@ -77,9 +76,6 @@ func (s *state) reviewPrompt(ctx context.Context, i *v1.Invocation) (string, err
 			}
 			fmt.Fprintf(&p, "Prior %s %s delta\n%s\n", id, prior.Revision, diff)
 		}
-	}
-	if p.Len() > packetBytes {
-		return "", fmt.Errorf("review packet exceeds evidence limit")
 	}
 	return p.String(), nil
 }

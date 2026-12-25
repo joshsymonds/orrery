@@ -110,6 +110,11 @@ schema or request-ledger change is involved. Preserve prior verdicts, Findings, 
 All single-Reviewer attempts for one Change together count as its first investigation. Preserve
 already commissioned discovery on restart. A plan that stopped before discovery consumes no pass.
 An in-flight pair assignment keeps its original shared evidence.
+For an active, current Candidate stopped solely by the old admission estimate, preserve the
+sealed record and append a successor once. Replan an unstarted discovery or resume after a
+complete materiality handoff with the same claims, verdicts and check receipts. A correction
+or supersession prevents recovery of the obsolete Candidate. The decision receives the full
+ledger even when its size exceeds a single discovery packet.
 
 For a completed, inconclusive legacy Review on an upgraded Design, the Director or owner can name
 a specific risk and grant the remaining discovery on the current Candidate. A late answer routes to

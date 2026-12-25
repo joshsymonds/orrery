@@ -2,6 +2,7 @@ package delivery
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -124,5 +125,91 @@ func TestUpgradeReviewGrant(t *testing.T) {
 	}
 	if err := s.authorizeDiscovery(grant, now); err == nil {
 		t.Fatal("duplicate handoff")
+	}
+}
+
+func quotaHandoff() (*state, *v1.Review) {
+	s, r := blockedCorrection()
+	old := s.Reviews[0]
+	old.Stage, old.Assignments, old.Blockers = planning, nil, nil
+	old.Gap = "insufficient Review starts or time including later stages"
+	r.Stage, r.Gap, r.Risk = materiality, old.Gap, "First real investigation"
+	r.Discovered = []string{"render"}
+	r.Blockers = nil
+	r.Plan = &v1.ReviewPlan{Gaps: "inspect dynamic calls"}
+	r.Findings = []string{"original"}
+	r.Deadline = 2000
+	s.Changes[0].Phase = blocked
+	s.candidate("new").Checks = []string{"receipt"}
+	for _, stage := range []string{discovery, materiality} {
+		r.Stage = stage
+		task := s.task(r, stage, nil, []string{"original"})
+		task.Sealed = 600
+		if stage == materiality {
+			task.Verdicts = []*v1.Verdict{{Finding: "original", Result: blockingClaim, Evidence: "data loss"}}
+		}
+		i := s.invocation(r.Assignments[len(r.Assignments)-1])
+		i.State, i.Status, i.Summary = ended, done, "complete"
+	}
+	return s, r
+}
+
+func TestRecoverVerificationOnce(t *testing.T) {
+	s, r := quotaHandoff()
+	before := proto.CloneOf(r)
+	now := time.Unix(200, 0)
+	next := s.recoverRetest(r, now)
+	if next == nil || s.recoverRetest(r, now) != nil || !proto.Equal(before, r) {
+		t.Fatal("lost or repeated completed materiality")
+	}
+	if !s.advance(next, now) || next.Stage != verification || len(next.Assignments) != 3 || next.Deadline != 0 {
+		t.Fatal(next)
+	}
+	i := s.invocation(next.Assignments[2])
+	i.State, i.Status, i.Summary = ended, done, "confirmed"
+	i.ReviewTask.Sealed = now.UnixMilli()
+	i.ReviewTask.Verdicts = []*v1.Verdict{
+		{Finding: "original", Result: "confirmed", Evidence: "independent reproduction"},
+	}
+	s.advance(next, now)
+	if next.Stage != decision || len(next.Blockers) != 1 || len(s.candidate("new").Checks) != 1 {
+		t.Fatal("first discovery needs ordinary decision", next)
+	}
+	if _, passes := s.priorReview("render"); passes != 1 {
+		t.Fatal("recharged discovery", passes)
+	}
+}
+
+func TestDoNotRestartPartialMateriality(t *testing.T) {
+	for _, change := range []func(*state, *v1.Review){
+		func(s *state, _ *v1.Review) { s.Execution = paused },
+		func(s *state, _ *v1.Review) { s.Generation++ },
+		func(s *state, _ *v1.Review) { s.Changes[0].Candidate = "replacement" },
+		func(_ *state, r *v1.Review) { r.Gap = "unresolved scope" },
+		func(s *state, r *v1.Review) { s.invocation(r.Assignments[0]).Stopped = true },
+		func(s *state, r *v1.Review) { s.invocation(r.Assignments[1]).ReviewTask.Verdicts = nil },
+	} {
+		s, r := quotaHandoff()
+		change(s, r)
+		if s.recoverRetest(r, time.Now()) != nil {
+			t.Fatal("resumed ineligible handoff")
+		}
+	}
+}
+
+func TestFullDecisionLedger(t *testing.T) {
+	s, r := quotaHandoff()
+	r.Stage = decision
+	for j := range 150 {
+		task := s.task(r, "verify", nil, []string{"original"})
+		task.Stage = verification
+		task.Verdicts = []*v1.Verdict{{Finding: "original", Result: "confirmed", Evidence: strings.Repeat("e", 2000)}}
+		i := s.invocation(r.Assignments[len(r.Assignments)-1])
+		i.State, i.Summary = ended, strings.Repeat("s", 2000)+fmt.Sprint(j)
+	}
+	s.task(r, "decide", nil, nil)
+	prompt, err := s.reviewPrompt(t.Context(), s.invocation(r.Execution))
+	if err != nil || !strings.Contains(prompt, "sss149") {
+		t.Fatal("missing last verification", err)
 	}
 }

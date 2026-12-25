@@ -271,7 +271,14 @@ func (s *state) mapped(r *v1.Review, i *v1.Invocation, now time.Time) {
 
 func (s *state) owesClosure(r *v1.Review) bool {
 	if r.Risk != "" && !slices.Contains(r.Prior, r.Candidate) {
-		return true
+		for _, id := range r.Prior {
+			// A grant after a rejected initial plan can still be the
+			// first real discovery. No correction has been attempted.
+			old := s.lastReview(s.candidate(id))
+			if old == nil || old.Stage != planning || old.Gap != legacyAdmission || len(old.Discovered) == 0 {
+				return true
+			}
+		}
 	}
 	return slices.ContainsFunc(r.Blockers, func(id string) bool { return s.finding(id).CorrectionActor != "" })
 }

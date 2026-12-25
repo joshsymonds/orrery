@@ -68,11 +68,11 @@ func (s *state) retestScope(r *v1.Review) []string {
 	return ids
 }
 
-// Older controllers sealed planning before assigning a Reviewer. Keep that
+// Older controllers could seal Review before commissioning work. Keep that
 // receipt intact. Append one successor only while it is still the latest
 // Review on a current Candidate, preserving the original evidence.
 func (s *state) recoverRetest(r *v1.Review, now time.Time) *v1.Review {
-	if r.Stage != planning || r.Sealed == 0 || r.Conclusion != v1.Conclusion_CONCLUSION_INCONCLUSIVE ||
+	if r.Sealed == 0 || r.Conclusion != v1.Conclusion_CONCLUSION_INCONCLUSIVE ||
 		s.Execution != active || s.closed() || r.Generation != s.Generation {
 		return nil
 	}
@@ -80,15 +80,68 @@ func (s *state) recoverRetest(r *v1.Review, now time.Time) *v1.Review {
 	if !s.current(k) || s.lastReview(k) != r || s.release(r.Candidate) != nil {
 		return nil
 	}
-	scope := s.retestScope(r)
-	if len(scope) == 0 {
-		return nil
-	}
 	next := &v1.Review{
 		Candidate: r.Candidate, Generation: r.Generation, Submitter: r.Submitter,
-		Prior: slices.Clone(r.Prior), Blockers: append(slices.Clone(r.Blockers), scope...),
-		Stage: planning, Started: now.UnixMilli(),
+		Prior: slices.Clone(r.Prior), Blockers: slices.Clone(r.Blockers),
+		Stage: r.Stage, Started: now.UnixMilli(),
+	}
+	if !s.restoreStage(r, next) {
+		return nil
+	}
+	for _, id := range k.Submission.Changes {
+		s.change(id).Phase = reviewing
 	}
 	s.Reviews = append(s.Reviews, next)
 	return next
+}
+
+const legacyAdmission = "insufficient Review starts or time including later stages"
+
+func (s *state) completeMateriality(r *v1.Review) bool {
+	if r.Plan == nil || len(r.Findings) == 0 || len(r.Assignments) < 2 {
+		return false
+	}
+	var assessments int
+	for _, id := range r.Assignments {
+		i := s.invocation(id)
+		if i.GetReviewTask() == nil || i.State != ended || i.Stopped || !completeTask(i) {
+			return false
+		}
+		switch i.ReviewTask.Stage {
+		case materiality:
+			assessments++
+			if len(i.ReviewTask.Claims) == 0 {
+				return false
+			}
+		case discovery:
+		default:
+			return false
+		}
+	}
+	return assessments == 1
+}
+
+func (s *state) restoreStage(r, next *v1.Review) bool {
+	switch {
+	case r.Gap == legacyAdmission && r.Stage == materiality && s.completeMateriality(r):
+		// Keep the original discovery charge, IDs and independent verdicts.
+		// advance will issue only the outstanding verification tasks.
+		next.Assignments = slices.Clone(r.Assignments)
+		next.Findings = slices.Clone(r.Findings)
+		next.Risk = r.Risk
+		next.Plan = &v1.ReviewPlan{Gaps: r.Plan.Gaps}
+	case r.Gap == legacyAdmission && r.Stage == planning && len(r.Assignments) == 0 && len(r.Discovered) > 0:
+		next.Discovered = slices.Clone(r.Discovered)
+		next.Risk = r.Risk
+	case r.Stage == planning:
+		scope := s.retestScope(r)
+		if len(scope) == 0 {
+			return false
+		}
+		next.Blockers = append(next.Blockers, scope...)
+	default:
+		return false
+	}
+
+	return true
 }
