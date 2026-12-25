@@ -181,6 +181,8 @@ func TestMCPServesToolsOverDaemon(t *testing.T) {
 		"cron_list",
 		"goal_control", "goal_get", "goal_list", "goal_set", "goal_update",
 		"model_list",
+		"session_inspect",
+		"session_move",
 		"step_check",
 		"step_list",
 		"step_result",
