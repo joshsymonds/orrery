@@ -135,6 +135,26 @@ The pane tree, which `orrery tree` runs ([`tui.Run`](../internal/tui/tui.go)), g
 - [`tmuxconf.Print`](../internal/tmuxconf/tmuxconf.go) prints the tmux plugin: the bindings for the tree and the directory shell, the status-line counts, the pane border, and the hooks that mark panes seen.
 - [`summary.Summarizer`](../internal/summary/summary.go) runs `claude -p` with `ORRERY_SUMMARIZER` set, which writes each pane's summary and label. A `done` notice waits for the summary of the turn it ends.
 
+## Placement and continuity
+
+The controller keeps the conversation, Design and command records. Fleet nodes own the running holders,
+checkouts and execution receipts. Choose the operation by what should move.
+
+| Owner intent | What changes | What survives |
+|---|---|---|
+| [Move a conversation](session-placement.md) | Host or harness of the next turn | Conversation ID, messages, Goals, pending obligations and prior evidence |
+| [Run a command elsewhere](command-placement.md) | Execution host of one operation | Caller placement, command ID and receipt across reconnection |
+| [Place a Design](delivery/placement.md) | Host for new native role launches, preparation and checks | Agreement generation, retained commits, existing Review, authority and execution intent |
+
+A host name alone cannot reproduce a working directory. [Workspace transfer](portable-workspaces.md)
+preserves Git inputs independently of the source checkout. An ordinary move includes working changes.
+Delivery starts a successor from its retained revision. Existing command attempts keep their original
+hosts. A new placement never authorizes a second copy of a running command.
+
+During rollout, upgrade the participating nodes before the controller and verify their running revisions
+before using the new operations. A node must understand both the command operation and the launch
+generation. Previously running work keeps its original identity.
+
 ## Headless sessions
 
 With `--sessions`, `orreryd` runs Claude Code itself, each session on the host its row names. Each session is one `claude` process in stream-json mode, started with `-p`, `--permission-prompt-tool stdio` and the `bypassPermissions` mode ([`session.Command`](../internal/engine/session/command.go), [`holderhost.PermissionMode`](../internal/holderhost/local.go)). A question or permission request arrives as a stream event that the host answers. The session never waits on a terminal.

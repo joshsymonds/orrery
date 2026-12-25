@@ -1,5 +1,8 @@
 # Starting Delivery
 
+For an existing Design use [Delivery placement](placement.md) to change its execution host.
+Moving the conversation that submitted it leaves its execution policy alone.
+
 ## From a conversation
 
 Tell the Director what to record in an ordinary held conversation. One message can cover several Designs
