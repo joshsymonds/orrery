@@ -271,6 +271,7 @@ func launchWork(spec holderhost.Spec) *fleetv1.Work {
 		Step:               spec.Step,
 		Effort:             spec.Effort,
 		AppendSystemPrompt: spec.AppendSystemPrompt,
+		Generation:         spec.Generation,
 		Tools:              toolList(spec.Tools),
 		DisallowedTools:    spec.DisallowedTools,
 	}

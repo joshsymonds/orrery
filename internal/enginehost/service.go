@@ -150,6 +150,17 @@ func NewRelayHandler(cfg ServeConfig) http.Handler {
 func newServiceMux(cfg ServeConfig) *http.ServeMux {
 	opts := cfg.Options
 	mux := http.NewServeMux()
+	if m, ok := cfg.Commands.(*Manager); ok && m != nil {
+		opts = append(
+			opts[:len(opts):len(opts)],
+			connect.WithInterceptors(connect.UnaryInterceptorFunc(m.guardGeneration)),
+		)
+		mux.Handle(
+			enginev1connect.NewSessionPlacementHandler(
+				placementService{m: m, owner: cfg.OwnerPeer, goals: cfg.Goals},
+				opts...),
+		)
+	}
 	if cfg.Goals != nil {
 		mux.Handle(enginev1connect.NewGoalsHandler(cfg.Goals, opts...))
 	}

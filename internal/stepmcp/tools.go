@@ -28,6 +28,8 @@ type serverOptions struct {
 	runs           enginev1connect.CommandsClient
 	investigations enginev1connect.StepsClient
 	goals          enginev1connect.GoalsClient
+	placement      enginev1connect.SessionPlacementClient
+	held           bool
 	deliveryRole   string
 	designs        enginev1connect.DesignsClient
 	crons          enginev1connect.CronsClient

@@ -104,6 +104,8 @@ func session(
 	socketPath := protocol.SessionSocketPath(daemonSocket)
 	client := enginev1connect.NewEngineClient(SessionHTTPClient(socketPath), SessionBaseURL)
 	switch verb {
+	case moveVerb, "inspect":
+		return sessionPlacement(ctx, clock, socketPath, verb, rest, out)
 	case "start":
 		return sessionStart(ctx, clock, client, daemonSocket, socketPath, rest, out)
 	case "say":

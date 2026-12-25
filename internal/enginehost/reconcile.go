@@ -62,6 +62,11 @@ const resumedBody = "orreryd restarted during the turn; resumed it"
 // that session, its holder and its step are left as they are until the holder answers or its follow settles (see
 // readoptHolder). It returns the first read or write error.
 func (m *Manager) Reconcile(ctx context.Context) error {
+	if err := m.restoreMoves(ctx); err != nil {
+		m.placementUnread.Store(true)
+		return err
+	}
+	m.placementUnread.Store(false)
 	defer m.calls.enter()()
 	quietErr := m.readQuiet(ctx)
 	defer m.clearQuietUnread()
@@ -1737,6 +1742,9 @@ func (m *Manager) readoptSession(ctx context.Context, row store.EngineRow, saved
 	}
 	if saved.threadID == "" {
 		saved.appendSystemPrompt = activityHint
+		if err := m.handoff(ctx, row, &saved); err != nil {
+			return spawnSpec{}, err
+		}
 	} else if row.ReplayFrom == 0 {
 		owed, err := m.store.OwedPrompts(ctx, row.ID)
 		if err != nil {
@@ -1967,7 +1975,7 @@ func (m *Manager) resumeHeld(id string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	_, quiet := m.quiet[id]
-	return quiet || m.quietUnread
+	return quiet || m.quietUnread || m.isMoving(id)
 }
 
 // resumeInterrupted resumes the session of row with resumePrompt, after the settle write of row is stored, so the resume

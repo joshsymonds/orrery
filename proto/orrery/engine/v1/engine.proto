@@ -326,3 +326,71 @@ message PaneSendsRecordRequest {
 
 // PaneSendsRecordResponse acknowledges a record. It has no fields.
 message PaneSendsRecordResponse {}
+
+// SessionPlacement controls the location of an ordinary conversation.
+service SessionPlacement {
+  rpc Move(MoveRequest) returns (MoveResponse);
+  rpc InspectSession(InspectSessionRequest) returns (InspectSessionResponse);
+  rpc SessionHistory(SessionHistoryRequest) returns (SessionHistoryResponse);
+}
+
+message MoveRequest {
+  string id = 1;
+  string host = 2;
+  string harness = 3;
+  string model = 4;
+  string operation = 5;
+  int64 expected_generation = 6;
+}
+
+message InspectSessionRequest {
+  string id = 1;
+}
+
+message MoveResponse {
+  Placement placement = 1;
+}
+
+message InspectSessionResponse {
+  Placement placement = 1;
+}
+
+message Placement {
+  string id = 1;
+  string operation = 2;
+  int64 generation = 3;
+  string phase = 4;
+  string reason = 5;
+  SessionLocation actual = 6;
+  SessionLocation desired = 7;
+  SessionLocation checkpoint = 8;
+  int64 queued = 9;
+  int64 actual_generation = 10;
+  int64 checkpoint_generation = 11;
+  string checkpoint_revision = 12;
+  string state = 13;
+  string state_reason = 14;
+  bool reachable = 15;
+}
+
+message SessionLocation {
+  string host = 1;
+  string dir = 2;
+  string harness = 3;
+  string model = 4;
+}
+
+message SessionHistoryRequest {
+  int64 before = 1;
+  int32 count = 2;
+}
+
+message SessionHistoryResponse {
+  repeated SessionHistoryEntry entries = 1;
+}
+
+message SessionHistoryEntry {
+  int64 seq = 1;
+  string kind = 2;
+  string payload = 3;
+}

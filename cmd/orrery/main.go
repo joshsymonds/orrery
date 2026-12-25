@@ -102,6 +102,8 @@ subcommands:
   session [--url URL] VERB ...                  run a session VERB below through serve at URL, not orreryd's socket
   goal list|get|set|pause|resume|cancel|extend [SESSION] [--duration 2h] [--deadline RFC3339] [--token-budget N] [--at-limit TEXT] [OBJECTIVE]
                                                 inspect or control an execution Goal
+  session move ID --host HOST [--harness HARNESS] [--model MODEL]  move or replace a session on the controller socket
+  session inspect ID                            show actual and desired session placement
   session start [--host HOST] [--harness claude|codex|antigravity|muse] [--model MODEL] DIR PROMPT
                                                 start a headless session in DIR and print its id
                                                 local start takes --goal OBJECTIVE and the optional Goal bounds

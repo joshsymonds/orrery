@@ -2,7 +2,7 @@
 // sessions on, or another of the owner's machines, which a node Client reaches through that machine's agent. The
 // session manager reaches every host through Host, so it never needs to know which one a session runs on.
 //
-// A session is never relaunched on another host: two copies of a session would write one tree.
+// A session may move only after its old holder has ended.
 package holderhost
 
 import (
@@ -76,6 +76,7 @@ var _ Gone = (*holder.Gone)(nil)
 // an explicit empty list allows no tools. A harness that cannot enforce a policy refuses the launch.
 // Step selects the restricted MCP server. ReadOnly selects Codex's read-only sandbox.
 type Spec struct {
+	Generation int64
 	// ReconcileHistory asks the controller to check carried prompts against the saved Codex thread.
 	ReconcileHistory   bool
 	Harness            string

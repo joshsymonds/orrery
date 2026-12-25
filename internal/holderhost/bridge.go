@@ -43,6 +43,7 @@ func (l *Local) LaunchBridge(ctx context.Context, s Spec) (*holder.Process, erro
 		Provider:     p,
 		Dir:          s.Dir,
 		Session:      s.Session,
+		Generation:   fmt.Sprint(s.Generation),
 		Model:        s.Model,
 		Effort:       s.Effort,
 		Resume:       s.Resume,

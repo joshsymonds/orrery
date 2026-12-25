@@ -137,6 +137,7 @@ func (f sessionForwarder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		enginev1connect.CommandsRunCommandProcedure,
 		enginev1connect.DesignsReadDesignProcedure,
 		enginev1connect.GoalsApplyGoalProcedure,
+		enginev1connect.SessionPlacementSessionHistoryProcedure, enginev1connect.SessionPlacementInspectSessionProcedure,
 		enginev1connect.StepsStartStepProcedure:
 		session := r.Header.Get(protocol.HeaderSession)
 		if session != "" && peer.Authorize(r.Context(), f.stateDir, session) == nil {

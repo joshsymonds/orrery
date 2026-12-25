@@ -45,6 +45,7 @@ type Config struct {
 
 	Dir          string `json:"dir"`
 	Session      string `json:"session"`
+	Generation   string `json:"generation,omitempty"`
 	Model        string `json:"model"`
 	Effort       string `json:"effort"`
 	Resume       string `json:"resume"`
@@ -421,6 +422,7 @@ func (b *bridge) googleSetup(info obj, args []string) error {
 		"args":    args,
 		"env": []obj{
 			{nameKey: "ORRERY_SESSION", valueKey: b.Session},
+			{nameKey: "ORRERY_SESSION_GENERATION", valueKey: b.Generation},
 			{nameKey: "ORRERY_PROVIDER_STATE", valueKey: filepath.Dir(b.Home)},
 			{nameKey: "ORRERY_MODEL_CATALOG", valueKey: b.catalog},
 		},
@@ -517,9 +519,10 @@ func (b *bridge) museSetup(info obj, args []string) error {
 		"command":   b.Orrery,
 		"args":      args,
 		"env": obj{
-			"ORRERY_SESSION":        b.Session,
-			"ORRERY_PROVIDER_STATE": filepath.Dir(b.Home),
-			"ORRERY_MODEL_CATALOG":  b.catalog,
+			"ORRERY_SESSION":            b.Session,
+			"ORRERY_SESSION_GENERATION": b.Generation,
+			"ORRERY_PROVIDER_STATE":     filepath.Dir(b.Home),
+			"ORRERY_MODEL_CATALOG":      b.catalog,
 		},
 	}
 	cfg := obj{"developerPrompt": b.Instructions, "mcpServers": obj{mcpName: server}}

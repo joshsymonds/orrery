@@ -361,6 +361,8 @@ message LaunchSpec {
 
   // Require a read-only workspace in the harness.
   bool read_only = 13;
+  // Placement generation for ordinary session callers.
+  int64 generation = 14;
 }
 
 // ToolList is a list of tool names. Its presence in a message tells a set list, even an empty one, from an unset one.
