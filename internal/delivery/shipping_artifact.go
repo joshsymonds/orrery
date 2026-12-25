@@ -129,20 +129,20 @@ func buildKey(id string) string {
 	return key[:max(strings.LastIndexByte(key, '-'), 0)]
 }
 
-// claim makes one record responsible for an artifact's builds. Another takes
-// over only when the first one closed.
+// claim makes one record responsible for one build of an artifact. Another
+// takes over when that record closed, and for any later build.
 func (u *supplies) claim(ctx context.Context, id string) error {
 	return u.edit(ctx, buildKey(id), func(row *v1.ArtifactRecord) error {
-		if row.Host != "" && row.Host != u.s.id {
+		if row.Host != "" && row.Host != u.s.id && row.Build == id {
 			other, err := u.c.snapshot(ctx, row.Host)
 			if err != nil {
 				return err
 			}
 			if !other.closed() {
-				return errors.New(row.Host + " is starting this build")
+				return &rollout.RefusalError{Reason: row.Host + " is starting the build that both need"}
 			}
 		}
-		row.Host = u.s.id
+		row.Host, row.Build = u.s.id, id
 		return nil
 	})
 }
@@ -199,7 +199,10 @@ func (c *Controller) supply(s *state, k *v1.Candidate, trusted string) (*artifac
 		return nil, fmt.Errorf("open artifact storage: %w", err)
 	}
 	use := &supplies{c: c, s: s, k: k}
-	config := artifacts.Config{Ledger: use, Commands: use, Holdings: holdings, Staging: staged, Clock: c.intervals}
+	config := artifacts.Config{
+		Ledger: use, Commands: use, Holdings: holdings, Staging: staged, Clock: c.intervals,
+		Turns: &c.artifacts,
+	}
 	if trusted != "" {
 		source, sourceErr := artifacts.NewDirectory(trusted)
 		if sourceErr != nil {
@@ -248,7 +251,7 @@ func (c *Controller) produced(
 	}
 	switch record.Phase {
 	case artifacts.Ready:
-		return &rollout.Artifact{Digest: record.Artifact.Digest}, "", nil
+		return &rollout.Artifact{Digest: record.Artifact.Digest, Key: record.Key}, "", nil
 	case artifacts.Failed, artifacts.Uncertain:
 		return nil, "the executable is " + string(record.Phase) + ": " + record.Reason, nil
 	default:
@@ -302,24 +305,22 @@ func artifactRequest(s *state, r *v1.Release, k *v1.Candidate, p *artifactPolicy
 	return request
 }
 
-// retrieve copies the established bytes out of the controller's holdings.
+// retrieve copies the bytes that a plan froze out of the controller's
+// holdings. What the policy says now about later builds has no part in it.
 func (c *Controller) retrieve(ctx context.Context, s *state, k *v1.Candidate, digest string, out io.Writer) error {
-	_, policy, err := c.laneOf(ctx, s)
+	recorded, err := s.rollout(k.Submission.Id)
 	if err != nil {
 		return err
 	}
-	if policy == nil || policy.Artifact == nil {
-		return errors.New("the policy no longer defines this executable")
+	trusted := ""
+	if _, policy, _ := c.laneOf(ctx, s); policy != nil && policy.Artifact != nil {
+		trusted = policy.Artifact.Trusted
 	}
-	service, err := c.supply(s, k, policy.Artifact.Trusted)
+	service, err := c.supply(s, k, trusted)
 	if err != nil {
 		return err
 	}
-	key, err := artifactInput(s, k, policy.Artifact).Key()
-	if err != nil {
-		return fmt.Errorf("identify the executable: %w", err)
-	}
-	file, err := service.Open(ctx, key, digest)
+	file, err := service.Open(ctx, recorded.Plan.Artifact.Key, digest)
 	if err != nil {
 		return fmt.Errorf("open the executable: %w", err)
 	}
@@ -341,12 +342,11 @@ func (c *Controller) rebuild(ctx context.Context, s *state, r *v1.Release, k *v1
 	if err != nil {
 		return err
 	}
-	if k.Submission.Package != nil {
+	named := k.Submission.Package != nil
+	if named {
 		if _, err = service.Request(ctx, artifactRequest(s, r, k, policy.Artifact)); err != nil {
 			return stale(err.Error())
 		}
-		r.Waiting = ""
-		return nil
 	}
 	key, err := artifactInput(s, k, policy.Artifact).Key()
 	if err != nil {
@@ -356,6 +356,11 @@ func (c *Controller) rebuild(ctx context.Context, s *state, r *v1.Release, k *v1
 	if err != nil {
 		return fmt.Errorf("read the build: %w", err)
 	}
+	r.Waiting = ""
+	if named && (record.Phase != artifacts.Failed || len(record.Builds) == 0) {
+		return nil
+	}
+	// Storage still lacks a named package, or there never was one.
 	last := ""
 	if n := len(record.Builds); n > 0 {
 		last = record.Builds[n-1].ID
@@ -363,6 +368,5 @@ func (c *Controller) rebuild(ctx context.Context, s *state, r *v1.Release, k *v1
 	if _, err = service.Retry(ctx, key, last); err != nil {
 		return stale(err.Error())
 	}
-	r.Waiting = ""
 	return nil
 }

@@ -82,7 +82,8 @@ func (s *state) candidate(id string) *v1.Candidate {
 	return nil
 }
 func (s *state) release(id string) *v1.Release {
-	for _, r := range s.Releases {
+	// An earlier Release of the same Candidate was restored or ended early.
+	for _, r := range slices.Backward(s.Releases) {
 		if r.Candidate == id {
 			return r
 		}
@@ -501,7 +502,7 @@ func (c *Controller) Control(
 func (c *Controller) control(ctx context.Context, s *state, m *v1.ControlRequest, out *v1.ControlResponse) error {
 	switch a := m.Action.(type) {
 	case *v1.ControlRequest_Discovery:
-		return s.authorizeDiscovery(a.Discovery, c.now())
+		return s.authorizeDiscovery(a.Discovery, true, c.now())
 	case *v1.ControlRequest_Message:
 		return s.message(m.OperationId, a.Message)
 	case *v1.ControlRequest_Observe:
@@ -543,7 +544,7 @@ func (c *Controller) shippingControl(ctx context.Context, s *state, m *v1.Contro
 		if err != nil {
 			return err
 		}
-		return s.instruct(m.OperationId, a.Shipping, l.Instructions, c.now())
+		return s.instruct(m.OperationId, a.Shipping, l, c.now())
 	default:
 		return c.steer(ctx, s, owner, m.OperationId, m.GetRollout())
 	}

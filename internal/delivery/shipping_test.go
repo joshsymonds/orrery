@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -151,7 +152,7 @@ func (y *yard) design(id, revision string, edit func(*v1.Design)) {
 	s := y.state(id)
 	s.Generation, s.Execution = 1, active
 	s.Agreements = []*v1.AgreeRequest{{
-		DesignId: id, Repository: y.repo, Base: y.base, Artifact: "list", AuthorizeWork: true,
+		DesignId: id, Repository: y.repo, Base: y.base, Artifact: "list", AuthorizeWork: true, Profiles: map[string]string{shipper: "test"},
 		Destinations: []string{y.target("app")}, Checks: []string{"test -s notes"}, CheckTimeoutSeconds: 60,
 		Blueprints: []*v1.Blueprint{{Id: "empty", Expected: "list prints []"}},
 	}}
@@ -304,7 +305,8 @@ func (y *yard) act(id, role string, m *v1.ActRequest) (*v1.ActResponse, error) {
 			i.State = running
 			err := y.shippingAction(y.t.Context(), s, i, m, out)
 			if err == nil {
-				i.State = ended
+				// A long step inside the action reads the record again.
+				s.invocation(i.Id).State = ended
 				err = y.save(y.t.Context(), s)
 			}
 			return out, err
@@ -325,10 +327,10 @@ func (y *yard) publish(id string) *v1.Effect {
 	return out.Effect
 }
 
-// control performs an owner's decision on the Design named list.
+// control performs an owner's decision, on the Design named list by default.
 func (y *yard) control(m *v1.ControlRequest) error {
 	y.t.Helper()
-	m.DesignId = "list"
+	m.DesignId = cmp.Or(m.DesignId, "list")
 	return y.Controller.write(y.t.Context(), owner, m, new(v1.ControlResponse), func(s *state) error {
 		return y.shippingControl(y.t.Context(), s, m)
 	})
@@ -340,6 +342,11 @@ func (y *yard) decide(op string, d *v1.RolloutDecision) error {
 
 func (y *yard) instruct(op string, i *v1.ShippingInstruction) error {
 	return y.control(&v1.ControlRequest{OperationId: op, Action: &v1.ControlRequest_Shipping{Shipping: i}})
+}
+
+func digest(content string) string {
+	sum := sha256.Sum256([]byte(content))
+	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
 func refusedWith(t *testing.T, err error, want string) {
@@ -654,25 +661,6 @@ func TestLaneDissolvesChangedBatches(t *testing.T) {
 	if last := y.lane().Batches[1]; last.State != batchDissolved ||
 		y.state(last.Id).combination().State != batchDissolved {
 		t.Fatalf("a withdrawn member should end its batch: %v", last)
-	}
-}
-
-func TestLaneReportsInvalidPolicyOnce(t *testing.T) {
-	y := newYard(t)
-	y.policy["patience"] = 5
-	y.agree()
-	y.design("list", y.commit(y.base, map[string]string{"list": shippedList}), nil)
-	y.settle()
-	y.settle()
-	notices := 0
-	for _, n := range y.state("list").Notices {
-		if n.Cause == "shipping policy invalid" && n.Recipient == owner {
-			notices++
-		}
-	}
-	view := y.view("list")
-	if notices != 1 || len(view.Batches) != 0 || !strings.Contains(view.Targets[0].Why, "patience") {
-		t.Fatalf("want one notice and an explained block, got %d and %v", notices, view.Targets)
 	}
 }
 

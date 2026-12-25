@@ -102,7 +102,11 @@ func (s *state) beginReview(k *v1.Candidate, submitter, risk string, now time.Ti
 	s.Reviews = append(s.Reviews, r)
 }
 
-func (s *state) authorizeDiscovery(g *v1.DiscoveryGrant, now time.Time) error {
+// authorizeDiscovery allows another pass over a Candidate whose Review ended
+// without a verdict. It works with what the first pass left. A combination has
+// only what its sources left, which can be too little for any pass, so there
+// the owner's own grant is a new allowance.
+func (s *state) authorizeDiscovery(g *v1.DiscoveryGrant, byOwner bool, now time.Time) error {
 	k := s.candidate(g.Candidate)
 	if !s.current(k) || k.Generation != s.Generation || strings.TrimSpace(g.Risk) == "" || s.Execution != active ||
 		s.release(g.Candidate) != nil {
@@ -117,11 +121,15 @@ func (s *state) authorizeDiscovery(g *v1.DiscoveryGrant, now time.Time) error {
 			return stale("discovery allowance spent")
 		}
 	}
-	if last.Remaining < laterStages+3 ||
-		remainingWindow(last, now.UnixMilli()) < ((laterStages+1)*taskWindow).Milliseconds() {
+	fresh := byOwner && s.combination() != nil
+	if !fresh && (last.Remaining < laterStages+3 ||
+		remainingWindow(last, now.UnixMilli()) < ((laterStages+1)*taskWindow).Milliseconds()) {
 		return stale("insufficient remaining Review time or starts")
 	}
 	s.beginReview(k, last.Submitter, capture.Summary(g.Risk), now)
+	if next := s.lastReview(k); fresh {
+		next.Remaining, next.Deadline = defaultStarts, now.Add(reviewWindow).UnixMilli()
+	}
 	if s.closingReview(last) {
 		// Preserve the original delta for the final retest, not a diff
 		// between two passes on the same commit.

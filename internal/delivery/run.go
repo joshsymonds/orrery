@@ -102,6 +102,14 @@ func (c *Controller) scan(ctx context.Context) error {
 	for _, id := range ids {
 		c.schedule(ctx, id)
 	}
+	// A lane has no row until its first decision is saved. A wake that got
+	// lost before that, or a decision that failed, is repeated here.
+	c.lanes.Range(func(key, _ any) bool {
+		if id, ok := key.(string); ok && !slices.Contains(ids, id) {
+			c.schedule(ctx, id)
+		}
+		return true
+	})
 	return nil
 }
 
@@ -130,7 +138,7 @@ func (c *Controller) reconcile(ctx context.Context, id string) error {
 	if failure := c.recoverAll(ctx, s); failure != nil {
 		return failure
 	}
-	if s.closed() && !s.rowClosed && s.quiet() && !c.pendingChecks(s) {
+	if !s.rowClosed && c.finished(s) {
 		// A restart left no running command. Its interrupted start remains visible.
 		return c.save(ctx, s)
 	}
@@ -536,7 +544,9 @@ func (s *state) shipped(ctx context.Context, i *v1.Invocation) {
 		return
 	}
 	r.Released = true
-	s.publicationDone(s.candidate(r.Candidate))
+	if completed(r) {
+		s.publicationDone(s.candidate(r.Candidate))
+	}
 }
 
 // deliver uses the same prompt identity on recovery. Reading a notice and

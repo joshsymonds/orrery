@@ -115,7 +115,9 @@ type Result struct {
 	Detail  string          `json:"detail,omitempty"`
 	Running RunningIdentity `json:"running"`
 	Checks  []CheckResult   `json:"checks,omitempty"`
-	EndedAt time.Time       `json:"endedAt,omitzero"`
+	// Next is when a pending verification looks again.
+	Next    time.Time `json:"next,omitzero"`
+	EndedAt time.Time `json:"endedAt,omitzero"`
 }
 
 // RunningIdentity is the software seen in use.
@@ -150,6 +152,8 @@ type Wait struct {
 	Reason      string `json:"reason"`
 	// Offline is set when the destination could not be reached.
 	Offline bool `json:"offline,omitempty"`
+	// Refused is set when Hooks.Permit refused the write. A decision can then end the wait before Until.
+	Refused bool `json:"refused,omitempty"`
 	// Until is when to advance again, if that is known.
 	Until time.Time `json:"until,omitzero"`
 }
@@ -233,6 +237,33 @@ func (s State) Status() Status {
 		}
 	}
 	return view
+}
+
+// Active reports whether Advance has anything left to do without a Decision.
+func (s State) Active() bool {
+	if len(s.Unreported) > 0 {
+		return true
+	}
+	if s.Stop != nil {
+		return false
+	}
+	restoring := s.Restoring()
+	return slices.ContainsFunc(s.Effects, func(e Effect) bool {
+		if e.Action == Publish && restoring {
+			return e.uncertain() != nil
+		}
+		return e.health() != Healthy
+	})
+}
+
+// Restoring reports whether a rollback was requested, which ends all expansion.
+func (s State) Restoring() bool {
+	return slices.ContainsFunc(s.Effects, func(e Effect) bool { return e.Action == Rollback })
+}
+
+// Uncertain reports whether the result of a write is unknown.
+func (s State) Uncertain() bool {
+	return slices.ContainsFunc(s.Effects, func(e Effect) bool { return e.uncertain() != nil })
 }
 
 // Receipts returns the confirmed effects so far.

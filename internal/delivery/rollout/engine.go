@@ -67,6 +67,10 @@ type Engine struct {
 	Store publication.Store
 	Clock clock.Clock
 	Hooks Hooks
+	// Outside runs an activation or a verification, which can take as long as its deadline. The controller can let other
+	// decisions about the same record go on meanwhile, but no other call for this rollout. Nil runs it directly. After an
+	// error the call ends, and the next one finds the step as an interruption leaves it.
+	Outside func(ctx context.Context, step func()) error
 }
 
 // Start records a rollout of plan and saves it. recorded is the State already held for the Release, or nil. Starting
@@ -111,6 +115,17 @@ func (e Engine) Advance(ctx context.Context, state State) (State, error) {
 		return state, err
 	}
 	return r.end(ctx, r.advance(ctx))
+}
+
+// ReadBack establishes the result of each write that is still unknown, and writes nothing to any destination. It serves
+// a Release that may no longer go on.
+func (e Engine) ReadBack(ctx context.Context, state State) (State, error) {
+	r, err := e.load(state)
+	if err != nil {
+		return state, err
+	}
+	r.state.Waits = nil
+	return r.end(ctx, r.readBack(ctx, Publish, Rollback))
 }
 
 // Retry answers a Stop: the failed or uncertain part is examined again by the next Advance. Earlier results are kept.

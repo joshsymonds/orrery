@@ -114,8 +114,8 @@ func (r *run) advance(ctx context.Context) error {
 		return nil
 	}
 	r.state.Waits = nil
-	if slices.ContainsFunc(r.state.Effects, func(e Effect) bool { return e.Action == Rollback }) {
-		if err := r.readBack(ctx); err != nil {
+	if r.state.Restoring() {
+		if err := r.readBack(ctx, Publish); err != nil {
 			return err
 		}
 	}
@@ -187,6 +187,18 @@ func (r *run) wait(e *Effect, reason string, until time.Time) {
 	r.state.Waits = append(r.state.Waits, Wait{Destination: e.Destination, Reason: reason, Until: until})
 }
 
+// outside runs a step that can take long.
+func (r *run) outside(ctx context.Context, step func()) error {
+	if r.Outside == nil {
+		step()
+		return nil
+	}
+	if err := r.Outside(ctx, step); err != nil {
+		return &hookError{fmt.Errorf("rollout: %w", err)}
+	}
+	return nil
+}
+
 // stop ends the rollout until a Decision.
 func (r *run) stop(ctx context.Context, e *Effect, outcome Outcome, reason string) error {
 	now := r.now()
@@ -214,6 +226,7 @@ func (r *run) cannot(ctx context.Context, e *Effect, err error) error {
 		return r.stop(ctx, e, Unknown, err.Error())
 	case errors.As(err, &refusal):
 		r.wait(e, refusal.Reason, refusal.Next)
+		r.state.Waits[len(r.state.Waits)-1].Refused = true
 	case errors.Is(err, publication.ErrOffline):
 		r.wait(e, err.Error(), time.Time{})
 		r.state.Waits[len(r.state.Waits)-1].Offline = true

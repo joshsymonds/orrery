@@ -25,16 +25,19 @@ type Config struct {
 	Staging string
 	// Clock is the wall clock when nil.
 	Clock clock.Clock
+	// Turns is shared by every Service that uses the same Holdings. It is private to this one when nil.
+	Turns *Turns
 }
 
-// Service coordinates artifacts. Use one per controller: within it, work on one key takes turns, so one request
-// retrieves and the others find the content held.
-type Service struct {
-	Config
-
-	mu    sync.Mutex
-	turns map[string]chan struct{}
+// Turns lets one Service at a time work on one key, so one request retrieves and the others find the content held.
+// The zero value is ready to use.
+type Turns struct {
+	mu   sync.Mutex
+	keys map[string]chan struct{}
 }
+
+// Service coordinates artifacts.
+type Service struct{ Config }
 
 // New returns a Service. It holds no state that a restart would lose.
 func New(c Config) (*Service, error) {
@@ -47,7 +50,10 @@ func New(c Config) (*Service, error) {
 	if c.Clock == nil {
 		c.Clock = clock.System{}
 	}
-	return &Service{Config: c, turns: map[string]chan struct{}{}}, nil
+	if c.Turns == nil {
+		c.Turns = new(Turns)
+	}
+	return &Service{c}, nil
 }
 
 // Request records that a consumer wants the artifact of one Input, and joins whatever is already known or under way
@@ -338,15 +344,19 @@ func (s *Service) update(ctx context.Context, key string, edit func(*Record) err
 	return out, nil
 }
 
-// turn waits for this Service's other work on key to end, and returns the release.
+// turn waits for other work on key to end, and returns the release.
 func (s *Service) turn(ctx context.Context, key string) (func(), error) {
-	s.mu.Lock()
-	gate := s.turns[key]
+	t := s.Turns
+	t.mu.Lock()
+	gate := t.keys[key]
 	if gate == nil {
+		if t.keys == nil {
+			t.keys = map[string]chan struct{}{}
+		}
 		gate = make(chan struct{}, 1)
-		s.turns[key] = gate
+		t.keys[key] = gate
 	}
-	s.mu.Unlock()
+	t.mu.Unlock()
 	select {
 	case gate <- struct{}{}:
 		return func() { <-gate }, nil

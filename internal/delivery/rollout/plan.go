@@ -33,6 +33,8 @@ type Artifact struct {
 	Digest string `json:"digest"`
 	// Tracked names the executable in a commit. Without it Hooks.Retrieve supplies the bytes.
 	Tracked *Tracked `json:"tracked,omitempty"`
+	// Key is the caller's own name for the record that established the bytes. The Engine only keeps it.
+	Key string `json:"key,omitempty"`
 }
 
 // Tracked is an executable that Git records in one commit.
@@ -55,7 +57,8 @@ type Destination struct {
 	Publisher string `json:"publisher"`
 	// Path is the absolute path of the file, free of symlinks.
 	Path string `json:"path"`
-	// Expect is what Path must hold before the publication: a digest, or publication.Absent.
+	// Expect is what Path must hold before the publication: a digest, or publication.Absent. It is empty when Path could
+	// not be read, and the first look that reaches it then establishes what is replaced.
 	Expect string `json:"expect"`
 	// Approvals are what Hooks.Permit must confirm for each effect here.
 	Approvals []string `json:"approvals"`
@@ -135,7 +138,7 @@ func (d Destination) validate() error {
 	if !cleanPath(d.Path) {
 		return fmt.Errorf("path %q is not a clean absolute path", d.Path)
 	}
-	if d.Expect != publication.Absent && !publication.ValidDigest(d.Expect) {
+	if d.Expect != "" && d.Expect != publication.Absent && !publication.ValidDigest(d.Expect) {
 		return fmt.Errorf("expected state %q is neither a digest nor %q", d.Expect, publication.Absent)
 	}
 	if !named(d.Approvals) {

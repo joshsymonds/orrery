@@ -50,10 +50,18 @@ func (r *run) verify(ctx context.Context, e *Effect) error {
 		}
 		return r.conclude(ctx, e, outcome, join("the deadline passed before health was established", result.Detail))
 	}
+	if r.now().Before(result.Next) {
+		r.wait(e, result.Detail, result.Next)
+		return r.record(ctx)
+	}
 	limited, cancel := clock.WithTimeout(ctx, r.Clock, left)
 	defer cancel()
 	result.Tries++
-	outcome, detail := r.look(limited, e, criteria, result)
+	var outcome Outcome
+	var detail string
+	if err := r.outside(ctx, func() { outcome, detail = r.look(limited, e, criteria, result) }); err != nil {
+		return err
+	}
 	if ctx.Err() != nil {
 		// The call was ended, which says nothing about the destination. The look does not count.
 		result.Tries--
@@ -65,7 +73,7 @@ func (r *run) verify(ctx context.Context, e *Effect) error {
 	}
 	next := now.Add(time.Duration(criteria.RetrySeconds) * time.Second)
 	if outcome != Healthy && criteria.RetrySeconds > 0 && next.Before(result.Deadline) {
-		result.Detail = detail
+		result.Detail, result.Next = detail, next
 		r.wait(e, detail, next)
 		return r.record(ctx)
 	}
@@ -80,7 +88,7 @@ func join(parts ...string) string {
 func (r *run) conclude(ctx context.Context, e *Effect, outcome Outcome, detail string) error {
 	now := r.now()
 	result := &e.Verifications[len(e.Verifications)-1]
-	result.Outcome, result.Detail, result.EndedAt = outcome, detail, now
+	result.Outcome, result.Detail, result.Next, result.EndedAt = outcome, detail, time.Time{}, now
 	r.event(e, HealthEvent, strconv.Itoa(len(e.Verifications)), Event{Outcome: outcome, Detail: detail, At: now})
 	if outcome != Healthy {
 		return r.stop(ctx, e, outcome, detail)

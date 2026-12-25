@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -85,11 +86,10 @@ func (c *Controller) combine(ctx context.Context, b *v1.ShippingBatch, designs [
 	if err != nil || s.version != 0 {
 		return err
 	}
-	_, policy, err := c.laneOf(ctx, find(designs, b.Members[0].Design))
+	a, err := c.combinedAgreement(ctx, b, designs)
 	if err != nil {
 		return err
 	}
-	a := combinedAgreement(b, designs, policy)
 	last := b.Members[len(b.Members)-1]
 	lead := find(designs, last.Design)
 	s.record.Combination = proto.CloneOf(b)
@@ -112,34 +112,91 @@ func (c *Controller) combine(ctx context.Context, b *v1.ShippingBatch, designs [
 	return c.save(ctx, s)
 }
 
+// interfaces are the project's checks of sources that meet for the first time,
+// from the policy under which the batch was frozen. A later policy does not
+// change what a combination owes.
+func (c *Controller) interfaces(
+	ctx context.Context,
+	repository string,
+	b *v1.ShippingBatch,
+) ([]acceptance.InterfaceCheck, error) {
+	if len(b.Members) == 1 || b.PolicyRevision == "" {
+		return nil, nil
+	}
+	policy, err := loadPolicy(ctx, repository, b.PolicyRevision)
+	if err != nil || policy == nil {
+		return nil, err
+	}
+	return policy.Interface, nil
+}
+
 // combinedAgreement owes every check that a source owes, once per occurrence,
 // and the project's checks of sources that meet for the first time.
-func combinedAgreement(b *v1.ShippingBatch, designs []*state, policy *shippingPolicy) *v1.AgreeRequest {
+func (c *Controller) combinedAgreement(
+	ctx context.Context,
+	b *v1.ShippingBatch,
+	designs []*state,
+) (*v1.AgreeRequest, error) {
+	limits, err := c.combinedLimits(ctx, b, designs)
+	if err != nil {
+		return nil, err
+	}
 	a := &v1.AgreeRequest{
-		OperationId: b.Id, DesignId: b.Id, AuthorizeWork: true, Base: b.Base, Destinations: b.Destinations,
-		Profiles: map[string]string{}, ReviewLimits: combinedLimits(b, designs),
+		OperationId: b.Id, DesignId: b.Id, AuthorizeWork: true, Destinations: b.Destinations,
+		Profiles: map[string]string{}, ReviewLimits: limits,
 	}
 	names := make([]string, 0, len(b.Members))
 	for _, m := range b.Members {
 		names = append(names, m.Design+"/"+m.Candidate+" at "+m.Revision)
 		owe(a, find(designs, m.Design), m)
 	}
-	if policy != nil && len(b.Members) > 1 {
-		for _, check := range policy.Interface {
-			a.Checks = append(a.Checks, check.Command)
-			a.Blueprints = append(a.Blueprints, &v1.Blueprint{Id: "interface." + check.ID, Expected: check.Assertion})
-		}
+	if a.Base, err = combinedBase(ctx, a.Repository, b, designs); err != nil {
+		return nil, err
+	}
+	checks, err := c.interfaces(ctx, a.Repository, b)
+	if err != nil {
+		return nil, err
+	}
+	for _, check := range checks {
+		a.Checks = append(a.Checks, check.Command)
+		a.Blueprints = append(a.Blueprints, &v1.Blueprint{Id: "interface." + check.ID, Expected: check.Assertion})
 	}
 	a.Intent = "Ship these accepted Candidates as one: " + strings.Join(names, ", ")
 	a.Constraints = "Each source keeps its own acceptance. This verdict covers only the combination."
-	return a
+	return a, nil
+}
+
+// combinedBase is what the sources are integrated on: the newest of what the
+// target has and what each source was built on. Without one that contains the
+// others, the target's own is kept, and the assembly explains the problem.
+func combinedBase(ctx context.Context, repository string, b *v1.ShippingBatch, designs []*state) (string, error) {
+	var bases []string
+	if b.Base != "" {
+		bases = append(bases, b.Base)
+	}
+	for _, m := range b.Members {
+		s := find(designs, m.Design)
+		if base := s.candidate(m.Candidate).GetSubmission().GetBase(); !slices.Contains(bases, base) {
+			bases = append(bases, base)
+		}
+	}
+	base, err := newest(ctx, repository, bases)
+	if errors.Is(err, errApart) {
+		return bases[0], nil
+	}
+	return base, err
 }
 
 // owe adds one source's obligations to a combination.
 func owe(a *v1.AgreeRequest, s *state, m *v1.ShippingMember) {
 	from := s.agreement()
+	// Each command was agreed to run for as long as its own Design allows, and
+	// zero sets no limit.
+	if t := from.CheckTimeoutSeconds; a.Repository == "" ||
+		a.CheckTimeoutSeconds != 0 && (t == 0 || t > a.CheckTimeoutSeconds) {
+		a.CheckTimeoutSeconds = t
+	}
 	a.Repository, a.Artifact = from.Repository, from.Artifact
-	a.Base = cmp.Or(a.Base, from.Base)
 	maps.Copy(a.Profiles, from.Profiles)
 	counts := map[string]int{}
 	for _, check := range from.Checks {
@@ -148,12 +205,11 @@ func owe(a *v1.AgreeRequest, s *state, m *v1.ShippingMember) {
 			a.Checks = append(a.Checks, check)
 		}
 	}
-	if t := from.CheckTimeoutSeconds; t != 0 && (a.CheckTimeoutSeconds == 0 || t < a.CheckTimeoutSeconds) {
-		a.CheckTimeoutSeconds = t
-	}
 	covered := s.covered(m.Changes)
 	for _, blueprint := range from.Blueprints {
-		if slices.Contains(covered, blueprint.Id) {
+		if slices.Contains(covered, blueprint.Id) && !slices.ContainsFunc(a.Blueprints, func(o *v1.Blueprint) bool {
+			return o.Id == m.Design+"."+blueprint.Id
+		}) {
 			next := proto.CloneOf(blueprint)
 			next.Id = m.Design + "." + blueprint.Id
 			a.Blueprints = append(a.Blueprints, next)
@@ -161,12 +217,21 @@ func owe(a *v1.AgreeRequest, s *state, m *v1.ShippingMember) {
 	}
 }
 
-// combinedLimits leaves the new Review what every source has left. Combining
-// work never buys a new allowance.
-func combinedLimits(b *v1.ShippingBatch, designs []*state) *v1.ReviewLimits {
+// combinedLimits leaves the new Review what every source has left, and what
+// earlier combinations of a source did not use. Combining work again never
+// buys a new allowance.
+func (c *Controller) combinedLimits(
+	ctx context.Context,
+	b *v1.ShippingBatch,
+	designs []*state,
+) (*v1.ReviewLimits, error) {
+	out := &v1.ReviewLimits{Capacity: math.MaxUint32, Starts: math.MaxUint32, Seconds: math.MaxUint32}
 	overlap := uint32(sharedPercent)
-	out := &v1.ReviewLimits{
-		Capacity: defaultCapacity, Starts: defaultStarts, Seconds: uint32(reviewWindow.Seconds()),
+	spend := func(r *v1.Review) {
+		if r.GetStage() != "" {
+			left := time.Duration(remainingWindow(r, c.now().UnixMilli())) * time.Millisecond
+			out.Starts, out.Seconds = min(out.Starts, r.Remaining), min(out.Seconds, uint32(left.Seconds()))
+		}
 	}
 	for _, m := range b.Members {
 		s := find(designs, m.Design)
@@ -177,14 +242,35 @@ func combinedLimits(b *v1.ShippingBatch, designs []*state) *v1.ReviewLimits {
 		if limits != nil && limits.OverlapPercent != nil {
 			overlap = min(overlap, limits.GetOverlapPercent())
 		}
-		if r := s.lastReview(s.candidate(m.Candidate)); r.GetStage() != "" {
-			left := time.Duration(remainingWindow(r, r.Started)) * time.Millisecond
-			out.Starts, out.Seconds = min(out.Starts, r.Remaining), min(out.Seconds, uint32(left.Seconds()))
+		spend(s.lastReview(s.candidate(m.Candidate)))
+	}
+	l, err := c.loadLane(ctx, laneID(find(designs, b.Members[0].Design).agreement().Repository))
+	if err != nil {
+		return nil, err
+	}
+	for _, old := range l.Batches {
+		if old.Id == b.Id || old.Host != old.Id || !sharesMember(old, b) {
+			continue
+		}
+		s, readErr := c.snapshot(ctx, old.Id)
+		if readErr != nil {
+			return nil, readErr
+		}
+		if n := len(s.Reviews); n > 0 {
+			spend(s.Reviews[n-1])
 		}
 	}
 	// Zero would select the default allowance.
 	out.Starts, out.Seconds, out.OverlapPercent = max(out.Starts, 1), max(out.Seconds, 1), &overlap
-	return out
+	return out, nil
+}
+
+func sharesMember(a, b *v1.ShippingBatch) bool {
+	return slices.ContainsFunc(a.Members, func(m *v1.ShippingMember) bool {
+		return slices.ContainsFunc(b.Members, func(o *v1.ShippingMember) bool {
+			return o.Design == m.Design && o.Candidate == m.Candidate
+		})
+	})
 }
 
 func repeated(all []string, one string) int {
@@ -227,18 +313,23 @@ func (c *Controller) assemble(ctx context.Context, s *state) error {
 	made, err := c.integrate(ctx, s, l, acceptance.Plan{ID: b.Id + "-1", Base: s.agreement().Base})
 	if errors.Is(err, acceptance.ErrStale) || errors.Is(err, acceptance.ErrNotAccepted) ||
 		errors.Is(err, acceptance.ErrHeld) || errors.Is(err, acceptance.ErrInput) {
-		// The lane dissolves a batch whose member moved. Keep the reason for the rest.
-		return c.explain(ctx, s, "combination not assembled", err.Error())
+		return c.unassembled(ctx, s, err)
 	}
 	if err != nil {
 		return fmt.Errorf("assemble %s: %w", b.Id, err)
 	}
+	b.Detail = ""
 	if failure := s.keepLedger(l); failure != nil {
 		return failure
 	}
 	if made.Conflict != nil {
 		ch.Revision = s.agreement().Base
 		ch.Commission.Objective += " " + conflictText(made.Conflict)
+		if last, lastErr := c.lastResolution(ctx, s); lastErr != nil {
+			return lastErr
+		} else if last != "" {
+			ch.Commission.Objective += " An earlier correction of these sources, on an older base, is " + last + "."
+		}
 		c.history(
 			s,
 			controllerActor,
@@ -263,6 +354,72 @@ func (c *Controller) assemble(ctx context.Context, s *state) error {
 	c.history(s, controllerActor, "", "assembled", k.Revision, subject(candidateKind, k.Submission.Id))
 	s.beginReview(k, author.Id, "", c.now())
 	return c.save(ctx, s)
+}
+
+// lastResolution is the revision of an earlier combination of a source, which
+// its Engineer had to correct before the base moved.
+func (c *Controller) lastResolution(ctx context.Context, s *state) (string, error) {
+	l, err := c.loadLane(ctx, laneID(s.agreement().Repository))
+	if err != nil {
+		return "", err
+	}
+	for _, old := range slices.Backward(l.Batches) {
+		if old.Id == s.id || old.Host != old.Id || !sharesMember(old, s.combination()) {
+			continue
+		}
+		earlier, readErr := c.snapshot(ctx, old.Id)
+		if readErr != nil {
+			return "", readErr
+		}
+		if n := len(earlier.Candidates); n > 0 {
+			return earlier.Candidates[n-1].Revision, nil
+		}
+	}
+	return "", nil
+}
+
+// unassembled records why the sources cannot be integrated as they are. The
+// lane lets other work go first. It dissolves the batch when a member or the
+// base changes, and only the owner can do more about it. A paused member needs
+// no other decision than its own.
+func (c *Controller) unassembled(ctx context.Context, s *state, problem error) error {
+	why := capture.Summary(problem.Error())
+	b := s.combination()
+	if b.Detail == why {
+		return nil
+	}
+	b.Detail = why
+	const cause = "combination not assembled"
+	c.history(s, controllerActor, "", cause, why, subject(designKind, s.id))
+	if !errors.Is(problem, acceptance.ErrHeld) {
+		s.notify(owner, s.id, cause)
+	}
+	return c.save(ctx, s)
+}
+
+// needsCorrection is the impediment that an Engineer removes.
+const needsCorrection = "its sources need a correction before they work together"
+
+// impediment says what a combination needs from somebody before it can be
+// accepted, or nothing. A Review or a check that still runs is no impediment.
+func (s *state) impediment() string {
+	b := s.combination()
+	if b == nil || b.Detail != "" {
+		return b.GetDetail()
+	}
+	ch := s.change(combinationChange)
+	k := s.candidate(ch.GetCandidate())
+	switch {
+	case k == nil && ch.GetEngineer() != "":
+		return needsCorrection
+	case k == nil:
+		return ""
+	case s.lastReview(k).GetConclusion() == v1.Conclusion_CONCLUSION_INCONCLUSIVE:
+		return "its Review is inconclusive"
+	case s.hasFailedCheck(k, s.requiredChecks(k)):
+		return "a check of the combination failed"
+	}
+	return ""
 }
 
 func (c *Controller) explain(ctx context.Context, s *state, cause, detail string) error {
@@ -302,15 +459,11 @@ func (c *Controller) integrate(
 	if err != nil {
 		return acceptance.Assembly{}, err
 	}
-	_, policy, err := c.laneOf(ctx, s)
-	if err != nil {
+	if plan.Interface, err = c.interfaces(ctx, s.agreement().Repository, s.combination()); err != nil {
 		return acceptance.Assembly{}, err
 	}
 	plan.Sources = members(s.combination())
 	plan.Directory = filepath.Join(c.root, "assembly-"+plan.ID)
-	if policy != nil && len(plan.Sources) > 1 {
-		plan.Interface = policy.Interface
-	}
 	made, err := l.Assemble(ctx, in, plan, c.now())
 	if err == nil && made.Conflict == nil {
 		c.cleanup(ctx, s.agreement().Repository, plan.Directory)
@@ -412,9 +565,13 @@ func (c *Controller) report(
 	return in, id, r, nil
 }
 
-// authorizeMembers derives acceptance once more before a write, for the
-// published Candidate and for every source it stands on.
-func (c *Controller) authorizeMembers(ctx context.Context, s *state, k *v1.Candidate, b *v1.ShippingBatch) error {
+// authorizeCombination derives acceptance once more before a write. The lane
+// has already judged each member by its Design's own records, and a Candidate
+// that ships unchanged needs no other verdict.
+func (c *Controller) authorizeCombination(ctx context.Context, s *state, k *v1.Candidate) error {
+	if s.combination() == nil {
+		return nil
+	}
 	l, err := s.acceptances()
 	if err != nil {
 		return err
@@ -426,31 +583,20 @@ func (c *Controller) authorizeMembers(ctx context.Context, s *state, k *v1.Candi
 	if _, err = l.Authorize(ctx, in, id, r.Key, r.Subject.Base); err != nil {
 		return fmt.Errorf("authorize %s: %w", id.Candidate, err)
 	}
-	if in, err = c.sources(ctx, b); err != nil {
-		return err
-	}
-	for _, m := range b.Members {
-		ref := acceptance.Ref{Design: m.Design, Candidate: m.Candidate}
-		source, inspectErr := l.Inspect(ctx, in, ref)
-		if inspectErr != nil {
-			return fmt.Errorf("derive acceptance: %w", inspectErr)
-		}
-		if source.Subject.Revision != m.Revision {
-			return fmt.Errorf("%s/%s is now %s", m.Design, m.Candidate, source.Subject.Revision)
-		}
-		if _, err = l.Authorize(ctx, in, ref, source.Key, source.Subject.Base); err != nil {
-			return fmt.Errorf("authorize %s/%s: %w", m.Design, m.Candidate, err)
-		}
-	}
 	return nil
 }
 
 // requestAcceptance asks for whatever a Candidate still lacks. The ordinary
-// Review and checks answer it, so a repeated request starts nothing.
+// Review and checks answer it, so a repeated request starts nothing. The
+// checks and the Review of a Design's own Candidate are always under way
+// already, and only a combination keeps a record of who asked.
 func (c *Controller) requestAcceptance(ctx context.Context, s *state, by, id string) error {
 	k := s.candidate(id)
 	if !s.current(k) {
 		return stale("select a current Candidate")
+	}
+	if s.combination() == nil {
+		return nil
 	}
 	l, err := s.acceptances()
 	if err != nil {
@@ -484,7 +630,7 @@ func (c *Controller) workRequested(ctx context.Context, s *state) error {
 		return err
 	}
 	for _, w := range l.Work {
-		if k := s.candidate(w.Subject.Candidate); w.Settled == 0 && k != nil {
+		if k := s.candidate(w.Subject.Candidate); w.Settled == 0 && k != nil && s.answered(k, w) {
 			if failure := c.settleWork(ctx, s, l, w.ID, k); failure != nil {
 				return failure
 			}
@@ -494,6 +640,23 @@ func (c *Controller) workRequested(ctx context.Context, s *state) error {
 		return err
 	}
 	return c.save(ctx, s)
+}
+
+// answered reports whether the records may hold the result of a Work. Deriving
+// the whole acceptance for each one that still runs would repeat the same work.
+func (s *state) answered(k *v1.Candidate, w acceptance.Work) bool {
+	if !s.current(k) {
+		return true
+	}
+	if w.Kind == acceptance.KindReview {
+		return s.lastReview(k).GetConclusion() != v1.Conclusion_CONCLUSION_UNSPECIFIED
+	}
+	for n, id := range s.requiredChecks(k) {
+		if id != "" && capture.Sanitize(s.agreement().Checks[n]).Text == w.Obligation.Command {
+			return true
+		}
+	}
+	return false
 }
 
 // errRefusedWork is why no acceptance work can start for a combination.

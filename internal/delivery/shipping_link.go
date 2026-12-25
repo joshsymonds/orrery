@@ -36,6 +36,15 @@ func (c *Controller) wakeLane(s *state) {
 		Changes: s.Changes, Candidates: s.Candidates, Releases: s.Releases, Relations: s.Relations,
 		Instructions: s.Instructions, Grants: s.Grants, Reviews: s.Reviews,
 	}
+	for _, a := range s.Attempts {
+		if a.Origin == hostedOrigin {
+			parts.Attempts = append(parts.Attempts, a)
+		}
+	}
+	if b := s.combination(); b != nil {
+		// Why a combination cannot be assembled is no part of its Design.
+		parts.History = []*v1.HistoryEntry{{Detail: b.Detail}}
+	}
 	data, err := proto.MarshalOptions{Deterministic: true}.Marshal(parts)
 	if err != nil {
 		return
@@ -90,31 +99,32 @@ func (c *Controller) carry(ctx context.Context, l *lane, b *v1.ShippingBatch, de
 	host, r := find(designs, b.Host), hosted(designs, b)
 	combined := b.Host == b.Id
 	switch {
-	case host == nil && combined && b.State == batchActive:
+	case host == nil && combined && unfinished(b):
 		return c.combine(ctx, b, designs)
 	case host == nil:
 		return nil
 	case r == nil && !combined && b.State == batchActive:
 		return c.admitBatch(ctx, b)
+	case b.State == batchDissolved && len(r.GetAttempts()) == 0:
+		return c.releaseBatch(ctx, b, designs)
 	}
-	if b.State == batchDissolved && len(r.GetAttempts()) == 0 {
-		return c.releaseBatch(ctx, b)
-	}
-	if b.State == batchActive && held(r) {
+	if held(r) {
 		// Time or a record may now allow what its last look could not start.
 		c.wakeDesign(b.Host)
 	}
-	if err := c.linkMembers(ctx, b, r); err != nil || !combined {
+	if err := c.linkMembers(ctx, l, b, r); err != nil || !combined {
 		return err
 	}
 	return c.finishBatch(ctx, l, b, host, r, designs)
 }
 
 // held reports a Release that has not begun or that waits for something.
-func held(r *v1.Release) bool { return r != nil && (r.Execution == "" || r.Waiting != "") }
+func held(r *v1.Release) bool {
+	return r != nil && r.Failure == "" && (r.Execution == "" || r.Waiting != "")
+}
 
 // finishBatch passes on what a combination still learns, and closes its
-// record when nobody can have to decide about it any more.
+// record when nothing more can come of it.
 func (c *Controller) finishBatch(
 	ctx context.Context,
 	l *lane,
@@ -126,7 +136,7 @@ func (c *Controller) finishBatch(
 	if err := c.routeHosted(ctx, host, b); err != nil {
 		return err
 	}
-	if b.State == batchDissolved || b.State == batchReleased && c.done(l, b, r, designs) {
+	if !unfinished(b) && l.over(b, host, r, designs) {
 		return c.close(ctx, b)
 	}
 	return nil
@@ -140,15 +150,19 @@ func (c *Controller) admitBatch(ctx context.Context, b *v1.ShippingBatch) error 
 		if !s.publishable(k) || s.closed() {
 			return false
 		}
-		if r := s.release(b.Candidate); r != nil {
-			if r.Batch != "" || r.Released {
-				return false
-			}
-			if len(r.Attempts) > 0 {
-				// It wrote before the project entered the queue. Its receipts stay.
-				r.Batch, r.Revision = b.Id, k.Revision
-				return true
-			}
+		switch r := s.release(b.Candidate); {
+		case r == nil:
+		case r.Batch == b.Id || r.Failure == "" && r.Released:
+			return false
+		case r.Failure != "" || r.Host != "" && len(r.Attempts) > 0:
+			s.shelve(r)
+		case len(r.Attempts) > 0:
+			// It wrote before the project entered the queue, or in a batch that
+			// ended early. Its receipts stay and the rest follows.
+			r.Batch, r.Revision = b.Id, k.Revision
+			c.history(s, controllerActor, "", "admitted to "+b.Id, b.Why, subject(releaseKind, b.Candidate))
+			return true
+		default:
 			stop = s.withdraw(r)
 		}
 		s.admitRelease(b, k, b.Destinations)
@@ -156,6 +170,14 @@ func (c *Controller) admitBatch(ctx context.Context, b *v1.ShippingBatch) error 
 		return true
 	})
 	return c.stopWithdrawn(ctx, b, stop, err)
+}
+
+// shelve keeps an ended Release of a Candidate beside the next one.
+func (s *state) shelve(r *v1.Release) {
+	if data := s.record.Rollouts[r.Candidate]; data != nil && r.Host == "" {
+		s.record.Rollouts[r.Candidate+"@"+r.Batch] = data
+		delete(s.record.Rollouts, r.Candidate)
+	}
 }
 
 // withdraw removes a Release that wrote nothing. It returns the Shipper that
@@ -182,12 +204,12 @@ func (c *Controller) stopWithdrawn(ctx context.Context, b *v1.ShippingBatch, id 
 	return nil
 }
 
-func (c *Controller) linkMembers(ctx context.Context, b *v1.ShippingBatch, r *v1.Release) error {
+func (c *Controller) linkMembers(ctx context.Context, l *lane, b *v1.ShippingBatch, r *v1.Release) error {
 	if r == nil {
 		return nil
 	}
 	for _, m := range b.Members {
-		if m.Design == b.Host {
+		if m.Design == b.Host && m.Candidate == b.Candidate || l.latest(m) != b {
 			continue
 		}
 		if err := c.link(ctx, b, m, r); err != nil {
@@ -197,16 +219,43 @@ func (c *Controller) linkMembers(ctx context.Context, b *v1.ShippingBatch, r *v1
 	return nil
 }
 
-// done reports whether nobody can still have to decide about a released
-// combination's health.
-func (c *Controller) done(l *lane, b *v1.ShippingBatch, r *v1.Release, designs []*state) bool {
-	if r.GetHealth() == "" || r.GetHealth() == healthy {
+// latest is the newest batch that a Candidate was part of.
+func (l *lane) latest(m *v1.ShippingMember) *v1.ShippingBatch {
+	for _, b := range slices.Backward(l.Batches) {
+		if slices.ContainsFunc(b.Members, func(o *v1.ShippingMember) bool {
+			return o.Design == m.Design && o.Candidate == m.Candidate
+		}) {
+			return b
+		}
+	}
+	return nil
+}
+
+// over reports whether nothing more can come of an ended combination: no
+// hosted result, no decision about its health and no destination that returns.
+func (l *lane) over(b *v1.ShippingBatch, host *state, r *v1.Release, designs []*state) bool {
+	if slices.ContainsFunc(host.Attempts, func(a *v1.CommandAttempt) bool {
+		return a.Origin == hostedOrigin && a.Ended == 0
+	}) {
+		return false
+	}
+	if len(r.GetAttempts()) == 0 || r.Failure == restored || l.replaced(b) {
 		return true
 	}
-	last := l.Batches[len(l.Batches)-1]
-	return last != b && last.State == batchReleased || !slices.ContainsFunc(b.Members, func(m *v1.ShippingMember) bool {
+	if !slices.ContainsFunc(b.Members, func(m *v1.ShippingMember) bool {
 		s := find(designs, m.Design)
 		return s != nil && !s.closed()
+	}) {
+		return true
+	}
+	return b.State == batchReleased && r.Waiting == "" && (r.Health == "" || r.Health == healthy)
+}
+
+// replaced reports whether later batches hold every destination of this one.
+func (l *lane) replaced(b *v1.ShippingBatch) bool {
+	later := l.Batches[slices.Index(l.Batches, b)+1:]
+	return !slices.ContainsFunc(b.Destinations, func(d string) bool {
+		return !slices.ContainsFunc(later, func(o *v1.ShippingBatch) bool { return slices.Contains(o.Holding, d) })
 	})
 }
 
@@ -223,28 +272,45 @@ func (c *Controller) close(ctx context.Context, b *v1.ShippingBatch) error {
 }
 
 // releaseBatch withdraws whatever a dissolved batch had started. Nothing was
-// written for it, or every write is known and stays in the record.
-func (c *Controller) releaseBatch(ctx context.Context, b *v1.ShippingBatch) error {
+// written for it.
+func (c *Controller) releaseBatch(ctx context.Context, b *v1.ShippingBatch, designs []*state) error {
+	for _, m := range b.Members {
+		if r := find(designs, m.Design).lastRelease(m.Candidate); r == nil || r.Batch != b.Id {
+			continue
+		}
+		stop := ""
+		err := c.change(ctx, m.Design, func(s *state) bool {
+			r := s.release(m.Candidate)
+			if r == nil || r.Batch != b.Id || len(r.Attempts) > 0 || s.closed() {
+				return false
+			}
+			stop = s.withdraw(r)
+			c.history(s, controllerActor, "", "batch dissolved", b.Id+" "+b.Detail, subject(releaseKind, m.Candidate))
+			return true
+		})
+		if err = c.stopWithdrawn(ctx, b, stop, err); err != nil {
+			return err
+		}
+	}
 	if b.Host == b.Id {
 		return c.close(ctx, b)
 	}
-	stop := ""
-	err := c.change(ctx, b.Host, func(s *state) bool {
-		r := s.release(b.Candidate)
-		if r == nil || r.Batch != b.Id || len(r.Attempts) > 0 || s.closed() {
-			return false
-		}
-		stop = s.withdraw(r)
-		c.history(s, controllerActor, "", "batch dissolved", b.Id+" "+b.Detail, subject(releaseKind, b.Candidate))
-		return true
-	})
-	return c.stopWithdrawn(ctx, b, stop, err)
+	return nil
+}
+
+// lastRelease is release for a Design that may not be loaded.
+func (s *state) lastRelease(candidate string) *v1.Release {
+	if s == nil {
+		return nil
+	}
+	return s.release(candidate)
 }
 
 // link gives one member Design the shared receipt. A closed Design keeps the
 // fact in its history and starts no work.
 func (c *Controller) link(ctx context.Context, b *v1.ShippingBatch, m *v1.ShippingMember, r *v1.Release) error {
-	return c.change(ctx, m.Design, func(s *state) bool {
+	stop := ""
+	err := c.change(ctx, m.Design, func(s *state) bool {
 		k := s.candidate(m.Candidate)
 		if k == nil {
 			return false
@@ -253,11 +319,20 @@ func (c *Controller) link(ctx context.Context, b *v1.ShippingBatch, m *v1.Shippi
 		next.Candidate, next.Host, next.Batch = m.Candidate, b.Host, b.Id
 		next.Released = completed(r)
 		prior := s.release(m.Candidate)
+		switch {
+		case proto.Equal(prior, next):
+			return false
+		case prior == nil:
+		case prior.Batch != b.Id && len(prior.Attempts) == 0:
+			// It belonged to a batch that ended before it wrote anything.
+			stop, prior = s.withdraw(prior), nil
+		case prior.Batch != b.Id:
+			s.shelve(prior)
+			prior = nil
+		}
 		if prior == nil {
 			prior = new(v1.Release)
 			s.Releases = append(s.Releases, prior)
-		} else if proto.Equal(prior, next) || prior.Host == "" {
-			return false
 		}
 		before := proto.CloneOf(prior)
 		proto.Reset(prior)
@@ -269,17 +344,13 @@ func (c *Controller) link(ctx context.Context, b *v1.ShippingBatch, m *v1.Shippi
 		}
 		switch {
 		case next.Released && !before.Released:
-			for _, id := range k.Submission.Changes {
-				if s.change(id).Candidate == k.Submission.Id {
-					s.change(id).Phase = released
-				}
-			}
-			s.handoff(k)
+			s.publicationDone(k)
 		case before.Released && (before.Health != next.Health || before.Failure != next.Failure):
 			s.direct(b.Id, "release health "+cmp.Or(next.Failure, next.Health), k.Revision)
 		}
 		return true
 	})
+	return c.stopWithdrawn(ctx, b, stop, err)
 }
 
 func (s *state) publishedRevision(id string) string {
@@ -310,6 +381,11 @@ func (c *Controller) startHosted(s *state, r *v1.Release, k *v1.Candidate, polic
 // hostedResult routes a late failure with the revision it tested. A
 // combination's failure goes to the source Design that answers for it.
 func (c *Controller) hostedResult(s *state, a *v1.CommandAttempt, o *v1.Observation) {
+	if o.GetExitCode() == noResult && !s.closed() {
+		// Nothing is known about the revision, so nobody has to correct it.
+		s.notify(owner, o.Id, "hosted check gave no result")
+		return
+	}
 	if o.GetExitCode() == 0 || s.closed() || s.combination() != nil {
 		return
 	}
@@ -331,7 +407,7 @@ func (c *Controller) routeHosted(ctx context.Context, host *state, b *v1.Shippin
 			continue
 		}
 		n := slices.IndexFunc(host.Observations, func(o *v1.Observation) bool { return o.Id == a.Observation })
-		if n < 0 || host.Observations[n].GetExitCode() == 0 {
+		if n < 0 || host.Observations[n].GetExitCode() == 0 || host.Observations[n].GetExitCode() == noResult {
 			continue
 		}
 		failure := proto.CloneOf(host.Observations[n])
@@ -359,8 +435,27 @@ func (c *Controller) routeHosted(ctx context.Context, host *state, b *v1.Shippin
 	return nil
 }
 
+// relations are the judgements in force. A role can withdraw one, and a later
+// one about the same two Changes replaces the earlier one.
+func (s *state) relations() []*v1.ShippingRelation {
+	var out []*v1.ShippingRelation
+	for n, r := range s.Relations {
+		if r.Withdraw != "" || slices.ContainsFunc(s.Relations[n+1:], func(o *v1.ShippingRelation) bool {
+			return o.Withdraw == r.Id || o.Withdraw == "" && o.Kind == r.Kind && o.Change == r.Change &&
+				o.WithDesign == r.WithDesign && o.WithChange == r.WithChange
+		}) {
+			continue
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
 // relate records a role's own judgement about how Changes ship together.
 func (s *state) relate(i *v1.Invocation, op string, r *v1.ShippingRelation) error {
+	if r.Withdraw != "" {
+		return s.unrelate(i, op, r)
+	}
 	switch selection.RelationKind(r.Kind) {
 	case selection.Companion, selection.Requires, selection.Conflicts:
 	default:
@@ -384,16 +479,36 @@ func (s *state) relate(i *v1.Invocation, op string, r *v1.ShippingRelation) erro
 	return nil
 }
 
+// unrelate withdraws a relation. An Engineer withdraws those of its Change.
+func (s *state) unrelate(i *v1.Invocation, op string, r *v1.ShippingRelation) error {
+	standing := s.relations()
+	n := slices.IndexFunc(standing, func(o *v1.ShippingRelation) bool { return o.Id == r.Withdraw })
+	if n < 0 {
+		ids := make([]string, 0, len(standing))
+		for _, o := range standing {
+			ids = append(ids, o.Id)
+		}
+		return invalid("withdraw a relation that stands: " + cmp.Or(strings.Join(ids, ", "), "there is none"))
+	}
+	if i.Role == engineer && standing[n].Change != i.Subject.Id {
+		return denied("withdraw relations of your own Change")
+	}
+	s.Relations = append(s.Relations, &v1.ShippingRelation{
+		Id: op, Actor: i.Id, Withdraw: r.Withdraw, Reason: capture.Summary(r.Reason),
+	})
+	return nil
+}
+
 // instruct records an owner decision about timing. Orrery applies it from the
 // next decision on, and again before each write. Operation IDs are unique in
 // one Design only, so the Design is part of the instruction's own ID.
-func (s *state) instruct(op string, i *v1.ShippingInstruction, shared []*v1.ShippingInstruction, now time.Time) error {
+func (s *state) instruct(op string, i *v1.ShippingInstruction, l *lane, now time.Time) error {
 	i.Id, i.Recorded, i.Design = s.id+"/"+op, now.UnixMilli(), s.id
 	if i.Withdraw != "" {
 		if !strings.Contains(i.Withdraw, "/") {
 			i.Withdraw = s.id + "/" + i.Withdraw
 		}
-		if standing := inEffect(merge(shared, s.Instructions)); !slices.Contains(standing, i.Withdraw) {
+		if standing := inEffect(merge(l.Instructions, s.Instructions)); !slices.Contains(standing, i.Withdraw) {
 			return invalid(
 				"withdraw an instruction that stands: " + cmp.Or(strings.Join(standing, ", "), "there is none"),
 			)
@@ -410,18 +525,16 @@ func (s *state) instruct(op string, i *v1.ShippingInstruction, shared []*v1.Ship
 		return invalid("name a Change of this Design")
 	}
 	if !decides(i) {
-		return invalid(
-			"say what the instruction does: hold, waitSeconds, limit, windows, ignoreWindows, approve or withdraw",
-		)
+		return invalid("say what the instruction does: hold, waitSeconds, limit, windows, ignoreWindows, approve, " +
+			"withdraw or dissolve")
+	}
+	if b := l.batch(i.Dissolve); i.Dissolve != "" && (b == nil || !unfinished(b)) {
+		return invalid("name an unfinished batch to dissolve")
 	}
 	if i.Until != 0 && i.Until <= i.From || i.GetWaitSeconds() < 0 || i.GetLimit() < 0 {
 		return invalid("give the instruction an end after its start and no negative setting")
 	}
-	// The selection package owns the window rules, so let it judge them.
-	if _, _, err := selection.Decide(selection.Input{
-		Now: now, Target: selection.Target{Repository: "-", Destination: "-"},
-		Policies: []selection.Policy{{Version: op, Windows: windows(i.Windows)}},
-	}); err != nil {
+	if err := validTiming(windows(i.Windows), 0, 0); err != nil {
 		return invalid(err.Error())
 	}
 	s.Instructions = append(s.Instructions, i)
@@ -456,7 +569,7 @@ func inEffect(all []*v1.ShippingInstruction) []string {
 
 func decides(i *v1.ShippingInstruction) bool {
 	return i.Hold || i.WaitSeconds != nil || i.Limit != nil || len(i.Windows) > 0 || i.IgnoreWindows ||
-		len(i.Approve) > 0 || i.Withdraw != ""
+		len(i.Approve) > 0 || i.Withdraw != "" || i.Dissolve != ""
 }
 
 func windows(all []*v1.ShippingWindow) []selection.Window {

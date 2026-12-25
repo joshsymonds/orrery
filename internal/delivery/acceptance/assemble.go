@@ -188,7 +188,7 @@ func validPlan(in Inputs, plan Plan, x examination) error {
 }
 
 // resolved checks a commit the owner made by hand. It must hold the base and every source, and its own commits may
-// touch only paths the sources' Changes own.
+// touch any path, because making the sources work together can need one that no source owns.
 func (x examination) resolved(ctx context.Context, plan Plan) error {
 	if !fullCommit(plan.Resolution) {
 		return fmt.Errorf("%w: name the resolution's exact revision", ErrInput)
@@ -197,16 +197,12 @@ func (x examination) resolved(ctx context.Context, plan Plan) error {
 	if err := x.subject.verify(ctx); err != nil {
 		return err
 	}
-	owned := []string{}
 	inputs := make([]workspace.Input, 0, len(x.origins))
 	for _, o := range x.origins {
-		for _, id := range o.pin.Changes {
-			owned = append(owned, change(o.design, id).GetCommission().GetOwned()...)
-		}
 		inputs = append(inputs, workspace.Input{Commit: o.pin.Revision})
 	}
 	if err := workspace.VerifyAssembly(
-		ctx, x.subject.Repository, plan.Base, plan.Resolution, owned, inputs,
+		ctx, x.subject.Repository, plan.Base, plan.Resolution, []string{"."}, inputs,
 	); errors.Is(err, workspace.ErrScope) {
 		return fmt.Errorf("%w: %w", ErrInput, err)
 	} else if err != nil {

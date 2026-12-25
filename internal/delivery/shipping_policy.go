@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/delivery/acceptance"
 	"github.com/joshsymonds/orrery/internal/delivery/rollout"
@@ -40,6 +41,8 @@ type shippingPolicy struct {
 	Stages []rollout.Stage `json:"stages"`
 
 	version string
+	// head is the commit that Base named when the policy was read.
+	head string
 }
 
 type artifactPolicy struct {
@@ -57,8 +60,21 @@ type hostedCheck struct {
 	Command string `json:"command"`
 }
 
-// readPolicy returns nil when the revision has no policy.
+// readPolicy returns the policy that governs decisions now, with its base
+// resolved. It returns nil when the revision has no policy.
 func readPolicy(ctx context.Context, repo, revision string) (*shippingPolicy, error) {
+	p, err := loadPolicy(ctx, repo, revision)
+	if err != nil || p == nil || p.Base == "" {
+		return p, err
+	}
+	if p.head, err = workspace.Reference(ctx, repo, p.Base); err != nil {
+		return nil, fmt.Errorf("%s %s names a base that cannot be read: %w", policyFile, p.version, err)
+	}
+	return p, nil
+}
+
+// loadPolicy reads a policy as it was written.
+func loadPolicy(ctx context.Context, repo, revision string) (*shippingPolicy, error) {
 	data, version, err := workspace.File(ctx, repo, revision, policyFile)
 	if err != nil || version == "" {
 		return nil, errors.Join(err)
@@ -69,6 +85,14 @@ func readPolicy(ctx context.Context, repo, revision string) (*shippingPolicy, er
 	}
 	p.version = version
 	return p, nil
+}
+
+// base is the commit that every revision must contain, or empty.
+func (p *shippingPolicy) base() string {
+	if p == nil {
+		return ""
+	}
+	return p.head
 }
 
 func parsePolicy(data []byte) (*shippingPolicy, error) {
@@ -107,7 +131,16 @@ func (p *shippingPolicy) validate() error {
 	if a := p.Artifact; a != nil && a.Build != "" && a.Configuration == "" {
 		return errors.New("name the configuration that the build produces")
 	}
-	return nil
+	return validTiming(p.Windows, p.WaitSeconds, p.Limit)
+}
+
+// validTiming lets the selection package judge its own settings.
+func validTiming(windows []selection.Window, waitSeconds int64, limit int) error {
+	_, _, err := selection.Decide(selection.Input{
+		Now: time.Unix(0, 0), Target: selection.Target{Repository: "-", Destination: "-"},
+		Policies: []selection.Policy{{Version: "-", Windows: windows, WaitSeconds: waitSeconds, Limit: limit}},
+	})
+	return errors.Join(err)
 }
 
 // destination returns the definition of a path, or nil.
@@ -170,7 +203,7 @@ func (p *shippingPolicy) plan(release string, destinations []string) (rollout.Pl
 func (p *shippingPolicy) timing(destination string) selection.Policy {
 	if p == nil {
 		// A missing policy adds no wait and no batch, and supplies no publisher.
-		return selection.Policy{Version: "no shipping policy", Limit: 1}
+		return selection.Policy{Version: "no shipping policy", Ceiling: 1}
 	}
 	out := selection.Policy{
 		Version: p.version, WaitSeconds: p.WaitSeconds, Limit: p.Limit, Windows: p.Windows,
@@ -179,8 +212,8 @@ func (p *shippingPolicy) timing(destination string) selection.Policy {
 		out.Publisher = d.Publisher
 	}
 	if len(p.Interface) == 0 {
-		// Nothing can establish that a combination works.
-		out.Limit = 1
+		// Nothing can establish that a combination works, whoever asks for one.
+		out.Ceiling = 1
 	}
 	return out
 }

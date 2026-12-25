@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/clock"
@@ -44,6 +45,9 @@ func (r *run) install(ctx context.Context, e *Effect) (bool, error) {
 		if last := e.uncertain(); last != nil {
 			return false, r.stop(ctx, e, Unknown, last.Detail)
 		}
+	}
+	if e.Expect == "" {
+		e.Expect = held.Digest
 	}
 	if held.Digest == e.Digest && held.Runnable {
 		now := r.now()
@@ -89,16 +93,17 @@ func (r *run) reconcile(ctx context.Context, e *Effect, held publication.Held) (
 	return false, r.record(ctx)
 }
 
-// readBack settles the publications that a rollback left behind with an unknown result. It writes to no destination.
-func (r *run) readBack(ctx context.Context) error {
+// readBack settles the effects of these actions that were left behind with an unknown result. It writes to no
+// destination.
+func (r *run) readBack(ctx context.Context, actions ...Action) error {
 	for i := range r.state.Effects {
 		e := &r.state.Effects[i]
-		if e.Action != Publish || e.uncertain() == nil {
+		if !slices.Contains(actions, e.Action) || e.uncertain() == nil {
 			continue
 		}
 		held, err := publication.Look(r.state.destination(e.Destination).Path)
 		if err != nil {
-			r.wait(e, "the result of its publication is unknown: "+err.Error(), time.Time{})
+			r.wait(e, "the result of its "+string(e.Action)+" is unknown: "+err.Error(), time.Time{})
 			continue
 		}
 		if _, err = r.reconcile(ctx, e, held); err != nil {
@@ -263,7 +268,12 @@ func (r *run) runActivation(ctx context.Context, e *Effect, d Destination) (bool
 	last.Approvals = approvals
 	limited, cancel := clock.WithTimeout(ctx, r.Clock, r.verification(e).limit())
 	defer cancel()
-	result, err := capture.Run(limited, filepath.Dir(d.Path), d.Activate)
+	var result capture.Result
+	if failure := r.outside(ctx, func() {
+		result, err = capture.Run(limited, filepath.Dir(d.Path), d.Activate)
+	}); failure != nil {
+		return false, failure
+	}
 	switch {
 	case err != nil:
 		last.close(Unknown, "the activation did not finish: "+err.Error(), r.now())

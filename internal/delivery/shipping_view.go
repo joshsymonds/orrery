@@ -87,7 +87,7 @@ func (c *Controller) shippingView(ctx context.Context, s *state) (*v1.ShippingVi
 		targets = []string{"none"}
 	}
 	for _, target := range targets {
-		in, inputErr := l.input(policy, designs, target, c.now())
+		in, inputErr := c.input(ctx, l, policy, designs, target)
 		if inputErr != nil {
 			return nil, inputErr
 		}
@@ -221,6 +221,11 @@ func hostedResults(s *state) []*v1.HostedResult {
 			next.State = failed
 			if a.Status.GetPhase() == passed {
 				next.State = passed
+			}
+			if slices.ContainsFunc(s.Observations, func(o *v1.Observation) bool {
+				return o.Id == a.Observation && o.GetExitCode() == noResult
+			}) {
+				next.State = "no result"
 			}
 		}
 		out = append(out, next)

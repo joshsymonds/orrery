@@ -793,6 +793,9 @@ message ShippingInstruction {
   // The ID of an earlier instruction that no longer applies.
   string withdraw = 15;
   string design = 16;
+  // The ID of an unfinished batch that gives up its place. Its members return
+  // to the queue.
+  string dissolve = 17;
 }
 
 message ShippingWindow {
@@ -815,6 +818,8 @@ message ShippingRelation {
   string reason = 7;
   // When the other Change should be ready, in Unix milliseconds.
   int64 expected = 8;
+  // The ID of an earlier relation of this Design that no longer applies.
+  string withdraw = 9;
 }
 
 message GrantRecord {
@@ -848,7 +853,8 @@ message ShippingBatch {
   // The record that ships it, and its Candidate there.
   string host = 6;
   string candidate = 7;
-  // "active", "released" or "dissolved".
+  // "active", "aside", "released" or "dissolved". A batch set aside keeps its
+  // members and lets other work have the target until it can go on.
   string state = 8;
   string detail = 9;
   // The target revision observed when it was admitted. Empty without one.
@@ -856,6 +862,14 @@ message ShippingBatch {
   repeated string destinations = 11;
   // The published revision.
   string revision = 12;
+  // The approved commit whose policy governed the batch when it was frozen.
+  string policy_revision = 13;
+  // The destinations confirmed to hold this batch's software.
+  repeated string holding = 14;
+  // When every replaced destination had its earlier software back.
+  int64 restored = 15;
+  // The frozen selection of a batch that is set aside, as JSON.
+  bytes selection = 16;
 }
 
 // Durable release selection of one repository.
@@ -875,6 +889,8 @@ message ArtifactRecord {
   bytes state = 1;
   // The record whose command service runs the build.
   string host = 2;
+  // The build that the host claimed.
+  string build = 3;
 }
 
 message ShippingView {
@@ -964,7 +980,7 @@ message HostedResult {
   string candidate = 2;
   string name = 3;
   string revision = 4;
-  // "pending", "passed" or "failed".
+  // "pending", "passed", "failed" or "no result".
   string state = 5;
   string observation = 6;
 }

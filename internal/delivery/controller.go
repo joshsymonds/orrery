@@ -17,6 +17,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/clock"
+	"github.com/joshsymonds/orrery/internal/delivery/artifacts"
 	"github.com/joshsymonds/orrery/internal/delivery/knowledge"
 	"github.com/joshsymonds/orrery/internal/delivery/peer"
 	"github.com/joshsymonds/orrery/internal/delivery/workspace"
@@ -57,6 +58,9 @@ type Controller struct {
 	checking    sync.Map
 	lanes       sync.Map // lane ID to repository
 	shippable   sync.Map // Design ID to the digest of what its lane last read
+	artifacts   artifacts.Turns
+	underway    sync.Map // Rollouts whose activation or health check runs without the Design's gate
+	moves       sync.Map // Batch ID to the base that its lane was last told of
 	executions  sync.Map // live execution id to Design id, never an authority cache
 	wake        chan struct{}
 	dirty       map[string]bool // Design IDs under mu, empty ID requests full recovery
@@ -104,20 +108,28 @@ func (c *Controller) load(ctx context.Context, id string) (*state, error) {
 	if err != nil || s.version == 0 {
 		return s, err
 	}
-	batches, err := c.db.DeliveryHistory(ctx, id, s.version)
+	if err = c.recall(ctx, s); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// recall adds the complete history to a snapshot.
+func (c *Controller) recall(ctx context.Context, s *state) error {
+	batches, err := c.db.DeliveryHistory(ctx, s.id, s.version)
 	if err != nil {
-		return nil, fmt.Errorf("load Design history: %w", err)
+		return fmt.Errorf("load Design history: %w", err)
 	}
 	// Protobuf merge appends repeated entries and replaces each receipt by
 	// its latest value, including a completion after an interrupted intent.
 	merge := proto.UnmarshalOptions{Merge: true}
 	for _, data := range batches {
 		if err = merge.Unmarshal(data, s.record); err != nil {
-			return nil, fmt.Errorf("decode Design history: %w", err)
+			return fmt.Errorf("decode Design history: %w", err)
 		}
 	}
 	s.savedEntries = len(s.History)
-	return s, nil
+	return nil
 }
 
 // Continuation authority depends only on current state.
@@ -194,7 +206,7 @@ func (c *Controller) save(ctx context.Context, s *state) error {
 		ID:      s.id,
 		Version: s.version + 1,
 		Data:    data,
-		Closed:  s.closed() && s.quiet() && !c.pendingChecks(s),
+		Closed:  c.finished(s),
 	}
 	if err = c.db.SaveDeliveryVersion(ctx, row, history, outputs); err != nil {
 		return fmt.Errorf("commit Design: %w", err)
@@ -225,6 +237,13 @@ func (s *state) closed() bool {
 	b := s.combination()
 	return s.Delivered != nil || s.Execution == withdrawn || b != nil && b.State != batchActive
 }
+
+// finished reports a closed Design in which nothing runs and no write has an
+// unknown result.
+func (c *Controller) finished(s *state) bool {
+	return s.closed() && s.quiet() && !c.pendingChecks(s) && !s.uncertain()
+}
+
 func (s *state) quiet() bool {
 	for _, i := range s.Invocations {
 		if i.State == running || i.State == queued {

@@ -103,21 +103,22 @@ func TestAssembleRefusals(t *testing.T) {
 	}
 }
 
-// A resolution may touch only what the sources' Changes own.
-func TestResolutionStaysInScope(t *testing.T) {
+// Making the sources work together can need a path that neither of them owns.
+func TestResolutionMayRepairOtherPaths(t *testing.T) {
 	t.Parallel()
 	p := newProject(t)
 	a, b := p.accepted("alpha", p.emitter()), p.accepted("beta", p.reader())
 	made := p.assemble(p.plan("batch-1", a, b))
 	next := p.plan("batch-2", a, b)
 	next.Previous = "batch-1"
-	next.Resolution = p.change(made.Subject.Revision, map[string]string{"elsewhere": "extra\n"})
-	_, err := p.ledger.Assemble(t.Context(), p.in, next, p.now)
-	p.refused(err, acceptance.ErrInput)
-	next.Resolution = p.change(made.Subject.Revision, map[string]string{"show": "#!/bin/sh\necho one\n"})
-	p.assemble(next)
+	next.Resolution = p.change(made.Subject.Revision, map[string]string{
+		"elsewhere": "extra\n", "show": "#!/bin/sh\necho one\n",
+	})
+	if repaired := p.assemble(next); repaired.Subject.Revision != next.Resolution {
+		t.Fatalf("want the repaired revision: %v", repaired.Subject)
+	}
 	other := p.plan("batch-3", a, b)
 	other.Previous = "batch-1"
-	_, err = p.ledger.Assemble(t.Context(), p.in, other, p.now)
+	_, err := p.ledger.Assemble(t.Context(), p.in, other, p.now)
 	p.refused(err, acceptance.ErrStale)
 }

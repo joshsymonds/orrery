@@ -118,7 +118,7 @@ func (c *Controller) act(ctx context.Context, s *state, i *v1.Invocation, m *v1.
 		if i.Role != director {
 			return denied("Director authorization required")
 		}
-		return s.authorizeDiscovery(a.Discovery, c.now())
+		return s.authorizeDiscovery(a.Discovery, false, c.now())
 	case *v1.ActRequest_Observe, *v1.ActRequest_Finding, *v1.ActRequest_Resolve, *v1.ActRequest_Note:
 		id, err := knowledge.Record(s.Design, i, m, c.now())
 		if err != nil {

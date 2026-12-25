@@ -26,7 +26,9 @@ func TestControllerRecord(t *testing.T) {
 	}
 	d.Delivered = nil
 	l := newLine(selection.Policy{}, d)
-	l.in.Target = selection.Targets(l.in.Designs)[0]
+	l.in.Target = selection.Target{
+		Repository: d.Agreements[0].Repository, Destination: d.Agreements[0].Destinations[0],
+	}
 	got := l.expect(t, selection.Idle)
 	if len(got.Ready) != 0 || len(got.Coming) != 2 {
 		t.Fatalf("queue %+v", got.Queue)

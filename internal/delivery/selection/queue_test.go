@@ -161,10 +161,6 @@ func TestSharedWorkAndObligations(t *testing.T) {
 	if !slices.Equal(got.Obligations, want) {
 		t.Fatalf("obligations %+v", got.Obligations)
 	}
-	targets := selection.Targets(l.in.Designs)
-	if len(targets) != 2 || targets[0].Destination != destination {
-		t.Fatalf("targets %+v", targets)
-	}
 
 	// A released receipt in the record settles only its own destination.
 	release(first, "fixed", l.in.Now, true, destination)
@@ -282,4 +278,78 @@ func TestInvalidInput(t *testing.T) {
 			}
 		})
 	}
+}
+
+// One commit that two Designs accepted ships in turn when a relation keeps them out of one batch.
+func TestSharedCommitInConflict(t *testing.T) {
+	first, second := agreed("list", "empty"), agreed("search", "same")
+	accept(first, "fixed", "shared", noon(), "empty")
+	accept(second, "same", "shared", noon(), "same")
+	l := newLine(selection.Policy{}, first, second)
+	l.in.Relations = []selection.Relation{{
+		Kind: selection.Conflicts, Of: selection.ChangeRef{Design: "list", Change: "empty"},
+		With: selection.ChangeRef{Design: "search", Change: "same"}, Source: "controller",
+	}}
+	batch := l.expect(t, selection.Proceed, "list/fixed").Batch.ID
+	l.finish(t, batch, selection.Released)
+	release(first, "fixed", l.in.Now, true, destination)
+	l.expect(t, selection.Proceed, "search/same")
+}
+
+// A caller can say that a required Change was published where this target's records do not show it.
+func TestRequirementMetElsewhere(t *testing.T) {
+	d := agreed("client", "call")
+	accept(d, "ready", "new", noon(), "call")
+	l := newLine(selection.Policy{}, d)
+	server := selection.ChangeRef{Design: "server", Change: "answer"}
+	l.in.Relations = []selection.Relation{{
+		Kind: selection.Requires, Of: selection.ChangeRef{Design: "client", Change: "call"}, With: server, Source: "engineer",
+	}}
+	l.expect(t, selection.Blocked)
+	l.in.Met = []selection.ChangeRef{server}
+	if got := l.expect(t, selection.Proceed, "client/ready"); !got.Ready[0].Dependencies[0].Met {
+		t.Fatalf("the dependency is shown as open: %+v", got.Ready[0].Dependencies)
+	}
+}
+
+// A check before a later write asks for grants, windows and holds again, and a restoration obeys only the holds.
+func TestCheckLaterWrites(t *testing.T) {
+	covers := []selection.Covered{{Design: "list", Candidate: "fixed", Changes: []string{"empty"}}}
+	l := newLine(selection.Policy{Windows: office()})
+	check := func(restoring, granted bool, want ...selection.BlockerKind) {
+		t.Helper()
+		got, err := selection.Check(l.load(t), covers, restoring)
+		var kinds []selection.BlockerKind
+		if refusal, ok := errors.AsType[*selection.RefusedError](err); ok {
+			for _, b := range refusal.Blockers {
+				kinds = append(kinds, b.Kind)
+			}
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		if got != granted || !slices.Equal(kinds, want) {
+			t.Fatalf("granted %v and refused %v, want %v and %v", got, kinds, granted, want)
+		}
+	}
+	check(false, true)
+	l.in.Now = noon().Add(8 * time.Hour)
+	check(false, true, selection.BlockedWindow)
+	check(true, true)
+	l.in.Now = noon()
+	l.in.Grants = []selection.Grant{{ID: "no", Design: "list", Destination: destination, At: noon(), Revoked: true}}
+	check(false, false, selection.BlockedAuthority)
+	check(true, false)
+	l.in.Instructions = []selection.Instruction{{ID: "stop", Hold: true}}
+	check(true, false, selection.BlockedHold)
+}
+
+// No instruction raises a limit above what the project can establish.
+func TestCeilingOutranksInstructions(t *testing.T) {
+	first, second := agreed("list", "empty"), agreed("search", "same")
+	accept(first, "fixed", "one", noon(), "empty")
+	accept(second, "same", "two", noon(), "same")
+	l := newLine(selection.Policy{Ceiling: 1}, first, second)
+	none := 0
+	l.in.Instructions = []selection.Instruction{{ID: "all", Authority: "owner", Limit: &none}}
+	l.expect(t, selection.Proceed, "list/fixed")
 }

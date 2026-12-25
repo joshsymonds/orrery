@@ -112,7 +112,7 @@ func TestUndefinedPlansAreRefused(t *testing.T) {
 	for name, change := range map[string]func(p *rollout.Plan, d *rollout.Destination){
 		"publisher":          func(_ *rollout.Plan, d *rollout.Destination) { d.Publisher = "" },
 		"unknown publisher":  func(_ *rollout.Plan, d *rollout.Destination) { d.Publisher = "cloud" },
-		"expected state":     func(_ *rollout.Plan, d *rollout.Destination) { d.Expect = "" },
+		"expected state":     func(_ *rollout.Plan, d *rollout.Destination) { d.Expect = "earlier" },
 		"approvals":          func(_ *rollout.Plan, d *rollout.Destination) { d.Approvals = nil },
 		"rollback approvals": func(_ *rollout.Plan, d *rollout.Destination) { d.Rollback.Approvals = nil },
 		"health":             func(_ *rollout.Plan, d *rollout.Destination) { d.Verify.Checks = nil },
@@ -585,6 +585,8 @@ func TestOfflineRequirements(t *testing.T) {
 			b := newBench(t)
 			laptop, fleet := b.command(t, "laptop"), b.command(t, "fleet")
 			laptop.Optional = optional
+			// Nobody could read it when the Release was planned. It returns with the earlier software.
+			laptop.Expect = ""
 			b.start(t, plan(laptop, fleet))
 			dir := filepath.Dir(laptop.Path)
 			if err := os.Rename(dir, dir+"-away"); err != nil {
@@ -608,6 +610,9 @@ func TestOfflineRequirements(t *testing.T) {
 			wantStatus(t, state, true, rollout.Healthy)
 			if len(state.Receipts()) != 2 || len(state.Waits) != 0 {
 				t.Fatalf("the returned laptop was not published: %s", show(state.Status()))
+			}
+			if e := state.Effects[0]; e.Expect != digestOf(earlier) || !e.Receipt.Changed {
+				t.Fatalf("want what the laptop held recorded as replaced: %s", show(e))
 			}
 		})
 	}
@@ -813,5 +818,83 @@ func TestCancellationIsNotAHealthResult(t *testing.T) {
 	wantStatus(t, state, true, rollout.Healthy)
 	if got := state.Effects[0].Verifications; len(got) != 1 {
 		t.Fatalf("the verification was started over: %s", show(got))
+	}
+}
+
+// TestReadBackWritesNothing: a Release that may not go on still learns what became of its lost write.
+func TestReadBackWritesNothing(t *testing.T) {
+	for dies, want := range map[string]rollout.Outcome{
+		diesBeforeReceipt: rollout.Confirmed, diesBeforeWrite: rollout.NotApplied,
+	} {
+		t.Run(dies, func(t *testing.T) {
+			b := newBench(t)
+			canary, fleet := b.command(t, "canary"), b.command(t, "fleet")
+			b.start(t, plan(canary, fleet))
+			b.crash(t, dies)
+			held, err := b.recorded()
+			if err != nil || !held.Uncertain() {
+				t.Fatalf("want an unknown result to begin with: %s %v", show(held), err)
+			}
+			dir := filepath.Dir(canary.Path)
+			if err = os.Rename(dir, dir+"-away"); err != nil {
+				t.Fatal(err)
+			}
+			state, err := b.engine().ReadBack(t.Context(), *held)
+			if err != nil || !state.Uncertain() || len(state.Waits) != 1 {
+				t.Fatalf("an unreachable destination tells nothing: %s %v", show(state), err)
+			}
+			if err = os.Rename(dir+"-away", dir); err != nil {
+				t.Fatal(err)
+			}
+			state, err = b.engine().ReadBack(t.Context(), state)
+			if err != nil || state.Uncertain() || state.Effects[0].Attempts[0].Outcome != want {
+				t.Fatalf("got %s and %v, want the attempt %s", show(state.Effects[0]), err, want)
+			}
+			wantAttempts(t, state.Effects[1].Attempts)
+			wantHolds(t, fleet.Path, earlier)
+		})
+	}
+}
+
+// TestDecisionsDuringAHealthCheck: a revocation recorded while the canary is checked stops the next stage. A look that is
+// not due yet does not run again.
+func TestDecisionsDuringAHealthCheck(t *testing.T) {
+	b := newBench(t)
+	canary, fleet := b.command(t, "canary"), b.command(t, "fleet")
+	ready := b.path("ready")
+	canary.Verify.RetrySeconds = 20
+	canary.Verify.Checks = append(canary.Verify.Checks,
+		rollout.Check{Name: "ready", Argv: []string{"/bin/sh", "-c", `[ -e "$0" ]`, ready}})
+	held := b.start(t, plan(canary, fleet))
+	e := b.engine()
+	e.Outside = func(_ context.Context, step func()) error {
+		step()
+		b.allow(t, policy{LocalCheck: "passed"})
+		return nil
+	}
+	state, err := e.Advance(t.Context(), held)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantWait(t, state, "ready", b.clock.Now().Add(20*time.Second))
+	if again, againErr := e.Advance(t.Context(), state); againErr != nil || again.Version != state.Version {
+		t.Fatalf("a look that is not due changed the record: %s %v", show(again), againErr)
+	}
+	write(t, ready, "", 0o600)
+	b.advanceClock(t, 20*time.Second)
+	if state, err = e.Advance(t.Context(), state); err != nil {
+		t.Fatal(err)
+	}
+	wantWait(t, state, "approval", time.Time{})
+	if !state.Waits[0].Refused || !state.Active() {
+		t.Fatalf("want a refusal that a decision can lift: %s", show(state.Waits))
+	}
+	wantHolds(t, fleet.Path, earlier)
+
+	lost := errors.New("the record cannot be read")
+	b.allow(t, policy{Approvals: []string{"publish"}, LocalCheck: "passed"})
+	e.Outside = func(context.Context, func()) error { return lost }
+	if _, err = e.Advance(t.Context(), state); !errors.Is(err, lost) {
+		t.Fatalf("Advance = %v, want %v", err, lost)
 	}
 }

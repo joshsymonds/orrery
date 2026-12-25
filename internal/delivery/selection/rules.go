@@ -180,7 +180,8 @@ func newRules(in *Input) (*rules, error) {
 func (r *rules) choose(policies []Policy) error {
 	rank := -1
 	for _, p := range policies {
-		if p.Version == "" || p.Scope.Design != "" || p.Scope.Change != "" || p.WaitSeconds < 0 || p.Limit < 0 {
+		if p.Version == "" || p.Scope.Design != "" || p.Scope.Change != "" || p.WaitSeconds < 0 || p.Limit < 0 ||
+			p.Ceiling < 0 {
 			return fmt.Errorf("%w: a policy needs a version, a repository or destination scope and no negative"+
 				" setting", ErrInvalid)
 		}
@@ -220,6 +221,9 @@ func (r *rules) at(w *work, t time.Time) settings {
 		} else if i.sets() {
 			s.ignored = append(s.ignored, i)
 		}
+	}
+	if most := r.policy.Ceiling; most > 0 && (s.limit.value == 0 || s.limit.value > most) {
+		s.limit = setting[int]{most, r.policy.Version, -1, time.Time{}}
 	}
 	return s
 }
@@ -325,6 +329,15 @@ func (r *rules) blockers(w *work, t time.Time) []Blocker {
 		}
 	}
 	return out
+}
+
+// closed is the window that keeps the work from starting at one time, or nil.
+func (r *rules) closed(w *work, t time.Time) *Blocker {
+	current := r.at(w, t)
+	if opening(current.windows.value, t).Equal(t) {
+		return nil
+	}
+	return &Blocker{BlockedWindow, w.name() + " is outside " + current.text + " (" + current.windows.source + ")"}
 }
 
 func (g Grant) covers(c Covered, destination string) bool {

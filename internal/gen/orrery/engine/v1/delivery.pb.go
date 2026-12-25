@@ -6965,8 +6965,11 @@ type ShippingInstruction struct {
 	// Approvals this instruction gives, by the names the project's policy uses.
 	Approve []string `protobuf:"bytes,14,rep,name=approve,proto3" json:"approve,omitempty"`
 	// The ID of an earlier instruction that no longer applies.
-	Withdraw      string `protobuf:"bytes,15,opt,name=withdraw,proto3" json:"withdraw,omitempty"`
-	Design        string `protobuf:"bytes,16,opt,name=design,proto3" json:"design,omitempty"`
+	Withdraw string `protobuf:"bytes,15,opt,name=withdraw,proto3" json:"withdraw,omitempty"`
+	Design   string `protobuf:"bytes,16,opt,name=design,proto3" json:"design,omitempty"`
+	// The ID of an unfinished batch that gives up its place. Its members return
+	// to the queue.
+	Dissolve      string `protobuf:"bytes,17,opt,name=dissolve,proto3" json:"dissolve,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7113,6 +7116,13 @@ func (x *ShippingInstruction) GetDesign() string {
 	return ""
 }
 
+func (x *ShippingInstruction) GetDissolve() string {
+	if x != nil {
+		return x.Dissolve
+	}
+	return ""
+}
+
 type ShippingWindow struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Days          []string               `protobuf:"bytes,1,rep,name=days,proto3" json:"days,omitempty"`
@@ -7194,7 +7204,9 @@ type ShippingRelation struct {
 	WithChange string `protobuf:"bytes,6,opt,name=with_change,json=withChange,proto3" json:"with_change,omitempty"`
 	Reason     string `protobuf:"bytes,7,opt,name=reason,proto3" json:"reason,omitempty"`
 	// When the other Change should be ready, in Unix milliseconds.
-	Expected      int64 `protobuf:"varint,8,opt,name=expected,proto3" json:"expected,omitempty"`
+	Expected int64 `protobuf:"varint,8,opt,name=expected,proto3" json:"expected,omitempty"`
+	// The ID of an earlier relation of this Design that no longer applies.
+	Withdraw      string `protobuf:"bytes,9,opt,name=withdraw,proto3" json:"withdraw,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7283,6 +7295,13 @@ func (x *ShippingRelation) GetExpected() int64 {
 		return x.Expected
 	}
 	return 0
+}
+
+func (x *ShippingRelation) GetWithdraw() string {
+	if x != nil {
+		return x.Withdraw
+	}
+	return ""
 }
 
 type GrantRecord struct {
@@ -7493,14 +7512,23 @@ type ShippingBatch struct {
 	// The record that ships it, and its Candidate there.
 	Host      string `protobuf:"bytes,6,opt,name=host,proto3" json:"host,omitempty"`
 	Candidate string `protobuf:"bytes,7,opt,name=candidate,proto3" json:"candidate,omitempty"`
-	// "active", "released" or "dissolved".
+	// "active", "aside", "released" or "dissolved". A batch set aside keeps its
+	// members and lets other work have the target until it can go on.
 	State  string `protobuf:"bytes,8,opt,name=state,proto3" json:"state,omitempty"`
 	Detail string `protobuf:"bytes,9,opt,name=detail,proto3" json:"detail,omitempty"`
 	// The target revision observed when it was admitted. Empty without one.
 	Base         string   `protobuf:"bytes,10,opt,name=base,proto3" json:"base,omitempty"`
 	Destinations []string `protobuf:"bytes,11,rep,name=destinations,proto3" json:"destinations,omitempty"`
 	// The published revision.
-	Revision      string `protobuf:"bytes,12,opt,name=revision,proto3" json:"revision,omitempty"`
+	Revision string `protobuf:"bytes,12,opt,name=revision,proto3" json:"revision,omitempty"`
+	// The approved commit whose policy governed the batch when it was frozen.
+	PolicyRevision string `protobuf:"bytes,13,opt,name=policy_revision,json=policyRevision,proto3" json:"policy_revision,omitempty"`
+	// The destinations confirmed to hold this batch's software.
+	Holding []string `protobuf:"bytes,14,rep,name=holding,proto3" json:"holding,omitempty"`
+	// When every replaced destination had its earlier software back.
+	Restored int64 `protobuf:"varint,15,opt,name=restored,proto3" json:"restored,omitempty"`
+	// The frozen selection of a batch that is set aside, as JSON.
+	Selection     []byte `protobuf:"bytes,16,opt,name=selection,proto3" json:"selection,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7619,6 +7647,34 @@ func (x *ShippingBatch) GetRevision() string {
 	return ""
 }
 
+func (x *ShippingBatch) GetPolicyRevision() string {
+	if x != nil {
+		return x.PolicyRevision
+	}
+	return ""
+}
+
+func (x *ShippingBatch) GetHolding() []string {
+	if x != nil {
+		return x.Holding
+	}
+	return nil
+}
+
+func (x *ShippingBatch) GetRestored() int64 {
+	if x != nil {
+		return x.Restored
+	}
+	return 0
+}
+
+func (x *ShippingBatch) GetSelection() []byte {
+	if x != nil {
+		return x.Selection
+	}
+	return nil
+}
+
 // Durable release selection of one repository.
 type ShippingLane struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
@@ -7711,7 +7767,9 @@ type ArtifactRecord struct {
 	// The package state of internal/delivery/artifacts, as JSON.
 	State []byte `protobuf:"bytes,1,opt,name=state,proto3" json:"state,omitempty"`
 	// The record whose command service runs the build.
-	Host          string `protobuf:"bytes,2,opt,name=host,proto3" json:"host,omitempty"`
+	Host string `protobuf:"bytes,2,opt,name=host,proto3" json:"host,omitempty"`
+	// The build that the host claimed.
+	Build         string `protobuf:"bytes,3,opt,name=build,proto3" json:"build,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7756,6 +7814,13 @@ func (x *ArtifactRecord) GetState() []byte {
 func (x *ArtifactRecord) GetHost() string {
 	if x != nil {
 		return x.Host
+	}
+	return ""
+}
+
+func (x *ArtifactRecord) GetBuild() string {
+	if x != nil {
+		return x.Build
 	}
 	return ""
 }
@@ -8509,7 +8574,7 @@ type HostedResult struct {
 	Candidate string                 `protobuf:"bytes,2,opt,name=candidate,proto3" json:"candidate,omitempty"`
 	Name      string                 `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
 	Revision  string                 `protobuf:"bytes,4,opt,name=revision,proto3" json:"revision,omitempty"`
-	// "pending", "passed" or "failed".
+	// "pending", "passed", "failed" or "no result".
 	State         string `protobuf:"bytes,5,opt,name=state,proto3" json:"state,omitempty"`
 	Observation   string `protobuf:"bytes,6,opt,name=observation,proto3" json:"observation,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -9539,7 +9604,7 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\x05right\x18\x02 \x01(\rR\x05right\x12\x1e\n" +
 	"\n" +
 	"references\x18\x03 \x01(\tR\n" +
-	"references\"\xfc\x03\n" +
+	"references\"\x98\x04\n" +
 	"\x13ShippingInstruction\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x1a\n" +
@@ -9559,14 +9624,15 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\x0eignore_windows\x18\r \x01(\bR\rignoreWindows\x12\x18\n" +
 	"\aapprove\x18\x0e \x03(\tR\aapprove\x12\x1a\n" +
 	"\bwithdraw\x18\x0f \x01(\tR\bwithdraw\x12\x16\n" +
-	"\x06design\x18\x10 \x01(\tR\x06designB\x0f\n" +
+	"\x06design\x18\x10 \x01(\tR\x06design\x12\x1a\n" +
+	"\bdissolve\x18\x11 \x01(\tR\bdissolveB\x0f\n" +
 	"\r_wait_secondsB\b\n" +
 	"\x06_limit\"`\n" +
 	"\x0eShippingWindow\x12\x12\n" +
 	"\x04days\x18\x01 \x03(\tR\x04days\x12\x14\n" +
 	"\x05start\x18\x02 \x01(\tR\x05start\x12\x10\n" +
 	"\x03end\x18\x03 \x01(\tR\x03end\x12\x12\n" +
-	"\x04zone\x18\x04 \x01(\tR\x04zone\"\xda\x01\n" +
+	"\x04zone\x18\x04 \x01(\tR\x04zone\"\xf6\x01\n" +
 	"\x10ShippingRelation\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05actor\x18\x02 \x01(\tR\x05actor\x12\x12\n" +
@@ -9577,7 +9643,8 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\vwith_change\x18\x06 \x01(\tR\n" +
 	"withChange\x12\x16\n" +
 	"\x06reason\x18\a \x01(\tR\x06reason\x12\x1a\n" +
-	"\bexpected\x18\b \x01(\x03R\bexpected\"s\n" +
+	"\bexpected\x18\b \x01(\x03R\bexpected\x12\x1a\n" +
+	"\bwithdraw\x18\t \x01(\tR\bwithdraw\"s\n" +
 	"\vGrantRecord\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
 	"\brecorded\x18\x02 \x01(\x03R\brecorded\x128\n" +
@@ -9593,7 +9660,7 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\brevision\x18\x04 \x01(\tR\brevision\x12\x1e\n" +
 	"\n" +
 	"generation\x18\x05 \x01(\x03R\n" +
-	"generation\"\xdb\x02\n" +
+	"generation\"\xd8\x03\n" +
 	"\rShippingBatch\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12 \n" +
 	"\vdestination\x18\x02 \x01(\tR\vdestination\x12:\n" +
@@ -9607,7 +9674,11 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\x04base\x18\n" +
 	" \x01(\tR\x04base\x12\"\n" +
 	"\fdestinations\x18\v \x03(\tR\fdestinations\x12\x1a\n" +
-	"\brevision\x18\f \x01(\tR\brevision\"\x93\x03\n" +
+	"\brevision\x18\f \x01(\tR\brevision\x12'\n" +
+	"\x0fpolicy_revision\x18\r \x01(\tR\x0epolicyRevision\x12\x18\n" +
+	"\aholding\x18\x0e \x03(\tR\aholding\x12\x1a\n" +
+	"\brestored\x18\x0f \x01(\x03R\brestored\x12\x1c\n" +
+	"\tselection\x18\x10 \x01(\fR\tselection\"\x93\x03\n" +
 	"\fShippingLane\x12\x1e\n" +
 	"\n" +
 	"repository\x18\x01 \x01(\tR\n" +
@@ -9621,10 +9692,11 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\abatches\x18\x06 \x03(\v2\x1f.orrery.engine.v1.ShippingBatchR\abatches\x1a=\n" +
 	"\x0fSelectionsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\fR\x05value:\x028\x01\":\n" +
+	"\x05value\x18\x02 \x01(\fR\x05value:\x028\x01\"P\n" +
 	"\x0eArtifactRecord\x12\x14\n" +
 	"\x05state\x18\x01 \x01(\fR\x05state\x12\x12\n" +
-	"\x04host\x18\x02 \x01(\tR\x04host\"\x8c\x03\n" +
+	"\x04host\x18\x02 \x01(\tR\x04host\x12\x14\n" +
+	"\x05build\x18\x03 \x01(\tR\x05build\"\x8c\x03\n" +
 	"\fShippingView\x12\x1e\n" +
 	"\n" +
 	"repository\x18\x01 \x01(\tR\n" +

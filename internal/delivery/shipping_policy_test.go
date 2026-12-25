@@ -35,18 +35,19 @@ func TestPolicyRefusals(t *testing.T) {
 }
 
 // A project without interface checks cannot establish that a combination
-// works, so its batches hold one entry whatever limit it states.
+// works, so its batches hold one entry whatever limit it or its owner states.
 func TestPolicyLimitNeedsInterfaceChecks(t *testing.T) {
-	for policy, want := range map[string]int{
+	for policy, ceiling := range map[string]int{
 		definedDestination + `,"limit":3}`: 1,
-		definedDestination + `,"limit":3,"interface":[{"id":"both","command":"./both","assertion":"Both work"}]}`: 3,
+		definedDestination + `,"limit":3,"interface":[{"id":"both","command":"./both","assertion":"Both work"}]}`: 0,
 	} {
 		p, err := parsePolicy([]byte(policy))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := p.timing("/srv/app"); got.Limit != want || got.Publisher != rollout.LocalExecutable {
-			t.Errorf("%s gives limit %d and publisher %q, want %d", policy, got.Limit, got.Publisher, want)
+		if got := p.timing("/srv/app"); got.Limit != 3 || got.Ceiling != ceiling ||
+			got.Publisher != rollout.LocalExecutable {
+			t.Errorf("%s gives %+v, want the ceiling %d", policy, got, ceiling)
 		}
 		if got := p.timing("/srv/other"); got.Publisher != "" {
 			t.Errorf("an undefined destination got publisher %q", got.Publisher)

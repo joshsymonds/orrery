@@ -63,7 +63,9 @@ type Policy struct {
 	// WaitSeconds is the longest that ready work waits for a companion named for it. Zero never waits.
 	WaitSeconds int64 `json:"waitSeconds,omitempty"`
 	// Limit is the most entries in one batch. Zero means no limit.
-	Limit   int      `json:"limit,omitempty"`
+	Limit int `json:"limit,omitempty"`
+	// Ceiling bounds every limit, including an instruction's, by what the project can establish. Zero is none.
+	Ceiling int      `json:"ceiling,omitempty"`
 	Windows []Window `json:"windows,omitempty"`
 }
 
@@ -138,6 +140,8 @@ type Input struct {
 	Instructions []Instruction
 	Grants       []Grant
 	Relations    []Relation
+	// Met are required Changes that the caller found published, by a closed Design or at another destination.
+	Met []ChangeRef
 	// State is what the last Decide or Finish for this target returned. It is zero the first time.
 	State State
 }

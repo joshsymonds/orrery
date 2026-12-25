@@ -513,7 +513,9 @@ func (p *page) sharedDestinations(d *v1.Design, only []string) {
 	latest := make(map[string]int64)
 	for _, r := range d.Releases {
 		for _, dest := range r.Destinations {
-			users[dest] = append(users[dest], r.Candidate)
+			if !slices.Contains(users[dest], r.Candidate) {
+				users[dest] = append(users[dest], r.Candidate)
+			}
 		}
 		for _, e := range r.Attempts {
 			confirmed[e.OperationId] = e.Confirmed

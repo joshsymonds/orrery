@@ -156,7 +156,7 @@ func (s *selector) recorded(b *Batch) bool {
 
 func (s *selector) queue() Queue {
 	q := Queue{Obligations: s.obligations}
-	merged := merge(s.ready)
+	merged := s.merge()
 	slices.SortStableFunc(merged, older)
 	for _, w := range merged {
 		q.Ready = append(q.Ready, w.Entry)
@@ -172,12 +172,13 @@ func older(a, b *work) int {
 }
 
 // merge joins unblocked work of several Designs that is the same commit. Blocked work stays apart, so that what stops one
-// Design does not stop another.
-func merge(all []*work) []*work {
+// Design does not stop another, and so does work that a relation keeps out of one batch.
+func (s *selector) merge() []*work {
 	var out []*work
-	for _, w := range all {
+	for _, w := range s.ready {
 		n := slices.IndexFunc(out, func(o *work) bool {
-			return o.Revision == w.Revision && len(o.Blockers) == 0 && len(w.Blockers) == 0
+			return o.Revision == w.Revision && len(o.Blockers) == 0 && len(w.Blockers) == 0 &&
+				s.conflict([]*work{o, w}) == nil
 		})
 		if n < 0 {
 			joined := *w
@@ -275,7 +276,7 @@ type unit struct {
 
 // units returns the eligible groups, first to go first, and records on the ready work why the rest are not eligible.
 func (s *selector) units() []unit {
-	eligible := merge(s.ready)
+	eligible := s.merge()
 	eligible = slices.DeleteFunc(eligible, func(w *work) bool { return len(w.Blockers) > 0 })
 	for {
 		// Judge each against the same set, so that every member of an impossible group gives the group's own reason.
@@ -311,7 +312,7 @@ func (s *selector) units() []unit {
 
 func (s *selector) exclude(merged *work, b Blocker) {
 	for _, w := range s.ready {
-		if w.Revision == merged.Revision && len(w.Blockers) == 0 {
+		if w.Revision == merged.Revision && len(w.Blockers) == 0 && merged.contains(w.Covers[0]) {
 			w.Blockers = append(w.Blockers, b)
 		}
 	}
@@ -562,11 +563,8 @@ func Validate(in Input, e Effect) error {
 	refusal.Blockers = append(refusal.Blockers, blockers...)
 	at, ok := s.rules.clear(group, in.Now)
 	for _, w := range group {
-		current := s.rules.at(w, in.Now)
-		if !opening(current.windows.value, in.Now).Equal(in.Now) {
-			refusal.Blockers = append(refusal.Blockers, Blocker{
-				BlockedWindow, w.name() + " is outside " + current.text + " (" + current.windows.source + ")",
-			})
+		if closed := s.rules.closed(w, in.Now); closed != nil {
+			refusal.Blockers = append(refusal.Blockers, *closed)
 		}
 	}
 	if len(refusal.Blockers) == 0 {
@@ -576,6 +574,46 @@ func Validate(in Input, e Effect) error {
 		refusal.Wake = at
 	}
 	return &refusal
+}
+
+// Check applies the rules of the target to published work, whose membership was settled when its batch was frozen. It
+// asks again about the holds, the publisher, the authority and the windows of every covered Candidate. Restoring earlier
+// software is held back only by a hold, and granted then says whether every Candidate still has its grant. A refusal is
+// a *RefusedError.
+func Check(in Input, covers []Covered, restoring bool) (granted bool, err error) {
+	in.Now = in.Now.UTC().Round(0)
+	if err = in.validate(); err != nil {
+		return false, err
+	}
+	r, err := newRules(&in)
+	if err != nil {
+		return false, err
+	}
+	group := make([]*work, 0, len(covers))
+	refusal := &RefusedError{}
+	granted = true
+	for _, c := range covers {
+		w := &work{Entry: Entry{Covers: []Covered{c}}, granted: []bool{true}}
+		group = append(group, w)
+		for _, b := range r.blockers(w, in.Now) {
+			granted = granted && b.Kind != BlockedAuthority
+			if !restoring || b.Kind == BlockedHold {
+				refusal.Blockers = append(refusal.Blockers, b)
+			}
+		}
+		if b := r.closed(w, in.Now); b != nil && !restoring {
+			refusal.Blockers = append(refusal.Blockers, *b)
+		}
+	}
+	switch {
+	case len(refusal.Blockers) == 0:
+		return granted, nil
+	case restoring:
+		refusal.Wake = r.edge(in.Now)
+	case timed(refusal.Blockers):
+		refusal.Wake, _ = r.clear(group, in.Now)
+	}
+	return granted, refusal
 }
 
 // Finish ends the frozen batch. Released records what the target now has. Dissolved returns the members to the queue

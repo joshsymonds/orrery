@@ -206,7 +206,10 @@ func (s *state) handoff(k *v1.Candidate) {
 		acceptance = acceptance || s.acceptanceOnly(ch)
 	}
 	if r := s.release(k.Submission.Id); r.GetReleased() {
-		s.direct(r.Execution, "released "+r.Candidate, k.Revision)
+		// Its Director judges the publication together with its health.
+		if completed(r) {
+			s.direct(r.Execution, "released "+r.Candidate, k.Revision)
+		}
 	} else if acceptance {
 		s.direct(k.Submission.Id, "accepted", s.agreement().Base)
 	}
@@ -321,10 +324,18 @@ func (s *state) grant(ctx context.Context, op string, g *v1.PublicationGrant, no
 }
 
 func (s *state) regrant(ctx context.Context, r *v1.Release, k *v1.Candidate, destinations []string) error {
-	if r.Host != "" || r.Execution == "" || len(s.record.Rollouts[r.Candidate]) > 0 {
-		if !sameDestinations(r.Destinations, destinations) {
-			return stale("the destinations of this Release are frozen; grant them for a new Candidate")
+	planned := r.Host != "" || r.Batch != "" || len(s.record.Rollouts[r.Candidate]) > 0
+	if r.Failure != "" || planned && sameDestinations(r.Destinations, destinations) {
+		// The lane offers restored work again once it has a new grant.
+		return nil
+	}
+	if planned {
+		if len(r.Attempts) > 0 || s.invocation(r.Execution).GetState() == running {
+			return stale("the destinations of this Release are frozen, because its publication has begun; " +
+				"revoke the grant for a destination to keep it from there, or grant others for a new Candidate")
 		}
+		// Nothing was written, so the lane selects the work again.
+		s.withdraw(r)
 		return nil
 	}
 	prior := s.invocation(r.Execution)
@@ -472,6 +483,9 @@ func (s *state) validateReleases(m *v1.Fulfillment) error {
 		r := s.release(id)
 		if r == nil || !r.Released {
 			return stale("confirm Release " + id)
+		}
+		if !completed(r) {
+			return stale("wait for the health of Release " + id)
 		}
 		if !s.checksPassed(s.candidate(id)) {
 			return stale(
@@ -653,7 +667,7 @@ func (s *state) reconciled(m *v1.Fulfillment) error {
 		}
 	}
 	for _, r := range s.Releases {
-		if !r.Released {
+		if !r.Released && s.release(r.Candidate) == r {
 			outstanding[releaseKind][r.Candidate] = true
 		}
 	}

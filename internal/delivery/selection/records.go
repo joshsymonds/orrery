@@ -256,6 +256,12 @@ func (w *work) covers(ref ChangeRef) bool {
 	})
 }
 
+func (w *work) contains(one Covered) bool {
+	return slices.ContainsFunc(w.Covers, func(c Covered) bool {
+		return c.Design == one.Design && c.Candidate == one.Candidate
+	})
+}
+
 func (w *work) block(kind BlockerKind, detail string) {
 	w.Blockers = append(w.Blockers, Blocker{Kind: kind, Detail: detail})
 }
@@ -284,6 +290,9 @@ func project(in *Input) *projection {
 	p := &projection{shipped: map[ChangeRef]bool{}, published: map[candidateRef]bool{}}
 	for _, s := range in.State.Shipped {
 		p.shipped[ChangeRef{s.Design, s.Change}] = true
+	}
+	for _, ref := range in.Met {
+		p.shipped[ref] = true
 	}
 	records := make([]record, 0, len(in.Designs))
 	for _, d := range in.Designs {
@@ -479,28 +488,4 @@ func (b *Batch) holds(design, candidate string) bool {
 			return c.Design == design && c.Candidate == candidate
 		})
 	})
-}
-
-// Targets lists each repository and destination that an open Design asks to publish to, in order. Decide each of them,
-// and every target that only a Grant names.
-func Targets(designs []*v1.Design) []Target {
-	var out []Target
-	for _, d := range designs {
-		r, ok := newRecord(d)
-		if !ok || r.closed() {
-			continue
-		}
-		for _, destination := range r.agreement().Destinations {
-			out = append(out, Target{r.agreement().Repository, destination})
-		}
-		for _, e := range r.Releases {
-			for _, destination := range e.Destinations {
-				out = append(out, Target{r.agreement().Repository, destination})
-			}
-		}
-	}
-	slices.SortFunc(out, func(a, b Target) int {
-		return cmp.Or(cmp.Compare(a.Repository, b.Repository), cmp.Compare(a.Destination, b.Destination))
-	})
-	return slices.Compact(out)
 }
