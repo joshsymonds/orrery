@@ -78,7 +78,7 @@ func (s *state) pendingCorrections(assembler string, changes []string) bool {
 		s.candidate(last.Candidate).Assembler != assembler {
 		return false
 	}
-	fixed := s.fixedVerdicts(last)
+	fixed := s.settledBlockers(last)
 	for _, id := range last.Blockers {
 		change := s.finding(id).CorrectionChange
 		if change != assembler &&

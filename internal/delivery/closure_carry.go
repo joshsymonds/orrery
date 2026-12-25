@@ -43,7 +43,7 @@ func fixedLedger(i *v1.Invocation, blockers []string) map[string]string {
 }
 
 func (s *state) inheritClosure(next, prior *v1.Review) {
-	fixed := s.fixedVerdicts(prior)
+	fixed := s.settledBlockers(prior)
 	if next.Carried == nil {
 		next.Carried = make(map[string]string)
 	}
@@ -90,4 +90,26 @@ func carryMeasured(r *v1.Review, lead *v1.Invocation) {
 	}
 	maps.Copy(r.Carried, fixed)
 	r.Blockers = slices.DeleteFunc(r.Blockers, func(id string) bool { return fixed[id] != "" })
+}
+
+// Before carry-forward, a second Discovery copied the previous blockers
+// into its Materiality decision alongside newly routed work. Read the
+// original sealed evidence without rewriting either historical Review.
+func (s *state) settledBlockers(r *v1.Review) map[string]string {
+	if r.Stage != materiality || r.Sealed == 0 || r.Generation != s.Generation {
+		return s.fixedVerdicts(r)
+	}
+	fixed := make(map[string]string)
+	for _, id := range r.Prior {
+		prior := s.lastReview(s.candidate(id))
+		if prior == nil || prior == r || prior.Sealed > r.Started {
+			continue
+		}
+		for finding, source := range s.fixedVerdicts(prior) {
+			if slices.Contains(r.Blockers, finding) && s.finding(finding).GetCorrectionActor() != r.Execution {
+				fixed[finding] = source
+			}
+		}
+	}
+	return fixed
 }

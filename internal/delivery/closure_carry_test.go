@@ -207,3 +207,29 @@ func TestCarryMeasurement(t *testing.T) {
 		t.Fatal("measurement reopened settled items")
 	}
 }
+
+func TestCarryPastMateriality(t *testing.T) {
+	s, prior := partialClosure()
+	s.finding("original").CorrectionChange = "input"
+	s.Changes = append(s.Changes, &v1.Change{Commission: &v1.Commission{Id: "input"}, Phase: blocked})
+	s.candidate("new").Assembler = "render"
+	s.Findings = append(s.Findings, &v1.Finding{Id: "other", CorrectionChange: "render", CorrectionActor: "lead"})
+	r := &v1.Review{Candidate: "new", Prior: []string{"old"}, Generation: 1, Stage: materiality, Execution: "lead",
+		Started: 500, Sealed: 600, Conclusion: v1.Conclusion_CONCLUSION_CHANGES_REQUESTED,
+		Blockers: []string{"original", "lane", "other"}}
+	s.Reviews = append(s.Reviews, r)
+	before := proto.CloneOf(r)
+	if s.pendingCorrections("render", []string{"render", "input"}) {
+		t.Fatal("waiting on the previous wave")
+	}
+	next := new(v1.Review)
+	s.inheritClosure(next, r)
+	if !slices.Equal(next.Blockers, []string{"lane", "other"}) || next.Carried["original"] != prior.Execution ||
+		!proto.Equal(before, r) {
+		t.Fatal(next)
+	}
+	s.finding("other").CorrectionChange = "input"
+	if !s.pendingCorrections("render", []string{"render", "input"}) {
+		t.Fatal("skipped new correction")
+	}
+}
