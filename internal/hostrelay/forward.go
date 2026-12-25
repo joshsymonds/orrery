@@ -134,6 +134,7 @@ func (f sessionForwarder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case enginev1connect.DeliveryActProcedure,
 		enginev1connect.DeliveryInspectProcedure,
 		enginev1connect.DesignsSubmitDesignsProcedure,
+		enginev1connect.CommandsRunCommandProcedure,
 		enginev1connect.DesignsReadDesignProcedure,
 		enginev1connect.GoalsApplyGoalProcedure,
 		enginev1connect.StepsStartStepProcedure:

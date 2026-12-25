@@ -45,6 +45,7 @@ const (
 // Controller serializes decisions for one Design, while unrelated Designs and
 // external checks can proceed independently. PostgreSQL is authoritative.
 type Controller struct {
+	commandWake chan struct{}
 	// WorkerScope is the configured systemd-run path, set before Start.
 	WorkerScope string
 	db          *store.Store
@@ -413,16 +414,17 @@ func New(
 		intervals = clock.System{}
 	}
 	return &Controller{
-		db:        db,
-		locks:     make(map[string]*lock),
-		steps:     steps,
-		root:      filepath.Join(dir, "delivery"),
-		host:      host,
-		log:       logger,
-		wake:      make(chan struct{}, 1),
-		now:       intervals.Now,
-		intervals: intervals,
-		retryScan: make(chan struct{}, 1),
+		db:          db,
+		locks:       make(map[string]*lock),
+		steps:       steps,
+		root:        filepath.Join(dir, "delivery"),
+		host:        host,
+		log:         logger,
+		wake:        make(chan struct{}, 1),
+		commandWake: make(chan struct{}, 1),
+		now:         intervals.Now,
+		intervals:   intervals,
+		retryScan:   make(chan struct{}, 1),
 	}
 }
 

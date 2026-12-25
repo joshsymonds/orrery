@@ -22,13 +22,18 @@ const WorkerFlag = "--delivery-worker"
 const refresh = 100 * time.Millisecond
 
 type job struct {
-	Root     string             `json:"root"`
-	Repo     string             `json:"repo"`
-	Dir      string             `json:"dir"`
-	Attempt  *v1.CommandAttempt `json:"attempt"`
-	Argv     []string           `json:"argv"`
-	Artifact string             `json:"artifact"`
-	Prepare  bool               `json:"prepare"`
+	RequestDir string             `json:"requestDir"`
+	OnNode     bool               `json:"onNode"`
+	Disposable bool               `json:"disposable"`
+	Profile    *profile           `json:"profile,omitempty"`
+	SourceHost string             `json:"sourceHost"`
+	Root       string             `json:"root"`
+	Repo       string             `json:"repo"`
+	Dir        string             `json:"dir"`
+	Attempt    *v1.CommandAttempt `json:"attempt"`
+	Argv       []string           `json:"argv"`
+	Artifact   string             `json:"artifact"`
+	Prepare    bool               `json:"prepare"`
 }
 
 type preparation struct {
@@ -203,7 +208,12 @@ func (c *Controller) stage(s *state, a *v1.CommandAttempt, argv ...string) error
 	}
 	switch a.Origin {
 	case workspaceCapture:
-		j.Dir = s.invocation(a.Actor).Workspace
+		i := s.invocation(a.Actor)
+		j.Dir = i.Workspace
+		j.SourceHost = i.GetHost()
+		if j.SourceHost == "" {
+			j.SourceHost = c.host
+		}
 	case baseCapture:
 		j.Dir = filepath.Join(c.root, "comparison-"+a.Actor+"-"+a.Id)
 	case installedCapture:
@@ -231,9 +241,9 @@ func (c *Controller) follow(ctx context.Context, s *state, a *v1.CommandAttempt)
 	if _, busy := c.checking.LoadOrStore(a.Execution, true); busy {
 		return nil
 	}
-	id, key, execution := s.id, a.Id, a.Execution
+	id, key, execution, host := s.id, a.Id, a.Execution, a.Host
 	c.wg.Go(func() {
-		result, err := c.monitor(ctx, dir, execution)
+		result, err := c.watch(ctx, dir, execution, host)
 		gate := c.gate(id)
 		gate.Lock()
 		defer gate.Unlock()
@@ -391,6 +401,12 @@ func (c *Controller) teardown(ctx context.Context, s *state, a *v1.CommandAttemp
 		s.invocation(a.Actor).GetState() == queued {
 		return
 	}
+	if c.placed(&j) {
+		if j.Prepare && a.Status.Phase == passed {
+			c.cleanRoleOnHost(ctx, a)
+		}
+		return
+	}
 	c.dropTemporary(a)
 	if a.Candidate != "" || a.Origin == baseCapture || j.Prepare {
 		eraseFiles(j.Dir, c.spool(a))
@@ -404,6 +420,13 @@ func (c *Controller) accept(ctx context.Context, a *v1.CommandAttempt) error {
 	dir := c.spool(a)
 	if exists(dir, "accepted") {
 		return nil
+	}
+	j, valid := readJob(dir, a.Execution, a.Host)
+	if !valid {
+		return nil
+	}
+	if c.placed(j) {
+		return markOnce(dir, "accepted")
 	}
 	_, err := c.probe(ctx, dir, a.Execution)
 	if errors.Is(err, errAwait) {

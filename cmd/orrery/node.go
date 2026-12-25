@@ -26,6 +26,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/cli"
 	"github.com/joshsymonds/orrery/internal/conversation"
 	"github.com/joshsymonds/orrery/internal/daemon"
+	"github.com/joshsymonds/orrery/internal/delivery"
 	"github.com/joshsymonds/orrery/internal/deskstream"
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/fleetagent"
@@ -443,16 +444,17 @@ func newNodeAgent(
 		return nil, nil, err
 	}
 	agent, err := node.NewAgent(node.AgentConfig{
-		Holders:   holders,
-		StateDir:  stateDir,
-		Scope:     cfg.holderScope,
-		Panes:     panes,
-		Roots:     cfg.roots,
-		ConfigDir: configDir,
-		ClaudeDir: claudeDir,
-		Local:     hostexec.NewLocal(),
-		WakePane:  cli.WakePane,
-		Logger:    logger,
+		RunCommand: delivery.NodeCommand,
+		Holders:    holders,
+		StateDir:   stateDir,
+		Scope:      cfg.holderScope,
+		Panes:      panes,
+		Roots:      cfg.roots,
+		ConfigDir:  configDir,
+		ClaudeDir:  claudeDir,
+		Local:      hostexec.NewLocal(),
+		WakePane:   cli.WakePane,
+		Logger:     logger,
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("node: %w", err)

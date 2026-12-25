@@ -25,6 +25,7 @@ type Option func(*serverOptions)
 // serverOptions is what the options of NewServer set. A nil crons leaves the cron tools to answer each call with a tool
 // error, and clock is the clock the retries of the step tools wait on.
 type serverOptions struct {
+	runs           enginev1connect.CommandsClient
 	investigations enginev1connect.StepsClient
 	goals          enginev1connect.GoalsClient
 	deliveryRole   string

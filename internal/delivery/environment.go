@@ -417,7 +417,7 @@ func sourceRecipe(ctx context.Context, repo string, r *v1.ProjectRecipe) (*v1.Pr
 	}
 	base := new(v1.ProjectRecipe)
 	if protojson.Unmarshal(data, base) != nil || base.Bindings != nil || base.Recipe != "" ||
-		base.ApprovedRevision != "" {
+		base.ApprovedRevision != "" || len(base.BindingHosts)+len(base.CommandHosts) != 0 {
 		return nil, invalid("invalid source recipe")
 	}
 	// Only an explicit owner export can populate a declared name.

@@ -59,6 +59,8 @@ func (a *Agent) carryOut(ctx context.Context, work *fleetv1.Work, result *fleetv
 // other kind is unimplemented here.
 func (a *Agent) carryOutHost(ctx context.Context, work *fleetv1.Work, result *fleetv1.Result) error {
 	switch kind := work.GetKind().(type) {
+	case *fleetv1.Work_RunCommand:
+		return a.command(ctx, kind.RunCommand, result)
 	case *fleetv1.Work_Git:
 		return a.git(ctx, kind.Git.GetGit(), result)
 	case *fleetv1.Work_File:
@@ -234,4 +236,21 @@ func protoFileInfo(info fs.FileInfo) *fleetv1.FileInfo {
 		ModTime: timestamppb.New(info.ModTime()),
 		IsDir:   info.IsDir(),
 	}
+}
+
+func (a *Agent) command(ctx context.Context, q *fleetv1.CommandWork, r *fleetv1.Result) error {
+	if q == nil || a.cfg.RunCommand == nil {
+		return errors.New("command worker unavailable")
+	}
+	if q.Operation == fleetv1.CommandOperation_COMMAND_OPERATION_STAGE {
+		if err := a.checkPaths(q.Directory, q.Repository); err != nil {
+			return err
+		}
+	}
+	answer, err := a.cfg.RunCommand(ctx, a.cfg.StateDir, a.cfg.Scope, q)
+	if err != nil {
+		return fmt.Errorf("node command: %w", err)
+	}
+	r.Answer = &fleetv1.Result_RunCommand{RunCommand: answer}
+	return nil
 }

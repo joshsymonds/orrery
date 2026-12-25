@@ -68,6 +68,7 @@ func Listen(socketPath string) (net.Listener, error) {
 type ServeConfig struct {
 	Delivery enginev1connect.DeliveryHandler
 	Designs  enginev1connect.DesignsHandler
+	Runs     enginev1connect.CommandsHandler
 	Goals    *Goals
 	// OwnerPeer checks provenance for Design decisions without restricting ordinary prompts.
 	OwnerPeer func(context.Context) bool
@@ -151,6 +152,9 @@ func newServiceMux(cfg ServeConfig) *http.ServeMux {
 	mux := http.NewServeMux()
 	if cfg.Goals != nil {
 		mux.Handle(enginev1connect.NewGoalsHandler(cfg.Goals, opts...))
+	}
+	if cfg.Runs != nil {
+		mux.Handle(enginev1connect.NewCommandsHandler(cfg.Runs, opts...))
 	}
 	if cfg.Designs != nil {
 		mux.Handle(enginev1connect.NewDesignsHandler(cfg.Designs, opts...))

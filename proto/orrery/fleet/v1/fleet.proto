@@ -3,6 +3,8 @@ syntax = "proto3";
 package orrery.fleet.v1;
 
 import "google/protobuf/timestamp.proto";
+import "orrery/engine/v1/delivery.proto";
+import "orrery/engine/v1/commands.proto";
 import "orrery/v1/orrery.proto";
 
 // Fleet is the host-facing protocol: a host reports its state and takes its work from its inbox, so nothing waits on a
@@ -159,6 +161,7 @@ message Work {
     // OpenPane asks the host to carry out one picker action on its own tmux, as the picker's Run carries out an action on the
     // controller's. The host answers with the session and pane the action reached.
     OpenPane open_pane = 41;
+    CommandWork run_command = 80;
   }
 
   // Field 36 and the name withdraw were the Withdraw field, which Cancel replaces.
@@ -284,6 +287,7 @@ enum WorkKind {
 
   // The kind of open_pane.
   WORK_KIND_OPEN_PANE = 41;
+  WORK_KIND_RUN_COMMAND = 80;
 
   // The value 36 and the name WORK_KIND_WITHDRAW were the kind of withdraw, which cancel replaces.
   reserved 36;
@@ -906,6 +910,7 @@ message Result {
 
     // OpenPane answers an open_pane Work with the session and pane the picker action reached.
     OpenAnswer open_pane = 29;
+    CommandAnswer run_command = 80;
   }
 
   reserved 24;
@@ -1397,4 +1402,62 @@ message ProviderQuota {
   int64 sampled_at = 2;
   repeated Window windows = 3;
   bool unavailable = 4;
+}
+
+enum CommandOperation {
+  COMMAND_OPERATION_UNSPECIFIED = 0;
+  COMMAND_OPERATION_RESERVE = 1;
+  COMMAND_OPERATION_STAGE = 2;
+  COMMAND_OPERATION_PROBE = 3;
+  COMMAND_OPERATION_WAIT = 4;
+  COMMAND_OPERATION_CANCEL = 5;
+  COMMAND_OPERATION_CLEAN = 6;
+}
+
+// CommandWork addresses one durable spool. Only stage carries the job.
+message CommandWork {
+  string execution = 1;
+  CommandOperation operation = 2;
+  CommandJob request = 3;
+  string directory = 4;
+  string repository = 5;
+}
+
+message CommandJob {
+  orrery.engine.v1.CommandAttempt attempt = 1;
+  repeated string argv = 2;
+  bool prepare = 3;
+  bool disposable = 4;
+  orrery.engine.v1.CommandProfile profile = 5;
+}
+
+message CommandAnswer {
+  bool staged = 3;
+  CommandReceipt receipt = 1;
+  string root = 2;
+}
+
+message CommandReceipt {
+  string execution = 1;
+  CommandOutput result = 2;
+  int64 ended = 3;
+  orrery.engine.v1.InputManifest manifest = 4;
+  string limitation = 5;
+  repeated CommandSetup setup = 6;
+  bool binding_missing = 7;
+  string missing = 8;
+}
+
+message CommandOutput {
+  string text = 1;
+  int32 exit_code = 2;
+  bool truncated = 3;
+  bool redacted = 4;
+  string host = 5;
+}
+
+message CommandSetup {
+  repeated string argv = 1;
+  CommandOutput result = 2;
+  int64 ended = 3;
 }

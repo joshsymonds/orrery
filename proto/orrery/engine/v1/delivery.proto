@@ -180,6 +180,7 @@ message Correction {
 }
 
 message Capture {
+  string host = 80;
   bool async = 40;
   bool share = 41;
   repeated string argv = 1;
@@ -562,6 +563,8 @@ message ReadDesignResponse {
 
 // Values travel only on the private owner request and never enter a Design.
 message ProjectRecipe {
+  repeated string binding_hosts = 80;
+  repeated string command_hosts = 81;
   string activate = 1;
   string shell = 2;
   repeated string export = 3;
@@ -607,6 +610,7 @@ message ProjectEnvironment {
 }
 
 message RetryChecks {
+  string host = 80;
   repeated string candidates = 1;
   repeated string observations = 2;
 }

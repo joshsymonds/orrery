@@ -318,3 +318,15 @@ func holderReason(reason fleetv1.ExitReason) string {
 		return ""
 	}
 }
+
+// RunCommand contacts one durable command spool through the authenticated inbox.
+func (e *Exec) RunCommand(ctx context.Context, q *fleetv1.CommandWork) (*fleetv1.CommandAnswer, error) {
+	res, err := e.host.call(ctx, "command", &fleetv1.Work{Kind: &fleetv1.Work_RunCommand{RunCommand: q}})
+	if err != nil {
+		return nil, err
+	}
+	if res.GetRunCommand() == nil {
+		return nil, e.host.missing("command")
+	}
+	return res.GetRunCommand(), nil
+}
