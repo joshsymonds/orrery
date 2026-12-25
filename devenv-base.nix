@@ -17,6 +17,7 @@ let
 in
 
 {
+  env.ORRERY_REVIEW_TYPESCRIPT = "${pkgs.typescript_5}/lib/node_modules/typescript/lib/typescript.js";
   packages = [
     pkgs.buf
     pkgs.delve

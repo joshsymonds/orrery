@@ -1,13 +1,13 @@
 package delivery
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/delivery/brief"
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
 	"github.com/joshsymonds/orrery/internal/delivery/workspace"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
@@ -15,32 +15,25 @@ import (
 )
 
 const (
-	retrievedTarget  = 32000
-	generatedTarget  = 16000
-	requestTarget    = 15
-	finalStages      = 2
 	changesRequested = "changes_requested"
 	blockingClaim    = "blocking"
 	claimGap         = "gap"
 	planning         = "planning"
+	mapping          = "mapping"
 	discovery        = "discovery"
 	materiality      = "materiality"
 	verification     = "verification"
 	decision         = "decision"
 	closure          = "closure"
 	waitingChecks    = "awaiting_checks"
-	reviewWindow     = 60 * time.Minute
-	taskWindow       = 5 * time.Minute
-	primaryTokens    = 64000
-	sharedPercent    = 20
-	defaultStarts    = 64
-	defaultCapacity  = 8
-	laterStages      = 4
-	maxPasses        = 2
+
+	primaryTokens = 64000
+	sharedPercent = 20
+
+	maxPasses = 2
 )
 
-// A Change carries its allowance through revision, reassembly, replacement
-// and amendment. The tightest remaining bound governs a combination.
+// Count commissioned discovery, never a plan that issued no investigations.
 func (s *state) priorReview(id string) (*v1.Review, int) {
 	var last *v1.Review
 	// The old protocol had no passes. Its repeated attempts establish a
@@ -53,7 +46,7 @@ func (s *state) priorReview(id string) (*v1.Review, int) {
 		}
 		if r.Stage == "" {
 			legacy = true
-		} else if slices.Contains(r.Discovered, id) {
+		} else if slices.Contains(r.Discovered, id) && r.Stage != planning && r.Stage != mapping {
 			passes++
 		}
 		last = r
@@ -64,24 +57,13 @@ func (s *state) priorReview(id string) (*v1.Review, int) {
 	return last, passes
 }
 
-// A sealed Review spends no more time while an Engineer works on
-// corrections or the Director considers an explicit risk grant.
-func remainingWindow(r *v1.Review, now int64) int64 {
-	return max(0, r.Deadline-max(r.Started, cmp.Or(r.Sealed, now)))
-}
-
 func (s *state) beginReview(k *v1.Candidate, submitter, risk string, now time.Time) {
-	l := s.agreement().ReviewLimits
-	duration := cmp.Or(time.Duration(l.GetSeconds())*time.Second, reviewWindow)
 	r := &v1.Review{
 		Candidate:  k.Submission.Id,
 		Generation: s.Generation,
 		Stage:      planning,
 		Submitter:  submitter,
 		Started:    now.UnixMilli(),
-		Deadline:   now.Add(duration).UnixMilli(),
-		Capacity:   cmp.Or(l.GetCapacity(), defaultCapacity),
-		Remaining:  cmp.Or(l.GetStarts(), defaultStarts),
 		Risk:       risk,
 	}
 	for _, id := range k.Submission.Changes {
@@ -92,17 +74,14 @@ func (s *state) beginReview(k *v1.Candidate, submitter, risk string, now time.Ti
 		if last == nil {
 			continue
 		}
-		if last.Stage != "" {
-			r.Remaining = min(r.Remaining, last.Remaining)
-			r.Deadline = min(r.Deadline, r.Started+remainingWindow(last, r.Started))
-		}
 		if !slices.Contains(r.Prior, last.Candidate) {
 			r.Prior = append(r.Prior, last.Candidate)
 			if last.Conclusion != v1.Conclusion_CONCLUSION_ACCEPTED {
 				r.Blockers = append(r.Blockers, last.Blockers...)
 			}
 		}
-		if risk == "" && last.Stage != waitingChecks && last.Conclusion != v1.Conclusion_CONCLUSION_ACCEPTED &&
+		if risk == "" && passes > 0 && last.Stage != waitingChecks &&
+			last.Conclusion != v1.Conclusion_CONCLUSION_ACCEPTED &&
 			last.Conclusion != v1.Conclusion_CONCLUSION_CHANGES_REQUESTED {
 			r.Gap = incompletePrior
 		}
@@ -120,7 +99,7 @@ func (s *state) authorizeDiscovery(g *v1.DiscoveryGrant, now time.Time) error {
 	if last.GetConclusion() != v1.Conclusion_CONCLUSION_INCONCLUSIVE {
 		return stale("select an inconclusive Review")
 	}
-	submitter, err := s.discoverySubmitter(last, now)
+	submitter, err := s.discoverySubmitter(last)
 	if err != nil {
 		return err
 	}
@@ -138,7 +117,7 @@ func (s *state) authorizeDiscovery(g *v1.DiscoveryGrant, now time.Time) error {
 	return nil
 }
 
-func (s *state) discoverySubmitter(last *v1.Review, now time.Time) (string, error) {
+func (s *state) discoverySubmitter(last *v1.Review) (string, error) {
 	if last.Stage == "" {
 		// Pre-upgrade Reviews have no seal, clock or assignment ledger.
 		// Only a finished lead can hand off to the bounded protocol.
@@ -150,10 +129,6 @@ func (s *state) discoverySubmitter(last *v1.Review, now time.Time) (string, erro
 	}
 	if last.Sealed == 0 {
 		return "", stale("select a sealed Review")
-	}
-	if last.Remaining < laterStages+3 ||
-		remainingWindow(last, now.UnixMilli()) < ((laterStages+1)*taskWindow).Milliseconds() {
-		return "", stale("insufficient remaining Review time or starts")
 	}
 	return last.Submitter, nil
 }
@@ -179,25 +154,22 @@ func (s *state) reviewCurrent(r *v1.Review) bool {
 		s.current(s.candidate(r.Candidate))
 }
 
-func (s *state) task(r *v1.Review, scope string, groups []uint32, claims []string) {
+func (s *state) task(r *v1.Review, scope string, groups []uint32, claims []string) *v1.ReviewTask {
 	k := s.candidate(r.Candidate)
 	i := s.enqueue(reviewer, r.Stage, k.Revision, subject(candidateKind, r.Candidate))
 	i.Id = protocol.NewDeliverySession(r.Stage)
 	i.Recipient = r.Submitter
 	i.ReviewTask = &v1.ReviewTask{
-		Stage:           r.Stage,
-		Scope:           scope,
-		Groups:          groups,
-		Claims:          claims,
-		RetrievedTarget: retrievedTarget,
-		GeneratedTarget: generatedTarget,
-		RequestTarget:   requestTarget,
+		Stage:  r.Stage,
+		Scope:  scope,
+		Groups: groups,
+		Claims: claims,
 	}
 	r.Assignments = append(r.Assignments, i.Id)
-	r.Remaining--
 	if r.Stage == decision || r.Stage == closure {
 		r.Execution = i.Id
 	}
+	return i.ReviewTask
 }
 
 func (s *state) incomplete(r *v1.Review, reason string, now time.Time) {
@@ -212,15 +184,6 @@ func (s *state) incomplete(r *v1.Review, reason string, now time.Time) {
 		s.change(id).Phase = blocked
 	}
 	s.direct(r.Candidate, "Review incomplete", k.Revision)
-}
-
-func (s *state) fits(r *v1.Review, count, reserve int, now time.Time) bool {
-	waves := (count + int(r.Capacity) - 1) / int(r.Capacity)
-	if count+reserve > int(r.Remaining) || r.Deadline < now.Add(time.Duration(waves+reserve)*taskWindow).UnixMilli() {
-		s.incomplete(r, "insufficient Review starts or time including later stages", now)
-		return false
-	}
-	return true
 }
 
 func (c *Controller) plan(ctx context.Context, s *state, r *v1.Review) {
@@ -263,13 +226,20 @@ func (c *Controller) plan(ctx context.Context, s *state, r *v1.Review) {
 		return
 	}
 	r.Plan = plan
+	if len(plan.Groups) > 1 {
+		r.Stage = mapping
+		s.task(r, "map uncovered cross-group behavior", nil, nil)
+		return
+	}
+	s.discover(r, nil)
+}
+
+func (s *state) discover(r *v1.Review, extra []brief.Investigation) {
+	plan := r.Plan
 	scopes := []string{
 		"conformance, omissions, reliability and engineering quality",
 		"specified protective controls and their test evidence (defensive security requirements)",
 		"performance under representative load, including resource limits",
-	}
-	if !s.fits(r, len(scopes)*len(plan.Groups)+len(plan.Pairs), laterStages, c.now()) {
-		return
 	}
 	r.Stage = discovery
 	for n := range plan.Groups {
@@ -277,14 +247,26 @@ func (c *Controller) plan(ctx context.Context, s *state, r *v1.Review) {
 			s.task(r, scope, []uint32{uint32(n)}, nil)
 		}
 	}
-	for _, pair := range plan.Pairs {
-		s.task(
-			r,
-			"integration across both groups, combined behavior and failure paths",
-			[]uint32{pair.Left, pair.Right},
-			nil,
-		)
+	for _, q := range extra {
+		s.task(r, "Investigate only "+q.Question+" Coverage gap: "+q.Gap, q.Groups, nil).Focus = q.Focus
 	}
+}
+
+func (s *state) mapped(r *v1.Review, i *v1.Invocation, now time.Time) {
+	plan, err := brief.ParseMap(i.Summary)
+	if err != nil {
+		s.incomplete(r, "invalid or incomplete mapping return", now)
+		return
+	}
+	for _, q := range plan.Investigations {
+		for j, n := range q.Groups {
+			if int(n) >= len(r.Plan.Groups) || int(q.Focus[j]) >= len(r.Plan.Groups[n].Primary) {
+				s.incomplete(r, "unknown group or primary range in mapping return", now)
+				return
+			}
+		}
+	}
+	s.discover(r, plan.Investigations)
 }
 
 func (s *state) owesClosure(r *v1.Review) bool {
@@ -303,13 +285,6 @@ func (s *state) finalTask(r *v1.Review, stage string, now time.Time) {
 			s.incomplete(r, "new blocker after correction", now)
 			return
 		}
-	}
-	reserve := 0
-	if stage == decision {
-		reserve = 1
-	}
-	if !s.fits(r, 1, reserve, now) {
-		return
 	}
 	r.Stage = stage
 	s.task(r, "accountable decision", nil, slices.Clone(r.Blockers))
@@ -336,6 +311,8 @@ func (s *state) advance(r *v1.Review, now time.Time) bool {
 		}
 	}
 	switch r.Stage {
+	case mapping:
+		s.mapped(r, tasks[0], now)
 	case discovery:
 		s.reconcileClaims(r, now)
 	case materiality:
@@ -350,7 +327,7 @@ func (s *state) advance(r *v1.Review, now time.Time) bool {
 
 func completeTask(i *v1.Invocation) bool {
 	t := i.ReviewTask
-	if t.Sealed == 0 || t.Sealed >= t.Deadline || i.Fault != "" || strings.TrimSpace(i.Summary) == "" {
+	if t.Sealed == 0 || i.Fault != "" || strings.TrimSpace(i.Summary) == "" {
 		return false
 	}
 	if t.Stage == decision || t.Stage == closure {
@@ -380,10 +357,8 @@ func (s *state) reconcileClaims(r *v1.Review, now time.Time) {
 		s.finalTask(r, decision, now)
 		return
 	}
-	if s.fits(r, 1, laterStages-1, now) {
-		r.Stage = materiality
-		s.task(r, "judge impact, likelihood, reach and reversibility", nil, ids)
-	}
+	r.Stage = materiality
+	s.task(r, "judge impact, likelihood, reach and reversibility", nil, ids)
 }
 
 func (s *state) verify(r *v1.Review, t *v1.ReviewTask, now time.Time) {
@@ -399,9 +374,6 @@ func (s *state) verify(r *v1.Review, t *v1.ReviewTask, now time.Time) {
 	}
 	if len(ids) == 0 {
 		s.finalTask(r, decision, now)
-		return
-	}
-	if !s.fits(r, len(ids), finalStages, now) {
 		return
 	}
 	r.Stage = verification
@@ -481,8 +453,6 @@ func (c *Controller) progress(ctx context.Context, s *state, r *v1.Review) bool 
 	switch {
 	case !s.reviewCurrent(r):
 		s.incomplete(r, "superseded", now)
-	case now.UnixMilli() >= r.Deadline:
-		s.incomplete(r, "Review deadline", now)
 	case s.Execution != active:
 		return false
 	case r.Stage == planning:

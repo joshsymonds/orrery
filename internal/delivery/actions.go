@@ -76,7 +76,7 @@ func (c *Controller) Act(
 		if i == nil {
 			return denied("use the assigned session")
 		}
-		if !s.permits(i, m) || !c.beforeDeadline(i) {
+		if !s.permits(i, m) {
 			return stale("this execution cannot act on amended or reassigned work")
 		}
 		if s.Execution == paused && !recordsDuringPause(m) {

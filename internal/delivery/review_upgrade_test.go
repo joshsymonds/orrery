@@ -54,15 +54,17 @@ func TestUpgradeReviewAllowance(t *testing.T) {
 		t.Fatal(err)
 	}
 	latest := s.lastReview(fixed)
-	if latest.Remaining != 63 || latest.Deadline-latest.Started != stopped.Deadline-stopped.Sealed ||
+	if latest.Remaining != 0 || latest.Deadline != 0 ||
 		len(latest.Prior) != 1 || latest.Prior[0] != first.Submission.Id || !s.owesClosure(latest) {
-		t.Fatalf("lost budget or original delta: %v", latest)
+		t.Fatalf("inherited limits or lost original delta: %v", latest)
 	}
 	for j, old := range before.Reviews {
 		if !proto.Equal(old, s.Reviews[j]) {
 			t.Fatalf("rewrote Review %d", j)
 		}
 	}
+	latest.Stage = discovery
+	s.task(latest, "conformance", nil, nil)
 	latest.Sealed = latest.Started + 1
 	latest.Conclusion = v1.Conclusion_CONCLUSION_INCONCLUSIVE
 	if err := s.authorizeDiscovery(grant, now.Add(3*time.Hour)); err == nil {
@@ -116,7 +118,7 @@ func TestUpgradeReviewGrant(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := s.lastReview(k)
-	if r.Stage != planning || r.Submitter != "engineer" || len(r.Discovered) != 1 || r.Remaining != defaultStarts ||
+	if r.Stage != planning || r.Submitter != "engineer" || len(r.Discovered) != 1 || r.Remaining != 0 ||
 		r.Risk != grant.Risk || len(k.Checks) != 1 || k.Checks[0] != "receipt" || s.accepted(k) {
 		t.Fatal("wrong handoff", r)
 	}

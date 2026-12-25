@@ -77,7 +77,7 @@ justify reusing a measurement after a changed deployment environment.
 ## Independent acceptance
 
 Use [bounded parallel Review](bounded-review.md) on the frozen Candidate. Three independent investigators
-cover each group and one covers each connected pair. Keep findings separate through discovery and
+cover each group. Commission additional investigation only for a specific unresolved interaction. Keep findings separate through discovery and
 challenge retained claims in a fresh context. The accountable Reviewer considers these questions.
 
 - **Conformance:** does the assembled behavior fulfill the applicable Blueprints, including omissions and interactions?

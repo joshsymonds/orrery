@@ -222,7 +222,7 @@ func WithDeliveryRole(role string) Option {
 func offered(role, name string) bool {
 	const director = "Director"
 	switch role {
-	case discoveryRole, "verification", "materiality", "closure", decisionField:
+	case "mapping", discoveryRole, "verification", "materiality", "closure", decisionField:
 		return reviewField(role, name)
 	}
 	switch name {
@@ -256,7 +256,7 @@ func reviewField(role, name string) bool {
 	case "claim":
 		return role == discoveryRole
 	case "verdict":
-		return role != discoveryRole && role != decisionField
+		return role != discoveryRole && role != decisionField && role != "mapping"
 	default:
 		return false
 	}

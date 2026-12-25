@@ -179,10 +179,10 @@ For a mandatory check, use the Candidate's `runningCheck` ID with `stop`.
 Use the failed check Observation ID with `retry` to repeat that check on the same
 current Candidate. The Director or an Engineer on that Candidate can do this with
 `retryCheck` and the same Observation ID. The earlier result remains in history.
-See [bounded parallel Review](bounded-review.md) for scope, targets and limits. On an incomplete
+See [bounded parallel Review](bounded-review.md) for grouping, scope and recovery. On an incomplete
 Review the owner through Control or the Director through Act may send
 `{"discovery":{"candidate":"fixed","risk":"unverified interaction with interrupted writes"}}`
-with the usual Design, generation and operation ID. Inspect the prior gap and remaining budget first.
+with the usual Design, generation and operation ID. Inspect the prior gap and remaining discovery authorization first.
 Step retry cannot reopen discovery.
 
 Only with the original single-Reviewer protocol, either role can use `retryReview` with the Candidate

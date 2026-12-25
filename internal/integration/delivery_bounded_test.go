@@ -1,6 +1,7 @@
 package integration_test
 
 import (
+	"encoding/json/v2"
 	"maps"
 	"os"
 	"path/filepath"
@@ -25,10 +26,13 @@ func wave(t *testing.T, p *deliveryProject, rev string) []*deliveryPeer {
 	var prompts string
 	for j := range peers {
 		r := p.next(t, "Reviewer", "discovery")
-		for _, want := range []string{rev, "list prints []", "./check", "32000", "16000", "15 requests", "deadline", "zero Findings"} {
+		for _, want := range []string{rev, "list prints []", "./check", "semantic boundary", "zero Findings"} {
 			if !strings.Contains(r.Prompt, want) {
 				t.Fatalf("missing %q: %s", want, r.Prompt)
 			}
+		}
+		if strings.Contains(r.Prompt, "Hard deadline") || strings.Contains(r.Prompt, "Soft targets") {
+			t.Fatal("legacy quota in prompt")
 		}
 		prompts += r.Prompt
 		peers[j] = r
@@ -47,8 +51,8 @@ func reviewWork(t *testing.T, p *deliveryProject, s *v1.Design, want map[string]
 	for _, i := range s.Invocations {
 		if i.Role == "Reviewer" {
 			if i.ReviewTask == nil || i.ReviewTask.Sealed == 0 || i.State != "ended" ||
-				i.ReviewTask.Deadline-i.ReviewTask.Started != (5*time.Minute).Milliseconds() {
-				t.Fatal("missing Review ledger or deadline", i)
+				i.ReviewTask.Deadline != 0 || i.ReviewTask.Started == 0 {
+				t.Fatal("missing Review ledger or inherited deadline", i)
 			}
 			got[i.ReviewTask.Stage]++
 		}
@@ -254,7 +258,7 @@ func boundedDefect(t *testing.T, delay, interrupted bool) {
 	}
 }
 
-func TestBoundedDeadline(t *testing.T) {
+func TestBoundedNoDeadline(t *testing.T) {
 	p := boundedProject(t)
 	driver := newClockDriver(t)
 	p.env = clockEnv(p.env, driver)
@@ -263,15 +267,15 @@ func TestBoundedDeadline(t *testing.T) {
 	peers := wave(t, p, p.repair(t))
 	peers[0].finish(t, "done", "checked")
 	p.returned(t, peers[0].Session)
-	if err := driver.Advance(6 * time.Minute); err != nil {
+	if err := driver.Advance(2 * time.Hour); err != nil {
 		t.Fatal(err)
 	}
-	p.next(t, "Director", "Review incomplete")
-	s := p.returned(t, peers[2].Session)
-	reviewWork(t, p, s, map[string]int{"discovery": 3})
-	if len(s.Releases) != 0 || len(s.Reviews) != 1 || s.Reviews[0].Conclusion != v1.Conclusion_CONCLUSION_INCONCLUSIVE {
-		t.Fatal(s)
+	peers[1].example(t, "late-probe", []string{"./list"}, 0, "[]")
+	for _, peer := range peers[1:] {
+		peer.finish(t, "done", "verified")
 	}
+	p.next(t, "Reviewer", "decision").finish(t, "accepted", "independent verification")
+	reviewWork(t, p, p.fulfill(t, p.ship(t)), map[string]int{"discovery": 3, "decision": 1})
 }
 
 func TestBoundedRecovery(t *testing.T) {
@@ -326,8 +330,8 @@ func TestBoundedRecovery(t *testing.T) {
 	}
 	s := p.inspect(t, 0).Design
 	reviewWork(t, p, s, map[string]int{"discovery": 6})
-	if len(s.Reviews) != 2 || s.Reviews[1].Remaining >= before.Remaining ||
-		s.Reviews[1].Deadline-s.Reviews[1].Started != after.Deadline-after.Sealed ||
+	if len(s.Reviews) != 2 || s.Reviews[1].Remaining != 0 ||
+		s.Reviews[1].Deadline != 0 ||
 		len(s.Releases) > 0 {
 		t.Fatal(s)
 	}
@@ -413,7 +417,7 @@ func TestBoundedCheckRecovery(t *testing.T) {
 	}
 }
 
-func TestBoundedReserve(t *testing.T) {
+func TestBoundedLegacyLimits(t *testing.T) {
 	p := boundedProject(t)
 	daemon := p.startOrreryd(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
@@ -426,14 +430,15 @@ func TestBoundedReserve(t *testing.T) {
 	d.act(t, "commission", "commission", orderedChange("render", "list"))
 	d.finish(t, "done", "commissioned")
 	e := p.next(t, "Engineer", "commission")
-	e.commit(t, "sed -i 's/:-null/-/' list")
+	rev := e.commit(t, "sed -i 's/:-null/-/' list")
 	e.act(t, "submit", "submit", fields{"id": "fixed"})
 	e.finish(t, "ready", "Ready")
-	p.next(t, "Director", "Review incomplete")
-	s := p.inspect(t, 0).Design
-	if len(s.Reviews[0].Assignments) != 0 || s.Reviews[0].Gap == "" || len(s.Releases) != 0 {
-		t.Fatal(s)
+	for _, peer := range wave(t, p, rev) {
+		peer.finish(t, "done", "verified")
 	}
+	p.next(t, "Reviewer", "decision").finish(t, "accepted", "reviewed")
+	p.next(t, "Director", "accepted")
+	reviewWork(t, p, p.inspect(t, 0).Design, map[string]int{"discovery": 3, "decision": 1})
 }
 
 func TestBoundedAssembly(t *testing.T)      { boundedAssembly(t, false) }
@@ -544,7 +549,17 @@ func boundedAssembly(t *testing.T, mixed bool) {
 	}
 }
 
-func TestBoundedPairCapacity(t *testing.T) {
+func TestReviewInterfacePlanning(t *testing.T) {
+	for _, extra := range []bool{false, true} {
+		t.Run(
+			map[bool]string{false: "covered", true: "uncovered"}[extra],
+			func(t *testing.T) { reviewInterface(t, extra) },
+		)
+	}
+}
+
+func reviewInterface(t *testing.T, extra bool) {
+	t.Helper()
 	p := boundedProject(t)
 	daemon := p.startOrreryd(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
@@ -560,45 +575,59 @@ func TestBoundedPairCapacity(t *testing.T) {
 	e := p.next(t, "Engineer", "commission")
 	e.commit(t, `sed -i 's/:-null/-/' list
 python3 - <<'PY'
-open("contract.lang","w").write("def SharedReader()\ndef SharedWriter()\n"+"# x\n"*26000)
-open("client.lang","w").write("SharedReader()\nSharedWriter()\n"+"# y\n"*26000)
+open("contract.go","w").write("package demo\nvar (\nSharedReader=func(){\n"+"// x\n"*21000+"}\nSharedWriter=func(){}\n)\n")
+open("client.go","w").write("package demo\nfunc Caller(){SharedReader();SharedWriter()\n"+"// y\n"*21000+"}\n")
 PY`)
 	e.act(t, "submit", "submit", fields{"id": "fixed"})
 	e.finish(t, "ready", "combined")
-	var pairCount int
-	for n := 0; n < 7; n += 2 {
-		active := make([]*deliveryPeer, 0, min(2, 7-n))
-		for range min(2, 7-n) {
-			r := p.nextPacket(t, "Reviewer", "discovery", 512<<10)
-			if !strings.Contains(r.Prompt, "SharedReader") || !strings.Contains(r.Prompt, "SharedWriter") {
-				t.Fatal("missing context")
-			}
-			if strings.Contains(r.Prompt, "integration across") {
-				pairCount++
-			}
-			active = append(active, r)
-		}
-		s := p.inspect(t, 0).Design
-		var busy int
-		for _, i := range s.Invocations {
-			if i.Role == "Reviewer" && i.State == "running" {
-				busy++
-			}
-		}
-		if busy != len(active) || len(s.Reviews[0].Assignments) != 7 || s.Reviews[0].Remaining != 4 {
-			t.Fatalf("busy %d, Review %v", busy, s.Reviews)
-		}
-		for _, r := range active {
-			r.finish(t, "done", "checked both reference paths")
-		}
+	planner := p.nextPacket(t, "Reviewer", "mapping", 512<<10)
+	if !strings.Contains(planner.Prompt, "SharedReader") || !strings.Contains(planner.Prompt, "SharedWriter") {
+		t.Fatal("missing resolved dependencies", planner.Prompt)
 	}
-	if pairCount != 1 {
-		t.Fatal("pair count", pairCount)
+	count := 6
+	questions := []fields{}
+	if extra {
+		questions = append(
+			questions,
+			fields{
+				"groups":   []int{0, 1},
+				"focus":    []int{0, 0},
+				"question": "Does rollback restore reader state?",
+				"gap":      "The failure path spans both stores.",
+			},
+		)
+		count++
 	}
-	p.next(t, "Reviewer", "decision").finish(t, "accepted", "Interactions covered")
-	p.next(t, "Director", "accepted")
+	result, err := json.Marshal(fields{"summary": "Checked both boundaries", "investigations": questions})
+	if err != nil {
+		t.Fatal(err)
+	}
+	planner.finish(t, "done", string(result))
+	peers := make([]*deliveryPeer, 0, count)
+	targeted := 0
+	for range count {
+		r := p.nextPacket(t, "Reviewer", "discovery", 512<<10)
+		if !strings.Contains(r.Prompt, "SharedReader") || !strings.Contains(r.Prompt, "SharedWriter") {
+			t.Fatal("missing context")
+		}
+		if strings.Contains(r.Prompt, "Does rollback restore reader state?") {
+			targeted++
+			if !strings.Contains(r.Prompt, "// x") || !strings.Contains(r.Prompt, "// y") {
+				t.Fatal("missing primary code for investigation")
+			}
+		}
+		peers = append(peers, r)
+	}
 	s := p.inspect(t, 0).Design
-	reviewWork(t, p, s, map[string]int{"discovery": 7, "decision": 1})
+	if len(s.Reviews[0].Assignments) != count+1 || targeted != count-6 {
+		t.Fatal("wrong assignments", s.Reviews[0].Assignments, targeted)
+	}
+	for _, r := range peers {
+		r.finish(t, "done", "checked both interfaces")
+	}
+	p.next(t, "Reviewer", "decision").finish(t, "accepted", "interactions covered")
+	p.next(t, "Director", "accepted")
+	reviewWork(t, p, p.inspect(t, 0).Design, map[string]int{"mapping": 1, "discovery": count, "decision": 1})
 }
 
 func TestBoundedCheckDefect(t *testing.T) {

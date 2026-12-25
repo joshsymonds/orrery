@@ -690,6 +690,8 @@ message ReviewTask {
   uint32 generated_target = 11;
   uint32 request_target = 12;
   repeated Correction routes = 13;
+  // One primary range index per group for a focused investigation.
+  repeated uint32 focus = 14;
 }
 
 message ReviewPlan {

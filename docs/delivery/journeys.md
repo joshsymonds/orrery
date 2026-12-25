@@ -87,13 +87,13 @@ The original single-Reviewer journeys explicitly select that contract. The new f
 |---|---|---|
 | TestBoundedClean | Base v0.88.2 sent one Candidate decision prompt instead of discovery. | Three independent returns, zero Findings, one decision, one check and one installation. Both CLI examples work. Restart and replay after Delivered cause no work. |
 | TestBoundedDefect | Same base failure. With two distinct blockers a first implementation sent two correction notices and then failed fulfillment because closure left a correction open. | Three IDs at one anchor yield two independently reproduced blockers and a duplicate link. One notice, one correction, one closure and both retests on the new revision. Only that revision ships. |
-| TestBoundedDeadline | The base had no discovery deadline. | Driving time past five minutes stops outstanding steps, preserves the completed ledger and leaves one inconclusive Review without publication. |
-| TestBoundedLegacyHandoff | The corrected Candidate returned to the Director after exhausting discovery. | Reject a third pass. Route a specific regression and verify just the correction, its delta, one charged assignment and a fresh mandatory check. |
-| TestBoundedRecovery | Restart control passed on first run. | Original allowance survives restart, a blocked investigation prevents acceptance and ordinary retry fails. One risk grant spends the same allowance. A third pass fails. |
+| TestBoundedNoDeadline | Advancing the clock used to stop discovery. | Outstanding investigations finish and acceptance still requires all returns. |
+| TestBoundedLegacyHandoff | The corrected Candidate returned to the Director after exhausting discovery. | Reject a third pass. Route a specific regression and verify just the correction, its delta, one assignment and a fresh mandatory check. |
+| TestBoundedRecovery | Restart control passed on first run. | Discovery history survives restart, a blocked investigation prevents acceptance and ordinary retry fails. One risk grant authorizes a final pass. A third pass fails. |
 | TestBoundedSupersession | Amendment control passed on first run. | Replacement cannot substitute a Candidate mid-pass. Amendment retires the three investigators. No stale acceptance or Release. |
 | TestBoundedAssembly | The accountable decision could not route the combined defect to the contributor. | Contributor corrects, assembler reassembles. A remaining defect contradicting acceptance blocks Release and goes to the Director. |
 | TestBoundedCheckRecovery | Both recovery controls passed on first run. | A missing dependency blocks publication. After setup recovery only the check repeats, plus a decision if explicitly requested. The original failure remains inspectable. |
-| TestBoundedReserve and TestBoundedPairCapacity | Resource controls passed on first run. | Six available starts cannot cover discovery and reserves. Two large connected groups run seven discovery assignments in waves of two, including one integration assignment for both references. |
+| TestBoundedLegacyLimits and TestReviewInterfacePlanning | A projection could prevent discovery and every pair required an investigator. | Ignore legacy limits. Two groups start six specialists. Only a specific uncovered question adds a seventh, with selected primary evidence from both groups. |
 
 Additional focused regressions passed. TestReviewStepsAreIsolated first allowed peer reads, nudges
 and dispatch. TestReviewChangedContract missed an unchanged consumer and included an unrelated file.
@@ -109,14 +109,14 @@ exercise them through the planner or private daemon.
 
 | Case | First meaningful failure | Required outcome |
 |---|---|---|
-| F1 · TestReviewCommonNames | A single rename among 90 files sharing common helper names produced 12 groups and 66 pairs. | One group includes the unchanged caller of the removed name and records omitted common matches. |
-| F2 · TestBoundedDelayedFix | A fix arriving after 61 minutes went straight to the Director as incomplete. | Unused time and starts carry through the correction, then closure and publication succeed. |
+| F1 · TestReviewCommonNames | A single rename among 90 files sharing common helper names produced 12 groups and 66 pairs. | One group includes the unchanged caller of the removed name and excludes unrelated files. |
+| F2 · TestBoundedDelayedFix | A fix arriving after 61 minutes went straight to the Director as incomplete. | A delayed correction can complete closure and publication. |
 | F3 · TestBoundedClean | A read-only reproduction leaving a scratch file sent the Review to the Director. | A peer cannot see the file. The completed investigation counts and the frozen Candidate ships. |
 | F4 · TestBoundedClosureRecovery | After an interrupted closure the authorized pass asked for a decision with two bare blocker IDs. | One grant leads to both retests with the original claims and delta. No duplicate correction or third discovery. |
 | F5 · TestBoundedCheckDefect and TestBoundedCheckRecovery | Only the owner received the failed check. | The Engineer can correct a broken Candidate and close the delta or retry setup on the same commit. Every released Candidate has passing receipts. |
 | TestBoundedMixedAssembly | Submission of a combined Candidate succeeded while the contributor was still correcting its input. | The assembler must wait for the retained correction. Conflicting closure evidence still blocks publication. |
 
-A read-only planner replay of the one-file revision `6dd0dfce5` fell from 493 discovery starts
+A historical read-only planner replay of the one-file revision `6dd0dfce5` fell from 493 discovery starts
 to three. Planning the reviewed Candidate itself against its base fell from 627 to 52 starts.
 These are planned counts on retained trees. No model calls or private fixtures are needed to
-compute them. The lexical index can still miss real dependencies or connect unrelated groups.
+compute them. That planner has since been replaced. TestReviewDeclarationAffinity checks grouping across files, TestReviewNoWordOrBasenameEdges rejects invented dependencies and TestTypeScriptReview checks an aliased import.

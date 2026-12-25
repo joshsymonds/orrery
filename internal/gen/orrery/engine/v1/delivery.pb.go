@@ -6199,8 +6199,10 @@ type ReviewTask struct {
 	GeneratedTarget uint32                 `protobuf:"varint,11,opt,name=generated_target,json=generatedTarget,proto3" json:"generated_target,omitempty"`
 	RequestTarget   uint32                 `protobuf:"varint,12,opt,name=request_target,json=requestTarget,proto3" json:"request_target,omitempty"`
 	Routes          []*Correction          `protobuf:"bytes,13,rep,name=routes,proto3" json:"routes,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// One primary range index per group for a focused investigation.
+	Focus         []uint32 `protobuf:"varint,14,rep,packed,name=focus,proto3" json:"focus,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ReviewTask) Reset() {
@@ -6320,6 +6322,13 @@ func (x *ReviewTask) GetRequestTarget() uint32 {
 func (x *ReviewTask) GetRoutes() []*Correction {
 	if x != nil {
 		return x.Routes
+	}
+	return nil
+}
+
+func (x *ReviewTask) GetFocus() []uint32 {
+	if x != nil {
+		return x.Focus
 	}
 	return nil
 }
@@ -7248,7 +7257,7 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\aVerdict\x12\x18\n" +
 	"\afinding\x18\x01 \x01(\tR\afinding\x12\x16\n" +
 	"\x06result\x18\x02 \x01(\tR\x06result\x12\x1a\n" +
-	"\bevidence\x18\x03 \x01(\tR\bevidence\"\xbc\x03\n" +
+	"\bevidence\x18\x03 \x01(\tR\bevidence\"\xd2\x03\n" +
 	"\n" +
 	"ReviewTask\x12\x14\n" +
 	"\x05stage\x18\x01 \x01(\tR\x05stage\x12\x14\n" +
@@ -7264,7 +7273,8 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	" \x01(\rR\x0fretrievedTarget\x12)\n" +
 	"\x10generated_target\x18\v \x01(\rR\x0fgeneratedTarget\x12%\n" +
 	"\x0erequest_target\x18\f \x01(\rR\rrequestTarget\x124\n" +
-	"\x06routes\x18\r \x03(\v2\x1c.orrery.engine.v1.CorrectionR\x06routes\"\xa5\x01\n" +
+	"\x06routes\x18\r \x03(\v2\x1c.orrery.engine.v1.CorrectionR\x06routes\x12\x14\n" +
+	"\x05focus\x18\x0e \x03(\rR\x05focus\"\xa5\x01\n" +
 	"\n" +
 	"ReviewPlan\x125\n" +
 	"\x06groups\x18\x01 \x03(\v2\x1d.orrery.engine.v1.ReviewGroupR\x06groups\x122\n" +

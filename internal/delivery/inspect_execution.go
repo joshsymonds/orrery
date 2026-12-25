@@ -29,7 +29,7 @@ func (c *Controller) executionView(
 	if actor != "" && i.GetState() != running {
 		return nil, denied("inspect from an active commission")
 	}
-	if i.GetReviewTask() != nil && (!s.authorized(i) || !c.beforeDeadline(i) || r.Part != attemptPart) {
+	if i.GetReviewTask() != nil && (!s.authorized(i) || r.Part != attemptPart) {
 		return nil, denied("inspect only your captures and check results during Review")
 	}
 	out := &v1.InspectResponse{Version: s.version}

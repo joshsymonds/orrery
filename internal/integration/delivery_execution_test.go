@@ -999,8 +999,8 @@ func TestDeliveryBoundedBatch(t *testing.T) {
 	peers[0].run(t, read, true)
 	s := p.until(t, func(s *v1.Design) bool { return len(s.Candidates[0].Checks) == 3 })
 	for _, a := range s.Attempts {
-		if a.Id == "private-probe" && a.Deadline == 0 {
-			t.Fatal("missing Review deadline")
+		if a.Id == "private-probe" && a.Deadline != 0 {
+			t.Fatal("unexpected Review deadline")
 		}
 	}
 	if len(p.requests) != 0 {

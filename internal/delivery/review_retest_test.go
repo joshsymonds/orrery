@@ -60,8 +60,8 @@ func TestRecoverCorrectionOnce(t *testing.T) {
 	}
 	c := &Controller{now: func() time.Time { return now }}
 	c.plan(t.Context(), s, next)
-	if next.Stage != closure || len(next.Assignments) != 1 || next.Remaining != 41 ||
-		next.Deadline-next.Started != r.Deadline-r.Sealed ||
+	if next.Stage != closure || len(next.Assignments) != 1 || next.Remaining != 0 ||
+		next.Deadline != 0 ||
 		len(next.Discovered) != 0 ||
 		len(next.Blockers) != 2 ||
 		next.Blockers[0] != "original" ||
@@ -101,14 +101,14 @@ func TestRetestPreservesHolds(t *testing.T) {
 	}
 }
 
-func TestCorrectionBudget(t *testing.T) {
+func TestRetestIgnoresLegacyBudget(t *testing.T) {
 	for _, limit := range []string{"starts", "time"} {
 		t.Run(limit, func(t *testing.T) {
 			s, r := blockedCorrection()
 			if limit == "starts" {
 				r.Remaining = 0
 			} else {
-				r.Deadline = r.Sealed + taskWindow.Milliseconds() - 1
+				r.Deadline = r.Sealed + time.Minute.Milliseconds() - 1
 			}
 			now := time.Unix(10000, 0)
 			next := s.recoverRetest(r, now)
@@ -117,8 +117,8 @@ func TestCorrectionBudget(t *testing.T) {
 			}
 			c := &Controller{now: func() time.Time { return now }}
 			c.plan(t.Context(), s, next)
-			if next.Sealed == 0 || len(next.Assignments) != 0 || next.Gap == "" || s.recoverRetest(next, now) != nil {
-				t.Fatal("refilled budget")
+			if next.Sealed != 0 || len(next.Assignments) != 1 || next.Gap != "" || s.recoverRetest(next, now) != nil {
+				t.Fatal("legacy budget prevented retest")
 			}
 		})
 	}

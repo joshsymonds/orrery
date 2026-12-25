@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
 	"github.com/joshsymonds/orrery/internal/delivery/workspace"
@@ -31,13 +30,7 @@ func (s *state) reviewPrompt(ctx context.Context, i *v1.Invocation) (string, err
 	)
 	fmt.Fprintf(
 		&p,
-		"Independent read-only %s. Hard deadline %s. Soft targets: %d extra retrieved tokens, %d generated including reasoning, %d requests. No messaging, transcripts or delegation.\n",
-		t.Scope,
-		time.UnixMilli(t.Deadline).UTC().Format(time.RFC3339),
-		t.RetrievedTarget,
-		t.GeneratedTarget,
-		t.RequestTarget,
-	)
+		"Independent read-only %s. No messaging, transcripts or delegation.\n", t.Scope)
 	fmt.Fprintf(
 		&p,
 		`Use delivery_inspect with designId and part agreement, diff (id Candidate) or observations (own and checks). Use delivery_act {"designId":%q,"generation":%d,"operationId":"unique-id","capture":{"argv":["./tool"]}}. Replace capture with assigned action. Return status and summary of evidence exercised and gaps.
@@ -60,7 +53,7 @@ func (s *state) reviewPrompt(ctx context.Context, i *v1.Invocation) (string, err
 		}
 	}
 	switch t.Stage {
-	case discovery:
+	case discovery, mapping:
 		if err := s.sources(ctx, &p, t, r); err != nil {
 			return "", err
 		}
@@ -93,8 +86,10 @@ func (s *state) reviewPrompt(ctx context.Context, i *v1.Invocation) (string, err
 
 func stageInstructions(stage string) string {
 	switch stage {
+	case mapping:
+		return `Read the architecture, agreement, dependencies, overlap and gaps. The three specialists per group own interactions visible in their packets. Identify ONLY concrete behavioral questions that no individual group can settle, including across missing mappings. Use inspection or the checkout as needed. Return status done. Your summary string must contain only a JSON object like {"summary":"coverage assessment","investigations":[]} when covered. An investigation looks like {"groups":[0,1],"focus":[2,0],"question":"Does cancellation survive reconnect?","gap":"The two ends use separate clocks."}. Otherwise include one investigation per distinct uncovered behavior with question, gap explaining why existing coverage cannot answer it, and the relevant distinct zero-based groups. In focus select one zero-based primary range per group, in the same order. Its code will be supplied directly. Never request an investigation just because an edge exists. Return blocked for unresolved planning gaps. Do not submit findings.`
 	case discovery:
-		return `Investigate omissions too. Report zero Findings when appropriate. For each falsifiable failure use "claim":{"failure":"behavior and counterexample","anchor":"source or Blueprint","reproduce":"minimal steps"}. No advocacy, severity or rationale. Up to 32, 2048 bytes per field. Return done or blocked.`
+		return `Review the supplied code and its interactions against the architectural map and Blueprints. Aim to conclude in two or three turns when the packet suffices. Follow a dependency only to the semantic boundary where its contract is established. Look up more only to resolve a specific material uncertainty. Report coverage gaps. Investigate omissions too. Leave materiality, independent verification and correction to later stages. Report zero Findings when appropriate. For each falsifiable failure use "claim":{"failure":"behavior and counterexample","anchor":"source or Blueprint","reproduce":"minimal steps"}. No advocacy, severity or rationale. 2048 bytes per field. Return done or blocked.`
 	case materiality:
 		return `For each ID use "verdict":{"finding":"id","result":"blocking","evidence":"reason"}. Results blocking, advisory, excluded or gap. Return done or blocked.`
 	case verification:
@@ -108,23 +103,23 @@ func stageInstructions(stage string) string {
 
 func (s *state) sources(ctx context.Context, p *strings.Builder, t *v1.ReviewTask, r *v1.Review) error {
 	fmt.Fprintf(p, "Scope %v groups %v, risk %s\n%s\n", r.Discovered, t.Groups, r.Risk, r.Plan.Gaps)
-	p.WriteString(r.Plan.Markers)
-	for n, g := range r.Plan.Groups {
-		fmt.Fprintf(p, "Group %d:", n)
-		for _, f := range g.Primary {
-			fmt.Fprintf(p, " %q", f.Path)
-		}
-		p.WriteByte('\n')
+	var index strings.Builder
+	index.WriteString(r.Plan.Markers)
+	printMap(&index, t, r.Plan)
+	info, _ := capture.Mask(index.String())
+	p.WriteString(info)
+	if t.Stage == mapping {
+		return nil
 	}
-	for _, pair := range r.Plan.Pairs {
-		if slices.Contains(t.Groups, pair.Left) || slices.Contains(t.Groups, pair.Right) {
-			fmt.Fprintf(p, "Groups %d/%d %s", pair.Left, pair.Right, pair.References)
-		}
-	}
-	for _, n := range t.Groups {
+	for j, n := range t.Groups {
 		g := r.Plan.Groups[n]
 		if len(t.Groups) > 1 {
-			g = &v1.ReviewGroup{Shared: g.Shared}
+			if len(t.Focus) > 0 {
+				g = &v1.ReviewGroup{Primary: []*v1.SourceRange{g.Primary[t.Focus[j]]}}
+			} else {
+				// Pre-upgrade integration assignment.
+				g = &v1.ReviewGroup{Shared: g.Shared}
+			}
 		}
 		body, err := workspace.Packet(ctx, s.agreement().Repository, g)
 		if err != nil {
@@ -170,5 +165,42 @@ func (s *state) ledger(p *strings.Builder, r *v1.Review) {
 		for _, v := range t.Verdicts {
 			fmt.Fprintf(p, "%s %s %q\n", v.Finding, v.Result, v.Evidence)
 		}
+	}
+}
+
+func printMap(p *strings.Builder, t *v1.ReviewTask, plan *v1.ReviewPlan) {
+	for n, g := range plan.Groups {
+		fmt.Fprintf(p, "Group %d:", n)
+		if t.Stage == mapping {
+			fmt.Fprintf(p, " primary %d shared %d estimated tokens", g.PrimaryTokens, g.SharedTokens)
+			ranges(p, "primary", g.Primary)
+			ranges(p, "shared", g.Shared)
+		} else {
+			seen := map[string]bool{}
+			for _, f := range g.Primary {
+				if !seen[f.Path] {
+					fmt.Fprintf(p, " %q", f.Path)
+					seen[f.Path] = true
+				}
+			}
+		}
+		p.WriteByte('\n')
+	}
+	for _, pair := range plan.Pairs {
+		if t.Stage == mapping || slices.Contains(t.Groups, pair.Left) || slices.Contains(t.Groups, pair.Right) {
+			fmt.Fprintf(p, "Groups %d/%d %s", pair.Left, pair.Right, pair.References)
+		}
+	}
+}
+
+func ranges(p *strings.Builder, label string, refs []*v1.SourceRange) {
+	fmt.Fprintf(p, "\n%s byte ranges", label)
+	last := ""
+	for j, r := range refs {
+		if last != r.Path+r.Change {
+			fmt.Fprintf(p, "\n%q %s", r.Path, r.Change)
+			last = r.Path + r.Change
+		}
+		fmt.Fprintf(p, " %d[%d:%d]", j, r.Start, r.End)
 	}
 }

@@ -101,7 +101,7 @@ func TestBoundedLegacyHandoff(t *testing.T) {
 	after := p.inspect(t, 0).Design
 	last := after.Reviews[len(after.Reviews)-1]
 	if len(after.Reviews) != 5 || len(last.Discovered) != 0 || len(last.Assignments) != 1 ||
-		last.Remaining+1 != s.Reviews[3].Remaining || after.Changes[0].Phase != "accepted" || len(after.Candidates[2].Checks) != 1 || len(after.Releases) != 0 {
+		last.Remaining != 0 || last.Deadline != 0 || after.Changes[0].Phase != "accepted" || len(after.Candidates[2].Checks) != 1 || len(after.Releases) != 0 {
 		t.Fatal("unexpected retest", last)
 	}
 }

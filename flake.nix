@@ -107,7 +107,9 @@
                 commit = if self ? rev then self.rev + "\n" else "";
               in
               ''
-                mkdir -p "$out/share/orrery"
+                mkdir -p "$out/share/orrery" "$out/libexec/orrery"
+                ln -s ${pkgs.nodejs}/bin/node "$out/libexec/orrery/node"
+                ln -s ${pkgs.typescript_5}/lib/node_modules/typescript/lib/typescript.js "$out/libexec/orrery/typescript.js"
                 printf '%s' ${pkgs.lib.escapeShellArg commit} > "$out/share/orrery/commit"
               '';
           };

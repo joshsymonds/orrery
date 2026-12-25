@@ -70,7 +70,7 @@ func (s *state) retestScope(r *v1.Review) []string {
 
 // Older controllers sealed planning before assigning a Reviewer. Keep that
 // receipt intact. Append one successor only while it is still the latest
-// Review on a current Candidate, carrying the unused time and starts forward.
+// Review on a current Candidate, preserving the original evidence.
 func (s *state) recoverRetest(r *v1.Review, now time.Time) *v1.Review {
 	if r.Stage != planning || r.Sealed == 0 || r.Conclusion != v1.Conclusion_CONCLUSION_INCONCLUSIVE ||
 		s.Execution != active || s.closed() || r.Generation != s.Generation {
@@ -87,8 +87,7 @@ func (s *state) recoverRetest(r *v1.Review, now time.Time) *v1.Review {
 	next := &v1.Review{
 		Candidate: r.Candidate, Generation: r.Generation, Submitter: r.Submitter,
 		Prior: slices.Clone(r.Prior), Blockers: append(slices.Clone(r.Blockers), scope...),
-		Stage: planning, Capacity: r.Capacity, Remaining: r.Remaining, Started: now.UnixMilli(),
-		Deadline: now.UnixMilli() + remainingWindow(r, now.UnixMilli()),
+		Stage: planning, Started: now.UnixMilli(),
 	}
 	s.Reviews = append(s.Reviews, next)
 	return next

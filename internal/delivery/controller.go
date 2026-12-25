@@ -66,8 +66,8 @@ type Controller struct {
 
 type lock struct {
 	sync.Mutex
-	changed   chan struct{}
-	stopTimer func() bool
+	changed chan struct{}
+
 	// Protected by Controller.mu so a slow reconciliation cannot hold up dispatch.
 	scanning, pending bool
 }
@@ -511,7 +511,7 @@ func (c *Controller) permits(ctx context.Context, id, execution string) bool {
 		return false
 	}
 	i := s.invocation(execution)
-	return s.authorized(i) && c.beforeDeadline(i) && (i.State == running || i.State == queued)
+	return s.authorized(i) && (i.State == running || i.State == queued)
 }
 
 func (c *Controller) awaitResponse(ctx context.Context, s *state, m mutation, out proto.Message) error {

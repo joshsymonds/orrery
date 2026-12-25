@@ -112,7 +112,7 @@ func (c *Controller) reconcile(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	defer c.arm(s)
+
 	if failure := c.upgrade(ctx, s); failure != nil {
 		return failure
 	}
@@ -209,18 +209,13 @@ func (c *Controller) end(ctx context.Context, s *state, i *v1.Invocation, row st
 	if i.ReviewTask != nil {
 		t := i.ReviewTask
 		t.Sealed = c.now().UnixMilli()
-		// Step end is durable at second resolution. Use it when the
-		// entire second precedes the deadline, including after restart.
-		if !row.Ended.IsZero() && row.Ended.Add(time.Second).UnixMilli() <= t.Deadline {
+		if !row.Ended.IsZero() {
 			t.Sealed = max(t.Started, row.Ended.UnixMilli())
 		}
 		if usableReturn(i, row) {
 			c.history(s, i.Id, "", "read-only checkout", i.Fault, i.Subject)
 			i.Uncommitted = true
 			i.Fault = ""
-		}
-		if t.Sealed >= t.Deadline {
-			i.Fault = "assignment deadline exceeded"
 		}
 		return
 	}
@@ -982,7 +977,7 @@ func (c *Controller) executionRow(ctx context.Context, s *state, i *v1.Invocatio
 	if err != nil {
 		return row, fmt.Errorf("read step: %w", err)
 	}
-	stopReview := i.ReviewTask != nil && (!s.responsible(i) || !c.beforeDeadline(i))
+	stopReview := i.ReviewTask != nil && !s.responsible(i)
 	if row.End != "" || !stopReview && (!s.closed() || s.closingDirector(i)) {
 		return row, nil
 	}

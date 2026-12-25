@@ -9,9 +9,18 @@ import (
 // Authorization always uses the invocation in the controller's record.
 func deliveryHints() map[string]string {
 	return map[string]string{
-		"c1": "discovery", "c2": "materiality", "c3": "verification", "c4": "decision", "c5": "closure",
-		"d1": "Director", "e1": "Engineer", "a1": "Implementer",
-		"e2": "Reviewer", "a2": "Specialist", "b1": "Shipper",
+		"c1": "discovery",
+		"c2": "materiality",
+		"c3": "verification",
+		"c4": "decision",
+		"c5": "closure",
+		"c6": "mapping",
+		"d1": "Director",
+		"e1": "Engineer",
+		"a1": "Implementer",
+		"e2": "Reviewer",
+		"a2": "Specialist",
+		"b1": "Shipper",
 	}
 }
 

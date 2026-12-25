@@ -10,7 +10,6 @@ import (
 
 	"errors"
 
-	"github.com/joshsymonds/orrery/internal/clock"
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
 	"github.com/joshsymonds/orrery/internal/delivery/workspace"
 	"github.com/joshsymonds/orrery/internal/enginehost"
@@ -18,9 +17,7 @@ import (
 )
 
 const (
-	maxClaims     = 32
 	maxClaimBytes = 2048
-	maxCaptures   = 15
 )
 
 func returnRole(i *v1.Invocation) string {
@@ -28,37 +25,11 @@ func returnRole(i *v1.Invocation) string {
 	if t == nil {
 		return i.Role
 	}
+
 	if t.Stage == decision || t.Stage == closure {
 		return "Review decision"
 	}
 	return implementer // the existing closed done/blocked return
-}
-
-func (c *Controller) beforeDeadline(i *v1.Invocation) bool {
-	return i.GetReviewTask() == nil || c.now().UnixMilli() < i.ReviewTask.Deadline
-}
-
-// One alarm per Design, reconstructed from durable absolute deadlines.
-func (c *Controller) arm(s *state) {
-	if s.gate.stopTimer != nil {
-		s.gate.stopTimer()
-		s.gate.stopTimer = nil
-	}
-	var next int64
-	for _, r := range s.Reviews {
-		if r.Stage != "" && r.Sealed == 0 && (next == 0 || r.Deadline < next) {
-			next = r.Deadline
-		}
-	}
-	for _, i := range s.Invocations {
-		if i.ReviewTask != nil && i.State == running && (next == 0 || i.ReviewTask.Deadline < next) {
-			next = i.ReviewTask.Deadline
-		}
-	}
-	if next != 0 {
-		id := s.id
-		s.gate.stopTimer = c.intervals.AfterFunc(time.UnixMilli(next).Sub(c.now()), func() { c.wakeDesign(id) })
-	}
 }
 
 // Reserve the start before touching the step manager, including when a
@@ -68,28 +39,11 @@ func (c *Controller) admit(ctx context.Context, s *state, i *v1.Invocation) (boo
 		return false, nil
 	}
 	t := i.ReviewTask
-	r := s.reviewFor(i)
 	if t.Started == 0 {
-		var busy uint32
-		for _, other := range s.Invocations {
-			if other.ReviewTask != nil && other.State == running {
-				busy++
-			}
-		}
-		if busy >= r.Capacity {
-			return false, nil
-		}
-		now := c.now()
-		t.Started = now.UnixMilli()
-		t.Deadline = min(r.Deadline, now.Add(taskWindow).UnixMilli())
+		t.Started = c.now().UnixMilli()
 		if err := c.save(ctx, s); err != nil {
 			return false, err
 		}
-	}
-	if !c.beforeDeadline(i) {
-		i.State, i.Fault = ended, "deadline before dispatch"
-		t.Sealed = c.now().UnixMilli()
-		return false, c.save(ctx, s)
 	}
 	return true, nil
 }
@@ -107,11 +61,7 @@ func (c *Controller) reviewAction(
 	}
 	switch a := m.Action.(type) {
 	case *v1.ActRequest_Capture:
-		if t.Captures >= maxCaptures {
-			return denied("capture limit reached, report gaps")
-		}
 		t.Captures++
-		// The worker owns the assignment deadline even after the request returns.
 		return c.observe(ctx, s, i, m, out)
 	case *v1.ActRequest_Correct:
 		route := a.Correct
@@ -139,7 +89,7 @@ func boundedText(text string) bool {
 
 func (s *state) claim(i *v1.Invocation, id string, a *v1.Claim, now time.Time) error {
 	t := i.ReviewTask
-	if t.Stage != discovery || len(t.Claims) >= maxClaims {
+	if t.Stage != discovery {
 		return denied("only discovery may submit bounded claims")
 	}
 	if !boundedText(a.Failure) || !boundedText(a.Anchor) || !boundedText(a.Reproduce) {
@@ -190,7 +140,7 @@ func (c *Controller) reviewView(
 	i *v1.Invocation,
 	req *v1.InspectRequest,
 ) (*connect.Response[v1.InspectResponse], error) {
-	if !s.authorized(i) || !c.beforeDeadline(i) {
+	if !s.authorized(i) {
 		return nil, denied("Review closed")
 	}
 	k := s.candidate(i.Subject.Id)
@@ -223,16 +173,12 @@ func (c *Controller) reviewView(
 	return connect.NewResponse(out), nil
 }
 
-// Admission time includes packet assembly and step startup. The step loop
-// outlives its launch context and is stopped by reconciliation at expiry.
 func (c *Controller) startReview(ctx context.Context, s *state, i *v1.Invocation, start *enginehost.StepStart) error {
-	launch, cancel := clock.WithTimeout(ctx, c.intervals, time.UnixMilli(i.ReviewTask.Deadline).Sub(c.now()))
-	defer cancel()
-	prompt, err := s.reviewPrompt(launch, i)
+	prompt, err := s.reviewPrompt(ctx, i)
 	if err != nil {
 		return err
 	}
 	start.Prompt = prompt
-	_, err = c.steps.Start(launch, *start)
+	_, err = c.steps.Start(ctx, *start)
 	return errors.Join(err)
 }

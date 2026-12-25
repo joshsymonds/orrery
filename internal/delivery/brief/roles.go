@@ -112,7 +112,7 @@ func (v view) actions() []string {
 	}
 	reviewAction := retryReview
 	if !v.agreement.GetSingleReviewer() {
-		reviewAction = `{"discovery":{"candidate":"id","risk":"specific remaining risk"}} grants one final pass after incomplete Review within budget.`
+		reviewAction = `{"discovery":{"candidate":"id","risk":"specific remaining risk"}} authorizes another discovery after incomplete Review.`
 	}
 	switch v.i.Role {
 	case Director:

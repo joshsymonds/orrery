@@ -55,11 +55,11 @@ func (c *Controller) observe(
 	}
 	now := c.now().UnixMilli()
 	attempt := &v1.CommandAttempt{
-		Actor:      i.Id,
-		Id:         m.OperationId,
-		Agreement:  i.Generation,
-		Submitted:  now,
-		Deadline:   i.GetReviewTask().GetDeadline(),
+		Actor:     i.Id,
+		Id:        m.OperationId,
+		Agreement: i.Generation,
+		Submitted: now,
+
 		Started:    now,
 		Host:       c.host,
 		Execution:  rand.Text(),

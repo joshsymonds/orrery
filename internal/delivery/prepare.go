@@ -40,7 +40,7 @@ func (j *job) execute(ctx context.Context, clk clock.Clock) *receipt {
 		if errors.Is(context.Cause(ctx), context.DeadlineExceeded) {
 			r.Missing = ""
 			if a.Manifest.TimeoutSeconds == 0 {
-				r.Limit = "Review deadline reached. " + r.Limit
+				r.Limit = "Command deadline reached. " + r.Limit
 			} else {
 				r.Limit = fmt.Sprintf(
 					"Stopped at the %s limit for a mandatory check. %s",
