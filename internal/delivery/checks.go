@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
+	"github.com/joshsymonds/orrery/internal/delivery/selection"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
@@ -37,21 +38,13 @@ func checkIndex(id string) int {
 	return n
 }
 
-// Match once per required command, preserving duplicate obligations. Keep
-// every historical Observation, including failures removed by amendment.
+// requiredChecks names the Observation of each required command, or nothing
+// where it is pending. Every historical Observation stays, including failures
+// removed by amendment.
 func (s *state) requiredChecks(k *v1.Candidate) []string {
-	required := s.agreement().Checks
-	slots := make([]string, len(required))
-	for _, o := range s.Observations {
-		if !slices.Contains(k.Checks, o.Id) {
-			continue
-		}
-		commands := s.Agreements[o.Generation-1].Checks
-		n := checkIndex(o.Id)
-		if n < 0 || n >= len(commands) {
-			continue
-		}
-		slotsFor(commands, n, required, slots, o.Id)
+	slots := make([]string, len(s.agreement().Checks))
+	for n, o := range selection.Checks(s.Design, k) {
+		slots[n] = o.GetId()
 	}
 	return slots
 }
@@ -188,18 +181,12 @@ func (c *Controller) reuseChecks(ctx context.Context, s *state, k *v1.Candidate)
 // record s owes. The last certain result decides, so a pass that a later run
 // contradicted is not used.
 func (from *state) exact(s *state, k *v1.Candidate, n int, host string) (*v1.CommandAttempt, *v1.Observation) {
-	required := s.agreement().Checks
 	for _, a := range slices.Backward(from.Attempts) {
 		if a.Candidate == "" || a.Origin != mandatoryOrigin || a.Ended == 0 || a.Cancel != "" || a.Host != host ||
 			a.Manifest.GetRevision() != k.Revision || a.Manifest.Environment != s.Environment.GetVersion() {
 			continue
 		}
-		commands := from.Agreements[a.Agreement-1].Checks
-		slots := make([]string, len(required))
-		if i := checkIndex(a.Id); i >= 0 && i < len(commands) {
-			slotsFor(commands, i, required, slots, a.Observation)
-		}
-		if slots[n] == "" {
+		if selection.Slot(from.Agreements[a.Agreement-1].Checks, checkIndex(a.Id), s.agreement().Checks) != n {
 			continue
 		}
 		at := slices.IndexFunc(from.Observations, func(o *v1.Observation) bool { return o.Id == a.Observation })
@@ -377,26 +364,6 @@ func (c *Controller) applyCheck(s *state, a *v1.CommandAttempt, o *v1.Observatio
 		s.checkHandoff(k)
 	}
 	s.offer(k)
-}
-
-func slotsFor(commands []string, n int, required, slots []string, id string) {
-	// Map the nth occurrence of a command to the nth required occurrence.
-	occurrence := 0
-	for _, prior := range commands[:n] {
-		if prior == commands[n] {
-			occurrence++
-		}
-	}
-	for j, cmd := range required {
-		if cmd == commands[n] && occurrence > 0 {
-			occurrence--
-			continue
-		}
-		if cmd == commands[n] {
-			slots[j] = id
-			break
-		}
-	}
 }
 
 func (c *Controller) advanceAttempt(ctx context.Context, s *state, a *v1.CommandAttempt) error {

@@ -18,8 +18,7 @@ const (
 	checkSlot = 2
 )
 
-// record reads one Design as the controller wrote it. Its rules for a current, accepted and checked Candidate are the
-// controller's own.
+// record reads one Design as the controller wrote it.
 type record struct {
 	*v1.Design
 	id string
@@ -109,9 +108,17 @@ func (r record) slot(o *v1.Observation) int {
 	if len(fields) <= checkSlot || o.Generation < 1 || o.Generation > int64(len(r.Agreements)) {
 		return -1
 	}
-	commands := r.Agreements[o.Generation-1].Checks
 	n, err := strconv.Atoi(fields[checkSlot])
-	if err != nil || n < 0 || n >= len(commands) {
+	if err != nil {
+		return -1
+	}
+	return Slot(r.Agreements[o.Generation-1].Checks, n, r.agreement().Checks)
+}
+
+// Slot maps the nth command of one list of checks to the same occurrence of that command in another. It is negative
+// when there is none.
+func Slot(commands []string, n int, required []string) int {
+	if n < 0 || n >= len(commands) {
 		return -1
 	}
 	nth := 0
@@ -120,7 +127,7 @@ func (r record) slot(o *v1.Observation) int {
 			nth++
 		}
 	}
-	for i, c := range r.agreement().Checks {
+	for i, c := range required {
 		if c != commands[n] {
 			continue
 		}
@@ -132,10 +139,14 @@ func (r record) slot(o *v1.Observation) int {
 	return -1
 }
 
-// checks returns why the Candidate's mandatory checks are not satisfied, and when the last of them was recorded.
-func (r record) checks(k *v1.Candidate) ([]Blocker, time.Time) {
-	required := r.agreement().Checks
-	latest := make([]*v1.Observation, len(required))
+// Checks returns the last Observation of each mandatory check of a Candidate, or nil where it is pending.
+func Checks(d *v1.Design, k *v1.Candidate) []*v1.Observation {
+	r, _ := newRecord(d)
+	return r.latest(k)
+}
+
+func (r record) latest(k *v1.Candidate) []*v1.Observation {
+	latest := make([]*v1.Observation, len(r.agreement().Checks))
 	for _, o := range r.Observations {
 		if !slices.Contains(k.Checks, o.Id) {
 			continue
@@ -144,13 +155,30 @@ func (r record) checks(k *v1.Candidate) ([]Blocker, time.Time) {
 			latest[n] = o
 		}
 	}
+	return latest
+}
+
+// Accepted reports whether a Candidate is current, accepted by its Review and checked. It is the one rule by which the
+// controller continues with a Candidate and by which the Candidate is ready to ship.
+func Accepted(d *v1.Design, k *v1.Candidate) bool {
+	r, ok := newRecord(d)
+	if !ok || k == nil {
+		return false
+	}
+	blockers, _ := r.readiness(k)
+	return !slices.ContainsFunc(blockers, unaccepted)
+}
+
+// checks returns why the Candidate's mandatory checks are not satisfied, and when the last of them was recorded.
+func (r record) checks(k *v1.Candidate) ([]Blocker, time.Time) {
+	required := r.agreement().Checks
 	var blockers []Blocker
 	var last time.Time
-	for n, o := range latest {
+	for n, o := range r.latest(k) {
 		switch {
 		case o == nil:
 			blockers = append(blockers, Blocker{BlockedCheck, "pending: " + required[n]})
-		case !passed(k, o):
+		case !Passed(k, o):
 			blockers = append(blockers, Blocker{BlockedCheck, "failed: " + required[n] + " (" + o.Id + ")"})
 		default:
 			last = later(last, instant(o.UnixMillis))
@@ -159,7 +187,8 @@ func (r record) checks(k *v1.Candidate) ([]Blocker, time.Time) {
 	return blockers, last
 }
 
-func passed(k *v1.Candidate, o *v1.Observation) bool {
+// Passed reports whether an Observation is a pass of one of the Candidate's mandatory checks.
+func Passed(k *v1.Candidate, o *v1.Observation) bool {
 	subject := o.Evidence.GetSubject()
 	return o.Actor == "controller" && subject.GetKind() == v1.SubjectKind_SUBJECT_KIND_CANDIDATE &&
 		subject.GetId() == k.Submission.Id && o.Generation >= k.Generation && o.ExitCode != nil && *o.ExitCode == 0 &&

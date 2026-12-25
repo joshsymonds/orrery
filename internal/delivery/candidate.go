@@ -9,6 +9,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
 	"github.com/joshsymonds/orrery/internal/delivery/publication"
+	"github.com/joshsymonds/orrery/internal/delivery/selection"
 	"github.com/joshsymonds/orrery/internal/delivery/workspace"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
@@ -168,7 +169,7 @@ func (s *state) correct(i *v1.Invocation, m *v1.Correction) error {
 }
 
 func (s *state) accepted(k *v1.Candidate) bool {
-	return s.current(k) && s.lastReview(k).GetConclusion() == v1.Conclusion_CONCLUSION_ACCEPTED && s.checksPassed(k)
+	return selection.Accepted(s.Design, k)
 }
 
 func (s *state) checksPassed(k *v1.Candidate) bool {
@@ -630,13 +631,7 @@ func (s *state) verifyInputs(ctx context.Context, i *v1.Invocation, k *v1.Candid
 }
 
 func passedCheck(k *v1.Candidate, id string, o *v1.Observation) bool {
-	sub := o.Evidence.Subject
-	return o.Id == id && o.Actor == controllerActor && sub.GetKind() == candidateKind &&
-		sub.Id == k.Submission.Id &&
-		o.Generation >= k.Generation &&
-		o.ExitCode != nil &&
-		*o.ExitCode == 0 &&
-		o.Revision == k.Revision
+	return o.Id == id && selection.Passed(k, o)
 }
 
 func (s *state) publishable(k *v1.Candidate) bool {
