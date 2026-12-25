@@ -108,7 +108,7 @@ func (c *Controller) carry(ctx context.Context, l *lane, b *v1.ShippingBatch, de
 		return c.combine(ctx, b, designs)
 	case host == nil:
 		return nil
-	case r == nil && !combined && b.State == batchActive:
+	case r == nil && b.State == batchActive && host.publishable(host.carries(b)):
 		return c.admitBatch(ctx, b)
 	case b.State == batchDissolved && len(r.GetAttempts()) == 0:
 		return c.releaseBatch(ctx, b, designs)
@@ -149,15 +149,26 @@ func (c *Controller) finishBatch(
 	return nil
 }
 
-// admitBatch starts the Release of an unchanged Candidate in its own Design.
+// carries returns the Candidate with which this record ships a batch. A
+// combination has none before it is assembled.
+func (s *state) carries(b *v1.ShippingBatch) *v1.Candidate {
+	if s.combination() != nil {
+		return s.candidate(s.change(combinationChange).GetCandidate())
+	}
+	return s.candidate(b.Candidate)
+}
+
+// admitBatch starts the Release of an accepted Candidate that has the target.
+// A combination is offered once, when it is accepted. If it was set aside
+// since, its Release was withdrawn, and this starts a new one.
 func (c *Controller) admitBatch(ctx context.Context, b *v1.ShippingBatch) error {
 	stop := ""
 	err := c.change(ctx, b.Host, func(s *state) bool {
-		k := s.candidate(b.Candidate)
+		k := s.carries(b)
 		if !s.publishable(k) || s.closed() {
 			return false
 		}
-		switch r := s.release(b.Candidate); {
+		switch r := s.release(k.Submission.Id); {
 		case r == nil:
 		case r.Batch == b.Id || r.Failure == "" && r.Released:
 			return false
@@ -167,13 +178,13 @@ func (c *Controller) admitBatch(ctx context.Context, b *v1.ShippingBatch) error 
 			// It wrote before the project entered the queue, or in a batch that
 			// ended early. Its receipts stay and the rest follows.
 			r.Batch, r.Revision = b.Id, k.Revision
-			c.history(s, controllerActor, "", "admitted to "+b.Id, b.Why, subject(releaseKind, b.Candidate))
+			c.history(s, controllerActor, "", "admitted to "+b.Id, b.Why, subject(releaseKind, k.Submission.Id))
 			return true
 		default:
 			stop = s.withdraw(r)
 		}
 		s.admitRelease(b, k, b.Destinations)
-		c.history(s, controllerActor, "", "admitted to "+b.Id, b.Why, subject(releaseKind, b.Candidate))
+		c.history(s, controllerActor, "", "admitted to "+b.Id, b.Why, subject(releaseKind, k.Submission.Id))
 		return true
 	})
 	return c.stopWithdrawn(ctx, b, stop, err)

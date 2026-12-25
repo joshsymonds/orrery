@@ -203,7 +203,8 @@ func (y *yard) edit(id string, apply func(*state)) {
 	}
 }
 
-// accept records the accepting decision of an independent Review.
+// accept records the accepting decision of an independent Review. Like the
+// controller, it offers the Candidate once.
 func (y *yard) accept(id string) {
 	y.t.Helper()
 	y.edit(id, func(s *state) {
@@ -220,6 +221,7 @@ func (y *yard) accept(id string) {
 		r := s.lastReview(k)
 		r.Stage, r.Sealed, r.Execution = "decision", y.Controller.now().UnixMilli(), decision.Id
 		r.Assignments, r.Conclusion = []string{decision.Id}, v1.Conclusion_CONCLUSION_ACCEPTED
+		s.offer(k)
 	})
 }
 
@@ -272,11 +274,6 @@ func (y *yard) pass(id string) {
 	s, err := y.load(ctx, id)
 	if err != nil {
 		y.t.Fatal(err)
-	}
-	for _, k := range s.Candidates {
-		if s.current(k) && s.combination() != nil {
-			s.offerRelease(k)
-		}
 	}
 	if err = errors.Join(y.shipments(ctx, s), y.commands(ctx, s)); err != nil {
 		y.t.Fatal(err)

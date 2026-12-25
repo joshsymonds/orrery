@@ -136,7 +136,8 @@ batch comes back, with everything it has done, as soon as it can go on and the t
 cannot. After a correction it keeps its place, so that later work cannot move the base under it again and again.
 
 A batch is set aside only while it has written nothing. Its Release is then withdrawn and planned again when it comes
-back, so that it replaces what the destinations hold by then. A stopped rollout keeps its plan until it is decided.
+back, so that it replaces what the destinations hold by then. Its acceptance stands and is not repeated. A stopped
+rollout keeps its plan until it is decided.
 
 A single Candidate is also combined with the target when the target moved past its base. If the base moves while a
 rollout is half done, the destinations that are left get a new combination. Candidates never share a batch if they go to

@@ -193,5 +193,16 @@ except where the table names a control.
 | A corrected combination keeps its place during a failed check | TestFailedCheckKeepsThePlace | Control: without the rule it is set aside again. |
 | Records and view | TestReleaseLeavesNewerWorkOpen, TestViewShowsOldAsideBatch | A newer Candidate's Change counted as released. An old batch that was set aside was not shown. |
 
+### Correction to resuming a combination · 25 December 2026
+
+Review of `b711fbb5a` found that an accepted combination kept its target without a Release after it came back. The test
+helper had offered the Release on every pass, which the controller does only once, at acceptance. The helper now does the
+same.
+
+| Behavior | Tests | First observed failure |
+|---|---|---|
+| An accepted combination that comes back is planned for what the destination holds by then, and written once | TestResumedCombinationIsPlannedAgain, TestResumedCombinationStaysOpen | It had its target and no Release. |
+| One without an acceptance, or with a changed member, does not ship | TestResumedCombinationAwaitsItsAcceptance, TestStaleCombinationStaysWithdrawn | Both passed before the correction. They guard it. |
+
 These results cover controller behavior and scripted decisions. No model, hosted runner, remote host or real
 deployment took part. `scripts/hosted-ci.sh` ran only against a fake `gh`.
