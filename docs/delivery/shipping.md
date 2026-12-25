@@ -1,6 +1,6 @@
 # Shipping across Designs
 
-[Delivery specification](../delivery.md) · Running behavior, 24 December 2026.
+[Delivery specification](../delivery.md) · Running behavior, 25 December 2026.
 
 A project that states a shipping policy gets one release queue per repository. Orrery decides from the current
 records which accepted Candidates ship next, when, and why. The Shipper carries out that decision. Each Director
@@ -63,9 +63,9 @@ force supplies the policy for the whole repository. The view names its Git blob 
 | Setting | Meaning | When it is absent |
 |---|---|---|
 | `waitSeconds` | The longest that ready work waits for a companion somebody named | No wait |
-| `limit` | The most entries in one batch | No limit, but see `interface` |
+| `limit` | The most entries in one batch. The owner can lower it, but cannot raise it above what `interface` allows. | No limit, but see `interface` |
 | `windows` | When a write may start | Always |
-| `base` | The full name of a ref whose commit a Candidate must contain | The revision last released from here |
+| `base` | The full name of a ref whose commit a Candidate must contain | The revision that each destination has from here. Work that would need two unrelated ones waits, and the view asks for a `base`. |
 | `interface` | Checks that exercise combined sources together. Without one, batches hold one entry. | One entry |
 | `stages` | The [destinations](shipping-effects.md#a-destination) in rollout order. The path identifies one, and `id` is optional. Leave out `expect`: Orrery reads it. | No publisher, so nothing ships |
 | `artifact` | How to get an executable Git does not track. `trusted` is a directory of accepted packages named by their SHA-256. | Only a tracked executable ships |
@@ -86,24 +86,28 @@ echo '{"designId":"list","part":"shipping"}' | orrery delivery inspect
 echo '{"designId":"list","generation":1,"operationId":"freeze","shipping":{"text":"Nothing before the demo","hold":true,"repository":true,"until":1798200000000}}' | orrery delivery control
 echo '{"designId":"list","generation":1,"operationId":"thaw","shipping":{"text":"The demo is over","withdraw":"freeze"}}' | orrery delivery control
 echo '{"designId":"list","generation":1,"operationId":"urgent","shipping":{"text":"Ship outside the window","ignoreWindows":true}}' | orrery delivery control
+echo '{"designId":"list","generation":1,"operationId":"apart","shipping":{"text":"Ship these one by one","dissolve":"ship-1f0c…-batch-2"}}' | orrery delivery control
 echo '{"designId":"list","generation":1,"operationId":"back","rollout":{"candidate":"fixed","reason":"Smoke fails","rollback":["/srv/canary/app"]}}' | orrery delivery control
 ```
 
 | Control | What it does |
 |---|---|
-| `shipping` | One instruction: `hold`, `waitSeconds`, `limit`, `windows`, `ignoreWindows` or `approve`. It covers the Design, or one `change`, one `destination` or, with `repository`, every Design of the project. `from` and `until` bound it in Unix milliseconds. `withdraw` ends an earlier one by its operation ID, or by its ID in the view, such as `list/freeze`, from another Design. |
-| `grant` | As before. `expires` ends it at a time. `revoke` removes authority for the named destinations. |
-| `rollout` | Answers a stopped rollout. Without `rollback` it looks again, repeats a failed build or retrieves a named package again. None of these happens without a decision. With `rollback` it restores those destinations, once their own approval is there. |
+| `shipping` | One instruction: `hold`, `waitSeconds`, `limit`, `windows`, `ignoreWindows` or `approve`. It covers the Design, or one `change`, one `destination` or, with `repository`, every Design of the project. `from` and `until` bound it in Unix milliseconds. `withdraw` ends an earlier one by its operation ID, or by its ID in the view, such as `list/freeze`, from another Design. `dissolve` ends an unfinished batch by its ID. Its members then ship one at a time, and a single member waits for a new grant. |
+| `grant` | As before, and decided for each destination by itself. `expires` ends it at a time. `revoke` removes authority for the named destinations. A grant for fewer destinations narrows a Release that has written nothing. |
+| `rollout` | Answers a stopped rollout. Without `rollback` it looks again, repeats a failed build or retrieves a named package again. None of these happens without a decision. With `rollback` it restores those destinations, once their own approval is there. A hold also stops a rollback. |
+| `discovery` | On a combination whose Review ran out, it gives a new allowance of the default size. |
 
 The view shows for each target what is Ready and Coming, with exact Changes, blockers and dependencies. It gives the
-decision, the reason, the rules with their sources and the next wake time. Under `batches` it shows members, receipts,
+decision, the reason, the rules with their sources and the next wake time. Its `version` counts the queue's decisions, so
+`afterVersion` waits for the next one. Under `batches` it shows members, receipts,
 health, and the builds, checks and Reviews that a combination took, for every unfinished batch and the latest ten. `obligations` lists what every open Design of the
 repository still owes. A conversation that owns one Design can read this view, so it can see the names of others there.
 
 ## What the roles do
 
 - **A Director or an Engineer** records with `relate` that a Change ships with another (`companion`), after it
-  (`requires`) or apart from it (`conflicts`). Orrery infers no relation from timing or file names.
+  (`requires`) or apart from it (`conflicts`). The same role can end one with `withdraw`. Orrery infers no relation from
+  timing or file names.
 - **An Engineer or a Shipper** reads what a Candidate lacks with part `acceptance` and its ID, and asks for it with
   `request`. A repeated request starts nothing.
 - **A Shipper** starts when a write is permitted, not when the work is accepted. One `publish` carries the plan as far
@@ -114,21 +118,41 @@ repository still owes. A conversation that owns one Design can read this view, s
 
 Two accepted Candidates that were never tried together become a new Candidate, with the batch as its record. Read it
 under the batch ID, such as `ship-1f0c…-batch-2`. It owes every check of its sources and the policy's interface checks,
-and gets one bounded Review with no more allowance than its sources have left. The sources keep their acceptance.
+with the longest timeout among them. It gets one bounded Review with no more allowance than its sources have left. When
+the same work is combined again, it has what the earlier combination left. The sources keep their acceptance.
+
+A check that passed on the same revision, command and environment is not run again. The new Candidate gets an Observation
+that names the first one.
 
 A merge conflict or a failed check starts **one** Engineer on the combination. The sources' Engineers are not
-disturbed. The correction needs its own checks and verdict. Nobody directs a combination, so what its Engineer cannot
-decide goes to the owner and shows under the batch as `notices`.
+disturbed. The correction may touch any path, and needs its own checks and verdict. The checks are those of the policy
+under which the batch froze. Nobody directs a combination, so what its Engineer cannot decide goes to the owner and shows
+under the batch as `notices`.
 
-A single Candidate also goes through this when the target moved past its base. Candidates never share a batch if they go
-to different destinations, deliver different files, were checked in different environments or belong to one Design.
+**A batch that nobody can move on now does not hold up other work.** It may wait for a correction, a hold, a decision
+about its Review or sources that cannot be assembled. If other work could ship meanwhile, the batch is set `aside` and
+the target goes to that work. The batch comes back, with everything it has done, as soon as it can go on and the target
+is free. After a correction it keeps its place, so that later work cannot move the base under it again and again.
+
+A single Candidate is also combined with the target when the target moved past its base. If the base moves while a
+rollout is half done, the destinations that are left get a new combination. Candidates never share a batch if they go to
+different destinations, deliver different files or were checked in different environments.
 
 ## One Release for several Designs
 
 The record that ships a batch holds the one Release. Every other member Design gets the same receipts, with the same
 effect IDs, each in its own commit. A restart in between continues with the Designs that lack them. **Released** and
-health are separate facts. Each Director is started once, reads both and decides for its own Design. A receipt or
+health are separate facts. Each Director is started once, when both are known, and decides for its own Design. A receipt or
 hosted result that arrives after Delivered is added to the history and starts nothing.
+
+## After a rollback
+
+A batch whose software was removed everywhere is dissolved, and nothing counts as shipped by it. The same members do not
+ship again until one of them changes or the owner grants one again. If some destination still has the software, the batch
+names it, and it stays the base there.
+
+A Release also finishes what it began after its Design was amended and its Candidate retained. If a Design ends while the
+result of a write is unknown, Orrery reads the destination and records the result, and writes nothing.
 
 ## Hosted checks
 
@@ -136,15 +160,21 @@ A `hosted` command starts with the rollout, on a clean checkout of the released 
 who assembled the Candidate, with the tested revision. For a combination that is the last source in the batch. Every
 mandatory check of the agreement still has to pass before anything is written.
 
-This repository's own policy runs [`scripts/hosted-ci.sh`](../../scripts/hosted-ci.sh), which follows the GitHub run of
-the revision. It defines no stages, so Orrery cannot publish itself until the owner adds a publisher that can.
+A command that exits with 75 found nothing to report. That is `no result`, not a failure: the owner gets a notice and no
+Engineer does. A combination stays open until its hosted checks end.
+
+This repository's own policy runs [`scripts/hosted-ci.sh`](../../scripts/hosted-ci.sh), which waits up to half an hour for
+the GitHub run of the revision and then follows it. It defines no stages, so Orrery cannot publish itself until the owner adds a publisher that can.
 
 ## Limits
 
 - `local-executable` on the controller's host is the only publisher. The journeys use separate directories as hosts.
 - A repository is recognized by the exact path in the agreement. Two checkouts of one project are two queues.
-- A batch competes for its first destination in stage order. Windows apply to the batch, holds to each destination.
+- A batch competes for its first destination in stage order. Before each write, the grant, holds, windows and base of
+  that destination are read again.
+- A batch waits in place while its Review simply runs. Only one that needs somebody is set aside.
 - A named package is tied to its source by the Engineer's submission and the Review. Orrery verifies its digest only.
 - A moved base is noticed at the next record change or before a write. No ref is watched.
-- `Equate`, which records that evidence covers a changed subject, is not offered to roles. A changed subject gets fresh checks.
+- A destination that is offline is looked for once a minute.
+- A changed revision gets fresh checks. No role can declare that earlier evidence covers it.
 - Finished batches stay in the queue's record. Nothing prunes them, or the packages kept for rollback.

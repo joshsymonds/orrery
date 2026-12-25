@@ -141,6 +141,26 @@ func TestPreservedEnvironmentKeepsExactEvidence(t *testing.T) {
 	p.accept(p.inspect(ref(d)), false)
 }
 
+// A check that ran before attempts were recorded still decides for its own Candidate, as it does for the controller. It
+// proves nothing about another one, because nobody can say where it ran.
+func TestCheckFromBeforeAttemptsWereRecorded(t *testing.T) {
+	t.Parallel()
+	p := newProject(t)
+	revision := p.emitter()
+	d := p.accepted("alpha", revision)
+	d.Attempts, d.Observations[0].Attempt = nil, ""
+	p.accept(p.inspect(ref(d)), true)
+	p.assemble(p.plan("batch-1", d, p.accepted("beta", p.reader())))
+	other := p.design("gamma", revision)
+	if got := item(p.inspect(ref(other)), acceptance.KindCheck); got.Standing != acceptance.Missing {
+		t.Fatalf("a check without an environment counts for another Candidate: %+v", got)
+	}
+	d.Observations[0].ExitCode = proto.Int32(1)
+	if got := item(p.inspect(ref(d)), acceptance.KindCheck); got.Standing != acceptance.Failed {
+		t.Fatalf("the failure stands %s", got.Standing)
+	}
+}
+
 // A second Design that arrives at the same commit reuses its checks, not its Review.
 func TestExactRevisionReusesChecks(t *testing.T) {
 	t.Parallel()

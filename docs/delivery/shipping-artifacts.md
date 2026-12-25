@@ -1,9 +1,9 @@
 # Promoting accepted artifacts
 
 Package `internal/delivery/artifacts` takes one accepted Candidate configuration to verified bytes and
-carries those bytes unchanged to each destination store. Destinations receive content. They never build
+hands them unchanged to a publisher. Destinations receive content. They never build
 or run a suite. The [shipping controller](shipping.md) uses it to establish an executable that Git does not
-track. It then installs through the [rollout](shipping-effects.md) and does not call `Distribute`. [Durable execution](durable-execution.md) describes the command service it builds on.
+track. It then installs through the [rollout](shipping-effects.md), which verifies each destination. [Durable execution](durable-execution.md) describes the command service it builds on.
 
 ## What is pinned
 
@@ -23,7 +23,7 @@ checks only that it is for the requested revision, and that an accepted artifact
 |---|---|
 | `retrieving` | `Advance` looks in the holdings, then reads trusted storage once and verifies the content. |
 | `building` | `Advance` submits the decided build, or collects its result. It never waits for it. |
-| `ready` | The digest is established and verified. `Distribute` and `Open` work. |
+| `ready` | The digest is established and verified. `Open` works. |
 | `failed` | Nothing, until `Retry` names the last build or a request brings an accepted artifact. |
 | `uncertain` | The same. The end of the build was not seen, so it may have had effects. |
 
@@ -35,10 +35,8 @@ A build runs in a clean checkout and leaves its output in staging with a final r
 when the exit is 0, the reported revision, environment and platform match the `Input`, and the output is a
 regular file. The controller then copies it into its holdings under its digest.
 
-`Distribute` takes the digest the caller decided to publish. Each destination is read first, sent the
-content only if it lacks it, and read back afterwards. The read decides the outcome, so a lost reply does
-not cause a second send. One destination's failure leaves the others alone. `Open` gives a publisher a file
-that was verified through the same descriptor.
+`Open` takes the digest the caller decided to publish and gives a publisher a file that was verified through the
+same descriptor.
 
 ## What the controller supplies
 
@@ -47,10 +45,11 @@ that was verified through the same descriptor.
 - **`Commands`.** `Submit` must start nothing when it sees an ID again. `Inspect` reports `unknown`, `running`,
   `exited` or `lost`. Report a stopped or uncertain attempt as `lost`. The released capture action provides
   this for the agreed base only. A Candidate revision needs an attempt that the controller creates.
+- **`Turns`.** Share one between all Services that use the same holdings, so that one request retrieves for all.
 - **Directories.** Keep the holdings, and staging that the build host can write, private and across upgrades.
 - **Wakes.** Call `Advance` after `Request`, when a build ends, and on startup for each Record whose
   `Outstanding` is true. Commit notices to the listed consumers in the controller's own transaction.
-- **Authority.** Check that the acceptance is current and publication is authorized before `Distribute`. Pause
+- **Authority.** Check that the acceptance is current and publication is authorized before `Open`. Pause
   by not calling. `Retry` carries a decision that somebody made.
 
 A scheduler can implement `Commands` later. The local command service is enough.
@@ -62,37 +61,37 @@ either side of the submission finds the same ID. Once the service has confirmed 
 the Record uncertain and never starts another. A deadline is fixed when the build is decided. An unreachable
 storage or command service is an error from `Advance`, and calling again is safe.
 
-Builds, fetches and sends are counted before each starts. A crash can count one that never began. It cannot
+Builds and fetches are counted before each starts. A crash can count one that never began. It cannot
 omit one.
 
 ## Evidence
 
 Tests are in `internal/delivery/artifacts` and use only exported interfaces and disposable directories. They
-count effects at the boundary: lines a build appends, opens of trusted storage and receives at each store.
+count effects at the boundary: lines a build appends and opens of trusted storage.
 
 | Test | Measured |
 |---|---|
-| TestAcceptedBytesReachEveryStoreUnchanged (J1, J7) | Eight concurrent advances and two distributions: 1 fetch, 0 builds, 3 stores with the accepted digest, 1 send each. |
-| TestSourceBuildsOnceAcrossARestart (J7) | 18 requests for 3 consumers, 12 before and 6 after a controller restart during the build: 1 build, 0 fetches, 3 verified stores. |
+| TestAcceptedBytesAreFetchedOnce (J1, J7) | Eight concurrent advances, each from its own Service: 1 fetch, 0 builds, the accepted bytes. Without shared `Turns` it is 8 fetches. |
+| TestSourceBuildsOnceAcrossARestart (J7) | 18 requests for 3 consumers, 12 before and 6 after a controller restart during the build: 1 build, 0 fetches, the accepted bytes. |
 | TestEachConfigurationBuildsOnce | 2 configurations with 2 consumers each: 2 builds. |
 | TestRequestRefusals | Stale acceptance, another platform, a second digest or a reused consumer: refused with no effect. |
-| TestCorruptStorageIsRefused, TestMissingAcceptedBytes | Tampered bytes are never sent. Lost bytes come back only from a build that reproduces them. |
+| TestCorruptStorageIsRefused, TestMissingAcceptedBytes | Tampered bytes are never handed out. Lost bytes come back only from a build that reproduces them. |
 | TestUncertainBuildWaitsForADecision | A lost build stays uncertain through restarts. One decision gives one more build. |
 | TestBuildResultMustMatchItsInputs | Wrong revision, platform or environment, a nonzero exit and a missing output all fail. |
 | TestSubmissionSurvivesALostCommit, TestCollectionSurvivesACrash | 1 build after a crash on either side of submission and of collection. |
 | TestDeadlineDoesNotMoveOnRestart | On a driven clock the deadline holds, and nothing is submitted after it. |
-| TestDistributionReadsBackEveryStore, TestRetrievalRecovers | A lost reply costs no second send. A damaged store is reported and repaired by one. Lost holdings cost one fetch. |
+| TestRetrievalRecovers | Unreachable storage settles nothing. Lost holdings cost one fetch. |
 
 The first run failed in every test, against an interface with no behavior. After the implementation, eleven
-single faults were put into it one at a time, such as building per consumer, always fetching, trusting a
-reply and repeating a lost build. Each made at least one of these tests fail.
+single faults were put into it one at a time, such as building per consumer, always fetching and
+repeating a lost build. Each made at least one of these tests fail.
 
 ## Limits
 
 - TestSourceBuildsOnceAcrossARestart runs the real controller, PostgreSQL record and detached worker. Its
   Engineer is written to the store by the fixture, not commissioned through the owner, and its Ledger is a
   locked file. The combined journeys have to cover the controller's own persistence and dispatch.
-- One retrieval per artifact holds within one `Service`. Two controllers sharing holdings could each fetch.
+- One retrieval per artifact holds within one `Turns`. Two controllers sharing holdings could each fetch.
   The content stays correct.
 - An artifact is one regular file. Package a directory as an archive.
 - The deadline is enforced by the command service. The package only refuses to submit after it.

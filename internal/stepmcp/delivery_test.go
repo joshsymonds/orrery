@@ -134,6 +134,9 @@ func TestDeliverySchemasConstrainTheirChoices(t *testing.T) {
 			t.Errorf("unexpected acceptance choice on %s: %t", action, ok)
 		}
 	}
+	if got := act.Properties["relate"].Required; !slices.Equal(got, []string{"reason"}) {
+		t.Errorf("relate requires %v, so a relation cannot be withdrawn by its ID and a reason alone", got)
+	}
 	if len(act.Required) != 3 || act.MinProperties != 4 || act.MaxProperties != 4 {
 		t.Errorf("delivery_act requires %v and admits %d to %d properties, want three and one action", act.Required,
 			act.MinProperties, act.MaxProperties)

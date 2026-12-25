@@ -1,6 +1,6 @@
 # Shipping selection
 
-**Library behavior · 24 December 2026.** `internal/delivery/selection` says which accepted work should ship next to
+**Library behavior · 25 December 2026.** `internal/delivery/selection` says which accepted work should ship next to
 one destination of one repository, when, and why. It is a pure Go package. It reads records, returns a decision and
 writes nothing. The [shipping controller](shipping.md) keeps its state, calls it for each target and checks it again
 before each write. Assembly, acceptance of the assembly and the external effect belong to the controller.
@@ -11,8 +11,9 @@ A decision covers membership and timing. **It is never authority to publish and 
 
 | Call | Use |
 |---|---|
-| `selection.Targets` | List the repository and destination pairs that open Designs name. Add any that only a grant names. |
 | `selection.Decide` | Project the queue, keep or freeze the batch, and return a `Decision` and the next `State`. |
+| `selection.Check` | Say whether the rules let some work write to one destination now, for a publication or a rollback. |
+| `selection.Accepted` | Say whether a Candidate is current, accepted and checked. The controller uses the same rule. |
 | `selection.Validate` | Check timing again immediately before each external effect. A refusal is a `selection.RefusedError`. |
 | `selection.Finish` | End the frozen batch as `released` or `dissolved`. |
 
@@ -30,12 +31,12 @@ For each target the caller:
    ends without it.
 
 `State` survives a JSON round trip. It holds the first readiness and fixed deadline of each revision, the frozen batch,
-the batch counter and the Changes shipped. Use the repository path exactly as the agreements spell it.
+the batch counter and the Changes shipped. `Met` adds required Changes that shipped where these records do not show it,
+such as from a closed Design or to other destinations. Use the repository path exactly as the agreements spell it.
 
 ## Ready and Coming
 
-**Ready** is work whose current Candidate has an accepting Review and passing mandatory checks, by the controller's own
-rules. Entries are ordered by first readiness. An entry can still have blockers. **Coming** is other work on its way to
+**Ready** is work whose current Candidate has an accepting Review and passing mandatory checks. Entries are ordered by first readiness. An entry can still have blockers. **Coming** is other work on its way to
 the target, with what it lacks. An arrival is uncertain unless a relation gives a time that has not passed.
 
 | Blocker | What removes it |
@@ -75,6 +76,7 @@ batch has no room. `Companions` explains each answer.
 
 A `selection.Policy` has a version and a scope of a repository, a destination or both. The most specific one applies
 whole. It sets the publisher, the longest wait in seconds, the batch limit and the daily windows with their time zone.
+Its ceiling is a limit that no instruction can raise.
 Without a policy, work never waits, batches are unlimited, every hour is open and the missing publisher blocks effects.
 
 A `selection.Instruction` is an owner's instruction, scoped to a repository, destination, Design or Change and to a
@@ -99,8 +101,9 @@ The deadline is first readiness plus the wait in force when the work was first s
 later, including after a restart, a repeated check, a new policy or a longer instruction. Use a hold to delay work.
 
 A batch can freeze while the window is closed. The action is then `scheduled` and `Wake` is the next time that every
-window, hold and grant permits the whole batch. A target has one frozen batch at a time. An urgent exception for other
-work therefore needs the scheduled batch to be dissolved first.
+window, hold and grant permits the whole batch. A target has one frozen batch at a time. The controller keeps the
+frozen batch of work that it sets aside, and gives it back later. An urgent exception for other work needs the scheduled
+batch to be dissolved first.
 
 A member that is superseded, withdrawn or found to conflict blocks its batch. Record the conflict or hold **before**
 dissolving, or the next decision selects the same batch again. Dissolved members keep their first readiness.
@@ -117,6 +120,3 @@ to a disposable local file.
 | 2 | TestJourneyCompanion | Late companion joins, both freeze, a third cannot | Acceptance of the assembly, one Release linked to both Designs |
 | 3 | TestJourneyStalledCompanion | Original deadline across restarts, next opening, each blocked effect | Real timers and process restarts |
 | 4 | TestJourneyMovedBase | Stale base refused, conflict recorded, unrelated work ships, correction needs acceptance | Routing the conflict to one Engineer |
-
-The rules for an accepted Candidate repeat those of the controller, which imports this package rather than the reverse.
-A change to either must keep them equal.

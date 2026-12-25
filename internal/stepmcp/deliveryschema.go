@@ -56,7 +56,7 @@ func deliveryRequired() map[protoreflect.Name][]string {
 		"Capture":              {"argv"},
 		"RetryChecks":          {"candidates"},
 		"Package":              {"digest", "size"},
-		"ShippingRelation":     {"kind", "change", "withDesign", "withChange", "reason"},
+		"ShippingRelation":     {"reason"},
 		"RolloutDecision":      {"reason"},
 		"DiscoveryGrant": {
 			"candidate",

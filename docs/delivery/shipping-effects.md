@@ -1,7 +1,7 @@
 # Guarded publication and staged rollout
 
 [Delivery specification](../delivery.md) · Behavior of `internal/delivery/publication` and `internal/delivery/rollout`,
-24 December 2026. These packages carry out a frozen Release on destinations of this machine. The controller decides what
+25 December 2026. These packages carry out a frozen Release on destinations of this machine. The controller decides what
 is frozen, supplies authority and storage, and links receipts to Designs. It uses the rollout for projects with a
 [shipping policy](shipping.md). Without one, the Shipper installs a tracked executable as the
 [operator guide](operator.md) describes.
@@ -29,6 +29,7 @@ stores and passes back.
 | `Save` | Make the State durable, and refuse a `Version` that is not one more than the version held. |
 | `Permit` | Decide freshly whether one write may happen: grants, policy, window, hold, required checks, assembly and base. Return the approvals in force and when the permit ends. |
 | `Retrieve` | Write the accepted bytes, from trusted storage or one shared build. A tracked executable needs no retrieval. |
+| `Outside` | Optional. Run one activation or verification, which can last as long as its deadline. The controller lets decisions about the same Design go on meanwhile. |
 | `Report` | Pass on a receipt, a health result, a stop or the Release. The same event ID returns until it is accepted once. |
 
 `Permit` is asked twice for each write: before anything is prepared, and again after the intent is saved, with only the
@@ -41,6 +42,7 @@ CI that is still pending, is simply not a reason to refuse.
 | `Advance` | Goes as far as is possible now, then returns with the rollout complete, stopped or waiting. |
 | `Retry` | Answers a stop. The next `Advance` examines the failed or uncertain part again, with a new deadline. |
 | `Rollback` | Requests that named destinations be restored. Nothing more is published for this Release. |
+| `ReadBack` | Establishes the result of a write that is unknown, and writes nothing. It serves a Release that may not go on. |
 
 `Advance` does not sleep. Call it again at the earliest `Wait.Until`, or when the cause of a wait may have changed: a
 grant, a hold, a destination that is back. After a restart, call it with the recorded State. A complete or stopped rollout
@@ -74,7 +76,8 @@ returns unchanged, without running checks. A decision has an ID, so a repeated r
 ```
 
 - `local-executable` is the only publisher. It replaces one file in one step, in a directory this user owns.
-- `expect` is a digest or `absent`. `publication.Look` reads the current one.
+- `expect` is a digest or `absent`. `publication.Look` reads the current one. It stays empty for a destination that is
+  offline, and the first look that reaches it settles what is replaced.
 - `optional` lets later stages go on while the destination is offline. A required one stays outstanding, holds back later
   stages and prevents Released until it returns. Offline means that the directory of the path is not there.
 - `running` identifies the software in use. With `pidFile` the kernel's copy of the running program is hashed, so a process

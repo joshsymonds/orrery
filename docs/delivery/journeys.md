@@ -153,5 +153,30 @@ a finished combination lost its check and Review counts in the view.
 A first controller sent every release through the queue. Existing delivery journeys then failed or hung, because a
 project that had stated no timing now waited for it. Only a policy, an instruction or a relation starts the queue now.
 
+### Corrections after the combined Review · 25 December 2026
+
+Independent Review of `5adc6ea03` asked for 69 corrections. Component tests for the controller's part are in
+`shipping_batches_test.go` and `shipping_writes_test.go`. The new files were copied onto `72e1ad1f9`, the revision before
+the corrections, together with the new generated records and the name of the state `aside`. Of 44 tests there, 43 failed
+for the behavior they name. All pass now.
+
+| Behavior | Tests | First observed failure |
+|---|---|---|
+| Work that somebody has to move on does not hold up other work | TestConflictLetsOtherWorkShip, TestHeldBatchLetsOtherWorkShip, TestReviewAllowanceOfCombinations | The impeded batch kept the target and nothing else shipped. |
+| The owner and the roles can undo what they said | TestOwnerDissolvesBatch, TestRelationIsWithdrawn, TestGrantNarrowsAWaitingRelease | No control existed, or the grant was refused. |
+| Authority, holds and approvals apply to each destination | TestGrantCoversOneDestination, TestApprovalCoversEveryMember, TestRollbackObeysHolds | The software was installed without them. |
+| The base is what each destination has | TestBaseOfLaterStage, TestBaseMovesDuringRollout, TestRemovedSoftwareIsNoBase | A newer program would have been replaced, or the batch stayed frozen for good. |
+| A rollback ends as it was reported | TestRestoredBatchStaysOut, TestPartialRollbackStaysOpen, TestRollbackGoesOn | The removed software was installed again at once, or the rollback stopped half way. |
+| Offline destinations | TestAwayDestinationIsReachedLater, TestOptionalDestinationReturns | No Shipper started, or the returned destination never got the software. |
+| The Director judges with health known | TestDirectorWaitsForHealth, TestLostWriteOfWithdrawnDesign, TestLateHostedResult | The Director started during the health check. A late result was lost. |
+| Decisions during a long health check | TestRevocationDuringHealthCheck | The owner's revocation waited for the check to end. |
+| No repeated work | TestExactCheckRunsOnce, TestCombinationReusesItsSource, TestLaneReadsNoHistory, TestMovedBaseLeavesTheControllerQuiet | The same check ran twice or three times. Two records woke each other without end. |
+
+TestLinkingResumesBetweenMembers passed at once. It closes a gap in Journey 10: the controller stops after it linked one
+Design and before the other. No earlier test controlled that moment.
+
+The canary journey now covers a stale process and missing telemetry with one daemon. The journeys follow the queue by its
+version and no longer ask for it every few milliseconds.
+
 These results cover controller behavior and scripted decisions. No model, hosted runner, remote host or real
 deployment took part. `scripts/hosted-ci.sh` ran only against a fake `gh`.

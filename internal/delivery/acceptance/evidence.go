@@ -18,6 +18,8 @@ type proof struct {
 	host      string
 	passed    bool
 	reason    string
+	// unplaced marks a check from before attempts recorded where a check ran. Only its own Candidate can use it.
+	unplaced bool
 }
 
 // lookup finds an attempt or Observation by ID. IDs are unique only within one record.
@@ -66,7 +68,9 @@ func (r lookup) result(id Ref, revision, observation, sig string) proof {
 	}
 	p.Revision = o.Revision
 	a := r.attempt(o.Attempt)
-	if a == nil || a.Observation != o.Id || a.Manifest.GetRevision() != o.Revision {
+	if p.unplaced = o.Attempt == ""; p.unplaced {
+		a = &v1.CommandAttempt{Actor: o.Actor, Ended: o.UnixMillis, Manifest: &v1.InputManifest{}}
+	} else if a == nil || a.Observation != o.Id || a.Manifest.GetRevision() != o.Revision {
 		p.reason = "no attempt records the environment of " + observation
 		return p
 	}
@@ -194,7 +198,7 @@ func (x examination) check(o Obligation) Item {
 			continue
 		}
 		own := p.Subject == x.subject.Ref
-		if !x.subject.covers(o, p) {
+		if !x.subject.covers(o, p) && !(own && p.unplaced) {
 			if own {
 				i.Reason = fmt.Sprintf("%s ran in environment %q on %q, not %q on %q", p.Observation,
 					p.Environment, p.host, o.Environment, o.Host)
