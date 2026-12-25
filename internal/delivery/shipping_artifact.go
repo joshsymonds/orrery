@@ -357,7 +357,7 @@ func (c *Controller) rebuild(ctx context.Context, s *state, r *v1.Release, k *v1
 	if err != nil {
 		return fmt.Errorf("read the build: %w", err)
 	}
-	r.Waiting = ""
+	r.Waiting, r.Blocked = "", false
 	if named && (record.Phase != artifacts.Failed || len(record.Builds) == 0) {
 		return nil
 	}

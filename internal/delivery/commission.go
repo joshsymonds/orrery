@@ -536,6 +536,9 @@ func (c *Controller) control(ctx context.Context, s *state, m *v1.ControlRequest
 }
 
 func (c *Controller) shippingControl(ctx context.Context, s *state, m *v1.ControlRequest) error {
+	if b := s.combination(); b != nil && ownAuthority(m) {
+		return stale("a combination has no authority of its own; decide on its Designs: " + designsOf(b))
+	}
 	switch a := m.Action.(type) {
 	case *v1.ControlRequest_Grant:
 		return s.grant(ctx, m.OperationId, a.Grant, c.now())
@@ -548,6 +551,22 @@ func (c *Controller) shippingControl(ctx context.Context, s *state, m *v1.Contro
 	default:
 		return c.steer(ctx, s, owner, m.OperationId, m.GetRollout())
 	}
+}
+
+// ownAuthority reports a decision about one Design's own authority or timing.
+func ownAuthority(m *v1.ControlRequest) bool {
+	i := m.GetShipping()
+	return m.GetGrant() != nil || i != nil && !i.Repository && i.Dissolve == "" && i.Withdraw == ""
+}
+
+func designsOf(b *v1.ShippingBatch) string {
+	names := make([]string, 0, len(b.Members))
+	for _, m := range b.Members {
+		if !slices.Contains(names, m.Design) {
+			names = append(names, m.Design)
+		}
+	}
+	return strings.Join(names, ", ")
 }
 
 func (c *Controller) replaceEngineer(ctx context.Context, s *state, id string) error {

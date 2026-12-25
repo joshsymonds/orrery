@@ -93,6 +93,7 @@ func (c *Controller) combine(ctx context.Context, b *v1.ShippingBatch, designs [
 	last := b.Members[len(b.Members)-1]
 	lead := find(designs, last.Design)
 	s.record.Combination = proto.CloneOf(b)
+	s.record.Combination.Detail = ""
 	s.Sources = s.record.Combination.Members
 	s.Environment = proto.CloneOf(lead.Environment)
 	s.Generation, s.Execution, s.Agreements = 1, active, []*v1.AgreeRequest{a}
@@ -411,6 +412,9 @@ func (s *state) impediment() string {
 	b := s.combination()
 	if b == nil || b.Detail != "" {
 		return b.GetDetail()
+	}
+	if s.Execution == paused {
+		return "the combination is paused"
 	}
 	ch := s.change(combinationChange)
 	k := s.candidate(ch.GetCandidate())

@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -104,11 +103,11 @@ func (c *Controller) carry(ctx context.Context, l *lane, b *v1.ShippingBatch, de
 	host, r := find(designs, b.Host), hosted(designs, b)
 	combined := b.Host == b.Id
 	switch {
-	case host == nil && combined && unfinished(b):
+	case host == nil && combined && b.State == batchActive:
 		return c.combine(ctx, b, designs)
 	case host == nil:
 		return nil
-	case r == nil && b.State == batchActive && host.publishable(host.carries(b)):
+	case b.State == batchActive && host.awaitsRelease(b):
 		return c.admitBatch(ctx, b)
 	case b.State == batchDissolved && len(r.GetAttempts()) == 0:
 		return c.releaseBatch(ctx, b, designs)
@@ -158,20 +157,28 @@ func (s *state) carries(b *v1.ShippingBatch) *v1.Candidate {
 	return s.candidate(b.Candidate)
 }
 
+// awaitsRelease reports whether the accepted Candidate of a batch has no
+// Release for it yet. An earlier Candidate of a combination may have had one.
+func (s *state) awaitsRelease(b *v1.ShippingBatch) bool {
+	k := s.carries(b)
+	if !s.publishable(k) || s.closed() {
+		return false
+	}
+	r := s.release(k.Submission.Id)
+	return r == nil || r.Batch != b.Id && (r.Failure != "" || !r.Released)
+}
+
 // admitBatch starts the Release of an accepted Candidate that has the target.
 // A combination is offered once, when it is accepted. If it was set aside
 // since, its Release was withdrawn, and this starts a new one.
 func (c *Controller) admitBatch(ctx context.Context, b *v1.ShippingBatch) error {
-	stop := ""
-	err := c.change(ctx, b.Host, func(s *state) bool {
-		k := s.carries(b)
-		if !s.publishable(k) || s.closed() {
+	return c.change(ctx, b.Host, func(s *state) bool {
+		if !s.awaitsRelease(b) {
 			return false
 		}
+		k := s.carries(b)
 		switch r := s.release(k.Submission.Id); {
 		case r == nil:
-		case r.Batch == b.Id || r.Failure == "" && r.Released:
-			return false
 		case r.Failure != "" || r.Host != "" && len(r.Attempts) > 0:
 			s.shelve(r)
 		case len(r.Attempts) > 0:
@@ -181,13 +188,12 @@ func (c *Controller) admitBatch(ctx context.Context, b *v1.ShippingBatch) error 
 			c.history(s, controllerActor, "", "admitted to "+b.Id, b.Why, subject(releaseKind, k.Submission.Id))
 			return true
 		default:
-			stop = s.withdraw(r)
+			s.withdraw(r)
 		}
 		s.admitRelease(b, k, b.Destinations)
 		c.history(s, controllerActor, "", "admitted to "+b.Id, b.Why, subject(releaseKind, k.Submission.Id))
 		return true
 	})
-	return c.stopWithdrawn(ctx, b, stop, err)
 }
 
 // shelve keeps an ended Release of a Candidate beside the next one.
@@ -198,18 +204,11 @@ func (s *state) shelve(r *v1.Release) {
 	}
 }
 
-// withdraw removes a Release that wrote nothing. It returns the Shipper that
-// still has to be stopped, if one is running.
-func (s *state) withdraw(r *v1.Release) string {
+// withdraw removes a Release that wrote nothing. Its Shipper is responsible
+// for nothing then, so it does not start, or it is stopped.
+func (s *state) withdraw(r *v1.Release) {
 	s.Releases = slices.DeleteFunc(s.Releases, func(other *v1.Release) bool { return other == r })
 	delete(s.record.Rollouts, r.Candidate)
-	switch i := s.invocation(r.Execution); i.GetState() {
-	case queued:
-		i.State = retired
-	case running:
-		return i.Id
-	}
-	return ""
 }
 
 // outdated reports the plan of a batch that was set aside before it wrote
@@ -221,29 +220,19 @@ func outdated(designs []*state, b *v1.ShippingBatch) bool {
 }
 
 // discardPlan withdraws the Release of an outdated plan. A new one is planned
-// when the batch has its place again.
+// when the batch has its place again. The rollout may have written or stopped
+// since the lane read it.
 func (c *Controller) discardPlan(ctx context.Context, b *v1.ShippingBatch) error {
-	stop := ""
-	err := c.change(ctx, b.Host, func(s *state) bool {
-		r := hosted([]*state{s}, b)
-		if r == nil || len(r.Attempts) > 0 {
+	return c.change(ctx, b.Host, func(s *state) bool {
+		now := []*state{s}
+		if !outdated(now, b) {
 			return false
 		}
-		stop = s.withdraw(r)
+		r := hosted(now, b)
+		s.withdraw(r)
 		c.history(s, controllerActor, "", "batch set aside", b.Id+" "+b.Detail, subject(releaseKind, r.Candidate))
 		return true
 	})
-	return c.stopWithdrawn(ctx, b, stop, err)
-}
-
-func (c *Controller) stopWithdrawn(ctx context.Context, b *v1.ShippingBatch, id string, err error) error {
-	if err == nil && id != "" {
-		err = c.steps.Stop(ctx, id)
-	}
-	if err != nil {
-		return fmt.Errorf("withdraw the earlier Release for %s: %w", b.Id, err)
-	}
-	return nil
 }
 
 func (c *Controller) linkMembers(ctx context.Context, l *lane, b *v1.ShippingBatch, r *v1.Release) error {
@@ -324,18 +313,16 @@ func (c *Controller) releaseBatch(ctx context.Context, b *v1.ShippingBatch, desi
 		if r := find(designs, m.Design).lastRelease(m.Candidate); r == nil || r.Batch != b.Id {
 			continue
 		}
-		stop := ""
-		err := c.change(ctx, m.Design, func(s *state) bool {
+		if err := c.change(ctx, m.Design, func(s *state) bool {
 			r := s.release(m.Candidate)
 			if r == nil || r.Batch != b.Id || len(r.Attempts) > 0 || s.closed() {
 				return false
 			}
-			stop = s.withdraw(r)
+			s.withdraw(r)
 			c.history(s, controllerActor, "", "batch dissolved", b.Id+" "+b.Detail, subject(releaseKind, m.Candidate))
 			return true
-		})
-		if failure := c.stopWithdrawn(ctx, b, stop, err); failure != nil {
-			return failure
+		}); err != nil {
+			return err
 		}
 	}
 	if b.Host == b.Id {
@@ -355,8 +342,7 @@ func (s *state) lastRelease(candidate string) *v1.Release {
 // link gives one member Design the shared receipt. A closed Design keeps the
 // fact in its history and starts no work.
 func (c *Controller) link(ctx context.Context, b *v1.ShippingBatch, m *v1.ShippingMember, r *v1.Release) error {
-	stop := ""
-	err := c.change(ctx, m.Design, func(s *state) bool {
+	return c.change(ctx, m.Design, func(s *state) bool {
 		k := s.candidate(m.Candidate)
 		if k == nil {
 			return false
@@ -371,7 +357,8 @@ func (c *Controller) link(ctx context.Context, b *v1.ShippingBatch, m *v1.Shippi
 		case prior == nil:
 		case prior.Batch != b.Id && len(prior.Attempts) == 0:
 			// It belonged to a batch that ended before it wrote anything.
-			stop, prior = s.withdraw(prior), nil
+			s.withdraw(prior)
+			prior = nil
 		case prior.Batch != b.Id:
 			s.shelve(prior)
 			prior = nil
@@ -396,7 +383,6 @@ func (c *Controller) link(ctx context.Context, b *v1.ShippingBatch, m *v1.Shippi
 		}
 		return true
 	})
-	return c.stopWithdrawn(ctx, b, stop, err)
 }
 
 func (s *state) publishedRevision(id string) string {

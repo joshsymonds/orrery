@@ -29,7 +29,8 @@ func (s *state) responsible(i *v1.Invocation) bool {
 	case engineer:
 		return s.change(i.Subject.Id).Engineer == i.Id
 	case shipper:
-		return s.publishable(s.candidate(i.Subject.Id)) && s.latest(i)
+		// It ends with the Release that it was started for.
+		return s.publishable(s.candidate(i.Subject.Id)) && s.release(i.Subject.Id).GetExecution() == i.Id
 	case reviewer:
 		if i.ReviewTask != nil {
 			return s.reviewCurrent(s.reviewFor(i))

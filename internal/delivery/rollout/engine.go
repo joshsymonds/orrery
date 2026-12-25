@@ -87,7 +87,7 @@ func (e Engine) Start(ctx context.Context, plan Plan, recorded *State) (State, e
 		}
 		return *recorded, nil
 	}
-	if err := plan.validate(); err != nil {
+	if err := plan.Validate(); err != nil {
 		return State{}, err
 	}
 	state := State{Plan: plan}

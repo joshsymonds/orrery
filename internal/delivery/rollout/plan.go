@@ -105,8 +105,8 @@ type Check struct {
 	Expect string `json:"expect,omitempty"`
 }
 
-// validate refuses a plan that leaves an effect, its authority or its success undefined.
-func (p Plan) validate() error {
+// Validate refuses a plan that leaves an effect, its authority or its success undefined.
+func (p Plan) Validate() error {
 	if p.Release == "" || len(p.Stages) == 0 {
 		return errors.New("rollout: name the release and at least one stage")
 	}

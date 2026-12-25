@@ -993,15 +993,17 @@ func (s *state) closingDirector(i *v1.Invocation) bool {
 	return false
 }
 
-// Closure is durable before Stop. Recover the same obligation after a restart.
+// Closure is durable before Stop, and so is the withdrawal of a Shipper's
+// Release. Recover the same obligation after a restart.
 // The Director recording Delivered can finish its turn.
 func (c *Controller) executionRow(ctx context.Context, s *state, i *v1.Invocation) (store.StepRow, error) {
 	row, err := c.db.Step(ctx, i.Id)
 	if err != nil {
 		return row, fmt.Errorf("read step: %w", err)
 	}
-	stopReview := i.ReviewTask != nil && (!s.responsible(i) || !c.beforeDeadline(i))
-	if row.End != "" || !stopReview && (!s.closed() || s.closingDirector(i)) {
+	over := i.ReviewTask != nil && (!s.responsible(i) || !c.beforeDeadline(i)) ||
+		i.Role == shipper && s.release(i.Subject.Id).GetExecution() != i.Id
+	if row.End != "" || !over && (!s.closed() || s.closingDirector(i)) {
 		return row, nil
 	}
 	if err = c.steps.Stop(ctx, i.Id); err != nil {

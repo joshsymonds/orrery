@@ -1076,3 +1076,60 @@ func (p *deliveryProject) closure(t *testing.T, batch string) {
 		r.finish(t, "done", "Exercised the correction. No gaps.")
 	}
 }
+
+// A planned Release gives its place to other work. The Shipper that ran for it
+// is stopped and cannot come back. A new one ships what the plan then says.
+func TestShippingSetAside(t *testing.T) {
+	p := newDeliveryProject(t)
+	p.policy(t, fields{
+		"base": p.git(t, "symbolic-ref", "HEAD"), "stages": []fields{stage("local", local(p.target))},
+	})
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	list, notes := p.started(t, "list", "list"), p.started(t, "notes", ".")
+	control := func(op string, action fields) (int, string) {
+		t.Helper()
+		action["designId"], action["generation"], action["operationId"] = "list", 1, op
+		return p.request(t, "Control", action)
+	}
+	p.accepted(t, list, repairList+"; echo '# list' >>list")
+	p.role(t, "list", "Shipper", "accepted")
+	first := p.design(t, "list").Releases[0].Execution
+	if code, body := control("hold", fields{"shipping": fields{"text": "Not yet", "hold": true}}); code != 200 {
+		t.Fatal(body)
+	}
+	p.accepted(t, notes, writeNotes)
+	shipper := p.role(t, "notes", "Shipper", "accepted")
+	d := p.await(t, "list", func(d *v1.Design) bool {
+		return slices.ContainsFunc(
+			d.Invocations,
+			func(i *v1.Invocation) bool { return i.Id == first && i.State == "ended" },
+		)
+	})
+	if len(d.Releases) != 0 {
+		t.Fatalf("the plan of the batch that was set aside is still there: %v", d.Releases)
+	}
+	if code, body := control("retry", fields{"retry": first}); code == 200 ||
+		!strings.Contains(body, "current execution") {
+		t.Fatalf("the earlier Shipper should be refused: %d %s", code, body)
+	}
+
+	shipper.act(t, "install", "publish", p.target)
+	shipper.finish(t, "released", "Installed the notes")
+	if code, body := control("go", fields{"shipping": fields{"text": "Go", "withdraw": "hold"}}); code != 200 {
+		t.Fatal(body)
+	}
+	// The Director of notes and the new Shipper of list start in either order.
+	for range 2 {
+		peer := p.next(t, "", "")
+		if peer.design = serves(t, peer); peer.design == "list" {
+			shipper = peer
+		}
+	}
+	if e := shipper.act(t, "install", "publish", p.target).GetEffect(); !e.GetConfirmed() || e.Health != "healthy" {
+		t.Fatalf("the new plan was not carried out: %v", e)
+	}
+	if n := installs(p.design(t, "list"), p.design(t, "notes")); n != 2 {
+		t.Fatalf("want one installation for each Design, got %d", n)
+	}
+}

@@ -204,5 +204,23 @@ same.
 | An accepted combination that comes back is planned for what the destination holds by then, and written once | TestResumedCombinationIsPlannedAgain, TestResumedCombinationStaysOpen | It had its target and no Release. |
 | One without an acceptance, or with a changed member, does not ship | TestResumedCombinationAwaitsItsAcceptance, TestStaleCombinationStaysWithdrawn | Both passed before the correction. They guard it. |
 
+### Corrections to batches that cannot go on · 25 December 2026
+
+Review of `a48293c3d` found ten ways in which a batch kept its target without being able to ship, or lost what it needed
+to come back. The tests in `shipping_impeded_test.go` failed on `a48293c3d` first, except where the table says otherwise.
+
+| Behavior | Tests | First observed failure |
+|---|---|---|
+| A failed build or an unreadable destination gives the target to other work, and its repair brings the batch back | TestFailedBuildLetsOtherWorkShip, TestUnreadableDestinationLetsOtherWorkShip | The batch stayed active. |
+| Batches that no plan can carry out come to rest | TestUnusablePlansComeToRest | They replaced each other without end. This failed on a draft of the correction, not on `a48293c3d`. |
+| A paused member or a paused combination does not hold up other work | TestPausedCorrectionLetsOtherWorkShip, TestPausedCombinationLetsOtherWorkShip | The batch stayed active. |
+| A batch whose destinations hold unrelated revisions stays aside, and its owner learns why | TestUnrelatedDestinationsKeepABatchAside | It took the target back and waited there. |
+| Withdrawing a combination dissolves its batch | TestWithdrawnCombinationFreesTheTarget | The batch stayed active without a record. |
+| A grant or hold on a combination is refused with the names of its Designs | TestCombinationHasNoAuthorityOfItsOwn | It was accepted and had no effect. |
+| Only the current Candidate of a combination has a Release | TestSupersededReleaseDoesNotHoldTheTarget | The earlier one's Release kept the current one from getting its own. |
+| A combination that had no record when its batch was set aside starts when it returns | TestCombinationStartsAfterItsBatchReturns | Its record was created closed. |
+| A rollout that stops while the lane decides keeps its plan | TestStopDuringALanePassIsKept | The plan was withdrawn. |
+| A Shipper ends with its Release | TestWithdrawnShipperStaysEnded, TestShippingSetAside | A retry crashed the controller. The second is a public journey, written after the code. Control: without the stop, the earlier Shipper runs on. |
+
 These results cover controller behavior and scripted decisions. No model, hosted runner, remote host or real
 deployment took part. `scripts/hosted-ci.sh` ran only against a fake `gh`.

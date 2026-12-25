@@ -399,6 +399,8 @@ message Release {
   uint32 builds = 12;
   // Artifact preparation that needs a decision.
   string failure = 13;
+  // It cannot be planned until somebody decides or repairs what waiting says.
+  bool blocked = 14;
 }
 
 message Observation {

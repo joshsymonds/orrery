@@ -97,6 +97,10 @@ echo '{"designId":"list","generation":1,"operationId":"back","rollout":{"candida
 | `rollout` | Answers a stopped rollout. Without `rollback` it looks again, repeats a failed build or retrieves a named package again. If the rollout stopped because a destination had changed, it may then replace what is there now. None of these happens without a decision. With `rollback` it restores those destinations, once their own approval is there. A hold also stops a rollback. |
 | `discovery` | On a combination whose Review ran out, it gives a new allowance of the default size. |
 
+A combination has no authority of its own. A `grant`, or a `shipping` instruction for one Design, is refused on its record
+with the names of the Designs that can take it. Instructions with `repository`, `withdraw` or `dissolve` work there. To
+pause a combination sets its batch aside. To withdraw it dissolves the batch, like `dissolve`.
+
 The view shows for each target what is Ready and Coming, with exact Changes, blockers and dependencies. It gives the
 decision, the reason, the rules with their sources and the next wake time. Its `version` counts the queue's decisions, so
 `afterVersion` waits for the next one. Under `batches` it shows members, receipts,
@@ -130,14 +134,18 @@ under which the batch froze. Nobody directs a combination, so what its Engineer 
 under the batch as `notices`.
 
 **A batch that nobody can move on now does not hold up other work.** It may wait for a correction, a hold, a decision
-about its Review or a stopped rollout, or sources that cannot be assembled. If other work could ship meanwhile, the
+about its Review or a stopped rollout, or sources that cannot be assembled. A build may have failed, a destination may be
+unreadable, or no single base may contain what its destinations hold. If other work could ship meanwhile, the
 batch is set `aside` and the target goes to that work. An earlier batch that was set aside goes before new work. The
 batch comes back, with everything it has done, as soon as it can go on and the target is free or held by a batch that
-cannot. After a correction it keeps its place, so that later work cannot move the base under it again and again.
+cannot. During a second correction it keeps its place, so that later work cannot move the base under it again and again.
+A hold or a pause still takes the place away, because the correction cannot go on then. Orrery looks once a minute
+whether a build or a destination that blocked a batch was repaired. The batch's `detail` says what it waits for.
 
 A batch is set aside only while it has written nothing. Its Release is then withdrawn and planned again when it comes
-back, so that it replaces what the destinations hold by then. Its acceptance stands and is not repeated. A stopped
-rollout keeps its plan until it is decided.
+back, so that it replaces what the destinations hold by then. Its acceptance stands and is not repeated. Its Shipper ends
+with that Release: Orrery stops it, refuses to retry it, and starts a new one for the new plan. A stopped rollout keeps
+its plan until it is decided.
 
 A single Candidate is also combined with the target when the target moved past its base. If the base moves while a
 rollout is half done, the destinations that are left get a new combination. Candidates never share a batch if they go to

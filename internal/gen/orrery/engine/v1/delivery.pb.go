@@ -3678,7 +3678,9 @@ type Release struct {
 	Waiting string `protobuf:"bytes,11,opt,name=waiting,proto3" json:"waiting,omitempty"`
 	Builds  uint32 `protobuf:"varint,12,opt,name=builds,proto3" json:"builds,omitempty"`
 	// Artifact preparation that needs a decision.
-	Failure       string `protobuf:"bytes,13,opt,name=failure,proto3" json:"failure,omitempty"`
+	Failure string `protobuf:"bytes,13,opt,name=failure,proto3" json:"failure,omitempty"`
+	// It cannot be planned until somebody decides or repairs what waiting says.
+	Blocked       bool `protobuf:"varint,14,opt,name=blocked,proto3" json:"blocked,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3802,6 +3804,13 @@ func (x *Release) GetFailure() string {
 		return x.Failure
 	}
 	return ""
+}
+
+func (x *Release) GetBlocked() bool {
+	if x != nil {
+		return x.Blocked
+	}
+	return false
 }
 
 type Observation struct {
@@ -9231,7 +9240,7 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\foperation_id\x18\x06 \x01(\tR\voperationId\x12\x18\n" +
 	"\achanged\x18\a \x01(\bR\achanged\x12\x16\n" +
 	"\x06health\x18\b \x01(\tR\x06health\x12\x1a\n" +
-	"\brollback\x18\t \x01(\bR\brollback\"\xfd\x02\n" +
+	"\brollback\x18\t \x01(\bR\brollback\"\x97\x03\n" +
 	"\aRelease\x12\x1c\n" +
 	"\tcandidate\x18\x01 \x01(\tR\tcandidate\x12\"\n" +
 	"\fdestinations\x18\x02 \x03(\tR\fdestinations\x124\n" +
@@ -9246,7 +9255,8 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	" \x01(\tR\x06health\x12\x18\n" +
 	"\awaiting\x18\v \x01(\tR\awaiting\x12\x16\n" +
 	"\x06builds\x18\f \x01(\rR\x06builds\x12\x18\n" +
-	"\afailure\x18\r \x01(\tR\afailure\"\xaa\x03\n" +
+	"\afailure\x18\r \x01(\tR\afailure\x12\x18\n" +
+	"\ablocked\x18\x0e \x01(\bR\ablocked\"\xaa\x03\n" +
 	"\vObservation\x12\x18\n" +
 	"\aattempt\x18( \x01(\tR\aattempt\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +

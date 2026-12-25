@@ -54,6 +54,12 @@ func (s *state) admitRelease(b *v1.ShippingBatch, k *v1.Candidate, destinations 
 	if r := s.release(k.Submission.Id); r != nil && r.Batch == b.Id {
 		return
 	}
+	// An earlier Candidate of a combination can no longer ship.
+	for _, r := range slices.Clone(s.Releases) {
+		if r.Batch == b.Id && r.Host == "" && len(r.Attempts) == 0 {
+			s.withdraw(r)
+		}
+	}
 	s.Releases = append(s.Releases, &v1.Release{
 		Candidate: k.Submission.Id, Destinations: destinations, Batch: b.Id, Revision: k.Revision,
 	})
@@ -242,20 +248,22 @@ func (c *Controller) prepareRelease(ctx context.Context, s *state, r *v1.Release
 	}
 	// A Shipper starts only when it has something to do.
 	var refused *rollout.RefusalError
-	if _, err = c.permit(ctx, s, r, k, policy.primary(r.Destinations), false); errors.As(err, &refused) {
-		// The lane wakes this record again when time or a decision allows it.
-		return c.holdRelease(ctx, s, r, refusal(refused))
-	} else if err != nil {
+	if _, err = c.permit(ctx, s, r, k, policy.primary(r.Destinations), false); err != nil &&
+		!errors.As(err, &refused) {
 		return err
 	}
+	if refused != nil && (policy == nil || !r.Blocked) {
+		// The lane wakes this record again when time or a decision allows it.
+		return c.holdRelease(ctx, s, r, refusal(refused))
+	}
 	if policy != nil {
-		ready, prepareErr := c.planRelease(ctx, s, r, k, policy)
+		ready, prepareErr := c.planRelease(ctx, s, r, k, policy, refused)
 		if prepareErr != nil || !ready {
 			return prepareErr
 		}
 		c.startHosted(s, r, k, policy)
 	}
-	r.Waiting = ""
+	r.Waiting, r.Blocked = "", false
 	r.Execution = s.enqueue(shipper, accepted, k.Revision, subject(releaseKind, k.Submission.Id)).Id
 	return c.save(ctx, s)
 }
@@ -284,21 +292,24 @@ func (s *state) publicationDone(k *v1.Candidate) {
 }
 
 // planRelease establishes the bytes and the state of each destination, and
-// freezes both. It returns false while something is still missing.
+// freezes both. It returns false while something is still missing. A blocked
+// Release that may not write now only learns whether its repair was made, so
+// that a batch that was set aside for it can come back.
 func (c *Controller) planRelease(
 	ctx context.Context,
 	s *state,
 	r *v1.Release,
 	k *v1.Candidate,
 	policy *shippingPolicy,
+	refused *rollout.RefusalError,
 ) (bool, error) {
 	if s.record.Rollouts[r.Candidate] != nil {
 		return true, nil
 	}
 	artifact, why, err := c.executable(ctx, s, r, k, policy)
-	var refused *rollout.RefusalError
-	if errors.As(err, &refused) {
-		return false, c.holdRelease(ctx, s, r, refusal(refused))
+	var busy *rollout.RefusalError
+	if errors.As(err, &busy) {
+		return false, c.holdRelease(ctx, s, r, refusal(busy))
 	}
 	if err != nil {
 		return false, err
@@ -317,6 +328,12 @@ func (c *Controller) planRelease(
 		return false, c.holdRelease(ctx, s, r, "the executable is being prepared")
 	}
 	plan.Artifact = *artifact
+	if err = plan.Validate(); err != nil {
+		return false, c.blockRelease(ctx, s, r, err.Error())
+	}
+	if refused != nil {
+		return false, c.holdRelease(ctx, s, r, refusal(refused))
+	}
 	r.Digest = artifact.Digest
 	if _, err = c.engine(s, r, k).Start(ctx, plan, nil); err != nil {
 		return false, c.blockRelease(ctx, s, r, err.Error())
@@ -327,19 +344,23 @@ func (c *Controller) planRelease(
 // blockRelease tells the owner, once per reason, that only a decision or a
 // repair outside Orrery lets this Release go on.
 func (c *Controller) blockRelease(ctx context.Context, s *state, r *v1.Release, why string) error {
-	if r.Waiting != capture.Summary(why) {
+	if !r.Blocked || r.Waiting != capture.Summary(why) {
 		s.notify(owner, r.Candidate, "release blocked")
 	}
-	return c.holdRelease(ctx, s, r, why)
+	return c.waitRelease(ctx, s, r, why, true)
 }
 
 // holdRelease records why a Release cannot start, once per reason.
 func (c *Controller) holdRelease(ctx context.Context, s *state, r *v1.Release, why string) error {
+	return c.waitRelease(ctx, s, r, why, false)
+}
+
+func (c *Controller) waitRelease(ctx context.Context, s *state, r *v1.Release, why string, blocked bool) error {
 	why = capture.Summary(why)
-	if r.Waiting == why {
+	if r.Waiting == why && r.Blocked == blocked {
 		return nil
 	}
-	r.Waiting = why
+	r.Waiting, r.Blocked = why, blocked
 	c.history(s, controllerActor, "", "release waits", why, subject(releaseKind, r.Candidate))
 	return c.save(ctx, s)
 }

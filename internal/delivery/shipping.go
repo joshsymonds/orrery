@@ -146,7 +146,8 @@ func (c *Controller) designs(ctx context.Context, l *lane) ([]*state, error) {
 	return out, nil
 }
 
-// waiting names the Designs that the lane's unfinished batches cover.
+// waiting names the records that the lane's unfinished batches cover, or that
+// ship them.
 func (l *lane) waiting() []string {
 	var ids []string
 	for _, b := range l.Batches {
@@ -155,6 +156,9 @@ func (l *lane) waiting() []string {
 		}
 		for _, m := range b.Members {
 			ids = append(ids, m.Design)
+		}
+		if b.Host != "" {
+			ids = append(ids, b.Host)
 		}
 	}
 	return ids
@@ -704,8 +708,16 @@ func (l *lane) directed(designs []*state) bool {
 }
 
 // adopt keeps an instruction about the repository or a batch, and what
-// withdraws it, after the Design that recorded it has closed.
+// withdraws it, after the Design that recorded it has closed. An owner who
+// withdraws the record of a combination dissolves its batch.
 func (l *lane) adopt(designs []*state) {
+	for _, b := range l.Batches {
+		if s := find(designs, b.Id); unfinished(b) && s != nil && s.Execution == withdrawn {
+			l.Instructions = merge(l.Instructions, []*v1.ShippingInstruction{{
+				Id: b.Id + "/withdrawn", Text: "The combination was withdrawn", Dissolve: b.Id,
+			}})
+		}
+	}
 	keep := func(lasting func(*v1.ShippingInstruction) bool) {
 		for _, s := range designs {
 			for _, i := range s.Instructions {
@@ -782,7 +794,12 @@ func (c *Controller) decideTarget(
 		return time.Time{}, fmt.Errorf("select releases for %s: %w", target, err)
 	}
 	if b := l.follow(target, in.State.Batch, next.Batch, designs); b != nil {
-		if why := l.impeded(b, d, designs); why != "" && (!corrected(why) || !l.yielded(b)) {
+		why, impededErr := c.impeded(ctx, l, policy, b, d, designs)
+		if impededErr != nil {
+			return time.Time{}, impededErr
+		}
+		b.Detail = why
+		if why != "" {
 			return c.yield(ctx, l, policy, b, next, why, designs, d.Wake)
 		}
 	}
@@ -828,26 +845,42 @@ func (c *Controller) reassess(
 }
 
 // impeded says why a frozen batch that has written nothing cannot go on until
-// somebody decides or repairs something, or nothing when it can.
-func (l *lane) impeded(b *v1.ShippingBatch, d selection.Decision, designs []*state) string {
-	if len(hosted(designs, b).GetAttempts()) > 0 {
-		return ""
+// somebody decides or repairs something, or nothing when it can. It answers
+// the same for a batch that has the target and for one that wants it back.
+func (c *Controller) impeded(
+	ctx context.Context,
+	l *lane,
+	policy *shippingPolicy,
+	b *v1.ShippingBatch,
+	d selection.Decision,
+	designs []*state,
+) (string, error) {
+	r := hosted(designs, b)
+	if len(r.GetAttempts()) > 0 {
+		return "", nil
 	}
 	if host := find(designs, b.Host); host != nil {
-		if why := host.impediment(); why != "" {
-			return why
+		// A second correction keeps the place, unless it cannot go on either.
+		if why := host.impediment(); why != "" &&
+			(!corrected(why) || d.Action == selection.Blocked || !l.yielded(b)) {
+			return why, nil
 		}
 	}
 	if plan := unwritten(designs, b); plan != nil && plan.Stop != nil {
-		return "its rollout stopped at " + plan.Stop.Destination + ": " + plan.Stop.Reason
+		return "its rollout stopped at " + plan.Stop.Destination + ": " + plan.Stop.Reason, nil
 	}
-	if b.Host == "" && b.Detail != "" {
-		return b.Detail
+	if r.GetBlocked() {
+		return r.Waiting, nil
 	}
 	if d.Action == selection.Blocked {
-		return d.Why
+		return d.Why, nil
 	}
-	return ""
+	if _, err := l.targetBase(ctx, policy, b); errors.Is(err, errApart) {
+		return err.Error(), c.cannotPlace(ctx, b, designs, err.Error())
+	} else if err != nil {
+		return "", err
+	}
+	return "", nil
 }
 
 // yield sets an impeded batch aside when other work could have its place. A
@@ -980,13 +1013,15 @@ func (c *Controller) returns(
 	if err != nil {
 		return next, false, fmt.Errorf("select releases for %s: %w", b.Destination, err)
 	}
-	if b.Host == "" && d.Action != selection.Blocked {
-		// It never had a place. A destination may have changed since.
-		_, err = l.targetBase(ctx, policy, b)
-		return next, !errors.Is(err, errApart), nil
+	why, err := c.impeded(ctx, l, policy, b, d, designs)
+	if err != nil {
+		return next, false, err
+	}
+	if why != "" {
+		b.Detail = why
 	}
 	// Its old plan expects what the destinations had before other work shipped.
-	return next, l.impeded(b, d, designs) == "" && unwritten(designs, b) == nil, nil
+	return next, why == "" && unwritten(designs, b) == nil, nil
 }
 
 // ended says why a batch can never ship as it was frozen, or nothing.
