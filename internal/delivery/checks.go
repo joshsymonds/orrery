@@ -235,7 +235,7 @@ func (c *Controller) record(ctx context.Context, s *state, a *v1.CommandAttempt,
 	case a.Candidate != "":
 		c.applyCheck(s, a, o)
 	default:
-		c.clearMaterials(s, s.invocation(a.Actor))
+		c.clearMaterials(ctx, s, s.invocation(a.Actor))
 		o.Origin = a.Origin
 		if a.Origin == installedCapture {
 			o.Origin = workspaceCapture

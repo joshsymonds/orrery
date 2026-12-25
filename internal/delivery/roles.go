@@ -78,7 +78,7 @@ func (c *Controller) releaseWorkspace(ctx context.Context, s *state, i *v1.Invoc
 	if i == nil || i.State != ended || s.usingWorkspace(i) {
 		return
 	}
-	c.cleanRole(s, i)
+	c.cleanRole(ctx, s, i)
 	if s.remote(i) {
 		if i.Workspace == c.roleDir(s, i) {
 			c.releaseRemote(ctx, i.Host, i.Workspace, i.Base, i.Revision)
@@ -90,13 +90,13 @@ func (c *Controller) releaseWorkspace(ctx context.Context, s *state, i *v1.Invoc
 	}
 }
 
-func (c *Controller) cleanRole(s *state, i *v1.Invocation) {
+func (c *Controller) cleanRole(ctx context.Context, s *state, i *v1.Invocation) {
 	if !projectRole(i) || i.EnvironmentVersion == "" {
 		return
 	}
 	if a := s.latestPreparation(i, i.EnvironmentVersion); a != nil && a.Ended != 0 {
 		if a.Host != "" && a.Host != c.host {
-			c.cleanRemoteRole(a)
+			c.cleanRoleOnHost(ctx, a)
 			return
 		}
 		eraseFiles(c.preparedDir(a), c.spool(a))
@@ -138,9 +138,9 @@ func (c *Controller) preparationAvailable(ctx context.Context, s *state, i *v1.I
 	return true
 }
 
-func (c *Controller) clearMaterials(s *state, i *v1.Invocation) {
+func (c *Controller) clearMaterials(ctx context.Context, s *state, i *v1.Invocation) {
 	if i != nil && i.State != running && i.State != queued && !s.usingWorkspace(i) {
-		c.cleanRole(s, i)
+		c.cleanRole(ctx, s, i)
 	}
 }
 

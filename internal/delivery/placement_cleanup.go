@@ -77,7 +77,7 @@ func discardSource(ctx context.Context, source portable.Location, base string) e
 }
 
 func (c *Controller) releasePreparation(ctx context.Context, s *state, i *v1.Invocation, a *v1.CommandAttempt) {
-	c.cleanRole(s, i)
+	c.cleanRole(ctx, s, i)
 	if a.Host != "" && a.Host != c.host {
 		c.releaseRemote(ctx, a.Host, c.preparedDir(a), i.Base, "")
 	} else {

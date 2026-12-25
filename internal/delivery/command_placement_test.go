@@ -384,7 +384,7 @@ func TestFleetPreparedRole(t *testing.T) {
 	if b, e := os.ReadFile(path); e != nil || string(b) != "private-test" {
 		t.Fatal("missing material", e)
 	}
-	c.cleanRemoteRole(a)
+	c.cleanRoleOnHost(t.Context(), a)
 	if _, e := os.Stat(path); !errors.Is(e, os.ErrNotExist) {
 		t.Fatal("material retained", e)
 	}

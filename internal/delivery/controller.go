@@ -200,7 +200,7 @@ func (c *Controller) save(ctx context.Context, s *state) error {
 	s.record.Outputs = record.Outputs
 	s.version++
 	s.rowClosed = row.Closed
-	c.indexInvocations(s)
+	c.indexInvocations(ctx, s)
 	close(s.gate.changed)
 	s.gate.changed = make(chan struct{})
 	c.wakeDesign(s.id)
@@ -568,14 +568,14 @@ func (c *Controller) publishSource(ctx context.Context, s *state) {
 	}
 }
 
-func (c *Controller) indexInvocations(s *state) {
+func (c *Controller) indexInvocations(ctx context.Context, s *state) {
 	for _, i := range s.Invocations {
 		if i.State == running || i.State == queued {
 			c.executions.Store(i.Id, s.id)
 		} else {
 			c.executions.Delete(i.Id)
 			if i.State == retired {
-				c.clearMaterials(s, i)
+				c.clearMaterials(ctx, s, i)
 			}
 		}
 	}

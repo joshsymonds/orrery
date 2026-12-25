@@ -266,10 +266,6 @@ func transferDirty(ctx context.Context, j *job, source, target hostexec.Host, wo
 	return nil
 }
 
-func (c *Controller) cleanRemoteRole(a *v1.CommandAttempt) {
-	c.cleanRoleOnHost(context.Background(), a)
-}
-
 func (c *Controller) cleanRoleOnHost(ctx context.Context, a *v1.CommandAttempt) {
 	target, err := c.target(a.Host)
 	if err == nil {

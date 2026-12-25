@@ -194,7 +194,7 @@ func (c *Controller) launch(ctx context.Context, s *state, i *v1.Invocation) err
 		return fmt.Errorf("launch interrupted: %w", ctx.Err())
 	}
 	if err != nil {
-		c.cleanRole(s, i)
+		c.cleanRole(ctx, s, i)
 		i.State = ended
 		i.Fault = capture.Sanitize(err.Error()).Text
 		if i.ReviewTask == nil {
@@ -600,7 +600,7 @@ func (c *Controller) recoverInvocation(ctx context.Context, s *state, i *v1.Invo
 		s.observeHost(i, row.Host)
 	}
 	c.end(ctx, s, i, row)
-	c.clearMaterials(s, i)
+	c.clearMaterials(ctx, s, i)
 	if failure := c.save(ctx, s); failure != nil {
 		return failure
 	}
