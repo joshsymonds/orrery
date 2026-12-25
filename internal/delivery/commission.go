@@ -223,7 +223,7 @@ func (s *state) commission(ctx context.Context, m *v1.Commission) error {
 func (s *state) revisedBase(ctx context.Context, ch *v1.Change, owned []string) string {
 	e := s.invocation(ch.Engineer)
 	if e.State == running && e.Workspace != "" {
-		rev, err := workspace.RetainCommitted(ctx, s.agreement().Repository, e.Workspace, e.Base, owned)
+		rev, err := s.committed(ctx, e, s.agreement().Repository, e.Base, owned)
 		if err == nil && rev.Commit != s.agreement().Base {
 			return rev.Commit
 		}
@@ -268,7 +268,7 @@ func (s *state) delegate(ctx context.Context, i *v1.Invocation, m *v1.Delegate) 
 	}
 	repo := s.agreement().Repository
 	if m.Base == "" {
-		head, err := workspace.RetainCommitted(ctx, repo, i.Workspace, i.Base, s.checkoutPaths(i))
+		head, err := s.committed(ctx, i, repo, i.Base, s.checkoutPaths(i))
 		if err != nil {
 			return invalid(err.Error() + ". Supply the full commit ID of an available interface")
 		}
@@ -497,6 +497,8 @@ func (c *Controller) Control(
 
 func (c *Controller) control(ctx context.Context, s *state, m *v1.ControlRequest, out *v1.ControlResponse) error {
 	switch a := m.Action.(type) {
+	case *v1.ControlRequest_MoveHost:
+		return c.move(ctx, s, a.MoveHost, out)
 	case *v1.ControlRequest_Discovery:
 		return s.authorizeDiscovery(a.Discovery, c.now())
 	case *v1.ControlRequest_Message:
@@ -516,6 +518,18 @@ func (c *Controller) control(ctx context.Context, s *state, m *v1.ControlRequest
 		return c.replaceEngineer(ctx, s, a.ReplaceEngineer)
 	case *v1.ControlRequest_Signal:
 		return s.signal(a.Signal)
+	default:
+		return c.controlCommands(ctx, s, m, out)
+	}
+}
+
+func (c *Controller) controlCommands(
+	ctx context.Context,
+	s *state,
+	m *v1.ControlRequest,
+	out *v1.ControlResponse,
+) error {
+	switch a := m.Action.(type) {
 	case *v1.ControlRequest_Retry:
 		return c.ownerRetry(s, m.OperationId, a.Retry, out)
 	case *v1.ControlRequest_RetryChecks:
@@ -539,7 +553,7 @@ func (c *Controller) replaceEngineer(ctx context.Context, s *state, id string) e
 	// A live predecessor has not returned its revision yet. Adopt only
 	// a verified commit. Its scratch changes stay in its own checkout.
 	if e := s.invocation(ch.Engineer); e != nil && e.State == running && e.Workspace != "" {
-		recordCheckout(ctx, e)
+		s.recordCheckout(ctx, e)
 		rev, err := s.archive(ctx, e, s.returnPaths(e))
 		if err == nil {
 			ch.Revision = rev.Commit
@@ -640,6 +654,8 @@ func (s *state) latest(i *v1.Invocation) bool {
 
 func controlDetail(m *v1.ControlRequest) string {
 	switch a := m.Action.(type) {
+	case *v1.ControlRequest_MoveHost:
+		return a.MoveHost
 	case *v1.ControlRequest_Execution:
 		return a.Execution.String()
 	case *v1.ControlRequest_ReplaceEngineer:

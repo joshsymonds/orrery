@@ -133,10 +133,16 @@ func NewHandler(cfg ServeConfig) http.Handler {
 }
 
 // NewRelayHandler returns the handler the relay of --relay-listen serves the calls it admits with: the mux that
-// NewHandler builds without Delivery, Hosts, Devices and Inbox. These are served only on the controller's session socket; through
-// the relay they return not found, which Connect reads as unimplemented.
+// NewHandler builds without owner Delivery operations, Hosts, Devices and Inbox.
+// Remote Delivery roles must prove their session on the node for each call.
 func NewRelayHandler(cfg ServeConfig) http.Handler {
-	return newServiceMux(cfg)
+	mux := newServiceMux(cfg)
+	if cfg.Delivery != nil {
+		_, roles := enginev1connect.NewDeliveryHandler(cfg.Delivery, cfg.Options...)
+		mux.Handle(enginev1connect.DeliveryActProcedure, roles)
+		mux.Handle(enginev1connect.DeliveryInspectProcedure, roles)
+	}
+	return mux
 }
 
 // newServiceMux builds the shared services. Only NewHandler adds the session socket services.

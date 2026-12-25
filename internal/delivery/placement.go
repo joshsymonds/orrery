@@ -1,0 +1,103 @@
+package delivery
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+
+	"github.com/joshsymonds/orrery/internal/enginehost"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/hostrelay"
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+func (c *Controller) placementHost(s *state) string {
+	if host := s.Placement.GetHost(); host != "" {
+		return host
+	}
+	return c.host
+}
+
+func (c *Controller) placementFiles(name string) (hostexec.Host, error) {
+	if name == c.host {
+		return hostexec.NewLocal(), nil
+	}
+	h, err := c.steps.DeliveryHost(name)
+	if err != nil {
+		return nil, fmt.Errorf("resolve delivery host %q: %w", name, err)
+	}
+	return h, nil
+}
+
+func (c *Controller) move(ctx context.Context, s *state, name string, out *v1.ControlResponse) error {
+	if name == "" {
+		return invalid("name a configured host")
+	}
+	if _, err := c.placementFiles(name); err != nil {
+		return invalid(err.Error())
+	}
+	if name != c.placementHost(s) {
+		if err := c.canMove(ctx, s); err != nil {
+			return err
+		}
+	}
+	if s.Placement.GetHost() != name {
+		s.Placement = &v1.DesignPlacement{Host: name, Status: "selected", ObservedHost: s.Placement.GetObservedHost()}
+	}
+	out.Placement = s.Placement
+	return nil
+}
+
+// A relay assertion only authenticates the role on the host of its step.
+// Owner controls continue to require a local peer.
+func (c *Controller) authorizeRole(ctx context.Context, h http.Header, actor string) error {
+	host := hostrelay.VerifiedSessionHost(ctx, h, actor)
+	if host == "" {
+		return c.authorize(ctx, actor)
+	}
+	row, err := c.db.Step(ctx, actor)
+	if err != nil || row.Host != host || row.End != "" {
+		return denied("use the assigned execution on its host")
+	}
+	return nil
+}
+
+func (c *Controller) placementFailure(ctx context.Context, s *state, err error) error {
+	reason := "waiting for workspace transfer; check host access, source approval and checkout"
+	switch {
+	case errors.Is(err, errImport):
+		reason = "waiting to retain committed work"
+	case errors.Is(err, enginehost.ErrHostUnreachable), errors.Is(err, context.Canceled):
+		reason = "waiting for host contact"
+	case errors.Is(err, enginehost.ErrUnknownHost), errors.Is(err, hostexec.ErrUnknownHost):
+		reason = "host no longer configured"
+	}
+	if p := s.Placement; p != nil && p.Status != reason {
+		p.Status = reason
+		if failure := c.save(ctx, s); failure != nil {
+			return failure
+		}
+	}
+	return err
+}
+
+func (c *Controller) canMove(ctx context.Context, s *state) error {
+	for _, i := range s.Invocations {
+		if i.State == running {
+			return stale("stop or finish execution " + i.Id + " before moving")
+		}
+		if i.State == queued {
+			if _, err := c.db.Step(ctx, i.Id); !errors.Is(err, store.ErrNoStep) {
+				return stale("wait for step recovery before moving " + i.Id)
+			}
+		}
+	}
+	for _, a := range s.Attempts {
+		if a.Origin == prepareRole && a.Ended == 0 {
+			return stale("wait for role preparation " + a.Id + " before moving")
+		}
+	}
+	return nil
+}

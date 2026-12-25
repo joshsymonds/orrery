@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -28,7 +29,7 @@ const deliveryName = "delivery"
 var errDeliveryOwner = errors.New("delivery: only the owner agrees, controls and inspects here, outside any orrery " +
 	"session; `orrery tool --help` lists what this session can run")
 
-// runDelivery implements `orrery delivery agree|control|inspect|tell`, the owner's operations of the Delivery service. It
+// runDelivery implements `orrery delivery agree|control|inspect|tell|move`, the owner's operations of the Delivery service. It
 // reads the request as one protojson object on stdin, where empty stdin is {}, and prints the response as protojson. A
 // session orrery started is refused.
 func runDelivery(
@@ -38,7 +39,7 @@ func runDelivery(
 		return errDeliveryOwner
 	}
 	if len(args) == 0 {
-		return usagef("delivery: want agree|control|inspect|tell")
+		return usagef("delivery: want agree|control|inspect|tell|move")
 	}
 	verb := args[0]
 	socket, err := sessionClient(opts, getenv)
@@ -53,6 +54,8 @@ func runDelivery(
 		call = func(input []byte) (string, error) {
 			return stepmcp.CallDelivery(ctx, opts.clock, client.Agree, input, nil)
 		}
+	case "move":
+		return moveDesign(ctx, args, stdout, client, opts)
 	case "tell":
 		return tellDirector(ctx, args, stdin, stdout, client, opts)
 	case "control":
@@ -69,11 +72,15 @@ func runDelivery(
 			return stepmcp.CallDelivery(ctx, opts.clock, client.Inspect, input, nil)
 		}
 	default:
-		return usagef("delivery: unknown operation %q, want agree|control|inspect|tell", verb)
+		return usagef("delivery: unknown operation %q, want agree|control|inspect|tell|move", verb)
 	}
 	if len(args) > 1 {
 		return usagef("delivery %s: takes its request as one JSON object on stdin", verb)
 	}
+	return deliveryJSON(verb, stdin, stdout, call)
+}
+
+func deliveryJSON(verb string, stdin io.Reader, stdout io.Writer, call func([]byte) (string, error)) error {
 	input, err := io.ReadAll(stdin)
 	if err != nil {
 		return fmt.Errorf("delivery %s: read stdin: %w", verb, err)
@@ -150,4 +157,37 @@ func bindExports(input []byte, getenv func(string) string) ([]byte, error) {
 	}
 	data, err := protojson.Marshal(&req)
 	return data, errors.Join(err)
+}
+
+func moveDesign(
+	ctx context.Context,
+	args []string,
+	stdout io.Writer,
+	client enginev1connect.DeliveryClient,
+	opts globals,
+) error {
+	if len(args) != 4 || args[2] != "--host" || args[1] == "" || args[3] == "" {
+		return usagef("delivery move DESIGN --host HOST")
+	}
+	current, err := client.Inspect(ctx, connect.NewRequest(&v1.InspectRequest{DesignId: args[1], Part: "index"}))
+	if err != nil {
+		return fmt.Errorf("inspect placement: %w", err)
+	}
+	data, err := protojson.Marshal(
+		&v1.ControlRequest{
+			DesignId:    args[1],
+			Generation:  current.Msg.Design.GetGeneration(),
+			OperationId: "move-" + rand.Text(),
+			Action:      &v1.ControlRequest_MoveHost{MoveHost: args[3]},
+		},
+	)
+	if err != nil {
+		return fmt.Errorf("encode move: %w", err)
+	}
+	result, err := stepmcp.CallDelivery(ctx, opts.clock, client.Control, data, nil)
+	if err != nil {
+		return fmt.Errorf("move Design: %w", err)
+	}
+	_, err = fmt.Fprintln(stdout, result)
+	return errors.Join(err)
 }

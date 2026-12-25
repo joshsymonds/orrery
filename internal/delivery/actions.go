@@ -63,7 +63,7 @@ func (c *Controller) Act(
 	r *connect.Request[v1.ActRequest],
 ) (*connect.Response[v1.ActResponse], error) {
 	actor := r.Header().Get(protocol.HeaderSession)
-	if failure := c.authorize(ctx, actor); failure != nil {
+	if failure := c.authorizeRole(ctx, r.Header(), actor); failure != nil {
 		return nil, failure
 	}
 	if actor == "" {

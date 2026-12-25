@@ -173,11 +173,16 @@ func (c *Controller) launch(ctx context.Context, s *state, i *v1.Invocation) err
 		ReadOnly:   len(owned) == 0,
 		Owned:      owned,
 		Purpose:    i.Role + " " + i.Subject.Id,
-		Host:       c.host,
+		Host:       c.placementHost(s),
 	}
 	if i.Role == director {
 		start.Conversation = true
 		start.Schema = ""
+	}
+	if start.Host != c.host {
+		if err := c.placeRole(ctx, s, i, &start); err != nil {
+			return c.placementFailure(ctx, s, err)
+		}
 	}
 	err := c.launchPrepared(ctx, s, i, &start)
 	if ctx.Err() != nil {
@@ -204,7 +209,6 @@ func (c *Controller) launch(ctx context.Context, s *state, i *v1.Invocation) err
 
 func (c *Controller) end(ctx context.Context, s *state, i *v1.Invocation, row store.StepRow) {
 	i.State = ended
-	s.recordReturn(ctx, i, row)
 	c.history(s, i.Id, "", "return", i.Status, i.Subject)
 	if i.ReviewTask != nil {
 		t := i.ReviewTask
@@ -537,6 +541,9 @@ func (c *Controller) deliver(ctx context.Context, s *state) error {
 		if !s.authorized(i) || i.State != running {
 			continue
 		}
+		if failure := c.noticeInputs(ctx, s, i); failure != nil {
+			return c.placementFailure(ctx, s, failure)
+		}
 		text := brief.Notice(s.Design, n)
 		err := c.steps.DeliverChildEnd(
 			ctx,
@@ -566,29 +573,39 @@ func (c *Controller) recoverInvocation(ctx context.Context, s *state, i *v1.Invo
 		return fmt.Errorf("recover execution: %w", err)
 	}
 	if i.State == queued {
+		i.Host = row.Host
 		i.Workspace = row.Workspace
 		if row.ReadOnly {
 			i.Workspace = row.Worktree
 		}
 	}
-	if row.End != "" {
-		c.end(ctx, s, i, row)
-		c.clearMaterials(s, i)
-		if failure := c.save(ctx, s); failure != nil {
-			return failure
+	if row.End == "" {
+		if i.State == queued {
+			s.observeHost(i, row.Host)
+			i.State = running
+			return c.save(ctx, s)
 		}
-		c.releaseWorkspace(ctx, s, i)
-	} else if i.State == queued {
-		i.State = running
-		if failure := c.save(ctx, s); failure != nil {
-			return failure
-		}
+		return nil
 	}
+
+	if failure := s.recordReturn(ctx, i, row); failure != nil {
+		return c.placementFailure(ctx, s, failure)
+	}
+	if s.remote(i) || i.State == queued {
+		s.observeHost(i, row.Host)
+	}
+	c.end(ctx, s, i, row)
+	c.clearMaterials(s, i)
+	if failure := c.save(ctx, s); failure != nil {
+		return failure
+	}
+	c.releaseWorkspace(ctx, s, i)
 	return nil
 }
 
 func (c *Controller) started(ctx context.Context, s *state, i *v1.Invocation, start enginehost.StepStart) error {
 	i.State = running
+	s.observeHost(i, start.Host)
 	i.Workspace = start.Workspace
 	for _, n := range s.Notices {
 		if n.Recipient == i.Id && !n.Acknowledged {
@@ -619,7 +636,7 @@ func executionReturn(role string, row store.StepRow) (string, string, error) {
 	return status, summary, nil
 }
 
-func (s *state) recordReturn(ctx context.Context, i *v1.Invocation, row store.StepRow) {
+func (s *state) recordReturn(ctx context.Context, i *v1.Invocation, row store.StepRow) error {
 	status, summary, err := executionReturn(returnRole(i), row)
 	if err != nil {
 		i.Fault = capture.Sanitize(row.Reason + " " + err.Error()).Text
@@ -630,34 +647,48 @@ func (s *state) recordReturn(ctx context.Context, i *v1.Invocation, row store.St
 	if row.End != "returned" && row.End != done {
 		i.Fault = capture.Sanitize(row.End + " " + row.Reason).Text
 	}
-	if !row.ReadOnly {
-		paths := row.Owned
-		if s.responsible(i) && i.Generation == s.Generation {
-			paths = s.returnPaths(i)
-		}
-		if i.Status == blocked || i.Fault != "" {
-			recordCheckout(ctx, i)
-		}
-		rev, e := s.archive(ctx, i, paths)
-		if e != nil {
-			i.Fault = e.Error()
-			i.OutsideScope = errors.Is(e, workspace.ErrScope)
-		}
-		if rev.Commit != "" {
-			i.Revision = rev.Commit
-			i.Paths = rev.Paths
-			quotePaths(i.Paths)
-		}
+	if row.ReadOnly {
+		return nil
 	}
+
+	paths := row.Owned
+	if s.responsible(i) && i.Generation == s.Generation {
+		paths = s.returnPaths(i)
+	}
+	if i.Status == blocked || i.Fault != "" {
+		s.recordCheckout(ctx, i)
+	}
+	rev, e := s.archive(ctx, i, paths)
+	if errors.Is(e, errImport) {
+		return e
+	}
+	if e != nil {
+		i.Fault = e.Error()
+		i.OutsideScope = errors.Is(e, workspace.ErrScope)
+	}
+	if rev.Commit != "" {
+		i.Revision = rev.Commit
+		i.Paths = rev.Paths
+		quotePaths(i.Paths)
+	}
+	return nil
 }
 
 // An Engineer may amend a rejected commit before a wait or interruption.
 // Check an amended history against the agreement and the same ownership.
 func (s *state) archive(ctx context.Context, i *v1.Invocation, paths []string) (workspace.Revision, error) {
 	a := s.Agreements[i.Generation-1]
-	rev, err := workspace.Archive(ctx, a.Repository, i.Workspace, i.Base, paths)
+	head := ""
+	if s.remote(i) {
+		var err error
+		head, err = s.importHead(ctx, i, a.Repository)
+		if err != nil {
+			return workspace.Revision{}, fmt.Errorf("%w: %w", errImport, err)
+		}
+	}
+	rev, err := s.archiveAt(ctx, i, a.Repository, i.Base, head, paths)
 	if i.Role == engineer && i.Base != a.Base && errors.Is(err, workspace.ErrNotDescendant) {
-		rev, err = workspace.Archive(ctx, a.Repository, i.Workspace, a.Base, paths)
+		rev, err = s.archiveAt(ctx, i, a.Repository, a.Base, head, paths)
 	}
 	if errors.Is(err, workspace.ErrScope) && i.Role == engineer && s.responsible(i) && i.Generation == s.Generation &&
 		s.imported(ctx, i, rev.Commit) {
@@ -687,7 +718,10 @@ func (s *state) imported(ctx context.Context, i *v1.Invocation, head string) boo
 }
 
 // A handoff takes only committed work. Leave the earlier checkout available for inspection.
-func recordCheckout(ctx context.Context, i *v1.Invocation) {
+func (s *state) recordCheckout(ctx context.Context, i *v1.Invocation) {
+	if s.remote(i) {
+		return
+	}
 	if _, dirty, err := workspace.Head(ctx, i.Workspace); err == nil {
 		i.Uncommitted = dirty
 	}
@@ -997,6 +1031,9 @@ func (c *Controller) startQueued(ctx context.Context, s *state, i *v1.Invocation
 			(s.Environment != nil && s.Environment.Version == "" || projectRole(i) && s.blockedRevision(i.Base)) {
 			return nil
 		}
+		if _, err := c.placementFiles(c.placementHost(s)); err != nil {
+			return c.placementFailure(ctx, s, err)
+		}
 		ok, failure := c.roleReady(ctx, s, i)
 		if !ok || failure != nil {
 			return failure
@@ -1039,11 +1076,11 @@ func (c *Controller) launchPrepared(
 ) error {
 	var err error
 	repo := s.agreement().Repository
-	if start.ReadOnly && i.Role == reviewer {
+	if start.Host == c.host && start.ReadOnly && i.Role == reviewer {
 		start.PreparedWorktree = c.roleDir(s, i)
 		err = workspace.Checkout(ctx, repo, start.PreparedWorktree, i.Base)
 	}
-	if !start.ReadOnly {
+	if start.Host == c.host && !start.ReadOnly {
 		start.Workspace = c.roleDir(s, i)
 		err = workspace.Checkout(ctx, repo, start.Workspace, i.Base)
 	}
