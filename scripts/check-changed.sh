@@ -37,6 +37,7 @@
 #   - lint-cache-test when scripts/lint-cache-test.sh or devenv-base.nix changed.
 #   - test-deadline-test when scripts/test-deadline.sh or its test changed.
 #   - test-budget-test when scripts/test-budget.sh or its test changed.
+#   - hosted-ci-test when scripts/hosted-ci.sh or its test changed.
 #   - web-proof-test when a script that builds the web page or its stories changed.
 #   - check-changed-test when scripts/check-changed.sh, its test or scripts/test-deadline.sh changed.
 #   - lint-moved-checkout-test when scripts/lint.sh or its test changed.
@@ -275,6 +276,7 @@ if has '^(scripts/lint-cache-test\.sh|devenv-base\.nix)$'; then just lint-cache-
 if has '^scripts/(build-web|ensure-web-modules|gen-stories|web-proof-test)\.sh$'; then scripts/web-proof-test.sh; fi
 if has '^(scripts/test-deadline(-test)?|internal/store/pgtest/scratch)\.sh$'; then just test-deadline-test; fi
 if has '^scripts/test-budget(-test)?\.sh$'; then just test-budget-test; fi
+if has '^scripts/hosted-ci(-test)?\.sh$'; then just hosted-ci-test; fi
 if has '^(scripts/(check-changed(-test)?|test-deadline)\.sh|internal/store/pgtest/scratch\.sh)$'; then
     bash scripts/check-changed-test.sh
 fi
