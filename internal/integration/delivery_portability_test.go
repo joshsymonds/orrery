@@ -30,13 +30,29 @@ func portableNode(t *testing.T, p *deliveryProject, addr, secret string) *orrery
 	}
 	env := withoutEnv(withoutEnv(withoutEnv(p.env, "XDG_STATE_HOME"), "PATH"), "ORRERY_SOCKET")
 	env = append(env, "XDG_STATE_HOME="+dir, "PATH="+filepath.Dir(shim)+":"+envLookup(p.env)("PATH"), "ORRERY_SOCKET="+socket, "SHELL="+p.shell)
-	node := launchProcess(t, "orrery", env, false, "-L", name, "--socket", socket, "node", "--controller", testHost, "--relay", addr, "--secret-file", secret, "--root", p.root)
+	node := startProcess(t, "orrery", env, false, nil, "-L", name, "--socket", socket, "node", "--controller", testHost, "--relay", addr, "--secret-file", secret, "--root", p.root)
 	node.waitForListener(t, socket)
 	return node
 }
 
 func TestDeliveryPortableRescue(t *testing.T) {
 	p := boundedProject(t)
+	// Verify the process actually ran on the intended node with base history,
+	// independently of any host labels carried by the receipt.
+	check := filepath.Join(p.repo, "check")
+	script, err := os.ReadFile(check)
+	if err != nil {
+		t.Fatal(err)
+	}
+	witness := fmt.Sprintf(`
+case "$PWD" in %q/*) git merge-base --is-ancestor %s HEAD ;; *) exit 77 ;; esac
+`, filepath.Join(p.root, "destination"), p.base)
+	script = append([]byte(strings.TrimSuffix(string(script), "\n")), []byte(" || exit 1"+witness)...)
+	if err = os.WriteFile(check, script, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	p.git(t, "commit", "-qam", "Require destination check with ancestry")
+	p.base = p.git(t, "rev-parse", "HEAD")
 	writeFile(t, filepath.Join(p.root, "config", "orrery", "hosts.toml"), "name = \""+testHost+"\"\n[[hosts]]\nname = \"destination\"\naddress = \"fixture-node:1\"\n", 0o600)
 	secret := filepath.Join(p.root, "fleet")
 	writeFile(t, secret, "disposable fixture", 0o600)
@@ -71,8 +87,8 @@ func TestDeliveryPortableRescue(t *testing.T) {
 	}
 	wantExit(t, daemon.stop(t), 0)
 	daemon = start()
-	p.control(t, "replace", "replaceEngineer", "render")
 	p.control(t, "resume", "execution", "EXECUTION_INTENT_ACTIVE")
+	p.control(t, "replace", "replaceEngineer", "render")
 	verifyPortableAcceptance(t, p, rev)
 }
 
@@ -82,6 +98,7 @@ func verifyPortableAcceptance(t *testing.T, p *deliveryProject, rev string) {
 	if head := e.run(t, fields{"argv": []string{"git", "rev-parse", "HEAD"}}, true); head != rev {
 		t.Fatalf("lost correction %s, got %s", rev, head)
 	}
+	e.example(t, "resumed", []string{"./list", "3"}, 0, "[3]")
 	e.act(t, "submit", "submit", fields{"id": "fixed", "changes": []string{"render"}})
 	e.finish(t, "ready", "Correction retained")
 	ids := []string{e.Session}
@@ -93,7 +110,7 @@ func verifyPortableAcceptance(t *testing.T, p *deliveryProject, rev string) {
 	r.finish(t, "accepted", "All challenges passed")
 	d := p.next(t, "Director", "accepted")
 	ids = append(ids, r.Session, d.Session)
-	d.act(t, "fulfilled", "fulfill", fields{"explanation": "Both cases verified", "observations": []string{"prior"}})
+	d.act(t, "fulfilled", "fulfill", fields{"explanation": "Both cases verified", "observations": []string{"prior", "resumed"}})
 	d.finish(t, "done", "Delivered")
 	s := p.returned(t, d.Session)
 	if s.Delivered == nil || s.Generation != 1 || len(s.Candidates) != 1 || s.Candidates[0].Revision != rev || len(s.Reviews) != 1 || len(s.Releases) != 0 || len(s.Candidates[0].Checks) != 1 {
