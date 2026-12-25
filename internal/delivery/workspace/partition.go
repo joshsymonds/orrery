@@ -219,7 +219,7 @@ func partition(units []*unit, size int64) []int64 {
 		next, parent := coarsen(units, size)
 		// Require geometric shrinkage. In particular a hub can otherwise
 		// absorb a single caller per level, retaining a quadratic hierarchy.
-		const minReductionPercent = 10
+		const minReductionPercent = 1
 		if (len(units)-len(next))*percent < len(units)*minReductionPercent {
 			break
 		}
