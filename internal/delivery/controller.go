@@ -108,8 +108,8 @@ func (c *Controller) load(ctx context.Context, id string) (*state, error) {
 	if err != nil || s.version == 0 {
 		return s, err
 	}
-	if err = c.recall(ctx, s); err != nil {
-		return nil, err
+	if failure := c.recall(ctx, s); failure != nil {
+		return nil, failure
 	}
 	return s, nil
 }

@@ -302,9 +302,14 @@ func TestRequirementMetElsewhere(t *testing.T) {
 	accept(d, "ready", "new", noon(), "call")
 	l := newLine(selection.Policy{}, d)
 	server := selection.ChangeRef{Design: "server", Change: "answer"}
-	l.in.Relations = []selection.Relation{{
-		Kind: selection.Requires, Of: selection.ChangeRef{Design: "client", Change: "call"}, With: server, Source: "engineer",
-	}}
+	l.in.Relations = []selection.Relation{
+		{
+			Kind:   selection.Requires,
+			Of:     selection.ChangeRef{Design: "client", Change: "call"},
+			With:   server,
+			Source: "engineer",
+		},
+	}
 	l.expect(t, selection.Blocked)
 	l.in.Met = []selection.ChangeRef{server}
 	if got := l.expect(t, selection.Proceed, "client/ready"); !got.Ready[0].Dependencies[0].Met {

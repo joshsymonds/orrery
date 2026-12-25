@@ -108,22 +108,19 @@ func (s *state) beginReview(k *v1.Candidate, submitter, risk string, now time.Ti
 // the owner's own grant is a new allowance.
 func (s *state) authorizeDiscovery(g *v1.DiscoveryGrant, byOwner bool, now time.Time) error {
 	k := s.candidate(g.Candidate)
-	if !s.current(k) || k.Generation != s.Generation || strings.TrimSpace(g.Risk) == "" || s.Execution != active ||
-		s.release(g.Candidate) != nil {
+	unpublished := s.current(k) && k.Generation == s.Generation && s.release(g.Candidate) == nil
+	if !unpublished || strings.TrimSpace(g.Risk) == "" || s.Execution != active {
 		return stale("name an active, unpublished Candidate and a concrete remaining risk")
 	}
 	last := s.lastReview(k)
 	if last.GetStage() == "" || last.Sealed == 0 || last.Conclusion != v1.Conclusion_CONCLUSION_INCONCLUSIVE {
 		return stale("select an incomplete bounded Review")
 	}
-	for _, id := range k.Submission.Changes {
-		if _, passes := s.priorReview(id); passes >= maxPasses {
-			return stale("discovery allowance spent")
-		}
+	if s.passesSpent(k) {
+		return stale("discovery allowance spent")
 	}
 	fresh := byOwner && s.combination() != nil
-	if !fresh && (last.Remaining < laterStages+3 ||
-		remainingWindow(last, now.UnixMilli()) < ((laterStages+1)*taskWindow).Milliseconds()) {
+	if !fresh && !anotherPass(last, now) {
 		return stale("insufficient remaining Review time or starts")
 	}
 	s.beginReview(k, last.Submitter, capture.Summary(g.Risk), now)
@@ -136,6 +133,19 @@ func (s *state) authorizeDiscovery(g *v1.DiscoveryGrant, byOwner bool, now time.
 		s.lastReview(k).Prior = slices.Clone(last.Prior)
 	}
 	return nil
+}
+
+func (s *state) passesSpent(k *v1.Candidate) bool {
+	return slices.ContainsFunc(k.Submission.Changes, func(id string) bool {
+		_, passes := s.priorReview(id)
+		return passes >= maxPasses
+	})
+}
+
+// anotherPass reports whether a Review left enough starts and time.
+func anotherPass(r *v1.Review, now time.Time) bool {
+	return r.Remaining >= laterStages+3 &&
+		remainingWindow(r, now.UnixMilli()) >= ((laterStages+1)*taskWindow).Milliseconds()
 }
 
 func (s *state) closingReview(r *v1.Review) bool {

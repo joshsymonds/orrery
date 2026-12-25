@@ -323,23 +323,7 @@ func (c *Controller) assemble(ctx context.Context, s *state) error {
 		return failure
 	}
 	if made.Conflict != nil {
-		ch.Revision = s.agreement().Base
-		ch.Commission.Objective += " " + conflictText(made.Conflict)
-		if last, lastErr := c.lastResolution(ctx, s); lastErr != nil {
-			return lastErr
-		} else if last != "" {
-			ch.Commission.Objective += " An earlier correction of these sources, on an older base, is " + last + "."
-		}
-		c.history(
-			s,
-			controllerActor,
-			"",
-			assemblyConflict,
-			conflictText(made.Conflict),
-			subject(changeKind, ch.Commission.Id),
-		)
-		s.assign(ch, assemblyConflict)
-		return c.save(ctx, s)
+		return c.conflicted(ctx, s, ch, conflictText(made.Conflict))
 	}
 	author := &v1.Invocation{
 		Id: protocol.NewDeliverySession(engineer), Role: engineer, State: ended, Status: ready, Generation: 1,
@@ -353,6 +337,22 @@ func (c *Controller) assemble(ctx context.Context, s *state) error {
 	ch.Candidate, ch.Revision = k.Submission.Id, k.Revision
 	c.history(s, controllerActor, "", "assembled", k.Revision, subject(candidateKind, k.Submission.Id))
 	s.beginReview(k, author.Id, "", c.now())
+	return c.save(ctx, s)
+}
+
+// conflicted has an Engineer make the combination that did not merge.
+func (c *Controller) conflicted(ctx context.Context, s *state, ch *v1.Change, text string) error {
+	last, err := c.lastResolution(ctx, s)
+	if err != nil {
+		return err
+	}
+	ch.Revision = s.agreement().Base
+	ch.Commission.Objective += " " + text
+	if last != "" {
+		ch.Commission.Objective += " An earlier correction of these sources, on an older base, is " + last + "."
+	}
+	c.history(s, controllerActor, "", assemblyConflict, text, subject(changeKind, ch.Commission.Id))
+	s.assign(ch, assemblyConflict)
 	return c.save(ctx, s)
 }
 

@@ -481,7 +481,22 @@ func mirror(r *v1.Release, state rollout.State) {
 	status := state.Status()
 	r.Released, r.Health = status.Released, string(status.Health)
 	r.Digest = state.Plan.Artifact.Digest
-	r.Attempts = nil
+	r.Attempts = attempts(state)
+	r.Waiting, r.Failure = waits(state), ""
+	if len(status.Restored) == 0 || len(status.Restoring) > 0 {
+		return
+	}
+	r.Failure = restored
+	for _, e := range state.Receipts() {
+		if e.Action == rollout.Publish && e.Changed && !slices.Contains(status.Restored, e.Destination) {
+			r.Failure = partlyRestored
+		}
+	}
+}
+
+// attempts lists every write of a rollout that could have happened.
+func attempts(state rollout.State) []*v1.Effect {
+	var out []*v1.Effect
 	for n := range state.Effects {
 		e := &state.Effects[n]
 		health := ""
@@ -502,30 +517,26 @@ func mirror(r *v1.Release, state rollout.State) {
 			} else if e.Receipt != nil {
 				effect.Changed = e.Receipt.Changed
 			}
-			r.Attempts = append(r.Attempts, effect)
+			out = append(out, effect)
 		}
 	}
-	var waits []string
+	return out
+}
+
+// waits says what holds a rollout back.
+func waits(state rollout.State) string {
+	var out []string
 	if state.Stop != nil {
-		waits = append(waits, "stopped at "+state.Stop.Destination+": "+state.Stop.Reason)
+		out = append(out, "stopped at "+state.Stop.Destination+": "+state.Stop.Reason)
 	}
 	for _, w := range state.Waits {
 		text := w.Destination + ": " + w.Reason
 		if !w.Until.IsZero() {
 			text += " (next at " + w.Until.UTC().Format(time.RFC3339) + ")"
 		}
-		waits = append(waits, text)
+		out = append(out, text)
 	}
-	r.Waiting, r.Failure = capture.Summary(strings.Join(waits, "; ")), ""
-	if len(status.Restored) == 0 || len(status.Restoring) > 0 {
-		return
-	}
-	r.Failure = restored
-	for _, e := range state.Receipts() {
-		if e.Action == rollout.Publish && e.Changed && !slices.Contains(status.Restored, e.Destination) {
-			r.Failure = partlyRestored
-		}
-	}
+	return capture.Summary(strings.Join(out, "; "))
 }
 
 func destinationID(plan rollout.Plan, path string) string {
@@ -722,16 +733,7 @@ func approved(all []*v1.ShippingInstruction, members []*v1.ShippingMember, name 
 	var first int64
 	for _, m := range members {
 		for _, change := range m.Changes {
-			covered, last := false, int64(0)
-			for _, i := range all {
-				if !slices.Contains(i.Approve, name) || i.Design != "" && i.Design != m.Design ||
-					i.Change != "" && i.Change != change {
-					continue
-				}
-				if !covered || last != 0 && (i.Until == 0 || i.Until > last) {
-					covered, last = true, i.Until
-				}
-			}
+			last, covered := covering(all, m.Design, change, name)
 			if !covered {
 				return 0, false
 			}
@@ -741,6 +743,22 @@ func approved(all []*v1.ShippingInstruction, members []*v1.ShippingMember, name 
 		}
 	}
 	return first, true
+}
+
+// covering reports whether one Change has an approval, and when the last
+// instruction that gives it ends.
+func covering(all []*v1.ShippingInstruction, design, change, name string) (int64, bool) {
+	covered, last := false, int64(0)
+	for _, i := range all {
+		if !slices.Contains(i.Approve, name) || i.Design != "" && i.Design != design ||
+			i.Change != "" && i.Change != change {
+			continue
+		}
+		if !covered || last != 0 && (i.Until == 0 || i.Until > last) {
+			covered, last = true, i.Until
+		}
+	}
+	return last, covered
 }
 
 func inForce(i *v1.ShippingInstruction, now time.Time) bool {
@@ -811,12 +829,16 @@ func (c *Controller) steer(ctx context.Context, s *state, actor, op string, d *v
 	for _, dest := range d.Rollback {
 		choice.Rollback = append(choice.Rollback, destinationID(recorded.Plan, dest))
 	}
-	e := c.engine(s, r, k)
+	return answerStop(ctx, c.engine(s, r, k), *recorded, choice)
+}
+
+// answerStop has a rollout look again, or restore what the decision names.
+func answerStop(ctx context.Context, e rollout.Engine, recorded rollout.State, choice rollout.Decision) error {
 	decide := e.Retry
 	if len(choice.Rollback) > 0 {
 		decide = e.Rollback
 	}
-	next, err := decide(ctx, *recorded, choice)
+	next, err := decide(ctx, recorded, choice)
 	if err != nil {
 		return stale(err.Error())
 	}

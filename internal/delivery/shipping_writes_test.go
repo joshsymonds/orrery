@@ -24,15 +24,39 @@ const (
 // destination returns the definition of a target in the policy, to edit.
 func (y *yard) destination(name string) map[string]any {
 	y.t.Helper()
-	for _, stage := range y.policy["stages"].([]any) {
-		for _, one := range stage.(map[string]any)["destinations"].([]any) {
-			if d := one.(map[string]any); d["path"] == y.target(name) {
+	for _, stage := range list(y.t, y.policy["stages"]) {
+		for _, one := range list(y.t, object(y.t, stage)["destinations"]) {
+			if d := object(y.t, one); d["path"] == y.target(name) {
 				return d
 			}
 		}
 	}
 	y.t.Fatalf("no destination %s", name)
 	return nil
+}
+
+// part returns one object of that definition, such as its verification.
+func (y *yard) part(name, key string) map[string]any {
+	y.t.Helper()
+	return object(y.t, y.destination(name)[key])
+}
+
+func object(t *testing.T, v any) map[string]any {
+	t.Helper()
+	o, ok := v.(map[string]any)
+	if !ok {
+		t.Fatalf("%v is not an object", v)
+	}
+	return o
+}
+
+func list(t *testing.T, v any) []any {
+	t.Helper()
+	l, ok := v.([]any)
+	if !ok {
+		t.Fatalf("%v is not a list", v)
+	}
+	return l
 }
 
 // staged gives the policy one stage for each target.
@@ -55,7 +79,10 @@ func (y *yard) paths(targets ...string) []string {
 func (y *yard) install(target, content string) {
 	y.t.Helper()
 	path := y.target(target)
-	if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), os.WriteFile(path, []byte(content), 0o700)); err != nil {
+	if err := errors.Join(
+		os.MkdirAll(filepath.Dir(path), 0o700),
+		os.WriteFile(path, []byte(content), 0o700),
+	); err != nil {
 		y.t.Fatal(err)
 	}
 }
@@ -73,9 +100,13 @@ func (y *yard) to(targets ...string) func(*v1.Design) {
 	return func(d *v1.Design) { d.Agreements[0].Destinations = y.paths(targets...) }
 }
 
-func (y *yard) grant(design, op string, revoke bool, targets ...string) error {
-	return y.control(&v1.ControlRequest{DesignId: design, OperationId: op, Action: &v1.ControlRequest_Grant{
-		Grant: &v1.PublicationGrant{Candidate: design + "-candidate", Destinations: y.paths(targets...), Revoke: revoke},
+func (y *yard) grant(op string, revoke bool, targets ...string) error {
+	return y.control(&v1.ControlRequest{DesignId: "list", OperationId: op, Action: &v1.ControlRequest_Grant{
+		Grant: &v1.PublicationGrant{
+			Candidate:    "list-candidate",
+			Destinations: y.paths(targets...),
+			Revoke:       revoke,
+		},
 	}})
 }
 
@@ -106,7 +137,7 @@ func TestGrantCoversOneDestination(t *testing.T) {
 	y := newYard(t)
 	y.staged("app", "rest")
 	y.singleton(shippedList, "app", "rest")
-	if err := y.grant("list", "not-there", true, "rest"); err != nil {
+	if err := y.grant("not-there", true, "rest"); err != nil {
 		t.Fatal(err)
 	}
 	y.publish("list")
@@ -116,7 +147,7 @@ func TestGrantCoversOneDestination(t *testing.T) {
 	if r := y.released("list"); !strings.Contains(r.Waiting, "revoked") {
 		t.Fatalf("the wait does not say why: %v", r)
 	}
-	if err := y.grant("list", "there-again", false, "app", "rest"); err != nil {
+	if err := y.grant("there-again", false, "app", "rest"); err != nil {
 		t.Fatal(err)
 	}
 	y.settle()
@@ -146,7 +177,7 @@ func TestApprovalCoversEveryMember(t *testing.T) {
 func TestRollbackObeysHolds(t *testing.T) {
 	y := newYard(t)
 	y.install("app", oldList)
-	y.destination("app")["rollback"].(map[string]any)["approvals"] = []string{"grant"}
+	y.part("app", "rollback")["approvals"] = []string{"grant"}
 	y.singleton(brokenList, "app")
 	y.publish("list")
 	y.holds("app", brokenList)
@@ -168,7 +199,7 @@ func TestRollbackObeysHolds(t *testing.T) {
 func TestRollbackGoesOn(t *testing.T) {
 	y := newYard(t)
 	y.install("app", oldList)
-	y.destination("app")["rollback"].(map[string]any)["approvals"] = []string{"grant"}
+	y.part("app", "rollback")["approvals"] = []string{"grant"}
 	y.singleton(brokenList, "app")
 	y.publish("list")
 	y.edit("list", func(s *state) {
@@ -197,12 +228,12 @@ func TestRollbackGoesOn(t *testing.T) {
 func TestPartialRollbackStaysOpen(t *testing.T) {
 	y := newYard(t)
 	y.policy["stages"] = []any{y.stage("canary", "app", "second"), y.stage("all", "rest")}
-	y.destination("second")["verify"].(map[string]any)["checks"] = []any{
+	y.part("second", "verify")["checks"] = []any{
 		map[string]any{"name": "smoke", "argv": []string{"/bin/sh", "-c", "exit 1"}},
 	}
 	for _, target := range []string{"app", "second"} {
 		y.install(target, oldList)
-		y.destination(target)["rollback"].(map[string]any)["approvals"] = []string{"grant"}
+		y.part(target, "rollback")["approvals"] = []string{"grant"}
 	}
 	id := y.pair("app", "second", "rest")
 	y.accept(id)
@@ -273,7 +304,7 @@ func TestOptionalDestinationReturns(t *testing.T) {
 			want := shippedList
 			if c.revoked {
 				want = oldList
-				if err := y.grant("list", "no", true, "app", "away/laptop"); err != nil {
+				if err := y.grant("no", true, "app", "away/laptop"); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -313,7 +344,7 @@ func TestRevocationDuringHealthCheck(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	y.destination("app")["verify"].(map[string]any)["checks"] = []any{map[string]any{
+	y.part("app", "verify")["checks"] = []any{map[string]any{
 		"name": "slow", "argv": []string{"/bin/sh", "-c", `echo go >"$0"; read -r _ <"$1"`, started, finish},
 	}}
 	y.singleton(shippedList, "app", "rest")
@@ -326,7 +357,7 @@ func TestRevocationDuringHealthCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	decided := make(chan error, 1)
-	go func() { decided <- y.grant("list", "no", true, "rest") }()
+	go func() { decided <- y.grant("no", true, "rest") }()
 	select {
 	case err := <-decided:
 		if err != nil {
@@ -380,7 +411,15 @@ func TestAlarmsOfWaitingReleases(t *testing.T) {
 func TestLostWriteOfWithdrawnDesign(t *testing.T) {
 	y := newYard(t)
 	y.staged("away/app")
+	away := y.target("away")
+	if err := os.Mkdir(away, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	y.singleton(shippedList, "away/app")
+	// The host goes offline during the write.
+	if err := os.Remove(away); err != nil {
+		t.Fatal(err)
+	}
 	y.edit("list", func(s *state) {
 		recorded, err := s.rollout("list-candidate")
 		if err != nil || recorded == nil {
@@ -417,14 +456,17 @@ func TestLostWriteOfWithdrawnDesign(t *testing.T) {
 func TestDirectorWaitsForHealth(t *testing.T) {
 	y := newYard(t)
 	ready := y.target("ready")
-	verify := y.destination("app")["verify"].(map[string]any)
+	verify := y.part("app", "verify")
 	verify["retrySeconds"] = 20
 	verify["checks"] = []any{map[string]any{"name": "up", "argv": []string{"/bin/sh", "-c", `[ -e "$0" ]`, ready}}}
 	y.singleton(shippedList, "app")
 	y.publish("list")
 	y.settle()
 	directed := func() bool {
-		return slices.ContainsFunc(y.state("list").Invocations, func(i *v1.Invocation) bool { return i.Role == director })
+		return slices.ContainsFunc(
+			y.state("list").Invocations,
+			func(i *v1.Invocation) bool { return i.Role == director },
+		)
 	}
 	if r := y.released("list"); !r.Released || r.Health != "pending" || directed() {
 		t.Fatalf("want a publication without a verdict yet: %v", r)

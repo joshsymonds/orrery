@@ -198,9 +198,9 @@ func ref(d *v1.Design) acceptance.Ref {
 }
 
 // accepted is a design whose Candidate passed its checks and Review.
-func (p *project) accepted(id, revision string, checks ...string) *v1.Design {
+func (p *project) accepted(id, revision string) *v1.Design {
 	p.t.Helper()
-	d := p.design(id, revision, checks...)
+	d := p.design(id, revision)
 	for n := range d.Agreements[0].Checks {
 		p.check(d, n)
 	}

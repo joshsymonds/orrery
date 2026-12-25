@@ -89,21 +89,7 @@ func (c *Controller) check(ctx context.Context, s *state, k *v1.Candidate) error
 		}
 		return nil
 	}
-	if s.closed() || s.Execution != active || !s.current(k) || s.blockedRevision(k.Revision) {
-		return nil
-	}
-	if !slices.ContainsFunc(s.Reviews, func(r *v1.Review) bool {
-		if r.Candidate != k.Submission.Id {
-			return false
-		}
-		if r.Stage == "" {
-			return s.invocation(r.Execution).GetState() != queued
-		}
-		return slices.ContainsFunc(
-			r.Assignments,
-			func(id string) bool { return s.invocation(id).GetReviewTask().GetStarted() != 0 },
-		)
-	}) {
+	if s.closed() || s.Execution != active || !s.current(k) || s.blockedRevision(k.Revision) || !s.underReview(k) {
 		return nil
 	}
 	a := s.pendingCheck(k)
@@ -126,6 +112,22 @@ func (c *Controller) check(ctx context.Context, s *state, k *v1.Candidate) error
 	k.RunningCheck, k.RetryCheck = a.Id, a.Previous
 	c.history(s, controllerActor, "", checkStarted, a.Id, a.Subject)
 	return c.dispatch(ctx, s, a)
+}
+
+// underReview reports whether a Review of a Candidate has started.
+func (s *state) underReview(k *v1.Candidate) bool {
+	return slices.ContainsFunc(s.Reviews, func(r *v1.Review) bool {
+		if r.Candidate != k.Submission.Id {
+			return false
+		}
+		if r.Stage == "" {
+			return s.invocation(r.Execution).GetState() != queued
+		}
+		return slices.ContainsFunc(
+			r.Assignments,
+			func(id string) bool { return s.invocation(id).GetReviewTask().GetStarted() != 0 },
+		)
+	})
 }
 
 func (s *state) checkID(k *v1.Candidate, n int) string {
@@ -180,20 +182,20 @@ func (c *Controller) reuseChecks(ctx context.Context, s *state, k *v1.Candidate)
 // exact finds the passing result in this record of a check that a Candidate of
 // record s owes. The last certain result decides, so a pass that a later run
 // contradicted is not used.
-func (from *state) exact(s *state, k *v1.Candidate, n int, host string) (*v1.CommandAttempt, *v1.Observation) {
-	for _, a := range slices.Backward(from.Attempts) {
+func (s *state) exact(now *state, k *v1.Candidate, n int, host string) (*v1.CommandAttempt, *v1.Observation) {
+	for _, a := range slices.Backward(s.Attempts) {
 		if a.Candidate == "" || a.Origin != mandatoryOrigin || a.Ended == 0 || a.Cancel != "" || a.Host != host ||
-			a.Manifest.GetRevision() != k.Revision || a.Manifest.Environment != s.Environment.GetVersion() {
+			a.Manifest.GetRevision() != k.Revision || a.Manifest.Environment != now.Environment.GetVersion() {
 			continue
 		}
-		if selection.Slot(from.Agreements[a.Agreement-1].Checks, checkIndex(a.Id), s.agreement().Checks) != n {
+		if selection.Slot(s.Agreements[a.Agreement-1].Checks, checkIndex(a.Id), now.agreement().Checks) != n {
 			continue
 		}
-		at := slices.IndexFunc(from.Observations, func(o *v1.Observation) bool { return o.Id == a.Observation })
-		if at < 0 || from.Observations[at].GetExitCode() != 0 || from.Observations[at].ExitCode == nil {
+		at := slices.IndexFunc(s.Observations, func(o *v1.Observation) bool { return o.Id == a.Observation })
+		if at < 0 || s.Observations[at].GetExitCode() != 0 || s.Observations[at].ExitCode == nil {
 			return nil, nil
 		}
-		return a, from.Observations[at]
+		return a, s.Observations[at]
 	}
 	return nil, nil
 }

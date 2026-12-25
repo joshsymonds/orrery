@@ -582,8 +582,8 @@ func Validate(in Input, e Effect) error {
 // a *RefusedError.
 func Check(in Input, covers []Covered, restoring bool) (granted bool, err error) {
 	in.Now = in.Now.UTC().Round(0)
-	if err = in.validate(); err != nil {
-		return false, err
+	if failure := in.validate(); failure != nil {
+		return false, failure
 	}
 	r, err := newRules(&in)
 	if err != nil {

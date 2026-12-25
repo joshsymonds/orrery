@@ -653,17 +653,12 @@ func (s *state) reconciled(m *v1.Fulfillment) error {
 	outstanding := make(map[v1.SubjectKind]map[string]bool)
 	outstanding[assignmentKind] = s.openAssignments(m)
 	outstanding[changeKind] = map[string]bool{}
-	outstanding[releaseKind] = map[string]bool{}
+	outstanding[releaseKind] = s.unfinishedReleases()
 	waits, aliases := s.outstandingWaits(m)
 	outstanding[waitKind] = waits
 	for _, ch := range s.Changes {
 		if ch.Generation != s.Generation || omitted(m, ch.Commission.Id) {
 			outstanding[changeKind][ch.Commission.Id] = true
-		}
-	}
-	for _, r := range s.Releases {
-		if !r.Released && s.release(r.Candidate) == r {
-			outstanding[releaseKind][r.Candidate] = true
 		}
 	}
 	for _, entry := range m.Accounted {
@@ -687,6 +682,17 @@ func (s *state) reconciled(m *v1.Fulfillment) error {
 		}
 	}
 	return nil
+}
+
+// unfinishedReleases are the Candidates whose latest Release has not finished.
+func (s *state) unfinishedReleases() map[string]bool {
+	out := map[string]bool{}
+	for _, r := range s.Releases {
+		if !r.Released && s.release(r.Candidate) == r {
+			out[r.Candidate] = true
+		}
+	}
+	return out
 }
 
 func (s *state) knownAccounting(sub *v1.Subject) bool {

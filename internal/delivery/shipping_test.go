@@ -151,11 +151,20 @@ func (y *yard) design(id, revision string, edit func(*v1.Design)) {
 	y.t.Helper()
 	s := y.state(id)
 	s.Generation, s.Execution = 1, active
-	s.Agreements = []*v1.AgreeRequest{{
-		DesignId: id, Repository: y.repo, Base: y.base, Artifact: "list", AuthorizeWork: true, Profiles: map[string]string{shipper: "test"},
-		Destinations: []string{y.target("app")}, Checks: []string{"test -s notes"}, CheckTimeoutSeconds: 60,
-		Blueprints: []*v1.Blueprint{{Id: "empty", Expected: "list prints []"}},
-	}}
+	s.Agreements = []*v1.AgreeRequest{
+		{
+			DesignId:            id,
+			Repository:          y.repo,
+			Base:                y.base,
+			Artifact:            "list",
+			AuthorizeWork:       true,
+			Profiles:            map[string]string{shipper: "test"},
+			Destinations:        []string{y.target("app")},
+			Checks:              []string{"test -s notes"},
+			CheckTimeoutSeconds: 60,
+			Blueprints:          []*v1.Blueprint{{Id: "empty", Expected: "list prints []"}},
+		},
+	}
 	y.discover(y.t.Context(), s)
 	s.Invocations = []*v1.Invocation{{
 		Id: id + "-engineer", Role: engineer, State: ended, Generation: 1, Subject: subject(changeKind, id+"-change"),

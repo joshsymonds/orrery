@@ -45,9 +45,10 @@ func (y *yard) pair(targets ...string) string {
 // states shows the batches of the lane with their members, oldest first.
 func (y *yard) states() string {
 	y.t.Helper()
-	var out []string
-	for _, b := range y.lane().Batches {
-		names := []string{b.State}
+	batches := y.lane().Batches
+	out := make([]string, 0, len(batches))
+	for _, b := range batches {
+		names := append(make([]string, 0, 1+len(b.Members)), b.State)
 		for _, m := range b.Members {
 			names = append(names, m.Design)
 		}
@@ -75,9 +76,9 @@ func (y *yard) notices(id, cause string) int {
 }
 
 // move commits a file to main, which is the policy's base in some tests.
-func (y *yard) move(name string) {
+func (y *yard) move() {
 	y.t.Helper()
-	y.write(name, name+"\n")
+	y.write("other", "other\n")
 	y.git("add", "-A")
 	y.git("commit", "-qm", "Move main")
 }
@@ -274,7 +275,7 @@ func TestCombinationOfDifferentBases(t *testing.T) {
 	y.together()
 	y.agree()
 	y.design("list", y.commit(y.base, map[string]string{"list": shippedList}), nil)
-	y.move("other")
+	y.move()
 	y.base = y.git("rev-parse", "main")
 	y.design("notes", y.commit(y.base, map[string]string{"notes": "two notes\n"}), nil)
 	y.settle()
@@ -288,7 +289,11 @@ func TestCombinationOfDifferentBases(t *testing.T) {
 func TestOwnerDissolvesBatch(t *testing.T) {
 	y := newYard(t)
 	id := y.pair()
-	refusedWith(t, y.instruct("typo", &v1.ShippingInstruction{Text: "Split", Dissolve: "ship-other"}), "unfinished batch")
+	refusedWith(
+		t,
+		y.instruct("typo", &v1.ShippingInstruction{Text: "Split", Dissolve: "ship-other"}),
+		"unfinished batch",
+	)
 	y.tell("list", "split", &v1.ShippingInstruction{Text: "Separately", Dissolve: id})
 	y.settle()
 	y.wantStates("dissolved list notes; active list")
@@ -304,12 +309,13 @@ func TestOwnerDissolvesBatch(t *testing.T) {
 // changes or is granted again ships.
 func TestRestoredBatchStaysOut(t *testing.T) {
 	restored := func(t *testing.T) *yard {
+		t.Helper()
 		y := newYard(t)
 		y.install("app", oldList)
-		y.destination("app")["verify"].(map[string]any)["checks"] = []any{
+		y.part("app", "verify")["checks"] = []any{
 			map[string]any{"name": "smoke", "argv": []string{"/bin/sh", "-c", "grep -q good " + y.target("health")}},
 		}
-		y.destination("app")["rollback"].(map[string]any)["approvals"] = []string{"grant"}
+		y.part("app", "rollback")["approvals"] = []string{"grant"}
 		id := y.pair()
 		y.accept(id)
 		y.settle()
@@ -337,8 +343,8 @@ func TestRestoredBatchStaysOut(t *testing.T) {
 	})
 	t.Run("granted again", func(t *testing.T) {
 		y := restored(t)
-		time.Sleep(2 * time.Millisecond) // The grant is a later decision than the rollback.
-		if err := y.grant("list", "again", false, "app"); err != nil {
+		<-time.After(2 * time.Millisecond) // The grant is a later decision than the rollback.
+		if err := y.grant("again", false, "app"); err != nil {
 			t.Fatal(err)
 		}
 		y.settle()
@@ -351,7 +357,7 @@ func TestRestoredBatchStaysOut(t *testing.T) {
 func TestRemovedSoftwareIsNoBase(t *testing.T) {
 	y := newYard(t)
 	y.install("app", oldList)
-	y.destination("app")["rollback"].(map[string]any)["approvals"] = []string{"grant"}
+	y.part("app", "rollback")["approvals"] = []string{"grant"}
 	y.singleton(brokenList, "app")
 	y.publish("list")
 	y.settle()
@@ -439,7 +445,7 @@ func TestBaseMovesDuringRollout(t *testing.T) {
 	y.singleton(shippedList, "app", "rest")
 	y.tell("list", "not-yet", &v1.ShippingInstruction{Text: "Later", Hold: true, Destination: y.target("rest")})
 	y.publish("list")
-	y.move("other")
+	y.move()
 	y.tell("list", "go", &v1.ShippingInstruction{Text: "Go", Withdraw: "not-yet"})
 	y.settle()
 	y.wantStates("dissolved list; active list")
@@ -525,7 +531,7 @@ func TestGrantNarrowsAWaitingRelease(t *testing.T) {
 	later := strings.ToLower(time.Now().UTC().AddDate(0, 0, 3).Weekday().String()[:3])
 	y.policy["windows"] = []any{map[string]any{"days": []string{later}, "start": "10:00", "end": "11:00"}}
 	y.singleton(shippedList, "app", "rest")
-	if err := y.grant("list", "only-app", false, "app"); err != nil {
+	if err := y.grant("only-app", false, "app"); err != nil {
 		t.Fatal(err)
 	}
 	y.tell("list", "now", &v1.ShippingInstruction{Text: "Now", IgnoreWindows: true})
@@ -537,7 +543,7 @@ func TestGrantNarrowsAWaitingRelease(t *testing.T) {
 	if r := y.released("list"); !r.Released {
 		t.Fatalf("app was all that was left to do: %v", r)
 	}
-	refusedWith(t, y.grant("list", "more", false, "app", "rest"), "publication has begun")
+	refusedWith(t, y.grant("more", false, "app", "rest"), "publication has begun")
 }
 
 // Two Designs that accepted one commit ship apart when one Release cannot
@@ -589,8 +595,22 @@ func TestCompanionsOfOneDesign(t *testing.T) {
 			Assignments: []string{"more-reviewer"}, Conclusion: v1.Conclusion_CONCLUSION_ACCEPTED,
 		}}
 		d.Relations = []*v1.ShippingRelation{
-			{Id: "a", Kind: "requires", Change: "list-change", WithDesign: "list", WithChange: "more", Reason: "Together"},
-			{Id: "b", Kind: "requires", Change: "more", WithDesign: "list", WithChange: "list-change", Reason: "Together"},
+			{
+				Id:         "a",
+				Kind:       "requires",
+				Change:     "list-change",
+				WithDesign: "list",
+				WithChange: "more",
+				Reason:     "Together",
+			},
+			{
+				Id:         "b",
+				Kind:       "requires",
+				Change:     "more",
+				WithDesign: "list",
+				WithChange: "list-change",
+				Reason:     "Together",
+			},
 		}
 	})
 	y.settle()
@@ -638,7 +658,7 @@ func TestReviewAllowanceOfCombinations(t *testing.T) {
 		r := s.Reviews[0]
 		r.Remaining, r.Deadline = 40, y.Controller.now().Add(10*time.Minute).UnixMilli()
 	})
-	y.move("other")
+	y.move()
 	y.settle()
 	second := y.lane().Batches[1].Id
 	if limits := y.state(second).agreement().ReviewLimits; limits.Starts != 40 || limits.Seconds > 600 {
@@ -677,9 +697,12 @@ func TestLateHostedResult(t *testing.T) {
 	// The hosted check runs until the end, so nothing here can wait for quiet.
 	until := func(what string, done func() bool) {
 		t.Helper()
-		for limit := time.Now().Add(20 * time.Second); !done(); time.Sleep(10 * time.Millisecond) {
-			if time.Now().After(limit) {
+		limit := time.After(20 * time.Second)
+		for !done() {
+			select {
+			case <-limit:
 				t.Fatal("never saw " + what)
+			case <-time.After(10 * time.Millisecond):
 			}
 			y.pass(id)
 			y.pass(laneID(y.repo))
@@ -704,7 +727,10 @@ func TestLateHostedResult(t *testing.T) {
 	if !y.state(id).closed() || y.notices(id, "hosted check gave no result") != 1 {
 		t.Fatalf("want the combination ended and one notice: %v", y.state(id).Notices)
 	}
-	if !slices.ContainsFunc(hostedResults(y.state(id)), func(h *v1.HostedResult) bool { return h.State == "no result" }) {
+	if !slices.ContainsFunc(
+		hostedResults(y.state(id)),
+		func(h *v1.HostedResult) bool { return h.State == "no result" },
+	) {
 		t.Fatal("the view calls a missing result a failure")
 	}
 }
@@ -715,10 +741,10 @@ func TestUnhealthyCombinationStaysOpen(t *testing.T) {
 	y := newYard(t)
 	y.install("app", oldList)
 	y.policy["stages"] = []any{y.stage("one", "app", "elsewhere")}
-	y.destination("app")["verify"].(map[string]any)["checks"] = []any{
+	y.part("app", "verify")["checks"] = []any{
 		map[string]any{"name": "smoke", "argv": []string{"/bin/sh", "-c", "exit 1"}},
 	}
-	y.destination("app")["rollback"].(map[string]any)["approvals"] = []string{"grant"}
+	y.part("app", "rollback")["approvals"] = []string{"grant"}
 	id := y.pair()
 	y.accept(id)
 	y.settle()
@@ -794,7 +820,8 @@ func TestRequestShowsLaterFailure(t *testing.T) {
 	}
 	y.settle()
 	view, err := y.acceptanceView(t.Context(), y.state("list"), "list-candidate")
-	if err != nil || !slices.ContainsFunc(view.Items, func(i *v1.AcceptanceItem) bool { return i.Standing == "failed" }) {
+	if err != nil ||
+		!slices.ContainsFunc(view.Items, func(i *v1.AcceptanceItem) bool { return i.Standing == "failed" }) {
 		t.Fatalf("the failure is not shown: %v %v", view, err)
 	}
 }
@@ -845,7 +872,7 @@ func TestNamedPackageIsBuiltAgain(t *testing.T) {
 	if r := y.released("list"); r.Execution == "" {
 		t.Fatalf("the repaired build was not used: %v", r)
 	}
-	y.policy["artifact"].(map[string]any)["build"] = "make other"
+	object(t, y.policy["artifact"])["build"] = "make other"
 	y.agree()
 	y.design("notes", y.commit(y.base, map[string]string{"notes": "two\n"}), y.to("other"))
 	y.settle()
@@ -1013,7 +1040,7 @@ func TestMovedBaseLeavesTheControllerQuiet(t *testing.T) {
 	y.singleton(shippedList, "app", "rest")
 	y.tell("list", "not-yet", &v1.ShippingInstruction{Text: "Later", Hold: true, Destination: y.target("rest")})
 	y.publish("list")
-	y.move("other")
+	y.move()
 	y.tell("list", "go", &v1.ShippingInstruction{Text: "Go", Withdraw: "not-yet"})
 	for range 30 {
 		y.mu.Lock()

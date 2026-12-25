@@ -76,19 +76,25 @@ func (r lookup) result(id Ref, revision, observation, sig string) proof {
 	}
 	p.host, p.Environment = a.Host, a.Manifest.Environment
 	sub := o.Evidence.GetSubject()
+	if sub.GetKind() != v1.SubjectKind_SUBJECT_KIND_CANDIDATE || sub.GetId() != id.Candidate || o.Revision != revision {
+		p.reason = observation + " examined another subject"
+		return p
+	}
+	p.passed, p.reason = outcome(o, a)
+	return p
+}
+
+// outcome says whether a run by the controller passed, and why.
+func outcome(o *v1.Observation, a *v1.CommandAttempt) (bool, string) {
 	switch {
 	case o.Actor != controllerActor || a.Actor != controllerActor:
-		p.reason = observation + " is a report, not a check the controller ran"
-	case sub.GetKind() != v1.SubjectKind_SUBJECT_KIND_CANDIDATE || sub.GetId() != id.Candidate || o.Revision != revision:
-		p.reason = observation + " examined another subject"
+		return false, o.Id + " is a report, not a check the controller ran"
 	case a.Cancel != "" || a.Ended == 0 || o.ExitCode == nil || *o.ExitCode < 0:
-		p.reason = observation + " has no certain outcome"
+		return false, o.Id + " has no certain outcome"
 	case *o.ExitCode != 0:
-		p.reason = fmt.Sprintf("%s failed with exit status %d", observation, *o.ExitCode)
-	default:
-		p.passed, p.reason = true, observation+" passed"
+		return false, fmt.Sprintf("%s failed with exit status %d", o.Id, *o.ExitCode)
 	}
-	return p
+	return true, o.Id + " passed"
 }
 
 // effective returns the Observation that fills each check of the current agreement for a Candidate.
@@ -198,7 +204,7 @@ func (x examination) check(o Obligation) Item {
 			continue
 		}
 		own := p.Subject == x.subject.Ref
-		if !x.subject.covers(o, p) && !(own && p.unplaced) {
+		if !x.subject.covers(o, p) && (!own || !p.unplaced) {
 			if own {
 				i.Reason = fmt.Sprintf("%s ran in environment %q on %q, not %q on %q", p.Observation,
 					p.Environment, p.host, o.Environment, o.Host)

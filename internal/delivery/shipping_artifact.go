@@ -312,8 +312,9 @@ func (c *Controller) retrieve(ctx context.Context, s *state, k *v1.Candidate, di
 	if err != nil {
 		return err
 	}
+	// A policy that nobody can read now only leaves out the trusted storage.
 	trusted := ""
-	if _, policy, _ := c.laneOf(ctx, s); policy != nil && policy.Artifact != nil {
+	if _, policy, problem := c.laneOf(ctx, s); problem == nil && policy != nil && policy.Artifact != nil {
 		trusted = policy.Artifact.Trusted
 	}
 	service, err := c.supply(s, k, trusted)

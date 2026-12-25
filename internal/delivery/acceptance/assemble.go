@@ -117,7 +117,7 @@ func (l *Ledger) admit(ctx context.Context, in Inputs, plan Plan, x examination)
 	if err := x.held(); err != nil {
 		return err
 	}
-	if err := validPlan(in, plan, x); err != nil {
+	if err := validPlan(in, plan); err != nil {
 		return err
 	}
 	if prior := l.assembly(plan.Previous); plan.Previous != "" {
@@ -152,7 +152,7 @@ func (l *Ledger) admit(ctx context.Context, in Inputs, plan Plan, x examination)
 	return nil
 }
 
-func validPlan(in Inputs, plan Plan, x examination) error {
+func validPlan(in Inputs, plan Plan) error {
 	for _, r := range in.Designs {
 		if candidate(r.Design, plan.ID) != nil {
 			return fmt.Errorf("%w: %q already names a Candidate of Design %s", ErrInput, plan.ID, designID(r.Design))

@@ -293,8 +293,8 @@ func (c *Controller) releaseBatch(ctx context.Context, b *v1.ShippingBatch, desi
 			c.history(s, controllerActor, "", "batch dissolved", b.Id+" "+b.Detail, subject(releaseKind, m.Candidate))
 			return true
 		})
-		if err = c.stopWithdrawn(ctx, b, stop, err); err != nil {
-			return err
+		if failure := c.stopWithdrawn(ctx, b, stop, err); failure != nil {
+			return failure
 		}
 	}
 	if b.Host == b.Id {
@@ -509,15 +509,8 @@ func (s *state) unrelate(i *v1.Invocation, op string, r *v1.ShippingRelation) er
 // one Design only, so the Design is part of the instruction's own ID.
 func (s *state) instruct(op string, i *v1.ShippingInstruction, l *lane, now time.Time) error {
 	i.Id, i.Recorded, i.Design = s.id+"/"+op, now.UnixMilli(), s.id
-	if i.Withdraw != "" {
-		if !strings.Contains(i.Withdraw, "/") {
-			i.Withdraw = s.id + "/" + i.Withdraw
-		}
-		if standing := inEffect(merge(l.Instructions, s.Instructions)); !slices.Contains(standing, i.Withdraw) {
-			return invalid(
-				"withdraw an instruction that stands: " + cmp.Or(strings.Join(standing, ", "), "there is none"),
-			)
-		}
+	if err := s.withdraws(i, l); err != nil {
+		return err
 	}
 	i.Text, _ = capture.Prose(i.Text)
 	if i.Repository {
@@ -543,6 +536,22 @@ func (s *state) instruct(op string, i *v1.ShippingInstruction, l *lane, now time
 		return invalid(err.Error())
 	}
 	s.Instructions = append(s.Instructions, i)
+	return nil
+}
+
+// withdraws completes and checks the ID of the instruction that another ends.
+func (s *state) withdraws(i *v1.ShippingInstruction, l *lane) error {
+	if i.Withdraw == "" {
+		return nil
+	}
+	if !strings.Contains(i.Withdraw, "/") {
+		i.Withdraw = s.id + "/" + i.Withdraw
+	}
+	if standing := inEffect(merge(l.Instructions, s.Instructions)); !slices.Contains(standing, i.Withdraw) {
+		return invalid(
+			"withdraw an instruction that stands: " + cmp.Or(strings.Join(standing, ", "), "there is none"),
+		)
+	}
 	return nil
 }
 

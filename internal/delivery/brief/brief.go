@@ -507,16 +507,11 @@ func (p *page) sharedDestinations(d *v1.Design, only []string) {
 	if len(d.Releases) <= 1 {
 		return
 	}
-	users := make(map[string][]string)
+	users := destinationUsers(d)
 	confirmed := make(map[string]bool)
 	last := make(map[string]string)
 	latest := make(map[string]int64)
 	for _, r := range d.Releases {
-		for _, dest := range r.Destinations {
-			if !slices.Contains(users[dest], r.Candidate) {
-				users[dest] = append(users[dest], r.Candidate)
-			}
-		}
 		for _, e := range r.Attempts {
 			confirmed[e.OperationId] = e.Confirmed
 			if e.Confirmed && r.Digest != "" && e.UnixMillis >= latest[e.Destination] {
@@ -539,6 +534,19 @@ func (p *page) sharedDestinations(d *v1.Design, only []string) {
 		}
 	}
 	p.list("Shared destination", entries)
+}
+
+// destinationUsers lists the Candidates that have a Release at each destination. One can have several.
+func destinationUsers(d *v1.Design) map[string][]string {
+	users := make(map[string][]string)
+	for _, r := range d.Releases {
+		for _, dest := range r.Destinations {
+			if !slices.Contains(users[dest], r.Candidate) {
+				users[dest] = append(users[dest], r.Candidate)
+			}
+		}
+	}
+	return users
 }
 
 // released describes r with the latest effect at each destination, since a later attempt can settle an uncertain one.

@@ -150,6 +150,10 @@ func (d Destination) validate() error {
 	if err := d.Verify.validate(d.Path); err != nil {
 		return err
 	}
+	return d.validateRollback()
+}
+
+func (d Destination) validateRollback() error {
 	if d.Rollback == nil {
 		return nil
 	}
