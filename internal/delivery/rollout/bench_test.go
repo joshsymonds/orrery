@@ -630,8 +630,8 @@ func (b *bench) tracked(t *testing.T, content string) *rollout.Tracked {
 	git := func(args ...string) string {
 		cmd := exec.CommandContext(t.Context(), "git", args...)
 		cmd.Dir = repo
-		cmd.Env = append(os.Environ(), "HOME="+b.root, "GIT_CONFIG_NOSYSTEM=1", "GIT_AUTHOR_NAME=Example",
-			"GIT_AUTHOR_EMAIL=author@example.test", "GIT_COMMITTER_NAME=Example",
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1",
+			"GIT_AUTHOR_NAME=Example", "GIT_AUTHOR_EMAIL=author@example.test", "GIT_COMMITTER_NAME=Example",
 			"GIT_COMMITTER_EMAIL=author@example.test")
 		out, err := cmd.CombinedOutput()
 		if err != nil {
