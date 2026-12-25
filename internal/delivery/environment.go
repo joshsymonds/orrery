@@ -369,7 +369,9 @@ const (
 	workspaceCapture = "capture"
 	baseCapture      = "retrospective"
 	installedCapture = "installation"
-	environmentPart  = "environment"
+	// mandatoryOrigin marks an attempt of a check that the agreement requires.
+	mandatoryOrigin = "mandatory"
+	environmentPart = "environment"
 )
 
 func approveRevision(ctx context.Context, repo string, r *v1.ProjectRecipe) error {

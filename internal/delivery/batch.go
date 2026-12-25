@@ -127,7 +127,7 @@ func (c *Controller) newCheck(s *state, k *v1.Candidate, id, prior string) *v1.C
 		Host:      c.host,
 		Submitted: now,
 		Subject:   subject(candidateKind, k.Submission.Id),
-		Origin:    "mandatory",
+		Origin:    mandatoryOrigin,
 		Status: status(
 			pending,
 			"queued",

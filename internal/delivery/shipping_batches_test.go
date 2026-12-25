@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/joshsymonds/orrery/internal/delivery/workspace"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
@@ -700,7 +702,7 @@ func TestLateHostedResult(t *testing.T) {
 			y.pass(laneID(y.repo))
 		}
 	}
-	until("a Shipper", func() bool { return y.state(id).release(id + "-1").GetExecution() != "" })
+	until("a Shipper", func() bool { return y.state(id).release(id+"-1").GetExecution() != "" })
 	y.publish(id)
 	until("the release", func() bool { return y.states() == "released list notes" })
 	if y.state(id).closed() {
@@ -906,5 +908,72 @@ func TestPausedDesignSharesItsBuild(t *testing.T) {
 	y.settle()
 	if r := y.released("notes"); r.Execution == "" {
 		t.Fatalf("notes waits for the paused Design: %v", r)
+	}
+}
+
+// A check that passed on the exact revision, command and environment is not
+// run again for another Candidate of that revision.
+func TestExactCheckRunsOnce(t *testing.T) {
+	y := newYard(t)
+	y.together()
+	y.agree()
+	count := y.target("count")
+	counted := func(d *v1.Design) { d.Agreements[0].Checks = []string{"echo ran >> " + count + "; test -s notes"} }
+	runs := func(want int, why string) {
+		t.Helper()
+		data, err := os.ReadFile(count)
+		if err != nil || strings.Count(string(data), "ran") != want {
+			t.Fatalf("%s: want %d runs: %q %v", why, want, data, err)
+		}
+	}
+	revision := y.commit(y.base, map[string]string{"list": shippedList})
+	y.design("list", revision, counted)
+	y.settle()
+	runs(1, "first Candidate")
+	y.edit("list", func(s *state) {
+		again := proto.CloneOf(s.Candidates[0])
+		again.Submission.Id, again.Checks = "again", nil
+		s.Candidates = append(s.Candidates, again)
+		s.Changes[0].Candidate = "again"
+	})
+	y.accept("list")
+	y.settle()
+	s := y.state("list")
+	runs(1, "the same revision again")
+	if !s.accepted(s.candidate("again")) {
+		t.Fatalf("the reused result does not count: %v", s.candidate("again"))
+	}
+	last := func(o *v1.Observation) bool { return o.Id == s.candidate("again").Checks[0] }
+	o := s.Observations[slices.IndexFunc(s.Observations, last)]
+	if !slices.Equal(o.Evidence.Observations, []string{"check/list-candidate/0"}) || o.Evidence.Subject.Id != "again" {
+		t.Fatalf("the reused result does not name its source: %v", o)
+	}
+}
+
+// A combination whose revision is one of its sources has the results that the
+// source has.
+func TestCombinationReusesItsSource(t *testing.T) {
+	y := newYard(t)
+	y.together()
+	y.agree()
+	count := y.target("count")
+	counted := func(d *v1.Design) { d.Agreements[0].Checks = []string{"echo ran >> " + count + "; test -s notes"} }
+	first := y.commit(y.base, map[string]string{"list": shippedList})
+	y.design("list", first, func(d *v1.Design) { counted(d); d.Execution = paused })
+	y.design("notes", y.commit(first, map[string]string{"notes": "two notes\n"}), counted)
+	y.edit("list", func(s *state) { s.Execution = active })
+	y.settle()
+	b := y.lane().Batches[0]
+	y.accept(b.Id)
+	y.settle()
+	if y.state(b.Id).Candidates[0].Revision != y.state("notes").Candidates[0].Revision {
+		t.Fatalf("want the source's own revision: %v", b)
+	}
+	data, err := os.ReadFile(count)
+	if err != nil || strings.Count(string(data), "ran") != 2 {
+		t.Fatalf("want one run for each source and none for the combination: %q %v", data, err)
+	}
+	if !y.state(b.Id).accepted(y.state(b.Id).Candidates[0]) {
+		t.Fatalf("the reused result does not count: %v %v", y.state(b.Id).Candidates, y.state(b.Id).Reviews)
 	}
 }

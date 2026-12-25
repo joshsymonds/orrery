@@ -114,15 +114,17 @@ func (c *Controller) check(ctx context.Context, s *state, k *v1.Candidate) error
 		return nil
 	}
 	a := s.pendingCheck(k)
+	if a == nil && k.RetryCheck == "" {
+		if reused, err := c.reuseChecks(ctx, s, k); err != nil || reused {
+			return err
+		}
+	}
 	if a == nil {
 		n := slices.Index(s.requiredChecks(k), k.RetryCheck)
 		if n < 0 {
 			return nil
 		}
-		id := fmt.Sprintf("check/%s/%d", k.Submission.Id, n)
-		if k.Generation != s.Generation {
-			id += fmt.Sprintf("/g%d", s.Generation)
-		}
+		id := s.checkID(k, n)
 		if k.RetryCheck != "" {
 			id += fmt.Sprintf("/r%d", len(s.Attempts)+1)
 		}
@@ -131,6 +133,100 @@ func (c *Controller) check(ctx context.Context, s *state, k *v1.Candidate) error
 	k.RunningCheck, k.RetryCheck = a.Id, a.Previous
 	c.history(s, controllerActor, "", checkStarted, a.Id, a.Subject)
 	return c.dispatch(ctx, s, a)
+}
+
+func (s *state) checkID(k *v1.Candidate, n int) string {
+	id := fmt.Sprintf("check/%s/%d", k.Submission.Id, n)
+	if k.Generation != s.Generation {
+		id += fmt.Sprintf("/g%d", s.Generation)
+	}
+	return id
+}
+
+// reuseChecks fills the checks a Candidate still owes with results that are
+// already known for its exact revision, command and environment. The sources
+// of a combination can hold them too. It reports whether it filled any.
+func (c *Controller) reuseChecks(ctx context.Context, s *state, k *v1.Candidate) (bool, error) {
+	slots := s.requiredChecks(k)
+	if !slices.Contains(slots, "") {
+		return false, nil
+	}
+	records := []*state{s}
+	if b := s.combination(); b != nil {
+		for _, m := range b.Members {
+			if m.Revision != k.Revision {
+				continue
+			}
+			source, err := c.load(ctx, m.Design)
+			if err != nil {
+				return false, err
+			}
+			records = append(records, source)
+		}
+	}
+	filled := false
+	for n, id := range slots {
+		if id != "" {
+			continue
+		}
+		for _, from := range records {
+			if a, o := from.exact(s, k, n, c.host); o != nil {
+				c.reuseCheck(s, k, n, a, o)
+				filled = true
+				break
+			}
+		}
+	}
+	if !filled {
+		return false, nil
+	}
+	c.updateBatches(s)
+	return true, c.save(ctx, s)
+}
+
+// exact finds the passing result in this record of a check that a Candidate of
+// record s owes. The last certain result decides, so a pass that a later run
+// contradicted is not used.
+func (from *state) exact(s *state, k *v1.Candidate, n int, host string) (*v1.CommandAttempt, *v1.Observation) {
+	required := s.agreement().Checks
+	for _, a := range slices.Backward(from.Attempts) {
+		if a.Candidate == "" || a.Origin != mandatoryOrigin || a.Ended == 0 || a.Cancel != "" || a.Host != host ||
+			a.Manifest.GetRevision() != k.Revision || a.Manifest.Environment != s.Environment.GetVersion() {
+			continue
+		}
+		commands := from.Agreements[a.Agreement-1].Checks
+		slots := make([]string, len(required))
+		if i := checkIndex(a.Id); i >= 0 && i < len(commands) {
+			slotsFor(commands, i, required, slots, a.Observation)
+		}
+		if slots[n] == "" {
+			continue
+		}
+		at := slices.IndexFunc(from.Observations, func(o *v1.Observation) bool { return o.Id == a.Observation })
+		if at < 0 || from.Observations[at].GetExitCode() != 0 || from.Observations[at].ExitCode == nil {
+			return nil, nil
+		}
+		return a, from.Observations[at]
+	}
+	return nil, nil
+}
+
+// reuseCheck records a known result for another Candidate, and names the
+// Observation it comes from.
+func (c *Controller) reuseCheck(s *state, k *v1.Candidate, n int, from *v1.CommandAttempt, known *v1.Observation) {
+	a := c.newCheck(s, k, s.checkID(k, n), "")
+	a.Started, a.Ended, a.Manifest = from.Started, from.Ended, proto.CloneOf(from.Manifest)
+	o := proto.CloneOf(known)
+	o.Id, o.Attempt, o.Generation = a.Id, a.Id, a.Agreement
+	o.Evidence.Subject = a.Subject
+	o.Evidence.Observations = []string{known.Id}
+	o.Evidence.Limitations = "Not run again. " + known.Evidence.Subject.GetId() +
+		" passed it on the same revision, command and environment."
+	s.Observations = append(s.Observations, o)
+	a.Observation = o.Id
+	assess(a.Status, passed, "reused "+known.Id, o.Id, c.now().UnixMilli())
+	k.RunningCheck = a.Id
+	c.applyCheck(s, a, o)
 }
 
 func (c *Controller) interrupted(ctx context.Context, s *state, k *v1.Candidate) error {
