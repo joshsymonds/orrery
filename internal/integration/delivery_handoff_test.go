@@ -3,8 +3,6 @@ package integration_test
 import (
 	"strings"
 	"testing"
-
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
 func TestDeliveryHandoffNewBlocker(t *testing.T) {
@@ -92,7 +90,6 @@ func TestDeliveryHandoffAmendDuringReview(t *testing.T) {
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.repair(t)
 	r := p.next(t, "Reviewer", "candidate")
-	p.until(t, func(s *v1.Design) bool { return len(s.Candidates[0].Checks) == 1 })
 	a := p.agreement()
 	a["operationId"] = "amend"
 	a["expectedGeneration"] = 1

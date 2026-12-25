@@ -235,6 +235,23 @@ func (m *Manager) stepSpawn(step StepSession) (spawnSpec, error) {
 	} else {
 		sp.agents = agents
 	}
+	// Apply after routing, including respawns. Read-only alone allows builds.
+	switch protocol.DeliveryRoleHint(step.ID) {
+	case "mapping",
+		"discovery",
+		"materiality",
+		"verification",
+		"assessment",
+		"decision",
+		"closure",
+		"Reviewer",
+		"Specialist",
+		"experiment":
+		sp.disallowedTools = append(sp.disallowedTools, "Bash", "Agent", "Task")
+		if sp.harness == roles.HarnessClaude {
+			sp.tools = []string{"Read", "Glob", "Grep", "StructuredOutput", "ToolSearch"}
+		}
+	}
 	return sp, nil
 }
 

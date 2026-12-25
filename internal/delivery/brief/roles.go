@@ -31,7 +31,7 @@ func statuses(role string) []string {
 	const blocked = "blocked"
 	switch role {
 	case "Review decision":
-		return append(statuses(Reviewer), "awaiting_checks")
+		return statuses(Reviewer)
 	case Director, Implementer:
 		return []string{"done", blocked}
 	case Engineer:
@@ -59,18 +59,17 @@ func (v view) duty() string {
 		return "You own this Change through correction. Work directly, or delegate bounded Assignments and integrate " +
 			"them. Establish what exists or is missing. Work test-first where that applies, and retain the failing " +
 			"example, control or measurement that shows it. Label a comparison made after the work retrospective. " +
-			"Keep the design simple. Avoid unrequested limits and policies. Give each test a distinct regression to catch. " +
+			"Keep the design simple. Avoid unrequested limits and policies. Identify what changed and which uncertainty remains. " +
 			"Assert observable behavior, reuse test harnesses and share costly setup where isolation and coverage hold. " +
-			"Demonstrate the retained commit, including existing work. Submit a Candidate for Review or " +
+			"Reuse applicable evidence and investigate remaining gaps. Submit a Candidate for Review or " +
 			"return a contribution for assembly. Inspect contributions yourself. Return blocked to await an Assignment. For a decision, ask the Director even while work runs."
 	case Implementer:
-		return "Complete this Assignment within its owned paths. Test what you write, keep the shared examples as " +
+		return "Complete this Assignment within its owned paths. Use targeted TDD where applicable, keep the shared examples as " +
 			"strict as they are and commit usable work, even when it is partial. State doubts and gaps plainly."
 	case Reviewer:
-		return "Decide independently whether this exact Candidate fulfills the agreement. Devise and run your own " +
-			"challenges before you read its authors' accounts. Cover conformance, security, performance, reliability " +
+		return "Decide independently whether this exact Candidate fulfills the agreement. Use static analysis only. Trace behavior from source. Cover conformance, security, performance, reliability " +
 			"and engineering quality, including how its Changes interact. Record defects and leave the software as it " +
-			"is. You cannot waive a failing mandatory check."
+			"is."
 	default:
 		return "Publish this accepted Candidate to its authorized destinations only. After an interrupted attempt, " +
 			"publish again to have the destination inspected before anything is repeated. A released return needs a " +
@@ -99,7 +98,6 @@ func meaning(role string) string {
 func (v view) actions() []string {
 	const (
 		retryReview = `{"retryReview":"candidate-id"} retries failed, inconclusive or disputed Review on unchanged work.`
-		retryCheck  = `{"retryCheck":"observation-id"} retries one failure.`
 		observe     = `{"observe":{"text":"what you saw","blueprints":["id"]}} records what you saw. Add artifacts for source references.`
 		finding     = `{"finding":{"text":"what it establishes","observations":["id"]}} records a conclusion or doubt.`
 		note        = `{"note":"context"} helps a successor.`
@@ -129,8 +127,7 @@ func (v view) actions() []string {
 				`records Delivered. Use accounted (subject, explanation) for an omitted Change, Assignment, partial Release or obsolete wait (SUBJECT_KIND_WAIT, operation ID).`,
 			`{"answer":{"event":"question-id","detail":"decision"}} answers a question.`,
 			reviewAction,
-			retryCheck,
-			`{"retryChecks":{"candidates":["id"]}} queues failures. You may end the turn.`,
+
 			observe,
 			finding,
 			resolve,
@@ -145,9 +142,8 @@ func (v view) actions() []string {
 				`Own files or dir/ within this Change. Set "base" to a full commit ID to override.`,
 			`{"answer":{"event":"question-id","detail":"decision"}} answers your Implementer.`,
 			`{"assess":{"assignment":"id","explanation":"what to use and why"}} records your decision on returned work.`,
-			`{"submit":{"id":"new-id"}} requests checks and Review of committed HEAD only. For assembly, include "changes" with your ID and integrated IDs. Add destinations for a subset of the grant.`,
-			retryCheck,
-			`{"retryChecks":{"candidates":["id"]}} queues failures. You may end the turn.`,
+			`{"submit":{"id":"new-id"}} requests Review of committed HEAD only. For assembly, include "changes" with your ID and integrated IDs. Add destinations for a subset of the grant.`,
+
 			observe,
 			finding,
 			resolve,
@@ -163,10 +159,9 @@ func (v view) actions() []string {
 		return []string{capture, observe, finding, note, ask}
 	case Reviewer:
 		if v.i.Consultation != "" {
-			return []string{capture, observe, finding, note, ask}
+			return []string{observe, finding, note, ask}
 		}
 		return []string{
-			capture,
 			observe,
 			finding,
 			correct,

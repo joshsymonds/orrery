@@ -166,9 +166,9 @@ func (p *page) engineer(v view) {
 		p.line("Checkout", v.base())
 	}
 	if revision := c.GetCommission().GetRevision(); revision != "" {
-		p.line("Existing work", revision+". Compare it with the base and call the comparison retrospective")
+		p.line("Existing work", revision+". Reuse applicable evidence. Label any new comparison retrospective")
 	}
-	p.line("Mandatory checks", strings.Join(v.agreement.GetChecks(), ", "))
+
 	if candidate := c.GetCandidate(); candidate != "" {
 		p.line("Candidate", facts(candidate, v.candidate(candidate).GetRevision(), "Review "+v.conclusion(candidate)))
 	}
@@ -223,7 +223,7 @@ func (p *page) reviewer(v view) {
 	}
 	p.list("Change", objectives)
 	p.blueprints(v.expected(changes))
-	p.checks(v, c)
+
 	if previous := c.GetPrevious(); previous != "" {
 		p.line("Previous Candidate",
 			facts(previous, v.candidate(previous).GetRevision(), "Review "+v.conclusion(previous)))
@@ -238,7 +238,7 @@ func (p *page) shipper(v view) {
 	p.line("Review", returned(v.last(Reviewer, v1.SubjectKind_SUBJECT_KIND_CANDIDATE, id)))
 	p.findings(v, c.GetSubmission().GetChanges())
 	p.constituents(c)
-	p.checks(v, c)
+
 	for _, r := range v.d.GetReleases() {
 		if r.GetCandidate() == id {
 			p.destinations(r.GetDestinations())
@@ -271,15 +271,6 @@ func (p *page) constituents(c *v1.Candidate) {
 		parts = append(parts, id+" "+c.GetConstituents()[id])
 	}
 	p.line("Combines", strings.Join(parts, ", "))
-}
-
-func (p *page) checks(v view, c *v1.Candidate) {
-	p.line("Mandatory checks", strings.Join(v.agreement.GetChecks(), ", "))
-	records := strings.Join(c.GetChecks(), ", ")
-	if records == "" {
-		records = "none yet"
-	}
-	p.line("Check records", records)
 }
 
 func (p *page) destinations(all []string) {
@@ -435,7 +426,7 @@ func (v view) amended() string {
 		{"artifact", now.GetArtifact() == before.GetArtifact()},
 		{"profiles", maps.Equal(now.GetProfiles(), before.GetProfiles())},
 		{"base", now.GetBase() == before.GetBase()},
-		{"checks", slices.Equal(now.GetChecks(), before.GetChecks())},
+
 		{"work authority", now.GetAuthorizeWork() == before.GetAuthorizeWork()},
 		{"destinations", slices.Equal(now.GetDestinations(), before.GetDestinations())},
 	} {

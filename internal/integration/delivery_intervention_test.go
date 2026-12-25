@@ -140,7 +140,7 @@ func TestDeliveryJ6LaterGrant(t *testing.T) {
 	e.finish(t, "ready", "Ready for review")
 	p.accept(t)
 	s := p.until(t, func(s *v1.Design) bool {
-		return len(s.Reviews) > 0 && s.Reviews[0].Conclusion != 0 && len(s.Candidates[0].Checks) > 0
+		return len(s.Reviews) > 0 && s.Reviews[0].Conclusion != 0
 	})
 	if len(s.Notices) != 1 || len(s.Releases) != 0 {
 		t.Error("missing owner notice or premature publication")

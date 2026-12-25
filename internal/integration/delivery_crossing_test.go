@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
 func TestDeliveryCrossingAskPair(t *testing.T) {
@@ -240,59 +239,13 @@ func TestDeliveryCrossingCorrectionDisposition(t *testing.T) {
 		false,
 	)
 	r.finish(t, "accepted", "Accept but routed a correction")
-	s := p.until(t, func(s *v1.Design) bool { return len(s.Candidates[0].Checks) > 0 && s.Reviews[0].Conclusion != 0 })
+	s := p.until(t, func(s *v1.Design) bool { return s.Reviews[0].Conclusion != 0 })
 	if len(s.Releases) > 0 || s.Changes[0].Engineer == s.Invocations[1].Id {
 		t.Errorf(
 			"other Engineer disposed Render correction. Shipper commissioned, original engineer unchanged=%v",
 			s.Changes[0].Engineer == s.Invocations[1].Id,
 		)
 	}
-}
-
-func TestDeliveryCrossingAmendedCommand(t *testing.T) {
-	p := newDeliveryProject(t)
-	held := p.holdFirstCheck(t)
-	daemon := p.startOrreryd(t, true)
-	p.repair(t)
-	p.accept(t)
-	guard, stop := waittest.Guard(t)
-	defer stop()
-	select {
-	case conn := <-held:
-		defer conn.Close()
-	case <-guard:
-		t.Fatal("check did not start")
-	}
-	p.until(t, func(s *v1.Design) bool { return s.Reviews[0].Conclusion != 0 })
-	a := p.agreement()
-	a["operationId"] = "amend"
-	a["expectedGeneration"] = 1
-	a["authorizeWork"] = false
-	a["checks"] = []string{"echo completely-different"}
-	if code, body := p.request(t, "Agree", a); code != 200 {
-		t.Fatal(body)
-	}
-	wantExit(t, daemon.stop(t), 0)
-	daemon = p.startOrreryd(t, true)
-	defer func() { wantExit(t, daemon.stop(t), 0) }()
-	if code, body := p.request(
-		t,
-		"Control",
-		fields{"designId": "list", "generation": 2, "operationId": "stop", "stop": "check/fixed/0"},
-	); code != 200 {
-		t.Fatal(body)
-	}
-	s := p.until(t, func(s *v1.Design) bool { return len(s.Candidates[0].Checks) > 0 })
-	for _, o := range s.Observations {
-		if o.Id != "check/fixed/0" {
-			continue
-		}
-		if len(o.Argv) != 3 || o.Argv[2] != "./check" || o.Generation != 1 {
-			t.Errorf("wrong command on interrupted check: %s", o)
-		}
-		return
-	}
-	t.Fatal("no outcome for original check")
 }
 
 func TestDeliveryCrossingContributor(t *testing.T) {

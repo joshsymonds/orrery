@@ -182,7 +182,7 @@ func verifyPortableAcceptance(t *testing.T, p *deliveryProject, rev string) {
 	if s.Delivered == nil || s.Generation != 1 || len(s.Candidates) != 1 || s.Candidates[0].Revision != rev ||
 		len(s.Reviews) != 1 ||
 		len(s.Releases) != 0 ||
-		len(s.Candidates[0].Checks) != 1 {
+		len(s.Candidates[0].Checks) != 0 {
 		t.Fatal(s)
 	}
 	witness, err := os.ReadFile(filepath.Join(p.root, "destination", "peers"))
@@ -193,8 +193,8 @@ func verifyPortableAcceptance(t *testing.T, p *deliveryProject, rev string) {
 		t.Fatalf("destination ran %v, expected %v: %v", got, ids, err)
 	}
 	data, err := os.ReadFile(filepath.Join(p.root, "checks"))
-	if err != nil || string(data) != "check\n" {
-		t.Fatalf("expected one mandatory check, got %q: %v", data, err)
+	if !os.IsNotExist(err) {
+		t.Fatalf("unexpected mandatory check, got %q: %v", data, err)
 	}
 }
 

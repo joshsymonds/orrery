@@ -1,11 +1,8 @@
 package integration_test
 
 import (
-	"path/filepath"
 	"strings"
 	"testing"
-
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
 func TestDeliveryResumptionAcceptance(t *testing.T) {
@@ -30,7 +27,6 @@ func TestDeliveryResumptionAcceptance(t *testing.T) {
 	b.act(t, "sub", "submit", fields{"id": "fixed"})
 	b.finish(t, "ready", "fixed")
 	r := p.next(t, "Reviewer", "candidate")
-	p.until(t, func(s *v1.Design) bool { return len(s.Candidates[0].Checks) == 1 })
 	d = withdrawDestinations(t, p)
 	r.finish(t, "accepted", "works")
 	p.returned(t, r.Session)
@@ -168,14 +164,6 @@ func TestDeliveryResumptionContribution(t *testing.T) {
 }
 func TestDeliveryResumptionReviewWait(t *testing.T) {
 	p := newDeliveryProject(t)
-	marker := filepath.Join(p.root, "seen")
-	stepReadoptWrite(
-		t,
-		filepath.Join(p.repo, "check"),
-		"#!"+p.shell+"\nif [ ! -e "+marker+" ]; then touch "+marker+"; exit 1; fi\n",
-	)
-	p.git(t, "commit", "-qam", "Transient check")
-	p.base = p.git(t, "rev-parse", "HEAD")
 	daemon := p.startOrreryd(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
@@ -186,13 +174,8 @@ func TestDeliveryResumptionReviewWait(t *testing.T) {
 	r.act(t, "w", "wait", fields{"event": "phone", "detail": "device unavailable"})
 	r.finish(t, "inconclusive", "Waiting for phone")
 	p.returned(t, r.Session)
-	e = p.next(t, "Engineer", "mandatory check failed")
-	e.act(t, "again", "retryCheck", "check/fixed/0")
-	p.until(t, func(s *v1.Design) bool { return len(s.Observations) == 2 })
-	e.finish(t, "ready", "Check retry passed. Waiting for independent device review")
-	s := p.returned(t, e.Session)
-	if len(s.Invocations) != 4 || s.Observations[1].GetExitCode() != 0 {
-		t.Fatal("unexpected escalation after retry", s.Invocations)
+	if got := p.inspect(t, 0).Design; len(got.Invocations) != 3 || len(got.Releases) != 0 {
+		t.Fatal(got.Invocations)
 	}
 	p.control(t, "device", "signal", fields{"event": "phone", "detail": "available"})
 	p.next(t, "Reviewer", "phone")

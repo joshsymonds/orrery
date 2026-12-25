@@ -79,8 +79,7 @@ func (c *Controller) discover(ctx context.Context, s *state) {
 		s.Environment = &saved
 		return
 	}
-	setup, err := workspace.CheckSetup(ctx, repo)
-	if err == nil && (setup != "" || workspace.HostProfile(ctx, repo)) {
+	if workspace.HostProfile(ctx, repo) {
 		if c.configure(ctx, s, &v1.ProjectRecipe{Activate: hostTools}, "") == nil {
 			return
 		}
@@ -129,8 +128,8 @@ func (c *Controller) configure(ctx context.Context, s *state, r *v1.ProjectRecip
 	env.Recipe = proto.CloneOf(r)
 	env.Recipe.Bindings = nil
 	c.retainTrust(s, &p)
-	if err := c.compatible(s, p, preserve); err != nil {
-		return err
+	if preserve != "" {
+		return invalid("preserveChecksFrom is retired")
 	}
 	env.Status = &v1.ExecutionStatus{Generation: s.Environment.GetStatus().GetGeneration() + 1}
 	assess(env.Status, "ready", "approved source profile", env.Version, c.now().UnixMilli())
@@ -157,14 +156,6 @@ func (p *profile) approve(ctx context.Context, repo string, r *v1.ProjectRecipe)
 	inputs := slices.Clone(r.Inputs)
 	switch r.Activate {
 	case hostTools:
-		setup, err := workspace.CheckSetup(ctx, repo)
-		if err != nil {
-			return errors.New("cannot read orrery.checkSetup")
-		}
-		if setup != "" {
-			p.Setup = setup
-			p.Public.Provenance = fmt.Sprintf("orrery.checkSetup %x", sha256.Sum256([]byte(setup)))
-		}
 	case "flake":
 		inputs = append(inputs, "flake.nix", "flake.lock")
 	case devenvTools:
@@ -426,46 +417,12 @@ func sourceRecipe(ctx context.Context, repo string, r *v1.ProjectRecipe) (*v1.Pr
 	return base, nil
 }
 
-// A provisioning repair can keep applicable evidence. A changed binding
-// needs the owner's decision before we can combine results across versions.
-func (c *Controller) compatible(s *state, next profile, preserve string) error {
-	version := s.Environment.GetVersion()
-	if preserve != "" && preserve != version {
-		return stale("select the current environment version")
-	}
-	if version == preserve || !s.carriesChecks() {
-		return nil
-	}
-	var prev profile
-	if readPrivate(profilePath(c.root, version), &prev) == nil && equivalentProfile(prev, next) {
-		return nil
-	}
-	return stale(
-		"assess existing and active checks before changing inputs. For a compatible repair set preserveChecksFrom to " + version + ". For changed build inputs submit a new Candidate",
-	)
-}
 func equivalentProfile(prev, next profile) bool {
 	return prev.Setup == next.Setup && prev.Source == next.Source &&
 		proto.Equal(prev.Public.GetRecipe(), next.Public.GetRecipe()) &&
 		maps.Equal(prev.Trusted, next.Trusted) &&
 		maps.Equal(prev.Values, next.Values) &&
 		maps.EqualFunc(prev.Files, next.Files, bytes.Equal)
-}
-func (s *state) carriesChecks() bool {
-	for _, k := range s.Candidates {
-		if !s.current(k) {
-			continue
-		}
-		if k.RunningCheck != "" {
-			return true
-		}
-		for _, id := range s.requiredChecks(k) {
-			if s.passed(k, id) {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // Keep complete previously approved sets for the same grant. Never form

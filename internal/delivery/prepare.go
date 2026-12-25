@@ -43,7 +43,7 @@ func (j *job) execute(ctx context.Context, clk clock.Clock) *receipt {
 				r.Limit = "Command deadline reached. " + r.Limit
 			} else {
 				r.Limit = fmt.Sprintf(
-					"Stopped at the %s limit for a mandatory check. %s",
+					"Stopped at the %s command limit. %s",
 					time.Duration(a.Manifest.TimeoutSeconds)*time.Second,
 					r.Limit,
 				)
@@ -83,7 +83,7 @@ func (j *job) run(ctx context.Context, clk clock.Clock, r *receipt) error {
 func (j *job) runProject(ctx context.Context, clk clock.Clock, r *receipt) error {
 	m := r.Manifest
 	var p profile
-	if failure := j.loadProfile(ctx, r, &p, j.Attempt.Host); failure != nil {
+	if failure := j.loadProfile(r, &p, j.Attempt.Host); failure != nil {
 		return failure
 	}
 
@@ -263,9 +263,6 @@ func eraseFiles(dir, spool string) {
 
 func (j *job) prepare(ctx context.Context, clk clock.Clock, p *profile, env capture.Environment, r *receipt) error {
 	deps := p.Public.Recipe.Dependencies
-	if p.Setup != "" {
-		deps = append(deps, &v1.ProjectDependency{Prepare: []string{"sh", shellFlags, p.Setup}})
-	}
 	for _, dep := range deps {
 		if len(dep.Outputs) > 0 && j.complete(dep) {
 			continue
@@ -301,7 +298,7 @@ func (j *job) complete(dep *v1.ProjectDependency) bool {
 	return true
 }
 
-func (j *job) loadProfile(ctx context.Context, r *receipt, p *profile, source string) error {
+func (j *job) loadProfile(r *receipt, p *profile, source string) error {
 	m := r.Manifest
 
 	if j.OnNode && j.Profile != nil {
@@ -320,14 +317,6 @@ func (j *job) loadProfile(ctx context.Context, r *receipt, p *profile, source st
 		}
 	} else {
 		p.Public = &v1.ProjectEnvironment{Recipe: &v1.ProjectRecipe{Activate: hostTools}}
-		if j.Attempt.Candidate == "" {
-			return nil
-		}
-		setup, err := workspace.CheckSetup(ctx, j.Repo)
-		if err != nil {
-			return fmt.Errorf("read compatibility setup: %w", err)
-		}
-		p.Setup = setup
 	}
 	return nil
 }

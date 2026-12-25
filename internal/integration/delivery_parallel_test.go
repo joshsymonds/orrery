@@ -142,7 +142,7 @@ func TestDeliveryJ2(t *testing.T) {
 	}
 
 	r := p.next(t, "Reviewer", "candidate")
-	obs := r.example(t, "replay", []string{"./list", "reconnect"}, 0, "receipt\nreceipt")
+	obs := r.act(t, "replay", "observe", fields{"text": "Static trace predicts " + "receipt\nreceipt"}).Id
 	finding := r.act(t, "duplicate", "finding", fields{"text": "Duplicate receipt", "observations": []string{obs}})
 	r.act(t, "route", "correct", fields{"change": "render", "finding": finding.Id})
 	r.finish(t, "changes_requested", "One receipt required")
@@ -161,7 +161,7 @@ func TestDeliveryJ2(t *testing.T) {
 	fix.act(t, "resubmit", "submit", fields{"id": "fixed", "changes": []string{"render", "transport"}})
 	fix.finish(t, "ready", "Fixed replay")
 	r = p.next(t, "Reviewer", "candidate")
-	r.example(t, "challenge", []string{"./list", "reconnect"}, 0, "receipt")
+	r.act(t, "challenge", "observe", fields{"text": "Static trace predicts " + "receipt"})
 	r.finish(t, "accepted", "Replay now yields one")
 	director := p.ship(t)
 	live := director.act(
@@ -230,7 +230,7 @@ func independentReleases(t *testing.T, shared bool) {
 		)
 		step.e.finish(t, "ready", "Example repaired")
 		r := p.next(t, "Reviewer", "candidate")
-		r.example(t, "test-"+id, []string{"./list"}, 0, "[]")
+		r.act(t, "test-"+id, "observe", fields{"text": "Static trace predicts " + "[]"})
 		r.finish(t, "accepted", "Independent behavior")
 		ship := p.next(t, "Shipper", "accepted")
 		if shared && id == "two" && !strings.Contains(ship.Prompt, "last confirmed by build-one") {

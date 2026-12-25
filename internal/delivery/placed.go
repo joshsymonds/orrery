@@ -190,7 +190,7 @@ func (c *Controller) installJob(
 	if j.Attempt.Origin != ordinary {
 		p := new(profile)
 
-		if loaded := j.loadProfile(ctx, r, p, c.host) == nil; !loaded {
+		if loaded := j.loadProfile(r, p, c.host) == nil; !loaded {
 			r.Limit = "Restore approved project environment."
 			return r, nil
 		}

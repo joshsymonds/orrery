@@ -1,5 +1,9 @@
 # Durable execution verification
 
+This is the historical rollout record. Candidate command lists and their retries have since been
+retired. See [current execution](durable-execution.md) and [Review journeys](journeys.md) for the
+active protocol. TestCheckBeforeAcceptance now asserts no restart of retired work.
+
 Baseline v0.88.2, `25746853ce89463dd3d79307e23061d933a4f90f`. The
 [journeys](journeys.md) use disposable repositories, PostgreSQL, real binaries and synthetic
 provider peers. They drive owner operations through the Unix API or CLI and commissioned roles

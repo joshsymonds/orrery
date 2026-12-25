@@ -31,7 +31,7 @@ Keep unspecified enum values distinct from success and never reuse retired wire 
 | Assignment return | Assignment and execution references, typed disposition, summary, retained work and check references | Controller records the return and notifies the Engineer; Engineer assesses the contribution |
 | Observation | Identity, typed subject, origin, time, attribution, relevant inputs and artifact references | Inspectors can retrieve the observation and establish what actually ran |
 | Finding | Identity, author, subject and revision, interpretation, supporting references, disposition history | Engineer, Reviewer and Director can challenge or resolve it without erasing the original |
-| Candidate submission | Exact assembled identity, contributing revisions, applicable agreement and check references | Reviewer inspects the same subject that the Engineer submitted |
+| Candidate submission | Exact assembled identity, contributing revisions and applicable agreement | Reviewer inspects the same subject that the Engineer submitted |
 | Review decision | Review identity, Candidate and agreement revision, independent actor, typed conclusion, summary and associated findings | Engineer handles defects; Shipper evaluates publication prerequisites |
 | Publication intent and effects | Operation identity, accepted subject, authorized destinations and expected effects; separately recorded observations per destination | Shipper reconciles uncertain effects; Director knows what actually reached the owner |
 | Fulfillment decision | Design and generation, relevant Releases, attributed judgment, explanation and evidence references | Owner reads the outcome; controller closes that commission at Delivered |
@@ -57,8 +57,8 @@ data, never as new authority.
 | Director | Owner intent, agreed revision, Blueprint and delivery index, amendments and gaps | Clarify, record authorized agreement, commission Changes, resolve interactions, request owner decisions, judge fulfillment | Owner and Engineers; controller records explicit decisions |
 | Engineer | Change objective, relevant Blueprints, base, scope, retained work and findings | Investigate, establish examples, implement, delegate, integrate, demonstrate, submit a Candidate, correct or raise a genuine decision | Director and Reviewer; Implementers receive bounded briefs |
 | Implementer | Goal, usable interface or reference, allowed work, local expectations, tools for detail | Implement and test in scope, retain discoveries, report partial work or a blocker | Commissioning Engineer |
-| Reviewer | Agreement, exact Candidate, delta, checks, observations and prior findings | Derive independent challenges, inspect and exercise the software, record findings and reach a conclusion | Responsible Engineers, Director and Shipper |
-| Shipper | Accepted subject, applicable checks, publication authority, destinations and prior effects | Coordinate compatible publication, inspect effects, report gaps and reconcile interrupted operations | Director and owner |
+| Reviewer | Agreement, exact Candidate, delta, scoped Findings and stage-specific evidence | Independently trace behavior, request essential observations, record findings and reach a conclusion | Responsible Engineers, Director and Shipper |
+| Shipper | Accepted subject, publication authority, destinations and prior effects | Coordinate compatible publication, inspect effects, report gaps and reconcile interrupted operations | Director and owner |
 
 For example, the Engineer need only say: “Decode fragmented provider events against the shared stream interface.
 Preserve partial output on cancellation. Use the conformance examples in this checkout.” Workspace, host, ownership,
@@ -105,7 +105,7 @@ Use the same two-field shape with the applicable vocabulary at each return bound
 | Implementer | `done`, `blocked` | Claims completion or hands back unfinished work. Engineer inspects the actual contribution in either case. |
 | Engineer | `ready`, `blocked` | Offers the identified Candidate for investigation or explains what prevents progress. Director can resolve an agreement issue. |
 | Reviewer investigators | `done`, `blocked` | Seal evidence and any assigned [claims or verdicts](bounded-review.md). Missing verdicts block acceptance. |
-| Accountable Reviewer | `accepted`, `changes_requested`, `awaiting_checks`, `inconclusive` | Supplies an independent conclusion about the named Candidate. Return defects to the Engineer; expose missing information without pretending rejection or acceptance. |
+| Accountable Reviewer | `accepted`, `changes_requested`, `inconclusive` | Supplies an independent conclusion about the named Candidate. Return defects to the Engineer; expose missing information without pretending rejection or acceptance. |
 | Shipper | `released`, `blocked` | Reports a conclusion or unresolved publication. Check actual effects separately, including partial success or a lost reply. |
 | Director | Explicit typed decisions | Owner conversation has no compulsory terminal JSON. A decision such as fulfillment names its subject through a constrained operation. |
 

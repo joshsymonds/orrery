@@ -1,7 +1,6 @@
 package integration_test
 
 import (
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -24,26 +23,6 @@ func TestDeliveryFollowupReplacement(t *testing.T) {
 	if !strings.Contains(head, rev) || s.Changes[0].Revision != rev {
 		t.Fatal("successor missing committed work", rev, head)
 	}
-}
-
-func TestDeliveryFollowupCheckDispute(t *testing.T) {
-	p := newDeliveryProject(t)
-	stepReadoptWrite(t, filepath.Join(p.repo, "check"), "#!"+p.shell+"\nexit 9\n")
-	p.git(t, "commit", "-qam", "Mandatory failure")
-	p.base = p.git(t, "rev-parse", "HEAD")
-	daemon := p.startOrreryd(t, true)
-	defer func() { wantExit(t, daemon.stop(t), 0) }()
-	p.repair(t)
-	r := p.next(t, "Reviewer", "candidate")
-	r.finish(t, "accepted", "Investigated")
-	p.returned(t, r.Session)
-	follow := p.next(t, "Engineer", "mandatory check failed")
-	follow.finish(t, "ready", "I dispute the check")
-	s := p.returned(t, follow.Session)
-	if s.Changes[0].Phase != "blocked" || len(s.Invocations) != 5 || len(s.Releases) != 0 {
-		t.Fatal("unresolved check has no recipient", s.Changes[0].Phase, len(s.Invocations))
-	}
-	p.next(t, "Director", "unresolved assessment")
 }
 
 func TestDeliveryFollowupAssignment(t *testing.T) {

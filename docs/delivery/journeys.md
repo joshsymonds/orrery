@@ -21,14 +21,14 @@ model work. Evidence capture, persistence, routing, queue scans and recording a 
 ## J1 · A direct Change, from agreement to silence
 
 Use a private CLI project. The owner wants `list` to show an empty collection as `[]` while preserving populated output.
-The repository supplies a mandatory check. The target is a local installation whose executable the observer can run.
+The repository supplies focused examples. The target is a local installation whose executable the observer can run.
 
 | Cause | Expected judgment in this scenario | Independently observable result |
 |---|---|---|
 | Owner agrees and authorizes work and private publication | Director commissions one Change against two Blueprints | One agreed revision, two behavior links, one accountable Engineer, distinct publication authority |
 | Commission arrives | Engineer works directly; no Implementer | Capture the wrong empty output and passing control at base, write and run the failing example, repair it, commit and demonstrate both on the Candidate |
-| Exact Candidate submitted | Fresh Reviewer investigates independently | Check and Review can overlap. Reviewer tests an unanticipated input, records a supported conformance Finding and accepts this Candidate. Neither check nor verdict alone publishes. |
-| Both prerequisites and authority present | Shipper publishes and checks the destination | One installed revision, one confirmed Release. The Design is still open. |
+| Exact Candidate submitted | Fresh Reviewer investigates independently | The Reviewer traces an unanticipated input through the source. Acceptance alone cannot publish. |
+| Acceptance and authority present | Shipper publishes and checks the destination | One installed revision, one confirmed Release. The Design is still open. |
 | Publication confirmed | Director observes the installed CLI and records fulfillment | Both behaviors visible before, expected, on the Candidate and in use. Design is Delivered. |
 | Restart, replay completion, change a branch and advance the clock | None | Same fulfillment and history; zero additional launches, checks, repairs, publications or spend for the Design |
 
@@ -44,8 +44,8 @@ to make progress before release. Retain actual start revisions, scoped commits a
 assembles both contributions. No intermediate review, planner, integration judge or full project gate per Assignment
 is requested in this fixture.
 
-Both Changes work in isolation. The combined Candidate duplicates a receipt on reconnect despite green mandatory
-checks. The independent Reviewer reproduces it, records the counterexample and requests changes. No publication. Route
+Both Changes work in isolation. The combined Candidate duplicates a receipt on reconnect despite passing examples.
+The independent Reviewer traces it, records the counterexample and requests changes. No publication. Route
 the Finding to the responsible Engineer, who fixes it directly. The other Engineer and both Implementers receive no
 new commission. Keep the original Finding, disposition, unaffected work and evidence. Record the new Candidate, check
 its actual subject and have the Reviewer challenge the correction and interaction. Only the accepted combination may
@@ -61,7 +61,7 @@ Each row changes a cause in the journeys above. Assert both the durable account 
 | J3 · Already implemented | Supply an existing commit and actual base | Engineer reconstructs a comparison labeled retrospective. No invented test history, prior plan, new writer or empty commit. Independent Review still applies. |
 | J4 · Imperfect return | Implementer says `done` with a doubt, then in another run `blocked` with a partial commit | Keep both facts and work. Engineer decides; no keyword routing, new orchestrator or forced retry. Exercise malformed JSON and process death separately: retain observations, never invent completion. |
 | J5 · Misleading green | A command exits zero but selects no tests | Preserve the exit and actual selection. The scripted Engineer or Reviewer notices the gap and obtains a meaningful observation. No automatic conformance or evidence judge. |
-| J6 · Check and Review disagree | Reviewer accepts while a mandatory check fails; reverse with green checks and an inconclusive Review | In neither case publish. Preserve both records. Route the actual failure or missing information for resolution. No mechanical override of either obligation. |
+| J6 · Incomplete Review | Request corrections or return inconclusive on the submitted Candidate | Keep publication blocked and route the concern to the responsible Engineer. |
 | J7 · Moving target | Amend the agreement during Review; separately change the assembled base after acceptance | Preserve the old subject, report stale assessment and present the delta. Director assesses affected scope; Reviewer must consider the current Candidate. No silent transfer of approval or blanket evidence replay. |
 | J8 · Handoff | Replace the Engineer with a fresh session while a contribution returns | Successor finds objective, work, references and outstanding responsibility without transcript replay. Late old decisions cannot overwrite it. Deliver the result once logically, even after a restart between commit and notification. |
 | J9 · Wait | A device is unavailable, a usage limit holds or a host disconnects | Persist the exact dependency and recipient. Unrelated work proceeds. Recovery scans spend no model turns. A matching event, including one racing wait registration, enables progress once. A disconnect alone is not a failed result. |
@@ -85,14 +85,14 @@ The original single-Reviewer journeys explicitly select that contract. The new f
 
 | Journey | First observed failure or control | Passing observation |
 |---|---|---|
-| TestBoundedClean | Base v0.88.2 sent one Candidate decision prompt instead of discovery. | Four independent returns, zero Findings, one decision, one check and one installation. Both CLI examples work. Restart and replay after Delivered cause no work. |
-| TestBoundedDefect | Same base failure. With two distinct blockers a first implementation sent two correction notices and then failed fulfillment because closure left a correction open. | Three IDs at one anchor yield two independently reproduced blockers and a duplicate link. One notice, one correction, one closure and both retests on the new revision. Only that revision ships. |
+| TestBoundedClean | Base v0.88.2 sent one Candidate decision prompt instead of discovery. | Four independent returns, zero Findings, one decision, zero Review commands and one installation. Both CLI examples work. Restart and replay after Delivered cause no work. |
+| TestBoundedDefect | Same base failure. With two distinct blockers a first implementation sent two correction notices and then failed fulfillment because closure left a correction open. | Three IDs at one anchor yield two material blockers with no extra verifier and a duplicate link. One notice, one correction, one closure and both retests on the new revision. Only that revision ships. |
 | TestBoundedNoDeadline | Advancing the clock used to stop discovery. | Outstanding investigations finish and acceptance still requires all returns. |
-| TestBoundedLegacyHandoff | The corrected Candidate returned to the Director after exhausting discovery. | Reject a third pass. Route a specific regression and verify just the correction, its delta, one assignment and a fresh mandatory check. |
+| TestBoundedLegacyHandoff | The corrected Candidate returned to the Director after exhausting discovery. | Reject a third pass. Route a specific regression and verify just the correction, its delta and one assignment. |
 | TestBoundedRecovery | Restart control passed on first run. | Discovery history survives restart, a blocked investigation prevents acceptance and ordinary retry fails. One risk grant authorizes a final pass. A third pass fails. |
 | TestBoundedSupersession | Amendment control passed on first run. | Replacement cannot substitute a Candidate mid-pass. Amendment retires all four investigators. No stale acceptance or Release. |
 | TestBoundedAssembly | The accountable decision could not route the combined defect to the contributor. | Contributor corrects, assembler reassembles. A remaining defect contradicting acceptance blocks Release and goes to the Director. |
-| TestBoundedCheckRecovery | Both recovery controls passed on first run. | A missing dependency blocks publication. After setup recovery only the check repeats, plus a decision if explicitly requested. The original failure remains inspectable. |
+| TestBoundedExperiment | Materiality could only trigger a verifier for every retained claim. | One source inquiry and one direct measurement request share an experiment. Accept only after adjudication. A gap prevents acceptance. |
 | TestBoundedLegacyLimits and TestReviewInterfacePlanning | A projection could prevent discovery and every pair required an investigator. | Ignore legacy limits. Two groups start eight specialists even without test files. Only a specific uncovered question adds a ninth, with selected primary evidence from both groups. |
 
 Additional focused regressions passed. TestReviewStepsAreIsolated first allowed peer reads, nudges
@@ -113,7 +113,7 @@ exercise them through the planner or private daemon.
 | F2 · TestBoundedDelayedFix | A fix arriving after 61 minutes went straight to the Director as incomplete. | A delayed correction can complete closure and publication. |
 | F3 · TestBoundedClean | A read-only reproduction leaving a scratch file sent the Review to the Director. | A peer cannot see the file. The completed investigation counts and the frozen Candidate ships. |
 | F4 · TestBoundedClosureRecovery | After an interrupted closure the authorized pass asked for a decision with two bare blocker IDs. | One grant leads to both retests with the original claims and delta. No duplicate correction or third discovery. |
-| F5 · TestBoundedCheckDefect and TestBoundedCheckRecovery | Only the owner received the failed check. | The Engineer can correct a broken Candidate and close the delta or retry setup on the same commit. Every released Candidate has passing receipts. |
+| F5 · TestDeliveryNoCandidateCommands | Submission could dispatch commands without a new evidence question. | Reject command lists and retain independent Review. |
 | TestBoundedMixedAssembly | Submission of a combined Candidate succeeded while the contributor was still correcting its input. | The assembler must wait for the retained correction. Conflicting closure evidence still blocks publication. |
 
 A historical read-only planner replay of the one-file revision `6dd0dfce5` fell from 493 discovery starts

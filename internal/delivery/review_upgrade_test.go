@@ -154,7 +154,7 @@ func quotaHandoff() (*state, *v1.Review) {
 	return s, r
 }
 
-func TestRecoverVerificationOnce(t *testing.T) {
+func TestRecoverMaterialityOnce(t *testing.T) {
 	s, r := quotaHandoff()
 	before := proto.CloneOf(r)
 	now := time.Unix(200, 0)
@@ -162,16 +162,9 @@ func TestRecoverVerificationOnce(t *testing.T) {
 	if next == nil || s.recoverRetest(r, now) != nil || !proto.Equal(before, r) {
 		t.Fatal("lost or repeated completed materiality")
 	}
-	if !s.advance(next, now) || next.Stage != verification || len(next.Assignments) != 3 || next.Deadline != 0 {
+	if !s.advance(next, now) || len(next.Assignments) != 3 || next.Deadline != 0 {
 		t.Fatal(next)
 	}
-	i := s.invocation(next.Assignments[2])
-	i.State, i.Status, i.Summary = ended, done, "confirmed"
-	i.ReviewTask.Sealed = now.UnixMilli()
-	i.ReviewTask.Verdicts = []*v1.Verdict{
-		{Finding: "original", Result: "confirmed", Evidence: "independent reproduction"},
-	}
-	s.advance(next, now)
 	if next.Stage != decision || len(next.Blockers) != 1 || len(s.candidate("new").Checks) != 1 {
 		t.Fatal("first discovery needs ordinary decision", next)
 	}
@@ -211,5 +204,104 @@ func TestFullDecisionLedger(t *testing.T) {
 	prompt, err := s.reviewPrompt(t.Context(), s.invocation(r.Execution))
 	if err != nil || !strings.Contains(prompt, "sss149") {
 		t.Fatal("missing last verification", err)
+	}
+}
+
+func TestInterruptedVerificationReusesDiscovery(t *testing.T) {
+	s, r := quotaHandoff()
+	r.Stage = verification
+	r.Gap = "missing evidence or interrupted verifier"
+	tsk := s.task(r, "interrupted", nil, []string{"original"})
+	tsk.Sealed = 601
+	i := s.invocation(r.Assignments[2])
+	i.State, i.Stopped = ended, true
+	before := proto.CloneOf(r)
+	if err := s.authorizeDiscovery(
+		&v1.DiscoveryGrant{Candidate: "new", Risk: "unverified loss"},
+		time.Now(),
+	); err != nil {
+		t.Fatal(err)
+	}
+	next := s.lastReview(s.candidate("new"))
+	if next.Stage != materiality || len(next.Assignments) != 3 || next.Assignments[2] == i.Id ||
+		!proto.Equal(r, before) ||
+		next.Assignments[1] != r.Assignments[1] ||
+		len(next.Discovered) > 0 {
+		t.Fatal("expected scoped adjudication", next)
+	}
+}
+
+func TestBadMaterialityLinks(t *testing.T) {
+	for _, same := range []string{"a", "missing", "b"} {
+		s, r := blockedCorrection()
+		r.Stage, r.Sealed = materiality, 0
+		s.Findings = append(s.Findings, &v1.Finding{Id: "a"}, &v1.Finding{Id: "b"})
+		s.adjudicate(
+			r,
+			&v1.ReviewTask{
+				Verdicts: []*v1.Verdict{
+					{Finding: "a", Result: blockingClaim, SameAs: same},
+					{Finding: "b", Result: "advisory"},
+				},
+			},
+			time.Now(),
+		)
+		if r.Sealed == 0 || len(r.Assignments) > 0 || s.finding("a").DuplicateOf != "" {
+			t.Fatal("invalid grouping accepted", r)
+		}
+	}
+}
+
+// An interrupted final pass has already paid for all discovery. Its prior
+// Candidate got as far as materiality but never requested a correction.
+func TestFinalPassVerificationRecovery(t *testing.T) {
+	s, r := quotaHandoff()
+	old := s.Reviews[0]
+	old.Stage = materiality
+	old.Gap = legacyAdmission
+	r.Stage, r.Gap = verification, "interrupted"
+	m := s.invocation(r.Assignments[1]).ReviewTask
+	for _, id := range []string{"minor", "verified", "original"} {
+		if id != "original" {
+			disposition := blockingClaim
+			if id == "minor" {
+				disposition = "advisory"
+			}
+			m.Claims = append(m.Claims, id)
+			m.Verdicts = append(m.Verdicts, &v1.Verdict{Finding: id, Result: disposition})
+			s.Findings = append(s.Findings, &v1.Finding{Id: id})
+			r.Findings = append(r.Findings, id)
+		}
+		v := s.task(r, "investigate", nil, []string{id})
+		v.Sealed = 601
+		i := s.invocation(r.Assignments[len(r.Assignments)-1])
+		i.State, i.Fault = ended, "interrupted"
+		if id == "verified" {
+			i.Fault, i.Status, i.Summary = "", done, "confirmed"
+			v.Verdicts = []*v1.Verdict{{Finding: id, Result: confirmedClaim}}
+		}
+	}
+	before := len(s.Invocations)
+	grant := &v1.DiscoveryGrant{Candidate: "new", Risk: "remaining material risk"}
+	if err := s.authorizeDiscovery(grant, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	next := s.lastReview(s.candidate("new"))
+	if len(s.Invocations) != before+1 || next.Stage != materiality || len(next.Discovered) != 0 {
+		t.Fatal(next)
+	}
+	i := s.Invocations[before]
+	if i.ReviewTask.Claims[0] != "original" || projectRole(i) {
+		t.Fatal(i)
+	}
+	i.State, i.Status, i.Summary = ended, done, "refuted"
+	i.ReviewTask.Sealed = 602
+	i.ReviewTask.Verdicts = []*v1.Verdict{{Finding: "original", Result: "excluded"}}
+	if !s.advance(next, time.Now()) || next.Stage != decision || len(next.Blockers) != 1 ||
+		next.Blockers[0] != "verified" {
+		t.Fatal(next)
+	}
+	if _, passes := s.priorReview("render"); passes != 2 {
+		t.Fatal(passes)
 	}
 }

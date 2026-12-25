@@ -330,10 +330,8 @@ func validateGrant(a *v1.AgreeRequest) error {
 		}
 		seen[dest] = true
 	}
-	for _, check := range a.Checks {
-		if strings.TrimSpace(check) == "" {
-			return invalid("empty mandatory check")
-		}
+	if len(a.Checks) > 0 || a.CheckTimeoutSeconds != 0 {
+		return invalid("describe expected behavior in Blueprints instead of specifying Candidate commands")
 	}
 	return nil
 }
@@ -423,29 +421,28 @@ func (c *Controller) recordAgreement(s *state, a *v1.AgreeRequest, cause string)
 
 func (c *Controller) updateSettings(s *state, a *v1.AgreeRequest) {
 	current := s.agreement()
-	detail := fmt.Sprintf(
-		"profiles %v to %v, check timeout %d to %d seconds",
-		current.Profiles,
-		a.Profiles,
-		current.CheckTimeoutSeconds,
-		a.CheckTimeoutSeconds,
-	)
-	current.CheckTimeoutSeconds = a.CheckTimeoutSeconds
+	detail := fmt.Sprintf("profiles %v to %v", current.Profiles, a.Profiles)
 	current.Profiles = maps.Clone(a.Profiles)
 	for _, pending := range s.Invocations {
 		if pending.State == queued {
-			pending.Profile = cmp.Or(current.Profiles[pending.Role], brief.DefaultProfile(pending.Role))
+			role := pending.Role
+			if pending.GetReviewTask().GetStage() == experiment {
+				role = engineer
+			}
+			pending.Profile = cmp.Or(current.Profiles[role], brief.DefaultProfile(role))
 		}
 	}
 
 	c.history(s, owner, a.OperationId, "execution settings", detail, subject(designKind, s.id))
 }
 
-// Future role profiles and check timeouts leave the agreement in force.
+// Future role profiles leave the agreement in force.
 func settingsOnly(before, after *v1.AgreeRequest) bool {
 	prior := proto.CloneOf(before)
 	prior.Profiles = after.Profiles
-	prior.OperationId, prior.ExpectedGeneration, prior.CheckTimeoutSeconds = after.OperationId, after.ExpectedGeneration, after.CheckTimeoutSeconds
+	prior.OperationId, prior.ExpectedGeneration = after.OperationId, after.ExpectedGeneration
+	prior.Checks = nil
+	prior.CheckTimeoutSeconds = 0
 	return proto.Equal(prior, after)
 }
 
@@ -519,7 +516,7 @@ func (c *Controller) control(ctx context.Context, s *state, m *v1.ControlRequest
 	case *v1.ControlRequest_Signal:
 		return s.signal(a.Signal)
 	default:
-		return c.controlCommands(ctx, s, m, out)
+		return c.controlCommands(ctx, s, m)
 	}
 }
 
@@ -527,13 +524,12 @@ func (c *Controller) controlCommands(
 	ctx context.Context,
 	s *state,
 	m *v1.ControlRequest,
-	out *v1.ControlResponse,
 ) error {
 	switch a := m.Action.(type) {
 	case *v1.ControlRequest_Retry:
-		return c.ownerRetry(s, m.OperationId, a.Retry, out)
+		return s.retry(a.Retry)
 	case *v1.ControlRequest_RetryChecks:
-		return c.ownerBatch(s, m.OperationId, a.RetryChecks, out)
+		return invalid("Candidate checks retired; request a targeted observation")
 	case *v1.ControlRequest_StopBatch:
 		return c.stopBatch(s, nil, a.StopBatch)
 	case *v1.ControlRequest_Environment:
@@ -802,11 +798,4 @@ func (s *state) resumeWaiters() {
 		}
 		s.match(w, answer)
 	}
-}
-
-func (c *Controller) ownerRetry(s *state, id, retry string, out *v1.ControlResponse) error {
-	if !strings.HasPrefix(retry, "check/") {
-		return s.retry(retry)
-	}
-	return c.ownerBatch(s, id, &v1.RetryChecks{Observations: []string{retry}}, out)
 }

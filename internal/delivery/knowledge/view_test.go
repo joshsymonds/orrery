@@ -412,3 +412,22 @@ func TestIndexBoundsObservationHistory(t *testing.T) {
 		t.Fatal("history lost")
 	}
 }
+
+func TestReviewerCannotReadEngineerCapture(t *testing.T) {
+	d := example(t)
+	o := d.Observations[0]
+	o.Actor, o.Argv = "e-render", []string{"author-test"}
+	for _, part := range []string{"", "observations"} {
+		for _, got := range view(t, d, "r2", part, "").Observations {
+			if got.Id == o.Id {
+				t.Fatalf("%q exposed Engineer capture", part)
+			}
+		}
+	}
+	if _, err := View(d, invocation(t, d, "r2"), "observations", o.Id); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("named access: %v", err)
+	}
+	if len(view(t, d, "d2", "observations", o.Id).Observations) != 1 {
+		t.Fatal("lost Director access")
+	}
+}

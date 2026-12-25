@@ -221,7 +221,20 @@ func (s *scope) observations(d *v1.Design, findings []*v1.Finding) []*v1.Observa
 			cite(o.Evidence.GetObservations())
 		}
 	}
-	return keep(d.Observations, func(o *v1.Observation) bool { return cited[o.Id] })
+	// A single Reviewer may follow a prior independent Review's evidence.
+	// Never expose a project author's capture, even through a cited ID.
+	independent := make(map[string]bool)
+	if s.actor.GetRole() == reviewer {
+		for _, i := range d.Invocations {
+			if i.Role == reviewer {
+				independent[i.Id] = true
+			}
+		}
+	}
+	return keep(d.Observations, func(o *v1.Observation) bool {
+		return cited[o.Id] &&
+			(s.actor.GetRole() != reviewer || len(o.Argv) == 0 && o.Origin != "capture" || independent[o.Actor])
+	})
 }
 
 // agreements returns every revision to the owner and the Director. Another role is shown the revision it was

@@ -19,6 +19,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hostexec/hostexectest"
+	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/roles/rolestest"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -552,5 +553,20 @@ effort = "high"
 	sp, err = rig.m.sessionSpawn("claude", "chatgpt/test")
 	if err != nil || sp.harness != "codex" || sp.model != "gpt-native" {
 		t.Fatalf("session route: %+v %v", sp, err)
+	}
+}
+
+func TestStaticReviewHarness(t *testing.T) {
+	for _, h := range []string{"claude", "codex"} {
+		step := StepSession{
+			ID:       protocol.NewDeliverySession("verification"),
+			Agent:    "review",
+			ReadOnly: true,
+			Agents:   `{"review":{"harness":"` + h + `","model":"example"}}`,
+		}
+		sp, err := new(Manager).stepSpawn(step)
+		if err != nil || !slices.Contains(sp.disallowedTools, "Bash") {
+			t.Errorf("%s review has shell: %v %v", h, sp.disallowedTools, err)
+		}
 	}
 }

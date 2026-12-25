@@ -87,7 +87,7 @@ func TestDeliveryWakeRetainedRebuild(t *testing.T) {
 	}
 	sh.finish(t, "released", "installed on second machine")
 	s := p.returned(t, sh.Session)
-	if len(s.Reviews) != 1 || len(s.Candidates) != 1 || checkStarts(s) != 1 || len(s.Releases) != 1 {
+	if len(s.Reviews) != 1 || len(s.Candidates) != 1 || checkStarts(s) != 0 || len(s.Releases) != 1 {
 		t.Fatal("unchanged software needs no new engineering or Review")
 	}
 	release := s.Releases[0]

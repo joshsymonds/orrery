@@ -80,7 +80,12 @@ func (p *deliveryProject) repair(t *testing.T) string {
 func (p *deliveryProject) accept(t *testing.T) {
 	t.Helper()
 	reviewer := p.next(t, "Reviewer", "candidate")
-	challenge := reviewer.example(t, "challenge", []string{"./list", "-7"}, 0, "[-7]")
+	challenge := reviewer.act(
+		t,
+		"challenge",
+		"observe",
+		fields{"text": "Source interpolates argument one verbatim, preserving -7"},
+	).Id
 	reviewer.act(
 		t,
 		"conforms",
@@ -171,7 +176,7 @@ func (p *deliveryProject) journey(t *testing.T) {
 		len(state.Assignments) != 0 ||
 		len(state.Candidates) != 1 ||
 		state.Candidates[0].Revision != commit ||
-		len(state.Candidates[0].Checks) != 1 ||
+		len(state.Candidates[0].Checks) != 0 ||
 		len(state.Reviews) != 1 ||
 		state.Reviews[0].Conclusion != v1.Conclusion_CONCLUSION_ACCEPTED ||
 		len(state.Findings) != 1 ||

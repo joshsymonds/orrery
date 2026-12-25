@@ -25,7 +25,6 @@ func encodeJob(j *job) *fleet.CommandJob {
 			Values:  p.Values,
 			Files:   p.Files,
 			Trusted: p.Trusted,
-			Setup:   p.Setup,
 		}
 		for _, set := range p.Approved {
 			out.Profile.Approved = append(out.Profile.Approved, &v1.ApprovedInputs{Inputs: set})
@@ -50,7 +49,7 @@ func decodeJob(q *fleet.CommandWork) (*job, error) {
 		OnNode:     true,
 	}
 	if p := data.Profile; p != nil {
-		j.Profile = &profile{Public: p.Public, Values: p.Values, Files: p.Files, Trusted: p.Trusted, Setup: p.Setup}
+		j.Profile = &profile{Public: p.Public, Values: p.Values, Files: p.Files, Trusted: p.Trusted}
 		for _, set := range p.Approved {
 			j.Profile.Approved = append(j.Profile.Approved, set.Inputs)
 		}

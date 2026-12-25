@@ -46,7 +46,7 @@ echo '{"designId":"list","part":"agreement"}' | orrery tool delivery_inspect
 ```
 
 For an agreement, include an absolute `repository` on the **controller**, a full Git commit in `base`,
-`intent`, and `blueprints` with distinct IDs and expectations. Include any constraints and mandatory checks.
+`intent`, and `blueprints` with distinct IDs and expectations. Include behavior constraints and acceptance examples.
 For a draft, supply intent, identifiers and the owner decision. The owner can withdraw a first draft
 through `delivery control` with generation zero and `EXECUTION_INTENT_WITHDRAWN`. For any update supply
 `expectedGeneration` (zero before agreement) and `expectedDraft` (the pending draft operation ID, if any).
@@ -89,7 +89,6 @@ orrery delivery agree <<'JSON'
     {"id":"empty","expected":"list prints []"},
     {"id":"populated","expected":"list 3 prints [3]"}
   ],
-  "checks": ["./check"],
   "authorizeWork": false
 }
 JSON
@@ -134,7 +133,7 @@ A Release capture runs the destination itself. Orrery verifies its identity and 
 after execution. Changes at either endpoint are detectable. A transient substitution in between
 that leaves no trace is outside this guarantee.
 
-Only grant work in projects you trust. Commands, checks and provider processes run as the controller
+Only grant work in projects you trust. Commands and provider processes run as the controller
 user. Git ownership checks constrain the retained contribution. They cannot confine a malicious process
 running as that user. Keep credentials out of commands, arguments, prompts and captured material.
 The controller bounds and redacts command output. Redaction cannot recognize every private value. It can also mask ordinary prose
@@ -161,7 +160,7 @@ Stopping an Implementer reports the partial result to the Engineer. Stopping an 
 Orrery stops running work after withdrawal. At Delivered it stops omitted work and
 lets the Director finish the closing turn. Running roles can record evidence, notes,
 waits, questions, answers, acknowledgments, assessments and dispositions during pause.
-A Director can record fulfillment from existing evidence. An Engineer can submit a committed revision. Review and checks stay queued until resume.
+A Director can record fulfillment from existing evidence. An Engineer can submit a committed revision. Review stays queued until resume.
 A wait for the event `resume` wakes on the owner's return to active execution. Read owner notices
 in `work` and use `acknowledge` with the notice ID to mark one read. Answering a question uses
 `signal` with the event ID, independently of that acknowledgment.
@@ -174,14 +173,6 @@ with the accepted Git blob before replacing anything. If a capture started and i
 unknown, inspect the command's effects before choosing a new operation. The controller will not
 rerun it with the same ID.
 
-In the original single-Reviewer protocol, if a Reviewer returns inconclusive and a mandatory check has failed, Orrery records the
-answer to the Reviewer's question immediately. Automatic continuation waits for the
-Candidate's mandatory checks to pass. The answer itself does not retry the check.
-
-For a mandatory check, use the Candidate's `runningCheck` ID with `stop`.
-Use the failed check Observation ID with `retry` to repeat that check on the same
-current Candidate. The Director or an Engineer on that Candidate can do this with
-`retryCheck` and the same Observation ID. The earlier result remains in history.
 See [bounded parallel Review](bounded-review.md) for grouping, scope and recovery. On an incomplete
 Review the owner through Control or the Director through Act may send
 `{"discovery":{"candidate":"fixed","risk":"unverified interaction with interrupted writes"}}`
@@ -189,7 +180,7 @@ with the usual Design, generation and operation ID. Inspect the prior gap and re
 Step retry cannot reopen discovery.
 
 Only with the original single-Reviewer protocol, either role can use `retryReview` with the Candidate
-ID to request a new Review of the same commit without repeating checks.
+ID to request a new Review of the same commit without changing the subject.
 The submitting Engineer can also use `retryReview` to dispute a requested correction
 on that unchanged Candidate. Record the response to the Finding with `resolve`.
 The earlier verdict remains visible and an independent Reviewer judges the dispute.
@@ -208,7 +199,7 @@ the claimed result, including a joint experiment across Releases or earlier evid
 that still applies. Where the agreed goal ends at acceptance, publication may be unnecessary.
 
 [Role tools](../engine-protocol.md#delivery-tools) operate on the same record. A return reports the
-author's conclusion. Check exit codes, Findings, verdicts and publication effects remain separately
+author's conclusion. Command exit codes, Findings, verdicts and publication effects remain separately
 inspectable. For confirmed publication attempts, `changed` distinguishes installing a new file
 from confirming the executable already in place. Released records publication. Delivered records the Director's judgment and closes the
 mandate. Later regressions require a new commission. Owner messages and reported
@@ -221,26 +212,18 @@ echo '{"designId":"list","generation":2,"operationId":"device-report","observe":
 The index gives a recent selection and the total Observation count. Use `observations`
 with an ID for a particular result or omit the ID for history.
 
-## Checks, handoffs and evidence
+## Handoffs and evidence
 
 First authorization requires an explicit [project environment](durable-execution.md).
-A plain source can use `git config --local orrery.environment host`. Existing local
-`orrery.checkSetup` becomes a versioned preparation recipe. Changes require explicit owner
-configuration. Inspect the environment for missing prerequisites and resume with a fresh control.
-Do this before expecting the first commissioned role.
+A plain source can use `git config --local orrery.environment host`. Declare dependencies in
+the project recipe. Delivery ignores the old `orrery.checkSetup` setting. Describe acceptance
+in Blueprints. New agreements reject `checks` and `checkTimeoutSeconds`.
 
-In bounded Review, the assembling Engineer handles failed checks after an accepting or waiting
-decision. Use `retryCheck` on the Observation after repairing setup. For a code defect, submit
-the correction for focused closure and fresh checks. Include failures in any Review correction
-batch. An incomplete Review goes to the Director.
-
-Each check has a clean checkout and a host-owned execution. The agreement's optional
-`checkTimeoutSeconds` covers checkout through command exit. A restart collects the original
-receipt or reports uncertainty. Keep publication in the Shipper's operations.
-Use `retryChecks` with an empty object for all failed checks in scope, or select Candidates
-or Observations. Inspect the returned batch ID for outstanding work and the final counts.
-One Candidate runs one check at a time. A failure leaves its slot unsatisfied and the other
-slots continue. A successful repair can complete acceptance with the existing favorable Review.
+Engineers use targeted captures. Discovery inspects source independently. Materiality consolidates
+reports, examines existing receipts and can request a focused source trace. When a runtime
+question remains, one experimental Engineer handles the batch. The Reviewer evaluates the
+receipts and routes material blockers together. An incomplete Review goes to the Director.
+Historical command receipts remain inspectable. No retry action can reinstate a command gate.
 
 For a single Change, `{"submit":{"id":"fixed"}}` takes the committed revision.
 For assembly, include the Change IDs in `changes`. An explicit destination subset must
@@ -260,7 +243,7 @@ and a wait that already has an answer returns it inline. A role can include sour
 references in `artifacts` on an observation or finding. A reported source is attributed
 to its author. Orrery does not fetch arbitrary paths or treat the report as a capture.
 
-Compare the timestamps in history for commission, submission, Review, check and Release.
+Compare the timestamps in history for commission, submission, Review, capture and Release.
 Use invocation IDs as session IDs with the existing [usage ledger](../usage.md) and
 `Usage.SessionTotals`. Join to the invocation's role, cause, status and fault. Include
 continuations and corrections. Empty totals mean missing attribution until established
@@ -296,7 +279,7 @@ The Director judges Delivered for the Design as a whole. In `owned`, use `dir/` 
 a bare path for one file and `.` for the whole repository. When waiting for an
 Assignment, an Engineer can return blocked. Use `ask` for a Director decision
 even when the Assignment is still running. Reaffirming an identical agreement keeps the current
-generation and execution. Changing only profiles or check timeouts
+generation and execution. Changing only profiles
 applies to future starts, including queued roles, without advancing the agreement generation. If an Engineer or original single Reviewer
 cannot start, inspect the owner notice, correct the profile and retry that execution.
 
@@ -305,12 +288,7 @@ with a Change subject and explanation. Its running Engineer and Implementers rec
 the new generation and a notice to consult the revised agreement.
 
 The Director can also use `retain` with a Candidate subject and explanation
-when independent acceptance still applies. Orrery reuses applicable passing
-checks and runs uncovered commands on the retained revision. A failed
-check remains outstanding. Use its Observation ID with `retryCheck` when
-ready to repeat it without repeating Review. A new mandatory
-check must pass before fulfillment, even for a previously published Release.
-Removing a check preserves its historical result, including a failure.
+when independent acceptance still applies. Retention preserves evidence on the accepted revision.
 A new base or artifact requires renewed assessment. Publication needs current authority.
 Use `accounted` on fulfillment to explain the treatment of omitted Changes and incomplete
 Releases. A running Assignment can be accounted for by its own ID and

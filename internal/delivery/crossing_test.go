@@ -10,8 +10,9 @@ import (
 
 // A result that could not be saved is still owed after withdrawal. No
 // publication, model or second command is authorized by recording it.
-func TestWithdrawalKeepsAnOutstandingCheck(t *testing.T) {
+func TestWithdrawalKeepsAnOutstandingCapture(t *testing.T) {
 	f := newCheckFixture(t, "echo seen", nil)
+	f.startCapture(t)
 	f.writes.Fail(func(store.Call) bool { _, err := os.Stat(f.runs); return err == nil }, errors.New("write lost"))
 	f.settle(t)
 	f.wantRecovery(t, true)

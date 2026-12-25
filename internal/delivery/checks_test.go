@@ -148,6 +148,9 @@ func (f *checkFixture) outcome(t *testing.T) *v1.Observation {
 	s := f.state(t)
 	causes := make([]string, 0, len(s.History))
 	for _, h := range s.History {
+		if h.Cause == "Candidate commands retired" {
+			continue
+		}
 		causes = append(causes, h.Cause)
 	}
 	if want := []string{"mandatory check started", "mandatory check"}; !slices.Equal(causes, want) {
@@ -159,40 +162,88 @@ func (f *checkFixture) outcome(t *testing.T) *v1.Observation {
 	return s.Observations[0]
 }
 
-func TestFailedCheckIsNotRepeated(t *testing.T) {
+// Exercise worker recovery with a voluntary base capture. Retired commands
+// may never reach this path.
+func (f *checkFixture) startCapture(t *testing.T) {
+	t.Helper()
+	s := f.state(t)
+	now := f.now().UnixMilli()
+	a := &v1.CommandAttempt{
+		Id:        "base-probe",
+		Actor:     "engineer",
+		Origin:    baseCapture,
+		Agreement: s.Generation,
+		Host:      f.host,
+		Subject:   s.Invocations[0].Subject,
+		Execution: "probe",
+		Submitted: now,
+		Started:   now,
+		Manifest: &v1.InputManifest{
+			Revision:       s.agreement().Base,
+			Directory:      ".",
+			TimeoutSeconds: 120,
+			Argv:           []string{"sh", shellFlags, s.agreement().Checks[0]},
+		},
+		Status: status(running, "dispatch committed", "probe", now),
+	}
+	a.Deadline = now + a.Manifest.TimeoutSeconds*1000
+	s.Attempts = append(s.Attempts, a)
+	f.history(s, a.Actor, a.Id, "capture started", a.Id, a.Subject)
+	if err := f.stage(s, a); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.save(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (f *checkFixture) captureOutcome(t *testing.T) *v1.Observation {
+	t.Helper()
+	s := f.state(t)
+	if len(s.Observations) != 1 || len(s.Candidates[0].Checks) != 0 || s.Observations[0].Origin != baseCapture {
+		t.Fatal(s.Observations)
+	}
+	return s.Observations[0]
+}
+
+func TestFailedCaptureIsNotRepeated(t *testing.T) {
 	f := newCheckFixture(t, "echo reason\nexit 9", nil)
+	f.startCapture(t)
 	for range 2 {
 		f.settle(t)
 	}
 	f.wantRuns(t, 1)
 	f.wantRecovery(t, false)
-	o := f.outcome(t)
+	o := f.captureOutcome(t)
 	if o.GetExitCode() != 9 || o.Evidence.Text != "reason\n" {
 		t.Errorf("recorded %v", o)
 	}
-	if notices := f.state(t).Notices; len(notices) != 1 || notices[0].Source != o.Id {
+	if notices := f.state(t).Notices; len(notices) != 0 {
 		t.Errorf("notices %v", notices)
 	}
 }
 
-func TestCheckWaitsForItsRecordedStart(t *testing.T) {
+func TestNoCandidateCommandOnUpgrade(t *testing.T) {
 	f := newCheckFixture(t, "true", nil)
-	f.writes.Fail(func(store.Call) bool { return true }, errors.New("start rolled back"))
+	s := f.state(t)
+	a := f.newCheck(s, s.Candidates[0], "check/fixed/0", "")
+	if err := f.save(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	f.settle(t)
 	f.settle(t)
 	f.wantRuns(t, 0)
-	f.wantRecovery(t, true)
-	f.settle(t)
-	f.wantRuns(t, 1)
-	f.wantRecovery(t, false)
-	if o := f.outcome(t); o.ExitCode == nil || *o.ExitCode != 0 {
-		t.Errorf("recorded %v", o)
+	s = f.state(t)
+	if s.attempt(a.Id).Status.Phase != superseded || len(s.Observations) != 0 || s.Reviews[0].Conclusion != 0 {
+		t.Fatal(s.Attempts)
 	}
 }
 
 // The command's result is known, so a failed write of it never runs the
 // command again, however often the write fails.
-func TestCheckResultOutlivesFailedWrites(t *testing.T) {
+func TestCaptureResultOutlivesFailedWrites(t *testing.T) {
 	f := newCheckFixture(t, "echo seen\nexit 3", nil)
+	f.startCapture(t)
 	ran := func(store.Call) bool { _, err := os.Stat(f.runs); return err == nil }
 	for range 2 {
 		f.writes.Fail(ran, errors.New("outcome rolled back"))
@@ -208,12 +259,12 @@ func TestCheckResultOutlivesFailedWrites(t *testing.T) {
 	f.settle(t)
 	f.wantRuns(t, 1)
 	f.wantRecovery(t, false)
-	if o := f.outcome(t); o.GetExitCode() != 3 || o.Evidence.Text != "seen\n" {
+	if o := f.captureOutcome(t); o.GetExitCode() != 3 || o.Evidence.Text != "seen\n" {
 		t.Errorf("recorded %v", o)
 	}
 }
 
-func TestCheckIsBounded(t *testing.T) {
+func TestCaptureDeadline(t *testing.T) {
 	driver, err := clock.NewDriver(t.TempDir(), time.Date(2026, time.December, 23, 9, 0, 0, 0, time.UTC))
 	if err != nil {
 		t.Fatal(err)
@@ -242,6 +293,7 @@ func TestCheckIsBounded(t *testing.T) {
 	}()
 	f := newCheckFixture(t, "echo partial\npython3 -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); "+
 		"s.connect(sys.argv[1]); s.recv(1)' '"+socket+"'", driven)
+	f.startCapture(t)
 	if err = f.reconcile(t.Context(), "example"); err != nil {
 		t.Fatal(err)
 	}
@@ -282,46 +334,28 @@ func TestCheckIsBounded(t *testing.T) {
 	f.settle(t)
 	f.wantRuns(t, 1)
 	f.wantRecovery(t, false)
-	o := f.outcome(t)
+	o := f.captureOutcome(t)
 	if o.ExitCode == nil || *o.ExitCode == 0 || !strings.HasPrefix(o.Evidence.Text, "partial\n") ||
 		!strings.Contains(o.Evidence.Limitations, limit.String()) {
 		t.Errorf("recorded %v", o)
 	}
-	if notices := f.state(t).Notices; len(notices) != 1 || notices[0].Source != o.Id {
+	if notices := f.state(t).Notices; len(notices) != 0 {
 		t.Errorf("notices %v", notices)
 	}
 }
 
-func TestCheckSetupFailure(t *testing.T) {
-	for _, tc := range []struct {
-		name, command, reason string
-		exit                  int32
-	}{
-		{"install", "echo 'install failed'; exit 17", "exit 17", 17},
-		{"dirty", "echo injected > source", "changed", 0},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newCheckFixture(t, "exit 0", nil)
-			repo := f.state(t).agreement().Repository
-			args := []string{"-C", repo, "config", "--local", "orrery.checkSetup", tc.command}
-			cmd := exec.CommandContext(t.Context(), "git", args...)
-			if out, err := cmd.CombinedOutput(); err != nil {
-				t.Fatalf("configure setup: %s: %v", out, err)
-			}
-			f.settle(t)
-			f.wantRuns(t, 0)
-			s := f.state(t)
-			if len(s.Observations) != 2 || len(s.Candidates[0].Checks) != 1 {
-				t.Fatalf("expected separate setup and check evidence: %v", s.Observations)
-			}
-			setup, check := s.Observations[0], s.Observations[1]
-			if setup.GetExitCode() != tc.exit || check.GetExitCode() != -1 ||
-				!strings.Contains(check.Evidence.Limitations, tc.reason) ||
-				!slices.Equal(check.Evidence.Observations, []string{setup.Id}) ||
-				s.Candidates[0].Checks[0] != check.Id || s.checksPassed(s.Candidates[0]) {
-				t.Fatal(setup, check)
-			}
-		})
+func TestLegacySetupCannotRun(t *testing.T) {
+	f := newCheckFixture(t, "true", nil)
+	repo := f.state(t).agreement().Repository
+	if err := exec.CommandContext(t.Context(), "git", "-C", repo, "config", "--local", "orrery.checkSetup", "exit 17").
+		Run(); err != nil {
+		t.Fatal(err)
+	}
+	f.startCapture(t)
+	f.settle(t)
+	f.wantRuns(t, 1)
+	if f.captureOutcome(t).GetExitCode() != 0 {
+		t.Fatal("ran implicit setup")
 	}
 }
 

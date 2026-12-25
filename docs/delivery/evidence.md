@@ -57,7 +57,7 @@ redaction and unavailable or expired artifacts explicitly. Preserving history ne
 | Agreement | Concrete success, preservation and failure examples; important constraints | Owner and Director |
 | Investigation | Current behavior and the reason an example fails, absence of a feature, a passing control or an initial measurement | Engineer |
 | Implementation | Focused checks, changed behavior, partial results, surprises and unresolved questions as they occur | Implementer and Engineer |
-| Assembly | Actual combined result, relevant inputs, before/after comparison and mandatory project checks | Engineer and Reviewer |
+| Assembly | Actual combined result, relevant inputs, before/after comparison and focused project tests | Engineer and Reviewer |
 | Review and correction | Independent challenges, counterexamples, dispositions and what changed since the last investigation | Reviewer and responsible Engineer |
 | Publication | Intended targets, attempts, actual effects, recovery and installed versions | Shipper |
 | Fulfillment | Observed owner experience across Releases, unresolved gaps or accepted limitations and the reason for the final judgment | Director |
@@ -70,7 +70,7 @@ claim a failing test ran during development without the original record.
 
 When inputs change, show the relevant differences, including configuration, environment and merge interactions.
 The responsible intelligence judges what still applies and investigates the gaps. Reuse observations whose inputs
-and assertions still hold. Preserve mandatory checks, required freshness and independent sampling on their actual
+and assertions still hold. Preserve project rules, required freshness and independent sampling on their actual
 subjects. A documentation edit alone does not justify discarding every result; identical source alone does not
 justify reusing a measurement after a changed deployment environment.
 
@@ -78,7 +78,7 @@ justify reusing a measurement after a changed deployment environment.
 
 Use [bounded parallel Review](bounded-review.md) on the frozen Candidate. Four independent investigators
 cover each group. Commission additional investigation only for a specific unresolved interaction. Keep findings separate through discovery and
-challenge retained claims in a fresh context. The accountable Reviewer considers these questions.
+consolidate equivalent failures during materiality. Commission a focused investigation only if its outcome could change the disposition. The accountable Reviewer considers these questions.
 
 - **Conformance and rigidity** — Does the assembly fulfill the Blueprints, including interactions, without imposing unnecessary constraints?
 - **Test parsimony** — What does each test establish, how might it break and can we keep that evidence at lower cost?
@@ -86,8 +86,9 @@ challenge retained claims in a fresh context. The accountable Reviewer considers
 - **Performance:** does the result hold up under representative data, load and concurrency?
 - **Reliability and engineering quality:** what happens on interruption, retry, failure, unusual input and future modification?
 
-A Reviewer can expose a defect even when every mandatory check passes. An acceptance opinion cannot waive a failing
-mandatory check. If the investigation is inconclusive, record what could not be established. Send an actionable issue
+Discovery derives counterexamples independently of Engineer captures. Materiality weighs those reports against existing observations. Ask for
+a targeted measurement only when it distinguishes competing outcomes. One experimental Engineer
+runs the probes. The Reviewer evaluates the evidence. If the investigation is inconclusive, record what could not be established. Send an actionable issue
 to its Engineer, preserving the work. A later Review examines corrections and changed interactions on the new subject.
 For separately published Changes, the Director still judges their combined delivered behavior. Reuse sound prior
 investigations rather than rereading every diff by default.

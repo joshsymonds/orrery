@@ -22,11 +22,8 @@ func (c *Controller) observe(
 	out *v1.ActResponse,
 ) error {
 	a := m.GetCapture()
-	if err := knowledge.CheckBlueprints(s.Design, i, a.Blueprints); err != nil {
-		return invalid(err.Error())
-	}
-	if len(a.Argv) == 0 {
-		return invalid("supply command arguments")
+	if err := s.validateCapture(i, a); err != nil {
+		return err
 	}
 	origin, sub, revision := workspaceCapture, i.Subject, i.Base
 	version := s.captureEnvironment(i)
@@ -266,4 +263,18 @@ func (s *state) captureEnvironment(i *v1.Invocation) string {
 		return i.EnvironmentVersion
 	}
 	return s.Environment.GetVersion()
+}
+
+func (s *state) validateCapture(i *v1.Invocation, a *v1.Capture) error {
+	if i.Role == reviewer && !projectRole(i) {
+		return denied("Review is static")
+	}
+
+	if err := knowledge.CheckBlueprints(s.Design, i, a.Blueprints); err != nil {
+		return invalid(err.Error())
+	}
+	if len(a.Argv) == 0 {
+		return invalid("supply command arguments")
+	}
+	return nil
 }

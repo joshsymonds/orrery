@@ -22,7 +22,7 @@ func TestDeliveryResolutionVerdictAfterExperiment(t *testing.T) {
 			p.repair(t)
 			r := p.next(t, "Reviewer", "candidate")
 			r.run(t, fields{"argv": []string{"sh", "-c", tc.script}}, true)
-			o := r.act(t, "probe", "capture", fields{"argv": []string{"./list", "1", "2"}}).Observation
+			o := r.act(t, "probe", "observe", fields{"text": "Only the first argument appears in list"})
 			r.act(
 				t,
 				"f-probe",
@@ -76,7 +76,6 @@ func TestDeliveryResolutionProfileOnlyAmendment(t *testing.T) {
 		t.Fatal(s.Invocations)
 	}
 	p.next(t, "Reviewer", "candidate")
-	p.until(t, func(s *v1.Design) bool { return len(s.Candidates[0].Checks) == 1 })
 }
 
 func TestDeliveryResolutionReviewerFailure(t *testing.T) {
@@ -187,7 +186,7 @@ func TestDeliveryResolutionRestartBoundaries(t *testing.T) {
 	}
 	sh.finish(t, "released", "Installed")
 	s := p.fulfill(t, p.next(t, "Director", "released"))
-	if len(s.Invocations) != 5 || len(s.Releases[0].Attempts) != 1 || len(s.Candidates[0].Checks) != 1 ||
+	if len(s.Invocations) != 5 || len(s.Releases[0].Attempts) != 1 || len(s.Candidates[0].Checks) != 0 ||
 		s.Candidates[0].Revision != rev {
 		t.Fatal("repeated work or changed subject", s.Invocations)
 	}

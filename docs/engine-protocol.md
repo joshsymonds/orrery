@@ -423,16 +423,18 @@ These are Claude Code 2.1.321 behaviors that the tool shapes answer to. No code 
 
 ### Delivery tools
 
-[Bounded Review](delivery/bounded-review.md) restricts reads to primary evidence and actions to captures
-and the current stage handoff. Discovery reports `claim`, materiality, verification and closure record
-`verdict`, and the accountable decision can stage `correct`. Every action checks current authority.
+[Bounded Review](delivery/bounded-review.md) gives investigators frozen `source`, literal `search`,
+the agreement and the diff. Discovery reports `claim`. Materiality can inspect prior work, Findings
+and Observations. Its `verdict` can link duplicates with `sameAs`, decide the disposition or request
+a specific investigation. Only the experimental Engineer can `capture` during Review. The accountable
+decision can stage `correct`. The controller checks each action against current authority.
 
 In an ordinary held conversation `stepmcp.WithDesigns` adds `delivery_submit` and `delivery_inspect` to the
 full table shared by MCP and `orrery tool`. These use the `Designs` service's `SubmitDesigns` and `ReadDesign`
 RPCs. The step server omits both. See the [operator guide](delivery/operator.md#from-a-conversation)
 for the decision and receipt contract. The controller verifies the session independently of the table.
 
-A delivery session's table is `stepmcp.NewDeliveryTable`, which `cmd/orrery.newToolTable` builds when `ORRERY_SESSION` is a delivery session id (`protocol.DeliverySession`). It holds `delivery_act` and `delivery_inspect` and no step or cron tool. The Director also gets `delivery_submit` for the assigned Design. Both `orrery mcp` and `orrery mcp --step` serve the role tools with the text of `internal/stepmcp/delivery_instructions.txt`. Act and inspect each make one call of the `orrery.engine.v1.Delivery` service, `Act` or `Inspect`. The arguments are the request in protobuf's JSON form and the result is the response in the same form (`stepmcp.CallDelivery`). The input schemas are read from the request messages and closed at every depth (`stepmcp.requestSchema`). `delivery_act` takes `operationId`, `designId`, `generation` and exactly one action, which its schema states as `minProperties` and `maxProperties`, because the Claude API refuses `oneOf` at the root of a tool's schema. `delivery_inspect` takes `designId` and a `part` of the record: `index`, `agreement`, `work`, `observations`, `findings`, `history`, `diff` or `releases` (`stepmcp.checkAct`, `stepmcp.checkInspect`). A call that lacks one of these, or holds an unknown field, is a tool error and sends nothing. The service judges everything else, including the role's authority. An `Unavailable` answer is retried with the same request.
+A delivery session's table is `stepmcp.NewDeliveryTable`, which `cmd/orrery.newToolTable` builds when `ORRERY_SESSION` is a delivery session id (`protocol.DeliverySession`). It holds `delivery_act` and `delivery_inspect` and no step or cron tool. The Director also gets `delivery_submit` for the assigned Design. Both `orrery mcp` and `orrery mcp --step` serve the role tools with stage-specific Review guidance or the text of `internal/stepmcp/delivery_instructions.txt`. Act and inspect each make one call of the `orrery.engine.v1.Delivery` service, `Act` or `Inspect`. The arguments are the request in protobuf's JSON form and the result is the response in the same form (`stepmcp.CallDelivery`). The input schemas are read from the request messages and closed at every depth (`stepmcp.requestSchema`). `delivery_act` takes `operationId`, `designId`, `generation` and exactly one action, which its schema states as `minProperties` and `maxProperties`, because the Claude API refuses `oneOf` at the root of a tool's schema. `delivery_inspect` takes `designId` and a `part` of the record: `index`, `agreement`, `work`, `observations`, `findings`, `history`, `diff` or `releases` (`stepmcp.checkAct`, `stepmcp.checkInspect`). A call that lacks one of these, or holds an unknown field, is a tool error and sends nothing. The service judges everything else, including the role's authority. An `Unavailable` answer is retried with the same request.
 
 Delivery roles use [durable commands](delivery/durable-execution.md) through `delivery_act`.
 Use `delivery_inspect` with an attempt or batch ID to follow progress or await an outcome.

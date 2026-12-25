@@ -62,19 +62,6 @@ func answeredNo(err error) bool {
 	return errors.As(err, &gitErr) && gitErr.ExitCode == 1
 }
 
-// CheckSetup reads the controller checkout's explicit installation command.
-// No global, included or Candidate-supplied Git configuration opts a project in.
-func CheckSetup(ctx context.Context, repo string) (string, error) {
-	out, err := git(ctx, repo, nil, "config", "--local", "--no-includes", "--get", "orrery.checkSetup")
-	if answeredNo(err) {
-		return "", nil
-	}
-	if err != nil {
-		return "", fmt.Errorf("read orrery.checkSetup: %w", err)
-	}
-	return strings.TrimSuffix(out, "\n"), nil
-}
-
 // resolveCommit returns the full id of the commit revision names in repo.
 func resolveCommit(ctx context.Context, repo, revision string) (string, error) {
 	out, err := git(ctx, repo, nil, "rev-parse", "--verify", "--quiet", "--end-of-options", revision+"^{commit}")
@@ -167,4 +154,22 @@ func Ignored(ctx context.Context, repo, name string) bool {
 func Matches(ctx context.Context, dir, id string, data []byte) bool {
 	out, err := git(ctx, dir, data, "hash-object", "--stdin")
 	return err == nil && strings.TrimSpace(out) == id
+}
+
+// Lookup reads the immutable Candidate without running repository tools or filters.
+func Lookup(ctx context.Context, repo, revision, part, query string) (string, error) {
+	if query == "" {
+		return "", errors.New("empty lookup")
+	}
+	if part == "search" {
+		text, err := git(ctx, repo, nil, "grep", "--no-textconv", "-n", "-I", "-F", "-e", query, revision, "--")
+		if answeredNo(err) {
+			return "", nil
+		}
+		return text, err
+	}
+	if !filepath.IsLocal(query) || path.Clean(query) != query {
+		return "", errors.New("invalid source path")
+	}
+	return git(ctx, repo, nil, "cat-file", "blob", revision+":"+query)
 }

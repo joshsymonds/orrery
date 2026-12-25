@@ -58,12 +58,13 @@ func TestDeliveryRetirementFulfillWithSupersededReviewer(t *testing.T) {
 	daemon := p.startOrreryd(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
-	// The first Candidate fails the mandatory check: populated output is broken.
+	// Replacing the Engineer supersedes the first Candidate while Review is running.
 	e.commit(t, `printf '#!/bin/sh\necho "[]"\n' >list`)
 	e.act(t, "submit", "submit", fields{"id": "first", "changes": []string{"render"}})
 	e.finish(t, "ready", "Offered")
 	slow := p.next(t, "Reviewer", "candidate")
-	fix := p.next(t, "Engineer", "mandatory check failed")
+	p.control(t, "replace", "replaceEngineer", "render")
+	fix := p.next(t, "Engineer", "replacement")
 	fix.commit(t, `printf '#!/bin/sh\necho "[${1-}]"\n' >list`)
 	fix.act(t, "submit2", "submit", fields{"id": "fixed", "changes": []string{"render"}})
 	fix.finish(t, "ready", "Corrected")

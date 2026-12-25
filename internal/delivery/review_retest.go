@@ -125,7 +125,7 @@ func (s *state) restoreStage(r, next *v1.Review) bool {
 	switch {
 	case r.Gap == legacyAdmission && r.Stage == materiality && s.completeMateriality(r):
 		// Keep the original discovery charge, IDs and independent verdicts.
-		// advance will issue only the outstanding verification tasks.
+		// Resume the decision without repeating discovery.
 		next.Assignments = slices.Clone(r.Assignments)
 		next.Findings = slices.Clone(r.Findings)
 		next.Risk = r.Risk
@@ -144,4 +144,78 @@ func (s *state) restoreStage(r, next *v1.Review) bool {
 	}
 
 	return true
+}
+
+// An explicit grant on an interrupted wave reopens only the unresolved
+// material questions. Never reissue an old per-Finding verification fanout.
+func (s *state) resumeVerification(last *v1.Review, risk string, now time.Time) bool {
+	if last.Stage != verification {
+		return false
+	}
+	next := &v1.Review{
+		Candidate: last.Candidate, Generation: last.Generation, Submitter: last.Submitter,
+		Stage: materiality, Prior: slices.Clone(last.Prior), Blockers: slices.Clone(last.Blockers),
+		Plan: last.Plan, Findings: slices.Clone(last.Findings), Risk: last.Risk, Started: now.UnixMilli(),
+	}
+	for _, id := range last.Assignments {
+		i := s.invocation(id)
+		if i.ReviewTask.Stage != verification || completeTask(i) && !i.Stopped {
+			next.Assignments = append(next.Assignments, id)
+		}
+	}
+	for _, id := range s.candidate(last.Candidate).Submission.Changes {
+		s.change(id).Phase = reviewing
+	}
+	s.Reviews = append(s.Reviews, next)
+	s.reconcilePrior(next, risk, now)
+	return true
+}
+
+func (s *state) reconcilePrior(r *v1.Review, risk string, now time.Time) {
+	var m *v1.ReviewTask
+	outcomes := make(map[string]string)
+	for _, id := range slices.Backward(r.Assignments) {
+		t := s.invocation(id).ReviewTask
+		if t.Stage == materiality {
+			m = t
+			break
+		}
+		if t.Stage == verification {
+			for _, v := range t.Verdicts {
+				outcomes[v.Finding] = v.Result
+			}
+		}
+	}
+	var missing []string
+	for _, v := range m.GetVerdicts() {
+		if v.SameAs != "" {
+			continue
+		}
+		switch v.Result {
+		case blockingClaim:
+			if slices.Contains(r.Blockers, v.Finding) {
+				continue
+			}
+		case investigateClaim, observeClaim:
+		default:
+			continue
+		}
+		switch outcomes[v.Finding] {
+		case confirmedClaim:
+			r.Blockers = append(r.Blockers, v.Finding)
+		case "refuted":
+		default:
+			missing = append(missing, v.Finding)
+		}
+	}
+	if m == nil {
+		s.incomplete(r, "missing materiality ledger", now)
+		return
+	}
+	if len(missing) == 0 {
+		s.finalTask(r, decision, now)
+		return
+	}
+	r.Stage = materiality
+	s.task(r, "resolve remaining questions: "+risk, nil, missing)
 }

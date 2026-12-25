@@ -33,7 +33,7 @@ The same facts must serve the owner interface, a replacement Engineer and a futu
 | Blueprint | Expected behavior and representations at a Design revision | Links to contributing Changes; before, Candidate and delivered assessments with observations and gaps |
 | Change | Design and Blueprint references, objective, base, authorization and target | One current Engineer, prior assignments of responsibility, decisions, retained work, Candidate, unresolved findings and next cause for progress |
 | Assignment | Change, brief, interface or reference, scope and allowed work | Implementer, step and workspace references, base, partial work, commits, return, checks, observations and disposition by the Engineer |
-| Candidate | Immutable assembled identity, base, exact inputs and constituent revisions | Checks on their actual subjects, demonstrations, Reviews, differences from previous Candidates and what used this one |
+| Candidate | Immutable assembled identity, base, exact inputs and constituent revisions | Demonstrations, targeted Observations, Reviews, differences from previous Candidates and what used this one |
 | Review | [Pass allowance, scope and evidence](bounded-review.md), requested investigation, agreement revision, exact Candidate and independent reviewer | Challenges, findings, corrections, prior dispositions, remaining uncertainty and attributed conclusion |
 | Release | Authorized Candidate, publication request, intended effects and destinations | Per-destination attempts, observed effects, outstanding uncertainty, resulting versions and post-publication observations |
 | Observation and Finding | Subject, origin and attribution | [Evidence, limitations, references and later assessments](evidence.md#what-to-keep) |
@@ -60,7 +60,6 @@ Candidate: K9                       Review: R5 (generation 3)
 
 Condition                    Value     Subject       Source
 Implementation available     True      K9            retained commit
-Mandatory checks satisfied   True      K9            project check records
 Accepted                     False     K9, gen 3     R5: duplicate receipt on replay
 Physical device exercised    Unknown   K9, gen 4     no device observation yet
 
@@ -126,7 +125,7 @@ exit or resource limit into an acceptance decision.
 ## Released and Delivered
 
 1. The Reviewer accepts an exact Candidate. That conclusion establishes neither authority to publish nor publication.
-2. The Shipper verifies the applicable authorization, Review and required checks before acting. Record actual effects
+2. The Shipper verifies the applicable authorization and Review before acting. Record actual effects
    per destination. Partial rollout or uncertain publication remains visible. **Released** requires confirmation of
    the intended publication; a model saying `released` cannot supply a missing receipt.
 3. The Director examines actual behavior across Releases against the current agreed Design. A missing observation is

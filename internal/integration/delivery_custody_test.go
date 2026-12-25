@@ -5,8 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
 func TestDeliveryCustodyScope(t *testing.T) {
@@ -85,16 +83,20 @@ func TestDeliveryCustodyRepeat(t *testing.T) {
 	p.base = p.git(t, "rev-parse", "HEAD")
 	daemon := p.startOrreryd(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
-	p.repair(t)
+	e := p.direct(t, "")
+	e.commit(t, "sed -i 's/:-null/-/' list")
+	first := e.act(t, "first", "capture", fields{"argv": []string{"./check"}}).Observation
+	second := e.act(t, "retry", "capture", fields{"argv": []string{"./check"}}).Observation
+	if first.GetExitCode() != 1 || second.GetExitCode() != 0 || first.Id == second.Id {
+		t.Fatal(first, second)
+	}
+	e.act(t, "submit", "submit", fields{"id": "fixed"})
+	e.finish(t, "ready", "Retried transient failure")
 	p.accept(t)
-	e := p.next(t, "Engineer", "mandatory check failed")
-	s := p.until(t, func(s *v1.Design) bool { return s.Reviews[0].Conclusion != 0 })
-	id := s.Candidates[0].Checks[0]
-	e.act(t, "repeat", "retryCheck", id)
 	p.next(t, "Shipper", "accepted")
-	s = p.inspect(t, 0).Design
-	if checkStarts(s) != 2 || len(s.Reviews) != 1 || s.Candidates[0].Checks[0] == id {
-		t.Fatal(s.Candidates, s.Reviews)
+	s := p.inspect(t, 0).Design
+	if checkStarts(s) != 0 || len(s.Reviews) != 1 {
+		t.Fatal(s.Reviews)
 	}
 }
 

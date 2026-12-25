@@ -82,13 +82,13 @@ func TestDeliveryJ2ContributorCorrection(t *testing.T) {
 	next.act(t, "again", "submit", fields{"id": "repaired", "changes": []string{"wire", "render"}})
 	next.finish(t, "ready", "Reassembled")
 	reviewer := p.next(t, "Reviewer", "candidate")
-	reviewer.example(t, "wire-ok", []string{"cat", "wire"}, 0, "good")
+	reviewer.act(t, "wire-ok", "observe", fields{"text": "Static trace predicts " + "good"})
 	reviewer.finish(t, "accepted", "Both parts checked")
 	p.next(t, "Shipper", "accepted")
 	wantExit(t, daemon.stop(t), 0)
 }
 
-func TestDeliveryJ6CheckResponsibility(t *testing.T) {
+func TestDeliveryJ6AssemblyResponsibility(t *testing.T) {
 	p := newDeliveryProject(t)
 	daemon := p.startOrreryd(t, true)
 	p.agree(t)
@@ -125,10 +125,11 @@ func TestDeliveryJ6CheckResponsibility(t *testing.T) {
 	a.commit(t, "echo '# test' >>list")
 	a.act(t, "send", "submit", fields{"id": "combined", "changes": []string{"wire", "render"}})
 	a.finish(t, "ready", "Combined, list still prints null")
+	p.next(t, "Reviewer", "candidate").finish(t, "changes_requested", "Empty list still prints null")
 	s := p.until(t, func(s *v1.Design) bool { return len(s.Notices) > 0 })
 
 	if s.Changes[1].Engineer != s.Notices[0].Recipient || s.Changes[0].Engineer != b.Session {
-		t.Fatal("check failure followed input order", s.Notices)
+		t.Fatal("correction followed input order", s.Notices)
 	}
 	wantExit(t, daemon.stop(t), 0)
 }

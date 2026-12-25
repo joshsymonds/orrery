@@ -109,7 +109,7 @@ func (p *deliveryProject) agreement() map[string]any {
 		"intent":         "Render lists as JSON",
 		"repository":     p.repo,
 		"base":           p.base,
-		"checks":         []string{"./check"},
+
 		"blueprints": []map[string]string{
 			{"id": "empty", "expected": "list prints []"},
 			{"id": "populated", "expected": "list 3 prints [3]"},
@@ -132,6 +132,7 @@ func (p *deliveryProject) agree(t *testing.T) {
 	a := p.agreement()
 	if p.legacy {
 		delete(a, "singleReviewer")
+		a["checks"] = []string{"./check"}
 	}
 	code, body := p.request(t, "Agree", a)
 	if code != http.StatusOK {
@@ -175,7 +176,7 @@ func TestDeliveryJ1(t *testing.T) {
 	if before.Version != after.Version || len(after.Design.Invocations) != 5 || len(p.requests) != 0 {
 		t.Fatalf("closed Design woke up: %v", after)
 	}
-	for file, count := range map[string]int{"checks": 1, "launches": 5, "turns": 5} {
+	for file, count := range map[string]int{"launches": 5, "turns": 5} {
 		data, readErr := os.ReadFile(filepath.Join(p.root, file))
 		if readErr != nil || len(strings.Fields(string(data))) != count {
 			t.Fatalf("%s %q, expected %d: %v", file, data, count, readErr)

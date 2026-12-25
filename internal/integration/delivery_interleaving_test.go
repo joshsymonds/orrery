@@ -47,7 +47,7 @@ func TestDeliveryInterleavingReroute(t *testing.T) {
 		"resolve",
 		fields{"finding": "gap", "explanation": "I initially believed a blank argument was out of scope"},
 	)
-	r.act(t, "observe-gap", "capture", fields{"argv": []string{"./list", " "}})
+	r.act(t, "observe-gap", "observe", fields{"text": "A space passes through the script unchanged"})
 	r.act(t, "route", "correct", fields{"change": "render", "finding": "gap"})
 	r.finish(t, "changes_requested", "Correct the gap")
 	e := p.next(t, "Engineer", "correction")
@@ -113,7 +113,7 @@ func TestDeliveryInterleavingSpecialist(t *testing.T) {
 	x.finish(t, "inconclusive", "Still uncertain")
 	r.notice(t, "fixed")
 	r.finish(t, "accepted", "Retain the correction request for the Engineer")
-	s := p.until(t, func(s *v1.Design) bool { return len(s.Candidates[0].Checks) > 0 && s.Reviews[0].Conclusion != 0 })
+	s := p.until(t, func(s *v1.Design) bool { return s.Reviews[0].Conclusion != 0 })
 	t.Log(
 		"finding",
 		s.Findings[0],
@@ -154,7 +154,7 @@ func TestDeliveryInterleavingTwoQuestions(t *testing.T) {
 	e.act(t, "submit", "submit", fields{"id": "fixed", "changes": []string{"render"}})
 	e.finish(t, "ready", "Fixed")
 	p.accept(t)
-	p.until(t, func(s *v1.Design) bool { return len(s.Candidates[0].Checks) > 0 && s.Reviews[0].Conclusion != 0 })
+	p.until(t, func(s *v1.Design) bool { return s.Reviews[0].Conclusion != 0 })
 	decision := fields{
 		"observations": []string{"challenge"},
 		"explanation":  "Expected empty behavior",
@@ -241,22 +241,13 @@ func TestDeliveryInterleavingCorrectionWait(t *testing.T) {
 func TestDeliveryInterleavingProbe(t *testing.T) {
 	p := newDeliveryProject(t)
 	daemon := p.startOrreryd(t, true)
-	p.repair(t)
-	r := p.next(t, "Reviewer", "candidate")
-	rev := r.commit(t, "echo './list 1 2' >probe")
-	o := r.act(t, "probe-out", "capture", fields{"argv": []string{"sh", "probe"}}).Observation
-	r.act(
-		t,
-		"probe-issue",
-		"finding",
-		fields{"text": "The second argument is dropped", "observations": []string{"probe-out"}},
-	)
-	r.finish(t, "changes_requested", "Two-argument case fails")
-	p.returned(t, r.Session)
+	e := p.direct(t, "")
+	rev := e.commit(t, "echo './list 1 2' >example")
+	o := e.act(t, "probe-out", "capture", fields{"argv": []string{"sh", "example"}}).Observation
+	e.finish(t, "blocked", "Second argument dropped")
+	p.returned(t, e.Session)
 	wantExit(t, daemon.stop(t), 0)
-	refs := p.git(t, "rev-list", "--all")
-	t.Log("captured revision", o.Revision, "expected", rev, "reachable", strings.Contains(refs, rev))
-	if o.Revision != rev || !strings.Contains(refs, rev) {
+	if o.Revision != rev || !strings.Contains(p.git(t, "rev-list", "--all"), rev) {
 		t.Error("Recorded probe commit unreachable after cleanup")
 	}
 }

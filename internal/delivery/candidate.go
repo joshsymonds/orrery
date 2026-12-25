@@ -167,21 +167,7 @@ func (s *state) correct(i *v1.Invocation, m *v1.Correction) error {
 }
 
 func (s *state) accepted(k *v1.Candidate) bool {
-	return s.current(k) && s.lastReview(k).GetConclusion() == v1.Conclusion_CONCLUSION_ACCEPTED && s.checksPassed(k)
-}
-
-func (s *state) checksPassed(k *v1.Candidate) bool {
-	ids := s.requiredChecks(k)
-	return !slices.Contains(ids, "") && !s.hasFailedCheck(k, ids)
-}
-
-// An empty slot is pending. A recorded failure still counts during a retry.
-func (s *state) hasFailedCheck(k *v1.Candidate, ids []string) bool {
-	return slices.ContainsFunc(ids, func(id string) bool {
-		return id != "" && !slices.ContainsFunc(s.Observations, func(o *v1.Observation) bool {
-			return passedCheck(k, id, o)
-		})
-	})
+	return s.current(k) && s.lastReview(k).GetConclusion() == v1.Conclusion_CONCLUSION_ACCEPTED
 }
 
 // Without an artifact there is no installation to commission. In the
@@ -228,22 +214,8 @@ func (s *state) offer(k *v1.Candidate) {
 		if notifyDirector {
 			s.handoff(k)
 		}
-	} else {
-		s.resumeAfterChecks(k)
 	}
 	s.offerRelease(k)
-}
-
-// The last passing check can release an answer deferred by a failure.
-func (s *state) resumeAfterChecks(k *v1.Candidate) {
-	r := s.lastReview(k)
-	if r.GetConclusion() != v1.Conclusion_CONCLUSION_INCONCLUSIVE || !s.checksPassed(k) {
-		return
-	}
-	i := s.invocation(r.Execution)
-	if i.GetState() == ended && !i.Stopped && s.currentRecipient(i) {
-		s.resumeAnswered(i)
-	}
 }
 
 func (s *state) offerRelease(k *v1.Candidate) {
@@ -428,11 +400,6 @@ func (s *state) validateReleases(m *v1.Fulfillment) error {
 		if r == nil || !r.Released {
 			return stale("confirm Release " + id)
 		}
-		if !s.checksPassed(s.candidate(id)) {
-			return stale(
-				"retain or reassess " + id + " and complete current mandatory checks before citing this Release",
-			)
-		}
 	}
 	return nil
 }
@@ -456,7 +423,7 @@ func (s *state) accountedFor(m *v1.Fulfillment) error {
 		}
 		if slices.Contains(m.Releases, ch.Candidate) {
 			if !s.accepted(s.candidate(ch.Candidate)) {
-				return stale("confirm current Review and mandatory checks for " + ch.Candidate)
+				return stale("confirm current Review for " + ch.Candidate)
 			}
 			continue
 		}
@@ -493,7 +460,7 @@ func (s *state) retryReview(i *v1.Invocation, id string) error {
 	}
 	r := s.lastReview(k)
 	if !s.agreement().SingleReviewer || r.GetStage() != "" {
-		return stale("bounded Review cannot refresh discovery, inspect its gap or retry the check")
+		return stale("bounded Review cannot refresh discovery, inspect its gap")
 	}
 	if r == nil || s.invocation(r.Execution).Stopped {
 		return stale("select an inconclusive or failed Review")
@@ -568,16 +535,6 @@ func (s *state) verifyInputs(ctx context.Context, i *v1.Invocation, k *v1.Candid
 		return invalid(err.Error())
 	}
 	return nil
-}
-
-func passedCheck(k *v1.Candidate, id string, o *v1.Observation) bool {
-	sub := o.Evidence.Subject
-	return o.Id == id && o.Actor == "controller" && sub.GetKind() == candidateKind &&
-		sub.Id == k.Submission.Id &&
-		o.Generation >= k.Generation &&
-		o.ExitCode != nil &&
-		*o.ExitCode == 0 &&
-		o.Revision == k.Revision
 }
 
 func (s *state) publishable(k *v1.Candidate) bool {
@@ -668,12 +625,7 @@ func (s *state) retain(a *v1.Accounting) error {
 	if !s.current(k) || s.lastReview(k).GetConclusion() != v1.Conclusion_CONCLUSION_ACCEPTED {
 		return stale("select an independently accepted Candidate still representing its Changes")
 	}
-	phase := reviewing
-	if s.checksPassed(k) {
-		phase = accepted
-	} else if s.assessmentBlocked(k) {
-		phase = blocked
-	}
+	phase := accepted
 	for _, id := range k.Submission.Changes {
 		ch := s.change(id)
 		prior := ch.Generation

@@ -10,7 +10,7 @@ import (
 )
 
 func projectRole(i *v1.Invocation) bool {
-	return i.Role == engineer || i.Role == implementer || i.Role == reviewer
+	return i.Role == engineer || i.Role == implementer || i.GetReviewTask().GetStage() == experiment
 }
 
 // Prepare before the step takes the read-only fingerprint or enters a
@@ -58,10 +58,9 @@ func (c *Controller) roleReady(ctx context.Context, s *state, i *v1.Invocation) 
 			now,
 		),
 		Manifest: &v1.InputManifest{
-			Revision:       i.Base,
-			Directory:      ".",
-			Environment:    e.Version,
-			TimeoutSeconds: int64(s.agreement().CheckTimeoutSeconds),
+			Revision:    i.Base,
+			Directory:   ".",
+			Environment: e.Version,
 		},
 	}
 	s.Attempts = append(s.Attempts, a)

@@ -283,7 +283,7 @@ func TestDeliveryInteractionSpecialistRoute(t *testing.T) {
 	r := p.next(t, "Reviewer", "candidate")
 	r.act(t, "focus", "consult", "Test multiple arguments")
 	x := p.next(t, "Reviewer", "specialist")
-	x.example(t, "missing", []string{"./list", "1", "2"}, 0, "[1]")
+	x.act(t, "missing", "observe", fields{"text": "Static trace predicts " + "[1]"})
 	x.act(t, "loss", "finding", fields{"text": "Drops second input", "observations": []string{"missing"}})
 	x.finish(t, "changes_requested", "Drops second input")
 	r.notice(t, "fixed", "Drops second input")

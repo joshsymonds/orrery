@@ -67,13 +67,14 @@ func TestDeliveryUpgrade(t *testing.T) {
 	if len(s.Attempts) != 1 || s.Attempts[0].Status.Phase != "uncertain" || checkStarts(s) != 1 || len(s.Releases) > 0 {
 		t.Fatal("legacy command repeated or accepted", s.Attempts)
 	}
-	p.control(t, "recover", "retryChecks", fields{})
-	s = p.until(t, func(s *v1.Design) bool { return s.Changes[0].Phase == "accepted" })
-	if len(s.Reviews) != 1 || len(s.Attempts) != 2 || s.Attempts[1].Previous != s.Attempts[0].Id ||
-		checkStarts(s) != 2 {
-		t.Fatal(s.Attempts)
+	if code, _ := p.request(
+		t,
+		"Control",
+		fields{"designId": "list", "operationId": "retry", "generation": 1, "retryChecks": fields{}},
+	); code == 200 {
+		t.Fatal("accepted retired retry")
 	}
-	if b, err := os.ReadFile(filepath.Join(p.root, "checks")); err != nil || string(b) != "run\nrun\n" {
+	if b, err := os.ReadFile(filepath.Join(p.root, "checks")); err != nil || string(b) != "run\n" {
 		t.Fatal(string(b), err)
 	}
 }

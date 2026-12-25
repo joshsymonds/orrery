@@ -7,67 +7,6 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
-func TestDeliveryReduceChecks(t *testing.T)      { reduceChecks(t, false) }
-func TestDeliveryRemoveFailedCheck(t *testing.T) { reduceChecks(t, true) }
-
-func reduceChecks(t *testing.T, failed bool) {
-	t.Helper()
-	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
-	defer func() { wantExit(t, daemon.stop(t), 0) }()
-	original := p.agreement()
-	second := "test -x ./list"
-	if failed {
-		second = "test -x ./obsolete"
-	}
-	original["checks"] = []string{"./check", second}
-	if code, b := p.request(t, "Agree", original); code != 200 {
-		t.Fatal(b)
-	}
-	d := p.next(t, "Director", "agreement")
-	d.act(t, "work", "commission", orderedChange("render", "list"))
-	d.send(t, fields{"prose": "Commissioned"})
-	e := p.next(t, "Engineer", "commission")
-	rev := e.commit(t, "sed -i 's/:-null/-/' list")
-	e.act(t, "sub", "submit", fields{"id": "fixed"})
-	e.finish(t, "ready", "Ready")
-	p.accept(t)
-	if failed {
-		e = p.next(t, "Engineer", "mandatory check failed")
-		p.until(t, func(s *v1.Design) bool { return s.Reviews[0].Conclusion != 0 })
-	} else {
-		d = p.next(t, "Director", "accepted")
-		d.send(t, fields{"prose": "Awaiting owner feedback"})
-		p.returned(t, d.Session)
-	}
-	a := p.agreement()
-
-	a["operationId"] = "drop-check"
-	a["expectedGeneration"] = 1
-	if code, b := p.request(t, "Agree", a); code != 200 {
-		t.Fatal(b)
-	}
-	d = p.next(t, "Director", "amendment")
-	if failed {
-		e.finish(t, "blocked", "Obsolete check removed by owner")
-		p.returned(t, e.Session)
-	}
-	d.generation = 2
-	d.act(t, "keep", "retain", fields{
-		"subject":     fields{"kind": "SUBJECT_KIND_CANDIDATE", "id": "fixed"},
-		"explanation": "Only the second check was removed.",
-	})
-	if got := p.inspect(t, 0).Design.Changes[0].Phase; got != "accepted" {
-		t.Errorf("retained phase %q, want accepted", got)
-	}
-	d.act(t, "deliver", "fulfill", fields{"explanation": "The accepted repair meets the agreement"})
-	state := p.inspect(t, 0).Design
-	if state.Delivered == nil || len(state.Reviews) != 1 || checkStarts(state) != 2 ||
-		state.Candidates[0].Revision != rev {
-		t.Fatal("repeated assessment on removal of an obligation", state.Reviews)
-	}
-}
-
 func TestDeliveryAmendCorrection(t *testing.T) {
 	p := newDeliveryProject(t)
 	daemon := p.startOrreryd(t, true)
@@ -85,7 +24,7 @@ func TestDeliveryAmendCorrection(t *testing.T) {
 		t.Fatal(s.Invocations)
 	}
 	p.next(t, "Reviewer", "candidate")
-	s := p.until(t, func(s *v1.Design) bool { return len(s.Candidates[1].Checks) == 1 })
+	s := p.inspect(t, 0).Design
 	if len(s.Reviews) != 2 || s.Candidates[1].Revision != s.Invocations[3].Revision {
 		t.Fatal(s.Invocations)
 	}
@@ -114,83 +53,6 @@ func TestDeliveryAwaitOwnAcceptance(t *testing.T) {
 	p.accept(t)
 	next := p.next(t, "Engineer", "reviewed")
 	next.finish(t, "ready", "Confirmed accepted, nothing else remains")
-	s := p.returned(t, next.Session)
-	if len(s.Invocations) != 5 {
-		t.Fatal("expected one actionable Director return", s.Invocations)
-	}
-	d = p.next(t, "Director", "accepted")
-	d.act(t, "finish", "fulfill", fields{"explanation": "Acceptance fulfills the Design"})
-}
-
-func TestDeliveryAcceptanceRetry(t *testing.T) { acceptanceRetry(t, false) }
-func TestDeliveryRetainRetry(t *testing.T)     { acceptanceRetry(t, true) }
-
-func acceptanceRetry(t *testing.T, amend bool) {
-	t.Helper()
-	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
-	defer func() { wantExit(t, daemon.stop(t), 0) }()
-	a := p.agreement()
-	a["checks"] = []string{"test -e " + p.root + "/available"}
-	if code, b := p.request(t, "Agree", a); code != 200 {
-		t.Fatal(b)
-	}
-	d := p.next(t, "Director", "agreement")
-	d.act(t, "work", "commission", orderedChange("render", "list"))
-	d.send(t, fields{"prose": "Deliver once accepted"})
-	p.returned(t, d.Session)
-	e := p.next(t, "Engineer", "commission")
-	e.commit(t, "sed -i 's/:-null/-/' list")
-	e.act(t, "sub", "submit", fields{"id": "fixed"})
-	e.finish(t, "ready", "Ready for Review")
-	p.accept(t)
-	next := p.next(t, "Engineer", "mandatory check failed")
-	p.until(t, func(s *v1.Design) bool { return s.Reviews[0].Conclusion != 0 })
-	if err := os.WriteFile(p.root+"/available", []byte("now available"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if amend {
-		a["operationId"], a["expectedGeneration"], a["constraints"] = "amend", 1, "Leave README alone"
-		if code, b := p.request(t, "Agree", a); code != 200 {
-			t.Fatal(b)
-		}
-		next.finish(t, "blocked", "Test resource was offline")
-		p.returned(t, next.Session)
-		d = p.next(t, "Director", "amendment")
-		d.generation = 2
-		d.act(
-			t,
-			"keep",
-			"retain",
-			fields{
-				"subject":     fields{"kind": "SUBJECT_KIND_CANDIDATE", "id": "fixed"},
-				"explanation": "README unchanged. Same Review applies.",
-			},
-		)
-		decision := fields{"explanation": "Repair independently accepted"}
-		d.run(
-			t,
-			fields{
-				"tool":  "delivery_act",
-				"input": fields{"designId": "list", "generation": 2, "operationId": "early", "fulfill": decision},
-			},
-			false,
-		)
-		d.act(t, "retry", "retryCheck", "check/fixed/0")
-		state := p.until(t, func(s *v1.Design) bool { return s.Changes[0].Phase == "accepted" })
-		if len(state.Invocations) != 5 || len(state.Reviews) != 1 || checkStarts(state) != 2 ||
-			observed(t, state, "check/fixed/0").GetExitCode() == 0 {
-			t.Fatal(state.Invocations)
-		}
-		d.act(t, "finish", "fulfill", decision)
-		return
-	}
-	next.act(t, "redo", "retryCheck", "check/fixed/0")
-	p.until(t, func(s *v1.Design) bool { return s.Changes[0].Phase == "accepted" })
-	if s := p.inspect(t, 0).Design; len(s.Invocations) != 4 {
-		t.Error("premature fulfillment turn", s.Invocations)
-	}
-	next.finish(t, "ready", "Check retry passed")
 	s := p.returned(t, next.Session)
 	if len(s.Invocations) != 5 {
 		t.Fatal("expected one actionable Director return", s.Invocations)
@@ -413,46 +275,4 @@ func TestDeliveryAssemblyResume(t *testing.T) {
 	follow.act(t, "offer", "submit", fields{"id": "combined", "changes": []string{"wire", "render"}})
 	follow.finish(t, "ready", "Combined on the verified device")
 	p.next(t, "Reviewer", "candidate")
-}
-
-func TestDeliveryAddedCheck(t *testing.T) {
-	p, d := routingSetup(t)
-	d.act(t, "work", "commission", orderedChange("render", "list"))
-	d.send(t, fields{"prose": "Review"})
-	p.returned(t, d.Session)
-	e := p.next(t, "Engineer", "commission")
-	head := e.commit(t, "sed -i 's/:-null/-/' list")
-	e.act(t, "offer", "submit", fields{"id": "fixed"})
-	e.finish(t, "ready", "Fixed")
-	p.accept(t)
-	d = p.next(t, "Director", "accepted")
-	d.send(t, fields{"prose": "Owner adding one check"})
-	p.returned(t, d.Session)
-	a := p.agreement()
-	a["operationId"], a["expectedGeneration"] = "plus", 1
-	a["checks"] = []string{"./check", "test -x ./list"}
-	if code, b := p.request(t, "Agree", a); code != 200 {
-		t.Fatal(b)
-	}
-	d = p.next(t, "Director", "amendment")
-	d.generation = 2
-	d.act(
-		t,
-		"keep",
-		"retain",
-		fields{
-			"subject":     fields{"kind": "SUBJECT_KIND_CANDIDATE", "id": "fixed"},
-			"explanation": "Same software and review scope. Run the additional check.",
-		},
-	)
-	state := p.until(t, func(s *v1.Design) bool { return len(s.Candidates[0].Checks) == 2 })
-	extra := observed(t, state, state.Candidates[0].Checks[1])
-	if extra.Generation != 2 || extra.Revision != head || extra.GetExitCode() != 0 ||
-		extra.Argv[2] != "test -x ./list" ||
-		len(state.Reviews) != 1 ||
-		checkStarts(state) != 2 ||
-		len(state.Invocations) != 5 {
-		t.Fatal(extra, state.Invocations)
-	}
-	d.act(t, "finish", "fulfill", fields{"explanation": "Accepted behavior and additional check verified"})
 }

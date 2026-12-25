@@ -12,17 +12,23 @@ import (
 
 // The JSON Schema key of a type, and the types of the objects and strings of a delivery request.
 const (
-	enumKey        = "enum"
-	actRequestName = "ActRequest"
-	operationField = "operationId"
-	decisionField  = "decision"
-	findingField   = "finding"
-	discoveryRole  = "discovery"
-	eventField     = "event"
-	engineerRole   = "Engineer"
-	typeKey        = "type"
-	objectType     = "object"
-	stringType     = "string"
+	materialityRole = "materiality"
+	partField       = "part"
+	reviewerRole    = "Reviewer"
+	experimentRole  = "experiment"
+	captureField    = "capture"
+	verdictField    = "verdict"
+	enumKey         = "enum"
+	actRequestName  = "ActRequest"
+	operationField  = "operationId"
+	decisionField   = "decision"
+	findingField    = "finding"
+	discoveryRole   = "discovery"
+	eventField      = "event"
+	engineerRole    = "Engineer"
+	typeKey         = "type"
+	objectType      = "object"
+	stringType      = "string"
 )
 
 // deliveryRequired returns the fields each Delivery message must carry to mean anything, by message and JSON name. The
@@ -36,7 +42,7 @@ func deliveryRequired() map[protoreflect.Name][]string {
 		"DesignSubmission":     {operationField, designID, decisionField, "ownerInstruction"},
 		"Blueprint":            {"id", "expected"},
 		actRequestName:         {operationField, designID, "generation"},
-		"InspectRequest":       {designID, "part"},
+		"InspectRequest":       {designID, partField},
 		"Commission":           {"id"},
 		"Delegate":             {"id", "title", "brief"},
 		"Submission":           {"id"},
@@ -102,6 +108,10 @@ func messageSchema(message protoreflect.MessageDescriptor, role string) (map[str
 	notes := deliveryNotes()
 	for i := range message.Fields().Len() {
 		field := message.Fields().Get(i)
+		switch field.JSONName() {
+		case "checks", "retryCheck", "retryChecks":
+			continue
+		}
 		if role != "" && !offered(role, field.JSONName()) {
 			continue
 		}
@@ -111,6 +121,9 @@ func messageSchema(message protoreflect.MessageDescriptor, role string) (map[str
 		}
 		if note := notes[field.FullName()]; note != "" && (message.Name() != actRequestName || role != "") {
 			property["description"] = note
+		}
+		if message.Name() == "InspectRequest" && field.JSONName() == partField {
+			property[enumKey] = inspectParts(role)
 		}
 		if message.Name() == actRequestName {
 			actionInputs(property, field.JSONName(), role)
@@ -145,7 +158,15 @@ func actionInputs(schema map[string]any, action, role string) {
 		delete(fields, "change")
 	case "answer":
 		delete(fields, "change")
-	case "capture":
+	case verdictField:
+		if role != materialityRole {
+			delete(fields, "sameAs")
+		}
+	case captureField:
+		if role == experimentRole {
+			delete(fields, "share")
+			delete(fields, "async")
+		}
 		if role != "Director" {
 			delete(fields, "destination")
 			delete(fields, "release")
@@ -220,27 +241,45 @@ func WithDeliveryRole(role string) Option {
 	return func(opts *serverOptions) { opts.deliveryRole = role }
 }
 
+func legacyReviewer(role string) bool { return role == reviewerRole || role == "Specialist" }
+
+func reviewStage(role string) bool {
+	switch role {
+	case experimentRole,
+		"assessment",
+		"mapping",
+		discoveryRole,
+		"verification",
+		materialityRole,
+		"closure",
+		decisionField:
+		return true
+	}
+	return false
+}
+
 func offered(role, name string) bool {
 	const director = "Director"
-	switch role {
-	case "mapping", discoveryRole, "verification", "materiality", "closure", decisionField:
+	if reviewStage(role) {
 		return reviewField(role, name)
 	}
 	switch name {
-	case "claim", "verdict":
+	case captureField:
+		return !legacyReviewer(role)
+	case "claim", verdictField:
 		return false
 	case discoveryRole, "commission", "fulfill", "retain":
 		return role == director
 	case "submit", "assess", "delegate":
 		return role == engineerRole
 	case "consult":
-		return role == "Reviewer"
+		return role == reviewerRole
 	case "publish":
 		return role == "Shipper"
 	case "answer", "retryCheck", "retryReview", "retryChecks", "stopBatch":
 		return role == engineerRole || role == director
 	case "correct":
-		return role == director || role == "Reviewer"
+		return role == director || role == reviewerRole
 	case "resolve":
 		return role != "Implementer" && role != "Shipper" && role != "Specialist"
 	default:
@@ -250,13 +289,15 @@ func offered(role, name string) bool {
 
 func reviewField(role, name string) bool {
 	switch name {
-	case operationField, "generation", "designId", "part", "id", "capture", "await", "cursor":
+	case captureField, "await", "cursor":
+		return role == experimentRole
+	case operationField, "generation", "designId", partField, "id":
 		return true
 	case "correct":
 		return role == decisionField
 	case "claim":
 		return role == discoveryRole
-	case "verdict":
+	case verdictField:
 		return role != discoveryRole && role != decisionField && role != "mapping"
 	default:
 		return false

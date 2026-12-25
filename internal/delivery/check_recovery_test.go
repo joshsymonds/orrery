@@ -48,10 +48,13 @@ func TestLegacyCheckUpgrade(t *testing.T) {
 	for _, variant := range []string{"pending", "running"} {
 		t.Run(variant, func(t *testing.T) {
 			f := newCheckFixture(t, "exit 1", nil)
-			f.settle(t)
 			s := f.state(t)
-			first := s.Candidates[0].Checks[0]
-			s.Attempts = nil
+			first := "check/fixed/0"
+			s.Candidates[0].Checks = []string{first}
+			s.Observations = []*v1.Observation{
+				{Id: first, Evidence: &v1.Evidence{Subject: subject(candidateKind, "fixed")}},
+			}
+			s.record.ChecksRetired = false
 			s.Candidates[0].RetryCheck = first
 			if variant == "running" {
 				s.Candidates[0].RunningCheck = first + "/retry"
@@ -62,21 +65,13 @@ func TestLegacyCheckUpgrade(t *testing.T) {
 			f.settle(t)
 			f.settle(t)
 			s = f.state(t)
-			if len(s.Observations) != 2 || len(s.Attempts) != 1 || s.Attempts[0].Previous != first ||
-				s.Candidates[0].Checks[0] == first ||
-				s.checksPassed(s.Candidates[0]) {
-				t.Fatal(s.Candidates, s.Observations, s.Attempts)
-			}
+			f.wantRuns(t, 0)
 			if variant == "pending" {
-				f.wantRuns(t, 2)
-				if !s.Attempts[0].Status.Condition.GetValue() || s.Attempts[0].Status.Phase != failed {
+				if len(s.Observations) != 1 || len(s.Attempts) != 0 || s.Candidates[0].RetryCheck != "" {
 					t.Fatal(s.Attempts)
 				}
-			} else {
-				f.wantRuns(t, 1)
-				if s.Attempts[0].Status.Condition.Value != nil || s.Attempts[0].Status.Phase != uncertain {
-					t.Fatal(s.Attempts)
-				}
+			} else if len(s.Observations) != 2 || len(s.Attempts) != 1 || s.Attempts[0].Previous != first || s.Attempts[0].Status.Phase != uncertain {
+				t.Fatal(s.Attempts)
 			}
 		})
 	}
@@ -93,7 +88,7 @@ func TestCheckBeforeAcceptance(t *testing.T) {
 			a.Started = f.now().UnixMilli()
 			assess(a.Status, running, "dispatch committed", a.Execution, a.Started)
 			s.Candidates[0].RunningCheck = a.Id
-			if err := f.stage(s, a); err != nil {
+			if err := f.stage(s, a, s.recordedArgs(a)...); err != nil {
 				t.Fatal(err)
 			}
 			if variant == "pause" {
@@ -127,17 +122,44 @@ func TestCheckBeforeAcceptance(t *testing.T) {
 			if len(s.Attempts) != 1 || len(s.Observations) != 1 {
 				t.Fatal(s.Attempts)
 			}
-			if variant == "uncertain" {
-				f.wantRuns(t, 0)
-				if s.Attempts[0].Status.Phase != uncertain {
-					t.Fatal(s.Attempts)
-				}
-			} else {
-				f.wantRuns(t, 1)
-				if !s.checksPassed(s.Candidates[0]) {
-					t.Fatal(s.Attempts)
-				}
+			f.wantRuns(t, 0)
+			if s.Attempts[0].Status.Phase != superseded || s.Observations[0].GetExitCode() >= 0 {
+				t.Fatal(s.Attempts)
 			}
 		})
+	}
+}
+
+func TestRetiredWorkCannotRestart(t *testing.T) {
+	s, r := blockedCorrection()
+	r.Stage = verification
+	r.Sealed = 0
+	s.task(r, "verify", nil, nil)
+	actor := s.invocation(r.Assignments[0])
+	actor.State = running
+	for _, a := range []*v1.CommandAttempt{
+		{Candidate: r.Candidate, Started: 1, Agreement: s.Generation},
+		{Origin: workspaceCapture, Actor: actor.Id, Started: 1, Agreement: s.Generation},
+	} {
+		if !s.obsolete(a) {
+			t.Errorf("would let retired command continue: %s", a)
+		}
+	}
+}
+
+// Retiring an obsolete command can make an already accepted Candidate ready
+// for handoff. A paused Design must stay untouched until its owner resumes it.
+func TestPausedCheckRetirement(t *testing.T) {
+	f := newCheckFixture(t, "true", nil)
+	s := f.state(t)
+	s.Execution = paused
+	s.Changes[0].Phase = blocked
+	s.Reviews[0].Conclusion = v1.Conclusion_CONCLUSION_ACCEPTED
+	if f.retireChecks(s) || s.record.ChecksRetired || s.Changes[0].Phase != blocked {
+		t.Fatal("processed accepted work while paused")
+	}
+	s.Execution = active
+	if !f.retireChecks(s) || s.Changes[0].Phase != accepted || f.retireChecks(s) {
+		t.Fatal("expected exactly one handoff on resume")
 	}
 }

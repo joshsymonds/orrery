@@ -20,38 +20,8 @@ func WithConditions(d *v1.Design) *v1.Design {
 	}
 	for _, c := range out.Changes {
 		reviewConditions(out, c, times)
-		checkConditions(d, c)
 	}
 	return out
-}
-
-func checkConditions(d *v1.Design, c *v1.Change) {
-	k := candidate(d, c.Candidate)
-	if k == nil {
-		return
-	}
-	for _, id := range k.Checks {
-		o := first(d.Observations, func(o *v1.Observation) bool { return o.Id == id })
-		if o == nil {
-			continue
-		}
-		test := &v1.Condition{
-			Name:       "Mandatory check",
-			Subject:    o.Evidence.GetSubject(),
-			Generation: o.Generation,
-			Source:     id,
-			UnixMillis: o.UnixMillis,
-			Reason:     "No exit recorded",
-		}
-		if o.ExitCode != nil && o.GetExitCode() >= 0 {
-			test.Value = proto.Bool(o.GetExitCode() == 0)
-			test.Reason = "Command failed"
-			if test.GetValue() {
-				test.Reason = "Command exited successfully"
-			}
-		}
-		c.Conditions = append(c.Conditions, test)
-	}
 }
 
 func reviewConditions(d *v1.Design, c *v1.Change, times map[string]int64) {

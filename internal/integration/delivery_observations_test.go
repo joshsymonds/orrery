@@ -18,30 +18,32 @@ func observed(t *testing.T, s *v1.Design, id string) *v1.Observation {
 	return s.Observations[n]
 }
 
-// TestDeliveryReviewerExperiment lets a Reviewer change its own checkout. Its
-// evidence must not pass for the Candidate's behavior.
-func TestDeliveryReviewerExperiment(t *testing.T) {
+func TestDeliveryStaticReviewer(t *testing.T) {
 	p := newDeliveryProject(t)
 	daemon := p.startOrreryd(t, true)
-	candidate := p.repair(t)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	p.repair(t)
 	r := p.next(t, "Reviewer", "candidate")
-	argv := fields{"argv": []string{"./list"}}
-	if o := r.act(t, "exact", "capture", argv).Observation; o.Revision != candidate || o.Evidence.Limitations != "" {
-		t.Errorf("exact Candidate %v", o)
+	r.run(
+		t,
+		fields{
+			"tool": "delivery_act",
+			"input": fields{
+				"designId":    "list",
+				"generation":  1,
+				"operationId": "edited",
+				"capture":     fields{"argv": []string{"./list"}},
+			},
+		},
+		false,
+	)
+	r.finish(t, "inconclusive", "No executable tools")
+	s := p.returned(t, r.Session)
+	for _, o := range s.Observations {
+		if o.Actor == r.Session {
+			t.Fatal(o)
+		}
 	}
-	r.run(t, fields{"argv": []string{"sh", "-c", "echo 'echo experiment' >>list"}}, true)
-	o := r.act(t, "edited", "capture", argv).Observation
-	if !strings.Contains(o.Evidence.Text, "experiment") || o.Revision != candidate ||
-		!strings.Contains(o.Evidence.Limitations, "uncommitted") {
-		t.Errorf("edited checkout %v", o)
-	}
-	head := r.commit(t, "true")
-	if o = r.act(t, "committed", "capture", argv).Observation; o.Revision != head || head == candidate {
-		t.Errorf("experiment commit %s of %s recorded as %v", head, candidate, o)
-	}
-	r.finish(t, "inconclusive", "Experimented")
-	p.returned(t, r.Session)
-	wantExit(t, daemon.stop(t), 0)
 }
 
 // TestDeliveryCaptureRefused repeats captures that cannot start.

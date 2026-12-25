@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -23,6 +24,12 @@ const (
 	discovery        = "discovery"
 	materiality      = "materiality"
 	verification     = "verification"
+	experiment       = "experiment"
+	assessment       = "assessment"
+	observeClaim     = "observe"
+	investigateClaim = "investigate"
+	confirmedClaim   = "confirmed"
+	observedResult   = "observed"
 	decision         = "decision"
 	closure          = "closure"
 	waitingChecks    = "awaiting_checks"
@@ -103,13 +110,33 @@ func (s *state) authorizeDiscovery(g *v1.DiscoveryGrant, now time.Time) error {
 	if err != nil {
 		return err
 	}
+	if s.resumeVerification(last, capture.Summary(g.Risk), now) {
+		return nil
+	}
 	for _, id := range k.Submission.Changes {
 		if _, passes := s.priorReview(id); passes >= maxPasses {
 			return stale("discovery allowance spent")
 		}
 	}
+	if s.closingReview(last) {
+		// A grant to complete a retest preserves the delta and never reopens Discovery.
+		next := &v1.Review{
+			Candidate:  last.Candidate,
+			Generation: s.Generation,
+			Submitter:  submitter,
+			Prior: slices.Clone(
+				last.Prior,
+			),
+			Blockers: slices.Clone(last.Blockers),
+			Started:  now.UnixMilli(),
+			Risk:     capture.Summary(g.Risk),
+		}
+		s.Reviews = append(s.Reviews, next)
+		s.finalTask(next, closure, now)
+		return nil
+	}
 	s.beginReview(k, submitter, capture.Summary(g.Risk), now)
-	if s.closingReview(last) || last.Stage == planning && len(last.Discovered) == 0 && len(last.Prior) > 0 {
+	if last.Stage == planning && len(last.Discovered) == 0 && len(last.Prior) > 0 {
 		// Preserve the original delta for the final retest, not a diff
 		// between two passes on the same commit.
 		s.lastReview(k).Prior = slices.Clone(last.Prior)
@@ -158,6 +185,9 @@ func (s *state) task(r *v1.Review, scope string, groups []uint32, claims []strin
 	k := s.candidate(r.Candidate)
 	i := s.enqueue(reviewer, r.Stage, k.Revision, subject(candidateKind, r.Candidate))
 	i.Id = protocol.NewDeliverySession(r.Stage)
+	if r.Stage == experiment {
+		i.Profile = cmp.Or(s.agreement().Profiles[engineer], brief.DefaultProfile(engineer))
+	}
 	i.Recipient = r.Submitter
 	i.ReviewTask = &v1.ReviewTask{
 		Stage:  r.Stage,
@@ -278,10 +308,11 @@ func (s *state) mapped(r *v1.Review, i *v1.Invocation, now time.Time) {
 func (s *state) owesClosure(r *v1.Review) bool {
 	if r.Risk != "" && !slices.Contains(r.Prior, r.Candidate) {
 		for _, id := range r.Prior {
-			// A grant after a rejected initial plan can still be the
-			// first real discovery. No correction has been attempted.
+			// An admission failure before a correction was requested
+			// leaves the first correction available, even after materiality.
 			old := s.lastReview(s.candidate(id))
-			if old == nil || old.Stage != planning || old.Gap != legacyAdmission || len(old.Discovered) == 0 {
+			if old == nil || old.Gap != legacyAdmission || len(old.Discovered) == 0 || len(old.Blockers) != 0 ||
+				(old.Stage != planning && old.Stage != materiality) {
 				return true
 			}
 		}
@@ -329,9 +360,13 @@ func (s *state) advance(r *v1.Review, now time.Time) bool {
 	case discovery:
 		s.reconcileClaims(r, now)
 	case materiality:
-		s.verify(r, tasks[0].ReviewTask, now)
+		s.adjudicate(r, tasks[len(tasks)-1].ReviewTask, now)
 	case verification:
-		s.confirm(r, tasks, now)
+		s.resolveQuestions(r, now)
+	case assessment:
+		s.resolveAssessment(r, tasks[0].ReviewTask, now)
+	case experiment:
+		s.measured(r, tasks[0].ReviewTask, now)
 	case decision, closure:
 		s.conclude(r, tasks[len(tasks)-1], now)
 	}
@@ -374,60 +409,46 @@ func (s *state) reconcileClaims(r *v1.Review, now time.Time) {
 	s.task(r, "judge impact, likelihood, reach and reversibility", nil, ids)
 }
 
-func (s *state) verify(r *v1.Review, t *v1.ReviewTask, now time.Time) {
-	var ids []string
+// Materiality is sufficient to route a supported counterexample. Only an
+// explicit question commissions additional investigation.
+func (s *state) adjudicate(r *v1.Review, t *v1.ReviewTask, now time.Time) {
+	if !s.groupFindings(t) {
+		s.incomplete(r, "invalid materiality group", now)
+		return
+	}
+	var trace, measure []string
 	for _, v := range t.Verdicts {
+		if v.SameAs != "" {
+			continue
+		}
 		switch v.Result {
-		case blockingClaim, "advisory":
-			ids = append(ids, v.Finding)
+		case blockingClaim:
+			r.Blockers = append(r.Blockers, v.Finding)
+		case investigateClaim:
+			trace = append(trace, v.Finding)
+		case observeClaim:
+			measure = append(measure, v.Finding)
 		case claimGap:
 			s.incomplete(r, "unresolved scope "+v.Finding, now)
 			return
 		}
 	}
-	if len(ids) == 0 {
+	switch {
+	case len(trace) > 0:
+		r.Stage = verification
+		for _, id := range trace {
+			s.task(r, "trace the requested uncertainty in source", nil, []string{id})
+		}
+	case len(measure) > 0:
+		s.measure(r, measure)
+	default:
 		s.finalTask(r, decision, now)
-		return
 	}
-	r.Stage = verification
-	for _, id := range ids {
-		s.task(r, "independently try to disprove this claim", nil, []string{id})
-	}
-}
-
-func (s *state) confirm(r *v1.Review, tasks []*v1.Invocation, now time.Time) {
-	for _, i := range tasks {
-		v := i.ReviewTask.Verdicts[0]
-		if v.Result == claimGap {
-			s.incomplete(r, "unverified "+v.Finding, now)
-			return
-		}
-		if v.Result == "confirmed" && s.blocking(r, v.Finding) {
-			r.Blockers = append(r.Blockers, v.Finding)
-		}
-	}
-	s.finalTask(r, decision, now)
-}
-
-func (s *state) blocking(r *v1.Review, id string) bool {
-	for _, execution := range r.Assignments {
-		t := s.invocation(execution).ReviewTask
-		if t.Stage == materiality &&
-			slices.ContainsFunc(
-				t.Verdicts,
-				func(v *v1.Verdict) bool { return v.Finding == id && v.Result == blockingClaim },
-			) {
-			return true
-		}
-	}
-	return false
 }
 
 func (s *state) conclude(r *v1.Review, i *v1.Invocation, now time.Time) {
 	k := s.candidate(r.Candidate)
-	if i.Status == waitingChecks && s.canAwaitChecks(r, i) {
-		r.Stage = waitingChecks
-		s.checkHandoff(k)
+	if r.Stage == closure && s.closureExperiment(r, i, now) {
 		return
 	}
 	if i.Status == accepted && closureSatisfied(r, i.ReviewTask) {
@@ -440,7 +461,6 @@ func (s *state) conclude(r *v1.Review, i *v1.Invocation, now time.Time) {
 				&v1.Disposition{Finding: id, Explanation: "fixed on " + k.Revision + ", see closure verdict " + i.Id},
 			)
 		}
-		s.checkHandoff(k)
 		s.offer(k)
 		return
 	}
@@ -471,9 +491,7 @@ func (c *Controller) progress(ctx context.Context, s *state, r *v1.Review) bool 
 	case r.Stage == planning:
 		c.plan(ctx, s, r)
 	case r.Stage == waitingChecks:
-		if !s.checksPassed(s.candidate(r.Candidate)) {
-			return false
-		}
+		// Pre-upgrade waits resume the accountable decision without assuming acceptance.
 		s.finalTask(r, s.invocation(r.Execution).ReviewTask.Stage, now)
 	default:
 		return s.advance(r, now)
@@ -527,18 +545,4 @@ func (s *state) correctionBatch(i *v1.Invocation, k *v1.Candidate, ids []string)
 		ch.Candidate = ""
 		s.inform(ch, i.Id, "correction")
 	}
-}
-
-// A receipt can arrive between the prompt and the return. Resume once
-// even then, without letting repeated waits request unlimited decisions.
-func (s *state) canAwaitChecks(r *v1.Review, current *v1.Invocation) bool {
-	if len(s.agreement().Checks) == 0 {
-		return false
-	}
-	for _, id := range r.Assignments {
-		if id != current.Id && s.invocation(id).Status == waitingChecks {
-			return false
-		}
-	}
-	return true
 }

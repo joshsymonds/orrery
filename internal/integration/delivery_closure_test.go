@@ -62,7 +62,6 @@ func TestDeliveryClosureStopRoute(t *testing.T) {
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.repair(t)
 	r := p.next(t, "Reviewer", "candidate")
-	p.until(t, func(s *v1.Design) bool { return len(s.Candidates[0].Checks) > 0 })
 	r.act(t, "defect", "finding", fields{"text": "negative output incorrect"})
 	r.act(t, "route", "correct", fields{"change": "render", "finding": "defect"})
 	p.control(t, "stop", "stop", r.Session)

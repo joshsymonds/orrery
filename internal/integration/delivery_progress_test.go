@@ -84,7 +84,7 @@ func TestDeliveryJ3Revise(t *testing.T) {
 	wantExit(t, daemon.stop(t), 0)
 }
 
-func TestDeliveryJ7Timeout(t *testing.T) {
+func TestDeliveryJ7ProfileChange(t *testing.T) {
 	p := newDeliveryProject(t)
 	daemon := p.startOrreryd(t, true)
 	first := p.agreement()
@@ -136,7 +136,11 @@ func TestDeliveryJ7Timeout(t *testing.T) {
 	delete(amend, "destinations")
 	amend["operationId"] = "amend"
 	amend["expectedGeneration"] = "1"
-	amend["checkTimeoutSeconds"] = 600
+	profiles, ok := amend["profiles"].(map[string]string)
+	if !ok {
+		t.Fatal("missing profiles")
+	}
+	profiles["Implementer"] = "alternate"
 	if code, body := p.request(t, "Agree", amend); code != 200 {
 		t.Fatal(body)
 	}
@@ -204,7 +208,7 @@ func TestDeliveryJ6Concern(t *testing.T) {
 	daemon := p.startOrreryd(t, true)
 	p.repair(t)
 	r := p.next(t, "Reviewer", "candidate")
-	obs := r.example(t, "two", []string{"./list", "1", "2"}, 0, "[1]")
+	obs := r.act(t, "two", "observe", fields{"text": "Static trace predicts " + "[1]"}).Id
 	r.act(
 		t,
 		"concern",

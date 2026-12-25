@@ -89,19 +89,23 @@ func TestBoundedLegacyHandoff(t *testing.T) {
 			t.Fatalf("missing retest evidence %q", want)
 		}
 	}
-	r.example(t, "zero-control", []string{"./list", "0"}, 0, "[0]")
+
 	r.act(
 		t,
 		"zero-verdict",
 		"verdict",
-		fields{"finding": "zero-regression", "result": "fixed", "evidence": "zero-control"},
+		fields{
+			"finding":  "zero-regression",
+			"result":   "fixed",
+			"evidence": "The script now interpolates zero directly",
+		},
 	)
 	r.finish(t, "accepted", "Zero preserved")
 	p.next(t, "Director", "accepted")
 	after := p.inspect(t, 0).Design
 	last := after.Reviews[len(after.Reviews)-1]
 	if len(after.Reviews) != 5 || len(last.Discovered) != 0 || len(last.Assignments) != 1 ||
-		last.Remaining != 0 || last.Deadline != 0 || after.Changes[0].Phase != "accepted" || len(after.Candidates[2].Checks) != 1 || len(after.Releases) != 0 {
+		last.Remaining != 0 || last.Deadline != 0 || after.Changes[0].Phase != "accepted" || len(after.Candidates[2].Checks) != 0 || len(after.Releases) != 0 {
 		t.Fatal("unexpected retest", last)
 	}
 }

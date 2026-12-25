@@ -132,7 +132,7 @@ func (c *Controller) act(ctx context.Context, s *state, i *v1.Invocation, m *v1.
 		return s.retryReview(i, a.RetryReview)
 
 	case *v1.ActRequest_RetryCheck, *v1.ActRequest_RetryChecks, *v1.ActRequest_StopBatch, *v1.ActRequest_StopAttempt:
-		return c.commandAction(s, i, m, out)
+		return c.commandAction(s, i, m)
 	case *v1.ActRequest_Assess:
 		return s.assess(i, a.Assess)
 	case *v1.ActRequest_Wait:
@@ -497,12 +497,10 @@ func (s *state) stopAttempt(i *v1.Invocation, id string) error {
 	return nil
 }
 
-func (c *Controller) commandAction(s *state, i *v1.Invocation, m *v1.ActRequest, out *v1.ActResponse) error {
+func (c *Controller) commandAction(s *state, i *v1.Invocation, m *v1.ActRequest) error {
 	switch a := m.Action.(type) {
-	case *v1.ActRequest_RetryCheck:
-		return c.retryAction(s, i, m.OperationId, &v1.RetryChecks{Observations: []string{a.RetryCheck}}, out)
-	case *v1.ActRequest_RetryChecks:
-		return c.retryAction(s, i, m.OperationId, a.RetryChecks, out)
+	case *v1.ActRequest_RetryCheck, *v1.ActRequest_RetryChecks:
+		return invalid("Candidate checks retired; request a targeted observation")
 	case *v1.ActRequest_StopBatch:
 		return c.stopBatch(s, i, a.StopBatch)
 	case *v1.ActRequest_StopAttempt:

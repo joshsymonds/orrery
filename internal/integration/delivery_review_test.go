@@ -85,7 +85,7 @@ func TestDeliveryJ6AcceptanceOnly(t *testing.T) {
 	e.finish(t, "ready", "For acceptance")
 	p.accept(t)
 	s := p.until(t, func(s *v1.Design) bool {
-		return len(s.Reviews) > 0 && s.Reviews[0].Conclusion != 0 && len(s.Candidates[0].Checks) > 0
+		return len(s.Reviews) > 0 && s.Reviews[0].Conclusion != 0
 	})
 	if len(s.Releases) != 0 || len(s.Invocations) != 4 || s.Invocations[3].Role != "Director" {
 		t.Fatal("expected fulfillment judgment after acceptance without publication", s.Invocations)
@@ -117,7 +117,7 @@ func TestDeliveryReviewRetrySameCandidate(t *testing.T) {
 	p.next(t, "Reviewer", "retry").finish(t, "accepted", "Compared successfully")
 	p.next(t, "Shipper", "accepted")
 	s := p.inspect(t, 0).Design
-	if len(s.Reviews) != 2 || len(s.Candidates) != 1 || len(s.Candidates[0].Checks) != 1 || len(s.Invocations) != 6 {
+	if len(s.Reviews) != 2 || len(s.Candidates) != 1 || len(s.Candidates[0].Checks) != 0 || len(s.Invocations) != 6 {
 		t.Fatal("repeated checks or work", s.Invocations)
 	}
 }
@@ -132,7 +132,6 @@ func TestDeliveryReviewDispute(t *testing.T) {
 	e.act(t, "sub", "submit", fields{"id": "fixed"})
 	e.finish(t, "ready", "empty fixed")
 	r := p.next(t, "Reviewer", "candidate")
-	p.until(t, func(s *v1.Design) bool { return len(s.Candidates[0].Checks) > 0 })
 	r.act(t, "gap", "finding", fields{"text": "empty input should print null"})
 	r.act(t, "return", "correct", fields{"change": "render", "finding": "gap"})
 	r.finish(t, "changes_requested", "change [] to null")
@@ -153,12 +152,12 @@ func TestDeliveryReviewDispute(t *testing.T) {
 	r.finish(t, "accepted", "Independently checked the empty example")
 	s := p.returned(t, r.Session)
 	checks, err := os.ReadFile(filepath.Join(p.root, "checks"))
-	if err != nil || len(strings.Fields(string(checks))) != 1 {
-		t.Fatalf("expected one actual check, got %q (%v)", checks, err)
+	if !os.IsNotExist(err) {
+		t.Fatalf("unexpected check, got %q (%v)", checks, err)
 	}
 	if len(s.Candidates) != 1 || s.Candidates[0].Revision != rev || len(s.Reviews) != 2 ||
 		s.Reviews[0].Conclusion != v1.Conclusion_CONCLUSION_CHANGES_REQUESTED ||
-		s.Reviews[1].Conclusion != v1.Conclusion_CONCLUSION_ACCEPTED || checkStarts(s) != 1 {
+		s.Reviews[1].Conclusion != v1.Conclusion_CONCLUSION_ACCEPTED || checkStarts(s) != 0 {
 		t.Fatal("lost earlier verdict or repeated the check", s.Reviews, s.Candidates)
 	}
 }

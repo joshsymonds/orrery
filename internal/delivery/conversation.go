@@ -158,8 +158,12 @@ func (s *state) proposed(m *v1.DesignSubmission) (*v1.AgreeRequest, error) {
 			return nil, denied("use the private owner command to amend a Design with publication settings")
 		}
 		a.Profiles = current.Profiles
-		a.CheckTimeoutSeconds = current.CheckTimeoutSeconds
 	}
+	if len(m.Checks) > 0 {
+		return nil, invalid("describe behavior in Blueprints instead of specifying commands")
+	}
+	a.Checks = nil
+	a.CheckTimeoutSeconds = 0
 	if a.Repository != "" {
 		a.Repository = filepath.Clean(a.Repository)
 	}

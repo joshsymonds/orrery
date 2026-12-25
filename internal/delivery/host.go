@@ -200,7 +200,7 @@ func (c *Controller) stage(s *state, a *v1.CommandAttempt, argv ...string) error
 		Root:    c.root,
 		Repo:    s.agreement().Repository,
 		Attempt: a,
-		Argv:    s.command(a),
+		Argv:    a.Manifest.Argv,
 		Dir:     filepath.Join(c.root, "attempt-"+a.Execution),
 	}
 	if len(argv) > 0 {

@@ -400,27 +400,34 @@ func TestFleetPreparedRole(t *testing.T) {
 
 func TestFleetRetryDestination(t *testing.T) {
 	ctx := t.Context()
-	f := newCheckFixture(t, "pwd; exit 4", nil)
-	f.settle(t)
+	f := newCaptureFixture(t)
 	nodes := fleettest.StartWith(t, fleettest.Options{RunCommand: NodeCommand}, "builder")
 	f.steps = enginehost.NewSteps(enginehost.StepsConfig{Host: f.host, Hosts: nodes.Hosts})
 	s := f.state(t)
-	b, err := f.retries(s, nil, "retry-on-builder", &v1.RetryChecks{Host: "builder"})
-	if err != nil || len(b.Attempts) != 1 {
-		t.Fatal(b, err)
-	}
-	if err = f.save(ctx, s); err != nil {
+	if err := f.configure(
+		ctx,
+		s,
+		&v1.ProjectRecipe{Activate: hostTools, CommandHosts: []string{"builder"}},
+		"",
+	); err != nil {
 		t.Fatal(err)
 	}
-	f.settle(t)
-	f.settle(t)
-	s = f.state(t)
-	a := s.attempt(b.Attempts[0])
-	if a.Host != "builder" || a.Status.Phase != failed || len(s.Observations) != 2 ||
-		!strings.HasPrefix(s.Observations[1].Evidence.Text, nodes.StateDirs["builder"]) {
-		t.Fatalf("attempt %v results %v", a, s.Observations)
+	if err := f.save(ctx, s); err != nil {
+		t.Fatal(err)
 	}
-	f.wantRuns(t, 2)
+	for _, host := range []string{"", "builder"} {
+		o, err := f.capture(
+			ctx,
+			f.Controller,
+			engineer,
+			"retry-"+host,
+			&v1.Capture{Host: host, Argv: []string{"sh", "-c", "pwd; exit 4"}},
+		)
+		if err != nil || o.GetExitCode() != 4 ||
+			host == "builder" && !strings.HasPrefix(o.Evidence.Text, nodes.StateDirs["builder"]) {
+			t.Fatal(o, err)
+		}
+	}
 }
 
 func TestLostStageReply(t *testing.T) {

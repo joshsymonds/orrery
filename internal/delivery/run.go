@@ -367,16 +367,7 @@ func (s *state) consumed(w *v1.Dependency) bool {
 	})
 }
 
-// A decision about a failed check is not a passing Observation. Leave the
-// answer on the dependency until the check retries finish. Explicit Review
-// retries and ordinary event subscriptions are independent of questions.
 func (s *state) resumeOnAnswer(i *v1.Invocation, w *v1.Dependency) {
-	if i.Role == reviewer && i.Status == inconclusive && i.Consultation == "" && w.Reason.QuestionId != "" {
-		k := s.candidate(i.Subject.Id)
-		if s.hasFailedCheck(k, s.requiredChecks(k)) {
-			return
-		}
-	}
 	// Route an old lead's answer to the Director once. Only a named
 	// discovery grant can resume this investigation under bounded Review.
 	if i.Role == reviewer && i.Consultation == "" && !s.agreement().SingleReviewer {
@@ -468,17 +459,8 @@ func (s *state) resumeAssessment(ch *v1.Change, k *v1.Candidate, i *v1.Invocatio
 	}
 }
 
-// A second ready return for the same Candidate cannot clear a failed
-// check or turn an inconclusive Review into acceptance.
+// A second ready return cannot turn an inconclusive Review into acceptance.
 func (s *state) assessmentBlocked(k *v1.Candidate) bool {
-	for _, id := range s.requiredChecks(k) {
-		if id != "" && id != k.RetryCheck && s.retrying(id) == nil &&
-			!slices.ContainsFunc(s.Observations, func(o *v1.Observation) bool {
-				return passedCheck(k, id, o)
-			}) {
-			return true
-		}
-	}
 	r := s.lastReview(k)
 	return r.GetConclusion() == v1.Conclusion_CONCLUSION_INCONCLUSIVE && !s.waitingForAnswer(r.Execution)
 }
@@ -1032,8 +1014,8 @@ func (c *Controller) executionRow(ctx context.Context, s *state, i *v1.Invocatio
 
 func (c *Controller) startQueued(ctx context.Context, s *state, i *v1.Invocation) error {
 	if i.State == queued && s.authorized(i) {
-		if !i.Discussion &&
-			(s.Environment != nil && s.Environment.Version == "" || projectRole(i) && s.blockedRevision(i.Base)) {
+		unconfigured := i.Role != reviewer && s.Environment != nil && s.Environment.Version == ""
+		if !i.Discussion && (unconfigured || projectRole(i) && s.blockedRevision(i.Base)) {
 			return nil
 		}
 		if _, err := c.placementFiles(c.placementHost(s)); err != nil {
@@ -1049,7 +1031,7 @@ func (c *Controller) startQueued(ctx context.Context, s *state, i *v1.Invocation
 }
 
 func (c *Controller) upgrade(ctx context.Context, s *state) error {
-	if c.recoverBinding(s) {
+	if c.retireChecks(s) || c.recoverBinding(s) {
 		return c.save(ctx, s)
 	}
 	if c.steps != nil && s.Generation > 0 && !s.closed() && s.Environment == nil && s.agreement().AuthorizeWork {

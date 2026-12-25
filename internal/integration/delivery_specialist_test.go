@@ -18,7 +18,7 @@ func TestDeliveryJ6Specialist(t *testing.T) {
 		!strings.Contains(specialist.Prompt, revision) {
 		t.Fatal(specialist.Prompt)
 	}
-	observed := specialist.example(t, "negative", []string{"./list", "-2"}, 0, "[-2]")
+	observed := specialist.act(t, "negative", "observe", fields{"text": "Static trace predicts " + "[-2]"}).Id
 	specialist.act(t, "signed", "finding", fields{"text": "Sign preserved", "observations": []string{observed}})
 	specialist.finish(t, "accepted", "Signed input passed")
 	r.notice(t, "fixed", "Signed input passed", specialist.Session)

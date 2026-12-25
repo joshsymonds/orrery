@@ -2,15 +2,15 @@ package delivery
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"time"
 
 	"connectrpc.com/connect"
 
-	"errors"
-
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
+	"github.com/joshsymonds/orrery/internal/delivery/knowledge"
 	"github.com/joshsymonds/orrery/internal/delivery/workspace"
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
@@ -61,6 +61,12 @@ func (c *Controller) reviewAction(
 	}
 	switch a := m.Action.(type) {
 	case *v1.ActRequest_Capture:
+		if !experimentCapture(t, a.Capture) {
+			return denied("only the experimental Engineer may capture a synchronous Candidate observation")
+		}
+		if s.usingWorkspace(i) {
+			return stale("finish the outstanding experiment before another capture")
+		}
 		t.Captures++
 		return c.observe(ctx, s, i, m, out)
 	case *v1.ActRequest_Correct:
@@ -79,8 +85,12 @@ func (c *Controller) reviewAction(
 	case *v1.ActRequest_Verdict:
 		return s.verdict(t, a.Verdict)
 	default:
-		return denied("use only capture and the assigned Review handoff")
+		return denied("use only your assigned Review handoff")
 	}
+}
+
+func experimentCapture(t *v1.ReviewTask, a *v1.Capture) bool {
+	return t.Stage == experiment && !a.Async && !a.Share && a.Release == "" && a.Destination == "" && a.Revision == ""
 }
 
 func boundedText(text string) bool {
@@ -116,9 +126,11 @@ func (s *state) claim(i *v1.Invocation, id string, a *v1.Claim, now time.Time) e
 
 func (s *state) verdict(t *v1.ReviewTask, v *v1.Verdict) error {
 	results := map[string][]string{
-		materiality:  {blockingClaim, "advisory", "excluded", claimGap},
-		verification: {"confirmed", "refuted", claimGap},
-		closure:      {"fixed", "remaining", claimGap},
+		materiality:  {blockingClaim, "advisory", "excluded", claimGap, investigateClaim, observeClaim},
+		verification: {confirmedClaim, "refuted", claimGap, observeClaim},
+		assessment:   {blockingClaim, "advisory", "excluded", claimGap},
+		experiment:   {observedResult, claimGap},
+		closure:      {"fixed", "remaining", claimGap, observeClaim},
 	}
 	if !slices.Contains(t.Claims, v.Finding) || !slices.Contains(results[t.Stage], v.Result) ||
 		!boundedText(v.Evidence) {
@@ -127,9 +139,22 @@ func (s *state) verdict(t *v1.ReviewTask, v *v1.Verdict) error {
 	if slices.ContainsFunc(t.Verdicts, func(other *v1.Verdict) bool { return other.Finding == v.Finding }) {
 		return stale("verdict already recorded")
 	}
-	v.Evidence = capture.Summary(v.Evidence)
+	if v.SameAs != "" && (t.Stage != materiality || v.SameAs == v.Finding || !slices.Contains(t.Claims, v.SameAs)) {
+		return invalid("group only assigned materiality findings under another assigned ID")
+	}
+	if t.Stage == experiment && v.Result == observedResult {
+		if !s.experimentReceipt(t, v.Evidence) {
+			return invalid("cite your completed Candidate capture ID")
+		}
+	} else {
+		v.Evidence = capture.Summary(v.Evidence)
+	}
 	t.Verdicts = append(t.Verdicts, v)
 	return nil
+}
+
+func scopedReviewRead(i *v1.Invocation, part string) bool {
+	return i.GetReviewTask() != nil || i.GetRole() == reviewer && (part == "source" || part == "search")
 }
 
 // A positive projection, also for named reads. Never send an independent
@@ -147,6 +172,15 @@ func (c *Controller) reviewView(
 	d := &v1.Design{Generation: s.Generation, Execution: s.Execution}
 	out := &v1.InspectResponse{Version: s.version, Design: d}
 	switch req.Part {
+	case "findings", "work":
+		if !adjudicator(i.ReviewTask.Stage) {
+			return nil, denied("assigned Review scope only")
+		}
+		view, err := knowledge.View(s.Design, i, req.Part, req.Id)
+		if err != nil {
+			return nil, invalid(err.Error())
+		}
+		out.Design = view
 	case "agreement":
 		d.Agreements = []*v1.AgreeRequest{s.agreement()}
 	case "diff":
@@ -158,17 +192,16 @@ func (c *Controller) reviewView(
 			return nil, invalid("diff unavailable")
 		}
 		out.Diff = diff
+	case "source", "search":
+		body, err := workspace.Lookup(ctx, s.agreement().Repository, k.Revision, req.Part, req.Id)
+		if err != nil {
+			return nil, invalid("select a tracked Candidate path or literal search text")
+		}
+		out.Diff, _ = capture.Mask(body)
 	case "observations":
-		for _, o := range s.Observations {
-			if (req.Id == "" || req.Id == o.Id) && (o.Actor == i.Id || slices.Contains(k.Checks, o.Id)) {
-				d.Observations = append(d.Observations, o)
-			}
-		}
-		if err := c.restoreView(ctx, s, d, req.Part, i.Id); err != nil {
-			return nil, err
-		}
+		return c.reviewEvidence(ctx, s, i, out, req)
 	default:
-		return nil, denied("inspect agreement, Candidate diff, own captures or mandatory check observations")
+		return nil, denied("inspect agreement, frozen source, diff or assigned experimental evidence")
 	}
 	return connect.NewResponse(out), nil
 }
@@ -181,4 +214,33 @@ func (c *Controller) startReview(ctx context.Context, s *state, i *v1.Invocation
 	start.Prompt = prompt
 	_, err = c.steps.Start(ctx, *start)
 	return errors.Join(err)
+}
+
+func adjudicator(stage string) bool { return stage == materiality || stage == assessment }
+
+// The Design bounds the evidence. Return short stored previews to browse,
+// loading full output and its input manifest only for a named observation.
+func (c *Controller) reviewEvidence(
+	ctx context.Context,
+	s *state,
+	i *v1.Invocation,
+	out *v1.InspectResponse,
+	req *v1.InspectRequest,
+) (*connect.Response[v1.InspectResponse], error) {
+	for _, o := range s.Observations {
+		if req.Id != "" && req.Id != o.Id || !s.reviewObservation(i, o) {
+			continue
+		}
+		out.Design.Observations = append(out.Design.Observations, o)
+		if req.Id == "" && adjudicator(i.ReviewTask.Stage) {
+			continue
+		}
+		if a := s.attempt(o.Attempt); a != nil && adjudicator(i.ReviewTask.Stage) {
+			out.Design.Attempts = []*v1.CommandAttempt{a}
+		}
+		if err := c.restoreOutput(ctx, s, o); err != nil {
+			return nil, err
+		}
+	}
+	return connect.NewResponse(out), nil
 }

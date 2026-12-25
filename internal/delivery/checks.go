@@ -10,8 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"google.golang.org/protobuf/proto"
-
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
@@ -37,34 +35,6 @@ func checkIndex(id string) int {
 	return n
 }
 
-// Match once per required command, preserving duplicate obligations. Keep
-// every historical Observation, including failures removed by amendment.
-func (s *state) requiredChecks(k *v1.Candidate) []string {
-	required := s.agreement().Checks
-	slots := make([]string, len(required))
-	for _, o := range s.Observations {
-		if !slices.Contains(k.Checks, o.Id) {
-			continue
-		}
-		commands := s.Agreements[o.Generation-1].Checks
-		n := checkIndex(o.Id)
-		if n < 0 || n >= len(commands) {
-			continue
-		}
-		slotsFor(commands, n, required, slots, o.Id)
-	}
-	return slots
-}
-
-func (s *state) pendingCheck(k *v1.Candidate) *v1.CommandAttempt {
-	for _, a := range s.Attempts {
-		if a.Candidate == k.Submission.Id && a.Ended == 0 {
-			return a
-		}
-	}
-	return nil
-}
-
 func (c *Controller) commands(ctx context.Context, s *state) error {
 	if err := c.advance(ctx, s); err != nil && ctx.Err() == nil {
 		c.recoverLater(ctx, s.id, err)
@@ -82,55 +52,14 @@ func (c *Controller) advance(ctx context.Context, s *state) error {
 		}
 	}
 	for _, k := range s.Candidates {
-		if failure := c.check(ctx, s, k); failure != nil {
+		if k.RunningCheck == "" || s.attempt(k.RunningCheck) != nil {
+			continue
+		}
+		if failure := c.interrupted(ctx, s, k); failure != nil {
 			return failure
 		}
 	}
 	return nil
-}
-
-func (c *Controller) check(ctx context.Context, s *state, k *v1.Candidate) error {
-	if k.RunningCheck != "" {
-		if s.attempt(k.RunningCheck) == nil {
-			return c.interrupted(ctx, s, k)
-		}
-		return nil
-	}
-	if s.closed() || s.Execution != active || !s.current(k) || s.blockedRevision(k.Revision) {
-		return nil
-	}
-	if !slices.ContainsFunc(s.Reviews, func(r *v1.Review) bool {
-		if r.Candidate != k.Submission.Id {
-			return false
-		}
-		if r.Stage == "" {
-			return s.invocation(r.Execution).GetState() != queued
-		}
-		return slices.ContainsFunc(
-			r.Assignments,
-			func(id string) bool { return s.invocation(id).GetReviewTask().GetStarted() != 0 },
-		)
-	}) {
-		return nil
-	}
-	a := s.pendingCheck(k)
-	if a == nil {
-		n := slices.Index(s.requiredChecks(k), k.RetryCheck)
-		if n < 0 {
-			return nil
-		}
-		id := fmt.Sprintf("check/%s/%d", k.Submission.Id, n)
-		if k.Generation != s.Generation {
-			id += fmt.Sprintf("/g%d", s.Generation)
-		}
-		if k.RetryCheck != "" {
-			id += fmt.Sprintf("/r%d", len(s.Attempts)+1)
-		}
-		a = c.newCheck(s, k, id, k.RetryCheck)
-	}
-	k.RunningCheck, k.RetryCheck = a.Id, a.Previous
-	c.history(s, "controller", "", checkStarted, a.Id, a.Subject)
-	return c.dispatch(ctx, s, a)
 }
 
 func (c *Controller) interrupted(ctx context.Context, s *state, k *v1.Candidate) error {
@@ -191,17 +120,22 @@ func (s *state) stopCheck(id string) bool {
 	return false
 }
 
-func (s *state) command(a *v1.CommandAttempt) []string {
+func (s *state) recordedArgs(a *v1.CommandAttempt) []string {
 	if a.Candidate == "" {
 		return a.Manifest.Argv
 	}
-	return []string{"sh", shellFlags, s.Agreements[a.Agreement-1].Checks[checkIndex(a.Id)]}
+	if len(a.Manifest.Argv) > 0 {
+		return a.Manifest.Argv
+	}
+	n := checkIndex(a.Id)
+	if a.Agreement < 1 || int(a.Agreement) > len(s.Agreements) || n < 0 ||
+		n >= len(s.Agreements[a.Agreement-1].Checks) {
+		return nil
+	}
+	return []string{"sh", shellFlags, s.Agreements[a.Agreement-1].Checks[n]}
 }
 
 func (c *Controller) record(ctx context.Context, s *state, a *v1.CommandAttempt, r *receipt) error {
-	if r.Missing != "" && a.Candidate != "" && a.Cancel == "" && s.Environment != nil {
-		return c.blockCheck(ctx, s, a, r)
-	}
 	if r.Manifest != nil {
 		a.Manifest = r.Manifest
 	}
@@ -215,7 +149,7 @@ func (c *Controller) record(ctx context.Context, s *state, a *v1.CommandAttempt,
 	}
 	sources := c.setupObservations(s, a, r)
 
-	o := c.observation(s, a.Actor, a.Id, a.Manifest.Revision, a.Subject, s.command(a), r.Result)
+	o := c.observation(s, a.Actor, a.Id, a.Manifest.Revision, a.Subject, s.recordedArgs(a), r.Result)
 	o.Generation, o.UnixMillis, o.Attempt = a.Agreement, a.Ended, a.Id
 	o.Evidence.Observations, o.Evidence.Limitations, o.Evidence.Blueprints = sources, r.Limit, a.Blueprints
 	a.Observation = o.Id
@@ -263,33 +197,6 @@ func (c *Controller) applyCheck(s *state, a *v1.CommandAttempt, o *v1.Observatio
 	} else {
 		k.Checks = append(k.Checks, o.Id)
 	}
-	if a.Cancel == superseded || s.closed() || !s.current(k) || !slices.Contains(s.requiredChecks(k), o.Id) {
-		return
-	}
-	if a.Previous == "" {
-		s.checkHandoff(k)
-	}
-	s.offer(k)
-}
-
-func slotsFor(commands []string, n int, required, slots []string, id string) {
-	// Map the nth occurrence of a command to the nth required occurrence.
-	occurrence := 0
-	for _, prior := range commands[:n] {
-		if prior == commands[n] {
-			occurrence++
-		}
-	}
-	for j, cmd := range required {
-		if cmd == commands[n] && occurrence > 0 {
-			occurrence--
-			continue
-		}
-		if cmd == commands[n] {
-			slots[j] = id
-			break
-		}
-	}
 }
 
 func (c *Controller) advanceAttempt(ctx context.Context, s *state, a *v1.CommandAttempt) error {
@@ -307,11 +214,6 @@ func (c *Controller) advanceAttempt(ctx context.Context, s *state, a *v1.Command
 			return failure
 		}
 	case a.Cancel != "":
-		if a.Candidate != "" && a.Previous == "" {
-			k := s.candidate(a.Candidate)
-			k.RunningCheck = a.Id
-			return c.record(ctx, s, a, lostReceipt("Withdrawn before test launch."))
-		}
 		a.Ended = c.now().UnixMilli()
 		assess(a.Status, a.Cancel, "withdrawn before dispatch", a.Id, a.Ended)
 		c.updateBatches(s)
@@ -323,55 +225,6 @@ func (c *Controller) advanceAttempt(ctx context.Context, s *state, a *v1.Command
 			return failure
 		}
 	}
-	return nil
-}
-
-// A failed preparation is terminal. The check itself never started. Keep
-// the physical receipt under its execution ID and the obligation in place.
-func (c *Controller) blockCheck(ctx context.Context, s *state, a *v1.CommandAttempt, r *receipt) error {
-	prior := proto.CloneOf(a)
-	prior.Id = a.Id + "/prepare/" + a.Execution
-	prior.Origin = prepareRole
-	prior.Ended = r.Ended
-	if r.Manifest != nil {
-		prior.Manifest = r.Manifest
-	}
-	prior.Observation = prior.Id
-	assess(prior.Status, failed, r.Missing, prior.Id, r.Ended)
-	s.Attempts = append(s.Attempts, prior)
-	sub := a.Subject
-	for n, setup := range r.Setup {
-		o := c.observation(
-			s,
-			"controller",
-			fmt.Sprintf("%s/%d", prior.Id, n),
-			a.Manifest.Revision,
-			sub,
-			setup.Argv,
-			setup.Result,
-		)
-		o.Attempt, o.Generation, o.UnixMillis = prior.Id, a.Agreement, setup.Ended
-	}
-	o := c.observation(s, "controller", prior.Id, a.Manifest.Revision, sub, nil, r.Result)
-	o.Attempt, o.Generation, o.UnixMillis = prior.Id, a.Agreement, r.Ended
-	o.Evidence.Limitations = r.Limit
-	c.history(s, "controller", "", "preparation failed", prior.Id, sub)
-	k := s.candidate(a.Candidate)
-	k.RunningCheck, k.RetryCheck = "", ""
-	a.Started, a.Execution, a.Deadline = 0, "", 0
-	if a.Manifest.Environment == s.Environment.Version {
-		assess(a.Status, waiting, r.Missing, prior.Id, c.now().UnixMilli())
-		c.holdPreparation(s, prior, r, r.Missing)
-	} else {
-		a.Manifest.Environment = s.Environment.Version
-		a.Status.Generation++
-		assess(a.Status, pending, "rebound by owner", prior.Id, c.now().UnixMilli())
-	}
-	c.updateBatches(s)
-	if err := c.save(ctx, s); err != nil {
-		return err
-	}
-	c.teardown(ctx, s, prior)
 	return nil
 }
 
@@ -390,42 +243,88 @@ func (c *Controller) setupObservations(s *state, a *v1.CommandAttempt, r *receip
 }
 
 func (s *state) obsolete(a *v1.CommandAttempt) bool {
-	if i := s.invocation(a.Actor); i.GetReviewTask() != nil && (!s.responsible(i) || i.State == ended) {
+	if a.Candidate != "" {
+		return true
+	}
+	if i := s.invocation(
+		a.Actor,
+	); i.GetRole() == reviewer &&
+		(!projectRole(i) || !s.responsible(i) || i.State == ended) {
 		return true
 	}
 	return s.closed() || a.Started == 0 && a.Agreement != s.Generation ||
 		a.Origin == prepareRole &&
-			(s.invocation(a.Actor).State != queued || a.Manifest.Environment != s.Environment.GetVersion()) ||
-		a.Candidate != "" && !s.stillSubmitted(s.candidate(a.Candidate))
+			(s.invocation(a.Actor).State != queued || a.Manifest.Environment != s.Environment.GetVersion())
 }
 
-func (s *state) checkFailed(k *v1.Candidate, id string) {
-	if r := s.lastReview(
-		k,
-	); r.GetStage() != "" && r.Stage != waitingChecks &&
-		r.Conclusion != v1.Conclusion_CONCLUSION_ACCEPTED {
-		// A correction batch or inconclusive handoff will carry this
-		// evidence. Never launch competing work on the frozen Candidate.
-		return
+// retireChecks preserves immutable agreements and operation receipts. Started
+// commands receive cancellation by execution ID. Retire queued work locally.
+func (c *Controller) retireChecks(s *state) bool {
+	if s.Execution != active || s.record.GetChecksRetired() || s.closed() || s.Generation == 0 ||
+		!slices.ContainsFunc(s.Agreements, func(a *v1.AgreeRequest) bool { return len(a.Checks) > 0 }) {
+		return false
 	}
-	if ch := s.change(k.Assembler); ch != nil {
-		s.inform(ch, id, "mandatory check failed")
-	} else {
-		s.direct(id, "mandatory check failed", k.Revision)
+	s.record.ChecksRetired = true
+	now := c.now().UnixMilli()
+	s.retireCheckWork(now)
+	s.resumeAfterChecks()
+	c.updateBatches(s)
+	c.history(
+		s,
+		"controller",
+		"",
+		"Candidate commands retired",
+		"historical receipts preserved",
+		subject(designKind, s.id),
+	)
+	return true
+}
+
+func (s *state) retireCheckWork(now int64) {
+	for _, a := range s.Attempts {
+		if a.Candidate != "" && a.Started == 0 && a.Ended == 0 {
+			a.Ended = now
+			assess(a.Status, superseded, "retired before dispatch", a.Id, now)
+		}
+	}
+	for key, id := range s.record.Prerequisites {
+		if a := s.attempt(id); a != nil && a.Candidate != "" {
+			delete(s.record.Prerequisites, key)
+			s.restoreReadiness(now)
+		}
+	}
+	for _, n := range s.Notices {
+		if strings.HasPrefix(n.Cause, "mandatory check failed") {
+			n.Acknowledged = true
+		}
+	}
+	for _, i := range s.Invocations {
+		if i.State == queued && strings.HasPrefix(i.Cause, "mandatory check failed") {
+			i.State = retired
+		}
 	}
 }
 
-// A failure can arrive before the decision or after it. Give the
-// responsible Engineer the same recovery path in either order.
-func (s *state) checkHandoff(k *v1.Candidate) {
-	slots := s.requiredChecks(k)
-	if slices.Contains(slots, "") {
-		return
-	}
-	for _, id := range slots {
-		if !s.passed(k, id) && s.retrying(id) == nil {
-			s.checkFailed(k, id)
-			return
+func (s *state) resumeAfterChecks() {
+	for _, k := range s.Candidates {
+		if k.RunningCheck == "" || s.attempt(k.RunningCheck).GetEnded() != 0 {
+			k.RunningCheck, k.RetryCheck, k.StopCheck = "", "", false
+		}
+		if !s.current(k) {
+			continue
+		}
+		r := s.lastReview(k)
+		if r.GetConclusion() == v1.Conclusion_CONCLUSION_INCONCLUSIVE {
+			if i := s.invocation(r.Execution); i.GetState() == ended && !i.Stopped && s.currentRecipient(i) {
+				s.resumeAnswered(i)
+			}
+		}
+		if s.accepted(k) && s.release(k.Submission.Id) == nil &&
+			slices.ContainsFunc(k.Submission.Changes, func(id string) bool {
+				ch := s.change(id)
+				return ch.Phase == reviewing || ch.Phase == blocked
+			}) {
+			s.offer(k)
 		}
 	}
 }

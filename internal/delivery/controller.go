@@ -374,7 +374,7 @@ func (c *Controller) view(
 	if actor != "" && (i == nil || i.State != running) {
 		return nil, denied("inspect from an active role on this Design")
 	}
-	if i.GetReviewTask() != nil {
+	if scopedReviewRead(i, r.Part) {
 		return c.reviewView(ctx, s, i, r)
 	}
 	out := &v1.InspectResponse{Version: s.version}

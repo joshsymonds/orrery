@@ -37,7 +37,7 @@ func newCaptureFixture(t *testing.T) *captureFixture {
 			Workspace: f.repo, Base: f.base, Subject: subject(changeKind, "render"),
 		},
 		{
-			Id: reviewer, Role: reviewer, State: running, Generation: 1,
+			Id: reviewer, Role: reviewer, ReviewTask: &v1.ReviewTask{Stage: experiment}, State: running, Generation: 1,
 			Workspace: f.repo, Base: f.base, Subject: subject(candidateKind, "fixed"),
 		},
 	}

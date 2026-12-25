@@ -45,8 +45,12 @@ func checkSchemaMatches(t *testing.T, path string, schema map[string]any, messag
 		t.Errorf("%s is not a closed object", path)
 	}
 	properties, _ := schema["properties"].(map[string]any)
-	if len(properties) != message.Fields().Len() {
-		t.Errorf("%s has %d properties, want the %d fields of %s", path, len(properties), message.Fields().Len(),
+	want := message.Fields().Len()
+	if message.Name() == actRequestName {
+		want -= 2
+	}
+	if len(properties) != want {
+		t.Errorf("%s has %d properties, want the %d fields of %s", path, len(properties), want,
 			message.Name())
 	}
 	required, _ := schema["required"].([]any)
@@ -61,6 +65,12 @@ func checkSchemaMatches(t *testing.T, path string, schema map[string]any, messag
 	for i := range message.Fields().Len() {
 		field := message.Fields().Get(i)
 		property, ok := properties[field.JSONName()].(map[string]any)
+		if field.JSONName() == "retryCheck" || field.JSONName() == "retryChecks" {
+			if ok {
+				t.Errorf("retired command %s still offered", field.JSONName())
+			}
+			continue
+		}
 		if !ok {
 			t.Errorf("%s does not name %s", path, field.JSONName())
 			continue
@@ -146,7 +156,7 @@ func TestDeliverySchemasConstrainTheirChoices(t *testing.T) {
 		"findings",
 		"history",
 		"diff",
-		"releases",
+		"releases", "source", "search",
 		"attempt",
 		"batch",
 		"environment",

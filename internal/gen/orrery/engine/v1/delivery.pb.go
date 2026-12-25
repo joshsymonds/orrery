@@ -4550,8 +4550,10 @@ func (x *Design) GetDraft() *AgreeRequest {
 
 // Controller-only persistence envelope. Never served as an Inspect response.
 type DeliveryRecord struct {
-	state     protoimpl.MessageState `protogen:"open.v1"`
-	Consumers map[string]string      `protobuf:"bytes,40,rep,name=consumers,proto3" json:"consumers,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Retired historical Candidate command obligations without changing the agreement.
+	ChecksRetired bool              `protobuf:"varint,42,opt,name=checks_retired,json=checksRetired,proto3" json:"checks_retired,omitempty"`
+	Consumers     map[string]string `protobuf:"bytes,40,rep,name=consumers,proto3" json:"consumers,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// Revision to preparation receipt. An empty key means the binding itself is unavailable.
 	Prerequisites map[string]string            `protobuf:"bytes,41,rep,name=prerequisites,proto3" json:"prerequisites,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	Design        *Design                      `protobuf:"bytes,1,opt,name=design,proto3" json:"design,omitempty"`
@@ -4593,6 +4595,13 @@ func (x *DeliveryRecord) ProtoReflect() protoreflect.Message {
 // Deprecated: Use DeliveryRecord.ProtoReflect.Descriptor instead.
 func (*DeliveryRecord) Descriptor() ([]byte, []int) {
 	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{38}
+}
+
+func (x *DeliveryRecord) GetChecksRetired() bool {
+	if x != nil {
+		return x.ChecksRetired
+	}
+	return false
 }
 
 func (x *DeliveryRecord) GetConsumers() map[string]string {
@@ -6257,10 +6266,12 @@ func (x *Claim) GetReproduce() string {
 }
 
 type Verdict struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Finding       string                 `protobuf:"bytes,1,opt,name=finding,proto3" json:"finding,omitempty"`
-	Result        string                 `protobuf:"bytes,2,opt,name=result,proto3" json:"result,omitempty"`
-	Evidence      string                 `protobuf:"bytes,3,opt,name=evidence,proto3" json:"evidence,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Finding  string                 `protobuf:"bytes,1,opt,name=finding,proto3" json:"finding,omitempty"`
+	Result   string                 `protobuf:"bytes,2,opt,name=result,proto3" json:"result,omitempty"`
+	Evidence string                 `protobuf:"bytes,3,opt,name=evidence,proto3" json:"evidence,omitempty"`
+	// Canonical Finding with the same material counterexample.
+	SameAs        string `protobuf:"bytes,4,opt,name=same_as,json=sameAs,proto3" json:"same_as,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -6312,6 +6323,13 @@ func (x *Verdict) GetResult() string {
 func (x *Verdict) GetEvidence() string {
 	if x != nil {
 		return x.Evidence
+	}
+	return ""
+}
+
+func (x *Verdict) GetSameAs() string {
+	if x != nil {
+		return x.SameAs
 	}
 	return ""
 }
@@ -7202,8 +7220,9 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\anotices\x18\x0f \x03(\v2\x18.orrery.engine.v1.NoticeR\anotices\x12;\n" +
 	"\tdelivered\x18\x10 \x01(\v2\x1d.orrery.engine.v1.FulfillmentR\tdelivered\x12+\n" +
 	"\x11observation_count\x18\x12 \x01(\x03R\x10observationCount\x124\n" +
-	"\x05draft\x18\x13 \x01(\v2\x1e.orrery.engine.v1.AgreeRequestR\x05draftJ\x04\b\x11\x10\x12\"\x9e\x06\n" +
-	"\x0eDeliveryRecord\x12M\n" +
+	"\x05draft\x18\x13 \x01(\v2\x1e.orrery.engine.v1.AgreeRequestR\x05draftJ\x04\b\x11\x10\x12\"\xc5\x06\n" +
+	"\x0eDeliveryRecord\x12%\n" +
+	"\x0echecks_retired\x18* \x01(\bR\rchecksRetired\x12M\n" +
 	"\tconsumers\x18( \x03(\v2/.orrery.engine.v1.DeliveryRecord.ConsumersEntryR\tconsumers\x12Y\n" +
 	"\rprerequisites\x18) \x03(\v23.orrery.engine.v1.DeliveryRecord.PrerequisitesEntryR\rprerequisites\x120\n" +
 	"\x06design\x18\x01 \x01(\v2\x18.orrery.engine.v1.DesignR\x06design\x12P\n" +
@@ -7397,11 +7416,12 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\x05Claim\x12\x18\n" +
 	"\afailure\x18\x01 \x01(\tR\afailure\x12\x16\n" +
 	"\x06anchor\x18\x02 \x01(\tR\x06anchor\x12\x1c\n" +
-	"\treproduce\x18\x03 \x01(\tR\treproduce\"W\n" +
+	"\treproduce\x18\x03 \x01(\tR\treproduce\"p\n" +
 	"\aVerdict\x12\x18\n" +
 	"\afinding\x18\x01 \x01(\tR\afinding\x12\x16\n" +
 	"\x06result\x18\x02 \x01(\tR\x06result\x12\x1a\n" +
-	"\bevidence\x18\x03 \x01(\tR\bevidence\"\xd2\x03\n" +
+	"\bevidence\x18\x03 \x01(\tR\bevidence\x12\x17\n" +
+	"\asame_as\x18\x04 \x01(\tR\x06sameAs\"\xd2\x03\n" +
 	"\n" +
 	"ReviewTask\x12\x14\n" +
 	"\x05stage\x18\x01 \x01(\tR\x05stage\x12\x14\n" +

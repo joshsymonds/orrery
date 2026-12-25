@@ -2,7 +2,6 @@ package integration_test
 
 import (
 	"fmt"
-	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,162 +14,6 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/waittest"
 )
-
-func TestDeliveryDurableRetry(t *testing.T) {
-	t.Parallel()
-	for _, variant := range []string{"restart", "running", "passed", "failure", "singles", "offline"} {
-		t.Run(variant, func(t *testing.T) {
-			p := newDeliveryProject(t)
-			held := p.holdFirstCheck(t)
-			daemon := p.startOrreryd(t, true)
-			defer func() { wantExit(t, daemon.stop(t), 0) }()
-			ready := filepath.Join(p.root, "installed-deps")
-			cmd := fmt.Sprintf("test -f %q && ./check", ready)
-			second := cmd
-			if variant == "failure" {
-				second += " && exit 1"
-			}
-			a := p.agreement()
-			a["checks"] = []string{cmd, second, cmd}
-			if code, b := p.request(t, "Agree", a); code != 200 {
-				t.Fatal(b)
-			}
-			d := p.next(t, "Director", "agreement")
-			d.act(t, "commission", "commission", orderedChange("render", "list"))
-			d.send(t, fields{"prose": "Commissioned"})
-			p.returned(t, d.Session)
-			e := p.next(t, "Engineer", "commission")
-			e.commit(t, "sed -i 's/:-null/-/' list")
-			e.act(t, "submit", "submit", fields{"id": "fixed"})
-			e.finish(t, "ready", "Fixed")
-			p.accept(t)
-			f := p.next(t, "Engineer", "mandatory check failed")
-			s := p.until(
-				t,
-				func(s *v1.Design) bool { return len(s.Candidates[0].Checks) == 3 && s.Reviews[0].Conclusion != 0 },
-			)
-			ids := s.Candidates[0].Checks
-			for _, id := range ids {
-				if observed(t, s, id).GetExitCode() != 1 {
-					t.Fatal(id)
-				}
-			}
-			stepReadoptWrite(t, ready, "ready")
-			var conn net.Conn
-			take := func() {
-				t.Helper()
-				guard, stop := waittest.Guard(t)
-				defer stop()
-				select {
-				case conn = <-held:
-					t.Cleanup(func() { conn.Close() })
-				case <-guard:
-					t.Fatal("missing first retry")
-				}
-			}
-			if variant == "running" || variant == "passed" || variant == "singles" {
-				f.act(t, "first", "retryCheck", ids[0])
-				take()
-				if variant == "passed" {
-					conn.Close()
-					first := p.until(t, func(s *v1.Design) bool { return s.Candidates[0].Checks[0] != ids[0] })
-					p.preservePass(t, first.Environment.Version)
-				}
-			}
-			if variant == "singles" {
-				f.act(t, "second", "retryCheck", ids[1])
-				f.act(t, "third", "retryCheck", ids[2])
-			} else {
-				batch := fields{"candidates": []string{"fixed"}}
-				original := f.act(t, "restore", "retryChecks", batch).Batch
-				replay := f.act(t, "restore", "retryChecks", batch).Batch
-				if original == nil || original.String() != replay.String() ||
-					len(original.Attempts)+len(original.Preserved) != 3 ||
-					(len(original.Joined) == 1) != (variant == "running") {
-					t.Fatal(original, replay)
-				}
-				if variant == "running" {
-					p.control(t, "other", "retryChecks", batch)
-					p.control(t, "leave", "stopBatch", "other")
-				}
-				if conn == nil {
-					take()
-				}
-			}
-			f.finish(t, "ready", "Dependencies restored")
-			p.returned(t, f.Session)
-			if variant != "passed" {
-				if got := checkStarts(p.inspect(t, 0).Design); got != 4 {
-					t.Fatal("concurrent retries", got)
-				}
-				wantExit(t, daemon.stop(t), 0)
-				if variant == "offline" {
-					if err := os.Rename(p.repo, p.repo+".away"); err != nil {
-						t.Fatal(err)
-					}
-				}
-				conn.Close()
-				daemon = p.startOrreryd(t, true)
-			}
-			if variant == "offline" {
-				blocked := p.until(t, func(s *v1.Design) bool {
-					return s.Batches[0].Status.Phase == "waiting" || s.Batches[0].Status.Phase == "finished"
-				})
-				b := blocked.Batches[0]
-				if b.Counts["passed"] != 1 || len(b.Outstanding) != 2 ||
-					!strings.Contains(b.Status.Condition.Reason, blocked.Environment.Version) ||
-					len(blocked.Invocations) != 4 {
-					t.Fatal(b, blocked.Invocations)
-				}
-				if err := os.Rename(p.repo+".away", p.repo); err != nil {
-					t.Fatal(err)
-				}
-				p.control(t, "source-restored", "environment", fields{"activate": "host"})
-			}
-			s = p.until(t, func(s *v1.Design) bool {
-				for j, id := range s.Candidates[0].Checks {
-					if ids[j] == id {
-						return false
-					}
-				}
-				return true
-			})
-			for j, id := range s.Candidates[0].Checks {
-				var want int32
-				if variant == "failure" && j == 1 {
-					want = 1
-				}
-				if o := observed(t, s, id); o.ExitCode == nil || *o.ExitCode != want {
-					t.Fatal(o)
-				}
-			}
-			if variant != "singles" {
-				code, b := p.request(
-					t,
-					"Inspect",
-					fields{"designId": "list", "part": "batch", "id": "restore", "await": true},
-				)
-				if code != 200 || !strings.Contains(b, "finished") || !strings.Contains(b, "observedGeneration") {
-					t.Fatal(b)
-				}
-			}
-			starts := 6
-			if variant == "offline" {
-				starts++
-			}
-			if len(s.Reviews) != 1 || len(s.Invocations) != 5 || checkStarts(s) != starts ||
-				(s.Changes[0].Phase == "accepted") != (variant != "failure") {
-				t.Fatal(s.Changes, s.Invocations, checkStarts(s))
-			}
-			if data, err := os.ReadFile(
-				filepath.Join(p.root, "checks"),
-			); err != nil ||
-				len(strings.Fields(string(data))) != 3 {
-				t.Fatal("retry effects", string(data), err)
-			}
-		})
-	}
-}
 
 func TestDeliveryMissingEnvironment(t *testing.T) {
 	p := newDeliveryProject(t)
@@ -244,7 +87,19 @@ func TestDeliveryPrivateProfile(t *testing.T) {
 	e.act(t, "submit", "submit", fields{"id": "fixed"})
 	e.finish(t, "ready", "Fixed")
 	r := p.next(t, "Reviewer", "candidate")
-	check(r, "challenge", "")
+	r.run(
+		t,
+		fields{
+			"tool": "delivery_act",
+			"input": fields{
+				"designId":    "list",
+				"generation":  1,
+				"operationId": "challenge",
+				"capture":     fields{"argv": []string{"./list"}},
+			},
+		},
+		false,
+	)
 	r.finish(t, "accepted", "Verified")
 	s := p.until(t, func(s *v1.Design) bool { return s.Changes[0].Phase == "accepted" })
 	for _, val := range []string{"example-secret-value", "example-private-file", "fixture-value"} {
@@ -399,7 +254,7 @@ func TestDeliveryTrustChange(t *testing.T) {
 	daemon := p.startOrreryd(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	agreement := p.agreement()
-	agreement["checks"] = []string{"test -x ./list"}
+
 	if code, body := p.request(t, "Agree", agreement); code != 200 {
 		t.Fatal(body)
 	}
@@ -412,12 +267,13 @@ func TestDeliveryTrustChange(t *testing.T) {
 	rev := e.commit(t, "echo 'export TEST=changed' > .envrc")
 	e.act(t, "submit", "submit", fields{"id": "fixed"})
 	e.finish(t, "ready", "Changed recipe")
+	// Static Review may inspect changed activation files without executing them.
+	r := p.next(t, "Reviewer", "candidate")
+	r.finish(t, "inconclusive", "Inspect changed environment")
+	p.returned(t, r.Session)
 	s := p.until(t, func(s *v1.Design) bool { return s.Environment.Status.Phase == "waiting" })
 	if !strings.Contains(s.Environment.Status.Condition.Reason, ".envrc") || len(p.requests) != 0 {
 		t.Fatal(s.Environment)
-	}
-	if _, err := os.Stat(p.root + "/checks"); !os.IsNotExist(err) {
-		t.Fatal("untrusted check ran")
 	}
 	p.control(
 		t,
@@ -425,9 +281,7 @@ func TestDeliveryTrustChange(t *testing.T) {
 		"environment",
 		fields{"activate": "host", "inputs": []string{".envrc"}, "approvedRevision": rev},
 	)
-	r := p.next(t, "Reviewer", "candidate")
-	r.finish(t, "inconclusive", "Inspected")
-	p.returned(t, r.Session)
+
 	restored := p.until(t, func(s *v1.Design) bool {
 		return s.Environment.Status.Phase == "waiting" || len(s.Invocations) > 3 && s.Invocations[3].State == "running"
 	})
@@ -443,97 +297,6 @@ func TestDeliveryTrustChange(t *testing.T) {
 	).Observation
 	if o == nil || o.GetExitCode() != 0 {
 		t.Fatal(o)
-	}
-}
-
-func TestDeliveryTwoCandidateBatch(t *testing.T) {
-	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
-	defer func() { wantExit(t, daemon.stop(t), 0) }()
-	ready := filepath.Join(p.root, "ready")
-	a := p.agreement()
-	cmd := "test -f " + ready + " && ./check"
-	a["checks"] = []string{cmd, cmd, cmd}
-	if code, b := p.request(t, "Agree", a); code != 200 {
-		t.Fatal(b)
-	}
-	d := p.next(t, "Director", "agreement")
-	for _, id := range []string{"first", "second"} {
-		d.act(t, "start-"+id, "commission", orderedChange(id, "list"))
-	}
-	d.send(t, fields{"prose": "Two independent Changes"})
-	p.returned(t, d.Session)
-	one, two := p.pair(t, "Engineer", "commission", "first")
-	for n, e := range []*deliveryPeer{one, two} {
-		id := fmt.Sprintf("candidate-%d", n)
-		e.commit(t, "sed -i 's/:-null/-/' list; echo '# "+id+"' >> list")
-		e.act(t, "submit-"+id, "submit", fields{"id": id})
-		e.finish(t, "ready", "Submitted")
-	}
-	reviewers := 0
-	for range 4 {
-		peer := p.next(t, "", "Role:")
-		if strings.Contains(peer.Prompt, "Role: Reviewer") {
-			reviewers++
-			peer.finish(t, "accepted", "Conforms")
-		} else if !strings.Contains(peer.Prompt, "mandatory check failed") {
-			t.Fatal(peer.Prompt)
-		}
-	}
-	if reviewers != 2 {
-		t.Fatal(reviewers)
-	}
-	p.until(t, func(s *v1.Design) bool {
-		return len(s.Reviews) == 2 && s.Reviews[0].Conclusion != 0 && s.Reviews[1].Conclusion != 0
-	})
-	stepReadoptWrite(t, ready, "yes")
-	bad, why := p.request(
-		t,
-		"Control",
-		fields{
-			"operationId": "stale",
-			"generation":  1,
-			"designId":    "list",
-			"retryChecks": fields{"candidates": []string{"candidate-0", "obsolete"}},
-		},
-	)
-	if bad == 200 || !strings.Contains(why, "current") {
-		t.Fatal(why)
-	}
-	raw := `{"designId":"list","generation":1,"operationId":"retry","retryChecks":{}}`
-	for range 2 {
-		got := runCommand(t, "orrery", raw, p.env, "delivery", "control")
-		wantExit(t, got, 0)
-		if !strings.Contains(got.stdout, "candidate-1") {
-			t.Fatal(got.stdout)
-		}
-	}
-	s := p.until(t, func(s *v1.Design) bool {
-		if len(s.Batches) != 1 {
-			t.Fatal(s.Batches)
-		}
-		active := map[string]bool{}
-		for _, attempt := range s.Attempts {
-			if attempt.Ended != 0 || attempt.Started == 0 {
-				continue
-			}
-			if active[attempt.Candidate] {
-				t.Fatal("concurrent check", attempt)
-			}
-			active[attempt.Candidate] = true
-		}
-		return s.Batches[0].Status.Phase == "finished"
-	})
-	if len(s.Attempts) != 12 || s.Batches[0].Counts["passed"] != 6 || len(s.Reviews) != 2 || len(s.Invocations) != 7 {
-		t.Fatal(s.Batches, s.Invocations)
-	}
-	for _, ch := range s.Changes {
-		if ch.Phase != "accepted" {
-			t.Fatal(ch)
-		}
-	}
-	if data, err := os.ReadFile(filepath.Join(p.root, "checks")); err != nil || len(strings.Fields(string(data))) != 6 {
-		t.Fatal(string(data), err)
 	}
 }
 
@@ -674,6 +437,9 @@ func TestDeliveryInputCollision(t *testing.T) {
 	e.commit(t, "echo public > .env; git add -f .env")
 	e.act(t, "submit", "submit", fields{"id": "fixed"})
 	e.finish(t, "ready", "Public sample")
+	r := p.next(t, "Reviewer", "candidate")
+	r.finish(t, "inconclusive", "Public file conflicts with private binding")
+	p.returned(t, r.Session)
 	s := p.until(t, func(s *v1.Design) bool { return s.Environment.Status.Phase == "waiting" })
 	if !strings.Contains(s.Environment.Status.Condition.Reason, "collision") || len(p.requests) != 0 ||
 		checkStarts(s) != 0 ||
@@ -816,28 +582,6 @@ func TestDeliveryRecipe(t *testing.T) {
 	}
 }
 
-func (p *deliveryProject) preservePass(t *testing.T, version string) {
-	t.Helper()
-	change := fields{
-		"designId":    "list",
-		"generation":  1,
-		"operationId": "rebind",
-		"environment": fields{"activate": "host", "inputs": []string{"check"}},
-	}
-	if code, body := p.request(
-		t,
-		"Control",
-		change,
-	); code == 200 ||
-		!strings.Contains(body, version) {
-		t.Fatal("changed inputs silently carried prior pass", body)
-	}
-	change["preserveChecksFrom"] = version
-	if code, body := p.request(t, "Control", change); code != 200 {
-		t.Fatal(body)
-	}
-}
-
 func TestDeliveryLostBinding(t *testing.T) {
 	p := newDeliveryProject(t)
 	daemon := p.startOrreryd(t, true)
@@ -872,153 +616,4 @@ func TestDeliveryLostBinding(t *testing.T) {
 	if p.inspect(t, 0).Design.Environment.Version != version {
 		t.Fatal("silently rebound")
 	}
-}
-
-func TestDeliverySupersededCheck(t *testing.T) {
-	p := newDeliveryProject(t)
-	held := p.holdFirstCheck(t)
-	daemon := p.startOrreryd(t, true)
-	defer func() { wantExit(t, daemon.stop(t), 0) }()
-	p.repair(t)
-	r := p.next(t, "Reviewer", "candidate")
-	guard, stop := waittest.Guard(t)
-	defer stop()
-	select {
-	case conn := <-held:
-		defer conn.Close()
-		r.act(t, "gap", "finding", fields{"text": "Unexpected result with multiple inputs"})
-		r.act(t, "route", "correct", fields{"change": "render", "finding": "gap"})
-		r.finish(t, "changes_requested", "Correct the gap")
-		s := p.until(t, func(s *v1.Design) bool { return s.Attempts[len(s.Attempts)-1].Ended != 0 })
-		a := s.Attempts[len(s.Attempts)-1]
-		if a.Status.Phase != "superseded" || len(s.Candidates[0].Checks) != 1 ||
-			s.Candidates[0].Checks[0] != a.Observation ||
-			observed(t, s, a.Observation).GetExitCode() == 0 ||
-			len(s.Releases) > 0 ||
-			checkStarts(s) != 1 {
-			t.Fatal("retain only the historical stopped result", s.Candidates, a)
-		}
-	case <-guard:
-		t.Fatal("check did not start")
-	}
-}
-
-func TestDeliveryIndependentPreparation(t *testing.T) {
-	p := newDeliveryProject(t)
-	p.git(t, "config", "--local", "orrery.checkSetup", "! grep -q broken list")
-	daemon := p.startOrreryd(t, true)
-	defer func() { wantExit(t, daemon.stop(t), 0) }()
-	p.agree(t)
-	d := p.next(t, "Director", "agreement")
-	for _, id := range []string{"broken-subject", "other-subject"} {
-		d.act(t, "start-"+id, "commission", orderedChange(id, "list"))
-	}
-	d.send(t, fields{"prose": "Two independent Changes"})
-	p.returned(t, d.Session)
-	one, two := p.pair(t, "Engineer", "commission", "broken-subject")
-	one.commit(t, "echo '# broken' >> list")
-	one.act(t, "submit-broken", "submit", fields{"id": "broken"})
-	one.finish(t, "ready", "Submitted")
-	s := p.until(t, func(s *v1.Design) bool { return s.Environment.Status.Phase == "waiting" })
-	if len(s.Notices) < 2 {
-		t.Fatal("missing responsible Engineer notice", s.Notices)
-	}
-	two.commit(t, "sed -i 's/:-null/-/' list")
-	two.act(t, "submit-fixed", "submit", fields{"id": "fixed"})
-	two.finish(t, "ready", "Submitted")
-	r := p.next(t, "Reviewer", "candidate")
-	r.finish(t, "accepted", "Good")
-	s = p.until(t, func(s *v1.Design) bool { return s.Changes[1].Phase == "accepted" })
-	if checkStarts(s) != 1 || len(s.Candidates[0].Checks) != 0 || len(s.Candidates[1].Checks) != 1 ||
-		len(s.Releases) != 0 {
-		t.Fatal(s.Candidates, s.Releases)
-	}
-}
-
-func TestDeliveryStopPreparation(t *testing.T) {
-	p := newDeliveryProject(t)
-	p.git(t, "config", "--local", "orrery.checkSetup", "case $PWD in */attempt-*) exit 7;; esac")
-	daemon := p.startOrreryd(t, true)
-	defer func() { wantExit(t, daemon.stop(t), 0) }()
-	p.repair(t)
-	p.accept(t)
-	p.until(t, func(s *v1.Design) bool {
-		return s.Environment.Status.Phase == "waiting" && s.Reviews[0].Conclusion != 0
-	})
-	p.control(t, "withdraw-check", "stop", "check/fixed/0")
-	s := p.until(t, func(s *v1.Design) bool {
-		for _, a := range s.Attempts {
-			if a.Id == "check/fixed/0" && a.Ended != 0 {
-				return true
-			}
-		}
-		return false
-	})
-	if len(s.Candidates[0].Checks) != 1 {
-		t.Fatal("missing stopped outcome")
-	}
-	p.git(t, "config", "--local", "--unset", "orrery.checkSetup")
-	p.control(t, "repair", "environment", fields{"activate": "host"})
-	p.control(t, "recheck", "retryChecks", fields{})
-	s = p.until(t, func(s *v1.Design) bool { return s.Changes[0].Phase == "accepted" })
-	if len(s.Reviews) != 1 || s.Candidates[0].Checks[0] == "check/fixed/0" || checkStarts(s) != 2 {
-		t.Fatal(s.Candidates, s.Reviews)
-	}
-}
-
-func TestDeliveryBoundedBatch(t *testing.T) {
-	p := boundedProject(t)
-	p.git(t, "config", "--local", "orrery.checkSetup", "mkdir deps; echo prepared >deps/ready")
-	stepReadoptWrite(t, filepath.Join(p.repo, ".gitignore"), "deps/\n")
-	p.git(t, "add", ".gitignore")
-	p.git(t, "commit", "-qm", "Ignore dependency")
-	p.base = p.git(t, "rev-parse", "HEAD")
-	daemon := p.startOrreryd(t, true)
-	defer func() { wantExit(t, daemon.stop(t), 0) }()
-	a := p.agreement()
-	check := "./check && test -e " + p.root + "/ready"
-	a["checks"] = []string{check, check, check}
-	if code, body := p.request(t, "Agree", a); code != 200 {
-		t.Fatal(body)
-	}
-	d := p.next(t, "Director", "agreement")
-	d.act(t, "work", "commission", orderedChange("render", "list"))
-	d.send(t, fields{"prose": "Commissioned"})
-	p.returned(t, d.Session)
-	e := p.next(t, "Engineer", "commission")
-	rev := e.commit(t, "sed -i 's/:-null/-/' list")
-	e.act(t, "submit", "submit", fields{"id": "fixed"})
-	e.finish(t, "ready", "Candidate")
-	peers := wave(t, p, rev)
-	peers[0].example(t, "private-probe", []string{"cat", "deps/ready"}, 0, "prepared")
-	read := fields{
-		"tool":  "delivery_inspect",
-		"input": fields{"designId": "list", "part": "attempt", "id": "private-probe"},
-	}
-	peers[1].run(t, read, false)
-	peers[0].run(t, read, true)
-	s := p.until(t, func(s *v1.Design) bool { return len(s.Candidates[0].Checks) == 3 })
-	for _, a := range s.Attempts {
-		if a.Id == "private-probe" && a.Deadline != 0 {
-			t.Fatal("unexpected Review deadline")
-		}
-	}
-	if len(p.requests) != 0 {
-		t.Fatal("competing work")
-	}
-	for _, r := range peers {
-		r.finish(t, "done", "Exercised CLI")
-	}
-	p.next(t, "Reviewer", "decision").finish(t, "accepted", "Examples passed")
-	repair := p.next(t, "Engineer", "mandatory check failed")
-	stepReadoptWrite(t, filepath.Join(p.root, "ready"), "ready")
-	repair.act(t, "restore", "retryChecks", fields{"candidates": []string{"fixed"}})
-	repair.finish(t, "ready", "Provisioned")
-	p.returned(t, repair.Session)
-	s = p.until(t, func(s *v1.Design) bool { return s.Changes[0].Phase == "accepted" })
-	if len(s.Reviews) != 1 || checkStarts(s) != 6 || len(s.Releases) != 0 {
-		t.Fatal(s.Reviews, s.Releases)
-	}
-	p.next(t, "Director", "accepted")
-	reviewWork(t, p, s, map[string]int{"discovery": 4, "decision": 1})
 }

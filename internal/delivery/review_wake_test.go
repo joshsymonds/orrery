@@ -42,17 +42,10 @@ func TestReviewerAnswerCrossesReturn(t *testing.T) {
 			}
 			i.State, i.Status = ended, inconclusive
 			r.Conclusion = v1.Conclusion_CONCLUSION_INCONCLUSIVE
-			s.resumeAnswered(i)
-			k.RetryCheck = ""
-			record("check/fixed/0/1", 1)
-			s.offer(k)
-			if len(s.Reviews) != 1 {
-				t.Fatal("Review restarted during a retry or after another failure")
-			}
 			i.Stopped = disposition == "stopped"
-			record("check/fixed/0/2", 0)
-			s.offer(k)
-			s.offer(k)
+			if !i.Stopped {
+				s.resumeAnswered(i)
+			}
 			if disposition == "upgrade" && (len(s.Invocations) != 2 || s.Invocations[1].Role != director ||
 				w.Recipient != s.Invocations[1].Id) {
 				t.Fatal("expected one handoff to the Director", s.Invocations)

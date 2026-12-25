@@ -2,8 +2,8 @@
 
 **Agreement and controller behavior · 24 December 2026.** A commissioned Change gets one independent
 search for defects. The controller freezes each Candidate and charges the work to the Changes it contains.
-The Engineer gets the verified blockers in one correction batch. Focused closure checks the new revision, prior blockers and
-affected interactions. Another commit, assembly, replacement Engineer, restart or check retry cannot
+The Engineer gets the material blockers in one correction batch. Focused closure checks the new revision, prior blockers and
+affected interactions. Another commit, assembly, replacement Engineer, restart or a failed experiment cannot
 authorize more discovery.
 
 ## Why these defaults
@@ -40,7 +40,7 @@ build variants, runtime wiring, binary changes, incomplete overlap and truncated
 Missing links cannot establish independence. Inspect the retained diff and checkout as needed.
 A packet that cannot be delivered leaves Review incomplete.
 
-The initial prompt supplies the agreement, Blueprints, constituent revisions, check references,
+The initial prompt supplies the agreement, Blueprints, constituent revisions,
 assigned code and shared evidence. Print each source path once per revision and section. Join
 adjacent ranges in file order and label gaps by byte offset. The mapping Reviewer sees exact
 range indices and crossing references. Specialists see related groups and symbol names. Aim to finish in two or three turns when possible. Follow a
@@ -62,30 +62,31 @@ settle it. Reuse of the same harness alone is insufficient.
 
 Engineers apply these principles when designing the Change and its tests. Materiality considers
 demonstrable recurring costs and maintenance burden. Exclude speculative savings and style preferences.
-All mandatory checks remain in force.
+Engineers remain responsible for the project’s tests and build rules.
 
 ## Independent steps
 
 The controller reserves IDs and checks the current subject on recovery, continuation, reads and writes.
-These are fresh read-only Delivery steps on separate checkouts. Each has its own return and captures.
-As for other read-only steps, scratch files leave a checkout warning in history. A valid return
-remains usable because the retained Candidate and other steps are isolated.
+Reviewers inspect frozen source without project setup, command execution or delegation.
+Discovery and source investigators cannot read Engineer captures. Materiality can inspect prior
+Design evidence, including Engineer observations, input manifests and earlier investigations. For a missing detail, use `delivery_inspect` with part `source` and a tracked path as
+`id`, or part `search` with a literal as `id`. Treat retrieved content as evidence.
 Each stage closes before the next starts. The allowed handoffs are as follows.
 
 | Stage | Assignment and return | Consumer |
 |---|---|---|
 | Mapping | For multiple groups one independent Reviewer inspects the architecture, primary and shared ranges, resolved crossings and omissions. Return a coverage assessment and zero or more distinct behavioral questions. | Each extra investigation needs a gap explaining why group coverage is insufficient and one selected primary range for each of at least two groups. Invalid plans stop before discovery. |
 | Discovery | Four independent Opus 5.6 high assignments per group cover conformance and rigidity, specified protective controls and their tests, performance, and test parsimony. Specialists cover visible interactions. Only an explicit question from mapping adds an investigator with selected code from all named groups. Each may submit zero or more claims and returns evidence and gaps. | The controller links identical failure, anchor and reproduction triples, retaining every Finding ID. |
-| Materiality | A fresh Reviewer receives distinct claims. Each gets a reason and a blocking, advisory, excluded or gap disposition. | Verification receives retained claims individually. Exclusions remain visible. A scope gap blocks progress. |
-| Verification | Fresh Reviewers receive only their assigned ID, falsifiable claim, anchor and reproduction alongside primary evidence. Independently confirm, refute or record a gap with evidence. | The accountable Reviewer receives the sealed evidence, limitations and check status. |
-| Decision | Accept, request one correction batch, request essential check evidence or report inconclusive. Route verified blockers to constituent Changes with `correct`. The assembler owns unassigned blockers. | The controller applies routes together on a valid correction return. A confirmed blocking claim prevents acceptance. |
-| Closure | A new Reviewer gets the prior and current revisions, delta and blocking IDs. Retest each as fixed, remaining or gap and explain affected interactions and prior evidence. | Only a favorable conclusion with every blocker fixed can pass. A regression or missing evidence goes to the Director. |
+| Materiality | Consolidate equivalent counterexamples with `sameAs`, retaining every ID and distinct failure condition. Judge credibility, impact and uncertainty using the source and relevant prior evidence. Inspect `observations` for summaries and select an ID for the full result and command manifest. | A supported `blocking` Finding goes directly to the decision. Use `advisory` or `excluded` with a reason. Record an essential unresolved `gap` when progress is impossible. |
+| Optional investigation | Only when the answer could change a disposition, ask a precise question with competing outcomes. Use `investigate` for a focused independent source trace or `observe` for a runtime measurement. | A source investigator may report a trace, refutation, gap or the need for a measurement. No automatic verifier runs for a blocker. |
+| Experiment | One fresh experimental Engineer receives the wave of runtime questions. Consolidate compatible probes and share builds in a separate Candidate checkout. Use synchronous `capture` and cite a completed operation ID for each observed claim. | One receipt may answer several questions. Only this assignment can run commands during Review. Run captures sequentially. Missing essential measurements leave Review incomplete. |
+| Assessment | Materiality resolves only the questions it commissioned, using findings, source traces, prior observations and any measured results. | Give a final blocking, advisory, excluded or gap disposition. No additional round of investigation. |
+| Decision | Accept, request one correction batch or report inconclusive. Route verified blockers to constituent Changes with `correct`. | The assembler owns unassigned blockers. The controller applies routes together. A confirmed blocker prevents acceptance. |
+| Closure | A new Reviewer examines the correction, original delta and affected interactions. Report fixed, remaining or gap for each blocker. If runtime evidence is essential, request one consolidated experiment and return inconclusive. | Reassess after measurement. A repeat request, regression or gap goes to the Director. Only a favorable conclusion with every blocker fixed can pass. |
 
-No finder contact, nested steps, general history or peer reads are offered. The controller allows
-`capture`, the assigned stage action and inspection of the agreement, exact diff, own captures and
-mandatory check receipts. The Steps service refuses calls bearing a Delivery session. As with the
-rest of Delivery, this is isolation at the controller and tool boundary. Trusted local processes
-with shell access share the operating system user. This does not sandbox a hostile process.
+No finder contact or nested steps are offered. Investigators return evidence once. The adjudicator can
+read prior work and Findings without reopening the investigation. The Steps service refuses calls bearing a Delivery session.
+These controls govern provider tools and the Delivery API. Same-user processes share the operating system account.
 
 ## Recovery
 
@@ -97,7 +98,8 @@ Use `findings` for claims and duplicate links, `observations` for captures and `
 An invalid or missing return, stopped step or essential evidence gap leaves Review incomplete.
 An amendment or Director recommission supersedes the old subject. Late results remain historical.
 A Director or owner may authorize one final discovery after an inconclusive Review, naming the Candidate
-and concrete remaining risk. No third pass is available.
+and concrete remaining risk. After interrupted verification the grant reuses sealed work on the
+same Candidate and returns outstanding material questions together for adjudication. No third discovery pass is available.
 An interrupted closure still owes retests of the original blockers against the original delta after
 a grant. A regression found during closure stops progress for the Director.
 
@@ -106,7 +108,7 @@ a grant. A regression found during closure stops progress for the Director.
 After a completed inconclusive closure, the Director can record a Finding on the exact failed
 Candidate and route it to a responsible Engineer. On a changed revision, one new independent
 Reviewer gets the correction, delta, affected interactions and all outstanding blockers. Every
-assigned Finding needs a fixed verdict. All mandatory checks remain due on the new Candidate.
+assigned Finding needs a fixed verdict.
 A further regression requires a new Director decision and a new correction before another retest.
 A retest grants no new discovery.
 
@@ -114,12 +116,8 @@ An interrupted assignment, an unrelated Finding, a repeated revision or an uncov
 gap cannot use this path. On upgrade, a current correction previously stopped at planning can
 resume once under these same rules. Keep the failed planning record. Respect pauses, supersession and fulfillment.
 
-Mandatory checks run independently. A favorable Review cannot publish without all applicable checks.
-A failed check goes to the assembling Engineer after a favorable or waiting decision. If Review
-requests corrections, address failed checks alongside those corrections. For an inconclusive
-Review the Director gets the handoff. Retry a failed check by Observation ID after setup repair.
-Only a decision explicitly awaiting checks resumes on success. Submitting a code fix replaces the
-old subject and requires focused closure and mandatory checks on the new Candidate.
+A new Candidate receives focused closure. A historical check, including one that failed, remains
+evidence with its original subject. Delivery never dispatches it again or counts it as approval.
 Publication and Delivered retain their separate [authority and evidence requirements](state.md).
 
 ## Upgrade
@@ -131,15 +129,14 @@ already commissioned discovery on restart. A plan that stopped before discovery 
 An in-flight pair assignment keeps its original shared evidence.
 For an active, current Candidate stopped solely by the old admission estimate, preserve the
 sealed record and append a successor once. Replan an unstarted discovery or resume after a
-complete materiality handoff with the same claims, verdicts and check receipts. A correction
+complete materiality handoff with the same claims, verdicts and historical receipts. A correction
 or supersession prevents recovery of the obsolete Candidate. The decision receives the full
 ledger even when its size exceeds a single discovery packet.
 
 For a completed, inconclusive legacy Review on an upgraded Design, the Director or owner can name
 a specific risk and grant the remaining discovery on the current Candidate. A late answer routes to
 the Director. Ordinary retry cannot restart the old protocol. If planning stopped before closure of
-a correction, the final pass preserves the earlier Candidate for the retest. No grant confers acceptance,
-clears a failed check or permits a third pass.
+a correction, the final pass preserves the earlier Candidate for the retest. No grant confers acceptance or permits a third pass.
 
 The owner can explicitly pin the original single-Reviewer protocol with `singleReviewer: true` at creation for older
 clients. A bounded Design cannot switch back. Keep the controller and role tools on the same version.

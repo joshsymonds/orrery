@@ -198,7 +198,7 @@ func TestDeliveryAgreementExistingFinding(t *testing.T) {
 	d := p.next(t, "Director", "question")
 	d.act(t, "yes", "answer", fields{"event": "multi", "detail": "Preserve both entries"})
 	r = p.next(t, "Reviewer", "multi")
-	r.example(t, "both", []string{"./list", "1", "2"}, 0, "[1]")
+	r.act(t, "both", "observe", fields{"text": "Static trace predicts " + "[1]"})
 	r.act(t, "send", "correct", fields{"change": "render", "finding": "suspect"})
 }
 
@@ -290,7 +290,6 @@ func TestDeliveryAgreementOmittedReview(t *testing.T) {
 	e.act(t, "submit2", "submit", fields{"id": "alternative", "changes": []string{"alternate"}})
 	e.finish(t, "ready", "Alternate implementation")
 	r := p.next(t, "Reviewer", "candidate")
-	p.until(t, func(s *v1.Design) bool { return len(s.Candidates[1].Checks) > 0 })
 	t.Log("alternate reviewer", r.Session)
 	d.act(
 		t,

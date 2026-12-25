@@ -14,7 +14,7 @@ Orrery's job on that Design is over. The record stays readable. No more checks, 
 | Read next | Decision it specifies |
 |---|---|
 | [Durable state and reconciliation](delivery/state.md) | What the database remembers, who acts next, when to wake and when to stop |
-| [Project environments and durable execution](delivery/durable-execution.md) | Source approval, private bindings, check batches, command receipts and recovery |
+| [Project environments and durable execution](delivery/durable-execution.md) | Source approval, private bindings, targeted captures, command receipts and recovery |
 | [Communication contracts](delivery/interfaces.md) | What crosses each boundary, what the model returns and what the framework enforces |
 | [Bounded parallel Review](delivery/bounded-review.md) | Discovery scope, independent stages, correction, closure and limits |
 | [Evidence and evaluation](delivery/evidence.md) | What the owner sees, how to challenge a Candidate and how to tell whether Orrery helps |
@@ -80,13 +80,14 @@ An Implementer does not staff a team. This limit is on the delivery role, not on
    reference or acceptance examples early. Start each independent Assignment as soon as its inputs exist. Work on
    cross-cutting implementation while contributions run. For a small or tightly coupled Change, write it directly.
 5. **Assemble and demonstrate.** Inspect and integrate usable contributions as they arrive, retaining partial work.
-   Demonstrate the combined behavior. Run focused checks during development and all mandatory checks on the subjects
-   the project requires. Avoid a full release cycle for each contribution.
-6. **Challenge the Candidate.** Start an independent Review of the assembled revision while applicable checks run.
+   Demonstrate the combined behavior with focused tests. The Engineer follows project rules and chooses commands
+   according to the remaining evidence gaps. An agreement specifies behaviors. It cannot require a command on submission.
+6. **Challenge the Candidate.** Independently inspect the frozen source. Batch essential runtime questions for
+   one experimental Engineer. The Reviewer judges the results.
    Address conformance, security, performance, and reliability and engineering quality. Return concrete defects to the
    responsible Engineer. Preserve unaffected work, findings and observations through corrections.
 7. **Publish under authority.** The Shipper can propose grouping Changes. If grouping or a moving base changes the
-   Candidate, establish acceptance of the actual combination before publication. Confirm required checks and authority
+   Candidate, establish acceptance of the actual combination before publication. Confirm publication authority
    on that subject. Record what happened, including incomplete or uncertain effects.
 8. **Observe delivery.** The Director compares what reached the owner with the agreed revision across all relevant
    Releases. A material gap goes back to the responsible Engineer or to the owner for a real scope decision. Record

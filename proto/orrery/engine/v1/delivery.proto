@@ -485,6 +485,8 @@ message Design {
 
 // Controller-only persistence envelope. Never served as an Inspect response.
 message DeliveryRecord {
+  // Retired historical Candidate command obligations without changing the agreement.
+  bool checks_retired = 42;
   map<string, string> consumers = 40;
   // Revision to preparation receipt. An empty key means the binding itself is unavailable.
   map<string, string> prerequisites = 41;
@@ -688,6 +690,8 @@ message Verdict {
   string finding = 1;
   string result = 2;
   string evidence = 3;
+  // Canonical Finding with the same material counterexample.
+  string same_as = 4;
 }
 
 message ReviewTask {

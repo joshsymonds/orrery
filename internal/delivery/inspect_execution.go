@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"slices"
 
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
 
@@ -29,8 +28,9 @@ func (c *Controller) executionView(
 	if actor != "" && i.GetState() != running {
 		return nil, denied("inspect from an active commission")
 	}
-	if i.GetReviewTask() != nil && (!s.authorized(i) || r.Part != attemptPart) {
-		return nil, denied("inspect only your captures and check results during Review")
+	if i.GetRole() == reviewer &&
+		(!s.authorized(i) || r.Part != attemptPart || i.GetReviewTask().GetStage() != experiment) {
+		return nil, denied("only the experimental Engineer may inspect its own attempts")
 	}
 	out := &v1.InspectResponse{Version: s.version}
 	var st *v1.ExecutionStatus
@@ -119,8 +119,7 @@ func (s *state) visibleAttempt(i *v1.Invocation, id string) *v1.CommandAttempt {
 	if a == nil || !knowledge.CanRead(s.Design, i, a.Subject) {
 		return nil
 	}
-	if i.GetReviewTask() != nil && a.Actor != i.Id &&
-		!slices.Contains(s.candidate(i.Subject.Id).Checks, a.Observation) {
+	if i.GetReviewTask() != nil && a.Actor != i.Id {
 		return nil
 	}
 	return a
