@@ -26,5 +26,8 @@ func (fixtureIdentity) WhoIs(_ context.Context, addr string) (*apitype.WhoIsResp
 	if err != nil || !endpoint.Addr().IsLoopback() {
 		return nil, errors.New("expected test loopback")
 	}
-	return &apitype.WhoIsResponse{Node: &tailcfg.Node{ComputedName: "fixture-node"}, UserProfile: &tailcfg.UserProfile{LoginName: "integration@example.test"}}, nil
+	return &apitype.WhoIsResponse{
+		Node:        &tailcfg.Node{ComputedName: "fixture-node"},
+		UserProfile: &tailcfg.UserProfile{LoginName: "integration@example.test"},
+	}, nil
 }

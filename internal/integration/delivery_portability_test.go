@@ -29,8 +29,33 @@ func portableNode(t *testing.T, p *deliveryProject, addr, secret string) *orrery
 		t.Fatal(err)
 	}
 	env := withoutEnv(withoutEnv(withoutEnv(p.env, "XDG_STATE_HOME"), "PATH"), "ORRERY_SOCKET")
-	env = append(env, "XDG_STATE_HOME="+dir, "PATH="+filepath.Dir(shim)+":"+envLookup(p.env)("PATH"), "ORRERY_SOCKET="+socket, "SHELL="+p.shell)
-	node := startProcess(t, "orrery", env, false, nil, "-L", name, "--socket", socket, "node", "--controller", testHost, "--relay", addr, "--secret-file", secret, "--root", p.root)
+	env = append(
+		env,
+		"XDG_STATE_HOME="+dir,
+		"PATH="+filepath.Dir(shim)+":"+envLookup(p.env)("PATH"),
+		"ORRERY_SOCKET="+socket,
+		"SHELL="+p.shell,
+	)
+	node := startProcess(
+		t,
+		"orrery",
+		env,
+		false,
+		nil,
+		"-L",
+		name,
+		"--socket",
+		socket,
+		"node",
+		"--controller",
+		testHost,
+		"--relay",
+		addr,
+		"--secret-file",
+		secret,
+		"--root",
+		p.root,
+	)
 	node.waitForListener(t, socket)
 	return node
 }
@@ -53,7 +78,12 @@ case "$PWD" in %q/*) git merge-base --is-ancestor %s HEAD ;; *) exit 77 ;; esac
 	}
 	p.git(t, "commit", "-qam", "Require destination check with ancestry")
 	p.base = p.git(t, "rev-parse", "HEAD")
-	writeFile(t, filepath.Join(p.root, "config", "orrery", "hosts.toml"), "name = \""+testHost+"\"\n[[hosts]]\nname = \"destination\"\naddress = \"fixture-node:1\"\n", 0o600)
+	writeFile(
+		t,
+		filepath.Join(p.root, "config", "orrery", "hosts.toml"),
+		"name = \""+testHost+"\"\n[[hosts]]\nname = \"destination\"\naddress = \"fixture-node:1\"\n",
+		0o600,
+	)
 	secret := filepath.Join(p.root, "fleet")
 	writeFile(t, secret, "disposable fixture", 0o600)
 	start, addr := portableController(t, p, secret)
@@ -61,7 +91,18 @@ case "$PWD" in %q/*) git merge-base --is-ancestor %s HEAD ;; *) exit 77 ;; esac
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.agree(t)
 	d := p.next(t, "Director", "agreement")
-	d.act(t, "commission", "commission", fields{"id": "render", "objective": "Fix list", "blueprints": []string{"empty", "populated"}, "target": "Accepted", "owned": []string{"list"}})
+	d.act(
+		t,
+		"commission",
+		"commission",
+		fields{
+			"id":         "render",
+			"objective":  "Fix list",
+			"blueprints": []string{"empty", "populated"},
+			"target":     "Accepted",
+			"owned":      []string{"list"},
+		},
+	)
 	d.finish(t, "done", "Acceptance only")
 	e := p.next(t, "Engineer", "commission")
 	rev := e.commit(t, `sed -i 's/:-null/-/' list`)
@@ -82,7 +123,8 @@ case "$PWD" in %q/*) git merge-base --is-ancestor %s HEAD ;; *) exit 77 ;; esac
 		t.Fatal("accepted unknown host")
 	}
 	s := p.inspect(t, 0).Design
-	if s.Execution != v1.ExecutionIntent_EXECUTION_INTENT_PAUSED || len(s.Invocations) != 2 || s.Generation != 1 || s.Changes[0].Revision != rev {
+	if s.Execution != v1.ExecutionIntent_EXECUTION_INTENT_PAUSED || len(s.Invocations) != 2 || s.Generation != 1 ||
+		s.Changes[0].Revision != rev {
 		t.Fatalf("move changed paused work: %v", s)
 	}
 	wantExit(t, daemon.stop(t), 0)
@@ -101,8 +143,10 @@ func verifyPortableAcceptance(t *testing.T, p *deliveryProject, rev string) {
 	e.example(t, "resumed", []string{"./list", "3"}, 0, "[3]")
 	e.act(t, "submit", "submit", fields{"id": "fixed", "changes": []string{"render"}})
 	e.finish(t, "ready", "Correction retained")
-	ids := []string{e.Session}
-	for _, r := range wave(t, p, rev) {
+	peers := wave(t, p, rev)
+	ids := make([]string, 0, len(peers)+3) // Engineer, decision and Director.
+	ids = append(ids, e.Session)
+	for _, r := range peers {
 		ids = append(ids, r.Session)
 		r.finish(t, "done", "No gaps")
 	}
@@ -110,10 +154,18 @@ func verifyPortableAcceptance(t *testing.T, p *deliveryProject, rev string) {
 	r.finish(t, "accepted", "All challenges passed")
 	d := p.next(t, "Director", "accepted")
 	ids = append(ids, r.Session, d.Session)
-	d.act(t, "fulfilled", "fulfill", fields{"explanation": "Both cases verified", "observations": []string{"prior", "resumed"}})
+	d.act(
+		t,
+		"fulfilled",
+		"fulfill",
+		fields{"explanation": "Both cases verified", "observations": []string{"prior", "resumed"}},
+	)
 	d.finish(t, "done", "Delivered")
 	s := p.returned(t, d.Session)
-	if s.Delivered == nil || s.Generation != 1 || len(s.Candidates) != 1 || s.Candidates[0].Revision != rev || len(s.Reviews) != 1 || len(s.Releases) != 0 || len(s.Candidates[0].Checks) != 1 {
+	if s.Delivered == nil || s.Generation != 1 || len(s.Candidates) != 1 || s.Candidates[0].Revision != rev ||
+		len(s.Reviews) != 1 ||
+		len(s.Releases) != 0 ||
+		len(s.Candidates[0].Checks) != 1 {
 		t.Fatal(s)
 	}
 	witness, err := os.ReadFile(filepath.Join(p.root, "destination", "peers"))
@@ -163,7 +215,23 @@ func portableController(t *testing.T, p *deliveryProject, secret string) (func()
 		t.Fatal(err)
 	}
 	return func() *orreryProcess {
-		args := []string{"-L", p.server, "--host", testHost, "--socket", p.socket, "--claude", p.fakeClaude, "--sessions", "--session-shell", p.shell, "--relay-listen", addr, "--fleet-secret", secret}
+		args := []string{
+			"-L",
+			p.server,
+			"--host",
+			testHost,
+			"--socket",
+			p.socket,
+			"--claude",
+			p.fakeClaude,
+			"--sessions",
+			"--session-shell",
+			p.shell,
+			"--relay-listen",
+			addr,
+			"--fleet-secret",
+			secret,
+		}
 		daemon := startProcess(t, name, p.env, false, nil, args...)
 		daemon.waitForListener(t, p.sessions)
 		if local := startNodeBeside(t, daemon, p.socket, p.env, args); local != nil {
