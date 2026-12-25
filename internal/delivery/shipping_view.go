@@ -14,6 +14,8 @@ import (
 const (
 	shippingPart   = "shipping"
 	acceptancePart = "acceptance"
+	// recentBatches is how many finished batches the queue still shows.
+	recentBatches = 10
 )
 
 func (c *Controller) shipmentView(
@@ -60,8 +62,18 @@ func (c *Controller) shippingView(ctx context.Context, s *state) (*v1.ShippingVi
 		out.Instructions = merge(out.Instructions, d.Instructions)
 		out.Hosted = append(out.Hosted, hostedResults(d)...)
 	}
-	for _, b := range l.Batches {
-		out.Batches = append(out.Batches, batchView(b, designs))
+	for n, b := range l.Batches {
+		if b.State != batchActive && n < len(l.Batches)-recentBatches {
+			continue
+		}
+		host := find(designs, b.Host)
+		if host == nil && b.Host == b.Id {
+			// A finished combination keeps its record.
+			if host, err = c.snapshot(ctx, b.Host); err != nil {
+				return nil, err
+			}
+		}
+		out.Batches = append(out.Batches, batchView(b, host, designs))
 	}
 	if policyErr != nil {
 		out.Targets = []*v1.ShippingTarget{{
@@ -156,7 +168,7 @@ func entries(all []selection.Entry) []*v1.ShippingEntry {
 	return out
 }
 
-func batchView(b *v1.ShippingBatch, designs []*state) *v1.ShippingBatchView {
+func batchView(b *v1.ShippingBatch, host *state, designs []*state) *v1.ShippingBatchView {
 	out := &v1.ShippingBatchView{Batch: b}
 	r := hosted(designs, b)
 	if r == nil {
@@ -171,7 +183,7 @@ func batchView(b *v1.ShippingBatch, designs []*state) *v1.ShippingBatchView {
 		out.Receipts, out.Released, out.Health, out.Waiting = r.Attempts, r.Released, r.Health, r.Waiting
 		out.Builds = r.Builds
 	}
-	combinationView(out, find(designs, b.Host))
+	combinationView(out, host)
 	return out
 }
 

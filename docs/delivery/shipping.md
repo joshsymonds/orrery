@@ -84,11 +84,11 @@ echo '{"designId":"list","generation":1,"operationId":"back","rollout":{"candida
 |---|---|
 | `shipping` | One instruction: `hold`, `waitSeconds`, `limit`, `windows`, `ignoreWindows` or `approve`. It covers the Design, or one `change`, one `destination` or, with `repository`, every Design of the project. `from` and `until` bound it in Unix milliseconds. `withdraw` ends an earlier one by its operation ID, or by its ID in the view, such as `list/freeze`, from another Design. |
 | `grant` | As before. `expires` ends it at a time. `revoke` removes authority for the named destinations. |
-| `rollout` | Answers a stopped rollout. Without `rollback` it looks again, or repeats a failed build. With `rollback` it restores those destinations, once their own approval is there. |
+| `rollout` | Answers a stopped rollout. Without `rollback` it looks again, repeats a failed build or retrieves a named package again. None of these happens without a decision. With `rollback` it restores those destinations, once their own approval is there. |
 
 The view shows for each target what is Ready and Coming, with exact Changes, blockers and dependencies. It gives the
 decision, the reason, the rules with their sources and the next wake time. Under `batches` it shows members, receipts,
-health, and the builds, checks and Reviews that a combination took. `obligations` lists what every open Design of the
+health, and the builds, checks and Reviews that a combination took, for every unfinished batch and the latest ten. `obligations` lists what every open Design of the
 repository still owes. A conversation that owns one Design can read this view, so it can see the names of others there.
 
 ## What the roles do

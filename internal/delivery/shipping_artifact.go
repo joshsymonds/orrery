@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,7 +22,11 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-const artifactOrigin = "artifact"
+const (
+	artifactOrigin = "artifact"
+	// noBuild explains itself when storage lacks a package that nothing can make.
+	noBuild = "echo 'the policy defines no build' >&2; exit 1"
+)
 
 // supplies connects the artifact package to durable records. Builds run as
 // attempts of s, whose gate the caller holds.
@@ -56,8 +61,12 @@ func (u *supplies) edit(ctx context.Context, key string, change func(*v1.Artifac
 	if err != nil {
 		return err
 	}
+	before := proto.CloneOf(record)
 	if failure := change(record); failure != nil {
 		return failure
+	}
+	if version > 0 && proto.Equal(before, record) {
+		return nil
 	}
 	data, err := proto.Marshal(&v1.DeliveryRecord{Artifact: record})
 	if err != nil {
@@ -204,7 +213,7 @@ func (c *Controller) supply(s *state, k *v1.Candidate, trusted string) (*artifac
 
 func artifactInput(s *state, k *v1.Candidate, p *artifactPolicy) artifacts.Input {
 	return artifacts.Input{
-		Revision: k.Revision, Configuration: cmp.Or(p.Configuration, "package"), Build: cmp.Or(p.Build, ":"),
+		Revision: k.Revision, Configuration: cmp.Or(p.Configuration, "package"), Build: cmp.Or(p.Build, noBuild),
 		Output: cmp.Or(p.Output, s.agreement().Artifact), Environment: s.Environment.GetVersion(), Platform: platform(),
 	}
 }
@@ -227,7 +236,59 @@ func (c *Controller) produced(
 	if err != nil {
 		return nil, err.Error(), nil //nolint:nilerr // The Release records why it waits.
 	}
-	in := artifactInput(s, k, p)
+	record, err := c.obtain(ctx, service, s, r, k, p)
+	if errors.Is(err, errNotEstablished) {
+		return nil, err.Error(), nil
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	if p.Build != "" {
+		r.Builds = uint32(len(record.Builds)) //nolint:gosec // The count of recorded builds is small.
+	}
+	switch record.Phase {
+	case artifacts.Ready:
+		return &rollout.Artifact{Digest: record.Artifact.Digest}, "", nil
+	case artifacts.Failed, artifacts.Uncertain:
+		return nil, "the executable is " + string(record.Phase) + ": " + record.Reason, nil
+	default:
+		return nil, "", nil
+	}
+}
+
+var errNotEstablished = errors.New("the executable is not established")
+
+// obtain asks for the executable once for each batch. A failure then stands
+// until somebody decides, and no later look repeats the build or the retrieval.
+func (c *Controller) obtain(
+	ctx context.Context,
+	service *artifacts.Service,
+	s *state,
+	r *v1.Release,
+	k *v1.Candidate,
+	p *artifactPolicy,
+) (artifacts.Record, error) {
+	request := artifactRequest(s, r, k, p)
+	key, err := request.Input.Key()
+	if err != nil {
+		return artifacts.Record{}, fmt.Errorf("%w: %w", errNotEstablished, err)
+	}
+	record, err := service.Advance(ctx, key)
+	asked := slices.ContainsFunc(record.Consumers, func(one artifacts.Consumer) bool { return one.ID == r.Batch })
+	if errors.Is(err, artifacts.ErrStale) || err == nil && !asked {
+		if _, err = service.Request(ctx, request); err != nil {
+			return record, fmt.Errorf("%w: %w", errNotEstablished, err)
+		}
+		record, err = service.Advance(ctx, key)
+	}
+	if err != nil {
+		return record, fmt.Errorf("prepare the executable: %w", err)
+	}
+	return record, nil
+}
+
+func artifactRequest(s *state, r *v1.Release, k *v1.Candidate, p *artifactPolicy) artifacts.Request {
+	in, named := artifactInput(s, k, p), k.Submission.Package
 	request := artifacts.Request{
 		Consumer: r.Batch, Repository: s.agreement().Repository, Input: in,
 		Acceptance: artifacts.Acceptance{Candidate: k.Submission.Id, Revision: k.Revision, Evidence: k.Checks},
@@ -238,22 +299,7 @@ func (c *Controller) produced(
 			Input: in, Blob: artifacts.Blob{Digest: named.Digest, Size: named.Size}, Evidence: k.Checks,
 		}
 	}
-	record, err := service.Request(ctx, request)
-	if err != nil {
-		return nil, "the executable is not established: " + err.Error(), nil //nolint:nilerr // As above.
-	}
-	if record, err = service.Advance(ctx, record.Key); err != nil {
-		return nil, "", fmt.Errorf("prepare the executable: %w", err)
-	}
-	r.Builds = uint32(len(record.Builds)) //nolint:gosec // The count of recorded builds is small.
-	switch record.Phase {
-	case artifacts.Ready:
-		return &rollout.Artifact{Digest: record.Artifact.Digest}, "", nil
-	case artifacts.Failed, artifacts.Uncertain:
-		return nil, "the executable is " + string(record.Phase) + ": " + record.Reason, nil
-	default:
-		return nil, "", nil
-	}
+	return request
 }
 
 // retrieve copies the established bytes out of the controller's holdings.
@@ -284,15 +330,23 @@ func (c *Controller) retrieve(ctx context.Context, s *state, k *v1.Candidate, di
 	return nil
 }
 
-// rebuild permits one more build after a failed or uncertain one.
+// rebuild permits one more build after a failed or uncertain one, or one more
+// look in trusted storage for a named package.
 func (c *Controller) rebuild(ctx context.Context, s *state, r *v1.Release, k *v1.Candidate) error {
 	_, policy, err := c.laneOf(ctx, s)
 	if err != nil || policy == nil || policy.Artifact == nil {
-		return stale("the policy defines no build to repeat")
+		return stale("the policy defines no executable to prepare again")
 	}
 	service, err := c.supply(s, k, policy.Artifact.Trusted)
 	if err != nil {
 		return err
+	}
+	if k.Submission.Package != nil {
+		if _, err = service.Request(ctx, artifactRequest(s, r, k, policy.Artifact)); err != nil {
+			return stale(err.Error())
+		}
+		r.Waiting = ""
+		return nil
 	}
 	key, err := artifactInput(s, k, policy.Artifact).Key()
 	if err != nil {

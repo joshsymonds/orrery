@@ -686,7 +686,7 @@ func (c *Controller) steer(ctx context.Context, s *state, actor, op string, d *v
 	if err != nil {
 		return err
 	}
-	if recorded == nil && len(d.Rollback) == 0 && r.Execution == "" && r.Builds > 0 {
+	if recorded == nil && len(d.Rollback) == 0 && r.Execution == "" && (r.Builds > 0 || k.Submission.Package != nil) {
 		return c.rebuild(ctx, s, r, k)
 	}
 	if recorded == nil {

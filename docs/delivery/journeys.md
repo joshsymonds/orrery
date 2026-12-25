@@ -144,6 +144,11 @@ failed. The control is not a test in the tree.
 | 10 · TestShippingSharedReceipt | Red first, for the same reason. Control: without links the second Director is never started. | After a crash both Designs hold one effect ID and there is one write. The Directors decide apart. A later target change reopens nothing. |
 | TestShippingSeparateHolds | Red first: a second Design's hold with the same operation ID was lost. | Each hold stands until it is withdrawn, and a withdrawal lasts after its Design closes. |
 
+Component tests in `internal/delivery/shipping_test.go` seed accepted records and drive the same controller in one
+process. They cover refusals and faults that the journeys do not reach. They found three defects after the journeys
+passed: every wake retrieved a missing package again, a blocked Release rewrote its artifact record on each pass, and
+a finished combination lost its check and Review counts in the view.
+
 A first controller sent every release through the queue. Existing delivery journeys then failed or hung, because a
 project that had stated no timing now waited for it. Only a policy, an instruction or a relation starts the queue now.
 
