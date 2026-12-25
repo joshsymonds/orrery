@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -18,6 +19,7 @@ import (
 const (
 	changesRequested = "changes_requested"
 	blockingClaim    = "blocking"
+	remainingClaim   = "remaining"
 	fixedClaim       = "fixed"
 	correctClaim     = "correct"
 	convergence      = "convergence"
@@ -88,7 +90,7 @@ func (s *state) beginReview(k *v1.Candidate, submitter, risk string, now time.Ti
 		if !slices.Contains(r.Prior, last.Candidate) {
 			r.Prior = append(r.Prior, last.Candidate)
 			if last.Conclusion != v1.Conclusion_CONCLUSION_ACCEPTED {
-				r.Blockers = append(r.Blockers, last.Blockers...)
+				s.inheritClosure(r, last)
 			}
 		}
 		if risk == "" && passes > 0 && last.Stage != waitingChecks &&
@@ -312,7 +314,8 @@ func (s *state) owesClosure(r *v1.Review) bool {
 			}
 		}
 	}
-	return slices.ContainsFunc(r.Blockers, func(id string) bool { return s.finding(id).CorrectionActor != "" })
+	return len(r.Carried) > 0 ||
+		slices.ContainsFunc(r.Blockers, func(id string) bool { return s.finding(id).CorrectionActor != "" })
 }
 
 func (s *state) finalTask(r *v1.Review, stage string, now time.Time) {
@@ -458,6 +461,16 @@ func (s *state) conclude(r *v1.Review, i *v1.Invocation, now time.Time) {
 				&v1.Disposition{Finding: id, Explanation: "fixed on " + k.Revision + ", see closure verdict " + i.Id},
 			)
 		}
+		for _, id := range slices.Sorted(maps.Keys(r.Carried)) {
+			f := s.finding(id)
+			f.Dispositions = append(
+				f.Dispositions,
+				&v1.Disposition{
+					Finding:     id,
+					Explanation: "fixed per closure verdict " + r.Carried[id] + ", carried to " + k.Revision,
+				},
+			)
+		}
 		s.offer(k)
 		return
 	}
@@ -540,7 +553,7 @@ func (s *state) correctionBatch(i *v1.Invocation, k *v1.Candidate, ids []string)
 		}
 		sent[change] = true
 		ch := s.change(change)
-		ch.Revision = k.Revision
+		s.correctionBase(ch, k)
 		ch.Candidate = ""
 		s.inform(ch, i.Id, "correction")
 	}

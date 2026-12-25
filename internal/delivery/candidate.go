@@ -78,9 +78,11 @@ func (s *state) pendingCorrections(assembler string, changes []string) bool {
 		s.candidate(last.Candidate).Assembler != assembler {
 		return false
 	}
+	fixed := s.fixedVerdicts(last)
 	for _, id := range last.Blockers {
 		change := s.finding(id).CorrectionChange
-		if change != assembler && (!slices.Contains(changes, change) || s.change(change).Phase != availablePhase) {
+		if change != assembler &&
+			(!slices.Contains(changes, change) || fixed[id] == "" && s.change(change).Phase != availablePhase) {
 			return true
 		}
 	}
@@ -132,6 +134,7 @@ func (s *state) attach(ctx context.Context, i *v1.Invocation, k *v1.Candidate) e
 			}
 			ch.Revision = k.Revision
 		}
+		ch.PendingReturn = ""
 		ch.Candidate = m.Id
 		ch.Phase = "submitted"
 	}
@@ -160,7 +163,9 @@ func (s *state) correct(i *v1.Invocation, m *v1.Correction) error {
 		}
 		return nil
 	}
-	ch.Revision = cmp.Or(s.candidate(ch.Candidate).GetRevision(), ch.Revision)
+	if k := s.candidate(ch.Candidate); k != nil {
+		s.correctionBase(ch, k)
+	}
 	ch.Candidate = ""
 	s.inform(ch, f.Id, "correction")
 	return nil
@@ -723,4 +728,16 @@ func (s *state) outstandingWaits(m *v1.Fulfillment) (map[string]bool, map[string
 		}
 	}
 	return waits, aliases
+}
+
+// Keep the reviewed tree as the correction base. A later contribution
+// belongs beside it for comparison, even on a host with a fresh Git store.
+func (s *state) correctionBase(ch *v1.Change, k *v1.Candidate) {
+	ch.Revision = k.Revision
+	e := s.invocation(ch.Engineer)
+	if e.GetStatus() == ready && e.State == ended && !e.Stopped && !e.OutsideScope && e.Fault == "" &&
+		e.Generation == ch.Generation && e.CommissionVersion == ch.CommissionVersion &&
+		e.Revision != "" && e.Revision != k.Revision && e.Revision != k.Constituents[ch.Commission.Id] {
+		ch.PendingReturn = e.Id
+	}
 }

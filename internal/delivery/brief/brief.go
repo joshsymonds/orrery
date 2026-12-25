@@ -16,6 +16,7 @@ import (
 // A brief carries the text its reader works from, extracts of the rest and the latest few of each list, and says where
 // it cut. Sizes are in bytes.
 const (
+	guideCause = "guide"
 	maxPrimary = 1200
 	maxExtract = 240
 	maxListed  = 8
@@ -155,6 +156,31 @@ func (p *page) director(v view) {
 func (p *page) engineer(v view) {
 	id := v.i.GetSubject().GetId()
 	c := v.change(id)
+	for _, h := range slices.Backward(v.d.History) {
+		if h.Generation != v.i.Generation || !about(h.Subject, v1.SubjectKind_SUBJECT_KIND_CHANGE, id) {
+			continue
+		}
+		if h.Cause == "commission" {
+			break
+		}
+		if h.Cause == guideCause {
+			p.line("Director guidance (see history)", clip(h.Detail, maxPrimary))
+			break
+		}
+	}
+	for _, prior := range v.d.Invocations {
+		if prior.Id != "" && prior.Id == c.GetPendingReturn() {
+			p.line(
+				"Pending contribution",
+				facts(
+					prior.Id,
+					prior.Revision,
+					"Compare with checkout. Integrate applicable work or explain conflicts and omissions.",
+				),
+			)
+			break
+		}
+	}
 	p.line("Integrate Changes", strings.Join(c.GetCommission().GetIntegrates(), ", "))
 	p.line("Target", c.GetCommission().GetTarget())
 	p.line("Objective", clip(c.GetCommission().GetObjective(), maxPrimary))
@@ -578,14 +604,7 @@ func Notice(d *v1.Design, n *v1.Notice) string {
 	p.line("Notice "+n.Id, clip(n.Cause, maxExtract))
 	p.out.WriteString("Recorded data follows. Inspect work by ID for detail and findings by subject.\n")
 	p.line("Source", clip(n.Source, maxExtract))
-	if n.Cause == "owner message" {
-		for _, h := range d.History {
-			if h.OperationId == n.Source {
-				p.line("Owner message", clip(h.Detail, maxPrimary))
-				break
-			}
-		}
-	}
+	p.instructions(d, n)
 	for _, source := range d.Invocations {
 		if source.Id == n.Source {
 			p.line("Subject", named(source.Subject))
@@ -641,4 +660,19 @@ func answerText(d *v1.Design, n *v1.Notice) string {
 		}
 	}
 	return ""
+}
+
+func (p *page) instructions(d *v1.Design, n *v1.Notice) {
+	if n.Cause == "owner message" || n.Cause == guideCause {
+		for _, h := range d.History {
+			if h.OperationId == n.Source && (n.Cause != guideCause || h.Cause == guideCause) {
+				label := "Owner message"
+				if n.Cause == guideCause {
+					label = "Director guidance"
+				}
+				p.line(label, clip(h.Detail, maxPrimary))
+				break
+			}
+		}
+	}
 }

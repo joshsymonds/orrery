@@ -110,7 +110,7 @@ func (s *state) resolveDelta(r *v1.Review, i *v1.Invocation, now time.Time) bool
 	var remaining []string
 	for _, v := range t.Verdicts {
 		switch v.Result {
-		case "remaining":
+		case remainingClaim:
 			remaining = append(remaining, v.Finding)
 		case fixedClaim:
 		default:
@@ -129,8 +129,9 @@ func (s *state) resolveDelta(r *v1.Review, i *v1.Invocation, now time.Time) bool
 
 func (s *state) successor(last *v1.Review, now time.Time) *v1.Review {
 	next := &v1.Review{Candidate: last.Candidate, Generation: s.Generation, Submitter: last.Submitter,
-		Prior: slices.Clone(last.Prior), Blockers: slices.Clone(last.Blockers), Started: now.UnixMilli(),
+		Prior: slices.Clone(last.Prior), Started: now.UnixMilli(),
 		Risk: last.Risk, Delta: last.Delta, TargetedRepair: last.TargetedRepair}
+	s.inheritClosure(next, last)
 	for _, id := range s.candidate(last.Candidate).Submission.Changes {
 		s.change(id).Phase = reviewing
 	}

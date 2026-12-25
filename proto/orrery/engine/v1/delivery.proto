@@ -195,6 +195,11 @@ message Assessment {
   string explanation = 2;
 }
 
+message Guidance {
+  string change = 1;
+  string detail = 2;
+}
+
 message ActRequest {
   string operation_id = 1;
   string design_id = 2;
@@ -223,6 +228,7 @@ message ActRequest {
     RetryChecks retry_checks = 40;
     string stop_batch = 41;
     string stop_attempt = 42;
+    Guidance guide = 43;
     Claim claim = 24;
     Verdict verdict = 25;
     DiscoveryGrant discovery = 26;
@@ -284,6 +290,7 @@ message Change {
   int64 assessed_generation = 7;
   repeated Condition conditions = 8;
   uint64 commission_version = 9;
+  string pending_return = 10;
 }
 
 message Condition {
@@ -356,6 +363,7 @@ message Review {
   ReviewPlan delta = 20;
   repeated uint32 reopened_groups = 21;
   bool targeted_repair = 22;
+  map<string, string> carried = 23;
 }
 
 message Effect {

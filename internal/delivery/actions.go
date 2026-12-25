@@ -114,6 +114,8 @@ func (c *Controller) act(ctx context.Context, s *state, i *v1.Invocation, m *v1.
 		return c.reviewAction(ctx, s, i, m, out)
 	}
 	switch a := m.Action.(type) {
+	case *v1.ActRequest_Guide:
+		return s.guide(i, m.OperationId, a.Guide)
 	case *v1.ActRequest_Discovery:
 		if i.Role != director {
 			return denied("Director authorization required")
@@ -460,6 +462,9 @@ func (c *Controller) decisionHistory(s *state, i *v1.Invocation, m *v1.ActReques
 	h := s.History[len(s.History)-1]
 	h.Generation = i.Generation
 	switch a := m.Action.(type) {
+	case *v1.ActRequest_Guide:
+		h.Subject = subject(changeKind, a.Guide.Change)
+		h.Detail = capture.Summary(a.Guide.Detail)
 	case *v1.ActRequest_Correct:
 		h.Subject = subject(changeKind, a.Correct.Change)
 	case *v1.ActRequest_Commission:
@@ -508,4 +513,18 @@ func (c *Controller) commandAction(s *state, i *v1.Invocation, m *v1.ActRequest)
 	default:
 		return invalid("select a command action")
 	}
+}
+
+func (s *state) guide(i *v1.Invocation, op string, g *v1.Guidance) error {
+	if i.Role != director {
+		return denied("only the Director can guide a Change")
+	}
+	ch := s.change(g.GetChange())
+	if ch == nil || ch.Generation != s.Generation || !boundedText(g.Detail) {
+		return invalid("select a current Change and give concise guidance")
+	}
+	if e := s.invocation(ch.Engineer); e.GetState() == running {
+		s.notify(e.Id, op, "guide")
+	}
+	return nil
 }

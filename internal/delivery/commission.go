@@ -210,6 +210,7 @@ func (s *state) commission(ctx context.Context, m *v1.Commission) error {
 		ch = &v1.Change{Commission: m, Generation: s.Generation}
 		s.Changes = append(s.Changes, ch)
 	}
+	ch.PendingReturn = ""
 	ch.CommissionVersion++
 	s.assign(ch, "commission")
 	if prior != "" && s.invocation(prior).Generation == s.Generation {

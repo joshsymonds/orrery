@@ -27,6 +27,7 @@ const (
 	decisionField   = "decision"
 	findingField    = "finding"
 	discoveryRole   = "discovery"
+	detailField     = "detail"
 	eventField      = "event"
 	engineerRole    = "Engineer"
 	typeKey         = "type"
@@ -51,13 +52,14 @@ func deliveryRequired() map[protoreflect.Name][]string {
 		"Submission":           {"id"},
 		"Subject":              {"kind", "id"},
 		"Evidence":             {"text"},
-		"WaitRequest":          {eventField, "detail"},
+		"WaitRequest":          {eventField, detailField},
 		"Signal":               {eventField},
 		"Disposition":          {findingField, explanation},
 		"Fulfillment":          {explanation},
 		"Accounting":           {"subject", explanation},
 		"Assessment":           {"assignment", explanation},
 		"Correction":           {"change", findingField},
+		"Guidance":             {"change", detailField},
 		"Capture":              {"argv"},
 		"RetryChecks":          {"candidates"},
 		"DiscoveryGrant": {
@@ -153,7 +155,7 @@ func messageSchema(message protoreflect.MessageDescriptor, role string) (map[str
 // or reserved for a different action.
 func actionInputs(schema map[string]any, action, role string) {
 	if action == "ask" {
-		schema["required"] = []string{eventField, "detail"}
+		schema["required"] = []string{eventField, detailField}
 	}
 	if role == "" {
 		return
@@ -283,7 +285,7 @@ func offered(role, name string) bool {
 		return !legacyReviewer(role)
 	case "claim", verdictField:
 		return false
-	case discoveryRole, "commission", "fulfill", "retain":
+	case discoveryRole, "guide", "commission", "fulfill", "retain":
 		return role == director
 	case "submit", "assess", "delegate":
 		return role == engineerRole

@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"maps"
 	"slices"
 	"time"
 
@@ -18,7 +19,7 @@ func (s *state) failedClosure(r *v1.Review) bool {
 	}
 	i := s.invocation(r.Execution)
 	return i.GetReviewTask().GetStage() == closure && i.State == ended && !i.Stopped &&
-		i.Status == inconclusive && completeTask(i)
+		(i.Status == inconclusive || i.Status == changesRequested && s.fixedVerdicts(r) != nil) && completeTask(i)
 }
 
 // Bind the retest to Director-routed Findings on that exact failed revision.
@@ -81,9 +82,15 @@ func (s *state) recoverRetest(r *v1.Review, now time.Time) *v1.Review {
 		return nil
 	}
 	next := &v1.Review{
-		Candidate: r.Candidate, Generation: r.Generation, Submitter: r.Submitter,
-		Prior: slices.Clone(r.Prior), Blockers: slices.Clone(r.Blockers),
-		Stage: r.Stage, Started: now.UnixMilli(),
+		Candidate:      r.Candidate,
+		Generation:     r.Generation,
+		Submitter:      r.Submitter,
+		Prior:          slices.Clone(r.Prior),
+		Blockers:       slices.Clone(r.Blockers),
+		Carried:        maps.Clone(r.Carried),
+		TargetedRepair: r.TargetedRepair,
+		Stage:          r.Stage,
+		Started:        now.UnixMilli(),
 	}
 	if !s.restoreStage(r, next) {
 		return nil
@@ -137,6 +144,15 @@ func (s *state) restoreStage(r, next *v1.Review) bool {
 		scope := s.retestScope(r)
 		if len(scope) == 0 {
 			return false
+		}
+		// An older planner may have copied the whole prior ledger.
+		next.Blockers = nil
+		for _, id := range r.Prior {
+			prior := s.lastReview(s.candidate(id))
+			if prior.Conclusion != v1.Conclusion_CONCLUSION_ACCEPTED {
+				s.inheritClosure(next, prior)
+			}
+			next.TargetedRepair = next.TargetedRepair || prior.TargetedRepair
 		}
 		next.Blockers = append(next.Blockers, scope...)
 	default:

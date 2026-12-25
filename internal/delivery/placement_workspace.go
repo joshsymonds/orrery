@@ -118,6 +118,14 @@ func (c *Controller) sendInputs(ctx context.Context, s *state, i *v1.Invocation,
 		return nil
 	}
 	ch := s.change(i.Subject.Id)
+	if prior := s.invocation(
+		ch.PendingReturn,
+	); prior != nil && prior.Generation == i.Generation && prior.CommissionVersion == i.CommissionVersion &&
+		prior.Revision != i.Base {
+		if err := portable.Retain(ctx, localSource(s.agreement().Repository), to, prior.Revision); err != nil {
+			return fmt.Errorf("transfer pending contribution: %w", err)
+		}
+	}
 	for _, id := range ch.Commission.Integrates {
 		if input := s.change(id); input != nil && input.Generation == i.Generation && input.Revision != "" {
 			if err := portable.Retain(ctx, localSource(s.agreement().Repository), to, input.Revision); err != nil {
@@ -125,19 +133,7 @@ func (c *Controller) sendInputs(ctx context.Context, s *state, i *v1.Invocation,
 			}
 		}
 	}
-	for _, a := range s.Assignments {
-		if a.Change == ch.Commission.Id {
-			if work := s.invocation(
-				a.Execution,
-			); work.GetRevision() != "" && work.Generation == i.Generation &&
-				!work.OutsideScope {
-				if err := portable.Retain(ctx, localSource(s.agreement().Repository), to, work.Revision); err != nil {
-					return fmt.Errorf("transfer Assignment: %w", err)
-				}
-			}
-		}
-	}
-	return nil
+	return s.sendAssignments(ctx, i, ch, to)
 }
 
 func copyRole(ctx context.Context, source portable.Location, repo, dir, base string) error {
@@ -182,4 +178,20 @@ func (c *Controller) noticeInputs(ctx context.Context, s *state, i *v1.Invocatio
 	ctx, cancel := c.steps.DeliveryContext(ctx, i.Host)
 	defer cancel()
 	return c.sendInputs(ctx, s, i, to)
+}
+
+func (s *state) sendAssignments(ctx context.Context, i *v1.Invocation, ch *v1.Change, to portable.Location) error {
+	for _, a := range s.Assignments {
+		if a.Change == ch.Commission.Id {
+			if work := s.invocation(
+				a.Execution,
+			); work.GetRevision() != "" && work.Generation == i.Generation &&
+				!work.OutsideScope {
+				if err := portable.Retain(ctx, localSource(s.agreement().Repository), to, work.Revision); err != nil {
+					return fmt.Errorf("transfer Assignment: %w", err)
+				}
+			}
+		}
+	}
+	return nil
 }

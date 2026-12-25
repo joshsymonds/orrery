@@ -87,6 +87,9 @@ func (c *Controller) reviewAction(
 				return err
 			}
 		}
+		if t.Stage == closure && !slices.Contains(t.Claims, v.Finding) {
+			return s.reopenFinding(i, v)
+		}
 		return s.verdict(t, v)
 	default:
 		return denied("use only your assigned Review handoff")
@@ -277,7 +280,7 @@ func verdictOptions(t *v1.ReviewTask, v *v1.Verdict) ([]string, error) {
 		verification: {confirmedClaim, "refuted", claimGap, observeClaim},
 		assessment:   {blockingClaim, "advisory", "excluded", claimGap},
 		experiment:   {observedResult, claimGap},
-		closure:      {fixedClaim, "remaining", claimGap, observeClaim},
+		closure:      {fixedClaim, remainingClaim, claimGap, observeClaim},
 	}
 	if t.Scored && adjudicator(t.Stage) {
 		if !validRating(v.Rating) {
@@ -303,4 +306,20 @@ func blindDiscovery(view *v1.Design) {
 			call.Summary = ""
 		}
 	}
+}
+
+func (s *state) reopenFinding(i *v1.Invocation, v *v1.Verdict) error {
+	t := i.ReviewTask
+	r := s.reviewFor(i)
+	if !s.regression(r, v) {
+		return invalid("only a regression on changed code can reopen a fixed Finding")
+	}
+	t.Claims = append(t.Claims, v.Finding)
+	if err := s.verdict(t, v); err != nil {
+		t.Claims = t.Claims[:len(t.Claims)-1]
+		return err
+	}
+	r.Blockers = append(r.Blockers, v.Finding)
+	delete(r.Carried, v.Finding)
+	return nil
 }

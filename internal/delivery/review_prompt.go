@@ -3,6 +3,7 @@ package delivery
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -287,6 +288,12 @@ func (s *state) deltaPrompt(ctx context.Context, p *strings.Builder, r *v1.Revie
 	}
 	for _, id := range r.Prior {
 		fmt.Fprintf(p, "Prior %s %s\n", id, s.candidate(id).Revision)
+	}
+	if len(r.Carried) > 0 {
+		fmt.Fprintf(p, "Already fixed (no verdict due): %s\n", strings.Join(slices.Sorted(maps.Keys(r.Carried)), ", "))
+		p.WriteString(
+			"Only flag a concrete regression introduced by the correction. Cite the changed path, behavior and invalidated assumption. Only the lead on changed code may reopen a fixed ID with a remaining verdict and this evidence.\n",
+		)
 	}
 	if t.Stage == convergence {
 		for _, id := range r.Blockers {

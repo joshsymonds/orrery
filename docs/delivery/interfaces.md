@@ -163,3 +163,12 @@ a defect. A correction can use retained work in a fresh context without replayin
 
 These are [interface test cases](evidence.md#test-orrery-at-three-levels). Test the communication independently of
 whether the engineering answer is any good.
+
+### Guidance during a correction
+
+The Director can send `{"guide":{"change":"id","detail":"who owns which checks, inputs and evidence"}}`
+through delivery_act. A running Engineer receives a Notice. Replacement Engineers see the latest guidance
+for the commission in their brief. Guidance changes no authority, checks or verdicts and starts no work.
+When a ready return differs from the reviewed input, the correction checkout keeps the reviewed base.
+The Engineer can inspect the pending commit by ID even on a new host, integrate applicable work and
+explain conflicts or omissions.

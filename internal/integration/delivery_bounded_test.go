@@ -877,7 +877,13 @@ PY`)
 		},
 		false,
 	)
-	lead.act(t, "final", "verdict", fields{"finding": "bad", "result": "fixed", "evidence": "resolved"})
+	if !strings.Contains(lead.Prompt, "Already fixed (no verdict due): bad") {
+		t.Fatal("lost prior verdict on unchanged Candidate")
+	}
+	lead.run(t, fields{"tool": "delivery_act", "input": fields{
+		"designId": "list", "generation": 1, "operationId": "relitigate",
+		"verdict": fields{"finding": "bad", "result": "remaining", "evidence": "second opinion"},
+	}}, false)
 	lead.finish(t, "accepted", "covered")
 	p.next(t, "Director", "accepted")
 }

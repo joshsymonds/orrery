@@ -124,7 +124,10 @@ func (s *state) measured(r *v1.Review, t *v1.ReviewTask, now time.Time) {
 			return
 		}
 	}
-	if s.invocation(r.Execution).GetReviewTask().GetStage() == closure {
+	if lead := s.invocation(r.Execution); lead.GetReviewTask().GetStage() == closure {
+		if completeTask(lead) {
+			carryMeasured(r, lead)
+		}
 		s.finalTask(r, closure, now)
 		return
 	}

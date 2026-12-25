@@ -516,6 +516,7 @@ func roleCalls(t *testing.T) []roleCall {
 		"resolve":     `{"finding":"f1","explanation":"fixed","observations":["o"]}`,
 		"fulfill":     `{"releases":["r1"],"observations":["o"],"explanation":"works","limitations":"none"}`,
 		"correct":     `{"change":"c1","finding":"f1"}`,
+		"guide":       `{"change":"c1","detail":"Integration owns full checks"}`,
 		"publish":     `"k1"`,
 		"capture":     `{"argv":["./check"],"blueprints":["b"],"release":"r1","destination":"d","revision":"r"}`,
 		"answer":      `{"event":"q1","detail":"that"}`,

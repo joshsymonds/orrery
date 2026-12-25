@@ -122,6 +122,7 @@ and outstanding Director-routed Findings. No recovery grants acceptance.
 After a completed inconclusive closure, the Director can record a Finding on the exact failed
 Candidate and route it to a responsible Engineer. On a changed revision, convergence covers the correction delta, affected interactions and outstanding blockers. Every
 assigned Finding needs a fixed verdict.
+Carry fixed verdicts from the latest complete Closure forward by Finding and execution ID. A retry on the same revision addresses only unresolved items. On changed code the lead can reopen a carried Finding with a remaining verdict citing the regression in the delta. Interrupted and incomplete ledgers settle nothing. Only outstanding contributor corrections require new returns.
 A further regression requires a new Director decision and a new correction before another retest.
 A retest grants no new discovery.
 

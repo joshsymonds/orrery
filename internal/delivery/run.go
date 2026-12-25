@@ -508,7 +508,7 @@ func (s *state) reviewed(i *v1.Invocation) {
 	ch := s.change(s.invocation(i.Recipient).Subject.Id)
 	cause := i.Status
 	if i.Status == changesRequested {
-		ch.Revision = k.Revision
+		s.correctionBase(ch, k)
 		ch.Candidate = ""
 		cause = "correction"
 	}
@@ -817,7 +817,7 @@ func (s *state) routeCorrections(i *v1.Invocation, k *v1.Candidate) bool {
 			continue
 		}
 		ch := s.change(f.CorrectionChange)
-		ch.Revision = k.Revision
+		s.correctionBase(ch, k)
 		ch.Candidate = ""
 		s.inform(ch, f.Id, "correction")
 		routed = true

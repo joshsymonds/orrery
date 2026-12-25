@@ -242,6 +242,7 @@ func TestPromptOffersOperationsTheControllerDecodes(t *testing.T) {
 			"correct",
 			"finding",
 			"fulfill",
+			"guide",
 			"retain",
 			"note",
 			"observe",
