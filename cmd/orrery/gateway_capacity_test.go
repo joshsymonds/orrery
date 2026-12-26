@@ -7,11 +7,13 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httptrace"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/gateway"
+	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
 // TestGatewayCapacityFlag checks that --capacity sets how many requests the gateway serves at once, that it defaults
@@ -38,10 +40,8 @@ func TestGatewayCapacityFlag(t *testing.T) {
 	}
 }
 
-// TestGatewayServesItsCapacityAndRefusesTheNext starts the command with --capacity 1 over an upstream that holds the
-// first request open. While it is held, a second request gets the gateway's 503 refusal and never reaches the upstream;
-// once it is released, the first gets the upstream's answer.
-func TestGatewayServesItsCapacityAndRefusesTheNext(t *testing.T) {
+// TestGatewayWaitsAtCapacity exercises the command with a held upstream and a second POST.
+func TestGatewayWaitsAtCapacity(t *testing.T) {
 	t.Parallel()
 	arrived := make(chan struct{}, 2)
 	release := make(chan struct{})
@@ -59,41 +59,55 @@ func TestGatewayServesItsCapacityAndRefusesTheNext(t *testing.T) {
 	getenv, _ := gatewayTestEnv(t, upstream.URL)
 	run := startGatewayRun(t, getenv, "--capacity", "1")
 
-	type answer struct {
-		status int
-		body   string
-	}
-	first := make(chan answer, 1)
-	go func() {
-		status, body, err := postMessages(context.WithoutCancel(t.Context()), run.addr)
-		if err != nil {
-			body = err.Error()
-		}
-		first <- answer{status, body}
-	}()
+	first := startGatewayPost(t, run.addr)
 	<-arrived
-
-	status, body := postGatewayMessages(t, run.addr)
-	if status != http.StatusServiceUnavailable || !strings.Contains(body, "gateway: request capacity exhausted") {
-		t.Errorf("second POST while the first is held = %d %q, want 503 capacity exhausted", status, body)
-	}
+	second := startGatewayPost(t, run.addr)
 	released.Do(func() { close(release) })
-	if got := <-first; got.status != http.StatusOK || got.body != gatewayTestAnswer {
-		t.Errorf("first POST = %d %q, want 200 with the upstream's answer", got.status, got.body)
+	for _, result := range []<-chan gatewayAnswer{first, second} {
+		if got := <-result; got.err != nil || got.status != http.StatusOK || got.body != gatewayTestAnswer {
+			t.Errorf("POST = %+v, want 200 with the upstream's answer", got)
+		}
 	}
-	select {
-	case <-arrived:
-		t.Error("the refused request reached the upstream")
-	default:
+	if len(arrived) != 1 {
+		t.Error("expected exactly one more upstream call")
 	}
 	if err := run.stop(); err != nil {
 		t.Fatalf("orrery gateway stopped with %v, want nil", err)
 	}
 }
 
+type gatewayAnswer struct {
+	status int
+	body   string
+	err    error
+}
+
+// startGatewayPost waits for the server to start reading this POST, so the
+// caller can hold a previous request open until this one reaches the gateway.
+func startGatewayPost(t *testing.T, addr string) <-chan gatewayAnswer {
+	t.Helper()
+	reading := make(chan struct{})
+	result := make(chan gatewayAnswer, 1)
+	go func() {
+		status, body, err := postMessages(t.Context(), addr, reading)
+		result <- gatewayAnswer{status, body, err}
+	}()
+	guard, stop := waittest.Guard(t)
+	defer stop()
+	select {
+	case <-reading:
+		return result
+	case got := <-result:
+		t.Fatalf("POST ended before 100 Continue: %+v", got)
+	case <-guard:
+		t.Fatal("gateway did not read POST")
+	}
+	return nil
+}
+
 // postMessages posts the test's messages request to /v1/messages at addr, presenting the caller key, and returns the
 // status and the body of the answer, or the error, so it may run off the test's goroutine.
-func postMessages(ctx context.Context, addr string) (int, string, error) {
+func postMessages(ctx context.Context, addr string, reading chan<- struct{}) (int, string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+addr+"/v1/messages",
 		strings.NewReader(gatewayTestMessages))
 	if err != nil {
@@ -101,6 +115,11 @@ func postMessages(ctx context.Context, addr string) (int, string, error) {
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Patchbay-Key", gatewayTestCallerKey)
+	if reading != nil {
+		req.Header.Set("Expect", "100-continue")
+		trace := &httptrace.ClientTrace{Got100Continue: func() { close(reading) }}
+		req = req.WithContext(httptrace.WithClientTrace(ctx, trace))
+	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return 0, "", fmt.Errorf("post /v1/messages: %w", err)

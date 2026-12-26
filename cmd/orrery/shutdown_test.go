@@ -279,6 +279,7 @@ func TestGatewayShutdownActiveStream(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("proxy status: %s", resp.Status)
 	}
+	queued := startGatewayPost(t, strings.TrimPrefix(srv.url, "http://"))
 	srv.stop()
 	if waitErr := srv.driver.AwaitWaitOf(t.Context(), requestDrainTime); waitErr != nil {
 		t.Fatal(waitErr)
@@ -288,6 +289,9 @@ func TestGatewayShutdownActiveStream(t *testing.T) {
 	}
 	if serveErr := <-srv.done; serveErr != nil {
 		t.Fatal(serveErr)
+	}
+	if got := <-queued; got.err == nil {
+		t.Fatalf("queued request received an answer during forced shutdown: %+v", got)
 	}
 	<-ended
 	data, readErr := io.ReadAll(resp.Body)

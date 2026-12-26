@@ -72,7 +72,7 @@ func parseGatewayFlags(args []string) (gatewayFlags, error) {
 	flags := flag.NewFlagSet("orrery gateway", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	listen := flags.String("listen", gateway.DefaultListen, "loopback address to serve on")
-	capacity := flags.Int("capacity", gateway.DefaultCapacity, "how many requests to serve at once")
+	capacity := flags.Int("capacity", gateway.DefaultCapacity, "concurrent upstream requests before others wait")
 	if err := flags.Parse(args); err != nil {
 		return gatewayFlags{}, usagef("gateway: %w", err)
 	}

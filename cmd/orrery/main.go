@@ -151,8 +151,8 @@ subcommands:
                                                 serve the HTTP API on a loopback address until SIGINT or SIGTERM
                                                 with --metrics-listen, also /metrics on a second loopback address
                                                 with --fleet-secret, the file holding the secret each hosts.toml agent takes
-  gateway [--listen ADDR] [--capacity N]        serve the Claude gateway on loopback ADDR, N requests at once (default
-                                                34), until SIGINT or SIGTERM
+  gateway [--listen ADDR] [--capacity N]        serve the Claude gateway on loopback ADDR until SIGINT or SIGTERM
+                                                allow N concurrent upstream requests (default 34), others wait in order
   node --controller NAME --relay HOST:PORT --secret-file PATH [--root DIR]...
         [--holder-scope PATH]
                                                 run the host of the controller NAME, which takes its work through the

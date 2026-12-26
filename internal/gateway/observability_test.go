@@ -3,6 +3,8 @@ package gateway_test
 import (
 	"context"
 	"database/sql"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -123,17 +125,39 @@ func TestInferenceConcurrentAdmission(t *testing.T) {
 		close(release)
 		t.Fatal("no upstream")
 	}
-	w := httptest.NewRecorder()
-	gw.ServeHTTP(w, newProxyRequest(t, http.MethodPost, "/v1/messages", ""))
+	// An HTTP/1 caller that disconnects after sending its POST must leave the
+	// queue even while the first request still holds the only slot.
+	returned := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer close(returned)
+		gw.ServeHTTP(w, r)
+	}))
+	defer server.Close()
+	defer close(release)
+	conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", server.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = io.WriteString(conn, "POST /v1/messages HTTP/1.1\r\nHost: example.test\r\nContent-Length: 2\r\n\r\n{}")
+	conn.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-returned:
+	case <-guard:
+		t.Fatal("disconnected request still queued")
+	}
 	cancel()
-	close(release)
 	<-done
-	var n int
-	if err = db.QueryRow(`SELECT count(*) FROM llm_trace WHERE (kind='admission' AND outcome='rejected' AND request_id IS NULL) OR (kind='gateway' AND outcome='canceled' AND dispatch_ms IS NOT NULL)`).
-		Scan(&n); err != nil ||
-		n != 2 ||
-		w.Code != 503 {
-		t.Fatalf("concurrent requests %d, status %d, %v", n, w.Code, err)
+	var queued, dispatched int
+	err = db.QueryRow(`SELECT
+ count(*) FILTER (WHERE kind='admission' AND outcome='canceled' AND failure='cancel'
+                  AND request_id IS NULL AND dispatch_ms IS NULL),
+ count(*) FILTER (WHERE kind='gateway' AND outcome='canceled' AND dispatch_ms IS NOT NULL)
+ FROM llm_trace`).Scan(&queued, &dispatched)
+	if err != nil || queued != 1 || dispatched != 1 {
+		t.Fatalf("canceled while queued = %d, after dispatch = %d, %v", queued, dispatched, err)
 	}
 }
 

@@ -2,13 +2,16 @@ package gateway_test
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 
 	"github.com/joshsymonds/orrery/internal/gateway"
 )
@@ -32,13 +35,7 @@ const (
 const defaultAdmissionBound = 34
 
 // configuredAdmissionBound is the Capacity the admission test configures, below the default.
-const configuredAdmissionBound = 3
-
-// heldPath is the path the admission test's upstream holds open until the test releases it.
-const heldPath = "/v1/messages"
-
-// probePath is the path the admission test's probes name. The upstream answers it at once.
-const probePath = "/v1/models"
+const configuredAdmissionBound = 1
 
 func TestGatewayRoutesForwardPassesPathQueryBodyAndCredential(t *testing.T) {
 	t.Parallel()
@@ -207,10 +204,8 @@ func TestGatewayRoutesForwardRefusesSeatWithoutForward(t *testing.T) {
 	}
 }
 
-// TestGatewayRoutesAdmissionRefusesWhenBoundIsFull: a gateway serves at most its capacity of requests at once and
-// refuses the next with 503 before it reaches the upstream. A Config with no Capacity takes DefaultCapacity, 34, and a
-// Config that names one takes it.
-func TestGatewayRoutesAdmissionRefusesWhenBoundIsFull(t *testing.T) {
+// TestGatewayRoutesAdmission fills every slot and queues both handler paths in a known order.
+func TestGatewayRoutesAdmission(t *testing.T) {
 	t.Parallel()
 	if gateway.DefaultCapacity != defaultAdmissionBound {
 		t.Errorf("DefaultCapacity = %d; want %d", gateway.DefaultCapacity, defaultAdmissionBound)
@@ -225,58 +220,105 @@ func TestGatewayRoutesAdmissionRefusesWhenBoundIsFull(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			requireAdmissionBound(t, tc.capacity, tc.bound)
+			synctest.Test(t, func(t *testing.T) {
+				requireAdmissionBound(t, tc.capacity, tc.bound)
+			})
 		})
 	}
 }
 
-// requireAdmissionBound fails the test unless a gateway built with capacity admits exactly bound requests held open at
-// once and refuses the next, as checkAdmissionRefusal checks.
+// admissionTransport holds each upstream request until the test supplies its result.
+type admissionTransport struct {
+	arrivals chan string
+	release  chan error
+}
+
+func (a admissionTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.Body != nil {
+		defer r.Body.Close()
+	}
+	a.arrivals <- r.URL.Path
+	if err := <-a.release; err != nil {
+		return nil, err
+	}
+	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(upstreamReply))}, nil
+}
+
 func requireAdmissionBound(t *testing.T, capacity, bound int) {
 	t.Helper()
-	arrivals := make(chan struct{}, bound+1)
-	release := make(chan struct{})
-	var holds sync.WaitGroup
-	fake := newFakeAnthropic(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == heldPath {
-			arrivals <- struct{}{}
-			<-release
-		}
-		w.WriteHeader(http.StatusOK)
-	})
-	t.Cleanup(func() {
-		close(release)
-		holds.Wait()
-	})
+	upstream := admissionTransport{make(chan string, bound+5), make(chan error)}
+	releaseAll := sync.OnceFunc(func() { close(upstream.release) })
+	defer releaseAll()
 	gw, err := gateway.New(gateway.Config{
-		Routes: routesWithTokens(nil), Ledger: fakeRecorder{}, AnthropicUpstream: fake.url(), Logger: discardLogger(),
-		Capacity: capacity,
+		Routes: routesWithTokens(nil), Ledger: fakeRecorder{}, Client: &http.Client{Transport: upstream},
+		Logger: discardLogger(), Capacity: capacity,
 	})
 	if err != nil {
-		t.Fatalf("New() = %v", err)
+		t.Fatal(err)
 	}
 	if err = gw.Load(t.Context()); err != nil {
-		t.Fatalf("Load() = %v", err)
+		t.Fatal(err)
+	}
+	handler := gw.Handler()
+	send := func(ctx context.Context, method, path string) <-chan int {
+		req := newProxyRequest(t, method, path, "").WithContext(ctx)
+		done := make(chan int, 1)
+		go func() {
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, req)
+			done <- w.Code
+		}()
+		synctest.Wait()
+		select {
+		case status := <-done:
+			t.Fatalf("%s %s returned %d while the upstream was held", method, path, status)
+		default:
+		}
+		return done
+	}
+	ctx := t.Context()
+	for range bound {
+		send(ctx, http.MethodPost, "/v1/messages")
+	}
+	if got := len(upstream.arrivals); got != bound {
+		t.Fatalf("upstream got %d requests, want %d", got, bound)
+	}
+	for range bound {
+		<-upstream.arrivals
 	}
 
-	// Each round probes for room and, when there is room, holds one request open until the upstream has it. The probe
-	// that finds the bound full is the request the bound must refuse.
-	admitted := 0
-	for range bound + 1 {
-		probe := httptest.NewRecorder()
-		gw.ServeHTTP(probe, newProxyRequest(t, http.MethodGet, probePath, ""))
-		if probe.Code == http.StatusServiceUnavailable {
-			checkAdmissionRefusal(t, probe, fake, admitted, bound)
-			return
-		}
-		if probe.Code != http.StatusOK {
-			t.Fatalf("probe answered %d; want 200 while there is room, or 503 once it is full", probe.Code)
-		}
-		holdOne(t, gw, &holds, arrivals)
-		admitted++
+	model := send(ctx, http.MethodGet, "/v1/models/example")
+	waiting, cancel := context.WithCancel(ctx)
+	defer cancel()
+	canceled := send(waiting, http.MethodPost, "/v1/messages")
+	canceledList := send(waiting, http.MethodGet, "/v1/models")
+	missing := send(ctx, http.MethodPost, "/ctx/missing/v1/messages")
+	last := send(ctx, http.MethodPost, "/v1/messages")
+	if len(upstream.arrivals) != 0 {
+		t.Fatal("a queued request reached the upstream while full")
+	}
+	cancel()
+	synctest.Wait()
+	if len(canceled) != 1 || len(canceledList) != 1 || len(upstream.arrivals) != 0 {
+		t.Fatal("canceled requests did not leave the queue before a slot opened")
 	}
 
-	t.Fatalf("the bound admitted %d requests and refused none", admitted)
+	// A transport error releases one slot. The oldest waiter gets it, then a
+	// local routing error must pass it on without dispatching the canceled calls.
+	upstream.release <- errors.New("upstream failed")
+	synctest.Wait()
+	if len(upstream.arrivals) != 1 || <-upstream.arrivals != "/v1/models/example" || len(missing) != 0 ||
+		len(last) != 0 {
+		t.Fatal("model request did not get the first free slot alone")
+	}
+	releaseAll()
+	synctest.Wait()
+	if len(upstream.arrivals) != 1 || <-upstream.arrivals != "/v1/messages" {
+		t.Fatal("expected one dispatch after cancellation and routing failure")
+	}
+	if <-model != http.StatusOK || <-missing != http.StatusNotFound || <-last != http.StatusOK {
+		t.Fatal("expected successful model and message requests around a missing context")
+	}
 }
 
 // TestGatewayRefusesNegativeCapacity: New refuses a Config whose Capacity is negative.
@@ -285,53 +327,6 @@ func TestGatewayRefusesNegativeCapacity(t *testing.T) {
 	_, err := gateway.New(gateway.Config{Routes: routesWithTokens(nil), Ledger: fakeRecorder{}, Capacity: -1})
 	if err == nil || !strings.Contains(err.Error(), "Config.Capacity -1 is negative") {
 		t.Errorf("New with Capacity -1 = %v; want the negative capacity refused", err)
-	}
-}
-
-// holdOne sends a request the upstream holds open, and waits until the upstream has it, so the permit the request took
-// is known to be held. It fails the test if the request finishes without reaching the upstream.
-func holdOne(t *testing.T, gw *gateway.Gateway, holds *sync.WaitGroup, arrivals <-chan struct{}) {
-	t.Helper()
-
-	req := newProxyRequest(t, http.MethodPost, heldPath, "{}")
-	finished := make(chan struct{})
-	holds.Add(1)
-	go func() {
-		defer holds.Done()
-		defer close(finished)
-		gw.ServeHTTP(httptest.NewRecorder(), req)
-	}()
-
-	select {
-	case <-arrivals:
-	case <-finished:
-		t.Fatal("a request the bound admitted finished without reaching the upstream")
-	}
-}
-
-// checkAdmissionRefusal fails the test unless probe is the refusal of a request past bound: an Anthropic-shaped 503,
-// after exactly the admitted probes reached the upstream, and not the refused one.
-func checkAdmissionRefusal(t *testing.T, probe *httptest.ResponseRecorder, fake *fakeAnthropic, admitted, bound int) {
-	t.Helper()
-
-	if admitted != bound {
-		t.Fatalf("refused after %d admitted requests; want the bound of %d", admitted, bound)
-	}
-	if ct := probe.Header().Get("Content-Type"); ct != "application/json" {
-		t.Errorf("refusal Content-Type = %q; want application/json", ct)
-	}
-	if got := errorTypeOf(t, probe.Body.Bytes()); got != "api_error" {
-		t.Errorf("refusal error type = %q; want api_error", got)
-	}
-
-	reached := 0
-	for _, seen := range fake.requests() {
-		if seen.path == probePath {
-			reached++
-		}
-	}
-	if reached != admitted {
-		t.Errorf("%d probes reached the upstream; want %d, the admitted ones only", reached, admitted)
 	}
 }
 

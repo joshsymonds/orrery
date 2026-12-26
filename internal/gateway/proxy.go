@@ -39,7 +39,6 @@ const (
 // The messages a refusal's body carries. They are fixed strings, so a body never echoes what the caller or the upstream
 // sent. The detail of a failure goes to the gateway's log instead.
 const (
-	msgCapacityExhausted = "gateway: request capacity exhausted"
 	msgRegistryNotLoaded = "gateway: the route registry has not been read yet"
 	msgBodyUnreadable    = "gateway: the request body could not be read"
 	msgContextUnknown    = "gateway: the request names a context the route registry does not define"
@@ -80,8 +79,7 @@ type errorPayload struct {
 	Details map[string]string `json:"details,omitempty"`
 }
 
-// ServeHTTP serves one request to the gateway. The request is admitted first, so that no more than the gateway's
-// capacity are served at once. It is then served from the route registry Load read: the context its path names and
+// ServeHTTP serves one request from the route registry current at admission. The context its path names and
 // the seat that context chooses for its model and subagent identity answer it. A leading /dir/<escaped> segment names
 // the request's directory, honored from a loopback peer only, and the request continues without it.
 func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -105,21 +103,13 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // serve serves a request whose leading directory segment, if it had one, is bound to its context. See ServeHTTP.
 func (g *Gateway) serve(w *answerCapture, r *http.Request) {
-	if !g.tryAdmission() {
-		w.attempt.Kind, w.attempt.Failure = "admission", "capacity"
-		g.refuseOverload(w, r)
-		return
-	}
-	defer g.releaseAdmission()
-
-	snap := g.snapshot.Load()
-	if snap == nil {
+	if g.snapshot.Load() == nil {
 		g.abort(r.Context(), w, http.StatusServiceUnavailable, errorTypeAPI, msgRegistryNotLoaded, errRegistryNotLoaded)
 		return
 	}
 
-	name, rest := SplitContext(r.URL.EscapedPath())
-	w.countTokens = rest == messagesCountPath
+	// For HTTP/1, net/http can detect a disconnected caller while we wait
+	// only once it has finished reading the request body.
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, requestLimitBytes))
 	if err != nil {
 		g.abort(r.Context(), w, readFailureStatus(err), errorTypeAPI, msgBodyUnreadable,
@@ -127,6 +117,16 @@ func (g *Gateway) serve(w *answerCapture, r *http.Request) {
 		return
 	}
 
+	if err = g.admission.Acquire(r.Context(), 1); err != nil {
+		w.attempt.Kind, w.attempt.Failure = "admission", "cancel"
+		return
+	}
+	defer g.admission.Release(1)
+
+	// Load never clears a snapshot. Use the latest routes after the wait.
+	snap := g.snapshot.Load()
+	name, rest := SplitContext(r.URL.EscapedPath())
+	w.countTokens = rest == messagesCountPath
 	w.model = requestModel(body)
 	res, err := Resolve(snap.Routes, name, w.model, observeSubagent(r.Header))
 	if err != nil {
