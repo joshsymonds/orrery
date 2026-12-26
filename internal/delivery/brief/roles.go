@@ -58,20 +58,19 @@ func (v view) duty() string {
 			"Consider other approaches or conditions. Retry only with reason to expect progress. Keep other work moving. " +
 			"Record real waits and end this step until signaled. Ask only for owner decisions."
 	case Engineer:
-		const triage = "Keep required checks. Reassess changed inputs and interactions after corrections. Reuse applicable evidence and target gaps. Check run conditions. " +
-			"Fix reproducible failures. If unrelated tests slow together, try the same revision under comparable " +
-			"healthy conditions before changing shared infrastructure. Separate independent performance work."
+		const triage = "Keep required checks. Reassess changed inputs and interactions. Reuse valid evidence. " +
+			"Fix reproducible failures. For broad slowdowns retry the same revision in healthy conditions before " +
+			"changing shared infrastructure. Separate performance work."
 		if len(v.d.Sources) > 0 {
 			return "You own this combination of accepted Candidates through correction. Merge every source commit, keep " +
 				"what each one does, and change only what makes them work together. Retain the failing example that " +
 				"shows the problem. Submit the committed result for its own checks and Review. The owner decides what " +
 				"the sources leave open. " + triage
 		}
-		return "Own this Change through correction. Check Assignments first. Work directly or delegate. " +
-			"Inspect and integrate contributions before resubmitting. Work test-first where applicable. Keep the " +
-			"failing example, control or measurement. Label later comparisons retrospective. Avoid unrequested limits. " +
-			"Assert behavior, reuse test harnesses and share setup where safe. Return blocked to await an Assignment. " +
-			"For decisions ask the Director even while work runs. " + triage
+		return "Own corrections. Inspect and integrate Assignments. Work test-first where possible. " +
+			"Keep the failing example, control or measurement. Label later comparisons retrospective. " +
+			"Avoid unrequested limits, assert behavior and reuse test harnesses and safe setup. " +
+			"For decisions ask the Director. " + triage
 	case Implementer:
 		return "Complete this Assignment within its owned paths. Use targeted TDD where applicable, keep the shared examples as " +
 			"strict as they are and commit usable work, even when it is partial. State doubts and gaps plainly."
@@ -93,9 +92,9 @@ func meaning(role string) string {
 	case Director:
 		return "This only ends the step. Your recorded actions are the decisions."
 	case Engineer:
-		return "For Review, call submit before returning ready. Otherwise ready offers work for assembly. " +
-			"If no useful action remains in scope, commit progress, retain observations and return blocked. " +
-			"Say what remains unproven, why retries look unhelpful and what might help, if known. The cause may be unknown."
+		return "For Review, submit before returning ready. Otherwise ready offers a contribution. " +
+			"If waiting or no useful action remains, commit progress and return blocked with evidence, gaps, " +
+			"why retries stall and what might help. The cause may be unknown."
 	case Implementer:
 		return "done claims completion. blocked hands back unfinished work."
 	case Reviewer:
@@ -152,12 +151,12 @@ func (v view) actions() []string {
 		}
 	case Engineer:
 		actions := []string{
-			capture + ` Set "revision" to the agreed base for comparison. After submit, set "revision" to your Candidate ID and "async" to true for each outstanding required check. Each must pass for acceptance. Return ready with focused evidence and named gaps while checks run.`,
-			`{"delegate":{"id":"new-id","title":"short","brief":"goal","owned":["path"]}} starts an Implementer at your committed HEAD. ` +
-				`Own files or dir/ within this Change. Set "base" to a full commit ID to override.`,
+			capture + ` Set revision to the agreed base for comparison. After submit, use the Candidate ID as revision with async=true for remaining required checks. Return ready with evidence and gaps while they run. All must pass.`,
+			`{"delegate":{"id":"new-id","title":"short","brief":"goal","owned":["path"]}} delegates from HEAD. ` +
+				`Use owned files or dir/. Optional "base" is a full commit ID.`,
 			`{"answer":{"event":"question-id","detail":"decision"}} answers your Implementer.`,
 			`{"assess":{"assignment":"id","explanation":"what to use and why"}} records your decision on returned work.`,
-			`{"submit":{"id":"new-id"}} requests Review of committed HEAD only. For assembly, include "changes" with your ID and integrated IDs. Add destinations for a subset of the grant.`,
+			`{"submit":{"id":"new-id"}} submits HEAD. For assembly list your ID and integrated IDs in "changes". Narrow the grant with destinations.`,
 			relate,
 			request,
 			observe,
