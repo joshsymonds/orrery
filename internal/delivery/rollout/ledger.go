@@ -136,7 +136,7 @@ func (l *Ledger) Unconfirmed(audience []Resource) []Resource {
 func (l *Ledger) confirmed(r Resource) bool {
 	for _, p := range slices.Backward(l.Transitions) {
 		if p.Transition.Restores == "" && p.Transition.change(r) != nil {
-			return p.receipt(r) != nil
+			return p.Receipt(r) != nil
 		}
 	}
 	return false
@@ -167,10 +167,10 @@ func (l *Ledger) Health() Outcome {
 		if len(p.Transition.Probes) == 0 || len(p.ReplacedBy) > 0 {
 			continue
 		}
-		if h := p.health(); out == "" {
+		if h := p.Health(); out == "" {
 			out = h
 		} else {
-			out = worse(out, h)
+			out = Worse(out, h)
 		}
 	}
 	return out
@@ -183,9 +183,30 @@ func (l *Ledger) Active() bool {
 	})
 }
 
-// Uncertain reports whether a command may still have an effect that is not known.
+// Uncertain reports whether Advance or ReadBack can still learn the unknown effect of a command.
 func (l *Ledger) Uncertain() bool {
-	return slices.ContainsFunc(l.Transitions, func(p Progress) bool { return p.outstanding() != nil })
+	return slices.ContainsFunc(l.Transitions, func(p Progress) bool { return p.outstanding() != nil && p.Stop == nil })
+}
+
+// Uncertain reports whether the last command may have an effect that no receipt shows.
+func (p *Progress) Uncertain() bool { return p.outstanding() != nil }
+
+// Choices lists what a Decision can do about a Stop now. Restoring is always a transition of its own.
+func (p *Progress) Choices() []string {
+	if p.Stop == nil {
+		return nil
+	}
+	if p.Confirmed() {
+		return []string{"verify"}
+	}
+	if p.Stop.Expired {
+		return []string{"replace"}
+	}
+	out := []string{"retry"}
+	if !p.settled() {
+		return append(out, "settle")
+	}
+	return append(out, "replace")
 }
 
 // Confirmed reports whether every effect has its receipt.
@@ -193,7 +214,7 @@ func (p *Progress) Confirmed() bool { return len(p.Receipts) == len(p.Transition
 
 // Done reports whether every effect is confirmed and every probe passed.
 func (p *Progress) Done() bool {
-	return p.Confirmed() && (len(p.Transition.Probes) == 0 || p.health() == Healthy)
+	return p.Confirmed() && (len(p.Transition.Probes) == 0 || p.Health() == Healthy)
 }
 
 func (l *Ledger) done() int {
@@ -206,14 +227,16 @@ func (l *Ledger) done() int {
 	return count
 }
 
-func (p *Progress) health() Outcome {
+// Health is the outcome of the latest verification. It is Pending until every effect is confirmed.
+func (p *Progress) Health() Outcome {
 	if !p.Confirmed() || len(p.Verifications) == 0 {
 		return Pending
 	}
 	return p.Verifications[len(p.Verifications)-1].Outcome
 }
 
-func (p *Progress) receipt(r Resource) *ChangeReceipt {
+// Receipt returns the receipt of one resource, or nil.
+func (p *Progress) Receipt(r Resource) *ChangeReceipt {
 	for n := range p.Receipts {
 		if p.Receipts[n].Resource == r {
 			return &p.Receipts[n]

@@ -421,6 +421,53 @@ message Release {
   string failure = 13;
   // It cannot be planned until somebody decides or repairs what waiting says.
   bool blocked = 14;
+  repeated ReleaseTransition transitions = 160;
+}
+
+// One guarded operation of a Release and what is known of it.
+message ReleaseTransition {
+  string id = 1;
+  string operation_id = 2;
+  string reason = 3;
+  string subject = 4;
+  // The approved command, what approved it and where it runs.
+  string binding = 5;
+  string source = 6;
+  string host = 7;
+  string policy = 8;
+  repeated string evidence = 9;
+  repeated string after = 10;
+  string replaces = 11;
+  string restores = 12;
+  repeated string replaced_by = 13;
+  repeated ReleaseChange changes = 14;
+  // "planned", "waiting", "uncertain", "stopped", "replaced" or "done".
+  string state = 15;
+  string detail = 16;
+  // Empty when no probe was planned.
+  string health = 17;
+  // The owner instructions that permitted the latest command, and its durable identity.
+  repeated string grants = 18;
+  string execution = 19;
+  // What a decision can do now: "retry", "verify", "settle" or "replace".
+  repeated string next = 20;
+}
+
+message ReleaseChange {
+  string kind = 1;
+  string id = 2;
+  string action = 3;
+  string expected = 4;
+  string desired = 5;
+  bool indirect = 6;
+  // The latest reading, or why there is none.
+  string observed = 7;
+  int64 observed_at = 8;
+  string unread = 9;
+  bool confirmed = 10;
+  bool changed = 11;
+  bool reconciled = 12;
+  string evidence = 13;
 }
 
 message Observation {
@@ -560,6 +607,19 @@ message DeliveryRecord {
   ArtifactRecord artifact = 10;
   // Set on a record that ships one combination of other Designs' Candidates.
   ShippingBatch combination = 11;
+  // The guarded transitions of internal/delivery/rollout by Candidate, as JSON.
+  map<string, bytes> ledgers = 160;
+  // Set on the one record that serializes writes to each resource across Releases, by resource.
+  map<string, ResourceClaim> claims = 161;
+}
+
+// One operation that may change a resource now. A committed claim ends only when its operation is settled.
+message ResourceClaim {
+  string operation = 1;
+  string design = 2;
+  string release = 3;
+  bool committed = 4;
+  int64 since = 5;
 }
 
 message OperationReceipt {
@@ -707,6 +767,7 @@ message InputManifest {
   int64 timeout_seconds = 9;
   string identity = 10;
   string limitation = 11;
+  HostRecovery recovery = 160;
 }
 
 message CommandAttempt {
@@ -729,6 +790,31 @@ message CommandAttempt {
   string origin = 17;
   repeated string blueprints = 18;
   string execution = 19;
+  CommandGuard guard = 160;
+}
+
+// What a command that writes carries with it to its host.
+message CommandGuard {
+  // The command does not start after this Unix millisecond.
+  int64 start_by = 1;
+  // The frozen transition of internal/delivery/rollout, as JSON, when its host watches over it.
+  bytes transition = 2;
+  string operation = 3;
+  // When the host judges for itself, in Unix milliseconds. Zero means never.
+  int64 recover_at = 4;
+  // Whether the host may then restore, and until when. Zero does not end.
+  bool restore = 5;
+  int64 restore_until = 6;
+  // Why it may not.
+  string unattended = 7;
+}
+
+// What a host did while no controller was there to judge a command.
+message HostRecovery {
+  // "healthy", "not applied" once restored, "failed" or "unknown".
+  string outcome = 1;
+  string detail = 2;
+  int64 unix_millis = 3;
 }
 
 message ReviewLimits {
@@ -844,6 +930,44 @@ message ShippingInstruction {
   // The ID of an unfinished batch that gives up its place. Its members return
   // to the queue.
   string dissolve = 17;
+  // The exact effects this instruction permits. With hold, it holds back only these. None covers a restoration unless
+  // its action is "restore".
+  repeated EffectGrant effects = 160;
+  // An approved command. A Shipper can use it for effects that are granted.
+  CommandBinding binding = 161;
+}
+
+// One kind of effect on one resource, or on those that a pattern like "service/*" matches.
+message EffectGrant {
+  string kind = 1;
+  string id = 2;
+  string action = 3;
+}
+
+// A command that the owner or the project's agreed policy approved.
+message CommandBinding {
+  string id = 1;
+  repeated string command = 2;
+  // Where it runs. Its effects can be elsewhere. Empty is the controller's host.
+  string host = 3;
+  // Every effect it can have. Without any it only reads.
+  repeated EffectReach writes = 4;
+  // It changes nothing unless each resource holds the identity it is told to expect.
+  bool enforces = 5;
+  // Its writes have ended when it has.
+  bool synchronous = 6;
+  // Another run for the same operation has no second effect.
+  bool repeatable = 7;
+  // The full commit that supplies its helper files. Empty is the base of the agreed policy.
+  string revision = 8;
+}
+
+message EffectReach {
+  string kind = 1;
+  string id = 2;
+  string action = 3;
+  // It depends on the arguments. Any other effect happens at every run.
+  bool optional = 4;
 }
 
 message ShippingWindow {
@@ -882,6 +1006,12 @@ message RolloutDecision {
   string candidate = 1;
   string reason = 2;
   repeated string rollback = 3;
+  // The guarded transition this decides about. Empty is the rollout of files.
+  string transition = 160;
+  // Examine the health of a confirmed effect again, and write nothing.
+  bool verify = 161;
+  // An Observation made after the command that shows it can have no further effect.
+  string settled = 162;
 }
 
 message ShippingMember {

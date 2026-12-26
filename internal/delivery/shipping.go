@@ -462,7 +462,8 @@ func (l *lane) instructions(all []*v1.ShippingInstruction) []selection.Instructi
 	standing := inEffect(all)
 	var out []selection.Instruction
 	for _, i := range all {
-		if !slices.Contains(standing, i.Id) {
+		if !slices.Contains(standing, i.Id) || i.Hold && len(i.Effects) > 0 {
+			// A hold of single effects is asked about with each of them.
 			continue
 		}
 		next := selection.Instruction{
@@ -689,7 +690,7 @@ func (c *Controller) reportPolicy(ctx context.Context, designs []*state, problem
 // work ships. A project that states no policy, with an owner and roles that
 // state no timing, publishes each accepted Candidate at once as before.
 func (c *Controller) managed(ctx context.Context, s *state) bool {
-	if len(s.Instructions)+len(s.Relations) > 0 {
+	if slices.ContainsFunc(s.Instructions, queues) || len(s.Relations) > 0 {
 		return true
 	}
 	a := s.agreement()
@@ -710,7 +711,7 @@ func (l *lane) entered() bool { return len(l.Instructions)+len(l.Selections) > 0
 // directed reports whether a project without a policy is in the queue.
 func (l *lane) directed(designs []*state) bool {
 	return l.entered() || slices.ContainsFunc(designs, func(s *state) bool {
-		return len(s.Instructions)+len(s.Relations) > 0
+		return slices.ContainsFunc(s.Instructions, queues) || len(s.Relations) > 0
 	})
 }
 

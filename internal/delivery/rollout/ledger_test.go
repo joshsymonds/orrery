@@ -38,6 +38,7 @@ type world struct {
 	questions int
 	// crash names the moment at which the controller dies, once.
 	crash  string
+	kill   context.CancelCauseFunc
 	runs   map[string]rollout.Ended
 	claims map[string]string
 	// recovered is what the host of a command did for itself.
@@ -74,6 +75,7 @@ func (w *world) dies(at string) error {
 		return nil
 	}
 	w.crash = ""
+	w.kill(errCrashed)
 	return errCrashed
 }
 
@@ -126,7 +128,7 @@ func (w *world) Claim(_ context.Context, operation string, resources []rollout.R
 	return nil
 }
 
-func (w *world) Commit(context.Context, string) error { return nil }
+func (w *world) Commit(context.Context, string, []rollout.Resource) error { return nil }
 
 func (w *world) Free(_ context.Context, operation string) error {
 	maps.DeleteFunc(w.claims, func(_, by string) bool { return by == operation })
@@ -219,8 +221,10 @@ func (w *world) advance() rollout.Ledger {
 // crashes advances a controller that dies at a moment. Only its durable record is left.
 func (w *world) crashes(at string) {
 	w.t.Helper()
-	w.crash = at
-	if _, err := w.dispatcher().Advance(w.t.Context(), w.ledger()); !errors.Is(err, errCrashed) && w.crash != "" {
+	ctx, kill := context.WithCancelCause(w.t.Context())
+	defer kill(nil)
+	w.crash, w.kill = at, kill
+	if _, err := w.dispatcher().Advance(ctx, w.ledger()); !errors.Is(err, errCrashed) && w.crash != "" {
 		w.t.Fatalf("the controller did not die %s: %v", at, err)
 	}
 }
@@ -700,6 +704,96 @@ func TestLedgerRestoresSeparately(t *testing.T) {
 	w.refuses(wrong, "no confirmed change")
 }
 
+// Whatever ends first is the limit of a start, and there always is one.
+func TestLedgerBoundsEveryStart(t *testing.T) {
+	now := time.Date(2026, 12, 25, 9, 0, 0, 0, time.UTC)
+	for name, tc := range map[string]struct {
+		permitted, expires, start, want time.Duration
+	}{
+		"by default":       {want: time.Minute},
+		"as planned":       {start: 5 * time.Minute, want: 5 * time.Minute},
+		"by the permit":    {permitted: 20 * time.Second, expires: 30 * time.Second, want: 20 * time.Second},
+		"by the operation": {permitted: time.Hour, expires: 30 * time.Second, start: time.Hour, want: 30 * time.Second},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.permit = func(q rollout.Authority) (rollout.Permit, error) {
+				given := everything(q)
+				if tc.permitted > 0 {
+					given.Expires = now.Add(tc.permitted)
+				}
+				return given, nil
+			}
+			one := w.transition("deploy", service("api"))
+			one.StartSeconds = int64(tc.start / time.Second)
+			if tc.expires > 0 {
+				one.Expires = now.Add(tc.expires)
+			}
+			w.propose(one)
+			w.advance()
+			w.done("deploy")
+			if got := w.starts[0].By.Sub(now); got != tc.want {
+				t.Fatalf("the start is bounded by %s, want %s", got, tc.want)
+			}
+		})
+	}
+	// The operation ends between the two permits, after its intent was saved.
+	w := newWorld(t)
+	w.permit = func(q rollout.Authority) (rollout.Permit, error) {
+		if w.questions > 1 {
+			w.pass(time.Hour)
+		}
+		return everything(q), nil
+	}
+	one := w.transition("deploy", service("api"))
+	one.Expires = now.Add(time.Minute)
+	w.propose(one)
+	w.advance()
+	w.wrote()
+	if p := w.stopped(
+		"deploy",
+		rollout.Failed,
+		"expired",
+	); p.Attempts[0].Outcome != rollout.NotApplied ||
+		len(w.claims) > 0 {
+		t.Fatalf("left behind %s, claims %v", show(p), w.claims)
+	}
+}
+
+// A return to what was replaced is a restoration, whatever the plan calls it.
+func TestLedgerDoesNotPutBackUnderAnotherAction(t *testing.T) {
+	w := newWorld(t)
+	w.propose(w.transition("deploy", service("api")))
+	w.advance()
+	w.done("deploy")
+	w.refuses(w.transition("again", change("service", "api", "deploy", "v2", "v1")), "would put back")
+
+	// The pin has moved on. A restoration may replace only what the first one left, and a new forward commit is an
+	// operation of its own, which the first grant does not cover.
+	w.propose(w.transition("pin", change("git-ref", "fleet", "publish", "a", "b")))
+	w.advance()
+	w.done("pin")
+	w.held["git-ref:fleet"] = "theirs"
+	back := w.transition("back", change("git-ref", "fleet", rollout.RestoreAction, "theirs", "a"))
+	back.Restores = "pin"
+	w.refuses(back, "only what pin left")
+	w.permit = func(q rollout.Authority) (rollout.Permit, error) {
+		if q.Changes[0].Action != "publish" {
+			return rollout.Permit{}, &rollout.RefusalError{Reason: "no permit to reverse"}
+		}
+		return everything(q), nil
+	}
+	w.propose(w.transition("forward", change("git-ref", "fleet", "reverse", "theirs", "c")))
+	w.advance()
+	w.waits("forward", "no permit to reverse")
+	w.permit = nil
+	w.advance()
+	if p := w.done("forward"); p.Receipts[0].Before != "theirs" || p.Receipts[0].Identity != "c" {
+		t.Fatalf("the receipt is %s", show(p.Receipts))
+	}
+	w.wrote("deploy", "pin", "forward")
+}
+
 // The host of a controller switch keeps what it did while nobody could ask it.
 func TestLedgerRecordsWhatTheHostDidAlone(t *testing.T) {
 	recovering := func(w *world) rollout.Transition {
@@ -787,12 +881,27 @@ func TestLedgerNeverGuesses(t *testing.T) {
 	w.waits("deploy", "no route")
 	w.wrote()
 	w.unread["service:api"] = false
+	w.pass(time.Minute)
 	w.apply["deploy"] = func() int32 { w.held["service:api"], w.unread["service:api"] = "v2", true; return 0 }
 	w.advance()
 	w.waits("deploy", "no route")
 	w.pass(11 * time.Minute)
 	w.advance()
 	w.stopped("deploy", rollout.Unknown, "no proof")
+
+	// A command whose effect shows at once is not given up for one observation that failed.
+	once := newWorld(t)
+	blind := once.transition("deploy", service("api"))
+	blind.RetrySeconds = 0
+	once.apply["deploy"] = func() int32 { once.held["service:api"], once.unread["service:api"] = "v2", true; return 0 }
+	once.propose(blind)
+	once.advance()
+	once.waits("deploy", "no route")
+	once.unread["service:api"] = false
+	once.pass(time.Minute)
+	once.advance()
+	once.done("deploy")
+	once.wrote("deploy")
 
 	third := newWorld(t)
 	third.apply["deploy"] = func() int32 { third.held["service:api"] = "v9"; return 0 }

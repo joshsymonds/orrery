@@ -18,8 +18,8 @@ func (r *pass) verify(ctx context.Context, p *Progress) error {
 	}
 	if n := len(p.Verifications); n == 0 || p.Verifications[n-1].Outcome != Pending {
 		p.Verifications = append(p.Verifications, p.verification(r.now()))
-		if err := r.save(ctx); err != nil {
-			return err
+		if failure := r.save(ctx); failure != nil {
+			return failure
 		}
 	}
 	result := &p.Verifications[len(p.Verifications)-1]
@@ -53,13 +53,13 @@ func (r *pass) examine(ctx context.Context, p *Progress, result *Result) (string
 		return "", err
 	}
 	result.Tries++
-	if err := r.read(ctx, p); err != nil {
-		return "", err
+	if failure := r.read(ctx, p); failure != nil {
+		return "", failure
 	}
 	for _, c := range p.Transition.Changes {
 		switch seen := p.reading(c.Resource); {
 		case seen.Identity == "":
-			result.Outcome = worse(result.Outcome, Unknown)
+			result.Outcome = Worse(result.Outcome, Unknown)
 			result.Detail = join(result.Detail, c.Key()+" could not be read again: "+seen.Detail)
 		case seen.Identity != c.Desired:
 			return fmt.Sprintf("%s now holds %q, not %q", c.Key(), seen.Identity, c.Desired), nil
@@ -78,7 +78,7 @@ func (r *pass) probe(ctx context.Context, t *Transition, result *Result) error {
 			result.Checks = append(result.Checks, CheckResult{
 				Name: probe.Name, Outcome: outcome, ExitCode: ran.ExitCode, Output: brief(ran.Text), At: r.now(),
 			})
-			if worse(result.Outcome, outcome) != result.Outcome {
+			if Worse(result.Outcome, outcome) != result.Outcome {
 				result.Outcome, result.Detail = outcome, "probe "+probe.Name+" "+why
 			}
 		}
@@ -101,8 +101,8 @@ func (r *pass) conclude(ctx context.Context, p *Progress, outcome Outcome, detai
 		if away {
 			outcome, detail = Failed, "while the controller was away: "+a.Recovered.Detail+"; "+p.found()
 		}
-		if err := r.free(ctx, p); err != nil {
-			return err
+		if failure := r.free(ctx, p); failure != nil {
+			return failure
 		}
 	}
 	now := r.now()

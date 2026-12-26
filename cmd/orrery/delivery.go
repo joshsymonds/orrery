@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -16,6 +17,8 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/orrery/internal/cli"
+	"github.com/joshsymonds/orrery/internal/clock"
+	"github.com/joshsymonds/orrery/internal/delivery"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/stepmcp"
@@ -29,9 +32,9 @@ const deliveryName = "delivery"
 var errDeliveryOwner = errors.New("delivery: only the owner agrees, controls and inspects here, outside any orrery " +
 	"session; `orrery tool --help` lists what this session can run")
 
-// runDelivery implements `orrery delivery agree|control|inspect|tell|move`, the owner's operations of the Delivery service. It
-// reads the request as one protojson object on stdin, where empty stdin is {}, and prints the response as protojson. A
-// session orrery started is refused.
+// runDelivery implements `orrery delivery agree|control|inspect|tell|move|recover`, the owner's operations of the
+// Delivery service. It reads the request as one protojson object on stdin, where empty stdin is {}, and prints the
+// response as protojson. A session orrery started is refused. Only recover works without the service.
 func runDelivery(
 	ctx context.Context, opts globals, args []string, stdin io.Reader, stdout io.Writer, getenv func(string) string,
 ) error {
@@ -39,9 +42,12 @@ func runDelivery(
 		return errDeliveryOwner
 	}
 	if len(args) == 0 {
-		return usagef("delivery: want agree|control|inspect|tell|move")
+		return usagef("delivery: want agree|control|inspect|tell|move|recover")
 	}
 	verb := args[0]
+	if verb == "recover" {
+		return recoverCommand(args, stdout, getenv)
+	}
 	socket, err := sessionClient(opts, getenv)
 	if err != nil {
 		return fmt.Errorf("delivery: %w", err)
@@ -72,12 +78,37 @@ func runDelivery(
 			return stepmcp.CallDelivery(ctx, opts.clock, client.Inspect, input, nil)
 		}
 	default:
-		return usagef("delivery: unknown operation %q, want agree|control|inspect|tell|move", verb)
+		return usagef("delivery: unknown operation %q, want agree|control|inspect|tell|move|recover", verb)
 	}
 	if len(args) > 1 {
 		return usagef("delivery %s: takes its request as one JSON object on stdin", verb)
 	}
 	return deliveryJSON(verb, stdin, stdout, call)
+}
+
+// recoverCommand shows, on the host of a guarded command, what that host knows while no controller answers. With
+// --restore the owner has the earlier state put back now.
+func recoverCommand(args []string, stdout io.Writer, getenv func(string) string) error {
+	const restore = "--restore"
+	if len(args) < 2 || len(args) > 3 || args[1] == restore || len(args) == 3 && args[2] != restore {
+		return usagef("delivery recover EXECUTION [--restore]")
+	}
+	stateDir, err := nodeStateDir(getenv)
+	if err != nil {
+		return err
+	}
+	report, err := delivery.Recover(stateDir, args[1], clock.System{}, len(args) == 3)
+	if err != nil {
+		return fmt.Errorf("delivery recover: %w", err)
+	}
+	data, err := json.MarshalIndent(report, "", "  ")
+	if err != nil {
+		return fmt.Errorf("delivery recover: encode the report: %w", err)
+	}
+	if _, err = fmt.Fprintln(stdout, string(data)); err != nil {
+		return fmt.Errorf("delivery recover: print the report: %w", err)
+	}
+	return nil
 }
 
 func deliveryJSON(verb string, stdin io.Reader, stdout io.Writer, call func([]byte) (string, error)) error {

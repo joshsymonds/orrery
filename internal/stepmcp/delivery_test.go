@@ -50,7 +50,7 @@ func checkSchemaMatches(t *testing.T, path string, schema map[string]any, messag
 	case actRequestName, "ShippingRelation":
 		want -= 2
 	case "RolloutDecision":
-		want--
+		want -= 1 + len(guardedChoices())
 	}
 	if len(properties) != want {
 		t.Errorf("%s has %d properties, want the %d fields of %s", path, len(properties), want,
@@ -70,7 +70,8 @@ func checkSchemaMatches(t *testing.T, path string, schema map[string]any, messag
 		property, ok := properties[field.JSONName()].(map[string]any)
 		if field.JSONName() == "retryCheck" || field.JSONName() == "retryChecks" ||
 			message.Name() == "ShippingRelation" && (field.JSONName() == "id" || field.JSONName() == "actor") ||
-			message.Name() == "RolloutDecision" && field.JSONName() == "candidate" {
+			message.Name() == "RolloutDecision" &&
+				slices.Contains(append(guardedChoices(), "candidate"), field.JSONName()) {
 			if ok {
 				t.Errorf("controller or retired field %s still offered", field.JSONName())
 			}
@@ -176,6 +177,26 @@ func TestDeliverySchemasConstrainTheirChoices(t *testing.T) {
 	kinds := act.Properties["finding"].Properties["subject"].Properties["kind"].Enum
 	if len(kinds) != len(v1.SubjectKind_name)-1 || slices.Contains(kinds, "SUBJECT_KIND_UNSPECIFIED") {
 		t.Errorf("a subject's kind admits %v, want each specified kind", kinds)
+	}
+}
+
+// TestShipperAnswersGuardedTransitions checks that the role that decides about a Release can name each choice.
+func TestShipperAnswersGuardedTransitions(t *testing.T) {
+	t.Parallel()
+	raw, err := requestSchema(&v1.ActRequest{}, shipperRole)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var schema struct {
+		Properties map[string]struct{ Properties map[string]any }
+	}
+	if err = json.Unmarshal(raw, &schema); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range append(guardedChoices(), "rollback", "reason") {
+		if _, ok := schema.Properties["rollout"].Properties[name]; !ok {
+			t.Errorf("a Shipper is not offered %s", name)
+		}
 	}
 }
 

@@ -183,8 +183,32 @@ type Transition struct {
 	// DeadlineSeconds bounds the command, then the wait for its effects, then the verification.
 	DeadlineSeconds int64 `json:"deadlineSeconds"`
 	// RetrySeconds is the pause between looks. Zero allows one look.
-	RetrySeconds int64     `json:"retrySeconds,omitempty"`
-	Recovery     *Recovery `json:"recovery,omitempty"`
+	RetrySeconds int64 `json:"retrySeconds,omitempty"`
+	// StartSeconds is how long after its permit the command may still start, with everything its host has to prepare. Zero
+	// is one minute. A hold that lands meanwhile no longer reaches another host.
+	StartSeconds int64 `json:"startSeconds,omitempty"`
+	// Expires ends the operation if its command has not started by then, whatever the grants say.
+	Expires  time.Time `json:"expires,omitzero"`
+	Recovery *Recovery `json:"recovery,omitempty"`
+}
+
+// StartBy is the last moment at which a command permitted now may start. It is always finite. The permit and the
+// operation can each end it sooner.
+func (t *Transition) StartBy(now, permitted time.Time) time.Time {
+	by := now.Add(startWithin)
+	if t.StartSeconds > 0 {
+		by = now.Add(time.Duration(t.StartSeconds) * time.Second)
+	}
+	for _, end := range []time.Time{permitted, t.Expires} {
+		if !end.IsZero() && end.Before(by) {
+			by = end
+		}
+	}
+	return by
+}
+
+func (t *Transition) expired(now time.Time) bool {
+	return !t.Expires.IsZero() && !now.Before(t.Expires)
 }
 
 func (t *Transition) limit() time.Duration { return time.Duration(t.DeadlineSeconds) * time.Second }
@@ -244,7 +268,7 @@ func (t *Transition) Validate() error {
 	if t.ID == "" || t.Reason == "" || t.Subject == "" || len(t.Changes) == 0 {
 		return errors.New("name the transition, its reason, its subject and each resource it changes")
 	}
-	if t.DeadlineSeconds <= 0 || t.RetrySeconds < 0 {
+	if t.DeadlineSeconds <= 0 || t.RetrySeconds < 0 || t.StartSeconds < 0 {
 		return errors.New("give the transition a deadline in seconds")
 	}
 	seen := map[Resource]bool{}
@@ -345,6 +369,9 @@ func (t *Transition) validateRecovery() error {
 	if err := r.Health.validate(); err != nil {
 		return fmt.Errorf("recovery: %w", err)
 	}
+	if err := t.reachable(); err != nil {
+		return err
+	}
 	if r.Restore == nil {
 		return nil
 	}
@@ -361,6 +388,28 @@ func (t *Transition) validateRecovery() error {
 		c.Action = RestoreAction
 		if !slices.ContainsFunc(r.Restore.Binding.Writes, func(w Reach) bool { return w.covers(c) }) {
 			return fmt.Errorf("recovery: binding %s is not approved to %s", r.Restore.Binding.ID, c.Authority())
+		}
+	}
+	return nil
+}
+
+// reachable refuses a recovery that the host of the command could not carry out from its own record.
+func (t *Transition) reachable() error {
+	home := t.Apply.Binding
+	calls := []Call{t.Recovery.Health.Call}
+	for _, c := range t.Changes {
+		calls = append(calls, c.Read.Call)
+	}
+	if t.Recovery.Restore != nil {
+		calls = append(calls, *t.Recovery.Restore)
+	}
+	if t.Recovery.Compatible != nil {
+		calls = append(calls, t.Recovery.Compatible.Call)
+	}
+	for _, call := range calls {
+		b := call.Binding
+		if b.Host != home.Host || b.Revision != home.Revision || b.Environment != home.Environment {
+			return fmt.Errorf("recovery: binding %s does not run where %s does, with the same files", b.ID, home.ID)
 		}
 	}
 	return nil

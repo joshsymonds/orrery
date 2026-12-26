@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
+	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -11,6 +13,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
+	"github.com/joshsymonds/orrery/internal/delivery/rollout"
 	"github.com/joshsymonds/orrery/internal/delivery/selection"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
@@ -213,6 +216,7 @@ func (s *state) shelve(r *v1.Release) {
 		s.record.Rollouts[r.Candidate+"@"+r.Batch] = data
 		delete(s.record.Rollouts, r.Candidate)
 	}
+	s.shelveLedger(r)
 }
 
 // withdraw removes a Release that wrote nothing. Its Shipper is responsible
@@ -220,6 +224,16 @@ func (s *state) shelve(r *v1.Release) {
 func (s *state) withdraw(r *v1.Release) {
 	s.Releases = slices.DeleteFunc(s.Releases, func(other *v1.Release) bool { return other == r })
 	delete(s.record.Rollouts, r.Candidate)
+	s.shelveLedger(r)
+}
+
+// shelveLedger keeps the refused intents of an ended Release, so that the next
+// one starts with a plan of its own.
+func (s *state) shelveLedger(r *v1.Release) {
+	if data := s.record.Ledgers[r.Candidate]; data != nil && r.Host == "" {
+		s.record.Ledgers[r.Candidate+"@"+cmp.Or(r.Batch, "withdrawn")] = data
+		delete(s.record.Ledgers, r.Candidate)
+	}
 }
 
 // outdated reports the plan of a batch that was set aside before it wrote
@@ -562,7 +576,7 @@ func (s *state) instruct(op string, i *v1.ShippingInstruction, l *lane, now time
 	}
 	if !decides(i) {
 		return invalid("say what the instruction does: hold, waitSeconds, limit, windows, ignoreWindows, approve, " +
-			"withdraw or dissolve")
+			"effects, binding, withdraw or dissolve")
 	}
 	if b := l.batch(i.Dissolve); i.Dissolve != "" && (b == nil || !unfinished(b)) {
 		return invalid("name an unfinished batch to dissolve")
@@ -570,7 +584,7 @@ func (s *state) instruct(op string, i *v1.ShippingInstruction, l *lane, now time
 	if i.Until != 0 && i.Until <= i.From || i.GetWaitSeconds() < 0 || i.GetLimit() < 0 {
 		return invalid("give the instruction an end after its start and no negative setting")
 	}
-	if err := validTiming(windows(i.Windows), 0, 0); err != nil {
+	if err := cmp.Or(validTiming(windows(i.Windows), 0, 0), validEffects(i)); err != nil {
 		return invalid(err.Error())
 	}
 	s.Instructions = append(s.Instructions, i)
@@ -619,9 +633,34 @@ func inEffect(all []*v1.ShippingInstruction) []string {
 	return out
 }
 
+// validEffects refuses a permission or an approval that leaves its meaning open.
+func validEffects(i *v1.ShippingInstruction) error {
+	reach := rollout.Binding{ID: "effects", Command: []string{"effects"}}
+	for _, e := range i.Effects {
+		reach.Writes = append(reach.Writes, rollout.Reach{Kind: e.Kind, ID: e.Id, Action: e.Action})
+	}
+	if err := reach.Validate(); err != nil {
+		return fmt.Errorf("name each effect: %w", err)
+	}
+	if i.Binding == nil {
+		return nil
+	}
+	if i.Hold {
+		return errors.New("a hold approves no command")
+	}
+	return errors.Join(instructed(i.Binding).Validate())
+}
+
+// queues reports an instruction about when work ships. One that only permits
+// effects or approves a command puts no project into the queue.
+func queues(i *v1.ShippingInstruction) bool {
+	return i.Hold && len(i.Effects) == 0 || i.WaitSeconds != nil || i.Limit != nil || len(i.Windows) > 0 ||
+		i.IgnoreWindows || len(i.Approve) > 0 || i.Withdraw != "" || i.Dissolve != ""
+}
+
 func decides(i *v1.ShippingInstruction) bool {
 	return i.Hold || i.WaitSeconds != nil || i.Limit != nil || len(i.Windows) > 0 || i.IgnoreWindows ||
-		len(i.Approve) > 0 || i.Withdraw != "" || i.Dissolve != ""
+		len(i.Approve) > 0 || i.Withdraw != "" || i.Dissolve != "" || len(i.Effects) > 0 || i.Binding != nil
 }
 
 func windows(all []*v1.ShippingWindow) []selection.Window {

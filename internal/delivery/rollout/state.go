@@ -147,6 +147,8 @@ type Stop struct {
 	// Changed is set when the destination held something else than expected. A Retry of a file publication then expects
 	// what it holds. A Transition needs a replacement for that.
 	Changed bool `json:"changed,omitempty"`
+	// Expired is set when a Transition ended before its command could start. Only a replacement goes on.
+	Expired bool `json:"expired,omitempty"`
 }
 
 // Wait is something that can change without a Decision.
@@ -238,7 +240,7 @@ func (s State) Status() Status {
 			view.Outstanding = append(view.Outstanding, e.Destination)
 		}
 		if e.Receipt != nil || !optional {
-			view.Health = worse(view.Health, e.health())
+			view.Health = Worse(view.Health, e.health())
 		}
 	}
 	for _, w := range s.Waits {
@@ -287,8 +289,8 @@ func (s State) Receipts() []Receipt {
 	return receipts
 }
 
-// worse returns the outcome that says more against going on.
-func worse(a, b Outcome) Outcome {
+// Worse returns the outcome that says more against going on.
+func Worse(a, b Outcome) Outcome {
 	order := []Outcome{Healthy, Pending, Unknown, Failed}
 	return order[max(slices.Index(order, a), slices.Index(order, b))]
 }

@@ -26,7 +26,7 @@ type Commands interface {
 	// that names the operation in the way.
 	Claim(ctx context.Context, operation string, resources []Resource) error
 	// Commit makes the claims outlast their holder, and fails if another operation has taken one over.
-	Commit(ctx context.Context, operation string) error
+	Commit(ctx context.Context, operation string, resources []Resource) error
 	// Free ends the claims of an operation. It is harmless without any.
 	Free(ctx context.Context, operation string) error
 	// Prepare makes everything ready for the command under this durable identity, and starts nothing.
@@ -55,7 +55,7 @@ type Authority struct {
 
 // Start is the permission that a dispatched command carries with it.
 type Start struct {
-	// By is the last moment at which the command may start.
+	// By is the last moment at which the command may start. It is never zero.
 	By time.Time
 	// RecoverAt is when the host judges for itself, if a recovery is planned.
 	RecoverAt time.Time
@@ -150,18 +150,42 @@ func (l *Ledger) admits(t *Transition) error {
 	if t.Restores != "" {
 		return l.restorable(t)
 	}
+	return l.unclaimed(t)
+}
+
+// unclaimed refuses a write that another transition of the Release still owes, and one that is a restoration in all but
+// name.
+func (l *Ledger) unclaimed(t *Transition) error {
 	for n := range l.Transitions {
 		p := &l.Transitions[n]
 		if p.Transition.ID == t.Replaces || len(p.ReplacedBy) > 0 {
 			continue
 		}
 		for _, c := range t.Changes {
-			if p.Transition.change(c.Resource) != nil && p.receipt(c.Resource) == nil {
+			if p.Transition.change(c.Resource) != nil && p.Receipt(c.Resource) == nil {
 				return fmt.Errorf("%s has not settled %s, replace that transition", p.Transition.ID, c.Key())
 			}
 		}
 	}
+	for _, c := range t.Changes {
+		if by := l.replaced(c); by != "" {
+			return fmt.Errorf("%s would put back what %s replaced, so it must restore that transition", c.Key(), by)
+		}
+	}
 	return nil
+}
+
+// replaced names the transition whose write, the latest to the resource, took away the identity that c establishes.
+func (l *Ledger) replaced(c Change) string {
+	for _, p := range slices.Backward(l.Transitions) {
+		if held := p.Receipt(c.Resource); held != nil && held.Changed {
+			if p.Transition.Restores == "" && held.Before == c.Desired {
+				return p.Transition.ID
+			}
+			return ""
+		}
+	}
+	return ""
 }
 
 func (l *Ledger) restorable(t *Transition) error {
@@ -170,7 +194,7 @@ func (l *Ledger) restorable(t *Transition) error {
 		return fmt.Errorf("it restores %q, which is not in this release", t.Restores)
 	}
 	for _, c := range t.Changes {
-		held := p.receipt(c.Resource)
+		held := p.Receipt(c.Resource)
 		if held == nil || !held.Changed {
 			return fmt.Errorf("%s has no confirmed change of %s to undo", t.Restores, c.Key())
 		}
@@ -214,15 +238,15 @@ func (d Dispatcher) each(
 	if err != nil {
 		return l, err
 	}
-	if err := r.report(ctx); err != nil {
-		return r.saved, err
+	if failure := r.report(ctx); failure != nil {
+		return r.saved, failure
 	}
 	for n := range r.ledger.Transitions {
 		if err = ctx.Err(); err != nil {
 			return r.saved, fmt.Errorf("rollout: %w", context.Cause(ctx))
 		}
-		if err := step(r, ctx, &r.ledger.Transitions[n]); err != nil {
-			return r.saved, err
+		if failure := step(r, ctx, &r.ledger.Transitions[n]); failure != nil {
+			return r.saved, failure
 		}
 	}
 	return r.end(ctx, nil)
@@ -263,20 +287,41 @@ func (d Dispatcher) Decide(ctx context.Context, l Ledger, id string, decision De
 	return r.end(ctx, nil)
 }
 
-func (p *Progress) answer(decision Decision, now time.Time) error {
+// answerable says why a decision cannot be carried out.
+func (p *Progress) answerable(decision Decision) error {
+	if len(p.ReplacedBy) > 0 {
+		return errors.New("it was replaced")
+	}
+	if decision.Verify {
+		return p.verifiable()
+	}
 	a := p.outstanding()
 	switch {
-	case len(p.ReplacedBy) > 0:
-		return errors.New("it was replaced")
-	case decision.Verify && !p.Confirmed():
-		return errors.New("its effects are not confirmed, so there is nothing to verify again")
-	case decision.Verify && len(p.Transition.Probes) == 0:
-		return errors.New("it has no probe")
 	case decision.Settled != "" && (a == nil || !a.Returned):
 		return errors.New("no ended command has an unknown result")
-	case !decision.Verify && p.Stop == nil:
+	case p.Stop == nil:
 		return errors.New("nothing is stopped")
+	case p.Stop.Expired:
+		return errors.New("it expired, replace it")
 	}
+	return nil
+}
+
+func (p *Progress) verifiable() error {
+	if !p.Confirmed() {
+		return errors.New("its effects are not confirmed, so there is nothing to verify again")
+	}
+	if len(p.Transition.Probes) == 0 {
+		return errors.New("it has no probe")
+	}
+	return nil
+}
+
+func (p *Progress) answer(decision Decision, now time.Time) error {
+	if err := p.answerable(decision); err != nil {
+		return err
+	}
+	a := p.outstanding()
 	decision.Cleared, decision.At = p.Stop, now
 	p.Decisions = append(p.Decisions, decision)
 	if decision.Settled != "" {
@@ -287,7 +332,7 @@ func (p *Progress) answer(decision Decision, now time.Time) error {
 	if a != nil {
 		a.ReadBy = time.Time{}
 	}
-	if decision.Verify && p.health() == Healthy {
+	if decision.Verify && p.Health() == Healthy {
 		p.Verifications = append(p.Verifications, p.verification(now))
 	}
 	return nil
@@ -328,8 +373,8 @@ func (r *pass) report(ctx context.Context) error {
 }
 
 func (r *pass) record(ctx context.Context) error {
-	if err := r.save(ctx); err != nil {
-		return err
+	if failure := r.save(ctx); failure != nil {
+		return failure
 	}
 	return r.report(ctx)
 }

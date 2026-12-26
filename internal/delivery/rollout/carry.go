@@ -19,6 +19,9 @@ func (r *pass) carry(ctx context.Context, p *Progress) error {
 	if len(p.ReplacedBy) > 0 || p.Stop != nil || p.Done() {
 		return nil
 	}
+	if w := p.Wait; w != nil && !w.Refused && r.now().Before(w.Until) {
+		return nil
+	}
 	p.Wait = nil
 	if a := p.outstanding(); a != nil {
 		if err := r.follow(ctx, p, a); err != nil || p.Stop != nil || p.Wait != nil {
@@ -49,7 +52,7 @@ func (r *pass) refused(ctx context.Context, p *Progress, err error) error {
 
 // begin dispatches the command once everything it rests on holds.
 func (r *pass) begin(ctx context.Context, p *Progress) error {
-	if why := r.early(p); why != "" {
+	if why := r.early(p); why != "" && !p.Transition.expired(r.now()) {
 		return r.wait(ctx, p, Wait{Reason: why})
 	}
 	if len(p.Observed) == 0 || p.Transition.Apply == nil {
@@ -57,6 +60,14 @@ func (r *pass) begin(ctx context.Context, p *Progress) error {
 		if err != nil || done || p.Stop != nil || p.Wait != nil {
 			return err
 		}
+	}
+	return r.attempt(ctx, p)
+}
+
+// attempt takes the resources and dispatches the command, if everybody still allows that.
+func (r *pass) attempt(ctx context.Context, p *Progress) error {
+	if p.Transition.expired(r.now()) {
+		return r.expire(ctx, p)
 	}
 	if _, err := r.authorize(ctx, p); err != nil {
 		return r.refused(ctx, p, err)
@@ -76,6 +87,16 @@ func (r *pass) begin(ctx context.Context, p *Progress) error {
 		return err
 	}
 	return errors.Join(err, r.free(ctx, p))
+}
+
+// expire ends an operation that has written nothing.
+func (r *pass) expire(ctx context.Context, p *Progress) error {
+	why := "the operation expired at " + p.Transition.Expires.UTC().Format(time.RFC3339) + ", so nothing was written"
+	if err := r.stop(ctx, p, Failed, why, false); err != nil {
+		return err
+	}
+	p.Stop.Expired = true
+	return r.save(ctx)
 }
 
 func (r *pass) free(ctx context.Context, p *Progress) error {
@@ -113,7 +134,7 @@ func (l *Ledger) satisfied(id string) bool {
 		return p.Done()
 	}
 	for _, c := range p.Transition.Changes {
-		if p.receipt(c.Resource) == nil && !l.confirmed(c.Resource) {
+		if p.Receipt(c.Resource) == nil && !l.confirmed(c.Resource) {
 			return false
 		}
 	}
@@ -122,8 +143,8 @@ func (l *Ledger) satisfied(id string) bool {
 
 // present looks at the resources before any command, and confirms a state that is already as desired.
 func (r *pass) present(ctx context.Context, p *Progress) (bool, error) {
-	if err := r.read(ctx, p); err != nil {
-		return false, err
+	if failure := r.read(ctx, p); failure != nil {
+		return false, failure
 	}
 	if why := p.unread(); why != "" {
 		return false, r.wait(ctx, p, Wait{Reason: why, Offline: true, Until: r.later(p)})
@@ -192,8 +213,8 @@ func (r *pass) ready(ctx context.Context, p *Progress) (bool, error) {
 	if sound, stillErr := r.still(ctx, p); stillErr != nil || !sound {
 		return false, stillErr
 	}
-	if err := r.read(ctx, p); err != nil {
-		return false, err
+	if failure := r.read(ctx, p); failure != nil {
+		return false, failure
 	}
 	if why := p.unread(); why != "" {
 		return false, r.wait(ctx, p, Wait{Reason: why, Offline: true, Until: r.later(p)})
@@ -203,7 +224,7 @@ func (r *pass) ready(ctx context.Context, p *Progress) (bool, error) {
 	}
 	for _, c := range p.Transition.Changes {
 		held := p.identity(c.Resource)
-		if held == c.Expect || p.receipt(c.Resource) != nil && held == c.Desired {
+		if held == c.Expect || p.Receipt(c.Resource) != nil && held == c.Desired {
 			continue
 		}
 		return false, r.stop(ctx, p, Failed,
@@ -239,8 +260,8 @@ func (r *pass) still(ctx context.Context, p *Progress) (bool, error) {
 			continue
 		}
 		var result Result
-		if err := r.probe(ctx, &before.Transition, &result); err != nil {
-			return false, err
+		if failure := r.probe(ctx, &before.Transition, &result); failure != nil {
+			return false, failure
 		}
 		if result.Outcome != Healthy {
 			return false, r.stop(ctx, p, result.Outcome, id+" is no longer healthy: "+result.Detail, false)
@@ -258,21 +279,22 @@ func (r *pass) dispatch(ctx context.Context, p *Progress) error {
 		Attempt: Attempt{At: r.now(), Outcome: Intended}, Execution: p.next(), Prior: slices.Clone(p.Observed),
 	})
 	a := p.latest()
-	if err := r.save(ctx); err != nil {
-		return err
+	if failure := r.save(ctx); failure != nil {
+		return failure
 	}
 	permit, err := r.authorize(ctx, p)
 	if err == nil {
-		err = r.Commands.Commit(ctx, p.Operation)
+		err = r.Commands.Commit(ctx, p.Operation, p.Transition.Resources())
 	}
 	if err != nil {
 		a.close(NotApplied, err.Error(), r.now())
 		return r.refused(ctx, p, err)
 	}
 	a.Grants, a.Approvals = permit.Grants, permit.Approvals
-	start := Start{By: r.now().Add(startWithin)}
-	if !permit.Expires.IsZero() && permit.Expires.Before(start.By) {
-		start.By = permit.Expires
+	start := Start{By: p.Transition.StartBy(r.now(), permit.Expires)}
+	if !r.now().Before(start.By) {
+		a.close(NotApplied, "the operation expired after its intent was saved", r.now())
+		return r.expire(ctx, p)
 	}
 	r.unattended(ctx, p, a, &start)
 	if err = r.Commands.Dispatch(ctx, *p, *a, start); err != nil {
@@ -324,8 +346,8 @@ func (r *pass) follow(ctx context.Context, p *Progress, a *Dispatch) error {
 	}
 	if ended.NotStarted {
 		a.close(NotApplied, "the command was not started", r.now())
-		if err := r.free(ctx, p); err != nil {
-			return err
+		if failure := r.free(ctx, p); failure != nil {
+			return failure
 		}
 		if ended.Detail == "" {
 			return r.record(ctx)
@@ -341,16 +363,16 @@ func (r *pass) follow(ctx context.Context, p *Progress, a *Dispatch) error {
 	if a.ReadBy.IsZero() {
 		a.ReadBy = r.now().Add(p.Transition.limit())
 	}
-	if err := r.save(ctx); err != nil {
-		return err
+	if failure := r.save(ctx); failure != nil {
+		return failure
 	}
 	return r.reconcile(ctx, p, a)
 }
 
 // reconcile compares a fresh reading with what was there before the command and with what was desired.
 func (r *pass) reconcile(ctx context.Context, p *Progress, a *Dispatch) error {
-	if err := r.read(ctx, p); err != nil {
-		return err
+	if failure := r.read(ctx, p); failure != nil {
+		return failure
 	}
 	if a.Recovered != nil && a.Recovered.Outcome != Healthy {
 		return r.recovered(ctx, p, a)
@@ -361,6 +383,10 @@ func (r *pass) reconcile(ctx context.Context, p *Progress, a *Dispatch) error {
 	}
 	if foreign == "" && a.ExitCode == 0 && r.waits(p, a) {
 		return r.wait(ctx, p, Wait{Reason: "waits for " + left, Until: r.now().Add(p.Transition.pause())})
+	}
+	if why := p.unread(); foreign == "" && why != "" && r.now().Before(a.ReadBy) {
+		// A failed observation says nothing about the write, so it is repeated before anybody has to decide.
+		return r.wait(ctx, p, Wait{Reason: why, Offline: true, Until: r.later(p)})
 	}
 	if foreign == "" && a.Outcome == Unknown && p.repeats() {
 		a.close(NotApplied, "settled without "+left, r.now())
@@ -403,8 +429,8 @@ func (r *pass) unfinished(ctx context.Context, p *Progress, a *Dispatch) error {
 		if p.unread() == "" {
 			outcome = Failed
 		}
-		if err := r.free(ctx, p); err != nil {
-			return err
+		if failure := r.free(ctx, p); failure != nil {
+			return failure
 		}
 	}
 	return r.stop(ctx, p, outcome, a.Detail, false)
@@ -477,8 +503,8 @@ func (r *pass) recovered(ctx context.Context, p *Progress, a *Dispatch) error {
 	}
 	a.close(Unknown, "while the controller was away: "+a.Recovered.Detail+"; "+p.found(), r.now())
 	if p.settled() {
-		if err := r.free(ctx, p); err != nil {
-			return err
+		if failure := r.free(ctx, p); failure != nil {
+			return failure
 		}
 	}
 	return r.stop(ctx, p, outcome, a.Detail, false)
@@ -486,7 +512,7 @@ func (r *pass) recovered(ctx context.Context, p *Progress, a *Dispatch) error {
 
 // receive writes one receipt, once.
 func (r *pass) receive(p *Progress, c Change, changed, reconciled bool) {
-	if p.receipt(c.Resource) != nil {
+	if p.Receipt(c.Resource) != nil {
 		return
 	}
 	seen := p.reading(c.Resource)
@@ -513,8 +539,8 @@ func (r *pass) confirm(ctx context.Context, p *Progress, reconciled bool) error 
 		a.close(Confirmed, a.Detail, r.now())
 	}
 	if p.Transition.Recovery == nil {
-		if err := r.free(ctx, p); err != nil {
-			return err
+		if failure := r.free(ctx, p); failure != nil {
+			return failure
 		}
 	}
 	return r.record(ctx)
@@ -590,7 +616,7 @@ func (r *pass) look(ctx context.Context, t *Transition) ([]Reading, error) {
 				n, answers = len(answers), append(answers, one)
 			}
 			reading := Reading{Resource: c.Resource, Execution: answers[n].execution, At: r.now()}
-			reading.Identity, reading.Detail = c.Read.identity(answers[n].result, answers[n].err)
+			reading.Identity, reading.Detail = c.Read.Identity(answers[n].result, answers[n].err)
 			seen = append(seen, reading)
 		}
 	}); failure != nil {
@@ -616,8 +642,8 @@ func (q Read) expression() (*regexp.Regexp, error) {
 	return compiled, nil
 }
 
-// identity takes the identity from the output of a successful run, or says why there is none.
-func (q Read) identity(result capture.Result, err error) (identity, detail string) {
+// Identity takes the identity from the output of a successful run, or says why there is none.
+func (q Read) Identity(result capture.Result, err error) (identity, detail string) {
 	text := strings.TrimSpace(result.Text)
 	switch {
 	case err != nil:
@@ -625,7 +651,7 @@ func (q Read) identity(result capture.Result, err error) (identity, detail strin
 	case result.ExitCode != 0:
 		return "", fmt.Sprintf("the observation exited with %d: %s", result.ExitCode, brief(text))
 	case result.Truncated:
-		return "", "the observation printed too much"
+		return "", "the output of the observation is incomplete"
 	case text == "" && q.EmptyIsAbsent:
 		return absent, ""
 	case text == "":

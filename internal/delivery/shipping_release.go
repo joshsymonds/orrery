@@ -70,6 +70,9 @@ func (c *Controller) releases(ctx context.Context, s *state) error {
 	// A long step inside one Release reads the record again.
 	for _, k := range slices.Clone(s.Candidates) {
 		id := k.Submission.Id
+		if err := c.operate(ctx, s, id); err != nil {
+			return err
+		}
 		r := s.release(id)
 		recorded, err := s.rollout(id)
 		if err != nil {
@@ -127,7 +130,11 @@ func (s *state) course(r *v1.Release, recorded *rollout.State) course {
 func (s *state) uncertain() bool {
 	return slices.ContainsFunc(s.Releases, func(r *v1.Release) bool {
 		recorded, err := s.rollout(r.Candidate)
-		return err == nil && recorded != nil && recorded.Uncertain() && s.course(r, recorded) == readsBack
+		if err == nil && recorded != nil && recorded.Uncertain() && s.course(r, recorded) == readsBack {
+			return true
+		}
+		l, err := s.guarded(r.Candidate)
+		return err == nil && l.Uncertain()
 	})
 }
 
@@ -440,6 +447,11 @@ func (h *shipment) outside(ctx context.Context, step func()) error {
 		defer h.s.gate.Lock()
 		step()
 	}()
+	return h.refresh(ctx, func(s *state) bool { return s.record.Rollouts[h.r.Candidate] != nil })
+}
+
+// refresh reads the record again after its gate was given up.
+func (h *shipment) refresh(ctx context.Context, stands func(*state) bool) error {
 	fresh, err := h.c.load(context.WithoutCancel(ctx), h.s.id)
 	if err != nil {
 		return err
@@ -447,7 +459,7 @@ func (h *shipment) outside(ctx context.Context, step func()) error {
 	fresh.publishProfile = h.s.publishProfile
 	*h.s = *fresh
 	r := h.s.release(h.r.Candidate)
-	if r == nil || h.s.record.Rollouts[r.Candidate] == nil {
+	if r == nil || !stands(h.s) {
 		return errors.New("the Release was withdrawn meanwhile")
 	}
 	h.r, h.k = r, h.s.candidate(r.Candidate)
@@ -468,6 +480,15 @@ func (h *shipment) Save(ctx context.Context, state rollout.State) error {
 	}
 	h.s.record.Rollouts[h.r.Candidate] = data
 	mirror(h.r, state)
+	if len(h.s.record.Ledgers[h.r.Candidate]) > 0 {
+		l, ledgerErr := h.s.guarded(h.r.Candidate)
+		if ledgerErr != nil {
+			return ledgerErr
+		}
+		if failure := h.s.mirrorTransitions(h.r, &l); failure != nil {
+			return failure
+		}
+	}
 	return h.c.save(ctx, h.s)
 }
 
@@ -835,24 +856,41 @@ func (c *Controller) steer(ctx context.Context, s *state, actor, op string, d *v
 	if r.Host != "" {
 		return stale("this Release is carried out by " + r.Host + "; decide there")
 	}
+	if d.Transition != "" {
+		return c.decideTransition(ctx, s, actor, op, d)
+	}
+	if d.Settled != "" || d.Verify && len(d.Rollback) > 0 {
+		return invalid("name a transition to settle, and verify or roll back, not both")
+	}
 	recorded, err := s.rollout(d.Candidate)
 	if err != nil {
 		return err
 	}
-	if recorded == nil && len(d.Rollback) == 0 && r.Execution == "" && (r.Builds > 0 || k.Submission.Package != nil) {
-		return c.rebuild(ctx, s, r, k)
-	}
 	if recorded == nil {
-		return stale("the project's policy defines no staged rollout; publish again to reconcile a destination")
+		return c.steerBuild(ctx, s, r, k, d)
 	}
 	if c.busy(s, r) {
 		return stale("a health check or an activation of this Release runs now; decide when it ends")
 	}
-	choice := rollout.Decision{ID: op, Actor: actor, Reason: capture.Summary(d.Reason)}
+	choice := rollout.Decision{ID: op, Actor: actor, Reason: capture.Summary(d.Reason), Verify: d.Verify}
 	for _, dest := range d.Rollback {
 		choice.Rollback = append(choice.Rollback, destinationID(recorded.Plan, dest))
 	}
 	return answerStop(ctx, c.engine(s, r, k), *recorded, choice)
+}
+
+// steerBuild answers a Release whose rollout was never planned.
+func (c *Controller) steerBuild(
+	ctx context.Context,
+	s *state,
+	r *v1.Release,
+	k *v1.Candidate,
+	d *v1.RolloutDecision,
+) error {
+	if len(d.Rollback) == 0 && r.Execution == "" && (r.Builds > 0 || k.Submission.Package != nil) {
+		return c.rebuild(ctx, s, r, k)
+	}
+	return stale("the project's policy defines no staged rollout; publish again to reconcile a destination")
 }
 
 // answerStop has a rollout look again, or restore what the decision names.
@@ -874,8 +912,10 @@ func answerStop(ctx context.Context, e rollout.Engine, recorded rollout.State, c
 func (c *Controller) armRollouts(s *state) {
 	var next int64
 	for _, r := range s.Releases {
-		if at := c.nextLook(s, r); at != 0 && (next == 0 || at < next) {
-			next = at
+		for _, at := range []int64{c.nextLook(s, r), c.operationLook(s, r)} {
+			if at != 0 && (next == 0 || at < next) {
+				next = at
+			}
 		}
 	}
 	var wake time.Time

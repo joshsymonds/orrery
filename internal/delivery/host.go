@@ -35,6 +35,8 @@ type job struct {
 	Argv       []string           `json:"argv"`
 	Artifact   string             `json:"artifact"`
 	Prepare    bool               `json:"prepare"`
+	// runs counts the commands of a recovery in this process.
+	runs int
 }
 
 type preparation struct {
@@ -152,12 +154,28 @@ func work(dir string) error {
 		ctx, stop = clock.WithTimeout(ctx, clk, left)
 		defer stop()
 	}
+	if j.late(clk) {
+		return persist(filepath.Join(dir, "receipt"), j.failure(clk, notStarted))
+	}
 	if exists(dir, "cancel") {
 		cancel()
 	}
 	go watchStop(ctx, dir, cancel)
+	return j.carryOut(ctx, clk, dir)
+}
+
+// carryOut runs the command, leaves its receipt and watches over the result if
+// that was planned.
+func (j *job) carryOut(ctx context.Context, clk clock.Clock, dir string) error {
 	result := j.execute(ctx, clk)
-	return persist(filepath.Join(dir, "receipt"), result)
+	if err := persist(filepath.Join(dir, "receipt"), result); err != nil {
+		return err
+	}
+	if outcomeOf(result).NotStarted {
+		// There is nothing to watch over, and another attempt may follow.
+		return nil
+	}
+	return j.supervise(clk, dir) //nolint:contextcheck // Stopping the command does not stop the watch over its result.
 }
 
 func watchStop(ctx context.Context, dir string, cancel context.CancelFunc) {
@@ -305,18 +323,18 @@ func (c *Controller) probe(ctx context.Context, dir, execution string) (*receipt
 	}
 	lock, err := holder.Lock(filepath.Join(dir, "lock"))
 	if errors.Is(err, holder.ErrLocked) {
-		return nil, errAwait
+		if !exists(dir, "receipt") {
+			return nil, errAwait
+		}
+		// The command has ended, and its host still watches over the result.
+		return watched(dir, execution, true)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("contact command host: %w", err)
 	}
 	defer lock.Close()
 	if exists(dir, "receipt") {
-		var r receipt
-		if failure := readPrivate(filepath.Join(dir, "receipt"), &r); failure != nil || r.Execution != execution {
-			return lostReceipt("Unverifiable receipt. Inspect original execution."), nil
-		}
-		return &r, nil
+		return watched(dir, execution, false)
 	}
 	if exists(dir, "accepted") {
 		lost := lostReceipt("Execution lost after acceptance. Inspect effects and fence before retrying.")

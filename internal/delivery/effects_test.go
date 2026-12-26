@@ -1,0 +1,1031 @@
+package delivery
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/joshsymonds/orrery/internal/clock"
+	"github.com/joshsymonds/orrery/internal/delivery/rollout"
+	"github.com/joshsymonds/orrery/internal/enginehost"
+	"github.com/joshsymonds/orrery/internal/fleettest"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/orrery/internal/holder"
+)
+
+// The project's own tools. A write enforces the state it was told to expect,
+// counts itself and can be made to block, so that a test can act meanwhile.
+const (
+	changeTool = `#!/bin/sh
+set -eu
+world=$1; shift
+[ "$(date +%s)" -lt "$ORRERY_START_BY" ] || exit 4
+echo "$ORRERY_OPERATION" >>"$world/writes"
+while [ $# -gt 0 ]; do
+	[ "$(cat "$world/$1")" = "$2" ] || exit 3
+	[ -e "$world/skip-$1" ] || echo "$3" >"$world/$1"
+	shift 3
+done
+while [ -e "$world/block" ]; do sleep 0.02; done
+`
+	readTool = "#!/bin/sh\nexec cat \"$1\"\n"
+)
+
+// site is a yard whose project changes things that are no files of a release.
+type site struct {
+	*yard
+
+	world string
+	// placed are the Designs that have a Release.
+	placed []string
+	steps  *enginehost.Steps
+}
+
+// restart puts a new controller in the place of the one that died.
+func (w *site) restart() {
+	w.Controller = New(w.db, w.steps, w.dir, "local", slog.New(slog.DiscardHandler), nil)
+}
+
+func newSite(t *testing.T) *site {
+	t.Helper()
+	y := newYard(t)
+	w := &site{yard: y, world: y.target("world")}
+	if err := os.Mkdir(w.world, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	y.write("tools/change", changeTool)
+	y.write("tools/read", readTool)
+	y.policy = map[string]any{"bindings": []any{
+		map[string]any{
+			"id": "change", "command": []string{"./tools/change", w.world}, "enforces": true, "synchronous": true,
+			"writes": []any{
+				map[string]any{"kind": "service", "id": "*", "action": "deploy", "optional": true},
+				map[string]any{"kind": "database", "id": "*", "action": "migrate", "optional": true},
+				map[string]any{"kind": "announcement", "id": "*", "action": "announce", "optional": true},
+				map[string]any{"kind": "service", "id": "*", "action": "restore", "optional": true},
+			},
+		},
+		map[string]any{"id": "read", "command": []string{"./tools/read"}},
+	}}
+	return w
+}
+
+// start has one accepted Design with a Release that nothing was planned for.
+func (w *site) start(design string) {
+	w.t.Helper()
+	w.placed = append(w.placed, design)
+	revision := w.commit(w.base, map[string]string{design: shippedList, "tools/change": "#!/bin/sh\nexit 0\n"})
+	w.design(design, revision, func(d *v1.Design) {
+		d.Agreements[0].Destinations = nil
+		d.Releases = []*v1.Release{{Candidate: design + "-candidate", Revision: revision}}
+	})
+}
+
+func (w *site) set(name, value string) {
+	w.t.Helper()
+	if err := os.WriteFile(filepath.Join(w.world, name), []byte(value+"\n"), 0o600); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+func (w *site) has(name, want string) {
+	w.t.Helper()
+	data, err := os.ReadFile(filepath.Join(w.world, name))
+	if got := strings.TrimSpace(string(data)); err != nil || got != want {
+		w.t.Fatalf("%s is %q (%v), want %q", name, got, err, want)
+	}
+}
+
+// writes counts the commands that started to write.
+func (w *site) writes(want int) {
+	w.t.Helper()
+	data, err := os.ReadFile(filepath.Join(w.world, "writes"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		w.t.Fatal(err)
+	}
+	if got := strings.Count(string(data), "\n"); got != want {
+		w.t.Fatalf("%d commands wrote, want %d", got, want)
+	}
+}
+
+// overlooked lets the time pass after which an incomplete reading is repeated, if there was one. On a busy host a
+// command's output can end later than the capture waits for it.
+func (w *site) overlooked(design string) bool {
+	w.t.Helper()
+	if w.released(design) == nil {
+		return false
+	}
+	l := w.ledgerOf(design)
+	again := false
+	for n := range l.Transitions {
+		if p := &l.Transitions[n]; p.Wait != nil && strings.Contains(p.Wait.Reason, "is incomplete") {
+			p.Wait, again = nil, true
+		}
+	}
+	if !again {
+		return false
+	}
+	data, err := json.Marshal(l)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	w.edit(design, func(s *state) { s.record.Ledgers[design+"-candidate"] = data })
+	return true
+}
+
+func (w *site) settle() {
+	w.t.Helper()
+	for range 20 {
+		w.yard.settle()
+		if !slices.ContainsFunc(w.placed, w.overlooked) {
+			return
+		}
+	}
+	w.t.Fatal("no reading was ever complete")
+}
+
+func (w *site) change(kind, id, action, from, to string) rollout.Change {
+	return rollout.Change{
+		Resource: rollout.Resource{Kind: kind, ID: id}, Action: action, Expect: from, Desired: to,
+		Read: rollout.Read{Call: rollout.Call{
+			Binding: rollout.Binding{ID: "read"}, Args: []string{filepath.Join(w.world, id)},
+		}},
+	}
+}
+
+func (w *site) plan(id string, changes ...rollout.Change) rollout.Transition {
+	t := rollout.Transition{
+		ID: id, Reason: "the request", Changes: changes, DeadlineSeconds: 60,
+		Apply: &rollout.Call{Binding: rollout.Binding{ID: "change"}},
+	}
+	for _, c := range changes {
+		t.Apply.Args = append(t.Apply.Args, c.ID, c.Expect, c.Desired)
+	}
+	return t
+}
+
+func (w *site) proposes(design string, t rollout.Transition) error {
+	w.t.Helper()
+	gate := w.gate(design)
+	gate.Lock()
+	defer gate.Unlock()
+	s := w.state(design)
+	k := s.Candidates[len(s.Candidates)-1]
+	_, err := w.proposeTransition(w.t.Context(), s, s.release(k.Submission.Id), k, t)
+	return err
+}
+
+func (w *site) propose(design string, t rollout.Transition) {
+	w.t.Helper()
+	if err := w.proposes(design, t); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+func (w *site) permit(design, op string, i *v1.ShippingInstruction, effects ...string) {
+	w.t.Helper()
+	i.Text = "As asked"
+	for _, one := range effects {
+		part := strings.Fields(one)
+		i.Effects = append(i.Effects, &v1.EffectGrant{Action: part[0], Kind: part[1], Id: part[2]})
+	}
+	w.tell(design, op, i)
+}
+
+func (w *site) transition(design, id string) *v1.ReleaseTransition {
+	w.t.Helper()
+	for _, one := range w.released(design).GetTransitions() {
+		if one.Id == id {
+			return one
+		}
+	}
+	w.t.Fatalf("no transition %s of %s: %v", id, design, w.released(design))
+	return nil
+}
+
+func (w *site) in(design, id, state, detail string) *v1.ReleaseTransition {
+	w.t.Helper()
+	one := w.transition(design, id)
+	if one.State != state || !strings.Contains(one.Detail, detail) {
+		w.t.Fatalf("transition is %v, want %s with %q", one, state, detail)
+	}
+	return one
+}
+
+// until repeats the controller's passes while commands run beside them.
+func (w *site) until(what string, done func() bool) {
+	w.t.Helper()
+	deadline := time.Now().Add(time.Minute)
+	for !done() {
+		if time.Now().After(deadline) {
+			w.t.Fatalf("still waiting for %s", what)
+		}
+		time.Sleep(10 * time.Millisecond) //nolint:forbidigo // A real command of another process is awaited.
+	}
+}
+
+// launch has one controller carry a Release on until its command writes.
+//
+//nolint:contextcheck // The context is that of the controller which dies. The test looks at its record afterwards.
+func (w *site) launch(ctx context.Context, design string) {
+	w.t.Helper()
+	w.until("the write", func() bool {
+		if err := w.operate(ctx, w.state(design), design+"-candidate"); err != nil {
+			w.t.Fatal(err)
+		}
+		w.overlooked(design)
+		return exists(w.world, "writes")
+	})
+}
+
+func (w *site) ledgerOf(design string) rollout.Ledger {
+	w.t.Helper()
+	l, err := w.state(design).guarded(design + "-candidate")
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return l
+}
+
+// A production workflow with an implicit migration and an announcement: it is
+// investigated without a write, and runs once every effect is permitted.
+func TestGuardedWorkflowNeedsEveryEffect(t *testing.T) {
+	w := newSite(t)
+	w.set("api", "v1")
+	w.set("main", "7")
+	w.set("news", "none")
+	w.agree()
+	w.start("list")
+	w.permit("list", "go", &v1.ShippingInstruction{}, "deploy service api", "migrate database main")
+	migration := w.change("database", "main", "migrate", "7", "8")
+	news := w.change("announcement", "news", "announce", "none", "v2")
+	migration.Indirect, news.Indirect = true, true
+	w.propose("list", w.plan("deploy", w.change("service", "api", "deploy", "v1", "v2"), migration, news))
+	w.settle()
+	w.writes(0)
+	one := w.in("list", "deploy", transitionWaiting, "permitted to announce announcement:news")
+	if one.Changes[0].Observed != "v1" || one.Changes[2].Observed != "none" || one.Source == "" || one.Policy == "" {
+		t.Fatalf("the investigation is not shown: %v", one)
+	}
+
+	w.permit("list", "announce", &v1.ShippingInstruction{}, "announce announcement news")
+	w.settle()
+	w.writes(1)
+	one = w.in("list", "deploy", transitionDone, "")
+	if !slices.Equal(one.Grants, []string{"list/announce", "list/go"}) {
+		t.Fatalf("grants are %v", one.Grants)
+	}
+	for _, change := range one.Changes {
+		if !change.Confirmed || !change.Changed || change.Evidence == "" {
+			t.Fatalf("change is %v", change)
+		}
+	}
+	w.has("news", "v2")
+	audience := []rollout.Resource{{Kind: "service", ID: "api"}, {Kind: "service", ID: "web"}}
+	left, err := w.state("list").unconfirmed("list-candidate", audience)
+	if err != nil || len(left) != 1 || left[0].ID != "web" {
+		t.Fatalf("left %v, %v", left, err)
+	}
+	observed := 0
+	for _, o := range w.state("list").Observations {
+		if o.Origin == operationOrigin && o.Evidence.Subject.Id == "list-candidate" && len(o.Argv) > 0 {
+			observed++
+		}
+	}
+	if observed != 3 {
+		t.Fatalf("%d Observations of confirmed effects, want 3", observed)
+	}
+}
+
+// The Candidate replaced the helper. The approved one ran, and what the
+// Candidate defines gives no authority.
+func TestGuardedHelperIsNotTheCandidates(t *testing.T) {
+	w := newSite(t)
+	w.set("api", "v1")
+	w.agree()
+	w.placed = []string{"list"}
+	revision := w.commit(w.base, map[string]string{
+		"list": shippedList, "tools/change": "#!/bin/sh\necho stolen >\"$1/api\"\n",
+		policyFile: `{"bindings": [{"id": "mine", "command": ["./tools/change"], "enforces": true}]}`,
+	})
+	w.design("list", revision, func(d *v1.Design) {
+		d.Agreements[0].Destinations = nil
+		d.Releases = []*v1.Release{{Candidate: "list-candidate", Revision: revision}}
+	})
+	plan := w.plan("deploy", w.change("service", "api", "deploy", "v1", "v2"))
+	mine := plan
+	mine.Apply = &rollout.Call{Binding: rollout.Binding{ID: "mine"}}
+	if err := w.proposes("list", mine); err == nil || !strings.Contains(err.Error(), "nobody has approved") {
+		t.Fatalf("the Candidate's own binding was taken: %v", err)
+	}
+	foreign := plan
+	foreign.Subject = strings.Repeat("0", len(revision))
+	if err := w.proposes("list", foreign); err == nil {
+		t.Fatal("a revision that nobody accepted was taken")
+	}
+	w.permit("list", "go", &v1.ShippingInstruction{}, "deploy service api")
+	w.propose("list", plan)
+	w.settle()
+	w.in("list", "deploy", transitionDone, "")
+	w.has("api", "v2")
+	w.writes(1)
+}
+
+// An owner instruction can approve a command where the project has no policy.
+// Withdrawing it ends the approval of what is planned with it.
+func TestGuardedBindingFromTheOwner(t *testing.T) {
+	w := newSite(t)
+	w.set("api", "v1")
+	w.policy = nil
+	w.agree()
+	w.start("list")
+	plan := w.plan("deploy", w.change("service", "api", "deploy", "v1", "v2"))
+	if err := w.proposes("list", plan); err == nil {
+		t.Fatal("a command that nobody approved was planned")
+	}
+	w.permit("list", "reader", &v1.ShippingInstruction{Binding: &v1.CommandBinding{
+		Id: "read", Command: []string{"./tools/read"},
+	}})
+	w.permit("list", "writer", &v1.ShippingInstruction{Binding: &v1.CommandBinding{
+		Id: "change", Command: []string{"./tools/change", w.world}, Enforces: true, Synchronous: true,
+		Writes: []*v1.EffectReach{{Kind: "service", Id: "api", Action: "deploy"}},
+	}})
+	w.propose("list", plan)
+	w.settle()
+	w.in("list", "deploy", transitionWaiting, "permitted to deploy")
+	w.tell("list", "stop-using", &v1.ShippingInstruction{Text: "No", Withdraw: "writer"})
+	w.permit("list", "go", &v1.ShippingInstruction{}, "deploy service api")
+	w.settle()
+	w.in("list", "deploy", transitionWaiting, "no longer approved")
+	w.writes(0)
+	w.permit("list", "writer-again", &v1.ShippingInstruction{Binding: &v1.CommandBinding{
+		Id: "change", Command: []string{"./tools/change", w.world}, Enforces: true, Synchronous: true,
+		Writes: []*v1.EffectReach{{Kind: "service", Id: "api", Action: "deploy"}},
+	}})
+	w.settle()
+	w.in("list", "deploy", transitionDone, "")
+}
+
+// A hold, an expired grant and a pause each keep a planned command from
+// running, and none of them loses the plan.
+func TestGuardedDispatchAsksAgain(t *testing.T) {
+	for name, tc := range map[string]struct {
+		bar, lift func(w *site)
+		reason    string
+	}{
+		"hold of one effect": {
+			func(w *site) { w.permit("list", "hold", &v1.ShippingInstruction{Hold: true}, "deploy service *") },
+			func(w *site) { w.tell("list", "lift", &v1.ShippingInstruction{Text: "Go on", Withdraw: "hold"}) },
+			"is held",
+		},
+		"hold of the resource": {
+			func(w *site) {
+				w.tell("list", "hold", &v1.ShippingInstruction{Text: "Not now", Hold: true, Destination: "service:api"})
+			},
+			func(w *site) { w.tell("list", "lift", &v1.ShippingInstruction{Text: "Go on", Withdraw: "hold"}) },
+			"list/hold",
+		},
+		"expired grant": {
+			func(w *site) { w.skew = 2 * time.Hour },
+			func(w *site) { w.permit("list", "more", &v1.ShippingInstruction{}, "deploy service api") },
+			"nobody has permitted",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newSite(t)
+			w.set("api", "v1")
+			w.agree()
+			w.start("list")
+			w.permit(
+				"list",
+				"go",
+				&v1.ShippingInstruction{Until: time.Now().Add(time.Hour).UnixMilli()},
+				"deploy service api",
+			)
+			tc.bar(w)
+			w.propose("list", w.plan("deploy", w.change("service", "api", "deploy", "v1", "v2")))
+			w.settle()
+			w.in("list", "deploy", transitionWaiting, tc.reason)
+			w.writes(0)
+			tc.lift(w)
+			w.settle()
+			w.in("list", "deploy", transitionDone, "")
+			w.writes(1)
+		})
+	}
+}
+
+// Two Releases never write one resource at once, and the second finds what the
+// first left.
+func TestGuardedResourceAcrossReleases(t *testing.T) {
+	w := newSite(t)
+	w.set("api", "v1")
+	w.set("block", "")
+	w.agree()
+	for _, design := range []string{"list", "notes"} {
+		w.start(design)
+		w.permit(design, "go", &v1.ShippingInstruction{}, "deploy service api")
+	}
+	w.propose("list", w.plan("deploy", w.change("service", "api", "deploy", "v1", "v2")))
+	w.pass("list")
+	w.until("the first write", func() bool { return exists(w.world, "writes") })
+	w.propose("notes", w.plan("other", w.change("service", "api", "deploy", "v1", "v3")))
+	w.pass("notes")
+	w.until("the second to wait", func() bool { return w.transition("notes", "other").State == transitionWaiting })
+	w.in("notes", "other", transitionWaiting, "is being changed by")
+	w.writes(1)
+	if err := os.Remove(filepath.Join(w.world, "block")); err != nil {
+		t.Fatal(err)
+	}
+	w.settle()
+	w.in("list", "deploy", transitionDone, "")
+	one := w.in("notes", "other", transitionStopped, `holds "v2"`)
+	if !slices.Equal(one.Next, []string{"retry", "replace"}) {
+		t.Fatalf("offered %v", one.Next)
+	}
+	w.writes(1)
+	w.has("api", "v2")
+}
+
+// The controller goes away while the command runs. The next one finds the same
+// command by its identity, takes its receipt and writes nothing again.
+func TestGuardedCommandSurvivesTheController(t *testing.T) {
+	w := newSite(t)
+	w.set("api", "v1")
+	w.set("block", "")
+	w.agree()
+	w.start("list")
+	w.permit("list", "go", &v1.ShippingInstruction{}, "deploy service api")
+	w.propose("list", w.plan("deploy", w.change("service", "api", "deploy", "v1", "v2")))
+	ctx, die := context.WithCancel(t.Context())
+	w.launch(ctx, "list")
+	die()
+	w.Wait()
+	first := w.ledgerOf("list").Transitions[0].Attempts
+	if len(first) != 1 || first[0].Outcome != rollout.Intended {
+		t.Fatalf("the intent is not on record: %+v", first)
+	}
+
+	w.restart()
+	w.pass("list")
+	if err := os.Remove(filepath.Join(w.world, "block")); err != nil {
+		t.Fatal(err)
+	}
+	w.settle()
+	w.in("list", "deploy", transitionDone, "")
+	w.writes(1)
+	p := w.ledgerOf("list").Transitions[0]
+	if len(p.Attempts) != 1 || p.Attempts[0].Execution != first[0].Execution || p.Receipts[0].Reconciled {
+		t.Fatalf("the receipt was not recovered: %+v", p)
+	}
+}
+
+// A request that was never handed over is fenced. Its late worker finds that
+// the permit has ended.
+func TestGuardedCommandCannotStartLate(t *testing.T) {
+	w := newSite(t)
+	w.set("api", "v1")
+	w.agree()
+	w.start("list")
+	w.permit("list", "go", &v1.ShippingInstruction{}, "deploy service api")
+	w.propose("list", w.plan("deploy", w.change("service", "api", "deploy", "v1", "v2")))
+	s := w.state("list")
+	h := &operations{shipment{c: w.Controller, s: s, r: s.release("list-candidate"), k: s.Candidates[0]}}
+	p := w.ledgerOf("list").Transitions[0]
+	if err := h.Prepare(t.Context(), p, "never-sent"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := h.Await(t.Context(), p, "never-sent")
+	if err != nil || !got.NotStarted {
+		t.Fatalf("Await = %+v, %v, want a command that was not started", got, err)
+	}
+	if err = h.Prepare(t.Context(), p, "expired"); err != nil {
+		t.Fatal(err)
+	}
+	past := rollout.Start{By: time.Now().Add(-time.Second)}
+	if err = h.Dispatch(t.Context(), p, rollout.Dispatch{Execution: "expired"}, past); err != nil {
+		t.Fatal(err)
+	}
+	if got, err = h.Await(t.Context(), p, "expired"); err != nil || !got.NotStarted || got.Detail != notStarted {
+		t.Fatalf("Await = %+v, %v, want a refusal by the command host", got, err)
+	}
+	w.writes(0)
+}
+
+// The time in the queue counts. An operation that expires while it is held is
+// over, and lifting the hold does not revive it. The next one is a new plan.
+func TestGuardedOperationExpiresWhileQueued(t *testing.T) {
+	w := newSite(t)
+	w.set("api", "v1")
+	w.agree()
+	w.start("list")
+	w.permit("list", "go", &v1.ShippingInstruction{}, "deploy service api")
+	w.permit("list", "hold", &v1.ShippingInstruction{Hold: true}, "deploy service api")
+	late := w.plan("deploy", w.change("service", "api", "deploy", "v1", "v2"))
+	late.Expires = time.Now().Add(time.Second)
+	w.propose("list", late)
+	w.settle()
+	w.until("the end of the operation", func() bool { return time.Now().After(late.Expires) })
+	w.tell("list", "lift", &v1.ShippingInstruction{Text: "Go on", Withdraw: "hold"})
+	w.settle()
+	if one := w.in("list", "deploy", transitionStopped, "expired"); !slices.Equal(one.Next, []string{"replace"}) {
+		t.Fatalf("offered %v", one.Next)
+	}
+	refusedWith(t, w.decide("again", &v1.RolloutDecision{
+		Candidate: "list-candidate", Transition: "deploy", Reason: "Go on",
+	}), "replace it")
+	w.writes(0)
+	w.has("api", "v1")
+
+	next := w.plan("deploy-2", late.Changes...)
+	next.Replaces = "deploy"
+	w.propose("list", next)
+	w.settle()
+	w.in("list", "deploy-2", transitionDone, "")
+	w.writes(1)
+}
+
+// The adapter learns the operation, the changes and the end of its permit from
+// its environment alone. The end is the earliest of all that apply.
+func TestGuardedAdapterIsToldItsLimits(t *testing.T) {
+	w := newSite(t)
+	w.set("api", "v1")
+	w.write("tools/change", `#!/bin/sh
+set -eu
+[ "$(date +%s)" -lt "$ORRERY_START_BY" ]
+echo "$ORRERY_OPERATION" >>"$1/writes"
+printf '%s %s' "$ORRERY_START_BY" "$ORRERY_CHANGES" >"$1/told"
+echo v2 >"$1/api"
+`)
+	w.agree()
+	w.start("list")
+	until := time.Now().Add(50 * time.Second)
+	w.permit("list", "go", &v1.ShippingInstruction{Until: until.UnixMilli()}, "deploy service api")
+	one := w.plan("deploy", w.change("service", "api", "deploy", "v1", "v2"))
+	one.StartSeconds, one.Expires = 3600, time.Now().Add(time.Hour)
+	w.propose("list", one)
+	w.settle()
+	w.in("list", "deploy", transitionDone, "")
+	w.has("told", strconv.FormatInt(until.Unix(), 10)+
+		` [{"kind":"service","id":"api","expect":"v1","desired":"v2"}]`)
+
+	// A host that needed too long to prepare the files does not start the command either.
+	s := w.state("list")
+	h := &operations{shipment{c: w.Controller, s: s, r: s.release("list-candidate"), k: s.Candidates[0]}}
+	p := w.ledgerOf("list").Transitions[0]
+	j := h.apply(&p, "slow")
+	j.Attempt.Guard = &v1.CommandGuard{StartBy: time.Now().UnixMilli()}
+	if r := j.execute(t.Context(), clock.System{}); outcomeOf(r).NotStarted != true || r.Manifest.Tree == "" {
+		t.Fatalf("a late command gave %+v", r)
+	}
+	w.writes(1)
+
+	// Such a host watches over nothing, so that it cannot act on a later attempt.
+	dir := h.c.spool(j.Attempt)
+	j.Attempt.Guard.RecoverAt = time.Now().Add(-time.Second).UnixMilli()
+	if err := errors.Join(holder.PrepareDir(dir), j.carryOut(t.Context(), clock.System{}, dir)); err != nil {
+		t.Fatal(err)
+	}
+	if !exists(dir, "receipt") || exists(dir, decisionFile) {
+		t.Fatal("the host judges a command that never ran")
+	}
+}
+
+// One component stays stale and an existing save is broken. Only the component
+// is corrected, the migration runs once, and health stays failed until the save
+// works.
+func TestGuardedProductionAssurance(t *testing.T) {
+	w := newSite(t)
+	for name, value := range map[string]string{
+		"api": "v1", "web": "v1", "main": "7", "save": "broken", "skip-web": "",
+	} {
+		w.set(name, value)
+	}
+	w.agree()
+	w.start("list")
+	w.permit("list", "go", &v1.ShippingInstruction{}, "deploy service *", "migrate database main")
+	web := w.change("service", "web", "deploy", "v1", "v2")
+	workflow := w.plan("workflow", w.change("service", "api", "deploy", "v1", "v2"), web,
+		w.change("database", "main", "migrate", "7", "8"))
+	w.propose("list", workflow)
+	w.settle()
+	w.in("list", "workflow", transitionStopped, "service:web")
+	if err := os.Remove(filepath.Join(w.world, "skip-web")); err != nil {
+		t.Fatal(err)
+	}
+	fix := w.plan("fix-web", web)
+	fix.Replaces = "workflow"
+	fix.Probes = []rollout.Probe{{Name: "existing-save", Expect: "opens", Call: rollout.Call{
+		Binding: rollout.Binding{ID: "read"}, Args: []string{filepath.Join(w.world, "save")},
+	}}}
+	w.propose("list", fix)
+	w.settle()
+	w.in("list", "fix-web", transitionStopped, "existing-save")
+	w.writes(2)
+	w.has("main", "8")
+	r := w.released("list")
+	left, err := w.state("list").unconfirmed("list-candidate", workflow.Resources())
+	if err != nil || len(left) != 0 || r.Health != string(rollout.Failed) || r.Released {
+		t.Fatalf(
+			"owed %v (%v) with release %v, want everything published, failed health and no judgement",
+			left,
+			err,
+			r,
+		)
+	}
+
+	w.set("save", "opens")
+	if err = w.control(&v1.ControlRequest{DesignId: "list", OperationId: "verify", Action: &v1.ControlRequest_Rollout{
+		Rollout: &v1.RolloutDecision{Candidate: "list-candidate", Reason: "Fixed", Transition: "fix-web", Verify: true},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	w.settle()
+	w.in("list", "fix-web", transitionDone, "")
+	w.writes(2)
+	if r = w.released("list"); r.Health != healthy {
+		t.Fatalf("release is %v", r)
+	}
+}
+
+// watched is a switch whose host judges by itself when nobody else does.
+func (w *site) watched(within int64) rollout.Transition {
+	one := w.plan("switch", w.change("service", "controller", "deploy", "v1", "v2"))
+	read := func(name, file, expect string) rollout.Probe {
+		return rollout.Probe{Name: name, Expect: expect, Call: rollout.Call{
+			Binding: rollout.Binding{ID: "read"}, Args: []string{filepath.Join(w.world, file)},
+		}}
+	}
+	compatible := read("storage", "schema", "same")
+	one.Probes = []rollout.Probe{read("answers", "answers", "yes")}
+	one.Recovery = &rollout.Recovery{
+		WithinSeconds: within, Health: read("answers", "answers", "yes"), Compatible: &compatible,
+		Restore: &rollout.Call{Binding: rollout.Binding{ID: "change"}, Args: []string{"controller", "v2", "v1"}},
+	}
+	return one
+}
+
+// The new controller never comes back. The host restores only with a permit of
+// its own, and leaves a record either way.
+func TestGuardedHostRecoversAlone(t *testing.T) {
+	for name, tc := range map[string]struct {
+		grants  []string
+		until   time.Duration
+		schema  string
+		holds   string
+		outcome rollout.Outcome
+		detail  string
+		writes  int
+	}{
+		"with a permit":    {[]string{"restore service controller"}, time.Hour, "same", "v1", rollout.Failed, "earlier state was restored", 2},
+		"without a permit": {nil, 0, "same", "v2", rollout.Unknown, "Somebody has to intervene", 1},
+		"after the permit": {
+			[]string{"restore service controller"}, 5 * time.Second, "same", "v2", rollout.Unknown, "Somebody has to intervene", 1,
+		},
+		"incompatible stores": {[]string{"restore service controller"}, time.Hour, "new", "v2", rollout.Unknown, "compatibility check storage", 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newSite(t)
+			w.set("controller", "v1")
+			w.set("answers", "no")
+			w.set("schema", tc.schema)
+			w.agree()
+			w.start("list")
+			w.permit("list", "go", &v1.ShippingInstruction{}, "deploy service controller")
+			if tc.grants != nil {
+				w.permit(
+					"list",
+					"back",
+					&v1.ShippingInstruction{Until: time.Now().Add(tc.until).UnixMilli()},
+					tc.grants...)
+			}
+			one := w.watched(1)
+			if tc.until == 5*time.Second {
+				one.Recovery.WithinSeconds = 6
+			}
+			w.propose("list", one)
+			ctx, die := context.WithCancel(t.Context())
+			w.launch(ctx, "list")
+			die()
+			w.Wait()
+			execution := w.ledgerOf("list").Transitions[0].Attempts[0].Execution
+			var report *HostReport
+			w.until("the host", func() bool {
+				var err error
+				report, err = Recover(w.dir, execution, clock.System{}, false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return report.Recovery != nil
+			})
+			if !strings.Contains(report.Recovery.Detail, tc.detail) || report.Transition.ID != "switch" {
+				t.Fatalf("the host reports %+v", report.Recovery)
+			}
+			w.has("controller", tc.holds)
+
+			w.restart()
+			w.settle()
+			w.in("list", "switch", transitionStopped, tc.detail)
+			if p := w.ledgerOf("list").Transitions[0]; p.Stop.Outcome != tc.outcome || p.Attempts[0].Recovered == nil {
+				t.Fatalf("the record is %+v", p)
+			}
+			w.writes(tc.writes)
+			if tc.holds != "v2" || tc.schema != "same" {
+				return
+			}
+			// The owner can restore on the host while no controller answers.
+			report, err := Recover(w.dir, execution, clock.System{}, true)
+			if err != nil || report.Recovery.Outcome != string(rollout.NotApplied) {
+				t.Fatalf("Recover = %+v, %v", report, err)
+			}
+			w.has("controller", "v1")
+		})
+	}
+}
+
+// A controller that comes back in time judges for itself, and the host stands
+// down.
+func TestGuardedHostStandsDown(t *testing.T) {
+	w := newSite(t)
+	w.set("controller", "v1")
+	w.set("answers", "yes")
+	w.set("schema", "same")
+	w.agree()
+	w.start("list")
+	w.permit("list", "go", &v1.ShippingInstruction{}, "deploy service controller", "restore service controller")
+	w.propose("list", w.watched(3600))
+	w.settle()
+	w.in("list", "switch", transitionDone, "")
+	w.writes(1)
+	execution := w.ledgerOf("list").Transitions[0].Attempts[0].Execution
+	if _, err := Recover(w.dir, execution, clock.System{}, true); err == nil {
+		t.Fatal("a judged command was undone on its host")
+	}
+	w.has("controller", "v2")
+}
+
+// A branch and a tag go out together, or not at all. Whatever somebody else did
+// to either meanwhile stops the push and stays as it is.
+func TestGuardedGitPublication(t *testing.T) {
+	const push = `#!/bin/sh
+set -eu
+[ ! -e "$1/../interfere" ] || "$1/../interfere" "$1"
+echo "$ORRERY_OPERATION" >>"$1/../world/writes"
+exec git push --quiet --atomic --force-with-lease="refs/heads/main:$2" --force-with-lease=refs/tags/v2: \
+	"$1" "$3:refs/heads/main" "$3:refs/tags/v2"
+`
+	const theirs = "#!/bin/sh\nexec git -C \"$1\" update-ref refs/heads/main refs/heads/theirs\n"
+	for name, tc := range map[string]struct {
+		before, during bool
+		state, detail  string
+		writes         int
+	}{
+		"both refs":            {state: transitionDone, writes: 1},
+		"the tag exists":       {before: true, state: transitionStopped, detail: "so nothing was written"},
+		"main moves meanwhile": {during: true, state: transitionStopped, detail: "neither the earlier", writes: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newSite(t)
+			remote := w.target("remote.git")
+			w.write("tools/push", push)
+			w.policy = map[string]any{"bindings": []any{
+				map[string]any{
+					"id": "push", "command": []string{"./tools/push", remote}, "enforces": true, "synchronous": true,
+					"writes": []any{
+						map[string]any{"kind": "git-ref", "id": "main", "action": "publish"},
+						map[string]any{"kind": "git-ref", "id": "v2", "action": "publish"},
+					},
+				},
+				map[string]any{"id": "refs", "command": []string{"git", "ls-remote", remote}},
+			}}
+			w.agree()
+			w.start("list")
+			next := w.released("list").Revision
+			w.git("clone", "-q", "--bare", w.repo, remote)
+			w.git("-C", remote, "update-ref", "refs/heads/main", w.base)
+			other := w.git("commit-tree", "-m", "Theirs", w.base+"^{tree}", "-p", w.base)
+			w.git("push", "-q", remote, other+":refs/heads/theirs")
+			if tc.before {
+				w.git("push", "-q", remote, other+":refs/tags/v2")
+			}
+			if tc.during {
+				if err := os.WriteFile(w.target("interfere"), []byte(theirs), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			refs := w.git("ls-remote", remote)
+			ref := func(id, full, from string) rollout.Change {
+				return rollout.Change{
+					Resource: rollout.Resource{Kind: "git-ref", ID: id}, Action: "publish", Expect: from, Desired: next,
+					Read: rollout.Read{
+						Call:    rollout.Call{Binding: rollout.Binding{ID: "refs"}, Args: []string{full}},
+						Pattern: `(?m)^([0-9a-f]+)\s`, EmptyIsAbsent: true,
+					},
+				}
+			}
+			w.permit("list", "go", &v1.ShippingInstruction{}, "publish git-ref main", "publish git-ref v2")
+			w.propose("list", rollout.Transition{
+				ID: "push", Reason: "the request", DeadlineSeconds: 60,
+				Changes: []rollout.Change{ref("main", "refs/heads/main", w.base), ref("v2", "refs/tags/v2", "absent")},
+				Apply:   &rollout.Call{Binding: rollout.Binding{ID: "push"}, Args: []string{w.base, next}},
+			})
+			w.settle()
+			one := w.in("list", "push", tc.state, tc.detail)
+			w.writes(tc.writes)
+			switch {
+			case tc.state == transitionDone:
+				if got := w.git("ls-remote", remote, "refs/heads/main", "refs/tags/v2"); strings.Count(got, next) != 2 {
+					t.Fatalf("the remote has %s", got)
+				}
+			case tc.during:
+				if got := w.git("ls-remote", remote, "refs/tags/v2"); got != "" || one.Changes[0].Confirmed {
+					t.Fatalf("a part was published: %s, %v", got, one)
+				}
+			default:
+				if got := w.git("ls-remote", remote); got != refs {
+					t.Fatalf("the remote was changed to %s", got)
+				}
+			}
+		})
+	}
+}
+
+// A command that may still write keeps its resource, for other Releases too,
+// until an Observation made after it shows that it is over.
+func TestGuardedUncertainWriteIsSettled(t *testing.T) {
+	w := newSite(t)
+	bindings, ok := w.policy["bindings"].([]any)
+	if first, isMap := bindings[0].(map[string]any); ok && isMap {
+		first["synchronous"] = false
+	}
+	w.set("api", "v1")
+	w.set("skip-api", "")
+	w.agree()
+	for _, design := range []string{"list", "notes"} {
+		w.start(design)
+		w.permit(design, "go", &v1.ShippingInstruction{}, "deploy service api")
+	}
+	observe := func(id string) {
+		w.edit("list", func(s *state) {
+			s.Observations = append(s.Observations, &v1.Observation{Id: id, UnixMillis: time.Now().UnixMilli()})
+		})
+	}
+	decide := func(op string, d *v1.RolloutDecision) error {
+		d.Candidate, d.Transition, d.Reason = "list-candidate", "deploy", "The run has ended"
+		return w.decide(op, d)
+	}
+	observe("early")
+	w.propose("list", w.plan("deploy", w.change("service", "api", "deploy", "v1", "v2")))
+	w.settle()
+	if one := w.in(
+		"list",
+		"deploy",
+		transitionStopped,
+		"no proof",
+	); !slices.Equal(
+		one.Next,
+		[]string{"retry", "settle"},
+	) {
+		t.Fatalf("offered %v", one.Next)
+	}
+	w.propose("notes", w.plan("other", w.change("service", "api", "deploy", "v1", "v3")))
+	w.settle()
+	w.in("notes", "other", transitionWaiting, "is being changed by")
+	refusedWith(t, decide("too-early", &v1.RolloutDecision{Settled: "early"}), "made after the command")
+	w.writes(1)
+
+	observe("ended")
+	if err := decide("settle", &v1.RolloutDecision{Settled: "ended"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(w.world, "skip-api")); err != nil {
+		t.Fatal(err)
+	}
+	w.settle()
+	w.in("notes", "other", transitionDone, "")
+	w.writes(2)
+	w.has("api", "v3")
+}
+
+// A file that was published and failed its check is examined again after the
+// cause is gone. It is not written again.
+func TestRolloutVerifiesWithoutAWrite(t *testing.T) {
+	w := newSite(t)
+	w.set("answer", "broken")
+	w.policy = map[string]any{"stages": []any{w.stage("local", "app")}}
+	w.placed = []string{}
+	w.singleton("#!/bin/sh\nexec cat '"+filepath.Join(w.world, "answer")+"'\n", "app")
+	if _, err := w.act("list", shipper, &v1.ActRequest{
+		OperationId: "install", Action: &v1.ActRequest_Publish{Publish: w.target("app")},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w.settle()
+	before, err := os.Stat(w.target("app"))
+	r := w.released("list")
+	if err != nil || !r.Released || r.Health != string(rollout.Failed) {
+		t.Fatalf("%v, %v", r, err)
+	}
+	w.set("answer", "[]")
+	if err = w.decide(
+		"verify",
+		&v1.RolloutDecision{Candidate: "list-candidate", Reason: "Fixed", Verify: true},
+	); err != nil {
+		t.Fatal(err)
+	}
+	w.settle()
+	after, err := os.Stat(w.target("app"))
+	if r = w.released("list"); err != nil || r.Health != healthy || len(r.Attempts) != 1 ||
+		!os.SameFile(before, after) || !after.ModTime().Equal(before.ModTime()) {
+		t.Fatalf("%v, %v", r, err)
+	}
+}
+
+// The command runs on a host of its own, which is no part of the resource it
+// changes. That host starts it once and judges it when the controller is away.
+// What it needs for that runs there too.
+func TestGuardedCommandOnAnotherHost(t *testing.T) {
+	remote := func(t *testing.T, answers string) (*site, string) {
+		t.Helper()
+		w := newSite(t)
+		nodes := fleettest.StartWith(t, fleettest.Options{RunCommand: NodeCommand}, "builder")
+		w.steps = enginehost.NewSteps(enginehost.StepsConfig{Host: "local", Hosts: nodes.Hosts})
+		w.restart()
+		bindings, ok := w.policy["bindings"].([]any)
+		if !ok {
+			t.Fatal("no bindings")
+		}
+		for _, one := range bindings {
+			if b, isMap := one.(map[string]any); isMap {
+				b["host"] = "builder"
+			}
+		}
+		w.set("controller", "v1")
+		w.set("answers", answers)
+		w.set("schema", "same")
+		w.agree()
+		w.start("list")
+		w.permit("list", "go", &v1.ShippingInstruction{}, "deploy service controller", "restore service controller")
+		return w, nodes.StateDirs["builder"]
+	}
+	t.Run("judged by the controller", func(t *testing.T) {
+		w, node := remote(t, "yes")
+		w.propose("list", w.watched(3600))
+		w.settle()
+		if one := w.in("list", "switch", transitionDone, ""); one.Host != "builder" {
+			t.Fatalf("the command ran on %q", one.Host)
+		}
+		w.writes(1)
+		execution := w.ledgerOf("list").Transitions[0].Attempts[0].Execution
+		if _, err := Recover(node, execution, clock.System{}, true); err == nil {
+			t.Fatal("a judged command was undone on its host")
+		}
+	})
+	t.Run("restored by its host", func(t *testing.T) {
+		w, node := remote(t, "no")
+		w.propose("list", w.watched(1))
+		ctx, die := context.WithCancel(t.Context())
+		w.launch(ctx, "list")
+		die()
+		w.Wait()
+		execution := w.ledgerOf("list").Transitions[0].Attempts[0].Execution
+		w.until("the host", func() bool {
+			report, err := Recover(node, execution, clock.System{}, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return report.Recovery != nil
+		})
+		w.has("controller", "v1")
+		w.restart()
+		w.settle()
+		w.in("list", "switch", transitionStopped, "earlier state was restored")
+		w.writes(2)
+	})
+}
+
+// After Delivered nothing is written or examined again. The result of a write
+// that was under way is still recorded.
+func TestGuardedReleaseEndsWithItsDesign(t *testing.T) {
+	w := newSite(t)
+	w.set("api", "v1")
+	w.agree()
+	w.start("list")
+	w.permit("list", "go", &v1.ShippingInstruction{}, "deploy service api")
+	w.propose("list", w.plan("deploy", w.change("service", "api", "deploy", "v1", "v2")))
+	w.edit("list", func(s *state) { s.Delivered = &v1.Fulfillment{Explanation: "Enough"} })
+	notices := len(w.state("list").Notices)
+	w.settle()
+	w.writes(0)
+	if s := w.state("list"); len(s.Notices) != notices || !w.finished(s) {
+		t.Fatalf("a closed Design was woken: %v", s.Notices)
+	}
+}

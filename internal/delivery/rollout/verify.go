@@ -46,7 +46,7 @@ func (r *run) verify(ctx context.Context, e *Effect) error {
 	if left <= 0 {
 		outcome := Unknown
 		for _, check := range result.Checks {
-			outcome = worse(outcome, check.Outcome)
+			outcome = Worse(outcome, check.Outcome)
 		}
 		return r.conclude(ctx, e, outcome, join("the deadline passed before health was established", result.Detail))
 	}
@@ -107,7 +107,7 @@ func (r *run) look(ctx context.Context, e *Effect, criteria Verification, result
 	for _, check := range criteria.Checks {
 		checked, why := r.check(ctx, e, check)
 		result.Checks = append(result.Checks, checked)
-		if worse(outcome, checked.Outcome) != outcome {
+		if Worse(outcome, checked.Outcome) != outcome {
 			outcome, detail = checked.Outcome, "health check "+check.Name+" "+why
 		}
 	}

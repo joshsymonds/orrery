@@ -294,6 +294,8 @@ func TestDeliveryCommandRefusesBadInput(t *testing.T) {
 		},
 		{name: "trailing text", args: []string{"inspect"}, stdin: `{} {}`, want: "inspect"},
 		{name: "agreement without a key", args: []string{"agree"}, stdin: `{"designId":"list"}`, want: "operationId"},
+		{name: "recovery of nothing", args: []string{"recover"}, want: "recover EXECUTION"},
+		{name: "unknown recovery", args: []string{"recover", "one", "--force"}, want: "recover EXECUTION"},
 		{name: "control without a key", args: []string{"control"}, stdin: `{"stop":"x"}`, want: "operationId"},
 	}
 	for _, tc := range tests {
@@ -312,6 +314,23 @@ func TestDeliveryCommandRefusesBadInput(t *testing.T) {
 				t.Errorf("the Delivery service received %+v, want nothing", calls)
 			}
 		})
+	}
+}
+
+// TestDeliveryRecoverNeedsNoController asks for a command on a host where nothing listens. It is answered from the state
+// directory, and a session cannot ask.
+func TestDeliveryRecoverNeedsNoController(t *testing.T) {
+	t.Parallel()
+	state := map[string]string{"HOME": t.TempDir(), "XDG_STATE_HOME": t.TempDir()}
+	nowhere := filepath.Join(t.TempDir(), "orreryd.sock")
+	got := runOrreryCommand(t, envFrom(state), nowhere, "", "delivery", "recover", "operation-1")
+	if got.code != exitFailure || !strings.Contains(got.stderr, `no guarded command "operation-1" on this host`) {
+		t.Fatalf("exit %d stderr %q", got.code, got.stderr)
+	}
+	state[protocol.EnvSession] = "session-7"
+	got = runOrreryCommand(t, envFrom(state), nowhere, "", "delivery", "recover", "operation-1", "--restore")
+	if got.code != exitFailure || !strings.Contains(got.stderr, "only the owner") {
+		t.Fatalf("exit %d stderr %q", got.code, got.stderr)
 	}
 }
 
