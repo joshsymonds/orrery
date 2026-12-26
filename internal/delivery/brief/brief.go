@@ -579,6 +579,8 @@ func (v view) amended() string {
 		{"artifact", now.GetArtifact() == before.GetArtifact()},
 		{"profiles", maps.Equal(now.GetProfiles(), before.GetProfiles())},
 		{"base", now.GetBase() == before.GetBase()},
+		{"publication", now.GetPublication() == before.GetPublication()},
+		{"audience", now.GetAudience() == before.GetAudience()},
 
 		{"work authority", now.GetAuthorizeWork() == before.GetAuthorizeWork()},
 		{"destinations", slices.Equal(now.GetDestinations(), before.GetDestinations())},
