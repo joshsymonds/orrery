@@ -82,10 +82,13 @@ jobs:
         run: |
           source "$RUNNER_TEMP/repository-env"
           just check-tools
-      # Go refreshes mtimes on use at most once an hour. Allow for the job runtime.
       - name: Trim old builds and lint results before saving
         if: steps.cache.outputs.cache-hit != 'true'
-        run: find ~/.cache/orrery/{build,golangci-lint} -type f -mmin +90 -delete
+        run: |
+          # Go refreshes mtimes on use at most once an hour. Allow for the job runtime.
+          find ~/.cache/orrery/build -type f -mmin +90 -delete
+          # A lint hit skips dependency facts that a later source edit will need.
+          find ~/.cache/orrery/golangci-lint -type f -mtime +5 -delete
 
   tests:
     needs: plan
