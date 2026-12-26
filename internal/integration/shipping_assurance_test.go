@@ -88,9 +88,9 @@ func TestShippingAssurance(t *testing.T) {
 		"releases": []string{"fixed"}, "explanation": "It is installed",
 	}}
 	if refusal := director.run(t, fields{"tool": "delivery_act", "input": done}, false); !strings.Contains(
-		refusal, "SUBJECT_KIND_RELEASE fixed",
+		refusal, "SUBJECT_KIND_RELEASE fixed, SUBJECT_KIND_WAIT later",
 	) {
-		t.Fatalf("a failed claim did not hold fulfillment: %s", refusal)
+		t.Fatalf("a failed claim and an open wait did not hold fulfillment: %s", refusal)
 	}
 	director.finish(t, "blocked", "The Shipper looks again at 09:10")
 

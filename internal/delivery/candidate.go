@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/delivery/assurance"
@@ -681,12 +682,17 @@ func (s *state) reconciled(m *v1.Fulfillment) error {
 
 		delete(ids, id)
 	}
+	var missing []string
 	for kind, ids := range outstanding {
 		for id := range ids {
-			return stale("account for " + kind.String() + " " + id + " in fulfillment with a subject and explanation")
+			missing = append(missing, kind.String()+" "+id)
 		}
 	}
-	return nil
+	if len(missing) == 0 {
+		return nil
+	}
+	slices.Sort(missing)
+	return stale("account for " + strings.Join(missing, ", ") + " in fulfillment with a subject and explanation")
 }
 
 // unfinishedReleases are the Candidates whose latest Release has not finished,
