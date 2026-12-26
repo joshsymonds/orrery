@@ -187,6 +187,11 @@ func (c *Controller) launch(ctx context.Context, s *state, i *v1.Invocation) err
 			return failure
 		}
 	}
+	if i.Role == shipper {
+		if err := c.planGuidance(ctx, s, s.release(i.Subject.Id)); err != nil {
+			return err
+		}
+	}
 	if err := os.MkdirAll(c.root, 0o700); err != nil {
 		return fmt.Errorf("prepare delivery worktrees: %w", err)
 	}

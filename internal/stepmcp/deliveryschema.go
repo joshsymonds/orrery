@@ -38,6 +38,9 @@ const (
 	arrayType       = "array"
 	itemsKey        = "items"
 	shipperRole     = "Shipper"
+	guidancePart    = "guidance"
+	refreshField    = "refreshGuidance"
+	reasonField     = "reason"
 )
 
 // deliveryRequired returns the fields each Delivery message must carry to mean anything, by message and JSON name. The
@@ -68,8 +71,10 @@ func deliveryRequired() map[protoreflect.Name][]string {
 		"Capture":              {"argv"},
 		"RetryChecks":          {"candidates"},
 		"Package":              {"digest", "size"},
-		"ShippingRelation":     {"reason"},
-		"RolloutDecision":      {"reason"},
+		"ShippingRelation":     {reasonField},
+		"RolloutDecision":      {reasonField},
+		"GuidanceRefresh":      {reasonField},
+		"GuidanceQuery":        {"repository"},
 		"DiscoveryGrant": {
 			"candidate",
 			"risk",
@@ -83,6 +88,7 @@ func deliveryRequired() map[protoreflect.Name][]string {
 // deliveryNotes returns the descriptions of the fields whose names do not say enough, by message and field.
 func deliveryNotes() map[protoreflect.FullName]string {
 	const proposal = "orrery.engine.v1.DesignSubmission."
+	const query = "orrery.engine.v1.GuidanceQuery."
 
 	return map[protoreflect.FullName]string{
 		proposal + "operation_id":        "Stable within the Design. Repeat unchanged to recover a receipt.",
@@ -90,6 +96,9 @@ func deliveryNotes() map[protoreflect.FullName]string {
 		proposal + "expected_generation": "Current agreed generation, zero for a new Design.",
 		proposal + "expected_draft":      "Current draft operation ID. Omit content to adopt this draft or the current agreement.",
 		proposal + "repository":          "Absolute Git checkout path on the controller. Supply with full base commit, intent and Blueprints for new content.",
+		query + "repository":             "Absolute Git checkout path on the controller.",
+		query + "revision":               "What would ship, compared with the integration branch.",
+		query + "proposal":               "Complete guide text. Returns a patch for somebody with write access.",
 	}
 }
 
@@ -125,6 +134,12 @@ func messageSchema(message protoreflect.MessageDescriptor, role string) (map[str
 		field := message.Fields().Get(i)
 		switch field.JSONName() {
 		case "checks", "retryCheck", "retryChecks":
+			continue
+		case guidancePart:
+			// delivery_guide carries the query on its own.
+			continue
+		}
+		if role == "" && message.Name() == actRequestName && roleOnly(field.JSONName()) {
 			continue
 		}
 		if role != "" && !offered(role, field.JSONName()) {
@@ -304,7 +319,7 @@ func offered(role, name string) bool {
 		return role == engineerRole
 	case "consult":
 		return role == reviewerRole
-	case "publish", "rollout", "request":
+	case "publish", "rollout", "request", refreshField:
 		return releaseField(role, name)
 	case answerKey, "relate", "retryCheck", "retryReview", "retryChecks", "stopBatch":
 		return role == engineerRole || role == director
@@ -316,6 +331,10 @@ func offered(role, name string) bool {
 		return true
 	}
 }
+
+// roleOnly reports an action that only the table of its role offers. The table of a session without a role hint keeps
+// the actions it had and its size.
+func roleOnly(name string) bool { return name == refreshField }
 
 func releaseField(role, name string) bool {
 	return role == shipperRole || role == engineerRole && name == "request"

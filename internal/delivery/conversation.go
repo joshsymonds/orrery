@@ -183,6 +183,13 @@ func (c *Controller) ReadDesign(
 		return nil, err
 	}
 	m := r.Msg
+	if m.Guidance != nil {
+		reading, e := readGuide(ctx, m.Guidance)
+		if e != nil {
+			return nil, e
+		}
+		return connect.NewResponse(&v1.ReadDesignResponse{Reading: reading}), nil
+	}
 	if m.DesignId == "" {
 		ids, e := c.db.OpenDeliveryIDs(ctx)
 		if e != nil {
@@ -222,7 +229,10 @@ func (c *Controller) ReadDesign(
 		return nil, err
 	}
 	return connect.NewResponse(
-		&v1.ReadDesignResponse{Design: view.Msg.Design, Version: s.version, Diff: view.Msg.Diff},
+		&v1.ReadDesignResponse{
+			Design: view.Msg.Design, Version: s.version, Diff: view.Msg.Diff,
+			Guidance: view.Msg.Guidance,
+		},
 	), nil
 }
 

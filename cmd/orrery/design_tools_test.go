@@ -18,16 +18,18 @@ func TestConversationDesignTools(t *testing.T) {
 	cmd.send(mcpInitialize)
 	requireResult(t, cmd.receive(), 1)
 	cmd.send(mcpInitialized)
-	tests := []struct{ name, input string }{
+	tests := []struct{ name, input, field string }{
 		{
 			"delivery_submit",
 			`{"designs":[{"designId":"list","operationId":"register","decision":"DESIGN_DECISION_DRAFT","ownerInstruction":"Save a draft","intent":"JSON","blueprints":[{"id":"empty","expected":"[]"}]}]}`,
+			"designId",
 		},
-		{"delivery_inspect", `{"designId":"list","part":"index"}`},
+		{"delivery_inspect", `{"designId":"list","part":"index"}`, "designId"},
+		{"delivery_guide", `{"repository":"/srv/app","proposal":"# Delivery"}`, "proposal"},
 	}
 	for i, tc := range tests {
 		result := runToolCommand(t, getenv, socket, "", tc.name, "--help")
-		if result.code != 0 || !strings.Contains(result.stdout, "designId") {
+		if result.code != 0 || !strings.Contains(result.stdout, tc.field) {
 			t.Errorf("missing CLI schema for %s", tc.name)
 		}
 		mcp := callMCPTool(t, cmd, i+firstToolCallID, tc.name, json.RawMessage(tc.input))

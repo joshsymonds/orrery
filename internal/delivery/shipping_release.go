@@ -611,6 +611,9 @@ func (c *Controller) permit(
 	if dest == "" {
 		return refuse("no destination is authorized")
 	}
+	if !rollback && slices.Contains(r.Reassessing, dest) {
+		return refuse("the delivery instructions changed; the Shipper publishes here again when it has reassessed this")
+	}
 	// The owner decides about each destination by itself, and for every
 	// Candidate whose work the write would install.
 	members := []*v1.ShippingMember{{Design: s.id, Candidate: r.Candidate, Changes: k.Submission.Changes}}

@@ -80,6 +80,19 @@ func (f *deliveryFake) Control(
 	return connect.NewResponse(controlAnswer()), nil
 }
 
+func (f *deliveryFake) Guide(
+	_ context.Context, req *connect.Request[v1.GuidanceQuery],
+) (*connect.Response[v1.GuidanceReading], error) {
+	if err := f.record("Guide", req.Msg, req.Header()); err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(guideAnswer()), nil
+}
+
+func guideAnswer() *v1.GuidanceReading {
+	return &v1.GuidanceReading{Proposal: &v1.GuideProposal{Path: ".orrery/delivery.md", Patch: "+# Delivery\n"}}
+}
+
 func (f *deliveryFake) Act(
 	ctx context.Context, req *connect.Request[v1.ActRequest],
 ) (*connect.Response[v1.ActResponse], error) {
@@ -220,6 +233,12 @@ func ownerOperations() []ownerOperation {
 			request: &v1.InspectRequest{DesignId: "list", Part: "history", AfterVersion: 4},
 			answer:  inspectAnswer(),
 		},
+		{
+			verb: "guide", method: "Guide",
+			input:   `{"repository":"/srv/app","revision":"feature","proposal":"# Delivery"}`,
+			request: &v1.GuidanceQuery{Repository: "/srv/app", Revision: "feature", Proposal: "# Delivery"},
+			answer:  guideAnswer(),
+		},
 	}
 }
 
@@ -279,8 +298,8 @@ func TestDeliveryCommandRefusesBadInput(t *testing.T) {
 		args        []string
 		want        string
 	}{
-		{name: "no verb", want: "agree|control|inspect"},
-		{name: "act is a role's", args: []string{"act"}, stdin: `{}`, want: "agree|control|inspect"},
+		{name: "no verb", want: "agree|control|guide|inspect"},
+		{name: "act is a role's", args: []string{"act"}, stdin: `{}`, want: "agree|control|guide|inspect"},
 		{name: "extra argument", args: []string{"inspect", "list"}, stdin: `{}`, want: "stdin"},
 		{name: "not an object", args: []string{"inspect"}, stdin: `[]`, want: "inspect"},
 		{name: "unknown field", args: []string{"agree"}, stdin: `{"operationId":"a","itent":"x"}`, want: "itent"},
@@ -490,6 +509,7 @@ func roleCalls(t *testing.T) []roleCall {
 		"batch",
 		"environment",
 		"shipping",
+		"guidance",
 		"acceptance",
 	}
 	calls := make(
@@ -507,36 +527,37 @@ func roleCalls(t *testing.T) []roleCall {
 	evidence := `{"text":"seen","blueprints":["b"],"observations":["o"],"limitations":"one host",` +
 		`"subject":{"kind":"SUBJECT_KIND_CANDIDATE","id":"k1"}}`
 	for action, value := range map[string]string{
-		"commission":  `{"id":"c1","objective":"x","blueprints":["b"],"owned":["a"],"revision":"r","target":"Accepted"}`,
-		"delegate":    `{"id":"a1","title":"t","brief":"x","owned":["a"],"base":"r"}`,
-		"submit":      `{"id":"k1","changes":["c1"],"inputs":["i"],"base":"r","package":{"digest":"sha256:0","size":"1"}}`,
-		"observe":     evidence,
-		"finding":     evidence,
-		"note":        `"context"`,
-		"wait":        `{"event":"device","detail":"phone"}`,
-		"ask":         `{"event":"q1","detail":"which?"}`,
-		"resolve":     `{"finding":"f1","explanation":"fixed","observations":["o"]}`,
-		"fulfill":     `{"releases":["r1"],"observations":["o"],"explanation":"works","limitations":"none"}`,
-		"correct":     `{"change":"c1","finding":"f1"}`,
-		"guide":       `{"change":"c1","detail":"Integration owns full checks"}`,
-		"publish":     `"k1"`,
-		"capture":     `{"argv":["./check"],"blueprints":["b"],"release":"r1","destination":"d","revision":"r"}`,
-		"answer":      `{"event":"q1","detail":"that"}`,
-		"acknowledge": `"n1"`,
-		"assess":      `{"assignment":"a1","explanation":"reuse"}`,
-		"consult":     `"Review signed numbers"`,
-		"retain":      `{"subject":{"kind":"SUBJECT_KIND_CANDIDATE","id":"fixed"},"explanation":"Independent work"}`,
-		"retryCheck":  `"check/fixed/0"`,
-		"retryReview": `"fixed"`,
-		"retryChecks": `{"candidates":["fixed"]}`,
-		"stopAttempt": `"check/fixed/0"`,
-		"stopBatch":   `"batch-id"`,
-		"claim":       `{"failure":"incorrect output","anchor":"empty","reproduce":"./list"}`,
-		"verdict":     `{"finding":"f1","result":"confirmed","evidence":"printed null"}`,
-		"discovery":   `{"candidate":"fixed","risk":"missing coverage"}`,
-		"relate":      `{"kind":"companion","change":"c1","withDesign":"notes","withChange":"n1","reason":"one announcement"}`,
-		"request":     `"k1"`,
-		"rollout":     `{"candidate":"k1","reason":"smoke fails","rollback":["d"]}`,
+		"commission":      `{"id":"c1","objective":"x","blueprints":["b"],"owned":["a"],"revision":"r","target":"Accepted"}`,
+		"delegate":        `{"id":"a1","title":"t","brief":"x","owned":["a"],"base":"r"}`,
+		"submit":          `{"id":"k1","changes":["c1"],"inputs":["i"],"base":"r","package":{"digest":"sha256:0","size":"1"}}`,
+		"observe":         evidence,
+		"finding":         evidence,
+		"note":            `"context"`,
+		"wait":            `{"event":"device","detail":"phone"}`,
+		"ask":             `{"event":"q1","detail":"which?"}`,
+		"resolve":         `{"finding":"f1","explanation":"fixed","observations":["o"]}`,
+		"fulfill":         `{"releases":["r1"],"observations":["o"],"explanation":"works","limitations":"none"}`,
+		"correct":         `{"change":"c1","finding":"f1"}`,
+		"guide":           `{"change":"c1","detail":"Integration owns full checks"}`,
+		"publish":         `"k1"`,
+		"capture":         `{"argv":["./check"],"blueprints":["b"],"release":"r1","destination":"d","revision":"r"}`,
+		"answer":          `{"event":"q1","detail":"that"}`,
+		"acknowledge":     `"n1"`,
+		"assess":          `{"assignment":"a1","explanation":"reuse"}`,
+		"consult":         `"Review signed numbers"`,
+		"retain":          `{"subject":{"kind":"SUBJECT_KIND_CANDIDATE","id":"fixed"},"explanation":"Independent work"}`,
+		"retryCheck":      `"check/fixed/0"`,
+		"retryReview":     `"fixed"`,
+		"retryChecks":     `{"candidates":["fixed"]}`,
+		"stopAttempt":     `"check/fixed/0"`,
+		"stopBatch":       `"batch-id"`,
+		"claim":           `{"failure":"incorrect output","anchor":"empty","reproduce":"./list"}`,
+		"verdict":         `{"finding":"f1","result":"confirmed","evidence":"printed null"}`,
+		"discovery":       `{"candidate":"fixed","risk":"missing coverage"}`,
+		"relate":          `{"kind":"companion","change":"c1","withDesign":"notes","withChange":"n1","reason":"one announcement"}`,
+		"request":         `"k1"`,
+		"rollout":         `{"candidate":"k1","reason":"smoke fails","rollback":["d"]}`,
+		"refreshGuidance": `{"reason":"New trigger","path":"docs/deploy.md","use":"main","reassess":["d"]}`,
 	} {
 		args := `{"operationId":"op-1","designId":"list","generation":2,"` + action + `":` + value + `}`
 		request := &v1.ActRequest{}

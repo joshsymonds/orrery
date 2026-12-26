@@ -193,7 +193,8 @@ func (c *Controller) decision(
 			}
 			return c.resolve(ctx, s, a.Submit)
 		}
-	case *v1.ActRequest_Relate, *v1.ActRequest_Request, *v1.ActRequest_Rollout, *v1.ActRequest_Publish:
+	case *v1.ActRequest_Relate, *v1.ActRequest_Request, *v1.ActRequest_Rollout, *v1.ActRequest_Publish,
+		*v1.ActRequest_RefreshGuidance:
 		return c.shippingAction(ctx, s, i, m, out)
 	default:
 		return s.judge(i, m)
@@ -223,6 +224,10 @@ func (c *Controller) shippingAction(
 		}
 		if i.Role == shipper && a.Rollout.Candidate == i.Subject.Id {
 			return c.steer(ctx, s, i.Id, m.OperationId, a.Rollout)
+		}
+	case *v1.ActRequest_RefreshGuidance:
+		if i.Role == shipper {
+			return c.refreshGuidance(ctx, s, i, a.RefreshGuidance, out)
 		}
 	case *v1.ActRequest_Publish:
 		if i.Role == shipper {
@@ -491,6 +496,8 @@ func decisionDetail(m *v1.ActRequest) string {
 		return a.Request
 	case *v1.ActRequest_Rollout:
 		return capture.Summary(a.Rollout.Reason)
+	case *v1.ActRequest_RefreshGuidance:
+		return capture.Summary(a.RefreshGuidance.Reason)
 	default:
 		return capture.Summary(m.GetNote())
 	}

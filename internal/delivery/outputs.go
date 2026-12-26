@@ -35,6 +35,17 @@ func (s *state) separateOutputs() (*v1.DeliveryRecord, map[string][]byte) {
 		}
 		record.Design.Observations[n].Evidence.Text = string([]rune(text)[:inline-1]) + "…"
 	}
+	if len(s.bodies) > 0 {
+		if outputs == nil {
+			outputs = make(map[string][]byte)
+		}
+		if record.Outputs == nil {
+			record.Outputs = make(map[string]bool)
+		}
+		for key, body := range s.bodies {
+			outputs[key], record.Outputs[key] = body, true
+		}
+	}
 	return record, outputs
 }
 

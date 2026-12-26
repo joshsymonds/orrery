@@ -8,6 +8,8 @@ service Delivery {
   rpc Control(ControlRequest) returns (ControlResponse);
   rpc Act(ActRequest) returns (ActResponse);
   rpc Inspect(InspectRequest) returns (InspectResponse);
+  // For the owner, who needs no Design to read or propose a guide.
+  rpc Guide(GuidanceQuery) returns (GuidanceReading);
 }
 
 message Blueprint {
@@ -249,6 +251,7 @@ message ActRequest {
     // The Candidate whose missing acceptance work is requested.
     string request = 28;
     RolloutDecision rollout = 29;
+    GuidanceRefresh refresh_guidance = 120;
   }
 }
 
@@ -260,6 +263,8 @@ message ActResponse {
   Observation observation = 3;
   Effect effect = 4;
   Signal answer = 5;
+  // The selection now in force, without its texts.
+  ReleaseGuidance guidance = 120;
 }
 
 message InspectRequest {
@@ -283,6 +288,7 @@ message InspectResponse {
   int64 version = 2;
   string diff = 3;
   repeated string designs = 4;
+  repeated ReleaseGuidance guidance = 120;
 }
 
 message HistoryEntry {
@@ -421,6 +427,90 @@ message Release {
   string failure = 13;
   // It cannot be planned until somebody decides or repairs what waiting says.
   bool blocked = 14;
+  // Every selection of project instructions, oldest first. The last is in force.
+  repeated ReleaseGuidance guidance = 120;
+  // Destinations whose next write waits until the Shipper publishes there
+  // again, because it found that changed instructions affect them.
+  repeated string reassessing = 121;
+}
+
+// The project instructions selected for a Release. They are context for the
+// Shipper and give no authority.
+message ReleaseGuidance {
+  string id = 1;
+  int64 unix_millis = 2;
+  string actor = 3;
+  string reason = 4;
+  // The ref of the integration branch, and the commits that were compared.
+  string integration = 5;
+  string main = 6;
+  string shipped = 7;
+  string base = 8;
+  repeated GuidanceDocument documents = 9;
+  // Instructions a Shipper named beside the default guide.
+  repeated string include = 10;
+  repeated string reassess = 11;
+  // Paths that a selection made now would change. Set only on inspection.
+  repeated string newer = 12;
+}
+
+message GuidanceDocument {
+  string path = 1;
+  // "main", "branch", "both", "reconciled", "undecided" or "missing".
+  string source = 2;
+  string reason = 3;
+  // Empty while undecided or when the instructions were removed.
+  GuidanceText effective = 4;
+  // Both versions, when somebody had to choose between them.
+  GuidanceText main = 5;
+  GuidanceText branch = 6;
+  string linked_from = 7;
+}
+
+message GuidanceText {
+  string revision = 1;
+  string blob = 2;
+  string digest = 3;
+  string text = 4;
+}
+
+// Compares the recorded instructions with those at the source revisions now.
+message GuidanceRefresh {
+  string reason = 1;
+  // One tracked instruction to add, or to decide about with use or text.
+  string path = 2;
+  // "main" or "branch".
+  string use = 3;
+  // The Shipper's own words in place of both versions.
+  string text = 4;
+  // Destinations whose pending work the change affects.
+  repeated string reassess = 5;
+}
+
+// Reads the instructions of a project without a Release. It writes nothing.
+message GuidanceQuery {
+  string repository = 1;
+  // The branch or revision to compare with the integration branch.
+  string revision = 2;
+  string integration = 3;
+  repeated string include = 4;
+  // The complete text of a proposed guide.
+  string proposal = 5;
+  string path = 6;
+}
+
+message GuidanceReading {
+  ReleaseGuidance guidance = 1;
+  GuideProposal proposal = 2;
+}
+
+// A proposed guide as a patch for an authorized writer.
+message GuideProposal {
+  string path = 1;
+  string revision = 2;
+  string patch = 3;
+  // Links that name nothing tracked at the revision.
+  repeated string unresolved = 4;
 }
 
 message Observation {
@@ -617,6 +707,7 @@ message ReadDesignRequest {
   string design_id = 1;
   string part = 2;
   string id = 3;
+  GuidanceQuery guidance = 120;
 }
 
 message ReadDesignResponse {
@@ -624,6 +715,8 @@ message ReadDesignResponse {
   int64 version = 2;
   string diff = 3;
   repeated string designs = 4;
+  repeated ReleaseGuidance guidance = 120;
+  GuidanceReading reading = 121;
 }
 
 // Values travel only on the private owner request and never enter a Design.
