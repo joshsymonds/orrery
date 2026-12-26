@@ -103,8 +103,9 @@ func (in *Inbox) Item(
 	}
 }
 
-// reraise handles an alert that is already recorded. It queues nothing: a cleared alert is settled at once, and an
-// open one is decided again.
+// reraise handles an alert that is already recorded. A cleared alert is settled at once. An open one finishes the clear
+// of the open alerts it supersedes, which a crash may have left undone, and is decided again. It queues nothing: a
+// queued item is not idempotent, so a repeated raise cannot tell which devices already hold the alert.
 func (in *Inbox) reraise(ctx context.Context, alert Alert, settled func()) error {
 	row, err := in.cfg.Store.Alert(ctx, alert.ID)
 	if err != nil {
@@ -113,6 +114,9 @@ func (in *Inbox) reraise(ctx context.Context, alert Alert, settled func()) error
 	if row.Cleared != 0 {
 		settled()
 		return nil
+	}
+	if err = in.clearSuperseded(ctx, row); err != nil {
+		return err
 	}
 	in.decide(ctx, alert, settled)
 	return nil
