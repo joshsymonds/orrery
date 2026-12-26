@@ -251,6 +251,7 @@ scripts/in-devenv -c "TMPDIR=/var/tmp go test -count=1 -timeout=8m -run TestProb
 | `TestProbeSupervised` | A stand-in for the fleet's supervisor drives both hosts through their configured commands. Wrong, expired, reordered and session requests and another plan's record get no verdict. A failed canary fails the controller's `baseline`, and another predecessor or rollout gets no verdict, before or after a decision. A call that is refused or answered from the record leaves it unchanged. Another window with the same bounds is answered afresh by a command of its own, for `health`, `restored` and `baseline`, and every earlier answer stays. `--check` reads only the window it names. A restoration passes only with the earlier package and the failed command working. A silent canary stays unknown. Repeated calls send one command and return the original answers. |
 | `TestProbePromotion` | A Shipping stage that reads the verdict promotes only the healthy canary. A session cannot run the probe. A wrong hash or revision, an absent package, an unreachable host, a broken baseline, a stale process, a delayed registration, a failed remote command, a silent node and an incompatible protocol do not promote. A probe killed while it waits keeps its deadline. |
 
-The journeys use a stand-in that enforces the supervisor's contract, not the supervisor itself. Both hosts are process
-trees on one machine, so they report the same machine name, and `sh` stands in for `ssh`. A run between real machines is
-still owed before the first unattended rollout. `just check-changed` runs these journeys when the probe changed.
+These journeys use a stand-in that enforces the supervisor's contract. `TestRollout…` runs the probe under the real
+[supervisor](orrery-fleet.md#what-was-measured) and a Release. Everywhere both hosts are process trees on one machine,
+so they report the same machine name, and `sh` stands in for `ssh`. A run between real machines is still owed before the
+first unattended rollout. `just check-changed` runs these journeys when the probe changed.

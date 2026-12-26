@@ -43,7 +43,8 @@ orrery-fleet --host vermissian on ultraviolet status v0.97.0-ultraviolet
 | `hold ID`, `unhold ID` | | Stops every later write on this host, also a restoration |
 | `watch-arm` | `id`, `incident`, `host`, `operation`, `deadline` | Tests the owner's independent route, then watches another host |
 | `watch-status`, `watch-disarm`, `watch-reconcile` | | See [the watch](#the-independent-watch) |
-| `observe` | | The profile, the running system and the package behind each service process |
+| `observe` | | The profile, the running system, and the package behind each service process with its revision |
+| `cached` | `path`, `revision`, `narHash` | Whether the cache holds this package. Builds and pushes nothing |
 | `unpin ID` | | Lets the garbage collector have the systems of a settled operation |
 
 `configRef` is a flake reference at a full commit. The package comes from the *configuration's* attribute, because
@@ -251,6 +252,49 @@ The whole receipt of the canary, with its verdicts and earlier failures, comes f
 - `baseline` makes the probe run in all phases. Without it the probe skips `baseline`. A host needs at least one
   baseline probe, or its switch is refused.
 
+## Binding it to a Release
+
+A Shipper proposes [guarded operations](guarded-operations.md). `.orrery/helpers/fleet/orrery-rollout` turns one into an
+operation of this helper. It reads the `ORRERY_*` variables, and `ORRERY_START_BY` becomes the end of the permit.
+
+| Command | Changes, exactly | What it does |
+|---|---|---|
+| `distribute CONFIG` | `cache:orrery`, from `absent` to the accepted revision | `package`, and keeps its answer for the switches |
+| `switch ROLLOUT CONFIG [--after HOST]… [--watch HOST]` | `service:HOST`, from the revision that runs to the accepted one | `prepare`, arms the watch if one is named, `switch`, and waits for the supervisor |
+| `restore ROLLOUT SCHEMA…` | `service:HOST`, back | `recover` with a `restore`. Its action is `restore`, which no other permission covers |
+| `read host HOST`, `read cache CONFIG` | Nothing | The revision that the host's processes run, or that the cache holds for a configuration |
+| `healthy ROLLOUT HOST` | Nothing | `healthy` or `restored` if both the supervisor and the recorded probe verdict say so |
+
+- `CONFIG` is a `configRef`, and `ROLLOUT` a name that the Shipper chooses. One rollout switches a host once. A new attempt
+  after a failure needs another name, because the probe begins a new comparison with it.
+- The operation keeps Orrery's identity on the host. A repeated call finds it, and so does a controller that replaced
+  itself. `orrery-fleet … status operation-…` shows it while the controller is down.
+- `healthy` asks for the evidence of exactly this operation and its latest window. An earlier pass, or one of another
+  rollout, does not count. It exits 1 for a contradiction and prints nothing while something is unknown. The probe's pass
+  counts until the operation's deadline, so a check long after the switch needs a new `verify` first.
+- `switch` ends when the supervisor has settled. The plan's probe therefore needs no `retrySeconds`. Give the transition a
+  `deadlineSeconds` that is longer than `seconds` in the bindings.
+- The watch uses the key of the incident that Orrery would raise, so the owner hears of a stopped switch once.
+- A controller's switch without a watch needs `--supervised WHO`, which is the owner's decision.
+- A diff with other changes than expected stops. `--accept DIGEST` goes on after somebody has read it.
+
+The bindings file belongs to the host's owner:
+
+```json
+{
+  "state": "/home/USER/.local/state/orrery-rollout", "seconds": 600,
+  "fleet": ["sudo", "-n", "/nix/store/…-orrery-fleet/bin/orrery-fleet", "--host", "ultraviolet"],
+  "probe": {
+    "command": ["/path/orrery-probe"], "arguments": ["--plan", "/path/plan.json", "--record", "/path/records"],
+    "phases": {"vermissian": ["canary", "canary-restored"], "ultraviolet": ["controller", "controller-restored"]}
+  }
+}
+```
+
+The policy needs a binding with `enforces`, `synchronous` and `repeatable` for each of the first three commands, one that
+only reads for `read` and `healthy`, and the services in its `stages`. `.orrery/shipping.json` has none of this yet, so
+nothing can be switched. **The owner has to approve the bindings and permit each effect.**
+
 ## Installing it
 
 Build it from an approved revision, never from the Candidate that it ships. The hook option keeps the build out of Attic
@@ -278,8 +322,19 @@ that can be killed and cut off. The simulated Nix, Attic, systemd and ssh log ev
 | `promotion` | Promotion, BaselineRestart, BaselineRecheck, Handoff, DeadlineSurvives, ProbeOwner | Of twelve cases only the two healthy ones promote. A baseline that is pending first and passes later gives 1 switch. One that fails later or stays pending until the deadline gives 0. Supervisors that were lost during the baseline, or with its answer, are replaced by one that asks exactly the same. 0 switches when a hold, the end of the grant, a changed canary or a changed host comes while the baseline is pending. Four of the others have a verdict that says `passed` for another phase, operation, revision or time. A canary of another rollout or package and a host without probes stop the switch. The controller's baseline runs after the canary is healthy and before the write, and learns which canary it was. A restart keeps the deadline. Probes run below the provisioned service, also when the controller that asked was killed. Below the controller they establish nothing |
 | `outage` | Outage, Partition, WatchRequired | 1 test and 1 alert for one incident. A partition with a valid restore permit restores nothing |
 
-The simulated probe keeps the first question of each window. It refuses another one and repeats what it decided. The
-real probe has not been run with this helper.
+The simulated probe keeps the first question of each window. It refuses another one and repeats what it decided.
+
+`TestRollout…` in `delivery_rollout_test.go` runs this helper with the real probe, real `orreryd`, node and session
+processes, and a Shipper that uses only its public tools:
+
+- **ReplacesItsController.** One build goes to both hosts. The canary's baseline is pending while it does not answer, its
+  supervisor is lost, and the next one goes on with the same question and one command. The controller replaces itself
+  through its own Release. Two sessions from before end once. A new look passes, its repetition changes nothing, and
+  after a session is lost the next look fails although remote commands work. Orrery then raises an incident.
+- **RestoresItsCanary.** The new canary cannot work. The controller stays, and nothing goes back before a separate permit.
+  The restored canary has to do what failed. When it breaks again, a new look says so and the first verdict stays.
+- **AdapterRefusals.** An ended permit, another resource, an undistributed package, another running version, a missing
+  predecessor or watch, and a used rollout write nothing. A repeated operation switches once.
 
 Before the helper existed, every journey failed. Later, single guards were removed one at a time to see a journey fail.
 
@@ -290,7 +345,7 @@ with the real daemon's socket hidden and without a network.
 
 ## What is missing for a live switch
 
-- **Bindings.** `fleet.json` has no `authority`, `probes`, `receiver` or `inbox`. Until the first two are set, every switch
+- **Bindings.** `fleet.json` has no `authority`, `probes`, `receiver` or `inbox`, and the policy has no commands. Until the first two are set, every switch
   is refused. Without a receiver, a controller's switch has to be supervised.
 - **Access.** The helper runs as root and reaches other hosts as `joshsymonds`. Whether that user's ssh key works there
   without a login session was not tested. `on HOST observe` shows it. The same is true of `attic push`.

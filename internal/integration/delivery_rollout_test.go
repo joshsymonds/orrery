@@ -6,8 +6,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
@@ -88,7 +91,11 @@ func newRolloutSite(t *testing.T) *rolloutSite {
 		"probe": fields{
 			"command": supervise.Args[:1], "arguments": []string{"--plan", plan, "--record", r.record},
 			"phases": fields{
-				probeCanary: []string{"canary", "canary-restored"}, testHost: []string{"controller", "controller-restored"},
+				probeCanary: []string{
+					"canary",
+					"canary-restored",
+				},
+				testHost: []string{"controller", "controller-restored"},
 			},
 		},
 	})
@@ -177,7 +184,7 @@ func (r *rolloutSite) distributes(to string) fields {
 
 func (r *rolloutSite) switches(host, to, after string, more ...string) fields {
 	return fields{
-		"id": host, "reason": "The next host", "deadlineSeconds": 200, "retrySeconds": 1, "after": []string{after},
+		"id": host, "reason": "The next host", "deadlineSeconds": 200, "after": []string{after},
 		"apply": fields{"binding": "switch", "args": append([]string{rollout, fleetConfig("2")}, more...)},
 		"changes": []fields{{
 			"kind": "service", "id": host, "action": "switch", "expect": priorBuild, "desired": to,
@@ -225,12 +232,9 @@ func (r *rolloutSite) asked(t *testing.T, phase, operation string) (requests []s
 	return requests, commands
 }
 
-// Orrery ships itself. The Shipper of the running controller proposes one build for both hosts, then a canary, then the
-// controller's own replacement. A supervisor outside the controller carries each switch out and asks the real probe,
-// and Shipping reads only the verdict on that very operation. Work that ran before the switch ends once. A session that
-// is lost afterwards contradicts the health, although remote commands still work.
-func TestRolloutReplacesItsController(t *testing.T) {
-	r := newRolloutSite(t)
+// shipping runs both hosts on the earlier build until a Shipper has the accepted Candidate, and fixes the plan for it.
+func (r *rolloutSite) shipping(t *testing.T) (shipper *deliveryPeer, revision string) {
+	t.Helper()
 	r.governs(t)
 	r.startController(t, priorBuild)
 	r.startCanary(t, priorBuild)
@@ -246,11 +250,41 @@ func TestRolloutReplacesItsController(t *testing.T) {
 		"owned": []string{"."},
 	})
 	director.finish(t, "done", "Commissioned")
-	revision := r.accepted(t, r.role(t, "list", "Engineer", "commission"), repairList)
+	revision = r.accepted(t, r.role(t, "list", "Engineer", "commission"), repairList)
 	r.ships(t, revision)
 
-	shipper := r.nextPacket(t, "Shipper", "accepted", 6_000)
+	shipper = r.nextPacket(t, "Shipper", "accepted", 6_000)
 	shipper.design = serves(t, shipper)
+	return shipper, revision
+}
+
+// permits grants effects to the Design, as its owner does.
+func (r *rolloutSite) permits(t *testing.T, id string, effects ...fields) {
+	t.Helper()
+	if done := r.owner(t, "control", fields{
+		"designId":    "list",
+		"generation":  "1",
+		"operationId": id,
+		"shipping":    fields{"text": "Go ahead", "effects": effects},
+	}); done.code != 0 {
+		t.Fatalf("permit: exit %d: %s", done.code, done.stderr)
+	}
+}
+
+// goes permits the build and both switches.
+func (r *rolloutSite) goes(t *testing.T) {
+	t.Helper()
+	r.permits(t, "go", fields{"action": "publish", "kind": "cache", "id": "orrery"},
+		fields{"action": "switch", "kind": "service", "id": "*"})
+}
+
+// Orrery ships itself. The Shipper of the running controller proposes one build for both hosts, then a canary, then the
+// controller's own replacement. A supervisor outside the controller carries each switch out and asks the real probe,
+// and Shipping reads only the verdict on that very operation. Work that ran before the switch ends once. A session that
+// is lost afterwards contradicts the health, although remote commands still work.
+func TestRolloutReplacesItsController(t *testing.T) {
+	r := newRolloutSite(t)
+	shipper, revision := r.shipping(t)
 	shipper.act(t, "distribute", "transition", r.distributes(revision))
 	canary := shipper.act(t, "canary", "transition", r.switches(probeCanary, revision, "distribute")).Id
 	own := shipper.act(t, "controller", "transition",
@@ -266,17 +300,14 @@ func TestRolloutReplacesItsController(t *testing.T) {
 	doomed, _ := r.working(t, "doomed", "")
 
 	// The canary's baseline cannot be established yet. Its supervisor is lost meanwhile, and another one continues.
-	show := r.hideCanary(t)
-	if done := r.owner(t, "control", fields{
-		"designId": "list", "generation": "1", "operationId": "go", "shipping": fields{
-			"text": "Ship it to both hosts", "effects": []fields{
-				{"action": "publish", "kind": "cache", "id": "orrery"}, {"action": "switch", "kind": "service", "id": "*"},
-			},
-		},
-	}); done.code != 0 {
-		t.Fatalf("permit: exit %d: %s", done.code, done.stderr)
-	}
-	r.site.until(t, probeCanary, func(a fleetAnswer) bool { return a.Outcome == "running" }, "status", canary)
+	r.signalCanary(t, syscall.SIGSTOP)
+	r.goes(t)
+	r.site.until(t, probeCanary, func(a fleetAnswer) bool {
+		if d := r.design(t, "list"); operations(d)[probeCanary] == "stopped" {
+			t.Fatalf("the canary's switch never began: %v", d.Releases[0].Transitions)
+		}
+		return a.Outcome == "running"
+	}, "status", canary)
 	waitUntil(t, func() bool {
 		paths, err := filepath.Glob(filepath.Join(r.record, "*.json"))
 		if err != nil {
@@ -294,7 +325,7 @@ func TestRolloutReplacesItsController(t *testing.T) {
 		t.Fatalf("%d switches before the baseline passed", n)
 	}
 	r.site.run(t, probeCanary, nil, "recover", canary)
-	show()
+	r.signalCanary(t, syscall.SIGCONT)
 	r.replaced(t, probeCanary, revision, func() { r.replaceCanary(t, revision) })
 
 	r.replaced(t, testHost, revision, func() {
@@ -304,8 +335,8 @@ func TestRolloutReplacesItsController(t *testing.T) {
 		r.stopController(t)
 		r.startController(t, revision)
 	})
-	d := r.await(t, "list", func(d *v1.Design) bool { return d.Releases[0].Released })
-	if got := operations(d); got[testHost] != "done" || got[probeCanary] != "done" || d.Delivered != nil ||
+	d := r.await(t, "list", func(d *v1.Design) bool { return operations(d)[testHost] == "done" })
+	if got := operations(d); !d.Releases[0].Released || got[probeCanary] != "done" || d.Delivered != nil ||
 		d.Releases[0].Revision != revision {
 		t.Fatalf("both hosts are replaced, but the Release says %v", d.Releases[0])
 	}
@@ -364,12 +395,199 @@ func TestRolloutReplacesItsController(t *testing.T) {
 	r.control(t, "look", "rollout", fields{
 		"candidate": "list-candidate", "transition": testHost, "verify": true, "reason": "A session is gone",
 	})
-	d = r.await(t, "list", func(d *v1.Design) bool { return operations(d)[testHost] == "stopped" })
-	if i := slices.IndexFunc(d.Incidents, func(i *v1.ReleaseIncident) bool {
-		return i.Resolved == 0 && i.Destination == "service:"+testHost
-	}); i < 0 {
-		t.Fatalf("the lost session is no incident: %v", d.Incidents)
-	}
+	r.await(t, "list", func(d *v1.Design) bool {
+		return operations(d)[testHost] == "stopped" &&
+			slices.ContainsFunc(d.Incidents, func(i *v1.ReleaseIncident) bool {
+				return i.Resolved == 0 && i.Destination == "service:"+testHost
+			})
+	})
 	r.site.wantEffects(t, map[string]int{"push": 1, "switch " + probeCanary: 1, "switch " + testHost: 1})
 	r.stopController(t)
+}
+
+// The canary's new version cannot do its work. Nothing goes on to the controller, and nothing goes back until the owner
+// permits that separately. The restored canary then has to do what failed, and is judged afresh when somebody asks again.
+func TestRolloutRestoresItsCanary(t *testing.T) {
+	r := newRolloutSite(t)
+	shipper, revision := r.shipping(t)
+	shipper.act(t, "distribute", "transition", r.distributes(revision))
+	canary := shipper.act(t, "canary", "transition", r.switches(probeCanary, revision, "distribute")).Id
+	shipper.act(t, "controller", "transition",
+		r.switches(testHost, revision, probeCanary, "--after", probeCanary, "--watch", probeCanary))
+	r.goes(t)
+	var mend func()
+	r.replaced(t, probeCanary, revision, func() {
+		r.replaceCanary(t, revision)
+		mend = r.breakRemote(t)
+	})
+	stopped := func(d *v1.Design) bool { return operations(d)[probeCanary] == "stopped" }
+	if d := r.await(t, "list", stopped); operations(d)[testHost] != "waiting" || d.Releases[0].Released {
+		t.Fatalf("a failed canary was promoted: %v", d.Releases[0])
+	}
+	mend()
+
+	back := r.switches(probeCanary, priorBuild, "")
+	back["id"], back["restores"] = "back", probeCanary
+	delete(back, "after")
+	back["apply"] = fields{"binding": "restore", "args": []string{rollout, "schema-1"}}
+	change := back["changes"].([]fields)[0]
+	change["action"], change["expect"] = "restore", revision
+	back["probes"].([]fields)[0]["expect"] = "restored"
+	shipper.act(t, "back", "transition", back)
+	r.await(t, "list", func(d *v1.Design) bool { return operations(d)["back"] == "waiting" })
+	if n := r.site.effects(t, "switch"); n != 1 {
+		t.Fatalf("%d switches without the permission to restore", n)
+	}
+	r.permits(t, "restore", fields{"action": "restore", "kind": "service", "id": probeCanary})
+	r.replaced(t, probeCanary, priorBuild, func() { r.replaceCanary(t, priorBuild) })
+	r.await(t, "list", func(d *v1.Design) bool { return operations(d)["back"] == "done" })
+	restored := r.site.run(t, probeCanary, nil, "status", canary).want(t, "restored", fleetStops)
+	if restored.Switch.Outcome != "failed" || restored.Restoration.Window != 1 {
+		t.Fatalf("the failure is not kept beside the restoration: %+v", restored)
+	}
+
+	// The restored canary breaks later. The earlier verdict stays what it was and no longer counts.
+	mend = r.breakRemote(t)
+	r.site.run(t, probeCanary, fields{
+		"id": "again", "action": "verify", "deadline": restored.Restoration.Deadline,
+	}, "recover", canary)
+	r.site.settled(t, probeCanary, canary).want(t, "restoration-failed", fleetStops)
+	mend()
+	r.control(t, "look", "rollout", fields{
+		"candidate": "list-candidate", "transition": "back", "verify": true, "reason": "It broke again",
+	})
+	d := r.await(t, "list", func(d *v1.Design) bool { return operations(d)["back"] == "stopped" })
+	if d.Releases[0].Released || operations(d)[testHost] != "waiting" {
+		t.Fatalf("a Release that was taken back goes on: %v", d.Releases[0])
+	}
+	r.site.wantEffects(t, map[string]int{"push": 1, "switch " + probeCanary: 2, "switch " + testHost: 0})
+	r.stopController(t)
+}
+
+// The adapter carries out only the operation that the controller describes, and gives only that operation's evidence.
+func TestRolloutAdapterRefusals(t *testing.T) {
+	t.Parallel()
+	s := newFleetSite(t)
+	s.add(t, "1")
+	s.add(t, "2")
+	s.install(t, "1")
+	probe := s.path("verdict")
+	writeFile(t, probe, "#!/bin/sh\necho \"$*\" >>"+quoted(s.path("asked"))+"\necho verdict pass\n", 0o700)
+	bindings, err := json.Marshal(fields{
+		"state": s.path("rollouts"), "seconds": 60,
+		"fleet": []string{s.tool, "--config", s.config, "--host", fleetController},
+		"probe": fields{
+			"command": []string{probe}, "arguments": []string{"--plan", "p"},
+			"phases": fields{fleetCanary: []string{"canary", "canary-restored"}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.write(t, string(bindings), "bindings.json")
+	adapter, err := filepath.Abs("../../.orrery/helpers/fleet/orrery-rollout")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, next, config := fleetRevision("1"), fleetRevision("2"), fleetConfig("2")
+	soon := time.Now().Add(time.Minute)
+	run := func(operation, change string, by time.Time, words ...string) (int, string) {
+		t.Helper()
+		cmd := s.command(
+			t,
+			fleetController,
+			adapter,
+			append([]string{"--bindings", s.path("bindings.json")}, words...)...)
+		if operation != "" {
+			cmd.Env = append(cmd.Env, "ORRERY_OPERATION="+operation, "ORRERY_CHANGES=["+change+"]",
+				"ORRERY_START_BY="+strconv.FormatInt(by.Unix(), 10))
+		}
+		out, runErr := cmd.CombinedOutput()
+		if runErr != nil && cmd.ProcessState == nil {
+			t.Fatal(runErr)
+		}
+		return cmd.ProcessState.ExitCode(), strings.TrimSpace(string(out))
+	}
+	change := func(kind, id, from, to string) string {
+		return fmt.Sprintf(`{"kind":%q,"id":%q,"expect":%q,"desired":%q}`, kind, id, from, to)
+	}
+	refuses := func(want, operation, change string, by time.Time, words ...string) {
+		t.Helper()
+		if code, out := run(operation, change, by, words...); code != fleetStops || !strings.Contains(out, want) {
+			t.Errorf("%v: exit %d, want a refusal with %q: %s", words, code, want, out)
+		}
+	}
+	reads := func(want string, words ...string) {
+		t.Helper()
+		if code, out := run("", "", soon, words...); code != 0 || out != want {
+			t.Errorf("%v: exit %d with %q, want %q", words, code, out, want)
+		}
+	}
+	build, canary := change("cache", "orrery", "absent", next), change("service", fleetCanary, old, next)
+
+	reads("absent", "read", "cache", config)
+	refuses("no operation of the controller", "", "", soon, "distribute", config)
+	refuses("the permit has expired", "op-0", build, time.Now(), "distribute", config)
+	refuses("not one cache", "op-0", canary, soon, "distribute", config)
+	refuses("no package", "op-0", canary, soon, "switch", "r", config)
+	s.wantEffects(t, map[string]int{"build": 0, "push": 0})
+	if code, out := run("op-0", build, soon, "distribute", config); code != 0 {
+		t.Fatalf("distribute: exit %d: %s", code, out)
+	}
+	reads(next, "read", "cache", config)
+	reads(old, "read", "host", fleetCanary)
+	reads("", "healthy", "r", fleetCanary)
+	refuses(
+		"not "+fleetRevision("9"),
+		"op-1",
+		change("service", fleetCanary, fleetRevision("9"), next),
+		soon,
+		"switch",
+		"r",
+		config,
+	)
+	refuses("has not switched canary", "op-2", change("service", fleetController, old, next), soon,
+		"--after", fleetCanary, "switch", "r", config)
+	refuses(
+		"needs an armed watch",
+		"op-2",
+		change("service", fleetController, old, next),
+		soon,
+		"switch",
+		"alone",
+		config,
+	)
+	refuses("the permit has expired", "op-1", canary, time.Now(), "switch", "r", config)
+	refuses("has switched canary as op-1", "op-3", canary, soon, "switch", "r", config)
+	s.wantEffects(t, map[string]int{"switch": 0})
+
+	// A permit that ended before the host took the operation over can be given again. After that the operation is only
+	// found, however often it is asked for and whatever became of its permit.
+	for _, by := range []time.Time{soon, soon, time.Now()} {
+		if code, out := run(
+			"op-1",
+			canary,
+			by,
+			"switch",
+			"r",
+			config,
+		); code != 0 ||
+			!strings.Contains(out, `"healthy"`) {
+			t.Fatalf("switch: exit %d: %s", code, out)
+		}
+	}
+	reads(next, "read", "host", fleetCanary)
+	s.wantEffects(t, map[string]int{"build": 3, "push": 1, "switch canary": 1, "switch controller": 0})
+	reads("healthy", "healthy", "r", fleetCanary)
+	asked, err := os.ReadFile(s.path("asked"))
+	if want := "canary --plan p --check --operation op-1 --rollout r --window 0\n"; err != nil ||
+		string(asked) != want {
+		t.Fatalf("the evidence asked for is %q, want %q", asked, want)
+	}
+	writeFile(t, probe, "#!/bin/sh\necho lost; exit 1\n", 0o700)
+	if code, out := run("", "", soon, "healthy", "r", fleetCanary); code != 1 || !strings.Contains(out, "lost") {
+		t.Fatalf("a contradiction ends with %d: %s", code, out)
+	}
+	writeFile(t, probe, "#!/bin/sh\n", 0o700)
+	reads("", "healthy", "r", fleetCanary)
 }

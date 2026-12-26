@@ -71,7 +71,14 @@ func newReleaseProject(t *testing.T) *releaseProject {
 	}
 	effect := func(kind, id, action string) fields { return fields{"kind": kind, "id": id, "action": action} }
 	writes := func(id string, command []string, effects ...fields) fields {
-		return fields{"id": id, "command": command, "enforces": true, "synchronous": true, "repeatable": true, "writes": effects}
+		return fields{
+			"id":          id,
+			"command":     command,
+			"enforces":    true,
+			"synchronous": true,
+			"repeatable":  true,
+			"writes":      effects,
+		}
 	}
 	pinned := effect("pin", "orrery", "publish")
 	pinned["exposes"] = []fields{{"resource": "service:controller", "how": "an ordinary system switch"}}
@@ -85,7 +92,12 @@ func newReleaseProject(t *testing.T) *releaseProject {
 			stage("controller", fields{"path": "service:controller", "publisher": "guarded-transition"}),
 		},
 		"bindings": []fields{
-			writes("source", release("source"), effect("git-ref", "main", "publish"), effect("git-ref", "v*", "publish")),
+			writes(
+				"source",
+				release("source"),
+				effect("git-ref", "main", "publish"),
+				effect("git-ref", "v*", "publish"),
+			),
 			writes("pin", release("pin"), pinned),
 			writes("unpin", release("unpin"), effect("pin", "orrery", "restore")),
 			writes("switch", []string{"./switch"}, canary, controller),
@@ -109,7 +121,10 @@ func (p *releaseProject) permits(t *testing.T, id string, effects ...[3]string) 
 		grants = append(grants, fields{"action": e[0], "kind": e[1], "id": e[2]})
 	}
 	if done := p.owner(t, "control", fields{
-		"designId": "list", "generation": "1", "operationId": id, "shipping": fields{"text": "Go ahead", "effects": grants},
+		"designId":    "list",
+		"generation":  "1",
+		"operationId": id,
+		"shipping":    fields{"text": "Go ahead", "effects": grants},
 	}); done.code != 0 {
 		t.Fatalf("permit %s: exit %d: %s", id, done.code, done.stderr)
 	}
@@ -156,9 +171,13 @@ func (p *releaseProject) switches(host, to, after string) fields {
 			"kind": "service", "id": host, "action": "switch", "expect": p.previous, "desired": to,
 			"read": fields{"binding": "look", "args": []string{file}},
 		}},
-		"probes": []fields{{
-			"name": "smoke", "expect": "ok", "run": fields{"binding": "look", "args": []string{filepath.Join(p.world, "smoke")}},
-		}},
+		"probes": []fields{
+			{
+				"name":   "smoke",
+				"expect": "ok",
+				"run":    fields{"binding": "look", "args": []string{filepath.Join(p.world, "smoke")}},
+			},
+		},
 	}
 }
 
@@ -237,7 +256,14 @@ func TestReleaseOfSignedSource(t *testing.T) {
 
 	wantRemotes := func(configuration int) {
 		t.Helper()
-		if n, m := p.source.pushes(t, p.source.source), p.source.pushes(t, p.source.config); n != 1 || m != configuration {
+		if n, m := p.source.pushes(
+			t,
+			p.source.source,
+		), p.source.pushes(
+			t,
+			p.source.config,
+		); n != 1 ||
+			m != configuration {
 			t.Fatalf("%d source pushes and %d pin pushes, want 1 and %d", n, m, configuration)
 		}
 	}
@@ -286,8 +312,18 @@ func TestReleaseOfSignedSource(t *testing.T) {
 	if got := p.source.switched(t); got != p.previous {
 		t.Fatalf("after the reversal a switch installs %s", got)
 	}
-	if log := p.source.command(t, p.source.dir, "git", "--git-dir", p.source.config, "log", "--format=%s", "main"); !strings.HasPrefix(
-		log, "Unpin Orrery v0.2.0\nChange host.nix\nPin Orrery v0.2.0\n",
+	if log := p.source.command(
+		t,
+		p.source.dir,
+		"git",
+		"--git-dir",
+		p.source.config,
+		"log",
+		"--format=%s",
+		"main",
+	); !strings.HasPrefix(
+		log,
+		"Unpin Orrery v0.2.0\nChange host.nix\nPin Orrery v0.2.0\n",
 	) {
 		t.Fatalf("the reversal lost somebody's work:\n%s", log)
 	}
@@ -367,7 +403,9 @@ func TestReleaseAdapterRefusals(t *testing.T) {
 		"no operation":    {soon, "", exitInvalid, "no operation of the controller"},
 	} {
 		code, out := p.adapter(t, []string{
-			"ORRERY_OPERATION=" + name, "ORRERY_START_BY=" + strconv.FormatInt(c.by.Unix(), 10), "ORRERY_CHANGES=" + c.changes,
+			"ORRERY_OPERATION=" + name,
+			"ORRERY_START_BY=" + strconv.FormatInt(c.by.Unix(), 10),
+			"ORRERY_CHANGES=" + c.changes,
 		}, "source", "Keep the list", "One fix")
 		if code != c.code || !strings.Contains(out, c.want) {
 			t.Errorf("%s: exit %d, want %d with %q: %s", name, code, c.code, c.want, out)
@@ -382,10 +420,23 @@ func TestReleaseAdapterRefusals(t *testing.T) {
 		"ORRERY_OPERATION=op", "ORRERY_START_BY=" + strconv.FormatInt(soon.Unix(), 10),
 		"ORRERY_CHANGES=" + change(base, "absent", next),
 	}
-	if code, out := p.adapter(t, append(operation, "AT_PUSH=kill-after"), "source", "Keep the list", "One fix"); code != exitKilled {
+	if code, out := p.adapter(
+		t,
+		append(operation, "AT_PUSH=kill-after"),
+		"source",
+		"Keep the list",
+		"One fix",
+	); code != exitKilled {
 		t.Fatalf("exit %d: %s", code, out)
 	}
-	if code, out := p.adapter(t, operation, "source", "Keep the list", "One fix"); code != 0 || !strings.Contains(out, "reconciled") {
+	if code, out := p.adapter(
+		t,
+		operation,
+		"source",
+		"Keep the list",
+		"One fix",
+	); code != 0 ||
+		!strings.Contains(out, "reconciled") {
 		t.Fatalf("exit %d: %s", code, out)
 	}
 	if n := p.pushes(t, p.source); n != 1 {

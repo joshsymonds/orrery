@@ -106,9 +106,10 @@ scans='
 # The journeys, in the same form.
 journeys='
 ./internal/integration ^TestDeliverySource ^\.orrery/helpers/source/
+./internal/integration ^TestRelease ^\.orrery/helpers/source/
 ./internal/integration ^TestProbe ^scripts/delivery/probes/
-./internal/integration ^TestDeliveryFleet ^\.orrery/helpers/fleet/
-./internal/integration ^TestDeliveryFleet ^scripts/delivery/fleet/
+./internal/integration ^TestDeliveryFleet ^(\.orrery/helpers|scripts/delivery)/fleet/
+./internal/integration ^TestRollout ^(\.orrery/helpers/fleet|scripts/delivery/(fleet|probes))/
 '
 
 # Fast feedback only. Check directly edited Go packages without expanding to their importers.

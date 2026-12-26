@@ -31,6 +31,10 @@ class Stop(Exception):
     """Nothing more happens, for this reason."""
 
 
+class Unhealthy(Exception):
+    """The evidence contradicts health. Missing evidence does not."""
+
+
 def save(path, value):
     """Replaces a record durably, so a crash leaves the old one or the new one."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -205,7 +209,9 @@ def read(run, what, name):
         answer = run.ask("on", name, "observe")
         if answer["outcome"] != "observed":
             raise Stop(f"{name} was not observed: {answer.get('reason', '')}")
-        return answer["now"].get("revision", "")
+        if not answer["now"].get("revision"):
+            raise Stop(f"the services of {name} do not run one known package")
+        return answer["now"]["revision"]
     if what != "cache":
         raise Stop(f"read host or cache, not {what!r}")
     package = run.package(name)
@@ -221,7 +227,7 @@ def read(run, what, name):
 
 def healthy(run, rollout, host):
     """Says healthy only for what the supervisor and the probe found about this very operation in its latest window. Prints
-    nothing while that is not known, which Orrery reads as unknown."""
+    nothing while that is not known, which Orrery reads as unknown. A contradiction ends with 1."""
     request = run.switched(rollout, host)
     if not request:
         return ""
@@ -230,7 +236,7 @@ def healthy(run, rollout, host):
     if outcome in ("running", "offline", "unknown", "restoration-unknown"):
         return ""
     if outcome not in ("healthy", "restored"):
-        return f"{outcome}: {receipt.get('reason', '')}"
+        raise Unhealthy(f"{outcome}: {receipt.get('reason', '')}")
     part, phase = ("restoration", 1) if outcome == "restored" else ("switch", 0)
     done = subprocess.run(
         [*run.probe["command"], run.probe["phases"][host][phase], *run.probe["arguments"], "--check",
@@ -238,9 +244,9 @@ def healthy(run, rollout, host):
         stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False)
     if done.returncode == DONE and done.stdout.strip() == "verdict pass":
         return outcome
-    if done.returncode in (DONE, STOPPED):
-        return ""
-    return f"the probe disagrees: {(done.stdout or done.stderr).strip()}"
+    if done.returncode == FAILED:
+        raise Unhealthy(f"the probe disagrees: {done.stdout.strip()}")
+    return ""
 
 
 def answer(words, bindings):
@@ -273,6 +279,9 @@ def main():
     except Stop as stop:
         print(json.dumps({"outcome": "stopped", "reason": str(stop)}, indent=2))
         sys.exit(STOPPED)
+    except Unhealthy as why:
+        print(why)
+        sys.exit(FAILED)
     if isinstance(reply, str):
         print(reply)
         return

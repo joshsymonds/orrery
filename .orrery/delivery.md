@@ -45,7 +45,8 @@ and scope for the new request.
 - Exercise the canary with the old controller before replacing Ultraviolet. Check current system,
   profile, service process executables and node registration. Exercise authorized remaining targets
   according to their roles. Preserve a recovery path independent of the controller during its switch.
-- [`orrery-fleet`](../docs/delivery/orrery-fleet.md) does these steps with receipts and an independent watch. It has not
+- [`orrery-fleet`](../docs/delivery/orrery-fleet.md) does these steps with receipts and an independent watch, and
+  `orrery-rollout` beside its inventory lets guarded operations call it. It has not
   run on a real host, and `fleet.json` refuses every switch until its authority and probes are bound.
 
 ## Evidence and recovery
