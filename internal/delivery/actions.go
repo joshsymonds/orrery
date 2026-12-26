@@ -225,16 +225,25 @@ func (c *Controller) shippingAction(
 		if i.Role == shipper && a.Rollout.Candidate == i.Subject.Id {
 			return c.steer(ctx, s, i.Id, m.OperationId, a.Rollout)
 		}
-	case *v1.ActRequest_RefreshGuidance:
+	default:
 		if i.Role == shipper {
-			return c.refreshGuidance(ctx, s, i, a.RefreshGuidance, out)
-		}
-	case *v1.ActRequest_Publish:
-		if i.Role == shipper {
-			return c.publish(ctx, s, i, m, out)
+			return c.shipperAction(ctx, s, i, m, out)
 		}
 	}
 	return denied("outside this role; ask the responsible party")
+}
+
+func (c *Controller) shipperAction(
+	ctx context.Context,
+	s *state,
+	i *v1.Invocation,
+	m *v1.ActRequest,
+	out *v1.ActResponse,
+) error {
+	if a := m.GetRefreshGuidance(); a != nil {
+		return c.refreshGuidance(ctx, s, i, a, out)
+	}
+	return c.publish(ctx, s, i, m, out)
 }
 
 func (s *state) judge(i *v1.Invocation, m *v1.ActRequest) error {

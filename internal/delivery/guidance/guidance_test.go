@@ -221,7 +221,7 @@ func TestLinkedInstructions(t *testing.T) {
 		"docs/logo.png":                "\x89PNG\x00\n",
 	})
 	got := p.choose(guidance.Request{Include: []string{"RELEASE.md", "docs/logo.png"}})
-	var names []string
+	names := make([]string, 0, len(got.Documents))
 	for _, d := range got.Documents {
 		names = append(names, d.Path+" "+d.Source)
 	}
@@ -257,12 +257,16 @@ func TestIntegrationBranch(t *testing.T) {
 	p.git("fetch", "-q")
 	p.git("checkout", "-qb", "feature")
 	got := p.choose(guidance.Request{Shipped: "HEAD"})
-	if got.Integration != "refs/remotes/origin/trunk" || document(got, guidance.Guide).Effective.Text != "Published.\n" {
+	if got.Integration != "refs/remotes/origin/trunk" ||
+		document(got, guidance.Guide).Effective.Text != "Published.\n" {
 		t.Fatalf("a stale local branch decided: %v", got)
 	}
 	p.git("branch", "-f", "trunk", "origin/trunk")
 	local := p.commit("trunk", map[string]string{guidance.Guide: "Merged here.\n"})
-	if got = p.choose(guidance.Request{Shipped: "feature"}); got.Integration != "refs/heads/trunk" || got.Main != local {
+	if got = p.choose(
+		guidance.Request{Shipped: "feature"},
+	); got.Integration != "refs/heads/trunk" ||
+		got.Main != local {
 		t.Fatalf("a local branch that contains the published one is current: %v", got)
 	}
 	got = p.choose(guidance.Request{Shipped: "feature", Integration: "refs/heads/feature"})

@@ -133,16 +133,10 @@ func messageSchema(message protoreflect.MessageDescriptor, role string) (map[str
 	for i := range message.Fields().Len() {
 		field := message.Fields().Get(i)
 		switch field.JSONName() {
-		case "checks", "retryCheck", "retryChecks":
-			continue
-		case guidancePart:
-			// delivery_guide carries the query on its own.
+		case "checks", "retryCheck", "retryChecks", guidancePart: // delivery_guide carries the query on its own.
 			continue
 		}
-		if role == "" && message.Name() == actRequestName && roleOnly(field.JSONName()) {
-			continue
-		}
-		if role != "" && !offered(role, field.JSONName()) {
+		if !listed(message, role, field.JSONName()) {
 			continue
 		}
 		property, err := fieldSchema(field)
@@ -335,6 +329,14 @@ func offered(role, name string) bool {
 // roleOnly reports an action that only the table of its role offers. The table of a session without a role hint keeps
 // the actions it had and its size.
 func roleOnly(name string) bool { return name == refreshField }
+
+// listed reports whether the table of a role has a field. No role stands for a session without a role hint.
+func listed(message protoreflect.MessageDescriptor, role, name string) bool {
+	if role == "" {
+		return message.Name() != actRequestName || !roleOnly(name)
+	}
+	return offered(role, name)
+}
 
 func releaseField(role, name string) bool {
 	return role == shipperRole || role == engineerRole && name == "request"

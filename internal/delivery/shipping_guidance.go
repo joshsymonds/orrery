@@ -234,8 +234,8 @@ func (c *Controller) guidanceView(
 			return nil, invalid("name a document or a selection of " + candidate + ", not " + name)
 		}
 	}
-	if err = c.restoreGuidance(ctx, cmp.Or(release.Host, s.id), chosen, ""); err != nil {
-		return nil, err
+	if failure := c.restoreGuidance(ctx, cmp.Or(release.Host, s.id), chosen, ""); failure != nil {
+		return nil, failure
 	}
 	out.Guidance = []*v1.ReleaseGuidance{chosen}
 	return connect.NewResponse(out), nil

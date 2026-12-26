@@ -187,13 +187,8 @@ func (c *Controller) launch(ctx context.Context, s *state, i *v1.Invocation) err
 			return failure
 		}
 	}
-	if i.Role == shipper {
-		if err := c.planGuidance(ctx, s, s.release(i.Subject.Id)); err != nil {
-			return err
-		}
-	}
-	if err := os.MkdirAll(c.root, 0o700); err != nil {
-		return fmt.Errorf("prepare delivery worktrees: %w", err)
+	if err := c.prepareLaunch(ctx, s, i); err != nil {
+		return err
 	}
 	owned := s.checkoutPaths(i)
 	repo := s.agreement().Repository
@@ -230,6 +225,18 @@ func (c *Controller) launch(ctx context.Context, s *state, i *v1.Invocation) err
 		c.releaseSnapshot(ctx, s, start.Host, start.PreparedWorktree, i.Base)
 	}
 	return c.recordLaunch(ctx, s, i, start, err)
+}
+
+func (c *Controller) prepareLaunch(ctx context.Context, s *state, i *v1.Invocation) error {
+	if i.Role == shipper {
+		if err := c.planGuidance(ctx, s, s.release(i.Subject.Id)); err != nil {
+			return err
+		}
+	}
+	if err := os.MkdirAll(c.root, 0o700); err != nil {
+		return fmt.Errorf("prepare delivery worktrees: %w", err)
+	}
+	return nil
 }
 
 func (c *Controller) recordLaunch(

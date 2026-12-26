@@ -172,6 +172,28 @@ func (s *state) proposed(m *v1.DesignSubmission) (*v1.AgreeRequest, error) {
 	return a, nil
 }
 
+// ownDesigns lists the open Designs of a conversation.
+func (c *Controller) ownDesigns(ctx context.Context, actor string) (*connect.Response[v1.ReadDesignResponse], error) {
+	ids, err := c.db.OpenDeliveryIDs(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list open Designs: %w", err)
+	}
+	out := new(v1.ReadDesignResponse)
+	for _, id := range ids {
+		if reserved(id) {
+			continue
+		}
+		s, readErr := c.snapshot(ctx, id)
+		if readErr != nil {
+			return nil, readErr
+		}
+		if s.record.Conversation == actor {
+			out.Designs = append(out.Designs, id)
+		}
+	}
+	return connect.NewResponse(out), nil
+}
+
 // ReadDesign scopes every read, including the index, to the originating conversation. The release queue of such a
 // Design also names the other Designs that compete for its target.
 func (c *Controller) ReadDesign(
@@ -191,24 +213,7 @@ func (c *Controller) ReadDesign(
 		return connect.NewResponse(&v1.ReadDesignResponse{Reading: reading}), nil
 	}
 	if m.DesignId == "" {
-		ids, e := c.db.OpenDeliveryIDs(ctx)
-		if e != nil {
-			return nil, fmt.Errorf("list open Designs: %w", e)
-		}
-		out := new(v1.ReadDesignResponse)
-		for _, id := range ids {
-			if reserved(id) {
-				continue
-			}
-			s, readErr := c.snapshot(ctx, id)
-			if readErr != nil {
-				return nil, readErr
-			}
-			if s.record.Conversation == actor {
-				out.Designs = append(out.Designs, id)
-			}
-		}
-		return connect.NewResponse(out), nil
+		return c.ownDesigns(ctx, actor)
 	}
 	if !validID(m.DesignId) {
 		return nil, invalid("supply a Design ID")

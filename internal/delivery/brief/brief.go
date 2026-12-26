@@ -302,7 +302,10 @@ func (p *page) guidance(r *v1.Release) {
 			undecided = append(undecided, d.Path)
 		}
 	}
-	p.line("Guidance", facts(g.Id, at("main ", g.Main), at("shipped ", g.Shipped), clip(strings.Join(all, ", "), maxExtract)))
+	p.line(
+		"Guidance",
+		facts(g.Id, at("main ", g.Main), at("shipped ", g.Shipped), clip(strings.Join(all, ", "), maxExtract)),
+	)
 	p.line("Undecided guidance", clip(strings.Join(undecided, ", "), maxExtract))
 	p.line("Reassess before publishing", strings.Join(r.Reassessing, ", "))
 }

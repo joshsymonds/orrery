@@ -28,13 +28,18 @@ const (
 	// policy decides about publication and is never guidance, even when a guide links to it.
 	policy = ".orrery/shipping.json"
 
-	// The sources of a document.
-	Main       = "main"
-	Branch     = "branch"
-	Both       = "both"
+	// Main is the source of a document that only the integration branch changed.
+	Main = "main"
+	// Branch is the source of a document that only the shipped revision changed.
+	Branch = "branch"
+	// Both is the source of a document on which the revisions agree.
+	Both = "both"
+	// Reconciled is the source of a document that the Shipper wrote.
 	Reconciled = "reconciled"
-	Undecided  = "undecided"
-	Missing    = "missing"
+	// Undecided is the source of a document that both changed, before a decision.
+	Undecided = "undecided"
+	// Missing is the source of a document that neither tracks.
+	Missing = "missing"
 )
 
 // Request names what to compare. Integration is a full ref, or empty for the project's usual branch. Fallback stands
@@ -74,8 +79,8 @@ func Select(ctx context.Context, r Request) (*v1.ReleaseGuidance, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = r.Decision.valid(); err != nil {
-		return nil, err
+	if refusal := r.Decision.valid(); refusal != nil {
+		return nil, refusal
 	}
 	s := &selector{request: r, bodies: map[string]*v1.GuidanceText{}}
 	for _, t := range []struct {
@@ -158,29 +163,18 @@ func (s *selector) documents(ctx context.Context, roots []string) ([]*v1.Guidanc
 	linked := map[string]string{}
 	var names []string
 	for _, name := range roots {
-		d, err := s.document(ctx, name)
+		d, err := s.root(ctx, name)
 		if err != nil {
 			return nil, err
 		}
 		if d == nil {
-			if name == Guide {
-				continue
-			}
-			if !s.included(name) {
-				return nil, fmt.Errorf("neither the integration branch nor the shipped revision tracks %s", name)
-			}
-			d = missing(name)
+			continue
 		}
 		out = append(out, d)
-		for _, version := range []*v1.GuidanceText{d.Effective, d.Main, d.Branch} {
-			if version == nil || d.Effective != nil && version != d.Effective {
-				continue
-			}
-			for _, target := range Links(name, version.Text) {
-				if linked[target] == "" {
-					linked[target] = name
-					names = append(names, target)
-				}
+		for _, target := range links(d) {
+			if linked[target] == "" {
+				linked[target] = name
+				names = append(names, target)
 			}
 		}
 	}
@@ -199,6 +193,26 @@ func (s *selector) documents(ctx context.Context, roots []string) ([]*v1.Guidanc
 		out = append(out, d)
 	}
 	return out, nil
+}
+
+// root selects the default guide, which a project can lack, or a document that somebody named.
+func (s *selector) root(ctx context.Context, name string) (*v1.GuidanceDocument, error) {
+	d, err := s.document(ctx, name)
+	switch {
+	case err != nil || d != nil || name == Guide:
+		return d, err
+	case !s.included(name):
+		return nil, fmt.Errorf("neither the integration branch nor the shipped revision tracks %s", name)
+	}
+	return missing(name), nil
+}
+
+// links returns what the effective text links to, or both texts of an undecided document.
+func links(d *v1.GuidanceDocument) []string {
+	if d.Effective != nil {
+		return Links(d.Path, d.Effective.Text)
+	}
+	return append(Links(d.Path, d.Main.GetText()), Links(d.Path, d.Branch.GetText())...)
 }
 
 // included reports whether an earlier selection already had the document, which can disappear later.
@@ -281,26 +295,34 @@ func (s *selector) choice(ctx context.Context, d *v1.GuidanceDocument, main, bra
 		}
 		return true, nil
 	}
+	prior := s.settled(d.Path, main, branch)
+	if prior == nil {
+		return false, nil
+	}
+	if err := s.versions(ctx, d, main, branch); err != nil {
+		return false, err
+	}
+	d.Source, d.Reason, d.Effective = prior.Source, prior.Reason, prior.Effective
+	switch prior.Source {
+	case Main:
+		d.Effective = d.Main
+	case Branch:
+		d.Effective = d.Branch
+	}
+	return true, nil
+}
+
+// settled returns the latest decision about exactly these two versions.
+func (s *selector) settled(name, main, branch string) *v1.GuidanceDocument {
 	for _, g := range slices.Backward(s.request.Earlier) {
-		for _, prior := range g.Documents {
-			if prior.Path != d.Path || prior.Source == Undecided || prior.Main == nil || prior.Branch == nil ||
-				prior.Main.Blob != main || prior.Branch.Blob != branch {
-				continue
+		for _, d := range g.Documents {
+			if d.Path == name && d.Source != Undecided && d.Main != nil && d.Branch != nil &&
+				d.Main.Blob == main && d.Branch.Blob == branch {
+				return d
 			}
-			if err := s.versions(ctx, d, main, branch); err != nil {
-				return false, err
-			}
-			d.Source, d.Reason, d.Effective = prior.Source, prior.Reason, prior.Effective
-			switch prior.Source {
-			case Main:
-				d.Effective = d.Main
-			case Branch:
-				d.Effective = d.Branch
-			}
-			return true, nil
 		}
 	}
-	return false, nil
+	return nil
 }
 
 func (s *selector) versions(ctx context.Context, d *v1.GuidanceDocument, main, branch string) error {

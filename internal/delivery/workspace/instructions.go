@@ -100,22 +100,22 @@ func optionalCommit(ctx context.Context, repo, ref string) (string, error) {
 
 // Patch returns the change of one file from before to after as a patch that git apply accepts at the repository's
 // root. The file is new when before is nil. Nothing is written to a repository.
-func Patch(ctx context.Context, name string, before *string, after string) (string, error) {
+func Patch(ctx context.Context, name string, before *string, after string) (patch string, err error) {
 	dir, err := os.MkdirTemp("", "orrery-guide-")
 	if err != nil {
 		return "", fmt.Errorf("prepare patch: %w", err)
 	}
-	defer func() { _ = os.RemoveAll(dir) }()
+	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
 	from := os.DevNull
 	if before != nil {
 		from = filepath.Join("a", name)
-		if err = writePrivate(filepath.Join(dir, from), *before); err != nil {
-			return "", err
+		if failure := writePrivate(filepath.Join(dir, from), *before); failure != nil {
+			return "", failure
 		}
 	}
 	to := filepath.Join("b", name)
-	if err = writePrivate(filepath.Join(dir, to), after); err != nil {
-		return "", err
+	if failure := writePrivate(filepath.Join(dir, to), after); failure != nil {
+		return "", failure
 	}
 	out, err := git(ctx, dir, nil, "diff", "--no-index", "--no-color", "--no-ext-diff", "--no-textconv", "--no-prefix",
 		"--", from, to)

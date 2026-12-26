@@ -221,14 +221,7 @@ func compactWork(d *v1.Design) {
 		}
 	}
 	for _, r := range d.Releases {
-		// The latest selection names the instructions in force. The guidance part has the rest.
-		r.Guidance = r.Guidance[max(len(r.Guidance)-1, 0):]
-		for _, g := range r.Guidance {
-			for n, document := range g.Documents {
-				g.Documents[n] = &v1.GuidanceDocument{Path: document.Path, Source: document.Source}
-			}
-			shorten(&g.Reason)
-		}
+		compactGuidance(r)
 		for _, e := range r.Attempts {
 			shorten(&e.Uncertainty)
 		}
@@ -240,6 +233,17 @@ func compactWork(d *v1.Design) {
 	}
 	if d.Delivered != nil {
 		shorten(&d.Delivered.Explanation, &d.Delivered.Limitations)
+	}
+}
+
+// compactGuidance keeps the names of the instructions in force. The guidance part has the rest.
+func compactGuidance(r *v1.Release) {
+	r.Guidance = r.Guidance[max(len(r.Guidance)-1, 0):]
+	for _, g := range r.Guidance {
+		for n, document := range g.Documents {
+			g.Documents[n] = &v1.GuidanceDocument{Path: document.Path, Source: document.Source}
+		}
+		shorten(&g.Reason)
 	}
 }
 

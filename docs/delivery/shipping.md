@@ -11,6 +11,7 @@ still judges fulfillment alone.
 | This page | The policy file, the owner's controls, what each role sees and the limits |
 | [Selection](shipping-selection.md) | How work is ordered, how long it waits and when a batch freezes |
 | [Acceptance and assembly](shipping-acceptance.md) | What makes a combination accepted, and how a conflict is corrected |
+| [Guidance](shipping-guidance.md) | The project's own instructions, and how they travel with a Release |
 | [Artifacts](shipping-artifacts.md) | Trusted packages and shared builds |
 | [Publication and rollout](shipping-effects.md) | Guards, health checks, uncertain writes and rollback |
 | [Journeys](journeys.md#shipping-acceptance--24-december-2026) | The evidence |
