@@ -45,6 +45,8 @@ SWITCHED = {"canary-restored": "canary", "controller-restored": "controller"}
 # What the supervisor of each host calls the phases that belong to its switch.
 SUPERVISED = {"canary": {"baseline": "baseline", "health": "canary", "restored": "canary-restored"},
               "controller": {"baseline": "snapshot", "health": "controller", "restored": "controller-restored"}}
+# The phases of the controller's switch, which belong to the plan's own canary and its record.
+PRIMARY_ONLY = {"snapshot", "controller", "results", "controller-restored"}
 NAMED = {"phase": str, "operation": str, "host": str, "package": str, "revision": str, "deadline": int}
 ECHOED = [*NAMED, "window"]
 # What makes two requests the same one, together with the window and, for a snapshot, what was told of the canary. A
@@ -163,6 +165,52 @@ def roles(plan):
     return {"controller": plan["controller"], "canary": plan["canary"]}
 
 
+def canaries(plan):
+    """The plan's canary, then each further canary that the plan names with the hosts whose passes it waits for."""
+    return [plan["canary"], *plan.get("canaries", {})]
+
+
+def role_of(plan, host):
+    if host == plan["controller"]:
+        return "controller"
+    return "canary" if host in canaries(plan) else None
+
+
+def record_host(plan, host):
+    """The canary whose record holds a host's switch. Each further canary has a record of its own. The controller's
+    switch and the plan's own canary share the one record."""
+    return host if host in plan.get("canaries", {}) else plan["canary"]
+
+
+def view(plan, host):
+    """The plan as the record of a host's switch sees it: the same plan, with that record's canary."""
+    return {**plan, "canary": record_host(plan, host)}
+
+
+def validate(plan):
+    """A further canary is a host of the plan, other than the controller and the canary, and waits only for hosts of it."""
+    for host, entry in plan.get("canaries", {}).items():
+        after = entry.get("after", []) if isinstance(entry, dict) else None
+        if host not in plan["hosts"] or host in (plan["canary"], plan["controller"]) or not isinstance(after, list) \
+                or set(entry) - {"after"} or any(h not in plan["hosts"] or h == host for h in after):
+            raise Refused(f"canary {host} must be another host of the plan, waiting for hosts of the plan")
+
+
+def passed_switch(source, whole, host):
+    """Whether the record of a host's switch holds a pass that still counts, for its health phase: the canary's canary phase
+    or the controller's controller phase."""
+    phase = "controller" if host == whole["controller"] else "canary"
+    expect = view(whole, host)
+    try:
+        with open(locate(source, expect), encoding="utf-8") as file:
+            data = json.load(file)
+    except FileNotFoundError:
+        return False
+    attempts = data["phases"].get(phase, [])
+    return data["plan"] == expect and bool(attempts) and attempts[-1]["verdict"] == PASS \
+        and time.time() <= attempts[-1]["deadline"]
+
+
 def same_process(one, other):
     return (one["pid"], one["start"]) == (other["pid"], other["start"])
 
@@ -178,6 +226,7 @@ class Look:
     def __init__(self, record, phase, attempt, once=False):
         self.record, self.plan, self.phase, self.attempt = record.data, record.data["plan"], phase, attempt
         self.save, self.record_path, self.once = record.save, record.path, once
+        self.source, self.whole = record.source, record.whole
         self.role = roles(self.plan)
         self.canary, self.controller = self.role["canary"], self.role["controller"]
 
@@ -543,8 +592,16 @@ echo untracked >untracked
         except (OSError, ValueError, KeyError) as err:
             return [claim(name, UNKNOWN, f"unreadable answer: {err!r}")]
 
+    def predecessors(self):
+        """The hosts whose passes a further canary waits for. Until each of them has one, this canary is unknown, never a pass."""
+        claims = []
+        for host in self.plan.get("canaries", {}).get(self.canary, {}).get("after", []):
+            passed = passed_switch(self.source, self.whole, host)
+            claims.append(claim(f"after {host}", PASS if passed else UNKNOWN, "" if passed else f"{host} has no passed switch"))
+        return claims
+
     def claims(self):
-        out, controller, canary = [], self.phase == "controller-restored", self.phase == "canary-restored"
+        out, controller, canary = self.predecessors(), self.phase == "controller-restored", self.phase == "canary-restored"
         def add(name, read):
             # A supervisor stops at a known failure. A later read that hangs must not turn it into a missing answer. After a
             # restoration it needs to hear of everything that is still wrong.
@@ -678,16 +735,22 @@ def text_array(items):
 
 
 def locate(path, plan):
-    """In a directory each plan has a record of its own, named by its content. One rollout never finds another's there."""
+    """In a directory each plan has a record of its own, named by its content. One rollout never finds another's there.
+    Each further canary has a record of its own, so a plan that names one needs the directory."""
     if not os.path.isdir(path):
+        if plan.get("canaries"):
+            raise Refused(f"{path} must be a directory: a plan with further canaries keeps a record for each canary")
         return path
     return os.path.join(path, hashlib.sha256(json.dumps(plan, sort_keys=True).encode()).hexdigest() + ".json")
 
 
 class Record:
-    """The durable state of one rollout's probes. A probe that is started again continues from it."""
+    """The durable state of one rollout's probes. A probe that is started again continues from it. Host names the canary
+    whose switch the record holds, and the plan is seen as that record's view of it."""
 
-    def __init__(self, path, plan):
+    def __init__(self, path, whole, host=None):
+        self.source, self.whole = path, whole
+        plan = view(whole, host or whole["canary"])
         self.path = os.path.abspath(locate(path, plan))
         self.lock = open(self.path + ".lock", "w", encoding="utf-8")
         try:
@@ -764,18 +827,20 @@ def decide(record, phase, attempt, once=False):
     record.save()
 
 
-def supervise(record, request):
+def supervise(path, whole, request):
     """Answer the supervisor of one host's switch. An attempt belongs to one window, so asking again finds it."""
     if not isinstance(request, dict) or any(type(request.get(key)) is not kind or not request[key]
                                             for key, kind in ASKED.items()):
         raise Refused(f"a request holds {', '.join(ASKED)}")
-    asked, plan = {key: request[key] for key in ASKED} | {"window": request.get("window", 0)}, record.data["plan"]
+    asked = {key: request[key] for key in ASKED} | {"window": request.get("window", 0)}
     if type(asked["window"]) is not int or asked["window"] < 0:
         raise Refused("the window of a request is a whole number from 0")
-    table = roles(plan)
-    role = next((role for role in SUPERVISED if table[role] == asked["host"]), None)
+    table = roles(whole)
+    role = role_of(whole, asked["host"])
     if role is None or asked["phase"] not in SUPERVISED[role]:
         raise Refused(f"{asked['host']} is neither the canary nor the controller of the plan, or has no such phase")
+    record = Record(path, whole, asked["host"])
+    plan = record.data["plan"]
     phase, deadline = SUPERVISED[role][asked["phase"]], asked["deadline"] / 1000
     if phase == "snapshot":
         asked["after"] = [told(request, table["canary"])]
@@ -902,22 +967,35 @@ def restoration(attempt, host):
     return "; ".join([f"restored identity {words[identity]}", *(again or ["no failure was recorded after the switch"])])
 
 
-def check(path, plan, phase, window):
-    """Read the latest verdict of a phase, if it is that of the window asked for. A pass counts until its deadline, since the
-    facts behind it age."""
-    path = locate(path, plan)
+def latest(path, whole, host, phase, window):
+    """The latest attempt of a phase in the record of one host's switch, if it is the window asked for and still counts."""
+    expect = view(whole, host)
     try:
-        with open(path, encoding="utf-8") as file:
+        with open(locate(path, expect), encoding="utf-8") as file:
             data = json.load(file)
     except FileNotFoundError:
-        return 0
-    if data["plan"] != plan:
+        return None
+    if data["plan"] != expect:
         raise Refused(f"{path} belongs to another plan")
     attempt = data["phases"].get(phase, [None])[-1]
     if attempt is None or attempt["verdict"] == UNKNOWN or attempt["verdict"] == PASS and time.time() > attempt["deadline"]:
-        return 0
+        return None
     if window and (not belongs(attempt, window) or attempt["request"]["window"] != window["window"]):
+        return None
+    return attempt
+
+
+def check(path, whole, phase, window, host=None):
+    """Read the latest verdict of a phase, if it is that of the window asked for. A window searches the records of every
+    canary, and otherwise the record of --host, or of the plan's canary. A pass counts until its deadline, since the facts
+    behind it age."""
+    if window:
+        found = [a for a in (latest(path, whole, h, phase, window) for h in canaries(whole)) if a]
+    else:
+        found = [a for a in [latest(path, whole, host or whole["canary"], phase, None)] if a]
+    if len(found) != 1:
         return 0
+    attempt = found[0]
     for c in attempt["claims"]:
         if c["outcome"] == FAIL:
             print(f"{c['name']}: {c['detail']}")
@@ -943,22 +1021,29 @@ def main():
     parser.add_argument("--operation", help="with --check: the supervised operation whose verdict counts")
     parser.add_argument("--rollout", help="with --check: the rollout of that operation")
     parser.add_argument("--window", type=int, help="with --check: the window of that operation, 0 unless given")
+    parser.add_argument("--host", help="the canary whose record is read or written, by default the plan's own canary")
     args = parser.parse_args()
     window = None
     if (args.operation, args.rollout, args.window) != (None, None, None):
         if not args.check or not args.operation or not args.rollout:
             parser.error("--operation and --rollout go together, with --check, and --window needs both")
         window = dict(operation=args.operation, rollout=args.rollout, window=args.window or 0)
-    if args.phase == "supervise" and (args.attempt or args.deadline or args.check):
-        parser.error("supervise takes the operation and its deadline from the request")
+    if args.phase == "supervise" and (args.attempt or args.deadline or args.check or args.host):
+        parser.error("supervise takes the operation, its host and its deadline from the request")
     try:
         with open(args.plan, encoding="utf-8") as file:
             plan = json.load(file)
+        validate(plan)
+        host = args.host or plan["canary"]
+        if args.phase != "supervise" and host not in canaries(plan):
+            raise Refused(f"{host} is not a canary of the plan")
+        if args.phase in PRIMARY_ONLY and host != plan["canary"]:
+            raise Refused(f"{args.phase} belongs to the plan's canary {plan['canary']}, not to {host}")
         if args.check:
-            return check(args.record, plan, args.phase, window)
-        record = Record(args.record, plan)
+            return check(args.record, plan, args.phase, window, args.host)
         if args.phase == "supervise":
-            return supervise(record, json.load(sys.stdin))
+            return supervise(args.record, plan, json.load(sys.stdin))
+        record = Record(args.record, plan, host)
         attempt = record.attempt(args.phase, args.attempt, args.deadline)
         decide(record, args.phase, attempt)
     except (Refused, OSError, ValueError) as err:
