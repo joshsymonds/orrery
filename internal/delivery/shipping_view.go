@@ -253,6 +253,11 @@ func batchView(b *v1.ShippingBatch, host *state, designs []*state) *v1.ShippingB
 		out.Builds = r.Builds
 	}
 	combinationView(out, host)
+	for _, s := range append([]*state{host}, designs...) {
+		if s != nil && len(out.Incidents) == 0 {
+			out.Incidents = slices.Clone(s.about(b.Id))
+		}
+	}
 	return out
 }
 

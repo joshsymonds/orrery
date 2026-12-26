@@ -2,7 +2,6 @@ package delivery
 
 import (
 	"errors"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -141,15 +140,6 @@ func (y *yard) connect() {
 		y.t.Fatal(err)
 	}
 	y.skew += 2 * lookAgain
-	y.settle()
-}
-
-// restart replaces the controller. Only the records survive.
-func (y *yard) restart() {
-	y.t.Helper()
-	clock := y.Controller.now
-	y.Controller = New(y.db, nil, y.dir, "local", slog.New(slog.DiscardHandler), nil)
-	y.Controller.now = clock
 	y.settle()
 }
 
@@ -367,7 +357,8 @@ func TestIndependentScope(t *testing.T) {
 				t.Fatalf("a closed Design still carries the Release: %v", b)
 			}
 			// A restart loses everything that is not in the records.
-			y.restart()
+			y.restart(nil)
+			y.settle()
 			last := y.lane().Batches[len(y.lane().Batches)-1]
 			if last.Host == stays {
 				y.publishTo(stays, away)

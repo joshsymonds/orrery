@@ -79,7 +79,7 @@ func roleTables() map[string]roleTable {
 func withheld(role string) map[string]string {
 	fields := map[string]string{
 		"delivery_act.relate":     "id actor",
-		"delivery_act.rollout":    "candidate",
+		"delivery_act.rollout":    "candidate incident",
 		"delivery_submit.designs": "checks",
 		"delivery_act.capture":    "release destination revision",
 		"delivery_act.ask":        "questionId change",
@@ -102,6 +102,7 @@ func withheld(role string) map[string]string {
 		fields["delivery_act.capture"] = "release destination"
 	case "Shipper":
 		delete(fields, "delivery_act.wait")
+		fields["delivery_act.rollout"] = "candidate"
 		// Only a Director can carry the owner's change to a resolved audience.
 		fields["delivery_act.audience"] = "id actor generation recorded ownerInstruction"
 		// The controller identifies what a Shipper records.

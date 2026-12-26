@@ -94,7 +94,7 @@ func (f *captureFixture) recorded(t *testing.T, id string) *v1.Observation {
 	return s.Observations[n]
 }
 
-const commit = "git -c user.name=Example -c user.email=author@example.test commit -q --allow-empty -m Experiment"
+const commit = "git -c commit.gpgsign=false -c user.name=Example -c user.email=author@example.test commit -q --allow-empty -m Experiment"
 
 // A Reviewer may experiment. The record says what each command really ran on.
 func TestCaptureIdentifiesTheWorkspaceItRanIn(t *testing.T) {

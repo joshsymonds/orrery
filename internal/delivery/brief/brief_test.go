@@ -614,6 +614,32 @@ func TestPromptOfUnknownRoleIsEmpty(t *testing.T) {
 	}
 }
 
+// A Director and a Shipper start with what stops a Release, and a notice about it says the same.
+func TestReleaseIncidents(t *testing.T) {
+	d := record()
+	d.Incidents = []*v1.ReleaseIncident{
+		{
+			Id:          "effect-1/stopped/0",
+			Condition:   "stopped",
+			Candidate:   "fixed",
+			Destination: target,
+			Observed:    "check smoke failed",
+			Exposures:   []*v1.ReleaseExposure{{Destination: target, Resource: "controller"}},
+		},
+		{Id: "effect-0/stopped/0", Condition: "stopped", Candidate: "fixed", Observed: "earlier", Resolved: 1},
+		{Id: "effect-2/stopped/0", Condition: "stopped", Candidate: "elsewhere", Observed: "another"},
+	}
+	want := "Release incident: effect-1/stopped/0; stopped; at " + target +
+		"; check smoke failed; controller can still pick it up from " + target
+	shipper := brief.Prompt(d, call("Shipper", "accepted", v1.SubjectKind_SUBJECT_KIND_RELEASE, "fixed"))
+	director := brief.Prompt(d, call("Director", "release stopped", v1.SubjectKind_SUBJECT_KIND_DESIGN, "list"))
+	contains(t, shipper, want)
+	contains(t, director, want, "effect-2/stopped/0")
+	omits(t, shipper, "effect-0/", "effect-2/")
+	omits(t, director, "effect-0/")
+	contains(t, brief.Notice(d, &v1.Notice{Id: "n", Cause: "release stopped", Source: "effect-1/stopped/0"}), want)
+}
+
 func TestShipperSeesOnlyItsDestinations(t *testing.T) {
 	d := record()
 	d.Releases[0].Attempts = nil

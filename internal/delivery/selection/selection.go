@@ -319,6 +319,21 @@ type Blocker struct {
 	Detail string      `json:"detail"`
 }
 
+// revoked ends the detail of a grant that its owner took back.
+const revoked = " is revoked"
+
+// Needs is what only a decision supplies to end the blocker, or nothing when it can end by itself or an owner set it on
+// purpose, as a hold or a revoked grant is.
+func (b Blocker) Needs() string {
+	switch {
+	case b.Kind == BlockedPublisher:
+		return string(b.Kind)
+	case b.Kind == BlockedAuthority && !strings.HasSuffix(b.Detail, revoked):
+		return "grant"
+	}
+	return ""
+}
+
 // Owed is what an Obligation asks for.
 type Owed string
 

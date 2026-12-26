@@ -209,6 +209,24 @@ func TestGrants(t *testing.T) {
 	}
 }
 
+// Only a missing definition or grant asks somebody for a decision. An owner chose a hold and a revocation.
+func TestNeeds(t *testing.T) {
+	for detail, tc := range map[string]struct {
+		kind selection.BlockerKind
+		want string
+	}{
+		"no publisher is defined":         {selection.BlockedPublisher, "publisher"},
+		"destination is not authorized":   {selection.BlockedAuthority, "grant"},
+		"grant g expired at noon":         {selection.BlockedAuthority, "grant"},
+		"grant g is revoked":              {selection.BlockedAuthority, ""},
+		"an instruction holds everything": {selection.BlockedHold, ""},
+	} {
+		if got := (selection.Blocker{Kind: tc.kind, Detail: detail}).Needs(); got != tc.want {
+			t.Errorf("%s needs %q, want %q", detail, got, tc.want)
+		}
+	}
+}
+
 // An assembly stops being ready as soon as one of its Changes moves on, and its other Change is not lost.
 func TestPartlySupersededAssembly(t *testing.T) {
 	d := agreed("list", "a", "b")

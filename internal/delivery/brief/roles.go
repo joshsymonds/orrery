@@ -242,9 +242,9 @@ func (v view) roleActions() []string {
 				`records or replaces the plan. It grants nothing. A write waits for the claims its step requires.`,
 			`{"capture":{"argv":["./probe"]}} observes without changing the target, and returns an observation id.`,
 			`{"assure":{"claim":"id","standing":"met","explanation":"why","observations":["id"]}} judges a claim. Also failed, unknown.`,
-			`{"rollout":{"reason":"why"}} examines a stopped rollout again. Add "rollback":["destination"] to restore what it held.`,
+			`{"rollout":{"reason":"why"}} looks at a stopped rollout again. Add "rollback":["destination"] to restore, and "incident":"id" to answer only that stop.`,
 			`{"refreshGuidance":{"reason":"why","reassess":["destination"]}} ` +
-				`reads the instructions again, and holds those pending destinations until you publish there. Add "path" for another runbook, with "use":"main", "use":"branch" or your own "text" to decide a conflict.`,
+				`reads the instructions again, and holds those destinations until you publish there. Add "path" for another runbook. "use" (main, branch) or your own "text" decides a conflict.`,
 			request,
 			observe,
 			finding,

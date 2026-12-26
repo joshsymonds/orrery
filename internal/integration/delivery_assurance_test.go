@@ -1,11 +1,7 @@
 package integration_test
 
 import (
-	"bytes"
-	"encoding/json"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -14,22 +10,6 @@ import (
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
-
-// owner runs one operation of the owner's CLI against the running daemon.
-func (p *deliveryProject) owner(t *testing.T, verb string, input fields) string {
-	t.Helper()
-	data, err := json.Marshal(input)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.CommandContext(t.Context(), filepath.Join(os.Getenv(binDirEnv), "orrery"), "delivery", verb)
-	cmd.Env, cmd.Stdin = p.env, bytes.NewReader(data)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("orrery delivery %s: %v: %s", verb, err, out)
-	}
-	return string(out)
-}
 
 // surfaces reads one part through the daemon and the CLI as the owner, and
 // through the CLI and MCP as the peer. It returns the record when they agree.
@@ -54,8 +34,12 @@ func (p *deliveryProject) surfaces(t *testing.T, peer *deliveryPeer, part, id st
 		t.Fatalf("%s through the daemon: HTTP %d %s", part, code, body)
 	}
 	want := decode("the daemon", body)
+	own := p.owner(t, "inspect", input)
+	if own.code != 0 {
+		t.Fatalf("orrery delivery inspect: exit %d: %s", own.code, own.stderr)
+	}
 	for surface, text := range map[string]string{
-		"the owner's CLI": p.owner(t, "inspect", input),
+		"the owner's CLI": own.stdout,
 		"the role's CLI":  peer.run(t, fields{"tool": "delivery_inspect", "input": input}, true),
 		"MCP":             peer.run(t, fields{"mcp": "delivery_inspect", "input": input}, true),
 	} {

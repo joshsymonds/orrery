@@ -182,7 +182,7 @@ func TestDeliveryServersSendTheDeliveryInstructions(t *testing.T) {
 
 func TestDeliveryRoleInputs(t *testing.T) {
 	t.Parallel()
-	for _, role := range []string{"Implementer", "Engineer", "Director", "Reviewer"} {
+	for _, role := range []string{"Implementer", "Engineer", "Director", "Reviewer", "Shipper"} {
 		raw, err := requestSchema(&v1.ActRequest{}, role)
 		if err != nil {
 			t.Fatal(err)
@@ -190,6 +190,12 @@ func TestDeliveryRoleInputs(t *testing.T) {
 		var act choiceSchema
 		if err = json.Unmarshal(raw, &act); err != nil {
 			t.Fatal(err)
+		}
+		if _, ok := act.Properties["deliveredElsewhere"]; ok {
+			t.Errorf("%s may answer for an independent watch", role)
+		}
+		if _, ok := act.Properties["rollout"].Properties["incident"]; ok != (role == "Shipper") {
+			t.Errorf("%s rollout incident offered %t", role, ok)
 		}
 		for _, name := range []string{"change", "questionId"} {
 			if _, ok := act.Properties["ask"].Properties[name]; ok {

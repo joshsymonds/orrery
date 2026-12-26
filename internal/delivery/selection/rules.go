@@ -357,7 +357,7 @@ func (r *rules) unauthorized(c Covered, recorded bool, t time.Time) string {
 	case last == nil:
 		return ""
 	case last.Revoked:
-		return "grant " + last.ID + " is revoked"
+		return "grant " + last.ID + revoked
 	case !last.Expires.IsZero() && !t.Before(last.Expires):
 		return "grant " + last.ID + " expired at " + last.Expires.Format(time.RFC3339)
 	}

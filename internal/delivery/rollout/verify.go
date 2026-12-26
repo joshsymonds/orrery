@@ -137,7 +137,7 @@ func (r *run) identity(ctx context.Context, e *Effect, running Running) (Running
 			return RunningIdentity{At: r.now()}, Unknown, "the running software could not be identified: " + err.Error()
 		case ran.ExitCode != 0:
 			return RunningIdentity{Digest: e.Digest, At: r.now()}, Failed,
-				fmt.Sprintf("running the installed program exited with %d: %s", ran.ExitCode, brief(ran.Text))
+				fmt.Sprintf("running the installed program exited with %d:\n%s", ran.ExitCode, brief(ran.Text))
 		}
 		return RunningIdentity{Digest: e.Digest, At: r.now()}, Healthy, ""
 	}

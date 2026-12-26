@@ -209,6 +209,10 @@ func actionInputs(schema map[string]any, action, role string) {
 				delete(fields, name)
 			}
 		}
+		if role != shipperRole {
+			// Without a role hint the controller still judges the rollout as it is now.
+			delete(fields, "incident")
+		}
 	case "wait":
 		if role != shipperRole {
 			delete(fields, "until")

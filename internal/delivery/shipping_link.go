@@ -47,7 +47,7 @@ func (s *state) shippingInputs() [sha256.Size]byte {
 	parts := &v1.Design{
 		Agreements: s.Agreements, Generation: s.Generation, Execution: s.Execution, Delivered: s.Delivered,
 		Changes: s.Changes, Candidates: s.Candidates, Releases: s.Releases, Relations: s.Relations,
-		Instructions: s.Instructions, Grants: s.Grants, Reviews: s.Reviews, Audience: s.Audience,
+		Instructions: s.Instructions, Grants: s.Grants, Reviews: s.Reviews, Audience: s.Audience, Incidents: s.Incidents,
 	}
 	for _, a := range s.Attempts {
 		if a.Origin == hostedOrigin {
@@ -104,7 +104,10 @@ func (c *Controller) shipments(ctx context.Context, s *state) error {
 			return c.save(ctx, s)
 		}
 	}
-	return c.releases(ctx, s)
+	if err := c.releases(ctx, s); err != nil {
+		return err
+	}
+	return c.incidents(ctx, s)
 }
 
 // change applies one controller decision to a record under its own gate.
@@ -320,6 +323,10 @@ func (l *lane) over(b *v1.ShippingBatch, host *state, r *v1.Release, designs []*
 	}) {
 		return false
 	}
+	if r.GetFailure() == restored && host.unrecovered() {
+		// Its next pass records the recovery, which the members then share.
+		return false
+	}
 	if len(r.GetAttempts()) == 0 || r.Failure == restored || l.replaced(b) {
 		return true
 	}
@@ -329,7 +336,8 @@ func (l *lane) over(b *v1.ShippingBatch, host *state, r *v1.Release, designs []*
 	}) {
 		return true
 	}
-	if host.invocation(r.Execution).GetState() == running || len(assurance.Outstanding(r)) > 0 {
+	if host.invocation(r.Execution).GetState() == running || len(assurance.Outstanding(r)) > 0 ||
+		host.unrecovered() {
 		return false
 	}
 	return b.State == batchReleased && r.Waiting == "" && (r.Health == "" || r.Health == healthy)

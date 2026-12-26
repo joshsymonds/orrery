@@ -260,7 +260,7 @@ func (c *Controller) prepareRelease(ctx context.Context, s *state, r *v1.Release
 		if ctx.Err() != nil {
 			return err
 		}
-		return c.holdRelease(ctx, s, r, err.Error())
+		return c.holdRelease(ctx, s, r, err.Error(), nil)
 	}
 	// A Shipper starts only when it has something to do.
 	var refused *rollout.RefusalError
@@ -270,7 +270,7 @@ func (c *Controller) prepareRelease(ctx context.Context, s *state, r *v1.Release
 	}
 	if refused != nil && (policy == nil || !r.Blocked) {
 		// The lane wakes this record again when time or a decision allows it.
-		return c.holdRelease(ctx, s, r, refusal(refused))
+		return c.holdRelease(ctx, s, r, refusal(refused), refused.Needs)
 	}
 	if policy != nil {
 		ready, prepareErr := c.planRelease(ctx, s, r, k, policy, refused)
@@ -279,7 +279,7 @@ func (c *Controller) prepareRelease(ctx context.Context, s *state, r *v1.Release
 		}
 		c.startHosted(s, r, k, policy)
 	}
-	r.Waiting, r.Blocked = "", false
+	r.Waiting, r.Blocked, r.Needs = "", false, nil
 	r.Execution = s.enqueue(shipper, accepted, k.Revision, subject(releaseKind, k.Submission.Id)).Id
 	return c.save(ctx, s)
 }
@@ -325,7 +325,7 @@ func (c *Controller) planRelease(
 	artifact, why, err := c.executable(ctx, s, r, k, policy)
 	var busy *rollout.RefusalError
 	if errors.As(err, &busy) {
-		return false, c.holdRelease(ctx, s, r, refusal(busy))
+		return false, c.holdRelease(ctx, s, r, refusal(busy), nil)
 	}
 	if err != nil {
 		return false, err
@@ -341,14 +341,14 @@ func (c *Controller) planRelease(
 		return false, c.blockRelease(ctx, s, r, why)
 	}
 	if artifact == nil {
-		return false, c.holdRelease(ctx, s, r, "the executable is being prepared")
+		return false, c.holdRelease(ctx, s, r, "the executable is being prepared", nil)
 	}
 	plan.Artifact = *artifact
 	if err = plan.Validate(); err != nil {
 		return false, c.blockRelease(ctx, s, r, err.Error())
 	}
 	if refused != nil {
-		return false, c.holdRelease(ctx, s, r, refusal(refused))
+		return false, c.holdRelease(ctx, s, r, refusal(refused), refused.Needs)
 	}
 	r.Digest = artifact.Digest
 	if _, err = c.engine(s, r, k).Start(ctx, plan, nil); err != nil {
@@ -363,20 +363,28 @@ func (c *Controller) blockRelease(ctx context.Context, s *state, r *v1.Release, 
 	if !r.Blocked || r.Waiting != capture.Summary(why) {
 		s.notify(owner, r.Candidate, "release blocked")
 	}
-	return c.waitRelease(ctx, s, r, why, true)
+	return c.waitRelease(ctx, s, r, why, true, nil)
 }
 
 // holdRelease records why a Release cannot start, once per reason.
-func (c *Controller) holdRelease(ctx context.Context, s *state, r *v1.Release, why string) error {
-	return c.waitRelease(ctx, s, r, why, false)
+// needs names the approvals that only a decision brings.
+func (c *Controller) holdRelease(ctx context.Context, s *state, r *v1.Release, why string, needs []string) error {
+	return c.waitRelease(ctx, s, r, why, false, needs)
 }
 
-func (c *Controller) waitRelease(ctx context.Context, s *state, r *v1.Release, why string, blocked bool) error {
+func (c *Controller) waitRelease(
+	ctx context.Context,
+	s *state,
+	r *v1.Release,
+	why string,
+	blocked bool,
+	needs []string,
+) error {
 	why = capture.Summary(why)
-	if r.Waiting == why && r.Blocked == blocked {
+	if r.Waiting == why && r.Blocked == blocked && slices.Equal(r.Needs, needs) {
 		return nil
 	}
-	r.Waiting, r.Blocked = why, blocked
+	r.Waiting, r.Blocked, r.Needs = why, blocked, needs
 	c.history(s, controllerActor, "", "release waits", why, subject(releaseKind, r.Candidate))
 	return c.save(ctx, s)
 }
@@ -536,9 +544,12 @@ func mirror(r *v1.Release, state rollout.State) {
 	r.Released, r.Health = status.Released, string(status.Health)
 	r.Digest = state.Plan.Artifact.Digest
 	r.Attempts = attempts(state)
-	r.Waiting, r.Failure, r.Dropped = waits(state), "", nil
+	r.Waiting, r.Failure, r.Dropped, r.Needs = waits(state), "", nil, nil
 	for _, id := range state.Dropped {
 		r.Dropped = append(r.Dropped, path(state.Plan, id))
+	}
+	for _, w := range state.Waits {
+		r.Needs = append(r.Needs, w.Needs...)
 	}
 	if len(status.Restored) == 0 || len(status.Restoring) > 0 {
 		return
@@ -768,12 +779,23 @@ func (c *Controller) timing(
 	return nil
 }
 
+// needs lists what only a decision supplies to end the blockers.
+func needs(blockers []selection.Blocker) []string {
+	var out []string
+	for _, b := range blockers {
+		if need := b.Needs(); need != "" && !slices.Contains(out, need) {
+			out = append(out, need)
+		}
+	}
+	return out
+}
+
 // refusedBy keeps the time at which selection says to ask again.
 func refusedBy(err error) error {
 	var refused *selection.RefusedError
 	switch {
 	case errors.As(err, &refused):
-		return &rollout.RefusalError{Reason: refused.Error(), Next: refused.Wake}
+		return &rollout.RefusalError{Reason: refused.Error(), Next: refused.Wake, Needs: needs(refused.Blockers)}
 	case err != nil:
 		return &rollout.RefusalError{Reason: err.Error()}
 	}
@@ -907,6 +929,12 @@ func (c *Controller) steer(ctx context.Context, s *state, actor, op string, d *v
 		return invalid("name a transition to settle, and verify or roll back, not both")
 	}
 	recorded, err := s.rollout(d.Candidate)
+	if err != nil {
+		return err
+	}
+	if d.Incident != "" {
+		err = s.outstanding(d.Incident, d.Candidate, recorded)
+	}
 	if err != nil {
 		return err
 	}

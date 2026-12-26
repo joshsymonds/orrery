@@ -172,7 +172,8 @@ func TestScopeFleet(t *testing.T) {
 	if err := os.Mkdir(filepath.Dir(laptop), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if e := shipper.act(t, "back", "publish", laptop).GetEffect(); !e.GetConfirmed() {
+	// The controller can be examining the first host at this moment. It then says to ask again.
+	if e := shipper.persists(t, "back", "publish", laptop).GetEffect(); !e.GetConfirmed() {
 		t.Fatalf("the returned host was not published: %v", e)
 	}
 	shipper.finish(t, "released", "The laptop has it too")

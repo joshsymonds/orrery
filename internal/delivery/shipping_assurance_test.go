@@ -513,7 +513,8 @@ func (y *yard) deadline(late string, look func() string) {
 	first, at := y.shipper().Id, y.Controller.now().Add(shortSpan)
 	y.waits("registration", at)
 	y.skew = shortSpan / 2
-	y.restart()
+	y.restart(nil)
+	y.settle()
 	y.settle()
 	if w := y.state("list").Waits[0]; w.Until != at.UnixMilli() || w.Satisfied || y.shipper().Id != first {
 		y.t.Fatalf("a restart moved or ended the wait: %v", w)

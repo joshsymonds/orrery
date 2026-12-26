@@ -186,6 +186,8 @@ message ControlRequest {
     ShippingInstruction shipping = 14;
     RolloutDecision rollout = 15;
     AudienceDecision audience = 100;
+    // Records that an incident already reached the owner without the controller.
+    IndependentDelivery delivered_elsewhere = 180;
   }
 }
 
@@ -522,6 +524,8 @@ message Release {
   // again, because it found that changed instructions affect them.
   repeated string reassessing = 121;
   repeated ReleaseTransition transitions = 160;
+  // The approvals that waiting asks for. Time alone does not bring them.
+  repeated string needs = 180;
   // Every revision of the Shipper's plan. The last one is in force.
   repeated ReleasePlan plans = 200;
   // Every judgement of a claim, in order. None is changed or removed.
@@ -818,6 +822,9 @@ message Design {
   repeated ShippingMember sources = 23;
   repeated AudienceDecision audience = 100;
   DesignScope scope = 101;
+  // What stops a Release until somebody decides or repairs something. A shared
+  // Release gives every member Design the same incidents.
+  repeated ReleaseIncident incidents = 180;
 }
 
 // Controller-only persistence envelope. Never served as an Inspect response.
@@ -1257,6 +1264,87 @@ message RolloutDecision {
   bool verify = 161;
   // An Observation made after the command that shows it can have no further effect.
   string settled = 162;
+  // The incident this answers. The decision is refused once that is no longer
+  // what the rollout waits for.
+  string incident = 180;
+}
+
+// One occurrence of a condition that needs somebody. Its ID stays the same
+// when it is found, alerted or reported again.
+message ReleaseIncident {
+  string id = 1;
+  // "stopped", "blocked", "authority", "unresolved" or "unreported".
+  string condition = 2;
+  // The record that carries out the Release, and its Candidate there.
+  string host = 3;
+  string candidate = 4;
+  string batch = 5;
+  string stage = 6;
+  string destination = 7;
+  string expected = 8;
+  string observed = 9;
+  // Identifiers of the effects, receipts and health results behind it.
+  repeated string evidence = 10;
+  repeated string published = 11;
+  repeated string untouched = 12;
+  repeated string restored = 13;
+  repeated ReleaseExposure exposures = 14;
+  repeated IncidentAction actions = 15;
+  // Every Design whose work the Release carries.
+  repeated ShippingMember designs = 16;
+  int64 opened = 17;
+  int64 resolved = 18;
+  string resolution = 19;
+  // No Shipper works on the Release any more.
+  bool unattended = 20;
+  // The alert in the owner's inbox, and when the inbox recorded it.
+  string alert = 21;
+  int64 alerted = 22;
+  // When the inbox recorded the resolution.
+  int64 settled = 23;
+  // Set when the owner heard of it by a route that needs no controller.
+  IndependentDelivery elsewhere = 24;
+  // This record's Director was started or notified about it.
+  bool directed = 25;
+  // It ended because the destinations were verified, not because it was
+  // withdrawn or replaced by another occurrence.
+  bool recovered = 26;
+}
+
+// A place that can still pick up a stopped Release from a destination that
+// has it.
+message ReleaseExposure {
+  string destination = 1;
+  string resource = 2;
+  string how = 3;
+}
+
+// One choice that the owner can make now, as the control that carries it out.
+message IncidentAction {
+  string name = 1;
+  string detail = 2;
+  // The record to address. A combination is addressed by its batch.
+  string design = 3;
+  // Approvals that the owner has yet to give before it can write.
+  repeated string needs = 4;
+  oneof control {
+    RolloutDecision rollout = 5;
+    PublicationGrant grant = 6;
+    ShippingInstruction shipping = 7;
+    // An execution to retry.
+    string retry = 8;
+  }
+}
+
+message IndependentDelivery {
+  string incident = 1;
+  string candidate = 2;
+  // What reported it, such as the name of a watch.
+  string route = 3;
+  // The last state it could confirm.
+  string detail = 4;
+  // When the owner's receiver accepted it, in Unix milliseconds.
+  int64 delivered = 5;
 }
 
 message ShippingMember {
@@ -1404,6 +1492,7 @@ message ShippingBatchView {
   uint32 reviews = 8;
   // Unread owner notices of a combination, whose record is the batch ID.
   repeated Notice notices = 9;
+  repeated ReleaseIncident incidents = 180;
 }
 
 message HostedResult {

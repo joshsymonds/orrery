@@ -53,6 +53,8 @@ type Controller struct {
 	// Integrator prepares the commits that a project publishes, set before Start. Without one, every accepted revision
 	// can be published as it is.
 	Integrator Integrator
+	// Alerts is the owner's alert inbox, set before Start. Without it incidents show in the records only.
+	Alerts     Alerts
 	db         *store.Store
 	steps      *enginehost.Steps
 	root, host string
@@ -251,7 +253,7 @@ func (s *state) closed() bool {
 // finished reports a closed Design in which nothing runs and no write has an
 // unknown result.
 func (c *Controller) finished(s *state) bool {
-	return s.closed() && s.quiet() && !c.pendingChecks(s) && !s.uncertain()
+	return s.closed() && s.quiet() && !c.pendingChecks(s) && !s.uncertain() && !c.alerting(s)
 }
 
 func (s *state) quiet() bool {

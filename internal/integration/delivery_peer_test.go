@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"google.golang.org/protobuf/encoding/protojson"
 
@@ -151,6 +152,16 @@ func (d *deliveryPeer) send(t *testing.T, packet fields) {
 
 func (d *deliveryPeer) run(t *testing.T, packet fields, pass bool) string {
 	t.Helper()
+	output, passed := d.try(t, packet)
+	if passed != pass {
+		t.Fatalf("%v passed %t: %s", packet, passed, output)
+	}
+	return output
+}
+
+// try sends one packet and reports whether it succeeded.
+func (d *deliveryPeer) try(t *testing.T, packet fields) (string, bool) {
+	t.Helper()
 	d.send(t, packet)
 	var r struct {
 		Code   int    `json:"code"`
@@ -159,19 +170,42 @@ func (d *deliveryPeer) run(t *testing.T, packet fields, pass bool) string {
 	if err := d.in.Decode(&r); err != nil {
 		t.Fatal(err)
 	}
-	if (r.Code == 0) != pass {
-		t.Fatalf("%v exited %d: %s", packet, r.Code, r.Output)
-	}
-	return strings.TrimSpace(r.Output)
+	return strings.TrimSpace(r.Output), r.Code == 0
 }
 
 func (d *deliveryPeer) act(t *testing.T, id, action string, value any) *v1.ActResponse {
 	t.Helper()
-	input := fields{"designId": cmp.Or(d.design, "list"), "operationId": id, "generation": d.generation, action: value}
-	raw := d.run(t, fields{"tool": "delivery_act", "input": input}, true)
+	return actResponse(t, d.run(t, d.action(id, action, value), true))
+}
+
+// persists repeats an action while the controller asks to repeat it.
+func (d *deliveryPeer) persists(t *testing.T, id, action string, value any) *v1.ActResponse {
+	t.Helper()
+	ticker := time.NewTicker(pollEvery)
+	defer ticker.Stop()
+	for {
+		raw, passed := d.try(t, d.action(id, action, value))
+		if passed {
+			return actResponse(t, raw)
+		}
+		if !strings.Contains(raw, "ask again") {
+			t.Fatalf("act %s: %s", action, raw)
+		}
+		<-ticker.C
+	}
+}
+
+func (d *deliveryPeer) action(id, action string, value any) fields {
+	return fields{"tool": "delivery_act", "input": fields{
+		"designId": cmp.Or(d.design, "list"), "operationId": id, "generation": d.generation, action: value,
+	}}
+}
+
+func actResponse(t *testing.T, raw string) *v1.ActResponse {
+	t.Helper()
 	r := new(v1.ActResponse)
 	if err := protojson.Unmarshal([]byte(raw), r); err != nil {
-		t.Fatalf("act %s: %s: %v", action, raw, err)
+		t.Fatalf("act: %s: %v", raw, err)
 	}
 	return r
 }
