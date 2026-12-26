@@ -241,10 +241,15 @@ def restore(run, operation, rollout, schemas):
     if not schemas:
         raise Stop("name each store schema that the earlier system can open")
     receipt = run.attempt("on", host, "status", request["id"])
-    if operation.id not in [d["id"] for d in receipt.get("decisions") or []]:
+    tried = [d["id"] for d in receipt.get("decisions") or [] if d["id"] == operation.id or d["id"].startswith(operation.id + ".")]
+    last = receipt.get("restoration") or {}
+    # A restoration refused before any write leaves its decision settled, and the same ID only finds that refusal again.
+    refused = last.get("outcome") == "refused" and not last.get("activations") and last.get("exit") is None
+    if not tried or refused:
+        decision = operation.id if not tried else f"{operation.id}.{len(tried)}"
         operation.in_time()
         answer = run.attempt("on", host, "recover", request["id"], request={
-            "id": operation.id, "action": "restore", "restore": {
+            "id": decision, "action": "restore", "restore": {
                 "permit": operation.permit(), "from": request["desired"], "to": request["previous"], "storage": schemas,
                 "seconds": run.seconds}})
         # Offline is not a refusal: the restoration may have been stored before its answer was lost.

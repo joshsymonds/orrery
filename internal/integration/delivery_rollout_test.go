@@ -723,3 +723,85 @@ esac
 		}
 	}
 }
+
+// A restoration that the supervisor refused before any write may be decided again under a new decision ID with a fresh
+// permit. A restoration that was accepted, or is running, is only found again, and never decided twice.
+func TestRolloutRetriesRefusedRestoration(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	adapter, err := filepath.Abs("../../.orrery/helpers/fleet/orrery-rollout")
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, fleet, log := filepath.Join(dir, "status.json"), filepath.Join(dir, "fleet"), filepath.Join(dir, "log")
+	writeFile(t, fleet, `#!/bin/sh
+case "$*" in
+"on canary status op-1") cat `+quoted(status)+` ;;
+"on canary recover op-1") { echo "$*"; cat; echo; } >>`+quoted(log)+` ; echo '{"outcome":"accepted"}' ;;
+*) echo '{"outcome":"error"}'; exit 1 ;;
+esac
+`, 0o700)
+	sum := sha256.Sum256([]byte("r\x00canary"))
+	record := filepath.Join(dir, "state", "switches", hex.EncodeToString(sum[:])+".json")
+	if err := os.MkdirAll(filepath.Dir(record), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, record, `{"id":"op-1","package":{"revision":"B"},"desired":"B","previous":"A"}`, 0o600)
+	bindings, err := json.Marshal(fields{
+		"state": filepath.Join(dir, "state"), "seconds": 60, "fleet": []string{fleet},
+		"probe": fields{"command": []string{"/bin/true"}, "arguments": []string{}, "phases": fields{}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	good := filepath.Join(dir, "bindings.json")
+	writeFile(t, good, string(bindings), 0o600)
+	restore := func(operation string) {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), adapter, "--bindings", good, "restore", "r", "schema-1")
+		cmd.Env = []string{
+			"PATH=" + os.Getenv("PATH"),
+			"ORRERY_OPERATION=" + operation,
+			"ORRERY_INCIDENT=" + operation + "/stopped/0",
+			`ORRERY_CHANGES=[{"kind":"service","id":"canary","expect":"B","desired":"A"}]`,
+			"ORRERY_START_BY=" + strconv.FormatInt(time.Now().Add(time.Minute).Unix(), 10),
+		}
+		if out, runErr := cmd.CombinedOutput(); runErr != nil && cmd.ProcessState == nil {
+			t.Fatalf("restore: %v: %s", runErr, out)
+		}
+	}
+	decided := func() string {
+		data, err := os.ReadFile(log)
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+
+	// The first restoration was refused before its write. The adapter decides again under a new ID.
+	writeFile(
+		t,
+		status,
+		`{"outcome":"failed","decisions":[{"id":"op-2"}],"restoration":{"outcome":"refused","activations":0,"exit":null}}`,
+		0o600,
+	)
+	restore("op-2")
+	if got := decided(); !strings.Contains(got, `"id": "op-2.1"`) || !strings.Contains(got, `"permit"`) {
+		t.Fatalf("a refused restoration was not decided again with a fresh ID and permit: %q", got)
+	}
+
+	// The restoration of the new decision is running. It is only found again: no further decision is sent.
+	if err := os.Remove(log); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(
+		t,
+		status,
+		`{"outcome":"running","decisions":[{"id":"op-2"},{"id":"op-2.1"}],"restoration":{"outcome":"running","activations":0,"exit":null}}`,
+		0o600,
+	)
+	restore("op-2")
+	if got := decided(); strings.Contains(got, `"id"`) || strings.TrimSpace(got) == "" {
+		t.Fatalf("a running restoration was decided again or not found again: %q", got)
+	}
+}
