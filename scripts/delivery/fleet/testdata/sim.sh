@@ -169,6 +169,16 @@ probe)
         exit 1
         ;;
     esac
+    # Like the real probe, this one binds a window of a phase to the first question for it, and refuses another one.
+    # What it once decided for a window it repeats, so only a new window gets a new look.
+    window=$(printf %s "$question" | sed -n 's/.*"window":\([0-9]*\).*/\1/p')
+    operation=$(printf %s "$question" | sed 's/.*"operation":"\([^"]*\)","host".*/\1/')
+    ledger=$host/ledger-$operation-$phase-${window:-0}
+    [ -e "$ledger" ] || printf '%s\n' "$question" > "$ledger"
+    if [ "$question" != "$(cat "$ledger")" ]; then
+        echo "window ${window:-0} of $phase already stands for another question" >&2
+        exit 2
+    fi
     # Each line is the outcome of one run. The last one stays.
     outcomes=$host/probe-$phase
     outcome=passed
@@ -182,6 +192,16 @@ probe)
     [ "$outcome" != broken ] || exit 2
     verdict=$(printf '%s,"outcome":"%s","detail":"remote operation %s","observed":%s}' \
         "${question%\}}" "$outcome" "$outcome" "$(date +%s%3N)")
+    if [ -e "$ledger-decided" ]; then
+        verdict=$(cat "$ledger-decided")
+    elif [ "$outcome" != unknown ]; then
+        printf '%s\n' "$verdict" > "$ledger-decided"
+    fi
+    # A pause is where a journey loses the answer.
+    if [ -e "$host/pause-reply-$phase" ]; then
+        touch "$host/paused"
+        while [ -e "$host/pause-reply-$phase" ]; do sleep 0.02; done
+    fi
     # A faulty reader repeats the first verdict, or changes what the verdict is for.
     [ -e "$host/verdict" ] || printf '%s\n' "$verdict" > "$host/verdict"
     [ ! -e "$host/replays" ] || verdict=$(cat "$host/verdict")

@@ -50,6 +50,7 @@ type fleetTransition struct {
 	Health      string       `json:"health"`
 	Checks      []fleetCheck `json:"checks"`
 	Deadline    int64        `json:"deadline"`
+	Window      int          `json:"window"`
 }
 
 // fleetAnswer has the fields that the journeys read from any command's answer.
@@ -515,7 +516,13 @@ func fleetRestores(op fields, storage ...string) fields {
 // crash kills the supervisor and everything it started, as a restart of the host would.
 func (s *fleetSite) crash(t *testing.T, host, id string) {
 	t.Helper()
-	s.appears(t, host, "paused")
+	s.until(t, host, func(a fleetAnswer) bool {
+		if a.Outcome != "running" {
+			t.Fatalf("%s was %s before the crash: %s", id, a.Outcome, a.Reason)
+		}
+		_, err := os.Stat(s.path(host, "paused"))
+		return err == nil
+	}, "status", id)
 	s.kill(t, host, "supervise", id)
 	s.remove(t, host, "paused")
 	// The kernel ends the group's processes one after another. Any of them can still hold the operation.
@@ -764,12 +771,18 @@ func TestDeliveryFleetRestartAfterEffect(t *testing.T) {
 	if lost.Supervised {
 		t.Error("a dead supervisor is reported as running")
 	}
-	// The surviving host recovers it. The controller plays no part.
+	// The surviving host recovers it. The controller plays no part. The next supervisor is lost too, with the answer of
+	// its first probe, and the one after it asks the same.
+	s.write(t, "", fleetController, "pause-reply-health")
+	s.run(t, fleetCanary, nil, "on", fleetController, "recover", "op-lost")
+	s.crash(t, fleetController, "op-lost")
+	s.remove(t, fleetController, "pause-reply-health")
 	s.run(t, fleetCanary, nil, "on", fleetController, "recover", "op-lost")
 	got := s.settled(t, fleetController, "op-lost").want(t, "healthy", 0)
 	if !got.Switch.Reconciled || !got.Switch.Published || got.Switch.Exit != nil {
 		t.Errorf("the receipt does not say how the result was established: %+v", got.Switch)
 	}
+	s.repeats(t, fleetController, "op-lost", "health", 0, 2)
 	s.run(t, fleetController, op, "switch").want(t, "healthy", 0)
 	s.wantEffects(t, map[string]int{"switch controller": 1})
 }
@@ -801,6 +814,7 @@ func TestDeliveryFleetRestartBeforeEffect(t *testing.T) {
 	s.run(t, fleetController, decision, "recover", "op-partial")
 	s.settled(t, fleetController, "op-partial").want(t, "healthy", 0)
 	s.run(t, fleetController, decision, "recover", "op-partial").want(t, "healthy", 0)
+	s.repeats(t, fleetController, "op-partial", "health", 1, 1)
 	s.wantEffects(t, map[string]int{"switch controller": 2})
 }
 
@@ -824,6 +838,13 @@ func TestDeliveryFleetPermittedRestoration(t *testing.T) {
 		last.Revision != fleetRevision("1") || last.Deadline != got.Restoration.Deadline {
 		t.Errorf("the restored host was asked about %+v", last)
 	}
+	// The restored system can be looked at again, which is a new window of the same phase.
+	s.repeats(t, fleetController, "op-broken", "restored", 0, 1)
+	s.run(t, fleetController, fields{
+		"id": "look", "action": "verify", "deadline": time.Now().Add(fleetHealthy).UnixMilli(),
+	}, "recover", "op-broken")
+	s.settled(t, fleetController, "op-broken").want(t, "restored", fleetStops)
+	s.repeats(t, fleetController, "op-broken", "restored", 1, 1)
 	s.wantEffects(
 		t,
 		map[string]int{"switch controller nixos-controller-2": 1, "switch controller nixos-controller-1": 1},
@@ -931,6 +952,12 @@ func TestDeliveryFleetPromotion(t *testing.T) {
 		switches        int
 	}{
 		{"broken-baseline", map[string]string{"probe-baseline": "failed"}, fleetHealthy, "refused", "before the switch", 0},
+		{"pending-baseline", map[string]string{"probe-baseline": "unknown\nbroken\nunknown\npassed"}, fleetHealthy,
+			"healthy", "", 1},
+		{"pending-then-broken-baseline", map[string]string{"probe-baseline": "unknown\nfailed"}, fleetHealthy, "refused",
+			"failed before the switch", 0},
+		{"no-baseline-evidence", map[string]string{"probe-baseline": "unknown"}, fleetExpires, "refused",
+			"unknown before the switch", 0},
 		{"incompatible-controller", map[string]string{"probe-health": "failed"}, fleetHealthy, "failed", "remote", 1},
 		{"no-evidence", map[string]string{"probe-health": "unknown"}, fleetExpires, "unknown", "remote", 1},
 		{"probe-cannot-run", map[string]string{"probe-health": "broken"}, fleetExpires, "unknown", "no verdict", 1},
@@ -1012,17 +1039,39 @@ func (s *fleetSite) questions(t *testing.T, host string) []fleetQuestion {
 		if err = json.Unmarshal([]byte(line), &q); err != nil {
 			t.Fatal(err)
 		}
+		q.text = line
 		out = append(out, q)
 	}
 	return out
 }
 
+// repeats requires that a probe was asked at least count times in one window of a phase, each time the very same.
+func (s *fleetSite) repeats(t *testing.T, host, operation, phase string, window, count int) fleetQuestion {
+	t.Helper()
+	asked := slices.DeleteFunc(s.questions(t, host), func(q fleetQuestion) bool {
+		return q.Operation != operation || q.Phase != phase || q.Window != window
+	})
+	if len(asked) < count {
+		t.Fatalf("window %d of %s was asked %d times, want %d or more", window, phase, len(asked), count)
+	}
+	for _, q := range asked[1:] {
+		if q.text != asked[0].text {
+			t.Errorf("window %d of %s changed from %s to %s", window, phase, asked[0].text, q.text)
+		}
+	}
+	return asked[0]
+}
+
 type fleetQuestion struct {
+	text string
+
 	Phase     string `json:"phase"`
 	Operation string `json:"operation"`
 	Rollout   string `json:"rollout"`
 	Package   string `json:"package"`
 	Revision  string `json:"revision"`
+	Window    int    `json:"window"`
+	Since     int64  `json:"since"`
 	Deadline  int64  `json:"deadline"`
 	After     []struct {
 		Host      string `json:"host"`
@@ -1108,6 +1157,118 @@ func TestDeliveryFleetHandoff(t *testing.T) {
 	}
 }
 
+// chained makes the canary healthy and gives operations of the controller's host that come after it.
+func (s *fleetSite) chained(t *testing.T) func(id string) fields {
+	t.Helper()
+	canary, controller := s.ready(t)
+	s.run(t, fleetCanary, s.operation(fleetCanary, "op-canary", canary, fleetHealthy), "switch")
+	s.settled(t, fleetCanary, "op-canary").want(t, "healthy", 0)
+	return func(id string) fields {
+		op := s.operation(fleetController, id, controller, fleetHealthy)
+		op["after"] = []fields{{"host": fleetCanary, "operation": "op-canary"}}
+		return op
+	}
+}
+
+// The supervisor is lost while the baseline runs, and again with its answer. Each successor asks exactly the same, so
+// the probe finds the command that it already began.
+func TestDeliveryFleetBaselineRestart(t *testing.T) {
+	t.Parallel()
+	s := newFleetSite(t)
+	op := s.chained(t)("op")
+	s.write(t, "unknown", fleetController, "probe-baseline")
+	s.write(t, "", fleetController, "pause-reply-baseline")
+	s.run(t, fleetController, op, "switch")
+	s.crash(t, fleetController, "op")
+	s.write(t, "passed", fleetController, "probe-baseline")
+	s.run(t, fleetController, nil, "recover", "op")
+	s.crash(t, fleetController, "op")
+	s.remove(t, fleetController, "pause-reply-baseline")
+	s.run(t, fleetController, nil, "recover", "op")
+	got := s.settled(t, fleetController, "op").want(t, "healthy", 0)
+	if q := s.repeats(t, fleetController, "op", "baseline", 0, 3); q.Deadline != op["deadline"] ||
+		got.Switch.Deadline != op["deadline"] || q.Since == 0 || len(q.After) != 1 {
+		t.Errorf("the baseline was asked %+v for the deadline %v", q, op["deadline"])
+	}
+	s.wantEffects(t, map[string]int{"switch controller": 1})
+}
+
+// What allowed the switch can end while the baseline is pending. It is checked again once the baseline has passed.
+func TestDeliveryFleetBaselineRecheck(t *testing.T) {
+	t.Parallel()
+	s := newFleetSite(t)
+	next := s.chained(t)
+	for _, c := range []struct {
+		id, reason string
+		change     func()
+	}{
+		{"op-held", "hold", func() { s.run(t, fleetController, nil, "hold", "owner").want(t, "held", 0) }},
+		{"op-ended", "the grant has ended", func() { s.write(t, "0", fleetController, "allow") }},
+		{"op-after", "no longer runs", func() { s.restart(t, fleetCanary, "1") }},
+		{"op-moved", "not", func() {
+			// Somebody else changes the system meanwhile.
+			s.remove(t, fleetController, "current")
+			if err := os.Symlink(s.path("store", "nixos-canary-1"), s.path(fleetController, "current")); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		s.write(t, "unknown", fleetController, "probe-baseline")
+		s.run(t, fleetController, next(c.id), "switch")
+		s.appears(t, fleetController, "ledger-"+c.id+"-baseline-0")
+		c.change()
+		s.write(t, "passed", fleetController, "probe-baseline")
+		s.settled(t, fleetController, c.id).want(t, "refused", fleetStops).because(t, c.reason)
+		if c.id == "op-held" {
+			s.run(t, fleetController, nil, "unhold", "owner").want(t, "released", 0)
+		}
+		s.write(t, "9", fleetController, "allow")
+		if c.id == "op-after" {
+			s.restart(t, fleetCanary, "2")
+		}
+	}
+	s.wantEffects(t, map[string]int{"switch controller": 0})
+}
+
+// Every decision to look again is a new window, also with the same deadline. Repeating the decision or restarting is not.
+func TestDeliveryFleetWindows(t *testing.T) {
+	t.Parallel()
+	s := newFleetSite(t)
+	canary, _ := s.ready(t)
+	s.run(t, fleetCanary, s.operation(fleetCanary, "op", canary, fleetHealthy), "switch")
+	s.settled(t, fleetCanary, "op").want(t, "healthy", 0)
+	deadline := time.Now().Add(fleetHealthy)
+	look := func(id string, deadline time.Time) fields {
+		return fields{"id": id, "action": "verify", "deadline": deadline.UnixMilli()}
+	}
+
+	// The answer to the first look is lost with its supervisor.
+	s.write(t, "", fleetCanary, "pause-reply-health")
+	s.run(t, fleetCanary, look("one", deadline), "recover", "op")
+	s.crash(t, fleetCanary, "op")
+	s.remove(t, fleetCanary, "pause-reply-health")
+	for range 2 {
+		s.run(t, fleetCanary, look("one", deadline), "recover", "op")
+		if got := s.settled(t, fleetCanary, "op").want(t, "healthy", 0); got.Switch.Window != 1 {
+			t.Errorf("the first decision has the window %d", got.Switch.Window)
+		}
+	}
+	s.repeats(t, fleetCanary, "op", "health", 1, 2)
+
+	// The behavior broke since. The same bounds do not bring the earlier verdict back.
+	s.write(t, "failed", fleetCanary, "probe-health")
+	s.run(t, fleetCanary, look("two", deadline), "recover", "op")
+	s.settled(t, fleetCanary, "op").want(t, "failed", fleetStops)
+	s.repeats(t, fleetCanary, "op", "health", 2, 1)
+
+	// A verdict without a window is for the first one, so it says nothing here.
+	s.write(t, "passed", fleetCanary, "probe-health")
+	s.write(t, `s/"window":[0-9]*,//`, fleetCanary, "rewrites-health")
+	s.run(t, fleetCanary, look("three", time.Now().Add(fleetExpires/4)), "recover", "op")
+	s.settled(t, fleetCanary, "op").want(t, "unknown", fleetStops).because(t, "window 0")
+	s.wantEffects(t, map[string]int{"switch canary": 1})
+}
+
 // A later look that passes does not remove the failure from the record.
 func TestDeliveryFleetEarlierFailure(t *testing.T) {
 	t.Parallel()
@@ -1135,7 +1296,7 @@ func TestDeliveryFleetProbeOwner(t *testing.T) {
 	provisioned := s.settings[fleetController]["launch"]
 	s.settings[fleetController]["launch"] = []string{s.sim, "launch-here"}
 	s.configure(t)
-	s.controls(t, s.operation(fleetController, "op-below", controller, fleetHealthy))
+	s.controls(t, s.operation(fleetController, "op-below", controller, fleetExpires))
 	s.settled(t, fleetController, "op-below").want(t, "refused", fleetStops).because(t, "owner's access")
 	s.wantEffects(t, map[string]int{"switch": 0})
 
