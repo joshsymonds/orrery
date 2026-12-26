@@ -194,7 +194,7 @@ CI is `.github/workflows/ci.yml`. It runs on pushes to `main` and on every pull 
 
 Run `just check` for the full local suite. To reproduce one hosted partition in a separate checkout, run
 `scripts/ci-shards.py matrix` to list names and `just ci-shard integration-0` for one of them. Each run replaces
-`test-artifacts/`. The matrix distributes whole Go packages using their CPU baselines. For the largest packages
+`test-artifacts/`. The matrix distributes whole Go packages by approximate hosted run time. For the largest packages
 it lists top-level tests, examples and fuzz seeds in the compiled binary and distributes them round-robin.
 Each binary keeps the eight-minute hang guard. Every shard checks for leaked tmux sockets.
 

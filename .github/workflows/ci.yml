@@ -136,7 +136,7 @@ jobs:
             experimental-features = nix-command flakes
 
       - name: Run the flake check
-        run: nix flake check
+        run: nix flake check --print-build-logs
 
   android:
     runs-on: ubuntu-latest
