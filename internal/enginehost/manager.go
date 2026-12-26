@@ -3313,10 +3313,24 @@ const activityHint = "When you already give a progress update before a group of 
 // sessionSpawn selects the harness and model of a new session through the user's provider routing. A bridged harness, or
 // a named harness with no model, keeps its own default.
 func (m *Manager) sessionSpawn(harness, model string) (spawnSpec, error) {
+	return sessionSpawnBy(harness, model, m.routing)
+}
+
+// routing reads the controller's current provider routing.
+func (m *Manager) routing() (roles.Routing, error) {
+	routing, err := roles.LoadRouting(m.getenv)
+	if err != nil {
+		return routing, fmt.Errorf("read routing: %w", err)
+	}
+	return routing, nil
+}
+
+// sessionSpawnBy is sessionSpawn through the routing that load returns. It calls load only when the routing matters.
+func sessionSpawnBy(harness, model string, load func() (roles.Routing, error)) (spawnSpec, error) {
 	var routing roles.Routing
 	if !roles.Bridged(harness) && (harness == "" || model != "") {
 		var err error
-		routing, err = roles.LoadRouting(m.getenv)
+		routing, err = load()
 		if err != nil {
 			return spawnSpec{}, fmt.Errorf("session routing: %w", err)
 		}

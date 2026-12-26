@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/clock"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
@@ -21,6 +22,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/schedule"
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
 // The projects and the creating conversations of the schedule tests. alpha and beta are two projects on the controller.
@@ -47,8 +49,9 @@ type scheduleStarter struct {
 	t      *testing.T
 	st     *store.Store
 	starts []StartRequest
-	// away and gone are the hosts that do not answer and the directories that do not exist.
-	away, gone map[string]bool
+	// away and gone are the hosts that do not answer and the directories that do not exist. dropped are the hosts that the
+	// configuration no longer names.
+	away, gone, dropped map[string]bool
 	// checking, when not nil, runs in CheckSelection, between the scheduler's read and its lock.
 	checking func()
 	// failing is returned by Start, which then stores nothing.
@@ -57,7 +60,7 @@ type scheduleStarter struct {
 
 func (f *scheduleStarter) ResolveSelection(selection schedule.Selection) (schedule.Selection, error) {
 	selection.Host = cmp.Or(selection.Host, testHostName)
-	if selection.Host != testHostName && selection.Host != otherHost {
+	if selection.Host != testHostName && selection.Host != otherHost || f.dropped[selection.Host] {
 		return selection, fmt.Errorf("%w %q", ErrUnknownHost, selection.Host)
 	}
 	if selection.Model == "no such model" {
@@ -65,6 +68,10 @@ func (f *scheduleStarter) ResolveSelection(selection schedule.Selection) (schedu
 	}
 	selection.Harness = cmp.Or(selection.Harness, "claude")
 	return selection, nil
+}
+
+func (f *scheduleStarter) SelectionResolver() func(schedule.Selection) (schedule.Selection, error) {
+	return f.ResolveSelection
 }
 
 func (f *scheduleStarter) CheckSelection(_ context.Context, selection schedule.Selection) error {
@@ -105,14 +112,23 @@ type scheduleRig struct {
 	starter *scheduleStarter
 	clock   *scheduleClock
 	router  *fakeRouter
+	// outside are the directories in which the page may not start a conversation.
+	outside map[string]bool
+	// verified are the sessions whose processes make the test's calls.
+	verified map[string]bool
 	*Schedules
 }
 
 func newScheduleRig(t *testing.T) *scheduleRig {
 	t.Helper()
 	st, _ := openStore(t)
-	rig := &scheduleRig{t: t, st: st, clock: &scheduleClock{}, router: &fakeRouter{}}
-	rig.starter = &scheduleStarter{t: t, st: st, away: map[string]bool{}, gone: map[string]bool{}}
+	rig := &scheduleRig{
+		t: t, st: st, clock: &scheduleClock{}, router: &fakeRouter{},
+		outside: map[string]bool{}, verified: map[string]bool{alphaSession: true, betaSession: true},
+	}
+	rig.starter = &scheduleStarter{
+		t: t, st: st, away: map[string]bool{}, gone: map[string]bool{}, dropped: map[string]bool{},
+	}
 	rig.at("2027-01-04T09:00:00Z")
 	err := st.ApplyEngine(t.Context(), []store.EngineOp{
 		store.EngineAdd{
@@ -134,10 +150,19 @@ func (r *scheduleRig) restart() {
 		Store: r.st, Starter: r.starter, Host: testHostName, Clock: r.clock, Route: r.router,
 		Owner: func(context.Context) bool { return true },
 		Session: func(_ context.Context, id string) error {
-			if id != alphaSession && id != betaSession {
+			if !r.verified[id] {
 				return errors.New("the claimed session does not run this process")
 			}
 			return nil
+		},
+		Admit: func(_ context.Context, host, dir string) (string, error) {
+			switch {
+			case r.starter.away[host]:
+				return "", ErrHostUnreachable
+			case r.outside[host+":"+dir]:
+				return "", fmt.Errorf("%w: %s is not the page's", ErrBadDir, dir)
+			}
+			return strings.Replace(dir, "/link/", "/real/", 1), nil
 		},
 	})
 }
@@ -321,48 +346,62 @@ func TestScheduleWeeklyRunsUntilCancelled(t *testing.T) {
 	}
 }
 
+// Each override reaches the schedule, the start and the stored run, and dropping it goes back to the creator's value. How
+// overrides combine is TestEffective's.
 func TestScheduleSelectionInheritsAndOverrides(t *testing.T) {
 	t.Parallel()
+	rig := newScheduleRig(t)
 	remote, sonnet, codex, none := otherHost, "sonnet", "codex", ""
-	for _, tc := range []struct {
+	cases := []struct {
 		name                 string
 		overrides            *orreryv1.ScheduleOverrides
 		host, harness, model string
+		id                   string
 	}{
-		{"nothing", nil, testHostName, "claude", "opus"},
-		{"host", &orreryv1.ScheduleOverrides{Host: &remote}, otherHost, "claude", "opus"},
-		{"model", &orreryv1.ScheduleOverrides{Model: &sonnet}, testHostName, "claude", "sonnet"},
-		{"both", &orreryv1.ScheduleOverrides{Host: &remote, Model: &sonnet}, otherHost, "claude", "sonnet"},
-		{"harness", &orreryv1.ScheduleOverrides{Harness: &codex}, testHostName, "codex", ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			rig := newScheduleRig(t)
-			made := rig.create(alphaSession, &orreryv1.SchedulesCreateRequest{
-				Overrides: tc.overrides, Timing: &orreryv1.ScheduleTiming{After: "1h"},
-			})
-			rig.fire("2027-01-04T10:00:00Z")
-			rig.wantStarts(1, "when due")
-			want := &orreryv1.ScheduleSelection{Host: tc.host, Dir: alphaDir, Harness: tc.harness, Model: tc.model}
-			run := rig.get(made.GetId()).GetRuns()[0].GetSelection()
-			for what, got := range map[string]*orreryv1.ScheduleSelection{"effective": made.GetEffective(), "run": run} {
-				if got.GetHost() != want.GetHost() || got.GetDir() != want.GetDir() ||
-					got.GetHarness() != want.GetHarness() || got.GetModel() != want.GetModel() {
-					t.Errorf("%s = %v, want %v", what, got, want)
-				}
-			}
-			if start := rig.starter.starts[0]; start.Host != tc.host || start.Model != tc.model {
-				t.Errorf("started = %+v", start)
-			}
-			// Dropping the overrides goes back to what the creator had.
-			back := rig.update(&orreryv1.SchedulesUpdateRequest{
-				Id:        made.GetId(),
-				Overrides: &orreryv1.ScheduleOverrides{Host: &none, Harness: &none, Model: &none},
-			})
-			if back.GetEffective().GetHost() != testHostName || back.GetEffective().GetModel() != "opus" {
-				t.Errorf("without overrides = %v", back.GetEffective())
-			}
+		{"nothing", nil, testHostName, "claude", "opus", ""},
+		{"host", &orreryv1.ScheduleOverrides{Host: &remote}, otherHost, "claude", "opus", ""},
+		{"model", &orreryv1.ScheduleOverrides{Model: &sonnet}, testHostName, "claude", "sonnet", ""},
+		{"both", &orreryv1.ScheduleOverrides{Host: &remote, Model: &sonnet}, otherHost, "claude", "sonnet", ""},
+		{"harness", &orreryv1.ScheduleOverrides{Harness: &codex}, testHostName, "codex", "", ""},
+	}
+	want := func(i int) *orreryv1.ScheduleSelection {
+		tc := cases[i]
+		return &orreryv1.ScheduleSelection{Host: tc.host, Dir: alphaDir, Harness: tc.harness, Model: tc.model}
+	}
+	for i, tc := range cases {
+		made := rig.create(alphaSession, &orreryv1.SchedulesCreateRequest{
+			Title: tc.name, Overrides: tc.overrides, Timing: &orreryv1.ScheduleTiming{After: "1h"},
 		})
+		cases[i].id = made.GetId()
+		if !proto.Equal(made.GetEffective(), want(i)) {
+			t.Errorf("%s: effective = %v, want %v", tc.name, made.GetEffective(), want(i))
+		}
+	}
+	// One at a time, since the starter that stands in for the Manager takes its starts in turn.
+	rig.at("2027-01-04T10:00:00Z")
+	started := map[string]StartRequest{}
+	for _, tc := range cases {
+		if err := rig.start(t.Context(), tc.id, ""); err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+	}
+	for _, start := range rig.starter.starts {
+		started[start.Title] = start
+	}
+	for i, tc := range cases {
+		if run := rig.get(tc.id).GetRuns()[0].GetSelection(); !proto.Equal(run, want(i)) {
+			t.Errorf("%s: run = %v, want %v", tc.name, run, want(i))
+		}
+		start := started[tc.name]
+		if start.Host != tc.host || start.Dir != alphaDir || start.Harness != tc.harness || start.Model != tc.model {
+			t.Errorf("%s: started = %+v", tc.name, start)
+		}
+		back := rig.update(&orreryv1.SchedulesUpdateRequest{
+			Id: tc.id, Overrides: &orreryv1.ScheduleOverrides{Host: &none, Harness: &none, Model: &none},
+		})
+		if back.GetEffective().GetHost() != testHostName || back.GetEffective().GetModel() != "opus" {
+			t.Errorf("%s: without overrides = %v", tc.name, back.GetEffective())
+		}
 	}
 }
 
@@ -433,6 +472,54 @@ func TestScheduleHoldsUpAnUnavailableRun(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A new title leaves the owner's notice about a held-up run in place, and the notice ends when the run starts.
+func TestScheduleRenameKeepsTheNotice(t *testing.T) {
+	t.Parallel()
+	rig := newScheduleRig(t)
+	id := rig.create(alphaSession, &orreryv1.SchedulesCreateRequest{
+		Timing: &orreryv1.ScheduleTiming{After: "1h"},
+	}).GetId()
+	rig.starter.gone[alphaDir] = true
+	rig.fire("2027-01-04T10:00:00Z")
+	title := "Renamed"
+	if got := rig.update(&orreryv1.SchedulesUpdateRequest{Id: id, Title: &title}); got.GetProblem() == "" {
+		t.Fatalf("renamed = %v, want it still held up", got)
+	}
+	rig.fire("2027-01-04T10:01:00Z")
+	if len(rig.router.notices) != 1 || len(rig.router.seens) != 0 {
+		t.Fatalf("notices = %+v, withdrawn = %+v, want the one still standing", rig.router.notices, rig.router.seens)
+	}
+	delete(rig.starter.gone, alphaDir)
+	rig.fire("2027-01-04T10:02:00Z")
+	rig.wantStarts(1, "once fixed")
+	if len(rig.router.seens) != 1 || rig.router.seens[0].key != rig.router.notices[0].Key {
+		t.Fatalf("withdrawn = %+v, want %+v", rig.router.seens, rig.router.notices[0].Key)
+	}
+}
+
+// A schedule whose host has left the configuration can still be postponed and corrected. Only a new selection is checked.
+func TestScheduleEditsLeaveAnUnresolvableSelectionAlone(t *testing.T) {
+	t.Parallel()
+	rig := newScheduleRig(t)
+	remote, title, prompt, unknown := otherHost, "Later", "Look later.", "nowhere"
+	id := rig.create(alphaSession, &orreryv1.SchedulesCreateRequest{
+		Timing: recurring("0 9 * * 1"), Overrides: &orreryv1.ScheduleOverrides{Host: &remote},
+	}).GetId()
+	rig.starter.dropped[otherHost] = true
+	got := rig.update(&orreryv1.SchedulesUpdateRequest{
+		Id: id, Title: &title, Prompt: &prompt, Timing: &orreryv1.ScheduleTiming{After: "7d", TimeZone: "UTC"},
+		Overrides: &orreryv1.ScheduleOverrides{},
+	})
+	if got.GetPrompt() != prompt || got.GetNextRunText() != "Mon 2027-01-11 09:00 UTC" ||
+		got.GetEffective().GetHost() != otherHost {
+		t.Fatalf("edited = %v", got)
+	}
+	_, err := as(t.Context(), "", &orreryv1.SchedulesUpdateRequest{
+		Id: id, Overrides: &orreryv1.ScheduleOverrides{Host: &unknown},
+	}, rig.Update)
+	wantScheduleCode(t, "an unknown host", err, connect.CodeInvalidArgument)
 }
 
 // Runs missed while orreryd was away become one conversation that says how many it stands in for.
@@ -590,6 +677,33 @@ func TestScheduleRunNowTakesTheHeldUpRun(t *testing.T) {
 	}
 	rig.fire("2027-01-04T10:01:00Z")
 	rig.wantStarts(1, "the pass after the run by hand")
+}
+
+// A session id that is already a run of another schedule is refused, although that conversation has been pruned.
+func TestScheduleRunNowRefusesAnotherSchedulesRun(t *testing.T) {
+	t.Parallel()
+	rig := newScheduleRig(t)
+	const session = "cccccccccccccccccccccccccccccccc"
+	first := rig.create(alphaSession, &orreryv1.SchedulesCreateRequest{Timing: recurring("0 9 * * *")}).GetId()
+	second := rig.create(alphaSession, &orreryv1.SchedulesCreateRequest{Timing: recurring("0 9 * * *")}).GetId()
+	runNow := func(id string) (*orreryv1.SchedulesRunNowResponse, error) {
+		return as(t.Context(), "", &orreryv1.SchedulesRunNowRequest{Id: id, Session: session}, rig.RunNow)
+	}
+	if _, err := runNow(first); err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.st.Prune(t.Context(), time.Now().Add(store.EventRetention)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rig.st.EngineSession(t.Context(), session); !errors.Is(err, store.ErrNoEngineSession) {
+		t.Fatalf("the run's session after the prune: %v", err)
+	}
+	_, err := runNow(second)
+	wantScheduleCode(t, "another schedule's run", err, connect.CodeInvalidArgument)
+	if again, err := runNow(first); err != nil || again.GetRun().GetNumber() != 1 {
+		t.Fatalf("the same run asked for again = %v, %v", again, err)
+	}
+	rig.wantStarts(1, "one run")
 }
 
 // A change that lands while the scheduler looks at the host is what the run follows.
@@ -841,7 +955,33 @@ func TestScheduleCreateIsRepeatable(t *testing.T) {
 	wantScheduleCode(t, "another project's id", err, connect.CodeInvalidArgument)
 }
 
-// Run starts each run when its time comes, and a change wakes it from a longer wait.
+// A create whose answer was lost is answered with what was saved, although its time has passed, its host is gone from the
+// configuration and its creator is no longer stored.
+func TestScheduleCreateIsRepeatableLater(t *testing.T) {
+	t.Parallel()
+	rig := newScheduleRig(t)
+	const id = "12121212121212121212121212121212"
+	remote := otherHost
+	msg := &orreryv1.SchedulesCreateRequest{
+		Id: id, Title: "Look once", Prompt: "Look.", Creator: alphaSession,
+		Timing:    &orreryv1.ScheduleTiming{At: "2027-01-04T10:00:00Z"},
+		Overrides: &orreryv1.ScheduleOverrides{Host: &remote},
+	}
+	rig.create("", msg)
+	rig.fire("2027-01-04T10:00:00Z")
+	rig.wantStarts(1, "when due")
+	rig.starter.dropped[otherHost] = true
+	if err := rig.st.Prune(t.Context(), time.Now().Add(store.EventRetention)); err != nil {
+		t.Fatal(err)
+	}
+	rig.at("2027-01-04T10:00:10Z")
+	again, err := as(t.Context(), "", msg, rig.Create)
+	if err != nil || !proto.Equal(again.GetSchedule(), rig.get(id).GetSchedule()) {
+		t.Fatalf("repeated create = %v, %v", again, err)
+	}
+}
+
+// Run itself starts a run when its time comes, and a new schedule wakes it from the longer wait it is in.
 func TestScheduleLoopWakesForDueRunsAndChanges(t *testing.T) {
 	t.Parallel()
 	rig := newScheduleRig(t)
@@ -855,24 +995,24 @@ func TestScheduleLoopWakesForDueRunsAndChanges(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = driven.Close() })
 	rig.cfg.Clock = driven
+	rig.create(alphaSession, &orreryv1.SchedulesCreateRequest{Timing: &orreryv1.ScheduleTiming{After: "1d"}})
 	ctx, stop := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() { defer close(done); rig.Run(ctx) }()
 	t.Cleanup(func() { stop(); <-done })
-	rig.create(alphaSession, &orreryv1.SchedulesCreateRequest{Timing: &orreryv1.ScheduleTiming{After: "90s"}})
-	for _, step := range []time.Duration{time.Minute, 30 * time.Second} {
-		if err = driver.AwaitWaitOf(ctx, step); err != nil {
-			t.Fatal(err)
-		}
-		if err = driver.Advance(step); err != nil {
-			t.Fatal(err)
-		}
+	if err = driver.AwaitWaitOf(ctx, scheduleRecheck); err != nil {
+		t.Fatal(err)
 	}
-	stop()
-	<-done
-	// The stop can come before the last pass, which the next process then makes.
-	rig.pass(t.Context())
-	rig.wantStarts(1, "when due")
+	soon := rig.create(alphaSession, &orreryv1.SchedulesCreateRequest{Timing: &orreryv1.ScheduleTiming{After: "30s"}})
+	if err = driver.AwaitWaitOf(ctx, 30*time.Second); err != nil {
+		t.Fatalf("the change did not shorten the wait: %v", err)
+	}
+	if err = driver.Advance(30 * time.Second); err != nil {
+		t.Fatal(err)
+	}
+	waittest.Until(t, nil, "Run starts the due run", func() bool {
+		return rig.get(soon.GetId()).GetSchedule().GetStatus() == schedule.Completed
+	})
 }
 
 // The handler is mounted beside the engine services, where the agent tools and serve reach it.

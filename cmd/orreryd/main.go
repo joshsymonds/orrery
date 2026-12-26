@@ -1324,6 +1324,7 @@ func startSessions(
 		host.startCron(ctx)
 		host.startSchedules(ctx, stateDir, enginehost.SchedulesConfig{
 			Store: st, Host: hostName, Clock: opts.intervals, Route: router, Logger: logger,
+			Admit: pageFolders(opts, hostName, getenv("HOME"), remotes).Admit,
 		})
 		sweepOnReady(ctx, opts, host.steps, logger)
 		host.startTurnEnded(ctx, st, haiku, opts.models, logger)
@@ -1733,6 +1734,18 @@ func (h *sessionHost) startSchedules(ctx context.Context, stateDir string, cfg e
 		defer close(h.schedulesDone)
 		h.schedules.Run(schedulesCtx)
 	}()
+}
+
+// pageFolders returns the folders in which the page may start conversations: home on the controller hostName, and what the
+// node of each remote host admits.
+func pageFolders(
+	opts options, hostName, home string, remotes map[string]*fleethost.Host,
+) enginehost.PageFolders {
+	folders := enginehost.PageFolders{Controller: hostName, Home: home, Hosts: holderHosts(remotes)}
+	if opts.fleet != nil {
+		folders.Work = opts.fleet.Work
+	}
+	return folders
 }
 
 // startIdle runs the manager's stop of idle sessions until stop.
