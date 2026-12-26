@@ -248,6 +248,8 @@ func (c *Controller) advanceAttempt(ctx context.Context, s *state, a *v1.Command
 		if failure := c.save(ctx, s); failure != nil {
 			return failure
 		}
+	case a.Origin == hostedOrigin && !s.sourcePublished(a.Subject.GetId()):
+		// Nothing outside this host has the revision yet.
 	case a.Candidate == "" && s.Execution == active:
 		if failure := c.dispatch(ctx, s, a); failure != nil {
 			return failure

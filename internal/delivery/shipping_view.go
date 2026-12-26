@@ -205,7 +205,8 @@ func combinationView(out *v1.ShippingBatchView, host *state) {
 	}
 	out.Reviews = uint32(len(host.Reviews)) //nolint:gosec // The count fits in uint32 for any stored record.
 	for _, a := range host.Attempts {
-		if a.Origin == shippingOrigin {
+		// A reused result was never dispatched here.
+		if a.Origin == shippingOrigin && a.Execution != "" {
 			out.Checks++
 		}
 	}
