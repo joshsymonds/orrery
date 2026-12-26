@@ -51,6 +51,7 @@ type fleetTransition struct {
 	Checks      []fleetCheck `json:"checks"`
 	Deadline    int64        `json:"deadline"`
 	Window      int          `json:"window"`
+	Settled     int64        `json:"settled"`
 }
 
 // fleetAnswer has the fields that the journeys read from any command's answer.
@@ -987,6 +988,10 @@ func TestDeliveryFleetPromotion(t *testing.T) {
 				code, next = 0, 1
 			}
 			got := site.settled(t, fleetCanary, "op").want(t, c.outcome, code).because(t, c.reason)
+			// Only missing evidence is worth waiting for until the deadline.
+			if waited := got.Switch.Settled >= got.Switch.Deadline; waited != (c.within == fleetExpires) {
+				t.Errorf("settled at %d with the deadline %d", got.Switch.Settled, got.Switch.Deadline)
+			}
 			// The process itself is the right one in every case.
 			if c.switches == 1 && !got.Now.Healthy {
 				t.Errorf("the process check does not pass: %+v", got.Now)
