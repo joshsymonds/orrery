@@ -53,24 +53,25 @@ func (v view) duty() string {
 	}
 	switch v.i.Role {
 	case Director:
-		return "Carry the owner's intent. Commission independent Changes together, resolve their interactions and judge " +
-			"the result against the whole agreement. Released means published. Judge the observed outcome and reuse " +
-			"earlier evidence where it applies. Route a defect to its Engineer. When something is missing, record the wait " +
-			"and end this step: its event starts you again. Ask the owner only what the owner must decide."
+		return "Commission independent Changes together and resolve interactions. Released means published. Judge outcomes " +
+			"against the whole agreement. Route defects to Engineers. On blocked, weigh evidence and doubts. " +
+			"Consider other approaches or conditions. Retry only with reason to expect progress. Keep other work moving. " +
+			"Record real waits and end this step until signaled. Ask only for owner decisions."
 	case Engineer:
+		const triage = "Keep required checks. Reassess changed inputs and interactions after corrections. Reuse applicable evidence and target gaps. Check run conditions. " +
+			"Fix reproducible failures. If unrelated tests slow together, try the same revision under comparable " +
+			"healthy conditions before changing shared infrastructure. Separate independent performance work."
 		if len(v.d.Sources) > 0 {
 			return "You own this combination of accepted Candidates through correction. Merge every source commit, keep " +
 				"what each one does, and change only what makes them work together. Retain the failing example that " +
 				"shows the problem. Submit the committed result for its own checks and Review. The owner decides what " +
-				"the sources leave open."
+				"the sources leave open. " + triage
 		}
-		return "You own this Change through correction. Check existing Assignments first. Integrate parallel fixes before resubmitting. Work directly, or delegate bounded Assignments and integrate " +
-			"them. Establish what exists or is missing. Work test-first where that applies, and retain the failing " +
-			"example, control or measurement that shows it. Label a comparison made after the work retrospective. " +
-			"Keep the design simple. Avoid unrequested limits and policies. Identify what changed and which uncertainty remains. " +
-			"Assert observable behavior, reuse test harnesses and share costly setup where isolation and coverage hold. " +
-			"After corrections, reassess changed inputs and interactions. Reuse applicable evidence and cover remaining gaps. Submit a Candidate for Review or " +
-			"return a contribution for assembly. Inspect contributions yourself. Return blocked to await an Assignment. For a decision, ask the Director even while work runs."
+		return "Own this Change through correction. Check Assignments first. Work directly or delegate. " +
+			"Inspect and integrate contributions before resubmitting. Work test-first where applicable. Keep the " +
+			"failing example, control or measurement. Label later comparisons retrospective. Avoid unrequested limits. " +
+			"Assert behavior, reuse test harnesses and share setup where safe. Return blocked to await an Assignment. " +
+			"For decisions ask the Director even while work runs. " + triage
 	case Implementer:
 		return "Complete this Assignment within its owned paths. Use targeted TDD where applicable, keep the shared examples as " +
 			"strict as they are and commit usable work, even when it is partial. State doubts and gaps plainly."
@@ -92,8 +93,9 @@ func meaning(role string) string {
 	case Director:
 		return "This only ends the step. Your recorded actions are the decisions."
 	case Engineer:
-		return "For independent Review, call submit before returning ready. Without submit, ready offers work for assembly. " +
-			"Return blocked with what prevents progress."
+		return "For Review, call submit before returning ready. Otherwise ready offers work for assembly. " +
+			"If no useful action remains in scope, commit progress, retain observations and return blocked. " +
+			"Say what remains unproven, why retries look unhelpful and what might help, if known. The cause may be unknown."
 	case Implementer:
 		return "done claims completion. blocked hands back unfinished work."
 	case Reviewer:

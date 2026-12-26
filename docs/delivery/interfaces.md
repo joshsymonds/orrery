@@ -164,6 +164,16 @@ a defect. A correction can use retained work in a fresh context without replayin
 These are [interface test cases](evidence.md#test-orrery-at-three-levels). Test the communication independently of
 whether the engineering answer is any good.
 
+### Handing back a blocked Change
+
+When no useful action remains in scope, the Engineer commits usable work, preserves Observations and returns
+`blocked`. Explain the gap, why further attempts under current conditions look unhelpful and what could change
+that, if known. The cause can remain uncertain. A blocked return grants no acceptance or waiver.
+
+The Director weighs the evidence and doubts independently. Try a different approach, arrange suitable conditions,
+record a wait for a concrete event or raise a genuine owner decision. Recommission only with reason to expect
+progress. Keep unrelated work moving.
+
 ### Guidance during a correction
 
 The Director can send `{"guide":{"change":"id","detail":"who owns which checks, inputs and evidence"}}`

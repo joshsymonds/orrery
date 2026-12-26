@@ -391,7 +391,11 @@ func TestDirectoryOwnershipAndBlockerGuidance(t *testing.T) {
 			contains(t, brief.Prompt(d, i), "dir/")
 		}
 		if i.Role == "Engineer" {
-			contains(t, brief.Prompt(d, i), "ask the Director")
+			contains(t, brief.Prompt(d, i), "ask the Director", "same revision", "healthy conditions",
+				"no useful action", "cause may be unknown")
+		}
+		if i.Role == "Director" {
+			contains(t, brief.Prompt(d, i), "weigh evidence and doubts", "reason to expect progress")
 		}
 	}
 }
