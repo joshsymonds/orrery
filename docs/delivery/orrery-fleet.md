@@ -58,6 +58,7 @@ finds the change acceptable sends its `diff.digest` as `accept`. A repeated `pre
 ```json
 {
   "id": "v0.97.0-ultraviolet",
+  "rollout": "v0.97.0",
   "incident": "release-1f0c/ultraviolet",
   "host": "ultraviolet",
   "package": {"path": "/nix/store/…-orrery-0.0.0", "revision": "…", "narHash": "sha256-…"},
@@ -79,18 +80,22 @@ finds the change acceptable sends its `diff.digest` as `accept`. A repeated `pre
 `package`, `previous`, `desired` and `diff` are copied from `prepare`. Times are Unix milliseconds. The ID stands for
 exactly this request: the same request finds its receipt, and another one is refused.
 
+Each host has its own operation. `rollout` is the same text in all operations of one Release, and `after` names the ones
+that must come first.
+
 The supervisor takes the host's activation lock and checks all of the following. Then it saves its intent, checks them
 **again** and writes.
 
 - The deadline and the permit have not passed, and no hold is in place.
 - The configured `authority` command answers yes now.
-- Each operation in `after` is healthy for the same package, and its host still runs it.
+- Each operation in `after` is healthy for the same rollout and package, and its host still runs it.
 - The watch is armed and running for this operation. A controller's switch without a watch needs `supervised` with
   the owner's decision to attend it.
 - No other operation on this host is unsettled.
 - The host has the expected profile and running system.
 
-Baseline probes run before the intent. If one does not pass, nothing is written.
+Baseline probes run after the first of these checks and before the intent. If one does not pass, or the host has none,
+nothing is written.
 
 ### What the receipt says
 
@@ -103,9 +108,9 @@ Baseline probes run before the intent. If one does not pass, nothing is written.
 | `refused` | Nothing was written |
 | `restored` | The previous system is back and healthy. `switch` keeps the failure |
 
-`switch.published` says that the host was observed to have the system, separately from `switch.health`.
-`activations` counts writes. `reconciled` means that the reply was lost and the host itself settled the question. No
-restart moves a deadline.
+`switch.published` says that the host was observed to have the system, separately from `switch.health`. `activations`
+counts writes. `earlier` has each result that a decision replaced, so a later success does not hide a failure.
+`reconciled` means that the reply was lost and the host itself settled the question. No restart moves a deadline.
 
 **Restoration is automatic only when this host observed a failure itself**, and only with a `restore` permit for exactly
 these two systems. The failed system must still be in place, and the store must have a schema named in `storage`.
@@ -175,28 +180,64 @@ learns only this from standard input:
 
 ```json
 {
-  "phase": "health", "operation": "v0.97.0-vermissian", "host": "vermissian",
-  "package": "/nix/store/…-orrery-0.0.0", "revision": "…", "since": 1798200310000, "deadline": 1798200600000
+  "phase": "health", "operation": "v0.97.0-ultraviolet", "host": "ultraviolet",
+  "package": "/nix/store/…-orrery-0.0.0", "revision": "…", "since": 1798200310000, "deadline": 1798200600000,
+  "rollout": "v0.97.0",
+  "after": [{
+    "host": "vermissian", "operation": "v0.97.0-vermissian",
+    "outcome": "healthy", "settled": 1798200120000, "seen": 1798200300000
+  }]
 }
 ```
 
-It exits with 0 and prints the verdict. `phase` is `baseline`, `health` or `restored`.
+It exits with 0 and prints the verdict, also when the verdict is `failed` or `unknown`:
 
 ```json
 {
-  "phase": "health", "operation": "v0.97.0-vermissian", "host": "vermissian",
+  "phase": "health", "operation": "v0.97.0-ultraviolet", "host": "ultraviolet",
   "package": "/nix/store/…-orrery-0.0.0", "revision": "…", "deadline": 1798200600000,
   "outcome": "passed", "detail": "Recovered the receipt of a fresh command", "observed": 1798200342000
 }
 ```
 
+All times are Unix **milliseconds**. `package` and `revision` name the version that the phase is about, which is not
+always the one that runs:
+
+| `phase` | When | `package` and `revision` | Runs meanwhile | `since` |
+|---|---|---|---|---|
+| `baseline` | Before the write, on every host | The new version | The earlier version | When the baseline began |
+| `health` | After the switch was confirmed, until the deadline | The new version | The new version | When the switch was confirmed |
+| `restored` | After a restoration was confirmed | The earlier version | The earlier version | When it was confirmed |
+
 - `passed` is evidence. `failed` is a contradiction and ends the wait. `unknown` is tried again until the deadline.
 - A verdict counts only if it repeats the phase, operation, host, package, revision and deadline of the question, and
   was observed between `since` and `deadline`. **Any other verdict is missing evidence**, whatever it says. So is another
-  exit code or no answer.
-- `since` is when the switch was confirmed. A restart keeps it and the deadline. The decision `verify` sets both anew.
-- The receipt keeps each `outcome`, `detail` and `observed` time. A later host reads them back with `status` before its
-  own switch, and only a healthy receipt lets it go on.
+  exit code or no answer. In `baseline` everything but `passed` refuses the switch at once.
+- A restart keeps `since` and the deadline of `health` and `restored`. The decision `verify` sets both anew under the
+  same operation. A restoration has its own deadline.
+- `baseline` can be asked again after a restart, but never once the write has begun. A resumed switch asks none.
+- The receipt keeps each `outcome`, `detail` and `observed` time in `switch.baseline` and `switch.checks`.
+
+**What the controller's probe can rely on.** Its `baseline` comes after the canary was found healthy and before anything
+on the controller is replaced, so this is the moment to snapshot sessions. The probe keeps the snapshot itself, by
+operation, where a switch does not remove it. `after` is what this host's supervisor read from the other host when it
+last authorized the write, not a claim of the controller. It is always `healthy` and for the same rollout, package and
+revision, and is absent when the operation has no `after`. A probe that needs it and does not get it answers `unknown`.
+The whole receipt of the canary, with its verdicts and earlier failures, comes from
+`orrery-fleet --host ultraviolet on vermissian status v0.97.0-vermissian`, which only reads.
+
+**Binding a probe.** Each host's entry in `fleet.json` lists its own:
+
+```json
+"probes": [{"name": "continuity", "argv": ["/nix/store/…-probe/bin/probe", "…"], "seconds": 120, "baseline": true}]
+```
+
+- `argv` runs as root without a shell and with the environment of the supervisor's unit. Name the program by an absolute
+  path that is fixed before the rollout, not by one from the package that it judges. Change user in `argv` if needed.
+- One run may take `seconds`, or 60 without it, and then counts as `unknown`. Leave time for more than one run before
+  the deadline.
+- `baseline` makes the probe run in all phases. Without it the probe skips `baseline`. A host needs at least one
+  baseline probe, or its switch is refused.
 
 ## Installing it
 
@@ -220,9 +261,9 @@ that can be killed and cut off. The simulated Nix, Attic, systemd and ssh log ev
 | `singleton` | Singleton | 1 build, 1 push, 1 fetch, 1 system per host and 1 switch per host, also after every request was repeated |
 | `authority` | Authority, QueuedPermit | 0 switches when permission is denied, ends or is held after the intent, or expires in the queue. 1 with permission |
 | `distribution` | Distribution | 0 switches for a missing entry, another hash, another package or an unaccepted diff. 1 fetch and 1 system build after a reconnection |
-| `canary-recovery` | StaleCanary, RestartAfterEffect, RestartBeforeEffect, PermittedRestoration, RestorationRefused, RecoveryDecision | A stale canary blocks the controller. A lost result is recovered with 1 switch. A half done one waits for a decision |
+| `canary-recovery` | StaleCanary, RestartAfterEffect, RestartBeforeEffect, PermittedRestoration, RestorationRefused, RecoveryDecision, EarlierFailure | A stale canary blocks the controller, also after a healthy receipt. A failure stays on record after a later look passes. A lost result is recovered with 1 switch. A half done one waits for a decision |
 | `published-pin` | PublishedPin | The controller is at risk, also while unreachable, until the configuration goes back |
-| `promotion` | Promotion, DeadlineSurvives, ProbeOwner | Of nine cases only the healthy one promotes. Four of the others have a verdict that says `passed` for another phase, operation, revision or time. A restart keeps the deadline. Probes run below the provisioned service, also when the controller that asked was killed. Below the controller they establish nothing |
+| `promotion` | Promotion, Handoff, DeadlineSurvives, ProbeOwner | Of nine cases only the healthy one promotes. Four of the others have a verdict that says `passed` for another phase, operation, revision or time. A canary of another rollout and a host without probes stop the switch. The controller's baseline runs after the canary is healthy and before the write, and learns which canary it was. A restart keeps the deadline. Probes run below the provisioned service, also when the controller that asked was killed. Below the controller they establish nothing |
 | `outage` | Outage, Partition, WatchRequired | 1 test and 1 alert for one incident. A partition with a valid restore permit restores nothing |
 
 Before the helper existed, every journey failed. Later, single guards were removed one at a time to see a journey fail.
@@ -234,8 +275,8 @@ with the real daemon's socket hidden and without a network.
 
 ## What is missing for a live switch
 
-- **Bindings.** `fleet.json` has no `authority`, `probes`, `receiver` or `inbox`. Until the first is set, every switch is
-  refused. Without a receiver, a controller's switch has to be supervised.
+- **Bindings.** `fleet.json` has no `authority`, `probes`, `receiver` or `inbox`. Until the first two are set, every switch
+  is refused. Without a receiver, a controller's switch has to be supervised.
 - **Access.** The helper runs as root and reaches other hosts as `joshsymonds`. Whether that user's ssh key works there
   without a login session was not tested. `on HOST observe` shows it. The same is true of `attic push`.
 - **Who is the owner.** The supervisor is only as separate as the host makes it. On these hosts the controller's user may

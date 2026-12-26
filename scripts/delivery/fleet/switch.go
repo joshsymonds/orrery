@@ -93,6 +93,16 @@ type operation struct {
 	Supervised string `json:"supervised,omitempty"`
 }
 
+// evidence is what this host's supervisor itself read about a healthy operation in the same rollout.
+type evidence struct {
+	reference
+
+	Outcome string `json:"outcome"`
+	// Settled is when that host reached its outcome, and Seen is when this one read it, in Unix milliseconds.
+	Settled int64 `json:"settled"`
+	Seen    int64 `json:"seen"`
+}
+
 type check struct {
 	Name    string `json:"name"`
 	Outcome string `json:"outcome"`
@@ -118,15 +128,17 @@ type transition struct {
 	// Partial allows the write to start from a half changed host.
 	Partial bool `json:"partial,omitempty"`
 	// Published means that the host was observed to have the system. Health is separate.
-	Published   bool    `json:"published"`
-	PreExisting bool    `json:"preExisting,omitempty"`
-	Reconciled  bool    `json:"reconciled,omitempty"`
-	Activations int     `json:"activations"`
-	Exit        *int    `json:"exit"`
-	Output      string  `json:"output,omitempty"`
-	Health      string  `json:"health,omitempty"`
-	Baseline    []check `json:"baseline,omitempty"`
-	Checks      []check `json:"checks,omitempty"`
+	Published   bool   `json:"published"`
+	PreExisting bool   `json:"preExisting,omitempty"`
+	Reconciled  bool   `json:"reconciled,omitempty"`
+	Activations int    `json:"activations"`
+	Exit        *int   `json:"exit"`
+	Output      string `json:"output,omitempty"`
+	Health      string `json:"health,omitempty"`
+	// After is what other hosts showed when this switch was last authorized. The probes learn it too.
+	After    []evidence `json:"after,omitempty"`
+	Baseline []check    `json:"baseline,omitempty"`
+	Checks   []check    `json:"checks,omitempty"`
 	// Since is when the switch was confirmed or a new look was decided. Earlier evidence does not count.
 	Since   int64 `json:"since,omitempty"`
 	Settled int64 `json:"settled,omitempty"`
@@ -144,15 +156,16 @@ func (t *transition) settle(outcome, reason string) {
 type receipt struct {
 	verdict
 
-	Operation       operation     `json:"operation"`
-	Digest          string        `json:"digest"`
-	PreviousPackage string        `json:"previousPackage"`
-	Switch          *transition   `json:"switch"`
-	Restoration     *transition   `json:"restoration,omitempty"`
-	Earlier         []*transition `json:"earlier,omitempty"`
-	Decisions       []decision    `json:"decisions,omitempty"`
-	Supervised      bool          `json:"supervised"`
-	Now             *observation  `json:"now,omitempty"`
+	Operation       operation   `json:"operation"`
+	Digest          string      `json:"digest"`
+	PreviousPackage string      `json:"previousPackage"`
+	Switch          *transition `json:"switch"`
+	Restoration     *transition `json:"restoration,omitempty"`
+	// Earlier has every result that a decision replaced, so no later success hides a failure.
+	Earlier    []*transition `json:"earlier,omitempty"`
+	Decisions  []decision    `json:"decisions,omitempty"`
+	Supervised bool          `json:"supervised"`
+	Now        *observation  `json:"now,omitempty"`
 }
 
 // active is the transition that the host's state follows from.
@@ -264,8 +277,8 @@ func wait(ctx context.Context, d time.Duration) error {
 // checkRequest refuses a request that could never run, before anything is recorded.
 func (h *host) checkRequest(ctx context.Context, o operation) (preparation, error) {
 	var none preparation
-	if o.Incident == "" || o.Deadline <= time.Now().UnixMilli() {
-		return none, refuse("an operation needs an incident key and a deadline in the future")
+	if o.Rollout == "" || o.Incident == "" || o.Deadline <= time.Now().UnixMilli() {
+		return none, refuse("an operation needs a rollout, an incident key and a deadline in the future")
 	}
 	if err := o.Permit.check(); err != nil {
 		return none, err
@@ -597,10 +610,13 @@ func (h *host) authorize(ctx context.Context, r *receipt, t *transition) error {
 	if err := h.permitted(ctx, r); err != nil {
 		return err
 	}
+	t.After = nil
 	for _, after := range r.Operation.After {
-		if err := h.promoted(ctx, after, r.Operation.Package); err != nil {
+		seen, err := h.promoted(ctx, after, r.Operation)
+		if err != nil {
 			return err
 		}
+		t.After = append(t.After, seen)
 	}
 	return h.watched(ctx, r.Operation)
 }
@@ -655,19 +671,28 @@ func (h *host) compatible(ctx context.Context, t *transition) error {
 }
 
 // promoted reads another host's receipt and its processes as they are now.
-func (h *host) promoted(ctx context.Context, after reference, pkg artifact) error {
+func (h *host) promoted(ctx context.Context, after reference, o operation) (evidence, error) {
+	var none evidence
 	var got receipt
 	if err := h.ask(ctx, after.Host, &got, "status", after.Operation); err != nil {
-		return refuse("the operation %s has no evidence: %s", after.Operation, err)
+		return none, refuse("the operation %s has no evidence: %s", after.Operation, err)
 	}
 	switch {
 	case got.Outcome != outcomeHealthy:
-		return refuse("the operation %s on %s is %s: %s", after.Operation, after.Host, got.Outcome, got.Reason)
-	case got.Operation.Package != pkg:
-		return refuse("the operation %s on %s was for %s", after.Operation, after.Host, got.Operation.Package.Path)
+		return none, refuse("the operation %s on %s is %s: %s", after.Operation, after.Host, got.Outcome, got.Reason)
+	case got.Operation.Rollout != o.Rollout:
+		return none, refuse("the operation %s on %s belongs to the rollout %s, not %s", after.Operation, after.Host,
+			got.Operation.Rollout, o.Rollout)
+	case got.Operation.Package != o.Package:
+		return none, refuse(
+			"the operation %s on %s was for %s",
+			after.Operation,
+			after.Host,
+			got.Operation.Package.Path,
+		)
 	case got.Now == nil || !got.Now.Healthy || !got.Now.at(got.Operation.Desired):
-		return refuse("%s no longer runs what the operation %s established", after.Host, after.Operation)
+		return none, refuse("%s no longer runs what the operation %s established", after.Host, after.Operation)
 	default:
-		return nil
+		return evidence{after, got.Outcome, got.active().Settled, time.Now().UnixMilli()}, nil
 	}
 }

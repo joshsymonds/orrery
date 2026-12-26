@@ -22,8 +22,7 @@ const (
 	checkSystem = "system"
 )
 
-// question is all that a probe learns about an operation. The probe runs under the host's supervisor, which the owner
-// provisioned, so it may use access that no process of the controller has.
+// question names what a probe's verdict has to be about.
 type question struct {
 	Phase     string `json:"phase"`
 	Operation string `json:"operation"`
@@ -34,6 +33,16 @@ type question struct {
 	// the version after it.
 	Since    int64 `json:"since"`
 	Deadline int64 `json:"deadline"`
+}
+
+// request is all that a probe learns. The probe runs under the host's supervisor, which the owner provisioned, so it may
+// use access that no process of the controller has.
+type request struct {
+	question
+
+	// Rollout and After connect this operation with those of the hosts before it.
+	Rollout string     `json:"rollout"`
+	After   []evidence `json:"after,omitempty"`
 }
 
 // answer is a probe's verdict. It repeats the question that it is for.
@@ -66,7 +75,7 @@ func (a answer) mismatch(q question) string {
 }
 
 // askProbe runs one configured probe and reads its verdict back. A verdict for anything else is missing evidence.
-func (h *host) askProbe(ctx context.Context, p probe, q question) check {
+func (h *host) askProbe(ctx context.Context, p probe, q request) check {
 	limit := probeTimeout
 	if p.Seconds > 0 {
 		limit = time.Duration(p.Seconds) * time.Second
@@ -85,19 +94,22 @@ func (h *host) askProbe(ctx context.Context, p probe, q question) check {
 		c.Detail = fmt.Sprintf("the probe exited with %d and no verdict: %s", got.code, brief(got.both()))
 		return c
 	}
-	if c.Detail = a.mismatch(q); c.Detail == "" {
+	if c.Detail = a.mismatch(q.question); c.Detail == "" {
 		c.Outcome, c.Detail, c.Observed = a.Outcome, brief(a.Detail), a.Observed
 	}
 	return c
 }
 
-func (r *receipt) question(phase string, t *transition, since int64) question {
+func (r *receipt) question(phase string, t *transition, since int64) request {
 	revision := r.Operation.Package.Revision
 	if t == r.Restoration {
 		// The earlier package's own record names its revision.
 		revision = revisionOf(t.Package)
 	}
-	return question{phase, r.Operation.ID, r.Operation.Host, t.Package, revision, since, t.Deadline}
+	return request{
+		question{phase, r.Operation.ID, r.Operation.Host, t.Package, revision, since, t.Deadline},
+		r.Operation.Rollout, r.Switch.After,
+	}
 }
 
 // baseline establishes that the probed behavior works before the switch. Otherwise a failure afterwards would say
@@ -117,6 +129,9 @@ func (h *host) baseline(ctx context.Context, r *receipt, t *transition) error {
 		if c.Outcome != checkPassed {
 			return refuse("%s was %s before the switch: %s", c.Name, c.Outcome, c.Detail)
 		}
+	}
+	if len(t.Baseline) == 0 {
+		return refuse("%s has no baseline probe, so nothing could show that its behavior survived", h.name)
 	}
 	return nil
 }

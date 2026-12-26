@@ -65,11 +65,11 @@ type fleetAnswer struct {
 	Switch      *fleetTransition `json:"switch"`
 	Restoration *fleetTransition `json:"restoration"`
 	// Earlier has the results that a later decision replaced.
-	Earlier []fleetTransition `json:"earlier"`
-	Supervised  bool             `json:"supervised"`
-	Running     bool             `json:"running"`
-	AtRisk      []string         `json:"atRisk"`
-	Diff        struct {
+	Earlier    []fleetTransition `json:"earlier"`
+	Supervised bool              `json:"supervised"`
+	Running    bool              `json:"running"`
+	AtRisk     []string          `json:"atRisk"`
+	Diff       struct {
 		Digest     string   `json:"digest"`
 		Unexpected []string `json:"unexpected"`
 	} `json:"diff"`
@@ -81,6 +81,7 @@ type fleetAnswer struct {
 	Now *struct {
 		System  string `json:"system"`
 		Profile string `json:"profile"`
+		Package string `json:"package"`
 		Healthy bool   `json:"healthy"`
 	} `json:"now"`
 }
@@ -324,6 +325,16 @@ func (s *fleetSite) install(t *testing.T, version string) {
 		}
 		s.until(t, host, func(a fleetAnswer) bool { return a.Now != nil && a.Now.Healthy }, "observe")
 	}
+}
+
+// restart replaces a host's service process by hand with one of the given version.
+func (s *fleetSite) restart(t *testing.T, host, version string) {
+	t.Helper()
+	pkg := s.path("store", "orrery-"+version)
+	if out, err := s.command(t, host, s.sim, "start", pkg).CombinedOutput(); err != nil {
+		t.Fatalf("restart the service on %s: %v\n%s", host, err, out)
+	}
+	s.until(t, host, func(a fleetAnswer) bool { return a.Now != nil && a.Now.Package == pkg }, "observe")
 }
 
 // run runs one command of the helper on a host, as that host's own operator would.
@@ -720,14 +731,18 @@ func TestDeliveryFleetStaleCanary(t *testing.T) {
 
 	// The service is restarted by hand. A new verification reads and never switches.
 	s.remove(t, fleetCanary, "stale")
-	cmd := s.command(t, fleetCanary, s.sim, "start", s.path("store", "orrery-2"))
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("restart the canary: %v\n%s", err, out)
-	}
+	s.restart(t, fleetCanary, "2")
 	s.run(t, fleetCanary, fields{
 		"id": "look-again", "action": "verify", "deadline": time.Now().Add(fleetHealthy).UnixMilli(),
 	}, "recover", "op-canary")
 	s.settled(t, fleetCanary, "op-canary").want(t, "healthy", 0)
+	// The healthy receipt counts only while the canary still runs what it is about.
+	s.restart(t, fleetCanary, "1")
+	op = s.operation(fleetController, "op-late", controller, fleetHealthy)
+	op["after"] = []fields{{"host": fleetCanary, "operation": "op-canary"}}
+	s.run(t, fleetController, op, "switch")
+	s.settled(t, fleetController, "op-late").want(t, "refused", fleetStops).because(t, "no longer runs")
+	s.restart(t, fleetCanary, "2")
 	op = s.operation(fleetController, "op-open", controller, fleetHealthy)
 	op["after"] = []fields{{"host": fleetCanary, "operation": "op-canary"}}
 	s.run(t, fleetController, op, "switch")

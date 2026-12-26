@@ -58,6 +58,7 @@ func (r *receipt) decide(d decision) error {
 		return refuse("a decision needs an ID")
 	}
 	t := r.active()
+	before := *t
 	if d.Action != actionRestore && d.Deadline <= time.Now().UnixMilli() {
 		return refuse("the decision %s needs a deadline in the future", d.ID)
 	}
@@ -78,6 +79,7 @@ func (r *receipt) decide(d decision) error {
 	default:
 		return refuse("the action %q is not verify, resume or restore", d.Action)
 	}
+	r.Earlier = append(r.Earlier, &before)
 	t.verdict, t.Health, t.Checks, t.Settled, t.Deadline = verdict{}, "", nil, 0, d.Deadline
 	return nil
 }
