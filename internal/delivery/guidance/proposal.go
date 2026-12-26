@@ -33,8 +33,13 @@ func Propose(ctx context.Context, repo, revision, name, proposed string) (*v1.Gu
 		}
 		before = &current
 	}
-	out := &v1.GuideProposal{Path: name, Revision: revision}
-	if out.Patch, err = workspace.Patch(ctx, name, before, proposed); err != nil {
+	// The guide can be a link. The patch then changes the file that it reaches.
+	file, err := workspace.Reached(ctx, repo, revision, name)
+	if err != nil {
+		return nil, errors.Join(err)
+	}
+	out := &v1.GuideProposal{Path: file, Revision: revision}
+	if out.Patch, err = workspace.Patch(ctx, file, before, proposed); err != nil {
 		return nil, errors.Join(err)
 	}
 	at := tree{revision: revision, files: files}

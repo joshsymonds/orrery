@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -42,17 +43,40 @@ func Tracked(ctx context.Context, repo, revision string) (map[string]string, err
 		return nil, fmt.Errorf("read links at %s: %w", revision, err)
 	}
 	for _, name := range links {
-		if blob := reach(entries, aims, name); blob != "" {
-			files[name] = blob
+		if file := reach(entries, aims, name); file != "" {
+			files[name] = entries[file].blob
 		}
 	}
 	return files, nil
 }
 
+// Reached returns the path of the regular file that a tracked path stands for at a revision, which is another one for a
+// link. It returns the path itself when it is not tracked or reaches nothing.
+func Reached(ctx context.Context, repo, revision, name string) (string, error) {
+	entries, err := tree(ctx, repo, revision)
+	if err != nil {
+		return "", fmt.Errorf("list %s: %w", revision, err)
+	}
+	ids := []string{}
+	for _, entry := range entries {
+		if entry.mode == symlinkMode {
+			ids = append(ids, entry.blob)
+		}
+	}
+	if entries[name].mode != symlinkMode {
+		return name, nil
+	}
+	aims, err := blobs(ctx, repo, ids)
+	if err != nil {
+		return "", fmt.Errorf("read links at %s: %w", revision, err)
+	}
+	return cmp.Or(reach(entries, aims, name), name), nil
+}
+
 // symlinkMode is the mode that Git records for a symbolic link.
 const symlinkMode = "120000"
 
-// reach returns the blob of the regular file that the entry name reaches by following links, or nothing. An aim that
+// reach returns the path of the regular file that the entry name reaches by following links, or nothing. An aim that
 // is absolute or leaves the repository reaches nothing, and so does a link that comes back to itself.
 func reach(entries map[string]treeEntry, aims map[string]string, name string) string {
 	seen := map[string]bool{}
@@ -62,7 +86,7 @@ func reach(entries map[string]treeEntry, aims map[string]string, name string) st
 		case !ok || seen[name]:
 			return ""
 		case strings.HasPrefix(entry.mode, "100"):
-			return entry.blob
+			return name
 		case entry.mode != symlinkMode:
 			return ""
 		}

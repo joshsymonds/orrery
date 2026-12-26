@@ -358,6 +358,25 @@ func TestProposalIsAPatch(t *testing.T) {
 			t.Fatalf("the patch gave %q:\n%s", text, got.Patch)
 		}
 	}
+	// A project can keep its guide elsewhere and track a link to it. The patch changes the file, not the link.
+	p.git("mv", guidance.Guide, "docs/delivery.md")
+	if err := os.Symlink("../docs/delivery.md", filepath.Join(p.dir, guidance.Guide)); err != nil {
+		t.Fatal(err)
+	}
+	p.git("add", "-A")
+	p.git("commit", "-qm", "Move the guide")
+	got, err := guidance.Propose(t.Context(), p.dir, "HEAD", "", "# Elsewhere\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "patch")
+	if err = os.WriteFile(file, []byte(got.Patch), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p.git("apply", "--index", file)
+	if text := p.git("show", ":docs/delivery.md"); got.Path != "docs/delivery.md" || text != "# Elsewhere" {
+		t.Fatalf("the patch for %s gave %q:\n%s", got.Path, text, got.Patch)
+	}
 	if _, err := guidance.Propose(t.Context(), p.dir, "HEAD", "../outside", "text"); err == nil {
 		t.Fatal("proposed a file outside the repository")
 	}

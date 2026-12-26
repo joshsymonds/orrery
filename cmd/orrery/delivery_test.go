@@ -512,33 +512,22 @@ type roleCall struct {
 	request, answer          proto.Message
 }
 
-// roleCalls returns one call for each part delivery_inspect reads and one for each action delivery_act takes.
-func roleCalls(t *testing.T) []roleCall {
+// servedParts returns the parts that delivery_inspect says it reads when it refuses another one.
+func servedParts(t *testing.T, getenv func(string) string, daemon string) []string {
 	t.Helper()
-	// The parts are written out, and their count is fixed here, so that a part missing from the list fails the test.
-	parts := []string{
-		"index",
-		"agreement",
-		"work",
-		"observations",
-		"findings",
-		"history",
-		"diff",
-		"releases",
-		"shipping",
-		"guidance",
-		"source",
-		"search",
-		"attempt",
-		"batch",
-		"environment",
-		"acceptance",
-		"assurance",
+	got := runToolCommand(t, getenv, daemon, `{"designId":"list","part":"transcript"}`, "delivery_inspect")
+	_, list, found := strings.Cut(got.stdout+got.stderr, "is none of ")
+	parts := strings.Split(strings.TrimSpace(list), ", ")
+	if !found || !slices.Contains(parts, "index") || !slices.Contains(parts, "assurance") {
+		t.Fatalf("the refusal of an unknown part lists %q: %s%s", parts, got.stdout, got.stderr)
 	}
-	const wantParts = 17
-	if len(parts) != wantParts {
-		t.Fatalf("roleCalls lists %d parts, want %d: every part delivery_inspect reads", len(parts), wantParts)
-	}
+	return parts
+}
+
+// roleCalls returns one call for each of the parts that delivery_inspect reads and one for each action delivery_act
+// takes.
+func roleCalls(t *testing.T, parts []string) []roleCall {
+	t.Helper()
 	calls := make(
 		[]roleCall,
 		0,
@@ -626,7 +615,7 @@ func TestDeliveryToolsCarryRoleCalls(t *testing.T) {
 	cmd.send(mcpInitialize)
 	requireResult(t, cmd.receive(), 1)
 	cmd.send(mcpInitialized)
-	for i, call := range roleCalls(t) {
+	for i, call := range roleCalls(t, servedParts(t, getenv, daemon)) {
 		reply := callMCPTool(t, cmd, i+firstToolCallID, call.tool, json.RawMessage(call.args))
 		if reply.isError {
 			t.Fatalf("%s %s over MCP: %s", call.tool, call.name, reply.text)

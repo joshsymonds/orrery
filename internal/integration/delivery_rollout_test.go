@@ -881,3 +881,49 @@ esac
 		t.Fatalf("a running restoration was decided again or not found again: %q", got)
 	}
 }
+
+// The host took the switch, and its answer was lost. The adapter then follows the operation instead of reporting a stop,
+// and a repeated call finds it without another request.
+func TestRolloutFindsASwitchWhoseReplyWasLost(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	adapter, err := filepath.Abs("../../.orrery/helpers/fleet/orrery-rollout")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fleet, log := filepath.Join(dir, "fleet"), filepath.Join(dir, "log")
+	writeFile(t, fleet, `#!/bin/sh
+case "$*" in
+"on canary prepare") echo '{"outcome":"ready","previous":"/old","desired":"/new","diff":{"digest":"d"}}' ;;
+"on canary observe") echo '{"outcome":"observed","now":{"revision":"A","system":"/old"}}' ;;
+"on canary switch") cat >/dev/null; echo switch >>`+quoted(log)+`; echo 'connection closed' >&2; exit 1 ;;
+"on canary status op-1")
+  if [ -e `+quoted(log)+` ]; then echo '{"outcome":"healthy"}'; else echo '{"outcome":"refused"}'; exit 3; fi ;;
+"on canary recover op-1") echo '{"outcome":"healthy"}' ;;
+*) echo '{"outcome":"error"}'; exit 1 ;;
+esac
+`, 0o700)
+	sum := sha256.Sum256([]byte("config"))
+	record := filepath.Join(dir, "state", "packages", hex.EncodeToString(sum[:])+".json")
+	if err = os.MkdirAll(filepath.Dir(record), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, record, `{"revision":"B"}`, 0o600)
+	bindings := filepath.Join(dir, "bindings.json")
+	writeFile(t, bindings, fmt.Sprintf(`{"state":%q,"seconds":60,"fleet":[%q],"probe":{}}`,
+		filepath.Join(dir, "state"), fleet), 0o600)
+	for range 2 {
+		cmd := exec.CommandContext(t.Context(), adapter, "--bindings", bindings, "switch", "r", "config")
+		cmd.Env = []string{
+			"PATH=" + os.Getenv("PATH"), "ORRERY_OPERATION=op-1", "ORRERY_INCIDENT=op-1/stopped/0",
+			`ORRERY_CHANGES=[{"kind":"service","id":"canary","expect":"A","desired":"B"}]`,
+			"ORRERY_START_BY=" + strconv.FormatInt(time.Now().Add(time.Minute).Unix(), 10),
+		}
+		if out, runErr := cmd.CombinedOutput(); runErr != nil || !strings.Contains(string(out), "healthy") {
+			t.Fatalf("want the healthy operation after a lost answer: %v %s", runErr, out)
+		}
+	}
+	if data, readErr := os.ReadFile(log); readErr != nil || string(data) != "switch\n" {
+		t.Fatalf("the host was asked %q (%v), want one switch", data, readErr)
+	}
+}
