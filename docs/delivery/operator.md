@@ -239,6 +239,21 @@ Later commits stay on the Engineer's return. Review examines the submitted revis
 A commit outside the assigned paths remains reachable with an explicit scope fault.
 A revised commission can adopt it when the new scope covers the work.
 
+To overlap Review with verification, the assembling Engineer submits a coherent commit with focused
+evidence, then starts each remaining required check before returning `ready`. For example, after
+submitting `fixed`, use a distinct operation ID for each
+`{"capture":{"revision":"fixed","async":true,"argv":["./project-check"]}}`.
+Use the project's actual commands. The Candidate ID selects a separate checkout of that exact commit.
+Workspace captures and agreed-base comparisons remain ordinary evidence. Submission runs no commands.
+
+Name the gaps and focused results in the return. Independent Review starts on `ready`. If the Reviewer
+finishes first, inspect `work` for `awaiting_verification` and the outstanding IDs, then `attempt` by ID.
+All required captures must pass on the Candidate under the current environment binding. A failed,
+stopped, uncertain or inapplicable result returns the work to the Engineer. Inspect the receipt and
+submit a new Candidate for correction or retry. Reassess changed inputs and interactions, cite earlier
+Observations where they still apply and start the checks still required. A late result stays with its
+original Candidate even if the replacement has the same commit. Publication requirements still apply.
+
 Only an original single Reviewer can use `consult` with a focused question. The specialist works read-only on
 that Candidate. The specialist can report disagreement in a Finding. The commissioning Reviewer
 gets its answer and decides the Review. To end a turn while waiting for advice, use

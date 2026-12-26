@@ -69,7 +69,7 @@ func (v view) duty() string {
 			"example, control or measurement that shows it. Label a comparison made after the work retrospective. " +
 			"Keep the design simple. Avoid unrequested limits and policies. Identify what changed and which uncertainty remains. " +
 			"Assert observable behavior, reuse test harnesses and share costly setup where isolation and coverage hold. " +
-			"Reuse applicable evidence and investigate remaining gaps. Submit a Candidate for Review or " +
+			"After corrections, reassess changed inputs and interactions. Reuse applicable evidence and cover remaining gaps. Submit a Candidate for Review or " +
 			"return a contribution for assembly. Inspect contributions yourself. Return blocked to await an Assignment. For a decision, ask the Director even while work runs."
 	case Implementer:
 		return "Complete this Assignment within its owned paths. Use targeted TDD where applicable, keep the shared examples as " +
@@ -150,7 +150,7 @@ func (v view) actions() []string {
 		}
 	case Engineer:
 		actions := []string{
-			capture + ` Add "revision" to run it at the agreed base.`,
+			capture + ` Set "revision" to the agreed base for comparison. After submit, set "revision" to your Candidate ID and "async" to true for each outstanding required check. Each must pass for acceptance. Return ready with focused evidence and named gaps while checks run.`,
 			`{"delegate":{"id":"new-id","title":"short","brief":"goal","owned":["path"]}} starts an Implementer at your committed HEAD. ` +
 				`Own files or dir/ within this Change. Set "base" to a full commit ID to override.`,
 			`{"answer":{"event":"question-id","detail":"decision"}} answers your Implementer.`,

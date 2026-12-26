@@ -478,8 +478,7 @@ func (s *state) conclude(r *v1.Review, i *v1.Invocation, now time.Time) {
 		return
 	}
 	if i.Status == accepted && closureSatisfied(r, i.ReviewTask) {
-		r.Conclusion = v1.Conclusion_CONCLUSION_ACCEPTED
-		r.Sealed = now.UnixMilli()
+		s.recordApproval(r, now.UnixMilli())
 		for _, id := range r.Blockers {
 			f := s.finding(id)
 			f.Dispositions = append(
@@ -526,6 +525,8 @@ func (c *Controller) progress(ctx context.Context, s *state, r *v1.Review) bool 
 		return false
 	case r.Stage == planning:
 		c.plan(ctx, s, r)
+	case r.Stage == awaitingVerification:
+		return s.finishVerification(r, now)
 	case r.Stage == waitingChecks:
 		// Pre-upgrade waits resume the accountable decision without assuming acceptance.
 		s.finalTask(r, s.invocation(r.Execution).ReviewTask.Stage, now)
