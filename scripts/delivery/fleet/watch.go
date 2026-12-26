@@ -65,8 +65,10 @@ type watchRecord struct {
 	Notification *delivery    `json:"notification,omitempty"`
 	Confirmed    string       `json:"confirmed,omitempty"`
 	// Final is the operation's outcome as reconciliation read it.
-	Final   string `json:"final,omitempty"`
-	Running bool   `json:"running"`
+	Final string `json:"final,omitempty"`
+	// Read is when the watch first read a settled outcome of the host, in Unix milliseconds. The grace starts then.
+	Read    int64 `json:"read,omitempty"`
+	Running bool  `json:"running"`
 }
 
 func (h *host) watchRecord(id string) (*watchRecord, error) {
@@ -226,6 +228,14 @@ func (h *host) lookLimit() time.Duration {
 	return probeTimeout
 }
 
+// grace is how long the watch keeps asking the inbox after a settled outcome before it pages the owner.
+func (h *host) grace() time.Duration {
+	if h.GraceMillis > 0 {
+		return time.Duration(h.GraceMillis) * time.Millisecond
+	}
+	return defaultGrace
+}
+
 // advance takes one look and, if it is time, makes one attempt to tell the owner.
 func (h *host) advance(ctx context.Context, w *watchRecord) {
 	q := w.Request
@@ -249,6 +259,8 @@ func (h *host) advance(ctx context.Context, w *watchRecord) {
 		)
 		outcome, detail = got.Outcome, got.Reason
 	}
+	// Waiting only applies to an outcome that the host settled. A silent host keeps its deadline.
+	waiting := false
 	switch outcome {
 	case outcomeHealthy, outcomeRefused:
 		// A refused switch wrote nothing, and the controller is there to say so.
@@ -259,9 +271,19 @@ func (h *host) advance(ctx context.Context, w *watchRecord) {
 			return
 		}
 		outcome = outcomeUnknown
+	default:
+		// The controller that settled this is about to raise the same incident, so the grace is for its inbox.
+		now := time.Now().UnixMilli()
+		if w.Read == 0 {
+			w.Read = now
+		}
+		waiting = now < w.Read+h.grace().Milliseconds()
 	}
 	if w.Notification == nil && len(h.Inbox) > 0 && h.inbox(ctx, q.Incident) {
 		w.verdict = verdict{watchTransferred, "Orrery's inbox has the incident"}
+		return
+	}
+	if waiting {
 		return
 	}
 	attempts := 0

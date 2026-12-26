@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"time"
 )
@@ -11,13 +12,15 @@ const (
 	actionVerify  = "verify"
 	actionResume  = "resume"
 	actionRestore = "restore"
+	// actionSettle decides an uncertain switch from a reading of the host, and writes nothing.
+	actionSettle = "settle"
 )
 
 // decision answers a stopped operation. It works without the controller: whoever can run it on the host has decided.
 type decision struct {
 	ID     string `json:"id"`
 	Action string `json:"action"`
-	// Deadline is the new end of a verification or of a resumed switch, in Unix milliseconds.
+	// Deadline is the new end of a verification, a settlement or a resumed switch, in Unix milliseconds.
 	Deadline int64 `json:"deadline,omitempty"`
 	// Permit authorizes a resumed switch.
 	Permit  *permit      `json:"permit,omitempty"`
@@ -41,7 +44,15 @@ func (h *host) recover(ctx context.Context, id string, d *decision) (any, error)
 	if r.Outcome == outcomeRunning {
 		return nil, refuse("operation %s has no outcome yet. Recover it without a decision", id)
 	}
-	err = r.decide(*d)
+	if d.Action == actionSettle {
+		var now observation
+		if now, err = h.observe(ctx); err != nil {
+			return nil, err
+		}
+		err = r.settle(now, *d)
+	} else {
+		err = r.decide(*d)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -77,11 +88,50 @@ func (r *receipt) decide(d decision) error {
 		}
 	case actionRestore:
 		return r.goBack(d.Restore)
+	case actionSettle:
+		return refuse("a settlement is decided from a reading of the host, which only the host can give")
 	default:
-		return refuse("the action %q is not verify, resume or restore", d.Action)
+		return refuse("the action %q is not verify, resume, restore or settle", d.Action)
 	}
 	r.Earlier = append(r.Earlier, &before)
 	t.verdict, t.Health, t.Checks, t.Settled, t.Deadline = verdict{}, "", nil, 0, d.Deadline
+	return nil
+}
+
+// settle decides an uncertain switch from what the host runs now. It writes nothing and needs no permit, because it
+// trusts no record: the host must run the new system with its profile, and then the probes decide as after a verify,
+// or it must run the previous system with its profile, and then the switch is refused. Any other state is left to
+// resume or restore.
+func (r *receipt) settle(now observation, d decision) error {
+	if !identifier.MatchString(d.ID) {
+		return refuse("a decision needs an ID")
+	}
+	t := r.active()
+	if t.Outcome != outcomeUncertain {
+		return refuse("the switch is %s, not uncertain, so there is nothing to settle from the host", t.Outcome)
+	}
+	if d.Deadline <= time.Now().UnixMilli() {
+		return refuse("the decision %s needs a deadline in the future", d.ID)
+	}
+	before := *t
+	switch {
+	case now.at(t.To):
+		// The new system is in place, so a look at it starts from now, as a verify does.
+		t.confirm()
+		t.Reconciled = true
+		r.Earlier = append(r.Earlier, &before)
+		t.verdict, t.Health, t.Checks, t.Settled, t.Deadline = verdict{}, "", nil, 0, d.Deadline
+	case now.at(t.From):
+		// The profile never changed, so nothing was written and nothing runs that the switch began.
+		r.Earlier = append(r.Earlier, &before)
+		t.settle(outcomeRefused, fmt.Sprintf(
+			"settled from the host: it still has the profile %s and runs %s, so nothing was written",
+			now.Profile, now.System))
+	default:
+		return refuse(
+			"the host has the profile %s and runs %s, which is neither system, so only resume or restore can go on",
+			now.Profile, now.System)
+	}
 	return nil
 }
 

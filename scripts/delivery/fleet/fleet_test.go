@@ -317,3 +317,112 @@ func TestStartLimitIsReadLastBeforeTheWrite(t *testing.T) {
 		t.Errorf("a live permit and start limit were refused: %v", err)
 	}
 }
+
+func TestRetryAsksTheNextWindow(t *testing.T) {
+	t.Parallel()
+	r := &receipt{Switch: &transition{Window: 0}}
+	if got := r.nextWindow(); got != 1 {
+		t.Errorf("a retry of window 0 asks window %d, want 1", got)
+	}
+	r.Switch.Window = r.nextWindow()
+	if got := r.nextWindow(); got != 2 {
+		t.Errorf("a retry of window 1 asks window %d, want 2", got)
+	}
+}
+
+func TestSettleReadsTheHostAndWritesNothing(t *testing.T) {
+	t.Parallel()
+	later := time.Now().Add(time.Hour).UnixMilli()
+	// No permit is given: a settlement is a reading, not a write.
+	d := decision{ID: "settle", Action: actionSettle, Deadline: later}
+	for name, c := range map[string]struct {
+		from    *receipt
+		now     observation
+		outcome string
+		refused string
+	}{
+		"the new system runs":         {settled(outcomeUncertain, false), observation{Profile: "/two", System: "/two"}, outcomeRunning, ""},
+		"the previous system runs":    {settled(outcomeUncertain, false), observation{Profile: "/one", System: "/one"}, outcomeRefused, ""},
+		"neither system runs":         {settled(outcomeUncertain, false), observation{Profile: "/two", System: "/one"}, "", "neither"},
+		"the switch is not uncertain": {settled(outcomeFailed, true), observation{Profile: "/two", System: "/two"}, "", "not uncertain"},
+	} {
+		err := c.from.settle(c.now, d)
+		var no refusal
+		switch {
+		case c.refused == "" && err != nil:
+			t.Errorf("%s: %v", name, err)
+		case c.refused != "" && (!errors.As(err, &no) || !strings.Contains(no.reason, c.refused)):
+			t.Errorf("%s: %v, want a refusal about %q", name, err, c.refused)
+		case c.refused == "":
+			c.from.conclude()
+			if c.from.Outcome != c.outcome {
+				t.Errorf("%s: settled as %q, want %q", name, c.from.Outcome, c.outcome)
+			}
+		}
+	}
+	// A host that runs the new system is confirmed, so the probes decide from a new window.
+	r := settled(outcomeUncertain, false)
+	if err := r.settle(observation{Profile: "/two", System: "/two"}, d); err != nil {
+		t.Fatal(err)
+	}
+	if !r.Switch.Published || r.Switch.Phase != phaseActivated || len(r.Earlier) != 1 {
+		t.Errorf("the confirmed switch is %+v with %d earlier results", r.Switch, len(r.Earlier))
+	}
+}
+
+func TestWatchWaitsForTheControllersAlert(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	script := func(name, body string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	// The host answers with a settled failure, the inbox does not have the incident, and the receiver takes the alert.
+	status := script("status", `printf '%s' '{"operation":{"id":"op"},"outcome":"failed","reason":"probe failed"}'`)
+	receive := script("receive", `cat > /dev/null; printf '%s' '{"id":"op/stopped/0","receipt":"r1"}'`)
+	absent := script("inbox", "exit 1")
+	config := filepath.Join(dir, "fleet.json")
+	data, err := json.Marshal(map[string]any{
+		"defaults": map[string]any{
+			"state": dir, "profile": filepath.Join(dir, "none"), "current": filepath.Join(dir, "none"),
+			"services": []any{map[string]any{"name": "node"}},
+			"receiver": []string{receive}, "inbox": []string{absent},
+		},
+		"hosts": map[string]any{"one": map[string]any{}, "two": map[string]any{"reach": []string{status}}},
+	})
+	if err == nil {
+		err = os.WriteFile(config, data, privateFile)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := loadHost(config, "one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := h.grace(); got != defaultGrace {
+		t.Fatalf("the grace is %v without a setting, want %v", got, defaultGrace)
+	}
+	h.GraceMillis = 60 * 60 * 1000
+	w := &watchRecord{
+		verdict: verdict{Outcome: watchArmed},
+		Request: watchRequest{
+			ID: "w", Incident: "op/stopped/0", Host: "two", Operation: "op",
+			Deadline: time.Now().Add(time.Hour).UnixMilli(),
+		},
+	}
+	h.advance(t.Context(), w)
+	if w.Notification != nil || w.Read == 0 || w.Outcome != watchArmed {
+		t.Fatalf("a settled failure paged within its grace: notification %+v, read %d, %s",
+			w.Notification, w.Read, w.Outcome)
+	}
+	// Once the grace has passed without the controller's alert, the owner is paged.
+	w.Read = time.Now().Add(-time.Hour).UnixMilli()
+	h.advance(t.Context(), w)
+	if w.Notification == nil || !w.Notification.Delivered || w.Outcome != watchNotified {
+		t.Errorf("the owner was not paged after the grace: %+v, %s", w.Notification, w.Outcome)
+	}
+}

@@ -223,6 +223,11 @@ func (r *receipt) retryable(o operation) bool {
 	return errWant == nil && errHave == nil && want == have
 }
 
+// nextWindow is the window that a retry of a refused operation asks. The earlier one may have been asked already.
+func (r *receipt) nextWindow() int {
+	return r.Switch.Window + 1
+}
+
 // identity is the digest of an operation without the parts that a retry may renew: its permits, its deadline, and the
 // incident and watch by which the owner would hear of another stop.
 func identity(o operation) (string, error) {
@@ -280,11 +285,16 @@ func (h *host) accept(ctx context.Context, o operation) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	// A retry is a new request for the probes, so its questions go to the next window rather than to window 0 again.
+	window := 0
+	if found {
+		window = known.nextWindow()
+	}
 	r := &receipt{
 		Operation: o, Digest: sum, PreviousPackage: prepared.PreviousPackage,
 		Switch: &transition{
 			Phase: phaseAccepted, From: o.Previous, To: o.Desired, Package: o.Package.Path, Permit: o.Permit,
-			Deadline: o.Deadline,
+			Deadline: o.Deadline, Window: window,
 		},
 	}
 	err = h.store(r)
