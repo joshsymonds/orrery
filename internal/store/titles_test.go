@@ -40,6 +40,24 @@ func titleStore(t *testing.T) (*Store, string) {
 	return s, path
 }
 
+func TestCleanTitleRejectsNUL(t *testing.T) {
+	t.Parallel()
+	// A PostgreSQL TEXT column cannot hold U+0000, so a title with one must be refused before it is stored.
+	for _, title := range []string{"a\x00b", "\x00", "  Fix\x00 login  ", "Fix login\x00"} {
+		if got, err := CleanTitle(title); err != ErrBadTitle {
+			t.Fatalf("CleanTitle(%q) = %q, %v; want ErrBadTitle", title, got, err)
+		}
+	}
+}
+
+func TestCleanTitleKeepsOrdinaryTitles(t *testing.T) {
+	t.Parallel()
+	got, err := CleanTitle("  Fix   login\tbug ")
+	if err != nil || got != "Fix login bug" {
+		t.Fatalf("CleanTitle = %q, %v; want \"Fix login bug\", nil", got, err)
+	}
+}
+
 func TestSessionTitleUntitledSessionsListsUntitledEnginesWithAPromptOldestFirst(t *testing.T) {
 	t.Parallel()
 	s, _ := titleStore(t)
