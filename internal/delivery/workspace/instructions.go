@@ -4,26 +4,79 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
 	"github.com/joshsymonds/orrery/internal/hostexec"
 )
 
-// Tracked returns the blob of each regular file at revision, by path.
+// Tracked returns the blob of each regular file at revision, by path. A symbolic link gets the blob of the regular file
+// it reaches, through any chain of links that stays inside the repository. A link that reaches nothing tracked, or
+// that loops, is omitted.
 func Tracked(ctx context.Context, repo, revision string) (map[string]string, error) {
 	entries, err := tree(ctx, repo, revision)
 	if err != nil {
 		return nil, fmt.Errorf("list %s: %w", revision, err)
 	}
 	files := make(map[string]string, len(entries))
+	var links []string
+	ids := []string{}
 	for name, entry := range entries {
-		if strings.HasPrefix(entry.mode, "100") {
+		switch {
+		case strings.HasPrefix(entry.mode, "100"):
 			files[name] = entry.blob
+		case entry.mode == symlinkMode:
+			links = append(links, name)
+			ids = append(ids, entry.blob)
+		}
+	}
+	if len(links) == 0 {
+		return files, nil
+	}
+	// A link's blob holds its aim, the path it names as written.
+	aims, err := blobs(ctx, repo, ids)
+	if err != nil {
+		return nil, fmt.Errorf("read links at %s: %w", revision, err)
+	}
+	for _, name := range links {
+		if blob := reach(entries, aims, name); blob != "" {
+			files[name] = blob
 		}
 	}
 	return files, nil
+}
+
+// symlinkMode is the mode that Git records for a symbolic link.
+const symlinkMode = "120000"
+
+// reach returns the blob of the regular file that the entry name reaches by following links, or nothing. An aim that
+// is absolute or leaves the repository reaches nothing, and so does a link that comes back to itself.
+func reach(entries map[string]treeEntry, aims map[string]string, name string) string {
+	seen := map[string]bool{}
+	for {
+		entry, ok := entries[name]
+		switch {
+		case !ok || seen[name]:
+			return ""
+		case strings.HasPrefix(entry.mode, "100"):
+			return entry.blob
+		case entry.mode != symlinkMode:
+			return ""
+		}
+		seen[name] = true
+		aim, ok := aims[entry.blob]
+		if !ok {
+			return ""
+		}
+		next := path.Join(path.Dir(name), aim)
+		if path.IsAbs(aim) || !fs.ValidPath(next) {
+			return ""
+		}
+		name = next
+	}
 }
 
 // Blob returns the content of one retained blob.
