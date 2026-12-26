@@ -1,0 +1,214 @@
+# Switching Orrery's own hosts
+
+[Delivery assurance](project-publishers.md) · Behavior of `scripts/delivery/fleet` and `.orrery/helpers/fleet`,
+25 December 2026.
+
+`orrery-fleet` distributes one Orrery package, prepares each NixOS host and switches it under a supervisor that
+survives Orrery. It is this project's helper, and the engine knows nothing about it. It carries out authorized requests
+and answers with what it observed. It does not choose a version, publish source or a pin, or judge a Design.
+
+**It has not run on a real host yet.** The journeys use simulated ones. The [gaps](#what-is-missing-for-a-live-switch)
+list what has to be bound and rehearsed first.
+
+## Using it
+
+Each command prints one JSON object with an `outcome` and, where it helps, a `reason`. Requests are JSON on standard
+input. An unknown field is an error.
+
+```sh
+orrery-fleet --host vermissian package < package.json
+orrery-fleet --host vermissian on ultraviolet prepare < prepare.json
+orrery-fleet --host vermissian on ultraviolet switch < operation.json
+orrery-fleet --host vermissian on ultraviolet status v0.97.0-ultraviolet
+```
+
+| Exit | Meaning | Outcomes |
+|---|---|---|
+| 0 | Go on | `ready`, `installed`, `healthy`, `armed`, `clear` and the like |
+| 75 | Wait, then ask again | `running`, `pending`, `offline` |
+| 3 | Stop | `refused`, `stopped`, `failed`, `unknown`, `uncertain`, `restored`, `restoration-…`, `at-risk`, `notified` |
+| 1 | The helper itself failed | `error` |
+
+`--host` is the host that the command runs on. `on HOST` runs it there through the host's `reach` command.
+`offline` says only that the host was not reached.
+
+| Command | Request | What it does |
+|---|---|---|
+| `package` | `configRef`, `revision` | Builds the package at most once, checks its embedded revision, pushes it to Attic and compares the hash there |
+| `prepare` | `configRef`, `package`, `expect`, `accept` | Fetches that package, realizes this host's own system, keeps both systems and compares them. Activates nothing |
+| `switch` | [An operation](#an-operation) | Records it and starts its supervisor |
+| `status ID` | | The receipt, whether a supervisor runs, and what the host runs now |
+| `recover ID` | Nothing, or [a decision](#recovery) | Continues an operation whose supervisor is gone, or carries out one decision |
+| `exposure` | `configRef`, `package` | Names the hosts where an ordinary switch would install a stopped package |
+| `hold ID`, `unhold ID` | | Stops every later write on this host, also a restoration |
+| `watch-arm` | `id`, `incident`, `host`, `operation`, `deadline` | Tests the owner's independent route, then watches another host |
+| `watch-status`, `watch-disarm`, `watch-reconcile` | | See [the watch](#the-independent-watch) |
+| `observe` | | The profile, the running system and the package behind each service process |
+| `unpin ID` | | Lets the garbage collector have the systems of a settled operation |
+
+`configRef` is a flake reference at a full commit. The package comes from the *configuration's* attribute, because
+`nix-config` gives Orrery its own nixpkgs and Orrery's flake output is therefore another store path.
+
+`prepare` answers `pending` while the cache lacks the package, and never builds it. It answers `stopped` for another hash,
+another package or a change that the host's `expect` list does not name. The answer has the full diff. Somebody who
+finds the change acceptable sends its `diff.digest` as `accept`. A repeated `prepare` reuses what is still there.
+
+## An operation
+
+```json
+{
+  "id": "v0.97.0-ultraviolet",
+  "incident": "release-1f0c/ultraviolet",
+  "host": "ultraviolet",
+  "package": {"path": "/nix/store/…-orrery-0.0.0", "revision": "…", "narHash": "sha256-…"},
+  "previous": "/nix/store/…-nixos-system-ultraviolet-…",
+  "desired": "/nix/store/…-nixos-system-ultraviolet-…",
+  "diff": "sha256:…",
+  "deadline": 1798200600000,
+  "permit": {"id": "list/grant-7", "expires": 1798200300000},
+  "after": [{"host": "vermissian", "operation": "v0.97.0-vermissian"}],
+  "watch": {"host": "vermissian", "id": "v0.97.0-watch"},
+  "restore": {
+    "permit": {"id": "list/rollback-2", "expires": 1798204200000},
+    "from": "/nix/store/…desired…", "to": "/nix/store/…previous…",
+    "storage": ["c431a3a5…"], "seconds": 600
+  }
+}
+```
+
+`package`, `previous`, `desired` and `diff` are copied from `prepare`. Times are Unix milliseconds. The ID stands for
+exactly this request: the same request finds its receipt, and another one is refused.
+
+The supervisor takes the host's activation lock and checks all of the following. Then it saves its intent, checks them
+**again** and writes.
+
+- The deadline and the permit have not passed, and no hold is in place.
+- The configured `authority` command answers yes now.
+- Each operation in `after` is healthy for the same package, and its host still runs it.
+- The watch is armed and running for this operation. A controller's switch without a watch needs `supervised` with
+  the owner's decision to attend it.
+- No other operation on this host is unsettled.
+- The host has the expected profile and running system.
+
+Baseline probes run before the intent. If one does not pass, nothing is written.
+
+### What the receipt says
+
+| Outcome | Meaning |
+|---|---|
+| `healthy` | Every service process runs the package, every probe passed in time, and the processes were still the same afterwards |
+| `failed` | The host was observed to be wrong: a probe contradicted, or a process was missing or stale at the deadline |
+| `unknown` | Evidence was missing at the deadline |
+| `uncertain` | The switch stopped halfway. Nothing else runs on this host until it is recovered |
+| `refused` | Nothing was written |
+| `restored` | The previous system is back and healthy. `switch` keeps the failure |
+
+`switch.published` says that the host was observed to have the system, separately from `switch.health`.
+`activations` counts writes. `reconciled` means that the reply was lost and the host itself settled the question. No
+restart moves a deadline.
+
+**Restoration is automatic only when this host observed a failure itself**, and only with a `restore` permit for exactly
+these two systems. The failed system must still be in place, and the store must have a schema named in `storage`.
+`unknown` never restores, so a partition cannot. An activation that complains while Orrery works is `failed` and
+restores nothing.
+
+## Recovery
+
+The record on the host is enough. This works from any host while the controller is down:
+
+```sh
+orrery-fleet --host vermissian on ultraviolet recover v0.97.0-ultraviolet < /dev/null
+```
+
+It starts a supervisor again if the operation has no outcome yet. An activation that completed is verified and not
+repeated. After a reboot this command is needed, since systemd forgets the supervisor's unit.
+
+A settled operation takes a decision, which is carried out once per `id`:
+
+| `action` | Also needs | Effect |
+|---|---|---|
+| `verify` | `deadline` | Looks again. Never writes, and never leads to an automatic restoration |
+| `resume` | `deadline`, `permit` | Finishes a failed or half done switch |
+| `restore` | `restore`, as in an operation | Goes back to the previous system |
+
+A recovery decision does not ask the `authority` command, because that may be part of what failed. Its permit, a hold and
+root access to the host are the limits.
+
+## The independent watch
+
+Run `watch-arm` on another host before a controller's switch. It sends a test through `receiver` and refuses to arm
+unless the receiver confirms it. Give it a later deadline than the operation, so that a host that can answer has settled.
+
+| State | Meaning |
+|---|---|
+| `disarmed` | The switch was healthy or refused. Nobody was paged |
+| `notified` | The owner was told once, with the last confirmed state and the recovery command |
+| `transferred` | Orrery's inbox already had the incident, or `watch-disarm` handed it over |
+| `reconciled` | The host was read again. `final` has its outcome |
+
+The watch can only read. Silence is reported as `unknown`. It repeats a delivery that failed, always under the same ID.
+After recovery call `watch-reconcile`. `notification` has the `id`, `delivered` and `receipt`. The inbox records the
+incident under that ID, quietly when `delivered` is true.
+
+## Commands that the project supplies
+
+[`fleet.json`](../../.orrery/helpers/fleet/fleet.json) holds the inventory and every command, as argv lists. The helper
+runs nothing else, and a request cannot add one.
+
+| Setting | Contract |
+|---|---|
+| `authority` | Gets `switch OPERATION HOST` as arguments. Exit 0 permits the write now. Without it, no switch runs |
+| `probes` | Each has a `name`, `argv`, `seconds` and `baseline`. **Exit 0 passes, exit 1 is a contradiction and ends the wait. Anything else is missing evidence** and is tried again until the deadline |
+| `receiver` | Gets `{"id", "kind": "test" or "alert", "host", "operation", "outcome", "text", "confirmed", "recovery"}` on standard input. Answers `{"id", "receipt"}` with the same ID, and delivers one ID once |
+| `inbox` | Gets an incident key. Exit 0 means that Orrery has raised it |
+| `storage` | Prints the identity of the store's schema. Here it is the digest that `OpenController` requires |
+| `launch` | Starts a process outside the caller. `{unit}` becomes its name |
+| `reach` | Prefix that runs a command on the host as root. Exit 255 means not reached |
+
+Probes and `authority` have `FLEET_STAGE` (`baseline`, `health`, `restored` or `authority`), `FLEET_HOST`,
+`FLEET_OPERATION`, `FLEET_PACKAGE`, `FLEET_REVISION` and `FLEET_PERMIT` in their environment. Output is redacted and
+shortened in the receipt. Do not print credentials.
+
+## Installing it
+
+Build it from an approved revision, never from the Candidate that it ships. The hook option keeps the build out of Attic
+until somebody decides to distribute it.
+
+```sh
+nix-build --option post-build-hook '' .orrery/helpers/fleet
+```
+
+Copy the resulting store path to every host and protect it there with a garbage collector root. All hosts must have the
+same path, because `on` calls it by that path. Run it as root.
+
+## What was measured
+
+`TestDeliveryFleet…` in `internal/integration/delivery_fleet_test.go` runs the helper as separate processes on two hosts
+that can be killed and cut off. The simulated Nix, Attic, systemd and ssh log every build, fetch and switch.
+
+| Blueprint | Journeys | Established |
+|---|---|---|
+| `singleton` | Singleton | 1 build, 1 push, 1 fetch, 1 system per host and 1 switch per host, also after every request was repeated |
+| `authority` | Authority, QueuedPermit | 0 switches when permission is denied, ends or is held after the intent, or expires in the queue. 1 with permission |
+| `distribution` | Distribution | 0 switches for a missing entry, another hash, another package or an unaccepted diff. 1 fetch and 1 system build after a reconnection |
+| `canary-recovery` | StaleCanary, RestartAfterEffect, RestartBeforeEffect, PermittedRestoration, RestorationRefused, RecoveryDecision | A stale canary blocks the controller. A lost result is recovered with 1 switch. A half done one waits for a decision |
+| `published-pin` | PublishedPin | The controller is at risk, also while unreachable, until the configuration goes back |
+| `promotion` | Promotion, DeadlineSurvives | Of five cases only the healthy one promotes. A restart keeps the deadline |
+| `outage` | Outage, Partition, WatchRequired | 1 test and 1 alert for one incident. A partition with a valid restore permit restores nothing |
+
+Before the helper existed, every journey failed.
+
+## What is missing for a live switch
+
+- **Bindings.** `fleet.json` has no `authority`, `probes`, `receiver` or `inbox`. Until the first is set, every switch is
+  refused. Without a receiver, a controller's switch has to be supervised.
+- **Access.** The helper runs as root and reaches other hosts as `joshsymonds`. Whether that user's ssh key works there
+  without a login session was not tested. `on HOST observe` shows it. The same is true of `attic push`.
+- **Real activation.** On Vermissian, `observe`, `package` and `prepare` ran against the live Nix, Attic and v0.96.0
+  configuration with a temporary state directory. They found everything in place and built nothing. Ultraviolet's
+  processes and schema digest were read by hand with the configured commands. No real `dry-activate`, `systemd-run`,
+  switch, Attic push or fetch was made with this helper.
+- **What the diff shows.** `nix store diff-closures` misses a change that alters neither a version nor a size.
+  The changed units come from `dry-activate`, which does not see units of the user's manager.
+- **An activation can hang.** Nothing ends it. The watch reports it at its deadline.
+- **A broken baseline cannot be overridden.** Repair it or switch by hand.

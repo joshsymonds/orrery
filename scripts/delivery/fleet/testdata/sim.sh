@@ -53,6 +53,10 @@ nix() {
         for path; do :; done
         if [ -e "$from/${path##*/}" ]; then
             printf '{"%s":{"narHash":"%s"}}\n' "$path" "$(cat "$from/${path##*/}")"
+        elif [ "$from" = "$site/cache" ]; then
+            # Nix answers so for a binary cache, and with null for its own store.
+            echo "error: path '$path' is not valid" >&2
+            exit 1
         else
             printf '{"%s":null}\n' "$path"
         fi

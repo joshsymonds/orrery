@@ -57,6 +57,10 @@ func (h *host) hash(ctx context.Context, store, target string) (string, error) {
 	}
 	out, err := words(ctx, h.Nix, append(args, target)...)
 	if err != nil {
+		// Nix answers so for a binary cache, and with null for its own store.
+		if strings.Contains(err.Error(), "is not valid") {
+			return "", nil
+		}
 		return "", err
 	}
 	var found map[string]*struct {
