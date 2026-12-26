@@ -35,11 +35,9 @@ connection may have been lost after the receipt was stored and the supervisor st
 operation's `status` until its deadline, and an unreadable answer counts as `offline`, never as a refusal. Only `refused`
 stops a switch.
 
-Exit 0 or 3 from `switch`, `restore` and `distribute` means that the operation's writes have ended. While a supervisor
-may still write, or the answer is unknown, the command exits 75. `restore` and `healthy` follow the same rule for an
-unreadable status: they wait or print nothing, and they do not stop. A repeated `switch` for an operation that the
-host cannot answer is sent again, which the host finds or stores with the same request. The rollout journeys pass, but
-none of them yet loses the reply after acceptance, so that path has no regression test.
+After 0 or 3 the operation's writes have ended. While a supervisor may still write, or the answer is unknown, the
+command exits 75. A repeated `switch` for an operation that the host cannot answer is sent again, and the host finds or
+stores it with the same request.
 
 | Command | Request | What it does |
 |---|---|---|
@@ -297,9 +295,8 @@ operation of this helper. It reads the `ORRERY_*` variables, and `ORRERY_START_B
   The operation names one system as the earlier and the desired one, so it can write nothing and needs no watch. The
   `authority` command is asked as for a switch. A host that runs the package in another system than `CONFIG`
   gives stays unknown, and so does one without the package that `distribute` recorded.
-- Exit codes: 0 is a result, and 3 a definite stop, after which nothing was written. A stop that may have left a write or
-  a supervisor under way exits 75, and so does an error that the adapter did not expect. The engine reads 75 as unknown
-  and the writes may continue.
+- `orrery-rollout` uses the exit codes [above](#using-it) in the same way. An error that it did not expect exits 75. The
+  engine reads that as unknown, and the writes may continue.
 - The operation keeps Orrery's identity on the host. A repeated call finds it, and so does a controller that replaced
   itself. `orrery-fleet … status operation-…` shows it while the controller is down.
 - `healthy` asks for the evidence of exactly this operation and its latest window. An earlier pass, or one of another
@@ -396,6 +393,8 @@ with the real daemon's socket hidden and without a network.
 
 ## What is missing for a live switch
 
+- **A further host.** One other than the plan's canary and controller is probed only when the plan names it in `canaries`
+  and the bindings name its `probe.phases` entry. See [the probes](orrery-probes.md).
 - **Bindings.** `fleet.json` has no `authority`, `probes`, `receiver` or `inbox`, and the policy has no commands. `vermissian`, the canary, and `gnomon` have no `storage` either. Without it, neither the
   helper nor the owner can restore the earlier system there. Until the first two are set, every switch
   is refused. Without a receiver, a controller's switch has to be supervised.
