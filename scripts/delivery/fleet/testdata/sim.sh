@@ -88,7 +88,9 @@ activate() {
     ln -sfn "$system" "$host/current"
     package=$(cat "$system/package")
     [ ! -e "$host/stale" ] || return 0
-    kill "$(cat "$host/pid")" 2> /dev/null || true
+    running=$(cat "$host/pid")
+    # Without a process this is 0, which would name the supervisor's own process group.
+    [ "$running" -eq 0 ] || kill "$running" 2> /dev/null || true
     [ ! -e "$host/migrates" ] || cp "$host/migrates" "$host/schema"
     if [ -e "$host/broken-${package##*/}" ]; then
         echo 0 > "$host/pid"

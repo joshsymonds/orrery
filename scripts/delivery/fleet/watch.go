@@ -1,0 +1,315 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+)
+
+// States of a watch. It notifies once and never writes to the host it watches.
+const (
+	watchArmed       = "armed"
+	watchDisarmed    = "disarmed"
+	watchNotified    = "notified"
+	watchTransferred = "transferred"
+	watchReconciled  = "reconciled"
+
+	watches = "watches"
+)
+
+type watchRequest struct {
+	ID string `json:"id"`
+	// Incident is the operation's key. The receiver and Orrery's inbox know the alert by it.
+	Incident  string `json:"incident"`
+	Host      string `json:"host"`
+	Operation string `json:"operation"`
+	// Deadline is when a missing result becomes an alert, in Unix milliseconds. It is later than the operation's, so
+	// that a host that can still answer has settled by then.
+	Deadline int64 `json:"deadline"`
+}
+
+// message is what the independent receiver gets on standard input. It answers with the same ID and a receipt, and
+// delivers one ID once.
+type message struct {
+	ID        string `json:"id"`
+	Kind      string `json:"kind"`
+	Host      string `json:"host"`
+	Operation string `json:"operation"`
+	Outcome   string `json:"outcome,omitempty"`
+	Text      string `json:"text"`
+	// Confirmed is the last state that the host itself reported, and when.
+	Confirmed string `json:"confirmed,omitempty"`
+	Recovery  string `json:"recovery,omitempty"`
+}
+
+type delivery struct {
+	ID        string `json:"id"`
+	Outcome   string `json:"outcome,omitempty"`
+	Attempts  int    `json:"attempts"`
+	Delivered bool   `json:"delivered"`
+	Receipt   string `json:"receipt,omitempty"`
+	At        int64  `json:"at,omitempty"`
+	Problem   string `json:"problem,omitempty"`
+}
+
+type watchRecord struct {
+	verdict
+
+	Request      watchRequest `json:"request"`
+	Digest       string       `json:"digest"`
+	Test         delivery     `json:"test"`
+	Notification *delivery    `json:"notification,omitempty"`
+	Confirmed    string       `json:"confirmed,omitempty"`
+	// Final is the operation's outcome as reconciliation read it.
+	Final   string `json:"final,omitempty"`
+	Running bool   `json:"running"`
+}
+
+func (h *host) watchRecord(id string) (*watchRecord, error) {
+	w := new(watchRecord)
+	found, err := load(h.record(watches, id), w)
+	if err == nil && !found {
+		err = refuse("%s has no watch %s", h.name, id)
+	}
+	return w, err
+}
+
+// arm proves the owner's independent route with a test message, then starts the watch.
+func (h *host) arm(ctx context.Context, q watchRequest) (answer, error) {
+	if !identifier.MatchString(q.ID) || !identifier.MatchString(q.Operation) || q.Incident == "" {
+		return nil, refuse("a watch needs an ID, an operation and its incident key")
+	}
+	sum, err := digest(q)
+	if err != nil {
+		return nil, err
+	}
+	lock, err := h.exclusive(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer lock.Close()
+	w := new(watchRecord)
+	found, err := load(h.record(watches, q.ID), w)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case found && w.Digest != sum:
+		return nil, refuse("watch %s already stands for another request", q.ID)
+	case !found && (q.Host == h.name || q.Deadline <= time.Now().UnixMilli()):
+		return nil, refuse("a watch needs another host than its own and a deadline in the future")
+	case !found:
+		w = &watchRecord{verdict: verdict{Outcome: watchArmed}, Request: q, Digest: sum}
+		w.Test = h.deliver(ctx, message{
+			ID: q.Incident + "/test", Kind: "test", Host: q.Host, Operation: q.Operation,
+			Text: "Test of the route that reports a failed switch of " + q.Host + ". No action is needed.",
+		})
+		if !w.Test.Delivered {
+			return nil, refuse("the independent receiver did not confirm a test: %s. Offer a supervised switch instead",
+				w.Test.Problem)
+		}
+		if err = save(h.record(watches, q.ID), w); err != nil {
+			return nil, err
+		}
+	}
+	busy, err := claimed(h.lockPath(watches, q.ID))
+	if err != nil {
+		return nil, err
+	}
+	if w.Outcome == watchArmed && !busy {
+		if err = h.launch(ctx, "watch-run", q.ID); err != nil {
+			return nil, err
+		}
+	}
+	return w, nil
+}
+
+func (h *host) deliver(ctx context.Context, m message) delivery {
+	d := delivery{ID: m.ID, Outcome: m.Outcome, Attempts: 1}
+	data, err := json.Marshal(m)
+	if err != nil {
+		d.Problem = err.Error()
+		return d
+	}
+	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
+	defer cancel()
+	got := do(ctx, call{argv: h.Receiver, stdin: data})
+	var back struct {
+		ID      string `json:"id"`
+		Receipt string `json:"receipt"`
+	}
+	err = json.Unmarshal([]byte(got.stdout), &back)
+	if got.code != 0 || err != nil || back.ID != m.ID || back.Receipt == "" {
+		d.Problem = fmt.Sprintf("the receiver exited with %d and no receipt for %s: %s", got.code, m.ID, brief(got.both()))
+		return d
+	}
+	d.Delivered, d.Receipt, d.At = true, back.Receipt, time.Now().UnixMilli()
+	return d
+}
+
+// watch reads the host until the switch is healthy, fails or is silent at the deadline.
+func (h *host) watch(ctx context.Context, id string) (answer, error) {
+	lock, err := claim(h.lockPath(watches, id))
+	if err != nil {
+		return nil, err
+	}
+	if lock == nil {
+		return verdict{outcomeRunning, "another process has this watch"}, nil
+	}
+	defer lock.Close()
+	w, err := h.watchRecord(id)
+	if err != nil {
+		return nil, err
+	}
+	for w.Outcome == watchArmed {
+		if _, err = os.Stat(h.path(watches, id+".disarm")); err == nil {
+			w.verdict = verdict{watchTransferred, "somebody took over the recovery"}
+		} else {
+			h.advance(ctx, w)
+		}
+		if err = save(h.record(watches, id), w); err != nil {
+			return nil, err
+		}
+		if w.Outcome == watchArmed {
+			if err = wait(ctx, h.poll()); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return w, nil
+}
+
+// advance takes one look and, if it is time, makes one attempt to tell the owner.
+func (h *host) advance(ctx context.Context, w *watchRecord) {
+	q := w.Request
+	outcome, detail := "", ""
+	var got receipt
+	err := h.ask(ctx, q.Host, &got, "status", q.Operation)
+	switch {
+	case err != nil:
+		detail = err.Error()
+	case got.Operation.ID == "":
+		detail = got.Reason
+	default:
+		w.Confirmed = fmt.Sprintf("%s at %s: %s %s", q.Host, time.Now().UTC().Format(time.RFC3339), got.Outcome, got.Reason)
+		outcome, detail = got.Outcome, got.Reason
+	}
+	switch outcome {
+	case outcomeHealthy, outcomeRefused:
+		// A refused switch wrote nothing, and the controller is there to say so.
+		w.verdict = verdict{watchDisarmed, "the switch is " + outcome}
+		return
+	case "", outcomeRunning:
+		if time.Now().UnixMilli() < q.Deadline {
+			return
+		}
+		outcome = outcomeUnknown
+	}
+	if w.Notification == nil && len(h.Inbox) > 0 && do(ctx, call{argv: join(h.Inbox, q.Incident)}).code == 0 {
+		w.verdict = verdict{watchTransferred, "Orrery's inbox has the incident"}
+		return
+	}
+	attempts := 0
+	if w.Notification != nil {
+		attempts = w.Notification.Attempts
+	}
+	sent := h.deliver(ctx, h.alert(w, outcome, detail))
+	sent.Attempts += attempts
+	w.Notification = &sent
+	if sent.Delivered {
+		w.verdict = verdict{watchNotified, detail}
+	}
+}
+
+func (h *host) alert(w *watchRecord, outcome, detail string) message {
+	q := w.Request
+	text := fmt.Sprintf("Orrery's switch on %s is %s. %s", q.Host, outcome, detail)
+	if outcome == outcomeUnknown {
+		text += " This does not show that a rollback is safe."
+	}
+	recovery, err := h.remote(q.Host, "recover", q.Operation)
+	if err != nil {
+		recovery = []string{err.Error()}
+	}
+	return message{
+		ID: q.Incident, Kind: "alert", Host: q.Host, Operation: q.Operation, Outcome: outcome,
+		Text: text, Confirmed: w.Confirmed, Recovery: strings.Join(recovery, " ") + " < /dev/null",
+	}
+}
+
+func (h *host) watchStatus(id string) (answer, error) {
+	w, err := h.watchRecord(id)
+	if err != nil {
+		return nil, err
+	}
+	w.Running, err = claimed(h.lockPath(watches, id))
+	return w, err
+}
+
+// watched requires a controller's switch to have a live watch elsewhere, unless its owner attends it.
+func (h *host) watched(ctx context.Context, o operation) error {
+	if o.Watch == nil {
+		return nil
+	}
+	if o.Watch.Host == h.name {
+		return refuse("the watch runs on the host that it watches")
+	}
+	var w watchRecord
+	if err := h.ask(ctx, o.Watch.Host, &w, "watch-status", o.Watch.ID); err != nil {
+		return refuse("the watch %s cannot be read: %s", o.Watch.ID, err)
+	}
+	q := w.Request
+	if w.Outcome != watchArmed || !w.Running || q.Host != h.name || q.Operation != o.ID || q.Incident != o.Incident ||
+		q.Deadline <= o.Deadline {
+		return refuse("the watch %s on %s is not armed and running for this operation until after its deadline", o.Watch.ID,
+			o.Watch.Host)
+	}
+	return nil
+}
+
+// disarm hands the incident to somebody who recovers it explicitly.
+func (h *host) disarm(id string) (answer, error) {
+	if _, err := h.watchRecord(id); err != nil {
+		return nil, err
+	}
+	if err := save(h.path(watches, id+".disarm"), verdict{Outcome: watchTransferred}); err != nil {
+		return nil, err
+	}
+	return h.watchStatus(id)
+}
+
+// reconcile reads the outcome once the host is back. The inbox records the incident under the same ID, quietly if the
+// notification was delivered.
+func (h *host) reconcile(ctx context.Context, id string) (answer, error) {
+	lock, err := h.exclusive(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer lock.Close()
+	w, err := h.watchRecord(id)
+	if err != nil {
+		return nil, err
+	}
+	if w.Outcome == watchArmed {
+		return nil, refuse("watch %s is still armed", id)
+	}
+	var got receipt
+	if err = h.ask(ctx, w.Request.Host, &got, "status", w.Request.Operation); errors.Is(err, errOffline) {
+		return verdict{outcomeOffline, err.Error()}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if got.Outcome == outcomeRunning {
+		return verdict{outcomeRunning, "the operation has no outcome yet"}, nil
+	}
+	w.verdict, w.Final = verdict{watchReconciled, got.Reason}, got.Outcome
+	if err = save(h.record(watches, id), w); err != nil {
+		return nil, err
+	}
+	return w, nil
+}

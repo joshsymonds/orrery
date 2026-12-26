@@ -123,7 +123,7 @@ func newFleetSite(t *testing.T, tool string) *fleetSite {
 			"system":     host + ".toplevel",
 			"expect":     []string{"orrery", "orreryd.service"},
 			"controller": host == fleetController,
-			"pollMillis": 20,
+			"pollMillis": 100,
 			"receiver":   []string{s.sim, "receive"},
 			"inbox":      []string{s.sim, "inbox"},
 		}
@@ -420,7 +420,11 @@ func (s *fleetSite) ready(t *testing.T) (canary, controller fleetAnswer) {
 		s.prepare(t, fleetController, "2", pkg.Package, nil).want(t, "ready", 0)
 }
 
-const fleetHealthy = time.Minute
+const (
+	fleetHealthy = time.Minute
+	// fleetExpires is the deadline of a switch that must run out of time after its write, also on a loaded machine.
+	fleetExpires = 8 * time.Second
+)
 
 // restores is a permit to put back the version before, for exactly this switch.
 func fleetRestores(op fields, storage ...string) fields {
@@ -449,6 +453,11 @@ func (s *fleetSite) crash(t *testing.T, host, id string) {
 		}
 		if err = syscall.Kill(-pid, syscall.SIGKILL); err != nil {
 			t.Fatal(err)
+		}
+		tick := time.NewTicker(10 * time.Millisecond)
+		defer tick.Stop()
+		for syscall.Kill(pid, 0) == nil {
+			<-tick.C
 		}
 		s.remove(t, host, "paused")
 		return
@@ -496,13 +505,8 @@ func fleetSingleton(t *testing.T, s *fleetSite) {
 	s.settled(t, fleetCanary, "op-canary").want(t, "healthy", 0)
 
 	second := s.operation(fleetController, "op-controller", controller, fleetHealthy)
-	delete(second, "supervised")
 	second["after"] = []fields{{"host": fleetCanary, "operation": "op-canary"}}
-	second["watch"] = fields{"host": fleetCanary, "id": "watch-1"}
-	s.run(t, fleetCanary, fields{
-		"id": "watch-1", "incident": "release-7/controller", "host": fleetController, "operation": "op-controller",
-		"deadline": second["deadline"],
-	}, "watch-arm").want(t, "armed", 0)
+	s.arm(t, second).want(t, "armed", 0)
 	s.run(t, fleetController, second, "switch")
 	done := s.settled(t, fleetController, "op-controller").want(t, "healthy", 0)
 	if !done.Switch.Published || done.Switch.Activations != 1 || !done.Now.Healthy {
@@ -517,7 +521,7 @@ func fleetSingleton(t *testing.T, s *fleetSite) {
 	if again := s.publish(t, "2").want(t, "ready", 0); again.Built {
 		t.Error("the package was built again")
 	}
-	if again := s.prepare(t, fleetCanary, "2", canary.Package, nil); again.Outcome == "ready" && !again.Reused {
+	if again := s.prepare(t, fleetCanary, "2", canary.Package, nil); again.Outcome != "installed" {
 		t.Error("the canary was prepared again")
 	}
 	s.run(t, fleetCanary, first, "switch").want(t, "healthy", 0)
@@ -573,7 +577,7 @@ func fleetQueuedPermit(t *testing.T, s *fleetSite) {
 	s.run(t, fleetCanary, s.operation(fleetCanary, "op-first", canary, fleetHealthy), "switch")
 	s.appears(t, fleetCanary, "paused")
 	queued := s.operation(fleetCanary, "op-queued", canary, fleetHealthy)
-	expires := time.Now().Add(300 * time.Millisecond)
+	expires := time.Now().Add(3 * time.Second)
 	queued["permit"] = fields{"id": "short", "expires": expires.UnixMilli()}
 	s.run(t, fleetCanary, queued, "switch").want(t, "running", fleetWaits)
 	<-time.After(time.Until(expires))
@@ -636,7 +640,7 @@ func fleetDistribution(t *testing.T, s *fleetSite) {
 func fleetStaleCanary(t *testing.T, s *fleetSite) {
 	canary, controller := s.ready(t)
 	s.write(t, "", fleetCanary, "stale")
-	s.run(t, fleetCanary, s.operation(fleetCanary, "op-canary", canary, time.Second), "switch")
+	s.run(t, fleetCanary, s.operation(fleetCanary, "op-canary", canary, fleetExpires), "switch")
 	stale := s.settled(t, fleetCanary, "op-canary").want(t, "failed", fleetStops).because(t, "orrery-1")
 	if !stale.Switch.Published || stale.Switch.Health != "failed" {
 		t.Errorf("publication and health are not separate: %+v", stale.Switch)
@@ -718,7 +722,7 @@ func fleetRestartBeforeEffect(t *testing.T, s *fleetSite) {
 func fleetPermittedRestoration(t *testing.T, s *fleetSite) {
 	_, controller := s.ready(t)
 	s.write(t, "", fleetController, "broken-orrery-2")
-	op := s.operation(fleetController, "op-broken", controller, time.Second)
+	op := s.operation(fleetController, "op-broken", controller, fleetExpires)
 	op["restore"] = fleetRestores(op, "schema-1")
 	s.run(t, fleetController, op, "switch")
 	got := s.settled(t, fleetController, "op-broken").want(t, "restored", fleetStops)
@@ -734,13 +738,13 @@ func fleetPermittedRestoration(t *testing.T, s *fleetSite) {
 func fleetRestorationRefused(t *testing.T, s *fleetSite) {
 	_, controller := s.ready(t)
 	s.write(t, "", fleetController, "broken-orrery-2")
-	op := s.operation(fleetController, "op-other", controller, time.Second)
+	op := s.operation(fleetController, "op-other", controller, fleetExpires)
 	// A permit for another pair of systems cannot travel with this switch.
 	op["restore"] = fleetRestores(fields{"desired": "/nix/store/other", "previous": op["previous"]}, "schema-1")
 	s.run(t, fleetController, op, "switch").want(t, "refused", fleetStops).because(t, "restor")
 	// The new controller migrated its store before it failed. The earlier one cannot open it.
 	s.write(t, "schema-2", fleetController, "migrates")
-	op = s.operation(fleetController, "op-migrated", controller, time.Second)
+	op = s.operation(fleetController, "op-migrated", controller, fleetExpires)
 	op["restore"] = fleetRestores(op, "schema-1")
 	s.run(t, fleetController, op, "switch")
 	got := s.settled(t, fleetController, "op-migrated").want(t, "failed", fleetStops)
@@ -755,7 +759,7 @@ func fleetRestorationRefused(t *testing.T, s *fleetSite) {
 func fleetRecoveryDecision(t *testing.T, s *fleetSite) {
 	_, controller := s.ready(t)
 	s.write(t, "", fleetController, "broken-orrery-2")
-	op := s.operation(fleetController, "op-down", controller, time.Second)
+	op := s.operation(fleetController, "op-down", controller, fleetExpires)
 	s.run(t, fleetController, op, "switch")
 	got := s.settled(t, fleetController, "op-down").want(t, "failed", fleetStops)
 	if got.Restoration != nil || got.Now.System != controller.Desired {
@@ -826,8 +830,8 @@ func fleetPromotion(t *testing.T, s *fleetSite) {
 	}{
 		{"broken-baseline", "1", "0", fleetHealthy, "refused", "before the switch", 0},
 		{"incompatible-controller", "0", "1", fleetHealthy, "failed", "remote", 1},
-		{"no-evidence", "0", "75", time.Second, "unknown", "remote", 1},
-		{"probe-cannot-run", "0", "2", time.Second, "unknown", "remote", 1},
+		{"no-evidence", "0", "75", fleetExpires, "unknown", "remote", 1},
+		{"probe-cannot-run", "0", "2", fleetExpires, "unknown", "remote", 1},
 		{"delayed-registration", "0", "75\n75\n75\n0", fleetHealthy, "healthy", "", 1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -866,9 +870,9 @@ func fleetPromotion(t *testing.T, s *fleetSite) {
 func fleetDeadlineSurvives(t *testing.T, s *fleetSite) {
 	canary, _ := s.ready(t)
 	s.write(t, "75", fleetCanary, "probe-health")
-	op := s.operation(fleetCanary, "op-wait", canary, 1500*time.Millisecond)
+	op := s.operation(fleetCanary, "op-wait", canary, fleetExpires)
 	s.run(t, fleetCanary, op, "switch")
-	s.until(t, fleetCanary, func(a fleetAnswer) bool { return a.Switch != nil && len(a.Switch.Checks) > 0 },
+	s.until(t, fleetCanary, func(a fleetAnswer) bool { return a.Outcome != "running" || len(a.Switch.Checks) > 0 },
 		"status", "op-wait")
 	s.write(t, "", fleetCanary, "paused")
 	s.crash(t, fleetCanary, "op-wait")
@@ -880,14 +884,19 @@ func fleetDeadlineSurvives(t *testing.T, s *fleetSite) {
 	s.wantEffects(t, map[string]int{"switch canary": 1})
 }
 
-// arm puts a watch for a switch of the controller's host on the canary.
+// arm puts a watch for a switch of the controller's host on the canary. It waits a little longer than the host's own
+// supervisor, so that a host that can still answer reports its result itself.
 func (s *fleetSite) arm(t *testing.T, op fields) fleetAnswer {
 	t.Helper()
 	delete(op, "supervised")
 	op["watch"] = fields{"host": fleetCanary, "id": "watch-1"}
+	deadline, ok := op["deadline"].(int64)
+	if !ok {
+		t.Fatalf("the operation has the deadline %v", op["deadline"])
+	}
 	return s.run(t, fleetCanary, fields{
 		"id": "watch-1", "incident": op["incident"], "host": fleetController, "operation": op["id"],
-		"deadline": op["deadline"],
+		"deadline": deadline + fleetHealthy.Milliseconds()/6,
 	}, "watch-arm")
 }
 
@@ -899,7 +908,7 @@ func (s *fleetSite) alerted(t *testing.T) fleetAnswer {
 func fleetOutage(t *testing.T, s *fleetSite) {
 	_, controller := s.ready(t)
 	s.write(t, "", fleetController, "broken-orrery-2")
-	op := s.operation(fleetController, "op-down", controller, time.Second)
+	op := s.operation(fleetController, "op-down", controller, fleetExpires)
 	s.arm(t, op).want(t, "armed", 0)
 	if tests := s.received(t, "test"); len(tests) != 1 {
 		t.Fatalf("the route was tested %d times before the switch", len(tests))
@@ -936,7 +945,7 @@ func fleetOutage(t *testing.T, s *fleetSite) {
 // fleetPartition separates the hosts while the switch succeeds, with a restoration permit in place.
 func fleetPartition(t *testing.T, s *fleetSite) {
 	_, controller := s.ready(t)
-	op := s.operation(fleetController, "op-cut", controller, 1500*time.Millisecond)
+	op := s.operation(fleetController, "op-cut", controller, fleetExpires)
 	op["restore"] = fleetRestores(op, "schema-1")
 	s.write(t, "75", fleetController, "probe-health")
 	s.arm(t, op).want(t, "armed", 0)
