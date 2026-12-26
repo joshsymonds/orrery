@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -44,7 +45,7 @@ func TestCleanTitleRejectsNUL(t *testing.T) {
 	t.Parallel()
 	// A PostgreSQL TEXT column cannot hold U+0000, so a title with one must be refused before it is stored.
 	for _, title := range []string{"a\x00b", "\x00", "  Fix\x00 login  ", "Fix login\x00"} {
-		if got, err := CleanTitle(title); err != ErrBadTitle {
+		if got, err := CleanTitle(title); !errors.Is(err, ErrBadTitle) {
 			t.Fatalf("CleanTitle(%q) = %q, %v; want ErrBadTitle", title, got, err)
 		}
 	}
