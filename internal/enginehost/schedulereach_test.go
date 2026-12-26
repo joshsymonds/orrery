@@ -53,6 +53,13 @@ func TestScheduleRunElsewhereReachesItsProject(t *testing.T) {
 		next.GetEffective().GetDir() != elsewhere || next.GetInherited().GetDir() != elsewhere {
 		t.Fatalf("made by the run = %v", next)
 	}
+	// The page shows the run under the place it runs in, and may schedule from it there.
+	shown := rig.create("", &orreryv1.SchedulesCreateRequest{
+		Creator: run, Project: &orreryv1.ScheduleProject{Dir: elsewhere}, Timing: &orreryv1.ScheduleTiming{After: "1d"},
+	})
+	if shown.GetProject().GetDir() != elsewhere || shown.GetEffective().GetDir() != elsewhere {
+		t.Fatalf("made on the page of the place it runs in = %v", shown)
+	}
 	if _, err = as(t.Context(), run, &orreryv1.SchedulesCancelRequest{Id: made.GetId()}, rig.Cancel); err != nil {
 		t.Fatalf("the run cancels its own schedule: %v", err)
 	}
@@ -188,6 +195,13 @@ func TestSchedulePageIsHeldToItsFolders(t *testing.T) {
 	rig := newScheduleRig(t)
 	rig.outside[otherHost+":"+alphaDir] = true
 	rig.outside[testHostName+":"+betaDir] = true
+	const worktree, gammaDir = "dddddddddddddddddddddddddddddddd", "/home/me/gamma"
+	rig.outside[testHostName+":"+gammaDir] = true
+	if err := rig.st.ApplyEngine(t.Context(), []store.EngineOp{store.EngineAdd{
+		ID: worktree, Dir: gammaDir + ".worktrees/topic", State: "idle", Kind: store.KindEngine, Host: testHostName,
+	}}, time.Unix(1, 0)); err != nil {
+		t.Fatal(err)
+	}
 	remote, beta, checkout, none := otherHost, betaDir, "/srv/checkout", ""
 	page := map[string]string{protocol.HeaderPage: "1"}
 	project := func(host, dir string) *orreryv1.ScheduleProject {
@@ -206,6 +220,8 @@ func TestSchedulePageIsHeldToItsFolders(t *testing.T) {
 		"a folder outside":            {&orreryv1.SchedulesCreateRequest{Project: project("", betaDir)}, false},
 		"a worktree of one outside":   {&orreryv1.SchedulesCreateRequest{Project: project("", betaDir+".worktrees/x")}, false},
 		"a conversation's own folder": {&orreryv1.SchedulesCreateRequest{Creator: betaSession}, true},
+		// Its runs use the project's folder, which is not the one it runs in.
+		"the project of a worktree's conversation": {&orreryv1.SchedulesCreateRequest{Creator: worktree}, false},
 		"the project's path on another host": {&orreryv1.SchedulesCreateRequest{
 			Project: project("", alphaDir), Overrides: &orreryv1.ScheduleOverrides{Host: &remote},
 		}, false},

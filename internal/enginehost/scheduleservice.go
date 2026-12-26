@@ -145,13 +145,9 @@ func (s *Schedules) Create(
 		return nil, err
 	}
 	msg := req.Msg
-	id := msg.GetId()
-	if id == "" {
-		if id, err = newSessionID(); err != nil {
-			return nil, scheduleError(err)
-		}
-	} else if err = checkID(id); err != nil {
-		return nil, scheduleError(err)
+	id, err := idOrNew(msg.GetId())
+	if err != nil {
+		return nil, err
 	}
 	// What was saved is the answer, before anything that may have changed since is looked at again.
 	row, err := s.saved(ctx, caller, id, msg.GetProject())
@@ -164,6 +160,11 @@ func (s *Schedules) Create(
 	where, inherited, creator, err := s.origin(ctx, caller, msg)
 	if err != nil {
 		return nil, err
+	}
+	// The page may schedule in the very folder a conversation runs in. One in the project's folder inherits the project's.
+	running := project{inherited.Host, inherited.Dir}
+	if schedule.ProjectDir(inherited.Dir) == where.dir {
+		inherited.Dir = ""
 	}
 	now := s.cfg.Clock.Now()
 	state := schedule.State{
@@ -187,7 +188,7 @@ func (s *Schedules) Create(
 	if err != nil {
 		return nil, err
 	}
-	if settleErr := s.settle(caller, where.dir, &state); settleErr != nil {
+	if settleErr := s.settle(caller, where.dir, running, &state); settleErr != nil {
 		return nil, settleErr
 	}
 	if admitErr := s.admit(ctx, where.dir, state); admitErr != nil {
@@ -210,6 +211,20 @@ func (s *Schedules) created(
 		return nil, err
 	}
 	return connect.NewResponse(&orreryv1.SchedulesCreateResponse{Schedule: wire}), nil
+}
+
+// idOrNew returns the id a client chose, or a new one when it chose none.
+func idOrNew(id string) (string, error) {
+	var err error
+	if id == "" {
+		id, err = newSessionID()
+	} else {
+		err = checkID(id)
+	}
+	if err != nil {
+		return "", scheduleError(err)
+	}
+	return id, nil
 }
 
 // saved returns the schedule that an earlier try of a create stored under id, or store.ErrNoSchedule. An id that is taken
@@ -262,7 +277,8 @@ func (s *Schedules) create(
 	return s.saved(ctx, caller, row.ID, &orreryv1.ScheduleProject{Host: row.ProjectHost, Dir: row.ProjectDir})
 }
 
-// origin returns the project of a new schedule, the selection it inherits, and the conversation it takes that from.
+// origin returns the project of a new schedule, the selection it inherits, and the conversation it takes that from. The
+// selection's Dir is the folder that conversation runs in.
 func (s *Schedules) origin(
 	ctx context.Context, caller scheduleCaller, msg *orreryv1.SchedulesCreateRequest,
 ) (where project, inherited schedule.Selection, creator string, err error) {
@@ -315,13 +331,10 @@ func (s *Schedules) inherit(
 	if where != own && where != place || !caller.reaches(own) {
 		return where, schedule.Selection{}, refuse(connect.CodeInvalidArgument, "creator: belongs to another project")
 	}
-	inherited := schedule.Selection{
-		Host: place.host, Harness: cmp.Or(row.Harness, roles.HarnessClaude), Model: row.Model, Effort: row.Effort,
-	}
-	if place.dir != where.dir {
-		inherited.Dir = row.Dir
-	}
-	return where, inherited, nil
+	return where, schedule.Selection{
+		Host: place.host, Dir: row.Dir, Harness: cmp.Or(row.Harness, roles.HarnessClaude), Model: row.Model,
+		Effort: row.Effort,
+	}, nil
 }
 
 // cleanPrompt refuses a prompt that is blank.
@@ -333,14 +346,16 @@ func cleanPrompt(prompt string) (string, error) {
 }
 
 // settle refuses a new selection of state that no run could use, and marks state when the page chose where its runs
-// execute. A host that is only away is accepted, and the run waits for it.
-func (s *Schedules) settle(caller scheduleCaller, projectDir string, state *schedule.State) error {
-	if _, err := s.cfg.Starter.ResolveSelection(state.Effective(projectDir)); err != nil {
+// execute. A host that is only away is accepted, and the run waits for it. running is where the creator runs, which is no
+// choice of the page's, or the zero project.
+func (s *Schedules) settle(
+	caller scheduleCaller, projectDir string, running project, state *schedule.State,
+) error {
+	selection, err := s.cfg.Starter.ResolveSelection(state.Effective(projectDir))
+	if err != nil {
 		return scheduleError(err)
 	}
-	// The folder a conversation already runs in is no choice of the page's.
-	placed := state.Creator == "" || state.Overrides.Host != "" || state.Overrides.Dir != ""
-	state.Bounded = caller.page && placed
+	state.Bounded = caller.page && project{selection.Host, selection.Dir} != running
 	return nil
 }
 
@@ -372,7 +387,7 @@ func (s *Schedules) reselect(
 	if applyOverrides(&state.Overrides, wire); state.Overrides == before {
 		return false, nil
 	}
-	return true, s.settle(caller, projectDir, state)
+	return true, s.settle(caller, projectDir, project{}, state)
 }
 
 // List returns the schedules the caller asked for and reaches.
@@ -647,13 +662,9 @@ func (s *Schedules) RunNow(
 	if err != nil {
 		return nil, err
 	}
-	session := req.Msg.GetSession()
-	if session == "" {
-		if session, err = newSessionID(); err != nil {
-			return nil, scheduleError(err)
-		}
-	} else if err = checkID(session); err != nil {
-		return nil, scheduleError(err)
+	session, err := idOrNew(req.Msg.GetSession())
+	if err != nil {
+		return nil, err
 	}
 	_, found, err := s.cfg.Store.ScheduleRunOf(ctx, row.ID, session)
 	if err == nil && !found {
