@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,10 +13,15 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"tailscale.com/client/tailscale/apitype"
+	"tailscale.com/tailcfg"
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/holderhost"
+	"github.com/joshsymonds/orrery/internal/hostrelay"
+	"github.com/joshsymonds/orrery/internal/hosts"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/roles"
@@ -118,20 +124,91 @@ func TestScheduleFromAPaneNamesItsModel(t *testing.T) {
 	}
 }
 
-// A conversation that names its project's directory means the one on its own host.
-func TestScheduleProjectHostDefaultsToTheCallers(t *testing.T) {
+// relayWhoIs says that every address is the node of otherHost, signed in as the relay's own login.
+type relayWhoIs struct{}
+
+func (relayWhoIs) WhoIs(context.Context, string) (*apitype.WhoIsResponse, error) {
+	return &apitype.WhoIsResponse{
+		Node: &tailcfg.Node{Name: otherHost + "."}, UserProfile: &tailcfg.UserProfile{LoginName: "me@example.com"},
+	}, nil
+}
+
+// relayed returns a Schedules client whose calls reach the rig through the controller's relay, as calls that the node of
+// otherHost forwards do.
+func (r *scheduleRig) relayed() orreryv1connect.SchedulesClient {
+	r.t.Helper()
+	relay, err := hostrelay.Listen(r.t.Context(), hostrelay.Config{
+		Address:  "127.0.0.1:0",
+		Hosts:    []hosts.Host{{Name: otherHost, Address: otherHost + ":1"}},
+		WhoIs:    relayWhoIs{},
+		Sessions: r.st,
+		Handler:  NewHandler(ServeConfig{Schedules: r.Schedules}),
+		Secret:   relaySecret,
+	})
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(r.t.Context())
+	served := make(chan error, 1)
+	go func() { served <- relay.Serve(ctx) }()
+	client := &http.Client{Transport: &http.Transport{}}
+	r.t.Cleanup(func() {
+		client.CloseIdleConnections()
+		stop()
+		if serveErr := <-served; serveErr != nil {
+			r.t.Error(serveErr)
+		}
+	})
+	return orreryv1connect.NewSchedulesClient(client, "http://"+relay.Addr().String())
+}
+
+const relaySecret = "relay test secret"
+
+// A conversation on another host is known by what its node vouches for: the pane it runs in, or its session. A directory
+// it names is on its own host. A run that a schedule placed there still belongs to the schedule's project.
+func TestScheduleCallersOnAnotherHost(t *testing.T) {
 	t.Parallel()
 	rig := newScheduleRig(t)
-	const pane = "/tmp/tmux-1000/orrery,1,0"
 	panes := []store.Pane{{ID: "pane", Pane: "%3", Fields: store.Fields{Dir: alphaDir}}}
 	if err := rig.st.SyncServer(t.Context(), otherHost, "-L orrery", panes, time.Unix(1, 0)); err != nil {
 		t.Fatal(err)
 	}
-	list, err := callWith(t.Context(), map[string]string{
-		protocol.HeaderTmux: pane, protocol.HeaderTmuxPane: "%3", protocol.HeaderHost: otherHost,
-	}, &orreryv1.SchedulesListRequest{Project: &orreryv1.ScheduleProject{Dir: alphaDir}}, rig.List)
-	if err != nil || list.GetProject().GetHost() != otherHost {
-		t.Fatalf("list = %v, %v, want the project on %s", list, err, otherHost)
+	remote := otherHost
+	made := rig.create(alphaSession, &orreryv1.SchedulesCreateRequest{
+		Timing: recurring("0 10 * * *"), Overrides: &orreryv1.ScheduleOverrides{Host: &remote},
+	})
+	rig.fire("2027-01-04T10:00:00Z")
+	rig.wantStarts(1, "when due")
+	run := rig.starter.starts[0].ID
+	// Nothing on the other host is a process that the controller can check.
+	rig.cfg.Owner = func(context.Context) bool { return false }
+	client := rig.relayed()
+
+	pane := map[string]string{
+		protocol.HeaderSecret:   relaySecret,
+		protocol.HeaderTmux:     "/tmp/tmux-1000/orrery,1,0",
+		protocol.HeaderTmuxPane: "%3",
+	}
+	here := &orreryv1.SchedulesListRequest{Project: &orreryv1.ScheduleProject{Dir: alphaDir}}
+	_, err := callWith(t.Context(), pane, here, client.List)
+	wantScheduleCode(t, "a pane its node does not vouch for", err, connect.CodePermissionDenied)
+	pane["Orrery-Verified-Pane"] = "%3"
+	list, err := callWith(t.Context(), pane, here, client.List)
+	if err != nil || list.GetProject().GetHost() != otherHost || list.GetProject().GetDir() != alphaDir ||
+		len(list.GetSchedules()) != 0 {
+		t.Fatalf("list from the pane = %v, %v, want none of %s on %s", list, err, alphaDir, otherHost)
+	}
+
+	session := map[string]string{
+		protocol.HeaderSecret: relaySecret, protocol.HeaderSession: run, "Orrery-Verified-Session": run,
+	}
+	list, err = callWith(t.Context(), session, &orreryv1.SchedulesListRequest{}, client.List)
+	if err != nil || list.GetProject().GetHost() != testHostName || len(list.GetSchedules()) != 1 {
+		t.Fatalf("list from the run = %v, %v, want the project of its schedule", list, err)
+	}
+	cancelled, err := callWith(t.Context(), session, &orreryv1.SchedulesCancelRequest{Id: made.GetId()}, client.Cancel)
+	if err != nil || cancelled.GetSchedule().GetStatus() != schedule.Cancelled {
+		t.Fatalf("the run cancels its own schedule: %v, %v", cancelled, err)
 	}
 }
 
