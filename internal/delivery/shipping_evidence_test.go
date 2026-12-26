@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/delivery/acceptance"
+	"github.com/joshsymonds/orrery/internal/delivery/guidance"
 	"github.com/joshsymonds/orrery/internal/delivery/workspace"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
@@ -414,16 +415,15 @@ func TestMovedMainKeepsTheCorrectionsEvidence(t *testing.T) {
 }
 
 // Main gains only prose. The new revision still owes every mandatory check and its own Review, once each. What was
-// measured on the source is there to be judged, so nobody is started to measure it again.
+// measured on the source is there to be judged, so nobody is started to measure it again. The prose is the delivery guide,
+// and its Release follows the new text.
 func TestProseOnlyMoveRepeatsOnlyWhatIsOwed(t *testing.T) {
 	y := newYard(t)
 	y.counted("count")
 	y.policy["base"] = "refs/heads/main"
 	y.agree()
 	list := y.commit(y.base, map[string]string{"list": shippedList})
-	y.write("README", "How to list\n")
-	y.git("add", "-A")
-	y.git("commit", "-qm", "Explain")
+	y.main(map[string]string{guidance.Guide: "Push to deploy.\n"})
 	y.design("list", list, func(d *v1.Design) { d.Changes[0].Commission.Target = targetAccepted })
 	y.measured("list", "list-change", list, "12 ms")
 	y.edit("list", func(s *state) { s.Changes[0].Commission.Target = "" })
@@ -435,10 +435,19 @@ func TestProseOnlyMoveRepeatsOnlyWhatIsOwed(t *testing.T) {
 	y.Controller = y.restarted()
 	y.accept(id)
 	y.settle()
+	y.edit(id, func(s *state) {
+		if err := y.planGuidance(t.Context(), s, s.release(s.Candidates[0].Submission.Id)); err != nil {
+			t.Fatal(err)
+		}
+	})
 	y.publish(id)
 	y.settle()
 	s := y.state(id)
 	revision := s.Candidates[0].Revision
+	if g := latestGuidance(s.release(s.Candidates[0].Submission.Id)); len(g.GetDocuments()) != 1 ||
+		g.Documents[0].Source != guidance.Both || g.Shipped != revision {
+		t.Fatalf("the Release does not follow the guide it was assembled with: %v", g)
+	}
 	if r := y.state("list").release("list-candidate"); !r.GetReleased() || r.Revision != revision || revision == list {
 		t.Fatalf("want the assembled revision released: %v", r)
 	}

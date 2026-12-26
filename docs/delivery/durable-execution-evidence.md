@@ -116,7 +116,7 @@ and both passed. TestDeliveryUpgrade passed again using a baseline agreement on 
 TestDeliveryPromptStaysSmall measured 6214 bytes on the first combined tool table.
 TestPromptIdentifiesTheCommission measured 4033 bytes in the Director brief. Reusing
 the Subject definition and shortening the action examples passed the original limits.
-TestDeliverySchemasAreTheClosedRequests checks the expanded local references.
+TestDeliveryTablesOfferEachRoleItsInputs checks the expanded local references.
 The signed release tag records the integrated gates and exact publication revision.
 
 The first integrated check-changed failed TestDeliveryObligationAmendmentScope on removal

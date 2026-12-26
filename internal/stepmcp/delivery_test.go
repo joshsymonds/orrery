@@ -7,8 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"google.golang.org/protobuf/reflect/protoreflect"
-
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 )
@@ -19,9 +17,9 @@ type unusedDelivery struct {
 }
 
 // deliverySchemas returns the decoded input schema of each tool of a delivery table, by tool name.
-func deliverySchemas(t *testing.T, opts ...Option) map[string]map[string]any {
+func deliverySchemas(t *testing.T) map[string]map[string]any {
 	t.Helper()
-	table, err := NewDeliveryTable(unusedDelivery{}, opts...)
+	table, err := NewDeliveryTable(unusedDelivery{})
 	if err != nil {
 		t.Fatalf("NewDeliveryTable: %v", err)
 	}
@@ -37,81 +35,11 @@ func deliverySchemas(t *testing.T, opts ...Option) map[string]map[string]any {
 	return schemas
 }
 
-// checkSchemaMatches fails unless schema is a closed object that names exactly message's fields, at every depth, and
-// requires only fields it names.
-func checkSchemaMatches(t *testing.T, path string, schema map[string]any, message protoreflect.MessageDescriptor) {
-	t.Helper()
-	if schema["type"] != "object" || !closedTopLevel(schema) {
-		t.Errorf("%s is not a closed object", path)
-	}
-	properties, _ := schema["properties"].(map[string]any)
-	want := message.Fields().Len()
-	switch message.Name() {
-	case actRequestName:
-		// Two are retired. One is on the Shipper's table, where TestRefreshGuidanceIsTheShippers reads it.
-		want -= 3
-	case "ShippingRelation":
-		want -= 2
-	case "RolloutDecision":
-		want--
-	}
-	if len(properties) != want {
-		t.Errorf("%s has %d properties, want the %d fields of %s", path, len(properties), want,
-			message.Name())
-	}
-	required, _ := schema["required"].([]any)
-	if len(required) == 0 {
-		t.Errorf("%s requires nothing", path)
-	}
-	for _, name := range required {
-		if _, ok := properties[name.(string)]; !ok {
-			t.Errorf("%s requires %v, which it does not name", path, name)
-		}
-	}
-	for i := range message.Fields().Len() {
-		field := message.Fields().Get(i)
-		property, ok := properties[field.JSONName()].(map[string]any)
-		if message.Name() == actRequestName && field.JSONName() == refreshField {
-			if ok {
-				t.Errorf("%s offers the Shipper's %s to a session without a role", path, refreshField)
-			}
-			continue
-		}
-		if field.JSONName() == "retryCheck" || field.JSONName() == "retryChecks" ||
-			message.Name() == "ShippingRelation" && (field.JSONName() == "id" || field.JSONName() == "actor") ||
-			message.Name() == "RolloutDecision" && field.JSONName() == "candidate" {
-			if ok {
-				t.Errorf("controller or retired field %s still offered", field.JSONName())
-			}
-			continue
-		}
-		if !ok {
-			t.Errorf("%s does not name %s", path, field.JSONName())
-			continue
-		}
-		if field.IsList() {
-			if property["type"] != "array" {
-				t.Errorf("%s.%s is not an array", path, field.JSONName())
-			}
-			property, _ = property["items"].(map[string]any)
-		}
-		if field.Kind() == protoreflect.MessageKind {
-			checkSchemaMatches(t, path+"."+field.JSONName(), property, field.Message())
-		}
-	}
-}
-
-// TestDeliverySchemasAreTheClosedRequests checks that each delivery tool's schema is its request message and nothing
-// more, closed at every depth, with no array type and no combinator a provider refuses at the root.
-func TestDeliverySchemasAreTheClosedRequests(t *testing.T) {
+// TestDeliverySchemasSuitEveryProvider checks that no delivery schema has an array type, or a combinator that a provider
+// refuses at the root. TestDeliveryTablesOfferEachRoleItsInputs compares the schemas with their requests.
+func TestDeliverySchemasSuitEveryProvider(t *testing.T) {
 	t.Parallel()
-	schemas := deliverySchemas(t)
-	for name, message := range map[string]protoreflect.MessageDescriptor{
-		"delivery_act":     (&v1.ActRequest{}).ProtoReflect().Descriptor(),
-		"delivery_inspect": (&v1.InspectRequest{}).ProtoReflect().Descriptor(),
-	} {
-		schema := schemas[name]
-		checkSchemaMatches(t, name, schema, message)
+	for name, schema := range deliverySchemas(t) {
 		if hasArrayType(schema) {
 			t.Errorf("%s has a schema whose type is an array", name)
 		}
@@ -205,43 +133,6 @@ func TestDeliveryPromptStaysSmall(t *testing.T) {
 	if total > toolsMax || len(deliveryInstructions) > instructionsMax {
 		t.Errorf("the delivery tools take %d bytes and their instructions %d, want at most %d and %d", total,
 			len(deliveryInstructions), toolsMax, instructionsMax)
-	}
-}
-
-// TestRefreshGuidanceIsTheShippers checks that the Shipper's own table offers refreshGuidance as its whole closed
-// message, that no other table does, and that everything a Shipper is sent stays within the limits of the shared table.
-func TestRefreshGuidanceIsTheShippers(t *testing.T) {
-	t.Parallel()
-	const instructionsMax, toolsMax = 1000, 6000
-	act := deliverySchemas(t, WithDeliveryRole(shipperRole))["delivery_act"]
-	properties, _ := act["properties"].(map[string]any)
-	refresh, _ := properties[refreshField].(map[string]any)
-	checkSchemaMatches(t, "delivery_act."+refreshField, refresh, (&v1.GuidanceRefresh{}).ProtoReflect().Descriptor())
-	if required, _ := refresh["required"].([]any); len(required) != 1 || required[0] != "reason" {
-		t.Errorf("%s requires %v, want its reason alone", refreshField, required)
-	}
-	for _, role := range []string{
-		"", "Director", engineerRole, "Implementer", reviewerRole, "Specialist", experimentRole, assessmentRole,
-		"mapping", discoveryRole, "verification", "convergence", materialityRole, closureRole, decisionField,
-	} {
-		others, _ := deliverySchemas(t, WithDeliveryRole(role))["delivery_act"]["properties"].(map[string]any)
-		if _, ok := others[refreshField]; ok || len(others) == 0 {
-			t.Errorf("the table of role %q offers %s", role, refreshField)
-		}
-	}
-	table, err := NewDeliveryTable(unusedDelivery{}, WithDeliveryRole(shipperRole))
-	if err != nil {
-		t.Fatal(err)
-	}
-	total := 0
-	for _, tool := range table.Tools() {
-		total += len(tool.Name) + len(tool.Description) + len(tool.InputSchema)
-	}
-	instructions, _ := servedToolsAndInstructions(t, table.StepServer())
-	t.Logf("the Shipper's tools take %d bytes and their instructions %d", total, len(instructions))
-	if total > toolsMax || len(instructions) > instructionsMax {
-		t.Errorf("the Shipper's tools take %d bytes and their instructions %d, want at most %d and %d", total,
-			len(instructions), toolsMax, instructionsMax)
 	}
 }
 

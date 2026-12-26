@@ -31,7 +31,7 @@ func roleTables() map[string]roleTable {
 	const (
 		common  = "observe finding note wait ask acknowledge stopAttempt "
 		reads   = "await cursor afterVersion"
-		record  = "index agreement work observations findings history diff releases shipping"
+		record  = "index agreement work observations findings history diff releases shipping guidance"
 		staffed = record + " attempt batch environment"
 		frozen  = "agreement diff source search"
 	)
@@ -47,7 +47,7 @@ func roleTables() map[string]roleTable {
 				"discovery relate",
 			reads:  reads,
 			parts:  staffed,
-			extras: "delivery_submit goal_control goal_get goal_list step_start",
+			extras: "delivery_guide delivery_submit goal_control goal_get goal_list step_start",
 		},
 		"Engineer": {
 			actions: common + "capture delegate submit resolve answer assess retryReview stopBatch relate request",
@@ -55,7 +55,7 @@ func roleTables() map[string]roleTable {
 			parts:   staffed + " acceptance",
 		},
 		"Shipper": {
-			actions: common + "capture publish rollout request",
+			actions: common + "capture publish rollout request refreshGuidance",
 			reads:   reads,
 			parts:   staffed + " acceptance",
 		},
@@ -144,6 +144,8 @@ func mustSupply(role, path string, message protoreflect.Name) string {
 		"Capture":              "argv",
 		"ShippingRelation":     "reason",
 		"RolloutDecision":      "reason",
+		"GuidanceRefresh":      "reason",
+		"GuidanceQuery":        "repository",
 		"DiscoveryGrant":       "candidate risk",
 		"Claim":                "failure anchor reproduce rating",
 		"ReviewRating":         "impact frequency reach persistence",
@@ -317,6 +319,7 @@ func deliveryRequests() map[string]proto.Message {
 		"delivery_act":     &v1.ActRequest{},
 		"delivery_inspect": &v1.InspectRequest{},
 		"delivery_submit":  &v1.SubmitDesignsRequest{},
+		"delivery_guide":   &v1.GuidanceQuery{},
 	}
 }
 
