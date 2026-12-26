@@ -114,11 +114,13 @@ The Shipper reads the approved commands and their effects with part `assurance`,
 fills in each definition, its revision, its environment and the policy version, and then nothing in it changes.
 `rollout.Transition` is the full form. The answer is the operation's identity. A Shipper that waits for it is resumed when
 the operation is done or stopped. If the Release has a plan, a write waits for the claims that its step requires.
+Name that `step` when several change the same resource: without it the write waits for the claims of all of them.
 
 | Part | Meaning |
 |---|---|
 | `changes` | Each resource with `action`, `expect`, `desired`, its `read`, and `indirect` for a side effect |
 | `after` | Transitions that must be confirmed and healthy. They, and whatever replaced them, are read again just before the dispatch, and probed again unless their health was judged in that same pass. |
+| `step` | The step of the plan that this carries out. It has to change every resource of `changes`. |
 | `probes` | Health checks by read-only commands |
 | `replaces` | The refused or incomplete transitions that this one continues, as a list. The old intents stay on record. If the host of an old command still watches over it, that watch ends first. |
 | `restores` | The confirmed transition that this one undoes. It may replace only exactly what that one left, and put back only what that one replaced. Another state is an operation of its own. |

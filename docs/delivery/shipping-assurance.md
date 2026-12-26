@@ -19,11 +19,14 @@ Every plan and every assessment stays on the Release. The last plan is in force.
 
 - **A plan grants nothing.** Grants, holds, windows and approvals are read for each write as before.
 - **A write waits for the claims that its step `requires`.** The Shipper can still start and investigate. Putting back
-  earlier software waits for no claim.
+  earlier software waits for no claim. When several steps change one resource, an operation names its `step`, so that a
+  first share can run before the claim that only it can show. A write that names none, as a file write, waits for all.
 - **`met` needs an observed result** or the owner's report. A role's own account is not enough. A probe that never ran
   shows nothing.
 - **A failure counts until newer evidence answers it.** A new plan can leave the claim out, but the Release still shows
   it. It cannot drop the requirement that holds a resource back. A changed criterion gets its own claim ID.
+- **`met` stays with the publication that showed it.** The next Release of the same Candidate keeps the assessments of an
+  earlier one of its own. From a shared Release, or one that was taken back, it keeps only failures.
 - **A new plan changes no receipt.** A Release that is withdrawn before it wrote leaves its plans to the next Release of
   the same Candidate.
 - **A timed wait keeps its time** through a restart and ends once. A Delivered Design has no such wake.
@@ -48,14 +51,13 @@ fulfill the Design. Members of a shared Release read the same claims, and each D
 
 These are the points that other parts of this Design use:
 
-- **A [guarded operation](guarded-operations.md)** for a resource of a planned step waits until the claims that hold the
-  resource are met. This is asked before the intent is recorded and again right before the trigger. `cleared` answers the
-  same question for a whole step.
-- **The file publisher** asks `delivery.Controller.permitWrite` for each write.
+- **A [guarded operation](guarded-operations.md)** waits until the claims of its step are met. This is asked before the
+  intent is recorded and again right before the trigger. Part `assurance` asks the same gates for each step and resource.
+- **The file publisher** asks `delivery.Controller.permitStep` for each write.
 - **`capture` is for observation.** Its brief says so, and nothing in Orrery can tell a probe from a trigger. A project
   that holds credentials on the host must keep them out of the reach of `capture`.
 - **Prior failures** are a reading of other Releases, with the last effect and the observations that show it. They are not
   incident records.
 
-Rules: `assurance.Plan`, `assurance.Assess`, `assurance.Awaited`. Journeys: `TestShippingAssurance`,
-`TestShipperDiscoversEveryEffect`, `TestShipperCorrectsWithoutReplay`, `TestShipperPromotesOnlyHealthy`.
+Rules: `assurance.Plan`, `assurance.Assess`, `assurance.AwaitedBy`. Journeys: `TestShippingAssurance`,
+`TestShipperReadsEveryHeldEffect`, `TestShorterPlanKeepsItsFailures`, `TestShipperPromotesOnlyHealthy`, `TestOperationWaitsForItsOwnStep`.

@@ -2,6 +2,7 @@ package delivery
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -100,6 +101,40 @@ func TestOperationWaitsForItsOwnStep(t *testing.T) {
 	w.shipping("all", all)
 	w.in("list", "all", transitionWaiting, "canary unknown")
 	w.has("api", "v2")
+	view := w.assured()
+	if held := view.Steps[0].Held; held != "service:api is confirmed" {
+		t.Errorf("the first step is held by %q", held)
+	}
+	if held := view.Steps[1].Held; !strings.Contains(held, "service:api is withheld") || !strings.Contains(held, "canary unknown") {
+		t.Errorf("the second step is held by %q", held)
+	}
+}
+
+// A restoration that somebody permitted may go, although what it takes back is confirmed.
+func TestViewOffersAPermittedRestoration(t *testing.T) {
+	w := newSite(t)
+	w.set("api", "v1")
+	w.agree()
+	w.owing("service:api")
+	w.permit("list", "go", &v1.ShippingInstruction{}, "deploy service api")
+	w.shipping("up", w.proposal("up", "service", "api", "deploy", "v1", "v2"))
+	w.in("list", "up", transitionDone, "")
+	at := func() *v1.ResourceView { return w.assured().Resources[0] }
+	if got := at(); got.State != resourceConfirmed {
+		t.Fatalf("the change is %v", got)
+	}
+	back := w.proposal("back", "service", "api", "restore", "v2", "v1")
+	back.Restores = "up"
+	if _, err := w.ships("back", back); err != nil {
+		t.Fatal(err)
+	}
+	if got := at(); got.State != resourceWithheld || !strings.Contains(got.Detail, "nobody has permitted to restore service:api") {
+		t.Fatalf("the restoration nobody permitted is %v", got)
+	}
+	w.permit("list", "undo", &v1.ShippingInstruction{}, "restore service api")
+	if got := at(); got.State != resourceAuthorized {
+		t.Fatalf("the permitted restoration is %v", got)
+	}
 }
 
 // A member that takes over from a shared Release reads the instructions that

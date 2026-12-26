@@ -134,16 +134,12 @@ func (c *Controller) resourceState(
 	resource, step string,
 ) (string, string, error) {
 	switch e := effectAt(r, resource); {
-	case e.GetConfirmed():
-		return resourceConfirmed, "", nil
-	case e != nil:
+	case e != nil && !e.Confirmed:
 		return resourceUncertain, e.Uncertainty, nil
-	}
-	if obligation.Guarded(resource) {
-		if awaited := assurance.AwaitedBy(r, resource, step); len(awaited) > 0 {
-			return resourceWithheld, "the plan holds it until its claims are met: " + strings.Join(awaited, ", "), nil
-		}
-		return c.guardedState(ctx, s, r, k, resource)
+	case obligation.Guarded(resource):
+		return c.guardedState(ctx, s, r, k, resource, step)
+	case e != nil:
+		return resourceConfirmed, "", nil
 	}
 	if !slices.Contains(r.Destinations, resource) {
 		// permit takes the membership of a Release as given.

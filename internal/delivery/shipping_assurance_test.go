@@ -1,7 +1,6 @@
 package delivery
 
 import (
-	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -116,60 +115,45 @@ func (y *yard) fulfilled(accounted ...*v1.Accounting) error {
 	return s.accountedFor(&v1.Fulfillment{Releases: []string{releaseID}, Accounted: accounted})
 }
 
-// heldBy says what holds a step of the plan in force, as the gates that would
-// write its resources decide now. It is empty when every resource is authorized.
-func (y *yard) heldBy(s *state, r *v1.Release, k *v1.Candidate, step string) (string, error) {
+// held is what the view says holds a step of the plan in force.
+func (y *yard) held(s *state, step string) string {
 	y.t.Helper()
-	planned := assurance.Step(r, step)
-	if planned == nil {
-		return "", fmt.Errorf("the plan in force has no step %s", step)
-	}
-	var held []string
-	for _, resource := range planned.Resources {
-		state, detail, err := y.resourceState(y.t.Context(), s, r, k, resource, step)
-		if err != nil {
-			return "", err
-		}
-		if state != resourceAuthorized {
-			held = append(held, strings.TrimSpace(resource+" is "+state+" "+detail))
-		}
-	}
-	return strings.Join(held, "; "), nil
-}
-
-// dispatch runs a workflow that changes several files at once, which no file
-// publisher does. It asks the controller's own gates before the trigger, runs it
-// to its end, and reads each resource back. One that a finished workflow left as it was has no effect to record.
-func (y *yard) dispatch(step string, argv ...string) string {
-	y.t.Helper()
-	s := y.state("list")
-	r, k := s.release(releaseID), s.candidate(releaseID)
-	held, err := y.heldBy(s, r, k, step)
+	view, err := y.assuranceView(y.t.Context(), s, nil, releaseID)
 	if err != nil {
 		y.t.Fatal(err)
 	}
-	if held != "" {
-		return held
+	for _, one := range view.Steps {
+		if one.Id == step {
+			return one.Held
+		}
 	}
-	if result, runErr := capture.Run(y.t.Context(), y.dir, argv); runErr != nil || result.ExitCode != 0 {
-		y.t.Fatalf("the workflow did not report success: %v %v", result, runErr)
+	y.t.Fatalf("the plan in force has no step %s", step)
+	return ""
+}
+
+// triggered is a workflow that somebody ran, with the effect that is recorded for each file it changed. It has no gate:
+// the guarded journeys show what a dispatch refuses and never repeats.
+func (y *yard) triggered(step string, argv ...string) {
+	y.t.Helper()
+	if result, err := capture.Run(y.t.Context(), y.dir, argv); err != nil || result.ExitCode != 0 {
+		y.t.Fatalf("the workflow did not report success: %v %v", result, err)
 	}
 	actor := y.shipper().Id
 	y.edit("list", func(s *state) {
-		for _, resource := range assurance.Step(s.release(releaseID), step).Resources {
+		r := s.release(releaseID)
+		for _, resource := range assurance.Step(r, step).Resources {
 			data, _ := os.ReadFile(resource)
 			if !strings.Contains(string(data), "v2") {
 				continue
 			}
 			op := step + "-" + identity(resource)
-			s.release(releaseID).Attempts = append(s.release(releaseID).Attempts, &v1.Effect{
+			r.Attempts = append(r.Attempts, &v1.Effect{
 				Destination: resource, OperationId: op, UnixMillis: y.Controller.now().UnixMilli(), Changed: true,
 				Confirmed: true,
 			})
 			y.Controller.history(s, actor, op, publicationRequested, resource, subject(releaseKind, releaseID))
 		}
 	})
-	return ""
 }
 
 // production is a workflow whose single trigger also migrates the data and
@@ -211,17 +195,10 @@ func (y *yard) workflow() *v1.ReleasePlan {
 	}
 }
 
-func (y *yard) untouched() {
-	y.t.Helper()
-	for _, part := range []string{"db", "service", "frontend", "outbox"} {
-		y.holds(part, "v1\n")
-	}
-}
-
 // One trigger would also migrate and announce. The Shipper can investigate and
-// plan with authority for the service alone, and nothing is written until the
-// owner has granted every effect. A replacement continues from the record.
-func TestShipperDiscoversEveryEffect(t *testing.T) {
+// plan with authority for the service alone, and reads which effects the owner
+// still has to grant. A replacement continues from the record.
+func TestShipperReadsEveryHeldEffect(t *testing.T) {
 	y := newYard(t)
 	deploy, _ := y.production()
 	if y.probe("workflow", "grep", "-n", "outbox", deploy) != 0 {
@@ -229,21 +206,19 @@ func TestShipperDiscoversEveryEffect(t *testing.T) {
 	}
 	first := y.shipper().Id
 	y.planned("plan", y.workflow())
-	held := y.dispatch("deploy", deploy)
+	held := y.held(y.state("list"), "deploy")
 	for _, part := range []string{"db", "frontend", "outbox"} {
 		if !strings.Contains(held, y.target(part)+" is withheld") {
 			t.Fatalf("the hidden effect on %s was not held: %s", part, held)
 		}
 	}
-	y.untouched()
 	if err := y.grant("most", false, "db", "service", "frontend"); err != nil {
 		t.Fatal(err)
 	}
-	held = y.dispatch("deploy", deploy)
+	held = y.held(y.state("list"), "deploy")
 	if !strings.Contains(held, y.target("outbox")+" is withheld") || strings.Contains(held, y.target("db")) {
 		t.Fatalf("want only the announcement held: %s", held)
 	}
-	y.untouched()
 
 	next := y.shipper()
 	text := brief.Prompt(y.state("list").Design, next)
@@ -257,7 +232,7 @@ func TestShipperDiscoversEveryEffect(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A grant that ended stops the step again.
+	// A grant that ended holds the step again.
 	soon := y.Controller.now().Add(shortSpan)
 	if err := y.control(&v1.ControlRequest{OperationId: "all", Action: &v1.ControlRequest_Grant{
 		Grant: &v1.PublicationGrant{
@@ -269,28 +244,19 @@ func TestShipperDiscoversEveryEffect(t *testing.T) {
 		t.Fatal(err)
 	}
 	y.skew = 2 * shortSpan
-	if held = y.dispatch("deploy", deploy); !strings.Contains(held, "authority") {
-		t.Fatalf("an expired grant let the step through: %s", held)
+	if held = y.held(y.state("list"), "deploy"); !strings.Contains(held, "authority") {
+		t.Fatalf("an expired grant still counts: %s", held)
 	}
 	y.skew = 0
-	y.untouched()
-	if held = y.dispatch("deploy", deploy); held != "" {
+	if held = y.held(y.state("list"), "deploy"); held != "" {
 		t.Fatalf("a fully granted step is held: %s", held)
-	}
-	for _, part := range []string{"db", "service", "frontend", "outbox"} {
-		y.holds(part, "v1\nv2\n")
-	}
-	for _, one := range y.assured().Resources {
-		if one.State != resourceConfirmed {
-			t.Fatalf("a component has no receipt: %v", one)
-		}
 	}
 }
 
 // The workflow succeeds, one component stays stale and an existing save does
 // not open. The correction reaches that component alone, and the failure
 // counts until new evidence answers it.
-func TestShipperCorrectsWithoutReplay(t *testing.T) {
+func TestShorterPlanKeepsItsFailures(t *testing.T) {
 	y := newYard(t)
 	deploy, save := y.production()
 	y.install("cdn-stale", "")
@@ -298,16 +264,14 @@ func TestShipperCorrectsWithoutReplay(t *testing.T) {
 	if err := y.grant("all", false, "db", "service", "frontend", "outbox"); err != nil {
 		t.Fatal(err)
 	}
-	if held := y.dispatch("deploy", deploy); held != "" {
-		t.Fatal(held)
-	}
+	y.triggered("deploy", deploy)
 	version := []string{"grep", "-q", "v2", y.target("frontend")}
 	if y.examine("frontend", "stale", version...) != assurance.Failed ||
 		y.examine("save", "broken", save) != assurance.Failed {
 		t.Fatal("the simulated gaps were not found")
 	}
-	if held := y.dispatch("deploy", deploy); !strings.Contains(held, y.target("db")+" is confirmed") {
-		t.Fatalf("the whole workflow could run again: %s", held)
+	if held := y.held(y.state("list"), "deploy"); !strings.Contains(held, y.target("db")+" is confirmed") {
+		t.Fatalf("the view offers the whole workflow again: %s", held)
 	}
 	before := y.assured()
 
@@ -323,20 +287,17 @@ func TestShipperCorrectsWithoutReplay(t *testing.T) {
 		after.Assurance != assurance.Failed || len(after.Observations) != len(before.Observations) {
 		t.Fatalf("a shorter plan lost a failure: %v", after)
 	}
-	// While the result of a write is unknown, nothing repeats it.
+	// While the result of a write is unknown, the step waits.
 	unsettled := y.state("list")
 	r := unsettled.release(releaseID)
 	r.Attempts = append(r.Attempts, &v1.Effect{Destination: y.target("frontend"), Uncertainty: "reply lost"})
-	held, err := y.heldBy(unsettled, r, unsettled.candidate(releaseID), "frontend")
-	if err != nil || !strings.Contains(held, "is uncertain reply lost") {
-		t.Fatalf("an unsettled write could be repeated: %q %v", held, err)
+	if held := y.held(unsettled, "frontend"); !strings.Contains(held, "is uncertain reply lost") {
+		t.Fatalf("an unsettled write is offered again: %q", held)
 	}
-	if held := y.dispatch("frontend", deploy, "frontend"); held != "" {
+	if held := y.held(y.state("list"), "frontend"); held != "" {
 		t.Fatal(held)
 	}
-	y.holds("db", "v1\nv2\n")
-	y.holds("outbox", "v1\nv2\n")
-	y.holds("frontend", "v1\nv2\n")
+	y.triggered("frontend", deploy, "frontend")
 
 	y.returns(released)
 	view := y.assured()

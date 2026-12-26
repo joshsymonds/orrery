@@ -204,37 +204,50 @@ func (s *state) answerOperations(r *v1.Release) bool {
 	return answered
 }
 
-// guardedState explains a resource that only a guarded operation can change.
+// guardedState says what holds a guarded resource. A transition that is proposed for it decides, also one that
+// restores what is confirmed there. With a step, only what that step did or proposed counts.
 func (c *Controller) guardedState(
 	ctx context.Context,
 	s *state,
 	r *v1.Release,
 	k *v1.Candidate,
-	resource string,
+	resource, step string,
 ) (string, string, error) {
 	l, err := s.guarded(r.Candidate)
 	if err != nil {
 		return "", "", err
 	}
+	confirmed := effectAt(r, resource).GetConfirmed()
 	for n := range slices.Backward(l.Transitions) {
 		p := &l.Transitions[n]
-		if len(p.ReplacedBy) > 0 || p.Confirmed() {
+		at := slices.IndexFunc(p.Transition.Changes, func(g rollout.Change) bool { return g.Key() == resource })
+		if at < 0 || len(p.ReplacedBy) > 0 {
 			continue
 		}
-		for _, change := range p.Transition.Changes {
-			if change.Key() != resource {
-				continue
-			}
-			_, err = c.permitTransition(ctx, s, r, k, rollout.Authority{
-				Release: l.Release, Transition: p.Transition, Changes: []rollout.Change{change},
-				Restoring: p.Transition.Undoes(),
-			})
-			var refused *rollout.RefusalError
-			if errors.As(err, &refused) && ctx.Err() == nil {
-				return resourceWithheld, refused.Reason, nil
-			}
-			return resourceAuthorized, "", err
+		if step != "" && p.Transition.Step != "" && p.Transition.Step != step {
+			// What another step confirmed here does not do this step.
+			confirmed = false
+			continue
 		}
+		if p.Confirmed() {
+			confirmed = !p.Transition.Undoes()
+			break
+		}
+		_, err = c.permitTransition(ctx, s, r, k, rollout.Authority{
+			Release: l.Release, Transition: p.Transition, Changes: p.Transition.Changes[at : at+1],
+			Restoring: p.Transition.Undoes(),
+		})
+		var refused *rollout.RefusalError
+		if errors.As(err, &refused) && ctx.Err() == nil {
+			return resourceWithheld, refused.Reason, nil
+		}
+		return resourceAuthorized, "", err
+	}
+	if confirmed {
+		return resourceConfirmed, "", nil
+	}
+	if awaited := assurance.AwaitedBy(r, resource, step); len(awaited) > 0 {
+		return resourceWithheld, "the plan holds it until its claims are met: " + strings.Join(awaited, ", "), nil
 	}
 	return resourceWithheld, "because no transition is proposed for it", nil
 }
