@@ -248,8 +248,14 @@ func (c *Controller) advanceAttempt(ctx context.Context, s *state, a *v1.Command
 		if failure := c.save(ctx, s); failure != nil {
 			return failure
 		}
-	case a.Origin == hostedOrigin && !s.sourcePublished(a.Subject.GetId()):
-		// Nothing outside this host has the revision yet.
+	case a.Origin == hostedOrigin && !s.sourcePublished(a):
+		// Nothing outside this host has the revision yet. The status says why.
+		if why := s.awaitedSource(a); a.Status.GetCondition().GetReason() != why {
+			assess(a.Status, pending, why, a.Id, c.now().UnixMilli())
+			if failure := c.save(ctx, s); failure != nil {
+				return failure
+			}
+		}
 	case a.Candidate == "" && s.Execution == active:
 		if failure := c.dispatch(ctx, s, a); failure != nil {
 			return failure
@@ -278,8 +284,9 @@ func (s *state) obsolete(a *v1.CommandAttempt) bool {
 	}
 	if a.Origin == hostedOrigin {
 		// The result is a fact about published software, even after Delivered.
-		// Until then a check waits as long as its Release can.
-		return a.Started == 0 && s.closed()
+		// Until then a check waits as long as its Release can, and a check of
+		// a revision that the Release no longer publishes is superseded.
+		return a.Started == 0 && (s.closed() || a.Manifest.GetRevision() != s.publishedRevision(a.Subject.GetId()))
 	}
 	if a.Candidate != "" {
 		return true
