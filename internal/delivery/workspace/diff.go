@@ -36,7 +36,7 @@ func Diff(ctx context.Context, repo, base, head string) (string, error) {
 	if len(text) <= DiffLimit {
 		return text, nil
 	}
-	note := fmt.Sprintf("[truncated at %d bytes; run git diff %s %s -- PATH for the rest]\n", DiffLimit, from, to)
+	note := fmt.Sprintf("[truncated at %d bytes, comparing %s to %s. Reviewers can inspect files and patch.]\n", DiffLimit, from, to)
 	end := DiffLimit - len(note)
 	for !utf8.RuneStart(text[end]) {
 		end--

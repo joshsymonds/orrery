@@ -70,8 +70,8 @@ func TestReviewDiffPages(t *testing.T) {
 			req.Cursor = page.Cursor
 		}
 	}
-	if preview := read("diff", "k"); !strings.Contains(preview, "truncated") {
-		t.Fatal("expected truncated whole diff")
+	if preview := read("diff", "k"); !strings.Contains(preview, "truncated") || strings.Contains(preview, "run git") {
+		t.Fatal("expected a truncated preview without shell instructions")
 	}
 	files := read("files", "")
 	if files != want.String() {
