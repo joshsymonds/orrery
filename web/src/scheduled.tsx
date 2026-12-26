@@ -134,7 +134,7 @@ function Detail({ schedule, client, book, onEdit, onOpenRun }: Omit<ScheduledPro
         <p class="inote error" role="alert">
           <Icon name="warn" />
           <span>
-            {schedule.problem}{" "}
+            {schedule.problem.replace(/\.?$/, ".")}{" "}
             {schedule.problemSince > 0n && `Held up since ${timeIn(schedule.problemSince, schedule.timing?.timeZone ?? "")}. `}
             It stays due and is tried again. It never runs elsewhere: edit it, or fix the cause.
           </span>
@@ -154,7 +154,7 @@ function Detail({ schedule, client, book, onEdit, onOpenRun }: Omit<ScheduledPro
           </>
         )}
         <dt>Model</dt>
-        <dd>{engineLabel(effective ?? {}) || "the harness's own"} · {origin(overrides?.model || overrides?.harness)}</dd>
+        <dd>{engineLabel(effective ?? {})}{effective?.model ? "" : " · its default model"} · {origin(overrides?.model || overrides?.harness)}</dd>
       </dl>
       <div class="job-prompt">
         <span class="t-label">Prompt</span>

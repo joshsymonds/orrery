@@ -142,11 +142,11 @@ test("Run now pressed again after a lost answer names the same conversation, so 
 });
 
 test("a schedule that could not start says why, says it stays due, and a refused act says its reason", async (t) => {
-  const stuck = makeSchedule({ id: "stuck", problem: "Host brine is not known.", problemSince: 1794600000n });
+  const stuck = makeSchedule({ id: "stuck", problem: "host brine is not known", problemSince: 1794600000n });
   await withPage(t, schedulesServe([stuck]), async (page) => {
     await page.draw(<Held page={page} open="stuck" />);
     await page.shows("It never runs elsewhere");
-    assert.ok(page.root.querySelector(".job-body [role=alert]")?.textContent.includes("Host brine is not known."));
+    assert.ok(page.root.querySelector(".job-body [role=alert]")?.textContent.includes("host brine is not known. Held up since"));
     page.fake.failNext("runNow", Code.FailedPrecondition, "host brine is not known");
     await page.press("Run now");
     await page.shows("host brine is not known. Nothing changed.");
@@ -265,5 +265,13 @@ test("an edit shows a directory chosen without a host, and keeps it unless it is
     await page.press("Save");
     await until(t.signal, () => saved.length === 2, "the second save");
     assert.equal(saved[1].effective?.dir, "/home/owner/code/lighthouse");
+  });
+});
+
+test("a schedule that names no model says the harness's default runs", async (t) => {
+  const inherited = { host: "halyard", dir: "/home/owner/code/lighthouse", harness: "claude" };
+  await withPage(t, schedulesServe([makeSchedule({ id: "one", inherited })]), async (page) => {
+    await page.draw(<Held page={page} open="one" />);
+    await page.shows("Claude Code · its default model · inherited");
   });
 });
