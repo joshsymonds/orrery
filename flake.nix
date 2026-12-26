@@ -72,33 +72,10 @@
             buildInputs = [ pkgs.sqlite ];
             nativeBuildInputs = [ pkgs.esbuild ];
             ORRERY_MERMAID = import ./mermaid.nix pkgs;
-            nativeCheckInputs = [
-              # TestNodeAgentServeCodexSocket runs a Python stub for the Codex app server.
-              (pkgs.python3.withPackages (ps: [ ps.psycopg ]))
-              pkgs.postgresql_18
-              pkgs.sqlc
-              pkgs.git
-              pkgs.tmux
-              pkgs.util-linux
-            ];
             preBuild = ''
               ln -s ${webNodeModules}/node_modules web/node_modules
               bash scripts/build-web.sh web/build/page
               cp -r web/build/page/. internal/webui/dist/
-            '';
-            # The tests build orrery themselves (cmd/orreryd's TestMain), and that go build reads the tag from GOFLAGS.
-            preCheck = ''
-              export TMUX_TMPDIR="$TMPDIR"
-              # buildGoModule limits package concurrency (-p). Within a
-              # package all parallel tests share one PostgreSQL cluster.
-              source internal/store/pgtest/scratch.sh
-              testSlots=$(pgtest_parallelism "$NIX_BUILD_CORES")
-              export GOFLAGS="$GOFLAGS -tags=libsqlite3 -parallel=$testSlots"
-            '';
-            # Also exercise the embedded page and the private controller database.
-            postCheck = ''
-              go test ./internal/webui ./internal/store/postgres
-              python3 -B -m unittest discover -s internal/store/postgres -p '*_test.py'
             '';
             # The build records the commit it was built from, one line with the full commit id, or an empty file for a
             # tree with no commit, such as a dirty one. orrery node reports it (buildinfo.CommitFile).
@@ -205,7 +182,31 @@
           # check still exercise the default package that the fleet installs.
           package =
             assert !orrery.doCheck;
-            orrery.overrideAttrs { doCheck = true; };
+            orrery.overrideAttrs {
+              doCheck = true;
+              nativeCheckInputs = [
+                # TestNodeAgentServeCodexSocket runs a Python stub for the Codex app server.
+                (pkgs.python3.withPackages (ps: [ ps.psycopg ]))
+                pkgs.postgresql_18
+                pkgs.sqlc
+                pkgs.git
+                pkgs.tmux
+                pkgs.util-linux
+              ];
+              # The other checks already build and inspect the installed binaries.
+              # Prepare the same embedded page, then compile and run the tests once.
+              buildPhase = "runHook preBuild";
+              checkPhase = ''
+                export TMUX_TMPDIR="$TMPDIR"
+                source internal/store/pgtest/scratch.sh
+                # The daemon fixture builds its own CLI, which must use the same tags.
+                export GOFLAGS="$GOFLAGS -tags=libsqlite3 -parallel=$(pgtest_parallelism "$NIX_BUILD_CORES")"
+                go test -p "$NIX_BUILD_CORES" -count=1 \
+                  ./cmd/orrery ./cmd/orreryd ./internal/webui ./internal/store/postgres
+                python3 -B -m unittest discover -s internal/store/postgres -p '*_test.py'
+              '';
+              installPhase = "touch $out";
+            };
 
           home-manager = pkgs.runCommand "orrery-home-manager-check" { } ''
             set -eu
