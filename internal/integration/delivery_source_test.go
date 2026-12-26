@@ -23,6 +23,7 @@ const (
 	exitUnknown  = 75
 	exitKilled   = -1
 	sourcePlanID = "release"
+	sourceFlake  = "{ outputs = _: { }; }\n"
 )
 
 // sourceRef is one transition of a plan. A nil Expected means the ref is absent.
@@ -68,6 +69,17 @@ type sourceProject struct {
 }
 
 func newSourceProject(t *testing.T) *sourceProject {
+	t.Helper()
+	p := newSourceRemotes(t)
+	p.command(t, p.dir, "git", "init", "-q", p.work)
+	p.commit(t, p.work, "flake.nix", sourceFlake, "-S")
+	p.commit(t, p.work, "list.txt", "one\n", "-S")
+	p.seed(t)
+	return p
+}
+
+// newSourceRemotes has a signer and an approved helper. Nothing is published yet.
+func newSourceRemotes(t *testing.T) *sourceProject {
 	t.Helper()
 	p := &sourceProject{dir: t.TempDir()}
 	p.source, p.config = filepath.Join(p.dir, "source.git"), filepath.Join(p.dir, "config.git")
@@ -120,7 +132,6 @@ exec "`+git+`" "$@"
 [init]
     defaultBranch = main
 `, 0o600)
-	p.seed(t)
 	p.bind(t, p.signer)
 	return p
 }
@@ -143,14 +154,11 @@ func (p *sourceProject) sshKey(t *testing.T, name string) string {
 	return strings.Fields(p.command(t, p.dir, "ssh-keygen", "-lf", key+".pub"))[1]
 }
 
-// seed publishes v0.1.0 and a configuration that pins it, then counts later pushes.
+// seed publishes the checkout as v0.1.0 and a configuration that pins it, then counts later pushes.
 func (p *sourceProject) seed(t *testing.T) {
 	t.Helper()
 	p.command(t, p.dir, "git", "init", "-q", "--bare", p.source)
 	p.command(t, p.dir, "git", "init", "-q", "--bare", p.config)
-	p.command(t, p.dir, "git", "init", "-q", p.work)
-	p.commit(t, p.work, "flake.nix", "{ outputs = _: { }; }\n", "-S")
-	p.commit(t, p.work, "list.txt", "one\n", "-S")
 	p.command(t, p.work, "git", "tag", "-s", "v0.1.0", "-m", "Orrery v0.1.0")
 	p.command(t, p.work, "git", "push", "-q", p.source, "main", "v0.1.0")
 	config := filepath.Join(p.dir, "config")
