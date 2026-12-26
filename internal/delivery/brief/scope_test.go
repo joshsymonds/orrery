@@ -22,8 +22,8 @@ func TestScopeInBrief(t *testing.T) {
 	}{
 		"Director resolves": {"Director", nil, []string{"Audience: every host", "the audience is not resolved", "resolves the audience once", "publication stays owed"}, []string{"ownerInstruction", "stops before publication"}},
 		"Director amends":   {"Director", resolved, []string{"laptop; deferred; at sea", "ownerInstruction"}, []string{"resolves the audience once"}},
-		"Shipper looks":     {"Shipper", nil, []string{"without writing anywhere", "resolves the audience once"}, []string{`{"publish"`, `{"rollout"`}},
-		"Shipper obeys":     {"Shipper", resolved, []string{"desk; required"}, []string{`{"audience"`}},
+		"Shipper looks":     {"Shipper", nil, []string{"write nothing by yourself", "resolves the audience once", `{"transition"`}, []string{`{"publish"`, `{"rollout":{"reason"`}},
+		"Shipper obeys":     {"Shipper", resolved, []string{"desk; required", `{"transition"`, "canary; stopped; deploy service:api; smoke failed; answers with verify; operation-1"}, []string{`{"audience"`}},
 		"Engineer":          {"Engineer", nil, nil, []string{`{"audience"`}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -36,7 +36,10 @@ func TestScopeInBrief(t *testing.T) {
 				if i.Role != c.role {
 					continue
 				}
-				d.Releases = []*v1.Release{{Candidate: "fixed", Discovery: true, Execution: i.Id}}
+				d.Releases = []*v1.Release{{Candidate: "fixed", Discovery: true, Execution: i.Id, Transitions: []*v1.ReleaseTransition{{
+					Id: "canary", OperationId: "operation-1", State: "stopped", Detail: "smoke failed", Next: []string{"verify"},
+					Changes: []*v1.ReleaseChange{{Action: "deploy", Kind: "service", Id: "api"}},
+				}}}}
 				text := brief.Prompt(d, i)
 				contains(t, text, c.has...)
 				for _, no := range c.not {

@@ -198,7 +198,7 @@ func (s *state) awaitsRelease(b *v1.ShippingBatch) bool {
 		return false
 	}
 	r := s.release(k.Submission.Id)
-	return r == nil || r.Discovery || r.Batch != b.Id && (r.Failure != "" || !r.Released || len(s.further(r)) > 0)
+	return r == nil || routeless(r) || r.Batch != b.Id && (r.Failure != "" || !r.Released || len(s.further(r)) > 0)
 }
 
 // admitBatch starts the Release of an accepted Candidate that has the target.
@@ -215,6 +215,12 @@ func (c *Controller) admitBatch(ctx context.Context, b *v1.ShippingBatch) error 
 		case r.Failure != "" || r.Released || r.Host != "" && len(r.Attempts) > 0:
 			s.shelve(r)
 			s.unpublished(k)
+		case routeless(r) && len(r.Transitions) > 0:
+			// Its guarded operations go on beside the rollout, which gets a Shipper of its own.
+			s.remember(r)
+			r.Discovery, r.Batch, r.Revision, r.Destinations, r.Execution = false, b.Id, k.Revision, b.Destinations, ""
+			c.history(s, controllerActor, "", "admitted to "+b.Id, b.Why, subject(releaseKind, k.Submission.Id))
+			return true
 		case len(r.Attempts) > 0:
 			// It wrote before the project entered the queue, or in a batch that
 			// ended early. Its receipts stay and the rest follows.

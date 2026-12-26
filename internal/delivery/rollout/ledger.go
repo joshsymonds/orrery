@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"time"
 )
 
@@ -135,9 +136,16 @@ func (l *Ledger) Unconfirmed(audience []Resource) []Resource {
 
 func (l *Ledger) confirmed(r Resource) bool {
 	for _, p := range slices.Backward(l.Transitions) {
-		if p.Transition.Restores == "" && p.Transition.change(r) != nil {
-			return p.Receipt(r) != nil
+		if p.Transition.Restores != "" || p.Transition.change(r) == nil {
+			continue
 		}
+		if p.Transition.Reverses != "" {
+			if p.Receipt(r) != nil {
+				return false
+			}
+			continue
+		}
+		return p.Receipt(r) != nil
 	}
 	return false
 }
@@ -158,13 +166,99 @@ func (l *Ledger) Restored() []Resource {
 	return slices.DeleteFunc(order, func(r Resource) bool { return !latest[r] })
 }
 
+// standing is the latest confirmed effect at a resource, unless it took an earlier one back.
+func (l *Ledger) standing(resource string) (*Progress, *ChangeReceipt) {
+	for n := range slices.Backward(l.Transitions) {
+		p := &l.Transitions[n]
+		for m := range p.Receipts {
+			if p.Receipts[m].Resource.Key() != resource {
+				continue
+			}
+			if p.Transition.Undoes() {
+				return nil, nil
+			}
+			return p, &p.Receipts[m]
+		}
+	}
+	return nil, nil
+}
+
+// Exposures are the resources that can still pick up what a Release that is not complete and healthy left at a
+// resource, by the resource that offers it. What this Release established by itself is not at risk.
+func (l *Ledger) Exposures() map[string][]Exposure {
+	out := map[string][]Exposure{}
+	if l.complete() {
+		return out
+	}
+	for n := range l.Transitions {
+		p := &l.Transitions[n]
+		if p.Transition.Apply == nil || p.Transition.Undoes() {
+			continue
+		}
+		for _, c := range p.Transition.Changes {
+			by, _ := l.standing(c.Key())
+			if by != p && !(p.Uncertain() && p.Receipt(c.Resource) == nil) {
+				continue
+			}
+			for _, w := range p.Transition.Apply.Binding.Writes {
+				if !w.covers(c) {
+					continue
+				}
+				for _, e := range w.Exposes {
+					if _, held := l.standing(e.Resource); held == nil {
+						out[c.Key()] = append(out[c.Key()], e)
+					}
+				}
+			}
+		}
+	}
+	return out
+}
+
+// Undone reports whether later operations took back everything that a transition changed, and are done.
+func (l *Ledger) Undone(p *Progress) bool {
+	changed := false
+	for _, r := range p.Receipts {
+		if !r.Changed {
+			continue
+		}
+		changed = true
+		last := p
+		for n := range l.Transitions {
+			if l.Transitions[n].Receipt(r.Resource) != nil {
+				last = &l.Transitions[n]
+			}
+		}
+		if !last.Transition.Undoes() || last == p || !last.Done() {
+			return false
+		}
+	}
+	return changed
+}
+
+// complete reports whether every transition that was not replaced is done, and none took anything back.
+func (l *Ledger) complete() bool {
+	return !slices.ContainsFunc(l.Transitions, func(p Progress) bool {
+		return len(p.ReplacedBy) == 0 && (!p.Done() || p.Transition.Undoes())
+	})
+}
+
+// Occurrence identifies the Stop of a transition, in the StoppedEvent and in every alert about it. What was recorded
+// about the same Stop since does not make it another one.
+func (p *Progress) Occurrence() string {
+	n := len(p.Decisions)
+	for ; n > 0 && p.Decisions[n-1].Settled != ""; n-- {
+	}
+	return p.Operation + "/" + string(StoppedEvent) + "/" + strconv.Itoa(n)
+}
+
 // Health is the worst outcome among the transitions that stand. A transition without probes says nothing about it, and
 // with none examined it is empty.
 func (l *Ledger) Health() Outcome {
 	var out Outcome
 	for n := range l.Transitions {
 		p := &l.Transitions[n]
-		if len(p.Transition.Probes) == 0 || len(p.ReplacedBy) > 0 {
+		if len(p.Transition.Probes) == 0 || len(p.ReplacedBy) > 0 || l.Undone(p) {
 			continue
 		}
 		if h := p.Health(); out == "" {

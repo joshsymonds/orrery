@@ -8,8 +8,8 @@ service switch on another machine. Each such step is one **transition**. A proje
 whether one may run now, runs it once, and establishes by separate reads what it did. The
 [file rollout](shipping-effects.md) stays as it is for executables on this host, and one Release can have both.
 
-**Nothing in the running harness proposes a transition yet.** The Shipper's action for it belongs to the assembly of this
-work. Everything after the proposal runs.
+A Shipper proposes a transition with the action `transition` of `delivery_act`. A proposal needs no permission and grants
+none. The operation then waits until the owner permits its effects, and runs by itself.
 
 ## What the owner can rely on
 
@@ -22,8 +22,10 @@ work. Everything after the proposal runs.
 - One operation at a time can change a resource, across Releases. The others wait and then look at what is there.
 - A confirmed write is never repeated. One whose result is unknown is not repeated unless it is known to be over and
   safe to run again.
-- Each resource gets its own receipt from its own read. Health is separate, and nothing here sets **Released** or
-  **Delivered**.
+- Each resource gets its own receipt from its own read. Health is separate. A Release without a file destination is
+  **Released** once every resource that the audience needs has its receipt. Nothing here sets **Delivered**.
+- What lacks a permission or stops is an incident. It reaches the owner's devices once, with the choices that Orrery can
+  carry out, such as exactly the missing permission.
 
 ## Approving a command
 
@@ -48,6 +50,10 @@ Candidate. An instruction can name another full `revision`.
 | `enforces` | It changes nothing unless each resource holds the state it was told to expect. A command that writes must state this. |
 | `synchronous` | Its writes have ended when it has. |
 | `repeatable` | A second run for the same operation has no second effect. |
+
+A write can name what it `exposes`: `"exposes": [{"resource": "service:api", "how": "an ordinary switch"}]` says that this
+resource can take the new state up without the Release. When the Release stops, the incident names each one at risk until the
+write is taken back.
 
 The last three are promises by whoever approves the command. Orrery cannot check them, so read the command first.
 
@@ -92,8 +98,10 @@ the identity, or one group of a `pattern`.
 
 ## A transition
 
-`rollout.Transition` is the full definition. The controller fills in each binding, its revision, its environment and the
-policy version, and then nothing in it changes.
+The Shipper reads the approved commands and their effects with part `assurance`, and names them by `id`. The controller
+fills in each definition, its revision, its environment and the policy version, and then nothing in it changes.
+`rollout.Transition` is the full form. The answer is the operation's identity. A Shipper that waits for it is resumed when
+the operation is done or stopped. If the Release has a plan, a write waits for the claims that its step requires.
 
 | Part | Meaning |
 |---|---|
@@ -102,6 +110,7 @@ policy version, and then nothing in it changes.
 | `probes` | Health checks by read-only commands |
 | `replaces` | The refused or incomplete transition that this one continues. The old intent stays on record. |
 | `restores` | The confirmed transition that this one undoes. It may replace only exactly what that one left. |
+| `reverses` | The confirmed transition that this one undoes by a new state, after others have built on it |
 | `expires` | The end of the operation, however long the grants last. An expired one is over, and needs a replacement. |
 | `recovery` | What the command's host does if the controller does not come back |
 
@@ -109,9 +118,10 @@ Without `apply` a transition only establishes that a state is there.
 
 **Undoing something after others have built on it is a new operation, not a restoration.** If a published pin has to go back
 after the branch has moved, `restores` is refused, because the resource no longer holds what the first transition left.
-Plan a forward commit on the current head as an ordinary transition. Give it an action of its own, such as `reverse`, in
-the binding and the grant, so that the permission to publish does not cover it. It is read back like any other. A plan
-that would put back exactly what an earlier transition replaced is refused unless it `restores` that one.
+Plan a forward commit on the current head that `reverses` the first one. It needs an action of its own, such as `reverse`,
+in the binding and the grant, so that the permission to publish does not cover it. It is read back like any other, and the
+audience no longer counts as served. A plan that would put back exactly what an earlier transition replaced is refused
+unless it `restores` that one.
 
 ## When it stops
 
@@ -153,9 +163,9 @@ the command. The controller takes over whatever was recorded when it returns.
 
 | Call | Use |
 |---|---|
-| `Controller.proposeTransition` | Freeze and record a plan, under the Design's gate. Bindings are named by `id` only. The next pass carries it out. A repeated proposal is harmless. |
+| `Controller.planTransition` | The Shipper's action. It freezes and records a plan. The next pass carries it out. A repeated proposal is harmless. |
 | `Controller.decideTransition` | Carry out a `rollout` decision that names a `transition` |
-| `state.unconfirmed(candidate, audience)` | The resources of an audience without a standing receipt. Whoever resolves the audience sets Released from it. |
+| `state.credit(release)` | Judge a Release of guarded operations by its receipts and the audience |
 | `Release.transitions`, `Release.attempts` | The view and the receipts |
 | Observations with origin `operation` | One for each receipt and health result, under the ID of its event |
 
@@ -169,7 +179,7 @@ A Release of a closed Design still learns the result of a command that was under
 - Orrery serializes its own controllers. Against anybody else only the comparison in the write itself protects.
 - A plan or a decision is refused while an operation of the same Release runs. A transition cannot name a file
   destination in `after`.
-- Whether an action has an honest name is a matter of judgment. A plan that calls a reversal `publish` is covered by a
-  grant to publish, if the binding allows it.
+- Whether an action has an honest name is a matter of judgment. A reversal that the plan does not call one, and that
+  creates a new state, is covered by a grant to publish.
 - The recovery's commands run on the command's host, from the same revision and environment.
 - The output of a read mixes stdout and stderr. Use a `pattern` where a tool prints more than the identity.

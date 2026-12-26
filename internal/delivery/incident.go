@@ -124,6 +124,25 @@ func (s *state) conditions(r *v1.Release) ([]*v1.ReleaseIncident, error) {
 			Candidate: r.Candidate, Batch: r.Batch, Condition: condition, Destination: destination, Observed: observed,
 		}
 	}
+	guarded, active, err := s.guardedConditions(r, base)
+	if err != nil {
+		return nil, err
+	}
+	found, err := s.fileConditions(r, recorded, base, len(guarded) > 0 || active)
+	return append(guarded, found...), err
+}
+
+// raise makes an incident of one Release.
+type raise func(condition, destination, observed string) *v1.ReleaseIncident
+
+// fileConditions are those of the rollout and of the Shipper. attended is set
+// while guarded operations still go on or already say what they need.
+func (s *state) fileConditions(
+	r *v1.Release,
+	recorded *rollout.State,
+	base raise,
+	attended bool,
+) ([]*v1.ReleaseIncident, error) {
 	if recorded != nil && recorded.Stop != nil {
 		stop := recorded.Stop
 		i := base(incidentStopped, path(recorded.Plan, stop.Destination), headline(stop.Reason))
@@ -145,12 +164,12 @@ func (s *state) conditions(r *v1.Release) ([]*v1.ReleaseIncident, error) {
 			}
 		}
 	}
-	if r.Discovery && s.invocation(r.Execution).GetFault() == "" && s.unresolved(r, nil) {
+	if !attended && r.Discovery && s.invocation(r.Execution).GetFault() == "" && s.unresolved(r, nil) {
 		return []*v1.ReleaseIncident{
 			base(incidentAuthority, "", "its investigation ended and nothing may be published yet"),
 		}, nil
 	}
-	if len(out) == 0 && s.unresolved(r, recorded) {
+	if len(out) == 0 && !attended && s.unresolved(r, recorded) {
 		out = append(out, base(incidentUnresolved, "", "its Shipper ended without a confirmed result"))
 	}
 	return out, nil
@@ -232,8 +251,12 @@ func (c *Controller) concludeIncident(s *state, i *v1.ReleaseIncident) error {
 	if err != nil {
 		return err
 	}
+	l, err := s.guarded(i.Candidate)
+	if err != nil {
+		return err
+	}
 	if s.closed() {
-		if recorded == nil || len(recorded.Exposures()) == 0 {
+		if (recorded == nil || len(recorded.Exposures()) == 0) && len(l.Exposures()) == 0 {
 			c.resolveIncident(s, i, "its record ended", false)
 		}
 		return nil
@@ -247,6 +270,10 @@ func (c *Controller) concludeIncident(s *state, i *v1.ReleaseIncident) error {
 	}
 	if i.Condition != incidentStopped && i.Condition != incidentUnreported {
 		c.resolveIncident(s, i, "the Release no longer waits for it", false)
+		return nil
+	}
+	if p := operationOf(&l, i.Id); p != nil {
+		c.concludeOperation(s, i, &l, p)
 		return nil
 	}
 	c.concludeStop(s, i, recorded)
@@ -290,7 +317,6 @@ func (s *state) survey(i *v1.ReleaseIncident, recorded *rollout.State) {
 	}
 	i.Expected, i.Evidence = recorded.Plan.Artifact.Digest, recorded.Evidence()
 	i.Restored, i.Untouched = paths(recorded.Status().Restored), paths(recorded.Untouched())
-	i.Published, i.Exposures = nil, nil
 	exposed := recorded.Exposures()
 	for _, stage := range recorded.Plan.Stages {
 		for _, d := range stage.Destinations {
@@ -315,13 +341,13 @@ func (c *Controller) describe(ctx context.Context, s *state, i *v1.ReleaseIncide
 	if err != nil {
 		return err
 	}
-	l, _, err := c.laneOf(ctx, s)
-	if l == nil {
+	lane, _, err := c.laneOf(ctx, s)
+	if lane == nil {
 		return err
 	}
 	r, k := s.release(i.Candidate), s.candidate(i.Candidate)
 	i.Designs = nil
-	if b := l.batch(i.Batch); b != nil {
+	if b := lane.batch(i.Batch); b != nil {
 		for _, m := range b.Members {
 			i.Designs = append(i.Designs, proto.CloneOf(m))
 		}
@@ -330,9 +356,17 @@ func (c *Controller) describe(ctx context.Context, s *state, i *v1.ReleaseIncide
 			Design: s.id, Candidate: i.Candidate, Changes: k.GetSubmission().GetChanges(), Revision: k.GetRevision(),
 		}}
 	}
+	l, err := s.guarded(i.Candidate)
+	if err != nil {
+		return err
+	}
+	if recorded != nil || len(l.Transitions) > 0 {
+		i.Published, i.Exposures, i.Untouched, i.Restored = nil, nil, nil, nil
+	}
 	if recorded != nil {
 		s.survey(i, recorded)
 	}
+	s.surveyOperations(i, r, &l)
 	ship := s.invocation(r.GetExecution())
 	if (i.Condition == incidentStopped || i.Condition == incidentUnresolved) &&
 		(ship == nil || ship.State != running && ship.State != queued) {
@@ -341,6 +375,7 @@ func (c *Controller) describe(ctx context.Context, s *state, i *v1.ReleaseIncide
 	i.Actions = nil
 	if !s.closed() {
 		c.offer(ctx, s, i, r, k, recorded)
+		s.offerOperation(i, r, &l)
 	}
 	return nil
 }
@@ -356,7 +391,7 @@ func (c *Controller) offer(
 ) {
 	switch i.Condition {
 	case incidentStopped, incidentUnreported:
-		if recorded != nil {
+		if recorded != nil && !guardedKey(i.Destination) {
 			c.answers(ctx, s, r, k, i, recorded)
 		}
 	case incidentBlocked:
@@ -365,16 +400,25 @@ func (c *Controller) offer(
 			i.Actions = append(i.Actions, s.decision(i, "retry", "Prepare the package again"))
 		}
 	case incidentUnresolved:
-		ship := s.invocation(r.GetExecution())
-		if ship.GetFault() != "" || ship.GetStatus() == blocked || ship.GetStatus() == inconclusive {
-			i.Actions = append(i.Actions, &v1.IncidentAction{
-				Name: "retry", Detail: "Start another Shipper", Design: s.id,
-				Control: &v1.IncidentAction_Retry{Retry: ship.Id},
-			})
-		}
+		i.Actions = append(i.Actions, s.reship(r)...)
 	case incidentAuthority:
-		i.Actions = s.authorize(i, r, k, recorded)
+		if !guardedKey(i.Destination) {
+			i.Actions = s.authorize(i, r, k, recorded)
+		}
 	}
+}
+
+// reship offers a new Shipper in the place of one that ended without success.
+func (s *state) reship(r *v1.Release) []*v1.IncidentAction {
+	ship := s.invocation(r.GetExecution())
+	if ship.GetState() != ended ||
+		ship.GetFault() == "" && ship.GetStatus() != blocked && ship.GetStatus() != inconclusive {
+		return nil
+	}
+	return []*v1.IncidentAction{{
+		Name: "retry", Detail: "Start another Shipper", Design: s.id,
+		Control: &v1.IncidentAction_Retry{Retry: ship.Id},
+	}}
 }
 
 func (s *state) decision(i *v1.ReleaseIncident, name, detail string) *v1.IncidentAction {
@@ -616,7 +660,9 @@ func (s *state) unrecovered() bool {
 			return false
 		}
 		recorded, err := s.rollout(i.Candidate)
-		return err != nil || recorded == nil || len(recorded.Exposures()) == 0
+		l, ledgerErr := s.guarded(i.Candidate)
+		return err != nil || ledgerErr != nil ||
+			(recorded == nil || len(recorded.Exposures()) == 0) && len(l.Exposures()) == 0
 	})
 }
 
@@ -735,14 +781,14 @@ func (s *state) deliveredElsewhere(d *v1.IndependentDelivery, now time.Time) err
 	n := slices.IndexFunc(s.Incidents, func(i *v1.ReleaseIncident) bool { return i.Id == d.Incident })
 	if n < 0 {
 		// The watch is armed with the ID that a stop of the effect would have.
-		effect, _, _ := strings.Cut(d.Incident, "/")
-		if recorded == nil || recorded.At(effect) == "" || recorded.Occurrence(effect) != d.Incident {
+		where, known := s.armed(d, recorded)
+		if !known {
 			return invalid("name an incident of this Release")
 		}
 		r := s.release(d.Candidate)
 		s.Incidents = append(s.Incidents, &v1.ReleaseIncident{
 			Id: d.Incident, Host: s.id, Candidate: d.Candidate, Batch: r.GetBatch(), Condition: incidentUnreported,
-			Destination: path(recorded.Plan, recorded.At(effect)), Observed: headline(d.Detail),
+			Destination: where, Observed: headline(d.Detail),
 			Opened: now.UnixMilli(), Alert: alertID(d.Incident),
 		})
 		n = len(s.Incidents) - 1
@@ -754,6 +800,20 @@ func (s *state) deliveredElsewhere(d *v1.IndependentDelivery, now time.Time) err
 		s.Incidents[n].Elsewhere = d
 	}
 	return nil
+}
+
+// armed finds the effect that an independent watch was told to look after.
+func (s *state) armed(d *v1.IndependentDelivery, recorded *rollout.State) (string, bool) {
+	effect, _, _ := strings.Cut(d.Incident, "/")
+	if recorded != nil && recorded.At(effect) != "" {
+		return path(recorded.Plan, recorded.At(effect)), recorded.Occurrence(effect) == d.Incident
+	}
+	l, err := s.guarded(d.Candidate)
+	if err != nil {
+		return "", false
+	}
+	p := operationOf(&l, d.Incident)
+	return place(p), p != nil && p.Occurrence() == d.Incident
 }
 
 // Alerts is the owner's inbox. Raising the same alert ID again changes nothing.

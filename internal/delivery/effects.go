@@ -14,6 +14,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/joshsymonds/orrery/internal/delivery/assurance"
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
 	"github.com/joshsymonds/orrery/internal/delivery/rollout"
 	"github.com/joshsymonds/orrery/internal/delivery/selection"
@@ -239,7 +240,11 @@ func instructed(b *v1.CommandBinding) rollout.Binding {
 		Repeatable: b.Repeatable,
 	}
 	for _, w := range b.Writes {
-		out.Writes = append(out.Writes, rollout.Reach{Kind: w.Kind, ID: w.Id, Action: w.Action, Optional: w.Optional})
+		reach := rollout.Reach{Kind: w.Kind, ID: w.Id, Action: w.Action, Optional: w.Optional}
+		for _, e := range w.Exposes {
+			reach.Exposes = append(reach.Exposes, rollout.Exposure{Resource: e.Resource, How: e.How})
+		}
+		out.Writes = append(out.Writes, reach)
 	}
 	return out
 }
@@ -270,6 +275,17 @@ func (a *approvals) grants(members []*v1.ShippingMember, change rollout.Change) 
 	return ids, until, complete && len(members) > 0
 }
 
+// missing lists the effects that nobody has permitted, so that one answer can settle them all.
+func (a *approvals) missing(members []*v1.ShippingMember, changes []rollout.Change) []string {
+	var out []string
+	for _, change := range changes {
+		if _, _, granted := a.grants(members, change); !granted {
+			out = append(out, change.Authority())
+		}
+	}
+	return out
+}
+
 // permitTransition establishes, immediately before a dispatch, that every
 // record it rests on still allows each of its effects.
 func (c *Controller) permitTransition(
@@ -295,11 +311,17 @@ func (c *Controller) permitTransition(
 		}
 	}
 	members := a.lane.members(s, r, k)
+	if missing := a.missing(members, q.Changes); len(missing) > 0 {
+		return rollout.Permit{}, &rollout.RefusalError{
+			Reason: "nobody has permitted to " + strings.Join(missing, ", ") + " for every Change of this Release",
+			Needs:  missing,
+		}
+	}
 	var given rollout.Permit
 	for _, change := range q.Changes {
-		ids, until, granted := a.grants(members, change)
-		if !granted {
-			return refuse("nobody has permitted to " + change.Authority() + " for every Change of this Release")
+		ids, until, _ := a.grants(members, change)
+		if awaited := assurance.Awaited(r, change.Key()); len(awaited) > 0 && !q.Restoring {
+			return refuse("the plan holds " + change.Key() + " until its claims are met: " + strings.Join(awaited, ", "))
 		}
 		if failure := a.held(r, members, change, q.Restoring, c.now()); failure != nil {
 			return rollout.Permit{}, failure
@@ -581,6 +603,11 @@ func (c *Controller) decideTransition(ctx context.Context, s *state, actor, op s
 			return failure
 		}
 	}
+	if d.Incident != "" {
+		if failure := s.stillStopped(d, l.Find(d.Transition)); failure != nil {
+			return failure
+		}
+	}
 	if _, err = c.dispatcher(s, r, k).Decide(ctx, l, d.Transition, rollout.Decision{
 		ID: op, Actor: actor, Reason: capture.Summary(d.Reason), Verify: d.Verify, Settled: d.Settled,
 	}); err != nil {
@@ -603,22 +630,14 @@ func (s *state) settles(l *rollout.Ledger, d *v1.RolloutDecision) error {
 	return invalid("name an Observation, made after the command, that shows it can have no further effect")
 }
 
-// unconfirmed returns what a Release still owes of an audience, by its
-// receipts. Whoever resolves the audience decides from this whether a Design's
-// work is Released. Health is separate.
-func (s *state) unconfirmed(candidate string, audience []rollout.Resource) ([]rollout.Resource, error) {
-	l, err := s.guarded(candidate)
-	if err != nil {
-		return nil, err
-	}
-	return l.Unconfirmed(audience), nil
-}
-
 // mirrorTransitions copies what other readers use to the Release.
 func (s *state) mirrorTransitions(r *v1.Release, l *rollout.Ledger) error {
 	recorded, err := s.rollout(r.Candidate)
 	if err != nil {
 		return err
+	}
+	own := func(e *v1.Effect) bool {
+		return slices.ContainsFunc(l.Transitions, func(p rollout.Progress) bool { return p.Operation == e.OperationId })
 	}
 	r.Transitions = nil
 	var waiting []string
@@ -629,9 +648,11 @@ func (s *state) mirrorTransitions(r *v1.Release, l *rollout.Ledger) error {
 			waiting = append(waiting, view.Id+": "+view.Detail)
 		}
 	}
-	r.Attempts, r.Health = effects(l), string(l.Health())
+	// What a Shipper published by itself stays beside them.
+	written := slices.DeleteFunc(slices.Clone(r.Attempts), own)
+	r.Health = string(l.Health())
 	if recorded != nil {
-		r.Attempts = append(attempts(*recorded), r.Attempts...)
+		written = attempts(*recorded)
 		r.Health = string(recorded.Status().Health)
 		if h := l.Health(); h != "" {
 			r.Health = string(rollout.Worse(recorded.Status().Health, h))
@@ -640,6 +661,7 @@ func (s *state) mirrorTransitions(r *v1.Release, l *rollout.Ledger) error {
 			waiting = append([]string{text}, waiting...)
 		}
 	}
+	r.Attempts = append(written, effects(l)...)
 	r.Waiting = capture.Summary(strings.Join(waiting, "; "))
 	return nil
 }
@@ -649,7 +671,10 @@ func effects(l *rollout.Ledger) []*v1.Effect {
 	var out []*v1.Effect
 	for n := range l.Transitions {
 		p := &l.Transitions[n]
-		restores := p.Transition.Restores != ""
+		restores, health := p.Transition.Undoes(), ""
+		if len(p.Transition.Probes) > 0 {
+			health = string(p.Health())
+		}
 		for _, receipt := range p.Receipts {
 			out = append(out, &v1.Effect{
 				Destination: receipt.Resource.Key(),
@@ -659,6 +684,7 @@ func effects(l *rollout.Ledger) []*v1.Effect {
 				UnixMillis:  receipt.At.UnixMilli(),
 				Changed:     receipt.Changed,
 				Rollback:    restores,
+				Health:      health,
 			})
 		}
 		if !p.Uncertain() {
@@ -689,6 +715,7 @@ func transitionView(p *rollout.Progress) *v1.ReleaseTransition {
 		After:       t.After,
 		Replaces:    t.Replaces,
 		Restores:    t.Restores,
+		Reverses:    t.Reverses,
 		ReplacedBy:  p.ReplacedBy,
 		State:       transitionPlanned,
 	}
@@ -713,7 +740,7 @@ func transitionView(p *rollout.Progress) *v1.ReleaseTransition {
 	case p.Stop != nil:
 		out.State, out.Detail, out.Next = transitionStopped, p.Stop.Reason, p.Choices()
 	case p.Wait != nil:
-		out.State, out.Detail = transitionWaiting, p.Wait.Reason
+		out.State, out.Detail, out.Needs = transitionWaiting, p.Wait.Reason, p.Wait.Needs
 		if !p.Wait.Until.IsZero() {
 			out.Detail += " (next at " + p.Wait.Until.UTC().Format(time.RFC3339) + ")"
 		}

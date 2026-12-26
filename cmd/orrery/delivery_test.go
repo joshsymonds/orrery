@@ -582,6 +582,13 @@ func roleCalls(t *testing.T) []roleCall {
 		"assure": `{"claim":"ready","standing":"met","explanation":"smoke passed","observations":["o"]}`,
 		"audience": `{"source":"the enrolled hosts","members":[{"target":"laptop","state":"AUDIENCE_STATE_REQUIRED",` +
 			`"offline":true,"destinations":["/srv/laptop/app"]}]}`,
+		"transition": `{"id":"api","reason":"The guide says so","deadlineSeconds":600,"retrySeconds":5,"startSeconds":120,` +
+			`"expires":1798200000000,"evidence":["o"],"after":["canary"],"apply":{"binding":"deploy","args":["api"]},` +
+			`"changes":[{"kind":"service","id":"api","action":"deploy","expect":"v1","desired":"v2","indirect":true,` +
+			`"read":{"binding":"version","args":["api"]},"pattern":"(v.*)","emptyIsAbsent":true}],` +
+			`"probes":[{"name":"smoke","run":{"binding":"check"},"expect":"ok"}],"recovery":{"withinSeconds":60,` +
+			`"health":{"name":"up","run":{"binding":"check"}},"restore":{"binding":"back"},` +
+			`"compatible":{"name":"old","run":{"binding":"fits"}}}}`,
 	} {
 		args := `{"operationId":"op-1","designId":"list","generation":2,"` + action + `":` + value + `}`
 		request := &v1.ActRequest{}

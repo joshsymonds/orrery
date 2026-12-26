@@ -66,6 +66,7 @@ func (h *operations) SaveLedger(ctx context.Context, l rollout.Ledger) error {
 	if failure := h.s.mirrorTransitions(h.r, &l); failure != nil {
 		return failure
 	}
+	h.s.credit(h.r)
 	return h.c.save(ctx, h.s)
 }
 

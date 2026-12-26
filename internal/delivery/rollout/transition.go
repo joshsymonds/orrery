@@ -40,6 +40,8 @@ type Reach struct {
 	Action string `json:"action"`
 	// Optional marks an effect that depends on the arguments. Any other one happens at every run.
 	Optional bool `json:"optional,omitempty"`
+	// Exposes names what can take up the effect without this Release, while the resource has it.
+	Exposes []Exposure `json:"exposes,omitempty"`
 }
 
 func (r Reach) covers(c Change) bool {
@@ -84,6 +86,9 @@ func (b Binding) Validate() error {
 	for _, w := range b.Writes {
 		if err := (Resource{w.Kind, w.ID}).validate(); err != nil {
 			return fmt.Errorf("binding %s: %w", b.ID, err)
+		}
+		if slices.ContainsFunc(w.Exposes, func(e Exposure) bool { return e.Resource == "" || e.How == "" }) {
+			return fmt.Errorf("binding %s: name each resource that %s:%s exposes and how that picks it up", b.ID, w.Kind, w.ID)
 		}
 		if _, err := path.Match(w.ID, ""); err != nil || w.Action == "" {
 			return fmt.Errorf("binding %s: effect on %s:%s needs an action and a valid pattern", b.ID, w.Kind, w.ID)
@@ -175,6 +180,9 @@ type Transition struct {
 	Replaces string `json:"replaces,omitempty"`
 	// Restores names the transition whose effects this one undoes.
 	Restores string `json:"restores,omitempty"`
+	// Reverses names the transition that this one undoes after others have built on it, by a new state instead of the
+	// earlier one.
+	Reverses string `json:"reverses,omitempty"`
 	// Apply is the command that has all of Changes as its effects. Without it the transition only establishes that the
 	// desired state is there.
 	Apply   *Call    `json:"apply,omitempty"`
@@ -206,6 +214,9 @@ func (t *Transition) StartBy(now, permitted time.Time) time.Time {
 	}
 	return by
 }
+
+// Undoes reports whether the transition takes an earlier effect back.
+func (t *Transition) Undoes() bool { return t.Restores != "" || t.Reverses != "" }
 
 func (t *Transition) expired(now time.Time) bool {
 	return !t.Expires.IsZero() && !now.Before(t.Expires)
@@ -267,6 +278,9 @@ func operationID(release, transition string) string {
 func (t *Transition) Validate() error {
 	if t.ID == "" || t.Reason == "" || t.Subject == "" || len(t.Changes) == 0 {
 		return errors.New("name the transition, its reason, its subject and each resource it changes")
+	}
+	if t.Restores != "" && t.Reverses != "" {
+		return errors.New("a transition restores or reverses, not both")
 	}
 	if t.DeadlineSeconds <= 0 || t.RetrySeconds < 0 || t.StartSeconds < 0 {
 		return errors.New("give the transition a deadline in seconds")
@@ -332,8 +346,8 @@ func (t *Transition) validateChange(c Change) error {
 // validateApply holds the planned effects against those that the approval of the command states.
 func (t *Transition) validateApply() error {
 	if t.Apply == nil {
-		if t.Restores != "" {
-			return errors.New("a restoration needs a command")
+		if t.Undoes() {
+			return errors.New("undoing something needs a command")
 		}
 		return nil
 	}

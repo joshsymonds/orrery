@@ -76,6 +76,9 @@ func (c *Controller) releases(ctx context.Context, s *state) error {
 		if err := c.operate(ctx, s, id); err != nil {
 			return err
 		}
+		if err := c.reportOperations(ctx, s, id); err != nil {
+			return err
+		}
 		r := s.release(id)
 		recorded, err := s.rollout(id)
 		if err != nil {
@@ -497,7 +500,6 @@ func (h *shipment) Save(ctx context.Context, state rollout.State) error {
 	}
 	h.s.record.Rollouts[h.r.Candidate] = data
 	mirror(h.r, state)
-	h.r.Released, h.r.Health = h.s.share(h.r, &state)
 	if len(h.s.record.Ledgers[h.r.Candidate]) > 0 {
 		l, ledgerErr := h.s.guarded(h.r.Candidate)
 		if ledgerErr != nil {
@@ -507,6 +509,7 @@ func (h *shipment) Save(ctx context.Context, state rollout.State) error {
 			return failure
 		}
 	}
+	h.r.Released, h.r.Health = h.s.share(h.r, &state)
 	return h.c.save(ctx, h.s)
 }
 

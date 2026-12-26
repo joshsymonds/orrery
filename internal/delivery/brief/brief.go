@@ -284,6 +284,7 @@ func (p *page) shipper(v view) {
 			p.incidents(v.d, id)
 			p.guidance(r)
 			p.plan(r)
+			p.operations(r)
 			p.sharedDestinations(v.d, r.Destinations)
 			return
 		}
@@ -345,6 +346,20 @@ func (p *page) plan(r *v1.Release) {
 			clip(c.Latest.GetExplanation(), maxExtract), contrary))
 	}
 	p.list("Claim", claims)
+}
+
+// operations writes what became of the guarded operations, so that a successor neither repeats nor misses one.
+func (p *page) operations(r *v1.Release) {
+	all := make([]string, 0, len(r.Transitions))
+	for _, t := range r.Transitions {
+		changes := make([]string, 0, len(t.Changes))
+		for _, c := range t.Changes {
+			changes = append(changes, c.Action+" "+c.Kind+":"+c.Id)
+		}
+		all = append(all, facts(t.Id, t.State, clip(strings.Join(changes, ", "), maxExtract), at("health ", t.Health),
+			clip(t.Detail, maxExtract), at("answers with ", strings.Join(t.Next, ", ")), t.OperationId))
+	}
+	p.list("Operation", all)
 }
 
 func (p *page) blueprints(all []*v1.Blueprint) {

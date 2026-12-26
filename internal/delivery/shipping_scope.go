@@ -59,6 +59,7 @@ func (s *state) resolveAudience(
 	}
 	for _, k := range s.Candidates {
 		s.reach(ctx, k)
+		s.credit(s.release(k.Submission.Id))
 	}
 	return nil
 }
@@ -188,8 +189,12 @@ func (s *state) share(r *v1.Release, recorded *rollout.State) (published bool, h
 	for _, e := range r.Attempts {
 		held[e.Destination] = e
 	}
+	wanted := s.needed(r.Destinations)
+	if routeless(r) {
+		wanted = s.resources()
+	}
 	published, health = false, ""
-	for _, d := range s.needed(r.Destinations) {
+	for _, d := range wanted {
 		e := held[d]
 		if e.GetConfirmed() && !e.Rollback {
 			published = true
@@ -243,7 +248,7 @@ func (s *state) reach(ctx context.Context, k *v1.Candidate) {
 		return
 	}
 	r := s.release(k.Submission.Id)
-	if r == nil || r.Discovery {
+	if r == nil || routeless(r) {
 		s.offerRelease(k)
 		return
 	}

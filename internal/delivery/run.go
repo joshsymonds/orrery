@@ -553,7 +553,7 @@ func (s *state) reviewed(i *v1.Invocation) {
 
 func (s *state) shipped(ctx context.Context, i *v1.Invocation) {
 	r := s.release(i.Subject.Id)
-	planned := len(s.record.Rollouts[r.GetCandidate()]) > 0
+	planned := len(s.record.Rollouts[r.GetCandidate()]) > 0 || len(s.record.Ledgers[r.GetCandidate()]) > 0
 	if r == nil || r.Execution != i.Id {
 		return
 	}

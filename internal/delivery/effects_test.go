@@ -290,9 +290,9 @@ func TestGuardedWorkflowNeedsEveryEffect(t *testing.T) {
 	}
 	w.has("news", "v2")
 	audience := []rollout.Resource{{Kind: "service", ID: "api"}, {Kind: "service", ID: "web"}}
-	left, err := w.state("list").unconfirmed("list-candidate", audience)
-	if err != nil || len(left) != 1 || left[0].ID != "web" {
-		t.Fatalf("left %v, %v", left, err)
+	l := w.ledgerOf("list")
+	if left := l.Unconfirmed(audience); len(left) != 1 || left[0].ID != "web" {
+		t.Fatalf("left %v", left)
 	}
 	observed := 0
 	for _, o := range w.state("list").Observations {
@@ -632,18 +632,17 @@ func TestGuardedProductionAssurance(t *testing.T) {
 	w.writes(2)
 	w.has("main", "8")
 	r := w.released("list")
-	left, err := w.state("list").unconfirmed("list-candidate", workflow.Resources())
-	if err != nil || len(left) != 0 || r.Health != string(rollout.Failed) || r.Released {
+	l := w.ledgerOf("list")
+	if left := l.Unconfirmed(workflow.Resources()); len(left) != 0 || r.Health != string(rollout.Failed) || r.Released {
 		t.Fatalf(
-			"owed %v (%v) with release %v, want everything published, failed health and no judgement",
+			"owed %v with release %v, want everything published, failed health and no judgement",
 			left,
-			err,
 			r,
 		)
 	}
 
 	w.set("save", "opens")
-	if err = w.control(&v1.ControlRequest{DesignId: "list", OperationId: "verify", Action: &v1.ControlRequest_Rollout{
+	if err := w.control(&v1.ControlRequest{DesignId: "list", OperationId: "verify", Action: &v1.ControlRequest_Rollout{
 		Rollout: &v1.RolloutDecision{Candidate: "list-candidate", Reason: "Fixed", Transition: "fix-web", Verify: true},
 	}}); err != nil {
 		t.Fatal(err)

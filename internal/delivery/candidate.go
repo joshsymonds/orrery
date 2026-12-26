@@ -238,7 +238,7 @@ func (s *state) offerRelease(k *v1.Candidate) {
 		return
 	}
 	r := s.release(k.Submission.Id)
-	if r != nil && !r.Discovery {
+	if r != nil && !routeless(r) {
 		if r.Host != "" || r.Execution == "" {
 			return
 		}
@@ -428,7 +428,7 @@ func (c *Controller) publish(
 // installation follows before return. Recheck receipts from earlier runs
 // when relying on them under a fresh grant or on retry.
 func (s *state) confirmed(ctx context.Context, r *v1.Release, execution string) bool {
-	if len(s.record.Rollouts[r.Candidate]) > 0 {
+	if len(s.record.Rollouts[r.Candidate]) > 0 || routeless(r) {
 		return r.Released
 	}
 	latest := map[string]*v1.Effect{}

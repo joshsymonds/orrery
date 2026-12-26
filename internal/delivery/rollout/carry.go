@@ -47,7 +47,9 @@ func (r *pass) refused(ctx context.Context, p *Progress, err error) error {
 		return &hookError{err}
 	}
 	p.Waited = true
-	return r.wait(ctx, p, Wait{Reason: refusal.Reason, Until: refusal.Next, Refused: true})
+	return r.wait(ctx, p, Wait{
+		Reason: refusal.Reason, Until: refusal.Next, Refused: true, Needs: refusal.Needs,
+	})
 }
 
 // begin dispatches the command once everything it rests on holds.
@@ -113,11 +115,11 @@ func (r *pass) early(p *Progress) string {
 			return "waits until " + id + " is confirmed and healthy"
 		}
 	}
-	if p.Transition.Restores != "" || p.Transition.Apply == nil {
+	if p.Transition.Undoes() || p.Transition.Apply == nil {
 		return ""
 	}
 	for n := range r.ledger.Transitions {
-		if o := &r.ledger.Transitions[n]; o.Transition.Restores != "" && !o.Done() && len(o.ReplacedBy) == 0 {
+		if o := &r.ledger.Transitions[n]; o.Transition.Undoes() && !o.Done() && len(o.ReplacedBy) == 0 {
 			return "waits for the restoration " + o.Transition.ID
 		}
 	}
@@ -169,7 +171,7 @@ func (r *pass) authorize(ctx context.Context, p *Progress) (Permit, error) {
 	}
 	t := p.Transition
 	return r.permitted(ctx, Authority{
-		Release: r.ledger.Release, Transition: t, Changes: t.Changes, Restoring: t.Restores != "",
+		Release: r.ledger.Release, Transition: t, Changes: t.Changes, Restoring: t.Undoes(),
 	})
 }
 
@@ -184,7 +186,9 @@ func (r *pass) permitted(ctx context.Context, q Authority) (Permit, error) {
 	}
 	for _, c := range q.Changes {
 		if !slices.Contains(given.Approvals, c.Authority()) {
-			return Permit{}, &RefusalError{Reason: "nobody has permitted to " + c.Authority()}
+			return Permit{}, &RefusalError{
+				Reason: "nobody has permitted to " + c.Authority(), Needs: []string{c.Authority()},
+			}
 		}
 	}
 	if !given.Expires.IsZero() && !r.now().Before(given.Expires) {

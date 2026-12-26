@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/clock"
@@ -150,7 +151,34 @@ func (l *Ledger) admits(t *Transition) error {
 	if t.Restores != "" {
 		return l.restorable(t)
 	}
+	if t.Reverses != "" {
+		if err := l.reversible(t); err != nil {
+			return err
+		}
+	}
 	return l.unclaimed(t)
+}
+
+// reversible holds a reversal against what it undoes. Others may have built on that, so the resource can hold anything
+// now. Its action differs, so a grant to publish does not cover it.
+func (l *Ledger) reversible(t *Transition) error {
+	p := l.Find(t.Reverses)
+	if p == nil {
+		return fmt.Errorf("it reverses %q, which is not in this release", t.Reverses)
+	}
+	for _, c := range t.Changes {
+		if c.Indirect && p.Transition.change(c.Resource) == nil {
+			continue
+		}
+		held := p.Receipt(c.Resource)
+		if held == nil || !held.Changed {
+			return fmt.Errorf("%s has no confirmed change of %s to undo", t.Reverses, c.Key())
+		}
+		if held.Action == c.Action {
+			return fmt.Errorf("give the reversal of %s an action of its own, not %q", c.Key(), c.Action)
+		}
+	}
+	return nil
 }
 
 // unclaimed refuses a write that another transition of the Release still owes, and one that is a restoration in all but
@@ -400,7 +428,7 @@ func (r *pass) outside(ctx context.Context, step func()) error {
 func (r *pass) event(p *Progress, kind EventKind, part string, event Event) {
 	event.ID = p.Operation + "/" + string(kind) + "/" + part
 	event.Kind, event.Release, event.Transition, event.At = kind, r.ledger.Release, p.Transition.ID, r.now()
-	if p.Transition.Restores != "" {
+	if p.Transition.Undoes() {
 		event.Action = Rollback
 	} else {
 		event.Action = Publish
@@ -424,6 +452,6 @@ func (r *pass) stop(ctx context.Context, p *Progress, outcome Outcome, reason st
 		At:          r.now(),
 		Changed:     changed,
 	}
-	r.event(p, StoppedEvent, fmt.Sprint(len(p.Decisions)), Event{Outcome: outcome, Detail: reason})
+	r.event(p, StoppedEvent, strconv.Itoa(len(p.Decisions)), Event{Outcome: outcome, Detail: reason})
 	return r.record(ctx)
 }

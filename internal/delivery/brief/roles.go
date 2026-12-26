@@ -86,11 +86,12 @@ func (v view) duty() string {
 	default:
 		if v.investigates() {
 			return "Publication of this accepted work is owed and cannot start yet, because authority, a publisher or an " +
-				"artifact is missing. Investigate how it can reach its audience, without writing anywhere: read the " +
+				"artifact is missing. Investigate how it can reach its audience, and write nothing by yourself: read the " +
 				"agreement, the accepted diff, earlier Releases, the project's instructions (part guidance, " +
 				"id candidate-id) and the state of the target. Resolve who the " +
 				"owner's words mean, unless that is settled. Record the route as a plan: its steps, their indirect effects and how to tell " +
-				"that it worked. Ask for the smallest decision that is missing. Return blocked with what is still needed."
+				"that it worked. Propose the operations that approved commands can do. Ask for the smallest decision that is " +
+				"missing. Return blocked with what is still needed."
 		}
 		return "Bring this accepted Candidate to the outcome the agreement asks for, at authorized destinations only. " +
 			"For a routine install, publish and return. Otherwise first read the project's instructions (part guidance, " +
@@ -137,11 +138,18 @@ func (v view) actions() []string {
 		all[n] = strings.Replace(all[n], `"Accepted" stops before publication.`,
 			`"Accepted" returns it to you at acceptance, and publication stays owed.`, 1)
 	}
+	if v.i.Role == Shipper {
+		all = append(all, `{"transition":{"id":"new-id","reason":"why","deadlineSeconds":600,"apply":{"binding":"command id"},`+
+			`"changes":[{"kind":"service","id":"api","action":"deploy","expect":"what it has","desired":"what it gets",`+
+			`"read":{"binding":"command id"}}]}} plans an operation that is no file installation, with approved commands `+
+			`(part assurance, bindings). Name every effect. It runs once its effects are permitted, and answers a wait for the `+
+			`id it returns. {"rollout":{"transition":"id","reason":"why"}} answers a stopped one.`)
+	}
 	resolved := len(obligation.Members(v.d)) > 0
 	switch {
 	case !resolved:
 		all = append(all, `{"audience":{"source":"what established it","members":[{"target":"name",`+
-			`"state":"AUDIENCE_STATE_REQUIRED","destinations":["path"]}]}} resolves the audience once and freezes it. `+
+			`"state":"AUDIENCE_STATE_REQUIRED","destinations":["path or kind:id"]}]}} resolves the audience once and freezes it. `+
 			`Name everyone the owner's words could mean. Give a reason with AUDIENCE_STATE_EXCLUDED or `+
 			`AUDIENCE_STATE_DEFERRED, and mark an absent one "offline":true. It grants nothing.`)
 	case v.i.Role == Director:

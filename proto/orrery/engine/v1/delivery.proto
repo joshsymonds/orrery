@@ -342,7 +342,72 @@ message ActRequest {
     ReleasePlan plan = 200;
     ReleaseAssessment assure = 201;
     AudienceDecision audience = 100;
+    TransitionProposal transition = 240;
   }
+}
+
+// One guarded operation that a Shipper plans for its Release. It names approved
+// commands by their ID and gives no authority.
+message TransitionProposal {
+  string id = 1;
+  string reason = 2;
+  repeated ProposedChange changes = 3;
+  // The command that has all of the changes as its effects. Without it the
+  // operation only establishes that they are there.
+  CommandUse apply = 4;
+  repeated ProposedProbe probes = 5;
+  int64 deadline_seconds = 6;
+  // The pause between looks. Without it there is one look.
+  int64 retry_seconds = 7;
+  // How long after its permit the command may still start. Zero is a minute.
+  int64 start_seconds = 8;
+  // When the operation ends if its command has not started, in Unix milliseconds.
+  int64 expires = 9;
+  // Observations that the plan rests on.
+  repeated string evidence = 10;
+  // Transitions that must be confirmed and healthy first.
+  repeated string after = 11;
+  // The refused or incomplete transition that this one continues.
+  string replaces = 12;
+  // The transition that this one undoes, while nothing has built on it.
+  string restores = 13;
+  // The transition that this one undoes by a new state, because others built on it.
+  string reverses = 14;
+  ProposedRecovery recovery = 15;
+}
+
+message CommandUse {
+  // The ID of an approved command.
+  string binding = 1;
+  repeated string args = 2;
+}
+
+message ProposedChange {
+  string kind = 1;
+  string id = 2;
+  string action = 3;
+  // The identity that may be replaced, and the one to establish.
+  string expect = 4;
+  string desired = 5;
+  bool indirect = 6;
+  // Reads the identity, which is the whole output or the one group of pattern.
+  CommandUse read = 7;
+  string pattern = 8;
+  bool empty_is_absent = 9;
+}
+
+message ProposedProbe {
+  string name = 1;
+  CommandUse run = 2;
+  string expect = 3;
+}
+
+// What the command's host does when the controller does not come back.
+message ProposedRecovery {
+  int64 within_seconds = 1;
+  ProposedProbe health = 2;
+  CommandUse restore = 3;
+  ProposedProbe compatible = 4;
 }
 
 message ActResponse {
@@ -687,6 +752,9 @@ message ReleaseTransition {
   string execution = 19;
   // What a decision can do now: "retry", "verify", "settle" or "replace".
   repeated string next = 20;
+  // The permissions that only the owner can give, such as "deploy service:api".
+  repeated string needs = 240;
+  string reverses = 241;
 }
 
 message ReleaseChange {
@@ -1214,12 +1282,21 @@ message CommandBinding {
   string revision = 8;
 }
 
+message EffectExposure {
+  // Named as a grant names it, such as "service:api".
+  string resource = 1;
+  // The ordinary operation that would do it.
+  string how = 2;
+}
+
 message EffectReach {
   string kind = 1;
   string id = 2;
   string action = 3;
   // It depends on the arguments. Any other effect happens at every run.
   bool optional = 4;
+  // What can take up the effect without the Release, while the resource has it.
+  repeated EffectExposure exposes = 240;
 }
 
 message ShippingWindow {
@@ -1552,6 +1629,8 @@ message AssuranceView {
   // "met", "failed" or "unknown" over all claims. Empty without any.
   string assurance = 12;
   bool delivered = 13;
+  // The commands that a transition may name now, with every effect they can have.
+  repeated CommandBinding bindings = 240;
 }
 
 message ClaimView {
@@ -1589,4 +1668,6 @@ message PriorReleaseSummary {
   string operation_id = 4;
   // The Observations of the Design that show the failed claims.
   repeated string observations = 5;
+  // The incidents of the Release, which part releases shows in full.
+  repeated string incidents = 240;
 }

@@ -194,7 +194,8 @@ func (c *Controller) decision(
 			return c.resolve(ctx, s, a.Submit)
 		}
 	case *v1.ActRequest_Relate, *v1.ActRequest_Request, *v1.ActRequest_Rollout, *v1.ActRequest_Publish,
-		*v1.ActRequest_RefreshGuidance, *v1.ActRequest_Plan, *v1.ActRequest_Assure, *v1.ActRequest_Audience:
+		*v1.ActRequest_RefreshGuidance, *v1.ActRequest_Plan, *v1.ActRequest_Assure, *v1.ActRequest_Audience,
+		*v1.ActRequest_Transition:
 		return c.shippingAction(ctx, s, i, m, out)
 	default:
 		return s.judge(i, m)
@@ -227,7 +228,8 @@ func (c *Controller) shippingAction(
 		if i.Role == shipper && a.Rollout.Candidate == i.Subject.Id {
 			return c.steer(ctx, s, i.Id, m.OperationId, a.Rollout)
 		}
-	case *v1.ActRequest_Publish, *v1.ActRequest_RefreshGuidance, *v1.ActRequest_Plan, *v1.ActRequest_Assure:
+	case *v1.ActRequest_Publish, *v1.ActRequest_RefreshGuidance, *v1.ActRequest_Plan, *v1.ActRequest_Assure,
+		*v1.ActRequest_Transition:
 		if i.Role == shipper {
 			return c.deliverRelease(ctx, s, i, m, out)
 		}
@@ -250,6 +252,8 @@ func (c *Controller) deliverRelease(
 		return c.revisePlan(s, i, m.OperationId, a.Plan)
 	case *v1.ActRequest_Assure:
 		return c.assure(s, i, m.OperationId, a.Assure)
+	case *v1.ActRequest_Transition:
+		return c.planTransition(ctx, s, i, a.Transition, out)
 	default:
 		return c.publish(ctx, s, i, m, out)
 	}
@@ -522,6 +526,8 @@ func decisionDetail(m *v1.ActRequest) string {
 		return capture.Summary(a.Assure.Claim + " " + a.Assure.Standing + ": " + a.Assure.Explanation)
 	case *v1.ActRequest_Audience:
 		return audienceDetail(a.Audience)
+	case *v1.ActRequest_Transition:
+		return capture.Summary(a.Transition.Id + ": " + a.Transition.Reason)
 	default:
 		return capture.Summary(m.GetNote())
 	}

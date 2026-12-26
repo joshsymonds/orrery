@@ -191,7 +191,7 @@ func (s *state) destinations(k *v1.Candidate) []string {
 		return s.needed(s.agreement().Destinations)
 	}
 	r := s.release(k.Submission.Id)
-	if r != nil && r.Failure == "" && !r.Discovery {
+	if r != nil && r.Failure == "" && !routeless(r) {
 		if more := s.further(r); len(more) > 0 {
 			return more
 		}
@@ -262,7 +262,7 @@ func (s *state) restrict(p *shippingPolicy, target string, withheld map[string]b
 // shows reports a Release that says where its Candidate goes. One that nobody
 // could plan, that was undone or that another must follow does not.
 func (s *state) shows(r *v1.Release) bool {
-	return r != nil && r.Failure == "" && !r.Discovery && len(s.further(r)) == 0
+	return r != nil && r.Failure == "" && !routeless(r) && len(s.further(r)) == 0
 }
 
 // standing lists the last Release of each Candidate that nobody undid. One

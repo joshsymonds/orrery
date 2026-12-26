@@ -151,6 +151,9 @@ func (c *Controller) resourceState(
 	case e != nil:
 		return resourceUncertain, e.Uncertainty, nil
 	}
+	if guardedKey(resource) {
+		return c.guardedState(ctx, s, r, k, resource)
+	}
 	if !slices.Contains(r.Destinations, resource) {
 		// permit takes the membership of a Release as given.
 		return resourceWithheld, "because no grant of this Release covers it", nil
@@ -297,6 +300,11 @@ func (c *Controller) assuranceView(
 		if err := c.stepViews(ctx, out, s, r, k); err != nil {
 			return nil, err
 		}
+		a, err := c.approvals(ctx, s)
+		if err != nil {
+			return nil, err
+		}
+		out.Bindings = a.usable()
 	}
 	for _, w := range host.Waits {
 		if !w.Satisfied && host.invocation(w.Recipient).GetSubject().GetKind() == releaseKind {
@@ -383,7 +391,7 @@ func (c *Controller) prior(ctx context.Context, s *state, own *v1.Release, out *
 			if d.id == s.id && r.Candidate == own.Candidate && r.Batch == own.Batch || r.Host != "" {
 				continue
 			}
-			if one := summary(r); one != nil {
+			if one := d.summary(r); one != nil {
 				one.Design = d.id
 				out.Prior = append(out.Prior, one)
 			}
@@ -393,9 +401,16 @@ func (c *Controller) prior(ctx context.Context, s *state, own *v1.Release, out *
 }
 
 // summary says what went wrong with a Release and which records show it, or nil.
-func summary(r *v1.Release) *v1.PriorReleaseSummary {
+func (s *state) summary(r *v1.Release) *v1.PriorReleaseSummary {
 	out := &v1.PriorReleaseSummary{Candidate: r.Candidate}
 	var parts []string
+	for _, i := range s.Incidents {
+		if i.Candidate == r.Candidate && i.Batch == r.Batch &&
+			(i.Condition == incidentStopped || i.Condition == incidentUnreported) {
+			out.Incidents = append(out.Incidents, i.Id)
+			parts = append(parts, i.Condition+" at "+i.Destination+": "+i.Observed, i.Resolution)
+		}
+	}
 	if r.Failure != "" {
 		parts = append(parts, r.Failure)
 	}

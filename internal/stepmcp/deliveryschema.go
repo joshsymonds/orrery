@@ -46,6 +46,7 @@ const (
 	planField       = "plan"
 	assureField     = "assure"
 	audienceField   = "audience"
+	transitionField = "transition"
 
 	instructionField = "ownerInstruction"
 	generationField  = "generation"
@@ -89,6 +90,11 @@ func deliveryRequired() map[protoreflect.Name][]string {
 		"ReleaseAssessment":    {claimField, "standing", explanation},
 		"AudienceDecision":     {"source", "members"},
 		"AudienceMember":       {"target", "state"},
+		"TransitionProposal":   {"id", reasonField, "changes", "deadlineSeconds"},
+		"ProposedChange":       {"kind", "id", "action", "desired", "read"},
+		"CommandUse":           {"binding"},
+		"ProposedProbe":        {"name", "run"},
+		"ProposedRecovery":     {"withinSeconds", "health"},
 		"DiscoveryGrant": {
 			"candidate",
 			"risk",
@@ -140,7 +146,13 @@ func requestSchema(message proto.Message, role string) (json.RawMessage, error) 
 		if role == "" {
 			shareCopies(schema, false)
 		} else {
-			shareDefinitions(schema, defs)
+			repeated := map[string]any{"s": listSchema()}
+			for name, m := range map[string]proto.Message{"use": &v1.CommandUse{}, "probe": &v1.ProposedProbe{}} {
+				if repeated[name], err = messageSchema(m.ProtoReflect().Descriptor(), ""); err != nil {
+					return nil, err
+				}
+			}
+			shareDefinitions(schema, defs, repeated)
 		}
 		schema["$defs"] = defs
 	}
@@ -230,7 +242,7 @@ func actionInputs(schema map[string]any, action, role string) {
 }
 
 // guardedChoices are the fields of a rollout decision that answer a guarded transition.
-func guardedChoices() []string { return []string{"transition", "verify", "settled"} }
+func guardedChoices() []string { return []string{transitionField, "verify", "settled"} }
 
 func roleInputs(schema, fields map[string]any, action, role string) {
 	switch action {
@@ -389,6 +401,11 @@ func hidden(message protoreflect.MessageDescriptor, field, role string) bool {
 		if message.Name() == actRequestName && role == "" {
 			return true
 		}
+	case transitionField:
+		// A rollout decision names one too.
+		if message.Name() == actRequestName {
+			return role != shipperRole
+		}
 	}
 	return role != "" && !offered(role, field)
 }
@@ -421,24 +438,29 @@ func listSchema() map[string]any {
 	return map[string]any{typeKey: arrayType, itemsKey: map[string]any{typeKey: stringType}}
 }
 
-// shareDefinitions moves the inputs that a role's actions have in common to defs.
-func shareDefinitions(schema, defs map[string]any) {
+// shareDefinitions moves the inputs that a role's actions have in common to defs. repeated holds those that are known by
+// their form, wherever they stand.
+func shareDefinitions(schema, defs, repeated map[string]any) {
 	for key, property := range schema {
 		nested, ok := property.(map[string]any)
 		if !ok {
 			continue
 		}
 		name := ""
+		for form, one := range repeated {
+			if reflect.DeepEqual(nested, one) {
+				name = form
+			}
+		}
 		switch {
-		case reflect.DeepEqual(nested, listSchema()):
-			name = "s"
+		case name != "":
 		case key == "subject":
 			name = key
 		case key == "observe" || key == findingField && nested["properties"] != nil:
 			name = "evidence"
 		}
 		if name != "s" {
-			shareDefinitions(nested, defs)
+			shareDefinitions(nested, defs, repeated)
 		}
 		if name != "" {
 			defs[name] = nested
