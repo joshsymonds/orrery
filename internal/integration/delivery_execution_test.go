@@ -667,6 +667,26 @@ func TestDeliveryReviewDuringVerification(t *testing.T) {
 	e := p.direct(t, "")
 	revision := e.commit(t, "sed -i 's/:-null/-/' list")
 	e.example(t, "empty", []string{"./list"}, 0, "[]")
+	const uncertainty = "Cannot finish the load check here. Cause unknown. Need a quiet host."
+	e.finish(t, "blocked", uncertainty)
+	d := p.next(t, "Director", "Engineer blocked")
+	if strings.Count(d.Prompt, uncertainty) != 1 || !strings.Contains(d.Prompt, revision) {
+		t.Fatal("lost the handoff", d.Prompt)
+	}
+	d.finish(t, "done", "Wait for the owner to restore capacity")
+	p.returned(t, d.Session)
+	wantExit(t, daemon.stop(t), 0)
+	daemon = p.startOrreryd(t, true)
+	afterRestart := p.inspect(t, 0).Design
+	if len(afterRestart.Invocations) != 3 || observed(t, afterRestart, "empty").Revision != revision ||
+		afterRestart.Changes[0].Revision != revision || len(afterRestart.Reviews) != 0 {
+		t.Fatal("lost progress, retried or certified blocked work")
+	}
+	p.control(t, "capacity-restored", "retry", e.Session)
+	e = p.next(t, "Engineer", "retry")
+	if got := e.run(t, fields{"argv": []string{"git", "rev-parse", "HEAD"}}, true); got != revision {
+		t.Fatalf("retry on %q, want %q", got, revision)
+	}
 	e.act(t, "submit", "submit", fields{"id": "fixed"})
 	e.act(t, "slow", "capture", fields{"revision": "fixed", "async": true, "argv": []string{"./check"}})
 	guard, stop := waittest.Guard(t)

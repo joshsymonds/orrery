@@ -114,8 +114,10 @@ retires queued Candidate checks and cancels previously dispatched checks by exec
 Historical receipts retain their original subject. A missing receipt remains uncertain.
 
 Use role `capture` to run a project command with the approved environment. Workspace captures record
-actual HEAD and dirty limitations. An Engineer can set `revision` to the agreed base. Set `async`
-to return after durable submission. Inspect or await the operation ID with `delivery_inspect`.
+actual HEAD and dirty limitations. An Engineer can set `revision` to the agreed base for comparison.
+After submission and before returning ready, the assembler can instead set `revision` to the
+Candidate ID for a check required for acceptance. Set `async` to return after durable submission
+and allow independent Review to overlap those checks. See the [operator guide](operator.md). Inspect or await the operation ID with `delivery_inspect`.
 A cursor counts Unicode characters of the bounded redacted output. A live preview can lag.
 Fresh runs are the default. Only explicitly shareable base comparisons under an approved `share`
 profile can join equivalent active work in the same scope. Each consumer retains its operation ID.

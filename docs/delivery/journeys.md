@@ -75,8 +75,9 @@ Each row changes a cause in the journeys above. Assert both the durable account 
   restarts the daemon and replays the grant. A second Design on a documentation-only descendant
   runs a capture using the new inputs. The closed Design remains idle. `TestDeliveryTrustChange`
   checks that an unapproved edit still stops execution until the owner approves it.
-- `TestDeliveryReviewDuringVerification` holds an explicit Candidate check open across Discovery
-  and Materiality. The Review waits with the operation ID visible. Releasing the check admits the
+- `TestDeliveryReviewDuringVerification` returns blocked with a committed repair and partial
+  evidence. One Director handoff survives restart without an automatic retry. After an explicit
+  retry on that commit, the fixture holds a Candidate check open across Discovery and Materiality. The Review waits with the operation ID visible. Releasing the check admits the
   same Review to publication and fulfillment. `TestCandidateVerificationFailure` and
   `TestCandidateVerificationSuperseded` exercise failed and outdated results at the controller.
 
