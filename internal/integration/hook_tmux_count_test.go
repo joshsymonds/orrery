@@ -42,7 +42,7 @@ func TestRegistryUpdateTmuxInvocations(t *testing.T) {
 	t.Parallel()
 	client, name := newServer(t)
 	pane := startPane(t, client, "sleep 300")
-	sentinelPane := splitPane(t, client, pane, "sleep 300")
+	sentinelPane := splitPane(t, client, pane)
 	dir := t.TempDir()
 	realTmux, err := exec.LookPath("tmux")
 	if err != nil {

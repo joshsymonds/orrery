@@ -628,9 +628,10 @@ func TestShippingMovedBase(t *testing.T) {
 	stepReadoptWrite(t, filepath.Join(p.repo, "list"), "#!"+p.shell+"\necho \"<${1:-null}>\"\n")
 	p.git(t, "commit", "-qam", "Another format")
 	moved := p.git(t, "rev-parse", "HEAD")
+	// Reconciliation can dissolve the batch before the write. Either refusal must identify the new base.
 	if e := shipper.act(t, "install", "publish", p.target).GetEffect(); e.GetConfirmed() ||
-		!strings.Contains(e.GetUncertainty(), "accept a new assembly") {
-		t.Fatalf("a stale revision was not refused: %v", e)
+		!strings.Contains(e.GetUncertainty(), moved) {
+		t.Fatalf("want a refusal naming the new base %s, got %v", moved, e)
 	}
 	e := p.next(t, "Engineer", "assembly conflict")
 	e.design = serves(t, e)

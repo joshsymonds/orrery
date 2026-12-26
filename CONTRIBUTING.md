@@ -34,7 +34,7 @@ The shell provides the Go 1.27 toolchain, golangci-lint, buf, sqlc, goose, just,
 scripts/in-devenv -c "go test ./internal/store/..."
 ```
 
-The script regenerates that snapshot with `devenv print-dev-env` when the snapshot is missing or older than `devenv.yaml`, `devenv.lock`, a top-level `*.nix` file or `web/package-lock.json`, whose packages the snapshot links into `web/node_modules`. `scripts/in-devenv --refresh` and `just refresh-env` regenerate it unconditionally. The justfile sets `scripts/in-devenv` as its shell, so every recipe runs in the devenv environment. `just check` therefore works without an entered shell, as long as `just` and `devenv` are on `PATH`.
+The script regenerates that snapshot with `devenv print-dev-env` when the snapshot is missing or older than `devenv.yaml`, `devenv.lock`, a top-level `*.nix` file or `web/package-lock.json`, whose packages the snapshot links into `web/node_modules`. `scripts/in-devenv --refresh` and `just refresh-env` regenerate it unconditionally. The justfile sets `scripts/in-devenv` as its shell, so local recipes run in the devenv environment. `just check` therefore works without an entered shell, as long as `just` and `devenv` are on `PATH`.
 
 The flake's only dev shell is `.#android`, for `x86_64-linux`. It holds the Android SDK (platform 37.0, build-tools 36.0.0, platform-tools 37.0.1), Gradle 9 and JDK 17. `just android-test` and `just android-install` enter it themselves. Use `nix develop .#android` to work in it directly.
 
@@ -199,9 +199,16 @@ Run `just check` for the full local suite. To reproduce one hosted partition in 
 it lists top-level tests, examples and fuzz seeds in the compiled binary and distributes them by estimated duration, breaking ties by name.
 Each binary keeps the eight-minute hang guard. Every shard checks for leaked tmux sockets.
 
-The test runners use a small Nix shell with the same Go and SQLite settings as devenv. One runner seeds a cache
-of compiled dependencies and compressed module downloads on a miss. This includes the largest race-test builds.
-The repository checks keep a separate lint and build cache. Both are keyed by toolchain and dependency inputs. Tests run on every push even on cache hits.
+Hosted checks use pinned Nix shells. `nix/ci-repository.nix` takes the check tools, environment and web
+dependencies from `devenv-base.nix`. Each repository step sources the shell before calling `just`, so
+`scripts/in-devenv` can run the recipe directly. `nix/ci-tests.nix` selects the smaller set needed by the Go
+test runners. Both use the developer shell's Go and SQLite settings.
+
+The repository job caches compressed Go module downloads for all runners. It also saves its own build and
+lint caches. Only `integration-0` primes and saves the largest race and coverage builds. When tracked Go files
+change, each job restores the latest compatible cache for its toolchain and dependencies. The two writers
+trim old entries and save the updated caches under the new source key. Exact hits skip saving. Every run
+still executes the checks and tests.
 
 The flake seeds the Go compiler cache from the pinned toolchain, vendored packages and generated protocol.
 CI caches its Nix export by exact store path. Building the deployment binaries produces a separate compiler

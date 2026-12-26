@@ -678,10 +678,10 @@ func startPane(t *testing.T, client *tmuxctl.Client, command string) string {
 	return strings.TrimSpace(out)
 }
 
-// splitPane adds a detached pane running command to the window of pane and returns its ID.
-func splitPane(t *testing.T, client *tmuxctl.Client, pane, command string) string {
+// splitPane adds an idle detached pane to the window of pane and returns its ID.
+func splitPane(t *testing.T, client *tmuxctl.Client, pane string) string {
 	t.Helper()
-	out, err := client.Run(t.Context(), "split-window", "-d", "-P", "-F", "#{pane_id}", "-t", pane, command)
+	out, err := client.Run(t.Context(), "split-window", "-d", "-P", "-F", "#{pane_id}", "-t", pane, "sleep 300")
 	if err != nil {
 		t.Fatalf("split-window: %v", err)
 	}
@@ -1505,7 +1505,7 @@ func TestOrrerydDrivesHooksEndToEnd(t *testing.T) {
 	// leaked one would notify from that pane. A sentinel session in a second pane then waits for permission and notifies
 	// exactly once, and its waiting state marks the sentinel applied. orreryd reads registry entries in order, so the
 	// summarizer's entry was read before the sentinel's.
-	sentinelPane := splitPane(t, client, pane, "sleep 300")
+	sentinelPane := splitPane(t, client, pane)
 	summarizer := startClaudeSession(t, client, dir, pane, project,
 		protocol.EnvSummarizer+"="+protocol.SummarizerValue)
 	summarizer.appendTranscript(t,
@@ -1580,18 +1580,22 @@ func TestOrrerydForgetsPaneOnSessionEnd(t *testing.T) {
 	pane := startPane(t, client, "sleep 300")
 	daemon, _, dir := startSummaryDaemon(t, name, gatedFakeClaudeScript)
 	session := startClaudeSession(t, client, dir, pane, dir)
-	session.appendTranscript(t, exampleTranscript)
 
-	// The busy entry starts the pane's summary run, which the fake holds, and the idle entry's request waits behind it.
-	// The session's end forgets the pane while the run is held, and the run is released only then, so it finishes for a
-	// forgotten pane.
-	session.setStatus(t, paneregistry.StatusBusy, "")
+	// The pane can show working before the summary has read the transcript. Wait for the fake to start
+	// before finishing the turn, so the idle request queues behind a run held through SessionEnd.
+	session.submitPrompt(t)
 	waitForOption(t, daemon, client, pane, protocol.OptionState, string(protocol.StateWorking))
-	session.appendTranscript(t, assistantTextLine(t, exampleLastMessage))
-	session.setStatus(t, paneregistry.StatusIdle, "")
+	fakeTool{dir: dir}.waitForStarted(t, 1)
+	session.finishTurn(t, exampleLastMessage)
 	waitForOption(t, daemon, client, pane, protocol.OptionState, string(protocol.StateDone))
 	session.end(t)
 	waitForOption(t, daemon, client, pane, protocol.OptionState, "")
+
+	// The host clears the state before calling Forget. It applies pane updates serially, so seeing a
+	// subsequent update on another pane proves that Forget has finished without rebinding this pane.
+	sentinel := splitPane(t, client, pane)
+	startClaudeSession(t, client, dir, sentinel, dir).requestPermission(t)
+	waitForOption(t, daemon, client, sentinel, protocol.OptionState, string(protocol.StateWaiting))
 
 	writeFile(t, filepath.Join(dir, summaryReleaseFile), "", 0o600)
 	// Once the controller's node has logged that it dropped the run's reply, the run can write nothing, and the Stop's

@@ -11,6 +11,11 @@
 
 set -eu
 
+# Repository CI already sourced the pinned shell before starting just.
+if [ "${ORRERY_CI_REPOSITORY:-}" = 1 ] && [ "${1:-}" != --refresh ]; then
+    exec bash "$@"
+fi
+
 snapshot=.devenv-shell-env.sh
 tmp=.devenv-shell-env.sh.tmp
 callerPath=$PATH

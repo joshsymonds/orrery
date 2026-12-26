@@ -20,17 +20,14 @@ in
   env.ORRERY_REVIEW_TYPESCRIPT = "${pkgs.typescript_5}/lib/node_modules/typescript/lib/typescript.js";
   packages = [
     pkgs.buf
-    pkgs.delve
     pkgs.esbuild
     pkgs.git
     pkgs.go_1_27
     pkgs.golangci-lint
     pkgs.goose
-    pkgs.gopls
     pkgs.jq
     pkgs.just
     pkgs.nodejs
-    pkgs.nixd
     # The store migration tests create private, socket-only PostgreSQL clusters.
     pkgs.postgresql_18
     pkgs.procps
@@ -41,12 +38,10 @@ in
     pkgs.protoc-gen-go
     # The PostgreSQL store's scripts and their tests use psycopg.
     (pkgs.python3.withPackages (ps: [ps.psycopg]))
-    pkgs.pyright
     pkgs.ripgrep
     pkgs.sqlc
     pkgs.tmux
     pkgs.typescript
-    pkgs.typescript-language-server
     pkgs.util-linux
     protoc-gen-connect-kotlin
   ];

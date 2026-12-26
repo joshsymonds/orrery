@@ -994,8 +994,10 @@ func TestScheduleLoopWakesForDueRunsAndChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = driven.Close() })
-	rig.cfg.Clock = driven
 	rig.create(alphaSession, &orreryv1.SchedulesCreateRequest{Timing: &orreryv1.ScheduleTiming{After: "1d"}})
+	// Start with a persisted schedule and no pending wake from creating it.
+	rig.restart()
+	rig.cfg.Clock = driven
 	ctx, stop := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() { defer close(done); rig.Run(ctx) }()
