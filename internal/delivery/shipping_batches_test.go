@@ -1011,6 +1011,9 @@ func TestCombinationReusesItsSource(t *testing.T) {
 	if !y.state(b.Id).accepted(y.state(b.Id).Candidates[0]) {
 		t.Fatalf("the reused result does not count: %v %v", y.state(b.Id).Candidates, y.state(b.Id).Reviews)
 	}
+	if taken := y.view("list").Batches[0].Checks; taken != 1 {
+		t.Fatalf("the queue reports %d checks for a combination that ran only its interface check", taken)
+	}
 }
 
 // A reader of the queue waits for the next decision instead of asking again,

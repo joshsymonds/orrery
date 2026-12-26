@@ -1,0 +1,457 @@
+package delivery
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/joshsymonds/orrery/internal/delivery/acceptance"
+	"github.com/joshsymonds/orrery/internal/delivery/workspace"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+)
+
+// ran counts how often commands appended a line to a file.
+func (y *yard) ran(name string) int {
+	y.t.Helper()
+	data, err := os.ReadFile(y.target(name))
+	if err != nil && !os.IsNotExist(err) {
+		y.t.Fatal(err)
+	}
+	return strings.Count(string(data), "\n")
+}
+
+// waking counts the executions that a record has started or queued for a cause.
+func (y *yard) waking(id, cause string) int {
+	y.t.Helper()
+	n := 0
+	for _, i := range y.state(id).Invocations {
+		if strings.HasPrefix(i.Cause, cause) {
+			n++
+		}
+	}
+	return n
+}
+
+// Hosted CI can test only what was published. It starts once, when the first
+// write is confirmed, however long the Release waited for its Shipper before
+// and whichever controller continues it.
+func TestHostedChecksFollowPublication(t *testing.T) {
+	y := newYard(t)
+	y.policy["hosted"] = []any{map[string]string{"id": "ci", "command": "echo ran >> " + y.target("hosted")}}
+	y.singleton(shippedList, "app")
+	if y.state("list").release("list-candidate").GetExecution() == "" {
+		t.Fatal("the Release has no Shipper to wait for")
+	}
+	if view := y.view("list"); y.ran("hosted") != 0 || len(view.Hosted) != 1 || view.Hosted[0].State != pending {
+		t.Fatalf("hosted CI ran %d times before anything was published: %v", y.ran("hosted"), view.Hosted)
+	}
+	y.Controller = y.restarted()
+	y.publish("list")
+	y.settle()
+	y.Controller = y.restarted()
+	y.settle()
+	if view := y.view("list"); y.ran("hosted") != 1 || view.Hosted[0].State != passed {
+		t.Fatalf("hosted CI ran %d times after publication: %v", y.ran("hosted"), view.Hosted)
+	}
+}
+
+// restarted is a new controller over the same records.
+func (y *yard) restarted() *Controller {
+	next := New(y.db, nil, y.dir, "local", y.log, nil)
+	next.now = y.Controller.now
+	return next
+}
+
+// A combination's late hosted failure goes to one Engineer whose Design is
+// still open. Once every Design is Delivered it is history and wakes nobody.
+func TestLateHostedFailureFindsAnOpenDesign(t *testing.T) {
+	y := newYard(t)
+	first, second := y.target("first"), y.target("second")
+	wait := func(gate string) string { return "until test -e " + gate + "; do sleep 0.01; done; exit 1" }
+	release := func(gate string) {
+		if err := os.WriteFile(gate, nil, 0o600); err != nil {
+			t.Error(err)
+		}
+	}
+	t.Cleanup(func() { release(first); release(second); y.Wait() })
+	y.policy["hosted"] = []any{
+		map[string]string{"id": "first", "command": wait(first)},
+		map[string]string{"id": "second", "command": wait(second)},
+	}
+	id := y.pair()
+	y.accept(id)
+	// The hosted commands run on, so nothing here can wait for quiet.
+	turn := func() {
+		for range 6 {
+			for _, record := range []string{id, "list", "notes", laneID(y.repo)} {
+				y.pass(record)
+			}
+		}
+	}
+	for y.state(id).release(id+"-1").GetExecution() == "" {
+		turn()
+	}
+	y.publish(id)
+	turn()
+	members := y.lane().Batches[0].Members
+	open, last := members[0].Design, members[1].Design
+	deliver := func(design string) {
+		y.edit(design, func(s *state) { s.Delivered = &v1.Fulfillment{Explanation: "It works"} })
+	}
+	ended := func(name string) bool {
+		return y.state(id).attempt(hostedOrigin+"/"+id+"-1/"+name).GetEnded() != 0
+	}
+	const cause = "hosted check failed"
+	deliver(last)
+	release(first)
+	for !ended("first") {
+		turn()
+	}
+	turn()
+	if y.waking(open, cause) != 1 || y.waking(last, cause) != 0 {
+		t.Fatalf("want the open Design's Engineer: %d there, %d at the Delivered one",
+			y.waking(open, cause), y.waking(last, cause))
+	}
+	deliver(open)
+	release(second)
+	for !ended("second") {
+		turn()
+	}
+	turn()
+	if y.waking(open, cause) != 1 || y.waking(last, cause) != 0 {
+		t.Fatal("a failure after closure woke a Delivered Design")
+	}
+	kept := 0
+	for _, design := range []string{open, last} {
+		for _, o := range y.state(design).Observations {
+			if o.Origin == hostedOrigin && o.GetExitCode() == 1 {
+				kept++
+			}
+		}
+	}
+	if kept != 2 {
+		t.Fatalf("want each late result kept once, got %d", kept)
+	}
+}
+
+// signer stands in for the project's own signing and counts what it was asked to sign.
+type signer struct {
+	fail error
+	made []acceptance.Proposal
+}
+
+const signature = "gpgsig -----BEGIN SSH SIGNATURE-----\n example\n -----END SSH SIGNATURE-----\n"
+
+func (g *signer) Suitable(ctx context.Context, repository, policy, revision string) (bool, error) {
+	if workspace.Object(ctx, repository, policy, policyFile) == "" {
+		return false, errors.New("no policy at " + policy)
+	}
+	body, err := exec.CommandContext(ctx, "git", "-C", repository, "cat-file", "commit", revision).Output()
+	return strings.Contains(string(body), "gpgsig "), err
+}
+
+func (g *signer) Prepare(ctx context.Context, _ string, p acceptance.Proposal) (string, error) {
+	if g.fail != nil {
+		return "", g.fail
+	}
+	g.made = append(g.made, p)
+	return signedCommit(ctx, p.Repository, p.Tree, p.Base, p.Revision)
+}
+
+// signedCommit retains a commit with a signature header, which any other tool would have to verify.
+func signedCommit(ctx context.Context, repo, tree string, parents ...string) (string, error) {
+	text := "tree " + tree + "\n"
+	for _, parent := range parents {
+		text += "parent " + parent + "\n"
+	}
+	who := "Owner <owner@example.test> 1700000000 +0000\n"
+	cmd := exec.CommandContext(ctx, "git", "-C", repo, "hash-object", "-t", "commit", "-w", "--stdin")
+	cmd.Stdin = strings.NewReader(text + "author " + who + "committer " + who + signature + "\nRelease\n")
+	out, err := cmd.Output()
+	if err != nil {
+		return "", err
+	}
+	revision := strings.TrimSpace(string(out))
+	return revision, workspace.Pin(ctx, repo, revision)
+}
+
+func (y *yard) sign(tree string, parents ...string) string {
+	y.t.Helper()
+	revision, err := signedCommit(y.t.Context(), y.repo, tree, parents...)
+	if err != nil {
+		y.t.Fatal(err)
+	}
+	return revision
+}
+
+// counted is a local check that leaves a line for each run.
+func (y *yard) counted(name string) { y.policy["local"] = []string{"echo ran >> " + y.target(name)} }
+
+// A signed Candidate ships as it is, with the checks and the Review that it has.
+func TestSignedCandidateShipsUnchanged(t *testing.T) {
+	y := newYard(t)
+	y.counted("count")
+	g := new(signer)
+	y.Integrator = g
+	y.agree()
+	plain := y.commit(y.base, map[string]string{"list": shippedList})
+	signed := y.sign(y.git("rev-parse", plain+"^{tree}"), y.base)
+	y.design("list", signed, nil)
+	y.settle()
+	y.publish("list")
+	y.settle()
+	s := y.state("list")
+	if b := y.lane().Batches[0]; b.Host != "list" || b.Revision != signed || !s.release("list-candidate").Released {
+		t.Fatalf("want the Candidate itself released: %v", b)
+	}
+	if len(g.made) != 0 || y.ran("count") != 1 || len(s.Reviews) != 1 {
+		t.Fatalf("repeated work: %d signatures, %d checks, %d Reviews", len(g.made), y.ran("count"), len(s.Reviews))
+	}
+}
+
+// An accepted Candidate that cannot be published as it is gets a signed commit first. Only that commit is checked,
+// reviewed and published. A signer that is away delays the work and says so.
+func TestUnsignedCandidateIsAcceptedAgainSigned(t *testing.T) {
+	y := newYard(t)
+	y.counted("count")
+	g := &signer{fail: errors.New("the signing key is away")}
+	y.Integrator = g
+	y.agree()
+	plain := y.commit(y.base, map[string]string{"list": shippedList})
+	y.design("list", plain, nil)
+	for range 3 {
+		y.pass("list")
+		y.pass(laneID(y.repo))
+		y.Wait()
+	}
+	id := y.lane().Batches[0].Id
+	gate := y.gate(id)
+	try := func() error {
+		gate.Lock()
+		defer gate.Unlock()
+		return y.assemble(t.Context(), y.state(id))
+	}
+	for range 2 {
+		refusedWith(t, try(), "the signing key is away")
+	}
+	if s := y.state(id); len(s.Candidates) != 0 || !strings.Contains(s.combination().Detail, "key is away") ||
+		y.notices(id, "combination not assembled") != 1 {
+		t.Fatalf("the owner should see once what is missing: %v", s.combination())
+	}
+	g.fail = nil
+	y.settle()
+	k := y.state(id).Candidates[0]
+	if !strings.Contains(y.git("cat-file", "commit", k.Revision), "gpgsig ") || k.Revision == plain {
+		t.Fatalf("the subject is not the signed commit: %v", k)
+	}
+	if y.state(id).release(k.Submission.Id) != nil {
+		t.Fatal("the signed commit inherited the source's acceptance")
+	}
+	y.accept(id)
+	y.settle()
+	y.publish(id)
+	y.settle()
+	r := y.state("list").release("list-candidate")
+	if !r.GetReleased() || r.Revision != k.Revision || len(g.made) != 1 {
+		t.Fatalf("want the one signed commit released, signed %d times: %v", len(g.made), r)
+	}
+	// One run on the source and one on the exact commit that ships.
+	if y.ran("count") != 2 || len(y.state("list").Reviews) != 1 || len(y.state(id).Reviews) != 1 {
+		t.Fatalf("%d checks", y.ran("count"))
+	}
+}
+
+// The one Engineer's correction of a conflict is signed too, and the signed commit is what is accepted.
+func TestCorrectionIsSigned(t *testing.T) {
+	y := newYard(t)
+	y.together()
+	g := new(signer)
+	y.Integrator = g
+	y.agree()
+	first := y.commit(y.base, map[string]string{"notes": "one\n"})
+	second := y.commit(y.base, map[string]string{"notes": "two\n"})
+	y.design("first", first, nil)
+	y.design("second", second, nil)
+	y.settle()
+	id := y.lane().Batches[0].Id
+	if len(g.made) != 0 || y.waking(id, assemblyConflict) != 1 {
+		t.Fatalf("want one Engineer and no signature for a conflict: %v", y.state(id).Invocations)
+	}
+	merged := y.resolved(id, first, second, map[string]string{"list": shippedList})
+	y.settle()
+	y.publish(id)
+	y.settle()
+	s := y.state(id)
+	k := s.candidate("merged")
+	if len(g.made) != 1 || g.made[0].Revision != merged || k.Revision == merged ||
+		k.Constituents[combinationChange] != merged || y.state("first").release("first-candidate").Revision != k.Revision {
+		t.Fatalf("want the signed correction released: %v", k)
+	}
+}
+
+// measured records what an agent of a Design ran and what it reported about its Change, as a capture and an
+// Observation do.
+func (y *yard) measured(design, change, revision, output string) {
+	y.t.Helper()
+	y.edit(design, func(s *state) {
+		exit, actor := int32(0), s.change(change).Engineer
+		about := &v1.Evidence{Subject: subject(changeKind, change), Text: output, Blueprints: []string{"empty"}}
+		s.Attempts = append(s.Attempts, &v1.CommandAttempt{
+			Id: change + "-run", Actor: actor, Origin: workspaceCapture, Started: 1, Ended: 2, Execution: "gone",
+			Observation: change + "-run", Status: status(passed, "completed", "", 2),
+			Manifest: &v1.InputManifest{Revision: revision, Argv: []string{"./measure"}},
+		})
+		s.Observations = append(s.Observations, &v1.Observation{
+			Id: change + "-run", Attempt: change + "-run", Actor: actor, Origin: workspaceCapture, Revision: revision,
+			Argv: []string{"./measure"}, ExitCode: &exit, Evidence: about,
+		}, &v1.Observation{
+			Id: change + "-report", Actor: actor, Origin: "reported", Revision: revision,
+			Evidence: &v1.Evidence{
+				Subject: subject(changeKind, change), Text: "Fast enough.", Observations: []string{change + "-run"},
+			},
+		})
+	})
+}
+
+// evidenceFor is what an adjudicating Reviewer of a record's last Candidate reads under an Observation's ID.
+func (y *yard) evidenceFor(id, observation string) *v1.Design {
+	y.t.Helper()
+	s := y.state(id)
+	reader := &v1.Invocation{Role: reviewer, ReviewTask: &v1.ReviewTask{Stage: materiality}}
+	out := &v1.InspectResponse{Design: new(v1.Design)}
+	if _, err := y.reviewEvidence(y.t.Context(), s, reader, out, &v1.InspectRequest{Id: observation}); err != nil {
+		y.t.Fatal(err)
+	}
+	return out.Design
+}
+
+// Reviewers of a combination can judge whether what was measured on a source still applies. It is attributed to its
+// source and revision, and it stands in for no check and no Review.
+func TestCombinationReadsItsSourcesEvidence(t *testing.T) {
+	y := newYard(t)
+	y.together()
+	y.agree()
+	long := strings.Repeat("12 ms\n", 100)
+	list := y.commit(y.base, map[string]string{"list": shippedList})
+	y.design("list", list, func(d *v1.Design) {
+		d.Changes[0].Commission.Target = targetAccepted
+		d.Changes = append(d.Changes, &v1.Change{
+			Commission: &v1.Commission{Id: "unrelated", Owned: []string{"else"}}, Generation: 1, Engineer: "other",
+		})
+		d.Invocations = append(d.Invocations, &v1.Invocation{Id: "other", Role: engineer, State: ended})
+	})
+	y.measured("list", "list-change", list, long)
+	y.measured("list", "unrelated", list, "Not shipped here.")
+	y.edit("list", func(s *state) { s.Changes[0].Commission.Target = "" })
+	y.design("notes", y.commit(y.base, map[string]string{"notes": "two notes\n"}), nil)
+	y.settle()
+	id := y.lane().Batches[0].Id
+
+	d := y.evidenceFor(id, "list/list-change-run")
+	if len(d.Observations) != 1 || len(d.Attempts) != 1 {
+		t.Fatalf("the combination's Reviewer cannot read what was measured on its source: %v", y.state(id).Observations)
+	}
+	o := d.Observations[0]
+	if o.Evidence.Text != long || o.Revision != list || o.Actor != "list-engineer" ||
+		o.Evidence.Blueprints[0] != "list.empty" || d.Attempts[0].Manifest.Revision != list {
+		t.Fatalf("the evidence lost its output or its origin: %v", d)
+	}
+	if d = y.evidenceFor(id, "list/list-change-report"); d.Observations[0].Evidence.Observations[0] != o.Id {
+		t.Fatalf("the report does not lead to its measurement: %v", d.Observations[0])
+	}
+	for _, o := range y.state(id).Observations {
+		if strings.Contains(o.Id, "unrelated") {
+			t.Fatalf("evidence about another Change came along: %v", o)
+		}
+	}
+	view, err := y.acceptanceView(t.Context(), y.state(id), y.state(id).Candidates[0].Submission.Id)
+	if err != nil || view.Accepted || y.state(id).release(view.Candidate) != nil {
+		t.Fatalf("evidence from a source accepted the combination: %v, %v", view, err)
+	}
+	for _, item := range view.Items {
+		if item.Observation == o.Id {
+			t.Fatalf("evidence from a source counts as %v", item)
+		}
+	}
+}
+
+// What was measured while an Engineer corrected a conflict is still there when main moves and the sources are combined
+// again. Each fact comes along once.
+func TestMovedMainKeepsTheCorrectionsEvidence(t *testing.T) {
+	y := newYard(t)
+	y.together()
+	y.agree()
+	first := y.commit(y.base, map[string]string{"notes": "one\n"})
+	second := y.commit(y.base, map[string]string{"notes": "two\n"})
+	y.design("first", first, nil)
+	y.design("second", second, nil)
+	y.measured("first", "first-change", first, "12 ms")
+	y.settle()
+	id := y.lane().Batches[0].Id
+	y.design("list", y.commit(y.base, map[string]string{"list": shippedList}), nil)
+	y.settle()
+	y.publish("list")
+	merged := y.resolved(id, first, second, nil)
+	y.measured(id, combinationChange, merged, "14 ms")
+	y.settle()
+	y.wantStates("dissolved first second; released list; active first second")
+	again := y.lane().Batches[2].Id
+	carried := y.state(again).Observations
+	got := make([]string, 0, len(carried))
+	for _, o := range carried {
+		got = append(got, o.Id)
+	}
+	want := []string{
+		"first/first-change-run", "first/first-change-report", id + "/combination-run", id + "/combination-report",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("the new combination has evidence %v, want %v", got, want)
+	}
+}
+
+// Main gains only prose. The new revision still owes every mandatory check and its own Review, once each. What was
+// measured on the source is there to be judged, so nobody is started to measure it again.
+func TestProseOnlyMoveRepeatsOnlyWhatIsOwed(t *testing.T) {
+	y := newYard(t)
+	y.counted("count")
+	y.policy["base"] = "refs/heads/main"
+	y.agree()
+	list := y.commit(y.base, map[string]string{"list": shippedList})
+	y.write("README", "How to list\n")
+	y.git("add", "-A")
+	y.git("commit", "-qm", "Explain")
+	y.design("list", list, func(d *v1.Design) { d.Changes[0].Commission.Target = targetAccepted })
+	y.measured("list", "list-change", list, "12 ms")
+	y.edit("list", func(s *state) { s.Changes[0].Commission.Target = "" })
+	y.settle()
+	id := y.lane().Batches[0].Host
+	if id == "list" {
+		t.Fatal("the stale revision would ship as it is")
+	}
+	y.Controller = y.restarted()
+	y.accept(id)
+	y.settle()
+	y.publish(id)
+	y.settle()
+	s := y.state(id)
+	revision := s.Candidates[0].Revision
+	if r := y.state("list").release("list-candidate"); !r.GetReleased() || r.Revision != revision || revision == list {
+		t.Fatalf("want the assembled revision released: %v", r)
+	}
+	if y.ran("count") != 2 || len(s.Reviews) != 1 || len(y.state("list").Reviews) != 1 {
+		t.Fatalf("%d checks and %d Reviews", y.ran("count"), len(s.Reviews))
+	}
+	for _, i := range s.Invocations {
+		if i.Role == engineer && i.Cause != "assembly" {
+			t.Fatalf("started an Engineer for %q", i.Cause)
+		}
+	}
+	d := y.evidenceFor(id, "list/list-change-run")
+	if len(d.Observations) != 1 || d.Observations[0].Revision != list {
+		t.Fatalf("the measurement is not attributed to its source: %v", d.Observations)
+	}
+}

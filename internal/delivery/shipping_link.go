@@ -277,7 +277,7 @@ func (l *lane) latest(m *v1.ShippingMember) *v1.ShippingBatch {
 // hosted result, no decision about its health and no destination that returns.
 func (l *lane) over(b *v1.ShippingBatch, host *state, r *v1.Release, designs []*state) bool {
 	if slices.ContainsFunc(host.Attempts, func(a *v1.CommandAttempt) bool {
-		return a.Origin == hostedOrigin && a.Ended == 0
+		return a.Origin == hostedOrigin && a.Started != 0 && a.Ended == 0
 	}) {
 		return false
 	}
@@ -400,8 +400,17 @@ func (s *state) publishedRevision(id string) string {
 	return cmp.Or(s.release(id).GetRevision(), s.candidate(id).GetRevision())
 }
 
-// startHosted begins the checks that run beside a rollout. None of them holds
-// it back, and each result is recorded whenever it arrives.
+// sourcePublished reports whether the first write of a Release was confirmed.
+// A project that publishes its source has that as its first destination.
+func (s *state) sourcePublished(candidate string) bool {
+	return slices.ContainsFunc(s.release(candidate).GetAttempts(), func(e *v1.Effect) bool {
+		return e.Confirmed && !e.Rollback
+	})
+}
+
+// startHosted records the checks that run beside a rollout, under the policy
+// that planned it. Each waits until the source is published. None of them
+// holds the rollout back, and each result is recorded whenever it arrives.
 func (c *Controller) startHosted(s *state, r *v1.Release, k *v1.Candidate, policy *shippingPolicy) {
 	now := c.now().UnixMilli()
 	for _, h := range policy.Hosted {
@@ -441,10 +450,9 @@ func (c *Controller) hostedResult(s *state, a *v1.CommandAttempt, o *v1.Observat
 	s.inform(ch, o.Id, "hosted check failed at "+o.Revision)
 }
 
-// routeHosted passes a combination's failed hosted checks to the Change that
-// answers for it, once.
+// routeHosted passes a combination's failed hosted checks to the one Change
+// that answers for it, once.
 func (c *Controller) routeHosted(ctx context.Context, host *state, b *v1.ShippingBatch) error {
-	m := b.Members[len(b.Members)-1]
 	for _, a := range host.Attempts {
 		if a.Origin != hostedOrigin || a.Ended == 0 {
 			continue
@@ -454,28 +462,67 @@ func (c *Controller) routeHosted(ctx context.Context, host *state, b *v1.Shippin
 			continue
 		}
 		failure := proto.CloneOf(host.Observations[n])
-		if err := c.restoreOutput(ctx, host, failure); err != nil {
-			return err
-		}
-		failure.Id = b.Id + "/" + failure.Id
-		err := c.change(ctx, m.Design, func(s *state) bool {
-			if slices.ContainsFunc(s.Observations, func(o *v1.Observation) bool { return o.Id == failure.Id }) {
-				return false
-			}
-			failure.Attempt, failure.Generation = "", s.Generation
-			failure.Evidence.Subject = subject(candidateKind, m.Candidate)
-			s.Observations = append(s.Observations, failure)
-			c.history(s, controllerActor, "", "hosted check failed", failure.Id, failure.Evidence.Subject)
-			if ch := s.change(s.candidate(m.Candidate).GetAssembler()); ch != nil && !s.closed() {
-				s.inform(ch, failure.Id, "hosted check failed at "+failure.Revision)
-			}
-			return true
-		})
+		routed := b.Id + "/" + failure.Id
+		m, err := c.answerable(ctx, b, routed)
 		if err != nil {
 			return err
 		}
+		if m == nil {
+			continue
+		}
+		if problem := c.restoreOutput(ctx, host, failure); problem != nil {
+			return problem
+		}
+		failure.Id = routed
+		record := func(s *state) bool { return c.hostedFailure(s, m, failure) }
+		if problem := c.change(ctx, m.Design, record); problem != nil {
+			return problem
+		}
 	}
 	return nil
+}
+
+// answerable is the last source whose Design is still open. When all have
+// closed, the last one keeps the result as history. It is nil once any of them
+// has the result.
+func (c *Controller) answerable(
+	ctx context.Context,
+	b *v1.ShippingBatch,
+	failure string,
+) (*v1.ShippingMember, error) {
+	last := b.Members[len(b.Members)-1]
+	var open *v1.ShippingMember
+	for _, m := range slices.Backward(b.Members) {
+		s, err := c.load(ctx, m.Design)
+		if err != nil {
+			return nil, err
+		}
+		if s.observed(failure) {
+			return nil, nil //nolint:nilnil // It was routed before, perhaps to a Design that closed since.
+		}
+		if open == nil && !s.closed() {
+			open = m
+		}
+	}
+	return cmp.Or(open, last), nil
+}
+
+func (s *state) observed(id string) bool {
+	return slices.ContainsFunc(s.Observations, func(o *v1.Observation) bool { return o.Id == id })
+}
+
+func (c *Controller) hostedFailure(s *state, m *v1.ShippingMember, failure *v1.Observation) bool {
+	if s.observed(failure.Id) {
+		return false
+	}
+	failure.Attempt, failure.Generation = "", s.Generation
+	failure.Evidence.Subject = subject(candidateKind, m.Candidate)
+	s.Observations = append(s.Observations, failure)
+	c.history(s, controllerActor, "", "hosted check failed", failure.Id, failure.Evidence.Subject)
+	if ch := s.change(s.candidate(m.Candidate).GetAssembler()); ch != nil && !s.closed() {
+		s.inform(ch, failure.Id, "hosted check failed at "+failure.Revision)
+	}
+	return true
 }
 
 // relations are the judgements in force. A role can withdraw one, and a later

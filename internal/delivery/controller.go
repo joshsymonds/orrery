@@ -50,27 +50,30 @@ type Controller struct {
 	commandWake chan struct{}
 	// WorkerScope is the configured systemd-run path, set before Start.
 	WorkerScope string
-	db          *store.Store
-	steps       *enginehost.Steps
-	root, host  string
-	log         *slog.Logger
-	mu          sync.Mutex
-	locks       map[string]*lock
-	snapshots   map[string]chan struct{} // under mu, only during snapshot admission or cleanup
-	checking    sync.Map
-	lanes       sync.Map // lane ID to repository
-	shippable   sync.Map // Design ID to the digest of what its lane last read
-	artifacts   artifacts.Turns
-	underway    sync.Map // Rollouts whose activation or health check runs without the Design's gate
-	moves       sync.Map // Batch ID to the base that its lane was last told of
-	executions  sync.Map // live execution id to Design id, never an authority cache
-	wake        chan struct{}
-	dirty       map[string]bool // Design IDs under mu, empty ID requests full recovery
-	retryScan   chan struct{}
-	intervals   clock.Clock
-	cancel      context.CancelFunc
-	wg          sync.WaitGroup
-	now         func() time.Time
+	// Integrator prepares the commits that a project publishes, set before Start. Without one, every accepted revision
+	// can be published as it is.
+	Integrator Integrator
+	db         *store.Store
+	steps      *enginehost.Steps
+	root, host string
+	log        *slog.Logger
+	mu         sync.Mutex
+	locks      map[string]*lock
+	snapshots  map[string]chan struct{} // under mu, only during snapshot admission or cleanup
+	checking   sync.Map
+	lanes      sync.Map // lane ID to repository
+	shippable  sync.Map // Design ID to the digest of what its lane last read
+	artifacts  artifacts.Turns
+	underway   sync.Map // Rollouts whose activation or health check runs without the Design's gate
+	moves      sync.Map // Batch ID to the base that its lane was last told of
+	executions sync.Map // live execution id to Design id, never an authority cache
+	wake       chan struct{}
+	dirty      map[string]bool // Design IDs under mu, empty ID requests full recovery
+	retryScan  chan struct{}
+	intervals  clock.Clock
+	cancel     context.CancelFunc
+	wg         sync.WaitGroup
+	now        func() time.Time
 }
 
 type lock struct {

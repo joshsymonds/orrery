@@ -126,7 +126,17 @@ with the longest source timeout. The combined Candidate gets its own Review unde
 The sources keep their acceptance.
 
 A check that passed on the same revision, command and environment is not run again. The new Candidate gets an Observation
-that names the first one.
+that names the first one. The `checks` of a batch count only those that ran.
+
+What agents measured or reported about the sources comes along as Observations named `DESIGN/ID`, with their output,
+inputs and original revision. An earlier combination of a source adds what its own agents recorded. The Reviewers that
+adjudicate, and the Engineer of a conflict, judge whether each still applies and give a reason when they rely on one. It
+never satisfies a check or a Review, and Reviewers in discovery do not see it.
+
+A project that signs what it publishes supplies an [`Integrator`](shipping-acceptance.md#a-commit-that-the-project-prepared).
+A Candidate that is suitable already ships unchanged. Otherwise the batch becomes a combination of that one Candidate, and
+the prepared commit is what gets checked, reviewed and published. While no commit can be prepared, the batch's
+`detail` says why, the owner gets one notice and Orrery asks again.
 
 A merge conflict or a failed check starts **one** Engineer on the combination. The sources' Engineers are not
 disturbed. The correction may touch any path, and needs its own checks and verdict. The checks are those of the policy
@@ -169,8 +179,10 @@ result of a write is unknown, Orrery reads the destination and records the resul
 
 ## Hosted checks
 
-A `hosted` command starts with the rollout, on a clean checkout of the released revision. A failure goes to the Engineer
-who assembled the Candidate, with the tested revision. For a combination that is the last source in the batch. The project’s `local` and
+A `hosted` command starts once the first write of the Release is confirmed, on a clean checkout of the released revision.
+Hosted CI can test only what was published, so a project that publishes source puts that destination first. A failure goes
+to the Engineer who assembled the Candidate, with the tested revision. For a combination that is the last source in the
+batch whose Design is still open. When none is, the result is kept as history and wakes nobody. The project’s `local` and
 `interface` checks must pass before publication. A Design limited to acceptance starts neither. Historical
 agreements can still show retired commands. Those commands never become release checks.
 
@@ -190,5 +202,7 @@ the GitHub run of the revision and then follows it. It defines no stages, so Orr
 - A named package is tied to its source by the Engineer's submission and the Review. Orrery verifies its digest only.
 - A moved base is noticed at the next record change or before a write. No ref is watched.
 - A destination that is offline is looked for once a minute.
-- A changed revision gets fresh checks. No role can declare that earlier evidence covers it.
+- A changed revision gets fresh checks. No role can declare that earlier evidence covers a check or a Review.
+- When several Designs ship one identical Candidate commit without a combination, a hosted failure goes to the Design
+  that holds the Release, even if only another one is still open.
 - Finished batches stay in the queue's record. Nothing prunes them, or the packages kept for rollback.

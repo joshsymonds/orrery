@@ -235,6 +235,7 @@ if [ -n "$pkgs" ] || [ -n "$scan_runs" ]; then
     # still has room for lint, build and the other checks.
     record="$artifacts/test-budget.record"
     : >"$record"
+    inputs=$(scripts/test-budget.sh inputs)
     go_test() {
         env -u TMUX -u TMUX_PANE TMPDIR=/var/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" \
             scripts/test-deadline.sh go test -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -artifacts \
@@ -260,6 +261,7 @@ if [ -n "$pkgs" ] || [ -n "$scan_runs" ]; then
     fi
     # One line per package over its CPU budget. The check is advisory and exits 0 whatever the lines say.
     scripts/test-budget.sh check --lines "$artifacts/test-budget.lines" "$record"
+    scripts/test-budget.sh runs "$inputs" "$record" | tee -a "$artifacts/test-budget.lines"
     lines_file="$artifacts/test-budget.lines"
 else
     echo "check-changed: no Go package affected"

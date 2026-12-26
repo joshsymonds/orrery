@@ -970,10 +970,11 @@ func TestShippingHostedFailure(t *testing.T) {
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	revision := p.accepted(t, p.started(t, "list", "list"), repairList)
 	shipper := p.role(t, "list", "Shipper", "accepted")
-	pending := reached(t, hosted)
 	if e := shipper.act(t, "install", "publish", p.target).GetEffect(); !e.GetConfirmed() || e.Health != "healthy" {
 		t.Fatalf("pending hosted CI held the rollout: %v", e)
 	}
+	// Hosted CI starts from the publication and still runs while the Release completes.
+	pending := reached(t, hosted)
 	shipper.finish(t, "released", "Deployed while CI runs")
 	director := p.role(t, "list", "Director", "released")
 	view := p.shipping(t)

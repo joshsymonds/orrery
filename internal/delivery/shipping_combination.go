@@ -27,6 +27,45 @@ const (
 	assemblyConflict  = "assembly conflict"
 )
 
+// Integrator prepares the exact commit that a project publishes, before anything is checked or reviewed. A project
+// that signs its releases needs one, because a signature makes another commit.
+type Integrator interface {
+	// Suitable reports whether an accepted revision can be published unchanged. The policy is the approved commit that
+	// governs the batch.
+	Suitable(ctx context.Context, repository, policy, revision string) (bool, error)
+	// Prepare makes the commit to publish from a proposal and returns its full ID. The commit is in the repository
+	// already. It publishes nothing. Orrery asks again under the same proposal ID when it did not record the answer, and
+	// after an error.
+	Prepare(ctx context.Context, policy string, p acceptance.Proposal) (string, error)
+}
+
+// errUnprepared means that the commit to publish could not be made yet.
+var errUnprepared = errors.New("the commit to publish is not prepared")
+
+// prepare has the project's Integrator make the commit of a plan. It returns none when the plan's own result can be
+// published, or when the sources do not merge.
+func (c *Controller) prepare(ctx context.Context, s *state, l *acceptance.Ledger, in acceptance.Inputs,
+	plan acceptance.Plan,
+) (string, error) {
+	if c.Integrator == nil {
+		return "", nil
+	}
+	p, err := l.Propose(ctx, in, plan)
+	if err != nil || p.Conflict != nil {
+		return "", errors.Join(err)
+	}
+	policy := s.combination().PolicyRevision
+	suitable, err := c.Integrator.Suitable(ctx, p.Repository, policy, p.Revision)
+	if err != nil || suitable {
+		return "", errors.Join(err)
+	}
+	revision, err := c.Integrator.Prepare(ctx, policy, p)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", errUnprepared, err)
+	}
+	return revision, nil
+}
+
 func (s *state) acceptances() (*acceptance.Ledger, error) {
 	l := new(acceptance.Ledger)
 	if len(s.record.Acceptance) > 0 {
@@ -108,7 +147,8 @@ func (c *Controller) combine(ctx context.Context, b *v1.ShippingBatch, designs [
 		Commission: &v1.Commission{
 			Id: combinationChange, Blueprints: ids, Owned: []string{"."},
 			Objective: "Make the combined sources work together. Keep every source commit. " +
-				"Correct only what the combination needs.",
+				"Correct only what the combination needs. Observations named after a source were made there, on their " +
+				"own revision. Where one still applies, cite it and say why, instead of measuring again.",
 		},
 		Generation: 1, CommissionVersion: 1, Phase: reviewing,
 	}}
@@ -255,19 +295,22 @@ func (c *Controller) assemble(ctx context.Context, s *state) error {
 		return err
 	}
 	made, err := c.integrate(ctx, s, l, acceptance.Plan{ID: b.Id + "-1", Base: s.agreement().Base})
-	if errors.Is(err, acceptance.ErrStale) || errors.Is(err, acceptance.ErrNotAccepted) ||
-		errors.Is(err, acceptance.ErrHeld) || errors.Is(err, acceptance.ErrInput) {
-		return c.unassembled(ctx, s, err)
-	}
 	if err != nil {
-		return fmt.Errorf("assemble %s: %w", b.Id, err)
+		return c.notAssembled(ctx, s, err)
 	}
 	b.Detail = ""
 	if failure := s.keepLedger(l); failure != nil {
 		return failure
 	}
+	earlier, err := c.earlier(ctx, s)
+	if err != nil {
+		return err
+	}
+	if failure := c.carryEvidence(ctx, s, earlier); failure != nil {
+		return failure
+	}
 	if made.Conflict != nil {
-		return c.conflicted(ctx, s, ch, conflictText(made.Conflict))
+		return c.conflicted(ctx, s, ch, earlier, conflictText(made.Conflict))
 	}
 	author := &v1.Invocation{
 		Id: protocol.NewDeliverySession(engineer), Role: engineer, State: ended, Status: ready, Generation: 1,
@@ -284,15 +327,26 @@ func (c *Controller) assemble(ctx context.Context, s *state) error {
 	return c.save(ctx, s)
 }
 
-// conflicted has an Engineer make the combination that did not merge.
-func (c *Controller) conflicted(ctx context.Context, s *state, ch *v1.Change, text string) error {
-	last, err := c.lastResolution(ctx, s)
-	if err != nil {
-		return err
+// notAssembled tells a problem that somebody has to remove from one that only needs another attempt.
+func (c *Controller) notAssembled(ctx context.Context, s *state, problem error) error {
+	switch {
+	case errors.Is(problem, acceptance.ErrStale), errors.Is(problem, acceptance.ErrNotAccepted),
+		errors.Is(problem, acceptance.ErrHeld), errors.Is(problem, acceptance.ErrInput):
+		return c.unassembled(ctx, s, problem)
+	case errors.Is(problem, errUnprepared):
+		// The owner sees why, and the usual recovery asks again.
+		return errors.Join(problem, c.unassembled(ctx, s, problem))
+	default:
+		return fmt.Errorf("assemble %s: %w", s.id, problem)
 	}
+}
+
+// conflicted has an Engineer make the combination that did not merge.
+func (c *Controller) conflicted(ctx context.Context, s *state, ch *v1.Change, earlier *state, text string) error {
 	ch.Revision = s.agreement().Base
 	ch.Commission.Objective += " " + text
-	if last != "" {
+	if earlier != nil {
+		last := earlier.Candidates[len(earlier.Candidates)-1].Revision
 		ch.Commission.Objective += " An earlier correction of these sources, on an older base, is " + last + "."
 	}
 	c.history(s, controllerActor, "", assemblyConflict, text, subject(changeKind, ch.Commission.Id))
@@ -300,26 +354,26 @@ func (c *Controller) conflicted(ctx context.Context, s *state, ch *v1.Change, te
 	return c.save(ctx, s)
 }
 
-// lastResolution is the revision of an earlier combination of a source, which
-// its Engineer had to correct before the base moved.
-func (c *Controller) lastResolution(ctx context.Context, s *state) (string, error) {
+// earlier is the last combination that shares a source with this one and got as far as a Candidate, if any. Its
+// Engineer may have had to correct it before the base moved.
+func (c *Controller) earlier(ctx context.Context, s *state) (*state, error) {
 	l, err := c.loadLane(ctx, laneID(s.agreement().Repository))
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	for _, old := range slices.Backward(l.Batches) {
 		if old.Id == s.id || old.Host != old.Id || !sharesMember(old, s.combination()) {
 			continue
 		}
-		earlier, readErr := c.snapshot(ctx, old.Id)
+		before, readErr := c.load(ctx, old.Id)
 		if readErr != nil {
-			return "", readErr
+			return nil, readErr
 		}
-		if n := len(earlier.Candidates); n > 0 {
-			return earlier.Candidates[n-1].Revision, nil
+		if len(before.Candidates) > 0 {
+			return before, nil
 		}
 	}
-	return "", nil
+	return nil, nil //nolint:nilnil // Most combinations are the first of their sources.
 }
 
 // unassembled records why the sources cannot be integrated as they are. The
@@ -424,6 +478,9 @@ func (c *Controller) integrate(
 	}
 	plan.Sources = members(s.combination())
 	plan.Directory = filepath.Join(c.root, "assembly-"+plan.ID)
+	if plan.Prepared, err = c.prepare(ctx, s, l, in, plan); err != nil {
+		return acceptance.Assembly{}, err
+	}
 	made, err := l.Assemble(ctx, in, plan, c.now())
 	if err == nil && made.Conflict == nil {
 		c.cleanup(ctx, s.agreement().Repository, plan.Directory)
@@ -449,9 +506,16 @@ func (c *Controller) resolve(ctx context.Context, s *state, m *v1.Submission) er
 		}
 	}
 	plan := acceptance.Plan{ID: m.Id, Previous: previous, Base: s.agreement().Base, Resolution: k.Revision}
-	if _, err = c.integrate(ctx, s, l, plan); err != nil {
+	made, err := c.integrate(ctx, s, l, plan)
+	if errors.Is(err, errUnprepared) {
+		return stale(err.Error() + "; submit again")
+	}
+	if err != nil {
 		return invalid(err.Error())
 	}
+	// The constituent stays the Engineer's own commit.
+	k.Revision = made.Subject.Revision
+	s.change(combinationChange).Revision = k.Revision
 	k.Sources = s.combination().Members
 	return s.keepLedger(l)
 }
