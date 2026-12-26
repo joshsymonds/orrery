@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/delivery"
+	"github.com/joshsymonds/orrery/internal/delivery/peer"
 
 	"connectrpc.com/connect"
 
@@ -1142,9 +1143,14 @@ type sessionHost struct {
 	stopQuestions context.CancelFunc
 	questionsDone chan struct{}
 	// cron fires the cron jobs of the sessions. stopCron cancels its Run, which closes cronDone when it returns.
-	cron          *enginehost.CronScheduler
-	stopCron      context.CancelFunc
-	cronDone      chan struct{}
+	cron     *enginehost.CronScheduler
+	stopCron context.CancelFunc
+	cronDone chan struct{}
+	// schedules starts the conversations of the projects' schedules. stopSchedules cancels its Run, which closes
+	// schedulesDone when it returns.
+	schedules     *enginehost.Schedules
+	stopSchedules context.CancelFunc
+	schedulesDone chan struct{}
 	stopTitles    context.CancelFunc
 	titlesDone    chan struct{}
 	stopHeadlines context.CancelFunc
@@ -1203,6 +1209,7 @@ func newSessionHost(logger *slog.Logger) *sessionHost {
 		probesDone:       make(chan struct{}),
 		questionsDone:    make(chan struct{}),
 		cronDone:         make(chan struct{}),
+		schedulesDone:    make(chan struct{}),
 		serveDone:        make(chan error, 1),
 
 		// Without a store the client inbox has the empty registry and queue, and no handler parts (see wireStore).
@@ -1220,7 +1227,8 @@ func newSessionHost(logger *slog.Logger) *sessionHost {
 // passed, at its start, on each wake and at each row's moment, until stop (startDue). Each time a host becomes ready to
 // take work, its orphan step worktrees are swept (sweepOnReady). The cron scheduler fires each cron job of a
 // headless session when it is due, through the manager's DeliverCron, from one timer for the next due fire until stop
-// (startCron). The session titles write each headless session's missing title through haiku, at start and on each turn
+// (startCron), and the project schedules start a conversation for each run that is due (startSchedules). The session
+// titles write each headless session's missing title through haiku, at start and on each turn
 // end the store stores, until stop; the session headlines refresh each headless session's headline once its turns have
 // ended, at start and on each turn end, until stop; and the session closures judge each session whose turn ended done
 // (startTurnEnded). The manager stops idle sessions, until stop. With opts.gateway set, the limit prober probes each idle
@@ -1314,6 +1322,11 @@ func startSessions(
 		host.reconcile(ctx, logger, opts.holdReconcile, opts.flight, opts.flightNow)
 		host.startCallerEvents(ctx)
 		host.startCron(ctx)
+		host.startSchedules(ctx, enginehost.SchedulesConfig{
+			Store: st, Starter: host.manager, Host: hostName, Owner: host.delivery.OwnerPeer,
+			Session: func(ctx context.Context, id string) error { return peer.Authorize(ctx, stateDir, id) },
+			Clock:   opts.intervals, Route: router, Logger: logger,
+		})
 		sweepOnReady(ctx, opts, host.steps, logger)
 		host.startTurnEnded(ctx, st, haiku, opts.models, logger)
 		host.startDue(ctx, st, opts.dueNow, getenv, logger)
@@ -1330,6 +1343,7 @@ func startSessions(
 		cfg.Designs = host.delivery
 		cfg.Runs = host.delivery
 		cfg.Goals = host.cron.Goals
+		cfg.Schedules = host.schedules
 		cfg.OwnerPeer = host.delivery.OwnerPeer
 	}
 	return host.listenSessions(ctx, opts, st, cfg, getenv, logger)
@@ -1709,6 +1723,18 @@ func (h *sessionHost) startCron(ctx context.Context) {
 	}()
 }
 
+// startSchedules runs the project schedules that cfg describes until stop, and closes schedulesDone when their Run returns.
+// A run that is due already waits for its host as any later one does, so the Run leaves the start's mark (see startctx).
+func (h *sessionHost) startSchedules(ctx context.Context, cfg enginehost.SchedulesConfig) {
+	h.schedules = enginehost.NewSchedules(cfg)
+	var schedulesCtx context.Context
+	schedulesCtx, h.stopSchedules = context.WithCancel(startctx.Leave(ctx))
+	go func() {
+		defer close(h.schedulesDone)
+		h.schedules.Run(schedulesCtx)
+	}()
+}
+
 // startIdle runs the manager's stop of idle sessions until stop.
 func (h *sessionHost) startIdle(ctx context.Context) {
 	var idleCtx context.Context
@@ -1987,6 +2013,7 @@ func (h *sessionHost) shutdown() {
 			h.steps.BeginClose()
 			<-h.cronDone
 		})
+		h.stopSchedules()
 		h.stopTurnEnded()
 		h.phase("caller events", func() {
 			h.stopCallerEvents()
@@ -2006,6 +2033,10 @@ func (h *sessionHost) shutdown() {
 			h.stopWriter()
 			<-h.writerDone
 		})
+	}
+	if h.stopSchedules != nil {
+		// A run being started waits for its write whatever the context says, so it ends with the writer at the latest.
+		h.phase("project schedules", func() { <-h.schedulesDone })
 	}
 	if h.closeUsage != nil {
 		h.closeUsage()

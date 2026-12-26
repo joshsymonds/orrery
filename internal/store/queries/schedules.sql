@@ -12,6 +12,9 @@ SELECT * FROM project_schedules WHERE id = $1;
 -- name: ListSchedules :many
 SELECT * FROM project_schedules WHERE project_host = $1 AND project_dir = $2 ORDER BY created DESC, id;
 
+-- name: ListAllSchedules :many
+SELECT * FROM project_schedules ORDER BY created DESC, id;
+
 -- name: PlannedSchedules :many
 SELECT * FROM project_schedules WHERE due > 0 ORDER BY due, id;
 
@@ -32,5 +35,8 @@ WHERE runs.schedule_id = sqlc.arg(schedule_id)
 AND (sqlc.arg(before)::bigint = 0 OR runs.number < sqlc.arg(before)::bigint)
 ORDER BY runs.number DESC LIMIT sqlc.arg(count);
 
--- name: ScheduleOfRun :one
-SELECT schedule_id FROM project_schedule_runs WHERE session_id = $1;
+-- name: ScheduleRunNumber :one
+SELECT number FROM project_schedule_runs WHERE schedule_id = $1 AND session_id = $2;
+
+-- name: PanePlaces :many
+SELECT server, dir FROM sessions WHERE kind = '' AND host = $1 AND pane = $2 ORDER BY id;

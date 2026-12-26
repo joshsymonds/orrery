@@ -194,8 +194,8 @@ public  final class ScheduleOverrides extends
   private java.lang.String harness_;
   /**
    * <pre>
-   * The harness to use. Without it, a model override keeps the inherited harness unless routing.toml routes the model to
-   * another.
+   * The harness to use. An override that names another harness and no model takes that harness's default model. Without it,
+   * a model override keeps the inherited harness unless routing.toml routes the model to another.
    * </pre>
    *
    * <code>optional string harness = 3 [json_name = "harness"];</code>
@@ -207,8 +207,8 @@ public  final class ScheduleOverrides extends
   }
   /**
    * <pre>
-   * The harness to use. Without it, a model override keeps the inherited harness unless routing.toml routes the model to
-   * another.
+   * The harness to use. An override that names another harness and no model takes that harness's default model. Without it,
+   * a model override keeps the inherited harness unless routing.toml routes the model to another.
    * </pre>
    *
    * <code>optional string harness = 3 [json_name = "harness"];</code>
@@ -220,8 +220,8 @@ public  final class ScheduleOverrides extends
   }
   /**
    * <pre>
-   * The harness to use. Without it, a model override keeps the inherited harness unless routing.toml routes the model to
-   * another.
+   * The harness to use. An override that names another harness and no model takes that harness's default model. Without it,
+   * a model override keeps the inherited harness unless routing.toml routes the model to another.
    * </pre>
    *
    * <code>optional string harness = 3 [json_name = "harness"];</code>
@@ -234,8 +234,8 @@ public  final class ScheduleOverrides extends
   }
   /**
    * <pre>
-   * The harness to use. Without it, a model override keeps the inherited harness unless routing.toml routes the model to
-   * another.
+   * The harness to use. An override that names another harness and no model takes that harness's default model. Without it,
+   * a model override keeps the inherited harness unless routing.toml routes the model to another.
    * </pre>
    *
    * <code>optional string harness = 3 [json_name = "harness"];</code>
@@ -249,8 +249,8 @@ public  final class ScheduleOverrides extends
   }
   /**
    * <pre>
-   * The harness to use. Without it, a model override keeps the inherited harness unless routing.toml routes the model to
-   * another.
+   * The harness to use. An override that names another harness and no model takes that harness's default model. Without it,
+   * a model override keeps the inherited harness unless routing.toml routes the model to another.
    * </pre>
    *
    * <code>optional string harness = 3 [json_name = "harness"];</code>
@@ -261,8 +261,8 @@ public  final class ScheduleOverrides extends
   }
   /**
    * <pre>
-   * The harness to use. Without it, a model override keeps the inherited harness unless routing.toml routes the model to
-   * another.
+   * The harness to use. An override that names another harness and no model takes that harness's default model. Without it,
+   * a model override keeps the inherited harness unless routing.toml routes the model to another.
    * </pre>
    *
    * <code>optional string harness = 3 [json_name = "harness"];</code>
@@ -626,8 +626,8 @@ public  final class ScheduleOverrides extends
 
     /**
      * <pre>
-     * The harness to use. Without it, a model override keeps the inherited harness unless routing.toml routes the model to
-     * another.
+     * The harness to use. An override that names another harness and no model takes that harness's default model. Without it,
+     * a model override keeps the inherited harness unless routing.toml routes the model to another.
      * </pre>
      *
      * <code>optional string harness = 3 [json_name = "harness"];</code>
@@ -639,8 +639,8 @@ public  final class ScheduleOverrides extends
     }
     /**
      * <pre>
-     * The harness to use. Without it, a model override keeps the inherited harness unless routing.toml routes the model to
-     * another.
+     * The harness to use. An override that names another harness and no model takes that harness's default model. Without it,
+     * a model override keeps the inherited harness unless routing.toml routes the model to another.
      * </pre>
      *
      * <code>optional string harness = 3 [json_name = "harness"];</code>
@@ -652,8 +652,8 @@ public  final class ScheduleOverrides extends
     }
     /**
      * <pre>
-     * The harness to use. Without it, a model override keeps the inherited harness unless routing.toml routes the model to
-     * another.
+     * The harness to use. An override that names another harness and no model takes that harness's default model. Without it,
+     * a model override keeps the inherited harness unless routing.toml routes the model to another.
      * </pre>
      *
      * <code>optional string harness = 3 [json_name = "harness"];</code>
@@ -666,8 +666,8 @@ public  final class ScheduleOverrides extends
     }
     /**
      * <pre>
-     * The harness to use. Without it, a model override keeps the inherited harness unless routing.toml routes the model to
-     * another.
+     * The harness to use. An override that names another harness and no model takes that harness's default model. Without it,
+     * a model override keeps the inherited harness unless routing.toml routes the model to another.
      * </pre>
      *
      * <code>optional string harness = 3 [json_name = "harness"];</code>
@@ -682,8 +682,8 @@ public  final class ScheduleOverrides extends
     }
     /**
      * <pre>
-     * The harness to use. Without it, a model override keeps the inherited harness unless routing.toml routes the model to
-     * another.
+     * The harness to use. An override that names another harness and no model takes that harness's default model. Without it,
+     * a model override keeps the inherited harness unless routing.toml routes the model to another.
      * </pre>
      *
      * <code>optional string harness = 3 [json_name = "harness"];</code>
@@ -696,8 +696,8 @@ public  final class ScheduleOverrides extends
     }
     /**
      * <pre>
-     * The harness to use. Without it, a model override keeps the inherited harness unless routing.toml routes the model to
-     * another.
+     * The harness to use. An override that names another harness and no model takes that harness's default model. Without it,
+     * a model override keeps the inherited harness unless routing.toml routes the model to another.
      * </pre>
      *
      * <code>optional string harness = 3 [json_name = "harness"];</code>

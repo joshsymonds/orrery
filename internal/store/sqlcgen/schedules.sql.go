@@ -102,6 +102,42 @@ func (q *Queries) InsertSchedule(ctx context.Context, arg InsertScheduleParams) 
 	return result.RowsAffected()
 }
 
+const listAllSchedules = `-- name: ListAllSchedules :many
+SELECT id, project_host, project_dir, version, created, due, runs, data FROM project_schedules ORDER BY created DESC, id
+`
+
+func (q *Queries) ListAllSchedules(ctx context.Context) ([]ProjectSchedule, error) {
+	rows, err := q.db.QueryContext(ctx, listAllSchedules)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ProjectSchedule
+	for rows.Next() {
+		var i ProjectSchedule
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectHost,
+			&i.ProjectDir,
+			&i.Version,
+			&i.Created,
+			&i.Due,
+			&i.Runs,
+			&i.Data,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listScheduleRuns = `-- name: ListScheduleRuns :many
 SELECT runs.schedule_id, runs.number, runs.session_id, runs.due, runs.started, runs.missed, runs.host, runs.dir, runs.harness, runs.model, COALESCE(sessions.title, '')::text AS title, COALESCE(sessions.state, '')::text AS state,
     COALESCE(sessions.reason, '')::text AS reason
@@ -211,6 +247,43 @@ func (q *Queries) ListSchedules(ctx context.Context, arg ListSchedulesParams) ([
 	return items, nil
 }
 
+const panePlaces = `-- name: PanePlaces :many
+SELECT server, dir FROM sessions WHERE kind = '' AND host = $1 AND pane = $2 ORDER BY id
+`
+
+type PanePlacesParams struct {
+	Host string
+	Pane string
+}
+
+type PanePlacesRow struct {
+	Server string
+	Dir    string
+}
+
+func (q *Queries) PanePlaces(ctx context.Context, arg PanePlacesParams) ([]PanePlacesRow, error) {
+	rows, err := q.db.QueryContext(ctx, panePlaces, arg.Host, arg.Pane)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PanePlacesRow
+	for rows.Next() {
+		var i PanePlacesRow
+		if err := rows.Scan(&i.Server, &i.Dir); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const plannedSchedules = `-- name: PlannedSchedules :many
 SELECT id, project_host, project_dir, version, created, due, runs, data FROM project_schedules WHERE due > 0 ORDER BY due, id
 `
@@ -272,13 +345,18 @@ func (q *Queries) SaveSchedule(ctx context.Context, arg SaveScheduleParams) (int
 	return result.RowsAffected()
 }
 
-const scheduleOfRun = `-- name: ScheduleOfRun :one
-SELECT schedule_id FROM project_schedule_runs WHERE session_id = $1
+const scheduleRunNumber = `-- name: ScheduleRunNumber :one
+SELECT number FROM project_schedule_runs WHERE schedule_id = $1 AND session_id = $2
 `
 
-func (q *Queries) ScheduleOfRun(ctx context.Context, sessionID string) (string, error) {
-	row := q.db.QueryRowContext(ctx, scheduleOfRun, sessionID)
-	var schedule_id string
-	err := row.Scan(&schedule_id)
-	return schedule_id, err
+type ScheduleRunNumberParams struct {
+	ScheduleID string
+	SessionID  string
+}
+
+func (q *Queries) ScheduleRunNumber(ctx context.Context, arg ScheduleRunNumberParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, scheduleRunNumber, arg.ScheduleID, arg.SessionID)
+	var number int64
+	err := row.Scan(&number)
+	return number, err
 }

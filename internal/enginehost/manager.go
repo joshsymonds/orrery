@@ -583,6 +583,10 @@ func (m *Manager) Reach(ctx context.Context, id string) (SessionReach, error) {
 // Client is the X-Orrery-Client of the request, stored with the first prompt; empty when none was sent. Host is the orrery
 // name of the host the session runs on: empty or the controller's own name runs it on the controller, and a name in
 // Config.Hosts runs it there (see resolveHost).
+//
+// Title titles the session, and Effort replaces the effort that the harness and model select, when they are set. With is
+// stored in the write that creates the session, so either both are stored or neither is. An op of With must not fail on
+// what the store holds: the Writer would send the write again and hold up every session.
 type StartRequest struct {
 	Goal          *v1.GoalSpec
 	OwnerVerified bool
@@ -593,6 +597,9 @@ type StartRequest struct {
 	ID            string
 	Client        string
 	Host          string
+	Title         string
+	Effort        string
+	With          []store.EngineOp
 }
 
 // Start starts a session as req describes and returns its id. An empty req.ID mints one. A non-empty req.ID must be 32
@@ -717,6 +724,7 @@ func (m *Manager) start(ctx context.Context, id string, req StartRequest) (strin
 		return "", err
 	}
 	sp.host, sp.hostName = place.host, place.name
+	sp.effort = cmp.Or(req.Effort, sp.effort)
 	writeID, err := newWriteID()
 	if err != nil {
 		return "", err
@@ -751,6 +759,10 @@ func (m *Manager) start(ctx context.Context, id string, req StartRequest) (strin
 	if req.Goal != nil {
 		ops = append(ops, opening)
 	}
+	if req.Title != "" {
+		ops = append(ops, store.EngineTitle{ID: id, Title: req.Title})
+	}
+	ops = append(ops, req.With...)
 	if err = m.writer.Commit(ctx, id, ops...); err != nil {
 		m.unlockSession(id, lock)
 		return "", fmt.Errorf("record session %s: %w", id, err)
@@ -765,6 +777,10 @@ func (m *Manager) start(ctx context.Context, id string, req StartRequest) (strin
 	finish := func() error {
 		defer m.unlockSession(id, lock)
 		if _, spawnErr := m.launchLive(ctx, id, req.Dir, sp); spawnErr != nil {
+			if m.leavesRunning(sp.host) && m.checkOpen() != nil {
+				// Close ended the launch and left its holder. The row stays as it is stored, for the next orreryd to go on from.
+				return nil
+			}
 			return m.recordFailed(ctx, id, req.Dir, spawnErr, store.EngineUnstartedDiscard{ID: id})
 		}
 		return nil
@@ -2247,6 +2263,20 @@ func (m *Manager) resume(ctx context.Context, row store.EngineRow) (*liveSession
 	return live, nil
 }
 
+// untilClose returns a context that ends with ctx, once Close begins, or once its cancel is called. A start waits under it for
+// another machine to launch its holder, since that machine may stop answering before Close begins.
+func (m *Manager) untilClose(ctx context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(ctx)
+	go func() {
+		select {
+		case <-m.idleQuit:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	return ctx, cancel
+}
+
 // carriedPrompts returns owed, the owner messages a session is owed, as the prompts a launch carries: their write ids and
 // texts, in their order.
 func carriedPrompts(owed []store.OwedPrompt) []store.HolderPrompt {
@@ -2281,7 +2311,12 @@ func (m *Manager) spawnLive(ctx context.Context, id, dir string, sp spawnSpec) (
 // launchLive starts a recorded launch and registers its process.
 func (m *Manager) launchLive(ctx context.Context, id, dir string, sp spawnSpec) (*liveSession, error) {
 	from := m.now()
-	sess, err := sp.host.Launch(ctx, sp.launchSpec(id, dir))
+	launchCtx, launched := ctx, func() {}
+	if sp.opening != nil && !readsSpools(sp.host) {
+		launchCtx, launched = m.untilClose(ctx)
+	}
+	sess, err := sp.host.Launch(launchCtx, sp.launchSpec(id, dir))
+	launched()
 	m.interval(ctx, id, "launch", from, sp, err)
 	if err != nil {
 		return nil, fmt.Errorf("spawn session %s: %w", id, err)
@@ -2378,6 +2413,9 @@ func (m *Manager) register(
 	m.observeBinding(ctx, id, sp, re != nil)
 	if err := m.submitOpening(ctx, live, sp.opening); err != nil {
 		cancel()
+		if m.checkOpen() != nil {
+			return nil, errors.Join(err, m.endClosed(live, true, sess))
+		}
 		return nil, errors.Join(err, sess.Stop())
 	}
 	reply := ""
@@ -2406,7 +2444,7 @@ func (m *Manager) register(
 	m.mu.Unlock()
 	if closed {
 		cancel()
-		return nil, errors.Join(errManagerClosed, m.endClosed(live, re != nil, sess))
+		return nil, errors.Join(errManagerClosed, m.endClosed(live, re != nil || sp.opening != nil, sess))
 	}
 	go m.pump(pumpCtx, live, rec, reply)
 	m.wakeEvent()
@@ -2414,7 +2452,8 @@ func (m *Manager) register(
 }
 
 // submitOpening sends the opener before publishing the session, so that a Say from
-// the newly opened conversation follows it even during a slow handshake.
+// the newly opened conversation follows it even during a slow handshake. Close does not yet know the session, so a Close
+// that leaves its holder running ends the send here.
 func (m *Manager) submitOpening(ctx context.Context, live *liveSession, opening *store.HolderPrompt) error {
 	if opening == nil {
 		return nil
@@ -2422,15 +2461,28 @@ func (m *Manager) submitOpening(ctx context.Context, live *liveSession, opening 
 	if err := m.checkOpen(); err != nil {
 		return err
 	}
+	if m.detaches(live) {
+		sent := make(chan struct{})
+		defer close(sent)
+		go func() {
+			select {
+			case <-sent:
+			case <-m.idleQuit:
+				if err := live.sess.Detach(); err != nil {
+					m.logger.WarnContext(ctx, "detach starting session", "session", live.id, "err", err)
+				}
+			}
+		}()
+	}
 	return m.sendUnwritten(ctx, live, []store.HolderPrompt{*opening})
 }
 
-// endClosed ends the process of live, a session that started after the manager closed, and returns the error of ending it. A re-adopted
-// holder that Close detaches from is detached, so a re-adoption that answers as the close begins leaves its holder running, as Close
-// does. Any other process is stopped.
-func (m *Manager) endClosed(live *liveSession, readopted bool, sess *session.Attached) error {
+// endClosed ends the process of live, a session that started after the manager closed, and returns the error of ending it. The next
+// orreryd takes over a holder that is re-adopted or has its opening prompt stored, so such a holder that Close detaches from is
+// detached, as Close does. Any other process is stopped.
+func (m *Manager) endClosed(live *liveSession, taken bool, sess *session.Attached) error {
 	var err error
-	if readopted && m.detaches(live) {
+	if taken && m.detaches(live) {
 		err = sess.Detach()
 	} else {
 		err = sess.Stop()
@@ -2824,7 +2876,12 @@ func (m *Manager) Close() {
 // host that does not keep its holders' spools here (see spoolHost), since Close never stops a holder on another machine,
 // and under a holder scope it detaches every session.
 func (m *Manager) detaches(live *liveSession) bool {
-	return m.holderScope != "" || !readsSpools(live.host)
+	return m.leavesRunning(live.host)
+}
+
+// leavesRunning reports whether Close leaves the holders on host running (see detaches).
+func (m *Manager) leavesRunning(host holderhost.Host) bool {
+	return m.holderScope != "" || !readsSpools(host)
 }
 
 // RunIdle stops the sessions that are idle for the idle timeout, until ctx ends. Each session's idle timer hands its

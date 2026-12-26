@@ -12,7 +12,7 @@ public interface SchedulesListRequestOrBuilder extends
 
   /**
    * <pre>
-   * The project. A calling conversation leaves it unset and gets its own.
+   * The project. Unset, an owner's client gets the schedules of every project, and a conversation gets its own project's.
    * </pre>
    *
    * <code>.orrery.v1.ScheduleProject project = 1 [json_name = "project"];</code>
@@ -21,7 +21,7 @@ public interface SchedulesListRequestOrBuilder extends
   boolean hasProject();
   /**
    * <pre>
-   * The project. A calling conversation leaves it unset and gets its own.
+   * The project. Unset, an owner's client gets the schedules of every project, and a conversation gets its own project's.
    * </pre>
    *
    * <code>.orrery.v1.ScheduleProject project = 1 [json_name = "project"];</code>

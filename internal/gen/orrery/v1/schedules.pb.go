@@ -236,8 +236,8 @@ type ScheduleOverrides struct {
 	// The directory to run in, for a host that keeps the project at another path. Without it a run uses the project's
 	// directory.
 	Dir *string `protobuf:"bytes,2,opt,name=dir,proto3,oneof" json:"dir,omitempty"`
-	// The harness to use. Without it, a model override keeps the inherited harness unless routing.toml routes the model to
-	// another.
+	// The harness to use. An override that names another harness and no model takes that harness's default model. Without it,
+	// a model override keeps the inherited harness unless routing.toml routes the model to another.
 	Harness *string `protobuf:"bytes,3,opt,name=harness,proto3,oneof" json:"harness,omitempty"`
 	// The model to run in place of the inherited one.
 	Model         *string `protobuf:"bytes,4,opt,name=model,proto3,oneof" json:"model,omitempty"`
@@ -790,10 +790,10 @@ func (x *SchedulesCreateResponse) GetSchedule() *Schedule {
 	return nil
 }
 
-// SchedulesListRequest names the project to list.
+// SchedulesListRequest says which schedules to list.
 type SchedulesListRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The project. A calling conversation leaves it unset and gets its own.
+	// The project. Unset, an owner's client gets the schedules of every project, and a conversation gets its own project's.
 	Project       *ScheduleProject `protobuf:"bytes,1,opt,name=project,proto3" json:"project,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -836,12 +836,13 @@ func (x *SchedulesListRequest) GetProject() *ScheduleProject {
 	return nil
 }
 
-// SchedulesListResponse carries a project's schedules.
+// SchedulesListResponse carries the schedules.
 type SchedulesListResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The schedules, newest created first.
+	// The schedules, newest created first. Each names its project.
 	Schedules []*Schedule `protobuf:"bytes,1,rep,name=schedules,proto3" json:"schedules,omitempty"`
-	// The project they belong to, with its directory resolved as ScheduleProject describes.
+	// The one project they belong to, with its directory resolved as ScheduleProject describes. Unset when the list covers
+	// every project.
 	Project       *ScheduleProject `protobuf:"bytes,2,opt,name=project,proto3" json:"project,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

@@ -55,7 +55,8 @@ const (
 type SchedulesClient interface {
 	// Create saves a schedule and returns it with its resolved timing and selection.
 	Create(context.Context, *connect.Request[v1.SchedulesCreateRequest]) (*connect.Response[v1.SchedulesCreateResponse], error)
-	// List returns the schedules of one project, newest created first, whatever their status.
+	// List returns the schedules of one project, or of every project for an owner's client that names none. They come newest
+	// created first, whatever their status.
 	List(context.Context, *connect.Request[v1.SchedulesListRequest]) (*connect.Response[v1.SchedulesListResponse], error)
 	// Get returns one schedule and a page of its runs, newest first.
 	Get(context.Context, *connect.Request[v1.SchedulesGetRequest]) (*connect.Response[v1.SchedulesGetResponse], error)
@@ -190,7 +191,8 @@ func (c *schedulesClient) RunNow(ctx context.Context, req *connect.Request[v1.Sc
 type SchedulesHandler interface {
 	// Create saves a schedule and returns it with its resolved timing and selection.
 	Create(context.Context, *connect.Request[v1.SchedulesCreateRequest]) (*connect.Response[v1.SchedulesCreateResponse], error)
-	// List returns the schedules of one project, newest created first, whatever their status.
+	// List returns the schedules of one project, or of every project for an owner's client that names none. They come newest
+	// created first, whatever their status.
 	List(context.Context, *connect.Request[v1.SchedulesListRequest]) (*connect.Response[v1.SchedulesListResponse], error)
 	// Get returns one schedule and a page of its runs, newest first.
 	Get(context.Context, *connect.Request[v1.SchedulesGetRequest]) (*connect.Response[v1.SchedulesGetResponse], error)

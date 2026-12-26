@@ -152,8 +152,8 @@ export type ScheduleOverrides = Message<"orrery.v1.ScheduleOverrides"> & {
   dir?: string | undefined;
 
   /**
-   * The harness to use. Without it, a model override keeps the inherited harness unless routing.toml routes the model to
-   * another.
+   * The harness to use. An override that names another harness and no model takes that harness's default model. Without it,
+   * a model override keeps the inherited harness unless routing.toml routes the model to another.
    *
    * @generated from field: optional string harness = 3;
    */
@@ -496,13 +496,13 @@ export const SchedulesCreateResponseSchema: GenMessage<SchedulesCreateResponse> 
   messageDesc(file_orrery_v1_schedules, 7);
 
 /**
- * SchedulesListRequest names the project to list.
+ * SchedulesListRequest says which schedules to list.
  *
  * @generated from message orrery.v1.SchedulesListRequest
  */
 export type SchedulesListRequest = Message<"orrery.v1.SchedulesListRequest"> & {
   /**
-   * The project. A calling conversation leaves it unset and gets its own.
+   * The project. Unset, an owner's client gets the schedules of every project, and a conversation gets its own project's.
    *
    * @generated from field: orrery.v1.ScheduleProject project = 1;
    */
@@ -517,20 +517,21 @@ export const SchedulesListRequestSchema: GenMessage<SchedulesListRequest> = /*@_
   messageDesc(file_orrery_v1_schedules, 8);
 
 /**
- * SchedulesListResponse carries a project's schedules.
+ * SchedulesListResponse carries the schedules.
  *
  * @generated from message orrery.v1.SchedulesListResponse
  */
 export type SchedulesListResponse = Message<"orrery.v1.SchedulesListResponse"> & {
   /**
-   * The schedules, newest created first.
+   * The schedules, newest created first. Each names its project.
    *
    * @generated from field: repeated orrery.v1.Schedule schedules = 1;
    */
   schedules: Schedule[];
 
   /**
-   * The project they belong to, with its directory resolved as ScheduleProject describes.
+   * The one project they belong to, with its directory resolved as ScheduleProject describes. Unset when the list covers
+   * every project.
    *
    * @generated from field: orrery.v1.ScheduleProject project = 2;
    */
@@ -894,7 +895,8 @@ export const SchedulesRunNowResponseSchema: GenMessage<SchedulesRunNowResponse> 
  * created it leaves it alone. The cron jobs a conversation schedules into itself are separate and never appear here.
  *
  * orreryd serves this service on its session socket for the agent tools, and serve forwards the page's calls to it, so
- * both see the same schedules. A conversation reaches only its own project's schedules.
+ * both see the same schedules. orreryd verifies who calls. A conversation reaches only its own project's schedules, and one
+ * that names another project, or an id of another project, is refused. The owner's clients reach every project.
  *
  * A refusal answers invalid_argument for input that cannot be scheduled, not_found for an id the project does not hold,
  * and failed_precondition for a stale version or a change the schedule's status does not allow. Its message says why.
@@ -913,7 +915,8 @@ export const Schedules: GenService<{
     output: typeof SchedulesCreateResponseSchema;
   },
   /**
-   * List returns the schedules of one project, newest created first, whatever their status.
+   * List returns the schedules of one project, or of every project for an owner's client that names none. They come newest
+   * created first, whatever their status.
    *
    * @generated from rpc orrery.v1.Schedules.List
    */

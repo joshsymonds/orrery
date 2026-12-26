@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
+	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/protocol"
 )
@@ -55,6 +56,9 @@ func TestForwardDesignIdentity(t *testing.T) {
 	for _, tc := range []struct{ path, id, want string }{
 		{enginev1connect.DesignsSubmitDesignsProcedure, session, "agent"},
 		{enginev1connect.DesignsReadDesignProcedure, session, "agent"},
+		{orreryv1connect.SchedulesCreateProcedure, session, "agent"},
+		{orreryv1connect.SchedulesRunNowProcedure, session, "agent"},
+		{orreryv1connect.SchedulesListProcedure, "other", ""},
 		{enginev1connect.DesignsSubmitDesignsProcedure, "other", ""},
 		{enginev1connect.DeliveryAgreeProcedure, session, ""},
 	} {

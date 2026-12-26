@@ -12,7 +12,7 @@ public interface SchedulesListResponseOrBuilder extends
 
   /**
    * <pre>
-   * The schedules, newest created first.
+   * The schedules, newest created first. Each names its project.
    * </pre>
    *
    * <code>repeated .orrery.v1.Schedule schedules = 1 [json_name = "schedules"];</code>
@@ -21,7 +21,7 @@ public interface SchedulesListResponseOrBuilder extends
       getSchedulesList();
   /**
    * <pre>
-   * The schedules, newest created first.
+   * The schedules, newest created first. Each names its project.
    * </pre>
    *
    * <code>repeated .orrery.v1.Schedule schedules = 1 [json_name = "schedules"];</code>
@@ -29,7 +29,7 @@ public interface SchedulesListResponseOrBuilder extends
   io.github.joshsymonds.orrery.gen.orrery.v1.Schedule getSchedules(int index);
   /**
    * <pre>
-   * The schedules, newest created first.
+   * The schedules, newest created first. Each names its project.
    * </pre>
    *
    * <code>repeated .orrery.v1.Schedule schedules = 1 [json_name = "schedules"];</code>
@@ -38,7 +38,8 @@ public interface SchedulesListResponseOrBuilder extends
 
   /**
    * <pre>
-   * The project they belong to, with its directory resolved as ScheduleProject describes.
+   * The one project they belong to, with its directory resolved as ScheduleProject describes. Unset when the list covers
+   * every project.
    * </pre>
    *
    * <code>.orrery.v1.ScheduleProject project = 2 [json_name = "project"];</code>
@@ -47,7 +48,8 @@ public interface SchedulesListResponseOrBuilder extends
   boolean hasProject();
   /**
    * <pre>
-   * The project they belong to, with its directory resolved as ScheduleProject describes.
+   * The one project they belong to, with its directory resolved as ScheduleProject describes. Unset when the list covers
+   * every project.
    * </pre>
    *
    * <code>.orrery.v1.ScheduleProject project = 2 [json_name = "project"];</code>

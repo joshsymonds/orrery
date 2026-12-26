@@ -16,7 +16,8 @@ import com.connectrpc.StreamType
  *  created it leaves it alone. The cron jobs a conversation schedules into itself are separate and never appear here.
  *
  *  orreryd serves this service on its session socket for the agent tools, and serve forwards the page's calls to it, so
- *  both see the same schedules. A conversation reaches only its own project's schedules.
+ *  both see the same schedules. orreryd verifies who calls. A conversation reaches only its own project's schedules, and one
+ *  that names another project, or an id of another project, is refused. The owner's clients reach every project.
  *
  *  A refusal answers invalid_argument for input that cannot be scheduled, not_found for an id the project does not hold,
  *  and failed_precondition for a stale version or a change the schedule's status does not allow. Its message says why.
@@ -40,7 +41,8 @@ public class SchedulesClient(
 
 
   /**
-   *  List returns the schedules of one project, newest created first, whatever their status.
+   *  List returns the schedules of one project, or of every project for an owner's client that names none. They come newest
+   *  created first, whatever their status.
    */
   override suspend fun list(request: SchedulesListRequest, headers: Headers): ResponseMessage<SchedulesListResponse> = client.unary(
     request,

@@ -7,7 +7,7 @@ package io.github.joshsymonds.orrery.gen.orrery.v1;
 
 /**
  * <pre>
- * SchedulesListRequest names the project to list.
+ * SchedulesListRequest says which schedules to list.
  * </pre>
  *
  * Protobuf type {@code orrery.v1.SchedulesListRequest}
@@ -25,7 +25,7 @@ public  final class SchedulesListRequest extends
   private io.github.joshsymonds.orrery.gen.orrery.v1.ScheduleProject project_;
   /**
    * <pre>
-   * The project. A calling conversation leaves it unset and gets its own.
+   * The project. Unset, an owner's client gets the schedules of every project, and a conversation gets its own project's.
    * </pre>
    *
    * <code>.orrery.v1.ScheduleProject project = 1 [json_name = "project"];</code>
@@ -36,7 +36,7 @@ public  final class SchedulesListRequest extends
   }
   /**
    * <pre>
-   * The project. A calling conversation leaves it unset and gets its own.
+   * The project. Unset, an owner's client gets the schedules of every project, and a conversation gets its own project's.
    * </pre>
    *
    * <code>.orrery.v1.ScheduleProject project = 1 [json_name = "project"];</code>
@@ -47,7 +47,7 @@ public  final class SchedulesListRequest extends
   }
   /**
    * <pre>
-   * The project. A calling conversation leaves it unset and gets its own.
+   * The project. Unset, an owner's client gets the schedules of every project, and a conversation gets its own project's.
    * </pre>
    *
    * <code>.orrery.v1.ScheduleProject project = 1 [json_name = "project"];</code>
@@ -59,7 +59,7 @@ public  final class SchedulesListRequest extends
   }
   /**
    * <pre>
-   * The project. A calling conversation leaves it unset and gets its own.
+   * The project. Unset, an owner's client gets the schedules of every project, and a conversation gets its own project's.
    * </pre>
    *
    * <code>.orrery.v1.ScheduleProject project = 1 [json_name = "project"];</code>
@@ -78,7 +78,7 @@ public  final class SchedulesListRequest extends
   }
   /**
    * <pre>
-   * The project. A calling conversation leaves it unset and gets its own.
+   * The project. Unset, an owner's client gets the schedules of every project, and a conversation gets its own project's.
    * </pre>
    *
    * <code>.orrery.v1.ScheduleProject project = 1 [json_name = "project"];</code>
@@ -173,7 +173,7 @@ public  final class SchedulesListRequest extends
 
   /**
    * <pre>
-   * SchedulesListRequest names the project to list.
+   * SchedulesListRequest says which schedules to list.
    * </pre>
    *
    * Protobuf type {@code orrery.v1.SchedulesListRequest}
@@ -191,7 +191,7 @@ public  final class SchedulesListRequest extends
 
     /**
      * <pre>
-     * The project. A calling conversation leaves it unset and gets its own.
+     * The project. Unset, an owner's client gets the schedules of every project, and a conversation gets its own project's.
      * </pre>
      *
      * <code>.orrery.v1.ScheduleProject project = 1 [json_name = "project"];</code>
@@ -202,7 +202,7 @@ public  final class SchedulesListRequest extends
     }
     /**
      * <pre>
-     * The project. A calling conversation leaves it unset and gets its own.
+     * The project. Unset, an owner's client gets the schedules of every project, and a conversation gets its own project's.
      * </pre>
      *
      * <code>.orrery.v1.ScheduleProject project = 1 [json_name = "project"];</code>
@@ -213,7 +213,7 @@ public  final class SchedulesListRequest extends
     }
     /**
      * <pre>
-     * The project. A calling conversation leaves it unset and gets its own.
+     * The project. Unset, an owner's client gets the schedules of every project, and a conversation gets its own project's.
      * </pre>
      *
      * <code>.orrery.v1.ScheduleProject project = 1 [json_name = "project"];</code>
@@ -225,7 +225,7 @@ public  final class SchedulesListRequest extends
       }
     /**
      * <pre>
-     * The project. A calling conversation leaves it unset and gets its own.
+     * The project. Unset, an owner's client gets the schedules of every project, and a conversation gets its own project's.
      * </pre>
      *
      * <code>.orrery.v1.ScheduleProject project = 1 [json_name = "project"];</code>
@@ -238,7 +238,7 @@ public  final class SchedulesListRequest extends
     }
     /**
      * <pre>
-     * The project. A calling conversation leaves it unset and gets its own.
+     * The project. Unset, an owner's client gets the schedules of every project, and a conversation gets its own project's.
      * </pre>
      *
      * <code>.orrery.v1.ScheduleProject project = 1 [json_name = "project"];</code>
@@ -250,7 +250,7 @@ public  final class SchedulesListRequest extends
     }
     /**
      * <pre>
-     * The project. A calling conversation leaves it unset and gets its own.
+     * The project. Unset, an owner's client gets the schedules of every project, and a conversation gets its own project's.
      * </pre>
      *
      * <code>.orrery.v1.ScheduleProject project = 1 [json_name = "project"];</code>

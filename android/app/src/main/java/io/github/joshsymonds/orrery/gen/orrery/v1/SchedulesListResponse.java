@@ -7,7 +7,7 @@ package io.github.joshsymonds.orrery.gen.orrery.v1;
 
 /**
  * <pre>
- * SchedulesListResponse carries a project's schedules.
+ * SchedulesListResponse carries the schedules.
  * </pre>
  *
  * Protobuf type {@code orrery.v1.SchedulesListResponse}
@@ -26,7 +26,7 @@ public  final class SchedulesListResponse extends
   private com.google.protobuf.Internal.ProtobufList<io.github.joshsymonds.orrery.gen.orrery.v1.Schedule> schedules_;
   /**
    * <pre>
-   * The schedules, newest created first.
+   * The schedules, newest created first. Each names its project.
    * </pre>
    *
    * <code>repeated .orrery.v1.Schedule schedules = 1 [json_name = "schedules"];</code>
@@ -37,7 +37,7 @@ public  final class SchedulesListResponse extends
   }
   /**
    * <pre>
-   * The schedules, newest created first.
+   * The schedules, newest created first. Each names its project.
    * </pre>
    *
    * <code>repeated .orrery.v1.Schedule schedules = 1 [json_name = "schedules"];</code>
@@ -48,7 +48,7 @@ public  final class SchedulesListResponse extends
   }
   /**
    * <pre>
-   * The schedules, newest created first.
+   * The schedules, newest created first. Each names its project.
    * </pre>
    *
    * <code>repeated .orrery.v1.Schedule schedules = 1 [json_name = "schedules"];</code>
@@ -59,7 +59,7 @@ public  final class SchedulesListResponse extends
   }
   /**
    * <pre>
-   * The schedules, newest created first.
+   * The schedules, newest created first. Each names its project.
    * </pre>
    *
    * <code>repeated .orrery.v1.Schedule schedules = 1 [json_name = "schedules"];</code>
@@ -70,7 +70,7 @@ public  final class SchedulesListResponse extends
   }
   /**
    * <pre>
-   * The schedules, newest created first.
+   * The schedules, newest created first. Each names its project.
    * </pre>
    *
    * <code>repeated .orrery.v1.Schedule schedules = 1 [json_name = "schedules"];</code>
@@ -89,7 +89,7 @@ public  final class SchedulesListResponse extends
 
   /**
    * <pre>
-   * The schedules, newest created first.
+   * The schedules, newest created first. Each names its project.
    * </pre>
    *
    * <code>repeated .orrery.v1.Schedule schedules = 1 [json_name = "schedules"];</code>
@@ -102,7 +102,7 @@ public  final class SchedulesListResponse extends
   }
   /**
    * <pre>
-   * The schedules, newest created first.
+   * The schedules, newest created first. Each names its project.
    * </pre>
    *
    * <code>repeated .orrery.v1.Schedule schedules = 1 [json_name = "schedules"];</code>
@@ -114,7 +114,7 @@ public  final class SchedulesListResponse extends
   }
   /**
    * <pre>
-   * The schedules, newest created first.
+   * The schedules, newest created first. Each names its project.
    * </pre>
    *
    * <code>repeated .orrery.v1.Schedule schedules = 1 [json_name = "schedules"];</code>
@@ -127,7 +127,7 @@ public  final class SchedulesListResponse extends
   }
   /**
    * <pre>
-   * The schedules, newest created first.
+   * The schedules, newest created first. Each names its project.
    * </pre>
    *
    * <code>repeated .orrery.v1.Schedule schedules = 1 [json_name = "schedules"];</code>
@@ -140,7 +140,7 @@ public  final class SchedulesListResponse extends
   }
   /**
    * <pre>
-   * The schedules, newest created first.
+   * The schedules, newest created first. Each names its project.
    * </pre>
    *
    * <code>repeated .orrery.v1.Schedule schedules = 1 [json_name = "schedules"];</code>
@@ -150,7 +150,7 @@ public  final class SchedulesListResponse extends
   }
   /**
    * <pre>
-   * The schedules, newest created first.
+   * The schedules, newest created first. Each names its project.
    * </pre>
    *
    * <code>repeated .orrery.v1.Schedule schedules = 1 [json_name = "schedules"];</code>
@@ -164,7 +164,8 @@ public  final class SchedulesListResponse extends
   private io.github.joshsymonds.orrery.gen.orrery.v1.ScheduleProject project_;
   /**
    * <pre>
-   * The project they belong to, with its directory resolved as ScheduleProject describes.
+   * The one project they belong to, with its directory resolved as ScheduleProject describes. Unset when the list covers
+   * every project.
    * </pre>
    *
    * <code>.orrery.v1.ScheduleProject project = 2 [json_name = "project"];</code>
@@ -175,7 +176,8 @@ public  final class SchedulesListResponse extends
   }
   /**
    * <pre>
-   * The project they belong to, with its directory resolved as ScheduleProject describes.
+   * The one project they belong to, with its directory resolved as ScheduleProject describes. Unset when the list covers
+   * every project.
    * </pre>
    *
    * <code>.orrery.v1.ScheduleProject project = 2 [json_name = "project"];</code>
@@ -186,7 +188,8 @@ public  final class SchedulesListResponse extends
   }
   /**
    * <pre>
-   * The project they belong to, with its directory resolved as ScheduleProject describes.
+   * The one project they belong to, with its directory resolved as ScheduleProject describes. Unset when the list covers
+   * every project.
    * </pre>
    *
    * <code>.orrery.v1.ScheduleProject project = 2 [json_name = "project"];</code>
@@ -198,7 +201,8 @@ public  final class SchedulesListResponse extends
   }
   /**
    * <pre>
-   * The project they belong to, with its directory resolved as ScheduleProject describes.
+   * The one project they belong to, with its directory resolved as ScheduleProject describes. Unset when the list covers
+   * every project.
    * </pre>
    *
    * <code>.orrery.v1.ScheduleProject project = 2 [json_name = "project"];</code>
@@ -217,7 +221,8 @@ public  final class SchedulesListResponse extends
   }
   /**
    * <pre>
-   * The project they belong to, with its directory resolved as ScheduleProject describes.
+   * The one project they belong to, with its directory resolved as ScheduleProject describes. Unset when the list covers
+   * every project.
    * </pre>
    *
    * <code>.orrery.v1.ScheduleProject project = 2 [json_name = "project"];</code>
@@ -312,7 +317,7 @@ public  final class SchedulesListResponse extends
 
   /**
    * <pre>
-   * SchedulesListResponse carries a project's schedules.
+   * SchedulesListResponse carries the schedules.
    * </pre>
    *
    * Protobuf type {@code orrery.v1.SchedulesListResponse}
@@ -330,7 +335,7 @@ public  final class SchedulesListResponse extends
 
     /**
      * <pre>
-     * The schedules, newest created first.
+     * The schedules, newest created first. Each names its project.
      * </pre>
      *
      * <code>repeated .orrery.v1.Schedule schedules = 1 [json_name = "schedules"];</code>
@@ -342,7 +347,7 @@ public  final class SchedulesListResponse extends
     }
     /**
      * <pre>
-     * The schedules, newest created first.
+     * The schedules, newest created first. Each names its project.
      * </pre>
      *
      * <code>repeated .orrery.v1.Schedule schedules = 1 [json_name = "schedules"];</code>
@@ -352,7 +357,7 @@ public  final class SchedulesListResponse extends
       return instance.getSchedulesCount();
     }/**
      * <pre>
-     * The schedules, newest created first.
+     * The schedules, newest created first. Each names its project.
      * </pre>
      *
      * <code>repeated .orrery.v1.Schedule schedules = 1 [json_name = "schedules"];</code>
@@ -363,7 +368,7 @@ public  final class SchedulesListResponse extends
     }
     /**
      * <pre>
-     * The schedules, newest created first.
+     * The schedules, newest created first. Each names its project.
      * </pre>
      *
      * <code>repeated .orrery.v1.Schedule schedules = 1 [json_name = "schedules"];</code>
@@ -376,7 +381,7 @@ public  final class SchedulesListResponse extends
     }
     /**
      * <pre>
-     * The schedules, newest created first.
+     * The schedules, newest created first. Each names its project.
      * </pre>
      *
      * <code>repeated .orrery.v1.Schedule schedules = 1 [json_name = "schedules"];</code>
@@ -390,7 +395,7 @@ public  final class SchedulesListResponse extends
     }
     /**
      * <pre>
-     * The schedules, newest created first.
+     * The schedules, newest created first. Each names its project.
      * </pre>
      *
      * <code>repeated .orrery.v1.Schedule schedules = 1 [json_name = "schedules"];</code>
@@ -402,7 +407,7 @@ public  final class SchedulesListResponse extends
     }
     /**
      * <pre>
-     * The schedules, newest created first.
+     * The schedules, newest created first. Each names its project.
      * </pre>
      *
      * <code>repeated .orrery.v1.Schedule schedules = 1 [json_name = "schedules"];</code>
@@ -415,7 +420,7 @@ public  final class SchedulesListResponse extends
     }
     /**
      * <pre>
-     * The schedules, newest created first.
+     * The schedules, newest created first. Each names its project.
      * </pre>
      *
      * <code>repeated .orrery.v1.Schedule schedules = 1 [json_name = "schedules"];</code>
@@ -428,7 +433,7 @@ public  final class SchedulesListResponse extends
     }
     /**
      * <pre>
-     * The schedules, newest created first.
+     * The schedules, newest created first. Each names its project.
      * </pre>
      *
      * <code>repeated .orrery.v1.Schedule schedules = 1 [json_name = "schedules"];</code>
@@ -442,7 +447,7 @@ public  final class SchedulesListResponse extends
     }
     /**
      * <pre>
-     * The schedules, newest created first.
+     * The schedules, newest created first. Each names its project.
      * </pre>
      *
      * <code>repeated .orrery.v1.Schedule schedules = 1 [json_name = "schedules"];</code>
@@ -455,7 +460,7 @@ public  final class SchedulesListResponse extends
     }
     /**
      * <pre>
-     * The schedules, newest created first.
+     * The schedules, newest created first. Each names its project.
      * </pre>
      *
      * <code>repeated .orrery.v1.Schedule schedules = 1 [json_name = "schedules"];</code>
@@ -467,7 +472,7 @@ public  final class SchedulesListResponse extends
     }
     /**
      * <pre>
-     * The schedules, newest created first.
+     * The schedules, newest created first. Each names its project.
      * </pre>
      *
      * <code>repeated .orrery.v1.Schedule schedules = 1 [json_name = "schedules"];</code>
@@ -480,7 +485,8 @@ public  final class SchedulesListResponse extends
 
     /**
      * <pre>
-     * The project they belong to, with its directory resolved as ScheduleProject describes.
+     * The one project they belong to, with its directory resolved as ScheduleProject describes. Unset when the list covers
+     * every project.
      * </pre>
      *
      * <code>.orrery.v1.ScheduleProject project = 2 [json_name = "project"];</code>
@@ -491,7 +497,8 @@ public  final class SchedulesListResponse extends
     }
     /**
      * <pre>
-     * The project they belong to, with its directory resolved as ScheduleProject describes.
+     * The one project they belong to, with its directory resolved as ScheduleProject describes. Unset when the list covers
+     * every project.
      * </pre>
      *
      * <code>.orrery.v1.ScheduleProject project = 2 [json_name = "project"];</code>
@@ -502,7 +509,8 @@ public  final class SchedulesListResponse extends
     }
     /**
      * <pre>
-     * The project they belong to, with its directory resolved as ScheduleProject describes.
+     * The one project they belong to, with its directory resolved as ScheduleProject describes. Unset when the list covers
+     * every project.
      * </pre>
      *
      * <code>.orrery.v1.ScheduleProject project = 2 [json_name = "project"];</code>
@@ -514,7 +522,8 @@ public  final class SchedulesListResponse extends
       }
     /**
      * <pre>
-     * The project they belong to, with its directory resolved as ScheduleProject describes.
+     * The one project they belong to, with its directory resolved as ScheduleProject describes. Unset when the list covers
+     * every project.
      * </pre>
      *
      * <code>.orrery.v1.ScheduleProject project = 2 [json_name = "project"];</code>
@@ -527,7 +536,8 @@ public  final class SchedulesListResponse extends
     }
     /**
      * <pre>
-     * The project they belong to, with its directory resolved as ScheduleProject describes.
+     * The one project they belong to, with its directory resolved as ScheduleProject describes. Unset when the list covers
+     * every project.
      * </pre>
      *
      * <code>.orrery.v1.ScheduleProject project = 2 [json_name = "project"];</code>
@@ -539,7 +549,8 @@ public  final class SchedulesListResponse extends
     }
     /**
      * <pre>
-     * The project they belong to, with its directory resolved as ScheduleProject describes.
+     * The one project they belong to, with its directory resolved as ScheduleProject describes. Unset when the list covers
+     * every project.
      * </pre>
      *
      * <code>.orrery.v1.ScheduleProject project = 2 [json_name = "project"];</code>

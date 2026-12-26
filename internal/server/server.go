@@ -183,6 +183,8 @@ type Config struct {
 	// steps. It is nil for no steps: the Steps API answers unavailable, Control forwards every session command, and no
 	// step's conversation is found.
 	Steps StepClient
+	// Schedules is orreryd's Schedules client, which the Schedules API forwards to, or nil, which answers unavailable.
+	Schedules orreryv1connect.SchedulesClient
 	// AccountCommands is orreryd's Accounts client, which Accounts.Add, Rename, Remove and SetDefault, Pins.Put and
 	// Remove, and Routes.Replace forward the owner's commands to, or nil, which answers unavailable.
 	AccountCommands enginev1connect.AccountsClient
@@ -251,6 +253,8 @@ func New(cfg Config) (http.Handler, error) {
 		cfg.Steps, cfg.ControlTimeout, rpcretry.SystemClock{}, cfg.HandlerOptions...,
 	)
 	mux.Handle(stepsPath, stepsService)
+	schedulesPath, schedules := newSchedulesHandler(cfg)
+	mux.Handle(schedulesPath, schedules)
 	accountsPath, pinsPath, routesPath, usagePath := registerAccountServices(mux, cfg, hostName)
 	panesPath, panesService := newPanesRouter(
 		cfg.Sessions, now, hostName, cfg.Hosts, cfg.Fleet, sendTimeout, cfg.Shutdown, cfg.HandlerOptions...,
@@ -273,6 +277,7 @@ func New(cfg Config) (http.Handler, error) {
 	connectPaths := []string{
 		imagePath, sessionsPath, eventsPath, controlPath, stepsPath, panesPath, hostPath, pushPath, pickerPath,
 		presencePath, usagePath, accountsPath, pinsPath, routesPath, devicesPath, inboxPath, tabsPath,
+		schedulesPath,
 	}
 	guard := deviceGuard{devices: cfg.Devices, logger: deviceLogger(cfg.Logger)}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
