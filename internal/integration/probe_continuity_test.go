@@ -205,6 +205,15 @@ func storeSystem(t *testing.T, path string) string {
 	return id
 }
 
+func (f *probeFleet) killHolder(t *testing.T, id string) {
+	t.Helper()
+	pid := holderPID(t, filepath.Join(filepath.Dir(f.dbPath), "holders", id))
+	if err := unix.Kill(pid, syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	waitProcessExited(t, pid)
+}
+
 // The holder of a working session dies while the controller is replaced. The new controller runs fresh remote commands
 // and even resumes the session, whose state then reads as if nothing had happened. The original work is lost all the same,
 // and restoring the earlier controller does not bring it back.
@@ -215,16 +224,19 @@ func TestProbeLostHolder(t *testing.T) {
 	f.settles(t, f.request("baseline", "canary-1", probeCanary, shippedBuild), "passed")
 	f.replaceCanary(t, shippedBuild)
 	f.settles(t, f.request("health", "canary-1", probeCanary, shippedBuild), "passed")
+	// Work that is lost between an activation and its resumption is a loss too. A fresh snapshot does not hide it.
+	early, _ := f.working(t, "early", "")
+	resumed := f.following("controller-0", "canary-1")
+	f.settles(t, resumed, "passed")
+	f.killHolder(t, early)
+	f.settles(t, resumed.window(1), "failed", "sessions", early)
+
 	id, dir := f.working(t, "local", "")
 	kept, _ := f.working(t, "kept", "")
 	f.settles(t, f.following("controller-1", "canary-1"), "passed")
 
 	f.stopController(t)
-	pid := holderPID(t, filepath.Join(filepath.Dir(f.dbPath), "holders", id))
-	if err := unix.Kill(pid, syscall.SIGKILL); err != nil {
-		t.Fatal(err)
-	}
-	waitProcessExited(t, pid)
+	f.killHolder(t, id)
 	f.startController(t, shippedBuild)
 
 	fresh := f.remoteCommand(t, "fresh", "--host", probeCanary, "--await", "--", "echo", "fresh")
@@ -237,7 +249,7 @@ func TestProbeLostHolder(t *testing.T) {
 	if again := f.answers(t, health, "failed"); again != lost {
 		t.Fatalf("a known loss must keep its original observation: %+v, then %+v", lost, again)
 	}
-	verified := f.settles(t, f.request("health", "controller-1", testHost, shippedBuild), "failed", "sessions", id)
+	verified := f.settles(t, health.window(1), "failed", "sessions", id)
 	if verified.Observed <= lost.Observed {
 		t.Fatalf("a new window was answered with the old observation: %+v, then %+v", lost, verified)
 	}

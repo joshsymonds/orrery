@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Decide from observed facts whether an Orrery rollout may take its next step.
 
-    orrery-probe PHASE --plan PLAN --record RECORD [--attempt NAME] [--deadline UNIX] [--check]
+    orrery-probe PHASE --plan PLAN --record RECORD [--attempt NAME] [--deadline UNIX]
+    orrery-probe PHASE --plan PLAN --record RECORD --check [--operation ID --rollout ID [--window N]]
     orrery-probe supervise --plan PLAN --record RECORD <REQUEST
 
 PHASE is baseline, canary, snapshot, controller or results, or canary-restored or controller-restored after a
@@ -15,7 +16,8 @@ The last line of output is a JSON report. The exit status is 0 for pass, 1 for f
 that was refused. Unknown means that nothing was established. It never means that restoring is safe.
 
 With --check it looks at nothing and only reads the verdict that such a run recorded. The output suits a health check of a
-shipping policy that expects "verdict pass": unknown exits 0 and prints nothing.
+shipping policy that expects "verdict pass": unknown exits 0 and prints nothing. With --operation and --rollout only the
+verdict of that supervised window counts.
 
 supervise answers one JSON request of the fleet's supervisor with one look. Every verdict then exits 0, as JSON.
 """
@@ -43,9 +45,11 @@ SWITCHED = {"canary-restored": "canary", "controller-restored": "controller"}
 # What the supervisor of each host calls the phases that belong to its switch.
 SUPERVISED = {"canary": {"baseline": "baseline", "health": "canary", "restored": "canary-restored"},
               "controller": {"baseline": "snapshot", "health": "controller", "restored": "controller-restored"}}
-ECHOED = {"phase": str, "operation": str, "host": str, "package": str, "revision": str, "deadline": int}
-# What makes two requests the same one. A supervisor that restarts repeats all of it.
-ASKED = ECHOED | {"rollout": str, "since": int}
+NAMED = {"phase": str, "operation": str, "host": str, "package": str, "revision": str, "deadline": int}
+ECHOED = [*NAMED, "window"]
+# What makes two requests the same one, together with the window and, for a snapshot, what was told of the canary. A
+# supervisor that restarts repeats all of it.
+ASKED = NAMED | {"rollout": str, "since": int}
 # A host that was not heard for this long is offline to the controller (fleetctl.OfflineAfter).
 HEARD_WITHIN = 60
 LOST_STATES = ("lost", "interrupted", "failed")
@@ -242,6 +246,10 @@ class Look:
         attempt = self.record["phases"][phase][self.attempt["rests"][phase]]
         return next(c for c in attempt["claims"] if c["name"] == name)
 
+    def snapshot(self, name):
+        """A claim of the snapshot that this attempt is compared with. An operation's first snapshot has none."""
+        return self.fact("snapshot", name) if "snapshot" in self.attempt["rests"] else None
+
     def intended(self, host, service):
         """The package and revision a service must run: those of the plan, or those from before for a restored host."""
         if self.phase in SWITCHED and host == self.plan[SWITCHED[self.phase]]:
@@ -267,7 +275,11 @@ class Look:
                 claims.append(claim(name, UNKNOWN, "no such process is running"))
                 continue
             if not replaced:
-                claims.append(claim(name, PASS, identity=seen))
+                # A baseline that its operation takes again must still see the software from before the switch.
+                began = came_from(self.fact(self.phase, name)["identity"]) if self.phase in self.attempt["rests"] else None
+                changed = began and began != came_from(seen)
+                claims.append(claim(name, FAIL if changed else PASS, f"process {seen['pid']} runs {seen['program']}, and "
+                                    f"{began[0]} ran when this operation began" if changed else "", identity=seen))
                 continue
             package, revision = self.intended(host, service["name"])
             if not within(seen["program"], package):
@@ -393,9 +405,8 @@ echo untracked >untracked
 
     def store(self):
         seen = self.sql(STORE)
-        if self.phase in ("baseline", "snapshot"):
-            return claim("store", PASS, store=seen)
-        before = self.fact("snapshot", "store")["store"]
+        known = self.snapshot("store")
+        before = known["store"] if known else {}
         changed = [key for key in before if seen[key] != before[key]]
         detail = f"the controller reads another store: {', '.join(changed)} changed" if changed else ""
         return claim("store", FAIL if changed else PASS, detail, store=seen)
@@ -404,9 +415,10 @@ echo untracked >untracked
         """The Releases of each open Design, with the operation ID and content of each receipt."""
         def inspect(**request):
             return json.loads(self.cli("delivery", "inspect", input=json.dumps(request)))
-        before = {} if self.phase == "snapshot" else self.fact("snapshot", "releases")["designs"]
+        known = self.snapshot("releases")
+        before = known["designs"] if known else {}
         seen, lost = {}, []
-        for design in before or inspect().get("designs", []):
+        for design in dict.fromkeys([*before, *(inspect().get("designs", []) if self.phase == "snapshot" else [])]):
             view = inspect(designId=design, part="releases")
             seen[design] = dict(version=int(view.get("version", 0)), releases=[
                 dict(candidate=r.get("candidate"), batch=r.get("batch"), released=r.get("released", False), effects=[
@@ -419,12 +431,17 @@ echo untracked >untracked
     def executions(self):
         """Durable commands that were submitted and have no receipt, from the controller's own spool."""
         root = os.path.join(os.path.dirname(self.plan["store"]), "delivery", "commands")
+        before = self.snapshot("commands")
+        found = self.compared_executions(root, before) if before else claim("commands", PASS)
         if self.phase == "snapshot":
-            waiting = [e.name for e in os.scandir(root) if os.path.exists(os.path.join(e.path, "request"))
-                       and not os.path.exists(os.path.join(e.path, "receipt"))] if os.path.isdir(root) else []
-            return claim("commands", PASS, outstanding=sorted(waiting))
+            found["outstanding"] = sorted(
+                e.name for e in os.scandir(root) if os.path.exists(os.path.join(e.path, "request"))
+                and not os.path.exists(os.path.join(e.path, "receipt"))) if os.path.isdir(root) else []
+        return found
+
+    def compared_executions(self, root, before):
         lost, waiting, ended = [], [], []
-        for execution in self.fact("snapshot", "commands")["outstanding"]:
+        for execution in before["outstanding"]:
             spool = os.path.join(root, execution)
             if os.path.exists(os.path.join(spool, "receipt")):
                 with open(os.path.join(spool, "receipt"), encoding="utf-8") as file:
@@ -450,13 +467,16 @@ echo untracked >untracked
     def sessions(self):
         """Compare each live session with the snapshot. Processes are read before the store, so a result that was stored
         in between is seen."""
-        running = self.holders()
+        running, before = self.holders(), self.snapshot("sessions")
+        found = self.compared_sessions(running, before) if before else claim("sessions", PASS)
         if self.phase == "snapshot":
             seen = self.sql(SESSIONS, ids=text_array(running), cursor=9223372036854775807)
             for session in seen["sessions"]:
                 session["holder"] = running[session["id"]]
-            return claim("sessions", PASS, cursor=seen["cursor"], sessions=seen["sessions"])
-        before = self.fact("snapshot", "sessions")
+            found.update(cursor=seen["cursor"], sessions=seen["sessions"])
+        return found
+
+    def compared_sessions(self, running, before):
         gone = {}
         for session in before["sessions"]:
             now = running.get(session["id"])
@@ -680,7 +700,7 @@ class Record:
         finally:
             os.close(directory)
 
-    def attempt(self, phase, name, deadline, **evidence):
+    def attempt(self, phase, name, deadline):
         """Find or begin an attempt. Its deadline is saved before the first look and never moves."""
         rests, before = {}, RESTS_ON[phase]
         if before:
@@ -688,15 +708,20 @@ class Record:
             if not prior or prior[-1]["verdict"] != PASS:
                 raise Refused(f"{phase} needs a {before} that passed")
             rests = {**prior[-1]["rests"], before: len(prior) - 1}
-        attempts = self.data["phases"].setdefault(phase, [])
-        if not attempts or name and attempts[-1]["name"] != name:
-            if any(a["name"] == name for a in attempts):
-                raise Refused(f"attempt {name} of {phase} was followed by another")
-            now = time.time()
-            attempts.append(dict(name=name or "1", started=now, verdict=UNKNOWN, looks=0, claims=[], rests=rests,
-                                 deadline=deadline or now + self.data["plan"]["deadlineSeconds"], **evidence))
-            self.save()
-        return attempts[-1]
+        attempts = self.data["phases"].get(phase, [])
+        if attempts and (not name or attempts[-1]["name"] == name):
+            return attempts[-1]
+        if any(a["name"] == name for a in attempts):
+            raise Refused(f"attempt {name} of {phase} was followed by another")
+        return self.begin(phase, name or "1", deadline, rests)
+
+    def begin(self, phase, name, deadline, rests, **evidence):
+        now = time.time()
+        attempt = dict(dict(name=name, started=now, verdict=UNKNOWN, looks=0, claims=[], rests=rests,
+                            deadline=deadline or now + self.data["plan"]["deadlineSeconds"]), **evidence)
+        self.data["phases"].setdefault(phase, []).append(attempt)
+        self.save()
+        return attempt
 
 
 def decide(record, phase, attempt, once=False):
@@ -724,35 +749,45 @@ def decide(record, phase, attempt, once=False):
 
 
 def supervise(record, request):
-    """Answer the supervisor of one host's switch. An attempt belongs to one request, so asking again finds it."""
-    if not isinstance(request, dict) or any(not isinstance(request.get(key), kind) or not request[key]
+    """Answer the supervisor of one host's switch. An attempt belongs to one window, so asking again finds it."""
+    if not isinstance(request, dict) or any(type(request.get(key)) is not kind or not request[key]
                                             for key, kind in ASKED.items()):
         raise Refused(f"a request holds {', '.join(ASKED)}")
-    asked, plan = {key: request[key] for key in ASKED}, record.data["plan"]
-    role = next((role for role in SUPERVISED if plan[role] == request["host"]), None)
-    if role is None or request["phase"] not in SUPERVISED[role]:
-        raise Refused(f"{request['host']} is neither the canary nor the controller of the plan, or has no such phase")
-    phase, deadline = SUPERVISED[role][request["phase"]], request["deadline"] / 1000
-    known = predecessor(record, request) if phase == "snapshot" else ""
-    mine = [a for a in record.data["phases"].get(phase, []) if belongs(a, request)]
-    attempt = next((a for a in mine if a["request"] == asked), None)
-    if attempt is None:
-        begins(record, phase, request, mine)
-        if time.time() >= deadline:
-            raise Refused("the deadline passed before anything was seen")
-        # The supervisor's clock may be ahead of this one. Nothing seen before since would count.
-        time.sleep(max(0, min(request["since"] / 1000, deadline) - time.time()))
-        if known:
-            return answer(asked, FAIL, known, time.time())
-    name = f"{request['operation']}@{request['since']}"
-    if attempt is None or attempt["verdict"] == UNKNOWN and time.time() < deadline:
-        attempt = record.attempt(phase, name, deadline, request=asked)
-        decide(record, phase, attempt, once=True)
+    asked, plan = {key: request[key] for key in ASKED} | {"window": request.get("window", 0)}, record.data["plan"]
+    if type(asked["window"]) is not int or asked["window"] < 0:
+        raise Refused("the window of a request is a whole number from 0")
+    role = next((role for role in SUPERVISED if plan[role] == asked["host"]), None)
+    if role is None or asked["phase"] not in SUPERVISED[role]:
+        raise Refused(f"{asked['host']} is neither the canary nor the controller of the plan, or has no such phase")
+    phase, deadline = SUPERVISED[role][asked["phase"]], asked["deadline"] / 1000
+    if phase == "snapshot":
+        asked["after"] = [told(request, plan["canary"])]
+    attempts = record.data["phases"].get(phase, [])
+    attempt = next((a for a in attempts if a.get("request") == asked), None)
+    # A decided window keeps its answer, and so does one that another followed.
+    if attempt is None or attempt is attempts[-1] and attempt["verdict"] == UNKNOWN and time.time() < deadline:
+        known = predecessor(record, asked) if phase == "snapshot" else ""
+        if attempt is None:
+            rests = begins(record, phase, asked)
+            if time.time() >= deadline:
+                raise Refused("the deadline passed before anything was seen")
+            # The supervisor's clock may be ahead of this one. Nothing seen before since would count.
+            time.sleep(max(0, min(asked["since"] / 1000, deadline) - time.time()))
+        found = dict(verdict=FAIL, observed=time.time(), claims=[claim(f"predecessor {plan['canary']}", FAIL, known)]) \
+            if known else {}
+        if attempt is None:
+            name = f"{asked['rollout']}/{asked['operation']}@{asked['window']}"
+            attempt = record.begin(phase, name, deadline, rests, request=asked, **found)
+        elif known:
+            attempt.update(found)
+            record.save()
+        if not known:
+            decide(record, phase, attempt, once=True)
     if "observed" not in attempt:
-        raise Refused("the deadline passed before anything was seen")
+        raise Refused("this window ended, or another followed it, and nothing was seen in it")
     detail = explain(attempt)
     if phase in SWITCHED:
-        detail = "; ".join([restoration(attempt, request["host"]), detail])
+        detail = "; ".join([restoration(attempt, asked["host"]), detail])
     return answer(asked, attempt["verdict"], detail, attempt["observed"])
 
 
@@ -762,51 +797,64 @@ def belongs(attempt, request):
     return all(asked.get(key) == request[key] for key in ("operation", "rollout"))
 
 
-def predecessor(record, request):
+def told(request, canary):
+    """What the supervisor says of the canary's operation. It belongs to the question, unlike when that was settled or seen."""
+    after = request.get("after")
+    found = [e for e in after if isinstance(e, dict) and e.get("host") == canary] if isinstance(after, list) else []
+    if len(found) != 1:
+        raise Refused(f"after must name the one operation of {canary} that came before")
+    return {key: found[0].get(key) for key in ("host", "operation", "outcome")}
+
+
+def predecessor(record, asked):
     """Say how the canary failed, or nothing when it passed. The supervisor's account and this record must agree on it.
 
     A known failure is an answer, so the controller's operation does not wait for it as if it were missing.
     """
-    canary, after = record.data["plan"]["canary"], request.get("after")
-    told = [e for e in after if isinstance(e, dict) and e.get("host") == canary] if isinstance(after, list) else []
-    if len(told) != 1:
-        raise Refused(f"after must name the one operation of {canary} that came before")
-    operation = told[0].get("operation")
+    operation, outcome = asked["after"][0]["operation"], asked["after"][0]["outcome"]
     attempt = record.data["phases"].get("canary", [None])[-1]
-    if attempt is None or not belongs(attempt, dict(request, operation=operation)):
+    if attempt is None or not belongs(attempt, dict(asked, operation=operation)):
         raise Refused(f"the snapshot needs a canary that passed: this record has none for operation {operation}")
     if attempt["verdict"] == FAIL:
         return f"the canary failed in operation {operation}, observed at {milliseconds(attempt['observed'])}: {explain(attempt)}"
-    if attempt["verdict"] != PASS or told[0].get("outcome") != "healthy":
-        raise Refused(f"the snapshot needs a canary that passed: operation {operation} is {told[0].get('outcome')} to its "
-                      f"supervisor and {attempt['verdict']} here")
+    if attempt["verdict"] != PASS or outcome != "healthy":
+        raise Refused(f"the snapshot needs a canary that passed: operation {operation} is {outcome} to its supervisor and "
+                      f"{attempt['verdict']} here")
     return ""
 
 
-def begins(record, phase, request, mine):
-    """A new attempt is about the software that the trusted plan or the operation's own baseline names.
+def begins(record, phase, asked):
+    """Check that a new window may begin, and name the attempts that it rests on.
 
-    Only health may be asked again, to verify in a window of its own. A window that is still open cannot be traded for a
-    later one, since that would extend the wait.
+    The software is that of the trusted plan or of the operation's own baseline. The latest baseline that passed counts,
+    so what ran and worked before the switch stays known whatever a later window finds.
     """
-    if mine:
-        last = mine[-1]
-        open_still = last["verdict"] == UNKNOWN and time.time() < last["deadline"]
-        if request["phase"] != "health" or open_still or request["since"] <= last["request"]["since"]:
-            raise Refused(f"another request already used operation {request['operation']} for this phase")
-    want = record.data["plan"]["hosts"][request["host"]]
-    allowed, source = {(want["package"], want["revision"])}, "is not the plan's"
-    before = RESTS_ON[phase]
-    if request["phase"] != "baseline":
-        prior = record.data["phases"].get(before, [None])[-1]
-        if prior is None or not belongs(prior, request) or prior["verdict"] != PASS:
-            raise Refused(f"{phase} needs a {before} that passed in operation {request['operation']}")
+    phases, before, baseline = record.data["phases"], RESTS_ON[phase], asked["phase"] == "baseline"
+
+    def passed(kind):
+        found = [i for i, a in enumerate(phases.get(kind, [])) if belongs(a, asked) and a["verdict"] == PASS]
+        return found[-1] if found else None
+
+    used = [a["request"]["window"] for a in phases.get(phase, []) if belongs(a, asked)]
+    if used and asked["window"] <= used[-1]:
+        raise Refused(f"another request already used operation {asked['operation']} for this phase, up to window {used[-1]}")
+    want = record.data["plan"]["hosts"][asked["host"]]
+    allowed, source, rests = {(want["package"], want["revision"])}, "is not the plan's", {}
+    if before:
+        # A snapshot rests on the canary's operation, which predecessor checked. One that failed is an answer already.
+        index = len(phases[before]) - 1 if baseline else passed(before)
+        if index is None:
+            raise Refused(f"{phase} needs a {before} that passed in operation {asked['operation']}")
+        rests = {**phases[before][index]["rests"], before: index}
         if phase in SWITCHED:
-            allowed = {came_from(c["identity"]) for c in prior["claims"]
-                       if c["name"].startswith(f"process {request['host']}/")}
+            allowed = {came_from(c["identity"]) for c in phases[before][index]["claims"]
+                       if c["name"].startswith(f"process {asked['host']}/")}
             source = "is not what ran before the switch"
-    if allowed != {(request["package"], request["revision"])}:
-        raise Refused(f"{request['package']} at revision {request['revision']} {source} on {request['host']}")
+    if baseline and passed(phase) is not None:
+        rests[phase] = passed(phase)
+    if allowed != {(asked["package"], asked["revision"])}:
+        raise Refused(f"{asked['package']} at revision {asked['revision']} {source} on {asked['host']}")
+    return rests
 
 
 def milliseconds(seconds):
@@ -837,8 +885,9 @@ def restoration(attempt, host):
     return "; ".join([f"restored identity {words[identity]}", *(again or ["no failure was recorded after the switch"])])
 
 
-def check(path, plan, phase):
-    """Read the latest verdict of a phase. A pass counts until its deadline, since the facts behind it age."""
+def check(path, plan, phase, window):
+    """Read the latest verdict of a phase, if it is that of the window asked for. A pass counts until its deadline, since the
+    facts behind it age."""
     path = locate(path, plan)
     try:
         with open(path, encoding="utf-8") as file:
@@ -849,6 +898,8 @@ def check(path, plan, phase):
         raise Refused(f"{path} belongs to another plan")
     attempt = data["phases"].get(phase, [None])[-1]
     if attempt is None or attempt["verdict"] == UNKNOWN or attempt["verdict"] == PASS and time.time() > attempt["deadline"]:
+        return 0
+    if window and (not belongs(attempt, window) or attempt["request"]["window"] != window["window"]):
         return 0
     for c in attempt["claims"]:
         if c["outcome"] == FAIL:
@@ -872,14 +923,22 @@ def main():
     parser.add_argument("--attempt", help="begin another attempt under this name; earlier ones stay on record")
     parser.add_argument("--deadline", type=float, help="Unix time at which a new attempt expires")
     parser.add_argument("--check", action="store_true", help="only read the recorded verdict, for a shipping health check")
+    parser.add_argument("--operation", help="with --check: the supervised operation whose verdict counts")
+    parser.add_argument("--rollout", help="with --check: the rollout of that operation")
+    parser.add_argument("--window", type=int, help="with --check: the window of that operation, 0 unless given")
     args = parser.parse_args()
+    window = None
+    if (args.operation, args.rollout, args.window) != (None, None, None):
+        if not args.check or not args.operation or not args.rollout:
+            parser.error("--operation and --rollout go together, with --check, and --window needs both")
+        window = dict(operation=args.operation, rollout=args.rollout, window=args.window or 0)
     if args.phase == "supervise" and (args.attempt or args.deadline or args.check):
         parser.error("supervise takes the operation and its deadline from the request")
     try:
         with open(args.plan, encoding="utf-8") as file:
             plan = json.load(file)
         if args.check:
-            return check(args.record, plan, args.phase)
+            return check(args.record, plan, args.phase, window)
         record = Record(args.record, plan)
         if args.phase == "supervise":
             return supervise(record, json.load(sys.stdin))
