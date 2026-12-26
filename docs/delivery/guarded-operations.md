@@ -20,7 +20,9 @@ none. The operation then waits until the owner permits its effects, and runs by 
 - Permission, holds, windows, expiry and a [pause for changed instructions](shipping-guidance.md#for-the-shipper) are
   checked before the intent is recorded and again at the dispatch. The host that runs the command refuses to start it
   after the permit has ended.
+- A Release that no queue admits waits for the project's mandatory local checks before each write, as one in the queue does.
 - One operation at a time can change a resource, across Releases. The others wait and then look at what is there.
+- A hold concerns the resources that it names. Other operations of the same Release go on.
 - A confirmed write is never repeated. One whose result is unknown is not repeated unless it is known to be over and
   safe to run again.
 - Each resource gets its own receipt from its own read. Health is separate. A Release without a file destination is
@@ -50,7 +52,7 @@ that Design, or with `repository` for the project. The latest one goes first.
 | `host` | Where the command runs. The resources can be anywhere. Without it, the controller's host. |
 | `writes` | Every effect the command can have. `id` can be a pattern. An `optional` one depends on the arguments. Without `writes` the command only reads, and only such a command can serve as a read or a probe. |
 | `enforces` | It changes nothing unless each resource holds the state it was told to expect. A command that writes must state this. |
-| `synchronous` | Its writes have ended when it has. |
+| `synchronous` | Its writes have ended when it has. Exit 75 takes that back for one run: the command could not learn its own result, and its writes may go on. |
 | `repeatable` | A second run for the same operation has no second effect. |
 
 A write can name what it `exposes`: `"exposes": [{"resource": "service:api", "how": "an ordinary switch"}]` says that this
@@ -68,8 +70,8 @@ echo '{"designId":"list","generation":1,"operationId":"wait","shipping":{"text":
 
 An `effects` grant covers the Design, one `change`, or the project with `repository`. In a shared Release every member
 Change needs one, except of a Design whose audience defers or excludes the resource. If none wants it, nothing is written.
-A grant with `destination` permits nothing elsewhere. With `hold` the same field holds back only those effects. A hold with `destination` `service:api` covers the resource
-whatever the action. A `*` in a grant stays within one part of a path, so `*` does not permit `group/api`. In a hold it
+A grant with `destination` permits nothing elsewhere. With `hold` the same field holds back only those effects. A hold with
+`destination` `service:api` covers the resource whatever the action. A `*` in a grant stays within one part of a path, so `*` does not permit `group/api`. In a hold it
 covers that too. None of these puts a project in the release queue.
 
 An agreement or a `grant` can name such a resource as a destination, without an artifact. That says where the work goes.
@@ -118,13 +120,18 @@ the operation is done or stopped. If the Release has a plan, a write waits for t
 | `changes` | Each resource with `action`, `expect`, `desired`, its `read`, and `indirect` for a side effect |
 | `after` | Transitions that must be confirmed and healthy. They, and whatever replaced them, are read again just before the dispatch, and probed again unless their health was judged in that same pass. |
 | `probes` | Health checks by read-only commands |
-| `replaces` | The refused or incomplete transition that this one continues. The old intent stays on record. |
+| `replaces` | The refused or incomplete transitions that this one continues, as a list. The old intents stay on record. If the host of an old command still watches over it, that watch ends first. |
 | `restores` | The confirmed transition that this one undoes. It may replace only exactly what that one left, and put back only what that one replaced. Another state is an operation of its own. |
 | `reverses` | The confirmed transition that this one undoes by a new state, after others have built on it |
 | `expires` | The end of the operation, however long the grants last. An expired one is over, and needs a replacement. |
 | `recovery` | What the command's host does if the controller does not come back |
+| `deadlineSeconds` | The limit of the command, of the time in which its result has to be readable, and of one whole verification, however many probes and repeated looks that has |
 
-Without `apply` a transition only establishes that a state is there.
+Without `apply` a transition only establishes that a state is there. A change can name a state that its resource should
+keep, with `expect` equal to `desired`, beside another one that differs.
+
+While a restoration is not confirmed, it holds back the operations that share a resource with it or that build on what it
+undoes. Others of the same Release go on.
 
 **Undoing something after others have built on it is a new operation, not a restoration.** If a published pin has to go back
 after the branch has moved, `restores` is refused, because the resource no longer holds what the first transition left.
@@ -143,12 +150,16 @@ grants and receipts. `next` names what a decision can do now:
 
 | `next` | `rollout` with `transition` | Effect |
 |---|---|---|
-| `retry` | | Looks again. The command runs again only if it is over and `repeatable`. If its host could not tell the health, and the desired state is there, the probes decide now. |
+| `retry` | | Looks again. The command runs again only if it is over and `repeatable`, also after its host restored the earlier state. If its host could not tell the health, and the desired state is there, the probes decide now. |
 | `verify` | `"verify": true` | Runs the probes of a confirmed transition again. It cannot write. |
 | `settle` | `"settled": "OBSERVATION"` | Records an Observation, made after the command, that shows it can have no further effect. This frees its resources. |
 | `replace` | | A new transition with `replaces` |
 
 `verify` works for a file rollout too, without `transition`.
+
+A reading that fails is repeated until the deadline before anybody has to decide. A command that its host could not start
+three times in a row stops, because its plan or its host has to change. If a Release is followed by another one while an
+operation may still write, the next Release goes on with it, so it is still read back and can be settled there.
 
 ## Without the controller
 
@@ -158,8 +169,9 @@ to the same rules as any other that writes. All of it travels with the
 command. If the controller does not judge the result in time, the host does:
 
 - The health check passes: nothing happens, and that is recorded.
-- It fails and `restore` was permitted for every resource when the command was dispatched: the host restores, if the
-  resource still holds what the command wrote and the compatibility check passes.
+- It fails and `restore` was permitted when the command was dispatched: the host restores what the restoring command
+  covers, if each of these resources still holds what the command wrote and the compatibility check passes. Any other
+  effect stays, and keeps its receipt.
 - It gives no result: it timed out, could not run, or exited with 0 and printed nothing. Health is unknown. The host
   changes nothing, whatever was permitted, and records that somebody has to look. So a health command that cannot tell
   has to print nothing and exit with 0.
@@ -168,7 +180,10 @@ command. If the controller does not judge the result in time, the host does:
 When the controller returns, it stops the transition with what the host recorded. A write that is in place keeps its
 receipt, and its health is examined again once somebody has answered the stop.
 
-The permit has to last until the restoring command starts, after these checks.
+The permit has to last until the restoring command starts, after these checks. A restoring write may begin within the plan's
+`startSeconds` when that is longer than a minute, and never after the permit has ended. The host asks the health check once
+more after it restored. That check looks for the new version, so the record quotes what it reported instead of calling the
+earlier version unhealthy.
 
 Either the controller or the host judges, never both. The owner can ask on that machine at any time. This needs no
 controller, and is refused in an Orrery session:
@@ -179,7 +194,11 @@ orrery delivery recover operation-3f…-1 --restore   # put the earlier state ba
 ```
 
 `--restore` keeps the same conditions, except that asking is the permission. It is refused once the controller has judged
-the command, while the host acts on it, and after it succeeded. A host that died while it acted does not stand in the way. The controller takes over whatever was recorded when it returns.
+the command, even if the host judged first, while the host acts on it, and after it succeeded. A host that died while it
+acted does not stand in the way. The controller takes over whatever was recorded when it returns.
+
+A command that its host has not started, because its permit or deadline ended first, releases its scratch and checkout, and
+nothing is restored. A checkout that a recovery left behind is kept for inspection and does not block a later one.
 
 ## For the controller's callers
 
@@ -189,7 +208,7 @@ the command, while the host acts on it, and after it succeeded. A host that died
 | `Controller.decideTransition` | Carry out a `rollout` decision that names a `transition` |
 | `state.credit(release)` | Judge a Release of guarded operations by its receipts and the audience |
 | `Release.transitions`, `Release.attempts` | The view and the receipts |
-| Observations with origin `operation` | One for each receipt and health result, under the ID of its event |
+| Observations with origin `operation` | One for each receipt and health result, under the ID of its event. One of a failed verdict never has exit code 0, and one of an unknown verdict has none. |
 
 A Release of a closed Design still learns the result of a command that was under way, and starts nothing. It also finishes
 judging one that has a `recovery`, which ends the host's watch and gives the resources back.
@@ -199,6 +218,8 @@ judging one that has a `recovery`, which ends the host's watch and gives the res
 - A hold that lands after a command was handed over stops nothing. `startSeconds` bounds that gap. A host that cannot
   prepare the files in this time does not start the command, so a slow environment needs a larger value.
 - The start limit is compared with the clock of the host that runs the command.
+- The operations of one Release are carried one after another. A host that is away holds up only its own, but a command that
+  runs long delays the looks at the others, so give their verifications a deadline that allows for it.
 - Orrery serializes its own controllers. Against anybody else only the comparison in the write itself protects.
 - A plan or a decision about operations waits up to 30 seconds while one of the same Release runs, and is refused then. A
   transition cannot name a file destination in `after`.
