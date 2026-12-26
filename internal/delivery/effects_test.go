@@ -1239,4 +1239,24 @@ func TestGuardedReleaseEndsWithItsDesign(t *testing.T) {
 	if s := w.state("list"); len(s.Notices) != notices || !w.finished(s) {
 		t.Fatalf("a closed Design was woken: %v", s.Notices)
 	}
+
+	// Another one ends while its command runs.
+	w.set("web", "v1")
+	w.set("block", "")
+	w.start("notes")
+	w.permit("notes", "go", &v1.ShippingInstruction{}, "deploy service web")
+	w.propose("notes", w.plan("deploy", w.change("service", "web", "deploy", "v1", "v2")))
+	w.pass("notes")
+	w.until("the write", func() bool { return exists(w.world, "writes") })
+	w.edit("notes", func(s *state) { s.Delivered = &v1.Fulfillment{Explanation: "Enough"} })
+	if err := os.Remove(filepath.Join(w.world, "block")); err != nil {
+		t.Fatal(err)
+	}
+	w.Wait()
+	w.pass("notes")
+	w.Wait()
+	w.writes(1)
+	if one := w.in("notes", "deploy", transitionDone, ""); !one.Changes[0].Confirmed {
+		t.Fatalf("the result of the write was lost: %v", one)
+	}
 }

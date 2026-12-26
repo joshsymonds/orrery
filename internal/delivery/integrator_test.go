@@ -14,6 +14,7 @@ if [ "$1" = suitable ]; then
   if git cat-file commit "$2" | grep -q '^gpgsig '; then echo yes; else echo no; fi
   exit
 fi
+echo prepare >> AWAY/prepared
 [ ! -e AWAY/key ] || { echo "the signing key is away"; exit 3; }
 field() { printf %s "$proposal" | sed "s/.*\"$1\":\"\([0-9a-f]*\)\".*/\1/"; }
 proposal=$2
@@ -25,7 +26,9 @@ proposal=$2
 } | git hash-object -t commit -w --stdin
 `
 
-// The command of the agreed policy makes the commit to publish. A Candidate that replaces the helper does not reach it.
+// An accepted Candidate that cannot be published as it is gets a commit from the command of the agreed policy first. Only
+// that commit is checked, reviewed and published. A signer that is away delays the work and says so once. A Candidate that
+// replaces the helper does not reach it.
 func TestPolicyNamesTheIntegrator(t *testing.T) {
 	y := newYard(t)
 	y.counted("count")
@@ -43,15 +46,21 @@ func TestPolicyNamesTheIntegrator(t *testing.T) {
 	}
 	id := y.lane().Batches[0].Id
 	gate := y.gate(id)
-	gate.Lock()
-	err := y.assemble(t.Context(), y.state(id))
-	gate.Unlock()
-	refusedWith(t, err, "the signing key is away")
+	for range 2 {
+		gate.Lock()
+		err := y.assemble(t.Context(), y.state(id))
+		gate.Unlock()
+		refusedWith(t, err, "the signing key is away")
+	}
 	s := y.state(id)
 	if len(s.Candidates) != 0 || !strings.Contains(s.combination().Detail, "exit 3") ||
 		!strings.Contains(s.combination().Detail, "the signing key is away") {
 		t.Fatalf("want the integrator's own reason: %v", s.combination())
 	}
+	if n := y.notices(id, "combination not assembled"); n != 1 {
+		t.Fatalf("the owner heard %d times what is missing", n)
+	}
+	refused := y.ran("prepared")
 	if err := os.Remove(y.target("key")); err != nil {
 		t.Fatal(err)
 	}
@@ -65,6 +74,9 @@ func TestPolicyNamesTheIntegrator(t *testing.T) {
 		y.git("rev-parse", k.Revision+"^{tree}") != y.git("rev-parse", plain+"^{tree}") {
 		t.Fatalf("want the Candidate's files in a signed commit: %v", k)
 	}
+	if s.release(k.Submission.Id) != nil {
+		t.Fatal("the signed commit inherited the source's acceptance")
+	}
 	y.accept(id)
 	y.settle()
 	y.publish(id)
@@ -77,5 +89,8 @@ func TestPolicyNamesTheIntegrator(t *testing.T) {
 	}
 	if y.ran("count") != 2 {
 		t.Fatalf("want one check of the source and one of the signed commit, got %d", y.ran("count"))
+	}
+	if y.ran("prepared") != refused+1 || len(y.state("list").Reviews) != 1 || len(y.state(id).Reviews) != 1 {
+		t.Fatalf("the one commit was prepared %d times, or reviewed again", y.ran("prepared")-refused)
 	}
 }

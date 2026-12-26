@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -70,6 +71,19 @@ func (y *yard) restarted() *Controller {
 	return next
 }
 
+// turns repeats passes while a command runs beside them, for a minute at most.
+func (y *yard) turns(what string, turn func(), done func() bool) {
+	y.t.Helper()
+	deadline := time.Now().Add(time.Minute)
+	for !done() {
+		if time.Now().After(deadline) {
+			y.t.Fatalf("still waiting for %s", what)
+		}
+		time.Sleep(10 * time.Millisecond) //nolint:forbidigo // A real command of another process is awaited.
+		turn()
+	}
+}
+
 // A combination's late hosted failure goes to one Engineer whose Design is
 // still open. Once every Design is Delivered it is history and wakes nobody.
 func TestLateHostedFailureFindsAnOpenDesign(t *testing.T) {
@@ -96,8 +110,9 @@ func TestLateHostedFailureFindsAnOpenDesign(t *testing.T) {
 			}
 		}
 	}
-	for y.state(id).release(id+"-1").GetExecution() == "" {
-		turn()
+	y.settle()
+	if y.state(id).release(id+"-1").GetExecution() == "" {
+		t.Fatal("no Shipper carries the combination")
 	}
 	y.publish(id)
 	turn()
@@ -112,9 +127,7 @@ func TestLateHostedFailureFindsAnOpenDesign(t *testing.T) {
 	const cause = "hosted check failed"
 	deliver(last)
 	release(first)
-	for !ended("first") {
-		turn()
-	}
+	y.turns("the first hosted check", turn, func() bool { return ended("first") })
 	turn()
 	if y.waking(open, cause) != 1 || y.waking(last, cause) != 0 {
 		t.Fatalf("want the open Design's Engineer: %d there, %d at the Delivered one",
@@ -122,9 +135,7 @@ func TestLateHostedFailureFindsAnOpenDesign(t *testing.T) {
 	}
 	deliver(open)
 	release(second)
-	for !ended("second") {
-		turn()
-	}
+	y.turns("the second hosted check", turn, func() bool { return ended("second") })
 	turn()
 	if y.waking(open, cause) != 1 || y.waking(last, cause) != 0 {
 		t.Fatal("a failure after closure woke a Delivered Design")
@@ -251,8 +262,9 @@ func TestSharedCommitRoutesItsLateHostedFailure(t *testing.T) {
 			if len(b.Members) != 2 || host == b.Id {
 				t.Fatalf("want one Release of one commit without a combination: %v", b)
 			}
-			for y.state(host).release(host+"-candidate").GetExecution() == "" {
-				turn()
+			y.settle()
+			if y.state(host).release(host+"-candidate").GetExecution() == "" {
+				t.Fatal("no Shipper carries the shared commit")
 			}
 			y.publish(host)
 			turn()
@@ -267,9 +279,9 @@ func TestSharedCommitRoutesItsLateHostedFailure(t *testing.T) {
 				deliver(member)
 			}
 			release()
-			for y.state(host).attempt(hostedOrigin+"/"+host+"-candidate/ci").GetEnded() == 0 {
-				turn()
-			}
+			y.turns("the hosted check", turn, func() bool {
+				return y.state(host).attempt(hostedOrigin+"/"+host+"-candidate/ci").GetEnded() != 0
+			})
 			y.Controller = y.restarted()
 			y.settle()
 			y.settle()
@@ -361,58 +373,6 @@ func TestSignedCandidateShipsUnchanged(t *testing.T) {
 	}
 	if len(g.made) != 0 || y.ran("count") != 1 || len(s.Reviews) != 1 {
 		t.Fatalf("repeated work: %d signatures, %d checks, %d Reviews", len(g.made), y.ran("count"), len(s.Reviews))
-	}
-}
-
-// An accepted Candidate that cannot be published as it is gets a signed commit first. Only that commit is checked,
-// reviewed and published. A signer that is away delays the work and says so.
-func TestUnsignedCandidateIsAcceptedAgainSigned(t *testing.T) {
-	y := newYard(t)
-	y.counted("count")
-	g := &signer{fail: errors.New("the signing key is away")}
-	y.Integrator = g
-	y.agree()
-	plain := y.commit(y.base, map[string]string{"list": shippedList})
-	y.design("list", plain, nil)
-	for range 3 {
-		y.pass("list")
-		y.pass(laneID(y.repo))
-		y.Wait()
-	}
-	id := y.lane().Batches[0].Id
-	gate := y.gate(id)
-	try := func() error {
-		gate.Lock()
-		defer gate.Unlock()
-		return y.assemble(t.Context(), y.state(id))
-	}
-	for range 2 {
-		refusedWith(t, try(), "the signing key is away")
-	}
-	if s := y.state(id); len(s.Candidates) != 0 || !strings.Contains(s.combination().Detail, "key is away") ||
-		y.notices(id, "combination not assembled") != 1 {
-		t.Fatalf("the owner should see once what is missing: %v", s.combination())
-	}
-	g.fail = nil
-	y.settle()
-	k := y.state(id).Candidates[0]
-	if !strings.Contains(y.git("cat-file", "commit", k.Revision), "gpgsig ") || k.Revision == plain {
-		t.Fatalf("the subject is not the signed commit: %v", k)
-	}
-	if y.state(id).release(k.Submission.Id) != nil {
-		t.Fatal("the signed commit inherited the source's acceptance")
-	}
-	y.accept(id)
-	y.settle()
-	y.publish(id)
-	y.settle()
-	r := y.state("list").release("list-candidate")
-	if !r.GetReleased() || r.Revision != k.Revision || len(g.made) != 1 {
-		t.Fatalf("want the one signed commit released, signed %d times: %v", len(g.made), r)
-	}
-	// One run on the source and one on the exact commit that ships.
-	if y.ran("count") != 2 || len(y.state("list").Reviews) != 1 || len(y.state(id).Reviews) != 1 {
-		t.Fatalf("%d checks", y.ran("count"))
 	}
 }
 
