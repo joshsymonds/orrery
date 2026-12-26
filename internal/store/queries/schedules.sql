@@ -1,0 +1,36 @@
+-- name: InsertSchedule :execrows
+INSERT INTO project_schedules (id, project_host, project_dir, version, created, due, data)
+VALUES ($1, $2, $3, 1, $4, $5, $6) ON CONFLICT DO NOTHING;
+
+-- name: SaveSchedule :execrows
+UPDATE project_schedules SET version = version + 1, due = sqlc.arg(due), data = sqlc.arg(data)
+WHERE id = sqlc.arg(id) AND version = sqlc.arg(version);
+
+-- name: GetSchedule :one
+SELECT * FROM project_schedules WHERE id = $1;
+
+-- name: ListSchedules :many
+SELECT * FROM project_schedules WHERE project_host = $1 AND project_dir = $2 ORDER BY created DESC, id;
+
+-- name: PlannedSchedules :many
+SELECT * FROM project_schedules WHERE due > 0 ORDER BY due, id;
+
+-- name: AddScheduleRun :execrows
+WITH counted AS (
+    UPDATE project_schedules SET runs = runs + 1, version = version + 1, due = sqlc.arg(next_due), data = sqlc.arg(data)
+    WHERE id = sqlc.arg(id) RETURNING id, runs
+)
+INSERT INTO project_schedule_runs (schedule_id, number, session_id, due, started, missed, host, dir, harness, model)
+SELECT counted.id, counted.runs, sqlc.arg(session_id), sqlc.arg(run_due), sqlc.arg(started), sqlc.arg(missed),
+    sqlc.arg(host), sqlc.arg(dir), sqlc.arg(harness), sqlc.arg(model) FROM counted;
+
+-- name: ListScheduleRuns :many
+SELECT runs.*, COALESCE(sessions.title, '')::text AS title, COALESCE(sessions.state, '')::text AS state,
+    COALESCE(sessions.reason, '')::text AS reason
+FROM project_schedule_runs runs LEFT JOIN sessions ON sessions.id = runs.session_id
+WHERE runs.schedule_id = sqlc.arg(schedule_id)
+AND (sqlc.arg(before)::bigint = 0 OR runs.number < sqlc.arg(before)::bigint)
+ORDER BY runs.number DESC LIMIT sqlc.arg(count);
+
+-- name: ScheduleOfRun :one
+SELECT schedule_id FROM project_schedule_runs WHERE session_id = $1;
