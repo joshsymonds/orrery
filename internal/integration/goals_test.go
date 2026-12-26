@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
@@ -446,6 +447,7 @@ func TestGoalResumeRestart(t *testing.T) {
 	wantExit(t, p.orrery(t, "goal", "set", d.Session, "inspect"), 0)
 	wantExit(t, p.orrery(t, "goal", "pause", d.Session), 0)
 	d.send(t, fields{"prose": "paused"})
+	p.waitForEvent(t, d.Session, store.EventEngineTurnEnded, "")
 	wantExit(t, p.orrery(t, "session", "interrupt", d.Session), 0)
 	wantExit(t, p.orrery(t, "goal", "resume", d.Session), 0)
 	next := p.goalPeer(t)

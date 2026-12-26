@@ -167,6 +167,8 @@ read_parallelism() {
 # per-cluster connection budget with the Nix package checks.
 if [[ $bin == go && ${1:-} == test ]]; then
     shift
+    # Avoid a one-second exit delay for each race-instrumented binary and helper.
+    export GORACE="${GORACE-atexit_sleep_ms=0}"
     cpus=${GOMAXPROCS:-}
     [[ $cpus =~ ^[1-9][0-9]*$ ]] || cpus=$(nproc) || cpus=1
     slots=$(awk -v n="$cpus" 'BEGIN { s=int(sqrt(n)); print s+(s*s<n) }') || exit 1

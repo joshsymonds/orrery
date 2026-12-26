@@ -13,6 +13,8 @@ import (
 func TestReviewDiffPages(t *testing.T) {
 	y := &yard{t: t, repo: t.TempDir()}
 	y.git("init", "-q")
+	y.git("config", "user.name", "Example")
+	y.git("config", "user.email", "author@example.test")
 	const removed = ":(glob)*\t\n%\xff"
 	before := strings.Repeat("🌍", 20000) + " end\n"
 	y.write(removed, before)

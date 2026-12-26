@@ -87,7 +87,8 @@ func scanStoredRows(t *testing.T, path, query string, scan func(rows *sql.Rows) 
 func TestClientInboxUnservedTablesEmpty(t *testing.T) {
 	t.Parallel()
 	client, name := newServer(t)
-	pane := startPane(t, client, "sleep 300")
+	// The pane must outlive all parallel database checks. newServer stops it at cleanup.
+	pane := startPane(t, client, "sleep infinity")
 	dir := t.TempDir()
 	stateHome := t.TempDir()
 	// serve names its controller by the hosts file's name, which is the name the controller's orreryd and node carry.
