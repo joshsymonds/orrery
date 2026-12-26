@@ -14,7 +14,7 @@ const edited: ScheduleTarget = {
   schedule: makeSchedule({ id: "weekly", title: "Weekly tide report", timing: { cron: "0 9 * * 1", timeZone: "Europe/London" }, overrides: { host: "brine" } }),
 };
 const draw = (target: ScheduleTarget, sheet: boolean) => () => (
-  <FormView client={client} target={target} hosts={["halyard", "brine"]} sheet={sheet} onSaved={noop} onClose={noop} />
+  <FormView client={client} target={target} hosts={[{ name: "halyard", offline: false }, { name: "brine", offline: true }]} sheet={sheet} onSaved={noop} onClose={noop} />
 );
 
 export const ScheduleForm: Stories = {

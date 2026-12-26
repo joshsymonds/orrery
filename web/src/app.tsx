@@ -28,7 +28,7 @@ import { Icon, stateWord } from "./glyphs";
 import { type HeadStore, memoryHeadStore } from "./headfold";
 import { type HeldMove, type HeldThing, heldMove } from "./held";
 import { HeldCard, type HeldPill, HeldSheet } from "./heldcard";
-import { liveHosts } from "./hostreach";
+import { hostsToChoose, liveHosts } from "./hostreach";
 import { HostsView } from "./hostsview";
 import { type HostSight, heardWords, hostOffline, sightOf } from "./hostreach";
 import { Inbox } from "./inbox";
@@ -2368,7 +2368,7 @@ function LiveApp({
         <ScheduleForm
           client={clients.schedules}
           target={scheduling}
-          hosts={liveHosts(host, now)}
+          hosts={hostsToChoose(host, now)}
           sheet={!wide}
           onSaved={(schedule) => {
             book.take(schedule);

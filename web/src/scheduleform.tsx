@@ -10,6 +10,7 @@ import { newStartId } from "./actions";
 import type { Schedule } from "./gen/orrery/v1/schedules_pb";
 import { Icon } from "./glyphs";
 import { engineLabel, harnesses } from "./harness";
+import type { HostChoice } from "./hostreach";
 import { type ScheduleClient, timingWords } from "./schedules";
 
 // ScheduleTarget is what the form is for: a new schedule in a project, inheriting from the conversation creator names when
@@ -21,7 +22,8 @@ export type ScheduleTarget =
 export interface ScheduleFormProps {
   client: ScheduleClient;
   target: ScheduleTarget;
-  hosts: string[];
+  // Every configured host. One that is offline now can still be chosen, since the run is for later.
+  hosts: HostChoice[];
   sheet: boolean;
   onSaved: (schedule: Schedule) => void;
   onClose: () => void;
@@ -159,8 +161,8 @@ export function ScheduleForm({ client, target, hosts, sheet, onSaved, onClose }:
           {select("Host", host, setHost, (
             <>
               <option value="">{usual(from.host)}</option>
-              {host !== "" && !hosts.includes(host) && <option value={host}>{host} (offline)</option>}
-              {hosts.map((name) => <option key={name} value={name}>{name}</option>)}
+              {host !== "" && !hosts.some(({ name }) => name === host) && <option value={host}>{host} (not listed)</option>}
+              {hosts.map(({ name, offline }) => <option key={name} value={name}>{offline ? `${name} (offline)` : name}</option>)}
             </>
           ))}
           {input("Directory", dir, setDir, { ...plain, placeholder: "The project's own path" })}

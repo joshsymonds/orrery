@@ -22,6 +22,7 @@ interface Page {
   opened: string[];
   edited: string[];
   draw: (element: JSX.Element) => Promise<void>;
+  ready: (words: string) => Promise<HTMLButtonElement>;
   press: (words: string) => Promise<void>;
   type: (label: string, value: string) => Promise<void>;
   shows: (words: string) => Promise<void>;
@@ -42,9 +43,12 @@ async function withPage(t: TestContext, fake: SchedulesFake, check: (page: Page)
     root, fake, opened: [], edited: [],
     client: createClient(Schedules, createRouterTransport((router) => fake.register(router))),
     draw: async (element) => { await act(() => render(element, root)); },
-    press: async (words) => {
+    ready: async (words) => {
       await until(t.signal, () => named(words)?.disabled === false, `a ready button reading ${words}`, { step });
-      const button = named(words)!;
+      return named(words)!;
+    },
+    press: async (words) => {
+      const button = await page.ready(words);
       await act(() => {
         if (button.type === "submit") button.closest("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
         else button.click();
@@ -67,11 +71,11 @@ async function withPage(t: TestContext, fake: SchedulesFake, check: (page: Page)
   }
 }
 
-// Held draws the section as App does, over the list the hook reads.
-function Held({ page, open, project = lighthouse }: { page: Page; open: string; project?: string }): JSX.Element {
-  const book = useSchedules(page.client, "", true);
+// Held draws the section as App does, over the list the hook reads. A new beat reads the list again.
+function Held({ page, open, beat = 0 }: { page: Page; open: string; beat?: number }): JSX.Element {
+  const book = useSchedules(page.client, beat, true);
   return (
-    <Scheduled client={page.client} schedules={schedulesOf(book.schedules, project, "halyard")} book={book} now={now} open={open}
+    <Scheduled client={page.client} schedules={schedulesOf(book.schedules, lighthouse, "halyard")} book={book} now={now} open={open}
       onToggle={() => undefined} onEdit={(schedule) => page.edited.push(schedule.id)}
       onOpenRun={(run) => (run.session === "gone" ? undefined : () => page.opened.push(run.session))} />
   );
@@ -86,20 +90,27 @@ function last(fake: SchedulesFake, method: string): Record<string, unknown> {
 test("a schedule unfolds to its prompt, timing, resolved next run, selections and runs, each opening its own conversation", async (t) => {
   const weekly = makeSchedule({
     id: "weekly", title: "Weekly report", timing: { cron: "0 9 * * 1", timeZone: "Asia/Tokyo" }, nextRunText: "Mon 2026-11-16 09:00 JST",
-    prompt: "Compare the control group.\nRecommend one.", overrides: { model: "sonnet" }, runCount: 2n,
-    latestRun: makeRun({ number: 2n, session: "second", title: "Weekly report", missed: 3n }),
+    prompt: "Compare the control group.\nRecommend one.", overrides: { model: "sonnet" }, runCount: 21n,
+    latestRun: makeRun({ number: 21n, session: "run-21", title: "Weekly report", missed: 3n }),
   });
-  const runs = { weekly: [makeRun({ number: 2n, session: "second", title: "Weekly report" }), makeRun({ number: 1n, session: "gone", state: "" })] };
+  const newer = Array.from({ length: 20 }, (_, index) => makeRun({ number: BigInt(21 - index), session: `run-${21 - index}`, title: "Weekly report" }));
+  const runs = { weekly: [...newer, makeRun({ number: 1n, session: "gone", state: "" })] };
   await withPage(t, schedulesServe([weekly], runs), async (page) => {
+    const listed = () => [...page.root.querySelectorAll<HTMLElement>("li[data-session]")].map((item) => item.dataset.session);
     await page.draw(<Held page={page} open="weekly" />);
+    await page.ready("Show earlier");
+    assert.deepEqual(listed(), newer.map(({ session }) => session));
+    await page.press("Show earlier");
     await page.shows("no longer stored");
+    assert.deepEqual(listed(), [...newer.map(({ session }) => session), "gone"]);
+    assert.equal(page.root.textContent.includes("Show earlier"), false, "nothing is earlier than the first run");
     const words = page.root.textContent;
     for (const expected of [
       "Compare the control group.\nRecommend one.", "Repeats 0 9 * * 1 (Asia/Tokyo)", "Mon 2026-11-16 09:00 JST",
       "halyard · inherited", "Claude Code · sonnet · chosen for this schedule", "stands in for 3 missed", "Asia/Tokyo",
     ]) assert.ok(words.includes(expected), `the page says ${expected}`);
-    page.root.querySelector<HTMLElement>('li[data-session="second"] button')!.click();
-    assert.deepEqual(page.opened, ["second"]);
+    page.root.querySelector<HTMLElement>('li[data-session="run-21"] button')!.click();
+    assert.deepEqual(page.opened, ["run-21"]);
     assertNone(page.root.querySelector('li[data-session="gone"] button'), "a conversation no longer stored has no link");
   });
 });
@@ -107,11 +118,10 @@ test("a schedule unfolds to its prompt, timing, resolved next run, selections an
 test("pause, resume, run now, edit and cancel act on the one schedule, and cancel asks first", async (t) => {
   await withPage(t, schedulesServe([makeSchedule({ id: "one" }), makeSchedule({ id: "other" })]), async (page) => {
     await page.draw(<Held page={page} open="one" />);
-    await page.shows("Pause");
     await page.press("Pause");
-    await page.shows("Resume");
     await page.press("Resume");
-    await page.shows("Pause");
+    await page.ready("Pause");
+    assert.equal(page.fake.schedules()[0].status, "scheduled");
     await page.press("Run now");
     await page.shows("run now");
     await page.press("Edit");
@@ -153,11 +163,35 @@ test("a schedule that could not start says why, says it stays due, and a refused
   });
 });
 
-test("a list that fails says so", async (t) => {
+test("a list that began before a write cannot undo it, and is read again", async (t) => {
+  await withPage(t, schedulesServe([makeSchedule({ id: "one" })]), async (page) => {
+    const lists = (count: number) => until(t.signal, () => page.fake.calls.filter(({ method }) => method === "list").length === count, `list ${count}`);
+    await page.draw(<Held page={page} open="one" />);
+    await page.ready("Pause");
+    const releaseStale = page.fake.holdNext("list");
+    await page.draw(<Held page={page} open="one" beat={1} />);
+    await lists(2);
+    await page.press("Pause");
+    await page.ready("Resume");
+    const releaseFresh = page.fake.holdNext("list");
+    await act(async () => {
+      releaseStale();
+      await lists(3);
+    });
+    assert.ok(page.root.textContent.includes("Resume"), "the stale list is not drawn");
+    await act(async () => releaseFresh());
+    await page.ready("Resume");
+  });
+});
+
+test("a list that fails says so and keeps the last one that answered", async (t) => {
   await withPage(t, schedulesServe([makeSchedule({ id: "one", title: "Kept" })]), async (page) => {
-    page.fake.failNext("list", Code.Unavailable, "orreryd is restarting");
     await page.draw(<Held page={page} open="" />);
+    await page.shows("Kept");
+    page.fake.failNext("list", Code.Unavailable, "orreryd is restarting");
+    await page.draw(<Held page={page} open="" beat={1} />);
     await page.shows("Scheduled work could not be read");
+    assert.ok(page.root.textContent.includes("Kept"), "the last list stands");
   });
 });
 
@@ -166,7 +200,7 @@ const newTarget: ScheduleTarget = {
 };
 
 function form(page: Page, target: ScheduleTarget, saved: Schedule[]): JSX.Element {
-  return <ScheduleForm client={page.client} target={target} hosts={["halyard", "brine"]} sheet={false}
+  return <ScheduleForm client={page.client} target={target} hosts={[{ name: "halyard", offline: false }, { name: "brine", offline: true }]} sheet={false}
     onSaved={(schedule) => saved.push(schedule)} onClose={() => undefined} />;
 }
 
@@ -189,6 +223,27 @@ test("the form schedules ten days out from a conversation, inheriting what is no
     assert.deepEqual([timing.after, timing.at, timing.cron, timing.timeZone], ["10d", "", "", "Europe/London"]);
     assert.deepEqual([overrides.host, overrides.model, overrides.harness, overrides.dir], [undefined, "sonnet", undefined, undefined]);
     assert.deepEqual([saved[0].effective?.host, saved[0].effective?.model], ["halyard", "sonnet"]);
+  });
+});
+
+test("the form takes a date and time, and a host that is offline until then", async (t) => {
+  await withPage(t, schedulesServe(), async (page) => {
+    const saved: Schedule[] = [];
+    await page.draw(form(page, newTarget, saved));
+    await page.type("Title", "Report");
+    await page.type("Prompt", "Report.");
+    await page.type("When", "at");
+    await page.type("Date and time", "2026-11-24T14:41");
+    await page.type("Time zone", "Europe/London");
+    const away = page.root.querySelector<HTMLOptionElement>('[aria-label="Host"] option[value="brine"]');
+    assert.equal(away?.textContent, "brine (offline)");
+    assert.equal(away.disabled, false);
+    await page.type("Host", "brine");
+    await page.press("Schedule it");
+    await until(t.signal, () => saved.length === 1, "the save");
+    const { timing, overrides } = last(page.fake, "create") as { timing: Record<string, string>; overrides: Record<string, string> };
+    assert.deepEqual([timing.after, timing.at, timing.cron, timing.timeZone], ["", "2026-11-24 14:41", "", "Europe/London"]);
+    assert.equal(overrides.host, "brine");
   });
 });
 

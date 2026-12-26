@@ -72,6 +72,8 @@ export interface SchedulesFake {
   schedules(): Schedule[];
   // failNext fails the next call of a method. landed carries the call out first, as when only its answer is lost.
   failNext(method: string, code: Code, message: string, landed?: boolean): void;
+  // holdNext keeps back the answer to the next call of a method, as it stood when the call came, until release is called.
+  holdNext(method: string): () => void;
   // onRun is called with each run RunNow starts.
   onRun?: (run: ScheduleRun, schedule: Schedule) => void;
 }
@@ -80,6 +82,7 @@ export function schedulesServe(initial: readonly Schedule[] = [], runs: Readonly
   let held = initial.map((schedule) => clone(ScheduleSchema, schedule));
   const history = new Map(Object.entries(runs).map(([id, list]) => [id, [...list]]));
   const failures = new Map<string, { error: ConnectError; landed: boolean }>();
+  const holds = new Map<string, Promise<void>>();
   const find = (id: string) => {
     const found = held.find((schedule) => schedule.id === id);
     if (found === undefined) throw new ConnectError("no such schedule", Code.NotFound);
@@ -99,8 +102,13 @@ export function schedulesServe(initial: readonly Schedule[] = [], runs: Readonly
     calls: [],
     schedules: () => held.map((schedule) => clone(ScheduleSchema, schedule)),
     failNext: (method, code, message, landed = false) => failures.set(method, { error: new ConnectError(message, code), landed }),
+    holdNext: (method) => {
+      let release = () => {};
+      holds.set(method, new Promise((resolve) => { release = resolve; }));
+      return () => release();
+    },
     register(router) {
-      const serve = <Request, Answer>(method: string, run: (request: Request) => Answer) => (request: Request): Answer => {
+      const serve = <Request, Answer>(method: string, run: (request: Request) => Answer) => async (request: Request): Promise<Answer> => {
         fake.calls.push({ method, request });
         const failure = failures.get(method);
         failures.delete(method);
@@ -108,7 +116,11 @@ export function schedulesServe(initial: readonly Schedule[] = [], runs: Readonly
           if (failure.landed) run(request);
           throw failure.error;
         }
-        return run(request);
+        const answered = run(request);
+        const hold = holds.get(method);
+        holds.delete(method);
+        await hold;
+        return answered;
       };
       router.service(Schedules, {
         list: serve("list", ({ project }) => ({
