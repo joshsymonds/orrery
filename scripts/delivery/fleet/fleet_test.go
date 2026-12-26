@@ -45,7 +45,8 @@ func TestJudge(t *testing.T) {
 func TestVerdictMustAnswerTheQuestion(t *testing.T) {
 	t.Parallel()
 	q := question{
-		Phase: "health", Operation: "op", Host: "one", Package: "/package", Revision: "abc", Since: 100, Deadline: 200,
+		Phase: "health", Operation: "op", Host: "one", Package: "/package", Revision: "abc", Window: 2,
+		Since: 100, Deadline: 200,
 	}
 	for name, c := range map[string]struct {
 		change func(*answer)
@@ -58,6 +59,8 @@ func TestVerdictMustAnswerTheQuestion(t *testing.T) {
 		"another host":            {func(a *answer) { a.Host = "two" }, "two"},
 		"another package":         {func(a *answer) { a.Package = "/other" }, "the verdict is for"},
 		"another revision":        {func(a *answer) { a.Revision = "def" }, "def"},
+		"another window":          {func(a *answer) { a.Window = 1 }, "window 1"},
+		"without a window":        {func(a *answer) { a.Window = 0 }, "window 0"},
 		"another deadline":        {func(a *answer) { a.Deadline = 300 }, "300"},
 		"from before the switch":  {func(a *answer) { a.Observed = 99 }, "stale"},
 		"from after the deadline": {func(a *answer) { a.Observed = 201 }, "after the deadline"},

@@ -29,6 +29,9 @@ type question struct {
 	Host      string `json:"host"`
 	Package   string `json:"package"`
 	Revision  string `json:"revision"`
+	// Window tells a new look of the same phase from a repeated question, also when both have the same bounds. It is
+	// always sent, and a verdict without it is for the first window. It permits nothing.
+	Window int `json:"window"`
 	// Since and Deadline bound the evidence, in Unix milliseconds. What was seen before the switch says nothing about
 	// the version after it.
 	Since    int64 `json:"since"`
@@ -61,8 +64,8 @@ func (a answer) mismatch(q question) string {
 	same.Since = q.Since
 	switch {
 	case same != q:
-		return fmt.Sprintf("the verdict is for %s of %s on %s with %s until %d", a.Phase, a.Operation, a.Host,
-			a.Revision, a.Deadline)
+		return fmt.Sprintf("the verdict is for %s of %s on %s with %s in window %d until %d", a.Phase, a.Operation,
+			a.Host, a.Revision, a.Window, a.Deadline)
 	case a.Observed < q.Since:
 		return "the verdict is stale: it was observed before this phase began"
 	case a.Observed > q.Deadline:
@@ -75,7 +78,7 @@ func (a answer) mismatch(q question) string {
 }
 
 // askProbe runs one configured probe and reads its verdict back. A verdict for anything else is missing evidence.
-func (h *host) askProbe(ctx context.Context, p probe, q request) check {
+func (h *host) askProbe(ctx context.Context, p probe, q *request) check {
 	limit := probeTimeout
 	if p.Seconds > 0 {
 		limit = time.Duration(p.Seconds) * time.Second
@@ -100,40 +103,63 @@ func (h *host) askProbe(ctx context.Context, p probe, q request) check {
 	return c
 }
 
-func (r *receipt) question(phase string, t *transition, since int64) request {
+func (r *receipt) question(phase string, t *transition, since int64) *request {
 	revision := r.Operation.Package.Revision
 	if t == r.Restoration {
 		// The earlier package's own record names its revision.
 		revision = revisionOf(t.Package)
 	}
-	return request{
-		question{phase, r.Operation.ID, r.Operation.Host, t.Package, revision, since, t.Deadline},
+	return &request{
+		question{phase, r.Operation.ID, r.Operation.Host, t.Package, revision, t.Window, since, t.Deadline},
 		r.Operation.Rollout, r.Switch.After,
 	}
 }
 
 // baseline establishes that the probed behavior works before the switch. Otherwise a failure afterwards would say
-// nothing about the new version.
+// nothing about the new version. It waits for missing evidence until the deadline of the switch, and every supervisor
+// repeats the question that the first one saved, so a probe recovers what it already began.
 func (h *host) baseline(ctx context.Context, r *receipt, t *transition) error {
 	if t.Decided {
 		return nil
 	}
+	if !slices.ContainsFunc(h.Probes, func(p probe) bool { return p.Baseline }) {
+		return refuse("%s has no baseline probe, so nothing could show that its behavior survived", h.name)
+	}
+	if t.Asked == nil {
+		t.Asked = r.question("baseline", t, time.Now().UnixMilli())
+		if err := h.store(r); err != nil {
+			return err
+		}
+	}
 	t.Baseline = nil
-	q := r.question("baseline", t, time.Now().UnixMilli())
 	for _, p := range h.Probes {
 		if !p.Baseline {
 			continue
 		}
-		c := h.askProbe(ctx, p, q)
+		c, err := h.awaitProbe(ctx, p, t.Asked)
+		if err != nil {
+			return err
+		}
 		t.Baseline = append(t.Baseline, c)
 		if c.Outcome != checkPassed {
 			return refuse("%s was %s before the switch: %s", c.Name, c.Outcome, c.Detail)
 		}
 	}
-	if len(t.Baseline) == 0 {
-		return refuse("%s has no baseline probe, so nothing could show that its behavior survived", h.name)
-	}
 	return nil
+}
+
+// awaitProbe asks one question until the probe decides it or its deadline passes.
+func (h *host) awaitProbe(ctx context.Context, p probe, q *request) (check, error) {
+	for {
+		c := h.askProbe(ctx, p, q)
+		left := time.Until(time.UnixMilli(q.Deadline))
+		if c.Outcome != checkUnknown || left <= 0 {
+			return c, nil
+		}
+		if err := wait(ctx, min(h.poll(), left)); err != nil {
+			return c, err
+		}
+	}
 }
 
 // look examines the system, then the processes and then the behavior. Later checks need the earlier ones.

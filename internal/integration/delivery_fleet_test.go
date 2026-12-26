@@ -328,14 +328,14 @@ func (s *fleetSite) install(t *testing.T, version string) {
 	}
 }
 
-// restart replaces a host's service process by hand with one of the given version.
-func (s *fleetSite) restart(t *testing.T, host, version string) {
+// restart replaces the canary's service process by hand with one of the given version.
+func (s *fleetSite) restart(t *testing.T, version string) {
 	t.Helper()
 	pkg := s.path("store", "orrery-"+version)
-	if out, err := s.command(t, host, s.sim, "start", pkg).CombinedOutput(); err != nil {
-		t.Fatalf("restart the service on %s: %v\n%s", host, err, out)
+	if out, err := s.command(t, fleetCanary, s.sim, "start", pkg).CombinedOutput(); err != nil {
+		t.Fatalf("restart the service on the canary: %v\n%s", err, out)
 	}
-	s.until(t, host, func(a fleetAnswer) bool { return a.Now != nil && a.Now.Package == pkg }, "observe")
+	s.until(t, fleetCanary, func(a fleetAnswer) bool { return a.Now != nil && a.Now.Package == pkg }, "observe")
 }
 
 // run runs one command of the helper on a host, as that host's own operator would.
@@ -738,18 +738,18 @@ func TestDeliveryFleetStaleCanary(t *testing.T) {
 
 	// The service is restarted by hand. A new verification reads and never switches.
 	s.remove(t, fleetCanary, "stale")
-	s.restart(t, fleetCanary, "2")
+	s.restart(t, "2")
 	s.run(t, fleetCanary, fields{
 		"id": "look-again", "action": "verify", "deadline": time.Now().Add(fleetHealthy).UnixMilli(),
 	}, "recover", "op-canary")
 	s.settled(t, fleetCanary, "op-canary").want(t, "healthy", 0)
 	// The healthy receipt counts only while the canary still runs what it is about.
-	s.restart(t, fleetCanary, "1")
+	s.restart(t, "1")
 	op = s.operation(fleetController, "op-late", controller, fleetHealthy)
 	op["after"] = []fields{{"host": fleetCanary, "operation": "op-canary"}}
 	s.run(t, fleetController, op, "switch")
 	s.settled(t, fleetController, "op-late").want(t, "refused", fleetStops).because(t, "no longer runs")
-	s.restart(t, fleetCanary, "2")
+	s.restart(t, "2")
 	op = s.operation(fleetController, "op-open", controller, fleetHealthy)
 	op["after"] = []fields{{"host": fleetCanary, "operation": "op-canary"}}
 	s.run(t, fleetController, op, "switch")
@@ -903,6 +903,8 @@ func TestDeliveryFleetRecoveryDecision(t *testing.T) {
 	s.wantEffects(t, map[string]int{"switch controller": 1})
 	s.run(t, fleetCanary, decision("back", time.Now().Add(time.Hour)), "on", fleetController, "recover", "op-down")
 	s.settled(t, fleetController, "op-down").want(t, "restored", fleetStops)
+	// The refused decision was not recorded, so this one is the second.
+	s.repeats(t, fleetController, "op-down", "restored", 2, 1)
 	s.wantEffects(t, map[string]int{"switch controller": 2})
 }
 
@@ -1024,8 +1026,6 @@ func (s *fleetSite) controls(t *testing.T, op fields) (pid string) {
 	return strconv.Itoa(cmd.Process.Pid)
 }
 
-// TestDeliveryFleetProbeOwner requests a switch from below the controller. The probes need the owner's access, which only
-// the separately provisioned service has.
 // questions are what the probes of a host were asked, in order.
 func (s *fleetSite) questions(t *testing.T, host string) []fleetQuestion {
 	t.Helper()
@@ -1087,15 +1087,7 @@ type fleetQuestion struct {
 func TestDeliveryFleetHandoff(t *testing.T) {
 	t.Parallel()
 	s := newFleetSite(t)
-	canary, controller := s.ready(t)
-	first := s.operation(fleetCanary, "op-canary", canary, fleetHealthy)
-	s.run(t, fleetCanary, first, "switch")
-	s.settled(t, fleetCanary, "op-canary").want(t, "healthy", 0)
-	next := func(id string) fields {
-		op := s.operation(fleetController, id, controller, fleetHealthy)
-		op["after"] = []fields{{"host": fleetCanary, "operation": "op-canary"}}
-		return op
-	}
+	next := s.chained(t)
 
 	// A healthy canary of another rollout is no evidence for this one, although it runs the same package.
 	other := next("op-other")
@@ -1204,8 +1196,8 @@ func TestDeliveryFleetBaselineRecheck(t *testing.T) {
 	}{
 		{"op-held", "hold", func() { s.run(t, fleetController, nil, "hold", "owner").want(t, "held", 0) }},
 		{"op-ended", "the grant has ended", func() { s.write(t, "0", fleetController, "allow") }},
-		{"op-after", "no longer runs", func() { s.restart(t, fleetCanary, "1") }},
-		{"op-moved", "not", func() {
+		{"op-after", "no longer runs", func() { s.restart(t, "1") }},
+		{"op-moved", "nixos-canary-1", func() {
 			// Somebody else changes the system meanwhile.
 			s.remove(t, fleetController, "current")
 			if err := os.Symlink(s.path("store", "nixos-canary-1"), s.path(fleetController, "current")); err != nil {
@@ -1224,7 +1216,7 @@ func TestDeliveryFleetBaselineRecheck(t *testing.T) {
 		}
 		s.write(t, "9", fleetController, "allow")
 		if c.id == "op-after" {
-			s.restart(t, fleetCanary, "2")
+			s.restart(t, "2")
 		}
 	}
 	s.wantEffects(t, map[string]int{"switch controller": 0})
@@ -1288,6 +1280,8 @@ func TestDeliveryFleetEarlierFailure(t *testing.T) {
 	s.wantEffects(t, map[string]int{"switch canary": 1})
 }
 
+// TestDeliveryFleetProbeOwner requests a switch from below the controller. The probes need the owner's access, which only
+// the separately provisioned service has.
 func TestDeliveryFleetProbeOwner(t *testing.T) {
 	t.Parallel()
 	s := newFleetSite(t)
