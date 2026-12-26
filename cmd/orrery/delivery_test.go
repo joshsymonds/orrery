@@ -558,6 +558,11 @@ func roleCalls(t *testing.T) []roleCall {
 		"request":         `"k1"`,
 		"rollout":         `{"candidate":"k1","reason":"smoke fails","rollback":["d"]}`,
 		"refreshGuidance": `{"reason":"New trigger","path":"docs/deploy.md","use":"main","reassess":["d"]}`,
+		"plan": `{"outcome":"every host runs it","steps":[{"id":"s1","action":"dispatch","resources":["d"],` +
+			`"requires":["ready"]}],"claims":[{"id":"ready","expected":"smoke passes"}],"reason":"The guide says so"}`,
+		"assure": `{"claim":"ready","standing":"met","explanation":"smoke passed","observations":["o"]}`,
+		"audience": `{"source":"the enrolled hosts","members":[{"target":"laptop","state":"AUDIENCE_STATE_REQUIRED",` +
+			`"offline":true,"destinations":["/srv/laptop/app"]}]}`,
 	} {
 		args := `{"operationId":"op-1","designId":"list","generation":2,"` + action + `":` + value + `}`
 		request := &v1.ActRequest{}

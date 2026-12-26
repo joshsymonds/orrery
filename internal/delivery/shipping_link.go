@@ -12,6 +12,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/delivery/assurance"
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
+	"github.com/joshsymonds/orrery/internal/delivery/rollout"
 	"github.com/joshsymonds/orrery/internal/delivery/selection"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
@@ -22,7 +23,7 @@ func (s *state) ships() bool {
 		return false
 	}
 	return len(s.agreement().Destinations) > 0 || len(s.Grants) > 0 || len(s.Relations) > 0 ||
-		len(s.Instructions) > 0 || len(s.Releases) > 0
+		len(s.Instructions) > 0 || len(s.Releases) > 0 || s.owesPublication()
 }
 
 // wakeLane asks for a new release decision when something it reads changed.
@@ -44,7 +45,7 @@ func (s *state) shippingInputs() [sha256.Size]byte {
 	parts := &v1.Design{
 		Agreements: s.Agreements, Generation: s.Generation, Execution: s.Execution, Delivered: s.Delivered,
 		Changes: s.Changes, Candidates: s.Candidates, Releases: s.Releases, Relations: s.Relations,
-		Instructions: s.Instructions, Grants: s.Grants, Reviews: s.Reviews,
+		Instructions: s.Instructions, Grants: s.Grants, Reviews: s.Reviews, Audience: s.Audience,
 	}
 	for _, a := range s.Attempts {
 		if a.Origin == hostedOrigin {
@@ -133,11 +134,18 @@ func (c *Controller) carry(ctx context.Context, l *lane, b *v1.ShippingBatch, de
 	case outdated(designs, b):
 		return c.discardPlan(ctx, b)
 	}
+	if err := c.narrow(ctx, b, designs); err != nil {
+		return err
+	}
 	if held(r) {
 		// Time or a record may now allow what its last look could not start.
 		c.wakeDesign(b.Host)
 	}
-	if err := c.linkMembers(ctx, l, b, r); err != nil || !combined {
+	recorded, err := host.rollout(r.GetCandidate())
+	if err != nil {
+		return err
+	}
+	if err = c.linkMembers(ctx, l, b, r, recorded); err != nil || !combined {
 		return err
 	}
 	return c.finishBatch(ctx, l, b, host, r, designs)
@@ -185,7 +193,7 @@ func (s *state) awaitsRelease(b *v1.ShippingBatch) bool {
 		return false
 	}
 	r := s.release(k.Submission.Id)
-	return r == nil || r.Batch != b.Id && (r.Failure != "" || !r.Released)
+	return r == nil || r.Discovery || r.Batch != b.Id && (r.Failure != "" || !r.Released || len(s.further(r)) > 0)
 }
 
 // admitBatch starts the Release of an accepted Candidate that has the target.
@@ -199,8 +207,9 @@ func (c *Controller) admitBatch(ctx context.Context, b *v1.ShippingBatch) error 
 		k := s.carries(b)
 		switch r := s.release(k.Submission.Id); {
 		case r == nil:
-		case r.Failure != "" || r.Host != "" && len(r.Attempts) > 0:
+		case r.Failure != "" || r.Released || r.Host != "" && len(r.Attempts) > 0:
 			s.shelve(r)
+			s.unpublished(k)
 		case len(r.Attempts) > 0:
 			// It wrote before the project entered the queue, or in a batch that
 			// ended early. Its receipts stay and the rest follows.
@@ -256,7 +265,13 @@ func (c *Controller) discardPlan(ctx context.Context, b *v1.ShippingBatch) error
 	})
 }
 
-func (c *Controller) linkMembers(ctx context.Context, l *lane, b *v1.ShippingBatch, r *v1.Release) error {
+func (c *Controller) linkMembers(
+	ctx context.Context,
+	l *lane,
+	b *v1.ShippingBatch,
+	r *v1.Release,
+	recorded *rollout.State,
+) error {
 	if r == nil {
 		return nil
 	}
@@ -264,7 +279,7 @@ func (c *Controller) linkMembers(ctx context.Context, l *lane, b *v1.ShippingBat
 		if m.Design == b.Host && m.Candidate == b.Candidate || l.latest(m) != b {
 			continue
 		}
-		if err := c.link(ctx, b, m, r); err != nil {
+		if err := c.link(ctx, b, m, r, recorded); err != nil {
 			return err
 		}
 	}
@@ -366,7 +381,13 @@ func (s *state) lastRelease(candidate string) *v1.Release {
 
 // link gives one member Design the shared receipt. A closed Design keeps the
 // fact in its history and starts no work.
-func (c *Controller) link(ctx context.Context, b *v1.ShippingBatch, m *v1.ShippingMember, r *v1.Release) error {
+func (c *Controller) link(
+	ctx context.Context,
+	b *v1.ShippingBatch,
+	m *v1.ShippingMember,
+	r *v1.Release,
+	recorded *rollout.State,
+) error {
 	return c.change(ctx, m.Design, func(s *state) bool {
 		k := s.candidate(m.Candidate)
 		if k == nil {
@@ -374,24 +395,13 @@ func (c *Controller) link(ctx context.Context, b *v1.ShippingBatch, m *v1.Shippi
 		}
 		next := proto.CloneOf(r)
 		next.Candidate, next.Host, next.Batch = m.Candidate, b.Host, b.Id
-		next.Released = completed(r)
-		prior := s.release(m.Candidate)
-		switch {
-		case proto.Equal(prior, next):
+		// Its own audience decides what this Design has of it.
+		next.Released, next.Health = s.share(r, recorded)
+		next.Released = completed(next)
+		if proto.Equal(s.release(m.Candidate), next) {
 			return false
-		case prior == nil:
-		case prior.Batch != b.Id && len(prior.Attempts) == 0:
-			// It belonged to a batch that ended before it wrote anything.
-			s.withdraw(prior)
-			prior = nil
-		case prior.Batch != b.Id:
-			s.shelve(prior)
-			prior = nil
 		}
-		if prior == nil {
-			prior = new(v1.Release)
-			s.Releases = append(s.Releases, prior)
-		}
+		prior := s.receipt(k, b)
 		before := proto.CloneOf(prior)
 		proto.Reset(prior)
 		proto.Merge(prior, next)
@@ -410,11 +420,32 @@ func (s *state) learned(batch string, k *v1.Candidate, before, next *v1.Release)
 	switch {
 	case next.Released && !before.Released:
 		s.publicationDone(k)
+	case before.Released && !next.Released && next.Failure == "" && s.owesPublication():
+		s.unpublished(k)
 	case before.Released && (before.Health != next.Health || before.Failure != next.Failure):
 		s.direct(batch, "release health "+cmp.Or(next.Failure, next.Health), k.Revision)
 	case before.Released && !sharedAssurance(before, next):
 		s.direct(batch, "release evidence "+assurance.Standing(next), k.Revision)
 	}
+}
+
+// receipt is the record of a batch's Release in a member Design. An earlier
+// Release of the same Candidate stays beside it, unless it wrote nothing.
+func (s *state) receipt(k *v1.Candidate, b *v1.ShippingBatch) *v1.Release {
+	prior := s.release(k.Submission.Id)
+	switch {
+	case prior == nil:
+	case prior.Batch == b.Id:
+		return prior
+	case len(prior.Attempts) == 0:
+		s.withdraw(prior)
+	default:
+		s.shelve(prior)
+		s.unpublished(k)
+	}
+	out := new(v1.Release)
+	s.Releases = append(s.Releases, out)
+	return out
 }
 
 func (s *state) publishedRevision(id string) string {

@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/joshsymonds/orrery/internal/delivery/assurance"
 	"github.com/joshsymonds/orrery/internal/delivery/knowledge"
 	"github.com/joshsymonds/orrery/internal/delivery/rollout"
@@ -231,6 +233,17 @@ func (s *state) reassured(r *v1.Release, k *v1.Candidate, execution string) {
 	}
 }
 
+// resume gives a new Release what an earlier one of the same software planned, established and read. Its instructions
+// stay as they were selected, and so does the pause of a destination that they affect.
+func resume(next, earlier *v1.Release) {
+	assurance.Inherit(next, earlier)
+	if earlier == nil || len(next.Guidance) > 0 {
+		return
+	}
+	from := proto.CloneOf(earlier)
+	next.Guidance, next.Reassessing = from.Guidance, from.Reassessing
+}
+
 // planned is what a new Release of a Candidate continues from.
 func (s *state) planned(candidate string) *v1.Release {
 	if r := s.release(candidate); r != nil {
@@ -239,16 +252,16 @@ func (s *state) planned(candidate string) *v1.Release {
 	return s.record.Withdrawn[candidate]
 }
 
-// remember keeps the plans of a Release that is withdrawn before it wrote.
+// remember keeps what a Release learned that is withdrawn before it wrote.
 func (s *state) remember(r *v1.Release) {
-	if len(r.Plans) == 0 {
+	if len(r.Plans)+len(r.Guidance) == 0 {
 		return
 	}
 	if s.record.Withdrawn == nil {
 		s.record.Withdrawn = map[string]*v1.Release{}
 	}
 	kept := &v1.Release{Candidate: r.Candidate}
-	assurance.Inherit(kept, r)
+	resume(kept, r)
 	s.record.Withdrawn[r.Candidate] = kept
 }
 

@@ -205,11 +205,19 @@ func (r *run) confirm(ctx context.Context, e *Effect, changed, reconciled bool) 
 		Changed: changed, Reconciled: reconciled, At: now,
 	}
 	r.event(e, ReceiptEvent, e.Digest, Event{Outcome: Confirmed, Receipt: e.Receipt, At: now})
-	if e.Action == Publish && r.state.ReleasedAt.IsZero() && len(r.state.Status().Outstanding) == 0 {
-		r.state.ReleasedAt = now
-		r.event(e, ReleasedEvent, r.state.Plan.Release, Event{Outcome: Confirmed, At: now})
+	if e.Action == Publish {
+		r.complete(e)
 	}
 	return r.record(ctx)
+}
+
+// complete records the Release once every destination that it still has to reach is confirmed.
+func (r *run) complete(e *Effect) {
+	if !r.state.ReleasedAt.IsZero() || len(r.state.Status().Outstanding) > 0 {
+		return
+	}
+	r.state.ReleasedAt = r.now()
+	r.event(e, ReleasedEvent, r.state.Plan.Release, Event{Outcome: Confirmed, At: r.state.ReleasedAt})
 }
 
 // activate has the running process take up the installed file, and reports whether it was told to or already had.

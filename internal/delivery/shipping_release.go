@@ -17,7 +17,6 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	"github.com/joshsymonds/orrery/internal/delivery/assurance"
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
 	"github.com/joshsymonds/orrery/internal/delivery/publication"
 	"github.com/joshsymonds/orrery/internal/delivery/rollout"
@@ -65,7 +64,7 @@ func (s *state) admitRelease(b *v1.ShippingBatch, k *v1.Candidate, destinations 
 	next := &v1.Release{
 		Candidate: k.Submission.Id, Destinations: destinations, Batch: b.Id, Revision: k.Revision,
 	}
-	assurance.Inherit(next, earlier)
+	resume(next, earlier)
 	s.Releases = append(s.Releases, next)
 }
 
@@ -76,6 +75,12 @@ func (c *Controller) releases(ctx context.Context, s *state) error {
 		id := k.Submission.Id
 		r := s.release(id)
 		recorded, err := s.rollout(id)
+		if err != nil {
+			return err
+		}
+		if s.reshare(r, recorded) {
+			err = c.save(ctx, s)
+		}
 		if err != nil {
 			return err
 		}
@@ -472,6 +477,7 @@ func (h *shipment) Save(ctx context.Context, state rollout.State) error {
 	}
 	h.s.record.Rollouts[h.r.Candidate] = data
 	mirror(h.r, state)
+	h.r.Released, h.r.Health = h.s.share(h.r, &state)
 	return h.c.save(ctx, h.s)
 }
 
@@ -509,7 +515,10 @@ func mirror(r *v1.Release, state rollout.State) {
 	r.Released, r.Health = status.Released, string(status.Health)
 	r.Digest = state.Plan.Artifact.Digest
 	r.Attempts = attempts(state)
-	r.Waiting, r.Failure = waits(state), ""
+	r.Waiting, r.Failure, r.Dropped = waits(state), "", nil
+	for _, id := range state.Dropped {
+		r.Dropped = append(r.Dropped, path(state.Plan, id))
+	}
 	if len(status.Restored) == 0 || len(status.Restoring) > 0 {
 		return
 	}
@@ -617,10 +626,10 @@ func (c *Controller) permit(
 	}
 	// The owner decides about each destination by itself, and for every
 	// Candidate whose work the write would install.
-	members := []*v1.ShippingMember{{Design: s.id, Candidate: r.Candidate, Changes: k.Submission.Changes}}
 	b := l.batch(r.Batch)
-	if b != nil {
-		members = b.Members
+	members := installed(designs, s, k, b, dest, rollback)
+	if len(members) == 0 {
+		return refuse("no Design wants this at " + dest + " any more")
 	}
 	given := l.approvals(designs, members, dest, c.now())
 	granted, checkErr := selection.Check(l.terms(policy, designs, dest, c.now()), covers(members), rollback)
@@ -660,6 +669,26 @@ func withheld(r *v1.Release, dest string, rollback bool) string {
 		return "the delivery instructions changed; the Shipper publishes here again when it has reassessed this"
 	}
 	return ""
+}
+
+// installed lists whose work a write concerns and who still wants it there.
+// Restoring earlier software concerns every member that it was installed for.
+func installed(
+	designs []*state,
+	s *state,
+	k *v1.Candidate,
+	b *v1.ShippingBatch,
+	dest string,
+	rollback bool,
+) []*v1.ShippingMember {
+	members := []*v1.ShippingMember{{Design: s.id, Candidate: k.Submission.Id, Changes: k.Submission.Changes}}
+	if b != nil {
+		members = b.Members
+	}
+	if rollback {
+		return members
+	}
+	return wanting(designs, members, dest)
 }
 
 func covers(members []*v1.ShippingMember) []selection.Covered {

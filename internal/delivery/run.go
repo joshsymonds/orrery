@@ -558,11 +558,17 @@ func (s *state) shipped(ctx context.Context, i *v1.Invocation) {
 		return
 	}
 	k := s.candidate(r.Candidate)
-	if r.Released && !planned {
+	switch {
+	case r.Discovery:
+		// What it found, asked or could not do is the Director's to judge.
+		if !s.waitingForAnswer(i.Id) {
+			s.direct(i.Id, "publication investigated", i.Base)
+		}
+		return
+	case r.Released && !planned:
 		s.reassured(r, k, i.Id)
 		return
-	}
-	if i.Status == blocked && s.waitingForAnswer(i.Id) && s.confirmed(ctx, r, i.Id) {
+	case i.Status == blocked && s.waitingForAnswer(i.Id) && s.confirmed(ctx, r, i.Id):
 		// Publication is a fact. The wait for more evidence keeps its Shipper.
 		s.published(r, k, i.Id)
 		return

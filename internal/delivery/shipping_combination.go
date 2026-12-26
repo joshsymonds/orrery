@@ -15,6 +15,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/delivery/acceptance"
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
+	"github.com/joshsymonds/orrery/internal/delivery/obligation"
 	"github.com/joshsymonds/orrery/internal/delivery/workspace"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/protocol"
@@ -609,6 +610,14 @@ func (c *Controller) authorizeCombination(ctx context.Context, s *state, k *v1.C
 	in, id, r, err := c.report(ctx, s, l, k)
 	if err != nil {
 		return err
+	}
+	for n, source := range in.Designs {
+		// A Design that closed with its own audience served takes nothing from
+		// the others, whose authority the caller has checked.
+		if source.Design.Delivered != nil && obligation.Owed(source.Design) {
+			in.Designs[n].Design = proto.CloneOf(source.Design)
+			in.Designs[n].Design.Delivered = nil
+		}
 	}
 	if _, err = l.Authorize(ctx, in, id, r.Key, r.Subject.Base); err != nil {
 		return fmt.Errorf("authorize %s: %w", id.Candidate, err)

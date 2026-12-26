@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/joshsymonds/orrery/internal/delivery/assurance"
+	"github.com/joshsymonds/orrery/internal/delivery/obligation"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
@@ -123,6 +124,7 @@ func (p *page) director(v view) {
 		authorized = "yes"
 	}
 	p.line("Work authorized", authorized)
+	p.owed(v)
 	p.destinations(a.GetDestinations())
 	changes := make([]string, 0, len(v.d.GetChanges()))
 	for _, c := range v.d.GetChanges() {
@@ -272,6 +274,7 @@ func (p *page) shipper(v view) {
 	p.line("Review", returned(v.last(Reviewer, v1.SubjectKind_SUBJECT_KIND_CANDIDATE, id)))
 	p.findings(v, c.GetSubmission().GetChanges())
 	p.constituents(c)
+	p.owed(v)
 
 	for _, r := range slices.Backward(v.d.GetReleases()) {
 		if r.GetCandidate() == id {
@@ -368,6 +371,35 @@ func (p *page) constituents(c *v1.Candidate) {
 	}
 	p.line("Combines", strings.Join(parts, ", "))
 	p.sources(c.GetSources())
+}
+
+// owed says what a Design that states its scope still owes. Older agreements leave that to each Change's target.
+func (p *page) owed(v view) {
+	if v.agreement.GetPublication() == v1.Publication_PUBLICATION_ACCEPTANCE_ONLY {
+		p.line("Publication", "none owed; the owner agreed that this ends at acceptance")
+	}
+	if !obligation.Owed(v.d) {
+		return
+	}
+	s := obligation.Of(v.d)
+	p.line("Publication", "owed whatever each Change targets, until established or amended by the owner")
+	p.line("Audience", clip(s.Audience, maxExtract))
+	members := make([]string, 0, len(s.Members))
+	for _, m := range s.Members {
+		if s.Resolved {
+			state := strings.ToLower(strings.TrimPrefix(m.Member.State.String(), "AUDIENCE_STATE_"))
+			members = append(members, facts(m.Member.Target, state, clip(m.Member.Reason, maxExtract)))
+		}
+	}
+	p.list("Audience member", members)
+	p.list("Outstanding", s.Outstanding)
+}
+
+// investigates reports a Shipper that looks for a route before anything is authorized.
+func (v view) investigates() bool {
+	return slices.ContainsFunc(v.d.GetReleases(), func(r *v1.Release) bool {
+		return r.Discovery && r.Execution == v.i.GetId()
+	})
 }
 
 func (p *page) destinations(all []string) {

@@ -162,13 +162,13 @@ func (r *run) passed(stage []*Effect) bool {
 	return !slices.ContainsFunc(stage, func(e *Effect) bool {
 		away := e.Receipt == nil && r.state.destination(e.Destination).Optional &&
 			slices.ContainsFunc(r.state.Waits, func(w Wait) bool { return w.Destination == e.Destination && w.Offline })
-		return e.health() != Healthy && !away
+		return e.health() != Healthy && !away && !r.state.dropped(e)
 	})
 }
 
 // settle takes one effect as far as it can go now: written, taken into use, and verified.
 func (r *run) settle(ctx context.Context, e *Effect) error {
-	if e.health() == Healthy {
+	if e.health() == Healthy || r.state.dropped(e) {
 		return nil
 	}
 	if err := ctx.Err(); err != nil {

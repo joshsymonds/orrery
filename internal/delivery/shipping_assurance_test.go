@@ -1,7 +1,6 @@
 package delivery
 
 import (
-	"log/slog"
 	"os"
 	"slices"
 	"strings"
@@ -419,13 +418,6 @@ func (y *yard) waits(event string, until time.Time) {
 		}
 	})
 	y.returns(blocked)
-}
-
-// restart replaces the controller, which keeps nothing but the records.
-func (y *yard) restart() {
-	y.t.Helper()
-	y.Controller = New(y.db, nil, y.dir, "local", slog.New(slog.DiscardHandler), nil)
-	y.Controller.now = func() time.Time { return time.Now().Add(y.skew) }
 }
 
 // One brief meets different conditions on the canary. Each probe reads a file

@@ -8,12 +8,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/delivery/obligation"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
 const (
-	targetAccepted = "Accepted"
-	phaseBlocked   = "blocked"
+	phaseBlocked = "blocked"
 	// checkSlot is the position of the command's index in a local release check's Observation ID.
 	checkSlot = 2
 )
@@ -57,8 +57,7 @@ func find[T any](all []*T, match func(*T) bool) *T {
 }
 
 func (r record) acceptanceOnly(ch *v1.Change) bool {
-	target := ch.Commission.GetTarget()
-	return target == targetAccepted || target == "" && r.agreement().Artifact == ""
+	return !obligation.Publishes(r.agreement(), ch.Commission)
 }
 
 // submitted reports whether every Change of the Candidate still points at it.
@@ -323,6 +322,9 @@ func project(in *Input) *projection {
 	for _, ref := range in.Met {
 		p.shipped[ref] = true
 	}
+	for _, c := range in.Excused {
+		p.published[candidateRef{c.Design, c.Candidate}] = true
+	}
 	records := make([]record, 0, len(in.Designs))
 	for _, d := range in.Designs {
 		if r, ok := newRecord(d); ok && r.agreement().Repository == in.Target.Repository {
@@ -456,6 +458,10 @@ func (w *work) waits(r record) {
 // owes lists what the Design has left, whatever this target ships.
 func (p *projection) owes(in *Input, r record) {
 	for _, ch := range r.Changes {
+		if obligation.Owed(r.Design) {
+			// Its own audience says what is owed, whatever is authorized. The caller has that.
+			continue
+		}
 		if !r.acceptanceOnly(ch) {
 			p.owesRelease(in, r, ch)
 		} else if !r.met(ch) {

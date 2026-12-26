@@ -45,6 +45,10 @@ const (
 	claimField      = "claim"
 	planField       = "plan"
 	assureField     = "assure"
+	audienceField   = "audience"
+
+	instructionField = "ownerInstruction"
+	generationField  = "generation"
 )
 
 // deliveryRequired returns the fields each Delivery message must carry to mean anything, by message and JSON name. The
@@ -55,9 +59,9 @@ func deliveryRequired() map[protoreflect.Name][]string {
 	return map[protoreflect.Name][]string{
 		"RunCommandRequest":    {operationField},
 		"SubmitDesignsRequest": {"designs"},
-		"DesignSubmission":     {operationField, designID, decisionField, "ownerInstruction"},
+		"DesignSubmission":     {operationField, designID, decisionField, instructionField},
 		"Blueprint":            {"id", "expected"},
-		actRequestName:         {operationField, designID, "generation"},
+		actRequestName:         {operationField, designID, generationField},
 		"InspectRequest":       {designID, partField},
 		"Commission":           {"id"},
 		"Delegate":             {"id", "title", "brief"},
@@ -83,6 +87,8 @@ func deliveryRequired() map[protoreflect.Name][]string {
 		"PlanStep":             {"id", "action", "resources"},
 		"ReleaseClaim":         {"id", "expected"},
 		"ReleaseAssessment":    {claimField, "standing", explanation},
+		"AudienceDecision":     {"source", "members"},
+		"AudienceMember":       {"target", "state"},
 		"DiscoveryGrant": {
 			"candidate",
 			"risk",
@@ -97,6 +103,7 @@ func deliveryRequired() map[protoreflect.Name][]string {
 func deliveryNotes() map[protoreflect.FullName]string {
 	const proposal = "orrery.engine.v1.DesignSubmission."
 	const query = "orrery.engine.v1.GuidanceQuery."
+	const audience = "orrery.engine.v1.Audience"
 
 	return map[protoreflect.FullName]string{
 		proposal + "operation_id":        "Stable within the Design. Repeat unchanged to recover a receipt.",
@@ -107,6 +114,13 @@ func deliveryNotes() map[protoreflect.FullName]string {
 		query + "repository":             "Absolute Git checkout path on the controller.",
 		query + "revision":               "What would ship, compared with the integration branch.",
 		query + "proposal":               "Complete guide text. Returns a patch for somebody with write access.",
+		proposal + "publication":         "State whether publication is owed or the Design ends at acceptance. Omit to keep an earlier decision.",
+		proposal + "audience":            "Who must have the published outcome, in the owner's words, when publication is required.",
+
+		audience + "Decision.source":            "What established the membership, or why it changes",
+		audience + "Decision.observed":          "Unix ms, default now",
+		audience + "Decision.owner_instruction": "Current owner message verbatim, to change a resolved audience",
+		audience + "Member.destinations":        "Omit if the target is the destination",
 	}
 }
 
@@ -117,12 +131,18 @@ func requestSchema(message proto.Message, role string) (json.RawMessage, error) 
 	if err != nil {
 		return nil, err
 	}
-	// The unrestricted schema repeats protocol messages and lists of
-	// strings. Point the copies at one definition. Role-specific schemas stand
-	// alone, because the action that holds a definition can be absent.
-	if _, ok := message.(*v1.ActRequest); ok && role == "" {
-		shareCopies(schema, false)
-		schema["$defs"] = map[string]any{"s": listSchema()}
+	// The actions repeat protocol messages and lists of strings. Point the
+	// copies at one definition. The unrestricted schema has every action, so
+	// one can define another's input. The action that would hold a definition
+	// can be absent for a role, so there the definitions stand apart.
+	if _, ok := message.(*v1.ActRequest); ok {
+		defs := map[string]any{"s": listSchema()}
+		if role == "" {
+			shareCopies(schema, false)
+		} else {
+			shareDefinitions(schema, defs)
+		}
+		schema["$defs"] = defs
 	}
 	text, err := json.Marshal(schema)
 	if err != nil {
@@ -140,7 +160,7 @@ func messageSchema(message protoreflect.MessageDescriptor, role string) (map[str
 	notes := deliveryNotes()
 	for i := range message.Fields().Len() {
 		field := message.Fields().Get(i)
-		if hidden(role, field.JSONName()) {
+		if hidden(message, field.JSONName(), role) {
 			continue
 		}
 		property, err := fieldSchema(field)
@@ -187,9 +207,9 @@ func actionInputs(schema map[string]any, action, role string) {
 		if role != shipperRole {
 			delete(fields, "until")
 		}
-	case planField, assureField:
-		// The controller identifies what a Shipper records.
-		for _, name := range []string{"id", "actor", "recorded"} {
+	case planField, assureField, audienceField:
+		// The controller identifies what a role records.
+		for _, name := range []string{"id", "actor", generationField, "recorded"} {
 			delete(fields, name)
 		}
 	}
@@ -200,6 +220,11 @@ func actionInputs(schema map[string]any, action, role string) {
 }
 func roleInputs(schema, fields map[string]any, action, role string) {
 	switch action {
+	case audienceField:
+		if role != directorRole {
+			// Only a Director can carry the owner's change to a resolved audience.
+			delete(fields, instructionField)
+		}
 	case "ask":
 		delete(fields, "questionId")
 		delete(fields, "change")
@@ -325,7 +350,7 @@ func offered(role, name string) bool {
 		return role == engineerRole
 	case "consult":
 		return role == reviewerRole
-	case "publish", "rollout", "request", refreshField:
+	case "publish", "rollout", "request", refreshField, audienceField:
 		return releaseField(role, name)
 	case answerKey, "relate", "retryCheck", "retryReview", "retryChecks", "stopBatch":
 		return role == engineerRole || role == directorRole
@@ -338,28 +363,32 @@ func offered(role, name string) bool {
 	}
 }
 
-// hidden reports a retired field, one that has a tool of its own, and one that the role does not use. Only a Shipper's
-// own table shows some of its actions, so that the table of a session without a role hint stays small.
-func hidden(role, name string) bool {
-	switch name {
+// hidden reports a retired field, one that has a tool of its own, and one that the role does not use. The table of a
+// session without a role hint leaves out what only some roles decide, so that it stays small.
+func hidden(message protoreflect.MessageDescriptor, field, role string) bool {
+	switch field {
 	case "checks", "retryCheck", "retryChecks", guidancePart: // delivery_guide carries the query on its own.
 		return true
 	case planField, assureField, refreshField:
 		return role != shipperRole
-	default:
-		return role != "" && !offered(role, name)
+	case audienceField:
+		if message.Name() == actRequestName && role == "" {
+			return true
+		}
 	}
+	return role != "" && !offered(role, field)
 }
 
 func releaseField(role, name string) bool {
-	return role == shipperRole || role == engineerRole && name == "request"
+	return role == shipperRole || role == engineerRole && name == "request" ||
+		role == directorRole && name == audienceField
 }
 
 func reviewField(role, name string) bool {
 	switch name {
 	case captureField, "await", "cursor":
 		return role == experimentRole
-	case operationField, "generation", "designId", partField, "id":
+	case operationField, generationField, "designId", partField, "id":
 		return true
 	case discoveryRole:
 		return role == closureRole
@@ -378,6 +407,33 @@ func listSchema() map[string]any {
 	return map[string]any{typeKey: arrayType, itemsKey: map[string]any{typeKey: stringType}}
 }
 
+// shareDefinitions moves the inputs that a role's actions have in common to defs.
+func shareDefinitions(schema, defs map[string]any) {
+	for key, property := range schema {
+		nested, ok := property.(map[string]any)
+		if !ok {
+			continue
+		}
+		name := ""
+		switch {
+		case reflect.DeepEqual(nested, listSchema()):
+			name = "s"
+		case key == "subject":
+			name = key
+		case key == "observe" || key == findingField && nested["properties"] != nil:
+			name = "evidence"
+		}
+		if name != "s" {
+			shareDefinitions(nested, defs)
+		}
+		if name != "" {
+			defs[name] = nested
+			schema[key] = map[string]any{refKey: "#/$defs/" + name}
+		}
+	}
+}
+
+// shareCopies points repeated inputs at the action that defines them.
 func shareCopies(schema map[string]any, inFinding bool) {
 	for key, property := range schema {
 		nested, ok := property.(map[string]any)

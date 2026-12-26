@@ -179,6 +179,31 @@ func (e Engine) Rollback(ctx context.Context, state State, decision Decision) (S
 	return r.end(ctx, nil)
 }
 
+// Drop gives up destinations that nobody wants this Release at any more. A destination that has the content, or may have
+// it, is not given up. A Stop at one that is goes with it.
+func (e Engine) Drop(ctx context.Context, state State, destinations []string) (State, error) {
+	r, err := e.load(state)
+	if err != nil {
+		return state, err
+	}
+	var last *Effect
+	for _, id := range destinations {
+		if !r.state.Droppable([]string{id}) {
+			continue
+		}
+		last = r.state.effect(Publish, id)
+		r.state.Dropped = append(r.state.Dropped, id)
+		r.state.Waits = slices.DeleteFunc(r.state.Waits, func(w Wait) bool { return w.Destination == id })
+		if r.state.Stop != nil && r.state.Stop.Destination == id {
+			r.state.Stop = nil
+		}
+	}
+	if last != nil && len(r.state.Receipts()) > 0 {
+		r.complete(last)
+	}
+	return r.end(ctx, nil)
+}
+
 // decide records decision and clears the Stop it answers. It reports whether the same decision is already recorded.
 func (e Engine) decide(state State, decision Decision) (*run, bool, error) {
 	if decision.ID == "" || decision.Actor == "" || decision.Reason == "" {

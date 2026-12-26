@@ -101,7 +101,7 @@ func section(d *v1.Design, part string) (*v1.Design, error) {
 		d.History, d.Signals = nil, nil
 		return d, nil
 	case partAgreement:
-		out.Agreements = d.Agreements
+		out.Agreements, out.Audience = d.Agreements, d.Audience
 		out.Draft = d.Draft
 	case partWork:
 		out.Changes, out.Assignments, out.Candidates = d.Changes, d.Assignments, d.Candidates
@@ -114,7 +114,7 @@ func section(d *v1.Design, part string) (*v1.Design, error) {
 	case partHistory:
 		out.History = d.History
 	case partReleases:
-		out.Releases, out.Delivered = d.Releases, d.Delivered
+		out.Releases, out.Delivered, out.Scope = d.Releases, d.Delivered, d.Scope
 	default:
 		return nil, fmt.Errorf("%w: no part %q; the parts are %s, %s, %s, %s, %s, %s and %s", ErrInvalid, part,
 			partIndex, partAgreement, partWork, partObservations, partFindings, partHistory, partReleases)

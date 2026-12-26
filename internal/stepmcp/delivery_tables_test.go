@@ -44,7 +44,7 @@ func roleTables() map[string]roleTable {
 		},
 		"Director": {
 			actions: common + "capture commission resolve fulfill correct answer retain retryReview stopBatch guide " +
-				"discovery relate",
+				"discovery relate audience",
 			reads:  reads,
 			parts:  staffed + " assurance",
 			extras: "delivery_guide delivery_submit goal_control goal_get goal_list step_start",
@@ -55,7 +55,7 @@ func roleTables() map[string]roleTable {
 			parts:   staffed + " acceptance",
 		},
 		"Shipper": {
-			actions: common + "capture publish rollout request refreshGuidance plan assure",
+			actions: common + "capture publish rollout request refreshGuidance plan assure audience",
 			reads:   reads,
 			parts:   staffed + " acceptance assurance",
 		},
@@ -95,10 +95,13 @@ func withheld(role string) map[string]string {
 		}
 	case "Director":
 		fields["delivery_act.capture"] = "revision"
+		fields["delivery_act.audience"] = "id actor generation recorded"
 	case "Engineer":
 		fields["delivery_act.capture"] = "release destination"
 	case "Shipper":
 		delete(fields, "delivery_act.wait")
+		// Only a Director can carry the owner's change to a resolved audience.
+		fields["delivery_act.audience"] = "id actor generation recorded ownerInstruction"
 		// The controller identifies what a Shipper records.
 		fields["delivery_act.plan"], fields["delivery_act.assure"] = "id actor recorded", "id actor recorded"
 	case "experiment":
@@ -150,6 +153,8 @@ func mustSupply(role, path string, message protoreflect.Name) string {
 		"ShippingRelation":     "reason",
 		"RolloutDecision":      "reason",
 		"GuidanceRefresh":      "reason",
+		"AudienceDecision":     "source members",
+		"AudienceMember":       "target state",
 		"ReleasePlan":          "outcome steps claims",
 		"PlanStep":             "id action resources",
 		"ReleaseClaim":         "id expected",

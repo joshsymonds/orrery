@@ -127,7 +127,8 @@ exit or resource limit into an acceptance decision.
 1. The Reviewer accepts an exact Candidate. That conclusion establishes neither authority to publish nor publication.
 2. The Shipper verifies the applicable authorization and Review before acting. Record actual effects
    per destination. Partial rollout or uncertain publication remains visible. **Released** requires confirmation of
-   the intended publication; a model saying `released` cannot supply a missing receipt.
+   the intended publication; a model saying `released` cannot supply a missing receipt. If the agreement requires
+   publication, each Design is Released when [its own audience](shipping.md#what-a-design-owes) has the work.
 3. The Director examines actual behavior across Releases against the current agreed Design. A missing observation is
    visible as such. A material gap keeps responsibility open. Ask the owner for a genuinely necessary decision or
    observation; never silently relax the agreement.
