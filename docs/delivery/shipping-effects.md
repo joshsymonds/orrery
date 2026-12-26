@@ -14,6 +14,7 @@ is frozen, supplies authority and storage, and links receipts to Designs. It use
 - An intent is recorded before each write. After a crash the destination is read before anything is repeated. A confirmed
   write is never repeated.
 - A later stage begins only when each earlier destination runs the accepted content and passes its checks in time.
+  The healthy ones are checked once more just before the later stage first writes, so a check can run twice.
   Failure and missing evidence both stop the rollout.
 - A rollback has its own approvals, receipt and verification. The failed attempt stays on record.
 - **Released** means that each required destination was confirmed to hold the artifact. Health is a separate fact, and

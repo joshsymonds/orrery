@@ -204,6 +204,10 @@ func TestShippingIncidentAlert(t *testing.T) {
 		p.owner(t, "control", fields{"designId": id, "operationId": "repaired", "generation": "1", "rollout": again})
 	}()
 	answer(t, reached(t, gate), "ready")
+	// The canary is looked at once more before the later stage writes.
+	before := reached(t, gate)
+	runs(t, p.extra, "[null]")
+	answer(t, before, "ready")
 	<-decided
 	p.directors(t, "released", "list", "notes")
 	p.await(t, "notes", func(d *v1.Design) bool {
