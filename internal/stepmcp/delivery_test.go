@@ -246,6 +246,18 @@ func TestDeliveryRoleInputs(t *testing.T) {
 	}
 }
 
+// A role's brief names the parts it can read. The tool must offer them.
+func TestDeliveryRoleParts(t *testing.T) {
+	t.Parallel()
+	for role, want := range map[string]bool{
+		"Engineer": true, "Shipper": true, "Director": false, "Implementer": false, "closure": false,
+	} {
+		if got := slices.Contains(inspectParts(role), "acceptance"); got != want {
+			t.Errorf("%s is offered acceptance: %t, want %t", role, got, want)
+		}
+	}
+}
+
 // Expand local references before checking every nested object against its
 // protobuf descriptor. An absent or external target is a test failure.
 func resolveLocalSchemas(t *testing.T, root, obj map[string]any) {
