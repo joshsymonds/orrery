@@ -26,6 +26,8 @@
 #     sources of other packages, such as the host seam's scan, or the docs, the README or another package's fixtures,
 #     which the import graph does not lead to. The scans table below lists each with the changed paths that run
 #     it. Only the scan's own tests run, with -race.
+#   - The journeys, in the same way: tests that run a program of this project's rollouts, which is not Go. They take
+#     minutes, so --preflight leaves them out.
 #   - doc-cites when docs/ changed, or when a Go file did, since a rename can leave a doc's cite behind.
 #   - sqlc-diff when internal/store SQL or sqlc.yaml changed.
 #   - proto-lint, proto-breaking and gen-diff when proto/ changed.
@@ -99,6 +101,12 @@ scans='
 ./cmd/orreryd ^TestMetrics ^observability/
 ./internal/holder . ^internal/enginehost/testdata/
 ./internal/engine/session . ^internal/engine/capture/testdata/
+'
+
+# The journeys, in the same form.
+journeys='
+./internal/integration ^TestDeliverySource ^\.orrery/helpers/source/
+./internal/integration ^TestProbe ^scripts/delivery/probes/
 '
 
 # Fast feedback only. Check directly edited Go packages without expanding to their importers.
@@ -210,7 +218,7 @@ if [ "$all_go" = no ]; then
         if [ -n "$scan_pkg" ] && has "$scan_paths" && [[ " $pkgs " != *" $scan_pkg "* ]]; then
             scan_runs="$scan_runs $scan_pkg|$scan_pattern"
         fi
-    done <<< "$scans"
+    done <<< "$scans$journeys"
 fi
 
 if [ -n "$pkgs" ] || [ -n "$scan_runs" ]; then

@@ -143,5 +143,4 @@ scripts/in-devenv -c "TMPDIR=/var/tmp go test -count=1 -timeout=8m -run TestProb
 | `TestProbePromotion` | A Shipping stage that reads the verdict promotes only the healthy canary. A session cannot run the probe. A wrong hash or revision, an absent package, an unreachable host, a broken baseline, a stale process, a delayed registration, a failed remote command, a silent node and an incompatible protocol do not promote. A probe killed while it waits keeps its deadline. |
 
 Both hosts are process trees on one machine, so they report the same machine name. A run between real machines is still
-owed before the first unattended rollout. A change under `scripts/` alone does not select these journeys in
-`just check-changed`.
+owed before the first unattended rollout. `just check-changed` runs these journeys when the probe changed.

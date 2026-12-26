@@ -53,6 +53,8 @@ retrievable without repeating work. Distinguish normal completions from lost hol
 Run a fresh disposable remote command from Ultraviolet to Vermissian, then retrieve the same
 execution by ID. Check revision, edited and untracked inputs and tag identity. This establishes
 remote execution and receipt recovery. It cannot establish that every active session survived.
+[`orrery-probe`](../docs/delivery/orrery-probes.md) checks these facts and compares the live sessions and results. The
+owner runs it. A policy can only read the verdict that it recorded.
 
 For v0.96.0, the remote tag pointed to `e6cd82b9f`, the configuration commit was `d93ee93c`,
 and the cross-host receipt passed. There were no live session holders to exercise.

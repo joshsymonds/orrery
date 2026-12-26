@@ -19,6 +19,7 @@ Orrery's job on that Design is over. The record stays readable. No more checks, 
 | [Bounded parallel Review](delivery/bounded-review.md) | Discovery scope, independent stages, correction, closure and limits |
 | [Shipping across Designs](delivery/shipping.md) | The release queue of a repository, its policy, combinations, rollout and the owner's controls |
 | [Orrery's own source and pin](delivery/orrery-source.md) | The project helper that signs a release and moves or reverses its pin, and what a caller must do |
+| [Probes for an Orrery rollout](delivery/orrery-probes.md) | What the project probe establishes before each promotion, what counts as a lost session, and how a policy reads its verdict |
 | [Evidence and evaluation](delivery/evidence.md) | What the owner sees, how to challenge a Candidate and how to tell whether Orrery helps |
 
 ## The nouns

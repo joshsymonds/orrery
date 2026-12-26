@@ -374,6 +374,28 @@ else
     fail "a change cmd/orrery does not reach selects one of the holdertest or binary packages" "$out"
 fi
 
+# A program that this project's rollouts run is tested by journeys that no import leads to. They take minutes, so
+# preflight leaves them out.
+for case in "scripts/delivery/probes/orrery-probe ^TestProbe" ".orrery/helpers/source/orrery-source ^TestDeliverySource"; do
+    read -r f pattern <<<"$case"
+    mkdir -p "$repo/$(dirname "$f")"
+    printf '#!/usr/bin/env python3\n' >"$repo/$f"
+    trace_tests=yes run_check "$base_head"
+    out_full=$out rc_full=$rc
+    trace_tests=yes run_check --preflight "$base_head"
+    rm "$repo/$f"
+    if [ "$rc_full" -eq 0 ] && grep -qE "^go test .* -race .*-run ${pattern/^/\\^} \./internal/integration\$" <<<"$out_full"; then
+        pass "a change to $f runs its journeys"
+    else
+        fail "a change to $f does not run its journeys" "$out_full"
+    fi
+    if [ "$rc" -eq 0 ] && ! contains "$out" "./internal/integration"; then
+        pass "preflight leaves the journeys of $f out"
+    else
+        fail "preflight runs the journeys of $f" "$out"
+    fi
+done
+
 # A Go file under a package's testdata belongs to no package go list names. Like any other fixture, it selects the
 # package the testdata sits under and that package's importers, and preflight lints that package alone.
 printf '\n// changed\n' >>"$repo/internal/base/testdata/tool/main.go"
