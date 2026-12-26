@@ -181,7 +181,11 @@ func TestShippingIncidentAlert(t *testing.T) {
 	answer(t, reached(t, gate), "still broken")
 	<-decided
 	second := p.await(t, id, func(d *v1.Design) bool { return stoppedAt(d, 2) }).Incidents[1]
-	if note = rings(t, phone); note["id"] != second.Alert || second.Id == first.Id {
+	// The kill can fall between a push and its receipt. The next daemon then sends the first alert again, under its ID.
+	if note = rings(t, phone); note["id"] == first.Alert {
+		note = rings(t, phone)
+	}
+	if note["id"] != second.Alert || second.Id == first.Id {
 		t.Fatalf("the second stop needs an alert of its own: %v", note)
 	}
 	for _, director := range p.directors(t, "release stopped", "list", "notes") {
