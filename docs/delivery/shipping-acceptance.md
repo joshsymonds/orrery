@@ -77,6 +77,25 @@ the Engineer made as `resolution`. That commit must hold the base and every sour
 any path, since making the sources work together can need one that neither owns. The replacement needs its
 own acceptance. The replaced Assembly can no longer be accepted, whatever arrives later.
 
+### A commit that the project prepared
+
+A signature makes another commit, so a project that signs has to do it before acceptance. `Propose` returns what a plan
+would make, with its base, sources, revision and tree, and records nothing. The project makes its own commit from that
+and names it as `prepared` in the plan. `Assemble` then takes that commit as the subject. It must be a full commit ID,
+hold the base, every source and any `resolution`, and have exactly the proposed tree. A prepared commit earns its
+own checks and verdict like any Assembly.
+
+In the controller, `Controller.Integrator` supplies this, set before `Start`. Without one nothing changes.
+
+| Method | Contract |
+|---|---|
+| `Suitable(ctx, repository, policy, revision)` | Whether an accepted or merged revision can be published as it is. It can be asked more than once, so it should be a cheap local reading. |
+| `Prepare(ctx, policy, proposal)` | Makes and retains the commit and returns its full ID. It publishes nothing. The same proposal ID can come again after an error or a crash, and should give the same commit. |
+
+`policy` is the commit of the release policy that governs the batch. An error from `Prepare` is retried and shown to the
+owner. For a corrected conflict it refuses the submission as stale, and the Engineer submits again. The prepared
+commit is the Candidate's revision, and the Engineer's own commit stays its constituent.
+
 ## Before an effect
 
 `Authorize` takes the key that was approved and the base observed at the destination. It refuses a changed
@@ -120,7 +139,19 @@ as added later.
 | TestAssemblyIsRepeatable, TestAssembleRefusals, TestResolutionMayRepairOtherPaths | Repeatable commits, twelve refused plans, and a correction outside the sources' own paths, which first failed at `72e1ad1f9` |
 | TestRequestStartsOnlyWhatIsMissing, TestRequestJoinsControllerWork, TestExactRevisionReusesChecks, TestPreservedEnvironmentKeepsExactEvidence, TestHeldDesignStartsNothing | Reuse, joining and refusal |
 | TestCheckFromBeforeAttemptsWereRecorded | Added later, and failed first. An old check decides for its own Candidate and for no other. |
+| TestPreparedCommitIsTheSubject, TestPreparedCommitOfOneSource, TestPreparedCommitRefusals | Written with the code. Only the project's commit is accepted, and five unsuitable ones are refused. |
 | TestEnvironmentsAndLimitsStayDistinct, TestRetainedAmendmentIsAnotherSubject, TestFailureStopsFurtherWork | Added after the implementation. The last two cover rules that survived deliberate faults in the code. |
+
+Through the controller, with real Git and commands and a counting stand-in for the signer:
+
+| Test | Counted |
+|---|---|
+| TestSignedCandidateShipsUnchanged | One check, one Review, no signature |
+| TestUnsignedCandidateIsAcceptedAgainSigned | One signature after two refusals and one notice, one check and one Review on each of the two revisions, one Release of the signed one |
+| TestCorrectionIsSigned | One Engineer for a conflict, one signature, on the correction |
+| TestProseOnlyMoveRepeatsOnlyWhatIsOwed | Added after the code. One check and one Review on each revision, no Engineer, and the source measurement is readable |
+| TestCombinationReadsItsSourcesEvidence, TestMovedMainKeepsTheCorrectionsEvidence | Failed first. Source evidence is readable once under its origin and accepts nothing. |
+| TestHostedChecksFollowPublication, TestLateHostedFailureFindsAnOpenDesign | Failed first. No hosted run before a confirmed write and one after it, across restarts. One wake at an open Design, none once all are Delivered. |
 
 A temporary probe read a scripted bounded delivery from a real daemon's PostgreSQL. Inspection reported it
 unaccepted during discovery, and accepted once released and once Delivered. The probe is not in the tree.

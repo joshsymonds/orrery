@@ -2,7 +2,8 @@
 #
 # Tests scripts/test-budget.sh with synthetic records and baselines, so no Go runs: which packages are reported and how
 # the line reads, the 15% and 5 cpu-s allowances, past twice the baseline reported with exit 0, a package with no
-# baseline, malformed input, --lines writing the printed lines to a file, and `update` keeping each package's lowest run.
+# baseline, malformed input, --lines writing the printed lines to a file, `update` keeping each package's lowest run, and
+# `inputs` and `runs` attributing test runs to the tree they tested.
 #
 # Usage: scripts/test-budget-test.sh   (exits 0 when every case passes)
 
@@ -178,6 +179,48 @@ rc=0
 "$budget" update "$root/updated.json" "$root/run1" "$root/run3" >/dev/null 2>&1 || rc=$?
 check "update from a malformed record exits 1 and leaves the baseline as it was" \
     "$rc:$(cmp -s "$root/kept.json" "$root/updated.json" && echo same)" "1:same"
+
+# A budget refresh runs the whole suite twice. What it ran, and on which inputs, has to be readable afterwards, so that
+# the commit that takes the new baseline needs no other run to show it. A fake go counts the runs.
+project="$root/project"
+mkdir -p "$project/scripts" "$project/testdata" "$project/pkg" "$root/bin"
+cp "$budget" "$project/scripts/test-budget.sh"
+printf 'package pkg\n' >"$project/pkg/pkg.go"
+printf '{"pkg": 1}\n' >"$project/testdata/test-budget.json"
+printf 'ignored\n' >"$project/.gitignore"
+tracked() { git -C "$project" -c user.name=Test -c user.email=test@example.test -c commit.gpgsign=false "$@"; }
+tracked init -q
+tracked add -A
+tracked commit -qm Initial
+own="$project/scripts/test-budget.sh"
+cat >"$root/bin/go" <<'EOF'
+#!/usr/bin/env bash
+echo run >>"${0%/bin/go}/go-runs"
+printf 'pkg 2\npkg/sub 3\n' >>"$ORRERY_TEST_CPU_FILE"
+EOF
+chmod +x "$root/bin/go"
+
+printf 'package pkg // edited, not committed\n' >"$project/pkg/pkg.go"
+inputs=$("$own" inputs)
+for n in 1 2; do ORRERY_TEST_CPU_FILE="$root/refresh$n" "$root/bin/go" test ./...; done
+"$own" update "$project/testdata/test-budget.json" "$root/refresh1" "$root/refresh2" >/dev/null
+check "a refresh counts the runs nested in it and names their inputs" \
+    "$(grep -c run "$root/go-runs"):$("$own" runs "$inputs" "$root/refresh1" "$root/refresh2")" \
+    "2:test-budget: 2 test runs, 4 package binaries, on inputs $inputs"
+before="$(git -C "$project" status --porcelain):$(git -C "$project" count-objects)"
+"$own" inputs >/dev/null
+check "naming the inputs changes neither the index nor the repository" \
+    "$(git -C "$project" status --porcelain):$(git -C "$project" count-objects)" "$before"
+printf 'noise\n' >"$project/ignored"
+tracked add -A
+tracked commit -qm "Refresh the baseline"
+check "the commit that takes the new baseline has the inputs that were tested" "$("$own" inputs HEAD)" "$inputs"
+earlier=$("$own" inputs HEAD~1)
+check "the commit before it has others" "$([ -n "$earlier" ] && [ "$earlier" != "$inputs" ] && echo others)" others
+printf 'a new file\n' >"$project/pkg/fixture"
+check "an edit during the runs leaves them attributed to no inputs" \
+    "$("$own" runs "$inputs" "$root/refresh1")" \
+    "test-budget: 1 test run, 2 package binaries, on inputs that changed meanwhile"
 
 if [ "$failures" -ne 0 ]; then
     echo "test-budget-test: $failures failed" >&2

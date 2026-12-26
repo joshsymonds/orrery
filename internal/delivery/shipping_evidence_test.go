@@ -406,3 +406,46 @@ func TestMovedMainKeepsTheCorrectionsEvidence(t *testing.T) {
 		t.Fatalf("the new combination has evidence %v, want %v", got, want)
 	}
 }
+
+// Main gains only prose. The new revision still owes every mandatory check and its own Review, once each. What was
+// measured on the source is there to be judged, so nobody is started to measure it again.
+func TestProseOnlyMoveRepeatsOnlyWhatIsOwed(t *testing.T) {
+	y := newYard(t)
+	y.counted("count")
+	y.policy["base"] = "refs/heads/main"
+	y.agree()
+	list := y.commit(y.base, map[string]string{"list": shippedList})
+	y.write("README", "How to list\n")
+	y.git("add", "-A")
+	y.git("commit", "-qm", "Explain")
+	y.design("list", list, func(d *v1.Design) { d.Changes[0].Commission.Target = targetAccepted })
+	y.measured("list", "list-change", list, "12 ms")
+	y.edit("list", func(s *state) { s.Changes[0].Commission.Target = "" })
+	y.settle()
+	id := y.lane().Batches[0].Host
+	if id == "list" {
+		t.Fatal("the stale revision would ship as it is")
+	}
+	y.Controller = y.restarted()
+	y.accept(id)
+	y.settle()
+	y.publish(id)
+	y.settle()
+	s := y.state(id)
+	revision := s.Candidates[0].Revision
+	if r := y.state("list").release("list-candidate"); !r.GetReleased() || r.Revision != revision || revision == list {
+		t.Fatalf("want the assembled revision released: %v", r)
+	}
+	if y.ran("count") != 2 || len(s.Reviews) != 1 || len(y.state("list").Reviews) != 1 {
+		t.Fatalf("%d checks and %d Reviews", y.ran("count"), len(s.Reviews))
+	}
+	for _, i := range s.Invocations {
+		if i.Role == engineer && i.Cause != "assembly" {
+			t.Fatalf("started an Engineer for %q", i.Cause)
+		}
+	}
+	d := y.evidenceFor(id, "list/list-change-run")
+	if len(d.Observations) != 1 || d.Observations[0].Revision != list {
+		t.Fatalf("the measurement is not attributed to its source: %v", d.Observations)
+	}
+}
