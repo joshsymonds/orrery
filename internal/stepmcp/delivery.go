@@ -68,8 +68,12 @@ func NewDeliveryTable(delivery enginev1connect.DeliveryClient, opts ...Option) (
 		if schemaErr != nil {
 			return nil, schemaErr
 		}
-		submit.Step = true
-		tools = append(tools, submit)
+		guide, schemaErr := guideTool(set)
+		if schemaErr != nil {
+			return nil, schemaErr
+		}
+		submit.Step, guide.Step = true, true
+		tools = append(tools, submit, guide)
 		extra, e := directorGoals(set)
 		if e != nil {
 			return nil, e
@@ -187,6 +191,7 @@ func designParts() []string {
 		"diff",
 		"releases",
 		"shipping",
+		guidancePart,
 	}
 }
 

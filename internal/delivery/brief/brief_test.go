@@ -267,7 +267,17 @@ func TestPromptOffersOperationsTheControllerDecodes(t *testing.T) {
 		},
 		"Implementer": {"ask", "capture", "finding", "note", "observe"},
 		"Reviewer":    {"ask", "consult", "correct", "finding", "note", "observe", "wait"},
-		"Shipper":     {"ask", "finding", "note", "observe", "publish", "request", "rollout", "wait"},
+		"Shipper": {
+			"ask",
+			"finding",
+			"note",
+			"observe",
+			"publish",
+			"refreshGuidance",
+			"request",
+			"rollout",
+			"wait",
+		},
 	}
 	for _, i := range calls() {
 		t.Run(i.Role, func(t *testing.T) {

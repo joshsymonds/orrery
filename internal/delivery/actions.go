@@ -193,7 +193,8 @@ func (c *Controller) decision(
 			}
 			return c.resolve(ctx, s, a.Submit)
 		}
-	case *v1.ActRequest_Relate, *v1.ActRequest_Request, *v1.ActRequest_Rollout, *v1.ActRequest_Publish:
+	case *v1.ActRequest_Relate, *v1.ActRequest_Request, *v1.ActRequest_Rollout, *v1.ActRequest_Publish,
+		*v1.ActRequest_RefreshGuidance:
 		return c.shippingAction(ctx, s, i, m, out)
 	default:
 		return s.judge(i, m)
@@ -224,12 +225,25 @@ func (c *Controller) shippingAction(
 		if i.Role == shipper && a.Rollout.Candidate == i.Subject.Id {
 			return c.steer(ctx, s, i.Id, m.OperationId, a.Rollout)
 		}
-	case *v1.ActRequest_Publish:
+	default:
 		if i.Role == shipper {
-			return c.publish(ctx, s, i, m, out)
+			return c.shipperAction(ctx, s, i, m, out)
 		}
 	}
 	return denied("outside this role; ask the responsible party")
+}
+
+func (c *Controller) shipperAction(
+	ctx context.Context,
+	s *state,
+	i *v1.Invocation,
+	m *v1.ActRequest,
+	out *v1.ActResponse,
+) error {
+	if a := m.GetRefreshGuidance(); a != nil {
+		return c.refreshGuidance(ctx, s, i, a, out)
+	}
+	return c.publish(ctx, s, i, m, out)
 }
 
 func (s *state) judge(i *v1.Invocation, m *v1.ActRequest) error {
@@ -491,6 +505,8 @@ func decisionDetail(m *v1.ActRequest) string {
 		return a.Request
 	case *v1.ActRequest_Rollout:
 		return capture.Summary(a.Rollout.Reason)
+	case *v1.ActRequest_RefreshGuidance:
+		return capture.Summary(a.RefreshGuidance.Reason)
 	default:
 		return capture.Summary(m.GetNote())
 	}

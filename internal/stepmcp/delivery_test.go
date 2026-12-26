@@ -19,9 +19,9 @@ type unusedDelivery struct {
 }
 
 // deliverySchemas returns the decoded input schema of each tool of a delivery table, by tool name.
-func deliverySchemas(t *testing.T) map[string]map[string]any {
+func deliverySchemas(t *testing.T, opts ...Option) map[string]map[string]any {
 	t.Helper()
-	table, err := NewDeliveryTable(unusedDelivery{})
+	table, err := NewDeliveryTable(unusedDelivery{}, opts...)
 	if err != nil {
 		t.Fatalf("NewDeliveryTable: %v", err)
 	}
@@ -47,7 +47,10 @@ func checkSchemaMatches(t *testing.T, path string, schema map[string]any, messag
 	properties, _ := schema["properties"].(map[string]any)
 	want := message.Fields().Len()
 	switch message.Name() {
-	case actRequestName, "ShippingRelation":
+	case actRequestName:
+		// Two are retired. One is on the Shipper's table, where TestRefreshGuidanceIsTheShippers reads it.
+		want -= 3
+	case "ShippingRelation":
 		want -= 2
 	case "RolloutDecision":
 		want--
@@ -68,6 +71,12 @@ func checkSchemaMatches(t *testing.T, path string, schema map[string]any, messag
 	for i := range message.Fields().Len() {
 		field := message.Fields().Get(i)
 		property, ok := properties[field.JSONName()].(map[string]any)
+		if message.Name() == actRequestName && field.JSONName() == refreshField {
+			if ok {
+				t.Errorf("%s offers the Shipper's %s to a session without a role", path, refreshField)
+			}
+			continue
+		}
 		if field.JSONName() == "retryCheck" || field.JSONName() == "retryChecks" ||
 			message.Name() == "ShippingRelation" && (field.JSONName() == "id" || field.JSONName() == "actor") ||
 			message.Name() == "RolloutDecision" && field.JSONName() == "candidate" {
@@ -164,7 +173,7 @@ func TestDeliverySchemasConstrainTheirChoices(t *testing.T) {
 		"findings",
 		"history",
 		"diff",
-		"releases", "shipping", "source", "search",
+		"releases", "shipping", "guidance", "source", "search",
 		"attempt",
 		"batch",
 		"environment",
@@ -196,6 +205,43 @@ func TestDeliveryPromptStaysSmall(t *testing.T) {
 	if total > toolsMax || len(deliveryInstructions) > instructionsMax {
 		t.Errorf("the delivery tools take %d bytes and their instructions %d, want at most %d and %d", total,
 			len(deliveryInstructions), toolsMax, instructionsMax)
+	}
+}
+
+// TestRefreshGuidanceIsTheShippers checks that the Shipper's own table offers refreshGuidance as its whole closed
+// message, that no other table does, and that everything a Shipper is sent stays within the limits of the shared table.
+func TestRefreshGuidanceIsTheShippers(t *testing.T) {
+	t.Parallel()
+	const instructionsMax, toolsMax = 1000, 6000
+	act := deliverySchemas(t, WithDeliveryRole(shipperRole))["delivery_act"]
+	properties, _ := act["properties"].(map[string]any)
+	refresh, _ := properties[refreshField].(map[string]any)
+	checkSchemaMatches(t, "delivery_act."+refreshField, refresh, (&v1.GuidanceRefresh{}).ProtoReflect().Descriptor())
+	if required, _ := refresh["required"].([]any); len(required) != 1 || required[0] != "reason" {
+		t.Errorf("%s requires %v, want its reason alone", refreshField, required)
+	}
+	for _, role := range []string{
+		"", "Director", engineerRole, "Implementer", reviewerRole, "Specialist", experimentRole, assessmentRole,
+		"mapping", discoveryRole, "verification", "convergence", materialityRole, closureRole, decisionField,
+	} {
+		others, _ := deliverySchemas(t, WithDeliveryRole(role))["delivery_act"]["properties"].(map[string]any)
+		if _, ok := others[refreshField]; ok || len(others) == 0 {
+			t.Errorf("the table of role %q offers %s", role, refreshField)
+		}
+	}
+	table, err := NewDeliveryTable(unusedDelivery{}, WithDeliveryRole(shipperRole))
+	if err != nil {
+		t.Fatal(err)
+	}
+	total := 0
+	for _, tool := range table.Tools() {
+		total += len(tool.Name) + len(tool.Description) + len(tool.InputSchema)
+	}
+	instructions, _ := servedToolsAndInstructions(t, table.StepServer())
+	t.Logf("the Shipper's tools take %d bytes and their instructions %d", total, len(instructions))
+	if total > toolsMax || len(instructions) > instructionsMax {
+		t.Errorf("the Shipper's tools take %d bytes and their instructions %d, want at most %d and %d", total,
+			len(instructions), toolsMax, instructionsMax)
 	}
 }
 

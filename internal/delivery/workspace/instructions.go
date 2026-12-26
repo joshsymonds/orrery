@@ -1,0 +1,145 @@
+package workspace
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/joshsymonds/orrery/internal/hostexec"
+)
+
+// Tracked returns the blob of each regular file at revision, by path.
+func Tracked(ctx context.Context, repo, revision string) (map[string]string, error) {
+	entries, err := tree(ctx, repo, revision)
+	if err != nil {
+		return nil, fmt.Errorf("list %s: %w", revision, err)
+	}
+	files := make(map[string]string, len(entries))
+	for name, entry := range entries {
+		if strings.HasPrefix(entry.mode, "100") {
+			files[name] = entry.blob
+		}
+	}
+	return files, nil
+}
+
+// Blob returns the content of one retained blob.
+func Blob(ctx context.Context, repo, id string) (string, error) {
+	out, err := git(ctx, repo, nil, "cat-file", "blob", id)
+	if err != nil {
+		return "", fmt.Errorf("read blob %s: %w", id, err)
+	}
+	return out, nil
+}
+
+// CommonBase returns the best common ancestor of two commits, or nothing when their histories are unrelated.
+func CommonBase(ctx context.Context, repo, a, b string) (string, error) {
+	out, err := git(ctx, repo, nil, "merge-base", a, b)
+	switch {
+	case answeredNo(err):
+		return "", nil
+	case err != nil:
+		return "", fmt.Errorf("compare %s with %s: %w", a, b, err)
+	}
+	return strings.TrimSpace(out), nil
+}
+
+// Commit returns the full id of the commit that a branch, tag or revision names now.
+func Commit(ctx context.Context, repo, revision string) (string, error) {
+	return resolveCommit(ctx, repo, revision)
+}
+
+// Integration returns the full ref and the commit of the branch that a project integrates on: the default branch of
+// origin, or else main or master. Of a local branch and its remote-tracking branch, the one that contains the other is
+// current, and the published one decides when they have diverged. Both results are empty when there is no such branch.
+// Nothing is fetched.
+func Integration(ctx context.Context, repo string) (string, string, error) {
+	const remote, local = "refs/remotes/origin/", "refs/heads/"
+	names := []string{"main", "master"}
+	if out, err := git(ctx, repo, nil, "symbolic-ref", "--quiet", remote+"HEAD"); err == nil {
+		names = append([]string{strings.TrimPrefix(strings.TrimSpace(out), remote)}, names...)
+	}
+	for _, name := range names {
+		ours, err := optionalCommit(ctx, repo, local+name)
+		if err != nil {
+			return "", "", err
+		}
+		theirs, err := optionalCommit(ctx, repo, remote+name)
+		switch {
+		case err != nil:
+			return "", "", err
+		case ours == "" && theirs == "":
+			continue
+		case theirs == "":
+			return local + name, ours, nil
+		case ours == "":
+			return remote + name, theirs, nil
+		}
+		ahead, err := isAncestor(ctx, repo, theirs, ours)
+		if err != nil {
+			return "", "", err
+		}
+		if ahead {
+			return local + name, ours, nil
+		}
+		return remote + name, theirs, nil
+	}
+	return "", "", nil
+}
+
+func optionalCommit(ctx context.Context, repo, ref string) (string, error) {
+	commit, err := resolveCommit(ctx, repo, ref)
+	if errors.Is(err, ErrRevision) {
+		return "", nil
+	}
+	return commit, err
+}
+
+// Patch returns the change of one file from before to after as a patch that git apply accepts at the repository's
+// root. The file is new when before is nil. Nothing is written to a repository.
+func Patch(ctx context.Context, name string, before *string, after string) (patch string, err error) {
+	dir, err := os.MkdirTemp("", "orrery-guide-")
+	if err != nil {
+		return "", fmt.Errorf("prepare patch: %w", err)
+	}
+	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
+	from := os.DevNull
+	if before != nil {
+		from = filepath.Join("a", name)
+		if failure := writePrivate(filepath.Join(dir, from), *before); failure != nil {
+			return "", failure
+		}
+	}
+	to := filepath.Join("b", name)
+	if failure := writePrivate(filepath.Join(dir, to), after); failure != nil {
+		return "", failure
+	}
+	out, err := git(ctx, dir, nil, "diff", "--no-index", "--no-color", "--no-ext-diff", "--no-textconv", "--no-prefix",
+		"--", from, to)
+	// Git exits with 1 when the two differ, and the difference is then with the error.
+	var differs *hostexec.GitError
+	switch {
+	case answeredNo(err) && errors.As(err, &differs):
+		out = string(differs.Stdout)
+	case err != nil:
+		return "", fmt.Errorf("compare guides: %w", err)
+	}
+	if before == nil {
+		// Without prefixes Git names the new file on both sides.
+		out = strings.Replace(out, "diff --git b/", "diff --git a/", 1)
+	}
+	return out, nil
+}
+
+func writePrivate(name, text string) error {
+	if err := os.MkdirAll(filepath.Dir(name), 0o700); err != nil {
+		return fmt.Errorf("prepare patch: %w", err)
+	}
+	if err := os.WriteFile(name, []byte(text), 0o600); err != nil {
+		return fmt.Errorf("prepare patch: %w", err)
+	}
+	return nil
+}

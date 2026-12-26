@@ -106,6 +106,7 @@ type state struct {
 	publishProfile bool
 	rowClosed      bool // PostgreSQL has closed this row
 	managed        func(*state) bool
+	bodies         map[string][]byte // texts that the next save stores apart from the record
 }
 
 func (s *state) agreement() *v1.AgreeRequest { return s.Agreements[len(s.Agreements)-1] }
@@ -218,7 +219,7 @@ func (c *Controller) save(ctx context.Context, s *state) error {
 	if err = c.db.SaveDeliveryVersion(ctx, row, history, outputs); err != nil {
 		return fmt.Errorf("commit Design: %w", err)
 	}
-	s.savedEntries, s.operation = len(s.History), ""
+	s.savedEntries, s.operation, s.bodies = len(s.History), "", nil
 	s.record.Outputs = record.Outputs
 	s.version++
 	s.rowClosed = row.Closed
@@ -410,6 +411,9 @@ func (c *Controller) view(
 	}
 	if scopedReviewRead(i, r.Part) {
 		return c.reviewView(ctx, s, i, r)
+	}
+	if r.Part == guidancePart {
+		return c.guidanceView(ctx, s, i, r)
 	}
 	if r.Part == shippingPart || r.Part == acceptancePart {
 		return c.shipmentView(ctx, s, i, r)

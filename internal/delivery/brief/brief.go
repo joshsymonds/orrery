@@ -273,6 +273,7 @@ func (p *page) shipper(v view) {
 		if r.GetCandidate() == id {
 			p.destinations(r.GetDestinations())
 			p.line("Release", released(r))
+			p.guidance(r)
 			p.sharedDestinations(v.d, r.Destinations)
 			return
 		}
@@ -282,6 +283,31 @@ func (p *page) shipper(v view) {
 		return
 	}
 	p.destinations(v.agreement.GetDestinations())
+}
+
+// guidance names the project's instructions, which the Shipper reads with a tool.
+func (p *page) guidance(r *v1.Release) {
+	if len(r.GetGuidance()) == 0 {
+		return
+	}
+	g := r.Guidance[len(r.Guidance)-1]
+	if len(g.Documents) == 0 {
+		p.line("Guidance", g.Id+"; the project has no guide. Discover its route")
+		return
+	}
+	var all, undecided []string
+	for _, d := range g.Documents {
+		all = append(all, d.Path+" ("+d.Source+")")
+		if d.Source == "undecided" {
+			undecided = append(undecided, d.Path)
+		}
+	}
+	p.line(
+		"Guidance",
+		facts(g.Id, at("main ", g.Main), at("shipped ", g.Shipped), clip(strings.Join(all, ", "), maxExtract)),
+	)
+	p.line("Undecided guidance", clip(strings.Join(undecided, ", "), maxExtract))
+	p.line("Reassess before publishing", strings.Join(r.Reassessing, ", "))
 }
 
 func (p *page) blueprints(all []*v1.Blueprint) {
@@ -391,7 +417,7 @@ func (p *page) notices(v view) {
 
 func (p *page) finish(v view) {
 	id := quote(v.agreement.GetDesignId())
-	parts := "releases, shipping"
+	parts := "releases, shipping, guidance"
 	if v.i.Role == Engineer || v.i.Role == Shipper {
 		parts += ", acceptance"
 	}

@@ -354,6 +354,7 @@ func (c *Controller) publish(
 		!slices.Contains(r.Destinations, dest) {
 		return denied("publish only the current accepted Candidate to an authorized destination")
 	}
+	reassessed(r, dest)
 	if planned {
 		return c.publishRollout(ctx, s, r, k, m, out)
 	}

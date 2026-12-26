@@ -24,6 +24,12 @@ Even a command named “dry run” can contact a live service or spend money. Se
 no production operation, workflow dispatch, grant, paid call or notification to another person.
 Refer to approved bindings by purpose and location. Keep secret values out of the guide and chat.
 
+In Orrery, `delivery_guide` (for the owner, `orrery delivery guide`) shows without a Design which
+instructions a Release of a revision would get, and why. Give `include` the workflows and scripts
+that you follow. Read each script that a trigger starts, and what that script starts in turn.
+A migration or an announcement is often one call further than the workflow shows. Without the
+tool, compare the files with Git.
+
 ## Resolve what only the owner knows
 
 Offer a concrete interpretation before asking questions. Reuse established decisions. Ask only
@@ -40,7 +46,9 @@ in place when appropriate. Otherwise propose
 `.orrery/delivery.md` at the repository root. If a runbook already covers most of this, link to
 specific sections and add just the missing decisions. Prefer durable project facts over the
 status of one deployment. Preserve unrelated edits. A read-only Director can return the proposed
-text or diff and have an authorized writer persist it.
+text or diff and have an authorized writer persist it. `delivery_guide` with the complete text as
+`proposal` returns that patch and the links that lead nowhere. It applies nothing. Link the
+workflow and scripts that the guide relies on, because a Release records linked files with it.
 
 Use as much of the following as the project needs. For one installed file a paragraph may do.
 
