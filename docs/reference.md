@@ -2805,8 +2805,10 @@ or in another directory. So it can read, change or cancel the schedule that star
 
 The page may place runs only where it may start a conversation (`enginehost.PageFolders`). `orreryd` checks the host and
 directory that a run would use when the page saves them, and again before each run, which starts in the directory the
-check resolved. A host that is away does not stop the page from saving. The tools have no such bound, and an override
-that a tool changes lifts it.
+check resolved. A host that is away does not stop the page from saving. The tools have no such bound, and a tool that
+moves the runs to another host or directory lifts it. An edit that leaves both as they were, such as one of the model
+alone, is not checked and changes no bound. So the page can edit a schedule that a conversation made in a directory
+outside the page's folders.
 
 ### Schedule storage
 

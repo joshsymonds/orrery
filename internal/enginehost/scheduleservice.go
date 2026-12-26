@@ -188,9 +188,11 @@ func (s *Schedules) Create(
 	if err != nil {
 		return nil, err
 	}
-	if settleErr := s.settle(caller, where.dir, running, &state); settleErr != nil {
-		return nil, settleErr
+	runs, err := s.settle(where.dir, state)
+	if err != nil {
+		return nil, err
 	}
+	state.Bounded = caller.page && runs != running
 	if admitErr := s.admit(ctx, where.dir, state); admitErr != nil {
 		return nil, admitErr
 	}
@@ -345,18 +347,14 @@ func cleanPrompt(prompt string) (string, error) {
 	return prompt, nil
 }
 
-// settle refuses a new selection of state that no run could use, and marks state when the page chose where its runs
-// execute. A host that is only away is accepted, and the run waits for it. running is where the creator runs, which is no
-// choice of the page's, or the zero project.
-func (s *Schedules) settle(
-	caller scheduleCaller, projectDir string, running project, state *schedule.State,
-) error {
+// settle returns the host and folder that the runs of state execute in, and refuses a selection that no run could use. A
+// host that is only away is accepted, and the run waits for it.
+func (s *Schedules) settle(projectDir string, state schedule.State) (project, error) {
 	selection, err := s.cfg.Starter.ResolveSelection(state.Effective(projectDir))
 	if err != nil {
-		return scheduleError(err)
+		return project{}, scheduleError(err)
 	}
-	state.Bounded = caller.page && project{selection.Host, selection.Dir} != running
-	return nil
+	return project{selection.Host, selection.Dir}, nil
 }
 
 // admit refuses a selection that the page chose in a folder where it may not start a conversation. It only tells the
@@ -366,28 +364,34 @@ func (s *Schedules) admit(ctx context.Context, projectDir string, state schedule
 	if !state.Bounded {
 		return nil
 	}
-	resolved, err := s.cfg.Starter.ResolveSelection(state.Effective(projectDir))
+	runs, err := s.settle(projectDir, state)
 	if err != nil {
-		return scheduleError(err)
+		return err
 	}
 	ctx, cancel := clock.WithTimeout(ctx, s.cfg.Clock, manualPlaceWait)
 	defer cancel()
-	if _, err = s.cfg.Admit(ctx, resolved.Host, resolved.Dir); err != nil && !errors.Is(err, ErrHostUnreachable) {
+	if _, err = s.cfg.Admit(ctx, runs.host, runs.dir); err != nil && !errors.Is(err, ErrHostUnreachable) {
 		return scheduleError(err)
 	}
 	return nil
 }
 
 // reselect applies the overrides of an update to state and settles the selection when they change it. A stored selection
-// that no longer resolves holds the run up and says so, and does not stand in the way of other edits.
+// that no longer resolves holds the run up and says so, and does not stand in the way of other edits. It reports whether the
+// runs moved to another host or folder. Only then does the caller decide whether they are bounded.
 func (s *Schedules) reselect(
 	caller scheduleCaller, projectDir string, state *schedule.State, wire *orreryv1.ScheduleOverrides,
-) (changed bool, err error) {
-	before := state.Overrides
+) (moved bool, err error) {
+	before, was := state.Overrides, state.Effective(projectDir)
 	if applyOverrides(&state.Overrides, wire); state.Overrides == before {
 		return false, nil
 	}
-	return true, s.settle(caller, projectDir, project{}, state)
+	runs, err := s.settle(projectDir, *state)
+	if err != nil || runs == (project{was.Host, was.Dir}) {
+		return false, err
+	}
+	state.Bounded = caller.page
+	return true, nil
 }
 
 // List returns the schedules the caller asked for and reaches.

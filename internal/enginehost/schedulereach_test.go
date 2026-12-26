@@ -340,6 +340,76 @@ func TestSchedulePageIsHeldToItsFolders(t *testing.T) {
 	}
 }
 
+// The bound follows the place that runs execute in. An edit that leaves the place alone keeps what was stored, so the page
+// can move a conversation's schedule to another model, and a tool that does the same frees no run that the page placed.
+func TestScheduleEditKeepsTheBoundOfItsPlace(t *testing.T) {
+	t.Parallel()
+	page := map[string]string{protocol.HeaderPage: "1"}
+	model, harness, here, away := "opus", "codex", testHostName, otherHost
+	for name, tc := range map[string]struct {
+		msg       *orreryv1.SchedulesCreateRequest
+		editor    map[string]string
+		overrides *orreryv1.ScheduleOverrides
+		away      bool
+		starts    int
+	}{
+		"the page changes the model": {
+			&orreryv1.SchedulesCreateRequest{Creator: betaSession}, page,
+			&orreryv1.ScheduleOverrides{Model: &model}, false, 1,
+		},
+		"the page changes the harness": {
+			&orreryv1.SchedulesCreateRequest{Creator: betaSession}, page,
+			&orreryv1.ScheduleOverrides{Harness: &harness}, false, 1,
+		},
+		"the page names the host it runs on": {
+			&orreryv1.SchedulesCreateRequest{Creator: betaSession}, page,
+			&orreryv1.ScheduleOverrides{Host: &here}, false, 1,
+		},
+		"the page changes the model while the host is away": {
+			&orreryv1.SchedulesCreateRequest{Creator: betaSession}, page,
+			&orreryv1.ScheduleOverrides{Model: &model}, true, 1,
+		},
+		"a tool changes the model of what the page placed": {
+			&orreryv1.SchedulesCreateRequest{Project: &orreryv1.ScheduleProject{Host: away, Dir: "/etc"}}, nil,
+			&orreryv1.ScheduleOverrides{Model: &model}, true, 0,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			rig := newScheduleRig(t)
+			rig.outside[testHostName+":"+betaDir] = true
+			rig.outside[otherHost+":/etc"] = true
+			rig.starter.away[testHostName], rig.starter.away[otherHost] = tc.away, tc.away
+			tc.msg.Title, tc.msg.Prompt, tc.msg.Timing = "Look", "Look.", &orreryv1.ScheduleTiming{After: "1h"}
+			made, err := callWith(t.Context(), page, tc.msg, rig.Create)
+			if err != nil {
+				t.Fatalf("create: %v", err)
+			}
+			id := made.GetSchedule().GetId()
+			if _, err = callWith(t.Context(), tc.editor, &orreryv1.SchedulesUpdateRequest{
+				Id: id, Overrides: tc.overrides,
+			}, rig.Update); err != nil {
+				t.Fatalf("edit: %v", err)
+			}
+			clear(rig.starter.away)
+			rig.fire("2027-01-04T10:00:00Z")
+			got := rig.get(id).GetSchedule()
+			rig.wantStarts(tc.starts, got.GetProblem())
+			if tc.starts == 0 {
+				if !strings.Contains(got.GetProblem(), "/etc is not the page's") {
+					t.Fatalf("schedule = %v, want it held up", got)
+				}
+				return
+			}
+			start := rig.starter.starts[0]
+			if start.Dir != betaDir || tc.overrides.Model != nil && start.Model != model ||
+				tc.overrides.Harness != nil && start.Harness != harness {
+				t.Fatalf("started = %+v", start)
+			}
+		})
+	}
+}
+
 // Work on a host that is away is saved at once. Its folder is judged when the run is due, on the host, and the run starts
 // in the folder that the host resolved.
 func TestSchedulePageSavesForAnAwayHost(t *testing.T) {
