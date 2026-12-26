@@ -593,3 +593,61 @@ func TestFilesJoinGuardedOperations(t *testing.T) {
 		})
 	}
 }
+
+// A Shipper's rollout decision that names no Candidate is answered for the
+// Release it is sent to, and the request itself stays as it was received. A
+// repeat of the request hashes the same message, so its receipt still matches.
+func TestRolloutRequestIsNotRewritten(t *testing.T) {
+	w := newSite(t)
+	w.set("canary", "v1")
+	w.agree()
+	w.owing("service:canary")
+	key := operatingKey("list", "list-candidate")
+	w.underway.Store(key, make(chan struct{}))
+	m := &v1.ActRequest{DesignId: "list", Action: &v1.ActRequest_Rollout{
+		Rollout: &v1.RolloutDecision{Transition: "canary", Reason: "Retry"},
+	}}
+	_, err := w.tool(shipper, "retry", m)
+	refusedWith(t, err, operationRuns)
+	if got := m.GetRollout().GetCandidate(); got != "" {
+		t.Fatalf("the request now names %q; a repeat would hash another message", got)
+	}
+	w.underway.Delete(key)
+}
+
+// A rollout decision without a Candidate waits for the operation of its own
+// Release, as a proposal does, and is taken up once that operation ends.
+func TestRolloutWaitsForItsOwnOperation(t *testing.T) {
+	w := newSite(t)
+	w.set("canary", "v1")
+	w.agree()
+	w.owing("service:canary")
+	s := w.state("list")
+	actor, key := s.Invocations[len(s.Invocations)-1].Id, operatingKey("list", "list-candidate")
+	over := make(chan struct{})
+	w.underway.Store(key, over)
+	m := &v1.ActRequest{DesignId: "list", Action: &v1.ActRequest_Rollout{
+		Rollout: &v1.RolloutDecision{Transition: "canary", Reason: "Retry"},
+	}}
+	tries := 0
+	decide := func() error {
+		tries++
+		_, err := w.tool(shipper, "retry", m)
+		return err
+	}
+	patient := w.intervals
+	w.intervals = hurried{patient}
+	refusedWith(t, w.between(t.Context(), m, actor, decide), operationRuns)
+	w.intervals = patient
+	err := w.between(t.Context(), m, actor, func() error {
+		err := decide()
+		if tries == 2 {
+			w.underway.Delete(key)
+			close(over)
+		}
+		return err
+	})
+	if err == nil || strings.Contains(err.Error(), operationRuns) || tries != 3 {
+		t.Fatalf("the decision was not taken up after its operation ended, in %d tries: %v", tries, err)
+	}
+}

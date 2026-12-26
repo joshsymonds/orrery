@@ -627,8 +627,9 @@ func (c *Controller) between(ctx context.Context, m *v1.ActRequest, actor string
 		if loadErr != nil {
 			return loadErr
 		}
+		// A Shipper's rollout that names no Candidate is for the Release it is sent by.
 		candidate := m.GetRollout().GetCandidate()
-		if m.GetTransition() != nil {
+		if candidate == "" || m.GetTransition() != nil {
 			candidate = s.invocation(actor).GetSubject().GetId()
 		}
 		running, _ := c.underway.Load(operatingKey(s.id, candidate))

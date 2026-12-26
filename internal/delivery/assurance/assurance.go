@@ -146,11 +146,25 @@ func Outstanding(r *v1.Release) []string {
 	return out
 }
 
-// Awaited names the claims that hold back a write to a resource, by the latest plan that changes it. A resource that a
-// later plan leaves out keeps its requirements, because the publisher may still reach it.
+// Awaited names the claims that hold back a write to a resource when no step is named. See AwaitedBy.
 func Awaited(r *v1.Release, resource string) []string {
+	return AwaitedBy(r, resource, "")
+}
+
+// AwaitedBy names the claims that hold back a write to a resource. The write belongs to the step that carries it out,
+// and that step's requirements hold it. Without a named step, the step is the first on the resource in the plan's
+// order that is not yet confirmed. A resource that a later plan leaves out keeps the requirements of its last step,
+// because the publisher may still reach it.
+func AwaitedBy(r *v1.Release, resource, step string) []string {
+	ids, found := requiredBy(r, resource, step)
+	if !found {
+		if step == "" {
+			return nil
+		}
+		return []string{"step " + step + " is not in the plan"}
+	}
 	var out []string
-	for _, id := range required(r, resource) {
+	for _, id := range ids {
 		if standing := judged(r, &v1.ReleaseClaim{Id: id}).Standing; standing != Met {
 			out = append(out, id+" "+standing)
 		}
@@ -158,30 +172,40 @@ func Awaited(r *v1.Release, resource string) []string {
 	return out
 }
 
-func required(r *v1.Release, resource string) []string {
-	for _, plan := range slices.Backward(r.GetPlans()) {
-		if found, ids := requirements(plan, resource); found {
-			return ids
+// requiredBy returns the claims that the named step requires, or for an unnamed step, those of the first step on the
+// resource that is not yet confirmed. found is false when no step of the latest plan that names the resource exists.
+func requiredBy(r *v1.Release, resource, step string) (ids []string, found bool) {
+	if step != "" {
+		for _, plan := range slices.Backward(r.GetPlans()) {
+			for _, s := range plan.Steps {
+				if s.Id == step && slices.Contains(s.Resources, resource) {
+					return s.Requires, true
+				}
+			}
 		}
+		return nil, false
 	}
-	return nil
-}
-
-func requirements(plan *v1.ReleasePlan, resource string) (bool, []string) {
-	found := false
-	var ids []string
-	for _, step := range plan.Steps {
-		if !slices.Contains(step.Resources, resource) {
-			continue
-		}
-		found = true
-		for _, id := range step.Requires {
-			if !slices.Contains(ids, id) {
-				ids = append(ids, id)
+	if confirmed(r, resource) {
+		return nil, true
+	}
+	for _, plan := range slices.Backward(r.GetPlans()) {
+		for _, s := range plan.Steps {
+			if slices.Contains(s.Resources, resource) {
+				return s.Requires, true
 			}
 		}
 	}
-	return found, ids
+	return nil, false
+}
+
+// confirmed reports whether the last publication of a resource is confirmed and not undone.
+func confirmed(r *v1.Release, resource string) bool {
+	for _, e := range slices.Backward(r.GetAttempts()) {
+		if e.Destination == resource {
+			return e.Confirmed && !e.Rollback
+		}
+	}
+	return false
 }
 
 // Plan puts a new plan in force. Receipts, assessments and earlier plans stay as they are.
@@ -236,27 +260,7 @@ func checkSteps(r *v1.Release, plan *v1.ReleasePlan) error {
 			}
 		}
 	}
-	// A route can change, but not so that a failure stops counting.
-	for resource := range changes(plan) {
-		_, kept := requirements(plan, resource)
-		for _, id := range required(r, resource) {
-			if !slices.Contains(kept, id) && failure(r, id) != nil {
-				return refuse("%s waits for claim %s, which failed; keep that requirement until new evidence meets it",
-					resource, id)
-			}
-		}
-	}
 	return nil
-}
-
-func changes(plan *v1.ReleasePlan) map[string]bool {
-	out := map[string]bool{}
-	for _, step := range plan.Steps {
-		for _, resource := range step.Resources {
-			out[resource] = true
-		}
-	}
-	return out
 }
 
 func recorded(r *v1.Release, id string) *v1.ReleaseClaim {
@@ -271,11 +275,12 @@ func recorded(r *v1.Release, id string) *v1.ReleaseClaim {
 }
 
 // Assess records a judgement of one claim. The model judges whether the evidence answers the question. The evidence
-// itself must be an observed execution or the owner's report, and a failure is answered only by newer evidence.
+// itself must be an observed execution or the owner's report, and a failure is answered only by evidence newer than
+// what the failure cited. seen holds the observations that the actor can read, to date that cited evidence.
 func Assess(
 	r *v1.Release,
 	given *v1.ReleaseAssessment,
-	cited []*v1.Observation,
+	cited, seen []*v1.Observation,
 	actor, op string,
 	now time.Time,
 ) error {
@@ -299,7 +304,7 @@ func Assess(
 			return refuse("cite a captured result or the owner's report; without one the claim is %s", Unknown)
 		}
 		if old := failure(r, a.Claim); old != nil &&
-			!slices.ContainsFunc(cited, func(o *v1.Observation) bool { return observed(o) && follows(o, old) }) {
+			!slices.ContainsFunc(cited, func(o *v1.Observation) bool { return observed(o) && follows(o, old, seen) }) {
 			return refuse("claim %s failed; cite evidence observed since then", a.Claim)
 		}
 	default:
@@ -314,15 +319,32 @@ func observed(o *v1.Observation) bool {
 	return o.Actor == ownerActor || o.ExitCode != nil && o.GetExitCode() != capture.NoExit
 }
 
-func follows(o *v1.Observation, failure *v1.ReleaseAssessment) bool {
-	return o.UnixMillis >= failure.Recorded && !slices.Contains(failure.Observations, o.Id)
+// follows reports whether an Observation is newer than the evidence that a failure cited. When that evidence is not
+// readable, the failure's own record time is the bound.
+func follows(o *v1.Observation, failure *v1.ReleaseAssessment, seen []*v1.Observation) bool {
+	bound, cited := int64(0), false
+	for _, c := range seen {
+		if slices.Contains(failure.Observations, c.Id) {
+			bound, cited = max(bound, c.UnixMillis), true
+		}
+	}
+	if !cited {
+		bound = failure.Recorded
+		return o.UnixMillis >= bound && !slices.Contains(failure.Observations, o.Id)
+	}
+	return o.UnixMillis > bound && !slices.Contains(failure.Observations, o.Id)
 }
 
-// Inherit gives a new Release of the same software what an earlier one planned and established.
+// Inherit gives a new Release of the same software the plans and the failures of an earlier one. A claim met there
+// was met on another revision or on a Release that was undone, so it counts again only once somebody assesses it.
+// A failure stands until newer evidence answers it.
 func Inherit(to, from *v1.Release) {
 	if from == nil || len(to.Plans)+len(to.Assessments) > 0 {
 		return
 	}
 	copied := proto.CloneOf(from)
-	to.Plans, to.Assessments = copied.Plans, copied.Assessments
+	to.Plans = copied.Plans
+	to.Assessments = slices.DeleteFunc(copied.Assessments, func(a *v1.ReleaseAssessment) bool {
+		return a.Standing != Failed
+	})
 }

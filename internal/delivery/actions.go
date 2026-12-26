@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
 	"github.com/joshsymonds/orrery/internal/delivery/knowledge"
@@ -225,11 +226,13 @@ func (c *Controller) shippingAction(
 			return c.requestAcceptance(ctx, s, i.Id, a.Request)
 		}
 	case *v1.ActRequest_Rollout:
-		if a.Rollout.Candidate == "" {
-			a.Rollout.Candidate = i.Subject.Id
+		// The request is hashed again on every try, so it keeps what the Shipper sent.
+		rollout := proto.CloneOf(a.Rollout)
+		if rollout.Candidate == "" {
+			rollout.Candidate = i.Subject.Id
 		}
-		if i.Role == shipper && a.Rollout.Candidate == i.Subject.Id {
-			return c.steer(ctx, s, i.Id, m.OperationId, a.Rollout)
+		if i.Role == shipper && rollout.Candidate == i.Subject.Id {
+			return c.steer(ctx, s, i.Id, m.OperationId, rollout)
 		}
 	case *v1.ActRequest_Publish, *v1.ActRequest_RefreshGuidance, *v1.ActRequest_Plan, *v1.ActRequest_Assure,
 		*v1.ActRequest_Transition:

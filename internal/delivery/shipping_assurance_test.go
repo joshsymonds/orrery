@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -115,14 +116,35 @@ func (y *yard) fulfilled(accounted ...*v1.Accounting) error {
 	return s.accountedFor(&v1.Fulfillment{Releases: []string{releaseID}, Accounted: accounted})
 }
 
+// heldBy says what holds a step of the plan in force, as the gates that would
+// write its resources decide now. It is empty when every resource is authorized.
+func (y *yard) heldBy(s *state, r *v1.Release, k *v1.Candidate, step string) (string, error) {
+	y.t.Helper()
+	planned := assurance.Step(r, step)
+	if planned == nil {
+		return "", fmt.Errorf("the plan in force has no step %s", step)
+	}
+	var held []string
+	for _, resource := range planned.Resources {
+		state, detail, err := y.resourceState(y.t.Context(), s, r, k, resource, step)
+		if err != nil {
+			return "", err
+		}
+		if state != resourceAuthorized {
+			held = append(held, strings.TrimSpace(resource+" is "+state+" "+detail))
+		}
+	}
+	return strings.Join(held, "; "), nil
+}
+
 // dispatch stands in for the guarded dispatch that another Change supplies. It
-// asks cleared before the trigger, runs it to its end, and reads each resource
+// asks the gates before the trigger, runs it to its end, and reads each resource
 // back. One that a finished workflow left as it was has no effect to record.
 func (y *yard) dispatch(step string, argv ...string) string {
 	y.t.Helper()
 	s := y.state("list")
 	r, k := s.release(releaseID), s.candidate(releaseID)
-	held, err := y.cleared(y.t.Context(), s, r, k, step)
+	held, err := y.heldBy(s, r, k, step)
 	if err != nil {
 		y.t.Fatal(err)
 	}
@@ -305,7 +327,7 @@ func TestShipperCorrectsWithoutReplay(t *testing.T) {
 	unsettled := y.state("list")
 	r := unsettled.release(releaseID)
 	r.Attempts = append(r.Attempts, &v1.Effect{Destination: y.target("frontend"), Uncertainty: "reply lost"})
-	held, err := y.cleared(t.Context(), unsettled, r, unsettled.candidate(releaseID), "frontend")
+	held, err := y.heldBy(unsettled, r, unsettled.candidate(releaseID), "frontend")
 	if err != nil || !strings.Contains(held, "is uncertain reply lost") {
 		t.Fatalf("an unsettled write could be repeated: %q %v", held, err)
 	}
