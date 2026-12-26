@@ -203,7 +203,17 @@ set -u
 state=$STUB_STATE
 case "${1:-}" in
 run) exit 0 ;;
+list)
+    echo example/internal/integration
+    if [[ $2 == ./... ]]; then echo example/pkg; fi ;;
+tool) echo 'total: (statements) 90.0%' ;;
 test)
+    for arg in "$@"; do
+        if [[ $arg == -coverprofile=* ]]; then
+            printf 'mode: atomic\nexample/pkg/pkg.go:1.1,2.1 1 1\n' >"${arg#*=}"
+            mkdir -p "$TMUX_TMPDIR/tmux-$(id -u)"
+        fi
+    done
     n=$(( $(cat "$state/tests" 2>/dev/null || echo 0) + 1 ))
     echo "$n" >"$state/tests"
     echo "$*" >>"$state/args"
@@ -268,6 +278,17 @@ printf 'a new file\n' >"$project/pkg/fixture"
 check "an edit during the runs leaves them attributed to no inputs" \
     "$("$project/scripts/test-budget.sh" runs "$inputs" "$state/cpu1")" \
     "test-budget: 1 test run, 2 package binaries, on inputs that changed meanwhile"
+
+# Exercise the actual cover caller with separate records for its four hosted partitions.
+printf 'coverage*.out\ntest-artifacts/\n' >>"$project/.gitignore"
+rm -f "$state/tests" "$state/args"
+printf 'pkg 2.000\n' >"$state/cpu3"
+printf 'pkg 3.000\n' >"$state/cpu4"
+inputs=$("$project/scripts/test-budget.sh" inputs)
+GITHUB_ACTIONS=true recipe cover >"$root/cover.out"
+summary="test-budget: 4 test runs, 6 package binaries, on inputs $inputs"
+check "cover reports each test call and the tree it tested, on screen and in the final report" \
+    "$(grep -Fxc "$summary" "$root/cover.out"):$(grep -Fxc "$summary" "$project/test-artifacts/test-budget.lines")" "1:1"
 
 if [ "$failures" -ne 0 ]; then
     echo "test-budget-test: $failures failed" >&2
