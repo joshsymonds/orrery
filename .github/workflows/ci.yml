@@ -178,7 +178,7 @@ jobs:
       run: ${{ steps.changed.outputs.run }}
       tools: ${{ steps.keys.outputs.tools }}
       build: ${{ steps.keys.outputs.build }}
-      shards: ${{ steps.keys.outputs.shards }}
+      shards: ${{ steps.groups.outputs.shards }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -207,7 +207,7 @@ jobs:
           extra_nix_config: |
             experimental-features = nix-command flakes
 
-      - name: Identify Android inputs and test groups
+      - name: Identify Android inputs
         if: steps.changed.outputs.run == 'true'
         id: keys
         run: |
@@ -215,10 +215,10 @@ jobs:
           {
             echo "tools=$tools"
             echo "build=$tools-${{ hashFiles('android/app/src/**', 'web/diagram/**', 'mermaid.nix') }}"
-            echo "shards=$(jq -cn --argjson count 10 '[range($count) | "\(.)/\($count)"]')"
           } >> "$GITHUB_OUTPUT"
 
       - name: Cache the Android toolchain and Gradle dependencies
+        id: tools
         if: steps.changed.outputs.run == 'true'
         uses: actions/cache@v4
         with:
@@ -227,6 +227,7 @@ jobs:
             ~/.gradle/caches/modules-2
             ~/.gradle/caches/*/transforms
             ~/.gradle/caches/*/kotlin-dsl
+            ~/.m2/repository/org/robolectric
           key: ${{ steps.keys.outputs.tools }}
       - name: Cache compiled Android tasks
         if: steps.changed.outputs.run == 'true'
@@ -263,6 +264,24 @@ jobs:
         run: |
           source "$RUNNER_TEMP/android-env"
           gradle -p android :app:compileDebugUnitTestKotlin :app:generateDebugUnitTestConfig
+
+      - name: Prime the test runtime and distribute the remaining groups
+        if: steps.changed.outputs.run == 'true'
+        id: groups
+        env:
+          WARM: ${{ steps.tools.outputs.cache-hit }}
+          JAVA_TOOL_OPTIONS: -XX:TieredStopAtLevel=1
+        run: |
+          count=10
+          start=0
+          # Compilation alone misses runtime jars and Robolectric's Android
+          # image. Resolve them once before workers hit Maven in parallel.
+          if [[ $WARM != true ]]; then
+            source "$RUNNER_TEMP/android-env"
+            gradle -p android test -Porrery.testShard="0/$count"
+            start=1
+          fi
+          echo "shards=$(jq -cn --argjson start "$start" --argjson count "$count" '[range($start; $count) | "\(.)/\($count)"]')" >> "$GITHUB_OUTPUT"
 
   android-checks:
     needs: android-build

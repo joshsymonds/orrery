@@ -210,8 +210,9 @@ uses the packaged CLI for the daemon fixtures. Neither archive is part of the in
 The check runs all four Go packages together, then the Python database tests. It uses the sandbox's memory-backed
 temporary directory when it has at least 5 GiB free and permits execution.
 
-`android-build` assembles the APK and compiles the tests in the pinned Android shell. The lint and test jobs
-reuse the SDK prerequisite, Gradle dependencies and compiled tasks. Test results stay uncached.
+`android-build` assembles the APK and compiles the tests in the pinned Android shell. On a dependency cache
+miss it runs the first group to download the test runtime before dispatching the remaining groups. Workers
+reuse the SDK prerequisite, Gradle dependencies, Robolectric image and compiled tasks. Test results stay uncached.
 Gradle assigns each top-level class and its nested classes to one group by hashing its class path.
 To reproduce a group locally, use its zero-based index and the group count from CI, for example
 `nix develop .#android -c gradle -p android test -Porrery.testShard=0/10`. Omit the property for the full suite.
