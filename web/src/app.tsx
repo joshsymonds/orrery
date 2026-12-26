@@ -1601,14 +1601,18 @@ function LiveApp({
       showRun(row);
     }
   }, [view]);
-  // scheduleFrom opens the form for a schedule that inherits a conversation's host and model.
-  const scheduleFrom = (row: Row) => setScheduling({
-    project: { host: row.host, dir: row.project },
-    name: projectOf(row.project, row.host, serving).name,
-    creator: row.archiveId,
-    host: row.host,
-    engine: engineLabel(row),
-  });
+  // scheduleFrom opens the form for a schedule that inherits a headless conversation's host and model. orreryd takes no
+  // selection from a tmux conversation, so work left from one gets the project's host and the defaults.
+  const scheduleFrom = (row: Row) => {
+    const headless = row.archiveKind === "headless";
+    setScheduling({
+      project: { host: row.host, dir: row.project },
+      name: projectOf(row.project, row.host, serving).name,
+      creator: headless ? row.archiveId : "",
+      host: row.host,
+      engine: headless ? engineLabel(row) : "",
+    });
+  };
   useEffect(() => {
     const item = pendingFlyoutItem.current;
     if (item !== null && view === "inbox") {
@@ -1656,7 +1660,7 @@ function LiveApp({
           window.open(formatAddress({ view, entry: shownEntry(row) }), "_blank");
         },
         markSeen: () => void writeSeen(row),
-        schedule: row.project !== "" && row.archiveId !== "" ? () => scheduleFrom(row) : undefined,
+        schedule: row.project !== "" ? () => scheduleFrom(row) : undefined,
         rename: desktop && renameable(row) ? () => setRenaming({ row, note: "", saving: false }) : undefined,
         archive: row.archived || row.archiveKind === "none" ? null : () => archiveFromHead(row),
         pin: !desktop && middle && wide && pinned === null ? () => {

@@ -61,7 +61,7 @@ export function ScheduleForm({ client, target, hosts, sheet, onSaved, onClose }:
 
   const send = async (): Promise<{ schedule?: Schedule }> => {
     const timing = kind === "keep" ? undefined : { [kind]: typed[kind], timeZone: timeZone.trim() };
-    const overrides = { host, dir: host === "" ? "" : dir.trim(), harness, model: model.trim() };
+    const overrides = { host, dir: dir.trim(), harness, model: model.trim() };
     if (edited === null) {
       const { project, creator } = target as Extract<ScheduleTarget, { creator: string }>;
       const set = Object.fromEntries(Object.entries(overrides).filter(([, value]) => value !== ""));
@@ -163,7 +163,7 @@ export function ScheduleForm({ client, target, hosts, sheet, onSaved, onClose }:
               {hosts.map((name) => <option key={name} value={name}>{name}</option>)}
             </>
           ))}
-          {host !== "" && input("Directory there", dir, setDir, { ...plain, placeholder: "The project's own path" })}
+          {input("Directory", dir, setDir, { ...plain, placeholder: "The project's own path" })}
           {select("Harness", harness, setHarness, (
             <>
               <option value="">{usually}</option>

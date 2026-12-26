@@ -146,3 +146,19 @@ test("a project whose schedules are over is found under Archived", async (t) => 
     await shows("section.project .job .t", "Done once");
   });
 });
+
+test("a tmux conversation schedules work in its project with the defaults, since only a headless one passes on its selection", async (t) => {
+  const pane = row("orrery-id", { key: "pane:halyard:%3", id: "%3", kind: "pane", archiveKind: "session", harness: undefined, model: undefined });
+  await withApp(t, [pane], {}, async ({ root, press, type, shows }) => {
+    await press(".btn.more");
+    await press('.head-menu [role="menuitem"]', "Schedule work");
+    await shows('[role="dialog"]', "Default: halyard");
+    await type("Title", "Report");
+    await type("Prompt", "Report.");
+    await type("From now", "10d");
+    await press('[role="dialog"] button[type="submit"]');
+    const page = await shows("section.read.project .job-body");
+    assertNone(root.querySelector('[role="dialog"]'), "the form is shut");
+    assert.ok(page.textContent.includes("halyard · default"));
+  });
+});

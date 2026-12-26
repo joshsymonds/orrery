@@ -248,3 +248,22 @@ test("an edit sends only what it changes, drops an override, and recovers from a
     assert.deepEqual([saved[0].effective?.host, saved[0].effective?.model], ["halyard", "sonnet"]);
   });
 });
+
+test("an edit shows a directory chosen without a host, and keeps it unless it is changed", async (t) => {
+  const schedule = makeSchedule({ id: "one", overrides: { dir: "/home/owner/code/lighthouse-next" } });
+  await withPage(t, schedulesServe([schedule]), async (page) => {
+    const saved: Schedule[] = [];
+    await page.draw(form(page, { schedule }, saved));
+    assert.equal(page.root.querySelector<HTMLInputElement>('[aria-label="Directory"]')?.value, "/home/owner/code/lighthouse-next");
+    await page.type("Title", "Renamed");
+    await page.press("Save");
+    await until(t.signal, () => saved.length === 1, "the save");
+    assert.equal(last(page.fake, "update").overrides, undefined);
+    assert.equal(saved[0].effective?.dir, "/home/owner/code/lighthouse-next");
+    await page.draw(<main>{form(page, { schedule: saved[0] }, saved)}</main>);
+    await page.type("Directory", "");
+    await page.press("Save");
+    await until(t.signal, () => saved.length === 2, "the second save");
+    assert.equal(saved[1].effective?.dir, "/home/owner/code/lighthouse");
+  });
+});
