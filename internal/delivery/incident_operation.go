@@ -1,9 +1,11 @@
 package delivery
 
 import (
+	"context"
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/delivery/assurance"
 	"github.com/joshsymonds/orrery/internal/delivery/obligation"
@@ -106,6 +108,52 @@ func operationOf(l *rollout.Ledger, incident string) *rollout.Progress {
 	for n := range l.Transitions {
 		if l.Transitions[n].Operation == operation {
 			return &l.Transitions[n]
+		}
+	}
+	return nil
+}
+
+// tellsWithin is how long the owner's page waits for the answer of a watch.
+const tellsWithin = 15 * time.Second
+
+// heardElsewhere asks, before the owner is paged about a stopped operation,
+// whether the independent watch of its plan already did that. Whatever keeps
+// the answer away, the page goes out.
+func (c *Controller) heardElsewhere(ctx context.Context, s *state) error {
+	for _, i := range slices.Clone(s.Incidents) {
+		if _, raising := c.raised.Load(i.Alert); raising ||
+			i.Host != s.id || i.Resolved != 0 || i.Alerted != 0 || i.Elsewhere != nil {
+			continue
+		}
+		r, k := s.release(i.Candidate), s.candidate(i.Candidate)
+		l, err := s.guarded(i.Candidate)
+		if err != nil {
+			return err
+		}
+		p := operationOf(&l, i.Id)
+		if r == nil || p == nil || p.Transition.Told == nil {
+			continue
+		}
+		call, told := *p.Transition.Told, false
+		h := &operations{shipment{c: c, s: s, r: r, k: k}}
+		if err = h.outside(ctx, func() {
+			_, result, failure := h.observe(
+				ctx, call, operationArgv(&p.Transition, p.Operation, i.Id, call, time.Time{}), tellsWithin,
+			)
+			told = failure == nil && result.ExitCode == 0 && strings.TrimSpace(result.Text) == "told"
+		}); err != nil {
+			return err
+		}
+		n := slices.IndexFunc(s.Incidents, func(now *v1.ReleaseIncident) bool { return now.Id == i.Id })
+		if !told || n < 0 || s.Incidents[n].Elsewhere != nil {
+			continue
+		}
+		s.Incidents[n].Elsewhere = &v1.IndependentDelivery{
+			Incident: i.Id, Candidate: i.Candidate, Route: call.Binding.ID,
+			Detail: "the watch of this operation reported it", Delivered: c.now().UnixMilli(),
+		}
+		if err = c.save(ctx, s); err != nil {
+			return err
 		}
 	}
 	return nil

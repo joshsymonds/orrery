@@ -468,8 +468,17 @@ func (h *operations) Run(
 	call rollout.Call,
 	limit time.Duration,
 ) (string, capture.Result, error) {
+	return h.observe(ctx, call, call.Argv(), limit)
+}
+
+func (h *operations) observe(
+	ctx context.Context,
+	call rollout.Call,
+	argv []string,
+	limit time.Duration,
+) (string, capture.Result, error) {
 	execution := "read-" + rand.Text()
-	j := h.job(call, execution, call.Argv(), limit)
+	j := h.job(call, execution, argv, limit)
 	var result capture.Result
 	err := h.near(ctx, j.Attempt.Host, func(ctx context.Context) (err error) {
 		result, err = h.c.runOnce(ctx, j, limit)

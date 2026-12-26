@@ -855,6 +855,9 @@ func (c *Controller) alertOwner(ctx context.Context, s *state) error {
 	if c.Alerts == nil {
 		return nil
 	}
+	if err := c.heardElsewhere(ctx, s); err != nil {
+		return err
+	}
 	changed := false
 	for _, i := range s.Incidents {
 		if i.Host != s.id {

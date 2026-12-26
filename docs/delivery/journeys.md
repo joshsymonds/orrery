@@ -274,8 +274,8 @@ had the behavior already, and otherwise failed first, as listed below the table.
 | Same write, different request | TestShipperAnswersTheRequest, TestLedgerTellsInstalledFromServed, TestPublishedIsNotHealthy |
 | Publication obligation | TestScopePublicationObligation, TestPublicationDecisionGoverns, TestDeliveryObligationAcceptedOnlyDesign |
 | Fleet membership | TestScopeFleet, TestFleetMembership, TestDeferralStaysOwed, TestAudienceIsFrozen |
-| No artifact or publisher | TestShipperDiscoversEveryEffect, TestShipperCarriesAnAdaptivePlan, TestGuardedWorkflowNeedsEveryEffect |
-| Production assurance | TestShippingAssurance, TestShipperCorrectsWithoutReplay, TestGuardedProductionAssurance |
+| No artifact or publisher | TestShipperReadsEveryHeldEffect, TestShipperCarriesAnAdaptivePlan, TestGuardedWorkflowNeedsEveryEffect |
+| Production assurance | TestShippingAssurance, TestShorterPlanKeepsItsFailures, TestGuardedProductionAssurance |
 | One ready Candidate | TestDeliveryFleetSingleton, TestSignedCandidateShipsUnchanged, TestHostedChecksFollowPublication, TestHostedChecksFollowAGuardedSource, TestRolloutReplacesItsController |
 | Check reuse | TestProseOnlyMoveRepeatsOnlyWhatIsOwed, TestCombinationReadsItsSourcesEvidence, `scripts/test-budget-test.sh` |
 | Two Designs, moving main | TestOperationsShipACombination, TestMovedMainKeepsTheCorrectionsEvidence, TestShippingMovedBase, TestReleaseOfSignedSource |

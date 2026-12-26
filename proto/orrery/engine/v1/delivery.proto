@@ -378,6 +378,9 @@ message TransitionProposal {
   // claims of that step. Without one it waits for those of every step that
   // changes the same resources.
   string step = 16;
+  // A read-only command that says whether an independent watch already told the
+  // owner of a stop. It is asked before the owner is paged, and prints "told".
+  CommandUse told = 17;
 }
 
 message CommandUse {

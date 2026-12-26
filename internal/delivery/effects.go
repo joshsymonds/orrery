@@ -146,6 +146,11 @@ func editable(t *rollout.Transition) []*rollout.Call {
 	for n := range t.Probes {
 		calls = append(calls, &t.Probes[n].Call)
 	}
+	if t.Told != nil {
+		told := *t.Told
+		t.Told = &told
+		calls = append(calls, t.Told)
+	}
 	if t.Recovery != nil {
 		recovery := *t.Recovery
 		t.Recovery = &recovery

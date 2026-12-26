@@ -210,6 +210,9 @@ type Transition struct {
 	// Expires ends the operation if its command has not started by then, whatever the grants say.
 	Expires  time.Time `json:"expires,omitzero"`
 	Recovery *Recovery `json:"recovery,omitempty"`
+	// Told is a read-only command that prints "told" when somebody else already told the owner that this stopped. It is
+	// given the same ORRERY_ variables as Apply.
+	Told *Call `json:"told,omitempty"`
 }
 
 // StartBy is the last moment at which a command permitted now may start. It is always finite. The permit and the
@@ -277,6 +280,9 @@ func (t *Transition) Calls() []Call {
 			out = append(out, r.Compatible.Call)
 		}
 	}
+	if t.Told != nil {
+		out = append(out, *t.Told)
+	}
 	return out
 }
 
@@ -316,6 +322,11 @@ func (t *Transition) Validate() error {
 	}
 	if err := t.validateProbes(); err != nil {
 		return err
+	}
+	if t.Told != nil {
+		if err := t.Told.validate(true); err != nil {
+			return fmt.Errorf("told: %w", err)
+		}
 	}
 	if err := t.validateApply(); err != nil {
 		return err

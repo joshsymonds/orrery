@@ -3346,7 +3346,10 @@ type TransitionProposal struct {
 	// The step of the Release's plan that this carries out. It waits for the
 	// claims of that step. Without one it waits for those of every step that
 	// changes the same resources.
-	Step          string `protobuf:"bytes,16,opt,name=step,proto3" json:"step,omitempty"`
+	Step string `protobuf:"bytes,16,opt,name=step,proto3" json:"step,omitempty"`
+	// A read-only command that says whether an independent watch already told the
+	// owner of a stop. It is asked before the owner is paged, and prints "told".
+	Told          *CommandUse `protobuf:"bytes,17,opt,name=told,proto3" json:"told,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3491,6 +3494,13 @@ func (x *TransitionProposal) GetStep() string {
 		return x.Step
 	}
 	return ""
+}
+
+func (x *TransitionProposal) GetTold() *CommandUse {
+	if x != nil {
+		return x.Told
+	}
+	return nil
 }
 
 type CommandUse struct {
@@ -13803,7 +13813,7 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\n" +
 	"transition\x18\xf0\x01 \x01(\v2$.orrery.engine.v1.TransitionProposalH\x00R\n" +
 	"transitionB\b\n" +
-	"\x06action\"\xce\x04\n" +
+	"\x06action\"\x80\x05\n" +
 	"\x12TransitionProposal\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\x12:\n" +
@@ -13821,7 +13831,8 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\brestores\x18\r \x01(\tR\brestores\x12\x1a\n" +
 	"\breverses\x18\x0e \x01(\tR\breverses\x12>\n" +
 	"\brecovery\x18\x0f \x01(\v2\".orrery.engine.v1.ProposedRecoveryR\brecovery\x12\x12\n" +
-	"\x04step\x18\x10 \x01(\tR\x04step\":\n" +
+	"\x04step\x18\x10 \x01(\tR\x04step\x120\n" +
+	"\x04told\x18\x11 \x01(\v2\x1c.orrery.engine.v1.CommandUseR\x04told\":\n" +
 	"\n" +
 	"CommandUse\x12\x18\n" +
 	"\abinding\x18\x01 \x01(\tR\abinding\x12\x12\n" +
@@ -15186,209 +15197,210 @@ var file_orrery_engine_v1_delivery_proto_depIdxs = []int32{
 	35,  // 55: orrery.engine.v1.TransitionProposal.apply:type_name -> orrery.engine.v1.CommandUse
 	37,  // 56: orrery.engine.v1.TransitionProposal.probes:type_name -> orrery.engine.v1.ProposedProbe
 	38,  // 57: orrery.engine.v1.TransitionProposal.recovery:type_name -> orrery.engine.v1.ProposedRecovery
-	35,  // 58: orrery.engine.v1.ProposedChange.read:type_name -> orrery.engine.v1.CommandUse
-	35,  // 59: orrery.engine.v1.ProposedProbe.run:type_name -> orrery.engine.v1.CommandUse
-	37,  // 60: orrery.engine.v1.ProposedRecovery.health:type_name -> orrery.engine.v1.ProposedProbe
-	35,  // 61: orrery.engine.v1.ProposedRecovery.restore:type_name -> orrery.engine.v1.CommandUse
-	37,  // 62: orrery.engine.v1.ProposedRecovery.compatible:type_name -> orrery.engine.v1.ProposedProbe
-	84,  // 63: orrery.engine.v1.ActResponse.batch:type_name -> orrery.engine.v1.RetryBatch
-	86,  // 64: orrery.engine.v1.ActResponse.attempt:type_name -> orrery.engine.v1.CommandAttempt
-	63,  // 65: orrery.engine.v1.ActResponse.observation:type_name -> orrery.engine.v1.Observation
-	48,  // 66: orrery.engine.v1.ActResponse.effect:type_name -> orrery.engine.v1.Effect
-	14,  // 67: orrery.engine.v1.ActResponse.answer:type_name -> orrery.engine.v1.Signal
-	50,  // 68: orrery.engine.v1.ActResponse.guidance:type_name -> orrery.engine.v1.ReleaseGuidance
-	128, // 69: orrery.engine.v1.InspectResponse.assurance:type_name -> orrery.engine.v1.AssuranceView
-	116, // 70: orrery.engine.v1.InspectResponse.shipping:type_name -> orrery.engine.v1.ShippingView
-	126, // 71: orrery.engine.v1.InspectResponse.acceptance:type_name -> orrery.engine.v1.AcceptanceView
-	84,  // 72: orrery.engine.v1.InspectResponse.batch:type_name -> orrery.engine.v1.RetryBatch
-	86,  // 73: orrery.engine.v1.InspectResponse.attempt:type_name -> orrery.engine.v1.CommandAttempt
-	63,  // 74: orrery.engine.v1.InspectResponse.observation:type_name -> orrery.engine.v1.Observation
-	82,  // 75: orrery.engine.v1.InspectResponse.environment:type_name -> orrery.engine.v1.ProjectEnvironment
-	68,  // 76: orrery.engine.v1.InspectResponse.design:type_name -> orrery.engine.v1.Design
-	50,  // 77: orrery.engine.v1.InspectResponse.guidance:type_name -> orrery.engine.v1.ReleaseGuidance
-	24,  // 78: orrery.engine.v1.HistoryEntry.subject:type_name -> orrery.engine.v1.Subject
-	20,  // 79: orrery.engine.v1.HistoryEntry.commission:type_name -> orrery.engine.v1.Commission
-	31,  // 80: orrery.engine.v1.HistoryEntry.assessment:type_name -> orrery.engine.v1.Assessment
-	12,  // 81: orrery.engine.v1.HistoryEntry.proposal:type_name -> orrery.engine.v1.AgreeRequest
-	20,  // 82: orrery.engine.v1.Change.commission:type_name -> orrery.engine.v1.Commission
-	44,  // 83: orrery.engine.v1.Change.conditions:type_name -> orrery.engine.v1.Condition
-	24,  // 84: orrery.engine.v1.Condition.subject:type_name -> orrery.engine.v1.Subject
-	21,  // 85: orrery.engine.v1.Assignment.brief:type_name -> orrery.engine.v1.Delegate
-	4,   // 86: orrery.engine.v1.Assignment.outcome:type_name -> orrery.engine.v1.AssignmentOutcome
-	22,  // 87: orrery.engine.v1.Candidate.submission:type_name -> orrery.engine.v1.Submission
-	134, // 88: orrery.engine.v1.Candidate.constituents:type_name -> orrery.engine.v1.Candidate.ConstituentsEntry
-	112, // 89: orrery.engine.v1.Candidate.sources:type_name -> orrery.engine.v1.ShippingMember
-	5,   // 90: orrery.engine.v1.Review.conclusion:type_name -> orrery.engine.v1.Conclusion
-	95,  // 91: orrery.engine.v1.Review.plan:type_name -> orrery.engine.v1.ReviewPlan
-	95,  // 92: orrery.engine.v1.Review.delta:type_name -> orrery.engine.v1.ReviewPlan
-	135, // 93: orrery.engine.v1.Review.carried:type_name -> orrery.engine.v1.Review.CarriedEntry
-	48,  // 94: orrery.engine.v1.Release.attempts:type_name -> orrery.engine.v1.Effect
-	50,  // 95: orrery.engine.v1.Release.guidance:type_name -> orrery.engine.v1.ReleaseGuidance
-	61,  // 96: orrery.engine.v1.Release.transitions:type_name -> orrery.engine.v1.ReleaseTransition
-	57,  // 97: orrery.engine.v1.Release.plans:type_name -> orrery.engine.v1.ReleasePlan
-	60,  // 98: orrery.engine.v1.Release.assessments:type_name -> orrery.engine.v1.ReleaseAssessment
-	51,  // 99: orrery.engine.v1.ReleaseGuidance.documents:type_name -> orrery.engine.v1.GuidanceDocument
-	52,  // 100: orrery.engine.v1.GuidanceDocument.effective:type_name -> orrery.engine.v1.GuidanceText
-	52,  // 101: orrery.engine.v1.GuidanceDocument.main:type_name -> orrery.engine.v1.GuidanceText
-	52,  // 102: orrery.engine.v1.GuidanceDocument.branch:type_name -> orrery.engine.v1.GuidanceText
-	50,  // 103: orrery.engine.v1.GuideResponse.guidance:type_name -> orrery.engine.v1.ReleaseGuidance
-	56,  // 104: orrery.engine.v1.GuideResponse.proposal:type_name -> orrery.engine.v1.GuideProposal
-	58,  // 105: orrery.engine.v1.ReleasePlan.steps:type_name -> orrery.engine.v1.PlanStep
-	59,  // 106: orrery.engine.v1.ReleasePlan.claims:type_name -> orrery.engine.v1.ReleaseClaim
-	62,  // 107: orrery.engine.v1.ReleaseTransition.changes:type_name -> orrery.engine.v1.ReleaseChange
-	25,  // 108: orrery.engine.v1.Observation.evidence:type_name -> orrery.engine.v1.Evidence
-	25,  // 109: orrery.engine.v1.Finding.evidence:type_name -> orrery.engine.v1.Evidence
-	26,  // 110: orrery.engine.v1.Finding.dispositions:type_name -> orrery.engine.v1.Disposition
-	92,  // 111: orrery.engine.v1.Finding.claim:type_name -> orrery.engine.v1.Claim
-	24,  // 112: orrery.engine.v1.Invocation.subject:type_name -> orrery.engine.v1.Subject
-	94,  // 113: orrery.engine.v1.Invocation.review_task:type_name -> orrery.engine.v1.ReviewTask
-	14,  // 114: orrery.engine.v1.Dependency.reason:type_name -> orrery.engine.v1.Signal
-	17,  // 115: orrery.engine.v1.Design.placement:type_name -> orrery.engine.v1.DesignPlacement
-	82,  // 116: orrery.engine.v1.Design.environment:type_name -> orrery.engine.v1.ProjectEnvironment
-	86,  // 117: orrery.engine.v1.Design.attempts:type_name -> orrery.engine.v1.CommandAttempt
-	84,  // 118: orrery.engine.v1.Design.batches:type_name -> orrery.engine.v1.RetryBatch
-	12,  // 119: orrery.engine.v1.Design.agreements:type_name -> orrery.engine.v1.AgreeRequest
-	2,   // 120: orrery.engine.v1.Design.execution:type_name -> orrery.engine.v1.ExecutionIntent
-	43,  // 121: orrery.engine.v1.Design.changes:type_name -> orrery.engine.v1.Change
-	45,  // 122: orrery.engine.v1.Design.assignments:type_name -> orrery.engine.v1.Assignment
-	46,  // 123: orrery.engine.v1.Design.candidates:type_name -> orrery.engine.v1.Candidate
-	47,  // 124: orrery.engine.v1.Design.reviews:type_name -> orrery.engine.v1.Review
-	49,  // 125: orrery.engine.v1.Design.releases:type_name -> orrery.engine.v1.Release
-	63,  // 126: orrery.engine.v1.Design.observations:type_name -> orrery.engine.v1.Observation
-	64,  // 127: orrery.engine.v1.Design.findings:type_name -> orrery.engine.v1.Finding
-	65,  // 128: orrery.engine.v1.Design.invocations:type_name -> orrery.engine.v1.Invocation
-	42,  // 129: orrery.engine.v1.Design.history:type_name -> orrery.engine.v1.HistoryEntry
-	66,  // 130: orrery.engine.v1.Design.waits:type_name -> orrery.engine.v1.Dependency
-	14,  // 131: orrery.engine.v1.Design.signals:type_name -> orrery.engine.v1.Signal
-	67,  // 132: orrery.engine.v1.Design.notices:type_name -> orrery.engine.v1.Notice
-	28,  // 133: orrery.engine.v1.Design.delivered:type_name -> orrery.engine.v1.Fulfillment
-	12,  // 134: orrery.engine.v1.Design.draft:type_name -> orrery.engine.v1.AgreeRequest
-	105, // 135: orrery.engine.v1.Design.relations:type_name -> orrery.engine.v1.ShippingRelation
-	99,  // 136: orrery.engine.v1.Design.instructions:type_name -> orrery.engine.v1.ShippingInstruction
-	106, // 137: orrery.engine.v1.Design.grants:type_name -> orrery.engine.v1.GrantRecord
-	112, // 138: orrery.engine.v1.Design.sources:type_name -> orrery.engine.v1.ShippingMember
-	9,   // 139: orrery.engine.v1.Design.audience:type_name -> orrery.engine.v1.AudienceDecision
-	10,  // 140: orrery.engine.v1.Design.scope:type_name -> orrery.engine.v1.DesignScope
-	108, // 141: orrery.engine.v1.Design.incidents:type_name -> orrery.engine.v1.ReleaseIncident
-	136, // 142: orrery.engine.v1.DeliveryRecord.consumers:type_name -> orrery.engine.v1.DeliveryRecord.ConsumersEntry
-	137, // 143: orrery.engine.v1.DeliveryRecord.prerequisites:type_name -> orrery.engine.v1.DeliveryRecord.PrerequisitesEntry
-	68,  // 144: orrery.engine.v1.DeliveryRecord.design:type_name -> orrery.engine.v1.Design
-	138, // 145: orrery.engine.v1.DeliveryRecord.operations:type_name -> orrery.engine.v1.DeliveryRecord.OperationsEntry
-	139, // 146: orrery.engine.v1.DeliveryRecord.outputs:type_name -> orrery.engine.v1.DeliveryRecord.OutputsEntry
-	114, // 147: orrery.engine.v1.DeliveryRecord.lane:type_name -> orrery.engine.v1.ShippingLane
-	140, // 148: orrery.engine.v1.DeliveryRecord.rollouts:type_name -> orrery.engine.v1.DeliveryRecord.RolloutsEntry
-	115, // 149: orrery.engine.v1.DeliveryRecord.artifact:type_name -> orrery.engine.v1.ArtifactRecord
-	113, // 150: orrery.engine.v1.DeliveryRecord.combination:type_name -> orrery.engine.v1.ShippingBatch
-	141, // 151: orrery.engine.v1.DeliveryRecord.ledgers:type_name -> orrery.engine.v1.DeliveryRecord.LedgersEntry
-	142, // 152: orrery.engine.v1.DeliveryRecord.claims:type_name -> orrery.engine.v1.DeliveryRecord.ClaimsEntry
-	143, // 153: orrery.engine.v1.DeliveryRecord.withdrawn:type_name -> orrery.engine.v1.DeliveryRecord.WithdrawnEntry
-	6,   // 154: orrery.engine.v1.DesignSubmission.decision:type_name -> orrery.engine.v1.DesignDecision
-	7,   // 155: orrery.engine.v1.DesignSubmission.blueprints:type_name -> orrery.engine.v1.Blueprint
-	0,   // 156: orrery.engine.v1.DesignSubmission.publication:type_name -> orrery.engine.v1.Publication
-	72,  // 157: orrery.engine.v1.SubmitDesignsRequest.designs:type_name -> orrery.engine.v1.DesignSubmission
-	6,   // 158: orrery.engine.v1.DesignReceipt.decision:type_name -> orrery.engine.v1.DesignDecision
-	2,   // 159: orrery.engine.v1.DesignReceipt.execution:type_name -> orrery.engine.v1.ExecutionIntent
-	0,   // 160: orrery.engine.v1.DesignReceipt.publication:type_name -> orrery.engine.v1.Publication
-	74,  // 161: orrery.engine.v1.SubmitDesignsResponse.results:type_name -> orrery.engine.v1.DesignReceipt
-	54,  // 162: orrery.engine.v1.ReadDesignRequest.guidance:type_name -> orrery.engine.v1.GuideRequest
-	68,  // 163: orrery.engine.v1.ReadDesignResponse.design:type_name -> orrery.engine.v1.Design
-	50,  // 164: orrery.engine.v1.ReadDesignResponse.guidance:type_name -> orrery.engine.v1.ReleaseGuidance
-	55,  // 165: orrery.engine.v1.ReadDesignResponse.reading:type_name -> orrery.engine.v1.GuideResponse
-	79,  // 166: orrery.engine.v1.ProjectRecipe.files:type_name -> orrery.engine.v1.ProjectFile
-	80,  // 167: orrery.engine.v1.ProjectRecipe.dependencies:type_name -> orrery.engine.v1.ProjectDependency
-	144, // 168: orrery.engine.v1.ProjectRecipe.bindings:type_name -> orrery.engine.v1.ProjectRecipe.BindingsEntry
-	44,  // 169: orrery.engine.v1.ExecutionStatus.condition:type_name -> orrery.engine.v1.Condition
-	78,  // 170: orrery.engine.v1.ProjectEnvironment.recipe:type_name -> orrery.engine.v1.ProjectRecipe
-	81,  // 171: orrery.engine.v1.ProjectEnvironment.status:type_name -> orrery.engine.v1.ExecutionStatus
-	145, // 172: orrery.engine.v1.RetryBatch.revisions:type_name -> orrery.engine.v1.RetryBatch.RevisionsEntry
-	81,  // 173: orrery.engine.v1.RetryBatch.status:type_name -> orrery.engine.v1.ExecutionStatus
-	146, // 174: orrery.engine.v1.RetryBatch.counts:type_name -> orrery.engine.v1.RetryBatch.CountsEntry
-	147, // 175: orrery.engine.v1.InputManifest.inputs:type_name -> orrery.engine.v1.InputManifest.InputsEntry
-	88,  // 176: orrery.engine.v1.InputManifest.recovery:type_name -> orrery.engine.v1.HostRecovery
-	81,  // 177: orrery.engine.v1.CommandAttempt.status:type_name -> orrery.engine.v1.ExecutionStatus
-	85,  // 178: orrery.engine.v1.CommandAttempt.manifest:type_name -> orrery.engine.v1.InputManifest
-	24,  // 179: orrery.engine.v1.CommandAttempt.subject:type_name -> orrery.engine.v1.Subject
-	87,  // 180: orrery.engine.v1.CommandAttempt.guard:type_name -> orrery.engine.v1.CommandGuard
-	91,  // 181: orrery.engine.v1.Claim.rating:type_name -> orrery.engine.v1.ReviewRating
-	91,  // 182: orrery.engine.v1.Verdict.rating:type_name -> orrery.engine.v1.ReviewRating
-	93,  // 183: orrery.engine.v1.ReviewTask.verdicts:type_name -> orrery.engine.v1.Verdict
-	29,  // 184: orrery.engine.v1.ReviewTask.routes:type_name -> orrery.engine.v1.Correction
-	90,  // 185: orrery.engine.v1.ReviewTask.reopen:type_name -> orrery.engine.v1.DiscoveryGrant
-	96,  // 186: orrery.engine.v1.ReviewPlan.groups:type_name -> orrery.engine.v1.ReviewGroup
-	98,  // 187: orrery.engine.v1.ReviewPlan.pairs:type_name -> orrery.engine.v1.ReviewPair
-	97,  // 188: orrery.engine.v1.ReviewGroup.primary:type_name -> orrery.engine.v1.SourceRange
-	97,  // 189: orrery.engine.v1.ReviewGroup.shared:type_name -> orrery.engine.v1.SourceRange
-	104, // 190: orrery.engine.v1.ShippingInstruction.windows:type_name -> orrery.engine.v1.ShippingWindow
-	100, // 191: orrery.engine.v1.ShippingInstruction.effects:type_name -> orrery.engine.v1.EffectGrant
-	101, // 192: orrery.engine.v1.ShippingInstruction.binding:type_name -> orrery.engine.v1.CommandBinding
-	103, // 193: orrery.engine.v1.CommandBinding.writes:type_name -> orrery.engine.v1.EffectReach
-	102, // 194: orrery.engine.v1.EffectReach.exposes:type_name -> orrery.engine.v1.EffectExposure
-	16,  // 195: orrery.engine.v1.GrantRecord.grant:type_name -> orrery.engine.v1.PublicationGrant
-	109, // 196: orrery.engine.v1.ReleaseIncident.exposures:type_name -> orrery.engine.v1.ReleaseExposure
-	110, // 197: orrery.engine.v1.ReleaseIncident.actions:type_name -> orrery.engine.v1.IncidentAction
-	112, // 198: orrery.engine.v1.ReleaseIncident.designs:type_name -> orrery.engine.v1.ShippingMember
-	111, // 199: orrery.engine.v1.ReleaseIncident.elsewhere:type_name -> orrery.engine.v1.IndependentDelivery
-	107, // 200: orrery.engine.v1.IncidentAction.rollout:type_name -> orrery.engine.v1.RolloutDecision
-	16,  // 201: orrery.engine.v1.IncidentAction.grant:type_name -> orrery.engine.v1.PublicationGrant
-	99,  // 202: orrery.engine.v1.IncidentAction.shipping:type_name -> orrery.engine.v1.ShippingInstruction
-	112, // 203: orrery.engine.v1.ShippingBatch.members:type_name -> orrery.engine.v1.ShippingMember
-	148, // 204: orrery.engine.v1.ShippingBatch.holding:type_name -> orrery.engine.v1.ShippingBatch.HoldingEntry
-	149, // 205: orrery.engine.v1.ShippingLane.selections:type_name -> orrery.engine.v1.ShippingLane.SelectionsEntry
-	99,  // 206: orrery.engine.v1.ShippingLane.instructions:type_name -> orrery.engine.v1.ShippingInstruction
-	113, // 207: orrery.engine.v1.ShippingLane.batches:type_name -> orrery.engine.v1.ShippingBatch
-	117, // 208: orrery.engine.v1.ShippingView.targets:type_name -> orrery.engine.v1.ShippingTarget
-	124, // 209: orrery.engine.v1.ShippingView.batches:type_name -> orrery.engine.v1.ShippingBatchView
-	123, // 210: orrery.engine.v1.ShippingView.obligations:type_name -> orrery.engine.v1.ShippingObligation
-	99,  // 211: orrery.engine.v1.ShippingView.instructions:type_name -> orrery.engine.v1.ShippingInstruction
-	125, // 212: orrery.engine.v1.ShippingView.hosted:type_name -> orrery.engine.v1.HostedResult
-	10,  // 213: orrery.engine.v1.ShippingView.scopes:type_name -> orrery.engine.v1.DesignScope
-	118, // 214: orrery.engine.v1.ShippingTarget.ready:type_name -> orrery.engine.v1.ShippingEntry
-	118, // 215: orrery.engine.v1.ShippingTarget.coming:type_name -> orrery.engine.v1.ShippingEntry
-	121, // 216: orrery.engine.v1.ShippingTarget.rules:type_name -> orrery.engine.v1.ShippingRule
-	122, // 217: orrery.engine.v1.ShippingTarget.companions:type_name -> orrery.engine.v1.ShippingCompanion
-	112, // 218: orrery.engine.v1.ShippingEntry.covers:type_name -> orrery.engine.v1.ShippingMember
-	119, // 219: orrery.engine.v1.ShippingEntry.dependencies:type_name -> orrery.engine.v1.ShippingDependency
-	120, // 220: orrery.engine.v1.ShippingEntry.blockers:type_name -> orrery.engine.v1.ShippingBlocker
-	105, // 221: orrery.engine.v1.ShippingCompanion.relation:type_name -> orrery.engine.v1.ShippingRelation
-	113, // 222: orrery.engine.v1.ShippingBatchView.batch:type_name -> orrery.engine.v1.ShippingBatch
-	48,  // 223: orrery.engine.v1.ShippingBatchView.receipts:type_name -> orrery.engine.v1.Effect
-	67,  // 224: orrery.engine.v1.ShippingBatchView.notices:type_name -> orrery.engine.v1.Notice
-	108, // 225: orrery.engine.v1.ShippingBatchView.incidents:type_name -> orrery.engine.v1.ReleaseIncident
-	112, // 226: orrery.engine.v1.AcceptanceView.sources:type_name -> orrery.engine.v1.ShippingMember
-	127, // 227: orrery.engine.v1.AcceptanceView.items:type_name -> orrery.engine.v1.AcceptanceItem
-	57,  // 228: orrery.engine.v1.AssuranceView.plan:type_name -> orrery.engine.v1.ReleasePlan
-	129, // 229: orrery.engine.v1.AssuranceView.claims:type_name -> orrery.engine.v1.ClaimView
-	130, // 230: orrery.engine.v1.AssuranceView.steps:type_name -> orrery.engine.v1.StepView
-	131, // 231: orrery.engine.v1.AssuranceView.resources:type_name -> orrery.engine.v1.ResourceView
-	66,  // 232: orrery.engine.v1.AssuranceView.waits:type_name -> orrery.engine.v1.Dependency
-	63,  // 233: orrery.engine.v1.AssuranceView.observations:type_name -> orrery.engine.v1.Observation
-	132, // 234: orrery.engine.v1.AssuranceView.prior:type_name -> orrery.engine.v1.PriorReleaseSummary
-	101, // 235: orrery.engine.v1.AssuranceView.bindings:type_name -> orrery.engine.v1.CommandBinding
-	59,  // 236: orrery.engine.v1.ClaimView.claim:type_name -> orrery.engine.v1.ReleaseClaim
-	60,  // 237: orrery.engine.v1.ClaimView.assessment:type_name -> orrery.engine.v1.ReleaseAssessment
-	60,  // 238: orrery.engine.v1.ClaimView.contrary:type_name -> orrery.engine.v1.ReleaseAssessment
-	71,  // 239: orrery.engine.v1.DeliveryRecord.OperationsEntry.value:type_name -> orrery.engine.v1.OperationReceipt
-	70,  // 240: orrery.engine.v1.DeliveryRecord.ClaimsEntry.value:type_name -> orrery.engine.v1.ResourceClaim
-	49,  // 241: orrery.engine.v1.DeliveryRecord.WithdrawnEntry.value:type_name -> orrery.engine.v1.Release
-	12,  // 242: orrery.engine.v1.Delivery.Agree:input_type -> orrery.engine.v1.AgreeRequest
-	18,  // 243: orrery.engine.v1.Delivery.Control:input_type -> orrery.engine.v1.ControlRequest
-	33,  // 244: orrery.engine.v1.Delivery.Act:input_type -> orrery.engine.v1.ActRequest
-	40,  // 245: orrery.engine.v1.Delivery.Inspect:input_type -> orrery.engine.v1.InspectRequest
-	54,  // 246: orrery.engine.v1.Delivery.Guide:input_type -> orrery.engine.v1.GuideRequest
-	73,  // 247: orrery.engine.v1.Designs.SubmitDesigns:input_type -> orrery.engine.v1.SubmitDesignsRequest
-	76,  // 248: orrery.engine.v1.Designs.ReadDesign:input_type -> orrery.engine.v1.ReadDesignRequest
-	13,  // 249: orrery.engine.v1.Delivery.Agree:output_type -> orrery.engine.v1.AgreeResponse
-	19,  // 250: orrery.engine.v1.Delivery.Control:output_type -> orrery.engine.v1.ControlResponse
-	39,  // 251: orrery.engine.v1.Delivery.Act:output_type -> orrery.engine.v1.ActResponse
-	41,  // 252: orrery.engine.v1.Delivery.Inspect:output_type -> orrery.engine.v1.InspectResponse
-	55,  // 253: orrery.engine.v1.Delivery.Guide:output_type -> orrery.engine.v1.GuideResponse
-	75,  // 254: orrery.engine.v1.Designs.SubmitDesigns:output_type -> orrery.engine.v1.SubmitDesignsResponse
-	77,  // 255: orrery.engine.v1.Designs.ReadDesign:output_type -> orrery.engine.v1.ReadDesignResponse
-	249, // [249:256] is the sub-list for method output_type
-	242, // [242:249] is the sub-list for method input_type
-	242, // [242:242] is the sub-list for extension type_name
-	242, // [242:242] is the sub-list for extension extendee
-	0,   // [0:242] is the sub-list for field type_name
+	35,  // 58: orrery.engine.v1.TransitionProposal.told:type_name -> orrery.engine.v1.CommandUse
+	35,  // 59: orrery.engine.v1.ProposedChange.read:type_name -> orrery.engine.v1.CommandUse
+	35,  // 60: orrery.engine.v1.ProposedProbe.run:type_name -> orrery.engine.v1.CommandUse
+	37,  // 61: orrery.engine.v1.ProposedRecovery.health:type_name -> orrery.engine.v1.ProposedProbe
+	35,  // 62: orrery.engine.v1.ProposedRecovery.restore:type_name -> orrery.engine.v1.CommandUse
+	37,  // 63: orrery.engine.v1.ProposedRecovery.compatible:type_name -> orrery.engine.v1.ProposedProbe
+	84,  // 64: orrery.engine.v1.ActResponse.batch:type_name -> orrery.engine.v1.RetryBatch
+	86,  // 65: orrery.engine.v1.ActResponse.attempt:type_name -> orrery.engine.v1.CommandAttempt
+	63,  // 66: orrery.engine.v1.ActResponse.observation:type_name -> orrery.engine.v1.Observation
+	48,  // 67: orrery.engine.v1.ActResponse.effect:type_name -> orrery.engine.v1.Effect
+	14,  // 68: orrery.engine.v1.ActResponse.answer:type_name -> orrery.engine.v1.Signal
+	50,  // 69: orrery.engine.v1.ActResponse.guidance:type_name -> orrery.engine.v1.ReleaseGuidance
+	128, // 70: orrery.engine.v1.InspectResponse.assurance:type_name -> orrery.engine.v1.AssuranceView
+	116, // 71: orrery.engine.v1.InspectResponse.shipping:type_name -> orrery.engine.v1.ShippingView
+	126, // 72: orrery.engine.v1.InspectResponse.acceptance:type_name -> orrery.engine.v1.AcceptanceView
+	84,  // 73: orrery.engine.v1.InspectResponse.batch:type_name -> orrery.engine.v1.RetryBatch
+	86,  // 74: orrery.engine.v1.InspectResponse.attempt:type_name -> orrery.engine.v1.CommandAttempt
+	63,  // 75: orrery.engine.v1.InspectResponse.observation:type_name -> orrery.engine.v1.Observation
+	82,  // 76: orrery.engine.v1.InspectResponse.environment:type_name -> orrery.engine.v1.ProjectEnvironment
+	68,  // 77: orrery.engine.v1.InspectResponse.design:type_name -> orrery.engine.v1.Design
+	50,  // 78: orrery.engine.v1.InspectResponse.guidance:type_name -> orrery.engine.v1.ReleaseGuidance
+	24,  // 79: orrery.engine.v1.HistoryEntry.subject:type_name -> orrery.engine.v1.Subject
+	20,  // 80: orrery.engine.v1.HistoryEntry.commission:type_name -> orrery.engine.v1.Commission
+	31,  // 81: orrery.engine.v1.HistoryEntry.assessment:type_name -> orrery.engine.v1.Assessment
+	12,  // 82: orrery.engine.v1.HistoryEntry.proposal:type_name -> orrery.engine.v1.AgreeRequest
+	20,  // 83: orrery.engine.v1.Change.commission:type_name -> orrery.engine.v1.Commission
+	44,  // 84: orrery.engine.v1.Change.conditions:type_name -> orrery.engine.v1.Condition
+	24,  // 85: orrery.engine.v1.Condition.subject:type_name -> orrery.engine.v1.Subject
+	21,  // 86: orrery.engine.v1.Assignment.brief:type_name -> orrery.engine.v1.Delegate
+	4,   // 87: orrery.engine.v1.Assignment.outcome:type_name -> orrery.engine.v1.AssignmentOutcome
+	22,  // 88: orrery.engine.v1.Candidate.submission:type_name -> orrery.engine.v1.Submission
+	134, // 89: orrery.engine.v1.Candidate.constituents:type_name -> orrery.engine.v1.Candidate.ConstituentsEntry
+	112, // 90: orrery.engine.v1.Candidate.sources:type_name -> orrery.engine.v1.ShippingMember
+	5,   // 91: orrery.engine.v1.Review.conclusion:type_name -> orrery.engine.v1.Conclusion
+	95,  // 92: orrery.engine.v1.Review.plan:type_name -> orrery.engine.v1.ReviewPlan
+	95,  // 93: orrery.engine.v1.Review.delta:type_name -> orrery.engine.v1.ReviewPlan
+	135, // 94: orrery.engine.v1.Review.carried:type_name -> orrery.engine.v1.Review.CarriedEntry
+	48,  // 95: orrery.engine.v1.Release.attempts:type_name -> orrery.engine.v1.Effect
+	50,  // 96: orrery.engine.v1.Release.guidance:type_name -> orrery.engine.v1.ReleaseGuidance
+	61,  // 97: orrery.engine.v1.Release.transitions:type_name -> orrery.engine.v1.ReleaseTransition
+	57,  // 98: orrery.engine.v1.Release.plans:type_name -> orrery.engine.v1.ReleasePlan
+	60,  // 99: orrery.engine.v1.Release.assessments:type_name -> orrery.engine.v1.ReleaseAssessment
+	51,  // 100: orrery.engine.v1.ReleaseGuidance.documents:type_name -> orrery.engine.v1.GuidanceDocument
+	52,  // 101: orrery.engine.v1.GuidanceDocument.effective:type_name -> orrery.engine.v1.GuidanceText
+	52,  // 102: orrery.engine.v1.GuidanceDocument.main:type_name -> orrery.engine.v1.GuidanceText
+	52,  // 103: orrery.engine.v1.GuidanceDocument.branch:type_name -> orrery.engine.v1.GuidanceText
+	50,  // 104: orrery.engine.v1.GuideResponse.guidance:type_name -> orrery.engine.v1.ReleaseGuidance
+	56,  // 105: orrery.engine.v1.GuideResponse.proposal:type_name -> orrery.engine.v1.GuideProposal
+	58,  // 106: orrery.engine.v1.ReleasePlan.steps:type_name -> orrery.engine.v1.PlanStep
+	59,  // 107: orrery.engine.v1.ReleasePlan.claims:type_name -> orrery.engine.v1.ReleaseClaim
+	62,  // 108: orrery.engine.v1.ReleaseTransition.changes:type_name -> orrery.engine.v1.ReleaseChange
+	25,  // 109: orrery.engine.v1.Observation.evidence:type_name -> orrery.engine.v1.Evidence
+	25,  // 110: orrery.engine.v1.Finding.evidence:type_name -> orrery.engine.v1.Evidence
+	26,  // 111: orrery.engine.v1.Finding.dispositions:type_name -> orrery.engine.v1.Disposition
+	92,  // 112: orrery.engine.v1.Finding.claim:type_name -> orrery.engine.v1.Claim
+	24,  // 113: orrery.engine.v1.Invocation.subject:type_name -> orrery.engine.v1.Subject
+	94,  // 114: orrery.engine.v1.Invocation.review_task:type_name -> orrery.engine.v1.ReviewTask
+	14,  // 115: orrery.engine.v1.Dependency.reason:type_name -> orrery.engine.v1.Signal
+	17,  // 116: orrery.engine.v1.Design.placement:type_name -> orrery.engine.v1.DesignPlacement
+	82,  // 117: orrery.engine.v1.Design.environment:type_name -> orrery.engine.v1.ProjectEnvironment
+	86,  // 118: orrery.engine.v1.Design.attempts:type_name -> orrery.engine.v1.CommandAttempt
+	84,  // 119: orrery.engine.v1.Design.batches:type_name -> orrery.engine.v1.RetryBatch
+	12,  // 120: orrery.engine.v1.Design.agreements:type_name -> orrery.engine.v1.AgreeRequest
+	2,   // 121: orrery.engine.v1.Design.execution:type_name -> orrery.engine.v1.ExecutionIntent
+	43,  // 122: orrery.engine.v1.Design.changes:type_name -> orrery.engine.v1.Change
+	45,  // 123: orrery.engine.v1.Design.assignments:type_name -> orrery.engine.v1.Assignment
+	46,  // 124: orrery.engine.v1.Design.candidates:type_name -> orrery.engine.v1.Candidate
+	47,  // 125: orrery.engine.v1.Design.reviews:type_name -> orrery.engine.v1.Review
+	49,  // 126: orrery.engine.v1.Design.releases:type_name -> orrery.engine.v1.Release
+	63,  // 127: orrery.engine.v1.Design.observations:type_name -> orrery.engine.v1.Observation
+	64,  // 128: orrery.engine.v1.Design.findings:type_name -> orrery.engine.v1.Finding
+	65,  // 129: orrery.engine.v1.Design.invocations:type_name -> orrery.engine.v1.Invocation
+	42,  // 130: orrery.engine.v1.Design.history:type_name -> orrery.engine.v1.HistoryEntry
+	66,  // 131: orrery.engine.v1.Design.waits:type_name -> orrery.engine.v1.Dependency
+	14,  // 132: orrery.engine.v1.Design.signals:type_name -> orrery.engine.v1.Signal
+	67,  // 133: orrery.engine.v1.Design.notices:type_name -> orrery.engine.v1.Notice
+	28,  // 134: orrery.engine.v1.Design.delivered:type_name -> orrery.engine.v1.Fulfillment
+	12,  // 135: orrery.engine.v1.Design.draft:type_name -> orrery.engine.v1.AgreeRequest
+	105, // 136: orrery.engine.v1.Design.relations:type_name -> orrery.engine.v1.ShippingRelation
+	99,  // 137: orrery.engine.v1.Design.instructions:type_name -> orrery.engine.v1.ShippingInstruction
+	106, // 138: orrery.engine.v1.Design.grants:type_name -> orrery.engine.v1.GrantRecord
+	112, // 139: orrery.engine.v1.Design.sources:type_name -> orrery.engine.v1.ShippingMember
+	9,   // 140: orrery.engine.v1.Design.audience:type_name -> orrery.engine.v1.AudienceDecision
+	10,  // 141: orrery.engine.v1.Design.scope:type_name -> orrery.engine.v1.DesignScope
+	108, // 142: orrery.engine.v1.Design.incidents:type_name -> orrery.engine.v1.ReleaseIncident
+	136, // 143: orrery.engine.v1.DeliveryRecord.consumers:type_name -> orrery.engine.v1.DeliveryRecord.ConsumersEntry
+	137, // 144: orrery.engine.v1.DeliveryRecord.prerequisites:type_name -> orrery.engine.v1.DeliveryRecord.PrerequisitesEntry
+	68,  // 145: orrery.engine.v1.DeliveryRecord.design:type_name -> orrery.engine.v1.Design
+	138, // 146: orrery.engine.v1.DeliveryRecord.operations:type_name -> orrery.engine.v1.DeliveryRecord.OperationsEntry
+	139, // 147: orrery.engine.v1.DeliveryRecord.outputs:type_name -> orrery.engine.v1.DeliveryRecord.OutputsEntry
+	114, // 148: orrery.engine.v1.DeliveryRecord.lane:type_name -> orrery.engine.v1.ShippingLane
+	140, // 149: orrery.engine.v1.DeliveryRecord.rollouts:type_name -> orrery.engine.v1.DeliveryRecord.RolloutsEntry
+	115, // 150: orrery.engine.v1.DeliveryRecord.artifact:type_name -> orrery.engine.v1.ArtifactRecord
+	113, // 151: orrery.engine.v1.DeliveryRecord.combination:type_name -> orrery.engine.v1.ShippingBatch
+	141, // 152: orrery.engine.v1.DeliveryRecord.ledgers:type_name -> orrery.engine.v1.DeliveryRecord.LedgersEntry
+	142, // 153: orrery.engine.v1.DeliveryRecord.claims:type_name -> orrery.engine.v1.DeliveryRecord.ClaimsEntry
+	143, // 154: orrery.engine.v1.DeliveryRecord.withdrawn:type_name -> orrery.engine.v1.DeliveryRecord.WithdrawnEntry
+	6,   // 155: orrery.engine.v1.DesignSubmission.decision:type_name -> orrery.engine.v1.DesignDecision
+	7,   // 156: orrery.engine.v1.DesignSubmission.blueprints:type_name -> orrery.engine.v1.Blueprint
+	0,   // 157: orrery.engine.v1.DesignSubmission.publication:type_name -> orrery.engine.v1.Publication
+	72,  // 158: orrery.engine.v1.SubmitDesignsRequest.designs:type_name -> orrery.engine.v1.DesignSubmission
+	6,   // 159: orrery.engine.v1.DesignReceipt.decision:type_name -> orrery.engine.v1.DesignDecision
+	2,   // 160: orrery.engine.v1.DesignReceipt.execution:type_name -> orrery.engine.v1.ExecutionIntent
+	0,   // 161: orrery.engine.v1.DesignReceipt.publication:type_name -> orrery.engine.v1.Publication
+	74,  // 162: orrery.engine.v1.SubmitDesignsResponse.results:type_name -> orrery.engine.v1.DesignReceipt
+	54,  // 163: orrery.engine.v1.ReadDesignRequest.guidance:type_name -> orrery.engine.v1.GuideRequest
+	68,  // 164: orrery.engine.v1.ReadDesignResponse.design:type_name -> orrery.engine.v1.Design
+	50,  // 165: orrery.engine.v1.ReadDesignResponse.guidance:type_name -> orrery.engine.v1.ReleaseGuidance
+	55,  // 166: orrery.engine.v1.ReadDesignResponse.reading:type_name -> orrery.engine.v1.GuideResponse
+	79,  // 167: orrery.engine.v1.ProjectRecipe.files:type_name -> orrery.engine.v1.ProjectFile
+	80,  // 168: orrery.engine.v1.ProjectRecipe.dependencies:type_name -> orrery.engine.v1.ProjectDependency
+	144, // 169: orrery.engine.v1.ProjectRecipe.bindings:type_name -> orrery.engine.v1.ProjectRecipe.BindingsEntry
+	44,  // 170: orrery.engine.v1.ExecutionStatus.condition:type_name -> orrery.engine.v1.Condition
+	78,  // 171: orrery.engine.v1.ProjectEnvironment.recipe:type_name -> orrery.engine.v1.ProjectRecipe
+	81,  // 172: orrery.engine.v1.ProjectEnvironment.status:type_name -> orrery.engine.v1.ExecutionStatus
+	145, // 173: orrery.engine.v1.RetryBatch.revisions:type_name -> orrery.engine.v1.RetryBatch.RevisionsEntry
+	81,  // 174: orrery.engine.v1.RetryBatch.status:type_name -> orrery.engine.v1.ExecutionStatus
+	146, // 175: orrery.engine.v1.RetryBatch.counts:type_name -> orrery.engine.v1.RetryBatch.CountsEntry
+	147, // 176: orrery.engine.v1.InputManifest.inputs:type_name -> orrery.engine.v1.InputManifest.InputsEntry
+	88,  // 177: orrery.engine.v1.InputManifest.recovery:type_name -> orrery.engine.v1.HostRecovery
+	81,  // 178: orrery.engine.v1.CommandAttempt.status:type_name -> orrery.engine.v1.ExecutionStatus
+	85,  // 179: orrery.engine.v1.CommandAttempt.manifest:type_name -> orrery.engine.v1.InputManifest
+	24,  // 180: orrery.engine.v1.CommandAttempt.subject:type_name -> orrery.engine.v1.Subject
+	87,  // 181: orrery.engine.v1.CommandAttempt.guard:type_name -> orrery.engine.v1.CommandGuard
+	91,  // 182: orrery.engine.v1.Claim.rating:type_name -> orrery.engine.v1.ReviewRating
+	91,  // 183: orrery.engine.v1.Verdict.rating:type_name -> orrery.engine.v1.ReviewRating
+	93,  // 184: orrery.engine.v1.ReviewTask.verdicts:type_name -> orrery.engine.v1.Verdict
+	29,  // 185: orrery.engine.v1.ReviewTask.routes:type_name -> orrery.engine.v1.Correction
+	90,  // 186: orrery.engine.v1.ReviewTask.reopen:type_name -> orrery.engine.v1.DiscoveryGrant
+	96,  // 187: orrery.engine.v1.ReviewPlan.groups:type_name -> orrery.engine.v1.ReviewGroup
+	98,  // 188: orrery.engine.v1.ReviewPlan.pairs:type_name -> orrery.engine.v1.ReviewPair
+	97,  // 189: orrery.engine.v1.ReviewGroup.primary:type_name -> orrery.engine.v1.SourceRange
+	97,  // 190: orrery.engine.v1.ReviewGroup.shared:type_name -> orrery.engine.v1.SourceRange
+	104, // 191: orrery.engine.v1.ShippingInstruction.windows:type_name -> orrery.engine.v1.ShippingWindow
+	100, // 192: orrery.engine.v1.ShippingInstruction.effects:type_name -> orrery.engine.v1.EffectGrant
+	101, // 193: orrery.engine.v1.ShippingInstruction.binding:type_name -> orrery.engine.v1.CommandBinding
+	103, // 194: orrery.engine.v1.CommandBinding.writes:type_name -> orrery.engine.v1.EffectReach
+	102, // 195: orrery.engine.v1.EffectReach.exposes:type_name -> orrery.engine.v1.EffectExposure
+	16,  // 196: orrery.engine.v1.GrantRecord.grant:type_name -> orrery.engine.v1.PublicationGrant
+	109, // 197: orrery.engine.v1.ReleaseIncident.exposures:type_name -> orrery.engine.v1.ReleaseExposure
+	110, // 198: orrery.engine.v1.ReleaseIncident.actions:type_name -> orrery.engine.v1.IncidentAction
+	112, // 199: orrery.engine.v1.ReleaseIncident.designs:type_name -> orrery.engine.v1.ShippingMember
+	111, // 200: orrery.engine.v1.ReleaseIncident.elsewhere:type_name -> orrery.engine.v1.IndependentDelivery
+	107, // 201: orrery.engine.v1.IncidentAction.rollout:type_name -> orrery.engine.v1.RolloutDecision
+	16,  // 202: orrery.engine.v1.IncidentAction.grant:type_name -> orrery.engine.v1.PublicationGrant
+	99,  // 203: orrery.engine.v1.IncidentAction.shipping:type_name -> orrery.engine.v1.ShippingInstruction
+	112, // 204: orrery.engine.v1.ShippingBatch.members:type_name -> orrery.engine.v1.ShippingMember
+	148, // 205: orrery.engine.v1.ShippingBatch.holding:type_name -> orrery.engine.v1.ShippingBatch.HoldingEntry
+	149, // 206: orrery.engine.v1.ShippingLane.selections:type_name -> orrery.engine.v1.ShippingLane.SelectionsEntry
+	99,  // 207: orrery.engine.v1.ShippingLane.instructions:type_name -> orrery.engine.v1.ShippingInstruction
+	113, // 208: orrery.engine.v1.ShippingLane.batches:type_name -> orrery.engine.v1.ShippingBatch
+	117, // 209: orrery.engine.v1.ShippingView.targets:type_name -> orrery.engine.v1.ShippingTarget
+	124, // 210: orrery.engine.v1.ShippingView.batches:type_name -> orrery.engine.v1.ShippingBatchView
+	123, // 211: orrery.engine.v1.ShippingView.obligations:type_name -> orrery.engine.v1.ShippingObligation
+	99,  // 212: orrery.engine.v1.ShippingView.instructions:type_name -> orrery.engine.v1.ShippingInstruction
+	125, // 213: orrery.engine.v1.ShippingView.hosted:type_name -> orrery.engine.v1.HostedResult
+	10,  // 214: orrery.engine.v1.ShippingView.scopes:type_name -> orrery.engine.v1.DesignScope
+	118, // 215: orrery.engine.v1.ShippingTarget.ready:type_name -> orrery.engine.v1.ShippingEntry
+	118, // 216: orrery.engine.v1.ShippingTarget.coming:type_name -> orrery.engine.v1.ShippingEntry
+	121, // 217: orrery.engine.v1.ShippingTarget.rules:type_name -> orrery.engine.v1.ShippingRule
+	122, // 218: orrery.engine.v1.ShippingTarget.companions:type_name -> orrery.engine.v1.ShippingCompanion
+	112, // 219: orrery.engine.v1.ShippingEntry.covers:type_name -> orrery.engine.v1.ShippingMember
+	119, // 220: orrery.engine.v1.ShippingEntry.dependencies:type_name -> orrery.engine.v1.ShippingDependency
+	120, // 221: orrery.engine.v1.ShippingEntry.blockers:type_name -> orrery.engine.v1.ShippingBlocker
+	105, // 222: orrery.engine.v1.ShippingCompanion.relation:type_name -> orrery.engine.v1.ShippingRelation
+	113, // 223: orrery.engine.v1.ShippingBatchView.batch:type_name -> orrery.engine.v1.ShippingBatch
+	48,  // 224: orrery.engine.v1.ShippingBatchView.receipts:type_name -> orrery.engine.v1.Effect
+	67,  // 225: orrery.engine.v1.ShippingBatchView.notices:type_name -> orrery.engine.v1.Notice
+	108, // 226: orrery.engine.v1.ShippingBatchView.incidents:type_name -> orrery.engine.v1.ReleaseIncident
+	112, // 227: orrery.engine.v1.AcceptanceView.sources:type_name -> orrery.engine.v1.ShippingMember
+	127, // 228: orrery.engine.v1.AcceptanceView.items:type_name -> orrery.engine.v1.AcceptanceItem
+	57,  // 229: orrery.engine.v1.AssuranceView.plan:type_name -> orrery.engine.v1.ReleasePlan
+	129, // 230: orrery.engine.v1.AssuranceView.claims:type_name -> orrery.engine.v1.ClaimView
+	130, // 231: orrery.engine.v1.AssuranceView.steps:type_name -> orrery.engine.v1.StepView
+	131, // 232: orrery.engine.v1.AssuranceView.resources:type_name -> orrery.engine.v1.ResourceView
+	66,  // 233: orrery.engine.v1.AssuranceView.waits:type_name -> orrery.engine.v1.Dependency
+	63,  // 234: orrery.engine.v1.AssuranceView.observations:type_name -> orrery.engine.v1.Observation
+	132, // 235: orrery.engine.v1.AssuranceView.prior:type_name -> orrery.engine.v1.PriorReleaseSummary
+	101, // 236: orrery.engine.v1.AssuranceView.bindings:type_name -> orrery.engine.v1.CommandBinding
+	59,  // 237: orrery.engine.v1.ClaimView.claim:type_name -> orrery.engine.v1.ReleaseClaim
+	60,  // 238: orrery.engine.v1.ClaimView.assessment:type_name -> orrery.engine.v1.ReleaseAssessment
+	60,  // 239: orrery.engine.v1.ClaimView.contrary:type_name -> orrery.engine.v1.ReleaseAssessment
+	71,  // 240: orrery.engine.v1.DeliveryRecord.OperationsEntry.value:type_name -> orrery.engine.v1.OperationReceipt
+	70,  // 241: orrery.engine.v1.DeliveryRecord.ClaimsEntry.value:type_name -> orrery.engine.v1.ResourceClaim
+	49,  // 242: orrery.engine.v1.DeliveryRecord.WithdrawnEntry.value:type_name -> orrery.engine.v1.Release
+	12,  // 243: orrery.engine.v1.Delivery.Agree:input_type -> orrery.engine.v1.AgreeRequest
+	18,  // 244: orrery.engine.v1.Delivery.Control:input_type -> orrery.engine.v1.ControlRequest
+	33,  // 245: orrery.engine.v1.Delivery.Act:input_type -> orrery.engine.v1.ActRequest
+	40,  // 246: orrery.engine.v1.Delivery.Inspect:input_type -> orrery.engine.v1.InspectRequest
+	54,  // 247: orrery.engine.v1.Delivery.Guide:input_type -> orrery.engine.v1.GuideRequest
+	73,  // 248: orrery.engine.v1.Designs.SubmitDesigns:input_type -> orrery.engine.v1.SubmitDesignsRequest
+	76,  // 249: orrery.engine.v1.Designs.ReadDesign:input_type -> orrery.engine.v1.ReadDesignRequest
+	13,  // 250: orrery.engine.v1.Delivery.Agree:output_type -> orrery.engine.v1.AgreeResponse
+	19,  // 251: orrery.engine.v1.Delivery.Control:output_type -> orrery.engine.v1.ControlResponse
+	39,  // 252: orrery.engine.v1.Delivery.Act:output_type -> orrery.engine.v1.ActResponse
+	41,  // 253: orrery.engine.v1.Delivery.Inspect:output_type -> orrery.engine.v1.InspectResponse
+	55,  // 254: orrery.engine.v1.Delivery.Guide:output_type -> orrery.engine.v1.GuideResponse
+	75,  // 255: orrery.engine.v1.Designs.SubmitDesigns:output_type -> orrery.engine.v1.SubmitDesignsResponse
+	77,  // 256: orrery.engine.v1.Designs.ReadDesign:output_type -> orrery.engine.v1.ReadDesignResponse
+	250, // [250:257] is the sub-list for method output_type
+	243, // [243:250] is the sub-list for method input_type
+	243, // [243:243] is the sub-list for extension type_name
+	243, // [243:243] is the sub-list for extension extendee
+	0,   // [0:243] is the sub-list for field type_name
 }
 
 func init() { file_orrery_engine_v1_delivery_proto_init() }

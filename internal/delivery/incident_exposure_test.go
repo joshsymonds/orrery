@@ -213,3 +213,39 @@ func TestStopBelongsToTheCurrentRelease(t *testing.T) {
 		t.Fatalf("the other Design does not know the stop: %v", i)
 	}
 }
+
+// A watch that needs no controller can tell the owner first. The controller asks for its receipt with the ID of the
+// incident, and then records the stop without a second page. Without a receipt the owner is paged.
+func TestOwnerHearsOfAStopOnce(t *testing.T) {
+	for name, tc := range map[string]struct {
+		answer string
+		pages  int
+	}{
+		"told":           {`echo told`, 0},
+		"not told":       {`true`, 1},
+		"no answer":      {`echo told; exit 1`, 1},
+		"another answer": {`echo "told by nobody"`, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newSite(t)
+			inbox := w.alerted()
+			w.write("tools/watch", "#!/bin/sh\necho \"$ORRERY_INCIDENT\" >>"+w.world+"/asked\n"+tc.answer+"\n")
+			bindings, _ := w.policy["bindings"].([]any)
+			w.policy["bindings"] = append(bindings, map[string]any{"id": "watch", "command": []string{"./tools/watch"}})
+			w.set("api", "v1")
+			w.set("smoke", "down")
+			w.agree()
+			w.owing("service:api")
+			w.permit("list", "go", &v1.ShippingInstruction{}, "deploy service api")
+			up := w.looks(w.proposal("up", "service", "api", "deploy", "v1", "v2"), "smoke")
+			up.Told = &v1.CommandUse{Binding: "watch"}
+			operation := w.shipping("up", up)
+			w.in("list", "up", transitionStopped, "smoke")
+			w.has("asked", operation+"/stopped/0")
+			inbox.wantPages(tc.pages)
+			if i := w.incident("list"); (i.Elsewhere != nil) != (tc.pages == 0) || i.Alerted == 0 {
+				t.Fatalf("the incident is %v", i)
+			}
+		})
+	}
+}

@@ -73,6 +73,10 @@ func proposed(m *v1.TransitionProposal) rollout.Transition {
 		apply := use(m.Apply)
 		t.Apply = &apply
 	}
+	if m.Told != nil {
+		told := use(m.Told)
+		t.Told = &told
+	}
 	for _, change := range m.Changes {
 		t.Changes = append(t.Changes, rollout.Change{
 			Resource: rollout.Resource{Kind: change.Kind, ID: change.Id}, Action: change.Action, Expect: change.Expect,
