@@ -257,13 +257,13 @@ func callEveryTool(t *testing.T, getenv func(string) string) []toolCall {
 // tools/call and as `orrery tool NAME` with the same arguments on stdin. Each makes the same RPCs with the same request
 // bodies, and prints the same text: on stdout with exit 0, or, for a tool error, on stderr with exit 1.
 func TestToolEntryRunsEveryToolLikeToolsCall(t *testing.T) {
-	t.Parallel()
+	// Both entry points run model_list in this process. Keep it independent of installed provider CLIs.
+	t.Setenv("ORRERY_MODEL_CATALOG", `{"antigravity":[{"id":"example-a"}],"muse":[{"id":"example-b"}]}`)
 	calls := callEveryTool(t, envFrom(nil))
 	made := 0
 	for _, call := range calls {
 		made += len(call.mcpRPCs)
 		t.Run(call.name, func(t *testing.T) {
-			t.Parallel()
 			if got, want := rpcKeys(call.cliRPCs), rpcKeys(call.mcpRPCs); !slices.Equal(got, want) {
 				t.Fatalf("orrery tool made RPCs %q, tools/call made %q", got, want)
 			}

@@ -11,7 +11,8 @@ import (
 )
 
 func TestGoalConversation(t *testing.T) {
-	p := newDeliveryProject(t)
+	t.Parallel()
+	p := newPeerProject(t)
 	daemon := p.startOrreryd(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	const words = "Keep testing the parser for two hours"
@@ -66,7 +67,8 @@ func TestGoalConversation(t *testing.T) {
 }
 
 func TestGoalOwner(t *testing.T) {
-	p := newDeliveryProject(t)
+	t.Parallel()
+	p := newPeerProject(t)
 	daemon := p.startOrreryd(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	out := p.orrery(t, "session", "start", "--goal", "inspect parser", "--duration", "2h", p.repo, "start")
@@ -132,7 +134,8 @@ func TestGoalStep(t *testing.T) {
 }
 
 func TestGoalSlash(t *testing.T) {
-	p := newDeliveryProject(t)
+	t.Parallel()
+	p := newPeerProject(t)
 	daemon := p.startOrreryd(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	d := p.conversation(t, "investigate")
@@ -240,7 +243,8 @@ func TestGoalWaitRestart(t *testing.T) {
 }
 
 func TestGoalEmpty(t *testing.T) {
-	p := newDeliveryProject(t)
+	t.Parallel()
+	p := newPeerProject(t)
 	daemon := p.startOrreryd(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	d := p.conversation(t, "test")
@@ -258,7 +262,8 @@ func TestGoalEmpty(t *testing.T) {
 }
 
 func TestGoalLimit(t *testing.T) {
-	p := newDeliveryProject(t)
+	t.Parallel()
+	p := newPeerProject(t)
 	daemon := p.startOrreryd(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	d := p.conversation(t, "investigate")
@@ -319,7 +324,8 @@ func TestGoalParentClosure(t *testing.T) {
 }
 
 func TestGoalUnguided(t *testing.T) {
-	p := newDeliveryProject(t)
+	t.Parallel()
+	p := newPeerProject(t)
 	daemon := p.startOrreryd(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	d := p.conversation(t, "ordinary")
@@ -335,7 +341,8 @@ func TestGoalUnguided(t *testing.T) {
 }
 
 func TestGoalReopen(t *testing.T) {
-	p := newDeliveryProject(t)
+	t.Parallel()
+	p := newPeerProject(t)
 	daemon := p.startOrreryd(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	d := p.conversation(t, "test")
@@ -376,7 +383,8 @@ func TestGoalBlockedHandoff(t *testing.T) {
 }
 
 func TestGoalDispatchRestart(t *testing.T) {
-	p := newDeliveryProject(t)
+	t.Parallel()
+	p := newPeerProject(t)
 	daemon := p.startOrreryd(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	d := p.conversation(t, "test")
@@ -430,7 +438,8 @@ func TestGoalReserve(t *testing.T) {
 }
 
 func TestGoalResumeRestart(t *testing.T) {
-	p := newDeliveryProject(t)
+	t.Parallel()
+	p := newPeerProject(t)
 	daemon := p.startOrreryd(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	d := p.conversation(t, "start")

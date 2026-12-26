@@ -8,7 +8,6 @@ import (
 	"time"
 
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/hosts"
 	"github.com/joshsymonds/orrery/internal/server"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -35,7 +34,6 @@ func saveHealth(t *testing.T, s *store.Store, host string, received time.Time, l
 // received at, and reads reachable.
 func TestHealthInboxHostsViewReadsNewestHealth(t *testing.T) {
 	t.Parallel()
-	file := loadHostsFile(t, routingController, []hosts.Host{{Name: statusHostB, Address: refusedAddress(t)}})
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openEventStore(t, path)
 	saveHealth(t, s, routingController, time.Unix(reportUnix, 0), statusLocalLoad, statusLocalMemory)
@@ -43,7 +41,7 @@ func TestHealthInboxHostsViewReadsNewestHealth(t *testing.T) {
 	saveHealth(t, s, statusHostB, time.Unix(reportUnix, 0), statusBLoad, statusBMemory)
 	handler := statusHandler(t, server.Config{
 		HostName: routingController,
-		Hosts:    statusHostNames(file),
+		Hosts:    []string{statusHostB},
 		Sessions: store.NewReader(path),
 		Now:      reportNow,
 	})
@@ -59,14 +57,13 @@ func TestHealthInboxHostsViewReadsNewestHealth(t *testing.T) {
 // message. The entry reads heard 0, unreachable, with both percents 0, and no stats, since no health gave any.
 func TestHealthInboxHostsViewHostWithoutHealth(t *testing.T) {
 	t.Parallel()
-	file := loadHostsFile(t, routingController, []hosts.Host{{Name: statusHostB, Address: refusedAddress(t)}})
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openEventStore(t, path)
 	saveHealth(t, s, routingController, time.Unix(reportUnix, 0), statusLocalLoad, statusLocalMemory)
 	saveReport(t, s, storedReport{host: statusHostB, heard: time.Unix(reportUnix, 0), heartbeat: statusHeartbeat()})
 	handler := statusHandler(t, server.Config{
 		HostName: routingController,
-		Hosts:    statusHostNames(file),
+		Hosts:    []string{statusHostB},
 		Sessions: store.NewReader(path),
 		Now:      reportNow,
 	})
