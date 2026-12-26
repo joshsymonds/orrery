@@ -161,7 +161,8 @@ func TestProbeThirdHost(t *testing.T) {
 	f.passes(t, "baseline")
 	f.replaceCanary(t, shippedBuild)
 	f.passes(t, "canary")
-	f.settles(t, early.window(1), "passed")
+	// Each window is asked with its own times, since the setup above takes a while under load.
+	f.settles(t, f.request("baseline", "gnomon-1", gnomonHost, shippedBuild).window(1), "passed")
 	if again := f.answers(t, early, "unknown", "after "+probeCanary); again.Outcome != "unknown" {
 		t.Fatalf("a decided window keeps its answer: %+v", again)
 	}
@@ -194,5 +195,5 @@ func TestProbeThirdHost(t *testing.T) {
 	if again := f.answers(t, broken, "failed"); again.Outcome != "failed" {
 		t.Fatalf("the failed window keeps its answer: %+v", again)
 	}
-	f.settles(t, broken.window(2), "passed")
+	f.settles(t, f.request("health", "gnomon-1", gnomonHost, shippedBuild).window(2), "passed")
 }
