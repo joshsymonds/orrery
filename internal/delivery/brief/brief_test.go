@@ -339,6 +339,37 @@ func first(text string) (json.RawMessage, bool) {
 	return raw, err == nil
 }
 
+// An amendment of the publication decision or the audience alone still changes what closure and publication owe, so
+// the brief must name it rather than report no listed differences.
+func TestAmendmentNamesPublicationAndAudience(t *testing.T) {
+	cases := map[string]struct {
+		publication v1.Publication
+		audience    string
+		want        string
+	}{
+		"publication only": {v1.Publication_PUBLICATION_ACCEPTANCE_ONLY, "", "Changed since generation 1: publication"},
+		"audience only":    {v1.Publication_PUBLICATION_REQUIRED, "a new audience", "Changed since generation 1: audience"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			d := record()
+			first := d.Agreements[0]
+			first.Publication, first.Audience = v1.Publication_PUBLICATION_REQUIRED, "every host"
+			next, ok := proto.Clone(first).(*v1.AgreeRequest)
+			if !ok {
+				t.Fatal("clone changed type")
+			}
+			next.ExpectedGeneration = 1
+			next.Publication, next.Audience = c.publication, c.audience
+			d.Agreements, d.Generation = append(d.Agreements, next), 2
+			i := call("Director", "phone", v1.SubjectKind_SUBJECT_KIND_DESIGN, "list")
+			i.Generation, i.Cause = 2, "amend"
+			contains(t, brief.Prompt(d, i), c.want)
+			omits(t, brief.Prompt(d, i), "no listed differences")
+		})
+	}
+}
+
 func TestDirectorBrief(t *testing.T) {
 	d := record()
 	i := call("Director", "phone", v1.SubjectKind_SUBJECT_KIND_DESIGN, "list")
