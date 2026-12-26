@@ -270,6 +270,9 @@ func (s *state) reach(ctx context.Context, k *v1.Candidate) {
 	r := s.release(k.Submission.Id)
 	if r == nil || routeless(r) {
 		s.offerRelease(k)
+		if s.owesMore(r, k) && !live(s.invocation(r.Execution)) {
+			r.Execution = s.enqueue(shipper, accepted, k.Revision, subject(releaseKind, r.Candidate)).Id
+		}
 		return
 	}
 	if carried(s, r) || s.inLane() {
@@ -296,6 +299,19 @@ func (s *state) reach(ctx context.Context, k *v1.Candidate) {
 		s.unpublished(k)
 		r.Execution = s.enqueue(shipper, accepted, k.Revision, subject(releaseKind, r.Candidate)).Id
 	}
+}
+
+// owesMore takes back that a Release is complete, when something that it lacks is
+// required since.
+func (s *state) owesMore(r *v1.Release, k *v1.Candidate) bool {
+	if !r.GetReleased() || !slices.ContainsFunc(slices.Concat(r.Destinations, s.resources()), func(d string) bool {
+		return s.needs(d) && obligation.Holds(s.Design, r.Candidate, d) == nil
+	}) {
+		return false
+	}
+	r.Released = false
+	s.unpublished(k)
+	return true
 }
 
 // reached lists where a Release of its own Design goes now. A place that
@@ -352,6 +368,7 @@ func (s *state) investigate(k *v1.Candidate) bool {
 // A Shipper that still investigates goes on with what it learned.
 func (s *state) begin(r *v1.Release, k *v1.Candidate, destinations []string) {
 	r.Discovery, r.Destinations, r.Revision = false, destinations, ""
+	s.owesMore(r, k)
 	if i := s.invocation(r.Execution); live(i) {
 		s.notify(i.Id, r.Candidate, "publication authorized")
 		return

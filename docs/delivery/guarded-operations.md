@@ -68,7 +68,7 @@ echo '{"designId":"list","generation":1,"operationId":"wait","shipping":{"text":
 
 An `effects` grant covers the Design, one `change`, or the project with `repository`. In a shared Release every member
 Change needs one, except of a Design whose audience defers or excludes the resource. If none wants it, nothing is written.
-With `hold` the same field holds back only those effects. A hold with `destination` `service:api` covers the resource
+A grant with `destination` permits nothing elsewhere. With `hold` the same field holds back only those effects. A hold with `destination` `service:api` covers the resource
 whatever the action. A `*` in a grant stays within one part of a path, so `*` does not permit `group/api`. In a hold it
 covers that too. None of these puts a project in the release queue.
 
@@ -132,6 +132,9 @@ Plan a forward commit on the current head that `reverses` the first one. It need
 in the binding and the grant, so that the permission to publish does not cover it. It is read back like any other, and the
 audience no longer counts as served. A plan that would put back exactly what an earlier transition replaced is refused
 unless it `restores` that one.
+
+When the Candidate needs a correction, its Release goes no further. As long as something of it is still in place, its Shipper
+stays able to propose either of these, each with a permission of its own.
 
 ## When it stops
 

@@ -34,6 +34,18 @@ func (c *Controller) planTransition(
 	return nil
 }
 
+// undoable reports a Release that no longer goes forward, because its Candidate
+// needs a correction, and that still has something in place to take back. Only
+// its own Shipper can propose that.
+func (s *state) undoable(candidate string) bool {
+	k := s.candidate(candidate)
+	if k == nil || s.closed() || s.lastReview(k).GetConclusion() != v1.Conclusion_CONCLUSION_ACCEPTED {
+		return false
+	}
+	l, err := s.guarded(candidate)
+	return err == nil && l.Standing()
+}
+
 func use(u *v1.CommandUse) rollout.Call {
 	return rollout.Call{Binding: rollout.Binding{ID: u.GetBinding()}, Args: u.GetArgs()}
 }

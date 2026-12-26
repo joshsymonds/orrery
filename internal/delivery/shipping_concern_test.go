@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -299,5 +300,146 @@ func TestReadThatRunsOutLeavesNothing(t *testing.T) {
 	}
 	if left, statErr := os.Stat(j.Dir); !errors.Is(statErr, os.ErrNotExist) {
 		t.Fatalf("the checkout of the read is still there: %v, %v", left, statErr)
+	}
+}
+
+// A permission for one destination covers no other one, whatever its pattern is.
+func TestEffectsStayAtTheirDestination(t *testing.T) {
+	w := newSite(t)
+	w.set("api", "v1")
+	w.set("web", "v1")
+	w.agree()
+	w.start("list")
+	w.permit("list", "one", &v1.ShippingInstruction{Destination: "service:api"}, "deploy service *")
+	w.propose("list", w.plan("web", w.change("service", "web", "deploy", "v1", "v2")))
+	w.propose("list", w.plan("api", w.change("service", "api", "deploy", "v1", "v2")))
+	w.settle()
+	w.in("list", "web", transitionWaiting, "permitted to deploy service:web")
+	w.in("list", "api", transitionDone, "")
+	w.has("web", "v1")
+}
+
+// Whatever a Release lacks reaches it, also when it was already complete.
+func TestCompleteReleaseTakesUpWhatIsOwedNow(t *testing.T) {
+	complete := func(t *testing.T, resources ...string) *site {
+		t.Helper()
+		w := newSite(t)
+		w.policy = nil
+		w.set("api", "v1")
+		w.agree()
+		w.owing(resources...)
+		w.edit("list", func(s *state) { s.agreement().Artifact = "list" })
+		for id, b := range map[string]*v1.CommandBinding{
+			"tools": {
+				Id: "change", Command: []string{"./tools/change", w.world}, Enforces: true, Synchronous: true,
+				Writes: []*v1.EffectReach{{Kind: "service", Id: "*", Action: "deploy"}},
+			},
+			"reads": {Id: "read", Command: []string{"./tools/read"}},
+		} {
+			w.tell("list", id, &v1.ShippingInstruction{Text: "Use this", Binding: b})
+		}
+		w.permit("list", "go", &v1.ShippingInstruction{}, "deploy service *")
+		w.shipping("api", w.proposal("api", "service", "api", "deploy", "v1", "v2"))
+		w.returns(released)
+		if !w.released("list").Released {
+			t.Fatalf("the service is not released: %v", w.released("list"))
+		}
+		return w
+	}
+	t.Run("a service", func(t *testing.T) {
+		w := complete(t, "service:api")
+		w.set("web", "v1")
+		before := w.count(shipper)
+		w.amend("list", "more", "service:web", v1.AudienceState_AUDIENCE_STATE_REQUIRED)
+		if r := w.released("list"); r.Released || w.count(shipper) != before+1 {
+			t.Fatalf("nobody ships the other service: %v", r)
+		}
+		w.shipping("web", w.proposal("web", "service", "web", "deploy", "v1", "v2"))
+		w.has("web", "v2")
+		if !w.scope("list").Released {
+			t.Fatalf("something is still owed: %v", w.scope("list"))
+		}
+	})
+	t.Run("a file", func(t *testing.T) {
+		w := complete(t, "service:api")
+		w.amend("list", "more", w.target("app"), v1.AudienceState_AUDIENCE_STATE_REQUIRED)
+		if err := w.grant("file", false, "app"); err != nil {
+			t.Fatal(err)
+		}
+		w.settle()
+		w.publish("list")
+		w.settle()
+		w.holds("app", shippedList)
+		if !w.scope("list").Released {
+			t.Fatalf("something is still owed: %v", w.scope("list"))
+		}
+	})
+}
+
+// An incident offers the owner only a grant that Orrery can carry out.
+func TestOfferedGrantIsAccepted(t *testing.T) {
+	for name, artifact := range map[string]string{"with an executable": "list", "without one": ""} {
+		t.Run(name, func(t *testing.T) {
+			w := newSite(t)
+			w.policy = nil
+			w.agree()
+			w.owing(w.target("app"))
+			w.edit("list", func(s *state) {
+				s.agreement().Artifact = artifact
+				delete(s.agreement().Profiles, shipper)
+			})
+			w.returns(blocked)
+			w.settle()
+			offered := w.incident("list").Actions
+			n := slices.IndexFunc(offered, func(a *v1.IncidentAction) bool { return a.GetGrant() != nil })
+			if artifact == "" {
+				if n >= 0 {
+					t.Fatalf("there is nothing to install: %v", offered[n])
+				}
+				return
+			}
+			if n < 0 {
+				t.Fatalf("no grant is offered: %v", w.incident("list"))
+			}
+			if err := w.answers("grant", offered[n]); err != nil {
+				t.Fatal(err)
+			}
+			w.settle()
+			w.publish("list")
+			w.settle()
+			w.holds("app", shippedList)
+		})
+	}
+}
+
+// A correction leaves what is already public in place. The Shipper of that
+// Release can still take it back, and can do nothing else with it.
+func TestCorrectedReleaseCanBeTakenBack(t *testing.T) {
+	w := newSite(t)
+	w.set("api", "v1")
+	w.set("web", "v1")
+	w.agree()
+	w.owing("service:api", "service:web")
+	w.permit("list", "go", &v1.ShippingInstruction{}, "deploy service *", "restore service *")
+	w.shipping("api", w.proposal("api", "service", "api", "deploy", "v1", "v2"))
+	w.has("api", "v2")
+	may := func() bool {
+		s := w.state("list")
+		i := s.invocation(s.release(releaseID).Execution)
+		i.State = running
+		return s.permits(i, &v1.ActRequest{Generation: s.Generation, Action: &v1.ActRequest_Transition{}})
+	}
+	w.edit("list", func(s *state) { s.Changes[0].Candidate = "" })
+	if !may() {
+		t.Fatal("nobody can take back what the corrected Candidate left")
+	}
+	_, err := w.ships("web", w.proposal("web", "service", "web", "deploy", "v1", "v2"))
+	refusedWith(t, err, "while its Candidate stays accepted")
+	back := w.proposal("back", "service", "api", "restore", "v2", "v1")
+	back.Restores = "api"
+	w.shipping("back", back)
+	w.has("api", "v1")
+	if may() {
+		t.Fatal("the Shipper outlives what it could take back")
 	}
 }

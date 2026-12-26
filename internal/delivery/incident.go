@@ -551,7 +551,8 @@ func (s *state) grantable() []string {
 			continue
 		}
 		for _, d := range obligation.Destinations(m.Member) {
-			if filepath.IsAbs(d) && !slices.Contains(out, d) {
+			// Without an executable to install, a grant for a file is refused.
+			if filepath.IsAbs(d) && filepath.IsLocal(s.agreement().Artifact) && !slices.Contains(out, d) {
 				out = append(out, d)
 			}
 		}

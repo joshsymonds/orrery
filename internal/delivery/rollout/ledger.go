@@ -122,6 +122,14 @@ func (l *Ledger) Receipts() []ChangeReceipt {
 	return out
 }
 
+// Standing reports whether something that this release changed is still in place.
+func (l *Ledger) Standing() bool {
+	return slices.ContainsFunc(l.Receipts(), func(r ChangeReceipt) bool {
+		p, _ := l.standing(r.Resource.Key())
+		return p != nil
+	})
+}
+
 // Unconfirmed returns the resources of an audience that no transition has a standing receipt for. It says nothing
 // about health. A later transition of the same resource counts instead of an earlier one.
 func (l *Ledger) Unconfirmed(audience []Resource) []Resource {

@@ -289,6 +289,9 @@ func names(i *v1.ShippingInstruction, change rollout.Change) bool {
 	}
 	return slices.ContainsFunc(i.Effects, func(g *v1.EffectGrant) bool {
 		matched, err := filepath.Match(flat(g.Id), flat(change.ID))
+		if !i.Hold && i.Destination != "" && i.Destination != change.Key() {
+			return false
+		}
 		return g.Kind == change.Kind && g.Action == change.Action && (g.Id == change.ID || err == nil && matched)
 	})
 }

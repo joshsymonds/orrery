@@ -306,7 +306,11 @@ func (s *state) grant(ctx context.Context, op string, g *v1.PublicationGrant, no
 	}
 	a := s.agreement()
 	if err := validateGrant(
-		&v1.AgreeRequest{Artifact: a.Artifact, Profiles: a.Profiles, Destinations: g.Destinations},
+		&v1.AgreeRequest{
+			Artifact: a.Artifact, Destinations: g.Destinations,
+			// This is what its Shipper runs with, whether anybody named that or not.
+			Profiles: map[string]string{shipper: profileFor(a, shipper)},
+		},
 	); err != nil {
 		return err
 	}

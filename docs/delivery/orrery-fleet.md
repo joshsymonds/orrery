@@ -358,7 +358,8 @@ with the real daemon's socket hidden and without a network.
 
 ## What is missing for a live switch
 
-- **Bindings.** `fleet.json` has no `authority`, `probes`, `receiver` or `inbox`, and the policy has no commands. Until the first two are set, every switch
+- **Bindings.** `fleet.json` has no `authority`, `probes`, `receiver` or `inbox`, and the policy has no commands. `vermissian`, the canary, and `gnomon` have no `storage` either. Without it, neither the
+  helper nor the owner can restore the earlier system there. Until the first two are set, every switch
   is refused. Without a receiver, a controller's switch has to be supervised.
 - **Access.** The helper runs as root and reaches other hosts as `joshsymonds`. Whether that user's ssh key works there
   without a login session was not tested. `on HOST observe` shows it. The same is true of `attic push`.
