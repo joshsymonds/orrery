@@ -60,9 +60,10 @@ file is named by the hash of that view. `--host` selects the canary whose record
 canary by default. Only `baseline`, `canary` and `canary-restored` apply to a further canary. The controller's phases
 (`snapshot`, `controller`, `results` and `controller-restored`) belong to the plan's canary.
 
-Every phase of a further canary also claims `after HOST` for each host it names. The claim passes only while that host's
+The `baseline` of a further canary also claims `after HOST` for each host it names. The claim passes only while that host's
 record holds a passed `canary` phase, or for the controller a passed `controller` phase, still before its deadline. Until
-then it is unknown, and so is the whole phase: a missing pass never counts as a pass.
+then it is unknown, and so is the whole phase: a missing pass never counts as a pass. The later phases rest on that
+baseline, so a pass that ages after the switch makes neither the switch nor a restoration unknown.
 
 `--check` with `--operation` and `--rollout` searches the records of every canary for the one window asked for, which is
 why the [rollout helper](#under-the-fleet-supervisor) reads a further canary with the same command as the plan's own. Without

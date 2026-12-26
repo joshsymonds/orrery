@@ -1,6 +1,7 @@
 package integration_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -217,5 +218,41 @@ func TestProbeThirdHost(t *testing.T) {
 	if again := f.answers(t, broken, "failed"); again.Outcome != "failed" {
 		t.Fatalf("the failed window keeps its answer: %+v", again)
 	}
+	// The first canary's pass gets old. That holds up a switch that has not begun, and says nothing about this one.
+	f.ages(t, probeCanary)
 	f.settles(t, f.request("health", "gnomon-1", gnomonHost, shippedBuild).window(2), "passed")
+	f.answers(t, f.request("baseline", "gnomon-2", gnomonHost, shippedBuild), "unknown", "after "+probeCanary)
+}
+
+// ages lets the deadline of the canary phase in one host's record pass.
+func (f *probeFleet) ages(t *testing.T, host string) {
+	t.Helper()
+	paths, err := filepath.Glob(filepath.Join(f.record, "*.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range paths {
+		data, readErr := os.ReadFile(path)
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+		var record map[string]any
+		if err = json.Unmarshal(data, &record); err != nil {
+			t.Fatal(err)
+		}
+		plan, _ := record["plan"].(map[string]any)
+		phases, _ := record["phases"].(map[string]any)
+		attempts, _ := phases["canary"].([]any)
+		if plan["canary"] != host || len(attempts) == 0 {
+			continue
+		}
+		last, _ := attempts[len(attempts)-1].(map[string]any)
+		last["deadline"] = 1
+		if data, err = json.Marshal(record); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, path, string(data), 0o600)
+		return
+	}
+	t.Fatalf("%s has no canary phase on record", host)
 }

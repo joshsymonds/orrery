@@ -593,8 +593,11 @@ echo untracked >untracked
             return [claim(name, UNKNOWN, f"unreadable answer: {err!r}")]
 
     def predecessors(self):
-        """The hosts whose passes a further canary waits for. Until each of them has one, this canary is unknown, never a pass."""
+        """The hosts whose passes a further canary waits for before its switch. Its later phases rest on the baseline that
+        found them. What the hosts before it show since then says nothing about this one."""
         claims = []
+        if self.phase != "baseline":
+            return claims
         for host in self.plan.get("canaries", {}).get(self.canary, {}).get("after", []):
             passed = passed_switch(self.source, self.whole, host)
             claims.append(claim(f"after {host}", PASS if passed else UNKNOWN, "" if passed else f"{host} has no passed switch"))

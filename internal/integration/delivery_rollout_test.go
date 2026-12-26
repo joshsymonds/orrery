@@ -379,8 +379,9 @@ func TestRolloutReplacesItsController(t *testing.T) {
 	r.finishedOnce(t, id, dir)
 	r.finishedOnce(t, placed, placedDir)
 
-	// To look again is a decision on the host, with the same end. Until then a repeated question changes nothing.
-	deadline := r.site.run(t, testHost, nil, "status", own).Switch.Deadline
+	// To look again is a decision on the host. Both decisions have the same end, which a slow machine has to reach too.
+	// Until one is made a repeated question changes nothing.
+	deadline := time.Now().Add(10 * time.Minute).UnixMilli()
 	verify := func(name string) fleetAnswer {
 		r.site.run(t, testHost, fields{"id": name, "action": "verify", "deadline": deadline}, "recover", own)
 		return r.site.settled(t, testHost, own)
