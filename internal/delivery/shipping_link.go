@@ -470,12 +470,13 @@ func (c *Controller) routeHosted(ctx context.Context, host *state, b *v1.Shippin
 		if m == nil {
 			continue
 		}
-		if err = c.restoreOutput(ctx, host, failure); err != nil {
-			return err
+		if problem := c.restoreOutput(ctx, host, failure); problem != nil {
+			return problem
 		}
 		failure.Id = routed
-		if err = c.change(ctx, m.Design, func(s *state) bool { return c.hostedFailure(s, m, failure) }); err != nil {
-			return err
+		record := func(s *state) bool { return c.hostedFailure(s, m, failure) }
+		if problem := c.change(ctx, m.Design, record); problem != nil {
+			return problem
 		}
 	}
 	return nil

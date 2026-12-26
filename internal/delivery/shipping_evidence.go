@@ -26,8 +26,8 @@ func (c *Controller) carryEvidence(ctx context.Context, s, earlier *state) error
 		if err != nil {
 			return err
 		}
-		if err = c.carryFrom(ctx, s, from, changes[id]); err != nil {
-			return err
+		if failure := c.carryFrom(ctx, s, from, changes[id]); failure != nil {
+			return failure
 		}
 	}
 	if earlier == nil {

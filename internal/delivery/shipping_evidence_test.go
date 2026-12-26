@@ -140,44 +140,49 @@ func TestLateHostedFailureFindsAnOpenDesign(t *testing.T) {
 
 // signer stands in for the project's own signing and counts what it was asked to sign.
 type signer struct {
-	y    *yard
 	fail error
 	made []acceptance.Proposal
 }
 
 const signature = "gpgsig -----BEGIN SSH SIGNATURE-----\n example\n -----END SSH SIGNATURE-----\n"
 
-func (g *signer) Suitable(_ context.Context, _, policy, revision string) (bool, error) {
-	if workspace.Object(g.y.t.Context(), g.y.repo, policy, policyFile) == "" {
+func (g *signer) Suitable(ctx context.Context, repository, policy, revision string) (bool, error) {
+	if workspace.Object(ctx, repository, policy, policyFile) == "" {
 		return false, errors.New("no policy at " + policy)
 	}
-	return strings.Contains(g.y.git("cat-file", "commit", revision), "gpgsig "), nil
+	body, err := exec.CommandContext(ctx, "git", "-C", repository, "cat-file", "commit", revision).Output()
+	return strings.Contains(string(body), "gpgsig "), err
 }
 
-func (g *signer) Prepare(_ context.Context, _ string, p acceptance.Proposal) (string, error) {
+func (g *signer) Prepare(ctx context.Context, _ string, p acceptance.Proposal) (string, error) {
 	if g.fail != nil {
 		return "", g.fail
 	}
 	g.made = append(g.made, p)
-	return g.y.sign(p.Tree, append([]string{p.Base}, p.Revision)...), nil
+	return signedCommit(ctx, p.Repository, p.Tree, p.Base, p.Revision)
 }
 
-// sign retains a commit with a signature header, which any other tool would have to verify.
-func (y *yard) sign(tree string, parents ...string) string {
-	y.t.Helper()
+// signedCommit retains a commit with a signature header, which any other tool would have to verify.
+func signedCommit(ctx context.Context, repo, tree string, parents ...string) (string, error) {
 	text := "tree " + tree + "\n"
 	for _, parent := range parents {
 		text += "parent " + parent + "\n"
 	}
 	who := "Owner <owner@example.test> 1700000000 +0000\n"
-	cmd := exec.CommandContext(y.t.Context(), "git", "-C", y.repo, "hash-object", "-t", "commit", "-w", "--stdin")
+	cmd := exec.CommandContext(ctx, "git", "-C", repo, "hash-object", "-t", "commit", "-w", "--stdin")
 	cmd.Stdin = strings.NewReader(text + "author " + who + "committer " + who + signature + "\nRelease\n")
 	out, err := cmd.Output()
 	if err != nil {
-		y.t.Fatal(err)
+		return "", err
 	}
 	revision := strings.TrimSpace(string(out))
-	if err = workspace.Pin(y.t.Context(), y.repo, revision); err != nil {
+	return revision, workspace.Pin(ctx, repo, revision)
+}
+
+func (y *yard) sign(tree string, parents ...string) string {
+	y.t.Helper()
+	revision, err := signedCommit(y.t.Context(), y.repo, tree, parents...)
+	if err != nil {
 		y.t.Fatal(err)
 	}
 	return revision
@@ -190,7 +195,7 @@ func (y *yard) counted(name string) { y.policy["local"] = []string{"echo ran >> 
 func TestSignedCandidateShipsUnchanged(t *testing.T) {
 	y := newYard(t)
 	y.counted("count")
-	g := &signer{y: y}
+	g := new(signer)
 	y.Integrator = g
 	y.agree()
 	plain := y.commit(y.base, map[string]string{"list": shippedList})
@@ -213,7 +218,7 @@ func TestSignedCandidateShipsUnchanged(t *testing.T) {
 func TestUnsignedCandidateIsAcceptedAgainSigned(t *testing.T) {
 	y := newYard(t)
 	y.counted("count")
-	g := &signer{y: y, fail: errors.New("the signing key is away")}
+	g := &signer{fail: errors.New("the signing key is away")}
 	y.Integrator = g
 	y.agree()
 	plain := y.commit(y.base, map[string]string{"list": shippedList})
@@ -264,7 +269,7 @@ func TestUnsignedCandidateIsAcceptedAgainSigned(t *testing.T) {
 func TestCorrectionIsSigned(t *testing.T) {
 	y := newYard(t)
 	y.together()
-	g := &signer{y: y}
+	g := new(signer)
 	y.Integrator = g
 	y.agree()
 	first := y.commit(y.base, map[string]string{"notes": "one\n"})
@@ -395,8 +400,9 @@ func TestMovedMainKeepsTheCorrectionsEvidence(t *testing.T) {
 	y.settle()
 	y.wantStates("dissolved first second; released list; active first second")
 	again := y.lane().Batches[2].Id
-	var got []string
-	for _, o := range y.state(again).Observations {
+	carried := y.state(again).Observations
+	got := make([]string, 0, len(carried))
+	for _, o := range carried {
 		got = append(got, o.Id)
 	}
 	want := []string{

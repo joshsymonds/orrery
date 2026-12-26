@@ -295,16 +295,8 @@ func (c *Controller) assemble(ctx context.Context, s *state) error {
 		return err
 	}
 	made, err := c.integrate(ctx, s, l, acceptance.Plan{ID: b.Id + "-1", Base: s.agreement().Base})
-	if errors.Is(err, acceptance.ErrStale) || errors.Is(err, acceptance.ErrNotAccepted) ||
-		errors.Is(err, acceptance.ErrHeld) || errors.Is(err, acceptance.ErrInput) {
-		return c.unassembled(ctx, s, err)
-	}
-	if errors.Is(err, errUnprepared) {
-		// The owner sees why, and the usual recovery asks again.
-		return errors.Join(err, c.unassembled(ctx, s, err))
-	}
 	if err != nil {
-		return fmt.Errorf("assemble %s: %w", b.Id, err)
+		return c.notAssembled(ctx, s, err)
 	}
 	b.Detail = ""
 	if failure := s.keepLedger(l); failure != nil {
@@ -314,8 +306,8 @@ func (c *Controller) assemble(ctx context.Context, s *state) error {
 	if err != nil {
 		return err
 	}
-	if err = c.carryEvidence(ctx, s, earlier); err != nil {
-		return err
+	if failure := c.carryEvidence(ctx, s, earlier); failure != nil {
+		return failure
 	}
 	if made.Conflict != nil {
 		return c.conflicted(ctx, s, ch, earlier, conflictText(made.Conflict))
@@ -333,6 +325,20 @@ func (c *Controller) assemble(ctx context.Context, s *state) error {
 	c.history(s, controllerActor, "", "assembled", k.Revision, subject(candidateKind, k.Submission.Id))
 	s.beginReview(k, author.Id, "", c.now())
 	return c.save(ctx, s)
+}
+
+// notAssembled tells a problem that somebody has to remove from one that only needs another attempt.
+func (c *Controller) notAssembled(ctx context.Context, s *state, problem error) error {
+	switch {
+	case errors.Is(problem, acceptance.ErrStale), errors.Is(problem, acceptance.ErrNotAccepted),
+		errors.Is(problem, acceptance.ErrHeld), errors.Is(problem, acceptance.ErrInput):
+		return c.unassembled(ctx, s, problem)
+	case errors.Is(problem, errUnprepared):
+		// The owner sees why, and the usual recovery asks again.
+		return errors.Join(problem, c.unassembled(ctx, s, problem))
+	default:
+		return fmt.Errorf("assemble %s: %w", s.id, problem)
+	}
 }
 
 // conflicted has an Engineer make the combination that did not merge.

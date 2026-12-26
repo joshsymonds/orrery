@@ -60,8 +60,8 @@ func (l *Ledger) Propose(ctx context.Context, in Inputs, plan Plan) (Proposal, e
 	if err != nil {
 		return Proposal{}, err
 	}
-	if err = l.admit(ctx, in, plan, x); err != nil {
-		return Proposal{}, err
+	if failure := l.admit(ctx, in, plan, x); failure != nil {
+		return Proposal{}, failure
 	}
 	p := Proposal{
 		ID: plan.ID, Repository: x.subject.Repository, Base: plan.Base, Sources: revisions(x.subject.Sources),
