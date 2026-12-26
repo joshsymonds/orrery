@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { countsOf, narrow, projectWaiting, search, waitOrder } from "./treefilter";
-import { buildTree, type Project, type TreeInput } from "./tree";
+import { buildTree, projectOf, type Project, type TreeInput } from "./tree";
 import { type Row } from "./rows";
 
 const serving = "halyard";
@@ -170,6 +170,12 @@ test("InboxTree search finds a conversation by its state, its host, and its proj
 
 test("InboxTree search returns nothing when no word matches", () => {
   assert.deepEqual(search(searchTree(), ["zebra"]), []);
+});
+
+test("InboxTree search keeps a project held by scheduled work alone, found by its own words", () => {
+  const bare: Project = { ...projectOf("/home/owner/code/tidepool", serving, serving), convos: [], ended: [] };
+  assert.deepEqual(search([bare], ["tidepool"]).map((project) => project.name), ["tidepool"]);
+  assert.deepEqual(search([bare], ["zebra"]), []);
 });
 
 // searchTree is two projects: lighthouse, with alpha and quay in the tree and quay-old behind the ended line, and
