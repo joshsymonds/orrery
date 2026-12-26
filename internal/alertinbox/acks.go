@@ -99,13 +99,15 @@ func (in *Inbox) SeenKey(ctx context.Context, key notice.Key, _ int64) {
 // resolvedReason is the reason an alert is cleared once what it asked for is over.
 const resolvedReason = "resolved"
 
-// Resolve clears the alert with id, because nothing is left to decide about it. An alert that is cleared already, or
-// that no row holds any more, is left as it is.
-func (in *Inbox) Resolve(ctx context.Context, id string) error {
-	if err := in.clear(ctx, id, resolvedReason, ""); err != nil && !errors.Is(err, store.ErrNoAlert) {
-		return err
+// Resolve clears the alert with id, because nothing is left to decide about it. It reports whether the inbox ever took
+// that alert, so a caller whose raise was cut short learns what became of it. An alert that is cleared already is left
+// as it is.
+func (in *Inbox) Resolve(ctx context.Context, id string) (taken bool, err error) {
+	err = in.clear(ctx, id, resolvedReason, "")
+	if errors.Is(err, store.ErrNoAlert) {
+		return false, nil
 	}
-	return nil
+	return err == nil, err
 }
 
 // listenAcks listens for the acks the client inbox's queue reports, for as long as ctx lives. Each acknowledged alert

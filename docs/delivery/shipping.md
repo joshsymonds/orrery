@@ -259,7 +259,8 @@ with the approvals that it `needs` first.
 - **The owner** gets one alert in the [inbox](../reference.md#client-inbox) for each occurrence, on every device, also while
   the Shipper still runs. A combined Release raises one that names every Design. The alert states the outcome
   and never what a command printed. That stays in the record. When the incident ends its alert is cleared. A verified
-  recovery replaces it quietly.
+  recovery replaces it quietly. If a crash cut the raise short and the incident ended before it was repeated, the inbox
+  decides: an alert that it took is cleared in the same way, and one that it never took is not raised any more.
 - **Every member Design** links the same incident before anything is Released. For each stop its
   Director is started or notified once, when no Shipper works on the Release any more, and again when the software was
   taken back. The other conditions start nobody.

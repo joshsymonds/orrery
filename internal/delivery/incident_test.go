@@ -337,6 +337,121 @@ func TestCrashAroundTheAlert(t *testing.T) {
 	}
 }
 
+// lose raises the first alert of list through an inbox whose answer never arrives.
+func (y *yard) lose(alerts Alerts) {
+	y.t.Helper()
+	y.restart(alerts)
+	if err := y.shipments(y.t.Context(), y.state("list")); err == nil {
+		y.t.Fatal("the lost alert went unnoticed")
+	}
+}
+
+// A Release can recover after a crash and before the raise is repeated. The
+// inbox then decides what is left: an alert that it took is cleared on the
+// devices and replaced quietly, and one that it never took stays unsaid. The
+// next occurrence still rings.
+func TestRecoveryBeforeTheRetry(t *testing.T) {
+	t.Parallel()
+	for name, after := range map[string]bool{"before the inbox": false, "after the inbox": true} {
+		t.Run(name, func(t *testing.T) {
+			y := newYard(t)
+			in := y.alerted()
+			y.staged("app", "rest")
+			ready := y.fails()
+			y.part("rest", "verify")["checks"] = []any{map[string]any{
+				"name": "smoke", "argv": []string{"/bin/sh", "-c", "exit 1"},
+			}}
+			y.singleton(shippedList, "app", "rest")
+			y.tell("list", "later", &v1.ShippingInstruction{Text: "Later", Hold: true, Destination: y.target("rest")})
+			y.publish("list")
+			y.lose(&deaf{receiver: in, after: after})
+			alert, rang := y.incident("list").Alert, 0
+			if after {
+				rang = 1
+				if err := in.AckAlerts(t.Context(), clientinbox.Caller{Device: "phone"}, []*orreryv1.AlertAck{{
+					AlertId: alert, State: orreryv1.AlertAckState_ALERT_ACK_STATE_DELIVERED,
+				}}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			in.wantPages(rang)
+
+			// The canary recovers and the next stage stops while the inbox is out of reach.
+			y.restart(nil)
+			if err := os.WriteFile(ready, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := y.answers("again", action(t, y.incident("list"), "retry verification")); err != nil {
+				t.Fatal(err)
+			}
+			y.settle()
+			y.tell("list", "now", &v1.ShippingInstruction{Text: "Now", Withdraw: "later"})
+			y.settle()
+			all := y.state("list").Incidents
+			if len(all) != 2 || !all[0].Recovered || all[0].Alerted != 0 || all[0].Settled != 0 ||
+				all[1].Resolved != 0 {
+				t.Fatalf("want an unconfirmed recovery and a new stop: %v", all)
+			}
+
+			// The first pass that reaches the inbox is lost as well.
+			y.lose(&deaf{receiver: in, after: after})
+			for range 2 {
+				y.restart(in)
+				y.settle()
+			}
+			in.wantPages(rang + 1)
+			if a := in.one(); a.Id != all[1].Alert {
+				t.Errorf("want the later stop as the only alert, got %v", a)
+			}
+			quiet := slices.DeleteFunc(in.open(), func(a *orreryv1.Alert) bool { return !a.Quiet })
+			if len(quiet) != rang || after && !strings.Contains(quiet[0].Title, "recovered") {
+				t.Errorf("want %d quiet recoveries, got %v", rang, quiet)
+			}
+			if clears := in.relay.Clears(); len(clears) != rang || after && clears[0].Clear.ID != alert {
+				t.Errorf("want %d clears of the phone's notification, got %v", rang, clears)
+			}
+			cleared := 0
+			for _, q := range in.queue.Items() {
+				switch {
+				case q.Item.Item != alert:
+				case q.Item.Kind == clientinbox.ItemCleared && q.Item.Device == "phone":
+					cleared++
+				case q.Item.Device == "web" && !q.Settled:
+					t.Errorf("the web page still gets the old alert: %v", q)
+				}
+			}
+			if cleared != rang {
+				t.Errorf("the phone was told %d times that the alert is over, want %d", cleared, rang)
+			}
+		})
+	}
+}
+
+// An answer that arrives before the raise is repeated clears the alert too.
+// Nothing recovered, so nothing replaces it.
+func TestAnswerBeforeTheRetry(t *testing.T) {
+	y := newYard(t)
+	in := y.alerted()
+	y.agree()
+	y.design("list", y.commit(y.base, map[string]string{"list": shippedList}), func(d *v1.Design) {
+		d.Agreements[0].Destinations = nil
+		d.Changes[0].Commission.Target = released
+	})
+	y.lose(&deaf{receiver: in, after: true})
+	if a := in.one(); a.Id != y.incident("list").Alert {
+		t.Fatalf("the inbox did not take the alert: %v", a)
+	}
+	if err := y.grant("yes", false, "app"); err != nil {
+		t.Fatal(err)
+	}
+	y.restart(in)
+	y.settle()
+	if i := y.incident("list"); i.Resolved == 0 || i.Settled == 0 || len(in.open()) != 0 {
+		t.Fatalf("the grant leaves a stale alert: %v %v", i, in.open())
+	}
+	in.wantPages(1)
+}
+
 // A decision taken on a stale device changes nothing, and each new failure
 // after a decision is a new occurrence.
 func TestStaleAnswerIsRefused(t *testing.T) {

@@ -825,8 +825,8 @@ func (s *state) armed(d *v1.IndependentDelivery, recorded *rollout.State) (strin
 // Alerts is the owner's inbox. Raising the same alert ID again changes nothing.
 type Alerts interface {
 	Raise(ctx context.Context, a alertinbox.Alert, settled func()) error
-	// Resolve ends an alert that asks for nothing any more.
-	Resolve(ctx context.Context, id string) error
+	// Resolve ends an alert that asks for nothing any more, and reports whether the inbox ever took it.
+	Resolve(ctx context.Context, id string) (taken bool, err error)
 }
 
 // alertOwner passes on what the inbox has not recorded yet. A crash after the
@@ -862,19 +862,18 @@ func (c *Controller) alertOwner(ctx context.Context, s *state) error {
 	return c.save(ctx, s)
 }
 
-// settleAlert ends the alert of a resolved incident. A recovery is worth
-// knowing, so it replaces the alert quietly.
+// settleAlert ends the alert of a resolved incident. A raise that was cut short
+// can have reached the inbox, so the inbox says whether there is one and not
+// this record. A recovery is worth knowing, so it replaces the alert quietly.
 func (c *Controller) settleAlert(ctx context.Context, i *v1.ReleaseIncident) error {
-	if i.Alerted == 0 {
-		return nil
-	}
-	if err := c.Alerts.Resolve(ctx, i.Alert); err != nil {
+	taken, err := c.Alerts.Resolve(ctx, i.Alert)
+	if err != nil {
 		return fmt.Errorf("clear the owner's alert: %w", err)
 	}
-	if !i.Recovered {
+	if !taken || !i.Recovered {
 		return nil
 	}
-	if err := c.Alerts.Raise(ctx, incidentRecovery(i), func() {}); err != nil {
+	if err = c.Alerts.Raise(ctx, incidentRecovery(i), func() {}); err != nil {
 		return fmt.Errorf("tell the owner of the recovery: %w", err)
 	}
 	return nil

@@ -243,6 +243,8 @@ of the source.
 | TestSharedRecoveryReachesEveryMember | Control: the same defect as the journey, with the order of the passes forced | Every member records the verified recovery |
 | TestDissolvedBatchEndsItsIncident | Failed first: members kept a wait of a batch that was gone. | Host, members and inbox all end it |
 | TestCrashAroundTheAlert | Controls: a new alert ID for each raise, and an alert counted before the inbox confirmed it | One alert after a crash on either side of the inbox |
+| TestRecoveryBeforeTheRetry | Failed first after the inbox took the alert: it stayed open beside the next one. Control: without the inbox's answer, a recovery is told of a stop that nobody heard of. | The Release recovers before the raise is repeated, and the first settlement is lost too. The phone gets one clear and one quiet recovery. An alert the inbox never took stays unsaid. The next stop rings once. |
+| TestAnswerBeforeTheRetry | Failed first: the alert stayed open after the grant. | A grant that arrives before the raise is repeated clears the alert, and nothing replaces it. |
 | TestStaleAnswerIsRefused | Control: without the check of the incident only the guard on the rollout remains, which also refuses. | The owner and the Shipper are both refused. A new failure is a new occurrence. |
 | TestPublishedPinKeepsItsWarning | Control: without exposures the alert ends with the canary. | The pin needs its own approval. The warning stays after the canary was restored and ends with the pin's verified reversal. |
 | TestPartitionAloneRestoresNothing | No control | A report without a stop offers no restoration and changes no destination. |
@@ -286,7 +288,7 @@ had the behavior already, and otherwise failed first, as listed below the table.
 | Session continuity | TestRolloutReplacesItsController, TestProbeSessionContinuity, TestProbeLostHolder |
 | Health and closure | TestUnhealthyReleaseWakesItsDirectorOnce, TestLateHostedFailureFindsAnOpenDesign, TestShippingUnhealthyRelease |
 | Promotion decision | TestProbePromotion, TestShipperPromotesOnlyHealthy, TestDeliveryFleetPromotion, TestRolloutRestoresItsCanary |
-| Alert delivery | TestShippingIncidentAlert, TestCrashAroundTheAlert, TestSharedStopAlertsOnce, TestStaleAnswerIsRefused |
+| Alert delivery | TestShippingIncidentAlert, TestCrashAroundTheAlert, TestRecoveryBeforeTheRetry, TestAnswerBeforeTheRetry, TestSharedStopAlertsOnce, TestStaleAnswerIsRefused |
 | Controller outage | TestShippingIncidentOutage, TestDeliveryFleetOutage, TestDeliveryFleetPartition |
 
 What the assembled parts showed first, before their correction:
