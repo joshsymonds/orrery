@@ -1,5 +1,6 @@
 package io.github.joshsymonds.orrery.ui
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
@@ -11,7 +12,6 @@ import androidx.compose.ui.test.performTouchInput
 import com.connectrpc.Code
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import io.github.joshsymonds.orrery.api.OrreryClient
-import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.gen.orrery.v1.ArchiveRequest
@@ -152,14 +152,18 @@ class InboxTreeSheetTest {
     private fun setScreen(server: FakeOrreryServer) {
         // Made once, outside the composition, so a recomposition does not hand the screen a client it has not read with.
         val client = OrreryClient(server.baseUrl)
+        // A late usage band can move the row during a long press. Keep these sheet tests on a fixed layout.
+        val usage = UsageReadEnvironment(whileStarted = {})
         composeRule.setContent {
-            PaneListScreen(
-                client = client,
-                onOpenPane = {},
-                onStartedSession = {},
-                onOpenSettings = {},
-                now = { NOW },
-            )
+            CompositionLocalProvider(LocalUsageReadEnvironment provides usage) {
+                PaneListScreen(
+                    client = client,
+                    onOpenPane = {},
+                    onStartedSession = {},
+                    onOpenSettings = {},
+                    now = { NOW },
+                )
+            }
         }
     }
 
@@ -167,15 +171,13 @@ class InboxTreeSheetTest {
         composeRule.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().size
 
     private fun awaitTag(tag: String) {
-        composeRule.awaitUntil { countNodes(tag) > 0 }
+        composeRule.awaitUntil("the $tag node appears") { countNodes(tag) > 0 }
     }
 
     private fun requestsTo(server: FakeOrreryServer, path: String): Int = server.requests.count { it.rawPath == path }
 
     /** Opens the sheet of the row [tag] with a long press on it. */
     private fun longPress(tag: String) {
-        // Rows can now arrive before the band above them. Let it settle before targeting screen coordinates.
-        composeRule.awaitUntil { Quiescence.inFlight() == null }
         composeRule.onNodeWithTag(tag, useUnmergedTree = true).performTouchInput { longClick() }
     }
 
