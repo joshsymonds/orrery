@@ -94,6 +94,14 @@ class Rollout:
             raise Stop(f"{words}: {answer.get('reason')}")
         return answer
 
+    def attempt(self, *words, request=None):
+        """A command whose effect may have happened before its answer was lost. An unreadable answer is unknown, which
+        waits for the status of the operation instead of stopping the rollout."""
+        try:
+            return self.ask(*words, request=request)
+        except Stop as stop:
+            return {"outcome": "offline", "reason": str(stop)}
+
     def until(self, look, ready, end):
         """Repeats a look that has to wait, until a moment. The last answer counts."""
         while True:
@@ -174,9 +182,10 @@ def switch(run, operation, words):
         if armed["outcome"] != "armed":
             raise Stop(f"the watch on {words.watch} is {armed['outcome']}: {armed.get('reason', '')}")
     operation.in_time()
-    answer = run.ask("on", host, "switch", request=request)
-    if answer["outcome"] in ("refused", "offline"):
+    answer = run.attempt("on", host, "switch", request=request)
+    if answer["outcome"] == "refused":
         raise Stop(f"{host} did not take the switch: {answer.get('reason', '')}")
+    # Offline is not a refusal: the switch may have been stored and its supervisor started before the answer was lost.
     return settled(run, host, request)
 
 
@@ -188,9 +197,12 @@ def earlier(run, rollout, host):
 
 
 def settled(run, host, request):
-    """Waits for the supervisor, which works without this program. A host that is away is asked again."""
+    """Waits for the supervisor, which works without this program. A host that is away, or whose answer cannot be read, is
+    asked again until the deadline. Only then does the last answer, offline, wait the caller."""
     end = request["deadline"] / 1000 + GRACE
-    return run.until(lambda: run.ask("on", host, "status", request["id"]), lambda a: a["outcome"] not in ("running", "offline"), end)
+    return run.until(
+        lambda: run.attempt("on", host, "status", request["id"]),
+        lambda a: a["outcome"] not in ("running", "offline"), end)
 
 
 def restore(run, operation, rollout, schemas):

@@ -30,7 +30,10 @@ orrery-fleet --host vermissian on ultraviolet status v0.97.0-ultraviolet
 | 1 | The helper itself failed | `error` |
 
 `--host` is the host that the command runs on. `on HOST` runs it there through the host's `reach` command.
-`offline` says only that the host was not reached.
+`offline` says only that the host was not reached. For `switch` it does not say that the switch was not accepted: the
+connection may have been lost after the receipt was stored and the supervisor started. The helper therefore reads the
+operation's `status` until its deadline, and an unreadable answer counts as `offline`, never as a refusal. Only `refused`
+stops a switch.
 
 | Command | Request | What it does |
 |---|---|---|
