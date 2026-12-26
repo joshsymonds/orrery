@@ -106,7 +106,7 @@ A publication grant adds `artifact`, a repository-relative executable tracked in
 absolute local filenames in existing private directories. Each installation can replace the regular file
 at that path. Omit destinations to withhold publication. A submission can select a subset. Give the
 Shipper a profile explicitly in `profiles`. Other keys and defaults are Director (`astra-high`),
-Engineer (`opus-high`), Implementer (`haiku-medium`) and Reviewer (`opus-high`). Choose names available
+Engineer (`astra-high`), Implementer (`astra-medium`) and Reviewer (`astra-high`). Choose names available
 in the controller's role definitions. A missing profile is a launch failure.
 
 If the agreement names the artifact and Shipper but withholds destinations, you can
