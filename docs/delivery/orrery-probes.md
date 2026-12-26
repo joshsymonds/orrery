@@ -12,7 +12,8 @@ supervisor that runs the probe must therefore be started by the owner or by a se
 delivery role. What a policy runs [reads the recorded verdict](#under-a-shipping-policy) instead.
 
 ```sh
-orrery-probe PHASE --plan PLAN --record RECORD [--attempt NAME] [--deadline UNIX] [--check]
+orrery-probe PHASE --plan PLAN --record RECORD [--attempt NAME] [--deadline UNIX]
+orrery-probe PHASE --plan PLAN --record RECORD --check [--operation ID --rollout ID [--window N]]
 orrery-probe supervise --plan PLAN --record RECORD <REQUEST
 ```
 
@@ -73,13 +74,14 @@ the controller's socket are.
 
 ```json
 {"phase": "baseline", "operation": "switch-8", "rollout": "rollout-3", "host": "controller",
- "package": "/nix/store/…-orrery", "revision": "<full commit>", "since": 1798250000000, "deadline": 1798250300000,
+ "package": "/nix/store/…-orrery", "revision": "<full commit>", "window": 0, "since": 1798250000000, "deadline": 1798250300000,
  "after": [{"host": "builder", "operation": "switch-7", "outcome": "healthy", "settled": 1798249900000, "seen": 1798249990000}]}
 ```
 
 `package` is the real store path of the Orrery package, not the system closure. `host` is Orrery's name. Times are Unix
-milliseconds. The answer repeats every field but `rollout`, `since` and `after`, and adds `outcome`, `detail` and
-`observed`. The probe needs `after` only for the controller's `baseline`, and reads neither `settled` nor `seen`.
+milliseconds. `window` is a whole number from 0, and 0 if left out. The answer repeats every field but `rollout`,
+`since` and `after`, and adds `outcome`, `detail` and `observed`. The probe needs
+`after` only for the controller's `baseline`, and reads neither `settled` nor `seen`.
 
 | Request | On the canary | On the controller |
 |---|---|---|
@@ -95,13 +97,23 @@ no verdict. The supervisor reads it, a broken `ssh` connection or a killed probe
 began, and every fact in it is at least that recent. The first look waits until `since` if this host's clock is behind.
 Clocks that differ by more than a phase's window leave only missing answers.
 
-**Asking again.** A supervisor that restarts repeats its request with the same `since` and `deadline`. A decided request
-returns its original answer with its original `observed`, also after a lost reply or the deadline. An undecided one
-continues and finds the command it sent. The same operation and phase with anything else changed is refused.
+**Asking again.** The rollout, operation, phase and window identify a request. A supervisor that restarts repeats it with
+the same `since` and `deadline`. A decided request returns its original answer with its original `observed`, also after a
+lost reply or the deadline. An undecided one continues and finds the command it sent. The same window with another time,
+package or revision is refused.
 
-**Verifying again.** Only `health` may be asked again under its operation, with a later `since` and a deadline of its own.
-It looks at everything afresh, sends a fresh command and compares with the same baseline. The earlier window keeps its
-answer. A window that is still open and undecided cannot be replaced, since that would extend the wait.
+**Another window.** A decision to verify or to resume begins one, with a higher number than the operation used for that
+phase before. It may keep both times of the last one. The probe looks at everything afresh, sends a command with an ID of
+its own and never answers with an earlier verdict. An earlier window keeps its answer. If it was undecided, it stays
+`unknown` and is not looked at again. A window only tells requests apart. It gives no permission to switch or restore.
+
+| Phase | What another window compares with |
+|---|---|
+| `health`, `restored` | The operation's latest baseline that passed. A later one that did not pass changes nothing. |
+| `baseline` | The operation's earlier baseline too. Software other than what ran then fails, and so does work that was lost since. |
+
+The canary's evidence belongs to one process of the old controller. If the controller was restarted since, as by a
+restoration, its `baseline` fails in every window. That rollout begins again with a new operation of the canary.
 
 **What a request may name.** `baseline` and `health` must name the package and revision that the plan gives the host, so
 `baseline` names the target while the earlier software still runs.
@@ -111,9 +123,10 @@ switch with its outcome now, then whatever else is wrong.
 
 **From the canary to the controller.** The two operations have different names and share the plan and the rollout. Nothing
 is read from the canary's disk. `after` must name one operation of the canary as `healthy`, and the latest canary attempt
-in this plan's record must belong to that operation and rollout. The controller's `baseline` then asks the canary's kernel
-for the same process, and the controller for its registration and the original receipts. If the record holds a failure, the
-answer is `failed` with that operation and its original time. Any other disagreement gets no verdict.
+in this plan's record, whatever its window, must belong to that operation and rollout. The controller's `baseline` then
+asks the canary's kernel for the same process, and the controller for its registration and the original receipts. If the
+record holds a failure, the answer is `failed` with that operation and its original time. Any other disagreement gets no
+verdict.
 
 **Outstanding work.** `health` on the controller compares every session and command of the snapshot. A lost or repeated
 result fails. Work that still runs in its original process passes and is named in `detail`, so a long turn does not hold
@@ -192,6 +205,16 @@ probe. `--check` makes no call and looks at nothing. It reads the latest verdict
  "argv": ["/path/orrery-probe", "canary", "--plan", "/path/plan.json", "--record", "/path/record.json", "--check"]}
 ```
 
+Without more it reads the latest attempt of the phase, whoever asked for it. For a supervised switch, name the one that the
+stage needs. `PHASE` is still the probe's name for it, such as `canary` for the canary's `health`:
+
+```sh
+orrery-probe canary --plan PLAN --record RECORDS --check --operation switch-7 --rollout rollout-3 --window 2
+```
+
+`--window` is 0 unless given. If the latest attempt belongs to another operation, rollout or window, the output is empty.
+So a pass no longer counts once a later window began.
+
 A failure exits 1 with its reasons. An undecided attempt, a missing record and a pass whose deadline has gone by print
 nothing and exit 0, which Shipping reads as unknown. With `retrySeconds` in the policy, Shipping waits for a verdict that
 is still being established.
@@ -219,8 +242,8 @@ scripts/in-devenv -c "TMPDIR=/var/tmp go test -count=1 -timeout=8m -run TestProb
 | Journey | Shows |
 |---|---|
 | `TestProbeSessionContinuity` | Two sessions on different hosts, a Director, a remote command and an open Release survive the switch, and a third session completes during it. Each result arrives once. A stopped controller is unknown. A repeated result, another store and another receipt fail. |
-| `TestProbeLostHolder` | A holder dies during a supervised switch. Fresh remote commands pass and the session reads `done`. The phase fails, and so does a new attempt. The restored controller has the right identity and still fails for the lost session. |
-| `TestProbeSupervised` | A stand-in for the fleet's supervisor drives both hosts through their configured commands. Wrong, expired, reordered and session requests and another plan's record get no verdict. A failed canary fails the controller's `baseline`, and another predecessor or rollout gets no verdict. A second `health` window is answered afresh and cannot replace an open one. A restoration passes only with the earlier package and the failed command working. A silent canary stays unknown. Repeated calls send one command and return the original answers. |
+| `TestProbeLostHolder` | A holder dies during a supervised switch. Fresh remote commands pass and the session reads `done`. The phase fails, and so do another window and a new attempt. A holder that dies before a resumed activation fails its `baseline`. The restored controller has the right identity and still fails for the lost session. |
+| `TestProbeSupervised` | A stand-in for the fleet's supervisor drives both hosts through their configured commands. Wrong, expired, reordered and session requests and another plan's record get no verdict. A failed canary fails the controller's `baseline`, and another predecessor or rollout gets no verdict. Another window with the same bounds is answered afresh by a command of its own, for `health`, `restored` and `baseline`, and every earlier answer stays. `--check` reads only the window it names. A restoration passes only with the earlier package and the failed command working. A silent canary stays unknown. Repeated calls send one command and return the original answers. |
 | `TestProbePromotion` | A Shipping stage that reads the verdict promotes only the healthy canary. A session cannot run the probe. A wrong hash or revision, an absent package, an unreachable host, a broken baseline, a stale process, a delayed registration, a failed remote command, a silent node and an incompatible protocol do not promote. A probe killed while it waits keeps its deadline. |
 
 The journeys use a stand-in that enforces the supervisor's contract, not the supervisor itself. Both hosts are process
