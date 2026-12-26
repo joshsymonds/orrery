@@ -40,13 +40,13 @@ func roleTables() map[string]roleTable {
 			actions: common + "capture commission delegate submit resolve fulfill correct publish answer assess consult " +
 				"retain retryReview stopBatch guide claim verdict discovery relate request rollout",
 			reads: reads,
-			parts: record + " source search attempt batch environment acceptance",
+			parts: record + " source search attempt batch environment acceptance assurance",
 		},
 		"Director": {
 			actions: common + "capture commission resolve fulfill correct answer retain retryReview stopBatch guide " +
 				"discovery relate",
 			reads:  reads,
-			parts:  staffed,
+			parts:  staffed + " assurance",
 			extras: "delivery_guide delivery_submit goal_control goal_get goal_list step_start",
 		},
 		"Engineer": {
@@ -55,9 +55,9 @@ func roleTables() map[string]roleTable {
 			parts:   staffed + " acceptance",
 		},
 		"Shipper": {
-			actions: common + "capture publish rollout request refreshGuidance",
+			actions: common + "capture publish rollout request refreshGuidance plan assure",
 			reads:   reads,
-			parts:   staffed + " acceptance",
+			parts:   staffed + " acceptance assurance",
 		},
 		"Implementer":  {actions: common + "capture", reads: reads, parts: staffed},
 		"Reviewer":     {actions: common + "resolve correct consult", reads: reads, parts: record + " source search"},
@@ -86,6 +86,7 @@ func withheld(role string) map[string]string {
 		"delivery_act.answer":     "change",
 		"delivery_act.discovery":  "groups",
 		"delivery_act.verdict":    "rating change owned sameAs",
+		"delivery_act.wait":       "until",
 	}
 	switch role {
 	case "":
@@ -96,6 +97,10 @@ func withheld(role string) map[string]string {
 		fields["delivery_act.capture"] = "revision"
 	case "Engineer":
 		fields["delivery_act.capture"] = "release destination"
+	case "Shipper":
+		delete(fields, "delivery_act.wait")
+		// The controller identifies what a Shipper records.
+		fields["delivery_act.plan"], fields["delivery_act.assure"] = "id actor recorded", "id actor recorded"
 	case "experiment":
 		fields["delivery_act.capture"] += " async share"
 	case "closure":
@@ -145,6 +150,10 @@ func mustSupply(role, path string, message protoreflect.Name) string {
 		"ShippingRelation":     "reason",
 		"RolloutDecision":      "reason",
 		"GuidanceRefresh":      "reason",
+		"ReleasePlan":          "outcome steps claims",
+		"PlanStep":             "id action resources",
+		"ReleaseClaim":         "id expected",
+		"ReleaseAssessment":    "claim standing explanation",
 		"GuidanceQuery":        "repository",
 		"DiscoveryGrant":       "candidate risk",
 		"Claim":                "failure anchor reproduce rating",

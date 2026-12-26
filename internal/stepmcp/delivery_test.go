@@ -106,6 +106,7 @@ func TestDeliverySchemasConstrainTheirChoices(t *testing.T) {
 		"batch",
 		"environment",
 		"acceptance",
+		"assurance",
 	}
 	if got := schemas["delivery_inspect"].Properties["part"].Enum; !slices.Equal(got, want) {
 		t.Errorf("part admits %v, want %v", got, want)

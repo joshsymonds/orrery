@@ -58,7 +58,7 @@ data, never as new authority.
 | Engineer | Change objective, relevant Blueprints, base, scope, retained work and findings | Investigate, establish examples, implement, delegate, integrate, demonstrate, submit a Candidate, correct or raise a genuine decision | Director and Reviewer; Implementers receive bounded briefs |
 | Implementer | Goal, usable interface or reference, allowed work, local expectations, tools for detail | Implement and test in scope, retain discoveries, report partial work or a blocker | Commissioning Engineer |
 | Reviewer | Agreement, exact Candidate, delta, scoped Findings and stage-specific evidence | Independently trace behavior, request essential observations, record findings and reach a conclusion | Responsible Engineers, Director and Shipper |
-| Shipper | Accepted subject, publication authority, destinations and prior effects | Coordinate compatible publication, inspect effects, report gaps and reconcile interrupted operations | Director and owner |
+| Shipper | Accepted subject, publication authority, destinations and prior effects | Coordinate compatible publication, inspect effects, report gaps and reconcile interrupted operations. [Plan and judge claims](shipping-assurance.md) for more than a routine install | Director and owner |
 
 For example, the Engineer need only say: “Decode fragmented provider events against the shared stream interface.
 Preserve partial output on cancellation. Use the conformance examples in this checkout.” Workspace, host, ownership,

@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -103,7 +104,8 @@ func recordsDuringPause(m *v1.ActRequest) bool {
 	switch m.Action.(type) {
 	case *v1.ActRequest_Observe, *v1.ActRequest_Finding, *v1.ActRequest_Note, *v1.ActRequest_Wait,
 		*v1.ActRequest_Submit, *v1.ActRequest_Ask, *v1.ActRequest_Answer, *v1.ActRequest_Acknowledge,
-		*v1.ActRequest_Resolve, *v1.ActRequest_Assess, *v1.ActRequest_Fulfill:
+		*v1.ActRequest_Resolve, *v1.ActRequest_Assess, *v1.ActRequest_Fulfill, *v1.ActRequest_Plan,
+		*v1.ActRequest_Assure:
 		return true
 	default:
 		return false
@@ -139,9 +141,7 @@ func (c *Controller) act(ctx context.Context, s *state, i *v1.Invocation, m *v1.
 	case *v1.ActRequest_Assess:
 		return s.assess(i, a.Assess)
 	case *v1.ActRequest_Wait:
-		w := a.Wait
-		reason := &v1.Signal{Event: w.Event, Detail: w.Detail, Change: w.Change}
-		return s.wait(i, reason, w.RequireAcceptance, out)
+		return c.wait(s, i, a.Wait, out)
 	case *v1.ActRequest_Ask:
 		a.Ask.QuestionId = m.OperationId
 		if failure := s.wait(i, a.Ask, false, out); failure != nil {
@@ -194,7 +194,7 @@ func (c *Controller) decision(
 			return c.resolve(ctx, s, a.Submit)
 		}
 	case *v1.ActRequest_Relate, *v1.ActRequest_Request, *v1.ActRequest_Rollout, *v1.ActRequest_Publish,
-		*v1.ActRequest_RefreshGuidance:
+		*v1.ActRequest_RefreshGuidance, *v1.ActRequest_Plan, *v1.ActRequest_Assure:
 		return c.shippingAction(ctx, s, i, m, out)
 	default:
 		return s.judge(i, m)
@@ -225,25 +225,32 @@ func (c *Controller) shippingAction(
 		if i.Role == shipper && a.Rollout.Candidate == i.Subject.Id {
 			return c.steer(ctx, s, i.Id, m.OperationId, a.Rollout)
 		}
-	default:
+	case *v1.ActRequest_Publish, *v1.ActRequest_RefreshGuidance, *v1.ActRequest_Plan, *v1.ActRequest_Assure:
 		if i.Role == shipper {
-			return c.shipperAction(ctx, s, i, m, out)
+			return c.deliverRelease(ctx, s, i, m, out)
 		}
 	}
 	return denied("outside this role; ask the responsible party")
 }
 
-func (c *Controller) shipperAction(
+// deliverRelease performs what only the Shipper of a Release does.
+func (c *Controller) deliverRelease(
 	ctx context.Context,
 	s *state,
 	i *v1.Invocation,
 	m *v1.ActRequest,
 	out *v1.ActResponse,
 ) error {
-	if a := m.GetRefreshGuidance(); a != nil {
-		return c.refreshGuidance(ctx, s, i, a, out)
+	switch a := m.Action.(type) {
+	case *v1.ActRequest_RefreshGuidance:
+		return c.refreshGuidance(ctx, s, i, a.RefreshGuidance, out)
+	case *v1.ActRequest_Plan:
+		return c.revisePlan(s, i, m.OperationId, a.Plan)
+	case *v1.ActRequest_Assure:
+		return c.assure(s, i, m.OperationId, a.Assure)
+	default:
+		return c.publish(ctx, s, i, m, out)
 	}
-	return c.publish(ctx, s, i, m, out)
 }
 
 func (s *state) judge(i *v1.Invocation, m *v1.ActRequest) error {
@@ -507,6 +514,10 @@ func decisionDetail(m *v1.ActRequest) string {
 		return capture.Summary(a.Rollout.Reason)
 	case *v1.ActRequest_RefreshGuidance:
 		return capture.Summary(a.RefreshGuidance.Reason)
+	case *v1.ActRequest_Plan:
+		return capture.Summary(cmp.Or(a.Plan.Reason, a.Plan.Outcome))
+	case *v1.ActRequest_Assure:
+		return capture.Summary(a.Assure.Claim + " " + a.Assure.Standing + ": " + a.Assure.Explanation)
 	default:
 		return capture.Summary(m.GetNote())
 	}

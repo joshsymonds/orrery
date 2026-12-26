@@ -41,6 +41,10 @@ const (
 	guidancePart    = "guidance"
 	refreshField    = "refreshGuidance"
 	reasonField     = "reason"
+	directorRole    = "Director"
+	claimField      = "claim"
+	planField       = "plan"
+	assureField     = "assure"
 )
 
 // deliveryRequired returns the fields each Delivery message must carry to mean anything, by message and JSON name. The
@@ -75,6 +79,10 @@ func deliveryRequired() map[protoreflect.Name][]string {
 		"RolloutDecision":      {reasonField},
 		"GuidanceRefresh":      {reasonField},
 		"GuidanceQuery":        {"repository"},
+		"ReleasePlan":          {"outcome", "steps", "claims"},
+		"PlanStep":             {"id", "action", "resources"},
+		"ReleaseClaim":         {"id", "expected"},
+		"ReleaseAssessment":    {claimField, "standing", explanation},
 		"DiscoveryGrant": {
 			"candidate",
 			"risk",
@@ -132,11 +140,7 @@ func messageSchema(message protoreflect.MessageDescriptor, role string) (map[str
 	notes := deliveryNotes()
 	for i := range message.Fields().Len() {
 		field := message.Fields().Get(i)
-		switch field.JSONName() {
-		case "checks", "retryCheck", "retryChecks", guidancePart: // delivery_guide carries the query on its own.
-			continue
-		}
-		if !listed(message, role, field.JSONName()) {
+		if hidden(role, field.JSONName()) {
 			continue
 		}
 		property, err := fieldSchema(field)
@@ -179,6 +183,15 @@ func actionInputs(schema map[string]any, action, role string) {
 		delete(fields, "actor")
 	case "rollout":
 		delete(fields, "candidate")
+	case "wait":
+		if role != shipperRole {
+			delete(fields, "until")
+		}
+	case planField, assureField:
+		// The controller identifies what a Shipper records.
+		for _, name := range []string{"id", "actor", "recorded"} {
+			delete(fields, name)
+		}
 	}
 	if role == "" {
 		return
@@ -205,7 +218,7 @@ func roleInputs(schema, fields map[string]any, action, role string) {
 			delete(fields, "share")
 			delete(fields, "async")
 		}
-		if role != "Director" {
+		if role != directorRole {
 			delete(fields, "destination")
 			delete(fields, "release")
 		}
@@ -298,17 +311,16 @@ func reviewStage(role string) bool {
 }
 
 func offered(role, name string) bool {
-	const director = "Director"
 	if reviewStage(role) {
 		return reviewField(role, name)
 	}
 	switch name {
 	case captureField:
 		return !legacyReviewer(role)
-	case "claim", verdictField:
+	case claimField, verdictField:
 		return false
 	case discoveryRole, "guide", "commission", "fulfill", "retain":
-		return role == director
+		return role == directorRole
 	case "submit", "assess", "delegate":
 		return role == engineerRole
 	case "consult":
@@ -316,9 +328,9 @@ func offered(role, name string) bool {
 	case "publish", "rollout", "request", refreshField:
 		return releaseField(role, name)
 	case answerKey, "relate", "retryCheck", "retryReview", "retryChecks", "stopBatch":
-		return role == engineerRole || role == director
+		return role == engineerRole || role == directorRole
 	case "correct":
-		return role == director || role == reviewerRole
+		return role == directorRole || role == reviewerRole
 	case "resolve":
 		return role != "Implementer" && role != shipperRole && role != "Specialist"
 	default:
@@ -326,16 +338,17 @@ func offered(role, name string) bool {
 	}
 }
 
-// roleOnly reports an action that only the table of its role offers. The table of a session without a role hint keeps
-// the actions it had and its size.
-func roleOnly(name string) bool { return name == refreshField }
-
-// listed reports whether the table of a role has a field. No role stands for a session without a role hint.
-func listed(message protoreflect.MessageDescriptor, role, name string) bool {
-	if role == "" {
-		return message.Name() != actRequestName || !roleOnly(name)
+// hidden reports a retired field, one that has a tool of its own, and one that the role does not use. Only a Shipper's
+// own table shows some of its actions, so that the table of a session without a role hint stays small.
+func hidden(role, name string) bool {
+	switch name {
+	case "checks", "retryCheck", "retryChecks", guidancePart: // delivery_guide carries the query on its own.
+		return true
+	case planField, assureField, refreshField:
+		return role != shipperRole
+	default:
+		return role != "" && !offered(role, name)
 	}
-	return offered(role, name)
 }
 
 func releaseField(role, name string) bool {
@@ -352,7 +365,7 @@ func reviewField(role, name string) bool {
 		return role == closureRole
 	case "correct":
 		return role == decisionField
-	case "claim":
+	case claimField:
 		return role == discoveryRole
 	case verdictField:
 		return role != discoveryRole && role != decisionField && role != "mapping" && role != "convergence"

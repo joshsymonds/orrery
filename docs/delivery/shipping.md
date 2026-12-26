@@ -14,6 +14,7 @@ still judges fulfillment alone.
 | [Guidance](shipping-guidance.md) | The project's own instructions, and how they travel with a Release |
 | [Artifacts](shipping-artifacts.md) | Trusted packages and shared builds |
 | [Publication and rollout](shipping-effects.md) | Guards, health checks, uncertain writes and rollback |
+| [Plans and evidence](shipping-assurance.md) | What a Release owes, which claims hold a write back and what fulfillment sees |
 | [Journeys](journeys.md#shipping-acceptance--24-december-2026) | The evidence |
 
 ## Projects without a policy
@@ -117,7 +118,8 @@ repository still owes. A conversation that owns one Design can read this view, s
   `request`. A repeated request starts nothing.
 - **A Shipper** starts when a write is permitted, not when the work is accepted. One `publish` carries the plan as far
   as it can go, through every stage. Orrery continues after a wait without another model turn. For a stopped rollout
-  the Shipper has `rollout`, within the approvals that exist.
+  the Shipper has `rollout`, within the approvals that exist. For more than a routine install it records a
+  [plan and judges its claims](shipping-assurance.md).
 
 ## Combinations
 

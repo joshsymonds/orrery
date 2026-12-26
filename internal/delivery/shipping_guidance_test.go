@@ -12,8 +12,8 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
-// plan does what starting the Shipper would do first.
-func (y *yard) plan(id string) *v1.ReleaseGuidance {
+// guided does what starting the Shipper would do first.
+func (y *yard) guided(id string) *v1.ReleaseGuidance {
 	y.t.Helper()
 	y.edit(id, func(s *state) {
 		if err := y.planGuidance(y.t.Context(), s, s.release(id+"-candidate")); err != nil {
@@ -58,7 +58,7 @@ func TestRefreshHoldsOnlyAffectedWork(t *testing.T) {
 	y.staged("app", "rest")
 	y.write(guidance.Guide, "Push to deploy.\n")
 	y.singleton(shippedList, "app", "rest")
-	if g := y.plan("list"); len(g.Documents) != 1 || g.Documents[0].Source != guidance.Both {
+	if g := y.guided("list"); len(g.Documents) != 1 || g.Documents[0].Source != guidance.Both {
 		t.Fatalf("planned %v", g)
 	}
 	y.tell("list", "later", &v1.ShippingInstruction{Text: "Later", Hold: true, Destination: y.target("rest")})
@@ -126,7 +126,7 @@ func TestReconciledGuidanceIsKept(t *testing.T) {
 	y.main(map[string]string{guidance.Guide: "Dispatch.\n"})
 	y.design("list", branch, nil)
 	y.settle()
-	d := y.plan("list").Documents[0]
+	d := y.guided("list").Documents[0]
 	if d.Source != guidance.Undecided || d.Effective != nil {
 		t.Fatalf("a conflict was settled without anybody: %v", d)
 	}
@@ -173,7 +173,7 @@ func TestGuidanceGrantsNothing(t *testing.T) {
 		policyFile: `{"stages":[]}`,
 	}), nil)
 	y.settle()
-	g := y.plan("list")
+	g := y.guided("list")
 	if len(g.Documents) != 1 || g.Documents[0].Source != guidance.Branch {
 		t.Fatalf("the branch's guide is advice, and its policy is not even that: %v", g)
 	}

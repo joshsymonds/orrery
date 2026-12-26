@@ -415,7 +415,7 @@ func (c *Controller) view(
 	if r.Part == guidancePart {
 		return c.guidanceView(ctx, s, i, r)
 	}
-	if r.Part == shippingPart || r.Part == acceptancePart {
+	if r.Part == shippingPart || r.Part == acceptancePart || r.Part == assurancePart {
 		return c.shipmentView(ctx, s, i, r)
 	}
 	return c.recordView(ctx, s, i, r)

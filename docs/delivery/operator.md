@@ -159,6 +159,7 @@ The first read lists open Designs. Naming a Design retrieves its record even aft
 Use `part` to read the index, agreement, work, observations, findings, history or releases. Part `shipping`
 explains the repository's release queue, `guidance` holds the
 [instructions](shipping-guidance.md) of its Releases, and `acceptance` with a Candidate ID lists what its acceptance covers.
+Part `assurance` with a Candidate ID shows [what its Release owes and what is established](shipping-assurance.md).
 For `diff` give the Candidate ID. A positive `afterVersion` waits for a later committed version.
 The owner can resume authorized work with `EXECUTION_INTENT_ACTIVE`, or end the mandate with
 `EXECUTION_INTENT_WITHDRAWN`. A pause prevents new discretionary work and survives amendments to authorized work. Use `stop` with an execution ID

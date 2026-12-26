@@ -17,6 +17,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/joshsymonds/orrery/internal/delivery/assurance"
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
 	"github.com/joshsymonds/orrery/internal/delivery/publication"
 	"github.com/joshsymonds/orrery/internal/delivery/rollout"
@@ -54,15 +55,18 @@ func (s *state) admitRelease(b *v1.ShippingBatch, k *v1.Candidate, destinations 
 	if r := s.release(k.Submission.Id); r != nil && r.Batch == b.Id {
 		return
 	}
+	earlier := s.planned(k.Submission.Id)
 	// An earlier Candidate of a combination can no longer ship.
 	for _, r := range slices.Clone(s.Releases) {
 		if r.Batch == b.Id && r.Host == "" && len(r.Attempts) == 0 {
 			s.withdraw(r)
 		}
 	}
-	s.Releases = append(s.Releases, &v1.Release{
+	next := &v1.Release{
 		Candidate: k.Submission.Id, Destinations: destinations, Batch: b.Id, Revision: k.Revision,
-	})
+	}
+	assurance.Inherit(next, earlier)
+	s.Releases = append(s.Releases, next)
 }
 
 // releases advances each Release this record carries out.
@@ -473,7 +477,7 @@ func (h *shipment) Save(ctx context.Context, state rollout.State) error {
 
 // Permit decides on one write from the records as they are now.
 func (h *shipment) Permit(ctx context.Context, request rollout.Request) (rollout.Permit, error) {
-	return h.c.permit(ctx, h.s, h.r, h.k, request.Destination.Path, request.Action == rollout.Rollback)
+	return h.c.permitWrite(ctx, h.s, h.r, h.k, request.Destination.Path, request.Action == rollout.Rollback)
 }
 
 // Retrieve supplies an executable that Git does not track.
@@ -888,6 +892,9 @@ func (c *Controller) armRollouts(s *state) {
 		if at := c.nextLook(s, r); at != 0 && (next == 0 || at < next) {
 			next = at
 		}
+	}
+	if at := s.nextWait(); at != 0 && (next == 0 || at < next) {
+		next = at
 	}
 	var wake time.Time
 	if next != 0 {

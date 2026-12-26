@@ -216,6 +216,7 @@ func TestPromptIdentifiesTheCommission(t *testing.T) {
 			text := brief.Prompt(d, i)
 			contains(t, text, i.Role, i.Cause, i.Subject.Id, `"designId":"list"`, `"generation":1`)
 			omits(t, text, "session-", "workspace-secret", "/home/user/project\n", "private reasoning", "example-peer")
+			t.Logf("%s: %d bytes", i.Role, len(text))
 			if len(text) >= 4000 {
 				t.Errorf("brief takes %d bytes:\n%s", len(text), text)
 			}
@@ -268,15 +269,8 @@ func TestPromptOffersOperationsTheControllerDecodes(t *testing.T) {
 		"Implementer": {"ask", "capture", "finding", "note", "observe"},
 		"Reviewer":    {"ask", "consult", "correct", "finding", "note", "observe", "wait"},
 		"Shipper": {
-			"ask",
-			"finding",
-			"note",
-			"observe",
-			"publish",
-			"refreshGuidance",
-			"request",
-			"rollout",
-			"wait",
+			"ask", "assure", "capture", "finding", "note", "observe", "plan", "publish", "refreshGuidance", "request",
+			"rollout", "wait",
 		},
 	}
 	for _, i := range calls() {
