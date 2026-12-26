@@ -36,7 +36,8 @@ service Schedules {
   // Cancel ends a schedule for good and keeps its history and the conversations it started.
   rpc Cancel(SchedulesCancelRequest) returns (SchedulesCancelResponse);
 
-  // RunNow starts a fresh conversation at once and leaves the schedule's next run as it is.
+  // RunNow starts a fresh conversation at once and leaves the schedule's next run as it is. When a run is due and has not
+  // started, that is the run it starts, so there is no second one.
   rpc RunNow(SchedulesRunNowRequest) returns (SchedulesRunNowResponse);
 }
 

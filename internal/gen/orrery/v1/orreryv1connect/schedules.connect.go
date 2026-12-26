@@ -69,7 +69,8 @@ type SchedulesClient interface {
 	Resume(context.Context, *connect.Request[v1.SchedulesResumeRequest]) (*connect.Response[v1.SchedulesResumeResponse], error)
 	// Cancel ends a schedule for good and keeps its history and the conversations it started.
 	Cancel(context.Context, *connect.Request[v1.SchedulesCancelRequest]) (*connect.Response[v1.SchedulesCancelResponse], error)
-	// RunNow starts a fresh conversation at once and leaves the schedule's next run as it is.
+	// RunNow starts a fresh conversation at once and leaves the schedule's next run as it is. When a run is due and has not
+	// started, that is the run it starts, so there is no second one.
 	RunNow(context.Context, *connect.Request[v1.SchedulesRunNowRequest]) (*connect.Response[v1.SchedulesRunNowResponse], error)
 }
 
@@ -205,7 +206,8 @@ type SchedulesHandler interface {
 	Resume(context.Context, *connect.Request[v1.SchedulesResumeRequest]) (*connect.Response[v1.SchedulesResumeResponse], error)
 	// Cancel ends a schedule for good and keeps its history and the conversations it started.
 	Cancel(context.Context, *connect.Request[v1.SchedulesCancelRequest]) (*connect.Response[v1.SchedulesCancelResponse], error)
-	// RunNow starts a fresh conversation at once and leaves the schedule's next run as it is.
+	// RunNow starts a fresh conversation at once and leaves the schedule's next run as it is. When a run is due and has not
+	// started, that is the run it starts, so there is no second one.
 	RunNow(context.Context, *connect.Request[v1.SchedulesRunNowRequest]) (*connect.Response[v1.SchedulesRunNowResponse], error)
 }
 

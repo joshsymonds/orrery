@@ -133,7 +133,8 @@ public class SchedulesClient(
 
 
   /**
-   *  RunNow starts a fresh conversation at once and leaves the schedule's next run as it is.
+   *  RunNow starts a fresh conversation at once and leaves the schedule's next run as it is. When a run is due and has not
+   *  started, that is the run it starts, so there is no second one.
    */
   override suspend fun runNow(request: SchedulesRunNowRequest, headers: Headers): ResponseMessage<SchedulesRunNowResponse> = client.unary(
     request,

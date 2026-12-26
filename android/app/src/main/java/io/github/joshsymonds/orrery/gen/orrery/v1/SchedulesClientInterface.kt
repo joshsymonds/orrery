@@ -58,7 +58,8 @@ public interface SchedulesClientInterface {
   public suspend fun cancel(request: SchedulesCancelRequest, headers: Headers = emptyMap()): ResponseMessage<SchedulesCancelResponse>
 
   /**
-   *  RunNow starts a fresh conversation at once and leaves the schedule's next run as it is.
+   *  RunNow starts a fresh conversation at once and leaves the schedule's next run as it is. When a run is due and has not
+   *  started, that is the run it starts, so there is no second one.
    */
   public suspend fun runNow(request: SchedulesRunNowRequest, headers: Headers = emptyMap()): ResponseMessage<SchedulesRunNowResponse>
 }
