@@ -47,7 +47,8 @@ SUPERVISED = {"canary": {"baseline": "baseline", "health": "canary", "restored":
               "controller": {"baseline": "snapshot", "health": "controller", "restored": "controller-restored"}}
 NAMED = {"phase": str, "operation": str, "host": str, "package": str, "revision": str, "deadline": int}
 ECHOED = [*NAMED, "window"]
-# What makes two requests the same one, together with the window. A supervisor that restarts repeats all of it.
+# What makes two requests the same one, together with the window and, for a snapshot, what was told of the canary. A
+# supervisor that restarts repeats all of it.
 ASKED = NAMED | {"rollout": str, "since": int}
 # A host that was not heard for this long is offline to the controller (fleetctl.OfflineAfter).
 HEARD_WITHIN = 60
@@ -759,13 +760,15 @@ def supervise(record, request):
     if role is None or asked["phase"] not in SUPERVISED[role]:
         raise Refused(f"{asked['host']} is neither the canary nor the controller of the plan, or has no such phase")
     phase, deadline = SUPERVISED[role][asked["phase"]], asked["deadline"] / 1000
+    if phase == "snapshot":
+        asked["after"] = [told(request, plan["canary"])]
     attempts = record.data["phases"].get(phase, [])
     attempt = next((a for a in attempts if a.get("request") == asked), None)
     # A decided window keeps its answer, and so does one that another followed.
     if attempt is None or attempt is attempts[-1] and attempt["verdict"] == UNKNOWN and time.time() < deadline:
-        known = predecessor(record, request) if phase == "snapshot" else ""
+        known = predecessor(record, asked) if phase == "snapshot" else ""
         if attempt is None:
-            rests = {} if known else begins(record, phase, asked)
+            rests = begins(record, phase, asked)
             if time.time() >= deadline:
                 raise Refused("the deadline passed before anything was seen")
             # The supervisor's clock may be ahead of this one. Nothing seen before since would count.
@@ -794,24 +797,29 @@ def belongs(attempt, request):
     return all(asked.get(key) == request[key] for key in ("operation", "rollout"))
 
 
-def predecessor(record, request):
+def told(request, canary):
+    """What the supervisor says of the canary's operation. It belongs to the question, unlike when that was settled or seen."""
+    after = request.get("after")
+    found = [e for e in after if isinstance(e, dict) and e.get("host") == canary] if isinstance(after, list) else []
+    if len(found) != 1:
+        raise Refused(f"after must name the one operation of {canary} that came before")
+    return {key: found[0].get(key) for key in ("host", "operation", "outcome")}
+
+
+def predecessor(record, asked):
     """Say how the canary failed, or nothing when it passed. The supervisor's account and this record must agree on it.
 
     A known failure is an answer, so the controller's operation does not wait for it as if it were missing.
     """
-    canary, after = record.data["plan"]["canary"], request.get("after")
-    told = [e for e in after if isinstance(e, dict) and e.get("host") == canary] if isinstance(after, list) else []
-    if len(told) != 1:
-        raise Refused(f"after must name the one operation of {canary} that came before")
-    operation = told[0].get("operation")
+    operation, outcome = asked["after"][0]["operation"], asked["after"][0]["outcome"]
     attempt = record.data["phases"].get("canary", [None])[-1]
-    if attempt is None or not belongs(attempt, dict(request, operation=operation)):
+    if attempt is None or not belongs(attempt, dict(asked, operation=operation)):
         raise Refused(f"the snapshot needs a canary that passed: this record has none for operation {operation}")
     if attempt["verdict"] == FAIL:
         return f"the canary failed in operation {operation}, observed at {milliseconds(attempt['observed'])}: {explain(attempt)}"
-    if attempt["verdict"] != PASS or told[0].get("outcome") != "healthy":
-        raise Refused(f"the snapshot needs a canary that passed: operation {operation} is {told[0].get('outcome')} to its "
-                      f"supervisor and {attempt['verdict']} here")
+    if attempt["verdict"] != PASS or outcome != "healthy":
+        raise Refused(f"the snapshot needs a canary that passed: operation {operation} is {outcome} to its supervisor and "
+                      f"{attempt['verdict']} here")
     return ""
 
 
@@ -833,7 +841,7 @@ def begins(record, phase, asked):
     want = record.data["plan"]["hosts"][asked["host"]]
     allowed, source, rests = {(want["package"], want["revision"])}, "is not the plan's", {}
     if before:
-        # A snapshot rests on the canary's operation, which predecessor checked.
+        # A snapshot rests on the canary's operation, which predecessor checked. One that failed is an answer already.
         index = len(phases[before]) - 1 if baseline else passed(before)
         if index is None:
             raise Refused(f"{phase} needs a {before} that passed in operation {asked['operation']}")

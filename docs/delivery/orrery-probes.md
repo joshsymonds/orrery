@@ -100,7 +100,12 @@ Clocks that differ by more than a phase's window leave only missing answers.
 **Asking again.** The rollout, operation, phase and window identify a request. A supervisor that restarts repeats it with
 the same `since` and `deadline`. A decided request returns its original answer with its original `observed`, also after a
 lost reply or the deadline. An undecided one continues and finds the command it sent. The same window with another time,
-package or revision is refused.
+package or revision is refused, whatever became of the canary.
+
+The controller's `baseline` is also bound to its predecessor: the canary's `host`, `operation` and `outcome` in `after`.
+Repeat them in every call for that window. A call that leaves them out or changes them is refused, also after an answer.
+`settled` and `seen` may change. A decided window does not look at the canary's record again, so its answer stays when the
+canary is verified again with another result. To act on that result, ask in another window.
 
 **Another window.** A decision to verify or to resume begins one, with a higher number than the operation used for that
 phase before. It may keep both times of the last one. The probe looks at everything afresh, sends a command with an ID of
@@ -243,7 +248,7 @@ scripts/in-devenv -c "TMPDIR=/var/tmp go test -count=1 -timeout=8m -run TestProb
 |---|---|
 | `TestProbeSessionContinuity` | Two sessions on different hosts, a Director, a remote command and an open Release survive the switch, and a third session completes during it. Each result arrives once. A stopped controller is unknown. A repeated result, another store and another receipt fail. |
 | `TestProbeLostHolder` | A holder dies during a supervised switch. Fresh remote commands pass and the session reads `done`. The phase fails, and so do another window and a new attempt. A holder that dies before a resumed activation fails its `baseline`. The restored controller has the right identity and still fails for the lost session. |
-| `TestProbeSupervised` | A stand-in for the fleet's supervisor drives both hosts through their configured commands. Wrong, expired, reordered and session requests and another plan's record get no verdict. A failed canary fails the controller's `baseline`, and another predecessor or rollout gets no verdict. Another window with the same bounds is answered afresh by a command of its own, for `health`, `restored` and `baseline`, and every earlier answer stays. `--check` reads only the window it names. A restoration passes only with the earlier package and the failed command working. A silent canary stays unknown. Repeated calls send one command and return the original answers. |
+| `TestProbeSupervised` | A stand-in for the fleet's supervisor drives both hosts through their configured commands. Wrong, expired, reordered and session requests and another plan's record get no verdict. A failed canary fails the controller's `baseline`, and another predecessor or rollout gets no verdict, before or after a decision. A call that is refused or answered from the record leaves it unchanged. Another window with the same bounds is answered afresh by a command of its own, for `health`, `restored` and `baseline`, and every earlier answer stays. `--check` reads only the window it names. A restoration passes only with the earlier package and the failed command working. A silent canary stays unknown. Repeated calls send one command and return the original answers. |
 | `TestProbePromotion` | A Shipping stage that reads the verdict promotes only the healthy canary. A session cannot run the probe. A wrong hash or revision, an absent package, an unreachable host, a broken baseline, a stale process, a delayed registration, a failed remote command, a silent node and an incompatible protocol do not promote. A probe killed while it waits keeps its deadline. |
 
 The journeys use a stand-in that enforces the supervisor's contract, not the supervisor itself. Both hosts are process

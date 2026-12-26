@@ -1,6 +1,7 @@
 package integration_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -180,6 +181,21 @@ func (f *probeFleet) breakRemote(t *testing.T) (mend func()) {
 	}
 }
 
+// hideCanary leaves the canary's process running but unidentified, until the returned function shows it again.
+func (f *probeFleet) hideCanary(t *testing.T) (show func()) {
+	t.Helper()
+	pid := filepath.Join(f.root, "canary.pid")
+	if err := os.Rename(pid, pid+".away"); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		t.Helper()
+		if err := os.Rename(pid+".away", pid); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func (f *probeFleet) signalCanary(t *testing.T, signal syscall.Signal) {
 	t.Helper()
 	if err := f.remote.cmd.Process.Signal(signal); err != nil {
@@ -255,8 +271,21 @@ func TestProbeSupervised(t *testing.T) {
 	mend := f.breakRemote(t)
 	broken := f.request("health", "canary-1", probeCanary, shippedBuild)
 	failed := f.settles(t, broken, "failed", "remote command "+probeCanary)
-	f.answers(t, f.following("controller-1", "canary-1"), "failed",
+	informed := f.following("controller-1", "canary-1")
+	stopped := f.answers(t, informed, "failed",
 		"canary-1", fmt.Sprint(failed.Observed), "remote command "+probeCanary)
+	f.bound(t, informed, stopped)
+	f.keeps(t, func() {
+		// A known failure is no way around the plan for a window that has not begun.
+		for why, change := range map[string]func(*supervisorRequest){
+			"is not the plan's": func(q *supervisorRequest) { q.Package = f.packages[priorBuild] },
+			"revision":          func(q *supervisorRequest) { q.Revision = priorBuild },
+		} {
+			q := informed.window(1)
+			change(&q)
+			f.missing(t, q, why)
+		}
+	})
 	mend()
 	// To verify again is another window, here with the same bounds. The old failure does not answer it, and it does not
 	// change the old answer. Without a window it is the same request at another time.
@@ -265,6 +294,8 @@ func TestProbeSupervised(t *testing.T) {
 	if verified.Observed <= failed.Observed {
 		t.Fatalf("a new window was answered with the old observation: %+v, then %+v", failed, verified)
 	}
+	// The canary works now. The controller's window still says what it was told.
+	f.bound(t, informed, stopped)
 	if again := f.answers(t, broken.window(2), "passed"); again != verified {
 		t.Fatalf("the second window's answer changed: %+v, then %+v", verified, again)
 	}
@@ -350,23 +381,33 @@ func TestProbeSupervised(t *testing.T) {
 		f.record = filepath.Join(f.root, "records")
 		f.missing(t, before, "needs a canary that passed")
 	})
+	// An undecided window is bound to its predecessor too.
+	show := f.hideCanary(t)
+	f.answers(t, before, "unknown", "process "+probeCanary)
+	f.refusesOthers(t, before)
+	show()
+	f.refusesOthers(t, before)
 	kept := f.settles(t, before, "passed")
+	f.bound(t, before, kept)
 	// The canary is verified again and fails. The controller's decided answer stays, and a resumed activation hears of
 	// the failure. That answer stays too once the canary works again.
 	mend = f.breakRemote(t)
+	show = f.hideCanary(t)
+	f.answers(t, switched.window(1), "unknown", "process "+probeCanary)
+	f.bound(t, before, kept)
+	show()
 	f.settles(t, switched.window(1), "failed", "remote command "+probeCanary)
 	mend()
+	f.bound(t, before, kept)
 	f.checks(t, "", 0, own...)
 	f.checks(t, "verdict fail\n", 1, append(own, "--window=1")...)
-	unsafe := f.answers(t, before.window(1), "failed", "canary-4")
+	// An earlier window than the last one used cannot begin, though the failure is known.
+	unsafe := f.answers(t, before.window(2), "failed", "canary-4")
+	f.keeps(t, func() { f.missing(t, before.window(1), "another request") })
 	f.settles(t, switched.window(2), "passed")
-	if again := f.answers(t, before.window(1), "failed"); again != unsafe {
-		t.Fatalf("a failed predecessor's answer changed: %+v, then %+v", unsafe, again)
-	}
-	f.settles(t, before.window(2), "passed", "outstanding", id)
-	if again := f.answers(t, before, "passed"); again != kept {
-		t.Fatalf("the first snapshot's answer changed: %+v, then %+v", kept, again)
-	}
+	f.bound(t, before.window(2), unsafe)
+	f.settles(t, before.window(3), "passed", "outstanding", id)
+	f.bound(t, before, kept)
 	f.stopController(t)
 	health := f.request("health", "controller-2", testHost, shippedBuild)
 	// The orrery command waits for a controller that is down. A look that waited for each receipt would miss its return.
@@ -400,6 +441,60 @@ func TestProbeSupervised(t *testing.T) {
 	f.stopController(t)
 }
 
+// keeps checks that calls leave the record as it was, so they looked at nothing, sent nothing and began no attempt.
+func (f *probeFleet) keeps(t *testing.T, calls func()) {
+	t.Helper()
+	before := f.recorded(t)
+	calls()
+	if after := f.recorded(t); !bytes.Equal(before, after) {
+		t.Fatalf("the record changed from %s\nto %s", before, after)
+	}
+}
+
+// refusesOthers checks that a window of the controller's baseline is not answered for another predecessor or question.
+func (f *probeFleet) refusesOthers(t *testing.T, q supervisorRequest) {
+	t.Helper()
+	told := q.After[0]
+	f.keeps(t, func() {
+		for name, change := range map[string]func(*supervisorRequest){
+			"no predecessor":    func(q *supervisorRequest) { q.After = nil },
+			"two predecessors":  func(q *supervisorRequest) { q.After = []predecessor{told, told} },
+			"another host":      func(q *supervisorRequest) { q.After[0].Host = testHost },
+			"another operation": func(q *supervisorRequest) { q.After[0].Operation = "different" },
+			"another outcome":   func(q *supervisorRequest) { q.After[0].Outcome = "unknown" },
+			"another deadline":  func(q *supervisorRequest) { q.Deadline += 5_000 },
+			"another beginning": func(q *supervisorRequest) { q.Since++ },
+			"another package":   func(q *supervisorRequest) { q.Package = f.packages[priorBuild] },
+			"another revision":  func(q *supervisorRequest) { q.Revision = priorBuild },
+		} {
+			other := q
+			other.After = []predecessor{told}
+			change(&other)
+			if v, missing := f.ask(t, other); !strings.Contains(missing, "exit 2") {
+				t.Fatalf("%s: want no verdict, got %+v %q", name, v, missing)
+			}
+		}
+	})
+}
+
+// bound checks that a decided window of the controller's baseline answers its own request alone, always with the original
+// answer. The supervisor reads its predecessor again before each call, so when it settled and was seen may differ.
+func (f *probeFleet) bound(t *testing.T, q supervisorRequest, original supervisorVerdict) {
+	t.Helper()
+	f.refusesOthers(t, q)
+	f.keeps(t, func() {
+		refreshed := q
+		refreshed.After = slices.Clone(q.After)
+		refreshed.After[0].Settled++
+		refreshed.After[0].Seen += 1_000
+		for _, same := range []supervisorRequest{q, refreshed} {
+			if again := f.answers(t, same, original.Outcome); again != original {
+				t.Fatalf("a decided window's answer changed: %+v, then %+v", original, again)
+			}
+		}
+	})
+}
+
 // checks runs what a shipping policy runs, and wants this output and exit status.
 func (f *probeFleet) checks(t *testing.T, want string, code int, args ...string) {
 	t.Helper()
@@ -410,8 +505,8 @@ func (f *probeFleet) checks(t *testing.T, want string, code int, args ...string)
 	}
 }
 
-// sent names the commands that one window of an operation sent, from the one record in the directory.
-func (f *probeFleet) sent(t *testing.T, phase string, q supervisorRequest) []string {
+// recorded reads the one record in the directory.
+func (f *probeFleet) recorded(t *testing.T) []byte {
 	t.Helper()
 	paths, err := filepath.Glob(filepath.Join(f.record, "*.json"))
 	if err != nil || len(paths) != 1 {
@@ -421,6 +516,12 @@ func (f *probeFleet) sent(t *testing.T, phase string, q supervisorRequest) []str
 	if err != nil {
 		t.Fatal(err)
 	}
+	return data
+}
+
+// sent names the commands that one window of an operation sent.
+func (f *probeFleet) sent(t *testing.T, phase string, q supervisorRequest) []string {
+	t.Helper()
 	var record struct {
 		Phases map[string][]struct {
 			Request  supervisorRequest `json:"request"`
@@ -429,7 +530,7 @@ func (f *probeFleet) sent(t *testing.T, phase string, q supervisorRequest) []str
 			} `json:"commands"`
 		} `json:"phases"`
 	}
-	if err = json.Unmarshal(data, &record); err != nil {
+	if err := json.Unmarshal(f.recorded(t), &record); err != nil {
 		t.Fatal(err)
 	}
 	var sent []string
