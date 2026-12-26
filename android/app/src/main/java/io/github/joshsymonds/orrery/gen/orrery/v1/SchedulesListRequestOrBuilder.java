@@ -28,4 +28,15 @@ public interface SchedulesListRequestOrBuilder extends
    * @return The project.
    */
   io.github.joshsymonds.orrery.gen.orrery.v1.ScheduleProject getProject();
+
+  /**
+   * <pre>
+   * Set by the page's list of every project. It keeps the schedules still to run or paused, and the newest 20 that ended, by
+   * creation. Other lists get every schedule. It is ignored when project is set.
+   * </pre>
+   *
+   * <code>bool trim_ended = 2 [json_name = "trimEnded"];</code>
+   * @return The trimEnded.
+   */
+  boolean getTrimEnded();
 }

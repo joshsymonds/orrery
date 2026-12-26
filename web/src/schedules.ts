@@ -35,7 +35,7 @@ export function useSchedules(client: ScheduleClient, beat: unknown, active: bool
     }
     state.flying = true;
     const writes = state.writes;
-    void client.list({}).then(
+    void client.list({ trimEnded: true }).then(
       ({ schedules }) => {
         if (writes !== state.writes) state.again = true;
         else if (state.live) setHeld({ schedules, failed: false });

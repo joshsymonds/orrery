@@ -2775,8 +2775,9 @@ A crash before the write leaves the run due. A crash after it leaves the convers
 Neither starts a second one.
 
 - A one-shot that came due while `orreryd` was away runs once it is back, and is then `completed`.
-- A recurring schedule that missed matches starts one conversation for the latest of them. Its `missed` counts the
-  others, which are not run (`schedule.Timing.Catch`).
+- A recurring schedule that missed matches starts one conversation for the latest of them. Its `missed` counts every
+  match after the one that was due, up to and including the latest, which the conversation stands in for
+  (`schedule.Timing.Catch`).
 - A due run waits up to 15 seconds for its host. When the host does not answer, the directory is not there, or Orrery
   does not accept the host, harness or model, the run stays due. The schedule shows the `problem`, the owner gets one
   notice for each cause, and the run is tried again every minute. It never runs elsewhere. A run that waits this way

@@ -46,7 +46,7 @@ public class SchedulesClient(
 
   /**
    *  List returns the schedules of one project, or of every project for an owner's client that names none. They come newest
-   *  created first, whatever their status.
+   *  created first. Every status is listed, unless trim_ended asks for fewer of the ended ones.
    */
   override suspend fun list(request: SchedulesListRequest, headers: Headers): ResponseMessage<SchedulesListResponse> = client.unary(
     request,

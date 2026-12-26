@@ -74,12 +74,16 @@ func (f *scheduleStarter) SelectionResolver() func(schedule.Selection) (schedule
 	return f.ResolveSelection
 }
 
-func (f *scheduleStarter) CheckSelection(_ context.Context, selection schedule.Selection) error {
+func (f *scheduleStarter) CheckSelection(ctx context.Context, selection schedule.Selection) error {
 	if f.checking != nil {
 		f.checking()
 	}
 	if release := f.blocked[selection.Host]; release != nil {
-		<-release
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
 	if f.away[selection.Host] {
 		return fmt.Errorf("host %s is not answering: %w", selection.Host, ErrHostUnreachable)
@@ -1116,6 +1120,70 @@ func TestScheduleHeldRunDoesNotHoldUpAnother(t *testing.T) {
 	if got := rig.get(held.GetId()).GetSchedule().GetStatus(); got != schedule.Scheduled {
 		t.Fatalf("held run's schedule status = %q, want it still scheduled", got)
 	}
+}
+
+// A start held up on its host ends with the scheduler's shutdown: Run returns without the host answering and starts
+// nothing. A scheduler started again then starts the run once, and no more.
+func TestScheduleHeldStartEndsWithShutdown(t *testing.T) {
+	t.Parallel()
+	rig := newScheduleRig(t)
+	rig.starter.away[otherHost] = true
+	rig.starter.blocked = map[string]chan struct{}{otherHost: make(chan struct{})}
+	remote := otherHost
+	held := rig.create(alphaSession, &orreryv1.SchedulesCreateRequest{
+		Timing:    &orreryv1.ScheduleTiming{At: "2027-01-04T10:00:00Z"},
+		Overrides: &orreryv1.ScheduleOverrides{Host: &remote},
+	})
+
+	driver, err := clock.NewDriver(t.TempDir(), time.Date(2027, 1, 4, 10, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	driven, err := clock.OpenDriven(driver.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = driven.Close() })
+	rig.cfg.Clock = driven
+	entered := make(chan struct{})
+	var enterOnce sync.Once
+	rig.starter.checking = func() { enterOnce.Do(func() { close(entered) }) }
+
+	waitCtx, cancelWait := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancelWait()
+	ctx, stop := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); rig.Run(ctx) }()
+	t.Cleanup(func() { stop(); <-done })
+	select {
+	case <-entered:
+	case <-waitCtx.Done():
+		t.Fatal("the held start never reached its host")
+	}
+
+	stop()
+	select {
+	case <-done:
+	case <-waitCtx.Done():
+		t.Fatal("Run does not return while a start is held on its host")
+	}
+	rig.wantStarts(0, "a held start that the shutdown ended")
+	if got := rig.get(held.GetId()).GetSchedule().GetStatus(); got != schedule.Scheduled {
+		t.Fatalf("held run's schedule status = %q after shutdown, want it still scheduled", got)
+	}
+
+	rig.starter.away[otherHost] = false
+	rig.starter.blocked = nil
+	ctx2, stop2 := context.WithCancel(t.Context())
+	done2 := make(chan struct{})
+	go func() { defer close(done2); rig.Run(ctx2) }()
+	t.Cleanup(func() { stop2(); <-done2 })
+	waittest.Until(t, nil, "the restarted scheduler starts the held run", func() bool {
+		return rig.get(held.GetId()).GetSchedule().GetStatus() == schedule.Completed
+	})
+	stop2()
+	<-done2
+	rig.wantStarts(1, "the held run, started once after a restart")
 }
 
 // A conversation holds a session cron job and has made a project schedule. The owner's stop takes the job with it, as it
