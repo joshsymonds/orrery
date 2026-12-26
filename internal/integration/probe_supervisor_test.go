@@ -295,6 +295,7 @@ func TestProbeSupervised(t *testing.T) {
 		t.Fatalf("a new window was answered with the old observation: %+v, then %+v", failed, verified)
 	}
 	// The canary works now. The controller's window still says what it was told.
+	f.refusesVerdict(t, informed)
 	f.bound(t, informed, stopped)
 	if again := f.answers(t, broken.window(2), "passed"); again != verified {
 		t.Fatalf("the second window's answer changed: %+v, then %+v", verified, again)
@@ -386,18 +387,20 @@ func TestProbeSupervised(t *testing.T) {
 	f.answers(t, before, "unknown", "process "+probeCanary)
 	f.refusesOthers(t, before)
 	show()
-	f.refusesOthers(t, before)
 	kept := f.settles(t, before, "passed")
+	f.refusesWindow(t, before)
 	f.bound(t, before, kept)
 	// The canary is verified again and fails. The controller's decided answer stays, and a resumed activation hears of
 	// the failure. That answer stays too once the canary works again.
 	mend = f.breakRemote(t)
 	show = f.hideCanary(t)
 	f.answers(t, switched.window(1), "unknown", "process "+probeCanary)
+	f.refusesVerdict(t, before)
 	f.bound(t, before, kept)
 	show()
 	f.settles(t, switched.window(1), "failed", "remote command "+probeCanary)
 	mend()
+	f.refusesVerdict(t, before)
 	f.bound(t, before, kept)
 	f.checks(t, "", 0, own...)
 	f.checks(t, "verdict fail\n", 1, append(own, "--window=1")...)
@@ -405,8 +408,10 @@ func TestProbeSupervised(t *testing.T) {
 	unsafe := f.answers(t, before.window(2), "failed", "canary-4")
 	f.keeps(t, func() { f.missing(t, before.window(1), "another request") })
 	f.settles(t, switched.window(2), "passed")
+	f.refusesVerdict(t, before.window(2))
 	f.bound(t, before.window(2), unsafe)
 	f.settles(t, before.window(3), "passed", "outstanding", id)
+	f.refusesVerdict(t, before)
 	f.bound(t, before, kept)
 	f.stopController(t)
 	health := f.request("health", "controller-2", testHost, shippedBuild)
@@ -451,37 +456,71 @@ func (f *probeFleet) keeps(t *testing.T, calls func()) {
 	}
 }
 
-// refusesOthers checks that a window of the controller's baseline is not answered for another predecessor or question.
-func (f *probeFleet) refusesOthers(t *testing.T, q supervisorRequest) {
+// refusal is a change to a window's request that the window must not answer. A shape refusal depends only on the
+// request, so it is checked once. The others also depend on the window, and on the canary's latest verdict when they
+// name the predecessor's outcome or operation.
+type refusal struct {
+	name   string
+	shape  bool
+	change func(*supervisorRequest)
+}
+
+func (f *probeFleet) refusals(told predecessor) []refusal {
+	return []refusal{
+		{"no predecessor", true, func(q *supervisorRequest) { q.After = nil }},
+		{"two predecessors", true, func(q *supervisorRequest) { q.After = []predecessor{told, told} }},
+		{"another host", true, func(q *supervisorRequest) { q.After[0].Host = testHost }},
+		{"another operation", false, func(q *supervisorRequest) { q.After[0].Operation = "different" }},
+		{"another outcome", false, func(q *supervisorRequest) { q.After[0].Outcome = "unknown" }},
+		{"another deadline", false, func(q *supervisorRequest) { q.Deadline += 5_000 }},
+		{"another beginning", false, func(q *supervisorRequest) { q.Since++ }},
+		{"another package", false, func(q *supervisorRequest) { q.Package = f.packages[priorBuild] }},
+		{"another revision", false, func(q *supervisorRequest) { q.Revision = priorBuild }},
+	}
+}
+
+// refuses checks that the requests of the refusals picked for a window of the controller's baseline get no verdict.
+func (f *probeFleet) refuses(t *testing.T, q supervisorRequest, pick func(refusal) bool) {
 	t.Helper()
 	told := q.After[0]
 	f.keeps(t, func() {
-		for name, change := range map[string]func(*supervisorRequest){
-			"no predecessor":    func(q *supervisorRequest) { q.After = nil },
-			"two predecessors":  func(q *supervisorRequest) { q.After = []predecessor{told, told} },
-			"another host":      func(q *supervisorRequest) { q.After[0].Host = testHost },
-			"another operation": func(q *supervisorRequest) { q.After[0].Operation = "different" },
-			"another outcome":   func(q *supervisorRequest) { q.After[0].Outcome = "unknown" },
-			"another deadline":  func(q *supervisorRequest) { q.Deadline += 5_000 },
-			"another beginning": func(q *supervisorRequest) { q.Since++ },
-			"another package":   func(q *supervisorRequest) { q.Package = f.packages[priorBuild] },
-			"another revision":  func(q *supervisorRequest) { q.Revision = priorBuild },
-		} {
+		for _, r := range f.refusals(told) {
+			if !pick(r) {
+				continue
+			}
 			other := q
 			other.After = []predecessor{told}
-			change(&other)
+			r.change(&other)
 			if v, missing := f.ask(t, other); !strings.Contains(missing, "exit 2") {
-				t.Fatalf("%s: want no verdict, got %+v %q", name, v, missing)
+				t.Fatalf("%s: want no verdict, got %+v %q", r.name, v, missing)
 			}
 		}
 	})
 }
 
+// refusesOthers checks every refusal for an undecided window of the controller's baseline, the request-shape cases too.
+func (f *probeFleet) refusesOthers(t *testing.T, q supervisorRequest) {
+	t.Helper()
+	f.refuses(t, q, func(refusal) bool { return true })
+}
+
+// refusesWindow checks the refusals of a decided window that do not depend on the request's shape.
+func (f *probeFleet) refusesWindow(t *testing.T, q supervisorRequest) {
+	t.Helper()
+	f.refuses(t, q, func(r refusal) bool { return !r.shape })
+}
+
+// refusesVerdict checks the refusals that depend on the predecessor's outcome or operation, after the canary changed.
+func (f *probeFleet) refusesVerdict(t *testing.T, q supervisorRequest) {
+	t.Helper()
+	f.refuses(t, q, func(r refusal) bool { return r.name == "another operation" || r.name == "another outcome" })
+}
+
 // bound checks that a decided window of the controller's baseline answers its own request alone, always with the original
-// answer. The supervisor reads its predecessor again before each call, so when it settled and was seen may differ.
+// answer. The refusals are checked separately. The supervisor reads its predecessor again before each call, so when it
+// settled and was seen may differ.
 func (f *probeFleet) bound(t *testing.T, q supervisorRequest, original supervisorVerdict) {
 	t.Helper()
-	f.refusesOthers(t, q)
 	f.keeps(t, func() {
 		refreshed := q
 		refreshed.After = slices.Clone(q.After)
