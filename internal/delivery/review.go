@@ -240,10 +240,16 @@ func (c *Controller) plan(ctx context.Context, s *state, r *v1.Review) {
 			}
 		}
 	}
-	plan, err := workspace.Plan(
+	base, err := s.reviewBase(ctx, r)
+	if err != nil {
+		s.incomplete(r, capture.Summary(err.Error()), c.now())
+		return
+	}
+	plan, err := workspace.PlanAssembly(
 		ctx,
 		a.Repository,
 		k.Submission.Base,
+		base,
 		k.Revision,
 		primaryTokens,
 		overlap,
@@ -252,6 +258,7 @@ func (c *Controller) plan(ctx context.Context, s *state, r *v1.Review) {
 		s.incomplete(r, "assembly: "+capture.Summary(err.Error()), c.now())
 		return
 	}
+	markReviewBase(plan, k.Submission.Base, base)
 	r.Plan = plan
 	if len(plan.Groups) > 1 {
 		r.Stage = mapping

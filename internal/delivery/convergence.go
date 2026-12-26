@@ -20,12 +20,28 @@ func (s *state) planDelta(ctx context.Context, r *v1.Review, overlap int) error 
 	delta := new(v1.ReviewPlan)
 	var offset uint32
 	k := s.candidate(r.Candidate)
+	base, err := s.reviewBase(ctx, r)
+	if err != nil {
+		return err
+	}
+	var imported []string
+	if base != k.Submission.Base {
+		imported = append(imported, base)
+	}
 	for _, id := range r.Prior {
 		prior := s.candidate(id)
 		if prior.Revision == k.Revision {
 			continue
 		}
-		plan, err := workspace.Plan(ctx, s.agreement().Repository, prior.Revision, k.Revision, primaryTokens, overlap)
+		plan, err := workspace.PlanAssembly(
+			ctx,
+			s.agreement().Repository,
+			k.Submission.Base,
+			prior.Revision,
+			k.Revision,
+			primaryTokens,
+			overlap,
+			imported...)
 		if err != nil {
 			return fmt.Errorf("map %s: %w", id, err)
 		}
@@ -44,6 +60,7 @@ func (s *state) planDelta(ctx context.Context, r *v1.Review, overlap int) error 
 		delta.Markers += plan.Markers
 		delta.Gaps += plan.Gaps
 	}
+	markReviewBase(delta, k.Submission.Base, base)
 	r.Delta = delta
 	return nil
 }

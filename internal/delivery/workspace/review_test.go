@@ -248,3 +248,34 @@ func TestReviewPacketCombinesAdjacentDeclarations(t *testing.T) {
 		t.Fatal(err, body)
 	}
 }
+
+func TestReviewIntegrationHistory(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	write(t, f.repo, "first", "first")
+	first := commit(t, f.repo, "first update")
+	write(t, f.repo, "second", "second")
+	second := commit(t, f.repo, "second update")
+	git(t, f.repo, "checkout", "-q", "--detach", f.base)
+	write(t, f.repo, "work", "work")
+	commit(t, f.repo, "work")
+	git(t, f.repo, "merge", "-q", "--no-edit", first)
+	git(t, f.repo, "merge", "-q", "--no-edit", second)
+	head := git(t, f.repo, "rev-parse", "HEAD")
+	base := func() string {
+		return workspace.MergedBase(t.Context(), f.repo, "refs/heads/main", f.base, head, nil)
+	}
+	if got := base(); got != second {
+		t.Errorf("successive upstream merges: got %s, want %s", got, second)
+	}
+	// The same history on an ordinary topic branch is not integration history,
+	// even if main later merges it as a contribution.
+	git(t, f.repo, "checkout", "-q", "-B", "main", f.base)
+	if got := base(); got != f.base {
+		t.Errorf("untrusted side branch: got %s", got)
+	}
+	git(t, f.repo, "merge", "-q", "--no-ff", "--no-edit", second)
+	if got := base(); got != f.base {
+		t.Errorf("topic also merged into main: got %s", got)
+	}
+}

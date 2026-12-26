@@ -46,6 +46,17 @@ func Plan(
 	target, overlap int,
 	accepted ...string,
 ) (*v1.ReviewPlan, error) {
+	return PlanAssembly(ctx, repo, base, base, head, target, overlap, accepted...)
+}
+
+// PlanAssembly retains changes against the comparison tree even when the
+// result matches an imported tree, if both sides changed the agreed file.
+func PlanAssembly(
+	ctx context.Context,
+	repo, agreed, base, head string,
+	target, overlap int,
+	accepted ...string,
+) (*v1.ReviewPlan, error) {
 	if target <= 0 || overlap < 0 || overlap > 20 {
 		return nil, fmt.Errorf("invalid group budget")
 	}
@@ -58,7 +69,14 @@ func Plan(
 		return nil, err
 	}
 	original := maps.Clone(b)
-	if failure := excludeAccepted(ctx, repo, b, h, accepted); failure != nil {
+	var guard map[string]treeEntry
+	if len(accepted) != 0 && agreed != base {
+		guard, err = tree(ctx, repo, agreed)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if failure := excludeAccepted(ctx, repo, b, h, guard, accepted); failure != nil {
 		return nil, failure
 	}
 	x := &reviewIndex{
