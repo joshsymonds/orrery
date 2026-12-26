@@ -92,6 +92,14 @@ activate() {
     ln -sfn "$system" "$host/current"
     package=$(cat "$system/package")
     [ ! -e "$host/stale" ] || return 0
+    if [ -e "$host/real" ]; then
+        # The journey runs real processes here. It replaces them itself, and says when it has.
+        printf '%s\n' "$package" > "$host/replace.new"
+        mv "$host/replace.new" "$host/replace"
+        while [ ! -e "$host/replaced" ]; do sleep 0.02; done
+        rm "$host/replace" "$host/replaced"
+        return
+    fi
     running=$(cat "$host/pid")
     # Without a process this is 0, which would name the supervisor's own process group.
     [ "$running" -eq 0 ] || kill "$running" 2> /dev/null || true

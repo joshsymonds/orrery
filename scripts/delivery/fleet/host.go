@@ -303,6 +303,8 @@ type observation struct {
 	Services []running `json:"services"`
 	// Package is the one package that every service runs, or empty.
 	Package string `json:"package"`
+	// Revision is what that package says it was built from.
+	Revision string `json:"revision,omitempty"`
 	// Healthy means that every service runs the expected package. It claims nothing about its behavior.
 	Healthy bool `json:"healthy"`
 }
@@ -336,7 +338,9 @@ func (h *host) observe(ctx context.Context) (observation, error) {
 			o.Package = ""
 		}
 	}
-	o.Healthy = o.Package != ""
+	if o.Healthy = o.Package != ""; o.Healthy {
+		o.Revision = revisionOf(o.Package)
+	}
 	return o, nil
 }
 

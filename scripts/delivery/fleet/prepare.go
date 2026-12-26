@@ -132,6 +132,15 @@ func (h *host) publish(ctx context.Context, r packageRequest) (any, error) {
 	return out, nil
 }
 
+// cached reads whether the cache holds this package. It builds and pushes nothing.
+func (h *host) cached(ctx context.Context, pkg artifact) (any, error) {
+	if pkg.Path == "" || pkg.NarHash == "" {
+		return nil, refuse("name the package by its path and hash")
+	}
+	held, err := h.hash(ctx, h.Cache.URL, pkg.Path)
+	return inCache(pkg, held, err), nil
+}
+
 // inCache judges what the cache answered about a package.
 func inCache(pkg artifact, cached string, err error) verdict {
 	switch {

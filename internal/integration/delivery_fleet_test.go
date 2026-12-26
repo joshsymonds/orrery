@@ -90,6 +90,11 @@ type fleetAnswer struct {
 
 func newFleetSite(t *testing.T) *fleetSite {
 	t.Helper()
+	return newFleetSiteOf(t, fleetCanary, fleetController)
+}
+
+func newFleetSiteOf(t *testing.T, canary, controller string) *fleetSite {
+	t.Helper()
 	tool, err := fleetTool()
 	if err != nil {
 		t.Fatal(err)
@@ -118,7 +123,7 @@ func newFleetSite(t *testing.T) *fleetSite {
 		}
 	}
 	s.settings = map[string]fields{}
-	for _, host := range []string{fleetCanary, fleetController} {
+	for _, host := range []string{canary, controller} {
 		s.mkdir(t, host, "valid")
 		s.mkdir(t, host, "state", "holds")
 		s.write(t, "0", host, "pid")
@@ -139,7 +144,7 @@ func newFleetSite(t *testing.T) *fleetSite {
 			"package":    host + ".orrery",
 			"system":     host + ".toplevel",
 			"expect":     []string{"orrery", "orreryd.service"},
-			"controller": host == fleetController,
+			"controller": host == controller,
 			"pollMillis": 100,
 			"receiver":   []string{s.sim, "receive"},
 			"inbox":      []string{s.sim, "inbox"},
@@ -304,8 +309,8 @@ func (s *fleetSite) evaluates(t *testing.T, config, host, version string) {
 	s.write(t, s.path("store", "nixos-"+host+"-"+version), "flake", base+".toplevel.outPath")
 }
 
-// install makes a version the running system of both hosts, outside the helper.
-func (s *fleetSite) install(t *testing.T, version string) {
+// place makes a version the system of both hosts without starting anything.
+func (s *fleetSite) place(t *testing.T, version string) {
 	t.Helper()
 	for host := range s.settings {
 		system := s.path("store", "nixos-"+host+"-"+version)
@@ -321,6 +326,14 @@ func (s *fleetSite) install(t *testing.T, version string) {
 				t.Fatal(err)
 			}
 		}
+	}
+}
+
+// install makes a version the running system of both hosts, outside the helper.
+func (s *fleetSite) install(t *testing.T, version string) {
+	t.Helper()
+	s.place(t, version)
+	for host := range s.settings {
 		cmd := s.command(t, host, s.sim, "start", s.path("store", "orrery-"+version))
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("start the service on %s: %v\n%s", host, err, out)

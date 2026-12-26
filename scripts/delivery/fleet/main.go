@@ -116,6 +116,8 @@ func (h *host) command(ctx context.Context, name, id string, stdin io.Reader) (a
 	switch name {
 	case "package":
 		return input(ctx, stdin, h.publish)
+	case "cached":
+		return input(ctx, stdin, h.cached)
 	case "prepare":
 		return input(ctx, stdin, h.prepare)
 	case "exposure":
