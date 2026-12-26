@@ -475,6 +475,10 @@ func (c *Controller) Control(
 		return nil, denied("only the owner can control execution")
 	}
 	m := r.Msg
+	if m.GetEnvironment() != nil {
+		c.profileMu.Lock()
+		defer c.profileMu.Unlock()
+	}
 	out := new(v1.ControlResponse)
 	err := c.write(ctx, owner, m, out, func(s *state) error {
 		withdrawDraft := s.Draft != nil && m.GetExecution() == withdrawn
@@ -702,6 +706,9 @@ func controlDetail(m *v1.ControlRequest) string {
 	case *v1.ControlRequest_Stop:
 		return a.Stop
 	case *v1.ControlRequest_Environment:
+		if a.Environment.Activate == reuseRelease {
+			return reuseRelease + " " + a.Environment.ApprovedRevision
+		}
 		return m.PreserveChecksFrom
 	case *v1.ControlRequest_Retry:
 		return a.Retry

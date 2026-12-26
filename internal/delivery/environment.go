@@ -108,6 +108,12 @@ func (c *Controller) prerequisite(s *state, reason string) {
 }
 
 func (c *Controller) configure(ctx context.Context, s *state, r *v1.ProjectRecipe, preserve string) error {
+	if preserve != "" {
+		return invalid("preserveChecksFrom is retired")
+	}
+	if r.Activate == reuseRelease {
+		return c.reuseRelease(ctx, s, r)
+	}
 	env := c.source(ctx, s)
 	if env.Repository == "" {
 		return invalid("source worktree unavailable")
@@ -120,17 +126,66 @@ func (c *Controller) configure(ctx context.Context, s *state, r *v1.ProjectRecip
 		}
 		r = merged
 	}
-	p := profile{Public: env, Values: map[string]string{}, Files: map[string][]byte{}, Trusted: map[string]string{}}
-	if err := p.approve(ctx, repo, r); err != nil {
+	p := profile{Public: env, Values: map[string]string{}, Files: map[string][]byte{}, Source: sourceKey(env)}
+	env.Provenance = "source approval"
+	if err := p.pinInputs(ctx, repo, r); err != nil {
 		return invalid(err.Error())
 	}
-	env.Version = rand.Text()
+	if err := p.approveBindings(ctx, repo, r); err != nil {
+		return invalid(err.Error())
+	}
 	env.Recipe = proto.CloneOf(r)
 	env.Recipe.Bindings = nil
-	c.retainTrust(s, &p)
-	if preserve != "" {
-		return invalid("preserveChecksFrom is retired")
+	return c.saveProfile(s, &p)
+}
+
+// Only the owner can extend the current source grant. Read the published
+// objects with its existing recipe and private snapshots, never checkout data.
+func (c *Controller) reuseRelease(ctx context.Context, s *state, r *v1.ProjectRecipe) error {
+	rev := r.ApprovedRevision
+	if rev == "" || !proto.Equal(r, &v1.ProjectRecipe{Activate: reuseRelease, ApprovedRevision: rev}) {
+		return invalid("supply only activate reuse-release and the full published approvedRevision")
 	}
+	if !slices.ContainsFunc(s.Releases, func(rel *v1.Release) bool {
+		return rel.Released && s.release(rel.Candidate) == rel && s.publishedRevision(rel.Candidate) == rev
+	}) {
+		return invalid("choose the exact published revision of a Release on this Design")
+	}
+	p, err := c.currentProfile(ctx, s)
+	if err != nil {
+		return err
+	}
+	recipe := p.Public.Recipe
+	recipe.ApprovedRevision = rev
+	prior := p.Trusted
+	if err = p.pinInputs(ctx, s.agreement().Repository, recipe); err != nil {
+		return invalid(err.Error())
+	}
+	if recipe.Recipe != "" && prior[recipe.Recipe] != p.Trusted[recipe.Recipe] {
+		return invalid("tracked recipe changed; review and approve the environment explicitly")
+	}
+	p.Public.Provenance = "Release " + rev + " of " + s.id
+	return c.saveProfile(s, p)
+}
+
+// An earlier Design must not restore a superseded source grant.
+func (c *Controller) currentProfile(ctx context.Context, s *state) (*profile, error) {
+	key := sourceKey(c.source(ctx, s))
+	version := s.Environment.GetVersion()
+	var current v1.ProjectEnvironment
+	var p profile
+	if version == "" || readPrivate(profilePath(c.root, key), &current) != nil || current.Version != version ||
+		readPrivate(profilePath(c.root, version), &p) != nil || p.Public.GetVersion() != version ||
+		p.Source != key || p.Public.Recipe == nil || !proto.Equal(p.Public.Recipe, s.Environment.Recipe) {
+		return nil, stale("restore the current source profile or approve the environment explicitly")
+	}
+	return &p, nil
+}
+
+func (c *Controller) saveProfile(s *state, p *profile) error {
+	env := p.Public
+	env.Version = rand.Text()
+	c.retainTrust(s, p)
 	env.Status = &v1.ExecutionStatus{Generation: s.Environment.GetStatus().GetGeneration() + 1}
 	assess(env.Status, "ready", "approved source profile", env.Version, c.now().UnixMilli())
 	env.Status.Condition.Name = readyCondition
@@ -140,15 +195,16 @@ func (c *Controller) configure(ctx context.Context, s *state, r *v1.ProjectRecip
 	if failure := persist(profilePath(c.root, env.Version), p); failure != nil {
 		return failure
 	}
-	s.publishProfile = true
-	c.rebind(s, env)
+	s.publishProfile = p
+	if !s.closed() {
+		c.rebind(s, env)
+	}
 
 	return nil
 }
 
-func (p *profile) approve(ctx context.Context, repo string, r *v1.ProjectRecipe) error {
-	p.Source = sourceKey(p.Public)
-	p.Public.Provenance = "source approval"
+func (p *profile) pinInputs(ctx context.Context, repo string, r *v1.ProjectRecipe) error {
+	p.Trusted = map[string]string{}
 	if err := approveRevision(ctx, repo, r); err != nil {
 		return err
 	}
@@ -181,7 +237,7 @@ func (p *profile) approve(ctx context.Context, repo string, r *v1.ProjectRecipe)
 		}
 		p.Trusted[name] = id
 	}
-	return p.approveBindings(ctx, repo, r)
+	return nil
 }
 
 func localPath(name string) bool {
@@ -361,6 +417,7 @@ const (
 	baseCapture      = "retrospective"
 	installedCapture = "installation"
 	environmentPart  = "environment"
+	reuseRelease     = "reuse-release"
 )
 
 func approveRevision(ctx context.Context, repo string, r *v1.ProjectRecipe) error {

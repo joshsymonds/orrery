@@ -78,6 +78,34 @@ outputs. Keep credentials out of derivations and the store. An authorized proces
 reads. Same-user processes share access to the account. This is no sandbox. Only local execution is
 supported. No binding is sent to another host, a model provider or a publication destination.
 
+## Reuse a trusted Release
+
+After publication, inspect the releasing Design and review the activation diff against its approved
+revision. To trust the shipped set for subsequent Designs, send this private owner control with the
+current generation and the full published commit ID. For a combined Release use the combined revision.
+
+```sh
+echo '{"designId":"list","part":"releases"}' | orrery delivery inspect
+echo '{"designId":"list","part":"environment"}' | orrery delivery inspect
+orrery delivery control <<'JSON'
+{
+  "designId":"list", "generation":1, "operationId":"trust-list-release",
+  "environment":{"activate":"reuse-release","approvedRevision":"0123456789abcdef0123456789abcdef01234567"}
+}
+JSON
+```
+
+The controller checks that the Design records that revision as Released and still uses the current
+source profile. It reads the tracked inputs from that commit and copies the approved recipe, host
+permissions and private bindings from the saved profile. Supply no overrides. A different source,
+changed tracked recipe or wider grant needs ordinary environment approval. Publication alone grants
+nothing. No branch, tag, Candidate or repository setting can opt in.
+
+The new profile becomes the source default. A later Design can use the complete set after restart,
+including on a descendant with only documentation edits. An open releasing Design also receives the
+new version. After Delivered the decision updates only the source default and records the owner
+operation without waking the Design. Other existing Designs retain their versions.
+
 ## Request and follow work
 
 A Design specifies behavior. Candidate submission never starts a command list.
@@ -119,8 +147,13 @@ See the [journey evidence](durable-execution-evidence.md) for coverage and limit
 ## Preparation recovery
 
 A failed checkout or setup records the revision that is waiting, its receipt and a notice for
-the owner and the responsible Engineer on a Candidate. Other revisions can proceed. Each new
-preparation has a separate directory. Inspect a dirty failed tree before removing it.
+the owner and the responsible Engineer on a Candidate. For changed activation inputs, one owner
+notice per waiting revision lists the changed paths, approved and target revisions and queued work.
+Review the diff and either leave the work queued or send the usual environment control on the waiting
+Design with the target `approvedRevision` and a fresh operation ID. Approval acknowledges the notice
+and resumes the same queue. Other revisions can proceed.
+
+Each new preparation has a separate directory. Inspect a dirty failed tree before removing it.
 Restoring the exact missing binding resumes work on the next scan. Changing the grant needs
 another approval. With unchanged bindings and recipe, approving an activation change preserves
 previously approved complete input sets for base comparisons. Approval never combines pieces

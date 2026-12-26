@@ -372,13 +372,13 @@ func (j *job) identities(ctx context.Context, p *profile, m *v1.InputManifest) e
 }
 
 func (j *job) activationInputs(ctx context.Context, p *profile, m *v1.InputManifest) error {
-	changed := ""
+	var changed []string
 	ids := map[string]string{}
 	for name, expected := range p.Trusted {
 		id := workspace.Object(ctx, j.Dir, m.Revision, name)
 		ids[name] = id
 		if id != expected {
-			changed = name
+			changed = append(changed, name)
 		}
 		if id == "" && !exists(j.Dir, name) {
 			continue
@@ -389,12 +389,13 @@ func (j *job) activationInputs(ctx context.Context, p *profile, m *v1.InputManif
 		}
 		m.Inputs[name] = id
 	}
-	if changed != "" &&
+	if len(changed) != 0 &&
 		!slices.ContainsFunc(p.Approved, func(set map[string]string) bool { return maps.Equal(set, ids) }) {
+		slices.Sort(changed)
 		return fmt.Errorf(
-			"approve changed activation input %s after inspecting diff against %s",
-			changed,
-			p.Public.Recipe.ApprovedRevision,
+			"activation inputs %q changed since %s. Review the diff, then use delivery control "+
+				"to approve the environment with approvedRevision %s or keep work queued",
+			changed, p.Public.Recipe.ApprovedRevision, m.Revision,
 		)
 	}
 	return nil

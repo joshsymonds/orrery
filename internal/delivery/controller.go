@@ -55,6 +55,7 @@ type Controller struct {
 	root, host  string
 	log         *slog.Logger
 	mu          sync.Mutex
+	profileMu   sync.Mutex // Serialize owner changes to the source default across Designs.
 	locks       map[string]*lock
 	snapshots   map[string]chan struct{} // under mu, only during snapshot admission or cleanup
 	checking    sync.Map
@@ -100,7 +101,7 @@ type state struct {
 	gate           *lock
 	savedEntries   int
 	operation      string
-	publishProfile bool
+	publishProfile *profile
 	rowClosed      bool // PostgreSQL has closed this row
 	managed        func(*state) bool
 }
@@ -222,8 +223,10 @@ func (c *Controller) save(ctx context.Context, s *state) error {
 	c.indexInvocations(ctx, s)
 	close(s.gate.changed)
 	s.gate.changed = make(chan struct{})
-	c.wakeDesign(s.id)
-	c.wakeLane(s)
+	if s.Delivered == nil || s.publishProfile == nil {
+		c.wakeDesign(s.id)
+		c.wakeLane(s)
+	}
 	c.publishSource(ctx, s)
 	return nil
 }
@@ -234,7 +237,8 @@ func (s *state) afterClosure(m mutation) bool {
 	}
 	control, ok := m.(*v1.ControlRequest)
 	return ok &&
-		(control.GetObserve() != nil || control.GetMessage() != "" || control.GetStop() != "")
+		(control.GetObserve() != nil || control.GetMessage() != "" || control.GetStop() != "" ||
+			s.Delivered != nil && control.GetEnvironment().GetActivate() == reuseRelease)
 }
 
 func (s *state) closed() bool {
@@ -604,9 +608,9 @@ func (c *Controller) inspect(
 }
 
 func (c *Controller) publishSource(ctx context.Context, s *state) {
-	if s.publishProfile {
-		s.publishProfile = false
-		if failure := persist(profilePath(c.root, sourceKey(s.Environment)), s.Environment); failure != nil {
+	if p := s.publishProfile; p != nil {
+		s.publishProfile = nil
+		if failure := persist(profilePath(c.root, p.Source), p.Public); failure != nil {
 			c.log.ErrorContext(ctx, "save approved source profile", "design", s.id, "error", failure)
 		}
 	}
