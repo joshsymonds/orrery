@@ -231,6 +231,9 @@ func (l *Ledger) restorable(t *Transition) error {
 		if c.Expect != held.Identity {
 			return fmt.Errorf("it may replace only what %s left at %s", t.Restores, c.Key())
 		}
+		if c.Desired != held.Before {
+			return fmt.Errorf("it may put back only what %s replaced at %s, %q", t.Restores, c.Key(), held.Before)
+		}
 	}
 	return nil
 }
@@ -249,16 +252,23 @@ func (d Dispatcher) Advance(ctx context.Context, l Ledger) (Ledger, error) {
 	}
 }
 
-// ReadBack only establishes the results of dispatches that are unknown, and ends the verifications that keep a host or
-// a resource waiting. It serves a Release that may not go on.
+// ReadBack only establishes the results of dispatches that are unknown, and the health that the host of a command would
+// otherwise judge. It serves a Release that may not go on.
 func (d Dispatcher) ReadBack(ctx context.Context, l Ledger) (Ledger, error) {
 	return d.each(ctx, l, func(r *pass, ctx context.Context, p *Progress) error {
-		if a := p.outstanding(); a != nil && p.Stop == nil {
+		if p.Stop != nil {
+			return nil
+		}
+		if a := p.outstanding(); a != nil {
 			if err := r.follow(ctx, p, a); err != nil {
 				return err
 			}
 		}
-		return r.carryVerification(ctx, p)
+		if p.Stop == nil && p.watched() {
+			p.Wait = nil
+			return r.verify(ctx, p)
+		}
+		return nil
 	})
 }
 
@@ -363,7 +373,7 @@ func (p *Progress) answer(decision Decision, now time.Time) error {
 	}
 	p.Stop, p.Wait = nil, nil
 	if a != nil {
-		a.ReadBy = time.Time{}
+		a.ReadBy, a.Judged = time.Time{}, a.Recovered != nil
 	}
 	if decision.Verify && p.Health() == Healthy {
 		p.Verifications = append(p.Verifications, p.verification(now))

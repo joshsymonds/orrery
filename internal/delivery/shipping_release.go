@@ -146,7 +146,7 @@ func (s *state) uncertain() bool {
 			return true
 		}
 		l, err := s.guarded(r.Candidate)
-		return err == nil && (l.Uncertain() || l.Unjudged())
+		return err == nil && l.Uncertain()
 	})
 }
 

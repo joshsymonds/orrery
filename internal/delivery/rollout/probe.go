@@ -11,15 +11,6 @@ import (
 // absent is the identity of a resource that is not there.
 const absent = publication.Absent
 
-// carryVerification goes on with the verification of a confirmed transition, whose host and resources wait for its end.
-func (r *pass) carryVerification(ctx context.Context, p *Progress) error {
-	if !p.unjudged() {
-		return nil
-	}
-	p.Wait = nil
-	return r.verify(ctx, p)
-}
-
 // verify examines the health of a confirmed transition once. The deadline is recorded before the first look.
 func (r *pass) verify(ctx context.Context, p *Progress) error {
 	if len(p.Transition.Probes) == 0 {

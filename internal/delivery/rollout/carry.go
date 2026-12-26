@@ -400,7 +400,7 @@ func (r *pass) reconcile(ctx context.Context, p *Progress, a *Dispatch) error {
 	if failure := r.read(ctx, p); failure != nil {
 		return failure
 	}
-	if a.Recovered != nil && a.Recovered.Outcome != Healthy {
+	if p.acted(a) {
 		return r.recovered(ctx, p, a)
 	}
 	left, foreign := r.collect(p, a)
@@ -476,7 +476,7 @@ func (r *pass) relieve(ctx context.Context, p *Progress, a *Dispatch) (bool, err
 		})
 	}
 	a.Recovered = done
-	if done == nil || done.Outcome == Healthy {
+	if !p.acted(a) {
 		return false, nil
 	}
 	return true, r.read(ctx, p)

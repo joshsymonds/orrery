@@ -686,6 +686,9 @@ func TestLedgerRestoresSeparately(t *testing.T) {
 		return everything(q), nil
 	}
 	w.permit = publishing
+	third := w.transition("third", change("service", "api", rollout.RestoreAction, "v2", "v3"))
+	third.Restores = "deploy"
+	w.refuses(third, `may put back only what deploy replaced at service:api, "v1"`)
 	w.propose(back)
 	w.propose(later)
 	w.advance()
@@ -849,6 +852,25 @@ func TestLedgerRecordsWhatTheHostDidAlone(t *testing.T) {
 	alone.advance()
 	alone.stopped("switch", rollout.Unknown, "somebody has to intervene")
 	alone.wrote("switch")
+
+	// Looking again is an answer to that, and what is there then counts.
+	alone.held["service:controller"] = "v1"
+	alone.mustDecide("switch", rollout.Decision{ID: "early"})
+	alone.advance()
+	alone.stopped("switch", rollout.Failed, `service:controller is "v1"`)
+	alone.held["service:controller"] = "v2"
+	alone.healthy["sessions"] = "broken"
+	alone.mustDecide("switch", rollout.Decision{ID: "again"})
+	alone.advance()
+	alone.waits("switch", "probe sessions")
+	alone.healthy["sessions"] = "good"
+	alone.pass(time.Minute)
+	alone.advance()
+	alone.done("switch")
+	alone.wrote("switch")
+	if len(alone.claims) != 0 {
+		t.Fatalf("claims %v", alone.claims)
+	}
 }
 
 // Without a command, a transition establishes only what is there. An installed file does not make a process serve it.
@@ -908,6 +930,34 @@ func TestLedgerNeverGuesses(t *testing.T) {
 	third.propose(third.transition("deploy", service("api")))
 	third.advance()
 	third.stopped("deploy", rollout.Failed, `holds "v9"`)
+}
+
+// The resources stay taken while the host of a command could still act on them. A Release that may not go on establishes
+// the health it is waiting for, and gives them back.
+func TestLedgerReadBackEndsTheWatch(t *testing.T) {
+	w := newWorld(t)
+	one := w.transition("switch", service("controller"))
+	one.Probes = []rollout.Probe{probe("sessions")}
+	one.Recovery = &rollout.Recovery{WithinSeconds: 3600, Health: probe("answers")}
+	w.healthy["sessions"] = "broken"
+	w.propose(one)
+	w.propose(w.transition("next", service("web")))
+	l := w.advance()
+	w.waits("switch", "probe sessions")
+	if len(l.Receipts()) != 2 || len(w.claims) != 1 {
+		t.Fatalf("receipts %s, claims %v", show(l.Receipts()), w.claims)
+	}
+	w.healthy["sessions"] = "good"
+	w.pass(time.Minute)
+	if !l.Uncertain() {
+		t.Fatal("nobody looks again")
+	}
+	l, err := w.dispatcher().ReadBack(t.Context(), l)
+	if err != nil || l.Uncertain() || len(w.claims) != 0 {
+		t.Fatalf("ReadBack = %v, uncertain %v, claims %v", err, l.Uncertain(), w.claims)
+	}
+	w.done("switch")
+	w.wrote("switch", "next")
 }
 
 func TestLedgerReadBackWritesNothing(t *testing.T) {
@@ -1008,6 +1058,11 @@ func TestLedgerKeepsTheReceiptOfAnUnjudgedHost(t *testing.T) {
 	if len(p.Receipts) != 1 || !p.Receipts[0].Changed || !slices.Equal(p.Choices(), []string{"verify"}) || len(w.claims) != 0 {
 		t.Fatalf("the write is not on record: %s, claims %v", show(p), w.claims)
 	}
+	// Putting the earlier state back stays a restoration, with a permission of its own.
+	back := w.transition("back", change("service", "controller", "deploy", "v2", "v1"))
+	w.refuses(back, "so it must restore that transition")
+	back.Replaces = "switch"
+	w.refuses(back, "there is nothing to replace")
 	w.healthy["sessions"] = "broken"
 	w.mustDecide("switch", rollout.Decision{ID: "early", Verify: true})
 	w.advance()
@@ -1021,38 +1076,4 @@ func TestLedgerKeepsTheReceiptOfAnUnjudgedHost(t *testing.T) {
 	w.advance()
 	w.done("switch")
 	w.wrote("switch")
-}
-
-// A Release that may not go on still judges what it confirmed, so that neither its resources nor its host stay bound.
-func TestLedgerReadBackEndsAVerification(t *testing.T) {
-	for name, answer := range map[string]string{"healthy": "good", "unhealthy": "broken"} {
-		t.Run(name, func(t *testing.T) {
-			w := newWorld(t)
-			w.healthy["sessions"] = "broken"
-			w.propose(w.watchedSwitch())
-			w.propose(w.transition("next", service("web")))
-			w.permit = func(q rollout.Authority) (rollout.Permit, error) {
-				if q.Transition.ID == "next" {
-					return rollout.Permit{}, &rollout.RefusalError{Reason: "held"}
-				}
-				return everything(q), nil
-			}
-			w.advance()
-			if held := w.ledger(); len(w.claims) != 1 || !held.Unjudged() {
-				t.Fatalf("claims %v, %s", w.claims, show(held))
-			}
-			w.permit, w.healthy["sessions"] = nil, answer
-			for range 12 {
-				w.pass(time.Minute)
-				if _, err := w.dispatcher().ReadBack(t.Context(), w.ledger()); err != nil {
-					t.Fatal(err)
-				}
-			}
-			l := w.ledger()
-			if len(w.claims) != 0 || l.Unjudged() || l.Find("switch").Done() != (name == "healthy") {
-				t.Fatalf("claims %v, %s", w.claims, show(l.Find("switch")))
-			}
-			w.wrote("switch")
-		})
-	}
 }

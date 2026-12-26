@@ -56,6 +56,8 @@ type Dispatch struct {
 	// Unattended says why the host may not restore by itself, when a recovery is planned and lacks a permit.
 	Unattended string     `json:"unattended,omitempty"`
 	Recovered  *Recovered `json:"recovered,omitempty"`
+	// Judged is set once a Decision answered what the host of the command could not tell. Fresh looks then decide.
+	Judged bool `json:"judged,omitempty"`
 }
 
 // Recovered is what a host did while the controller was away.
@@ -293,18 +295,17 @@ func (p *Progress) Follows() bool {
 	return p.Wait != nil && !p.Wait.Refused && p.Wait.Until.IsZero()
 }
 
-// Uncertain reports whether Advance or ReadBack can still learn the unknown effect of a command.
+// Uncertain reports whether Advance or ReadBack can still learn the unknown effect of a command, or has to judge one that
+// its host watches over.
 func (l *Ledger) Uncertain() bool {
-	return slices.ContainsFunc(l.Transitions, func(p Progress) bool { return p.outstanding() != nil && p.Stop == nil })
+	return slices.ContainsFunc(l.Transitions, func(p Progress) bool {
+		return p.Stop == nil && (p.outstanding() != nil || p.watched())
+	})
 }
 
-// Unjudged reports whether a confirmed effect keeps its resources claimed, and its host on watch, until it is judged.
-func (l *Ledger) Unjudged() bool {
-	return slices.ContainsFunc(l.Transitions, func(p Progress) bool { return p.unjudged() })
-}
-
-func (p *Progress) unjudged() bool {
-	return p.Transition.Recovery != nil && p.latest() != nil && p.Stop == nil && p.Confirmed() && !p.Done()
+// watched reports whether the host of a confirmed command may still act on it, which keeps the resources taken.
+func (p *Progress) watched() bool {
+	return p.Transition.Recovery != nil && p.latest() != nil && p.Confirmed() && p.Health() == Pending
 }
 
 // Uncertain reports whether the last command may have an effect that no receipt shows.
@@ -377,6 +378,18 @@ func (p *Progress) outstanding() *Dispatch {
 		return a
 	}
 	return nil
+}
+
+// acted reports whether the host changed something by itself, or left a doubt that a Decision and a fresh reading of the
+// desired state have not removed.
+func (p *Progress) acted(a *Dispatch) bool {
+	switch done := a.Recovered; {
+	case done == nil || done.Outcome == Healthy:
+		return false
+	case done.Outcome != Unknown || !a.Judged:
+		return true
+	}
+	return len(p.at(desired)) != len(p.Transition.Changes)
 }
 
 // settled reports whether no write of the last dispatch can still happen.

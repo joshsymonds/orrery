@@ -1,7 +1,7 @@
 # Guarded operations
 
 [Delivery specification](../delivery.md) · Behavior of `internal/delivery/rollout.Ledger` and the controller around it,
-25 December 2026.
+26 December 2026.
 
 A Release can include work that is no file on a path: a push with its tag, a workflow that also migrates a database, a
 service switch on another machine. Each such step is one **transition**. A project keeps its own commands. Orrery decides
@@ -82,7 +82,7 @@ The arguments of the plan follow those of the binding. The rest comes in the env
 | Variable | Use |
 |---|---|
 | `ORRERY_OPERATION` | The identity of the operation. It stays the same after a restart and on every retry. Give it to an external system that can recognize a repeated request, or record it with the result. |
-| `ORRERY_CHANGES` | JSON: `[{"kind","id","expect","desired"}]`. **Compare `expect` in the write itself**, for example with `git push --atomic --force-with-lease=REF:EXPECT`, a conditional request or a transaction. A check before the write leaves a gap. |
+| `ORRERY_CHANGES` | JSON: `[{"kind","id","expect","desired"}]`. **Compare `expect` in the write itself**, for example with `git push --atomic --force-with-lease=REF:EXPECT`, a conditional request or a transaction. A check before the write leaves a gap. A restoration gets the same resources in its own direction, whoever runs it. |
 | `ORRERY_START_BY` | Unix seconds. Begin no write from this moment on. Check it last, after any slow preparation. |
 | `ORRERY_SUBJECT` | The accepted revision or package digest. |
 
@@ -114,7 +114,7 @@ the operation is done or stopped. If the Release has a plan, a write waits for t
 | `after` | Transitions that must be confirmed and healthy. They, and whatever replaced them, are read again just before the dispatch, and probed again unless their health was judged in that same pass. |
 | `probes` | Health checks by read-only commands |
 | `replaces` | The refused or incomplete transition that this one continues. The old intent stays on record. |
-| `restores` | The confirmed transition that this one undoes. It may replace only exactly what that one left. |
+| `restores` | The confirmed transition that this one undoes. It may replace only exactly what that one left, and put back only what that one replaced. Another state is an operation of its own. |
 | `reverses` | The confirmed transition that this one undoes by a new state, after others have built on it |
 | `expires` | The end of the operation, however long the grants last. An expired one is over, and needs a replacement. |
 | `recovery` | What the command's host does if the controller does not come back |
@@ -135,7 +135,7 @@ grants and receipts. `next` names what a decision can do now:
 
 | `next` | `rollout` with `transition` | Effect |
 |---|---|---|
-| `retry` | | Looks again. The command runs again only if it is over and `repeatable`. |
+| `retry` | | Looks again. The command runs again only if it is over and `repeatable`. If its host could not tell the health, and the desired state is there, the probes decide now. |
 | `verify` | `"verify": true` | Runs the probes of a confirmed transition again. It cannot write. |
 | `settle` | `"settled": "OBSERVATION"` | Records an Observation, made after the command, that shows it can have no further effect. This frees its resources. |
 | `replace` | | A new transition with `replaces` |
@@ -151,8 +151,15 @@ command. If the controller does not judge the result in time, the host does:
 - The health check passes: nothing happens, and that is recorded.
 - It fails and `restore` was permitted for every resource when the command was dispatched: the host restores, if the
   resource still holds what the command wrote and the compatibility check passes.
-- Otherwise it changes nothing and records why. The controller stops the transition with that when it returns. A write
-  that is in place keeps its receipt, and `verify` examines its health again once somebody has looked.
+- It gives no result: it timed out, could not run, or exited with 0 and printed nothing. Health is unknown. The host
+  changes nothing, whatever was permitted, and records that somebody has to look. So a health command that cannot tell
+  has to print nothing and exit with 0.
+- Otherwise it changes nothing and records why.
+
+When the controller returns, it stops the transition with what the host recorded. A write that is in place keeps its
+receipt, and its health is examined again once somebody has answered the stop.
+
+The permit has to last until the restoring command starts, after these checks.
 
 Either the controller or the host judges, never both. The owner can ask on that machine at any time. This needs no
 controller, and is refused in an Orrery session:
@@ -169,14 +176,14 @@ the command. The controller takes over whatever was recorded when it returns.
 
 | Call | Use |
 |---|---|
-| `Controller.planTransition` | The Shipper's action. It freezes and records a plan. The next pass carries it out. A repeated proposal is harmless. |
+| `Controller.planTransition` | The Shipper's action. It freezes and records a plan. The next pass carries it out. A repeated proposal under a new request ID answers with the same operation, also while that runs or once it is over. It changes nothing. One with other content is refused. |
 | `Controller.decideTransition` | Carry out a `rollout` decision that names a `transition` |
 | `state.credit(release)` | Judge a Release of guarded operations by its receipts and the audience |
 | `Release.transitions`, `Release.attempts` | The view and the receipts |
 | Observations with origin `operation` | One for each receipt and health result, under the ID of its event |
 
-A Release of a closed Design still learns the result of a command that was under way. It also ends the verification of a
-write with a `recovery`, which frees the resource for others and ends the host's watch. It starts nothing.
+A Release of a closed Design still learns the result of a command that was under way, and starts nothing. It also finishes
+judging one that has a `recovery`, which ends the host's watch and gives the resources back.
 
 ## Limits
 

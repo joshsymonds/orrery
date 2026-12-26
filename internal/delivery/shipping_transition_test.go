@@ -150,6 +150,12 @@ func TestShipperCarriesAnAdaptivePlan(t *testing.T) {
 	canary := w.looks(w.proposal("canary", "service", "canary", "deploy", "v1", "v2"), "smoke")
 	first := w.shipping("canary", canary)
 	w.writes(0)
+	// The reply was lost, and somebody else asks after a restart.
+	w.restart()
+	w.Alerts = inbox
+	if again := w.shipping("canary-again", canary); again != first {
+		t.Fatalf("a repeated proposal is operation %s, not %s", again, first)
+	}
 	if r := w.released("list"); !r.Discovery || r.Released {
 		t.Fatalf("a plan alone changed the Release: %v", r)
 	}
@@ -208,8 +214,17 @@ func TestShipperCarriesAnAdaptivePlan(t *testing.T) {
 		t.Fatal("the Director did not hear of the publication")
 	}
 
-	// The same proposal again, a restart and more passes write nothing.
+	// The same proposal of a settled operation, a restart and more passes write nothing.
 	w.restart()
+	if again := w.shipping("canary-settled", canary); again != first {
+		t.Fatalf("a repeated proposal is operation %s, not %s", again, first)
+	}
+	canary.Changes[0].Desired = "v3"
+	_, err := w.ships("canary-changed", canary)
+	refusedWith(t, err, "transition canary is frozen")
+	if n := len(w.ledgerOf("list").Transitions); n != 2 {
+		t.Fatalf("%d transitions, want 2", n)
+	}
 	w.settle()
 	w.writes(2)
 	if first == second || w.directed() {
@@ -506,6 +521,12 @@ func TestProposalWaitsForTheLastOne(t *testing.T) {
 		return err
 	}); err != nil || tries != 3 {
 		t.Fatalf("the proposal was not taken up after the last one, in %d tries: %v", tries, err)
+	}
+	// Repeating it records nothing, so it does not wait for its own command.
+	w.underway.Store(key, make(chan struct{}))
+	out, err := w.tool(shipper, "canary-again", m)
+	if want := w.ledgerOf("list").Transitions[0].Operation; err != nil || out.Id != want {
+		t.Fatalf("a repeated proposal gave %v, %v, want operation %s", out, err, want)
 	}
 }
 
