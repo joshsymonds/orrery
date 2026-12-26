@@ -3,7 +3,7 @@
 // to send the same again, under the same id, so it is saved once whichever of the two landed.
 
 import type { JSX } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 
 import { nothingChanged, runWrite } from "./accountswrite";
 import { newStartId } from "./actions";
@@ -55,7 +55,8 @@ export function ScheduleForm({ client, target, hosts, sheet, onSaved, onClose }:
   // The version an edit is made against. A refusal reads it again, so a second Save knows what it changes.
   const version = useRef(edited?.version ?? 0n);
   const first = useRef<HTMLInputElement>(null);
-  useEffect(() => first.current?.focus(), []);
+  // Focus moves as the form is drawn. Later, it would take what is already being typed in another field.
+  useLayoutEffect(() => first.current?.focus(), []);
 
   const typed = { after: after.trim(), at: at.trim(), cron: cron.trim() };
   const timed = kind === "keep" || typed[kind] !== "";
