@@ -147,7 +147,10 @@ func TestScheduleToolsSendWhatTheyAreGiven(t *testing.T) {
 			t.Errorf("%s sent %v, want %v", tc.tool, sent, tc.want)
 		}
 		if view.NextRun != "Mon 2027-01-04 09:00 JST" || view.Problem == "" ||
-			!reflect.DeepEqual(view.RunsWith, placeView{Host: "b", Dir: "/src/alpha", Harness: "claude", Model: "opus"}) {
+			!reflect.DeepEqual(
+				view.RunsWith,
+				placeView{Host: "b", Dir: "/src/alpha", Harness: "claude", Model: "opus"},
+			) {
 			t.Errorf("%s shows %+v", tc.tool, view)
 		}
 		run := view.LatestRun
@@ -170,7 +173,8 @@ func TestScheduleToolsRepeatWithTheSameID(t *testing.T) {
 	callSchedule(t, service, "schedule_create", `{"title":"Weekly look","prompt":"Look.","after":"10d"}`)
 	service.cut = 1
 	callSchedule(t, service, "schedule_control", `{"id":"s1","action":"run_now"}`)
-	if len(service.sent) != 4 || !proto.Equal(service.sent[0], service.sent[1]) || !proto.Equal(service.sent[2], service.sent[3]) {
+	if len(service.sent) != 4 || !proto.Equal(service.sent[0], service.sent[1]) ||
+		!proto.Equal(service.sent[2], service.sent[3]) {
 		t.Fatalf("sent %v", service.sent)
 	}
 	run, ok := service.sent[2].(*orreryv1.SchedulesRunNowRequest)

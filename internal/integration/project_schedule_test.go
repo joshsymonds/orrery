@@ -179,7 +179,10 @@ func TestProjectScheduleWeekly(t *testing.T) {
 	}
 
 	page, headers := p.page(t), guardHeaders(exampleLogin)
-	if _, err := page.Pause(t.Context(), withHeaders(&orreryv1.SchedulesPauseRequest{Id: made.ID}, headers)); err != nil {
+	if _, err := page.Pause(
+		t.Context(),
+		withHeaders(&orreryv1.SchedulesPauseRequest{Id: made.ID}, headers),
+	); err != nil {
 		t.Fatal(err)
 	}
 	if got = creator.schedules(t, "schedule_get", fields{"id": made.ID}); got.Status != "paused" || got.NextRun != "" {
@@ -242,7 +245,8 @@ func TestProjectScheduleKilledAroundTheLaunch(t *testing.T) {
 	waittest.Until(t, nil, "the run's write reaches the store", func() bool {
 		var waiting int
 		if err := watcher.QueryRowContext(t.Context(), `SELECT count(*) FROM pg_locks JOIN pg_class ON pg_class.oid = relation
-			WHERE relname = 'project_schedule_runs' AND NOT granted`).Scan(&waiting); err != nil {
+			WHERE relname = 'project_schedule_runs' AND NOT granted`).
+			Scan(&waiting); err != nil {
 			t.Fatal(err)
 		}
 		return waiting > 0

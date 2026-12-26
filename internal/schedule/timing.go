@@ -169,7 +169,10 @@ var (
 // later adds a duration such as 1w2d or 90m to now. Weeks and days are calendar days, so they keep the time of day.
 func later(text string, now time.Time) (time.Time, error) {
 	if !amounts.MatchString(text) {
-		return time.Time{}, refuse("%q is not a duration; write numbers with w, d, h, m or s, such as 10d or 1d12h", text)
+		return time.Time{}, refuse(
+			"%q is not a duration; write numbers with w, d, h, m or s, such as 10d or 1d12h",
+			text,
+		)
 	}
 	days, rest := 0, time.Duration(0)
 	units := map[string]time.Duration{"h": time.Hour, "m": time.Minute, "s": time.Second}

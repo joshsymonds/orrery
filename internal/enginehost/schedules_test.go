@@ -651,7 +651,7 @@ func TestScheduleProjectsAreDistinct(t *testing.T) {
 		if err != nil {
 			t.Fatalf("List: %v", err)
 		}
-		var titles []string
+		titles := make([]string, 0, len(resp.GetSchedules()))
 		for _, row := range resp.GetSchedules() {
 			titles = append(titles, row.GetTitle()+" of "+row.GetProject().GetHost()+":"+row.GetProject().GetDir())
 		}
@@ -809,7 +809,12 @@ func TestScheduleRefusesWhatCannotRun(t *testing.T) {
 		"unknown creator":  func(m *orreryv1.SchedulesCreateRequest) { m.Creator = "ffffffffffffffffffffffffffffffff" },
 	} {
 		msg := &orreryv1.SchedulesCreateRequest{
-			Project: &orreryv1.ScheduleProject{Dir: alphaDir}, Title: "Weekly look", Prompt: "Look.", Timing: recurring("0 9 * * 1"),
+			Project: &orreryv1.ScheduleProject{
+				Dir: alphaDir,
+			},
+			Title:  "Weekly look",
+			Prompt: "Look.",
+			Timing: recurring("0 9 * * 1"),
 		}
 		change(msg)
 		_, err := as(t.Context(), "", msg, rig.Create)
@@ -934,7 +939,13 @@ func TestScheduleAndSessionCronAreSeparate(t *testing.T) {
 	waitHistory(t, engineOf(rig.m), rig.path, runs[0].Session, "the run's reply", func(h store.EngineHistory) bool {
 		return lastState(t, h) == string(protocol.StateDone)
 	})
-	if got := enginePromptsOf(t, historyOf(t, rig.path, creator)); !reflect.DeepEqual(got, []deliveredPrompt{{Text: "hi"}}) {
+	if got := enginePromptsOf(
+		t,
+		historyOf(t, rig.path, creator),
+	); !reflect.DeepEqual(
+		got,
+		[]deliveredPrompt{{Text: "hi"}},
+	) {
 		t.Fatalf("the creator's prompts = %+v, want only its first", got)
 	}
 }

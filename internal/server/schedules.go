@@ -89,8 +89,8 @@ func (s schedulesServer) Create(
 		host = history.Host
 	}
 	overrides := req.Msg.GetOverrides()
-	if err := s.checkDir(ctx, cmp.Or(overrides.GetHost(), host), overrides.GetDir()); err != nil {
-		return nil, err
+	if dirErr := s.checkDir(ctx, cmp.Or(overrides.GetHost(), host), overrides.GetDir()); dirErr != nil {
+		return nil, dirErr
 	}
 	return forwardSchedule(ctx, s, rpcretry.NeverConnected, req.Msg, orreryv1connect.SchedulesClient.Create)
 }
@@ -112,8 +112,8 @@ func (s schedulesServer) Update(
 		if change.Host != nil {
 			host = change.GetHost()
 		}
-		if err = s.checkDir(ctx, cmp.Or(host, kept.GetInherited().GetHost()), dir); err != nil {
-			return nil, err
+		if dirErr := s.checkDir(ctx, cmp.Or(host, kept.GetInherited().GetHost()), dir); dirErr != nil {
+			return nil, dirErr
 		}
 	}
 	return forwardSchedule(ctx, s, rpcretry.NeverConnected, req.Msg, orreryv1connect.SchedulesClient.Update)

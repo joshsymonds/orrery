@@ -33,17 +33,17 @@ func WithSchedules(client orreryv1connect.SchedulesClient) Option {
 
 // scheduleCreateArgs is the arguments of schedule_create, described for its input schema.
 type scheduleCreateArgs struct {
-	Title    string `json:"title" jsonschema:"title of the schedule and of each conversation it starts"`
-	Prompt   string `json:"prompt" jsonschema:"the whole opening prompt of each run. A run sees nothing of this conversation, so state the goal, where to look and what to report"`
-	At       string `json:"at,omitempty" jsonschema:"one run at this time: RFC 3339, or a date and time such as 2027-01-04 09:00 in timeZone"`
-	After    string `json:"after,omitempty" jsonschema:"one run this long from now, such as 10d, 2w, 90m or 1d12h"`
-	Cron     string `json:"cron,omitempty" jsonschema:"recurring runs: five cron fields (minute hour day-of-month month day-of-week) in timeZone"`
+	Title    string `json:"title"              jsonschema:"title of the schedule and of each conversation it starts"`
+	Prompt   string `json:"prompt"             jsonschema:"the whole opening prompt of each run. A run sees nothing of this conversation, so state the goal, where to look and what to report"`
+	At       string `json:"at,omitempty"       jsonschema:"one run at this time: RFC 3339, or a date and time such as 2027-01-04 09:00 in timeZone"`
+	After    string `json:"after,omitempty"    jsonschema:"one run this long from now, such as 10d, 2w, 90m or 1d12h"`
+	Cron     string `json:"cron,omitempty"     jsonschema:"recurring runs: five cron fields (minute hour day-of-month month day-of-week) in timeZone"`
 	TimeZone string `json:"timeZone,omitempty" jsonschema:"IANA zone such as Asia/Tokyo. Default: the controller's zone"`
-	Host     string `json:"host,omitempty" jsonschema:"run on this host in place of this conversation's"`
-	Dir      string `json:"dir,omitempty" jsonschema:"run in this absolute directory in place of the project's, for a host that keeps the project elsewhere"`
-	Harness  string `json:"harness,omitempty" jsonschema:"run with this harness in place of this conversation's"`
-	Model    string `json:"model,omitempty" jsonschema:"run with this model in place of this conversation's"`
-	Project  string `json:"project,omitempty" jsonschema:"the project's absolute directory. A conversation leaves it out: its own project is used"`
+	Host     string `json:"host,omitempty"     jsonschema:"run on this host in place of this conversation's"`
+	Dir      string `json:"dir,omitempty"      jsonschema:"run in this absolute directory in place of the project's, for a host that keeps the project elsewhere"`
+	Harness  string `json:"harness,omitempty"  jsonschema:"run with this harness in place of this conversation's"`
+	Model    string `json:"model,omitempty"    jsonschema:"run with this model in place of this conversation's"`
+	Project  string `json:"project,omitempty"  jsonschema:"the project's absolute directory. A conversation leaves it out: its own project is used"`
 }
 
 // scheduleListArgs is the arguments of schedule_list, described for its input schema.
@@ -53,29 +53,29 @@ type scheduleListArgs struct {
 
 // scheduleGetArgs is the arguments of schedule_get, described for its input schema.
 type scheduleGetArgs struct {
-	ID         string `json:"id" jsonschema:"the schedule's id"`
+	ID         string `json:"id"                   jsonschema:"the schedule's id"`
 	RunsBefore int64  `json:"runsBefore,omitempty" jsonschema:"show the runs numbered below this. Default: the newest"`
 }
 
 // scheduleUpdateArgs is the arguments of schedule_update, described for its input schema.
 type scheduleUpdateArgs struct {
-	ID       string  `json:"id" jsonschema:"the schedule's id"`
-	Version  int64   `json:"version,omitempty" jsonschema:"the version you read. The change is refused if the schedule has changed since. Default: change it whatever its version"`
-	Title    *string `json:"title,omitempty" jsonschema:"new title"`
-	Prompt   *string `json:"prompt,omitempty" jsonschema:"new prompt, whole"`
-	At       string  `json:"at,omitempty" jsonschema:"new time of its one run, as in schedule_create"`
-	After    string  `json:"after,omitempty" jsonschema:"new time of its one run, this long from now"`
-	Cron     string  `json:"cron,omitempty" jsonschema:"new recurring schedule"`
+	ID       string  `json:"id"                 jsonschema:"the schedule's id"`
+	Version  int64   `json:"version,omitempty"  jsonschema:"the version you read. The change is refused if the schedule has changed since. Default: change it whatever its version"`
+	Title    *string `json:"title,omitempty"    jsonschema:"new title"`
+	Prompt   *string `json:"prompt,omitempty"   jsonschema:"new prompt, whole"`
+	At       string  `json:"at,omitempty"       jsonschema:"new time of its one run, as in schedule_create"`
+	After    string  `json:"after,omitempty"    jsonschema:"new time of its one run, this long from now"`
+	Cron     string  `json:"cron,omitempty"     jsonschema:"new recurring schedule"`
 	TimeZone string  `json:"timeZone,omitempty" jsonschema:"zone of the new at, after or cron"`
-	Host     *string `json:"host,omitempty" jsonschema:"new host override. An empty string goes back to the inherited host"`
-	Dir      *string `json:"dir,omitempty" jsonschema:"new directory override. An empty string goes back to the project's directory"`
-	Harness  *string `json:"harness,omitempty" jsonschema:"new harness override. An empty string goes back to the inherited one"`
-	Model    *string `json:"model,omitempty" jsonschema:"new model override. An empty string goes back to the inherited one"`
+	Host     *string `json:"host,omitempty"     jsonschema:"new host override. An empty string goes back to the inherited host"`
+	Dir      *string `json:"dir,omitempty"      jsonschema:"new directory override. An empty string goes back to the project's directory"`
+	Harness  *string `json:"harness,omitempty"  jsonschema:"new harness override. An empty string goes back to the inherited one"`
+	Model    *string `json:"model,omitempty"    jsonschema:"new model override. An empty string goes back to the inherited one"`
 }
 
 // scheduleControlArgs is the arguments of schedule_control, described for its input schema.
 type scheduleControlArgs struct {
-	ID     string `json:"id" jsonschema:"the schedule's id"`
+	ID     string `json:"id"     jsonschema:"the schedule's id"`
 	Action string `json:"action" jsonschema:"what to do"`
 }
 
@@ -156,28 +156,33 @@ func scheduleTools(set serverOptions) ([]Tool, error) {
 			Name: "schedule_create",
 			Description: "Schedule a prompt for this project. Each run starts a fresh conversation the owner sees, and the " +
 				"schedule outlives this one. Give one of at, after or cron. To wake this conversation itself, use CronCreate.",
-			InputSchema: create, Handler: tools.create,
+			InputSchema: create,
+			Handler:     tools.create,
 		},
 		{
 			Name:        "schedule_list",
 			Description: "List this project's schedules: status, next run, host, model and newest run. Prompts are cut short.",
-			InputSchema: list, Handler: tools.list,
+			InputSchema: list,
+			Handler:     tools.list,
 		},
 		{
 			Name:        "schedule_get",
 			Description: "Show one schedule with its whole prompt, any problem holding it up, and the conversations it started.",
-			InputSchema: get, Handler: tools.get,
+			InputSchema: get,
+			Handler:     tools.get,
 		},
 		{
 			Name:        "schedule_update",
 			Description: "Change a schedule's title, prompt, timing or selection. Only the fields given change, for future runs.",
-			InputSchema: update, Handler: tools.update,
+			InputSchema: update,
+			Handler:     tools.update,
 		},
 		{
 			Name: "schedule_control",
-			Description: "Pause, resume or cancel a schedule, or start a run of it now. Cancelling is final, and keeps the " +
+			Description: "Pause, resume or cancel a schedule, or start a run of it now. A cancel is final, and keeps the " +
 				"conversations it started.",
-			InputSchema: control, Handler: tools.control,
+			InputSchema: control,
+			Handler:     tools.control,
 		},
 	}, nil
 }
@@ -209,7 +214,7 @@ func callSchedules[Args, Req, Resp any](
 		if callErr == nil {
 			answer = resp.Msg
 		}
-		return callErr //nolint:wrapcheck // rpcretry reads the Connect error, and the tool shows its text.
+		return callErr
 	})
 	if err != nil {
 		return toolFailure(err), nil
@@ -222,10 +227,23 @@ func (s scheduleCaller) create(ctx context.Context, call Call) (ToolResult, erro
 		func(args scheduleCreateArgs) (*orreryv1.SchedulesCreateRequest, error) {
 			id, err := mintID()
 			return &orreryv1.SchedulesCreateRequest{
-				Id: id, Project: projectAt(args.Project), Title: args.Title, Prompt: args.Prompt,
-				Timing: &orreryv1.ScheduleTiming{At: args.At, After: args.After, Cron: args.Cron, TimeZone: args.TimeZone},
+				Id:      id,
+				Project: projectAt(args.Project),
+				Title:   args.Title,
+				Prompt:  args.Prompt,
+				Timing: &orreryv1.ScheduleTiming{
+					At:       args.At,
+					After:    args.After,
+					Cron:     args.Cron,
+					TimeZone: args.TimeZone,
+				},
 				Overrides: &orreryv1.ScheduleOverrides{
-					Host: given(args.Host), Dir: given(args.Dir), Harness: given(args.Harness), Model: given(args.Model),
+					Host: given(
+						args.Host,
+					),
+					Dir:     given(args.Dir),
+					Harness: given(args.Harness),
+					Model:   given(args.Model),
 				},
 			}, err
 		},
@@ -363,11 +381,21 @@ func given(value string) *string {
 func viewSchedule(wire *orreryv1.Schedule) scheduleView {
 	timing := wire.GetTiming()
 	view := scheduleView{
-		ID: wire.GetId(), Title: wire.GetTitle(), Status: wire.GetStatus(), Prompt: wire.GetPrompt(),
-		Project: placeView{Host: wire.GetProject().GetHost(), Dir: wire.GetProject().GetDir()},
-		At:      timing.GetAt(), Cron: timing.GetCron(), TimeZone: timing.GetTimeZone(), NextRun: wire.GetNextRunText(),
-		RunsWith: viewSelection(wire.GetEffective()), Inherited: viewSelection(wire.GetInherited()),
-		Creator: wire.GetCreator(), Problem: wire.GetProblem(), RunCount: wire.GetRunCount(), Version: wire.GetVersion(),
+		ID:        wire.GetId(),
+		Title:     wire.GetTitle(),
+		Status:    wire.GetStatus(),
+		Prompt:    wire.GetPrompt(),
+		Project:   placeView{Host: wire.GetProject().GetHost(), Dir: wire.GetProject().GetDir()},
+		At:        timing.GetAt(),
+		Cron:      timing.GetCron(),
+		TimeZone:  timing.GetTimeZone(),
+		NextRun:   wire.GetNextRunText(),
+		RunsWith:  viewSelection(wire.GetEffective()),
+		Inherited: viewSelection(wire.GetInherited()),
+		Creator:   wire.GetCreator(),
+		Problem:   wire.GetProblem(),
+		RunCount:  wire.GetRunCount(),
+		Version:   wire.GetVersion(),
 	}
 	overrides := placeView{
 		Host: wire.GetOverrides().GetHost(), Dir: wire.GetOverrides().GetDir(),

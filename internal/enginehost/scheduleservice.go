@@ -50,7 +50,8 @@ func (s *Schedules) caller(ctx context.Context, header http.Header) (scheduleCal
 	if from.Session == "" {
 		if !s.cfg.Owner(ctx) {
 			return scheduleCaller{}, refuse(
-				connect.CodePermissionDenied, "call from a conversation, or from the owner's own shell on the controller",
+				connect.CodePermissionDenied,
+				"call from a conversation, or from the owner's own shell on the controller",
 			)
 		}
 		if !named {
@@ -102,7 +103,10 @@ func (s *Schedules) named(caller scheduleCaller, wire *orreryv1.ScheduleProject)
 	}
 	p := project{s.host(wire.GetHost()), schedule.ProjectDir(filepath.Clean(wire.GetDir()))}
 	if !caller.reaches(p) {
-		return project{}, false, refuse(connect.CodePermissionDenied, "a conversation reaches only its own project's schedules")
+		return project{}, false, refuse(
+			connect.CodePermissionDenied,
+			"a conversation reaches only its own project's schedules",
+		)
 	}
 	return p, true, nil
 }
@@ -122,14 +126,18 @@ func (s *Schedules) Create(
 	}
 	now := s.cfg.Clock.Now()
 	state := schedule.State{
-		Prompt: msg.GetPrompt(), Status: schedule.Scheduled, Creator: creator, Inherited: inherited, Updated: now.Unix(),
+		Prompt:    msg.GetPrompt(),
+		Status:    schedule.Scheduled,
+		Creator:   creator,
+		Inherited: inherited,
+		Updated:   now.Unix(),
 	}
 	if state.Title, err = store.CleanTitle(msg.GetTitle()); err != nil {
 		return nil, refuse(connect.CodeInvalidArgument, "title: "+err.Error())
 	}
 	applyOverrides(&state.Overrides, msg.GetOverrides())
-	if err = s.check(where, state); err != nil {
-		return nil, err
+	if checkErr := s.check(where, state); checkErr != nil {
+		return nil, checkErr
 	}
 	due, err := retime(&state, msg.GetTiming(), now)
 	if err != nil {
@@ -268,7 +276,10 @@ func (s *Schedules) Get(
 ) (*connect.Response[orreryv1.SchedulesGetResponse], error) {
 	limit := cmp.Or(req.Msg.GetRunsLimit(), scheduleRunsDefault)
 	if limit < 1 || limit > scheduleRunsMax || req.Msg.GetRunsBefore() < 0 {
-		return nil, refuse(connect.CodeInvalidArgument, "runs_limit must be 1 to 100, and runs_before must not be negative")
+		return nil, refuse(
+			connect.CodeInvalidArgument,
+			"runs_limit must be 1 to 100, and runs_before must not be negative",
+		)
 	}
 	row, err := s.reached(ctx, req.Header(), req.Msg.GetId())
 	if err != nil {
@@ -404,7 +415,10 @@ func (s *Schedules) Pause(
 				state.Status = schedule.Paused
 				return 0, true, nil
 			}
-			return row.Due, false, refuse(connect.CodeFailedPrecondition, "the schedule is "+state.Status+", so nothing is left to pause")
+			return row.Due, false, refuse(
+				connect.CodeFailedPrecondition,
+				"the schedule is "+state.Status+", so nothing is left to pause",
+			)
 		})
 	if err != nil {
 		return nil, err
@@ -423,7 +437,10 @@ func (s *Schedules) Resume(
 				return row.Due, false, nil
 			case schedule.Paused:
 			default:
-				return 0, false, refuse(connect.CodeFailedPrecondition, "the schedule is "+state.Status+", so it cannot resume")
+				return 0, false, refuse(
+					connect.CodeFailedPrecondition,
+					"the schedule is "+state.Status+", so it cannot resume",
+				)
 			}
 			state.Status = schedule.Scheduled
 			if state.Timing.Cron == "" {
@@ -475,7 +492,7 @@ func (s *Schedules) RunNow(
 	}
 	_, found, err := s.cfg.Store.ScheduleRunOf(ctx, row.ID, session)
 	if err == nil && !found {
-		if _, err = s.start(ctx, row.ID, session); err == nil {
+		if err = s.start(ctx, row.ID, session); err == nil {
 			s.changed()
 		}
 	}
@@ -588,7 +605,12 @@ func overridesWire(overrides schedule.Selection) *orreryv1.ScheduleOverrides {
 		return &value
 	}
 	return &orreryv1.ScheduleOverrides{
-		Host: set(overrides.Host), Dir: set(overrides.Dir), Harness: set(overrides.Harness), Model: set(overrides.Model),
+		Host: set(
+			overrides.Host,
+		),
+		Dir:     set(overrides.Dir),
+		Harness: set(overrides.Harness),
+		Model:   set(overrides.Model),
 	}
 }
 
@@ -601,9 +623,16 @@ func runWire(run store.ScheduleRun) *orreryv1.ScheduleRun {
 		failure = run.FailedReason
 	}
 	return &orreryv1.ScheduleRun{
-		Number: run.Number, Session: run.Session, Trigger: trigger, Due: run.Due, Started: run.Started, Missed: run.Missed,
+		Number:    run.Number,
+		Session:   run.Session,
+		Trigger:   trigger,
+		Due:       run.Due,
+		Started:   run.Started,
+		Missed:    run.Missed,
 		Selection: &orreryv1.ScheduleSelection{Host: run.Host, Dir: run.Dir, Harness: run.Harness, Model: run.Model},
-		Title:     run.Title, State: run.State, Failure: failure,
+		Title:     run.Title,
+		State:     run.State,
+		Failure:   failure,
 	}
 }
 

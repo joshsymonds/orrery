@@ -304,6 +304,8 @@ type liveSession struct {
 	// process is the re-adopted process of a followed session, whose exit record its holder's end is drained by (see
 	// followedEnd). It is nil for a session that is not followed.
 	process holderhost.Process
+	// opened is set for a new conversation, whose first prompt is stored with it (see submitOpening).
+	opened bool
 }
 
 // Manager starts, stops and tracks headless sessions. Each running session has a pump goroutine that records its
@@ -703,6 +705,23 @@ func (m *Manager) execute(
 	close(at.done)
 }
 
+// with returns the ops that the request adds to the write that creates session id.
+func (req StartRequest) with(id string) []store.EngineOp {
+	if req.Title == "" {
+		return req.With
+	}
+	return append([]store.EngineOp{store.EngineTitle{ID: id, Title: req.Title}}, req.With...)
+}
+
+// recordUnlaunched records that the stored session id in dir failed to launch on host with cause. A launch that Close ended
+// has not failed: the row stays as it is stored, and the next orreryd goes on from it.
+func (m *Manager) recordUnlaunched(ctx context.Context, id, dir string, host holderhost.Host, cause error) error {
+	if open := m.checkOpen() == nil; open || !m.leavesRunning(host) {
+		return m.recordFailed(ctx, id, dir, cause, store.EngineUnstartedDiscard{ID: id})
+	}
+	return nil
+}
+
 // start records the session, launch and queued opener together before starting the host process.
 // checkStart checks the absolute path without accessing another host's filesystem. A launch
 // for an unreachable host waits in its inbox until the host answers.
@@ -755,14 +774,10 @@ func (m *Manager) start(ctx context.Context, id string, req StartRequest) (strin
 		OwnerVerified: req.OwnerVerified,
 	}
 	queued := store.EnginePromptState{ID: id, WriteID: writeID, State: store.PromptQueued}
-	ops := []store.EngineOp{add, launch, prompt, queued}
+	ops := append([]store.EngineOp{add, launch, prompt, queued}, req.with(id)...)
 	if req.Goal != nil {
 		ops = append(ops, opening)
 	}
-	if req.Title != "" {
-		ops = append(ops, store.EngineTitle{ID: id, Title: req.Title})
-	}
-	ops = append(ops, req.With...)
 	if err = m.writer.Commit(ctx, id, ops...); err != nil {
 		m.unlockSession(id, lock)
 		return "", fmt.Errorf("record session %s: %w", id, err)
@@ -777,11 +792,7 @@ func (m *Manager) start(ctx context.Context, id string, req StartRequest) (strin
 	finish := func() error {
 		defer m.unlockSession(id, lock)
 		if _, spawnErr := m.launchLive(ctx, id, req.Dir, sp); spawnErr != nil {
-			if m.leavesRunning(sp.host) && m.checkOpen() != nil {
-				// Close ended the launch and left its holder. The row stays as it is stored, for the next orreryd to go on from.
-				return nil
-			}
-			return m.recordFailed(ctx, id, req.Dir, spawnErr, store.EngineUnstartedDiscard{ID: id})
+			return m.recordUnlaunched(ctx, id, req.Dir, sp.host, spawnErr)
 		}
 		return nil
 	}
@@ -2413,10 +2424,7 @@ func (m *Manager) register(
 	m.observeBinding(ctx, id, sp, re != nil)
 	if err := m.submitOpening(ctx, live, sp.opening); err != nil {
 		cancel()
-		if m.checkOpen() != nil {
-			return nil, errors.Join(err, m.endClosed(live, true, sess))
-		}
-		return nil, errors.Join(err, sess.Stop())
+		return nil, errors.Join(err, m.endOpening(live))
 	}
 	reply := ""
 	if re != nil {
@@ -2444,7 +2452,7 @@ func (m *Manager) register(
 	m.mu.Unlock()
 	if closed {
 		cancel()
-		return nil, errors.Join(errManagerClosed, m.endClosed(live, re != nil || sp.opening != nil, sess))
+		return nil, errors.Join(errManagerClosed, m.endClosed(live, re != nil, sess))
 	}
 	go m.pump(pumpCtx, live, rec, reply)
 	m.wakeEvent()
@@ -2458,6 +2466,7 @@ func (m *Manager) submitOpening(ctx context.Context, live *liveSession, opening 
 	if opening == nil {
 		return nil
 	}
+	live.opened = true
 	if err := m.checkOpen(); err != nil {
 		return err
 	}
@@ -2477,12 +2486,24 @@ func (m *Manager) submitOpening(ctx context.Context, live *liveSession, opening 
 	return m.sendUnwritten(ctx, live, []store.HolderPrompt{*opening})
 }
 
+// endOpening ends the session of live, whose opening prompt was not sent. A session that Close detaches from is left running,
+// for the next orreryd to send it the prompt.
+func (m *Manager) endOpening(live *liveSession) error {
+	if m.checkOpen() != nil {
+		return m.endClosed(live, false, live.sess)
+	}
+	if err := live.sess.Stop(); err != nil {
+		return fmt.Errorf("stop session %s: %w", live.id, err)
+	}
+	return nil
+}
+
 // endClosed ends the process of live, a session that started after the manager closed, and returns the error of ending it. The next
 // orreryd takes over a holder that is re-adopted or has its opening prompt stored, so such a holder that Close detaches from is
 // detached, as Close does. Any other process is stopped.
-func (m *Manager) endClosed(live *liveSession, taken bool, sess *session.Attached) error {
+func (m *Manager) endClosed(live *liveSession, readopted bool, sess *session.Attached) error {
 	var err error
-	if taken && m.detaches(live) {
+	if (readopted || live.opened) && m.detaches(live) {
 		err = sess.Detach()
 	} else {
 		err = sess.Stop()

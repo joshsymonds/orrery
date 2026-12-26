@@ -205,7 +205,13 @@ func (s *Store) PaneDir(ctx context.Context, caller Caller) (string, bool, error
 
 func scheduleOf(row sqlcgen.ProjectSchedule) Schedule {
 	return Schedule{
-		ID: row.ID, ProjectHost: row.ProjectHost, ProjectDir: row.ProjectDir, Version: row.Version, Created: row.Created,
-		Due: row.Due, Runs: row.Runs, Data: row.Data,
+		ID:          row.ID,
+		ProjectHost: row.ProjectHost,
+		ProjectDir:  row.ProjectDir,
+		Version:     row.Version,
+		Created:     row.Created,
+		Due:         row.Due,
+		Runs:        row.Runs,
+		Data:        row.Data,
 	}
 }

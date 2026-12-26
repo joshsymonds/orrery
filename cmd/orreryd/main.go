@@ -1322,10 +1322,8 @@ func startSessions(
 		host.reconcile(ctx, logger, opts.holdReconcile, opts.flight, opts.flightNow)
 		host.startCallerEvents(ctx)
 		host.startCron(ctx)
-		host.startSchedules(ctx, enginehost.SchedulesConfig{
-			Store: st, Starter: host.manager, Host: hostName, Owner: host.delivery.OwnerPeer,
-			Session: func(ctx context.Context, id string) error { return peer.Authorize(ctx, stateDir, id) },
-			Clock:   opts.intervals, Route: router, Logger: logger,
+		host.startSchedules(ctx, stateDir, enginehost.SchedulesConfig{
+			Store: st, Host: hostName, Clock: opts.intervals, Route: router, Logger: logger,
 		})
 		sweepOnReady(ctx, opts, host.steps, logger)
 		host.startTurnEnded(ctx, st, haiku, opts.models, logger)
@@ -1724,8 +1722,10 @@ func (h *sessionHost) startCron(ctx context.Context) {
 }
 
 // startSchedules runs the project schedules that cfg describes until stop, and closes schedulesDone when their Run returns.
-// A run that is due already waits for its host as any later one does, so the Run leaves the start's mark (see startctx).
-func (h *sessionHost) startSchedules(ctx context.Context, cfg enginehost.SchedulesConfig) {
+// The manager starts their conversations, and stateDir holds the sessions whose processes may call for themselves. A run that is due already waits for its host as any later one does, so the Run leaves the start's mark (see startctx).
+func (h *sessionHost) startSchedules(ctx context.Context, stateDir string, cfg enginehost.SchedulesConfig) {
+	cfg.Starter, cfg.Owner = h.manager, h.delivery.OwnerPeer
+	cfg.Session = func(ctx context.Context, id string) error { return peer.Authorize(ctx, stateDir, id) }
 	h.schedules = enginehost.NewSchedules(cfg)
 	var schedulesCtx context.Context
 	schedulesCtx, h.stopSchedules = context.WithCancel(startctx.Leave(ctx))

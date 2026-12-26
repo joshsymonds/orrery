@@ -18,8 +18,8 @@ func (m *Manager) ResolveSelection(selection schedule.Selection) (schedule.Selec
 	if err != nil {
 		return selection, err
 	}
-	if err = checkAbsDir(selection.Dir); err != nil {
-		return selection, err
+	if dirErr := checkAbsDir(selection.Dir); dirErr != nil {
+		return selection, dirErr
 	}
 	sp, err := m.sessionSpawn(selection.Harness, selection.Model)
 	if err != nil {
@@ -31,8 +31,9 @@ func (m *Manager) ResolveSelection(selection schedule.Selection) (schedule.Selec
 }
 
 // CheckSelection reports why a session of selection could not start: ResolveSelection refuses it, its host does not
-// answer before ctx ends, or its directory is not on that host. Start itself accepts a host that is away and waits for it, which suits an
-// owner who has just asked. A scheduled run is held back instead, so that runs do not pile up in the host's inbox.
+// answer before ctx ends, or its directory is not on that host. Start itself accepts a host that is away and waits for it,
+// which suits an owner who has just asked. A scheduled run is held back instead, so that runs do not pile up in the host's
+// inbox.
 func (m *Manager) CheckSelection(ctx context.Context, selection schedule.Selection) error {
 	selection, err := m.ResolveSelection(selection)
 	if err != nil {
