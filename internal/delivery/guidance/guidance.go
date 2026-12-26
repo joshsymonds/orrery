@@ -40,6 +40,9 @@ const (
 	Undecided = "undecided"
 	// Missing is the source of a document that neither tracks.
 	Missing = "missing"
+
+	// maxText bounds the text kept for one version of a document. It is the bound of captured output.
+	maxText = 64 << 10
 )
 
 // Request names what to compare. Integration is a full ref, or empty for the project's usual branch. Fallback stands
@@ -147,6 +150,9 @@ func (d *Decision) valid() error {
 	}
 	if (d.Text == "") == (d.Use == "") || d.Use != "" && d.Use != Main && d.Use != Branch {
 		return fmt.Errorf(`decide %q with "use":"main", "use":"branch" or the reconciled "text"`, d.Path)
+	}
+	if len(d.Text) > maxText {
+		return fmt.Errorf("the reconciled text of %q is over 64 KiB; shorten it, or decide with use main or branch", d.Path)
 	}
 	return nil
 }
@@ -360,13 +366,30 @@ func (s *selector) read(ctx context.Context, t tree, name string) (*v1.GuidanceT
 	return &v1.GuidanceText{Revision: t.revision, Blob: blob, Digest: known.Digest, Text: known.Text}, nil
 }
 
+// text masks a version's credentials and bounds it. The bound applies after masking, so a credential cannot survive
+// by being cut in half.
 func text(revision, blob, body string) *v1.GuidanceText {
 	body, _ = capture.Prose(body)
 	if body == "" {
 		return &v1.GuidanceText{Revision: revision, Blob: blob}
 	}
+	body = cut(body, blob)
 	sum := sha256.Sum256([]byte(body))
 	return &v1.GuidanceText{Revision: revision, Blob: blob, Digest: "sha256:" + hex.EncodeToString(sum[:]), Text: body}
+}
+
+// cut keeps the start of a text that is over maxText, and says where it stops and which blob holds the rest. Each
+// version of a document is stored and returned whole otherwise, so a large generated file would fill both.
+func cut(body, blob string) string {
+	if len(body) <= maxText {
+		return body
+	}
+	note := fmt.Sprintf("\n[cut: the file has %d bytes, all in blob %s; this text stops here]\n", len(body), blob)
+	keep := maxText - len(note)
+	for keep > 0 && !utf8.RuneStart(body[keep]) {
+		keep--
+	}
+	return body[:keep] + note
 }
 
 // Changed returns the paths whose instructions differ between two selections. Moving to another commit, or adding a

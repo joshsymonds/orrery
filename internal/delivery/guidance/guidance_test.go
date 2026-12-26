@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/joshsymonds/orrery/internal/delivery/guidance"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
@@ -243,6 +244,54 @@ func TestLinkedInstructions(t *testing.T) {
 		if err == nil {
 			t.Errorf("included %s", name)
 		}
+	}
+}
+
+// A linked text is bounded. Its Git identity stays whole, and the cut is said in the text itself.
+func TestLinkedTextIsCut(t *testing.T) {
+	t.Parallel()
+	// Valid UTF-8 of roughly 270 KiB, so that the bound falls inside a multi-byte character as often as not.
+	big := strings.Repeat("é changelog line\n", 4<<10)
+	big += strings.Repeat("tail\n", 40<<10)
+	p := newProject(t, map[string]string{
+		guidance.Guide: "[log](../CHANGELOG.md)\n",
+		"CHANGELOG.md": big,
+	})
+	got := p.choose(guidance.Request{})
+	d := document(got, "CHANGELOG.md")
+	if d == nil {
+		t.Fatal("the linked file was not selected")
+	}
+	if d.Effective.GetBlob() == "" || d.Effective.GetDigest() == "" {
+		t.Errorf("a cut text keeps its blob and digest: %v", d.Effective)
+	}
+	if n := len(d.Effective.GetText()); n > 64<<10 {
+		t.Errorf("text is %d bytes, want at most 64 KiB", n)
+	}
+	if !strings.Contains(d.Effective.GetText(), "cut") || !strings.Contains(d.Effective.GetText(), d.Effective.GetBlob()) {
+		t.Errorf("the text does not say it was cut or name its blob")
+	}
+	if !utf8.ValidString(d.Effective.GetText()) {
+		t.Errorf("a cut split a character")
+	}
+	again := p.choose(guidance.Request{})
+	if document(again, "CHANGELOG.md").Effective.GetDigest() != d.Effective.GetDigest() {
+		t.Errorf("the same file gives a different digest")
+	}
+}
+
+// A reconciled text is the Shipper's own; it is refused rather than cut.
+func TestReconciledTextIsNotCut(t *testing.T) {
+	t.Parallel()
+	p := newProject(t, map[string]string{guidance.Guide: "Deploy.\n"})
+	_, err := guidance.Select(t.Context(), guidance.Request{
+		Repository: p.dir,
+		Decision: &guidance.Decision{
+			Path: guidance.Guide, Text: strings.Repeat("x", 65<<10), Reason: "too long on purpose",
+		},
+	})
+	if err == nil {
+		t.Errorf("an oversize reconciled text was accepted")
 	}
 }
 
