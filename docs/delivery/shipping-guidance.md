@@ -96,7 +96,9 @@ Release have the same selections and read the texts from there.
 - Nothing watches the source revisions. `newer` shows a change when somebody inspects, and no Shipper is started for it.
 - If the policy's `base` names a branch, any commit there, prose included, still moves the base of an unshipped Release.
   It then needs a new [combination](shipping.md#combinations) and its acceptance.
-- A Release that is withdrawn before it wrote anything takes its selections with it. The next one selects again.
+- A Release that is withdrawn before it wrote anything keeps its selections. The next Release of the same Candidate
+  continues from them and does not select again, so its Shipper gets the instructions in force at the first selection.
+  To take up a later change, the Shipper refreshes the guidance, which compares again and adds a selection.
 - If the revisions cannot be read, the Release goes on without guidance, and the history says so.
 
 ## Evidence
