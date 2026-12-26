@@ -120,6 +120,10 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
             file.isDirectory || Math.floorMod(path.hashCode(), count) == index
         }
     }
+    // Robolectric fetches the instrumented Android image outside Gradle.
+    providers.environmentVariable("ORRERY_ROBOLECTRIC_REPOSITORY").orNull?.let { mirror ->
+        systemProperty("robolectric.dependency.repo.url", mirror)
+    }
     jvmArgs("--add-modules", "jdk.httpserver")
     inputs.file(usageReplay)
     systemProperty("orrery.usageReplay", usageReplay.absolutePath)

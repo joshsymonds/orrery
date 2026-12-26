@@ -242,6 +242,9 @@ jobs:
       - name: Prepare the pinned Android shell
         if: steps.changed.outputs.run == 'true'
         run: &android-shell |
+          # Maven Central throttles the large native runtime and Android
+          # image on hosted runners. Scope its Google mirror to Robolectric.
+          echo "ORRERY_ROBOLECTRIC_REPOSITORY=https://maven-central.storage-download.googleapis.com/maven2" >> "$GITHUB_ENV"
           archive="$RUNNER_TEMP/android.nar"
           if [[ -f $archive ]]; then
             nix-store --import < "$archive" || echo "::warning::Rebuilding the Android SDK prerequisite"
