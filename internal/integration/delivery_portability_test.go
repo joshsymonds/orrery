@@ -18,6 +18,12 @@ import (
 // writes the witness file, independent of what the controller reports.
 func portableNode(t *testing.T, p *deliveryProject, addr, secret string) *orreryProcess {
 	t.Helper()
+	return portableNodeFrom(t, p, "orrery", addr, secret)
+}
+
+// portableNodeFrom runs the destination's node from the binary bin, which is named relative to the test binaries.
+func portableNodeFrom(t *testing.T, p *deliveryProject, bin, addr, secret string) *orreryProcess {
+	t.Helper()
 	client, name := newServer(t)
 	startPane(t, client, "sleep infinity")
 	dir := filepath.Join(p.root, "destination")
@@ -38,7 +44,7 @@ func portableNode(t *testing.T, p *deliveryProject, addr, secret string) *orrery
 	)
 	node := startProcess(
 		t,
-		"orrery",
+		bin,
 		env,
 		false,
 		nil,
@@ -202,35 +208,8 @@ func verifyPortableAcceptance(t *testing.T, p *deliveryProject, rev string) {
 // the real node relay with a fixture for the external WhoIs service.
 func portableController(t *testing.T, p *deliveryProject, secret string) (func() *orreryProcess, string) {
 	t.Helper()
-	buildDir := t.TempDir()
-	src, err := filepath.Abs("../node/auth.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	fixture, err := filepath.Abs("testdata/loopback_identity.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	overlay, err := json.Marshal(map[string]map[string]string{"Replace": {src: fixture}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(buildDir, "overlay.json")
-	writeFile(t, path, string(overlay), 0o600)
-	const name = "test-relay-controller"
-	bin := filepath.Join(os.Getenv(binDirEnv), name)
-	cmd := exec.CommandContext(t.Context(), "go", "build", "-overlay", path, "-o", bin, "../../cmd/orreryd")
-	if b, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("test controller: %v: %s", err, b)
-	}
-	listener, err := net.Listen("tcp", loopbackListen(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := listener.Addr().String()
-	if err := listener.Close(); err != nil {
-		t.Fatal(err)
-	}
+	name := relayController(t)
+	addr := unusedAddress(t)
 	return func() *orreryProcess {
 		args := []string{
 			"-L",
@@ -256,4 +235,44 @@ func portableController(t *testing.T, p *deliveryProject, secret string) (func()
 		}
 		return daemon
 	}, addr
+}
+
+// relayController builds an orreryd that has the fixture identity and returns its name among the test binaries.
+func relayController(t *testing.T) string {
+	t.Helper()
+	src, err := filepath.Abs("../node/auth.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture, err := filepath.Abs("testdata/loopback_identity.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	overlay, err := json.Marshal(map[string]map[string]string{"Replace": {src: fixture}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "overlay.json")
+	writeFile(t, path, string(overlay), 0o600)
+	const name = "test-relay-controller"
+	bin := filepath.Join(os.Getenv(binDirEnv), name)
+	cmd := exec.CommandContext(t.Context(), "go", "build", "-overlay", path, "-o", bin, "../../cmd/orreryd")
+	if b, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("test controller: %v: %s", err, b)
+	}
+	return name
+}
+
+// unusedAddress returns a loopback address that nothing listens on.
+func unusedAddress(t *testing.T) string {
+	t.Helper()
+	listener, err := net.Listen("tcp", loopbackListen(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := listener.Addr().String()
+	if err := listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return addr
 }

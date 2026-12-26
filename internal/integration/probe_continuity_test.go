@@ -1,0 +1,247 @@
+package integration_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"golang.org/x/sys/unix"
+
+	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
+)
+
+// working starts a session whose turn stays open until its directory holds fakeclaude.release, on host or, when that is
+// empty, on the controller's.
+func (f *probeFleet) working(t *testing.T, name, host string) (id, dir string) {
+	t.Helper()
+	dir = f.sessionDir(t, name)
+	args := []string{"session", "start"}
+	if host != "" {
+		args = append(args, "--host", host)
+	}
+	out := f.orrery(t, append(args, dir, "TRICKLEHELD")...)
+	wantExit(t, out, 0)
+	id = strings.TrimSpace(out.stdout)
+	f.waitForBlock(t, id, "fake trickle 1.59")
+	return id, dir
+}
+
+// finishedOnce checks the stored conversation and the provider's own log, neither of which the probe wrote.
+func (f *probeFleet) finishedOnce(t *testing.T, id, dir string) {
+	t.Helper()
+	f.waitForHistory(t, id, turnDone)
+	h := f.historyOf(t, id)
+	last := assistantTexts(t, h, "fake trickle 1.60")
+	if len(last) != 1 || completedTurns(h) != 1 || promptsWritten(t, dir, "TRICKLEHELD") != 1 {
+		t.Fatalf("%s: want its original result once, got %q in %d turns", id, last, completedTurns(h))
+	}
+}
+
+type runReceipt struct {
+	Execution string `json:"execution"`
+	Phase     string `json:"phase"`
+	Output    string `json:"output"`
+}
+
+func (f *probeFleet) remoteCommand(t *testing.T, id string, args ...string) runReceipt {
+	t.Helper()
+	out := f.orrery(t, append([]string{"run", "--id", id}, args...)...)
+	wantExit(t, out, 0)
+	var r runReceipt
+	if err := json.Unmarshal([]byte(out.stdout), &r); err != nil {
+		t.Fatalf("receipt %s: %v", out.stdout, err)
+	}
+	return r
+}
+
+// soon is a deadline by which a look that cannot succeed gives up.
+func soon() string {
+	return fmt.Sprintf("--deadline=%d", time.Now().Add(3*time.Second).Unix())
+}
+
+// The controller and its node are replaced by another package while two sessions, one of them on the other host, a
+// remote command, a Director and an open Release are outstanding, and a third session completes with no controller there
+// to see it. Everything keeps its identity, and each original result arrives once.
+func TestProbeSessionContinuity(t *testing.T) {
+	f := newProbeFleet(t)
+	f.startController(t, priorBuild)
+	f.startCanary(t, priorBuild)
+	f.passes(t, "baseline")
+	f.replaceCanary(t, shippedBuild)
+	f.passes(t, "canary")
+
+	f.repair(t)
+	f.accept(t)
+	director := f.ship(t)
+	local, localDir := f.working(t, "local", "")
+	placed, placedDir := f.working(t, "placed", probeCanary)
+	concurrent, concurrentDir := f.working(t, "concurrent", "")
+	held, count := f.gate(t, "held"), filepath.Join(f.root, "count")
+	command := f.remoteCommand(t, "outstanding", "--host", probeCanary, "--async", "--",
+		"sh", "-c", `echo ran >>"$1"; read line <"$2"; echo "$line"`, "sh", count, held)
+	started := reached(t, held)
+
+	snapshot := f.passes(t, "snapshot")
+	if got := snapshot.claim(t, "commands").Outstanding; !slices.Equal(got, []string{command.Execution}) {
+		t.Fatalf("outstanding commands %v, want %s", got, command.Execution)
+	}
+
+	f.stopController(t)
+	stepReadoptTouch(t, filepath.Join(concurrentDir, "fakeclaude.release"))
+	waitForOutput(t, filepath.Join(filepath.Dir(f.dbPath), "holders", concurrent), `"type":"result"`)
+	// Nothing answers here. That establishes neither health nor a loss, so it can support no restoration.
+	outage := f.probe(t, "controller", "--attempt", "outage", soon())
+	if outage.Verdict != "unknown" {
+		t.Fatalf("an unreachable controller is unknown: %+v", outage)
+	}
+	f.startController(t, shippedBuild)
+	f.finishedOnce(t, concurrent, concurrentDir)
+
+	replaced := f.passes(t, "controller", "--attempt", "replaced")
+	sessions := replaced.claim(t, "sessions")
+	if !slices.Equal(sessions.Completed, []string{concurrent}) || len(sessions.Outstanding) != 3 ||
+		!slices.Contains(sessions.Outstanding, local) || !slices.Contains(sessions.Outstanding, placed) ||
+		!slices.Contains(sessions.Outstanding, director.Session) {
+		t.Fatalf("want one completion and three sessions at work: %+v", sessions)
+	}
+	if early := f.probe(t, "results", "--attempt", "early", soon()); early.Verdict != "unknown" {
+		t.Fatalf("work that still runs has no result yet: %+v", early)
+	}
+
+	stepReadoptTouch(t, filepath.Join(localDir, "fakeclaude.release"))
+	stepReadoptTouch(t, filepath.Join(placedDir, "fakeclaude.release"))
+	answer(t, started, "original")
+	director.act(t, "fulfilled", "fulfill", fields{
+		"releases": []string{"fixed"}, "explanation": "Installed", "observations": []string{"green"},
+	})
+	director.finish(t, "done", "Delivered")
+	results := f.passes(t, "results", "--attempt", "late")
+	if got := results.claim(t, "sessions"); len(got.Completed) != 4 || len(got.Outstanding) != 0 {
+		t.Fatalf("want every original result: %+v", got)
+	}
+	f.finishedOnce(t, local, localDir)
+	f.finishedOnce(t, placed, placedDir)
+	again := f.remoteCommand(t, "outstanding", "--await")
+	if again.Execution != command.Execution || again.Output != "original\n" || f.lines(t, "count") != 1 {
+		t.Fatalf("want the original execution once: %+v", again)
+	}
+	if d := f.design(t, "list"); d.Delivered == nil || installs(d) != 1 {
+		t.Fatalf("want the open Release fulfilled with its one receipt: %v", d.Releases)
+	}
+	f.repeatedResult(t, local)
+	f.changedIdentity(t)
+	f.stopController(t)
+}
+
+// repeatedResult is the control for "once". It stores the end of the original turn a second time.
+func (f *probeFleet) repeatedResult(t *testing.T, id string) {
+	t.Helper()
+	db := pgtest.Admin(t, f.dbPath)
+	defer db.Close()
+	tx, err := db.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []string{
+		"SELECT orrery_internal.begin_write()",
+		`INSERT INTO events (session_id, kind, at, payload, answered) SELECT session_id, kind, at, payload, answered
+		 FROM events WHERE kind = 'engine_turn_ended' AND session_id = '` + id + "'",
+		"SELECT orrery_internal.finish_write()",
+	} {
+		if _, err = tx.ExecContext(t.Context(), query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	report := f.probe(t, "results", "--attempt", "repeated")
+	if lost := report.claim(t, "sessions").Lost; report.Verdict != "fail" || len(lost) != 1 ||
+		!strings.Contains(lost[0], "more than once") {
+		t.Fatalf("a repeated result passed: %+v", report)
+	}
+}
+
+// changedIdentity is the control for the store and the Release. It takes a copy of the evidence in which the snapshot
+// saw another database and another receipt for the same write, and asks whether the running controller continues it.
+func (f *probeFleet) changedIdentity(t *testing.T) {
+	t.Helper()
+	data, err := os.ReadFile(f.record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt := f.design(t, "list").Releases[0].Attempts[0].OperationId
+	system := storeSystem(t, f.dbPath)
+	changed := strings.NewReplacer(`"`+receipt+`"`, `"another-receipt"`, `"`+system+`"`, `"another-system"`).
+		Replace(string(data))
+	original := f.record
+	f.record += ".changed"
+	defer func() { f.record = original }()
+	writeFile(t, f.record, changed, 0o600)
+	report := f.probe(t, "controller", "--attempt", "changed")
+	if releases := report.claim(t, "releases"); report.Verdict != "fail" ||
+		!strings.Contains(report.claim(t, "store").Detail, "another store") ||
+		!strings.Contains(releases.Detail, "changed or is gone") || !strings.Contains(releases.Detail, "again") {
+		t.Fatalf("another store or receipt passed: %+v", report)
+	}
+}
+
+func storeSystem(t *testing.T, path string) string {
+	t.Helper()
+	db := pgtest.Admin(t, path)
+	defer db.Close()
+	var id string
+	if err := db.QueryRowContext(t.Context(), "SELECT system_identifier::text FROM pg_control_system()").
+		Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// The holder of a working session dies while the controller is replaced. The new controller runs fresh remote commands
+// and even resumes the session, whose state then reads as if nothing had happened. The original work is lost all the same.
+func TestProbeLostHolder(t *testing.T) {
+	f := newProbeFleet(t)
+	f.startController(t, priorBuild)
+	f.startCanary(t, priorBuild)
+	f.passes(t, "baseline")
+	f.replaceCanary(t, shippedBuild)
+	f.passes(t, "canary")
+	id, dir := f.working(t, "local", "")
+	kept, _ := f.working(t, "kept", "")
+	f.passes(t, "snapshot")
+
+	f.stopController(t)
+	pid := holderPID(t, filepath.Join(filepath.Dir(f.dbPath), "holders", id))
+	if err := unix.Kill(pid, syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	waitProcessExited(t, pid)
+	f.startController(t, shippedBuild)
+
+	fresh := f.remoteCommand(t, "fresh", "--host", probeCanary, "--await", "--", "echo", "fresh")
+	if fresh.Phase != "passed" || fresh.Output != "fresh\n" {
+		t.Fatalf("the control needs a working remote command: %+v", fresh)
+	}
+	f.waitForHistory(t, id, func(h store.EngineHistory) bool { return hasEvent(h, "engine_prompt", "Resume working.") })
+	for _, attempt := range []string{"first", "first", "second"} {
+		report := f.probe(t, "controller", "--attempt", attempt)
+		sessions := report.claim(t, "sessions")
+		if report.Verdict != "fail" || len(sessions.Lost) != 1 || !strings.Contains(sessions.Lost[0], id) ||
+			!slices.Equal(sessions.Outstanding, []string{kept}) {
+			t.Fatalf("a lost session passed: %+v", report)
+		}
+	}
+	if out := f.command(t, "results"); out.Run() == nil || out.ProcessState.ExitCode() != 2 {
+		t.Fatalf("results follow a failed controller phase: %d", out.ProcessState.ExitCode())
+	}
+	t.Logf("%s in %s reads %s", id, dir, f.historyOf(t, id).State)
+	f.stopController(t)
+}
