@@ -81,7 +81,7 @@ jobs:
           path: |
             ~/.cache/orrery/build
             ~/.cache/orrery/mod/cache/download
-          key: tests-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum', 'devenv.lock', 'devenv-base.nix') }}
+          key: tests-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum', 'devenv.lock', 'devenv-base.nix', 'nix/ci-tests.nix') }}
       - name: Prepare Go and database tools
         run: nix print-dev-env --impure -f nix/ci-tests.nix > "$RUNNER_TEMP/test-env"
       - name: Run race and coverage tests
@@ -97,6 +97,11 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           overwrite: true
+      - name: Compile the remaining large test packages for the cache
+        if: matrix.shard == 'integration-0' && steps.cache.outputs.cache-hit != 'true'
+        run: |
+          source "$RUNNER_TEMP/test-env"
+          scripts/coverage.sh prime
       - name: Seed compiled dependencies once
         if: matrix.shard == 'integration-0' && steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4

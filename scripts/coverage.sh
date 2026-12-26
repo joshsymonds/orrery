@@ -2,6 +2,14 @@
 # Local and hosted tests use identical instrumentation, timeouts, CPU accounting and leak checks.
 set -euo pipefail
 mode=${1:-all}
+instrumentation=(-race -covermode=atomic -coverpkg=./...)
+
+# The integration runner builds both commands, but it never compiles these
+# large test packages. Prime their race builds once for the other runners.
+if [[ $mode == prime ]]; then
+    exec go test "${instrumentation[@]}" -c -o /dev/null \
+        ./cmd/orreryd ./internal/{enginehost,delivery,server,fleethost}
+fi
 
 report() {
     local artifacts="$PWD/test-artifacts"
@@ -55,7 +63,7 @@ case "$mode" in
 esac
 : >"$record"
 
-env -u TMUX -u TMUX_PANE TMPDIR=/var/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" scripts/test-deadline.sh go test -exec "$executor" -timeout=8m -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$profile" -artifacts -outputdir "$artifacts" "$@"
+env -u TMUX -u TMUX_PANE TMPDIR=/var/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" scripts/test-deadline.sh go test -exec "$executor" -timeout=8m -count=1 "${instrumentation[@]}" -coverprofile="$profile" -artifacts -outputdir "$artifacts" "$@"
 
 # A test that kills its -L server without tmuxtest.Stop leaves the socket file in this directory. -count=1
 # above keeps a cached pass from skipping a leaking test on a rerun.

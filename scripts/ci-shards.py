@@ -9,7 +9,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 # Spread large packages across runners. The rest run as whole packages.
-SPLIT = {"integration": 15, "enginehost": 3, "delivery": 3, "server": 2}
+SPLIT = {"integration": 17, "enginehost": 3, "delivery": 3, "server": 2}
 GROUPS = {"unit": 7, **SPLIT}
 
 
