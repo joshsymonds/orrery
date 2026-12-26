@@ -170,6 +170,8 @@ type Wait struct {
 	Until time.Time `json:"until,omitzero"`
 	// Needs names the approvals that are missing. Only a decision ends such a wait.
 	Needs []string `json:"needs,omitempty"`
+	// Obsolete is that of the refusal.
+	Obsolete bool `json:"obsolete,omitempty"`
 }
 
 // Decision is one authorized request to go on after a Stop, or to restore earlier software.

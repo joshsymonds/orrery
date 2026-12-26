@@ -4,20 +4,25 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/joshsymonds/orrery/internal/delivery/assurance"
 	"github.com/joshsymonds/orrery/internal/delivery/obligation"
 	"github.com/joshsymonds/orrery/internal/delivery/rollout"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
 // guardedConditions are what the guarded operations of a Release wait for that
-// time alone does not bring. active reports that something still goes on.
+// time alone does not bring. active reports that something still goes on by
+// itself. An operation that waits for a claim of the plan does not, because only
+// a Shipper can meet it, nor does one that waits for such an operation.
 func (s *state) guardedConditions(r *v1.Release, base raise) (out []*v1.ReleaseIncident, active bool, err error) {
 	l, err := s.guarded(r.Candidate)
 	if err != nil || s.release(r.Candidate) != r {
 		return nil, false, err
 	}
+	active = len(l.Unreported) > 0
 	for n := range l.Transitions {
 		p := &l.Transitions[n]
+		active = active || p.Pending() && !p.Follows() && !awaitsClaim(r, p)
 		switch {
 		case len(p.ReplacedBy) > 0 || l.Undone(p):
 		case p.Stop != nil:
@@ -28,9 +33,18 @@ func (s *state) guardedConditions(r *v1.Release, base raise) (out []*v1.ReleaseI
 			// The need names an action and its resource.
 			_, where, _ := strings.Cut(p.Wait.Needs[0], " ")
 			out = append(out, base(incidentAuthority, where, headline(p.Wait.Reason)))
+		case p.Wait != nil && p.Wait.Obsolete:
+			out = append(out, base(incidentBlocked, place(p), headline(p.Wait.Reason)))
 		}
 	}
-	return out, l.Active(), nil
+	return out, active, nil
+}
+
+func awaitsClaim(r *v1.Release, p *rollout.Progress) bool {
+	return !p.Confirmed() && !p.Uncertain() && !p.Transition.Undoes() &&
+		slices.ContainsFunc(p.Transition.Changes, func(c rollout.Change) bool {
+			return len(assurance.Awaited(r, c.Key())) > 0
+		})
 }
 
 // place is the resource that an operation did not establish, or its first one.

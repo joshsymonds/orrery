@@ -240,6 +240,89 @@ func TestDirectorHearsOfAnUnattendedOperation(t *testing.T) {
 	}
 }
 
+// A planned operation that nothing but another decision can carry on is no
+// secret: the Shipper that waits for it goes on, or the owner hears of it.
+func TestNobodyWaitsForAnImpossibleOperation(t *testing.T) {
+	planned := func(t *testing.T) (*site, *receiver, string) {
+		t.Helper()
+		w := newSite(t)
+		inbox := w.alerted()
+		w.set("api", "v1")
+		w.agree()
+		w.owing("service:api")
+		w.permit("list", "hold", &v1.ShippingInstruction{Hold: true}, "deploy service api")
+		w.permit("list", "go", &v1.ShippingInstruction{}, "deploy service api")
+		return w, inbox, w.shipping("api", w.proposal("api", "service", "api", "deploy", "v1", "v2"))
+	}
+	rebinds := func(w *site) {
+		w.permit("list", "other", &v1.ShippingInstruction{Binding: &v1.CommandBinding{
+			Id: "change", Command: []string{"./tools/change", w.world, "--safe"}, Enforces: true, Synchronous: true,
+			Writes: []*v1.EffectReach{{Kind: "service", Id: "api", Action: "deploy"}},
+		}})
+		w.settle()
+	}
+	t.Run("the Shipper waits", func(t *testing.T) {
+		w, _, operation := planned(t)
+		w.awaits("wait-api", operation)
+		before := w.shipper().Id
+		w.settle()
+		if w.shipper().Id != before {
+			t.Fatal("a hold ended the wait")
+		}
+		rebinds(w)
+		if w.shipper().Id == before {
+			t.Fatal("the Shipper still waits for a command that cannot run any more")
+		}
+	})
+	t.Run("the Shipper ended", func(t *testing.T) {
+		w, inbox, _ := planned(t)
+		w.returns(blocked)
+		w.settle()
+		if pages := len(inbox.open()); pages != 0 {
+			t.Fatalf("the owner heard %d times of the owner's own hold", pages)
+		}
+		rebinds(w)
+		i := w.incident("list")
+		if i.Condition != incidentBlocked || i.Destination != "service:api" || i.Resolved != 0 ||
+			!strings.Contains(i.Observed, "no longer approved") || len(inbox.open()) != 1 {
+			t.Fatalf("the owner did not hear of it: %v", i)
+		}
+		action(t, i, "retry")
+		w.tell("list", "undo", &v1.ShippingInstruction{Text: "As before", Withdraw: "other"})
+		w.settle()
+		if i = w.incident("list"); i.Resolved == 0 || len(inbox.open()) != 0 {
+			t.Fatalf("the approval came back and the alert stayed: %v", i)
+		}
+	})
+	t.Run("a claim is left", func(t *testing.T) {
+		w := newSite(t)
+		inbox := w.alerted()
+		w.set("api", "v1")
+		w.agree()
+		w.owing("service:api")
+		w.permit("list", "go", &v1.ShippingInstruction{}, "deploy service api")
+		w.decides("plan", &v1.ActRequest{Action: &v1.ActRequest_Plan{Plan: &v1.ReleasePlan{
+			Outcome: "Version 2 serves everybody", Reason: "Only what was seen",
+			Claims: []*v1.ReleaseClaim{{Id: "seen", Expected: "Somebody saw it work"}},
+			Steps: []*v1.PlanStep{
+				{Id: "api", Action: "Deploy", Resources: []string{"service:api"}, Requires: []string{"seen"}},
+			},
+		}}})
+		w.shipping("api", w.proposal("api", "service", "api", "deploy", "v1", "v2"))
+		if n := len(inbox.open()); n != 0 {
+			t.Fatalf("%d alerts while the Shipper works", n)
+		}
+		w.returns(blocked)
+		w.settle()
+		i := w.incident("list")
+		if i.Resolved != 0 || i.Condition != incidentUnresolved || len(inbox.open()) != 1 {
+			t.Fatalf("nobody can meet the claim and nobody hears of it: %v", i)
+		}
+		action(t, i, "retry")
+		w.writes(0)
+	})
+}
+
 // What others hold stays theirs: another role, another Shipper and an unknown
 // command propose nothing.
 func TestTransitionIsTheShippers(t *testing.T) {

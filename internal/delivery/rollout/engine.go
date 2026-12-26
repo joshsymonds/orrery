@@ -60,6 +60,9 @@ type RefusalError struct {
 	Next time.Time
 	// Needs names the approvals or definitions that only a decision supplies.
 	Needs []string
+	// Obsolete is set when what was planned is no longer approved, so that somebody has to approve it again or plan
+	// something else.
+	Obsolete bool
 }
 
 // Error returns the reason.

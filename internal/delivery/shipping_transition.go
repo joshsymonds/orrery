@@ -144,17 +144,24 @@ func (c *Controller) reportOperations(ctx context.Context, s *state, candidate s
 	return c.save(ctx, s)
 }
 
-// answerOperations ends each wait of a Shipper for an operation that is over
-// or that stopped. One that lacks a permission goes on by itself when it comes.
+// answerOperations ends each wait of a Shipper for an operation that is over,
+// that stopped, or whose command is no longer approved as it was planned. One
+// that lacks a permission goes on by itself when it comes.
 func (s *state) answerOperations(r *v1.Release) bool {
 	answered := false
+	l, err := s.guarded(r.Candidate)
+	if err != nil {
+		return false
+	}
 	for _, w := range s.Waits {
 		i := s.invocation(w.Recipient)
 		if w.Satisfied || i.GetRole() != shipper || i.Subject.GetId() != r.Candidate {
 			continue
 		}
 		for _, t := range r.Transitions {
-			if t.OperationId != w.Reason.Event ||
+			p := l.Find(t.Id)
+			obsolete := p != nil && p.Wait != nil && p.Wait.Obsolete
+			if t.OperationId != w.Reason.Event || !obsolete &&
 				t.State != transitionDone && t.State != transitionStopped && t.State != transitionReplaced {
 				continue
 			}

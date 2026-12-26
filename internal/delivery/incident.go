@@ -155,7 +155,7 @@ func (s *state) fileConditions(
 		return []*v1.ReleaseIncident{base(incidentAuthority, "", headline(r.Waiting))}
 	}
 	out := ungrantedWaits(recorded, base)
-	if !attended && r.Discovery && s.invocation(r.Execution).GetFault() == "" && s.unresolved(r, nil) {
+	if !attended && r.Discovery && len(r.Transitions) == 0 && s.invocation(r.Execution).GetFault() == "" && s.unresolved(r, nil) {
 		return []*v1.ReleaseIncident{
 			base(incidentAuthority, "", "its investigation ended and nothing may be published yet"),
 		}
@@ -404,6 +404,9 @@ func (c *Controller) offer(
 		if r != nil && recorded == nil && r.Execution == "" &&
 			(r.GetBuilds() > 0 || k.GetSubmission().GetPackage() != nil) {
 			i.Actions = append(i.Actions, s.decision(i, "retry", "Prepare the package again"))
+		}
+		if obligation.Guarded(i.Destination) {
+			i.Actions = append(i.Actions, s.reship(r)...)
 		}
 	case incidentUnresolved:
 		i.Actions = append(i.Actions, s.reship(r)...)

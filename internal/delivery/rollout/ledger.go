@@ -280,9 +280,17 @@ func (l *Ledger) Health() Outcome {
 
 // Active reports whether Advance has anything left to do without a Decision.
 func (l *Ledger) Active() bool {
-	return len(l.Unreported) > 0 || slices.ContainsFunc(l.Transitions, func(p Progress) bool {
-		return p.Stop == nil && len(p.ReplacedBy) == 0 && !p.Done()
-	})
+	return len(l.Unreported) > 0 || slices.ContainsFunc(l.Transitions, func(p Progress) bool { return p.Pending() })
+}
+
+// Pending reports whether one transition can still go on without a Decision.
+func (p *Progress) Pending() bool {
+	return p.Stop == nil && len(p.ReplacedBy) == 0 && !p.Done()
+}
+
+// Follows reports whether a transition waits for another one of its Release.
+func (p *Progress) Follows() bool {
+	return p.Wait != nil && !p.Wait.Refused && p.Wait.Until.IsZero()
 }
 
 // Uncertain reports whether Advance or ReadBack can still learn the unknown effect of a command.

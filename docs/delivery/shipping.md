@@ -242,7 +242,7 @@ same incident and raises the same alert.
 | `condition` | What happened | Choices offered |
 |---|---|---|
 | `stopped` | A write, an activation or a health check failed or has no known result | Look or try again, replace a changed destination, restore what can be restored |
-| `blocked` | A failed build, an unreadable policy, no publisher, or a plan that cannot be made | Prepare the package again, when that is possible |
+| `blocked` | A failed build, an unreadable policy, no publisher, a plan that cannot be made, or a guarded operation whose command is no longer approved as it was planned | Prepare the package again or start another Shipper, when that is possible |
 | `authority` | A grant or a named approval is missing or expired | Give it, for each Design |
 | `unresolved` | The Shipper ended before a confirmed result and named no event that it waits for | Start another Shipper |
 | `unreported` | Another route told the owner, and no record here explains it yet | None until the outcome is known |

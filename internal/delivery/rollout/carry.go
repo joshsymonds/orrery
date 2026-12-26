@@ -47,7 +47,7 @@ func (r *pass) refused(ctx context.Context, p *Progress, err error) error {
 		return &hookError{err}
 	}
 	return r.wait(ctx, p, Wait{
-		Reason: refusal.Reason, Until: refusal.Next, Refused: true, Needs: refusal.Needs,
+		Reason: refusal.Reason, Until: refusal.Next, Refused: true, Needs: refusal.Needs, Obsolete: refusal.Obsolete,
 	})
 }
 

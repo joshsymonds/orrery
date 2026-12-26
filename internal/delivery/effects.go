@@ -311,7 +311,10 @@ func (c *Controller) permitTransition(
 	}
 	for _, call := range q.Transition.Calls() {
 		if b, known := a.binding(call.Binding.ID); !known || !approvedAs(b, call.Binding, c.host) {
-			return refuse("binding " + call.Binding.ID + " is no longer approved as it was planned")
+			return rollout.Permit{}, &rollout.RefusalError{
+				Reason:   "binding " + call.Binding.ID + " is no longer approved as it was planned",
+				Obsolete: true,
+			}
 		}
 	}
 	members := a.lane.members(s, r, k)
