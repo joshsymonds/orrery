@@ -1,0 +1,361 @@
+syntax = "proto3";
+
+package orrery.v1;
+
+// Schedules manages a project's durable schedules. Each run of a schedule starts a fresh, ordinary conversation in the
+// project with the saved prompt. A schedule belongs to its project, so stopping or archiving the conversation that
+// created it leaves it alone. The cron jobs a conversation schedules into itself are separate and never appear here.
+//
+// orreryd serves this service on its session socket for the agent tools, and serve forwards the page's calls to it, so
+// both see the same schedules. orreryd verifies who calls. A conversation reaches only its own project's schedules, and one
+// that names another project, or an id of another project, is refused. The owner's clients reach every project.
+//
+// A refusal answers invalid_argument for input that cannot be scheduled, not_found for an id the project does not hold,
+// and failed_precondition for a stale version or a change the schedule's status does not allow. Its message says why.
+service Schedules {
+  // Create saves a schedule and returns it with its resolved timing and selection.
+  rpc Create(SchedulesCreateRequest) returns (SchedulesCreateResponse);
+
+  // List returns the schedules of one project, or of every project for an owner's client that names none. They come newest
+  // created first, whatever their status.
+  rpc List(SchedulesListRequest) returns (SchedulesListResponse);
+
+  // Get returns one schedule and a page of its runs, newest first.
+  rpc Get(SchedulesGetRequest) returns (SchedulesGetResponse);
+
+  // Update changes the fields the request sets. Conversations already started keep what they were started with.
+  rpc Update(SchedulesUpdateRequest) returns (SchedulesUpdateResponse);
+
+  // Pause suppresses scheduled runs until Resume. RunNow still works.
+  rpc Pause(SchedulesPauseRequest) returns (SchedulesPauseResponse);
+
+  // Resume lets a paused schedule run again. A recurring schedule skips the matches that passed while it was paused. A
+  // one-shot whose time passed while it was paused runs at once.
+  rpc Resume(SchedulesResumeRequest) returns (SchedulesResumeResponse);
+
+  // Cancel ends a schedule for good and keeps its history and the conversations it started.
+  rpc Cancel(SchedulesCancelRequest) returns (SchedulesCancelResponse);
+
+  // RunNow starts a fresh conversation at once and leaves the schedule's next run as it is. When a run is due and has not
+  // started, that is the run it starts, so there is no second one.
+  rpc RunNow(SchedulesRunNowRequest) returns (SchedulesRunNowResponse);
+}
+
+// ScheduleProject identifies the project a schedule belongs to. It says nothing about where the runs execute: see
+// ScheduleSelection. A directory inside `<repo>.worktrees/` or `<repo>-worktrees/` names `<repo>`, as the page groups
+// conversations.
+message ScheduleProject {
+  // The orrery name of the project's host. Empty in a request means the controller's own.
+  string host = 1;
+
+  // The project's absolute directory on that host.
+  string dir = 2;
+}
+
+// ScheduleTiming says when a schedule runs. Exactly one of at, after and cron is set in a request. A response sets at or
+// cron, never after.
+message ScheduleTiming {
+  // One run at this time: RFC 3339, or a date and time such as 2027-01-04 09:00 read in time_zone.
+  string at = 1;
+
+  // One run this long from now, such as 10d, 2w, 90m or 1d12h. Days and weeks are calendar days in time_zone. A response
+  // carries the time it resolved to in at.
+  string after = 2;
+
+  // Recurring runs at each match of five cron fields (minute, hour, day of month, month, day of week) in time_zone. They
+  // go on until the schedule is paused or cancelled.
+  string cron = 3;
+
+  // The IANA zone, such as Asia/Tokyo. Empty in a request means the controller's zone.
+  string time_zone = 4;
+}
+
+// ScheduleSelection says where and with what a run executes.
+message ScheduleSelection {
+  // The orrery name of the host the conversation runs on.
+  string host = 1;
+
+  // The absolute directory it runs in on that host.
+  string dir = 2;
+
+  // The harness, such as claude or codex.
+  string harness = 3;
+
+  // The model. Empty means the harness's default.
+  string model = 4;
+}
+
+// ScheduleOverrides replaces parts of the selection a schedule inherits. In an update, an unset field keeps the override
+// as it is, and a field set to "" drops it, so the inherited value applies again.
+message ScheduleOverrides {
+  // The host to run on in place of the inherited one.
+  optional string host = 1;
+
+  // The directory to run in, for a host that keeps the project at another path. Without it a run uses the project's
+  // directory.
+  optional string dir = 2;
+
+  // The harness to use. An override that names another harness and no model takes that harness's default model. Without it,
+  // a model override keeps the inherited harness unless routing.toml routes the model to another.
+  optional string harness = 3;
+
+  // The model to run in place of the inherited one.
+  optional string model = 4;
+}
+
+// Schedule is one saved schedule.
+message Schedule {
+  // The schedule's id.
+  string id = 1;
+
+  // The project it belongs to.
+  ScheduleProject project = 2;
+
+  // Its title, which each conversation it starts takes.
+  string title = 3;
+
+  // The saved prompt, which each conversation it starts opens with.
+  string prompt = 4;
+
+  // When it runs.
+  ScheduleTiming timing = 5;
+
+  // scheduled, paused, completed (a one-shot that has run) or cancelled.
+  string status = 6;
+
+  // The unix seconds of the next scheduled run, or 0 when none is planned. It is in the past while a due run is held up by
+  // problem.
+  int64 next_run = 7;
+
+  // next_run as the owner reads it in the schedule's zone, such as Mon 2027-01-04 09:00 JST. Empty with no next run.
+  string next_run_text = 8;
+
+  // The id of the conversation that created it, or whose selection it took. Empty when there was none.
+  string creator = 9;
+
+  // The selection taken from the creator when the schedule was made. It outlives that conversation.
+  ScheduleSelection inherited = 10;
+
+  // The overrides in force.
+  ScheduleOverrides overrides = 11;
+
+  // What the next run uses: the inherited selection with the overrides applied.
+  ScheduleSelection effective = 12;
+
+  // Why the due run has not started, such as an unknown host or a missing directory. The run stays due and is tried again
+  // until it starts, so fixing the cause or editing the selection is enough. Orrery never runs it elsewhere. Empty when
+  // nothing is wrong.
+  string problem = 13;
+
+  // The unix seconds the problem was first seen, or 0.
+  int64 problem_since = 14;
+
+  // Its newest run, or unset when it has none.
+  ScheduleRun latest_run = 15;
+
+  // How many conversations it has started.
+  int64 run_count = 16;
+
+  // The unix seconds it was created.
+  int64 created = 17;
+
+  // The unix seconds of its last edit, pause, resume or cancel.
+  int64 updated = 18;
+
+  // The version that a change may name, so that it is refused when the schedule has changed since it was read.
+  int64 version = 19;
+}
+
+// ScheduleRun is one conversation a schedule started.
+message ScheduleRun {
+  // The run's number within its schedule, from 1.
+  int64 number = 1;
+
+  // The conversation's session id, which opens it like any other.
+  string session = 2;
+
+  // scheduled, or manual for RunNow.
+  string trigger = 3;
+
+  // The unix seconds the run was due, or 0 for a manual run.
+  int64 due = 4;
+
+  // The unix seconds the conversation was created.
+  int64 started = 5;
+
+  // How many earlier matches this run stands in for, because orrery was away or the run was held up. They were not run.
+  int64 missed = 6;
+
+  // The host, directory, harness and model it was started with.
+  ScheduleSelection selection = 7;
+
+  // The conversation's title now.
+  string title = 8;
+
+  // The conversation's state now, as HeadlessSession.state. Empty when the conversation is no longer stored.
+  string state = 9;
+
+  // Why the conversation failed, when its state is failed.
+  string failure = 10;
+}
+
+// SchedulesCreateRequest describes a new schedule.
+message SchedulesCreateRequest {
+  // The project. A conversation always creates in its own project and leaves this unset. An owner's client names it, or
+  // names a creator, whose project is taken.
+  ScheduleProject project = 1;
+
+  // The conversation whose host, harness and model are inherited. A calling conversation is always its own creator. With
+  // none, runs take the project's host and the harness default.
+  string creator = 2;
+
+  // The title, 1 to 120 characters.
+  string title = 3;
+
+  // The prompt. It must stand on its own, since a run sees nothing of the creating conversation.
+  string prompt = 4;
+
+  // When to run.
+  ScheduleTiming timing = 5;
+
+  // Parts of the selection to override.
+  ScheduleOverrides overrides = 6;
+
+  // A client-chosen id, 32 lowercase hex digits. Creating an id that exists returns that schedule and stores nothing, so
+  // a create can be retried. Empty has one minted.
+  string id = 7;
+}
+
+// SchedulesCreateResponse carries the saved schedule.
+message SchedulesCreateResponse {
+  // The schedule.
+  Schedule schedule = 1;
+}
+
+// SchedulesListRequest says which schedules to list.
+message SchedulesListRequest {
+  // The project. Unset, an owner's client gets the schedules of every project, and a conversation gets its own project's.
+  ScheduleProject project = 1;
+}
+
+// SchedulesListResponse carries the schedules.
+message SchedulesListResponse {
+  // The schedules, newest created first. Each names its project.
+  repeated Schedule schedules = 1;
+
+  // The one project they belong to, with its directory resolved as ScheduleProject describes. Unset when the list covers
+  // every project.
+  ScheduleProject project = 2;
+}
+
+// SchedulesGetRequest names a schedule and the page of runs to read.
+message SchedulesGetRequest {
+  // The schedule's id.
+  string id = 1;
+
+  // Read the runs numbered below this. 0 reads the newest.
+  int64 runs_before = 2;
+
+  // How many runs to read, 1 to 100. 0 means 20.
+  int32 runs_limit = 3;
+}
+
+// SchedulesGetResponse carries one schedule and some of its runs.
+message SchedulesGetResponse {
+  // The schedule.
+  Schedule schedule = 1;
+
+  // The runs, newest first. When the last has a number above 1, older ones remain.
+  repeated ScheduleRun runs = 2;
+}
+
+// SchedulesUpdateRequest changes a schedule.
+message SchedulesUpdateRequest {
+  // The schedule's id.
+  string id = 1;
+
+  // The version the change was made against. 0 changes whatever version is stored.
+  int64 version = 2;
+
+  // The new title.
+  optional string title = 3;
+
+  // The new prompt.
+  optional string prompt = 4;
+
+  // The new timing. It is resolved from now, and gives a completed schedule another run.
+  ScheduleTiming timing = 5;
+
+  // The overrides to change.
+  ScheduleOverrides overrides = 6;
+}
+
+// SchedulesUpdateResponse carries the changed schedule.
+message SchedulesUpdateResponse {
+  // The schedule.
+  Schedule schedule = 1;
+}
+
+// SchedulesPauseRequest names the schedule to pause.
+message SchedulesPauseRequest {
+  // The schedule's id.
+  string id = 1;
+
+  // The version the change was made against, or 0 for any.
+  int64 version = 2;
+}
+
+// SchedulesPauseResponse carries the paused schedule.
+message SchedulesPauseResponse {
+  // The schedule.
+  Schedule schedule = 1;
+}
+
+// SchedulesResumeRequest names the schedule to resume.
+message SchedulesResumeRequest {
+  // The schedule's id.
+  string id = 1;
+
+  // The version the change was made against, or 0 for any.
+  int64 version = 2;
+}
+
+// SchedulesResumeResponse carries the resumed schedule.
+message SchedulesResumeResponse {
+  // The schedule.
+  Schedule schedule = 1;
+}
+
+// SchedulesCancelRequest names the schedule to cancel.
+message SchedulesCancelRequest {
+  // The schedule's id.
+  string id = 1;
+
+  // The version the change was made against, or 0 for any.
+  int64 version = 2;
+}
+
+// SchedulesCancelResponse carries the cancelled schedule.
+message SchedulesCancelResponse {
+  // The schedule.
+  Schedule schedule = 1;
+}
+
+// SchedulesRunNowRequest names the schedule to run.
+message SchedulesRunNowRequest {
+  // The schedule's id.
+  string id = 1;
+
+  // The session id for the new conversation, 32 lowercase hex digits, so a retry starts no second one. Empty has one
+  // minted.
+  string session = 2;
+}
+
+// SchedulesRunNowResponse carries the schedule and the conversation it started.
+message SchedulesRunNowResponse {
+  // The schedule.
+  Schedule schedule = 1;
+
+  // The new run.
+  ScheduleRun run = 2;
+}

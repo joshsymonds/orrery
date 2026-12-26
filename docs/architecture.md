@@ -115,7 +115,7 @@ A pane's state is read from `~/.claude/sessions/<pid>.json` and from the session
 
 The full rules, including what a pane stores as its question, are in [Pane state](reference.md#1-pane-state) and [Per-pane tmux options](reference.md#2-per-pane-tmux-options).
 
-Commands that read or change tmux go through [`tmuxctl.Client`](../internal/tmuxctl/tmuxctl.go). It runs the `tmux` binary with an argument vector and never through a shell, and `-L` or `-S` selects the server. `orrery mcp` serves the step, cron and model tools to a Claude session over MCP on stdin and stdout ([`stepmcp`](../internal/stepmcp/tools.go)).
+Commands that read or change tmux go through [`tmuxctl.Client`](../internal/tmuxctl/tmuxctl.go). It runs the `tmux` binary with an argument vector and never through a shell, and `-L` or `-S` selects the server. `orrery mcp` serves the step, schedule, Goal and model tools to an agent session over MCP on stdin and stdout ([`stepmcp`](../internal/stepmcp/tools.go)).
 
 ## orreryd and the store
 
@@ -214,7 +214,7 @@ The services split by where their data lives:
 
 - Read from the store: `orrery.v1.Sessions` and `orrery.v1.Events`. `Events` is the stream that clients resume from a cursor.
 - Served from the store, the hosts' reports, tmux, local files or the daemon socket: `orrery.v1.Panes` (every host's panes from the stored reports, and each pane's screen and transcript through that host's inbox), `orrery.v1.Host` (each host's stats from its stored health), `orrery.v1.Picker` (tmux on the controller's machine), `orrery.v1.Presence` (input reports, sent to the controller's machine's daemon socket) and `orrery.v1.Push` (subscriptions in `push.json`).
-- Forwarded to `orreryd` on `sessions.sock`: `orrery.v1.Control` and `orrery.v1.Steps`. [`controlServer.Say`](../internal/server/control.go) is one example. It refuses a step id and forwards the call with a timeout.
+- Forwarded to `orreryd` on `sessions.sock`: `orrery.v1.Control`, `orrery.v1.Schedules` and `orrery.v1.Steps`. [`controlServer.Say`](../internal/server/control.go) is one example. It refuses a step id and forwards the call with a timeout.
 
 The schema is in [`orrery.v1`](../proto/orrery/v1/orrery.proto), with [`inbox.proto`](../proto/orrery/v1/inbox.proto), [`notice.proto`](../proto/orrery/v1/notice.proto) and the account and usage schemas beside it. The engine's own services, which `orreryd` serves on its private socket, are in [`proto/orrery/engine/v1`](../proto/orrery/engine/v1/engine.proto). `just generate` writes the Go clients to `internal/gen`, the TypeScript clients to `web/src/gen` and the Kotlin clients to the Android source tree. `just gen-diff` fails when any of them drifts from the schema.
 
@@ -305,6 +305,7 @@ Selected tables in the controller PostgreSQL store are shown below. `sqlc` gener
 | | `engine_rate_limits` | A session's rejected rate limit, which marks a step as limited. |
 | | `due_resumes` | A limited step, its reset time, or for a limit with no known reset a probe row resumed on a limit reading or a backoff, and a state of `due` until its automatic resume is done. |
 | Notices | `pending_notices`, `pending_notice_ids` | Notices that no rule has ended yet, with the phase each is in. |
+| Schedules | `project_schedules`, `project_schedule_runs` | A project's schedules with their next due time, and the conversation each run started. |
 | Steps | `steps` | Each step's prompt, schema, done value, owned paths, stage, checks and caller. |
 | | `caller_events` | Delivery marks. The `pending_steps` view derives outstanding work from the step and its caller's marks. |
 | Delivery | `deliveries`, `delivery_history`, `delivery_outputs` | One current snapshot per Design, append-only history and receipts by version, and separately stored Observation bodies. |
@@ -387,3 +388,15 @@ survives restart. A keyed continuation uses the existing prompt path. The record
 sequence number if a controller exits before saving a receipt. Waiting holds unrelated wakes. Finished siblings
 can share one receipt. A checked step needs explicit completion for success and can hand back a real blocker. A tool, CLI command or authenticated conversation control reaches the same
 state transitions. Clients receive a compact projection through the headless list and conversation stream.
+
+## Project schedules
+
+`orreryd` starts each due run of a [project schedule](reference.md#project-schedules) from one loop
+([`enginehost.Schedules`](../internal/enginehost/schedules.go)). It shares nothing with the cron jobs of a session, which
+wake that session and end with it. The loop sleeps until the next due time, a change or a minute, whichever is first.
+
+Each run goes through the same `Manager.Start` as a conversation the owner starts. The start carries the run and the
+schedule's next due time into the write that creates the session, so a run is either still due or has its conversation.
+Nothing else is needed to survive a crash at that point, because a restart already goes on with every stored conversation.
+The host is asked before the schedule's lock is taken. When the schedule changes meanwhile, the answer is dropped and
+the host asked again.

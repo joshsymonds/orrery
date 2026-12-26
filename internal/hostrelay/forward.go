@@ -13,6 +13,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/delivery/peer"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
+	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/protocol"
 )
 
@@ -122,7 +123,7 @@ func fullDuplex(next http.Handler, logger *slog.Logger) http.Handler {
 }
 
 // sessionForwarder replaces caller claims with the node's own observation
-// before the proxy forwards a conversational Design request.
+// before the proxy forwards a call that a conversation makes as itself.
 type sessionForwarder struct {
 	next     http.Handler
 	stateDir string
@@ -138,7 +139,11 @@ func (f sessionForwarder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		enginev1connect.DesignsReadDesignProcedure,
 		enginev1connect.GoalsApplyGoalProcedure,
 		enginev1connect.SessionPlacementSessionHistoryProcedure, enginev1connect.SessionPlacementInspectSessionProcedure,
-		enginev1connect.StepsStartStepProcedure:
+		enginev1connect.StepsStartStepProcedure,
+		orreryv1connect.SchedulesCreateProcedure, orreryv1connect.SchedulesListProcedure,
+		orreryv1connect.SchedulesGetProcedure, orreryv1connect.SchedulesUpdateProcedure,
+		orreryv1connect.SchedulesPauseProcedure, orreryv1connect.SchedulesResumeProcedure,
+		orreryv1connect.SchedulesCancelProcedure, orreryv1connect.SchedulesRunNowProcedure:
 		session := r.Header.Get(protocol.HeaderSession)
 		if session != "" && peer.Authorize(r.Context(), f.stateDir, session) == nil {
 			r.Header.Set(verifiedSession, session)

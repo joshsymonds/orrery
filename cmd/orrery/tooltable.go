@@ -8,12 +8,13 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/cli"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
+	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/stepmcp"
 )
 
 // newToolTable returns the table of the MCP tools. A delivery session, named by getenv's ORRERY_SESSION, gets the
-// delivery tools. Other callers get step and cron tools, plus Design tools in held conversations. The clients run on
+// delivery tools. Other callers get step, cron and schedule tools, plus Design tools in held conversations. The clients run on
 // the session socket and stamp the caller's session on their requests, read through getenv. The tools wait on opts'
 // clock. The table opens no listener and no store.
 func newToolTable(opts globals, getenv func(string) string) (*stepmcp.Table, error) {
@@ -44,7 +45,8 @@ func newToolTable(opts globals, getenv func(string) string) (*stepmcp.Table, err
 				enginev1connect.NewSessionPlacementClient(client, cli.SessionBaseURL, caller),
 				session != "",
 			),
-			stepmcp.WithGoals(enginev1connect.NewGoalsClient(client, cli.SessionBaseURL, caller)))
+			stepmcp.WithGoals(enginev1connect.NewGoalsClient(client, cli.SessionBaseURL, caller)),
+			stepmcp.WithSchedules(orreryv1connect.NewSchedulesClient(client, cli.SessionBaseURL, caller)))
 		if session != "" {
 			designs := enginev1connect.NewDesignsClient(client, cli.SessionBaseURL, caller)
 			options = append(
