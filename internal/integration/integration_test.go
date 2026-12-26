@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"net"
@@ -100,6 +101,11 @@ const cleanupGrace = 10 * time.Second
 func TestMain(m *testing.M) {
 	if mark := os.Getenv(reaperEnv); mark != "" {
 		os.Exit(reap(mark))
+	}
+	// Listing top-level tests for a CI shard needs neither binaries nor a database.
+	flag.Parse()
+	if flag.Lookup("test.list").Value.String() != "" {
+		os.Exit(m.Run())
 	}
 	os.Exit(runWithBinaries(m))
 }

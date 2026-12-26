@@ -36,84 +36,12 @@ alert-check:
 # Run tests with race and coverage, and enforce at least 80% total coverage
 # excluding cmd/ entry points and the generated code in internal/gen.
 # -coverpkg=./... attributes coverage across package boundaries.
-[script]
 cover:
-    dir=$(mktemp -d /var/tmp/orrery-tmux.XXXXXX)
-    export ORRERY_TEST_HOLDER_DIR="$dir"
-    trap 'rm -rf "$dir"' EXIT
-    rc=0
-    # The run has no wall-clock budget: a slow run on a loaded machine is not a failing one. -timeout=8m is a hang guard
-    # only: the slowest binary, cmd/orreryd, takes 203.2 s on a 64-core machine (load 39.68 at start) and 234.4 s on a
-    # 32-core one (load 23.58 at start), both under 240 s, half the guard. A binary still running at it panics and names
-    # its running tests, and one 10-minute shell call still has room for lint, build and the rest of the check.
-    # Each test's artifact directory, which holds the logs of the processes it starts, is kept under test-artifacts, so
-    # a run that fails or times out leaves them on disk.
-    artifacts="$PWD/test-artifacts"
-    rm -rf "$artifacts" && mkdir "$artifacts"
-    # scripts/test-deadline.sh appends each package's CPU seconds to the record, checked against the baseline below.
-    record="$artifacts/test-budget.record"
-    : >"$record"
-    run_coverage() {
-        local profile=$1
-        shift
-        env -u TMUX -u TMUX_PANE TMPDIR=/var/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" scripts/test-deadline.sh go test -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$profile" -artifacts -outputdir "$artifacts" "$@" || rc=$?
-    }
-    if [[ ${GITHUB_ACTIONS:-} == true ]]; then
-        # One integration binary can exceed the hang guard on a hosted runner.
-        # Keep all other packages together, then partition the integration
-        # tests with complementary -run and -skip filters on top-level names.
-        integration=$(go list ./internal/integration)
-        go list ./... > "$dir/packages"
-        grep -Fxq "$integration" "$dir/packages"
-        grep -Fxv "$integration" "$dir/packages" > "$dir/others"
-        mapfile -t others < "$dir/others"
-        run_coverage "$PWD/coverage.out" "${others[@]}"
-        run_coverage "$dir/other.out" -skip '^TestDelivery' "$integration"
-        run_coverage "$dir/first.out" -run '^TestDelivery[A-L]' "$integration"
-        run_coverage "$dir/rest.out" -run '^TestDelivery' -skip '^TestDelivery[A-L]' "$integration"
-        # go tool cover sums counts for repeated blocks in atomic mode.
-        if (( rc == 0 )); then
-            for profile in "$dir"/{other,first,rest}.out; do
-                test "$(head -1 "$profile")" = 'mode: atomic'
-                tail -n +2 "$profile" >> coverage.out
-            done
-        fi
-    else
-        run_coverage "$PWD/coverage.out" ./...
-    fi
-    if [ "$rc" -ne 0 ]; then
-        exit "$rc"
-    fi
+    scripts/coverage.sh
 
-    # A test that kills its -L server without tmuxtest.Stop leaves the socket file in this directory. -count=1
-    # above keeps a cached pass from skipping a leaking test on a rerun.
-    sock_dir="$dir/tmux-$(id -u)"
-    if [ ! -d "$sock_dir" ]; then
-        echo "tmux socket directory $sock_dir is missing" >&2
-        exit 1
-    fi
-    leftover=$(find "$sock_dir" -mindepth 1 -maxdepth 1 -type s)
-    if [ -n "$leftover" ]; then
-        echo "tests left tmux sockets behind (stop each -L server with tmuxtest.Stop):" >&2
-        echo "$leftover" >&2
-        exit 1
-    fi
-    echo "tmux socket check: no sockets left in $sock_dir"
-
-    # cmd/ holds entry-point glue and internal/gen holds generated code; neither is unit-tested code we author.
-    grep -vE '/cmd/|/internal/gen/' coverage.out > coverage.cov.out
-
-    pct=$(go tool cover -func=coverage.cov.out | awk '/^total:/{gsub(/%/, "", $NF); print $NF}')
-    ok=$(awk -v p="$pct" 'BEGIN { print (p+0 >= 80.0) ? "yes" : "no" }')
-    if [ "$ok" = "no" ]; then
-        echo "coverage ${pct}% is below 80% threshold" >&2
-        exit 1
-    fi
-    echo "coverage: ${pct}% (>= 80% OK)"
-
-    # One line per package over its CPU budget. The check is advisory and exits 0 whatever the lines say. The lines go
-    # to test-artifacts/test-budget.lines too, which check prints again as its last output.
-    scripts/test-budget.sh check --lines "$artifacts/test-budget.lines" "$record"
+# CI merges these profiles before checking the full coverage threshold.
+ci-shard name:
+    scripts/ci-shards.py run {{quote(name)}}
 
 # Lint the protobuf contract in proto/.
 proto-lint:
@@ -284,9 +212,14 @@ shoot *ARGS: _catalog-build
 postgres-test:
     python3 -B -m unittest discover -s internal/store/postgres -p '*_test.py'
 
-# Lint, coverage, typed-client, and generated-code checks. The pin check runs first. cover's test-budget lines are
-# printed again last.
-check: reap-test-tmux reap-test-holders pin-check doc-cites lint lint-cache-test proto-lint proto-breaking cover sqlc-diff gen-diff web-check web-page alert-check lint-test test-deadline-test test-budget-test hosted-ci-test postgres-test
+# CI runs these same groups alongside sharded coverage. Keep them in the local full check too.
+check-setup: reap-test-tmux reap-test-holders pin-check doc-cites
+check-lint: lint lint-cache-test
+check-generated: proto-lint proto-breaking sqlc-diff gen-diff
+check-web: web-check web-page
+check-tools: alert-check lint-test test-deadline-test test-budget-test hosted-ci-test postgres-test
+
+check: check-setup check-lint check-generated cover check-web check-tools
     cat test-artifacts/test-budget.lines
 
 # Stop the tmux servers tests started and outlived: a test binary that is killed, times out or panics runs no cleanup,

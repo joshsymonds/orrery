@@ -1,0 +1,18 @@
+name: Orrery development shell
+description: Install the pinned devenv and prepare the repository toolchain
+runs:
+  using: composite
+  steps:
+    - uses: cachix/install-nix-action@v31
+      with:
+        extra_nix_config: |
+          experimental-features = nix-command flakes
+    - uses: cachix/cachix-action@v16
+      with:
+        name: devenv
+    - name: Install devenv and just
+      shell: bash
+      run: nix profile add "github:cachix/devenv/$(jq -er '.nodes.devenv.locked.rev' devenv.lock)" nixpkgs#just
+    - name: Prepare the pinned shell
+      shell: bash
+      run: scripts/in-devenv -c true

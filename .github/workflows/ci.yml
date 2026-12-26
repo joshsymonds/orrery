@@ -9,63 +9,103 @@ on:
 permissions:
   contents: read
 
-# The three checks run as parallel jobs, so a push waits for the slowest one, not their sum. Android runs only when
-# android/ or proto/ changed since the commit before the push (or the pull request's base).
 jobs:
-  check:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: plan
+        run: echo "shards=$(scripts/ci-shards.py matrix)" >> "$GITHUB_OUTPUT"
+
+  repository:
     runs-on: ubuntu-latest
     steps:
-      # Full history and tags, so proto-breaking can compare against the newest release tag.
       - uses: actions/checkout@v5
         with:
+          # proto-breaking compares against the latest release.
           fetch-depth: 0
           fetch-tags: true
-
-      - uses: cachix/install-nix-action@v31
+      - uses: ./.github/actions/devenv
+      - name: Restore lint and build tools
+        uses: actions/cache@v4
         with:
-          extra_nix_config: |
-            experimental-features = nix-command flakes
+          path: |
+            ~/.cache/orrery/build
+            ~/.cache/orrery/mod/cache/download
+            ~/.cache/orrery/golangci-lint
+          key: tools-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum', 'devenv.lock', 'devenv-base.nix', '.golangci.yml') }}
+      - name: Check pins, documentation and cleanup
+        run: just check-setup
+      - name: Lint Go and verify lint caches
+        run: just check-lint
+      - name: Check protocols and generated code
+        run: just check-generated
+      - name: Typecheck, test and build the web client
+        run: just check-web
+      - name: Check alerts, scripts and database tooling
+        run: just check-tools
 
-      # devenv's public Cachix cache (read-only, no token), so the devenv CLI
-      # below resolves to a cache pull, not a source build.
-      - uses: cachix/cachix-action@v16
-        with:
-          name: devenv
-
-      # The devenv CLI at the rev devenv.lock pins for the module library, so
-      # the CLI and the library share one devenv. just runs the recipes below,
-      # which load the devenv environment themselves. devenv.lock is present
-      # because this runs after checkout.
-      - name: Install devenv and just
-        run: nix profile add "github:cachix/devenv/$(jq -er '.nodes.devenv.locked.rev' devenv.lock)" nixpkgs#just
-
-      # Go's build and module caches, where the dev shell puts them (devenv-base.nix), and golangci-lint's, so a run
-      # compiles and lints only what changed since a run it restores from. Each run saves its own entry, also when the
-      # check fails, so a red run still warms the next; GitHub drops the least recently used past its size limit.
-      - name: Restore the Go and lint caches
+  tests:
+    needs: plan
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/devenv
+      # One immutable seed per toolchain. Do not import previous generations
+      # or upload a growing archive from every runner on every push.
+      - name: Restore compiled dependencies and module downloads
+        id: cache
         uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cache/orrery/build
-            ~/.cache/orrery/mod
-            ~/.cache/orrery/golangci-lint
-          key: go-${{ runner.os }}-${{ hashFiles('go.sum', 'devenv.lock') }}-${{ github.run_id }}
-          restore-keys: |
-            go-${{ runner.os }}-${{ hashFiles('go.sum', 'devenv.lock') }}-
-            go-${{ runner.os }}-
-
-      - name: Run the repository check
-        run: TMPDIR=/tmp just check
-
-      - name: Save the Go and lint caches
-        if: always()
+            ~/.cache/orrery/mod/cache/download
+          key: tests-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum', 'devenv.lock', 'devenv-base.nix') }}
+      - name: Run race and coverage tests
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: just ci-shard "$SHARD"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage-${{ matrix.shard }}
+          path: test-artifacts/ci/
+          if-no-files-found: error
+          retention-days: 1
+      - name: Seed compiled dependencies once
+        if: matrix.shard == 'integration-0' && steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: |
             ~/.cache/orrery/build
-            ~/.cache/orrery/mod
-            ~/.cache/orrery/golangci-lint
-          key: go-${{ runner.os }}-${{ hashFiles('go.sum', 'devenv.lock') }}-${{ github.run_id }}
+            ~/.cache/orrery/mod/cache/download
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+  # Keep the required check red if any lane failed or was skipped.
+  check:
+    needs: [repository, tests]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every check and test shard
+        run: test "${{ needs.repository.result }}" = success && test "${{ needs.tests.result }}" = success
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: coverage-*
+          path: test-artifacts/ci
+          merge-multiple: true
+      - uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+      - name: Check combined coverage and CPU budgets
+        run: nix shell --inputs-from . nixpkgs#go_1_27 nixpkgs#jq -c scripts/coverage.sh merge test-artifacts/ci
 
   flake:
     runs-on: ubuntu-latest
