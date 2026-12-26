@@ -55,8 +55,8 @@ func TestIncidentAlertsReachTheDeskOnce(t *testing.T) {
 	if open := f.openAlerts(); len(open) != 2 {
 		t.Errorf("open alerts = %v, want both", open)
 	}
-	if err = alerts.Resolve(t.Context(), "n-stopped"); err != nil {
-		t.Fatalf("resolve: %v", err)
+	if taken, resolveErr := alerts.Resolve(t.Context(), "n-stopped"); resolveErr != nil || !taken {
+		t.Fatalf("resolve = %v, %v", taken, resolveErr)
 	}
 	if open := f.openAlerts(); len(open) != 1 || open[0].ID != "n-elsewhere" {
 		t.Errorf("open alerts = %v, want n-elsewhere alone", open)
