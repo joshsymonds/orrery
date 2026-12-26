@@ -84,7 +84,8 @@ func TestAssuranceSurfacesAgree(t *testing.T) {
 		if a := p.surfaces(t, shipper, "acceptance", "list-candidate").Acceptance; !a.Accepted {
 			t.Fatalf("a failed probe changed acceptance: %v", a)
 		}
-		r := p.surfaces(t, shipper, "releases", "").Design.Releases[0]
+		releases := p.surfaces(t, shipper, "releases", "").Design
+		r := releases.Releases[0]
 		if len(r.Attempts) != 1 || !r.Attempts[0].Confirmed || r.Attempts[0].Destination != p.target {
 			t.Fatalf("want the one confirmed canary: %v", r)
 		}
@@ -93,7 +94,7 @@ func TestAssuranceSurfacesAgree(t *testing.T) {
 			a.Released || len(a.Claims) != 1 || len(a.Observations) != 1 || a.Observations[0].Id != seen {
 			t.Fatalf("want one failed claim with its evidence: %v", a)
 		}
-		if i := p.surfaces(t, shipper, "releases", "").Design.Incidents; len(i) != 1 || i[0].Destination != p.target ||
+		if i := releases.Incidents; len(i) != 1 || i[0].Destination != p.target ||
 			i[0].Resolved != 0 || i[0].Alerted == 0 {
 			t.Fatalf("want one open incident that the owner heard of: %v", i)
 		}
