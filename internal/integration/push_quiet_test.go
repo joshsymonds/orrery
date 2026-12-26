@@ -30,7 +30,7 @@ func TestOrrerydWebPushHoldsBackgroundAgentTurnEnds(t *testing.T) {
 	panes := make([]string, len(cases))
 	panes[0] = startPane(t, client, "sleep 300")
 	for i := 1; i < len(cases); i++ {
-		panes[i] = splitPane(t, client, panes[0], "sleep 300")
+		panes[i] = splitPane(t, client, panes[0])
 	}
 
 	dir := t.TempDir()
