@@ -448,7 +448,10 @@ func TestLedgerRefusesUndefinedTransitions(t *testing.T) {
 			change(&back)
 			t.Probes = []rollout.Probe{probe("sessions")}
 			t.Recovery = &rollout.Recovery{
-				WithinSeconds: 60, Health: probe("answers"), Compatible: &compatible, Restore: &rollout.Call{Binding: back},
+				WithinSeconds: 60,
+				Health:        probe("answers"),
+				Compatible:    &compatible,
+				Restore:       &rollout.Call{Binding: back},
 			}
 		}
 	}
@@ -1072,7 +1075,8 @@ func TestLedgerKeepsTheReceiptOfAnUnjudgedHost(t *testing.T) {
 	w.recovered = &rollout.Recovered{Outcome: rollout.Unknown, Detail: "somebody has to intervene"}
 	w.advance()
 	p := w.stopped("switch", rollout.Unknown, "somebody has to intervene")
-	if len(p.Receipts) != 1 || !p.Receipts[0].Changed || !slices.Equal(p.Choices(), []string{"verify"}) || len(w.claims) != 0 {
+	if len(p.Receipts) != 1 || !p.Receipts[0].Changed || !slices.Equal(p.Choices(), []string{"verify"}) ||
+		len(w.claims) != 0 {
 		t.Fatalf("the write is not on record: %s, claims %v", show(p), w.claims)
 	}
 	// Putting the earlier state back stays a restoration, with a permission of its own.

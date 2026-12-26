@@ -11066,7 +11066,7 @@ type ReleaseIncident struct {
 	Resolution string            `protobuf:"bytes,19,opt,name=resolution,proto3" json:"resolution,omitempty"`
 	// No Shipper works on the Release any more.
 	Unattended bool `protobuf:"varint,20,opt,name=unattended,proto3" json:"unattended,omitempty"`
-	// The alert in the owner's inbox, and when the inbox recorded it.
+	// The alert in the owner's inbox, and when the inbox was done with it: a device had it, or the push was recorded.
 	Alert   string `protobuf:"bytes,21,opt,name=alert,proto3" json:"alert,omitempty"`
 	Alerted int64  `protobuf:"varint,22,opt,name=alerted,proto3" json:"alerted,omitempty"`
 	// When the inbox recorded the resolution.

@@ -445,7 +445,10 @@ func (c *Controller) drop(
 		return errors.Join(err)
 	}
 	if operated(r) && len(r.Attempts) > 0 {
-		if slices.ContainsFunc(r.Attempts, func(e *v1.Effect) bool { return !e.Confirmed && slices.Contains(gone, e.Destination) }) {
+		if slices.ContainsFunc(
+			r.Attempts,
+			func(e *v1.Effect) bool { return !e.Confirmed && slices.Contains(gone, e.Destination) },
+		) {
 			return nil
 		}
 		r.Dropped = append(r.Dropped, gone...)

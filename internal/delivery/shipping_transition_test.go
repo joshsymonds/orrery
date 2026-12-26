@@ -267,7 +267,8 @@ func TestNobodyWaitsForAnImpossibleOperation(t *testing.T) {
 		w.owing("service:api")
 		w.permit("list", "hold", &v1.ShippingInstruction{Hold: true}, "deploy service api")
 		w.permit("list", "go", &v1.ShippingInstruction{}, "deploy service api")
-		return w, inbox, w.shipping("api", w.proposal("api", "service", "api", "deploy", "v1", "v2"))
+		operation := w.shipping("api", w.proposal("api", "service", "api", "deploy", "v1", "v2"))
+		return w, inbox, operation
 	}
 	rebinds := func(w *site) {
 		w.permit("list", "other", &v1.ShippingInstruction{Binding: &v1.CommandBinding{

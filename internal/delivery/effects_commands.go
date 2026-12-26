@@ -422,7 +422,7 @@ func (c *Controller) abandon(ctx context.Context, dir string, j *job) {
 	limited, cancel := clock.WithTimeout(ctx, c.intervals, patience)
 	defer cancel()
 	if _, err := c.watch(limited, dir, j.Attempt.Execution, j.Attempt.Host); err != nil {
-		c.log.Warn("a command did not end in time", "execution", j.Attempt.Execution, "error", err)
+		c.log.WarnContext(ctx, "a command did not end in time", "execution", j.Attempt.Execution, "error", err)
 		return
 	}
 	c.clear(ctx, j)

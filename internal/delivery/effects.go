@@ -222,7 +222,10 @@ func (c *Controller) approvals(ctx context.Context, s *state) (*approvals, error
 			a.standing = append(a.standing, i)
 		}
 	}
-	slices.SortStableFunc(a.standing, func(x, y *v1.ShippingInstruction) int { return cmp.Compare(x.Recorded, y.Recorded) })
+	slices.SortStableFunc(
+		a.standing,
+		func(x, y *v1.ShippingInstruction) int { return cmp.Compare(x.Recorded, y.Recorded) },
+	)
 	a.own = []string{s.id}
 	if b := s.combination(); b != nil {
 		for _, m := range b.Members {

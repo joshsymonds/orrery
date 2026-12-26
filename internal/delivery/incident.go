@@ -155,7 +155,8 @@ func (s *state) fileConditions(
 		return []*v1.ReleaseIncident{base(incidentAuthority, "", headline(r.Waiting))}
 	}
 	out := ungrantedWaits(recorded, base)
-	if !attended && r.Discovery && len(r.Transitions) == 0 && s.invocation(r.Execution).GetFault() == "" && s.unresolved(r, nil) {
+	if !attended && r.Discovery && len(r.Transitions) == 0 && s.invocation(r.Execution).GetFault() == "" &&
+		s.unresolved(r, nil) {
 		return []*v1.ReleaseIncident{
 			base(incidentAuthority, "", "its investigation ended and nothing may be published yet"),
 		}

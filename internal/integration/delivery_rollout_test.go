@@ -507,8 +507,13 @@ func TestRolloutAdapterRefusals(t *testing.T) {
 			adapter,
 			append([]string{"--bindings", s.path("bindings.json")}, words...)...)
 		if operation != "" {
-			cmd.Env = append(cmd.Env, "ORRERY_OPERATION="+operation, "ORRERY_INCIDENT="+operation+incident, "ORRERY_CHANGES=["+change+"]",
-				"ORRERY_START_BY="+strconv.FormatInt(by.Unix(), 10))
+			cmd.Env = append(
+				cmd.Env,
+				"ORRERY_OPERATION="+operation,
+				"ORRERY_INCIDENT="+operation+incident,
+				"ORRERY_CHANGES=["+change+"]",
+				"ORRERY_START_BY="+strconv.FormatInt(by.Unix(), 10),
+			)
 		}
 		out, runErr := cmd.CombinedOutput()
 		if runErr != nil && cmd.ProcessState == nil {

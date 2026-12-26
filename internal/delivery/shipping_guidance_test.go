@@ -477,7 +477,8 @@ func TestRefreshFollowsThePublishedBranch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Main == first.Main || len(got.Documents) != 1 || got.Documents[0].Effective.Digest == first.Documents[0].Effective.Digest {
+	if got.Main == first.Main || len(got.Documents) != 1 ||
+		got.Documents[0].Effective.Digest == first.Documents[0].Effective.Digest {
 		t.Fatalf("the refresh read the old branch again: %v, after %v", got, first)
 	}
 }

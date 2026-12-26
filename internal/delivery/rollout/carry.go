@@ -251,7 +251,8 @@ func (r *pass) still(ctx context.Context, p *Progress) (bool, error) {
 
 // replacements are a transition and all that replaced it, in the order of the record.
 func (l *Ledger) replacements(p *Progress) []*Progress {
-	out := []*Progress{p}
+	out := make([]*Progress, 1, 1+len(p.ReplacedBy))
+	out[0] = p
 	for _, id := range p.ReplacedBy {
 		out = append(out, l.replacements(l.Find(id))...)
 	}

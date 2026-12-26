@@ -794,6 +794,17 @@ func (c *Controller) decide(
 			wake = next
 		}
 	}
+	return c.placeAll(ctx, l, policy, designs, wake)
+}
+
+// placeAll gives each batch without a host one, and returns when to look again.
+func (c *Controller) placeAll(
+	ctx context.Context,
+	l *lane,
+	policy *shippingPolicy,
+	designs []*state,
+	wake time.Time,
+) (time.Time, error) {
 	for _, b := range l.Batches {
 		if b.State == batchActive && b.Host == "" {
 			if err := c.place(ctx, l, policy, b, designs); err != nil {
@@ -912,20 +923,31 @@ func (c *Controller) impeded(
 	if d.Action == selection.Blocked {
 		return d.Why, nil
 	}
+	return c.unplaced(ctx, l, policy, b, designs)
+}
+
+// unplaced says why a batch has nowhere to go now, and tells its owner. One
+// that has no host yet gives up its place when the project cannot examine it.
+func (c *Controller) unplaced(
+	ctx context.Context,
+	l *lane,
+	policy *shippingPolicy,
+	b *v1.ShippingBatch,
+	designs []*state,
+) (string, error) {
 	if b.Host == "" {
-		// The project's tool answers now, or this one gives up its place.
 		_, _, why, err := c.examine(ctx, l, policy, b)
 		if err != nil || why == "" {
 			return "", err
 		}
 		return why, c.cannotPlace(ctx, b, designs, why)
 	}
-	if _, err := l.targetBase(ctx, policy, b); errors.Is(err, errApart) {
-		return err.Error(), c.cannotPlace(ctx, b, designs, err.Error())
-	} else if err != nil {
-		return "", err
+	_, err := l.targetBase(ctx, policy, b)
+	if errors.Is(err, errApart) {
+		why := err.Error()
+		return why, c.cannotPlace(ctx, b, designs, why)
 	}
-	return "", nil
+	return "", err
 }
 
 // yield sets an impeded batch aside when other work could have its place. A

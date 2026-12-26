@@ -23,24 +23,37 @@ func (s *state) guardedConditions(r *v1.Release, base raise) (out []*v1.ReleaseI
 	for n := range l.Transitions {
 		p := &l.Transitions[n]
 		active = active || p.Pending() && !p.Follows() && !awaitsClaim(r, p)
-		switch {
-		case len(p.ReplacedBy) > 0 || l.Undone(p) || l.Corrected(p):
-		case p.Stop != nil:
-			i := base(incidentStopped, place(p), headline(p.Stop.Reason))
-			i.Id = p.Occurrence()
+		if i := s.guardedCondition(&l, p, r, base); i != nil {
 			out = append(out, i)
-		case s.abandoned(r, p):
-			out = append(out, base(incidentUnresolved, pausedAt(r, &p.Transition)[0],
-				p.Transition.ID+" is paused, because the delivery instructions changed, and its Shipper ended"))
-		case p.Wait != nil && len(p.Wait.Needs) > 0:
-			// The need names an action and its resource.
-			_, where, _ := strings.Cut(p.Wait.Needs[0], " ")
-			out = append(out, base(incidentAuthority, where, headline(p.Wait.Reason)))
-		case p.Wait != nil && p.Wait.Obsolete:
-			out = append(out, base(incidentBlocked, place(p), headline(p.Wait.Reason)))
 		}
 	}
 	return out, active, nil
+}
+
+// guardedCondition is what one guarded operation needs somebody for, or nil.
+func (s *state) guardedCondition(
+	l *rollout.Ledger,
+	p *rollout.Progress,
+	r *v1.Release,
+	base raise,
+) *v1.ReleaseIncident {
+	switch {
+	case len(p.ReplacedBy) > 0 || l.Undone(p) || l.Corrected(p):
+	case p.Stop != nil:
+		i := base(incidentStopped, place(p), headline(p.Stop.Reason))
+		i.Id = p.Occurrence()
+		return i
+	case s.abandoned(r, p):
+		return base(incidentUnresolved, pausedAt(r, &p.Transition)[0],
+			p.Transition.ID+" is paused, because the delivery instructions changed, and its Shipper ended")
+	case p.Wait != nil && len(p.Wait.Needs) > 0:
+		// The need names an action and its resource.
+		_, where, _ := strings.Cut(p.Wait.Needs[0], " ")
+		return base(incidentAuthority, where, headline(p.Wait.Reason))
+	case p.Wait != nil && p.Wait.Obsolete:
+		return base(incidentBlocked, place(p), headline(p.Wait.Reason))
+	}
+	return nil
 }
 
 func awaitsClaim(r *v1.Release, p *rollout.Progress) bool {

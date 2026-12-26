@@ -264,7 +264,11 @@ func operationArgv(t *rollout.Transition, operation, incident string, call rollo
 		data = []byte("[]")
 	}
 	return slices.Concat([]string{
-		"env", "ORRERY_OPERATION=" + operation, "ORRERY_INCIDENT=" + incident, "ORRERY_SUBJECT=" + t.Subject, "ORRERY_CHANGES=" + string(data),
+		"env",
+		"ORRERY_OPERATION=" + operation,
+		"ORRERY_INCIDENT=" + incident,
+		"ORRERY_SUBJECT=" + t.Subject,
+		"ORRERY_CHANGES=" + string(data),
 		"ORRERY_START_BY=" + strconv.FormatInt(by.Unix(), 10),
 	}, call.Argv())
 }
@@ -303,36 +307,29 @@ func Recover(stateDir, execution string, clk clock.Clock, restore bool) (*HostRe
 	if dir == "" || readPrivate(filepath.Join(dir, "request"), &j) != nil || j.Attempt.GetGuard() == nil {
 		return nil, fmt.Errorf("no guarded command %q on this host", execution)
 	}
+	plan, err := j.plan()
+	if err != nil {
+		return nil, err
+	}
 	if restore {
-		if err := j.restoreNow(clk, dir); err != nil {
-			return nil, err
+		if failure := j.restoreNow(clk, dir, plan); failure != nil {
+			return nil, failure
 		}
 	}
 	guard := j.Attempt.Guard
 	out := &HostReport{
-		Execution: execution, Operation: guard.Operation,
+		Execution: execution, Operation: guard.Operation, Transition: plan,
 		ExitCode: capture.NoExit, RecoverAt: guard.RecoverAt, Unattended: guard.Unattended,
-	}
-	if len(guard.Transition) > 0 {
-		if err := json.Unmarshal(guard.Transition, &out.Transition); err != nil {
-			return nil, fmt.Errorf("read the frozen transition: %w", err)
-		}
 	}
 	if !exists(dir, "receipt") {
 		out.Detail = "There is no receipt. Inspect the resources before anything else."
 		return out, nil
 	}
-	// One that died while it acted left no answer, and never will.
-	lock, err := takeOver(clk, dir, 0)
-	acting := errors.Is(err, holder.ErrLocked)
-	if err != nil && !acting {
+	acting, err := occupied(clk, dir)
+	if err != nil {
 		return nil, err
 	}
-	if !acting {
-		if err = lock.Close(); err != nil {
-			return nil, fmt.Errorf("release the command: %w", err)
-		}
-	}
+	// One that died while it acted left no answer, and never will.
 	r, err := watched(dir, execution, acting)
 	if errors.Is(err, errAwait) {
 		out.Detail = "The host is acting on the result now."
@@ -346,17 +343,40 @@ func Recover(stateDir, execution string, clk clock.Clock, restore bool) (*HostRe
 	return out, nil
 }
 
-func (j *job) restoreNow(clk clock.Clock, dir string) error {
+// plan reads the frozen transition. Only one with a recovery travels with its
+// command.
+func (j *job) plan() (*rollout.Transition, error) {
+	data := j.Attempt.Guard.Transition
+	if len(data) == 0 {
+		return nil, nil //nolint:nilnil // A command without a recovery has no plan on its host.
+	}
+	t := new(rollout.Transition)
+	if err := json.Unmarshal(data, t); err != nil {
+		return nil, fmt.Errorf("read the frozen transition: %w", err)
+	}
+	return t, nil
+}
+
+// occupied reports whether a worker still holds a command.
+func occupied(clk clock.Clock, dir string) (bool, error) {
+	lock, err := takeOver(clk, dir, 0)
+	if errors.Is(err, holder.ErrLocked) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if err = lock.Close(); err != nil {
+		return false, fmt.Errorf("release the command: %w", err)
+	}
+	return false, nil
+}
+
+func (j *job) restoreNow(clk clock.Clock, dir string, plan *rollout.Transition) error {
 	if !exists(dir, "receipt") {
 		return errors.New("the command has not ended")
 	}
-	var plan rollout.Transition
-	if data := j.Attempt.Guard.Transition; len(data) > 0 {
-		if err := json.Unmarshal(data, &plan); err != nil {
-			return fmt.Errorf("read the frozen transition: %w", err)
-		}
-	}
-	if plan.Recovery == nil || plan.Recovery.Restore == nil {
+	if plan == nil || plan.Recovery == nil || plan.Recovery.Restore == nil {
 		return errors.New("the plan of this command has no restoration, use the project's own way back")
 	}
 	who, err := decided(dir, byOwner)

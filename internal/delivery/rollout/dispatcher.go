@@ -127,8 +127,8 @@ func (d Dispatcher) Propose(ctx context.Context, l Ledger, t Transition) (Ledger
 		p := r.ledger.Find(t.Replaces)
 		p.ReplacedBy, p.Wait = append(p.ReplacedBy, t.ID), nil
 		// Its write has ended, so nothing keeps the resources from what replaces it.
-		if err = r.free(ctx, p); err != nil {
-			return l, err
+		if failure := r.free(ctx, p); failure != nil {
+			return l, failure
 		}
 	}
 	r.ledger.Transitions = append(r.ledger.Transitions,

@@ -147,7 +147,10 @@ func TestLateHostedFailureFindsAnOpenDesign(t *testing.T) {
 // first, and runs once on the published revision.
 func TestHostedChecksFollowAGuardedSource(t *testing.T) {
 	w := newSite(t)
-	bindings := w.policy["bindings"].([]any)
+	bindings, ok := w.policy["bindings"].([]any)
+	if !ok {
+		t.Fatal("no bindings")
+	}
 	w.policy["bindings"] = append(bindings, map[string]any{
 		"id": "source", "command": []string{"./tools/change", w.world}, "enforces": true, "synchronous": true,
 		"writes": []any{map[string]any{"kind": "git-ref", "id": "*", "action": "publish"}},
@@ -186,7 +189,7 @@ func TestHostedChecksFollowAGuardedSource(t *testing.T) {
 	w.set("block", "")
 	w.permit("list", "source", &v1.ShippingInstruction{}, "publish git-ref main")
 	ctx, die := context.WithCancel(t.Context())
-	w.launch(ctx, "list")
+	w.launch(ctx)
 	die()
 	w.Wait()
 	w.restart()
@@ -214,6 +217,7 @@ func TestHostedChecksFollowAGuardedSource(t *testing.T) {
 // Two Designs ship one commit without a combination. A failure that arrives
 // after the Design with the Release closed goes to the one that is still open.
 func TestSharedCommitRoutesItsLateHostedFailure(t *testing.T) {
+	t.Parallel()
 	for name, delivered := range map[string]bool{"one is open": false, "both are closed": true} {
 		t.Run(name, func(t *testing.T) {
 			y := newYard(t)

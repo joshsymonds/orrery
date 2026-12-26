@@ -245,13 +245,13 @@ func (w *site) until(what string, done func() bool) {
 // launch has one controller carry a Release on until its command writes.
 //
 //nolint:contextcheck // The context is that of the controller which dies. The test looks at its record afterwards.
-func (w *site) launch(ctx context.Context, design string) {
+func (w *site) launch(ctx context.Context) {
 	w.t.Helper()
 	w.until("the write", func() bool {
-		if err := w.operate(ctx, w.state(design), design+"-candidate"); err != nil {
+		if err := w.operate(ctx, w.state("list"), "list-candidate"); err != nil {
 			w.t.Fatal(err)
 		}
-		w.overlooked(design)
+		w.overlooked("list")
 		return exists(w.world, "writes")
 	})
 }
@@ -477,7 +477,7 @@ func TestGuardedCommandSurvivesTheController(t *testing.T) {
 	w.permit("list", "go", &v1.ShippingInstruction{}, "deploy service api")
 	w.propose("list", w.plan("deploy", w.change("service", "api", "deploy", "v1", "v2")))
 	ctx, die := context.WithCancel(t.Context())
-	w.launch(ctx, "list")
+	w.launch(ctx)
 	die()
 	w.Wait()
 	first := w.ledgerOf("list").Transitions[0].Attempts
@@ -578,9 +578,12 @@ echo "$ORRERY_INCIDENT" >>"$1/incidents"
 [ ! -e "$1/fail" ] || exit 7
 echo v2 >"$1/api"
 `)
-	if tools, ok := w.policy["bindings"].([]any); ok {
-		tools[0].(map[string]any)["repeatable"] = true //nolint:errcheck,forcetypeassert // newSite states it so.
+	tools, _ := w.policy["bindings"].([]any)
+	tool, isMap := tools[0].(map[string]any)
+	if !isMap {
+		t.Fatal("the site has no command")
 	}
+	tool["repeatable"] = true
 	w.agree()
 	w.start("list")
 	until := time.Now().Add(50 * time.Second)
@@ -604,11 +607,8 @@ echo v2 >"$1/api"
 		t.Fatal(err)
 	}
 	w.settle()
-	var want []string
-	for _, p := range w.ledgerOf("list").Transitions {
-		want = append(want, p.Operation+"/stopped/0")
-	}
-	want = append(want, w.ledgerOf("list").Transitions[1].Occurrence())
+	all := w.ledgerOf("list").Transitions
+	want := []string{all[0].Operation + "/stopped/0", all[1].Operation + "/stopped/0", all[1].Occurrence()}
 	told, err := os.ReadFile(filepath.Join(w.world, "incidents"))
 	if err != nil || strings.TrimSpace(string(told)) != strings.Join(want, "\n") || want[1] == want[2] {
 		t.Fatalf("the attempts were told %q (%v), want %q", told, err, want)
@@ -774,7 +774,7 @@ func TestGuardedHostRecoversAlone(t *testing.T) {
 			}
 			w.propose("list", one)
 			ctx, die := context.WithCancel(t.Context())
-			w.launch(ctx, "list")
+			w.launch(ctx)
 			die()
 			w.Wait()
 			execution := w.ledgerOf("list").Transitions[0].Attempts[0].Execution
@@ -860,7 +860,7 @@ func TestGuardedHostDiesWhileItActs(t *testing.T) {
 	w.permit("list", "go", &v1.ShippingInstruction{}, "deploy service controller")
 	w.propose("list", w.watched(1))
 	ctx, die := context.WithCancel(t.Context())
-	w.launch(ctx, "list")
+	w.launch(ctx)
 	die()
 	w.Wait()
 	execution := w.ledgerOf("list").Transitions[0].Attempts[0].Execution
@@ -874,7 +874,8 @@ func TestGuardedHostDiesWhileItActs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = Recover(w.dir, execution, clock.System{}, true); err == nil || !strings.Contains(err.Error(), "is acting") {
+	_, err = Recover(w.dir, execution, clock.System{}, true)
+	if err == nil || !strings.Contains(err.Error(), "is acting") {
 		t.Fatalf("two of them act at once: %v", err)
 	}
 	if err = lock.Close(); err != nil {
@@ -902,7 +903,7 @@ func TestGuardedOwnerRestoresOnce(t *testing.T) {
 	w.permit("list", "go", &v1.ShippingInstruction{}, "deploy service controller")
 	w.propose("list", w.watched(3600))
 	ctx, die := context.WithCancel(t.Context())
-	w.launch(ctx, "list")
+	w.launch(ctx)
 	die()
 	w.Wait()
 	execution := w.ledgerOf("list").Transitions[0].Attempts[0].Execution
@@ -1206,7 +1207,7 @@ func TestGuardedCommandOnAnotherHost(t *testing.T) {
 		w, node := remote(t, "no")
 		w.propose("list", w.watched(1))
 		ctx, die := context.WithCancel(t.Context())
-		w.launch(ctx, "list")
+		w.launch(ctx)
 		die()
 		w.Wait()
 		execution := w.ledgerOf("list").Transitions[0].Attempts[0].Execution
