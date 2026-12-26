@@ -506,7 +506,7 @@ func TestRolloutAdapterRefusals(t *testing.T) {
 			adapter,
 			append([]string{"--bindings", s.path("bindings.json")}, words...)...)
 		if operation != "" {
-			cmd.Env = append(cmd.Env, "ORRERY_OPERATION="+operation, "ORRERY_CHANGES=["+change+"]",
+			cmd.Env = append(cmd.Env, "ORRERY_OPERATION="+operation, "ORRERY_INCIDENT="+operation+"/stopped/0", "ORRERY_CHANGES=["+change+"]",
 				"ORRERY_START_BY="+strconv.FormatInt(by.Unix(), 10))
 		}
 		out, runErr := cmd.CombinedOutput()
@@ -533,6 +533,9 @@ func TestRolloutAdapterRefusals(t *testing.T) {
 	build, canary := change("cache", "orrery", "absent", next), change("service", fleetCanary, old, next)
 
 	reads("absent", "read", "cache", config)
+	// A proposal may not replace the approved bindings, in either spelling.
+	refuses("given more than once", "", "", soon, "--bindings", s.path("other.json"), "read", "cache", config)
+	refuses("given more than once", "", "", soon, "--bindings="+s.path("other.json"), "read", "cache", config)
 	refuses("no operation of the controller", "", "", soon, "distribute", config)
 	refuses("the permit has expired", "op-0", build, time.Now(), "distribute", config)
 	refuses("not one cache", "op-0", canary, soon, "distribute", config)

@@ -191,3 +191,129 @@ func TestRequestsThatCannotRun(t *testing.T) {
 		t.Errorf("a misspelled setting was ignored: %v", err)
 	}
 }
+
+func TestRefusedResumeKeepsEarlierOutcome(t *testing.T) {
+	t.Parallel()
+	later := time.Now().Add(time.Hour).UnixMilli()
+	valid := &permit{ID: "owner", Expires: later}
+	for _, outcome := range []string{outcomeFailed, outcomeUncertain} {
+		r := settled(outcome, false)
+		if err := r.decide(decision{ID: "first", Action: actionResume, Deadline: later, Permit: valid}); err != nil {
+			t.Fatalf("%s: resume: %v", outcome, err)
+		}
+		// The write that the resume started is refused, for instance by the authority.
+		r.refuseWrite(r.active(), "the authority said no")
+		r.conclude()
+		if r.Outcome != outcome {
+			t.Errorf("%s: a refused resume left %q, want the earlier outcome", outcome, r.Outcome)
+		}
+		if len(r.Refusals) != 1 || r.Refusals[0] != "the authority said no" {
+			t.Errorf("%s: the refusal was not kept: %v", outcome, r.Refusals)
+		}
+		if err := r.decide(decision{ID: "second", Action: actionResume, Deadline: later, Permit: valid}); err != nil {
+			t.Errorf("%s: recovery closed after a refused resume: %v", outcome, err)
+		}
+	}
+}
+
+func TestRefusedSwitchMayBeAskedAgain(t *testing.T) {
+	t.Parallel()
+	later := time.Now().Add(time.Hour).UnixMilli()
+	first := operation{
+		ID: "op", Rollout: "r", Incident: "op/stopped/0", Host: "one", Previous: "/one", Desired: "/two", Diff: "d",
+		Deadline: later, Permit: permit{ID: "op", Expires: later},
+	}
+	r := &receipt{Operation: first, Switch: &transition{From: "/one", To: "/two"}}
+	r.Switch.settle(outcomeRefused, "the permit had expired")
+	r.conclude()
+	fresh := first
+	fresh.Permit = permit{ID: "op", Expires: later + 1000}
+	fresh.Deadline = later + 5
+	fresh.Incident, fresh.Watch = "op/stopped/1", &watchReference{Host: "two", ID: "op-stopped-1"}
+	if !r.retryable(fresh) {
+		t.Errorf("a refused switch that wrote nothing refused the same operation with a fresh permit")
+	}
+	other := fresh
+	other.Desired = "/three"
+	if r.retryable(other) {
+		t.Errorf("a different system was accepted for the operation that was refused")
+	}
+	written := fresh
+	r.Switch.Activations = 1
+	if r.retryable(written) {
+		t.Errorf("a refused switch that had written was replaced")
+	}
+}
+
+func TestWatchLookIsBounded(t *testing.T) {
+	dir := t.TempDir()
+	hang := filepath.Join(dir, "hang")
+	if err := os.WriteFile(hang, []byte("#!/bin/sh\nsleep 30\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	config := filepath.Join(dir, "fleet.json")
+	host := map[string]any{
+		"state": dir, "profile": filepath.Join(dir, "none"), "current": filepath.Join(dir, "none"),
+		"services": []any{map[string]any{"name": "node"}},
+	}
+	data, err := json.Marshal(map[string]any{
+		"defaults": host,
+		"hosts":    map[string]any{"one": map[string]any{}, "two": map[string]any{"reach": []string{hang}}},
+	})
+	if err == nil {
+		err = os.WriteFile(config, data, privateFile)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := loadHost(config, "one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.lookTime = 200 * time.Millisecond
+	w := &watchRecord{
+		verdict: verdict{Outcome: watchArmed},
+		Request: watchRequest{
+			ID: "w", Incident: "op/stopped/0", Host: "two", Operation: "op",
+			Deadline: time.Now().Add(-time.Second).UnixMilli(),
+		},
+	}
+	done := make(chan struct{})
+	go func() {
+		h.advance(t.Context(), w)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(20 * time.Second):
+		t.Fatal("a host that never answers kept the watch from trying its deadline alert")
+	}
+	if w.Notification == nil {
+		t.Errorf("the deadline alert was not attempted")
+	}
+}
+
+func TestStartLimitIsReadLastBeforeTheWrite(t *testing.T) {
+	t.Parallel()
+	later := time.Now().Add(time.Hour).UnixMilli()
+	h := new(host)
+	// A permit that expires after the last look but before the write is refused at the write.
+	late := &transition{
+		Permit:   permit{ID: "op", Expires: time.Now().Add(-time.Millisecond).UnixMilli()},
+		Deadline: later,
+	}
+	if err := h.startable(late); err == nil || !strings.Contains(err.Error(), "expired") {
+		t.Errorf("an expired permit began a write: %v", err)
+	}
+	past := &transition{
+		Permit:   permit{ID: "op", Expires: later},
+		Deadline: time.Now().Add(-time.Millisecond).UnixMilli(),
+	}
+	if err := h.startable(past); err == nil || !strings.Contains(err.Error(), "deadline") {
+		t.Errorf("a passed start limit began a write: %v", err)
+	}
+	ok := &transition{Permit: permit{ID: "op", Expires: later}, Deadline: later}
+	if err := h.startable(ok); err != nil {
+		t.Errorf("a live permit and start limit were refused: %v", err)
+	}
+}

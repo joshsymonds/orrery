@@ -217,12 +217,23 @@ func (h *host) watch(ctx context.Context, id string) (any, error) {
 	return w, nil
 }
 
+// lookLimit bounds one look at the watched host and one ask of the inbox. A host that never answers must not keep the
+// deadline alert from being tried.
+func (h *host) lookLimit() time.Duration {
+	if h.lookTime > 0 {
+		return h.lookTime
+	}
+	return probeTimeout
+}
+
 // advance takes one look and, if it is time, makes one attempt to tell the owner.
 func (h *host) advance(ctx context.Context, w *watchRecord) {
 	q := w.Request
 	var outcome, detail string
 	var got receipt
-	err := h.ask(ctx, q.Host, &got, "status", q.Operation)
+	look, cancel := context.WithTimeout(ctx, h.lookLimit())
+	err := h.ask(look, q.Host, &got, "status", q.Operation)
+	cancel()
 	switch {
 	case err != nil:
 		detail = err.Error()
@@ -249,7 +260,7 @@ func (h *host) advance(ctx context.Context, w *watchRecord) {
 		}
 		outcome = outcomeUnknown
 	}
-	if w.Notification == nil && len(h.Inbox) > 0 && do(ctx, call{argv: join(h.Inbox, q.Incident)}).code == 0 {
+	if w.Notification == nil && len(h.Inbox) > 0 && h.inbox(ctx, q.Incident) {
 		w.verdict = verdict{watchTransferred, "Orrery's inbox has the incident"}
 		return
 	}
@@ -263,6 +274,13 @@ func (h *host) advance(ctx context.Context, w *watchRecord) {
 	if sent.Delivered {
 		w.verdict = verdict{watchNotified, detail}
 	}
+}
+
+// inbox tells whether Orrery's inbox has the incident, within the time that one look may take.
+func (h *host) inbox(ctx context.Context, incident string) bool {
+	ctx, cancel := context.WithTimeout(ctx, h.lookLimit())
+	defer cancel()
+	return do(ctx, call{argv: join(h.Inbox, incident)}).code == 0
 }
 
 func (h *host) alert(w *watchRecord, outcome, detail string) message {

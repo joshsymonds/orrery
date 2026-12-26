@@ -83,6 +83,7 @@ The arguments of the plan follow those of the binding. The rest comes in the env
 | Variable | Use |
 |---|---|
 | `ORRERY_OPERATION` | The identity of the operation. It stays the same after a restart and on every retry. Give it to an external system that can recognize a repeated request, or record it with the result. |
+| `ORRERY_INCIDENT` | The ID that the incident has if this attempt stops. Another attempt after an answered stop has another one. A watch of the project's own that reports under it tells the owner once. Empty in a restoration by the host. |
 | `ORRERY_CHANGES` | JSON: `[{"kind","id","expect","desired"}]`. **Compare `expect` in the write itself**, for example with `git push --atomic --force-with-lease=REF:EXPECT`, a conditional request or a transaction. A check before the write leaves a gap. A restoration gets the same resources in its own direction, whoever runs it. |
 | `ORRERY_START_BY` | Unix seconds. Begin no write from this moment on. Check it last, after any slow preparation. |
 | `ORRERY_SUBJECT` | The accepted revision or package digest. |

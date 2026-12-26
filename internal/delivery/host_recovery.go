@@ -234,7 +234,7 @@ func (j *job) again(clk clock.Clock, t *rollout.Transition, call rollout.Call) *
 	if len(call.Binding.Writes) > 0 {
 		next.Attempt.Guard.StartBy = millis(by)
 	}
-	next.Argv = operationArgv(t, j.Attempt.Guard.Operation, call, by)
+	next.Argv = operationArgv(t, j.Attempt.Guard.Operation, "", call, by)
 	ctx, cancel := clock.WithTimeout(context.Background(), clk, time.Duration(t.DeadlineSeconds)*time.Second)
 	defer cancel()
 	r := next.execute(ctx, clk)
@@ -245,10 +245,10 @@ func (j *job) again(clk clock.Clock, t *rollout.Transition, call rollout.Call) *
 	return r
 }
 
-// operationArgv gives a command its operation, the state it must enforce and
-// the moment, in Unix seconds, from which it may no longer begin to write. The
+// operationArgv gives a command its operation, the incident that its stop would
+// be, the state it must enforce and the moment, in Unix seconds, from which it may no longer begin to write. The
 // project's own adapter turns these into whatever its tools read.
-func operationArgv(t *rollout.Transition, operation string, call rollout.Call, by time.Time) []string {
+func operationArgv(t *rollout.Transition, operation, incident string, call rollout.Call, by time.Time) []string {
 	type expectation struct {
 		Kind    string `json:"kind"`
 		ID      string `json:"id"`
@@ -264,7 +264,7 @@ func operationArgv(t *rollout.Transition, operation string, call rollout.Call, b
 		data = []byte("[]")
 	}
 	return slices.Concat([]string{
-		"env", "ORRERY_OPERATION=" + operation, "ORRERY_SUBJECT=" + t.Subject, "ORRERY_CHANGES=" + string(data),
+		"env", "ORRERY_OPERATION=" + operation, "ORRERY_INCIDENT=" + incident, "ORRERY_SUBJECT=" + t.Subject, "ORRERY_CHANGES=" + string(data),
 		"ORRERY_START_BY=" + strconv.FormatInt(by.Unix(), 10),
 	}, call.Argv())
 }

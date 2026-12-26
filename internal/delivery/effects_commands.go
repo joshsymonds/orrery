@@ -105,7 +105,7 @@ func (h *operations) apply(p *rollout.Progress, execution string) *job {
 	return h.job(
 		call,
 		execution,
-		operationArgv(&p.Transition, p.Operation, call, time.Time{}),
+		operationArgv(&p.Transition, p.Operation, p.Occurrence(), call, time.Time{}),
 		seconds(p.Transition.DeadlineSeconds),
 	)
 }
@@ -166,7 +166,7 @@ func (h *operations) Dispatch(ctx context.Context, p rollout.Progress, d rollout
 		guard.Transition = data
 	}
 	j.Attempt.Guard = guard
-	j.Argv = operationArgv(&p.Transition, p.Operation, *p.Transition.Apply, start.By)
+	j.Argv = operationArgv(&p.Transition, p.Operation, p.Occurrence(), *p.Transition.Apply, start.By)
 	j.Attempt.Manifest.Argv = displayArgs(j.Argv)
 	j.Attempt.Started = h.c.now().UnixMilli()
 	j.Attempt.Deadline = h.c.now().Add(seconds(p.Transition.DeadlineSeconds)).UnixMilli()

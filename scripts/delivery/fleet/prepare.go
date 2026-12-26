@@ -32,6 +32,8 @@ type packageRequest struct {
 	// ConfigRef is the configuration's flake at a full commit. A branch could change between two hosts.
 	ConfigRef string `json:"configRef"`
 	Revision  string `json:"revision"`
+	// Permit is the start limit of the operation that distributes the package. A push must begin before it.
+	Permit permit `json:"permit"`
 }
 
 type packageAnswer struct {
@@ -123,6 +125,10 @@ func (h *host) publish(ctx context.Context, r packageRequest) (any, error) {
 	}
 	cached, err := h.hash(ctx, h.Cache.URL, target)
 	if err == nil && cached == "" {
+		// The build may have taken long. The permit is read again directly before the push, which must not begin late.
+		if refused := r.Permit.check(); refused != nil {
+			return nil, refused
+		}
 		if _, err = words(ctx, h.Cache.Push, target); err == nil {
 			out.Pushed = true
 			cached, err = h.hash(ctx, h.Cache.URL, target)

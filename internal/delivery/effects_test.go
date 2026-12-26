@@ -574,8 +574,13 @@ set -eu
 [ "$(date +%s)" -lt "$ORRERY_START_BY" ]
 echo "$ORRERY_OPERATION" >>"$1/writes"
 printf '%s %s' "$ORRERY_START_BY" "$ORRERY_CHANGES" >"$1/told"
+echo "$ORRERY_INCIDENT" >>"$1/incidents"
+[ ! -e "$1/fail" ] || exit 7
 echo v2 >"$1/api"
 `)
+	if tools, ok := w.policy["bindings"].([]any); ok {
+		tools[0].(map[string]any)["repeatable"] = true //nolint:errcheck,forcetypeassert // newSite states it so.
+	}
 	w.agree()
 	w.start("list")
 	until := time.Now().Add(50 * time.Second)
@@ -588,6 +593,28 @@ echo v2 >"$1/api"
 	w.has("told", strconv.FormatInt(until.Unix(), 10)+
 		` [{"kind":"service","id":"api","expect":"v1","desired":"v2"}]`)
 
+	// Each attempt is told the incident that its own stop would be.
+	w.set("fail", "")
+	w.propose("list", w.plan("again", w.change("service", "api", "deploy", "v2", "v3")))
+	w.settle()
+	w.in("list", "again", transitionStopped, "exited with 7")
+	if err := w.decide("retry", &v1.RolloutDecision{
+		Candidate: "list-candidate", Transition: "again", Reason: "Once more",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w.settle()
+	var want []string
+	for _, p := range w.ledgerOf("list").Transitions {
+		want = append(want, p.Operation+"/stopped/0")
+	}
+	want = append(want, w.ledgerOf("list").Transitions[1].Occurrence())
+	told, err := os.ReadFile(filepath.Join(w.world, "incidents"))
+	if err != nil || strings.TrimSpace(string(told)) != strings.Join(want, "\n") || want[1] == want[2] {
+		t.Fatalf("the attempts were told %q (%v), want %q", told, err, want)
+	}
+	w.counts("writes", 3)
+
 	// A host that needed too long to prepare the files does not start the command either.
 	s := w.state("list")
 	h := &operations{shipment{c: w.Controller, s: s, r: s.release("list-candidate"), k: s.Candidates[0]}}
@@ -597,7 +624,7 @@ echo v2 >"$1/api"
 	if r := j.execute(t.Context(), clock.System{}); outcomeOf(r).NotStarted != true || r.Manifest.Tree == "" {
 		t.Fatalf("a late command gave %+v", r)
 	}
-	w.writes(1)
+	w.writes(3)
 
 	// Such a host watches over nothing, so that it cannot act on a later attempt.
 	dir := h.c.spool(j.Attempt)

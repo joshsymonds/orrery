@@ -475,8 +475,18 @@ def exit_code(reply):
     return {"stopped": 1, "invalid": 2, "unknown": 75}.get(outcome, 0)
 
 
+def repeated_bindings(argv):
+    """A proposal may not replace the approved bindings with a second --bindings, nor with an abbreviation of it."""
+    return sum(1 for word in argv if word == "--bindings" or word.startswith("--bindings=")) > 1
+
+
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    if repeated_bindings(sys.argv[1:]):
+        json.dump({"outcome": "stopped", "reason": "--bindings is given more than once"}, sys.stdout, indent=2)
+        print()
+        sys.exit(exit_code({"outcome": "stopped"}))
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
+                                     allow_abbrev=False)
     parser.add_argument("--bindings", required=True, type=pathlib.Path, help="the host's approved bindings")
     parser.add_argument("operation", choices=["source", "pin", "reversal", "publish", "inspect"])
     arguments = parser.parse_args()
