@@ -3,13 +3,17 @@ package integration_test
 import (
 	"encoding/json"
 	"encoding/pem"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
+	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/joshsymonds/orrery/internal/cli"
@@ -93,6 +97,23 @@ func (p *deliveryProject) stops(t *testing.T) (gate string) {
 	policy["stages"] = []fields{stage("canary", first), stage("everyone", local(p.extra))}
 	p.policy(t, policy)
 	return gate
+}
+
+// unread waits until the command that read the gate has closed it, so that the next one to be reached is another.
+func unread(t *testing.T, gate *os.File) {
+	t.Helper()
+	// Linux reports an error on the writing end once nobody holds the other.
+	ends := []unix.PollFd{{Fd: int32(gate.Fd())}} //nolint:gosec // A descriptor is a small number.
+	for {
+		_, err := unix.Poll(ends, int(time.Minute.Milliseconds()))
+		if errors.Is(err, unix.EINTR) {
+			continue
+		}
+		if err != nil || ends[0].Revents&unix.POLLERR == 0 {
+			t.Fatalf("the gate is still read: %v", err)
+		}
+		return
+	}
 }
 
 // installing carries both Designs to the canary, whose health check has begun.
@@ -203,7 +224,11 @@ func TestShippingIncidentAlert(t *testing.T) {
 		defer close(decided)
 		p.owner(t, "control", fields{"designId": id, "operationId": "repaired", "generation": "1", "rollout": again})
 	}()
-	answer(t, reached(t, gate), "ready")
+	asked = reached(t, gate)
+	if _, err := fmt.Fprintln(asked, "ready"); err != nil {
+		t.Fatal(err)
+	}
+	unread(t, asked)
 	// The canary is looked at once more before the later stage writes.
 	before := reached(t, gate)
 	runs(t, p.extra, "[null]")
