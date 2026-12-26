@@ -12,8 +12,12 @@ const gnomonHost = "gnomon"
 
 // addCanary names a further canary of the plan. It runs the package of build, which the plan gives it at revision, and
 // waits for each of after to pass its switch.
-func (f *probeFleet) addCanary(build, revision string, after ...string) {
-	hosts := f.plan["hosts"].(fields)
+func (f *probeFleet) addCanary(t *testing.T, build, revision string, after ...string) {
+	t.Helper()
+	hosts, ok := f.plan["hosts"].(fields)
+	if !ok {
+		t.Fatal("the plan has no hosts")
+	}
 	hosts[gnomonHost] = fields{"package": f.packages[build], "revision": revision, "services": []fields{
 		{"name": "node", "pidFile": filepath.Join(f.root, gnomonHost+".pid")},
 	}}
@@ -69,7 +73,13 @@ func (f *probeFleet) namesGnomon(t *testing.T) {
 func (f *probeFleet) startGnomon(t *testing.T, build string) *orreryProcess {
 	t.Helper()
 	return f.runs(t, gnomonHost, portableNodeFrom(
-		t, f.deliveryProject, f.program(t, build, "orrery"), f.addr, f.secret, gnomonHost, "ORRERY_TEST_HOST="+gnomonHost,
+		t,
+		f.deliveryProject,
+		f.program(t, build, "orrery"),
+		f.addr,
+		f.secret,
+		gnomonHost,
+		"ORRERY_TEST_HOST="+gnomonHost,
 	))
 }
 
@@ -81,7 +91,7 @@ func TestProbeFurtherCanaryWaitsForItsPredecessor(t *testing.T) {
 	if err := os.Mkdir(f.record, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	f.addCanary(shippedBuild, shippedBuild, probeCanary)
+	f.addCanary(t, shippedBuild, shippedBuild, probeCanary)
 	f.plan["deadlineSeconds"] = 2
 
 	// The further canary keeps its record in a directory, and a phase of the controller belongs to the plan's canary.
@@ -116,7 +126,7 @@ func TestProbeFurtherCanaryChecksItsWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The further canary runs the package of priorBuild, which records priorBuild, while the plan names shippedBuild.
-	f.addCanary(priorBuild, shippedBuild)
+	f.addCanary(t, priorBuild, shippedBuild)
 	f.plan["deadlineSeconds"] = 2
 
 	q := f.request("baseline", "gnomon-1", gnomonHost, priorBuild)
@@ -127,13 +137,15 @@ func TestProbeFurtherCanaryChecksItsWindow(t *testing.T) {
 	if code != 1 || !strings.Contains(out, "verdict fail") || !strings.Contains(out, "records revision "+priorBuild) {
 		t.Fatalf("the window of a further canary should be found in its own record: exit %d, %q", code, out)
 	}
-	if out, code = f.verdictOf(t, "baseline", "--host", gnomonHost); code != 1 || !strings.Contains(out, "verdict fail") {
+	if out, code = f.verdictOf(t, "baseline", "--host", gnomonHost); code != 1 ||
+		!strings.Contains(out, "verdict fail") {
 		t.Fatalf("--host should read the record of the further canary: exit %d, %q", code, out)
 	}
 	if out, code = f.verdictOf(t, "baseline", "--host", probeCanary); code != 0 || out != "" {
 		t.Fatalf("the plan's canary has no verdict yet: exit %d, %q", code, out)
 	}
-	if out, code = f.verdictOf(t, "baseline", "--operation", "other-1", "--rollout", "rollout-1"); code != 0 || out != "" {
+	if out, code = f.verdictOf(t, "baseline", "--operation", "other-1", "--rollout", "rollout-1"); code != 0 ||
+		out != "" {
 		t.Fatalf("another operation finds no verdict: exit %d, %q", code, out)
 	}
 }
@@ -146,7 +158,7 @@ func TestProbeThirdHost(t *testing.T) {
 	if err := os.Mkdir(f.record, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	f.addCanary(shippedBuild, shippedBuild, probeCanary)
+	f.addCanary(t, shippedBuild, shippedBuild, probeCanary)
 	f.namesGnomon(t)
 	f.startController(t, priorBuild)
 	f.startCanary(t, priorBuild)
@@ -169,7 +181,7 @@ func TestProbeThirdHost(t *testing.T) {
 
 	// The third host's switch is healthy in its own window, and the verdict is found by the window of its operation.
 	gnomon.stop(t)
-	gnomon = f.startGnomon(t, shippedBuild)
+	f.startGnomon(t, shippedBuild)
 	healthy := f.request("health", "gnomon-1", gnomonHost, shippedBuild)
 	f.settles(t, healthy, "passed")
 	if out, code := f.verdictOf(t, "canary", "--operation", "gnomon-1", "--rollout", "rollout-1"); code != 0 ||
@@ -182,10 +194,20 @@ func TestProbeThirdHost(t *testing.T) {
 	broken := f.request("health", "gnomon-1", gnomonHost, shippedBuild).window(1)
 	f.settles(t, broken, "failed", "remote command "+gnomonHost)
 	mend()
-	if out, code := f.verdictOf(t, "canary", "--host", gnomonHost); code != 1 || !strings.Contains(out, "verdict fail") {
+	if out, code := f.verdictOf(t, "canary", "--host", gnomonHost); code != 1 ||
+		!strings.Contains(out, "verdict fail") {
 		t.Fatalf("the third host's own record should fail: exit %d, %q", code, out)
 	}
-	if out, code := f.verdictOf(t, "canary", "--operation", "gnomon-1", "--rollout", "rollout-1", "--window", "1"); code != 1 ||
+	if out, code := f.verdictOf(
+		t,
+		"canary",
+		"--operation",
+		"gnomon-1",
+		"--rollout",
+		"rollout-1",
+		"--window",
+		"1",
+	); code != 1 ||
 		!strings.Contains(out, "remote command "+gnomonHost) {
 		t.Fatalf("the failed window of the third host should be found: exit %d, %q", code, out)
 	}

@@ -25,7 +25,12 @@ func portableNode(t *testing.T, p *deliveryProject, addr, secret string) *orrery
 
 // portableNodeFrom runs the node of the canary host from the binary bin, which is named relative to the test binaries. The
 // canary's directory under the project root is host, and extra is added to the node's environment.
-func portableNodeFrom(t *testing.T, p *deliveryProject, bin, addr, secret, host string, extra ...string) *orreryProcess {
+func portableNodeFrom(
+	t *testing.T,
+	p *deliveryProject,
+	bin, addr, secret, host string,
+	extra ...string,
+) *orreryProcess {
 	t.Helper()
 	client, name := newServer(t)
 	startPane(t, client, "sleep infinity")
