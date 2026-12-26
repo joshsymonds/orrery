@@ -170,8 +170,16 @@ func TestUnexaminedCommitHoldsNobodyElse(t *testing.T) {
 	tool.fails = ""
 	y.skew += 2 * lookAgain
 	y.settle()
-	if all := y.lane().Batches; all[len(all)-1].Host == "" || all[len(all)-1].Members[0].Design != "list" {
-		t.Fatalf("the commit was not examined again: %v", all)
+	// The batch that waits for the commit keeps its place and is examined
+	// again. Once the tool answers, it has a host.
+	var waiting *v1.ShippingBatch
+	for _, b := range y.lane().Batches {
+		if unfinished(b) && b.Members[0].Design == "list" {
+			waiting = b
+		}
+	}
+	if waiting == nil || waiting.Host == "" {
+		t.Fatalf("the commit was not examined again: %v", y.lane().Batches)
 	}
 }
 

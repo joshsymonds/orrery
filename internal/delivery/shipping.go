@@ -46,6 +46,33 @@ type lane struct {
 	saved   []byte
 	// unmet are the decisions that ready work without a Release waits for.
 	unmet []unmet
+	// answers are what the project's integrator said this pass, by policy and revision.
+	answers map[[2]string]suitability
+}
+
+// suitability is the integrator's answer about one revision.
+type suitability struct {
+	ok  bool
+	err error
+}
+
+// suitable asks the project's integrator about a revision once for each lane
+// pass. A batch that gives up its place and takes it back in the same pass would
+// otherwise ask about the same commit again, and the answer cannot change within
+// the pass.
+func (c *Controller) suitable(ctx context.Context, l *lane, policy, revision string) (bool, error) {
+	key := [2]string{policy, revision}
+	if known, ok := l.answers[key]; ok {
+		return known.ok, known.err
+	}
+	ok, err := c.Integrator.Suitable(ctx, l.Repository, policy, revision)
+	if ctx.Err() == nil {
+		if l.answers == nil {
+			l.answers = map[[2]string]suitability{}
+		}
+		l.answers[key] = suitability{ok: ok, err: err}
+	}
+	return ok, err //nolint:wrapcheck // the integrator's reason is shown to the owner as it stands
 }
 
 func identity(parts ...string) string {
@@ -1313,7 +1340,8 @@ func verified(r *v1.Release) bool {
 	})
 }
 
-// moved returns the target's base when a batch no longer contains it.
+// moved returns the target's base when a batch no longer contains it. A batch
+// without a host has no revision to compare, so it has not moved.
 func (c *Controller) moved(
 	ctx context.Context,
 	l *lane,
@@ -1321,6 +1349,9 @@ func (c *Controller) moved(
 	b *v1.ShippingBatch,
 	designs []*state,
 ) (string, error) {
+	if b.Host == "" {
+		return "", nil
+	}
 	base, err := l.targetBase(ctx, policy, b)
 	if errors.Is(err, errApart) {
 		return "", nil
@@ -1517,10 +1548,10 @@ func (c *Controller) examine(
 			return base, true, "", nil
 		}
 	}
-	suitable, err := c.Integrator.Suitable(ctx, l.Repository, b.PolicyRevision, first.Revision)
+	suitable, err := c.suitable(ctx, l, b.PolicyRevision, first.Revision)
 	if err != nil && ctx.Err() == nil {
 		// The project's own tool failed on this commit. Other work goes on.
-		return "", false, "the project cannot examine the accepted commit: " + err.Error(), nil
+		return "", false, cannotExamine + ": " + err.Error(), nil
 	}
 	if err != nil {
 		return "", false, "", fmt.Errorf("examine the accepted commit: %w", err)
@@ -1528,12 +1559,18 @@ func (c *Controller) examine(
 	return base, !suitable, "", nil
 }
 
-// cannotPlace tells the owner once why a batch has nowhere to go.
+// cannotExamine is why a batch has nowhere to go when the project's tool cannot examine its commit.
+const cannotExamine = "the project cannot examine the accepted commit"
+
+// cannotPlace tells the owner once for each cause why a batch has nowhere to
+// go. The rest of the reason is detail, and a tool may word it differently each
+// time it is asked.
 func (c *Controller) cannotPlace(ctx context.Context, b *v1.ShippingBatch, designs []*state, why string) error {
-	if b.Detail == why {
+	fresh := causeOf(b.Detail) != causeOf(why)
+	b.Detail = why
+	if !fresh {
 		return nil
 	}
-	b.Detail = why
 	for _, m := range b.Members {
 		if s := find(designs, m.Design); s == nil || s.closed() {
 			continue
@@ -1547,4 +1584,16 @@ func (c *Controller) cannotPlace(ctx context.Context, b *v1.ShippingBatch, desig
 		}
 	}
 	return nil
+}
+
+// causeOf is what a reason says went wrong. The output that the project's tool
+// printed after one of its own reasons is detail, and is left out. Any other
+// reason is a cause of its own.
+func causeOf(reason string) string {
+	for _, tool := range []string{cannotExamine, errUnprepared.Error()} {
+		if strings.HasPrefix(reason, tool+": ") {
+			return tool
+		}
+	}
+	return reason
 }
