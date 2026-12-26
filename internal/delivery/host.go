@@ -22,6 +22,10 @@ import (
 const WorkerFlag = "--delivery-worker"
 const refresh = 100 * time.Millisecond
 
+// expiredBeforeLaunch is the Limit of a command whose deadline passed before its
+// host could launch it. Nothing ran, so it is not started, not lost.
+const expiredBeforeLaunch = "The deadline passed before the command started."
+
 type job struct {
 	RequestDir string             `json:"requestDir"`
 	OnNode     bool               `json:"onNode"`
@@ -148,7 +152,7 @@ func work(dir string) error {
 	if deadline := j.Attempt.Deadline; deadline != 0 {
 		left := time.UnixMilli(deadline).Sub(clk.Now())
 		if left <= 0 {
-			return persist(filepath.Join(dir, "receipt"), j.failure(clk, "deadline expired before launch"))
+			return persist(filepath.Join(dir, "receipt"), j.failure(clk, expiredBeforeLaunch))
 		}
 		var stop context.CancelFunc
 		ctx, stop = clock.WithTimeout(ctx, clk, left)
