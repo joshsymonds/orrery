@@ -14,6 +14,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
 	"github.com/joshsymonds/orrery/internal/delivery/guidance"
 	"github.com/joshsymonds/orrery/internal/delivery/knowledge"
+	"github.com/joshsymonds/orrery/internal/delivery/rollout"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/protocol"
 )
@@ -145,7 +146,7 @@ func (c *Controller) refreshGuidance(
 	if strings.TrimSpace(m.Reason) == "" {
 		return invalid("say why the instructions are read again")
 	}
-	if err := pendingAt(r, m.Reassess); err != nil {
+	if err := s.decidable(r, m); err != nil {
 		return err
 	}
 	q, err := c.guidanceRequest(ctx, s, r)
@@ -164,26 +165,52 @@ func (c *Controller) refreshGuidance(
 		return invalid(err.Error())
 	}
 	last := latestGuidance(r)
-	if last != nil && !decides && len(guidance.Changed(last, next))+len(m.Reassess) == 0 {
+	changed := guidance.Changed(last, next)
+	unread := slices.DeleteFunc(slices.Clone(changed), func(path string) bool { return decides && path == m.Path })
+	if len(m.Resume) > 0 && len(unread) > 0 {
+		return stale("the instructions changed again: " + strings.Join(unread, ", ") +
+			"; refresh without resume, read them and decide")
+	}
+	if last != nil && !decides && len(changed)+len(m.Reassess)+len(m.Resume) == 0 {
 		out.Guidance = proto.CloneOf(last)
 		return nil
 	}
-	next.Reason, next.Reassess = capture.Summary(m.Reason), m.Reassess
+	next.Reason, next.Reassess, next.Resume = capture.Summary(m.Reason), m.Reassess, m.Resume
 	c.recordGuidance(s, r, i.Id, next)
-	for _, dest := range m.Reassess {
-		if !slices.Contains(r.Reassessing, dest) {
-			r.Reassessing = append(r.Reassessing, dest)
-		}
-	}
+	reassessed(r, slices.Concat(m.Resume, m.Reassess)...)
+	r.Reassessing = append(r.Reassessing, m.Reassess...)
 	out.Guidance = proto.CloneOf(next)
 	return nil
 }
 
-// pendingAt refuses to reopen what a Release has already done.
-func pendingAt(r *v1.Release, destinations []string) error {
+// decidable refuses to pause what is not pending, and to resume what is not
+// paused, because the pause that was meant would stay in force.
+func (s *state) decidable(r *v1.Release, m *v1.GuidanceRefresh) error {
+	for _, at := range m.Resume {
+		if !slices.Contains(r.Reassessing, at) {
+			return invalid(at + " is not paused; these are: " + cmp.Or(strings.Join(r.Reassessing, ", "), "none"))
+		}
+	}
+	return s.pendingAt(r, m.Reassess)
+}
+
+// pendingAt refuses to reopen what a Release has already done, and a pause that
+// would hold nothing.
+func (s *state) pendingAt(r *v1.Release, destinations []string) error {
+	l, err := s.guarded(r.Candidate)
+	if err != nil {
+		return err
+	}
 	for _, dest := range destinations {
-		if !slices.Contains(r.Destinations, dest) {
-			return invalid(dest + " is not a destination of this Release")
+		if p := owes(&l, dest); p != nil {
+			if p.Transition.Undoes() {
+				return invalid(p.Transition.ID + " takes back a change of " + dest +
+					", which no pause holds; propose another transition that replaces it")
+			}
+			continue
+		}
+		if !slices.Contains(r.Destinations, dest) && !slices.Contains(s.resources(), dest) {
+			return invalid("this Release has nothing pending at " + dest)
 		}
 		if slices.ContainsFunc(r.Attempts, func(e *v1.Effect) bool {
 			return e.Destination == dest && e.Confirmed && !e.Rollback
@@ -194,10 +221,46 @@ func pendingAt(r *v1.Release, destinations []string) error {
 	return nil
 }
 
-// reassessed ends the pause of one destination. To publish there is the
-// Shipper's decision to go on under the instructions now on record.
-func reassessed(r *v1.Release, dest string) {
-	r.Reassessing = slices.DeleteFunc(r.Reassessing, func(d string) bool { return d == dest })
+// owes finds the guarded operation that still has to change a resource, or nil.
+// One that takes back a change comes last, because a pause does not hold it.
+func owes(l *rollout.Ledger, resource string) *rollout.Progress {
+	var undoing *rollout.Progress
+	for n := range l.Transitions {
+		p := &l.Transitions[n]
+		if len(p.ReplacedBy) > 0 || !slices.ContainsFunc(p.Transition.Changes, func(change rollout.Change) bool {
+			return change.Key() == resource && p.Receipt(change.Resource) == nil
+		}) {
+			continue
+		}
+		if !p.Transition.Undoes() {
+			return p
+		}
+		undoing = p
+	}
+	return undoing
+}
+
+// reassessed ends the pause of destinations and resources. To publish there, to
+// propose another operation or to resume the pending one is the Shipper's
+// decision to go on under the instructions now on record.
+func reassessed(r *v1.Release, decided ...string) {
+	r.Reassessing = slices.DeleteFunc(r.Reassessing, func(at string) bool { return slices.Contains(decided, at) })
+}
+
+// pausedAt names what the Shipper has to decide about before a transition may
+// go ahead. One resource holds all that its command changes, because the command
+// cannot leave a part out. What takes back a change is not held.
+func pausedAt(r *v1.Release, t *rollout.Transition) []string {
+	if t.Undoes() {
+		return nil
+	}
+	var out []string
+	for _, change := range t.Changes {
+		if slices.Contains(r.Reassessing, change.Key()) {
+			out = append(out, change.Key())
+		}
+	}
+	return out
 }
 
 // guidanceView reads the instructions of this record's Releases. Without an ID

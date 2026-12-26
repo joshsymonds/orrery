@@ -29,6 +29,9 @@ func (s *state) guardedConditions(r *v1.Release, base raise) (out []*v1.ReleaseI
 			i := base(incidentStopped, place(p), headline(p.Stop.Reason))
 			i.Id = p.Occurrence()
 			out = append(out, i)
+		case s.abandoned(r, p):
+			out = append(out, base(incidentUnresolved, pausedAt(r, &p.Transition)[0],
+				p.Transition.ID+" is paused, because the delivery instructions changed, and its Shipper ended"))
 		case p.Wait != nil && len(p.Wait.Needs) > 0:
 			// The need names an action and its resource.
 			_, where, _ := strings.Cut(p.Wait.Needs[0], " ")
@@ -44,6 +47,17 @@ func awaitsClaim(r *v1.Release, p *rollout.Progress) bool {
 	return !p.Confirmed() && !p.Uncertain() && !p.Transition.Undoes() &&
 		slices.ContainsFunc(p.Transition.Changes, func(c rollout.Change) bool {
 			return len(assurance.Awaited(r, c.Key())) > 0
+		})
+}
+
+// abandoned reports a paused operation whose Shipper ended without a decision
+// about it. Waiting for that operation brings none. A command that was handed
+// over before the pause ends by itself.
+func (s *state) abandoned(r *v1.Release, p *rollout.Progress) bool {
+	return !p.Confirmed() && !p.Uncertain() && len(pausedAt(r, &p.Transition)) > 0 &&
+		s.invocation(r.Execution).GetState() == ended &&
+		!slices.ContainsFunc(s.Waits, func(w *v1.Dependency) bool {
+			return !w.Satisfied && w.Recipient == r.Execution && w.Reason.GetEvent() != p.Operation
 		})
 }
 

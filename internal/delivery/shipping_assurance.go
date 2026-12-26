@@ -67,8 +67,9 @@ func observation(d *v1.Design, id string) *v1.Observation {
 	return nil
 }
 
-// permitWrite adds to a permit what the Release's own plan waits for. A Shipper
-// starts without it, because only a Shipper can supply the missing evidence.
+// permitWrite adds to a permit what the Release's own Shipper has to do first:
+// decide under changed instructions, and supply the evidence that its plan waits
+// for. A Shipper starts without either, because nobody else can bring them.
 // Restoring earlier software waits for no claim.
 func (c *Controller) permitWrite(
 	ctx context.Context,
@@ -81,6 +82,11 @@ func (c *Controller) permitWrite(
 	given, err := c.permit(ctx, s, r, k, dest, rollback)
 	if err != nil || rollback {
 		return given, err
+	}
+	if slices.Contains(r.Reassessing, dest) {
+		return rollout.Permit{}, &rollout.RefusalError{
+			Reason: "the delivery instructions changed; the Shipper publishes here again when it has reassessed this",
+		}
 	}
 	if awaited := assurance.Awaited(r, dest); len(awaited) > 0 {
 		return rollout.Permit{}, &rollout.RefusalError{

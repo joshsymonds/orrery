@@ -229,3 +229,133 @@ func TestShippingGuidanceHandoff(t *testing.T) {
 		}
 	}
 }
+
+const guardedTrigger = `set -eu
+world=$1; migrate=$2
+[ "$(date +%s)" -lt "$ORRERY_START_BY" ]
+echo "$ORRERY_OPERATION" >>"$world/triggers"
+echo v2 >"$world/api"
+echo "$migrate" >"$world/main"
+`
+
+// An investigation finds that one trigger deploys the API and migrates the
+// database. Its Shipper proposes it and ends. Then main changes how to migrate.
+// The replacement pauses the trigger. Neither the owner's permission, a killed
+// controller nor the repeated proposal starts it. The Shipper's decision does,
+// once.
+func TestGuardedGuidanceHandoff(t *testing.T) {
+	p := newDeliveryProject(t)
+	world := filepath.Join(p.root, "world")
+	for name, text := range map[string]string{"api": "v1\n", "main": "7\n"} {
+		stepReadoptWrite(t, filepath.Join(world, name), text)
+	}
+	for name, script := range map[string]string{"trigger": guardedTrigger, "look": "exec cat \"$1\"\n"} {
+		writeFile(t, filepath.Join(p.repo, name), "#!"+p.shell+"\n"+script, 0o700)
+	}
+	p.commits(t, map[string]string{guideFile: "The trigger deploys and migrates.\n"})
+	p.policy(t, fields{"bindings": []fields{
+		{
+			"id": "trigger", "command": []string{"./trigger", world}, "enforces": true, "synchronous": true,
+			"writes": []fields{
+				{"kind": "service", "id": "api", "action": "deploy"},
+				{"kind": "database", "id": "main", "action": "migrate"},
+			},
+		},
+		{"id": "look", "command": []string{"./look"}},
+	}})
+	daemon := p.startOrreryd(t, true)
+	a := p.agreement()
+	a["publication"], a["audience"] = "PUBLICATION_REQUIRED", "everybody who calls the API"
+	delete(a, "destinations")
+	delete(a, "artifact")
+	p.agreed(t, a)
+	director := p.next(t, "Director", "agreement")
+	director.act(t, "who", "audience", fields{"source": "The service", "members": []fields{
+		{"target": "service:api", "state": "AUDIENCE_STATE_REQUIRED"},
+	}})
+	p.commissioned(t, director)
+	p.candidate(t)
+	shipper := func() *deliveryPeer {
+		t.Helper()
+		for {
+			// The Director hears of the acceptance and of each investigation meanwhile.
+			peer := p.nextPacket(t, "", "", 10_000)
+			if strings.Contains(peer.Prompt, "# Role: Shipper") {
+				return peer
+			}
+			peer.finish(t, "done", "Publication goes on")
+		}
+	}
+	change := func(kind, name, action, from, to string) fields {
+		return fields{
+			"kind": kind, "id": name, "action": action, "expect": from, "desired": to,
+			"read": fields{"binding": "look", "args": []string{filepath.Join(world, name)}},
+		}
+	}
+	proposal := fields{
+		"id":              "deploy",
+		"reason":          "One trigger does both",
+		"deadlineSeconds": 60,
+		"apply":           fields{"binding": "trigger", "args": []string{"8"}},
+		"changes": []fields{
+			change("service", "api", "deploy", "v1", "v2"),
+			change("database", "main", "migrate", "7", "8"),
+		},
+	}
+	first := shipper()
+	first.act(t, "propose", "transition", proposal)
+	first.finish(t, "blocked", "The owner has to permit both effects")
+	p.returned(t, first.Session)
+
+	p.commits(t, map[string]string{guideFile: "Back the database up, then use the trigger.\n"})
+	p.control(t, "again", "retry", first.Session)
+	next := shipper()
+	const migration = "database:main"
+	if g := next.act(t, "pause", "refreshGuidance", fields{
+		"reason": "Main changed how to migrate", "reassess": []string{migration},
+	}).GetGuidance(); g.GetId() != "guidance-2" || !slices.Equal(g.Reassess, []string{migration}) {
+		t.Fatalf("refreshed %v", g)
+	}
+	p.control(t, "go", "shipping", fields{"text": "Go ahead", "effects": []fields{
+		{"action": "deploy", "kind": "service", "id": "api"}, {"action": "migrate", "kind": "database", "id": "main"},
+	}})
+	held := func(d *v1.Design) bool {
+		one := d.Releases[0].Transitions
+		return len(one) == 1 && one[0].State == "waiting" && strings.Contains(one[0].Detail, "instructions changed")
+	}
+	p.until(t, held)
+	killOrreryd(t, daemon)
+	daemon = p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	p.until(t, held)
+	next.finish(t, "blocked", "Somebody has to back the database up first")
+	p.until(t, func(d *v1.Design) bool {
+		return slices.ContainsFunc(d.Incidents, func(i *v1.ReleaseIncident) bool {
+			return i.Resolved == 0 && i.Destination == migration && slices.ContainsFunc(i.Actions,
+				func(a *v1.IncidentAction) bool { return a.GetRetry() == next.Session })
+		})
+	})
+	p.control(t, "once-more", "retry", next.Session)
+	last := shipper()
+	if !strings.Contains(last.Prompt, "Paused until you reassess: "+migration) {
+		t.Fatalf("the replacement does not hear of the pause: %s", last.Prompt)
+	}
+	// Whether a repeat is refused or harmless, it decides nothing.
+	last.try(t, last.action("stale", "transition", proposal))
+	if d := p.until(t, held); !slices.Equal(d.Releases[0].Reassessing, []string{migration}) {
+		t.Fatalf("a repeated proposal ended the pause: %v", d.Releases[0])
+	}
+	if _, err := os.Stat(filepath.Join(world, "triggers")); !os.IsNotExist(err) {
+		t.Fatalf("the paused trigger ran (%v)", err)
+	}
+	last.act(t, "resume", "refreshGuidance", fields{"reason": "The backup is made", "resume": []string{migration}})
+	d := p.until(t, func(d *v1.Design) bool { return d.Releases[0].Released })
+	ran, err := os.ReadFile(filepath.Join(world, "triggers"))
+	if err != nil || strings.TrimSpace(string(ran)) != d.Releases[0].Transitions[0].OperationId {
+		t.Fatalf("want one run of the operation: %q (%v)", ran, err)
+	}
+	if len(d.Releases[0].Reassessing) != 0 || len(d.Reviews) != 1 || len(d.Candidates) != 1 {
+		t.Fatalf("changed prose repeated accepted work: %v", d)
+	}
+	last.finish(t, "released", "Both effects are confirmed")
+}

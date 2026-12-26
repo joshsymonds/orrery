@@ -83,8 +83,16 @@ func (c *Controller) proposeTransition(
 		adopt(&t, &held.Transition)
 	} else if c.operating(s, r) {
 		return l, stale(operationRuns + "; propose when it ends")
-	} else if failure := c.freeze(ctx, s, k, &t); failure != nil {
-		return l, failure
+	} else {
+		if failure := c.freeze(ctx, s, k, &t); failure != nil {
+			return l, failure
+		}
+		if !t.Undoes() {
+			// A new plan decides about what it changes. A repeated one decides nothing.
+			for _, change := range t.Changes {
+				reassessed(r, change.Key())
+			}
+		}
 	}
 	next, err := c.dispatcher(s, r, k).Propose(ctx, l, t)
 	if err != nil {
@@ -354,6 +362,10 @@ func (c *Controller) permitTransition(
 				Obsolete: true,
 			}
 		}
+	}
+	if paused := pausedAt(r, &q.Transition); len(paused) > 0 && !q.Restoring {
+		return refuse("the delivery instructions changed; the Shipper has to resume or replace this for " +
+			strings.Join(paused, ", "))
 	}
 	members := a.lane.members(s, r, k)
 	for _, change := range q.Changes {

@@ -17,8 +17,9 @@ none. The operation then waits until the owner permits its effects, and runs by 
   approved with an effect the plan leaves out is refused.
 - Approval of a command and permission for its effects are separate. A plan without permission is investigated and shown.
   It writes nothing.
-- Permission, holds, windows and expiry are checked before the intent is recorded and again at the dispatch. The host
-  that runs the command refuses to start it after the permit has ended.
+- Permission, holds, windows, expiry and a [pause for changed instructions](shipping-guidance.md#for-the-shipper) are
+  checked before the intent is recorded and again at the dispatch. The host that runs the command refuses to start it
+  after the permit has ended.
 - One operation at a time can change a resource, across Releases. The others wait and then look at what is there.
 - A confirmed write is never repeated. One whose result is unknown is not repeated unless it is known to be over and
   safe to run again.

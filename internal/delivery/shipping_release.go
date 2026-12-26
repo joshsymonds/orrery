@@ -659,8 +659,8 @@ func (c *Controller) permit(
 	if err != nil {
 		return refuse(err.Error())
 	}
-	if reason := withheld(r, dest, rollback); reason != "" {
-		return refuse(reason)
+	if dest == "" {
+		return refuse("no destination is authorized")
 	}
 	// The owner decides about each destination by itself, and for every
 	// Candidate whose work the write would install.
@@ -696,17 +696,6 @@ func (c *Controller) permit(
 		return refuse(err.Error())
 	}
 	return given, nil
-}
-
-// withheld says why the Release itself keeps a write from dest.
-func withheld(r *v1.Release, dest string, rollback bool) string {
-	switch {
-	case dest == "":
-		return "no destination is authorized"
-	case !rollback && slices.Contains(r.Reassessing, dest):
-		return "the delivery instructions changed; the Shipper publishes here again when it has reassessed this"
-	}
-	return ""
 }
 
 // installed lists whose work a write concerns and who still wants it there.

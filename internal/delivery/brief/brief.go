@@ -318,7 +318,7 @@ func (p *page) guidance(r *v1.Release) {
 		facts(g.Id, at("main ", g.Main), at("shipped ", g.Shipped), clip(strings.Join(all, ", "), maxExtract)),
 	)
 	p.line("Undecided guidance", clip(strings.Join(undecided, ", "), maxExtract))
-	p.line("Reassess before publishing", strings.Join(r.Reassessing, ", "))
+	p.line("Paused until you reassess", strings.Join(r.Reassessing, ", "))
 }
 
 // plan writes the route in force and what is established, so that a successor continues instead of starting again.
