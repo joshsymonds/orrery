@@ -142,6 +142,29 @@ jobs:
           extra_nix_config: |
             experimental-features = nix-command flakes
 
+      - name: Identify the pinned Go dependency build
+        id: seed
+        run: |
+          path=$(nix eval --raw .#default.goCache.outPath)
+          echo "path=$path" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/orrery-go.nar
+          key: nix-go-${{ steps.seed.outputs.path }}
+      - name: Prepare the shared Nix compiler cache
+        env:
+          SEED: ${{ steps.seed.outputs.path }}
+        run: |
+          archive="$RUNNER_TEMP/orrery-go.nar"
+          if [[ -f $archive ]]; then
+            # Import only after Nix has realised the compiler and library references.
+            nix build --no-link .#default.goCache.inputDerivation
+            nix-store --import < "$archive" || echo "::warning::Rebuilding the Nix compiler cache"
+          fi
+          nix build --no-link --print-build-logs .#default.goCache
+          if [[ ! -f $archive ]]; then
+            nix-store --export "$SEED" > "$archive"
+          fi
       - name: Run the flake check
         run: nix flake check --print-build-logs
 
@@ -175,15 +198,17 @@ jobs:
           extra_nix_config: |
             experimental-features = nix-command flakes
 
-      - uses: cachix/cachix-action@v16
+      - name: Restore Android dependencies and compiled tasks
         if: steps.changed.outputs.run == 'true'
+        uses: actions/cache@v4
         with:
-          name: devenv
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/caches/build-cache-1
+            ~/.m2/repository/org/robolectric
+          key: android-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('flake.lock', 'android/**/*.gradle.kts', 'android/gradle.properties', 'android/gradle/*.toml') }}
 
-      - name: Install devenv and just
-        if: steps.changed.outputs.run == 'true'
-        run: nix profile add "github:cachix/devenv/$(jq -er '.nodes.devenv.locked.rev' devenv.lock)" nixpkgs#just
-
+      # android-test enters the dedicated Nix shell itself.
       - name: Run the Android lint and unit tests
         if: steps.changed.outputs.run == 'true'
-        run: just android-test
+        run: nix shell --inputs-from . nixpkgs#just -c just --shell bash --shell-arg=-uc android-test
