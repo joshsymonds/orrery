@@ -17,7 +17,7 @@ import (
 func TestJudge(t *testing.T) {
 	t.Parallel()
 	look := func(outcomes ...string) []check {
-		var checks []check
+		checks := make([]check, 0, len(outcomes))
 		for _, outcome := range outcomes {
 			checks = append(checks, check{Name: "check", Outcome: outcome})
 		}
