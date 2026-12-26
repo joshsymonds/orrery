@@ -13,7 +13,11 @@ delivery role. What a policy runs [reads the recorded verdict](#under-a-shipping
 
 ```sh
 orrery-probe PHASE --plan PLAN --record RECORD [--attempt NAME] [--deadline UNIX] [--check]
+orrery-probe supervise --plan PLAN --record RECORD <REQUEST
 ```
+
+`RECORD` is a file for one plan, or an existing directory in which each plan gets a record of its own, named by the
+plan's content. The [fleet supervisor](#under-the-fleet-supervisor) uses the second form.
 
 ## Phases
 
@@ -26,6 +30,11 @@ Each phase is refused until the latest attempt of the one before it passed.
 | `snapshot` | Immediately before the controller's switch | The same canary process and the same old controller still run. The live sessions, commands without a receipt, open Releases and store identity are on record. |
 | `controller` | After the controller's switch | Every service of the controller's host runs the package. The new controller reads the same store and Releases, runs a fresh remote command and returns the earlier receipts unchanged. No live session or command was lost. |
 | `results` | Once the outstanding work should have ended | Every result that was outstanding at the snapshot arrived once. |
+| `canary-restored` | After the canary was restored | The canary runs what `baseline` saw there, is registered with it and runs a fresh remote command. |
+| `controller-restored` | After the controller was restored | The controller's services run what `snapshot` saw there. Everything that `controller` checks holds. |
+
+The two restored phases rest on `baseline` and `snapshot`. They also look again at every claim that failed after the
+switch. A restoration that leaves the original failure in place does not pass.
 
 The fresh command runs in a disposable repository beside the record. It compares the commit, an edited file, an untracked
 file and an annotated tag with the originals, and the machine's name with the canary's. A random value in its output
@@ -50,6 +59,69 @@ A deadline is saved before the first look and never moves, whatever a later call
 again continues its attempt, finds the command it already sent and looks at every other fact again. A failed or expired
 attempt stays as it is. `--attempt NAME` verifies again with a new deadline and keeps the earlier attempts. Looks are
 repeated every `retrySeconds`, 2 unless the plan says otherwise.
+
+## Under the fleet supervisor
+
+The independent supervisor of each host runs one configured command, writes a request to its standard input and reads a
+verdict from its standard output. Both commands run on the controller's host, where the plan, the record, the store and
+the controller's socket are.
+
+| Host | Configured argv |
+|---|---|
+| Controller | `["/path/orrery-probe", "supervise", "--plan", "/path/plan.json", "--record", "/path/records"]` |
+| Canary | `["ssh", "-o", "BatchMode=yes", "controller", "/path/orrery-probe supervise --plan /path/plan.json --record /path/records"]` |
+
+```json
+{"phase": "health", "operation": "switch-7", "host": "builder", "package": "/nix/store/…-orrery",
+ "revision": "<full commit>", "since": 1798250000000, "deadline": 1798250300000}
+```
+
+`package` is the real store path of the Orrery package, not the system closure. `host` is Orrery's name. Times are Unix
+milliseconds. The answer repeats every field but `since`, and adds `outcome`, `detail` and `observed`.
+
+| Request | On the canary | On the controller |
+|---|---|---|
+| `baseline` | `baseline` | `snapshot` |
+| `health` | `canary` | `controller` |
+| `restored` | `canary-restored` | `controller-restored` |
+
+**Outcomes.** `passed`, `failed` and `unknown` all exit 0. A refusal exits 2 with its reason on standard error and prints
+no verdict. The supervisor reads it, a broken `ssh` connection or a killed probe as missing. Neither missing nor
+`unknown` permits a switch or a restoration.
+
+**Time.** Each call takes one look, so the supervisor repeats an `unknown` until its deadline. `observed` is when that look
+began, and every fact in it is at least that recent. The first look waits until `since` if this host's clock is behind.
+Clocks that differ by more than a phase's window leave only missing answers.
+
+**Asking again.** The operation names the attempt. A decided request returns its original answer with its original
+`observed`, also after a restart, a lost reply or the deadline. An undecided one continues and finds the command it sent.
+The same operation and phase with another package, revision or deadline is refused. A new try needs a new operation.
+
+**What a request may name.** `baseline` and `health` must name the package and revision that the plan gives the host.
+`health` and `restored` need a baseline that passed in the same operation. `restored` must name what that baseline saw
+running, not what the switch installed. Its `detail` gives the restored identity first, then each failure after the
+switch with its outcome now, then whatever else is wrong.
+
+**From the canary to the controller.** The two operations have different names and share the plan. Nothing is read from
+the canary's supervisor or disk. The controller's `baseline` finds the latest canary attempt in this plan's record, then
+asks the canary's kernel for the same process and the controller for its registration and the original receipts. A canary
+that failed is reported as `failed`, with its operation and its original time. A canary that never passed under this plan
+is missing. The supervisor's own gate on the canary's status remains a separate check.
+
+**Outstanding work.** `health` on the controller compares every session and command of the snapshot. A lost or repeated
+result fails. Work that still runs in its original process passes and is named in `detail`, so a long turn does not hold
+up the rollout. The owner then runs `orrery-probe results` with the same plan and record until each result has arrived.
+
+What each supervisor's service needs:
+
+- To run as the owner, outside `orreryd` and the node, with no `ORRERY_SESSION` in its environment.
+- On the controller's host: `python3`, `psql`, `git`, `systemctl`, `ssh` and, for `hash`, `nix-store` on `PATH`,
+  `XDG_RUNTIME_DIR` for user units, and `ssh` access to the canary without a prompt.
+- On the canary: `ssh` access to the owner's account on the controller's host without a prompt.
+- One plan, written by the owner's side before the canary's `baseline` and unchanged until the last answer. A changed plan
+  begins another record, so the evidence so far no longer counts.
+- A record directory that survives restarts and that only the owner can write.
+- Both packages on their hosts before the canary's `baseline`, which checks them.
 
 ## Completion and loss
 
@@ -119,7 +191,8 @@ is still being established.
 
 ## What it does not establish
 
-- The activation diff, dry activation, the switch and any restoration belong to the activation helper.
+- The activation diff, dry activation, the switch and any restoration belong to the activation helper. A verdict about a
+  restored system is no permission to restore one.
 - A session or command that starts after the snapshot is not compared. Take the snapshot last.
 - A planned [cutover](../../internal/store/postgres/README.md#cut-over-to-a-new-schema) changes the store's identity, so
   `controller` fails. That upgrade needs its own plan.
@@ -139,9 +212,11 @@ scripts/in-devenv -c "TMPDIR=/var/tmp go test -count=1 -timeout=8m -run TestProb
 | Journey | Shows |
 |---|---|
 | `TestProbeSessionContinuity` | Two sessions on different hosts, a Director, a remote command and an open Release survive the switch, and a third session completes during it. Each result arrives once. A stopped controller is unknown. A repeated result, another store and another receipt fail. |
-| `TestProbeLostHolder` | A holder dies during the switch. Fresh remote commands pass and the session reads `done`. The phase fails, and so does a new attempt. |
+| `TestProbeLostHolder` | A holder dies during a supervised switch. Fresh remote commands pass and the session reads `done`. The phase fails, and so does a new attempt. The restored controller has the right identity and still fails for the lost session. |
+| `TestProbeSupervised` | A stand-in for the fleet's supervisor drives both hosts through their configured commands. Wrong, expired, reordered and session requests and another plan's record get no verdict. A failed canary fails the controller's `baseline`. A restoration passes only with the earlier package and the failed command working. A silent canary stays unknown. Repeated calls send one command and return the original answers. |
 | `TestProbePromotion` | A Shipping stage that reads the verdict promotes only the healthy canary. A session cannot run the probe. A wrong hash or revision, an absent package, an unreachable host, a broken baseline, a stale process, a delayed registration, a failed remote command, a silent node and an incompatible protocol do not promote. A probe killed while it waits keeps its deadline. |
 
-Both hosts are process trees on one machine, so they report the same machine name. A run between real machines is still
-owed before the first unattended rollout. A change under `scripts/` alone does not select these journeys in
+The journeys use a stand-in that enforces the supervisor's contract, not the supervisor itself. Both hosts are process
+trees on one machine, so they report the same machine name, and `sh` stands in for `ssh`. A run between real machines is
+still owed before the first unattended rollout. A change under `scripts/` alone does not select these journeys in
 `just check-changed`.

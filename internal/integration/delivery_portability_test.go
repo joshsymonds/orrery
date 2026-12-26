@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/sys/unix"
+
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
@@ -237,9 +239,24 @@ func portableController(t *testing.T, p *deliveryProject, secret string) (func()
 	}, addr
 }
 
-// relayController builds an orreryd that has the fixture identity and returns its name among the test binaries.
+// relayController builds an orreryd that has the fixture identity, once for the test binaries, and returns its name among
+// them.
 func relayController(t *testing.T) string {
 	t.Helper()
+	const name = "test-relay-controller"
+	bin := filepath.Join(os.Getenv(binDirEnv), name)
+	// Parallel tests share the file, so the first one builds it while the others wait.
+	lock, err := os.Create(bin + ".lock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	if err = unix.Flock(int(lock.Fd()), unix.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = os.Stat(bin); err == nil {
+		return name
+	}
 	src, err := filepath.Abs("../node/auth.go")
 	if err != nil {
 		t.Fatal(err)
@@ -254,8 +271,6 @@ func relayController(t *testing.T) string {
 	}
 	path := filepath.Join(t.TempDir(), "overlay.json")
 	writeFile(t, path, string(overlay), 0o600)
-	const name = "test-relay-controller"
-	bin := filepath.Join(os.Getenv(binDirEnv), name)
 	cmd := exec.CommandContext(t.Context(), "go", "build", "-overlay", path, "-o", bin, "../../cmd/orreryd")
 	if b, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("test controller: %v: %s", err, b)
