@@ -822,6 +822,37 @@ func TestGuardedHostStandsDown(t *testing.T) {
 	w.has("controller", "v2")
 }
 
+// The owner gives a Design up while a written switch is still being judged. That
+// ends the host's watch in time, and another Release can have the resource.
+func TestGuardedWithdrawalReleasesTheResource(t *testing.T) {
+	w := newSite(t)
+	w.set("controller", "v1")
+	w.set("answers", "")
+	w.set("schema", "same")
+	w.agree()
+	for _, design := range []string{"list", "notes"} {
+		w.start(design)
+		w.permit(design, "go", &v1.ShippingInstruction{}, "deploy service controller")
+	}
+	one := w.watched(3600)
+	one.RetrySeconds = 1
+	w.propose("list", one)
+	w.settle()
+	w.in("list", "switch", transitionWaiting, "probe answers")
+	w.edit("list", func(s *state) { s.Execution = withdrawn })
+	w.propose("notes", w.plan("other", w.change("service", "controller", "deploy", "v2", "v3")))
+	w.settle()
+	w.set("answers", "yes")
+	w.until("the next look", func() bool {
+		w.settle()
+		return w.transition("list", "switch").State == transitionDone
+	})
+	w.settle()
+	w.in("notes", "other", transitionDone, "")
+	w.writes(2)
+	w.has("controller", "v3")
+}
+
 // A branch and a tag go out together, or not at all. Whatever somebody else did
 // to either meanwhile stops the push and stays as it is.
 func TestGuardedGitPublication(t *testing.T) {

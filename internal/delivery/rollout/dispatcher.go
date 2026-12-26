@@ -230,8 +230,7 @@ func (l *Ledger) restorable(t *Transition) error {
 			return fmt.Errorf("it may replace only what %s left at %s", t.Restores, c.Key())
 		}
 		if c.Desired != held.Before {
-			return fmt.Errorf("it may put back only what %s replaced at %s, %q. Another state is an operation of its own",
-				t.Restores, c.Key(), held.Before)
+			return fmt.Errorf("it may put back only what %s replaced at %s, %q", t.Restores, c.Key(), held.Before)
 		}
 	}
 	return nil
@@ -251,11 +250,21 @@ func (d Dispatcher) Advance(ctx context.Context, l Ledger) (Ledger, error) {
 	}
 }
 
-// ReadBack only establishes the results of dispatches that are unknown. It serves a Release that may not go on.
+// ReadBack only establishes the results of dispatches that are unknown, and the health that the host of a command would
+// otherwise judge. It serves a Release that may not go on.
 func (d Dispatcher) ReadBack(ctx context.Context, l Ledger) (Ledger, error) {
 	return d.each(ctx, l, func(r *pass, ctx context.Context, p *Progress) error {
-		if a := p.outstanding(); a != nil && p.Stop == nil {
-			return r.follow(ctx, p, a)
+		if p.Stop != nil {
+			return nil
+		}
+		if a := p.outstanding(); a != nil {
+			if err := r.follow(ctx, p, a); err != nil {
+				return err
+			}
+		}
+		if p.Stop == nil && p.watched() {
+			p.Wait = nil
+			return r.verify(ctx, p)
 		}
 		return nil
 	})

@@ -932,6 +932,34 @@ func TestLedgerNeverGuesses(t *testing.T) {
 	third.stopped("deploy", rollout.Failed, `holds "v9"`)
 }
 
+// The resources stay taken while the host of a command could still act on them. A Release that may not go on establishes
+// the health it is waiting for, and gives them back.
+func TestLedgerReadBackEndsTheWatch(t *testing.T) {
+	w := newWorld(t)
+	one := w.transition("switch", service("controller"))
+	one.Probes = []rollout.Probe{probe("sessions")}
+	one.Recovery = &rollout.Recovery{WithinSeconds: 3600, Health: probe("answers")}
+	w.healthy["sessions"] = "broken"
+	w.propose(one)
+	w.propose(w.transition("next", service("web")))
+	l := w.advance()
+	w.waits("switch", "probe sessions")
+	if len(l.Receipts()) != 2 || len(w.claims) != 1 {
+		t.Fatalf("receipts %s, claims %v", show(l.Receipts()), w.claims)
+	}
+	w.healthy["sessions"] = "good"
+	w.pass(time.Minute)
+	if !l.Uncertain() {
+		t.Fatal("nobody looks again")
+	}
+	l, err := w.dispatcher().ReadBack(t.Context(), l)
+	if err != nil || l.Uncertain() || len(w.claims) != 0 {
+		t.Fatalf("ReadBack = %v, uncertain %v, claims %v", err, l.Uncertain(), w.claims)
+	}
+	w.done("switch")
+	w.wrote("switch", "next")
+}
+
 func TestLedgerReadBackWritesNothing(t *testing.T) {
 	w := newWorld(t)
 	w.propose(w.transition("push", service("api")))
