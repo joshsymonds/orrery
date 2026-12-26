@@ -64,6 +64,11 @@ A commissioned Director can use the same tool for its own Design following an ow
 node together for remote conversations. The node verifies the session and the controller keeps the
 repository, model profiles and execution on its own host.
 
+For large records, use `delivery_inspect` with a part and an ID. To read a question, use `work`
+and the event as the ID. Record the answer with `delivery_act`. If a Director finishes a question
+without answering or recording a dependency, Orrery hands it to a fresh Director. A second missing
+answer raises an owner notice. The original question stays open until answered.
+
 ## Private owner commands
 
 Run the owner commands on the Linux controller host in a shell outside a held session. They use
@@ -248,9 +253,13 @@ Workspace captures and agreed-base comparisons remain ordinary evidence. Submiss
 
 Name the gaps and focused results in the return. Independent Review starts on `ready`. If the Reviewer
 finishes first, inspect `work` for `awaiting_verification` and the outstanding IDs, then `attempt` by ID.
-All required captures must pass on the Candidate under the current environment binding. A failed,
-stopped, uncertain or inapplicable result returns the work to the Engineer. Inspect the receipt and
-submit a new Candidate for correction or retry. Reassess changed inputs and interactions, cite earlier
+All required captures must pass on the Candidate under the current environment binding.
+Before Review starts, retry a completed failure by repeating the same Candidate capture on the same host
+with a fresh operation ID. Orrery links the retry to the failed attempt in `previous` and keeps both
+receipts. Only a passing retry with matching inputs resolves the failure. Redacted or truncated
+arguments cannot establish a match. A concurrent run, a workspace experiment or a reported
+Observation cannot replace a receipt. For a stopped, uncertain, inapplicable or still failing check
+after Review, inspect the receipt and submit a new Candidate for correction or retry. Reassess changed inputs and interactions, cite earlier
 Observations where they still apply and start the checks still required. A late result stays with its
 original Candidate even if the replacement has the same commit. Publication requirements still apply.
 

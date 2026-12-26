@@ -127,7 +127,7 @@ func (server *Server) sdk(ctx context.Context) *mcp.Server {
 	for _, tool := range server.tools {
 		sdk.AddTool(&mcp.Tool{
 			Name: tool.Name, Description: tool.Description, InputSchema: tool.InputSchema,
-		}, toolHandler(ctx, tool.Handler, mutatingTool(tool.Name)))
+		}, toolHandler(ctx, tool))
 	}
 	return sdk
 }
@@ -136,7 +136,8 @@ func (server *Server) sdk(ctx context.Context) *mcp.Server {
 // handler ignores the cancellation of its request. Absent arguments decode as an empty object, and arguments that are
 // not an object are an invalid-params error. A handler error becomes a result with IsError set whose one text block is
 // the error's text.
-func toolHandler(connCtx context.Context, handler ToolHandler, detached bool) mcp.ToolHandler {
+func toolHandler(connCtx context.Context, tool Tool) mcp.ToolHandler {
+	detached := mutatingTool(tool.Name)
 	return func(ctx context.Context, request *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		arguments := request.Params.Arguments
 		if len(arguments) == 0 {
@@ -147,7 +148,13 @@ func toolHandler(connCtx context.Context, handler ToolHandler, detached bool) mc
 		}
 		callCtx, cancel := callContext(connCtx, ctx, detached)
 		defer cancel()
-		result, err := handler(callCtx, Call{Arguments: arguments})
+		result, err := tool.Handler(callCtx, Call{Arguments: arguments})
+		// Keep a broad read from closing the channel needed for subsequent
+		// actions. The CLI calls the handler directly and can stream the full record.
+		if tool.Name == deliveryInspectName && len(result.Content) == 1 && len(result.Content[0].Text) > maxFrameBytes {
+			err = errors.New("delivery record too large for MCP. Read a part by id (the event for a question) " +
+				"or pipe the same request to orrery tool delivery_inspect and filter locally")
+		}
 		if err != nil {
 			result = ToolResult{Content: []Content{{Type: textContentType, Text: err.Error()}}, IsError: true}
 		}

@@ -1,8 +1,11 @@
 package delivery
 
 import (
+	"slices"
 	"strings"
 	"time"
+
+	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
@@ -28,11 +31,54 @@ func (s *state) captureCandidate(i *v1.Invocation, revision string) (*v1.Candida
 	return k, nil
 }
 
+// Link a fresh run only to a completed failure. Neither a concurrent run
+// nor a command whose retained arguments are ambiguous is a retry.
+func (s *state) verificationRetry(a *v1.CommandAttempt, argv []string) string {
+	if a.Origin != requiredCapture || !slices.Equal(argv, a.Manifest.Argv) {
+		return ""
+	}
+	for _, arg := range argv {
+		if strings.Contains(arg, "[redacted]") || strings.Contains(arg, "[output omitted]") {
+			return ""
+		}
+	}
+	for _, prior := range slices.Backward(s.Attempts) {
+		if !sameVerification(prior, a) {
+			continue
+		}
+		if prior.Ended != 0 && prior.Status.GetPhase() == failed && prior.Observation == prior.Id {
+			return prior.Id
+		}
+		break
+	}
+	return ""
+}
+
+func sameVerification(a, b *v1.CommandAttempt) bool {
+	m, n := a.Manifest, b.Manifest
+	return a.Origin == requiredCapture && proto.Equal(a.Subject, b.Subject) &&
+		a.Agreement == b.Agreement && a.Host == b.Host && slices.Equal(a.Blueprints, b.Blueprints) &&
+		m.GetRevision() == n.GetRevision() && m.GetDirectory() == n.GetDirectory() &&
+		m.GetEnvironment() == n.GetEnvironment() && slices.Equal(m.GetArgv(), n.GetArgv())
+}
+
 // Only the assembler's explicit Candidate captures count. Workspace experiments,
 // base comparisons and shipping checks have separate subjects and purposes.
 func (s *state) verificationStatus(k *v1.Candidate) (runningIDs []string, unresolved string) {
-	for _, a := range s.Attempts {
+	retried := make(map[string]bool)
+	for _, a := range slices.Backward(s.Attempts) {
 		if a.Origin != requiredCapture || a.Subject.GetKind() != candidateKind || a.Subject.Id != k.Submission.Id {
+			continue
+		}
+		// A chain of failed retries stays unresolved until its last run passes.
+		// Compare the completed manifests as well as the dispatch inputs.
+		if a.Previous != "" {
+			prior := s.attempt(a.Previous)
+			if a.Ended == 0 || proto.Equal(prior.GetManifest(), a.Manifest) {
+				retried[a.Previous] = true
+			}
+		}
+		if retried[a.Id] {
 			continue
 		}
 		if a.Ended == 0 {

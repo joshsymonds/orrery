@@ -370,7 +370,7 @@ func (p *page) attention(v view) {
 	var waits []string
 	for _, w := range v.d.GetWaits() {
 		if !w.GetSatisfied() && v.i.Cause == "question "+w.GetReason().GetEvent() && v.answers(w) {
-			p.line("Question", clip(w.GetReason().GetDetail(), maxExtract))
+			p.line("Question", facts(w.Reason.Event, w.Reason.QuestionId, clip(w.Reason.Detail, maxExtract)))
 		}
 		if !w.GetSatisfied() && v.responsible(w.GetRecipient()) {
 			waits = append(

@@ -2,9 +2,12 @@ package delivery
 
 import (
 	"net"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/waittest"
@@ -221,5 +224,59 @@ func TestCandidateVerificationScope(t *testing.T) {
 	check.Revision = f.base
 	if err := f.observe(ctx, s, e, m, new(v1.ActResponse)); err == nil {
 		t.Fatal("ambiguous Candidate ID silently selected a base comparison")
+	}
+}
+
+func TestCandidateVerificationRetry(t *testing.T) {
+	f := submittedChange(t)
+	check := &v1.Capture{Revision: "first", Argv: []string{"test", "-f", filepath.Join(t.TempDir(), "ready")}}
+	ctx := t.Context()
+	if _, err := f.capture(ctx, f.Controller, engineer, "initial", check); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(check.Argv[2], nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.capture(ctx, f.restarted(), engineer, "retry", check); err != nil {
+		t.Fatal(err)
+	}
+	s := f.state(t)
+	k := s.candidate("first")
+	first, retry := s.attempt("initial"), s.attempt("retry")
+	if first.Status.Phase != failed || retry.Status.Phase != passed {
+		t.Fatal(first, retry)
+	}
+	if _, gap := s.verificationStatus(k); gap != "" || retry.Previous != first.Id {
+		t.Fatalf("successful retry did not resolve %q, predecessor %q", gap, retry.Previous)
+	}
+	retry.Manifest.Environment = "another"
+	if _, gap := s.verificationStatus(k); gap == "" {
+		t.Fatal("different environment cleared failure")
+	}
+}
+
+// All of these attempts have the same command line. Only a completed failed
+// run on this Candidate with the same bindings is eligible for a retry.
+func TestVerificationRetryScope(t *testing.T) {
+	prior := &v1.CommandAttempt{
+		Id: "failed-check", Origin: requiredCapture, Subject: subject(candidateKind, "a"), Agreement: 1,
+		Host: "worker", Ended: 1, Observation: "failed-check", Status: &v1.ExecutionStatus{Phase: failed},
+		Manifest: &v1.InputManifest{Argv: []string{"check"}, Revision: "rev", Environment: "env"},
+	}
+	s := &state{Design: &v1.Design{Attempts: []*v1.CommandAttempt{prior}}}
+	for name, mutate := range map[string]func(*v1.CommandAttempt){
+		"concurrent":            func(p *v1.CommandAttempt) { p.Ended = 0 },
+		"different host":        func(p *v1.CommandAttempt) { p.Host = "other" },
+		"workspace":             func(p *v1.CommandAttempt) { p.Origin = workspaceCapture },
+		"other Candidate":       func(p *v1.CommandAttempt) { p.Subject.Id = "b" },
+		"uncertain":             func(p *v1.CommandAttempt) { p.Status.Phase = uncertain },
+		"different environment": func(p *v1.CommandAttempt) { p.Manifest.Environment = "new" },
+	} {
+		p := proto.CloneOf(prior)
+		mutate(p)
+		s.Attempts[0] = p
+		if id := s.verificationRetry(prior, prior.Manifest.Argv); id != "" {
+			t.Errorf("%s replaced %s", name, id)
+		}
 	}
 }

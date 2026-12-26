@@ -58,3 +58,51 @@ func TestDeliveryJ9Decision(t *testing.T) {
 	}
 	wantExit(t, daemon.stop(t), 0)
 }
+
+func TestDeliveryLostDirectorAnswer(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	e := p.direct(t, "")
+	e.act(t, "scope-id", "ask", fields{"event": "scope", "detail": "Include omission?"})
+	e.finish(t, "blocked", "Needs decision")
+	d := p.next(t, "Director", "question scope")
+	d.finish(t, "done", "My reply was lost")
+	state := p.returned(t, d.Session)
+	if len(state.Invocations) != 4 || state.Waits[0].Satisfied {
+		t.Fatal("lost answer stranded Engineer or satisfied a wait", state.Invocations)
+	}
+	next := p.next(t, "Director", "question scope")
+	if !strings.Contains(next.Prompt, "Include omission?") {
+		t.Fatal("missing outstanding question")
+	}
+	next.act(
+		t,
+		"real-answer",
+		"answer",
+		fields{"event": "scope", "questionId": "scope-id", "detail": "Include omission"},
+	)
+	next.finish(t, "done", "Answered")
+	if eng := p.next(t, "Engineer", "scope"); !strings.Contains(eng.Prompt, "Include omission") {
+		t.Fatal("answer did not reach Engineer")
+	}
+}
+
+func TestDeliveryMissingAnswerEscalates(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	e := p.direct(t, "")
+	e.act(t, "decision", "ask", fields{"event": "scope", "detail": "Include omission?"})
+	e.finish(t, "blocked", "Waiting")
+	d := p.next(t, "Director", "question scope")
+	d.finish(t, "done", "No answer recorded")
+	next := p.next(t, "Director", "question scope")
+	next.finish(t, "done", "Still no answer recorded")
+	state := p.returned(t, next.Session)
+	last := state.Notices[len(state.Notices)-1]
+	if state.Waits[0].Satisfied || len(state.Invocations) != 4 || last.Recipient != "owner" ||
+		!strings.Contains(last.Cause, "decision") {
+		t.Fatal("unanswered question looped or disappeared", state.Notices)
+	}
+}

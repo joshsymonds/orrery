@@ -63,6 +63,50 @@ func (s *state) direct(source, cause, base string) *v1.Invocation {
 	return s.enqueue(director, cause, base, subject(designKind, s.id))
 }
 
+// A Director's final text does not answer an ask. Preserve a real wait
+// (for example an owner decision). Otherwise hand the question to a fresh
+// Director. The durable reminder prevents a succession of empty returns.
+func (s *state) recoverQuestions(i *v1.Invocation) {
+	if i.Status != done || s.waitingForAnswer(i.Id) || !s.authorized(i) {
+		return
+	}
+	for _, w := range s.Waits {
+		q := w.Reason
+		if w.Satisfied || q.QuestionId == "" {
+			continue
+		}
+		asker := s.invocation(w.Recipient)
+		if asker == nil || asker.Stopped || !s.currentRecipient(asker) || !s.responsible(asker) ||
+			!s.respondent(i, asker) {
+			continue
+		}
+		s.handoffQuestion(i, asker, q)
+	}
+}
+
+func (s *state) handoffQuestion(i, asker *v1.Invocation, q *v1.Signal) {
+	const reminder = "missing answer"
+	cause := "question " + q.Event
+	addressed := i.Cause == cause
+	for _, n := range s.Notices {
+		if n.Recipient != i.Id {
+			continue
+		}
+		if n.Cause == reminder && n.QuestionId == q.QuestionId {
+			s.notify(owner, i.Id, "Director did not record an answer for "+q.QuestionId)
+			return
+		}
+		if n.Cause == cause && n.Source == asker.Id {
+			addressed = true
+		}
+	}
+	if addressed {
+		next := s.direct(asker.Id, cause, s.agreement().Base)
+		s.notify(next.Id, asker.Id, reminder)
+		s.Notices[len(s.Notices)-1].QuestionId = q.QuestionId
+	}
+}
+
 func (s *state) respondent(actor, asker *v1.Invocation) bool {
 	switch asker.Role {
 	case director:

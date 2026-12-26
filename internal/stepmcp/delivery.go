@@ -22,6 +22,8 @@ import (
 // deliveryActName is the tool that records on a Design. mutatingTool names it too.
 const deliveryActName = "delivery_act"
 
+const deliveryInspectName = "delivery_inspect"
+
 // deliveryInstructions is the text a delivery session's server sends as Instructions in its initialize reply.
 //
 //go:embed delivery_instructions.txt
@@ -54,7 +56,7 @@ func NewDeliveryTable(delivery enginev1connect.DeliveryClient, opts ...Option) (
 			},
 		},
 		{
-			Name:        "delivery_inspect",
+			Name:        deliveryInspectName,
 			Step:        true,
 			Description: "Inspect.",
 			InputSchema: inspectInput,

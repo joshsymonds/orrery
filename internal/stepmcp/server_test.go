@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -180,4 +181,28 @@ func TestCancelEndsRunningToolHandler(t *testing.T) {
 	<-started
 	cancel()
 	<-returned
+}
+
+func TestLargeDeliveryInspectionKeepsConnection(t *testing.T) {
+	s := echoServer()
+	s.tools[0].Name = "delivery_inspect"
+	echo := s.tools[0].Handler
+	s.tools[0].Handler = func(ctx context.Context, c Call) (ToolResult, error) {
+		if string(c.Arguments) == "{}" {
+			return deliveryResult(strings.Repeat("x", maxFrameBytes+1), nil)
+		}
+		return echo(ctx, c)
+	}
+	p, _ := servePipes(t, s)
+	initialize(p)
+	call := func(args map[string]any) string {
+		return string(p.call("tools/call", map[string]any{"name": "delivery_inspect", "arguments": args}).Result)
+	}
+	got := call(map[string]any{})
+	if len(got) >= maxFrameBytes || !strings.Contains(got, "id") || !strings.Contains(got, "isError") {
+		t.Fatalf("oversized inspection returned %d bytes without actionable tool error", len(got))
+	}
+	if got := call(map[string]any{"id": "question"}); !strings.Contains(got, "question") {
+		t.Fatal(got)
+	}
 }

@@ -52,7 +52,7 @@ func (v view) duty() string {
 		return "Commission independent Changes together and resolve interactions. Released means published. Judge outcomes " +
 			"against the whole agreement. Route defects to Engineers. On blocked, weigh evidence and doubts. " +
 			"Consider other approaches or conditions. Retry only with reason to expect progress. Keep other work moving. " +
-			"Record real waits and end this step until signaled. Ask only for owner decisions."
+			"Record answers with delivery_act before returning. If waiting, record the dependency. Ask only for owner decisions."
 	case Engineer:
 		const triage = "Keep required checks. Reassess changed inputs and interactions. Reuse valid evidence. " +
 			"Fix reproducible failures. For broad slowdowns retry the same revision in healthy conditions before " +
@@ -147,7 +147,7 @@ func (v view) actions() []string {
 		}
 	case Engineer:
 		actions := []string{
-			capture + ` Set revision to the agreed base for comparison. After submit, use the Candidate ID as revision with async=true for remaining required checks. Return ready with evidence and gaps while they run. All must pass.`,
+			capture + ` Set revision to the agreed base for comparison. After submit, use the Candidate ID as revision with async=true for remaining required checks. Before Review, retry a failed check with the same capture and a fresh operationId. Return ready with evidence and gaps while checks run. All must pass.`,
 			`{"delegate":{"id":"new-id","title":"short","brief":"goal","owned":["path"]}} delegates from HEAD. ` +
 				`Use owned files or dir/. Optional "base" is a full commit ID.`,
 			`{"answer":{"event":"question-id","detail":"decision"}} answers your Implementer.`,

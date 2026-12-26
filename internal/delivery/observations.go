@@ -74,6 +74,7 @@ func (c *Controller) observe(
 			Argv:        displayArgs(a.Argv),
 		},
 	}
+	attempt.Previous = s.verificationRetry(attempt, a.Argv)
 	attempt.Status = status(running, "dispatch committed", attempt.Execution, now)
 	if a.Share {
 		joined, err := s.shared(attempt, a)

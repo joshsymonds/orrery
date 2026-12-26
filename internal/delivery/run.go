@@ -368,6 +368,7 @@ func (s *state) routeReturn(ctx context.Context, i *v1.Invocation, row store.Ste
 	}
 	if i.Role == director {
 		s.forwardDirector(i)
+		s.recoverQuestions(i)
 	}
 	s.resumeAnswered(i)
 }
