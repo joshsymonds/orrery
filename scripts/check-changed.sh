@@ -217,11 +217,23 @@ fi
 
 scan_runs=""
 if [ "$all_go" = no ]; then
+    # The patterns of the rows that name one package are joined into one -run, so the package's TestMain (a build of both
+    # binaries, a database template and the relay controller) is set up once for all of them.
+    declare -A scan_patterns=()
+    scan_order=""
     while read -r scan_pkg scan_pattern scan_paths; do
         if [ -n "$scan_pkg" ] && has "$scan_paths" && [[ " $pkgs " != *" $scan_pkg "* ]]; then
-            scan_runs="$scan_runs $scan_pkg|$scan_pattern"
+            if [ -n "${scan_patterns[$scan_pkg]+set}" ]; then
+                scan_patterns[$scan_pkg]="${scan_patterns[$scan_pkg]}|$scan_pattern"
+            else
+                scan_patterns[$scan_pkg]="$scan_pattern"
+                scan_order="$scan_order $scan_pkg"
+            fi
         fi
     done <<< "$scans$journeys"
+    for scan_pkg in $scan_order; do
+        scan_runs="$scan_runs $scan_pkg|${scan_patterns[$scan_pkg]}"
+    done
 fi
 
 if [ -n "$pkgs" ] || [ -n "$scan_runs" ]; then

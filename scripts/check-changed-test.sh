@@ -386,7 +386,9 @@ for case in "scripts/delivery/probes/orrery-probe ^TestProbe" ".orrery/helpers/s
     out_full=$out rc_full=$rc
     trace_tests=yes run_check --preflight "$base_head"
     rm "$repo/$f"
-    if [ "$rc_full" -eq 0 ] && grep -qE "^go test .* -race .*-run ${pattern/^/\\^} \./internal/integration\$" <<<"$out_full"; then
+    # The rows a path matches share one launch, whose -run joins their patterns with |; the pattern is one of the alternatives.
+    launches=$(grep -c "^go test .* ./internal/integration\$" <<<"$out_full" || true)
+    if [ "$rc_full" -eq 0 ] && [ "$launches" -eq 1 ] && grep -qE "^go test .* -race .*-run ([^ ]*\\|)?${pattern/^/\\^}(\\|[^ ]+)? \./internal/integration\$" <<<"$out_full"; then
         pass "a change to $f runs its journeys"
     else
         fail "a change to $f does not run its journeys" "$out_full"
