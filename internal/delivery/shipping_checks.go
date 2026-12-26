@@ -109,10 +109,7 @@ func (c *Controller) queueShippingCheck(s *state, checks []string, sources []*st
 		if !s.publishable(k) || len(s.destinations(k)) == 0 && !s.operates(r) {
 			continue
 		}
-		// A Release can predate its project's first policy. It still needs
-		// the policy's local checks before the queue can admit it, and before
-		// each guarded operation outside the queue.
-		if r != nil && (r.Released || r.Batch != "" || len(r.Attempts) > 0 && !operated(r)) {
+		if checked(r) {
 			continue
 		}
 		slot := s.nextShippingCheck(k, checks)
@@ -123,6 +120,13 @@ func (c *Controller) queueShippingCheck(s *state, checks []string, sources []*st
 		return true
 	}
 	return false
+}
+
+// checked reports a Release that is past its local checks. One can predate its
+// project's first policy. It still needs the policy's local checks before the
+// queue can admit it, and before each guarded operation outside the queue.
+func checked(r *v1.Release) bool {
+	return r != nil && (r.Released || r.Batch != "" || len(r.Attempts) > 0 && !operated(r))
 }
 
 // operates reports work that ships by guarded operations without a destination

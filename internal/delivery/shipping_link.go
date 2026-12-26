@@ -538,14 +538,18 @@ func (s *state) publishedRevision(id string) string {
 
 // sourcePublished reports whether the revision that a hosted check tests is
 // confirmed at a resource. A Release with guarded operations counts only a
-// confirmed write of that revision, whatever else it wrote first. A Release
-// without any keeps its first confirmed destination as the published source.
+// confirmed write of that revision, whatever else it wrote first. If none of
+// them names the revision, the whole publication shows it. A Release without
+// any keeps its first confirmed destination as the published source.
 func (s *state) sourcePublished(a *v1.CommandAttempt) bool {
 	r := s.release(a.Subject.GetId())
 	if len(r.GetTransitions()) == 0 {
 		return slices.ContainsFunc(r.GetAttempts(), confirmedWrite)
 	}
 	source := publishing(r, a.Manifest.GetRevision())
+	if len(source) == 0 {
+		return r.Released
+	}
 	return slices.ContainsFunc(r.GetAttempts(), func(e *v1.Effect) bool {
 		return confirmedWrite(e) && slices.Contains(source, e.Destination)
 	})
@@ -569,12 +573,11 @@ func publishing(r *v1.Release, revision string) []string {
 	return out
 }
 
-// awaitedSource says what a hosted check of a revision still waits for. When
-// no operation of the Release puts the revision anywhere, that is the reason.
+// awaitedSource says what a hosted check of a revision still waits for.
 func (s *state) awaitedSource(a *v1.CommandAttempt) string {
 	revision := a.Manifest.GetRevision()
 	if r := s.release(a.Subject.GetId()); len(r.GetTransitions()) > 0 && len(publishing(r, revision)) == 0 {
-		return "no operation publishes " + revision + " yet"
+		return "no operation publishes " + revision + " yet, so it waits for the end of the publication"
 	}
 	return "waits for a confirmed write of " + revision
 }

@@ -68,6 +68,11 @@ func TestHostedCheckWaitsForItsRevisionAtAResource(t *testing.T) {
 	if why := s.awaitedSource(a); !strings.Contains(why, "no operation publishes source") {
 		t.Fatalf("the waiting check does not say why it waits: %q", why)
 	}
+	r.Released = true
+	if !s.sourcePublished(a) {
+		t.Fatal("a publication that never names the revision leaves the check waiting for good")
+	}
+	r.Released = false
 	r.Transitions = append(r.Transitions, &v1.ReleaseTransition{State: transitionWaiting, Changes: []*v1.ReleaseChange{
 		{Kind: "git-ref", Id: "main", Desired: "source"},
 	}})
