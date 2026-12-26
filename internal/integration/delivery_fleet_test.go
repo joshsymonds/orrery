@@ -1053,6 +1053,16 @@ func TestDeliveryFleetHandoff(t *testing.T) {
 	other["rollout"] = "release-8"
 	s.run(t, fleetController, other, "switch")
 	s.settled(t, fleetController, "op-other").want(t, "refused", fleetStops).because(t, "release-7")
+	// Nor is a healthy canary with another package, although it belongs to the rollout.
+	s.add(t, "3")
+	newer := s.run(t, fleetCanary,
+		fields{"configRef": fleetConfig("3"), "revision": fleetRevision("3")}, "package").want(t, "ready", 0)
+	prepared := s.run(t, fleetController,
+		fields{"configRef": fleetConfig("3"), "package": newer.Package}, "prepare").want(t, "ready", 0)
+	other = s.operation(fleetController, "op-newer", prepared, fleetHealthy)
+	other["after"] = []fields{{"host": fleetCanary, "operation": "op-canary"}}
+	s.run(t, fleetController, other, "switch")
+	s.settled(t, fleetController, "op-newer").want(t, "refused", fleetStops).because(t, "orrery-2")
 	// Without a probe, nothing could show that this host's behavior survived.
 	probes := s.settings[fleetController]["probes"]
 	s.settings[fleetController]["probes"] = []fields{}
