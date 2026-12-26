@@ -1495,6 +1495,35 @@ func (q *Queries) InsertDeviceInboxItem(ctx context.Context, arg InsertDeviceInb
 	return id, err
 }
 
+const insertDeviceInboxItemOnce = `-- name: InsertDeviceInboxItemOnce :execrows
+INSERT INTO device_inbox (device, kind, item, queued)
+SELECT $1, $2, $3, $4::bigint
+WHERE NOT EXISTS (
+    SELECT 1 FROM device_inbox AS earlier
+    WHERE earlier.device = $1 AND earlier.kind = $2 AND earlier.item = $3
+)
+`
+
+type InsertDeviceInboxItemOnceParams struct {
+	Device string
+	Kind   string
+	Item   string
+	Queued int64
+}
+
+func (q *Queries) InsertDeviceInboxItemOnce(ctx context.Context, arg InsertDeviceInboxItemOnceParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, insertDeviceInboxItemOnce,
+		arg.Device,
+		arg.Kind,
+		arg.Item,
+		arg.Queued,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const insertEnginePromptEvent = `-- name: InsertEnginePromptEvent :exec
 INSERT INTO events (session_id, kind, at, payload, write_id) VALUES ($1, 'engine_prompt', $2, $3, $4)
 `

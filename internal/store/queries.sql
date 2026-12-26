@@ -873,6 +873,14 @@ SELECT * FROM devices WHERE id = $1;
 -- name: InsertDeviceInboxItem :one
 INSERT INTO device_inbox (device, kind, item, queued) VALUES ($1, $2, $3, $4) RETURNING id;
 
+-- name: InsertDeviceInboxItemOnce :execrows
+INSERT INTO device_inbox (device, kind, item, queued)
+SELECT sqlc.arg(device), sqlc.arg(kind), sqlc.arg(item), sqlc.arg(queued)::bigint
+WHERE NOT EXISTS (
+    SELECT 1 FROM device_inbox AS earlier
+    WHERE earlier.device = sqlc.arg(device) AND earlier.kind = sqlc.arg(kind) AND earlier.item = sqlc.arg(item)
+);
+
 -- name: InsertUserIfMissing :exec
 INSERT INTO users (login, created) VALUES ($1, $2) ON CONFLICT (login) DO NOTHING;
 

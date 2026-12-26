@@ -180,6 +180,17 @@ func (q *Queue) Queue(_ context.Context, device string, kind clientinbox.ItemKin
 	return q.seq, nil
 }
 
+// QueueOnce records the item unless device was queued it before.
+func (q *Queue) QueueOnce(ctx context.Context, device string, kind clientinbox.ItemKind, item string) error {
+	for _, queued := range q.Items() {
+		if queued.Item == (clientinbox.Item{Device: device, Kind: kind, Item: item}) {
+			return nil
+		}
+	}
+	_, err := q.Queue(ctx, device, kind, item)
+	return err
+}
+
 // Items returns the items queued so far, in sequence order, settled or not.
 func (q *Queue) Items() []QueuedItem {
 	q.mu.Lock()
@@ -351,6 +362,7 @@ type WriteCalls struct {
 	RegisterDevice        int
 	TouchDevice           int
 	QueueDeviceItem       int
+	QueueDeviceItemOnce   int
 	SettleDeviceItem      int
 	AckDeviceItems        int
 	ForgetDevices         int
@@ -400,6 +412,17 @@ func (c *CountingStore) QueueDeviceItem(ctx context.Context, device, kind, item 
 	c.count(func(w *WriteCalls) { w.QueueDeviceItem++ })
 	seq, err := c.Store.QueueDeviceItem(ctx, device, kind, item, now)
 	return seq, counted(err)
+}
+
+// QueueDeviceItemOnce counts the call, and calls the wrapped store's QueueDeviceItemOnce.
+func (c *CountingStore) QueueDeviceItemOnce(
+	ctx context.Context,
+	device, kind, item string,
+	now time.Time,
+) (bool, error) {
+	c.count(func(w *WriteCalls) { w.QueueDeviceItemOnce++ })
+	queued, err := c.Store.QueueDeviceItemOnce(ctx, device, kind, item, now)
+	return queued, counted(err)
 }
 
 // SettleDeviceItem counts the call, and calls the wrapped store's SettleDeviceItem.

@@ -16,7 +16,8 @@ const supersededReason = "superseded"
 
 // Raise records alert as an alert of the owner's inbox and queues it to each of the owner's devices, then decides its
 // push. settled is called once the raise is settled, so the notice that raised alert can be settled with it. An alert
-// already recorded queues nothing: a cleared one is settled at once, and an open one is decided again.
+// already recorded is settled at once if it was cleared. An open one gets what an earlier raise left undone, and is
+// decided again.
 func (in *Inbox) Raise(ctx context.Context, alert Alert, settled func()) error {
 	row := store.AlertRow{
 		ID: alert.ID, User: "", Key: store.NoticeHistoryKey(alert.Key), State: alert.State, Title: alert.Title,
@@ -27,13 +28,20 @@ func (in *Inbox) Raise(ctx context.Context, alert Alert, settled func()) error {
 		return fmt.Errorf("alertinbox: record alert %s: %w", alert.ID, err)
 	}
 	if !recorded {
-		return in.reraise(ctx, alert, settled)
+		if row, err = in.cfg.Store.Alert(ctx, alert.ID); err != nil {
+			return fmt.Errorf("alertinbox: read alert %s: %w", alert.ID, err)
+		}
+		if row.Cleared != 0 {
+			settled()
+			return nil
+		}
 	}
 	return in.raised(ctx, alert, row, settled)
 }
 
-// raised does the steps of a new alert after it is recorded: it clears the open alerts of its key that it supersedes,
-// queues it to the owner's devices and hands it to decide.
+// raised does the steps of an open alert after it is recorded: it clears the open alerts of its key that it supersedes,
+// queues it to the owner's devices and hands it to decide. Each step can be repeated, because a raise can be cut short
+// after any of them.
 func (in *Inbox) raised(ctx context.Context, alert Alert, row store.AlertRow, settled func()) error {
 	if err := in.clearSuperseded(ctx, row); err != nil {
 		return err
@@ -103,25 +111,6 @@ func (in *Inbox) Item(
 	}
 }
 
-// reraise handles an alert that is already recorded. A cleared alert is settled at once. An open one finishes the clear
-// of the open alerts it supersedes, which a crash may have left undone, and is decided again. It queues nothing: a
-// queued item is not idempotent, so a repeated raise cannot tell which devices already hold the alert.
-func (in *Inbox) reraise(ctx context.Context, alert Alert, settled func()) error {
-	row, err := in.cfg.Store.Alert(ctx, alert.ID)
-	if err != nil {
-		return fmt.Errorf("alertinbox: read alert %s: %w", alert.ID, err)
-	}
-	if row.Cleared != 0 {
-		settled()
-		return nil
-	}
-	if err = in.clearSuperseded(ctx, row); err != nil {
-		return err
-	}
-	in.decide(ctx, alert, settled)
-	return nil
-}
-
 // clearSuperseded clears each other open alert of row's key, as superseded by row.
 func (in *Inbox) clearSuperseded(ctx context.Context, row store.AlertRow) error {
 	open, err := in.cfg.Store.OpenAlerts(ctx)
@@ -148,7 +137,7 @@ func (in *Inbox) queueAlert(ctx context.Context, id string) error {
 	}
 	var errs []error
 	for _, d := range devices {
-		if _, err = in.cfg.Queue.Queue(ctx, d.GetId(), clientinbox.ItemAlert, id); err != nil {
+		if err = in.cfg.Queue.QueueOnce(ctx, d.GetId(), clientinbox.ItemAlert, id); err != nil {
 			errs = append(errs, fmt.Errorf("alertinbox: queue alert %s to device %s: %w", id, d.GetId(), err))
 		}
 	}

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"path/filepath"
 	"testing"
@@ -67,7 +68,7 @@ func TestIncidentAlertsReachTheDeskOnce(t *testing.T) {
 	}
 }
 
-// failOnce is a client inbox queue whose first Queue call fails, so a raise is cut short after its alert is recorded.
+// failOnce is a client inbox queue whose first QueueOnce call fails, so a raise is cut short after its alert is recorded.
 type failOnce struct {
 	queueOf
 	failed bool
@@ -76,16 +77,19 @@ type failOnce struct {
 // queueOf is the client inbox queue, embedded so that failOnce keeps its other methods.
 type queueOf = clientinbox.Queue
 
-func (q *failOnce) Queue(ctx context.Context, device string, kind clientinbox.ItemKind, item string) (int64, error) {
+func (q *failOnce) QueueOnce(ctx context.Context, device string, kind clientinbox.ItemKind, item string) error {
 	if !q.failed {
 		q.failed = true
-		return 0, errors.New("queue cut short")
+		return errors.New("queue cut short")
 	}
-	return q.queueOf.Queue(ctx, device, kind, item)
+	if err := q.queueOf.QueueOnce(ctx, device, kind, item); err != nil {
+		return fmt.Errorf("queue: %w", err)
+	}
+	return nil
 }
 
 // TestIncidentAlertReachesTheDeskWhenRaiseIsCutShort checks that a raise cut short after its alert is recorded still
-// tells the open desks when the controller's next pass raises the same alert.
+// tells the open desks and each device when the controller's next pass raises the same alert.
 func TestIncidentAlertReachesTheDeskWhenRaiseIsCutShort(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "orrery.db")
@@ -120,6 +124,15 @@ func TestIncidentAlertReachesTheDeskWhenRaiseIsCutShort(t *testing.T) {
 	}
 	if err = alerts.Raise(t.Context(), stop, func() {}); err != nil {
 		t.Fatalf("retry: %v", err)
+	}
+	queued := 0
+	for _, i := range f.queue.Items() {
+		if i.Item.Item == stop.ID {
+			queued++
+		}
+	}
+	if queued == 0 {
+		t.Error("no device was queued the stop after the retry")
 	}
 	if len(desk.got) != 1 || desk.got[0].Title != "Release stopped" {
 		t.Errorf("desk notices = %v, want the stop once after the retry", desk.got)

@@ -42,6 +42,8 @@ type Store interface {
 	DevicesOf(ctx context.Context, login string) ([]store.Device, error)
 	// QueueDeviceItem queues an item of kind and content item for device, and returns its seq.
 	QueueDeviceItem(ctx context.Context, device, kind, item string, now time.Time) (int64, error)
+	// QueueDeviceItemOnce queues an item unless device has one of kind and item, settled or not, and reports whether it did.
+	QueueDeviceItemOnce(ctx context.Context, device, kind, item string, now time.Time) (bool, error)
 	// DeviceItems returns the unsettled items of device after the seq after, at most limit of them, in seq order.
 	DeviceItems(ctx context.Context, device string, after int64, limit int) ([]store.DeviceItem, error)
 	// SettleDeviceItem settles the unsettled item of device with kind and item, and reports whether it settled one.
@@ -144,6 +146,8 @@ type Registry interface {
 type Queue interface {
 	// Queue queues item of kind for device and returns its sequence number.
 	Queue(ctx context.Context, device string, kind ItemKind, item string) (seq int64, err error)
+	// QueueOnce queues item of kind for device, unless device was queued it before. A caller can repeat it after a crash.
+	QueueOnce(ctx context.Context, device string, kind ItemKind, item string) error
 	// Settle settles one item of device.
 	Settle(ctx context.Context, device string, kind ItemKind, item string) error
 	// Ack acknowledges the items of device up to through.

@@ -242,6 +242,21 @@ func TestStoreDeviceItems(t *testing.T) {
 	if _, err := s.QueueDeviceItem(ctx, "missing", "alert", "a2", created); !errors.Is(err, store.ErrDeviceNotFound) {
 		t.Errorf("QueueDeviceItem for an unknown device error = %v, want ErrDeviceNotFound", err)
 	}
+	// r1 is settled and a1 is not. Neither is queued again, however often a caller repeats it.
+	for item, want := range map[string]bool{"r1": false, "a1": false, "a2": true} {
+		kind := map[string]string{"r1": "receipt"}[item]
+		if kind == "" {
+			kind = "alert"
+		}
+		for _, first := range []bool{want, false} {
+			if got, err := s.QueueDeviceItemOnce(ctx, "dev-1", kind, item, created); err != nil || got != first {
+				t.Errorf("QueueDeviceItemOnce %s = %v, %v, want %v, nil", item, got, err, first)
+			}
+		}
+	}
+	if _, err := s.QueueDeviceItemOnce(ctx, "missing", "alert", "a2", created); !errors.Is(err, store.ErrDeviceNotFound) {
+		t.Errorf("QueueDeviceItemOnce for an unknown device error = %v, want ErrDeviceNotFound", err)
+	}
 	if n := scalarOf(t, raw, `SELECT count(*) FROM device_inbox WHERE device = $1`, "missing"); n != 0 {
 		t.Errorf("items queued for an unknown device = %d, want 0", n)
 	}

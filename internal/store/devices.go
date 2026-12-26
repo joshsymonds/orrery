@@ -123,6 +123,29 @@ func (s *Store) QueueDeviceItem(ctx context.Context, device, kind, item string, 
 	return seq, nil
 }
 
+// QueueDeviceItemOnce queues an item as QueueDeviceItem does, unless device already has one of kind and item, settled or
+// not. It reports whether it queued one.
+func (s *Store) QueueDeviceItemOnce(ctx context.Context, device, kind, item string, now time.Time) (bool, error) {
+	var queued int64
+	err := s.write(ctx, func(queries *sqlcgen.Queries) error {
+		if _, err := readDevice(ctx, queries, device); err != nil {
+			return err
+		}
+		count, err := queries.InsertDeviceInboxItemOnce(ctx, sqlcgen.InsertDeviceInboxItemOnceParams{
+			Device: device, Kind: kind, Item: item, Queued: now.Unix(),
+		})
+		if err != nil {
+			return fmt.Errorf("queue item once for device %s: %w", device, err)
+		}
+		queued = count
+		return nil
+	})
+	if err != nil {
+		return false, err
+	}
+	return queued > 0, nil
+}
+
 // DeviceItems returns the unsettled items of device whose Seq is after after, in Seq order, at most limit of them. It
 // returns an error when limit is below 1, because SQLite reads a negative LIMIT as no limit.
 func (s *Store) DeviceItems(ctx context.Context, device string, after int64, limit int) ([]DeviceItem, error) {
