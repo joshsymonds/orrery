@@ -14,12 +14,27 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       shards: ${{ steps.plan.outputs.shards }}
+      modules: ${{ steps.plan.outputs.modules }}
+      tools: ${{ steps.plan.outputs.tools }}
+      tests: ${{ steps.plan.outputs.tests }}
+      source: ${{ steps.plan.outputs.source }}
     steps:
       - uses: actions/checkout@v5
       - id: plan
-        run: echo "shards=$(scripts/ci-shards.py matrix)" >> "$GITHUB_OUTPUT"
+        run: |
+          # Hash tracked Go paths and blob IDs once for the entire matrix.
+          source_key=$(git ls-files -s -- '*.go' | git hash-object --stdin)
+          modules="${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum') }}"
+          {
+            echo "shards=$(scripts/ci-shards.py matrix)"
+            echo "modules=modules-v1-$modules"
+            echo "tools=tools-v2-$modules-${{ hashFiles('flake.lock', 'devenv.lock', 'devenv-base.nix', '.golangci.yml') }}-"
+            echo "tests=tests-v3-$modules-${{ hashFiles('flake.lock', 'devenv.lock', 'devenv-base.nix', 'nix/ci-tests.nix') }}-"
+            echo "source=$source_key"
+          } >> "$GITHUB_OUTPUT"
 
   repository:
+    needs: plan
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -40,14 +55,20 @@ jobs:
         run: |
           just_bin=$(scripts/in-devenv -c 'command -v just')
           dirname "$just_bin" >> "$GITHUB_PATH"
+      - name: Cache module downloads for all Go jobs
+        uses: actions/cache@v4
+        with: &modules
+          path: ~/.cache/orrery/mod/cache/download
+          key: ${{ needs.plan.outputs.modules }}
       - name: Restore lint and build tools
+        id: cache
         uses: actions/cache@v4
         with:
           path: |
             ~/.cache/orrery/build
-            ~/.cache/orrery/mod/cache/download
             ~/.cache/orrery/golangci-lint
-          key: tools-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum', 'devenv.lock', 'devenv-base.nix', '.golangci.yml') }}
+          key: ${{ needs.plan.outputs.tools }}${{ needs.plan.outputs.source }}
+          restore-keys: ${{ needs.plan.outputs.tools }}
       - name: Check pins, documentation and cleanup
         run: just check-setup
       - name: Lint Go and verify lint caches
@@ -58,6 +79,10 @@ jobs:
         run: just check-web
       - name: Check alerts, scripts and database tooling
         run: just check-tools
+      # Go refreshes mtimes on use at most once an hour. Allow for the job runtime.
+      - name: Trim old builds and lint results before saving
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: find ~/.cache/orrery/{build,golangci-lint} -type f -mmin +90 -delete
 
   tests:
     needs: plan
@@ -72,16 +97,16 @@ jobs:
         with:
           extra_nix_config: |
             experimental-features = nix-command flakes
-      # One immutable seed per toolchain. Do not import previous generations
-      # or upload a growing archive from every runner on every push.
-      - name: Restore compiled dependencies and module downloads
+      - name: Restore module downloads
+        uses: actions/cache/restore@v4
+        with: *modules
+      - name: Restore race and coverage builds
         id: cache
         uses: actions/cache/restore@v4
         with:
-          path: |
-            ~/.cache/orrery/build
-            ~/.cache/orrery/mod/cache/download
-          key: tests-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum', 'devenv.lock', 'devenv-base.nix', 'nix/ci-tests.nix') }}
+          path: ~/.cache/orrery/build
+          key: ${{ needs.plan.outputs.tests }}${{ needs.plan.outputs.source }}
+          restore-keys: ${{ needs.plan.outputs.tests }}
       - name: Prepare Go and database tools
         run: nix print-dev-env --impure -f nix/ci-tests.nix > "$RUNNER_TEMP/test-env"
       - name: Run race and coverage tests
@@ -98,17 +123,16 @@ jobs:
           retention-days: 1
           overwrite: true
       - name: Compile the remaining large test packages for the cache
-        if: matrix.shard == 'integration-0' && steps.cache.outputs.cache-hit != 'true'
+        if: &refresh-tests matrix.shard == 'integration-0' && steps.cache.outputs.cache-hit != 'true'
         run: |
           source "$RUNNER_TEMP/test-env"
           scripts/coverage.sh prime
-      - name: Seed compiled dependencies once
-        if: matrix.shard == 'integration-0' && steps.cache.outputs.cache-hit != 'true'
+          find "$GOCACHE" -type f -mmin +90 -delete
+      - name: Save race and coverage builds
+        if: *refresh-tests
         uses: actions/cache/save@v4
         with:
-          path: |
-            ~/.cache/orrery/build
-            ~/.cache/orrery/mod/cache/download
+          path: ~/.cache/orrery/build
           key: ${{ steps.cache.outputs.cache-primary-key }}
 
   # Keep the required check red if any lane failed or was skipped.
