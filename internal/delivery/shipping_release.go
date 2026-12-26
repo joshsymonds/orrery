@@ -145,8 +145,7 @@ func (s *state) uncertain() bool {
 		if err == nil && recorded != nil && recorded.Uncertain() && s.course(r, recorded) == readsBack {
 			return true
 		}
-		l, err := s.guarded(r.Candidate)
-		return err == nil && l.Uncertain()
+		return s.unknown(r.Candidate)
 	})
 }
 

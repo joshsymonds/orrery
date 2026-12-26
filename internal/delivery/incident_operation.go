@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"maps"
 	"slices"
 	"strings"
 
@@ -16,7 +17,7 @@ import (
 // a Shipper can meet it, nor does one that waits for such an operation.
 func (s *state) guardedConditions(r *v1.Release, base raise) (out []*v1.ReleaseIncident, active bool, err error) {
 	l, err := s.guarded(r.Candidate)
-	if err != nil || s.release(r.Candidate) != r {
+	if err != nil {
 		return nil, false, err
 	}
 	active = len(l.Unreported) > 0
@@ -74,6 +75,18 @@ func (s *state) abandoned(r *v1.Release, p *rollout.Progress) bool {
 		})
 }
 
+// leavesPause reports whether a Shipper ended and left an operation of its Release paused. Only another one can decide
+// about it, also after the Release was published without it.
+func (s *state) leavesPause(r *v1.Release) bool {
+	if r == nil {
+		return false
+	}
+	l, err := s.guarded(r.Candidate)
+	return err == nil && slices.ContainsFunc(l.Transitions, func(p rollout.Progress) bool {
+		return p.Stop == nil && len(p.ReplacedBy) == 0 && s.abandoned(r, &p)
+	})
+}
+
 // place is the resource that an operation did not establish, or its first one.
 func place(p *rollout.Progress) string {
 	if p == nil {
@@ -115,10 +128,9 @@ func (c *Controller) concludeOperation(
 	switch {
 	case !undone && !corrected && p.Stop != nil:
 		c.resolveIncident(s, i, p.Transition.ID+" stopped again at "+place(p), false)
-	case len(l.Exposures()) > 0 || !undone && !corrected && !p.Done():
+	case len(l.Exposures(s.unheld()...)) > 0 || !undone && !corrected && !p.Done():
 	case undone:
-		i.Restored = keys(l.Undone, l)
-		c.resolveIncident(s, i, "took back "+strings.Join(i.Restored, ", "), true)
+		c.resolveIncident(s, i, "took back "+strings.Join(keys(l.Undone, l), ", "), true)
 	case corrected:
 		c.resolveIncident(s, i, "a later operation corrected "+p.Transition.ID, true)
 	default:
@@ -166,8 +178,9 @@ func (s *state) surveyOperations(i *v1.ReleaseIncident, r *v1.Release, l *rollou
 		}
 	}
 	s.surveyReach(i, r, l)
-	exposed := l.Exposures()
-	for _, key := range i.Published {
+	// A write with an unknown result is not published, and can expose others all the same.
+	exposed := l.Exposures(s.unheld()...)
+	for _, key := range slices.Sorted(maps.Keys(exposed)) {
 		for _, e := range exposed[key] {
 			i.Exposures = append(i.Exposures, &v1.ReleaseExposure{Destination: key, Resource: e.Resource, How: e.How})
 		}
@@ -194,6 +207,22 @@ func (s *state) surveyReach(i *v1.ReleaseIncident, r *v1.Release, l *rollout.Led
 			i.Untouched = including(i.Untouched, key)
 		}
 	}
+}
+
+// unheld are the resources of the audience that no receipt covers yet.
+func (s *state) unheld() []string {
+	var out []string
+	for _, m := range obligation.Of(s.Design).Members {
+		if m.Confirmed || m.Member.State != v1.AudienceState_AUDIENCE_STATE_REQUIRED {
+			continue
+		}
+		for _, d := range obligation.Destinations(m.Member) {
+			if obligation.Guarded(d) {
+				out = including(out, d)
+			}
+		}
+	}
+	return out
 }
 
 func including(all []string, key string) []string {

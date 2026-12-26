@@ -709,8 +709,11 @@ func (s *state) retry(id string) error {
 	if i.GetReviewTask() != nil {
 		return stale("bounded Review cannot be retried as a step")
 	}
+	pause := false
 	if i.GetRole() == shipper {
-		if s.release(i.Subject.Id).GetReleased() {
+		r := s.release(i.Subject.Id)
+		pause = r.GetExecution() == id && s.leavesPause(r)
+		if r.GetReleased() && !pause {
 			return stale("already released")
 		}
 		if i.Generation != s.Generation && s.retryRetained(i) {
@@ -718,7 +721,7 @@ func (s *state) retry(id string) error {
 		}
 	}
 	if !s.authorized(i) || !s.latest(i) || i.State != ended ||
-		i.Fault == "" && i.Status != blocked && i.Status != inconclusive {
+		i.Fault == "" && i.Status != blocked && i.Status != inconclusive && !pause {
 		return stale("choose a failed, blocked or inconclusive current execution")
 	}
 	if i.Role == reviewer {

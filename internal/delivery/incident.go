@@ -89,7 +89,8 @@ func (c *Controller) incidents(ctx context.Context, s *state) error {
 func (c *Controller) look(s *state) (found []*v1.ReleaseIncident, kept map[string]bool, err error) {
 	kept = map[string]bool{}
 	for _, r := range s.Releases {
-		if r.Host != "" {
+		if r.Host != "" || s.release(r.Candidate) != r {
+			// The rollout of a Candidate belongs to its current Release.
 			continue
 		}
 		if c.busy(s, r) || s.Execution == paused {
@@ -262,8 +263,9 @@ func (c *Controller) concludeIncident(s *state, i *v1.ReleaseIncident) error {
 	if err != nil {
 		return err
 	}
+	s.where(i, recorded, &l)
 	if s.closed() {
-		if (recorded == nil || len(recorded.Exposures()) == 0) && len(l.Exposures()) == 0 {
+		if !s.lingers(i, recorded, &l) {
 			c.resolveIncident(s, i, "its record ended", false)
 		}
 		return nil
@@ -296,7 +298,6 @@ func (c *Controller) concludeStop(s *state, i *v1.ReleaseIncident, recorded *rol
 		c.resolveIncident(s, i, "the rollout stopped again at "+path(recorded.Plan, recorded.Stop.Destination), false)
 	case !recorded.Recovered(effect) || len(recorded.Exposures()) > 0:
 	case recorded.Restoring():
-		s.survey(i, recorded)
 		text := "restored " + strings.Join(i.Restored, ", ")
 		if owed := append(slices.Clone(i.Untouched), i.Restored...); len(owed) > 0 {
 			text += "; not shipped to " + strings.Join(owed, ", ")
@@ -313,7 +314,27 @@ func (c *Controller) resolveIncident(s *state, i *v1.ReleaseIncident, why string
 	c.history(s, controllerActor, "", "release incident resolved", i.Id+" "+why, subject(releaseKind, i.Candidate))
 }
 
-// survey records where the Release is now.
+// lingers reports whether something can still come of what an incident is about: a resource can pick the version up, or
+// a command whose result nobody knows can still write.
+func (s *state) lingers(i *v1.ReleaseIncident, recorded *rollout.State, l *rollout.Ledger) bool {
+	p := operationOf(l, i.Id)
+	return recorded != nil && len(recorded.Exposures()) > 0 || len(l.Exposures(s.unheld()...)) > 0 ||
+		p != nil && p.Uncertain() && p.Unsettled()
+}
+
+// where records where the Release of an incident is now.
+func (s *state) where(i *v1.ReleaseIncident, recorded *rollout.State, l *rollout.Ledger) {
+	if recorded == nil && len(l.Transitions) == 0 {
+		return
+	}
+	i.Published, i.Exposures, i.Untouched, i.Restored = nil, nil, nil, nil
+	if recorded != nil {
+		s.survey(i, recorded)
+	}
+	s.surveyOperations(i, s.release(i.Candidate), l)
+}
+
+// survey adds what a rollout did to the facts of an incident.
 func (s *state) survey(i *v1.ReleaseIncident, recorded *rollout.State) {
 	paths := func(ids []string) []string {
 		out := make([]string, 0, len(ids))
@@ -367,13 +388,7 @@ func (c *Controller) describe(ctx context.Context, s *state, i *v1.ReleaseIncide
 	if err != nil {
 		return err
 	}
-	if recorded != nil || len(l.Transitions) > 0 {
-		i.Published, i.Exposures, i.Untouched, i.Restored = nil, nil, nil, nil
-	}
-	if recorded != nil {
-		s.survey(i, recorded)
-	}
-	s.surveyOperations(i, r, &l)
+	s.where(i, recorded, &l)
 	ship := s.invocation(r.GetExecution())
 	if (i.Condition == incidentStopped || i.Condition == incidentUnresolved) &&
 		(ship == nil || ship.State != running && ship.State != queued) {
@@ -421,8 +436,8 @@ func (c *Controller) offer(
 // reship offers a new Shipper in the place of one that ended without success.
 func (s *state) reship(r *v1.Release) []*v1.IncidentAction {
 	ship := s.invocation(r.GetExecution())
-	if ship.GetState() != ended ||
-		ship.GetFault() == "" && ship.GetStatus() != blocked && ship.GetStatus() != inconclusive {
+	if ship.GetState() != ended || ship.GetFault() == "" && ship.GetStatus() != blocked &&
+		ship.GetStatus() != inconclusive && !s.leavesPause(r) {
 		return nil
 	}
 	return []*v1.IncidentAction{{
@@ -621,6 +636,7 @@ func (s *state) link(all []*v1.ReleaseIncident) bool {
 	changed := false
 	for _, i := range all {
 		next := proto.CloneOf(i)
+		next.Directed = false
 		n := slices.IndexFunc(s.Incidents, func(o *v1.ReleaseIncident) bool { return o.Id == i.Id })
 		if n < 0 {
 			s.Incidents = append(s.Incidents, next)
@@ -672,8 +688,7 @@ func (s *state) unrecovered() bool {
 		}
 		recorded, err := s.rollout(i.Candidate)
 		l, ledgerErr := s.guarded(i.Candidate)
-		return err != nil || ledgerErr != nil ||
-			(recorded == nil || len(recorded.Exposures()) == 0) && len(l.Exposures()) == 0
+		return err != nil || ledgerErr != nil || !s.lingers(i, recorded, &l)
 	})
 }
 
