@@ -25,7 +25,7 @@ type decision struct {
 }
 
 // recover continues an operation whose supervisor is gone, and applies a decision about a settled one once.
-func (h *host) recover(ctx context.Context, id string, d *decision) (answer, error) {
+func (h *host) recover(ctx context.Context, id string, d *decision) (any, error) {
 	lock, err := h.exclusive(ctx)
 	if err != nil {
 		return nil, err
@@ -41,11 +41,13 @@ func (h *host) recover(ctx context.Context, id string, d *decision) (answer, err
 	if r.Outcome == outcomeRunning {
 		return nil, refuse("operation %s has no outcome yet. Recover it without a decision", id)
 	}
-	if err = r.decide(*d); err != nil {
+	err = r.decide(*d)
+	if err != nil {
 		return nil, err
 	}
 	r.Decisions = append(r.Decisions, *d)
-	if err = h.store(r); err != nil {
+	err = h.store(r)
+	if err != nil {
 		return nil, err
 	}
 	return h.resume(ctx, r)
@@ -67,31 +69,43 @@ func (r *receipt) decide(d decision) error {
 		// The new look replaces the activation's own complaint, which stays in the output.
 		t.Phase, t.Exit = phaseActivated, nil
 	case actionResume:
-		if t.Outcome == outcomeHealthy || t.Outcome == outcomeRefused {
-			return refuse("the switch is %s, so there is nothing to finish", t.Outcome)
-		}
-		if d.Permit == nil {
-			return refuse("a resumed switch needs a permit")
-		}
-		if err := d.Permit.check(); err != nil {
+		if err := t.again(d.Permit); err != nil {
 			return err
 		}
-		t.Phase, t.Exit, t.Permit, t.Decided, t.Partial = phaseAccepted, nil, *d.Permit, true, true
 	case actionRestore:
-		if d.Restore == nil {
-			return refuse("a restoration needs its permit, both systems and the schemas that the earlier one opens")
-		}
-		if err := d.Restore.check(r.Operation); err != nil {
-			return err
-		}
-		if t == r.Restoration || r.Switch.Outcome == outcomeRefused {
-			return refuse("the failed system is not in place, so there is nothing to restore")
-		}
-		r.restore(*d.Restore, r.Switch.Outcome == outcomeUncertain)
-		return nil
+		return r.goBack(d.Restore)
 	default:
 		return refuse("the action %q is not verify, resume or restore", d.Action)
 	}
 	t.verdict, t.Health, t.Checks, t.Settled, t.Deadline = verdict{}, "", nil, 0, d.Deadline
+	return nil
+}
+
+// again lets a switch that failed or stopped halfway run once more.
+func (t *transition) again(p *permit) error {
+	if t.Outcome == outcomeHealthy || t.Outcome == outcomeRefused {
+		return refuse("the switch is %s, so there is nothing to finish", t.Outcome)
+	}
+	if p == nil {
+		return refuse("a resumed switch needs a permit")
+	}
+	if err := p.check(); err != nil {
+		return err
+	}
+	t.Phase, t.Exit, t.Permit, t.Decided, t.Partial = phaseAccepted, nil, *p, true, true
+	return nil
+}
+
+func (r *receipt) goBack(d *restoration) error {
+	if d == nil {
+		return refuse("a restoration needs its permit, both systems and the schemas that the earlier one opens")
+	}
+	if err := d.check(r.Operation); err != nil {
+		return err
+	}
+	if r.active() == r.Restoration || r.Switch.Outcome == outcomeRefused {
+		return refuse("the failed system is not in place, so there is nothing to restore")
+	}
+	r.restore(*d, r.Switch.Outcome == outcomeUncertain)
 	return nil
 }

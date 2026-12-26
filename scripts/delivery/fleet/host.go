@@ -19,7 +19,7 @@ import (
 )
 
 var (
-	identifier = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`) //nolint:gochecknoglobals // A constant pattern.
+	identifier = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 	// errOffline means that a host was not reached, which says nothing about its state.
 	errOffline = errors.New("the host cannot be reached")
 )
@@ -102,7 +102,8 @@ func loadHost(config, name string) (*host, error) {
 		Defaults json.RawMessage            `json:"defaults"`
 		Hosts    map[string]json.RawMessage `json:"hosts"`
 	}
-	if err = strict(data, &file); err != nil {
+	err = strict(data, &file)
+	if err != nil {
 		return nil, fmt.Errorf("read fleet.json: %w", err)
 	}
 	h := &host{name: name, config: config, all: map[string]settings{}}
@@ -112,7 +113,8 @@ func loadHost(config, name string) (*host, error) {
 			if len(layer) == 0 {
 				continue
 			}
-			if err = strict(layer, &s); err != nil {
+			err = strict(layer, &s)
+			if err != nil {
 				return nil, fmt.Errorf("read host %s in fleet.json: %w", id, err)
 			}
 		}
@@ -252,11 +254,11 @@ func (h *host) pass(ctx context.Context, args []string, stdin io.Reader, stdout,
 		return code
 	}
 	if len(args) <= 1 {
-		return fail(verdict{"error", "on needs a host and a command"}, exitError)
+		return fail(verdict{outcomeError, "on needs a host and a command"}, exitError)
 	}
 	request, err := io.ReadAll(stdin)
 	if err != nil {
-		return fail(verdict{"error", err.Error()}, exitError)
+		return fail(verdict{outcomeError, err.Error()}, exitError)
 	}
 	argv, err := h.remote(args[0], args[1:]...)
 	if err != nil {

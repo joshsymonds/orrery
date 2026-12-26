@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"slices"
 )
 
 // Exit codes. A caller that keeps only the code still knows whether to go on, wait or stop.
@@ -36,6 +35,8 @@ const (
 	outcomeUnknown   = "unknown"
 	outcomeUncertain = "uncertain"
 	outcomeRestored  = "restored"
+	outcomeHeld      = "held"
+	outcomeError     = "error"
 )
 
 func exitCode(outcome string) int {
@@ -43,16 +44,20 @@ func exitCode(outcome string) int {
 	case outcomeRunning, outcomePending, outcomeOffline:
 		return exitWait
 	case outcomeReady, outcomeInstalled, outcomeHealthy, watchArmed, watchDisarmed, watchTransferred, watchReconciled,
-		"observed", "clear", "held", "released", "unpinned":
+		outcomeHeld, "observed", "clear", "released", "unpinned":
 		return exitDone
 	default:
 		return exitStop
 	}
 }
 
-// answer is what a command prints: any JSON object with an outcome.
-type answer interface{ result() string }
+// The loops that this helper starts for itself.
+const (
+	commandSupervise = "supervise"
+	commandWatch     = "watch-run"
+)
 
+// verdict is part of everything that a command prints.
 type verdict struct {
 	Outcome string `json:"outcome"`
 	Reason  string `json:"reason,omitempty"`
@@ -83,67 +88,72 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	if err == nil && flags.Arg(0) == "on" {
 		return h.pass(ctx, flags.Args()[1:], stdin, stdout, stderr)
 	}
-	var out answer
+	var out any
 	if err == nil {
-		out, err = h.command(ctx, flags.Args(), stdin)
+		out, err = h.command(ctx, flags.Arg(0), flags.Arg(1), stdin)
 	}
 	var no refusal
 	switch {
 	case errors.As(err, &no):
 		out = verdict{outcomeRefused, no.reason}
 	case err != nil:
-		out = verdict{"error", err.Error()}
+		out = verdict{outcomeError, err.Error()}
 	}
 	encoder := json.NewEncoder(stdout)
 	encoder.SetIndent("", "  ")
-	if encodeErr := encoder.Encode(out); encodeErr != nil || out.result() == "error" {
+	reached, ok := out.(interface{ result() string })
+	if encodeErr := encoder.Encode(out); encodeErr != nil || !ok || reached.result() == outcomeError {
 		return exitError
 	}
-	return exitCode(out.result())
+	if err == nil && (flags.Arg(0) == commandSupervise || flags.Arg(0) == commandWatch) {
+		// The service manager restarts a loop that broke. One that reached an outcome has done its work.
+		return exitDone
+	}
+	return exitCode(reached.result())
 }
 
-func (h *host) command(ctx context.Context, args []string, stdin io.Reader) (answer, error) {
-	name, id := "", ""
-	if len(args) > 0 {
-		name = args[0]
-	}
-	takesID := slices.Contains([]string{
-		"status", "supervise", "recover", "hold", "unhold", "unpin",
-		"watch-run", "watch-status", "watch-disarm", "watch-reconcile",
-	}, name)
-	if takesID {
-		if len(args) <= 1 || !identifier.MatchString(args[1]) {
-			return nil, fmt.Errorf("%s needs one ID of letters, digits, dots, dashes and underscores", name)
-		}
-		id = args[1]
-	}
+func (h *host) command(ctx context.Context, name, id string, stdin io.Reader) (any, error) {
 	switch name {
 	case "package":
-		return input(stdin, func(r packageRequest) (answer, error) { return h.publish(ctx, r) })
+		return input(ctx, stdin, h.publish)
 	case "prepare":
-		return input(stdin, func(r prepareRequest) (answer, error) { return h.prepare(ctx, r) })
+		return input(ctx, stdin, h.prepare)
 	case "exposure":
-		return input(stdin, func(r exposureRequest) (answer, error) { return h.exposure(ctx, r) })
+		return input(ctx, stdin, h.exposure)
+	case "switch":
+		return input(ctx, stdin, h.accept)
+	case "watch-arm":
+		return input(ctx, stdin, h.arm)
 	case "observe":
 		now, err := h.observe(ctx)
 		return observed{verdict{Outcome: "observed"}, now}, err
-	case "switch":
-		return input(stdin, func(o operation) (answer, error) { return h.accept(ctx, o) })
+	case "recover":
+		return input(ctx, stdin, func(ctx context.Context, d *decision) (any, error) { return h.recover(ctx, id, d) })
+	default:
+		return h.byID(ctx, name, id)
+	}
+}
+
+func (h *host) byID(ctx context.Context, name, id string) (any, error) {
+	if !identifier.MatchString(id) {
+		return nil, fmt.Errorf(
+			"unknown command %q, or its ID %q has other characters than letters, digits, . _ and -",
+			name,
+			id,
+		)
+	}
+	switch name {
 	case "status":
 		return h.status(ctx, id)
-	case "supervise":
+	case commandSupervise:
 		return h.supervise(ctx, id)
-	case "recover":
-		return input(stdin, func(d *decision) (answer, error) { return h.recover(ctx, id, d) })
 	case "hold":
 		return h.hold(id)
 	case "unhold":
 		return h.unhold(id)
 	case "unpin":
 		return h.unpin(id)
-	case "watch-arm":
-		return input(stdin, func(r watchRequest) (answer, error) { return h.arm(ctx, r) })
-	case "watch-run":
+	case commandWatch:
 		return h.watch(ctx, id)
 	case "watch-status":
 		return h.watchStatus(id)
@@ -157,12 +167,12 @@ func (h *host) command(ctx context.Context, args []string, stdin io.Reader) (ans
 }
 
 // input decodes one JSON request. An empty input is the zero request, which only recover accepts.
-func input[T any](stdin io.Reader, act func(T) (answer, error)) (answer, error) {
+func input[T any](ctx context.Context, stdin io.Reader, act func(context.Context, T) (any, error)) (any, error) {
 	var request T
 	decoder := json.NewDecoder(stdin)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&request); err != nil && !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("read the request: %w", err)
 	}
-	return act(request)
+	return act(ctx, request)
 }

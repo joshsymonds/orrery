@@ -17,6 +17,8 @@ const (
 	checkWrong = "wrong"
 	// checkUnknown is missing evidence.
 	checkUnknown = "unknown"
+
+	checkSystem = "system"
 )
 
 // environment tells an approved command which operation it serves.
@@ -68,16 +70,18 @@ func (h *host) baseline(ctx context.Context, r *receipt, t *transition) error {
 }
 
 // look examines the system, then the processes and then the behavior. Later checks need the earlier ones.
-func (h *host) look(ctx context.Context, r *receipt, t *transition) []check {
+func (h *host) look(ctx context.Context, t *transition) []check {
 	now, err := h.observe(ctx)
 	if err != nil {
-		return []check{{"system", checkUnknown, err.Error()}}
+		return []check{{checkSystem, checkUnknown, err.Error()}}
 	}
 	if !now.at(t.To) {
-		return []check{{"system", checkFailed, fmt.Sprintf("the host has the profile %s and runs %s, not %s", now.Profile,
-			now.System, t.To)}}
+		return []check{{
+			checkSystem, checkFailed,
+			fmt.Sprintf("the host has the profile %s and runs %s, not %s", now.Profile, now.System, t.To),
+		}}
 	}
-	checks := []check{{"system", checkPassed, ""}}
+	checks := []check{{checkSystem, checkPassed, ""}}
 	for _, s := range now.Services {
 		c := check{s.Name, checkPassed, ""}
 		switch {
@@ -98,13 +102,13 @@ func (h *host) examine(ctx context.Context, r *receipt, t *transition) []check {
 	if t == r.Restoration {
 		stage = outcomeRestored
 	}
-	checks := h.look(ctx, r, t)
+	checks := h.look(ctx, t)
 	if open(checks) == nil {
 		for _, p := range h.Probes {
 			checks = append(checks, h.probe(ctx, p, r, stage))
 		}
 		// The processes that answered are still the ones that were looked at.
-		if again := h.look(ctx, r, t); open(again) != nil {
+		if again := h.look(ctx, t); open(again) != nil {
 			return again
 		}
 	}

@@ -20,7 +20,9 @@ const (
 	takeLock  = 37
 )
 
-func (h *host) path(parts ...string) string { return filepath.Join(append([]string{h.State}, parts...)...) }
+func (h *host) path(parts ...string) string {
+	return filepath.Join(append([]string{h.State}, parts...)...)
+}
 
 func (h *host) record(kind, id string) string { return h.path(kind, id+".json") }
 
@@ -41,7 +43,8 @@ func save(path string, v any) error {
 		return fmt.Errorf("encode a record: %w", err)
 	}
 	dir := filepath.Dir(path)
-	if err = os.MkdirAll(dir, private); err != nil {
+	err = os.MkdirAll(dir, private)
+	if err != nil {
 		return fmt.Errorf("make the record's directory: %w", err)
 	}
 	file, err := os.CreateTemp(dir, ".new-")
@@ -107,7 +110,7 @@ func claim(path string) (*os.File, error) {
 	if err == nil {
 		return file, nil
 	}
-	file.Close()
+	err = errors.Join(err, file.Close())
 	if errors.Is(err, syscall.EAGAIN) || errors.Is(err, syscall.EACCES) {
 		return nil, nil //nolint:nilnil // The documented answer for a lock that is taken.
 	}
@@ -122,7 +125,8 @@ func claimed(path string) (bool, error) {
 	}
 	defer file.Close()
 	lock := syscall.Flock_t{Type: syscall.F_WRLCK}
-	if err = syscall.FcntlFlock(file.Fd(), queryLock, &lock); err != nil {
+	err = syscall.FcntlFlock(file.Fd(), queryLock, &lock)
+	if err != nil {
 		return false, fmt.Errorf("read a lock: %w", err)
 	}
 	return lock.Type != syscall.F_UNLCK, nil
@@ -131,14 +135,14 @@ func claimed(path string) (bool, error) {
 func (h *host) lockPath(kind, id string) string { return h.path(kind, id+".lock") }
 
 // hold stops every later write on this host, whoever asked for it.
-func (h *host) hold(id string) (answer, error) {
-	if err := save(h.path("holds", id), verdict{Outcome: "held"}); err != nil {
+func (h *host) hold(id string) (any, error) {
+	if err := save(h.path("holds", id), verdict{Outcome: outcomeHeld}); err != nil {
 		return nil, err
 	}
-	return verdict{Outcome: "held"}, nil
+	return verdict{Outcome: outcomeHeld}, nil
 }
 
-func (h *host) unhold(id string) (answer, error) {
+func (h *host) unhold(id string) (any, error) {
 	err := os.Remove(h.path("holds", id))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("release the hold: %w", err)

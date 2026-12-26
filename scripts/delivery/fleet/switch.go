@@ -183,7 +183,7 @@ func (h *host) store(r *receipt) error {
 }
 
 // accept records an operation and starts its supervisor. A repeated request finds the same receipt.
-func (h *host) accept(ctx context.Context, o operation) (answer, error) {
+func (h *host) accept(ctx context.Context, o operation) (any, error) {
 	if !identifier.MatchString(o.ID) || o.Host != h.name {
 		return nil, refuse("operation %q for host %q cannot run on %s", o.ID, o.Host, h.name)
 	}
@@ -218,7 +218,8 @@ func (h *host) accept(ctx context.Context, o operation) (answer, error) {
 			Deadline: o.Deadline,
 		},
 	}
-	if err = h.store(r); err != nil {
+	err = h.store(r)
+	if err != nil {
 		return nil, err
 	}
 	return h.resume(ctx, r)
@@ -231,7 +232,8 @@ func (h *host) exclusive(ctx context.Context) (*os.File, error) {
 		if err != nil || lock != nil {
 			return lock, err
 		}
-		if err = wait(ctx, h.poll()); err != nil {
+		err = wait(ctx, h.poll())
+		if err != nil {
 			return nil, err
 		}
 	}
@@ -258,14 +260,21 @@ func (h *host) checkRequest(ctx context.Context, o operation) (preparation, erro
 		return none, err
 	}
 	if h.Controller && o.Watch == nil && o.Supervised == "" {
-		return none, refuse("%s runs the controller, so its switch needs an armed watch or has to be supervised by the owner",
-			h.name)
+		return none, refuse(
+			"%s runs the controller, so its switch needs an armed watch or has to be supervised by the owner", h.name)
 	}
 	if o.Restore != nil {
 		if err := o.Restore.check(o); err != nil {
 			return none, err
 		}
 	}
+	return h.prepared(ctx, o)
+}
+
+// prepared finds the preparation that an operation refers to, and keeps its systems for as long as the operation may
+// need them.
+func (h *host) prepared(ctx context.Context, o operation) (preparation, error) {
+	var none preparation
 	names, err := filepath.Glob(h.record("prepared", "*"))
 	if err != nil {
 		return none, fmt.Errorf("find the preparation: %w", err)
@@ -294,7 +303,7 @@ func (h *host) pin(ctx context.Context, o operation) error {
 }
 
 // unpin lets the garbage collector have a settled operation's systems. The caller knows when nobody needs them.
-func (h *host) unpin(id string) (answer, error) {
+func (h *host) unpin(id string) (any, error) {
 	r, err := h.receipt(id)
 	if err != nil {
 		return nil, err
@@ -323,7 +332,7 @@ func (h *host) receipt(id string) (*receipt, error) {
 }
 
 // status reads the receipt and the host as it is now.
-func (h *host) status(ctx context.Context, id string) (answer, error) {
+func (h *host) status(ctx context.Context, id string) (any, error) {
 	r, err := h.receipt(id)
 	if err != nil {
 		return nil, err
@@ -331,7 +340,7 @@ func (h *host) status(ctx context.Context, id string) (answer, error) {
 	return h.describe(ctx, r)
 }
 
-func (h *host) describe(ctx context.Context, r *receipt) (answer, error) {
+func (h *host) describe(ctx context.Context, r *receipt) (any, error) {
 	var err error
 	if r.Supervised, err = claimed(h.lockPath(operations, r.Operation.ID)); err != nil {
 		return nil, err
@@ -346,13 +355,14 @@ func (h *host) describe(ctx context.Context, r *receipt) (answer, error) {
 }
 
 // resume starts a supervisor for an operation that has none. A settled one is only read.
-func (h *host) resume(ctx context.Context, r *receipt) (answer, error) {
+func (h *host) resume(ctx context.Context, r *receipt) (any, error) {
 	busy, err := claimed(h.lockPath(operations, r.Operation.ID))
 	if err != nil {
 		return nil, err
 	}
 	if r.Outcome == outcomeRunning && !busy {
-		if err = h.launch(ctx, "supervise", r.Operation.ID); err != nil {
+		err = h.launch(ctx, commandSupervise, r.Operation.ID)
+		if err != nil {
 			return nil, err
 		}
 	}
@@ -360,7 +370,7 @@ func (h *host) resume(ctx context.Context, r *receipt) (answer, error) {
 }
 
 // supervise carries an operation to its outcome from the host's own record. It needs no other service of Orrery.
-func (h *host) supervise(ctx context.Context, id string) (answer, error) {
+func (h *host) supervise(ctx context.Context, id string) (any, error) {
 	lock, err := claim(h.lockPath(operations, id))
 	if err != nil {
 		return nil, err
@@ -373,28 +383,38 @@ func (h *host) supervise(ctx context.Context, id string) (answer, error) {
 	if err != nil {
 		return nil, err
 	}
+	if r.active().Phase == phaseSettled {
+		return r, nil
+	}
+	activating, err := h.claimHost(ctx, r.active())
+	if err != nil {
+		return nil, err
+	}
+	if activating != nil {
+		defer activating.Close()
+	}
+	// The host stays claimed until the last outcome is saved, so a queued operation never sees half of this one.
 	for t := r.active(); t.Phase != phaseSettled; t = r.active() {
-		if err = h.carry(ctx, r, t); err != nil {
+		err = h.carry(ctx, r, t, activating)
+		if err != nil {
 			return nil, err
 		}
 		// Only this host's own evidence of a failure uses the permit. Missing evidence, which is all that a partition
-		// can cause, never does.
-		if o := r.Operation; r.Restoration == nil && o.Restore != nil && t.Health == outcomeFailed {
+		// can cause, never does. Once somebody decides about the operation, they also decide about going back.
+		if o := r.Operation; r.Restoration == nil && o.Restore != nil && t.Health == outcomeFailed &&
+			len(r.Decisions) == 0 {
 			r.restore(*o.Restore, false)
 		}
-		if err = h.store(r); err != nil {
+		err = h.store(r)
+		if err != nil {
 			return nil, err
 		}
 	}
 	return r, nil
 }
 
-// carry takes one transition to its end while it holds the host's activation lock.
-func (h *host) carry(ctx context.Context, r *receipt, t *transition) error {
-	lock, err := h.claimHost(ctx, t)
-	if err != nil {
-		return err
-	}
+// carry takes one transition to its end. Without the lock of the host it can only say why.
+func (h *host) carry(ctx context.Context, r *receipt, t *transition, lock *os.File) error {
 	if lock == nil {
 		outcome := outcomeRefused
 		if t.Phase != phaseAccepted {
@@ -403,14 +423,14 @@ func (h *host) carry(ctx context.Context, r *receipt, t *transition) error {
 		t.settle(outcome, "another activation of this host had not ended at the deadline")
 		return nil
 	}
-	defer lock.Close()
 	if t.Phase == phaseIntent {
-		if err = h.settleWrite(ctx, t); err != nil {
+		err := h.settleWrite(ctx, t)
+		if err != nil {
 			return err
 		}
 	}
 	if t.Phase == phaseAccepted {
-		err = h.write(ctx, r, t, lock)
+		err := h.write(ctx, r, t, lock)
 		var no refusal
 		if errors.As(err, &no) {
 			t.settle(outcomeRefused, no.reason)
@@ -434,7 +454,8 @@ func (h *host) claimHost(ctx context.Context, t *transition) (*os.File, error) {
 		if err != nil || lock != nil || time.Now().UnixMilli() >= t.Deadline {
 			return lock, err
 		}
-		if err = wait(ctx, h.poll()); err != nil {
+		err = wait(ctx, h.poll())
+		if err != nil {
 			return nil, err
 		}
 	}
@@ -453,8 +474,11 @@ func (h *host) settleWrite(ctx context.Context, t *transition) error {
 		// The profile changes first, so nothing was written.
 		t.Phase = phaseAccepted
 	default:
-		t.settle(outcomeUncertain, fmt.Sprintf("the switch was interrupted: the profile is %s and the running system is %s",
-			now.Profile, now.System))
+		t.settle(
+			outcomeUncertain,
+			fmt.Sprintf("the switch was interrupted: the profile is %s and the running system is %s",
+				now.Profile, now.System),
+		)
 	}
 	return nil
 }
@@ -475,18 +499,21 @@ func (h *host) write(ctx context.Context, r *receipt, t *transition, lock *os.Fi
 		return h.store(r)
 	}
 	t.Phase = phaseIntent
-	if err = h.store(r); err != nil {
+	err = h.store(r)
+	if err != nil {
 		return err
 	}
 	// Permission and the host's state are read again with only the write left to do.
-	if err = h.authorize(ctx, r, t); err != nil {
+	err = h.authorize(ctx, r, t)
+	if err != nil {
 		return err
 	}
 	if _, err = h.expected(ctx, t); err != nil {
 		return err
 	}
 	t.Activations++
-	if err = h.store(r); err != nil {
+	err = h.store(r)
+	if err != nil {
 		return err
 	}
 	return h.activate(ctx, r, t, lock)
@@ -525,8 +552,11 @@ func (h *host) activate(ctx context.Context, r *receipt, t *transition, lock *os
 	case now.at(t.From):
 		t.settle(outcomeFailed, fmt.Sprintf("the activation exited with %d and changed nothing", done.code))
 	default:
-		t.settle(outcomeUncertain, fmt.Sprintf("the activation exited with %d: the profile is %s and the running system is %s",
-			done.code, now.Profile, now.System))
+		t.settle(
+			outcomeUncertain,
+			fmt.Sprintf("the activation exited with %d: the profile is %s and the running system is %s",
+				done.code, now.Profile, now.System),
+		)
 	}
 	return h.store(r)
 }
@@ -588,9 +618,9 @@ func (h *host) permitted(ctx context.Context, r *receipt) error {
 	if len(h.Authority) == 0 {
 		return refuse("host %s has no authority command, so nothing can permit a switch", h.name)
 	}
-	reply := do(ctx, call{argv: join(h.Authority, "switch", r.Operation.ID, h.name), env: r.environment("authority")})
-	if reply.code != 0 {
-		return refuse("the authority answered with exit %d: %s", reply.code, brief(reply.both()))
+	got := do(ctx, call{argv: join(h.Authority, "switch", r.Operation.ID, h.name), env: r.environment("authority")})
+	if got.code != 0 {
+		return refuse("the authority answered with exit %d: %s", got.code, brief(got.both()))
 	}
 	return nil
 }

@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -81,8 +82,12 @@ type fleetAnswer struct {
 	} `json:"now"`
 }
 
-func newFleetSite(t *testing.T, tool string) *fleetSite {
+func newFleetSite(t *testing.T) *fleetSite {
 	t.Helper()
+	tool, err := fleetTool()
+	if err != nil {
+		t.Fatal(err)
+	}
 	bash, err := exec.LookPath("bash")
 	if err != nil {
 		t.Fatal(err)
@@ -378,15 +383,16 @@ func (a fleetAnswer) because(t *testing.T, text string) fleetAnswer {
 	return a
 }
 
-func (s *fleetSite) publish(t *testing.T, version string) fleetAnswer {
+// publish and prepare work on version 2, which every journey ships.
+func (s *fleetSite) publish(t *testing.T) fleetAnswer {
 	t.Helper()
 	return s.run(t, fleetCanary,
-		fields{"configRef": fleetConfig(version), "revision": fleetRevision(version)}, "package")
+		fields{"configRef": fleetConfig("2"), "revision": fleetRevision("2")}, "package")
 }
 
-func (s *fleetSite) prepare(t *testing.T, host, version string, pkg, extra fields) fleetAnswer {
+func (s *fleetSite) prepare(t *testing.T, host string, pkg, extra fields) fleetAnswer {
 	t.Helper()
-	input := fields{"configRef": fleetConfig(version), "package": pkg}
+	input := fields{"configRef": fleetConfig("2"), "package": pkg}
 	maps.Copy(input, extra)
 	return s.run(t, host, input, "prepare")
 }
@@ -415,9 +421,9 @@ func (s *fleetSite) ready(t *testing.T) (canary, controller fleetAnswer) {
 	s.add(t, "1")
 	s.add(t, "2")
 	s.install(t, "1")
-	pkg := s.publish(t, "2").want(t, "ready", 0)
-	return s.prepare(t, fleetCanary, "2", pkg.Package, nil).want(t, "ready", 0),
-		s.prepare(t, fleetController, "2", pkg.Package, nil).want(t, "ready", 0)
+	pkg := s.publish(t).want(t, "ready", 0)
+	return s.prepare(t, fleetCanary, pkg.Package, nil).want(t, "ready", 0),
+		s.prepare(t, fleetController, pkg.Package, nil).want(t, "ready", 0)
 }
 
 const (
@@ -431,6 +437,16 @@ func fleetRestores(op fields, storage ...string) fields {
 	return fields{
 		"permit": fleetPermit("owner-rollback"), "from": op["desired"], "to": op["previous"],
 		"storage": storage, "seconds": 60,
+	}
+}
+
+// ended waits until the kernel has released everything that a killed process held.
+func (s *fleetSite) ended(t *testing.T, pid int) {
+	t.Helper()
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	for syscall.Kill(pid, 0) == nil {
+		<-tick.C
 	}
 }
 
@@ -454,51 +470,28 @@ func (s *fleetSite) crash(t *testing.T, host, id string) {
 		if err = syscall.Kill(-pid, syscall.SIGKILL); err != nil {
 			t.Fatal(err)
 		}
-		tick := time.NewTicker(10 * time.Millisecond)
-		defer tick.Stop()
-		for syscall.Kill(pid, 0) == nil {
-			<-tick.C
-		}
 		s.remove(t, host, "paused")
+		s.ended(t, pid)
 		return
 	}
 	t.Fatalf("no supervisor of %s on %s", id, host)
 }
 
-// TestDeliveryFleet runs the project's fleet helper as separate processes on two simulated hosts.
-func TestDeliveryFleet(t *testing.T) {
-	t.Parallel()
-	tool := filepath.Join(t.TempDir(), "orrery-fleet")
-	if out, err := exec.CommandContext(t.Context(), "go", "build", "-o", tool, "../../scripts/delivery/fleet").
-		CombinedOutput(); err != nil {
-		t.Fatalf("build the fleet helper: %v\n%s", err, out)
+// fleetTool builds the project's fleet helper once. Each journey runs it as separate processes on its own hosts.
+//
+//nolint:gochecknoglobals // One build serves every parallel journey.
+var fleetTool = sync.OnceValues(func() (string, error) {
+	tool := filepath.Join(os.Getenv(binDirEnv), "orrery-fleet")
+	out, err := exec.Command("go", "build", "-o", tool, "../../scripts/delivery/fleet").CombinedOutput()
+	if err != nil {
+		return "", fmt.Errorf("build the fleet helper: %w\n%s", err, out)
 	}
-	for name, journey := range map[string]func(*testing.T, *fleetSite){
-		"Singleton":            fleetSingleton,
-		"Authority":            fleetAuthority,
-		"QueuedPermit":         fleetQueuedPermit,
-		"Distribution":         fleetDistribution,
-		"StaleCanary":          fleetStaleCanary,
-		"RestartAfterEffect":   fleetRestartAfterEffect,
-		"RestartBeforeEffect":  fleetRestartBeforeEffect,
-		"PermittedRestoration": fleetPermittedRestoration,
-		"RestorationRefused":   fleetRestorationRefused,
-		"RecoveryDecision":     fleetRecoveryDecision,
-		"PublishedPin":         fleetPublishedPin,
-		"Promotion":            fleetPromotion,
-		"DeadlineSurvives":     fleetDeadlineSurvives,
-		"Outage":               fleetOutage,
-		"Partition":            fleetPartition,
-		"WatchRequired":        fleetWatchRequired,
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			journey(t, newFleetSite(t, tool))
-		})
-	}
-}
+	return tool, nil
+})
 
-func fleetSingleton(t *testing.T, s *fleetSite) {
+func TestDeliveryFleetSingleton(t *testing.T) {
+	t.Parallel()
+	s := newFleetSite(t)
 	canary, controller := s.ready(t)
 	first := s.operation(fleetCanary, "op-canary", canary, fleetHealthy)
 	s.run(t, fleetCanary, first, "switch")
@@ -518,10 +511,10 @@ func fleetSingleton(t *testing.T, s *fleetSite) {
 	}
 
 	// Every request is repeated, as after a lost reply. The receipts come back and nothing is done again.
-	if again := s.publish(t, "2").want(t, "ready", 0); again.Built {
+	if again := s.publish(t).want(t, "ready", 0); again.Built {
 		t.Error("the package was built again")
 	}
-	if again := s.prepare(t, fleetCanary, "2", canary.Package, nil); again.Outcome != "installed" {
+	if again := s.prepare(t, fleetCanary, canary.Package, nil); again.Outcome != "installed" {
 		t.Error("the canary was prepared again")
 	}
 	s.run(t, fleetCanary, first, "switch").want(t, "healthy", 0)
@@ -537,7 +530,9 @@ func fleetSingleton(t *testing.T, s *fleetSite) {
 	s.run(t, fleetController, second, "switch").want(t, "refused", fleetStops).because(t, "another request")
 }
 
-func fleetAuthority(t *testing.T, s *fleetSite) {
+func TestDeliveryFleetAuthority(t *testing.T) {
+	t.Parallel()
+	s := newFleetSite(t)
 	canary, _ := s.ready(t)
 	// Never permitted, permitted until the intent is saved, and held after the intent is saved.
 	s.write(t, "0", fleetCanary, "allow")
@@ -570,8 +565,10 @@ func fleetAuthority(t *testing.T, s *fleetSite) {
 	s.wantEffects(t, map[string]int{"switch canary": 1})
 }
 
-// fleetQueuedPermit holds a second request behind the first until its permit has expired.
-func fleetQueuedPermit(t *testing.T, s *fleetSite) {
+// TestDeliveryFleetQueuedPermit holds a second request behind the first until its permit has expired.
+func TestDeliveryFleetQueuedPermit(t *testing.T) {
+	t.Parallel()
+	s := newFleetSite(t)
 	canary, _ := s.ready(t)
 	s.write(t, "", fleetCanary, "pause-early")
 	s.run(t, fleetCanary, s.operation(fleetCanary, "op-first", canary, fleetHealthy), "switch")
@@ -587,43 +584,45 @@ func fleetQueuedPermit(t *testing.T, s *fleetSite) {
 	s.wantEffects(t, map[string]int{"switch canary": 1})
 }
 
-func fleetDistribution(t *testing.T, s *fleetSite) {
+func TestDeliveryFleetDistribution(t *testing.T) {
+	t.Parallel()
+	s := newFleetSite(t)
 	s.add(t, "1")
 	s.add(t, "2")
 	s.install(t, "1")
-	pkg := s.publish(t, "2").want(t, "ready", 0)
+	pkg := s.publish(t).want(t, "ready", 0)
 	cached := []string{"cache", "orrery-2"}
 	s.remove(t, cached...)
-	s.prepare(t, fleetController, "2", pkg.Package, nil).want(t, "pending", fleetWaits).because(t, "cache")
+	s.prepare(t, fleetController, pkg.Package, nil).want(t, "pending", fleetWaits).because(t, "cache")
 	s.write(t, "sha256-tampered", cached...)
-	s.prepare(t, fleetController, "2", pkg.Package, nil).want(t, "stopped", fleetStops).because(t, "sha256-tampered")
+	s.prepare(t, fleetController, pkg.Package, nil).want(t, "stopped", fleetStops).because(t, "sha256-tampered")
 	s.wantEffects(t, map[string]int{"fetch": 0, "build controller": 0})
 	// Publishing again repairs the cache without a build.
 	s.remove(t, cached...)
-	s.publish(t, "2").want(t, "ready", 0)
+	s.publish(t).want(t, "ready", 0)
 
 	// A revision that would give the host another package is refused before anything is built.
 	s.evaluates(t, "2", fleetController, "1")
-	s.prepare(t, fleetController, "2", pkg.Package, nil).want(t, "stopped", fleetStops).because(t, "orrery-1")
+	s.prepare(t, fleetController, pkg.Package, nil).want(t, "stopped", fleetStops).because(t, "orrery-1")
 	s.evaluates(t, "2", fleetController, "2")
 	s.wantEffects(t, map[string]int{"build controller": 0})
 
 	s.write(t, "orrery: +1.0 KiB\nopenssh: 10.1 -> 10.2", "store", "nixos-controller-2", "diff")
-	diff := s.prepare(t, fleetController, "2", pkg.Package, nil).want(t, "stopped", fleetStops).because(t, "openssh")
+	diff := s.prepare(t, fleetController, pkg.Package, nil).want(t, "stopped", fleetStops).because(t, "openssh")
 	if !slices.Equal(diff.Diff.Unexpected, []string{"openssh"}) {
 		t.Errorf("unexpected changes %v", diff.Diff.Unexpected)
 	}
 	s.run(t, fleetController, s.operation(fleetController, "op-diff", diff, fleetHealthy), "switch").
 		want(t, "refused", fleetStops).because(t, "prepared")
 	// A decision names the diff it accepts.
-	s.prepare(t, fleetController, "2", pkg.Package, fields{"accept": "sha256:other"}).want(t, "stopped", fleetStops)
-	s.prepare(t, fleetController, "2", pkg.Package, fields{"accept": diff.Diff.Digest}).want(t, "ready", 0)
+	s.prepare(t, fleetController, pkg.Package, fields{"accept": "sha256:other"}).want(t, "stopped", fleetStops)
+	s.prepare(t, fleetController, pkg.Package, fields{"accept": diff.Diff.Digest}).want(t, "ready", 0)
 
 	// The canary can continue while the controller's host is away. Its confirmed work is reused when it returns.
 	s.write(t, "", "offline-controller")
 	input := fields{"configRef": fleetConfig("2"), "package": pkg.Package, "accept": diff.Diff.Digest}
 	s.run(t, fleetCanary, input, "on", fleetController, "prepare").want(t, "offline", fleetWaits)
-	s.prepare(t, fleetCanary, "2", pkg.Package, nil).want(t, "ready", 0)
+	s.prepare(t, fleetCanary, pkg.Package, nil).want(t, "ready", 0)
 	s.remove(t, "offline-controller")
 	back := s.run(t, fleetCanary, input, "on", fleetController, "prepare").want(t, "ready", 0)
 	if !back.Reused {
@@ -637,7 +636,9 @@ func fleetDistribution(t *testing.T, s *fleetSite) {
 	})
 }
 
-func fleetStaleCanary(t *testing.T, s *fleetSite) {
+func TestDeliveryFleetStaleCanary(t *testing.T) {
+	t.Parallel()
+	s := newFleetSite(t)
 	canary, controller := s.ready(t)
 	s.write(t, "", fleetCanary, "stale")
 	s.run(t, fleetCanary, s.operation(fleetCanary, "op-canary", canary, fleetExpires), "switch")
@@ -669,8 +670,10 @@ func fleetStaleCanary(t *testing.T, s *fleetSite) {
 	s.wantEffects(t, map[string]int{"switch canary": 1, "switch controller": 1})
 }
 
-// fleetRestartAfterEffect cuts the power after the system changed and before anyone learned of it.
-func fleetRestartAfterEffect(t *testing.T, s *fleetSite) {
+// TestDeliveryFleetRestartAfterEffect cuts the power after the system changed and before anyone learned of it.
+func TestDeliveryFleetRestartAfterEffect(t *testing.T) {
+	t.Parallel()
+	s := newFleetSite(t)
 	_, controller := s.ready(t)
 	s.write(t, "", fleetController, "pause-late")
 	op := s.operation(fleetController, "op-lost", controller, fleetHealthy)
@@ -691,8 +694,10 @@ func fleetRestartAfterEffect(t *testing.T, s *fleetSite) {
 	s.wantEffects(t, map[string]int{"switch controller": 1})
 }
 
-// fleetRestartBeforeEffect cuts the power with the profile changed and the system not.
-func fleetRestartBeforeEffect(t *testing.T, s *fleetSite) {
+// TestDeliveryFleetRestartBeforeEffect cuts the power with the profile changed and the system not.
+func TestDeliveryFleetRestartBeforeEffect(t *testing.T) {
+	t.Parallel()
+	s := newFleetSite(t)
 	_, controller := s.ready(t)
 	s.write(t, "", fleetController, "pause-early")
 	op := s.operation(fleetController, "op-partial", controller, fleetHealthy)
@@ -719,7 +724,9 @@ func fleetRestartBeforeEffect(t *testing.T, s *fleetSite) {
 	s.wantEffects(t, map[string]int{"switch controller": 2})
 }
 
-func fleetPermittedRestoration(t *testing.T, s *fleetSite) {
+func TestDeliveryFleetPermittedRestoration(t *testing.T) {
+	t.Parallel()
+	s := newFleetSite(t)
 	_, controller := s.ready(t)
 	s.write(t, "", fleetController, "broken-orrery-2")
 	op := s.operation(fleetController, "op-broken", controller, fleetExpires)
@@ -732,10 +739,15 @@ func fleetPermittedRestoration(t *testing.T, s *fleetSite) {
 	if got.Restoration.Outcome != "healthy" || got.Now.System != controller.Previous || !got.Now.Healthy {
 		t.Errorf("the previous system is not healthy: %+v %+v", got.Restoration, got.Now)
 	}
-	s.wantEffects(t, map[string]int{"switch controller nixos-controller-2": 1, "switch controller nixos-controller-1": 1})
+	s.wantEffects(
+		t,
+		map[string]int{"switch controller nixos-controller-2": 1, "switch controller nixos-controller-1": 1},
+	)
 }
 
-func fleetRestorationRefused(t *testing.T, s *fleetSite) {
+func TestDeliveryFleetRestorationRefused(t *testing.T) {
+	t.Parallel()
+	s := newFleetSite(t)
 	_, controller := s.ready(t)
 	s.write(t, "", fleetController, "broken-orrery-2")
 	op := s.operation(fleetController, "op-other", controller, fleetExpires)
@@ -755,8 +767,10 @@ func fleetRestorationRefused(t *testing.T, s *fleetSite) {
 	s.wantEffects(t, map[string]int{"switch controller": 1})
 }
 
-// fleetRecoveryDecision fails the controller with no permit to restore. The owner decides from the surviving host.
-func fleetRecoveryDecision(t *testing.T, s *fleetSite) {
+// TestDeliveryFleetRecoveryDecision fails the controller with no permit to restore. The owner decides from the surviving host.
+func TestDeliveryFleetRecoveryDecision(t *testing.T) {
+	t.Parallel()
+	s := newFleetSite(t)
 	_, controller := s.ready(t)
 	s.write(t, "", fleetController, "broken-orrery-2")
 	op := s.operation(fleetController, "op-down", controller, fleetExpires)
@@ -786,7 +800,9 @@ func fleetRecoveryDecision(t *testing.T, s *fleetSite) {
 	s.wantEffects(t, map[string]int{"switch controller": 2})
 }
 
-func fleetPublishedPin(t *testing.T, s *fleetSite) {
+func TestDeliveryFleetPublishedPin(t *testing.T) {
+	t.Parallel()
+	s := newFleetSite(t)
 	canary, _ := s.ready(t)
 	s.write(t, "1", fleetCanary, "probe-health")
 	s.run(t, fleetCanary, s.operation(fleetCanary, "op-canary", canary, fleetHealthy), "switch")
@@ -821,7 +837,8 @@ func fleetPublishedPin(t *testing.T, s *fleetSite) {
 	}
 }
 
-func fleetPromotion(t *testing.T, s *fleetSite) {
+func TestDeliveryFleetPromotion(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name, baseline, health string
 		within                 time.Duration
@@ -836,7 +853,7 @@ func fleetPromotion(t *testing.T, s *fleetSite) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			site := newFleetSite(t, s.tool)
+			site := newFleetSite(t)
 			canary, controller := site.ready(t)
 			site.write(t, c.baseline, fleetCanary, "probe-baseline")
 			site.write(t, c.health, fleetCanary, "probe-health")
@@ -866,8 +883,10 @@ func fleetPromotion(t *testing.T, s *fleetSite) {
 	}
 }
 
-// fleetDeadlineSurvives restarts the supervisor while it waits for evidence.
-func fleetDeadlineSurvives(t *testing.T, s *fleetSite) {
+// TestDeliveryFleetDeadlineSurvives restarts the supervisor while it waits for evidence.
+func TestDeliveryFleetDeadlineSurvives(t *testing.T) {
+	t.Parallel()
+	s := newFleetSite(t)
 	canary, _ := s.ready(t)
 	s.write(t, "75", fleetCanary, "probe-health")
 	op := s.operation(fleetCanary, "op-wait", canary, fleetExpires)
@@ -905,7 +924,9 @@ func (s *fleetSite) alerted(t *testing.T) fleetAnswer {
 	return s.until(t, fleetCanary, func(a fleetAnswer) bool { return a.Outcome != "armed" }, "watch-status", "watch-1")
 }
 
-func fleetOutage(t *testing.T, s *fleetSite) {
+func TestDeliveryFleetOutage(t *testing.T) {
+	t.Parallel()
+	s := newFleetSite(t)
 	_, controller := s.ready(t)
 	s.write(t, "", fleetController, "broken-orrery-2")
 	op := s.operation(fleetController, "op-down", controller, fleetExpires)
@@ -942,8 +963,10 @@ func fleetOutage(t *testing.T, s *fleetSite) {
 	}
 }
 
-// fleetPartition separates the hosts while the switch succeeds, with a restoration permit in place.
-func fleetPartition(t *testing.T, s *fleetSite) {
+// TestDeliveryFleetPartition separates the hosts while the switch succeeds, with a restoration permit in place.
+func TestDeliveryFleetPartition(t *testing.T) {
+	t.Parallel()
+	s := newFleetSite(t)
 	_, controller := s.ready(t)
 	op := s.operation(fleetController, "op-cut", controller, fleetExpires)
 	op["restore"] = fleetRestores(op, "schema-1")
@@ -965,7 +988,9 @@ func fleetPartition(t *testing.T, s *fleetSite) {
 	s.run(t, fleetCanary, nil, "watch-reconcile", "watch-1").want(t, "reconciled", 0)
 }
 
-func fleetWatchRequired(t *testing.T, s *fleetSite) {
+func TestDeliveryFleetWatchRequired(t *testing.T) {
+	t.Parallel()
+	s := newFleetSite(t)
 	_, controller := s.ready(t)
 	s.write(t, "", "receiver-down")
 	op := s.operation(fleetController, "op-alone", controller, fleetHealthy)

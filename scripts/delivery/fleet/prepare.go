@@ -13,9 +13,6 @@ import (
 	"strings"
 )
 
-// Constant patterns.
-//
-//nolint:gochecknoglobals // They are never assigned.
 var (
 	pinned       = regexp.MustCompile(`[0-9a-f]{40}`)
 	commit       = regexp.MustCompile(`^[0-9a-f]{40}$`)
@@ -65,7 +62,8 @@ func (h *host) hash(ctx context.Context, store, target string) (string, error) {
 	var found map[string]*struct {
 		NarHash string `json:"narHash"`
 	}
-	if err = json.Unmarshal([]byte(out), &found); err != nil {
+	err = json.Unmarshal([]byte(out), &found)
+	if err != nil {
 		return "", fmt.Errorf("read the path information of %s: %w", target, err)
 	}
 	if found[target] == nil {
@@ -94,7 +92,7 @@ func revisionOf(pkg string) string {
 
 // publish builds the package at most once and confirms that the cache holds the same content. Nix identifies equal
 // inputs by the path it evaluates, so a second configuration revision with the same package needs no build either.
-func (h *host) publish(ctx context.Context, r packageRequest) (answer, error) {
+func (h *host) publish(ctx context.Context, r packageRequest) (any, error) {
 	if !commit.MatchString(r.Revision) {
 		return nil, refuse("the revision %q is not a full commit", r.Revision)
 	}
@@ -177,7 +175,7 @@ type preparation struct {
 	Reused          bool    `json:"reused"`
 }
 
-func (h *host) prepare(ctx context.Context, r prepareRequest) (answer, error) {
+func (h *host) prepare(ctx context.Context, r prepareRequest) (any, error) {
 	key, err := digest([]any{r.ConfigRef, r.Package})
 	if err != nil {
 		return nil, err
@@ -209,14 +207,19 @@ func (h *host) prepare(ctx context.Context, r prepareRequest) (answer, error) {
 		return p, err
 	}
 	if !now.at(now.System) {
-		p.verdict = verdict{outcomeStopped, fmt.Sprintf("%s runs %s, but its profile is %s", h.name, now.System, now.Profile)}
+		p.verdict = verdict{
+			outcomeStopped,
+			fmt.Sprintf("%s runs %s, but its profile is %s", h.name, now.System, now.Profile),
+		}
 		return p, nil
 	}
 	p.Previous = now.System
-	if err = h.system(ctx, r, key, &p); err != nil {
+	err = h.system(ctx, r, key, &p)
+	if err != nil {
 		return nil, err
 	}
-	if err = save(h.record("prepared", key), p); err != nil {
+	err = save(h.record("prepared", key), p)
+	if err != nil {
 		return nil, err
 	}
 	return p, nil
@@ -254,6 +257,7 @@ func (h *host) distribute(ctx context.Context, r prepareRequest, key string) (ve
 		}
 	}
 	if _, err = h.realize(ctx, key+"-package", wanted); err != nil {
+		//nolint:nilerr // An unavailable cache is an answer that the caller waits on.
 		return verdict{outcomePending, "the package could not be fetched: " + err.Error()}, nil
 	}
 	if local, err = h.hash(ctx, "", wanted); err != nil {
@@ -358,7 +362,7 @@ type exposureAnswer struct {
 
 // exposure tells which hosts an ordinary switch from a published configuration would give a stopped package. A host
 // that cannot be read is at risk when its configuration says so.
-func (h *host) exposure(ctx context.Context, r exposureRequest) (answer, error) {
+func (h *host) exposure(ctx context.Context, r exposureRequest) (any, error) {
 	out := exposureAnswer{verdict: verdict{Outcome: "clear"}, AtRisk: []string{}}
 	for _, name := range slices.Sorted(maps.Keys(h.all)) {
 		would, err := h.evaluate(ctx, r.ConfigRef, h.all[name].Package)
@@ -367,7 +371,8 @@ func (h *host) exposure(ctx context.Context, r exposureRequest) (answer, error) 
 		}
 		e := exposed{Host: name, Would: would}
 		var got observed
-		if err = h.ask(ctx, name, &got, "observe"); err != nil {
+		err = h.ask(ctx, name, &got, "observe")
+		if err != nil {
 			e.Detail = err.Error()
 		}
 		e.Running = got.Now.Package
