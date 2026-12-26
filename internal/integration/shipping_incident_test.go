@@ -226,9 +226,11 @@ func TestShippingIncidentAlert(t *testing.T) {
 	}
 }
 
-// The controller is gone while it activates. A watch that needs nothing from
-// it tells the owner once. The controller comes back, learns of that delivery,
-// and files the stop it then finds under the same incident without a page. The
+// The controller is gone while it activates. The owner is told once by a watch
+// that needs nothing from it; that watch is driven for real in
+// delivery_fleet_test.go, not here. This test supplies the incident ID that
+// report would carry. The controller comes back, learns of that delivery, and
+// files the stop it then finds under the same incident without a page. The
 // report alone starts no restoration.
 func TestShippingIncidentOutage(t *testing.T) {
 	p := newDeliveryProject(t)
@@ -236,22 +238,13 @@ func TestShippingIncidentOutage(t *testing.T) {
 	daemon := p.startOrreryd(t, true, "--push-host", "127.0.0.1")
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	id, _, asked := p.installing(t, gate, true)
-	// The watch is armed with the identity that a stop of this effect will have.
+	// The owner's report carries the identity that a stop of this effect will have.
 	release := p.design(t, id).Releases[0]
 	incident := release.Attempts[0].OperationId + "/stopped/0"
 	killOrreryd(t, daemon)
 	asked.Close()
 	if _, err := p.client.Get("http://localhost/"); err == nil {
 		t.Fatal("the controller still answers")
-	}
-	watch := newPushEndpoint(t)
-	res, err := watch.server.Client().Post(watch.server.URL, "text/plain", strings.NewReader(incident))
-	if err != nil {
-		t.Fatal(err)
-	}
-	res.Body.Close()
-	if got := string(nextPush(t, watch).body); got != incident {
-		t.Fatalf("the independent receiver holds %q", got)
 	}
 
 	daemon = p.startOrreryd(t, true, "--push-host", "127.0.0.1")
@@ -286,7 +279,7 @@ func TestShippingIncidentOutage(t *testing.T) {
 	if open := p.inbox(t); len(open) != 1 || open[0].Id != d.Incidents[0].Alert || !open[0].Quiet {
 		t.Fatalf("want one quiet record: %v", open)
 	}
-	if len(d.Releases[0].Attempts) != 1 || len(phone.requests) != 0 || len(watch.requests) != 0 {
+	if len(d.Releases[0].Attempts) != 1 || len(phone.requests) != 0 {
 		t.Fatalf("want no restoration and no second page: %v", d.Releases[0].Attempts)
 	}
 	runs(t, p.target, "[]")
