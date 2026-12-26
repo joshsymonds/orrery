@@ -21,6 +21,7 @@ import io.github.joshsymonds.orrery.api.LiveStreams
 import io.github.joshsymonds.orrery.api.LocalLiveStreams
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Quiescence
+import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.awaitUntilAfterIdle
 import io.github.joshsymonds.orrery.gen.orrery.v1.Alert
@@ -38,6 +39,7 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.WatchResponse
 import io.github.joshsymonds.orrery.mainThreadComposeRule
 import io.github.joshsymonds.orrery.push.PushNotifier
 import java.nio.ByteBuffer
+import java.util.concurrent.CountDownLatch
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -101,7 +103,8 @@ class LiveStreamsDroidTest {
      */
     private fun showInbox(phone: Phone) {
         composeRule.mainClock.autoAdvance = false
-        serve(phone.server)
+        val release = CountDownLatch(1)
+        serve(phone.server, release)
         composeRule.setContent {
             CompositionLocalProvider(LocalLifecycleOwner provides phone.owner, LocalLiveStreams provides phone.streams) {
                 LaunchedEffect(phone.streams, phone.owner) {
@@ -116,6 +119,12 @@ class LiveStreamsDroidTest {
                 )
             }
         }
+        // Drain the streams' startup refresh and the screen's collector before the first answer can land.
+        try {
+            composeRule.waitForIdle()
+        } finally {
+            release.countDown()
+        }
         awaitDrawn("the first answer draws the pane") {
             countNodes(hasAnyAncestor(hasTestTag(ALPHA_TAG)) and hasTestTag(PANE_TAG)) == 1
         }
@@ -125,6 +134,7 @@ class LiveStreamsDroidTest {
                 phone.server.callsTo(SESSIONS_LIST) == 1
         }
         settle()
+        assertEquals(ROW_LISTS.associateWith { 1 }, phone.server.rowListCallsSince(emptyMap()))
     }
 
     /** Stops the phone's lifecycle, so its streams close and the foreground is reported out, and waits for that report. */
@@ -203,13 +213,16 @@ class LiveStreamsDroidTest {
     }
 
     /**
-     * The screen's reads, answered: a host that is reachable unless [reachable] says otherwise, one pane in alpha, and a
+     * The screen's reads, answered: a reachable host, one pane in alpha, and a
      * session list at [CURSOR_SEQ], the seq the streams resume their events from.
      */
-    private fun serve(server: FakeOrreryServer, reachable: Boolean = true) {
-        server.respond(HOST_STATUS, hostStatus(reachable))
+    private fun serve(server: FakeOrreryServer, release: CountDownLatch) {
+        server.respond(HOST_STATUS, hostStatus(reachable = true))
         server.respond(LIST_HEADLESS, ListHeadlessResponse.getDefaultInstance())
-        server.respond(PANES_LIST, PanesListResponse.newBuilder().addPanes(pane()).build())
+        server.route(PANES_LIST) {
+            release.await()
+            Reply.Message(PanesListResponse.newBuilder().addPanes(pane()).build(), 0)
+        }
         server.respond(
             SESSIONS_LIST,
             ListResponse.newBuilder()
