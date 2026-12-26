@@ -2746,8 +2746,8 @@ JSON
 - `after` is one run this long from now, such as `10d`, `2w` or `1d12h`. Days and weeks keep the time of day across a
   clock change. The answer shows the time it resolved to.
 - `cron` is five fields (minute, hour, day of month, month, day of week) and recurs until the schedule is paused or
-  cancelled. When the clocks change, a match in the skipped hour is not run
-  and one in the repeated hour runs twice. Pick another hour for a run that must happen exactly once.
+  cancelled. When the clocks change, a match in the skipped hour is not run and one in the repeated hour runs twice.
+  Pick another hour for a run that must happen exactly once.
 - The time zone is an IANA name. Without one the controller's own zone is stored, so a later change of the machine's
   zone does not move the schedule.
 
