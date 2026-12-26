@@ -88,6 +88,47 @@ public  final class SchedulesListRequest extends
     bitField0_ = (bitField0_ & ~0x00000001);
   }
 
+  public static final int TRIM_ENDED_FIELD_NUMBER = 2;
+  private boolean trimEnded_;
+  /**
+   * <pre>
+   * Set by the page's list of every project. It keeps the schedules still to run or paused, and the newest 20 that ended, by
+   * creation. Other lists get every schedule. It is ignored when project is set.
+   * </pre>
+   *
+   * <code>bool trim_ended = 2 [json_name = "trimEnded"];</code>
+   * @return The trimEnded.
+   */
+  @java.lang.Override
+  public boolean getTrimEnded() {
+    return trimEnded_;
+  }
+  /**
+   * <pre>
+   * Set by the page's list of every project. It keeps the schedules still to run or paused, and the newest 20 that ended, by
+   * creation. Other lists get every schedule. It is ignored when project is set.
+   * </pre>
+   *
+   * <code>bool trim_ended = 2 [json_name = "trimEnded"];</code>
+   * @param value The trimEnded to set.
+   */
+  private void setTrimEnded(boolean value) {
+    
+    trimEnded_ = value;
+  }
+  /**
+   * <pre>
+   * Set by the page's list of every project. It keeps the schedules still to run or paused, and the newest 20 that ended, by
+   * creation. Other lists get every schedule. It is ignored when project is set.
+   * </pre>
+   *
+   * <code>bool trim_ended = 2 [json_name = "trimEnded"];</code>
+   */
+  private void clearTrimEnded() {
+
+    trimEnded_ = false;
+  }
+
   public static io.github.joshsymonds.orrery.gen.orrery.v1.SchedulesListRequest parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -260,6 +301,49 @@ public  final class SchedulesListRequest extends
       return this;
     }
 
+    /**
+     * <pre>
+     * Set by the page's list of every project. It keeps the schedules still to run or paused, and the newest 20 that ended, by
+     * creation. Other lists get every schedule. It is ignored when project is set.
+     * </pre>
+     *
+     * <code>bool trim_ended = 2 [json_name = "trimEnded"];</code>
+     * @return The trimEnded.
+     */
+    @java.lang.Override
+    public boolean getTrimEnded() {
+      return instance.getTrimEnded();
+    }
+    /**
+     * <pre>
+     * Set by the page's list of every project. It keeps the schedules still to run or paused, and the newest 20 that ended, by
+     * creation. Other lists get every schedule. It is ignored when project is set.
+     * </pre>
+     *
+     * <code>bool trim_ended = 2 [json_name = "trimEnded"];</code>
+     * @param value The trimEnded to set.
+     * @return This builder for chaining.
+     */
+    public Builder setTrimEnded(boolean value) {
+      copyOnWrite();
+      instance.setTrimEnded(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Set by the page's list of every project. It keeps the schedules still to run or paused, and the newest 20 that ended, by
+     * creation. Other lists get every schedule. It is ignored when project is set.
+     * </pre>
+     *
+     * <code>bool trim_ended = 2 [json_name = "trimEnded"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearTrimEnded() {
+      copyOnWrite();
+      instance.clearTrimEnded();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.SchedulesListRequest)
   }
   @java.lang.Override
@@ -278,9 +362,11 @@ public  final class SchedulesListRequest extends
           java.lang.Object[] objects = new java.lang.Object[] {
             "bitField0_",
             "project_",
+            "trimEnded_",
           };
           java.lang.String info =
-              "\u0000\u0001\u0000\u0001\u0001\u0001\u0001\u0000\u0000\u0000\u0001\u1009\u0000";
+              "\u0000\u0002\u0000\u0001\u0001\u0002\u0002\u0000\u0000\u0000\u0001\u1009\u0000\u0002" +
+              "\u0007";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

@@ -797,7 +797,10 @@ func (x *SchedulesCreateResponse) GetSchedule() *Schedule {
 type SchedulesListRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The project. Unset, an owner's client gets the schedules of every project, and a conversation gets its own project's.
-	Project       *ScheduleProject `protobuf:"bytes,1,opt,name=project,proto3" json:"project,omitempty"`
+	Project *ScheduleProject `protobuf:"bytes,1,opt,name=project,proto3" json:"project,omitempty"`
+	// Set by the page's list of every project. It keeps the schedules still to run or paused, and the newest 20 that ended, by
+	// creation. Other lists get every schedule. It is ignored when project is set.
+	TrimEnded     bool `protobuf:"varint,2,opt,name=trim_ended,json=trimEnded,proto3" json:"trim_ended,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -837,6 +840,13 @@ func (x *SchedulesListRequest) GetProject() *ScheduleProject {
 		return x.Project
 	}
 	return nil
+}
+
+func (x *SchedulesListRequest) GetTrimEnded() bool {
+	if x != nil {
+		return x.TrimEnded
+	}
+	return false
 }
 
 // SchedulesListResponse carries the schedules.
@@ -1636,9 +1646,11 @@ const file_orrery_v1_schedules_proto_rawDesc = "" +
 	"\toverrides\x18\x06 \x01(\v2\x1c.orrery.v1.ScheduleOverridesR\toverrides\x12\x0e\n" +
 	"\x02id\x18\a \x01(\tR\x02id\"J\n" +
 	"\x17SchedulesCreateResponse\x12/\n" +
-	"\bschedule\x18\x01 \x01(\v2\x13.orrery.v1.ScheduleR\bschedule\"L\n" +
+	"\bschedule\x18\x01 \x01(\v2\x13.orrery.v1.ScheduleR\bschedule\"k\n" +
 	"\x14SchedulesListRequest\x124\n" +
-	"\aproject\x18\x01 \x01(\v2\x1a.orrery.v1.ScheduleProjectR\aproject\"\x80\x01\n" +
+	"\aproject\x18\x01 \x01(\v2\x1a.orrery.v1.ScheduleProjectR\aproject\x12\x1d\n" +
+	"\n" +
+	"trim_ended\x18\x02 \x01(\bR\ttrimEnded\"\x80\x01\n" +
 	"\x15SchedulesListResponse\x121\n" +
 	"\tschedules\x18\x01 \x03(\v2\x13.orrery.v1.ScheduleR\tschedules\x124\n" +
 	"\aproject\x18\x02 \x01(\v2\x1a.orrery.v1.ScheduleProjectR\aproject\"e\n" +

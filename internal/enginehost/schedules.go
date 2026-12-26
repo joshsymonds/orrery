@@ -85,6 +85,11 @@ type Schedules struct {
 	// mu is held from the read of a schedule to the write that follows it, so an edit and a start never cross.
 	mu   sync.Mutex
 	kick chan struct{}
+	// starting holds the starts that passes began, so that Run returns only once they have ended.
+	starting sync.WaitGroup
+	// flightMu guards inFlight, the schedules whose scheduled start is under way, so that a pass does not begin another.
+	flightMu sync.Mutex
+	inFlight map[string]bool
 }
 
 // NewSchedules returns the Schedules that cfg describes.
@@ -95,11 +100,11 @@ func NewSchedules(cfg SchedulesConfig) *Schedules {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.New(slog.DiscardHandler)
 	}
-	return &Schedules{cfg: cfg, kick: make(chan struct{}, 1)}
+	return &Schedules{cfg: cfg, kick: make(chan struct{}, 1), inFlight: map[string]bool{}}
 }
 
-// Run makes a pass at once, and then one each time a run is due, a schedule changes, or scheduleRecheck passes with a run
-// planned. It returns once ctx ends and the pass under way is done.
+// Run makes a pass at once, and then one each time a run is due, a schedule changes, a start launches a run, or
+// scheduleRecheck passes with a run planned. It returns once ctx ends and the starts under way have ended.
 func (s *Schedules) Run(ctx context.Context) {
 	for {
 		next := s.pass(ctx)
@@ -113,6 +118,7 @@ func (s *Schedules) Run(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			stop()
+			s.starting.Wait()
 			return
 		case <-s.kick:
 		case <-fire:
@@ -130,26 +136,48 @@ func (s *Schedules) changed() {
 }
 
 // pass starts every run that is due and returns when the next pass is needed, or the zero time when nothing is planned.
-// The runs start side by side, so one that waits for its host holds up no other.
+// Each start runs in its own goroutine and pass does not wait for it, so a run that waits for its host holds up no other
+// run that comes due meanwhile. A start that launches a run asks for a pass, which reads the due times again. A run that is
+// still due is held up, and is tried again after scheduleRecheck.
 func (s *Schedules) pass(ctx context.Context) time.Time {
 	due, next := s.planned(ctx)
-	var starts sync.WaitGroup
 	for _, id := range due {
-		starts.Go(func() {
-			if err := s.start(ctx, id, ""); err != nil && !errors.Is(err, errNotDue) && ctx.Err() == nil {
+		if !s.begin(id) {
+			continue
+		}
+		s.starting.Go(func() {
+			launched, err := s.start(ctx, id, "")
+			s.end(id)
+			if launched {
+				s.changed()
+			}
+			if err != nil && !errors.Is(err, errNotDue) && ctx.Err() == nil {
 				s.cfg.Logger.WarnContext(ctx, "scheduled run waits", "schedule", id, "err", err)
 			}
 		})
 	}
-	starts.Wait()
-	if len(due) == 0 {
-		return next
-	}
-	// The starts moved their schedules on. A run that is still due is held up, or has come due meanwhile.
-	if due, next = s.planned(ctx); len(due) > 0 {
+	if len(due) > 0 {
 		next = soonerOf(next, s.cfg.Clock.Now().Add(scheduleRecheck))
 	}
 	return next
+}
+
+// begin marks the scheduled start of schedule id as under way. It reports false when one already is.
+func (s *Schedules) begin(id string) bool {
+	s.flightMu.Lock()
+	defer s.flightMu.Unlock()
+	if s.inFlight[id] {
+		return false
+	}
+	s.inFlight[id] = true
+	return true
+}
+
+// end marks the scheduled start of schedule id as over.
+func (s *Schedules) end(id string) {
+	s.flightMu.Lock()
+	defer s.flightMu.Unlock()
+	delete(s.inFlight, id)
 }
 
 // planned returns the schedules with a run due, and when the next one after them is due.
@@ -181,13 +209,14 @@ var errNotDue = errors.New("no run is due")
 // start starts the due run of schedule id, or the manual run that session names when session is not empty. A manual run
 // takes the place of a run that is already due, so the owner who starts a held-up run by hand gets one conversation.
 //
-// The host is asked before the lock is taken, since it may take scheduledPlaceWait to answer, and the answer is dropped
-// when the schedule has changed meanwhile.
-func (s *Schedules) start(ctx context.Context, id, session string) error {
+// The host is asked before the lock is taken, since it may take scheduledPlaceWait to answer, and so is the run's work out,
+// since catching up a schedule that was off for long takes a while. The answers are dropped when the schedule has changed
+// meanwhile. launched reports whether the run started a conversation.
+func (s *Schedules) start(ctx context.Context, id, session string) (bool, error) {
 	for {
 		row, state, err := s.read(ctx, id)
 		if err != nil {
-			return err
+			return false, err
 		}
 		wait := scheduledPlaceWait
 		if session != "" {
@@ -195,13 +224,25 @@ func (s *Schedules) start(ctx context.Context, id, session string) error {
 		}
 		selection, placeErr := s.place(ctx, state, row.ProjectDir, wait)
 		if ctx.Err() != nil {
-			return fmt.Errorf("start run: %w", ctx.Err())
+			return false, fmt.Errorf("start run: %w", ctx.Err())
 		}
-		again, err := s.startAt(ctx, row.Version, id, session, selection, placeErr)
+		prepared, prepErr := launchOf(row, state, s.cfg.Clock.Now(), session)
+		again, launched, err := s.startAt(ctx, row.Version, id, session, scheduleAttempt{
+			selection: selection, placeErr: placeErr, launch: prepared, launchErr: prepErr,
+		})
 		if !again {
-			return err
+			return launched, err
 		}
 	}
+}
+
+// scheduleAttempt is what a start works out before it takes the lock: the selection the run uses and why the host refused it, and
+// the run and schedule the launch writes and why they could not be worked out.
+type scheduleAttempt struct {
+	selection schedule.Selection
+	placeErr  error
+	launch    store.ScheduleLaunch
+	launchErr error
 }
 
 // place resolves what the next run of state uses and reports why a conversation could not start with it, giving its host
@@ -226,40 +267,40 @@ func (s *Schedules) place(
 	return resolved, nil
 }
 
-// startAt starts the run with selection, which placeErr judged at version. It asks for another try when the schedule is
-// no longer at version.
+// startAt starts the run that a judged at version. Its results are whether to try again, because the schedule is no longer
+// at version, whether it launched a conversation, and the error.
 func (s *Schedules) startAt(
-	ctx context.Context, version int64, id, session string, selection schedule.Selection, placeErr error,
-) (again bool, err error) {
+	ctx context.Context, version int64, id, session string, a scheduleAttempt,
+) (bool, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	row, state, err := s.read(ctx, id)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	if row.Version != version {
-		return true, nil
+		return true, false, nil
 	}
 	manual := session != ""
 	if started, refusal := s.startable(ctx, row, state, session); started || refusal != nil {
-		return false, refusal
+		return false, false, refusal
 	}
 	switch {
-	case manual && placeErr != nil:
-		return false, refuse(connect.CodeFailedPrecondition, placeErr.Error())
-	case placeErr != nil:
-		return false, s.holdUp(ctx, row, state, placeErr)
+	case manual && a.placeErr != nil:
+		return false, false, refuse(connect.CodeFailedPrecondition, a.placeErr.Error())
+	case a.placeErr != nil:
+		return false, false, s.holdUp(ctx, row, state, a.placeErr)
 	}
-	launched, err := s.launch(ctx, row, state, session, selection)
+	launch, err := s.launch(ctx, state, a)
 	switch {
 	case err != nil && (manual || stopping(err)):
-		return false, err
+		return false, false, err
 	case err != nil:
-		return false, s.holdUp(ctx, row, state, err)
-	case launched.Due != 0 && state.Problem != "":
+		return false, false, s.holdUp(ctx, row, state, err)
+	case launch.Run.Due != 0 && state.Problem != "":
 		s.withdraw(ctx, state)
 	}
-	return false, nil
+	return false, true, nil
 }
 
 // startable refuses a scheduled run that is not due, any run of a cancelled schedule, and a run by hand in a session that
@@ -286,27 +327,25 @@ func (s *Schedules) startable(
 	return found, nil
 }
 
-// launch starts the conversation of a run of row with selection, and returns the run. session names the conversation of a
-// run started by hand.
-func (s *Schedules) launch(
-	ctx context.Context, row store.Schedule, state schedule.State, session string, selection schedule.Selection,
-) (store.ScheduleRun, error) {
-	launch, err := launchOf(row, state, s.cfg.Clock.Now(), session)
-	if err != nil {
-		return launch.Run, err
+// launch starts the conversation of the run a works out, with its selection, and returns the run. The caller holds s.mu.
+func (s *Schedules) launch(ctx context.Context, state schedule.State, a scheduleAttempt) (store.ScheduleLaunch, error) {
+	launch := a.launch
+	if a.launchErr != nil {
+		return launch, a.launchErr
 	}
+	selection := a.selection
 	launch.Run.Host, launch.Run.Dir = selection.Host, selection.Dir
 	launch.Run.Harness, launch.Run.Model = selection.Harness, selection.Model
 	// The write may land after a caller has gone, and an edit in between would be lost. So the lock is held until it has.
-	_, err = s.cfg.Starter.Start(context.WithoutCancel(ctx), StartRequest{
+	_, err := s.cfg.Starter.Start(context.WithoutCancel(ctx), StartRequest{
 		ID: launch.Run.Session, Host: selection.Host, Dir: selection.Dir, Harness: selection.Harness,
 		Model: selection.Model, Effort: selection.Effort, Title: state.Title, Prompt: state.Prompt,
 		With: []store.EngineOp{launch},
 	})
 	if err != nil {
-		return launch.Run, fmt.Errorf("start conversation: %w", err)
+		return launch, fmt.Errorf("start conversation: %w", err)
 	}
-	return launch.Run, nil
+	return launch, nil
 }
 
 // stopping reports whether err says that orreryd is ending, so that the next one starts the run.

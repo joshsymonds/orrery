@@ -2775,12 +2775,14 @@ A crash before the write leaves the run due. A crash after it leaves the convers
 Neither starts a second one.
 
 - A one-shot that came due while `orreryd` was away runs once it is back, and is then `completed`.
-- A recurring schedule that missed matches starts one conversation for the latest of them. Its `missed` counts the
-  others, which are not run (`schedule.Timing.Catch`).
+- A recurring schedule that missed matches starts one conversation for the latest of them. Its `missed` counts every
+  match after the one that was due, up to and including the latest, which the conversation stands in for
+  (`schedule.Timing.Catch`).
 - A due run waits up to 15 seconds for its host. When the host does not answer, the directory is not there, or Orrery
   does not accept the host, harness or model, the run stays due. The schedule shows the `problem`, the owner gets one
-  notice for each cause, and the run is tried again every minute. It never runs elsewhere. Fixing the cause, or
-  overriding the selection, lets it start (`enginehost.Schedules.Run`, `enginehost.Manager.CheckSelection`).
+  notice for each cause, and the run is tried again every minute. It never runs elsewhere. A run that waits this way
+  holds up no other: a run that comes due meanwhile starts on time. Fixing the cause, or overriding the selection, lets
+  it start (`enginehost.Schedules.Run`, `enginehost.Schedules.pass`, `enginehost.Manager.CheckSelection`).
 - Orrery does not ask the provider whether it still offers a model. A run whose model only the provider refuses starts,
   and its conversation fails and tells the owner as any other does. The occurrence is spent. Override the model, then use
   run now or give the schedule new timing.
@@ -2798,7 +2800,9 @@ Neither starts a second one.
 
 `orreryd` verifies the caller (`enginehost.Schedules.List`). A conversation reaches its own project's schedules. Another
 project's id answers `not_found`, as an unknown id does, and a caller whose claim cannot be verified gets nothing. The
-owner reaches every project, and a list with no project returns all of them, each naming its own. An unmanaged
+owner reaches every project, and a list with no project returns all of them, each naming its own. With `trim_ended` set,
+a list of every project keeps the schedules still to run or paused and the 20 newest that ended, by creation
+(`enginehost.trimEnded`). An unmanaged
 conversation in a tmux pane is known by its pane. On another host, that host's node checks the caller as the controller
 checks its own (`hostrelay.VerifiedPaneHost`). The owner's shell outside tmux works on the controller only.
 
