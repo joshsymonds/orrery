@@ -17,6 +17,8 @@ type run struct {
 	state State
 	// saved is the State as the controller last recorded it.
 	saved State
+	// freshened holds the stages, by position, whose earlier destinations were verified again in this pass.
+	freshened map[int]bool
 }
 
 // load starts a run on a copy of state.
@@ -121,6 +123,9 @@ func (r *run) advance(ctx context.Context) error {
 	for _, stage := range r.due() {
 		for _, e := range stage {
 			if err := r.settle(ctx, e); err != nil {
+				if errors.Is(err, errHeld) {
+					return nil
+				}
 				return err
 			}
 			if r.state.Stop != nil {
@@ -132,6 +137,51 @@ func (r *run) advance(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// errHeld ends a pass that must not write, because an earlier destination was not confirmed healthy again.
+var errHeld = errors.New("rollout: an earlier destination is not verified again, so nothing is written")
+
+// fresh is called once a write is permitted and before it happens. Where time has passed since the destinations of the
+// earlier stages were last verified, it verifies them again, once for each stage in a pass. A contradiction stops the
+// rollout at that destination, and an unknown result waits. Either way errHeld ends the pass before anything is written.
+func (r *run) fresh(ctx context.Context, e *Effect) error {
+	if e.Action != Publish {
+		return nil
+	}
+	index := r.stageIndex(e.Destination)
+	if index <= 0 || r.freshened[index] {
+		return nil
+	}
+	if r.freshened == nil {
+		r.freshened = map[int]bool{}
+	}
+	r.freshened[index] = true
+	for _, stage := range r.state.Plan.Stages[:index] {
+		for _, d := range stage.Destinations {
+			x := r.state.effect(Publish, d.ID)
+			if x == nil || x.health() != Healthy || !r.now().After(x.Verifications[len(x.Verifications)-1].EndedAt) {
+				continue
+			}
+			if err := r.verify(ctx, x); err != nil {
+				return err
+			}
+			if r.state.Stop != nil || x.health() != Healthy {
+				return errHeld
+			}
+		}
+	}
+	return nil
+}
+
+// stageIndex returns the position of the stage that holds the destination, or -1.
+func (r *run) stageIndex(destination string) int {
+	for i, stage := range r.state.Plan.Stages {
+		if slices.ContainsFunc(stage.Destinations, func(d Destination) bool { return d.ID == destination }) {
+			return i
+		}
+	}
+	return -1
 }
 
 // due returns the effects to carry out, by stage. A requested rollback replaces everything that was left to publish.
@@ -224,7 +274,7 @@ func (r *run) cannot(ctx context.Context, e *Effect, err error) error {
 	var refusal *RefusalError
 	var failed *hookError
 	switch {
-	case errors.As(err, &failed):
+	case errors.As(err, &failed), errors.Is(err, errHeld):
 		return err
 	case errors.Is(err, publication.ErrUncertain):
 		return r.stop(ctx, e, Unknown, err.Error())
@@ -291,6 +341,9 @@ func (r *run) permit(ctx context.Context, e *Effect, step Step, before string) (
 				Needs: []string{approval},
 			}
 		}
+	}
+	if stale := r.fresh(ctx, e); stale != nil {
+		return nil, stale
 	}
 	if !given.Expires.IsZero() && !r.now().Before(given.Expires) {
 		return nil, &RefusalError{Reason: "the permit expired at " + given.Expires.UTC().Format(time.RFC3339)}
