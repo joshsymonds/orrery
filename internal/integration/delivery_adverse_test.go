@@ -384,6 +384,7 @@ func TestDeliveryJ12(t *testing.T) {
 	d := p.ship(t)
 	d.act(t, "missing", "wait", fields{"event": "phone", "detail": "missing observation"})
 	d.finish(t, "done", "Device outstanding")
+	p.returned(t, d.Session)
 	p.control(t, "phone", "signal", fields{"event": "phone", "detail": "owner saw null"})
 	d = p.next(t, "Director", "phone")
 	obs := d.act(t, "contrary", "observe", fields{"text": "Owner saw null on phone", "blueprints": []string{"empty"}})
