@@ -2,6 +2,7 @@
 // everything typed still there. While an answer to a new schedule is missing, the form holds what was sent and offers only
 // to send the same again, under the same id, so it is saved once whichever of the two landed.
 
+import { Code } from "@connectrpc/connect";
 import type { JSX } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 
@@ -93,7 +94,10 @@ export function ScheduleForm({ client, target, hosts, sheet, onSaved, onClose }:
       onSaved(outcome.answer.schedule);
       return;
     }
-    if (edited !== null) {
+    // Only a conflict answer, a refusal with FailedPrecondition, takes the version the schedule has now: the form then says it
+    // changed and the next Save sends that version. Any other outcome keeps the version it was opened at, so a retry that
+    // would overwrite a change made meanwhile is refused with the conflict instead.
+    if (edited !== null && outcome.kind === "refused" && outcome.code === Code.FailedPrecondition) {
       await client.get({ id: edited.id }).then(({ schedule }) => { version.current = schedule?.version ?? version.current; }, () => undefined);
     }
     setSaving(false);

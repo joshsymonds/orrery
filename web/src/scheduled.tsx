@@ -73,25 +73,42 @@ function Line({ schedule, now, open, onToggle, ...rest }: ScheduledProps & { sch
   );
 }
 
+// pendingStarts holds, by schedule, the id of a Run now press that no answer has settled, so the next press of it starts no
+// second conversation. It lives beyond the line, which is drawn only while unfolded.
+const pendingStarts = new Map<string, string>();
+
+// merged holds the runs already read and takes what a read answers in their place, newest first. A read never drops a run
+// that an earlier read brought, so a run a later page or list read does not name is kept.
+function merged(held: readonly ScheduleRun[], read: readonly ScheduleRun[]): ScheduleRun[] {
+  const numbers = new Set(read.map(({ number }) => number));
+  return [...read, ...held.filter(({ number }) => !numbers.has(number))].sort((a, b) => (a.number < b.number ? 1 : a.number > b.number ? -1 : 0));
+}
+
 function Detail({ schedule, client, book, onEdit, onOpenRun }: Omit<ScheduledProps, "now" | "open" | "onToggle"> & { schedule: Schedule }): JSX.Element {
   const { id, status, effective, overrides } = schedule;
   const [busy, setBusy] = useState(false);
   const [sure, setSure] = useState(false);
   const [note, setNote] = useState("");
   const [older, setOlder] = useState<ScheduleRun[]>([]);
-  // One press of Run now keeps its conversation's id until it is answered, so a press after no answer starts no second one.
-  const session = useRef("");
+  const [reading, setReading] = useState(false);
+  // The read of an earlier page in flight, if any. A second press while it is in flight starts no second read.
+  const paging = useRef<AbortController | null>(null);
 
-  // The list carries the newest run alone. The rest are read when the line unfolds and when a run is added.
+  // The list carries the newest run alone, and each list read brings a new schedule. The earlier runs are read again then,
+  // so one that has since finished, failed or needs the owner shows it.
   useEffect(() => {
     if (schedule.runCount === 0n) return;
     const cancel = new AbortController();
     void client.get({ id }, { signal: cancel.signal }).then(
-      ({ runs }) => { if (!cancel.signal.aborted) setOlder(runs); },
+      ({ runs }) => { if (!cancel.signal.aborted) setOlder((previous) => merged(previous, runs)); },
       () => { if (!cancel.signal.aborted) setNote("The earlier runs could not be read."); },
     );
     return () => cancel.abort();
-  }, [client, id, schedule.runCount]);
+  }, [client, id, schedule]);
+  useEffect(() => () => {
+    paging.current?.abort();
+    paging.current = null;
+  }, []);
   const latest = schedule.latestRun;
   const runs = latest === undefined ? older : [latest, ...older.filter((run) => run.number !== latest.number)];
   const oldest = runs.at(-1)?.number ?? 0n;
@@ -111,14 +128,24 @@ function Detail({ schedule, client, book, onEdit, onOpenRun }: Omit<ScheduledPro
     return outcome.kind !== "unknown";
   };
   const runNow = async () => {
-    session.current ||= newStartId();
-    if (await write(() => client.runNow({ id, session: session.current }))) session.current = "";
+    const session = pendingStarts.get(id) ?? newStartId();
+    pendingStarts.set(id, session);
+    if (await write(() => client.runNow({ id, session }))) pendingStarts.delete(id);
   };
   const readOlder = () => {
-    void client.get({ id, runsBefore: oldest }).then(
-      (answer) => setOlder((previous) => [...previous, ...answer.runs]),
-      () => setNote("The earlier runs could not be read."),
-    );
+    if (paging.current !== null) return;
+    const cancel = new AbortController();
+    paging.current = cancel;
+    setReading(true);
+    void client.get({ id, runsBefore: oldest }, { signal: cancel.signal }).then(
+      (answer) => { if (!cancel.signal.aborted) setOlder((previous) => merged(previous, answer.runs)); },
+      () => { if (!cancel.signal.aborted) setNote("The earlier runs could not be read."); },
+    ).finally(() => {
+      if (paging.current === cancel) {
+        paging.current = null;
+        setReading(false);
+      }
+    });
   };
   const button = (label: string, icon: IconName, run: () => void) => (
     <button type="button" class="btn" disabled={busy} onClick={run}>
@@ -166,7 +193,7 @@ function Detail({ schedule, client, book, onEdit, onOpenRun }: Omit<ScheduledPro
           <ul>
             {runs.map((run) => <Run key={run.session} run={run} zone={schedule.timing?.timeZone ?? ""} open={onOpenRun(run)} />)}
           </ul>
-          {older.length > 0 && oldest > 1n && <button type="button" class="link" onClick={readOlder}>Show earlier</button>}
+          {older.length > 0 && oldest > 1n && <button type="button" class="link" disabled={reading} onClick={readOlder}>Show earlier</button>}
         </div>
       )}
       {status !== "cancelled" && (
