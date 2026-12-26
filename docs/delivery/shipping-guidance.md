@@ -1,6 +1,6 @@
 # Release guidance
 
-[Shipping](shipping.md) · Running behavior, 25 December 2026. The design is in
+[Shipping](shipping.md) · Running behavior, 26 December 2026. The design is in
 [Which instructions travel with a Release](project-publishers.md#which-instructions-travel-with-a-release).
 
 A project can explain its own delivery in `.orrery/delivery.md`. When a Release gets its first Shipper, Orrery selects
@@ -40,6 +40,7 @@ The brief names the documents. Part `guidance` has the texts, with their commits
 
 ```json
 {"refreshGuidance":{"reason":"Main replaced the trigger","reassess":["/srv/everyone/app"]}}
+{"refreshGuidance":{"reason":"The dispatch takes the same input","resume":["service:api"]}}
 {"refreshGuidance":{"path":"docs/deploy.md","use":"branch","reason":"The new workflow is on this branch"}}
 {"refreshGuidance":{"path":"docs/deploy.md","text":"Dispatch blue, then green.","reason":"Both edits apply"}}
 {"refreshGuidance":{"path":"RELEASE.md","reason":"It covers the announcement"}}
@@ -48,8 +49,15 @@ The brief names the documents. Part `guidance` has the texts, with their commits
 - A refresh compares again and adds a selection. If nothing changed, the one in force stays.
 - `path` with `use` or `text` decides about one document. `path` alone adds a tracked file. A decision holds while both
   versions stay what they were.
-- `reassess` names pending destinations that the change affects. Nothing is written there until the Shipper publishes
-  to it again. Other destinations go on, and a destination with a confirmed receipt is refused.
+- `reassess` names what the change affects: destinations, and resources such as `service:api` that a pending
+  [guarded operation](guarded-operations.md) changes or that the audience needs. Nothing is written there until the
+  Shipper decides. An operation waits as a whole if any of its resources is named. Other work goes on, and what already
+  has its receipt is refused. The pause outlasts restarts, permissions and the Shipper.
+- The Shipper decides in one of three ways. It publishes to the file destination again. It proposes a new transition for
+  the resource, with `replaces` if one is pending. Or it names the resource in `resume`, and the pending operation goes on
+  as it was planned. To repeat a proposal is no decision. Holds, permissions, windows and claims apply as before.
+- `resume` is refused if the instructions changed once more. Refresh without it and read them first.
+- If a Shipper ends and leaves an operation paused, the owner gets an incident that offers another Shipper.
 - A refresh starts no Review and changes no Candidate, receipt or Observation.
 
 ## For the owner and a Director
@@ -74,13 +82,17 @@ anything. The [setup skill](../../skills/orrery-delivery-setup/SKILL.md) says ho
 | `Controller.planGuidance` | Record the first selection on a Release. Launching any Shipper calls it. It does nothing if one exists. |
 | `Controller.refreshGuidance` | The Shipper's action |
 | `guidance.Select`, `guidance.Changed` | Compare revisions without a record |
-| `Release.reassessing` | Destinations that `permit` refuses until `publish` names them |
+| `Release.reassessing` | Destinations and resources that are paused. `permitWrite` and `permitTransition` refuse them. `publish`, the first proposal of a transition that changes one, and `resume` end the pause. |
+| `ReleaseGuidance.reassess`, `resume` | The decisions, each on the selection that it was made with |
 
 Texts are stored once per digest beside the outputs of the record that carries out the Release. Members of a shared
 Release have the same selections and read the texts from there.
 
 ## Limits
 
+- A pause recalls no command that was already handed over. Its result is still read.
+- A pause does not hold a transition that `restores` or `reverses` another. One that is pending is refused in `reassess`,
+  and can be replaced.
 - Nothing watches the source revisions. `newer` shows a change when somebody inspects, and no Shipper is started for it.
 - If the policy's `base` names a branch, any commit there, prose included, still moves the base of an unshipped Release.
   It then needs a new [combination](shipping.md#combinations) and its acceptance.
@@ -92,6 +104,6 @@ Release have the same selections and read the texts from there.
 | Journey | Test |
 |---|---|
 | Director setup | `TestConversationGuide`, with a scripted peer. It shows that the tools suffice and that nothing runs. It does not measure whether a model finds the hidden migration. |
-| Fresh Shipper | `TestShippingGuidanceHandoff`, on a second host |
+| Fresh Shipper | `TestShippingGuidanceHandoff`, on a second host. For guarded operations `TestReassessmentHoldsAGuardedTrigger`, `TestReassessmentReplacesAGuardedTrigger`, `TestReassessmentHoldsAQueuedResource` and `TestReassessmentAfterThePermit`. |
 | Guide selection | `TestSelectPerDocument`, `TestDecisionCoversItsVersions`, `TestReconciledGuidanceIsKept` |
-| Policy and permission | `TestGuidanceGrantsNothing`, `TestGrantExpiresInTheQueue`, `TestHoldAfterIntent` |
+| Policy and permission | `TestGuidanceGrantsNothing`, `TestGrantExpiresInTheQueue`, `TestHoldAfterIntent`, `TestResumeKeepsTheOtherChecks` |

@@ -1,8 +1,12 @@
 package delivery
 
 import (
+	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -113,6 +117,228 @@ func TestRefreshHoldsOnlyAffectedWork(t *testing.T) {
 			t.Errorf("%s reads %v, want %q", id, g, want)
 		}
 	}
+}
+
+// refreshes has the Shipper of guarded operations read the instructions again.
+func (w *site) refreshes(op string, m *v1.GuidanceRefresh) error {
+	w.t.Helper()
+	m.Reason = "Main replaced the trigger"
+	_, err := w.tool(shipper, op, &v1.ActRequest{Action: &v1.ActRequest_RefreshGuidance{RefreshGuidance: m}})
+	if err == nil {
+		w.settle()
+	}
+	return err
+}
+
+func (w *site) refreshed(op string, m *v1.GuidanceRefresh) {
+	w.t.Helper()
+	if err := w.refreshes(op, m); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// triggered has a route found by an investigation: one trigger that deploys the
+// API and migrates the database, and an unrelated service. Nobody permitted
+// either, and then main replaced the trigger.
+func triggered(t *testing.T) (*site, *v1.TransitionProposal) {
+	t.Helper()
+	w := newSite(t)
+	w.set("api", "v1")
+	w.set("main", "7")
+	w.set("web", "v1")
+	w.agree()
+	w.owing("service:api", "database:main", "service:web")
+	trigger := w.proposal("deploy", "service", "api", "deploy", "v1", "v2")
+	migration := w.proposal("", "database", "main", "migrate", "7", "8")
+	trigger.Apply.Args = append(trigger.Apply.Args, migration.Apply.Args...)
+	trigger.Changes = append(trigger.Changes, migration.Changes...)
+	w.shipping("propose", trigger)
+	w.shipping("propose-web", w.proposal("web", "service", "web", "deploy", "v1", "v2"))
+	if r := w.released("list"); len(r.Destinations) != 0 || !r.Discovery {
+		t.Fatalf("the route is not one that was only discovered: %v", r)
+	}
+	w.main(map[string]string{guidance.Guide: "Dispatch to deploy.\n"})
+	return w, trigger
+}
+
+func (w *site) permitAll() {
+	w.t.Helper()
+	w.permit("list", "all", &v1.ShippingInstruction{}, "deploy service *", "migrate database main")
+	w.settle()
+}
+
+// Changed instructions that affect one resource hold the whole trigger, through
+// the permission that it waited for, a restart and a repeated proposal. Other
+// work goes on. Only the Shipper's decision ends the pause.
+func TestReassessmentHoldsAGuardedTrigger(t *testing.T) {
+	w, trigger := triggered(t)
+	w.refreshed("pause", &v1.GuidanceRefresh{Reassess: []string{"database:main"}})
+	w.permitAll()
+	w.writes(1)
+	w.has("web", "v2")
+	w.in("list", "deploy", transitionWaiting, "instructions changed")
+	receipt := proto.CloneOf(w.released("list").Attempts[0])
+
+	// Whether a repeat is refused or harmless, it decides nothing.
+	if _, err := w.ships("stale", trigger); err != nil && !strings.Contains(err.Error(), "frozen") {
+		t.Fatal(err)
+	}
+	w.restart()
+	w.settle()
+	w.writes(1)
+	w.has("api", "v1")
+	if r := w.released("list"); !slices.Equal(r.Reassessing, []string{"database:main"}) {
+		t.Fatalf("something but a decision ended the pause: %v", r.Reassessing)
+	}
+	refusedWith(t, w.refreshes("done", &v1.GuidanceRefresh{Reassess: []string{"service:web"}}), "confirmed receipt")
+	refusedWith(t, w.refreshes("typo", &v1.GuidanceRefresh{Reassess: []string{"service:apy"}}), "nothing pending")
+	refusedWith(t, w.refreshes("other", &v1.GuidanceRefresh{Resume: []string{"service:api"}}), "database:main")
+
+	w.main(map[string]string{guidance.Guide: "Dispatch twice.\n"})
+	refusedWith(t, w.refreshes("unread", &v1.GuidanceRefresh{Resume: []string{"database:main"}}), "changed again")
+	w.refreshed("read", &v1.GuidanceRefresh{})
+	w.writes(1)
+	w.refreshed("resume", &v1.GuidanceRefresh{Resume: []string{"database:main"}})
+	w.writes(2)
+	w.has("api", "v2")
+	w.has("main", "8")
+	r := w.released("list")
+	if last := latestGuidance(r); len(r.Reassessing) != 0 || !slices.Equal(last.Resume, []string{"database:main"}) ||
+		last.Reason != "Main replaced the trigger" {
+		t.Fatalf("the decision is not on record: %v", last)
+	}
+	if !proto.Equal(r.Attempts[0], receipt) && !proto.Equal(r.Attempts[len(r.Attempts)-1], receipt) {
+		t.Fatalf("a completed effect changed: %v", r.Attempts)
+	}
+	if s := w.state("list"); len(s.Reviews) != 1 || len(s.Candidates) != 1 {
+		t.Fatal("a prose change asked for another Review")
+	}
+}
+
+// A replacement that the Shipper plans under the new instructions goes ahead,
+// with its own permissions. The operation it replaces never runs.
+func TestReassessmentReplacesAGuardedTrigger(t *testing.T) {
+	w, _ := triggered(t)
+	w.refreshed("pause", &v1.GuidanceRefresh{Reassess: []string{"service:api", "database:main"}})
+	next := w.proposal("dispatch", "service", "api", "deploy", "v1", "v3")
+	next.Replaces = "deploy"
+	w.shipping("replace", next)
+	w.in("list", "dispatch", transitionWaiting, "nobody has permitted to deploy service:api")
+	w.permitAll()
+	w.writes(2)
+	w.has("api", "v3")
+	w.has("main", "7")
+	w.in("list", "deploy", transitionReplaced, "")
+	if r := w.released("list"); !slices.Equal(r.Reassessing, []string{"database:main"}) {
+		t.Fatalf("the replacement decided about more than it changes: %v", r.Reassessing)
+	}
+}
+
+// The same holds for a resource that the release queue covers.
+func TestReassessmentHoldsAQueuedResource(t *testing.T) {
+	w := newSite(t)
+	w.queued("api")
+	w.placed = append(w.placed, "list")
+	w.serves("list", map[string]string{"list": shippedList}, "api")
+	w.settle()
+	w.shipping("propose", w.proposal("deploy", "service", "api", "deploy", "v1", "v2"))
+	w.refreshed("pause", &v1.GuidanceRefresh{Reassess: []string{"service:api"}})
+	w.permitAll()
+	w.writes(0)
+	w.in("list", "deploy", transitionWaiting, "instructions changed")
+	w.refreshed("resume", &v1.GuidanceRefresh{Resume: []string{"service:api"}})
+	w.writes(1)
+}
+
+// A pause ends nothing else that holds an operation.
+func TestResumeKeepsTheOtherChecks(t *testing.T) {
+	w, _ := triggered(t)
+	w.refreshed("pause", &v1.GuidanceRefresh{Reassess: []string{"service:api"}})
+	w.permit("list", "stop", &v1.ShippingInstruction{Hold: true}, "deploy service api")
+	w.refreshed("resume", &v1.GuidanceRefresh{Resume: []string{"service:api"}})
+	w.in("list", "deploy", transitionWaiting, "nobody has permitted")
+	w.permitAll()
+	w.in("list", "deploy", transitionWaiting, "is held")
+	w.has("api", "v1")
+}
+
+// A pause that lands after the operation was permitted, while its resources are
+// read for the last time, still stops the command.
+func TestReassessmentAfterThePermit(t *testing.T) {
+	w, _ := triggered(t)
+	w.permit("list", "all", &v1.ShippingInstruction{}, "deploy service *", "migrate database main")
+	slow := filepath.Join(w.world, "api")
+	if err := errors.Join(os.Remove(slow), syscall.Mkfifo(slow, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.operate(t.Context(), w.state("list"), "list-candidate"); err != nil {
+		t.Fatal(err)
+	}
+	// This returns when the command that reads the resource has opened it.
+	reply, err := os.OpenFile(slow, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = w.tool(shipper, "pause", &v1.ActRequest{Action: &v1.ActRequest_RefreshGuidance{
+		RefreshGuidance: &v1.GuidanceRefresh{Reason: "New trigger", Reassess: []string{"service:api"}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Remove(slow); err != nil {
+		t.Fatal(err)
+	}
+	w.set("api", "v1")
+	if _, err = reply.WriteString("v1\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err = reply.Close(); err != nil {
+		t.Fatal(err)
+	}
+	w.Wait()
+	w.settle()
+	w.in("list", "deploy", transitionWaiting, "instructions changed")
+	w.has("api", "v1")
+	w.has("web", "v2")
+	if l := w.ledgerOf("list"); len(l.Find("deploy").Attempts) != 1 {
+		t.Fatalf("the pause did not land between the permit and the dispatch: %+v", l.Find("deploy").Attempts)
+	}
+}
+
+// Nobody but a Shipper ends a pause, so the owner hears of one that its Shipper
+// left behind, even when that Shipper waits for the operation it paused.
+func TestAbandonedReassessmentIsReported(t *testing.T) {
+	w, _ := triggered(t)
+	event := w.transition("list", "deploy").OperationId
+	w.refreshed("pause", &v1.GuidanceRefresh{Reassess: []string{"service:api"}})
+	w.awaits("wait", event)
+	var open []*v1.ReleaseIncident
+	for _, i := range w.state("list").Incidents {
+		if i.Resolved == 0 && i.Destination == "service:api" {
+			open = append(open, i)
+		}
+	}
+	if len(open) != 1 || open[0].Condition != incidentUnresolved || action(t, open[0], "retry").GetRetry() == "" {
+		t.Fatalf("nobody is told of the pause: %v", open)
+	}
+}
+
+// A Release that is planned again keeps the pause, and its Shipper starts,
+// because nobody else can end it.
+func TestPausedReleaseGetsItsShipper(t *testing.T) {
+	y := newYard(t)
+	y.singleton(shippedList, "app")
+	if _, err := y.refresh("pause", &v1.GuidanceRefresh{Reason: "New trigger", Reassess: y.paths("app")}); err != nil {
+		t.Fatal(err)
+	}
+	y.edit("list", func(s *state) { s.withdraw(s.release("list-candidate")) })
+	y.settle()
+	r := y.released("list")
+	if r == nil || r.Execution == "" || len(r.Reassessing) != 1 {
+		t.Fatalf("the pause keeps away who could end it: %v", r)
+	}
+	y.publish("list")
+	y.settle()
+	y.holds("app", shippedList)
 }
 
 // The words a Shipper chose are kept with both versions, and still apply when

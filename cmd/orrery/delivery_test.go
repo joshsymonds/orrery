@@ -576,7 +576,7 @@ func roleCalls(t *testing.T) []roleCall {
 		"relate":          `{"kind":"companion","change":"c1","withDesign":"notes","withChange":"n1","reason":"one announcement"}`,
 		"request":         `"k1"`,
 		"rollout":         `{"candidate":"k1","reason":"smoke fails","rollback":["d"]}`,
-		"refreshGuidance": `{"reason":"New trigger","path":"docs/deploy.md","use":"main","reassess":["d"]}`,
+		"refreshGuidance": `{"reason":"New trigger","path":"docs/deploy.md","use":"main","reassess":["d"],"resume":["e"]}`,
 		"plan": `{"outcome":"every host runs it","steps":[{"id":"s1","action":"dispatch","resources":["d"],` +
 			`"requires":["ready"]}],"claims":[{"id":"ready","expected":"smoke passes"}],"reason":"The guide says so"}`,
 		"assure": `{"claim":"ready","standing":"met","explanation":"smoke passed","observations":["o"]}`,

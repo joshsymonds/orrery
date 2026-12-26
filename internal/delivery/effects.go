@@ -84,8 +84,16 @@ func (c *Controller) proposeTransition(
 		// A repeated proposal keeps what was approved when it was frozen.
 		t.Policy = held.Transition.Policy
 		adopt(&t, &held.Transition)
-	} else if failure := c.freeze(ctx, s, k, &t); failure != nil {
-		return l, failure
+	} else {
+		if failure := c.freeze(ctx, s, k, &t); failure != nil {
+			return l, failure
+		}
+		if !t.Undoes() {
+			// A new plan decides about what it changes. A repeated one decides nothing.
+			for _, change := range t.Changes {
+				reassessed(r, change.Key())
+			}
+		}
 	}
 	next, err := c.dispatcher(s, r, k).Propose(ctx, l, t)
 	if err != nil {
@@ -310,6 +318,10 @@ func (c *Controller) permitTransition(
 		if b, known := a.binding(call.Binding.ID); !known || !approvedAs(b, call.Binding, c.host) {
 			return refuse("binding " + call.Binding.ID + " is no longer approved as it was planned")
 		}
+	}
+	if paused := pausedAt(r, &q.Transition); len(paused) > 0 && !q.Restoring {
+		return refuse("the delivery instructions changed; the Shipper has to resume or replace this for " +
+			strings.Join(paused, ", "))
 	}
 	members := a.lane.members(s, r, k)
 	if missing := a.missing(members, q.Changes); len(missing) > 0 {

@@ -269,8 +269,8 @@ func (v view) roleActions() []string {
 			`{"capture":{"argv":["./probe"]}} observes without changing the target, and returns an observation id.`,
 			`{"assure":{"claim":"id","standing":"met","explanation":"why","observations":["id"]}} judges a claim. Also failed, unknown.`,
 			`{"rollout":{"reason":"why"}} looks at a stopped rollout again. Add "rollback":["destination"] to restore, and "incident":"id" to answer only that stop.`,
-			`{"refreshGuidance":{"reason":"why","reassess":["destination"]}} ` +
-				`reads the instructions again, and holds those destinations until you publish there. Add "path" for another runbook. "use" (main, branch) or your own "text" decides a conflict.`,
+			`{"refreshGuidance":{"reason":"why","reassess":["destination or resource"]}} ` +
+				`rereads the instructions and pauses work there until you publish, replace it or send "resume":["resource"]. Add "path" for another runbook. "use" (main, branch) or your own "text" decides a conflict.`,
 			request,
 			observe,
 			finding,

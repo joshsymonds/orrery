@@ -585,8 +585,8 @@ message Release {
   bool blocked = 14;
   // Every selection of project instructions, oldest first. The last is in force.
   repeated ReleaseGuidance guidance = 120;
-  // Destinations whose next write waits until the Shipper publishes there
-  // again, because it found that changed instructions affect them.
+  // Destinations and resources whose pending work waits, because the Shipper
+  // found that changed instructions affect it, until the Shipper decides.
   repeated string reassessing = 121;
   repeated ReleaseTransition transitions = 160;
   // The approvals that waiting asks for. Time alone does not bring them.
@@ -619,6 +619,7 @@ message ReleaseGuidance {
   repeated string reassess = 11;
   // Paths that a selection made now would change. Set only on inspection.
   repeated string newer = 12;
+  repeated string resume = 13;
 }
 
 message GuidanceDocument {
@@ -650,8 +651,11 @@ message GuidanceRefresh {
   string use = 3;
   // The Shipper's own words in place of both versions.
   string text = 4;
-  // Destinations whose pending work the change affects.
+  // Destinations and resources whose pending work the change affects. Nothing
+  // is written there until the Shipper decides about them.
   repeated string reassess = 5;
+  // Paused ones whose pending work still applies under the instructions in force.
+  repeated string resume = 6;
 }
 
 // Reads the instructions of a project without a Release. It writes nothing.

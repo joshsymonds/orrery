@@ -5009,8 +5009,8 @@ type Release struct {
 	Blocked bool `protobuf:"varint,14,opt,name=blocked,proto3" json:"blocked,omitempty"`
 	// Every selection of project instructions, oldest first. The last is in force.
 	Guidance []*ReleaseGuidance `protobuf:"bytes,120,rep,name=guidance,proto3" json:"guidance,omitempty"`
-	// Destinations whose next write waits until the Shipper publishes there
-	// again, because it found that changed instructions affect them.
+	// Destinations and resources whose pending work waits, because the Shipper
+	// found that changed instructions affect it, until the Shipper decides.
 	Reassessing []string             `protobuf:"bytes,121,rep,name=reassessing,proto3" json:"reassessing,omitempty"`
 	Transitions []*ReleaseTransition `protobuf:"bytes,160,rep,name=transitions,proto3" json:"transitions,omitempty"`
 	// The approvals that waiting asks for. Time alone does not bring them.
@@ -5230,6 +5230,7 @@ type ReleaseGuidance struct {
 	Reassess []string `protobuf:"bytes,11,rep,name=reassess,proto3" json:"reassess,omitempty"`
 	// Paths that a selection made now would change. Set only on inspection.
 	Newer         []string `protobuf:"bytes,12,rep,name=newer,proto3" json:"newer,omitempty"`
+	Resume        []string `protobuf:"bytes,13,rep,name=resume,proto3" json:"resume,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5344,6 +5345,13 @@ func (x *ReleaseGuidance) GetReassess() []string {
 func (x *ReleaseGuidance) GetNewer() []string {
 	if x != nil {
 		return x.Newer
+	}
+	return nil
+}
+
+func (x *ReleaseGuidance) GetResume() []string {
+	if x != nil {
+		return x.Resume
 	}
 	return nil
 }
@@ -5521,8 +5529,11 @@ type GuidanceRefresh struct {
 	Use string `protobuf:"bytes,3,opt,name=use,proto3" json:"use,omitempty"`
 	// The Shipper's own words in place of both versions.
 	Text string `protobuf:"bytes,4,opt,name=text,proto3" json:"text,omitempty"`
-	// Destinations whose pending work the change affects.
-	Reassess      []string `protobuf:"bytes,5,rep,name=reassess,proto3" json:"reassess,omitempty"`
+	// Destinations and resources whose pending work the change affects. Nothing
+	// is written there until the Shipper decides about them.
+	Reassess []string `protobuf:"bytes,5,rep,name=reassess,proto3" json:"reassess,omitempty"`
+	// Paused ones whose pending work still applies under the instructions in force.
+	Resume        []string `protobuf:"bytes,6,rep,name=resume,proto3" json:"resume,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5588,6 +5599,13 @@ func (x *GuidanceRefresh) GetText() string {
 func (x *GuidanceRefresh) GetReassess() []string {
 	if x != nil {
 		return x.Reassess
+	}
+	return nil
+}
+
+func (x *GuidanceRefresh) GetResume() []string {
+	if x != nil {
+		return x.Resume
 	}
 	return nil
 }
@@ -13981,7 +13999,7 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\x05plans\x18\xc8\x01 \x03(\v2\x1d.orrery.engine.v1.ReleasePlanR\x05plans\x12F\n" +
 	"\vassessments\x18\xc9\x01 \x03(\v2#.orrery.engine.v1.ReleaseAssessmentR\vassessments\x12\x1c\n" +
 	"\tdiscovery\x18d \x01(\bR\tdiscovery\x12\x18\n" +
-	"\adropped\x18e \x03(\tR\adropped\"\xe2\x02\n" +
+	"\adropped\x18e \x03(\tR\adropped\"\xfa\x02\n" +
 	"\x0fReleaseGuidance\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1f\n" +
 	"\vunix_millis\x18\x02 \x01(\x03R\n" +
@@ -13996,7 +14014,8 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\ainclude\x18\n" +
 	" \x03(\tR\ainclude\x12\x1a\n" +
 	"\breassess\x18\v \x03(\tR\breassess\x12\x14\n" +
-	"\x05newer\x18\f \x03(\tR\x05newer\"\xa1\x02\n" +
+	"\x05newer\x18\f \x03(\tR\x05newer\x12\x16\n" +
+	"\x06resume\x18\r \x03(\tR\x06resume\"\xa1\x02\n" +
 	"\x10GuidanceDocument\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x16\n" +
 	"\x06source\x18\x02 \x01(\tR\x06source\x12\x16\n" +
@@ -14010,13 +14029,14 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\brevision\x18\x01 \x01(\tR\brevision\x12\x12\n" +
 	"\x04blob\x18\x02 \x01(\tR\x04blob\x12\x16\n" +
 	"\x06digest\x18\x03 \x01(\tR\x06digest\x12\x12\n" +
-	"\x04text\x18\x04 \x01(\tR\x04text\"\x7f\n" +
+	"\x04text\x18\x04 \x01(\tR\x04text\"\x97\x01\n" +
 	"\x0fGuidanceRefresh\x12\x16\n" +
 	"\x06reason\x18\x01 \x01(\tR\x06reason\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x10\n" +
 	"\x03use\x18\x03 \x01(\tR\x03use\x12\x12\n" +
 	"\x04text\x18\x04 \x01(\tR\x04text\x12\x1a\n" +
-	"\breassess\x18\x05 \x03(\tR\breassess\"\xb6\x01\n" +
+	"\breassess\x18\x05 \x03(\tR\breassess\x12\x16\n" +
+	"\x06resume\x18\x06 \x03(\tR\x06resume\"\xb6\x01\n" +
 	"\fGuideRequest\x12\x1e\n" +
 	"\n" +
 	"repository\x18\x01 \x01(\tR\n" +
