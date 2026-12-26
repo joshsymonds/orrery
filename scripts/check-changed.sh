@@ -252,15 +252,19 @@ if [ -n "$pkgs" ] || [ -n "$scan_runs" ]; then
     # so a run that fails or times out leaves them on disk.
     artifacts="$PWD/test-artifacts"
     rm -rf "$artifacts" && mkdir "$artifacts"
-    # Each test binary runs through scripts/test-deadline.sh, which appends the package's CPU seconds to the record for
-    # the budget check below. -timeout=8m is cover's hang guard, which no passing binary reaches (the slowest takes 234.4 s
-    # on the 32-core fallback machine) and which ends a hang with its running tests named while one 10-minute shell call
-    # still has room for lint, build and the other checks.
+    # Each test binary runs through scripts/test-deadline.sh, which appends the package's CPU seconds to the record of its
+    # go test call, one record per call, so the budget check below sees one record and runs counts the calls. -timeout=8m
+    # is cover's hang guard, which no passing binary reaches (the slowest takes 234.4 s on the 32-core fallback machine)
+    # and which ends a hang with its running tests named while one 10-minute shell call still has room for lint, build
+    # and the other checks.
     record="$artifacts/test-budget.record"
-    : >"$record"
     inputs=$(scripts/test-budget.sh inputs)
+    calls=0
     go_test() {
-        env -u TMUX -u TMUX_PANE TMPDIR=/var/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" \
+        calls=$((calls + 1))
+        local call_record="$artifacts/test-budget.call$calls.record"
+        : >"$call_record"
+        env -u TMUX -u TMUX_PANE TMPDIR=/var/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$call_record" \
             scripts/test-deadline.sh go test -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -artifacts \
             -outputdir "$artifacts" "$@"
     }
@@ -282,9 +286,12 @@ if [ -n "$pkgs" ] || [ -n "$scan_runs" ]; then
             exit 1
         fi
     fi
-    # One line per package over its CPU budget. The check is advisory and exits 0 whatever the lines say.
+    # One line per package over its CPU budget. The check is advisory and exits 0 whatever the lines say. The records of
+    # the calls are joined for the check, and runs gets them one per call.
+    cat "$artifacts"/test-budget.call*.record >"$record"
+    call_records=("$artifacts"/test-budget.call*.record)
     scripts/test-budget.sh check --lines "$artifacts/test-budget.lines" "$record"
-    scripts/test-budget.sh runs "$inputs" "$record" | tee -a "$artifacts/test-budget.lines"
+    scripts/test-budget.sh runs "$inputs" "${call_records[@]}" | tee -a "$artifacts/test-budget.lines"
     lines_file="$artifacts/test-budget.lines"
 else
     echo "check-changed: no Go package affected"
