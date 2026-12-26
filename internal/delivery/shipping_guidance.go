@@ -67,7 +67,7 @@ func (c *Controller) guidanceRequest(ctx context.Context, s *state, r *v1.Releas
 		for _, g := range other.Guidance {
 			g = proto.CloneOf(g)
 			// Git has every version but the one that a Shipper wrote.
-			if err := c.restoreGuidance(ctx, cmp.Or(other.Host, s.id), g, guidance.Reconciled); err != nil {
+			if err := c.restoreGuidance(ctx, cmp.Or(g.Record, other.Host, s.id), g, guidance.Reconciled); err != nil {
 				return q, err
 			}
 			q.Earlier = append(q.Earlier, g)
@@ -300,7 +300,7 @@ func (c *Controller) guidanceView(
 			return nil, invalid("name a document or a selection of " + candidate + ", not " + name)
 		}
 	}
-	if failure := c.restoreGuidance(ctx, cmp.Or(release.Host, s.id), chosen, ""); failure != nil {
+	if failure := c.restoreGuidance(ctx, cmp.Or(chosen.Record, release.Host, s.id), chosen, ""); failure != nil {
 		return nil, failure
 	}
 	out.Guidance = []*v1.ReleaseGuidance{chosen}

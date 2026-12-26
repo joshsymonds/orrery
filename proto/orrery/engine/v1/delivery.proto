@@ -374,6 +374,10 @@ message TransitionProposal {
   // The transition that this one undoes by a new state, because others built on it.
   string reverses = 14;
   ProposedRecovery recovery = 15;
+  // The step of the Release's plan that this carries out. It waits for the
+  // claims of that step. Without one it waits for those of every step that
+  // changes the same resources.
+  string step = 16;
 }
 
 message CommandUse {
@@ -620,6 +624,9 @@ message ReleaseGuidance {
   // Paths that a selection made now would change. Set only on inspection.
   repeated string newer = 12;
   repeated string resume = 13;
+  // The record that keeps the texts, when an earlier Release on another one
+  // selected them. Otherwise it is the record that carries the Release.
+  string record = 14;
 }
 
 message GuidanceDocument {
@@ -759,6 +766,7 @@ message ReleaseTransition {
   // The permissions that only the owner can give, such as "deploy service:api".
   repeated string needs = 240;
   string reverses = 241;
+  string step = 242;
 }
 
 message ReleaseChange {

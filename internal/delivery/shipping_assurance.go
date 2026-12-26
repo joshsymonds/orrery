@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -235,6 +236,10 @@ func resume(next, earlier *v1.Release) {
 	}
 	from := proto.CloneOf(earlier)
 	next.Guidance, next.Reassessing = from.Guidance, from.Reassessing
+	for _, g := range next.Guidance {
+		// The texts stay with the record that read them.
+		g.Record = cmp.Or(g.Record, from.Host)
+	}
 }
 
 // planned is what a new Release of a Candidate continues from.
@@ -275,6 +280,7 @@ func (c *Controller) assuranceView(
 	i *v1.Invocation,
 	id string,
 ) (*v1.AssuranceView, error) {
+	ctx = readOnce(ctx)
 	if id == "" && i.GetRole() == shipper {
 		id = i.Subject.Id
 	}

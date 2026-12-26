@@ -157,14 +157,31 @@ func TestRequirementsOfTheStepThatWrites(t *testing.T) {
 	}
 }
 
-// The first step of a resource that is not confirmed decides what waits, when no step is named.
-func TestUnnamedStepIsTheFirstUnconfirmed(t *testing.T) {
+// Two steps can change one resource, and the later one can need evidence that only the earlier one brings. Each write
+// waits for its own step. One that names none waits for both.
+func TestStepsOfOneResource(t *testing.T) {
 	r := planned(t)
-	if got := assurance.AwaitedBy(r, "one", ""); len(got) != 0 {
-		t.Fatalf("a confirmed resource waits: %v", got)
+	share := rollout()
+	share.Reason = "One share shows the risk"
+	share.Steps = []*v1.PlanStep{
+		{Id: "share", Action: "deploy to a share", Resources: []string{"api"}},
+		{Id: "all", Action: "promote", Resources: []string{"api"}, Requires: []string{"canary"}},
 	}
-	if got := assurance.AwaitedBy(r, "two", ""); !slices.Equal(got, []string{"canary unknown"}) {
-		t.Fatalf("the first step of two does not wait for canary: %v", got)
+	if err := assurance.Plan(r, share, "shipper", "share", start()); err != nil {
+		t.Fatal(err)
+	}
+	for step, want := range map[string][]string{"share": nil, "all": {"canary unknown"}, "": {"canary unknown"}} {
+		if got := assurance.AwaitedBy(r, "api", step); !slices.Equal(got, want) {
+			t.Errorf("step %q waits for %v, want %v", step, got, want)
+		}
+	}
+	// Its confirmed effect does not let the next step through.
+	r.Attempts = append(r.Attempts, &v1.Effect{Destination: "api", Confirmed: true})
+	if got := assurance.AwaitedBy(r, "api", ""); len(got) != 1 {
+		t.Errorf("a promotion waits for %v", got)
+	}
+	if !assurance.Repeated(r, "api") || assurance.Repeated(r, "two") || assurance.Changes(r, "share", "two") {
+		t.Error("the steps of a resource are mixed up")
 	}
 }
 
@@ -186,9 +203,9 @@ func TestPlanRefused(t *testing.T) {
 	}
 }
 
-// A new Release of the same software carries its plans and its failures. A claim it met elsewhere counts again only
-// once it is assessed again.
-func TestInheritKeepsOnlyFailures(t *testing.T) {
+// A new Release of the same software carries its plans and assessments. A claim that was met on a shared Release, or on
+// one that was taken back, counts again only once it is assessed again.
+func TestInheritLeavesWhatWasMetElsewhere(t *testing.T) {
 	old := planned(t)
 	if err := assess(old, "canary", assurance.Failed, 2000, captured("broken", 1900, 1)); err != nil {
 		t.Fatal(err)
@@ -197,13 +214,26 @@ func TestInheritKeepsOnlyFailures(t *testing.T) {
 	if err := assess(old, "save", assurance.Met, 2000, seen); err != nil {
 		t.Fatal(err)
 	}
+	own := &v1.Release{}
+	assurance.Inherit(own, old)
+	if got := assurance.Outstanding(own); !slices.Equal(got, []string{"canary failed"}) {
+		t.Fatalf("the evidence about the same software is gone: %v", got)
+	}
+	for name, undone := range map[string]*v1.Release{
+		"shared": {Host: "notes"}, "restored": {Failure: "restored"},
+		"taken back": {Attempts: []*v1.Effect{{Destination: "one", Confirmed: true, Rollback: true}}},
+	} {
+		undone.Plans, undone.Assessments = old.Plans, old.Assessments
+		elsewhere := &v1.Release{}
+		assurance.Inherit(elsewhere, undone)
+		if got := assurance.Outstanding(elsewhere); !slices.Equal(got, []string{"canary failed", "save unknown"}) {
+			t.Errorf("%s: a claim met elsewhere still counts: %v", name, got)
+		}
+	}
 	next := &v1.Release{}
 	assurance.Inherit(next, old)
 	if assurance.Standing(next) != assurance.Failed || len(next.Attempts) != 0 {
 		t.Fatalf("want the plan and the failure without receipts: %v", next)
-	}
-	if got := assurance.Outstanding(next); !slices.Equal(got, []string{"canary failed", "save unknown"}) {
-		t.Fatalf("a claim met elsewhere still counts: %v", got)
 	}
 	next.Plans[0].Outcome = "changed"
 	if old.Plans[0].Outcome == "changed" {

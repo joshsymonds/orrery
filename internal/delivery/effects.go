@@ -419,10 +419,12 @@ func (a *approvals) permit(
 	for _, change := range q.Changes {
 		concerned := a.concerned(members, change, q.Restoring)
 		ids, until, _ := a.grants(concerned, change)
-		if awaited := assurance.Awaited(r, change.Key()); len(awaited) > 0 && !q.Restoring {
-			return rollout.Permit{}, &rollout.RefusalError{
-				Reason: "the plan holds " + change.Key() + " until its claims are met: " + strings.Join(awaited, ", "),
+		if awaited := assurance.AwaitedBy(r, change.Key(), q.Transition.Step); len(awaited) > 0 && !q.Restoring {
+			why := "the plan holds " + change.Key() + " until its claims are met: " + strings.Join(awaited, ", ")
+			if q.Transition.Step == "" && assurance.Repeated(r, change.Key()) {
+				why += ". Several steps change it; propose this again with the step that it carries out"
 			}
+			return rollout.Permit{}, &rollout.RefusalError{Reason: why}
 		}
 		if failure := a.held(concerned, change, q.Restoring, now); failure != nil {
 			return rollout.Permit{}, failure
@@ -869,6 +871,7 @@ func transitionView(p *rollout.Progress) *v1.ReleaseTransition {
 	t := &p.Transition
 	out := &v1.ReleaseTransition{
 		Id:          t.ID,
+		Step:        t.Step,
 		OperationId: p.Operation,
 		Reason:      t.Reason,
 		Subject:     t.Subject,

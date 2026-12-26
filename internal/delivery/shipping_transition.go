@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/joshsymonds/orrery/internal/delivery/assurance"
 	"github.com/joshsymonds/orrery/internal/delivery/obligation"
 	"github.com/joshsymonds/orrery/internal/delivery/rollout"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
@@ -25,6 +26,14 @@ func (c *Controller) planTransition(
 	t := proposed(m)
 	if r == nil || r.Execution != i.Id || !s.publishable(k) && !t.Undoes() {
 		return denied("propose an operation only for the Release you carry out, while its Candidate stays accepted")
+	}
+	if t.Step != "" {
+		for _, change := range t.Changes {
+			if !assurance.Changes(r, t.Step, change.Key()) {
+				return invalid("step " + t.Step + " of the plan does not change " + change.Key() +
+					"; name the step that does, or revise the plan first")
+			}
+		}
 	}
 	l, err := c.proposeTransition(ctx, s, r, k, t)
 	if err != nil {
@@ -58,7 +67,7 @@ func proposed(m *v1.TransitionProposal) rollout.Transition {
 	t := rollout.Transition{
 		ID: m.Id, Reason: m.Reason, Evidence: m.Evidence, After: m.After, Replaces: m.Replaces, Restores: m.Restores,
 		Reverses: m.Reverses, DeadlineSeconds: m.DeadlineSeconds, RetrySeconds: m.RetrySeconds,
-		StartSeconds: m.StartSeconds, Expires: moment(m.Expires),
+		StartSeconds: m.StartSeconds, Expires: moment(m.Expires), Step: m.Step,
 	}
 	if m.Apply != nil {
 		apply := use(m.Apply)

@@ -120,9 +120,9 @@ func (l *lane) batch(id string) *v1.ShippingBatch {
 // unfinished reports a batch that has the target or waits to have it again.
 func unfinished(b *v1.ShippingBatch) bool { return b.State == batchActive || b.State == batchAside }
 
-// designs loads every open Design of a repository, and the closed ones that
+// readDesigns loads every open Design of a repository, and the closed ones that
 // an unfinished batch still names.
-func (c *Controller) designs(ctx context.Context, l *lane) ([]*state, error) {
+func (c *Controller) readDesigns(ctx context.Context, l *lane) ([]*state, error) {
 	ids, err := c.db.OpenDeliveryIDs(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list Designs that ship together: %w", err)

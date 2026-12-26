@@ -178,6 +178,8 @@ type Transition struct {
 	// ID is the plan's own name for the operation, unique within the Release.
 	ID     string `json:"id"`
 	Reason string `json:"reason"`
+	// Step names the step of the Release's plan that the operation carries out, or is empty.
+	Step string `json:"step,omitempty"`
 	// Subject is the accepted revision or artifact that the operation is about.
 	Subject string `json:"subject"`
 	// Policy identifies the policy in force when the operation was frozen.

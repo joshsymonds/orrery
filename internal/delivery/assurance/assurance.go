@@ -146,66 +146,46 @@ func Outstanding(r *v1.Release) []string {
 	return out
 }
 
-// Awaited names the claims that hold back a write to a resource when no step is named. See AwaitedBy.
-func Awaited(r *v1.Release, resource string) []string {
-	return AwaitedBy(r, resource, "")
-}
-
-// AwaitedBy names the claims that hold back a write to a resource. The write belongs to the step that carries it out,
-// and that step's requirements hold it. Without a named step, the step is the first on the resource in the plan's
-// order that is not yet confirmed. A resource that a later plan leaves out keeps the requirements of its last step,
-// because the publisher may still reach it.
+// AwaitedBy names the claims that hold back a write to a resource. The write waits for the claims of the step that it
+// carries out. When none is named, it waits for those of every step of the latest plan that changes the resource. A
+// resource that a later plan leaves out keeps its requirements, because the publisher may still reach it.
 func AwaitedBy(r *v1.Release, resource, step string) []string {
-	ids, found := requiredBy(r, resource, step)
-	if !found {
-		if step == "" {
-			return nil
-		}
+	steps := changing(r, resource, step)
+	if len(steps) == 0 && step != "" {
 		return []string{"step " + step + " is not in the plan"}
 	}
 	var out []string
-	for _, id := range ids {
-		if standing := judged(r, &v1.ReleaseClaim{Id: id}).Standing; standing != Met {
-			out = append(out, id+" "+standing)
+	for _, s := range steps {
+		for _, id := range s.Requires {
+			standing := judged(r, &v1.ReleaseClaim{Id: id}).Standing
+			if text := id + " " + standing; standing != Met && !slices.Contains(out, text) {
+				out = append(out, text)
+			}
 		}
 	}
 	return out
 }
 
-// requiredBy returns the claims that the named step requires, or for an unnamed step, those of the first step on the
-// resource that is not yet confirmed. found is false when no step of the latest plan that names the resource exists.
-func requiredBy(r *v1.Release, resource, step string) (ids []string, found bool) {
-	if step != "" {
-		for _, plan := range slices.Backward(r.GetPlans()) {
-			for _, s := range plan.Steps {
-				if s.Id == step && slices.Contains(s.Resources, resource) {
-					return s.Requires, true
-				}
-			}
-		}
-		return nil, false
-	}
-	if confirmed(r, resource) {
-		return nil, true
-	}
-	for _, plan := range slices.Backward(r.GetPlans()) {
-		for _, s := range plan.Steps {
-			if slices.Contains(s.Resources, resource) {
-				return s.Requires, true
-			}
-		}
-	}
-	return nil, false
-}
+// Changes reports whether a step of the plan changes a resource.
+func Changes(r *v1.Release, step, resource string) bool { return len(changing(r, resource, step)) > 0 }
 
-// confirmed reports whether the last publication of a resource is confirmed and not undone.
-func confirmed(r *v1.Release, resource string) bool {
-	for _, e := range slices.Backward(r.GetAttempts()) {
-		if e.Destination == resource {
-			return e.Confirmed && !e.Rollback
+// Repeated reports whether several steps of the plan change one resource.
+func Repeated(r *v1.Release, resource string) bool { return len(changing(r, resource, "")) > 1 }
+
+// changing lists the steps that change a resource, all or the named one, in the latest plan that has any.
+func changing(r *v1.Release, resource, step string) []*v1.PlanStep {
+	for _, plan := range slices.Backward(r.GetPlans()) {
+		var out []*v1.PlanStep
+		for _, s := range plan.Steps {
+			if (step == "" || s.Id == step) && slices.Contains(s.Resources, resource) {
+				out = append(out, s)
+			}
+		}
+		if len(out) > 0 {
+			return out
 		}
 	}
-	return false
+	return nil
 }
 
 // Plan puts a new plan in force. Receipts, assessments and earlier plans stay as they are.
@@ -335,16 +315,18 @@ func follows(o *v1.Observation, failure *v1.ReleaseAssessment, seen []*v1.Observ
 	return o.UnixMillis > bound && !slices.Contains(failure.Observations, o.Id)
 }
 
-// Inherit gives a new Release of the same software the plans and the failures of an earlier one. A claim met there
-// was met on another revision or on a Release that was undone, so it counts again only once somebody assesses it.
-// A failure stands until newer evidence answers it.
+// Inherit gives a new Release of the same software the plans and the assessments of an earlier one. A claim that was met
+// on a shared Release, which has a revision of its own, or on one that was taken back, says nothing about what is
+// written now. It counts again once somebody assesses it. A failure stands until newer evidence answers it.
 func Inherit(to, from *v1.Release) {
 	if from == nil || len(to.Plans)+len(to.Assessments) > 0 {
 		return
 	}
 	copied := proto.CloneOf(from)
 	to.Plans = copied.Plans
+	applies := from.Host == "" && from.Failure == "" &&
+		!slices.ContainsFunc(from.Attempts, func(e *v1.Effect) bool { return e.Rollback })
 	to.Assessments = slices.DeleteFunc(copied.Assessments, func(a *v1.ReleaseAssessment) bool {
-		return a.Standing != Failed
+		return !applies && a.Standing != Failed
 	})
 }

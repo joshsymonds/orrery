@@ -137,9 +137,9 @@ func (y *yard) heldBy(s *state, r *v1.Release, k *v1.Candidate, step string) (st
 	return strings.Join(held, "; "), nil
 }
 
-// dispatch stands in for the guarded dispatch that another Change supplies. It
-// asks the gates before the trigger, runs it to its end, and reads each resource
-// back. One that a finished workflow left as it was has no effect to record.
+// dispatch runs a workflow that changes several files at once, which no file
+// publisher does. It asks the controller's own gates before the trigger, runs it
+// to its end, and reads each resource back. One that a finished workflow left as it was has no effect to record.
 func (y *yard) dispatch(step string, argv ...string) string {
 	y.t.Helper()
 	s := y.state("list")

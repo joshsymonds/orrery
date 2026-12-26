@@ -244,8 +244,8 @@ func (s *state) rollout(candidate string) (*rollout.State, error) {
 	return recorded, nil
 }
 
-// laneOf reads the current lane and policy that govern this record.
-func (c *Controller) laneOf(ctx context.Context, s *state) (*lane, *shippingPolicy, error) {
+// readLane reads the current lane and policy that govern this record.
+func (c *Controller) readLane(ctx context.Context, s *state) (*lane, *shippingPolicy, error) {
 	l, err := c.loadLane(ctx, laneID(s.agreement().Repository))
 	if err != nil {
 		return nil, nil, err

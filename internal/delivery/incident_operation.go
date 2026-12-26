@@ -60,7 +60,7 @@ func (s *state) guardedCondition(
 func awaitsClaim(r *v1.Release, p *rollout.Progress) bool {
 	return !p.Confirmed() && !p.Uncertain() && !p.Transition.Undoes() &&
 		slices.ContainsFunc(p.Transition.Changes, func(c rollout.Change) bool {
-			return len(assurance.Awaited(r, c.Key())) > 0
+			return len(assurance.AwaitedBy(r, c.Key(), p.Transition.Step)) > 0
 		})
 }
 

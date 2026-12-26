@@ -3341,8 +3341,12 @@ type TransitionProposal struct {
 	// The transition that this one undoes, while nothing has built on it.
 	Restores string `protobuf:"bytes,13,opt,name=restores,proto3" json:"restores,omitempty"`
 	// The transition that this one undoes by a new state, because others built on it.
-	Reverses      string            `protobuf:"bytes,14,opt,name=reverses,proto3" json:"reverses,omitempty"`
-	Recovery      *ProposedRecovery `protobuf:"bytes,15,opt,name=recovery,proto3" json:"recovery,omitempty"`
+	Reverses string            `protobuf:"bytes,14,opt,name=reverses,proto3" json:"reverses,omitempty"`
+	Recovery *ProposedRecovery `protobuf:"bytes,15,opt,name=recovery,proto3" json:"recovery,omitempty"`
+	// The step of the Release's plan that this carries out. It waits for the
+	// claims of that step. Without one it waits for those of every step that
+	// changes the same resources.
+	Step          string `protobuf:"bytes,16,opt,name=step,proto3" json:"step,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3480,6 +3484,13 @@ func (x *TransitionProposal) GetRecovery() *ProposedRecovery {
 		return x.Recovery
 	}
 	return nil
+}
+
+func (x *TransitionProposal) GetStep() string {
+	if x != nil {
+		return x.Step
+	}
+	return ""
 }
 
 type CommandUse struct {
@@ -5229,8 +5240,11 @@ type ReleaseGuidance struct {
 	Include  []string `protobuf:"bytes,10,rep,name=include,proto3" json:"include,omitempty"`
 	Reassess []string `protobuf:"bytes,11,rep,name=reassess,proto3" json:"reassess,omitempty"`
 	// Paths that a selection made now would change. Set only on inspection.
-	Newer         []string `protobuf:"bytes,12,rep,name=newer,proto3" json:"newer,omitempty"`
-	Resume        []string `protobuf:"bytes,13,rep,name=resume,proto3" json:"resume,omitempty"`
+	Newer  []string `protobuf:"bytes,12,rep,name=newer,proto3" json:"newer,omitempty"`
+	Resume []string `protobuf:"bytes,13,rep,name=resume,proto3" json:"resume,omitempty"`
+	// The record that keeps the texts, when an earlier Release on another one
+	// selected them. Otherwise it is the record that carries the Release.
+	Record        string `protobuf:"bytes,14,opt,name=record,proto3" json:"record,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5354,6 +5368,13 @@ func (x *ReleaseGuidance) GetResume() []string {
 		return x.Resume
 	}
 	return nil
+}
+
+func (x *ReleaseGuidance) GetRecord() string {
+	if x != nil {
+		return x.Record
+	}
+	return ""
 }
 
 type GuidanceDocument struct {
@@ -6167,6 +6188,7 @@ type ReleaseTransition struct {
 	// The permissions that only the owner can give, such as "deploy service:api".
 	Needs         []string `protobuf:"bytes,240,rep,name=needs,proto3" json:"needs,omitempty"`
 	Reverses      string   `protobuf:"bytes,241,opt,name=reverses,proto3" json:"reverses,omitempty"`
+	Step          string   `protobuf:"bytes,242,opt,name=step,proto3" json:"step,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -6351,6 +6373,13 @@ func (x *ReleaseTransition) GetNeeds() []string {
 func (x *ReleaseTransition) GetReverses() string {
 	if x != nil {
 		return x.Reverses
+	}
+	return ""
+}
+
+func (x *ReleaseTransition) GetStep() string {
+	if x != nil {
+		return x.Step
 	}
 	return ""
 }
@@ -13774,7 +13803,7 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\n" +
 	"transition\x18\xf0\x01 \x01(\v2$.orrery.engine.v1.TransitionProposalH\x00R\n" +
 	"transitionB\b\n" +
-	"\x06action\"\xba\x04\n" +
+	"\x06action\"\xce\x04\n" +
 	"\x12TransitionProposal\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\x12:\n" +
@@ -13791,7 +13820,8 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\breplaces\x18\f \x03(\tR\breplaces\x12\x1a\n" +
 	"\brestores\x18\r \x01(\tR\brestores\x12\x1a\n" +
 	"\breverses\x18\x0e \x01(\tR\breverses\x12>\n" +
-	"\brecovery\x18\x0f \x01(\v2\".orrery.engine.v1.ProposedRecoveryR\brecovery\":\n" +
+	"\brecovery\x18\x0f \x01(\v2\".orrery.engine.v1.ProposedRecoveryR\brecovery\x12\x12\n" +
+	"\x04step\x18\x10 \x01(\tR\x04step\":\n" +
 	"\n" +
 	"CommandUse\x12\x18\n" +
 	"\abinding\x18\x01 \x01(\tR\abinding\x12\x12\n" +
@@ -13999,7 +14029,7 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\x05plans\x18\xc8\x01 \x03(\v2\x1d.orrery.engine.v1.ReleasePlanR\x05plans\x12F\n" +
 	"\vassessments\x18\xc9\x01 \x03(\v2#.orrery.engine.v1.ReleaseAssessmentR\vassessments\x12\x1c\n" +
 	"\tdiscovery\x18d \x01(\bR\tdiscovery\x12\x18\n" +
-	"\adropped\x18e \x03(\tR\adropped\"\xfa\x02\n" +
+	"\adropped\x18e \x03(\tR\adropped\"\x92\x03\n" +
 	"\x0fReleaseGuidance\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1f\n" +
 	"\vunix_millis\x18\x02 \x01(\x03R\n" +
@@ -14015,7 +14045,8 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	" \x03(\tR\ainclude\x12\x1a\n" +
 	"\breassess\x18\v \x03(\tR\breassess\x12\x14\n" +
 	"\x05newer\x18\f \x03(\tR\x05newer\x12\x16\n" +
-	"\x06resume\x18\r \x03(\tR\x06resume\"\xa1\x02\n" +
+	"\x06resume\x18\r \x03(\tR\x06resume\x12\x16\n" +
+	"\x06record\x18\x0e \x01(\tR\x06record\"\xa1\x02\n" +
 	"\x10GuidanceDocument\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x16\n" +
 	"\x06source\x18\x02 \x01(\tR\x06source\x12\x16\n" +
@@ -14079,7 +14110,7 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\fobservations\x18\x04 \x03(\tR\fobservations\x12\x0e\n" +
 	"\x02id\x18\x05 \x01(\tR\x02id\x12\x14\n" +
 	"\x05actor\x18\x06 \x01(\tR\x05actor\x12\x1a\n" +
-	"\brecorded\x18\a \x01(\x03R\brecorded\"\xe0\x04\n" +
+	"\brecorded\x18\a \x01(\x03R\brecorded\"\xf5\x04\n" +
 	"\x11ReleaseTransition\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
 	"\foperation_id\x18\x02 \x01(\tR\voperationId\x12\x16\n" +
@@ -14104,7 +14135,8 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\texecution\x18\x13 \x01(\tR\texecution\x12\x12\n" +
 	"\x04next\x18\x14 \x03(\tR\x04next\x12\x15\n" +
 	"\x05needs\x18\xf0\x01 \x03(\tR\x05needs\x12\x1b\n" +
-	"\breverses\x18\xf1\x01 \x01(\tR\breverses\"\xe6\x02\n" +
+	"\breverses\x18\xf1\x01 \x01(\tR\breverses\x12\x13\n" +
+	"\x04step\x18\xf2\x01 \x01(\tR\x04step\"\xe6\x02\n" +
 	"\rReleaseChange\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\x12\x16\n" +
