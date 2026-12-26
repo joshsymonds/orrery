@@ -221,6 +221,22 @@ type Plan struct {
 	Interface []InterfaceCheck `json:"interface,omitempty"`
 	// Resolution is a commit in which the owner already integrated Base and every source.
 	Resolution string `json:"resolution,omitempty"`
+	// Prepared is the commit to publish when it was made elsewhere, such as a signed one. Propose says what it must hold.
+	Prepared string `json:"prepared,omitempty"`
+}
+
+// Proposal is what a plan makes of its sources, before a commit of it exists that can be published. A prepared commit
+// holds Base, every source and any Resolution, and has exactly the Tree.
+type Proposal struct {
+	ID         string   `json:"id"`
+	Repository string   `json:"repository"`
+	Base       string   `json:"base"`
+	Sources    []string `json:"sources"`
+	// Revision is a retained, unsigned commit with the Tree.
+	Revision string `json:"revision"`
+	Tree     string `json:"tree"`
+	// Conflict is set instead of a revision when the sources do not merge.
+	Conflict *Conflict `json:"conflict,omitempty"`
 }
 
 // Assembly is a combination and where it came from. Its sources keep their own acceptance.

@@ -30,11 +30,10 @@ func (l *Ledger) Assemble(ctx context.Context, in Inputs, plan Plan, now time.Ti
 	}
 	a := Assembly{Plan: plan, Created: now.UnixMilli()}
 	a.Subject = x.subject
-	if plan.Resolution != "" {
-		a.Subject.Revision = plan.Resolution
-		err = x.resolved(ctx, plan)
-	} else {
-		a.Subject.Revision, a.Conflict, err = x.integrate(ctx)
+	a.Subject.Revision, a.Conflict, err = x.combined(ctx, plan)
+	if err == nil && a.Conflict == nil && plan.Prepared != "" {
+		err = x.prepared(ctx, plan, a.Subject.Revision)
+		a.Subject.Revision = plan.Prepared
 	}
 	if err != nil {
 		return Assembly{}, err
@@ -51,6 +50,67 @@ func (l *Ledger) Assemble(ctx context.Context, in Inputs, plan Plan, now time.Ti
 		prior.Successor = plan.ID
 	}
 	return a, nil
+}
+
+// Propose shows what a plan makes of its sources and records nothing, so that the commit to publish can be prepared
+// elsewhere before anything is checked or reviewed. It refuses what Assemble refuses. Name the result in Plan.Prepared.
+func (l *Ledger) Propose(ctx context.Context, in Inputs, plan Plan) (Proposal, error) {
+	plan.Sources = slices.Clone(plan.Sources)
+	x, err := l.gather(ctx, in, &plan)
+	if err != nil {
+		return Proposal{}, err
+	}
+	if err = l.admit(ctx, in, plan, x); err != nil {
+		return Proposal{}, err
+	}
+	p := Proposal{
+		ID: plan.ID, Repository: x.subject.Repository, Base: plan.Base, Sources: revisions(x.subject.Sources),
+	}
+	p.Revision, p.Conflict, err = x.combined(ctx, plan)
+	if err != nil || p.Conflict != nil {
+		return p, err
+	}
+	if err = workspace.Pin(ctx, p.Repository, p.Revision); err != nil {
+		return Proposal{}, fmt.Errorf("retain the proposal: %w", err)
+	}
+	p.Tree, err = tree(ctx, p.Repository, p.Revision)
+	return p, err
+}
+
+// combined returns the commit in which the owner integrated the sources, or else merges them.
+func (x examination) combined(ctx context.Context, plan Plan) (string, *Conflict, error) {
+	if plan.Resolution == "" {
+		return x.integrate(ctx)
+	}
+	return plan.Resolution, nil, x.resolved(ctx, plan)
+}
+
+// prepared checks a commit made elsewhere. It may add a signature, a message and parents, but no edit of its own.
+func (x examination) prepared(ctx context.Context, plan Plan, want string) error {
+	revision := plan.Prepared
+	if !fullCommit(revision) {
+		return fmt.Errorf("%w: name the prepared commit's exact revision", ErrInput)
+	}
+	x.subject.Revision = revision
+	if plan.Resolution != "" {
+		x.subject.Sources = append(slices.Clone(x.subject.Sources), Source{Revision: plan.Resolution})
+	}
+	if err := x.subject.verify(ctx); err != nil {
+		return err
+	}
+	made, err := tree(ctx, x.subject.Repository, revision)
+	if err != nil {
+		return err
+	}
+	expected, err := tree(ctx, x.subject.Repository, want)
+	if err != nil {
+		return err
+	}
+	if made != expected {
+		return fmt.Errorf("%w: prepared commit %s holds tree %s and the sources make %s; submit edits as a resolution",
+			ErrInput, revision, made, expected)
+	}
+	return nil
 }
 
 // gather pins the sources as they are now and fills in the plan's defaults.

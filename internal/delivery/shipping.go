@@ -1408,6 +1408,13 @@ func (c *Controller) place(
 		}
 		combine = !current
 	}
+	if !combine && c.Integrator != nil {
+		suitable, e := c.Integrator.Suitable(ctx, l.Repository, b.PolicyRevision, first.Revision)
+		if e != nil {
+			return fmt.Errorf("examine the accepted commit: %w", e)
+		}
+		combine = !suitable
+	}
 	b.Base, b.Host, b.Candidate, b.Revision, b.Detail = base, first.Design, first.Candidate, first.Revision, ""
 	if combine {
 		b.Host, b.Candidate, b.Revision = b.Id, "", ""

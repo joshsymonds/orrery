@@ -1,10 +1,15 @@
 package delivery
 
 import (
+	"context"
+	"errors"
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 
+	"github.com/joshsymonds/orrery/internal/delivery/acceptance"
+	"github.com/joshsymonds/orrery/internal/delivery/workspace"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
@@ -129,5 +134,155 @@ func TestLateHostedFailureFindsAnOpenDesign(t *testing.T) {
 	}
 	if kept != 2 {
 		t.Fatalf("want each late result kept once, got %d", kept)
+	}
+}
+
+// signer stands in for the project's own signing and counts what it was asked to sign.
+type signer struct {
+	y    *yard
+	fail error
+	made []acceptance.Proposal
+}
+
+const signature = "gpgsig -----BEGIN SSH SIGNATURE-----\n example\n -----END SSH SIGNATURE-----\n"
+
+func (g *signer) Suitable(_ context.Context, _, policy, revision string) (bool, error) {
+	if workspace.Object(g.y.t.Context(), g.y.repo, policy, policyFile) == "" {
+		return false, errors.New("no policy at " + policy)
+	}
+	return strings.Contains(g.y.git("cat-file", "commit", revision), "gpgsig "), nil
+}
+
+func (g *signer) Prepare(_ context.Context, _ string, p acceptance.Proposal) (string, error) {
+	if g.fail != nil {
+		return "", g.fail
+	}
+	g.made = append(g.made, p)
+	return g.y.sign(p.Tree, append([]string{p.Base}, p.Revision)...), nil
+}
+
+// sign retains a commit with a signature header, which any other tool would have to verify.
+func (y *yard) sign(tree string, parents ...string) string {
+	y.t.Helper()
+	text := "tree " + tree + "\n"
+	for _, parent := range parents {
+		text += "parent " + parent + "\n"
+	}
+	who := "Owner <owner@example.test> 1700000000 +0000\n"
+	cmd := exec.CommandContext(y.t.Context(), "git", "-C", y.repo, "hash-object", "-t", "commit", "-w", "--stdin")
+	cmd.Stdin = strings.NewReader(text + "author " + who + "committer " + who + signature + "\nRelease\n")
+	out, err := cmd.Output()
+	if err != nil {
+		y.t.Fatal(err)
+	}
+	revision := strings.TrimSpace(string(out))
+	if err = workspace.Pin(y.t.Context(), y.repo, revision); err != nil {
+		y.t.Fatal(err)
+	}
+	return revision
+}
+
+// counted is a local check that leaves a line for each run.
+func (y *yard) counted(name string) { y.policy["local"] = []string{"echo ran >> " + y.target(name)} }
+
+// A signed Candidate ships as it is, with the checks and the Review that it has.
+func TestSignedCandidateShipsUnchanged(t *testing.T) {
+	y := newYard(t)
+	y.counted("count")
+	g := &signer{y: y}
+	y.Integrator = g
+	y.agree()
+	plain := y.commit(y.base, map[string]string{"list": shippedList})
+	signed := y.sign(y.git("rev-parse", plain+"^{tree}"), y.base)
+	y.design("list", signed, nil)
+	y.settle()
+	y.publish("list")
+	y.settle()
+	s := y.state("list")
+	if b := y.lane().Batches[0]; b.Host != "list" || b.Revision != signed || !s.release("list-candidate").Released {
+		t.Fatalf("want the Candidate itself released: %v", b)
+	}
+	if len(g.made) != 0 || y.ran("count") != 1 || len(s.Reviews) != 1 {
+		t.Fatalf("repeated work: %d signatures, %d checks, %d Reviews", len(g.made), y.ran("count"), len(s.Reviews))
+	}
+}
+
+// An accepted Candidate that cannot be published as it is gets a signed commit first. Only that commit is checked,
+// reviewed and published. A signer that is away delays the work and says so.
+func TestUnsignedCandidateIsAcceptedAgainSigned(t *testing.T) {
+	y := newYard(t)
+	y.counted("count")
+	g := &signer{y: y, fail: errors.New("the signing key is away")}
+	y.Integrator = g
+	y.agree()
+	plain := y.commit(y.base, map[string]string{"list": shippedList})
+	y.design("list", plain, nil)
+	for range 3 {
+		y.pass("list")
+		y.pass(laneID(y.repo))
+		y.Wait()
+	}
+	id := y.lane().Batches[0].Id
+	gate := y.gate(id)
+	try := func() error {
+		gate.Lock()
+		defer gate.Unlock()
+		return y.assemble(t.Context(), y.state(id))
+	}
+	for range 2 {
+		refusedWith(t, try(), "the signing key is away")
+	}
+	if s := y.state(id); len(s.Candidates) != 0 || !strings.Contains(s.combination().Detail, "key is away") ||
+		y.notices(id, "combination not assembled") != 1 {
+		t.Fatalf("the owner should see once what is missing: %v", s.combination())
+	}
+	g.fail = nil
+	y.settle()
+	k := y.state(id).Candidates[0]
+	if !strings.Contains(y.git("cat-file", "commit", k.Revision), "gpgsig ") || k.Revision == plain {
+		t.Fatalf("the subject is not the signed commit: %v", k)
+	}
+	if y.state(id).release(k.Submission.Id) != nil {
+		t.Fatal("the signed commit inherited the source's acceptance")
+	}
+	y.accept(id)
+	y.settle()
+	y.publish(id)
+	y.settle()
+	r := y.state("list").release("list-candidate")
+	if !r.GetReleased() || r.Revision != k.Revision || len(g.made) != 1 {
+		t.Fatalf("want the one signed commit released, signed %d times: %v", len(g.made), r)
+	}
+	// One run on the source and one on the exact commit that ships.
+	if y.ran("count") != 2 || len(y.state("list").Reviews) != 1 || len(y.state(id).Reviews) != 1 {
+		t.Fatalf("%d checks", y.ran("count"))
+	}
+}
+
+// The one Engineer's correction of a conflict is signed too, and the signed commit is what is accepted.
+func TestCorrectionIsSigned(t *testing.T) {
+	y := newYard(t)
+	y.together()
+	g := &signer{y: y}
+	y.Integrator = g
+	y.agree()
+	first := y.commit(y.base, map[string]string{"notes": "one\n"})
+	second := y.commit(y.base, map[string]string{"notes": "two\n"})
+	y.design("first", first, nil)
+	y.design("second", second, nil)
+	y.settle()
+	id := y.lane().Batches[0].Id
+	if len(g.made) != 0 || y.waking(id, assemblyConflict) != 1 {
+		t.Fatalf("want one Engineer and no signature for a conflict: %v", y.state(id).Invocations)
+	}
+	merged := y.resolved(id, first, second, map[string]string{"list": shippedList})
+	y.settle()
+	y.publish(id)
+	y.settle()
+	s := y.state(id)
+	k := s.candidate("merged")
+	if len(g.made) != 1 || g.made[0].Revision != merged || k.Revision == merged ||
+		k.Constituents[combinationChange] != merged || y.state("first").release("first-candidate").Revision != k.Revision {
+		t.Fatalf("want the signed correction released: %v", k)
 	}
 }

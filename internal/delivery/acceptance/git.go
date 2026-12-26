@@ -54,6 +54,12 @@ func git(ctx context.Context, repo string, env []string, args ...string) (string
 	return string(out), nil
 }
 
+// tree names the content of a commit, which a signature or a message does not change.
+func tree(ctx context.Context, repo, revision string) (string, error) {
+	out, err := git(ctx, repo, nil, "rev-parse", "--verify", "--end-of-options", revision+"^{tree}")
+	return strings.TrimSpace(out), err
+}
+
 // integrate merges the sources onto the base in order, without a checkout. It returns the last commit, or the first
 // source that conflicts with what came before it.
 func (x examination) integrate(ctx context.Context) (string, *Conflict, error) {
