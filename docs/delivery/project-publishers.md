@@ -1,6 +1,6 @@
 # Delivering an outcome and establishing that it works
 
-**Proposed Design · 25 December 2026 · Based on v0.96.0.** The owner says what should be true,
+**Delivery assurance · 25 December 2026 · Based on v0.96.0.** The owner says what should be true,
 where, and what matters along the way. The Shipper works out how to get there and how to tell.
 The Director judges whether the result fulfills the Design.
 
@@ -30,10 +30,13 @@ The owner need not supply a command, executable, list of probes or rollout topol
 | What happened? | The controller records the exact subject, operation and receipts, then records independently observed state. |
 | Is that good enough? | The Shipper explains the evidence for continuing, stopping or recovering. Each Director assesses its own Design against the result. |
 
-Keep acceptance-only work explicit. In v0.96.0 both the controller and selection can infer it from
-an empty artifact field. A new agreement that asks for publication must remain outstanding even if
-there is no file, no publisher yet or no current permission. Preserve the meaning of existing records.
-Use one interpretation for commissioning, selection, acceptance, inspection and fulfillment.
+Record whether the agreed Design requires publication or ends at acceptance. Keep the actual
+outcome in the owner's words and Blueprints. Preserve existing defaults and explicit overrides
+when reading older agreements. For new Designs, use that decision consistently in commissioning,
+selection, acceptance, inspection and fulfillment. Even if every Change targets Accepted and
+passes Review, an agreed production deployment remains owed until established or amended by
+the owner. A missing artifact, publisher or grant cannot silently convert that request to
+acceptance-only work.
 
 A single owner instruction can convey the outcome and authorize the effects it clearly covers.
 Record the grant separately and bind it to that instruction. Presentation of an example, access to
@@ -67,20 +70,34 @@ remaining gaps and a rehearsal of one representative request and interruption. A
 useful even when a required capability or permission is missing. Expose that gap to the owner.
 Setup never grants access, starts a deployment or requires an otherwise unnecessary Design.
 
-At delivery time, include the guide reference and its agreed revision in the Shipper's brief,
-with a way to read the pinned text across hosts and model harnesses. The Shipper needs the
-guide even when the setup skill is unavailable. Do not rely on the Director's memory or a
-particular host's skill installation. If a workflow, environment or target has drifted, investigate
-the affected facts and propose a narrow update. Retain prior decisions unless superseded.
-The owner can review the change without repeating onboarding. Pin an adopted revision for
-future use. Candidate edits cannot expand an in-flight Release's authority.
+### Which instructions travel with a Release
+
+At planning time start with current `main` (or the project's integration branch). Compare
+the instructions and linked runbooks with the branch being shipped, using their common base.
+Use the assembled revision for a shared Release. A fresh commit elsewhere in the tree says
+nothing about the age of the instructions. Keep updates from main when the branch is stale.
+Prefer applicable additions or updates from the branch, including a guide introduced there.
+When both changed, reconcile the advice against the actual workflow and target. Surface only
+consequential conflicts the Shipper cannot resolve. With no guide, discover the route directly.
+
+Record the source revisions and effective guidance once on the Release. Give the Shipper a
+short reference and access to the selected text across hosts without the setup skill. A
+replacement resumes from this record even if main has advanced. If a trigger changes or new
+instructions become relevant, reassess pending actions and record the reason for any revision.
+Retain completed effects, applicable evidence and prior decisions. A prose refresh alone requires
+no new Review. The [policy selection rule](shipping.md#the-policy-file), trusted helpers, grants,
+holds and required checks remain independent of this guidance.
 
 ## How the Shipper works
 
-Let the Shipper investigate and propose a route **before** a write is permitted. It can read the
-agreement, accepted diff, prior Releases, incidents, runbooks, applicable test results and target
-state through authorized tools. The current queue can still combine compatible work. A combined
-Release must preserve every participating Design's constraints and grants.
+An outstanding publication request on accepted work makes the Shipper eligible for read-only
+investigation even when a publisher, artifact or write grant is missing. This changes the
+[queue's current wait for a publisher](shipping.md#projects-without-a-policy). Allow the Shipper
+to examine the agreement, accepted diff, earlier Releases, incidents, runbooks, existing results
+and target state through authorized tools. It can propose a route without first obtaining write
+access. Identify concrete resources, indirect effects and approved execution bindings for the
+usual dispatch checks. If a trigger includes an unauthorized effect, find another route or wait
+for the missing decision before firing it.
 
 1. Establish the starting state and resolve the intended audience. Identify what will change,
    what could break and how to recover. If the desired state is already present, verify it and
@@ -169,9 +186,16 @@ Next      Reconcile when Gnomon reconnects. No owner action needed.
 ```
 
 Show the plan and decisions in the Director conversation and expose the same evidence by
-Release through CLI and MCP. An owner can change the outcome in ordinary language. For example,
-“two is enough for this release” resolves the remaining scope decision. Record the amendment,
-retain Gnomon as skipped and retire its wake. Acknowledging an alert has no such effect.
+Release through CLI and MCP. Record the resolved audience, exclusions and observation time
+for each Design separately from its grants. A grant for two of three required hosts leaves
+one outstanding. Permission for four adds no obligation. Preserve the resolution across
+replanning and restart.
+
+Compatible Designs can share a Release and its receipts. If the owner says “two is enough
+for this Design,” record that amendment and retire only its obligation and wake for Gnomon.
+Acknowledging an alert has no such effect. Preserve other Designs' obligations and recheck
+their remaining authority before continuing. On reconnect, perform any still-required switch
+once and retain its receipt without waking a Delivered Design.
 
 ## Mechanics shared across projects
 
@@ -247,9 +271,11 @@ choice, retain the signed objects and never silently increment or overwrite a co
    contributor worktrees. Fast-forward to an already suitable signed Candidate where possible.
    Otherwise create and retain the exact signed integration commit before final acceptance.
    A moved base or changed assembly goes through [combined acceptance](shipping-acceptance.md).
-   Reuse applicable evidence, identify uncovered interactions and run the required project checks
-   once for their actual inputs. Keep preflight, changed and full checks, applicable Android and Nix
-   checks and any required budget measurement. Commit budget changes before finalizing the subject.
+   Reuse applicable behavioral Observations. Establish independent acceptance and run mandatory
+   checks on the exact inputs they require. Follow [project requirements](../../CONTRIBUTING.md)
+   and use uncovered risks to select discretionary checks. Preflight, changed and full suites
+   need not accumulate on every Release. Count work performed inside other checks, including
+   budget refreshes. Commit required budget changes before finalizing the subject.
    A schema change requiring [offline cutover](../../internal/store/postgres/README.md#cut-over-to-a-new-schema)
    needs its own authorized plan before publication.
 2. **Publish source.** Persist the signed tag object and commit. Verify signatures. Require the
@@ -260,7 +286,11 @@ choice, retain the signed objects and never silently increment or overwrite a co
 3. **Advance the fleet pin.** In a separate clean checkout, update only Orrery’s input and lock
    entry. Resolve the tag to the confirmed commit, verify the diff and sign the configuration commit.
    Publish against the expected configuration head and read it back. If that head moved, reassess
-   the pin on the new base. Keep the source release intact.
+   the pin on the new base. Keep the source release intact. Record which hosts can pick up
+   this pin through an ordinary system switch. If rollout stops while the pin remains live,
+   warn on the Release and in the owner alert. Offer a forward pin reversal when authorized.
+   Without permission leave the pin and warning in place. Reconcile the current head before
+   any reversal and verify the resulting pin before clearing the warning.
 4. **Prepare the hosts.** Build or reuse the production Orrery package on Vermissian once per
    distinct build input and platform. Confirm its embedded revision, store path and content hash.
    Distribute through Attic and check the recipients’ hashes. Each host needs its own NixOS system
@@ -294,7 +324,8 @@ For the two-host example, those switches cover the request. For “all fleet mem
 the other enrolled hosts and verify the services each actually runs. A required offline host
 remains owed. A later catch-up after Delivered needs separate authority.
 
-**Released** requires confirmed publication at all required destinations. Report health separately.
+Report **Released** for each Design once publication is confirmed for all its required
+destinations. A shared Release can still have work for another Design. Report health separately.
 Each Director judges fulfillment from the shared evidence and its own Blueprints. Delivered retires
 the Design’s outstanding work and wakes. Preserve the [state](state.md), [communication](interfaces.md)
 and [evidence](evidence.md) contracts throughout.
@@ -363,9 +394,10 @@ For example, the owner could receive this before the controller is touched.
 > **Orrery v0.97.0 stopped on Vermissian**
 >
 > The new node registered, but the remote command receipt could not be recovered. The tag and
-> fleet pin are published. Ultraviolet is still on v0.96.0. Promotion is paused.
+> fleet pin are published. Ultraviolet is still on v0.96.0. Promotion is paused, but an
+> ordinary system switch from the current configuration would install v0.97.0 there.
 >
-> Open the Release to inspect the receipt, retry verification or authorize restoration.
+> Open the Release to inspect the receipt, retry verification or authorize a pin reversal.
 
 ### When the controller itself is unreachable
 
@@ -384,23 +416,29 @@ Disarm on verified completion or transfer to explicit recovery. No permanent sec
 ## Acceptance journeys
 
 Exercise the public daemon and CLI with disposable Git remotes, a test signer, isolated profiles
-and independently restartable host fixtures. Inspect the same records through MCP. Pin exact write,
-build and check counts. Use negative controls that would fail if a guard were removed.
+and independently restartable host fixtures. Inspect the same records through MCP. Count writes, builds and checks
+against the work each case requires. Use negative controls that would fail if a guard were removed.
 
 | Blueprint | What must be observable |
 |---|---|
 | Director setup | With only a prose request and a disposable repository, discover the staging and production triggers and identify a hidden migration. Ask only for the unresolved owner decision. Record the guide without triggering either workflow. |
-| Fresh Shipper | Replace the Director and move the Shipper to a host without the skill. Recover the guide at the agreed revision. A changed deployment trigger warrants a focused refresh. A Candidate's added grant has no effect. |
+| Fresh Shipper | Move to a host without the skill after main advances. Recover the selected guide and source revisions. Refresh only affected pending actions for a changed trigger. Preserve receipts and applicable evidence. No new Review for a guide alone. |
+| Guide selection | Exercise a stale branch, a branch introducing a guide, a newer branch procedure and conflicting edits on main and the assembled revision. Inspect the selected instructions and reasons. An unrelated commit changes nothing. A grant or helper edited by the Candidate conveys no authority. |
 | Same write, different request | An installed executable with the previous process still running satisfies “install this file” and leaves “serve the new version” open. |
-| Fleet membership | Compare “all” and “all online” with one host offline. Recover after restart, a changed desired version and an explicit scope amendment. Never mark a missing host healthy. |
-| No artifact or publisher | Give the Shipper a prose brief and a disposable service with an existing deployment tool. It discovers an authorized route and establishes the result. Withhold a necessary grant and verify it still investigates but does not write. |
-| Production assurance | Simulate a successful workflow with one stale component and a broken existing save. The Shipper distinguishes both gaps, changes its investigation and avoids repeating a completed migration. A copy-only change warrants a different probe. No real endpoints or paid calls. |
+| Publication obligation | Reopen older agreements with and without artifacts and explicit overrides. Preserve their meaning. In a new production Design without an artifact, accept every Change through Review. Inspection still shows publication owed. An explicit acceptance-only Design can close. |
+| Fleet membership | Compare “all” and “all online” with one offline. Resolve three required hosts and grant two. Restart after a fourth joins. The third remains owed and the fourth stays outside scope even with a wider grant. Exercise deferral, an owner amendment and a superseding revision. Never downgrade or claim health for an absent host. |
+| No artifact or publisher | From a prose brief discover a disposable production workflow with an implicit migration and announcement. Withhold announcement authority and observe investigation but zero writes. Grant it and confirm each accepted component through the existing tool. |
+| Production assurance | Simulate a successful workflow with a stale component and a broken existing save. Find both gaps and correct the component without repeating migration. Once publication is confirmed show Released, failed health and an open Design until the save works. Use an appropriate probe for a copy-only edit. No real endpoints or paid calls. |
 | One ready Candidate | Existing evidence is reused. One signed source push, one pin, one package per platform and one switch per required host. Hosted CI remains pending through healthy rollout. |
+| Check reuse | Count executions for an unchanged signed Candidate, a prose-only revision and a merge introducing an interaction. Preserve independent acceptance and all mandatory checks on their required inputs. Cover the interaction without repeating unaffected discretionary work, including work inside budget refreshes. |
 | Two Designs, moving main | Only the actual integrated revision earns acceptance. A conflict goes to one Engineer. Both Directors receive the same receipts and decide separately. |
+| Independent scope | Two Designs share three hosts. While the third is offline, amend one Design to two. Its Director can close after confirmed healthy rollout there. Restart and reconnect the third host. Verify remaining authority, one switch for the other Design, shared receipts and no wake for the closed Design. |
 | Policy and permission | A Candidate changes the helper, a grant expires while queued, or a hold lands after intent. No unauthorized write runs. A project with the file publisher still passes its existing journeys. |
 | Interrupted publication | Kill the controller before dispatch, after push and after pin. Resume from remote state with no duplicate write. A conflicting tag, partial refs or unrelated config change stops the affected stage. |
 | Bad distribution | A missing cache entry, mismatched hash, unexpected activation diff or required offline host prevents its switch. Reconnection reuses confirmed work. |
 | Canary and controller failure | A stale canary process blocks Ultraviolet. Restart during switch, lose the reply and recover the receipt. Fail controller startup and exercise both permitted restoration and the no-permit recovery path. |
+| Published pin | Fail the canary after publishing the fleet pin. The Release and alert identify the controller at risk from a normal switch. Without authority the pin and warning remain. After an authorized forward reversal a normal switch from the new head retains the previous version. |
+| Session continuity | Keep a disposable live session with outstanding work through controller replacement. Resume that session and recover its original result once without redispatch. In a negative control lose the session holder while fresh commands succeed. Assurance must fail. |
 | Health and closure | Publish successfully but fail a probe. Show Released when all required writes are confirmed and health failed. No automatic Delivered. A late CI failure after closure causes no wake. |
 | Promotion decision | Try a broken baseline, a delayed registration, an incompatible old controller, a passing process check with a failed remote operation and missing evidence at deadline. Promote only the healthy case. Restart during the wait without extending the deadline. |
 | Alert delivery | Stop a shared Release with the Shipper running and again after it exits. Crash between recording and raising the alert. Verify one inbox alert per occurrence, device deduplication, links to both Directors, safe stale actions and a recovery update. |

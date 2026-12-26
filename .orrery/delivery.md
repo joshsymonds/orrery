@@ -1,6 +1,6 @@
 # Delivering Orrery
 
-Draft project guide based on [v0.96.0](https://github.com/joshsymonds/orrery/tree/v0.96.0).
+Project guide based on [v0.96.0](https://github.com/joshsymonds/orrery/tree/v0.96.0).
 The operator performed this rollout separately from the acceptance-only Shipping Design.
 The [current policy](shipping.json) configures asynchronous hosted CI. The built-in file
 publisher cannot perform a Git and NixOS rollout. This guide grants no authority.
@@ -31,7 +31,10 @@ and scope for the new request.
   Follow [hosted CI](../scripts/hosted-ci.sh) in parallel. Do not wait for it to deploy.
 - In a clean checkout of `nix-config`, change only the Orrery input in `flake.nix` and its lock
   entry. Verify the resolved revision and diff, sign the commit and publish against the expected
-  configuration head. Recheck the remote. Stop and assess concurrent changes.
+  configuration head. Recheck the remote. Stop and assess concurrent changes. If the rollout
+  stops after publication, warn which hosts could install the stopped version on a normal
+  system switch. Keep the warning until the risk is resolved. Reversing the pin requires
+  separate authority and a new forward commit.
 - Build or reuse the production package on Vermissian. Verify `orrery version`, store path and
   hash. Distribute via Attic. Check the corresponding package on each host, realize its own
   system closure, retain the old closure, compare changes and dry-activate before switching.
@@ -42,7 +45,9 @@ and scope for the new request.
 
 ## Evidence and recovery
 
-Verify the controller's services, store compatibility, session continuity and pending work.
+Record live sessions and outstanding work before switching. Verify the controller's services
+and store compatibility. Confirm the same sessions resume and original results remain
+retrievable without repeating work. Distinguish normal completions from lost holders.
 Run a fresh disposable remote command from Ultraviolet to Vermissian, then retrieve the same
 execution by ID. Check revision, edited and untracked inputs and tag identity. This establishes
 remote execution and receipt recovery. It cannot establish that every active session survived.
@@ -53,9 +58,9 @@ and the cross-host receipt passed. There were no live session holders to exercis
 After a lost response inspect remote refs, the active profile, running executables and the
 supervisor's recorded operation before deciding whether more work is needed. Never reissue a
 tag or repeat an uncertain switch blindly. Confirm storage compatibility and restoration
-authority before restoring an old system. A fleet pin reversal is a separate forward change.
+authority before restoring an old system.
 
 **Outstanding for unattended deployment.** Verify the independent recovery command, authorized
 operator and owner notification route before replacing the controller. Ultraviolet's normal
-alert path depends on the controller. The [proposed design](../docs/delivery/project-publishers.md)
+alert path depends on the controller. The [delivery assurance Design](../docs/delivery/project-publishers.md)
 describes the independent watcher. Its availability has not been established.
