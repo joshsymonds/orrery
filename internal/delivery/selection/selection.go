@@ -142,6 +142,9 @@ type Input struct {
 	Relations    []Relation
 	// Met are required Changes that the caller found published, by a closed Design or at another destination.
 	Met []ChangeRef
+	// Excused are members of the frozen batch that await nothing at this target. They are in it for its other
+	// destinations.
+	Excused []Covered
 	// State is what the last Decide or Finish for this target returned. It is zero the first time.
 	State State
 }

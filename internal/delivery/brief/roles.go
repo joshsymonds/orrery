@@ -1,6 +1,11 @@
 package brief
 
-import "slices"
+import (
+	"slices"
+	"strings"
+
+	"github.com/joshsymonds/orrery/internal/delivery/obligation"
+)
 
 // The delivery roles, spelled as the record and the owner's profiles spell them.
 const (
@@ -79,6 +84,13 @@ func (v view) duty() string {
 			"and engineering quality, including how its Changes interact. Record defects and leave the software as it " +
 			"is."
 	default:
+		if v.investigates() {
+			return "Publication of this accepted work is owed and cannot start yet, because authority, a publisher or an " +
+				"artifact is missing. Investigate how it can reach its audience, without writing anywhere: read the " +
+				"agreement, the accepted diff, earlier Releases, runbooks and the state of the target. Resolve who the " +
+				"owner's words mean, unless that is settled. Record the route, its indirect effects and how to tell " +
+				"that it worked. Ask for the smallest decision that is missing. Return blocked with what is still needed."
+		}
 		return "Publish this accepted Candidate to its authorized destinations only. After an interrupted attempt, " +
 			"publish again to have the destination inspected before anything is repeated. A released return needs a " +
 			"confirmed effect at every destination. Report an uncertain effect as uncertain. Health is a separate " +
@@ -104,8 +116,39 @@ func meaning(role string) string {
 	}
 }
 
-// actions returns the delivery_act actions offered to role, each a complete example followed by what it does.
+// actions returns what the role can do now. The audience is resolved once, by whoever establishes it first. Then only a
+// Director can change it, for the owner. A Shipper that investigates has nothing to publish.
 func (v view) actions() []string {
+	all := v.roleActions()
+	if v.investigates() {
+		all = slices.DeleteFunc(all, func(a string) bool {
+			return strings.HasPrefix(a, `{"publish"`) || strings.HasPrefix(a, `{"rollout"`)
+		})
+	}
+	if !obligation.Owed(v.d) || v.i.Discussion || v.i.Role != Director && v.i.Role != Shipper {
+		return all
+	}
+	for n := range all {
+		all[n] = strings.Replace(all[n], `"Accepted" stops before publication.`,
+			`"Accepted" returns it to you at acceptance, and publication stays owed.`, 1)
+	}
+	resolved := len(obligation.Members(v.d)) > 0
+	switch {
+	case !resolved:
+		all = append(all, `{"audience":{"source":"what established it","members":[{"target":"name",`+
+			`"state":"AUDIENCE_STATE_REQUIRED","destinations":["path"]}]}} resolves the audience once and freezes it. `+
+			`Name everyone the owner's words could mean. Give a reason with AUDIENCE_STATE_EXCLUDED or `+
+			`AUDIENCE_STATE_DEFERRED, and mark an absent one "offline":true. It grants nothing.`)
+	case v.i.Role == Director:
+		all = append(all, `{"audience":{"source":"why","ownerInstruction":"current owner message verbatim",`+
+			`"members":[{"target":"name","state":"AUDIENCE_STATE_EXCLUDED","reason":"why"}]}} carries the owner's change `+
+			`to the audience. List only what changes. A deferred member stays owed.`)
+	}
+	return all
+}
+
+// roleActions returns the delivery_act actions offered to role, each a complete example followed by what it does.
+func (v view) roleActions() []string {
 	const (
 		retryReview = `{"retryReview":"candidate-id"} retries failed, inconclusive or disputed Review on unchanged work.`
 		observe     = `{"observe":{"text":"what you saw","blueprints":["id"]}} records what you saw. Add artifacts for source references.`

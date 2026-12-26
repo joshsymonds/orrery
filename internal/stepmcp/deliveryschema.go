@@ -38,6 +38,11 @@ const (
 	arrayType       = "array"
 	itemsKey        = "items"
 	shipperRole     = "Shipper"
+	directorRole    = "Director"
+	audienceField   = "audience"
+
+	instructionField = "ownerInstruction"
+	generationField  = "generation"
 )
 
 // deliveryRequired returns the fields each Delivery message must carry to mean anything, by message and JSON name. The
@@ -48,9 +53,9 @@ func deliveryRequired() map[protoreflect.Name][]string {
 	return map[protoreflect.Name][]string{
 		"RunCommandRequest":    {operationField},
 		"SubmitDesignsRequest": {"designs"},
-		"DesignSubmission":     {operationField, designID, decisionField, "ownerInstruction"},
+		"DesignSubmission":     {operationField, designID, decisionField, instructionField},
 		"Blueprint":            {"id", "expected"},
-		actRequestName:         {operationField, designID, "generation"},
+		actRequestName:         {operationField, designID, generationField},
 		"InspectRequest":       {designID, partField},
 		"Commission":           {"id"},
 		"Delegate":             {"id", "title", "brief"},
@@ -70,6 +75,8 @@ func deliveryRequired() map[protoreflect.Name][]string {
 		"Package":              {"digest", "size"},
 		"ShippingRelation":     {"reason"},
 		"RolloutDecision":      {"reason"},
+		"AudienceDecision":     {"source", "members"},
+		"AudienceMember":       {"target", "state"},
 		"DiscoveryGrant": {
 			"candidate",
 			"risk",
@@ -83,6 +90,7 @@ func deliveryRequired() map[protoreflect.Name][]string {
 // deliveryNotes returns the descriptions of the fields whose names do not say enough, by message and field.
 func deliveryNotes() map[protoreflect.FullName]string {
 	const proposal = "orrery.engine.v1.DesignSubmission."
+	const audience = "orrery.engine.v1.Audience"
 
 	return map[protoreflect.FullName]string{
 		proposal + "operation_id":        "Stable within the Design. Repeat unchanged to recover a receipt.",
@@ -90,6 +98,13 @@ func deliveryNotes() map[protoreflect.FullName]string {
 		proposal + "expected_generation": "Current agreed generation, zero for a new Design.",
 		proposal + "expected_draft":      "Current draft operation ID. Omit content to adopt this draft or the current agreement.",
 		proposal + "repository":          "Absolute Git checkout path on the controller. Supply with full base commit, intent and Blueprints for new content.",
+		proposal + "publication":         "State whether publication is owed or the Design ends at acceptance. Omit to keep an earlier decision.",
+		proposal + "audience":            "Who must have the published outcome, in the owner's words, when publication is required.",
+
+		audience + "Decision.source":            "What established the membership, or why it changes",
+		audience + "Decision.observed":          "Unix ms, default now",
+		audience + "Decision.owner_instruction": "Current owner message verbatim, to change a resolved audience",
+		audience + "Member.destinations":        "Omit if the target is the destination",
 	}
 }
 
@@ -123,11 +138,7 @@ func messageSchema(message protoreflect.MessageDescriptor, role string) (map[str
 	notes := deliveryNotes()
 	for i := range message.Fields().Len() {
 		field := message.Fields().Get(i)
-		switch field.JSONName() {
-		case "checks", "retryCheck", "retryChecks":
-			continue
-		}
-		if role != "" && !offered(role, field.JSONName()) {
+		if withheld(message, field.JSONName(), role) {
 			continue
 		}
 		property, err := fieldSchema(field)
@@ -154,6 +165,20 @@ func messageSchema(message protoreflect.MessageDescriptor, role string) (map[str
 	return schema, nil
 }
 
+// withheld reports a retired field, or one that the role cannot use. The unrestricted table serves a caller of no known
+// role, who cannot decide an audience.
+func withheld(message protoreflect.MessageDescriptor, field, role string) bool {
+	switch field {
+	case "checks", "retryCheck", "retryChecks":
+		return true
+	case audienceField:
+		if message.Name() == actRequestName && role == "" {
+			return true
+		}
+	}
+	return role != "" && !offered(role, field)
+}
+
 // Shared protocol messages also carry fields supplied by the controller
 // or reserved for a different action.
 func actionInputs(schema map[string]any, action, role string) {
@@ -170,6 +195,10 @@ func actionInputs(schema map[string]any, action, role string) {
 		delete(fields, "actor")
 	case "rollout":
 		delete(fields, "candidate")
+	case audienceField:
+		for _, name := range []string{"id", "actor", generationField, "recorded"} {
+			delete(fields, name)
+		}
 	}
 	if role == "" {
 		return
@@ -178,6 +207,11 @@ func actionInputs(schema map[string]any, action, role string) {
 }
 func roleInputs(schema, fields map[string]any, action, role string) {
 	switch action {
+	case audienceField:
+		if role != directorRole {
+			// Only a Director can carry the owner's change to a resolved audience.
+			delete(fields, instructionField)
+		}
 	case "ask":
 		delete(fields, "questionId")
 		delete(fields, "change")
@@ -196,7 +230,7 @@ func roleInputs(schema, fields map[string]any, action, role string) {
 			delete(fields, "share")
 			delete(fields, "async")
 		}
-		if role != "Director" {
+		if role != directorRole {
 			delete(fields, "destination")
 			delete(fields, "release")
 		}
@@ -289,7 +323,6 @@ func reviewStage(role string) bool {
 }
 
 func offered(role, name string) bool {
-	const director = "Director"
 	if reviewStage(role) {
 		return reviewField(role, name)
 	}
@@ -299,17 +332,17 @@ func offered(role, name string) bool {
 	case "claim", verdictField:
 		return false
 	case discoveryRole, "guide", "commission", "fulfill", "retain":
-		return role == director
+		return role == directorRole
 	case "submit", "assess", "delegate":
 		return role == engineerRole
 	case "consult":
 		return role == reviewerRole
-	case "publish", "rollout", "request":
+	case "publish", "rollout", "request", audienceField:
 		return releaseField(role, name)
 	case answerKey, "relate", "retryCheck", "retryReview", "retryChecks", "stopBatch":
-		return role == engineerRole || role == director
+		return role == engineerRole || role == directorRole
 	case "correct":
-		return role == director || role == reviewerRole
+		return role == directorRole || role == reviewerRole
 	case "resolve":
 		return role != "Implementer" && role != shipperRole && role != "Specialist"
 	default:
@@ -318,14 +351,15 @@ func offered(role, name string) bool {
 }
 
 func releaseField(role, name string) bool {
-	return role == shipperRole || role == engineerRole && name == "request"
+	return role == shipperRole || role == engineerRole && name == "request" ||
+		role == directorRole && name == audienceField
 }
 
 func reviewField(role, name string) bool {
 	switch name {
 	case captureField, "await", "cursor":
 		return role == experimentRole
-	case operationField, "generation", "designId", partField, "id":
+	case operationField, generationField, "designId", partField, "id":
 		return true
 	case discoveryRole:
 		return role == closureRole

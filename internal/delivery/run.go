@@ -542,6 +542,13 @@ func (s *state) reviewed(i *v1.Invocation) {
 func (s *state) shipped(ctx context.Context, i *v1.Invocation) {
 	r := s.release(i.Subject.Id)
 	planned := len(s.record.Rollouts[r.GetCandidate()]) > 0
+	if r.GetDiscovery() && r.Execution == i.Id {
+		// What it found, asked or could not do is the Director's to judge.
+		if !s.waitingForAnswer(i.Id) {
+			s.direct(i.Id, "publication investigated", i.Base)
+		}
+		return
+	}
 	if r == nil || r.Execution != i.Id || r.Released && !planned {
 		return
 	}

@@ -56,6 +56,9 @@ type State struct {
 	Stop *Stop `json:"stop,omitempty"`
 	// Waits are what the last Advance found that can change without a Decision.
 	Waits []Wait `json:"waits,omitempty"`
+	// Dropped are the destinations that nobody wants this Release at any more. Nothing is attempted there, and the
+	// Release is complete without them.
+	Dropped []string `json:"dropped,omitempty"`
 	// Unreported are the events that Hooks.Report has not accepted yet.
 	Unreported []Event `json:"unreported,omitempty"`
 }
@@ -225,6 +228,9 @@ func (s State) Status() Status {
 			}
 			continue
 		}
+		if s.dropped(e) {
+			continue
+		}
 		optional := s.destination(e.Destination).Optional
 		if e.Receipt == nil && !optional {
 			view.Outstanding = append(view.Outstanding, e.Destination)
@@ -254,7 +260,20 @@ func (s State) Active() bool {
 		if e.Action == Publish && restoring {
 			return e.uncertain() != nil
 		}
-		return e.health() != Healthy
+		return e.health() != Healthy && !s.dropped(&e)
+	})
+}
+
+// dropped reports an effect that will not happen. A receipt that came first counts like any other.
+func (s State) dropped(e *Effect) bool {
+	return e.Action == Publish && e.Receipt == nil && slices.Contains(s.Dropped, e.Destination)
+}
+
+// Droppable reports whether Drop would change anything. A destination that has the content, or may have it, stays.
+func (s State) Droppable(destinations []string) bool {
+	return slices.ContainsFunc(destinations, func(id string) bool {
+		e := s.effect(Publish, id)
+		return e != nil && e.Receipt == nil && e.uncertain() == nil && !s.dropped(e)
 	})
 }
 

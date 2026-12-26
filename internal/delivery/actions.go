@@ -103,7 +103,7 @@ func recordsDuringPause(m *v1.ActRequest) bool {
 	switch m.Action.(type) {
 	case *v1.ActRequest_Observe, *v1.ActRequest_Finding, *v1.ActRequest_Note, *v1.ActRequest_Wait,
 		*v1.ActRequest_Submit, *v1.ActRequest_Ask, *v1.ActRequest_Answer, *v1.ActRequest_Acknowledge,
-		*v1.ActRequest_Resolve, *v1.ActRequest_Assess, *v1.ActRequest_Fulfill:
+		*v1.ActRequest_Resolve, *v1.ActRequest_Assess, *v1.ActRequest_Fulfill, *v1.ActRequest_Audience:
 		return true
 	default:
 		return false
@@ -193,7 +193,8 @@ func (c *Controller) decision(
 			}
 			return c.resolve(ctx, s, a.Submit)
 		}
-	case *v1.ActRequest_Relate, *v1.ActRequest_Request, *v1.ActRequest_Rollout, *v1.ActRequest_Publish:
+	case *v1.ActRequest_Relate, *v1.ActRequest_Request, *v1.ActRequest_Rollout, *v1.ActRequest_Publish,
+		*v1.ActRequest_Audience:
 		return c.shippingAction(ctx, s, i, m, out)
 	default:
 		return s.judge(i, m)
@@ -209,6 +210,8 @@ func (c *Controller) shippingAction(
 	out *v1.ActResponse,
 ) error {
 	switch a := m.Action.(type) {
+	case *v1.ActRequest_Audience:
+		return s.decideAudience(ctx, i, m.OperationId, a.Audience, c.now())
 	case *v1.ActRequest_Relate:
 		if (i.Role == director || i.Role == engineer) && s.combination() == nil {
 			return s.relate(i, m.OperationId, a.Relate)
@@ -491,6 +494,8 @@ func decisionDetail(m *v1.ActRequest) string {
 		return a.Request
 	case *v1.ActRequest_Rollout:
 		return capture.Summary(a.Rollout.Reason)
+	case *v1.ActRequest_Audience:
+		return audienceDetail(a.Audience)
 	default:
 		return capture.Summary(m.GetNote())
 	}

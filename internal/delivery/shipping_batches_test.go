@@ -801,7 +801,7 @@ func TestLinkingResumesBetweenMembers(t *testing.T) {
 	y.publish(id)
 	host, l := y.state(id), y.lane()
 	r := host.release(id + "-1")
-	if err := y.link(t.Context(), l.Batches[0], l.Batches[0].Members[0], r); err != nil {
+	if err := y.link(t.Context(), l.Batches[0], l.Batches[0].Members[0], r, nil); err != nil {
 		t.Fatal(err)
 	}
 	first, second := l.Batches[0].Members[0].Design, l.Batches[0].Members[1].Design

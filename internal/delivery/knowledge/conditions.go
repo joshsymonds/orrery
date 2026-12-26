@@ -5,10 +5,11 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	owed "github.com/joshsymonds/orrery/internal/delivery/obligation"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
-// WithConditions derives the owner and successor assessment from the recorded
+// WithConditions derives the owner and successor assessment, and what is owed, from the recorded
 // decisions. The derived values never go back into the write model.
 func WithConditions(d *v1.Design) *v1.Design {
 	out := proto.CloneOf(d)
@@ -20,6 +21,9 @@ func WithConditions(d *v1.Design) *v1.Design {
 	}
 	for _, c := range out.Changes {
 		reviewConditions(out, c, times)
+	}
+	if len(d.Agreements) > 0 {
+		out.Scope = owed.Of(d)
 	}
 	return out
 }

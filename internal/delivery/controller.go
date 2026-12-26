@@ -431,7 +431,7 @@ func (c *Controller) recordView(
 		out.Diff, err = workspace.Diff(ctx, s.agreement().Repository, k.Submission.Base, k.Revision)
 	} else {
 		record := s.Design
-		if r.Part == "" || r.Part == "index" || r.Part == "work" {
+		if r.Part == "" || r.Part == "index" || r.Part == "work" || r.Part == "releases" {
 			record = knowledge.WithConditions(record)
 		}
 		out.Design, err = knowledge.View(record, i, r.Part, r.Id)

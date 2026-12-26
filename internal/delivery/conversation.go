@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
+	"github.com/joshsymonds/orrery/internal/delivery/obligation"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/hostrelay"
 	"github.com/joshsymonds/orrery/internal/protocol"
@@ -129,7 +131,10 @@ func (c *Controller) submit(
 	h.Actor = actor
 	h.Detail = strings.TrimSpace(source + "\n" + h.Detail)
 	out.DesignId, out.OperationId, out.Decision = s.id, m.OperationId, m.Decision
-	out.Generation, out.Execution = s.Generation, s.Execution
+	out.Generation, out.Execution, out.Publication = s.Generation, s.Execution, a.Publication
+	if m.Decision != draftDecision {
+		out.Publication = obligation.Decision(s.Design)
+	}
 	return nil
 }
 
@@ -151,6 +156,12 @@ func (s *state) proposed(m *v1.DesignSubmission) (*v1.AgreeRequest, error) {
 		default:
 			return nil, invalid("supply Design content")
 		}
+	}
+	// The scope can be all that the owner decided, with the rest unchanged.
+	a.Publication = cmp.Or(m.Publication, a.Publication, s.Draft.GetPublication())
+	if a.Audience = cmp.Or(m.Audience, a.Audience, s.Draft.GetAudience()); a.Publication == acceptanceOnly {
+		// The words that ended publication end the earlier audience too.
+		a.Audience = m.Audience
 	}
 	if s.Generation > 0 {
 		current := s.agreement()

@@ -162,6 +162,9 @@ func (s *scope) read(d *v1.Design) *v1.Design {
 		out.Delivered = d.Delivered
 		out.Draft = d.Draft
 	}
+	if role := s.actor.GetRole(); role != implementer && role != reviewer {
+		out.Audience, out.Scope = d.Audience, d.Scope
+	}
 	out.Agreements = s.agreements(d)
 	out.Changes = keep(d.Changes, func(c *v1.Change) bool { return s.subjects[changeKind][c.Commission.GetId()] })
 	out.Assignments = keep(d.Assignments, func(a *v1.Assignment) bool {

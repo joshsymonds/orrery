@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
+	"github.com/joshsymonds/orrery/internal/delivery/obligation"
 	"github.com/joshsymonds/orrery/internal/delivery/publication"
 	"github.com/joshsymonds/orrery/internal/delivery/workspace"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
@@ -176,11 +177,15 @@ func (s *state) accepted(k *v1.Candidate) bool {
 	return s.current(k) && s.lastReview(k).GetConclusion() == v1.Conclusion_CONCLUSION_ACCEPTED
 }
 
-// Without an artifact there is no installation to commission. In the
-// absence of an explicit target, return acceptance to the Director.
+// acceptanceOnly reports that nothing is owed for a Change after acceptance.
 func (s *state) acceptanceOnly(ch *v1.Change) bool {
-	target := ch.Commission.Target
-	return target == targetAccepted || target == "" && s.agreement().Artifact == ""
+	return !obligation.Publishes(s.agreement(), ch.Commission)
+}
+
+// judgedAtAcceptance reports that acceptance returns a Change to the Director,
+// also when the Design still owes its publication.
+func (s *state) judgedAtAcceptance(ch *v1.Change) bool {
+	return ch.Commission.Target == targetAccepted || s.acceptanceOnly(ch)
 }
 
 // Review and publication can finish before an Engineer returns from a
@@ -194,7 +199,7 @@ func (s *state) handoff(k *v1.Candidate) {
 		if e.State == running || e.State == queued {
 			return
 		}
-		acceptance = acceptance || s.acceptanceOnly(ch)
+		acceptance = acceptance || s.judgedAtAcceptance(ch)
 	}
 	if r := s.release(k.Submission.Id); r.GetReleased() {
 		// Its Director judges the publication together with its health.
@@ -216,7 +221,7 @@ func (s *state) offer(k *v1.Candidate) {
 			if published {
 				ch.Phase = released
 			}
-			if !s.contribution(ch) && s.acceptanceOnly(ch) {
+			if !s.contribution(ch) && s.judgedAtAcceptance(ch) {
 				notifyDirector = true
 			}
 		}
@@ -231,7 +236,8 @@ func (s *state) offerRelease(k *v1.Candidate) {
 	if !s.publishable(k) {
 		return
 	}
-	if r := s.release(k.Submission.Id); r != nil {
+	r := s.release(k.Submission.Id)
+	if r != nil && !r.Discovery {
 		if r.Host != "" || r.Execution == "" {
 			return
 		}
@@ -252,13 +258,24 @@ func (s *state) offerRelease(k *v1.Candidate) {
 	// The repository's shipping lane decides when this Candidate ships, and
 	// with what. Without a destination only the owner can move it on.
 	destinations := s.destinations(k)
-	if len(destinations) == 0 || validateDestinations(s.agreement(), k.Submission) != nil {
-		s.notify(owner, k.Submission.Id, "publication authority needed")
-		return
-	}
-	if !s.inLane() {
+	switch {
+	case len(destinations) == 0 || validateDestinations(s.agreement(), k.Submission) != nil:
+		s.unauthorized(k)
+	case s.inLane():
+	case r != nil:
+		s.begin(r, k, destinations)
+	default:
 		s.requestRelease(k, destinations)
 	}
+}
+
+// unauthorized is what follows for accepted work that may go nowhere yet.
+func (s *state) unauthorized(k *v1.Candidate) {
+	if s.owesPublication() {
+		s.investigate(k)
+		return
+	}
+	s.notify(owner, k.Submission.Id, "publication authority needed")
 }
 
 // requestRelease publishes one Candidate at once, by itself.
@@ -293,7 +310,10 @@ func (s *state) grant(ctx context.Context, op string, g *v1.PublicationGrant, no
 		return err
 	}
 	s.Grants = append(s.Grants, record)
-	if r := s.release(g.Candidate); r != nil {
+	if r := s.release(g.Candidate); s.owesPublication() && (r == nil || r.Discovery || !carried(s, r)) {
+		s.reach(ctx, k)
+		return nil
+	} else if r != nil {
 		return s.regrant(ctx, r, k, g.Destinations)
 	}
 	if !s.inLane() {
@@ -303,13 +323,17 @@ func (s *state) grant(ctx context.Context, op string, g *v1.PublicationGrant, no
 }
 
 func (s *state) regrant(ctx context.Context, r *v1.Release, k *v1.Candidate, destinations []string) error {
-	planned := r.Host != "" || r.Batch != "" || len(s.record.Rollouts[r.Candidate]) > 0
+	planned := carried(s, r)
 	if r.Failure != "" || planned && sameDestinations(r.Destinations, destinations) {
 		// The lane offers restored work again once it has a new grant.
 		return nil
 	}
 	if planned {
 		if len(r.Attempts) > 0 || s.invocation(r.Execution).GetState() == running {
+			if s.owesPublication() {
+				// Another Release follows this one to whatever it does not reach.
+				return nil
+			}
 			return stale("the destinations of this Release are frozen, because its publication has begun; " +
 				"revoke the grant for a destination to keep it from there, or grant others for a new Candidate")
 		}
@@ -333,6 +357,11 @@ func (s *state) regrant(ctx context.Context, r *v1.Release, k *v1.Candidate, des
 	}
 	r.Execution = s.enqueue(shipper, accepted, k.Revision, subject(releaseKind, r.Candidate)).Id
 	return nil
+}
+
+// carried reports a Release that a batch or a frozen plan governs.
+func carried(s *state, r *v1.Release) bool {
+	return r.Host != "" || r.Batch != "" || len(s.record.Rollouts[r.Candidate]) > 0
 }
 
 func sameDestinations(a, b []string) bool {
@@ -472,6 +501,9 @@ func (s *state) validateReleases(m *v1.Fulfillment) error {
 
 func (s *state) accountedFor(m *v1.Fulfillment) error {
 	if err := s.validateReleases(m); err != nil {
+		return err
+	}
+	if err := s.established(m); err != nil {
 		return err
 	}
 	// A grant permits destinations. Each Release names the actual commitments.
@@ -657,7 +689,7 @@ func (s *state) reconciled(m *v1.Fulfillment) error {
 func (s *state) unfinishedReleases() map[string]bool {
 	out := map[string]bool{}
 	for _, r := range s.Releases {
-		if !r.Released && s.release(r.Candidate) == r {
+		if !r.Released && !r.Discovery && s.release(r.Candidate) == r {
 			out[r.Candidate] = true
 		}
 	}

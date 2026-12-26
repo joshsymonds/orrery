@@ -597,6 +597,48 @@ func TestOfflineRequirements(t *testing.T) {
 	}
 }
 
+// TestDroppedDestinations: a destination that nobody wants any more stops holding back the others. One that has the
+// software stays part of the Release.
+func TestDroppedDestinations(t *testing.T) {
+	b := newBench(t)
+	canary, laptop, fleet := b.command(t, "canary"), b.command(t, "laptop"), b.command(t, "fleet")
+	b.start(t, plan(canary, laptop, fleet))
+	dir := filepath.Dir(laptop.Path)
+	if err := os.Rename(dir, dir+"-away"); err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, b.advance(t), false, rollout.Pending, "laptop", "fleet")
+	wantHolds(t, fleet.Path, earlier)
+
+	recorded, err := b.recorded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err := b.engine().Drop(t.Context(), *recorded, []string{"canary", "laptop"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(state.Dropped, []string{"laptop"}) || len(state.Waits) != 0 {
+		t.Fatalf("dropped %v and waits %v; want only the laptop dropped, and no wait", state.Dropped, state.Waits)
+	}
+	wantStatus(t, state, false, rollout.Pending, "fleet")
+
+	if err := os.Rename(dir+"-away", dir); err != nil {
+		t.Fatal(err)
+	}
+	state = b.advance(t)
+	wantStatus(t, state, true, rollout.Healthy)
+	wantHolds(t, canary.Path, accepted)
+	wantHolds(t, fleet.Path, accepted)
+	wantHolds(t, laptop.Path, earlier)
+	if len(state.Receipts()) != 2 {
+		t.Fatalf("want receipts for the canary and the fleet only: %s", show(state.Status()))
+	}
+	if state.Droppable([]string{"canary", "laptop", "fleet"}) {
+		t.Fatal("a finished Release still offers to drop a destination")
+	}
+}
+
 // TestConflictingControllers: a controller with an outdated record cannot write, and one that finds the destination
 // claimed waits.
 func TestConflictingControllers(t *testing.T) {

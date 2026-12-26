@@ -16,6 +16,82 @@ message Blueprint {
   repeated string references = 3;
 }
 
+// Where the agreed Design ends. An unstated decision keeps the meaning that
+// older agreements have: each Change's target decides, and without one the
+// artifact does.
+enum Publication {
+  PUBLICATION_UNSPECIFIED = 0;
+  // Accepted work is owed to the audience, whatever each Change targets.
+  PUBLICATION_REQUIRED = 1;
+  // The Design ends at independent acceptance.
+  PUBLICATION_ACCEPTANCE_ONLY = 2;
+}
+
+enum AudienceState {
+  AUDIENCE_STATE_UNSPECIFIED = 0;
+  AUDIENCE_STATE_REQUIRED = 1;
+  // Still owed. Nothing is attempted there until it is required again.
+  AUDIENCE_STATE_DEFERRED = 2;
+  // Not owed by this Design.
+  AUDIENCE_STATE_EXCLUDED = 3;
+}
+
+// One place or person that the owner's words could mean.
+message AudienceMember {
+  string target = 1;
+  AudienceState state = 2;
+  // Why it is deferred or excluded.
+  string reason = 3;
+  // It could not be reached when the membership was observed.
+  bool offline = 4;
+  // The publication destinations that reach it. The target itself when empty.
+  repeated string destinations = 5;
+}
+
+// The first decision under an audience resolves it and freezes the membership.
+// A later one lists only what the owner changed. Neither one is a grant.
+message AudienceDecision {
+  string id = 1;
+  string actor = 2;
+  int64 generation = 3;
+  int64 recorded = 4;
+  // When the membership was observed, in Unix milliseconds. Defaults to now.
+  int64 observed = 5;
+  // What established the membership, or why the owner changed it.
+  string source = 6;
+  repeated AudienceMember members = 7;
+  // The current owner message verbatim. A role needs it to change a resolved audience.
+  string owner_instruction = 8;
+}
+
+// Derived from one Design's records whenever it is read. Never stored.
+message DesignScope {
+  string design = 1;
+  Publication publication = 2;
+  // False when the older defaults supplied the decision.
+  bool stated = 3;
+  string audience = 4;
+  bool resolved = 5;
+  int64 observed = 6;
+  // The audience decisions in force, oldest first.
+  repeated string decisions = 7;
+  repeated ScopeMember members = 8;
+  // Every owed member has all current accepted work. Not a statement about health.
+  bool released = 9;
+  // The worst health observed at the owed members. Empty when nothing was observed.
+  string health = 10;
+  // What keeps publication from being established.
+  repeated string outstanding = 11;
+}
+
+message ScopeMember {
+  AudienceMember member = 1;
+  bool confirmed = 2;
+  string health = 3;
+  // The accepted Candidates that it does not have yet.
+  repeated string awaits = 4;
+}
+
 message AgreeRequest {
   string operation_id = 1;
   string design_id = 2;
@@ -34,11 +110,16 @@ message AgreeRequest {
   ReviewLimits review_limits = 15;
   // Explicit owner selection of the original single-Reviewer contract.
   bool single_reviewer = 16;
+  Publication publication = 100;
+  // Who must have the outcome, in the owner's words, such as "every enrolled host".
+  string audience = 101;
 }
 
 message AgreeResponse {
   string design_id = 1;
   int64 generation = 2;
+  // The decision in force, also when it was not stated.
+  Publication publication = 100;
 }
 
 enum ExecutionIntent {
@@ -99,6 +180,7 @@ message ControlRequest {
     DiscoveryGrant discovery = 13;
     ShippingInstruction shipping = 14;
     RolloutDecision rollout = 15;
+    AudienceDecision audience = 100;
   }
 }
 
@@ -249,6 +331,7 @@ message ActRequest {
     // The Candidate whose missing acceptance work is requested.
     string request = 28;
     RolloutDecision rollout = 29;
+    AudienceDecision audience = 100;
   }
 }
 
@@ -421,6 +504,10 @@ message Release {
   string failure = 13;
   // It cannot be planned until somebody decides or repairs what waiting says.
   bool blocked = 14;
+  // Its Shipper only investigates. Publication is owed and cannot be planned yet.
+  bool discovery = 100;
+  // Destinations that no Design needs from this Release any more.
+  repeated string dropped = 101;
 }
 
 message Observation {
@@ -536,6 +623,8 @@ message Design {
   repeated GrantRecord grants = 22;
   // The accepted Candidates that this record combines. Empty for an owner's Design.
   repeated ShippingMember sources = 23;
+  repeated AudienceDecision audience = 100;
+  DesignScope scope = 101;
 }
 
 // Controller-only persistence envelope. Never served as an Inspect response.
@@ -594,6 +683,8 @@ message DesignSubmission {
   int64 expected_generation = 10;
   string expected_draft = 11;
   string owner_instruction = 12;
+  Publication publication = 100;
+  string audience = 101;
 }
 
 message SubmitDesignsRequest {
@@ -607,6 +698,8 @@ message DesignReceipt {
   int64 generation = 4;
   ExecutionIntent execution = 5;
   string refusal = 6;
+  // The decision in force, also when it was not stated.
+  Publication publication = 100;
 }
 
 message SubmitDesignsResponse {
@@ -954,6 +1047,8 @@ message ShippingView {
   repeated ShippingInstruction instructions = 6;
   // Results outside the acceptance obligations, such as hosted CI.
   repeated HostedResult hosted = 7;
+  // What each open Design owes its own audience, apart from any grant.
+  repeated DesignScope scopes = 100;
 }
 
 message ShippingTarget {
@@ -1012,6 +1107,8 @@ message ShippingObligation {
   string owed = 3;
   string destination = 4;
   string batch = 5;
+  // Why it is owed and not under way, such as a deferral.
+  string detail = 100;
 }
 
 message ShippingBatchView {

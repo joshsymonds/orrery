@@ -537,6 +537,8 @@ func roleCalls(t *testing.T) []roleCall {
 		"relate":      `{"kind":"companion","change":"c1","withDesign":"notes","withChange":"n1","reason":"one announcement"}`,
 		"request":     `"k1"`,
 		"rollout":     `{"candidate":"k1","reason":"smoke fails","rollback":["d"]}`,
+		"audience": `{"source":"the enrolled hosts","members":[{"target":"laptop","state":"AUDIENCE_STATE_REQUIRED",` +
+			`"offline":true,"destinations":["/srv/laptop/app"]}]}`,
 	} {
 		args := `{"operationId":"op-1","designId":"list","generation":2,"` + action + `":` + value + `}`
 		request := &v1.ActRequest{}

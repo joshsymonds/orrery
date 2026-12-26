@@ -15,6 +15,37 @@ still judges fulfillment alone.
 | [Publication and rollout](shipping-effects.md) | Guards, health checks, uncertain writes and rollback |
 | [Journeys](journeys.md#shipping-acceptance--24-december-2026) | The evidence |
 
+## What a Design owes
+
+An agreement can state `publication` and, in the owner's words, the `audience` that must have the outcome.
+
+| `publication` | Meaning |
+|---|---|
+| `PUBLICATION_REQUIRED` | Accepted work is owed to the audience, even if every Change targets Accepted. Fulfillment is refused until each owed member has it, or the owner amends the agreement. |
+| `PUBLICATION_ACCEPTANCE_ONLY` | The Design ends at Review. Nothing ships, and it cannot name destinations, an audience or a Change with the target Released. |
+| Not stated | As in older agreements. Each Change's target decides, and without a target its artifact or destinations do. |
+
+An amendment that does not mention them keeps both. The view gives the decision in force under `scope`.
+
+The Director or the Shipper resolves the audience once with the action `audience`: its members, what established them
+and when they were observed. The owner can use the same control. **That freezes the membership.** A host that joins later
+is not owed anything. After that, a role can change it only with the owner's current message.
+
+| Member state | Meaning |
+|---|---|
+| `AUDIENCE_STATE_REQUIRED` | Owed. With `offline` it stays owed and gets the work when it reconnects. |
+| `AUDIENCE_STATE_DEFERRED` | Still owed, but nothing is attempted there. The Design stays open. |
+| `AUDIENCE_STATE_EXCLUDED` | Not owed by this Design. A Release stops waiting for it, unless a write there has started. |
+
+**An audience is not a grant.** A member without one shows as outstanding, and a grant for a place outside the audience
+publishes nothing there. When a Design states its publication, a later grant for further destinations adds to the
+earlier ones.
+
+Accepted work that is owed gets a Shipper even when no artifact, publisher or grant exists. Its Release is marked
+`discovery`. It can read, resolve the audience, propose a route and report what is missing, and cannot write. It runs
+once for each Candidate. Its Director is told the result. When a write becomes possible, the same Release continues,
+or the queue takes the Candidate into a batch.
+
 ## Projects without a policy
 
 A project that never enters the queue ships as before. Each accepted Candidate with a destination starts its own Shipper
@@ -22,7 +53,7 @@ at once, by itself. No health check runs. A revoked or expired grant still stops
 
 An owner instruction or a relation between Changes puts the whole repository in the queue. **Its work then waits until a
 policy defines the publisher, the health checks and their deadlines.** The view shows the blocker `publisher` with `no
-shipping policy`, and no Shipper starts. A grant authorizes a destination and defines none of this. Withdrawing the
+shipping policy`. No Shipper starts, except to [investigate](#what-a-design-owes) work that its Design states is owed. A grant authorizes a destination and defines none of this. Withdrawing the
 instruction, or closing the Design that recorded the relation, ends that constraint but leaves the project in the queue.
 To release the work, commit a policy and agree a Design with a destination on a base that has it.
 
@@ -88,6 +119,7 @@ echo '{"designId":"list","generation":1,"operationId":"freeze","shipping":{"text
 echo '{"designId":"list","generation":1,"operationId":"thaw","shipping":{"text":"The demo is over","withdraw":"freeze"}}' | orrery delivery control
 echo '{"designId":"list","generation":1,"operationId":"urgent","shipping":{"text":"Ship outside the window","ignoreWindows":true}}' | orrery delivery control
 echo '{"designId":"list","generation":1,"operationId":"apart","shipping":{"text":"Ship these one by one","dissolve":"ship-1f0c…-batch-2"}}' | orrery delivery control
+echo '{"designId":"list","generation":1,"operationId":"later","audience":{"source":"The laptop is away until Monday","members":[{"target":"laptop","state":"AUDIENCE_STATE_DEFERRED","reason":"Away until Monday"}]}}' | orrery delivery control
 echo '{"designId":"list","generation":1,"operationId":"back","rollout":{"candidate":"fixed","reason":"Smoke fails","rollback":["/srv/canary/app"]}}' | orrery delivery control
 ```
 
@@ -95,6 +127,7 @@ echo '{"designId":"list","generation":1,"operationId":"back","rollout":{"candida
 |---|---|
 | `shipping` | One instruction: `hold`, `waitSeconds`, `limit`, `windows`, `ignoreWindows` or `approve`. It covers the Design, or one `change`, one `destination` or, with `repository`, every Design of the project. `from` and `until` bound it in Unix milliseconds. `withdraw` ends an earlier one by its operation ID, or by its ID in the view, such as `list/freeze`, from another Design. `dissolve` ends an unfinished batch by its ID. Its members then ship one at a time, and a single member waits for a new grant. |
 | `grant` | As before, and decided for each destination by itself. `expires` ends it at a time. `revoke` removes authority for the named destinations. A grant for fewer destinations narrows a Release that has written nothing. |
+| `audience` | Resolves who must have the outcome, or changes it. A change lists only the members that differ. See [What a Design owes](#what-a-design-owes). |
 | `rollout` | Answers a stopped rollout. Without `rollback` it looks again, repeats a failed build or retrieves a named package again. If the rollout stopped because a destination had changed, it may then replace what is there now. None of these happens without a decision. With `rollback` it restores those destinations, once their own approval is there. A hold also stops a rollback. |
 
 A combination has no authority of its own. A `grant`, or a `shipping` instruction for one Design, is refused on its record
@@ -105,7 +138,7 @@ The view shows for each target what is Ready and Coming, with exact Changes, blo
 decision, the reason, the rules with their sources and the next wake time. Its `version` counts the queue's decisions, so
 `afterVersion` waits for the next one. Under `batches` it shows members, receipts,
 health, and the builds, checks and Reviews that a combination took, for every unfinished batch and the latest ten. `obligations` lists what every open Design of the
-repository still owes. A conversation that owns one Design can read this view, so it can see the names of others there.
+repository still owes, and `scopes` its audience, member by member, with what each one has and lacks. A conversation that owns one Design can read this view, so it can see the names of others there.
 
 ## What the roles do
 
@@ -158,6 +191,11 @@ effect IDs, each in its own commit. A restart in between continues with the Desi
 health are separate facts. Each Director is started once, when both are known, and decides for its own Design. A receipt or
 hosted result that arrives after Delivered is added to the history and starts nothing.
 
+A Design that states its publication gets the receipts of its own audience only. It is Released when those are there,
+while the shared Release may still go on for another Design. Its Director can then close it. That retires its own wakes
+and leaves the others' work and authority alone. If the Design that holds the Release closes first, the batch ends and
+the remaining Designs ship what they still lack in a new one.
+
 ## After a rollback
 
 A batch whose software was removed everywhere is dissolved, and nothing counts as shipped by it. The same members do not
@@ -181,6 +219,11 @@ This repository's own policy runs [`scripts/hosted-ci.sh`](../../scripts/hosted-
 the GitHub run of the revision and then follows it. It defines no stages, so Orrery cannot publish itself until the owner adds a publisher that can.
 
 ## Limits
+
+- A required member that is offline keeps its batch open. Later work for the same destinations waits behind it until it
+  returns, or the owner defers or excludes it.
+- A Design gets receipts only for its own accepted Candidate. If another Design's Release happens to contain the same
+  commit, that is not attributed to it.
 
 - `local-executable` on the controller's host is the only publisher. The journeys use separate directories as hosts.
 - A repository is recognized by the exact path in the agreement. Two checkouts of one project are two queues.

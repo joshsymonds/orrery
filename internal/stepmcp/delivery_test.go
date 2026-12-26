@@ -47,7 +47,10 @@ func checkSchemaMatches(t *testing.T, path string, schema map[string]any, messag
 	properties, _ := schema["properties"].(map[string]any)
 	want := message.Fields().Len()
 	switch message.Name() {
-	case actRequestName, "ShippingRelation":
+	case actRequestName:
+		// Two retired actions, and the audience, which only the tables of some roles offer.
+		want -= 3
+	case "ShippingRelation":
 		want -= 2
 	case "RolloutDecision":
 		want--
@@ -69,6 +72,7 @@ func checkSchemaMatches(t *testing.T, path string, schema map[string]any, messag
 		field := message.Fields().Get(i)
 		property, ok := properties[field.JSONName()].(map[string]any)
 		if field.JSONName() == "retryCheck" || field.JSONName() == "retryChecks" ||
+			message.Name() == actRequestName && field.JSONName() == audienceField ||
 			message.Name() == "ShippingRelation" && (field.JSONName() == "id" || field.JSONName() == "actor") ||
 			message.Name() == "RolloutDecision" && field.JSONName() == "candidate" {
 			if ok {

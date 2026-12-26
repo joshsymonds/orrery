@@ -186,11 +186,17 @@ func (c *Controller) shares(ctx context.Context, id, repository string) (*state,
 // destinations are where the current authority sends a Candidate.
 func (s *state) destinations(k *v1.Candidate) []string {
 	if k == nil {
-		return s.agreement().Destinations
+		return s.needed(s.agreement().Destinations)
 	}
 	r := s.release(k.Submission.Id)
-	if r != nil && r.Failure == "" {
+	if r != nil && r.Failure == "" && !r.Discovery {
+		if more := s.further(r); len(more) > 0 {
+			return more
+		}
 		return r.Destinations
+	}
+	if s.owesPublication() {
+		return s.needed(s.authority(k))
 	}
 	for _, g := range slices.Backward(s.Grants) {
 		if g.Grant.Candidate == k.Submission.Id && !g.Grant.Revoke {
@@ -226,14 +232,16 @@ func (s *state) restrict(p *shippingPolicy, target string, withheld map[string]b
 	foreign := map[string]bool{}
 	for _, k := range s.Candidates {
 		id := k.Submission.Id
-		r := s.release(id)
-		if p.primary(s.destinations(k)) != target && len(s.destinations(k)) > 0 || withheld[s.id+"/"+id] {
+		wanted := s.destinations(k)
+		// Work that its audience keeps from every authorized destination has no target.
+		apart := len(wanted) == 0 && len(s.authority(k)) > 0
+		if p.primary(wanted) != target && len(wanted) > 0 || apart || withheld[s.id+"/"+id] {
 			foreign[id] = true
 			continue
 		}
-		if !slices.Equal(k.Submission.Destinations, s.destinations(k)) && (r == nil || r.Failure != "") {
+		if !slices.Equal(k.Submission.Destinations, wanted) && !s.shows(s.release(id)) {
 			k = proto.CloneOf(k)
-			k.Submission.Destinations = s.destinations(k)
+			k.Submission.Destinations = wanted
 		}
 		out.Candidates = append(out.Candidates, s.shippingCandidate(k, out.Agreements[len(out.Agreements)-1].Checks))
 	}
@@ -249,12 +257,18 @@ func (s *state) restrict(p *shippingPolicy, target string, withheld map[string]b
 	return out
 }
 
+// shows reports a Release that says where its Candidate goes. One that nobody
+// could plan, that was undone or that another must follow does not.
+func (s *state) shows(r *v1.Release) bool {
+	return r != nil && r.Failure == "" && !r.Discovery && len(s.further(r)) == 0
+}
+
 // standing lists the last Release of each Candidate that nobody undid. One
 // that is under way shows no receipts yet.
 func (s *state) standing(foreign map[string]bool) []*v1.Release {
 	var out []*v1.Release
 	for _, r := range s.Releases {
-		if foreign[r.Candidate] || r.Failure != "" || s.release(r.Candidate) != r {
+		if foreign[r.Candidate] || !s.shows(r) || s.release(r.Candidate) != r {
 			continue
 		}
 		if !completed(r) {
@@ -352,6 +366,7 @@ func (c *Controller) input(
 	if in.State, err = l.selection(target); err != nil {
 		return in, err
 	}
+	in.Excused = l.excused(designs, target, in.State)
 	withheld := l.withheld(designs)
 	for _, s := range designs {
 		if s.combination() != nil {
@@ -610,7 +625,9 @@ func (c *Controller) consider(ctx context.Context, l *lane, designs []*state) (t
 		if checksErr := c.localChecks(ctx, designs, policy); checksErr != nil {
 			return time.Time{}, checksErr
 		}
-		wake, err = c.decide(ctx, l, policy, designs)
+		if wake, err = c.decide(ctx, l, policy, designs); err == nil {
+			err = c.unroutable(ctx, policy, designs)
+		}
 	}
 	l.Read = inputs(designs)
 	return wake, err
@@ -1218,8 +1235,9 @@ func (c *Controller) conclude(
 	switch why := l.ended(b, designs); {
 	case b.Restored != 0:
 		b.State, b.Detail = batchDissolved, undone(r)
-	case completed(r) && linked(designs, b), r.GetReleased() && settled(r) && find(designs, b.Host).closed():
-		// Nobody follows the health of a Release whose Design has closed.
+	case orphaned(designs, b, r):
+		b.State, b.Detail = batchDissolved, "its Design has closed, and others still await a destination"
+	case shared(designs, b, r):
 		b.State, b.Revision = batchReleased, r.Revision
 	case r != nil && !settled(r):
 	case why != "":
@@ -1236,6 +1254,12 @@ func (c *Controller) conclude(
 		b.State, b.Detail = batchDissolved, "the target moved to "+moved
 	}
 	return nil
+}
+
+// shared reports a Release that has nothing left to do for its members.
+// Nobody follows the health of one whose Design has closed.
+func shared(designs []*state, b *v1.ShippingBatch, r *v1.Release) bool {
+	return completed(r) && linked(designs, b) || r.GetReleased() && settled(r) && find(designs, b.Host).closed()
 }
 
 // verified reports whether everything a Release has written so far is healthy.
@@ -1335,8 +1359,20 @@ func frozen(designs []*state, b *v1.ShippingBatch) bool {
 			// Fulfillment ends its authority for anything not published yet.
 			return !s.release(m.Candidate).GetReleased()
 		}
-		return !stands(s, m) || !sameDestinations(s.destinations(s.candidate(m.Candidate)), b.Destinations)
+		return !stands(s, m) || !s.within(m, b)
 	})
+}
+
+// within reports whether a batch still goes where a member's Design sends it.
+// An audience can shrink while the batch goes on. The rollout drops what
+// nobody wants any more.
+func (s *state) within(m *v1.ShippingMember, b *v1.ShippingBatch) bool {
+	destinations := s.destinations(s.candidate(m.Candidate))
+	if !s.owesPublication() {
+		return sameDestinations(destinations, b.Destinations)
+	}
+	return len(destinations) > 0 &&
+		!slices.ContainsFunc(destinations, func(d string) bool { return !slices.Contains(b.Destinations, d) })
 }
 
 // errApart means that no single commit holds what a batch would replace.
