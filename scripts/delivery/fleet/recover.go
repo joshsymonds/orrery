@@ -67,7 +67,8 @@ func (r *receipt) decide(d decision) error {
 			return refuse("the switch is not confirmed, so there is nothing to verify")
 		}
 		// The new look replaces the activation's own complaint, which stays in the output.
-		t.Phase, t.Exit = phaseActivated, nil
+		t.confirm()
+		t.Exit = nil
 	case actionResume:
 		if err := t.again(d.Permit); err != nil {
 			return err

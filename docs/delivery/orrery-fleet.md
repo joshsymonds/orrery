@@ -157,17 +157,46 @@ runs nothing else, and a request cannot add one.
 
 | Setting | Contract |
 |---|---|
-| `authority` | Gets `switch OPERATION HOST` as arguments. Exit 0 permits the write now. Without it, no switch runs |
-| `probes` | Each has a `name`, `argv`, `seconds` and `baseline`. **Exit 0 passes, exit 1 is a contradiction and ends the wait. Anything else is missing evidence** and is tried again until the deadline |
+| `authority` | Gets the whole operation on standard input. Exit 0 permits its switch now. Without this command, no switch runs |
+| `probes` | Each has a `name`, `argv`, `seconds` and `baseline`. See [the probe handoff](#the-probe-handoff) |
 | `receiver` | Gets `{"id", "kind": "test" or "alert", "host", "operation", "outcome", "text", "confirmed", "recovery"}` on standard input. Answers `{"id", "receipt"}` with the same ID, and delivers one ID once |
 | `inbox` | Gets an incident key. Exit 0 means that Orrery has raised it |
 | `storage` | Prints the identity of the store's schema. Here it is the digest that `OpenController` requires |
 | `launch` | Starts a process outside the caller. `{unit}` becomes its name |
 | `reach` | Prefix that runs a command on the host as root. Exit 255 means not reached |
 
-Probes and `authority` have `FLEET_STAGE` (`baseline`, `health`, `restored` or `authority`), `FLEET_HOST`,
-`FLEET_OPERATION`, `FLEET_PACKAGE`, `FLEET_REVISION` and `FLEET_PERMIT` in their environment. Output is redacted and
-shortened in the receipt. Do not print credentials.
+Output is redacted and shortened in the receipt. Do not print credentials.
+
+### The probe handoff
+
+A probe exercises behavior through access that belongs to the owner. So the supervisor runs it, never the controller or
+a process below it. `launch` hands the work to a service that the owner provisioned, which is systemd here. The probe
+learns only this from standard input:
+
+```json
+{
+  "phase": "health", "operation": "v0.97.0-vermissian", "host": "vermissian",
+  "package": "/nix/store/…-orrery-0.0.0", "revision": "…", "since": 1798200310000, "deadline": 1798200600000
+}
+```
+
+It exits with 0 and prints the verdict. `phase` is `baseline`, `health` or `restored`.
+
+```json
+{
+  "phase": "health", "operation": "v0.97.0-vermissian", "host": "vermissian",
+  "package": "/nix/store/…-orrery-0.0.0", "revision": "…", "deadline": 1798200600000,
+  "outcome": "passed", "detail": "Recovered the receipt of a fresh command", "observed": 1798200342000
+}
+```
+
+- `passed` is evidence. `failed` is a contradiction and ends the wait. `unknown` is tried again until the deadline.
+- A verdict counts only if it repeats the phase, operation, host, package, revision and deadline of the question, and
+  was observed between `since` and `deadline`. **Any other verdict is missing evidence**, whatever it says. So is another
+  exit code or no answer.
+- `since` is when the switch was confirmed. A restart keeps it and the deadline. The decision `verify` sets both anew.
+- The receipt keeps each `outcome`, `detail` and `observed` time. A later host reads them back with `status` before its
+  own switch, and only a healthy receipt lets it go on.
 
 ## Installing it
 
@@ -193,10 +222,15 @@ that can be killed and cut off. The simulated Nix, Attic, systemd and ssh log ev
 | `distribution` | Distribution | 0 switches for a missing entry, another hash, another package or an unaccepted diff. 1 fetch and 1 system build after a reconnection |
 | `canary-recovery` | StaleCanary, RestartAfterEffect, RestartBeforeEffect, PermittedRestoration, RestorationRefused, RecoveryDecision | A stale canary blocks the controller. A lost result is recovered with 1 switch. A half done one waits for a decision |
 | `published-pin` | PublishedPin | The controller is at risk, also while unreachable, until the configuration goes back |
-| `promotion` | Promotion, DeadlineSurvives | Of five cases only the healthy one promotes. A restart keeps the deadline |
+| `promotion` | Promotion, DeadlineSurvives, ProbeOwner | Of nine cases only the healthy one promotes. Four of the others have a verdict that says `passed` for another phase, operation, revision or time. A restart keeps the deadline. Probes run below the provisioned service, also when the controller that asked was killed. Below the controller they establish nothing |
 | `outage` | Outage, Partition, WatchRequired | 1 test and 1 alert for one incident. A partition with a valid restore permit restores nothing |
 
-Before the helper existed, every journey failed.
+Before the helper existed, every journey failed. Later, single guards were removed one at a time to see a journey fail.
+
+**The journeys cannot reach a live system.** Their processes get no login, home directory or Nix settings of the
+developer, and a Nix daemon address that leads nowhere. Programs such as `nix`, `attic`, `ssh` and `sudo` are replaced
+by ones that record the call and fail the journey, which `TestDeliveryFleetIsolation` shows. All of them also passed once
+with the real daemon's socket hidden and without a network.
 
 ## What is missing for a live switch
 
@@ -204,6 +238,11 @@ Before the helper existed, every journey failed.
   refused. Without a receiver, a controller's switch has to be supervised.
 - **Access.** The helper runs as root and reaches other hosts as `joshsymonds`. Whether that user's ssh key works there
   without a login session was not tested. `on HOST observe` shows it. The same is true of `attic push`.
+- **Who is the owner.** The supervisor is only as separate as the host makes it. On these hosts the controller's user may
+  use `sudo` without a password, so a process below the controller could start a supervisor itself or change its records.
+- **An unintended upload.** The first build of this helper ran without the hook option. Vermissian's build hook put that
+  one path, `bpyd235xlngmb66sf3s0qvr4gl1a31dp-orrery-fleet`, into the household Attic cache. It holds the helper and the
+  inventory and no credentials. It is not an approved version. Do not install it.
 - **Real activation.** On Vermissian, `observe`, `package` and `prepare` ran against the live Nix, Attic and v0.96.0
   configuration with a temporary state directory. They found everything in place and built nothing. Ultraviolet's
   processes and schema digest were read by hand with the configured commands. No real `dry-activate`, `systemd-run`,

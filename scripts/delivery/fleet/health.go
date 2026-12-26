@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -21,32 +22,82 @@ const (
 	checkSystem = "system"
 )
 
-// environment tells an approved command which operation it serves.
-func (r *receipt) environment(stage string) []string {
-	return []string{
-		"FLEET_STAGE=" + stage, "FLEET_HOST=" + r.Operation.Host, "FLEET_OPERATION=" + r.Operation.ID,
-		"FLEET_PACKAGE=" + r.active().Package, "FLEET_REVISION=" + r.Operation.Package.Revision,
-		"FLEET_PERMIT=" + r.active().Permit.ID,
+// question is all that a probe learns about an operation. The probe runs under the host's supervisor, which the owner
+// provisioned, so it may use access that no process of the controller has.
+type question struct {
+	Phase     string `json:"phase"`
+	Operation string `json:"operation"`
+	Host      string `json:"host"`
+	Package   string `json:"package"`
+	Revision  string `json:"revision"`
+	// Since and Deadline bound the evidence, in Unix milliseconds. What was seen before the switch says nothing about
+	// the version after it.
+	Since    int64 `json:"since"`
+	Deadline int64 `json:"deadline"`
+}
+
+// answer is a probe's verdict. It repeats the question that it is for.
+type answer struct {
+	question
+
+	Outcome  string `json:"outcome"`
+	Detail   string `json:"detail"`
+	Observed int64  `json:"observed"`
+}
+
+// mismatch says why a verdict is no evidence for a question, or nothing.
+func (a answer) mismatch(q question) string {
+	same := a.question
+	// The bounds are the question's. A verdict need only repeat its deadline and lie between them.
+	same.Since = q.Since
+	switch {
+	case same != q:
+		return fmt.Sprintf("the verdict is for %s of %s on %s with %s until %d", a.Phase, a.Operation, a.Host,
+			a.Revision, a.Deadline)
+	case a.Observed < q.Since:
+		return "the verdict is stale: it was observed before this phase began"
+	case a.Observed > q.Deadline:
+		return "the verdict was observed after the deadline"
+	case a.Outcome != checkPassed && a.Outcome != checkFailed && a.Outcome != checkUnknown:
+		return fmt.Sprintf("the verdict %q is not passed, failed or unknown", a.Outcome)
+	default:
+		return ""
 	}
 }
 
-// probe runs one configured probe. Exit 0 passes and exit 1 is a contradiction. Anything else establishes nothing.
-func (h *host) probe(ctx context.Context, p probe, r *receipt, stage string) check {
+// askProbe runs one configured probe and reads its verdict back. A verdict for anything else is missing evidence.
+func (h *host) askProbe(ctx context.Context, p probe, q question) check {
 	limit := probeTimeout
 	if p.Seconds > 0 {
 		limit = time.Duration(p.Seconds) * time.Second
 	}
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	got := do(ctx, call{argv: p.Argv, env: r.environment(stage)})
-	c := check{Name: p.Name, Outcome: checkUnknown, Detail: brief(got.both())}
-	switch got.code {
-	case 0:
-		c.Outcome = checkPassed
-	case 1:
-		c.Outcome = checkFailed
+	c := check{Name: p.Name, Outcome: checkUnknown}
+	data, err := json.Marshal(q)
+	if err != nil {
+		c.Detail = err.Error()
+		return c
+	}
+	got := do(ctx, call{argv: p.Argv, stdin: data})
+	var a answer
+	if err = json.Unmarshal([]byte(got.stdout), &a); err != nil || got.code != 0 {
+		c.Detail = fmt.Sprintf("the probe exited with %d and no verdict: %s", got.code, brief(got.both()))
+		return c
+	}
+	if c.Detail = a.mismatch(q); c.Detail == "" {
+		c.Outcome, c.Detail, c.Observed = a.Outcome, brief(a.Detail), a.Observed
 	}
 	return c
+}
+
+func (r *receipt) question(phase string, t *transition, since int64) question {
+	revision := r.Operation.Package.Revision
+	if t == r.Restoration {
+		// The earlier package's own record names its revision.
+		revision = revisionOf(t.Package)
+	}
+	return question{phase, r.Operation.ID, r.Operation.Host, t.Package, revision, since, t.Deadline}
 }
 
 // baseline establishes that the probed behavior works before the switch. Otherwise a failure afterwards would say
@@ -56,11 +107,12 @@ func (h *host) baseline(ctx context.Context, r *receipt, t *transition) error {
 		return nil
 	}
 	t.Baseline = nil
+	q := r.question("baseline", t, time.Now().UnixMilli())
 	for _, p := range h.Probes {
 		if !p.Baseline {
 			continue
 		}
-		c := h.probe(ctx, p, r, "baseline")
+		c := h.askProbe(ctx, p, q)
 		t.Baseline = append(t.Baseline, c)
 		if c.Outcome != checkPassed {
 			return refuse("%s was %s before the switch: %s", c.Name, c.Outcome, c.Detail)
@@ -73,24 +125,28 @@ func (h *host) baseline(ctx context.Context, r *receipt, t *transition) error {
 func (h *host) look(ctx context.Context, t *transition) []check {
 	now, err := h.observe(ctx)
 	if err != nil {
-		return []check{{checkSystem, checkUnknown, err.Error()}}
+		return []check{{Name: checkSystem, Outcome: checkUnknown, Detail: err.Error()}}
 	}
 	if !now.at(t.To) {
 		return []check{{
-			checkSystem, checkFailed,
-			fmt.Sprintf("the host has the profile %s and runs %s, not %s", now.Profile, now.System, t.To),
+			Name: checkSystem, Outcome: checkFailed,
+			Detail: fmt.Sprintf("the host has the profile %s and runs %s, not %s", now.Profile, now.System, t.To),
 		}}
 	}
-	checks := []check{{checkSystem, checkPassed, ""}}
+	checks := []check{{Name: checkSystem, Outcome: checkPassed, Detail: ""}}
 	for _, s := range now.Services {
-		c := check{s.Name, checkPassed, ""}
+		c := check{Name: s.Name, Outcome: checkPassed, Detail: ""}
 		switch {
 		case s.Unread:
-			c = check{s.Name, checkUnknown, s.Detail}
+			c = check{Name: s.Name, Outcome: checkUnknown, Detail: s.Detail}
 		case s.Package == "":
-			c = check{s.Name, checkWrong, s.Detail}
+			c = check{Name: s.Name, Outcome: checkWrong, Detail: s.Detail}
 		case s.Package != t.Package:
-			c = check{s.Name, checkWrong, fmt.Sprintf("%s runs %s, not %s", s.Name, s.Package, t.Package)}
+			c = check{
+				Name:    s.Name,
+				Outcome: checkWrong,
+				Detail:  fmt.Sprintf("%s runs %s, not %s", s.Name, s.Package, t.Package),
+			}
 		}
 		checks = append(checks, c)
 	}
@@ -98,14 +154,14 @@ func (h *host) look(ctx context.Context, t *transition) []check {
 }
 
 func (h *host) examine(ctx context.Context, r *receipt, t *transition) []check {
-	stage := "health"
+	phase := "health"
 	if t == r.Restoration {
-		stage = outcomeRestored
+		phase = outcomeRestored
 	}
 	checks := h.look(ctx, t)
 	if open(checks) == nil {
 		for _, p := range h.Probes {
-			checks = append(checks, h.probe(ctx, p, r, stage))
+			checks = append(checks, h.askProbe(ctx, p, r.question(phase, t, t.Since)))
 		}
 		// The processes that answered are still the ones that were looked at.
 		if again := h.look(ctx, t); open(again) != nil {

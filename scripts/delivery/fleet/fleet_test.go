@@ -42,6 +42,36 @@ func TestJudge(t *testing.T) {
 	}
 }
 
+func TestVerdictMustAnswerTheQuestion(t *testing.T) {
+	t.Parallel()
+	q := question{
+		Phase: "health", Operation: "op", Host: "one", Package: "/package", Revision: "abc", Since: 100, Deadline: 200,
+	}
+	for name, c := range map[string]struct {
+		change func(*answer)
+		reason string
+	}{
+		"the same question":       {func(*answer) {}, ""},
+		"without the lower bound": {func(a *answer) { a.Since = 0 }, ""},
+		"another phase":           {func(a *answer) { a.Phase = "baseline" }, "baseline"},
+		"another operation":       {func(a *answer) { a.Operation = "other" }, "other"},
+		"another host":            {func(a *answer) { a.Host = "two" }, "two"},
+		"another package":         {func(a *answer) { a.Package = "/other" }, "the verdict is for"},
+		"another revision":        {func(a *answer) { a.Revision = "def" }, "def"},
+		"another deadline":        {func(a *answer) { a.Deadline = 300 }, "300"},
+		"from before the switch":  {func(a *answer) { a.Observed = 99 }, "stale"},
+		"from after the deadline": {func(a *answer) { a.Observed = 201 }, "after the deadline"},
+		"without a time":          {func(a *answer) { a.Observed = 0 }, "stale"},
+		"without a conclusion":    {func(a *answer) { a.Outcome = "" }, "not passed"},
+	} {
+		a := answer{question: q, Outcome: checkPassed, Observed: 150}
+		c.change(&a)
+		if got := a.mismatch(q); (got == "") != (c.reason == "") || !strings.Contains(got, c.reason) {
+			t.Errorf("%s: %q, want %q", name, got, c.reason)
+		}
+	}
+}
+
 func settled(outcome string, published bool) *receipt {
 	r := &receipt{
 		Operation: operation{ID: "op", Previous: "/one", Desired: "/two"},

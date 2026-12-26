@@ -119,7 +119,25 @@ profile) # -p PROFILE --set SYSTEM
     ;;
 activate) activate "$@" ;;
 start) start "$1" ;;
-launch) setsid "$@" < /dev/null >> "$host/launched" 2>&1 & ;;
+service) # HOST's supervisor service. The owner provisions it before any controller runs, and it takes its work from a pipe.
+    echo $$ > "$host/service"
+    exec 3<> "$host/requests"
+    while IFS=$'\t' read -r -a request <&3; do
+        setsid "${request[@]}" < /dev/null >> "$host/launched" 2>&1 3<&- &
+    done
+    ;;
+launch) # Hands the work to that service.
+    (IFS=$'\t'; printf '%s\n' "$*") > "$host/requests"
+    ;;
+launch-here) # A wrong binding: the work stays below whoever asked.
+    setsid "$@" < /dev/null >> "$host/launched" 2>&1 &
+    ;;
+controller) # Requests a switch as a process of the controller would, and stays until it is killed.
+    echo $$ > "$host/controller"
+    "$@" < "$host/request" > "$host/answer.new" || true
+    mv "$host/answer.new" "$host/answer"
+    exec sleep 600
+    ;;
 pid) cat "$host/pid" ;;
 storage) cat "$host/schema" ;;
 authority)
@@ -133,16 +151,40 @@ authority)
     [ ! -e "$host/hold-after-ask" ] || touch "$host/state/holds/owner"
     ;;
 probe)
-    # Each line is the exit code of one run. The last one stays.
-    codes=$host/probe-$FLEET_STAGE
-    [ -e "$codes" ] || exit 0
-    code=$(head -n 1 "$codes")
-    if [ "$(wc -l < "$codes")" -gt 1 ]; then
-        tail -n +2 "$codes" > "$codes.next"
-        mv "$codes.next" "$codes"
+    # Only the owner's service may exercise the owner's surface. The chain of parents shows where this runs.
+    question=$(cat)
+    phase=$(printf %s "$question" | sed 's/.*"phase":"\([^"]*\)".*/\1/')
+    chain= pid=$$
+    while [ "$pid" -gt 1 ]; do
+        chain="$chain $pid"
+        pid=$(sed -n 's/^PPid:[[:space:]]*//p' "/proc/$pid/status")
+    done
+    echo "$chain" >> "$host/chains"
+    case "$chain " in
+    *" $(cat "$host/service") "*) ;;
+    *)
+        echo "the owner's access is not available here" >&2
+        exit 1
+        ;;
+    esac
+    # Each line is the outcome of one run. The last one stays.
+    outcomes=$host/probe-$phase
+    outcome=passed
+    if [ -e "$outcomes" ]; then
+        outcome=$(head -n 1 "$outcomes")
+        if [ "$(wc -l < "$outcomes")" -gt 1 ]; then
+            tail -n +2 "$outcomes" > "$outcomes.next"
+            mv "$outcomes.next" "$outcomes"
+        fi
     fi
-    echo "remote operation exited with $code"
-    exit "$code"
+    [ "$outcome" != broken ] || exit 2
+    verdict=$(printf '%s,"outcome":"%s","detail":"remote operation %s","observed":%s}' \
+        "${question%\}}" "$outcome" "$outcome" "$(date +%s%3N)")
+    # A faulty reader repeats the first verdict, or changes what the verdict is for.
+    [ -e "$host/verdict" ] || printf '%s\n' "$verdict" > "$host/verdict"
+    [ ! -e "$host/replays" ] || verdict=$(cat "$host/verdict")
+    [ ! -e "$host/rewrites-$phase" ] || verdict=$(printf %s "$verdict" | sed -f "$host/rewrites-$phase")
+    printf '%s\n' "$verdict"
     ;;
 receive)
     [ ! -e "$site/receiver-down" ] || exit 1

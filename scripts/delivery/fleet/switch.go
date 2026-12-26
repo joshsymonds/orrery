@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -94,6 +95,8 @@ type check struct {
 	Name    string `json:"name"`
 	Outcome string `json:"outcome"`
 	Detail  string `json:"detail,omitempty"`
+	// Observed is when a probe saw what its verdict says, in Unix milliseconds.
+	Observed int64 `json:"observed,omitempty"`
 }
 
 // transition is one change of the system, forward or back, with what established its result.
@@ -122,7 +125,13 @@ type transition struct {
 	Health      string  `json:"health,omitempty"`
 	Baseline    []check `json:"baseline,omitempty"`
 	Checks      []check `json:"checks,omitempty"`
-	Settled     int64   `json:"settled,omitempty"`
+	// Since is when the switch was confirmed or a new look was decided. Earlier evidence does not count.
+	Since   int64 `json:"since,omitempty"`
+	Settled int64 `json:"settled,omitempty"`
+}
+
+func (t *transition) confirm() {
+	t.Phase, t.Published, t.Since = phaseActivated, true, time.Now().UnixMilli()
 }
 
 func (t *transition) settle(outcome, reason string) {
@@ -469,7 +478,8 @@ func (h *host) settleWrite(ctx context.Context, t *transition) error {
 	}
 	switch {
 	case now.at(t.To):
-		t.Phase, t.Published, t.Reconciled = phaseActivated, true, true
+		t.confirm()
+		t.Reconciled = true
 	case now.at(t.From):
 		// The profile changes first, so nothing was written.
 		t.Phase = phaseAccepted
@@ -495,7 +505,8 @@ func (h *host) write(ctx context.Context, r *receipt, t *transition, lock *os.Fi
 		return err
 	}
 	if present && !t.Partial {
-		t.Phase, t.PreExisting, t.Published = phaseActivated, true, true
+		t.confirm()
+		t.PreExisting = true
 		return h.store(r)
 	}
 	t.Phase = phaseIntent
@@ -548,7 +559,7 @@ func (h *host) activate(ctx context.Context, r *receipt, t *transition, lock *os
 	}
 	switch {
 	case now.at(t.To):
-		t.Phase, t.Published = phaseActivated, true
+		t.confirm()
 	case now.at(t.From):
 		t.settle(outcomeFailed, fmt.Sprintf("the activation exited with %d and changed nothing", done.code))
 	default:
@@ -618,7 +629,12 @@ func (h *host) permitted(ctx context.Context, r *receipt) error {
 	if len(h.Authority) == 0 {
 		return refuse("host %s has no authority command, so nothing can permit a switch", h.name)
 	}
-	got := do(ctx, call{argv: join(h.Authority, "switch", r.Operation.ID, h.name), env: r.environment("authority")})
+	// The answer has to cover exactly this operation, so the authority gets all of it.
+	data, err := json.Marshal(r.Operation)
+	if err != nil {
+		return fmt.Errorf("encode the operation: %w", err)
+	}
+	got := do(ctx, call{argv: h.Authority, stdin: data})
 	if got.code != 0 {
 		return refuse("the authority answered with exit %d: %s", got.code, brief(got.both()))
 	}

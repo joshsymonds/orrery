@@ -103,8 +103,14 @@ func newFleetSite(t *testing.T) *fleetSite {
 	if err = os.WriteFile(s.sim, append([]byte(header), program...), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	for _, sub := range []string{"store", "cache", "flake"} {
+	for _, sub := range []string{"store", "cache", "flake", "guard", "home"} {
 		s.mkdir(t, sub)
+	}
+	trip := fmt.Sprintf("#!%s\necho \"$0 $*\" >> %q\nexit 97\n", bash, s.path("escaped"))
+	for _, name := range fleetLive() {
+		if err = os.WriteFile(s.path("guard", name), []byte(trip), 0o700); err != nil {
+			t.Fatal(err)
+		}
 	}
 	s.settings = map[string]fields{}
 	for _, host := range []string{fleetCanary, fleetController} {
@@ -135,8 +141,62 @@ func newFleetSite(t *testing.T) *fleetSite {
 		}
 	}
 	s.configure(t)
-	t.Cleanup(func() { s.stop(t) })
+	t.Cleanup(func() {
+		s.stop(t)
+		if calls := s.escaped(t); calls != "" {
+			t.Errorf("the journey called a live program:\n%s", calls)
+		}
+	})
+	for host := range s.settings {
+		s.provision(t, host)
+	}
 	return s
+}
+
+// fleetLive names the programs through which a journey could reach a real store, cache, host or service manager. Each is
+// shadowed by one that records the call and fails.
+func fleetLive() []string {
+	return []string{
+		"nix", "nix-build", "nix-env", "nix-store", "nix-copy-closure", "nixos-rebuild", "attic", "ssh", "curl",
+		"systemctl", "systemd-run", "sudo", "runuser", "psql",
+	}
+}
+
+// command prepares a process of a host. It inherits nothing from the developer's environment: no login, agent, Nix
+// settings or home directory. The address of the Nix daemon, whose build hook uploads to a real cache, leads nowhere.
+func (s *fleetSite) command(t *testing.T, host, name string, args ...string) *exec.Cmd {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), name, args...)
+	cmd.Env = []string{
+		"SIM_HOST=" + host, "PATH=" + s.path("guard") + ":" + os.Getenv("PATH"), "HOME=" + s.path("home"),
+		"TMPDIR=" + s.path("home"), "NIX_REMOTE=unix://" + s.path("no-daemon"),
+		"NIX_CONFIG=post-build-hook =",
+	}
+	return cmd
+}
+
+func (s *fleetSite) escaped(t *testing.T) string {
+	t.Helper()
+	calls, err := os.ReadFile(s.path("escaped"))
+	if err != nil && !os.IsNotExist(err) {
+		t.Error(err)
+	}
+	return string(calls)
+}
+
+// provision starts a host's supervisor service, as the owner does once and apart from any controller.
+func (s *fleetSite) provision(t *testing.T, host string) {
+	t.Helper()
+	if err := syscall.Mkfifo(s.path(host, "requests"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := s.command(t, host, s.sim, "service")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cmd.Wait() })
+	s.appears(t, host, "service")
 }
 
 // stop ends every process of the site, so that none outlives its directory.
@@ -256,8 +316,7 @@ func (s *fleetSite) install(t *testing.T, version string) {
 				t.Fatal(err)
 			}
 		}
-		cmd := exec.CommandContext(t.Context(), s.sim, "start", s.path("store", "orrery-"+version))
-		cmd.Env = append(os.Environ(), "SIM_HOST="+host)
+		cmd := s.command(t, host, s.sim, "start", s.path("store", "orrery-"+version))
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("start the service on %s: %v\n%s", host, err, out)
 		}
@@ -272,8 +331,7 @@ func (s *fleetSite) run(t *testing.T, host string, input any, args ...string) fl
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.CommandContext(t.Context(), s.tool, append([]string{"--config", s.config, "--host", host}, args...)...)
-	cmd.Env = append(os.Environ(), "SIM_HOST="+host)
+	cmd := s.command(t, host, s.tool, append([]string{"--config", s.config, "--host", host}, args...)...)
 	cmd.Stdin = bytes.NewReader(data)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -660,8 +718,7 @@ func TestDeliveryFleetStaleCanary(t *testing.T) {
 
 	// The service is restarted by hand. A new verification reads and never switches.
 	s.remove(t, fleetCanary, "stale")
-	cmd := exec.CommandContext(t.Context(), s.sim, "start", s.path("store", "orrery-2"))
-	cmd.Env = append(os.Environ(), "SIM_HOST="+fleetCanary)
+	cmd := s.command(t, fleetCanary, s.sim, "start", s.path("store", "orrery-2"))
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("restart the canary: %v\n%s", err, out)
 	}
@@ -810,7 +867,7 @@ func TestDeliveryFleetPublishedPin(t *testing.T) {
 	t.Parallel()
 	s := newFleetSite(t)
 	canary, _ := s.ready(t)
-	s.write(t, "1", fleetCanary, "probe-health")
+	s.write(t, "failed", fleetCanary, "probe-health")
 	s.run(t, fleetCanary, s.operation(fleetCanary, "op-canary", canary, fleetHealthy), "switch")
 	s.settled(t, fleetCanary, "op-canary").want(t, "failed", fleetStops)
 	risk := func(config string) fleetAnswer {
@@ -829,10 +886,9 @@ func TestDeliveryFleetPublishedPin(t *testing.T) {
 		s.evaluates(t, "3", host, "1")
 	}
 	risk("3").want(t, "clear", 0)
-	cmd := exec.CommandContext(t.Context(), "sh", "-ec",
+	cmd := s.command(t, fleetController, "sh", "-ec",
 		`system=$("$1" nix build --out-link "$2" --print-out-paths "$3"); "$system/bin/switch-to-configuration" switch`,
 		"switch", s.sim, s.path("ordinary"), fleetConfig("3")+"#controller.toplevel")
-	cmd.Env = append(os.Environ(), "SIM_HOST="+fleetController)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("ordinary switch: %v\n%s", err, out)
 	}
@@ -846,27 +902,38 @@ func TestDeliveryFleetPublishedPin(t *testing.T) {
 func TestDeliveryFleetPromotion(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
-		name, baseline, health string
-		within                 time.Duration
-		outcome, reason        string
-		switches               int
+		name            string
+		faults          map[string]string
+		within          time.Duration
+		outcome, reason string
+		switches        int
 	}{
-		{"broken-baseline", "1", "0", fleetHealthy, "refused", "before the switch", 0},
-		{"incompatible-controller", "0", "1", fleetHealthy, "failed", "remote", 1},
-		{"no-evidence", "0", "75", fleetExpires, "unknown", "remote", 1},
-		{"probe-cannot-run", "0", "2", fleetExpires, "unknown", "remote", 1},
-		{"delayed-registration", "0", "75\n75\n75\n0", fleetHealthy, "healthy", "", 1},
+		{"broken-baseline", map[string]string{"probe-baseline": "failed"}, fleetHealthy, "refused", "before the switch", 0},
+		{"incompatible-controller", map[string]string{"probe-health": "failed"}, fleetHealthy, "failed", "remote", 1},
+		{"no-evidence", map[string]string{"probe-health": "unknown"}, fleetExpires, "unknown", "remote", 1},
+		{"probe-cannot-run", map[string]string{"probe-health": "broken"}, fleetExpires, "unknown", "no verdict", 1},
+		{"delayed-registration", map[string]string{"probe-health": "unknown\nunknown\nunknown\npassed"}, fleetHealthy,
+			"healthy", "", 1},
+		// Each of these verdicts says that the remote operation passed.
+		{"verdict-from-the-baseline", map[string]string{"replays": ""}, fleetExpires, "unknown", "baseline", 1},
+		{"verdict-from-before", map[string]string{"rewrites-health": `s/"observed":[0-9]*/"observed":1/`}, fleetExpires,
+			"unknown", "stale", 1},
+		{"verdict-for-another-operation", map[string]string{"rewrites-health": `s/"operation":"op"/"operation":"other"/`},
+			fleetExpires, "unknown", "other", 1},
+		{"verdict-for-another-revision", map[string]string{"rewrites-health": `s/"revision":"2/"revision":"1/`},
+			fleetExpires, "unknown", "1222", 1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			site := newFleetSite(t)
 			canary, controller := site.ready(t)
-			site.write(t, c.baseline, fleetCanary, "probe-baseline")
-			site.write(t, c.health, fleetCanary, "probe-health")
+			for name, text := range c.faults {
+				site.write(t, text, fleetCanary, name)
+			}
 			site.run(t, fleetCanary, site.operation(fleetCanary, "op", canary, c.within), "switch")
-			code := fleetStops
+			code, next := fleetStops, 0
 			if c.outcome == "healthy" {
-				code = 0
+				code, next = 0, 1
 			}
 			got := site.settled(t, fleetCanary, "op").want(t, c.outcome, code).because(t, c.reason)
 			// The process itself is the right one in every case.
@@ -877,15 +944,102 @@ func TestDeliveryFleetPromotion(t *testing.T) {
 			op["after"] = []fields{{"host": fleetCanary, "operation": "op"}}
 			site.run(t, fleetController, op, "switch")
 			promoted := site.settled(t, fleetController, "next")
-			if (promoted.Outcome == "healthy") != (c.outcome == "healthy") {
+			if (promoted.Outcome == "healthy") != (next == 1) {
 				t.Errorf("promotion after %s: %s (%s)", c.outcome, promoted.Outcome, promoted.Reason)
-			}
-			next := 0
-			if c.outcome == "healthy" {
-				next = 1
 			}
 			site.wantEffects(t, map[string]int{"switch canary": c.switches, "switch controller": next})
 		})
+	}
+}
+
+// controls runs a switch as a process below the controller, then kills the controller while the switch is under way.
+func (s *fleetSite) controls(t *testing.T, op fields) (pid string) {
+	t.Helper()
+	data, err := json.Marshal(op)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.write(t, string(data), fleetController, "request")
+	cmd := s.command(t, fleetController, s.sim, "controller",
+		s.tool, "--config", s.config, "--host", fleetController, "switch")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err = cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	s.appears(t, fleetController, "answer")
+	s.appears(t, fleetController, "chains")
+	if err = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	_ = cmd.Wait()
+	return strconv.Itoa(cmd.Process.Pid)
+}
+
+// TestDeliveryFleetProbeOwner requests a switch from below the controller. The probes need the owner's access, which only
+// the separately provisioned service has.
+func TestDeliveryFleetProbeOwner(t *testing.T) {
+	t.Parallel()
+	s := newFleetSite(t)
+	_, controller := s.ready(t)
+	// Control: a supervisor that stays below the controller has no owner access, so it establishes nothing.
+	provisioned := s.settings[fleetController]["launch"]
+	s.settings[fleetController]["launch"] = []string{s.sim, "launch-here"}
+	s.configure(t)
+	s.controls(t, s.operation(fleetController, "op-below", controller, fleetHealthy))
+	s.settled(t, fleetController, "op-below").want(t, "refused", fleetStops).because(t, "owner's access")
+	s.wantEffects(t, map[string]int{"switch": 0})
+
+	s.settings[fleetController]["launch"] = provisioned
+	s.configure(t)
+	for _, name := range []string{"chains", "answer"} {
+		s.remove(t, fleetController, name)
+	}
+	pid := s.controls(t, s.operation(fleetController, "op-apart", controller, fleetHealthy))
+	s.settled(t, fleetController, "op-apart").want(t, "healthy", 0)
+	service, err := os.ReadFile(s.path(fleetController, "service"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	chains, err := os.ReadFile(s.path(fleetController, "chains"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	for line := range strings.Lines(string(chains)) {
+		seen++
+		if above := strings.Fields(line); slices.Contains(above, pid) ||
+			!slices.Contains(above, strings.TrimSpace(string(service))) {
+			t.Errorf("a probe ran below %s, not only below the service %s", above, service)
+		}
+	}
+	if seen < 2 {
+		t.Errorf("%d probes ran, want the baseline and the health check", seen)
+	}
+}
+
+// TestDeliveryFleetIsolation shows that the guard of every journey works: a live program found by name is stopped and
+// noticed, and nothing of the developer's environment is there for one that is not.
+func TestDeliveryFleetIsolation(t *testing.T) {
+	t.Parallel()
+	s := newFleetSite(t)
+	for _, name := range fleetLive() {
+		cmd := s.command(t, fleetCanary, "sh", "-c", name+" probe")
+		if err := cmd.Run(); err == nil || cmd.ProcessState.ExitCode() != 97 {
+			t.Errorf("%s ran: %v", name, err)
+		}
+	}
+	if calls := strings.Count(s.escaped(t), "\n"); calls != len(fleetLive()) {
+		t.Errorf("%d of %d calls were noticed", calls, len(fleetLive()))
+	}
+	s.remove(t, "escaped")
+	for host, settings := range s.settings {
+		data, err := json.Marshal(settings)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(data, []byte("/nix/")) || bytes.Contains(data, []byte("/run/")) {
+			t.Errorf("%s names a live path: %s", host, data)
+		}
 	}
 }
 
@@ -894,7 +1048,7 @@ func TestDeliveryFleetDeadlineSurvives(t *testing.T) {
 	t.Parallel()
 	s := newFleetSite(t)
 	canary, _ := s.ready(t)
-	s.write(t, "75", fleetCanary, "probe-health")
+	s.write(t, "unknown", fleetCanary, "probe-health")
 	op := s.operation(fleetCanary, "op-wait", canary, fleetExpires)
 	s.run(t, fleetCanary, op, "switch")
 	s.until(t, fleetCanary, func(a fleetAnswer) bool { return a.Outcome != "running" || len(a.Switch.Checks) > 0 },
@@ -984,7 +1138,7 @@ func TestDeliveryFleetPartition(t *testing.T) {
 	_, controller := s.ready(t)
 	op := s.operation(fleetController, "op-cut", controller, fleetExpires)
 	op["restore"] = fleetRestores(op, "schema-1")
-	s.write(t, "75", fleetController, "probe-health")
+	s.write(t, "unknown", fleetController, "probe-health")
 	s.arm(t, op).want(t, "armed", 0)
 	s.run(t, fleetController, op, "switch")
 	s.write(t, "", "offline-controller")
@@ -1031,7 +1185,7 @@ func TestDeliveryFleetWatchRequired(t *testing.T) {
 	}
 	// An incident that the inbox already has is not raised a second time.
 	s.write(t, "release-7/controller", "inbox")
-	s.write(t, "1", fleetController, "probe-health")
+	s.write(t, "failed", fleetController, "probe-health")
 	op = s.operation(fleetController, "op-reported", controller, fleetHealthy)
 	s.arm(t, op).want(t, "armed", 0)
 	s.run(t, fleetController, op, "switch")

@@ -154,7 +154,6 @@ func (h *host) poll() time.Duration {
 type call struct {
 	argv  []string
 	stdin []byte
-	env   []string
 	files []*os.File
 }
 
@@ -173,7 +172,6 @@ func do(ctx context.Context, c call) reply {
 	}
 	cmd := exec.CommandContext(ctx, c.argv[0], c.argv[1:]...) //nolint:gosec // argv comes from the approved fleet.json.
 	cmd.Stdin = bytes.NewReader(c.stdin)
-	cmd.Env = append(os.Environ(), c.env...)
 	cmd.ExtraFiles = c.files
 	cmd.WaitDelay = time.Second
 	var stdout, stderr bytes.Buffer
