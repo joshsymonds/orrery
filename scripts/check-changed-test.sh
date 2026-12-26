@@ -376,7 +376,8 @@ fi
 
 # A program that this project's rollouts run is tested by journeys that no import leads to. They take minutes, so
 # preflight leaves them out.
-for case in "scripts/delivery/probes/orrery-probe ^TestProbe" ".orrery/helpers/source/orrery-source ^TestDeliverySource"; do
+for case in "scripts/delivery/probes/orrery-probe ^TestProbe" ".orrery/helpers/source/orrery-source ^TestDeliverySource" \
+    ".orrery/helpers/fleet/fleet.json ^TestDeliveryFleet" "scripts/delivery/fleet/testdata/sim.sh ^TestDeliveryFleet"; do
     read -r f pattern <<<"$case"
     mkdir -p "$repo/$(dirname "$f")"
     printf '#!/usr/bin/env python3\n' >"$repo/$f"
