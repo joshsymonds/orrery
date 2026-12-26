@@ -48,16 +48,14 @@ fulfill the Design. Members of a shared Release read the same claims, and each D
 
 These are the points that other parts of this Design use:
 
-- **Dispatch of a planned step** calls `delivery.Controller.cleared` before it saves its intent and again right before the
-  trigger. It holds the step if one resource of the step has no grant, waits for a claim, has an unsettled write or was
-  already confirmed. Each component's receipt goes on `Release.attempts` under its own resource. A trigger that would
-  repeat a confirmed component needs a step for the rest.
+- **A [guarded operation](guarded-operations.md)** for a resource of a planned step waits until the claims that hold the
+  resource are met. This is asked before the intent is recorded and again right before the trigger. `cleared` answers the
+  same question for a whole step.
 - **The file publisher** asks `delivery.Controller.permitWrite` for each write.
 - **`capture` is for observation.** Its brief says so, and nothing in Orrery can tell a probe from a trigger. A project
   that holds credentials on the host must keep them out of the reach of `capture`.
 - **Prior failures** are a reading of other Releases, with the last effect and the observations that show it. They are not
   incident records.
 
-Until a dispatcher for project workflows exists, a step whose resources are not files is recorded and shown but cannot
-run. Rules: `assurance.Plan`, `assurance.Assess`, `assurance.Awaited`. Journeys: `TestShippingAssurance`,
+Rules: `assurance.Plan`, `assurance.Assess`, `assurance.Awaited`. Journeys: `TestShippingAssurance`,
 `TestShipperDiscoversEveryEffect`, `TestShipperCorrectsWithoutReplay`, `TestShipperPromotesOnlyHealthy`.

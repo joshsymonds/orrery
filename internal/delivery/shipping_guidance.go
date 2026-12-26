@@ -73,11 +73,14 @@ func (c *Controller) guidanceRequest(ctx context.Context, s *state, r *v1.Releas
 			q.Earlier = append(q.Earlier, g)
 		}
 	}
-	if last := latestGuidance(r); last != nil {
-		q.Integration, q.Include = last.Integration, slices.Clone(last.Include)
-		return q, nil
-	}
-	if _, policy, err := c.laneOf(ctx, s); err == nil && policy != nil {
+	last := latestGuidance(r)
+	q.Include = slices.Clone(last.GetInclude())
+	_, policy, err := c.laneOf(ctx, s)
+	switch {
+	case err != nil:
+		q.Integration = last.GetIntegration()
+	case policy != nil:
+		// Without a base, the local or the published branch counts, whichever is current now.
 		q.Integration = policy.Base
 	}
 	return q, nil

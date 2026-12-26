@@ -822,6 +822,101 @@ func TestGuardedHostStandsDown(t *testing.T) {
 	w.has("controller", "v2")
 }
 
+// A host that died after it took the judgement leaves the owner's way back open.
+func TestGuardedHostDiesWhileItActs(t *testing.T) {
+	w := newSite(t)
+	w.set("controller", "v1")
+	w.set("answers", "no")
+	w.set("schema", "same")
+	w.agree()
+	w.start("list")
+	w.permit("list", "go", &v1.ShippingInstruction{}, "deploy service controller")
+	w.propose("list", w.watched(1))
+	ctx, die := context.WithCancel(t.Context())
+	w.launch(ctx, "list")
+	die()
+	w.Wait()
+	execution := w.ledgerOf("list").Transitions[0].Attempts[0].Execution
+	dir := filepath.Join(w.root, "commands", execution)
+	w.until("the host", func() bool { return exists(dir, recoveryFile) })
+	// The host died before it wrote down what it did.
+	if err := os.Remove(filepath.Join(dir, recoveryFile)); err != nil {
+		t.Fatal(err)
+	}
+	lock, err := takeOver(clock.System{}, dir, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = Recover(w.dir, execution, clock.System{}, true); err == nil || !strings.Contains(err.Error(), "is acting") {
+		t.Fatalf("two of them act at once: %v", err)
+	}
+	if err = lock.Close(); err != nil {
+		t.Fatal(err)
+	}
+	report, err := Recover(w.dir, execution, clock.System{}, false)
+	if err != nil || report.Recovery == nil || !strings.Contains(report.Recovery.Detail, "ended while it acted") {
+		t.Fatalf("Recover = %+v, %v", report, err)
+	}
+	report, err = Recover(w.dir, execution, clock.System{}, true)
+	if err != nil || report.Recovery.Outcome != string(rollout.NotApplied) {
+		t.Fatalf("Recover = %+v, %v", report, err)
+	}
+	w.has("controller", "v1")
+}
+
+// The owner's own restoration is done once, and stays on record.
+func TestGuardedOwnerRestoresOnce(t *testing.T) {
+	w := newSite(t)
+	w.set("controller", "v1")
+	w.set("answers", "no")
+	w.set("schema", "same")
+	w.agree()
+	w.start("list")
+	w.permit("list", "go", &v1.ShippingInstruction{}, "deploy service controller")
+	w.propose("list", w.watched(3600))
+	ctx, die := context.WithCancel(t.Context())
+	w.launch(ctx, "list")
+	die()
+	w.Wait()
+	execution := w.ledgerOf("list").Transitions[0].Attempts[0].Execution
+	w.until("the receipt", func() bool { return exists(filepath.Join(w.root, "commands", execution), "receipt") })
+	if _, err := Recover(w.dir, execution, clock.System{}, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Recover(w.dir, execution, clock.System{}, true); err == nil ||
+		!strings.Contains(err.Error(), "already restored") {
+		t.Fatalf("the second restoration: %v", err)
+	}
+	report, err := Recover(w.dir, execution, clock.System{}, false)
+	if err != nil || report.Recovery.Outcome != string(rollout.NotApplied) {
+		t.Fatalf("the restoration is no longer on record: %+v, %v", report, err)
+	}
+	w.has("controller", "v1")
+	w.writes(2)
+}
+
+// A command without a recovery plan is explained on its host too, and asking to
+// restore it changes nothing about who judges it.
+func TestGuardedHostExplainsAPlainCommand(t *testing.T) {
+	w := newSite(t)
+	w.set("api", "v1")
+	w.agree()
+	w.start("list")
+	w.permit("list", "go", &v1.ShippingInstruction{}, "deploy service api")
+	w.propose("list", w.plan("deploy", w.change("service", "api", "deploy", "v1", "v2")))
+	w.settle()
+	w.in("list", "deploy", transitionDone, "")
+	execution := w.ledgerOf("list").Transitions[0].Attempts[0].Execution
+	_, err := Recover(w.dir, execution, clock.System{}, true)
+	if err == nil || !strings.Contains(err.Error(), "has no restoration") {
+		t.Fatalf("Recover = %v", err)
+	}
+	report, err := Recover(w.dir, execution, clock.System{}, false)
+	if err != nil || !report.Ended || report.ExitCode != 0 || report.Transition != nil || report.Recovery != nil {
+		t.Fatalf("Recover = %+v, %v", report, err)
+	}
+}
+
 // The owner gives a Design up while a written switch is still being judged. That
 // ends the host's watch in time, and another Release can have the resource.
 func TestGuardedWithdrawalReleasesTheResource(t *testing.T) {

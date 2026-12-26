@@ -68,6 +68,7 @@ type Controller struct {
 	artifacts  artifacts.Turns
 	underway   sync.Map // Rollouts whose activation or health check runs without the Design's gate
 	moves      sync.Map // Batch ID to the base that its lane was last told of
+	raised     sync.Map // Alert ID to whether the inbox is done with it, since this controller started
 	executions sync.Map // live execution id to Design id, never an authority cache
 	wake       chan struct{}
 	dirty      map[string]bool // Design IDs under mu, empty ID requests full recovery

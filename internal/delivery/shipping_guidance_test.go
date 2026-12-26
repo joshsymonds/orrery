@@ -460,3 +460,24 @@ func TestHoldAfterIntent(t *testing.T) {
 		t.Fatalf("intent %v, waiting for %q", intended, r.Waiting)
 	}
 }
+
+// A project that names no branch gets the current one at every refresh. The
+// published branch moves while the local one stays where it was.
+func TestRefreshFollowsThePublishedBranch(t *testing.T) {
+	y := newYard(t)
+	y.write(guidance.Guide, "Push to deploy.\n")
+	y.agree()
+	y.git("update-ref", "refs/remotes/origin/main", y.base)
+	y.design("list", y.commit(y.base, map[string]string{"list": shippedList}), nil)
+	y.settle()
+	first := y.guided()
+	y.git("update-ref", "refs/remotes/origin/main",
+		y.commit(y.base, map[string]string{guidance.Guide: "Dispatch to deploy.\n"}))
+	got, err := y.refresh("again", &v1.GuidanceRefresh{Reason: "Main moved"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Main == first.Main || len(got.Documents) != 1 || got.Documents[0].Effective.Digest == first.Documents[0].Effective.Digest {
+		t.Fatalf("the refresh read the old branch again: %v, after %v", got, first)
+	}
+}

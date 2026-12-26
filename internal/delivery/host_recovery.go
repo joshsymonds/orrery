@@ -271,9 +271,10 @@ func operationArgv(t *rollout.Transition, operation string, call rollout.Call, b
 
 // HostReport is what the host of a guarded command knows without a controller.
 type HostReport struct {
-	Execution  string              `json:"execution"`
-	Operation  string              `json:"operation"`
-	Transition *rollout.Transition `json:"transition"`
+	Execution string `json:"execution"`
+	Operation string `json:"operation"`
+	// Transition is there when the plan has a recovery.
+	Transition *rollout.Transition `json:"transition,omitempty"`
 	// Ended is false while the command runs or when its end cannot be known.
 	Ended    bool   `json:"ended"`
 	ExitCode int32  `json:"exitCode"`
@@ -309,17 +310,30 @@ func Recover(stateDir, execution string, clk clock.Clock, restore bool) (*HostRe
 	}
 	guard := j.Attempt.Guard
 	out := &HostReport{
-		Execution: execution, Operation: guard.Operation, Transition: new(rollout.Transition),
+		Execution: execution, Operation: guard.Operation,
 		ExitCode: capture.NoExit, RecoverAt: guard.RecoverAt, Unattended: guard.Unattended,
 	}
-	if err := json.Unmarshal(guard.Transition, out.Transition); err != nil {
-		return nil, fmt.Errorf("read the frozen transition: %w", err)
+	if len(guard.Transition) > 0 {
+		if err := json.Unmarshal(guard.Transition, &out.Transition); err != nil {
+			return nil, fmt.Errorf("read the frozen transition: %w", err)
+		}
 	}
 	if !exists(dir, "receipt") {
 		out.Detail = "There is no receipt. Inspect the resources before anything else."
 		return out, nil
 	}
-	r, err := watched(dir, execution, true)
+	// One that died while it acted left no answer, and never will.
+	lock, err := takeOver(clk, dir, 0)
+	acting := errors.Is(err, holder.ErrLocked)
+	if err != nil && !acting {
+		return nil, err
+	}
+	if !acting {
+		if err = lock.Close(); err != nil {
+			return nil, fmt.Errorf("release the command: %w", err)
+		}
+	}
+	r, err := watched(dir, execution, acting)
 	if errors.Is(err, errAwait) {
 		out.Detail = "The host is acting on the result now."
 		return out, nil
@@ -336,30 +350,47 @@ func (j *job) restoreNow(clk clock.Clock, dir string) error {
 	if !exists(dir, "receipt") {
 		return errors.New("the command has not ended")
 	}
-	var last v1.HostRecovery
+	var plan rollout.Transition
+	if data := j.Attempt.Guard.Transition; len(data) > 0 {
+		if err := json.Unmarshal(data, &plan); err != nil {
+			return fmt.Errorf("read the frozen transition: %w", err)
+		}
+	}
+	if plan.Recovery == nil || plan.Recovery.Restore == nil {
+		return errors.New("the plan of this command has no restoration, use the project's own way back")
+	}
 	who, err := decided(dir, byOwner)
 	if err != nil {
 		return err
 	}
-	switch {
-	case who == byController:
+	if who == byController {
 		return errors.New("the controller has judged this command, decide there")
-	case who == byHost && readPrivate(filepath.Join(dir, recoveryFile), &last) != nil:
-		return errors.New("the host is acting on this command now")
-	case last.Outcome == string(rollout.NotApplied):
-		return errors.New("the earlier state was already restored")
 	}
-	lock, err := takeOver(clk, dir)
+	patience := 10 * time.Second
+	if who == byHost && !exists(dir, recoveryFile) {
+		// Its worker holds the lease while it acts. One that died left it.
+		patience = 0
+	}
+	lock, err := takeOver(clk, dir, patience)
+	if errors.Is(err, holder.ErrLocked) {
+		return errors.New("somebody is acting on this command on the host now")
+	}
 	if err != nil {
 		return err
 	}
 	defer lock.Close()
+	var last v1.HostRecovery
+	if exists(dir, recoveryFile) {
+		if err = readPrivate(filepath.Join(dir, recoveryFile), &last); err != nil {
+			return fmt.Errorf("read what the host did before: %w", err)
+		}
+	}
+	if last.Outcome == string(rollout.NotApplied) {
+		return errors.New("the earlier state was already restored")
+	}
 	// The owner permits this by asking, so an earlier limit does not count.
 	j.Attempt.Guard.RestoreUntil = 0
 	return j.settle(clk, dir, func(t *rollout.Transition) (rollout.Outcome, string) {
-		if t.Recovery.Restore == nil {
-			return rollout.Unknown, "the plan has no restoration"
-		}
 		outcome, detail := j.restore(clk, t)
 		return outcome, "At the owner's request. " + detail
 	})
@@ -367,8 +398,7 @@ func (j *job) restoreNow(clk clock.Clock, dir string) error {
 
 // takeOver waits until the worker has seen that it no longer judges. The lease
 // then tells the controller that somebody acts.
-func takeOver(clk clock.Clock, dir string) (*os.File, error) {
-	const patience = 10 * time.Second
+func takeOver(clk clock.Clock, dir string, patience time.Duration) (*os.File, error) {
 	tick := time.NewTicker(refresh)
 	defer tick.Stop()
 	for end := clk.Now().Add(patience); ; <-tick.C {

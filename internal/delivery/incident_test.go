@@ -28,14 +28,16 @@ type receiver struct {
 	y     *yard
 	relay *alertinboxtest.Relay
 	queue *clientinboxtest.Queue
+	// registry says which devices are in the foreground. A push that waits for one is held until it leaves.
+	registry *clientinboxtest.Registry
 }
 
 // alerted gives the controller an inbox.
 func (y *yard) alerted() *receiver {
 	y.t.Helper()
 	const login = "owner@example.com"
-	r := &receiver{y: y, relay: alertinboxtest.NewRelay(), queue: clientinboxtest.NewQueue()}
 	registry, users := clientinboxtest.NewRegistry(), &clientinboxtest.Users{}
+	r := &receiver{y: y, relay: alertinboxtest.NewRelay(), queue: clientinboxtest.NewQueue(), registry: registry}
 	users.SetUsers([]string{login})
 	registry.SetDevice(&orreryv1.Device{Id: "phone", User: login, Push: phone})
 	registry.SetDevice(&orreryv1.Device{Id: "web", User: login})
@@ -335,6 +337,50 @@ func TestCrashAroundTheAlert(t *testing.T) {
 			}
 		})
 	}
+}
+
+// While a screen is open, the inbox holds the push to the phone in its memory.
+// Orrery stops meanwhile, and the phone still rings, once.
+func TestRestartKeepsAHeldPage(t *testing.T) {
+	stops := func(t *testing.T) (*yard, *receiver) {
+		t.Helper()
+		y := newYard(t)
+		in := y.alerted()
+		if err := in.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(in.Close)
+		in.registry.SetForeground("web", true)
+		y.staged("app", "rest")
+		y.fails()
+		y.singleton(shippedList, "app", "rest")
+		y.publish("list")
+		y.settle()
+		if i := y.incident("list"); in.pages() != 0 || i.Alerted != 0 || in.one().Id != i.Alert {
+			t.Fatalf("the page is not held: %v", i)
+		}
+		return y, in
+	}
+	t.Run("restarted", func(t *testing.T) {
+		y, before := stops(t)
+		before.Close()
+		after := y.alerted()
+		y.restart(after)
+		y.settle()
+		after.wantPages(1)
+		if y.incident("list").Alerted == 0 {
+			t.Fatal("the alert is raised forever")
+		}
+	})
+	t.Run("the screen is closed", func(t *testing.T) {
+		y, in := stops(t)
+		in.registry.SetForeground("web", false)
+		y.settle()
+		in.wantPages(1)
+		if y.incident("list").Alerted == 0 {
+			t.Fatal("the alert is raised forever")
+		}
+	})
 }
 
 // lose raises the first alert of list through an inbox whose answer never arrives.

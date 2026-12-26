@@ -845,11 +845,16 @@ func (c *Controller) alertOwner(ctx context.Context, s *state) error {
 		}
 		switch {
 		case i.Resolved == 0 && i.Alerted == 0:
-			if err := c.Alerts.Raise(ctx, incidentAlert(i), func() {}); err != nil {
-				return fmt.Errorf("alert the owner: %w", err)
+			done, err := c.raise(ctx, s.id, incidentAlert(i))
+			if err != nil {
+				return err
+			}
+			if !done {
+				continue
 			}
 			i.Alerted = c.now().UnixMilli()
 		case i.Resolved != 0 && i.Settled == 0:
+			c.raised.Delete(i.Alert)
 			if err := c.settleAlert(ctx, i); err != nil {
 				return err
 			}
@@ -863,6 +868,27 @@ func (c *Controller) alertOwner(ctx context.Context, s *state) error {
 		return nil
 	}
 	return c.save(ctx, s)
+}
+
+// raise reports whether the inbox is done with an alert. While a device could
+// still receive it, the push to the phone waits in the inbox's memory only, so
+// the incident counts as alerted after that. Until then a restart raises it
+// again.
+func (c *Controller) raise(ctx context.Context, design string, a alertinbox.Alert) (bool, error) {
+	if held, again := c.raised.LoadOrStore(a.ID, false); again {
+		if held == true {
+			c.raised.Delete(a.ID)
+		}
+		return held == true, nil
+	}
+	if err := c.Alerts.Raise(ctx, a, func() {
+		c.raised.Store(a.ID, true)
+		c.wakeDesign(design)
+	}); err != nil {
+		c.raised.Delete(a.ID)
+		return false, fmt.Errorf("alert the owner: %w", err)
+	}
+	return c.raised.CompareAndDelete(a.ID, true), nil
 }
 
 // settleAlert ends the alert of a resolved incident. A raise that was cut short

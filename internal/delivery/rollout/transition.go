@@ -367,16 +367,21 @@ func (t *Transition) validateApply() error {
 	if err := t.Apply.validate(false); err != nil {
 		return err
 	}
+	return b.causes(t.Changes)
+}
+
+// causes refuses a command that does not compare before it writes, that lacks a planned effect or that has another one.
+func (b Binding) causes(changes []Change) error {
 	if !b.Enforces {
 		return fmt.Errorf("binding %s does not enforce the expected state when it writes", b.ID)
 	}
-	for _, c := range t.Changes {
+	for _, c := range changes {
 		if !slices.ContainsFunc(b.Writes, func(w Reach) bool { return w.covers(c) }) {
 			return fmt.Errorf("binding %s is not approved to %s", b.ID, c.Authority())
 		}
 	}
 	for _, w := range b.Writes {
-		if !w.Optional && !slices.ContainsFunc(t.Changes, w.covers) {
+		if !w.Optional && !slices.ContainsFunc(changes, w.covers) {
 			return fmt.Errorf("binding %s also has the effect %s %s:%s, which the plan leaves out",
 				b.ID, w.Action, w.Kind, w.ID)
 		}
@@ -410,11 +415,12 @@ func (t *Transition) validateRecovery() error {
 	if err := r.Compatible.validate(); err != nil {
 		return fmt.Errorf("recovery: %w", err)
 	}
-	for _, c := range t.Changes {
-		c.Action = RestoreAction
-		if !slices.ContainsFunc(r.Restore.Binding.Writes, func(w Reach) bool { return w.covers(c) }) {
-			return fmt.Errorf("recovery: binding %s is not approved to %s", r.Restore.Binding.ID, c.Authority())
-		}
+	back := slices.Clone(t.Changes)
+	for n := range back {
+		back[n].Action = RestoreAction
+	}
+	if err := r.Restore.Binding.causes(back); err != nil {
+		return fmt.Errorf("recovery: %w", err)
 	}
 	return nil
 }

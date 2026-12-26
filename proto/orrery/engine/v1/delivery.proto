@@ -1378,7 +1378,7 @@ message ReleaseIncident {
   string resolution = 19;
   // No Shipper works on the Release any more.
   bool unattended = 20;
-  // The alert in the owner's inbox, and when the inbox recorded it.
+  // The alert in the owner's inbox, and when the inbox was done with it: a device had it, or the push was recorded.
   string alert = 21;
   int64 alerted = 22;
   // When the inbox recorded the resolution.

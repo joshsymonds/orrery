@@ -439,6 +439,19 @@ func TestLedgerAsksForEveryEffectTwice(t *testing.T) {
 
 // A plan cannot hide what its command does, and a command cannot do what nobody approved.
 func TestLedgerRefusesUndefinedTransitions(t *testing.T) {
+	restored := func(change func(b *rollout.Binding)) func(t *rollout.Transition) {
+		return func(t *rollout.Transition) {
+			compatible := probe("storage")
+			back := rollout.Binding{ID: "back", Command: []string{"back"}, Enforces: true, Writes: []rollout.Reach{
+				{Kind: "service", ID: "api", Action: rollout.RestoreAction},
+			}}
+			change(&back)
+			t.Probes = []rollout.Probe{probe("sessions")}
+			t.Recovery = &rollout.Recovery{
+				WithinSeconds: 60, Health: probe("answers"), Compatible: &compatible, Restore: &rollout.Call{Binding: back},
+			}
+		}
+	}
 	for name, tc := range map[string]struct {
 		change func(t *rollout.Transition)
 		why    string
@@ -461,6 +474,10 @@ func TestLedgerRefusesUndefinedTransitions(t *testing.T) {
 		"ambiguous kind":          {func(t *rollout.Transition) { t.Changes[0].Kind = "a:b" }, "without colons"},
 		"pattern":                 {func(t *rollout.Transition) { t.Changes[0].Read.Pattern = "v." }, "one group"},
 		"deadline":                {func(t *rollout.Transition) { t.DeadlineSeconds = 0 }, "deadline"},
+		"unguarded restoration":   {restored(func(b *rollout.Binding) { b.Enforces = false }), "does not enforce"},
+		"hidden effect of a restoration": {restored(func(b *rollout.Binding) {
+			b.Writes = append(b.Writes, rollout.Reach{Kind: "database", ID: "main", Action: rollout.RestoreAction})
+		}), "which the plan leaves out"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
@@ -802,7 +819,7 @@ func TestLedgerRecordsWhatTheHostDidAlone(t *testing.T) {
 	recovering := func(w *world) rollout.Transition {
 		one := w.transition("switch", service("controller"))
 		restore := rollout.Binding{
-			ID: "switch-back", Command: []string{"back"}, Writes: []rollout.Reach{
+			ID: "switch-back", Command: []string{"back"}, Enforces: true, Writes: []rollout.Reach{
 				{Kind: "service", ID: "controller", Action: rollout.RestoreAction},
 			},
 		}
