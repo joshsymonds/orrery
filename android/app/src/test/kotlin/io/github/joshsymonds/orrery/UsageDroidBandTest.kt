@@ -365,9 +365,11 @@ class UsageDroidBandTest {
         serveInbox()
         serveUsage()
         launch()
-        awaitNode(hasTestTag(USAGE_BAND_TAG))
+        // The grid exists before its loading placeholder is replaced by the provider button.
+        val provider = "usage-provider:example-provider"
+        awaitNode(hasTestTag(provider))
 
-        composeRule.onNodeWithTag(USAGE_BAND_TAG).performClick()
+        composeRule.onNodeWithTag(provider).performClick()
         awaitNode(hasText(SPEND_LINE))
         awaitNode(hasTestTag(USAGE_SHEET_ACCOUNTS_TAG))
         composeRule.onNodeWithTag(USAGE_SHEET_ACCOUNTS_TAG).performClick()
