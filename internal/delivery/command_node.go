@@ -65,18 +65,20 @@ func NodeCommand(ctx context.Context, stateDir, scope string, q *fleet.CommandWo
 	return answer, nil
 }
 
-// endNode cancels a command. One that has ended is only relieved of the watch
-// over its result.
+// endNode cancels a command. The controller that ends it takes the judgement of
+// the result, so the host must not judge it afterwards, whether or not the
+// command has ended yet.
 func endNode(dir string) error {
-	switch {
-	case !exists(dir, "request"):
+	if !exists(dir, "request") {
 		return nil
-	case exists(dir, "receipt"):
-		_, err := decided(dir, byController)
-		return err
-	default:
-		return markOnce(dir, "cancel")
 	}
+	if err := judgeOnHost(dir); err != nil {
+		return err
+	}
+	if exists(dir, "receipt") {
+		return nil
+	}
+	return markOnce(dir, "cancel")
 }
 
 func stageNode(root, dir string, q *fleet.CommandWork) error {
@@ -111,6 +113,15 @@ func cleanNode(dir string) error {
 	}
 	if !j.OnNode || j.spool() != dir {
 		return errors.New("foreign command spool")
+	}
+	// A read has no guard, so no record waits for it on this host. The
+	// controller keeps its own receipt, and nothing asks for this spool again.
+	if j.Attempt.GetGuard() == nil && j.Attempt.GetOrigin() == operationOrigin {
+		eraseFiles(j.Dir, dir)
+		if err := os.RemoveAll(dir); err != nil {
+			return fmt.Errorf("remove read spool: %w", err)
+		}
+		return nil
 	}
 	eraseFiles(j.Dir, dir)
 	if err := os.RemoveAll(filepath.Join(dir, "tmp")); err != nil {

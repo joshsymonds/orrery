@@ -220,8 +220,12 @@ func (h *operations) Await(ctx context.Context, p rollout.Progress, execution st
 		}, nil
 	}
 	fenced, err := h.fence(ctx, dir, j)
-	if err != nil || fenced {
-		return rollout.Ended{NotStarted: fenced}, err
+	if err != nil {
+		return rollout.Ended{}, err
+	}
+	if fenced {
+		h.release(ctx, j)
+		return rollout.Ended{NotStarted: true}, nil
 	}
 	var r *receipt
 	if h.c.placed(j) {
@@ -233,12 +237,38 @@ func (h *operations) Await(ctx context.Context, p rollout.Progress, execution st
 		return rollout.Ended{}, err
 	}
 	if !h.c.placed(j) && !exists(dir, "accepted") {
+		h.release(ctx, j)
 		return rollout.Ended{NotStarted: true, Detail: "the command host did not start"}, markOnce(dir, "cancel")
 	}
-	if p.Transition.Recovery == nil {
-		h.c.clear(ctx, j)
+	out := outcomeOf(r)
+	// A recovery is only of use once something ran. One that never started
+	// leaves nothing to restore, and the next attempt gets a new identity.
+	if p.Transition.Recovery == nil || out.NotStarted {
+		h.release(ctx, j)
 	}
-	return outcomeOf(r), nil
+	return out, nil
+}
+
+// release drops the scratch of a command that will not be looked at again,
+// on this host or on the host that ran it.
+func (h *operations) release(ctx context.Context, j *job) {
+	if h.c.placed(j) {
+		h.c.cleanNodeCommand(ctx, j)
+		return
+	}
+	h.c.clear(ctx, j)
+}
+
+// cleanNodeCommand asks the host of a command to drop its scratch and its
+// checkout. The record it keeps is only the request, once it has ended.
+func (c *Controller) cleanNodeCommand(ctx context.Context, j *job) {
+	target, err := c.target(j.Attempt.Host)
+	if err == nil {
+		_, err = target.send(ctx, &fleet.CommandWork{Operation: cleanCommand, Execution: j.Attempt.Execution})
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		c.log.WarnContext(ctx, "command host cleanup failed", "execution", j.Attempt.Execution, "error", err)
+	}
 }
 
 // clear drops the scratch of a command that is over. Its receipt stays.
@@ -262,7 +292,7 @@ func (r *receipt) recovered() *rollout.Recovered {
 func outcomeOf(r *receipt) rollout.Ended {
 	out := rollout.Ended{Result: r.Result, Detail: r.Limit, Recovered: r.recovered()}
 	switch {
-	case r.Limit == notStarted:
+	case r.Limit == notStarted || r.Limit == expiredBeforeLaunch:
 		out.NotStarted = true
 	case r.Missing != "":
 		// The environment failed before the command could run.
@@ -348,7 +378,7 @@ func (h *operations) StandDown(
 		return nil, errors.New("the record of the command is gone")
 	}
 	if !h.c.placed(j) {
-		if _, err := decided(dir, byController); err != nil {
+		if err := judgeOnHost(dir); err != nil {
 			return nil, err
 		}
 		r, err := h.c.monitor(ctx, dir, execution)
@@ -390,6 +420,10 @@ func (h *operations) Run(
 
 // runOnce runs a command that no record waits for, and drops its spool.
 func (c *Controller) runOnce(ctx context.Context, j *job, limit time.Duration) (capture.Result, error) {
+	// Marked before the record exists, so that a concurrent sweep never takes it.
+	c.checking.Store(j.Attempt.Execution, true)
+	defer c.checking.Delete(j.Attempt.Execution)
+	c.sweepReads(ctx)
 	dir := c.spool(j.Attempt)
 	if err := holder.PrepareDir(dir); err != nil {
 		return capture.Result{}, fmt.Errorf("prepare command spool: %w", err)
@@ -397,8 +431,8 @@ func (c *Controller) runOnce(ctx context.Context, j *job, limit time.Duration) (
 	if err := persist(filepath.Join(dir, "request"), j); err != nil {
 		return capture.Result{}, err
 	}
-	// The caller copies what it needs of the receipt.
-	defer c.dropSpool(j.Attempt)
+	// The spool is the worker's record until the worker ends. It is dropped
+	// only once the worker has ended, or when it is abandoned and later swept.
 	limited, cancel := clock.WithTimeout(ctx, c.intervals, limit)
 	defer cancel()
 	r, err := c.watch(limited, dir, j.Attempt.Execution, j.Attempt.Host)
@@ -412,11 +446,14 @@ func (c *Controller) runOnce(ctx context.Context, j *job, limit time.Duration) (
 		return capture.Result{}, err
 	}
 	c.clear(ctx, j)
+	// The caller copies what it needs of the receipt.
+	c.dropSpool(j.Attempt)
 	return r.Result, r.unseen()
 }
 
 // abandon removes what a command leaves that was told to end, once it has. A
-// controller that stops itself does not wait for that.
+// controller that stops itself does not wait for that. When the command does
+// not end in time, its record stays for sweepReads.
 func (c *Controller) abandon(ctx context.Context, dir string, j *job) {
 	const patience = 10 * time.Second
 	limited, cancel := clock.WithTimeout(ctx, c.intervals, patience)
@@ -426,6 +463,42 @@ func (c *Controller) abandon(ctx context.Context, dir string, j *job) {
 		return
 	}
 	c.clear(ctx, j)
+	c.dropSpool(j.Attempt)
+}
+
+// sweepReads collects the records of reads that were abandoned, most often
+// when the controller stopped during one. A read whose worker still runs is
+// kept: its cancel marker ends it, and a later sweep collects it.
+func (c *Controller) sweepReads(ctx context.Context) {
+	dirs, err := filepath.Glob(filepath.Join(c.root, "commands", "read-*"))
+	if err != nil {
+		return
+	}
+	for _, dir := range dirs {
+		id := filepath.Base(dir)
+		if _, busy := c.checking.Load(id); busy {
+			continue
+		}
+		var j job
+		if readPrivate(filepath.Join(dir, "request"), &j) != nil || j.Attempt.GetExecution() != id ||
+			j.Attempt.GetGuard() != nil || j.Attempt.GetOrigin() != operationOrigin {
+			continue
+		}
+		lock, lockErr := holder.Lock(filepath.Join(dir, "lock"))
+		if errors.Is(lockErr, holder.ErrLocked) {
+			continue
+		}
+		if lockErr != nil {
+			c.log.WarnContext(ctx, "read record not swept", "execution", id, "error", lockErr)
+			continue
+		}
+		if lockErr = lock.Close(); lockErr != nil {
+			c.log.WarnContext(ctx, "read record not swept", "execution", id, "error", lockErr)
+			continue
+		}
+		c.clear(ctx, &j)
+		c.dropSpool(j.Attempt)
+	}
 }
 
 // Report adds an event to the history. A receipt or a health result also
@@ -480,7 +553,22 @@ func (h *operations) evidence(event rollout.Event) {
 			subject(releaseKind, h.r.Candidate),
 		),
 		argv,
-		capture.Result{Text: text, ExitCode: exit, Host: h.c.host},
+		capture.Result{Text: text, ExitCode: verdictExit(event.Outcome, exit), Host: h.c.host},
 	)
 	o.Origin, o.UnixMillis, o.Evidence.Limitations = operationOrigin, event.At.UnixMilli(), limit
+}
+
+// verdictExit is the exit code stored with an Observation of an event. The
+// verdict is the authority, not the checks under it: a failed verdict is never
+// zero, even when every check that was read looked healthy, and an unknown
+// verdict has no established result at all, so it is NoExit.
+func verdictExit(outcome rollout.Outcome, exit int32) int32 {
+	if outcome == rollout.Unknown {
+		return capture.NoExit
+	}
+	// A failure the controller judged is established, so it has a code.
+	if outcome == rollout.Failed && (exit == 0 || exit == capture.NoExit) {
+		return 1
+	}
+	return exit
 }

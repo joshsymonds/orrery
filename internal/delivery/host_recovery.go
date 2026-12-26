@@ -37,8 +37,22 @@ const (
 	restoreWithin = time.Minute
 )
 
+// controllerJudged is set on the host once the controller has taken the judgement
+// of a command, even when the host decided first. The decision file keeps the
+// first answer, so the owner needs this to see that the controller has judged.
+const controllerJudged = "judged-by-controller"
+
 // errLate ends a command whose permit ended while its host prepared it.
 var errLate = errors.New("the permit ended")
+
+// judgeOnHost records on the host that the controller judges the result. It is
+// the controller's own judgement whoever decided first.
+func judgeOnHost(dir string) error {
+	if _, err := decided(dir, byController); err != nil {
+		return err
+	}
+	return markOnce(dir, controllerJudged)
+}
 
 // late reports whether the permit of a guarded command has ended.
 func (j *job) late(clk clock.Clock) bool {
@@ -217,18 +231,42 @@ func (r *receipt) unseen() error {
 	return errors.New(r.Limit)
 }
 
+// recoveryDir names the checkout of the next command of a recovery. A name that
+// an earlier process left behind is skipped, so that a dirty leftover cannot
+// block the owner's retry.
+func (j *job) recoveryDir() string {
+	for {
+		j.runs++
+		dir := j.Dir + "-recovery-" + strconv.Itoa(j.runs)
+		if !exists(filepath.Dir(dir), filepath.Base(dir)) {
+			return dir
+		}
+	}
+}
+
+// restoreBy is the last moment at which a restoring write may begin. The plan's
+// start window applies when it is longer than a minute, since preparing the
+// environment is what that window is for. The owner's permit can end it sooner.
+func restoreBy(now time.Time, t *rollout.Transition, until time.Time) time.Time {
+	within := restoreWithin
+	if t != nil {
+		within = max(within, time.Duration(t.StartSeconds)*time.Second)
+	}
+	by := now.Add(within)
+	if !until.IsZero() && until.Before(by) {
+		by = until
+	}
+	return by
+}
+
 // again runs one more command of the plan in its own checkout of the approved
 // files, with the approved environment of the first.
 func (j *job) again(clk clock.Clock, t *rollout.Transition, call rollout.Call) *receipt {
 	next := *j
 	next.Attempt = proto.CloneOf(j.Attempt)
-	j.runs++
-	next.Dir = j.Dir + "-recovery-" + strconv.Itoa(j.runs)
+	next.Dir = j.recoveryDir()
 	// These calls have a limit of their own. That of the first command has passed.
-	by := clk.Now().Add(restoreWithin)
-	if until := moment(j.Attempt.Guard.RestoreUntil); !until.IsZero() && until.Before(by) {
-		by = until
-	}
+	by := restoreBy(clk.Now(), t, moment(j.Attempt.Guard.RestoreUntil))
 	// Only a write has to begin in time. A look is of use later too.
 	next.Attempt.Guard.StartBy = 0
 	if len(call.Binding.Writes) > 0 {
@@ -383,7 +421,7 @@ func (j *job) restoreNow(clk clock.Clock, dir string, plan *rollout.Transition) 
 	if err != nil {
 		return err
 	}
-	if who == byController {
+	if who == byController || exists(dir, controllerJudged) {
 		return errors.New("the controller has judged this command, decide there")
 	}
 	patience := 10 * time.Second
