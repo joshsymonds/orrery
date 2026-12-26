@@ -142,10 +142,18 @@ def switch(run, operation, words):
     request = run.switched(rollout, host)
     if request and request["id"] != operation.id:
         raise Stop(f"{rollout} has switched {host} as {request['id']}. Name another rollout for a new attempt")
-    if request and run.ask("on", host, "status", operation.id)["outcome"] != "refused":
-        # The supervisor took this operation over. It keeps its deadline, and a repeated call only finds it.
-        run.ask("on", host, "recover", operation.id)
-        return settled(run, host, request)
+    if request:
+        receipt = run.attempt("on", host, "status", operation.id)
+        if receipt["outcome"] == "offline":
+            # The switch may have been stored before its answer was lost. The same request finds that operation, or
+            # stores it now. A refusal then means that nothing was stored.
+            if run.attempt("on", host, "switch", request=request)["outcome"] == "refused":
+                raise Stop(f"{host} did not take the repeated switch")
+            return settled(run, host, request)
+        if receipt["outcome"] != "refused":
+            # The supervisor took this operation over. It keeps its deadline, and a repeated call only finds it.
+            run.attempt("on", host, "recover", operation.id)
+            return settled(run, host, request)
     package = run.package(config)
     if not package or package["revision"] != after:
         raise Stop(f"no package of {after} was distributed for {config}")
@@ -212,17 +220,18 @@ def restore(run, operation, rollout, schemas):
         raise Stop(f"{rollout} has not switched {host} to {before}")
     if not schemas:
         raise Stop("name each store schema that the earlier system can open")
-    receipt = run.ask("on", host, "status", request["id"])
+    receipt = run.attempt("on", host, "status", request["id"])
     if operation.id not in [d["id"] for d in receipt.get("decisions") or []]:
         operation.in_time()
-        answer = run.ask("on", host, "recover", request["id"], request={
+        answer = run.attempt("on", host, "recover", request["id"], request={
             "id": operation.id, "action": "restore", "restore": {
                 "permit": operation.permit(), "from": request["desired"], "to": request["previous"], "storage": schemas,
                 "seconds": run.seconds}})
-        if answer["outcome"] in ("refused", "offline"):
+        # Offline is not a refusal: the restoration may have been stored before its answer was lost.
+        if answer["outcome"] == "refused":
             raise Stop(f"{host} did not take the restoration: {answer.get('reason', '')}")
     else:
-        run.ask("on", host, "recover", request["id"])
+        run.attempt("on", host, "recover", request["id"])
     return settled(run, host, request | {"deadline": (time.time() + run.seconds) * 1000})
 
 
@@ -253,7 +262,7 @@ def healthy(run, rollout, host):
     request = run.switched(rollout, host)
     if not request:
         return ""
-    receipt = run.ask("on", host, "status", request["id"])
+    receipt = run.attempt("on", host, "status", request["id"])
     outcome = receipt["outcome"]
     if outcome in ("running", "offline", "unknown", "restoration-unknown"):
         return ""
