@@ -103,7 +103,7 @@ func (p *deliveryProject) stops(t *testing.T) (gate string) {
 func unread(t *testing.T, gate *os.File) {
 	t.Helper()
 	// Linux reports an error on the writing end once nobody holds the other.
-	ends := []unix.PollFd{{Fd: int32(gate.Fd())}} //nolint:gosec // A descriptor is a small number.
+	ends := []unix.PollFd{{Fd: int32(gate.Fd())}}
 	for {
 		_, err := unix.Poll(ends, int(time.Minute.Milliseconds()))
 		if errors.Is(err, unix.EINTR) {
