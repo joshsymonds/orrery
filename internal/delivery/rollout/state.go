@@ -144,7 +144,8 @@ type Stop struct {
 	Outcome     Outcome   `json:"outcome"`
 	Reason      string    `json:"reason"`
 	At          time.Time `json:"at"`
-	// Changed is set when the destination held something else than expected. A Retry then expects what it holds.
+	// Changed is set when the destination held something else than expected. A Retry of a file publication then expects
+	// what it holds. A Transition needs a replacement for that.
 	Changed bool `json:"changed,omitempty"`
 }
 
@@ -168,6 +169,10 @@ type Decision struct {
 	Reason string `json:"reason"`
 	// Rollback lists the destinations to restore. A retry leaves it empty.
 	Rollback []string `json:"rollback,omitempty"`
+	// Verify examines the health of a confirmed effect again. It leads to no write and no activation there.
+	Verify bool `json:"verify,omitempty"`
+	// Settled names the evidence that a command with an unknown result can have no further effect.
+	Settled string `json:"settled,omitempty"`
 	// Cleared is the Stop this decision answered. The Engine fills it in.
 	Cleared *Stop     `json:"cleared,omitempty"`
 	At      time.Time `json:"at,omitzero"`
@@ -194,7 +199,10 @@ type Event struct {
 	Outcome     Outcome   `json:"outcome,omitempty"`
 	Detail      string    `json:"detail,omitempty"`
 	Receipt     *Receipt  `json:"receipt,omitempty"`
-	At          time.Time `json:"at"`
+	// Transition and Change are set for an event of a Ledger.
+	Transition string         `json:"transition,omitempty"`
+	Change     *ChangeReceipt `json:"change,omitempty"`
+	At         time.Time      `json:"at"`
 }
 
 // Status is the owner's view of a State. Publication and health are separate facts, and neither is fulfillment.

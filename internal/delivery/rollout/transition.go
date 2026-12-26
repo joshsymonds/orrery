@@ -1,0 +1,367 @@
+package rollout
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"path"
+	"slices"
+	"strings"
+	"time"
+)
+
+// RestoreAction is the action of every change that a restoration makes. No other grant covers it.
+const RestoreAction = "restore"
+
+// Resource identifies one thing that a transition changes or examines, apart from the host that a command runs on.
+type Resource struct {
+	// Kind is a word such as "git-ref", "service" or "announcement".
+	Kind string `json:"kind"`
+	// ID is the identity within its kind. It is compared in full.
+	ID string `json:"id"`
+}
+
+// Key is the one encoding of a Resource. A Kind has no colon, so two resources never share a Key.
+func (r Resource) Key() string { return r.Kind + ":" + r.ID }
+
+func (r Resource) validate() error {
+	if r.Kind == "" || strings.ContainsAny(r.Kind, ": \t\n") || strings.TrimSpace(r.ID) == "" {
+		return fmt.Errorf("resource %q needs a kind without colons or spaces, and an id", r.Key())
+	}
+	return nil
+}
+
+// Reach is one effect that a Binding can have, as whoever approved the Binding stated it.
+type Reach struct {
+	Kind string `json:"kind"`
+	// ID is a resource's identity, or a pattern in the form of path.Match.
+	ID     string `json:"id"`
+	Action string `json:"action"`
+	// Optional marks an effect that depends on the arguments. Any other one happens at every run.
+	Optional bool `json:"optional,omitempty"`
+}
+
+func (r Reach) covers(c Change) bool {
+	matched, err := path.Match(r.ID, c.ID)
+	return r.Kind == c.Kind && r.Action == c.Action && (r.ID == c.ID || err == nil && matched)
+}
+
+// Binding is an approved way to run a command. The approval pins it, whatever a Candidate contains.
+type Binding struct {
+	ID string `json:"id"`
+	// Command is the start of the argument list. A Call adds the rest.
+	Command []string `json:"command"`
+	// Host is the machine that runs the command, which need not be where its effects are. Empty is the controller's.
+	Host string `json:"host,omitempty"`
+	// Writes are the effects of the command. A Binding without any only reads.
+	Writes []Reach `json:"writes,omitempty"`
+	// Enforces states that the command changes nothing unless each resource holds the expected identity it is given.
+	Enforces bool `json:"enforces,omitempty"`
+	// Synchronous states that its writes have ended when the command has.
+	Synchronous bool `json:"synchronous,omitempty"`
+	// Repeatable states that a second run for the same operation has no second effect.
+	Repeatable bool `json:"repeatable,omitempty"`
+	// Source names the approval, Revision the commit that supplies helper files, and Environment the approved profile.
+	// The controller fills them in when it freezes a Transition.
+	Source      string `json:"source,omitempty"`
+	Revision    string `json:"revision,omitempty"`
+	Environment string `json:"environment,omitempty"`
+}
+
+// Same reports whether two approvals define the same command with the same effects.
+func (b Binding) Same(other Binding) bool {
+	b.Source, b.Revision, b.Environment = other.Source, other.Revision, other.Environment
+	same, err := equal(b, other)
+	return err == nil && same
+}
+
+// Validate refuses a Binding that leaves its command or an effect undefined.
+func (b Binding) Validate() error {
+	if b.ID == "" || len(b.Command) == 0 || b.Command[0] == "" {
+		return errors.New("name the binding and its command")
+	}
+	for _, w := range b.Writes {
+		if err := (Resource{w.Kind, w.ID}).validate(); err != nil {
+			return fmt.Errorf("binding %s: %w", b.ID, err)
+		}
+		if _, err := path.Match(w.ID, ""); err != nil || w.Action == "" {
+			return fmt.Errorf("binding %s: effect on %s:%s needs an action and a valid pattern", b.ID, w.Kind, w.ID)
+		}
+	}
+	return nil
+}
+
+// Call is one command: a Binding and the arguments of this use.
+type Call struct {
+	Binding Binding  `json:"binding"`
+	Args    []string `json:"args,omitempty"`
+}
+
+// Argv returns the whole command.
+func (c Call) Argv() []string { return slices.Concat(c.Binding.Command, c.Args) }
+
+func (c Call) validate(reads bool) error {
+	if err := c.Binding.Validate(); err != nil {
+		return err
+	}
+	if reads && len(c.Binding.Writes) > 0 {
+		return fmt.Errorf("binding %s can write, so it cannot serve as an observation", c.Binding.ID)
+	}
+	return nil
+}
+
+// Read is how the identity of one resource is observed. It never uses the binding that writes.
+type Read struct {
+	Call
+	// Pattern is a regular expression with one group, which selects the identity from the output. Without it the whole
+	// trimmed output is the identity.
+	Pattern string `json:"pattern,omitempty"`
+	// EmptyIsAbsent takes a successful run without output as proof that the resource is not there.
+	EmptyIsAbsent bool `json:"emptyIsAbsent,omitempty"`
+}
+
+// Change is one effect of a Transition, direct or not.
+type Change struct {
+	Resource
+
+	// Action says what happens to the resource, such as "publish", "migrate" or "announce". Authority is given by
+	// action and resource.
+	Action string `json:"action"`
+	// Expect is the identity that may be replaced, and Desired the one that the change establishes.
+	Expect  string `json:"expect,omitempty"`
+	Desired string `json:"desired"`
+	// Indirect marks a consequence of the command that is not its purpose.
+	Indirect bool `json:"indirect,omitempty"`
+	Read     Read `json:"read"`
+}
+
+// Authority names the permission that the change needs.
+func (c Change) Authority() string { return c.Action + " " + c.Key() }
+
+// Probe is one health criterion that a read-only command examines. It is judged like a Check.
+type Probe struct {
+	Name string `json:"name"`
+	Call
+	Expect string `json:"expect,omitempty"`
+}
+
+// Recovery is what the host of a command does by itself when the controller does not come back to judge the result.
+type Recovery struct {
+	// WithinSeconds is how long the host waits for the controller, from the dispatch.
+	WithinSeconds int64 `json:"withinSeconds"`
+	// Health decides whether anything is wrong. The host restores nothing while it passes.
+	Health Probe `json:"health"`
+	// Restore puts the earlier state back. It runs only under a permit for RestoreAction on every changed resource, only
+	// while each still has its desired identity, and only if Compatible passes.
+	Restore    *Call  `json:"restore,omitempty"`
+	Compatible *Probe `json:"compatible,omitempty"`
+}
+
+// Transition is one planned operation. It is frozen when it is proposed.
+type Transition struct {
+	// ID is the plan's own name for the operation, unique within the Release.
+	ID     string `json:"id"`
+	Reason string `json:"reason"`
+	// Subject is the accepted revision or artifact that the operation is about.
+	Subject string `json:"subject"`
+	// Policy identifies the policy in force when the operation was frozen.
+	Policy string `json:"policy,omitempty"`
+	// Evidence names the Observations that the plan rests on.
+	Evidence []string `json:"evidence,omitempty"`
+	// After lists transitions that must be confirmed and healthy first.
+	After []string `json:"after,omitempty"`
+	// Replaces names an earlier transition that was refused or settled without reaching all it should have.
+	Replaces string `json:"replaces,omitempty"`
+	// Restores names the transition whose effects this one undoes.
+	Restores string `json:"restores,omitempty"`
+	// Apply is the command that has all of Changes as its effects. Without it the transition only establishes that the
+	// desired state is there.
+	Apply   *Call    `json:"apply,omitempty"`
+	Changes []Change `json:"changes"`
+	Probes  []Probe  `json:"probes,omitempty"`
+	// DeadlineSeconds bounds the command, then the wait for its effects, then the verification.
+	DeadlineSeconds int64 `json:"deadlineSeconds"`
+	// RetrySeconds is the pause between looks. Zero allows one look.
+	RetrySeconds int64     `json:"retrySeconds,omitempty"`
+	Recovery     *Recovery `json:"recovery,omitempty"`
+}
+
+func (t *Transition) limit() time.Duration { return time.Duration(t.DeadlineSeconds) * time.Second }
+
+func (t *Transition) pause() time.Duration { return time.Duration(t.RetrySeconds) * time.Second }
+
+// Resources lists what the transition changes.
+func (t *Transition) Resources() []Resource {
+	out := make([]Resource, 0, len(t.Changes))
+	for _, c := range t.Changes {
+		out = append(out, c.Resource)
+	}
+	return out
+}
+
+func (t *Transition) change(r Resource) *Change {
+	for n := range t.Changes {
+		if t.Changes[n].Resource == r {
+			return &t.Changes[n]
+		}
+	}
+	return nil
+}
+
+// Calls lists every command the transition can run.
+func (t *Transition) Calls() []Call {
+	var out []Call
+	if t.Apply != nil {
+		out = append(out, *t.Apply)
+	}
+	for _, c := range t.Changes {
+		out = append(out, c.Read.Call)
+	}
+	for _, p := range t.Probes {
+		out = append(out, p.Call)
+	}
+	if r := t.Recovery; r != nil {
+		out = append(out, r.Health.Call)
+		if r.Restore != nil {
+			out = append(out, *r.Restore)
+		}
+		if r.Compatible != nil {
+			out = append(out, r.Compatible.Call)
+		}
+	}
+	return out
+}
+
+// operationID identifies the operation for every Design, after every restart and to the external system.
+func operationID(release, transition string) string {
+	sum := sha256.Sum256(fmt.Appendf(nil, "%q", []string{release, "transition", transition}))
+	return "operation-" + hex.EncodeToString(sum[:16])
+}
+
+// Validate refuses a transition that leaves an effect, its authority or its evidence undefined.
+func (t *Transition) Validate() error {
+	if t.ID == "" || t.Reason == "" || t.Subject == "" || len(t.Changes) == 0 {
+		return errors.New("name the transition, its reason, its subject and each resource it changes")
+	}
+	if t.DeadlineSeconds <= 0 || t.RetrySeconds < 0 {
+		return errors.New("give the transition a deadline in seconds")
+	}
+	seen := map[Resource]bool{}
+	for _, c := range t.Changes {
+		if err := t.validateChange(c); err != nil {
+			return err
+		}
+		if seen[c.Resource] {
+			return fmt.Errorf("%s appears twice", c.Key())
+		}
+		seen[c.Resource] = true
+	}
+	names := map[string]bool{}
+	for _, p := range t.Probes {
+		if err := p.validate(); err != nil {
+			return err
+		}
+		if names[p.Name] {
+			return fmt.Errorf("probe %q appears twice", p.Name)
+		}
+		names[p.Name] = true
+	}
+	if err := t.validateApply(); err != nil {
+		return err
+	}
+	return t.validateRecovery()
+}
+
+func (p Probe) validate() error {
+	if p.Name == "" {
+		return errors.New("name each probe")
+	}
+	if err := p.Call.validate(true); err != nil {
+		return fmt.Errorf("probe %s: %w", p.Name, err)
+	}
+	return nil
+}
+
+func (t *Transition) validateChange(c Change) error {
+	if err := c.validate(); err != nil {
+		return err
+	}
+	if c.Action == "" || c.Desired == "" {
+		return fmt.Errorf("%s needs an action and a desired identity", c.Key())
+	}
+	if (c.Action == RestoreAction) != (t.Restores != "") {
+		return fmt.Errorf("%s: only a transition that restores another has the action %q", c.Key(), RestoreAction)
+	}
+	if err := c.Read.validate(true); err != nil {
+		return fmt.Errorf("read %s: %w", c.Key(), err)
+	}
+	if _, err := c.Read.expression(); err != nil {
+		return fmt.Errorf("read %s: %w", c.Key(), err)
+	}
+	if t.Apply != nil && (c.Expect == "" || c.Expect == c.Desired) {
+		return fmt.Errorf("%s needs the identity that may be replaced, different from the desired one", c.Key())
+	}
+	return nil
+}
+
+// validateApply holds the planned effects against those that the approval of the command states.
+func (t *Transition) validateApply() error {
+	if t.Apply == nil {
+		if t.Restores != "" {
+			return errors.New("a restoration needs a command")
+		}
+		return nil
+	}
+	b := t.Apply.Binding
+	if err := t.Apply.validate(false); err != nil {
+		return err
+	}
+	if !b.Enforces {
+		return fmt.Errorf("binding %s does not enforce the expected state when it writes", b.ID)
+	}
+	for _, c := range t.Changes {
+		if !slices.ContainsFunc(b.Writes, func(w Reach) bool { return w.covers(c) }) {
+			return fmt.Errorf("binding %s is not approved to %s", b.ID, c.Authority())
+		}
+	}
+	for _, w := range b.Writes {
+		if !w.Optional && !slices.ContainsFunc(t.Changes, w.covers) {
+			return fmt.Errorf("binding %s also has the effect %s %s:%s, which the plan leaves out",
+				b.ID, w.Action, w.Kind, w.ID)
+		}
+	}
+	return nil
+}
+
+func (t *Transition) validateRecovery() error {
+	r := t.Recovery
+	if r == nil {
+		return nil
+	}
+	if t.Apply == nil || len(t.Probes) == 0 || r.WithinSeconds <= 0 {
+		return errors.New("a recovery needs a command, a probe that the controller judges it by, and a time limit")
+	}
+	if err := r.Health.validate(); err != nil {
+		return fmt.Errorf("recovery: %w", err)
+	}
+	if r.Restore == nil {
+		return nil
+	}
+	if err := r.Restore.validate(false); err != nil {
+		return fmt.Errorf("recovery: %w", err)
+	}
+	if r.Compatible == nil {
+		return errors.New("recovery: say how the host establishes that the earlier state is still compatible")
+	}
+	if err := r.Compatible.validate(); err != nil {
+		return fmt.Errorf("recovery: %w", err)
+	}
+	for _, c := range t.Changes {
+		c.Action = RestoreAction
+		if !slices.ContainsFunc(r.Restore.Binding.Writes, func(w Reach) bool { return w.covers(c) }) {
+			return fmt.Errorf("recovery: binding %s is not approved to %s", r.Restore.Binding.ID, c.Authority())
+		}
+	}
+	return nil
+}

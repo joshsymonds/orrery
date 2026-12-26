@@ -1,0 +1,384 @@
+package rollout
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/joshsymonds/orrery/internal/clock"
+	"github.com/joshsymonds/orrery/internal/delivery/capture"
+)
+
+// startWithin bounds the time between a permit and the start of the command it is for.
+const startWithin = time.Minute
+
+// Commands is what the controller supplies to a Dispatcher.
+type Commands interface {
+	// SaveLedger makes the ledger durable, and refuses a Version that is not one more than the Version it holds.
+	SaveLedger(ctx context.Context, ledger Ledger) error
+	// Authorize decides freshly whether a command may have all these effects now. It is asked before an intent is
+	// recorded and again when only the dispatch is left. The Permit names each Change.Authority it covers. A
+	// *RefusalError is shown as a Wait. Any other error also prevents the dispatch.
+	Authorize(ctx context.Context, request Authority) (Permit, error)
+	// Claim takes every resource for one operation, across all Releases, or none of them. It returns a *RefusalError
+	// that names the operation in the way.
+	Claim(ctx context.Context, operation string, resources []Resource) error
+	// Commit makes the claims outlast their holder, and fails if another operation has taken one over.
+	Commit(ctx context.Context, operation string) error
+	// Free ends the claims of an operation. It is harmless without any.
+	Free(ctx context.Context, operation string) error
+	// Prepare makes everything ready for the command under this durable identity, and starts nothing.
+	Prepare(ctx context.Context, p Progress, execution string) error
+	// Dispatch hands the prepared command over. It must not start after the given time.
+	Dispatch(ctx context.Context, p Progress, d Dispatch, start Start) error
+	// Await recovers the command by its identity and returns when it has ended. It never starts one that was not
+	// dispatched, and makes sure that such a command cannot start later.
+	Await(ctx context.Context, p Progress, execution string) (Ended, error)
+	// StandDown ends the host's own watch over a dispatched command, unless the host has already acted.
+	StandDown(ctx context.Context, p Progress, execution string) (*Recovered, error)
+	// Run executes a read-only command afresh. It returns the command's durable identity with its result.
+	Run(ctx context.Context, call Call, limit time.Duration) (string, capture.Result, error)
+	// Report passes on a recorded event, repeatedly until it returns nil once.
+	Report(ctx context.Context, event Event) error
+}
+
+// Authority is one command to be authorized.
+type Authority struct {
+	Release    string
+	Transition Transition
+	Changes    []Change
+	// Restoring is set for a restoration, which rests on its own grants and is not held back by later acceptance.
+	Restoring bool
+}
+
+// Start is the permission that a dispatched command carries with it.
+type Start struct {
+	// By is the last moment at which the command may start.
+	By time.Time
+	// RecoverAt is when the host judges for itself, if a recovery is planned.
+	RecoverAt time.Time
+	// RestoreUntil ends the host's permission to restore. A zero time together with Restore does not end.
+	Restore      bool
+	RestoreUntil time.Time
+	Unattended   string
+}
+
+// Ended is what a durable command left behind.
+type Ended struct {
+	// NotStarted is certain, and stays so.
+	NotStarted bool
+	// Lost means that the command was accepted and its end cannot be known.
+	Lost      bool
+	Result    capture.Result
+	Detail    string
+	Recovered *Recovered
+}
+
+// Dispatcher carries out the transitions of a Release. It keeps nothing of its own.
+type Dispatcher struct {
+	Clock    clock.Clock
+	Commands Commands
+	// Outside runs a step that can take long. See Engine.Outside.
+	Outside func(ctx context.Context, step func()) error
+}
+
+// pass is one call of a Dispatcher on one Ledger.
+type pass struct {
+	Dispatcher
+	ledger, saved Ledger
+}
+
+func (d Dispatcher) open(l Ledger) (*pass, error) {
+	saved, err := l.clone()
+	if err != nil {
+		return nil, err
+	}
+	working, err := l.clone()
+	return &pass{Dispatcher: d, ledger: working, saved: saved}, err
+}
+
+func (r *pass) now() time.Time { return r.Clock.Now().UTC().Round(0) }
+
+// Propose freezes a transition at the end of the Ledger. Proposing the same one again changes nothing.
+func (d Dispatcher) Propose(ctx context.Context, l Ledger, t Transition) (Ledger, error) {
+	if p := l.Find(t.ID); p != nil {
+		same, err := equal(p.Transition, t)
+		if err != nil || same {
+			return l, err
+		}
+		return l, fmt.Errorf("rollout: transition %s is frozen, replace it with one that has its own id", t.ID)
+	}
+	if err := t.Validate(); err != nil {
+		return l, fmt.Errorf("rollout: transition %s: %w", t.ID, err)
+	}
+	if err := l.admits(&t); err != nil {
+		return l, fmt.Errorf("rollout: transition %s: %w", t.ID, err)
+	}
+	r, err := d.open(l)
+	if err != nil {
+		return l, err
+	}
+	if t.Replaces != "" {
+		p := r.ledger.Find(t.Replaces)
+		p.ReplacedBy, p.Wait = append(p.ReplacedBy, t.ID), nil
+	}
+	r.ledger.Transitions = append(r.ledger.Transitions,
+		Progress{Transition: t, Operation: operationID(l.Release, t.ID)})
+	return r.end(ctx, nil)
+}
+
+// admits holds a new transition against the earlier ones.
+func (l *Ledger) admits(t *Transition) error {
+	for _, id := range t.After {
+		if l.Find(id) == nil {
+			return fmt.Errorf("it comes after %q, which is not in this release", id)
+		}
+	}
+	if t.Replaces != "" {
+		p := l.Find(t.Replaces)
+		switch {
+		case p == nil:
+			return fmt.Errorf("it replaces %q, which is not in this release", t.Replaces)
+		case !p.settled():
+			return fmt.Errorf("a write of %s may still have an effect, settle it first", t.Replaces)
+		case p.Confirmed():
+			return fmt.Errorf("%s is confirmed, there is nothing to replace", t.Replaces)
+		}
+	}
+	if t.Restores != "" {
+		return l.restorable(t)
+	}
+	for n := range l.Transitions {
+		p := &l.Transitions[n]
+		if p.Transition.ID == t.Replaces || len(p.ReplacedBy) > 0 {
+			continue
+		}
+		for _, c := range t.Changes {
+			if p.Transition.change(c.Resource) != nil && p.receipt(c.Resource) == nil {
+				return fmt.Errorf("%s has not settled %s, replace that transition", p.Transition.ID, c.Key())
+			}
+		}
+	}
+	return nil
+}
+
+func (l *Ledger) restorable(t *Transition) error {
+	p := l.Find(t.Restores)
+	if p == nil {
+		return fmt.Errorf("it restores %q, which is not in this release", t.Restores)
+	}
+	for _, c := range t.Changes {
+		held := p.receipt(c.Resource)
+		if held == nil || !held.Changed {
+			return fmt.Errorf("%s has no confirmed change of %s to undo", t.Restores, c.Key())
+		}
+		if c.Expect != held.Identity {
+			return fmt.Errorf("it may replace only what %s left at %s", t.Restores, c.Key())
+		}
+	}
+	return nil
+}
+
+// Advance carries every transition as far as it can go now. It recovers what an earlier call left behind before it
+// writes anything. It returns when all is done, stopped or waiting.
+func (d Dispatcher) Advance(ctx context.Context, l Ledger) (Ledger, error) {
+	for {
+		done := l.done()
+		next, err := d.each(ctx, l, (*pass).carry)
+		if err != nil || next.done() == done {
+			return next, err
+		}
+		// A transition can be waiting for one that was proposed after it and has now finished.
+		l = next
+	}
+}
+
+// ReadBack only establishes the results of dispatches that are unknown. It serves a Release that may not go on.
+func (d Dispatcher) ReadBack(ctx context.Context, l Ledger) (Ledger, error) {
+	return d.each(ctx, l, func(r *pass, ctx context.Context, p *Progress) error {
+		if a := p.outstanding(); a != nil && p.Stop == nil {
+			return r.follow(ctx, p, a)
+		}
+		return nil
+	})
+}
+
+func (d Dispatcher) each(
+	ctx context.Context,
+	l Ledger,
+	step func(*pass, context.Context, *Progress) error,
+) (Ledger, error) {
+	r, err := d.open(l)
+	if err != nil {
+		return l, err
+	}
+	if err := r.report(ctx); err != nil {
+		return r.saved, err
+	}
+	for n := range r.ledger.Transitions {
+		if err = ctx.Err(); err != nil {
+			return r.saved, fmt.Errorf("rollout: %w", context.Cause(ctx))
+		}
+		if err := step(r, ctx, &r.ledger.Transitions[n]); err != nil {
+			return r.saved, err
+		}
+	}
+	return r.end(ctx, nil)
+}
+
+// Decide answers a stopped transition. By itself a Decision has the failed or uncertain part examined again, and
+// repeats a command only if its binding is repeatable and its earlier run has settled. With Verify it examines the
+// health of a confirmed transition again and can lead to no write. With Settled it records the evidence that a command
+// has ended for good, and leaves the transition stopped.
+func (d Dispatcher) Decide(ctx context.Context, l Ledger, id string, decision Decision) (Ledger, error) {
+	if decision.ID == "" || decision.Actor == "" || decision.Reason == "" {
+		return l, errors.New("rollout: a decision needs an id, an actor and a reason")
+	}
+	r, err := d.open(l)
+	if err != nil {
+		return l, err
+	}
+	p := r.ledger.Find(id)
+	if p == nil {
+		return l, fmt.Errorf("rollout: transition %q is not in this release", id)
+	}
+	for _, old := range p.Decisions {
+		if old.ID == decision.ID {
+			if old.Reason == decision.Reason && old.Verify == decision.Verify && old.Settled == decision.Settled {
+				return l, nil
+			}
+			return l, fmt.Errorf("rollout: decision %s was already used for something else", decision.ID)
+		}
+	}
+	if err = p.answer(decision, r.now()); err != nil {
+		return l, fmt.Errorf("rollout: transition %s: %w", id, err)
+	}
+	if decision.Settled != "" {
+		if err = r.Commands.Free(ctx, p.Operation); err != nil {
+			return l, &hookError{fmt.Errorf("rollout: free resources: %w", err)}
+		}
+	}
+	return r.end(ctx, nil)
+}
+
+func (p *Progress) answer(decision Decision, now time.Time) error {
+	a := p.outstanding()
+	switch {
+	case len(p.ReplacedBy) > 0:
+		return errors.New("it was replaced")
+	case decision.Verify && !p.Confirmed():
+		return errors.New("its effects are not confirmed, so there is nothing to verify again")
+	case decision.Verify && len(p.Transition.Probes) == 0:
+		return errors.New("it has no probe")
+	case decision.Settled != "" && (a == nil || !a.Returned):
+		return errors.New("no ended command has an unknown result")
+	case !decision.Verify && p.Stop == nil:
+		return errors.New("nothing is stopped")
+	}
+	decision.Cleared, decision.At = p.Stop, now
+	p.Decisions = append(p.Decisions, decision)
+	if decision.Settled != "" {
+		a.Settled = decision.Settled
+		return nil
+	}
+	p.Stop, p.Wait = nil, nil
+	if a != nil {
+		a.ReadBy = time.Time{}
+	}
+	if decision.Verify && p.health() == Healthy {
+		p.Verifications = append(p.Verifications, p.verification(now))
+	}
+	return nil
+}
+
+func (p *Progress) verification(now time.Time) Result {
+	return Result{StartedAt: now, Deadline: now.Add(p.Transition.limit()), Outcome: Pending}
+}
+
+// save records the Ledger if it changed. The end of ctx does not prevent it.
+func (r *pass) save(ctx context.Context) error {
+	r.ledger.Version = r.saved.Version
+	same, err := equal(r.ledger, r.saved)
+	if err != nil || same {
+		return err
+	}
+	r.ledger.Version++
+	next, err := r.ledger.clone()
+	if err != nil {
+		return err
+	}
+	if err = r.Commands.SaveLedger(context.WithoutCancel(ctx), next); err != nil {
+		return &hookError{fmt.Errorf("rollout: save ledger version %d: %w", next.Version, err)}
+	}
+	r.saved, err = next.clone()
+	return err
+}
+
+func (r *pass) report(ctx context.Context) error {
+	for len(r.ledger.Unreported) > 0 {
+		if err := r.Commands.Report(ctx, r.ledger.Unreported[0]); err != nil {
+			return &hookError{errors.Join(fmt.Errorf("rollout: report: %w", err), r.save(ctx))}
+		}
+		r.ledger.Unreported = slices.Delete(r.ledger.Unreported, 0, 1)
+	}
+	r.ledger.Unreported = nil
+	return r.save(ctx)
+}
+
+func (r *pass) record(ctx context.Context) error {
+	if err := r.save(ctx); err != nil {
+		return err
+	}
+	return r.report(ctx)
+}
+
+func (r *pass) end(ctx context.Context, err error) (Ledger, error) {
+	if err == nil {
+		err = r.record(ctx)
+	}
+	return r.saved, err
+}
+
+func (r *pass) outside(ctx context.Context, step func()) error {
+	if r.Outside == nil {
+		step()
+		return nil
+	}
+	if err := r.Outside(ctx, step); err != nil {
+		return &hookError{fmt.Errorf("rollout: %w", err)}
+	}
+	return nil
+}
+
+func (r *pass) event(p *Progress, kind EventKind, part string, event Event) {
+	event.ID = p.Operation + "/" + string(kind) + "/" + part
+	event.Kind, event.Release, event.Transition, event.At = kind, r.ledger.Release, p.Transition.ID, r.now()
+	if p.Transition.Restores != "" {
+		event.Action = Rollback
+	} else {
+		event.Action = Publish
+	}
+	r.ledger.Unreported = append(r.ledger.Unreported, event)
+}
+
+func (r *pass) wait(ctx context.Context, p *Progress, w Wait) error {
+	w.Destination = p.Transition.ID
+	p.Wait = &w
+	return r.record(ctx)
+}
+
+func (r *pass) stop(ctx context.Context, p *Progress, outcome Outcome, reason string, changed bool) error {
+	p.Wait = nil
+	p.Stop = &Stop{
+		Effect:      p.Operation,
+		Destination: p.Transition.ID,
+		Outcome:     outcome,
+		Reason:      reason,
+		At:          r.now(),
+		Changed:     changed,
+	}
+	r.event(p, StoppedEvent, fmt.Sprint(len(p.Decisions)), Event{Outcome: outcome, Detail: reason})
+	return r.record(ctx)
+}

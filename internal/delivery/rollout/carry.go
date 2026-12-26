@@ -1,0 +1,646 @@
+package rollout
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/joshsymonds/orrery/internal/delivery/capture"
+)
+
+// carry takes one transition as far as it can go now.
+func (r *pass) carry(ctx context.Context, p *Progress) error {
+	if len(p.ReplacedBy) > 0 || p.Stop != nil || p.Done() {
+		return nil
+	}
+	p.Wait = nil
+	if a := p.outstanding(); a != nil {
+		if err := r.follow(ctx, p, a); err != nil || p.Stop != nil || p.Wait != nil {
+			return err
+		}
+	}
+	if !p.Confirmed() {
+		if err := r.begin(ctx, p); err != nil || !p.Confirmed() {
+			return err
+		}
+	}
+	return r.verify(ctx, p)
+}
+
+// refused turns a refusal into a Wait. Anything else is a failure of the controller.
+func (r *pass) refused(ctx context.Context, p *Progress, err error) error {
+	var refusal *RefusalError
+	var failed *hookError
+	if errors.As(err, &failed) {
+		return err
+	}
+	if !errors.As(err, &refusal) {
+		return &hookError{err}
+	}
+	p.Waited = true
+	return r.wait(ctx, p, Wait{Reason: refusal.Reason, Until: refusal.Next, Refused: true})
+}
+
+// begin dispatches the command once everything it rests on holds.
+func (r *pass) begin(ctx context.Context, p *Progress) error {
+	if why := r.early(p); why != "" {
+		return r.wait(ctx, p, Wait{Reason: why})
+	}
+	if len(p.Observed) == 0 || p.Transition.Apply == nil {
+		done, err := r.present(ctx, p)
+		if err != nil || done || p.Stop != nil || p.Wait != nil {
+			return err
+		}
+	}
+	if _, err := r.authorize(ctx, p); err != nil {
+		return r.refused(ctx, p, err)
+	}
+	if err := r.Commands.Claim(ctx, p.Operation, p.Transition.Resources()); err != nil {
+		return r.refused(ctx, p, err)
+	}
+	ready, err := r.ready(ctx, p)
+	if err == nil && ready {
+		err = r.dispatch(ctx, p)
+	}
+	if a := p.outstanding(); err == nil && a != nil {
+		return r.follow(ctx, p, a)
+	}
+	if p.outstanding() != nil {
+		// The dispatch may have happened. The next call recovers it.
+		return err
+	}
+	return errors.Join(err, r.free(ctx, p))
+}
+
+func (r *pass) free(ctx context.Context, p *Progress) error {
+	if err := r.Commands.Free(context.WithoutCancel(ctx), p.Operation); err != nil {
+		return &hookError{fmt.Errorf("rollout: free resources: %w", err)}
+	}
+	return nil
+}
+
+// early says why a transition may not begin yet, from the record alone.
+func (r *pass) early(p *Progress) string {
+	for _, id := range p.Transition.After {
+		if !r.ledger.satisfied(id) {
+			return "waits until " + id + " is confirmed and healthy"
+		}
+	}
+	if p.Transition.Restores != "" || p.Transition.Apply == nil {
+		return ""
+	}
+	for n := range r.ledger.Transitions {
+		if o := &r.ledger.Transitions[n]; o.Transition.Restores != "" && !o.Done() && len(o.ReplacedBy) == 0 {
+			return "waits for the restoration " + o.Transition.ID
+		}
+	}
+	return ""
+}
+
+// satisfied reports whether a transition, or whatever replaced it, is confirmed and healthy.
+func (l *Ledger) satisfied(id string) bool {
+	p := l.Find(id)
+	if p == nil {
+		return false
+	}
+	if len(p.ReplacedBy) == 0 {
+		return p.Done()
+	}
+	for _, c := range p.Transition.Changes {
+		if p.receipt(c.Resource) == nil && !l.confirmed(c.Resource) {
+			return false
+		}
+	}
+	return !slices.ContainsFunc(p.ReplacedBy, func(next string) bool { return !l.satisfied(next) })
+}
+
+// present looks at the resources before any command, and confirms a state that is already as desired.
+func (r *pass) present(ctx context.Context, p *Progress) (bool, error) {
+	if err := r.read(ctx, p); err != nil {
+		return false, err
+	}
+	if why := p.unread(); why != "" {
+		return false, r.wait(ctx, p, Wait{Reason: why, Offline: true, Until: r.later(p)})
+	}
+	if len(p.at(desired)) == len(p.Transition.Changes) {
+		return true, r.confirm(ctx, p, false)
+	}
+	if p.Transition.Apply == nil {
+		return false, r.stop(ctx, p, Failed, "the desired state is not there: "+p.found(), false)
+	}
+	return false, r.save(ctx)
+}
+
+func (r *pass) later(p *Progress) time.Time {
+	return r.now().Add(max(p.Transition.pause(), startWithin))
+}
+
+// authorize asks for a fresh permit of every effect.
+func (r *pass) authorize(ctx context.Context, p *Progress) (Permit, error) {
+	if why := r.early(p); why != "" {
+		return Permit{}, &RefusalError{Reason: why}
+	}
+	t := p.Transition
+	return r.permitted(ctx, Authority{
+		Release: r.ledger.Release, Transition: t, Changes: t.Changes, Restoring: t.Restores != "",
+	})
+}
+
+func (r *pass) permitted(ctx context.Context, q Authority) (Permit, error) {
+	given, err := r.Commands.Authorize(ctx, q)
+	var refusal *RefusalError
+	if err != nil && !errors.As(err, &refusal) {
+		return Permit{}, &RefusalError{Reason: "the permit could not be established: " + err.Error()}
+	}
+	if err != nil {
+		return Permit{}, refusal
+	}
+	for _, c := range q.Changes {
+		if !slices.Contains(given.Approvals, c.Authority()) {
+			return Permit{}, &RefusalError{Reason: "nobody has permitted to " + c.Authority()}
+		}
+	}
+	if !given.Expires.IsZero() && !r.now().Before(given.Expires) {
+		return Permit{}, &RefusalError{Reason: "the permit expired at " + given.Expires.UTC().Format(time.RFC3339)}
+	}
+	return given, nil
+}
+
+// ready prepares the command, then looks at everything it will replace or relies on, while no other operation of this
+// controller can change the resources. The looks come last, so that little time passes before the dispatch.
+func (r *pass) ready(ctx context.Context, p *Progress) (bool, error) {
+	var err error
+	if failure := r.outside(ctx, func() { err = r.Commands.Prepare(ctx, *p, p.next()) }); failure != nil {
+		return false, failure
+	}
+	if err != nil {
+		if ctx.Err() != nil {
+			return false, fmt.Errorf("rollout: %w", context.Cause(ctx))
+		}
+		return false, r.wait(
+			ctx,
+			p,
+			Wait{Reason: "the command could not be prepared: " + err.Error(), Until: r.later(p)},
+		)
+	}
+	if sound, stillErr := r.still(ctx, p); stillErr != nil || !sound {
+		return false, stillErr
+	}
+	if err := r.read(ctx, p); err != nil {
+		return false, err
+	}
+	if why := p.unread(); why != "" {
+		return false, r.wait(ctx, p, Wait{Reason: why, Offline: true, Until: r.later(p)})
+	}
+	if len(p.at(desired)) == len(p.Transition.Changes) {
+		return false, r.confirm(ctx, p, false)
+	}
+	for _, c := range p.Transition.Changes {
+		held := p.identity(c.Resource)
+		if held == c.Expect || p.receipt(c.Resource) != nil && held == c.Desired {
+			continue
+		}
+		return false, r.stop(ctx, p, Failed,
+			fmt.Sprintf("%s holds %q, not the expected %q, so nothing was written", c.Key(), held, c.Expect), true)
+	}
+	return true, nil
+}
+
+// still examines the transitions that this one builds on. Their identities are read again each time, and their probes
+// too once time has passed in a wait.
+func (r *pass) still(ctx context.Context, p *Progress) (bool, error) {
+	for _, id := range p.Transition.After {
+		before := r.ledger.Find(id)
+		if len(before.ReplacedBy) > 0 {
+			continue
+		}
+		seen, err := r.look(ctx, &before.Transition)
+		if err != nil {
+			return false, err
+		}
+		for n, c := range before.Transition.Changes {
+			switch {
+			case seen[n].Identity == "":
+				return false, r.wait(ctx, p, Wait{
+					Reason: id + " could not be examined again: " + seen[n].Detail, Offline: true, Until: r.later(p),
+				})
+			case seen[n].Identity != c.Desired:
+				return false, r.stop(ctx, p, Failed,
+					fmt.Sprintf("%s no longer holds: %s is %q", id, c.Key(), seen[n].Identity), false)
+			}
+		}
+		if !p.Waited {
+			continue
+		}
+		var result Result
+		if err := r.probe(ctx, &before.Transition, &result); err != nil {
+			return false, err
+		}
+		if result.Outcome != Healthy {
+			return false, r.stop(ctx, p, result.Outcome, id+" is no longer healthy: "+result.Detail, false)
+		}
+	}
+	return true, nil
+}
+
+// next is the durable identity of the next dispatch.
+func (p *Progress) next() string { return p.Operation + "-" + strconv.Itoa(len(p.Attempts)+1) }
+
+// dispatch records the intent, asks for the last permit and hands the command over.
+func (r *pass) dispatch(ctx context.Context, p *Progress) error {
+	p.Attempts = append(p.Attempts, Dispatch{
+		Attempt: Attempt{At: r.now(), Outcome: Intended}, Execution: p.next(), Prior: slices.Clone(p.Observed),
+	})
+	a := p.latest()
+	if err := r.save(ctx); err != nil {
+		return err
+	}
+	permit, err := r.authorize(ctx, p)
+	if err == nil {
+		err = r.Commands.Commit(ctx, p.Operation)
+	}
+	if err != nil {
+		a.close(NotApplied, err.Error(), r.now())
+		return r.refused(ctx, p, err)
+	}
+	a.Grants, a.Approvals = permit.Grants, permit.Approvals
+	start := Start{By: r.now().Add(startWithin)}
+	if !permit.Expires.IsZero() && permit.Expires.Before(start.By) {
+		start.By = permit.Expires
+	}
+	r.unattended(ctx, p, a, &start)
+	if err = r.Commands.Dispatch(ctx, *p, *a, start); err != nil {
+		return &hookError{fmt.Errorf("rollout: dispatch %s: %w", a.Execution, err)}
+	}
+	return r.save(ctx)
+}
+
+// unattended decides now, by its own grants, whether the host may restore without the controller.
+func (r *pass) unattended(ctx context.Context, p *Progress, a *Dispatch, start *Start) {
+	plan := p.Transition.Recovery
+	if plan == nil {
+		return
+	}
+	start.RecoverAt = r.now().Add(time.Duration(plan.WithinSeconds) * time.Second)
+	if plan.Restore == nil {
+		a.Unattended = "the plan has no restoration"
+	} else {
+		changes := slices.Clone(p.Transition.Changes)
+		for n := range changes {
+			changes[n].Action = RestoreAction
+		}
+		given, err := r.permitted(ctx, Authority{
+			Release: r.ledger.Release, Transition: p.Transition, Changes: changes, Restoring: true,
+		})
+		if err != nil {
+			a.Unattended = err.Error()
+		} else {
+			start.Restore, start.RestoreUntil = true, given.Expires
+		}
+	}
+	start.Unattended = a.Unattended
+}
+
+// follow recovers a dispatched command and establishes what it did, by reading.
+func (r *pass) follow(ctx context.Context, p *Progress, a *Dispatch) error {
+	var ended Ended
+	var err error
+	if failure := r.outside(ctx, func() { ended, err = r.Commands.Await(ctx, *p, a.Execution) }); failure != nil {
+		return failure
+	}
+	if ctx.Err() != nil {
+		return fmt.Errorf("rollout: %w", context.Cause(ctx))
+	}
+	if err != nil {
+		return r.wait(ctx, p, Wait{
+			Reason: "the command cannot be contacted: " + err.Error(), Offline: true, Until: r.later(p),
+		})
+	}
+	if ended.NotStarted {
+		a.close(NotApplied, "the command was not started", r.now())
+		if err := r.free(ctx, p); err != nil {
+			return err
+		}
+		if ended.Detail == "" {
+			return r.record(ctx)
+		}
+		a.Detail = ended.Detail
+		return r.wait(ctx, p, Wait{Reason: ended.Detail, Until: r.later(p)})
+	}
+	if !a.Returned {
+		a.Returned, a.ExitCode, a.Output = true, ended.Result.ExitCode, brief(ended.Result.Text)
+		a.Detail = ended.Detail
+	}
+	a.Recovered = ended.Recovered
+	if a.ReadBy.IsZero() {
+		a.ReadBy = r.now().Add(p.Transition.limit())
+	}
+	if err := r.save(ctx); err != nil {
+		return err
+	}
+	return r.reconcile(ctx, p, a)
+}
+
+// reconcile compares a fresh reading with what was there before the command and with what was desired.
+func (r *pass) reconcile(ctx context.Context, p *Progress, a *Dispatch) error {
+	if err := r.read(ctx, p); err != nil {
+		return err
+	}
+	if a.Recovered != nil && a.Recovered.Outcome != Healthy {
+		return r.recovered(ctx, p, a)
+	}
+	left, foreign := r.collect(p, a)
+	if p.Confirmed() {
+		return r.confirm(ctx, p, a.ExitCode != 0)
+	}
+	if foreign == "" && a.ExitCode == 0 && r.waits(p, a) {
+		return r.wait(ctx, p, Wait{Reason: "waits for " + left, Until: r.now().Add(p.Transition.pause())})
+	}
+	if foreign == "" && a.Outcome == Unknown && p.repeats() {
+		a.close(NotApplied, "settled without "+left, r.now())
+		return r.record(ctx)
+	}
+	a.close(Unknown, cmp.Or(foreign, a.unproven(left)), r.now())
+	return r.unfinished(ctx, p, a)
+}
+
+// repeats reports whether somebody answered the Stop of a command that is over and that a second run cannot harm.
+func (p *Progress) repeats() bool {
+	return len(p.Decisions) > 0 && p.settled() && p.Transition.Apply.Binding.Repeatable
+}
+
+func (a *Dispatch) unproven(left string) string {
+	switch {
+	case a.ExitCode > 0:
+		return fmt.Sprintf("the command exited with %d and left %s: %s", a.ExitCode, left, a.Output)
+	case a.ExitCode < 0:
+		return "the reply was lost, and there is no proof of " + left
+	default:
+		return "the command succeeded, and there is no proof of " + left
+	}
+}
+
+// unfinished stops a transition whose command did not have all its effects. The resources stay claimed while a write
+// can still happen.
+func (r *pass) unfinished(ctx context.Context, p *Progress, a *Dispatch) error {
+	if p.Transition.Recovery != nil {
+		away, err := r.relieve(ctx, p, a)
+		if err != nil || p.Wait != nil {
+			return err
+		}
+		if away {
+			return r.recovered(ctx, p, a)
+		}
+	}
+	outcome := Unknown
+	if p.settled() {
+		if p.unread() == "" {
+			outcome = Failed
+		}
+		if err := r.free(ctx, p); err != nil {
+			return err
+		}
+	}
+	return r.stop(ctx, p, outcome, a.Detail, false)
+}
+
+// relieve ends the host's own watch, because the controller has judged. It reports whether the host acted first, and
+// then reads what that left.
+func (r *pass) relieve(ctx context.Context, p *Progress, a *Dispatch) (bool, error) {
+	var done *Recovered
+	var err error
+	if failure := r.outside(ctx, func() { done, err = r.Commands.StandDown(ctx, *p, a.Execution) }); failure != nil {
+		return false, failure
+	}
+	if err != nil {
+		return false, r.wait(ctx, p, Wait{
+			Reason: "the host's own recovery cannot be ended: " + err.Error(), Offline: true, Until: r.later(p),
+		})
+	}
+	a.Recovered = done
+	if done == nil || done.Outcome == Healthy {
+		return false, nil
+	}
+	return true, r.read(ctx, p)
+}
+
+// waits reports whether an effect of a successful command may still appear in time.
+func (r *pass) waits(p *Progress, a *Dispatch) bool {
+	return p.Transition.RetrySeconds > 0 && r.now().Add(p.Transition.pause()).Before(a.ReadBy)
+}
+
+// collect writes a receipt for each effect that is there. It returns what is left, and any identity that is neither the
+// earlier nor the desired one.
+func (r *pass) collect(p *Progress, a *Dispatch) (left, foreign string) {
+	var missing []string
+	for _, c := range p.Transition.Changes {
+		held := p.identity(c.Resource)
+		switch held {
+		case c.Desired:
+			r.receive(p, c, prior(a, c.Resource) != c.Desired, a.ExitCode != 0)
+		case "":
+			missing = append(missing, c.Key()+" ("+p.reading(c.Resource).Detail+")")
+		default:
+			missing = append(missing, c.Key())
+			if held != prior(a, c.Resource) {
+				foreign = fmt.Sprintf("%s holds %q, neither the earlier nor the desired identity", c.Key(), held)
+			}
+		}
+	}
+	return strings.Join(missing, ", "), foreign
+}
+
+func prior(a *Dispatch, resource Resource) string {
+	for _, seen := range a.Prior {
+		if seen.Resource == resource {
+			return seen.Identity
+		}
+	}
+	return ""
+}
+
+// recovered records that the host acted for itself.
+func (r *pass) recovered(ctx context.Context, p *Progress, a *Dispatch) error {
+	back := !slices.ContainsFunc(p.Transition.Changes, func(c Change) bool {
+		return p.identity(c.Resource) != prior(a, c.Resource)
+	})
+	outcome := Unknown
+	if a.Recovered.Outcome == NotApplied && back {
+		outcome = Failed
+		a.Settled = cmp.Or(a.Settled, "restored by the host of the command")
+	}
+	a.close(Unknown, "while the controller was away: "+a.Recovered.Detail+"; "+p.found(), r.now())
+	if p.settled() {
+		if err := r.free(ctx, p); err != nil {
+			return err
+		}
+	}
+	return r.stop(ctx, p, outcome, a.Detail, false)
+}
+
+// receive writes one receipt, once.
+func (r *pass) receive(p *Progress, c Change, changed, reconciled bool) {
+	if p.receipt(c.Resource) != nil {
+		return
+	}
+	seen := p.reading(c.Resource)
+	before := c.Desired
+	if a := p.latest(); a != nil && changed {
+		before = prior(a, c.Resource)
+	}
+	receipt := ChangeReceipt{
+		Resource: c.Resource, ID: p.Operation + "/" + c.Key(), Operation: p.Operation, Release: r.ledger.Release,
+		Transition: p.Transition.ID, Action: c.Action, Subject: p.Transition.Subject, Before: before,
+		Identity: c.Desired, Indirect: c.Indirect, Changed: changed, Reconciled: reconciled,
+		Evidence: seen.Execution, At: r.now(),
+	}
+	p.Receipts = append(p.Receipts, receipt)
+	r.event(p, ReceiptEvent, c.Key(), Event{Destination: c.Key(), Outcome: Confirmed, Change: &receipt})
+}
+
+// confirm completes the receipts of a transition whose every effect was just read.
+func (r *pass) confirm(ctx context.Context, p *Progress, reconciled bool) error {
+	for _, c := range p.Transition.Changes {
+		r.receive(p, c, false, reconciled)
+	}
+	if a := p.latest(); a != nil && (a.Outcome == Intended || a.Outcome == Unknown) {
+		a.close(Confirmed, a.Detail, r.now())
+	}
+	if p.Transition.Recovery == nil {
+		if err := r.free(ctx, p); err != nil {
+			return err
+		}
+	}
+	return r.record(ctx)
+}
+
+// desired tells a reading that shows the change done.
+func desired(c Change, held string) bool { return held == c.Desired }
+
+func (p *Progress) at(is func(Change, string) bool) []Change {
+	var out []Change
+	for _, c := range p.Transition.Changes {
+		if is(c, p.identity(c.Resource)) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func (p *Progress) reading(resource Resource) Reading {
+	for _, seen := range p.Observed {
+		if seen.Resource == resource {
+			return seen
+		}
+	}
+	return Reading{Detail: "not read"}
+}
+
+func (p *Progress) identity(resource Resource) string { return p.reading(resource).Identity }
+
+func (p *Progress) unread() string {
+	for _, seen := range p.Observed {
+		if seen.Identity == "" {
+			return seen.Key() + " could not be read: " + seen.Detail
+		}
+	}
+	return ""
+}
+
+func (p *Progress) found() string {
+	out := make([]string, 0, len(p.Observed))
+	for _, seen := range p.Observed {
+		out = append(out, fmt.Sprintf("%s is %q", seen.Key(), seen.Identity))
+	}
+	return strings.Join(out, ", ")
+}
+
+func (r *pass) read(ctx context.Context, p *Progress) error {
+	seen, err := r.look(ctx, &p.Transition)
+	if err == nil {
+		p.Observed = seen
+	}
+	return err
+}
+
+// look reads every resource afresh. Resources that the same command shows are read by one run.
+func (r *pass) look(ctx context.Context, t *Transition) ([]Reading, error) {
+	type answer struct {
+		argv      []string
+		host      string
+		execution string
+		result    capture.Result
+		err       error
+	}
+	var answers []answer
+	seen := make([]Reading, 0, len(t.Changes))
+	if failure := r.outside(ctx, func() {
+		for _, c := range t.Changes {
+			argv, host := c.Read.Argv(), c.Read.Binding.Host
+			n := slices.IndexFunc(answers, func(a answer) bool { return slices.Equal(a.argv, argv) && a.host == host })
+			if n < 0 {
+				one := answer{argv: argv, host: host}
+				one.execution, one.result, one.err = r.Commands.Run(ctx, c.Read.Call, t.limit())
+				n, answers = len(answers), append(answers, one)
+			}
+			reading := Reading{Resource: c.Resource, Execution: answers[n].execution, At: r.now()}
+			reading.Identity, reading.Detail = c.Read.identity(answers[n].result, answers[n].err)
+			seen = append(seen, reading)
+		}
+	}); failure != nil {
+		return nil, failure
+	}
+	if ctx.Err() != nil {
+		return nil, fmt.Errorf("rollout: %w", context.Cause(ctx))
+	}
+	return seen, nil
+}
+
+func (q Read) expression() (*regexp.Regexp, error) {
+	if q.Pattern == "" {
+		return nil, nil //nolint:nilnil // The whole output is the identity.
+	}
+	compiled, err := regexp.Compile(q.Pattern)
+	if err != nil {
+		return nil, fmt.Errorf("pattern: %w", err)
+	}
+	if compiled.NumSubexp() != 1 {
+		return nil, errors.New("the pattern needs exactly one group, which selects the identity")
+	}
+	return compiled, nil
+}
+
+// identity takes the identity from the output of a successful run, or says why there is none.
+func (q Read) identity(result capture.Result, err error) (identity, detail string) {
+	text := strings.TrimSpace(result.Text)
+	switch {
+	case err != nil:
+		return "", err.Error()
+	case result.ExitCode != 0:
+		return "", fmt.Sprintf("the observation exited with %d: %s", result.ExitCode, brief(text))
+	case result.Truncated:
+		return "", "the observation printed too much"
+	case text == "" && q.EmptyIsAbsent:
+		return absent, ""
+	case text == "":
+		return "", "the observation printed nothing"
+	}
+	pattern, err := q.expression()
+	if err != nil {
+		return "", err.Error()
+	}
+	if pattern == nil {
+		return text, ""
+	}
+	found := pattern.FindAllStringSubmatch(text, -1)
+	if len(found) != 1 || found[0][1] == "" {
+		return "", "the output does not show one identity: " + brief(text)
+	}
+	return found[0][1], ""
+}
