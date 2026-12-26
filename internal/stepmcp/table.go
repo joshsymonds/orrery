@@ -61,8 +61,12 @@ func NewTable(steps enginev1connect.StepsClient, opts ...Option) (*Table, error)
 	if err != nil {
 		return nil, err
 	}
+	schedules, err := scheduleTools(set)
+	if err != nil {
+		return nil, err
+	}
 	return sortedTable(
-		slices.Concat(stepList, cronList, conversation, goals, runs, placement),
+		slices.Concat(stepList, cronList, conversation, goals, runs, placement, schedules),
 		serverInstructions,
 		stepInstructions,
 	)

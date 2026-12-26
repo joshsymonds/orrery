@@ -598,3 +598,31 @@ CREATE TABLE goals (
     data BYTEA NOT NULL
 );
 CREATE INDEX goals_active ON goals (session_id) WHERE active;
+
+-- A project's schedules outlive the conversations that make and serve them.
+-- due is the unix seconds of the next scheduled run, 0 when none is planned.
+CREATE TABLE project_schedules (
+    id TEXT PRIMARY KEY,
+    project_host TEXT NOT NULL,
+    project_dir TEXT NOT NULL,
+    version BIGINT NOT NULL,
+    created BIGINT NOT NULL,
+    due BIGINT NOT NULL,
+    runs BIGINT NOT NULL DEFAULT 0,
+    data BYTEA NOT NULL
+);
+CREATE INDEX project_schedules_project ON project_schedules (project_host, project_dir, created DESC, id);
+CREATE INDEX project_schedules_due ON project_schedules (due, id) WHERE due > 0;
+CREATE TABLE project_schedule_runs (
+    schedule_id TEXT NOT NULL,
+    number BIGINT NOT NULL,
+    session_id TEXT NOT NULL UNIQUE,
+    due BIGINT NOT NULL,
+    started BIGINT NOT NULL,
+    missed BIGINT NOT NULL,
+    host TEXT NOT NULL,
+    dir TEXT NOT NULL,
+    harness TEXT NOT NULL,
+    model TEXT NOT NULL,
+    PRIMARY KEY (schedule_id, number)
+);

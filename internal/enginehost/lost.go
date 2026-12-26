@@ -21,6 +21,9 @@ const lossRoomInterval = time.Minute
 // failed (see endedOf).
 const lossStderrLines = 20
 
+// promptSenderOpener is the sender of the prompt a session starts with, which its start stores with no sender.
+const promptSenderOpener = ""
+
 // lossWait is a lost row that waits for its host to have room, as a LossJudge's verdict of resume_when_room says. It holds
 // the row as the loss left it, the host it runs on, the verdict whose bounds the host's load must be at or under, and the
 // stop of the timer that reads the load next (see armRoom).
@@ -39,7 +42,7 @@ func goneClass(row store.EngineRow) lossClass {
 	if !turnRunning(row) && !row.Background {
 		return lossClass{state: row.State, reason: row.Reason, quiet: true}
 	}
-	return lossClass{state: stateLost, reason: fmt.Sprintf("its host %s reported no holder", row.Host)}
+	return lossClass{state: stateLost, reason: fmt.Sprintf("its host %s reported no holder", row.Host), absent: true}
 }
 
 // unattachableClass is how a session whose holder its host reports cannot be attached is recorded. The holder is stopped
@@ -136,9 +139,32 @@ func (m *Manager) holderAbsent(ctx context.Context, place placedHost, id string)
 // its resumes (see lostResumed) decides instead. Any other row is checked by resumable.
 func (m *Manager) resumableOf(ctx context.Context, row store.EngineRow, class lossClass) bool {
 	if class.state == stateLost {
-		return m.lostResumable(row)
+		return m.lostResumable(row) || m.lostOpener(ctx, row, class) != ""
 	}
 	return m.resumable(ctx, row)
+}
+
+// lostOpener returns the prompt that opened the session of the lost row when no process took it: the host has no holder of
+// the session, and the row holds neither a thread nor a byte of output. orreryd ended between storing the session with
+// that prompt and starting its holder. A holder that ran leaves its directory, so its host would have listed it. It
+// returns "" for any other loss, including one whose first prompt is an owner message, which the next launch carries.
+func (m *Manager) lostOpener(ctx context.Context, row store.EngineRow, class lossClass) string {
+	if !class.absent || row.State != string(protocol.StateWorking) || savedThread(row) != "" || row.Consumed != 0 ||
+		m.resumeHeld(row.ID) {
+		return ""
+	}
+	var first []store.WritePrompt
+	prompts, err := m.store.HolderPrompts(ctx, row.ID)
+	if err == nil && len(prompts) > 0 {
+		first, err = m.store.PromptsOfWrites(ctx, row.ID, []string{prompts[0].WriteID})
+	}
+	if err != nil {
+		m.logger.WarnContext(ctx, "read first prompt of session", "session", row.ID, "err", err)
+	}
+	if len(first) == 0 || first[0].Sender != promptSenderOpener {
+		return ""
+	}
+	return first[0].Text
 }
 
 // lostResumable reports whether the lost row is resumable: its turn was working, its session has a Claude id to resume,
@@ -187,10 +213,10 @@ func (m *Manager) resumeAfterPump(ctx context.Context, done <-chan struct{}, row
 // resumeLost resumes row, an engine row whose turn was running when its session was lost. class is how the loss is
 // told: the state and reason a row is noticed with, or those of a lost row. A row that resumableOf refuses, since its
 // session is quiet or, when it is not lost, its last prompt is resumePrompt already, is left as it is, and the owner is
-// told of class unless told says the owner has been told already. Otherwise the resume sends resumePrompt, and the
-// owner is told the loss was resumed (see resumedBodyOf). A resume whose send fails leaves the row as the loss
-// recorded it, and the owner is told of class, unless the failed send recorded the session failed, which notifies that
-// failure itself.
+// told of class unless told says the owner has been told already. Otherwise the resume sends resumePrompt, or the first
+// prompt again when no process took it (see lostOpener), and the owner is told the loss was resumed (see resumedBodyOf). A
+// resume whose send fails leaves the row as the loss recorded it, and the owner is told of class, unless the failed send
+// recorded the session failed, which notifies that failure itself.
 func (m *Manager) resumeLost(ctx context.Context, row store.EngineRow, class lossClass, told bool) {
 	if !m.resumableOf(ctx, row, class) {
 		if !told {
@@ -198,8 +224,12 @@ func (m *Manager) resumeLost(ctx context.Context, row store.EngineRow, class los
 		}
 		return
 	}
+	text, sender := m.lostOpener(ctx, row, class), promptSenderOpener
+	if text == "" {
+		text, sender = resumePrompt, store.PromptSenderEngine
+	}
 	m.markResumed(row.ID)
-	err := m.sayPrompt(ctx, SayRequest{ID: row.ID, Text: resumePrompt}, store.PromptSenderEngine)
+	err := m.sayPrompt(ctx, SayRequest{ID: row.ID, Text: text}, sender)
 	if err == nil {
 		m.wakeCron(row.ID)
 		m.wakeEvent()

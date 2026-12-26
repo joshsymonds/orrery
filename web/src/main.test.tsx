@@ -766,6 +766,7 @@ test("the page calls only the list, get and watch paths it reads", (t) =>
           sessionsPath,
           headlessPath,
           "/orrery.v1.Routes/Get",
+          "/orrery.v1.Schedules/List",
           "/orrery.v1.Usage/Readings",
           "/orrery.v1.Usage/Spend",
           watchPath,

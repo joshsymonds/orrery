@@ -15,6 +15,7 @@ import (
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
+	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/goal"
 	"github.com/joshsymonds/orrery/internal/rpcretry"
 )
@@ -33,6 +34,7 @@ type serverOptions struct {
 	deliveryRole   string
 	designs        enginev1connect.DesignsClient
 	crons          enginev1connect.CronsClient
+	schedules      orreryv1connect.SchedulesClient
 	clock          rpcretry.Clock
 }
 

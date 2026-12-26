@@ -212,6 +212,10 @@ const (
 	HeaderTmuxPane = "Orrery-Tmux-Pane"
 )
 
+// HeaderPage marks a call that serve forwards for the web page. The page may start conversations only in the folders that
+// Control.Start admits, and orreryd holds what such a call schedules to them.
+const HeaderPage = "Orrery-Page"
+
 // HeaderHost is the orrery name of the host that a session-service call comes from. The listener that serves the call
 // sets it over any value the caller sent, so the name it carries is the one the listener admitted.
 const HeaderHost = "Orrery-Host"

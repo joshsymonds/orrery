@@ -38,12 +38,15 @@ import {
   type WatchConversationResponse,
 } from "../gen/orrery/v1/orrery_pb";
 import { accountsServe } from "./accounts";
+import { schedulesServe, type SchedulesFake } from "./schedules";
 import { type Slices, sampleSlices } from "./slices";
 import { usageServe } from "./usage";
 
 // FixtureTransport is the fixture a page is given: the transport, the clients made from it, the procedures it refused,
 // and a way to hear each refusal as it is recorded.
 export type FixtureTransport = {
+  // schedules is the Schedules fake, with the calls made to it.
+  readonly schedules: SchedulesFake;
   readonly transport: Transport;
   readonly clients: ReturnType<typeof createClients>;
   // unserved lists the procedure of each refused call, in the order the calls came, as "orrery.v1.Picker/Ask". It grows
@@ -201,6 +204,9 @@ export function createFixtureTransport(slices: Slices = sampleSlices): FixtureTr
   // The usage fake starts from the slices' readings and spend, and serves Usage from its own state.
   const usage = usageServe({ readings: slices.readings, spend: slices.spend });
 
+  // The schedules fake starts from the slices' schedules, and serves Schedules from its own state.
+  const schedules = schedulesServe(slices.schedules, slices.scheduleRuns);
+
   // inbox serves the keys and the session answers Inbox.Send carries: an answer to a pane's question is carried to the
   // SendKeys fake above, and a session's answer is absorbed. Its receipts go to the page's outbox, which the clients below
   // make.
@@ -220,6 +226,7 @@ export function createFixtureTransport(slices: Slices = sampleSlices): FixtureTr
   const transport = createRouterTransport((router) => {
     accounts.register(router);
     usage.register(router);
+    schedules.register(router);
     router.service(Panes, {
       list: () => panes,
       screen: refuse,
@@ -354,6 +361,7 @@ export function createFixtureTransport(slices: Slices = sampleSlices): FixtureTr
   return {
     transport,
     clients,
+    schedules,
     unserved,
     onUnserved(listener) {
       // Each registration is its own function, so the same listener registered twice is called twice.

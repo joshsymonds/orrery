@@ -307,6 +307,30 @@ type PendingStep struct {
 	EndValue string
 }
 
+type ProjectSchedule struct {
+	ID          string
+	ProjectHost string
+	ProjectDir  string
+	Version     int64
+	Created     int64
+	Due         int64
+	Runs        int64
+	Data        []byte
+}
+
+type ProjectScheduleRun struct {
+	ScheduleID string
+	Number     int64
+	SessionID  string
+	Due        int64
+	Started    int64
+	Missed     int64
+	Host       string
+	Dir        string
+	Harness    string
+	Model      string
+}
+
 type PromptState struct {
 	Seq       int64
 	SessionID string

@@ -178,8 +178,8 @@ func parseNumber(text string) (int, error) {
 }
 
 // Next returns the first whole minute strictly after after that the schedule matches. The result is in after's
-// location, so the schedule's times are wall-clock times there. Next returns the zero time when nothing matches in the
-// five years after after.
+// location, so the schedule's times are wall-clock times there. A time that a clock change skips does not match that day,
+// and one that it repeats matches twice. Next returns the zero time when nothing matches in the five years after after.
 func (s Schedule) Next(after time.Time) time.Time {
 	loc := after.Location()
 	at := after.Truncate(time.Minute).Add(time.Minute)
@@ -187,11 +187,11 @@ func (s Schedule) Next(after time.Time) time.Time {
 	for at.Before(limit) {
 		switch {
 		case !has(s.month, int(at.Month())):
-			at = time.Date(at.Year(), at.Month()+1, 1, 0, 0, 0, 0, loc)
+			at = later(at, time.Date(at.Year(), at.Month()+1, 1, 0, 0, 0, 0, loc))
 		case !s.dayMatches(at):
-			at = time.Date(at.Year(), at.Month(), at.Day()+1, 0, 0, 0, 0, loc)
+			at = later(at, time.Date(at.Year(), at.Month(), at.Day()+1, 0, 0, 0, 0, loc))
 		case !has(s.hour, at.Hour()):
-			at = time.Date(at.Year(), at.Month(), at.Day(), at.Hour()+1, 0, 0, 0, loc)
+			at = later(at, time.Date(at.Year(), at.Month(), at.Day(), at.Hour()+1, 0, 0, 0, loc))
 		case !has(s.minute, at.Minute()):
 			at = at.Add(time.Minute)
 		default:
@@ -199,6 +199,15 @@ func (s Schedule) Next(after time.Time) time.Time {
 		}
 	}
 	return time.Time{}
+}
+
+// later returns next, the start of the hour, day or month after at. When the zone skips that wall-clock time, time.Date can
+// give a time at or before at. later then returns the first whole hour of elapsed time after at, so a search always moves on.
+func later(at, next time.Time) time.Time {
+	if next.After(at) {
+		return next
+	}
+	return at.Add(time.Hour - time.Duration(at.Minute())*time.Minute)
 }
 
 // dayMatches reports whether the day of t matches. When both day fields are restricted, a day matches if either one

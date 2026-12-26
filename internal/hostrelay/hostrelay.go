@@ -418,6 +418,19 @@ func (l *admitListener) Addr() net.Addr {
 // Older nodes cannot vouch for a session.
 const verifiedSession = "Orrery-Verified-Session"
 
+// verifiedPane is set by an admitted node only after checking that a call which names a tmux pane comes from the owner's
+// own processes and from none of the sessions there. The controller asks the same of a pane on its own machine.
+const verifiedPane = "Orrery-Verified-Pane"
+
+// VerifiedPaneHost returns the admitted host for a tmux pane whose caller its node verified, or "".
+func VerifiedPaneHost(ctx context.Context, header http.Header, pane string) string {
+	host, ok := ctx.Value(hostKey{}).(string)
+	if !ok || pane == "" || header.Get(verifiedPane) != pane {
+		return ""
+	}
+	return host
+}
+
 // VerifiedSessionHost returns the admitted host for a session verified at its
 // local socket. A local caller cannot supply the relay's connection identity.
 func VerifiedSessionHost(ctx context.Context, header http.Header, session string) string {

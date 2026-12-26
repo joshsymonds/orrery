@@ -18,9 +18,13 @@ var ErrBadTitle = errors.New("title must be 1 to 120 runes")
 const maxTitleRunes = 120
 
 // CleanTitle returns title trimmed, with each run of whitespace collapsed to one space. It returns ErrBadTitle when the
-// result is empty or longer than maxTitleRunes runes.
+// result is empty, longer than maxTitleRunes runes, or contains a U+0000, which the PostgreSQL TEXT title column cannot
+// hold.
 func CleanTitle(title string) (string, error) {
 	clean := strings.Join(strings.Fields(title), " ")
+	if strings.ContainsRune(clean, 0) {
+		return "", ErrBadTitle
+	}
 	if n := utf8.RuneCountInString(clean); n == 0 || n > maxTitleRunes {
 		return "", ErrBadTitle
 	}

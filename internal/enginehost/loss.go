@@ -15,11 +15,12 @@ const stateLost = "lost"
 // the reason the row and the owner are given. A quiet class is a holder gone while its session was idle, with no turn and
 // no background task running: the session lost nothing, since the holder held only an idle claude that the next Say
 // resumes with --resume, as an idle stop leaves it. So its row keeps its state and reason, and no owner is told; it is
-// only untracked (see goneClass).
+// only untracked (see goneClass). absent is set when the host answered that it has no holder of the session.
 type lossClass struct {
 	state  string
 	reason string
 	quiet  bool
+	absent bool
 }
 
 // lostExit is the exit of a live session whose holder ended with no exit record. row is the session's row as it was

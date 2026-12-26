@@ -17,6 +17,7 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
+	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -75,6 +76,8 @@ type ServeConfig struct {
 	Commands  Commands
 	Steps     StepCommands
 	Crons     CronCommands
+	// Schedules serves the projects' schedules. Nil leaves the service out.
+	Schedules *Schedules
 	Changes   *ChangeFeed
 	PaneSends PaneSendRecorder
 	Accounts  *Accounts
@@ -182,6 +185,9 @@ func newServiceMux(cfg ServeConfig) *http.ServeMux {
 	))
 	mux.Handle(enginev1connect.NewStepsHandler(&stepService{steps: cfg.Steps, goals: cfg.Goals}, opts...))
 	mux.Handle(enginev1connect.NewCronsHandler(cronService{crons: cfg.Crons}, opts...))
+	if cfg.Schedules != nil {
+		mux.Handle(orreryv1connect.NewSchedulesHandler(cfg.Schedules, opts...))
+	}
 	mux.Handle(NewChangesHandler(cfg.Changes, opts...))
 	mux.Handle(enginev1connect.NewPaneSendsHandler(paneSendService{sends: cfg.PaneSends, now: time.Now}, opts...))
 	mux.Handle(enginev1connect.NewAccountsHandler(&accountService{accounts: cfg.Accounts}, opts...))

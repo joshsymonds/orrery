@@ -14,7 +14,7 @@ import {
   HostStatusResponseSchema,
   type HostStatusResponse,
 } from "./gen/orrery/v1/orrery_pb";
-import { heardAgo, heardWords, hostOffline, inboxWords, liveHosts, sightOf } from "./hostreach";
+import { heardAgo, heardWords, hostOffline, hostsToChoose, inboxWords, liveHosts, sightOf } from "./hostreach";
 import { Starter } from "./starter";
 import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testdom";
 import { turn, until } from "./testwait";
@@ -136,6 +136,8 @@ test("HostsOffline sight: liveHosts names the listed hosts live at the clock, in
   assert.deepEqual(liveHosts(status, now), ["box", "dock"], "kelp was heard 90 s before, and brine does not answer");
   assert.deepEqual(liveHosts(status, later), ["box"], "dock has gone quiet on a later clock");
   assert.deepEqual(liveHosts(null, now), [], "a null status names none");
+  assert.deepEqual(hostsToChoose(status, now).map(({ name, offline }) => [name, offline]),
+    [["box", false], ["dock", false], ["kelp", true], ["brine", true]], "the choices keep the offline hosts and mark them");
 });
 
 // startStarter mounts a Starter over the live hosts of status, with folders as what Host.Status lists for each host, in a
