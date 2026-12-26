@@ -9,7 +9,6 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/clock"
 	"github.com/joshsymonds/orrery/internal/delivery/assurance"
-	"github.com/joshsymonds/orrery/internal/delivery/rollout"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
@@ -472,11 +471,17 @@ func TestGuardedPinKeepsItsWarning(t *testing.T) {
 		t.Fatalf("what was taken back is called published: %v", r)
 	}
 	w.writes(4)
-	if l := w.ledgerOf(
-		"list",
-	); len(l.Exposures()) != 0 ||
-		!slices.Contains(l.Restored(), (rollout.Resource{Kind: "service", ID: "canary"})) {
+	if l := w.ledgerOf("list"); len(l.Exposures()) != 0 {
 		t.Fatalf("the ledger still exposes %v", l.Exposures())
+	}
+	last := new(v1.Effect)
+	for _, e := range w.released("list").Attempts {
+		if e.Destination == "service:canary" {
+			last = e
+		}
+	}
+	if !last.Rollback || !last.Confirmed {
+		t.Fatalf("the latest effect at the canary is %v, want its restoration", last)
 	}
 }
 

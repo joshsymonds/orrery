@@ -368,7 +368,7 @@ message TransitionProposal {
   // Transitions that must be confirmed and healthy first.
   repeated string after = 11;
   // The refused or incomplete transition that this one continues.
-  string replaces = 12;
+  repeated string replaces = 12;
   // The transition that this one undoes, while nothing has built on it.
   string restores = 13;
   // The transition that this one undoes by a new state, because others built on it.
@@ -742,7 +742,7 @@ message ReleaseTransition {
   string policy = 8;
   repeated string evidence = 9;
   repeated string after = 10;
-  string replaces = 11;
+  repeated string replaces = 11;
   string restores = 12;
   repeated string replaced_by = 13;
   repeated ReleaseChange changes = 14;

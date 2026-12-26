@@ -15,6 +15,9 @@ import (
 // startWithin bounds the time between a permit and the start of the command it is for.
 const startWithin = time.Minute
 
+// startTries is how often in a row a command that its host cannot start is tried before somebody has to decide.
+const startTries = 3
+
 // Commands is what the controller supplies to a Dispatcher.
 type Commands interface {
 	// SaveLedger makes the ledger durable, and refuses a Version that is not one more than the Version it holds.
@@ -123,8 +126,11 @@ func (d Dispatcher) Propose(ctx context.Context, l Ledger, t Transition) (Ledger
 	if err != nil {
 		return l, err
 	}
-	if t.Replaces != "" {
-		p := r.ledger.Find(t.Replaces)
+	for _, id := range t.Replaces {
+		p := r.ledger.Find(id)
+		if err = r.relinquish(ctx, p); err != nil {
+			return l, fmt.Errorf("rollout: transition %s: %w", t.ID, err)
+		}
 		p.ReplacedBy, p.Wait = append(p.ReplacedBy, t.ID), nil
 		// Its write has ended, so nothing keeps the resources from what replaces it.
 		if failure := r.free(ctx, p); failure != nil {
@@ -132,8 +138,27 @@ func (d Dispatcher) Propose(ctx context.Context, l Ledger, t Transition) (Ledger
 		}
 	}
 	r.ledger.Transitions = append(r.ledger.Transitions,
-		Progress{Transition: t, Operation: operationID(l.Release, t.ID)})
+		Progress{Transition: t, Operation: l.operationID(t.ID)})
 	return r.end(ctx, nil)
+}
+
+// relinquish ends the watch of a host over a command that has not been judged yet. The host could otherwise put an
+// earlier state back beside whatever replaces the command.
+func (r *pass) relinquish(ctx context.Context, p *Progress) error {
+	a, id := p.outstanding(), p.Transition.ID
+	if p.Transition.Recovery == nil || a == nil || p.Stop != nil {
+		return nil
+	}
+	limited, cancel := clock.WithTimeout(ctx, r.Clock, startWithin)
+	defer cancel()
+	done, err := r.Commands.StandDown(limited, *p, a.Execution)
+	if err != nil {
+		return fmt.Errorf("%s cannot be replaced while its host may still restore by itself: %w", id, err)
+	}
+	if a.Recovered = done; p.acted(a) {
+		return fmt.Errorf("the host of %s acted by itself first; replace it once that is recorded: %s", id, done.Detail)
+	}
+	return nil
 }
 
 // admits holds a new transition against the earlier ones.
@@ -143,15 +168,15 @@ func (l *Ledger) admits(t *Transition) error {
 			return fmt.Errorf("it comes after %q, which is not in this release", id)
 		}
 	}
-	if t.Replaces != "" {
-		p := l.Find(t.Replaces)
+	for _, id := range t.Replaces {
+		p := l.Find(id)
 		switch {
 		case p == nil:
-			return fmt.Errorf("it replaces %q, which is not in this release", t.Replaces)
+			return fmt.Errorf("it replaces %q, which is not in this release", id)
 		case !p.settled():
-			return fmt.Errorf("a write of %s may still have an effect, settle it first", t.Replaces)
+			return fmt.Errorf("a write of %s may still have an effect, settle it first", id)
 		case p.Confirmed():
-			return fmt.Errorf("%s is confirmed, there is nothing to replace", t.Replaces)
+			return fmt.Errorf("%s is confirmed, there is nothing to replace", id)
 		}
 	}
 	if t.Restores != "" {
@@ -197,7 +222,7 @@ func (l *Ledger) reversible(t *Transition) error {
 func (l *Ledger) unclaimed(t *Transition) error {
 	for n := range l.Transitions {
 		p := &l.Transitions[n]
-		if p.Transition.ID == t.Replaces || len(p.ReplacedBy) > 0 {
+		if slices.Contains(t.Replaces, p.Transition.ID) || len(p.ReplacedBy) > 0 {
 			continue
 		}
 		for _, c := range t.Changes {
@@ -207,20 +232,30 @@ func (l *Ledger) unclaimed(t *Transition) error {
 		}
 	}
 	for _, c := range t.Changes {
-		if by := l.replaced(c); by != "" {
-			return fmt.Errorf("%s would put back what %s replaced, so it must restore that transition", c.Key(), by)
+		if by := l.replaced(t, c); by != "" {
+			return fmt.Errorf(
+				"%s would put back what %s replaced, so it must restore that transition, or reverse it if others built on it",
+				c.Key(), by)
 		}
 	}
 	return nil
 }
 
-// replaced names the transition whose write, the latest to the resource, took away the identity that c establishes.
-func (l *Ledger) replaced(c Change) string {
-	for _, p := range slices.Backward(l.Transitions) {
-		if held := p.Receipt(c.Resource); held != nil && held.Changed {
-			if p.Transition.Restores == "" && held.Before == c.Desired {
-				return p.Transition.ID
-			}
+// replaced names the transition whose write took away the identity that c establishes, unless that write was itself
+// taken back since. A reversal says which transition it undoes, so only the latest write is held against it.
+func (l *Ledger) replaced(t *Transition, c Change) string {
+	if c.keeps() {
+		return ""
+	}
+	for n := range slices.Backward(l.Transitions) {
+		p := &l.Transitions[n]
+		if !p.wrote(c.Resource) {
+			continue
+		}
+		if p.Transition.Restores == "" && p.Receipt(c.Resource).Before == c.Desired && !l.Undone(p) {
+			return p.Transition.ID
+		}
+		if t.Reverses != "" {
 			return ""
 		}
 	}
@@ -234,8 +269,13 @@ func (l *Ledger) restorable(t *Transition) error {
 	}
 	for _, c := range t.Changes {
 		held := p.Receipt(c.Resource)
+		if c.keeps() && !p.wrote(c.Resource) {
+			// The restoring command has this effect too, and what it would restore never went away.
+			continue
+		}
 		if held == nil || !held.Changed {
-			return fmt.Errorf("%s has no confirmed change of %s to undo", t.Restores, c.Key())
+			return fmt.Errorf("%s has no confirmed change of %s to undo; if %s still holds the earlier identity, plan it"+
+				" with that as both the expected and the desired one", t.Restores, c.Key(), c.Key())
 		}
 		if c.Expect != held.Identity {
 			return fmt.Errorf("it may replace only what %s left at %s", t.Restores, c.Key())
@@ -265,16 +305,19 @@ func (d Dispatcher) Advance(ctx context.Context, l Ledger) (Ledger, error) {
 // otherwise judge. It serves a Release that may not go on.
 func (d Dispatcher) ReadBack(ctx context.Context, l Ledger) (Ledger, error) {
 	return d.each(ctx, l, func(r *pass, ctx context.Context, p *Progress) error {
-		if p.Stop != nil {
+		if p.Stop != nil || p.rests(r.now()) {
 			return nil
 		}
-		if a := p.outstanding(); a != nil {
+		a := p.outstanding()
+		if a != nil || p.watched() {
+			p.Wait = nil
+		}
+		if a != nil {
 			if err := r.follow(ctx, p, a); err != nil {
 				return err
 			}
 		}
-		if p.Stop == nil && p.watched() {
-			p.Wait = nil
+		if p.Stop == nil && p.Wait == nil && p.watched() {
 			return r.verify(ctx, p)
 		}
 		return nil
@@ -344,6 +387,9 @@ func (p *Progress) answerable(decision Decision) error {
 	if len(p.ReplacedBy) > 0 {
 		return errors.New("it was replaced")
 	}
+	if decision.Verify && decision.Settled != "" {
+		return errors.New("a decision has the health looked at again or settles a command, not both")
+	}
 	if decision.Verify {
 		return p.verifiable()
 	}
@@ -363,7 +409,7 @@ func (p *Progress) verifiable() error {
 	if !p.Confirmed() {
 		return errors.New("its effects are not confirmed, so there is nothing to verify again")
 	}
-	if len(p.Transition.Probes) == 0 {
+	if len(p.Transition.Probes)+len(p.Verifications) == 0 {
 		return errors.New("it has no probe")
 	}
 	return nil
@@ -380,9 +426,9 @@ func (p *Progress) answer(decision Decision, now time.Time) error {
 		a.Settled = decision.Settled
 		return nil
 	}
-	p.Stop, p.Wait = nil, nil
+	p.Stop, p.Wait, p.Doubted = nil, nil, time.Time{}
 	if a != nil {
-		a.ReadBy, a.Judged = time.Time{}, a.Recovered != nil
+		a.ReadBy, a.Judged, a.Answered = time.Time{}, a.Recovered != nil, true
 	}
 	if decision.Verify && p.Health() == Healthy {
 		p.Verifications = append(p.Verifications, p.verification(now))

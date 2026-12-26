@@ -138,13 +138,17 @@ type Change struct {
 	// Action says what happens to the resource, such as "publish", "migrate" or "announce". Authority is given by
 	// action and resource.
 	Action string `json:"action"`
-	// Expect is the identity that may be replaced, and Desired the one that the change establishes.
+	// Expect is the identity that may be replaced, and Desired the one that the change establishes. They are the same for
+	// an effect that the command always has and that has nothing to change this time.
 	Expect  string `json:"expect,omitempty"`
 	Desired string `json:"desired"`
 	// Indirect marks a consequence of the command that is not its purpose.
 	Indirect bool `json:"indirect,omitempty"`
 	Read     Read `json:"read"`
 }
+
+// keeps reports an effect that is in place already and has to stay so.
+func (c Change) keeps() bool { return c.Expect == c.Desired }
 
 // Authority names the permission that the change needs.
 func (c Change) Authority() string { return c.Action + " " + c.Key() }
@@ -162,8 +166,9 @@ type Recovery struct {
 	WithinSeconds int64 `json:"withinSeconds"`
 	// Health decides whether anything is wrong. The host restores nothing while it passes.
 	Health Probe `json:"health"`
-	// Restore puts the earlier state back. It runs only under a permit for RestoreAction on every changed resource, only
-	// while each still has its desired identity, and only if Compatible passes.
+	// Restore puts the earlier state back. Its binding says at which of the changed resources. It runs only under a permit
+	// for RestoreAction on each of those, only while every changed resource still has its desired identity, and only if
+	// Compatible passes, which has to hold beside whatever stays.
 	Restore    *Call  `json:"restore,omitempty"`
 	Compatible *Probe `json:"compatible,omitempty"`
 }
@@ -181,8 +186,8 @@ type Transition struct {
 	Evidence []string `json:"evidence,omitempty"`
 	// After lists transitions that must be confirmed and healthy first.
 	After []string `json:"after,omitempty"`
-	// Replaces names an earlier transition that was refused or settled without reaching all it should have.
-	Replaces string `json:"replaces,omitempty"`
+	// Replaces names earlier transitions that were refused or settled without reaching all they should have.
+	Replaces []string `json:"replaces,omitempty"`
 	// Restores names the transition whose effects this one undoes.
 	Restores string `json:"restores,omitempty"`
 	// Reverses names the transition that this one undoes after others have built on it, by a new state instead of the
@@ -274,8 +279,12 @@ func (t *Transition) Calls() []Call {
 }
 
 // operationID identifies the operation for every Design, after every restart and to the external system.
-func operationID(release, transition string) string {
-	sum := sha256.Sum256(fmt.Appendf(nil, "%q", []string{release, "transition", transition}))
+func (l *Ledger) operationID(transition string) string {
+	parts := []string{l.Release, "transition", transition}
+	if l.Series != "" {
+		parts = append(parts, l.Series)
+	}
+	sum := sha256.Sum256(fmt.Appendf(nil, "%q", parts))
 	return "operation-" + hex.EncodeToString(sum[:16])
 }
 
@@ -299,6 +308,9 @@ func (t *Transition) Validate() error {
 			return fmt.Errorf("%s appears twice", c.Key())
 		}
 		seen[c.Resource] = true
+	}
+	if t.Apply != nil && !slices.ContainsFunc(t.Changes, func(c Change) bool { return !c.keeps() }) {
+		return errors.New("the command would change nothing; leave it out to establish that the desired state is there")
 	}
 	if err := t.validateProbes(); err != nil {
 		return err
@@ -349,8 +361,8 @@ func (t *Transition) validateChange(c Change) error {
 	if _, err := c.Read.expression(); err != nil {
 		return fmt.Errorf("read %s: %w", c.Key(), err)
 	}
-	if t.Apply != nil && (c.Expect == "" || c.Expect == c.Desired) {
-		return fmt.Errorf("%s needs the identity that may be replaced, different from the desired one", c.Key())
+	if t.Apply != nil && c.Expect == "" {
+		return fmt.Errorf("%s needs the identity that may be replaced", c.Key())
 	}
 	return nil
 }
@@ -415,14 +427,35 @@ func (t *Transition) validateRecovery() error {
 	if err := r.Compatible.validate(); err != nil {
 		return fmt.Errorf("recovery: %w", err)
 	}
-	back := slices.Clone(t.Changes)
-	for n := range back {
-		back[n].Action = RestoreAction
+	back := t.Restoration()
+	if len(back) == 0 {
+		return fmt.Errorf("recovery: binding %s is not approved to restore any resource of the transition", r.Restore.Binding.ID)
 	}
 	if err := r.Restore.Binding.causes(back); err != nil {
 		return fmt.Errorf("recovery: %w", err)
 	}
 	return nil
+}
+
+// Restoration lists what the host puts back when it recovers by itself: the changes that the approval of the restoring
+// command covers. The others stay, which is what Compatible examines.
+func (t *Transition) Restoration() []Change {
+	if t.Recovery == nil || t.Recovery.Restore == nil {
+		return nil
+	}
+	var out []Change
+	for _, c := range t.Changes {
+		c.Action = RestoreAction
+		if slices.ContainsFunc(t.Recovery.Restore.Binding.Writes, func(w Reach) bool { return w.covers(c) }) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// restorable reports whether the host can put the earlier state of a resource back.
+func (t *Transition) restorable(r Resource) bool {
+	return slices.ContainsFunc(t.Restoration(), func(c Change) bool { return c.Resource == r })
 }
 
 // reachable refuses a recovery that the host of the command could not carry out from its own record.

@@ -19,7 +19,7 @@ func (r *pass) carry(ctx context.Context, p *Progress) error {
 	if len(p.ReplacedBy) > 0 || p.Stop != nil || p.Done() {
 		return nil
 	}
-	if w := p.Wait; w != nil && !w.Refused && r.now().Before(w.Until) {
+	if p.rests(r.now()) {
 		return nil
 	}
 	p.Wait = nil
@@ -34,6 +34,11 @@ func (r *pass) carry(ctx context.Context, p *Progress) error {
 		}
 	}
 	return r.verify(ctx, p)
+}
+
+// rests reports whether a transition waits for a time that has not come. A decision can end the wait of a refusal sooner.
+func (p *Progress) rests(now time.Time) bool {
+	return p.Wait != nil && !p.Wait.Refused && now.Before(p.Wait.Until)
 }
 
 // refused turns a refusal into a Wait. Anything else is a failure of the controller.
@@ -90,9 +95,17 @@ func (r *pass) attempt(ctx context.Context, p *Progress) error {
 	return errors.Join(err, r.free(ctx, p))
 }
 
-// expire ends an operation that has written nothing.
+// expire ends an operation whose command may not start any more.
 func (r *pass) expire(ctx context.Context, p *Progress) error {
 	why := "the operation expired at " + p.Transition.Expires.UTC().Format(time.RFC3339) + ", so nothing was written"
+	if len(p.Receipts) > 0 {
+		done := make([]string, 0, len(p.Receipts))
+		for _, held := range p.Receipts {
+			done = append(done, held.Resource.Key())
+		}
+		why = strings.TrimSuffix(why, "nothing was written") + "the rest stays as it is. Confirmed before: " +
+			strings.Join(done, ", ")
+	}
 	if err := r.stop(ctx, p, Failed, why, false); err != nil {
 		return err
 	}
@@ -118,11 +131,27 @@ func (r *pass) early(p *Progress) string {
 		return ""
 	}
 	for n := range r.ledger.Transitions {
-		if o := &r.ledger.Transitions[n]; o.Transition.Undoes() && !o.Done() && len(o.ReplacedBy) == 0 {
+		o := &r.ledger.Transitions[n]
+		if o.Transition.Undoes() && !o.Confirmed() && len(o.ReplacedBy) == 0 && r.ledger.bears(o, p) {
 			return "waits for the restoration " + o.Transition.ID
 		}
 	}
 	return ""
+}
+
+// bears reports whether undoing something concerns a transition: it changes one of its resources, or takes back what
+// the transition was planned to build on. Unrelated work goes on, and so can what repairs the cause elsewhere.
+func (l *Ledger) bears(undoing, p *Progress) bool {
+	if slices.ContainsFunc(undoing.Transition.Changes, func(c Change) bool {
+		return p.Transition.change(c.Resource) != nil
+	}) {
+		return true
+	}
+	undone := cmp.Or(undoing.Transition.Restores, undoing.Transition.Reverses)
+	return slices.ContainsFunc(p.Transition.After, func(id string) bool {
+		before := l.Find(id)
+		return id == undone || before != nil && l.bears(undoing, before)
+	})
 }
 
 // satisfied reports whether a transition, or whatever replaced it, is confirmed and healthy.
@@ -254,7 +283,11 @@ func (l *Ledger) replacements(p *Progress) []*Progress {
 	out := make([]*Progress, 1, 1+len(p.ReplacedBy))
 	out[0] = p
 	for _, id := range p.ReplacedBy {
-		out = append(out, l.replacements(l.Find(id))...)
+		for _, next := range l.replacements(l.Find(id)) {
+			if !slices.Contains(out, next) {
+				out = append(out, next)
+			}
+		}
 	}
 	return out
 }
@@ -269,7 +302,8 @@ func (r *pass) holds(ctx context.Context, p, before *Progress) (bool, error) {
 				slices.ContainsFunc(later, func(o *Progress) bool { return o.Receipt(c.Resource) != nil })
 		})
 	}
-	seen, err := r.look(ctx, &t)
+	until := r.now().Add(t.limit())
+	seen, err := r.look(ctx, &t, until)
 	if err != nil {
 		return false, err
 	}
@@ -288,13 +322,22 @@ func (r *pass) holds(ctx context.Context, p, before *Progress) (bool, error) {
 		return true, nil
 	}
 	var result Result
-	if failure := r.probe(ctx, &t, &result); failure != nil {
+	if failure := r.probe(ctx, &t, &result, r.now().Add(t.limit())); failure != nil {
 		return false, failure
 	}
-	if result.Outcome != Healthy {
-		return false, r.stop(ctx, p, result.Outcome, id+" is no longer healthy: "+result.Detail, false)
+	if result.Outcome == Healthy {
+		p.Doubted = time.Time{}
+		return true, nil
 	}
-	return true, nil
+	if p.Doubted.IsZero() {
+		p.Doubted = r.now()
+	}
+	// Nothing was written, so another look within the time that the plan gives this probe is as safe as the first one.
+	next := r.now().Add(t.pause())
+	if t.RetrySeconds > 0 && next.Before(p.Doubted.Add(t.limit())) {
+		return false, r.wait(ctx, p, Wait{Reason: id + " is not healthy now: " + result.Detail, Until: next})
+	}
+	return false, r.stop(ctx, p, result.Outcome, id+" is no longer healthy: "+result.Detail, false)
 }
 
 // next is the durable identity of the next dispatch.
@@ -324,10 +367,14 @@ func (r *pass) dispatch(ctx context.Context, p *Progress) error {
 		return r.expire(ctx, p)
 	}
 	r.unattended(ctx, p, a, &start)
+	// Nobody can say later what permitted the command, so that is durable before the command can start.
+	if failure := r.save(ctx); failure != nil {
+		return failure
+	}
 	if err = r.Commands.Dispatch(ctx, *p, *a, start); err != nil {
 		return &hookError{fmt.Errorf("rollout: dispatch %s: %w", a.Execution, err)}
 	}
-	return r.save(ctx)
+	return nil
 }
 
 // unattended decides now, by its own grants, whether the host may restore without the controller.
@@ -340,12 +387,8 @@ func (r *pass) unattended(ctx context.Context, p *Progress, a *Dispatch, start *
 	if plan.Restore == nil {
 		a.Unattended = "the plan has no restoration"
 	} else {
-		changes := slices.Clone(p.Transition.Changes)
-		for n := range changes {
-			changes[n].Action = RestoreAction
-		}
 		given, err := r.permitted(ctx, Authority{
-			Release: r.ledger.Release, Transition: p.Transition, Changes: changes, Restoring: true,
+			Release: r.ledger.Release, Transition: p.Transition, Changes: p.Transition.Restoration(), Restoring: true,
 		})
 		if err != nil {
 			a.Unattended = err.Error()
@@ -379,7 +422,12 @@ func (r *pass) follow(ctx context.Context, p *Progress, a *Dispatch) error {
 		if ended.Detail == "" {
 			return r.record(ctx)
 		}
-		a.Detail = ended.Detail
+		a.Detail, a.Unstarted = ended.Detail, true
+		if tries := p.unstarted(); tries >= startTries {
+			// What keeps a command from starting this often is in the plan or on the host, and time does not cure it.
+			return r.stop(ctx, p, Failed,
+				fmt.Sprintf("the command could not be started %d times: %s", tries, ended.Detail), false)
+		}
 		return r.wait(ctx, p, Wait{Reason: ended.Detail, Until: r.later(p)})
 	}
 	if !a.Returned {
@@ -396,16 +444,36 @@ func (r *pass) follow(ctx context.Context, p *Progress, a *Dispatch) error {
 	return r.reconcile(ctx, p, a)
 }
 
+// unstarted counts the attempts in a row that the host could not start, since somebody last decided.
+func (p *Progress) unstarted() int {
+	count := 0
+	for _, a := range slices.Backward(p.Attempts) {
+		if !a.Unstarted || len(p.Decisions) > 0 && a.At.Before(p.Decisions[len(p.Decisions)-1].At) {
+			break
+		}
+		count++
+	}
+	return count
+}
+
 // reconcile compares a fresh reading with what was there before the command and with what was desired.
 func (r *pass) reconcile(ctx context.Context, p *Progress, a *Dispatch) error {
 	if failure := r.read(ctx, p); failure != nil {
 		return failure
 	}
 	if p.acted(a) {
+		if a.Answered && a.Recovered.Outcome == NotApplied && p.repeats(a) {
+			a.close(NotApplied, a.Detail, r.now())
+			return r.record(ctx)
+		}
 		return r.recovered(ctx, p, a)
 	}
 	left, foreign := r.collect(p, a)
 	if p.Confirmed() {
+		if len(p.at(desired)) != len(p.Transition.Changes) && len(p.Verifications) == 0 {
+			// This look contradicts a receipt that an earlier one wrote. The resources are examined before anything is done.
+			p.Verifications = append(p.Verifications, p.verification(r.now()))
+		}
 		return r.confirm(ctx, p, a.ExitCode != 0)
 	}
 	if foreign == "" && a.ExitCode == 0 && r.waits(p, a) {
@@ -415,7 +483,7 @@ func (r *pass) reconcile(ctx context.Context, p *Progress, a *Dispatch) error {
 		// A failed observation says nothing about the write, so it is repeated before anybody has to decide.
 		return r.wait(ctx, p, Wait{Reason: why, Offline: true, Until: r.later(p)})
 	}
-	if foreign == "" && a.Outcome == Unknown && p.repeats() {
+	if foreign == "" && a.Outcome == Unknown && p.repeats(a) {
 		a.close(NotApplied, "settled without "+left, r.now())
 		return r.record(ctx)
 	}
@@ -423,13 +491,15 @@ func (r *pass) reconcile(ctx context.Context, p *Progress, a *Dispatch) error {
 	return r.unfinished(ctx, p, a)
 }
 
-// repeats reports whether somebody answered the Stop of a command that is over and that a second run cannot harm.
-func (p *Progress) repeats() bool {
-	return len(p.Decisions) > 0 && p.settled() && p.Transition.Apply.Binding.Repeatable
+// repeats reports whether somebody answered the Stop of this command, which is over and which a second run cannot harm.
+func (p *Progress) repeats(a *Dispatch) bool {
+	return a.Answered && p.settled() && p.Transition.Apply.Binding.Repeatable
 }
 
 func (a *Dispatch) unproven(left string) string {
 	switch {
+	case a.ExitCode == Unsettled:
+		return fmt.Sprintf("the command could not learn its own result, and there is no proof of %s:\n%s", left, a.Output)
 	case a.ExitCode > 0:
 		// What a command printed stays on lines of its own, which no alert repeats.
 		return fmt.Sprintf("the command exited with %d and left %s:\n%s", a.ExitCode, left, a.Output)
@@ -522,7 +592,8 @@ func prior(a *Dispatch, resource Resource) string {
 
 // recovered records that the host acted for itself.
 func (r *pass) recovered(ctx context.Context, p *Progress, a *Dispatch) error {
-	back := !slices.ContainsFunc(p.Transition.Changes, func(c Change) bool {
+	restored := p.Transition.Restoration()
+	back := len(restored) > 0 && !slices.ContainsFunc(restored, func(c Change) bool {
 		return p.identity(c.Resource) != prior(a, c.Resource)
 	})
 	if a.Recovered.Outcome == Unknown && len(p.at(desired)) == len(p.Transition.Changes) {
@@ -531,6 +602,12 @@ func (r *pass) recovered(ctx context.Context, p *Progress, a *Dispatch) error {
 	}
 	outcome := Unknown
 	if a.Recovered.Outcome == NotApplied && back {
+		for _, c := range p.Transition.Changes {
+			// What the restoration does not reach stays, and has its receipt.
+			if !p.Transition.restorable(c.Resource) && p.identity(c.Resource) == c.Desired {
+				r.receive(p, c, prior(a, c.Resource) != c.Desired, true)
+			}
+		}
 		outcome = Failed
 		a.Settled = cmp.Or(a.Settled, "restored by the host of the command")
 	}
@@ -626,15 +703,33 @@ func (p *Progress) found() string {
 }
 
 func (r *pass) read(ctx context.Context, p *Progress) error {
-	seen, err := r.look(ctx, &p.Transition)
+	return r.readBy(ctx, p, r.now().Add(p.Transition.limit()))
+}
+
+func (r *pass) readBy(ctx context.Context, p *Progress, until time.Time) error {
+	seen, err := r.look(ctx, &p.Transition, until)
 	if err == nil {
 		p.Observed = seen
 	}
 	return err
 }
 
-// look reads every resource afresh. Resources that the same command shows are read by one run.
-func (r *pass) look(ctx context.Context, t *Transition) ([]Reading, error) {
+// observe runs one read-only command within the time that is left for all of them.
+func (r *pass) observe(ctx context.Context, call Call, until time.Time) (string, capture.Result, error) {
+	left := until.Sub(r.now())
+	if left <= 0 {
+		return "", capture.Result{}, errors.New("no time was left for this look")
+	}
+	execution, result, err := r.Commands.Run(ctx, call, left)
+	if err != nil {
+		return execution, result, fmt.Errorf("observe: %w", err)
+	}
+	return execution, result, nil
+}
+
+// look reads every resource afresh, all of them until one moment. Resources that the same command shows are read by one
+// run.
+func (r *pass) look(ctx context.Context, t *Transition, until time.Time) ([]Reading, error) {
 	type answer struct {
 		argv      []string
 		host      string
@@ -650,7 +745,7 @@ func (r *pass) look(ctx context.Context, t *Transition) ([]Reading, error) {
 			n := slices.IndexFunc(answers, func(a answer) bool { return slices.Equal(a.argv, argv) && a.host == host })
 			if n < 0 {
 				one := answer{argv: argv, host: host}
-				one.execution, one.result, one.err = r.Commands.Run(ctx, c.Read.Call, t.limit())
+				one.execution, one.result, one.err = r.observe(ctx, c.Read.Call, until)
 				n, answers = len(answers), append(answers, one)
 			}
 			reading := Reading{Resource: c.Resource, Execution: answers[n].execution, At: r.now()}

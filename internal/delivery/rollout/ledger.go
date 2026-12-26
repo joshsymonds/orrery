@@ -13,10 +13,16 @@ type Ledger struct {
 	// Version counts the saved revisions.
 	Version int64  `json:"version"`
 	Release string `json:"release"`
+	// Series tells this record from another one that the same Release identity has or had. It keeps the operations apart.
+	Series string `json:"series,omitempty"`
 	// Transitions are kept in the order in which they were proposed. None is ever removed.
 	Transitions []Progress `json:"transitions"`
 	Unreported  []Event    `json:"unreported,omitempty"`
 }
+
+// Unsettled is the exit code by which a command says that its result is unknown and that its writes may go on without it,
+// as after a lost connection to a supervisor. A Synchronous binding does not outweigh it.
+const Unsettled = 75
 
 // Progress is one frozen Transition and what became of it.
 type Progress struct {
@@ -33,6 +39,8 @@ type Progress struct {
 	Stop          *Stop           `json:"stop,omitempty"`
 	Wait          *Wait           `json:"wait,omitempty"`
 	ReplacedBy    []string        `json:"replacedBy,omitempty"`
+	// Doubted is when a look at what this transition builds on first gave no healthy answer, until one does.
+	Doubted time.Time `json:"doubted,omitzero"`
 }
 
 // Dispatch is one recorded intent to run a command, and what became of it.
@@ -58,6 +66,10 @@ type Dispatch struct {
 	Recovered  *Recovered `json:"recovered,omitempty"`
 	// Judged is set once a Decision answered what the host of the command could not tell. Fresh looks then decide.
 	Judged bool `json:"judged,omitempty"`
+	// Answered is set once a Decision answered the Stop that this command led to. Only then can the command run again.
+	Answered bool `json:"answered,omitempty"`
+	// Unstarted is set when the host could not start the command, and Detail says why.
+	Unstarted bool `json:"unstarted,omitempty"`
 }
 
 // Recovered is what a host did while the controller was away.
@@ -130,18 +142,7 @@ func (l *Ledger) Standing() bool {
 	})
 }
 
-// Unconfirmed returns the resources of an audience that no transition has a standing receipt for. It says nothing
-// about health. A later transition of the same resource counts instead of an earlier one.
-func (l *Ledger) Unconfirmed(audience []Resource) []Resource {
-	var out []Resource
-	for _, r := range audience {
-		if !l.confirmed(r) {
-			out = append(out, r)
-		}
-	}
-	return out
-}
-
+// confirmed reports whether a resource has a standing receipt. A later transition of it counts instead of an earlier one.
 func (l *Ledger) confirmed(r Resource) bool {
 	for _, p := range slices.Backward(l.Transitions) {
 		if p.Transition.Restores != "" || p.Transition.change(r) == nil {
@@ -153,25 +154,9 @@ func (l *Ledger) confirmed(r Resource) bool {
 			}
 			continue
 		}
-		return p.Receipt(r) != nil && !p.reverted()
+		return p.Receipt(r) != nil && !p.reverted(r)
 	}
 	return false
-}
-
-// Restored lists the resources whose latest confirmed effect is a restoration.
-func (l *Ledger) Restored() []Resource {
-	latest := map[Resource]bool{}
-	var order []Resource
-	for n := range l.Transitions {
-		p := &l.Transitions[n]
-		for _, r := range p.Receipts {
-			if !slices.Contains(order, r.Resource) {
-				order = append(order, r.Resource)
-			}
-			latest[r.Resource] = p.Transition.Restores != ""
-		}
-	}
-	return slices.DeleteFunc(order, func(r Resource) bool { return !latest[r] })
 }
 
 // standing is the latest confirmed effect at a resource, unless it took an earlier one back.
@@ -182,7 +167,7 @@ func (l *Ledger) standing(resource string) (*Progress, *ChangeReceipt) {
 			if p.Receipts[m].Resource.Key() != resource {
 				continue
 			}
-			if p.Transition.Undoes() || p.reverted() {
+			if p.Transition.Undoes() || p.reverted(p.Receipts[m].Resource) {
 				return nil, nil
 			}
 			return p, &p.Receipts[m]
@@ -192,10 +177,12 @@ func (l *Ledger) standing(resource string) (*Progress, *ChangeReceipt) {
 }
 
 // Exposures are the resources that can still pick up what a Release that is not complete and healthy left at a
-// resource, by the resource that offers it. What this Release established by itself is not at risk.
-func (l *Ledger) Exposures() map[string][]Exposure {
+// resource, by the resource that offers it. What this Release established by itself is not at risk. owed are the
+// resources that the audience still lacks. They are at risk too when no transition has been planned for them.
+func (l *Ledger) Exposures(owed ...string) map[string][]Exposure {
 	out := map[string][]Exposure{}
-	if l.complete() {
+	complete := l.complete()
+	if complete && len(owed) == 0 {
 		return out
 	}
 	for n := range l.Transitions {
@@ -208,7 +195,11 @@ func (l *Ledger) Exposures() map[string][]Exposure {
 			if by != p && (!p.Uncertain() || p.Receipt(c.Resource) != nil) {
 				continue
 			}
-			if open := l.exposed(p, c); len(open) > 0 {
+			open := l.exposed(p, c)
+			if complete {
+				open = slices.DeleteFunc(open, func(e Exposure) bool { return !slices.Contains(owed, e.Resource) })
+			}
+			if len(open) > 0 {
 				out[c.Key()] = open
 			}
 		}
@@ -242,8 +233,8 @@ func (l *Ledger) Undone(p *Progress) bool {
 		changed = true
 		last := p
 		for n := range l.Transitions {
-			if l.Transitions[n].Receipt(r.Resource) != nil {
-				last = &l.Transitions[n]
+			if o := &l.Transitions[n]; o.wrote(r.Resource) || o.Transition.Undoes() && o.Receipt(r.Resource) != nil {
+				last = o
 			}
 		}
 		if !last.Transition.Undoes() || last == p || !last.Done() {
@@ -253,26 +244,38 @@ func (l *Ledger) Undone(p *Progress) bool {
 	return changed
 }
 
-// Corrected reports whether later operations, which are done, have changed every resource of a transition since. What it
-// left is not there any more, so its health says nothing.
+// wrote reports whether a transition changed a resource. A receipt alone can also say that nothing had to change.
+func (p *Progress) wrote(r Resource) bool {
+	held := p.Receipt(r)
+	return held != nil && held.Changed
+}
+
+// Corrected reports whether later operations have changed every resource of a transition since, and the last one at each
+// is done. What it left is not there any more, so its health says nothing. Health that somebody examined is answered
+// only by an operation that was examined too.
 func (l *Ledger) Corrected(p *Progress) bool {
 	for _, r := range p.Receipts {
 		var last *Progress
-		for _, o := range slices.Backward(l.Transitions) {
-			if o.Receipt(r.Resource) != nil {
-				last = &o
-				break
+		changed, later := false, false
+		for n := range l.Transitions {
+			o := &l.Transitions[n]
+			if o.Operation == p.Operation {
+				later = true
+			} else if later && o.Receipt(r.Resource) != nil {
+				last, changed = o, changed || o.wrote(r.Resource)
 			}
 		}
-		if last.Operation == p.Operation || !last.Done() {
+		if !changed || !last.Done() || len(p.Transition.Probes) > 0 && len(last.Transition.Probes) == 0 {
 			return false
 		}
 	}
 	return p.Confirmed()
 }
 
-// reverted reports whether the host put the earlier state back after the receipts were written.
-func (p *Progress) reverted() bool { return p.Reverted() != nil }
+// reverted reports whether the host put the earlier state of a resource back after the receipts were written.
+func (p *Progress) reverted(r Resource) bool {
+	return p.Reverted() != nil && p.Transition.restorable(r)
+}
 
 // Reverted is what the host did when it put the earlier state back after the receipts were written, or nil.
 func (p *Progress) Reverted() *Recovered {
@@ -310,7 +313,7 @@ func (l *Ledger) HealthWithout(ignored func(*Progress) bool) Outcome {
 	var out Outcome
 	for n := range l.Transitions {
 		p := &l.Transitions[n]
-		if len(p.Transition.Probes) == 0 || len(p.ReplacedBy) > 0 || l.Undone(p) || l.Corrected(p) ||
+		if len(p.Transition.Probes)+len(p.Verifications) == 0 || len(p.ReplacedBy) > 0 || l.Undone(p) || l.Corrected(p) ||
 			ignored(p) {
 			continue
 		}
@@ -375,9 +378,10 @@ func (p *Progress) Choices() []string {
 // Confirmed reports whether every effect has its receipt.
 func (p *Progress) Confirmed() bool { return len(p.Receipts) == len(p.Transition.Changes) }
 
-// Done reports whether every effect is confirmed and every probe passed.
+// Done reports whether every effect is confirmed and every probe passed. Without probes the receipts are enough, unless
+// one of them turned out to be contradicted, which has the resources examined.
 func (p *Progress) Done() bool {
-	return p.Confirmed() && (len(p.Transition.Probes) == 0 || p.Health() == Healthy)
+	return p.Confirmed() && (len(p.Transition.Probes)+len(p.Verifications) == 0 || p.Health() == Healthy)
 }
 
 func (l *Ledger) done() int {
@@ -439,7 +443,7 @@ func (p *Progress) acted(a *Dispatch) bool {
 func (p *Progress) settled() bool {
 	a := p.latest()
 	return a == nil || a.Outcome == NotApplied || a.Outcome == Confirmed || a.Settled != "" ||
-		a.Returned && a.ExitCode >= 0 && p.Transition.Apply.Binding.Synchronous
+		a.Returned && a.ExitCode >= 0 && a.ExitCode != Unsettled && p.Transition.Apply.Binding.Synchronous
 }
 
 func (l *Ledger) clone() (Ledger, error) {

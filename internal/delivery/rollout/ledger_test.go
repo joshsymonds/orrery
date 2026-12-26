@@ -43,9 +43,19 @@ type world struct {
 	claims map[string]string
 	// recovered is what the host of a command did for itself.
 	recovered *rollout.Recovered
-	starts    []rollout.Start
-	writes    []string
-	events    []rollout.Event
+	// keeps leaves the record of each command as it is in runs.
+	keeps bool
+	// unstarted is why the host starts no command.
+	unstarted string
+	// away refuses to end the watch of a host.
+	away error
+	// looking runs before each observation.
+	looking func()
+	// limits are the times that the observations were given.
+	limits []time.Duration
+	starts []rollout.Start
+	writes []string
+	events []rollout.Event
 }
 
 func newWorld(t *testing.T) *world {
@@ -141,6 +151,9 @@ func (w *world) Dispatch(_ context.Context, p rollout.Progress, d rollout.Dispat
 	if err := w.dies("before the dispatch"); err != nil {
 		return err
 	}
+	if w.unstarted != "" {
+		return nil
+	}
 	w.starts = append(w.starts, start)
 	w.writes = append(w.writes, p.Transition.ID)
 	ended := rollout.Ended{}
@@ -163,15 +176,25 @@ func (w *world) reach(t rollout.Transition) {
 
 func (w *world) Await(_ context.Context, _ rollout.Progress, execution string) (rollout.Ended, error) {
 	ended, started := w.runs[execution]
-	ended.NotStarted, ended.Recovered = !started, w.recovered
+	ended.NotStarted = !started
+	if !w.keeps {
+		ended.Recovered = w.recovered
+	}
+	if w.unstarted != "" {
+		return rollout.Ended{NotStarted: true, Detail: w.unstarted}, nil
+	}
 	return ended, w.dies("before the receipt")
 }
 
 func (w *world) StandDown(context.Context, rollout.Progress, string) (*rollout.Recovered, error) {
-	return w.recovered, nil
+	return w.recovered, w.away
 }
 
-func (w *world) Run(_ context.Context, call rollout.Call, _ time.Duration) (string, capture.Result, error) {
+func (w *world) Run(_ context.Context, call rollout.Call, limit time.Duration) (string, capture.Result, error) {
+	w.limits = append(w.limits, limit)
+	if w.looking != nil {
+		w.looking()
+	}
 	what := call.Args[0]
 	if answer, isProbe := strings.CutPrefix(what, "probe "); isProbe {
 		return "probe", capture.Result{Text: cmp.Or(w.healthy[answer], "good")}, nil
@@ -322,6 +345,23 @@ func (w *world) transition(id string, changes ...rollout.Change) rollout.Transit
 
 func service(id string) rollout.Change { return change("service", id, "deploy", "v1", "v2") }
 
+// unconfirmed lists the resources whose latest receipt is missing or was taken back.
+func unconfirmed(l rollout.Ledger, audience []rollout.Resource) []rollout.Resource {
+	var out []rollout.Resource
+	for _, r := range audience {
+		holds := false
+		for n := range l.Transitions {
+			if p := &l.Transitions[n]; p.Receipt(r) != nil {
+				holds = !p.Transition.Undoes() && p.Reverted() == nil
+			}
+		}
+		if !holds {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
 // A trigger is one command with several effects. Each gets its own receipt, and publication is told from health.
 func TestLedgerConfirmsEveryEffectOfOneTrigger(t *testing.T) {
 	w := newWorld(t)
@@ -337,7 +377,7 @@ func TestLedgerConfirmsEveryEffectOfOneTrigger(t *testing.T) {
 	w.wrote("deploy")
 	w.stopped("deploy", rollout.Failed, "probe save")
 	audience := deploy.Resources()
-	if left := l.Unconfirmed(audience); len(left) != 0 || l.Health() != rollout.Failed {
+	if left := unconfirmed(l, audience); len(left) != 0 || l.Health() != rollout.Failed {
 		t.Fatalf("unconfirmed %v with health %s, want published and failed", left, l.Health())
 	}
 	for _, r := range l.Receipts() {
@@ -348,7 +388,7 @@ func TestLedgerConfirmsEveryEffectOfOneTrigger(t *testing.T) {
 	if !l.Receipts()[1].Indirect || len(w.claims) != 0 {
 		t.Fatalf("receipts %s and claims %v", show(l.Receipts()), w.claims)
 	}
-	if got := l.Unconfirmed([]rollout.Resource{{Kind: "service", ID: "elsewhere"}}); len(got) != 1 {
+	if got := unconfirmed(l, []rollout.Resource{{Kind: "service", ID: "elsewhere"}}); len(got) != 1 {
 		t.Fatal("a resource that nobody changed counts as confirmed")
 	}
 
@@ -539,7 +579,7 @@ func TestLedgerRefusesUnsafeRepetition(t *testing.T) {
 	w.advance()
 	w.stopped("deploy", rollout.Unknown, "the reply was lost")
 	other := w.transition("other", service("api"))
-	other.Replaces = "deploy"
+	other.Replaces = []string{"deploy"}
 	w.refuses(other, "settle it first")
 	if len(w.claims) != 1 {
 		t.Fatal("the resource was given up while its write is unknown")
@@ -596,12 +636,12 @@ func TestLedgerCorrectsOneComponent(t *testing.T) {
 
 	fix := w.transition("fix-web", service("web"))
 	w.refuses(fix, "replace that transition")
-	fix.Replaces = "workflow"
+	fix.Replaces = []string{"workflow"}
 	w.propose(fix)
 	l := w.advance()
 	w.done("fix-web")
 	w.wrote("workflow", "fix-web")
-	if left := l.Unconfirmed(workflow.Resources()); len(left) != 0 || l.Active() {
+	if left := unconfirmed(l, workflow.Resources()); len(left) != 0 || l.Active() {
 		t.Fatalf("still owed: %v", left)
 	}
 }
@@ -626,7 +666,7 @@ func TestLedgerKeepsARefusedIntent(t *testing.T) {
 	w.wrote()
 
 	next := w.transition("pin-2", change("git-ref", "config", "publish", "unrelated", "c"))
-	next.Replaces = "pin"
+	next.Replaces = []string{"pin"}
 	w.propose(next)
 	w.advance()
 	w.done("canary")
@@ -713,14 +753,14 @@ func TestLedgerRestoresSeparately(t *testing.T) {
 	w.propose(later)
 	w.advance()
 	w.waits("back", "nobody has permitted to restore service:api")
-	w.waits("later", "restoration back")
+	w.done("later")
 	w.permit = nil
 	l := w.advance()
 	w.done("back")
-	w.wrote("deploy", "back", "later")
+	w.wrote("deploy", "later", "back")
 	w.stopped("deploy", rollout.Failed, "probe save")
-	if got := l.Restored(); len(got) != 1 || len(l.Unconfirmed(deploy.Resources())) != 0 {
-		t.Fatalf("restored %v, unconfirmed %v", got, l.Unconfirmed(deploy.Resources()))
+	if left := unconfirmed(l, deploy.Resources()); len(left) != 1 {
+		t.Fatalf("what was taken back still counts as published: %s", show(l))
 	}
 	wrong := w.transition("wrong", change("service", "web", rollout.RestoreAction, "v1", "v0"))
 	wrong.Restores = "deploy"
@@ -908,7 +948,7 @@ func TestLedgerTellsInstalledFromServed(t *testing.T) {
 	l := w.advance()
 	w.done("installed")
 	w.stopped("served", rollout.Failed, `process:bin is "v1"`)
-	owed := l.Unconfirmed([]rollout.Resource{{Kind: "file", ID: "bin"}, {Kind: "process", ID: "bin"}})
+	owed := unconfirmed(l, []rollout.Resource{{Kind: "file", ID: "bin"}, {Kind: "process", ID: "bin"}})
 	if len(owed) != 1 || owed[0].Kind != "process" {
 		t.Fatalf("owed: %v", owed)
 	}
@@ -1042,7 +1082,7 @@ func TestLedgerPromotesOnlyOnFreshEvidence(t *testing.T) {
 			w.advance()
 			w.stopped("canary", rollout.Failed, "service:one")
 			again := w.transition("canary-2", service("one"))
-			again.Replaces, again.Probes, again.RetrySeconds = "canary", []rollout.Probe{probe("remote")}, 0
+			again.Replaces, again.Probes, again.RetrySeconds = []string{"canary"}, []rollout.Probe{probe("remote")}, 0
 			w.propose(again)
 			w.unread["service:two"] = true
 			w.advance()
@@ -1082,7 +1122,7 @@ func TestLedgerKeepsTheReceiptOfAnUnjudgedHost(t *testing.T) {
 	// Putting the earlier state back stays a restoration, with a permission of its own.
 	back := w.transition("back", change("service", "controller", "deploy", "v2", "v1"))
 	w.refuses(back, "so it must restore that transition")
-	back.Replaces = "switch"
+	back.Replaces = []string{"switch"}
 	w.refuses(back, "there is nothing to replace")
 	w.healthy["sessions"] = "broken"
 	w.mustDecide("switch", rollout.Decision{ID: "early", Verify: true})
@@ -1116,7 +1156,7 @@ func TestLedgerForgetsWhatIsNoLongerThere(t *testing.T) {
 		l := w.advance()
 		w.stopped("switch", rollout.Failed, "restored")
 		wanted := []rollout.Resource{{Kind: "service", ID: "controller"}}
-		if left := l.Unconfirmed(wanted); len(left) != 1 {
+		if left := unconfirmed(l, wanted); len(left) != 1 {
 			t.Fatalf("what the host took back counts as published: %s", show(l))
 		}
 	})
@@ -1149,7 +1189,7 @@ func TestLedgerReplacementGetsTheClaims(t *testing.T) {
 	w.advance()
 	w.waits("first", "waits for service:api")
 	next := w.transition("second", service("api"))
-	next.Replaces = "first"
+	next.Replaces = []string{"first"}
 	w.propose(next)
 	if len(w.claims) != 0 {
 		t.Fatalf("a replaced operation still holds %v", w.claims)

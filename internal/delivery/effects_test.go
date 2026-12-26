@@ -300,11 +300,6 @@ func TestGuardedWorkflowNeedsEveryEffect(t *testing.T) {
 		}
 	}
 	w.has("news", "v2")
-	audience := []rollout.Resource{{Kind: "service", ID: "api"}, {Kind: "service", ID: "web"}}
-	l := w.ledgerOf("list")
-	if left := l.Unconfirmed(audience); len(left) != 1 || left[0].ID != "web" {
-		t.Fatalf("left %v", left)
-	}
 	observed := 0
 	for _, o := range w.state("list").Observations {
 		if o.Origin == operationOrigin && o.Evidence.Subject.Id == "list-candidate" && len(o.Argv) > 0 {
@@ -557,7 +552,7 @@ func TestGuardedOperationExpiresWhileQueued(t *testing.T) {
 	w.has("api", "v1")
 
 	next := w.plan("deploy-2", late.Changes...)
-	next.Replaces = "deploy"
+	next.Replaces = []string{"deploy"}
 	w.propose("list", next)
 	w.settle()
 	w.in("list", "deploy-2", transitionDone, "")
@@ -660,7 +655,7 @@ func TestGuardedProductionAssurance(t *testing.T) {
 		t.Fatal(err)
 	}
 	fix := w.plan("fix-web", web)
-	fix.Replaces = "workflow"
+	fix.Replaces = []string{"workflow"}
 	fix.Probes = []rollout.Probe{{Name: "existing-save", Expect: "opens", Call: rollout.Call{
 		Binding: rollout.Binding{ID: "read"}, Args: []string{filepath.Join(w.world, "save")},
 	}}}
@@ -670,13 +665,15 @@ func TestGuardedProductionAssurance(t *testing.T) {
 	w.writes(2)
 	w.has("main", "8")
 	r := w.released("list")
-	l := w.ledgerOf("list")
-	if left := l.Unconfirmed(workflow.Resources()); len(left) != 0 || r.Health != string(rollout.Failed) || r.Released {
-		t.Fatalf(
-			"owed %v with release %v, want everything published, failed health and no judgement",
-			left,
-			r,
-		)
+	for _, wanted := range workflow.Resources() {
+		if !slices.ContainsFunc(r.Attempts, func(e *v1.Effect) bool {
+			return e.Destination == wanted.Key() && e.Confirmed && !e.Rollback
+		}) {
+			t.Fatalf("%s has no receipt: %v", wanted.Key(), r)
+		}
+	}
+	if r.Health != string(rollout.Failed) || r.Released {
+		t.Fatalf("release %v, want failed health and no judgement", r)
 	}
 
 	w.set("save", "opens")

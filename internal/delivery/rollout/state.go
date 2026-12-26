@@ -116,9 +116,12 @@ type Result struct {
 	StartedAt time.Time `json:"startedAt"`
 	Deadline  time.Time `json:"deadline"`
 	// Tries counts the looks that Running and Checks summarize with the latest one.
-	Tries   int             `json:"tries"`
-	Outcome Outcome         `json:"outcome"`
-	Detail  string          `json:"detail,omitempty"`
+	Tries   int     `json:"tries"`
+	Outcome Outcome `json:"outcome"`
+	Detail  string  `json:"detail,omitempty"`
+	// Verdict is what a Ledger found while the host of the command could not yet be told to stop judging. Outcome stays
+	// Pending until that is done.
+	Verdict Outcome         `json:"verdict,omitempty"`
 	Running RunningIdentity `json:"running"`
 	Checks  []CheckResult   `json:"checks,omitempty"`
 	// Next is when a pending verification looks again.
@@ -154,7 +157,7 @@ type Stop struct {
 	// Changed is set when the destination held something else than expected. A Retry of a file publication then expects
 	// what it holds. A Transition needs a replacement for that.
 	Changed bool `json:"changed,omitempty"`
-	// Expired is set when a Transition ended before its command could start. Only a replacement goes on.
+	// Expired is set when a Transition ended before its command could start, or start again. Only a replacement goes on.
 	Expired bool `json:"expired,omitempty"`
 }
 

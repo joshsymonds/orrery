@@ -221,7 +221,7 @@ func TestReassessmentReplacesAGuardedTrigger(t *testing.T) {
 	w, _ := triggered(t)
 	w.refreshed("pause", &v1.GuidanceRefresh{Reassess: []string{"service:api", "database:main"}})
 	next := w.proposal("dispatch", "service", "api", "deploy", "v1", "v3")
-	next.Replaces = "deploy"
+	next.Replaces = []string{"deploy"}
 	w.shipping("replace", next)
 	w.in("list", "dispatch", transitionWaiting, "nobody has permitted to deploy service:api")
 	w.permitAll()

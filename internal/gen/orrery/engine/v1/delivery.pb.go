@@ -3337,7 +3337,7 @@ type TransitionProposal struct {
 	// Transitions that must be confirmed and healthy first.
 	After []string `protobuf:"bytes,11,rep,name=after,proto3" json:"after,omitempty"`
 	// The refused or incomplete transition that this one continues.
-	Replaces string `protobuf:"bytes,12,opt,name=replaces,proto3" json:"replaces,omitempty"`
+	Replaces []string `protobuf:"bytes,12,rep,name=replaces,proto3" json:"replaces,omitempty"`
 	// The transition that this one undoes, while nothing has built on it.
 	Restores string `protobuf:"bytes,13,opt,name=restores,proto3" json:"restores,omitempty"`
 	// The transition that this one undoes by a new state, because others built on it.
@@ -3454,11 +3454,11 @@ func (x *TransitionProposal) GetAfter() []string {
 	return nil
 }
 
-func (x *TransitionProposal) GetReplaces() string {
+func (x *TransitionProposal) GetReplaces() []string {
 	if x != nil {
 		return x.Replaces
 	}
-	return ""
+	return nil
 }
 
 func (x *TransitionProposal) GetRestores() string {
@@ -6150,7 +6150,7 @@ type ReleaseTransition struct {
 	Policy     string           `protobuf:"bytes,8,opt,name=policy,proto3" json:"policy,omitempty"`
 	Evidence   []string         `protobuf:"bytes,9,rep,name=evidence,proto3" json:"evidence,omitempty"`
 	After      []string         `protobuf:"bytes,10,rep,name=after,proto3" json:"after,omitempty"`
-	Replaces   string           `protobuf:"bytes,11,opt,name=replaces,proto3" json:"replaces,omitempty"`
+	Replaces   []string         `protobuf:"bytes,11,rep,name=replaces,proto3" json:"replaces,omitempty"`
 	Restores   string           `protobuf:"bytes,12,opt,name=restores,proto3" json:"restores,omitempty"`
 	ReplacedBy []string         `protobuf:"bytes,13,rep,name=replaced_by,json=replacedBy,proto3" json:"replaced_by,omitempty"`
 	Changes    []*ReleaseChange `protobuf:"bytes,14,rep,name=changes,proto3" json:"changes,omitempty"`
@@ -6271,11 +6271,11 @@ func (x *ReleaseTransition) GetAfter() []string {
 	return nil
 }
 
-func (x *ReleaseTransition) GetReplaces() string {
+func (x *ReleaseTransition) GetReplaces() []string {
 	if x != nil {
 		return x.Replaces
 	}
-	return ""
+	return nil
 }
 
 func (x *ReleaseTransition) GetRestores() string {
@@ -13788,7 +13788,7 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\bevidence\x18\n" +
 	" \x03(\tR\bevidence\x12\x14\n" +
 	"\x05after\x18\v \x03(\tR\x05after\x12\x1a\n" +
-	"\breplaces\x18\f \x01(\tR\breplaces\x12\x1a\n" +
+	"\breplaces\x18\f \x03(\tR\breplaces\x12\x1a\n" +
 	"\brestores\x18\r \x01(\tR\brestores\x12\x1a\n" +
 	"\breverses\x18\x0e \x01(\tR\breverses\x12>\n" +
 	"\brecovery\x18\x0f \x01(\v2\".orrery.engine.v1.ProposedRecoveryR\brecovery\":\n" +
@@ -14092,7 +14092,7 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\bevidence\x18\t \x03(\tR\bevidence\x12\x14\n" +
 	"\x05after\x18\n" +
 	" \x03(\tR\x05after\x12\x1a\n" +
-	"\breplaces\x18\v \x01(\tR\breplaces\x12\x1a\n" +
+	"\breplaces\x18\v \x03(\tR\breplaces\x12\x1a\n" +
 	"\brestores\x18\f \x01(\tR\brestores\x12\x1f\n" +
 	"\vreplaced_by\x18\r \x03(\tR\n" +
 	"replacedBy\x129\n" +
