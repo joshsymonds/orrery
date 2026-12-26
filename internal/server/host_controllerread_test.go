@@ -7,7 +7,6 @@ import (
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/hosts"
 	"github.com/joshsymonds/orrery/internal/server"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -23,14 +22,13 @@ const (
 // whose health, heard at reportUnix, carries statusBLoad and statusBMemory. It returns the entries of the answer.
 func controllerReadEntries(t *testing.T, health *fleetv1.Health) []*orreryv1.HostEntry {
 	t.Helper()
-	file := hosts.File{Name: routingController, Hosts: []hosts.Host{{Name: statusHostB, Address: refusedAddress(t)}}}
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openEventStore(t, path)
 	saveHealthMessage(t, s, routingController, time.Unix(reportUnix, 0), health)
 	saveHealth(t, s, statusHostB, time.Unix(reportUnix, 0), statusBLoad, statusBMemory)
 	handler := statusHandler(t, server.Config{
 		HostName: routingController,
-		Hosts:    statusHostNames(file),
+		Hosts:    []string{statusHostB},
 		Sessions: store.NewReader(path),
 		Now:      reportNow,
 	})

@@ -3,23 +3,18 @@ package server_test
 import (
 	"context"
 	"fmt"
-	"net"
 	"net/http"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/joshsymonds/orrery/internal/exectest"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/hosts"
 	"github.com/joshsymonds/orrery/internal/server"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/storetest"
@@ -39,8 +34,6 @@ const (
 	statusBMemory     = 40.75
 	statusCLoad       = 3.125
 	statusCMemory     = 99
-	// statusArmedMax bounds how many armed timers statusClock notes before the test reads them.
-	statusArmedMax = 8
 	// reportUnix is the unix second the controller's clock reads in the tests of stored host reports. A host heard at
 	// it is online, and reportStaleUnix, 61 s before it, is past fleetctl.OfflineAfter.
 	reportUnix      = 1_700_000_000
@@ -153,56 +146,6 @@ func heartbeatBytes(t *testing.T, report storedReport) []byte {
 	return data
 }
 
-// refusedAddress returns a loopback address that refuses connections, since the listener that held it is closed.
-func refusedAddress(t *testing.T) string {
-	t.Helper()
-	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen: %v", err)
-	}
-	addr := ln.Addr().String()
-	if err = ln.Close(); err != nil {
-		t.Fatalf("close the listener: %v", err)
-	}
-	return addr
-}
-
-// loadHostsFile writes a hosts.toml that names controller and lists each of entries in order, and returns the file as
-// hosts.Load reads it from the XDG config home the file is in.
-func loadHostsFile(t *testing.T, controller string, entries []hosts.Host) hosts.File {
-	t.Helper()
-	config := t.TempDir()
-	lines := make([]string, 0, 1+4*len(entries))
-	lines = append(lines, fmt.Sprintf("name = %q", controller))
-	for _, entry := range entries {
-		lines = append(lines, "", "[[hosts]]", fmt.Sprintf("name = %q", entry.Name),
-			fmt.Sprintf("address = %q", entry.Address))
-	}
-	if err := os.MkdirAll(filepath.Join(config, "orrery"), 0o700); err != nil {
-		t.Fatalf("make the orrery config directory: %v", err)
-	}
-	exectest.WriteFile(t, filepath.Join(config, "orrery", "hosts.toml"), []byte(strings.Join(lines, "\n")+"\n"), 0o600)
-	file, err := hosts.Load(func(key string) string {
-		if key == "XDG_CONFIG_HOME" {
-			return config
-		}
-		return ""
-	})
-	if err != nil {
-		t.Fatalf("hosts.Load: %v", err)
-	}
-	return file
-}
-
-// statusHostNames returns the orrery name of each host of file, in file order, as serve names them in Config.Hosts.
-func statusHostNames(file hosts.File) []string {
-	names := make([]string, 0, len(file.Hosts))
-	for _, host := range file.Hosts {
-		names = append(names, host.Name)
-	}
-	return names
-}
-
 // statusHandler returns the guarded handler of a Host.Status test over cfg. It admits allowedLogin, and runs over the
 // test's own tmux client and push store.
 func statusHandler(t *testing.T, cfg server.Config) http.Handler {
@@ -217,37 +160,14 @@ func statusHandler(t *testing.T, cfg server.Config) http.Handler {
 	return handler
 }
 
-// statusResult is the answer of one Host.Status call: its entries, or the error it answered with.
-type statusResult struct {
-	entries []*orreryv1.HostEntry
-	err     error
-}
-
-// startStatus calls Host.Status through handler on a goroutine, and returns the channel its answer arrives on. The call
-// runs apart from the test, so the test can move a clock while the call waits on it.
-func startStatus(t *testing.T, handler http.Handler) <-chan statusResult {
-	t.Helper()
-	client := hostClient(t, handler)
-	done := make(chan statusResult, 1)
-	go func() {
-		got, err := client.Status(t.Context(), connect.NewRequest(&orreryv1.HostStatusRequest{}))
-		if err != nil {
-			done <- statusResult{err: err}
-			return
-		}
-		done <- statusResult{entries: got.Msg.GetHosts()}
-	}()
-	return done
-}
-
 // statusEntries calls Host.Status through handler and returns the entries of its answer.
 func statusEntries(t *testing.T, handler http.Handler) []*orreryv1.HostEntry {
 	t.Helper()
-	result := <-startStatus(t, handler)
-	if result.err != nil {
-		t.Fatalf("Host.Status: %v", result.err)
+	res, err := hostClient(t, handler).Status(t.Context(), connect.NewRequest(&orreryv1.HostStatusRequest{}))
+	if err != nil {
+		t.Fatalf("Host.Status: %v", err)
 	}
-	return result.entries
+	return res.Msg.GetHosts()
 }
 
 // requireHostEntries requires got to hold the entries of want, in order, and reports each entry that differs.
@@ -261,56 +181,6 @@ func requireHostEntries(t *testing.T, want, got []*orreryv1.HostEntry) {
 			t.Errorf("hosts[%d] = %v, want %v", index, got[index], want[index])
 		}
 	}
-}
-
-// statusClock is a holder.Clock that moves only when the test advances it. Each timer it arms is noted on armed, so the
-// test can wait for a timer to be armed before it moves the clock past the timer's deadline.
-type statusClock struct {
-	armed chan time.Duration
-
-	mu      sync.Mutex
-	now     time.Duration
-	waiters []statusWaiter
-}
-
-// statusWaiter is one timer that statusClock has armed. It fires once the clock reaches deadline.
-type statusWaiter struct {
-	deadline time.Duration
-	fire     chan time.Time
-}
-
-// newStatusClock returns a statusClock at its zero time, with no timers armed.
-func newStatusClock() *statusClock {
-	return &statusClock{armed: make(chan time.Duration, statusArmedMax)}
-}
-
-// After arms a timer that fires once the clock has moved d past its time at the call.
-func (c *statusClock) After(d time.Duration) <-chan time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	fire := make(chan time.Time, 1)
-	c.waiters = append(c.waiters, statusWaiter{deadline: c.now + d, fire: fire})
-	select {
-	case c.armed <- d:
-	default:
-	}
-	return fire
-}
-
-// Advance moves the clock forward by d, and fires each timer whose deadline has then passed.
-func (c *statusClock) Advance(d time.Duration) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.now += d
-	pending := c.waiters[:0]
-	for _, waiter := range c.waiters {
-		if waiter.deadline > c.now {
-			pending = append(pending, waiter)
-			continue
-		}
-		waiter.fire <- time.Time{}
-	}
-	c.waiters = pending
 }
 
 func TestHostsStatusFoldersAreOptInAndHostScoped(t *testing.T) {
@@ -352,10 +222,6 @@ func TestHostsStatusFoldersAreOptInAndHostScoped(t *testing.T) {
 // host's entry carries the load and memory it last reported and the unix second it was heard at, and reads reachable.
 func TestHostsStatusListsEveryHost(t *testing.T) {
 	t.Parallel()
-	file := loadHostsFile(t, routingController, []hosts.Host{
-		{Name: statusHostB, Address: refusedAddress(t)},
-		{Name: statusHostC, Address: refusedAddress(t)},
-	})
 	path := seedReports(t,
 		controllerReport(),
 		storedReport{host: statusHostB, heard: time.Unix(reportUnix, 0),
@@ -365,7 +231,7 @@ func TestHostsStatusListsEveryHost(t *testing.T) {
 	)
 	handler := statusHandler(t, server.Config{
 		HostName: routingController,
-		Hosts:    statusHostNames(file),
+		Hosts:    []string{statusHostB, statusHostC},
 		Sessions: store.NewReader(path),
 		Now:      reportNow,
 	})
@@ -383,10 +249,6 @@ func TestHostsStatusListsEveryHost(t *testing.T) {
 // reads its load. The answer waits on no host, so it comes at once.
 func TestHostsStatusUnreachableHost(t *testing.T) {
 	t.Parallel()
-	file := loadHostsFile(t, routingController, []hosts.Host{
-		{Name: statusHostB, Address: refusedAddress(t)},
-		{Name: statusHostC, Address: refusedAddress(t)},
-	})
 	path := seedReports(t,
 		controllerReport(),
 		storedReport{host: statusHostB, heard: time.Unix(reportUnix, 0),
@@ -396,7 +258,7 @@ func TestHostsStatusUnreachableHost(t *testing.T) {
 	)
 	handler := statusHandler(t, server.Config{
 		HostName: routingController,
-		Hosts:    statusHostNames(file),
+		Hosts:    []string{statusHostB, statusHostC},
 		Sessions: store.NewReader(path),
 		Now:      reportNow,
 	})
@@ -409,17 +271,21 @@ func TestHostsStatusUnreachableHost(t *testing.T) {
 	}, statusEntries(t, handler))
 }
 
-// TestHostsStatusControllerWithoutHealth answers Host.Status over a controller that has stored no health. The
-// controller reads as a listed host with no health does: unreachable, with both percents 0, and no stats, since no
-// health gave any.
+// A controller heartbeat makes its panes reachable even before the first health message arrives.
 func TestHostsStatusControllerWithoutHealth(t *testing.T) {
 	t.Parallel()
+	path := filepath.Join(t.TempDir(), "orrery.db")
+	saveReport(t, openEventStore(t, path), storedReport{
+		host: routingController, heard: reportNow(), heartbeat: heartbeatWithPanes(&orreryv1.Pane{Id: "%1"}),
+	})
 	handler := statusHandler(t, server.Config{
 		HostName: routingController,
-		Sessions: store.NewReader(seedReports(t)),
+		Sessions: store.NewReader(path),
+		Fleet:    noFleetCalls(t),
 		Now:      reportNow,
 	})
 
+	requirePanes(t, []*orreryv1.Pane{{Id: "%1", Host: routingController}}, listPanes(t, handler))
 	requireHostEntries(t, []*orreryv1.HostEntry{
 		{Name: routingController, StatsUnread: "no health received"},
 	}, statusEntries(t, handler))

@@ -27,7 +27,8 @@ const experimentPrompt = "Compare the control group with the cached one and reco
 // scheduledProject is a project whose orreryd reads a clock the test drives.
 func scheduledProject(t *testing.T) (*deliveryProject, *clock.Driver) {
 	t.Helper()
-	p := newDeliveryProject(t)
+	t.Parallel()
+	p := newPeerProject(t)
 	driver := newClockDriver(t) // starts at 09:00 UTC on Tue 2026-12-08
 	p.env = clockEnv(p.env, driver)
 	return p, driver

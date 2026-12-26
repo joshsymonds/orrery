@@ -47,24 +47,31 @@ func (p *deliveryProject) git(t *testing.T, args ...string) string {
 	return strings.TrimSpace(string(b))
 }
 
-func newDeliveryProject(t *testing.T) *deliveryProject {
+// newPeerProject gives a parallel test a session directory and a scripted provider.
+func newPeerProject(t *testing.T) *deliveryProject {
 	t.Helper()
-	t.Parallel()
 	f := newEngineFixture(t)
 	p := &deliveryProject{
 		engineFixture: f,
 		repo:          f.homeSessionDir(t),
-		target:        filepath.Join(f.root, "home", "installed"),
 	}
 	t.Cleanup(func() { p.awaitWorkers(t) })
 	p.script(t)
+	return p
+}
+
+func newDeliveryProject(t *testing.T) *deliveryProject {
+	t.Helper()
+	t.Parallel()
+	p := newPeerProject(t)
+	p.target = filepath.Join(p.root, "home", "installed")
 	p.git(t, "init", "-q", "-b", "main")
 	p.git(t, "config", "--local", "orrery.environment", "host")
 	for file, script := range map[string]string{
 		"list":  "echo \"[${1:-null}]\"",
 		"check": "echo check >>" + filepath.Join(p.root, "checks") + "\n" + `test "$(./list)" = '[]' && test "$(./list 3)" = '[3]'`,
 	} {
-		if err := os.WriteFile(filepath.Join(p.repo, file), []byte("#!"+f.shell+"\n"+script+"\n"), 0o700); err != nil {
+		if err := os.WriteFile(filepath.Join(p.repo, file), []byte("#!"+p.shell+"\n"+script+"\n"), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}

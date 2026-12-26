@@ -1,75 +1,12 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-// A rule of style.css: the selectors of its list, and its declarations by property, in source order. Comments are cut
-// first. A rule inside an @media block is read as its own rule.
-interface Rule {
-  selectors: string[];
-  declarations: Map<string, string>;
-}
+import { declaredValue, rulesOf, splitBlocks, styleSheet } from "./teststyle";
 
-function withoutComments(css: string): string {
-  return css.replace(/\/\*[\s\S]*?\*\//g, "");
-}
-
-function rulesOf(css: string): Rule[] {
-  const rules: Rule[] = [];
-  for (const match of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-    const selectors = match[1]
-      .split(",")
-      .map((selector) => selector.trim().replace(/\s+/g, " "))
-      .filter((selector) => selector !== "");
-    const declarations = new Map<string, string>();
-    for (const declaration of match[2].split(";")) {
-      const colon = declaration.indexOf(":");
-      if (colon > 0) {
-        declarations.set(declaration.slice(0, colon).trim(), declaration.slice(colon + 1).trim());
-      }
-    }
-    rules.push({ selectors, declarations });
-  }
-  return rules;
-}
-
-// rulesUnder is the rules inside every @media block of the query, such as "(width < 760px)", as the phone reads them.
-function rulesUnder(css: string, query: string): Rule[] {
-  const opener = `@media ${query} {`;
-  const rules: Rule[] = [];
-  let from = css.indexOf(opener);
-  while (from !== -1) {
-    const start = from + opener.length;
-    let depth = 1;
-    let end = start;
-    while (depth > 0) {
-      if (css[end] === "{") {
-        depth += 1;
-      } else if (css[end] === "}") {
-        depth -= 1;
-      }
-      end += 1;
-    }
-    rules.push(...rulesOf(css.slice(start, end - 1)));
-    from = css.indexOf(opener, end);
-  }
-  return rules;
-}
-
-// declaredValue is the value a property takes from the last rule that names the selector, or undefined when none does.
-function declaredValue(rules: Rule[], selector: string, property: string): string | undefined {
-  let value: string | undefined;
-  for (const rule of rules) {
-    const declared = rule.declarations.get(property);
-    if (declared !== undefined && rule.selectors.includes(selector)) {
-      value = declared;
-    }
-  }
-  return value;
-}
-
-const css = withoutComments(readFileSync(new URL("../src/style.css", import.meta.url), "utf8"));
+const css = styleSheet();
 const rules = rulesOf(css);
-const phone = rulesUnder(css, "(width < 760px)");
+const phoneBlocks = splitBlocks(css, "@media (width < 760px) {");
+const phone = phoneBlocks.bodies.flatMap(rulesOf);
 
 test("InboxStyle: a hidden inbox list is not drawn, as the author rule that sets .list's display would draw it", () => {
   assert.equal(declaredValue(rules, ".list[hidden]", "display"), "none");
@@ -128,26 +65,8 @@ test("TitleRow: a project's name, in the inbox and in a title row, takes one cla
   assert.equal(css.includes(".dir-head .nm"), false, "the inbox's name has no rule of its own");
 });
 
-// outsidePhone is the stylesheet with its phone blocks cut out, so a desk value is never read from a phone rule.
-function outsidePhone(sheet: string): string {
-  const opener = "@media (width < 760px) {";
-  let rest = sheet;
-  let from = rest.indexOf(opener);
-  while (from !== -1) {
-    let depth = 1;
-    let end = from + opener.length;
-    while (depth > 0) {
-      depth += rest[end] === "{" ? 1 : rest[end] === "}" ? -1 : 0;
-      end += 1;
-    }
-    rest = rest.slice(0, from) + rest.slice(end);
-    from = rest.indexOf(opener);
-  }
-  return rest;
-}
-
 test("TitleRow: at the desk a conversation's title is one step down the type scale from the title type: bold body", () => {
-  const desk = rulesOf(outsidePhone(css));
+  const desk = rulesOf(phoneBlocks.outside);
   const here = ".convo-head > .title-row .crumb.here";
   assert.equal(declaredValue(desk, here, "font"), "var(--o-type-body)");
   assert.equal(declaredValue(desk, here, "font-weight"), "var(--o-font-weight-bold)");

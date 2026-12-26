@@ -10,7 +10,6 @@ import (
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/hosts"
 	"github.com/joshsymonds/orrery/internal/server"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/storetest"
@@ -22,7 +21,7 @@ const (
 	inboxHostE = "e"
 	// inboxKind is the kind of every item the inbox tests queue.
 	inboxKind = fleetv1.WorkKind_WORK_KIND_SCREEN
-	// inboxController names the controller of TestInboxFullnessHostEntryFields, which has its own hosts.toml.
+	// inboxController names the controller of TestInboxFullnessHostEntryFields.
 	inboxController = "inbox-controller"
 )
 
@@ -79,12 +78,6 @@ func inboxKey(t *testing.T, reports []storedReport, items []queuedItem) string {
 // it shows neither.
 func TestInboxFullnessHostEntryFields(t *testing.T) {
 	t.Parallel()
-	file := loadHostsFile(t, inboxController, []hosts.Host{
-		{Name: statusHostB, Address: refusedAddress(t)},
-		{Name: statusHostC, Address: refusedAddress(t)},
-		{Name: inboxHostD, Address: refusedAddress(t)},
-		{Name: inboxHostE, Address: refusedAddress(t)},
-	})
 	path := seedInbox(t, []storedReport{
 		{host: inboxController, heard: time.Unix(reportUnix, 0),
 			heartbeat: statusHeartbeat(), load: statusLocalLoad, memory: statusLocalMemory},
@@ -104,7 +97,7 @@ func TestInboxFullnessHostEntryFields(t *testing.T) {
 	})
 	handler := statusHandler(t, server.Config{
 		HostName: inboxController,
-		Hosts:    statusHostNames(file),
+		Hosts:    []string{statusHostB, statusHostC, inboxHostD, inboxHostE},
 		Sessions: store.NewReader(path),
 		Now:      reportNow,
 	})

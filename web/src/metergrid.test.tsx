@@ -10,75 +10,9 @@ import { HostsView } from "./hostsview";
 import { Meter } from "./meter";
 import { installTestDom, removeTestDom } from "./testdom";
 
-// Each test's name starts with MeterGrid. The hosts view's meters are checked by the values style.css declares for them,
-// read as text with comments cut, by the values tokens.css and tokens.json give the tokens they name, and by the markup
-// HostsView and Meter render.
+import { declaredValue, rulesOf, rulesUnder, splitBlocks, styleSheet, withoutComments } from "./teststyle";
 
-interface Rule {
-  selectors: string[];
-  declarations: Map<string, string>;
-}
-
-function withoutComments(css: string): string {
-  return css.replace(/\/\*[\s\S]*?\*\//g, "");
-}
-
-function rulesOf(css: string): Rule[] {
-  const rules: Rule[] = [];
-  for (const match of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-    const selectors = match[1]
-      .split(",")
-      .map((selector) => selector.trim().replace(/\s+/g, " "))
-      .filter((selector) => selector !== "");
-    const declarations = new Map<string, string>();
-    for (const declaration of match[2].split(";")) {
-      const colon = declaration.indexOf(":");
-      if (colon > 0) {
-        declarations.set(declaration.slice(0, colon).trim(), declaration.slice(colon + 1).trim());
-      }
-    }
-    rules.push({ selectors, declarations });
-  }
-  return rules;
-}
-
-// blocksOf is the text inside each block that opens with opener, such as "@container (width < 136px) {", matched by its
-// braces.
-function blocksOf(css: string, opener: string): string[] {
-  const bodies: string[] = [];
-  let from = css.indexOf(opener);
-  while (from !== -1) {
-    const start = from + opener.length;
-    let depth = 1;
-    let end = start;
-    while (depth > 0) {
-      assert.ok(end < css.length, `${opener} closes`);
-      if (css[end] === "{") {
-        depth += 1;
-      } else if (css[end] === "}") {
-        depth -= 1;
-      }
-      end += 1;
-    }
-    bodies.push(css.slice(start, end - 1));
-    from = css.indexOf(opener, end);
-  }
-  return bodies;
-}
-
-// declaredValue is the value a property takes from the last rule that names the selector, or undefined when none does.
-function declaredValue(rules: Rule[], selector: string, property: string): string | undefined {
-  let value: string | undefined;
-  for (const rule of rules) {
-    const declared = rule.declarations.get(property);
-    if (declared !== undefined && rule.selectors.includes(selector)) {
-      value = declared;
-    }
-  }
-  return value;
-}
-
-const sheet = withoutComments(readFileSync(new URL("../src/style.css", import.meta.url), "utf8"));
+const sheet = styleSheet();
 const rules = rulesOf(sheet);
 const tokensCss = withoutComments(readFileSync(new URL("../src/tokens.css", import.meta.url), "utf8"));
 const tokensJson = JSON.parse(readFileSync(new URL("../visual/system/tokens.json", import.meta.url), "utf8")) as {
@@ -166,7 +100,7 @@ test("MeterGrid: a value wraps inside its cell, and no meter rule ellipsizes, cl
 test("MeterGrid: a cell under meterCellLine stacks its name, then its value, then its bar across the cell", () => {
   const { meterCellLine } = tokensJson.layout;
   assert.equal(`${meterCellLine}px`, tokenValue("--o-layout-meter-cell-line"), "meterCellLine is the token's 136px");
-  const bodies = blocksOf(sheet, `@container (width < ${meterCellLine}px) {`);
+  const { bodies } = splitBlocks(sheet, `@container (width < ${meterCellLine}px) {`);
   assert.equal(bodies.length, 1, `style.css has one @container (width < ${meterCellLine}px) query`);
   const stacked = rulesOf(bodies[0]);
   assert.equal(declaredValue(stacked, ".meter .name", "flex-basis"), "100%", "the name takes its own line");
@@ -195,7 +129,7 @@ test("MeterGrid: a stat with no percent draws an empty bar line of the bar's hei
 });
 
 test("MeterGrid: the phone's four-column strip is gone, so no phone rule sets the strip's columns or ellipsizes a meter", () => {
-  const phone = blocksOf(sheet, "@media (width < 760px) {").flatMap((body) => rulesOf(body));
+  const phone = rulesUnder(sheet, "(width < 760px)");
   assert.ok(phone.length > 0, "style.css has a phone block");
   for (const rule of phone) {
     if (rule.selectors.some((selector) => /pane-strip|\.meter(?![\w-])/.test(selector))) {

@@ -1,75 +1,9 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-// Each test's name starts with Shapes. Each reads style.css as text, with comments cut: a rule is its selector list and its
-// declarations by property, in source order. A rule inside an @media block is read as its own rule, and rulesUnder returns
-// the rules of the block whose query it names, as the desk and the phone read them.
+import { declaredValue, rulesOf, rulesUnder, styleSheet } from "./teststyle";
 
-interface Rule {
-  selectors: string[];
-  declarations: Map<string, string>;
-}
-
-function withoutComments(css: string): string {
-  return css.replace(/\/\*[\s\S]*?\*\//g, "");
-}
-
-function rulesOf(css: string): Rule[] {
-  const rules: Rule[] = [];
-  for (const match of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-    const selectors = match[1]
-      .split(",")
-      .map((selector) => selector.trim().replace(/\s+/g, " "))
-      .filter((selector) => selector !== "");
-    const declarations = new Map<string, string>();
-    for (const declaration of match[2].split(";")) {
-      const colon = declaration.indexOf(":");
-      if (colon > 0) {
-        declarations.set(declaration.slice(0, colon).trim(), declaration.slice(colon + 1).trim());
-      }
-    }
-    rules.push({ selectors, declarations });
-  }
-  return rules;
-}
-
-// rulesUnder is the rules inside every @media block of the query, such as "(width < 760px)".
-function rulesUnder(css: string, query: string): Rule[] {
-  const opener = `@media ${query} {`;
-  const rules: Rule[] = [];
-  let from = css.indexOf(opener);
-  while (from !== -1) {
-    const start = from + opener.length;
-    let depth = 1;
-    let end = start;
-    while (depth > 0) {
-      if (css[end] === "{") {
-        depth += 1;
-      } else if (css[end] === "}") {
-        depth -= 1;
-      }
-      end += 1;
-    }
-    rules.push(...rulesOf(css.slice(start, end - 1)));
-    from = css.indexOf(opener, end);
-  }
-  return rules;
-}
-
-// declaredValue is the value a property takes from the last rule that names the selector, or undefined when none does.
-function declaredValue(rules: Rule[], selector: string, property: string): string | undefined {
-  let value: string | undefined;
-  for (const rule of rules) {
-    const declared = rule.declarations.get(property);
-    if (declared !== undefined && rule.selectors.includes(selector)) {
-      value = declared;
-    }
-  }
-  return value;
-}
-
-const sheet = withoutComments(readFileSync(new URL("../src/style.css", import.meta.url), "utf8"));
+const sheet = styleSheet();
 const rules = rulesOf(sheet);
 const desk = rulesUnder(sheet, "(min-width: 760px)");
 const phone = rulesUnder(sheet, "(width < 760px)");
