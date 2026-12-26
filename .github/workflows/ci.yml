@@ -165,11 +165,20 @@ jobs:
           if [[ ! -f $archive ]]; then
             nix-store --export "$SEED" > "$archive"
           fi
+      - name: Prepare the web bundle and package build inputs
+        run: nix build --no-link --print-build-logs .#default.inputDerivation
+      - name: Build the deployment binaries and prepare test tools
+        run: nix build --no-link --print-build-logs .#checks.x86_64-linux.package.inputDerivation
       - name: Run the flake check
         run: nix flake check --print-build-logs
 
-  android:
+  android-build:
     runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.changed.outputs.run }}
+      tools: ${{ steps.keys.outputs.tools }}
+      build: ${{ steps.keys.outputs.build }}
+      shards: ${{ steps.keys.outputs.shards }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -185,7 +194,7 @@ jobs:
           if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
             echo "run=true" >> "$GITHUB_OUTPUT"
             echo "no usable base commit; running Android"
-          elif git diff --name-only "$base" HEAD | grep -qE '^(android/|proto/|flake\.(nix|lock)$)'; then
+          elif ! git diff --quiet "$base" HEAD -- android/ proto/ flake.nix flake.lock; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
@@ -198,17 +207,107 @@ jobs:
           extra_nix_config: |
             experimental-features = nix-command flakes
 
-      - name: Restore Android dependencies and compiled tasks
+      - name: Identify Android inputs and test groups
+        if: steps.changed.outputs.run == 'true'
+        id: keys
+        run: |
+          tools="android-v2-${{ runner.arch }}-${{ hashFiles('flake.lock', 'android/**/*.gradle.kts', 'android/gradle.properties', 'android/gradle/*.toml') }}"
+          {
+            echo "tools=$tools"
+            echo "build=$tools-${{ hashFiles('android/app/src/**', 'web/diagram/**', 'mermaid.nix') }}"
+            echo "shards=$(jq -cn --argjson count 10 '[range($count) | "\(.)/\($count)"]')"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Cache the Android toolchain and Gradle dependencies
         if: steps.changed.outputs.run == 'true'
         uses: actions/cache@v4
         with:
-          path: |
+          path: &android-tools |
+            ${{ runner.temp }}/android.nar
             ~/.gradle/caches/modules-2
-            ~/.gradle/caches/build-cache-1
-            ~/.m2/repository/org/robolectric
-          key: android-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('flake.lock', 'android/**/*.gradle.kts', 'android/gradle.properties', 'android/gradle/*.toml') }}
-
-      # android-test enters the dedicated Nix shell itself.
-      - name: Run the Android lint and unit tests
+            ~/.gradle/caches/*/transforms
+            ~/.gradle/caches/*/kotlin-dsl
+          key: ${{ steps.keys.outputs.tools }}
+      - name: Cache compiled Android tasks
         if: steps.changed.outputs.run == 'true'
-        run: nix shell --inputs-from . nixpkgs#just -c just --shell bash --shell-arg=-uc android-test
+        uses: actions/cache@v4
+        with:
+          path: ~/.gradle/caches/build-cache-1
+          key: ${{ steps.keys.outputs.build }}
+
+      - name: Prepare the pinned Android shell
+        if: steps.changed.outputs.run == 'true'
+        run: &android-shell |
+          archive="$RUNNER_TEMP/android.nar"
+          if [[ -f $archive ]]; then
+            nix-store --import < "$archive" || echo "::warning::Rebuilding the Android SDK prerequisite"
+          fi
+          nix print-dev-env .#android > "$RUNNER_TEMP/android-env"
+      - name: Save the SDK prerequisite for the test runners
+        if: steps.changed.outputs.run == 'true'
+        run: |
+          archive="$RUNNER_TEMP/android.nar"
+          # The SDK build tools need a 32-bit compatibility library that
+          # otherwise compiles from source on every hosted runner.
+          if [[ ! -f $archive ]]; then
+            lib=$(nix build --inputs-from . --no-link --print-out-paths nixpkgs#pkgsi686Linux.ncurses5.dev)
+            nix-store -qR "$lib" | xargs nix-store --export > "$archive"
+          fi
+      - name: Assemble the debug APK
+        if: steps.changed.outputs.run == 'true'
+        run: |
+          source "$RUNNER_TEMP/android-env"
+          gradle -p android assembleDebug
+      - name: Compile the Android tests and resources once
+        if: steps.changed.outputs.run == 'true'
+        run: |
+          source "$RUNNER_TEMP/android-env"
+          gradle -p android :app:compileDebugUnitTestKotlin :app:generateDebugUnitTestConfig
+
+  android-checks:
+    needs: android-build
+    if: needs.android-build.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.android-build.outputs.shards) }}
+        include:
+          - shard: lint
+    steps:
+      - uses: actions/checkout@v5
+      - uses: cachix/install-nix-action@v31
+      - uses: actions/cache/restore@v4
+        with:
+          path: *android-tools
+          key: ${{ needs.android-build.outputs.tools }}
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.gradle/caches/build-cache-1
+          key: ${{ needs.android-build.outputs.build }}
+      - name: Prepare the pinned Android shell
+        run: *android-shell
+      - name: Run Android lint
+        if: matrix.shard == 'lint'
+        run: |
+          source "$RUNNER_TEMP/android-env"
+          gradle -p android lintDebug
+      - name: Run Android unit tests
+        if: matrix.shard != 'lint'
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          source "$RUNNER_TEMP/android-env"
+          gradle -p android test -Porrery.testShard="$SHARD"
+
+  android:
+    needs: [android-build, android-checks]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require the APK, lint and every selected test group
+        run: |
+          test "${{ needs.android-build.result }}" = success
+          if [[ "${{ needs.android-build.outputs.run }}" == true ]]; then
+            test "${{ needs.android-checks.result }}" = success
+          fi

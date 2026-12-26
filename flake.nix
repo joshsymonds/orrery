@@ -103,17 +103,30 @@
             export GOFLAGS="-mod=vendor -trimpath -tags=libsqlite3 -p=$NIX_BUILD_CORES"
             # The vendor tree also contains dependencies for other platforms.
             go list -e -f '{{if not .Incomplete}}{{.ImportPath}}{{end}}' ./vendor/... > packages
-            go build -o /dev/null $(cat packages)
+            # The generated protocol and the standard packages used only by
+            # Orrery and its tests are absent from the vendor import graph.
+            mkdir internal
+            cp -r ${./internal/gen} internal/gen
+            go build -o /dev/null $(cat packages) ./internal/gen/... go/types net/http/httputil net/http/httptest time/tzdata
             tar -cf "$out" -C "$GOCACHE" .
           '';
         in
         {
           default = package.overrideAttrs (old: {
             passthru = old.passthru // { inherit goCache; };
+            # Keep the compiler's new entries in a separate output. The package
+            # check can reuse them without adding them to the runtime closure.
+            outputs = [ "out" "compiled" ];
+            meta = old.meta // { outputsToInstall = [ "out" ]; };
             preBuild = ''
               mkdir -p "$GOCACHE"
               tar -xf ${goCache} -C "$GOCACHE"
             '' + old.preBuild;
+            postBuild = ''
+              find "$GOCACHE" -type f -printf './%P\n' | sort > entries
+              tar -tf ${goCache} | sort | comm -23 entries - > new-entries
+              tar -cf "$compiled" -C "$GOCACHE" -T new-entries
+            '';
           });
         }
         // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
@@ -208,6 +221,7 @@
           package =
             assert !orrery.doCheck;
             orrery.overrideAttrs {
+              outputs = [ "out" ];
               doCheck = true;
               nativeCheckInputs = [
                 # TestNodeAgentServeCodexSocket runs a Python stub for the Codex app server.
@@ -220,7 +234,10 @@
               ];
               # The other checks already build and inspect the installed binaries.
               # Prepare the same embedded page, then compile and run the tests once.
-              buildPhase = "runHook preBuild";
+              buildPhase = ''
+                runHook preBuild
+                tar -xf ${orrery.compiled} -C "$GOCACHE"
+              '';
               checkPhase = ''
                 export TMUX_TMPDIR="$TMPDIR"
                 # The sandbox runs several PostgreSQL clusters. Keep the Go
