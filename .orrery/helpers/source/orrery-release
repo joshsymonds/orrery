@@ -45,9 +45,11 @@ class Operation:
         except (KeyError, TypeError, ValueError) as error:
             raise Invalid(f"no operation of the controller is given: {error!r}") from error
 
-    def plan(self, effect):
-        """The same operation finds its plan again after a crash, whatever the remote holds by then."""
-        return f"{effect}-{hashlib.sha256(self.id.encode()).hexdigest()[:32]}"
+    def plan(self, effect, attempt=0):
+        """The same operation finds its plan again after a crash, whatever the remote holds by then.
+        A later attempt of the same operation has its own plan, see planned()."""
+        name = f"{effect}-{hashlib.sha256(self.id.encode()).hexdigest()[:32]}"
+        return name if not attempt else f"{name}-{attempt}"
 
     def only(self, *names):
         if set(self.changes) != set(names):
@@ -118,25 +120,101 @@ def source(release, operation, title, reason, decided_by):
 
 
 def made(release, effect, matches):
-    """The published plan that a later operation builds on."""
+    """The published plan of this host that a later operation builds on, or None."""
     for path in sorted((release.store / "plans").glob(f"{effect}-*.json")):
         plan = json.loads(path.read_text())
         if matches(plan) and release.state(plan)[0] in ("published", "advanced"):
             return plan
-    raise Stop(f"no published {effect} of this host matches the operation")
+    return None
+
+
+def adopted_source(release, revision):
+    """A source release that another writer published, verified on the remotes and kept as a plan. It needs one
+    version tag that names the commit and is signed by a bound signer, a commit signed by a bound signer, and the
+    commit on main. Nothing is pushed: the plan's refs all hold their desired values, so only a state check reads it."""
+    source = release.source
+    head = source.fetch()
+    if not source.contains(head, revision):
+        raise Stop(f"{revision} is not on main, so no release matches the operation")
+    named = [name for name in source.git("for-each-ref", "--format=%(refname:lstrip=3)", "refs/published/tags/").splitlines()
+             if helper.VERSION.fullmatch(name)
+             and source.git("rev-parse", f"refs/published/tags/{name}^{{commit}}") == revision]
+    if len(named) != 1:
+        raise Stop(f"{len(named)} published versions name {revision}, not one", versions=named)
+    name = named[0]
+    tag = source.git("rev-parse", f"refs/published/tags/{name}")
+    if not source.signer("tag", tag):
+        raise Stop(f"the tag {name} has no valid signature of a bound signer")
+    source.signed("commit", revision)
+    plan = {"id": f"adopted-{revision}", "effect": "source", "revision": revision, "version": {"name": name},
+            "refs": {source.branch: {"expected": head, "desired": head},
+                     f"refs/tags/{name}": {"expected": tag, "desired": tag}}}
+    helper.save(release.store / "plans" / f"{plan['id']}.json", plan)
+    return plan
+
+
+def adopted_pin(release, to, previous):
+    """A pin that another writer made to the configuration, verified on the remote and kept as a plan. It is the
+    oldest commit of the run that pins `to` from the head, signed by a bound signer, and its parent pins `previous`."""
+    config = release.config
+    head = config.fetch()
+    if release.pinned(head)["revision"] != to:
+        raise Stop(f"{head} does not pin {to}")
+    change = head
+    for commit in config.git("rev-list", "--first-parent", head).splitlines():
+        if release.pinned(commit)["revision"] != to:
+            break
+        change = commit
+    parent = config.try_git("rev-parse", "--verify", "-q", f"{change}^")
+    if parent.returncode or release.pinned(parent.stdout.strip())["revision"] != previous:
+        raise Stop(f"the configuration does not change the pin from {previous} to {to} at {change}")
+    config.signed("commit", change)
+    plan = {"id": f"adopted-pin-{change}", "effect": "pin", "revision": change, "adopted": True,
+            "refs": {config.branch: {"expected": parent.stdout.strip(), "desired": change}},
+            "pin": {"from": release.pinned(parent.stdout.strip()), "to": release.pinned(change)}}
+    helper.save(release.store / "plans" / f"{plan['id']}.json", plan)
+    return plan
+
+
+def stale(release, plan, expected):
+    """Whether a plan was never pushed by anything, its remote has moved on, and the pin still has the expected
+    revision. Only then may the retry plan again."""
+    record = release.store / "attempts" / f"{plan['id']}.json"
+    if record.exists() and json.loads(record.read_text())["confirmed"]:
+        return False
+    state, observed = release.state(plan)
+    if state != "drifted" or any(observed[name] == ref["desired"] for name, ref in plan["refs"].items()):
+        return False
+    return release.pinned(release.config.fetch())["revision"] == expected
+
+
+def planned(release, operation, effect, expected):
+    """The plan that this operation publishes. A repeated call finds the latest one. When that one is stale, the
+    retry gets a new plan, which is signed against the configuration as it is now."""
+    last = 0
+    while (release.store / "plans" / f"{operation.plan(effect, last + 1)}.json").exists():
+        last += 1
+    latest = operation.plan(effect, last)
+    if not (release.store / "plans" / f"{latest}.json").exists():
+        return latest
+    if stale(release, release.plan(latest), expected):
+        return operation.plan(effect, last + 1)
+    return latest
 
 
 def pin(release, operation):
     [(before, after)] = operation.only(PIN)
-    released = made(release, "source", lambda p: p["revision"] == after)
-    return moved(release, operation, release.run("pin", {"id": operation.plan("pin"), "source": released["id"]}))
+    released = made(release, "source", lambda p: p["revision"] == after) or adopted_source(release, after)
+    name = planned(release, operation, "pin", before)
+    return moved(release, operation, release.run("pin", {"id": name, "source": released["id"]}))
 
 
 def unpin(release, operation, reason):
     [(before, after)] = operation.only(PIN)
-    stopped = made(release, "pin", lambda p: p["pin"]["to"]["revision"] == before and p["pin"]["from"]["revision"] == after)
-    return moved(release, operation, release.run(
-        "reversal", {"id": operation.plan("reversal"), "pin": stopped["id"], "reason": reason}))
+    stopped = made(release, "pin", lambda p: p["pin"]["to"]["revision"] == before and p["pin"]["from"]["revision"] == after) \
+        or adopted_pin(release, before, after)
+    name = planned(release, operation, "reversal", before)
+    return moved(release, operation, release.run("reversal", {"id": name, "pin": stopped["id"], "reason": reason}))
 
 
 def moved(release, operation, plan):

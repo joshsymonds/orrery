@@ -30,6 +30,9 @@ const (
 	outputLimit  = 4000
 	probeTimeout = time.Minute
 	defaultPoll  = 5 * time.Second
+	// defaultGrace is how long a watch keeps asking the inbox after it reads a settled outcome of a host that answered.
+	// The controller that settled it raises the same incident, so the owner is paged only if that did not happen.
+	defaultGrace = 2 * time.Minute
 )
 
 // settings is one host's entry in fleet.json, over the file's defaults. Commands are argv lists of approved programs.
@@ -63,6 +66,8 @@ type settings struct {
 	// Controller marks the host whose switch silences Orrery's own alerts.
 	Controller bool `json:"controller"`
 	PollMillis int  `json:"pollMillis"`
+	// GraceMillis is how long a watch waits for the controller's own alert after a settled outcome. Zero is the default.
+	GraceMillis int `json:"graceMillis"`
 	// Receiver delivers one message to the owner without the controller. Inbox tells whether Orrery has an incident.
 	Receiver []string `json:"receiver"`
 	Inbox    []string `json:"inbox"`

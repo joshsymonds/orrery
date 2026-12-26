@@ -460,3 +460,150 @@ func (p *sourceProject) adapter(t *testing.T, env []string, words ...string) (in
 	}
 	return cmd.ProcessState.ExitCode(), string(out)
 }
+
+// newAdapterProject has the approved helpers in its checkout and remotes seeded as Orrery's v0.1.0 release and its
+// configuration are. It returns the project and the revision of that release.
+func newAdapterProject(t *testing.T) (*sourceProject, string) {
+	t.Helper()
+	p := newSourceRemotes(t)
+	p.command(t, p.dir, "git", "init", "-q", p.work)
+	for _, name := range []string{"orrery-source", "orrery-release"} {
+		data, err := os.ReadFile(filepath.Join("..", "..", ".orrery", "helpers", "source", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.write(t, filepath.Join(p.work, name), string(data), 0o755)
+	}
+	p.commit(t, p.work, "flake.nix", sourceFlake, "-S")
+	p.command(t, p.work, "git", "add", ".")
+	p.commit(t, p.work, "list.txt", "one\n", "-S")
+	p.seed(t)
+	base := p.ref(t, p.source, sourceMain)
+	return p, base
+}
+
+// adapterEnv is the controller's description of one operation, as the policy's command receives it.
+func adapterEnv(operation string, by time.Time, changes string) []string {
+	return []string{
+		"ORRERY_OPERATION=" + operation,
+		"ORRERY_START_BY=" + strconv.FormatInt(by.Unix(), 10),
+		"ORRERY_CHANGES=" + changes,
+	}
+}
+
+func pinChange(from, to string) string {
+	return `[{"kind":"pin","id":"orrery","expect":"` + from + `","desired":"` + to + `"}]`
+}
+
+// A release that another writer published is adopted by pin, once the helper's store has forgotten it. The tag and
+// the commit are checked on the remotes. A tag that nothing signed, a commit beside main and a signer that is not
+// bound are refused. The adopted pin is taken back by unpin in the same way.
+func TestReleaseAdapterAdoptsPublishedRelease(t *testing.T) {
+	t.Parallel()
+	p, base := newAdapterProject(t)
+	soon := time.Now().Add(5 * time.Minute)
+	refused := func(operation, revision, want string) {
+		t.Helper()
+		env := adapterEnv(operation, soon, pinChange(base, revision))
+		code, out := p.adapter(t, env, "pin")
+		if code != exitStopped || !strings.Contains(out, want) {
+			t.Fatalf("%s: exit %d, want %d with %q: %s", operation, code, exitStopped, want, out)
+		}
+	}
+
+	plain := p.commit(t, p.work, "list.txt", "one\ntwo\n", "-S")
+	p.command(t, p.work, "git", "tag", "v0.2.0", plain)
+	p.command(t, p.work, "git", "push", "-q", p.source, "main", "v0.2.0")
+	refused("unsigned", plain, "no valid signature of a bound signer")
+
+	p.command(t, p.work, "git", "checkout", "-q", "-b", "side", plain)
+	aside := p.commit(t, p.work, "list.txt", "one\ntwo\nthree\n", "-S")
+	p.command(t, p.work, "git", "tag", "-s", "v0.4.0", "-m", "Orrery v0.4.0", aside)
+	p.command(t, p.work, "git", "push", "-q", p.source, "v0.4.0")
+	refused("aside", aside, "is not on main")
+
+	p.command(t, p.work, "git", "checkout", "-q", "main")
+	p.sshKey(t, "other")
+	other := filepath.Join(p.dir, "home", "other.pub")
+	p.write(t, filepath.Join(p.work, "list.txt"), "one\ntwo\nfour\n", 0o644)
+	p.command(t, p.work, "git", "add", "list.txt")
+	p.command(t, p.work, "git", "-c", "user.signingKey="+other, "commit", "-q", "-S", "-m", "Change list.txt")
+	stranger := p.command(t, p.work, "git", "rev-parse", "HEAD")
+	p.command(t, p.work, "git", "-c", "user.signingKey="+other, "tag", "-s", "v0.3.0", "-m", "Orrery v0.3.0", stranger)
+	p.command(t, p.work, "git", "push", "-q", p.source, "main", "v0.3.0")
+	refused("stranger", stranger, "no valid signature of a bound signer")
+
+	release := p.commit(t, p.work, "list.txt", "one\ntwo\nfour\nfive\n", "-S")
+	p.command(t, p.work, "git", "tag", "-s", "v0.5.0", "-m", "Orrery v0.5.0", release)
+	p.command(t, p.work, "git", "push", "-q", p.source, "main", "v0.5.0")
+	if code, out := p.adapter(t, adapterEnv("adopt", soon, pinChange(base, release)), "pin"); code != 0 ||
+		!strings.Contains(out, `"outcome": "confirmed"`) {
+		t.Fatalf("adopt: exit %d: %s", code, out)
+	}
+	if n := p.pushes(t, p.config); n != 1 {
+		t.Fatalf("%d configuration pushes, want the pin's", n)
+	}
+	if code, out := p.adapter(t, nil, "read", "pin"); code != 0 || strings.TrimSpace(out) != release {
+		t.Fatalf("the configuration pins %q: exit %d", out, code)
+	}
+
+	// The helper's store forgets its plans, so the pin is now one that another writer made.
+	if err := os.RemoveAll(filepath.Join(p.dir, "store", "plans")); err != nil {
+		t.Fatal(err)
+	}
+	back := adapterEnv("back", soon, pinChange(release, base))
+	code, out := p.adapter(t, back, "unpin", "The canary failed")
+	if code != 0 || !strings.Contains(out, `"outcome": "confirmed"`) {
+		t.Fatalf("unpin of an adopted pin: exit %d: %s", code, out)
+	}
+	if n := p.pushes(t, p.config); n != 2 {
+		t.Fatalf("%d configuration pushes, want the pin's and the way back", n)
+	}
+	if code, out := p.adapter(t, nil, "read", "pin"); code != 0 || strings.TrimSpace(out) != base {
+		t.Fatalf("after the way back the configuration pins %q: exit %d", out, code)
+	}
+}
+
+// A pin whose push never reached the remote is planned again under the same operation once the configuration has
+// moved on. Once it is pushed, the same operation finds that plan and writes nothing more.
+func TestReleaseAdapterReplansUnpushedPin(t *testing.T) {
+	t.Parallel()
+	p, base := newAdapterProject(t)
+	soon := time.Now().Add(5 * time.Minute)
+	next := p.commit(t, p.work, "list.txt", "one\ntwo\n", "-S")
+	if code, out := p.adapter(t, adapterEnv("release", soon, `[`+
+		`{"kind":"git-ref","id":"main","expect":"`+base+`","desired":"`+next+`"},`+
+		`{"kind":"git-ref","id":"v0.2.0","expect":"absent","desired":"`+next+`"}]`),
+		"source", "Keep the list", "One fix"); code != 0 {
+		t.Fatalf("source: exit %d: %s", code, out)
+	}
+
+	// The helper dies at the push, before anything reaches the configuration remote.
+	killed := append(adapterEnv("pin", soon, pinChange(base, next)), "AT_PUSH=kill-before")
+	if code, out := p.adapter(t, killed, "pin"); code != exitKilled {
+		t.Fatalf("killed pin: exit %d: %s", code, out)
+	}
+	if n := p.pushes(t, p.config); n != 0 {
+		t.Fatalf("%d configuration pushes before the retry", n)
+	}
+	p.elsewhere(t, p.config, "host.nix", "{ }\n")
+
+	retry := adapterEnv("pin", time.Now().Add(5*time.Minute), pinChange(base, next))
+	if code, out := p.adapter(t, retry, "pin"); code != 0 || !strings.Contains(out, `"outcome": "confirmed"`) {
+		t.Fatalf("retry: exit %d: %s", code, out)
+	}
+	if n := p.pushes(t, p.config); n != 2 {
+		t.Fatalf("%d configuration pushes, want the other writer's and one pin", n)
+	}
+	if code, out := p.adapter(t, nil, "read", "pin"); code != 0 || strings.TrimSpace(out) != next {
+		t.Fatalf("the configuration pins %q: exit %d", out, code)
+	}
+
+	again := adapterEnv("pin", time.Now().Add(5*time.Minute), pinChange(base, next))
+	if code, out := p.adapter(t, again, "pin"); code != 0 || !strings.Contains(out, `"origin": "reconciled"`) {
+		t.Fatalf("repeat after the push: exit %d: %s", code, out)
+	}
+	if n := p.pushes(t, p.config); n != 2 {
+		t.Fatalf("%d configuration pushes after a repeat, want two", n)
+	}
+}

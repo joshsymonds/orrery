@@ -3,7 +3,9 @@
 # Tests scripts/test-budget.sh with synthetic records and baselines, so no Go runs: which packages are reported and how
 # the line reads, the 15% and 5 cpu-s allowances, past twice the baseline reported with exit 0, a package with no
 # baseline, malformed input, --lines writing the printed lines to a file, `update` keeping each package's lowest run, and
-# `inputs` and `runs` attributing test runs to the tree they tested.
+# `inputs` and `runs` attributing test runs to the tree they tested. The last cases run `just test-budget-update` itself,
+# from this repository's justfile, in a scratch project whose go is a stub: the baseline it writes, what it reports, a
+# failing run that leaves the baseline alone, and the inputs of the commit that takes the new baseline.
 #
 # Usage: scripts/test-budget-test.sh   (exits 0 when every case passes)
 
@@ -180,46 +182,91 @@ rc=0
 check "update from a malformed record exits 1 and leaves the baseline as it was" \
     "$rc:$(cmp -s "$root/kept.json" "$root/updated.json" && echo same)" "1:same"
 
-# A budget refresh runs the whole suite twice. What it ran, and on which inputs, has to be readable afterwards, so that
-# the commit that takes the new baseline needs no other run to show it. A fake go counts the runs.
+# A budget refresh is `just test-budget-update`: it runs the whole suite twice and keeps each package's lower run. The test
+# runs that recipe, from this repository's justfile, in a scratch project whose go is a stub on PATH. The stub appends
+# the CPU lines each run is set up with, so the baseline, the report and the inputs it names are exact. A run that
+# fails stops the refresh and leaves the baseline as it was.
+here=$(dirname "$budget")
 project="$root/project"
-mkdir -p "$project/scripts" "$project/testdata" "$project/pkg" "$root/bin"
-cp "$budget" "$project/scripts/test-budget.sh"
+state="$root/state"
+mkdir -p "$project/scripts" "$project/testdata" "$project/pkg/sub" "$root/bin" "$state"
+cp "$budget" "$here/test-deadline.sh" "$project/scripts/"
+cp "$here/../justfile" "$project/justfile"
+printf '#!/usr/bin/env bash\nexec bash "$@"\n' >"$project/scripts/in-devenv"
+chmod +x "$project/scripts/in-devenv"
+cat >"$root/bin/go" <<'EOF'
+#!/usr/bin/env bash
+# A stub go for the budget refresh. `go run` (the reapers) does nothing. Each `go test` counts itself, records its
+# arguments, appends the CPU lines its run was set up with to the record test-deadline.sh names, and exits with the
+# status it was set up with.
+set -u
+state=$STUB_STATE
+case "${1:-}" in
+run) exit 0 ;;
+test)
+    n=$(( $(cat "$state/tests" 2>/dev/null || echo 0) + 1 ))
+    echo "$n" >"$state/tests"
+    echo "$*" >>"$state/args"
+    cat "$state/cpu$n" >>"$ORRERY_TEST_CPU_FILE"
+    exit "$(cat "$state/exit$n" 2>/dev/null || echo 0)"
+    ;;
+*) echo "stub go: unexpected $*" >&2; exit 2 ;;
+esac
+EOF
+chmod +x "$root/bin/go"
+printf 'pkg 2.000\npkg/sub 3.000\n' >"$state/cpu1"
+printf 'pkg 1.500\npkg/sub 4.000\n' >"$state/cpu2"
 printf 'package pkg\n' >"$project/pkg/pkg.go"
+printf 'package sub\n' >"$project/pkg/sub/sub.go"
 printf '{"pkg": 1}\n' >"$project/testdata/test-budget.json"
 printf 'ignored\n' >"$project/.gitignore"
 tracked() { git -C "$project" -c user.name=Test -c user.email=test@example.test -c commit.gpgsign=false "$@"; }
 tracked init -q
 tracked add -A
 tracked commit -qm Initial
-own="$project/scripts/test-budget.sh"
-cat >"$root/bin/go" <<'EOF'
-#!/usr/bin/env bash
-echo run >>"${0%/bin/go}/go-runs"
-printf 'pkg 2\npkg/sub 3\n' >>"$ORRERY_TEST_CPU_FILE"
-EOF
-chmod +x "$root/bin/go"
 
+# The runs test the working tree, so an edit that is not committed is part of their inputs.
 printf 'package pkg // edited, not committed\n' >"$project/pkg/pkg.go"
-inputs=$("$own" inputs)
-for n in 1 2; do ORRERY_TEST_CPU_FILE="$root/refresh$n" "$root/bin/go" test ./...; done
-"$own" update "$project/testdata/test-budget.json" "$root/refresh1" "$root/refresh2" >/dev/null
-check "a refresh counts the runs nested in it and names their inputs" \
-    "$(grep -c run "$root/go-runs"):$("$own" runs "$inputs" "$root/refresh1" "$root/refresh2")" \
-    "2:test-budget: 2 test runs, 4 package binaries, on inputs $inputs"
+inputs=$("$project/scripts/test-budget.sh" inputs)
+recipe() { (cd "$project" && env PATH="$root/bin:$PATH" STUB_STATE="$state" just "$@"); }
+rc=0
+recipe test-budget-update >"$root/refresh.out" 2>"$root/refresh.err" || rc=$?
+check "the refresh recipe exits 0" "$rc" 0
+check "the refresh recipe runs go test twice, each over ./... with -race" \
+    "$(cat "$state/tests"):$(grep -c -- '-race.*\./\.\.\.$' "$state/args")" "2:2"
+check "the refresh recipe says what it wrote and what its two runs tested" "$(cat "$root/refresh.out")" \
+    "test-budget: wrote 2 packages to testdata/test-budget.json
+test-budget: 2 test runs, 4 package binaries, on inputs $inputs"
+check "the baseline is the lower of the two runs, per package" \
+    "$(jq -c 'map_values(. + 0)' "$project/testdata/test-budget.json")" '{"pkg":1.5,"pkg/sub":3}'
 before="$(git -C "$project" status --porcelain):$(git -C "$project" count-objects)"
-"$own" inputs >/dev/null
+"$project/scripts/test-budget.sh" inputs >/dev/null
 check "naming the inputs changes neither the index nor the repository" \
     "$(git -C "$project" status --porcelain):$(git -C "$project" count-objects)" "$before"
 printf 'noise\n' >"$project/ignored"
 tracked add -A
 tracked commit -qm "Refresh the baseline"
-check "the commit that takes the new baseline has the inputs that were tested" "$("$own" inputs HEAD)" "$inputs"
-earlier=$("$own" inputs HEAD~1)
+check "the commit that takes the new baseline has the inputs that were tested" \
+    "$("$project/scripts/test-budget.sh" inputs HEAD)" "$inputs"
+earlier=$("$project/scripts/test-budget.sh" inputs HEAD~1)
 check "the commit before it has others" "$([ -n "$earlier" ] && [ "$earlier" != "$inputs" ] && echo others)" others
+
+# A run that fails stops the refresh before the baseline is written.
+cp "$project/testdata/test-budget.json" "$root/kept.json"
+rm -f "$state/tests" "$state/args"
+echo 1 >"$state/exit2"
+rc=0
+recipe test-budget-update >/dev/null 2>"$root/fail.err" || rc=$?
+check "a run that fails exits with its status and leaves the baseline as it was" \
+    "$rc:$(cmp -s "$root/kept.json" "$project/testdata/test-budget.json" && echo same)" "1:same"
+check "a run that fails is named, and the baseline is said to be unchanged" \
+    "$(grep -c -F 'test-budget-update: run 2 failed (exit 1); testdata/test-budget.json is unchanged' "$root/fail.err")" 1
+rm -f "$state/exit2"
+
+# An edit during the runs leaves them attributed to no inputs.
 printf 'a new file\n' >"$project/pkg/fixture"
 check "an edit during the runs leaves them attributed to no inputs" \
-    "$("$own" runs "$inputs" "$root/refresh1")" \
+    "$("$project/scripts/test-budget.sh" runs "$inputs" "$state/cpu1")" \
     "test-budget: 1 test run, 2 package binaries, on inputs that changed meanwhile"
 
 if [ "$failures" -ne 0 ]; then

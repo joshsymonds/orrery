@@ -50,14 +50,18 @@ cover:
     # a run that fails or times out leaves them on disk.
     artifacts="$PWD/test-artifacts"
     rm -rf "$artifacts" && mkdir "$artifacts"
-    # scripts/test-deadline.sh appends each package's CPU seconds to the record, checked against the baseline below.
+    # scripts/test-deadline.sh appends each package's CPU seconds to the record of its go test call, one record per call:
+    # the records are joined for the check below, and runs counts the calls.
     record="$artifacts/test-budget.record"
-    : >"$record"
     inputs=$(scripts/test-budget.sh inputs)
+    calls=0
     run_coverage() {
-        local profile=$1
+        local profile=$1 call_record
         shift
-        env -u TMUX -u TMUX_PANE TMPDIR=/var/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" scripts/test-deadline.sh go test -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$profile" -artifacts -outputdir "$artifacts" "$@" || rc=$?
+        calls=$((calls + 1))
+        call_record="$artifacts/test-budget.call$calls.record"
+        : >"$call_record"
+        env -u TMUX -u TMUX_PANE TMPDIR=/var/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$call_record" scripts/test-deadline.sh go test -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$profile" -artifacts -outputdir "$artifacts" "$@" || rc=$?
     }
     if [[ ${GITHUB_ACTIONS:-} == true ]]; then
         # One integration binary can exceed the hang guard on a hosted runner.
@@ -114,8 +118,10 @@ cover:
 
     # One line per package over its CPU budget. The check is advisory and exits 0 whatever the lines say. The lines go
     # to test-artifacts/test-budget.lines too, which check prints again as its last output.
+    cat "$artifacts"/test-budget.call*.record >"$record"
+    call_records=("$artifacts"/test-budget.call*.record)
     scripts/test-budget.sh check --lines "$artifacts/test-budget.lines" "$record"
-    scripts/test-budget.sh runs "$inputs" "$record" | tee -a "$artifacts/test-budget.lines"
+    scripts/test-budget.sh runs "$inputs" "${call_records[@]}" | tee -a "$artifacts/test-budget.lines"
 
 # Lint the protobuf contract in proto/.
 proto-lint:

@@ -146,9 +146,14 @@ plan and its push. It has the exit codes above.
 |---|---|---|
 | `suitable REVISION`, `prepare PROPOSAL` | Nothing remote | The policy's [`integrator`](shipping-acceptance.md#a-commit-that-the-project-prepared): whether a bound signer signed the commit, and the signed commit for a proposal |
 | `source TITLE REASON` | `git-ref:main` and `git-ref:vX.Y.Z`, both to the accepted commit, the tag from `absent` | Publishes both. `--decided-by owner` before the command records who chose the version. |
-| `pin` | `pin:orrery`, from one source revision to another | Pins a release that this host published |
-| `unpin REASON` | `pin:orrery`, back | Takes the pin's own change back in a new commit. Later configuration changes stay. |
+| `pin` | `pin:orrery`, from one source revision to another | Pins a release. This host's own plan is used when there is one. Otherwise the release is adopted from the remotes, which must hold a version tag that names the commit and is signed by a bound signer, the commit signed by a bound signer, and the commit on main. |
+| `unpin REASON` | `pin:orrery`, back | Takes the pin's own change back in a new commit. Later configuration changes stay. A pin that another writer made is adopted from the configuration remote, when the first commit of the run that pins it is signed by a bound signer and its parent pins the earlier revision. |
 | `read main`, `read tag vX.Y.Z`, `read pin` | Nothing remote | The commit that main or the tag names, or that the configuration pins. An absent tag prints nothing. `read main` also copies main to `refs/remotes/release/main` of the project's repository, and so does a confirmed `source`. |
+
+**A retry** of `pin` or `unpin` under the same operation finds the latest plan of that operation. It gets a new plan only
+when all of these hold: nothing was pushed by the earlier plan (none of its refs holds its desired value), the remote
+has moved on (its state is `drifted`), the plan was not confirmed, and the pin still has the revision that the
+operation expects. A plan that was pushed, or is still valid, is reused as before.
 
 The identity of the pin is the pinned revision, not the configuration commit. A plan can state it before the commit
 exists, and `unpin` is a real restoration on a configuration that has moved on. Its action is `restore`, which a grant to
@@ -204,5 +209,9 @@ helper was written, and is not a test.
 - A switch in those tests evaluates the configuration and reads the revision it would install. No NixOS system is built.
 - `internal/integration/delivery_release_test.go` runs `orrery-release` through a private daemon: a signed combination, its
   own Review, the push, the pin, a failed canary, the warning and the separately permitted way back. Its hosts are files.
+  `TestReleaseAdapterAdoptsPublishedRelease` refuses an unsigned tag, a commit beside main and a commit by an unbound
+  signer, adopts a release that another writer published, and takes its pin back after the store's plans are gone.
+  `TestReleaseAdapterReplansUnpushedPin` kills a pin before its push, moves the configuration, and retries under the
+  same operation. It pushes once, and a repeat writes nothing.
 - The remote compares old values for one push. If another writer moves a ref and moves it back, that is not noticed.
 - Nothing prunes the store.
