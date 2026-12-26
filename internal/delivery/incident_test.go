@@ -309,6 +309,7 @@ func (d *deaf) Raise(ctx context.Context, a alertinbox.Alert, settled func()) er
 
 // A crash before or after the inbox took the alert leaves exactly one.
 func TestCrashAroundTheAlert(t *testing.T) {
+	t.Parallel()
 	for name, after := range map[string]bool{"before the inbox": false, "after the inbox": true} {
 		t.Run(name, func(t *testing.T) {
 			y := newYard(t)

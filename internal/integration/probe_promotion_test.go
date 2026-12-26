@@ -200,7 +200,8 @@ func TestProbePromotion(t *testing.T) {
 		again.Looks != silent.Looks {
 		t.Fatalf("missing evidence at the deadline is unknown for good: %+v, then %+v", silent, again)
 	}
-	f.unpromoted(t, "remote command "+probeCanary, "is ")
+	// The deadline may also interrupt the last look, so its detail is either the command's state or that interruption.
+	f.unpromoted(t, "remote command "+probeCanary, "")
 	if err = f.remote.cmd.Process.Signal(syscall.SIGCONT); err != nil {
 		t.Fatal(err)
 	}

@@ -113,6 +113,7 @@ func TestFirstLaneWakeIsKept(t *testing.T) {
 
 // Work waits under a policy that cannot be used, and its owner learns why.
 func TestLaneReportsUnusablePolicy(t *testing.T) {
+	t.Parallel()
 	for want, change := range map[string]func(map[string]any){
 		"patience": func(p map[string]any) { p["patience"] = 5 },
 		"zone": func(p map[string]any) {
@@ -557,6 +558,7 @@ func TestGrantNarrowsAWaitingRelease(t *testing.T) {
 // Two Designs that accepted one commit ship apart when one Release cannot
 // serve both.
 func TestSharedCommitForDifferentUses(t *testing.T) {
+	t.Parallel()
 	for name, edit := range map[string]func(y *yard) func(*v1.Design){
 		"destinations": func(y *yard) func(*v1.Design) { return y.to("app", "rest") },
 		"artifacts": func(*yard) func(*v1.Design) {

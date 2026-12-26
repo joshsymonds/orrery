@@ -339,6 +339,7 @@ func TestShipperCorrectsWithoutReplay(t *testing.T) {
 // The same write answers two requests differently. A third edit needs one
 // look at the text and no more.
 func TestShipperAnswersTheRequest(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		claim *v1.ReleaseClaim
 		probe []string
@@ -423,6 +424,7 @@ func (y *yard) waits(event string, until time.Time) {
 // One brief meets different conditions on the canary. Each probe reads a file
 // that the condition wrote, and only the healthy rollout reaches the rest.
 func TestShipperPromotesOnlyHealthy(t *testing.T) {
+	t.Parallel()
 	const reads = `test -e "$0" || exit 75; grep -q ok "$0"`
 	for name, c := range map[string]struct {
 		baseline, registered, remote string

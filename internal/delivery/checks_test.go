@@ -27,8 +27,15 @@ type checkFixture struct {
 	runs   string
 }
 
-// newCheckFixture makes the check append a line to runs, then run script.
-func newCheckFixture(t *testing.T, script string, intervals clock.Clock) *checkFixture {
+// newCheckFixture makes the check append a line to runs, then run script. Its test runs beside others.
+func newCheckFixture(t *testing.T, script string) *checkFixture {
+	t.Helper()
+	t.Parallel()
+	return newSerialCheckFixture(t, script, nil)
+}
+
+// newSerialCheckFixture is for a test that sets the environment of its workers.
+func newSerialCheckFixture(t *testing.T, script string, intervals clock.Clock) *checkFixture {
 	t.Helper()
 	dir := t.TempDir()
 	repo := filepath.Join(dir, "repo")
@@ -205,7 +212,7 @@ func (f *checkFixture) captureOutcome(t *testing.T) *v1.Observation {
 }
 
 func TestFailedCaptureIsNotRepeated(t *testing.T) {
-	f := newCheckFixture(t, "echo reason\nexit 9", nil)
+	f := newCheckFixture(t, "echo reason\nexit 9")
 	f.startCapture(t)
 	for range 2 {
 		f.settle(t)
@@ -222,7 +229,7 @@ func TestFailedCaptureIsNotRepeated(t *testing.T) {
 }
 
 func TestNoCandidateCommandOnUpgrade(t *testing.T) {
-	f := newCheckFixture(t, "true", nil)
+	f := newCheckFixture(t, "true")
 	s := f.state(t)
 	a := f.newCheck(s, s.Candidates[0], "check/fixed/0", "")
 	if err := f.save(t.Context(), s); err != nil {
@@ -240,7 +247,7 @@ func TestNoCandidateCommandOnUpgrade(t *testing.T) {
 // The command's result is known, so a failed write of it never runs the
 // command again, however often the write fails.
 func TestCaptureResultOutlivesFailedWrites(t *testing.T) {
-	f := newCheckFixture(t, "echo seen\nexit 3", nil)
+	f := newCheckFixture(t, "echo seen\nexit 3")
 	f.startCapture(t)
 	ran := func(store.Call) bool { _, err := os.Stat(f.runs); return err == nil }
 	for range 2 {
@@ -289,7 +296,7 @@ func TestCaptureDeadline(t *testing.T) {
 			held <- conn
 		}
 	}()
-	f := newCheckFixture(t, "echo partial\npython3 -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); "+
+	f := newSerialCheckFixture(t, "echo partial\npython3 -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); "+
 		"s.connect(sys.argv[1]); s.recv(1)' '"+socket+"'", driven)
 	f.startCapture(t)
 	if err = f.reconcile(t.Context(), "example"); err != nil {
@@ -343,7 +350,7 @@ func TestCaptureDeadline(t *testing.T) {
 }
 
 func TestLegacySetupCannotRun(t *testing.T) {
-	f := newCheckFixture(t, "true", nil)
+	f := newCheckFixture(t, "true")
 	repo := f.state(t).agreement().Repository
 	if err := exec.CommandContext(t.Context(), "git", "-C", repo, "config", "--local", "orrery.checkSetup", "exit 17").
 		Run(); err != nil {

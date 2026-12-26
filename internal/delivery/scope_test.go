@@ -41,6 +41,7 @@ func (y *yard) closes(id string, m *v1.Fulfillment) error {
 // The stated decision governs, even when every Change targets Accepted. The
 // Design that states none is the control: it keeps the older meaning.
 func TestPublicationDecisionGoverns(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		stated v1.Publication
 		owed   bool
@@ -319,6 +320,7 @@ func (y *yard) fleet(combined bool) string {
 // One Design stops waiting for the absent host and closes. The other one keeps
 // its authority and gets exactly one switch there.
 func TestIndependentScope(t *testing.T) {
+	t.Parallel()
 	for name, combined := range map[string]bool{"one revision": false, "a combination": true} {
 		t.Run(name, func(t *testing.T) {
 			y := newYard(t)
@@ -384,6 +386,7 @@ func TestIndependentScope(t *testing.T) {
 // Work that is owed and cannot be published is investigated once, by a Shipper
 // that can write nothing. The unstated Design is the control.
 func TestOwedWorkIsInvestigated(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		lane   bool
 		stated v1.Publication
@@ -601,6 +604,7 @@ func TestAmendmentKeepsTheDecision(t *testing.T) {
 // What an investigation planned and read serves the publication that follows, whether the Release goes on or the queue
 // takes the Candidate. The guide has changed on main meanwhile, and only a refresh would adopt that.
 func TestInvestigationServesItsPublication(t *testing.T) {
+	t.Parallel()
 	for _, queued := range []bool{false, true} {
 		t.Run(map[bool]string{false: "same Release", true: "in a batch"}[queued], func(t *testing.T) {
 			y := newYard(t)

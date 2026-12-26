@@ -40,6 +40,7 @@ const shippedList = "#!/bin/sh\necho '[]'\n"
 
 func newYard(t *testing.T) *yard {
 	t.Helper()
+	t.Parallel()
 	y := &yard{t: t, dir: t.TempDir()}
 	y.repo = filepath.Join(y.dir, "repo")
 	if err := os.Mkdir(y.repo, 0o700); err != nil {
@@ -515,6 +516,7 @@ func TestLaneBuildsOnce(t *testing.T) {
 }
 
 func TestLaneWithoutExecutable(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		artifact map[string]any
 		trusted  string

@@ -283,6 +283,7 @@ func TestAwayDestinationIsReachedLater(t *testing.T) {
 // An optional destination that returns after the Release obeys the grants,
 // windows and holds of that moment, and has whatever it had when it left.
 func TestOptionalDestinationReturns(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct{ combined, revoked bool }{
 		"singleton": {}, "revoked": {revoked: true}, "combination": {combined: true},
 	} {

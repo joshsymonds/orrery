@@ -50,8 +50,8 @@ func (p *placedSession) StartStep(_ context.Context, step enginehost.StepSession
 	return context.Canceled
 }
 
-func TestPlacementFleetRoles(t *testing.T) {
-	f := newCheckFixture(t, "true", nil)
+func TestPlacementFleetRoles(t *testing.T) { //nolint:tparallel // The subtests take turns with one fixture.
+	f := newCheckFixture(t, "true")
 	fleet := fleettest.Start(t, "build")
 	f.root = filepath.Join(fleet.Roots["build"], "delivery")
 	s := f.state(t)
@@ -180,7 +180,7 @@ func (f *checkFixture) checkPlacedReturn(t *testing.T, s *state, e *v1.Invocatio
 }
 
 func TestPlacementPreparedReviewer(t *testing.T) {
-	f := newCheckFixture(t, "true", nil)
+	f := newCheckFixture(t, "true")
 	s := f.state(t)
 	ctx := t.Context()
 	f.steps = placementSteps(hostexec.Map{"build": hostexec.NewLocal()})
@@ -233,7 +233,7 @@ func TestPlacementPreparedReviewer(t *testing.T) {
 }
 
 func TestPlacementSharedReview(t *testing.T) {
-	f := newCheckFixture(t, "true", nil)
+	f := newCheckFixture(t, "true")
 	s := f.state(t)
 	ctx := t.Context()
 	f.steps = placementSteps(hostexec.Map{"build": hostexec.NewLocal()})
@@ -309,7 +309,7 @@ func TestPlacementSharedReview(t *testing.T) {
 }
 
 func TestPlacementTagCleanup(t *testing.T) {
-	f := newCheckFixture(t, "true", nil)
+	f := newCheckFixture(t, "true")
 	s := f.state(t)
 	ctx := t.Context()
 	repo, base := s.agreement().Repository, s.agreement().Base
