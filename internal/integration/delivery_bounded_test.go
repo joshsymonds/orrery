@@ -618,14 +618,8 @@ func boundedAssembly(t *testing.T, mixed bool) {
 	}
 }
 
-func TestReviewInterfacePlanning(t *testing.T) {
-	for _, extra := range []bool{false, true} {
-		t.Run(
-			map[bool]string{false: "covered", true: "uncovered"}[extra],
-			func(t *testing.T) { reviewInterface(t, extra) },
-		)
-	}
-}
+func TestReviewInterfacePlanning(t *testing.T)          { reviewInterface(t, false) }
+func TestReviewInterfacePlanningUncovered(t *testing.T) { reviewInterface(t, true) }
 
 func reviewInterface(t *testing.T, extra bool) {
 	t.Helper()
@@ -702,114 +696,114 @@ PY`)
 	reviewWork(t, p, p.inspect(t, 0).Design, map[string]int{"mapping": 1, "discovery": count, "materiality": 1})
 }
 
-func TestBoundedExperiment(t *testing.T) {
-	for _, outcome := range []string{"dismiss", "gap"} {
-		t.Run(outcome, func(t *testing.T) {
-			p := boundedProject(t)
-			daemon := p.startOrreryd(t, true)
-			defer func() { wantExit(t, daemon.stop(t), 0) }()
-			peers := wave(t, p, p.repair(t))
-			for n, id := range []string{"first", "variant", "other", "advice"} {
-				peers[n].act(
-					t,
-					id,
-					"claim",
-					fields{"rating": reviewRating(), "failure": id, "anchor": "list", "reproduce": "./list"},
-				)
-				peers[n].finish(t, "done", "source trace")
-			}
-			peers[4].finish(t, "done", "covered")
-			m := p.next(t, "Reviewer", "materiality")
-			for _, id := range []string{"first", "variant", "other", "advice"} {
-				item := fields{
-					"rating":   reviewRating(),
-					"finding":  id,
-					"result":   "observe",
-					"evidence": "measure rendering and trailing newline",
-				}
-				if id == "variant" {
-					item["sameAs"] = "first"
-				}
-				if id == "other" {
-					item["result"] = "investigate"
-					item["evidence"] = "Trace the newline path"
-				}
-				if id == "advice" {
-					item["result"] = "dismiss"
-				}
-				m.act(t, "impact-"+id, "verdict", item)
-			}
-			m.finish(t, "done", "two material questions")
-			{
-				v := p.next(t, "Reviewer", "verification")
-				id := "other"
-				if !strings.Contains(v.Prompt, "Trace the newline path") || strings.Contains(v.Prompt, "ID first ") {
-					t.Fatal(v.Prompt)
-				}
-				v.act(
-					t,
-					"question-"+id,
-					"verdict",
-					fields{
-						"finding":  id,
-						"result":   "observe",
-						"evidence": "Measure actual rendering for empty input and check trailing newline.",
-					},
-				)
-				v.finish(t, "done", "needs measurement")
-			}
-			e := p.next(t, "Reviewer", "experiment")
-			e.run(
-				t,
-				fields{
-					"tool": "delivery_act",
-					"input": fields{
-						"operationId": "invent",
-						"designId":    "list",
-						"generation":  1,
-						"verdict":     fields{"finding": "first", "result": "observed", "evidence": "green"},
-					},
-				},
-				false,
-			)
-			receipt := e.example(t, "measure", []string{"./list"}, 0, "[]")
-			for _, id := range []string{"first", "other"} {
-				e.act(t, "measured-"+id, "verdict", fields{"finding": id, "result": "observed", "evidence": receipt})
-			}
-			e.finish(t, "done", "one measurement")
-			a := p.next(t, "Reviewer", "assessment")
-			result := a.run(
-				t,
-				fields{"tool": "delivery_inspect", "input": fields{"designId": "list", "part": "observations"}},
-				true,
-			)
-			if !strings.Contains(result, "measure") || !strings.Contains(result, "green") {
-				t.Fatal(result)
-			}
-			for _, id := range []string{"first", "other"} {
-				a.act(
-					t,
-					"resolve-"+id,
-					"verdict",
-					fields{"finding": id, "rating": reviewRating(), "result": outcome, "evidence": "measure"},
-				)
-			}
-			a.finish(t, "done", "adjudicated")
-			work := map[string]int{
-				"discovery":    5,
-				"materiality":  1,
-				"verification": 1,
-				"experiment":   1,
-				"assessment":   1,
-			}
-			if outcome == "gap" {
-				p.next(t, "Director", "Review incomplete")
-				reviewWork(t, p, p.inspect(t, 0).Design, work)
-				return
-			}
-			reviewWork(t, p, p.fulfill(t, p.ship(t)), work)
-		})
+func TestBoundedExperiment(t *testing.T)    { boundedExperiment(t, "dismiss") }
+func TestBoundedExperimentGap(t *testing.T) { boundedExperiment(t, "gap") }
+
+func boundedExperiment(t *testing.T, outcome string) {
+	t.Helper()
+	p := boundedProject(t)
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	peers := wave(t, p, p.repair(t))
+	for n, id := range []string{"first", "variant", "other", "advice"} {
+		peers[n].act(
+			t,
+			id,
+			"claim",
+			fields{"rating": reviewRating(), "failure": id, "anchor": "list", "reproduce": "./list"},
+		)
+		peers[n].finish(t, "done", "source trace")
 	}
+	peers[4].finish(t, "done", "covered")
+	m := p.next(t, "Reviewer", "materiality")
+	for _, id := range []string{"first", "variant", "other", "advice"} {
+		item := fields{
+			"rating":   reviewRating(),
+			"finding":  id,
+			"result":   "observe",
+			"evidence": "measure rendering and trailing newline",
+		}
+		if id == "variant" {
+			item["sameAs"] = "first"
+		}
+		if id == "other" {
+			item["result"] = "investigate"
+			item["evidence"] = "Trace the newline path"
+		}
+		if id == "advice" {
+			item["result"] = "dismiss"
+		}
+		m.act(t, "impact-"+id, "verdict", item)
+	}
+	m.finish(t, "done", "two material questions")
+	{
+		v := p.next(t, "Reviewer", "verification")
+		id := "other"
+		if !strings.Contains(v.Prompt, "Trace the newline path") || strings.Contains(v.Prompt, "ID first ") {
+			t.Fatal(v.Prompt)
+		}
+		v.act(
+			t,
+			"question-"+id,
+			"verdict",
+			fields{
+				"finding":  id,
+				"result":   "observe",
+				"evidence": "Measure actual rendering for empty input and check trailing newline.",
+			},
+		)
+		v.finish(t, "done", "needs measurement")
+	}
+	e := p.next(t, "Reviewer", "experiment")
+	e.run(
+		t,
+		fields{
+			"tool": "delivery_act",
+			"input": fields{
+				"operationId": "invent",
+				"designId":    "list",
+				"generation":  1,
+				"verdict":     fields{"finding": "first", "result": "observed", "evidence": "green"},
+			},
+		},
+		false,
+	)
+	receipt := e.example(t, "measure", []string{"./list"}, 0, "[]")
+	for _, id := range []string{"first", "other"} {
+		e.act(t, "measured-"+id, "verdict", fields{"finding": id, "result": "observed", "evidence": receipt})
+	}
+	e.finish(t, "done", "one measurement")
+	a := p.next(t, "Reviewer", "assessment")
+	result := a.run(
+		t,
+		fields{"tool": "delivery_inspect", "input": fields{"designId": "list", "part": "observations"}},
+		true,
+	)
+	if !strings.Contains(result, "measure") || !strings.Contains(result, "green") {
+		t.Fatal(result)
+	}
+	for _, id := range []string{"first", "other"} {
+		a.act(
+			t,
+			"resolve-"+id,
+			"verdict",
+			fields{"finding": id, "rating": reviewRating(), "result": outcome, "evidence": "measure"},
+		)
+	}
+	a.finish(t, "done", "adjudicated")
+	work := map[string]int{
+		"discovery":    5,
+		"materiality":  1,
+		"verification": 1,
+		"experiment":   1,
+		"assessment":   1,
+	}
+	if outcome == "gap" {
+		p.next(t, "Director", "Review incomplete")
+		reviewWork(t, p, p.inspect(t, 0).Design, work)
+		return
+	}
+	reviewWork(t, p, p.fulfill(t, p.ship(t)), work)
 }
 
 func TestConvergencePackets(t *testing.T) {
