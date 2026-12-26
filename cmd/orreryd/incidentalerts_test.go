@@ -1,10 +1,14 @@
 package main
 
 import (
+	"context"
+	"errors"
+	"log/slog"
 	"path/filepath"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/alertinbox"
+	"github.com/joshsymonds/orrery/internal/clientinbox"
 	"github.com/joshsymonds/orrery/internal/deskstream"
 	"github.com/joshsymonds/orrery/internal/notice"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -60,5 +64,64 @@ func TestIncidentAlertsReachTheDeskOnce(t *testing.T) {
 	}
 	if open := f.openAlerts(); len(open) != 1 || open[0].ID != "n-elsewhere" {
 		t.Errorf("open alerts = %v, want n-elsewhere alone", open)
+	}
+}
+
+// failOnce is a client inbox queue whose first Queue call fails, so a raise is cut short after its alert is recorded.
+type failOnce struct {
+	queueOf
+	failed bool
+}
+
+// queueOf is the client inbox queue, embedded so that failOnce keeps its other methods.
+type queueOf = clientinbox.Queue
+
+func (q *failOnce) Queue(ctx context.Context, device string, kind clientinbox.ItemKind, item string) (int64, error) {
+	if !q.failed {
+		q.failed = true
+		return 0, errors.New("queue cut short")
+	}
+	return q.queueOf.Queue(ctx, device, kind, item)
+}
+
+// TestIncidentAlertReachesTheDeskWhenRaiseIsCutShort checks that a raise cut short after its alert is recorded still
+// tells the open desks when the controller's next pass raises the same alert.
+func TestIncidentAlertReachesTheDeskWhenRaiseIsCutShort(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "orrery.db")
+	storetest.Seed(t, path)
+	st, err := store.Open(t.Context(), path)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() {
+		if closeErr := st.Close(); closeErr != nil {
+			t.Errorf("close store: %v", closeErr)
+		}
+	})
+	f := newInboxFixture(t, st)
+	f.subscribe()
+	flaky := &failOnce{queueOf: f.queue}
+	inbox := alertinbox.New(alertinbox.Config{
+		Host: inboxHost, Registry: f.registry, Queue: flaky, Users: f.users, Store: st, Relay: f.relay,
+		Now: f.clock.Now, After: f.clock.After, Logger: slog.New(slog.DiscardHandler),
+	})
+	if err = inbox.Start(t.Context()); err != nil {
+		t.Fatalf("start inbox: %v", err)
+	}
+	t.Cleanup(inbox.Close)
+	desk := &deskNotices{}
+	alerts := incidentAlerts{Inbox: inbox, store: st, desk: desk}
+	stop := alertinbox.Alert{
+		ID: "n-cut", Key: notice.Key{Alert: "release/list"}, State: "firing", Title: "Release stopped", Body: "why",
+	}
+	if err = alerts.Raise(t.Context(), stop, func() {}); err == nil {
+		t.Fatal("first raise succeeded, want the queue failure")
+	}
+	if err = alerts.Raise(t.Context(), stop, func() {}); err != nil {
+		t.Fatalf("retry: %v", err)
+	}
+	if len(desk.got) != 1 || desk.got[0].Title != "Release stopped" {
+		t.Errorf("desk notices = %v, want the stop once after the retry", desk.got)
 	}
 }
