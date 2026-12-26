@@ -515,6 +515,7 @@ type roleCall struct {
 // roleCalls returns one call for each part delivery_inspect reads and one for each action delivery_act takes.
 func roleCalls(t *testing.T) []roleCall {
 	t.Helper()
+	// The parts are written out, and their count is fixed here, so that a part missing from the list fails the test.
 	parts := []string{
 		"index",
 		"agreement",
@@ -524,12 +525,19 @@ func roleCalls(t *testing.T) []roleCall {
 		"history",
 		"diff",
 		"releases",
+		"shipping",
+		"guidance",
+		"source",
+		"search",
 		"attempt",
 		"batch",
 		"environment",
-		"shipping",
-		"guidance",
 		"acceptance",
+		"assurance",
+	}
+	const wantParts = 17
+	if len(parts) != wantParts {
+		t.Fatalf("roleCalls lists %d parts, want %d: every part delivery_inspect reads", len(parts), wantParts)
 	}
 	calls := make(
 		[]roleCall,
