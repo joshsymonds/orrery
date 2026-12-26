@@ -93,32 +93,9 @@ func awaitResult(t *testing.T, done <-chan error) error {
 	}
 }
 
-// TestCheckSelectionAwayHostWaitsAndReportsAway shows that a scheduled run on a host that does not answer is held, not
-// launched elsewhere or against its directory: the check waits on the host's reach, and when its context ends first it
-// reports the host as not answering, wrapping ErrHostUnreachable.
-func TestCheckSelectionAwayHostWaitsAndReportsAway(t *testing.T) {
-	t.Parallel()
-	away := newScheduleAwayHost()
-	m := newPlacementManager(t, away)
-	selection := schedule.Selection{Host: scheduleAwayName, Dir: t.TempDir()}
-
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	done := checkInBackground(ctx, m, selection)
-	awaitSignal(t, away.reached)
-	cancel()
-
-	err := awaitResult(t, done)
-	if !errors.Is(err, ErrHostUnreachable) {
-		t.Fatalf("CheckSelection = %v, want an error matching ErrHostUnreachable", err)
-	}
-	if want := "host " + scheduleAwayName + " is not answering"; !strings.Contains(err.Error(), want) {
-		t.Fatalf("CheckSelection = %q, want it to name the away host with %q", err, want)
-	}
-}
-
-// TestCheckSelectionAwayHostMissingDirReportsAway shows that the wait on an away host comes before the directory check:
-// a directory that does not exist is not reported while the host is away.
+// TestCheckSelectionAwayHostMissingDirReportsAway shows that a scheduled run on a host that does not answer is held, not
+// launched elsewhere or checked against its directory: the check waits on the host's reach, and when its context ends
+// first it reports the host as not answering, wrapping ErrHostUnreachable, even though the directory does not exist.
 func TestCheckSelectionAwayHostMissingDirReportsAway(t *testing.T) {
 	t.Parallel()
 	away := newScheduleAwayHost()
@@ -137,6 +114,9 @@ func TestCheckSelectionAwayHostMissingDirReportsAway(t *testing.T) {
 	}
 	if errors.Is(err, ErrBadDir) {
 		t.Fatalf("CheckSelection = %v, must not report the directory while the host is away", err)
+	}
+	if want := "host " + scheduleAwayName + " is not answering"; !strings.Contains(err.Error(), want) {
+		t.Fatalf("CheckSelection = %q, want it to name the away host with %q", err, want)
 	}
 }
 
