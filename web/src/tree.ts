@@ -97,6 +97,13 @@ export function buildTree(input: TreeInput): Project[] {
   return [...projects.values()].sort(byProjectName);
 }
 
+// withProjects adds each project the tree does not hold yet, in the tree's order.
+export function withProjects(tree: Project[], more: readonly Project[]): Project[] {
+  const added = new Map(more.map((project) => [project.key, project]));
+  for (const project of tree) added.delete(project.key);
+  return added.size === 0 ? tree : [...tree, ...added.values()].sort(byProjectName);
+}
+
 // compareText orders two strings by their code units.
 function compareText(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;

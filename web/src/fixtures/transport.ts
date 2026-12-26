@@ -38,6 +38,7 @@ import {
   type WatchConversationResponse,
 } from "../gen/orrery/v1/orrery_pb";
 import { accountsServe } from "./accounts";
+import { schedulesServe } from "./schedules";
 import { type Slices, sampleSlices } from "./slices";
 import { usageServe } from "./usage";
 
@@ -201,6 +202,9 @@ export function createFixtureTransport(slices: Slices = sampleSlices): FixtureTr
   // The usage fake starts from the slices' readings and spend, and serves Usage from its own state.
   const usage = usageServe({ readings: slices.readings, spend: slices.spend });
 
+  // The schedules fake starts from the slices' schedules, and serves Schedules from its own state.
+  const schedules = schedulesServe(slices.schedules, slices.scheduleRuns);
+
   // inbox serves the keys and the session answers Inbox.Send carries: an answer to a pane's question is carried to the
   // SendKeys fake above, and a session's answer is absorbed. Its receipts go to the page's outbox, which the clients below
   // make.
@@ -220,6 +224,7 @@ export function createFixtureTransport(slices: Slices = sampleSlices): FixtureTr
   const transport = createRouterTransport((router) => {
     accounts.register(router);
     usage.register(router);
+    schedules.register(router);
     router.service(Panes, {
       list: () => panes,
       screen: refuse,

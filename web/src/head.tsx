@@ -55,6 +55,8 @@ export interface HeadMenu {
   openWindow: () => void;
   markSeen: () => void;
   rename?: () => void;
+  // schedule opens the form for work the conversation leaves for later.
+  schedule?: () => void;
   archive: (() => void) | null;
   pin?: () => void;
 }
@@ -144,6 +146,7 @@ export function Head({
     { label: menu.stripsShown ? "Hide the machine" : "Show the machine", run: menu.toggleStrips },
     { label: "Mark seen", run: menu.markSeen },
     ...(menu.rename ? [{ label: "Rename conversation", run: menu.rename }] : []),
+    ...(menu.schedule ? [{ label: "Schedule work…", run: menu.schedule }] : []),
     ...(menu.archive === null ? [] : [{ label: "Archive", run: menu.archive }]),
     ...(menu.pin ? [{ label: "Pin beside conversation", run: menu.pin }] : []),
     ...(toolView ? [{ label: toolView.detailed ? "Compact tool activity" : "Detailed tool activity", run: toolView.toggle }] : []),

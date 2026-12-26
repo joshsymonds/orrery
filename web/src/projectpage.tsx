@@ -1,5 +1,5 @@
 import { toolName, toolSummary } from "./shell";
-import type { JSX } from "preact";
+import type { ComponentChildren, JSX } from "preact";
 import { useState } from "preact/hooks";
 
 import { Icon, StateGlyph } from "./glyphs";
@@ -14,7 +14,9 @@ import { projectWaiting } from "./treefilter";
 // ProjectPage draws one project of the inbox tree as its page: its name in the title row with New session here (in the
 // foot bar under 760 px, with Back in the title row), its path and its host as a label, its counts, its Conversations
 // with what each last said or asks, and the ended line, which unfolds the ended conversations. A conversation calls onOpen
-// with its key. The counts and the last change are the tree's own, read from the project.
+// with its key. The counts and the last change are the tree's own, read from the project. children is the project's
+// scheduled work, drawn over its conversations, and onSchedule, when given, draws the command that adds to it. The page
+// may hold no conversation: scheduled work outlives them.
 export function ProjectPage({
   project,
   now,
@@ -22,6 +24,8 @@ export function ProjectPage({
   onOpen,
   onNewHere,
   onBack,
+  onSchedule,
+  children,
 }: {
   project: Project;
   now: number;
@@ -29,6 +33,8 @@ export function ProjectPage({
   onOpen: (key: string) => void;
   onNewHere: (dir: string) => void;
   onBack: () => void;
+  onSchedule?: () => void;
+  children?: ComponentChildren;
 }): JSX.Element {
   const [unfolded, setUnfolded] = useState(false);
   const waits = projectWaiting(project);
@@ -38,6 +44,7 @@ export function ProjectPage({
     <section class="read project" aria-label="project">
       <div class="head">
         <TitleRow crumbs={[{ label: project.name }]} onBack={onBack}>
+          {!narrow && newHere && onSchedule && <ScheduleButton grow={false} onClick={onSchedule} />}
           {!narrow && newHere && <NewHereButton grow={false} onClick={() => onNewHere(project.dir)} />}
         </TitleRow>
       </div>
@@ -65,17 +72,20 @@ export function ProjectPage({
               )}
             </div>
           </section>
-          <section>
-            <div class="sec">
-              <span class="name">Conversations</span>
-              <span class="n">{project.convos.length}</span>
-            </div>
-            <div class="pconvs">
-              {project.convos.map((convo) => (
-                <ConvoLine key={convo.key} convo={convo} now={now} onOpen={onOpen} />
-              ))}
-            </div>
-          </section>
+          {children}
+          {project.convos.length > 0 && (
+            <section>
+              <div class="sec">
+                <span class="name">Conversations</span>
+                <span class="n">{project.convos.length}</span>
+              </div>
+              <div class="pconvs">
+                {project.convos.map((convo) => (
+                  <ConvoLine key={convo.key} convo={convo} now={now} onOpen={onOpen} />
+                ))}
+              </div>
+            </section>
+          )}
           {project.ended.length > 0 && (
             <section>
               <button type="button" class="fold-line" aria-expanded={unfolded} onClick={() => setUnfolded((open) => !open)}>
@@ -95,10 +105,21 @@ export function ProjectPage({
       </div>
       {narrow && newHere && (
         <div class="cmdbar">
+          {onSchedule && <ScheduleButton grow onClick={onSchedule} />}
           <NewHereButton grow onClick={() => onNewHere(project.dir)} />
         </div>
       )}
     </section>
+  );
+}
+
+// ScheduleButton opens the form that schedules work in the project.
+function ScheduleButton({ grow, onClick }: { grow: boolean; onClick: () => void }): JSX.Element {
+  return (
+    <button type="button" class={grow ? "btn grow" : "btn"} onClick={onClick}>
+      <Icon name="clock" />
+      Schedule work
+    </button>
   );
 }
 

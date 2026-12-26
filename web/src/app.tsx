@@ -42,6 +42,11 @@ import { type NoticeFields, noticeHead } from "./noticewords";
 import { NewPanel } from "./picker";
 import { type Viewing, viewingOf } from "./presence";
 import { ProjectPage } from "./projectpage";
+import { Scheduled } from "./scheduled";
+import { ScheduleForm, type ScheduleTarget } from "./scheduleform";
+import { countSchedules, pending as pendingSchedule, scheduleProject, schedulesOf, useSchedules } from "./schedules";
+import type { ScheduleRun } from "./gen/orrery/v1/schedules_pb";
+import { engineLabel } from "./harness";
 import { newestItemKey, type ReaderHandle } from "./reader";
 import { flyoutOf, type FlyoutRow, railTiles } from "./railtiles";
 import { type Address, type Entry, formatAddress, type View } from "./router";
@@ -66,7 +71,7 @@ import type { StripHost } from "./strip";
 import { lastPathElement } from "./titleparts";
 import { TitleRow } from "./titlerow";
 import { Toast } from "./toast";
-import { buildTree, type Convo, type Project } from "./tree";
+import { buildTree, type Convo, type Project, projectOf, withProjects } from "./tree";
 import { countsOf, type Narrow, narrow as narrowTree, projectWaiting, search as searchTree } from "./treefilter";
 import { UsageDetail, UsageStrip, usageGroups } from "./desktop/usage";
 import { snapshotView, UsageBand } from "./usageband";
@@ -328,6 +333,9 @@ function LiveApp({
   }, [pickerOpen]);
   // The key of the project whose page is open, which a project's head or an address opens.
   const [projectKey, setProjectKey] = useState<string | null>(null);
+  // The id of the schedule drawn unfolded on the project's page, and what the schedule form is open for.
+  const [openSchedule, setOpenSchedule] = useState("");
+  const [scheduling, setScheduling] = useState<ScheduleTarget | null>(null);
   // Whether the accounts and routes page is open: the gear in the inbox foot opens it, and the address #/accounts names it.
   // It takes the conversation's place, and any navigation shuts it.
   const [accountsOpen, setAccountsOpen] = useState(false);
@@ -493,10 +501,21 @@ function LiveApp({
   // The trees before the chips and the search narrow them. The rail's tiles come from the inbox's tree whatever view the
   // list shows, so a project keeps its tile and count in the Archived view.
   const serving = host?.host ?? "";
-  const railTree = useMemo(() => buildTree({ rows: shownRows, host: serving, view: "inbox" }), [shownRows, serving]);
+  const book = useSchedules(clients.schedules, inventoryRows, activeView);
+  const { schedules } = book;
+  const scheduleCounts = useMemo(() => countSchedules(schedules, serving), [schedules, serving]);
+  // A project with work still to start keeps its place after its last conversation leaves the list, and one whose schedules
+  // are over is found under Archived.
+  const railTree = useMemo(() => withProjects(
+    buildTree({ rows: shownRows, host: serving, view: "inbox" }),
+    schedules.filter(pendingSchedule).map((schedule) => scheduleProject(schedule, serving)),
+  ), [shownRows, serving, schedules]);
   const tree = useMemo(
-    () => (view === "inbox" ? railTree : buildTree({ rows: shownRows, host: serving, view })),
-    [railTree, shownRows, serving, view],
+    () => (view === "inbox" ? railTree : withProjects(
+      buildTree({ rows: shownRows, host: serving, view }),
+      schedules.filter((schedule) => !pendingSchedule(schedule)).map((schedule) => scheduleProject(schedule, serving)),
+    )),
+    [railTree, shownRows, serving, view, schedules],
   );
   const counts = countsOf(tree);
   // Each project's waiting number over the whole tree, before the chips and the search narrow it: a folded card says it.
@@ -1560,6 +1579,36 @@ function LiveApp({
     openProjectItem(item.key);
     setBoxOpened({ column: "cursor", key: item.key });
   };
+  // openRun opens the conversation a scheduled run started, in the view that lists it, or is undefined when neither does. A
+  // run in the other view opens once that view has drawn, as a flyout's row does.
+  const pendingRun = useRef<Row | null>(null);
+  const showRun = (row: Row) => {
+    if (desktop?.openConversation) return desktop.openConversation(row);
+    if (row.archived !== (view === "archived")) {
+      pendingRun.current = row;
+      return openView(row.archived ? "archived" : "inbox");
+    }
+    openProjectItem(row.key);
+  };
+  const openRun = (run: ScheduleRun): (() => void) | undefined => {
+    const row = run.session === "" ? undefined : shownRows.find((candidate) => candidate.archiveId === run.session);
+    return row && (() => showRun(row));
+  };
+  useEffect(() => {
+    const row = pendingRun.current;
+    if (row !== null && row.archived === (view === "archived")) {
+      pendingRun.current = null;
+      showRun(row);
+    }
+  }, [view]);
+  // scheduleFrom opens the form for a schedule that inherits a conversation's host and model.
+  const scheduleFrom = (row: Row) => setScheduling({
+    project: { host: row.host, dir: row.project },
+    name: projectOf(row.project, row.host, serving).name,
+    creator: row.archiveId,
+    host: row.host,
+    engine: engineLabel(row),
+  });
   useEffect(() => {
     const item = pendingFlyoutItem.current;
     if (item !== null && view === "inbox") {
@@ -1607,6 +1656,7 @@ function LiveApp({
           window.open(formatAddress({ view, entry: shownEntry(row) }), "_blank");
         },
         markSeen: () => void writeSeen(row),
+        schedule: row.project !== "" && row.archiveId !== "" ? () => scheduleFrom(row) : undefined,
         rename: desktop && renameable(row) ? () => setRenaming({ row, note: "", saving: false }) : undefined,
         archive: row.archived || row.archiveKind === "none" ? null : () => archiveFromHead(row),
         pin: !desktop && middle && wide && pinned === null ? () => {
@@ -1710,7 +1760,8 @@ function LiveApp({
   // projectSection draws the page of the project under key, as the tree holds it. A key the tree holds no project of
   // draws the line that says so, with a Back of its own, since the list is hidden under 760px while the page draws.
   const projectSection = (key: string) => {
-    const project = tree.find((candidate) => candidate.key === key);
+    const project = tree.find((candidate) => candidate.key === key) ??
+      schedules.map((schedule) => scheduleProject(schedule, serving)).find((candidate) => candidate.key === key);
     if (project === undefined) {
       return (
         <section class="read" aria-label="project">
@@ -1729,7 +1780,25 @@ function LiveApp({
         onOpen={openProjectItem}
         onNewHere={(dir) => openStarter({ folder: dir, host: project.host })}
         onBack={navigated(backToInbox)}
-      />
+        onSchedule={() => setScheduling({
+          project: { host: project.host, dir: project.dir },
+          name: project.name,
+          creator: "",
+          host: project.host,
+          engine: "",
+        })}
+      >
+        <Scheduled
+          client={clients.schedules}
+          schedules={schedulesOf(schedules, key, serving)}
+          book={book}
+          now={now}
+          open={openSchedule}
+          onToggle={(id) => setOpenSchedule((previous) => (previous === id ? "" : id))}
+          onEdit={(schedule) => setScheduling({ schedule })}
+          onOpenRun={openRun}
+        />
+      </ProjectPage>
     );
   };
 
@@ -2201,6 +2270,7 @@ function LiveApp({
             band={desktop ? undefined : usageBand}
             sight={sight}
             now={now}
+            scheduled={scheduleCounts}
           />}
         </div>
         {shownProject !== null && !noticesPage && projectSection(shownProject)}
@@ -2288,6 +2358,21 @@ function LiveApp({
           }}
           onStartIn={(dir) => openStarter({ folder: dir, host: host?.host ?? "" })}
           onClose={() => setPickerOpen(false)}
+        />
+      )}
+      {scheduling !== null && (
+        <ScheduleForm
+          client={clients.schedules}
+          target={scheduling}
+          hosts={liveHosts(host, now)}
+          sheet={!wide}
+          onSaved={(schedule) => {
+            book.take(schedule);
+            setScheduling(null);
+            setOpenSchedule(schedule.id);
+            openProject(scheduleProject(schedule, serving).key);
+          }}
+          onClose={() => setScheduling(null)}
         />
       )}
       {starter !== null && (
