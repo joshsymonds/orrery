@@ -373,7 +373,9 @@ func validateGrant(a *v1.AgreeRequest) error {
 	seen := map[string]bool{}
 	for _, dest := range a.Destinations {
 		if seen[dest] || isFile(dest) && (!filepath.IsAbs(dest) || dest != filepath.Clean(dest)) {
-			return invalid("supply distinct absolute destinations, or resources of guarded operations such as service:api")
+			return invalid(
+				"supply distinct absolute destinations, or resources of guarded operations such as service:api",
+			)
 		}
 		seen[dest] = true
 	}

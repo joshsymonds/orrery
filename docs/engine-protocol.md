@@ -435,13 +435,28 @@ two its `ReadDesign`. `delivery_guide` reads or proposes a project's [delivery g
 without a Design. The step server omits all three. See the [operator guide](delivery/operator.md#from-a-conversation)
 for the decision and receipt contract. The controller verifies the session independently of the table.
 
-A delivery session's table is `stepmcp.NewDeliveryTable`, which `cmd/orrery.newToolTable` builds when `ORRERY_SESSION` is a delivery session id (`protocol.DeliverySession`). It holds `delivery_act` and `delivery_inspect` and no step or cron tool. The Director also gets `delivery_submit` for the assigned Design, and `delivery_guide`. Both `orrery mcp` and `orrery mcp --step` serve the role tools with stage-specific Review guidance or the text of `internal/stepmcp/delivery_instructions.txt`. Act and inspect each make one call of the `orrery.engine.v1.Delivery` service, `Act` or `Inspect`. The arguments are the request in protobuf's JSON form and the result is the response in the same form (`stepmcp.CallDelivery`). The input schemas are read from the request messages and closed at every depth (`stepmcp.requestSchema`). `delivery_act` takes `operationId`, `designId`, `generation` and exactly one action, which its schema states as `minProperties` and `maxProperties`, because the Claude API refuses `oneOf` at the root of a tool's schema. `delivery_inspect` takes `designId` and a `part` of the record: `index`, `agreement`, `work`, `observations`, `findings`, `history`, `diff`, `releases`, `shipping`, `guidance` or `acceptance` (`stepmcp.checkAct`, `stepmcp.checkInspect`). A call that lacks one of these, or holds an unknown field, is a tool error and sends nothing. The service judges everything else, including the role's authority. An `Unavailable` answer is retried with the same request.
+A delivery session's table is `stepmcp.NewDeliveryTable`, which `cmd/orrery.newToolTable` builds when `ORRERY_SESSION` is a delivery session id (`protocol.DeliverySession`). It holds `delivery_act` and `delivery_inspect` and no step or cron tool. The Director also gets `delivery_submit` for the assigned Design, and `delivery_guide`. Both `orrery mcp` and `orrery mcp --step` serve the role tools with stage-specific Review guidance or the text of `internal/stepmcp/delivery_instructions.txt`. Act and inspect each make one call of the `orrery.engine.v1.Delivery` service, `Act` or `Inspect`. The arguments are the request in protobuf's JSON form and the result is the response in the same form (`stepmcp.CallDelivery`). The input schemas are read from the request messages and closed at every depth (`stepmcp.requestSchema`). `delivery_act` takes `operationId`, `designId`, `generation` and exactly one action, which its schema states as `minProperties` and `maxProperties`, because the Claude API refuses `oneOf` at the root of a tool's schema. `delivery_inspect` takes `designId` and a `part` of the record: `index`, `agreement`, `work`, `observations`, `findings`, `history`, `diff`, `releases`, `shipping`, `guidance`, `assurance` or `acceptance` (`stepmcp.checkAct`, `stepmcp.checkInspect`). A call that lacks one of these, or holds an unknown field, is a tool error and sends nothing. The service judges everything else, including the role's authority. An `Unavailable` answer is retried with the same request.
 
 
 For [shipping across Designs](delivery/shipping.md) `delivery_act` adds `relate` for a Director or an
 Engineer, `request` for an Engineer or a Shipper, and `rollout` and `refreshGuidance` for a Shipper. A
 session without a role hint is not shown `refreshGuidance`. `submit` accepts a `package`
 that trusted storage already holds. The conversation's `delivery_inspect` reads `shipping` for a Design it owns.
+
+A Release that is more than one installation adds these. Each appears only in the tables of the roles that may use it,
+and the table without a role hint leaves them out. The controller checks the role on every call.
+
+| Input | Roles | Use |
+|---|---|---|
+| `audience` | Director, Shipper | [Resolves who must have the outcome](delivery/shipping.md#what-a-design-owes). The Director changes it later with `ownerInstruction`. |
+| `plan`, `assure` | Shipper | [Records the plan and judges its claims](delivery/shipping-assurance.md) from Observations |
+| `wait.until` | Shipper | Ends the wait at a time, in Unix milliseconds |
+| `transition` | Shipper | [Plans a guarded operation](delivery/guarded-operations.md) with approved commands. It writes nothing without the owner's `effects`. The answer's `id` is the operation, which can be the `event` of a `wait`. |
+| `rollout.transition` with `verify` or `settled`, `rollout.incident` | Shipper | Answers a stopped operation. `incident` names the occurrence it answers. |
+
+`delivery_inspect` reads the plan, the claims, the approved commands, the state of each resource and earlier Releases with
+part `assurance`, and the project's instructions with part `guidance`. The owner's `orrery delivery control` has the same
+`audience` and `rollout`, and `shipping` with `effects` or `binding`.
 
 Delivery roles use [durable commands](delivery/durable-execution.md) through `delivery_act`.
 Use `delivery_inspect` with an attempt or batch ID to follow progress or await an outcome.

@@ -145,11 +145,14 @@ func (v view) actions() []string {
 			`"Accepted" returns it to you at acceptance, and publication stays owed.`, 1)
 	}
 	if v.i.Role == Shipper {
-		all = append(all, `{"transition":{"id":"new-id","reason":"why","deadlineSeconds":600,"apply":{"binding":"command id"},`+
-			`"changes":[{"kind":"service","id":"api","action":"deploy","expect":"what it has","desired":"what it gets",`+
-			`"read":{"binding":"command id"}}]}} plans an operation that is no file installation, with approved commands `+
-			`(part assurance, bindings). Name every effect. It runs once its effects are permitted, and answers a wait for the `+
-			`id it returns. {"rollout":{"transition":"id","reason":"why"}} answers a stopped one.`)
+		all = append(
+			all,
+			`{"transition":{"id":"new-id","reason":"why","deadlineSeconds":600,"apply":{"binding":"command id"},`+
+				`"changes":[{"kind":"service","id":"api","action":"deploy","expect":"what it has","desired":"what it gets",`+
+				`"read":{"binding":"command id"}}]}} plans an operation that is no file installation, with approved commands `+
+				`(part assurance, bindings). Name every effect. It runs once its effects are permitted, and answers a wait for the `+
+				`id it returns. {"rollout":{"transition":"id","reason":"why"}} answers a stopped one.`,
+		)
 	}
 	resolved := len(obligation.Members(v.d)) > 0
 	switch {

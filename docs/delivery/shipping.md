@@ -105,11 +105,19 @@ force supplies the policy for the whole repository. The view names its Git blob 
 | `stages` | The [destinations](shipping-effects.md#a-destination) in rollout order. The path identifies one, and `id` is optional. Leave out `expect`: Orrery reads it. | No publisher, so nothing ships |
 | `artifact` | How to get an executable Git does not track. `trusted` is a directory of accepted packages named by their SHA-256. | Only a tracked executable ships |
 | `hosted` | Commands that run beside the rollout and never hold it back | None |
+| `integrator` | The command that makes [the commit to publish](shipping-acceptance.md#a-commit-that-the-project-prepared), for a project that signs its releases | An accepted revision ships as it is |
 | `bindings` | Commands that a [guarded operation](guarded-operations.md) may use, with every effect they can have | Only those that an owner instruction defines |
 
 A destination can list what it `exposes`: resources that pick up the content it holds by themselves, such as a machine
 that installs whatever a shared pin names. `{"resource": "/srv/main/app", "how": "an ordinary switch"}` keeps a warning on a
 stopped Release while the destination holds it and that resource does not. Name a later destination by its `id` or path.
+
+A destination can also be a resource that only the project's own commands change:
+`{"path": "service:api", "publisher": "guarded-transition"}`. The queue then decides when work for it ships and with what,
+as for a file: companions, windows, holds, the moved base, the `integrator` and the combined Review all apply. Its
+Shipper plans [guarded operations](guarded-operations.md) instead of a `publish`, and each still needs its own permission. A
+policy has either such destinations or files, because one batch cannot have both. Name what the audience gets, such as
+each host's service. A push or a pin on the way there is an operation and no destination.
 
 `"approvals": ["grant"]` is satisfied by the publication grant of every Design in the batch. Any other name needs an
 owner instruction with that name in `approve`. An unknown setting makes the whole policy invalid. Work then waits, and
@@ -176,7 +184,7 @@ inputs and original revision. An earlier combination of a source adds what its o
 adjudicate, and the Engineer of a conflict, judge whether each still applies and give a reason when they rely on one. It
 never satisfies a check or a Review, and Reviewers in discovery do not see it.
 
-A project that signs what it publishes supplies an [`Integrator`](shipping-acceptance.md#a-commit-that-the-project-prepared).
+A project that signs what it publishes names an [`integrator`](shipping-acceptance.md#a-commit-that-the-project-prepared).
 A Candidate that is suitable already ships unchanged. Otherwise the batch becomes a combination of that one Candidate, and
 the prepared commit is what gets checked, reviewed and published. While no commit can be prepared, the batch's
 `detail` says why, the owner gets one notice and Orrery asks again.
@@ -289,7 +297,8 @@ A command that exits with 75 found nothing to report. That is `no result`, not a
 Engineer does. A combination stays open until its hosted checks end.
 
 This repository's own policy runs [`scripts/hosted-ci.sh`](../../scripts/hosted-ci.sh), which waits up to half an hour for
-the GitHub run of the revision and then follows it. It defines no stages, so Orrery cannot publish itself until the owner adds a publisher that can.
+the GitHub run of the revision and then follows it. It defines no stages, bindings or integrator, so Orrery cannot publish itself until the owner agrees on a policy that does.
+[Orrery's own source and pin](orrery-source.md#binding-it-to-a-release) shows one.
 
 ## Limits
 
@@ -298,7 +307,8 @@ the GitHub run of the revision and then follows it. It defines no stages, so Orr
 - A Design gets receipts only for its own accepted Candidate. If another Design's Release happens to contain the same
   commit, that is not attributed to it.
 
-- `local-executable` on the controller's host is the only publisher. The journeys use separate directories as hosts.
+- `local-executable` on the controller's host is the only publisher of files. The journeys use separate directories as hosts.
+- `base` is read from a local ref. Something has to fetch it, or work is combined with an old base and refused at its push.
 - A repository is recognized by the exact path in the agreement. Two checkouts of one project are two queues.
 - A batch competes for its first destination in stage order. Before each write, the grant, holds, windows and base of
   that destination are read again.

@@ -73,26 +73,28 @@ func (c *Controller) Act(
 	}
 	m := r.Msg
 	out := &v1.ActResponse{Id: m.OperationId}
-	err := c.write(ctx, actor, m, out, func(s *state) error {
-		i := s.invocation(actor)
-		if i == nil {
-			return denied("use the assigned session")
-		}
-		if !s.permits(i, m) {
-			return stale("this execution cannot act on amended or reassigned work")
-		}
-		if s.Execution == paused && !recordsDuringPause(m) {
-			if !s.agreement().AuthorizeWork {
-				return denied("discuss the agreement with the owner and request work authorization before starting")
+	err := c.between(ctx, m, actor, func() error {
+		return c.write(ctx, actor, m, out, func(s *state) error {
+			i := s.invocation(actor)
+			if i == nil {
+				return denied("use the assigned session")
 			}
-			return stale("execution paused; record evidence, submit retained work or wait for resume")
-		}
-		if failure := c.act(ctx, s, i, m, out); failure != nil {
-			return failure
-		}
-		out.Version = s.version + 1
-		c.decisionHistory(s, i, m)
-		return nil
+			if !s.permits(i, m) {
+				return stale("this execution cannot act on amended or reassigned work")
+			}
+			if s.Execution == paused && !recordsDuringPause(m) {
+				if !s.agreement().AuthorizeWork {
+					return denied("discuss the agreement with the owner and request work authorization before starting")
+				}
+				return stale("execution paused; record evidence, submit retained work or wait for resume")
+			}
+			if failure := c.act(ctx, s, i, m, out); failure != nil {
+				return failure
+			}
+			out.Version = s.version + 1
+			c.decisionHistory(s, i, m)
+			return nil
+		})
 	})
 	if err != nil {
 		return nil, err

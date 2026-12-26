@@ -88,7 +88,12 @@ func (b Binding) Validate() error {
 			return fmt.Errorf("binding %s: %w", b.ID, err)
 		}
 		if slices.ContainsFunc(w.Exposes, func(e Exposure) bool { return e.Resource == "" || e.How == "" }) {
-			return fmt.Errorf("binding %s: name each resource that %s:%s exposes and how that picks it up", b.ID, w.Kind, w.ID)
+			return fmt.Errorf(
+				"binding %s: name each resource that %s:%s exposes and how that picks it up",
+				b.ID,
+				w.Kind,
+				w.ID,
+			)
 		}
 		if _, err := path.Match(w.ID, ""); err != nil || w.Action == "" {
 			return fmt.Errorf("binding %s: effect on %s:%s needs an action and a valid pattern", b.ID, w.Kind, w.ID)

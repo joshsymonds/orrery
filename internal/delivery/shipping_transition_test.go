@@ -5,7 +5,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/joshsymonds/orrery/internal/clock"
 	"github.com/joshsymonds/orrery/internal/delivery/assurance"
 	"github.com/joshsymonds/orrery/internal/delivery/rollout"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
@@ -285,7 +287,14 @@ func TestGuardedPinKeepsItsWarning(t *testing.T) {
 	w.set("smoke", "down")
 	w.agree()
 	w.owing("service:canary", "service:main")
-	w.permit("list", "go", &v1.ShippingInstruction{}, "publish pin fleet", "deploy service canary", "deploy service main")
+	w.permit(
+		"list",
+		"go",
+		&v1.ShippingInstruction{},
+		"publish pin fleet",
+		"deploy service canary",
+		"deploy service main",
+	)
 	w.shipping("pin", w.proposal("pin", "pin", "fleet", "publish", "c1", "c2"))
 	canary := w.looks(w.proposal("canary", "service", "canary", "deploy", "v1", "v2"), "smoke")
 	canary.After = []string{"pin"}
@@ -298,7 +307,10 @@ func TestGuardedPinKeepsItsWarning(t *testing.T) {
 	i := w.incident("list")
 	if i.Id != operation+"/stopped/0" || i.Condition != incidentStopped || i.Destination != "service:canary" ||
 		!slices.Equal(i.Published, []string{"pin:fleet", "service:canary"}) ||
-		!slices.Equal(i.Untouched, []string{"service:main"}) || len(i.Exposures) != 1 || i.Exposures[0].Resource != "service:main" {
+		!slices.Equal(
+			i.Untouched,
+			[]string{"service:main"},
+		) || len(i.Exposures) != 1 || i.Exposures[0].Resource != "service:main" {
 		t.Fatalf("the incident is %v", i)
 	}
 	body := inbox.one().Body
@@ -361,8 +373,56 @@ func TestGuardedPinKeepsItsWarning(t *testing.T) {
 		t.Fatalf("what was taken back is called published: %v", r)
 	}
 	w.writes(4)
-	if l := w.ledgerOf("list"); len(l.Exposures()) != 0 || !slices.Contains(l.Restored(), (rollout.Resource{Kind: "service", ID: "canary"})) {
+	if l := w.ledgerOf(
+		"list",
+	); len(l.Exposures()) != 0 ||
+		!slices.Contains(l.Restored(), (rollout.Resource{Kind: "service", ID: "canary"})) {
 		t.Fatalf("the ledger still exposes %v", l.Exposures())
+	}
+}
+
+// hurried is a clock on which every wait is over at once.
+type hurried struct{ clock.Clock }
+
+func (h hurried) AfterFunc(_ time.Duration, f func()) func() bool {
+	f()
+	return func() bool { return false }
+}
+
+// A Shipper proposes its plan step by step without being told to come back
+// because the last step is still being read. A command that keeps running does
+// refuse the next decision.
+func TestProposalWaitsForTheLastOne(t *testing.T) {
+	w := newSite(t)
+	w.set("canary", "v1")
+	w.agree()
+	w.owing("service:canary")
+	m := &v1.ActRequest{DesignId: "list", Action: &v1.ActRequest_Transition{
+		Transition: w.proposal("canary", "service", "canary", "deploy", "v1", "v2"),
+	}}
+	s := w.state("list")
+	actor, key := s.Invocations[len(s.Invocations)-1].Id, operatingKey("list", "list-candidate")
+	over := make(chan struct{})
+	w.underway.Store(key, over)
+	tries := 0
+	decide := func() error {
+		tries++
+		_, err := w.tool(shipper, "canary", m)
+		return err
+	}
+	patient := w.intervals
+	w.intervals = hurried{patient}
+	refusedWith(t, w.between(t.Context(), m, actor, decide), "propose when it ends")
+	w.intervals = patient
+	if err := w.between(t.Context(), m, actor, func() error {
+		err := decide()
+		if tries == 2 {
+			w.underway.Delete(key)
+			close(over)
+		}
+		return err
+	}); err != nil || tries != 3 {
+		t.Fatalf("the proposal was not taken up after the last one, in %d tries: %v", tries, err)
 	}
 }
 

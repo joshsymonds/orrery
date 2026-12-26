@@ -92,7 +92,11 @@ func (g agreedIntegrator) ask(ctx context.Context, repository, policy string, ar
 		return "", true, fmt.Errorf("run the integrator: %w", err)
 	}
 	if result.ExitCode != 0 {
-		return "", true, fmt.Errorf("the integrator stopped with exit %d: %s", result.ExitCode, capture.Summary(result.Text))
+		return "", true, fmt.Errorf(
+			"the integrator stopped with exit %d: %s",
+			result.ExitCode,
+			capture.Summary(result.Text),
+		)
 	}
 	lines := strings.Split(strings.TrimSpace(result.Text), "\n")
 	return strings.TrimSpace(lines[len(lines)-1]), true, nil

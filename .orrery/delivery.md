@@ -36,7 +36,8 @@ and scope for the new request.
   system switch. Keep the warning until the risk is resolved. Reversing the pin requires
   separate authority and a new forward commit.
 - [`orrery-source`](../docs/delivery/orrery-source.md) prepares, publishes and reads back these source, pin and
-  reversal steps. No approved binding runs it yet, and the current policy does not name it.
+  reversal steps, and `orrery-release` beside it lets a Release's guarded operations call it. No approved binding runs
+  them yet, and the current policy does not name them.
 - Build or reuse the production package on Vermissian. Verify `orrery version`, store path and
   hash. Distribute via Attic. Check the corresponding package on each host, realize its own
   system closure, retain the old closure, compare changes and dry-activate before switching.

@@ -95,7 +95,8 @@ func (s *state) resources() []string {
 	var out []string
 	for _, m := range obligation.Members(s.Design) {
 		for _, d := range obligation.Destinations(m) {
-			if m.State == v1.AudienceState_AUDIENCE_STATE_REQUIRED && obligation.Guarded(d) && !slices.Contains(out, d) {
+			if m.State == v1.AudienceState_AUDIENCE_STATE_REQUIRED && obligation.Guarded(d) &&
+				!slices.Contains(out, d) {
 				out = append(out, d)
 			}
 		}
@@ -157,7 +158,10 @@ func (s *state) answerOperations(r *v1.Release) bool {
 				t.State != transitionDone && t.State != transitionStopped && t.State != transitionReplaced {
 				continue
 			}
-			signal := &v1.Signal{Event: w.Reason.Event, Detail: strings.TrimSpace(t.Id + " is " + t.State + ". " + t.Detail)}
+			signal := &v1.Signal{
+				Event:  w.Reason.Event,
+				Detail: strings.TrimSpace(t.Id + " is " + t.State + ". " + t.Detail),
+			}
 			s.Signals = append(s.Signals, signal)
 			s.match(w, signal)
 			answered = true

@@ -4,8 +4,9 @@
 Behavior of [`orrery-source`](../../.orrery/helpers/source/orrery-source), 25 December 2026.
 
 `orrery-source` is a project helper. It turns an accepted Candidate into a signed release, moves the pin in `nix-config`
-to it, and can take that pin back. The engine knows nothing about it. **Nothing calls it yet, and the
-[shipping policy](../../.orrery/shipping.json) is unchanged.** It builds, tests and activates nothing, and grants nothing.
+to it, and can take that pin back. The engine knows nothing about it. It builds, tests and activates nothing, and grants
+nothing. [`orrery-release`](../../.orrery/helpers/source/orrery-release) lets Orrery's controller call it.
+**The [shipping policy](../../.orrery/shipping.json) names neither, so nothing calls them yet.** That is the owner's decision.
 
 ## Calling it
 
@@ -50,6 +51,8 @@ The host's owner approves this file. The request cannot change it, and a model d
   published from the host that has it. Keep it until the Release is settled.
 - `signers` are full OpenPGP fingerprints or SSH fingerprints (`SHA256:…`). A valid signature by another key is refused.
 - The host's Git configuration supplies the signing key, the author and access to the remotes. Credentials stay there.
+  A command of the policy gets `HOME` and `PATH`, but no `GIT_*` variables, `SSH_AUTH_SOCK` or `XDG_CONFIG_HOME`. The
+  signer and the remotes must therefore work from the files under `HOME` alone.
 
 ## Plans
 
@@ -129,6 +132,53 @@ the named hosts that an ordinary system switch would move to it. A host with an 
 supplies the running revisions, because the helper contacts no host. Keep the warning while `live` is true and the
 rollout is stopped. A confirmed reversal, or any later pin, ends it.
 
+## Binding it to a Release
+
+`orrery-release --bindings FILE COMMAND` reads the operation from the `ORRERY_*` variables that a
+[guarded operation](guarded-operations.md#what-the-projects-command-receives) gets. It makes the plan and the permit, and
+publishes. `notAfter` is `ORRERY_START_BY`. The operation's identity names the plan, so a repeated call finds the first
+plan and its push. It has the exit codes above.
+
+| Command | Changes, exactly | Use |
+|---|---|---|
+| `suitable REVISION`, `prepare PROPOSAL` | Nothing remote | The policy's [`integrator`](shipping-acceptance.md#a-commit-that-the-project-prepared): whether a bound signer signed the commit, and the signed commit for a proposal |
+| `source TITLE REASON` | `git-ref:main` and `git-ref:vX.Y.Z`, both to the accepted commit, the tag from `absent` | Publishes both. `--decided-by owner` before the command records who chose the version. |
+| `pin` | `pin:orrery`, from one source revision to another | Pins a release that this host published |
+| `unpin REASON` | `pin:orrery`, back | Takes the pin's own change back in a new commit. Later configuration changes stay. |
+| `read main`, `read tag vX.Y.Z`, `read pin` | Nothing remote | The commit that main or the tag names, or that the configuration pins. An absent tag prints nothing. `read main` also copies main to `refs/remotes/release/main` of the project's repository, and so does a confirmed `source`. |
+
+The identity of the pin is the pinned revision, not the configuration commit. A plan can state it before the commit
+exists, and `unpin` is a real restoration on a configuration that has moved on. Its action is `restore`, which a grant to
+publish never covers.
+
+A policy for Orrery could look like this. The disposable journey uses the same shape. **It is an example. The owner has
+to approve the signer, the bindings file and each effect.**
+
+```json
+{
+  "base": "refs/remotes/release/main",
+  "integrator": {"command": [".orrery/helpers/source/orrery-release", "--bindings", "FILE"], "timeoutSeconds": 120},
+  "stages": [{"name": "canary", "destinations": [{"path": "service:vermissian", "publisher": "guarded-transition"}]}],
+  "bindings": [
+    {"id": "source", "command": [".orrery/helpers/source/orrery-release", "--bindings", "FILE", "source"],
+     "enforces": true, "synchronous": true, "repeatable": true,
+     "writes": [{"kind": "git-ref", "id": "main", "action": "publish"}, {"kind": "git-ref", "id": "v*", "action": "publish"}]},
+    {"id": "pin", "command": [".orrery/helpers/source/orrery-release", "--bindings", "FILE", "pin"],
+     "enforces": true, "synchronous": true, "repeatable": true,
+     "writes": [{"kind": "pin", "id": "orrery", "action": "publish",
+       "exposes": [{"resource": "service:ultraviolet", "how": "an ordinary system switch"}]}]},
+    {"id": "unpin", "command": [".orrery/helpers/source/orrery-release", "--bindings", "FILE", "unpin"],
+     "enforces": true, "synchronous": true, "repeatable": true,
+     "writes": [{"kind": "pin", "id": "orrery", "action": "restore"}]},
+    {"id": "published", "command": [".orrery/helpers/source/orrery-release", "--bindings", "FILE", "read"]}
+  ]
+}
+```
+
+Create `refs/remotes/release/main` once with `read main`. Without it the policy's `base` cannot be read and all work
+waits. If main moved after a proposal, `source` stops and pushes nothing. Reading main then shows the queue the new base,
+and the work is combined and accepted again.
+
 ## What a caller must do
 
 1. Freeze the plan's `refs` and `revision`, and establish acceptance of that `revision`, before giving a permit.
@@ -149,7 +199,7 @@ the same tree as the operator's `d93ee93c`, and its reversal had the tree from b
 helper was written, and is not a test.
 
 - A switch in those tests evaluates the configuration and reads the revision it would install. No NixOS system is built.
-- The binding to Orrery's controller, its grants and its alerts does not exist yet, so nothing here shows that a real hold
-  or alert reaches this helper.
+- `internal/integration/delivery_release_test.go` runs `orrery-release` through a private daemon: a signed combination, its
+  own Review, the push, the pin, a failed canary, the warning and the separately permitted way back. Its hosts are files.
 - The remote compares old values for one push. If another writer moves a ref and moves it back, that is not noticed.
 - Nothing prunes the store.

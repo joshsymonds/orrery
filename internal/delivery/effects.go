@@ -14,6 +14,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/joshsymonds/orrery/internal/clock"
 	"github.com/joshsymonds/orrery/internal/delivery/assurance"
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
 	"github.com/joshsymonds/orrery/internal/delivery/rollout"
@@ -77,7 +78,7 @@ func (c *Controller) proposeTransition(
 		return l, stale("this Release is carried out by " + r.Host + "; propose there")
 	}
 	if c.operating(s, r) {
-		return l, stale("a guarded operation of this Release runs now; propose when it ends")
+		return l, stale(operationRuns + "; propose when it ends")
 	}
 	if held := l.Find(t.ID); held != nil {
 		// A repeated proposal keeps what was approved when it was frozen.
@@ -321,7 +322,9 @@ func (c *Controller) permitTransition(
 	for _, change := range q.Changes {
 		ids, until, _ := a.grants(members, change)
 		if awaited := assurance.Awaited(r, change.Key()); len(awaited) > 0 && !q.Restoring {
-			return refuse("the plan holds " + change.Key() + " until its claims are met: " + strings.Join(awaited, ", "))
+			return refuse(
+				"the plan holds " + change.Key() + " until its claims are met: " + strings.Join(awaited, ", "),
+			)
 		}
 		if failure := a.held(r, members, change, q.Restoring, c.now()); failure != nil {
 			return rollout.Permit{}, failure
@@ -504,6 +507,47 @@ func (c *Controller) operating(s *state, r *v1.Release) bool {
 	return running
 }
 
+// operationRuns is why a Release takes no decision about its operations now.
+const operationRuns = "a guarded operation of this Release runs now"
+
+// decisionPatience is how long a decision waits for a pass over the
+// operations, which usually only reads.
+const decisionPatience = 30 * time.Second
+
+// between has a Shipper's decision about guarded operations wait until none is
+// under way. A Shipper can so propose several in a row. One that lasts longer
+// refuses the decision, and says so.
+func (c *Controller) between(ctx context.Context, m *v1.ActRequest, actor string, decide func() error) error {
+	if m.GetTransition() == nil && m.GetRollout().GetTransition() == "" {
+		return decide()
+	}
+	limited, cancel := clock.WithTimeout(ctx, c.intervals, decisionPatience)
+	defer cancel()
+	for {
+		err := decide()
+		if err == nil || !strings.Contains(err.Error(), operationRuns) {
+			return err
+		}
+		s, loadErr := c.snapshot(ctx, m.DesignId)
+		if loadErr != nil {
+			return loadErr
+		}
+		candidate := m.GetRollout().GetCandidate()
+		if m.GetTransition() != nil {
+			candidate = s.invocation(actor).GetSubject().GetId()
+		}
+		if running, _ := c.underway.Load(operatingKey(s.id, candidate)); running != nil {
+			select {
+			case <-running.(chan struct{}):
+			case <-limited.Done():
+			}
+		}
+		if limited.Err() != nil {
+			return err
+		}
+	}
+}
+
 func operatingKey(id, candidate string) string { return id + "/" + candidate + "/" + operationOrigin }
 
 // operate carries the transitions of a Release on, beside the other work of
@@ -518,13 +562,15 @@ func (c *Controller) operate(ctx context.Context, s *state, candidate string) er
 		return err
 	}
 	id, key := s.id, operatingKey(s.id, candidate)
-	if _, busy := c.underway.LoadOrStore(key, true); busy {
+	over := make(chan struct{})
+	if _, busy := c.underway.LoadOrStore(key, over); busy {
 		return nil
 	}
 	c.wg.Go(func() {
 		gate := c.gate(id)
 		gate.Lock()
 		defer gate.Unlock()
+		defer close(over)
 		defer c.underway.Delete(key)
 		if failure := c.advanceTransitions(ctx, id, candidate); failure != nil && ctx.Err() == nil {
 			c.recoverLater(ctx, id, failure)
@@ -592,7 +638,7 @@ func (c *Controller) decideTransition(ctx context.Context, s *state, actor, op s
 		return invalid("a transition is undone by a separate one that restores it")
 	}
 	if c.operating(s, r) {
-		return stale("a guarded operation of this Release runs now; decide when it ends")
+		return stale(operationRuns + "; decide when it ends")
 	}
 	l, err := s.guarded(d.Candidate)
 	if err != nil {

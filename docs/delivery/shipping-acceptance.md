@@ -85,15 +85,23 @@ and names it as `prepared` in the plan. `Assemble` then takes that commit as the
 hold the base, every source and any `resolution`, and have exactly the proposed tree. A prepared commit earns its
 own checks and verdict like any Assembly.
 
-In the controller, `Controller.Integrator` supplies this, set before `Start`. Without one nothing changes.
+A project names the command that does this in its [policy](shipping.md#the-policy-file):
 
-| Method | Contract |
+```json
+{"integrator": {"command": [".orrery/helpers/release", "--bindings", "/etc/release.json"], "timeoutSeconds": 120}}
+```
+
+| Arguments added | Last line of the output |
 |---|---|
-| `Suitable(ctx, repository, policy, revision)` | Whether an accepted or merged revision can be published as it is. It can be asked more than once, so it should be a cheap local reading. |
-| `Prepare(ctx, policy, proposal)` | Makes and retains the commit and returns its full ID. It publishes nothing. The same proposal ID can come again after an error or a crash, and should give the same commit. |
+| `suitable REVISION` | `yes` if the accepted or merged revision can be published as it is, or `no`. It can be asked more than once, so it should be a cheap local reading. |
+| `prepare PROPOSAL` | The full ID of the commit, which is in the repository already. `PROPOSAL` is JSON with `id`, `repository`, `base`, `sources`, `revision` and `tree`. The command publishes nothing. The same `id` can come again after an error or a crash, and should give the same commit. Orrery retains the commit. |
 
-`policy` is the commit of the release policy that governs the batch. An error from `Prepare` is retried and shown to the
-owner. For a corrected conflict it refuses the submission as stale, and the Engineer submits again. The prepared
+It runs on the controller's host with that host's own tools, in a checkout of the policy's own commit. A Candidate can
+therefore neither replace the command nor its files. Any exit but 0 is an error, and its output is the reason shown.
+Without an `integrator` every accepted revision can be published as it is. In the controller this is
+`Controller.Integrator`, which another implementation can replace before `Start`.
+
+An error from `prepare` is retried and shown to the owner. For a corrected conflict it refuses the submission as stale, and the Engineer submits again. The prepared
 commit is the Candidate's revision, and the Engineer's own commit stays its constituent.
 
 ## Before an effect

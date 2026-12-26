@@ -45,9 +45,19 @@ func (c *Controller) wakeLane(s *state) {
 // shippingInputs is a digest of everything a lane reads of one record.
 func (s *state) shippingInputs() [sha256.Size]byte {
 	parts := &v1.Design{
-		Agreements: s.Agreements, Generation: s.Generation, Execution: s.Execution, Delivered: s.Delivered,
-		Changes: s.Changes, Candidates: s.Candidates, Releases: s.Releases, Relations: s.Relations,
-		Instructions: s.Instructions, Grants: s.Grants, Reviews: s.Reviews, Audience: s.Audience, Incidents: s.Incidents,
+		Agreements:   s.Agreements,
+		Generation:   s.Generation,
+		Execution:    s.Execution,
+		Delivered:    s.Delivered,
+		Changes:      s.Changes,
+		Candidates:   s.Candidates,
+		Releases:     s.Releases,
+		Relations:    s.Relations,
+		Instructions: s.Instructions,
+		Grants:       s.Grants,
+		Reviews:      s.Reviews,
+		Audience:     s.Audience,
+		Incidents:    s.Incidents,
 	}
 	for _, a := range s.Attempts {
 		if a.Origin == hostedOrigin {

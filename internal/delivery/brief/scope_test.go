@@ -36,10 +36,18 @@ func TestScopeInBrief(t *testing.T) {
 				if i.Role != c.role {
 					continue
 				}
-				d.Releases = []*v1.Release{{Candidate: "fixed", Discovery: true, Execution: i.Id, Transitions: []*v1.ReleaseTransition{{
-					Id: "canary", OperationId: "operation-1", State: "stopped", Detail: "smoke failed", Next: []string{"verify"},
-					Changes: []*v1.ReleaseChange{{Action: "deploy", Kind: "service", Id: "api"}},
-				}}}}
+				d.Releases = []*v1.Release{
+					{Candidate: "fixed", Discovery: true, Execution: i.Id, Transitions: []*v1.ReleaseTransition{
+						{
+							Id:          "canary",
+							OperationId: "operation-1",
+							State:       "stopped",
+							Detail:      "smoke failed",
+							Next:        []string{"verify"},
+							Changes:     []*v1.ReleaseChange{{Action: "deploy", Kind: "service", Id: "api"}},
+						},
+					}},
+				}
 				text := brief.Prompt(d, i)
 				contains(t, text, c.has...)
 				for _, no := range c.not {

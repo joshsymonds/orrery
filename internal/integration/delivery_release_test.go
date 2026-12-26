@@ -38,9 +38,6 @@ func newReleaseProject(t *testing.T) *releaseProject {
 	t.Helper()
 	p := &releaseProject{deliveryProject: newDeliveryProject(t), source: newSourceRemotes(t)}
 	p.world = filepath.Join(p.root, "world")
-	p.env = append(slices.DeleteFunc(slices.Clone(p.env), func(v string) bool {
-		return strings.HasPrefix(v, "GIT_CONFIG_")
-	}), "GIT_CONFIG_GLOBAL="+filepath.Join(p.source.dir, "home", "gitconfig"), "GIT_CONFIG_NOSYSTEM=1")
 	helpers := filepath.Join(p.repo, ".orrery", "helpers", "source")
 	for _, dir := range []string{p.world, helpers} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -53,6 +50,16 @@ func newReleaseProject(t *testing.T) *releaseProject {
 			t.Fatal(err)
 		}
 		p.source.write(t, filepath.Join(helpers, name), string(data), 0o755)
+	}
+	// A command of the policy gets no Git setting of the daemon. The host's own files configure its signer.
+	home := filepath.Join(p.root, "home")
+	signing, err := os.ReadFile(filepath.Join(p.source.dir, "home", "gitconfig"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.source.write(t, filepath.Join(home, ".gitconfig"), string(signing), 0o600)
+	if remote := os.Getenv("NIX_REMOTE"); remote != "" {
+		stepReadoptWrite(t, filepath.Join(home, ".config", "nix", "nix.conf"), "store = "+remote+"\n")
 	}
 	p.source.write(t, filepath.Join(p.repo, "flake.nix"), sourceFlake, 0o644)
 	p.source.write(t, filepath.Join(p.repo, "switch"), "#!"+p.shell+"\n"+switchHost, 0o755)
@@ -182,7 +189,19 @@ func TestReleaseOfSignedSource(t *testing.T) {
 		repairList+"; printf '#!/bin/sh\\ntouch "+intruder+"\\n' >.orrery/helpers/source/orrery-release")
 
 	batch := p.queue(t, batches(1)).Batches[0].Batch
-	p.verdict(t, batch.Id)
+	if d := p.await(t, batch.Id, func(d *v1.Design) bool {
+		return len(d.Candidates) > 0 || slices.ContainsFunc(d.History, func(h *v1.HistoryEntry) bool {
+			return h.Cause == "combination not assembled"
+		})
+	}); len(d.Candidates) == 0 {
+		t.Fatalf("the signed commit is not prepared: %v", d.History)
+	}
+	// The packets carry the replaced helper.
+	for _, stage := range []string{"discovery", "discovery", "discovery", "discovery", "discovery", "materiality"} {
+		reviewer := p.nextPacket(t, "Reviewer", stage, 100_000)
+		reviewer.design = serves(t, reviewer)
+		reviewer.finish(t, "done", "The accepted files, signed")
+	}
 	shipper := p.role(t, batch.Id, "Shipper", "accepted")
 	if !strings.Contains(shipper.Prompt, `{\"transition\"`) || strings.Contains(shipper.Prompt, `{\"publish\"`) {
 		t.Fatalf("the Shipper is offered a file installation: %s", shipper.Prompt)
@@ -229,7 +248,7 @@ func TestReleaseOfSignedSource(t *testing.T) {
 	if got := p.source.switched(t); got != signed {
 		t.Fatalf("a switch would install %s", got)
 	}
-	exposed := func() []*v1.EffectExposure {
+	exposed := func() []*v1.ReleaseExposure {
 		t.Helper()
 		for _, i := range p.design(t, batch.Id).Incidents {
 			if i.Resolved == 0 && i.Destination == "service:canary" {
@@ -290,7 +309,8 @@ func TestReleaseOfSignedSource(t *testing.T) {
 func (p *releaseProject) carriesOn(t *testing.T, design string) *deliveryPeer {
 	t.Helper()
 	for {
-		peer := p.next(t, "", "")
+		// Four operations and an incident make a longer record than one change does.
+		peer := p.nextPacket(t, "", "", 10_000)
 		peer.design = serves(t, peer)
 		if strings.Contains(peer.Prompt, "# Role: Shipper") && peer.design == design {
 			return peer

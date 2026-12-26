@@ -135,8 +135,11 @@ func (p *shippingPolicy) validate() error {
 				operations++
 			}
 			if isFile(d.Path) == (d.Publisher == guardedPublisher) {
-				return fmt.Errorf("destination %q: publisher %s is for resources such as service:api, and for each of them",
-					d.ID, guardedPublisher)
+				return fmt.Errorf(
+					"destination %q: publisher %s is for resources such as service:api, and for each of them",
+					d.ID,
+					guardedPublisher,
+				)
 			}
 			seen[d.Path] = true
 		}

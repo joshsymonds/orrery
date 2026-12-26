@@ -68,6 +68,11 @@ An `effects` grant covers the Design, one `change`, or the project with `reposit
 Change needs one. With `hold` the same field holds back only those effects. A hold with `destination` `service:api` covers
 the resource whatever the action. Neither puts a project in the release queue.
 
+An agreement or a `grant` can name such a resource as a destination, without an artifact. That says where the work goes.
+It permits no effect. If the [policy](shipping.md#the-policy-file) lists the resource too, the release queue combines work
+for it and has the exact revision accepted before anybody plans an operation. Otherwise each accepted Candidate ships alone,
+and a project that signs, or whose main moves, has to prepare its commits itself.
+
 The action `restore` is reserved. Only a transition that `restores` another uses it, so a grant to deploy never covers it.
 
 ## What the project's command receives
@@ -177,8 +182,8 @@ A Release of a closed Design still learns the result of a command that was under
   prepare the files in this time does not start the command, so a slow environment needs a larger value.
 - The start limit is compared with the clock of the host that runs the command.
 - Orrery serializes its own controllers. Against anybody else only the comparison in the write itself protects.
-- A plan or a decision is refused while an operation of the same Release runs. A transition cannot name a file
-  destination in `after`.
+- A plan or a decision about operations waits up to 30 seconds while one of the same Release runs, and is refused then. A
+  transition cannot name a file destination in `after`.
 - Whether an action has an honest name is a matter of judgment. A reversal that the plan does not call one, and that
   creates a new state, is covered by a grant to publish.
 - The recovery's commands run on the command's host, from the same revision and environment.
