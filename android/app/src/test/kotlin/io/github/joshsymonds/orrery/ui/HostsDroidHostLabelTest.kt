@@ -104,14 +104,16 @@ class HostsDroidHostLabelTest {
                 now = { NOW },
             )
         }
+        // The pane can draw the heading before Host/Status assigns the hostless session.
+        val card = cardTag(SERVING, ALPHA)
+        composeRule.awaitUntil("the serving host's pane and headless session share a card") {
+            placedUnder(convoTag("pane:$SERVING:%1"), card) > 0 &&
+                placedUnder(convoTag("session:$EMPTY_HEADLESS"), card) > 0
+        }
     }
 
     private fun countNodes(matcher: SemanticsMatcher): Int =
         composeRule.onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes().size
-
-    private fun awaitNode(matcher: SemanticsMatcher) {
-        composeRule.awaitUntil { countNodes(matcher) > 0 }
-    }
 
     /** How many times [host]'s name is drawn under the node tagged [tag]. */
     private fun namedUnder(tag: String, host: String): Int =
@@ -138,7 +140,6 @@ class HostsDroidHostLabelTest {
                 sessions = listOf(headless(REMOTE_HEADLESS, REMOTE, ALPHA), headless(EMPTY_HEADLESS, "", ALPHA)),
             )
             setScreen(server)
-            awaitNode(hasTestTag(headTag(SERVING, ALPHA)))
 
             // Each card names its host once on its heading: the serving host's cards and a headless session's card.
             assertEquals(1, namedUnder(headTag(SERVING, ALPHA), SERVING))
@@ -169,7 +170,6 @@ class HostsDroidHostLabelTest {
                 sessions = listOf(headless(EMPTY_HEADLESS, "", ALPHA)),
             )
             setScreen(server)
-            awaitNode(hasTestTag(headTag(SERVING, ALPHA)))
 
             assertEquals(1, namedUnder(headTag(SERVING, ALPHA), SERVING))
             assertEquals(0, namedUnder(convoTag("pane:$SERVING:%1"), SERVING))

@@ -18,6 +18,7 @@ import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.StreamEnd
 import io.github.joshsymonds.orrery.awaitExactlyOne
+import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem as ConversationItemProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState
@@ -371,9 +372,13 @@ class HostsDroidUnreachableTest {
             serveInbox(server)
             setInbox(server)
 
-            composeRule.awaitExactlyOne(hasTestTag(INBOX_PANE_ROW))
+            // The session's reach comes from Host/Status, independently of the pane list.
             // A pane and a session each carry the offline state glyph in the grey ink, and never a stopped one.
             listOf(INBOX_PANE_ROW, INBOX_SESSION_ROW).forEach { row ->
+                composeRule.awaitExactlyOne(hasTestTag(row))
+                composeRule.awaitUntil("the offline glyph appears under $row") {
+                    under(row, hasContentDescription(OFFLINE)).fetchSemanticsNodes().isNotEmpty()
+                }
                 assertEquals("$row glyph colour", listOf(OrreryTokens.Ink.three), glyphColours(row, OFFLINE))
                 under(row, hasContentDescription("stopped")).assertCountEquals(0)
                 under(row, hasText(OFFLINE_WORDS)).assertCountEquals(1)

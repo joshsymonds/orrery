@@ -110,6 +110,20 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach 
 val usageReplay = file("../../testdata/usage/replay.json")
 
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    // Partition Gradle's normal class discovery without assuming a naming convention.
+    // Keep nested classes and their enclosing test on the same runner.
+    providers.gradleProperty("orrery.testShard").orNull?.let { shard ->
+        val (index, count) = shard.split('/').map(String::toInt)
+        require(index in 0 until count) { "Invalid test shard $shard" }
+        include { file ->
+            val path = file.relativePath.pathString.substringBefore('$').removeSuffix(".class")
+            file.isDirectory || Math.floorMod(path.hashCode(), count) == index
+        }
+    }
+    // Robolectric fetches the instrumented Android image outside Gradle.
+    providers.environmentVariable("ORRERY_ROBOLECTRIC_REPOSITORY").orNull?.let { mirror ->
+        systemProperty("robolectric.dependency.repo.url", mirror)
+    }
     jvmArgs("--add-modules", "jdk.httpserver")
     inputs.file(usageReplay)
     systemProperty("orrery.usageReplay", usageReplay.absolutePath)

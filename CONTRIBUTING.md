@@ -77,7 +77,7 @@ Reuse applicable results, explain remaining gaps and run the full check only whe
 ### Android
 
 - The web and Android conversation readers share `ActivityPresentation.kt`. After changing it run `scripts/in-devenv -c scripts/activity-js.sh` to regenerate `web/src/activity.gen.mjs` and its declarations. Commit both files. The web tests check their source hash and exercise the compiled code. Android compiles the same source directly.
-- `just android-test` assembles the debug APK, then runs Android lint and the JVM unit tests in `android/`. CI runs it when `android/`, `proto/`, `flake.nix` or `flake.lock` changed. `just check` does not run it.
+- `just android-test` assembles the debug APK, then runs Android lint and the JVM unit tests in `android/`. CI runs the same tasks when `android/`, `proto/`, `flake.nix` or `flake.lock` changed. `just check` does not run it.
 - `just android-install` builds the debug APK and installs it on a connected device with `adb install -r`. The phone must be paired and connected first.
 - `just android-font` regenerates the Orrery Mono font files (Regular, Bold and Italic) in `android/app/src/main/res/font/`. It subsets Maple Mono NF from the flake's pinned nixpkgs and renames it, because the OFL reserves the Maple Mono name.
 
@@ -191,7 +191,7 @@ CI is `.github/workflows/ci.yml`. It runs on pushes to `main` and on every pull 
 
 1. `repository` runs the non-coverage groups of `just check`. The `tests` matrix runs the race and coverage suite. The required `check` job needs both, verifies the partitions, combines all profiles and CPU records, and enforces the same 80% coverage floor as `just cover`.
 2. `flake` runs `nix flake check`. Its `package` check runs the CLI, daemon, embedded web UI and PostgreSQL tests. The Home Manager and embedded-page checks use the default package that `nix build` and fleet deployments build without running the test suite.
-3. `android` runs `just android-test`, only when `android/`, `proto/`, `flake.nix` or `flake.lock` changed since the base commit or the pull request's base.
+3. `android` requires the debug APK, Android lint and all unit test groups when `android/`, `proto/`, `flake.nix` or `flake.lock` changed since the base commit or the pull request's base.
 
 Run `just check` for the full local suite. To reproduce one hosted partition in a separate checkout, run
 `scripts/ci-shards.py matrix` to list names and `just ci-shard integration-0` for one of them. Each run replaces
@@ -203,13 +203,19 @@ The test runners use a small Nix shell with the same Go and SQLite settings as d
 of compiled dependencies and compressed module downloads on a miss. This includes the largest race-test builds.
 The repository checks keep a separate lint and build cache. Both are keyed by toolchain and dependency inputs. Tests run on every push even on cache hits.
 
-The flake builds Go dependencies once per toolchain and vendor tree. The installed package and the package check
-unpack separate writable copies of that compiler cache. Hosted CI caches the Nix export by its exact store path.
-The check runs the CLI, daemon, web UI and PostgreSQL packages together, then the Python database tests. It uses
-the sandbox's memory-backed temporary directory when it has at least 5 GiB free and permits execution.
+The flake seeds the Go compiler cache from the pinned toolchain, vendored packages and generated protocol.
+CI caches its Nix export by exact store path. Building the deployment binaries produces a separate compiler
+archive containing only new entries. The package check unpacks both archives into its own writable cache and
+uses the packaged CLI for the daemon fixtures. Neither archive is part of the installed package.
+The check runs all four Go packages together, then the Python database tests. It uses the sandbox's memory-backed
+temporary directory when it has at least 5 GiB free and permits execution.
 
-The Android runner enters the pinned Android shell directly through `just android-test`. It caches downloaded
-dependencies and Gradle build outputs. Gradle test tasks always run.
+`android-build` assembles the APK and compiles the tests in the pinned Android shell. On a dependency cache
+miss it runs the first group to download the test runtime before dispatching the remaining groups. Workers
+reuse the SDK prerequisite, Gradle dependencies, Robolectric image and compiled tasks. Test results stay uncached.
+Gradle assigns each top-level class and its nested classes to one group by hashing its class path.
+To reproduce a group locally, use its zero-based index and the group count from CI, for example
+`nix develop .#android -c gradle -p android test -Porrery.testShard=0/10`. Omit the property for the full suite.
 
 A push can pass `just check` and still fail CI's flake or Android job.
 
