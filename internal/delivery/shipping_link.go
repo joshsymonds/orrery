@@ -354,7 +354,7 @@ func (l *lane) latest(m *v1.ShippingMember) *v1.ShippingBatch {
 // no evidence that its Shipper still gathers.
 func (l *lane) over(b *v1.ShippingBatch, host *state, r *v1.Release, designs []*state) bool {
 	if slices.ContainsFunc(host.Attempts, func(a *v1.CommandAttempt) bool {
-		return a.Origin == hostedOrigin && a.Started != 0 && a.Ended == 0
+		return a.Origin == hostedOrigin && a.Ended == 0
 	}) {
 		return false
 	}
@@ -536,22 +536,47 @@ func (s *state) publishedRevision(id string) string {
 	return cmp.Or(s.release(id).GetRevision(), s.candidate(id).GetRevision())
 }
 
-// sourcePublished reports whether the first write of a Release was confirmed.
-// A project that publishes its source has that as its first destination. If
-// guarded operations of the Release put its revision somewhere, only these count.
-func (s *state) sourcePublished(candidate string) bool {
-	r, revision := s.release(candidate), s.publishedRevision(candidate)
-	var source []string
+// sourcePublished reports whether the revision that a hosted check tests is
+// confirmed at a resource. A Release with guarded operations counts only a
+// confirmed write of that revision, whatever else it wrote first. A Release
+// without any keeps its first confirmed destination as the published source.
+func (s *state) sourcePublished(a *v1.CommandAttempt) bool {
+	r := s.release(a.Subject.GetId())
+	if len(r.GetTransitions()) == 0 {
+		return slices.ContainsFunc(r.GetAttempts(), confirmedWrite)
+	}
+	source := publishing(r, a.Manifest.GetRevision())
+	return slices.ContainsFunc(r.GetAttempts(), func(e *v1.Effect) bool {
+		return confirmedWrite(e) && slices.Contains(source, e.Destination)
+	})
+}
+
+func confirmedWrite(e *v1.Effect) bool { return e.Confirmed && !e.Rollback }
+
+// publishing lists the resources that the operations of a Release put revision at.
+func publishing(r *v1.Release, revision string) []string {
+	var out []string
 	for _, t := range r.GetTransitions() {
+		if t.State == transitionReplaced {
+			continue
+		}
 		for _, change := range t.Changes {
-			if change.Desired == revision && t.State != transitionReplaced {
-				source = append(source, rollout.Resource{Kind: change.Kind, ID: change.Id}.Key())
+			if change.Desired == revision {
+				out = append(out, rollout.Resource{Kind: change.Kind, ID: change.Id}.Key())
 			}
 		}
 	}
-	return slices.ContainsFunc(r.GetAttempts(), func(e *v1.Effect) bool {
-		return e.Confirmed && !e.Rollback && (len(source) == 0 || slices.Contains(source, e.Destination))
-	})
+	return out
+}
+
+// awaitedSource says what a hosted check of a revision still waits for. When
+// no operation of the Release puts the revision anywhere, that is the reason.
+func (s *state) awaitedSource(a *v1.CommandAttempt) string {
+	revision := a.Manifest.GetRevision()
+	if r := s.release(a.Subject.GetId()); len(r.GetTransitions()) > 0 && len(publishing(r, revision)) == 0 {
+		return "no operation publishes " + revision + " yet"
+	}
+	return "waits for a confirmed write of " + revision
 }
 
 // startHosted records the checks that run beside a rollout, under the policy
@@ -579,9 +604,12 @@ func (c *Controller) startHosted(s *state, r *v1.Release, k *v1.Candidate, polic
 // hostedResult routes a late failure with the revision it tested. A
 // combination's failure goes to the source Design that answers for it.
 func (c *Controller) hostedResult(s *state, a *v1.CommandAttempt, o *v1.Observation) {
-	if o.GetExitCode() == noResult && !s.closed() {
-		// Nothing is known about the revision, so nobody has to correct it.
-		s.notify(owner, o.Id, "hosted check gave no result")
+	if o.GetExitCode() == noResult {
+		// Nothing is known about the revision, so nobody has to correct it. A
+		// closed Design's result reaches its open members through routeHosted.
+		if !s.closed() {
+			s.notify(owner, o.Id, "hosted check gave no result")
+		}
 		return
 	}
 	if o.GetExitCode() == 0 || s.closed() || s.combination() != nil {
@@ -623,8 +651,15 @@ func (c *Controller) routeHosted(ctx context.Context, host *state, b *v1.Shippin
 		if a.Origin != hostedOrigin || a.Ended == 0 {
 			continue
 		}
+		// A shared commit's Design holds checks of several batches. A check of
+		// another batch's candidate tested that batch's revision, not this one.
+		if b.Host != b.Id && !slices.ContainsFunc(b.Members, func(m *v1.ShippingMember) bool {
+			return m.Candidate == a.Subject.GetId()
+		}) {
+			continue
+		}
 		n := slices.IndexFunc(host.Observations, func(o *v1.Observation) bool { return o.Id == a.Observation })
-		if n < 0 || host.Observations[n].GetExitCode() == 0 || host.Observations[n].GetExitCode() == noResult {
+		if n < 0 || host.Observations[n].GetExitCode() == 0 {
 			continue
 		}
 		if slices.ContainsFunc(host.Notices, func(n *v1.Notice) bool { return n.Source == a.Observation }) {
@@ -688,7 +723,15 @@ func (c *Controller) hostedFailure(s *state, m *v1.ShippingMember, failure *v1.O
 	failure.Evidence.Subject = subject(candidateKind, m.Candidate)
 	s.Observations = append(s.Observations, failure)
 	c.history(s, controllerActor, "", "hosted check failed", failure.Id, failure.Evidence.Subject)
-	if ch := s.change(s.candidate(m.Candidate).GetAssembler()); ch != nil && !s.closed() {
+	if s.closed() {
+		return true
+	}
+	if failure.GetExitCode() == noResult {
+		// Nothing is known about the revision, so the owner decides and no Engineer is woken.
+		s.notify(owner, failure.Id, "hosted check gave no result")
+		return true
+	}
+	if ch := s.change(s.candidate(m.Candidate).GetAssembler()); ch != nil {
 		s.inform(ch, failure.Id, "hosted check failed at "+failure.Revision)
 	}
 	return true
