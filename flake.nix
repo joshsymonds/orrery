@@ -47,13 +47,11 @@
         pkgs:
         let
           webNodeModules = (import ./nix/web-node-modules.nix) pkgs;
-        in
-        {
           # The web page is bundled before the Go build and replaces the committed stub in the build's own copy of
           # internal/webui/dist, so the binary embeds the built page. scripts/build-web.sh is the one bundle command.
           # nixpkgs' buildGoModule takes its toolchain from the `go` it was called with, so the per-call `go` alone
           # leaves the build on the default Go; the override makes the toolchain go_1_27 as well.
-          default = (pkgs.buildGoModule.override { go = pkgs.go_1_27; }) {
+          package = (pkgs.buildGoModule.override { go = pkgs.go_1_27; }) {
             pname = "orrery";
             version = "0.0.0";
             # Fleet builds install this package. The package check below runs the suite in CI.
@@ -72,33 +70,10 @@
             buildInputs = [ pkgs.sqlite ];
             nativeBuildInputs = [ pkgs.esbuild ];
             ORRERY_MERMAID = import ./mermaid.nix pkgs;
-            nativeCheckInputs = [
-              # TestNodeAgentServeCodexSocket runs a Python stub for the Codex app server.
-              (pkgs.python3.withPackages (ps: [ ps.psycopg ]))
-              pkgs.postgresql_18
-              pkgs.sqlc
-              pkgs.git
-              pkgs.tmux
-              pkgs.util-linux
-            ];
             preBuild = ''
               ln -s ${webNodeModules}/node_modules web/node_modules
               bash scripts/build-web.sh web/build/page
               cp -r web/build/page/. internal/webui/dist/
-            '';
-            # The tests build orrery themselves (cmd/orreryd's TestMain), and that go build reads the tag from GOFLAGS.
-            preCheck = ''
-              export TMUX_TMPDIR="$TMPDIR"
-              # buildGoModule limits package concurrency (-p). Within a
-              # package all parallel tests share one PostgreSQL cluster.
-              source internal/store/pgtest/scratch.sh
-              testSlots=$(pgtest_parallelism "$NIX_BUILD_CORES")
-              export GOFLAGS="$GOFLAGS -tags=libsqlite3 -parallel=$testSlots"
-            '';
-            # Also exercise the embedded page and the private controller database.
-            postCheck = ''
-              go test ./internal/webui ./internal/store/postgres
-              python3 -B -m unittest discover -s internal/store/postgres -p '*_test.py'
             '';
             # The build records the commit it was built from, one line with the full commit id, or an empty file for a
             # tree with no commit, such as a dirty one. orrery node reports it (buildinfo.CommitFile).
@@ -113,6 +88,33 @@
                 printf '%s' ${pkgs.lib.escapeShellArg commit} > "$out/share/orrery/commit"
               '';
           };
+          # The installed binaries and the test sandbox have separate writable
+          # caches. Seed both from the same compiler and vendored dependencies.
+          goCache = pkgs.runCommandCC "orrery-go-dependencies" {
+            nativeBuildInputs = [ pkgs.go_1_27 ];
+            buildInputs = [ pkgs.sqlite ];
+          } ''
+            mkdir source
+            cd source
+            cp ${./go.mod} go.mod
+            cp ${./go.sum} go.sum
+            ln -s ${package.goModules} vendor
+            export GOCACHE="$TMPDIR/go-cache" GOPATH="$TMPDIR/go"
+            export GOFLAGS="-mod=vendor -trimpath -tags=libsqlite3 -p=$NIX_BUILD_CORES"
+            # The vendor tree also contains dependencies for other platforms.
+            go list -e -f '{{if not .Incomplete}}{{.ImportPath}}{{end}}' ./vendor/... > packages
+            go build -o /dev/null $(cat packages)
+            tar -cf "$out" -C "$GOCACHE" .
+          '';
+        in
+        {
+          default = package.overrideAttrs (old: {
+            passthru = old.passthru // { inherit goCache; };
+            preBuild = ''
+              mkdir -p "$GOCACHE"
+              tar -xf ${goCache} -C "$GOCACHE"
+            '' + old.preBuild;
+          });
         }
         // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
           orrery-desktop = import ./nix/desktop.nix { inherit pkgs; rev = self.rev or "dirty"; };
@@ -205,7 +207,43 @@
           # check still exercise the default package that the fleet installs.
           package =
             assert !orrery.doCheck;
-            orrery.overrideAttrs { doCheck = true; };
+            orrery.overrideAttrs {
+              doCheck = true;
+              nativeCheckInputs = [
+                # TestNodeAgentServeCodexSocket runs a Python stub for the Codex app server.
+                (pkgs.python3.withPackages (ps: [ ps.psycopg ]))
+                pkgs.postgresql_18
+                pkgs.sqlc
+                pkgs.git
+                pkgs.tmux
+                pkgs.util-linux
+              ];
+              # The other checks already build and inspect the installed binaries.
+              # Prepare the same embedded page, then compile and run the tests once.
+              buildPhase = "runHook preBuild";
+              checkPhase = ''
+                export TMUX_TMPDIR="$TMPDIR"
+                # The sandbox runs several PostgreSQL clusters. Keep the Go
+                # fixtures and binaries together because tests hard-link them.
+                if [[ -w /dev/shm && $(stat -f -c %T /dev/shm) == tmpfs ]] &&
+                   (( $(df -k --output=avail /dev/shm | tail -1) >= 5 * 1024 * 1024 )); then
+                  probe=$(mktemp /dev/shm/orrery.XXXXXXXX)
+                  chmod +x "$probe"
+                  if [[ -x "$probe" ]]; then
+                    export TMPDIR=/dev/shm ORRERY_TEST_PG_TMPDIR=/dev/shm
+                  fi
+                  rm "$probe"
+                fi
+                echo "Test scratch: $TMPDIR"
+                source internal/store/pgtest/scratch.sh
+                # The daemon fixture builds its own CLI, which must use the same tags.
+                export GOFLAGS="$GOFLAGS -tags=libsqlite3 -parallel=$(pgtest_parallelism "$NIX_BUILD_CORES")"
+                go test -p "$NIX_BUILD_CORES" -count=1 \
+                  ./cmd/orrery ./cmd/orreryd ./internal/webui ./internal/store/postgres
+                python3 -B -m unittest discover -s internal/store/postgres -p '*_test.py'
+              '';
+              installPhase = "touch $out";
+            };
 
           home-manager = pkgs.runCommand "orrery-home-manager-check" { } ''
             set -eu

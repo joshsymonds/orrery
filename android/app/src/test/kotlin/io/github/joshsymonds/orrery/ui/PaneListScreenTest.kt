@@ -186,13 +186,12 @@ class PaneListScreenTest {
             server.respond(PANES_LIST, panesBody())
             server.respond(LIST_HEADLESS, headlessBody())
             setScreen(server)
-            awaitNode(hasTestTag(sessionTag(HEADLESS_ID)))
+            // Host status can arrive after the first headless row.
+            val rowInProject = hasTestTag(sessionTag(HEADLESS_ID)) and hasAnyAncestor(hasTestTag("project:$HOST|$ALPHA"))
+            awaitNode(rowInProject)
 
             assertRowsShown("%1", "%2", "%3", "%4", "%5")
-            assertEquals(
-                1,
-                countNodes(hasTestTag(sessionTag(HEADLESS_ID)) and hasAnyAncestor(hasTestTag("project:$HOST|$ALPHA"))),
-            )
+            assertEquals(1, countNodes(rowInProject))
             assertEquals(1, countNodes(hasText(HEADLESS_LABEL) and hasAnyAncestor(hasTestTag(sessionTag(HEADLESS_ID)))))
             assertEquals(1, countNodes(hasText("? Proceed with the synthetic plan?") and hasAnyAncestor(hasTestTag(sessionTag(HEADLESS_ID)))))
             assertEquals(

@@ -203,6 +203,14 @@ The test runners use a small Nix shell with the same Go and SQLite settings as d
 of compiled dependencies and compressed module downloads on a miss. This includes the largest race-test builds.
 The repository checks keep a separate lint and build cache. Both are keyed by toolchain and dependency inputs. Tests run on every push even on cache hits.
 
+The flake builds Go dependencies once per toolchain and vendor tree. The installed package and the package check
+unpack separate writable copies of that compiler cache. Hosted CI caches the Nix export by its exact store path.
+The check runs the CLI, daemon, web UI and PostgreSQL packages together, then the Python database tests. It uses
+the sandbox's memory-backed temporary directory when it has at least 5 GiB free and permits execution.
+
+The Android runner enters the pinned Android shell directly through `just android-test`. It caches downloaded
+dependencies and Gradle build outputs. Gradle test tasks always run.
+
 A push can pass `just check` and still fail CI's flake or Android job.
 
 ## Generated code
