@@ -249,7 +249,8 @@ func TestRolloutReplacesItsController(t *testing.T) {
 	revision := r.accepted(t, r.role(t, "list", "Engineer", "commission"), repairList)
 	r.ships(t, revision)
 
-	shipper := r.role(t, "list", "Shipper", "accepted")
+	shipper := r.nextPacket(t, "Shipper", "accepted", 6_000)
+	shipper.design = serves(t, shipper)
 	shipper.act(t, "distribute", "transition", r.distributes(revision))
 	canary := shipper.act(t, "canary", "transition", r.switches(probeCanary, revision, "distribute")).Id
 	own := shipper.act(t, "controller", "transition",
