@@ -430,7 +430,8 @@ func (p *Progress) repeats() bool {
 func (a *Dispatch) unproven(left string) string {
 	switch {
 	case a.ExitCode > 0:
-		return fmt.Sprintf("the command exited with %d and left %s: %s", a.ExitCode, left, a.Output)
+		// What a command printed stays on lines of its own, which no alert repeats.
+		return fmt.Sprintf("the command exited with %d and left %s:\n%s", a.ExitCode, left, a.Output)
 	case a.ExitCode < 0:
 		return "the reply was lost, and there is no proof of " + left
 	default:
@@ -490,14 +491,15 @@ func (r *pass) waits(p *Progress, a *Dispatch) bool {
 // collect writes a receipt for each effect that is there. It returns what is left, and any identity that is neither the
 // earlier nor the desired one.
 func (r *pass) collect(p *Progress, a *Dispatch) (left, foreign string) {
-	var missing []string
+	var missing, unread []string
 	for _, c := range p.Transition.Changes {
 		held := p.identity(c.Resource)
 		switch held {
 		case c.Desired:
 			r.receive(p, c, prior(a, c.Resource) != c.Desired, a.ExitCode != 0)
 		case "":
-			missing = append(missing, c.Key()+" ("+p.reading(c.Resource).Detail+")")
+			missing = append(missing, c.Key())
+			unread = append(unread, "\n"+c.Key()+": "+p.reading(c.Resource).Detail)
 		default:
 			missing = append(missing, c.Key())
 			if held != prior(a, c.Resource) {
@@ -505,7 +507,7 @@ func (r *pass) collect(p *Progress, a *Dispatch) (left, foreign string) {
 			}
 		}
 	}
-	return strings.Join(missing, ", "), foreign
+	return strings.Join(missing, ", ") + strings.Join(unread, ""), foreign
 }
 
 func prior(a *Dispatch, resource Resource) string {
@@ -684,7 +686,7 @@ func (q Read) Identity(result capture.Result, err error) (identity, detail strin
 	case err != nil:
 		return "", err.Error()
 	case result.ExitCode != 0:
-		return "", fmt.Sprintf("the observation exited with %d: %s", result.ExitCode, brief(text))
+		return "", fmt.Sprintf("the observation exited with %d:\n%s", result.ExitCode, brief(text))
 	case result.Truncated:
 		return "", "the output of the observation is incomplete"
 	case text == "" && q.EmptyIsAbsent:
@@ -701,7 +703,7 @@ func (q Read) Identity(result capture.Result, err error) (identity, detail strin
 	}
 	found := pattern.FindAllStringSubmatch(text, -1)
 	if len(found) != 1 || found[0][1] == "" {
-		return "", "the output does not show one identity: " + brief(text)
+		return "", "the output does not show one identity:\n" + brief(text)
 	}
 	return found[0][1], ""
 }

@@ -712,7 +712,7 @@ func (c *Controller) reportPolicy(ctx context.Context, designs []*state, problem
 // work ships. A project that states no policy, with an owner and roles that
 // state no timing, publishes each accepted Candidate at once as before.
 func (c *Controller) managed(ctx context.Context, s *state) bool {
-	if slices.ContainsFunc(s.Instructions, queues) || len(s.Relations) > 0 {
+	if queues(s.Instructions) || len(s.Relations) > 0 {
 		return true
 	}
 	a := s.agreement()
@@ -728,12 +728,12 @@ func (s *state) inLane() bool { return s.managed != nil && s.managed(s) }
 
 // entered reports whether the queue has ever decided for this project. Work
 // that waits in it cannot leave when whatever put it there has ended.
-func (l *lane) entered() bool { return len(l.Instructions)+len(l.Selections) > 0 }
+func (l *lane) entered() bool { return queues(l.Instructions) || len(l.Selections) > 0 }
 
 // directed reports whether a project without a policy is in the queue.
 func (l *lane) directed(designs []*state) bool {
 	return l.entered() || slices.ContainsFunc(designs, func(s *state) bool {
-		return slices.ContainsFunc(s.Instructions, queues) || len(s.Relations) > 0
+		return queues(s.Instructions) || len(s.Relations) > 0
 	})
 }
 
@@ -800,6 +800,9 @@ func (c *Controller) decide(
 				return wake, err
 			}
 		}
+		if b.Host == "" && (b.State == batchActive || b.State == batchAside) {
+			wake = earlier(wake, c.now().Add(lookAgain))
+		}
 	}
 	return wake, nil
 }
@@ -829,7 +832,10 @@ func (c *Controller) decideTarget(
 		if impededErr != nil {
 			return time.Time{}, impededErr
 		}
-		b.Detail = why
+		if why != "" || b.Host != "" {
+			// One without a host keeps why it has none, which its owner knows.
+			b.Detail = why
+		}
 		if why != "" {
 			return c.yield(ctx, l, policy, b, next, why, designs, d.Wake)
 		}
@@ -905,6 +911,14 @@ func (c *Controller) impeded(
 	}
 	if d.Action == selection.Blocked {
 		return d.Why, nil
+	}
+	if b.Host == "" {
+		// The project's tool answers now, or this one gives up its place.
+		_, _, why, err := c.examine(ctx, l, policy, b)
+		if err != nil || why == "" {
+			return "", err
+		}
+		return why, c.cannotPlace(ctx, b, designs, why)
 	}
 	if _, err := l.targetBase(ctx, policy, b); errors.Is(err, errApart) {
 		return err.Error(), c.cannotPlace(ctx, b, designs, err.Error())
@@ -1437,34 +1451,58 @@ func (c *Controller) place(
 	b *v1.ShippingBatch,
 	designs []*state,
 ) error {
-	base, err := l.targetBase(ctx, policy, b)
-	if errors.Is(err, errApart) {
-		return c.cannotPlace(ctx, b, designs, err.Error())
-	}
+	base, combine, why, err := c.examine(ctx, l, policy, b)
 	if err != nil {
 		return err
 	}
+	if why != "" {
+		return c.cannotPlace(ctx, b, designs, why)
+	}
 	first := b.Members[0]
-	combine := slices.ContainsFunc(b.Members, func(m *v1.ShippingMember) bool { return m.Revision != first.Revision })
-	if !combine && base != "" {
-		current, e := workspace.Contains(ctx, l.Repository, first.Revision, base)
-		if e != nil {
-			return fmt.Errorf("compare with the target's base: %w", e)
-		}
-		combine = !current
-	}
-	if !combine {
-		suitable, e := c.Integrator.Suitable(ctx, l.Repository, b.PolicyRevision, first.Revision)
-		if e != nil {
-			return fmt.Errorf("examine the accepted commit: %w", e)
-		}
-		combine = !suitable
-	}
 	b.Base, b.Host, b.Candidate, b.Revision, b.Detail = base, first.Design, first.Candidate, first.Revision, ""
 	if combine {
 		b.Host, b.Candidate, b.Revision = b.Id, "", ""
 	}
 	return nil
+}
+
+// examine finds what a batch is built on and whether that takes a new
+// combination, or says why nobody can tell.
+func (c *Controller) examine(
+	ctx context.Context,
+	l *lane,
+	policy *shippingPolicy,
+	b *v1.ShippingBatch,
+) (base string, combine bool, why string, err error) {
+	base, err = l.targetBase(ctx, policy, b)
+	if errors.Is(err, errApart) {
+		return "", false, err.Error(), nil
+	}
+	if err != nil {
+		return "", false, "", err
+	}
+	first := b.Members[0]
+	if slices.ContainsFunc(b.Members, func(m *v1.ShippingMember) bool { return m.Revision != first.Revision }) {
+		return base, true, "", nil
+	}
+	if base != "" {
+		current, failure := workspace.Contains(ctx, l.Repository, first.Revision, base)
+		if failure != nil {
+			return "", false, "", fmt.Errorf("compare with the target's base: %w", failure)
+		}
+		if !current {
+			return base, true, "", nil
+		}
+	}
+	suitable, err := c.Integrator.Suitable(ctx, l.Repository, b.PolicyRevision, first.Revision)
+	if err != nil && ctx.Err() == nil {
+		// The project's own tool failed on this commit. Other work goes on.
+		return "", false, "the project cannot examine the accepted commit: " + err.Error(), nil
+	}
+	if err != nil {
+		return "", false, "", fmt.Errorf("examine the accepted commit: %w", err)
+	}
+	return base, !suitable, "", nil
 }
 
 // cannotPlace tells the owner once why a batch has nowhere to go.

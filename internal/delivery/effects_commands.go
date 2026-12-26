@@ -406,10 +406,26 @@ func (c *Controller) runOnce(ctx context.Context, j *job, limit time.Duration) (
 		if stopErr := markOnce(dir, "cancel"); stopErr != nil && !errors.Is(stopErr, os.ErrNotExist) {
 			err = errors.Join(err, stopErr)
 		}
+		if ctx.Err() == nil {
+			c.abandon(ctx, dir, j)
+		}
 		return capture.Result{}, err
 	}
 	c.clear(ctx, j)
 	return r.Result, r.unseen()
+}
+
+// abandon removes what a command leaves that was told to end, once it has. A
+// controller that stops itself does not wait for that.
+func (c *Controller) abandon(ctx context.Context, dir string, j *job) {
+	const patience = 10 * time.Second
+	limited, cancel := clock.WithTimeout(ctx, c.intervals, patience)
+	defer cancel()
+	if _, err := c.watch(limited, dir, j.Attempt.Execution, j.Attempt.Host); err != nil {
+		c.log.Warn("a command did not end in time", "execution", j.Attempt.Execution, "error", err)
+		return
+	}
+	c.clear(ctx, j)
 }
 
 // Report adds an event to the history. A receipt or a health result also

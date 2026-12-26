@@ -117,6 +117,11 @@ func (s *state) credit(r *v1.Release) {
 	if len(r.Destinations) == 0 && (!s.owesPublication() || len(obligation.Members(s.Design)) == 0) {
 		return
 	}
+	l, err := s.guarded(r.Candidate)
+	if err != nil {
+		return
+	}
+	r.Health = string(s.operationHealth(&l))
 	published, health := s.share(r, nil)
 	if r.Released && !published {
 		s.unpublished(s.candidate(r.Candidate))
@@ -218,7 +223,7 @@ func (c *Controller) guardedState(
 func (a *approvals) usable() []*v1.CommandBinding {
 	var ids []string
 	for _, i := range a.standing {
-		if i.Binding != nil && !i.Hold {
+		if i.Binding != nil && !i.Hold && a.defines(i) {
 			ids = append(ids, i.Binding.Id)
 		}
 	}

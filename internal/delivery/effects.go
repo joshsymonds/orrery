@@ -188,6 +188,8 @@ type approvals struct {
 	revision string
 	// standing are the instructions that nobody has withdrawn and that apply now.
 	standing []*v1.ShippingInstruction
+	// own are the Designs whose instructions define commands for this record.
+	own []string
 }
 
 func (c *Controller) approvals(ctx context.Context, s *state) (*approvals, error) {
@@ -212,6 +214,13 @@ func (c *Controller) approvals(ctx context.Context, s *state) (*approvals, error
 			a.standing = append(a.standing, i)
 		}
 	}
+	slices.SortStableFunc(a.standing, func(x, y *v1.ShippingInstruction) int { return cmp.Compare(x.Recorded, y.Recorded) })
+	a.own = []string{s.id}
+	if b := s.combination(); b != nil {
+		for _, m := range b.Members {
+			a.own = append(a.own, m.Design)
+		}
+	}
 	return a, nil
 }
 
@@ -219,7 +228,7 @@ func (c *Controller) approvals(ctx context.Context, s *state) (*approvals, error
 // of the owner goes before the policy.
 func (a *approvals) binding(id string) (rollout.Binding, bool) {
 	for _, i := range slices.Backward(a.standing) {
-		if b := i.Binding; b != nil && !i.Hold && b.Id == id {
+		if b := i.Binding; b != nil && !i.Hold && b.Id == id && a.defines(i) {
 			out := instructed(b)
 			out.Source, out.Revision = i.Id, cmp.Or(b.Revision, a.revision)
 			return out, true
@@ -237,6 +246,11 @@ func (a *approvals) binding(id string) (rollout.Binding, bool) {
 	return rollout.Binding{}, false
 }
 
+// defines reports whether an instruction approves its command for this record.
+func (a *approvals) defines(i *v1.ShippingInstruction) bool {
+	return i.Design == "" || slices.Contains(a.own, i.Design)
+}
+
 func instructed(b *v1.CommandBinding) rollout.Binding {
 	out := rollout.Binding{
 		ID: b.Id, Command: b.Command, Host: b.Host, Enforces: b.Enforces, Synchronous: b.Synchronous,
@@ -252,10 +266,18 @@ func instructed(b *v1.CommandBinding) rollout.Binding {
 	return out
 }
 
-// names reports whether an instruction covers one effect.
+// names reports whether an instruction covers one effect. The star of a
+// permission stays within one part of a path. That of a hold does not, so that
+// a hold of everything holds everything.
 func names(i *v1.ShippingInstruction, change rollout.Change) bool {
+	flat := func(id string) string {
+		if i.Hold {
+			return strings.ReplaceAll(id, "/", "\x00")
+		}
+		return id
+	}
 	return slices.ContainsFunc(i.Effects, func(g *v1.EffectGrant) bool {
-		matched, err := filepath.Match(g.Id, change.ID)
+		matched, err := filepath.Match(flat(g.Id), flat(change.ID))
 		return g.Kind == change.Kind && g.Action == change.Action && (g.Id == change.ID || err == nil && matched)
 	})
 }
@@ -278,11 +300,28 @@ func (a *approvals) grants(members []*v1.ShippingMember, change rollout.Change) 
 	return ids, until, complete && len(members) > 0
 }
 
+// concerned leaves the members that a change is made for. One whose audience
+// defers or excludes the resource is not, and its owner need not permit it. A
+// restoration concerns every member.
+func (a *approvals) concerned(
+	members []*v1.ShippingMember,
+	change rollout.Change,
+	restoring bool,
+) []*v1.ShippingMember {
+	if restoring {
+		return members
+	}
+	return slices.DeleteFunc(slices.Clone(members), func(m *v1.ShippingMember) bool {
+		s := find(a.designs, m.Design)
+		return s != nil && s.declines(change.Key())
+	})
+}
+
 // missing lists the effects that nobody has permitted, so that one answer can settle them all.
-func (a *approvals) missing(members []*v1.ShippingMember, changes []rollout.Change) []string {
+func (a *approvals) missing(members []*v1.ShippingMember, q rollout.Authority) []string {
 	var out []string
-	for _, change := range changes {
-		if _, _, granted := a.grants(members, change); !granted {
+	for _, change := range q.Changes {
+		if _, _, granted := a.grants(a.concerned(members, change, q.Restoring), change); !granted {
 			out = append(out, change.Authority())
 		}
 	}
@@ -309,7 +348,7 @@ func (c *Controller) permitTransition(
 		return refuse(err.Error())
 	}
 	for _, call := range q.Transition.Calls() {
-		if b, known := a.binding(call.Binding.ID); !known || !approvedAs(b, call.Binding, c.host) {
+		if b, known := a.binding(call.Binding.ID); !known || !a.approvedAs(b, call.Binding, c.host) {
 			return rollout.Permit{}, &rollout.RefusalError{
 				Reason:   "binding " + call.Binding.ID + " is no longer approved as it was planned",
 				Obsolete: true,
@@ -317,7 +356,12 @@ func (c *Controller) permitTransition(
 		}
 	}
 	members := a.lane.members(s, r, k)
-	if missing := a.missing(members, q.Changes); len(missing) > 0 {
+	for _, change := range q.Changes {
+		if len(a.concerned(members, change, q.Restoring)) == 0 {
+			return refuse("no Design wants a change of " + change.Key() + " any more")
+		}
+	}
+	if missing := a.missing(members, q); len(missing) > 0 {
 		return rollout.Permit{}, &rollout.RefusalError{
 			Reason: "nobody has permitted to " + strings.Join(missing, ", ") + " for every Change of this Release",
 			Needs:  missing,
@@ -339,13 +383,14 @@ func (a *approvals) permit(
 ) (rollout.Permit, error) {
 	var given rollout.Permit
 	for _, change := range q.Changes {
-		ids, until, _ := a.grants(members, change)
+		concerned := a.concerned(members, change, q.Restoring)
+		ids, until, _ := a.grants(concerned, change)
 		if awaited := assurance.Awaited(r, change.Key()); len(awaited) > 0 && !q.Restoring {
 			return rollout.Permit{}, &rollout.RefusalError{
 				Reason: "the plan holds " + change.Key() + " until its claims are met: " + strings.Join(awaited, ", "),
 			}
 		}
-		if failure := a.held(r, members, change, q.Restoring, now); failure != nil {
+		if failure := a.held(r, concerned, change, q.Restoring, now); failure != nil {
 			return rollout.Permit{}, failure
 		}
 		given.Approvals = append(given.Approvals, change.Authority())
@@ -359,11 +404,17 @@ func (a *approvals) permit(
 	return given, nil
 }
 
-func approvedAs(now, planned rollout.Binding, local string) bool {
+// approvedAs compares what is approved now with what was planned. When the
+// owner withdrew the approval of the plan, the files of its commit went with it.
+func (a *approvals) approvedAs(now, planned rollout.Binding, local string) bool {
 	if now.Host == local {
 		now.Host = ""
 	}
-	return now.Same(planned)
+	byOwner := strings.Contains(planned.Source, "/")
+	withdrawn := byOwner && !slices.ContainsFunc(a.standing, func(i *v1.ShippingInstruction) bool {
+		return i.Id == planned.Source
+	})
+	return now.Same(planned) && (!withdrawn || now.Revision == planned.Revision)
 }
 
 // current asks whether the Release may still go forward.
@@ -713,11 +764,11 @@ func (s *state) mirrorTransitions(r *v1.Release, l *rollout.Ledger) error {
 	}
 	// What a Shipper published by itself stays beside them.
 	written := slices.DeleteFunc(slices.Clone(r.Attempts), own)
-	r.Health = string(l.Health())
+	r.Health = string(s.operationHealth(l))
 	if recorded != nil {
 		written = attempts(*recorded)
 		r.Health = string(recorded.Status().Health)
-		if h := l.Health(); h != "" {
+		if h := s.operationHealth(l); h != "" {
 			r.Health = string(rollout.Worse(recorded.Status().Health, h))
 		}
 		if text := waits(*recorded); text != "" {
@@ -729,13 +780,23 @@ func (s *state) mirrorTransitions(r *v1.Release, l *rollout.Ledger) error {
 	return nil
 }
 
+// operationHealth is that of the guarded operations. One that wrote nothing, at
+// resources that the audience has taken off since, has none.
+func (s *state) operationHealth(l *rollout.Ledger) rollout.Outcome {
+	return l.HealthWithout(func(p *rollout.Progress) bool {
+		return len(p.Receipts) == 0 && !p.Uncertain() &&
+			!slices.ContainsFunc(p.Transition.Changes, func(c rollout.Change) bool { return !s.declines(c.Key()) })
+	})
+}
+
 // effects lists the writes that happened or could have.
 func effects(l *rollout.Ledger) []*v1.Effect {
 	var out []*v1.Effect
 	for n := range l.Transitions {
 		p := &l.Transitions[n]
 		restores, health := p.Transition.Undoes(), ""
-		if len(p.Transition.Probes) > 0 {
+		if len(p.Transition.Probes) > 0 && (len(p.ReplacedBy) == 0 || p.Confirmed()) {
+			// The probes of what completes it judge the parts that it did.
 			health = string(p.Health())
 		}
 		for _, receipt := range p.Receipts {
@@ -749,6 +810,14 @@ func effects(l *rollout.Ledger) []*v1.Effect {
 				Rollback:    restores,
 				Health:      health,
 			})
+		}
+		if back := p.Reverted(); back != nil {
+			for _, receipt := range p.Receipts {
+				out = append(out, &v1.Effect{
+					Destination: receipt.Resource.Key(), Digest: receipt.Before, Confirmed: true, Changed: true,
+					OperationId: receipt.Operation, UnixMillis: millis(back.At), Rollback: true, Health: health,
+				})
+			}
 		}
 		if !p.Uncertain() {
 			continue

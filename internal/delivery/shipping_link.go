@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -438,7 +439,7 @@ func (c *Controller) link(
 		// Its own audience decides what this Design has of it.
 		next.Released, next.Health = s.share(r, recorded)
 		next.Released = completed(next)
-		if proto.Equal(s.release(m.Candidate), next) {
+		if proto.Equal(established(s.release(m.Candidate)), established(next)) {
 			return false
 		}
 		prior := s.receipt(k, b)
@@ -454,6 +455,26 @@ func (c *Controller) link(
 		return true
 	})
 }
+
+// established leaves out when a Release was last looked at and will be again. A
+// destination that is away changes nothing else for days.
+func established(r *v1.Release) *v1.Release {
+	out := proto.CloneOf(r)
+	if out == nil {
+		return nil
+	}
+	out.Waiting = nextTime.ReplaceAllString(out.Waiting, "")
+	for _, t := range out.Transitions {
+		t.Detail = nextTime.ReplaceAllString(t.Detail, "")
+		for _, change := range t.Changes {
+			change.ObservedAt = 0
+		}
+	}
+	return out
+}
+
+// nextTime is what refusal and transitionView add to a reason.
+var nextTime = regexp.MustCompile(` \(next at [^()]*\)`)
 
 // learned tells the Director of a member what changed about the shared Release.
 func (s *state) learned(batch string, k *v1.Candidate, before, next *v1.Release) {
@@ -809,11 +830,14 @@ func validEffects(i *v1.ShippingInstruction) error {
 	return errors.Join(instructed(i.Binding).Validate())
 }
 
-// queues reports an instruction about when work ships. One that only permits
-// effects or approves a command puts no project into the queue.
-func queues(i *v1.ShippingInstruction) bool {
-	return i.Hold && len(i.Effects) == 0 || i.WaitSeconds != nil || i.Limit != nil || len(i.Windows) > 0 ||
-		i.IgnoreWindows || len(i.Approve) > 0 || i.Withdraw != "" || i.Dissolve != ""
+// queues reports instructions about when work ships. One that only permits
+// effects or approves a command, or that withdraws such a one, puts no project
+// into the queue.
+func queues(all []*v1.ShippingInstruction) bool {
+	return slices.ContainsFunc(all, func(i *v1.ShippingInstruction) bool {
+		return i.Hold && len(i.Effects) == 0 || i.WaitSeconds != nil || i.Limit != nil || len(i.Windows) > 0 ||
+			i.IgnoreWindows || len(i.Approve) > 0 || i.Dissolve != ""
+	})
 }
 
 func decides(i *v1.ShippingInstruction) bool {

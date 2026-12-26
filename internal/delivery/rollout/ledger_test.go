@@ -1077,3 +1077,76 @@ func TestLedgerKeepsTheReceiptOfAnUnjudgedHost(t *testing.T) {
 	w.done("switch")
 	w.wrote("switch")
 }
+
+// A host that puts the earlier state back after the receipt was written leaves nothing published, and what a later
+// operation does to the same resources replaces the verdict about them.
+func TestLedgerForgetsWhatIsNoLongerThere(t *testing.T) {
+	t.Run("the host took it back", func(t *testing.T) {
+		w := newWorld(t)
+		w.healthy["sessions"] = "broken"
+		w.propose(w.watchedSwitch())
+		w.advance()
+		if p := w.waits("switch", "probe sessions"); len(p.Receipts) != 1 {
+			t.Fatalf("the write is not on record: %s", show(p))
+		}
+		w.held["service:controller"] = "v1"
+		w.recovered = &rollout.Recovered{Outcome: rollout.NotApplied, Detail: "restored"}
+		w.pass(6 * time.Minute)
+		l := w.advance()
+		w.stopped("switch", rollout.Failed, "restored")
+		wanted := []rollout.Resource{{Kind: "service", ID: "controller"}}
+		if left := l.Unconfirmed(wanted); len(left) != 1 {
+			t.Fatalf("what the host took back counts as published: %s", show(l))
+		}
+	})
+	t.Run("a later operation corrected it", func(t *testing.T) {
+		w := newWorld(t)
+		w.healthy["save"] = "broken"
+		first := w.transition("first", service("api"))
+		first.Probes, first.RetrySeconds = []rollout.Probe{probe("save")}, 0
+		w.propose(first)
+		w.advance()
+		w.stopped("first", rollout.Failed, "probe save")
+		w.healthy["save"] = "good"
+		next := w.transition("next", change("service", "api", "deploy", "v2", "v3"))
+		next.Probes = []rollout.Probe{probe("save")}
+		w.propose(next)
+		l := w.advance()
+		w.done("next")
+		if l.Health() != rollout.Healthy || !l.Corrected(l.Find("first")) || l.Corrected(l.Find("next")) {
+			t.Fatalf("the corrected operation still decides the health: %s", show(l))
+		}
+	})
+}
+
+// A command has ended and its effect is awaited. What replaces it gets the resources that it held.
+func TestLedgerReplacementGetsTheClaims(t *testing.T) {
+	w := newWorld(t)
+	first := w.transition("first", service("api"), service("web"))
+	w.apply["first"] = func() int32 { w.held["service:web"] = "v2"; return 0 }
+	w.propose(first)
+	w.advance()
+	w.waits("first", "waits for service:api")
+	next := w.transition("second", service("api"))
+	next.Replaces = "first"
+	w.propose(next)
+	if len(w.claims) != 0 {
+		t.Fatalf("a replaced operation still holds %v", w.claims)
+	}
+	w.advance()
+	w.done("second")
+	w.wrote("first", "second")
+}
+
+// A reversal that touches nothing of what it names would end its incident without having done anything.
+func TestLedgerRefusesAnEmptyReversal(t *testing.T) {
+	w := newWorld(t)
+	w.propose(w.transition("deploy", service("api")))
+	w.advance()
+	w.done("deploy")
+	beside := change("service", "web", "undo", "v1", "v2")
+	beside.Indirect = true
+	empty := w.transition("undo", beside)
+	empty.Reverses = "deploy"
+	w.refuses(empty, "it reverses nothing")
+}

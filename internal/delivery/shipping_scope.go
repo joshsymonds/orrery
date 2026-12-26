@@ -150,6 +150,19 @@ func (s *state) needs(dest string) bool {
 	return obligation.Needs(s.Design, dest)
 }
 
+// declines reports a destination that the Design's audience names, and at which
+// it wants nothing. What no audience names, such as a pin that only leads to a
+// member, is the Shipper's choice.
+func (s *state) declines(dest string) bool {
+	if s.owesPublication() && s.closed() {
+		return true
+	}
+	return !obligation.Needs(s.Design, dest) && slices.ContainsFunc(
+		obligation.Members(s.Design),
+		func(m *v1.AudienceMember) bool { return slices.Contains(obligation.Destinations(m), dest) },
+	)
+}
+
 // wanting leaves the members of a batch for which a write would happen.
 func wanting(designs []*state, members []*v1.ShippingMember, dest string) []*v1.ShippingMember {
 	return slices.DeleteFunc(slices.Clone(members), func(m *v1.ShippingMember) bool {
@@ -430,6 +443,15 @@ func (c *Controller) drop(
 		note()
 		_, err := c.engine(s, r, s.candidate(r.Candidate)).Drop(ctx, *recorded, ids)
 		return errors.Join(err)
+	}
+	if operated(r) && len(r.Attempts) > 0 {
+		if slices.ContainsFunc(r.Attempts, func(e *v1.Effect) bool { return !e.Confirmed && slices.Contains(gone, e.Destination) }) {
+			return nil
+		}
+		r.Dropped = append(r.Dropped, gone...)
+		s.credit(r)
+		note()
+		return c.save(ctx, s)
 	}
 	if len(r.Attempts) > 0 || len(gone) == len(r.Destinations) {
 		return nil

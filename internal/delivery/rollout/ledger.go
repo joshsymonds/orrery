@@ -145,7 +145,7 @@ func (l *Ledger) confirmed(r Resource) bool {
 			}
 			continue
 		}
-		return p.Receipt(r) != nil
+		return p.Receipt(r) != nil && !p.reverted()
 	}
 	return false
 }
@@ -174,7 +174,7 @@ func (l *Ledger) standing(resource string) (*Progress, *ChangeReceipt) {
 			if p.Receipts[m].Resource.Key() != resource {
 				continue
 			}
-			if p.Transition.Undoes() {
+			if p.Transition.Undoes() || p.reverted() {
 				return nil, nil
 			}
 			return p, &p.Receipts[m]
@@ -245,10 +245,39 @@ func (l *Ledger) Undone(p *Progress) bool {
 	return changed
 }
 
+// Corrected reports whether later operations, which are done, have changed every resource of a transition since. What it
+// left is not there any more, so its health says nothing.
+func (l *Ledger) Corrected(p *Progress) bool {
+	for _, r := range p.Receipts {
+		var last *Progress
+		for _, o := range slices.Backward(l.Transitions) {
+			if o.Receipt(r.Resource) != nil {
+				last = &o
+				break
+			}
+		}
+		if last.Operation == p.Operation || !last.Done() {
+			return false
+		}
+	}
+	return p.Confirmed()
+}
+
+// reverted reports whether the host put the earlier state back after the receipts were written.
+func (p *Progress) reverted() bool { return p.Reverted() != nil }
+
+// Reverted is what the host did when it put the earlier state back after the receipts were written, or nil.
+func (p *Progress) Reverted() *Recovered {
+	if a := p.latest(); a != nil && p.Confirmed() && a.Recovered != nil && a.Recovered.Outcome == NotApplied {
+		return a.Recovered
+	}
+	return nil
+}
+
 // complete reports whether every transition that was not replaced is done, and none took anything back.
 func (l *Ledger) complete() bool {
 	return !slices.ContainsFunc(l.Transitions, func(p Progress) bool {
-		return len(p.ReplacedBy) == 0 && (!p.Done() || p.Transition.Undoes())
+		return len(p.ReplacedBy) == 0 && !l.Corrected(&p) && (!p.Done() || p.Transition.Undoes())
 	})
 }
 
@@ -265,10 +294,16 @@ func (p *Progress) Occurrence() string {
 // Health is the worst outcome among the transitions that stand. A transition without probes says nothing about it, and
 // with none examined it is empty.
 func (l *Ledger) Health() Outcome {
+	return l.HealthWithout(func(*Progress) bool { return false })
+}
+
+// HealthWithout is Health without the transitions that ignored selects.
+func (l *Ledger) HealthWithout(ignored func(*Progress) bool) Outcome {
 	var out Outcome
 	for n := range l.Transitions {
 		p := &l.Transitions[n]
-		if len(p.Transition.Probes) == 0 || len(p.ReplacedBy) > 0 || l.Undone(p) {
+		if len(p.Transition.Probes) == 0 || len(p.ReplacedBy) > 0 || l.Undone(p) || l.Corrected(p) ||
+			ignored(p) {
 			continue
 		}
 		if h := p.Health(); out == "" {

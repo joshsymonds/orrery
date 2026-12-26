@@ -126,6 +126,10 @@ func (d Dispatcher) Propose(ctx context.Context, l Ledger, t Transition) (Ledger
 	if t.Replaces != "" {
 		p := r.ledger.Find(t.Replaces)
 		p.ReplacedBy, p.Wait = append(p.ReplacedBy, t.ID), nil
+		// Its write has ended, so nothing keeps the resources from what replaces it.
+		if err = r.free(ctx, p); err != nil {
+			return l, err
+		}
 	}
 	r.ledger.Transitions = append(r.ledger.Transitions,
 		Progress{Transition: t, Operation: operationID(l.Release, t.ID)})
@@ -168,6 +172,7 @@ func (l *Ledger) reversible(t *Transition) error {
 	if p == nil {
 		return fmt.Errorf("it reverses %q, which is not in this release", t.Reverses)
 	}
+	undoes := false
 	for _, c := range t.Changes {
 		if c.Indirect && p.Transition.change(c.Resource) == nil {
 			continue
@@ -179,6 +184,10 @@ func (l *Ledger) reversible(t *Transition) error {
 		if held.Action == c.Action {
 			return fmt.Errorf("give the reversal of %s an action of its own, not %q", c.Key(), c.Action)
 		}
+		undoes = true
+	}
+	if !undoes {
+		return fmt.Errorf("it changes nothing that %s changed, so it reverses nothing", t.Reverses)
 	}
 	return nil
 }

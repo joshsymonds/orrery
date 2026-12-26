@@ -24,7 +24,7 @@ func (s *state) guardedConditions(r *v1.Release, base raise) (out []*v1.ReleaseI
 		p := &l.Transitions[n]
 		active = active || p.Pending() && !p.Follows() && !awaitsClaim(r, p)
 		switch {
-		case len(p.ReplacedBy) > 0 || l.Undone(p):
+		case len(p.ReplacedBy) > 0 || l.Undone(p) || l.Corrected(p):
 		case p.Stop != nil:
 			i := base(incidentStopped, place(p), headline(p.Stop.Reason))
 			i.Id = p.Occurrence()
@@ -84,13 +84,16 @@ func (c *Controller) concludeOperation(
 		p = l.Find(p.ReplacedBy[len(p.ReplacedBy)-1])
 		undone = l.Undone(p)
 	}
+	corrected := l.Corrected(p)
 	switch {
-	case !undone && p.Stop != nil:
+	case !undone && !corrected && p.Stop != nil:
 		c.resolveIncident(s, i, p.Transition.ID+" stopped again at "+place(p), false)
-	case len(l.Exposures()) > 0 || !undone && !p.Done():
+	case len(l.Exposures()) > 0 || !undone && !corrected && !p.Done():
 	case undone:
 		i.Restored = keys(l.Undone, l)
 		c.resolveIncident(s, i, "took back "+strings.Join(i.Restored, ", "), true)
+	case corrected:
+		c.resolveIncident(s, i, "a later operation corrected "+p.Transition.ID, true)
 	default:
 		c.resolveIncident(s, i, p.Transition.ID+" is confirmed"+examined(p), true)
 	}
