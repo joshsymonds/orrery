@@ -1551,13 +1551,16 @@ func (c *Controller) examine(
 	suitable, err := c.suitable(ctx, l, b.PolicyRevision, first.Revision)
 	if err != nil && ctx.Err() == nil {
 		// The project's own tool failed on this commit. Other work goes on.
-		return "", false, "the project cannot examine the accepted commit: " + err.Error(), nil
+		return "", false, cannotExamine + ": " + err.Error(), nil
 	}
 	if err != nil {
 		return "", false, "", fmt.Errorf("examine the accepted commit: %w", err)
 	}
 	return base, !suitable, "", nil
 }
+
+// cannotExamine is why a batch has nowhere to go when the project's tool cannot examine its commit.
+const cannotExamine = "the project cannot examine the accepted commit"
 
 // cannotPlace tells the owner once for each cause why a batch has nowhere to
 // go. The rest of the reason is detail, and a tool may word it differently each
@@ -1583,9 +1586,14 @@ func (c *Controller) cannotPlace(ctx context.Context, b *v1.ShippingBatch, desig
 	return nil
 }
 
-// causeOf is what a reason says went wrong, before any output that a tool
-// printed about it, such as its exit status.
+// causeOf is what a reason says went wrong. The output that the project's tool
+// printed after one of its own reasons is detail, and is left out. Any other
+// reason is a cause of its own.
 func causeOf(reason string) string {
-	cause, _, _ := strings.Cut(reason, ": ")
-	return cause
+	for _, tool := range []string{cannotExamine, errUnprepared.Error()} {
+		if strings.HasPrefix(reason, tool+": ") {
+			return tool
+		}
+	}
+	return reason
 }

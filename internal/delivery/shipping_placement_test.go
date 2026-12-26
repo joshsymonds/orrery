@@ -204,3 +204,18 @@ func TestUnexaminedCombinationLetsOtherWorkShip(t *testing.T) {
 		t.Fatalf("the other work waits behind the combination: %v", e)
 	}
 }
+
+// Output that the project's tool printed is detail, so its cause is the same
+// whatever it printed. Another reason that Orrery words itself is a cause of its
+// own, even when it shares the words before its first colon.
+func TestCauseIgnoresOnlyToolOutput(t *testing.T) {
+	examined := cannotExamine + ": exit status 1 at 10:00"
+	if causeOf(examined) != causeOf(cannotExamine+": exit status 1 at 10:01") {
+		t.Fatalf("tool output changes the cause: %q", causeOf(examined))
+	}
+	first := "not accepted: source list/c1: its review failed"
+	second := "not accepted: source notes/c2: its check failed"
+	if causeOf(first) == causeOf(second) {
+		t.Fatalf("two reasons share the cause %q", causeOf(first))
+	}
+}
