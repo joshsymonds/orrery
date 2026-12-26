@@ -1,15 +1,16 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 
-import type { Transport } from "@connectrpc/connect";
+import { create } from "@bufbuild/protobuf";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
 import { App } from "./app";
-import { createClients } from "./client";
 import { createFixtureTransport } from "./fixtures/transport";
-import { makeRun, makeSchedule } from "./fixtures/schedules";
+import { makeRun, makeSchedule, type SchedulesFake } from "./fixtures/schedules";
 import { emptySlices, type Slices } from "./fixtures/slices";
+import { HostStatusResponseSchema } from "./gen/orrery/v1/orrery_pb";
+import type { SchedulesCreateRequest } from "./gen/orrery/v1/schedules_pb";
 import type { Address } from "./router";
 import type { Row } from "./rows";
 import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testdom";
@@ -26,26 +27,9 @@ function row(id: string, init: Partial<Row> = {}): Row {
   };
 }
 
-// Sent is a unary call the page made: its procedure, as "orrery.v1.Schedules/Create", and its request.
-interface Sent {
-  procedure: string;
-  request: unknown;
-}
-
-// recording passes each unary call on to inner and keeps it in sent, so a test can see what the page asked for.
-function recording(inner: Transport, sent: Sent[]): Transport {
-  return {
-    unary: (method, signal, timeoutMs, header, input, contextValues) => {
-      sent.push({ procedure: `${method.parent.typeName}/${method.name}`, request: input });
-      return inner.unary(method, signal, timeoutMs, header, input, contextValues);
-    },
-    stream: (method, signal, timeoutMs, header, input, contextValues) =>
-      inner.stream(method, signal, timeoutMs, header, input, contextValues),
-  };
-}
-
 interface Mounted {
   root: HTMLElement;
+  schedules: SchedulesFake;
   reports: Address[];
   shows: (selector: string, words?: string) => Promise<HTMLElement>;
   press: (selector: string, words?: string) => Promise<void>;
@@ -53,19 +37,13 @@ interface Mounted {
 }
 
 // withApp mounts App fresh, with no address, over the rows and slices: nothing is remembered from an earlier page.
-// When sent is given, the page's calls are recorded there. The page is then given clients made over the recording transport.
-async function withApp(
-  t: TestContext,
-  rows: Row[],
-  slices: Partial<Slices>,
-  check: (mounted: Mounted) => Promise<void>,
-  sent?: Sent[],
-): Promise<void> {
+// The host brine is configured and offline.
+async function withApp(t: TestContext, rows: Row[], slices: Partial<Slices>, check: (mounted: Mounted) => Promise<void>): Promise<void> {
   const window = installTestDom();
   const root = document.createElement("div");
   document.body.append(root);
-  const fixture = createFixtureTransport({ ...emptySlices, ...slices });
-  const clients = sent === undefined ? fixture.clients : createClients(recording(fixture.transport, sent));
+  const { clients, schedules } = createFixtureTransport({ ...emptySlices, ...slices });
+  const host = create(HostStatusResponseSchema, { host: "halyard", hosts: [{ name: "halyard", reachable: true }, { name: "brine" }] });
   const teardown = teardownOnce(t.signal, async () => {
     await act(() => render(null, root));
     await removeTestDom(window);
@@ -81,9 +59,9 @@ async function withApp(
   try {
     await act(() => render(
       <App rows={rows} now={now} clients={clients} onAddress={(address) => reports.push(address)}
-        host={{ host: "halyard", hosts: [] } as unknown as Parameters<typeof App>[0]["host"]} />, root));
+        host={host} />, root));
     await check({
-      root, reports, shows,
+      root, schedules, reports, shows,
       press: async (selector, words) => {
         const node = await shows(selector, words);
         await act(() => {
@@ -150,10 +128,10 @@ test("a run opens its own conversation, from the inbox and from the archived lis
 });
 
 test("a conversation schedules work that inherits from it, and the page then shows the resolved time", async (t) => {
-  const sent: Sent[] = [];
-  await withApp(t, [row("creator")], {}, async ({ root, press, type, shows }) => {
+  await withApp(t, [row("creator")], {}, async ({ root, schedules, press, type, shows }) => {
     await press(".btn.more");
     await press('.head-menu [role="menuitem"]', "Schedule work");
+    await shows('[aria-label="Host"] option[value="brine"]', "brine (offline)");
     await type("Title", "Evaluate caching experiment");
     await type("Prompt", "Read the dashboard and recommend.");
     await type("From now", "10d");
@@ -161,12 +139,12 @@ test("a conversation schedules work that inherits from it, and the page then sho
     const page = await shows("section.read.project .job-body");
     assertNone(root.querySelector('[role="dialog"]'), "the form is shut");
     // The fixture's schedule carries the constant time and inheritance, so the request is what shows the creator is right.
-    const creators = sent.filter((call) => call.procedure === "orrery.v1.Schedules/Create").map((call) => (call.request as { creator: string }).creator);
-    assert.deepEqual(creators, ["creator"], "the schedule names the conversation the form was opened from");
+    const made = schedules.calls.filter(({ method }) => method === "create").map(({ request }) => request as SchedulesCreateRequest);
+    assert.deepEqual(made.map(({ creator, project }) => [creator, project?.host, project?.dir]), [["creator", "halyard", here]]);
     assert.ok(page.textContent.includes("Tue 2026-11-24 14:41 UTC"));
     assert.ok(page.textContent.includes("halyard · inherited"));
     await shows('.dir[aria-label="lighthouse"] [data-scheduled]');
-  }, sent);
+  });
 });
 
 test("a project whose schedules are over is found under Archived", async (t) => {

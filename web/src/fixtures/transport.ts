@@ -38,13 +38,15 @@ import {
   type WatchConversationResponse,
 } from "../gen/orrery/v1/orrery_pb";
 import { accountsServe } from "./accounts";
-import { schedulesServe } from "./schedules";
+import { schedulesServe, type SchedulesFake } from "./schedules";
 import { type Slices, sampleSlices } from "./slices";
 import { usageServe } from "./usage";
 
 // FixtureTransport is the fixture a page is given: the transport, the clients made from it, the procedures it refused,
 // and a way to hear each refusal as it is recorded.
 export type FixtureTransport = {
+  // schedules is the Schedules fake, with the calls made to it.
+  readonly schedules: SchedulesFake;
   readonly transport: Transport;
   readonly clients: ReturnType<typeof createClients>;
   // unserved lists the procedure of each refused call, in the order the calls came, as "orrery.v1.Picker/Ask". It grows
@@ -359,6 +361,7 @@ export function createFixtureTransport(slices: Slices = sampleSlices): FixtureTr
   return {
     transport,
     clients,
+    schedules,
     unserved,
     onUnserved(listener) {
       // Each registration is its own function, so the same listener registered twice is called twice.
