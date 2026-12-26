@@ -1283,8 +1283,6 @@ func (c *Controller) conclude(
 	case shared(designs, b, r):
 		b.State, b.Revision = batchReleased, r.Revision
 	case r != nil && !settled(r):
-	case why == "" && operated(r) && len(r.Attempts) > 0:
-		// Its source can be published already. A later base does not take that back.
 	case why != "":
 		b.State, b.Detail = batchDissolved, why
 		l.bar(b, c.now())
@@ -1309,7 +1307,10 @@ func shared(designs []*state, b *v1.ShippingBatch, r *v1.Release) bool {
 
 // verified reports whether everything a Release has written so far is healthy.
 func verified(r *v1.Release) bool {
-	return !slices.ContainsFunc(r.GetAttempts(), func(e *v1.Effect) bool { return e.Confirmed && e.Health != healthy })
+	return !slices.ContainsFunc(r.GetAttempts(), func(e *v1.Effect) bool {
+		unprobed := e.Health == "" && !isFile(e.Destination)
+		return e.Confirmed && e.Health != healthy && !unprobed
+	})
 }
 
 // moved returns the target's base when a batch no longer contains it.

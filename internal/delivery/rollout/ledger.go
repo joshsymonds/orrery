@@ -357,6 +357,16 @@ func (p *Progress) watched() bool {
 // Uncertain reports whether the last command may have an effect that no receipt shows.
 func (p *Progress) Uncertain() bool { return p.outstanding() != nil }
 
+// Unsettled reports whether a write of the last command can still happen, which keeps its resources claimed.
+func (p *Progress) Unsettled() bool { return !p.settled() }
+
+// Missed reports whether the last command is over and a reading since shows that it did not bring a resource to its
+// desired state. Its result is known then, although no receipt shows it.
+func (p *Progress) Missed(c Change) bool {
+	held := p.identity(c.Resource)
+	return p.settled() && held != "" && held != c.Desired
+}
+
 // Choices lists what a Decision can do about a Stop now. Restoring is always a transition of its own.
 func (p *Progress) Choices() []string {
 	if p.Stop == nil {

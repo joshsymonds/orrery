@@ -266,12 +266,30 @@ func (s *state) withdraw(r *v1.Release) {
 }
 
 // shelveLedger keeps the refused intents of an ended Release, so that the next
-// one starts with a plan of its own.
+// one starts with a plan of its own. While a write can still happen, or nobody
+// knows its result, the next Release goes on with the plan instead. Nothing else
+// would read it back or free its resource.
 func (s *state) shelveLedger(r *v1.Release) {
-	if data := s.record.Ledgers[r.Candidate]; data != nil && r.Host == "" {
-		s.record.Ledgers[r.Candidate+"@"+cmp.Or(r.Batch, "withdrawn")] = data
-		delete(s.record.Ledgers, r.Candidate)
+	data := s.record.Ledgers[r.Candidate]
+	if data == nil || r.Host != "" || s.unknown(r.Candidate) {
+		return
 	}
+	first := r.Candidate + "@" + cmp.Or(r.Batch, "withdrawn")
+	key := first
+	for n := 2; s.record.Ledgers[key] != nil; n++ {
+		key = fmt.Sprintf("%s#%d", first, n)
+	}
+	s.record.Ledgers[key] = data
+	delete(s.record.Ledgers, r.Candidate)
+}
+
+// unknown reports whether a guarded operation of a Release may still write, or
+// is watched by its host.
+func (s *state) unknown(candidate string) bool {
+	l, err := s.guarded(candidate)
+	return err != nil || l.Uncertain() || slices.ContainsFunc(l.Transitions, func(p rollout.Progress) bool {
+		return p.Uncertain() && p.Unsettled()
+	})
 }
 
 // outdated reports the plan of a batch that was set aside before it wrote
@@ -432,6 +450,11 @@ func (c *Controller) link(
 	return c.change(ctx, m.Design, func(s *state) bool {
 		k := s.candidate(m.Candidate)
 		if k == nil {
+			return false
+		}
+		if prior := s.release(m.Candidate); prior != nil && prior.Host == "" && prior.Batch != b.Id &&
+			s.unknown(m.Candidate) {
+			// Its own Release still has to learn what became of a write.
 			return false
 		}
 		next := proto.CloneOf(r)

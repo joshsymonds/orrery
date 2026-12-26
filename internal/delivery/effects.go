@@ -47,7 +47,12 @@ const (
 func (s *state) guarded(candidate string) (rollout.Ledger, error) {
 	l := rollout.Ledger{Release: s.id + "/" + candidate}
 	if r := s.release(candidate); r != nil && r.Batch != "" {
-		l.Release = r.Batch
+		// Several Candidates can have a Release in one batch, and one Candidate
+		// several. Each plan has operations of its own.
+		l.Release, l.Series = r.Batch, candidate
+	}
+	if n := s.shelved(candidate); n > 0 {
+		l.Series = fmt.Sprintf("%s@%d", candidate, n)
 	}
 	data := s.record.Ledgers[candidate]
 	if len(data) == 0 {
@@ -57,6 +62,17 @@ func (s *state) guarded(candidate string) (rollout.Ledger, error) {
 		return l, fmt.Errorf("decode guarded transitions: %w", err)
 	}
 	return l, nil
+}
+
+// shelved counts the plans of a Candidate's earlier Releases.
+func (s *state) shelved(candidate string) int {
+	count := 0
+	for key := range s.record.Ledgers {
+		if strings.HasPrefix(key, candidate+"@") {
+			count++
+		}
+	}
+	return count
 }
 
 // proposeTransition freezes one planned operation of a Release. It fills in
@@ -408,7 +424,7 @@ func (a *approvals) permit(
 				Reason: "the plan holds " + change.Key() + " until its claims are met: " + strings.Join(awaited, ", "),
 			}
 		}
-		if failure := a.held(r, concerned, change, q.Restoring, now); failure != nil {
+		if failure := a.held(concerned, change, q.Restoring, now); failure != nil {
 			return rollout.Permit{}, failure
 		}
 		given.Approvals = append(given.Approvals, change.Authority())
@@ -441,6 +457,10 @@ func (c *Controller) current(ctx context.Context, s *state, r *v1.Release, k *v1
 		return &rollout.RefusalError{Reason: r.Candidate + " is no longer the accepted work"}
 	}
 	if r.Batch == "" {
+		// Nothing else asks for them where no batch admits the Release.
+		if a.policy != nil && s.nextShippingCheck(k, a.policy.Local) != len(a.policy.Local) {
+			return &rollout.RefusalError{Reason: "the project's local checks have not all passed for " + k.Revision}
+		}
 		return nil
 	}
 	b := a.lane.batch(r.Batch)
@@ -464,10 +484,9 @@ func (l *lane) members(s *state, r *v1.Release, k *v1.Candidate) []*v1.ShippingM
 	return []*v1.ShippingMember{{Design: s.id, Candidate: r.Candidate, Changes: k.Submission.Changes}}
 }
 
-// held asks about holds and windows of the resource, of the exact effect and
-// of the destinations the Release goes to. A restoration ignores windows.
+// held asks about holds and windows of the resource and of the exact effect. A
+// hold of another destination does not concern it. A restoration ignores windows.
 func (a *approvals) held(
-	r *v1.Release,
 	members []*v1.ShippingMember,
 	change rollout.Change,
 	restoring bool,
@@ -490,17 +509,8 @@ func (a *approvals) held(
 			ID: change.Authority(), Design: m.Design, Candidate: m.Candidate, Destination: change.Key(), At: now,
 		})
 	}
-	if _, err := selection.Check(in, covers(members), restoring); err != nil {
-		return refusedBy(err)
-	}
-	for _, destination := range r.Destinations {
-		// Only a hold can refuse here. The grant of each effect is its own.
-		_, err := selection.Check(a.lane.terms(a.policy, a.designs, destination, now), covers(members), true)
-		if err != nil {
-			return refusedBy(err)
-		}
-	}
-	return nil
+	_, err := selection.Check(in, covers(members), restoring)
+	return refusedBy(err)
 }
 
 // claims edits the one row that says which operation may change a resource.
@@ -807,7 +817,8 @@ func (s *state) operationHealth(l *rollout.Ledger) rollout.Outcome {
 	})
 }
 
-// effects lists the writes that happened or could have.
+// effects lists the writes that happened or could have. One that is over and is
+// known to have changed nothing is neither.
 func effects(l *rollout.Ledger) []*v1.Effect {
 	var out []*v1.Effect
 	for n := range l.Transitions {
@@ -842,7 +853,7 @@ func effects(l *rollout.Ledger) []*v1.Effect {
 		}
 		last := p.Attempts[len(p.Attempts)-1]
 		for _, change := range p.Transition.Changes {
-			if p.Receipt(change.Resource) == nil {
+			if p.Receipt(change.Resource) == nil && !p.Missed(change) {
 				out = append(out, &v1.Effect{
 					Destination: change.Key(), Digest: change.Desired, OperationId: p.Operation, Rollback: restores,
 					UnixMillis: last.At.UnixMilli(), Uncertainty: cmp.Or(last.Detail, "awaiting confirmation"),

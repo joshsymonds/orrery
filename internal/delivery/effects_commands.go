@@ -110,9 +110,35 @@ func (h *operations) apply(p *rollout.Progress, execution string) *job {
 	)
 }
 
+// near runs a step that needs the host of a command. The step ends when contact
+// with that host is lost, so that one host that is away does not hold up the
+// other operations of the Release. The command itself goes on.
+func (h *operations) near(ctx context.Context, host string, step func(context.Context) error) error {
+	host = cmp.Or(host, h.c.host)
+	if host == h.c.host {
+		return step(ctx)
+	}
+	reached, cancel := h.c.steps.DeliveryContext(ctx, host)
+	defer cancel()
+	if reached.Err() != nil && ctx.Err() == nil {
+		return errors.New("host " + host + " is offline")
+	}
+	err := step(reached)
+	if err != nil && reached.Err() != nil && ctx.Err() == nil {
+		return fmt.Errorf("contact with host %s was lost: %w", host, err)
+	}
+	return err
+}
+
 // Prepare writes the request, and brings the files to another host. Its limit
 // has passed, so that it cannot start before Dispatch gives it another.
 func (h *operations) Prepare(ctx context.Context, p rollout.Progress, execution string) error {
+	return h.near(ctx, p.Transition.Apply.Binding.Host, func(ctx context.Context) error {
+		return h.prepare(ctx, p, execution)
+	})
+}
+
+func (h *operations) prepare(ctx context.Context, p rollout.Progress, execution string) error {
 	j := h.apply(&p, execution)
 	j.Attempt.Guard = &v1.CommandGuard{StartBy: 1, Operation: p.Operation}
 	dir := h.c.spool(j.Attempt)
@@ -148,6 +174,12 @@ func (h *operations) Prepare(ctx context.Context, p rollout.Progress, execution 
 
 // Dispatch hands a prepared command over under the permit that was just given.
 func (h *operations) Dispatch(ctx context.Context, p rollout.Progress, d rollout.Dispatch, start rollout.Start) error {
+	return h.near(ctx, p.Transition.Apply.Binding.Host, func(ctx context.Context) error {
+		return h.dispatch(ctx, p, d, start)
+	})
+}
+
+func (h *operations) dispatch(ctx context.Context, p rollout.Progress, d rollout.Dispatch, start rollout.Start) error {
 	host := cmp.Or(p.Transition.Apply.Binding.Host, h.c.host)
 	dir := filepath.Join(h.c.root, "commands", d.Execution)
 	j, valid := readJob(dir, d.Execution, host)
@@ -208,7 +240,19 @@ func (c *Controller) nodeProfile(j *job) (*profile, error) {
 
 // Await recovers a command by its identity. One that was not handed over is
 // fenced, so that nothing can start it later.
-func (h *operations) Await(ctx context.Context, p rollout.Progress, execution string) (rollout.Ended, error) {
+func (h *operations) Await(
+	ctx context.Context,
+	p rollout.Progress,
+	execution string,
+) (ended rollout.Ended, err error) {
+	err = h.near(ctx, p.Transition.Apply.Binding.Host, func(ctx context.Context) error {
+		ended, err = h.await(ctx, p, execution)
+		return err
+	})
+	return ended, err
+}
+
+func (h *operations) await(ctx context.Context, p rollout.Progress, execution string) (rollout.Ended, error) {
 	host := cmp.Or(p.Transition.Apply.Binding.Host, h.c.host)
 	dir := filepath.Join(h.c.root, "commands", execution)
 	j, valid := readJob(dir, execution, host)
@@ -370,6 +414,18 @@ func (h *operations) StandDown(
 	ctx context.Context,
 	p rollout.Progress,
 	execution string,
+) (done *rollout.Recovered, err error) {
+	err = h.near(ctx, p.Transition.Apply.Binding.Host, func(ctx context.Context) error {
+		done, err = h.standDown(ctx, p, execution)
+		return err
+	})
+	return done, err
+}
+
+func (h *operations) standDown(
+	ctx context.Context,
+	p rollout.Progress,
+	execution string,
 ) (*rollout.Recovered, error) {
 	host := cmp.Or(p.Transition.Apply.Binding.Host, h.c.host)
 	dir := filepath.Join(h.c.root, "commands", execution)
@@ -414,7 +470,11 @@ func (h *operations) Run(
 ) (string, capture.Result, error) {
 	execution := "read-" + rand.Text()
 	j := h.job(call, execution, call.Argv(), limit)
-	result, err := h.c.runOnce(ctx, j, limit)
+	var result capture.Result
+	err := h.near(ctx, j.Attempt.Host, func(ctx context.Context) (err error) {
+		result, err = h.c.runOnce(ctx, j, limit)
+		return err
+	})
 	return execution, result, err
 }
 

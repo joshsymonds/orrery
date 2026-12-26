@@ -180,14 +180,16 @@ func (j *job) recover(clk clock.Clock, t *rollout.Transition) (rollout.Outcome, 
 // restore puts the earlier state back, if the failed one is still there and
 // the earlier one still works with what is stored.
 func (j *job) restore(clk clock.Clock, t *rollout.Transition) (rollout.Outcome, string) {
-	if found := j.differ(clk, t, func(c rollout.Change) string { return c.Desired }); found != "" {
+	// What the plan does not take back, such as a published version, stays.
+	changes := t.Restoration()
+	if found := j.differ(clk, t, changes, func(c rollout.Change) string { return c.Desired }); found != "" {
 		return rollout.Unknown, "Nothing was restored: " + found
 	}
 	if outcome, why := j.ask(clk, t, *t.Recovery.Compatible); outcome != rollout.Healthy {
 		return rollout.Unknown, "Nothing was restored: compatibility check " + t.Recovery.Compatible.Name + " " + why
 	}
 	back := *t
-	back.Changes = slices.Clone(t.Changes)
+	back.Changes = slices.Clone(changes)
 	for n := range back.Changes {
 		c := &back.Changes[n]
 		c.Expect, c.Desired = c.Desired, c.Expect
@@ -196,16 +198,33 @@ func (j *job) restore(clk clock.Clock, t *rollout.Transition) (rollout.Outcome, 
 	if strings.HasPrefix(ran.Limit, notStarted) {
 		return rollout.Unknown, "Nothing was restored: the time to start had passed after the checks. Somebody has to intervene."
 	}
-	if found := j.differ(clk, t, func(c rollout.Change) string { return c.Expect }); found != "" {
+	if found := j.differ(clk, t, changes, func(c rollout.Change) string { return c.Expect }); found != "" {
 		return rollout.Failed, fmt.Sprintf("The restoration exited with %d: %s", ran.Result.ExitCode, found)
 	}
-	outcome, why := j.ask(clk, t, t.Recovery.Health)
-	return rollout.NotApplied, "The earlier state was restored. Its health is " + string(outcome) + " " + why
+	return rollout.NotApplied, "The earlier state was restored. " + j.restored(clk, t)
 }
 
-// differ reads every resource afresh and names the first that is not as wanted.
-func (j *job) differ(clk clock.Clock, t *rollout.Transition, want func(rollout.Change) string) string {
-	for _, c := range t.Changes {
+// restored says how the earlier state does. The plan has one health check, which
+// looks for the new version. If it runs and finds something else, that is what
+// was restored, and no failure.
+func (j *job) restored(clk clock.Clock, t *rollout.Transition) string {
+	p := t.Recovery.Health
+	r := j.again(clk, t, p.Call)
+	outcome, why := rollout.Judge(p.Expect, r.Result, r.unseen())
+	if outcome == rollout.Failed && r.Result.ExitCode == 0 {
+		return "Health check " + p.Name + " exited with 0 and reported: " + capture.Summary(r.Result.Text)
+	}
+	return "Its health is " + string(outcome) + " " + why
+}
+
+// differ reads resources afresh and names the first that is not as wanted.
+func (j *job) differ(
+	clk clock.Clock,
+	t *rollout.Transition,
+	changes []rollout.Change,
+	want func(rollout.Change) string,
+) string {
+	for _, c := range changes {
 		r := j.again(clk, t, c.Read.Call)
 		held, why := c.Read.Identity(r.Result, r.unseen())
 		switch {
