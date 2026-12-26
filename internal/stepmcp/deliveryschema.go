@@ -203,6 +203,12 @@ func actionInputs(schema map[string]any, action, role string) {
 		delete(fields, "actor")
 	case "rollout":
 		delete(fields, "candidate")
+		if role == "" {
+			// Only a Shipper answers a guarded transition, and its session names its role.
+			for _, name := range guardedChoices() {
+				delete(fields, name)
+			}
+		}
 	case "wait":
 		if role != shipperRole {
 			delete(fields, "until")
@@ -218,6 +224,10 @@ func actionInputs(schema map[string]any, action, role string) {
 	}
 	roleInputs(schema, fields, action, role)
 }
+
+// guardedChoices are the fields of a rollout decision that answer a guarded transition.
+func guardedChoices() []string { return []string{"transition", "verify", "settled"} }
+
 func roleInputs(schema, fields map[string]any, action, role string) {
 	switch action {
 	case audienceField:

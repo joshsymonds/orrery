@@ -238,7 +238,9 @@ func (s *state) afterClosure(m mutation) bool {
 	}
 	control, ok := m.(*v1.ControlRequest)
 	return ok &&
-		(control.GetObserve() != nil || control.GetMessage() != "" || control.GetStop() != "")
+		(control.GetObserve() != nil || control.GetMessage() != "" || control.GetStop() != "" ||
+			// A resource stays closed to others until the last write is settled.
+			control.GetRollout().GetSettled() != "")
 }
 
 func (s *state) closed() bool {

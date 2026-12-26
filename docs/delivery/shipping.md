@@ -15,6 +15,7 @@ still judges fulfillment alone.
 | [Artifacts](shipping-artifacts.md) | Trusted packages and shared builds |
 | [Publication and rollout](shipping-effects.md) | Guards, health checks, uncertain writes and rollback |
 | [Plans and evidence](shipping-assurance.md) | What a Release owes, which claims hold a write back and what fulfillment sees |
+| [Guarded operations](guarded-operations.md) | Commands of the project whose effects are no file on this host |
 | [Journeys](journeys.md#shipping-acceptance--24-december-2026) | The evidence |
 
 ## What a Design owes
@@ -104,6 +105,7 @@ force supplies the policy for the whole repository. The view names its Git blob 
 | `stages` | The [destinations](shipping-effects.md#a-destination) in rollout order. The path identifies one, and `id` is optional. Leave out `expect`: Orrery reads it. | No publisher, so nothing ships |
 | `artifact` | How to get an executable Git does not track. `trusted` is a directory of accepted packages named by their SHA-256. | Only a tracked executable ships |
 | `hosted` | Commands that run beside the rollout and never hold it back | None |
+| `bindings` | Commands that a [guarded operation](guarded-operations.md) may use, with every effect they can have | Only those that an owner instruction defines |
 
 `"approvals": ["grant"]` is satisfied by the publication grant of every Design in the batch. Any other name needs an
 owner instruction with that name in `approve`. An unknown setting makes the whole policy invalid. Work then waits, and
@@ -127,10 +129,10 @@ echo '{"designId":"list","generation":1,"operationId":"back","rollout":{"candida
 
 | Control | What it does |
 |---|---|
-| `shipping` | One instruction: `hold`, `waitSeconds`, `limit`, `windows`, `ignoreWindows` or `approve`. It covers the Design, or one `change`, one `destination` or, with `repository`, every Design of the project. `from` and `until` bound it in Unix milliseconds. `withdraw` ends an earlier one by its operation ID, or by its ID in the view, such as `list/freeze`, from another Design. `dissolve` ends an unfinished batch by its ID. Its members then ship one at a time, and a single member waits for a new grant. |
+| `shipping` | One instruction: `hold`, `waitSeconds`, `limit`, `windows`, `ignoreWindows`, `approve`, or the `effects` or `binding` of a [guarded operation](guarded-operations.md). It covers the Design, or one `change`, one `destination` or, with `repository`, every Design of the project. `from` and `until` bound it in Unix milliseconds. `withdraw` ends an earlier one by its operation ID, or by its ID in the view, such as `list/freeze`, from another Design. `dissolve` ends an unfinished batch by its ID. Its members then ship one at a time, and a single member waits for a new grant. |
 | `grant` | As before, and decided for each destination by itself. `expires` ends it at a time. `revoke` removes authority for the named destinations. A grant for fewer destinations narrows a Release that has written nothing. |
 | `audience` | Resolves who must have the outcome, or changes it. A change lists only the members that differ. See [What a Design owes](#what-a-design-owes). |
-| `rollout` | Answers a stopped rollout. Without `rollback` it looks again, repeats a failed build or retrieves a named package again. If the rollout stopped because a destination had changed, it may then replace what is there now. None of these happens without a decision. With `rollback` it restores those destinations, once their own approval is there. A hold also stops a rollback. |
+| `rollout` | Answers a stopped rollout. Without `rollback` it looks again, repeats a failed build or retrieves a named package again. If the rollout stopped because a destination had changed, it may then replace what is there now. None of these happens without a decision. With `rollback` it restores those destinations, once their own approval is there. A hold also stops a rollback. With `verify` it repeats the health checks of what is confirmed and writes nothing. `transition` and `settled` answer a [guarded operation](guarded-operations.md#when-it-stops). |
 
 A combination has no authority of its own. A `grant`, or a `shipping` instruction for one Design, is refused on its record
 with the names of the Designs that can take it. Instructions with `repository`, `withdraw` or `dissolve` work there. To

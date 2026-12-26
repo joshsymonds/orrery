@@ -117,6 +117,26 @@ func TestDeliverySchemasConstrainTheirChoices(t *testing.T) {
 	}
 }
 
+// TestShipperAnswersGuardedTransitions checks that the role that decides about a Release can name each choice.
+func TestShipperAnswersGuardedTransitions(t *testing.T) {
+	t.Parallel()
+	raw, err := requestSchema(&v1.ActRequest{}, shipperRole)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var schema struct {
+		Properties map[string]struct{ Properties map[string]any }
+	}
+	if err = json.Unmarshal(raw, &schema); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range append(guardedChoices(), "rollback", "reason") {
+		if _, ok := schema.Properties["rollout"].Properties[name]; !ok {
+			t.Errorf("a Shipper is not offered %s", name)
+		}
+	}
+}
+
 // TestDeliveryPromptStaysSmall bounds what the delivery tools add to every request of a role: their names,
 // descriptions, schemas and instructions.
 func TestDeliveryPromptStaysSmall(t *testing.T) {

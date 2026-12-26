@@ -46,7 +46,7 @@ func (r *run) verify(ctx context.Context, e *Effect) error {
 	if left <= 0 {
 		outcome := Unknown
 		for _, check := range result.Checks {
-			outcome = worse(outcome, check.Outcome)
+			outcome = Worse(outcome, check.Outcome)
 		}
 		return r.conclude(ctx, e, outcome, join("the deadline passed before health was established", result.Detail))
 	}
@@ -107,7 +107,7 @@ func (r *run) look(ctx context.Context, e *Effect, criteria Verification, result
 	for _, check := range criteria.Checks {
 		checked, why := r.check(ctx, e, check)
 		result.Checks = append(result.Checks, checked)
-		if worse(outcome, checked.Outcome) != outcome {
+		if Worse(outcome, checked.Outcome) != outcome {
 			outcome, detail = checked.Outcome, "health check "+check.Name+" "+why
 		}
 	}
@@ -169,22 +169,28 @@ func (r *run) check(ctx context.Context, e *Effect, check Check) (CheckResult, s
 	} else {
 		ran, err = capture.Run(ctx, filepath.Dir(path), check.Argv)
 	}
-	result := CheckResult{
-		Name: check.Name, Outcome: Healthy, ExitCode: ran.ExitCode, Output: brief(ran.Text), At: r.now(),
-	}
-	reason := ""
+	outcome, reason := Judge(check.Expect, ran, err)
+	return CheckResult{
+		Name: check.Name, Outcome: outcome, ExitCode: ran.ExitCode, Output: brief(ran.Text), At: r.now(),
+	}, reason
+}
+
+// Judge applies one criterion to the result of a command, and says why it did not pass.
+func Judge(expect string, ran capture.Result, err error) (Outcome, string) {
 	switch {
 	case err != nil:
-		result.Outcome, reason = Unknown, "gave no result: "+err.Error()
+		return Unknown, "gave no result: " + err.Error()
+	case ran.ExitCode < 0:
+		return Unknown, "gave no result"
 	case ran.ExitCode != 0:
-		result.Outcome, reason = Failed, fmt.Sprintf("exited with %d", ran.ExitCode)
-	case strings.Contains(ran.Text, check.Expect):
+		return Failed, fmt.Sprintf("exited with %d", ran.ExitCode)
+	case strings.Contains(ran.Text, expect):
+		return Healthy, ""
 	case strings.TrimSpace(ran.Text) == "" || ran.Truncated:
-		result.Outcome, reason = Unknown, fmt.Sprintf("did not report %q", check.Expect)
+		return Unknown, fmt.Sprintf("did not report %q", expect)
 	default:
-		result.Outcome, reason = Failed, fmt.Sprintf("reported something other than %q", check.Expect)
+		return Failed, fmt.Sprintf("reported something other than %q", expect)
 	}
-	return result, reason
 }
 
 // brief shortens output for a State, keeping its end.

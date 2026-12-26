@@ -147,8 +147,11 @@ type Stop struct {
 	Outcome     Outcome   `json:"outcome"`
 	Reason      string    `json:"reason"`
 	At          time.Time `json:"at"`
-	// Changed is set when the destination held something else than expected. A Retry then expects what it holds.
+	// Changed is set when the destination held something else than expected. A Retry of a file publication then expects
+	// what it holds. A Transition needs a replacement for that.
 	Changed bool `json:"changed,omitempty"`
+	// Expired is set when a Transition ended before its command could start. Only a replacement goes on.
+	Expired bool `json:"expired,omitempty"`
 }
 
 // Wait is something that can change without a Decision.
@@ -171,6 +174,10 @@ type Decision struct {
 	Reason string `json:"reason"`
 	// Rollback lists the destinations to restore. A retry leaves it empty.
 	Rollback []string `json:"rollback,omitempty"`
+	// Verify examines the health of a confirmed effect again. It leads to no write and no activation there.
+	Verify bool `json:"verify,omitempty"`
+	// Settled names the evidence that a command with an unknown result can have no further effect.
+	Settled string `json:"settled,omitempty"`
 	// Cleared is the Stop this decision answered. The Engine fills it in.
 	Cleared *Stop     `json:"cleared,omitempty"`
 	At      time.Time `json:"at,omitzero"`
@@ -197,7 +204,10 @@ type Event struct {
 	Outcome     Outcome   `json:"outcome,omitempty"`
 	Detail      string    `json:"detail,omitempty"`
 	Receipt     *Receipt  `json:"receipt,omitempty"`
-	At          time.Time `json:"at"`
+	// Transition and Change are set for an event of a Ledger.
+	Transition string         `json:"transition,omitempty"`
+	Change     *ChangeReceipt `json:"change,omitempty"`
+	At         time.Time      `json:"at"`
 }
 
 // Status is the owner's view of a State. Publication and health are separate facts, and neither is fulfillment.
@@ -236,7 +246,7 @@ func (s State) Status() Status {
 			view.Outstanding = append(view.Outstanding, e.Destination)
 		}
 		if e.Receipt != nil || !optional {
-			view.Health = worse(view.Health, e.health())
+			view.Health = Worse(view.Health, e.health())
 		}
 	}
 	for _, w := range s.Waits {
@@ -298,8 +308,8 @@ func (s State) Receipts() []Receipt {
 	return receipts
 }
 
-// worse returns the outcome that says more against going on.
-func worse(a, b Outcome) Outcome {
+// Worse returns the outcome that says more against going on.
+func Worse(a, b Outcome) Outcome {
 	order := []Outcome{Healthy, Pending, Unknown, Failed}
 	return order[max(slices.Index(order, a), slices.Index(order, b))]
 }

@@ -176,7 +176,9 @@ in `work` and use `acknowledge` with the notice ID to mark one read. Answering a
 A control can instead set `replaceEngineer` to a Change ID, `retry` to a failed, blocked or inconclusive execution ID,
 or `signal` to an object with the requested `event` and an explanatory `detail`. Repeat the same
 operation ID and request to recover a lost response. A different decision needs a new ID. Inspect
-uncertain publication attempts before requesting recovery. Installation compares the actual executable
+uncertain publication attempts before requesting recovery. When no controller answers,
+[`orrery delivery recover`](guarded-operations.md#without-the-controller) shows on its own host what became of a guarded
+command. Installation compares the actual executable
 with the accepted Git blob before replacing anything. If a capture started and its outcome is
 unknown, inspect the command's effects before choosing a new operation. The controller will not
 rerun it with the same ID.

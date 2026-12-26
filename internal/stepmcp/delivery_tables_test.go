@@ -93,6 +93,8 @@ func withheld(role string) map[string]string {
 		for _, path := range []string{"capture", "ask", "answer", "discovery", "verdict"} {
 			delete(fields, "delivery_act."+path)
 		}
+		// A guarded transition is answered by a Shipper, whose session names its role.
+		fields["delivery_act.rollout"] += " transition verify settled"
 	case "Director":
 		fields["delivery_act.capture"] = "revision"
 		fields["delivery_act.audience"] = "id actor generation recorded"

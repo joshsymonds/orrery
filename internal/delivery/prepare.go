@@ -34,7 +34,10 @@ func (j *job) execute(ctx context.Context, clk clock.Clock) *receipt {
 	r.Manifest.Argv = displayArgs(j.Argv)
 	err := j.run(ctx, clk, r)
 	r.Ended = clk.Now().UnixMilli()
-	if err != nil {
+	switch {
+	case errors.Is(err, errLate):
+		r.Limit = notStarted
+	case err != nil:
 		r.Result.ExitCode = capture.NoExit
 		r.Limit = "No exit was observed: " + capture.Sanitize(err.Error()).Text
 		if errors.Is(context.Cause(ctx), context.DeadlineExceeded) {
@@ -112,6 +115,15 @@ func (j *job) runProject(ctx context.Context, clk clock.Clock, r *receipt) error
 		r.Result.ExitCode = 0
 		return nil
 	}
+	return j.runPrepared(ctx, clk, env, r)
+}
+
+func (j *job) runPrepared(ctx context.Context, clk clock.Clock, env capture.Environment, r *receipt) error {
+	// The preparation can have taken longer than the permit allows.
+	if j.late(clk) {
+		return errLate
+	}
+	var err error
 	env.Progress = func(result capture.Result) {
 		if failure := persist(filepath.Join(j.spool(), "progress"), result); failure != nil {
 			return

@@ -40,10 +40,8 @@ func NodeCommand(ctx context.Context, stateDir, scope string, q *fleet.CommandWo
 	case cleanCommand:
 		return answer, cleanNode(dir)
 	case cancelCommand:
-		if exists(dir, "request") {
-			if err := markOnce(dir, "cancel"); err != nil {
-				return nil, err
-			}
+		if err := endNode(dir); err != nil {
+			return nil, err
 		}
 	case probeCommand, waitCommand:
 	default:
@@ -65,6 +63,20 @@ func NodeCommand(ctx context.Context, stateDir, scope string, q *fleet.CommandWo
 	r.Execution = id
 	answer.Receipt = encodeReceiptData(r)
 	return answer, nil
+}
+
+// endNode cancels a command. One that has ended is only relieved of the watch
+// over its result.
+func endNode(dir string) error {
+	switch {
+	case !exists(dir, "request"):
+		return nil
+	case exists(dir, "receipt"):
+		_, err := decided(dir, byController)
+		return err
+	default:
+		return markOnce(dir, "cancel")
+	}
 }
 
 func stageNode(root, dir string, q *fleet.CommandWork) error {
