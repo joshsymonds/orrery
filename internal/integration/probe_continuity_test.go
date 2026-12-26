@@ -392,6 +392,12 @@ func TestProbeWithdrawnReleaseIsNotLoss(t *testing.T) {
 		3,
 		probeRelease("c2", "b2", true, probeEffect("op2", "git-ref:main", "S")),
 	)
+	for _, batch := range []string{"b2", "reassigned"} {
+		reopened := probeDesign(4, probeRelease("c2", batch, false, probeEffect("op2", "git-ref:main", "S")))
+		if lost := probeReleaseLosses(t, written, reopened); len(lost) > 0 {
+			t.Errorf("reopening with identical receipts: %v", lost)
+		}
+	}
 	lost := probeReleaseLosses(t, written, probeDesign(3))
 	if len(lost) != 1 || !strings.Contains(lost[0], "c2 is gone") {
 		t.Fatalf("a withdrawn Release with a receipt is not reported: %q", lost)

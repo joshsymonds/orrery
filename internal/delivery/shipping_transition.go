@@ -133,7 +133,7 @@ func (s *state) resources() []string {
 // published once every resource that the audience needs, or that the batch goes
 // to, has one. The first write ends its investigation.
 func (s *state) credit(r *v1.Release) {
-	if !operated(r) || len(r.Transitions) == 0 || r.Host != "" || s.closed() {
+	if len(r.GetTransitions()) == 0 || r.Host != "" || s.closed() {
 		return
 	}
 	if len(r.Attempts) > 0 {
@@ -146,8 +146,15 @@ func (s *state) credit(r *v1.Release) {
 	if err != nil {
 		return
 	}
+	recorded, err := s.rollout(r.Candidate)
+	if err != nil {
+		return
+	}
+	if !operated(r) && len(s.owedResources(r.Candidate)) == 0 {
+		return
+	}
 	r.Health = string(s.operationHealth(&l))
-	published, health := s.share(r, nil)
+	published, health := s.share(r, recorded)
 	if r.Released && !published {
 		s.unpublished(s.candidate(r.Candidate))
 	}

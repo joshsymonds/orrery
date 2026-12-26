@@ -319,6 +319,7 @@ func (r *pass) holds(ctx context.Context, p, before *Progress) (bool, error) {
 		}
 	}
 	if slices.Contains(r.judged, id) {
+		delete(p.Doubts, id)
 		return true, nil
 	}
 	var result Result
@@ -326,15 +327,18 @@ func (r *pass) holds(ctx context.Context, p, before *Progress) (bool, error) {
 		return false, failure
 	}
 	if result.Outcome == Healthy {
-		p.Doubted = time.Time{}
+		delete(p.Doubts, id)
 		return true, nil
 	}
-	if p.Doubted.IsZero() {
-		p.Doubted = r.now()
+	if p.Doubts == nil {
+		p.Doubts = make(map[string]time.Time)
+	}
+	if p.Doubts[id].IsZero() {
+		p.Doubts[id] = r.now()
 	}
 	// Nothing was written, so another look within the time that the plan gives this probe is as safe as the first one.
 	next := r.now().Add(t.pause())
-	if t.RetrySeconds > 0 && next.Before(p.Doubted.Add(t.limit())) {
+	if t.RetrySeconds > 0 && next.Before(p.Doubts[id].Add(t.limit())) {
 		return false, r.wait(ctx, p, Wait{Reason: id + " is not healthy now: " + result.Detail, Until: next})
 	}
 	return false, r.stop(ctx, p, result.Outcome, id+" is no longer healthy: "+result.Detail, false)
@@ -461,6 +465,16 @@ func (r *pass) reconcile(ctx context.Context, p *Progress, a *Dispatch) error {
 	if failure := r.read(ctx, p); failure != nil {
 		return failure
 	}
+	// A supervisor may still put the prior state back even when the target
+	// is visible. A transient identity cannot stand for its final receipt.
+	if a.ExitCode == Unsettled && !p.settled() {
+		a.close(
+			Unknown,
+			"the command could not learn its own result; settle its supervisor before relying on resource identities: "+a.Output,
+			r.now(),
+		)
+		return r.unfinished(ctx, p, a)
+	}
 	if p.acted(a) {
 		if a.Answered && a.Recovered.Outcome == NotApplied && p.repeats(a) {
 			a.close(NotApplied, a.Detail, r.now())
@@ -531,7 +545,8 @@ func (r *pass) unfinished(ctx context.Context, p *Progress, a *Dispatch) error {
 		if err != nil || p.Wait != nil {
 			return err
 		}
-		if away {
+		// A host verdict cannot settle the external supervisor's writes.
+		if away && (a.ExitCode != Unsettled || a.Settled != "") {
 			return r.recovered(ctx, p, a)
 		}
 	}

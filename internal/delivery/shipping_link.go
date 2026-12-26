@@ -460,7 +460,7 @@ func (c *Controller) link(
 		next := proto.CloneOf(r)
 		next.Candidate, next.Host, next.Batch = m.Candidate, b.Host, b.Id
 		// Its own audience decides what this Design has of it.
-		next.Released, next.Health = s.share(r, recorded)
+		next.Released, next.Health = s.share(next, recorded)
 		next.Released = completed(next)
 		if proto.Equal(established(s.release(m.Candidate)), established(next)) {
 			return false
@@ -647,6 +647,12 @@ func (c *Controller) routeLeft(ctx context.Context, b *v1.ShippingBatch, designs
 	return c.routeHosted(ctx, host, b)
 }
 
+// A combination has its own record. Other hosts may ship the same
+// revision in several batches under different Candidate IDs.
+func testedBatch(b *v1.ShippingBatch, a *v1.CommandAttempt) bool {
+	return a.Manifest.GetRevision() == b.Revision && (b.Host == b.Id || a.Subject.GetId() == b.Candidate)
+}
+
 // routeHosted passes the failed hosted checks of a batch to the one Change
 // that answers for them, once.
 func (c *Controller) routeHosted(ctx context.Context, host *state, b *v1.ShippingBatch) error {
@@ -656,9 +662,7 @@ func (c *Controller) routeHosted(ctx context.Context, host *state, b *v1.Shippin
 		}
 		// A shared commit's Design holds checks of several batches. A check of
 		// another batch's candidate tested that batch's revision, not this one.
-		if b.Host != b.Id && !slices.ContainsFunc(b.Members, func(m *v1.ShippingMember) bool {
-			return m.Candidate == a.Subject.GetId()
-		}) {
+		if !testedBatch(b, a) {
 			continue
 		}
 		n := slices.IndexFunc(host.Observations, func(o *v1.Observation) bool { return o.Id == a.Observation })

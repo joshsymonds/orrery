@@ -236,6 +236,8 @@ func (h *host) remote(name string, args ...string) ([]string, error) {
 
 // ask runs one read-only command on a host and decodes its answer.
 func (h *host) ask(ctx context.Context, name string, into any, args ...string) error {
+	ctx, cancel := context.WithTimeout(ctx, h.lookLimit())
+	defer cancel()
 	argv, err := h.remote(name, args...)
 	if err != nil {
 		return err

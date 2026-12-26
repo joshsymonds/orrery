@@ -57,6 +57,10 @@ type Request struct {
 	// Decision chooses between versions, or is nil. An earlier choice stands while both versions stay what they were.
 	Decision *Decision
 	Earlier  []*v1.ReleaseGuidance
+	// Compare only needs the identities of linked files, since it never follows their links.
+	Compare bool
+	// Preview includes the named guides and a bounded preview of their links.
+	Preview bool
 }
 
 // Decision says which version of one document applies, Main or Branch, or replaces both with a text.
@@ -73,6 +77,9 @@ type selector struct {
 	branch  tree
 	base    tree
 	bodies  map[string]*v1.GuidanceText
+	sizes   map[string]int
+	linked  bool
+	shown   int
 }
 
 // Select returns the instructions that apply now, with their texts. A project without any still gets the revisions
@@ -85,7 +92,7 @@ func Select(ctx context.Context, r Request) (*v1.ReleaseGuidance, error) {
 	if refusal := r.Decision.valid(); refusal != nil {
 		return nil, refusal
 	}
-	s := &selector{request: r, bodies: map[string]*v1.GuidanceText{}}
+	s := &selector{request: r, sizes: map[string]int{}, bodies: map[string]*v1.GuidanceText{}}
 	for _, t := range []struct {
 		into     *tree
 		revision string
@@ -94,7 +101,7 @@ func Select(ctx context.Context, r Request) (*v1.ReleaseGuidance, error) {
 		if t.revision == "" {
 			continue
 		}
-		if t.into.files, err = workspace.Tracked(ctx, r.Repository, t.revision); err != nil {
+		if t.into.files, err = workspace.TrackedSizes(ctx, r.Repository, t.revision, s.sizes); err != nil {
 			return nil, errors.Join(err)
 		}
 	}
@@ -187,6 +194,7 @@ func (s *selector) documents(ctx context.Context, roots []string) ([]*v1.Guidanc
 			}
 		}
 	}
+	s.linked = true
 	for _, name := range names {
 		if slices.Contains(roots, name) || name == policy || s.directory(name) {
 			continue
@@ -354,6 +362,14 @@ func (s *selector) read(ctx context.Context, t tree, name string) (*v1.GuidanceT
 	if blob == "" {
 		return nil, nil //nolint:nilnil // The document was removed.
 	}
+	if s.linked && (s.request.Compare || s.request.Preview && s.sizes[blob] > maxText-s.shown) {
+		return &v1.GuidanceText{Revision: t.revision, Blob: blob}, nil
+	}
+	if size := s.sizes[blob]; size > maxText {
+		// A partial credential cannot be masked reliably. Point to the exact
+		// source without opening an unbounded blob or exposing its prefix.
+		return text(t.revision, blob, fmt.Sprintf("[cut: the file has %d bytes, all in blob %s]", size, blob)), nil
+	}
 	known := s.bodies[blob]
 	if known == nil {
 		body, err := workspace.Blob(ctx, s.request.Repository, blob)
@@ -365,6 +381,10 @@ func (s *selector) read(ctx context.Context, t tree, name string) (*v1.GuidanceT
 			known = text("", blob, body)
 		}
 		s.bodies[blob] = known
+	}
+	s.shown += len(known.Text)
+	if s.linked && s.request.Preview && s.shown > maxText {
+		return &v1.GuidanceText{Revision: t.revision, Blob: blob}, nil
 	}
 	return &v1.GuidanceText{Revision: t.revision, Blob: blob, Digest: known.Digest, Text: known.Text}, nil
 }
@@ -418,7 +438,8 @@ func Changed(before, after *v1.ReleaseGuidance) []string {
 }
 
 func same(a, b *v1.GuidanceDocument) bool {
-	if a.Effective.GetDigest() != b.Effective.GetDigest() || a.Effective.GetBlob() != b.Effective.GetBlob() {
+	if a.Effective.GetBlob() != b.Effective.GetBlob() ||
+		a.Effective.GetBlob() == "" && a.Effective.GetDigest() != b.Effective.GetDigest() {
 		return false
 	}
 	if (a.Source == Undecided) != (b.Source == Undecided) || (a.Source == Missing) != (b.Source == Missing) {

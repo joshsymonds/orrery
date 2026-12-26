@@ -176,12 +176,17 @@ func Repeated(r *v1.Release, resource string) bool { return len(changing(r, reso
 func changing(r *v1.Release, resource, step string) []*v1.PlanStep {
 	for _, plan := range slices.Backward(r.GetPlans()) {
 		var out []*v1.PlanStep
+		applies := false
 		for _, s := range plan.Steps {
-			if (step == "" || s.Id == step) && slices.Contains(s.Resources, resource) {
+			if !slices.Contains(s.Resources, resource) {
+				continue
+			}
+			applies = true
+			if step == "" || s.Id == step {
 				out = append(out, s)
 			}
 		}
-		if len(out) > 0 {
+		if applies {
 			return out
 		}
 	}

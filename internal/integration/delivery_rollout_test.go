@@ -741,8 +741,15 @@ esac
 	// that is still open, or an operation that has just ended without an answer, is left alone.
 	decisions := filepath.Join(dir, "decisions")
 	writeFile(t, filepath.Join(dir, "stale"), "", 0o600)
-	writeFile(t, filepath.Join(dir, "looked.json"),
-		fmt.Sprintf(`{"outcome":"healthy","switch":{"window":1,"deadline":%d},"decisions":[{"id":"a"}]}`, later), 0o600)
+	writeFile(
+		t,
+		filepath.Join(dir, "looked.json"),
+		fmt.Sprintf(
+			`{"outcome":"healthy","operation":{"id":"op-1","incident":"op-1/stopped/0"},"switch":{"window":1,"deadline":%d},"decisions":[{"id":"op-1.look.1"}]}`,
+			later,
+		),
+		0o600,
+	)
 	now := time.Now().UnixMilli()
 	setStatus(fmt.Sprintf(`{"outcome":"healthy","switch":{"window":0,"deadline":%d}}`, later))
 	health(0, "")
@@ -772,6 +779,11 @@ esac
 		if code, out := run(good, "op-1/stopped/1", "told", "watcher"); code != 0 || out != want {
 			t.Errorf("told: exit %d with %q, want 0 with %q", code, out, want)
 		}
+	}
+	writeFile(t, filepath.Join(dir, "watch.json"),
+		`{"request":{"incident":"op-1/stopped/0"},"outcome":"armed","running":true}`, 0o600)
+	if code, out := run(good, "op-1/stopped/0", "told", "watcher"); code != 0 || out != "pending" {
+		t.Errorf("during independent delivery: exit %d with %q", code, out)
 	}
 	watch(later)
 	tells("")
@@ -816,9 +828,10 @@ func TestRolloutRetriesRefusedRestoration(t *testing.T) {
 	status, fleet, log := filepath.Join(dir, "status.json"), filepath.Join(dir, "fleet"), filepath.Join(dir, "log")
 	writeFile(t, fleet, `#!/bin/sh
 case "$*" in
-"on canary status op-1") cat `+quoted(status)+` ;;
+"on canary status op-1") cat `+quoted(status)+`
+  if [ -f next ]; then mv next `+quoted(status)+`; fi ;;
 "on canary recover op-1") { echo "$*"; cat; echo; } >>`+quoted(log)+`
-  echo '{"outcome":"restored"}' >`+quoted(status)+`; echo '{"outcome":"accepted"}' ;;
+  echo '{"outcome":"restored","operation":{"id":"op-1"},"decisions":[{"id":"op-2"},{"id":"op-2.1"}]}' >next; exit 1 ;;
 *) echo '{"outcome":"error"}'; exit 1 ;;
 esac
 `, 0o700)
@@ -840,6 +853,7 @@ esac
 	restore := func(operation string) {
 		t.Helper()
 		cmd := exec.CommandContext(t.Context(), adapter, "--bindings", good, "restore", "r", "schema-1")
+		cmd.Dir = dir
 		cmd.Env = []string{
 			"PATH=" + os.Getenv("PATH"),
 			"ORRERY_OPERATION=" + operation,
@@ -847,7 +861,7 @@ esac
 			`ORRERY_CHANGES=[{"kind":"service","id":"canary","expect":"B","desired":"A"}]`,
 			"ORRERY_START_BY=" + strconv.FormatInt(time.Now().Add(time.Minute).Unix(), 10),
 		}
-		if out, runErr := cmd.CombinedOutput(); runErr != nil && cmd.ProcessState == nil {
+		if out, runErr := cmd.CombinedOutput(); runErr != nil || !strings.Contains(string(out), "restored") {
 			t.Fatalf("restore: %v: %s", runErr, out)
 		}
 	}
@@ -903,7 +917,7 @@ case "$*" in
 "on canary observe") echo '{"outcome":"observed","now":{"revision":"A","system":"/old"}}' ;;
 "on canary switch") cat >/dev/null; echo switch >>`+quoted(log)+`; echo 'connection closed' >&2; exit 1 ;;
 "on canary status op-1")
-  if [ -e `+quoted(log)+` ]; then echo '{"outcome":"healthy"}'; else echo '{"outcome":"refused"}'; exit 3; fi ;;
+  if [ -e first ]; then echo '{"outcome":"healthy","operation":{"id":"op-1","incident":"op-1/stopped/0"}}'; else touch first; echo '{"outcome":"refused"}'; exit 3; fi ;;
 "on canary recover op-1") echo '{"outcome":"healthy"}' ;;
 *) echo '{"outcome":"error"}'; exit 1 ;;
 esac
@@ -919,6 +933,7 @@ esac
 		filepath.Join(dir, "state"), fleet), 0o600)
 	for range 2 {
 		cmd := exec.CommandContext(t.Context(), adapter, "--bindings", bindings, "switch", "r", "config")
+		cmd.Dir = dir
 		cmd.Env = []string{
 			"PATH=" + os.Getenv("PATH"), "ORRERY_OPERATION=op-1", "ORRERY_INCIDENT=op-1/stopped/0",
 			`ORRERY_CHANGES=[{"kind":"service","id":"canary","expect":"A","desired":"B"}]`,

@@ -199,6 +199,9 @@ func (s *state) share(r *v1.Release, recorded *rollout.State) (published bool, h
 	case !s.owesPublication() || len(obligation.Members(s.Design)) == 0:
 		return published, health
 	}
+	if !operated(r) {
+		wanted = append(wanted, s.owedResources(r.Candidate)...)
+	}
 	return reached(r, recorded, wanted)
 }
 
@@ -279,7 +282,7 @@ func (s *state) reach(ctx context.Context, k *v1.Candidate) {
 	}
 	r.Destinations = next
 	prior := s.invocation(r.Execution)
-	if live(prior) {
+	if s.activeShipper(prior) {
 		// Its Shipper publishes what the Release lacks now.
 		s.owesMore(r, k)
 		s.notify(prior.Id, r.Candidate, "destinations changed")
@@ -339,6 +342,11 @@ func (s *state) expects(r *v1.Release) bool {
 		return false
 	}
 	owed := s.owedResources(r.Candidate)
+	for _, resource := range owed {
+		if obligation.Holds(s.Design, r.Candidate, resource) == nil {
+			return true
+		}
+	}
 	return slices.ContainsFunc(r.Transitions, func(t *v1.ReleaseTransition) bool {
 		if t.State == transitionDone || t.State == transitionReplaced {
 			return false
@@ -349,6 +357,10 @@ func (s *state) expects(r *v1.Release) bool {
 				(t.State != transitionStopped || obligation.Holds(s.Design, r.Candidate, resource) == nil)
 		})
 	})
+}
+
+func (s *state) activeShipper(i *v1.Invocation) bool {
+	return live(i) && i.Generation == s.Generation
 }
 
 func live(i *v1.Invocation) bool { return i.GetState() == running || i.GetState() == queued }
@@ -402,7 +414,7 @@ func (s *state) investigate(k *v1.Candidate) bool {
 func (s *state) begin(r *v1.Release, k *v1.Candidate, destinations []string) {
 	r.Discovery, r.Destinations, r.Revision = false, destinations, ""
 	s.owesMore(r, k)
-	if i := s.invocation(r.Execution); live(i) {
+	if i := s.invocation(r.Execution); s.activeShipper(i) {
 		s.notify(i.Id, r.Candidate, "publication authorized")
 		return
 	}
@@ -527,7 +539,14 @@ func destinationIDs(plan rollout.Plan, paths []string) []string {
 // orphaned reports that the Design that carries out a batch has closed while
 // another one still wants a destination of it. That one ships the rest itself.
 func orphaned(designs []*state, b *v1.ShippingBatch, r *v1.Release) bool {
-	if r == nil || !settled(r) || !find(designs, b.Host).closed() {
+	host := find(designs, b.Host)
+	if r == nil || host == nil || !host.closed() {
+		return false
+	}
+	// An explicitly fenced writer can leave an unreadable resource.
+	// Keep the uncertainty on this Release. The successor must read and
+	// enforce its own preconditions before it can change that resource.
+	if !settled(r) && (!operated(r) || host.unknown(r.Candidate)) {
 		return false
 	}
 	held := holding(r)

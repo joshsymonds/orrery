@@ -242,13 +242,19 @@ def earlier(run, rollout, host):
     return {"host": host, "operation": request["id"]}
 
 
-def settled(run, host, request):
-    """Waits for the supervisor, which works without this program. A host that is away, or whose answer cannot be read, is
-    asked again until the deadline. Only then does the last answer, offline, wait the caller."""
+def settled(run, host, request, decision=None):
+    """A status can precede acceptance. Only this switch occurrence or this recovery decision can settle its writes."""
+    def look():
+        answer = run.attempt("on", host, "status", request["id"])
+        operation = answer.get("operation") or {}
+        if operation.get("id") != request["id"] or operation.get("incident") != request.get("incident"):
+            return {"outcome": "pending", "reason": "waiting for the switch receipt"}
+        if decision and not any(d["id"] == decision for d in answer.get("decisions") or []):
+            return {"outcome": "pending", "reason": "waiting for the recovery decision"}
+        return answer
+
     end = request["deadline"] / 1000 + GRACE
-    return run.until(
-        lambda: run.attempt("on", host, "status", request["id"]),
-        lambda a: a["outcome"] not in ("running", "offline"), end)
+    return run.until(look, lambda a: a["outcome"] not in ("pending", "running", "offline"), end)
 
 
 def restore(run, operation, rollout, schemas):
@@ -274,8 +280,9 @@ def restore(run, operation, rollout, schemas):
         if answer["outcome"] == "refused":
             raise Stop(f"{host} did not take the restoration: {answer.get('reason', '')}")
     else:
+        decision = tried[-1]
         run.attempt("on", host, "recover", request["id"])
-    return settled(run, host, request | {"deadline": (time.time() + run.seconds) * 1000})
+    return settled(run, host, request | {"deadline": (time.time() + run.seconds) * 1000}, decision)
 
 
 def read(run, what, name):
@@ -346,11 +353,12 @@ def healthy(run, rollout, host, words):
         return found
     # The last window has ended, and what was seen in it says little about now. A new look changes nothing on the host.
     end = int(time.time() + run.seconds) * 1000
+    decision = f"{request['id']}.look.{len(receipt.get('decisions') or []) + 1}"
     asked = run.attempt("on", host, "recover", request["id"], request={
-        "id": f"{request['id']}.look.{len(receipt.get('decisions') or []) + 1}", "action": "verify", "deadline": end})
+        "id": decision, "action": "verify", "deadline": end})
     if asked["outcome"] == "refused":
         return ""
-    return verdict(run, rollout, host, request, settled(run, host, request | {"deadline": end}))
+    return verdict(run, rollout, host, request, settled(run, host, request | {"deadline": end}, decision))
 
 
 def aged(receipt):
@@ -397,6 +405,7 @@ def told(run, hosts):
         # The host went on with an operation that an earlier incident's watch looks after.
         kept = json.loads(retry.read_text())
         names.append((kept["incident"], kept["since"]))
+    pending = False
     for host in hosts:
         for name, since in names:
             try:
@@ -407,7 +416,10 @@ def told(run, hosts):
             if (record.get("request") or {}).get("incident") == name and notice.get("delivered") and \
                     notice.get("receipt") and notice.get("at", 0) >= since:
                 return "told"
-    return ""
+            if (record.get("request") or {}).get("incident") == name and record.get("running") and \
+                    record.get("outcome") == "armed":
+                pending = True
+    return "pending" if pending else ""
 
 
 def answer(words, bindings):

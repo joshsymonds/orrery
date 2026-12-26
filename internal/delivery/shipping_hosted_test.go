@@ -98,17 +98,28 @@ func TestHostedFailureRoutesOnlyToItsBatch(t *testing.T) {
 	s := &state{id: "list", Design: &v1.Design{
 		Attempts: []*v1.CommandAttempt{{
 			Id: "hosted/other-candidate/ci", Origin: hostedOrigin, Subject: subject(candidateKind, "other-candidate"),
-			Ended: 5, Observation: "o1",
+			Manifest: &v1.InputManifest{Revision: "new"}, Ended: 5, Observation: "o1",
 		}},
 		Observations: []*v1.Observation{{Id: "o1", ExitCode: proto.Int32(1), Revision: "old"}},
 	}}
 	b := &v1.ShippingBatch{
-		Id: "batch", Host: "list", Candidate: "list-candidate",
-		Members: []*v1.ShippingMember{{Design: "list", Candidate: "list-candidate"}},
+		Id:        "batch",
+		Host:      "list",
+		Candidate: "list-candidate",
+		Revision:  "new",
+		Members: []*v1.ShippingMember{
+			{Design: "list", Candidate: "list-candidate"},
+			{Design: "other", Candidate: "other-candidate"},
+		},
 	}
 	var c Controller
 	if err := c.routeHosted(t.Context(), s, b); err != nil {
 		t.Fatalf("a failure of another batch's candidate was routed: %v", err)
+	}
+	s.Attempts[0].Subject = subject(candidateKind, b.Candidate)
+	s.Attempts[0].Manifest.Revision = "old"
+	if err := c.routeHosted(t.Context(), s, b); err != nil {
+		t.Fatalf("a failure of another revision was routed: %v", err)
 	}
 }
 
@@ -150,9 +161,11 @@ func TestSharedCommitNoResultReachesItsOpenDesign(t *testing.T) {
 			if len(b.Members) != 2 || host == b.Id {
 				t.Fatalf("want one Release of one commit without a combination: %v", b)
 			}
-			for y.state(host).release(host+"-candidate").GetExecution() == "" {
-				turn()
-			}
+			y.turns(
+				"Shipper",
+				turn,
+				func() bool { return y.state(host).release(host+"-candidate").GetExecution() != "" },
+			)
 			y.publish(host)
 			turn()
 			if !y.released(member).GetReleased() {
@@ -166,9 +179,11 @@ func TestSharedCommitNoResultReachesItsOpenDesign(t *testing.T) {
 				deliver(member)
 			}
 			release()
-			for y.state(host).attempt(hostedOrigin+"/"+host+"-candidate/ci").GetEnded() == 0 {
-				turn()
-			}
+			y.turns(
+				"hosted result",
+				turn,
+				func() bool { return y.state(host).attempt(hostedOrigin+"/"+host+"-candidate/ci").GetEnded() != 0 },
+			)
 			y.Controller = y.restarted()
 			y.settle()
 			y.settle()

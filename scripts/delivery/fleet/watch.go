@@ -241,13 +241,11 @@ func (h *host) advance(ctx context.Context, w *watchRecord) {
 	q := w.Request
 	var outcome, detail string
 	var got receipt
-	look, cancel := context.WithTimeout(ctx, h.lookLimit())
-	err := h.ask(look, q.Host, &got, "status", q.Operation)
-	cancel()
+	err := h.ask(ctx, q.Host, &got, "status", q.Operation)
 	switch {
 	case err != nil:
 		detail = err.Error()
-	case got.Operation.ID == "":
+	case got.Operation.ID != q.Operation || got.Operation.Incident != q.Incident:
 		detail = got.Reason
 	default:
 		w.Confirmed = fmt.Sprintf(
@@ -368,11 +366,8 @@ func (h *host) disarm(id string) (any, error) {
 // reconcile reads the outcome once the host is back. The inbox records the incident under the same ID, quietly if the
 // notification was delivered.
 func (h *host) reconcile(ctx context.Context, id string) (any, error) {
-	lock, err := h.exclusive(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer lock.Close()
+	// A finished watch has immutable request and delivery records. Do
+	// the remote look without holding up unrelated local commands.
 	w, err := h.watchRecord(id)
 	if err != nil {
 		return nil, err
@@ -387,7 +382,8 @@ func (h *host) reconcile(ctx context.Context, id string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if got.Outcome == outcomeRunning {
+	if got.Operation.ID != w.Request.Operation || got.Operation.Incident != w.Request.Incident ||
+		got.Outcome == outcomeRunning {
 		return verdict{outcomeRunning, "the operation has no outcome yet"}, nil
 	}
 	w.verdict, w.Final = verdict{watchReconciled, got.Reason}, got.Outcome

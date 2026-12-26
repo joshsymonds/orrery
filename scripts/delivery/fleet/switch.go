@@ -225,7 +225,7 @@ func (r *receipt) retryable(o operation) bool {
 
 // nextWindow is the window that a retry of a refused operation asks. The earlier one may have been asked already.
 func (r *receipt) nextWindow() int {
-	return r.Switch.Window + 1
+	return max(r.Switch.Window, r.active().Window, len(r.Decisions)) + 1
 }
 
 // identity is the digest of an operation without the parts that a retry may renew: its permits, its deadline, and the
@@ -683,6 +683,8 @@ func (h *host) authorize(ctx context.Context, r *receipt, t *transition) error {
 	if t.Decided {
 		return nil
 	}
+	ctx, cancel := context.WithDeadline(ctx, time.UnixMilli(t.Deadline))
+	defer cancel()
 	if err := h.permitted(ctx, r); err != nil {
 		return err
 	}

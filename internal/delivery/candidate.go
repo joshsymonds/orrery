@@ -441,6 +441,9 @@ func (c *Controller) publish(
 // installation follows before return. Recheck receipts from earlier runs
 // when relying on them under a fresh grant or on retry.
 func (s *state) confirmed(ctx context.Context, r *v1.Release, execution string) bool {
+	if s.expects(r) {
+		return false
+	}
 	if len(s.record.Rollouts[r.Candidate]) > 0 || operated(r) {
 		return r.Released
 	}

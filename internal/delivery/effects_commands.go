@@ -289,8 +289,12 @@ func (h *operations) await(ctx context.Context, p rollout.Progress, execution st
 	// leaves nothing to restore, and the next attempt gets a new identity.
 	if p.Transition.Recovery == nil || out.NotStarted {
 		h.release(ctx, j)
+	} else if out.Recovered != nil {
+		// The host judged first. Close the owner's restoration window and
+		// reread under the same fence before crediting or freeing anything.
+		out.Recovered, err = h.standDown(ctx, p, execution)
 	}
-	return out, nil
+	return out, err
 }
 
 // release drops the scratch of a command that will not be looked at again,
@@ -539,9 +543,13 @@ func (c *Controller) abandon(ctx context.Context, dir string, j *job) {
 // when the controller stopped during one. A read whose worker still runs is
 // kept: its cancel marker ends it, and a later sweep collects it.
 func (c *Controller) sweepReads(ctx context.Context) {
-	dirs, err := filepath.Glob(filepath.Join(c.root, "commands", "read-*"))
-	if err != nil {
-		return
+	var dirs []string
+	for _, pattern := range []string{"read-*", "integrate-*"} {
+		entries, err := filepath.Glob(filepath.Join(c.root, "commands", pattern))
+		if err != nil {
+			return
+		}
+		dirs = append(dirs, entries...)
 	}
 	for _, dir := range dirs {
 		id := filepath.Base(dir)

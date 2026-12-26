@@ -25,8 +25,9 @@ none. The operation then waits until the owner permits its effects, and runs by 
 - A hold concerns the resources that it names. Other operations of the same Release go on.
 - A confirmed write is never repeated. One whose result is unknown is not repeated unless it is known to be over and
   safe to run again.
-- Each resource gets its own receipt from its own read. Health is separate. A Release without a file destination is
-  **Released** once every resource that the audience needs has its receipt. Nothing here sets **Delivered**.
+- Each resource gets its own receipt from its own read. Health is separate. A Design records **Released** once its required
+  files and resources have receipts. A resource is owed even before a Shipper proposes its operation.
+  Restoration reverses only the receipts of the resources it puts back. Nothing here sets **Delivered**.
 - What lacks a permission or stops is an incident. It reaches the owner's devices once, with the choices that Orrery can
   carry out, such as exactly the missing permission.
 
@@ -122,7 +123,7 @@ Name that `step` when several change the same resource: without it the write wai
 | `after` | Transitions that must be confirmed and healthy. They, and whatever replaced them, are read again just before the dispatch, and probed again unless their health was judged in that same pass. |
 | `step` | The step of the plan that this carries out. It has to change every resource of `changes`. |
 | `probes` | Health checks by read-only commands |
-| `told` | A read-only command that prints `told` when an independent watch already told the owner of a stop. It is asked before the owner is paged, with the `ORRERY_…` variables of the operation. The incident is then recorded without a page. No answer within 15 seconds, or any other, pages the owner. |
+| `told` | A read-only command that prints `told` when an independent watch already told the owner of a stop. It is asked before the owner is paged, with the `ORRERY_…` variables of the operation. The incident is then recorded without a page. `pending` defers this page while the watch delivers. Orrery asks again. Any other answer or no answer in 15 seconds pages the owner. |
 | `replaces` | The refused or incomplete transitions that this one continues, as a list. The old intents stay on record. If the host of an old command still watches over it, that watch ends first. |
 | `restores` | The confirmed transition that this one undoes. It may replace only exactly what that one left, and put back only what that one replaced. Another state is an operation of its own. |
 | `reverses` | The confirmed transition that this one undoes by a new state, after others have built on it |
@@ -155,7 +156,7 @@ grants and receipts. `next` names what a decision can do now:
 |---|---|---|
 | `retry` | | Looks again. The command runs again only if it is over and `repeatable`, also after its host restored the earlier state. If its host could not tell the health, and the desired state is there, the probes decide now. |
 | `verify` | `"verify": true` | Runs the probes of a confirmed transition again. It cannot write. |
-| `settle` | `"settled": "OBSERVATION"` | Records an Observation, made after the command, that shows it can have no further effect. This frees its resources. |
+| `settle` | `"settled": "OBSERVATION"` | Records an Observation, made after the command, that shows it can have no further effect. Orrery records a final reading before freeing the resources. If a resource is still unreadable, it keeps the uncertainty on the Release. A successor must check its own preconditions. |
 | `replace` | | A new transition with `replaces` |
 
 `verify` works for a file rollout too, without `transition`.
@@ -197,7 +198,7 @@ orrery delivery recover operation-3f…-1 --restore   # put the earlier state ba
 ```
 
 `--restore` keeps the same conditions, except that asking is the permission. It is refused once the controller has judged
-the command, even if the host judged first, while the host acts on it, and after it succeeded. A host that died while it
+the command, even if the host judged first, while the host acts on it, and after it succeeded. The owner checks again under the command lease. The controller waits for an owner already holding it. A host that died while it
 acted does not stand in the way. The controller takes over whatever was recorded when it returns.
 
 A command that its host has not started, because its permit or deadline ended first, releases its scratch and checkout, and

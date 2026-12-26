@@ -471,6 +471,14 @@ func TestGrantFollowsInvestigation(t *testing.T) {
 	if !y.released("list").GetDiscovery() {
 		t.Fatal("the work was not investigated")
 	}
+	s := y.state("list")
+	r := s.release("list-candidate")
+	prior := s.invocation(r.Execution)
+	prior.State, prior.Generation = running, s.Generation-1
+	s.begin(r, s.candidate(r.Candidate), y.paths("app"))
+	if next := s.invocation(r.Execution); next == prior || !live(next) || next.Generation != s.Generation {
+		t.Fatal("the investigator of the old generation still owns publication")
+	}
 	if err := y.grant("some", false, "app"); err != nil {
 		t.Fatal(err)
 	}

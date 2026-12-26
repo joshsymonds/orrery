@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -291,6 +292,23 @@ func TestWatchLookIsBounded(t *testing.T) {
 	if w.Notification == nil {
 		t.Errorf("the deadline alert was not attempted")
 	}
+	w.Outcome = watchNotified
+	if err := save(h.record(watches, w.Request.ID), w); err != nil {
+		t.Fatal(err)
+	}
+	// Reconciliation has no use for the commands lock, even for an offline host.
+	lock, err := h.exclusive(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	got, err := h.reconcile(ctx, w.Request.ID)
+	v, ok := got.(verdict)
+	if err != nil || ctx.Err() != nil || !ok || v.Outcome != outcomeOffline {
+		t.Errorf("reconciling a silent host while the lock is held: %v, %v", got, err)
+	}
 }
 
 func TestStartLimitIsReadLastBeforeTheWrite(t *testing.T) {
@@ -343,6 +361,7 @@ func TestSettleReadsTheHostAndWritesNothing(t *testing.T) {
 	}{
 		"the new system runs":         {settled(outcomeUncertain, false), observation{Profile: "/two", System: "/two"}, outcomeRunning, ""},
 		"the previous system runs":    {settled(outcomeUncertain, false), observation{Profile: "/one", System: "/one"}, outcomeRefused, ""},
+		"a manual system runs":        {settled(outcomeUncertain, false), observation{Profile: "/three", System: "/three", Healthy: true, Package: "/other"}, outcomeFailed, ""},
 		"neither system runs":         {settled(outcomeUncertain, false), observation{Profile: "/two", System: "/one"}, "", "neither"},
 		"the switch is not uncertain": {settled(outcomeFailed, true), observation{Profile: "/two", System: "/two"}, "", "not uncertain"},
 	} {
@@ -381,7 +400,10 @@ func TestWatchWaitsForTheControllersAlert(t *testing.T) {
 		return p
 	}
 	// The host answers with a settled failure, the inbox does not have the incident, and the receiver takes the alert.
-	status := script("status", `printf '%s' '{"operation":{"id":"op"},"outcome":"failed","reason":"probe failed"}'`)
+	status := script(
+		"status",
+		`printf '%s' '{"operation":{"id":"op","incident":"op/stopped/0"},"outcome":"failed","reason":"probe failed"}'`,
+	)
 	receive := script("receive", `cat > /dev/null; printf '%s' '{"id":"op/stopped/0","receipt":"r1"}'`)
 	absent := script("inbox", "exit 1")
 	config := filepath.Join(dir, "fleet.json")
@@ -414,6 +436,12 @@ func TestWatchWaitsForTheControllersAlert(t *testing.T) {
 			Deadline: time.Now().Add(time.Hour).UnixMilli(),
 		},
 	}
+	w.Request.Incident = "op/stopped/1"
+	h.advance(t.Context(), w)
+	if w.Read != 0 || w.Outcome != watchArmed {
+		t.Fatal("old incident answered a new watch")
+	}
+	w.Request.Incident = "op/stopped/0"
 	h.advance(t.Context(), w)
 	if w.Notification != nil || w.Read == 0 || w.Outcome != watchArmed {
 		t.Fatalf("a settled failure paged within its grace: notification %+v, read %d, %s",

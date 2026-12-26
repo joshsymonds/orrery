@@ -482,3 +482,40 @@ func TestRefreshFollowsThePublishedBranch(t *testing.T) {
 		t.Fatalf("the refresh read the old branch again: %v, after %v", got, first)
 	}
 }
+
+func TestGuidanceReadsLinkedTextsOnDemand(t *testing.T) {
+	y := newYard(t)
+	y.write(guidance.Guide, "[one](../one.md) [two](../two.md)")
+	y.write("one.md", strings.Repeat("a", 40<<10))
+	y.write("two.md", strings.Repeat("b", 40<<10))
+	y.singleton(shippedList, "app")
+	y.guided()
+	index := y.reads("list-candidate")
+	guide, err := readGuide(
+		t.Context(),
+		&v1.GuideRequest{Repository: y.state("list").agreement().Repository, Revision: index.Shipped},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := guide.Guidance.Documents[2]; d.Effective.GetBlob() == "" || d.Effective.GetText() != "" {
+		t.Fatal("the guide preview must keep the linked source without opening all the texts")
+	}
+	bytes := 0
+	for _, d := range index.Documents {
+		bytes += len(d.Effective.GetText())
+	}
+	if len(index.Documents) != 3 || bytes > 64<<10 {
+		t.Fatalf("default selection returned %d documents with %d text bytes", len(index.Documents), bytes)
+	}
+	if got := y.reads(
+		"list-candidate/two.md",
+	); len(got.Documents) != 1 ||
+		got.Documents[0].Effective.GetText() != strings.Repeat("b", 40<<10) {
+		t.Fatal("the linked document was not retrievable")
+	}
+	if got := y.reads("list-candidate/" + index.Id + "/two.md"); len(got.Documents) != 1 ||
+		got.Documents[0].Effective.GetText() != strings.Repeat("b", 40<<10) {
+		t.Fatal("the selection lost its linked document")
+	}
+}

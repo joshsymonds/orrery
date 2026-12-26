@@ -222,6 +222,7 @@ func TestOwnerHearsOfAStopOnce(t *testing.T) {
 		pages  int
 	}{
 		"told":           {`echo told`, 0},
+		"sending":        {"", 0},
 		"not told":       {`true`, 1},
 		"no answer":      {`echo told; exit 1`, 1},
 		"another answer": {`echo "told by nobody"`, 1},
@@ -229,6 +230,9 @@ func TestOwnerHearsOfAStopOnce(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			w := newSite(t)
 			inbox := w.alerted()
+			if name == "sending" {
+				tc.answer = "if test $(wc -l <" + w.world + "/asked) = 1; then echo pending; else echo told; fi"
+			}
 			w.write("tools/watch", "#!/bin/sh\necho \"$ORRERY_INCIDENT\" >>"+w.world+"/asked\n"+tc.answer+"\n")
 			bindings, _ := w.policy["bindings"].([]any)
 			w.policy["bindings"] = append(bindings, map[string]any{"id": "watch", "command": []string{"./tools/watch"}})
@@ -241,7 +245,12 @@ func TestOwnerHearsOfAStopOnce(t *testing.T) {
 			up.Told = &v1.CommandUse{Binding: "watch"}
 			operation := w.shipping("up", up)
 			w.in("list", "up", transitionStopped, "smoke")
-			w.has("asked", operation+"/stopped/0")
+			asked := operation + "/stopped/0"
+			if name == "sending" {
+				w.settle()
+				asked += "\n" + asked
+			}
+			w.has("asked", asked)
 			inbox.wantPages(tc.pages)
 			if i := w.incident("list"); (i.Elsewhere != nil) != (tc.pages == 0) || i.Alerted == 0 {
 				t.Fatalf("the incident is %v", i)

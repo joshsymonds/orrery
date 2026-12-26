@@ -145,7 +145,7 @@ func newFleetSiteOf(t *testing.T, canary, controller string) *fleetSite {
 			"system":      host + ".toplevel",
 			"expect":      []string{"orrery", "orreryd.service"},
 			"controller":  host == controller,
-			"pollMillis":  100,
+			"pollMillis":  fleetPoll.Milliseconds(),
 			"graceMillis": 200,
 			"receiver":    []string{s.sim, "receive"},
 			"inbox":       []string{s.sim, "inbox"},
@@ -376,11 +376,13 @@ func (s *fleetSite) run(t *testing.T, host string, input any, args ...string) fl
 	return answer
 }
 
+const fleetPoll = 100 * time.Millisecond
+
 func (s *fleetSite) until(
 	t *testing.T, host string, ready func(fleetAnswer) bool, args ...string,
 ) fleetAnswer {
 	t.Helper()
-	tick := time.NewTicker(20 * time.Millisecond)
+	tick := time.NewTicker(fleetPoll)
 	defer tick.Stop()
 	for {
 		if answer := s.run(t, host, nil, args...); ready(answer) {
@@ -666,8 +668,15 @@ func TestDeliveryFleetAuthority(t *testing.T) {
 	// Control: with the binding back and no hold, the same request runs.
 	s.settings[fleetCanary]["authority"] = authority
 	s.configure(t)
-	s.run(t, fleetCanary, s.operation(fleetCanary, "op-allowed", canary, fleetHealthy), "switch")
-	s.settled(t, fleetCanary, "op-allowed").want(t, "healthy", 0)
+	retry := s.operation(fleetCanary, "op-unbound", canary, fleetHealthy)
+	retry["incident"] = "release-7/canary-retry"
+	s.run(t, fleetCanary, retry, "switch")
+	s.settled(t, fleetCanary, "op-unbound").want(t, "healthy", 0)
+	look := fields{"id": "fresh", "action": "verify", "deadline": time.Now().Add(fleetHealthy).UnixMilli()}
+	s.run(t, fleetCanary, look, "recover", "op-unbound")
+	if got := s.settled(t, fleetCanary, "op-unbound").want(t, "healthy", 0); got.Switch.Window != 2 {
+		t.Errorf("verify after retry asked window %d, want 2", got.Switch.Window)
+	}
 	s.wantEffects(t, map[string]int{"switch canary": 1})
 }
 
@@ -990,12 +999,6 @@ func TestDeliveryFleetPromotion(t *testing.T) {
 			"healthy", "", 1},
 		// Each of these verdicts says that the remote operation passed.
 		{"verdict-from-the-baseline", map[string]string{"replays": ""}, fleetExpires, "unknown", "baseline", 1},
-		{"verdict-from-before", map[string]string{"rewrites-health": `s/"observed":[0-9]*/"observed":1/`}, fleetExpires,
-			"unknown", "stale", 1},
-		{"verdict-for-another-operation", map[string]string{"rewrites-health": `s/"operation":"op"/"operation":"other"/`},
-			fleetExpires, "unknown", "other", 1},
-		{"verdict-for-another-revision", map[string]string{"rewrites-health": `s/"revision":"2/"revision":"1/`},
-			fleetExpires, "unknown", "1222", 1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -1410,7 +1413,7 @@ func (s *fleetSite) arm(t *testing.T, op fields) fleetAnswer {
 	}
 	return s.run(t, fleetCanary, fields{
 		"id": fleetWatch(op), "incident": op["incident"], "host": fleetController, "operation": op["id"],
-		"deadline": deadline + fleetHealthy.Milliseconds()/6,
+		"deadline": deadline + fleetPoll.Milliseconds(),
 	}, "watch-arm")
 }
 

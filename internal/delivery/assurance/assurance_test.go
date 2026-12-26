@@ -260,3 +260,13 @@ func TestReleaseWithoutPlan(t *testing.T) {
 		t.Fatal("a routine Release is held to a plan")
 	}
 }
+
+func TestOldPlanCannotAuthorizeDroppedStep(t *testing.T) {
+	r := &v1.Release{Plans: []*v1.ReleasePlan{
+		{Steps: []*v1.PlanStep{{Id: "deploy", Resources: []string{"service:api"}}}},
+		{Steps: []*v1.PlanStep{{Id: "promote", Resources: []string{"service:api"}, Requires: []string{"ready"}}}},
+	}}
+	if assurance.Changes(r, "deploy", "service:api") || len(assurance.AwaitedBy(r, "service:api", "deploy")) == 0 {
+		t.Fatal("obsolete step still bypasses promotion")
+	}
+}

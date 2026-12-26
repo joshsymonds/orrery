@@ -25,8 +25,9 @@ since their common base. A shared Release uses the assembled revision. A linked 
 The age of a commit decides nothing, and an unrelated commit changes nothing. The integration branch is the policy's
 `base`, or else the default branch of `origin`, `main` or `master`. Of a local branch and its remote-tracking branch, the
 one that contains the other counts, and the published one if they diverged. Orrery does not fetch. Credentials that it
-recognizes are masked, and a file that is not text keeps only its Git identity. A text over 64 KiB is cut, and the cut
-names the blob that has all of it.
+recognizes are masked, and a file that is not text keeps only its Git identity. For a source over 64 KiB the selection gives its size and blob ID without reading its contents.
+Keep the guide that links to other files within this size so Orrery can follow its links. A guide preview lists
+linked sources even when their texts would exceed 64 KiB. Name a linked file explicitly to request its text.
 
 ## For the Shipper
 
@@ -38,6 +39,10 @@ The brief names the documents. Part `guidance` has the texts, with their commits
 | `CANDIDATE` | The selection in force. `newer` lists the documents that a refresh would change now. |
 | `CANDIDATE/PATH` | One document |
 | `CANDIDATE/guidance-1` | An earlier selection |
+| `CANDIDATE/guidance-1/PATH` | One document of that selection |
+
+A selection of several documents previews up to 64 KiB of text in total. The remaining entries keep their
+sources and digests. Request one path for its stored text, including after the branches have moved.
 
 ```json
 {"refreshGuidance":{"reason":"Main replaced the trigger","reassess":["/srv/everyone/app"]}}

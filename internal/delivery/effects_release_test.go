@@ -233,6 +233,11 @@ func TestClosedHostLeavesTheRestToOthers(t *testing.T) {
 	if w.lane().Batches[0].State != batchActive {
 		t.Fatal("the batch ended while a write could still happen")
 	}
+	// The writer has stopped but the resource cannot be read. No
+	// confirmation is invented, and the other Design must still be able to plan.
+	if err := os.Remove(filepath.Join(w.world, "api")); err != nil {
+		t.Fatal(err)
+	}
 	w.edit(host, func(s *state) {
 		if err := w.decideTransition(t.Context(), s, owner, "settle", &v1.RolloutDecision{
 			Candidate: b.Candidate, Transition: "api", Reason: "The run has ended", Settled: "ended",

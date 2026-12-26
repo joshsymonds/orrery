@@ -117,17 +117,26 @@ func operationOf(l *rollout.Ledger, incident string) *rollout.Progress {
 const tellsWithin = 15 * time.Second
 
 // heardElsewhere asks, before the owner is paged about a stopped operation,
-// whether the independent watch of its plan already did that. Whatever keeps
-// the answer away, the page goes out.
-func (c *Controller) heardElsewhere(ctx context.Context, s *state) error {
+// whether the independent watch of its plan already did that. A live watch
+// can still be delivering. Only those incidents wait for its answer.
+func (c *Controller) heardElsewhere(ctx context.Context, s *state) (map[string]bool, error) {
+	sending := map[string]bool{}
 	for _, i := range slices.Clone(s.Incidents) {
 		if _, raising := c.raised.Load(i.Alert); raising ||
 			i.Host != s.id || i.Resolved != 0 || i.Alerted != 0 || i.Elsewhere != nil {
 			continue
 		}
-		route, err := c.askWatch(ctx, s, i)
+		route, pending, err := c.askWatch(ctx, s, i)
 		if err != nil {
-			return err
+			return nil, err
+		}
+		if pending {
+			sending[i.Id] = true
+			select {
+			case c.retryScan <- struct{}{}:
+			default:
+			}
+			continue
 		}
 		// The record was read again, because its gate was given up meanwhile.
 		n := slices.IndexFunc(s.Incidents, func(now *v1.ReleaseIncident) bool { return now.Id == i.Id })
@@ -139,33 +148,38 @@ func (c *Controller) heardElsewhere(ctx context.Context, s *state) error {
 			Detail: "the watch of this operation reported it", Delivered: c.now().UnixMilli(),
 		}
 		if failure := c.save(ctx, s); failure != nil {
-			return failure
+			return nil, failure
 		}
 	}
-	return nil
+	return sending, nil
 }
 
 // askWatch runs the command of an operation that reads its watch, and returns
 // the command's binding if that says that the owner was told.
-func (c *Controller) askWatch(ctx context.Context, s *state, i *v1.ReleaseIncident) (string, error) {
+func (c *Controller) askWatch(ctx context.Context, s *state, i *v1.ReleaseIncident) (string, bool, error) {
 	l, err := s.guarded(i.Candidate)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	r, p := s.release(i.Candidate), operationOf(&l, i.Id)
 	if r == nil || p == nil || p.Transition.Told == nil {
-		return "", nil
+		return "", false, nil
 	}
-	call, route := *p.Transition.Told, ""
+	call, route, pending := *p.Transition.Told, "", false
 	h := &operations{shipment{c: c, s: s, r: r, k: s.candidate(i.Candidate)}}
 	err = h.outside(ctx, func() {
 		argv := operationArgv(&p.Transition, p.Operation, i.Id, call, time.Time{})
 		_, result, failure := h.observe(ctx, call, argv, tellsWithin)
-		if failure == nil && result.ExitCode == 0 && strings.TrimSpace(result.Text) == "told" {
-			route = call.Binding.ID
+		if failure == nil && result.ExitCode == 0 {
+			switch strings.TrimSpace(result.Text) {
+			case "told":
+				route = call.Binding.ID
+			case "pending":
+				pending = true
+			}
 		}
 	})
-	return route, err
+	return route, pending, err
 }
 
 // concludeOperation resolves an incident of a guarded operation once its

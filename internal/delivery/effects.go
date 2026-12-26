@@ -848,14 +848,7 @@ func effects(l *rollout.Ledger) []*v1.Effect {
 				Health:      health,
 			})
 		}
-		if back := p.Reverted(); back != nil {
-			for _, receipt := range p.Receipts {
-				out = append(out, &v1.Effect{
-					Destination: receipt.Resource.Key(), Digest: receipt.Before, Confirmed: true, Changed: true,
-					OperationId: receipt.Operation, UnixMillis: millis(back.At), Rollback: true, Health: health,
-				})
-			}
-		}
+		out = append(out, restoredEffects(p, health)...)
 		if !p.Uncertain() {
 			continue
 		}
@@ -867,6 +860,33 @@ func effects(l *rollout.Ledger) []*v1.Effect {
 					UnixMillis: last.At.UnixMilli(), Uncertainty: cmp.Or(last.Detail, "awaiting confirmation"),
 				})
 			}
+		}
+	}
+	return out
+}
+
+// restoredEffects covers only the writes of the approved restoring command.
+func restoredEffects(p *rollout.Progress, health string) []*v1.Effect {
+	back := p.Reverted()
+	if back == nil {
+		return nil
+	}
+	var out []*v1.Effect
+	for _, change := range p.Transition.Restoration() {
+		if receipt := p.Receipt(change.Resource); receipt != nil {
+			out = append(
+				out,
+				&v1.Effect{
+					Destination: receipt.Resource.Key(),
+					Digest:      receipt.Before,
+					Confirmed:   true,
+					Changed:     true,
+					OperationId: receipt.Operation,
+					UnixMillis:  millis(back.At),
+					Rollback:    true,
+					Health:      health,
+				},
+			)
 		}
 	}
 	return out

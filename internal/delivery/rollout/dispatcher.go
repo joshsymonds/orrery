@@ -373,7 +373,7 @@ func (d Dispatcher) Decide(ctx context.Context, l Ledger, id string, decision De
 	for _, old := range p.Decisions {
 		if old.ID == decision.ID {
 			if old.Reason == decision.Reason && old.Verify == decision.Verify && old.Settled == decision.Settled {
-				return l, nil
+				return l, r.repeatDecision(ctx, p, old)
 			}
 			return l, fmt.Errorf("rollout: decision %s was already used for something else", decision.ID)
 		}
@@ -382,11 +382,36 @@ func (d Dispatcher) Decide(ctx context.Context, l Ledger, id string, decision De
 		return l, fmt.Errorf("rollout: transition %s: %w", id, err)
 	}
 	if decision.Settled != "" {
-		if err = r.Commands.Free(ctx, p.Operation); err != nil {
-			return l, &hookError{fmt.Errorf("rollout: free resources: %w", err)}
-		}
+		return r.settleCommand(ctx, p)
 	}
 	return r.end(ctx, nil)
+}
+
+// Retry the release of a claim after a crash between saving and freeing.
+func (r *pass) repeatDecision(ctx context.Context, p *Progress, d Decision) error {
+	if d.Settled != "" && p.Stop != nil && p.latest() != nil && p.latest().Settled == d.Settled {
+		return r.free(ctx, p)
+	}
+	return nil
+}
+
+// Take one final reading while this command still owns the resource. A
+// stopped writer can leave an unreadable resource. Preserve that uncertainty.
+func (r *pass) settleCommand(ctx context.Context, p *Progress) (Ledger, error) {
+	a := p.latest()
+	if a.ExitCode == Unsettled || p.unread() != "" {
+		if err := r.read(ctx, p); err != nil {
+			return r.saved, err
+		}
+		r.collect(p, a)
+		if p.Confirmed() {
+			a.close(Confirmed, a.Detail, r.now())
+		}
+	}
+	if err := r.record(ctx); err != nil {
+		return r.saved, err
+	}
+	return r.saved, r.free(ctx, p)
 }
 
 // answerable says why a decision cannot be carried out.
@@ -402,7 +427,7 @@ func (p *Progress) answerable(decision Decision) error {
 	}
 	a := p.outstanding()
 	switch {
-	case decision.Settled != "" && (a == nil || !a.Returned):
+	case decision.Settled != "" && (a == nil || !a.Returned || a.Settled != ""):
 		return errors.New("no ended command has an unknown result")
 	case p.Stop == nil:
 		return errors.New("nothing is stopped")
@@ -433,7 +458,7 @@ func (p *Progress) answer(decision Decision, now time.Time) error {
 		a.Settled = decision.Settled
 		return nil
 	}
-	p.Stop, p.Wait, p.Doubted = nil, nil, time.Time{}
+	p.Stop, p.Wait, p.Doubts = nil, nil, nil
 	if a != nil {
 		a.ReadBy, a.Judged, a.Answered = time.Time{}, a.Recovered != nil, true
 	}

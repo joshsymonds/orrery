@@ -314,6 +314,7 @@ func (c *Controller) newerGuidance(ctx context.Context, s *state, r *v1.Release)
 	if err != nil {
 		return nil
 	}
+	q.Compare = true
 	now, err := guidance.Select(ctx, q)
 	if err != nil {
 		return nil
@@ -322,14 +323,19 @@ func (c *Controller) newerGuidance(ctx context.Context, s *state, r *v1.Release)
 }
 
 // selected narrows a Release's guidance to one earlier selection or to one
-// document of the current one.
+// document of the selected version.
 func selected(r *v1.Release, name string) *v1.ReleaseGuidance {
-	for _, g := range r.Guidance {
-		if g.Id == name {
-			return g
+	g := latestGuidance(r)
+	id, path, narrowed := strings.Cut(name, "/")
+	for _, version := range r.Guidance {
+		if version.Id == id {
+			if !narrowed {
+				return version
+			}
+			g, name = version, path
+			break
 		}
 	}
-	g := latestGuidance(r)
 	for _, d := range g.Documents {
 		if d.Path == name {
 			g.Documents = []*v1.GuidanceDocument{d}
@@ -342,6 +348,9 @@ func selected(r *v1.Release, name string) *v1.ReleaseGuidance {
 // restoreGuidance returns the stored texts of documents with one source, or of
 // all documents.
 func (c *Controller) restoreGuidance(ctx context.Context, record string, g *v1.ReleaseGuidance, source string) error {
+	const previewBytes = 64 << 10
+	remaining := previewBytes
+	index := source == "" && len(g.Documents) > 1
 	for _, d := range g.Documents {
 		if source != "" && d.Source != source {
 			continue
@@ -354,6 +363,10 @@ func (c *Controller) restoreGuidance(ctx context.Context, record string, g *v1.R
 			if err != nil {
 				return fmt.Errorf("retrieve guidance: %w", err)
 			}
+			if index && len(body) > remaining {
+				return nil
+			}
+			remaining -= len(body)
 			t.Text = string(body)
 		}
 	}
@@ -386,7 +399,7 @@ func readGuide(ctx context.Context, q *v1.GuideRequest) (*v1.GuideResponse, erro
 		return nil, invalid("name the absolute path of a Git checkout on the controller")
 	}
 	found, err := guidance.Select(ctx, guidance.Request{
-		Repository: q.Repository, Integration: q.Integration, Shipped: q.Revision, Include: q.Include,
+		Repository: q.Repository, Integration: q.Integration, Shipped: q.Revision, Include: q.Include, Preview: true,
 	})
 	if err != nil {
 		return nil, invalid(err.Error())

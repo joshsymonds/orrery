@@ -104,11 +104,12 @@ func watched(dir, execution string, live bool) (*receipt, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read who judges: %w", err)
 	}
+	// A prior host verdict may still exist while an owner holds the lease to restore.
+	if live {
+		return nil, errAwait
+	}
 	done := new(v1.HostRecovery)
 	if readPrivate(filepath.Join(dir, recoveryFile), done) != nil {
-		if live {
-			return nil, errAwait
-		}
 		done = &v1.HostRecovery{
 			Outcome: string(rollout.Unknown), Detail: "the host ended while it acted. Inspect the resources.",
 		}
@@ -456,14 +457,37 @@ func (j *job) restoreNow(clk clock.Clock, dir string, plan *rollout.Transition) 
 		return err
 	}
 	defer lock.Close()
+	return j.restoreUnderLease(clk, dir)
+}
+
+func (j *job) restoreUnderLease(clk clock.Clock, dir string) error {
+	// The controller can take judgment while the owner waits for the lease.
+	if exists(dir, controllerJudged) {
+		return errors.New("the controller has judged this command, decide there")
+	}
+	var ended receipt
+	if err := readPrivate(
+		filepath.Join(dir, "receipt"),
+		&ended,
+	); err != nil ||
+		ended.Result.ExitCode == rollout.Unsettled {
+		return errors.New("settle the command's supervisor before restoring through the controller")
+	}
 	var last v1.HostRecovery
 	if exists(dir, recoveryFile) {
-		if err = readPrivate(filepath.Join(dir, recoveryFile), &last); err != nil {
+		if err := readPrivate(filepath.Join(dir, recoveryFile), &last); err != nil {
 			return fmt.Errorf("read what the host did before: %w", err)
 		}
 	}
 	if last.Outcome == string(rollout.NotApplied) {
 		return errors.New("the earlier state was already restored")
+	}
+	// A crash during the write must leave an unknown result, never the earlier verdict.
+	if err := persist(
+		filepath.Join(dir, recoveryFile),
+		&v1.HostRecovery{Outcome: string(rollout.Unknown), Detail: "owner restoration started; inspect the resources"},
+	); err != nil {
+		return err
 	}
 	// The owner permits this by asking, so an earlier limit does not count.
 	j.Attempt.Guard.RestoreUntil = 0

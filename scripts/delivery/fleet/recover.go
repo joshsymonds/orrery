@@ -44,6 +44,7 @@ func (h *host) recover(ctx context.Context, id string, d *decision) (any, error)
 	if r.Outcome == outcomeRunning {
 		return nil, refuse("operation %s has no outcome yet. Recover it without a decision", id)
 	}
+	window := r.nextWindow()
 	if d.Action == actionSettle {
 		var now observation
 		if now, err = h.observe(ctx); err != nil {
@@ -57,7 +58,7 @@ func (h *host) recover(ctx context.Context, id string, d *decision) (any, error)
 		return nil, err
 	}
 	r.Decisions = append(r.Decisions, *d)
-	r.active().Window = len(r.Decisions)
+	r.active().Window = window
 	err = h.store(r)
 	if err != nil {
 		return nil, err
@@ -100,8 +101,8 @@ func (r *receipt) decide(d decision) error {
 
 // settle decides an uncertain switch from what the host runs now. It writes nothing and needs no permit, because it
 // trusts no record: the host must run the new system with its profile, and then the probes decide as after a verify,
-// or it must run the previous system with its profile, and then the switch is refused. Any other state is left to
-// resume or restore.
+// or it must run the previous system with its profile, and then the switch is refused. A healthy replacement settles as superseded.
+// An inconsistent profile still needs intervention.
 func (r *receipt) settle(now observation, d decision) error {
 	if !identifier.MatchString(d.ID) {
 		return refuse("a decision needs an ID")
@@ -127,6 +128,12 @@ func (r *receipt) settle(now observation, d decision) error {
 		t.settle(outcomeRefused, fmt.Sprintf(
 			"settled from the host: it still has the profile %s and runs %s, so nothing was written",
 			now.Profile, now.System))
+	case now.System != "" && now.at(now.System) && now.Healthy && now.Package != "":
+		// The owner explicitly settled the outstanding operation against a
+		// third, coherent system. Neither requested effect is confirmed.
+		r.Earlier = append(r.Earlier, &before)
+		t.Published = false
+		t.settle(outcomeFailed, fmt.Sprintf("superseded by %s running %s", now.System, now.Package))
 	default:
 		return refuse(
 			"the host has the profile %s and runs %s, which is neither system, so only resume or restore can go on",

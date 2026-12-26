@@ -145,8 +145,9 @@ its own and never answers with an earlier verdict. An earlier window keeps its a
 | `health`, `restored` | The operation's latest baseline that passed. A later one that did not pass changes nothing. |
 | `baseline` | The operation's earlier baseline too. Software other than what ran then fails, and so does work that was lost since. |
 
-The canary's evidence belongs to one process of the old controller. If the controller was restarted since, as by a
-restoration, its `baseline` fails in every window. That rollout begins again with a new operation of the canary.
+The canary initially requires the exact controller process that passed its baseline. After a planned replacement,
+a fresh canary window can use the controller process that passed in this rollout with that canary operation in
+its snapshot. This lets a later host refresh an expired prerequisite. An unrelated restart still fails the check.
 
 **What a request may name.** `baseline` and `health` must name the package and revision that the plan gives the host, so
 `baseline` names the target while the earlier software still runs.
@@ -196,7 +197,7 @@ A command without a receipt must keep its spool or gain a receipt with an exit s
 its operation ID and content, and no second receipt may write the same content to the same destination. Receipts are
 matched by operation and destination, so one transition with several changes keeps each of its receipts. A Release that
 wrote nothing may be withdrawn when its batch ends or is set aside, and that is no loss. A Release that recorded a receipt
-and is gone is a loss.
+and is gone is a loss. A Candidate may change batches or reopen publication for added scope while keeping its receipts.
 
 ## The plan
 

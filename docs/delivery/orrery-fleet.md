@@ -32,8 +32,9 @@ orrery-fleet --host vermissian on ultraviolet status v0.97.0-ultraviolet
 `--host` is the host that the command runs on. `on HOST` runs it there through the host's `reach` command.
 `offline` says only that the host was not reached. For `switch` it does not say that the switch was not accepted: the
 connection may have been lost after the receipt was stored and the supervisor started. The helper therefore reads the
-operation's `status` until its deadline, and an unreadable answer counts as `offline`, never as a refusal. Only `refused`
-stops a switch.
+operation's `status` until its deadline. The adapter waits for the operation and incident it asked for. On recovery
+it also waits for the decision ID. An earlier receipt or an absent operation cannot settle a lost reply. If the
+deadline passes first, exit 75 keeps the resource claims until the writer is known to have stopped.
 
 After 0 or 3 the operation's writes have ended. While a supervisor may still write, or the answer is unknown, the
 command exits 75. A repeated `switch` for an operation that the host cannot answer is sent again, and the host finds or
@@ -149,7 +150,7 @@ A settled operation takes a decision, which is carried out once per `id`:
 | `verify` | `deadline` | Looks again. Never writes, and never leads to an automatic restoration |
 | `resume` | `deadline`, `permit` | Finishes a failed or half done switch |
 | `restore` | `restore`, as in an operation | Goes back to the previous system |
-| `settle` | `deadline` | Decides an `uncertain` switch from a reading of the host, and writes nothing. If the host runs the new system with its profile, the switch is confirmed and the probes decide in a new window. If it runs the previous system with its profile, the switch is `refused`. Any other state needs `resume` or `restore` |
+| `settle` | `deadline` | Decides an `uncertain` switch from a reading of the host, and writes nothing. If the host runs the new system with its profile, the switch is confirmed and the probes decide in a new window. If it runs the previous system with its profile, the switch is `refused`. A healthy third system with a matching profile settles as `failed` without publication credit. An inconsistent host stays uncertain |
 
 A recovery decision does not ask the `authority` command, because that may be part of what failed. Its permit, a hold and
 root access to the host are the limits.
@@ -235,8 +236,8 @@ always the one that runs:
   question, and was observed between `since` and `deadline`. **Any other verdict is missing evidence**, whatever it says.
   So is another exit code or no answer.
 - **`window` tells a new look from a repeated question.** It belongs to one rollout, host, operation and phase. It is 0
-  until somebody decides about the operation. A decision to verify, resume or restore sets it to the number of
-  decisions in the receipt, so it only grows and can skip numbers. Two windows can have the same `since` and `deadline`.
+  until somebody decides about the operation. Each fresh decision advances beyond the last window used for
+  the switch or its restoration, including windows spent retrying a refusal. Two windows can have the same `since` and `deadline`.
   A verdict without a `window` is for window 0. A window permits nothing. A retry of a refused operation under the same
   identity asks the next window.
 - Within one window the question never changes, not by one byte. The supervisor saves it before it asks, and repeats it
@@ -309,9 +310,10 @@ operation of this helper. It reads the `ORRERY_*` variables, and `ORRERY_START_B
   for the new look, so a grant that came late does not stop the rollout. An operation that ended without an answer gets a
   new look in the same way, from a minute after its deadline. Such a look can find a failure, which then counts.
 - `told HOST...` is read-only. With `ORRERY_INCIDENT` it asks each watching host, through `watch-status`, whether the
-  watch of that incident delivered its alert, and prints `told` when a receipt says so. It prints nothing and exits 0
-  otherwise, including when a host is unreachable. The engine asks it before it pages the owner if the operation names
-  it as [`told`](guarded-operations.md#a-transition). Both routes can still page in the seconds in which neither has a record yet.
+  watch of that incident delivered its alert. It prints `told` for a receipt and `pending` while that watch is armed
+  and running. The engine waits for this watch before paging, including while the receiver saves its receipt.
+  An operator taking over can use `watch-disarm`. An unreachable watch gives no answer, so the controller pages.
+  A partition can still separate the routes. Use the incident ID to deduplicate at a shared receiver.
 - `switch` ends when the supervisor has settled. The plan's probe therefore needs no `retrySeconds`. Give the transition a
   `deadlineSeconds` that is longer than `seconds` in the bindings.
 - The watch uses the key of the incident that Orrery would raise, so the owner hears of a stopped switch once.
@@ -368,7 +370,7 @@ that can be killed and cut off. The simulated Nix, Attic, systemd and ssh log ev
 | `distribution` | Distribution | 0 switches for a missing entry, another hash, another package or an unaccepted diff. 1 fetch and 1 system build after a reconnection |
 | `canary-recovery` | StaleCanary, RestartAfterEffect, RestartBeforeEffect, PermittedRestoration, RestorationRefused, RecoveryDecision, EarlierFailure, Windows | A stale canary blocks the controller, also after a healthy receipt. A failure stays on record after a later look passes. A lost result is recovered with 1 switch. A half done one waits for a decision. Each decision gets a new look, also at a restored host and with an unchanged deadline. A repeated decision or a restart gets none |
 | `published-pin` | PublishedPin | The controller is at risk, also while unreachable, until the configuration goes back |
-| `promotion` | Promotion, BaselineRestart, BaselineRecheck, Handoff, DeadlineSurvives, ProbeOwner | Of twelve cases only the two healthy ones promote. A baseline that is pending first and passes later gives 1 switch. One that fails later or stays pending until the deadline gives 0. Supervisors that were lost during the baseline, or with its answer, are replaced by one that asks exactly the same. 0 switches when a hold, the end of the grant, a changed canary or a changed host comes while the baseline is pending. Four of the others have a verdict that says `passed` for another phase, operation, revision or time. A canary of another rollout or package and a host without probes stop the switch. The controller's baseline runs after the canary is healthy and before the write, and learns which canary it was. A restart keeps the deadline. Probes run below the provisioned service, also when the controller that asked was killed. Below the controller they establish nothing |
+| `promotion` | Promotion, BaselineRestart, BaselineRecheck, Handoff, DeadlineSurvives, ProbeOwner | Only the healthy cases promote. A baseline that is pending first and passes later gives 1 switch. One that fails later or stays pending until the deadline gives 0. Supervisors that were lost during the baseline, or with its answer, are replaced by one that asks exactly the same. 0 switches when a hold, the end of the grant, a changed canary or a changed host comes while the baseline is pending. The baseline replay uses a verdict for another phase. `TestVerdictMustAnswerTheQuestion` checks operation, revision, window and time separately. A canary of another rollout or package and a host without probes stop the switch. The controller's baseline runs after the canary is healthy and before the write, and learns which canary it was. A restart keeps the deadline. Probes run below the provisioned service, also when the controller that asked was killed. Below the controller they establish nothing |
 | `outage` | Outage, Partition, WatchRequired | 1 test and 1 alert for one incident. A partition with a valid restore permit restores nothing |
 
 The simulated probe keeps the first question of each window. It refuses another one and repeats what it decided.

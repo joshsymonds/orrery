@@ -271,7 +271,8 @@ func TestLedgerLooksAgainAtAPredecessor(t *testing.T) {
 			canary := w.transition("canary", service("one"))
 			canary.Probes = []rollout.Probe{probe("remote")}
 			rest := w.transition("rest", service("two"))
-			rest.After = []string{"canary"}
+			rest.After = []string{"first", "canary"}
+			w.propose(w.transition("first", service("zero")))
 			w.propose(canary)
 			w.propose(rest)
 			w.unread["service:two"] = true
@@ -281,7 +282,7 @@ func TestLedgerLooksAgainAtAPredecessor(t *testing.T) {
 			w.pass(2 * time.Minute)
 			w.advance()
 			w.waits("rest", "canary is not healthy now")
-			w.wrote("canary")
+			w.wrote("first", "canary")
 			if tc.well {
 				w.healthy["remote"] = "good"
 			}
@@ -289,11 +290,11 @@ func TestLedgerLooksAgainAtAPredecessor(t *testing.T) {
 			w.advance()
 			if tc.well {
 				w.done("rest")
-				w.wrote("canary", "rest")
+				w.wrote("first", "canary", "rest")
 				return
 			}
 			w.stopped("rest", rollout.Failed, "canary is no longer healthy")
-			w.wrote("canary")
+			w.wrote("first", "canary")
 		})
 	}
 }
@@ -546,4 +547,24 @@ func TestLedgerKeepsTheClaimOfAnUnsettledCommand(t *testing.T) {
 	next := w.transition("next", service("canary"))
 	next.Replaces = []string{"switch"}
 	w.refuses(next, "settle it first")
+}
+
+func TestLedgerWaitsForSupervisorEvenAtDesiredIdentity(t *testing.T) {
+	w := newWorld(t)
+	one := w.transition("switch", service("canary"))
+	one.Probes = []rollout.Probe{probe("sessions")}
+	one.Recovery = &rollout.Recovery{WithinSeconds: 300, Health: probe("answers")}
+	w.recovered = &rollout.Recovered{Outcome: rollout.Unknown, Detail: "no answer"}
+	w.apply["switch"] = func() int32 { w.reach(one); return rollout.Unsettled }
+	w.propose(one)
+	w.advance()
+	p := w.stopped("switch", rollout.Unknown, "supervisor")
+	if len(w.claims) != 1 || len(p.Receipts) != 0 {
+		t.Fatal("transient identity settled a live writer")
+	}
+	w.mustDecide("switch", rollout.Decision{ID: "ended", Settled: "supervisor-ended"})
+	l := w.ledger()
+	if len(w.claims) != 0 || !l.Find("switch").Confirmed() {
+		t.Fatal("settled effect not recognized")
+	}
 }

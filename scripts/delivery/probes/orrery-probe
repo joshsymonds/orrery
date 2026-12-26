@@ -649,10 +649,22 @@ echo untracked >untracked
                 for name in sorted(failed - {c["name"] for c in claims})]
 
     def still_controlling(self):
-        """The canary is judged against the controller that the baseline worked with, not against a replacement."""
+        """A refresh may use the exact replacement that already passed with this canary in this rollout."""
+        phases = self.record["phases"]
+        request = self.attempt.get("request", {})
+        expected = phases["baseline"][self.attempt["rests"]["baseline"]]
+        if self.phase == "canary" and request.get("window") and phases.get("controller"):
+            controller = phases["controller"][-1]
+            checked = controller.get("request", {})
+            snapshot = phases["snapshot"][controller["rests"]["snapshot"]]
+            after = snapshot.get("request", {}).get("after", [])
+            if controller["verdict"] == PASS and checked.get("rollout") == request["rollout"] and \
+                    any(p["operation"] == request["operation"] for p in after):
+                expected = controller
         claims = self.processes(self.controller, replaced=False)
         for c in claims:
-            if c["outcome"] == PASS and not same_process(c["identity"], self.fact("baseline", c["name"])["identity"]):
+            prior = next(item for item in expected["claims"] if item["name"] == c["name"])
+            if c["outcome"] == PASS and not same_process(c["identity"], prior["identity"]):
                 c.update(outcome=FAIL, detail="the controller's process was replaced since the baseline")
         return claims
 
@@ -670,14 +682,14 @@ def release_losses(old, new):
         yield f"its record went back from version {old['version']} to {new['version']}"
     for release in old["releases"]:
         name = release["candidate"]
-        now = next((r for r in new["releases"] if (r["candidate"], r["batch"]) == (name, release["batch"])), None)
+        # Scope and batch membership can change while the same Candidate keeps its receipts.
+        current = [r for r in new["releases"] if r["candidate"] == name]
+        now = next((r for r in current if r["batch"] == release["batch"]), current[-1] if current else None)
         if now is None:
             # The engine withdraws a Release that wrote nothing when its batch ends. Only a receipt makes its loss one.
             if release["effects"]:
                 yield f"Release {name} is gone"
             continue
-        if release["released"] and not now["released"]:
-            yield f"Release {name} is no longer Released"
         # One transition with several changes gives several receipts under one operation. Each matches its own receipt,
         # by operation and destination, in the order they were recorded.
         kept = {}

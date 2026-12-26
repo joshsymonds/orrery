@@ -856,8 +856,9 @@ func (c *Controller) alertOwner(ctx context.Context, s *state) error {
 	if c.Alerts == nil {
 		return nil
 	}
-	if err := c.heardElsewhere(ctx, s); err != nil {
-		return err
+	sending, watchErr := c.heardElsewhere(ctx, s)
+	if watchErr != nil {
+		return watchErr
 	}
 	changed := false
 	for _, i := range s.Incidents {
@@ -865,7 +866,7 @@ func (c *Controller) alertOwner(ctx context.Context, s *state) error {
 			continue
 		}
 		switch {
-		case i.Resolved == 0 && i.Alerted == 0:
+		case i.Resolved == 0 && i.Alerted == 0 && !sending[i.Id]:
 			done, err := c.raise(ctx, s.id, incidentAlert(i))
 			if err != nil {
 				return err

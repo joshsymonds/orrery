@@ -62,7 +62,11 @@ func (w *site) restart() {
 
 func newSite(t *testing.T) *site {
 	t.Helper()
-	y := newYard(t)
+	return siteFor(t, newYard(t))
+}
+
+func siteFor(t *testing.T, y *yard) *site {
+	t.Helper()
 	w := &site{yard: y, world: y.target("world")}
 	if err := os.Mkdir(w.world, 0o700); err != nil {
 		t.Fatal(err)
@@ -724,40 +728,70 @@ func (w *site) watched(within int64) rollout.Transition {
 // its own, and leaves a record either way.
 func TestGuardedHostRecoversAlone(t *testing.T) {
 	for name, tc := range map[string]struct {
-		grants  []string
-		until   time.Duration
-		answers string
-		schema  string
-		holds   string
-		outcome rollout.Outcome
-		detail  string
-		writes  int
+		grants   []string
+		until    time.Duration
+		expireAt string
+		answers  string
+		schema   string
+		holds    string
+		outcome  rollout.Outcome
+		detail   string
+		writes   int
 	}{
 		"with a permit": {
-			[]string{"restore service controller"}, time.Hour, "no", "same", "v1", rollout.Failed, "earlier state was restored", 2,
+			[]string{"restore service controller"}, time.Hour, "", "no", "same", "v1", rollout.Failed, "earlier state was restored", 2,
 		},
-		"without a permit": {nil, 0, "no", "same", "v2", rollout.Unknown, "Somebody has to intervene", 1},
+		"without a permit": {nil, 0, "", "no", "same", "v2", rollout.Unknown, "Somebody has to intervene", 1},
 		"after the permit": {
-			[]string{"restore service controller"}, 5 * time.Second, "no", "same", "v2", rollout.Unknown,
-			"Somebody has to intervene", 1,
+			[]string{"restore service controller"}, 5 * time.Second, "receipt", "no", "same", "v2", rollout.Unknown,
+			"permit to restore has ended", 1,
 		},
 		"incompatible stores": {
-			[]string{"restore service controller"}, time.Hour, "no", "new", "v2", rollout.Unknown, "compatibility check storage", 1,
+			[]string{"restore service controller"}, time.Hour, "", "no", "new", "v2", rollout.Unknown, "compatibility check storage", 1,
 		},
 		// Missing evidence is no failure, so a valid permit and a reachable resource change nothing.
 		"no answer": {
-			[]string{"restore service controller"}, time.Hour, "", "same", "v2", rollout.Unknown, "did not report", 1,
+			[]string{"restore service controller"}, time.Hour, "", "", "same", "v2", rollout.Unknown, "did not report", 1,
 		},
 		"no answer in time": {
-			[]string{"restore service controller"}, time.Hour, "late", "same", "v2", rollout.Unknown, "gave no result", 1,
+			[]string{"restore service controller"}, time.Hour, "answers", "late", "same", "v2", rollout.Unknown, "gave no result", 1,
 		},
 		"a permit that ends during the checks": {
-			[]string{"restore service controller"}, 10 * time.Second, "no", "same", "v2", rollout.Unknown,
+			[]string{"restore service controller"}, 10 * time.Second, "schema", "no", "same", "v2", rollout.Unknown,
 			"time to start had passed", 1,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			w := newSite(t)
+			// The worker reads the same driven clock. Advance only after it
+			// has reached the point that this row means to exercise.
+			driver, err := clock.NewDriver(t.TempDir(), time.Now().Add(time.Hour))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv(clock.Env, driver.Path())
+			driven, err := clock.OpenDriven(driver.Path())
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if failure := driven.Close(); failure != nil {
+					t.Error(failure)
+				}
+			})
+			advance := func(d time.Duration) {
+				if failure := driver.Advance(d); failure != nil {
+					t.Fatal(failure)
+				}
+			}
+			w := siteFor(t, newSerialYard(t))
+			w.now, w.intervals = driver.Now, driven
+			w.write("tools/read", `#!/bin/sh
+if [ -f "$1.block" ]; then
+    touch "$1.reading"
+    while [ -f "$1.block" ]; do sleep 0.02; done
+fi
+exec cat "$1"
+`)
 			w.set("controller", "v1")
 			w.set("answers", tc.answers)
 			w.set("schema", tc.schema)
@@ -768,19 +802,16 @@ func TestGuardedHostRecoversAlone(t *testing.T) {
 				w.permit(
 					"list",
 					"back",
-					&v1.ShippingInstruction{Until: time.Now().Add(tc.until).UnixMilli()},
+					&v1.ShippingInstruction{Until: driver.Now().Add(tc.until).UnixMilli()},
 					tc.grants...)
 			}
 			one := w.watched(1)
-			switch {
-			case tc.until == 5*time.Second:
-				one.Recovery.WithinSeconds = 6
-			case tc.until == 10*time.Second:
-				w.set("schema.until", strconv.FormatInt(time.Now().Add(tc.until+time.Second).Unix(), 10))
-				one.DeadlineSeconds = 30
-			case tc.answers == "late":
-				w.set("answers.until", strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10))
-				one.DeadlineSeconds = 8
+			block := tc.expireAt
+			if block == "receipt" {
+				block = ""
+			}
+			if block != "" {
+				w.set(block+".block", "")
 			}
 			w.propose("list", one)
 			ctx, die := context.WithCancel(t.Context())
@@ -788,10 +819,30 @@ func TestGuardedHostRecoversAlone(t *testing.T) {
 			die()
 			w.Wait()
 			execution := w.ledgerOf("list").Transitions[0].Attempts[0].Execution
+			w.until(
+				"command receipt",
+				func() bool { return exists(filepath.Join(w.root, "commands", execution), "receipt") },
+			)
+			if tc.expireAt == "receipt" {
+				advance(tc.until)
+			} else {
+				advance(time.Second)
+			}
+			if block != "" {
+				w.until("host checking "+block, func() bool { return exists(w.world, block+".reading") })
+				if block == "schema" {
+					advance(tc.until)
+					if err = os.Remove(filepath.Join(w.world, block+".block")); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					advance(time.Duration(one.DeadlineSeconds) * time.Second)
+				}
+			}
 			var report *HostReport
 			w.until("the host", func() bool {
 				var err error
-				report, err = Recover(w.dir, execution, clock.System{}, false)
+				report, err = Recover(w.dir, execution, driven, false)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -803,6 +854,7 @@ func TestGuardedHostRecoversAlone(t *testing.T) {
 			w.has("controller", tc.holds)
 
 			w.restart()
+			w.now, w.intervals = driver.Now, driven
 			w.settle()
 			w.in("list", "switch", transitionStopped, tc.detail)
 			if p := w.ledgerOf("list").Transitions[0]; p.Stop.Outcome != tc.outcome || p.Attempts[0].Recovered == nil {
@@ -827,13 +879,19 @@ func TestGuardedHostRecoversAlone(t *testing.T) {
 				w.has("controller", "v2")
 				return
 			}
-			w.set("answers.until", "0")
-			// The owner can restore on the host while no controller answers.
-			report, err := Recover(w.dir, execution, clock.System{}, true)
-			if err != nil || report.Recovery.Outcome != string(rollout.NotApplied) {
-				t.Fatalf("Recover = %+v, %v", report, err)
+			if tc.grants == nil {
+				// The controller accepted the host verdict and released the resource.
+				if _, failure := Recover(
+					w.dir,
+					execution,
+					driven,
+					true,
+				); failure == nil ||
+					!strings.Contains(failure.Error(), "controller has judged") {
+					t.Fatalf("owner could still reverse after controller recovery: %v", failure)
+				}
+				w.has("controller", "v2")
 			}
-			w.has("controller", "v1")
 		})
 	}
 }

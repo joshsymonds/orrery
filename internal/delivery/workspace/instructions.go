@@ -18,6 +18,12 @@ import (
 // it reaches, through any chain of links that stays inside the repository. A link that reaches nothing tracked, or
 // that loops, is omitted.
 func Tracked(ctx context.Context, repo, revision string) (map[string]string, error) {
+	return TrackedSizes(ctx, repo, revision, nil)
+}
+
+// TrackedSizes also indexes the byte size of each blob for readers that
+// must decide whether to open it before allocating its contents.
+func TrackedSizes(ctx context.Context, repo, revision string, sizes map[string]int) (map[string]string, error) {
 	entries, err := tree(ctx, repo, revision)
 	if err != nil {
 		return nil, fmt.Errorf("list %s: %w", revision, err)
@@ -29,6 +35,9 @@ func Tracked(ctx context.Context, repo, revision string) (map[string]string, err
 		switch {
 		case strings.HasPrefix(entry.mode, "100"):
 			files[name] = entry.blob
+			if sizes != nil {
+				sizes[entry.blob] = entry.size
+			}
 		case entry.mode == symlinkMode:
 			links = append(links, name)
 			ids = append(ids, entry.blob)

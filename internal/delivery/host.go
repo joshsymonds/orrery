@@ -14,6 +14,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/clock"
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
+	"github.com/joshsymonds/orrery/internal/delivery/rollout"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/holder"
 )
@@ -175,8 +176,8 @@ func (j *job) carryOut(ctx context.Context, clk clock.Clock, dir string) error {
 	if err := persist(filepath.Join(dir, "receipt"), result); err != nil {
 		return err
 	}
-	if outcomeOf(result).NotStarted {
-		// There is nothing to watch over, and another attempt may follow.
+	if outcomeOf(result).NotStarted || result.Result.ExitCode == rollout.Unsettled {
+		// Never start recovery against a supervisor that can still write.
 		return nil
 	}
 	return j.supervise(clk, dir) //nolint:contextcheck // Stopping the command does not stop the watch over its result.

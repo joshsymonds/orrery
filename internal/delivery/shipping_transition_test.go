@@ -575,15 +575,21 @@ func TestFilesJoinGuardedOperations(t *testing.T) {
 			w.settle()
 			w.holds("app", shippedList)
 			w.writes(0)
-			if scope := w.scope("list"); scope.Released || len(scope.Outstanding) != 1 {
+			if scope := w.scope("list"); w.released("list").Released || scope.Released || len(scope.Outstanding) != 1 {
 				t.Fatalf("the service is not owed: %v", scope)
+			}
+			s := w.state("list")
+			unplanned := s.release("list-candidate")
+			unplanned.Transitions = nil
+			if !s.expects(unplanned) || s.confirmed(t.Context(), unplanned, "") {
+				t.Fatal("the file alone let a Release without a proposed service operation hand off")
 			}
 			w.permit("list", "service", &v1.ShippingInstruction{}, "deploy service api")
 			w.settle()
 			w.writes(1)
 			w.has("api", "v2")
 			r = w.released("list")
-			if scope := w.scope("list"); !scope.Released || len(r.Attempts) != 2 {
+			if scope := w.scope("list"); !scope.Released || !r.Released || len(r.Attempts) != 2 {
 				t.Fatalf("not everything is accounted for: %v, %v", scope, r)
 			}
 			w.returns(released)

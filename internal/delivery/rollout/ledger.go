@@ -39,8 +39,8 @@ type Progress struct {
 	Stop          *Stop           `json:"stop,omitempty"`
 	Wait          *Wait           `json:"wait,omitempty"`
 	ReplacedBy    []string        `json:"replacedBy,omitempty"`
-	// Doubted is when a look at what this transition builds on first gave no healthy answer, until one does.
-	Doubted time.Time `json:"doubted,omitzero"`
+	// Doubts keeps the start of each predecessor's own retry window.
+	Doubts map[string]time.Time `json:"doubts,omitempty"`
 }
 
 // Dispatch is one recorded intent to run a command, and what became of it.

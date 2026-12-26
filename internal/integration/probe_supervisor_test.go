@@ -443,6 +443,8 @@ func TestProbeSupervised(t *testing.T) {
 		t.Fatalf("want the original result of %s: %v", id, got)
 	}
 	f.finishedOnce(t, id, dir)
+	// A later host can require a fresh canary pass after this controller's own pass.
+	f.settles(t, f.request("health", "canary-4", probeCanary, shippedBuild).window(4), "passed")
 	f.stopController(t)
 }
 

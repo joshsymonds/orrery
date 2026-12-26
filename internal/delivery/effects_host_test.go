@@ -2,6 +2,7 @@ package delivery
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -153,6 +154,10 @@ func TestOwnerCannotRestoreAfterControllerJudgedOnHost(t *testing.T) {
 	if err == nil || err.Error() != "the controller has judged this command, decide there" {
 		t.Fatalf("restoreNow() = %v, want refusal after the controller judged", err)
 	}
+	// The same marker may have appeared after the owner's initial check.
+	if late := j.restoreUnderLease(clock.System{}, dir); late == nil || late.Error() != err.Error() {
+		t.Fatalf("after acquiring the lease: %v", late)
+	}
 }
 
 // Reads that a stopped controller left behind are collected once no worker
@@ -161,7 +166,7 @@ func TestSweepCollectsAbandonedReadsOnly(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	c := &Controller{root: root, log: slog.New(slog.DiscardHandler)}
-	for _, id := range []string{"read-free", "read-held"} {
+	for _, id := range []string{"read-free", "read-held", "integrate-free"} {
 		dir := filepath.Join(root, "commands", id)
 		if err := holder.PrepareDir(dir); err != nil {
 			t.Fatal(err)
@@ -180,10 +185,60 @@ func TestSweepCollectsAbandonedReadsOnly(t *testing.T) {
 
 	c.sweepReads(context.Background())
 
-	if exists(filepath.Join(root, "commands"), "read-free") {
+	if exists(filepath.Join(root, "commands"), "read-free") ||
+		exists(filepath.Join(root, "commands"), "integrate-free") {
 		t.Fatal("an abandoned read was not swept")
 	}
 	if !exists(filepath.Join(root, "commands"), "read-held") {
 		t.Fatal("a read that a worker still holds was swept")
+	}
+}
+
+func TestWatchedDuringOwnerRestoration(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := decided(dir, byHost); err != nil {
+		t.Fatal(err)
+	}
+	if err := persist(filepath.Join(dir, "receipt"), &receipt{Execution: "switch"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := persist(
+		filepath.Join(dir, recoveryFile),
+		&v1.HostRecovery{Outcome: string(rollout.Unknown)},
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err := judgeOnHost(dir); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := watched(dir, "switch", true); !errors.Is(err, errAwait) {
+		t.Fatalf("returned prior recovery while lease held: %v %v", got, err)
+	}
+}
+
+func TestRecoveryEffects(t *testing.T) {
+	service := rollout.Resource{Kind: "service", ID: "api"}
+	database := rollout.Resource{Kind: "database", ID: "main"}
+	l := &rollout.Ledger{Transitions: []rollout.Progress{{
+		Transition: rollout.Transition{
+			Changes: []rollout.Change{{Resource: service}, {Resource: database}},
+			Recovery: &rollout.Recovery{
+				Restore: &rollout.Call{
+					Binding: rollout.Binding{
+						Writes: []rollout.Reach{{Kind: service.Kind, ID: service.ID, Action: rollout.RestoreAction}},
+					},
+				},
+			},
+		},
+		Attempts: []rollout.Dispatch{{Recovered: &rollout.Recovered{Outcome: rollout.NotApplied}}},
+		Receipts: []rollout.ChangeReceipt{{Resource: service}, {Resource: database}},
+	}}}
+	r := &v1.Release{Attempts: effects(l)}
+	s := &state{Design: &v1.Design{}}
+	i := &v1.ReleaseIncident{}
+	s.surveyReach(i, r, l)
+	if len(r.Attempts) != 3 || len(i.Published) != 1 || i.Published[0] != database.Key() || len(i.Restored) != 1 ||
+		i.Restored[0] != service.Key() {
+		t.Fatalf("wrong effects %v and incident %v", r.Attempts, i)
 	}
 }
