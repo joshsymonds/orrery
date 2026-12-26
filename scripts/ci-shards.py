@@ -9,7 +9,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 # Spread large packages across runners. The rest run as whole packages.
-SPLIT = {"integration": 20, "enginehost": 3, "delivery": 3, "server": 2}
+SPLIT = {"integration": 19, "enginehost": 3, "delivery": 3, "server": 2}
 GROUPS = {"unit": 10, **SPLIT}
 
 
@@ -39,10 +39,11 @@ def packages():
 
     # CPU budgets underweight packages that wait on child processes.
     seconds = {
-        "cmd/orreryd": 48, "internal/node": 36, "internal/fleethost": 49,
+        "cmd/orreryd": 60, "internal/node": 36, "internal/fleethost": 60,
         "internal/store": 60, "internal/delivery/capture": 24, "cmd/orrery": 27,
         "internal/portable": 17, "internal/holder": 15, "internal/conversation": 13,
         "internal/open": 13, "internal/tui": 35, "internal/delivery/publication": 11,
+        "internal/delivery/rollout": 20, "internal/holderhost": 13, "internal/store/postgres": 11,
     }
     return sorted(paths), partition(paths, GROUPS["unit"], seconds, default=2)
 
