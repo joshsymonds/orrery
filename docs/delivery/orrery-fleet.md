@@ -79,13 +79,16 @@ finds the change acceptable sends its `diff.digest` as `accept`. A repeated `pre
 ```
 
 `package`, `previous`, `desired` and `diff` are copied from `prepare`. Times are Unix milliseconds. The ID stands for
-exactly this request: the same request finds its receipt, and another one is refused.
+exactly this request: the same request finds its receipt, and another one is refused. The one exception is an operation
+that was refused and wrote nothing (`activations` is 0). The same ID may then be accepted again with a fresh `permit` or
+`deadline`. Any other change is still refused.
 
 Each host has its own operation. `rollout` is the same text in all operations of one Release, and `after` names the ones
 that must come first.
 
 The supervisor takes the host's activation lock and checks all of the following. Then it saves its intent, checks them
-**again** and writes.
+**again** and writes. The start limit, the permit and the holds are read last, directly before the write begins, after
+the intent is saved. A refusal there writes nothing.
 
 - The deadline and the permit have not passed, and no hold is in place.
 - The configured `authority` command answers yes now.
@@ -112,6 +115,8 @@ Baseline probes run after the first of these checks and before the intent. The s
 `switch.published` says that the host was observed to have the system, separately from `switch.health`. `activations`
 counts writes. `earlier` has each result that a decision replaced, so a later success does not hide a failure.
 `reconciled` means that the reply was lost and the host itself settled the question. No restart moves a deadline.
+A `resume` that is refused keeps the `failed` or `uncertain` outcome it replaced, so recovery stays open. Its reason is
+listed in `refusals`.
 `running` with `switch.asked` and no `switch.baseline` means that the baseline is still pending.
 
 **Restoration is automatic only when this host observed a failure itself**, and only with a `restore` permit for exactly
@@ -153,7 +158,8 @@ unless the receiver confirms it. Give it a later deadline than the operation, so
 | `transferred` | Orrery's inbox already had the incident, or `watch-disarm` handed it over |
 | `reconciled` | The host was read again. `final` has its outcome |
 
-The watch can only read. Silence is reported as `unknown`. It repeats a delivery that failed, always under the same ID.
+The watch can only read. Silence is reported as `unknown`. Each look, and each ask of the inbox, is bounded to one minute,
+so a host that never answers cannot keep the deadline alert from being tried. It repeats a delivery that failed, always under the same ID.
 After recovery call `watch-reconcile`. `notification` has the `id`, `delivered` and `receipt`. The inbox records the
 incident under that ID, quietly when `delivered` is true.
 
@@ -265,6 +271,8 @@ operation of this helper. It reads the `ORRERY_*` variables, and `ORRERY_START_B
 | `read host HOST`, `read cache CONFIG` | Nothing | The revision that the host's processes run, or that the cache holds for a configuration |
 | `healthy ROLLOUT HOST` | Nothing | `healthy` or `restored` if both the supervisor and the recorded probe verdict say so |
 
+- `distribute` sends its `permit` with `package`. A push begins only while that permit holds, so a long build cannot push
+  late. A package that is already cached needs no push.
 - `CONFIG` is a `configRef`, and `ROLLOUT` a name that the Shipper chooses. One rollout switches a host once. A new attempt
   after a failure needs another name, because the probe begins a new comparison with it.
 - The operation keeps Orrery's identity on the host. A repeated call finds it, and so does a controller that replaced
@@ -275,6 +283,12 @@ operation of this helper. It reads the `ORRERY_*` variables, and `ORRERY_START_B
 - `switch` ends when the supervisor has settled. The plan's probe therefore needs no `retrySeconds`. Give the transition a
   `deadlineSeconds` that is longer than `seconds` in the bindings.
 - The watch uses the key of the incident that Orrery would raise, so the owner hears of a stopped switch once.
+  **Known gap:** after an answered stop the adapter's key is still `OPERATION/stopped/0`. Orrery passes only
+  `ORRERY_OPERATION`, not an occurrence number, so the key cannot yet follow each occurrence.
+- A retry of a stopped attempt keeps the deadline it was given, so the watch it armed still matches. Once that deadline
+  has passed, the retry stops and asks for another rollout name.
+- `--bindings` may be given once. A second one, in either spelling or as an abbreviation, stops the helper, so that a
+  proposal cannot replace the approved bindings.
 - A controller's switch without a watch needs `--supervised WHO`, which is the owner's decision.
 - A diff with other changes than expected stops. `--accept DIGEST` goes on after somebody has read it.
 

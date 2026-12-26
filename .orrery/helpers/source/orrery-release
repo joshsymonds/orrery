@@ -179,7 +179,12 @@ def answer(arguments, bindings):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    if helper.repeated_bindings(sys.argv[1:]):
+        reply = {"outcome": "stopped", "reason": "--bindings is given more than once"}
+        print(json.dumps(reply, indent=2))
+        sys.exit(helper.exit_code(reply))
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
+                                     allow_abbrev=False)
     parser.add_argument("--bindings", required=True, type=pathlib.Path, help="the host's approved bindings")
     parser.add_argument("--decided-by", choices=["owner", "shipper"], default="shipper", help="who chose the version")
     parser.add_argument("operation", choices=["suitable", "prepare", "source", "pin", "unpin", "read"])

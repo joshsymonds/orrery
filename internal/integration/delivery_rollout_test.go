@@ -533,6 +533,9 @@ func TestRolloutAdapterRefusals(t *testing.T) {
 	build, canary := change("cache", "orrery", "absent", next), change("service", fleetCanary, old, next)
 
 	reads("absent", "read", "cache", config)
+	// A proposal may not replace the approved bindings, in either spelling.
+	refuses("given more than once", "", "", soon, "--bindings", s.path("other.json"), "read", "cache", config)
+	refuses("given more than once", "", "", soon, "--bindings="+s.path("other.json"), "read", "cache", config)
 	refuses("no operation of the controller", "", "", soon, "distribute", config)
 	refuses("the permit has expired", "op-0", build, time.Now(), "distribute", config)
 	refuses("not one cache", "op-0", canary, soon, "distribute", config)

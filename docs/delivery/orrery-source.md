@@ -38,6 +38,9 @@ approved copy from outside every checkout. It never runs code from the Candidate
 
 The host's owner approves this file. The request cannot change it, and a model does not write it.
 
+A proposal's words cannot replace it either: `--bindings` may be given once, in either spelling, and an
+abbreviation of it is refused. `orrery-release` and `orrery-source` both stop with `stopped` on a repeat.
+
 ```json
 {
   "store": "/home/user/.local/state/orrery-source",

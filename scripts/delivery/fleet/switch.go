@@ -146,6 +146,8 @@ type transition struct {
 	// Since is when the switch was confirmed or a new look was decided. Earlier evidence does not count.
 	Since   int64 `json:"since,omitempty"`
 	Settled int64 `json:"settled,omitempty"`
+	// Resumed marks a run that a decision let go on. If that run is refused, the outcome it replaced stands again.
+	Resumed bool `json:"resumed,omitempty"`
 }
 
 func (t *transition) confirm() {
@@ -166,10 +168,12 @@ type receipt struct {
 	Switch          *transition `json:"switch"`
 	Restoration     *transition `json:"restoration,omitempty"`
 	// Earlier has every result that a decision replaced, so no later success hides a failure.
-	Earlier    []*transition `json:"earlier,omitempty"`
-	Decisions  []decision    `json:"decisions,omitempty"`
-	Supervised bool          `json:"supervised"`
-	Now        *observation  `json:"now,omitempty"`
+	Earlier []*transition `json:"earlier,omitempty"`
+	// Refusals has the reasons of resumed runs that were refused. Each left the outcome it found in place.
+	Refusals   []string     `json:"refusals,omitempty"`
+	Decisions  []decision   `json:"decisions,omitempty"`
+	Supervised bool         `json:"supervised"`
+	Now        *observation `json:"now,omitempty"`
 }
 
 // active is the transition that the host's state follows from.
@@ -192,6 +196,42 @@ func (r *receipt) conclude() {
 	case t == r.Restoration:
 		r.verdict = verdict{"restoration-" + t.Outcome, t.Reason}
 	}
+}
+
+// refuseWrite settles a transition that may not write. A refused resume gives back the outcome that the decision
+// replaced, so that the failure stays visible and recovery stays open. Its reason is kept.
+func (r *receipt) refuseWrite(t *transition, reason string) {
+	if t.Resumed && len(r.Earlier) > 0 {
+		last := len(r.Earlier) - 1
+		r.Refusals = append(r.Refusals, reason)
+		*t = *r.Earlier[last]
+		r.Earlier = r.Earlier[:last]
+		return
+	}
+	t.settle(outcomeRefused, reason)
+}
+
+// retryable tells whether a refused operation that wrote nothing may be accepted again under the same identity. A
+// fresh permit or deadline is no different request. Any other change is.
+func (r *receipt) retryable(o operation) bool {
+	if r.Switch == nil || r.Switch.Outcome != outcomeRefused || r.Switch.Activations != 0 || r.Restoration != nil ||
+		len(r.Decisions) > 0 {
+		return false
+	}
+	want, errWant := identity(o)
+	have, errHave := identity(r.Operation)
+	return errWant == nil && errHave == nil && want == have
+}
+
+// identity is the digest of an operation without the parts that a retry may renew: its permits and its deadline.
+func identity(o operation) (string, error) {
+	o.Permit, o.Deadline = permit{}, 0
+	if o.Restore != nil {
+		restore := *o.Restore
+		restore.Permit = permit{}
+		o.Restore = &restore
+	}
+	return digest(o)
 }
 
 // restore starts a restoration under a permit. An earlier attempt stays on record.
@@ -229,11 +269,11 @@ func (h *host) accept(ctx context.Context, o operation) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if found {
-		if known.Digest != sum {
-			return nil, refuse("operation %s already stands for another request", o.ID)
-		}
+	if found && known.Digest == sum {
 		return h.resume(ctx, known)
+	}
+	if found && !known.retryable(o) {
+		return nil, refuse("operation %s already stands for another request", o.ID)
 	}
 	prepared, err := h.checkRequest(ctx, o)
 	if err != nil {
@@ -444,11 +484,11 @@ func (h *host) supervise(ctx context.Context, id string) (any, error) {
 // carry takes one transition to its end. Without the lock of the host it can only say why.
 func (h *host) carry(ctx context.Context, r *receipt, t *transition, lock *os.File) error {
 	if lock == nil {
-		outcome := outcomeRefused
 		if t.Phase != phaseAccepted {
-			outcome = outcomeUncertain
+			t.settle(outcomeUncertain, "another activation of this host had not ended at the deadline")
+			return nil
 		}
-		t.settle(outcome, "another activation of this host had not ended at the deadline")
+		r.refuseWrite(t, "another activation of this host had not ended at the deadline")
 		return nil
 	}
 	if t.Phase == phaseIntent {
@@ -465,7 +505,7 @@ func (h *host) carry(ctx context.Context, r *receipt, t *transition, lock *os.Fi
 		err := h.write(ctx, r, t, lock)
 		var no refusal
 		if errors.As(err, &no) {
-			t.settle(outcomeRefused, no.reason)
+			r.refuseWrite(t, no.reason)
 			return nil
 		}
 		if err != nil {
@@ -545,12 +585,28 @@ func (h *host) write(ctx context.Context, r *receipt, t *transition, lock *os.Fi
 	if _, err = h.expected(ctx, t); err != nil {
 		return err
 	}
+	// The start limit, the permit and the holds are read last, directly before the write begins.
+	if refused := h.startable(t); refused != nil {
+		return refused
+	}
 	t.Activations++
 	err = h.store(r)
 	if err != nil {
 		return err
 	}
 	return h.activate(ctx, r, t, lock)
+}
+
+// startable refuses a write that may no longer begin: its start limit has passed, its permit has expired or a hold
+// has landed.
+func (h *host) startable(t *transition) error {
+	if time.Now().UnixMilli() >= t.Deadline {
+		return refuse("the deadline passed before the write")
+	}
+	if err := errors.Join(t.Permit.check(), h.held()); err != nil {
+		return refuse("%s", err)
+	}
+	return nil
 }
 
 // expected refuses a host that is neither where the switch starts nor, for a decided recovery, between both systems.

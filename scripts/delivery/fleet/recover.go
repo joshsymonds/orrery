@@ -96,7 +96,7 @@ func (t *transition) again(p *permit) error {
 	if err := p.check(); err != nil {
 		return err
 	}
-	t.Phase, t.Exit, t.Permit, t.Decided, t.Partial = phaseAccepted, nil, *p, true, true
+	t.Phase, t.Exit, t.Permit, t.Decided, t.Partial, t.Resumed = phaseAccepted, nil, *p, true, true, true
 	return nil
 }
 

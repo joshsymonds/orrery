@@ -473,8 +473,16 @@ func (a fleetAnswer) because(t *testing.T, text string) fleetAnswer {
 // publish and prepare work on version 2, which every journey ships.
 func (s *fleetSite) publish(t *testing.T) fleetAnswer {
 	t.Helper()
-	return s.run(t, fleetCanary,
-		fields{"configRef": fleetConfig("2"), "revision": fleetRevision("2")}, "package")
+	return s.run(
+		t,
+		fleetCanary,
+		fields{
+			"configRef": fleetConfig("2"),
+			"revision":  fleetRevision("2"),
+			"permit":    fleetPermit("publish"),
+		},
+		"package",
+	)
 }
 
 func (s *fleetSite) prepare(t *testing.T, host string, pkg, extra fields) fleetAnswer {
@@ -1115,7 +1123,8 @@ func TestDeliveryFleetHandoff(t *testing.T) {
 	// Nor is a healthy canary with another package, although it belongs to the rollout.
 	s.add(t, "3")
 	newer := s.run(t, fleetCanary,
-		fields{"configRef": fleetConfig("3"), "revision": fleetRevision("3")}, "package").want(t, "ready", 0)
+		fields{"configRef": fleetConfig("3"), "revision": fleetRevision("3"), "permit": fleetPermit("publish-3")},
+		"package").want(t, "ready", 0)
 	prepared := s.run(t, fleetController,
 		fields{"configRef": fleetConfig("3"), "package": newer.Package}, "prepare").want(t, "ready", 0)
 	other = s.operation(fleetController, "op-newer", prepared, fleetHealthy)

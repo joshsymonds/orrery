@@ -119,7 +119,7 @@ def distribute(run, operation, config):
     if (CACHE[0], name) != CACHE or before != ABSENT:
         raise Stop(f"the package of a configuration is absent before it is distributed, as {':'.join(CACHE)}")
     operation.in_time()
-    answer = run.ask("package", request={"configRef": config, "revision": after})
+    answer = run.ask("package", request={"configRef": config, "revision": after, "permit": operation.permit()})
     if answer["outcome"] == "ready":
         save(run.record("packages", config), answer["package"])
     return answer
@@ -147,6 +147,12 @@ def switch(run, operation, words):
     if now.get("revision") != before or now["system"] != prepared["previous"]:
         raise Stop(f"{host} runs {now.get('revision') or 'no known package'}, not {before}")
     deadline = int(time.time() + run.seconds) * 1000
+    if request:
+        # The same operation was stopped before its switch was accepted. Its deadline stands, so that the watch that was
+        # armed for it still matches the one that it arms again.
+        if request["deadline"] <= time.time() * 1000:
+            raise Stop(f"the deadline of the stopped attempt {operation.id} has passed. Name another rollout for a new attempt")
+        deadline = request["deadline"]
     request = {
         "id": operation.id, "rollout": rollout, "incident": operation.id + "/stopped/0", "host": host, "package": package,
         "previous": prepared["previous"], "desired": prepared["desired"], "diff": prepared["diff"]["digest"],
@@ -264,8 +270,17 @@ def answer(words, bindings):
     return switch(run, operation, words) if words.command == "switch" else restore(run, operation, given[0], given[1:])
 
 
+def repeated_bindings(argv):
+    """A proposal may not replace the approved bindings with a second --bindings, nor with an abbreviation of it."""
+    return sum(1 for word in argv if word == "--bindings" or word.startswith("--bindings=")) > 1
+
+
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    if repeated_bindings(sys.argv[1:]):
+        print(json.dumps({"outcome": "stopped", "reason": "--bindings is given more than once"}, indent=2))
+        sys.exit(STOPPED)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
+                                     allow_abbrev=False)
     parser.add_argument("--bindings", required=True, type=pathlib.Path, help="the host's approved bindings")
     parser.add_argument("--after", action="append", default=[], metavar="HOST", help="a host that this rollout switched first")
     parser.add_argument("--watch", metavar="HOST", help="where the independent watch of a controller's switch runs")

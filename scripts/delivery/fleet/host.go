@@ -87,6 +87,8 @@ type host struct {
 
 	name, config, exe string
 	all               map[string]settings
+	// look overrides how long one look at a watched host may take. Only tests set it.
+	lookTime time.Duration
 }
 
 func loadHost(config, name string) (*host, error) {
