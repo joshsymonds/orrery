@@ -164,7 +164,8 @@ func (s *state) verdict(t *v1.ReviewTask, v *v1.Verdict) error {
 }
 
 func scopedReviewRead(i *v1.Invocation, part string) bool {
-	return i.GetReviewTask() != nil || i.GetRole() == reviewer && (part == "source" || part == "search")
+	return i.GetReviewTask() != nil ||
+		i.GetRole() == reviewer && (part == "source" || part == "search" || part == "files" || part == "patch")
 }
 
 // A positive projection, also for named reads. Never send an independent
@@ -178,7 +179,6 @@ func (c *Controller) reviewView(
 	if !s.authorized(i) {
 		return nil, denied("Review closed")
 	}
-	k := s.candidate(i.Subject.Id)
 	d := &v1.Design{Generation: s.Generation, Execution: s.Execution}
 	out := &v1.InspectResponse{Version: s.version, Design: d}
 	switch req.Part {
@@ -194,16 +194,12 @@ func (c *Controller) reviewView(
 		out.Design = view
 	case "agreement":
 		d.Agreements = []*v1.AgreeRequest{s.agreement()}
-	case "diff":
-		if req.Id != i.Subject.Id {
-			return nil, denied("select your Candidate")
+	case "diff", "files", "patch":
+		if err := s.reviewDiff(ctx, i, req, out); err != nil {
+			return nil, err
 		}
-		diff, err := workspace.Diff(ctx, s.agreement().Repository, k.Submission.Base, k.Revision)
-		if err != nil {
-			return nil, invalid("diff unavailable")
-		}
-		out.Diff = diff
 	case "source", "search":
+		k := s.candidate(i.Subject.Id)
 		body, err := workspace.Lookup(ctx, s.agreement().Repository, k.Revision, req.Part, req.Id)
 		if err != nil {
 			return nil, invalid("select a tracked Candidate path or literal search text")
@@ -215,6 +211,35 @@ func (c *Controller) reviewView(
 		return nil, denied("inspect agreement, frozen source, diff or assigned experimental evidence")
 	}
 	return connect.NewResponse(out), nil
+}
+
+func (s *state) reviewDiff(
+	ctx context.Context,
+	i *v1.Invocation,
+	req *v1.InspectRequest,
+	out *v1.InspectResponse,
+) error {
+	k := s.candidate(i.Subject.Id)
+	repo := s.agreement().Repository
+	// Integration TODO: use s.reviewBase(ctx, s.reviewFor(i)) for staged Review and propagate its error.
+	base := k.Submission.Base
+	if req.Part == "diff" {
+		if req.Id != i.Subject.Id {
+			return denied("select your Candidate")
+		}
+		diff, err := workspace.Diff(ctx, repo, base, k.Revision)
+		if err != nil {
+			return invalid("diff unavailable")
+		}
+		out.Diff = diff
+		return nil
+	}
+	page, next, err := workspace.DiffPage(ctx, repo, base, k.Revision, req.Part, req.Id, req.Cursor)
+	if err != nil {
+		return invalid("use files without id, patch with a listed path, and only the returned cursor")
+	}
+	out.Diff, out.Cursor = page, next
+	return nil
 }
 
 func (c *Controller) startReview(ctx context.Context, s *state, i *v1.Invocation, start *enginehost.StepStart) error {
