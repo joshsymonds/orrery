@@ -102,6 +102,17 @@ func TestReviewMergedMain(t *testing.T) {
 	if base, failure := s.reviewBase(t.Context(), s.Reviews[0]); failure != nil || base != upstream {
 		t.Fatalf("recovered comparison: %s, %v", base, failure)
 	}
+	actor := s.invocation(r.Assignments[0])
+	for _, req := range []*v1.InspectRequest{
+		{Part: "files"}, {Part: "diff", Id: "new"}, {Part: "patch", Id: "conflict"},
+	} {
+		out := new(v1.InspectResponse)
+		if err := s.reviewDiff(t.Context(), actor, req, out); err != nil ||
+			strings.Contains(out.Diff, "unrelated") || !strings.Contains(out.Diff, "conflict") ||
+			req.Part == "patch" && !strings.Contains(out.Diff, "-upstream") {
+			t.Errorf("wrong comparison after restart for %s: %v, %s", req.Part, err, out.Diff)
+		}
+	}
 	prompt, err := s.reviewPrompt(t.Context(), s.invocation(r.Assignments[0]))
 	if err != nil || !strings.Contains(prompt, upstream) {
 		t.Errorf("lost comparison on recovery: %v, %s", err, prompt)

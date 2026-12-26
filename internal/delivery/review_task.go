@@ -221,8 +221,14 @@ func (s *state) reviewDiff(
 ) error {
 	k := s.candidate(i.Subject.Id)
 	repo := s.agreement().Repository
-	// Integration TODO: use s.reviewBase(ctx, s.reviewFor(i)) for staged Review and propagate its error.
 	base := k.Submission.Base
+	if r := s.reviewFor(i); r != nil {
+		var err error
+		base, err = s.reviewBase(ctx, r)
+		if err != nil {
+			return invalid("frozen Review comparison unavailable")
+		}
+	}
 	if req.Part == "diff" {
 		if req.Id != i.Subject.Id {
 			return denied("select your Candidate")

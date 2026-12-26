@@ -26,6 +26,12 @@ packaged TypeScript compiler for JavaScript and TypeScript. It resolves reposito
 including tests and aliases, without executing project code. An unchanged caller of a removed
 contract can supply shared evidence from the base. Names, vocabulary and file stems create no links.
 
+When the Candidate merged its integration branch after agreement, compare against the verified
+imported commit. Freeze that comparison in the plan for recovery, the diff preview and paged
+`files` and `patch` reads. Unrelated upstream paths need no independent packet. Dependencies
+still supply shared evidence. Fall back to the agreed base on ambiguous ancestry, a possible
+hidden contribution or a resolution that would disappear. The acceptance base stays unchanged.
+
 Match strongly connected declarations, pack the resulting clusters and refine placements back down
 to individual declarations. Compare several levels of clustering by group count and the cost of
 repeating source across boundaries. Target 64,000 primary tokens, estimated at three bytes per token.
