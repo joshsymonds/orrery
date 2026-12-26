@@ -12,13 +12,15 @@ supervisor that runs the probe must therefore be started by the owner or by a se
 delivery role. What a policy runs [reads the recorded verdict](#under-a-shipping-policy) instead.
 
 ```sh
-orrery-probe PHASE --plan PLAN --record RECORD [--attempt NAME] [--deadline UNIX]
+orrery-probe PHASE --plan PLAN --record RECORD [--host CANARY] [--attempt NAME] [--deadline UNIX]
 orrery-probe PHASE --plan PLAN --record RECORD --check [--operation ID --rollout ID [--window N]]
 orrery-probe supervise --plan PLAN --record RECORD <REQUEST
 ```
 
 `RECORD` is a file for one plan, or an existing directory in which each plan gets a record of its own, named by the
 plan's content. The [fleet supervisor](#under-the-fleet-supervisor) uses the second form.
+A plan that names further canaries needs the directory, since each canary has a record of its own. See
+[further canaries](#further-canaries).
 
 ## Phases
 
@@ -43,6 +45,28 @@ shows that reading the receipt again did not run it again.
 
 `controller` passes with work still running, and lists it as `outstanding`. A long turn does not hold up a rollout. Use
 `results` to follow it to its end.
+
+## Further canaries
+
+A plan may name more canaries than its own, in `canaries`, each keyed by its host. Every further canary is a host of the
+plan other than the controller and the canary, and `after` lists the hosts whose passes it waits for:
+
+```json
+"canaries": {"gnomon": {"after": ["vermissian", "ultraviolet"]}}
+```
+
+Each canary has a record of its own in the record directory. It is a view of the plan with that host as its canary, and its
+file is named by the hash of that view. `--host` selects the canary whose record a phase reads and writes, and the plan's own
+canary by default. Only `baseline`, `canary` and `canary-restored` apply to a further canary. The controller's phases
+(`snapshot`, `controller`, `results` and `controller-restored`) belong to the plan's canary.
+
+Every phase of a further canary also claims `after HOST` for each host it names. The claim passes only while that host's
+record holds a passed `canary` phase, or for the controller a passed `controller` phase, still before its deadline. Until
+then it is unknown, and so is the whole phase: a missing pass never counts as a pass.
+
+`--check` with `--operation` and `--rollout` searches the records of every canary for the one window asked for, which is
+why the [rollout helper](#under-the-fleet-supervisor) reads a further canary with the same command as the plan's own. Without
+a window, `--check` reads the record of `--host`.
 
 ## Verdicts
 
@@ -88,6 +112,9 @@ milliseconds. `window` is a whole number from 0, and 0 if left out. The answer r
 | `baseline` | `baseline` | `snapshot` |
 | `health` | `canary` | `controller` |
 | `restored` | `canary-restored` | `controller-restored` |
+
+A further canary is supervised like the plan's canary, with its own host in each request and its own record. Its predecessors
+come from the plan's `canaries`, not from `after`, which the probe reads only for the controller.
 
 **Outcomes.** `passed`, `failed` and `unknown` all exit 0. A refusal exits 2 with its reason on standard error and prints
 no verdict. The supervisor reads it, a broken `ssh` connection or a killed probe as missing. Neither missing nor
