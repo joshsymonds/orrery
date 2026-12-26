@@ -206,17 +206,18 @@ func storeSystem(t *testing.T, path string) string {
 }
 
 // The holder of a working session dies while the controller is replaced. The new controller runs fresh remote commands
-// and even resumes the session, whose state then reads as if nothing had happened. The original work is lost all the same.
+// and even resumes the session, whose state then reads as if nothing had happened. The original work is lost all the same,
+// and restoring the earlier controller does not bring it back.
 func TestProbeLostHolder(t *testing.T) {
 	f := newProbeFleet(t)
 	f.startController(t, priorBuild)
 	f.startCanary(t, priorBuild)
-	f.passes(t, "baseline")
+	f.settles(t, f.request("baseline", "canary-1", probeCanary, shippedBuild), "passed")
 	f.replaceCanary(t, shippedBuild)
-	f.passes(t, "canary")
+	f.settles(t, f.request("health", "canary-1", probeCanary, shippedBuild), "passed")
 	id, dir := f.working(t, "local", "")
 	kept, _ := f.working(t, "kept", "")
-	f.passes(t, "snapshot")
+	f.settles(t, f.following("controller-1", "canary-1"), "passed")
 
 	f.stopController(t)
 	pid := holderPID(t, filepath.Join(filepath.Dir(f.dbPath), "holders", id))
@@ -231,6 +232,15 @@ func TestProbeLostHolder(t *testing.T) {
 		t.Fatalf("the control needs a working remote command: %+v", fresh)
 	}
 	f.waitForHistory(t, id, func(h store.EngineHistory) bool { return hasEvent(h, "engine_prompt", "Resume working.") })
+	health := f.request("health", "controller-1", testHost, shippedBuild)
+	lost := f.settles(t, health, "failed", "sessions", id, "lost")
+	if again := f.answers(t, health, "failed"); again != lost {
+		t.Fatalf("a known loss must keep its original observation: %+v, then %+v", lost, again)
+	}
+	verified := f.settles(t, f.request("health", "controller-1", testHost, shippedBuild), "failed", "sessions", id)
+	if verified.Observed <= lost.Observed {
+		t.Fatalf("a new window was answered with the old observation: %+v, then %+v", lost, verified)
+	}
 	for _, attempt := range []string{"first", "first", "second"} {
 		report := f.probe(t, "controller", "--attempt", attempt)
 		sessions := report.claim(t, "sessions")
@@ -243,5 +253,9 @@ func TestProbeLostHolder(t *testing.T) {
 		t.Fatalf("results follow a failed controller phase: %d", out.ProcessState.ExitCode())
 	}
 	t.Logf("%s in %s reads %s", id, dir, f.historyOf(t, id).State)
+	f.stopController(t)
+	f.startController(t, priorBuild)
+	f.settles(t, f.request("restored", "controller-1", testHost, priorBuild), "failed",
+		"restored identity passed", "sessions failed after the switch and now failed", id)
 	f.stopController(t)
 }

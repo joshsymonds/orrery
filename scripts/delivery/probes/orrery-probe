@@ -2,9 +2,10 @@
 """Decide from observed facts whether an Orrery rollout may take its next step.
 
     orrery-probe PHASE --plan PLAN --record RECORD [--attempt NAME] [--deadline UNIX] [--check]
+    orrery-probe supervise --plan PLAN --record RECORD <REQUEST
 
-PHASE is baseline, canary, snapshot, controller or results. docs/delivery/orrery-probes.md describes the plan, what each
-phase establishes and what it does not.
+PHASE is baseline, canary, snapshot, controller or results, or canary-restored or controller-restored after a
+restoration. docs/delivery/orrery-probes.md describes the plan, what each phase establishes and what it does not.
 
 Run it as the owner on the controller's host, outside the controller's services. The controller refuses it from a session
 or from a process that the controller started. It switches, restores and publishes nothing. Its only effect is one
@@ -15,10 +16,13 @@ that was refused. Unknown means that nothing was established. It never means tha
 
 With --check it looks at nothing and only reads the verdict that such a run recorded. The output suits a health check of a
 shipping policy that expects "verdict pass": unknown exits 0 and prints nothing.
+
+supervise answers one JSON request of the fleet's supervisor with one look. Every verdict then exits 0, as JSON.
 """
 import argparse
 import email.utils
 import fcntl
+import hashlib
 import http.client
 import json
 import os
@@ -31,8 +35,17 @@ import time
 PASS, FAIL, UNKNOWN = "pass", "fail", "unknown"
 EXIT = {PASS: 0, FAIL: 1, UNKNOWN: 3}
 REFUSED = 2
-# Each phase rests on the latest attempt of the one before it.
-PHASES = ["baseline", "canary", "snapshot", "controller", "results"]
+# Each phase, and the phase whose latest attempt it rests on.
+RESTS_ON = {"baseline": None, "canary": "baseline", "snapshot": "canary", "controller": "snapshot", "results": "controller",
+            "canary-restored": "baseline", "controller-restored": "snapshot"}
+# A restored host is checked again for what failed after its switch.
+SWITCHED = {"canary-restored": "canary", "controller-restored": "controller"}
+# What the supervisor of each host calls the phases that belong to its switch.
+SUPERVISED = {"canary": {"baseline": "baseline", "health": "canary", "restored": "canary-restored"},
+              "controller": {"baseline": "snapshot", "health": "controller", "restored": "controller-restored"}}
+ECHOED = {"phase": str, "operation": str, "host": str, "package": str, "revision": str, "deadline": int}
+# What makes two requests the same one. A supervisor that restarts repeats all of it.
+ASKED = ECHOED | {"rollout": str, "since": int}
 # A host that was not heard for this long is offline to the controller (fleetctl.OfflineAfter).
 HEARD_WITHIN = 60
 LOST_STATES = ("lost", "interrupted", "failed")
@@ -136,6 +149,11 @@ SELECT json_build_object(
 """
 
 
+def came_from(identity):
+    """The package that a process ran from, and its revision."""
+    return os.path.dirname(os.path.dirname(identity["program"])), identity["revision"]
+
+
 def same_process(one, other):
     return (one["pid"], one["start"]) == (other["pid"], other["start"])
 
@@ -148,9 +166,9 @@ def within(program, package):
 class Look:
     """One phase attempt, looked at until it is decided or its deadline passes."""
 
-    def __init__(self, record, phase, attempt):
+    def __init__(self, record, phase, attempt, once=False):
         self.record, self.plan, self.phase, self.attempt = record.data, record.data["plan"], phase, attempt
-        self.save = record.save
+        self.save, self.record_path, self.once = record.save, record.path, once
         self.canary, self.controller = self.plan["canary"], self.plan["controller"]
 
     # Reading.
@@ -176,7 +194,20 @@ class Look:
         shell = self.plan["hosts"][host].get("shell", ["sh", "-c"])
         return self.run([*shell, shlex.join(["sh", "-c", script, "sh", *args])])
 
+    def connect(self):
+        """Reach the controller's session socket, or say at once that nothing listens there."""
+        sock = socket.socket(socket.AF_UNIX)
+        try:
+            sock.settimeout(max(0.1, self.attempt["deadline"] - time.time()))
+            sock.connect(os.path.join(os.path.dirname(self.plan["socket"]), "sessions.sock"))
+        except OSError as err:
+            sock.close()
+            raise Unseen(f"the controller does not answer: {err}") from err
+        return sock
+
     def cli(self, *args, **options):
+        # The command itself waits a while for a controller that is down, and a look asks for many receipts.
+        self.connect().close()
         return self.run([self.plan["orrery"], "--socket", self.plan["socket"], *args], **options)
 
     def sql(self, query, **variables):
@@ -190,13 +221,10 @@ class Look:
 
     def hosts(self):
         """Ask the running controller which hosts it knows, and what each last reported."""
-        path = os.path.join(os.path.dirname(self.plan["socket"]), "sessions.sock")
         headers = {"Content-Type": "application/json", "Connect-Protocol-Version": "1"}
         conn = http.client.HTTPConnection("localhost")
-        conn.sock = socket.socket(socket.AF_UNIX)
+        conn.sock = self.connect()
         try:
-            conn.sock.settimeout(max(0.1, self.attempt["deadline"] - time.time()))
-            conn.sock.connect(path)
             conn.request("POST", "/orrery.fleet.v1.Hosts/List", "{}", headers)
             answer = conn.getresponse()
             body = answer.read()
@@ -209,9 +237,16 @@ class Look:
         now = email.utils.parsedate_to_datetime(answer.headers["Date"]).timestamp()
         return now, {host["name"]: host for host in json.loads(body).get("hosts", [])}
 
-    def previous(self, phase=None):
-        phase = phase or PHASES[PHASES.index(self.phase) - 1]
-        return self.record["phases"][phase][-1]
+    def fact(self, phase, name):
+        """A claim of the attempt that this one rests on, whatever was attempted since."""
+        attempt = self.record["phases"][phase][self.attempt["rests"][phase]]
+        return next(c for c in attempt["claims"] if c["name"] == name)
+
+    def intended(self, host, service):
+        """The package and revision a service must run: those of the plan, or those from before for a restored host."""
+        if self.phase in SWITCHED and host == self.plan[SWITCHED[self.phase]]:
+            return came_from(self.fact(RESTS_ON[self.phase], f"process {host}/{service}")["identity"])
+        return self.plan["hosts"][host]["package"], self.plan["hosts"][host]["revision"]
 
     # Processes and registration.
 
@@ -224,17 +259,20 @@ class Look:
 
     def processes(self, host, replaced=True):
         """Identify what runs, from the kernel. With replaced it must be the package under test."""
-        want, claims = self.plan["hosts"][host], []
-        for service in want["services"]:
+        claims = []
+        for service in self.plan["hosts"][host]["services"]:
             name = f"process {host}/{service['name']}"
             seen = self.identify(host, service)
             if seen is None:
                 claims.append(claim(name, UNKNOWN, "no such process is running"))
-            elif not replaced:
+                continue
+            if not replaced:
                 claims.append(claim(name, PASS, identity=seen))
-            elif not within(seen["program"], want["package"]):
+                continue
+            package, revision = self.intended(host, service["name"])
+            if not within(seen["program"], package):
                 claims.append(claim(name, FAIL, f"process {seen['pid']} still runs {seen['program']}", identity=seen))
-            elif seen["revision"] != want["revision"]:
+            elif seen["revision"] != revision:
                 claims.append(claim(name, FAIL, f"the running package records revision {seen['revision']!r}", identity=seen))
             else:
                 claims.append(claim(name, PASS, identity=seen))
@@ -265,16 +303,15 @@ class Look:
             return claim(name, UNKNOWN, "the controller has not heard from the host lately", registration=seen)
         if not replaced:
             return claim(name, PASS, registration=seen)
-        if build != self.plan["hosts"][self.canary]["revision"]:
+        before = self.fact("baseline", name)["registration"]
+        restored = self.phase == "canary-restored"
+        if build != (before["build"] if restored else self.plan["hosts"][self.canary]["revision"]):
             return claim(name, UNKNOWN, f"the host is still registered with build {build!r}", registration=seen)
-        worked = self.fact("baseline", f"registration {self.canary}")["registration"]["protocol"]
+        worked = before["protocol"]
         if spoken != worked and self.phase != "controller":
             return claim(name, FAIL, f"the node speaks fleet protocol {spoken} and this controller worked with {worked}: "
                          "the pair needs a coordinated upgrade", registration=seen)
         return claim(name, PASS, registration=seen)
-
-    def fact(self, phase, name):
-        return next(c for c in self.previous(phase)["claims"] if c["name"] == name)
 
     # The disposable remote command.
 
@@ -334,8 +371,8 @@ echo untracked >untracked
     def receipts(self):
         """Each earlier command still answers under its ID with the result it had. The nonce shows that it did not rerun."""
         claims = []
-        for phase in PHASES[:PHASES.index(self.phase) + 1]:
-            for attempt in self.record["phases"].get(phase, []):
+        for attempts in self.record["phases"].values():
+            for attempt in attempts:
                 for command in attempt.get("commands", []):
                     if "receipt" not in command:
                         continue
@@ -457,19 +494,20 @@ echo untracked >untracked
 
     # Phases.
 
-    def exchange(self, claims, replaced):
+    def exchange(self, replaced):
         """Exercise the canary only once it is the intended one, and check afterwards that it still is."""
         processes = self.guard(f"process {self.canary}", lambda: self.processes(self.canary, replaced))
         registration = self.guard(f"registration {self.canary}", lambda: [self.registration(replaced)])
-        claims += processes + registration
-        if any(c["outcome"] != PASS for c in processes + registration):
-            return
+        claims = processes + registration
+        if any(c["outcome"] != PASS for c in claims):
+            return claims
         claims += self.guard(f"remote command {self.canary}", lambda: [self.remote(processes)])
         again = self.guard(f"process {self.canary}", lambda: self.processes(self.canary, replaced))
         for one, other in zip(processes, again):
             if other["outcome"] == PASS and not same_process(one["identity"], other["identity"]):
                 other.update(outcome=UNKNOWN, detail="the process was replaced during the exchange")
             one.update(other)
+        return claims
 
     def guard(self, name, read):
         try:
@@ -480,34 +518,49 @@ echo untracked >untracked
             return [claim(name, UNKNOWN, f"unreadable answer: {err!r}")]
 
     def claims(self):
-        out = []
+        out, controller, canary = [], self.phase == "controller-restored", self.phase == "canary-restored"
         def add(name, read):
+            # A supervisor stops at a known failure. A later read that hangs must not turn it into a missing answer. After a
+            # restoration it needs to hear of everything that is still wrong.
+            if self.once and self.phase not in SWITCHED and any(c["outcome"] == FAIL for c in out):
+                return
             out.extend(self.guard(name, read))
         if self.phase == "baseline":
             for host in self.plan["hosts"]:
                 add(f"package {host}", lambda host=host: [self.package(host)])
             add("controller", lambda: self.processes(self.controller, replaced=False))
             add("store", lambda: [self.store()])
-            self.exchange(out, replaced=False)
-        if self.phase in ("canary", "snapshot"):
+            add("exchange", lambda: self.exchange(replaced=False))
+        if self.phase in ("canary", "snapshot") or canary:
             add("controller", self.still_controlling)
         if self.phase == "snapshot":
             add(f"process {self.canary}", self.unchanged_canary)
             add(f"registration {self.canary}", lambda: [self.registration()])
-        if self.phase == "canary":
-            self.exchange(out, replaced=True)
-        if self.phase == "controller":
+        if self.phase == "controller" or controller:
             add("controller", lambda: self.processes(self.controller))
-            self.exchange(out, replaced=True)
-        if self.phase in ("canary", "snapshot", "controller"):
+        if self.phase in ("canary", "controller") or self.phase in SWITCHED:
+            add("exchange", lambda: self.exchange(replaced=True))
+        if self.phase not in ("baseline", "results"):
             add("receipts", self.receipts)
-        if self.phase in ("snapshot", "controller"):
+        if self.phase in ("snapshot", "controller") or controller:
             add("store", lambda: [self.store()])
             add("releases", lambda: [self.releases()])
-        if self.phase in ("snapshot", "controller", "results"):
+        if self.phase in ("snapshot", "controller", "results") or controller:
             add("commands", lambda: [self.executions()])
             add("sessions", lambda: [self.sessions()])
+        if self.phase in SWITCHED:
+            out += self.failed_before(out)
         return out
+
+    def failed_before(self, claims):
+        """Mark what failed after the switch. Restoring the package shows nothing about it, so it needs a look of its own."""
+        base = RESTS_ON[self.phase]
+        failed = {c["name"] for attempt in self.record["phases"].get(SWITCHED[self.phase], [])
+                  if attempt["rests"][base] == self.attempt["rests"][base] for c in attempt["claims"] if c["outcome"] == FAIL}
+        for c in claims:
+            c["failedBefore"] = c["name"] in failed
+        return [claim(name, UNKNOWN, "it could not be looked at again", failedBefore=True)
+                for name in sorted(failed - {c["name"] for c in claims})]
 
     def still_controlling(self):
         """The canary is judged against the controller that the baseline worked with, not against a replacement."""
@@ -588,11 +641,18 @@ def text_array(items):
     return "{" + ",".join(json.dumps(item) for item in items) + "}"
 
 
+def locate(path, plan):
+    """In a directory each plan has a record of its own, named by its content. One rollout never finds another's there."""
+    if not os.path.isdir(path):
+        return path
+    return os.path.join(path, hashlib.sha256(json.dumps(plan, sort_keys=True).encode()).hexdigest() + ".json")
+
+
 class Record:
     """The durable state of one rollout's probes. A probe that is started again continues from it."""
 
     def __init__(self, path, plan):
-        self.path = os.path.abspath(path)
+        self.path = os.path.abspath(locate(path, plan))
         self.lock = open(self.path + ".lock", "w", encoding="utf-8")
         try:
             fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -620,47 +680,166 @@ class Record:
         finally:
             os.close(directory)
 
-    def attempt(self, phase, name, deadline):
+    def attempt(self, phase, name, deadline, **evidence):
         """Find or begin an attempt. Its deadline is saved before the first look and never moves."""
-        before = PHASES[:PHASES.index(phase)][-1:]
-        if before and [a["verdict"] for a in self.data["phases"].get(before[0], [])][-1:] != [PASS]:
-            raise Refused(f"{phase} needs a {before[0]} that passed")
+        rests, before = {}, RESTS_ON[phase]
+        if before:
+            prior = self.data["phases"].get(before, [])
+            if not prior or prior[-1]["verdict"] != PASS:
+                raise Refused(f"{phase} needs a {before} that passed")
+            rests = {**prior[-1]["rests"], before: len(prior) - 1}
         attempts = self.data["phases"].setdefault(phase, [])
         if not attempts or name and attempts[-1]["name"] != name:
             if any(a["name"] == name for a in attempts):
                 raise Refused(f"attempt {name} of {phase} was followed by another")
             now = time.time()
-            attempts.append(dict(name=name or "1", started=now, verdict=UNKNOWN, looks=0, claims=[],
-                                 deadline=deadline or now + self.data["plan"]["deadlineSeconds"]))
+            attempts.append(dict(name=name or "1", started=now, verdict=UNKNOWN, looks=0, claims=[], rests=rests,
+                                 deadline=deadline or now + self.data["plan"]["deadlineSeconds"], **evidence))
             self.save()
         return attempts[-1]
 
 
-def decide(record, phase, attempt):
+def decide(record, phase, attempt, once=False):
     """Look until a claim is contradicted, every claim holds or the deadline passes. A failure stays a failure."""
-    look = Look(record, phase, attempt)
-    look.record_path = record.path
+    look = Look(record, phase, attempt, once)
     if attempt["verdict"] == FAIL:
         return
     attempt["verdict"] = UNKNOWN
     while time.time() < attempt["deadline"]:
+        began = time.time()
         claims = look.claims()
         outcomes = {c["outcome"] for c in claims}
-        attempt["claims"], attempt["looks"] = claims, attempt["looks"] + 1
+        # Every fact of the look is at least as recent as its beginning.
+        attempt["claims"], attempt["looks"], attempt["observed"] = claims, attempt["looks"] + 1, began
         if FAIL in outcomes:
             attempt["verdict"] = FAIL
         elif outcomes == {PASS} and time.time() <= attempt["deadline"]:
             attempt["verdict"] = PASS
         record.save()
-        if attempt["verdict"] != UNKNOWN:
+        if attempt["verdict"] != UNKNOWN or once:
             return
         pause = record.data["plan"].get("retrySeconds", 2)
         time.sleep(max(0, min(pause, attempt["deadline"] - time.time())))
     record.save()
 
 
+def supervise(record, request):
+    """Answer the supervisor of one host's switch. An attempt belongs to one request, so asking again finds it."""
+    if not isinstance(request, dict) or any(not isinstance(request.get(key), kind) or not request[key]
+                                            for key, kind in ASKED.items()):
+        raise Refused(f"a request holds {', '.join(ASKED)}")
+    asked, plan = {key: request[key] for key in ASKED}, record.data["plan"]
+    role = next((role for role in SUPERVISED if plan[role] == request["host"]), None)
+    if role is None or request["phase"] not in SUPERVISED[role]:
+        raise Refused(f"{request['host']} is neither the canary nor the controller of the plan, or has no such phase")
+    phase, deadline = SUPERVISED[role][request["phase"]], request["deadline"] / 1000
+    known = predecessor(record, request) if phase == "snapshot" else ""
+    mine = [a for a in record.data["phases"].get(phase, []) if belongs(a, request)]
+    attempt = next((a for a in mine if a["request"] == asked), None)
+    if attempt is None:
+        begins(record, phase, request, mine)
+        if time.time() >= deadline:
+            raise Refused("the deadline passed before anything was seen")
+        # The supervisor's clock may be ahead of this one. Nothing seen before since would count.
+        time.sleep(max(0, min(request["since"] / 1000, deadline) - time.time()))
+        if known:
+            return answer(asked, FAIL, known, time.time())
+    name = f"{request['operation']}@{request['since']}"
+    if attempt is None or attempt["verdict"] == UNKNOWN and time.time() < deadline:
+        attempt = record.attempt(phase, name, deadline, request=asked)
+        decide(record, phase, attempt, once=True)
+    if "observed" not in attempt:
+        raise Refused("the deadline passed before anything was seen")
+    detail = explain(attempt)
+    if phase in SWITCHED:
+        detail = "; ".join([restoration(attempt, request["host"]), detail])
+    return answer(asked, attempt["verdict"], detail, attempt["observed"])
+
+
+def belongs(attempt, request):
+    """Whether an attempt was made for the operation of this request, in the same rollout."""
+    asked = attempt.get("request", {})
+    return all(asked.get(key) == request[key] for key in ("operation", "rollout"))
+
+
+def predecessor(record, request):
+    """Say how the canary failed, or nothing when it passed. The supervisor's account and this record must agree on it.
+
+    A known failure is an answer, so the controller's operation does not wait for it as if it were missing.
+    """
+    canary, after = record.data["plan"]["canary"], request.get("after")
+    told = [e for e in after if isinstance(e, dict) and e.get("host") == canary] if isinstance(after, list) else []
+    if len(told) != 1:
+        raise Refused(f"after must name the one operation of {canary} that came before")
+    operation = told[0].get("operation")
+    attempt = record.data["phases"].get("canary", [None])[-1]
+    if attempt is None or not belongs(attempt, dict(request, operation=operation)):
+        raise Refused(f"the snapshot needs a canary that passed: this record has none for operation {operation}")
+    if attempt["verdict"] == FAIL:
+        return f"the canary failed in operation {operation}, observed at {milliseconds(attempt['observed'])}: {explain(attempt)}"
+    if attempt["verdict"] != PASS or told[0].get("outcome") != "healthy":
+        raise Refused(f"the snapshot needs a canary that passed: operation {operation} is {told[0].get('outcome')} to its "
+                      f"supervisor and {attempt['verdict']} here")
+    return ""
+
+
+def begins(record, phase, request, mine):
+    """A new attempt is about the software that the trusted plan or the operation's own baseline names.
+
+    Only health may be asked again, to verify in a window of its own. A window that is still open cannot be traded for a
+    later one, since that would extend the wait.
+    """
+    if mine:
+        last = mine[-1]
+        open_still = last["verdict"] == UNKNOWN and time.time() < last["deadline"]
+        if request["phase"] != "health" or open_still or request["since"] <= last["request"]["since"]:
+            raise Refused(f"another request already used operation {request['operation']} for this phase")
+    want = record.data["plan"]["hosts"][request["host"]]
+    allowed, source = {(want["package"], want["revision"])}, "is not the plan's"
+    before = RESTS_ON[phase]
+    if request["phase"] != "baseline":
+        prior = record.data["phases"].get(before, [None])[-1]
+        if prior is None or not belongs(prior, request) or prior["verdict"] != PASS:
+            raise Refused(f"{phase} needs a {before} that passed in operation {request['operation']}")
+        if phase in SWITCHED:
+            allowed = {came_from(c["identity"]) for c in prior["claims"]
+                       if c["name"].startswith(f"process {request['host']}/")}
+            source = "is not what ran before the switch"
+    if allowed != {(request["package"], request["revision"])}:
+        raise Refused(f"{request['package']} at revision {request['revision']} {source} on {request['host']}")
+
+
+def milliseconds(seconds):
+    return int(seconds * 1000)
+
+
+def answer(asked, verdict, detail, observed):
+    outcome = {PASS: "passed", FAIL: "failed", UNKNOWN: "unknown"}[verdict]
+    echoed = {key: asked[key] for key in ECHOED}
+    print(json.dumps(dict(echoed, outcome=outcome, detail=detail, observed=milliseconds(observed))))
+    return 0
+
+
+def explain(attempt):
+    """Say what does not hold, and which work is still on its way."""
+    said = [f"{c['name']}: {c['detail'] or c['outcome']}" for c in attempt["claims"] if c["outcome"] != PASS]
+    said += [f"{c['name']} outstanding: {', '.join(c['outstanding'])}" for c in attempt["claims"] if c.get("outstanding")]
+    return "; ".join(said) or "every claim holds"
+
+
+def restoration(attempt, host):
+    """Report the restored software apart from the behavior that made the switch fail."""
+    found = {c["outcome"] for c in attempt["claims"] if c["name"].startswith(f"process {host}/")}
+    identity = FAIL if FAIL in found else PASS if found == {PASS} else UNKNOWN
+    words = {PASS: "passed", FAIL: "failed", UNKNOWN: "unknown"}
+    again = [f"{c['name']} failed after the switch and now {words[c['outcome']]}" for c in attempt["claims"]
+             if c.get("failedBefore")]
+    return "; ".join([f"restored identity {words[identity]}", *(again or ["no failure was recorded after the switch"])])
+
+
 def check(path, plan, phase):
     """Read the latest verdict of a phase. A pass counts until its deadline, since the facts behind it age."""
+    path = locate(path, plan)
     try:
         with open(path, encoding="utf-8") as file:
             data = json.load(file)
@@ -687,19 +866,23 @@ def report(record, phase, attempt):
 
 def main():
     parser = argparse.ArgumentParser(prog="orrery-probe", description=__doc__.split("\n", maxsplit=1)[0])
-    parser.add_argument("phase", choices=PHASES)
+    parser.add_argument("phase", choices=[*RESTS_ON, "supervise"])
     parser.add_argument("--plan", required=True)
-    parser.add_argument("--record", required=True)
+    parser.add_argument("--record", required=True, help="a file, or a directory that keeps one record for each plan")
     parser.add_argument("--attempt", help="begin another attempt under this name; earlier ones stay on record")
     parser.add_argument("--deadline", type=float, help="Unix time at which a new attempt expires")
     parser.add_argument("--check", action="store_true", help="only read the recorded verdict, for a shipping health check")
     args = parser.parse_args()
+    if args.phase == "supervise" and (args.attempt or args.deadline or args.check):
+        parser.error("supervise takes the operation and its deadline from the request")
     try:
         with open(args.plan, encoding="utf-8") as file:
             plan = json.load(file)
         if args.check:
             return check(args.record, plan, args.phase)
         record = Record(args.record, plan)
+        if args.phase == "supervise":
+            return supervise(record, json.load(sys.stdin))
         attempt = record.attempt(args.phase, args.attempt, args.deadline)
         decide(record, args.phase, attempt)
     except (Refused, OSError, ValueError) as err:
