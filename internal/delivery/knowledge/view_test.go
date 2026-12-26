@@ -55,6 +55,9 @@ func scribble(d *v1.Design) {
 	for _, r := range d.Releases {
 		r.Released = true
 	}
+	for _, i := range d.Incidents {
+		i.Observed = "scribbled"
+	}
 	for _, o := range d.Observations {
 		o.Evidence.Text = "scribbled"
 	}
@@ -178,6 +181,43 @@ func TestViewScopesEachPart(t *testing.T) {
 				t.Fatalf("a reader cannot tell which revision is current: %v", got)
 			}
 		})
+	}
+}
+
+// Only who decides about a Release reads its incidents. An index keeps the open ones, without their evidence.
+func TestViewShowsIncidentsToWhoDecides(t *testing.T) {
+	d := example(t)
+	incident := func(id, candidate string, resolved int64) *v1.ReleaseIncident {
+		return &v1.ReleaseIncident{
+			Id: id, Candidate: candidate, Resolved: resolved, Evidence: []string{"effect"},
+			Actions: []*v1.IncidentAction{{Name: "retry"}},
+		}
+	}
+	d.Incidents = []*v1.ReleaseIncident{
+		incident("over", "k2", 1), incident("mine", "k2", 0), incident("other", "k9", 0),
+	}
+	for _, c := range []struct{ actor, part, id, want string }{
+		{"", "releases", "", "over mine other"},
+		{"d2", "index", "", "mine other"},
+		{"d2", "releases", "over", "over"},
+		{"d2", "releases", "k2", "over mine"},
+		{"s2", "releases", "", "over mine"},
+		{"s2", "index", "", "mine"},
+		{"e-render", "releases", "", ""},
+		{"r2", "index", "", ""},
+		{"i-left", "index", "", ""},
+	} {
+		read := view(t, d, c.actor, c.part, c.id).Incidents
+		got := make([]string, 0, len(read))
+		for _, i := range read {
+			got = append(got, i.Id)
+			if brief := len(i.Evidence) == 0 && len(i.Actions) == 0; brief != (c.part == "index" && c.id == "") {
+				t.Errorf("%s reads %s %s: detail left out %t", c.actor, c.part, i.Id, brief)
+			}
+		}
+		if strings.Join(got, " ") != c.want {
+			t.Errorf("%s reads %s %s: got %v, want %s", c.actor, c.part, c.id, got, c.want)
+		}
 	}
 }
 

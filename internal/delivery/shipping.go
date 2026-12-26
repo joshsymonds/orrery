@@ -44,6 +44,8 @@ type lane struct {
 	id      string
 	version int64
 	saved   []byte
+	// unmet are the decisions that ready work without a Release waits for.
+	unmet []unmet
 }
 
 func identity(parts ...string) string {
@@ -581,13 +583,14 @@ func (c *Controller) ship(ctx context.Context, id string) error {
 		return failure
 	}
 	c.armLane(gate, id, wake)
-	return c.advanceLane(ctx, l, designs)
+	return errors.Join(c.queueIncidents(ctx, l, designs), c.advanceLane(ctx, l, designs))
 }
 
 func (c *Controller) advanceLane(ctx context.Context, l *lane, designs []*state) error {
 	// A step below can wake this lane again. It takes only other gates.
 	var failures []error
 	for _, b := range l.Batches {
+		failures = append(failures, c.shareIncidents(ctx, b, designs))
 		if unfinished(b) || find(designs, b.Host) != nil {
 			failures = append(failures, c.carry(ctx, l, b, designs))
 		}
@@ -605,6 +608,7 @@ func (c *Controller) consider(ctx context.Context, l *lane, designs []*state) (t
 	var wake time.Time
 	var err error
 	if problem != nil {
+		l.unread(designs, problem)
 		err = c.reportPolicy(ctx, designs, problem)
 	} else {
 		if checksErr := c.localChecks(ctx, designs, policy); checksErr != nil {
@@ -800,6 +804,7 @@ func (c *Controller) decideTarget(
 	if err != nil {
 		return time.Time{}, fmt.Errorf("select releases for %s: %w", target, err)
 	}
+	l.lacks(target, d)
 	if b := l.follow(target, in.State.Batch, next.Batch, designs); b != nil {
 		why, impededErr := c.impeded(ctx, l, policy, b, d, designs)
 		if impededErr != nil {

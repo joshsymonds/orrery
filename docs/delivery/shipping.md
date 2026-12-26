@@ -72,6 +72,10 @@ force supplies the policy for the whole repository. The view names its Git blob 
 | `artifact` | How to get an executable Git does not track. `trusted` is a directory of accepted packages named by their SHA-256. | Only a tracked executable ships |
 | `hosted` | Commands that run beside the rollout and never hold it back | None |
 
+A destination can list what it `exposes`: resources that pick up the content it holds by themselves, such as a machine
+that installs whatever a shared pin names. `{"resource": "/srv/main/app", "how": "an ordinary switch"}` keeps a warning on a
+stopped Release while the destination holds it and that resource does not. Name a later destination by its `id` or path.
+
 `"approvals": ["grant"]` is satisfied by the publication grant of every Design in the batch. Any other name needs an
 owner instruction with that name in `approve`. An unknown setting makes the whole policy invalid. Work then waits, and
 the owner of each accepted Candidate gets a notice.
@@ -95,7 +99,8 @@ echo '{"designId":"list","generation":1,"operationId":"back","rollout":{"candida
 |---|---|
 | `shipping` | One instruction: `hold`, `waitSeconds`, `limit`, `windows`, `ignoreWindows` or `approve`. It covers the Design, or one `change`, one `destination` or, with `repository`, every Design of the project. `from` and `until` bound it in Unix milliseconds. `withdraw` ends an earlier one by its operation ID, or by its ID in the view, such as `list/freeze`, from another Design. `dissolve` ends an unfinished batch by its ID. Its members then ship one at a time, and a single member waits for a new grant. |
 | `grant` | As before, and decided for each destination by itself. `expires` ends it at a time. `revoke` removes authority for the named destinations. A grant for fewer destinations narrows a Release that has written nothing. |
-| `rollout` | Answers a stopped rollout. Without `rollback` it looks again, repeats a failed build or retrieves a named package again. If the rollout stopped because a destination had changed, it may then replace what is there now. None of these happens without a decision. With `rollback` it restores those destinations, once their own approval is there. A hold also stops a rollback. |
+| `rollout` | Answers a stopped rollout. Without `rollback` it looks again, repeats a failed build or retrieves a named package again. If the rollout stopped because a destination had changed, it may then replace what is there now. None of these happens without a decision. With `rollback` it restores those destinations, once their own approval is there. A hold also stops a rollback. `incident` names the [incident](#release-incidents) it answers, and the decision is refused once that is over. |
+| `deliveredElsewhere` | Records that a route outside this controller already told the owner of an incident. It decides nothing. See [below](#when-another-route-told-the-owner). |
 
 A combination has no authority of its own. A `grant`, or a `shipping` instruction for one Design, is refused on its record
 with the names of the Designs that can take it. Instructions with `repository`, `withdraw` or `dissolve` work there. To
@@ -167,6 +172,57 @@ names it, and it stays the base there.
 A Release also finishes what it began after its Design was amended and its Candidate retained. If a Design ends while the
 result of a write is unknown, Orrery reads the destination and records the result, and writes nothing.
 
+## Release incidents
+
+An incident is one occurrence of something that a Release waits for and time alone does not bring. It is derived from
+the saved rollout and queue, and committed before anyone hears of it. After a crash at any point the next pass finds the
+same incident and raises the same alert.
+
+| `condition` | What happened | Choices offered |
+|---|---|---|
+| `stopped` | A write, an activation or a health check failed or has no known result | Look or try again, replace a changed destination, restore what can be restored |
+| `blocked` | A failed build, an unreadable policy, no publisher, or a plan that cannot be made | Prepare the package again, when that is possible |
+| `authority` | A grant or a named approval is missing or expired | Give it, for each Design |
+| `unresolved` | The Shipper ended before a confirmed result and named no event that it waits for | Start another Shipper |
+| `unreported` | Another route told the owner, and no record here explains it yet | None until the outcome is known |
+
+A hold and a revoked grant are the owner's own decisions, so they raise nothing. Neither does a window, a transient
+retry or an offline destination.
+
+Each incident has an `id` that stays the same however often it is found. The ID of a stop is that of its effect with the
+number of decisions so far, so a decision followed by another failure is a new occurrence. The incident shows
+the stage, destination, observed and expected facts, evidence IDs, and what is published, `untouched` or restored. Under
+`exposures` it names what can still pick the version up. `actions` holds each choice as the exact control that carries it out,
+with the approvals that it `needs` first.
+
+- **The owner** gets one alert in the [inbox](../reference.md#client-inbox) for each occurrence, on every device, also while
+  the Shipper still runs. A combined Release raises one that names every Design. The alert states the outcome
+  and never what a command printed. That stays in the record. When the incident ends its alert is cleared. A verified
+  recovery replaces it quietly.
+- **Every member Design** links the same incident before anything is Released. For each stop its
+  Director is started or notified once, when no Shipper works on the Release any more, and again when the software was
+  taken back. The other conditions start nobody.
+- **A Shipper and a Director** read open incidents in their brief, in part `index` and, with evidence and actions, in
+  `releases`. The view of part `shipping` shows them with the batch. Engineers get defects as Findings.
+
+Reading an alert decides nothing. An answer is checked again when it arrives, so one from an old device is refused after
+the incident ended or a later stop replaced it. A stop with exposures stays open after its canary was restored, until the
+destination that offers the version was restored too, with its own approval.
+
+### When another route told the owner
+
+A watch that does not depend on this controller can tell the owner that an activation did not report back. Arm it with the
+ID that a stop of that effect would have: `<effect>/stopped/<decisions so far>`, from `attempts` and the rollout. Once the
+controller is back, record the delivery before anything else.
+
+```sh
+echo '{"designId":"list","generation":1,"operationId":"watch","deliveredElsewhere":{"incident":"effect-1f0c…/stopped/0","candidate":"fixed","route":"standby-watch","detail":"no answer by the deadline","delivered":1798200000000}}' | orrery delivery control
+```
+
+The incident then reaches the inbox quietly and rings no phone. If the controller finds the stop itself, both are the same incident.
+A lost connection says nothing about the destination, so the report changes no rollout and offers no restoration. An alert
+that the controller raised before the report arrived has already rung.
+
 ## Hosted checks
 
 A `hosted` command starts with the rollout, on a clean checkout of the released revision. A failure goes to the Engineer
@@ -189,6 +245,7 @@ the GitHub run of the revision and then follows it. It defines no stages, so Orr
 - A batch waits in place while its Review simply runs. Only one that needs somebody is set aside.
 - A named package is tied to its source by the Engineer's submission and the Review. Orrery verifies its digest only.
 - A moved base is noticed at the next record change or before a write. No ref is watched.
-- A destination that is offline is looked for once a minute.
+- A destination that is offline is looked for once a minute. No incident says that its window is about to close.
+- An alert names its Release and Design. The clients have no Release page to open from it.
 - A changed revision gets fresh checks. No role can declare that earlier evidence covers it.
 - Finished batches stay in the queue's record. Nothing prunes them, or the packages kept for rollback.

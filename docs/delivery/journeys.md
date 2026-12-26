@@ -227,5 +227,31 @@ to come back. The tests in `shipping_impeded_test.go` failed on `a48293c3d` firs
 | A rollout that stops while the lane decides keeps its plan | TestStopDuringALanePassIsKept | The plan was withdrawn. |
 | A Shipper ends with its Release | TestWithdrawnShipperStaysEnded, TestShippingSetAside | A retry crashed the controller. The second is a public journey, written after the code. Control: without the stop, the earlier Shipper runs on. |
 
+### Release incidents · 25 December 2026
+
+[Release incidents](shipping.md#release-incidents) run through the private daemon in
+`internal/integration/shipping_incident_test.go`, with a disposable push receiver, the owner's CLI and the Director's MCP
+tool. Component tests in `internal/delivery/incident_test.go` use the real inbox and store with a fake relay. Every test
+here is **retrospective** unless the table says that it failed first. The controls removed the behavior from a copy
+of the source.
+
+| Test | Failure or control | Passing observation |
+|---|---|---|
+| TestShippingIncidentAlert | Failed first: a recovery never reached the member Designs, because the combination closed on an outdated exposure. | A combined Release stops while its Shipper runs. The phone rings once, also after the controller is killed. Both Directors start once per stop, after the Shipper ended. An answer to the earlier stop is refused. The recovery is quiet. |
+| TestShippingIncidentOutage | Control in the component test: without the quiet record the phone rings again. | The controller is killed during the health check. A separate receiver holds the incident ID. After the restart, two reports and the stop are one quiet incident. Nothing is restored and no phone rings. |
+| TestSharedStopAlertsOnce | Control: without links the members show no incident. | One alert and one Director for each Design, across a restart |
+| TestSharedRecoveryReachesEveryMember | Control: the same defect as the journey, with the order of the passes forced | Every member records the verified recovery |
+| TestDissolvedBatchEndsItsIncident | Failed first: members kept a wait of a batch that was gone. | Host, members and inbox all end it |
+| TestCrashAroundTheAlert | Controls: a new alert ID for each raise, and an alert counted before the inbox confirmed it | One alert after a crash on either side of the inbox |
+| TestStaleAnswerIsRefused | Control: without the check of the incident only the guard on the rollout remains, which also refuses. | The owner and the Shipper are both refused. A new failure is a new occurrence. |
+| TestPublishedPinKeepsItsWarning | Control: without exposures the alert ends with the canary. | The pin needs its own approval. The warning stays after the canary was restored and ends with the pin's verified reversal. |
+| TestPartitionAloneRestoresNothing | No control | A report without a stop offers no restoration and changes no destination. |
+| TestExposures | Failed first: a pin whose write had no known result gave no warning. | It counts as exposed until it was not applied, was restored, or the version arrived. |
+| TestProgramOutputStaysInTheRecord | Control: with the whole reason the output reaches the alert. | The record has the output and the device does not. |
+
+Seven earlier delivery journeys failed on a draft that also started the Director when a Shipper ended without a result.
+They are unchanged. That condition now alerts the owner only, and not while the Shipper waits for an event it named.
+TestShippingUnhealthyRelease still covers a late hosted failure after closure, which wakes nobody.
+
 These results cover controller behavior and scripted decisions. No model, hosted runner, remote host or real
 deployment took part. `scripts/hosted-ci.sh` ran only against a fake `gh`.

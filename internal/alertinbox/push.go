@@ -30,8 +30,8 @@ type hold struct {
 }
 
 // decide decides the push of alert, and calls settled once the decision is made. An alert with a push already, or one
-// that is cleared, is settled at once and pushes nothing. With no device in the foreground the push goes at once. With
-// some, the push waits for their acks, as await describes.
+// that is cleared or that the owner was told of already, is settled at once and pushes nothing. With no device in the
+// foreground the push goes at once. With some, the push waits for their acks, as await describes.
 func (in *Inbox) decide(ctx context.Context, alert Alert, settled func()) {
 	ctx = context.WithoutCancel(ctx)
 	done, err := in.pushedOrCleared(ctx, alert.ID)
@@ -40,7 +40,7 @@ func (in *Inbox) decide(ctx context.Context, alert Alert, settled func()) {
 		settled()
 		return
 	}
-	if done {
+	if done || alert.Told {
 		settled()
 		return
 	}

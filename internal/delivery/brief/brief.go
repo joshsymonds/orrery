@@ -149,6 +149,7 @@ func (p *page) director(v view) {
 		releases = append(releases, released(r))
 	}
 	p.list("Release", releases)
+	p.incidents(v.d, "")
 	p.sharedDestinations(v.d, nil)
 	p.findings(v, nil)
 }
@@ -273,6 +274,7 @@ func (p *page) shipper(v view) {
 		if r.GetCandidate() == id {
 			p.destinations(r.GetDestinations())
 			p.line("Release", released(r))
+			p.incidents(v.d, id)
 			p.sharedDestinations(v.d, r.Destinations)
 			return
 		}
@@ -556,6 +558,25 @@ func (p *page) sharedDestinations(d *v1.Design, only []string) {
 	p.list("Shared destination", entries)
 }
 
+// incidents lists what now stops a Release of one Candidate, or of any when candidate is empty.
+func (p *page) incidents(d *v1.Design, candidate string) {
+	var entries []string
+	for _, i := range d.GetIncidents() {
+		if i.Resolved == 0 && (candidate == "" || i.Candidate == candidate) {
+			entries = append(entries, incident(i))
+		}
+	}
+	p.list("Release incident", entries)
+}
+
+func incident(i *v1.ReleaseIncident) string {
+	parts := []string{i.Id, i.Condition, at("at ", i.Destination), clip(i.Observed, maxExtract)}
+	for _, e := range i.Exposures {
+		parts = append(parts, clip(e.Resource+" can still pick it up from "+e.Destination, maxExtract))
+	}
+	return facts(append(parts, i.Resolution)...)
+}
+
 // destinationUsers lists the Candidates that have a Release at each destination. One can have several.
 func destinationUsers(d *v1.Design) map[string][]string {
 	users := make(map[string][]string)
@@ -640,6 +661,11 @@ func Notice(d *v1.Design, n *v1.Notice) string {
 			p.line("Result", returned(source))
 			p.line("Fault", clip(source.Fault, maxExtract))
 			break
+		}
+	}
+	for _, i := range d.Incidents {
+		if i.Id == n.Source {
+			p.line("Release incident", incident(i))
 		}
 	}
 	for _, w := range slices.Backward(d.Waits) {

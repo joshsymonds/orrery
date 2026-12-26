@@ -1304,6 +1304,7 @@ func startSessions(
 		}
 		host.steps.Goals = host.cron.Goals
 		host.delivery.WorkerScope = opts.holderScope
+		wireAlerts(host.delivery, st, opts)
 		host.wireStore(st, opts.clientParts)
 		commands, steps = host.manager, host.steps
 		host.accounts = &enginehost.Accounts{Store: st, Now: time.Now}

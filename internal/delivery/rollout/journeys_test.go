@@ -122,7 +122,10 @@ func TestUndefinedPlansAreRefused(t *testing.T) {
 		"relative path":      func(_ *rollout.Plan, d *rollout.Destination) { d.Path = "example" },
 		"unowned activation": func(_ *rollout.Plan, d *rollout.Destination) { d.Activate = []string{"/bin/true"} },
 		"digest":             func(p *rollout.Plan, _ *rollout.Destination) { p.Artifact.Digest = "sha256:short" },
-		"release":            func(p *rollout.Plan, _ *rollout.Destination) { p.Release = "" },
+		"unnamed exposure": func(_ *rollout.Plan, d *rollout.Destination) {
+			d.Exposes = []rollout.Exposure{{Resource: "controller"}}
+		},
+		"release": func(p *rollout.Plan, _ *rollout.Destination) { p.Release = "" },
 		"repeated destination": func(p *rollout.Plan, _ *rollout.Destination) {
 			p.Stages = append(p.Stages, p.Stages[0])
 		},

@@ -70,6 +70,16 @@ type Destination struct {
 	Verify   Verification `json:"verify"`
 	// Rollback says how the previous executable is restored. Without it no rollback can be requested here.
 	Rollback *Restoration `json:"rollback,omitempty"`
+	// Exposes names what can take up the content held here without this rollout, while it is published here.
+	Exposes []Exposure `json:"exposes,omitempty"`
+}
+
+// Exposure is a resource that can pick up what a destination holds outside the rollout's own steps, such as a machine
+// that installs whatever a shared pin names. A Resource that is the ID of a destination ends when that has the content.
+type Exposure struct {
+	Resource string `json:"resource"`
+	// How is the ordinary operation that would do it.
+	How string `json:"how"`
 }
 
 // Restoration is the separate authority and verification of a rollback.
@@ -143,6 +153,9 @@ func (d Destination) validate() error {
 	}
 	if !named(d.Approvals) {
 		return errors.New("name the approvals its publication needs")
+	}
+	if slices.ContainsFunc(d.Exposes, func(e Exposure) bool { return e.Resource == "" || e.How == "" }) {
+		return errors.New("name each resource it exposes and how that picks the content up")
 	}
 	if len(d.Activate) > 0 && (d.Activate[0] == "" || d.Verify.Running.PIDFile == "") {
 		return errors.New("an activation needs a command and a pidFile that identifies the process it affects")

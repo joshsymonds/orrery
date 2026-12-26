@@ -516,6 +516,8 @@ func (c *Controller) control(ctx context.Context, s *state, m *v1.ControlRequest
 		return nil
 	case *v1.ControlRequest_Grant, *v1.ControlRequest_Shipping, *v1.ControlRequest_Rollout:
 		return c.shippingControl(ctx, s, m)
+	case *v1.ControlRequest_DeliveredElsewhere:
+		return s.deliveredElsewhere(a.DeliveredElsewhere, c.now())
 	case *v1.ControlRequest_Acknowledge:
 		return s.acknowledge(owner, a.Acknowledge)
 	case *v1.ControlRequest_Execution:
@@ -717,6 +719,8 @@ func controlDetail(m *v1.ControlRequest) string {
 		return capture.Summary(a.Rollout.Candidate + " " + a.Rollout.Reason)
 	case *v1.ControlRequest_Signal:
 		return a.Signal.Event + " " + a.Signal.Detail
+	case *v1.ControlRequest_DeliveredElsewhere:
+		return capture.Summary(a.DeliveredElsewhere.Incident + " " + a.DeliveredElsewhere.Route)
 	default:
 		return ""
 	}

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strconv"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/delivery/publication"
@@ -208,13 +207,14 @@ func (r *run) stop(ctx context.Context, e *Effect, outcome Outcome, reason strin
 func (r *run) halt(e *Effect, outcome Outcome, reason string) {
 	now := r.now()
 	r.state.Stop = &Stop{Effect: e.ID, Destination: e.Destination, Outcome: outcome, Reason: reason, At: now}
-	// Each Stop is answered by one Decision before there can be another.
-	r.event(e, StoppedEvent, strconv.Itoa(len(r.state.Decisions)), Event{Outcome: outcome, Detail: reason, At: now})
+	r.event(e, StoppedEvent, "", Event{ID: r.state.Occurrence(e.ID), Outcome: outcome, Detail: reason, At: now})
 }
 
 // event makes a fact due for reporting, in the same save that records it.
 func (r *run) event(e *Effect, kind EventKind, part string, event Event) {
-	event.ID = e.ID + "/" + string(kind) + "/" + part
+	if event.ID == "" {
+		event.ID = e.ID + "/" + string(kind) + "/" + part
+	}
 	event.Kind, event.Release, event.Action, event.Destination = kind, r.state.Plan.Release, e.Action, e.Destination
 	r.state.Unreported = append(r.state.Unreported, event)
 }
@@ -231,6 +231,7 @@ func (r *run) cannot(ctx context.Context, e *Effect, err error) error {
 	case errors.As(err, &refusal):
 		r.wait(e, refusal.Reason, refusal.Next)
 		r.state.Waits[len(r.state.Waits)-1].Refused = true
+		r.state.Waits[len(r.state.Waits)-1].Needs = refusal.Needs
 	case errors.Is(err, publication.ErrOffline):
 		r.wait(e, err.Error(), time.Time{})
 		r.state.Waits[len(r.state.Waits)-1].Offline = true
@@ -281,7 +282,14 @@ func (r *run) permit(ctx context.Context, e *Effect, step Step, before string) (
 	}
 	for _, approval := range needed {
 		if !slices.Contains(given.Approvals, approval) {
-			return nil, &RefusalError{Reason: fmt.Sprintf("approval %q is missing for this %s", approval, e.Action)}
+			return nil, &RefusalError{
+				Reason: fmt.Sprintf(
+					"approval %q is missing for this %s",
+					approval,
+					e.Action,
+				),
+				Needs: []string{approval},
+			}
 		}
 	}
 	if !given.Expires.IsZero() && !r.now().Before(given.Expires) {

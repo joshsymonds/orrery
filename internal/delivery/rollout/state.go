@@ -6,7 +6,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"time"
+
+	"github.com/joshsymonds/orrery/internal/delivery/publication"
 )
 
 // Action is what an effect is for.
@@ -139,11 +142,12 @@ type CheckResult struct {
 
 // Stop is why the rollout may not go on.
 type Stop struct {
-	Effect      string    `json:"effect"`
-	Destination string    `json:"destination"`
-	Outcome     Outcome   `json:"outcome"`
-	Reason      string    `json:"reason"`
-	At          time.Time `json:"at"`
+	Effect      string  `json:"effect"`
+	Destination string  `json:"destination"`
+	Outcome     Outcome `json:"outcome"`
+	// Reason is one line. What a command printed follows it on lines of its own.
+	Reason string    `json:"reason"`
+	At     time.Time `json:"at"`
 	// Changed is set when the destination held something else than expected. A Retry then expects what it holds.
 	Changed bool `json:"changed,omitempty"`
 }
@@ -158,6 +162,8 @@ type Wait struct {
 	Refused bool `json:"refused,omitempty"`
 	// Until is when to advance again, if that is known.
 	Until time.Time `json:"until,omitzero"`
+	// Needs names the approvals that are missing. Only a decision ends such a wait.
+	Needs []string `json:"needs,omitempty"`
 }
 
 // Decision is one authorized request to go on after a Stop, or to restore earlier software.
@@ -261,6 +267,122 @@ func (s State) Active() bool {
 // Restoring reports whether a rollback was requested, which ends all expansion.
 func (s State) Restoring() bool {
 	return slices.ContainsFunc(s.Effects, func(e Effect) bool { return e.Action == Rollback })
+}
+
+// Occurrence identifies a stop at an effect as the next one would be, in the StoppedEvent and in every alert about it.
+// Each Stop is answered by one Decision before there can be another.
+func (s State) Occurrence(effect string) string {
+	return effect + "/" + string(StoppedEvent) + "/" + strconv.Itoa(len(s.Decisions))
+}
+
+// Holds reports whether a destination has this publication and was not verifiably restored since.
+func (s State) Holds(destination string) bool {
+	published, undone := s.effect(Publish, destination), s.effect(Rollback, destination)
+	return published != nil && published.Receipt != nil && (undone == nil || undone.health() != Healthy)
+}
+
+// Recovered reports whether what stopped at an effect is over: every requested rollback was verified, or without one the
+// effect itself was.
+func (s State) Recovered(effect string) bool {
+	if s.Restoring() {
+		return !slices.ContainsFunc(
+			s.Effects,
+			func(e Effect) bool { return e.Action == Rollback && e.health() != Healthy },
+		)
+	}
+	return slices.ContainsFunc(s.Effects, func(e Effect) bool { return e.ID == effect && e.health() == Healthy })
+}
+
+// touched reports whether an effect wrote to its destination, or may have.
+func (e *Effect) touched() bool {
+	return e.Receipt != nil || slices.ContainsFunc(e.Attempts, func(a Attempt) bool { return a.Outcome != NotApplied })
+}
+
+// Untouched are the destinations that this rollout never wrote to.
+func (s State) Untouched() []string {
+	var out []string
+	for _, e := range s.Effects {
+		if e.Action == Publish && !e.touched() {
+			out = append(out, e.Destination)
+		}
+	}
+	return out
+}
+
+// Evidence identifies the writes and the latest health results at each destination.
+func (s State) Evidence() []string {
+	var out []string
+	for _, e := range s.Effects {
+		if len(e.Attempts) > 0 {
+			out = append(out, e.ID)
+		}
+		if n := len(e.Verifications); n > 0 {
+			out = append(out, e.ID+"/"+string(HealthEvent)+"/"+strconv.Itoa(n))
+		}
+	}
+	return out
+}
+
+// Restorable are the destinations that a Rollback can be requested for now.
+func (s State) Restorable() []string {
+	var out []string
+	for _, e := range s.Effects {
+		if e.Action == Publish && e.Receipt != nil && e.Receipt.Changed && e.Receipt.Before != publication.Absent &&
+			s.destination(e.Destination).Rollback != nil && s.effect(Rollback, e.Destination) == nil {
+			out = append(out, e.Destination)
+		}
+	}
+	return out
+}
+
+// RollbackApprovals are what restoring a destination needs.
+func (s State) RollbackApprovals(destination string) []string {
+	if back := s.destination(destination).Rollback; back != nil {
+		return back.Approvals
+	}
+	return nil
+}
+
+// At is the destination of an effect, or empty.
+func (s State) At(effect string) string {
+	for _, e := range s.Effects {
+		if e.ID == effect {
+			return e.Destination
+		}
+	}
+	return ""
+}
+
+// Verifying reports whether a Retry at an effect only looks again at the health of what is confirmed there.
+func (s State) Verifying(effect string) bool {
+	return slices.ContainsFunc(s.Effects, func(e Effect) bool {
+		last := latest(e.Activations)
+		return e.ID == effect && e.Receipt != nil &&
+			(last != nil && last.Outcome == Confirmed || len(s.destination(e.Destination).Activate) == 0)
+	})
+}
+
+// Exposures are the resources that can still pick up a publication that did not complete, by the destination that
+// offers it to them. One whose write has no known result may offer it.
+func (s State) Exposures() map[string][]Exposure {
+	out := map[string][]Exposure{}
+	if !s.Restoring() && s.Status().Health == Healthy {
+		return out
+	}
+	for _, stage := range s.Plan.Stages {
+		for _, d := range stage.Destinations {
+			published, undone := s.effect(Publish, d.ID), s.effect(Rollback, d.ID)
+			if published == nil || !published.touched() || undone != nil && undone.health() == Healthy {
+				continue
+			}
+			for _, e := range d.Exposes {
+				if !s.Holds(e.Resource) {
+					out[d.ID] = append(out[d.ID], e)
+				}
+			}
+		}
+	}
+	return out
 }
 
 // Uncertain reports whether the result of a write is unknown.

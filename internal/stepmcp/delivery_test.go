@@ -47,10 +47,8 @@ func checkSchemaMatches(t *testing.T, path string, schema map[string]any, messag
 	properties, _ := schema["properties"].(map[string]any)
 	want := message.Fields().Len()
 	switch message.Name() {
-	case actRequestName, "ShippingRelation":
+	case actRequestName, "ShippingRelation", "RolloutDecision":
 		want -= 2
-	case "RolloutDecision":
-		want--
 	}
 	if len(properties) != want {
 		t.Errorf("%s has %d properties, want the %d fields of %s", path, len(properties), want,
@@ -70,7 +68,7 @@ func checkSchemaMatches(t *testing.T, path string, schema map[string]any, messag
 		property, ok := properties[field.JSONName()].(map[string]any)
 		if field.JSONName() == "retryCheck" || field.JSONName() == "retryChecks" ||
 			message.Name() == "ShippingRelation" && (field.JSONName() == "id" || field.JSONName() == "actor") ||
-			message.Name() == "RolloutDecision" && field.JSONName() == "candidate" {
+			message.Name() == "RolloutDecision" && (field.JSONName() == "candidate" || field.JSONName() == "incident") {
 			if ok {
 				t.Errorf("controller or retired field %s still offered", field.JSONName())
 			}
@@ -224,7 +222,7 @@ func TestDeliveryServersSendTheDeliveryInstructions(t *testing.T) {
 
 func TestDeliveryRoleInputs(t *testing.T) {
 	t.Parallel()
-	for _, role := range []string{"Implementer", "Engineer", "Director", "Reviewer"} {
+	for _, role := range []string{"Implementer", "Engineer", "Director", "Reviewer", "Shipper"} {
 		raw, err := requestSchema(&v1.ActRequest{}, role)
 		if err != nil {
 			t.Fatal(err)
@@ -232,6 +230,12 @@ func TestDeliveryRoleInputs(t *testing.T) {
 		var act choiceSchema
 		if err = json.Unmarshal(raw, &act); err != nil {
 			t.Fatal(err)
+		}
+		if _, ok := act.Properties["deliveredElsewhere"]; ok {
+			t.Errorf("%s may answer for an independent watch", role)
+		}
+		if _, ok := act.Properties["rollout"].Properties["incident"]; ok != (role == "Shipper") {
+			t.Errorf("%s rollout incident offered %t", role, ok)
 		}
 		for _, name := range []string{"change", "questionId"} {
 			if _, ok := act.Properties["ask"].Properties[name]; ok {

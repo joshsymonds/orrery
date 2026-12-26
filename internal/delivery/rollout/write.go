@@ -279,7 +279,7 @@ func (r *run) runActivation(ctx context.Context, e *Effect, d Destination) (bool
 		last.close(Unknown, "the activation did not finish: "+err.Error(), r.now())
 		return false, r.stop(ctx, e, Unknown, last.Detail)
 	case result.ExitCode != 0:
-		reason := fmt.Sprintf("the activation exited with %d: %s", result.ExitCode, brief(result.Text))
+		reason := fmt.Sprintf("the activation exited with %d:\n%s", result.ExitCode, brief(result.Text))
 		last.close(Failed, reason, r.now())
 		return false, r.stop(ctx, e, Failed, last.Detail)
 	}

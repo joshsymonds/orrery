@@ -92,3 +92,19 @@ func TestAlertUnseenStays(t *testing.T) {
 		t.Errorf("relay saw %d publishes for an alert a foreground device acked, want none", len(pubs))
 	}
 }
+
+// TestAlertResolved checks that Resolve clears one alert, and that a repeat, or an alert no row holds, changes nothing.
+func TestAlertResolved(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, webDevice)
+	h.raise(alertOf("n-over", notice.Key{Alert: "over"}))
+	h.raise(alertOf("n-open", notice.Key{Alert: "open"}))
+	for _, id := range []string{"n-over", "n-over", "n-unknown"} {
+		if err := h.inbox.Resolve(h.ctx, id); err != nil {
+			t.Fatalf("Resolve %s: %v", id, err)
+		}
+	}
+	if open := h.list(webDevice).GetAlerts(); len(open) != 1 || open[0].GetId() != "n-open" {
+		t.Fatalf("open alerts = %v, want only n-open", open)
+	}
+}

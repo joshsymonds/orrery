@@ -2,6 +2,7 @@ package knowledge
 
 import (
 	"fmt"
+	"slices"
 	"unicode/utf8"
 
 	"google.golang.org/protobuf/proto"
@@ -98,6 +99,7 @@ func section(d *v1.Design, part string) (*v1.Design, error) {
 		d.Agreements = d.Agreements[max(len(d.Agreements)-1, 0):]
 		d.Waits = keep(d.Waits, func(w *v1.Dependency) bool { return !w.Satisfied })
 		d.Notices = keep(d.Notices, func(n *v1.Notice) bool { return !n.Acknowledged })
+		d.Incidents = keep(d.Incidents, func(i *v1.ReleaseIncident) bool { return i.Resolved == 0 })
 		d.History, d.Signals = nil, nil
 		return d, nil
 	case partAgreement:
@@ -114,7 +116,7 @@ func section(d *v1.Design, part string) (*v1.Design, error) {
 	case partHistory:
 		out.History = d.History
 	case partReleases:
-		out.Releases, out.Delivered = d.Releases, d.Delivered
+		out.Releases, out.Delivered, out.Incidents = d.Releases, d.Delivered, d.Incidents
 	default:
 		return nil, fmt.Errorf("%w: no part %q; the parts are %s, %s, %s, %s, %s, %s and %s", ErrInvalid, part,
 			partIndex, partAgreement, partWork, partObservations, partFindings, partHistory, partReleases)
@@ -147,6 +149,11 @@ func named(d *v1.Design, id string) *v1.Design {
 	out.Candidates = keep(d.Candidates, func(c *v1.Candidate) bool { return c.Submission.GetId() == id })
 	out.Reviews = keep(d.Reviews, func(r *v1.Review) bool { return r.Candidate == id || r.Execution == id })
 	out.Releases = keep(d.Releases, func(r *v1.Release) bool { return r.Candidate == id })
+	out.Incidents = keep(d.Incidents, func(i *v1.ReleaseIncident) bool {
+		return i.Id == id || i.Candidate == id || slices.ContainsFunc(i.Designs, func(m *v1.ShippingMember) bool {
+			return m.Candidate == id
+		})
+	})
 	out.Observations = keep(d.Observations, func(o *v1.Observation) bool { return o.Id == id })
 	out.Findings = keep(d.Findings, func(f *v1.Finding) bool { return f.Id == id })
 	out.Invocations = keep(d.Invocations, func(i *v1.Invocation) bool { return i.Id == id })
@@ -224,6 +231,10 @@ func compactWork(d *v1.Design) {
 		for _, e := range r.Attempts {
 			shorten(&e.Uncertainty)
 		}
+	}
+	for _, i := range d.Incidents {
+		i.Evidence, i.Actions = nil, nil
+		shorten(&i.Observed)
 	}
 	for _, w := range d.Waits {
 		if w.Reason != nil {

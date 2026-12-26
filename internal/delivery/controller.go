@@ -50,27 +50,29 @@ type Controller struct {
 	commandWake chan struct{}
 	// WorkerScope is the configured systemd-run path, set before Start.
 	WorkerScope string
-	db          *store.Store
-	steps       *enginehost.Steps
-	root, host  string
-	log         *slog.Logger
-	mu          sync.Mutex
-	locks       map[string]*lock
-	snapshots   map[string]chan struct{} // under mu, only during snapshot admission or cleanup
-	checking    sync.Map
-	lanes       sync.Map // lane ID to repository
-	shippable   sync.Map // Design ID to the digest of what its lane last read
-	artifacts   artifacts.Turns
-	underway    sync.Map // Rollouts whose activation or health check runs without the Design's gate
-	moves       sync.Map // Batch ID to the base that its lane was last told of
-	executions  sync.Map // live execution id to Design id, never an authority cache
-	wake        chan struct{}
-	dirty       map[string]bool // Design IDs under mu, empty ID requests full recovery
-	retryScan   chan struct{}
-	intervals   clock.Clock
-	cancel      context.CancelFunc
-	wg          sync.WaitGroup
-	now         func() time.Time
+	// Alerts is the owner's alert inbox, set before Start. Without it incidents show in the records only.
+	Alerts     Alerts
+	db         *store.Store
+	steps      *enginehost.Steps
+	root, host string
+	log        *slog.Logger
+	mu         sync.Mutex
+	locks      map[string]*lock
+	snapshots  map[string]chan struct{} // under mu, only during snapshot admission or cleanup
+	checking   sync.Map
+	lanes      sync.Map // lane ID to repository
+	shippable  sync.Map // Design ID to the digest of what its lane last read
+	artifacts  artifacts.Turns
+	underway   sync.Map // Rollouts whose activation or health check runs without the Design's gate
+	moves      sync.Map // Batch ID to the base that its lane was last told of
+	executions sync.Map // live execution id to Design id, never an authority cache
+	wake       chan struct{}
+	dirty      map[string]bool // Design IDs under mu, empty ID requests full recovery
+	retryScan  chan struct{}
+	intervals  clock.Clock
+	cancel     context.CancelFunc
+	wg         sync.WaitGroup
+	now        func() time.Time
 }
 
 type lock struct {
@@ -245,7 +247,7 @@ func (s *state) closed() bool {
 // finished reports a closed Design in which nothing runs and no write has an
 // unknown result.
 func (c *Controller) finished(s *state) bool {
-	return s.closed() && s.quiet() && !c.pendingChecks(s) && !s.uncertain()
+	return s.closed() && s.quiet() && !c.pendingChecks(s) && !s.uncertain() && !c.alerting(s)
 }
 
 func (s *state) quiet() bool {

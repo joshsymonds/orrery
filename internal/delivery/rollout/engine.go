@@ -56,6 +56,8 @@ type RefusalError struct {
 	Reason string
 	// Next is when to ask again, such as the next opening of a window. It is zero when no time is known.
 	Next time.Time
+	// Needs names the approvals or definitions that only a decision supplies.
+	Needs []string
 }
 
 // Error returns the reason.

@@ -193,15 +193,15 @@ func (p *deliveryProject) role(t *testing.T, design, role, cause string) *delive
 	return peer
 }
 
-// each takes one peer of every named Design, in whatever order they arrive.
-func (p *deliveryProject) each(t *testing.T, role, cause string, designs ...string) map[string]*deliveryPeer {
+// directors takes the Director of every named Design, in whatever order they arrive.
+func (p *deliveryProject) directors(t *testing.T, cause string, designs ...string) map[string]*deliveryPeer {
 	t.Helper()
 	peers := map[string]*deliveryPeer{}
 	for range designs {
-		peer := p.next(t, role, cause)
+		peer := p.next(t, "Director", cause)
 		peer.design = serves(t, peer)
 		if peers[peer.design] != nil || !slices.Contains(designs, peer.design) {
-			t.Fatalf("unexpected %s of %s", role, peer.design)
+			t.Fatalf("unexpected Director of %s", peer.design)
 		}
 		peers[peer.design] = peer
 	}
@@ -385,7 +385,7 @@ func TestShippingSharedReceipt(t *testing.T) {
 	killOrreryd(t, daemon)
 	daemon = p.startOrreryd(t, true)
 	shipper.finish(t, "released", "Installed once")
-	directors := p.each(t, "Director", "released", "list", "notes")
+	directors := p.directors(t, "released", "list", "notes")
 	records := make([]*v1.Design, 0, 2)
 	for _, design := range []string{"list", "notes"} {
 		records = append(records, p.design(t, design))
@@ -1059,7 +1059,7 @@ func TestShippingAbsentField(t *testing.T) {
 	}
 	shipper.act(t, "install", "publish", p.target)
 	shipper.finish(t, "released", "Installed the repaired combination")
-	p.each(t, "Director", "released", "list", "notes")
+	p.directors(t, "released", "list", "notes")
 }
 
 // closure finishes the Review of a correction, whatever stages it needs.

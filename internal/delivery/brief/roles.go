@@ -190,7 +190,7 @@ func (v view) actions() []string {
 	default:
 		return []string{
 			`{"publish":"authorized destination"} installs there, or confirms what is already installed.`,
-			`{"rollout":{"reason":"why"}} examines a stopped rollout again. Add "rollback":["destination"] to restore what it held.`,
+			`{"rollout":{"reason":"why"}} examines a stopped rollout again. Add "rollback":["destination"] to restore what it held, and "incident":"id" so that a later stop is not answered.`,
 			request,
 			observe,
 			finding,
