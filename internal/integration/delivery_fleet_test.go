@@ -65,6 +65,7 @@ type fleetAnswer struct {
 	Switch      *fleetTransition `json:"switch"`
 	Restoration *fleetTransition `json:"restoration"`
 	Supervised  bool             `json:"supervised"`
+	Running     bool             `json:"running"`
 	AtRisk      []string         `json:"atRisk"`
 	Diff        struct {
 		Digest     string   `json:"digest"`
@@ -440,27 +441,27 @@ func fleetRestores(op fields, storage ...string) fields {
 	}
 }
 
-// ended waits until the kernel has released everything that a killed process held.
-func (s *fleetSite) ended(t *testing.T, pid int) {
-	t.Helper()
-	tick := time.NewTicker(10 * time.Millisecond)
-	defer tick.Stop()
-	for syscall.Kill(pid, 0) == nil {
-		<-tick.C
-	}
-}
-
 // crash kills the supervisor and everything it started, as a restart of the host would.
 func (s *fleetSite) crash(t *testing.T, host, id string) {
 	t.Helper()
 	s.appears(t, host, "paused")
+	s.kill(t, host, "supervise", id)
+	s.remove(t, host, "paused")
+	// The kernel ends the group's processes one after another. Any of them can still hold the operation.
+	s.until(t, host, func(a fleetAnswer) bool { return !a.Supervised }, "status", id)
+}
+
+// kill ends one of this site's loops with everything it started. Another run on this machine can use the same IDs.
+func (s *fleetSite) kill(t *testing.T, host, command, id string) {
+	t.Helper()
 	procs, err := filepath.Glob("/proc/[0-9]*/cmdline")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range procs {
 		line, readErr := os.ReadFile(name)
-		if readErr != nil || !bytes.Contains(line, []byte("\x00"+host+"\x00supervise\x00"+id+"\x00")) {
+		if readErr != nil || !bytes.Contains(line, []byte(s.config)) ||
+			!bytes.Contains(line, []byte("\x00"+host+"\x00"+command+"\x00"+id+"\x00")) {
 			continue
 		}
 		pid, numErr := strconv.Atoi(strings.Split(name, "/")[2])
@@ -470,11 +471,9 @@ func (s *fleetSite) crash(t *testing.T, host, id string) {
 		if err = syscall.Kill(-pid, syscall.SIGKILL); err != nil {
 			t.Fatal(err)
 		}
-		s.remove(t, host, "paused")
-		s.ended(t, pid)
 		return
 	}
-	t.Fatalf("no supervisor of %s on %s", id, host)
+	t.Fatalf("no %s of %s on %s", command, id, host)
 }
 
 // fleetTool builds the project's fleet helper once. Each journey runs it as separate processes on its own hosts.
@@ -505,7 +504,13 @@ func TestDeliveryFleetSingleton(t *testing.T) {
 	if !done.Switch.Published || done.Switch.Activations != 1 || !done.Now.Healthy {
 		t.Errorf("the receipt does not establish one healthy switch: %+v", done.Switch)
 	}
-	s.until(t, fleetCanary, func(a fleetAnswer) bool { return a.Outcome == "disarmed" }, "watch-status", "watch-1")
+	s.until(
+		t,
+		fleetCanary,
+		func(a fleetAnswer) bool { return a.Outcome == "disarmed" },
+		"watch-status",
+		fleetWatch(second),
+	)
 	if alerts := s.received(t, "alert"); len(alerts) != 0 {
 		t.Errorf("a healthy switch paged the owner: %v", alerts)
 	}
@@ -904,25 +909,33 @@ func TestDeliveryFleetDeadlineSurvives(t *testing.T) {
 	s.wantEffects(t, map[string]int{"switch canary": 1})
 }
 
+func fleetWatch(op fields) string { return fmt.Sprintf("watch-%s", op["id"]) }
+
 // arm puts a watch for a switch of the controller's host on the canary. It waits a little longer than the host's own
 // supervisor, so that a host that can still answer reports its result itself.
 func (s *fleetSite) arm(t *testing.T, op fields) fleetAnswer {
 	t.Helper()
 	delete(op, "supervised")
-	op["watch"] = fields{"host": fleetCanary, "id": "watch-1"}
+	op["watch"] = fields{"host": fleetCanary, "id": fleetWatch(op)}
 	deadline, ok := op["deadline"].(int64)
 	if !ok {
 		t.Fatalf("the operation has the deadline %v", op["deadline"])
 	}
 	return s.run(t, fleetCanary, fields{
-		"id": "watch-1", "incident": op["incident"], "host": fleetController, "operation": op["id"],
+		"id": fleetWatch(op), "incident": op["incident"], "host": fleetController, "operation": op["id"],
 		"deadline": deadline + fleetHealthy.Milliseconds()/6,
 	}, "watch-arm")
 }
 
-func (s *fleetSite) alerted(t *testing.T) fleetAnswer {
+func (s *fleetSite) alerted(t *testing.T, op fields) fleetAnswer {
 	t.Helper()
-	return s.until(t, fleetCanary, func(a fleetAnswer) bool { return a.Outcome != "armed" }, "watch-status", "watch-1")
+	return s.until(
+		t,
+		fleetCanary,
+		func(a fleetAnswer) bool { return a.Outcome != "armed" },
+		"watch-status",
+		fleetWatch(op),
+	)
 }
 
 func TestDeliveryFleetOutage(t *testing.T) {
@@ -937,7 +950,7 @@ func TestDeliveryFleetOutage(t *testing.T) {
 	}
 	s.run(t, fleetController, op, "switch")
 	s.settled(t, fleetController, "op-down").want(t, "failed", fleetStops)
-	s.alerted(t).want(t, "notified", fleetStops)
+	s.alerted(t, op).want(t, "notified", fleetStops)
 	alerts := s.received(t, "alert")
 	if len(alerts) != 1 || alerts[0]["id"] != op["incident"] || alerts[0]["outcome"] != "failed" ||
 		!strings.Contains(fmt.Sprint(alerts[0]["recovery"]), "recover op-down") {
@@ -953,7 +966,7 @@ func TestDeliveryFleetOutage(t *testing.T) {
 	}, "recover", "op-down")
 	s.settled(t, fleetController, "op-down").want(t, "healthy", 0)
 	for range 2 {
-		got := s.run(t, fleetCanary, nil, "watch-reconcile", "watch-1").want(t, "reconciled", 0)
+		got := s.run(t, fleetCanary, nil, "watch-reconcile", fleetWatch(op)).want(t, "reconciled", 0)
 		if got.Notification == nil || got.Notification.ID != op["incident"] || !got.Notification.Delivered ||
 			got.Notification.Receipt == "" {
 			t.Errorf("the inbox cannot match the incident: %+v", got.Notification)
@@ -975,18 +988,18 @@ func TestDeliveryFleetPartition(t *testing.T) {
 	s.arm(t, op).want(t, "armed", 0)
 	s.run(t, fleetController, op, "switch")
 	s.write(t, "", "offline-controller")
-	s.alerted(t).want(t, "notified", fleetStops)
+	s.alerted(t, op).want(t, "notified", fleetStops)
 	if alerts := s.received(t, "alert"); len(alerts) != 1 || alerts[0]["outcome"] != "unknown" {
 		t.Errorf("the owner received %v", alerts)
 	}
-	s.run(t, fleetCanary, nil, "watch-reconcile", "watch-1").want(t, "offline", fleetWaits)
+	s.run(t, fleetCanary, nil, "watch-reconcile", fleetWatch(op)).want(t, "offline", fleetWaits)
 	got := s.settled(t, fleetController, "op-cut").want(t, "unknown", fleetStops)
 	if got.Restoration != nil || got.Now.System != controller.Desired || !got.Now.Healthy {
 		t.Errorf("a partition led to a restoration: %+v", got)
 	}
 	s.wantEffects(t, map[string]int{"switch controller": 1})
 	s.remove(t, "offline-controller")
-	s.run(t, fleetCanary, nil, "watch-reconcile", "watch-1").want(t, "reconciled", 0)
+	s.run(t, fleetCanary, nil, "watch-reconcile", fleetWatch(op)).want(t, "reconciled", 0)
 }
 
 func TestDeliveryFleetWatchRequired(t *testing.T) {
@@ -1003,6 +1016,19 @@ func TestDeliveryFleetWatchRequired(t *testing.T) {
 	s.run(t, fleetController, op, "switch").want(t, "refused", fleetStops).because(t, "supervised")
 	s.wantEffects(t, map[string]int{"switch": 0})
 	s.remove(t, "receiver-down")
+	// A watch whose process has died watches nothing. Arming it again starts it without another test.
+	op = s.operation(fleetController, "op-unwatched", controller, fleetHealthy)
+	s.arm(t, op).want(t, "armed", 0)
+	s.kill(t, fleetCanary, "watch-run", fleetWatch(op))
+	s.until(t, fleetCanary, func(a fleetAnswer) bool { return !a.Running }, "watch-status", fleetWatch(op))
+	s.run(t, fleetController, op, "switch")
+	s.settled(t, fleetController, "op-unwatched").want(t, "refused", fleetStops).because(t, "not armed and running")
+	s.wantEffects(t, map[string]int{"switch": 0})
+	s.arm(t, op)
+	s.alerted(t, op).want(t, "disarmed", 0)
+	if tests := s.received(t, "test"); len(tests) != 1 {
+		t.Errorf("the route was tested %d times", len(tests))
+	}
 	// An incident that the inbox already has is not raised a second time.
 	s.write(t, "release-7/controller", "inbox")
 	s.write(t, "1", fleetController, "probe-health")
@@ -1010,7 +1036,7 @@ func TestDeliveryFleetWatchRequired(t *testing.T) {
 	s.arm(t, op).want(t, "armed", 0)
 	s.run(t, fleetController, op, "switch")
 	s.settled(t, fleetController, "op-reported").want(t, "failed", fleetStops)
-	s.alerted(t).want(t, "transferred", 0)
+	s.alerted(t, op).want(t, "transferred", 0)
 	if alerts := s.received(t, "alert"); len(alerts) != 0 {
 		t.Errorf("a second page for a known incident: %v", alerts)
 	}

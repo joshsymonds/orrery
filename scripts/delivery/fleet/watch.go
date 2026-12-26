@@ -107,11 +107,35 @@ func (h *host) arm(ctx context.Context, q watchRequest) (any, error) {
 			return nil, err
 		}
 	}
-	busy, err := claimed(h.lockPath(watches, q.ID))
-	if err == nil && w.Outcome == watchArmed && !busy {
-		err = h.launch(ctx, commandWatch, q.ID)
+	w.Running, err = claimed(h.lockPath(watches, q.ID))
+	if err != nil || w.Running || w.Outcome != watchArmed {
+		return w, err
 	}
-	return w, err
+	err = h.launch(ctx, commandWatch, q.ID)
+	if err != nil {
+		return nil, err
+	}
+	return h.started(ctx, q.ID)
+}
+
+// started waits for a launched watch, so that an operation can rely on it as soon as this command answers.
+func (h *host) started(ctx context.Context, id string) (any, error) {
+	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
+	defer cancel()
+	for {
+		w, err := h.watchRecord(id)
+		if err != nil {
+			return nil, err
+		}
+		w.Running, err = claimed(h.lockPath(watches, id))
+		if err != nil || w.Running || w.Outcome != watchArmed {
+			return w, err
+		}
+		err = wait(ctx, h.poll())
+		if err != nil {
+			return nil, refuse("the watch %s was launched and does not run", id)
+		}
+	}
 }
 
 // prove records a watch once the receiver has confirmed a test message.
