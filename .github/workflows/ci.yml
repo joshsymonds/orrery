@@ -28,7 +28,7 @@ jobs:
           {
             echo "shards=$(scripts/ci-shards.py matrix)"
             echo "modules=modules-v1-$modules"
-            echo "tools=tools-v2-$modules-${{ hashFiles('flake.lock', 'devenv.lock', 'devenv-base.nix', '.golangci.yml') }}-"
+            echo "tools=tools-v2-$modules-${{ hashFiles('flake.lock', 'devenv.lock', 'devenv-base.nix', 'nix/ci-repository.nix', '.golangci.yml') }}-"
             echo "tests=tests-v3-$modules-${{ hashFiles('flake.lock', 'devenv.lock', 'devenv-base.nix', 'nix/ci-tests.nix') }}-"
             echo "source=$source_key"
           } >> "$GITHUB_OUTPUT"
@@ -46,15 +46,8 @@ jobs:
         with:
           extra_nix_config: |
             experimental-features = nix-command flakes
-      - uses: cachix/cachix-action@v16
-        with:
-          name: devenv
-      - name: Install pinned devenv
-        run: nix profile add "github:cachix/devenv/$(jq -er '.nodes.devenv.locked.rev' devenv.lock)"
-      - name: Prepare the pinned shell and use its just binary
-        run: |
-          just_bin=$(scripts/in-devenv -c 'command -v just')
-          dirname "$just_bin" >> "$GITHUB_PATH"
+      - name: Prepare pinned repository tools
+        run: nix print-dev-env --impure -f nix/ci-repository.nix > "$RUNNER_TEMP/repository-env"
       - name: Cache module downloads for all Go jobs
         uses: actions/cache@v4
         with: &modules
@@ -70,15 +63,25 @@ jobs:
           key: ${{ needs.plan.outputs.tools }}${{ needs.plan.outputs.source }}
           restore-keys: ${{ needs.plan.outputs.tools }}
       - name: Check pins, documentation and cleanup
-        run: just check-setup
+        run: |
+          source "$RUNNER_TEMP/repository-env"
+          just check-setup
       - name: Lint Go and verify lint caches
-        run: just check-lint
+        run: |
+          source "$RUNNER_TEMP/repository-env"
+          just check-lint
       - name: Check protocols and generated code
-        run: just check-generated
+        run: |
+          source "$RUNNER_TEMP/repository-env"
+          just check-generated
       - name: Typecheck, test and build the web client
-        run: just check-web
+        run: |
+          source "$RUNNER_TEMP/repository-env"
+          just check-web
       - name: Check alerts, scripts and database tooling
-        run: just check-tools
+        run: |
+          source "$RUNNER_TEMP/repository-env"
+          just check-tools
       # Go refreshes mtimes on use at most once an hour. Allow for the job runtime.
       - name: Trim old builds and lint results before saving
         if: steps.cache.outputs.cache-hit != 'true'
