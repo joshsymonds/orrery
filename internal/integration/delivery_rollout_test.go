@@ -1,9 +1,12 @@
 package integration_test
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -564,6 +567,9 @@ func TestRolloutAdapterRefusals(t *testing.T) {
 	)
 	refuses("has not switched canary", "op-2", change("service", fleetController, old, next), soon,
 		"--after", fleetCanary, "switch", "r", config)
+	// The owner's decision to attend a switch without its watch is in the approved bindings, never in the arguments.
+	refuses("has not approved", "op-2", change("service", fleetController, old, next), soon,
+		"--supervised", "owner", "switch", "unapproved", config)
 	refuses(
 		"needs an armed watch",
 		"op-2",
@@ -612,10 +618,108 @@ func TestRolloutAdapterRefusals(t *testing.T) {
 		string(asked) != want {
 		t.Fatalf("the evidence asked for is %q, want %q", asked, want)
 	}
+	// A probe that exits 1 without its verdict crashed, which is missing evidence. Only a printed failure contradicts.
 	writeFile(t, probe, "#!/bin/sh\necho lost; exit 1\n", 0o700)
-	if code, out := run("", "", soon, "healthy", "r", fleetCanary); code != 1 || !strings.Contains(out, "lost") {
+	reads("", "healthy", "r", fleetCanary)
+	writeFile(t, probe, "#!/bin/sh\necho 'verdict fail'; exit 1\n", 0o700)
+	code, out := run("", "", soon, "healthy", "r", fleetCanary)
+	if code != 1 || !strings.Contains(out, "verdict fail") {
 		t.Fatalf("a contradiction ends with %d: %s", code, out)
 	}
 	writeFile(t, probe, "#!/bin/sh\n", 0o700)
 	reads("", "healthy", "r", fleetCanary)
+}
+
+// TestRolloutHealthAndTold runs the adapter against a fake helper, which fixes each answer. Evidence that cannot be read
+// is silent with exit 0, and only a contradiction that was reported exits 1. An activation that complained while the
+// supervisor kept a healthy system is unknown, so nothing is restored. told reads the receipt of a watching host.
+func TestRolloutHealthAndTold(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	adapter, err := filepath.Abs("../../.orrery/helpers/fleet/orrery-rollout")
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, fleet, probe := filepath.Join(dir, "status.json"), filepath.Join(dir, "fleet"), filepath.Join(dir, "probe")
+	writeFile(t, fleet, `#!/bin/sh
+case "$*" in
+"on watcher watch-status op-9-stopped-0") echo '{"request":{"incident":"op-9/stopped/0"},"notification":{"delivered":true,"receipt":"inbox-1"}}' ;;
+"on watcher watch-status op-9-stopped-1") echo '{"request":{"incident":"op-9/stopped/1"},"notification":{"delivered":false}}' ;;
+"on canary status op-1") cat `+quoted(status)+` ;;
+*) echo '{"outcome":"error"}'; exit 1 ;;
+esac
+`, 0o700)
+	writeFile(t, probe, "#!/bin/sh\necho 'verdict pass'\n", 0o700)
+	// The record of the canary's switch, as the adapter keeps it for rollout r.
+	sum := sha256.Sum256([]byte("r\x00canary"))
+	record := filepath.Join(dir, "state", "switches", hex.EncodeToString(sum[:])+".json")
+	if err := os.MkdirAll(filepath.Dir(record), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, record, `{"id":"op-1"}`, 0o600)
+	bindings, err := json.Marshal(fields{
+		"state": filepath.Join(dir, "state"), "seconds": 60,
+		"fleet": []string{fleet},
+		"probe": fields{
+			"command": []string{probe}, "arguments": []string{"--plan", "p"},
+			"phases": fields{"canary": []string{"canary", "canary-restored"}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	good := filepath.Join(dir, "bindings.json")
+	writeFile(t, good, string(bindings), 0o600)
+	run := func(bindingsPath, incident string, words ...string) (int, string) {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), adapter, append([]string{"--bindings", bindingsPath}, words...)...)
+		cmd.Env = []string{"PATH=" + os.Getenv("PATH")}
+		if incident != "" {
+			cmd.Env = append(cmd.Env, "ORRERY_INCIDENT="+incident)
+		}
+		out, runErr := cmd.CombinedOutput()
+		if runErr != nil && cmd.ProcessState == nil {
+			t.Fatal(runErr)
+		}
+		return cmd.ProcessState.ExitCode(), strings.TrimSpace(string(out))
+	}
+	health := func(want int, wantOut string) {
+		t.Helper()
+		if code, out := run(good, "", "healthy", "r", "canary"); code != want || out != wantOut {
+			t.Errorf("healthy: exit %d with %q, want %d with %q", code, out, want, wantOut)
+		}
+	}
+	setStatus := func(text string) { writeFile(t, status, text, 0o600) }
+
+	// An activation that complained while the supervisor kept a healthy system is unknown: nothing contradicts it.
+	setStatus(`{"outcome":"failed","switch":{"health":"healthy","window":0}}`)
+	health(0, "")
+	setStatus(`{"outcome":"failed","switch":{"health":"failed","window":0}}`)
+	health(1, "failed:")
+	setStatus(`{"outcome":"running","switch":{"health":"unknown","window":0}}`)
+	health(0, "")
+	setStatus(`{"outcome":"healthy","switch":{"health":"healthy","window":0}}`)
+	health(0, "healthy")
+	// A helper that cannot be read, or bindings that cannot be read, is unknown too, and never a contradiction.
+	if code, out := run(filepath.Join(dir, "missing.json"), "", "healthy", "r", "canary"); code != 0 || out != "" {
+		t.Errorf("missing bindings: exit %d with %q, want 0 and nothing", code, out)
+	}
+	setStatus("not json")
+	health(0, "")
+
+	// told names the incident only when a watching host's receipt says that the watch reached the owner.
+	if code, out := run(good, "op-9/stopped/0", "told", "unreachable", "watcher"); code != 0 || out != "told" {
+		t.Errorf("told: exit %d with %q, want 0 and told", code, out)
+	}
+	for _, check := range []struct{ incident, hosts string }{
+		{"op-9/stopped/1", "unreachable watcher"}, // Not delivered for this incident.
+		{"op-9/stopped/0", "unreachable"},         // Reached by nobody.
+		{"", "watcher"},                           // No incident is named.
+	} {
+		args := append([]string{"told"}, strings.Fields(check.hosts)...)
+		code, out := run(good, check.incident, args...)
+		if code != 0 || out != "" {
+			t.Errorf("told %v for %q: exit %d with %q, want 0 and nothing", check.hosts, check.incident, code, out)
+		}
+	}
 }
