@@ -20,15 +20,16 @@ import (
 // writes the witness file, independent of what the controller reports.
 func portableNode(t *testing.T, p *deliveryProject, addr, secret string) *orreryProcess {
 	t.Helper()
-	return portableNodeFrom(t, p, "orrery", addr, secret)
+	return portableNodeFrom(t, p, "orrery", addr, secret, "destination")
 }
 
-// portableNodeFrom runs the destination's node from the binary bin, which is named relative to the test binaries.
-func portableNodeFrom(t *testing.T, p *deliveryProject, bin, addr, secret string) *orreryProcess {
+// portableNodeFrom runs the node of the canary host from the binary bin, which is named relative to the test binaries. The
+// canary's directory under the project root is host, and extra is added to the node's environment.
+func portableNodeFrom(t *testing.T, p *deliveryProject, bin, addr, secret, host string, extra ...string) *orreryProcess {
 	t.Helper()
 	client, name := newServer(t)
 	startPane(t, client, "sleep infinity")
-	dir := filepath.Join(p.root, "destination")
+	dir := filepath.Join(p.root, host)
 	socket := filepath.Join(dir, "orreryd.sock")
 	shim := filepath.Join(dir, "bin", "claude")
 	stepReadoptWrite(t, shim, fmt.Sprintf("#!%s\necho \"$ORRERY_SESSION\" >>%q\nexec %q \"$@\"\n",
@@ -44,6 +45,7 @@ func portableNodeFrom(t *testing.T, p *deliveryProject, bin, addr, secret string
 		"ORRERY_SOCKET="+socket,
 		"SHELL="+p.shell,
 	)
+	env = append(env, extra...)
 	node := startProcess(
 		t,
 		bin,

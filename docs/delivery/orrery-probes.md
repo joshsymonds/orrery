@@ -113,6 +113,9 @@ milliseconds. `window` is a whole number from 0, and 0 if left out. The answer r
 | `health` | `canary` | `controller` |
 | `restored` | `canary-restored` | `controller-restored` |
 
+A further canary is supervised like the plan's canary, with its own host in each request and its own record. Its predecessors
+come from the plan's `canaries`, not from `after`, which the probe reads only for the controller.
+
 **Outcomes.** `passed`, `failed` and `unknown` all exit 0. A refusal exits 2 with its reason on standard error and prints
 no verdict. The supervisor reads it, a broken `ssh` connection or a killed probe as missing. Neither missing nor
 `unknown` permits a switch or a restoration.

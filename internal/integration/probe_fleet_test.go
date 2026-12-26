@@ -133,7 +133,7 @@ func (f *probeFleet) startCanary(t *testing.T, build string) {
 	f.remote = f.runs(
 		t,
 		"canary",
-		portableNodeFrom(t, f.deliveryProject, f.program(t, build, "orrery"), f.addr, f.secret),
+		portableNodeFrom(t, f.deliveryProject, f.program(t, build, "orrery"), f.addr, f.secret, probeCanary),
 	)
 }
 
