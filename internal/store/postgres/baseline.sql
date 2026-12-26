@@ -613,6 +613,17 @@ CREATE TABLE project_schedules (
 );
 CREATE INDEX project_schedules_project ON project_schedules (project_host, project_dir, created DESC, id);
 CREATE INDEX project_schedules_due ON project_schedules (due, id) WHERE due > 0;
+-- Schedule data is UTF-8 encoded JSON. Index its status once on write so a
+-- page read does not open every historical prompt to find the paused rows.
+CREATE FUNCTION orrery_internal.schedule_ended(data BYTEA) RETURNS BOOLEAN
+LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$
+    SELECT COALESCE((orrery_internal.project_json(convert_from(data, 'UTF8')) ->> 'status')
+        IN ('completed', 'cancelled'), false)
+$$;
+CREATE INDEX project_schedules_by_status ON project_schedules
+    (orrery_internal.schedule_ended(data), created DESC, id);
+CREATE INDEX project_schedules_project_status ON project_schedules
+    (project_host, project_dir, orrery_internal.schedule_ended(data), created DESC, id);
 CREATE TABLE project_schedule_runs (
     schedule_id TEXT NOT NULL,
     number BIGINT NOT NULL,

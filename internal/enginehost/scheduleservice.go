@@ -412,12 +412,31 @@ func (s *Schedules) List(
 	var rows []store.Schedule
 	if found {
 		resp.Project = &orreryv1.ScheduleProject{Host: where.host, Dir: where.dir}
-		rows, err = s.cfg.Store.ProjectSchedules(ctx, where.host, where.dir)
-	} else {
-		rows, err = s.cfg.Store.AllSchedules(ctx)
-		if req.Msg.GetTrimEnded() {
-			rows = trimEnded(rows)
+	}
+	switch {
+	case req.Msg.IndexOffset != nil:
+		if req.Msg.GetIndexOffset() < 0 || req.Msg.TrimEnded {
+			return nil, refuse(
+				connect.CodeInvalidArgument,
+				"index_offset must be nonnegative and used without trim_ended",
+			)
 		}
+		var total int64
+		rows, total, err = s.cfg.Store.ScheduleIndex(
+			ctx,
+			where.host,
+			where.dir,
+			!found,
+			req.Msg.GetIndexOffset(),
+			scheduleRecentEnded,
+		)
+		resp.IndexTotal = &total
+	case found:
+		rows, err = s.cfg.Store.ProjectSchedules(ctx, where.host, where.dir)
+	case req.Msg.TrimEnded:
+		rows, err = s.cfg.Store.RecentSchedules(ctx, scheduleRecentEnded)
+	default:
+		rows, err = s.cfg.Store.AllSchedules(ctx)
 	}
 	if err != nil {
 		return nil, scheduleError(err)
@@ -426,24 +445,6 @@ func (s *Schedules) List(
 		return nil, err
 	}
 	return connect.NewResponse(resp), nil
-}
-
-// trimEnded keeps the rows still to run or paused, and the first scheduleRecentEnded of those that ended. rows are newest
-// created first, so the ones kept are the newest. A row whose state cannot be read is kept.
-func trimEnded(rows []store.Schedule) []store.Schedule {
-	kept := make([]store.Schedule, 0, len(rows))
-	ended := 0
-	for _, row := range rows {
-		state, err := decodeSchedule(row)
-		if err == nil && (state.Status == schedule.Completed || state.Status == schedule.Cancelled) {
-			if ended == scheduleRecentEnded {
-				continue
-			}
-			ended++
-		}
-		kept = append(kept, row)
-	}
-	return kept
 }
 
 // Get returns one schedule and a page of its runs.

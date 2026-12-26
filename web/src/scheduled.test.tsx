@@ -194,11 +194,14 @@ test("Show earlier pressed again while its read is in flight does not list the s
 });
 
 test("an earlier run that changes state is read again when the list is read", async (t) => {
-  const schedule = makeSchedule({ id: "one", runCount: 2n, latestRun: makeRun({ number: 2n, session: "second", state: "working" }) });
+  const schedule = makeSchedule({ id: "one", runCount: 21n, latestRun: makeRun({ number: 21n, session: "second", state: "working" }) });
   // The fake serves these run objects as they are, so only a read that is sent again shows the change made below.
   const first = makeRun({ number: 1n, session: "first", state: "working", title: "First" });
-  await withPage(t, schedulesServe([schedule], { one: [makeRun({ number: 2n, session: "second", state: "working" }), first] }), async (page) => {
+  const recent = Array.from({ length: 20 }, (_, i) => makeRun({ number: BigInt(21 - i), session: "run-" + i }));
+  await withPage(t, schedulesServe([schedule], { one: [...recent, first] }), async (page) => {
     await page.draw(<Held page={page} open="one" />);
+    await until(t.signal, () => page.root.querySelectorAll("li[data-session]").length === 20, "first page");
+    await page.press("Show earlier");
     await page.shows("First");
     const gets = () => page.fake.calls.filter(({ method }) => method === "get").length;
     const before = gets();

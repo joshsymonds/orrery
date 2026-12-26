@@ -39,4 +39,25 @@ public interface SchedulesListRequestOrBuilder extends
    * @return The trimEnded.
    */
   boolean getTrimEnded();
+
+  /**
+   * <pre>
+   * Read a page of the index for schedule_list, starting at this zero-based offset.
+   * Active and paused schedules come before ended ones, newest first within each group.
+   * </pre>
+   *
+   * <code>optional int64 index_offset = 3 [json_name = "indexOffset"];</code>
+   * @return Whether the indexOffset field is set.
+   */
+  boolean hasIndexOffset();
+  /**
+   * <pre>
+   * Read a page of the index for schedule_list, starting at this zero-based offset.
+   * Active and paused schedules come before ended ones, newest first within each group.
+   * </pre>
+   *
+   * <code>optional int64 index_offset = 3 [json_name = "indexOffset"];</code>
+   * @return The indexOffset.
+   */
+  long getIndexOffset();
 }

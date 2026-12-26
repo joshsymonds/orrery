@@ -800,7 +800,10 @@ type SchedulesListRequest struct {
 	Project *ScheduleProject `protobuf:"bytes,1,opt,name=project,proto3" json:"project,omitempty"`
 	// Set by the page's list of every project. It keeps the schedules still to run or paused, and the newest 20 that ended, by
 	// creation. Other lists get every schedule. It is ignored when project is set.
-	TrimEnded     bool `protobuf:"varint,2,opt,name=trim_ended,json=trimEnded,proto3" json:"trim_ended,omitempty"`
+	TrimEnded bool `protobuf:"varint,2,opt,name=trim_ended,json=trimEnded,proto3" json:"trim_ended,omitempty"`
+	// Read a page of the index for schedule_list, starting at this zero-based offset.
+	// Active and paused schedules come before ended ones, newest first within each group.
+	IndexOffset   *int64 `protobuf:"varint,3,opt,name=index_offset,json=indexOffset,proto3,oneof" json:"index_offset,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -849,6 +852,13 @@ func (x *SchedulesListRequest) GetTrimEnded() bool {
 	return false
 }
 
+func (x *SchedulesListRequest) GetIndexOffset() int64 {
+	if x != nil && x.IndexOffset != nil {
+		return *x.IndexOffset
+	}
+	return 0
+}
+
 // SchedulesListResponse carries the schedules.
 type SchedulesListResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -856,7 +866,9 @@ type SchedulesListResponse struct {
 	Schedules []*Schedule `protobuf:"bytes,1,rep,name=schedules,proto3" json:"schedules,omitempty"`
 	// The one project they belong to, with its directory resolved as ScheduleProject describes. Unset when the list covers
 	// every project.
-	Project       *ScheduleProject `protobuf:"bytes,2,opt,name=project,proto3" json:"project,omitempty"`
+	Project *ScheduleProject `protobuf:"bytes,2,opt,name=project,proto3" json:"project,omitempty"`
+	// With index_offset, the total number in this caller's scope before pagination.
+	IndexTotal    *int64 `protobuf:"varint,3,opt,name=index_total,json=indexTotal,proto3,oneof" json:"index_total,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -903,6 +915,13 @@ func (x *SchedulesListResponse) GetProject() *ScheduleProject {
 		return x.Project
 	}
 	return nil
+}
+
+func (x *SchedulesListResponse) GetIndexTotal() int64 {
+	if x != nil && x.IndexTotal != nil {
+		return *x.IndexTotal
+	}
+	return 0
 }
 
 // SchedulesGetRequest names a schedule and the page of runs to read.
@@ -1646,14 +1665,19 @@ const file_orrery_v1_schedules_proto_rawDesc = "" +
 	"\toverrides\x18\x06 \x01(\v2\x1c.orrery.v1.ScheduleOverridesR\toverrides\x12\x0e\n" +
 	"\x02id\x18\a \x01(\tR\x02id\"J\n" +
 	"\x17SchedulesCreateResponse\x12/\n" +
-	"\bschedule\x18\x01 \x01(\v2\x13.orrery.v1.ScheduleR\bschedule\"k\n" +
+	"\bschedule\x18\x01 \x01(\v2\x13.orrery.v1.ScheduleR\bschedule\"\xa4\x01\n" +
 	"\x14SchedulesListRequest\x124\n" +
 	"\aproject\x18\x01 \x01(\v2\x1a.orrery.v1.ScheduleProjectR\aproject\x12\x1d\n" +
 	"\n" +
-	"trim_ended\x18\x02 \x01(\bR\ttrimEnded\"\x80\x01\n" +
+	"trim_ended\x18\x02 \x01(\bR\ttrimEnded\x12&\n" +
+	"\findex_offset\x18\x03 \x01(\x03H\x00R\vindexOffset\x88\x01\x01B\x0f\n" +
+	"\r_index_offset\"\xb6\x01\n" +
 	"\x15SchedulesListResponse\x121\n" +
 	"\tschedules\x18\x01 \x03(\v2\x13.orrery.v1.ScheduleR\tschedules\x124\n" +
-	"\aproject\x18\x02 \x01(\v2\x1a.orrery.v1.ScheduleProjectR\aproject\"e\n" +
+	"\aproject\x18\x02 \x01(\v2\x1a.orrery.v1.ScheduleProjectR\aproject\x12$\n" +
+	"\vindex_total\x18\x03 \x01(\x03H\x00R\n" +
+	"indexTotal\x88\x01\x01B\x0e\n" +
+	"\f_index_total\"e\n" +
 	"\x13SchedulesGetRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1f\n" +
 	"\vruns_before\x18\x02 \x01(\x03R\n" +
@@ -1798,6 +1822,8 @@ func file_orrery_v1_schedules_proto_init() {
 		return
 	}
 	file_orrery_v1_schedules_proto_msgTypes[3].OneofWrappers = []any{}
+	file_orrery_v1_schedules_proto_msgTypes[8].OneofWrappers = []any{}
+	file_orrery_v1_schedules_proto_msgTypes[9].OneofWrappers = []any{}
 	file_orrery_v1_schedules_proto_msgTypes[12].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

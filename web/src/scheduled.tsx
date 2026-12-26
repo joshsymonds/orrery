@@ -94,15 +94,25 @@ function Detail({ schedule, client, book, onEdit, onOpenRun }: Omit<ScheduledPro
   // The read of an earlier page in flight, if any. A second press while it is in flight starts no second read.
   const paging = useRef<AbortController | null>(null);
 
-  // The list carries the newest run alone, and each list read brings a new schedule. The earlier runs are read again then,
-  // so one that has since finished, failed or needs the owner shows it.
+  // Refresh every visible page, including older runs that are still working.
+  const visible = useRef(older);
+  visible.current = older;
   useEffect(() => {
     if (schedule.runCount === 0n) return;
     const cancel = new AbortController();
-    void client.get({ id }, { signal: cancel.signal }).then(
-      ({ runs }) => { if (!cancel.signal.aborted) setOlder((previous) => merged(previous, runs)); },
-      () => { if (!cancel.signal.aborted) setNote("The earlier runs could not be read."); },
-    );
+    const through = visible.current.at(-1)?.number;
+    const refresh = async () => {
+      let before = 0n;
+      while (!cancel.signal.aborted) {
+        const { runs } = await client.get({ id, runsBefore: before }, { signal: cancel.signal });
+        if (cancel.signal.aborted || runs.length === 0) return;
+        setOlder((previous) => merged(previous, runs));
+        const last = runs.at(-1)!.number;
+        if (through === undefined || last <= through || (before !== 0n && last >= before)) return;
+        before = last;
+      }
+    };
+    void refresh().catch(() => { if (!cancel.signal.aborted) setNote("The earlier runs could not be read."); });
     return () => cancel.abort();
   }, [client, id, schedule]);
   useEffect(() => () => {

@@ -247,6 +247,10 @@ message SchedulesListRequest {
   // Set by the page's list of every project. It keeps the schedules still to run or paused, and the newest 20 that ended, by
   // creation. Other lists get every schedule. It is ignored when project is set.
   bool trim_ended = 2;
+
+  // Read a page of the index for schedule_list, starting at this zero-based offset.
+  // Active and paused schedules come before ended ones, newest first within each group.
+  optional int64 index_offset = 3;
 }
 
 // SchedulesListResponse carries the schedules.
@@ -257,6 +261,9 @@ message SchedulesListResponse {
   // The one project they belong to, with its directory resolved as ScheduleProject describes. Unset when the list covers
   // every project.
   ScheduleProject project = 2;
+
+  // With index_offset, the total number in this caller's scope before pagination.
+  optional int64 index_total = 3;
 }
 
 // SchedulesGetRequest names a schedule and the page of runs to read.

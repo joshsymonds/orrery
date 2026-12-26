@@ -1064,6 +1064,23 @@ func TestScheduleListTrimsEnded(t *testing.T) {
 	if kept != 3 || ended != scheduleRecentEnded {
 		t.Fatalf("trimmed list keeps %d open and %d ended, want 3 and %d", kept, ended, scheduleRecentEnded)
 	}
+	// The MCP index is scoped before ordering and paging, and offers every ended row.
+	rig.create(betaSession, &orreryv1.SchedulesCreateRequest{Timing: &orreryv1.ScheduleTiming{After: "10d"}})
+	seen := map[string]bool{}
+	for offset := int64(0); offset < int64(len(all.Schedules)); {
+		part, readErr := as(t.Context(), alphaSession, &orreryv1.SchedulesListRequest{IndexOffset: &offset}, rig.List)
+		if readErr != nil || part.GetIndexTotal() != int64(len(all.Schedules)) || len(part.Schedules) == 0 ||
+			len(part.Schedules) > scheduleRecentEnded {
+			t.Fatalf("page at %d: %v %v", offset, part, readErr)
+		}
+		for _, item := range part.Schedules {
+			if seen[item.Id] || open[item.Id] != (offset < int64(len(open))) {
+				t.Fatalf("wrong schedule at %d: %v", offset, item)
+			}
+			seen[item.Id] = true
+			offset++
+		}
+	}
 }
 
 // A run whose host does not answer is held up while it is tried, and a run on another host that comes due meanwhile starts

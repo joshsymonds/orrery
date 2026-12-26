@@ -2802,7 +2802,7 @@ Neither starts a second one.
 project's id answers `not_found`, as an unknown id does, and a caller whose claim cannot be verified gets nothing. The
 owner reaches every project, and a list with no project returns all of them, each naming its own. With `trim_ended` set,
 a list of every project keeps the schedules still to run or paused and the 20 newest that ended, by creation
-(`enginehost.trimEnded`). An unmanaged
+(`store.Store.RecentSchedules`). The MCP index reads one page at a time, with active and paused schedules first. An unmanaged
 conversation in a tmux pane is known by its pane. On another host, that host's node checks the caller as the controller
 checks its own (`hostrelay.VerifiedPaneHost`). The owner's shell outside tmux works on the controller only.
 

@@ -39,6 +39,14 @@ type ScheduleStore interface {
 	Schedule(ctx context.Context, id string) (store.Schedule, error)
 	ProjectSchedules(ctx context.Context, host, dir string) ([]store.Schedule, error)
 	AllSchedules(ctx context.Context) ([]store.Schedule, error)
+	RecentSchedules(ctx context.Context, recent int32) ([]store.Schedule, error)
+	ScheduleIndex(
+		ctx context.Context,
+		host, dir string,
+		every bool,
+		skip int64,
+		limit int32,
+	) ([]store.Schedule, int64, error)
 	PlannedSchedules(ctx context.Context) ([]store.Schedule, error)
 	ScheduleRuns(ctx context.Context, id string, before int64, limit int32) ([]store.ScheduleRun, error)
 	ScheduleRunOf(ctx context.Context, id, session string) (store.ScheduleRun, bool, error)

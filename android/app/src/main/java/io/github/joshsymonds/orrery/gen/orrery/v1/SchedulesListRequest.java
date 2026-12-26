@@ -129,6 +129,60 @@ public  final class SchedulesListRequest extends
     trimEnded_ = false;
   }
 
+  public static final int INDEX_OFFSET_FIELD_NUMBER = 3;
+  private long indexOffset_;
+  /**
+   * <pre>
+   * Read a page of the index for schedule_list, starting at this zero-based offset.
+   * Active and paused schedules come before ended ones, newest first within each group.
+   * </pre>
+   *
+   * <code>optional int64 index_offset = 3 [json_name = "indexOffset"];</code>
+   * @return Whether the indexOffset field is set.
+   */
+  @java.lang.Override
+  public boolean hasIndexOffset() {
+    return ((bitField0_ & 0x00000002) != 0);
+  }
+  /**
+   * <pre>
+   * Read a page of the index for schedule_list, starting at this zero-based offset.
+   * Active and paused schedules come before ended ones, newest first within each group.
+   * </pre>
+   *
+   * <code>optional int64 index_offset = 3 [json_name = "indexOffset"];</code>
+   * @return The indexOffset.
+   */
+  @java.lang.Override
+  public long getIndexOffset() {
+    return indexOffset_;
+  }
+  /**
+   * <pre>
+   * Read a page of the index for schedule_list, starting at this zero-based offset.
+   * Active and paused schedules come before ended ones, newest first within each group.
+   * </pre>
+   *
+   * <code>optional int64 index_offset = 3 [json_name = "indexOffset"];</code>
+   * @param value The indexOffset to set.
+   */
+  private void setIndexOffset(long value) {
+    bitField0_ |= 0x00000002;
+    indexOffset_ = value;
+  }
+  /**
+   * <pre>
+   * Read a page of the index for schedule_list, starting at this zero-based offset.
+   * Active and paused schedules come before ended ones, newest first within each group.
+   * </pre>
+   *
+   * <code>optional int64 index_offset = 3 [json_name = "indexOffset"];</code>
+   */
+  private void clearIndexOffset() {
+    bitField0_ = (bitField0_ & ~0x00000002);
+    indexOffset_ = 0L;
+  }
+
   public static io.github.joshsymonds.orrery.gen.orrery.v1.SchedulesListRequest parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -344,6 +398,62 @@ public  final class SchedulesListRequest extends
       return this;
     }
 
+    /**
+     * <pre>
+     * Read a page of the index for schedule_list, starting at this zero-based offset.
+     * Active and paused schedules come before ended ones, newest first within each group.
+     * </pre>
+     *
+     * <code>optional int64 index_offset = 3 [json_name = "indexOffset"];</code>
+     * @return Whether the indexOffset field is set.
+     */
+    @java.lang.Override
+    public boolean hasIndexOffset() {
+      return instance.hasIndexOffset();
+    }
+    /**
+     * <pre>
+     * Read a page of the index for schedule_list, starting at this zero-based offset.
+     * Active and paused schedules come before ended ones, newest first within each group.
+     * </pre>
+     *
+     * <code>optional int64 index_offset = 3 [json_name = "indexOffset"];</code>
+     * @return The indexOffset.
+     */
+    @java.lang.Override
+    public long getIndexOffset() {
+      return instance.getIndexOffset();
+    }
+    /**
+     * <pre>
+     * Read a page of the index for schedule_list, starting at this zero-based offset.
+     * Active and paused schedules come before ended ones, newest first within each group.
+     * </pre>
+     *
+     * <code>optional int64 index_offset = 3 [json_name = "indexOffset"];</code>
+     * @param value The indexOffset to set.
+     * @return This builder for chaining.
+     */
+    public Builder setIndexOffset(long value) {
+      copyOnWrite();
+      instance.setIndexOffset(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Read a page of the index for schedule_list, starting at this zero-based offset.
+     * Active and paused schedules come before ended ones, newest first within each group.
+     * </pre>
+     *
+     * <code>optional int64 index_offset = 3 [json_name = "indexOffset"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearIndexOffset() {
+      copyOnWrite();
+      instance.clearIndexOffset();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.SchedulesListRequest)
   }
   @java.lang.Override
@@ -363,10 +473,11 @@ public  final class SchedulesListRequest extends
             "bitField0_",
             "project_",
             "trimEnded_",
+            "indexOffset_",
           };
           java.lang.String info =
-              "\u0000\u0002\u0000\u0001\u0001\u0002\u0002\u0000\u0000\u0000\u0001\u1009\u0000\u0002" +
-              "\u0007";
+              "\u0000\u0003\u0000\u0001\u0001\u0003\u0003\u0000\u0000\u0000\u0001\u1009\u0000\u0002" +
+              "\u0007\u0003\u1002\u0001";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {
