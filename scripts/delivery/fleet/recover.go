@@ -46,6 +46,7 @@ func (h *host) recover(ctx context.Context, id string, d *decision) (any, error)
 		return nil, err
 	}
 	r.Decisions = append(r.Decisions, *d)
+	r.active().Window = len(r.Decisions)
 	err = h.store(r)
 	if err != nil {
 		return nil, err

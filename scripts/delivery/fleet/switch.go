@@ -136,9 +136,13 @@ type transition struct {
 	Output      string `json:"output,omitempty"`
 	Health      string `json:"health,omitempty"`
 	// After is what other hosts showed when this switch was last authorized. The probes learn it too.
-	After    []evidence `json:"after,omitempty"`
-	Baseline []check    `json:"baseline,omitempty"`
-	Checks   []check    `json:"checks,omitempty"`
+	After []evidence `json:"after,omitempty"`
+	// Window counts the decisions that the probes' next answers have to follow. Only a new decision changes it.
+	Window int `json:"window"`
+	// Asked is the baseline's question, saved before a probe first gets it.
+	Asked    *request `json:"asked,omitempty"`
+	Baseline []check  `json:"baseline,omitempty"`
+	Checks   []check  `json:"checks,omitempty"`
 	// Since is when the switch was confirmed or a new look was decided. Earlier evidence does not count.
 	Since   int64 `json:"since,omitempty"`
 	Settled int64 `json:"settled,omitempty"`
@@ -449,6 +453,10 @@ func (h *host) carry(ctx context.Context, r *receipt, t *transition, lock *os.Fi
 	}
 	if t.Phase == phaseIntent {
 		err := h.settleWrite(ctx, t)
+		if err == nil {
+			// The next supervisor has to ask the probes for the same evidence.
+			err = h.store(r)
+		}
 		if err != nil {
 			return err
 		}

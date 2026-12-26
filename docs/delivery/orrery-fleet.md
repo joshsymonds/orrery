@@ -94,8 +94,8 @@ The supervisor takes the host's activation lock and checks all of the following.
 - No other operation on this host is unsettled.
 - The host has the expected profile and running system.
 
-Baseline probes run after the first of these checks and before the intent. If one does not pass, or the host has none,
-nothing is written.
+Baseline probes run after the first of these checks and before the intent. The supervisor waits for one that is still
+`unknown` until the deadline. If one fails, or does not pass by then, or the host has none, nothing is written.
 
 ### What the receipt says
 
@@ -111,6 +111,7 @@ nothing is written.
 `switch.published` says that the host was observed to have the system, separately from `switch.health`. `activations`
 counts writes. `earlier` has each result that a decision replaced, so a later success does not hide a failure.
 `reconciled` means that the reply was lost and the host itself settled the question. No restart moves a deadline.
+`running` with `switch.asked` and no `switch.baseline` means that the baseline is still pending.
 
 **Restoration is automatic only when this host observed a failure itself**, and only with a `restore` permit for exactly
 these two systems. The failed system must still be in place, and the store must have a schema named in `storage`.
@@ -181,7 +182,8 @@ learns only this from standard input:
 ```json
 {
   "phase": "health", "operation": "v0.97.0-ultraviolet", "host": "ultraviolet",
-  "package": "/nix/store/…-orrery-0.0.0", "revision": "…", "since": 1798200310000, "deadline": 1798200600000,
+  "package": "/nix/store/…-orrery-0.0.0", "revision": "…",
+  "window": 0, "since": 1798200310000, "deadline": 1798200600000,
   "rollout": "v0.97.0",
   "after": [{
     "host": "vermissian", "operation": "v0.97.0-vermissian",
@@ -195,7 +197,7 @@ It exits with 0 and prints the verdict, also when the verdict is `failed` or `un
 ```json
 {
   "phase": "health", "operation": "v0.97.0-ultraviolet", "host": "ultraviolet",
-  "package": "/nix/store/…-orrery-0.0.0", "revision": "…", "deadline": 1798200600000,
+  "package": "/nix/store/…-orrery-0.0.0", "revision": "…", "window": 0, "deadline": 1798200600000,
   "outcome": "passed", "detail": "Recovered the receipt of a fresh command", "observed": 1798200342000
 }
 ```
@@ -209,13 +211,23 @@ always the one that runs:
 | `health` | After the switch was confirmed, until the deadline | The new version | The new version | When the switch was confirmed |
 | `restored` | After a restoration was confirmed | The earlier version | The earlier version | When it was confirmed |
 
-- `passed` is evidence. `failed` is a contradiction and ends the wait. `unknown` is tried again until the deadline.
-- A verdict counts only if it repeats the phase, operation, host, package, revision and deadline of the question, and
-  was observed between `since` and `deadline`. **Any other verdict is missing evidence**, whatever it says. So is another
-  exit code or no answer. In `baseline` everything but `passed` refuses the switch at once.
-- A restart keeps `since` and the deadline of `health` and `restored`. The decision `verify` sets both anew under the
-  same operation. A restoration has its own deadline.
-- `baseline` can be asked again after a restart, but never once the write has begun. A resumed switch asks none.
+- `passed` is evidence. `failed` is a contradiction and ends the wait. `unknown` is asked again until the deadline. This
+  is the same in all three phases.
+- A verdict counts only if it repeats the phase, operation, host, package, revision, `window` and deadline of the
+  question, and was observed between `since` and `deadline`. **Any other verdict is missing evidence**, whatever it says.
+  So is another exit code or no answer.
+- **`window` tells a new look from a repeated question.** It belongs to one rollout, host, operation and phase. It is 0
+  until somebody decides about the operation. A decision to verify, resume or restore sets it to the number of
+  decisions in the receipt, so it only grows and can skip numbers. Two windows can have the same `since` and `deadline`.
+  A verdict without a `window` is for window 0. A window permits nothing.
+- Within one window the question never changes, not by one byte. The supervisor saves it before it asks, and repeats it
+  after an `unknown`, a lost answer, a restart or a repeated decision. So a probe can begin its command once and find it
+  again, and can refuse a different question for a window that it knows.
+- In `baseline`, `after` stays as it was at the first question. The supervisor still reads the canary, the authority, the
+  holds and the host again after the baseline has passed, and the write needs all of them.
+- `baseline` can be asked again after a restart, but never once the write has begun. A resumed switch asks none. A
+  restoration has its own deadline.
+- The baseline and the health check share the operation's deadline. A slow baseline leaves less time for the other.
 - The receipt keeps each `outcome`, `detail` and `observed` time in `switch.baseline` and `switch.checks`.
 
 **What the controller's probe can rely on.** Its `baseline` comes after the canary was found healthy and before anything
@@ -261,10 +273,13 @@ that can be killed and cut off. The simulated Nix, Attic, systemd and ssh log ev
 | `singleton` | Singleton | 1 build, 1 push, 1 fetch, 1 system per host and 1 switch per host, also after every request was repeated |
 | `authority` | Authority, QueuedPermit | 0 switches when permission is denied, ends or is held after the intent, or expires in the queue. 1 with permission |
 | `distribution` | Distribution | 0 switches for a missing entry, another hash, another package or an unaccepted diff. 1 fetch and 1 system build after a reconnection |
-| `canary-recovery` | StaleCanary, RestartAfterEffect, RestartBeforeEffect, PermittedRestoration, RestorationRefused, RecoveryDecision, EarlierFailure | A stale canary blocks the controller, also after a healthy receipt. A failure stays on record after a later look passes. A lost result is recovered with 1 switch. A half done one waits for a decision |
+| `canary-recovery` | StaleCanary, RestartAfterEffect, RestartBeforeEffect, PermittedRestoration, RestorationRefused, RecoveryDecision, EarlierFailure, Windows | A stale canary blocks the controller, also after a healthy receipt. A failure stays on record after a later look passes. A lost result is recovered with 1 switch. A half done one waits for a decision. Each decision gets a new look, also at a restored host and with an unchanged deadline. A repeated decision or a restart gets none |
 | `published-pin` | PublishedPin | The controller is at risk, also while unreachable, until the configuration goes back |
-| `promotion` | Promotion, Handoff, DeadlineSurvives, ProbeOwner | Of nine cases only the healthy one promotes. Four of the others have a verdict that says `passed` for another phase, operation, revision or time. A canary of another rollout or package and a host without probes stop the switch. The controller's baseline runs after the canary is healthy and before the write, and learns which canary it was. A restart keeps the deadline. Probes run below the provisioned service, also when the controller that asked was killed. Below the controller they establish nothing |
+| `promotion` | Promotion, BaselineRestart, BaselineRecheck, Handoff, DeadlineSurvives, ProbeOwner | Of twelve cases only the two healthy ones promote. A baseline that is pending first and passes later gives 1 switch. One that fails later or stays pending until the deadline gives 0. Supervisors that were lost during the baseline, or with its answer, are replaced by one that asks exactly the same. 0 switches when a hold, the end of the grant, a changed canary or a changed host comes while the baseline is pending. Four of the others have a verdict that says `passed` for another phase, operation, revision or time. A canary of another rollout or package and a host without probes stop the switch. The controller's baseline runs after the canary is healthy and before the write, and learns which canary it was. A restart keeps the deadline. Probes run below the provisioned service, also when the controller that asked was killed. Below the controller they establish nothing |
 | `outage` | Outage, Partition, WatchRequired | 1 test and 1 alert for one incident. A partition with a valid restore permit restores nothing |
+
+The simulated probe keeps the first question of each window. It refuses another one and repeats what it decided. The
+real probe has not been run with this helper.
 
 Before the helper existed, every journey failed. Later, single guards were removed one at a time to see a journey fail.
 
