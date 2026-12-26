@@ -122,6 +122,7 @@ Name that `step` when several change the same resource: without it the write wai
 | `after` | Transitions that must be confirmed and healthy. They, and whatever replaced them, are read again just before the dispatch, and probed again unless their health was judged in that same pass. |
 | `step` | The step of the plan that this carries out. It has to change every resource of `changes`. |
 | `probes` | Health checks by read-only commands |
+| `told` | A read-only command that prints `told` when an independent watch already told the owner of a stop. It is asked before the owner is paged, with the `ORRERY_…` variables of the operation. The incident is then recorded without a page. No answer within 15 seconds, or any other, pages the owner. |
 | `replaces` | The refused or incomplete transitions that this one continues, as a list. The old intents stay on record. If the host of an old command still watches over it, that watch ends first. |
 | `restores` | The confirmed transition that this one undoes. It may replace only exactly what that one left, and put back only what that one replaced. Another state is an operation of its own. |
 | `reverses` | The confirmed transition that this one undoes by a new state, after others have built on it |

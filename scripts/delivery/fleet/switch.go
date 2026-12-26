@@ -338,7 +338,8 @@ func (h *host) checkRequest(ctx context.Context, o operation) (preparation, erro
 	if err := o.Permit.check(); err != nil {
 		return none, err
 	}
-	if h.Controller && o.Watch == nil && o.Supervised == "" {
+	// An operation whose systems are the same one cannot write, so nobody has to watch it.
+	if h.Controller && o.Previous != o.Desired && o.Watch == nil && o.Supervised == "" {
 		return none, refuse(
 			"%s runs the controller, so its switch needs an armed watch or has to be supervised by the owner", h.name)
 	}

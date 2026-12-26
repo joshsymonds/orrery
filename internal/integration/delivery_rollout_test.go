@@ -580,7 +580,8 @@ func TestRolloutAdapterRefusals(t *testing.T) {
 		config,
 	)
 	refuses("the permit has expired", "op-1", canary, time.Now(), "switch", "r", config)
-	refuses("has switched canary as op-1", "op-3", canary, soon, "switch", "r", config)
+	// The host never heard of that operation, so a replacement can take the name of the rollout over, and it back.
+	refuses("the permit has expired", "op-3", canary, time.Now(), "switch", "r", config)
 	s.wantEffects(t, map[string]int{"switch": 0})
 
 	// A permit that ended before the host took the operation over can be given again. After that the operation is only
@@ -610,6 +611,7 @@ func TestRolloutAdapterRefusals(t *testing.T) {
 	if !named {
 		t.Fatalf("no switch of %v has the incident of its own attempt", records)
 	}
+	refuses("has switched canary as op-1", "op-3", canary, soon, "switch", "r", config)
 	reads(next, "read", "host", fleetCanary)
 	s.wantEffects(t, map[string]int{"build": 3, "push": 1, "switch canary": 1, "switch controller": 0})
 	reads("healthy", "healthy", "r", fleetCanary)
@@ -618,6 +620,23 @@ func TestRolloutAdapterRefusals(t *testing.T) {
 		string(asked) != want {
 		t.Fatalf("the evidence asked for is %q, want %q", asked, want)
 	}
+
+	// Another rollout finds the package on the canary. Its supervisor examines what runs, writes nothing, and the
+	// controller's switch can follow it. A package that the host does not run is not adopted.
+	reads("", "healthy", "present", fleetCanary)
+	refuses("has not switched canary", "op-4", change("service", fleetController, old, next), soon,
+		"--after", fleetCanary, "switch", "present", config)
+	reads("", "healthy", "present", fleetController, "--adopt", config)
+	for range 2 {
+		reads("healthy", "healthy", "present", fleetCanary, "--adopt", config)
+	}
+	reads("healthy", "healthy", "present", fleetCanary)
+	refuses("needs an armed watch", "op-4", change("service", fleetController, old, next), soon,
+		"--after", fleetCanary, "switch", "present", config)
+	refuses("has not switched canary", "op-5", change("service", fleetCanary, next, old), soon,
+		"restore", "present", "1")
+	s.wantEffects(t, map[string]int{"build": 3, "push": 1, "switch canary": 1, "switch controller": 0})
+
 	// A probe that exits 1 without its verdict crashed, which is missing evidence. Only a printed failure contradicts.
 	writeFile(t, probe, "#!/bin/sh\necho lost; exit 1\n", 0o700)
 	reads("", "healthy", "r", fleetCanary)
@@ -645,18 +664,26 @@ func TestRolloutHealthAndTold(t *testing.T) {
 case "$*" in
 "on watcher watch-status op-9-stopped-0") echo '{"request":{"incident":"op-9/stopped/0"},"notification":{"delivered":true,"receipt":"inbox-1"}}' ;;
 "on watcher watch-status op-9-stopped-1") echo '{"request":{"incident":"op-9/stopped/1"},"notification":{"delivered":false}}' ;;
+"on watcher watch-status op-1-stopped-0") cat `+quoted(filepath.Join(dir, "watch.json"))+` ;;
 "on canary status op-1") cat `+quoted(status)+` ;;
+"on canary recover op-1")
+  decision=$(cat)
+  if [ -n "$decision" ]; then echo "$decision" >>`+quoted(filepath.Join(dir, "decisions"))+`; cp `+
+		quoted(filepath.Join(dir, "looked.json"))+` `+quoted(status)+`; touch `+quoted(filepath.Join(dir, "fresh"))+`; fi
+  cat `+quoted(status)+` ;;
 *) echo '{"outcome":"error"}'; exit 1 ;;
 esac
 `, 0o700)
-	writeFile(t, probe, "#!/bin/sh\necho 'verdict pass'\n", 0o700)
+	writeFile(t, probe, "#!/bin/sh\n[ -e "+quoted(filepath.Join(dir, "stale"))+" ] && [ ! -e "+
+		quoted(filepath.Join(dir, "fresh"))+" ] || echo 'verdict pass'\n", 0o700)
 	// The record of the canary's switch, as the adapter keeps it for rollout r.
 	sum := sha256.Sum256([]byte("r\x00canary"))
 	record := filepath.Join(dir, "state", "switches", hex.EncodeToString(sum[:])+".json")
 	if err := os.MkdirAll(filepath.Dir(record), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, record, `{"id":"op-1"}`, 0o600)
+	later := time.Now().Add(time.Hour).UnixMilli()
+	writeFile(t, record, fmt.Sprintf(`{"id":"op-1","incident":"op-1/stopped/0","deadline":%d}`, later), 0o600)
 	bindings, err := json.Marshal(fields{
 		"state": filepath.Join(dir, "state"), "seconds": 60,
 		"fleet": []string{fleet},
@@ -707,6 +734,54 @@ esac
 	setStatus("not json")
 	health(0, "")
 
+	// The probe's pass counts until the window's deadline. After that the supervisor takes a new look, once. A window
+	// that is still open, or an operation that has just ended without an answer, is left alone.
+	decisions := filepath.Join(dir, "decisions")
+	writeFile(t, filepath.Join(dir, "stale"), "", 0o600)
+	writeFile(t, filepath.Join(dir, "looked.json"),
+		fmt.Sprintf(`{"outcome":"healthy","switch":{"window":1,"deadline":%d},"decisions":[{"id":"a"}]}`, later), 0o600)
+	now := time.Now().UnixMilli()
+	setStatus(fmt.Sprintf(`{"outcome":"healthy","switch":{"window":0,"deadline":%d}}`, later))
+	health(0, "")
+	setStatus(fmt.Sprintf(`{"outcome":"unknown","switch":{"window":0,"deadline":%d}}`, now-1000))
+	health(0, "")
+	if _, statErr := os.Stat(decisions); !os.IsNotExist(statErr) {
+		t.Fatalf("a look was asked for too early: %v", statErr)
+	}
+	setStatus(fmt.Sprintf(`{"outcome":"healthy","switch":{"window":0,"deadline":%d}}`, now-1000))
+	health(0, "healthy")
+	health(0, "healthy")
+	asked, err := os.ReadFile(decisions)
+	if err != nil || strings.Count(string(asked), "\n") != 1 || !strings.Contains(string(asked), `"action": "verify"`) {
+		t.Fatalf("the looks asked for are %q (%v), want one", asked, err)
+	}
+
+	// The host goes on with an operation after an answered stop, and keeps the watch it was accepted with. What that
+	// watch reports from then on is the next incident. What it reported before is not.
+	watch := func(at int64) {
+		writeFile(t, filepath.Join(dir, "watch.json"), fmt.Sprintf(
+			`{"request":{"incident":"op-1/stopped/0"},"notification":{"delivered":true,"receipt":"r","at":%d}}`, at), 0o600)
+	}
+	tells := func(want string) {
+		t.Helper()
+		if code, out := run(good, "op-1/stopped/1", "told", "watcher"); code != 0 || out != want {
+			t.Errorf("told: exit %d with %q, want 0 with %q", code, out, want)
+		}
+	}
+	watch(later)
+	tells("")
+	cmd := exec.CommandContext(t.Context(), adapter, "--bindings", good, "switch", "r", "config")
+	cmd.Env = []string{
+		"PATH=" + os.Getenv("PATH"), "ORRERY_OPERATION=op-1", "ORRERY_INCIDENT=op-1/stopped/1", "ORRERY_START_BY=1",
+		`ORRERY_CHANGES=[{"kind":"service","id":"canary","expect":"a","desired":"b"}]`,
+	}
+	if out, runErr := cmd.CombinedOutput(); runErr != nil {
+		t.Fatalf("the operation was not found again: %v %s", runErr, out)
+	}
+	tells("told")
+	watch(now - 1000)
+	tells("")
+
 	// told names the incident only when a watching host's receipt says that the watch reached the owner.
 	if code, out := run(good, "op-9/stopped/0", "told", "unreachable", "watcher"); code != 0 || out != "told" {
 		t.Errorf("told: exit %d with %q, want 0 and told", code, out)
@@ -737,7 +812,8 @@ func TestRolloutRetriesRefusedRestoration(t *testing.T) {
 	writeFile(t, fleet, `#!/bin/sh
 case "$*" in
 "on canary status op-1") cat `+quoted(status)+` ;;
-"on canary recover op-1") { echo "$*"; cat; echo; } >>`+quoted(log)+` ; echo '{"outcome":"accepted"}' ;;
+"on canary recover op-1") { echo "$*"; cat; echo; } >>`+quoted(log)+`
+  echo '{"outcome":"restored"}' >`+quoted(status)+`; echo '{"outcome":"accepted"}' ;;
 *) echo '{"outcome":"error"}'; exit 1 ;;
 esac
 `, 0o700)

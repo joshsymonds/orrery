@@ -151,6 +151,7 @@ A settled operation takes a decision, which is carried out once per `id`:
 | `verify` | `deadline` | Looks again. Never writes, and never leads to an automatic restoration |
 | `resume` | `deadline`, `permit` | Finishes a failed or half done switch |
 | `restore` | `restore`, as in an operation | Goes back to the previous system |
+| `settle` | `deadline` | Decides an `uncertain` switch from a reading of the host, and writes nothing. If the host runs the new system with its profile, the switch is confirmed and the probes decide in a new window. If it runs the previous system with its profile, the switch is `refused`. Any other state needs `resume` or `restore` |
 
 A recovery decision does not ask the `authority` command, because that may be part of what failed. Its permit, a hold and
 root access to the host are the limits.
@@ -166,6 +167,9 @@ unless the receiver confirms it. Give it a later deadline than the operation, so
 | `notified` | The owner was told once, with the last confirmed state and the recovery command |
 | `transferred` | Orrery's inbox already had the incident, or `watch-disarm` handed it over |
 | `reconciled` | The host was read again. `final` has its outcome |
+
+After a settled outcome of a host that answered, the watch keeps asking the inbox for `graceMillis` of `fleet.json`, two
+minutes by default, before it pages the owner. A silent host is still reported at the deadline.
 
 The watch can only read. Silence is reported as `unknown`. Each look, and each ask of the inbox, is bounded to one minute,
 so a host that never answers cannot keep the deadline alert from being tried. It repeats a delivery that failed, always under the same ID.
@@ -235,7 +239,8 @@ always the one that runs:
 - **`window` tells a new look from a repeated question.** It belongs to one rollout, host, operation and phase. It is 0
   until somebody decides about the operation. A decision to verify, resume or restore sets it to the number of
   decisions in the receipt, so it only grows and can skip numbers. Two windows can have the same `since` and `deadline`.
-  A verdict without a `window` is for window 0. A window permits nothing.
+  A verdict without a `window` is for window 0. A window permits nothing. A retry of a refused operation under the same
+  identity asks the next window.
 - Within one window the question never changes, not by one byte. The supervisor saves it before it asks, and repeats it
   after an `unknown`, a lost answer, a restart or a repeated decision. So a probe can begin its command once and find it
   again, and can refuse a different question for a window that it knows.
@@ -278,33 +283,42 @@ operation of this helper. It reads the `ORRERY_*` variables, and `ORRERY_START_B
 | `switch ROLLOUT CONFIG [--after HOST]… [--watch HOST]` | `service:HOST`, from the revision that runs to the accepted one | `prepare`, arms the watch if one is named, `switch`, and waits for the supervisor |
 | `restore ROLLOUT SCHEMA…` | `service:HOST`, back | `recover` with a `restore`. Its action is `restore`, which no other permission covers |
 | `read host HOST`, `read cache CONFIG` | Nothing | The revision that the host's processes run, or that the cache holds for a configuration |
-| `healthy ROLLOUT HOST` | Nothing | `healthy` or `restored` if both the supervisor and the recorded probe verdict say so |
+| `healthy ROLLOUT HOST [--adopt CONFIG [--after HOST]…]` | Nothing | `healthy` or `restored` if both the supervisor and the recorded probe verdict say so |
 | `told HOST...` | Nothing | `told` if a watching host's receipt says that the incident's alert was delivered. See the notes below |
 
 - `distribute` sends its `permit` with `package`. A push begins only while that permit holds, so a long build cannot push
   late. A package that is already cached needs no push.
 - `CONFIG` is a `configRef`, and `ROLLOUT` a name that the Shipper chooses. One rollout switches a host once. A new attempt
-  after a failure needs another name, because the probe begins a new comparison with it. A watch that the receiver
-  refuses arms nothing, so its attempt never began and its name is free again. Any other stop before the host takes the
-  switch, such as an expired permit, keeps the name. The same ID may still be given again.
-- Exit codes: 3 is a definite stop, after which nothing was written. A stop that may have left a write or a supervisor
-  under way exits 75, and so does an error that the adapter did not expect. The engine reads 75 as unknown and the writes
-  may continue.
+  after a failure needs another name, because the probe begins a new comparison with it. An attempt that stopped before
+  the host was asked, such as by an expired permit or a refused watch, leaves the name to another operation. The same
+  operation may still be given again.
+- **A host can run the accepted package before its turn**, for example after an ordinary switch. `healthy … --adopt CONFIG`
+  has its supervisor examine what runs, with the baseline and every probe, and a later `--after` accepts that evidence.
+  The operation names one system as the earlier and the desired one, so it can write nothing and needs no watch. The
+  `authority` command is asked as for a switch. A host that runs the package in another system than `CONFIG`
+  gives stays unknown, and so does one without the package that `distribute` recorded.
+- Exit codes: 0 is a result, and 3 a definite stop, after which nothing was written. A stop that may have left a write or
+  a supervisor under way exits 75, and so does an error that the adapter did not expect. The engine reads 75 as unknown
+  and the writes may continue.
 - The operation keeps Orrery's identity on the host. A repeated call finds it, and so does a controller that replaced
   itself. `orrery-fleet … status operation-…` shows it while the controller is down.
 - `healthy` asks for the evidence of exactly this operation and its latest window. An earlier pass, or one of another
   rollout, does not count. It exits 1 only for a contradiction that the helper reported, or a probe that printed
   `verdict fail`. Anything else exits 0 and prints nothing, which the engine reads as unknown. That includes a probe or
   helper that crashed, an unreadable answer, and an activation that complained while the supervisor kept a healthy
-  system (`failed` with `switch.health` healthy). The last one restores nothing. The probe's pass counts until the
-  operation's deadline, so a check long after the switch needs a new `verify` first.
+  system (`failed` with `switch.health` healthy). The last one restores nothing.
+- The probe's pass counts until the deadline of its window. A `healthy` after that decides a `verify` on the host and waits
+  for the new look, so a grant that came late does not stop the rollout. An operation that ended without an answer gets a
+  new look in the same way, from a minute after its deadline. Such a look can find a failure, which then counts.
 - `told HOST...` is read-only. With `ORRERY_INCIDENT` it asks each watching host, through `watch-status`, whether the
   watch of that incident delivered its alert, and prints `told` when a receipt says so. It prints nothing and exits 0
-  otherwise, including when a host is unreachable. The engine asks it before it pages the owner.
+  otherwise, including when a host is unreachable. The engine asks it before it pages the owner if the operation names
+  it as [`told`](guarded-operations.md#a-transition). Both routes can still page in the seconds in which neither has a record yet.
 - `switch` ends when the supervisor has settled. The plan's probe therefore needs no `retrySeconds`. Give the transition a
   `deadlineSeconds` that is longer than `seconds` in the bindings.
 - The watch uses the key of the incident that Orrery would raise, so the owner hears of a stopped switch once.
-  Orrery names it in `ORRERY_INCIDENT`. After an answered stop the next attempt has a new key and a new watch.
+  Orrery names it in `ORRERY_INCIDENT`. After an answered stop the next attempt has a new key and a new watch. If the
+  host already has the operation, it keeps its first watch, and `told` reads what that one reports from then on.
 - Calling a stopped attempt again keeps the deadline it was given, so the watch it armed still matches. Once that deadline
   has passed, the call stops and asks for another rollout name. A retry that answers the stop gets a deadline of its own.
 - `--bindings` may be given once. A second one, in either spelling or as an abbreviation, stops the helper, so that a

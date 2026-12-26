@@ -7,6 +7,7 @@
     orrery-rollout --bindings FILE restore ROLLOUT SCHEMA...   puts that host's earlier system back
     orrery-rollout --bindings FILE read host HOST|cache CONFIG
     orrery-rollout --bindings FILE healthy ROLLOUT HOST        whether the host's supervisor and the probe found it healthy
+        [--adopt CONFIG [--after HOST]...]                     also a host that ran the package of CONFIG before the rollout
     orrery-rollout --bindings FILE told HOST...                whether a watching host reports the watch of this incident as delivered
 
 distribute, switch and restore carry out the operation that the controller describes in its ORRERY_* variables, and no
@@ -130,6 +131,11 @@ class Rollout:
 
     def switched(self, rollout, host):
         """The one request with which a rollout switched a host, and so the operation whose evidence counts."""
+        request = self.planned(rollout, host)
+        return request if request and not request.get("unsent") else None
+
+    def planned(self, rollout, host):
+        """The same request, also while the host was never asked to take it."""
         path = self.record("switches", rollout, host)
         return json.loads(path.read_text()) if path.exists() else None
 
@@ -153,11 +159,22 @@ def switch(run, operation, words):
     if words.supervised and words.supervised not in run.supervised:
         raise Stop(f"the owner has not approved {words.supervised!r} to attend a switch without its watch: "
                    "the bindings name only " + json.dumps(run.supervised))
-    request = run.switched(rollout, host)
+    request = run.planned(rollout, host)
+    unsent = request.pop("unsent", False) if request else False
     if request and request["id"] != operation.id:
-        raise Stop(f"{rollout} has switched {host} as {request['id']}. Name another rollout for a new attempt")
+        if not unsent:
+            raise Stop(f"{rollout} has switched {host} as {request['id']}. Name another rollout for a new attempt")
+        # That operation stopped before the host heard of it, so the rollout goes on with this one.
+        if request.get("watch"):
+            run.attempt("on", request["watch"]["host"], "watch-disarm", request["watch"]["id"])
+        request = None
     if request:
         receipt = run.attempt("on", host, "status", operation.id)
+        if receipt["outcome"] != "refused" and request["incident"] != operation.incident:
+            # The host keeps the watch that the operation was accepted with. What that reports from now on is the next stop.
+            path = run.record("retries", operation.incident)
+            if not path.exists():
+                save(path, {"incident": request["incident"], "since": int(time.time() * 1000)})
         if receipt["outcome"] == "offline":
             # The switch may have been stored before its answer was lost. The same request finds that operation, or
             # stores it now. A refusal then means that nothing was stored.
@@ -197,9 +214,9 @@ def switch(run, operation, words):
     if words.watch:
         request["watch"] = {"host": words.watch, "id": watch}
     record = run.record("switches", rollout, host)
-    save(record, request)
-    # A watch that the receiver refused was never armed, and the host has not seen the switch, so the attempt never began
-    # and its rollout name stays free. Any other stop keeps the record: a standing or unknown watch keeps its deadline.
+    save(record, request | {"unsent": True})
+    # Until the host is asked, another operation may take the name of the rollout over. This one keeps its deadline, which a
+    # standing or unknown watch has too. A watch that the receiver refused was never armed and leaves nothing.
     if words.watch:
         armed = run.ask("on", words.watch, "watch-arm", request={
             "id": watch, "incident": request["incident"], "host": host, "operation": operation.id,
@@ -208,6 +225,7 @@ def switch(run, operation, words):
             record.unlink(missing_ok=True)
             raise Stop(f"the watch on {words.watch} is {armed['outcome']}: {armed.get('reason', '')}")
     operation.in_time()
+    save(record, request)
     answer = run.attempt("on", host, "switch", request=request)
     if answer["outcome"] == "refused":
         # A refusal writes nothing, and the watch of a refused switch disarms itself.
@@ -236,7 +254,7 @@ def settled(run, host, request):
 def restore(run, operation, rollout, schemas):
     host, before, after = operation.only(SERVICE)
     request = run.switched(rollout, host)
-    if not request or request["package"]["revision"] != before:
+    if not request or request.pop("adopted", False) or request["package"]["revision"] != before:
         raise Stop(f"{rollout} has not switched {host} to {before}")
     if not schemas:
         raise Stop("name each store schema that the earlier system can open")
@@ -281,13 +299,71 @@ def read(run, what, name):
     return package["revision"]
 
 
-def healthy(run, rollout, host):
+def adopt(run, rollout, host, config, after):
+    """Has the host's supervisor examine a package that it already runs, under an operation that can write nothing: its
+    earlier and its desired system are the same one, and the host refuses any other. Gives the operation's request, or
+    nothing while the host cannot be examined like that."""
+    record = run.record("switches", rollout, host)
+    request = run.switched(rollout, host)
+    if not request:
+        package = run.package(config)
+        if not package or run.ask("on", host, "observe")["now"].get("revision") != package["revision"]:
+            return None
+        end = time.time() + run.seconds
+        prepared = run.until(
+            lambda: run.ask("on", host, "prepare", request={"configRef": config, "package": package, "accept": ""}),
+            lambda a: a["outcome"] not in ("pending", "offline", "running"), end)
+        if prepared["outcome"] != "installed" or prepared["previous"] != prepared["desired"]:
+            return None
+        name = "adopt-" + hashlib.sha256("\0".join((rollout, host)).encode()).hexdigest()[:32]
+        end = int(time.time() + run.seconds) * 1000
+        request = {
+            "id": name, "rollout": rollout, "incident": name, "host": host, "package": package,
+            "previous": prepared["previous"], "desired": prepared["desired"],
+            "diff": (prepared.get("diff") or {}).get("digest", ""), "deadline": end,
+            "permit": {"id": name, "expires": end}, "after": [earlier(run, rollout, h) for h in after]}
+        save(record, request | {"adopted": True})
+    request.pop("adopted", None)
+    # A repeated request finds the same operation. One that the host refused may be asked again with a new deadline.
+    if run.attempt("on", host, "switch", request=request)["outcome"] == "refused" or \
+            settled(run, host, request)["outcome"] == "refused":
+        record.unlink(missing_ok=True)
+        return None
+    return request
+
+
+def healthy(run, rollout, host, words):
     """Says healthy only for what the supervisor and the probe found about this very operation in its latest window. Prints
     nothing while that is not known, which Orrery reads as unknown. A contradiction ends with 1."""
     request = run.switched(rollout, host)
+    if words.adopt and (not request or request.get("adopted")):
+        request = adopt(run, rollout, host, words.adopt, words.after)
     if not request:
         return ""
     receipt = run.attempt("on", host, "status", request["id"])
+    found = verdict(run, rollout, host, request, receipt)
+    if found or not aged(receipt):
+        return found
+    # The last window has ended, and what was seen in it says little about now. A new look changes nothing on the host.
+    end = int(time.time() + run.seconds) * 1000
+    asked = run.attempt("on", host, "recover", request["id"], request={
+        "id": f"{request['id']}.look.{len(receipt.get('decisions') or []) + 1}", "action": "verify", "deadline": end})
+    if asked["outcome"] == "refused":
+        return ""
+    return verdict(run, rollout, host, request, settled(run, host, request | {"deadline": end}))
+
+
+def aged(receipt):
+    """Whether the window in which the supervisor settled is over. An operation that has just ended without an answer is
+    not looked at again by itself."""
+    restored = receipt["outcome"] in ("restored", "restoration-unknown")
+    end = (receipt.get("restoration" if restored else "switch") or {}).get("deadline")
+    late = {"healthy": 0, "restored": 0, "unknown": GRACE, "restoration-unknown": GRACE}.get(receipt["outcome"])
+    return bool(end) and late is not None and time.time() > end / 1000 + late
+
+
+def verdict(run, rollout, host, request, receipt):
+    """What the supervisor and the probe say together about one receipt."""
     outcome = receipt["outcome"]
     if outcome in ("running", "offline", "unknown", "restoration-unknown"):
         return ""
@@ -316,14 +392,21 @@ def told(run, hosts):
     incident = os.environ.get("ORRERY_INCIDENT", "")
     if not incident:
         return ""
+    names, retry = [(incident, 0)], run.record("retries", incident)
+    if retry.exists():
+        # The host went on with an operation that an earlier incident's watch looks after.
+        kept = json.loads(retry.read_text())
+        names.append((kept["incident"], kept["since"]))
     for host in hosts:
-        try:
-            record = run.ask("on", host, "watch-status", incident.replace("/", "-"))
-        except Exception:  # Unreachable or unreadable: not told. Nothing is raised for the engine to page on.
-            continue
-        notice = record.get("notification") or {}
-        if (record.get("request") or {}).get("incident") == incident and notice.get("delivered") and notice.get("receipt"):
-            return "told"
+        for name, since in names:
+            try:
+                record = run.ask("on", host, "watch-status", name.replace("/", "-"))
+            except Exception:  # Unreachable or unreadable: not told. Nothing is raised for the engine to page on.
+                continue
+            notice = record.get("notification") or {}
+            if (record.get("request") or {}).get("incident") == name and notice.get("delivered") and \
+                    notice.get("receipt") and notice.get("at", 0) >= since:
+                return "told"
     return ""
 
 
@@ -337,7 +420,7 @@ def answer(words, bindings):
     if words.command == "read":
         return read(run, *given)
     if words.command == "healthy":
-        return healthy(run, *given)
+        return healthy(run, *given, words)
     operation = Operation()
     if words.command == "distribute":
         return distribute(run, operation, *given)
@@ -353,10 +436,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
                                      allow_abbrev=False)
     parser.add_argument("--bindings", required=True, type=pathlib.Path, help="the host's approved bindings")
-    parser.add_argument("--after", action="append", default=[], metavar="HOST", help="a host that this rollout switched first")
+    parser.add_argument("--after", action="append", default=[], metavar="HOST", help="a host that this rollout switched or adopted first")
     parser.add_argument("--watch", metavar="HOST", help="where the independent watch of a controller's switch runs")
     parser.add_argument("--supervised", metavar="WHO", help="a decision to attend a controller's switch, which the bindings must name")
     parser.add_argument("--accept", metavar="DIGEST", help="an unexpected system change that somebody has accepted")
+    parser.add_argument("--adopt", metavar="CONFIG", help="with healthy: examine a host that already runs this package")
     parser.add_argument("command", choices=["distribute", "switch", "restore", "read", "healthy", "told"])
     parser.add_argument("arguments", nargs="*")
     words = parser.parse_intermixed_args()
