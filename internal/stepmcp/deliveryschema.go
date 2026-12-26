@@ -85,7 +85,7 @@ func deliveryRequired() map[protoreflect.Name][]string {
 		"ShippingRelation":     {reasonField},
 		"RolloutDecision":      {reasonField},
 		"GuidanceRefresh":      {reasonField},
-		"GuidanceQuery":        {"repository"},
+		"GuideRequest":        {"repository"},
 		"ReleasePlan":          {"outcome", "steps", "claims"},
 		"PlanStep":             {"id", "action", "resources"},
 		"ReleaseClaim":         {"id", "expected"},
@@ -110,7 +110,7 @@ func deliveryRequired() map[protoreflect.Name][]string {
 // deliveryNotes returns the descriptions of the fields whose names do not say enough, by message and field.
 func deliveryNotes() map[protoreflect.FullName]string {
 	const proposal = "orrery.engine.v1.DesignSubmission."
-	const query = "orrery.engine.v1.GuidanceQuery."
+	const query = "orrery.engine.v1.GuideRequest."
 	const audience = "orrery.engine.v1.Audience"
 
 	return map[protoreflect.FullName]string{

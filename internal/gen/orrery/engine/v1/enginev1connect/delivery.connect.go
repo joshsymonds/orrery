@@ -58,7 +58,7 @@ type DeliveryClient interface {
 	Act(context.Context, *connect.Request[v1.ActRequest]) (*connect.Response[v1.ActResponse], error)
 	Inspect(context.Context, *connect.Request[v1.InspectRequest]) (*connect.Response[v1.InspectResponse], error)
 	// For the owner, who needs no Design to read or propose a guide.
-	Guide(context.Context, *connect.Request[v1.GuidanceQuery]) (*connect.Response[v1.GuidanceReading], error)
+	Guide(context.Context, *connect.Request[v1.GuideRequest]) (*connect.Response[v1.GuideResponse], error)
 }
 
 // NewDeliveryClient constructs a client for the orrery.engine.v1.Delivery service. By default, it
@@ -96,7 +96,7 @@ func NewDeliveryClient(httpClient connect.HTTPClient, baseURL string, opts ...co
 			connect.WithSchema(deliveryMethods.ByName("Inspect")),
 			connect.WithClientOptions(opts...),
 		),
-		guide: connect.NewClient[v1.GuidanceQuery, v1.GuidanceReading](
+		guide: connect.NewClient[v1.GuideRequest, v1.GuideResponse](
 			httpClient,
 			baseURL+DeliveryGuideProcedure,
 			connect.WithSchema(deliveryMethods.ByName("Guide")),
@@ -111,7 +111,7 @@ type deliveryClient struct {
 	control *connect.Client[v1.ControlRequest, v1.ControlResponse]
 	act     *connect.Client[v1.ActRequest, v1.ActResponse]
 	inspect *connect.Client[v1.InspectRequest, v1.InspectResponse]
-	guide   *connect.Client[v1.GuidanceQuery, v1.GuidanceReading]
+	guide   *connect.Client[v1.GuideRequest, v1.GuideResponse]
 }
 
 // Agree calls orrery.engine.v1.Delivery.Agree.
@@ -135,7 +135,7 @@ func (c *deliveryClient) Inspect(ctx context.Context, req *connect.Request[v1.In
 }
 
 // Guide calls orrery.engine.v1.Delivery.Guide.
-func (c *deliveryClient) Guide(ctx context.Context, req *connect.Request[v1.GuidanceQuery]) (*connect.Response[v1.GuidanceReading], error) {
+func (c *deliveryClient) Guide(ctx context.Context, req *connect.Request[v1.GuideRequest]) (*connect.Response[v1.GuideResponse], error) {
 	return c.guide.CallUnary(ctx, req)
 }
 
@@ -146,7 +146,7 @@ type DeliveryHandler interface {
 	Act(context.Context, *connect.Request[v1.ActRequest]) (*connect.Response[v1.ActResponse], error)
 	Inspect(context.Context, *connect.Request[v1.InspectRequest]) (*connect.Response[v1.InspectResponse], error)
 	// For the owner, who needs no Design to read or propose a guide.
-	Guide(context.Context, *connect.Request[v1.GuidanceQuery]) (*connect.Response[v1.GuidanceReading], error)
+	Guide(context.Context, *connect.Request[v1.GuideRequest]) (*connect.Response[v1.GuideResponse], error)
 }
 
 // NewDeliveryHandler builds an HTTP handler from the service implementation. It returns the path on
@@ -223,7 +223,7 @@ func (UnimplementedDeliveryHandler) Inspect(context.Context, *connect.Request[v1
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.engine.v1.Delivery.Inspect is not implemented"))
 }
 
-func (UnimplementedDeliveryHandler) Guide(context.Context, *connect.Request[v1.GuidanceQuery]) (*connect.Response[v1.GuidanceReading], error) {
+func (UnimplementedDeliveryHandler) Guide(context.Context, *connect.Request[v1.GuideRequest]) (*connect.Response[v1.GuideResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.engine.v1.Delivery.Guide is not implemented"))
 }
 

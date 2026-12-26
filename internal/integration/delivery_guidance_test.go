@@ -49,7 +49,7 @@ func (p *deliveryProject) commits(t *testing.T, files map[string]string) {
 }
 
 // guide asks the owner's CLI, which needs no Design.
-func (p *deliveryProject) guide(t *testing.T, query fields) *v1.GuidanceReading {
+func (p *deliveryProject) guide(t *testing.T, query fields) *v1.GuideResponse {
 	t.Helper()
 	query["repository"] = p.repo
 	input, err := json.Marshal(query)
@@ -58,7 +58,7 @@ func (p *deliveryProject) guide(t *testing.T, query fields) *v1.GuidanceReading 
 	}
 	got := runCommand(t, "orrery", string(input), p.env, "delivery", "guide")
 	wantExit(t, got, 0)
-	r := new(v1.GuidanceReading)
+	r := new(v1.GuideResponse)
 	if err = protojson.Unmarshal([]byte(got.stdout), r); err != nil {
 		t.Fatalf("read guide: %s (%v)", got.stdout, err)
 	}
@@ -83,9 +83,9 @@ func TestConversationGuide(t *testing.T) {
 	daemon := p.startOrreryd(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	d := p.conversation(t, "Learn how we deploy this project to production. Show me what you still need.")
-	ask := func(query fields) *v1.GuidanceReading {
+	ask := func(query fields) *v1.GuideResponse {
 		query["repository"] = p.repo
-		r := new(v1.GuidanceReading)
+		r := new(v1.GuideResponse)
 		body := d.run(t, fields{"tool": "delivery_guide", "input": query}, true)
 		if err := protojson.Unmarshal([]byte(body), r); err != nil {
 			t.Fatalf("%s: %v", body, err)

@@ -81,16 +81,16 @@ func (f *deliveryFake) Control(
 }
 
 func (f *deliveryFake) Guide(
-	_ context.Context, req *connect.Request[v1.GuidanceQuery],
-) (*connect.Response[v1.GuidanceReading], error) {
+	_ context.Context, req *connect.Request[v1.GuideRequest],
+) (*connect.Response[v1.GuideResponse], error) {
 	if err := f.record("Guide", req.Msg, req.Header()); err != nil {
 		return nil, err
 	}
 	return connect.NewResponse(guideAnswer()), nil
 }
 
-func guideAnswer() *v1.GuidanceReading {
-	return &v1.GuidanceReading{Proposal: &v1.GuideProposal{Path: ".orrery/delivery.md", Patch: "+# Delivery\n"}}
+func guideAnswer() *v1.GuideResponse {
+	return &v1.GuideResponse{Proposal: &v1.GuideProposal{Path: ".orrery/delivery.md", Patch: "+# Delivery\n"}}
 }
 
 func (f *deliveryFake) Act(
@@ -236,7 +236,7 @@ func ownerOperations() []ownerOperation {
 		{
 			verb: "guide", method: "Guide",
 			input:   `{"repository":"/srv/app","revision":"feature","proposal":"# Delivery"}`,
-			request: &v1.GuidanceQuery{Repository: "/srv/app", Revision: "feature", Proposal: "# Delivery"},
+			request: &v1.GuideRequest{Repository: "/srv/app", Revision: "feature", Proposal: "# Delivery"},
 			answer:  guideAnswer(),
 		},
 	}

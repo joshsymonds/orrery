@@ -374,7 +374,7 @@ Subcommands:
 - `orrery delivery agree|control|guide|inspect` makes one call of the `orrery.engine.v1.Delivery` service on the session socket, for the owner. It reads the request as one JSON object on stdin in protobuf's JSON form, where empty stdin is `{}`, and prints the response in the same form on one line (`cmd/orrery.runDelivery`, `stepmcp.CallDelivery`).
   - It refuses to run while `ORRERY_SESSION` is set, before anything is sent, and exits 1. The controller also checks the socket peer and session ancestry.
   - An unknown operation, an extra argument, an unknown or repeated field, a second `action`, or an `agree` or `control` without an `operationId` exits 2, and nothing is sent. A refusal from `orreryd` exits 1 with its message.
-  - `guide` takes a `GuidanceQuery` and needs no Design. See [Release guidance](delivery/shipping-guidance.md#for-the-owner-and-a-director).
+  - `guide` takes a `GuideRequest` and needs no Design. See [Release guidance](delivery/shipping-guidance.md#for-the-owner-and-a-director).
   - An `Unavailable` answer is retried with the same request for up to `rpcretry.Window`, 60 seconds. The service recognises a repeated mutation by its `operationId`.
   - Owner control accepts an approved `environment`, `retryChecks` and `stopBatch`. Inspect `environment`, `batch` or `attempt` for conditions and evidence. See [project environments and durable execution](delivery/durable-execution.md) for the CLI, trust boundary and upgrade rules.
   - Owner control accepts `shipping` for release timing, `rollout` for a stopped rollout, and a `grant` that expires or revokes. Inspect `shipping` for the repository's release queue. See [shipping across Designs](delivery/shipping.md).

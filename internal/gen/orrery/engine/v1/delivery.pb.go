@@ -5593,7 +5593,7 @@ func (x *GuidanceRefresh) GetReassess() []string {
 }
 
 // Reads the instructions of a project without a Release. It writes nothing.
-type GuidanceQuery struct {
+type GuideRequest struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
 	Repository string                 `protobuf:"bytes,1,opt,name=repository,proto3" json:"repository,omitempty"`
 	// The branch or revision to compare with the integration branch.
@@ -5607,20 +5607,20 @@ type GuidanceQuery struct {
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *GuidanceQuery) Reset() {
-	*x = GuidanceQuery{}
+func (x *GuideRequest) Reset() {
+	*x = GuideRequest{}
 	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *GuidanceQuery) String() string {
+func (x *GuideRequest) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*GuidanceQuery) ProtoMessage() {}
+func (*GuideRequest) ProtoMessage() {}
 
-func (x *GuidanceQuery) ProtoReflect() protoreflect.Message {
+func (x *GuideRequest) ProtoReflect() protoreflect.Message {
 	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -5632,54 +5632,54 @@ func (x *GuidanceQuery) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use GuidanceQuery.ProtoReflect.Descriptor instead.
-func (*GuidanceQuery) Descriptor() ([]byte, []int) {
+// Deprecated: Use GuideRequest.ProtoReflect.Descriptor instead.
+func (*GuideRequest) Descriptor() ([]byte, []int) {
 	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{47}
 }
 
-func (x *GuidanceQuery) GetRepository() string {
+func (x *GuideRequest) GetRepository() string {
 	if x != nil {
 		return x.Repository
 	}
 	return ""
 }
 
-func (x *GuidanceQuery) GetRevision() string {
+func (x *GuideRequest) GetRevision() string {
 	if x != nil {
 		return x.Revision
 	}
 	return ""
 }
 
-func (x *GuidanceQuery) GetIntegration() string {
+func (x *GuideRequest) GetIntegration() string {
 	if x != nil {
 		return x.Integration
 	}
 	return ""
 }
 
-func (x *GuidanceQuery) GetInclude() []string {
+func (x *GuideRequest) GetInclude() []string {
 	if x != nil {
 		return x.Include
 	}
 	return nil
 }
 
-func (x *GuidanceQuery) GetProposal() string {
+func (x *GuideRequest) GetProposal() string {
 	if x != nil {
 		return x.Proposal
 	}
 	return ""
 }
 
-func (x *GuidanceQuery) GetPath() string {
+func (x *GuideRequest) GetPath() string {
 	if x != nil {
 		return x.Path
 	}
 	return ""
 }
 
-type GuidanceReading struct {
+type GuideResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Guidance      *ReleaseGuidance       `protobuf:"bytes,1,opt,name=guidance,proto3" json:"guidance,omitempty"`
 	Proposal      *GuideProposal         `protobuf:"bytes,2,opt,name=proposal,proto3" json:"proposal,omitempty"`
@@ -5687,20 +5687,20 @@ type GuidanceReading struct {
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *GuidanceReading) Reset() {
-	*x = GuidanceReading{}
+func (x *GuideResponse) Reset() {
+	*x = GuideResponse{}
 	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *GuidanceReading) String() string {
+func (x *GuideResponse) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*GuidanceReading) ProtoMessage() {}
+func (*GuideResponse) ProtoMessage() {}
 
-func (x *GuidanceReading) ProtoReflect() protoreflect.Message {
+func (x *GuideResponse) ProtoReflect() protoreflect.Message {
 	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -5712,19 +5712,19 @@ func (x *GuidanceReading) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use GuidanceReading.ProtoReflect.Descriptor instead.
-func (*GuidanceReading) Descriptor() ([]byte, []int) {
+// Deprecated: Use GuideResponse.ProtoReflect.Descriptor instead.
+func (*GuideResponse) Descriptor() ([]byte, []int) {
 	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{48}
 }
 
-func (x *GuidanceReading) GetGuidance() *ReleaseGuidance {
+func (x *GuideResponse) GetGuidance() *ReleaseGuidance {
 	if x != nil {
 		return x.Guidance
 	}
 	return nil
 }
 
-func (x *GuidanceReading) GetProposal() *GuideProposal {
+func (x *GuideResponse) GetProposal() *GuideProposal {
 	if x != nil {
 		return x.Proposal
 	}
@@ -8114,7 +8114,7 @@ type ReadDesignRequest struct {
 	DesignId      string                 `protobuf:"bytes,1,opt,name=design_id,json=designId,proto3" json:"design_id,omitempty"`
 	Part          string                 `protobuf:"bytes,2,opt,name=part,proto3" json:"part,omitempty"`
 	Id            string                 `protobuf:"bytes,3,opt,name=id,proto3" json:"id,omitempty"`
-	Guidance      *GuidanceQuery         `protobuf:"bytes,120,opt,name=guidance,proto3" json:"guidance,omitempty"`
+	Guidance      *GuideRequest          `protobuf:"bytes,120,opt,name=guidance,proto3" json:"guidance,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -8170,7 +8170,7 @@ func (x *ReadDesignRequest) GetId() string {
 	return ""
 }
 
-func (x *ReadDesignRequest) GetGuidance() *GuidanceQuery {
+func (x *ReadDesignRequest) GetGuidance() *GuideRequest {
 	if x != nil {
 		return x.Guidance
 	}
@@ -8184,7 +8184,7 @@ type ReadDesignResponse struct {
 	Diff          string                 `protobuf:"bytes,3,opt,name=diff,proto3" json:"diff,omitempty"`
 	Designs       []string               `protobuf:"bytes,4,rep,name=designs,proto3" json:"designs,omitempty"`
 	Guidance      []*ReleaseGuidance     `protobuf:"bytes,120,rep,name=guidance,proto3" json:"guidance,omitempty"`
-	Reading       *GuidanceReading       `protobuf:"bytes,121,opt,name=reading,proto3" json:"reading,omitempty"`
+	Reading       *GuideResponse         `protobuf:"bytes,121,opt,name=reading,proto3" json:"reading,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -8254,7 +8254,7 @@ func (x *ReadDesignResponse) GetGuidance() []*ReleaseGuidance {
 	return nil
 }
 
-func (x *ReadDesignResponse) GetReading() *GuidanceReading {
+func (x *ReadDesignResponse) GetReading() *GuideResponse {
 	if x != nil {
 		return x.Reading
 	}
@@ -14016,8 +14016,8 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x10\n" +
 	"\x03use\x18\x03 \x01(\tR\x03use\x12\x12\n" +
 	"\x04text\x18\x04 \x01(\tR\x04text\x12\x1a\n" +
-	"\breassess\x18\x05 \x03(\tR\breassess\"\xb7\x01\n" +
-	"\rGuidanceQuery\x12\x1e\n" +
+	"\breassess\x18\x05 \x03(\tR\breassess\"\xb6\x01\n" +
+	"\fGuideRequest\x12\x1e\n" +
 	"\n" +
 	"repository\x18\x01 \x01(\tR\n" +
 	"repository\x12\x1a\n" +
@@ -14025,8 +14025,8 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\vintegration\x18\x03 \x01(\tR\vintegration\x12\x18\n" +
 	"\ainclude\x18\x04 \x03(\tR\ainclude\x12\x1a\n" +
 	"\bproposal\x18\x05 \x01(\tR\bproposal\x12\x12\n" +
-	"\x04path\x18\x06 \x01(\tR\x04path\"\x8d\x01\n" +
-	"\x0fGuidanceReading\x12=\n" +
+	"\x04path\x18\x06 \x01(\tR\x04path\"\x8b\x01\n" +
+	"\rGuideResponse\x12=\n" +
 	"\bguidance\x18\x01 \x01(\v2!.orrery.engine.v1.ReleaseGuidanceR\bguidance\x12;\n" +
 	"\bproposal\x18\x02 \x01(\v2\x1f.orrery.engine.v1.GuideProposalR\bproposal\"u\n" +
 	"\rGuideProposal\x12\x12\n" +
@@ -14320,19 +14320,19 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\arefusal\x18\x06 \x01(\tR\arefusal\x12?\n" +
 	"\vpublication\x18d \x01(\x0e2\x1d.orrery.engine.v1.PublicationR\vpublication\"R\n" +
 	"\x15SubmitDesignsResponse\x129\n" +
-	"\aresults\x18\x01 \x03(\v2\x1f.orrery.engine.v1.DesignReceiptR\aresults\"\x91\x01\n" +
+	"\aresults\x18\x01 \x03(\v2\x1f.orrery.engine.v1.DesignReceiptR\aresults\"\x90\x01\n" +
 	"\x11ReadDesignRequest\x12\x1b\n" +
 	"\tdesign_id\x18\x01 \x01(\tR\bdesignId\x12\x12\n" +
 	"\x04part\x18\x02 \x01(\tR\x04part\x12\x0e\n" +
-	"\x02id\x18\x03 \x01(\tR\x02id\x12;\n" +
-	"\bguidance\x18x \x01(\v2\x1f.orrery.engine.v1.GuidanceQueryR\bguidance\"\x8a\x02\n" +
+	"\x02id\x18\x03 \x01(\tR\x02id\x12:\n" +
+	"\bguidance\x18x \x01(\v2\x1e.orrery.engine.v1.GuideRequestR\bguidance\"\x88\x02\n" +
 	"\x12ReadDesignResponse\x120\n" +
 	"\x06design\x18\x01 \x01(\v2\x18.orrery.engine.v1.DesignR\x06design\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\x03R\aversion\x12\x12\n" +
 	"\x04diff\x18\x03 \x01(\tR\x04diff\x12\x18\n" +
 	"\adesigns\x18\x04 \x03(\tR\adesigns\x12=\n" +
-	"\bguidance\x18x \x03(\v2!.orrery.engine.v1.ReleaseGuidanceR\bguidance\x12;\n" +
-	"\areading\x18y \x01(\v2!.orrery.engine.v1.GuidanceReadingR\areading\"\x9c\x04\n" +
+	"\bguidance\x18x \x03(\v2!.orrery.engine.v1.ReleaseGuidanceR\bguidance\x129\n" +
+	"\areading\x18y \x01(\v2\x1f.orrery.engine.v1.GuideResponseR\areading\"\x9c\x04\n" +
 	"\rProjectRecipe\x12#\n" +
 	"\rbinding_hosts\x18P \x03(\tR\fbindingHosts\x12#\n" +
 	"\rcommand_hosts\x18Q \x03(\tR\fcommandHosts\x12\x1a\n" +
@@ -14896,13 +14896,13 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\x1bDESIGN_DECISION_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15DESIGN_DECISION_DRAFT\x10\x01\x12\x19\n" +
 	"\x15DESIGN_DECISION_AGREE\x10\x02\x12\x19\n" +
-	"\x15DESIGN_DECISION_START\x10\x032\x85\x03\n" +
+	"\x15DESIGN_DECISION_START\x10\x032\x82\x03\n" +
 	"\bDelivery\x12H\n" +
 	"\x05Agree\x12\x1e.orrery.engine.v1.AgreeRequest\x1a\x1f.orrery.engine.v1.AgreeResponse\x12N\n" +
 	"\aControl\x12 .orrery.engine.v1.ControlRequest\x1a!.orrery.engine.v1.ControlResponse\x12B\n" +
 	"\x03Act\x12\x1c.orrery.engine.v1.ActRequest\x1a\x1d.orrery.engine.v1.ActResponse\x12N\n" +
-	"\aInspect\x12 .orrery.engine.v1.InspectRequest\x1a!.orrery.engine.v1.InspectResponse\x12K\n" +
-	"\x05Guide\x12\x1f.orrery.engine.v1.GuidanceQuery\x1a!.orrery.engine.v1.GuidanceReading2\xc4\x01\n" +
+	"\aInspect\x12 .orrery.engine.v1.InspectRequest\x1a!.orrery.engine.v1.InspectResponse\x12H\n" +
+	"\x05Guide\x12\x1e.orrery.engine.v1.GuideRequest\x1a\x1f.orrery.engine.v1.GuideResponse2\xc4\x01\n" +
 	"\aDesigns\x12`\n" +
 	"\rSubmitDesigns\x12&.orrery.engine.v1.SubmitDesignsRequest\x1a'.orrery.engine.v1.SubmitDesignsResponse\x12W\n" +
 	"\n" +
@@ -14978,8 +14978,8 @@ var file_orrery_engine_v1_delivery_proto_goTypes = []any{
 	(*GuidanceDocument)(nil),      // 51: orrery.engine.v1.GuidanceDocument
 	(*GuidanceText)(nil),          // 52: orrery.engine.v1.GuidanceText
 	(*GuidanceRefresh)(nil),       // 53: orrery.engine.v1.GuidanceRefresh
-	(*GuidanceQuery)(nil),         // 54: orrery.engine.v1.GuidanceQuery
-	(*GuidanceReading)(nil),       // 55: orrery.engine.v1.GuidanceReading
+	(*GuideRequest)(nil),          // 54: orrery.engine.v1.GuideRequest
+	(*GuideResponse)(nil),         // 55: orrery.engine.v1.GuideResponse
 	(*GuideProposal)(nil),         // 56: orrery.engine.v1.GuideProposal
 	(*ReleasePlan)(nil),           // 57: orrery.engine.v1.ReleasePlan
 	(*PlanStep)(nil),              // 58: orrery.engine.v1.PlanStep
@@ -15179,8 +15179,8 @@ var file_orrery_engine_v1_delivery_proto_depIdxs = []int32{
 	52,  // 100: orrery.engine.v1.GuidanceDocument.effective:type_name -> orrery.engine.v1.GuidanceText
 	52,  // 101: orrery.engine.v1.GuidanceDocument.main:type_name -> orrery.engine.v1.GuidanceText
 	52,  // 102: orrery.engine.v1.GuidanceDocument.branch:type_name -> orrery.engine.v1.GuidanceText
-	50,  // 103: orrery.engine.v1.GuidanceReading.guidance:type_name -> orrery.engine.v1.ReleaseGuidance
-	56,  // 104: orrery.engine.v1.GuidanceReading.proposal:type_name -> orrery.engine.v1.GuideProposal
+	50,  // 103: orrery.engine.v1.GuideResponse.guidance:type_name -> orrery.engine.v1.ReleaseGuidance
+	56,  // 104: orrery.engine.v1.GuideResponse.proposal:type_name -> orrery.engine.v1.GuideProposal
 	58,  // 105: orrery.engine.v1.ReleasePlan.steps:type_name -> orrery.engine.v1.PlanStep
 	59,  // 106: orrery.engine.v1.ReleasePlan.claims:type_name -> orrery.engine.v1.ReleaseClaim
 	62,  // 107: orrery.engine.v1.ReleaseTransition.changes:type_name -> orrery.engine.v1.ReleaseChange
@@ -15238,10 +15238,10 @@ var file_orrery_engine_v1_delivery_proto_depIdxs = []int32{
 	2,   // 159: orrery.engine.v1.DesignReceipt.execution:type_name -> orrery.engine.v1.ExecutionIntent
 	0,   // 160: orrery.engine.v1.DesignReceipt.publication:type_name -> orrery.engine.v1.Publication
 	74,  // 161: orrery.engine.v1.SubmitDesignsResponse.results:type_name -> orrery.engine.v1.DesignReceipt
-	54,  // 162: orrery.engine.v1.ReadDesignRequest.guidance:type_name -> orrery.engine.v1.GuidanceQuery
+	54,  // 162: orrery.engine.v1.ReadDesignRequest.guidance:type_name -> orrery.engine.v1.GuideRequest
 	68,  // 163: orrery.engine.v1.ReadDesignResponse.design:type_name -> orrery.engine.v1.Design
 	50,  // 164: orrery.engine.v1.ReadDesignResponse.guidance:type_name -> orrery.engine.v1.ReleaseGuidance
-	55,  // 165: orrery.engine.v1.ReadDesignResponse.reading:type_name -> orrery.engine.v1.GuidanceReading
+	55,  // 165: orrery.engine.v1.ReadDesignResponse.reading:type_name -> orrery.engine.v1.GuideResponse
 	79,  // 166: orrery.engine.v1.ProjectRecipe.files:type_name -> orrery.engine.v1.ProjectFile
 	80,  // 167: orrery.engine.v1.ProjectRecipe.dependencies:type_name -> orrery.engine.v1.ProjectDependency
 	144, // 168: orrery.engine.v1.ProjectRecipe.bindings:type_name -> orrery.engine.v1.ProjectRecipe.BindingsEntry
@@ -15322,14 +15322,14 @@ var file_orrery_engine_v1_delivery_proto_depIdxs = []int32{
 	18,  // 243: orrery.engine.v1.Delivery.Control:input_type -> orrery.engine.v1.ControlRequest
 	33,  // 244: orrery.engine.v1.Delivery.Act:input_type -> orrery.engine.v1.ActRequest
 	40,  // 245: orrery.engine.v1.Delivery.Inspect:input_type -> orrery.engine.v1.InspectRequest
-	54,  // 246: orrery.engine.v1.Delivery.Guide:input_type -> orrery.engine.v1.GuidanceQuery
+	54,  // 246: orrery.engine.v1.Delivery.Guide:input_type -> orrery.engine.v1.GuideRequest
 	73,  // 247: orrery.engine.v1.Designs.SubmitDesigns:input_type -> orrery.engine.v1.SubmitDesignsRequest
 	76,  // 248: orrery.engine.v1.Designs.ReadDesign:input_type -> orrery.engine.v1.ReadDesignRequest
 	13,  // 249: orrery.engine.v1.Delivery.Agree:output_type -> orrery.engine.v1.AgreeResponse
 	19,  // 250: orrery.engine.v1.Delivery.Control:output_type -> orrery.engine.v1.ControlResponse
 	39,  // 251: orrery.engine.v1.Delivery.Act:output_type -> orrery.engine.v1.ActResponse
 	41,  // 252: orrery.engine.v1.Delivery.Inspect:output_type -> orrery.engine.v1.InspectResponse
-	55,  // 253: orrery.engine.v1.Delivery.Guide:output_type -> orrery.engine.v1.GuidanceReading
+	55,  // 253: orrery.engine.v1.Delivery.Guide:output_type -> orrery.engine.v1.GuideResponse
 	75,  // 254: orrery.engine.v1.Designs.SubmitDesigns:output_type -> orrery.engine.v1.SubmitDesignsResponse
 	77,  // 255: orrery.engine.v1.Designs.ReadDesign:output_type -> orrery.engine.v1.ReadDesignResponse
 	249, // [249:256] is the sub-list for method output_type

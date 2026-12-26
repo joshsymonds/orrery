@@ -167,7 +167,7 @@ func mustSupply(role, path string, message protoreflect.Name) string {
 		"PlanStep":             "id action resources",
 		"ReleaseClaim":         "id expected",
 		"ReleaseAssessment":    "claim standing explanation",
-		"GuidanceQuery":        "repository",
+		"GuideRequest":        "repository",
 		"DiscoveryGrant":       "candidate risk",
 		"Claim":                "failure anchor reproduce rating",
 		"ReviewRating":         "impact frequency reach persistence",
@@ -341,7 +341,7 @@ func deliveryRequests() map[string]proto.Message {
 		"delivery_act":     &v1.ActRequest{},
 		"delivery_inspect": &v1.InspectRequest{},
 		"delivery_submit":  &v1.SubmitDesignsRequest{},
-		"delivery_guide":   &v1.GuidanceQuery{},
+		"delivery_guide":   &v1.GuideRequest{},
 	}
 }
 

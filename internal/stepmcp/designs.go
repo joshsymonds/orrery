@@ -54,13 +54,13 @@ func conversationTools(set serverOptions) ([]Tool, error) {
 // guideTool reads and proposes a project's delivery guide. It calls ReadDesign, which every session that directs a
 // Design can reach from any host, and writes nothing.
 func guideTool(set serverOptions) (Tool, error) {
-	input, err := requestSchema(&v1.GuidanceQuery{}, "")
+	input, err := requestSchema(&v1.GuideRequest{}, "")
 	if err != nil {
 		return Tool{}, fmt.Errorf("read guide: %w", err)
 	}
 	read := func(
-		ctx context.Context, r *connect.Request[v1.GuidanceQuery],
-	) (*connect.Response[v1.GuidanceReading], error) {
+		ctx context.Context, r *connect.Request[v1.GuideRequest],
+	) (*connect.Response[v1.GuideResponse], error) {
 		res, callErr := set.designs.ReadDesign(ctx, connect.NewRequest(&v1.ReadDesignRequest{Guidance: r.Msg}))
 		if callErr != nil {
 			return nil, errors.Join(callErr)

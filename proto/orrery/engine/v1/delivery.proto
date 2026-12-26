@@ -9,7 +9,7 @@ service Delivery {
   rpc Act(ActRequest) returns (ActResponse);
   rpc Inspect(InspectRequest) returns (InspectResponse);
   // For the owner, who needs no Design to read or propose a guide.
-  rpc Guide(GuidanceQuery) returns (GuidanceReading);
+  rpc Guide(GuideRequest) returns (GuideResponse);
 }
 
 message Blueprint {
@@ -655,7 +655,7 @@ message GuidanceRefresh {
 }
 
 // Reads the instructions of a project without a Release. It writes nothing.
-message GuidanceQuery {
+message GuideRequest {
   string repository = 1;
   // The branch or revision to compare with the integration branch.
   string revision = 2;
@@ -666,7 +666,7 @@ message GuidanceQuery {
   string path = 6;
 }
 
-message GuidanceReading {
+message GuideResponse {
   ReleaseGuidance guidance = 1;
   GuideProposal proposal = 2;
 }
@@ -994,7 +994,7 @@ message ReadDesignRequest {
   string design_id = 1;
   string part = 2;
   string id = 3;
-  GuidanceQuery guidance = 120;
+  GuideRequest guidance = 120;
 }
 
 message ReadDesignResponse {
@@ -1003,7 +1003,7 @@ message ReadDesignResponse {
   string diff = 3;
   repeated string designs = 4;
   repeated ReleaseGuidance guidance = 120;
-  GuidanceReading reading = 121;
+  GuideResponse reading = 121;
 }
 
 // Values travel only on the private owner request and never enter a Design.

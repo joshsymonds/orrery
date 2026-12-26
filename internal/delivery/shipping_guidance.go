@@ -297,8 +297,8 @@ func (c *Controller) restoreGuidance(ctx context.Context, record string, g *v1.R
 // Guide reads or proposes a project's instructions for the owner.
 func (c *Controller) Guide(
 	ctx context.Context,
-	r *connect.Request[v1.GuidanceQuery],
-) (*connect.Response[v1.GuidanceReading], error) {
+	r *connect.Request[v1.GuideRequest],
+) (*connect.Response[v1.GuideResponse], error) {
 	if r.Header().Get(protocol.HeaderSession) != "" {
 		return nil, denied("read a guide with the delivery tools of this session")
 	}
@@ -315,7 +315,7 @@ func (c *Controller) Guide(
 // readGuide shows which instructions a Release of a revision would get, and
 // turns a proposed guide into a patch. It needs no Design, records nothing and
 // starts nothing.
-func readGuide(ctx context.Context, q *v1.GuidanceQuery) (*v1.GuidanceReading, error) {
+func readGuide(ctx context.Context, q *v1.GuideRequest) (*v1.GuideResponse, error) {
 	if !filepath.IsAbs(q.Repository) {
 		return nil, invalid("name the absolute path of a Git checkout on the controller")
 	}
@@ -325,7 +325,7 @@ func readGuide(ctx context.Context, q *v1.GuidanceQuery) (*v1.GuidanceReading, e
 	if err != nil {
 		return nil, invalid(err.Error())
 	}
-	out := &v1.GuidanceReading{Guidance: found}
+	out := &v1.GuideResponse{Guidance: found}
 	if strings.TrimSpace(q.Proposal) == "" {
 		return out, nil
 	}
