@@ -1580,15 +1580,13 @@ func TestOrrerydForgetsPaneOnSessionEnd(t *testing.T) {
 	pane := startPane(t, client, "sleep 300")
 	daemon, _, dir := startSummaryDaemon(t, name, gatedFakeClaudeScript)
 	session := startClaudeSession(t, client, dir, pane, dir)
-	session.appendTranscript(t, exampleTranscript)
 
-	// The busy entry starts the pane's summary run, which the fake holds, and the idle entry's request waits behind it.
-	// The session's end forgets the pane while the run is held, and the run is released only then, so it finishes for a
-	// forgotten pane.
-	session.setStatus(t, paneregistry.StatusBusy, "")
+	// The pane can show working before the summary has read the transcript. Wait for the fake to start
+	// before finishing the turn, so the idle request queues behind a run held through SessionEnd.
+	session.submitPrompt(t)
 	waitForOption(t, daemon, client, pane, protocol.OptionState, string(protocol.StateWorking))
-	session.appendTranscript(t, assistantTextLine(t, exampleLastMessage))
-	session.setStatus(t, paneregistry.StatusIdle, "")
+	fakeTool{dir: dir}.waitForStarted(t, 1)
+	session.finishTurn(t, exampleLastMessage)
 	waitForOption(t, daemon, client, pane, protocol.OptionState, string(protocol.StateDone))
 	session.end(t)
 	waitForOption(t, daemon, client, pane, protocol.OptionState, "")
