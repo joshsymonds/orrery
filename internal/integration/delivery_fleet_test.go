@@ -602,8 +602,9 @@ func TestDeliveryFleetDistribution(t *testing.T) {
 	s.publish(t).want(t, "ready", 0)
 
 	// A revision that would give the host another package is refused before anything is built.
-	s.evaluates(t, "2", fleetController, "1")
-	s.prepare(t, fleetController, pkg.Package, nil).want(t, "stopped", fleetStops).because(t, "orrery-1")
+	s.add(t, "3")
+	s.evaluates(t, "2", fleetController, "3")
+	s.prepare(t, fleetController, pkg.Package, nil).want(t, "stopped", fleetStops).because(t, "orrery-3")
 	s.evaluates(t, "2", fleetController, "2")
 	s.wantEffects(t, map[string]int{"build controller": 0})
 
