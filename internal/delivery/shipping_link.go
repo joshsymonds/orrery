@@ -502,7 +502,7 @@ var nextTime = regexp.MustCompile(` \(next at [^()]*\)`)
 // learned tells the Director of a member what changed about the shared Release.
 func (s *state) learned(batch string, k *v1.Candidate, before, next *v1.Release) {
 	switch {
-	case next.Released && !before.Released:
+	case next.Released && s.publicationOwed(k) && !s.expects(next):
 		s.publicationDone(k)
 	case before.Released && !next.Released && next.Failure == "" && s.owesPublication():
 		s.unpublished(k)

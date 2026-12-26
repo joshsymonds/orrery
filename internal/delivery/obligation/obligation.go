@@ -258,6 +258,9 @@ func member(d *v1.Design, m *v1.AudienceMember, work []string) *v1.ScopeMember {
 	out := &v1.ScopeMember{Member: m}
 	for _, id := range work {
 		for _, destination := range Destinations(m) {
+			if !meant(d, work, id, destination) {
+				continue
+			}
 			e := Holds(d, id, destination)
 			if e == nil {
 				if !slices.Contains(out.Awaits, id) {
@@ -270,6 +273,26 @@ func member(d *v1.Design, m *v1.AudienceMember, work []string) *v1.ScopeMember {
 	}
 	out.Confirmed = len(work) > 0 && len(out.Awaits) == 0
 	return out
+}
+
+// Owes reports whether the audience must have a Candidate's work at a destination.
+func Owes(d *v1.Design, candidate, destination string) bool {
+	work, _ := owing(d, nil)
+	return Needs(d, destination) && meant(d, work, candidate, destination)
+}
+
+// meant reports whether a Candidate's work belongs at a destination. One that was submitted for some destinations only
+// owes nothing elsewhere, as long as other work covers that place. A place that no work names lacks all of it.
+func meant(d *v1.Design, work []string, id, destination string) bool {
+	covers := func(id string) bool {
+		n := slices.IndexFunc(d.Candidates, func(k *v1.Candidate) bool { return k.Submission.GetId() == id })
+		if n < 0 {
+			return false
+		}
+		named := d.Candidates[n].Submission.GetDestinations()
+		return len(named) == 0 || slices.Contains(named, destination)
+	}
+	return covers(id) || !slices.ContainsFunc(work, covers)
 }
 
 // Holds returns the effect by which a destination has a Candidate's work, over every Release of it, or nil. A rollback

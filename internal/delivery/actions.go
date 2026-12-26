@@ -201,7 +201,7 @@ func (c *Controller) decision(
 		*v1.ActRequest_Transition:
 		return c.shippingAction(ctx, s, i, m, out)
 	default:
-		return s.judge(i, m)
+		return s.judge(ctx, i, m)
 	}
 	return denied("outside this role; ask the responsible party")
 }
@@ -262,7 +262,7 @@ func (c *Controller) deliverRelease(
 	}
 }
 
-func (s *state) judge(i *v1.Invocation, m *v1.ActRequest) error {
+func (s *state) judge(ctx context.Context, i *v1.Invocation, m *v1.ActRequest) error {
 	switch a := m.Action.(type) {
 	case *v1.ActRequest_Correct:
 		if i.Role == director || i.Role == reviewer && i.Consultation == "" {
@@ -270,7 +270,7 @@ func (s *state) judge(i *v1.Invocation, m *v1.ActRequest) error {
 		}
 	case *v1.ActRequest_Retain:
 		if i.Role == director {
-			return s.retain(a.Retain)
+			return s.retain(ctx, a.Retain)
 		}
 	case *v1.ActRequest_Fulfill:
 		if i.Role == director {

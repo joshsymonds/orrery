@@ -159,7 +159,7 @@ func (c *Controller) release(
 	if r.Execution == "" {
 		return c.prepareRelease(ctx, s, r, k)
 	}
-	if completed(r) && s.invocation(r.Execution).State == ended && s.publicationOwed(k) {
+	if completed(r) && !s.expects(r) && s.invocation(r.Execution).State == ended && s.publicationOwed(k) {
 		// The rollout went on after its Shipper had returned.
 		s.publicationDone(k)
 		if err := c.save(ctx, s); err != nil {

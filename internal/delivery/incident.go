@@ -584,7 +584,7 @@ func (s *state) tellDirector(i *v1.ReleaseIncident) {
 		return
 	}
 	for _, m := range i.Designs {
-		if m.Design == s.id && s.release(m.Candidate).GetReleased() {
+		if r := s.release(m.Candidate); m.Design == s.id && r.GetReleased() && !s.expects(r) {
 			return
 		}
 	}

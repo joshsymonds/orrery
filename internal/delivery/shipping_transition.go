@@ -150,7 +150,7 @@ func (c *Controller) reportOperations(ctx context.Context, s *state, candidate s
 		return nil
 	}
 	changed := s.answerOperations(r)
-	if k := s.candidate(candidate); operated(r) && completed(r) && s.publicationOwed(k) &&
+	if k := s.candidate(candidate); completed(r) && !s.expects(r) && s.publicationOwed(k) &&
 		s.invocation(r.Execution).GetState() == ended {
 		s.publicationDone(k)
 		changed = true

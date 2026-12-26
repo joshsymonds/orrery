@@ -366,9 +366,8 @@ func validateGrant(a *v1.AgreeRequest) error {
 	if a.Artifact == "." || strings.ContainsRune(a.Artifact, 0) {
 		return invalid("name a repository-relative executable")
 	}
-	if len(a.Destinations) > 0 && a.Profiles[shipper] == "" ||
-		slices.ContainsFunc(a.Destinations, isFile) && !filepath.IsLocal(a.Artifact) {
-		return invalid("publication requires a relative artifact and Shipper profile")
+	if slices.ContainsFunc(a.Destinations, isFile) && !filepath.IsLocal(a.Artifact) {
+		return invalid("to install a file, name its relative artifact")
 	}
 	seen := map[string]bool{}
 	for _, dest := range a.Destinations {

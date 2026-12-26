@@ -591,7 +591,7 @@ func (s *state) shippedBy(ctx context.Context, r *v1.Release, k *v1.Candidate, i
 		return
 	}
 	r.Released = true
-	if completed(r) {
+	if completed(r) && !s.expects(r) {
 		s.publicationDone(k)
 	}
 }
@@ -601,7 +601,7 @@ func (s *state) shippedBy(ctx context.Context, r *v1.Release, k *v1.Candidate, i
 func (s *state) published(r *v1.Release, k *v1.Candidate, execution string) {
 	r.Released = true
 	switch {
-	case !completed(r):
+	case !completed(r) || s.expects(r):
 	case s.publicationOwed(k):
 		s.publicationDone(k)
 	default:

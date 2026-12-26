@@ -305,18 +305,13 @@ func (s *state) grant(ctx context.Context, op string, g *v1.PublicationGrant, no
 		return invalid("name the authorized destinations")
 	}
 	a := s.agreement()
-	if err := validateGrant(
-		&v1.AgreeRequest{
-			Artifact: a.Artifact, Destinations: g.Destinations,
-			// This is what its Shipper runs with, whether anybody named that or not.
-			Profiles: map[string]string{shipper: profileFor(a, shipper)},
-		},
-	); err != nil {
+	if err := validateGrant(&v1.AgreeRequest{Artifact: a.Artifact, Destinations: g.Destinations}); err != nil {
 		return err
 	}
 	s.Grants = append(s.Grants, record)
 	if r := s.release(g.Candidate); s.owesPublication() && (r == nil || r.Discovery || !carried(s, r)) {
 		s.reach(ctx, k)
+		s.renew(s.release(g.Candidate), k)
 		return nil
 	} else if r != nil {
 		return s.regrant(ctx, r, k, g.Destinations)
@@ -325,6 +320,16 @@ func (s *state) grant(ctx context.Context, op string, g *v1.PublicationGrant, no
 		s.requestRelease(k, g.Destinations)
 	}
 	return nil
+}
+
+// renew carries on with a Release that nobody publishes any more, once the
+// owner granted again what it goes to.
+func (s *state) renew(r *v1.Release, k *v1.Candidate) {
+	if r == nil || routeless(r) || r.Released || r.Failure != "" || len(r.Destinations) == 0 || carried(s, r) ||
+		s.inLane() || live(s.invocation(r.Execution)) {
+		return
+	}
+	r.Execution = s.enqueue(shipper, accepted, k.Revision, subject(releaseKind, r.Candidate)).Id
 }
 
 func (s *state) regrant(ctx context.Context, r *v1.Release, k *v1.Candidate, destinations []string) error {
@@ -729,7 +734,7 @@ func (s *state) knownAccounting(sub *v1.Subject) bool {
 
 // retain records an explicit judgment about unchanged work. The Candidate,
 // Review and check observations keep the generations they actually examined.
-func (s *state) retain(a *v1.Accounting) error {
+func (s *state) retain(ctx context.Context, a *v1.Accounting) error {
 	if a.Subject.GetKind() == changeKind {
 		return s.retainChange(a)
 	}
@@ -760,6 +765,10 @@ func (s *state) retain(a *v1.Accounting) error {
 		s.contribution(ch)
 	}
 	s.offerRelease(k)
+	if r := s.release(k.Submission.Id); r != nil && !routeless(r) {
+		// The amendment can authorize or require other destinations.
+		s.reach(ctx, k)
+	}
 	return nil
 }
 

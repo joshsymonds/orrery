@@ -86,8 +86,7 @@ func (s *state) decideAudience(
 
 // authority lists where the records permit a Candidate to go. Only a Design
 // that states its scope adds a later grant to the earlier ones, because its
-// audience says separately who is owed. A grant within the earlier authority
-// narrows it.
+// audience says separately who is owed. There only a revocation takes away.
 func (s *state) authority(k *v1.Candidate) []string {
 	if k == nil {
 		return s.agreement().Destinations
@@ -101,17 +100,13 @@ func (s *state) authority(k *v1.Candidate) []string {
 		if g.Grant.Candidate != k.Submission.Id {
 			continue
 		}
-		named := func(d string) bool { return slices.Contains(g.Grant.Destinations, d) }
-		switch {
-		case g.Grant.Revoke:
-			out = slices.DeleteFunc(out, named)
-		case !slices.ContainsFunc(g.Grant.Destinations, func(d string) bool { return !slices.Contains(out, d) }):
-			out = slices.Clone(g.Grant.Destinations)
-		default:
-			for _, d := range g.Grant.Destinations {
-				if !slices.Contains(out, d) {
-					out = append(out, d)
-				}
+		if g.Grant.Revoke {
+			out = slices.DeleteFunc(out, func(d string) bool { return slices.Contains(g.Grant.Destinations, d) })
+			continue
+		}
+		for _, d := range g.Grant.Destinations {
+			if !slices.Contains(out, d) {
+				out = append(out, d)
 			}
 		}
 	}
@@ -198,7 +193,7 @@ func (s *state) share(r *v1.Release, recorded *rollout.State) (published bool, h
 	wanted := s.needed(r.Destinations)
 	switch {
 	case routeless(r):
-		wanted = s.resources()
+		wanted = s.owedResources(r.Candidate)
 	case operated(r) && recorded == nil:
 		// Only the receipts say what became of a batch of guarded operations.
 	case !s.owesPublication() || len(obligation.Members(s.Design)) == 0:
@@ -285,13 +280,15 @@ func (s *state) reach(ctx context.Context, k *v1.Candidate) {
 	r.Destinations = next
 	prior := s.invocation(r.Execution)
 	if live(prior) {
+		// Its Shipper publishes what the Release lacks now.
+		s.owesMore(r, k)
 		s.notify(prior.Id, r.Candidate, "destinations changed")
 		return
 	}
 	switch was := r.Released; {
 	case len(next) == 0:
 	case s.confirmed(ctx, r, ""):
-		if r.Released = true; !was {
+		if r.Released = true; !was && !s.expects(r) {
 			s.publicationDone(k)
 		}
 	default:
@@ -304,7 +301,11 @@ func (s *state) reach(ctx context.Context, k *v1.Candidate) {
 // owesMore takes back that a Release is complete, when something that it lacks is
 // required since.
 func (s *state) owesMore(r *v1.Release, k *v1.Candidate) bool {
-	if !r.GetReleased() || !slices.ContainsFunc(slices.Concat(r.Destinations, s.resources()), func(d string) bool {
+	if !r.GetReleased() {
+		return false
+	}
+	owed := slices.Concat(r.Destinations, s.owedResources(r.Candidate))
+	if !slices.ContainsFunc(owed, func(d string) bool {
 		return s.needs(d) && obligation.Holds(s.Design, r.Candidate, d) == nil
 	}) {
 		return false
@@ -326,6 +327,30 @@ func (s *state) reached(k *v1.Candidate, r *v1.Release) []string {
 	return out
 }
 
+// owedResources lists what the audience needs of one Candidate from guarded operations.
+func (s *state) owedResources(candidate string) []string {
+	return slices.DeleteFunc(s.resources(), func(d string) bool { return !obligation.Owes(s.Design, candidate, d) })
+}
+
+// expects reports a Release whose files are published while an operation of it still has to bring the audience a
+// resource. The Director judges both together.
+func (s *state) expects(r *v1.Release) bool {
+	if !s.owesPublication() || operated(r) {
+		return false
+	}
+	owed := s.owedResources(r.Candidate)
+	return slices.ContainsFunc(r.Transitions, func(t *v1.ReleaseTransition) bool {
+		if t.State == transitionDone || t.State == transitionReplaced {
+			return false
+		}
+		return slices.ContainsFunc(t.Changes, func(c *v1.ReleaseChange) bool {
+			resource := rollout.Resource{Kind: c.Kind, ID: c.Id}.Key()
+			return slices.Contains(owed, resource) &&
+				(t.State != transitionStopped || obligation.Holds(s.Design, r.Candidate, resource) == nil)
+		})
+	})
+}
+
 func live(i *v1.Invocation) bool { return i.GetState() == running || i.GetState() == queued }
 
 // unpublished returns the Changes of a Candidate to the work that awaits it.
@@ -339,14 +364,22 @@ func (s *state) unpublished(k *v1.Candidate) {
 
 // investigate starts one Shipper that looks for a route for work that is owed
 // and cannot be published yet. Its Release names no destination, so nothing
-// can be written under it. Work accepted meanwhile reaches the same Shipper.
+// can be written under it. Work accepted meanwhile reaches the same Shipper. An
+// amendment ends the authority of a Shipper, so retained work gets another.
 func (s *state) investigate(k *v1.Candidate) bool {
-	if !s.owesPublication() || !s.publishable(k) || s.release(k.Submission.Id) != nil {
+	if !s.owesPublication() || !s.publishable(k) {
 		return false
+	}
+	if r := s.release(k.Submission.Id); r != nil {
+		if !r.Discovery || s.invocation(r.Execution).GetGeneration() == s.Generation {
+			return false
+		}
+		r.Execution = s.enqueue(shipper, investigation, k.Revision, subject(releaseKind, r.Candidate)).Id
+		return true
 	}
 	for _, r := range s.Releases {
 		i := s.invocation(r.Execution)
-		if !r.Discovery || !live(i) || !s.responsible(i) {
+		if !r.Discovery || !live(i) || i.Generation != s.Generation || !s.responsible(i) {
 			continue
 		}
 		if slices.ContainsFunc(s.Notices, func(n *v1.Notice) bool {

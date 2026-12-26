@@ -78,9 +78,6 @@ func TestRecordRefusesWhatSaysNothing(t *testing.T) {
 		"no state":        {design(), decision(member("a", 0)), "say whether a"},
 		"no reason":       {design(), decision(&v1.AudienceMember{Target: "a", State: deferred}), "say why a"},
 		"all excluded":    {design(), decision(member("a", excluded)), "acceptance-only"},
-		"one place for two": {
-			design(), decision(member("a", required, "/x"), member("b", required, "/x")), "share the destination",
-		},
 		"seen later": {
 			design(), &v1.AudienceDecision{Source: "s", Recorded: 1, Observed: 2, Members: []*v1.AudienceMember{member("a", required)}},
 			"future",
@@ -104,10 +101,22 @@ func TestMembershipFreezes(t *testing.T) {
 	if err := obligation.Record(d, decision(member("c", required)), false); err == nil {
 		t.Fatal("a host that joined later was added without the owner")
 	}
+	for name, m := range map[string]*v1.AudienceMember{
+		"another state": member("b", deferred), "a named place less": member("a", required, "/other"),
+	} {
+		m.Reason = "it is simpler"
+		if err := obligation.Record(d, decision(m), false); err == nil {
+			t.Fatalf("%s was recorded without the owner", name)
+		}
+	}
+	// How a member is reached can be found out later. It says nothing new about who is owed the outcome.
+	if err := obligation.Record(d, decision(member("b", required, "service:b")), false); err != nil {
+		t.Fatal(err)
+	}
 	if err := obligation.Record(d, decision(member("a", deferred)), true); err != nil {
 		t.Fatal(err)
 	}
-	if obligation.Needs(d, "/a") || !obligation.Needs(d, "b") || obligation.Needs(d, "c") {
+	if obligation.Needs(d, "/a") || !obligation.Needs(d, "service:b") || obligation.Needs(d, "b") || obligation.Needs(d, "c") {
 		t.Fatal("only the required members want a publication")
 	}
 	if got := obligation.Destinations(obligation.Members(d)[0]); !slices.Equal(got, []string{"/a"}) {
@@ -123,6 +132,58 @@ func TestMembershipFreezes(t *testing.T) {
 	amend(&v1.AgreeRequest{DesignId: "list", Publication: owed, Audience: "the canary"})
 	if len(obligation.Members(d)) != 0 || !slices.Contains(obligation.Of(d).Outstanding, obligation.Unresolved) {
 		t.Fatal("new words kept the old membership")
+	}
+}
+
+// One destination can serve two members. It is wanted until neither needs it, and each is judged by itself.
+func TestMembersShareADestination(t *testing.T) {
+	d := design()
+	shared := decision(member("web", required, "service:api"), member("mobile", required, "service:api"))
+	if err := obligation.Record(d, shared, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := obligation.Record(d, decision(member("web", excluded)), true); err != nil {
+		t.Fatal(err)
+	}
+	if !obligation.Needs(d, "service:api") || len(obligation.Of(d).Outstanding) != 1 {
+		t.Fatalf("excluding one member decided about the other: %v", obligation.Of(d))
+	}
+}
+
+// Work that was submitted for one place only is owed there. A place that no work names lacks all of it, and leaving out
+// every Change establishes nothing.
+func TestWorkIsOwedWhereItBelongs(t *testing.T) {
+	d := design()
+	d.Changes = append(d.Changes, &v1.Change{Commission: &v1.Commission{Id: "web"}, Generation: 1, Candidate: "w"})
+	d.Candidates[0].Submission.Destinations = []string{"service:api"}
+	d.Candidates = append(d.Candidates, &v1.Candidate{
+		Submission: &v1.Submission{Id: "w", Changes: []string{"web"}, Destinations: []string{"service:web"}}, Generation: 1,
+	})
+	d.Reviews = append(d.Reviews, &v1.Review{Candidate: "w", Generation: 1, Conclusion: v1.Conclusion_CONCLUSION_ACCEPTED})
+	if err := obligation.Record(d, decision(member("service:api", required), member("service:web", required)), false); err != nil {
+		t.Fatal(err)
+	}
+	d.Releases = []*v1.Release{
+		{Candidate: "k", Attempts: []*v1.Effect{{Destination: "service:api", Confirmed: true}}},
+	}
+	if left := obligation.Outstanding(d); len(left) != 1 || !strings.Contains(left[0], "service:web") {
+		t.Fatalf("want only the web service owed: %v", left)
+	}
+	d.Releases = append(d.Releases, &v1.Release{
+		Candidate: "w", Attempts: []*v1.Effect{{Destination: "service:web", Confirmed: true}},
+	})
+	if left := obligation.Outstanding(d); len(left) != 0 {
+		t.Fatalf("each service has its own work: %v", left)
+	}
+	if left := obligation.Outstanding(d, "render", "web"); len(left) == 0 {
+		t.Fatal("leaving out every Change established the publication")
+	}
+	if err := obligation.Record(d, decision(member("service:jobs", required)), true); err != nil {
+		t.Fatal(err)
+	}
+	if !obligation.Owes(d, "k", "service:jobs") || !obligation.Owes(d, "w", "service:jobs") ||
+		obligation.Owes(d, "w", "service:api") {
+		t.Fatal("a service that no work names has to get all of it")
 	}
 }
 

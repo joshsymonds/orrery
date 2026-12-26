@@ -177,6 +177,13 @@ func TestFleetMembership(t *testing.T) {
 		t.Fatalf("the absent third host is not owed: %v", got)
 	}
 	refusedWith(t, y.closes("list", &v1.Fulfillment{Releases: []string{"list-candidate"}}), away+" was offline")
+	// Leaving out the only Change does not turn what is owed into acceptance-only work.
+	refusedWith(t, y.closes("list", &v1.Fulfillment{
+		Releases: []string{"list-candidate"},
+		Accounted: []*v1.Accounting{{
+			Subject: subject(changeKind, "list-change"), Explanation: strings.Repeat("Not needed ", 2),
+		}},
+	}), "publication is still owed")
 	// The fourth host joined after the membership was frozen.
 	if err := y.grant("wider", false, "app", "rest", away, "fourth"); err != nil {
 		t.Fatal(err)
