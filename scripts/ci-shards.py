@@ -51,9 +51,6 @@ def run(name):
     else:
         args = ["./internal/" + group]
         executor = f"{Path(__file__).resolve()} exec {name}"
-    # A race-instrumented process otherwise sleeps one second on every
-    # successful exit, including helper processes spawned by the tests.
-    os.environ.setdefault("GORACE", "atexit_sleep_ms=0")
     # Four-core hosted runners can run four parallel tests in one binary.
     # Limit concurrent whole packages to leave room for their database clusters.
     flags = ["-p=3" if group == "unit" else "-p=4", "-parallel=4"]

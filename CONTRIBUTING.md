@@ -50,7 +50,7 @@ dependencies before selecting a check. A broadly imported package can make `chec
 Reuse applicable results, explain remaining gaps and run the full check only when required or justified by those gaps.
 
 - Writers can run `just preflight [BASE]` for feedback before submitting a change. It uses the same base and working tree as `check-changed`, including untracked files. Pass the commit you started from to focus on your edits. It checks pins, shows formatting diffs for edited Go files, lints directly edited Go packages and runs applicable architecture scans and documentation checks. It collects independent failures without rewriting files. It skips the importer suite, so it does not replace `check-changed`.
-- `just check` is the full check. It runs, in order: `reap-test-tmux`, `reap-test-holders`, `pin-check`, `doc-cites`, `lint`, `lint-cache-test`, `proto-lint`, `proto-breaking`, `cover`, `sqlc-diff`, `gen-diff`, `web-check`, `web-page`, `alert-check`, `lint-test`, `test-deadline-test`, `test-budget-test`, `hosted-ci-test` and `postgres-test`. CI runs it.
+- `just check` is the full check. It runs, in order: `reap-test-tmux`, `reap-test-holders`, `pin-check`, `doc-cites`, `lint`, `lint-cache-test`, `proto-lint`, `proto-breaking`, `sqlc-diff`, `gen-diff`, `cover`, `web-check`, `web-page`, `alert-check`, `lint-test`, `test-deadline-test`, `test-budget-test`, `hosted-ci-test` and `postgres-test`. CI runs the same groups alongside the coverage matrix.
 - `just check-changed [BASE]` selects checks conservatively from the changes since `BASE`. `BASE` is the argument, or the merge base of `HEAD` and `origin/main` when there is none. Go lint and race tests run on the packages that changed and on every package that imports them, through its own code or its tests'. A changed file that is not Go, such as an embedded role text or a testdata fixture, selects the package of the nearest directory above it that holds Go files. A selected `cmd/orrery` or `cmd/orreryd` also selects `internal/integration`, and `cmd/orrery` selects `internal/tmuxconf`, whose tests build and run those binaries. A selected `cmd/orrery` also selects every package whose test variant depends on `internal/holdertest`, whose `holdertest.Main` go installs `cmd/orrery` for its tests; that dependency is read from `go list`, so a new such test is selected without an edit. A change to `go.mod`, `go.sum`, `sqlc.yaml`, `internal/store` SQL, `proto/`, or the toolchain (`flake.nix`, `flake.lock`, `devenv.nix`, `devenv-base.nix`, `devenv.yaml`, `devenv.lock`, `.golangci.yml`, `justfile` or `scripts/in-devenv`) selects every package. The repo-wide scans, the tests that read files the import graph does not reach, such as `TestHostSeam`'s scan of the engine packages' sources and the scans of `README.md`, `docs/architecture.md` and `observability/`, run when what they read changed and their package is not selected; `scripts/check-changed.sh` lists them. The run has no wall-clock budget of its own, and each tested package's CPU time is checked against its baseline, advisorily. See [Test time budgets](#test-time-budgets). `doc-cites` (when `docs/` or a Go file changed), `sqlc-diff`, the proto checks, `gen-diff`, the web checks, `alert-check`, `android-test` (when `android/` changed) and the script self-tests run when their inputs changed. `pin-check` always runs. It does not measure coverage.
 - `just lint` runs `golangci-lint run` on the whole tree through `scripts/lint.sh`, without `-trimpath`, because with it a later checkout of the same sources is handed an earlier checkout's cgo output, whose paths name the earlier checkout, which may be deleted. See [Lint and coverage](#lint-and-coverage).
 - `just cover` runs the tests with the race detector and fails below 80% total coverage. See [Lint and coverage](#lint-and-coverage).
@@ -131,7 +131,8 @@ No test run has a wall-clock budget: a run is red because a test failed, never b
 `cover` and `check-changed` run each Go test binary through `scripts/test-deadline.sh` for the CPU record, with no deadline of their own. A binary still running at `go test`'s timeout panics and names its running tests. `go test` kills a binary a minute past its own `-timeout` whatever `-test.timeout` the `-exec` program passes, so the guard is set on `go test` itself. A hung test panics with its name and stacks while one 10-minute shell call still has room for lint, build and the other checks.
 
 Recorded Go runs split the available CPU count across package and test parallelism.
-The outer invocation of `scripts/test-deadline.sh` preserves explicit Go settings.
+The outer invocation of `scripts/test-deadline.sh` preserves explicit Go settings. Unless `GORACE` is set,
+it uses `atexit_sleep_ms=0` so race-instrumented tests and their helpers exit without a one-second sleep.
 For disposable PostgreSQL clusters the launcher selects writable tmpfs at `/dev/shm` when
 space, available memory and visible cgroup limits permit. It estimates 1 GiB of
 scratch per concurrent package and as much additional memory. This estimate
@@ -199,8 +200,8 @@ it lists top-level tests, examples and fuzz seeds in the compiled binary and dis
 Each binary keeps the eight-minute hang guard. Every shard checks for leaked tmux sockets.
 
 The test runners use a small Nix shell with the same Go and SQLite settings as devenv. One runner seeds a cache
-of compiled dependencies and compressed module downloads on a miss. The repository checks keep a separate lint
-and build cache. Both are keyed by toolchain and dependency inputs. Tests run on every push even on cache hits.
+of compiled dependencies and compressed module downloads on a miss. This includes the largest race-test builds.
+The repository checks keep a separate lint and build cache. Both are keyed by toolchain and dependency inputs. Tests run on every push even on cache hits.
 
 A push can pass `just check` and still fail CI's flake or Android job.
 
