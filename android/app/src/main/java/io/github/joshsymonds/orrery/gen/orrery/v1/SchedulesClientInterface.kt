@@ -14,7 +14,11 @@ import com.connectrpc.ResponseMessage
  *
  *  orreryd serves this service on its session socket for the agent tools, and serve forwards the page's calls to it, so
  *  both see the same schedules. orreryd verifies who calls. A conversation reaches only its own project's schedules, and one
- *  that names another project, or an id of another project, is refused. The owner's clients reach every project.
+ *  that names another project, or an id of another project, is refused. A conversation that a schedule started belongs to
+ *  that schedule's project, wherever an override runs it. The owner's clients reach every project.
+ *
+ *  The page may place runs only where it may start a conversation. Create and Update refuse any other folder when the host
+ *  answers. A host that is away is accepted, and the folder is judged when a run is due.
  *
  *  A refusal answers invalid_argument for input that cannot be scheduled, not_found for an id the project does not hold,
  *  and failed_precondition for a stale version or a change the schedule's status does not allow. Its message says why.
@@ -37,7 +41,7 @@ public interface SchedulesClientInterface {
   public suspend fun `get`(request: SchedulesGetRequest, headers: Headers = emptyMap()): ResponseMessage<SchedulesGetResponse>
 
   /**
-   *  Update changes the fields the request sets. Conversations already started keep what they were started with.
+   *  Update changes the fields the request sets. The selection is checked only when an override changes. Conversations already started keep what they were started with.
    */
   public suspend fun update(request: SchedulesUpdateRequest, headers: Headers = emptyMap()): ResponseMessage<SchedulesUpdateResponse>
 

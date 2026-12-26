@@ -28,7 +28,8 @@ public  final class ScheduleProject extends
   private java.lang.String host_;
   /**
    * <pre>
-   * The orrery name of the project's host. Empty in a request means the controller's own.
+   * The orrery name of the project's host. Empty in a request means the calling conversation's host, and the controller's
+   * own for the owner.
    * </pre>
    *
    * <code>string host = 1 [json_name = "host"];</code>
@@ -40,7 +41,8 @@ public  final class ScheduleProject extends
   }
   /**
    * <pre>
-   * The orrery name of the project's host. Empty in a request means the controller's own.
+   * The orrery name of the project's host. Empty in a request means the calling conversation's host, and the controller's
+   * own for the owner.
    * </pre>
    *
    * <code>string host = 1 [json_name = "host"];</code>
@@ -53,7 +55,8 @@ public  final class ScheduleProject extends
   }
   /**
    * <pre>
-   * The orrery name of the project's host. Empty in a request means the controller's own.
+   * The orrery name of the project's host. Empty in a request means the calling conversation's host, and the controller's
+   * own for the owner.
    * </pre>
    *
    * <code>string host = 1 [json_name = "host"];</code>
@@ -67,7 +70,8 @@ public  final class ScheduleProject extends
   }
   /**
    * <pre>
-   * The orrery name of the project's host. Empty in a request means the controller's own.
+   * The orrery name of the project's host. Empty in a request means the calling conversation's host, and the controller's
+   * own for the owner.
    * </pre>
    *
    * <code>string host = 1 [json_name = "host"];</code>
@@ -78,7 +82,8 @@ public  final class ScheduleProject extends
   }
   /**
    * <pre>
-   * The orrery name of the project's host. Empty in a request means the controller's own.
+   * The orrery name of the project's host. Empty in a request means the calling conversation's host, and the controller's
+   * own for the owner.
    * </pre>
    *
    * <code>string host = 1 [json_name = "host"];</code>
@@ -263,7 +268,8 @@ public  final class ScheduleProject extends
 
     /**
      * <pre>
-     * The orrery name of the project's host. Empty in a request means the controller's own.
+     * The orrery name of the project's host. Empty in a request means the calling conversation's host, and the controller's
+     * own for the owner.
      * </pre>
      *
      * <code>string host = 1 [json_name = "host"];</code>
@@ -275,7 +281,8 @@ public  final class ScheduleProject extends
     }
     /**
      * <pre>
-     * The orrery name of the project's host. Empty in a request means the controller's own.
+     * The orrery name of the project's host. Empty in a request means the calling conversation's host, and the controller's
+     * own for the owner.
      * </pre>
      *
      * <code>string host = 1 [json_name = "host"];</code>
@@ -288,7 +295,8 @@ public  final class ScheduleProject extends
     }
     /**
      * <pre>
-     * The orrery name of the project's host. Empty in a request means the controller's own.
+     * The orrery name of the project's host. Empty in a request means the calling conversation's host, and the controller's
+     * own for the owner.
      * </pre>
      *
      * <code>string host = 1 [json_name = "host"];</code>
@@ -303,7 +311,8 @@ public  final class ScheduleProject extends
     }
     /**
      * <pre>
-     * The orrery name of the project's host. Empty in a request means the controller's own.
+     * The orrery name of the project's host. Empty in a request means the calling conversation's host, and the controller's
+     * own for the owner.
      * </pre>
      *
      * <code>string host = 1 [json_name = "host"];</code>
@@ -316,7 +325,8 @@ public  final class ScheduleProject extends
     }
     /**
      * <pre>
-     * The orrery name of the project's host. Empty in a request means the controller's own.
+     * The orrery name of the project's host. Empty in a request means the calling conversation's host, and the controller's
+     * own for the owner.
      * </pre>
      *
      * <code>string host = 1 [json_name = "host"];</code>

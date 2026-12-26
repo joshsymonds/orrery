@@ -2728,7 +2728,7 @@ for the tools, and `serve` forwards the page's calls to it.
 | Tool | Action |
 | --- | --- |
 | schedule_create | Save a title, a prompt and one of `at`, `after` or `cron`, with an optional `timeZone` and overrides `host`, `dir`, `harness` and `model`. |
-| schedule_list | List the project's schedules with status, next run and selection. |
+| schedule_list | List the project's schedules with status, next run and selection, those still to run first. The text stays within 4000 bytes, and `skip` reads on from what it left out. |
 | schedule_get | Read one schedule with its whole prompt, any problem, and the conversations it started. |
 | schedule_update | Change only the fields given. An empty override goes back to the inherited value. |
 | schedule_control | Supply action pause, resume, cancel or run_now. |
@@ -2739,6 +2739,8 @@ orrery tool schedule_create <<'JSON'
  "prompt": "Compare the control group with the cached one on the latency dashboard and recommend whether to keep the cache."}
 JSON
 ```
+
+`project` and `projectHost` name another project for the owner's shell. A conversation leaves both out.
 
 ### Schedule timing
 
@@ -2761,6 +2763,9 @@ default model. `effective` is what the next run uses. The project says which sch
 effective host and directory say where a run executes. Runs use the project's directory unless `dir` is overridden,
 as it must be when the override host keeps the project at another path.
 
+Orrery does not see which harness and model a conversation in a tmux pane runs. A schedule made from one has no creator
+and must name both, or it is refused.
+
 ### Scheduled runs
 
 A run and its conversation are stored in one write, together with the schedule's next due time (`store.ScheduleLaunch`).
@@ -2770,27 +2775,38 @@ Neither starts a second one.
 - A one-shot that came due while `orreryd` was away runs once it is back, and is then `completed`.
 - A recurring schedule that missed matches starts one conversation for the latest of them. Its `missed` counts the
   others, which are not run (`schedule.Timing.Catch`).
-- A due run waits up to 15 seconds for its host. When the host does not answer, or the host, directory, harness or model
-  is not available, the run stays due. The schedule shows the `problem`, the owner gets one notice for each cause, and
-  the run is tried again every minute. It never runs elsewhere. Fixing the cause, or overriding the selection, lets it
-  start (`enginehost.Schedules.Run`, `enginehost.Manager.CheckSelection`).
+- A due run waits up to 15 seconds for its host. When the host does not answer, the directory is not there, or Orrery
+  does not accept the host, harness or model, the run stays due. The schedule shows the `problem`, the owner gets one
+  notice for each cause, and the run is tried again every minute. It never runs elsewhere. Fixing the cause, or
+  overriding the selection, lets it start (`enginehost.Schedules.Run`, `enginehost.Manager.CheckSelection`).
+- Orrery does not ask the provider whether it still offers a model. A run whose model only the provider refuses starts,
+  and its conversation fails and tells the owner as any other does. The occurrence is spent. Override the model, then use
+  run now or give the schedule new timing.
 - Run now starts a conversation at once and leaves the next run as it is. When a run is already due and held up, that is
   the run it starts. It waits up to 5 seconds for the host and then refuses with the reason.
 - Pausing suppresses scheduled runs. A resumed recurring schedule skips the matches that passed. A resumed one-shot whose
   time passed runs at once.
 - Cancelling is final. The history and the conversations stay.
 - An edit affects future runs. New timing gives a completed schedule another run. A change may name the `version` it was
-  made against, and is refused when the schedule has changed since.
+  made against, and is refused when the schedule has changed since. The selection is checked only when an override
+  changes, so a held-up schedule can be postponed or renamed as it is.
+- A create that is sent again with its id answers with the schedule it saved, even after that has run.
 
 ### Schedule access
 
 `orreryd` verifies the caller (`enginehost.Schedules.List`). A conversation reaches its own project's schedules. Another
 project's id answers `not_found`, as an unknown id does, and a caller whose claim cannot be verified gets nothing. The
 owner reaches every project, and a list with no project returns all of them, each naming its own. An unmanaged
-conversation in a tmux pane is known by its pane, on the controller's own tmux server. The owner's shell works on the
-controller only.
+conversation in a tmux pane is known by its pane. On another host, that host's node checks the caller as the controller
+checks its own (`hostrelay.VerifiedPaneHost`). The owner's shell outside tmux works on the controller only.
 
-The page may name directories only where it may start a conversation. The tools have no such bound.
+A conversation that a schedule started belongs to that schedule's project, although an override runs it on another host
+or in another directory. So it can read, change or cancel the schedule that started it.
+
+The page may place runs only where it may start a conversation (`enginehost.PageFolders`). `orreryd` checks the host and
+directory that a run would use when the page saves them, and again before each run, which starts in the directory the
+check resolved. A host that is away does not stop the page from saving. The tools have no such bound, and an override
+that a tool changes lifts it.
 
 ### Schedule storage
 

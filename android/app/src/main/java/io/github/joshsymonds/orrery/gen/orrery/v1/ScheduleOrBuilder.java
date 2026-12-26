@@ -181,7 +181,8 @@ public interface ScheduleOrBuilder extends
 
   /**
    * <pre>
-   * The selection taken from the creator when the schedule was made. It outlives that conversation.
+   * The selection taken from the creator when the schedule was made. It outlives that conversation. Its dir is the project's
+   * directory, or the creator's own folder when a schedule ran the creator outside the project's.
    * </pre>
    *
    * <code>.orrery.v1.ScheduleSelection inherited = 10 [json_name = "inherited"];</code>
@@ -190,7 +191,8 @@ public interface ScheduleOrBuilder extends
   boolean hasInherited();
   /**
    * <pre>
-   * The selection taken from the creator when the schedule was made. It outlives that conversation.
+   * The selection taken from the creator when the schedule was made. It outlives that conversation. Its dir is the project's
+   * directory, or the creator's own folder when a schedule ran the creator outside the project's.
    * </pre>
    *
    * <code>.orrery.v1.ScheduleSelection inherited = 10 [json_name = "inherited"];</code>
