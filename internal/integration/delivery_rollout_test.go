@@ -498,6 +498,7 @@ func TestRolloutAdapterRefusals(t *testing.T) {
 	}
 	old, next, config := fleetRevision("1"), fleetRevision("2"), fleetConfig("2")
 	soon := time.Now().Add(time.Minute)
+	incident := "/stopped/0"
 	run := func(operation, change string, by time.Time, words ...string) (int, string) {
 		t.Helper()
 		cmd := s.command(
@@ -506,7 +507,7 @@ func TestRolloutAdapterRefusals(t *testing.T) {
 			adapter,
 			append([]string{"--bindings", s.path("bindings.json")}, words...)...)
 		if operation != "" {
-			cmd.Env = append(cmd.Env, "ORRERY_OPERATION="+operation, "ORRERY_INCIDENT="+operation+"/stopped/0", "ORRERY_CHANGES=["+change+"]",
+			cmd.Env = append(cmd.Env, "ORRERY_OPERATION="+operation, "ORRERY_INCIDENT="+operation+incident, "ORRERY_CHANGES=["+change+"]",
 				"ORRERY_START_BY="+strconv.FormatInt(by.Unix(), 10))
 		}
 		out, runErr := cmd.CombinedOutput()
@@ -572,7 +573,8 @@ func TestRolloutAdapterRefusals(t *testing.T) {
 	s.wantEffects(t, map[string]int{"switch": 0})
 
 	// A permit that ended before the host took the operation over can be given again. After that the operation is only
-	// found, however often it is asked for and whatever became of its permit.
+	// found, however often it is asked for and whatever became of its permit. The answered stop has another incident.
+	incident = "/stopped/1"
 	for _, by := range []time.Time{soon, soon, time.Now()} {
 		if code, out := run(
 			"op-1",
@@ -585,6 +587,17 @@ func TestRolloutAdapterRefusals(t *testing.T) {
 			!strings.Contains(out, `"healthy"`) {
 			t.Fatalf("switch: exit %d: %s", code, out)
 		}
+	}
+	records, err := filepath.Glob(s.path("rollouts", "switches", "*.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	named := slices.ContainsFunc(records, func(path string) bool {
+		data, readErr := os.ReadFile(path)
+		return readErr == nil && strings.Contains(string(data), `"op-1/stopped/1"`)
+	})
+	if !named {
+		t.Fatalf("no switch of %v has the incident of its own attempt", records)
 	}
 	reads(next, "read", "host", fleetCanary)
 	s.wantEffects(t, map[string]int{"build": 3, "push": 1, "switch canary": 1, "switch controller": 0})

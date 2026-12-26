@@ -258,7 +258,7 @@ TestShippingUnhealthyRelease still covers a late hosted failure after closure, w
 These results cover controller behavior and scripted decisions. No model, hosted runner, remote host or real
 deployment took part. `scripts/hosted-ci.sh` ran only against a fake `gh`.
 
-## Delivery assurance · 25 December 2026
+## Delivery assurance · 26 December 2026
 
 The [journeys of delivery assurance](project-publishers.md#acceptance-journeys) and the tests that establish them. The
 integration tests run through a private daemon with real Git, PostgreSQL and processes. Component tests drive the same
@@ -269,26 +269,26 @@ had the behavior already, and otherwise failed first, as listed below the table.
 | Blueprint | Tests |
 |---|---|
 | Director setup | TestConversationGuide |
-| Fresh Shipper | TestShippingGuidanceHandoff, TestRefreshHoldsOnlyAffectedWork |
+| Fresh Shipper | TestShippingGuidanceHandoff, TestRefreshHoldsOnlyAffectedWork, TestReassessmentHoldsAGuardedTrigger, TestRefreshFollowsThePublishedBranch |
 | Guide selection | TestReconciledGuidanceIsKept, TestGuidanceGrantsNothing, and the `guidance` package |
 | Same write, different request | TestShipperAnswersTheRequest, TestLedgerTellsInstalledFromServed, TestPublishedIsNotHealthy |
 | Publication obligation | TestScopePublicationObligation, TestPublicationDecisionGoverns, TestDeliveryObligationAcceptedOnlyDesign |
 | Fleet membership | TestScopeFleet, TestFleetMembership, TestDeferralStaysOwed, TestAudienceIsFrozen |
 | No artifact or publisher | TestShipperDiscoversEveryEffect, TestShipperCarriesAnAdaptivePlan, TestGuardedWorkflowNeedsEveryEffect |
 | Production assurance | TestShippingAssurance, TestShipperCorrectsWithoutReplay, TestGuardedProductionAssurance |
-| One ready Candidate | TestDeliveryFleetSingleton, TestSignedCandidateShipsUnchanged, TestHostedChecksFollowPublication, TestRolloutReplacesItsController |
+| One ready Candidate | TestDeliveryFleetSingleton, TestSignedCandidateShipsUnchanged, TestHostedChecksFollowPublication, TestHostedChecksFollowAGuardedSource, TestRolloutReplacesItsController |
 | Check reuse | TestProseOnlyMoveRepeatsOnlyWhatIsOwed, TestCombinationReadsItsSourcesEvidence, `scripts/test-budget-test.sh` |
 | Two Designs, moving main | TestOperationsShipACombination, TestMovedMainKeepsTheCorrectionsEvidence, TestShippingMovedBase, TestReleaseOfSignedSource |
-| Independent scope | TestScopeIndependent, TestIndependentScope |
-| Policy and permission | TestGuardedHelperIsNotTheCandidates, TestGuardedDispatchAsksAgain, TestGrantExpiresInTheQueue, TestHoldAfterIntent, TestReleaseOfSignedSource |
+| Independent scope | TestScopeIndependent, TestIndependentScope, TestDeferredResourceIsLeftAlone, TestDroppedServiceCompletesACombination |
+| Policy and permission | TestGuardedHelperIsNotTheCandidates, TestGuardedDispatchAsksAgain, TestGrantExpiresInTheQueue, TestHoldAfterIntent, TestHoldOfEverythingHoldsPaths, TestBindingBelongsToItsDesign, TestNobodyWaitsForAnImpossibleOperation, TestReleaseOfSignedSource |
 | Interrupted publication | TestDeliverySource…, TestReleaseAdapterRefusals, TestGuardedCommandSurvivesTheController |
 | Bad distribution | TestDeliveryFleetDistribution, TestRolloutAdapterRefusals |
-| Canary and controller failure | TestRolloutRestoresItsCanary, TestDeliveryFleetRestartAfterEffect, TestDeliveryFleetPermittedRestoration, TestGuardedHostRecoversAlone |
+| Canary and controller failure | TestRolloutRestoresItsCanary, TestDeliveryFleetRestartAfterEffect, TestDeliveryFleetPermittedRestoration, TestGuardedHostRecoversAlone, TestGuardedHostDiesWhileItActs, TestGuardedOwnerRestoresOnce |
 | Published pin | TestReleaseOfSignedSource, TestGuardedPinKeepsItsWarning, TestDeliveryFleetPublishedPin |
 | Session continuity | TestRolloutReplacesItsController, TestProbeSessionContinuity, TestProbeLostHolder |
-| Health and closure | TestUnhealthyReleaseWakesItsDirectorOnce, TestLateHostedFailureFindsAnOpenDesign, TestShippingUnhealthyRelease |
-| Promotion decision | TestProbePromotion, TestShipperPromotesOnlyHealthy, TestDeliveryFleetPromotion, TestRolloutRestoresItsCanary |
-| Alert delivery | TestShippingIncidentAlert, TestCrashAroundTheAlert, TestRecoveryBeforeTheRetry, TestAnswerBeforeTheRetry, TestSharedStopAlertsOnce, TestStaleAnswerIsRefused |
+| Health and closure | TestUnhealthyReleaseWakesItsDirectorOnce, TestLateHostedFailureFindsAnOpenDesign, TestSharedCommitRoutesItsLateHostedFailure, TestLedgerForgetsWhatIsNoLongerThere, TestShippingUnhealthyRelease |
+| Promotion decision | TestProbePromotion, TestLedgerPromotesOnlyOnFreshEvidence, TestShipperPromotesOnlyHealthy, TestDeliveryFleetPromotion, TestRolloutRestoresItsCanary |
+| Alert delivery | TestShippingIncidentAlert, TestCrashAroundTheAlert, TestRecoveryBeforeTheRetry, TestAnswerBeforeTheRetry, TestSharedStopAlertsOnce, TestStaleAnswerIsRefused, TestRestartKeepsAHeldPage, TestAlertOmitsWhatACommandPrinted |
 | Controller outage | TestShippingIncidentOutage, TestDeliveryFleetOutage, TestDeliveryFleetPartition |
 
 What the assembled parts showed first, before their correction:
@@ -299,6 +299,22 @@ What the assembled parts showed first, before their correction:
 | TestPolicyNamesTheIntegrator | A project had no way to name the command that signs its commits. |
 | TestReleaseOfSignedSource | The second proposal in a row was refused while the first was only read. TestProposalWaitsForTheLastOne covers the wait. |
 | TestRolloutReplacesItsController | No command turned a permitted operation into a request of the fleet's supervisor. Later a lost session was retried until the deadline, because the adapter did not tell a contradiction from missing evidence. |
+
+What the first Review of the assembly led to. Each test was written or run against the earlier code and failed there:
+
+| Test | First observed failure |
+|---|---|
+| TestHostedChecksFollowAGuardedSource | No hosted check began for a source that a guarded operation had published. |
+| TestSharedCommitRoutesItsLateHostedFailure | A late failure of a shared commit reached nobody once the Design that shipped it had closed. |
+| TestLedgerPromotesOnlyOnFreshEvidence | The next stage began on evidence from before a wait, or of an operation that had been replaced. |
+| TestLedgerKeepsTheReceiptOfAnUnjudgedHost | A write that was in place lost its receipt when its host could not judge it. |
+| TestLedgerForgetsWhatIsNoLongerThere | A state that the host had taken back still counted as published. A corrected failure still decided the health. |
+| TestNobodyWaitsForAnImpossibleOperation | A command that was no longer approved left its Shipper waiting, and nobody was told. |
+| TestReassessmentHoldsAGuardedTrigger | A pause for changed instructions was recorded, and the old trigger ran. |
+| TestDeferredResourceIsLeftAlone | A service was changed for a Design that had deferred it. |
+| TestUnexaminedCommitHoldsNobodyElse | One commit that the project's tool could not read stopped all work of the project. |
+| TestRestartKeepsAHeldPage | A page that waited for an open screen was lost when Orrery stopped meanwhile. |
+| TestGuardedHostDiesWhileItActs | The owner could not restore on a host whose worker had died. |
 
 TestAssuranceSurfacesAgree reads evidence, incidents, guidance, receipts and the queue through the daemon, both CLIs and MCP,
 before and after the controller is killed.

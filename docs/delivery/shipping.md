@@ -317,7 +317,8 @@ the GitHub run of the revision and then follows it. It defines no stages, bindin
 - A repository is recognized by the exact path in the agreement. Two checkouts of one project are two queues.
 - A batch competes for its first destination in stage order. Before each write, the grant, holds, windows and base of
   that destination are read again.
-- A batch waits in place while its Review simply runs. Only one that needs somebody is set aside.
+- A batch waits in place while its Review simply runs. Only one that needs somebody is set aside, or whose commit the
+  project's `integrator` cannot examine. That one is examined again each minute, and its owner is told once.
 - A named package is tied to its source by the Engineer's submission and the Review. Orrery verifies its digest only.
 - A moved base is noticed at the next record change or before a write. No ref is watched.
 - A destination that is offline is looked for once a minute. No incident says that its window is about to close.

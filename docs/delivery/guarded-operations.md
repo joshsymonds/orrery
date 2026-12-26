@@ -32,7 +32,8 @@ none. The operation then waits until the owner permits its effects, and runs by 
 
 A binding is a command that may be used. It is either in `bindings` of the agreed `.orrery/shipping.json`, or in the
 `binding` of an owner instruction, which goes first. Its files come from the agreed policy revision, never from the
-Candidate. An instruction can name another full `revision`.
+Candidate. An instruction can name another full `revision`. It counts for its own Design, for a combination that has work of
+that Design, or with `repository` for the project. The latest one goes first.
 
 ```json
 {"bindings": [
@@ -66,8 +67,10 @@ echo '{"designId":"list","generation":1,"operationId":"wait","shipping":{"text":
 ```
 
 An `effects` grant covers the Design, one `change`, or the project with `repository`. In a shared Release every member
-Change needs one. With `hold` the same field holds back only those effects. A hold with `destination` `service:api` covers
-the resource whatever the action. Neither puts a project in the release queue.
+Change needs one, except of a Design whose audience defers or excludes the resource. If none wants it, nothing is written.
+With `hold` the same field holds back only those effects. A hold with `destination` `service:api` covers the resource
+whatever the action. A `*` in a grant stays within one part of a path, so `*` does not permit `group/api`. In a hold it
+covers that too. None of these puts a project in the release queue.
 
 An agreement or a `grant` can name such a resource as a destination, without an artifact. That says where the work goes.
 It permits no effect. If the [policy](shipping.md#the-policy-file) lists the resource too, the release queue combines work
@@ -147,7 +150,8 @@ grants and receipts. `next` names what a decision can do now:
 ## Without the controller
 
 A command that switches the controller itself needs a `recovery`: a time limit, a health check, and optionally a command
-that restores together with a check that the earlier version still works with what is stored. All of it travels with the
+that restores together with a check that the earlier version still works with what is stored. The restoring command is held
+to the same rules as any other that writes. All of it travels with the
 command. If the controller does not judge the result in time, the host does:
 
 - The health check passes: nothing happens, and that is recorded.
@@ -172,7 +176,7 @@ orrery delivery recover operation-3f…-1 --restore   # put the earlier state ba
 ```
 
 `--restore` keeps the same conditions, except that asking is the permission. It is refused once the controller has judged
-the command. The controller takes over whatever was recorded when it returns.
+the command, while the host acts on it, and after it succeeded. A host that died while it acted does not stand in the way. The controller takes over whatever was recorded when it returns.
 
 ## For the controller's callers
 
