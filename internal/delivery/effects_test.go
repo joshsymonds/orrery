@@ -22,21 +22,27 @@ import (
 )
 
 // The project's own tools. A write enforces the state it was told to expect,
-// counts itself and can be made to block, so that a test can act meanwhile.
+// in its arguments and by the controller, counts itself and can be made to
+// block, so that a test can act meanwhile. A read can last until a given time.
 const (
 	changeTool = `#!/bin/sh
 set -eu
 world=$1; shift
+echo "$ORRERY_OPERATION" >>"$world/starts"
 [ "$(date +%s)" -lt "$ORRERY_START_BY" ] || exit 4
 echo "$ORRERY_OPERATION" >>"$world/writes"
 while [ $# -gt 0 ]; do
+	case $ORRERY_CHANGES in *"\"id\":\"$1\",\"expect\":\"$2\",\"desired\":\"$3\""*) ;; *) exit 5 ;; esac
 	[ "$(cat "$world/$1")" = "$2" ] || exit 3
 	[ -e "$world/skip-$1" ] || echo "$3" >"$world/$1"
 	shift 3
 done
 while [ -e "$world/block" ]; do sleep 0.02; done
 `
-	readTool = "#!/bin/sh\nexec cat \"$1\"\n"
+	readTool = `#!/bin/sh
+while [ -e "$1.until" ] && [ "$(date +%s)" -lt "$(cat "$1.until")" ]; do sleep 0.05; done
+exec cat "$1"
+`
 )
 
 // site is a yard whose project changes things that are no files of a release.
@@ -105,14 +111,16 @@ func (w *site) has(name, want string) {
 }
 
 // writes counts the commands that started to write.
-func (w *site) writes(want int) {
+func (w *site) writes(want int) { w.t.Helper(); w.counts("writes", want) }
+
+func (w *site) counts(name string, want int) {
 	w.t.Helper()
-	data, err := os.ReadFile(filepath.Join(w.world, "writes"))
+	data, err := os.ReadFile(filepath.Join(w.world, name))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		w.t.Fatal(err)
 	}
 	if got := strings.Count(string(data), "\n"); got != want {
-		w.t.Fatalf("%d commands wrote, want %d", got, want)
+		w.t.Fatalf("%d %s of commands, want %d", got, name, want)
 	}
 }
 
@@ -681,23 +689,40 @@ func TestGuardedHostRecoversAlone(t *testing.T) {
 	for name, tc := range map[string]struct {
 		grants  []string
 		until   time.Duration
+		answers string
 		schema  string
 		holds   string
 		outcome rollout.Outcome
 		detail  string
 		writes  int
 	}{
-		"with a permit":    {[]string{"restore service controller"}, time.Hour, "same", "v1", rollout.Failed, "earlier state was restored", 2},
-		"without a permit": {nil, 0, "same", "v2", rollout.Unknown, "Somebody has to intervene", 1},
-		"after the permit": {
-			[]string{"restore service controller"}, 5 * time.Second, "same", "v2", rollout.Unknown, "Somebody has to intervene", 1,
+		"with a permit": {
+			[]string{"restore service controller"}, time.Hour, "no", "same", "v1", rollout.Failed, "earlier state was restored", 2,
 		},
-		"incompatible stores": {[]string{"restore service controller"}, time.Hour, "new", "v2", rollout.Unknown, "compatibility check storage", 1},
+		"without a permit": {nil, 0, "no", "same", "v2", rollout.Unknown, "Somebody has to intervene", 1},
+		"after the permit": {
+			[]string{"restore service controller"}, 5 * time.Second, "no", "same", "v2", rollout.Unknown,
+			"Somebody has to intervene", 1,
+		},
+		"incompatible stores": {
+			[]string{"restore service controller"}, time.Hour, "no", "new", "v2", rollout.Unknown, "compatibility check storage", 1,
+		},
+		// Missing evidence is no failure, so a valid permit and a reachable resource change nothing.
+		"no answer": {
+			[]string{"restore service controller"}, time.Hour, "", "same", "v2", rollout.Unknown, "did not report", 1,
+		},
+		"no answer in time": {
+			[]string{"restore service controller"}, time.Hour, "late", "same", "v2", rollout.Unknown, "gave no result", 1,
+		},
+		"a permit that ends during the checks": {
+			[]string{"restore service controller"}, 10 * time.Second, "no", "same", "v2", rollout.Unknown,
+			"time to start had passed", 1,
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newSite(t)
 			w.set("controller", "v1")
-			w.set("answers", "no")
+			w.set("answers", tc.answers)
 			w.set("schema", tc.schema)
 			w.agree()
 			w.start("list")
@@ -710,8 +735,15 @@ func TestGuardedHostRecoversAlone(t *testing.T) {
 					tc.grants...)
 			}
 			one := w.watched(1)
-			if tc.until == 5*time.Second {
+			switch {
+			case tc.until == 5*time.Second:
 				one.Recovery.WithinSeconds = 6
+			case tc.until == 10*time.Second:
+				w.set("schema.until", strconv.FormatInt(time.Now().Add(tc.until+time.Second).Unix(), 10))
+				one.DeadlineSeconds = 30
+			case tc.answers == "late":
+				w.set("answers.until", strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10))
+				one.DeadlineSeconds = 8
 			}
 			w.propose("list", one)
 			ctx, die := context.WithCancel(t.Context())
@@ -740,9 +772,25 @@ func TestGuardedHostRecoversAlone(t *testing.T) {
 				t.Fatalf("the record is %+v", p)
 			}
 			w.writes(tc.writes)
+			w.counts("starts", tc.writes)
 			if tc.holds != "v2" || tc.schema != "same" {
 				return
 			}
+			if tc.answers == "" {
+				// The evidence is there again, and looking is enough.
+				w.set("answers", "yes")
+				if err := w.decide("look", &v1.RolloutDecision{
+					Candidate: "list-candidate", Transition: "switch", Reason: "The network is back",
+				}); err != nil {
+					t.Fatal(err)
+				}
+				w.settle()
+				w.in("list", "switch", transitionDone, "")
+				w.counts("starts", 1)
+				w.has("controller", "v2")
+				return
+			}
+			w.set("answers.until", "0")
 			// The owner can restore on the host while no controller answers.
 			report, err := Recover(w.dir, execution, clock.System{}, true)
 			if err != nil || report.Recovery.Outcome != string(rollout.NotApplied) {

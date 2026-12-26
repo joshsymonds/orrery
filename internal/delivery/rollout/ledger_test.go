@@ -686,6 +686,9 @@ func TestLedgerRestoresSeparately(t *testing.T) {
 		return everything(q), nil
 	}
 	w.permit = publishing
+	third := w.transition("third", change("service", "api", rollout.RestoreAction, "v2", "v3"))
+	third.Restores = "deploy"
+	w.refuses(third, `may put back only what deploy replaced at service:api, "v1"`)
 	w.propose(back)
 	w.propose(later)
 	w.advance()
@@ -849,6 +852,25 @@ func TestLedgerRecordsWhatTheHostDidAlone(t *testing.T) {
 	alone.advance()
 	alone.stopped("switch", rollout.Unknown, "somebody has to intervene")
 	alone.wrote("switch")
+
+	// Looking again is an answer to that, and what is there then counts.
+	alone.held["service:controller"] = "v1"
+	alone.mustDecide("switch", rollout.Decision{ID: "early"})
+	alone.advance()
+	alone.stopped("switch", rollout.Unknown, `service:controller is "v1"`)
+	alone.held["service:controller"] = "v2"
+	alone.healthy["sessions"] = "broken"
+	alone.mustDecide("switch", rollout.Decision{ID: "again"})
+	alone.advance()
+	alone.waits("switch", "probe sessions")
+	alone.healthy["sessions"] = "good"
+	alone.pass(time.Minute)
+	alone.advance()
+	alone.done("switch")
+	alone.wrote("switch")
+	if len(alone.claims) != 0 {
+		t.Fatalf("claims %v", alone.claims)
+	}
 }
 
 // Without a command, a transition establishes only what is there. An installed file does not make a process serve it.

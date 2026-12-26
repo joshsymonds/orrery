@@ -58,6 +58,8 @@ type Dispatch struct {
 	// Unattended says why the host may not restore by itself, when a recovery is planned and lacks a permit.
 	Unattended string     `json:"unattended,omitempty"`
 	Recovered  *Recovered `json:"recovered,omitempty"`
+	// Judged is set once a Decision answered what the host of the command could not tell. Fresh looks then decide.
+	Judged bool `json:"judged,omitempty"`
 }
 
 // Recovered is what a host did while the controller was away.
@@ -362,6 +364,18 @@ func (p *Progress) outstanding() *Dispatch {
 		return a
 	}
 	return nil
+}
+
+// acted reports whether the host changed something by itself, or left a doubt that a Decision and a fresh reading of the
+// desired state have not removed.
+func (p *Progress) acted(a *Dispatch) bool {
+	switch done := a.Recovered; {
+	case done == nil || done.Outcome == Healthy:
+		return false
+	case done.Outcome != Unknown || !a.Judged:
+		return true
+	}
+	return len(p.at(desired)) != len(p.Transition.Changes)
 }
 
 // settled reports whether no write of the last dispatch can still happen.

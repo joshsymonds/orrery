@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -140,8 +141,9 @@ func (j *job) settle(clk clock.Clock, dir string, act func(*rollout.Transition) 
 	return persist(filepath.Join(dir, recoveryFile), done)
 }
 
-// recover judges the result where nobody else can. It restores only under the
-// permit that came with the command.
+// recover judges the result where nobody else can. It restores only what it saw
+// fail, and only under the permit that came with the command. A check without a
+// result shows no failure.
 func (j *job) recover(clk clock.Clock, t *rollout.Transition) (rollout.Outcome, string) {
 	outcome, why := j.ask(clk, t, t.Recovery.Health)
 	if outcome == rollout.Healthy {
@@ -150,6 +152,8 @@ func (j *job) recover(clk clock.Clock, t *rollout.Transition) (rollout.Outcome, 
 	why = "health check " + t.Recovery.Health.Name + " " + why
 	guard := j.Attempt.Guard
 	switch {
+	case outcome != rollout.Failed:
+		return rollout.Unknown, why + ". Nothing was restored: no failure was seen. Somebody has to intervene."
 	case t.Recovery.Restore == nil || !guard.Restore:
 		return rollout.Unknown, why + ". Nothing was restored: " + guard.Unattended + ". Somebody has to intervene."
 	case guard.RestoreUntil != 0 && clk.Now().UnixMilli() >= guard.RestoreUntil:
@@ -168,7 +172,16 @@ func (j *job) restore(clk clock.Clock, t *rollout.Transition) (rollout.Outcome, 
 	if outcome, why := j.ask(clk, t, *t.Recovery.Compatible); outcome != rollout.Healthy {
 		return rollout.Unknown, "Nothing was restored: compatibility check " + t.Recovery.Compatible.Name + " " + why
 	}
-	ran := j.again(clk, t, *t.Recovery.Restore)
+	back := *t
+	back.Changes = slices.Clone(t.Changes)
+	for n := range back.Changes {
+		c := &back.Changes[n]
+		c.Expect, c.Desired = c.Desired, c.Expect
+	}
+	ran := j.again(clk, &back, *t.Recovery.Restore)
+	if strings.HasPrefix(ran.Limit, notStarted) {
+		return rollout.Unknown, "Nothing was restored: the time to start had passed after the checks. Somebody has to intervene."
+	}
 	if found := j.differ(clk, t, func(c rollout.Change) string { return c.Expect }); found != "" {
 		return rollout.Failed, fmt.Sprintf("The restoration exited with %d: %s", ran.Result.ExitCode, found)
 	}
@@ -212,10 +225,14 @@ func (j *job) again(clk clock.Clock, t *rollout.Transition, call rollout.Call) *
 	j.runs++
 	next.Dir = j.Dir + "-recovery-" + strconv.Itoa(j.runs)
 	// These calls have a limit of their own. That of the first command has passed.
-	next.Attempt.Guard.StartBy = 0
 	by := clk.Now().Add(restoreWithin)
 	if until := moment(j.Attempt.Guard.RestoreUntil); !until.IsZero() && until.Before(by) {
 		by = until
+	}
+	// Only a write has to begin in time. A look is of use later too.
+	next.Attempt.Guard.StartBy = 0
+	if len(call.Binding.Writes) > 0 {
+		next.Attempt.Guard.StartBy = millis(by)
 	}
 	next.Argv = operationArgv(t, j.Attempt.Guard.Operation, call, by)
 	ctx, cancel := clock.WithTimeout(context.Background(), clk, time.Duration(t.DeadlineSeconds)*time.Second)

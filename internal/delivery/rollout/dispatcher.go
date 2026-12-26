@@ -229,6 +229,10 @@ func (l *Ledger) restorable(t *Transition) error {
 		if c.Expect != held.Identity {
 			return fmt.Errorf("it may replace only what %s left at %s", t.Restores, c.Key())
 		}
+		if c.Desired != held.Before {
+			return fmt.Errorf("it may put back only what %s replaced at %s, %q. Another state is an operation of its own",
+				t.Restores, c.Key(), held.Before)
+		}
 	}
 	return nil
 }
@@ -358,7 +362,7 @@ func (p *Progress) answer(decision Decision, now time.Time) error {
 	}
 	p.Stop, p.Wait = nil, nil
 	if a != nil {
-		a.ReadBy = time.Time{}
+		a.ReadBy, a.Judged = time.Time{}, a.Recovered != nil
 	}
 	if decision.Verify && p.Health() == Healthy {
 		p.Verifications = append(p.Verifications, p.verification(now))

@@ -77,13 +77,12 @@ func (c *Controller) proposeTransition(
 	if r.Host != "" {
 		return l, stale("this Release is carried out by " + r.Host + "; propose there")
 	}
-	if c.operating(s, r) {
-		return l, stale(operationRuns + "; propose when it ends")
-	}
 	if held := l.Find(t.ID); held != nil {
-		// A repeated proposal keeps what was approved when it was frozen.
-		t.Policy = held.Transition.Policy
+		// A repeated proposal keeps what was filled in when it was frozen.
+		t.Policy, t.Subject = held.Transition.Policy, cmp.Or(t.Subject, held.Transition.Subject)
 		adopt(&t, &held.Transition)
+	} else if c.operating(s, r) {
+		return l, stale(operationRuns + "; propose when it ends")
 	} else if failure := c.freeze(ctx, s, k, &t); failure != nil {
 		return l, failure
 	}
