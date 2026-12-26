@@ -893,15 +893,17 @@ func TestContains(t *testing.T) {
 	for _, c := range []struct {
 		head, ancestor string
 		want           bool
-	}{{head, f.base, true}, {head, head, true}, {f.base, head, false}} {
+	}{{head, f.base, true}, {head, head, true}, {f.base, head, false}, {"main", f.base, true}} {
 		got, err := workspace.Contains(t.Context(), f.repo, c.head, c.ancestor)
 		if err != nil || got != c.want {
 			t.Errorf("Contains(%s, %s) = %v, %v; want %v", c.head, c.ancestor, got, err, c.want)
 		}
 	}
 	missing := strings.Repeat("1", 40)
-	if _, err := workspace.Contains(t.Context(), f.repo, head, missing); !errors.Is(err, workspace.ErrRevision) {
-		t.Errorf("Contains of a missing commit = %v, want ErrRevision", err)
+	for _, pair := range [][2]string{{head, missing}, {missing, head}, {"--all", head}} {
+		if _, err := workspace.Contains(t.Context(), f.repo, pair[0], pair[1]); !errors.Is(err, workspace.ErrRevision) {
+			t.Errorf("Contains(%s, %s) = %v, want ErrRevision", pair[0], pair[1], err)
+		}
 	}
 	if _, err := workspace.Contains(t.Context(), t.TempDir(), head, f.base); err == nil {
 		t.Error("Contains outside a repository succeeded")
