@@ -15,13 +15,16 @@ def count(file):
     with open(os.path.join(os.path.dirname(sys.argv[1]), file), "a", encoding="utf-8") as log:
         print(os.environ.get("ORRERY_SESSION", "unattributed"), file=log)
 
+def acknowledge_interrupt(request):
+    print(json.dumps(dict(type="control_response", response=dict(
+        subtype="success", request_id=request["request_id"], response=dict(cancelled=[])))), flush=True)
+
 reject_further = False
 count("launches")
 for line in sys.stdin:
     request = json.loads(line)
     if request["type"] == "control_request" and request["request"]["subtype"] == "interrupt":
-        print(json.dumps(dict(type="control_response", response=dict(
-            subtype="success", request_id=request["request_id"], response=dict(cancelled=[])))), flush=True)
+        acknowledge_interrupt(request)
         continue
     if request["type"] != "user":
         continue
@@ -42,6 +45,14 @@ for line in sys.stdin:
                    schema=json.loads(option("--json-schema")) if "--json-schema" in sys.argv else None))
         for packet in stream:
             call = json.loads(packet)
+            if "awaitInterrupt" in call:
+                interrupt = json.loads(next(sys.stdin))
+                if interrupt["request"]["subtype"] != "interrupt":
+                    raise ValueError("expected an interrupt")
+                acknowledge_interrupt(interrupt)
+                send(type="result", subtype="error_during_execution", is_error=True, num_turns=1,
+                     terminal_reason="aborted_streaming", errors=["interrupted"])
+                break
             if "notice" in call:
                 for follow in sys.stdin:
                     event = json.loads(follow)
