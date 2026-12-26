@@ -294,7 +294,8 @@ operation of this helper. It reads the `ORRERY_*` variables, and `ORRERY_START_B
   has its supervisor examine what runs, with the baseline and every probe, and a later `--after` accepts that evidence.
   The operation names one system as the earlier and the desired one, so it can write nothing and needs no watch. The
   `authority` command is asked as for a switch. A host that runs the package in another system than `CONFIG`
-  gives stays unknown, and so does one without the package that `distribute` recorded.
+  gives stays unknown, and so does one without the package that `distribute` recorded. Plan every `healthy` of a switch
+  with `--adopt`: once the rollout has switched the host itself, it changes nothing.
 - `orrery-rollout` uses the exit codes [above](#using-it) in the same way. An error that it did not expect exits 75. The
   engine reads that as unknown, and the writes may continue.
 - The operation keeps Orrery's identity on the host. A repeated call finds it, and so does a controller that replaced
