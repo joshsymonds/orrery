@@ -1,0 +1,712 @@
+#!/usr/bin/env python3
+"""Decide from observed facts whether an Orrery rollout may take its next step.
+
+    orrery-probe PHASE --plan PLAN --record RECORD [--attempt NAME] [--deadline UNIX] [--check]
+
+PHASE is baseline, canary, snapshot, controller or results. docs/delivery/orrery-probes.md describes the plan, what each
+phase establishes and what it does not.
+
+Run it as the owner on the controller's host, outside the controller's services. The controller refuses it from a session
+or from a process that the controller started. It switches, restores and publishes nothing. Its only effect is one
+disposable command on the canary host for each attempt that needs it.
+
+The last line of output is a JSON report. The exit status is 0 for pass, 1 for fail, 3 for unknown and 2 for a request
+that was refused. Unknown means that nothing was established. It never means that restoring is safe.
+
+With --check it looks at nothing and only reads the verdict that such a run recorded. The output suits a health check of a
+shipping policy that expects "verdict pass": unknown exits 0 and prints nothing.
+"""
+import argparse
+import email.utils
+import fcntl
+import http.client
+import json
+import os
+import shlex
+import socket
+import subprocess
+import sys
+import time
+
+PASS, FAIL, UNKNOWN = "pass", "fail", "unknown"
+EXIT = {PASS: 0, FAIL: 1, UNKNOWN: 3}
+REFUSED = 2
+# Each phase rests on the latest attempt of the one before it.
+PHASES = ["baseline", "canary", "snapshot", "controller", "results"]
+# A host that was not heard for this long is offline to the controller (fleetctl.OfflineAfter).
+HEARD_WITHIN = 60
+LOST_STATES = ("lost", "interrupted", "failed")
+
+
+class Unseen(Exception):
+    """The fact could not be read now. A later look may read it."""
+
+
+class Refused(Exception):
+    """The request itself is wrong, so no look can answer it."""
+
+
+def claim(name, outcome, detail="", **evidence):
+    return dict(name=name, outcome=outcome, detail=detail, **evidence)
+
+
+# Prints pid, start time, program and recorded commit of one service process, or nothing when none runs.
+IDENTIFY = """
+case $1 in
+unit) pid=$(systemctl --user show --property MainPID --value -- "$2") || exit ;;
+pidFile) pid=$(cat -- "$2") || exit ;;
+esac
+stat=$(cat "/proc/$pid/stat" 2>/dev/null) || exit 0
+rest=${stat##*) }
+case $rest in Z*|X*) exit 0 ;; esac
+exe=$(readlink "/proc/$pid/exe") || exit
+set -- $rest
+shift 19
+printf '%s\\n' "$pid" "$1" "$exe"
+cat "${exe%/bin/*}/share/orrery/commit" 2>/dev/null || :
+"""
+
+# Prints session, pid, start time and state directory of each running holder. A holder names its session in its arguments.
+HOLDERS = """
+for file in $(grep -lsxz -e '--session' /proc/[0-9]*/cmdline); do
+    pid=${file#/proc/} pid=${pid%/cmdline}
+    tr '\\0' '\\n' <"$file" 2>/dev/null | {
+        prior= role= session= state=
+        while IFS= read -r arg; do
+            [ "$arg" = -- ] && break
+            case $prior in --session) session=$arg ;; --state-dir) state=$arg ;; esac
+            [ "$arg" = holder ] && role=holder
+            prior=$arg
+        done
+        stat=$(cat "/proc/$pid/stat" 2>/dev/null) || exit 0
+        rest=${stat##*) }
+        case $rest in Z*|X*) exit 0 ;; esac
+        set -- $rest
+        shift 19
+        [ -n "$role" ] && [ -n "$session" ] && printf '%s\\t%s\\t%s\\t%s\\n' "$session" "$pid" "$1" "$state"
+        exit 0
+    }
+done
+"""
+
+# Prints the sessions whose holder left an exit record that the controller has not taken yet.
+EXITED = """
+state=$1
+shift
+for session; do if [ -e "$state/holders/$session/exit.json" ]; then printf '%s\\n' "$session"; fi; done
+"""
+
+# What the disposable command reports about the inputs that reached it, and then about the machine that ran it.
+FINGERPRINT = """
+git rev-parse HEAD
+git cat-file -t refs/tags/probe
+git rev-parse refs/tags/probe 'refs/tags/probe^{}'
+sha256sum committed edited untracked
+"""
+REMOTE = "set -e" + FINGERPRINT + "uname -n\npwd\ncat /proc/sys/kernel/random/uuid\n"
+
+STORE = """
+SELECT json_build_object(
+    'system', (SELECT system_identifier::text FROM pg_control_system()),
+    'database', current_database(),
+    'schema', (SELECT version || ' ' || digest FROM orrery_internal.controller_schema))
+"""
+
+# The outstanding prompts of a session are the unanswered ones after the last prompt that a turn answered.
+SESSIONS = """
+WITH chosen AS (SELECT id, host, kind, state, reason FROM sessions WHERE id = ANY (:'ids'::text[])),
+prompts AS (
+    SELECT session_id, seq, write_id AS prompt, EXISTS (
+        SELECT FROM events AS ended WHERE ended.session_id = events.session_id AND ended.kind = 'engine_turn_ended'
+        AND ended.answered::jsonb ? events.write_id) AS answered
+    FROM events WHERE kind = 'engine_prompt' AND write_id <> '' AND session_id IN (SELECT id FROM chosen))
+SELECT json_build_object(
+    'cursor', (SELECT coalesce(max(seq), 0) FROM events),
+    'sessions', (SELECT coalesce(json_agg(json_build_object(
+        'id', id, 'host', host, 'kind', kind, 'state', state, 'reason', reason,
+        'outstanding', (SELECT coalesce(json_agg(prompt ORDER BY seq), '[]') FROM prompts
+            WHERE session_id = id AND NOT answered AND seq > (
+                SELECT coalesce(max(seq), 0) FROM prompts AS prior WHERE prior.session_id = id AND prior.answered)))
+        ORDER BY id), '[]') FROM chosen),
+    'events', (SELECT coalesce(json_agg(json_build_object(
+        'session', session_id, 'kind', kind, 'payload', orrery_internal.project_json(payload), 'answered', answered::json)
+        ORDER BY seq), '[]') FROM events
+        WHERE session_id IN (SELECT id FROM chosen) AND seq > :'cursor'::bigint
+        AND kind IN ('engine_turn_ended', 'engine_changed')))
+"""
+
+
+def same_process(one, other):
+    return (one["pid"], one["start"]) == (other["pid"], other["start"])
+
+
+def within(program, package):
+    """The kernel marks a program whose file is gone, so a process that outlived its package never matches."""
+    return program.startswith(package.rstrip("/") + "/") and not program.endswith(" (deleted)")
+
+
+class Look:
+    """One phase attempt, looked at until it is decided or its deadline passes."""
+
+    def __init__(self, record, phase, attempt):
+        self.record, self.plan, self.phase, self.attempt = record.data, record.data["plan"], phase, attempt
+        self.save = record.save
+        self.canary, self.controller = self.plan["canary"], self.plan["controller"]
+
+    # Reading.
+
+    def run(self, argv, **options):
+        left = self.attempt["deadline"] - time.time()
+        if left <= 0:
+            raise Unseen("the deadline passed")
+        try:
+            done = subprocess.run(argv, capture_output=True, text=True, timeout=left, check=False, **options)
+        except subprocess.TimeoutExpired as err:
+            raise Unseen(f"{argv[0]} did not finish before the deadline") from err
+        except OSError as err:
+            raise Unseen(f"{argv[0]}: {err.strerror}") from err
+        if "permission_denied" in done.stderr:
+            raise Refused(f"run the probe as the owner: {done.stderr.strip()[-400:]}")
+        if done.returncode != 0:
+            raise Unseen(f"{argv[0]} exited with {done.returncode}: {(done.stderr or done.stdout).strip()[-400:]}")
+        return done.stdout
+
+    def on(self, host, script, *args):
+        """Run a script on a host. Its shell takes one command string, as ssh does."""
+        shell = self.plan["hosts"][host].get("shell", ["sh", "-c"])
+        return self.run([*shell, shlex.join(["sh", "-c", script, "sh", *args])])
+
+    def cli(self, *args, **options):
+        return self.run([self.plan["orrery"], "--socket", self.plan["socket"], *args], **options)
+
+    def sql(self, query, **variables):
+        with open(self.plan["store"] + ".postgres", encoding="utf-8") as file:
+            where = json.load(file)
+        argv = ["psql", "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-h", where["Socket"], "-U", where["Reader"],
+                "-d", where["Database"]]
+        for name, value in variables.items():
+            argv += ["-v", f"{name}={value}"]
+        return json.loads(self.run(argv, input=query))
+
+    def hosts(self):
+        """Ask the running controller which hosts it knows, and what each last reported."""
+        path = os.path.join(os.path.dirname(self.plan["socket"]), "sessions.sock")
+        headers = {"Content-Type": "application/json", "Connect-Protocol-Version": "1"}
+        conn = http.client.HTTPConnection("localhost")
+        conn.sock = socket.socket(socket.AF_UNIX)
+        try:
+            conn.sock.settimeout(max(0.1, self.attempt["deadline"] - time.time()))
+            conn.sock.connect(path)
+            conn.request("POST", "/orrery.fleet.v1.Hosts/List", "{}", headers)
+            answer = conn.getresponse()
+            body = answer.read()
+        except (OSError, http.client.HTTPException) as err:
+            raise Unseen(f"the controller does not answer: {err}") from err
+        finally:
+            conn.close()
+        if answer.status != 200:
+            raise Unseen(f"the controller answered {answer.status}: {body[:200].decode(errors='replace')}")
+        now = email.utils.parsedate_to_datetime(answer.headers["Date"]).timestamp()
+        return now, {host["name"]: host for host in json.loads(body).get("hosts", [])}
+
+    def previous(self, phase=None):
+        phase = phase or PHASES[PHASES.index(self.phase) - 1]
+        return self.record["phases"][phase][-1]
+
+    # Processes and registration.
+
+    def identify(self, host, service):
+        kind = "unit" if "unit" in service else "pidFile"
+        lines = self.on(host, IDENTIFY, kind, service[kind]).splitlines()
+        if len(lines) < 3:
+            return None
+        return dict(pid=int(lines[0]), start=int(lines[1]), program=lines[2], revision=lines[3] if lines[3:] else "")
+
+    def processes(self, host, replaced=True):
+        """Identify what runs, from the kernel. With replaced it must be the package under test."""
+        want, claims = self.plan["hosts"][host], []
+        for service in want["services"]:
+            name = f"process {host}/{service['name']}"
+            seen = self.identify(host, service)
+            if seen is None:
+                claims.append(claim(name, UNKNOWN, "no such process is running"))
+            elif not replaced:
+                claims.append(claim(name, PASS, identity=seen))
+            elif not within(seen["program"], want["package"]):
+                claims.append(claim(name, FAIL, f"process {seen['pid']} still runs {seen['program']}", identity=seen))
+            elif seen["revision"] != want["revision"]:
+                claims.append(claim(name, FAIL, f"the running package records revision {seen['revision']!r}", identity=seen))
+            else:
+                claims.append(claim(name, PASS, identity=seen))
+        return claims
+
+    def package(self, host):
+        """The package that would be switched to is on the host and is the intended one."""
+        want, name = self.plan["hosts"][host], f"package {host}"
+        script = 'cat -- "$1/share/orrery/commit" 2>/dev/null || :'
+        revision = self.on(host, script, want["package"]).strip()
+        if not revision:
+            return claim(name, UNKNOWN, f"{want['package']} is not on the host")
+        if revision != want["revision"]:
+            return claim(name, FAIL, f"{want['package']} records revision {revision}")
+        if "hash" in want:
+            found = self.on(host, 'nix-store --query --hash "$1"', want["package"]).strip()
+            if found != want["hash"]:
+                return claim(name, FAIL, f"{want['package']} has hash {found}, not {want['hash']}")
+        return claim(name, PASS)
+
+    def registration(self, replaced=True):
+        """What the controller itself last heard from the canary. It compares the pairing with the one that worked."""
+        now, hosts = self.hosts()
+        name, host = f"registration {self.canary}", hosts.get(self.canary, {})
+        heard, build, spoken = int(host.get("heard", 0)), host.get("build", ""), host.get("protocol", 0)
+        seen = dict(heard=heard, build=build, protocol=spoken)
+        if now - heard > HEARD_WITHIN:
+            return claim(name, UNKNOWN, "the controller has not heard from the host lately", registration=seen)
+        if not replaced:
+            return claim(name, PASS, registration=seen)
+        if build != self.plan["hosts"][self.canary]["revision"]:
+            return claim(name, UNKNOWN, f"the host is still registered with build {build!r}", registration=seen)
+        worked = self.fact("baseline", f"registration {self.canary}")["registration"]["protocol"]
+        if spoken != worked and self.phase != "controller":
+            return claim(name, FAIL, f"the node speaks fleet protocol {spoken} and this controller worked with {worked}: "
+                         "the pair needs a coordinated upgrade", registration=seen)
+        return claim(name, PASS, registration=seen)
+
+    def fact(self, phase, name):
+        return next(c for c in self.previous(phase)["claims"] if c["name"] == name)
+
+    # The disposable remote command.
+
+    def workspace(self):
+        """A repository with a commit, an edit, an untracked file and an annotated tag, and what a true copy reports."""
+        if "workspace" not in self.record:
+            path = self.record_path + ".workspace"
+            script = """set -e
+rm -rf -- "$1"
+git init -q -b probe "$1"
+cd -- "$1"
+echo committed >committed
+echo before >edited
+git add .
+git -c user.name=probe -c user.email=probe@example.test commit -qm probe --no-gpg-sign
+git -c user.name=probe -c user.email=probe@example.test tag --no-sign -am probe probe
+echo after >edited
+echo untracked >untracked
+""" + FINGERPRINT
+            out = self.run(["sh", "-c", script, "sh", path])
+            self.record["workspace"] = dict(path=path, fingerprint=out)
+            self.save()
+        return self.record["workspace"]
+
+    def remote(self, processes):
+        """Run one command through the controller on the canary, and read its receipt back under the same ID.
+
+        The ID is saved before the first dispatch and the dispatch is repeated as it was, so a restart finds the receipt.
+        A canary process that was replaced since needs a command of its own.
+        """
+        name, work = f"remote command {self.canary}", self.workspace()
+        commands = self.attempt.setdefault("commands", [])
+        identity = [c["identity"] for c in processes]
+        if not commands or not all(map(same_process, commands[-1]["on"], identity)):
+            ident = f"{self.plan['operation']}-{self.record['id']}-{self.phase}-{self.attempt['name']}-{len(commands) + 1}"
+            commands.append(dict(id=ident, on=identity))
+            self.save()
+        command = commands[-1]
+        argv = ["run", "--host", self.canary, "--id", command["id"]]
+        sent = json.loads(self.cli(*argv, "--async", "--", "sh", "-c", REMOTE, cwd=work["path"]))
+        if sent["phase"] not in ("passed", "failed", "stopped"):
+            return claim(name, UNKNOWN, f"command {command['id']} is {sent['phase']}", command=command["id"])
+        command["receipt"] = {key: sent.get(key) for key in ("execution", "host", "phase", "output")}
+        self.save()
+        evidence = dict(command=command["id"], execution=sent["execution"])
+        output = sent.get("output", "")
+        if sent["phase"] != "passed":
+            return claim(name, FAIL, f"the command {sent['phase']}: {output.strip()[-400:]}", **evidence)
+        if not output.startswith(work["fingerprint"]):
+            return claim(name, FAIL, "the commit, the edits or the tag did not arrive as they were sent", **evidence)
+        machine, where, _ = output[len(work["fingerprint"]):].splitlines()
+        actual = self.on(self.canary, "uname -n").strip()
+        if machine != actual or sent["host"] != self.canary:
+            return claim(name, FAIL, f"the command ran on {machine}, not on {actual}", **evidence)
+        return claim(name, PASS, machine=machine, directory=where, **evidence)
+
+    def receipts(self):
+        """Each earlier command still answers under its ID with the result it had. The nonce shows that it did not rerun."""
+        claims = []
+        for phase in PHASES[:PHASES.index(self.phase) + 1]:
+            for attempt in self.record["phases"].get(phase, []):
+                for command in attempt.get("commands", []):
+                    if "receipt" not in command:
+                        continue
+                    name = f"receipt {command['id']}"
+                    try:
+                        now = json.loads(self.cli("run", "--id", command["id"]))
+                    except Unseen as err:
+                        outcome = FAIL if "unknown ID" in str(err) else UNKNOWN
+                        claims.append(claim(name, outcome, str(err)))
+                        continue
+                    kept = command["receipt"]
+                    changed = [key for key in kept if now.get(key) != kept[key]]
+                    detail = f"the receipt changed its {', '.join(changed)}" if changed else ""
+                    claims.append(claim(name, FAIL if changed else PASS, detail))
+        return claims
+
+    # What must outlive the controller.
+
+    def store(self):
+        seen = self.sql(STORE)
+        if self.phase in ("baseline", "snapshot"):
+            return claim("store", PASS, store=seen)
+        before = self.fact("snapshot", "store")["store"]
+        changed = [key for key in before if seen[key] != before[key]]
+        detail = f"the controller reads another store: {', '.join(changed)} changed" if changed else ""
+        return claim("store", FAIL if changed else PASS, detail, store=seen)
+
+    def releases(self):
+        """The Releases of each open Design, with the operation ID and content of each receipt."""
+        def inspect(**request):
+            return json.loads(self.cli("delivery", "inspect", input=json.dumps(request)))
+        before = {} if self.phase == "snapshot" else self.fact("snapshot", "releases")["designs"]
+        seen, lost = {}, []
+        for design in before or inspect().get("designs", []):
+            view = inspect(designId=design, part="releases")
+            seen[design] = dict(version=int(view.get("version", 0)), releases=[
+                dict(candidate=r.get("candidate"), batch=r.get("batch"), released=r.get("released", False), effects=[
+                    {key: e.get(key) for key in ("operationId", "destination", "digest", "confirmed", "changed", "rollback")}
+                    for e in r.get("attempts", [])]) for r in view["design"].get("releases", [])])
+        for design, old in before.items():
+            lost += [f"{design}: {why}" for why in release_losses(old, seen[design])]
+        return claim("releases", FAIL if lost else PASS, "; ".join(lost), designs=seen)
+
+    def executions(self):
+        """Durable commands that were submitted and have no receipt, from the controller's own spool."""
+        root = os.path.join(os.path.dirname(self.plan["store"]), "delivery", "commands")
+        if self.phase == "snapshot":
+            waiting = [e.name for e in os.scandir(root) if os.path.exists(os.path.join(e.path, "request"))
+                       and not os.path.exists(os.path.join(e.path, "receipt"))] if os.path.isdir(root) else []
+            return claim("commands", PASS, outstanding=sorted(waiting))
+        lost, waiting, ended = [], [], []
+        for execution in self.fact("snapshot", "commands")["outstanding"]:
+            spool = os.path.join(root, execution)
+            if os.path.exists(os.path.join(spool, "receipt")):
+                with open(os.path.join(spool, "receipt"), encoding="utf-8") as file:
+                    receipt = json.load(file)
+                if receipt["result"]["ExitCode"] < 0:
+                    lost.append(f"{execution} has no result: {receipt['limit']}")
+                else:
+                    ended.append(execution)
+            elif os.path.exists(os.path.join(spool, "request")):
+                waiting.append(execution)
+            else:
+                lost.append(f"{execution} is no longer known")
+        return self.settled("commands", lost, waiting, ended=ended)
+
+    def holders(self):
+        found = {}
+        for host in self.plan["hosts"]:
+            for line in self.on(host, HOLDERS).splitlines():
+                session, pid, start, state = line.split("\t")
+                found[session] = dict(host=host, pid=int(pid), start=int(start), state=state)
+        return found
+
+    def sessions(self):
+        """Compare each live session with the snapshot. Processes are read before the store, so a result that was stored
+        in between is seen."""
+        running = self.holders()
+        if self.phase == "snapshot":
+            seen = self.sql(SESSIONS, ids=text_array(running), cursor=9223372036854775807)
+            for session in seen["sessions"]:
+                session["holder"] = running[session["id"]]
+            return claim("sessions", PASS, cursor=seen["cursor"], sessions=seen["sessions"])
+        before = self.fact("snapshot", "sessions")
+        gone = {}
+        for session in before["sessions"]:
+            now = running.get(session["id"])
+            if now is None or not same_process(now, session["holder"]):
+                gone.setdefault((session["holder"]["host"], session["holder"]["state"]), []).append(session["id"])
+        exited = set()
+        for (host, state), ids in gone.items():
+            exited.update(self.on(host, EXITED, state, *ids).splitlines())
+        gone = {session for ids in gone.values() for session in ids}
+        seen = self.sql(SESSIONS, ids=text_array([s["id"] for s in before["sessions"]]), cursor=before["cursor"])
+        now = {s["id"]: s for s in seen["sessions"]}
+        lost, waiting, unread, completed, stopped, ended, kept = [], [], [], [], [], [], []
+        for session in before["sessions"]:
+            ident = session["id"]
+            events = [e for e in seen["events"] if e["session"] == ident]
+            state, why = session_state(session, now.get(ident), events, ident in gone, ident in exited)
+            if state == "lost":
+                lost.append(f"{ident} {why}")
+            else:
+                dict(running=waiting, unread=unread, completed=completed, stopped=stopped, ended=ended,
+                     kept=kept)[state].append(ident)
+        return self.settled("sessions", lost, waiting, unread, completed=completed, stopped=stopped, ended=ended,
+                            kept=kept)
+
+    def settled(self, name, lost, waiting, unread=(), **evidence):
+        """Work that still runs under its original identity is preserved. Only the results phase waits for its end."""
+        evidence["outstanding"] = waiting + list(unread)
+        if lost:
+            return claim(name, FAIL, "; ".join(lost), lost=lost, **evidence)
+        if unread:
+            return claim(name, UNKNOWN, f"the controller has not taken what {', '.join(unread)} left", **evidence)
+        if waiting and self.phase == "results":
+            return claim(name, UNKNOWN, f"{', '.join(waiting)} still run", **evidence)
+        return claim(name, PASS, **evidence)
+
+    # Phases.
+
+    def exchange(self, claims, replaced):
+        """Exercise the canary only once it is the intended one, and check afterwards that it still is."""
+        processes = self.guard(f"process {self.canary}", lambda: self.processes(self.canary, replaced))
+        registration = self.guard(f"registration {self.canary}", lambda: [self.registration(replaced)])
+        claims += processes + registration
+        if any(c["outcome"] != PASS for c in processes + registration):
+            return
+        claims += self.guard(f"remote command {self.canary}", lambda: [self.remote(processes)])
+        again = self.guard(f"process {self.canary}", lambda: self.processes(self.canary, replaced))
+        for one, other in zip(processes, again):
+            if other["outcome"] == PASS and not same_process(one["identity"], other["identity"]):
+                other.update(outcome=UNKNOWN, detail="the process was replaced during the exchange")
+            one.update(other)
+
+    def guard(self, name, read):
+        try:
+            return read()
+        except Unseen as err:
+            return [claim(name, UNKNOWN, str(err))]
+        except (OSError, ValueError, KeyError) as err:
+            return [claim(name, UNKNOWN, f"unreadable answer: {err!r}")]
+
+    def claims(self):
+        out = []
+        def add(name, read):
+            out.extend(self.guard(name, read))
+        if self.phase == "baseline":
+            for host in self.plan["hosts"]:
+                add(f"package {host}", lambda host=host: [self.package(host)])
+            add("controller", lambda: self.processes(self.controller, replaced=False))
+            add("store", lambda: [self.store()])
+            self.exchange(out, replaced=False)
+        if self.phase in ("canary", "snapshot"):
+            add("controller", self.still_controlling)
+        if self.phase == "snapshot":
+            add(f"process {self.canary}", self.unchanged_canary)
+            add(f"registration {self.canary}", lambda: [self.registration()])
+        if self.phase == "canary":
+            self.exchange(out, replaced=True)
+        if self.phase == "controller":
+            add("controller", lambda: self.processes(self.controller))
+            self.exchange(out, replaced=True)
+        if self.phase in ("canary", "snapshot", "controller"):
+            add("receipts", self.receipts)
+        if self.phase in ("snapshot", "controller"):
+            add("store", lambda: [self.store()])
+            add("releases", lambda: [self.releases()])
+        if self.phase in ("snapshot", "controller", "results"):
+            add("commands", lambda: [self.executions()])
+            add("sessions", lambda: [self.sessions()])
+        return out
+
+    def still_controlling(self):
+        """The canary is judged against the controller that the baseline worked with, not against a replacement."""
+        claims = self.processes(self.controller, replaced=False)
+        for c in claims:
+            if c["outcome"] == PASS and not same_process(c["identity"], self.fact("baseline", c["name"])["identity"]):
+                c.update(outcome=FAIL, detail="the controller's process was replaced since the baseline")
+        return claims
+
+    def unchanged_canary(self):
+        """The process that passed the canary phase is the one that runs now."""
+        claims = self.processes(self.canary)
+        for c in claims:
+            if c["outcome"] == PASS and not same_process(c["identity"], self.fact("canary", c["name"])["identity"]):
+                c.update(outcome=FAIL, detail="the canary's process was replaced since it was exercised")
+        return claims
+
+
+def release_losses(old, new):
+    if new["version"] < old["version"]:
+        yield f"its record went back from version {old['version']} to {new['version']}"
+    for release in old["releases"]:
+        name = release["candidate"]
+        now = next((r for r in new["releases"] if (r["candidate"], r["batch"]) == (name, release["batch"])), None)
+        if now is None:
+            yield f"Release {name} is gone"
+            continue
+        if release["released"] and not now["released"]:
+            yield f"Release {name} is no longer Released"
+        kept = {e["operationId"]: e for e in now["effects"]}
+        for effect in release["effects"]:
+            same = kept.pop(effect["operationId"], None)
+            if same is None or same["digest"] != effect["digest"] or effect["confirmed"] and not same["confirmed"]:
+                yield f"receipt {effect['operationId']} of Release {name} changed or is gone"
+        written = {(e["destination"], e["digest"]) for e in release["effects"] if e["confirmed"] and not e["rollback"]}
+        undone = {e["destination"] for e in now["effects"] if e["rollback"]}
+        for effect in kept.values():
+            if effect["changed"] and (effect["destination"], effect["digest"]) in written and \
+                    effect["destination"] not in undone:
+                yield f"Release {name} wrote {effect['destination']} again as {effect['operationId']}"
+
+
+def session_state(before, now, events, gone, exited):
+    """Tell completion from loss for one session of the snapshot.
+
+    A restarted controller resumes a lost session under a new process, and the row then reads working again. The state
+    alone therefore shows nothing. The recorded change to a lost state does, and so does the original process.
+    """
+    if now is None:
+        return "lost", "is no longer in the store"
+    for event in events:
+        fields = event["payload"].get("fields") or {}
+        if event["kind"] == "engine_changed" and fields.get("state") in LOST_STATES:
+            return "lost", f"became {fields['state']}: {fields.get('reason', '')}"
+    answers = [e["answered"] or [] for e in events if e["kind"] == "engine_turn_ended"]
+    if before["outstanding"]:
+        counts = [sum(prompt in answer for answer in answers) for prompt in before["outstanding"]]
+    elif before["state"] in ("working", "waiting"):
+        # A turn that no stored prompt opened, such as one a background task started, ends without a name.
+        counts = [min(1, len(answers))]
+    else:
+        return ("ended" if gone else "kept"), ""
+    if max(counts) > 1:
+        return "lost", "answered its original prompt more than once"
+    if min(counts) == 1:
+        return "completed", ""
+    # A controller that shuts down detaches its sessions. It records this state only for a stop somebody asked for.
+    if now["state"] == "stopped":
+        return "stopped", ""
+    if not gone:
+        return "running", ""
+    if exited:
+        return "unread", ""
+    return "lost", "has no result, and its process is gone without an exit record"
+
+
+def text_array(items):
+    return "{" + ",".join(json.dumps(item) for item in items) + "}"
+
+
+class Record:
+    """The durable state of one rollout's probes. A probe that is started again continues from it."""
+
+    def __init__(self, path, plan):
+        self.path = os.path.abspath(path)
+        self.lock = open(self.path + ".lock", "w", encoding="utf-8")
+        try:
+            fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as err:
+            raise Refused(f"another probe is using {path}") from err
+        try:
+            with open(self.path, encoding="utf-8") as file:
+                self.data = json.load(file)
+        except FileNotFoundError:
+            # A second record of one rollout must never be answered with the receipts of the first.
+            self.data = dict(version=1, id=os.urandom(4).hex(), plan=plan, phases={})
+        if self.data["plan"] != plan:
+            raise Refused(f"{path} belongs to another plan: start a new record for a changed plan")
+
+    def save(self):
+        temporary = self.path + ".new"
+        with open(temporary, "w", encoding="utf-8", opener=lambda p, f: os.open(p, f, 0o600)) as file:
+            json.dump(self.data, file, indent=1)
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(temporary, self.path)
+        directory = os.open(os.path.dirname(self.path), os.O_RDONLY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+
+    def attempt(self, phase, name, deadline):
+        """Find or begin an attempt. Its deadline is saved before the first look and never moves."""
+        before = PHASES[:PHASES.index(phase)][-1:]
+        if before and [a["verdict"] for a in self.data["phases"].get(before[0], [])][-1:] != [PASS]:
+            raise Refused(f"{phase} needs a {before[0]} that passed")
+        attempts = self.data["phases"].setdefault(phase, [])
+        if not attempts or name and attempts[-1]["name"] != name:
+            if any(a["name"] == name for a in attempts):
+                raise Refused(f"attempt {name} of {phase} was followed by another")
+            now = time.time()
+            attempts.append(dict(name=name or "1", started=now, verdict=UNKNOWN, looks=0, claims=[],
+                                 deadline=deadline or now + self.data["plan"]["deadlineSeconds"]))
+            self.save()
+        return attempts[-1]
+
+
+def decide(record, phase, attempt):
+    """Look until a claim is contradicted, every claim holds or the deadline passes. A failure stays a failure."""
+    look = Look(record, phase, attempt)
+    look.record_path = record.path
+    if attempt["verdict"] == FAIL:
+        return
+    attempt["verdict"] = UNKNOWN
+    while time.time() < attempt["deadline"]:
+        claims = look.claims()
+        outcomes = {c["outcome"] for c in claims}
+        attempt["claims"], attempt["looks"] = claims, attempt["looks"] + 1
+        if FAIL in outcomes:
+            attempt["verdict"] = FAIL
+        elif outcomes == {PASS} and time.time() <= attempt["deadline"]:
+            attempt["verdict"] = PASS
+        record.save()
+        if attempt["verdict"] != UNKNOWN:
+            return
+        pause = record.data["plan"].get("retrySeconds", 2)
+        time.sleep(max(0, min(pause, attempt["deadline"] - time.time())))
+    record.save()
+
+
+def check(path, plan, phase):
+    """Read the latest verdict of a phase. A pass counts until its deadline, since the facts behind it age."""
+    try:
+        with open(path, encoding="utf-8") as file:
+            data = json.load(file)
+    except FileNotFoundError:
+        return 0
+    if data["plan"] != plan:
+        raise Refused(f"{path} belongs to another plan")
+    attempt = data["phases"].get(phase, [None])[-1]
+    if attempt is None or attempt["verdict"] == UNKNOWN or attempt["verdict"] == PASS and time.time() > attempt["deadline"]:
+        return 0
+    for c in attempt["claims"]:
+        if c["outcome"] == FAIL:
+            print(f"{c['name']}: {c['detail']}")
+    print("verdict", attempt["verdict"])
+    return EXIT[attempt["verdict"]]
+
+
+def report(record, phase, attempt):
+    verdict = attempt["verdict"]
+    print(json.dumps(dict(operation=record.data["plan"]["operation"], phase=phase, attempt=attempt["name"], verdict=verdict,
+                          deadline=attempt["deadline"], looks=attempt["looks"], claims=attempt["claims"])))
+    return EXIT[verdict]
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="orrery-probe", description=__doc__.split("\n", maxsplit=1)[0])
+    parser.add_argument("phase", choices=PHASES)
+    parser.add_argument("--plan", required=True)
+    parser.add_argument("--record", required=True)
+    parser.add_argument("--attempt", help="begin another attempt under this name; earlier ones stay on record")
+    parser.add_argument("--deadline", type=float, help="Unix time at which a new attempt expires")
+    parser.add_argument("--check", action="store_true", help="only read the recorded verdict, for a shipping health check")
+    args = parser.parse_args()
+    try:
+        with open(args.plan, encoding="utf-8") as file:
+            plan = json.load(file)
+        if args.check:
+            return check(args.record, plan, args.phase)
+        record = Record(args.record, plan)
+        attempt = record.attempt(args.phase, args.attempt, args.deadline)
+        decide(record, args.phase, attempt)
+    except (Refused, OSError, ValueError) as err:
+        print(f"orrery-probe: {err}", file=sys.stderr)
+        return REFUSED
+    return report(record, args.phase, attempt)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

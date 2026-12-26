@@ -311,6 +311,7 @@ func startExitingOrreryd(t *testing.T, env []string, args ...string) *orreryProc
 // runsUntilStopped reports whether the built binary name, run with args, serves until its test stops it, so that an exit
 // before then fails the test: orreryd, orrery serve, and the orrery node beside an orreryd.
 func runsUntilStopped(name string, args []string) bool {
+	name = filepath.Base(name)
 	return name == "orreryd" || (name == "orrery" && (slices.Contains(args, "serve") || slices.Contains(args, "node")))
 }
 
@@ -328,6 +329,14 @@ func runsUntilStopped(name string, args []string) bool {
 // and holders run claude from its PATH, as the controller's machine does, so when args name a --claude, the node's PATH
 // leads with a claude that runs that binary.
 func startNodeBeside(t *testing.T, daemon *orreryProcess, socket string, env, args []string) *orreryProcess {
+	t.Helper()
+	return startNodeBesideFrom(t, "orrery", daemon, socket, env, args)
+}
+
+// startNodeBesideFrom is startNodeBeside with the node run from the binary bin, named relative to the test binaries.
+func startNodeBesideFrom(
+	t *testing.T, bin string, daemon *orreryProcess, socket string, env, args []string,
+) *orreryProcess {
 	t.Helper()
 	if nodeServes(t, socket) {
 		return nil
@@ -360,7 +369,7 @@ func startNodeBeside(t *testing.T, daemon *orreryProcess, socket string, env, ar
 		path := shimDir + string(os.PathListSeparator) + envLookup(env)("PATH")
 		nodeEnv = append(withoutEnv(nodeEnv, "PATH"), "PATH="+path)
 	}
-	node := launchProcess(t, "orrery", nodeEnv, false, nodeArgs...)
+	node := launchProcess(t, bin, nodeEnv, false, nodeArgs...)
 	node.waitForListener(t, socket)
 	return node
 }
@@ -523,7 +532,7 @@ func launchProcess(t *testing.T, name string, env []string, mayExit bool, args .
 // under the test's artifact directory. With go test -artifacts the directory is kept under -outputdir.
 func processLog(t *testing.T, name string) *os.File {
 	t.Helper()
-	prefix := strings.NewReplacer("/", "_", " ", "_").Replace(t.Name()) + "-" + name + "-*.log"
+	prefix := strings.NewReplacer("/", "_", " ", "_").Replace(t.Name()) + "-" + filepath.Base(name) + "-*.log"
 	file, err := os.CreateTemp(t.ArtifactDir(), prefix)
 	if err != nil {
 		t.Fatalf("create the %s log: %v", name, err)
