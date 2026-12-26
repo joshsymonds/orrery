@@ -296,6 +296,9 @@ jobs:
         if: matrix.shard != 'lint'
         env:
           SHARD: ${{ matrix.shard }}
+          # Short-lived JVMs spend more time optimizing Robolectric than
+          # they recover from the optimized code on one test group.
+          JAVA_TOOL_OPTIONS: -XX:TieredStopAtLevel=1
         run: |
           source "$RUNNER_TEMP/android-env"
           gradle -p android test -Porrery.testShard="$SHARD"

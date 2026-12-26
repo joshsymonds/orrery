@@ -253,7 +253,11 @@
                 fi
                 echo "Test scratch: $TMPDIR"
                 source internal/store/pgtest/scratch.sh
-                # The daemon fixture builds its own CLI, which must use the same tags.
+                # Test the packaged holder. Each daemon fixture hard-links its
+                # own copy, so stage it on the same filesystem as the tests.
+                ORRERY_TEST_HOLDER_DIR=$(mktemp -d)
+                export ORRERY_TEST_HOLDER_DIR
+                cp ${orrery}/bin/orrery "$ORRERY_TEST_HOLDER_DIR/"
                 export GOFLAGS="$GOFLAGS -tags=libsqlite3 -parallel=$(pgtest_parallelism "$NIX_BUILD_CORES")"
                 go test -p "$NIX_BUILD_CORES" -count=1 \
                   ./cmd/orrery ./cmd/orreryd ./internal/webui ./internal/store/postgres
