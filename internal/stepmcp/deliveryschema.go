@@ -85,7 +85,7 @@ func deliveryRequired() map[protoreflect.Name][]string {
 		"ShippingRelation":     {reasonField},
 		"RolloutDecision":      {reasonField},
 		"GuidanceRefresh":      {reasonField},
-		"GuideRequest":        {"repository"},
+		"GuideRequest":         {"repository"},
 		"ReleasePlan":          {"outcome", "steps", "claims"},
 		"PlanStep":             {"id", "action", "resources"},
 		"ReleaseClaim":         {"id", "expected"},
