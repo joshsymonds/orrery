@@ -1,6 +1,7 @@
 package integration_test
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -99,7 +100,13 @@ func TestShippingAssurance(t *testing.T) {
 		t.Fatal(err)
 	}
 	daemon = p.startOrreryd(t, true)
-	p.until(t, func(d *v1.Design) bool { return d.Releases[0].Released })
+	// startOrreryd returns before any delivery pass. The restarted daemon arms a wake for the wait's remaining minute
+	// only after it has read the wait and found it unexpired, so that timer is the evidence the pass has run.
+	awaitCtx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if err := driver.AwaitWaitOf(awaitCtx, time.Minute); err != nil {
+		t.Fatalf("the restarted daemon did not arm the remaining wait: %v", err)
+	}
 	if len(p.requests) != 0 {
 		t.Fatal("the restart ended the wait early")
 	}
