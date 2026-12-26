@@ -261,7 +261,7 @@ func requireAdmissionBound(t *testing.T, capacity, bound int) {
 	}
 	handler := gw.Handler()
 	send := func(ctx context.Context, method, path string) <-chan int {
-		req := newProxyRequest(t, method, path, "").WithContext(ctx)
+		req := httptest.NewRequestWithContext(ctx, method, path, nil)
 		done := make(chan int, 1)
 		go func() {
 			w := httptest.NewRecorder()

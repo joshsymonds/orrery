@@ -426,7 +426,7 @@ func (c *Controller) recordView(
 ) (*connect.Response[v1.InspectResponse], error) {
 	out := &v1.InspectResponse{Version: s.version}
 	var err error
-	if r.Part == "diff" {
+	if r.Part == diffPart {
 		k := s.candidate(r.Id)
 		work, accessErr := knowledge.View(s.Design, i, "work", r.Id)
 		if k == nil || accessErr != nil || len(work.GetCandidates()) != 1 {

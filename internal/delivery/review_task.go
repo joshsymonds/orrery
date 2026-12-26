@@ -163,6 +163,8 @@ func (s *state) verdict(t *v1.ReviewTask, v *v1.Verdict) error {
 	return nil
 }
 
+const diffPart = "diff"
+
 func scopedReviewRead(i *v1.Invocation, part string) bool {
 	return i.GetReviewTask() != nil ||
 		i.GetRole() == reviewer && (part == "source" || part == "search" || part == "files" || part == "patch")
@@ -194,7 +196,7 @@ func (c *Controller) reviewView(
 		out.Design = view
 	case "agreement":
 		d.Agreements = []*v1.AgreeRequest{s.agreement()}
-	case "diff", "files", "patch":
+	case diffPart, "files", "patch":
 		if err := s.reviewDiff(ctx, i, req, out); err != nil {
 			return nil, err
 		}
@@ -229,7 +231,7 @@ func (s *state) reviewDiff(
 			return invalid("frozen Review comparison unavailable")
 		}
 	}
-	if req.Part == "diff" {
+	if req.Part == diffPart {
 		if req.Id != i.Subject.Id {
 			return denied("select your Candidate")
 		}

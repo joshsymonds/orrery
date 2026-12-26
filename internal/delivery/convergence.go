@@ -20,9 +20,9 @@ func (s *state) planDelta(ctx context.Context, r *v1.Review, overlap int) error 
 	delta := new(v1.ReviewPlan)
 	var offset uint32
 	k := s.candidate(r.Candidate)
-	base, err := s.reviewBase(ctx, r)
-	if err != nil {
-		return err
+	base, baseErr := s.reviewBase(ctx, r)
+	if baseErr != nil {
+		return baseErr
 	}
 	var imported []string
 	if base != k.Submission.Base {
