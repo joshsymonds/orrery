@@ -542,7 +542,17 @@ func (s *state) reviewed(i *v1.Invocation) {
 func (s *state) shipped(ctx context.Context, i *v1.Invocation) {
 	r := s.release(i.Subject.Id)
 	planned := len(s.record.Rollouts[r.GetCandidate()]) > 0
-	if r == nil || r.Execution != i.Id || r.Released && !planned {
+	if r == nil || r.Execution != i.Id {
+		return
+	}
+	k := s.candidate(r.Candidate)
+	if r.Released && !planned {
+		s.reassured(r, k, i.Id)
+		return
+	}
+	if i.Status == blocked && s.waitingForAnswer(i.Id) && s.confirmed(ctx, r, i.Id) {
+		// Publication is a fact. The wait for more evidence keeps its Shipper.
+		s.published(r, k, i.Id)
 		return
 	}
 	if planned && r.Released && i.Status != released {
@@ -559,7 +569,20 @@ func (s *state) shipped(ctx context.Context, i *v1.Invocation) {
 	}
 	r.Released = true
 	if completed(r) {
-		s.publicationDone(s.candidate(r.Candidate))
+		s.publicationDone(k)
+	}
+}
+
+// published records a publication whose Shipper still watches its result. The
+// Director hears of it once, and again when the evidence changed.
+func (s *state) published(r *v1.Release, k *v1.Candidate, execution string) {
+	r.Released = true
+	switch {
+	case !completed(r):
+	case s.publicationOwed(k):
+		s.publicationDone(k)
+	default:
+		s.reassured(r, k, execution)
 	}
 }
 

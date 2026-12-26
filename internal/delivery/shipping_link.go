@@ -10,6 +10,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/joshsymonds/orrery/internal/delivery/assurance"
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
 	"github.com/joshsymonds/orrery/internal/delivery/selection"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
@@ -50,6 +51,11 @@ func (s *state) shippingInputs() [sha256.Size]byte {
 			parts.Attempts = append(parts.Attempts, a)
 		}
 	}
+	for _, r := range s.Releases {
+		if i := s.invocation(r.Execution); i.GetState() == running {
+			parts.Invocations = append(parts.Invocations, &v1.Invocation{Id: i.Id})
+		}
+	}
 	if b := s.combination(); b != nil {
 		// Why a combination cannot be assembled is no part of its Design.
 		parts.History = []*v1.HistoryEntry{{Detail: b.Detail}}
@@ -77,6 +83,9 @@ func (c *Controller) repository(lane string) string {
 func (c *Controller) shipments(ctx context.Context, s *state) error {
 	defer c.armRollouts(s)
 	c.wakeLane(s)
+	if err := c.awaken(ctx, s); err != nil {
+		return err
+	}
 	if err := c.assemble(ctx, s); err != nil {
 		return err
 	}
@@ -218,6 +227,7 @@ func (s *state) shelve(r *v1.Release) {
 // withdraw removes a Release that wrote nothing. Its Shipper is responsible
 // for nothing then, so it does not start, or it is stopped.
 func (s *state) withdraw(r *v1.Release) {
+	s.remember(r)
 	s.Releases = slices.DeleteFunc(s.Releases, func(other *v1.Release) bool { return other == r })
 	delete(s.record.Rollouts, r.Candidate)
 }
@@ -274,7 +284,8 @@ func (l *lane) latest(m *v1.ShippingMember) *v1.ShippingBatch {
 }
 
 // over reports whether nothing more can come of an ended combination: no
-// hosted result, no decision about its health and no destination that returns.
+// hosted result, no decision about its health, no destination that returns and
+// no evidence that its Shipper still gathers.
 func (l *lane) over(b *v1.ShippingBatch, host *state, r *v1.Release, designs []*state) bool {
 	if slices.ContainsFunc(host.Attempts, func(a *v1.CommandAttempt) bool {
 		return a.Origin == hostedOrigin && a.Ended == 0
@@ -289,6 +300,9 @@ func (l *lane) over(b *v1.ShippingBatch, host *state, r *v1.Release, designs []*
 		return s != nil && !s.closed()
 	}) {
 		return true
+	}
+	if host.invocation(r.Execution).GetState() == running || len(assurance.Outstanding(r)) > 0 {
+		return false
 	}
 	return b.State == batchReleased && r.Waiting == "" && (r.Health == "" || r.Health == healthy)
 }
@@ -386,14 +400,21 @@ func (c *Controller) link(ctx context.Context, b *v1.ShippingBatch, m *v1.Shippi
 		if s.closed() {
 			return true
 		}
-		switch {
-		case next.Released && !before.Released:
-			s.publicationDone(k)
-		case before.Released && (before.Health != next.Health || before.Failure != next.Failure):
-			s.direct(b.Id, "release health "+cmp.Or(next.Failure, next.Health), k.Revision)
-		}
+		s.learned(b.Id, k, before, next)
 		return true
 	})
+}
+
+// learned tells the Director of a member what changed about the shared Release.
+func (s *state) learned(batch string, k *v1.Candidate, before, next *v1.Release) {
+	switch {
+	case next.Released && !before.Released:
+		s.publicationDone(k)
+	case before.Released && (before.Health != next.Health || before.Failure != next.Failure):
+		s.direct(batch, "release health "+cmp.Or(next.Failure, next.Health), k.Revision)
+	case before.Released && !sharedAssurance(before, next):
+		s.direct(batch, "release evidence "+assurance.Standing(next), k.Revision)
+	}
 }
 
 func (s *state) publishedRevision(id string) string {

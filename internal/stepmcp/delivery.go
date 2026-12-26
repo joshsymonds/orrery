@@ -22,6 +22,9 @@ import (
 // deliveryActName is the tool that records on a Design. mutatingTool names it too.
 const deliveryActName = "delivery_act"
 
+// assurancePart reads the plan of one Release and what is established about it.
+const assurancePart = "assurance"
+
 // deliveryInstructions is the text a delivery session's server sends as Instructions in its initialize reply.
 //
 //go:embed delivery_instructions.txt
@@ -63,7 +66,7 @@ func NewDeliveryTable(delivery enginev1connect.DeliveryClient, opts ...Option) (
 			},
 		},
 	}
-	if set.deliveryRole == "Director" && set.designs != nil {
+	if set.deliveryRole == directorRole && set.designs != nil {
 		submit, schemaErr := submissionTool(set)
 		if schemaErr != nil {
 			return nil, schemaErr
@@ -174,7 +177,7 @@ func checkInspect(req *v1.InspectRequest) error {
 
 // deliveryParts returns the parts of a Design's record that delivery_inspect reads.
 func deliveryParts() []string {
-	return append(designParts(), "source", "search", "attempt", "batch", "environment", "acceptance")
+	return append(designParts(), "source", "search", "attempt", "batch", "environment", "acceptance", assurancePart)
 }
 func designParts() []string {
 	return []string{
@@ -198,7 +201,11 @@ func inspectParts(role string) []string {
 		return append(designParts(), "source", "search")
 	}
 	if !reviewStage(role) {
-		return append(designParts(), "attempt", "batch", "environment")
+		parts := append(designParts(), "attempt", "batch", "environment")
+		if role == directorRole || role == shipperRole {
+			parts = append(parts, assurancePart)
+		}
+		return parts
 	}
 	parts := []string{"agreement", "diff", "source", "search"}
 	switch role {

@@ -60,6 +60,9 @@ message WaitRequest {
   string detail = 2;
   string change = 4;
   bool require_acceptance = 5;
+  // When to continue without the event, in Unix milliseconds. A Shipper names
+  // it for a time that decides something. A restart does not move it.
+  int64 until = 200;
 }
 
 message PublicationGrant {
@@ -249,6 +252,8 @@ message ActRequest {
     // The Candidate whose missing acceptance work is requested.
     string request = 28;
     RolloutDecision rollout = 29;
+    ReleasePlan plan = 200;
+    ReleaseAssessment assure = 201;
   }
 }
 
@@ -272,6 +277,7 @@ message InspectRequest {
 }
 
 message InspectResponse {
+  AssuranceView assurance = 200;
   ShippingView shipping = 45;
   AcceptanceView acceptance = 46;
   RetryBatch batch = 40;
@@ -421,6 +427,55 @@ message Release {
   string failure = 13;
   // It cannot be planned until somebody decides or repairs what waiting says.
   bool blocked = 14;
+  // Every revision of the Shipper's plan. The last one is in force.
+  repeated ReleasePlan plans = 200;
+  // Every judgement of a claim, in order. None is changed or removed.
+  repeated ReleaseAssessment assessments = 201;
+}
+
+// The Shipper's current explanation of how one Release reaches its outcome.
+// It grants nothing. Each write is still permitted by itself.
+message ReleasePlan {
+  // What is owed, to whom, and what stays outside.
+  string outcome = 1;
+  repeated PlanStep steps = 2;
+  repeated ReleaseClaim claims = 3;
+  // Why this route, or why the plan changed.
+  string reason = 4;
+  // Set by the controller.
+  string id = 5;
+  string actor = 6;
+  int64 recorded = 7;
+}
+
+message PlanStep {
+  string id = 1;
+  // The method and its inputs.
+  string action = 2;
+  // Everything the step changes, including the indirect effects of a trigger.
+  // Each is named as a grant names it.
+  repeated string resources = 3;
+  // The claims that must be met before the step may write.
+  repeated string requires = 4;
+}
+
+// One observable criterion. Its words are fixed once recorded under an ID.
+message ReleaseClaim {
+  string id = 1;
+  string expected = 2;
+}
+
+// A judgement of one claim from recorded Observations.
+message ReleaseAssessment {
+  string claim = 1;
+  // "met", "failed" or "unknown".
+  string standing = 2;
+  string explanation = 3;
+  repeated string observations = 4;
+  // Set by the controller.
+  string id = 5;
+  string actor = 6;
+  int64 recorded = 7;
 }
 
 message Observation {
@@ -492,6 +547,7 @@ message Dependency {
   int64 signal_position = 5;
   string operation_id = 6;
   bool require_acceptance = 7;
+  int64 until = 200;
 }
 
 message Notice {
@@ -560,6 +616,9 @@ message DeliveryRecord {
   ArtifactRecord artifact = 10;
   // Set on a record that ships one combination of other Designs' Candidates.
   ShippingBatch combination = 11;
+  // The plans and assessments of a Release that was withdrawn before it wrote,
+  // by Candidate. The next Release of that Candidate continues from them.
+  map<string, Release> withdrawn = 200;
 }
 
 message OperationReceipt {
@@ -1061,4 +1120,64 @@ message AcceptanceItem {
   string revision = 7;
   string environment = 8;
   string reason = 9;
+}
+
+// What one Release set out to do and what is established. Publication, health,
+// the claims and fulfillment are separate facts.
+message AssuranceView {
+  string candidate = 1;
+  string revision = 2;
+  ReleasePlan plan = 3;
+  repeated ClaimView claims = 4;
+  repeated StepView steps = 5;
+  repeated ResourceView resources = 6;
+  // What the Shipper waits for, with the time of the next look.
+  repeated Dependency waits = 7;
+  // The Observations that the assessments cite.
+  repeated Observation observations = 8;
+  // Other Releases of the repository that open Designs hold and that went wrong.
+  repeated PriorReleaseSummary prior = 9;
+  bool released = 10;
+  // The health that the publisher's own checks established.
+  string health = 11;
+  // "met", "failed" or "unknown" over all claims. Empty without any.
+  string assurance = 12;
+  bool delivered = 13;
+}
+
+message ClaimView {
+  ReleaseClaim claim = 1;
+  string standing = 2;
+  // The latest assessment.
+  ReleaseAssessment assessment = 3;
+  // Earlier assessments that said otherwise.
+  repeated ReleaseAssessment contrary = 4;
+  // It failed once, and the plan in force leaves it out.
+  bool carried = 5;
+  // The evidence is older than the last write of this Release.
+  bool before_last_write = 6;
+}
+
+message StepView {
+  string id = 1;
+  // Why it may not be dispatched now. Empty when it may.
+  string held = 2;
+}
+
+message ResourceView {
+  string resource = 1;
+  // "confirmed", "uncertain", "authorized" or "withheld".
+  string state = 2;
+  string detail = 3;
+}
+
+// A reading of what an earlier Release recorded. It is not a record itself.
+message PriorReleaseSummary {
+  string design = 1;
+  string candidate = 2;
+  string detail = 3;
+  // The last publication attempt, when there was one.
+  string operation_id = 4;
+  // The Observations of the Design that show the failed claims.
+  repeated string observations = 5;
 }

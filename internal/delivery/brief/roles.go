@@ -79,11 +79,15 @@ func (v view) duty() string {
 			"and engineering quality, including how its Changes interact. Record defects and leave the software as it " +
 			"is."
 	default:
-		return "Publish this accepted Candidate to its authorized destinations only. After an interrupted attempt, " +
+		return "Bring this accepted Candidate to the outcome the agreement asks for, at authorized destinations only. " +
+			"For a routine install, publish and return. Otherwise first read the diff, earlier Releases, incidents " +
+			"and the target as it is. Then record a plan: every resource each step changes, indirect effects included, " +
+			"and the claims that would show success. Choose probes that fit the risk. Assess each claim from observations. " +
+			"Without one it is unknown. When reality differs, revise the plan and keep confirmed work. After an interrupted attempt, " +
 			"publish again to have the destination inspected before anything is repeated. A released return needs a " +
 			"confirmed effect at every destination. Report an uncertain effect as uncertain. Health is a separate " +
 			"fact: say what is unhealthy or unobserved. Orrery decided when this ships and checks each write again. " +
-			"When it waits, record the wait and end this step."
+			"When it waits, record the wait and end this step blocked."
 	}
 }
 
@@ -190,13 +194,17 @@ func (v view) actions() []string {
 	default:
 		return []string{
 			`{"publish":"authorized destination"} installs there, or confirms what is already installed.`,
+			`{"plan":{"outcome":"what is owed","steps":[{"id":"id","action":"how","resources":["all it changes"],"requires":["claim"]}],"claims":[{"id":"claim","expected":"what to observe"}],"reason":"why"}} ` +
+				`records or replaces the plan. It grants nothing. A write waits for the claims its step requires.`,
+			`{"capture":{"argv":["./probe"]}} observes without changing the target, and returns an observation id.`,
+			`{"assure":{"claim":"id","standing":"met","explanation":"why","observations":["id"]}} judges a claim. Also failed, unknown.`,
 			`{"rollout":{"reason":"why"}} examines a stopped rollout again. Add "rollback":["destination"] to restore what it held.`,
 			request,
 			observe,
 			finding,
 			note,
 			ask,
-			wait,
+			wait + ` Add "until" in Unix milliseconds to continue at that time.`,
 		}
 	}
 }

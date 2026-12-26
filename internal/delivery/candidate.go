@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/delivery/assurance"
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
 	"github.com/joshsymonds/orrery/internal/delivery/publication"
 	"github.com/joshsymonds/orrery/internal/delivery/workspace"
@@ -264,10 +265,9 @@ func (s *state) offerRelease(k *v1.Candidate) {
 // requestRelease publishes one Candidate at once, by itself.
 func (s *state) requestRelease(k *v1.Candidate, destinations []string) {
 	i := s.enqueue(shipper, accepted, k.Revision, subject(releaseKind, k.Submission.Id))
-	s.Releases = append(
-		s.Releases,
-		&v1.Release{Candidate: k.Submission.Id, Destinations: destinations, Execution: i.Id},
-	)
+	next := &v1.Release{Candidate: k.Submission.Id, Destinations: destinations, Execution: i.Id}
+	assurance.Inherit(next, s.planned(k.Submission.Id))
+	s.Releases = append(s.Releases, next)
 }
 
 func (s *state) grant(ctx context.Context, op string, g *v1.PublicationGrant, now time.Time) error {
@@ -357,7 +357,7 @@ func (c *Controller) publish(
 	if planned {
 		return c.publishRollout(ctx, s, r, k, m, out)
 	}
-	if _, err := c.permit(ctx, s, r, k, dest, false); err != nil {
+	if _, err := c.permitWrite(ctx, s, r, k, dest, false); err != nil {
 		return denied("nothing was written: " + err.Error())
 	}
 	a := s.agreement()
@@ -653,11 +653,13 @@ func (s *state) reconciled(m *v1.Fulfillment) error {
 	return nil
 }
 
-// unfinishedReleases are the Candidates whose latest Release has not finished.
+// unfinishedReleases are the Candidates whose latest Release has not finished,
+// or has a claim that is not met. A Director can still judge that the Design is
+// fulfilled, but says why.
 func (s *state) unfinishedReleases() map[string]bool {
 	out := map[string]bool{}
 	for _, r := range s.Releases {
-		if !r.Released && s.release(r.Candidate) == r {
+		if (!r.Released || len(assurance.Outstanding(r)) > 0) && s.release(r.Candidate) == r {
 			out[r.Candidate] = true
 		}
 	}

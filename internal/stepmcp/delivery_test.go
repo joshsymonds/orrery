@@ -2,6 +2,8 @@ package stepmcp
 
 import (
 	"encoding/json"
+	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -47,8 +49,13 @@ func checkSchemaMatches(t *testing.T, path string, schema map[string]any, messag
 	properties, _ := schema["properties"].(map[string]any)
 	want := message.Fields().Len()
 	switch message.Name() {
-	case actRequestName, "ShippingRelation":
+	case actRequestName:
+		// Two retired actions, and the two that TestDeliveryShipperInputs checks.
+		want -= 4
+	case "ShippingRelation":
 		want -= 2
+	case "WaitRequest":
+		want--
 	case "RolloutDecision":
 		want--
 	}
@@ -69,6 +76,8 @@ func checkSchemaMatches(t *testing.T, path string, schema map[string]any, messag
 		field := message.Fields().Get(i)
 		property, ok := properties[field.JSONName()].(map[string]any)
 		if field.JSONName() == "retryCheck" || field.JSONName() == "retryChecks" ||
+			message.Name() == actRequestName && (field.JSONName() == "plan" || field.JSONName() == "assure") ||
+			message.Name() == "WaitRequest" && field.JSONName() == "until" ||
 			message.Name() == "ShippingRelation" && (field.JSONName() == "id" || field.JSONName() == "actor") ||
 			message.Name() == "RolloutDecision" && field.JSONName() == "candidate" {
 			if ok {
@@ -169,6 +178,7 @@ func TestDeliverySchemasConstrainTheirChoices(t *testing.T) {
 		"batch",
 		"environment",
 		"acceptance",
+		"assurance",
 	}
 	if got := schemas["delivery_inspect"].Properties["part"].Enum; !slices.Equal(got, want) {
 		t.Errorf("part admits %v, want %v", got, want)
@@ -244,6 +254,100 @@ func TestDeliveryRoleInputs(t *testing.T) {
 			}
 		}
 	}
+}
+
+// A Shipper's own table offers what the shared one leaves out. The whole of it, with its instructions, stays as small
+// as the shared one must. The fields are written out here, so that a filter of the schema cannot hide its own mistake.
+func TestDeliveryShipperInputs(t *testing.T) {
+	t.Parallel()
+	const instructionsMax, toolsMax = 1000, 6000
+	table, err := NewDeliveryTable(unusedDelivery{}, WithDeliveryRole("Shipper"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	instructions, _ := servedToolsAndInstructions(t, table.Server())
+	total, schemas := 0, map[string]map[string]any{}
+	for _, tool := range table.Tools() {
+		total += len(tool.Name) + len(tool.Description) + len(tool.InputSchema)
+		var schema map[string]any
+		if err = json.Unmarshal(tool.InputSchema, &schema); err != nil {
+			t.Fatal(err)
+		}
+		resolveLocalSchemas(t, schema, schema)
+		schemas[tool.Name] = schema
+	}
+	t.Logf("a Shipper's tools take %d bytes and their instructions %d", total, len(instructions))
+	if len(schemas) != 2 || total > toolsMax || len(instructions) > instructionsMax {
+		t.Errorf("a Shipper's %d tools take %d bytes and their instructions %d", len(schemas), total, len(instructions))
+	}
+	act := nested(schemas["delivery_act"])
+	for path, want := range map[string]struct{ fields, required []string }{
+		"plan": {
+			[]string{"claims", "outcome", "reason", "steps"}, []string{"claims", "outcome", "steps"},
+		},
+		"plan.steps":  {[]string{"action", "id", "requires", "resources"}, []string{"action", "id", "resources"}},
+		"plan.claims": {[]string{"expected", "id"}, []string{"expected", "id"}},
+		"assure": {
+			[]string{"claim", "explanation", "observations", "standing"}, []string{"claim", "explanation", "standing"},
+		},
+		"wait": {
+			[]string{"change", "detail", "event", "requireAcceptance", "until"}, []string{"detail", "event"},
+		},
+	} {
+		schema := act[path]
+		if schema == nil {
+			t.Errorf("%s is not offered to a Shipper", path)
+			continue
+		}
+		fields, _ := schema["properties"].(map[string]any)
+		names, _ := schema["required"].([]any)
+		required := make([]string, 0, len(names))
+		for _, name := range names {
+			required = append(required, fmt.Sprint(name))
+		}
+		slices.Sort(required)
+		if got := slices.Sorted(maps.Keys(fields)); !slices.Equal(got, want.fields) ||
+			!slices.Equal(required, want.required) || !closedTopLevel(schema) {
+			t.Errorf("%s offers %v and requires %v (closed %t), want %v",
+				path, got, required, closedTopLevel(schema), want)
+		}
+	}
+	for _, role := range []string{"", "Director", "Engineer", "Implementer", "Reviewer"} {
+		raw, schemaErr := requestSchema(&v1.ActRequest{}, role)
+		if schemaErr != nil {
+			t.Fatal(schemaErr)
+		}
+		var other choiceSchema
+		if err = json.Unmarshal(raw, &other); err != nil {
+			t.Fatal(err)
+		}
+		_, plans := other.Properties["plan"]
+		_, assures := other.Properties["assure"]
+		_, until := other.Properties["wait"].Properties["until"]
+		if plans || assures || until {
+			t.Errorf("role %q is offered what only a Shipper does", role)
+		}
+	}
+}
+
+// nested returns every object below a schema by its path. An array's path is that of its elements.
+func nested(schema map[string]any) map[string]map[string]any {
+	out := map[string]map[string]any{}
+	properties, _ := schema["properties"].(map[string]any)
+	for name, value := range properties {
+		child, _ := value.(map[string]any)
+		if items, ok := child["items"].(map[string]any); ok {
+			child = items
+		}
+		if child["type"] != "object" {
+			continue
+		}
+		out[name] = child
+		for path, deeper := range nested(child) {
+			out[name+"."+path] = deeper
+		}
+	}
+	return out
 }
 
 // Expand local references before checking every nested object against its

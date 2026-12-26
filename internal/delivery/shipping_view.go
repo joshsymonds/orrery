@@ -32,6 +32,12 @@ func (c *Controller) shipmentView(
 	}
 	out := &v1.InspectResponse{Version: s.version}
 	var err error
+	if r.Part == assurancePart {
+		if out.Assurance, err = c.assuranceView(ctx, s, i, r.Id); err != nil {
+			return nil, err
+		}
+		return connect.NewResponse(out), nil
+	}
 	if r.Part == shippingPart {
 		// The version is read first, so a later one shows whatever this misses.
 		if out.Version, err = c.queueVersion(ctx, s, r.AfterVersion); err != nil {

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/joshsymonds/orrery/internal/delivery/assurance"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
@@ -264,15 +265,19 @@ func (p *page) reviewer(v view) {
 func (p *page) shipper(v view) {
 	id := v.i.GetSubject().GetId()
 	c := v.candidate(id)
+	p.line("Intent", clip(v.agreement.GetIntent(), maxPrimary))
+	p.line("Constraints", clip(v.agreement.GetConstraints(), maxExtract))
+	p.blueprints(v.expected(c.GetSubmission().GetChanges()))
 	p.line("Candidate", facts(id, c.GetRevision(), "Review "+v.conclusion(id)))
 	p.line("Review", returned(v.last(Reviewer, v1.SubjectKind_SUBJECT_KIND_CANDIDATE, id)))
 	p.findings(v, c.GetSubmission().GetChanges())
 	p.constituents(c)
 
-	for _, r := range v.d.GetReleases() {
+	for _, r := range slices.Backward(v.d.GetReleases()) {
 		if r.GetCandidate() == id {
 			p.destinations(r.GetDestinations())
 			p.line("Release", released(r))
+			p.plan(r)
 			p.sharedDestinations(v.d, r.Destinations)
 			return
 		}
@@ -282,6 +287,33 @@ func (p *page) shipper(v view) {
 		return
 	}
 	p.destinations(v.agreement.GetDestinations())
+}
+
+// plan writes the route in force and what is established, so that a successor continues instead of starting again.
+func (p *page) plan(r *v1.Release) {
+	plan := assurance.Current(r)
+	if plan == nil {
+		return
+	}
+	p.line("Planned outcome", clip(plan.Outcome, maxExtract))
+	p.line("Why this route", clip(plan.Reason, maxExtract))
+	steps := make([]string, 0, len(plan.Steps))
+	for _, step := range plan.Steps {
+		steps = append(steps, facts(step.Id, clip(step.Action, maxExtract),
+			at("changes ", clip(strings.Join(step.Resources, ", "), maxPrimary)),
+			at("after claims ", clip(strings.Join(step.Requires, ", "), maxExtract))))
+	}
+	p.list("Step", steps)
+	claims := make([]string, 0, len(plan.Claims))
+	for _, c := range assurance.Claims(r) {
+		contrary := ""
+		if len(c.Contrary) > 0 {
+			contrary = fmt.Sprintf("%d earlier assessments differ", len(c.Contrary))
+		}
+		claims = append(claims, facts(c.Id, clip(c.Expected, maxExtract), c.Standing,
+			clip(c.Latest.GetExplanation(), maxExtract), contrary))
+	}
+	p.list("Claim", claims)
 }
 
 func (p *page) blueprints(all []*v1.Blueprint) {
@@ -394,6 +426,9 @@ func (p *page) finish(v view) {
 	parts := "releases, shipping"
 	if v.i.Role == Engineer || v.i.Role == Shipper {
 		parts += ", acceptance"
+	}
+	if v.i.Role == Director || v.i.Role == Shipper {
+		parts += ", assurance"
 	}
 	p.out.WriteString(
 		"\n## Tools\nRead by part (index, agreement, work, observations, findings, history, diff, " + parts + ") and optional id:\n" +
@@ -590,7 +625,9 @@ func released(r *v1.Release) string {
 	for _, destination := range slices.Sorted(maps.Keys(latest)) {
 		effects = append(effects, destination+latest[destination])
 	}
+	open := clip(strings.Join(assurance.Outstanding(r), ", "), maxExtract)
 	return facts(r.GetCandidate(), state, facts(effects...), at("health ", r.GetHealth()),
+		at("assurance ", assurance.Standing(r)), at("not met: ", open),
 		clip(r.GetWaiting(), maxExtract), r.GetFailure(), at("shared as ", r.GetBatch()))
 }
 
