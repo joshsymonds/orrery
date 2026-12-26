@@ -52,7 +52,7 @@ func (c *Controller) assure(s *state, i *v1.Invocation, op string, a *v1.Release
 		}
 		cited = append(cited, o)
 	}
-	if err = assurance.Assess(s.release(i.Subject.Id), a, cited, i.Id, op, c.now()); err != nil {
+	if err = assurance.Assess(s.release(i.Subject.Id), a, cited, visible.GetObservations(), i.Id, op, c.now()); err != nil {
 		return invalid(err.Error())
 	}
 	return nil
@@ -79,6 +79,19 @@ func (c *Controller) permitWrite(
 	dest string,
 	rollback bool,
 ) (rollout.Permit, error) {
+	return c.permitStep(ctx, s, r, k, dest, "", rollback)
+}
+
+// permitStep is permitWrite for the write of one step of the plan in force. The
+// write waits for the claims of that step. An unnamed step leaves it to the plan.
+func (c *Controller) permitStep(
+	ctx context.Context,
+	s *state,
+	r *v1.Release,
+	k *v1.Candidate,
+	dest, step string,
+	rollback bool,
+) (rollout.Permit, error) {
 	given, err := c.permit(ctx, s, r, k, dest, rollback)
 	if err != nil || rollback {
 		return given, err
@@ -88,7 +101,7 @@ func (c *Controller) permitWrite(
 			Reason: "the delivery instructions changed; the Shipper publishes here again when it has reassessed this",
 		}
 	}
-	if awaited := assurance.Awaited(r, dest); len(awaited) > 0 {
+	if awaited := assurance.AwaitedBy(r, dest, step); len(awaited) > 0 {
 		return rollout.Permit{}, &rollout.RefusalError{
 			Reason: "the plan holds this write until its claims are met: " + strings.Join(awaited, ", "),
 		}
@@ -110,47 +123,14 @@ func effectAt(r *v1.Release, resource string) *v1.Effect {
 	return nil
 }
 
-// cleared says why a planned step may not be dispatched now, or nothing. The
-// plan supplies no authority. A step goes ahead only when every resource that
-// its trigger changes is permitted, every claim it waits for is met and no
-// part of it was already confirmed. A trigger that would repeat a confirmed
-// effect needs a step of its own for the rest.
-//
-// Whatever dispatches a step asks this before it saves its intent and again
-// right before the trigger.
-func (c *Controller) cleared(
-	ctx context.Context,
-	s *state,
-	r *v1.Release,
-	k *v1.Candidate,
-	id string,
-) (string, error) {
-	step := assurance.Step(r, id)
-	if step == nil {
-		return "the plan in force has no step " + id, nil
-	}
-	if len(step.Resources) == 0 {
-		return "the step names nothing that it changes", nil
-	}
-	var why []string
-	for _, resource := range step.Resources {
-		state, detail, err := c.resourceState(ctx, s, r, k, resource)
-		if err != nil {
-			return "", err
-		}
-		if state != resourceAuthorized {
-			why = append(why, strings.TrimSpace(resource+" is "+state+" "+detail))
-		}
-	}
-	return strings.Join(why, "; "), nil
-}
-
+// resourceState says what holds a resource, as the gates that write it decide.
+// step is the step of the plan that would write it, or empty.
 func (c *Controller) resourceState(
 	ctx context.Context,
 	s *state,
 	r *v1.Release,
 	k *v1.Candidate,
-	resource string,
+	resource, step string,
 ) (string, string, error) {
 	switch e := effectAt(r, resource); {
 	case e.GetConfirmed():
@@ -159,13 +139,16 @@ func (c *Controller) resourceState(
 		return resourceUncertain, e.Uncertainty, nil
 	}
 	if obligation.Guarded(resource) {
+		if awaited := assurance.AwaitedBy(r, resource, step); len(awaited) > 0 {
+			return resourceWithheld, "the plan holds it until its claims are met: " + strings.Join(awaited, ", "), nil
+		}
 		return c.guardedState(ctx, s, r, k, resource)
 	}
 	if !slices.Contains(r.Destinations, resource) {
 		// permit takes the membership of a Release as given.
 		return resourceWithheld, "because no grant of this Release covers it", nil
 	}
-	_, err := c.permitWrite(ctx, s, r, k, resource, false)
+	_, err := c.permitStep(ctx, s, r, k, resource, step, false)
 	if err == nil {
 		return resourceAuthorized, "", nil
 	}
@@ -351,6 +334,9 @@ func claimViews(out *v1.AssuranceView, r *v1.Release, host *v1.Design) {
 	}
 }
 
+// stepViews says, for each step of the plan in force, what holds it, from the gates that would write each of its
+// resources. A step is held when a resource is not authorized for it, when it names nothing, or when it would repeat
+// a confirmed effect.
 func (c *Controller) stepViews(
 	ctx context.Context,
 	out *v1.AssuranceView,
@@ -360,11 +346,20 @@ func (c *Controller) stepViews(
 ) error {
 	resources := slices.Clone(r.Destinations)
 	for _, step := range out.Plan.GetSteps() {
-		held, err := c.cleared(ctx, s, r, k, step.Id)
-		if err != nil {
-			return err
+		var held []string
+		if len(step.Resources) == 0 {
+			held = append(held, "the step names nothing that it changes")
 		}
-		out.Steps = append(out.Steps, &v1.StepView{Id: step.Id, Held: held})
+		for _, resource := range step.Resources {
+			state, detail, err := c.resourceState(ctx, s, r, k, resource, step.Id)
+			if err != nil {
+				return err
+			}
+			if state != resourceAuthorized {
+				held = append(held, strings.TrimSpace(resource+" is "+state+" "+detail))
+			}
+		}
+		out.Steps = append(out.Steps, &v1.StepView{Id: step.Id, Held: strings.Join(held, "; ")})
 		resources = append(resources, step.Resources...)
 	}
 	for _, e := range r.Attempts {
@@ -372,7 +367,7 @@ func (c *Controller) stepViews(
 	}
 	slices.Sort(resources)
 	for _, resource := range slices.Compact(resources) {
-		state, detail, err := c.resourceState(ctx, s, r, k, resource)
+		state, detail, err := c.resourceState(ctx, s, r, k, resource, "")
 		if err != nil {
 			return err
 		}

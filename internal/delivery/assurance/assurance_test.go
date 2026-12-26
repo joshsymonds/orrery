@@ -43,12 +43,17 @@ func captured(id string, at, exit int32) *v1.Observation {
 	return &v1.Observation{Id: id, Actor: "shipper", UnixMillis: int64(at), ExitCode: proto.Int32(exit)}
 }
 
-func assess(r *v1.Release, id, standing string, at int64, cited ...*v1.Observation) error {
+// assessWith records a judgement, reading the observations in seen as the Shipper can.
+func assessWith(r *v1.Release, id, standing string, at int64, seen []*v1.Observation, cited ...*v1.Observation) error {
 	a := &v1.ReleaseAssessment{Claim: id, Standing: standing, Explanation: "It says so"}
 	for _, o := range cited {
 		a.Observations = append(a.Observations, o.Id)
 	}
-	return assurance.Assess(r, a, cited, "shipper", "assess", time.UnixMilli(at))
+	return assurance.Assess(r, a, cited, seen, "shipper", "assess", time.UnixMilli(at))
+}
+
+func assess(r *v1.Release, id, standing string, at int64, cited ...*v1.Observation) error {
+	return assessWith(r, id, standing, at, cited, cited...)
 }
 
 func refused(t *testing.T, err error, want string) {
@@ -79,38 +84,87 @@ func TestOnlyObservedEvidenceMeetsAClaim(t *testing.T) {
 	}
 }
 
-// A failure is answered by newer evidence. Neither the evidence that showed it, nor a pause at unknown, nor a new plan
-// removes it.
+// A failure is answered by evidence newer than what the failure cited. Evidence from before that, or cited by the
+// failure itself, does not answer it.
 func TestFailureCountsUntilNewEvidence(t *testing.T) {
 	r := planned(t)
 	broken, early := captured("broken", 1900, 1), captured("early", 1800, 0)
+	seen := []*v1.Observation{broken, early}
 	for _, standing := range []string{assurance.Failed, assurance.Unknown} {
 		if err := assess(r, "canary", standing, 2000, broken); err != nil {
 			t.Fatal(err)
 		}
-		refused(t, assess(r, "canary", assurance.Met, 2500, broken, early), "since then")
-		loose := rollout()
-		loose.Reason, loose.Steps[1].Requires = "Quicker", nil
-		refused(t, assurance.Plan(r, loose, "shipper", "loose", start()), "keep that requirement")
+		refused(t, assessWith(r, "canary", assurance.Met, 2500, seen, broken, early), "since then")
 	}
-	receipts := proto.CloneOf(r).Attempts
+	// Evidence newer than the cited one answers the failure, even when it is older than the failure's record.
+	between := captured("between", 1950, 0)
+	if err := assess(r, "canary", assurance.Failed, 2000, broken); err != nil {
+		t.Fatal(err)
+	}
+	if err := assessWith(r, "canary", assurance.Met, 2500, []*v1.Observation{broken, between}, between); err != nil {
+		t.Fatal(err)
+	}
+	if got := assurance.AwaitedBy(r, "two", "rest"); len(got) != 0 {
+		t.Fatalf("evidence newer than the cited failure did not answer it: %v", got)
+	}
+}
+
+// A new plan may leave out a failed claim when its step is corrective. The failure stays visible until new evidence
+// answers it.
+func TestCorrectiveStepNeedsNoFailedClaim(t *testing.T) {
+	r := planned(t)
+	if err := assess(r, "canary", assurance.Failed, 2000, captured("broken", 1900, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if got := assurance.AwaitedBy(r, "two", "rest"); !slices.Equal(got, []string{"canary failed"}) {
+		t.Fatalf("the step waits for the failed claim: %v", got)
+	}
+	corrective := rollout()
+	corrective.Reason, corrective.Steps[1].Requires = "Quicker", nil
+	if err := assurance.Plan(r, corrective, "shipper", "corrective", start()); err != nil {
+		t.Fatal(err)
+	}
+	if got := assurance.AwaitedBy(r, "two", "rest"); len(got) != 0 {
+		t.Fatalf("the corrective step still waits: %v", got)
+	}
+	if got := assurance.Standing(r); got != assurance.Failed {
+		t.Fatalf("the failure stopped counting: %s", got)
+	}
+}
+
+// A step left out of a later plan keeps the requirements it had, and a write waits only for the claims of the step
+// that carries it out.
+func TestRequirementsOfTheStepThatWrites(t *testing.T) {
+	r := planned(t)
 	shorter := &v1.ReleasePlan{Outcome: "Both hosts serve it", Reason: "Saves are checked elsewhere"}
 	if err := assurance.Plan(r, shorter, "shipper", "shorter", start()); err != nil {
 		t.Fatal(err)
 	}
-	if got := assurance.Awaited(r, "two"); !slices.Equal(got, []string{"canary unknown"}) {
+	if got := assurance.AwaitedBy(r, "two", ""); !slices.Equal(got, []string{"canary unknown"}) {
 		t.Fatalf("a step left out of the plan lost its requirement: %v", got)
+	}
+	if got := assurance.AwaitedBy(r, "one", "first"); len(got) != 0 {
+		t.Fatalf("a step without requirements waits: %v", got)
+	}
+	if got := assurance.AwaitedBy(r, "two", "missing"); !slices.Equal(got, []string{"step missing is not in the plan"}) {
+		t.Fatalf("an unknown step is not reported: %v", got)
 	}
 	if err := assess(r, "canary", assurance.Met, 4000, captured("repaired", 3000, 0)); err != nil {
 		t.Fatal(err)
 	}
-	all := assurance.Claims(r)
-	if len(all) != 1 || !all[0].Carried || all[0].Standing != assurance.Met || len(all[0].Contrary) != 2 {
-		t.Fatalf("the answered failure is no longer visible: %v", all)
+	if got := assurance.AwaitedBy(r, "two", ""); len(got) != 0 {
+		t.Fatalf("met claims still hold the write: %v", got)
 	}
-	if len(assurance.Awaited(r, "two")) != 0 || len(r.Plans) != 2 || len(r.Assessments) != 3 ||
-		!slices.EqualFunc(r.Attempts, receipts, func(a, b *v1.Effect) bool { return proto.Equal(a, b) }) {
-		t.Fatalf("a new plan changed what was established: %v", r)
+}
+
+// The first step of a resource that is not confirmed decides what waits, when no step is named.
+func TestUnnamedStepIsTheFirstUnconfirmed(t *testing.T) {
+	r := planned(t)
+	if got := assurance.AwaitedBy(r, "one", ""); len(got) != 0 {
+		t.Fatalf("a confirmed resource waits: %v", got)
+	}
+	if got := assurance.AwaitedBy(r, "two", ""); !slices.Equal(got, []string{"canary unknown"}) {
+		t.Fatalf("the first step of two does not wait for canary: %v", got)
 	}
 }
 
@@ -132,15 +186,24 @@ func TestPlanRefused(t *testing.T) {
 	}
 }
 
-func TestInheritKeepsWhatIsThere(t *testing.T) {
+// A new Release of the same software carries its plans and its failures. A claim it met elsewhere counts again only
+// once it is assessed again.
+func TestInheritKeepsOnlyFailures(t *testing.T) {
 	old := planned(t)
 	if err := assess(old, "canary", assurance.Failed, 2000, captured("broken", 1900, 1)); err != nil {
+		t.Fatal(err)
+	}
+	seen := &v1.Observation{Id: "seen", Actor: "owner", UnixMillis: 1500}
+	if err := assess(old, "save", assurance.Met, 2000, seen); err != nil {
 		t.Fatal(err)
 	}
 	next := &v1.Release{}
 	assurance.Inherit(next, old)
 	if assurance.Standing(next) != assurance.Failed || len(next.Attempts) != 0 {
 		t.Fatalf("want the plan and the failure without receipts: %v", next)
+	}
+	if got := assurance.Outstanding(next); !slices.Equal(got, []string{"canary failed", "save unknown"}) {
+		t.Fatalf("a claim met elsewhere still counts: %v", got)
 	}
 	next.Plans[0].Outcome = "changed"
 	if old.Plans[0].Outcome == "changed" {
@@ -155,7 +218,7 @@ func TestInheritKeepsWhatIsThere(t *testing.T) {
 
 func TestReleaseWithoutPlan(t *testing.T) {
 	r := &v1.Release{Released: true}
-	if assurance.Standing(r) != "" || assurance.Outstanding(r) != nil || assurance.Awaited(r, "one") != nil ||
+	if assurance.Standing(r) != "" || assurance.Outstanding(r) != nil || assurance.AwaitedBy(r, "one", "") != nil ||
 		assurance.Current(r) != nil || assurance.Step(r, "first") != nil {
 		t.Fatal("a routine Release is held to a plan")
 	}
