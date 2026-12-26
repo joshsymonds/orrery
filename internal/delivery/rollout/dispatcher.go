@@ -89,6 +89,8 @@ type Dispatcher struct {
 type pass struct {
 	Dispatcher
 	ledger, saved Ledger
+	// judged are the transitions whose health this call has established itself.
+	judged []string
 }
 
 func (d Dispatcher) open(l Ledger) (*pass, error) {
@@ -247,13 +249,16 @@ func (d Dispatcher) Advance(ctx context.Context, l Ledger) (Ledger, error) {
 	}
 }
 
-// ReadBack only establishes the results of dispatches that are unknown. It serves a Release that may not go on.
+// ReadBack only establishes the results of dispatches that are unknown, and ends the verifications that keep a host or
+// a resource waiting. It serves a Release that may not go on.
 func (d Dispatcher) ReadBack(ctx context.Context, l Ledger) (Ledger, error) {
 	return d.each(ctx, l, func(r *pass, ctx context.Context, p *Progress) error {
 		if a := p.outstanding(); a != nil && p.Stop == nil {
-			return r.follow(ctx, p, a)
+			if err := r.follow(ctx, p, a); err != nil {
+				return err
+			}
 		}
-		return nil
+		return r.carryVerification(ctx, p)
 	})
 }
 

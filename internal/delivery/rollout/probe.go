@@ -11,6 +11,15 @@ import (
 // absent is the identity of a resource that is not there.
 const absent = publication.Absent
 
+// carryVerification goes on with the verification of a confirmed transition, whose host and resources wait for its end.
+func (r *pass) carryVerification(ctx context.Context, p *Progress) error {
+	if !p.unjudged() {
+		return nil
+	}
+	p.Wait = nil
+	return r.verify(ctx, p)
+}
+
 // verify examines the health of a confirmed transition once. The deadline is recorded before the first look.
 func (r *pass) verify(ctx context.Context, p *Progress) error {
 	if len(p.Transition.Probes) == 0 {
@@ -98,7 +107,7 @@ func (r *pass) conclude(ctx context.Context, p *Progress, outcome Outcome, detai
 		if err != nil || p.Wait != nil {
 			return err
 		}
-		if away {
+		if away && len(p.at(desired)) != len(p.Transition.Changes) {
 			outcome, detail = Failed, "while the controller was away: "+a.Recovered.Detail+"; "+p.found()
 		}
 		if failure := r.free(ctx, p); failure != nil {
@@ -108,6 +117,7 @@ func (r *pass) conclude(ctx context.Context, p *Progress, outcome Outcome, detai
 	now := r.now()
 	result := &p.Verifications[len(p.Verifications)-1]
 	result.Outcome, result.Detail, result.EndedAt = outcome, detail, now
+	r.judged = append(r.judged, p.Transition.ID)
 	r.event(p, HealthEvent, strconv.Itoa(len(p.Verifications)), Event{Outcome: outcome, Detail: detail})
 	if outcome != Healthy {
 		return r.stop(ctx, p, outcome, detail, false)

@@ -458,6 +458,49 @@ func TestGuardedResourceAcrossReleases(t *testing.T) {
 	w.has("api", "v2")
 }
 
+// A Design that is withdrawn while its write is still being judged ends that
+// verification. The resource is then free for others, and its host stands down.
+func TestGuardedResourceOutlivesItsWithdrawnDesign(t *testing.T) {
+	w := newSite(t)
+	w.set("controller", "v1")
+	w.set("answers", "no")
+	w.set("schema", "same")
+	w.agree()
+	for _, design := range []string{"list", "notes"} {
+		w.start(design)
+		w.permit(design, "go", &v1.ShippingInstruction{}, "deploy service controller")
+	}
+	one := w.watched(3600)
+	one.RetrySeconds = 1
+	w.propose("list", one)
+	w.pass("list")
+	w.until("the first look", func() bool {
+		return w.ledgerOf("list").Transitions[0].Wait != nil && w.ledgerOf("list").Transitions[0].Confirmed()
+	})
+	w.edit("list", func(s *state) { s.Execution = withdrawn })
+	notices := len(w.state("list").Notices)
+	w.restart()
+	w.propose("notes", w.plan("other", w.change("service", "controller", "deploy", "v2", "v3")))
+	w.set("answers", "yes")
+	w.until("the second write", func() bool {
+		w.pass("list")
+		w.pass("notes")
+		w.Wait()
+		return w.transition("notes", "other").State == transitionDone
+	})
+	w.settle()
+	w.has("controller", "v3")
+	w.writes(2)
+	if s := w.state("list"); len(s.Notices) != notices || !w.finished(s) {
+		t.Fatalf("the withdrawn Design was woken or never ended: %v", s.Notices)
+	}
+	execution := w.ledgerOf("list").Transitions[0].Attempts[0].Execution
+	who, err := os.ReadFile(filepath.Join(w.root, "commands", execution, decisionFile))
+	if err != nil || string(who) != byController {
+		t.Fatalf("the host still judges the command: %q, %v", who, err)
+	}
+}
+
 // The controller goes away while the command runs. The next one finds the same
 // command by its identity, takes its receipt and writes nothing again.
 func TestGuardedCommandSurvivesTheController(t *testing.T) {

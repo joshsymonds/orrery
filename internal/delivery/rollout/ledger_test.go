@@ -925,3 +925,134 @@ func TestLedgerReadBackWritesNothing(t *testing.T) {
 		t.Fatal("the next transition is no longer owed")
 	}
 }
+
+// What a later stage builds on is examined again after any wait, and whatever took its place too.
+func TestLedgerPromotesOnlyOnFreshEvidence(t *testing.T) {
+	t.Run("the next host was away", func(t *testing.T) {
+		w := newWorld(t)
+		canary := w.transition("canary", service("one"))
+		canary.Probes, canary.RetrySeconds = []rollout.Probe{probe("remote")}, 0
+		rest := w.transition("rest", service("two"))
+		rest.After = []string{"canary"}
+		w.propose(canary)
+		w.propose(rest)
+		w.unread["service:two"] = true
+		w.advance()
+		w.done("canary")
+		w.waits("rest", "no route")
+		w.unread["service:two"], w.healthy["remote"] = false, "broken"
+		w.pass(time.Hour)
+		w.advance()
+		w.stopped("rest", rollout.Failed, "canary is no longer healthy")
+		w.wrote("canary")
+	})
+	for name, breaks := range map[string]func(w *world) string{
+		"its replacement drifted": func(w *world) string {
+			w.held["service:one"] = "v1"
+			return "canary-2 no longer holds"
+		},
+		"its replacement is unhealthy": func(w *world) string {
+			w.healthy["remote"] = "broken"
+			return "canary-2 is no longer healthy"
+		},
+		"what it kept drifted": func(w *world) string {
+			w.held["process:one"] = "p1"
+			return "canary no longer holds"
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			canary := w.transition("canary", service("one"), change("process", "one", "deploy", "p1", "p2"))
+			canary.RetrySeconds = 0
+			w.apply["canary"] = func() int32 { w.held["process:one"] = "p2"; return 0 }
+			rest := w.transition("rest", service("two"))
+			rest.After = []string{"canary"}
+			w.propose(canary)
+			w.propose(rest)
+			w.advance()
+			w.stopped("canary", rollout.Failed, "service:one")
+			again := w.transition("canary-2", service("one"))
+			again.Replaces, again.Probes, again.RetrySeconds = "canary", []rollout.Probe{probe("remote")}, 0
+			w.propose(again)
+			w.unread["service:two"] = true
+			w.advance()
+			w.done("canary-2")
+			w.waits("rest", "no route")
+			w.unread["service:two"] = false
+			why := breaks(w)
+			w.pass(time.Hour)
+			w.advance()
+			w.stopped("rest", rollout.Failed, why)
+			w.wrote("canary", "canary-2")
+		})
+	}
+}
+
+// watchedSwitch is a command whose host judges it when the controller does not come back.
+func (w *world) watchedSwitch() rollout.Transition {
+	one := w.transition("switch", service("controller"))
+	one.Probes = []rollout.Probe{probe("sessions")}
+	one.Recovery = &rollout.Recovery{WithinSeconds: 300, Health: probe("answers")}
+	return one
+}
+
+// A host that found no evidence and changed nothing leaves a write that is there. It keeps its receipt, and somebody
+// who looked can have its health examined again.
+func TestLedgerKeepsTheReceiptOfAnUnjudgedHost(t *testing.T) {
+	w := newWorld(t)
+	w.propose(w.watchedSwitch())
+	w.crashes("before the receipt")
+	w.recovered = &rollout.Recovered{Outcome: rollout.Unknown, Detail: "somebody has to intervene"}
+	w.advance()
+	p := w.stopped("switch", rollout.Unknown, "somebody has to intervene")
+	if len(p.Receipts) != 1 || !p.Receipts[0].Changed || !slices.Equal(p.Choices(), []string{"verify"}) || len(w.claims) != 0 {
+		t.Fatalf("the write is not on record: %s, claims %v", show(p), w.claims)
+	}
+	w.healthy["sessions"] = "broken"
+	w.mustDecide("switch", rollout.Decision{ID: "early", Verify: true})
+	w.advance()
+	w.pass(11 * time.Minute)
+	w.advance()
+	if p = w.stopped("switch", rollout.Unknown, ""); p.Health() == rollout.Healthy {
+		t.Fatal("a failed probe was overlooked")
+	}
+	w.healthy["sessions"] = "good"
+	w.mustDecide("switch", rollout.Decision{ID: "repaired", Verify: true})
+	w.advance()
+	w.done("switch")
+	w.wrote("switch")
+}
+
+// A Release that may not go on still judges what it confirmed, so that neither its resources nor its host stay bound.
+func TestLedgerReadBackEndsAVerification(t *testing.T) {
+	for name, answer := range map[string]string{"healthy": "good", "unhealthy": "broken"} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.healthy["sessions"] = "broken"
+			w.propose(w.watchedSwitch())
+			w.propose(w.transition("next", service("web")))
+			w.permit = func(q rollout.Authority) (rollout.Permit, error) {
+				if q.Transition.ID == "next" {
+					return rollout.Permit{}, &rollout.RefusalError{Reason: "held"}
+				}
+				return everything(q), nil
+			}
+			w.advance()
+			if held := w.ledger(); len(w.claims) != 1 || !held.Unjudged() {
+				t.Fatalf("claims %v, %s", w.claims, show(held))
+			}
+			w.permit, w.healthy["sessions"] = nil, answer
+			for range 12 {
+				w.pass(time.Minute)
+				if _, err := w.dispatcher().ReadBack(t.Context(), w.ledger()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			l := w.ledger()
+			if len(w.claims) != 0 || l.Unjudged() || l.Find("switch").Done() != (name == "healthy") {
+				t.Fatalf("claims %v, %s", w.claims, show(l.Find("switch")))
+			}
+			w.wrote("switch")
+		})
+	}
+}

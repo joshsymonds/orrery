@@ -599,7 +599,7 @@ func (s *state) pursues(l *rollout.Ledger) course {
 	switch {
 	case !s.closed() && s.Execution == active && s.agreement().AuthorizeWork && l.Active():
 		return carriesOn
-	case l.Uncertain():
+	case l.Uncertain() || l.Unjudged():
 		return readsBack
 	}
 	return rests

@@ -111,7 +111,7 @@ the operation is done or stopped. If the Release has a plan, a write waits for t
 | Part | Meaning |
 |---|---|
 | `changes` | Each resource with `action`, `expect`, `desired`, its `read`, and `indirect` for a side effect |
-| `after` | Transitions that must be confirmed and healthy. They are read again just before the dispatch, and probed again after a wait. |
+| `after` | Transitions that must be confirmed and healthy. They, and whatever replaced them, are read again just before the dispatch, and probed again unless their health was judged in that same pass. |
 | `probes` | Health checks by read-only commands |
 | `replaces` | The refused or incomplete transition that this one continues. The old intent stays on record. |
 | `restores` | The confirmed transition that this one undoes. It may replace only exactly what that one left. |
@@ -151,7 +151,8 @@ command. If the controller does not judge the result in time, the host does:
 - The health check passes: nothing happens, and that is recorded.
 - It fails and `restore` was permitted for every resource when the command was dispatched: the host restores, if the
   resource still holds what the command wrote and the compatibility check passes.
-- Otherwise it changes nothing and records why.
+- Otherwise it changes nothing and records why. The controller stops the transition with that when it returns. A write
+  that is in place keeps its receipt, and `verify` examines its health again once somebody has looked.
 
 Either the controller or the host judges, never both. The owner can ask on that machine at any time. This needs no
 controller, and is refused in an Orrery session:
@@ -174,7 +175,8 @@ the command. The controller takes over whatever was recorded when it returns.
 | `Release.transitions`, `Release.attempts` | The view and the receipts |
 | Observations with origin `operation` | One for each receipt and health result, under the ID of its event |
 
-A Release of a closed Design still learns the result of a command that was under way, and starts nothing.
+A Release of a closed Design still learns the result of a command that was under way. It also ends the verification of a
+write with a `recovery`, which frees the resource for others and ends the host's watch. It starts nothing.
 
 ## Limits
 

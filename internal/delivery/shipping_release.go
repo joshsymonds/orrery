@@ -138,7 +138,7 @@ func (s *state) course(r *v1.Release, recorded *rollout.State) course {
 }
 
 // uncertain reports whether a planned write of this record has an unknown
-// result.
+// result, or one whose verification still binds its host and resources.
 func (s *state) uncertain() bool {
 	return slices.ContainsFunc(s.Releases, func(r *v1.Release) bool {
 		recorded, err := s.rollout(r.Candidate)
@@ -146,7 +146,7 @@ func (s *state) uncertain() bool {
 			return true
 		}
 		l, err := s.guarded(r.Candidate)
-		return err == nil && l.Uncertain()
+		return err == nil && (l.Uncertain() || l.Unjudged())
 	})
 }
 

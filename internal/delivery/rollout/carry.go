@@ -46,7 +46,6 @@ func (r *pass) refused(ctx context.Context, p *Progress, err error) error {
 	if !errors.As(err, &refusal) {
 		return &hookError{err}
 	}
-	p.Waited = true
 	return r.wait(ctx, p, Wait{
 		Reason: refusal.Reason, Until: refusal.Next, Refused: true, Needs: refusal.Needs,
 	})
@@ -237,39 +236,62 @@ func (r *pass) ready(ctx context.Context, p *Progress) (bool, error) {
 	return true, nil
 }
 
-// still examines the transitions that this one builds on. Their identities are read again each time, and their probes
-// too once time has passed in a wait.
+// still examines the transitions that this one builds on, or what took their place. Their identities are read again each
+// time, and their probes too unless this same call has just judged them.
 func (r *pass) still(ctx context.Context, p *Progress) (bool, error) {
 	for _, id := range p.Transition.After {
-		before := r.ledger.Find(id)
-		if len(before.ReplacedBy) > 0 {
-			continue
-		}
-		seen, err := r.look(ctx, &before.Transition)
-		if err != nil {
-			return false, err
-		}
-		for n, c := range before.Transition.Changes {
-			switch {
-			case seen[n].Identity == "":
-				return false, r.wait(ctx, p, Wait{
-					Reason: id + " could not be examined again: " + seen[n].Detail, Offline: true, Until: r.later(p),
-				})
-			case seen[n].Identity != c.Desired:
-				return false, r.stop(ctx, p, Failed,
-					fmt.Sprintf("%s no longer holds: %s is %q", id, c.Key(), seen[n].Identity), false)
+		for _, before := range r.ledger.replacements(r.ledger.Find(id)) {
+			if sound, err := r.holds(ctx, p, before); err != nil || !sound {
+				return false, err
 			}
 		}
-		if !p.Waited {
-			continue
+	}
+	return true, nil
+}
+
+// replacements are a transition and all that replaced it, in the order of the record.
+func (l *Ledger) replacements(p *Progress) []*Progress {
+	out := []*Progress{p}
+	for _, id := range p.ReplacedBy {
+		out = append(out, l.replacements(l.Find(id))...)
+	}
+	return out
+}
+
+// holds examines one transition that p builds on. A replaced one still answers for the effects that only it had.
+func (r *pass) holds(ctx context.Context, p, before *Progress) (bool, error) {
+	id, t := before.Transition.ID, before.Transition
+	if len(before.ReplacedBy) > 0 {
+		later := r.ledger.replacements(before)[1:]
+		t.Probes, t.Changes = nil, slices.DeleteFunc(slices.Clone(t.Changes), func(c Change) bool {
+			return before.Receipt(c.Resource) == nil ||
+				slices.ContainsFunc(later, func(o *Progress) bool { return o.Receipt(c.Resource) != nil })
+		})
+	}
+	seen, err := r.look(ctx, &t)
+	if err != nil {
+		return false, err
+	}
+	for n, c := range t.Changes {
+		switch {
+		case seen[n].Identity == "":
+			return false, r.wait(ctx, p, Wait{
+				Reason: id + " could not be examined again: " + seen[n].Detail, Offline: true, Until: r.later(p),
+			})
+		case seen[n].Identity != c.Desired:
+			return false, r.stop(ctx, p, Failed,
+				fmt.Sprintf("%s no longer holds: %s is %q", id, c.Key(), seen[n].Identity), false)
 		}
-		var result Result
-		if failure := r.probe(ctx, &before.Transition, &result); failure != nil {
-			return false, failure
-		}
-		if result.Outcome != Healthy {
-			return false, r.stop(ctx, p, result.Outcome, id+" is no longer healthy: "+result.Detail, false)
-		}
+	}
+	if slices.Contains(r.judged, id) {
+		return true, nil
+	}
+	var result Result
+	if failure := r.probe(ctx, &t, &result); failure != nil {
+		return false, failure
+	}
+	if result.Outcome != Healthy {
+		return false, r.stop(ctx, p, result.Outcome, id+" is no longer healthy: "+result.Detail, false)
 	}
 	return true, nil
 }
@@ -500,12 +522,21 @@ func (r *pass) recovered(ctx context.Context, p *Progress, a *Dispatch) error {
 	back := !slices.ContainsFunc(p.Transition.Changes, func(c Change) bool {
 		return p.identity(c.Resource) != prior(a, c.Resource)
 	})
+	if a.Recovered.Outcome == Unknown && len(p.at(desired)) == len(p.Transition.Changes) {
+		// The host changed nothing. The write is there, whatever its health is.
+		r.collect(p, a)
+	}
 	outcome := Unknown
 	if a.Recovered.Outcome == NotApplied && back {
 		outcome = Failed
 		a.Settled = cmp.Or(a.Settled, "restored by the host of the command")
 	}
-	a.close(Unknown, "while the controller was away: "+a.Recovered.Detail+"; "+p.found(), r.now())
+	detail := "while the controller was away: " + a.Recovered.Detail + "; " + p.found()
+	if p.Confirmed() {
+		a.close(Confirmed, detail, r.now())
+	} else {
+		a.close(Unknown, detail, r.now())
+	}
 	if p.settled() {
 		if failure := r.free(ctx, p); failure != nil {
 			return failure

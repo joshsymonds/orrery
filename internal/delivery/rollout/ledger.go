@@ -32,9 +32,7 @@ type Progress struct {
 	Decisions     []Decision      `json:"decisions,omitempty"`
 	Stop          *Stop           `json:"stop,omitempty"`
 	Wait          *Wait           `json:"wait,omitempty"`
-	// Waited is set once authority or another writer held the command back, so earlier health is examined again.
-	Waited     bool     `json:"waited,omitempty"`
-	ReplacedBy []string `json:"replacedBy,omitempty"`
+	ReplacedBy    []string        `json:"replacedBy,omitempty"`
 }
 
 // Dispatch is one recorded intent to run a command, and what became of it.
@@ -290,6 +288,15 @@ func (l *Ledger) Active() bool {
 // Uncertain reports whether Advance or ReadBack can still learn the unknown effect of a command.
 func (l *Ledger) Uncertain() bool {
 	return slices.ContainsFunc(l.Transitions, func(p Progress) bool { return p.outstanding() != nil && p.Stop == nil })
+}
+
+// Unjudged reports whether a confirmed effect keeps its resources claimed, and its host on watch, until it is judged.
+func (l *Ledger) Unjudged() bool {
+	return slices.ContainsFunc(l.Transitions, func(p Progress) bool { return p.unjudged() })
+}
+
+func (p *Progress) unjudged() bool {
+	return p.Transition.Recovery != nil && p.latest() != nil && p.Stop == nil && p.Confirmed() && !p.Done()
 }
 
 // Uncertain reports whether the last command may have an effect that no receipt shows.
