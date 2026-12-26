@@ -22,6 +22,7 @@ import io.github.joshsymonds.orrery.api.LocalLiveStreams
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.awaitUntil
+import io.github.joshsymonds.orrery.awaitUntilAfterIdle
 import io.github.joshsymonds.orrery.gen.orrery.v1.Alert
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostEntry as HostEntryProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
@@ -118,7 +119,7 @@ class LiveStreamsDroidTest {
         awaitDrawn("the first answer draws the pane") {
             countNodes(hasAnyAncestor(hasTestTag(ALPHA_TAG)) and hasTestTag(PANE_TAG)) == 1
         }
-        composeRule.awaitUntil("both streams are open and the first answer has read the lists") {
+        composeRule.awaitUntilAfterIdle("both streams are open and the first answer has read the lists") {
             phone.server.callsTo(TAKE_PATH) == 1 &&
                 phone.server.callsTo(WATCH_PATH) == 1 &&
                 phone.server.callsTo(SESSIONS_LIST) == 1

@@ -330,6 +330,9 @@ jobs:
         run: |
           source "$RUNNER_TEMP/android-env"
           gradle -p android test -Porrery.testShard="$SHARD"
+      - name: Show assertion details from failed Android tests
+        if: failure() && matrix.shard != 'lint'
+        run: grep -h '<failure ' android/app/build/test-results/*/TEST-*.xml || true
 
   android:
     needs: [android-build, android-checks]
