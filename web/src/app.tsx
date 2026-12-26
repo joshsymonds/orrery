@@ -1611,6 +1611,7 @@ function LiveApp({
       creator: headless ? row.archiveId : "",
       host: row.host,
       engine: headless ? engineLabel(row) : "",
+      unseen: !headless,
     });
   };
   useEffect(() => {

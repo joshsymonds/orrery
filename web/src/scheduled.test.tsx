@@ -323,6 +323,17 @@ test("an edit shows a directory chosen without a host, and keeps it unless it is
   });
 });
 
+test("an edit names the folder its runs inherit when that is not the project's own", async (t) => {
+  const placeholder = (page: Page) => page.root.querySelector<HTMLInputElement>('[aria-label="Directory"]')?.placeholder;
+  const inherited = { host: "brine", dir: "/srv/lighthouse", harness: "claude", model: "opus" };
+  await withPage(t, schedulesServe(), async (page) => {
+    await page.draw(form(page, { schedule: makeSchedule({ id: "one", inherited }) }, []));
+    assert.equal(placeholder(page), "Inherited: /srv/lighthouse");
+    await page.draw(<main>{form(page, { schedule: makeSchedule({ id: "two" }) }, [])}</main>);
+    assert.equal(placeholder(page), "The project's own path");
+  });
+});
+
 test("a schedule that names no model says the harness's default runs", async (t) => {
   const inherited = { host: "halyard", dir: "/home/owner/code/lighthouse", harness: "claude" };
   await withPage(t, schedulesServe([makeSchedule({ id: "one", inherited })]), async (page) => {

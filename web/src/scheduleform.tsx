@@ -14,9 +14,10 @@ import type { HostChoice } from "./hostreach";
 import { type ScheduleClient, timingWords } from "./schedules";
 
 // ScheduleTarget is what the form is for: a new schedule in a project, inheriting from the conversation creator names when
-// it names one, or the schedule it edits.
+// it names one, or the schedule it edits. unseen says that it is made from a conversation whose harness and model Orrery
+// cannot see.
 export type ScheduleTarget =
-  | { project: { host: string; dir: string }; name: string; creator: string; host: string; engine: string }
+  | { project: { host: string; dir: string }; name: string; creator: string; host: string; engine: string; unseen?: boolean }
   | { schedule: Schedule };
 
 export interface ScheduleFormProps {
@@ -108,6 +109,9 @@ export function ScheduleForm({ client, target, hosts, sheet, onSaved, onClose }:
   // A schedule made on the project's page has no conversation to inherit from: it takes the project's host and the defaults.
   const usually = ("schedule" in target ? target.schedule.creator : target.creator) === "" ? "Default" : "Inherited";
   const usual = (value: string) => (value === "" ? usually : `${usually}: ${value}`);
+  // What a creator that a schedule ran elsewhere passes on is its own folder, not the project's.
+  const passed = inherited?.dir ?? "";
+  const ownDir = passed === "" || passed === edited?.project?.dir ? "The project's own path" : `${usually}: ${passed}`;
   const heading = "schedule" in target ? "Edit schedule" : `Schedule work in ${target.name}`;
   const onKey = (event: KeyboardEvent) => {
     if (event.key === "Escape" && !saving) {
@@ -165,7 +169,7 @@ export function ScheduleForm({ client, target, hosts, sheet, onSaved, onClose }:
               {hosts.map(({ name, offline }) => <option key={name} value={name}>{offline ? `${name} (offline)` : name}</option>)}
             </>
           ))}
-          {input("Directory", dir, setDir, { ...plain, placeholder: "The project's own path" })}
+          {input("Directory", dir, setDir, { ...plain, placeholder: ownDir })}
           {select("Harness", harness, setHarness, (
             <>
               <option value="">{usually}</option>
@@ -174,6 +178,9 @@ export function ScheduleForm({ client, target, hosts, sheet, onSaved, onClose }:
           ))}
           {input("Model", model, setModel, { ...plain, placeholder: usual(from.engine) })}
         </div>
+        {"unseen" in target && target.unseen && (
+          <span class="inote">Orrery cannot see which harness and model a tmux conversation runs. Choose them here, or its runs use the defaults.</span>
+        )}
       </div>
       {error !== "" && <p class="inote error" role="alert">{error}</p>}
       <div class="foot">

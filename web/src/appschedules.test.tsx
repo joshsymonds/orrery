@@ -163,6 +163,7 @@ test("a tmux conversation schedules work in its project with the defaults, since
     await press(".btn.more");
     await press('.head-menu [role="menuitem"]', "Schedule work");
     await shows('[role="dialog"]', "Default: halyard");
+    await shows('[role="dialog"] .inote', "Orrery cannot see which harness and model a tmux conversation runs");
     await type("Title", "Report");
     await type("Prompt", "Report.");
     await type("From now", "10d");
