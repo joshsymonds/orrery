@@ -54,6 +54,10 @@ func (c *Controller) prepare(ctx context.Context, s *state, l *acceptance.Ledger
 	}
 	policy := s.combination().PolicyRevision
 	suitable, err := c.Integrator.Suitable(ctx, p.Repository, policy, p.Revision)
+	if err != nil && ctx.Err() == nil {
+		// The project's tool cannot examine the merged revision, so there is no commit to publish yet.
+		return "", fmt.Errorf("%w: %w", errUnprepared, err)
+	}
 	if err != nil || suitable {
 		return "", errors.Join(err)
 	}
@@ -384,11 +388,14 @@ func (c *Controller) unassembled(ctx context.Context, s *state, problem error) e
 	if b.Detail == why {
 		return nil
 	}
+	fresh := causeOf(b.Detail) != causeOf(why)
 	b.Detail = why
 	const cause = "combination not assembled"
-	c.history(s, controllerActor, "", cause, why, subject(designKind, s.id))
-	if !errors.Is(problem, acceptance.ErrHeld) {
-		s.notify(owner, s.id, cause)
+	if fresh {
+		c.history(s, controllerActor, "", cause, why, subject(designKind, s.id))
+		if !errors.Is(problem, acceptance.ErrHeld) {
+			s.notify(owner, s.id, cause)
+		}
 	}
 	return c.save(ctx, s)
 }
