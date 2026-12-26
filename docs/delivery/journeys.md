@@ -255,3 +255,48 @@ TestShippingUnhealthyRelease still covers a late hosted failure after closure, w
 
 These results cover controller behavior and scripted decisions. No model, hosted runner, remote host or real
 deployment took part. `scripts/hosted-ci.sh` ran only against a fake `gh`.
+
+## Delivery assurance · 25 December 2026
+
+The [journeys of delivery assurance](project-publishers.md#acceptance-journeys) and the tests that establish them. The
+integration tests run through a private daemon with real Git, PostgreSQL and processes. Component tests drive the same
+controller in one process. Destinations, remotes, signers and hosts are disposable. The peers' decisions are scripted, so
+no row shows that a model would reach the same conclusion. Tests of the assembly are **retrospective** where a contribution
+had the behavior already, and otherwise failed first, as listed below the table.
+
+| Blueprint | Tests |
+|---|---|
+| Director setup | TestConversationGuide |
+| Fresh Shipper | TestShippingGuidanceHandoff, TestRefreshHoldsOnlyAffectedWork |
+| Guide selection | TestReconciledGuidanceIsKept, TestGuidanceGrantsNothing, and the `guidance` package |
+| Same write, different request | TestShipperAnswersTheRequest, TestLedgerTellsInstalledFromServed, TestPublishedIsNotHealthy |
+| Publication obligation | TestScopePublicationObligation, TestPublicationDecisionGoverns, TestDeliveryObligationAcceptedOnlyDesign |
+| Fleet membership | TestScopeFleet, TestFleetMembership, TestDeferralStaysOwed, TestAudienceIsFrozen |
+| No artifact or publisher | TestShipperDiscoversEveryEffect, TestShipperCarriesAnAdaptivePlan, TestGuardedWorkflowNeedsEveryEffect |
+| Production assurance | TestShippingAssurance, TestShipperCorrectsWithoutReplay, TestGuardedProductionAssurance |
+| One ready Candidate | TestDeliveryFleetSingleton, TestSignedCandidateShipsUnchanged, TestHostedChecksFollowPublication, TestRolloutReplacesItsController |
+| Check reuse | TestProseOnlyMoveRepeatsOnlyWhatIsOwed, TestCombinationReadsItsSourcesEvidence, `scripts/test-budget-test.sh` |
+| Two Designs, moving main | TestOperationsShipACombination, TestMovedMainKeepsTheCorrectionsEvidence, TestShippingMovedBase, TestReleaseOfSignedSource |
+| Independent scope | TestScopeIndependent, TestIndependentScope |
+| Policy and permission | TestGuardedHelperIsNotTheCandidates, TestGuardedDispatchAsksAgain, TestGrantExpiresInTheQueue, TestHoldAfterIntent, TestReleaseOfSignedSource |
+| Interrupted publication | TestDeliverySource…, TestReleaseAdapterRefusals, TestGuardedCommandSurvivesTheController |
+| Bad distribution | TestDeliveryFleetDistribution, TestRolloutAdapterRefusals |
+| Canary and controller failure | TestRolloutRestoresItsCanary, TestDeliveryFleetRestartAfterEffect, TestDeliveryFleetPermittedRestoration, TestGuardedHostRecoversAlone |
+| Published pin | TestReleaseOfSignedSource, TestGuardedPinKeepsItsWarning, TestDeliveryFleetPublishedPin |
+| Session continuity | TestRolloutReplacesItsController, TestProbeSessionContinuity, TestProbeLostHolder |
+| Health and closure | TestUnhealthyReleaseWakesItsDirectorOnce, TestLateHostedFailureFindsAnOpenDesign, TestShippingUnhealthyRelease |
+| Promotion decision | TestProbePromotion, TestShipperPromotesOnlyHealthy, TestDeliveryFleetPromotion, TestRolloutRestoresItsCanary |
+| Alert delivery | TestShippingIncidentAlert, TestCrashAroundTheAlert, TestSharedStopAlertsOnce, TestStaleAnswerIsRefused |
+| Controller outage | TestShippingIncidentOutage, TestDeliveryFleetOutage, TestDeliveryFleetPartition |
+
+What the assembled parts showed first, before their correction:
+
+| Test | First observed failure |
+|---|---|
+| TestOperationsShipACombination | Work for a service never entered the queue, so nothing combined or signed it, and a moved base went unnoticed. |
+| TestPolicyNamesTheIntegrator | A project had no way to name the command that signs its commits. |
+| TestReleaseOfSignedSource | The second proposal in a row was refused while the first was only read. TestProposalWaitsForTheLastOne covers the wait. |
+| TestRolloutReplacesItsController | No command turned a permitted operation into a request of the fleet's supervisor. Later a lost session was retried until the deadline, because the adapter did not tell a contradiction from missing evidence. |
+
+TestAssuranceSurfacesAgree reads evidence, incidents, guidance, receipts and the queue through the daemon, both CLIs and MCP,
+before and after the controller is killed.

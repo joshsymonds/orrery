@@ -64,7 +64,16 @@ func TestAssuranceSurfacesAgree(t *testing.T) {
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.accepted(t, p.started(t, "list", "list"), repairList)
 	shipper := p.role(t, "list", "Shipper", "accepted")
+	shipper.act(t, "plan", "plan", fields{
+		"outcome": "Everyone runs the repaired list", "reason": "A canary goes first",
+		"claims": []fields{{"id": "canary", "expected": "The canary is ready"}},
+		"steps":  []fields{{"id": "install", "action": "Install the canary", "resources": []string{p.target}}},
+	})
 	shipper.act(t, "install", "publish", p.target)
+	seen := shipper.act(t, "seen", "observe", fields{"text": "The canary says broken"}).Id
+	shipper.act(t, "failed", "assure", fields{
+		"claim": "canary", "standing": "failed", "explanation": "It is not ready", "observations": []string{seen},
+	})
 
 	check := func() []*v1.Effect {
 		t.Helper()
@@ -78,6 +87,18 @@ func TestAssuranceSurfacesAgree(t *testing.T) {
 		r := p.surfaces(t, shipper, "releases", "").Design.Releases[0]
 		if len(r.Attempts) != 1 || !r.Attempts[0].Confirmed || r.Attempts[0].Destination != p.target {
 			t.Fatalf("want the one confirmed canary: %v", r)
+		}
+		// The rest of what a Release is judged by: its evidence, what stopped and what guided it.
+		if a := p.surfaces(t, shipper, "assurance", "list-candidate").Assurance; a.Assurance != "failed" ||
+			a.Released || len(a.Claims) != 1 || len(a.Observations) != 1 || a.Observations[0].Id != seen {
+			t.Fatalf("want one failed claim with its evidence: %v", a)
+		}
+		if i := p.surfaces(t, shipper, "releases", "").Design.Incidents; len(i) != 1 || i[0].Destination != p.target ||
+			i[0].Resolved != 0 || i[0].Alerted == 0 {
+			t.Fatalf("want one open incident that the owner heard of: %v", i)
+		}
+		if g := p.surfaces(t, shipper, "guidance", "list-candidate").Guidance; len(g) != 1 || g[0].Shipped == "" {
+			t.Fatalf("want the guidance of this Release: %v", g)
 		}
 		return r.Attempts
 	}
