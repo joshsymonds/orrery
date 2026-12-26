@@ -606,18 +606,25 @@ def release_losses(old, new):
         name = release["candidate"]
         now = next((r for r in new["releases"] if (r["candidate"], r["batch"]) == (name, release["batch"])), None)
         if now is None:
-            yield f"Release {name} is gone"
+            # The engine withdraws a Release that wrote nothing when its batch ends. Only a receipt makes its loss one.
+            if release["effects"]:
+                yield f"Release {name} is gone"
             continue
         if release["released"] and not now["released"]:
             yield f"Release {name} is no longer Released"
-        kept = {e["operationId"]: e for e in now["effects"]}
+        # One transition with several changes gives several receipts under one operation. Each matches its own receipt,
+        # by operation and destination, in the order they were recorded.
+        kept = {}
+        for e in now["effects"]:
+            kept.setdefault((e["operationId"], e["destination"]), []).append(e)
         for effect in release["effects"]:
-            same = kept.pop(effect["operationId"], None)
+            matches = kept.get((effect["operationId"], effect["destination"]))
+            same = matches.pop(0) if matches else None
             if same is None or same["digest"] != effect["digest"] or effect["confirmed"] and not same["confirmed"]:
                 yield f"receipt {effect['operationId']} of Release {name} changed or is gone"
         written = {(e["destination"], e["digest"]) for e in release["effects"] if e["confirmed"] and not e["rollback"]}
         undone = {e["destination"] for e in now["effects"] if e["rollback"]}
-        for effect in kept.values():
+        for effect in (e for group in kept.values() for e in group):
             if effect["changed"] and (effect["destination"], effect["digest"]) in written and \
                     effect["destination"] not in undone:
                 yield f"Release {name} wrote {effect['destination']} again as {effect['operationId']}"

@@ -165,7 +165,10 @@ were unanswered at the snapshot.
 | An idle session's holder is gone | `ended`. Nothing was running, and the next message resumes the conversation. |
 
 A command without a receipt must keep its spool or gain a receipt with an exit status. A receipt of a Release must keep
-its operation ID and content, and no second receipt may write the same content to the same destination.
+its operation ID and content, and no second receipt may write the same content to the same destination. Receipts are
+matched by operation and destination, so one transition with several changes keeps each of its receipts. A Release that
+wrote nothing may be withdrawn when its batch ends or is set aside, and that is no loss. A Release that recorded a receipt
+and is gone is a loss.
 
 ## The plan
 

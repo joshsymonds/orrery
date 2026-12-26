@@ -2,8 +2,10 @@ package integration_test
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -40,7 +42,12 @@ func (f *probeFleet) finishedOnce(t *testing.T, id, dir string) {
 	h := f.historyOf(t, id)
 	last := assistantTexts(t, h, "fake trickle 1.60")
 	if len(last) != 1 || completedTurns(h) != 1 || promptsWritten(t, dir, "TRICKLEHELD") != 1 {
-		t.Fatalf("%s: want its original result once, got %q in %d turns", id, last, completedTurns(h))
+		t.Fatalf(
+			"%s: want its original result once, got %q in %d turns",
+			id,
+			last,
+			completedTurns(h),
+		)
 	}
 }
 
@@ -89,13 +96,23 @@ func TestProbeSessionContinuity(t *testing.T) {
 	started := reached(t, held)
 
 	snapshot := f.passes(t, "snapshot")
-	if got := snapshot.claim(t, "commands").Outstanding; !slices.Equal(got, []string{command.Execution}) {
+	if got := snapshot.claim(
+		t,
+		"commands",
+	).Outstanding; !slices.Equal(
+		got,
+		[]string{command.Execution},
+	) {
 		t.Fatalf("outstanding commands %v, want %s", got, command.Execution)
 	}
 
 	f.stopController(t)
 	stepReadoptTouch(t, filepath.Join(concurrentDir, "fakeclaude.release"))
-	waitForOutput(t, filepath.Join(filepath.Dir(f.dbPath), "holders", concurrent), `"type":"result"`)
+	waitForOutput(
+		t,
+		filepath.Join(filepath.Dir(f.dbPath), "holders", concurrent),
+		`"type":"result"`,
+	)
 	// Nothing answers here. That establishes neither health nor a loss, so it can support no restoration.
 	outage := f.probe(t, "controller", "--attempt", "outage", soon())
 	if outage.Verdict != "unknown" {
@@ -107,7 +124,10 @@ func TestProbeSessionContinuity(t *testing.T) {
 	replaced := f.passes(t, "controller", "--attempt", "replaced")
 	sessions := replaced.claim(t, "sessions")
 	if !slices.Equal(sessions.Completed, []string{concurrent}) || len(sessions.Outstanding) != 3 ||
-		!slices.Contains(sessions.Outstanding, local) || !slices.Contains(sessions.Outstanding, placed) ||
+		!slices.Contains(
+			sessions.Outstanding,
+			local,
+		) || !slices.Contains(sessions.Outstanding, placed) ||
 		!slices.Contains(sessions.Outstanding, director.Session) {
 		t.Fatalf("want one completion and three sessions at work: %+v", sessions)
 	}
@@ -119,7 +139,11 @@ func TestProbeSessionContinuity(t *testing.T) {
 	stepReadoptTouch(t, filepath.Join(placedDir, "fakeclaude.release"))
 	answer(t, started, "original")
 	director.act(t, "fulfilled", "fulfill", fields{
-		"releases": []string{"fixed"}, "explanation": "Installed", "observations": []string{"green"},
+		"releases": []string{
+			"fixed",
+		},
+		"explanation":  "Installed",
+		"observations": []string{"green"},
 	})
 	director.finish(t, "done", "Delivered")
 	results := f.passes(t, "results", "--attempt", "late")
@@ -129,7 +153,8 @@ func TestProbeSessionContinuity(t *testing.T) {
 	f.finishedOnce(t, local, localDir)
 	f.finishedOnce(t, placed, placedDir)
 	again := f.remoteCommand(t, "outstanding", "--await")
-	if again.Execution != command.Execution || again.Output != "original\n" || f.lines(t, "count") != 1 {
+	if again.Execution != command.Execution || again.Output != "original\n" ||
+		f.lines(t, "count") != 1 {
 		t.Fatalf("want the original execution once: %+v", again)
 	}
 	if d := f.design(t, "list"); d.Delivered == nil || installs(d) != 1 {
@@ -188,7 +213,10 @@ func (f *probeFleet) changedIdentity(t *testing.T) {
 	report := f.probe(t, "controller", "--attempt", "changed")
 	if releases := report.claim(t, "releases"); report.Verdict != "fail" ||
 		!strings.Contains(report.claim(t, "store").Detail, "another store") ||
-		!strings.Contains(releases.Detail, "changed or is gone") || !strings.Contains(releases.Detail, "again") {
+		!strings.Contains(
+			releases.Detail,
+			"changed or is gone",
+		) || !strings.Contains(releases.Detail, "again") {
 		t.Fatalf("another store or receipt passed: %+v", report)
 	}
 }
@@ -243,7 +271,11 @@ func TestProbeLostHolder(t *testing.T) {
 	if fresh.Phase != "passed" || fresh.Output != "fresh\n" {
 		t.Fatalf("the control needs a working remote command: %+v", fresh)
 	}
-	f.waitForHistory(t, id, func(h store.EngineHistory) bool { return hasEvent(h, "engine_prompt", "Resume working.") })
+	f.waitForHistory(
+		t,
+		id,
+		func(h store.EngineHistory) bool { return hasEvent(h, "engine_prompt", "Resume working.") },
+	)
 	health := f.request("health", "controller-1", testHost, shippedBuild)
 	lost := f.settles(t, health, "failed", "sessions", id, "lost")
 	if again := f.answers(t, health, "failed"); again != lost {
@@ -251,12 +283,17 @@ func TestProbeLostHolder(t *testing.T) {
 	}
 	verified := f.settles(t, health.window(1), "failed", "sessions", id)
 	if verified.Observed <= lost.Observed {
-		t.Fatalf("a new window was answered with the old observation: %+v, then %+v", lost, verified)
+		t.Fatalf(
+			"a new window was answered with the old observation: %+v, then %+v",
+			lost,
+			verified,
+		)
 	}
 	for _, attempt := range []string{"first", "first", "second"} {
 		report := f.probe(t, "controller", "--attempt", attempt)
 		sessions := report.claim(t, "sessions")
-		if report.Verdict != "fail" || len(sessions.Lost) != 1 || !strings.Contains(sessions.Lost[0], id) ||
+		if report.Verdict != "fail" || len(sessions.Lost) != 1 ||
+			!strings.Contains(sessions.Lost[0], id) ||
 			!slices.Equal(sessions.Outstanding, []string{kept}) {
 			t.Fatalf("a lost session passed: %+v", report)
 		}
@@ -270,4 +307,137 @@ func TestProbeLostHolder(t *testing.T) {
 	f.settles(t, f.request("restored", "controller-1", testHost, priorBuild), "failed",
 		"restored identity passed", "sessions failed after the switch and now failed", id)
 	f.stopController(t)
+}
+
+// probeReleaseLosses runs the probe's release_losses on two views of one Design, as the snapshot and the later look
+// recorded them, and returns what it reports. The probe is a script without an extension, so it is loaded from its path.
+func probeReleaseLosses(t *testing.T, old, now map[string]any) []string {
+	t.Helper()
+	path, err := filepath.Abs(probePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := json.Marshal(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := json.Marshal(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const load = `
+import importlib.machinery, importlib.util, json, sys
+sys.dont_write_bytecode = True
+loader = importlib.machinery.SourceFileLoader("orrery_probe", sys.argv[1])
+spec = importlib.util.spec_from_loader("orrery_probe", loader)
+probe = importlib.util.module_from_spec(spec)
+loader.exec_module(probe)
+print(json.dumps(list(probe.release_losses(json.loads(sys.argv[2]), json.loads(sys.argv[3])))))
+`
+	out, err := exec.Command("python3", "-I", "-c", load, path, string(before), string(after)).
+		Output()
+	if err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			t.Fatalf("release_losses: %v: %s", err, exit.Stderr)
+		}
+		t.Fatal(err)
+	}
+	var lost []string
+	if err := json.Unmarshal(out, &lost); err != nil {
+		t.Fatalf("release_losses answered %q: %v", out, err)
+	}
+	return lost
+}
+
+// probeDesign is the view of one Design that the probe keeps: its version and its Releases.
+func probeDesign(version int, releases ...map[string]any) map[string]any {
+	if releases == nil {
+		releases = []map[string]any{}
+	}
+	return map[string]any{"version": version, "releases": releases}
+}
+
+// probeRelease is one Release of that view. Its effects are the receipts that it recorded.
+func probeRelease(
+	candidate, batch string,
+	released bool,
+	effects ...map[string]any,
+) map[string]any {
+	if effects == nil {
+		effects = []map[string]any{}
+	}
+	return map[string]any{
+		"candidate": candidate,
+		"batch":     batch,
+		"released":  released,
+		"effects":   effects,
+	}
+}
+
+// probeEffect is one receipt of a Release: the write of one destination under one operation.
+func probeEffect(operation, destination, digest string) map[string]any {
+	return map[string]any{"operationId": operation, "destination": destination, "digest": digest,
+		"confirmed": true, "changed": true, "rollback": false}
+}
+
+// A Release that is withdrawn after the snapshot is not a loss when it never wrote anything: the engine withdraws those in
+// normal work. A Release with a receipt that goes is still a loss, as is a receipt that changes.
+func TestProbeWithdrawnReleaseIsNotLoss(t *testing.T) {
+	idle := probeDesign(3, probeRelease("c1", "b1", false))
+	if lost := probeReleaseLosses(t, idle, probeDesign(3)); len(lost) != 0 {
+		t.Fatalf("a Release that wrote nothing and was withdrawn is lost: %q", lost)
+	}
+	written := probeDesign(
+		3,
+		probeRelease("c2", "b2", true, probeEffect("op2", "git-ref:main", "S")),
+	)
+	lost := probeReleaseLosses(t, written, probeDesign(3))
+	if len(lost) != 1 || !strings.Contains(lost[0], "c2 is gone") {
+		t.Fatalf("a withdrawn Release with a receipt is not reported: %q", lost)
+	}
+}
+
+// One transition with two changes writes two receipts under one operation. Each must match its own receipt, so an
+// unchanged view has no loss, while a changed or missing one is still reported.
+func TestProbeMultiEffectReceiptsKeepTheirIdentity(t *testing.T) {
+	effects := []map[string]any{
+		probeEffect("op1", "git-ref:main", "S"),
+		probeEffect("op1", "git-ref:v1", "S"),
+	}
+	old := probeDesign(1, probeRelease("c1", "b1", true, effects...))
+	if lost := probeReleaseLosses(
+		t,
+		old,
+		probeDesign(1, probeRelease("c1", "b1", true, effects...)),
+	); len(
+		lost,
+	) != 0 {
+		t.Fatalf("an unchanged two-change receipt is lost: %q", lost)
+	}
+	changed := []map[string]any{
+		probeEffect("op1", "git-ref:main", "S"),
+		probeEffect("op1", "git-ref:v1", "other"),
+	}
+	if lost := probeReleaseLosses(
+		t,
+		old,
+		probeDesign(1, probeRelease("c1", "b1", true, changed...)),
+	); len(
+		lost,
+	) != 1 ||
+		!strings.Contains(lost[0], "receipt op1 of Release c1 changed") {
+		t.Fatalf("a changed second receipt is not reported: %q", lost)
+	}
+	missing := []map[string]any{probeEffect("op1", "git-ref:main", "S")}
+	if lost := probeReleaseLosses(
+		t,
+		old,
+		probeDesign(1, probeRelease("c1", "b1", true, missing...)),
+	); len(
+		lost,
+	) != 1 ||
+		!strings.Contains(lost[0], "receipt op1 of Release c1 changed or is gone") {
+		t.Fatalf("a missing second receipt is not reported: %q", lost)
+	}
 }
