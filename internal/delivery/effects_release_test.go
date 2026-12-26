@@ -38,7 +38,7 @@ func TestGuardedPlansOfOneCandidateStayApart(t *testing.T) {
 	w.agree()
 	w.start("list")
 	w.edit("list", func(s *state) { s.Releases[0].Batch = "ship-1" })
-	var operations []string
+	operations := make([]string, 0, 3)
 	for range 3 {
 		w.propose("list", w.plan("deploy", w.change("service", "api", "deploy", "v1", "v2")))
 		operations = append(operations, w.ledgerOf("list").Transitions[0].Operation)
@@ -280,7 +280,8 @@ func TestGuardedHostRestoresWhatItCan(t *testing.T) {
 	w.restart()
 	w.settle()
 	stopped := w.in("list", "switch", transitionStopped, "earlier state was restored")
-	if strings.Contains(stopped.Detail, "health is failed") || stopped.Changes[0].Confirmed || !stopped.Changes[1].Confirmed {
+	if strings.Contains(stopped.Detail, "health is failed") || stopped.Changes[0].Confirmed ||
+		!stopped.Changes[1].Confirmed {
 		t.Fatalf("the restoration is not told apart from what stays: %v", stopped)
 	}
 }
@@ -290,7 +291,7 @@ type silentHost struct{ hostexec.Host }
 
 func (silentHost) RunCommand(ctx context.Context, _ *fleet.CommandWork) (*fleet.CommandAnswer, error) {
 	<-ctx.Done()
-	return nil, ctx.Err()
+	return new(fleet.CommandAnswer), ctx.Err()
 }
 
 // A command host that is away holds up its own operation only.

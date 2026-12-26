@@ -174,8 +174,9 @@ func TestLedgerSeriesKeepsOperationsApart(t *testing.T) {
 	w := newWorld(t)
 	seen := map[string]bool{}
 	for _, series := range []string{"", "first", "second"} {
-		l, err := w.dispatcher().Propose(t.Context(), rollout.Ledger{Release: "batch", Series: series, Version: w.ledger().Version},
-			w.transition("canary", service("one")))
+		l, err := w.dispatcher().
+			Propose(t.Context(), rollout.Ledger{Release: "batch", Series: series, Version: w.ledger().Version},
+				w.transition("canary", service("one")))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -197,7 +198,11 @@ func TestLedgerPlansAnEffectThatIsInPlace(t *testing.T) {
 	if p.Receipts[0].Changed || !p.Receipts[1].Changed {
 		t.Fatalf("receipts are %s", show(p.Receipts))
 	}
-	drifted := w.transition("again", change("service", "api", "deploy", "A", "A"), change("service", "web", "deploy", "B2", "B3"))
+	drifted := w.transition(
+		"again",
+		change("service", "api", "deploy", "A", "A"),
+		change("service", "web", "deploy", "B2", "B3"),
+	)
 	w.held["service:api"] = "X"
 	w.propose(drifted)
 	w.advance()
@@ -209,7 +214,11 @@ func TestLedgerPlansAnEffectThatIsInPlace(t *testing.T) {
 func TestLedgerRestoresAPartialSwitch(t *testing.T) {
 	w := newWorld(t)
 	w.apply["canary"] = func() int32 { w.held["profile:one"] = "v2"; return 0 }
-	canary := w.transition("canary", change("profile", "one", "switch", "v1", "v2"), change("process", "one", "switch", "p1", "p2"))
+	canary := w.transition(
+		"canary",
+		change("profile", "one", "switch", "v1", "v2"),
+		change("process", "one", "switch", "p1", "p2"),
+	)
 	canary.RetrySeconds = 0
 	w.propose(canary)
 	w.advance()

@@ -26,8 +26,10 @@ func readOnce(ctx context.Context) context.Context {
 }
 
 func readingsOf(ctx context.Context) *readings {
-	held, _ := ctx.Value(readingsKey{}).(*readings)
-	return held
+	if held, ok := ctx.Value(readingsKey{}).(*readings); ok {
+		return held
+	}
+	return nil
 }
 
 // laneOf returns the lane and the policy that govern a record.

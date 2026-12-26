@@ -116,7 +116,8 @@ func TestMembershipFreezes(t *testing.T) {
 	if err := obligation.Record(d, decision(member("a", deferred)), true); err != nil {
 		t.Fatal(err)
 	}
-	if obligation.Needs(d, "/a") || !obligation.Needs(d, "service:b") || obligation.Needs(d, "b") || obligation.Needs(d, "c") {
+	if obligation.Needs(d, "/a") || !obligation.Needs(d, "service:b") || obligation.Needs(d, "b") ||
+		obligation.Needs(d, "c") {
 		t.Fatal("only the required members want a publication")
 	}
 	if got := obligation.Destinations(obligation.Members(d)[0]); !slices.Equal(got, []string{"/a"}) {
@@ -157,10 +158,22 @@ func TestWorkIsOwedWhereItBelongs(t *testing.T) {
 	d.Changes = append(d.Changes, &v1.Change{Commission: &v1.Commission{Id: "web"}, Generation: 1, Candidate: "w"})
 	d.Candidates[0].Submission.Destinations = []string{"service:api"}
 	d.Candidates = append(d.Candidates, &v1.Candidate{
-		Submission: &v1.Submission{Id: "w", Changes: []string{"web"}, Destinations: []string{"service:web"}}, Generation: 1,
+		Submission: &v1.Submission{
+			Id:           "w",
+			Changes:      []string{"web"},
+			Destinations: []string{"service:web"},
+		},
+		Generation: 1,
 	})
-	d.Reviews = append(d.Reviews, &v1.Review{Candidate: "w", Generation: 1, Conclusion: v1.Conclusion_CONCLUSION_ACCEPTED})
-	if err := obligation.Record(d, decision(member("service:api", required), member("service:web", required)), false); err != nil {
+	d.Reviews = append(
+		d.Reviews,
+		&v1.Review{Candidate: "w", Generation: 1, Conclusion: v1.Conclusion_CONCLUSION_ACCEPTED},
+	)
+	if err := obligation.Record(
+		d,
+		decision(member("service:api", required), member("service:web", required)),
+		false,
+	); err != nil {
 		t.Fatal(err)
 	}
 	d.Releases = []*v1.Release{

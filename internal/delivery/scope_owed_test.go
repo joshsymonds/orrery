@@ -248,7 +248,11 @@ func TestCandidatesOweTheirOwnServices(t *testing.T) {
 	w.edit("list", func(s *state) {
 		s.Candidates[0].Submission.Destinations = []string{"service:api"}
 		k, ch, v := proto.CloneOf(s.Candidates[0]), proto.CloneOf(s.Changes[0]), proto.CloneOf(s.Reviews[0])
-		k.Submission.Id, k.Submission.Changes, k.Submission.Destinations = "web", []string{"web"}, []string{"service:web"}
+		k.Submission.Id, k.Submission.Changes, k.Submission.Destinations = "web", []string{
+			"web",
+		}, []string{
+			"service:web",
+		}
 		ch.Commission.Id, ch.Candidate, v.Candidate = "web", "web", "web"
 		s.Candidates, s.Changes, s.Reviews = append(s.Candidates, k), append(s.Changes, ch), append(s.Reviews, v)
 	})

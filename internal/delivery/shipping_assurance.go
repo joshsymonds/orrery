@@ -53,7 +53,15 @@ func (c *Controller) assure(s *state, i *v1.Invocation, op string, a *v1.Release
 		}
 		cited = append(cited, o)
 	}
-	if err = assurance.Assess(s.release(i.Subject.Id), a, cited, visible.GetObservations(), i.Id, op, c.now()); err != nil {
+	if err = assurance.Assess(
+		s.release(i.Subject.Id),
+		a,
+		cited,
+		visible.GetObservations(),
+		i.Id,
+		op,
+		c.now(),
+	); err != nil {
 		return invalid(err.Error())
 	}
 	return nil

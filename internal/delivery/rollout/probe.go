@@ -41,6 +41,13 @@ func (r *pass) verify(ctx context.Context, p *Progress) error {
 	if err != nil {
 		return err
 	}
+	return r.judge(ctx, p, seen, contradicted)
+}
+
+// judge concludes the latest verification from what was just examined, or has it wait for another look. seen is what
+// an earlier look found.
+func (r *pass) judge(ctx context.Context, p *Progress, seen Outcome, contradicted string) error {
+	result := &p.Verifications[len(p.Verifications)-1]
 	next := r.now().Add(p.Transition.pause())
 	switch {
 	case contradicted != "":

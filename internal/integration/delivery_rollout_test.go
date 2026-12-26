@@ -669,7 +669,9 @@ case "$*" in
 "on canary recover op-1")
   decision=$(cat)
   if [ -n "$decision" ]; then echo "$decision" >>`+quoted(filepath.Join(dir, "decisions"))+`; cp `+
-		quoted(filepath.Join(dir, "looked.json"))+` `+quoted(status)+`; touch `+quoted(filepath.Join(dir, "fresh"))+`; fi
+		quoted(
+			filepath.Join(dir, "looked.json"),
+		)+` `+quoted(status)+`; touch `+quoted(filepath.Join(dir, "fresh"))+`; fi
   cat `+quoted(status)+` ;;
 *) echo '{"outcome":"error"}'; exit 1 ;;
 esac
@@ -760,7 +762,9 @@ esac
 	// watch reports from then on is the next incident. What it reported before is not.
 	watch := func(at int64) {
 		writeFile(t, filepath.Join(dir, "watch.json"), fmt.Sprintf(
-			`{"request":{"incident":"op-1/stopped/0"},"notification":{"delivered":true,"receipt":"r","at":%d}}`, at), 0o600)
+			`{"request":{"incident":"op-1/stopped/0"},"notification":{"delivered":true,"receipt":"r","at":%d}}`,
+			at,
+		), 0o600)
 	}
 	tells := func(want string) {
 		t.Helper()

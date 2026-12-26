@@ -476,18 +476,27 @@ func (r *pass) reconcile(ctx context.Context, p *Progress, a *Dispatch) error {
 		}
 		return r.confirm(ctx, p, a.ExitCode != 0)
 	}
-	if foreign == "" && a.ExitCode == 0 && r.waits(p, a) {
+	if foreign != "" {
+		a.close(Unknown, foreign, r.now())
+		return r.unfinished(ctx, p, a)
+	}
+	return r.missing(ctx, p, a, left)
+}
+
+// missing decides about a command whose effects are not all there, while nothing else has changed them.
+func (r *pass) missing(ctx context.Context, p *Progress, a *Dispatch, left string) error {
+	if a.ExitCode == 0 && r.waits(p, a) {
 		return r.wait(ctx, p, Wait{Reason: "waits for " + left, Until: r.now().Add(p.Transition.pause())})
 	}
-	if why := p.unread(); foreign == "" && why != "" && r.now().Before(a.ReadBy) {
+	if why := p.unread(); why != "" && r.now().Before(a.ReadBy) {
 		// A failed observation says nothing about the write, so it is repeated before anybody has to decide.
 		return r.wait(ctx, p, Wait{Reason: why, Offline: true, Until: r.later(p)})
 	}
-	if foreign == "" && a.Outcome == Unknown && p.repeats(a) {
+	if a.Outcome == Unknown && p.repeats(a) {
 		a.close(NotApplied, "settled without "+left, r.now())
 		return r.record(ctx)
 	}
-	a.close(Unknown, cmp.Or(foreign, a.unproven(left)), r.now())
+	a.close(Unknown, a.unproven(left), r.now())
 	return r.unfinished(ctx, p, a)
 }
 
@@ -499,7 +508,11 @@ func (p *Progress) repeats(a *Dispatch) bool {
 func (a *Dispatch) unproven(left string) string {
 	switch {
 	case a.ExitCode == Unsettled:
-		return fmt.Sprintf("the command could not learn its own result, and there is no proof of %s:\n%s", left, a.Output)
+		return fmt.Sprintf(
+			"the command could not learn its own result, and there is no proof of %s:\n%s",
+			left,
+			a.Output,
+		)
 	case a.ExitCode > 0:
 		// What a command printed stays on lines of its own, which no alert repeats.
 		return fmt.Sprintf("the command exited with %d and left %s:\n%s", a.ExitCode, left, a.Output)

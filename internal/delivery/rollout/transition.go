@@ -307,6 +307,19 @@ func (t *Transition) Validate() error {
 	if t.DeadlineSeconds <= 0 || t.RetrySeconds < 0 || t.StartSeconds < 0 {
 		return errors.New("give the transition a deadline in seconds")
 	}
+	if err := t.validateChanges(); err != nil {
+		return err
+	}
+	if err := t.validateProbes(); err != nil {
+		return err
+	}
+	if err := t.validateApply(); err != nil {
+		return err
+	}
+	return t.validateRecovery()
+}
+
+func (t *Transition) validateChanges() error {
 	seen := map[Resource]bool{}
 	for _, c := range t.Changes {
 		if err := t.validateChange(c); err != nil {
@@ -320,20 +333,10 @@ func (t *Transition) Validate() error {
 	if t.Apply != nil && !slices.ContainsFunc(t.Changes, func(c Change) bool { return !c.keeps() }) {
 		return errors.New("the command would change nothing; leave it out to establish that the desired state is there")
 	}
-	if err := t.validateProbes(); err != nil {
-		return err
-	}
-	if t.Told != nil {
-		if err := t.Told.validate(true); err != nil {
-			return fmt.Errorf("told: %w", err)
-		}
-	}
-	if err := t.validateApply(); err != nil {
-		return err
-	}
-	return t.validateRecovery()
+	return nil
 }
 
+// validateProbes checks what examines the result and what says that somebody was told of it. None of it may write.
 func (t *Transition) validateProbes() error {
 	names := map[string]bool{}
 	for _, p := range t.Probes {
@@ -344,6 +347,11 @@ func (t *Transition) validateProbes() error {
 			return fmt.Errorf("probe %q appears twice", p.Name)
 		}
 		names[p.Name] = true
+	}
+	if t.Told != nil {
+		if err := t.Told.validate(true); err != nil {
+			return fmt.Errorf("told: %w", err)
+		}
 	}
 	return nil
 }
@@ -442,7 +450,10 @@ func (t *Transition) validateRecovery() error {
 	}
 	back := t.Restoration()
 	if len(back) == 0 {
-		return fmt.Errorf("recovery: binding %s is not approved to restore any resource of the transition", r.Restore.Binding.ID)
+		return fmt.Errorf(
+			"recovery: binding %s is not approved to restore any resource of the transition",
+			r.Restore.Binding.ID,
+		)
 	}
 	if err := r.Restore.Binding.causes(back); err != nil {
 		return fmt.Errorf("recovery: %w", err)

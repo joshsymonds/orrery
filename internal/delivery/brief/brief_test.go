@@ -348,7 +348,11 @@ func TestAmendmentNamesPublicationAndAudience(t *testing.T) {
 		want        string
 	}{
 		"publication only": {v1.Publication_PUBLICATION_ACCEPTANCE_ONLY, "", "Changed since generation 1: publication"},
-		"audience only":    {v1.Publication_PUBLICATION_REQUIRED, "a new audience", "Changed since generation 1: audience"},
+		"audience only": {
+			v1.Publication_PUBLICATION_REQUIRED,
+			"a new audience",
+			"Changed since generation 1: audience",
+		},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {

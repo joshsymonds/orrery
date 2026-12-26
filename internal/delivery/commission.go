@@ -703,6 +703,11 @@ func (s *state) execution(intent v1.ExecutionIntent) error {
 	return nil
 }
 
+// retryable reports an execution that ended without what it was for.
+func retryable(i *v1.Invocation) bool {
+	return i.State == ended && (i.Fault != "" || i.Status == blocked || i.Status == inconclusive)
+}
+
 func (s *state) retry(id string) error {
 	i := s.invocation(id)
 	if i.GetReviewTask() != nil {
@@ -719,8 +724,7 @@ func (s *state) retry(id string) error {
 			return nil
 		}
 	}
-	if !s.authorized(i) || !s.latest(i) || i.State != ended ||
-		i.Fault == "" && i.Status != blocked && i.Status != inconclusive && !pause {
+	if !s.authorized(i) || !s.latest(i) || !retryable(i) && (!pause || i.State != ended) {
 		return stale("choose a failed, blocked or inconclusive current execution")
 	}
 	if i.Role == reviewer {

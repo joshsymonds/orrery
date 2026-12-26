@@ -152,7 +152,10 @@ func (d *Decision) valid() error {
 		return fmt.Errorf(`decide %q with "use":"main", "use":"branch" or the reconciled "text"`, d.Path)
 	}
 	if len(d.Text) > maxText {
-		return fmt.Errorf("the reconciled text of %q is over 64 KiB; shorten it, or decide with use main or branch", d.Path)
+		return fmt.Errorf(
+			"the reconciled text of %q is over 64 KiB; shorten it, or decide with use main or branch",
+			d.Path,
+		)
 	}
 	return nil
 }

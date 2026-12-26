@@ -235,7 +235,9 @@ func (l *Ledger) unclaimed(t *Transition) error {
 		if by := l.replaced(t, c); by != "" {
 			return fmt.Errorf(
 				"%s would put back what %s replaced, so it must restore that transition, or reverse it if others built on it",
-				c.Key(), by)
+				c.Key(),
+				by,
+			)
 		}
 	}
 	return nil
@@ -274,8 +276,13 @@ func (l *Ledger) restorable(t *Transition) error {
 			continue
 		}
 		if held == nil || !held.Changed {
-			return fmt.Errorf("%s has no confirmed change of %s to undo; if %s still holds the earlier identity, plan it"+
-				" with that as both the expected and the desired one", t.Restores, c.Key(), c.Key())
+			return fmt.Errorf(
+				"%s has no confirmed change of %s to undo; if %s still holds the earlier identity, plan it"+
+					" with that as both the expected and the desired one",
+				t.Restores,
+				c.Key(),
+				c.Key(),
+			)
 		}
 		if c.Expect != held.Identity {
 			return fmt.Errorf("it may replace only what %s left at %s", t.Restores, c.Key())

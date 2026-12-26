@@ -70,6 +70,9 @@ func routes(e *v1.AudienceDecision, before []*v1.AudienceMember) bool {
 	return !slices.ContainsFunc(e.Members, func(m *v1.AudienceMember) bool {
 		n := position(before, m.Target)
 		return n < 0 || before[n].State != m.State || len(m.Destinations) > 0 &&
-			slices.ContainsFunc(before[n].Destinations, func(d string) bool { return !slices.Contains(m.Destinations, d) })
+			slices.ContainsFunc(
+				before[n].Destinations,
+				func(d string) bool { return !slices.Contains(m.Destinations, d) },
+			)
 	})
 }

@@ -583,10 +583,11 @@ func (s *state) tellDirector(i *v1.ReleaseIncident) {
 	if s.closed() || s.combination() != nil || !s.agreement().AuthorizeWork {
 		return
 	}
-	for _, m := range i.Designs {
-		if r := s.release(m.Candidate); m.Design == s.id && r.GetReleased() && !s.expects(r) {
-			return
-		}
+	if slices.ContainsFunc(i.Designs, func(m *v1.ShippingMember) bool {
+		r := s.release(m.Candidate)
+		return m.Design == s.id && r.GetReleased() && !s.expects(r)
+	}) {
+		return
 	}
 	switch {
 	case i.Condition == incidentStopped && i.Resolved == 0 && i.Unattended && !i.Directed:

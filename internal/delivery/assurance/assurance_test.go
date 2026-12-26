@@ -146,7 +146,14 @@ func TestRequirementsOfTheStepThatWrites(t *testing.T) {
 	if got := assurance.AwaitedBy(r, "one", "first"); len(got) != 0 {
 		t.Fatalf("a step without requirements waits: %v", got)
 	}
-	if got := assurance.AwaitedBy(r, "two", "missing"); !slices.Equal(got, []string{"step missing is not in the plan"}) {
+	if got := assurance.AwaitedBy(
+		r,
+		"two",
+		"missing",
+	); !slices.Equal(
+		got,
+		[]string{"step missing is not in the plan"},
+	) {
 		t.Fatalf("an unknown step is not reported: %v", got)
 	}
 	if err := assess(r, "canary", assurance.Met, 4000, captured("repaired", 3000, 0)); err != nil {

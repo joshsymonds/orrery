@@ -47,7 +47,14 @@ func TestResumedReleaseWaitsForClaimsAgain(t *testing.T) {
 
 	next := &v1.Release{Candidate: "list-candidate"}
 	resume(next, earlier)
-	if got := assurance.AwaitedBy(next, "fleet", "rest"); !slices.Equal(got, []string{"canary unknown", "save failed"}) {
+	if got := assurance.AwaitedBy(
+		next,
+		"fleet",
+		"rest",
+	); !slices.Equal(
+		got,
+		[]string{"canary unknown", "save failed"},
+	) {
 		t.Fatalf("want the resumed Release to wait for both claims again: %v", got)
 	}
 	if got := assurance.AwaitedBy(next, "canary", "canary-step"); len(got) != 0 {
@@ -105,7 +112,8 @@ func TestOperationWaitsForItsOwnStep(t *testing.T) {
 	if held := view.Steps[0].Held; held != "service:api is confirmed" {
 		t.Errorf("the first step is held by %q", held)
 	}
-	if held := view.Steps[1].Held; !strings.Contains(held, "service:api is withheld") || !strings.Contains(held, "canary unknown") {
+	if held := view.Steps[1].Held; !strings.Contains(held, "service:api is withheld") ||
+		!strings.Contains(held, "canary unknown") {
 		t.Errorf("the second step is held by %q", held)
 	}
 }
@@ -128,7 +136,8 @@ func TestViewOffersAPermittedRestoration(t *testing.T) {
 	if _, err := w.ships("back", back); err != nil {
 		t.Fatal(err)
 	}
-	if got := at(); got.State != resourceWithheld || !strings.Contains(got.Detail, "nobody has permitted to restore service:api") {
+	if got := at(); got.State != resourceWithheld ||
+		!strings.Contains(got.Detail, "nobody has permitted to restore service:api") {
 		t.Fatalf("the restoration nobody permitted is %v", got)
 	}
 	w.permit("list", "undo", &v1.ShippingInstruction{}, "restore service api")

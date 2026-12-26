@@ -313,7 +313,8 @@ func (l *Ledger) HealthWithout(ignored func(*Progress) bool) Outcome {
 	var out Outcome
 	for n := range l.Transitions {
 		p := &l.Transitions[n]
-		if len(p.Transition.Probes)+len(p.Verifications) == 0 || len(p.ReplacedBy) > 0 || l.Undone(p) || l.Corrected(p) ||
+		if len(p.Transition.Probes)+len(p.Verifications) == 0 || len(p.ReplacedBy) > 0 || l.Undone(p) ||
+			l.Corrected(p) ||
 			ignored(p) {
 			continue
 		}

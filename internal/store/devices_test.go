@@ -254,7 +254,16 @@ func TestStoreDeviceItems(t *testing.T) {
 			}
 		}
 	}
-	if _, err := s.QueueDeviceItemOnce(ctx, "missing", "alert", "a2", created); !errors.Is(err, store.ErrDeviceNotFound) {
+	if _, err := s.QueueDeviceItemOnce(
+		ctx,
+		"missing",
+		"alert",
+		"a2",
+		created,
+	); !errors.Is(
+		err,
+		store.ErrDeviceNotFound,
+	) {
 		t.Errorf("QueueDeviceItemOnce for an unknown device error = %v, want ErrDeviceNotFound", err)
 	}
 	if n := scalarOf(t, raw, `SELECT count(*) FROM device_inbox WHERE device = $1`, "missing"); n != 0 {

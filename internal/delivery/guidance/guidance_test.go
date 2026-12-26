@@ -268,7 +268,8 @@ func TestLinkedTextIsCut(t *testing.T) {
 	if n := len(d.Effective.GetText()); n > 64<<10 {
 		t.Errorf("text is %d bytes, want at most 64 KiB", n)
 	}
-	if !strings.Contains(d.Effective.GetText(), "cut") || !strings.Contains(d.Effective.GetText(), d.Effective.GetBlob()) {
+	if !strings.Contains(d.Effective.GetText(), "cut") ||
+		!strings.Contains(d.Effective.GetText(), d.Effective.GetBlob()) {
 		t.Errorf("the text does not say it was cut or name its blob")
 	}
 	if !utf8.ValidString(d.Effective.GetText()) {
