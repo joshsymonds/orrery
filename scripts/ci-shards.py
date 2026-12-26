@@ -9,7 +9,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 # Spread large packages across runners. The rest run as whole packages.
-SPLIT = {"integration": 12, "enginehost": 3, "delivery": 3, "server": 2}
+SPLIT = {"integration": 15, "enginehost": 3, "delivery": 3, "server": 2}
 GROUPS = {"unit": 7, **SPLIT}
 
 
@@ -54,9 +54,9 @@ def run(name):
     # A race-instrumented process otherwise sleeps one second on every
     # successful exit, including helper processes spawned by the tests.
     os.environ.setdefault("GORACE", "atexit_sleep_ms=0")
-    # A split package is the only binary on its runner. Give its parallel
-    # tests all four cores. Whole packages retain the normal test parallelism.
-    flags = ["-p=3"] if group == "unit" else ["-p=4", "-parallel=4"]
+    # Four-core hosted runners can run four parallel tests in one binary.
+    # Limit concurrent whole packages to leave room for their database clusters.
+    flags = ["-p=3" if group == "unit" else "-p=4", "-parallel=4"]
     status = subprocess.call(["scripts/coverage.sh", "shard", name, str(executor), *flags, *args])
     if status:
         sys.exit(status)
