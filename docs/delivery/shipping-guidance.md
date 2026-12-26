@@ -25,7 +25,8 @@ since their common base. A shared Release uses the assembled revision. A linked 
 The age of a commit decides nothing, and an unrelated commit changes nothing. The integration branch is the policy's
 `base`, or else the default branch of `origin`, `main` or `master`. Of a local branch and its remote-tracking branch, the
 one that contains the other counts, and the published one if they diverged. Orrery does not fetch. Credentials that it
-recognizes are masked, and a file that is not text keeps only its Git identity.
+recognizes are masked, and a file that is not text keeps only its Git identity. A text over 64 KiB is cut, and the cut
+names the blob that has all of it.
 
 ## For the Shipper
 
@@ -57,7 +58,8 @@ The brief names the documents. Part `guidance` has the texts, with their commits
   the resource, with `replaces` if one is pending. Or it names the resource in `resume`, and the pending operation goes on
   as it was planned. To repeat a proposal is no decision. Holds, permissions, windows and claims apply as before.
 - `resume` is refused if the instructions changed once more. Refresh without it and read them first.
-- If a Shipper ends and leaves an operation paused, the owner gets an incident that offers another Shipper.
+- If a Shipper ends and leaves an operation paused, the owner gets an incident that offers another Shipper. This holds
+  after everything owed was published too.
 - A refresh starts no Review and changes no Candidate, receipt or Observation.
 
 ## For the owner and a Director
@@ -82,11 +84,11 @@ anything. The [setup skill](../../skills/orrery-delivery-setup/SKILL.md) says ho
 | `Controller.planGuidance` | Record the first selection on a Release. Launching any Shipper calls it. It does nothing if one exists. |
 | `Controller.refreshGuidance` | The Shipper's action |
 | `guidance.Select`, `guidance.Changed` | Compare revisions without a record |
-| `Release.reassessing` | Destinations and resources that are paused. `permitWrite` and `permitTransition` refuse them. `publish`, the first proposal of a transition that changes one, and `resume` end the pause. |
+| `Release.reassessing` | Destinations and resources that are paused. `permitStep` and `permitTransition` refuse them. `publish`, the first proposal of a transition that changes one, and `resume` end the pause. |
 | `ReleaseGuidance.reassess`, `resume` | The decisions, each on the selection that it was made with |
 
-Texts are stored once per digest beside the outputs of the record that carries out the Release. Members of a shared
-Release have the same selections and read the texts from there.
+Texts are stored once per digest beside the outputs of the record that made the selection, which `ReleaseGuidance.record`
+names on a copy. Members of a shared Release read the texts from there, also in a Release of their own that takes over.
 
 ## Limits
 

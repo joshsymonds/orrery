@@ -32,7 +32,8 @@ An amendment that does not mention them keeps both. The view gives the decision 
 
 The Director or the Shipper resolves the audience once with the action `audience`: its members, what established them
 and when they were observed. The owner can use the same control. **That freezes the membership.** A host that joins later
-is not owed anything. After that, a role can change it only with the owner's current message.
+is not owed anything. After that, a role can change it only with the owner's current message. It can still add a way to
+reach a member, and never drops one that was named. A destination that two members share serves both.
 
 | Member state | Meaning |
 |---|---|
@@ -41,12 +42,12 @@ is not owed anything. After that, a role can change it only with the owner's cur
 | `AUDIENCE_STATE_EXCLUDED` | Not owed by this Design. A Release stops waiting for it, unless a write there has started. |
 
 **An audience is not a grant.** A member without one shows as outstanding, and a grant for a place outside the audience
-publishes nothing there. When a Design states its publication, a later grant for further destinations adds to the
-earlier ones.
+publishes nothing there. When a Design states its publication, a later grant adds to the earlier ones, and only `revoke`
+takes a destination away. A Candidate whose submission names destinations is owed only there.
 
 Accepted work that is owed gets a Shipper even when no artifact, publisher or grant exists. Its Release is marked
 `discovery`. It can read, resolve the audience, propose a route and report what is missing, and cannot write. It runs
-once for each Candidate. Its Director is told the result. When a write becomes possible, the same Release continues,
+once for each Candidate, and again after an amendment. Its Director is told the result. When a write becomes possible, the same Release continues,
 or the queue takes the Candidate into a batch.
 
 ## Projects without a policy
@@ -142,7 +143,7 @@ echo '{"designId":"list","generation":1,"operationId":"back","rollout":{"candida
 | Control | What it does |
 |---|---|
 | `shipping` | One instruction: `hold`, `waitSeconds`, `limit`, `windows`, `ignoreWindows`, `approve`, or the `effects` or `binding` of a [guarded operation](guarded-operations.md). It covers the Design, or one `change`, one `destination` or, with `repository`, every Design of the project. `from` and `until` bound it in Unix milliseconds. `withdraw` ends an earlier one by its operation ID, or by its ID in the view, such as `list/freeze`, from another Design. `dissolve` ends an unfinished batch by its ID. Its members then ship one at a time, and a single member waits for a new grant. |
-| `grant` | As before, and decided for each destination by itself. `expires` ends it at a time. `revoke` removes authority for the named destinations. A grant for fewer destinations narrows a Release that has written nothing. |
+| `grant` | As before, and decided for each destination by itself. `expires` ends it at a time. `revoke` removes authority for the named destinations. A grant for fewer destinations narrows a Release that has written nothing, unless its Design states its publication. |
 | `audience` | Resolves who must have the outcome, or changes it. A change lists only the members that differ. See [What a Design owes](#what-a-design-owes). |
 | `rollout` | Answers a stopped rollout. Without `rollback` it looks again, repeats a failed build or retrieves a named package again. If the rollout stopped because a destination had changed, it may then replace what is there now. None of these happens without a decision. With `rollback` it restores those destinations, once their own approval is there. A hold also stops a rollback. `incident` names the [incident](#release-incidents) it answers, and the decision is refused once that is over. With `verify` it repeats the health checks of what is confirmed and writes nothing. `transition` and `settled` answer a [guarded operation](guarded-operations.md#when-it-stops). |
 | `deliveredElsewhere` | Records that a route outside this controller already told the owner of an incident. It decides nothing. See [below](#when-another-route-told-the-owner). |
@@ -283,14 +284,16 @@ echo '{"designId":"list","generation":1,"operationId":"watch","deliveredElsewher
 
 The incident then reaches the inbox quietly and rings no phone. If the controller finds the stop itself, both are the same incident.
 A lost connection says nothing about the destination, so the report changes no rollout and offers no restoration. An alert
-that the controller raised before the report arrived has already rung.
+that the controller raised before the report arrived has already rung. A guarded operation can avoid that: its
+[`told`](guarded-operations.md#a-transition) command reads the watch's own receipt before the controller pages anybody.
 
 ## Hosted checks
 
 A `hosted` command starts once the first write of the Release is confirmed, on a clean checkout of the released revision.
 Hosted CI can test only what was published, so a project that publishes source puts that destination first. When a
 [guarded operation](guarded-operations.md) puts the released revision somewhere, the command waits for that receipt, and
-no other write starts it. This holds for a Release that began as an investigation too.
+no other write starts it. If no operation names the revision, it starts after the whole publication. This holds for a
+Release that began as an investigation too.
 
 A failure goes to the Engineer who assembled the Candidate, with the tested revision. For a combination that is the last
 source in the batch whose Design is still open. When several Designs ship one identical commit, it is the Design that holds

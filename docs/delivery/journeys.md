@@ -288,8 +288,8 @@ had the behavior already, and otherwise failed first, as listed below the table.
 | Session continuity | TestRolloutReplacesItsController, TestProbeSessionContinuity, TestProbeLostHolder |
 | Health and closure | TestUnhealthyReleaseWakesItsDirectorOnce, TestLateHostedFailureFindsAnOpenDesign, TestSharedCommitRoutesItsLateHostedFailure, TestLedgerForgetsWhatIsNoLongerThere, TestShippingUnhealthyRelease |
 | Promotion decision | TestProbePromotion, TestLedgerPromotesOnlyOnFreshEvidence, TestShipperPromotesOnlyHealthy, TestDeliveryFleetPromotion, TestRolloutRestoresItsCanary |
-| Alert delivery | TestShippingIncidentAlert, TestCrashAroundTheAlert, TestRecoveryBeforeTheRetry, TestAnswerBeforeTheRetry, TestSharedStopAlertsOnce, TestStaleAnswerIsRefused, TestRestartKeepsAHeldPage, TestAlertOmitsWhatACommandPrinted |
-| Controller outage | TestShippingIncidentOutage, TestDeliveryFleetOutage, TestDeliveryFleetPartition |
+| Alert delivery | TestShippingIncidentAlert, TestCrashAroundTheAlert, TestRecoveryBeforeTheRetry, TestAnswerBeforeTheRetry, TestSharedStopAlertsOnce, TestStaleAnswerIsRefused, TestRestartKeepsAHeldPage, TestAlertOmitsWhatACommandPrinted, TestOwnerHearsOfAStopOnce |
+| Controller outage | TestShippingIncidentOutage, TestDeliveryFleetOutage, TestDeliveryFleetPartition, TestOwnerHearsOfAStopOnce |
 
 What the assembled parts showed first, before their correction:
 
