@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -13,6 +14,7 @@ import (
 
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
+	"github.com/joshsymonds/orrery/internal/schedule"
 )
 
 // scheduleService records the requests of the schedule tools and answers each with one schedule. Its first cut calls
@@ -21,6 +23,8 @@ type scheduleService struct {
 	orreryv1connect.SchedulesClient
 	cut  int
 	sent []proto.Message
+	// listed is what List answers, one weekly schedule when nil.
+	listed []*orreryv1.Schedule
 }
 
 func (s *scheduleService) take(msg proto.Message) error {
@@ -54,9 +58,11 @@ func (s *scheduleService) Create(
 func (s *scheduleService) List(
 	_ context.Context, req *connect.Request[orreryv1.SchedulesListRequest],
 ) (*connect.Response[orreryv1.SchedulesListResponse], error) {
-	return connect.NewResponse(&orreryv1.SchedulesListResponse{
-		Schedules: []*orreryv1.Schedule{weeklySchedule()},
-	}), s.take(req.Msg)
+	listed := s.listed
+	if listed == nil {
+		listed = []*orreryv1.Schedule{weeklySchedule()}
+	}
+	return connect.NewResponse(&orreryv1.SchedulesListResponse{Schedules: listed}), s.take(req.Msg)
 }
 
 func (s *scheduleService) Get(
@@ -79,6 +85,18 @@ func (s *scheduleService) RunNow(
 	return connect.NewResponse(&orreryv1.SchedulesRunNowResponse{
 		Schedule: weeklySchedule(), Run: weeklySchedule().GetLatestRun(),
 	}), s.take(req.Msg)
+}
+
+func (s *scheduleService) Pause(
+	_ context.Context, req *connect.Request[orreryv1.SchedulesPauseRequest],
+) (*connect.Response[orreryv1.SchedulesPauseResponse], error) {
+	return connect.NewResponse(&orreryv1.SchedulesPauseResponse{Schedule: weeklySchedule()}), s.take(req.Msg)
+}
+
+func (s *scheduleService) Resume(
+	_ context.Context, req *connect.Request[orreryv1.SchedulesResumeRequest],
+) (*connect.Response[orreryv1.SchedulesResumeResponse], error) {
+	return connect.NewResponse(&orreryv1.SchedulesResumeResponse{Schedule: weeklySchedule()}), s.take(req.Msg)
 }
 
 func (s *scheduleService) Cancel(
@@ -127,7 +145,18 @@ func TestScheduleToolsSendWhatTheyAreGiven(t *testing.T) {
 				Overrides: &orreryv1.ScheduleOverrides{Host: &host},
 			},
 		},
+		{
+			"schedule_create", `{"title":"Look","prompt":"Look.","after":"1d","project":"/src/alpha","projectHost":"h2"}`,
+			&orreryv1.SchedulesCreateRequest{
+				Title: "Look", Prompt: "Look.", Timing: &orreryv1.ScheduleTiming{After: "1d"},
+				Project: &orreryv1.ScheduleProject{Host: "h2", Dir: "/src/alpha"}, Overrides: &orreryv1.ScheduleOverrides{},
+			},
+		},
 		{"schedule_list", `{}`, &orreryv1.SchedulesListRequest{}},
+		{
+			"schedule_list", `{"project":"/src/alpha","projectHost":"h2"}`,
+			&orreryv1.SchedulesListRequest{Project: &orreryv1.ScheduleProject{Host: "h2", Dir: "/src/alpha"}},
+		},
 		{"schedule_get", `{"id":"s1","runsBefore":7}`, &orreryv1.SchedulesGetRequest{Id: "s1", RunsBefore: 7}},
 		{
 			"schedule_update", `{"id":"s1","version":3,"title":"New title","model":""}`,
@@ -135,6 +164,8 @@ func TestScheduleToolsSendWhatTheyAreGiven(t *testing.T) {
 				Id: "s1", Version: 3, Title: &title, Overrides: &orreryv1.ScheduleOverrides{Model: &none},
 			},
 		},
+		{"schedule_control", `{"id":"s1","action":"pause"}`, &orreryv1.SchedulesPauseRequest{Id: "s1"}},
+		{"schedule_control", `{"id":"s1","action":"resume"}`, &orreryv1.SchedulesResumeRequest{Id: "s1"}},
 		{"schedule_control", `{"id":"s1","action":"cancel"}`, &orreryv1.SchedulesCancelRequest{Id: "s1"}},
 	} {
 		service := &scheduleService{}
@@ -180,5 +211,62 @@ func TestScheduleToolsRepeatWithTheSameID(t *testing.T) {
 	run, ok := service.sent[2].(*orreryv1.SchedulesRunNowRequest)
 	if !ok || len(run.GetSession()) != 32 || run.GetId() != "s1" {
 		t.Fatalf("run by hand = %v", service.sent[2])
+	}
+}
+
+// A project's ended schedules do not bury the ones still to run, and a list stays short however many there are. Each is
+// reachable with skip.
+func TestScheduleListIsACompactIndex(t *testing.T) {
+	t.Parallel()
+	const total = 200
+	service := &scheduleService{}
+	for i := range total {
+		wire := weeklySchedule()
+		wire.Id, wire.Status = fmt.Sprintf("s%03d", i), schedule.Completed
+		service.listed = append(service.listed, wire)
+	}
+	service.listed[total-1].Status = schedule.Paused
+	table, err := NewTable(nil, WithSchedules(service), WithClock(newTestClock()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(skip int) scheduleList {
+		t.Helper()
+		result, callErr := table.Call(t.Context(), "schedule_list", fmt.Appendf(nil, `{"skip":%d}`, skip))
+		if callErr != nil || result.IsError {
+			t.Fatalf("schedule_list: %v, %+v", callErr, result)
+		}
+		if text := result.Content[0].Text; len(text) > scheduleListBytes {
+			t.Fatalf("schedule_list text is %d bytes, want at most %d", len(text), scheduleListBytes)
+		}
+		var list scheduleList
+		if err = json.Unmarshal([]byte(result.Content[0].Text), &list); err != nil {
+			t.Fatal(err)
+		}
+		return list
+	}
+	first := read(0)
+	if first.Schedules[0].ID != "s199" || first.NotShown != total-len(first.Schedules) {
+		t.Fatalf("first = %+v", first)
+	}
+	seen := map[string]bool{}
+	for skip := 0; ; {
+		list := read(skip)
+		for _, entry := range list.Schedules {
+			seen[entry.ID] = true
+		}
+		skip += len(list.Schedules)
+		if list.NotShown == 0 {
+			break
+		}
+		if list.Next != fmt.Sprintf("call again with skip %d", skip) || len(list.Schedules) == 0 {
+			t.Fatalf("after %d = %+v", skip, list)
+		}
+	}
+	if len(seen) != total {
+		t.Fatalf("the lists showed %d schedules, want %d", len(seen), total)
+	}
+	if past := read(total + 5); len(past.Schedules) != 0 || past.NotShown != 0 {
+		t.Fatalf("past the end = %+v", past)
 	}
 }

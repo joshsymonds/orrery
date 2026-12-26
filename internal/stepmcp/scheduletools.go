@@ -5,8 +5,10 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"connectrpc.com/connect"
@@ -41,14 +43,18 @@ type scheduleCreateArgs struct {
 	TimeZone string `json:"timeZone,omitempty" jsonschema:"IANA zone such as Asia/Tokyo. Default: the controller's zone"`
 	Host     string `json:"host,omitempty"     jsonschema:"run on this host in place of this conversation's"`
 	Dir      string `json:"dir,omitempty"      jsonschema:"run in this absolute directory in place of the project's, for a host that keeps the project elsewhere"`
-	Harness  string `json:"harness,omitempty"  jsonschema:"run with this harness in place of this conversation's"`
+	Harness  string `json:"harness,omitempty"  jsonschema:"run with this harness in place of this conversation's. A conversation in tmux must name its harness and model, which Orrery cannot see there"`
 	Model    string `json:"model,omitempty"    jsonschema:"run with this model in place of this conversation's"`
 	Project  string `json:"project,omitempty"  jsonschema:"the project's absolute directory. A conversation leaves it out: its own project is used"`
+	// ProjectHost says which project it is, and Host where it runs.
+	ProjectHost string `json:"projectHost,omitempty" jsonschema:"the host that project is on. Default: this conversation's, or the controller"`
 }
 
 // scheduleListArgs is the arguments of schedule_list, described for its input schema.
 type scheduleListArgs struct {
-	Project string `json:"project,omitempty" jsonschema:"the project's absolute directory. A conversation leaves it out: its own project is used"`
+	Project     string `json:"project,omitempty"     jsonschema:"the project's absolute directory. A conversation leaves it out: its own project is used"`
+	ProjectHost string `json:"projectHost,omitempty" jsonschema:"the host that project is on. Default: this conversation's, or the controller"`
+	Skip        int    `json:"skip,omitempty"        jsonschema:"leave out this many from the start, to read the ones an earlier list did not show"`
 }
 
 // scheduleGetArgs is the arguments of schedule_get, described for its input schema.
@@ -160,8 +166,9 @@ func scheduleTools(set serverOptions) ([]Tool, error) {
 			Handler:     tools.create,
 		},
 		{
-			Name:        "schedule_list",
-			Description: "List this project's schedules: status, next run, host, model and newest run. Prompts are cut short.",
+			Name: "schedule_list",
+			Description: "List this project's schedules, the ones still to run first: status, next run, host, model and " +
+				"newest run. schedule_get shows the rest of one. A long list says how many it leaves out.",
 			InputSchema: list,
 			Handler:     tools.list,
 		},
@@ -228,7 +235,7 @@ func (s scheduleCaller) create(ctx context.Context, call Call) (ToolResult, erro
 			id, err := mintID()
 			return &orreryv1.SchedulesCreateRequest{
 				Id:      id,
-				Project: projectAt(args.Project),
+				Project: projectAt(args.ProjectHost, args.Project),
 				Title:   args.Title,
 				Prompt:  args.Prompt,
 				Timing: &orreryv1.ScheduleTiming{
@@ -252,23 +259,105 @@ func (s scheduleCaller) create(ctx context.Context, call Call) (ToolResult, erro
 }
 
 func (s scheduleCaller) list(ctx context.Context, call Call) (ToolResult, error) {
+	var args scheduleListArgs
+	if err := decodeArguments(call.Arguments, &args); err != nil {
+		return ToolResult{}, err
+	}
+	if args.Skip < 0 {
+		return ToolResult{}, errors.New("skip must not be negative")
+	}
 	return callSchedules(ctx, s, call, rpcretry.Unavailable,
 		func(args scheduleListArgs) (*orreryv1.SchedulesListRequest, error) {
-			return &orreryv1.SchedulesListRequest{Project: projectAt(args.Project)}, nil
+			return &orreryv1.SchedulesListRequest{Project: projectAt(args.ProjectHost, args.Project)}, nil
 		},
 		orreryv1connect.SchedulesClient.List,
-		func(resp *orreryv1.SchedulesListResponse) any {
-			const shown = 120
-			views := make([]scheduleView, 0, len(resp.GetSchedules()))
-			for _, wire := range resp.GetSchedules() {
-				view := viewSchedule(wire)
-				if prompt := []rune(view.Prompt); len(prompt) > shown {
-					view.Prompt = string(prompt[:shown]) + "…"
-				}
-				views = append(views, view)
-			}
-			return map[string]any{"schedules": views}
-		})
+		func(resp *orreryv1.SchedulesListResponse) any { return viewList(resp, args.Skip) })
+}
+
+// scheduleListBytes is the most text a schedule_list answers with, unless its first schedule alone is longer.
+const scheduleListBytes = 4000
+
+// scheduleList is what schedule_list shows. NotShown counts the schedules after the last one here.
+type scheduleList struct {
+	Schedules []scheduleEntry `json:"schedules"`
+	NotShown  int             `json:"notShown,omitempty"`
+	Next      string          `json:"next,omitempty"`
+}
+
+// scheduleEntry is a schedule in a list: enough to pick one for schedule_get.
+type scheduleEntry struct {
+	ID       string    `json:"id"`
+	Title    string    `json:"title"`
+	Project  placeView `json:"project"`
+	Status   string    `json:"status"`
+	NextRun  string    `json:"nextRun,omitempty"`
+	Cron     string    `json:"cron,omitempty"`
+	RunsWith placeView `json:"runsWith"`
+	Prompt   string    `json:"prompt"`
+	Problem  string    `json:"problem,omitempty"`
+	Runs     int64     `json:"runCount"`
+	Latest   *entryRun `json:"latestRun,omitempty"`
+}
+
+// entryRun is the newest run of a scheduleEntry.
+type entryRun struct {
+	Session string `json:"session"`
+	Started string `json:"started"`
+	State   string `json:"state,omitempty"`
+}
+
+// viewList shows the schedules of resp after the first skip, those still to run before those that have ended and otherwise
+// in resp's order. It leaves out what does not fit in scheduleListBytes and says so.
+func viewList(resp *orreryv1.SchedulesListResponse, skip int) scheduleList {
+	wires := slices.Clone(resp.GetSchedules())
+	ended := func(wire *orreryv1.Schedule) int {
+		if status := wire.GetStatus(); status == schedule.Completed || status == schedule.Cancelled {
+			return 1
+		}
+		return 0
+	}
+	slices.SortStableFunc(wires, func(a, b *orreryv1.Schedule) int { return cmp.Compare(ended(a), ended(b)) })
+	skip = min(skip, len(wires))
+	list := scheduleList{Schedules: []scheduleEntry{}}
+	fits := func(list scheduleList) bool {
+		text, err := json.Marshal(list)
+		return err == nil && len(text) <= scheduleListBytes
+	}
+	for i, wire := range wires[skip:] {
+		longer := scheduleList{Schedules: append(slices.Clip(list.Schedules), viewEntry(wire))}
+		if left := len(wires) - skip - i - 1; left > 0 {
+			longer.NotShown, longer.Next = left, fmt.Sprintf("call again with skip %d", skip+i+1)
+		}
+		if i > 0 && !fits(longer) {
+			break
+		}
+		list = longer
+	}
+	return list
+}
+
+func viewEntry(wire *orreryv1.Schedule) scheduleEntry {
+	const promptShown, problemShown = 80, 200
+	entry := scheduleEntry{
+		ID: wire.GetId(), Title: wire.GetTitle(), Status: wire.GetStatus(), NextRun: wire.GetNextRunText(),
+		Project: placeView{Host: wire.GetProject().GetHost(), Dir: wire.GetProject().GetDir()},
+		Cron:    wire.GetTiming().GetCron(), RunsWith: viewSelection(wire.GetEffective()),
+		Prompt: cutShort(wire.GetPrompt(), promptShown), Problem: cutShort(wire.GetProblem(), problemShown),
+		Runs: wire.GetRunCount(),
+	}
+	if run := wire.GetLatestRun(); run != nil {
+		shown := viewRun(run, wire.GetTiming().GetTimeZone())
+		entry.Latest = &entryRun{Session: shown.Session, Started: shown.Started, State: shown.State}
+	}
+	return entry
+}
+
+// cutShort returns at most the first shown runes of text, marked when it is cut.
+func cutShort(text string, shown int) string {
+	if runes := []rune(text); len(runes) > shown {
+		return string(runes[:shown]) + "…"
+	}
+	return text
 }
 
 func (s scheduleCaller) get(ctx context.Context, call Call) (ToolResult, error) {
@@ -363,11 +452,11 @@ func mintID() (string, error) {
 	return hex.EncodeToString(id), nil
 }
 
-func projectAt(dir string) *orreryv1.ScheduleProject {
-	if dir == "" {
+func projectAt(host, dir string) *orreryv1.ScheduleProject {
+	if host == "" && dir == "" {
 		return nil
 	}
-	return &orreryv1.ScheduleProject{Dir: dir}
+	return &orreryv1.ScheduleProject{Host: host, Dir: dir}
 }
 
 // given returns nil for an argument that was left out.

@@ -42,6 +42,8 @@ type ScheduleStore interface {
 	PlannedSchedules(ctx context.Context) ([]store.Schedule, error)
 	ScheduleRuns(ctx context.Context, id string, before int64, limit int32) ([]store.ScheduleRun, error)
 	ScheduleRunOf(ctx context.Context, id, session string) (store.ScheduleRun, bool, error)
+	LatestScheduleRuns(ctx context.Context, ids []string) (map[string]store.ScheduleRun, error)
+	ScheduleOfRun(ctx context.Context, session string) (store.Schedule, bool, error)
 	EngineSession(ctx context.Context, id string) (store.EngineRow, error)
 	PaneDir(ctx context.Context, caller store.Caller) (string, bool, error)
 }
@@ -50,18 +52,21 @@ type ScheduleStore interface {
 type ScheduleStarter interface {
 	Start(ctx context.Context, req StartRequest) (string, error)
 	ResolveSelection(selection schedule.Selection) (schedule.Selection, error)
+	SelectionResolver() func(schedule.Selection) (schedule.Selection, error)
 	CheckSelection(ctx context.Context, selection schedule.Selection) error
 }
 
 // SchedulesConfig configures NewSchedules. Host is the controller's orrery name. Owner reports whether a call's peer is
-// the owner, and Session refuses a peer that is not a process of the session it names. A nil Clock is the wall clock, a
-// nil Route sends no notices, and a nil Logger discards.
+// the owner, and Session refuses a peer that is not a process of the session it names. Admit returns the resolved
+// directory of a run that the page placed, or refuses it (see PageFolders.Admit). A nil Clock is the wall clock, a nil
+// Route sends no notices, and a nil Logger discards.
 type SchedulesConfig struct {
 	Store   ScheduleStore
 	Starter ScheduleStarter
 	Host    string
 	Owner   func(context.Context) bool
 	Session func(ctx context.Context, id string) error
+	Admit   func(ctx context.Context, host, dir string) (string, error)
 	Clock   clock.Clock
 	Route   Router
 	Logger  *slog.Logger
@@ -167,6 +172,9 @@ func (s *Schedules) planned(ctx context.Context) (due []string, next time.Time) 
 	return due, next
 }
 
+// errRunElsewhere reports a session id that cannot name a new run, because it already names a conversation.
+var errRunElsewhere = errors.New("session: already names another conversation")
+
 // errNotDue reports a scheduled start of a schedule with no run due, because it changed after the pass read it.
 var errNotDue = errors.New("no run is due")
 
@@ -185,7 +193,7 @@ func (s *Schedules) start(ctx context.Context, id, session string) error {
 		if session != "" {
 			wait = manualPlaceWait
 		}
-		selection, placeErr := s.place(ctx, state.Effective(row.ProjectDir), wait)
+		selection, placeErr := s.place(ctx, state, row.ProjectDir, wait)
 		if ctx.Err() != nil {
 			return fmt.Errorf("start run: %w", ctx.Err())
 		}
@@ -196,18 +204,24 @@ func (s *Schedules) start(ctx context.Context, id, session string) error {
 	}
 }
 
-// place resolves selection and reports why a conversation could not start with it, giving its host wait to answer.
+// place resolves what the next run of state uses and reports why a conversation could not start with it, giving its host
+// wait to answer. A run that the page placed is admitted here, whatever was known when it was saved.
 func (s *Schedules) place(
-	ctx context.Context, selection schedule.Selection, wait time.Duration,
+	ctx context.Context, state schedule.State, projectDir string, wait time.Duration,
 ) (schedule.Selection, error) {
-	resolved, err := s.cfg.Starter.ResolveSelection(selection)
+	resolved, err := s.cfg.Starter.ResolveSelection(state.Effective(projectDir))
 	if err != nil {
-		return selection, fmt.Errorf("resolve selection: %w", err)
+		return resolved, fmt.Errorf("resolve selection: %w", err)
 	}
 	ctx, cancel := clock.WithTimeout(ctx, s.cfg.Clock, wait)
 	defer cancel()
 	if err = s.cfg.Starter.CheckSelection(ctx, resolved); err != nil {
 		return resolved, fmt.Errorf("check selection: %w", err)
+	}
+	if state.Bounded {
+		if resolved.Dir, err = s.cfg.Admit(ctx, resolved.Host, resolved.Dir); err != nil {
+			return resolved, fmt.Errorf("check folder: %w", err)
+		}
 	}
 	return resolved, nil
 }
@@ -227,7 +241,7 @@ func (s *Schedules) startAt(
 		return true, nil
 	}
 	manual := session != ""
-	if refusal := s.startable(row, state, manual); refusal != nil {
+	if started, refusal := s.startable(ctx, row, state, session); started || refusal != nil {
 		return false, refusal
 	}
 	switch {
@@ -243,20 +257,33 @@ func (s *Schedules) startAt(
 	case err != nil:
 		return false, s.holdUp(ctx, row, state, err)
 	case launched.Due != 0 && state.Problem != "":
-		s.withdraw(ctx, id, state)
+		s.withdraw(ctx, state)
 	}
 	return false, nil
 }
 
-// startable refuses a scheduled run that is not due, and any run of a cancelled schedule.
-func (s *Schedules) startable(row store.Schedule, state schedule.State, manual bool) error {
+// startable refuses a scheduled run that is not due, any run of a cancelled schedule, and a run by hand in a session that
+// is another schedule's run. It reports whether session already is a run of this one. The write that starts a run must not
+// fail, and it would for a session that is already a run, even one whose conversation is no longer stored.
+func (s *Schedules) startable(
+	ctx context.Context, row store.Schedule, state schedule.State, session string,
+) (started bool, err error) {
 	switch {
-	case !manual && (row.Due == 0 || row.Due > s.cfg.Clock.Now().Unix()):
-		return errNotDue
+	case session == "" && (row.Due == 0 || row.Due > s.cfg.Clock.Now().Unix()):
+		return false, errNotDue
 	case state.Status == schedule.Cancelled:
-		return errScheduleCancelled
+		return false, errScheduleCancelled
+	case session == "":
+		return false, nil
 	}
-	return nil
+	by, found, err := s.cfg.Store.ScheduleOfRun(ctx, session)
+	switch {
+	case err != nil:
+		return false, fmt.Errorf("start run: %w", err)
+	case found && by.ID != row.ID:
+		return false, errRunElsewhere
+	}
+	return found, nil
 }
 
 // launch starts the conversation of a run of row with selection, and returns the run. session names the conversation of a
@@ -313,7 +340,7 @@ func launchOf(row store.Schedule, state schedule.State, now time.Time, session s
 		} else {
 			launch.Due = next.Unix()
 		}
-		state.Problem, state.ProblemSince = "", 0
+		state = state.WithoutProblem()
 	}
 	launch.Data, err = encodeSchedule(row.ID, state)
 	return launch, err
@@ -327,31 +354,32 @@ func (s *Schedules) holdUp(ctx context.Context, row store.Schedule, state schedu
 	}
 	s.cfg.Logger.WarnContext(ctx, "scheduled run held up", "schedule", row.ID, "err", cause)
 	if state.Problem != "" {
-		s.withdraw(ctx, row.ID, state)
+		s.withdraw(ctx, state)
 	}
 	state.Problem = cause.Error()
 	if state.ProblemSince == 0 {
 		state.ProblemSince = s.cfg.Clock.Now().Unix()
 	}
+	const shown = 8
+	state.Notice = fmt.Sprintf("Schedule %s (%s)", state.Title, row.ID[:min(shown, len(row.ID))])
 	// The notice goes first. A crash before the write then repeats it, where the other order would lose it.
 	if s.cfg.Route != nil {
-		s.cfg.Route.Notify(ctx, scheduleNotice(row.ID, state))
+		s.cfg.Route.Notify(ctx, scheduleNotice(state))
 	}
 	return s.save(ctx, row, state)
 }
 
 // withdraw ends the notice about state's problem.
-func (s *Schedules) withdraw(ctx context.Context, id string, state schedule.State) {
+func (s *Schedules) withdraw(ctx context.Context, state schedule.State) {
 	if s.cfg.Route != nil {
-		s.cfg.Route.Seen(ctx, scheduleNotice(id, state).Key, s.cfg.Clock.Now().Unix())
+		s.cfg.Route.Seen(ctx, notice.Key{Alert: state.Notice}, s.cfg.Clock.Now().Unix())
 	}
 }
 
 // scheduleNotice tells the owner that a due run is held up. No conversation exists to carry it, so its key is an alert
-// named for the schedule, with part of the id to tell equal titles apart.
-func scheduleNotice(id string, state schedule.State) route.Notice {
-	const shown = 8
-	name := fmt.Sprintf("Schedule %s (%s)", state.Title, id[:min(shown, len(id))])
+// named for the schedule, with part of the id to tell equal titles apart. A schedule that is renamed keeps its notice.
+func scheduleNotice(state schedule.State) route.Notice {
+	name := state.Notice
 	body := "The due run has not started: " + state.Problem + ". It is tried again every minute. Edit the schedule or fix the cause."
 	return route.Notice{
 		Key:   notice.Key{Alert: name},

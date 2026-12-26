@@ -21,7 +21,8 @@ export const file_orrery_v1_schedules: GenFile = /*@__PURE__*/
  */
 export type ScheduleProject = Message<"orrery.v1.ScheduleProject"> & {
   /**
-   * The orrery name of the project's host. Empty in a request means the controller's own.
+   * The orrery name of the project's host. Empty in a request means the calling conversation's host, and the controller's
+   * own for the owner.
    *
    * @generated from field: string host = 1;
    */
@@ -245,7 +246,8 @@ export type Schedule = Message<"orrery.v1.Schedule"> & {
   creator: string;
 
   /**
-   * The selection taken from the creator when the schedule was made. It outlives that conversation.
+   * The selection taken from the creator when the schedule was made. It outlives that conversation. Its dir is the project's
+   * directory, or the creator's own folder when a schedule ran the creator outside the project's.
    *
    * @generated from field: orrery.v1.ScheduleSelection inherited = 10;
    */
@@ -424,7 +426,8 @@ export type SchedulesCreateRequest = Message<"orrery.v1.SchedulesCreateRequest">
 
   /**
    * The conversation whose host, harness and model are inherited. A calling conversation is always its own creator. With
-   * none, runs take the project's host and the harness default.
+   * none, runs take the project's host and the harness default. A conversation in a tmux pane has none either, because
+   * orrery does not see what it runs, so it must override both harness and model.
    *
    * @generated from field: string creator = 2;
    */
@@ -459,8 +462,8 @@ export type SchedulesCreateRequest = Message<"orrery.v1.SchedulesCreateRequest">
   overrides?: ScheduleOverrides | undefined;
 
   /**
-   * A client-chosen id, 32 lowercase hex digits. Creating an id that exists returns that schedule and stores nothing, so
-   * a create can be retried. Empty has one minted.
+   * A client-chosen id, 32 lowercase hex digits. Creating an id that exists returns that schedule and stores nothing, even
+   * when its time has passed since, so a create can be retried. To change what was saved, use Update. Empty has one minted.
    *
    * @generated from field: string id = 7;
    */
@@ -896,7 +899,11 @@ export const SchedulesRunNowResponseSchema: GenMessage<SchedulesRunNowResponse> 
  *
  * orreryd serves this service on its session socket for the agent tools, and serve forwards the page's calls to it, so
  * both see the same schedules. orreryd verifies who calls. A conversation reaches only its own project's schedules, and one
- * that names another project, or an id of another project, is refused. The owner's clients reach every project.
+ * that names another project, or an id of another project, is refused. A conversation that a schedule started belongs to
+ * that schedule's project, wherever an override runs it. The owner's clients reach every project.
+ *
+ * The page may place runs only where it may start a conversation. Create and Update refuse any other folder when the host
+ * answers. A host that is away is accepted, and the folder is judged when a run is due.
  *
  * A refusal answers invalid_argument for input that cannot be scheduled, not_found for an id the project does not hold,
  * and failed_precondition for a stale version or a change the schedule's status does not allow. Its message says why.
@@ -936,7 +943,7 @@ export const Schedules: GenService<{
     output: typeof SchedulesGetResponseSchema;
   },
   /**
-   * Update changes the fields the request sets. Conversations already started keep what they were started with.
+   * Update changes the fields the request sets. The selection is checked only when an override changes. Conversations already started keep what they were started with.
    *
    * @generated from rpc orrery.v1.Schedules.Update
    */

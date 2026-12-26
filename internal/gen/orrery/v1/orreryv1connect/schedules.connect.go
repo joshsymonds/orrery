@@ -60,7 +60,7 @@ type SchedulesClient interface {
 	List(context.Context, *connect.Request[v1.SchedulesListRequest]) (*connect.Response[v1.SchedulesListResponse], error)
 	// Get returns one schedule and a page of its runs, newest first.
 	Get(context.Context, *connect.Request[v1.SchedulesGetRequest]) (*connect.Response[v1.SchedulesGetResponse], error)
-	// Update changes the fields the request sets. Conversations already started keep what they were started with.
+	// Update changes the fields the request sets. The selection is checked only when an override changes. Conversations already started keep what they were started with.
 	Update(context.Context, *connect.Request[v1.SchedulesUpdateRequest]) (*connect.Response[v1.SchedulesUpdateResponse], error)
 	// Pause suppresses scheduled runs until Resume. RunNow still works.
 	Pause(context.Context, *connect.Request[v1.SchedulesPauseRequest]) (*connect.Response[v1.SchedulesPauseResponse], error)
@@ -197,7 +197,7 @@ type SchedulesHandler interface {
 	List(context.Context, *connect.Request[v1.SchedulesListRequest]) (*connect.Response[v1.SchedulesListResponse], error)
 	// Get returns one schedule and a page of its runs, newest first.
 	Get(context.Context, *connect.Request[v1.SchedulesGetRequest]) (*connect.Response[v1.SchedulesGetResponse], error)
-	// Update changes the fields the request sets. Conversations already started keep what they were started with.
+	// Update changes the fields the request sets. The selection is checked only when an override changes. Conversations already started keep what they were started with.
 	Update(context.Context, *connect.Request[v1.SchedulesUpdateRequest]) (*connect.Response[v1.SchedulesUpdateResponse], error)
 	// Pause suppresses scheduled runs until Resume. RunNow still works.
 	Pause(context.Context, *connect.Request[v1.SchedulesPauseRequest]) (*connect.Response[v1.SchedulesPauseResponse], error)

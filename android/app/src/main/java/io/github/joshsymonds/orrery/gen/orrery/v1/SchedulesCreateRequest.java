@@ -102,7 +102,8 @@ public  final class SchedulesCreateRequest extends
   /**
    * <pre>
    * The conversation whose host, harness and model are inherited. A calling conversation is always its own creator. With
-   * none, runs take the project's host and the harness default.
+   * none, runs take the project's host and the harness default. A conversation in a tmux pane has none either, because
+   * orrery does not see what it runs, so it must override both harness and model.
    * </pre>
    *
    * <code>string creator = 2 [json_name = "creator"];</code>
@@ -115,7 +116,8 @@ public  final class SchedulesCreateRequest extends
   /**
    * <pre>
    * The conversation whose host, harness and model are inherited. A calling conversation is always its own creator. With
-   * none, runs take the project's host and the harness default.
+   * none, runs take the project's host and the harness default. A conversation in a tmux pane has none either, because
+   * orrery does not see what it runs, so it must override both harness and model.
    * </pre>
    *
    * <code>string creator = 2 [json_name = "creator"];</code>
@@ -129,7 +131,8 @@ public  final class SchedulesCreateRequest extends
   /**
    * <pre>
    * The conversation whose host, harness and model are inherited. A calling conversation is always its own creator. With
-   * none, runs take the project's host and the harness default.
+   * none, runs take the project's host and the harness default. A conversation in a tmux pane has none either, because
+   * orrery does not see what it runs, so it must override both harness and model.
    * </pre>
    *
    * <code>string creator = 2 [json_name = "creator"];</code>
@@ -144,7 +147,8 @@ public  final class SchedulesCreateRequest extends
   /**
    * <pre>
    * The conversation whose host, harness and model are inherited. A calling conversation is always its own creator. With
-   * none, runs take the project's host and the harness default.
+   * none, runs take the project's host and the harness default. A conversation in a tmux pane has none either, because
+   * orrery does not see what it runs, so it must override both harness and model.
    * </pre>
    *
    * <code>string creator = 2 [json_name = "creator"];</code>
@@ -156,7 +160,8 @@ public  final class SchedulesCreateRequest extends
   /**
    * <pre>
    * The conversation whose host, harness and model are inherited. A calling conversation is always its own creator. With
-   * none, runs take the project's host and the harness default.
+   * none, runs take the project's host and the harness default. A conversation in a tmux pane has none either, because
+   * orrery does not see what it runs, so it must override both harness and model.
    * </pre>
    *
    * <code>string creator = 2 [json_name = "creator"];</code>
@@ -441,8 +446,8 @@ public  final class SchedulesCreateRequest extends
   private java.lang.String id_;
   /**
    * <pre>
-   * A client-chosen id, 32 lowercase hex digits. Creating an id that exists returns that schedule and stores nothing, so
-   * a create can be retried. Empty has one minted.
+   * A client-chosen id, 32 lowercase hex digits. Creating an id that exists returns that schedule and stores nothing, even
+   * when its time has passed since, so a create can be retried. To change what was saved, use Update. Empty has one minted.
    * </pre>
    *
    * <code>string id = 7 [json_name = "id"];</code>
@@ -454,8 +459,8 @@ public  final class SchedulesCreateRequest extends
   }
   /**
    * <pre>
-   * A client-chosen id, 32 lowercase hex digits. Creating an id that exists returns that schedule and stores nothing, so
-   * a create can be retried. Empty has one minted.
+   * A client-chosen id, 32 lowercase hex digits. Creating an id that exists returns that schedule and stores nothing, even
+   * when its time has passed since, so a create can be retried. To change what was saved, use Update. Empty has one minted.
    * </pre>
    *
    * <code>string id = 7 [json_name = "id"];</code>
@@ -468,8 +473,8 @@ public  final class SchedulesCreateRequest extends
   }
   /**
    * <pre>
-   * A client-chosen id, 32 lowercase hex digits. Creating an id that exists returns that schedule and stores nothing, so
-   * a create can be retried. Empty has one minted.
+   * A client-chosen id, 32 lowercase hex digits. Creating an id that exists returns that schedule and stores nothing, even
+   * when its time has passed since, so a create can be retried. To change what was saved, use Update. Empty has one minted.
    * </pre>
    *
    * <code>string id = 7 [json_name = "id"];</code>
@@ -483,8 +488,8 @@ public  final class SchedulesCreateRequest extends
   }
   /**
    * <pre>
-   * A client-chosen id, 32 lowercase hex digits. Creating an id that exists returns that schedule and stores nothing, so
-   * a create can be retried. Empty has one minted.
+   * A client-chosen id, 32 lowercase hex digits. Creating an id that exists returns that schedule and stores nothing, even
+   * when its time has passed since, so a create can be retried. To change what was saved, use Update. Empty has one minted.
    * </pre>
    *
    * <code>string id = 7 [json_name = "id"];</code>
@@ -495,8 +500,8 @@ public  final class SchedulesCreateRequest extends
   }
   /**
    * <pre>
-   * A client-chosen id, 32 lowercase hex digits. Creating an id that exists returns that schedule and stores nothing, so
-   * a create can be retried. Empty has one minted.
+   * A client-chosen id, 32 lowercase hex digits. Creating an id that exists returns that schedule and stores nothing, even
+   * when its time has passed since, so a create can be retried. To change what was saved, use Update. Empty has one minted.
    * </pre>
    *
    * <code>string id = 7 [json_name = "id"];</code>
@@ -690,7 +695,8 @@ public  final class SchedulesCreateRequest extends
     /**
      * <pre>
      * The conversation whose host, harness and model are inherited. A calling conversation is always its own creator. With
-     * none, runs take the project's host and the harness default.
+     * none, runs take the project's host and the harness default. A conversation in a tmux pane has none either, because
+     * orrery does not see what it runs, so it must override both harness and model.
      * </pre>
      *
      * <code>string creator = 2 [json_name = "creator"];</code>
@@ -703,7 +709,8 @@ public  final class SchedulesCreateRequest extends
     /**
      * <pre>
      * The conversation whose host, harness and model are inherited. A calling conversation is always its own creator. With
-     * none, runs take the project's host and the harness default.
+     * none, runs take the project's host and the harness default. A conversation in a tmux pane has none either, because
+     * orrery does not see what it runs, so it must override both harness and model.
      * </pre>
      *
      * <code>string creator = 2 [json_name = "creator"];</code>
@@ -717,7 +724,8 @@ public  final class SchedulesCreateRequest extends
     /**
      * <pre>
      * The conversation whose host, harness and model are inherited. A calling conversation is always its own creator. With
-     * none, runs take the project's host and the harness default.
+     * none, runs take the project's host and the harness default. A conversation in a tmux pane has none either, because
+     * orrery does not see what it runs, so it must override both harness and model.
      * </pre>
      *
      * <code>string creator = 2 [json_name = "creator"];</code>
@@ -733,7 +741,8 @@ public  final class SchedulesCreateRequest extends
     /**
      * <pre>
      * The conversation whose host, harness and model are inherited. A calling conversation is always its own creator. With
-     * none, runs take the project's host and the harness default.
+     * none, runs take the project's host and the harness default. A conversation in a tmux pane has none either, because
+     * orrery does not see what it runs, so it must override both harness and model.
      * </pre>
      *
      * <code>string creator = 2 [json_name = "creator"];</code>
@@ -747,7 +756,8 @@ public  final class SchedulesCreateRequest extends
     /**
      * <pre>
      * The conversation whose host, harness and model are inherited. A calling conversation is always its own creator. With
-     * none, runs take the project's host and the harness default.
+     * none, runs take the project's host and the harness default. A conversation in a tmux pane has none either, because
+     * orrery does not see what it runs, so it must override both harness and model.
      * </pre>
      *
      * <code>string creator = 2 [json_name = "creator"];</code>
@@ -1043,8 +1053,8 @@ public  final class SchedulesCreateRequest extends
 
     /**
      * <pre>
-     * A client-chosen id, 32 lowercase hex digits. Creating an id that exists returns that schedule and stores nothing, so
-     * a create can be retried. Empty has one minted.
+     * A client-chosen id, 32 lowercase hex digits. Creating an id that exists returns that schedule and stores nothing, even
+     * when its time has passed since, so a create can be retried. To change what was saved, use Update. Empty has one minted.
      * </pre>
      *
      * <code>string id = 7 [json_name = "id"];</code>
@@ -1056,8 +1066,8 @@ public  final class SchedulesCreateRequest extends
     }
     /**
      * <pre>
-     * A client-chosen id, 32 lowercase hex digits. Creating an id that exists returns that schedule and stores nothing, so
-     * a create can be retried. Empty has one minted.
+     * A client-chosen id, 32 lowercase hex digits. Creating an id that exists returns that schedule and stores nothing, even
+     * when its time has passed since, so a create can be retried. To change what was saved, use Update. Empty has one minted.
      * </pre>
      *
      * <code>string id = 7 [json_name = "id"];</code>
@@ -1070,8 +1080,8 @@ public  final class SchedulesCreateRequest extends
     }
     /**
      * <pre>
-     * A client-chosen id, 32 lowercase hex digits. Creating an id that exists returns that schedule and stores nothing, so
-     * a create can be retried. Empty has one minted.
+     * A client-chosen id, 32 lowercase hex digits. Creating an id that exists returns that schedule and stores nothing, even
+     * when its time has passed since, so a create can be retried. To change what was saved, use Update. Empty has one minted.
      * </pre>
      *
      * <code>string id = 7 [json_name = "id"];</code>
@@ -1086,8 +1096,8 @@ public  final class SchedulesCreateRequest extends
     }
     /**
      * <pre>
-     * A client-chosen id, 32 lowercase hex digits. Creating an id that exists returns that schedule and stores nothing, so
-     * a create can be retried. Empty has one minted.
+     * A client-chosen id, 32 lowercase hex digits. Creating an id that exists returns that schedule and stores nothing, even
+     * when its time has passed since, so a create can be retried. To change what was saved, use Update. Empty has one minted.
      * </pre>
      *
      * <code>string id = 7 [json_name = "id"];</code>
@@ -1100,8 +1110,8 @@ public  final class SchedulesCreateRequest extends
     }
     /**
      * <pre>
-     * A client-chosen id, 32 lowercase hex digits. Creating an id that exists returns that schedule and stores nothing, so
-     * a create can be retried. Empty has one minted.
+     * A client-chosen id, 32 lowercase hex digits. Creating an id that exists returns that schedule and stores nothing, even
+     * when its time has passed since, so a create can be retried. To change what was saved, use Update. Empty has one minted.
      * </pre>
      *
      * <code>string id = 7 [json_name = "id"];</code>

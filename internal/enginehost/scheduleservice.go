@@ -12,8 +12,10 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/joshsymonds/orrery/internal/clock"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/hostrelay"
+	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/schedule"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -32,12 +34,12 @@ type project struct {
 	host, dir string
 }
 
-// scheduleCaller is who makes a call. The owner reaches every project. A conversation has only its own project, and
-// session is its id when it is headless.
+// scheduleCaller is who makes a call. The owner reaches every project, and page tells a call that serve forwards for the
+// web page. A conversation has only its own project, and session is its id when it is headless.
 type scheduleCaller struct {
-	owner   bool
-	project project
-	session string
+	owner, page bool
+	project     project
+	session     string
 }
 
 // reaches reports whether the caller may see the schedules of p.
@@ -48,14 +50,16 @@ func (c scheduleCaller) reaches(p project) bool { return c.owner || c.project ==
 func (s *Schedules) caller(ctx context.Context, header http.Header) (scheduleCaller, error) {
 	from, named := callerOf(header)
 	if from.Session == "" {
-		if !s.cfg.Owner(ctx) {
+		// A pane on another host is vouched for by that host's node, as the controller's own check does here.
+		if away := named && hostrelay.VerifiedPaneHost(ctx, header, from.Pane) == from.Host && from.Host != ""; !away &&
+			!s.cfg.Owner(ctx) {
 			return scheduleCaller{}, refuse(
 				connect.CodePermissionDenied,
 				"call from a conversation, or from the owner's own shell on the controller",
 			)
 		}
 		if !named {
-			return scheduleCaller{owner: true}, nil
+			return scheduleCaller{owner: true, page: header.Get(protocol.HeaderPage) != ""}, nil
 		}
 		dir, found, err := s.cfg.Store.PaneDir(ctx, from)
 		if err != nil {
@@ -80,17 +84,35 @@ func (s *Schedules) caller(ctx context.Context, header http.Header) (scheduleCal
 	if err != nil || row.Kind != store.KindEngine || s.host(row.Host) != host {
 		return scheduleCaller{}, refuse(connect.CodePermissionDenied, "use a running conversation on its own host")
 	}
-	return scheduleCaller{project: s.projectOf(row), session: row.ID}, nil
+	own, err := s.projectOf(ctx, row)
+	if err != nil {
+		return scheduleCaller{}, err
+	}
+	return scheduleCaller{project: own, session: row.ID}, nil
 }
 
 func (s *Schedules) host(name string) string { return cmp.Or(name, s.cfg.Host) }
 
-func (s *Schedules) projectOf(row store.EngineRow) project {
+// projectOf returns the project of a conversation. One that a schedule started belongs to that schedule's project, wherever
+// an override runs it. Any other belongs to the place it runs in.
+func (s *Schedules) projectOf(ctx context.Context, row store.EngineRow) (project, error) {
+	by, found, err := s.cfg.Store.ScheduleOfRun(ctx, row.ID)
+	if err != nil {
+		return project{}, scheduleError(err)
+	}
+	if found {
+		return project{by.ProjectHost, by.ProjectDir}, nil
+	}
+	return s.placeOf(row), nil
+}
+
+// placeOf returns the project whose folder a conversation runs in.
+func (s *Schedules) placeOf(row store.EngineRow) project {
 	return project{s.host(row.Host), schedule.ProjectDir(row.Dir)}
 }
 
-// named returns the project that a request names, and false when it names none. A project the caller does not reach is
-// refused.
+// named returns the project that a request names, and false when it names none. A directory without a host is on the
+// caller's host. A project the caller does not reach is refused.
 func (s *Schedules) named(caller scheduleCaller, wire *orreryv1.ScheduleProject) (project, bool, error) {
 	if wire.GetDir() == "" {
 		if wire.GetHost() != "" {
@@ -101,7 +123,10 @@ func (s *Schedules) named(caller scheduleCaller, wire *orreryv1.ScheduleProject)
 	if !filepath.IsAbs(wire.GetDir()) {
 		return project{}, false, refuse(connect.CodeInvalidArgument, "project.dir: must be an absolute path")
 	}
-	p := project{s.host(wire.GetHost()), schedule.ProjectDir(filepath.Clean(wire.GetDir()))}
+	p := project{
+		cmp.Or(wire.GetHost(), caller.project.host, s.cfg.Host),
+		schedule.ProjectDir(filepath.Clean(wire.GetDir())),
+	}
 	if !caller.reaches(p) {
 		return project{}, false, refuse(
 			connect.CodePermissionDenied,
@@ -120,9 +145,26 @@ func (s *Schedules) Create(
 		return nil, err
 	}
 	msg := req.Msg
+	id, err := idOrNew(msg.GetId())
+	if err != nil {
+		return nil, err
+	}
+	// What was saved is the answer, before anything that may have changed since is looked at again.
+	row, err := s.saved(ctx, caller, id, msg.GetProject())
+	if err == nil {
+		return s.created(ctx, row)
+	}
+	if !errors.Is(err, store.ErrNoSchedule) {
+		return nil, err
+	}
 	where, inherited, creator, err := s.origin(ctx, caller, msg)
 	if err != nil {
 		return nil, err
+	}
+	// The page may schedule in the very folder a conversation runs in. One in the project's folder inherits the project's.
+	running := project{inherited.Host, inherited.Dir}
+	if schedule.ProjectDir(inherited.Dir) == where.dir {
+		inherited.Dir = ""
 	}
 	now := s.cfg.Clock.Now()
 	state := schedule.State{
@@ -136,27 +178,34 @@ func (s *Schedules) Create(
 		return nil, refuse(connect.CodeInvalidArgument, "title: "+err.Error())
 	}
 	applyOverrides(&state.Overrides, msg.GetOverrides())
-	if checkErr := s.check(where, state); checkErr != nil {
-		return nil, checkErr
+	if paneErr := namesModel(caller, creator, state.Overrides); paneErr != nil {
+		return nil, paneErr
+	}
+	if state.Prompt, err = cleanPrompt(state.Prompt); err != nil {
+		return nil, err
 	}
 	due, err := retime(&state, msg.GetTiming(), now)
 	if err != nil {
 		return nil, err
 	}
-	id := msg.GetId()
-	if id == "" {
-		if id, err = newSessionID(); err != nil {
-			return nil, scheduleError(err)
-		}
-	} else if err = checkID(id); err != nil {
-		return nil, scheduleError(err)
+	if settleErr := s.settle(caller, where.dir, running, &state); settleErr != nil {
+		return nil, settleErr
 	}
-	row, err := s.create(ctx, store.Schedule{
+	if admitErr := s.admit(ctx, where.dir, state); admitErr != nil {
+		return nil, admitErr
+	}
+	row, err = s.create(ctx, caller, store.Schedule{
 		ID: id, ProjectHost: where.host, ProjectDir: where.dir, Created: now.Unix(), Due: due,
 	}, state)
 	if err != nil {
 		return nil, err
 	}
+	return s.created(ctx, row)
+}
+
+func (s *Schedules) created(
+	ctx context.Context, row store.Schedule,
+) (*connect.Response[orreryv1.SchedulesCreateResponse], error) {
 	wire, err := s.view(ctx, row)
 	if err != nil {
 		return nil, err
@@ -164,9 +213,58 @@ func (s *Schedules) Create(
 	return connect.NewResponse(&orreryv1.SchedulesCreateResponse{Schedule: wire}), nil
 }
 
-// create stores a new schedule and returns the stored row, which is the earlier one when the id is taken in the same
-// project.
-func (s *Schedules) create(ctx context.Context, row store.Schedule, state schedule.State) (store.Schedule, error) {
+// idOrNew returns the id a client chose, or a new one when it chose none.
+func idOrNew(id string) (string, error) {
+	var err error
+	if id == "" {
+		id, err = newSessionID()
+	} else {
+		err = checkID(id)
+	}
+	if err != nil {
+		return "", scheduleError(err)
+	}
+	return id, nil
+}
+
+// saved returns the schedule that an earlier try of a create stored under id, or store.ErrNoSchedule. An id that is taken
+// outside the project the create names, or outside the caller's reach, is refused.
+func (s *Schedules) saved(
+	ctx context.Context, caller scheduleCaller, id string, wire *orreryv1.ScheduleProject,
+) (store.Schedule, error) {
+	row, err := s.cfg.Store.Schedule(ctx, id)
+	if err != nil {
+		if errors.Is(err, store.ErrNoSchedule) {
+			return row, store.ErrNoSchedule
+		}
+		return row, scheduleError(err)
+	}
+	where, found, err := s.named(caller, wire)
+	if err != nil {
+		return row, err
+	}
+	if own := (project{row.ProjectHost, row.ProjectDir}); !caller.reaches(own) || found && where != own {
+		return row, refuse(connect.CodeInvalidArgument, "id: already used")
+	}
+	return row, nil
+}
+
+// namesModel refuses a create from a tmux pane that leaves out the harness or the model. Orrery does not see what runs in a
+// pane, so it has nothing to inherit, and a default taken in silence would pass for the conversation's own.
+func namesModel(caller scheduleCaller, creator string, overrides schedule.Selection) error {
+	if caller.owner || creator != "" || overrides.Harness != "" && overrides.Model != "" {
+		return nil
+	}
+	return refuse(
+		connect.CodeInvalidArgument,
+		"harness and model: name both. Orrery cannot see which ones a conversation in tmux runs, so it cannot inherit them",
+	)
+}
+
+// create stores a new schedule and returns the stored row, which is another try's when that one came first.
+func (s *Schedules) create(
+	ctx context.Context, caller scheduleCaller, row store.Schedule, state schedule.State,
+) (store.Schedule, error) {
 	data, err := encodeSchedule(row.ID, state)
 	if err != nil {
 		return row, scheduleError(err)
@@ -176,17 +274,11 @@ func (s *Schedules) create(ctx context.Context, row store.Schedule, state schedu
 		return row, scheduleError(err)
 	}
 	s.changed()
-	stored, err := s.cfg.Store.Schedule(ctx, row.ID)
-	if err != nil {
-		return row, scheduleError(err)
-	}
-	if stored.ProjectHost != row.ProjectHost || stored.ProjectDir != row.ProjectDir {
-		return row, refuse(connect.CodeInvalidArgument, "id: already used")
-	}
-	return stored, nil
+	return s.saved(ctx, caller, row.ID, &orreryv1.ScheduleProject{Host: row.ProjectHost, Dir: row.ProjectDir})
 }
 
-// origin returns the project of a new schedule, the selection it inherits, and the conversation it takes that from.
+// origin returns the project of a new schedule, the selection it inherits, and the conversation it takes that from. The
+// selection's Dir is the folder that conversation runs in.
 func (s *Schedules) origin(
 	ctx context.Context, caller scheduleCaller, msg *orreryv1.SchedulesCreateRequest,
 ) (where project, inherited schedule.Selection, creator string, err error) {
@@ -210,31 +302,92 @@ func (s *Schedules) origin(
 		inherited.Dir = ""
 		return where, inherited, "", nil
 	}
-	row, err := s.cfg.Store.EngineSession(ctx, creator)
-	if errors.Is(err, store.ErrNoEngineSession) || err == nil && row.Kind != store.KindEngine {
-		return where, inherited, "", refuse(connect.CodeInvalidArgument, "creator: no such conversation")
+	if !found {
+		where = project{}
 	}
-	if err != nil {
-		return where, inherited, "", scheduleError(err)
-	}
-	own := s.projectOf(row)
-	if found && own != where || !caller.reaches(own) {
-		return where, inherited, "", refuse(connect.CodeInvalidArgument, "creator: belongs to another project")
-	}
-	return own, schedule.Selection{
-		Host: own.host, Harness: cmp.Or(row.Harness, roles.HarnessClaude), Model: row.Model, Effort: row.Effort,
-	}, creator, nil
+	where, inherited, err = s.inherit(ctx, caller, where, creator)
+	return where, inherited, creator, err
 }
 
-// check refuses a prompt that is blank and a selection that no run could use. A host that is only away is accepted.
-func (s *Schedules) check(where project, state schedule.State) error {
-	if strings.TrimSpace(state.Prompt) == "" {
-		return refuse(connect.CodeInvalidArgument, "prompt: must not be empty; a run sees nothing but this prompt")
+// inherit returns the project of a schedule that creator makes and the selection it takes from that conversation. where is
+// the project the request names, or the zero project.
+func (s *Schedules) inherit(
+	ctx context.Context, caller scheduleCaller, where project, creator string,
+) (project, schedule.Selection, error) {
+	row, err := s.cfg.Store.EngineSession(ctx, creator)
+	if errors.Is(err, store.ErrNoEngineSession) || err == nil && row.Kind != store.KindEngine {
+		return where, schedule.Selection{}, refuse(connect.CodeInvalidArgument, "creator: no such conversation")
 	}
-	if _, err := s.cfg.Starter.ResolveSelection(state.Effective(where.dir)); err != nil {
+	if err != nil {
+		return where, schedule.Selection{}, scheduleError(err)
+	}
+	own, err := s.projectOf(ctx, row)
+	if err != nil {
+		return where, schedule.Selection{}, err
+	}
+	place := s.placeOf(row)
+	where = cmp.Or(where, own)
+	// The page names the project it shows the conversation under, which is the place it runs in.
+	if where != own && where != place || !caller.reaches(own) {
+		return where, schedule.Selection{}, refuse(connect.CodeInvalidArgument, "creator: belongs to another project")
+	}
+	return where, schedule.Selection{
+		Host: place.host, Dir: row.Dir, Harness: cmp.Or(row.Harness, roles.HarnessClaude), Model: row.Model,
+		Effort: row.Effort,
+	}, nil
+}
+
+// cleanPrompt refuses a prompt that is blank.
+func cleanPrompt(prompt string) (string, error) {
+	if strings.TrimSpace(prompt) == "" {
+		return "", refuse(connect.CodeInvalidArgument, "prompt: must not be empty; a run sees nothing but this prompt")
+	}
+	return prompt, nil
+}
+
+// settle refuses a new selection of state that no run could use, and marks state when the page chose where its runs
+// execute. A host that is only away is accepted, and the run waits for it. running is where the creator runs, which is no
+// choice of the page's, or the zero project.
+func (s *Schedules) settle(
+	caller scheduleCaller, projectDir string, running project, state *schedule.State,
+) error {
+	selection, err := s.cfg.Starter.ResolveSelection(state.Effective(projectDir))
+	if err != nil {
+		return scheduleError(err)
+	}
+	state.Bounded = caller.page && project{selection.Host, selection.Dir} != running
+	return nil
+}
+
+// admit refuses a selection that the page chose in a folder where it may not start a conversation. It only tells the
+// owner early: each run is admitted again when it starts, which also covers a host that is away now. It may wait for the
+// host, so it is called without the lock.
+func (s *Schedules) admit(ctx context.Context, projectDir string, state schedule.State) error {
+	if !state.Bounded {
+		return nil
+	}
+	resolved, err := s.cfg.Starter.ResolveSelection(state.Effective(projectDir))
+	if err != nil {
+		return scheduleError(err)
+	}
+	ctx, cancel := clock.WithTimeout(ctx, s.cfg.Clock, manualPlaceWait)
+	defer cancel()
+	if _, err = s.cfg.Admit(ctx, resolved.Host, resolved.Dir); err != nil && !errors.Is(err, ErrHostUnreachable) {
 		return scheduleError(err)
 	}
 	return nil
+}
+
+// reselect applies the overrides of an update to state and settles the selection when they change it. A stored selection
+// that no longer resolves holds the run up and says so, and does not stand in the way of other edits.
+func (s *Schedules) reselect(
+	caller scheduleCaller, projectDir string, state *schedule.State, wire *orreryv1.ScheduleOverrides,
+) (changed bool, err error) {
+	before := state.Overrides
+	if applyOverrides(&state.Overrides, wire); state.Overrides == before {
+		return false, nil
+	}
+	return true, s.settle(caller, projectDir, project{}, state)
 }
 
 // List returns the schedules the caller asked for and reaches.
@@ -260,12 +413,8 @@ func (s *Schedules) List(
 	if err != nil {
 		return nil, scheduleError(err)
 	}
-	for _, row := range rows {
-		wire, viewErr := s.view(ctx, row)
-		if viewErr != nil {
-			return nil, viewErr
-		}
-		resp.Schedules = append(resp.Schedules, wire)
+	if resp.Schedules, err = s.views(ctx, rows); err != nil {
+		return nil, err
 	}
 	return connect.NewResponse(resp), nil
 }
@@ -281,7 +430,7 @@ func (s *Schedules) Get(
 			"runs_limit must be 1 to 100, and runs_before must not be negative",
 		)
 	}
-	row, err := s.reached(ctx, req.Header(), req.Msg.GetId())
+	_, row, err := s.reached(ctx, req.Header(), req.Msg.GetId())
 	if err != nil {
 		return nil, err
 	}
@@ -300,21 +449,23 @@ func (s *Schedules) Get(
 	return connect.NewResponse(resp), nil
 }
 
-// reached returns the schedule id when the caller reaches its project. A schedule of another project answers as an unknown
+// reached returns the caller, and the schedule id when the caller reaches its project. A schedule of another project answers as an unknown
 // id does, so a conversation learns nothing about it.
-func (s *Schedules) reached(ctx context.Context, header http.Header, id string) (store.Schedule, error) {
+func (s *Schedules) reached(
+	ctx context.Context, header http.Header, id string,
+) (scheduleCaller, store.Schedule, error) {
 	caller, err := s.caller(ctx, header)
 	if err != nil {
-		return store.Schedule{}, err
+		return caller, store.Schedule{}, err
 	}
 	row, err := s.cfg.Store.Schedule(ctx, id)
 	if err != nil {
-		return row, scheduleError(err)
+		return caller, row, scheduleError(err)
 	}
 	if !caller.reaches(project{row.ProjectHost, row.ProjectDir}) {
-		return store.Schedule{}, scheduleError(store.ErrNoSchedule)
+		return caller, store.Schedule{}, scheduleError(store.ErrNoSchedule)
 	}
-	return row, nil
+	return caller, row, nil
 }
 
 // change applies edit to schedule id under the lock and stores the result. edit returns the new due time. A change that
@@ -323,7 +474,7 @@ func (s *Schedules) change(
 	ctx context.Context, header http.Header, id string, version int64,
 	edit func(row store.Schedule, state *schedule.State, now time.Time) (due int64, changed bool, err error),
 ) (*orreryv1.Schedule, error) {
-	if _, err := s.reached(ctx, header, id); err != nil {
+	if _, _, err := s.reached(ctx, header, id); err != nil {
 		return nil, err
 	}
 	s.mu.Lock()
@@ -344,14 +495,14 @@ func (s *Schedules) change(
 		state.Updated = now.Unix()
 		selected := state.Effective(row.ProjectDir) != before.Effective(row.ProjectDir)
 		if due != row.Due || selected || state.Status != before.Status {
-			state.Problem, state.ProblemSince = "", 0
+			state = state.WithoutProblem()
 		}
 		row.Due = due
 		if err = s.save(ctx, row, state); err != nil {
 			return nil, scheduleError(err)
 		}
-		if before.Problem != "" && (state.Problem == "" || state.Title != before.Title) {
-			s.withdraw(ctx, id, before)
+		if before.Problem != "" && state.Problem == "" {
+			s.withdraw(ctx, before)
 		}
 		s.changed()
 	}
@@ -367,39 +518,68 @@ func (s *Schedules) Update(
 	ctx context.Context, req *connect.Request[orreryv1.SchedulesUpdateRequest],
 ) (*connect.Response[orreryv1.SchedulesUpdateResponse], error) {
 	msg := req.Msg
+	caller, stored, err := s.reached(ctx, req.Header(), msg.GetId())
+	if err != nil {
+		return nil, err
+	}
+	next, err := decodeSchedule(stored)
+	if err != nil {
+		return nil, scheduleError(err)
+	}
+	moved, err := s.reselect(caller, stored.ProjectDir, &next, msg.GetOverrides())
+	if err != nil {
+		return nil, err
+	}
+	if moved {
+		if admitErr := s.admit(ctx, stored.ProjectDir, next); admitErr != nil {
+			return nil, admitErr
+		}
+	}
 	wire, err := s.change(ctx, req.Header(), msg.GetId(), msg.GetVersion(),
 		func(row store.Schedule, state *schedule.State, now time.Time) (int64, bool, error) {
-			if state.Status == schedule.Cancelled {
-				return 0, false, scheduleError(errScheduleCancelled)
-			}
-			if msg.Title != nil {
-				title, err := store.CleanTitle(msg.GetTitle())
-				if err != nil {
-					return 0, false, refuse(connect.CodeInvalidArgument, "title: "+err.Error())
-				}
-				state.Title = title
-			}
-			if msg.Prompt != nil {
-				state.Prompt = msg.GetPrompt()
-			}
-			applyOverrides(&state.Overrides, msg.GetOverrides())
-			if err := s.check(project{row.ProjectHost, row.ProjectDir}, *state); err != nil {
-				return 0, false, err
-			}
-			if msg.GetTiming() == nil {
-				return row.Due, true, nil
-			}
-			due, err := retime(state, msg.GetTiming(), now)
-			if state.Status == schedule.Paused {
-				return 0, true, err
-			}
-			state.Status = schedule.Scheduled
-			return due, true, err
+			due, editErr := s.edit(caller, row, state, msg, now)
+			return due, true, editErr
 		})
 	if err != nil {
 		return nil, err
 	}
 	return connect.NewResponse(&orreryv1.SchedulesUpdateResponse{Schedule: wire}), nil
+}
+
+// edit applies msg to state, the state of row, and returns the new due time.
+func (s *Schedules) edit(
+	caller scheduleCaller,
+	row store.Schedule,
+	state *schedule.State,
+	msg *orreryv1.SchedulesUpdateRequest,
+	now time.Time,
+) (int64, error) {
+	if state.Status == schedule.Cancelled {
+		return 0, scheduleError(errScheduleCancelled)
+	}
+	var err error
+	if msg.Title != nil {
+		if state.Title, err = store.CleanTitle(msg.GetTitle()); err != nil {
+			return 0, refuse(connect.CodeInvalidArgument, "title: "+err.Error())
+		}
+	}
+	if msg.Prompt != nil {
+		if state.Prompt, err = cleanPrompt(msg.GetPrompt()); err != nil {
+			return 0, err
+		}
+	}
+	if _, err = s.reselect(caller, row.ProjectDir, state, msg.GetOverrides()); err != nil {
+		return 0, err
+	}
+	if msg.GetTiming() == nil {
+		return row.Due, nil
+	}
+	due, err := retime(state, msg.GetTiming(), now)
+	if state.Status == schedule.Paused {
+		return 0, err
+	}
+	state.Status = schedule.Scheduled
+	return due, err
 }
 
 // Pause suppresses a schedule's runs.
@@ -478,17 +658,13 @@ func (s *Schedules) Cancel(
 func (s *Schedules) RunNow(
 	ctx context.Context, req *connect.Request[orreryv1.SchedulesRunNowRequest],
 ) (*connect.Response[orreryv1.SchedulesRunNowResponse], error) {
-	row, err := s.reached(ctx, req.Header(), req.Msg.GetId())
+	_, row, err := s.reached(ctx, req.Header(), req.Msg.GetId())
 	if err != nil {
 		return nil, err
 	}
-	session := req.Msg.GetSession()
-	if session == "" {
-		if session, err = newSessionID(); err != nil {
-			return nil, scheduleError(err)
-		}
-	} else if err = checkID(session); err != nil {
-		return nil, scheduleError(err)
+	session, err := idOrNew(req.Msg.GetSession())
+	if err != nil {
+		return nil, err
 	}
 	_, found, err := s.cfg.Store.ScheduleRunOf(ctx, row.ID, session)
 	if err == nil && !found {
@@ -505,7 +681,7 @@ func (s *Schedules) RunNow(
 		return nil, scheduleError(err)
 	}
 	if !found {
-		return nil, refuse(connect.CodeInvalidArgument, "session: already names another conversation")
+		return nil, scheduleError(errRunElsewhere)
 	}
 	if row, err = s.cfg.Store.Schedule(ctx, row.ID); err != nil {
 		return nil, scheduleError(err)
@@ -555,21 +731,53 @@ func applyOverrides(overrides *schedule.Selection, wire *orreryv1.ScheduleOverri
 
 // view returns row as the API shows it.
 func (s *Schedules) view(ctx context.Context, row store.Schedule) (*orreryv1.Schedule, error) {
-	state, err := decodeSchedule(row)
+	wires, err := s.views(ctx, []store.Schedule{row})
+	if err != nil {
+		return nil, err
+	}
+	return wires[0], nil
+}
+
+// views returns rows as the API shows them. It reads their newest runs and the provider routing once for all of them.
+func (s *Schedules) views(ctx context.Context, rows []store.Schedule) ([]*orreryv1.Schedule, error) {
+	ids := make([]string, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.ID)
+	}
+	latest, err := s.cfg.Store.LatestScheduleRuns(ctx, ids)
 	if err != nil {
 		return nil, scheduleError(err)
 	}
-	runs, err := s.cfg.Store.ScheduleRuns(ctx, row.ID, 0, 1)
+	resolve := s.cfg.Starter.SelectionResolver()
+	wires := make([]*orreryv1.Schedule, 0, len(rows))
+	for _, row := range rows {
+		wire, viewErr := scheduleWire(row, resolve)
+		if viewErr != nil {
+			return nil, scheduleError(viewErr)
+		}
+		if run, found := latest[row.ID]; found {
+			wire.LatestRun = runWire(run)
+		}
+		wires = append(wires, wire)
+	}
+	return wires, nil
+}
+
+// scheduleWire returns row as the API shows it, without its newest run.
+func scheduleWire(
+	row store.Schedule, resolve func(schedule.Selection) (schedule.Selection, error),
+) (*orreryv1.Schedule, error) {
+	state, err := decodeSchedule(row)
 	if err != nil {
-		return nil, scheduleError(err)
+		return nil, err
 	}
 	// A selection that no longer resolves is shown as it was chosen. The problem of the held-up run says what is wrong.
 	effective := state.Effective(row.ProjectDir)
-	if resolved, resolveErr := s.cfg.Starter.ResolveSelection(effective); resolveErr == nil {
+	if resolved, resolveErr := resolve(effective); resolveErr == nil {
 		effective = resolved
 	}
 	inherited := state.Inherited
-	inherited.Dir = row.ProjectDir
+	inherited.Dir = cmp.Or(inherited.Dir, row.ProjectDir)
 	timing := &orreryv1.ScheduleTiming{Cron: state.Timing.Cron, TimeZone: state.Timing.Zone}
 	if state.Timing.Cron == "" {
 		timing.At = state.Timing.Stamp(time.Unix(state.Timing.At, 0))
@@ -583,9 +791,6 @@ func (s *Schedules) view(ctx context.Context, row store.Schedule) (*orreryv1.Sch
 	}
 	if row.Due != 0 {
 		wire.NextRunText = state.Timing.Show(time.Unix(row.Due, 0))
-	}
-	if len(runs) > 0 {
-		wire.LatestRun = runWire(runs[0])
 	}
 	return wire, nil
 }
@@ -644,7 +849,7 @@ func scheduleError(err error) error {
 	}
 	code := connect.CodeInvalidArgument
 	switch {
-	case errors.Is(err, schedule.ErrTiming):
+	case errors.Is(err, schedule.ErrTiming), errors.Is(err, errRunElsewhere):
 	case errors.Is(err, store.ErrNoSchedule):
 		code = connect.CodeNotFound
 	case errors.Is(err, store.ErrScheduleChanged), errors.Is(err, errScheduleCancelled):

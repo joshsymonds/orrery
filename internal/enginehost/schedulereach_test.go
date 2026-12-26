@@ -1,0 +1,474 @@
+package enginehost
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+	"tailscale.com/client/tailscale/apitype"
+	"tailscale.com/tailcfg"
+
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
+	"github.com/joshsymonds/orrery/internal/holderhost"
+	"github.com/joshsymonds/orrery/internal/hostrelay"
+	"github.com/joshsymonds/orrery/internal/hosts"
+	"github.com/joshsymonds/orrery/internal/node"
+	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/orrery/internal/roles"
+	"github.com/joshsymonds/orrery/internal/schedule"
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+// A conversation that a schedule started elsewhere belongs to the schedule's project. It manages that project's schedules
+// and leaves those of the place it runs in alone.
+func TestScheduleRunElsewhereReachesItsProject(t *testing.T) {
+	t.Parallel()
+	rig := newScheduleRig(t)
+	elsewhere := "/srv/checkout"
+	made := rig.create(alphaSession, &orreryv1.SchedulesCreateRequest{
+		Timing: recurring("0 10 * * *"), Overrides: &orreryv1.ScheduleOverrides{Dir: &elsewhere},
+	})
+	there := rig.create("", &orreryv1.SchedulesCreateRequest{
+		Timing: recurring("0 9 * * 1"), Project: &orreryv1.ScheduleProject{Dir: elsewhere},
+	})
+	rig.fire("2027-01-04T10:00:00Z")
+	rig.wantStarts(1, "when due")
+	run := rig.starter.starts[0].ID
+	rig.verified[run] = true
+	list, err := as(t.Context(), run, &orreryv1.SchedulesListRequest{}, rig.List)
+	if err != nil || len(list.GetSchedules()) != 1 || list.GetSchedules()[0].GetId() != made.GetId() ||
+		list.GetProject().GetDir() != alphaDir || list.GetProject().GetHost() != testHostName {
+		t.Fatalf("the run's list = %v, %v", list, err)
+	}
+	_, err = as(t.Context(), run, &orreryv1.SchedulesGetRequest{Id: there.GetId()}, rig.Get)
+	wantScheduleCode(t, "a schedule of the place it runs in", err, connect.CodeNotFound)
+
+	// What the run schedules inherits where the run executes, and stays in the project.
+	next := rig.create(run, &orreryv1.SchedulesCreateRequest{Timing: &orreryv1.ScheduleTiming{After: "1d"}})
+	if next.GetProject().GetDir() != alphaDir || next.GetProject().GetHost() != testHostName ||
+		next.GetEffective().GetDir() != elsewhere || next.GetInherited().GetDir() != elsewhere {
+		t.Fatalf("made by the run = %v", next)
+	}
+	// The page shows the run under the place it runs in, and may schedule from it there.
+	shown := rig.create("", &orreryv1.SchedulesCreateRequest{
+		Creator: run, Project: &orreryv1.ScheduleProject{Dir: elsewhere}, Timing: &orreryv1.ScheduleTiming{After: "1d"},
+	})
+	if shown.GetProject().GetDir() != elsewhere || shown.GetEffective().GetDir() != elsewhere {
+		t.Fatalf("made on the page of the place it runs in = %v", shown)
+	}
+	if _, err = as(t.Context(), run, &orreryv1.SchedulesCancelRequest{Id: made.GetId()}, rig.Cancel); err != nil {
+		t.Fatalf("the run cancels its own schedule: %v", err)
+	}
+	if got := rig.get(made.GetId()).GetSchedule(); got.GetStatus() != schedule.Cancelled {
+		t.Fatalf("after the cancel = %v", got)
+	}
+}
+
+// callWith calls method with msg and header.
+func callWith[Req, Resp any](
+	ctx context.Context, header map[string]string, msg *Req,
+	method func(context.Context, *connect.Request[Req]) (*connect.Response[Resp], error),
+) (*Resp, error) {
+	req := connect.NewRequest(msg)
+	for name, value := range header {
+		req.Header().Set(name, value)
+	}
+	resp, err := method(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	return resp.Msg, nil
+}
+
+// Orrery cannot see what a conversation in a tmux pane runs, so its schedule names a harness and a model rather than take
+// the default in silence.
+func TestScheduleFromAPaneNamesItsModel(t *testing.T) {
+	t.Parallel()
+	rig := newScheduleRig(t)
+	panes := []store.Pane{{ID: "pane", Pane: "%3", Fields: store.Fields{Dir: alphaDir}}}
+	if err := rig.st.SyncServer(t.Context(), testHostName, "-L orrery", panes, time.Unix(1, 0)); err != nil {
+		t.Fatal(err)
+	}
+	header := map[string]string{
+		protocol.HeaderTmux:     "/tmp/tmux-1000/orrery,1,0",
+		protocol.HeaderTmuxPane: "%3",
+		protocol.HeaderHost:     testHostName,
+	}
+	harness, model := "codex", "gpt-5.1"
+	create := func(overrides *orreryv1.ScheduleOverrides) (*orreryv1.SchedulesCreateResponse, error) {
+		return callWith(t.Context(), header, &orreryv1.SchedulesCreateRequest{
+			Title: "x", Prompt: "x", Timing: recurring("0 9 * * 1"), Overrides: overrides,
+		}, rig.Create)
+	}
+	for _, overrides := range []*orreryv1.ScheduleOverrides{nil, {Model: &model}, {Harness: &harness}} {
+		_, err := create(overrides)
+		wantScheduleCode(t, fmt.Sprintf("a create with %v", overrides), err, connect.CodeInvalidArgument)
+		if !strings.Contains(err.Error(), "harness and model") {
+			t.Errorf("refusal = %v, want it to ask for them", err)
+		}
+	}
+	made, err := create(&orreryv1.ScheduleOverrides{Harness: &harness, Model: &model})
+	if err != nil || made.GetSchedule().GetEffective().GetHarness() != harness ||
+		made.GetSchedule().GetEffective().GetModel() != model || made.GetSchedule().GetProject().GetDir() != alphaDir {
+		t.Fatalf("made from the pane = %v, %v", made, err)
+	}
+}
+
+// relayWhoIs says that every address is the node of otherHost, signed in as the relay's own login.
+type relayWhoIs struct{}
+
+func (relayWhoIs) WhoIs(context.Context, string) (*apitype.WhoIsResponse, error) {
+	return &apitype.WhoIsResponse{
+		Node: &tailcfg.Node{Name: otherHost + "."}, UserProfile: &tailcfg.UserProfile{LoginName: "me@example.com"},
+	}, nil
+}
+
+// relayed returns a Schedules client whose calls reach the rig through the controller's relay, as calls that the node of
+// otherHost forwards do.
+func (r *scheduleRig) relayed() orreryv1connect.SchedulesClient {
+	r.t.Helper()
+	relay, err := hostrelay.Listen(r.t.Context(), hostrelay.Config{
+		Address:  "127.0.0.1:0",
+		Hosts:    []hosts.Host{{Name: otherHost, Address: otherHost + ":1"}},
+		WhoIs:    relayWhoIs{},
+		Sessions: r.st,
+		Handler:  NewHandler(ServeConfig{Schedules: r.Schedules}),
+		Secret:   relaySecret,
+	})
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(r.t.Context())
+	served := make(chan error, 1)
+	go func() { served <- relay.Serve(ctx) }()
+	client := &http.Client{Transport: &http.Transport{}}
+	r.t.Cleanup(func() {
+		client.CloseIdleConnections()
+		stop()
+		if serveErr := <-served; serveErr != nil {
+			r.t.Error(serveErr)
+		}
+	})
+	return orreryv1connect.NewSchedulesClient(client, "http://"+relay.Addr().String())
+}
+
+const relaySecret = "relay test secret"
+
+// A conversation on another host is known by what its node vouches for: the pane it runs in, or its session. A directory
+// it names is on its own host. A run that a schedule placed there still belongs to the schedule's project.
+func TestScheduleCallersOnAnotherHost(t *testing.T) {
+	t.Parallel()
+	rig := newScheduleRig(t)
+	panes := []store.Pane{{ID: "pane", Pane: "%3", Fields: store.Fields{Dir: alphaDir}}}
+	if err := rig.st.SyncServer(t.Context(), otherHost, "-L orrery", panes, time.Unix(1, 0)); err != nil {
+		t.Fatal(err)
+	}
+	remote := otherHost
+	made := rig.create(alphaSession, &orreryv1.SchedulesCreateRequest{
+		Timing: recurring("0 10 * * *"), Overrides: &orreryv1.ScheduleOverrides{Host: &remote},
+	})
+	rig.fire("2027-01-04T10:00:00Z")
+	rig.wantStarts(1, "when due")
+	run := rig.starter.starts[0].ID
+	// Nothing on the other host is a process that the controller can check.
+	rig.cfg.Owner = func(context.Context) bool { return false }
+	client := rig.relayed()
+
+	pane := map[string]string{
+		protocol.HeaderSecret:   relaySecret,
+		protocol.HeaderTmux:     "/tmp/tmux-1000/orrery,1,0",
+		protocol.HeaderTmuxPane: "%3",
+	}
+	here := &orreryv1.SchedulesListRequest{Project: &orreryv1.ScheduleProject{Dir: alphaDir}}
+	_, err := callWith(t.Context(), pane, here, client.List)
+	wantScheduleCode(t, "a pane its node does not vouch for", err, connect.CodePermissionDenied)
+	pane["Orrery-Verified-Pane"] = "%3"
+	list, err := callWith(t.Context(), pane, here, client.List)
+	if err != nil || list.GetProject().GetHost() != otherHost || list.GetProject().GetDir() != alphaDir ||
+		len(list.GetSchedules()) != 0 {
+		t.Fatalf("list from the pane = %v, %v, want none of %s on %s", list, err, alphaDir, otherHost)
+	}
+
+	session := map[string]string{
+		protocol.HeaderSecret: relaySecret, protocol.HeaderSession: run, "Orrery-Verified-Session": run,
+	}
+	list, err = callWith(t.Context(), session, &orreryv1.SchedulesListRequest{}, client.List)
+	if err != nil || list.GetProject().GetHost() != testHostName || len(list.GetSchedules()) != 1 {
+		t.Fatalf("list from the run = %v, %v, want the project of its schedule", list, err)
+	}
+	cancelled, err := callWith(t.Context(), session, &orreryv1.SchedulesCancelRequest{Id: made.GetId()}, client.Cancel)
+	if err != nil || cancelled.GetSchedule().GetStatus() != schedule.Cancelled {
+		t.Fatalf("the run cancels its own schedule: %v, %v", cancelled, err)
+	}
+}
+
+// countingRuns counts the reads of runs.
+type countingRuns struct {
+	*store.Store
+	reads atomic.Int64
+}
+
+func (c *countingRuns) ScheduleRuns(
+	ctx context.Context,
+	id string,
+	before int64,
+	limit int32,
+) ([]store.ScheduleRun, error) {
+	c.reads.Add(1)
+	return c.Store.ScheduleRuns(ctx, id, before, limit)
+}
+
+func (c *countingRuns) LatestScheduleRuns(ctx context.Context, ids []string) (map[string]store.ScheduleRun, error) {
+	c.reads.Add(1)
+	return c.Store.LatestScheduleRuns(ctx, ids)
+}
+
+// A list reads its schedules' newest runs together, however many schedules there are.
+func TestScheduleListReadsRunsOnce(t *testing.T) {
+	t.Parallel()
+	rig := newScheduleRig(t)
+	const schedules = 12
+	for i := range schedules {
+		id := rig.create(alphaSession, &orreryv1.SchedulesCreateRequest{
+			Title: fmt.Sprintf("Look %d", i), Timing: recurring("0 9 * * 1"),
+		}).GetId()
+		for range i % 3 {
+			if _, err := as(t.Context(), "", &orreryv1.SchedulesRunNowRequest{Id: id}, rig.RunNow); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	counting := &countingRuns{Store: rig.st}
+	rig.cfg.Store = counting
+	list, err := as(t.Context(), "", &orreryv1.SchedulesListRequest{}, rig.List)
+	if err != nil || len(list.GetSchedules()) != schedules {
+		t.Fatalf("list = %v, %v", list, err)
+	}
+	if got := counting.reads.Load(); got != 1 {
+		t.Errorf("a list of %d schedules read runs %d times, want once", schedules, got)
+	}
+	for _, listed := range list.GetSchedules() {
+		if listed.GetLatestRun().GetNumber() != listed.GetRunCount() {
+			t.Errorf("%s has %d runs and shows run %d as its newest", listed.GetTitle(), listed.GetRunCount(),
+				listed.GetLatestRun().GetNumber())
+		}
+	}
+}
+
+// The page's schedules run only where the page could start a conversation: the folder checked is the one the run uses, on
+// the host it uses. A conversation's own schedules and the folder a conversation already runs in have no such bound.
+func TestSchedulePageIsHeldToItsFolders(t *testing.T) {
+	t.Parallel()
+	rig := newScheduleRig(t)
+	rig.outside[otherHost+":"+alphaDir] = true
+	rig.outside[testHostName+":"+betaDir] = true
+	const worktree, gammaDir = "dddddddddddddddddddddddddddddddd", "/home/me/gamma"
+	rig.outside[testHostName+":"+gammaDir] = true
+	if err := rig.st.ApplyEngine(t.Context(), []store.EngineOp{store.EngineAdd{
+		ID: worktree, Dir: gammaDir + ".worktrees/topic", State: "idle", Kind: store.KindEngine, Host: testHostName,
+	}}, time.Unix(1, 0)); err != nil {
+		t.Fatal(err)
+	}
+	remote, beta, checkout, none := otherHost, betaDir, "/srv/checkout", ""
+	page := map[string]string{protocol.HeaderPage: "1"}
+	project := func(host, dir string) *orreryv1.ScheduleProject {
+		return &orreryv1.ScheduleProject{Host: host, Dir: dir}
+	}
+	create := func(header map[string]string, msg *orreryv1.SchedulesCreateRequest) (*orreryv1.Schedule, error) {
+		msg.Title, msg.Prompt, msg.Timing = "Look", "Look.", recurring("0 9 * * *")
+		resp, err := callWith(t.Context(), header, msg, rig.Create)
+		return resp.GetSchedule(), err
+	}
+	for name, tc := range map[string]struct {
+		msg  *orreryv1.SchedulesCreateRequest
+		pass bool
+	}{
+		"its own folder":              {&orreryv1.SchedulesCreateRequest{Project: project("", alphaDir)}, true},
+		"a folder outside":            {&orreryv1.SchedulesCreateRequest{Project: project("", betaDir)}, false},
+		"a worktree of one outside":   {&orreryv1.SchedulesCreateRequest{Project: project("", betaDir+".worktrees/x")}, false},
+		"a conversation's own folder": {&orreryv1.SchedulesCreateRequest{Creator: betaSession}, true},
+		// Its runs use the project's folder, which is not the one it runs in.
+		"the project of a worktree's conversation": {&orreryv1.SchedulesCreateRequest{Creator: worktree}, false},
+		"the project's path on another host": {&orreryv1.SchedulesCreateRequest{
+			Project: project("", alphaDir), Overrides: &orreryv1.ScheduleOverrides{Host: &remote},
+		}, false},
+		"a conversation's folder on another host": {&orreryv1.SchedulesCreateRequest{
+			Creator: alphaSession, Overrides: &orreryv1.ScheduleOverrides{Host: &remote},
+		}, false},
+		"a folder of another host": {&orreryv1.SchedulesCreateRequest{
+			Creator: alphaSession, Overrides: &orreryv1.ScheduleOverrides{Host: &remote, Dir: &checkout},
+		}, true},
+		"another folder": {&orreryv1.SchedulesCreateRequest{
+			Creator: alphaSession, Overrides: &orreryv1.ScheduleOverrides{Dir: &beta},
+		}, false},
+	} {
+		if made, err := create(page, tc.msg); tc.pass != (err == nil) ||
+			!tc.pass && connect.CodeOf(err) != connect.CodeInvalidArgument {
+			t.Errorf("%s: %v, %v", name, made, err)
+		}
+	}
+
+	kept, err := create(page, &orreryv1.SchedulesCreateRequest{
+		Project: project("", alphaDir), Overrides: &orreryv1.ScheduleOverrides{Host: &remote, Dir: &checkout},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	update := func(header map[string]string, overrides *orreryv1.ScheduleOverrides) error {
+		_, updateErr := callWith(t.Context(), header, &orreryv1.SchedulesUpdateRequest{
+			Id: kept.GetId(), Overrides: overrides,
+		}, rig.Update)
+		return updateErr
+	}
+	wantScheduleCode(t, "dropping the directory for the page", update(page, &orreryv1.ScheduleOverrides{Dir: &none}),
+		connect.CodeInvalidArgument)
+	if got := rig.get(kept.GetId()).GetSchedule(); got.GetVersion() != kept.GetVersion() {
+		t.Fatalf("a refused edit stored %v", got)
+	}
+	if err = update(nil, &orreryv1.ScheduleOverrides{Dir: &none}); err != nil {
+		t.Fatalf("the owner's own shell: %v", err)
+	}
+}
+
+// Work on a host that is away is saved at once. Its folder is judged when the run is due, on the host, and the run starts
+// in the folder that the host resolved.
+func TestSchedulePageSavesForAnAwayHost(t *testing.T) {
+	t.Parallel()
+	rig := newScheduleRig(t)
+	rig.starter.away[otherHost] = true
+	page := map[string]string{protocol.HeaderPage: "1"}
+	create := func(dir string) string {
+		t.Helper()
+		made, err := callWith(t.Context(), page, &orreryv1.SchedulesCreateRequest{
+			Project: &orreryv1.ScheduleProject{Host: otherHost, Dir: dir}, Title: dir, Prompt: "Look.",
+			Timing: &orreryv1.ScheduleTiming{After: "1h"},
+		}, rig.Create)
+		if err != nil {
+			t.Fatalf("create on a host that is away: %v", err)
+		}
+		return made.GetSchedule().GetId()
+	}
+	inside, outside := create("/srv/link/alpha"), create("/etc")
+	delete(rig.starter.away, otherHost)
+	rig.outside[otherHost+":/etc"] = true
+	rig.fire("2027-01-04T10:00:00Z")
+	rig.wantStarts(1, "one of the two may start")
+	if start := rig.starter.starts[0]; start.Host != otherHost || start.Dir != "/srv/real/alpha" {
+		t.Fatalf("started = %+v", start)
+	}
+	if got := rig.get(inside).GetSchedule(); got.GetStatus() != schedule.Completed {
+		t.Fatalf("the admitted one = %v", got)
+	}
+	got := rig.get(outside).GetSchedule()
+	if !strings.Contains(got.GetProblem(), "/etc is not the page's") || got.GetStatus() != schedule.Scheduled {
+		t.Fatalf("the other = %v, want it held up", got)
+	}
+}
+
+// folderWork answers check_folder Work as a host whose one root is root.
+type folderWork struct {
+	PaneWork
+	root string
+	err  error
+}
+
+func (w folderWork) Call(_ context.Context, _ string, work *fleetv1.Work) (*fleetv1.Result, error) {
+	folder, err := node.CheckFolder([]string{w.root}, work.GetCheckFolder().GetDir())
+	if err != nil {
+		return &fleetv1.Result{Detail: err.Error()}, w.err
+	}
+	return &fleetv1.Result{Ok: true, Folder: folder}, w.err
+}
+
+// PageFolders judges a folder on the controller against the home directory and on another host by that host's answer.
+func TestPageFoldersAdmit(t *testing.T) {
+	t.Parallel()
+	home, root := t.TempDir(), t.TempDir()
+	for _, dir := range []string{filepath.Join(home, "alpha"), filepath.Join(root, "alpha")} {
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := filepath.Join(home, "link")
+	if err := os.Symlink(filepath.Join(root, "alpha"), link); err != nil {
+		t.Fatal(err)
+	}
+	remote := newScheduleAwayHost()
+	remote.Flip(true)
+	folders := PageFolders{
+		Controller: testHostName, Home: home, Work: folderWork{root: root},
+		Hosts: map[string]holderhost.Host{otherHost: remote},
+	}
+	admit := func(host, dir string) (string, error) { return folders.Admit(t.Context(), host, dir) }
+	for _, tc := range []struct{ host, dir, want string }{
+		{testHostName, filepath.Join(home, "alpha"), filepath.Join(home, "alpha")},
+		{testHostName, filepath.Join(root, "alpha"), ""},
+		{testHostName, link, ""},
+		{testHostName, filepath.Join(home, "gone"), ""},
+		{otherHost, link, filepath.Join(root, "alpha")},
+		{otherHost, filepath.Join(home, "alpha"), ""},
+	} {
+		got, err := admit(tc.host, tc.dir)
+		if got != tc.want || (err != nil) != (tc.want == "") || err != nil && !errors.Is(err, ErrBadDir) {
+			t.Errorf("Admit(%s, %s) = %q, %v, want %q", tc.host, tc.dir, got, err, tc.want)
+		}
+	}
+	folders.Work = folderWork{root: root, err: connect.NewError(connect.CodeUnavailable, errors.New("offline"))}
+	if _, err := admit(otherHost, link); !errors.Is(err, ErrHostUnreachable) {
+		t.Errorf("a host that goes away while asked: %v", err)
+	}
+	remote.Flip(false)
+	folders.Work = nil
+	if _, err := admit(otherHost, link); !errors.Is(err, ErrHostUnreachable) {
+		t.Errorf("a host that is away: %v", err)
+	}
+	folders.Home = "/"
+	if _, err := admit(testHostName, "/etc"); !errors.Is(err, ErrBadDir) {
+		t.Errorf("a home that holds everything: %v", err)
+	}
+}
+
+// A resolver judges every selection by the routing it read first, so a list reads routing.toml once.
+func TestSelectionResolverReadsRoutingOnce(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	m := newHostedManager(t, Config{
+		Shell: "/bin/sh", Claude: "claude", Environ: []string{"HOME=" + home, "PATH=/usr/bin:/bin"}, Now: fixedClock,
+	})
+	rolesPath, err := roles.Path(m.getenv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	route := func(native string) {
+		t.Helper()
+		if err = os.MkdirAll(filepath.Dir(rolesPath), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		text := "[models]\n\"chatgpt/fast\" = \"" + native + "\"\n"
+		if err = os.WriteFile(filepath.Join(filepath.Dir(rolesPath), "routing.toml"), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	selection := schedule.Selection{Dir: home, Harness: "claude", Model: "chatgpt/fast"}
+	resolve := m.SelectionResolver()
+	for _, native := range []string{"gpt-5.1", "gpt-5.2"} {
+		route(native)
+		got, resolveErr := resolve(selection)
+		if resolveErr != nil || got.Harness != roles.HarnessCodex || got.Model != "gpt-5.1" {
+			t.Fatalf("with %s routed = %+v, %v, want the first reading", native, got, resolveErr)
+		}
+	}
+	if got, resolveErr := m.ResolveSelection(selection); resolveErr != nil || got.Model != "gpt-5.2" {
+		t.Fatalf("a new resolution = %+v, %v", got, resolveErr)
+	}
+}

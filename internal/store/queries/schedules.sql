@@ -35,6 +35,18 @@ WHERE runs.schedule_id = sqlc.arg(schedule_id)
 AND (sqlc.arg(before)::bigint = 0 OR runs.number < sqlc.arg(before)::bigint)
 ORDER BY runs.number DESC LIMIT sqlc.arg(count);
 
+-- name: LatestScheduleRuns :many
+SELECT runs.*, COALESCE(sessions.title, '')::text AS title, COALESCE(sessions.state, '')::text AS state,
+    COALESCE(sessions.reason, '')::text AS reason
+FROM project_schedules schedules
+JOIN project_schedule_runs runs ON runs.schedule_id = schedules.id AND runs.number = schedules.runs
+LEFT JOIN sessions ON sessions.id = runs.session_id
+WHERE schedules.id = ANY(sqlc.arg(ids)::text[]);
+
+-- name: GetScheduleOfRun :one
+SELECT schedules.* FROM project_schedule_runs runs JOIN project_schedules schedules ON schedules.id = runs.schedule_id
+WHERE runs.session_id = $1;
+
 -- name: ScheduleRunNumber :one
 SELECT number FROM project_schedule_runs WHERE schedule_id = $1 AND session_id = $2;
 

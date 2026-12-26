@@ -154,13 +154,42 @@ func (s *Store) ScheduleRuns(ctx context.Context, id string, before int64, limit
 	if err != nil {
 		return nil, fmt.Errorf("list runs of schedule %s: %w", id, err)
 	}
-	return mapInOrder(rows, func(row sqlcgen.ListScheduleRunsRow) ScheduleRun {
-		return ScheduleRun{
-			ScheduleID: row.ScheduleID, Session: row.SessionID, Number: row.Number, Due: row.Due, Started: row.Started,
-			Missed: row.Missed, Host: row.Host, Dir: row.Dir, Harness: row.Harness, Model: row.Model, Title: row.Title,
-			State: row.State, FailedReason: row.Reason,
-		}
-	}), nil
+	return mapInOrder(rows, scheduleRunOf), nil
+}
+
+// LatestScheduleRuns returns the newest run of each of the schedules ids, by the schedule's id. A schedule with no run has
+// no entry.
+func (s *Store) LatestScheduleRuns(ctx context.Context, ids []string) (map[string]ScheduleRun, error) {
+	rows, err := sqlcgen.New(s.read).LatestScheduleRuns(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("list the newest runs of %d schedules: %w", len(ids), err)
+	}
+	latest := make(map[string]ScheduleRun, len(rows))
+	for _, row := range rows {
+		latest[row.ScheduleID] = scheduleRunOf(sqlcgen.ListScheduleRunsRow(row))
+	}
+	return latest, nil
+}
+
+// ScheduleOfRun returns the schedule that started session, and false when none did. A run is kept after its session's row
+// is pruned.
+func (s *Store) ScheduleOfRun(ctx context.Context, session string) (Schedule, bool, error) {
+	row, err := sqlcgen.New(s.read).GetScheduleOfRun(ctx, session)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Schedule{}, false, nil
+	}
+	if err != nil {
+		return Schedule{}, false, fmt.Errorf("find the schedule of run %s: %w", session, err)
+	}
+	return scheduleOf(row), true, nil
+}
+
+func scheduleRunOf(row sqlcgen.ListScheduleRunsRow) ScheduleRun {
+	return ScheduleRun{
+		ScheduleID: row.ScheduleID, Session: row.SessionID, Number: row.Number, Due: row.Due, Started: row.Started,
+		Missed: row.Missed, Host: row.Host, Dir: row.Dir, Harness: row.Harness, Model: row.Model, Title: row.Title,
+		State: row.State, FailedReason: row.Reason,
+	}
 }
 
 // ScheduleRunOf returns the run of schedule id that started session, and false when that schedule did not start it.

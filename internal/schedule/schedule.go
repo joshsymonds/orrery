@@ -14,7 +14,8 @@ const (
 	Cancelled = "cancelled"
 )
 
-// Selection is where and with what a conversation runs. Dir is empty for the project's own directory.
+// Selection is where and with what a conversation runs. Dir is empty for the project's own directory. An inherited Dir is
+// the folder of a creator that runs outside its project's directory, and belongs to the inherited host.
 type Selection struct {
 	Host    string `json:"host,omitempty"`
 	Dir     string `json:"dir,omitempty"`
@@ -34,11 +35,16 @@ type State struct {
 	Overrides    Selection `json:"overrides"`
 	Problem      string    `json:"problem,omitempty"`
 	ProblemSince int64     `json:"problemSince,omitempty"`
-	Updated      int64     `json:"updated"`
+	// Notice names the owner's notice about Problem. It keeps the title of the time it was sent.
+	Notice string `json:"notice,omitempty"`
+	// Bounded reports that the page chose where the runs execute, so each run is admitted as a start from the page is.
+	Bounded bool  `json:"bounded,omitempty"`
+	Updated int64 `json:"updated"`
 }
 
 // Effective returns the inherited selection with the overrides applied, for a project in projectDir. The inherited model
-// belongs to the inherited harness, and the inherited effort to both, so neither outlives an override of what it is for.
+// belongs to the inherited harness, the inherited effort to both, and an inherited directory to the inherited host, so none
+// outlives an override of what it is for.
 func (s State) Effective(projectDir string) Selection {
 	model, effort := s.Inherited.Model, s.Inherited.Effort
 	harness := cmp.Or(s.Overrides.Harness, s.Inherited.Harness)
@@ -48,11 +54,21 @@ func (s State) Effective(projectDir string) Selection {
 	if s.Overrides.Model != "" {
 		model, effort = s.Overrides.Model, ""
 	}
+	host, dir := cmp.Or(s.Overrides.Host, s.Inherited.Host), s.Inherited.Dir
+	if host != s.Inherited.Host {
+		dir = ""
+	}
 	return Selection{
-		Host:    cmp.Or(s.Overrides.Host, s.Inherited.Host),
-		Dir:     cmp.Or(s.Overrides.Dir, projectDir),
+		Host:    host,
+		Dir:     cmp.Or(s.Overrides.Dir, dir, projectDir),
 		Harness: harness, Model: model, Effort: effort,
 	}
+}
+
+// WithoutProblem returns s with nothing holding the due run up.
+func (s State) WithoutProblem() State {
+	s.Problem, s.ProblemSince, s.Notice = "", 0, ""
+	return s
 }
 
 // ProjectDir returns the project that dir belongs to, as projectOf of web/src/tree.ts groups conversations: a directory

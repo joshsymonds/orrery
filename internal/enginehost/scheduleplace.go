@@ -6,7 +6,15 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"path/filepath"
+	"sync"
 
+	"connectrpc.com/connect"
+
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/holderhost"
+	"github.com/joshsymonds/orrery/internal/node"
+	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/schedule"
 )
 
@@ -14,6 +22,20 @@ import (
 // controller's conversation default have been applied. It fails for a host this controller does not run sessions on, and
 // for a harness or model it does not accept. It does not ask the host anything.
 func (m *Manager) ResolveSelection(selection schedule.Selection) (schedule.Selection, error) {
+	return m.SelectionResolver()(selection)
+}
+
+// SelectionResolver returns a ResolveSelection that reads the routing registry once, for a caller with many selections.
+func (m *Manager) SelectionResolver() func(schedule.Selection) (schedule.Selection, error) {
+	load := sync.OnceValues(m.routing)
+	return func(selection schedule.Selection) (schedule.Selection, error) {
+		return m.resolveSelection(selection, load)
+	}
+}
+
+func (m *Manager) resolveSelection(
+	selection schedule.Selection, load func() (roles.Routing, error),
+) (schedule.Selection, error) {
 	place, err := m.resolveHost(selection.Host)
 	if err != nil {
 		return selection, err
@@ -21,7 +43,7 @@ func (m *Manager) ResolveSelection(selection schedule.Selection) (schedule.Selec
 	if dirErr := checkAbsDir(selection.Dir); dirErr != nil {
 		return selection, dirErr
 	}
-	sp, err := m.sessionSpawn(selection.Harness, selection.Model)
+	sp, err := sessionSpawnBy(selection.Harness, selection.Model, load)
 	if err != nil {
 		return selection, err
 	}
@@ -70,4 +92,54 @@ func (m *Manager) CheckSelection(ctx context.Context, selection schedule.Selecti
 		return fmt.Errorf("%w: %s does not exist on host %s", ErrBadDir, selection.Dir, selection.Host)
 	}
 	return err
+}
+
+// PageFolders admits the directories in which the page may start a conversation, as Control.Start does: those under Home on
+// the controller, and those under its own roots on every other host.
+type PageFolders struct {
+	// Controller is the controller's orrery name, and Home the owner's home directory there.
+	Controller, Home string
+	// Hosts tells which hosts answer, and Work asks one of them.
+	Hosts map[string]holderhost.Host
+	Work  PaneWork
+}
+
+// Admit returns dir on host with its symlinks resolved. It refuses a directory outside the page's folders with ErrBadDir, and
+// a host that does not answer before ctx ends, or is away now, with ErrHostUnreachable.
+func (f PageFolders) Admit(ctx context.Context, host, dir string) (string, error) {
+	outside := func(cause string) error {
+		return fmt.Errorf(
+			"%w: %s on host %s is not in a folder where the page may start a conversation: %s",
+			ErrBadDir,
+			dir,
+			host,
+			cause,
+		)
+	}
+	if host == f.Controller {
+		if !filepath.IsAbs(f.Home) || filepath.Clean(f.Home) == string(filepath.Separator) {
+			return "", outside("the controller has no home directory")
+		}
+		folder, err := node.CheckFolder([]string{f.Home}, dir)
+		if err != nil {
+			return "", outside(err.Error())
+		}
+		return folder, nil
+	}
+	away := fmt.Errorf("host %s is not answering: %w", host, ErrHostUnreachable)
+	if place, known := f.Hosts[host]; !known || f.Work == nil || !hostReachable(place) {
+		return "", away
+	}
+	result, err := f.Work.Call(ctx, host, &fleetv1.Work{
+		Kind: &fleetv1.Work_CheckFolder{CheckFolder: &fleetv1.CheckFolder{Dir: dir}},
+	})
+	switch {
+	case err != nil && (ctx.Err() != nil || connect.CodeOf(err) == connect.CodeUnavailable):
+		return "", away
+	case err != nil:
+		return "", fmt.Errorf("check folder %s on host %s: %w", dir, host, err)
+	case !result.GetOk():
+		return "", outside(cmp.Or(result.GetDetail(), "the host refused it"))
+	}
+	return result.GetFolder(), nil
 }

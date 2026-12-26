@@ -26,7 +26,8 @@ const (
 // conversations.
 type ScheduleProject struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The orrery name of the project's host. Empty in a request means the controller's own.
+	// The orrery name of the project's host. Empty in a request means the calling conversation's host, and the controller's
+	// own for the owner.
 	Host string `protobuf:"bytes,1,opt,name=host,proto3" json:"host,omitempty"`
 	// The project's absolute directory on that host.
 	Dir           string `protobuf:"bytes,2,opt,name=dir,proto3" json:"dir,omitempty"`
@@ -325,7 +326,8 @@ type Schedule struct {
 	NextRunText string `protobuf:"bytes,8,opt,name=next_run_text,json=nextRunText,proto3" json:"next_run_text,omitempty"`
 	// The id of the conversation that created it, or whose selection it took. Empty when there was none.
 	Creator string `protobuf:"bytes,9,opt,name=creator,proto3" json:"creator,omitempty"`
-	// The selection taken from the creator when the schedule was made. It outlives that conversation.
+	// The selection taken from the creator when the schedule was made. It outlives that conversation. Its dir is the project's
+	// directory, or the creator's own folder when a schedule ran the creator outside the project's.
 	Inherited *ScheduleSelection `protobuf:"bytes,10,opt,name=inherited,proto3" json:"inherited,omitempty"`
 	// The overrides in force.
 	Overrides *ScheduleOverrides `protobuf:"bytes,11,opt,name=overrides,proto3" json:"overrides,omitempty"`
@@ -648,7 +650,8 @@ type SchedulesCreateRequest struct {
 	// names a creator, whose project is taken.
 	Project *ScheduleProject `protobuf:"bytes,1,opt,name=project,proto3" json:"project,omitempty"`
 	// The conversation whose host, harness and model are inherited. A calling conversation is always its own creator. With
-	// none, runs take the project's host and the harness default.
+	// none, runs take the project's host and the harness default. A conversation in a tmux pane has none either, because
+	// orrery does not see what it runs, so it must override both harness and model.
 	Creator string `protobuf:"bytes,2,opt,name=creator,proto3" json:"creator,omitempty"`
 	// The title, 1 to 120 characters.
 	Title string `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
@@ -658,8 +661,8 @@ type SchedulesCreateRequest struct {
 	Timing *ScheduleTiming `protobuf:"bytes,5,opt,name=timing,proto3" json:"timing,omitempty"`
 	// Parts of the selection to override.
 	Overrides *ScheduleOverrides `protobuf:"bytes,6,opt,name=overrides,proto3" json:"overrides,omitempty"`
-	// A client-chosen id, 32 lowercase hex digits. Creating an id that exists returns that schedule and stores nothing, so
-	// a create can be retried. Empty has one minted.
+	// A client-chosen id, 32 lowercase hex digits. Creating an id that exists returns that schedule and stores nothing, even
+	// when its time has passed since, so a create can be retried. To change what was saved, use Update. Empty has one minted.
 	Id            string `protobuf:"bytes,7,opt,name=id,proto3" json:"id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

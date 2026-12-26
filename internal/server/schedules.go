@@ -4,25 +4,26 @@ import (
 	"cmp"
 	"context"
 	"net/http"
+	"time"
 
 	"connectrpc.com/connect"
 
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
+	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/rpcretry"
-	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // schedulesUnavailable is the fixed message for a Schedules call when serve has no client of orreryd's Schedules.
 const schedulesUnavailable = "schedule service unavailable"
 
-// schedulesServer answers orrery.v1.Schedules by forwarding each call to orreryd, which keeps the schedules. A directory
-// that the page names is first checked as Control.Start checks one, so a schedule runs nowhere the page could not start a
-// conversation by hand. A read is retried across an orreryd restart. A write is retried only while it was never sent.
+// schedulesServer answers orrery.v1.Schedules by forwarding each call to orreryd, which keeps the schedules. Each call says
+// that it is the page's. orreryd knows where a run executes, so it is the one to refuse a folder in which the page could
+// not start a conversation by hand. A read is retried across an orreryd restart. A write is retried only while it was
+// never sent.
 type schedulesServer struct {
 	schedules orreryv1connect.SchedulesClient
-	control   controlServer
-	sessions  *store.Reader
+	timeout   time.Duration
 	clock     rpcretry.Clock
 }
 
@@ -30,11 +31,8 @@ func newSchedulesHandler(cfg Config) (string, http.Handler) {
 	options := append([]connect.HandlerOption{connect.WithReadMaxBytes(maxControlBody)}, cfg.HandlerOptions...)
 	return orreryv1connect.NewSchedulesHandler(schedulesServer{
 		schedules: cfg.Schedules,
-		control: newControlServer(
-			cfg.Engine, cfg.ControlTimeout, cfg.Home, cfg.Steps, cfg.HostName, cfg.Fleet, cfg.Hosts,
-		),
-		sessions: cfg.Sessions,
-		clock:    rpcretry.SystemClock{},
+		timeout:   cmp.Or(cfg.ControlTimeout, defaultControlTimeout),
+		clock:     rpcretry.SystemClock{},
 	}, options...)
 }
 
@@ -47,8 +45,10 @@ func forwardSchedule[Req, Resp any](
 		return nil, listError(connect.CodeUnavailable, schedulesUnavailable)
 	}
 	var answer *Resp
-	err := retryUnder(ctx, s.clock, s.control.timeout, retryable, func(ctx context.Context) error {
-		resp, err := call(s.schedules, ctx, connect.NewRequest(msg))
+	err := retryUnder(ctx, s.clock, s.timeout, retryable, func(ctx context.Context) error {
+		req := connect.NewRequest(msg)
+		req.Header().Set(protocol.HeaderPage, "1")
+		resp, err := call(s.schedules, ctx, req)
 		if err != nil {
 			return wrapEngine("schedules", err)
 		}
@@ -61,61 +61,17 @@ func forwardSchedule[Req, Resp any](
 	return connect.NewResponse(answer), nil
 }
 
-// checkDir refuses a directory that the page may not start in on host. An empty one is not checked.
-func (s schedulesServer) checkDir(ctx context.Context, host, dir string) error {
-	if dir == "" {
-		return nil
-	}
-	ctx, cancel := context.WithTimeout(ctx, s.control.timeout)
-	defer cancel()
-	_, err := s.control.startDir(ctx, host, dir)
-	return err
-}
-
-// Create checks the project the page names, unless a conversation already runs in it, and any directory it overrides.
+// Create forwards a new schedule.
 func (s schedulesServer) Create(
 	ctx context.Context, req *connect.Request[orreryv1.SchedulesCreateRequest],
 ) (*connect.Response[orreryv1.SchedulesCreateResponse], error) {
-	host, project := req.Msg.GetProject().GetHost(), req.Msg.GetProject().GetDir()
-	if creator := req.Msg.GetCreator(); creator == "" {
-		if err := s.checkDir(ctx, host, project); err != nil {
-			return nil, err
-		}
-	} else if req.Msg.GetOverrides().GetDir() != "" && s.sessions != nil {
-		history, err := s.sessions.EngineHistory(ctx, creator, 0, 1)
-		if err != nil {
-			return nil, listError(connect.CodeInvalidArgument, "creator: no such conversation")
-		}
-		host = history.Host
-	}
-	overrides := req.Msg.GetOverrides()
-	if dirErr := s.checkDir(ctx, cmp.Or(overrides.GetHost(), host), overrides.GetDir()); dirErr != nil {
-		return nil, dirErr
-	}
 	return forwardSchedule(ctx, s, rpcretry.NeverConnected, req.Msg, orreryv1connect.SchedulesClient.Create)
 }
 
-// Update checks the directory that the schedule will override, when the request changes it or its host.
+// Update forwards an edit.
 func (s schedulesServer) Update(
 	ctx context.Context, req *connect.Request[orreryv1.SchedulesUpdateRequest],
 ) (*connect.Response[orreryv1.SchedulesUpdateResponse], error) {
-	if change := req.Msg.GetOverrides(); change != nil && (change.Host != nil || change.Dir != nil) {
-		current, err := s.Get(ctx, connect.NewRequest(&orreryv1.SchedulesGetRequest{Id: req.Msg.GetId(), RunsLimit: 1}))
-		if err != nil {
-			return nil, err
-		}
-		kept := current.Msg.GetSchedule()
-		dir, host := kept.GetOverrides().GetDir(), kept.GetOverrides().GetHost()
-		if change.Dir != nil {
-			dir = change.GetDir()
-		}
-		if change.Host != nil {
-			host = change.GetHost()
-		}
-		if dirErr := s.checkDir(ctx, cmp.Or(host, kept.GetInherited().GetHost()), dir); dirErr != nil {
-			return nil, dirErr
-		}
-	}
 	return forwardSchedule(ctx, s, rpcretry.NeverConnected, req.Msg, orreryv1connect.SchedulesClient.Update)
 }
 

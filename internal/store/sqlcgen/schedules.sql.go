@@ -7,6 +7,8 @@ package sqlcgen
 
 import (
 	"context"
+
+	"github.com/lib/pq"
 )
 
 const addScheduleRun = `-- name: AddScheduleRun :execrows
@@ -73,6 +75,27 @@ func (q *Queries) GetSchedule(ctx context.Context, id string) (ProjectSchedule, 
 	return i, err
 }
 
+const getScheduleOfRun = `-- name: GetScheduleOfRun :one
+SELECT schedules.id, schedules.project_host, schedules.project_dir, schedules.version, schedules.created, schedules.due, schedules.runs, schedules.data FROM project_schedule_runs runs JOIN project_schedules schedules ON schedules.id = runs.schedule_id
+WHERE runs.session_id = $1
+`
+
+func (q *Queries) GetScheduleOfRun(ctx context.Context, sessionID string) (ProjectSchedule, error) {
+	row := q.db.QueryRowContext(ctx, getScheduleOfRun, sessionID)
+	var i ProjectSchedule
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectHost,
+		&i.ProjectDir,
+		&i.Version,
+		&i.Created,
+		&i.Due,
+		&i.Runs,
+		&i.Data,
+	)
+	return i, err
+}
+
 const insertSchedule = `-- name: InsertSchedule :execrows
 INSERT INTO project_schedules (id, project_host, project_dir, version, created, due, data)
 VALUES ($1, $2, $3, 1, $4, $5, $6) ON CONFLICT DO NOTHING
@@ -100,6 +123,68 @@ func (q *Queries) InsertSchedule(ctx context.Context, arg InsertScheduleParams) 
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const latestScheduleRuns = `-- name: LatestScheduleRuns :many
+SELECT runs.schedule_id, runs.number, runs.session_id, runs.due, runs.started, runs.missed, runs.host, runs.dir, runs.harness, runs.model, COALESCE(sessions.title, '')::text AS title, COALESCE(sessions.state, '')::text AS state,
+    COALESCE(sessions.reason, '')::text AS reason
+FROM project_schedules schedules
+JOIN project_schedule_runs runs ON runs.schedule_id = schedules.id AND runs.number = schedules.runs
+LEFT JOIN sessions ON sessions.id = runs.session_id
+WHERE schedules.id = ANY($1::text[])
+`
+
+type LatestScheduleRunsRow struct {
+	ScheduleID string
+	Number     int64
+	SessionID  string
+	Due        int64
+	Started    int64
+	Missed     int64
+	Host       string
+	Dir        string
+	Harness    string
+	Model      string
+	Title      string
+	State      string
+	Reason     string
+}
+
+func (q *Queries) LatestScheduleRuns(ctx context.Context, ids []string) ([]LatestScheduleRunsRow, error) {
+	rows, err := q.db.QueryContext(ctx, latestScheduleRuns, pq.Array(ids))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LatestScheduleRunsRow
+	for rows.Next() {
+		var i LatestScheduleRunsRow
+		if err := rows.Scan(
+			&i.ScheduleID,
+			&i.Number,
+			&i.SessionID,
+			&i.Due,
+			&i.Started,
+			&i.Missed,
+			&i.Host,
+			&i.Dir,
+			&i.Harness,
+			&i.Model,
+			&i.Title,
+			&i.State,
+			&i.Reason,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listAllSchedules = `-- name: ListAllSchedules :many
