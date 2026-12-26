@@ -273,16 +273,28 @@ operation of this helper. It reads the `ORRERY_*` variables, and `ORRERY_START_B
 | `restore ROLLOUT SCHEMA…` | `service:HOST`, back | `recover` with a `restore`. Its action is `restore`, which no other permission covers |
 | `read host HOST`, `read cache CONFIG` | Nothing | The revision that the host's processes run, or that the cache holds for a configuration |
 | `healthy ROLLOUT HOST` | Nothing | `healthy` or `restored` if both the supervisor and the recorded probe verdict say so |
+| `told HOST...` | Nothing | `told` if a watching host's receipt says that the incident's alert was delivered. See the notes below |
 
 - `distribute` sends its `permit` with `package`. A push begins only while that permit holds, so a long build cannot push
   late. A package that is already cached needs no push.
 - `CONFIG` is a `configRef`, and `ROLLOUT` a name that the Shipper chooses. One rollout switches a host once. A new attempt
-  after a failure needs another name, because the probe begins a new comparison with it.
+  after a failure needs another name, because the probe begins a new comparison with it. A watch that the receiver
+  refuses arms nothing, so its attempt never began and its name is free again. Any other stop before the host takes the
+  switch, such as an expired permit, keeps the name. The same ID may still be given again.
+- Exit codes: 3 is a definite stop, after which nothing was written. A stop that may have left a write or a supervisor
+  under way exits 75, and so does an error that the adapter did not expect. The engine reads 75 as unknown and the writes
+  may continue.
 - The operation keeps Orrery's identity on the host. A repeated call finds it, and so does a controller that replaced
   itself. `orrery-fleet … status operation-…` shows it while the controller is down.
 - `healthy` asks for the evidence of exactly this operation and its latest window. An earlier pass, or one of another
-  rollout, does not count. It exits 1 for a contradiction and prints nothing while something is unknown. The probe's pass
-  counts until the operation's deadline, so a check long after the switch needs a new `verify` first.
+  rollout, does not count. It exits 1 only for a contradiction that the helper reported, or a probe that printed
+  `verdict fail`. Anything else exits 0 and prints nothing, which the engine reads as unknown. That includes a probe or
+  helper that crashed, an unreadable answer, and an activation that complained while the supervisor kept a healthy
+  system (`failed` with `switch.health` healthy). The last one restores nothing. The probe's pass counts until the
+  operation's deadline, so a check long after the switch needs a new `verify` first.
+- `told HOST...` is read-only. With `ORRERY_INCIDENT` it asks each watching host, through `watch-status`, whether the
+  watch of that incident delivered its alert, and prints `told` when a receipt says so. It prints nothing and exits 0
+  otherwise, including when a host is unreachable. The engine asks it before it pages the owner.
 - `switch` ends when the supervisor has settled. The plan's probe therefore needs no `retrySeconds`. Give the transition a
   `deadlineSeconds` that is longer than `seconds` in the bindings.
 - The watch uses the key of the incident that Orrery would raise, so the owner hears of a stopped switch once.
@@ -291,7 +303,9 @@ operation of this helper. It reads the `ORRERY_*` variables, and `ORRERY_START_B
   has passed, the call stops and asks for another rollout name. A retry that answers the stop gets a deadline of its own.
 - `--bindings` may be given once. A second one, in either spelling or as an abbreviation, stops the helper, so that a
   proposal cannot replace the approved bindings.
-- A controller's switch without a watch needs `--supervised WHO`, which is the owner's decision.
+- A controller's switch without a watch needs `--supervised WHO`, which is the owner's decision. WHO must be named in the
+  bindings' `supervised` list, which the owner writes. An argument that the Shipper can write cannot grant it, so any
+  other WHO stops the switch, and so does a `--supervised` when the list is empty.
 - A diff with other changes than expected stops. `--accept DIGEST` goes on after somebody has read it.
 
 The bindings file belongs to the host's owner:
@@ -299,6 +313,7 @@ The bindings file belongs to the host's owner:
 ```json
 {
   "state": "/home/USER/.local/state/orrery-rollout", "seconds": 600,
+  "supervised": ["owner"],
   "fleet": ["sudo", "-n", "/nix/store/…-orrery-fleet/bin/orrery-fleet", "--host", "ultraviolet"],
   "probe": {
     "command": ["/path/orrery-probe"], "arguments": ["--plan", "/path/plan.json", "--record", "/path/records"],
