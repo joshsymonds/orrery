@@ -235,6 +235,9 @@ jobs:
         with:
           path: ~/.gradle/caches/build-cache-1
           key: ${{ steps.keys.outputs.build }}
+          # Reuse unchanged tasks across source edits. Gradle validates
+          # each task's own inputs before using its outputs.
+          restore-keys: ${{ steps.keys.outputs.tools }}-
 
       - name: Prepare the pinned Android shell
         if: steps.changed.outputs.run == 'true'
@@ -300,10 +303,13 @@ jobs:
         with:
           path: *android-tools
           key: ${{ needs.android-build.outputs.tools }}
-      - uses: actions/cache/restore@v4
+      # On first use lint starts with the APK cache, then saves its
+      # analysis for subsequent runs. The test workers share the APK key.
+      - uses: actions/cache@v4
         with:
           path: ~/.gradle/caches/build-cache-1
-          key: ${{ needs.android-build.outputs.build }}
+          key: ${{ needs.android-build.outputs.build }}${{ matrix.shard == 'lint' && '-lint' || '' }}
+          restore-keys: ${{ needs.android-build.outputs.build }}
       - name: Prepare the pinned Android shell
         run: *android-shell
       - name: Run Android lint
