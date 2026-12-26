@@ -98,6 +98,12 @@ shift 2
 export WORKSPACE="$PWD"
 exec "$@"
 `, 0o700)
+	// The host's own store has no part in this, and may be out of reach.
+	writeFile(t, filepath.Join(p.root, "nix-store"), "#!"+p.shell+"\n"+`set -e
+test "$1" = "-r"
+test "$3" = "--add-root"
+ln -s "$2" "$4"
+`, 0o700)
 	p.env = append(withoutEnv(p.env, "PATH"), "PATH="+p.root+":"+envLookup(p.env)("PATH"))
 	p.git(t, "add", ".")
 	p.git(t, "commit", "-qm", "Require activated destination check with ancestry")

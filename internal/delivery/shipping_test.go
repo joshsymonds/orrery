@@ -40,13 +40,6 @@ const shippedList = "#!/bin/sh\necho '[]'\n"
 
 func newYard(t *testing.T) *yard {
 	t.Helper()
-	for name, value := range map[string]string{
-		"GIT_CONFIG_GLOBAL": os.DevNull, "GIT_CONFIG_NOSYSTEM": "1",
-		"GIT_AUTHOR_NAME": "Example", "GIT_AUTHOR_EMAIL": "author@example.test",
-		"GIT_COMMITTER_NAME": "Example", "GIT_COMMITTER_EMAIL": "author@example.test",
-	} {
-		t.Setenv(name, value)
-	}
 	y := &yard{t: t, dir: t.TempDir()}
 	y.repo = filepath.Join(y.dir, "repo")
 	if err := os.Mkdir(y.repo, 0o700); err != nil {

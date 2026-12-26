@@ -30,8 +30,6 @@ type checkFixture struct {
 // newCheckFixture makes the check append a line to runs, then run script.
 func newCheckFixture(t *testing.T, script string, intervals clock.Clock) *checkFixture {
 	t.Helper()
-	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
-	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	dir := t.TempDir()
 	repo := filepath.Join(dir, "repo")
 	git := func(args ...string) string {
@@ -365,6 +363,18 @@ func TestMain(m *testing.M) {
 			os.Exit(1)
 		}
 		return
+	}
+	for name, value := range map[string]string{
+		"GIT_CONFIG_GLOBAL": os.DevNull, "GIT_CONFIG_NOSYSTEM": "1",
+		"GIT_AUTHOR_NAME": "Example", "GIT_AUTHOR_EMAIL": "author@example.test",
+		"GIT_COMMITTER_NAME": "Example", "GIT_COMMITTER_EMAIL": "author@example.test",
+		// Every capture runs this binary again as its worker, and the race detector's one-second sleep at exit would be most
+		// of the package's time.
+		"GORACE": strings.TrimSpace(os.Getenv("GORACE") + " atexit_sleep_ms=0"),
+	} {
+		if err := os.Setenv(name, value); err != nil {
+			panic(err)
+		}
 	}
 	os.Exit(m.Run())
 }
