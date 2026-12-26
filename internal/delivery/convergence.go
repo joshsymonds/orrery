@@ -141,6 +141,13 @@ func (s *state) successor(last *v1.Review, now time.Time) *v1.Review {
 
 // A transport interruption is not a new inquiry. Carry forward the sealed
 // tasks and replace only the interrupted work on the same frozen Candidate.
+// Older controllers also stopped on sealed Discovery reports with
+// coverage gaps. Reuse that evidence on explicit recovery.
+func needsRecovery(i *v1.Invocation) bool {
+	return i.Stopped || i.Fault != "" || interruptedReturn(i) ||
+		i.ReviewTask.Stage == discovery && i.Status == blocked && completeTask(i)
+}
+
 func (s *state) resumeInterrupted(last *v1.Review, now time.Time) bool {
 	if last.Stage == closure && last.Delta == nil {
 		return false
@@ -153,8 +160,7 @@ func (s *state) resumeInterrupted(last *v1.Review, now time.Time) bool {
 	}
 	if !slices.ContainsFunc(last.Assignments, func(id string) bool {
 		i := s.invocation(id)
-		return i.ReviewTask.Stage == last.Stage &&
-			(i.Stopped || i.Fault != "" || interruptedReturn(i))
+		return i.ReviewTask.Stage == last.Stage && needsRecovery(i)
 	}) {
 		return false
 	}
@@ -179,11 +185,8 @@ func (s *state) resumeInterrupted(last *v1.Review, now time.Time) bool {
 		}
 		next.Assignments = append(next.Assignments, id)
 	}
-	for _, id := range last.Findings {
-		if slices.Contains(next.Assignments, s.finding(id).Actor) {
-			next.Findings = append(next.Findings, id)
-		}
-	}
+	// Claims individually committed before an interruption remain evidence.
+	next.Findings = slices.Clone(last.Findings)
 	return true
 }
 

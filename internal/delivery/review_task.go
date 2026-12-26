@@ -286,12 +286,16 @@ func verdictOptions(t *v1.ReviewTask, v *v1.Verdict) ([]string, error) {
 		if !validRating(v.Rating) {
 			return nil, invalid("rate impact, frequency, reach and persistence from 1 to 3 independently")
 		}
-		results[materiality] = []string{correctClaim, "dismiss", claimGap, investigateClaim, observeClaim}
-		results[assessment] = []string{correctClaim, "dismiss", claimGap}
+		results[materiality] = []string{correctClaim, dismissClaim, claimGap, investigateClaim, observeClaim}
+		results[assessment] = []string{correctClaim, dismissClaim, claimGap}
 	} else if v.Rating != nil {
 		return nil, invalid("only Materiality scores verdicts")
 	}
 
+	if coverageQuestion(v.SameAs) || coverageQuestion(v.Finding) && (t.Stage != materiality ||
+		(v.Result != dismissClaim && v.Result != claimGap) || v.SameAs != "" || v.Change != "" || len(v.Owned) != 0) {
+		return nil, invalid("assess each coverage question independently with dismiss or gap")
+	}
 	return results[t.Stage], nil
 }
 

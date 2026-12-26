@@ -90,7 +90,7 @@ func discoveryInstructions(scope string) string {
 	case rigidityScope:
 		return `Challenge unrequested limits, defaults, policies and abstractions. Distinguish necessary safeguards and engineering choices from invented restrictions. For excess complexity, show a valid operation prevented or concrete maintenance burden avoidable with a simpler design preserving the agreement. `
 	case parsimonyScope:
-		return `For each changed test, identify a plausible regression it uniquely helps catch. Check for tautologies, brittle snapshots or assertions tied to incidental implementation details. Inspect shared harnesses and other callers as needed. Look for avoidable waits, duplicated coverage and repeated expensive launches. Show how to reuse setup or batch calls while preserving isolation, meaningful coverage and outstanding uncertainty. Cite evidence of cost or a counterexample. If no relevant tests or infrastructure are affected, return zero Findings. `
+		return `For each changed test in your primary ranges, identify a plausible regression it uniquely helps catch. Check for tautologies, brittle snapshots or assertions tied to incidental implementation details. Inspect shared harnesses and other callers as needed. Look for avoidable waits, duplicated coverage and repeated expensive launches. Show how to reuse setup or batch calls while preserving isolation, meaningful coverage and outstanding uncertainty. Cite evidence of cost or a counterexample. If no relevant tests or infrastructure are affected, return zero Findings. `
 	default:
 		return ""
 	}
@@ -108,7 +108,7 @@ func stageInstructions(t *v1.ReviewTask) string {
 		return `Read the architecture, agreement, dependencies, overlap and gaps. Each group covers conformance, rigidity, protective controls, performance and test parsimony. Consider shared test harnesses and repeated setup across groups, including redundant process launches. Identify ONLY concrete behavioral questions that no individual group can settle, including across missing mappings. Use inspection or the checkout as needed. Return status done. Your summary string must contain only a JSON object like {"summary":"coverage assessment","investigations":[]} when covered. An investigation looks like {"groups":[0,1],"focus":[2,0],"question":"Does cancellation survive reconnect?","gap":"The two ends use separate clocks."}. Otherwise include one investigation per distinct uncovered behavior with question, gap explaining why existing coverage cannot answer it, and the relevant distinct zero-based groups. In focus select one zero-based primary range per group, in the same order. Its code will be supplied directly. A shared dependency alone is insufficient. Return blocked for unresolved planning gaps. Do not submit findings.`
 	case discovery:
 		specialty := discoveryInstructions(t.Scope)
-		return specialty + `Review the supplied code and its interactions against the architectural map and Blueprints. Aim to conclude in two or three turns when the packet suffices. Follow a dependency only to the semantic boundary where its contract is established. Look up more only to resolve a specific material uncertainty. Report coverage gaps. Investigate omissions too. Leave consolidation, materiality and correction to later stages. Report zero Findings when appropriate. For each falsifiable failure use "claim":{"failure":"observable behavior versus contract","anchor":"path:line or Blueprint","reproduce":"minimal triggering inputs","rating":{"impact":2,"frequency":1,"reach":1,"persistence":3}}. Optionally give experiment inside claim as a distinguishing probe, never run it. No advocacy or suggested priority. 2048 bytes per text field. Return done for complete coverage or blocked for any essential gap.` + ratingGuide
+		return specialty + `Own only the primary ranges supplied for your specialty or the specific mapping question. Shared code, the map, other Changes and Blueprints are context. Check interactions and omissions within that scope. Aim to conclude in two or three turns when the packet suffices. Follow a dependency only to the semantic boundary where its contract is established. Look up more only to resolve a specific material uncertainty. Leave consolidation, materiality and correction to later stages. Report zero Findings when appropriate. For each falsifiable failure use "claim":{"failure":"observable behavior versus contract","anchor":"path:line or Blueprint","reproduce":"minimal triggering inputs","rating":{"impact":2,"frequency":1,"reach":1,"persistence":3}}. Optionally give experiment inside claim as a distinguishing probe, never run it. No advocacy or suggested priority. 2048 bytes per text field. Return done when your slice is covered, even if other groups, unrelated tests or runtime behavior remain unread. Only return blocked for a material unanswered question inside your assignment. In that case summarize just the missing evidence and why it matters, without repeating claims.` + ratingGuide
 	case materiality:
 		return `Consolidate by underlying failure, linking equivalent findings via sameAs to a canonical ID with the same result. Keep distinct triggering conditions. Compare actual source and existing evidence. Only for decision-changing uncertainty use investigate for a static trace or observe for a batched measurement. Give the precise hypothesis, probe and distinguishing outcomes in evidence. Prefer a regression test during correction when the fix is clear. With zero claims confirm coverage or report a concrete gap.` + routingGuide
 	case verification:
@@ -133,7 +133,7 @@ func (s *state) sources(
 	plan *v1.ReviewPlan,
 	r *v1.Review,
 ) error {
-	fmt.Fprintf(p, "Scope %v groups %v, risk %s\n%s\n", r.Discovered, t.Groups, r.Risk, plan.Gaps)
+	fmt.Fprintf(p, "Changes %v, assigned groups %v, risk %s\n%s\n", r.Discovered, t.Groups, r.Risk, plan.Gaps)
 	var index strings.Builder
 	index.WriteString(plan.Markers)
 	printMap(&index, t, plan)
@@ -269,7 +269,24 @@ func (s *state) questions(p *strings.Builder, r *v1.Review, t *v1.ReviewTask) {
 }
 
 func (s *state) assignedClaims(p *strings.Builder, r *v1.Review, t *v1.ReviewTask) {
+	if slices.ContainsFunc(t.Claims, coverageQuestion) {
+		p.WriteString(
+			"Each coverage/ ID requires its own rated verdict. Judge only the assigned scope. Use dismiss with evidence when covered elsewhere, resolved by inspection or immaterial. Use gap for essential missing evidence and explain exactly what to inspect. Never group or route coverage IDs. Return done after all verdicts, including gaps.\n",
+		)
+	}
 	for _, id := range t.Claims {
+		if coverageQuestion(id) {
+			i := s.invocation(strings.TrimPrefix(id, coveragePrefix))
+			fmt.Fprintf(
+				p,
+				"Coverage ID %s: %s groups %v, reported gap %q\n",
+				id,
+				i.ReviewTask.Scope,
+				i.ReviewTask.Groups,
+				i.Summary,
+			)
+			continue
+		}
 		s.printClaim(p, id)
 		if t.Stage == verification || t.Stage == assessment || t.Stage == experiment {
 			for _, other := range r.Findings {

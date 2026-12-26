@@ -367,6 +367,27 @@ func TestBoundedRecovery(t *testing.T) {
 	for _, r := range peers[2:] {
 		r.finish(t, "done", "checks hold")
 	}
+	assessGap := func(peer *deliveryPeer) {
+		t.Helper()
+		judge := p.next(t, "Reviewer", "materiality")
+		key := "coverage/" + peer.Session
+		if !strings.Contains(judge.Prompt, key) || !strings.Contains(judge.Prompt, "missing") {
+			t.Fatal("missing assignment evidence", judge.Prompt)
+		}
+		judge.act(
+			t,
+			"assess-"+peer.Session,
+			"verdict",
+			fields{
+				"finding":  key,
+				"result":   "gap",
+				"evidence": "concurrent output unverified",
+				"rating":   reviewRating(),
+			},
+		)
+		judge.finish(t, "done", "Still missing concurrent output evidence")
+	}
+	assessGap(peers[1])
 	d := p.next(t, "Director", "Review incomplete")
 	after := p.inspect(t, 0).Design.Reviews[0]
 	if before.Deadline != after.Deadline || before.Remaining != after.Remaining || after.Gap == "" {
@@ -388,9 +409,13 @@ func TestBoundedRecovery(t *testing.T) {
 	)
 	d.finish(t, "done", "authorized")
 	p.returned(t, d.Session)
-	for _, r := range wave(t, p, rev) {
-		r.finish(t, "blocked", "still missing")
+	retry := p.next(t, "Reviewer", "discovery")
+	if !strings.Contains(retry.Prompt, rev) ||
+		!strings.Contains(retry.Prompt, "required evidence absent for concurrent output") {
+		t.Fatal("missing focused recovery context", retry.Prompt)
 	}
+	retry.finish(t, "blocked", "still missing")
+	assessGap(retry)
 	p.next(t, "Director", "Review incomplete")
 	code, _ := p.request(
 		t,
@@ -406,7 +431,7 @@ func TestBoundedRecovery(t *testing.T) {
 		t.Fatal("third pass")
 	}
 	s := p.inspect(t, 0).Design
-	reviewWork(t, p, s, map[string]int{"discovery": 10})
+	reviewWork(t, p, s, map[string]int{"discovery": 6, "materiality": 2})
 	if len(s.Reviews) != 2 || s.Reviews[1].Remaining != 0 ||
 		s.Reviews[1].Deadline != 0 ||
 		len(s.Releases) > 0 {
