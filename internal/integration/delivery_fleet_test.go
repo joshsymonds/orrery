@@ -1,0 +1,982 @@
+package integration_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// Two disposable hosts share one simulated binary cache. The canary runs a node. The controller's host runs the service
+// whose replacement everything here protects. Each host has its own directory, and each process of a host can be killed
+// alone. scripts/delivery/fleet/testdata/sim.sh stands in for Nix, Attic, systemd and ssh, and logs every effect.
+const (
+	fleetCanary     = "canary"
+	fleetController = "controller"
+	fleetWaits      = 75
+	fleetStops      = 3
+)
+
+type fleetSite struct {
+	dir, tool, config, sim string
+	settings               map[string]fields
+}
+
+type fleetCheck struct {
+	Name    string `json:"name"`
+	Outcome string `json:"outcome"`
+	Detail  string `json:"detail"`
+}
+
+type fleetTransition struct {
+	Outcome     string       `json:"outcome"`
+	Reason      string       `json:"reason"`
+	Published   bool         `json:"published"`
+	Reconciled  bool         `json:"reconciled"`
+	PreExisting bool         `json:"preExisting"`
+	Activations int          `json:"activations"`
+	Exit        *int         `json:"exit"`
+	Health      string       `json:"health"`
+	Checks      []fleetCheck `json:"checks"`
+	Deadline    int64        `json:"deadline"`
+}
+
+// fleetAnswer has the fields that the journeys read from any command's answer.
+type fleetAnswer struct {
+	Code        int              `json:"-"`
+	Outcome     string           `json:"outcome"`
+	Reason      string           `json:"reason"`
+	Built       bool             `json:"built"`
+	Reused      bool             `json:"reused"`
+	Previous    string           `json:"previous"`
+	Desired     string           `json:"desired"`
+	Package     fields           `json:"package"`
+	Switch      *fleetTransition `json:"switch"`
+	Restoration *fleetTransition `json:"restoration"`
+	Supervised  bool             `json:"supervised"`
+	AtRisk      []string         `json:"atRisk"`
+	Diff        struct {
+		Digest     string   `json:"digest"`
+		Unexpected []string `json:"unexpected"`
+	} `json:"diff"`
+	Notification *struct {
+		ID        string `json:"id"`
+		Delivered bool   `json:"delivered"`
+		Receipt   string `json:"receipt"`
+	} `json:"notification"`
+	Now *struct {
+		System  string `json:"system"`
+		Profile string `json:"profile"`
+		Healthy bool   `json:"healthy"`
+	} `json:"now"`
+}
+
+func newFleetSite(t *testing.T, tool string) *fleetSite {
+	t.Helper()
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	program, err := os.ReadFile("../../scripts/delivery/fleet/testdata/sim.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	s := &fleetSite{dir: dir, tool: tool, config: filepath.Join(dir, "fleet.json"), sim: filepath.Join(dir, "sim")}
+	header := fmt.Sprintf("#!%s\nsite=%q\n", bash, dir)
+	if err = os.WriteFile(s.sim, append([]byte(header), program...), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, sub := range []string{"store", "cache", "flake"} {
+		s.mkdir(t, sub)
+	}
+	s.settings = map[string]fields{}
+	for _, host := range []string{fleetCanary, fleetController} {
+		s.mkdir(t, host, "valid")
+		s.mkdir(t, host, "state", "holds")
+		s.write(t, "0", host, "pid")
+		s.write(t, "9", host, "allow")
+		s.write(t, "schema-1", host, "schema")
+		s.settings[host] = fields{
+			"platform": "x86_64-linux", "reach": []string{s.sim, "reach", host},
+			"state":   filepath.Join(dir, host, "state"),
+			"profile": filepath.Join(dir, host, "profile"),
+			"current": filepath.Join(dir, host, "current"),
+			"nix":     []string{s.sim, "nix"}, "setProfile": []string{s.sim, "profile"},
+			"cache":      fields{"url": "sim://cache", "push": []string{s.sim, "push"}},
+			"launch":     []string{s.sim, "launch"},
+			"authority":  []string{s.sim, "authority"},
+			"storage":    []string{s.sim, "storage"},
+			"services":   []fields{{"name": "orreryd", "pid": []string{s.sim, "pid"}, "exe": "bin/orreryd"}},
+			"probes":     []fields{{"name": "remote", "argv": []string{s.sim, "probe"}, "baseline": true}},
+			"package":    host + ".orrery",
+			"system":     host + ".toplevel",
+			"expect":     []string{"orrery", "orreryd.service"},
+			"controller": host == fleetController,
+			"pollMillis": 20,
+			"receiver":   []string{s.sim, "receive"},
+			"inbox":      []string{s.sim, "inbox"},
+		}
+	}
+	s.configure(t)
+	t.Cleanup(func() { s.stop(t) })
+	return s
+}
+
+// stop ends every process of the site, so that none outlives its directory.
+func (s *fleetSite) stop(t *testing.T) {
+	t.Helper()
+	procs, err := filepath.Glob("/proc/[0-9]*/cmdline")
+	if err != nil {
+		t.Error(err)
+	}
+	for _, name := range procs {
+		line, readErr := os.ReadFile(name)
+		pid, numErr := strconv.Atoi(strings.Split(name, "/")[2])
+		exe, _ := os.Readlink(filepath.Join(filepath.Dir(name), "exe"))
+		if readErr == nil && numErr == nil && pid != os.Getpid() &&
+			(bytes.Contains(line, []byte(s.dir)) || strings.HasPrefix(exe, s.dir)) {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		}
+	}
+}
+
+func (s *fleetSite) configure(t *testing.T) {
+	t.Helper()
+	data, err := json.Marshal(fields{"hosts": s.settings})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.write(t, string(data), "fleet.json")
+}
+
+func (s *fleetSite) path(parts ...string) string {
+	return filepath.Join(append([]string{s.dir}, parts...)...)
+}
+
+func (s *fleetSite) mkdir(t *testing.T, parts ...string) {
+	t.Helper()
+	if err := os.MkdirAll(s.path(parts...), 0o700); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (s *fleetSite) write(t *testing.T, text string, parts ...string) {
+	t.Helper()
+	if err := os.WriteFile(s.path(parts...), []byte(text+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (s *fleetSite) remove(t *testing.T, parts ...string) {
+	t.Helper()
+	if err := os.Remove(s.path(parts...)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func fleetRevision(version string) string { return strings.Repeat(version, 40)[:40] }
+func fleetConfig(version string) string   { return "sim:config/" + fleetRevision(version) }
+
+// add puts a version of the package and the system of each host that contains it into the simulated store. Its
+// configuration revision evaluates to them. Nothing is valid on a host until it is built or fetched there.
+func (s *fleetSite) add(t *testing.T, version string) {
+	t.Helper()
+	pkg := s.path("store", "orrery-"+version)
+	for _, dir := range []string{"bin", "share/orrery"} {
+		s.mkdir(t, "store", "orrery-"+version, dir)
+	}
+	sleep, err := exec.LookPath("sleep")
+	if err != nil {
+		t.Fatal(err)
+	}
+	program, err := os.ReadFile(sleep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(pkg, "bin/orreryd"), program, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	s.write(t, fleetRevision(version), "store", "orrery-"+version, "share/orrery/commit")
+	s.write(t, "sha256-orrery-"+version, "store", "orrery-"+version, "nar")
+	for host := range s.settings {
+		name := "nixos-" + host + "-" + version
+		s.mkdir(t, "store", name, "bin")
+		script := fmt.Sprintf("#!/bin/sh\nexec %q activate %q \"$1\"\n", s.sim, s.path("store", name))
+		if err = os.WriteFile(s.path("store", name, "bin/switch-to-configuration"), []byte(script), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		s.write(t, pkg, "store", name, "package")
+		s.write(t, pkg+"\n"+s.path("store", name), "store", name, "closure")
+		s.write(t, "sha256-"+name, "store", name, "nar")
+		s.write(t, "orrery: +1.0 KiB", "store", name, "diff")
+		s.write(t, "would restart the following units: orreryd.service", "store", name, "units")
+		s.evaluates(t, version, host, version)
+	}
+}
+
+// evaluates makes a configuration revision give a host the system with the given version.
+func (s *fleetSite) evaluates(t *testing.T, config, host, version string) {
+	t.Helper()
+	base := strings.NewReplacer("/", "_", "#", "_", ":", "_").Replace(fleetConfig(config) + "#" + host)
+	s.write(t, s.path("store", "orrery-"+version), "flake", base+".orrery.outPath")
+	s.write(t, s.path("store", "nixos-"+host+"-"+version), "flake", base+".toplevel.outPath")
+}
+
+// install makes a version the running system of both hosts, outside the helper.
+func (s *fleetSite) install(t *testing.T, version string) {
+	t.Helper()
+	for host := range s.settings {
+		system := s.path("store", "nixos-"+host+"-"+version)
+		for _, path := range []string{system, s.path("store", "orrery-"+version)} {
+			nar, err := os.ReadFile(filepath.Join(path, "nar"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.write(t, strings.TrimSpace(string(nar)), host, "valid", filepath.Base(path))
+		}
+		for _, link := range []string{"profile", "current"} {
+			if err := os.Symlink(system, s.path(host, link)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		cmd := exec.CommandContext(t.Context(), s.sim, "start", s.path("store", "orrery-"+version))
+		cmd.Env = append(os.Environ(), "SIM_HOST="+host)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("start the service on %s: %v\n%s", host, err, out)
+		}
+		s.until(t, host, func(a fleetAnswer) bool { return a.Now != nil && a.Now.Healthy }, "observe")
+	}
+}
+
+// run runs one command of the helper on a host, as that host's own operator would.
+func (s *fleetSite) run(t *testing.T, host string, input any, args ...string) fleetAnswer {
+	t.Helper()
+	data, err := json.Marshal(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), s.tool, append([]string{"--config", s.config, "--host", host}, args...)...)
+	cmd.Env = append(os.Environ(), "SIM_HOST="+host)
+	cmd.Stdin = bytes.NewReader(data)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	var exit *exec.ExitError
+	if err != nil && !errors.As(err, &exit) {
+		t.Fatal(err)
+	}
+	answer := fleetAnswer{Code: cmd.ProcessState.ExitCode()}
+	if err = json.Unmarshal(out, &answer); err != nil {
+		t.Fatalf("%s on %s exited with %d and answered %q: %s", args, host, answer.Code, out, &stderr)
+	}
+	return answer
+}
+
+func (s *fleetSite) until(
+	t *testing.T, host string, ready func(fleetAnswer) bool, args ...string,
+) fleetAnswer {
+	t.Helper()
+	tick := time.NewTicker(20 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		if answer := s.run(t, host, nil, args...); ready(answer) {
+			return answer
+		}
+		select {
+		case <-t.Context().Done():
+			t.Fatal(t.Context().Err())
+		case <-tick.C:
+		}
+	}
+}
+
+// settled waits for an operation's outcome.
+func (s *fleetSite) settled(t *testing.T, host, id string) fleetAnswer {
+	t.Helper()
+	return s.until(t, host, func(a fleetAnswer) bool { return a.Outcome != "running" }, "status", id)
+}
+
+func (s *fleetSite) appears(t *testing.T, parts ...string) {
+	t.Helper()
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		if _, err := os.Stat(s.path(parts...)); err == nil {
+			return
+		}
+		select {
+		case <-t.Context().Done():
+			t.Fatal(t.Context().Err())
+		case <-tick.C:
+		}
+	}
+}
+
+// effects counts the logged effects that begin with prefix.
+func (s *fleetSite) effects(t *testing.T, prefix string) int {
+	t.Helper()
+	data, err := os.ReadFile(s.path("log"))
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	return strings.Count("\n"+string(data), "\n"+prefix)
+}
+
+func (s *fleetSite) wantEffects(t *testing.T, want map[string]int) {
+	t.Helper()
+	for prefix, count := range want {
+		if got := s.effects(t, prefix); got != count {
+			t.Errorf("%d effects %q, want %d", got, prefix, count)
+		}
+	}
+}
+
+func (s *fleetSite) received(t *testing.T, kind string) []fields {
+	t.Helper()
+	data, err := os.ReadFile(s.path("received"))
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	var out []fields
+	for line := range strings.Lines(string(data)) {
+		var message fields
+		if err = json.Unmarshal([]byte(line), &message); err != nil {
+			t.Fatal(err)
+		}
+		if message["kind"] == kind {
+			out = append(out, message)
+		}
+	}
+	return out
+}
+
+func (a fleetAnswer) want(t *testing.T, outcome string, code int) fleetAnswer {
+	t.Helper()
+	if a.Outcome != outcome || a.Code != code {
+		t.Fatalf("outcome %q with exit %d (%s), want %q with %d: %+v", a.Outcome, a.Code, a.Reason, outcome, code, a)
+	}
+	return a
+}
+
+// because requires the reason to say what stopped the operation.
+func (a fleetAnswer) because(t *testing.T, text string) fleetAnswer {
+	t.Helper()
+	if !strings.Contains(a.Reason, text) {
+		t.Fatalf("reason %q does not mention %q", a.Reason, text)
+	}
+	return a
+}
+
+func (s *fleetSite) publish(t *testing.T, version string) fleetAnswer {
+	t.Helper()
+	return s.run(t, fleetCanary,
+		fields{"configRef": fleetConfig(version), "revision": fleetRevision(version)}, "package")
+}
+
+func (s *fleetSite) prepare(t *testing.T, host, version string, pkg, extra fields) fleetAnswer {
+	t.Helper()
+	input := fields{"configRef": fleetConfig(version), "package": pkg}
+	maps.Copy(input, extra)
+	return s.run(t, host, input, "prepare")
+}
+
+func fleetPermit(id string) fields {
+	return fields{"id": id, "expires": time.Now().Add(time.Hour).UnixMilli()}
+}
+
+// operation is an authorized switch of a prepared host. The controller's host is supervised by its owner unless a
+// journey arms a watch.
+func (s *fleetSite) operation(host, id string, prep fleetAnswer, within time.Duration) fields {
+	op := fields{
+		"id": id, "incident": "release-7/" + host, "host": host,
+		"package": prep.Package, "previous": prep.Previous, "desired": prep.Desired, "diff": prep.Diff.Digest,
+		"deadline": time.Now().Add(within).UnixMilli(), "permit": fleetPermit("owner-publish"),
+	}
+	if host == fleetController {
+		op["supervised"] = "owner-present"
+	}
+	return op
+}
+
+// ready installs version 1, then builds version 2 once and prepares both hosts.
+func (s *fleetSite) ready(t *testing.T) (canary, controller fleetAnswer) {
+	t.Helper()
+	s.add(t, "1")
+	s.add(t, "2")
+	s.install(t, "1")
+	pkg := s.publish(t, "2").want(t, "ready", 0)
+	return s.prepare(t, fleetCanary, "2", pkg.Package, nil).want(t, "ready", 0),
+		s.prepare(t, fleetController, "2", pkg.Package, nil).want(t, "ready", 0)
+}
+
+const fleetHealthy = time.Minute
+
+// restores is a permit to put back the version before, for exactly this switch.
+func fleetRestores(op fields, storage ...string) fields {
+	return fields{
+		"permit": fleetPermit("owner-rollback"), "from": op["desired"], "to": op["previous"],
+		"storage": storage, "seconds": 60,
+	}
+}
+
+// crash kills the supervisor and everything it started, as a restart of the host would.
+func (s *fleetSite) crash(t *testing.T, host, id string) {
+	t.Helper()
+	s.appears(t, host, "paused")
+	procs, err := filepath.Glob("/proc/[0-9]*/cmdline")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range procs {
+		line, readErr := os.ReadFile(name)
+		if readErr != nil || !bytes.Contains(line, []byte("\x00"+host+"\x00supervise\x00"+id+"\x00")) {
+			continue
+		}
+		pid, numErr := strconv.Atoi(strings.Split(name, "/")[2])
+		if numErr != nil {
+			t.Fatal(numErr)
+		}
+		if err = syscall.Kill(-pid, syscall.SIGKILL); err != nil {
+			t.Fatal(err)
+		}
+		s.remove(t, host, "paused")
+		return
+	}
+	t.Fatalf("no supervisor of %s on %s", id, host)
+}
+
+// TestDeliveryFleet runs the project's fleet helper as separate processes on two simulated hosts.
+func TestDeliveryFleet(t *testing.T) {
+	t.Parallel()
+	tool := filepath.Join(t.TempDir(), "orrery-fleet")
+	if out, err := exec.CommandContext(t.Context(), "go", "build", "-o", tool, "../../scripts/delivery/fleet").
+		CombinedOutput(); err != nil {
+		t.Fatalf("build the fleet helper: %v\n%s", err, out)
+	}
+	for name, journey := range map[string]func(*testing.T, *fleetSite){
+		"Singleton":            fleetSingleton,
+		"Authority":            fleetAuthority,
+		"QueuedPermit":         fleetQueuedPermit,
+		"Distribution":         fleetDistribution,
+		"StaleCanary":          fleetStaleCanary,
+		"RestartAfterEffect":   fleetRestartAfterEffect,
+		"RestartBeforeEffect":  fleetRestartBeforeEffect,
+		"PermittedRestoration": fleetPermittedRestoration,
+		"RestorationRefused":   fleetRestorationRefused,
+		"RecoveryDecision":     fleetRecoveryDecision,
+		"PublishedPin":         fleetPublishedPin,
+		"Promotion":            fleetPromotion,
+		"DeadlineSurvives":     fleetDeadlineSurvives,
+		"Outage":               fleetOutage,
+		"Partition":            fleetPartition,
+		"WatchRequired":        fleetWatchRequired,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			journey(t, newFleetSite(t, tool))
+		})
+	}
+}
+
+func fleetSingleton(t *testing.T, s *fleetSite) {
+	canary, controller := s.ready(t)
+	first := s.operation(fleetCanary, "op-canary", canary, fleetHealthy)
+	s.run(t, fleetCanary, first, "switch")
+	s.settled(t, fleetCanary, "op-canary").want(t, "healthy", 0)
+
+	second := s.operation(fleetController, "op-controller", controller, fleetHealthy)
+	delete(second, "supervised")
+	second["after"] = []fields{{"host": fleetCanary, "operation": "op-canary"}}
+	second["watch"] = fields{"host": fleetCanary, "id": "watch-1"}
+	s.run(t, fleetCanary, fields{
+		"id": "watch-1", "incident": "release-7/controller", "host": fleetController, "operation": "op-controller",
+		"deadline": second["deadline"],
+	}, "watch-arm").want(t, "armed", 0)
+	s.run(t, fleetController, second, "switch")
+	done := s.settled(t, fleetController, "op-controller").want(t, "healthy", 0)
+	if !done.Switch.Published || done.Switch.Activations != 1 || !done.Now.Healthy {
+		t.Errorf("the receipt does not establish one healthy switch: %+v", done.Switch)
+	}
+	s.until(t, fleetCanary, func(a fleetAnswer) bool { return a.Outcome == "disarmed" }, "watch-status", "watch-1")
+	if alerts := s.received(t, "alert"); len(alerts) != 0 {
+		t.Errorf("a healthy switch paged the owner: %v", alerts)
+	}
+
+	// Every request is repeated, as after a lost reply. The receipts come back and nothing is done again.
+	if again := s.publish(t, "2").want(t, "ready", 0); again.Built {
+		t.Error("the package was built again")
+	}
+	if again := s.prepare(t, fleetCanary, "2", canary.Package, nil); again.Outcome == "ready" && !again.Reused {
+		t.Error("the canary was prepared again")
+	}
+	s.run(t, fleetCanary, first, "switch").want(t, "healthy", 0)
+	s.run(t, fleetController, second, "switch").want(t, "healthy", 0)
+	s.run(t, fleetController, nil, "recover", "op-controller").want(t, "healthy", 0)
+	s.wantEffects(t, map[string]int{
+		"build canary orrery-2": 1, "build controller orrery-2": 0, "fetch controller orrery-2": 1, "push ": 1,
+		"build canary nixos": 1, "build controller nixos": 1,
+		"switch canary": 1, "switch controller": 1,
+	})
+	// The same operation ID cannot stand for something else.
+	second["desired"] = second["previous"]
+	s.run(t, fleetController, second, "switch").want(t, "refused", fleetStops).because(t, "another request")
+}
+
+func fleetAuthority(t *testing.T, s *fleetSite) {
+	canary, _ := s.ready(t)
+	// Never permitted, permitted until the intent is saved, and held after the intent is saved.
+	s.write(t, "0", fleetCanary, "allow")
+	s.run(t, fleetCanary, s.operation(fleetCanary, "op-denied", canary, fleetHealthy), "switch")
+	s.settled(t, fleetCanary, "op-denied").want(t, "refused", fleetStops).because(t, "the grant has ended")
+	s.write(t, "1", fleetCanary, "allow")
+	s.run(t, fleetCanary, s.operation(fleetCanary, "op-ended", canary, fleetHealthy), "switch")
+	s.settled(t, fleetCanary, "op-ended").want(t, "refused", fleetStops).because(t, "the grant has ended")
+	s.write(t, "9", fleetCanary, "allow")
+	s.write(t, "", fleetCanary, "hold-after-ask")
+	s.run(t, fleetCanary, s.operation(fleetCanary, "op-held", canary, fleetHealthy), "switch")
+	held := s.settled(t, fleetCanary, "op-held").want(t, "refused", fleetStops).because(t, "hold")
+	if held.Switch.Published || held.Switch.Activations != 0 {
+		t.Errorf("a held switch reports an effect: %+v", held.Switch)
+	}
+	// A host without an authority command never switches.
+	s.remove(t, fleetCanary, "hold-after-ask")
+	s.run(t, fleetCanary, nil, "unhold", "owner").want(t, "released", 0)
+	authority := s.settings[fleetCanary]["authority"]
+	delete(s.settings[fleetCanary], "authority")
+	s.configure(t)
+	s.run(t, fleetCanary, s.operation(fleetCanary, "op-unbound", canary, fleetHealthy), "switch")
+	s.settled(t, fleetCanary, "op-unbound").want(t, "refused", fleetStops).because(t, "authority")
+	s.wantEffects(t, map[string]int{"switch": 0})
+	// Control: with the binding back and no hold, the same request runs.
+	s.settings[fleetCanary]["authority"] = authority
+	s.configure(t)
+	s.run(t, fleetCanary, s.operation(fleetCanary, "op-allowed", canary, fleetHealthy), "switch")
+	s.settled(t, fleetCanary, "op-allowed").want(t, "healthy", 0)
+	s.wantEffects(t, map[string]int{"switch canary": 1})
+}
+
+// fleetQueuedPermit holds a second request behind the first until its permit has expired.
+func fleetQueuedPermit(t *testing.T, s *fleetSite) {
+	canary, _ := s.ready(t)
+	s.write(t, "", fleetCanary, "pause-early")
+	s.run(t, fleetCanary, s.operation(fleetCanary, "op-first", canary, fleetHealthy), "switch")
+	s.appears(t, fleetCanary, "paused")
+	queued := s.operation(fleetCanary, "op-queued", canary, fleetHealthy)
+	expires := time.Now().Add(300 * time.Millisecond)
+	queued["permit"] = fields{"id": "short", "expires": expires.UnixMilli()}
+	s.run(t, fleetCanary, queued, "switch").want(t, "running", fleetWaits)
+	<-time.After(time.Until(expires))
+	s.remove(t, fleetCanary, "pause-early")
+	s.settled(t, fleetCanary, "op-first").want(t, "healthy", 0)
+	s.settled(t, fleetCanary, "op-queued").want(t, "refused", fleetStops).because(t, "expired")
+	s.wantEffects(t, map[string]int{"switch canary": 1})
+}
+
+func fleetDistribution(t *testing.T, s *fleetSite) {
+	s.add(t, "1")
+	s.add(t, "2")
+	s.install(t, "1")
+	pkg := s.publish(t, "2").want(t, "ready", 0)
+	cached := []string{"cache", "orrery-2"}
+	s.remove(t, cached...)
+	s.prepare(t, fleetController, "2", pkg.Package, nil).want(t, "pending", fleetWaits).because(t, "cache")
+	s.write(t, "sha256-tampered", cached...)
+	s.prepare(t, fleetController, "2", pkg.Package, nil).want(t, "stopped", fleetStops).because(t, "sha256-tampered")
+	s.wantEffects(t, map[string]int{"fetch": 0, "build controller": 0})
+	// Publishing again repairs the cache without a build.
+	s.remove(t, cached...)
+	s.publish(t, "2").want(t, "ready", 0)
+
+	// A revision that would give the host another package is refused before anything is built.
+	s.evaluates(t, "2", fleetController, "1")
+	s.prepare(t, fleetController, "2", pkg.Package, nil).want(t, "stopped", fleetStops).because(t, "orrery-1")
+	s.evaluates(t, "2", fleetController, "2")
+	s.wantEffects(t, map[string]int{"build controller": 0})
+
+	s.write(t, "orrery: +1.0 KiB\nopenssh: 10.1 -> 10.2", "store", "nixos-controller-2", "diff")
+	diff := s.prepare(t, fleetController, "2", pkg.Package, nil).want(t, "stopped", fleetStops).because(t, "openssh")
+	if !slices.Equal(diff.Diff.Unexpected, []string{"openssh"}) {
+		t.Errorf("unexpected changes %v", diff.Diff.Unexpected)
+	}
+	s.run(t, fleetController, s.operation(fleetController, "op-diff", diff, fleetHealthy), "switch").
+		want(t, "refused", fleetStops).because(t, "prepared")
+	// A decision names the diff it accepts.
+	s.prepare(t, fleetController, "2", pkg.Package, fields{"accept": "sha256:other"}).want(t, "stopped", fleetStops)
+	s.prepare(t, fleetController, "2", pkg.Package, fields{"accept": diff.Diff.Digest}).want(t, "ready", 0)
+
+	// The canary can continue while the controller's host is away. Its confirmed work is reused when it returns.
+	s.write(t, "", "offline-controller")
+	input := fields{"configRef": fleetConfig("2"), "package": pkg.Package, "accept": diff.Diff.Digest}
+	s.run(t, fleetCanary, input, "on", fleetController, "prepare").want(t, "offline", fleetWaits)
+	s.prepare(t, fleetCanary, "2", pkg.Package, nil).want(t, "ready", 0)
+	s.remove(t, "offline-controller")
+	back := s.run(t, fleetCanary, input, "on", fleetController, "prepare").want(t, "ready", 0)
+	if !back.Reused {
+		t.Error("the reconnected host was prepared again")
+	}
+	op := s.operation(fleetController, "op-back", back, fleetHealthy)
+	s.run(t, fleetCanary, op, "on", fleetController, "switch")
+	s.settled(t, fleetController, "op-back").want(t, "healthy", 0)
+	s.wantEffects(t, map[string]int{
+		"build canary orrery": 1, "fetch controller orrery-2": 1, "build controller nixos": 1, "switch": 1,
+	})
+}
+
+func fleetStaleCanary(t *testing.T, s *fleetSite) {
+	canary, controller := s.ready(t)
+	s.write(t, "", fleetCanary, "stale")
+	s.run(t, fleetCanary, s.operation(fleetCanary, "op-canary", canary, time.Second), "switch")
+	stale := s.settled(t, fleetCanary, "op-canary").want(t, "failed", fleetStops).because(t, "orrery-1")
+	if !stale.Switch.Published || stale.Switch.Health != "failed" {
+		t.Errorf("publication and health are not separate: %+v", stale.Switch)
+	}
+	op := s.operation(fleetController, "op-blocked", controller, fleetHealthy)
+	op["after"] = []fields{{"host": fleetCanary, "operation": "op-canary"}}
+	s.run(t, fleetController, op, "switch")
+	s.settled(t, fleetController, "op-blocked").want(t, "refused", fleetStops).because(t, "op-canary")
+	s.wantEffects(t, map[string]int{"switch controller": 0})
+
+	// The service is restarted by hand. A new verification reads and never switches.
+	s.remove(t, fleetCanary, "stale")
+	cmd := exec.CommandContext(t.Context(), s.sim, "start", s.path("store", "orrery-2"))
+	cmd.Env = append(os.Environ(), "SIM_HOST="+fleetCanary)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("restart the canary: %v\n%s", err, out)
+	}
+	s.run(t, fleetCanary, fields{
+		"id": "look-again", "action": "verify", "deadline": time.Now().Add(fleetHealthy).UnixMilli(),
+	}, "recover", "op-canary")
+	s.settled(t, fleetCanary, "op-canary").want(t, "healthy", 0)
+	op = s.operation(fleetController, "op-open", controller, fleetHealthy)
+	op["after"] = []fields{{"host": fleetCanary, "operation": "op-canary"}}
+	s.run(t, fleetController, op, "switch")
+	s.settled(t, fleetController, "op-open").want(t, "healthy", 0)
+	s.wantEffects(t, map[string]int{"switch canary": 1, "switch controller": 1})
+}
+
+// fleetRestartAfterEffect cuts the power after the system changed and before anyone learned of it.
+func fleetRestartAfterEffect(t *testing.T, s *fleetSite) {
+	_, controller := s.ready(t)
+	s.write(t, "", fleetController, "pause-late")
+	op := s.operation(fleetController, "op-lost", controller, fleetHealthy)
+	s.run(t, fleetController, op, "switch")
+	s.crash(t, fleetController, "op-lost")
+	s.remove(t, fleetController, "pause-late")
+	lost := s.run(t, fleetController, nil, "status", "op-lost").want(t, "running", fleetWaits)
+	if lost.Supervised {
+		t.Error("a dead supervisor is reported as running")
+	}
+	// The surviving host recovers it. The controller plays no part.
+	s.run(t, fleetCanary, nil, "on", fleetController, "recover", "op-lost")
+	got := s.settled(t, fleetController, "op-lost").want(t, "healthy", 0)
+	if !got.Switch.Reconciled || !got.Switch.Published || got.Switch.Exit != nil {
+		t.Errorf("the receipt does not say how the result was established: %+v", got.Switch)
+	}
+	s.run(t, fleetController, op, "switch").want(t, "healthy", 0)
+	s.wantEffects(t, map[string]int{"switch controller": 1})
+}
+
+// fleetRestartBeforeEffect cuts the power with the profile changed and the system not.
+func fleetRestartBeforeEffect(t *testing.T, s *fleetSite) {
+	_, controller := s.ready(t)
+	s.write(t, "", fleetController, "pause-early")
+	op := s.operation(fleetController, "op-partial", controller, fleetHealthy)
+	op["restore"] = fleetRestores(op, "schema-1")
+	s.run(t, fleetController, op, "switch")
+	s.crash(t, fleetController, "op-partial")
+	s.remove(t, fleetController, "pause-early")
+	s.run(t, fleetController, nil, "recover", "op-partial")
+	got := s.settled(t, fleetController, "op-partial").want(t, "uncertain", fleetStops)
+	if got.Restoration != nil || got.Now.System != controller.Previous || got.Now.Profile != controller.Desired {
+		t.Errorf("a partial switch was not left as it was found: %+v", got)
+	}
+	// It also stops any other operation on the host.
+	s.run(t, fleetController, s.operation(fleetController, "op-next", controller, fleetHealthy), "switch")
+	s.settled(t, fleetController, "op-next").want(t, "refused", fleetStops).because(t, "op-partial")
+	s.wantEffects(t, map[string]int{"switch controller": 1})
+	decision := fields{
+		"id": "finish-it", "action": "resume", "permit": fleetPermit("owner-finish"),
+		"deadline": time.Now().Add(fleetHealthy).UnixMilli(),
+	}
+	s.run(t, fleetController, decision, "recover", "op-partial")
+	s.settled(t, fleetController, "op-partial").want(t, "healthy", 0)
+	s.run(t, fleetController, decision, "recover", "op-partial").want(t, "healthy", 0)
+	s.wantEffects(t, map[string]int{"switch controller": 2})
+}
+
+func fleetPermittedRestoration(t *testing.T, s *fleetSite) {
+	_, controller := s.ready(t)
+	s.write(t, "", fleetController, "broken-orrery-2")
+	op := s.operation(fleetController, "op-broken", controller, time.Second)
+	op["restore"] = fleetRestores(op, "schema-1")
+	s.run(t, fleetController, op, "switch")
+	got := s.settled(t, fleetController, "op-broken").want(t, "restored", fleetStops)
+	if got.Switch.Outcome != "failed" || got.Switch.Exit == nil || *got.Switch.Exit != 4 {
+		t.Errorf("the restoration hides the failure: %+v", got.Switch)
+	}
+	if got.Restoration.Outcome != "healthy" || got.Now.System != controller.Previous || !got.Now.Healthy {
+		t.Errorf("the previous system is not healthy: %+v %+v", got.Restoration, got.Now)
+	}
+	s.wantEffects(t, map[string]int{"switch controller nixos-controller-2": 1, "switch controller nixos-controller-1": 1})
+}
+
+func fleetRestorationRefused(t *testing.T, s *fleetSite) {
+	_, controller := s.ready(t)
+	s.write(t, "", fleetController, "broken-orrery-2")
+	op := s.operation(fleetController, "op-other", controller, time.Second)
+	// A permit for another pair of systems cannot travel with this switch.
+	op["restore"] = fleetRestores(fields{"desired": "/nix/store/other", "previous": op["previous"]}, "schema-1")
+	s.run(t, fleetController, op, "switch").want(t, "refused", fleetStops).because(t, "restor")
+	// The new controller migrated its store before it failed. The earlier one cannot open it.
+	s.write(t, "schema-2", fleetController, "migrates")
+	op = s.operation(fleetController, "op-migrated", controller, time.Second)
+	op["restore"] = fleetRestores(op, "schema-1")
+	s.run(t, fleetController, op, "switch")
+	got := s.settled(t, fleetController, "op-migrated").want(t, "failed", fleetStops)
+	if got.Restoration == nil || got.Restoration.Outcome != "refused" ||
+		!strings.Contains(got.Restoration.Reason, "schema-2") {
+		t.Errorf("an incompatible restoration was not refused: %+v", got.Restoration)
+	}
+	s.wantEffects(t, map[string]int{"switch controller": 1})
+}
+
+// fleetRecoveryDecision fails the controller with no permit to restore. The owner decides from the surviving host.
+func fleetRecoveryDecision(t *testing.T, s *fleetSite) {
+	_, controller := s.ready(t)
+	s.write(t, "", fleetController, "broken-orrery-2")
+	op := s.operation(fleetController, "op-down", controller, time.Second)
+	s.run(t, fleetController, op, "switch")
+	got := s.settled(t, fleetController, "op-down").want(t, "failed", fleetStops)
+	if got.Restoration != nil || got.Now.System != controller.Desired {
+		t.Errorf("a restoration without a permit: %+v", got)
+	}
+	s.wantEffects(t, map[string]int{"switch controller": 1})
+	// The live authority is part of the failed controller, so a recovery decision carries its own permit.
+	s.write(t, "0", fleetController, "allow")
+	decision := func(id string, expires time.Time) fields {
+		restore := fleetRestores(op, "schema-1")
+		restore["permit"] = fields{"id": id, "expires": expires.UnixMilli()}
+		return fields{"id": id, "action": "restore", "restore": restore}
+	}
+	s.run(t, fleetCanary, decision("too-late", time.Now().Add(-time.Second)),
+		"on", fleetController, "recover", "op-down").want(t, "refused", fleetStops).because(t, "expired")
+	s.run(t, fleetController, nil, "hold", "owner").want(t, "held", 0)
+	s.run(t, fleetCanary, decision("while-held", time.Now().Add(time.Hour)),
+		"on", fleetController, "recover", "op-down")
+	s.settled(t, fleetController, "op-down").want(t, "failed", fleetStops)
+	s.run(t, fleetController, nil, "unhold", "owner").want(t, "released", 0)
+	s.wantEffects(t, map[string]int{"switch controller": 1})
+	s.run(t, fleetCanary, decision("back", time.Now().Add(time.Hour)), "on", fleetController, "recover", "op-down")
+	s.settled(t, fleetController, "op-down").want(t, "restored", fleetStops)
+	s.wantEffects(t, map[string]int{"switch controller": 2})
+}
+
+func fleetPublishedPin(t *testing.T, s *fleetSite) {
+	canary, _ := s.ready(t)
+	s.write(t, "1", fleetCanary, "probe-health")
+	s.run(t, fleetCanary, s.operation(fleetCanary, "op-canary", canary, fleetHealthy), "switch")
+	s.settled(t, fleetCanary, "op-canary").want(t, "failed", fleetStops)
+	risk := func(config string) fleetAnswer {
+		return s.run(t, fleetCanary, fields{"configRef": fleetConfig(config), "package": canary.Package}, "exposure")
+	}
+	if got := risk("2").want(t, "at-risk", fleetStops); !slices.Equal(got.AtRisk, []string{fleetController}) {
+		t.Errorf("at risk %v, want the controller", got.AtRisk)
+	}
+	// The controller's host cannot be read. The pin still puts it at risk.
+	s.write(t, "", "offline-controller")
+	risk("2").want(t, "at-risk", fleetStops)
+	s.remove(t, "offline-controller")
+	// The owner authorizes a new configuration commit with the version before.
+	s.add(t, "3")
+	for host := range s.settings {
+		s.evaluates(t, "3", host, "1")
+	}
+	risk("3").want(t, "clear", 0)
+	cmd := exec.CommandContext(t.Context(), "sh", "-ec",
+		`system=$("$1" nix build --out-link "$2" --print-out-paths "$3"); "$system/bin/switch-to-configuration" switch`,
+		"switch", s.sim, s.path("ordinary"), fleetConfig("3")+"#controller.toplevel")
+	cmd.Env = append(os.Environ(), "SIM_HOST="+fleetController)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("ordinary switch: %v\n%s", err, out)
+	}
+	s.until(t, fleetController, func(a fleetAnswer) bool { return a.Now.Healthy }, "observe")
+	running, err := os.Readlink(s.path(fleetController, "current"))
+	if err != nil || running != s.path("store", "nixos-controller-1") {
+		t.Errorf("an ordinary switch installed %s (%v)", running, err)
+	}
+}
+
+func fleetPromotion(t *testing.T, s *fleetSite) {
+	for _, c := range []struct {
+		name, baseline, health string
+		within                 time.Duration
+		outcome, reason        string
+		switches               int
+	}{
+		{"broken-baseline", "1", "0", fleetHealthy, "refused", "before the switch", 0},
+		{"incompatible-controller", "0", "1", fleetHealthy, "failed", "remote", 1},
+		{"no-evidence", "0", "75", time.Second, "unknown", "remote", 1},
+		{"probe-cannot-run", "0", "2", time.Second, "unknown", "remote", 1},
+		{"delayed-registration", "0", "75\n75\n75\n0", fleetHealthy, "healthy", "", 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			site := newFleetSite(t, s.tool)
+			canary, controller := site.ready(t)
+			site.write(t, c.baseline, fleetCanary, "probe-baseline")
+			site.write(t, c.health, fleetCanary, "probe-health")
+			site.run(t, fleetCanary, site.operation(fleetCanary, "op", canary, c.within), "switch")
+			code := fleetStops
+			if c.outcome == "healthy" {
+				code = 0
+			}
+			got := site.settled(t, fleetCanary, "op").want(t, c.outcome, code).because(t, c.reason)
+			// The process itself is the right one in every case.
+			if c.switches == 1 && !got.Now.Healthy {
+				t.Errorf("the process check does not pass: %+v", got.Now)
+			}
+			op := site.operation(fleetController, "next", controller, fleetHealthy)
+			op["after"] = []fields{{"host": fleetCanary, "operation": "op"}}
+			site.run(t, fleetController, op, "switch")
+			promoted := site.settled(t, fleetController, "next")
+			if (promoted.Outcome == "healthy") != (c.outcome == "healthy") {
+				t.Errorf("promotion after %s: %s (%s)", c.outcome, promoted.Outcome, promoted.Reason)
+			}
+			next := 0
+			if c.outcome == "healthy" {
+				next = 1
+			}
+			site.wantEffects(t, map[string]int{"switch canary": c.switches, "switch controller": next})
+		})
+	}
+}
+
+// fleetDeadlineSurvives restarts the supervisor while it waits for evidence.
+func fleetDeadlineSurvives(t *testing.T, s *fleetSite) {
+	canary, _ := s.ready(t)
+	s.write(t, "75", fleetCanary, "probe-health")
+	op := s.operation(fleetCanary, "op-wait", canary, 1500*time.Millisecond)
+	s.run(t, fleetCanary, op, "switch")
+	s.until(t, fleetCanary, func(a fleetAnswer) bool { return a.Switch != nil && len(a.Switch.Checks) > 0 },
+		"status", "op-wait")
+	s.write(t, "", fleetCanary, "paused")
+	s.crash(t, fleetCanary, "op-wait")
+	s.run(t, fleetCanary, nil, "recover", "op-wait")
+	got := s.settled(t, fleetCanary, "op-wait").want(t, "unknown", fleetStops)
+	if got.Switch.Deadline != op["deadline"] {
+		t.Errorf("the deadline moved from %v to %d", op["deadline"], got.Switch.Deadline)
+	}
+	s.wantEffects(t, map[string]int{"switch canary": 1})
+}
+
+// arm puts a watch for a switch of the controller's host on the canary.
+func (s *fleetSite) arm(t *testing.T, op fields) fleetAnswer {
+	t.Helper()
+	delete(op, "supervised")
+	op["watch"] = fields{"host": fleetCanary, "id": "watch-1"}
+	return s.run(t, fleetCanary, fields{
+		"id": "watch-1", "incident": op["incident"], "host": fleetController, "operation": op["id"],
+		"deadline": op["deadline"],
+	}, "watch-arm")
+}
+
+func (s *fleetSite) alerted(t *testing.T) fleetAnswer {
+	t.Helper()
+	return s.until(t, fleetCanary, func(a fleetAnswer) bool { return a.Outcome != "armed" }, "watch-status", "watch-1")
+}
+
+func fleetOutage(t *testing.T, s *fleetSite) {
+	_, controller := s.ready(t)
+	s.write(t, "", fleetController, "broken-orrery-2")
+	op := s.operation(fleetController, "op-down", controller, time.Second)
+	s.arm(t, op).want(t, "armed", 0)
+	if tests := s.received(t, "test"); len(tests) != 1 {
+		t.Fatalf("the route was tested %d times before the switch", len(tests))
+	}
+	s.run(t, fleetController, op, "switch")
+	s.settled(t, fleetController, "op-down").want(t, "failed", fleetStops)
+	s.alerted(t).want(t, "notified", fleetStops)
+	alerts := s.received(t, "alert")
+	if len(alerts) != 1 || alerts[0]["id"] != op["incident"] || alerts[0]["outcome"] != "failed" ||
+		!strings.Contains(fmt.Sprint(alerts[0]["recovery"]), "recover op-down") {
+		t.Fatalf("the owner received %v", alerts)
+	}
+	// Arming again is a repeated request. It neither tests nor alerts again.
+	s.arm(t, op)
+	// The controller is back. Its inbox takes the incident under the same ID, already delivered.
+	s.remove(t, fleetController, "broken-orrery-2")
+	s.run(t, fleetController, fields{
+		"id": "again", "action": "resume", "permit": fleetPermit("owner-finish"),
+		"deadline": time.Now().Add(fleetHealthy).UnixMilli(),
+	}, "recover", "op-down")
+	s.settled(t, fleetController, "op-down").want(t, "healthy", 0)
+	for range 2 {
+		got := s.run(t, fleetCanary, nil, "watch-reconcile", "watch-1").want(t, "reconciled", 0)
+		if got.Notification == nil || got.Notification.ID != op["incident"] || !got.Notification.Delivered ||
+			got.Notification.Receipt == "" {
+			t.Errorf("the inbox cannot match the incident: %+v", got.Notification)
+		}
+	}
+	if len(s.received(t, "alert")) != 1 || len(s.received(t, "test")) != 1 {
+		t.Error("the owner was paged twice for one incident")
+	}
+}
+
+// fleetPartition separates the hosts while the switch succeeds, with a restoration permit in place.
+func fleetPartition(t *testing.T, s *fleetSite) {
+	_, controller := s.ready(t)
+	op := s.operation(fleetController, "op-cut", controller, 1500*time.Millisecond)
+	op["restore"] = fleetRestores(op, "schema-1")
+	s.write(t, "75", fleetController, "probe-health")
+	s.arm(t, op).want(t, "armed", 0)
+	s.run(t, fleetController, op, "switch")
+	s.write(t, "", "offline-controller")
+	s.alerted(t).want(t, "notified", fleetStops)
+	if alerts := s.received(t, "alert"); len(alerts) != 1 || alerts[0]["outcome"] != "unknown" {
+		t.Errorf("the owner received %v", alerts)
+	}
+	s.run(t, fleetCanary, nil, "watch-reconcile", "watch-1").want(t, "offline", fleetWaits)
+	got := s.settled(t, fleetController, "op-cut").want(t, "unknown", fleetStops)
+	if got.Restoration != nil || got.Now.System != controller.Desired || !got.Now.Healthy {
+		t.Errorf("a partition led to a restoration: %+v", got)
+	}
+	s.wantEffects(t, map[string]int{"switch controller": 1})
+	s.remove(t, "offline-controller")
+	s.run(t, fleetCanary, nil, "watch-reconcile", "watch-1").want(t, "reconciled", 0)
+}
+
+func fleetWatchRequired(t *testing.T, s *fleetSite) {
+	_, controller := s.ready(t)
+	s.write(t, "", "receiver-down")
+	op := s.operation(fleetController, "op-alone", controller, fleetHealthy)
+	s.arm(t, op).want(t, "refused", fleetStops).because(t, "receiver")
+	s.run(t, fleetController, op, "switch")
+	s.settled(t, fleetController, "op-alone").want(t, "refused", fleetStops).because(t, "watch")
+	op = s.operation(fleetController, "op-bare", controller, fleetHealthy)
+	delete(op, "supervised")
+	s.run(t, fleetController, op, "switch").want(t, "refused", fleetStops).because(t, "supervised")
+	s.wantEffects(t, map[string]int{"switch": 0})
+	s.remove(t, "receiver-down")
+	// An incident that the inbox already has is not raised a second time.
+	s.write(t, "release-7/controller", "inbox")
+	s.write(t, "1", fleetController, "probe-health")
+	op = s.operation(fleetController, "op-reported", controller, fleetHealthy)
+	s.arm(t, op).want(t, "armed", 0)
+	s.run(t, fleetController, op, "switch")
+	s.settled(t, fleetController, "op-reported").want(t, "failed", fleetStops)
+	s.alerted(t).want(t, "transferred", 0)
+	if alerts := s.received(t, "alert"); len(alerts) != 0 {
+		t.Errorf("a second page for a known incident: %v", alerts)
+	}
+}
