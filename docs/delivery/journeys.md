@@ -69,6 +69,18 @@ Each row changes a cause in the journeys above. Assert both the durable account 
 | J11 · Uncertain publication | Lose the reply after the first of two destinations changes; restart the controller | Shipper inspects actual targets before acting. No repeated first effect, no premature Release or Delivered. Reconcile only the remaining authorized work. An unknowable outcome stays visible. |
 | J12 · Delivery gap | Publication succeeds but a required device observation is missing; later observation contradicts the Blueprint | Director records uncertainty and waits without spending. Route a demonstrated defect to its Engineer. Verify the corrected Release before Delivered. A regression reported after Delivered creates no new mandate. |
 
+## Environment reuse and concurrent verification
+
+- `TestDeliveryReleaseInputs` approves the exact shipped activation inputs after Delivered,
+  restarts the daemon and replays the grant. A second Design on a documentation-only descendant
+  runs a capture using the new inputs. The closed Design remains idle. `TestDeliveryTrustChange`
+  checks that an unapproved edit still stops execution until the owner approves it.
+- `TestDeliveryReviewDuringVerification` returns blocked with a committed repair and partial
+  evidence. One Director handoff survives restart without an automatic retry. After an explicit
+  retry on that commit, the fixture holds a Candidate check open across Discovery and Materiality. The Review waits with the operation ID visible. Releasing the check admits the
+  same Review to publication and fulfillment. `TestCandidateVerificationFailure` and
+  `TestCandidateVerificationSuperseded` exercise failed and outdated results at the controller.
+
 ## Acceptance of the implementation
 
 For each journey record its test name, first meaningful failure, passing result and known limits. Test lower-level
@@ -90,9 +102,9 @@ The original single-Reviewer journeys explicitly select that contract. The new f
 | TestConvergencePackets | A large correction previously went to a single Reviewer. | Two packets with identical instructions cover the corrections. The lead receives both summaries and reopens one group. A third Discovery is refused. |
 | TestBoundedClean | Base v0.88.2 sent one Candidate decision prompt instead of discovery. | Five independent returns, zero Findings, one Materiality decision, zero Review commands and one installation. Both CLI examples work. Restart and replay after Delivered cause no work. |
 | TestBoundedDefect | Same base failure. With two distinct blockers a first implementation sent two correction notices and then failed fulfillment because closure left a correction open. | Three IDs at one anchor yield two material blockers with no extra verifier and a duplicate link. One notice, one correction, one closure and both retests on the new revision. Only that revision ships. |
-| TestBoundedNoDeadline | Advancing the clock used to stop discovery. | Outstanding investigations finish and acceptance still requires all returns. |
+| TestBoundedNoDeadline | Advancing the clock used to stop discovery. | Outstanding investigations finish. Materiality resolves an early coverage question with evidence after all returns. |
 | TestBoundedLegacyHandoff | The corrected Candidate returned to the Director after exhausting discovery. | Reject a third pass. Route a specific regression and verify just the correction, its delta and one assignment. |
-| TestBoundedRecovery | Restart control passed on first run. | Discovery history survives restart, a blocked investigation prevents acceptance and ordinary retry fails. One risk grant authorizes a final pass. A third pass fails. |
+| TestBoundedRecovery | Restart control passed on first run. | Discovery history survives restart. Materiality assesses a blocked report. An essential gap prevents acceptance and ordinary retry fails. One risk grant repeats just the missing investigation. A third pass fails. |
 | TestBoundedSupersession | Amendment control passed on first run. | Replacement cannot substitute a Candidate mid-pass. Amendment retires all four investigators. No stale acceptance or Release. |
 | TestBoundedAssembly | The accountable decision could not route the combined defect to the contributor. | Contributor corrects, assembler reassembles. A remaining defect contradicting acceptance blocks Release and goes to the Director. |
 | TestBoundedExperiment | Materiality could only trigger a verifier for every retained claim. | One source inquiry and one direct measurement request share an experiment. Accept only after adjudication. A gap prevents acceptance. |

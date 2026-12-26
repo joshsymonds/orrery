@@ -73,8 +73,7 @@ func (s *state) finishMateriality(r *v1.Review, t *v1.ReviewTask, now time.Time)
 		s.finalTask(r, closure, now)
 		return
 	}
-	r.Sealed = now.UnixMilli()
-	r.Conclusion = v1.Conclusion_CONCLUSION_ACCEPTED
+	s.recordApproval(r, now.UnixMilli())
 	s.offer(k)
 }
 

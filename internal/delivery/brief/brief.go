@@ -123,13 +123,7 @@ func (p *page) director(v view) {
 	}
 	p.line("Work authorized", authorized)
 	p.destinations(a.GetDestinations())
-	changes := make([]string, 0, len(v.d.GetChanges()))
-	for _, c := range v.d.GetChanges() {
-		id := c.GetCommission().GetId()
-		changes = append(changes, facts(id, c.GetPhase(), at("candidate ", c.GetCandidate()),
-			returned(v.last(Engineer, v1.SubjectKind_SUBJECT_KIND_CHANGE, id))))
-	}
-	p.list("Change", changes)
+	p.changes(v)
 	candidates := make([]string, 0, len(v.d.GetCandidates()))
 	for _, c := range v.d.GetCandidates() {
 		id := c.GetSubmission().GetId()
@@ -151,6 +145,22 @@ func (p *page) director(v view) {
 	p.list("Release", releases)
 	p.sharedDestinations(v.d, nil)
 	p.findings(v, nil)
+}
+
+// Keep blocked handoffs visible even when newer commissions fill the index.
+func (p *page) changes(v view) {
+	var changes, blocked []string
+	for _, c := range v.d.GetChanges() {
+		id := c.GetCommission().GetId()
+		last := v.last(Engineer, v1.SubjectKind_SUBJECT_KIND_CHANGE, id)
+		entry := facts(id, c.GetPhase(), at("candidate ", c.GetCandidate()), returned(last))
+		if last.GetStatus() == "blocked" && last.Id == c.Engineer {
+			blocked = append(blocked, entry)
+		} else {
+			changes = append(changes, entry)
+		}
+	}
+	p.list("Change", append(changes, blocked...))
 }
 
 func (p *page) engineer(v view) {

@@ -124,21 +124,24 @@ func TestBoundedClean(t *testing.T) {
 	if strings.Contains(history, "green") || strings.Contains(history, "before") {
 		t.Fatal("Discovery saw Engineer captures")
 	}
-	for _, part := range []string{"source", "search"} {
+	for _, read := range []struct{ part, id, want string }{
+		{"source", "list", "echo"}, {"search", "echo", "echo"},
+		{"files", "", "list"}, {"patch", "list", "echo"},
+	} {
 		result := peers[1].run(
 			t,
 			fields{
 				"tool": "delivery_inspect",
 				"input": fields{
 					"designId": "list",
-					"part":     part,
-					"id":       map[string]string{"source": "list", "search": "echo"}[part],
+					"part":     read.part,
+					"id":       read.id,
 				},
 			},
 			true,
 		)
-		if !strings.Contains(result, "echo") {
-			t.Fatalf("no frozen source %s", result)
+		if !strings.Contains(result, read.want) {
+			t.Fatalf("no frozen %s: %s", read.part, result)
 		}
 	}
 	for _, r := range peers {
@@ -341,7 +344,7 @@ func TestBoundedNoDeadline(t *testing.T) {
 	daemon := p.startOrreryd(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	peers := wave(t, p, p.repair(t))
-	peers[0].finish(t, "done", "checked")
+	peers[0].finish(t, "blocked", "Missing baseline behavior for empty output")
 	p.returned(t, peers[0].Session)
 	if err := driver.Advance(2 * time.Hour); err != nil {
 		t.Fatal(err)
@@ -349,7 +352,12 @@ func TestBoundedNoDeadline(t *testing.T) {
 	for _, peer := range peers[1:] {
 		peer.finish(t, "done", "verified")
 	}
-	p.next(t, "Reviewer", "materiality").finish(t, "done", "independent verification")
+	judge := p.next(t, "Reviewer", "materiality")
+	judge.act(t, "covered", "verdict", fields{
+		"finding": "coverage/" + peers[0].Session, "result": "dismiss",
+		"evidence": "The empty list example demonstrates the required output", "rating": reviewRating(),
+	})
+	judge.finish(t, "done", "independent verification")
 	reviewWork(t, p, p.fulfill(t, p.ship(t)), map[string]int{"discovery": 5, "materiality": 1})
 }
 
@@ -367,6 +375,27 @@ func TestBoundedRecovery(t *testing.T) {
 	for _, r := range peers[2:] {
 		r.finish(t, "done", "checks hold")
 	}
+	assessGap := func(peer *deliveryPeer) {
+		t.Helper()
+		judge := p.next(t, "Reviewer", "materiality")
+		key := "coverage/" + peer.Session
+		if !strings.Contains(judge.Prompt, key) || !strings.Contains(judge.Prompt, "missing") {
+			t.Fatal("missing assignment evidence", judge.Prompt)
+		}
+		judge.act(
+			t,
+			"assess-"+peer.Session,
+			"verdict",
+			fields{
+				"finding":  key,
+				"result":   "gap",
+				"evidence": "concurrent output unverified",
+				"rating":   reviewRating(),
+			},
+		)
+		judge.finish(t, "done", "Still missing concurrent output evidence")
+	}
+	assessGap(peers[1])
 	d := p.next(t, "Director", "Review incomplete")
 	after := p.inspect(t, 0).Design.Reviews[0]
 	if before.Deadline != after.Deadline || before.Remaining != after.Remaining || after.Gap == "" {
@@ -388,9 +417,13 @@ func TestBoundedRecovery(t *testing.T) {
 	)
 	d.finish(t, "done", "authorized")
 	p.returned(t, d.Session)
-	for _, r := range wave(t, p, rev) {
-		r.finish(t, "blocked", "still missing")
+	retry := p.next(t, "Reviewer", "discovery")
+	if !strings.Contains(retry.Prompt, rev) ||
+		!strings.Contains(retry.Prompt, "required evidence absent for concurrent output") {
+		t.Fatal("missing focused recovery context", retry.Prompt)
 	}
+	retry.finish(t, "blocked", "still missing")
+	assessGap(retry)
 	p.next(t, "Director", "Review incomplete")
 	code, _ := p.request(
 		t,
@@ -406,7 +439,7 @@ func TestBoundedRecovery(t *testing.T) {
 		t.Fatal("third pass")
 	}
 	s := p.inspect(t, 0).Design
-	reviewWork(t, p, s, map[string]int{"discovery": 10})
+	reviewWork(t, p, s, map[string]int{"discovery": 6, "materiality": 2})
 	if len(s.Reviews) != 2 || s.Reviews[1].Remaining != 0 ||
 		s.Reviews[1].Deadline != 0 ||
 		len(s.Releases) > 0 {

@@ -144,6 +144,12 @@ explicitly. Test clusters use a 256 MiB WAL checkpoint target. The running
 controller's database settings are unchanged.
 
 The launcher records its effective settings and scratch selection on stderr.
+On failure it repeats the settings with starting memory headroom and the host's
+CPU, I/O and memory pressure during the batch. Linux PSI counts microseconds
+when at least one task stalled. These host totals cannot identify the cause.
+The summary names failed and timed-out tests and gives wall time, CPU time
+and the recorded coverage CPU baseline for failed packages and the slowest pass.
+Compare like runs. A focused run may exercise only part of the baseline.
 The fixture locks a private, marked directory through postmaster exit.
 Later runs reclaim abandoned, unlocked fixture directories after checking
 ownership and process state. Unmarked directories remain untouched.

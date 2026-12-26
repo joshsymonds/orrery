@@ -45,7 +45,17 @@ func (c *Controller) holdPreparation(s *state, a *v1.CommandAttempt, r *receipt,
 	st := s.Environment.Status
 	assess(st, waiting, why, a.Id, c.now().UnixMilli())
 	st.Condition.Name = readyCondition
-	s.notify(owner, environmentPart, fmt.Sprintf("%s: %s", a.Id, why))
+	var held []string
+	for _, i := range s.Invocations {
+		if i.State == queued && projectRole(i) && (key == "" || i.Base == key) {
+			held = append(held, i.Role+" "+i.Subject.GetId())
+		}
+	}
+	s.notify(
+		owner,
+		environmentPart,
+		fmt.Sprintf("%s: %s. Waiting in %s: %s", a.Id, why, s.id, strings.Join(held, ", ")),
+	)
 	if a.Subject.GetKind() == candidateKind && key != "" {
 		if k := s.candidate(a.Subject.Id); s.current(k) {
 			if ch := s.change(k.Assembler); ch != nil {

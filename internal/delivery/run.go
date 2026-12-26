@@ -793,7 +793,7 @@ func (s *state) recordOutcome(i *v1.Invocation) {
 		}
 		switch i.Status {
 		case accepted:
-			r.Conclusion = v1.Conclusion_CONCLUSION_ACCEPTED
+			s.recordApproval(r, 0)
 		case changesRequested:
 			r.Conclusion = v1.Conclusion_CONCLUSION_CHANGES_REQUESTED
 		case inconclusive:

@@ -409,9 +409,8 @@ func (c *Controller) teardown(ctx context.Context, s *state, a *v1.CommandAttemp
 		return
 	}
 	c.dropTemporary(a)
-	if a.Candidate != "" ||
-		slices.Contains([]string{baseCapture, hostedOrigin, artifactOrigin, shippingOrigin}, a.Origin) ||
-		j.Prepare {
+	disposable := []string{baseCapture, requiredCapture, hostedOrigin, artifactOrigin, shippingOrigin}
+	if a.Candidate != "" || slices.Contains(disposable, a.Origin) || j.Prepare {
 		eraseFiles(j.Dir, c.spool(a))
 		c.cleanup(ctx, s.agreement().Repository, j.Dir)
 	}

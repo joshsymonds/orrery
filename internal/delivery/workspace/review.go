@@ -141,19 +141,24 @@ func writeRanges(out *strings.Builder, data map[string]string, refs []*v1.Source
 
 // Previously accepted inputs remain available as interface context. A path
 // differing from the accepted input belongs to the new assembly delta.
-func excludeAccepted(ctx context.Context, repo string, base, head map[string]treeEntry, accepted []string) error {
+func excludeAccepted(
+	ctx context.Context,
+	repo string,
+	base, head, guard map[string]treeEntry,
+	accepted []string,
+) error {
 	for _, rev := range accepted {
 		prior, err := tree(ctx, repo, rev)
 		if err != nil {
 			return err
 		}
 		for name, file := range head {
-			if file == prior[name] {
+			if file == prior[name] && (guard == nil || guard[name] == base[name]) {
 				base[name] = file
 			}
 		}
 		for name := range base {
-			if head[name].blob == "" && prior[name].blob == "" {
+			if head[name].blob == "" && prior[name].blob == "" && (guard == nil || guard[name] == base[name]) {
 				delete(base, name)
 			}
 		}

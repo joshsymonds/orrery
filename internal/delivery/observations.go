@@ -39,11 +39,15 @@ func (c *Controller) observe(
 			a.Release,
 		), ""
 	case a.Revision != "":
-		if i.Role != engineer || a.Revision != s.agreement().Base {
-			return denied("select the agreed base for comparison")
+		k, err := s.captureCandidate(i, a.Revision)
+		if err != nil {
+			return err
 		}
 		origin, revision = baseCapture, a.Revision
 		version = s.Environment.GetVersion()
+		if k != nil {
+			origin, sub, revision = requiredCapture, subject(candidateKind, k.Submission.Id), k.Revision
+		}
 	}
 	host, failure := c.captureHost(s, i, a)
 	if failure != nil {

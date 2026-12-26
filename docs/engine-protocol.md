@@ -429,12 +429,23 @@ and Observations. Its `verdict` can link duplicates with `sameAs`, decide the di
 a specific investigation. Only the experimental Engineer can `capture` during Review. The accountable
 decision can stage `correct`. The controller checks each action against current authority.
 
+Reviewers can page through the frozen comparison with `delivery_inspect`. The whole `diff` preview
+can stop at 64 KiB and its summary at 200 files.
+
+- Start with `{"designId":"d","part":"files"}`. Each line in `diff` gives a Git status, a tab and
+  a path ID. Renames appear as deletion and addition. Copy the ID exactly, including percent escapes.
+- Use `{"designId":"d","part":"patch","id":"docs/a%20file"}` for that path's Git patch, including
+  removed lines and deleted files. Both reads use the assigned Candidate and its base.
+- Each page holds up to 16 KiB in `diff`. Repeat the same request with the returned `cursor` as an
+  integer until it is absent. Start each new lookup without a cursor. Concatenate patch pages
+  directly, since a line may cross pages. Git binary patches stay encoded.
+
 In an ordinary held conversation `stepmcp.WithDesigns` adds `delivery_submit` and `delivery_inspect` to the
 full table shared by MCP and `orrery tool`. These use the `Designs` service's `SubmitDesigns` and `ReadDesign`
 RPCs. The step server omits both. See the [operator guide](delivery/operator.md#from-a-conversation)
 for the decision and receipt contract. The controller verifies the session independently of the table.
 
-A delivery session's table is `stepmcp.NewDeliveryTable`, which `cmd/orrery.newToolTable` builds when `ORRERY_SESSION` is a delivery session id (`protocol.DeliverySession`). It holds `delivery_act` and `delivery_inspect` and no step or cron tool. The Director also gets `delivery_submit` for the assigned Design. Both `orrery mcp` and `orrery mcp --step` serve the role tools with stage-specific Review guidance or the text of `internal/stepmcp/delivery_instructions.txt`. Act and inspect each make one call of the `orrery.engine.v1.Delivery` service, `Act` or `Inspect`. The arguments are the request in protobuf's JSON form and the result is the response in the same form (`stepmcp.CallDelivery`). The input schemas are read from the request messages and closed at every depth (`stepmcp.requestSchema`). `delivery_act` takes `operationId`, `designId`, `generation` and exactly one action, which its schema states as `minProperties` and `maxProperties`, because the Claude API refuses `oneOf` at the root of a tool's schema. `delivery_inspect` takes `designId` and a `part` of the record: `index`, `agreement`, `work`, `observations`, `findings`, `history`, `diff` `releases`, `shipping` or `acceptance` (`stepmcp.checkAct`, `stepmcp.checkInspect`). A call that lacks one of these, or holds an unknown field, is a tool error and sends nothing. The service judges everything else, including the role's authority. An `Unavailable` answer is retried with the same request.
+A delivery session's table is `stepmcp.NewDeliveryTable`, which `cmd/orrery.newToolTable` builds when `ORRERY_SESSION` is a delivery session id (`protocol.DeliverySession`). It holds `delivery_act` and `delivery_inspect` and no step or cron tool. The Director also gets `delivery_submit` for the assigned Design. Both `orrery mcp` and `orrery mcp --step` serve the role tools with stage-specific Review guidance or the text of `internal/stepmcp/delivery_instructions.txt`. Act and inspect each make one call of the `orrery.engine.v1.Delivery` service, `Act` or `Inspect`. The arguments are the request in protobuf's JSON form and the result is the response in the same form (`stepmcp.CallDelivery`). The input schemas are read from the request messages and closed at every depth (`stepmcp.requestSchema`). `delivery_act` takes `operationId`, `designId`, `generation` and exactly one action, which its schema states as `minProperties` and `maxProperties`, because the Claude API refuses `oneOf` at the root of a tool's schema. `delivery_inspect` takes `designId` and a `part` offered to that role, such as `index`, `agreement`, `work`, `observations`, `findings`, `history`, `diff`, `releases`, `shipping`, `acceptance` or, for Reviewers, `files` and `patch` (`stepmcp.checkAct`, `stepmcp.checkInspect`). A call that lacks one of these, or holds an unknown field, is a tool error and sends nothing. The service judges everything else, including the role's authority. An `Unavailable` answer is retried with the same request.
 
 
 For [shipping across Designs](delivery/shipping.md) `delivery_act` adds `relate` for a Director or an

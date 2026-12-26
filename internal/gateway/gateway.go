@@ -15,12 +15,17 @@ import (
 	"sync/atomic"
 	"time"
 
+	"golang.org/x/sync/semaphore"
+
 	"github.com/joshsymonds/orrery/internal/accountroute"
 	"github.com/joshsymonds/orrery/internal/gateway/awssig"
 	"github.com/joshsymonds/orrery/internal/ledger"
 	"github.com/joshsymonds/orrery/internal/llmroutes"
 	"github.com/joshsymonds/orrery/internal/store"
 )
+
+// DefaultCapacity limits simultaneous upstream requests across proxy and model endpoints.
+const DefaultCapacity = 34
 
 // DefaultListen is the address the gateway listens on when it is given none.
 const DefaultListen = "127.0.0.1:4110"
@@ -135,8 +140,8 @@ type Config struct {
 	// https://bedrock-runtime.<region>.amazonaws.com.
 	BedrockEndpoint func(region string) string
 
-	// Capacity is how many requests the gateway serves at once; a request past it is refused with 503. Zero means
-	// DefaultCapacity. A negative capacity is refused.
+	// Capacity limits concurrent upstream requests. Additional requests wait in order until admitted or canceled.
+	// Zero means DefaultCapacity. A negative capacity is refused.
 	Capacity int
 }
 
@@ -181,8 +186,8 @@ type Gateway struct {
 	// its own mutex, and it is reset whenever a request finds a newer snapshot than the one it was filled from.
 	directories sessionDirectories
 
-	// admission holds one permit for each request being served, so that no more than its capacity, Config.Capacity, are.
-	admission chan struct{}
+	// Both paths take one permit per request from the same FIFO wait list.
+	admission *semaphore.Weighted
 
 	// awsCredentials exports the credentials a sigv4 seat signs with. Nil refuses every sigv4 request.
 	awsCredentials func(ctx context.Context, profile string) (awssig.Credentials, error)
@@ -251,7 +256,7 @@ func New(cfg Config) (*Gateway, error) {
 		seatFingerprints: map[string]string{},
 		clock:            clock,
 		interval:         interval,
-		admission:        make(chan struct{}, capacity),
+		admission:        semaphore.NewWeighted(int64(capacity)),
 		readingsReader:   cfg.Readings,
 		failovers:        map[string]accountroute.Failover{},
 
@@ -285,11 +290,10 @@ func (g *Gateway) Handler() http.Handler {
 			return
 		}
 
-		if !g.tryAdmission() {
-			g.refuseOverload(w, r)
+		if err := g.admission.Acquire(r.Context(), 1); err != nil {
 			return
 		}
-		defer g.releaseAdmission()
+		defer g.admission.Release(1)
 
 		g.serveModels(w, r, route)
 	})

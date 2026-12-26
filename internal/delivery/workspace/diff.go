@@ -27,7 +27,8 @@ func Diff(ctx context.Context, repo, base, head string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	out, err := readDiff(ctx, repo, from, to)
+	out, err := readDiff(ctx, repo, 0, "diff-tree", "-r", "-M", "--patch", "--stat=240,200,200",
+		"--stat-graph-width=10", "--no-color", "--ignore-submodules=none", from, to)
 	if err != nil {
 		return "", fmt.Errorf("diff %s %s: %w", from, to, err)
 	}
@@ -35,7 +36,12 @@ func Diff(ctx context.Context, repo, base, head string) (string, error) {
 	if len(text) <= DiffLimit {
 		return text, nil
 	}
-	note := fmt.Sprintf("[truncated at %d bytes; run git diff %s %s -- PATH for the rest]\n", DiffLimit, from, to)
+	note := fmt.Sprintf(
+		"[truncated at %d bytes, comparing %s to %s. Reviewers can inspect files and patch.]\n",
+		DiffLimit,
+		from,
+		to,
+	)
 	end := DiffLimit - len(note)
 	for !utf8.RuneStart(text[end]) {
 		end--
@@ -48,12 +54,11 @@ func Diff(ctx context.Context, repo, base, head string) (string, error) {
 
 // readDiff reads git's diff and stops git once it has written more than DiffLimit, so an enormous diff is never held in
 // memory. diff-tree runs no external diff program or text conversion a repository configures, unlike git diff.
-func readDiff(ctx context.Context, repo, from, to string) (string, error) {
+func readDiff(ctx context.Context, repo string, cursor int64, args ...string) (string, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	//nolint:gosec // git runs with argv and no shell, and both revisions are resolved commit ids.
-	cmd := exec.CommandContext(ctx, "git", "-C", repo, "diff-tree", "-r", "-M", "--patch", "--stat=240,200,200",
-		"--stat-graph-width=10", "--no-color", "--ignore-submodules=none", from, to)
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", repo}, args...)...)
 	cmd.Env = environment()
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
@@ -64,12 +69,16 @@ func readDiff(ctx context.Context, repo, from, to string) (string, error) {
 	if err = cmd.Start(); err != nil {
 		return "", fmt.Errorf("start git: %w", err)
 	}
-	out, readErr := io.ReadAll(io.LimitReader(stdout, DiffLimit+1))
+	_, readErr := io.CopyN(io.Discard, stdout, cursor)
+	var out []byte
+	if readErr == nil {
+		out, readErr = io.ReadAll(io.LimitReader(stdout, DiffLimit+1))
+	}
 	truncated := len(out) > DiffLimit
 	if truncated || readErr != nil {
 		cancel()
 	}
-	if err = cmd.Wait(); err != nil && !truncated {
+	if err = cmd.Wait(); err != nil && !truncated && readErr == nil {
 		return "", fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
 	}
 	if readErr != nil {

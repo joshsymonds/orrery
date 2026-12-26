@@ -164,7 +164,7 @@ func TestDeliverySchemasConstrainTheirChoices(t *testing.T) {
 		"findings",
 		"history",
 		"diff",
-		"releases", "shipping", "source", "search",
+		"releases", "shipping", "source", "search", "files", "patch",
 		"attempt",
 		"batch",
 		"environment",
@@ -269,6 +269,34 @@ func resolveLocalSchemas(t *testing.T, root, obj map[string]any) {
 			obj[key] = target
 		} else {
 			resolveLocalSchemas(t, root, nested)
+		}
+	}
+}
+
+func TestReviewDiffInputs(t *testing.T) {
+	t.Parallel()
+	for _, req := range []*v1.InspectRequest{
+		{DesignId: "d", Part: "files"}, {DesignId: "d", Part: "patch", Id: "a%20b", Cursor: 1024},
+	} {
+		if err := checkInspect(req); err != nil {
+			t.Error(err)
+		}
+	}
+	for _, role := range []string{"Reviewer", "discovery", "materiality", "closure", "Engineer"} {
+		raw, err := requestSchema(&v1.InspectRequest{}, role)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var inspect choiceSchema
+		if err := json.Unmarshal(raw, &inspect); err != nil {
+			t.Fatal(err)
+		}
+		for _, part := range []string{"files", "patch"} {
+			_, cursor := inspect.Properties["cursor"]
+			offered := slices.Contains(inspect.Properties["part"].Enum, part)
+			if offered != (role != "Engineer") || offered && !cursor {
+				t.Errorf("%s %s offered=%t cursor=%t", role, part, offered, cursor)
+			}
 		}
 	}
 }

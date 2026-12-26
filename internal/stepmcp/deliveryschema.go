@@ -323,9 +323,9 @@ func releaseField(role, name string) bool {
 
 func reviewField(role, name string) bool {
 	switch name {
-	case captureField, "await", "cursor":
+	case captureField, "await":
 		return role == experimentRole
-	case operationField, "generation", "designId", partField, "id":
+	case operationField, "generation", "designId", partField, "id", "cursor":
 		return true
 	case discoveryRole:
 		return role == closureRole

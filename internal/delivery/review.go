@@ -24,6 +24,7 @@ const (
 	correctClaim     = "correct"
 	convergence      = "convergence"
 	claimGap         = "gap"
+	dismissClaim     = "dismiss"
 	planning         = "planning"
 	mapping          = "mapping"
 	discovery        = "discovery"
@@ -123,6 +124,9 @@ func (s *state) authorizeDiscovery(g *v1.DiscoveryGrant, now time.Time) error {
 		if _, passes := s.priorReview(id); passes >= maxPasses {
 			return stale("discovery allowance spent")
 		}
+	}
+	if s.resumeCoverage(last, capture.Summary(g.Risk), now) {
+		return nil
 	}
 	s.beginReview(k, submitter, capture.Summary(g.Risk), now)
 	if last.Stage == planning && len(last.Discovered) == 0 && len(last.Prior) > 0 {
@@ -236,10 +240,16 @@ func (c *Controller) plan(ctx context.Context, s *state, r *v1.Review) {
 			}
 		}
 	}
-	plan, err := workspace.Plan(
+	base, err := s.reviewBase(ctx, r)
+	if err != nil {
+		s.incomplete(r, capture.Summary(err.Error()), c.now())
+		return
+	}
+	plan, err := workspace.PlanAssembly(
 		ctx,
 		a.Repository,
 		k.Submission.Base,
+		base,
 		k.Revision,
 		primaryTokens,
 		overlap,
@@ -248,6 +258,7 @@ func (c *Controller) plan(ctx context.Context, s *state, r *v1.Review) {
 		s.incomplete(r, "assembly: "+capture.Summary(err.Error()), c.now())
 		return
 	}
+	markReviewBase(plan, k.Submission.Base, base)
 	r.Plan = plan
 	if len(plan.Groups) > 1 {
 		r.Stage = mapping
@@ -378,10 +389,15 @@ func completeTask(i *v1.Invocation) bool {
 	if i.Stopped || t.Sealed == 0 || i.Fault != "" || strings.TrimSpace(i.Summary) == "" {
 		return false
 	}
+	if t.Stage == discovery {
+		// A sealed partial report still carries evidence. Materiality
+		// must resolve its coverage question before acceptance.
+		return i.Status == done || i.Status == blocked
+	}
 	if t.Stage == decision || t.Stage == closure {
 		return i.Status != ""
 	}
-	return i.Status == done && (t.Stage == discovery || len(t.Verdicts) == len(t.Claims))
+	return i.Status == done && len(t.Verdicts) == len(t.Claims)
 }
 
 func (s *state) reconcileClaims(r *v1.Review) {
@@ -391,6 +407,9 @@ func (s *state) reconcileClaims(r *v1.Review) {
 		f := s.finding(id)
 		key := [3]string{f.Claim.Failure, f.Claim.Anchor, f.Claim.Reproduce}
 		if first := seen[key]; first != "" {
+			if f.DuplicateOf == first {
+				continue
+			}
 			f.DuplicateOf = first
 			f.Dispositions = append(
 				f.Dispositions,
@@ -402,6 +421,7 @@ func (s *state) reconcileClaims(r *v1.Review) {
 		ids = append(ids, id)
 	}
 
+	ids = append(ids, s.coverageQuestions(r)...)
 	r.Stage = materiality
 	s.task(r, "judge impact, likelihood, reach and reversibility", nil, ids)
 }
@@ -409,6 +429,12 @@ func (s *state) reconcileClaims(r *v1.Review) {
 // Materiality is sufficient to route a supported counterexample. Only an
 // explicit question commissions additional investigation.
 func (s *state) adjudicate(r *v1.Review, t *v1.ReviewTask, now time.Time) {
+	for _, v := range t.Verdicts {
+		if v.Result == claimGap && coverageQuestion(v.Finding) {
+			s.incomplete(r, "unresolved "+v.Finding+": "+v.Evidence, now)
+			return
+		}
+	}
 	if !s.groupFindings(t) {
 		s.incomplete(r, "invalid materiality group", now)
 		return
@@ -452,8 +478,7 @@ func (s *state) conclude(r *v1.Review, i *v1.Invocation, now time.Time) {
 		return
 	}
 	if i.Status == accepted && closureSatisfied(r, i.ReviewTask) {
-		r.Conclusion = v1.Conclusion_CONCLUSION_ACCEPTED
-		r.Sealed = now.UnixMilli()
+		s.recordApproval(r, now.UnixMilli())
 		for _, id := range r.Blockers {
 			f := s.finding(id)
 			f.Dispositions = append(
@@ -500,6 +525,8 @@ func (c *Controller) progress(ctx context.Context, s *state, r *v1.Review) bool 
 		return false
 	case r.Stage == planning:
 		c.plan(ctx, s, r)
+	case r.Stage == awaitingVerification:
+		return s.finishVerification(r, now)
 	case r.Stage == waitingChecks:
 		// Pre-upgrade waits resume the accountable decision without assuming acceptance.
 		s.finalTask(r, s.invocation(r.Execution).ReviewTask.Stage, now)

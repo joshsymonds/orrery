@@ -253,7 +253,7 @@ func (o *gatewayOutput) String() string {
 // the status and the body of the answer. It fails the test when the request cannot be made.
 func postGatewayMessages(t *testing.T, addr string) (int, string) {
 	t.Helper()
-	status, body, err := postMessages(t.Context(), addr)
+	status, body, err := postMessages(t.Context(), addr, nil)
 	if err != nil {
 		t.Fatalf("%v", err)
 	}

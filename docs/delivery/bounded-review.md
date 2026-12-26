@@ -26,6 +26,12 @@ packaged TypeScript compiler for JavaScript and TypeScript. It resolves reposito
 including tests and aliases, without executing project code. An unchanged caller of a removed
 contract can supply shared evidence from the base. Names, vocabulary and file stems create no links.
 
+When the Candidate merged its integration branch after agreement, compare against the verified
+imported commit. Freeze that comparison in the plan for recovery, the diff preview and paged
+`files` and `patch` reads. Unrelated upstream paths need no independent packet. Dependencies
+still supply shared evidence. Fall back to the agreed base on ambiguous ancestry, a possible
+hidden contribution or a resolution that would disappear. The acceptance base stays unchanged.
+
 Match strongly connected declarations, pack the resulting clusters and refine placements back down
 to individual declarations. Compare several levels of clustering by group count and the cost of
 repeating source across boundaries. Target 64,000 primary tokens, estimated at three bytes per token.
@@ -76,7 +82,7 @@ Each stage closes before the next starts. The allowed handoffs are as follows.
 | Stage | Assignment and return | Consumer |
 |---|---|---|
 | Mapping | For multiple groups one independent Reviewer inspects the architecture, primary and shared ranges, resolved crossings and omissions. Return a coverage assessment and zero or more distinct behavioral questions. | Each extra investigation needs a gap explaining why group coverage is insufficient and one selected primary range for each of at least two groups. Invalid plans stop before discovery. |
-| Discovery | Five independent assignments per group cover conformance, rigidity, specified protective controls and their tests, performance, and test parsimony. Specialists cover visible interactions. Only an explicit question from mapping adds an investigator with selected code from all named groups. Each may submit zero or more factual claims with failure, source anchor, reproduction, preliminary rating and an optional proposed experiment. Return blocked for essential coverage gaps. | The controller links identical failure, anchor and reproduction triples, retaining every Finding ID. |
+| Discovery | Five independent assignments per group cover conformance, rigidity, specified protective controls and their tests, performance, and test parsimony. Specialists cover their primary ranges and visible interactions. Shared ranges and the wider agreement provide context. Only an explicit question from mapping adds an investigator with selected code from all named groups. Each may submit zero or more factual claims with failure, source anchor, reproduction, preliminary rating and an optional proposed experiment. Return blocked with only the essential gap in the assigned scope. | The controller links identical failure, anchor and reproduction triples, retaining every Finding ID. |
 | Materiality | Consolidate equivalent counterexamples with `sameAs`, retaining every ID and distinct failure condition. Judge credibility, impact and uncertainty using the source and relevant prior evidence. Inspect `observations` for summaries and select an ID for the full result and command manifest. | Independently rate each claim. Use `correct` for supported useful fixes and `dismiss` with evidence for trivial, refuted or speculative reports. Record an essential unresolved `gap` when progress is impossible. |
 | Optional investigation | Only when the answer could change a disposition, ask a precise question with competing outcomes. Use `investigate` for a focused independent source trace or `observe` for a runtime measurement. | A source investigator may report a trace, refutation, gap or the need for a measurement. No automatic verifier runs for a blocker. |
 | Experiment | One fresh experimental Engineer receives the wave of runtime questions. Consolidate compatible probes and share builds in a separate Candidate checkout. Use synchronous `capture` and cite a completed operation ID for each observed claim. | One receipt may answer several questions. Only this assignment can run commands during Review. Run captures sequentially. Missing essential measurements leave Review incomplete. |
@@ -87,7 +93,10 @@ Each stage closes before the next starts. The allowed handoffs are as follows.
 
 Discovery and Materiality each rate impact, frequency, reach and persistence on a 1–3 scale.
 Inspect `findings` for preliminary ratings and `work` for independent verdicts. The controller
-withholds preliminary scores and Discovery summaries from Materiality. Scores support comparison.
+withholds preliminary scores and successful Discovery summaries from Materiality.
+A sealed blocked report preserves its claims and contributes a separate `coverage/<assignment>`
+question. Materiality must explicitly dismiss it with evidence of coverage or immateriality,
+or record an essential gap. Coverage questions cannot become corrections or duplicates. Scores support comparison.
 The model decides significance without a numerical threshold or category bonus.
 
 When a correction invalidates previous coverage, the lead can name a concrete risk and the affected
@@ -112,7 +121,11 @@ An amendment or Director recommission supersedes the old subject. Late results r
 A Director or owner may authorize one final discovery after an inconclusive Review, naming the Candidate
 and concrete remaining risk. After interrupted verification the grant reuses sealed work on the
 same Candidate and returns outstanding material questions together for adjudication. No third discovery pass is available.
-A grant after interruption preserves completed packets and replaces missing work on the same Candidate.
+A grant after interruption preserves completed packets and individually recorded claims and
+replaces missing work on the same Candidate. A grant after Materiality reports essential
+coverage gaps spends the remaining pass on just those assignments, then consolidates all the
+evidence again. An older Review stopped on complete blocked reports can proceed directly to
+Materiality on a grant.
 An interrupted Closure can resume even after both Discovery passes. When a new Candidate supersedes
 an unfinished Closure, its explicit recovery includes both corrections from the last reviewed revision
 and outstanding Director-routed Findings. No recovery grants acceptance.

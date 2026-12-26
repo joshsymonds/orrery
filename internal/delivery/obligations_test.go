@@ -1,11 +1,19 @@
 package delivery
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
-	"github.com/joshsymonds/orrery/internal/protocol"
+	"google.golang.org/protobuf/proto"
 
+	"github.com/joshsymonds/orrery/internal/delivery/brief"
+	"github.com/joshsymonds/orrery/internal/delivery/workspace"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 func sampleState() *state {
@@ -28,6 +36,89 @@ func TestReplacementRetiresQueuedResponsibility(t *testing.T) {
 	s.assign(ch, "replacement")
 	if first.State == queued {
 		t.Fatal("superseded work still pending")
+	}
+}
+
+func TestBlockedEngineerHandoff(t *testing.T) {
+	s := sampleState()
+	ch := &v1.Change{Commission: &v1.Commission{Id: "render"}, Generation: 1, Candidate: "fixed"}
+	s.Changes = []*v1.Change{ch}
+	// Newer Changes fill the ordinary brief before the first Engineer returns.
+	for _, id := range strings.Fields("one two three four five six seven eight") {
+		s.Changes = append(s.Changes, &v1.Change{Commission: &v1.Commission{Id: id}, Generation: 1})
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	repo := t.TempDir()
+	roleGit(t, repo, "init", "-q")
+	roleGit(t, repo, "config", "user.name", "Example")
+	roleGit(t, repo, "config", "user.email", "test@example.test")
+	roleGit(t, repo, "commit", "--allow-empty", "-qm", "base")
+	s.agreement().Repository = repo
+	s.agreement().Base = strings.TrimSpace(roleGit(t, repo, "rev-parse", "HEAD"))
+	ch.Commission.Owned = []string{"list"}
+	s.assign(ch, "commission")
+	e := s.invocation(ch.Engineer)
+	e.State, e.Workspace = running, filepath.Join(t.TempDir(), "work")
+	if err := workspace.Checkout(t.Context(), repo, e.Workspace, e.Base); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(e.Workspace, "list"), []byte("[]"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	roleGit(t, e.Workspace, "add", "list")
+	roleGit(t, e.Workspace, "commit", "-qm", "render")
+	head := strings.TrimSpace(roleGit(t, e.Workspace, "rev-parse", "HEAD"))
+	s.Observations = []*v1.Observation{{Id: "partial", Actor: e.Id, Revision: head}}
+	s.Candidates = []*v1.Candidate{{
+		Submission: &v1.Submission{Id: "fixed", Changes: []string{"render"}}, Revision: head, Generation: 1,
+	}}
+	r := s.enqueue(reviewer, "candidate", head, subject(candidateKind, "fixed"))
+	r.State = running
+	s.Reviews = []*v1.Review{{Candidate: "fixed", Generation: 1, Execution: r.Id}}
+	const summary = "Focused checks passed. Load check timed out. Cause unclear. Need idle capacity."
+	row := store.StepRow{End: "returned", Status: blocked,
+		Result: `{"status":"blocked","summary":"` + summary + `"}`}
+	if err := s.recordReturn(t.Context(), e, row); err != nil {
+		t.Fatal(err)
+	}
+	c := &Controller{now: time.Now}
+	c.end(t.Context(), s, e, row)
+	if len(s.Invocations) != 3 || s.Invocations[2].Role != director || len(s.Notices) != 0 {
+		t.Fatal("expected one Director handoff", s.Invocations, s.Notices)
+	}
+	if err := workspace.Remove(t.Context(), repo, e.Workspace); err != nil {
+		t.Fatal(err)
+	}
+	data, err := proto.Marshal(s.Design)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s = sampleState()
+	if err := proto.Unmarshal(data, s.Design); err != nil {
+		t.Fatal(err)
+	}
+	if s.Changes[0].Phase != blocked || s.Changes[0].Revision != head ||
+		s.Observations[0].Revision != head || !s.current(s.Candidates[0]) ||
+		s.accepted(s.Candidates[0]) || s.invocation(r.Id).State != running {
+		t.Fatal("handoff lost work, interrupted Review or certified a blocked Candidate", s.Design)
+	}
+	d := s.Invocations[2]
+	prompt := brief.Prompt(s.Design, d)
+	if strings.Count(prompt, summary) != 1 || !strings.Contains(prompt, "retained "+head) {
+		t.Fatal("Director lost the blocked return", prompt)
+	}
+	// A Director ending the turn does not itself repeat the work.
+	c.end(t.Context(), s, d, store.StepRow{End: "returned"})
+	if len(s.Invocations) != 3 || s.Changes[0].Engineer != e.Id {
+		t.Fatal("reissued without a decision")
+	}
+	// After capacity returns, an explicit retry keeps the commit and Review.
+	if err := s.retry(e.Id); err != nil {
+		t.Fatal(err)
+	}
+	if s.retry(e.Id) == nil || len(s.Invocations) != 4 || s.Invocations[3].Base != head || len(s.Reviews) != 1 {
+		t.Fatal("lost or duplicated resumed work", s.Invocations)
 	}
 }
 

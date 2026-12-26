@@ -617,3 +617,103 @@ func TestDeliveryLostBinding(t *testing.T) {
 		t.Fatal("silently rebound")
 	}
 }
+
+func TestDeliveryReleaseInputs(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	p.agree(t)
+	p.control(t, "profile", "environment", fields{"activate": "host", "inputs": []string{"list"}})
+	e := p.direct(t, "")
+	revision := e.commit(t, "sed -i 's/:-null/-/' list")
+	e.act(t, "submit", "submit", fields{"id": "fixed"})
+	e.finish(t, "ready", "Repaired empty list")
+	p.accept(t)
+	p.fulfill(t, p.ship(t))
+
+	trust := fields{"activate": "reuse-release", "approvedRevision": revision}
+	p.control(t, "trust-release", "environment", trust)
+	before := p.inspect(t, 0)
+	wantExit(t, daemon.stop(t), 0)
+	daemon = p.startOrreryd(t, true)
+	p.control(t, "trust-release", "environment", trust)
+	if after := p.inspect(t, 0); after.Version != before.Version || after.Design.Delivered == nil {
+		t.Fatal("grant replay changed the closed Design")
+	}
+
+	p.git(t, "checkout", "--detach", revision)
+	stepReadoptWrite(t, filepath.Join(p.repo, "README"), "Updated usage")
+	p.git(t, "add", "README")
+	p.git(t, "commit", "-qm", "Documentation only")
+	a := p.agreement()
+	a["designId"], a["operationId"], a["base"] = "second", "agree-second", p.git(t, "rev-parse", "HEAD")
+	if code, body := p.request(t, "Agree", a); code != 200 {
+		t.Fatal(body)
+	}
+	d := p.next(t, "Director", "agreement")
+	d.design = "second"
+	d.act(t, "work", "commission", orderedChange("render", "list"))
+	d.finish(t, "done", "Commissioned")
+	next := p.next(t, "Engineer", "commission")
+	next.design = "second"
+	next.example(t, "check", []string{"./list"}, 0, "[]")
+}
+
+func TestDeliveryReviewDuringVerification(t *testing.T) {
+	p := boundedProject(t)
+	held := p.holdFirstCheck(t)
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	e := p.direct(t, "")
+	revision := e.commit(t, "sed -i 's/:-null/-/' list")
+	e.example(t, "empty", []string{"./list"}, 0, "[]")
+	const uncertainty = "Cannot finish the load check here. Cause unknown. Need a quiet host."
+	e.finish(t, "blocked", uncertainty)
+	d := p.next(t, "Director", "Engineer blocked")
+	if strings.Count(d.Prompt, uncertainty) != 1 || !strings.Contains(d.Prompt, revision) {
+		t.Fatal("lost the handoff", d.Prompt)
+	}
+	d.finish(t, "done", "Wait for the owner to restore capacity")
+	p.returned(t, d.Session)
+	wantExit(t, daemon.stop(t), 0)
+	daemon = p.startOrreryd(t, true)
+	afterRestart := p.inspect(t, 0).Design
+	if len(afterRestart.Invocations) != 3 || observed(t, afterRestart, "empty").Revision != revision ||
+		afterRestart.Changes[0].Revision != revision || len(afterRestart.Reviews) != 0 {
+		t.Fatal("lost progress, retried or certified blocked work")
+	}
+	p.control(t, "capacity-restored", "retry", e.Session)
+	e = p.next(t, "Engineer", "retry")
+	if got := e.run(t, fields{"argv": []string{"git", "rev-parse", "HEAD"}}, true); got != revision {
+		t.Fatalf("retry on %q, want %q", got, revision)
+	}
+	e.act(t, "submit", "submit", fields{"id": "fixed"})
+	e.act(t, "slow", "capture", fields{"revision": "fixed", "async": true, "argv": []string{"./check"}})
+	guard, stop := waittest.Guard(t)
+	defer stop()
+	select {
+	case conn := <-held:
+		defer conn.Close()
+		e.finish(t, "ready", "Empty output passed. Full check still running.")
+		for _, peer := range wave(t, p, revision) {
+			peer.finish(t, "done", "Examples hold")
+		}
+		judge := p.next(t, "Reviewer", "materiality")
+		judge.finish(t, "done", "Covered")
+		state := p.until(t, func(s *v1.Design) bool {
+			r := s.Reviews[0]
+			return r.Stage == "awaiting_verification" || r.Sealed != 0
+		})
+		if r := state.Reviews[0]; r.Conclusion != 0 || !strings.Contains(r.Gap, "slow") || len(state.Releases) != 0 {
+			t.Fatal("Review bypassed pending verification", r)
+		}
+		conn.Close()
+		after := p.fulfill(t, p.ship(t))
+		if len(after.Reviews) != 1 || after.Reviews[0].Execution != judge.Session ||
+			observed(t, after, "slow").Revision != revision {
+			t.Fatal("verification lost the independent Review or revision")
+		}
+	case <-guard:
+		t.Fatal("verification did not start")
+	}
+}

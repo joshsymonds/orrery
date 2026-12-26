@@ -74,6 +74,9 @@ check "a binary at the top of the checkout is package ." "$(cut -d' ' -f1 "$reco
 
 # Run a recorded batch against a synthetic host. Fake only the kernel
 # readings and go, so the command sees the wrapper's real flags and root.
+mkdir -p "$root/proc/pressure" "$root/tree/testdata"
+echo "module example.test/project" >"$root/tree/go.mod"
+printf '{"internal/fake": 2.5, "internal/peer": 4.5}\n' >"$root/tree/testdata/test-budget.json"
 mkdir -p "$root/bin" "$root/shm" "$root/proc/self" "$root/cg/slice/test"
 printf '0::/slice/test\n' >"$root/proc/self/cgroup"
 printf 'max\n' >"$root/cg/slice/test/memory.max"
@@ -88,6 +91,18 @@ check "large package builds stay within the fixture budget" "$(pgtest_parallelis
 cat >"$root/bin/go" <<'EOF'
 #!/bin/sh
 printf '%s | %s\n' "${ORRERY_TEST_PG_TMPDIR-unset}" "$*"
+if [ -n "${FAKE_PROC:-}" ]; then
+    printf 'some avg10=0 total=12500\n' >"$FAKE_PROC/proc/pressure/cpu"
+    printf 'internal/peer 4.000\ninternal/fake 5.000\n' >>"$ORRERY_TEST_CPU_FILE"
+    printf 'ok  \texample.test/project/internal/peer\t120.0s\n'
+    if [ -z "${ORRERY_TEST_PG_TMPDIR:-}" ]; then
+        printf 'panic: test timed out after 8m0s\n\trunning tests:\n\t\tTestLoad (1m0s)\n\t\tTestLoad/a (30s)\n\n'
+        printf '%070000d\n' 0
+    else
+        printf '%s\n' '--- FAIL: TestResult (0.01s)' '    got 0, want 1'
+    fi
+    printf 'FAIL\texample.test/project/internal/fake\t480.1s\nFAIL\texample.test/project/internal/other [build failed]\nFAIL\n'
+fi
 exit "${FAKE_EXIT:-0}"
 EOF
 export REAL_STAT
@@ -189,8 +204,28 @@ printf '%s\n' "$((20 << 30))" >"$root/cg/slice/memory.max"
 printf '%s\n' "$((5 << 30))" >"$root/cg/slice/memory.current"
 check "ancestor cgroup headroom below demand" "$(batch)" "$fallback"
 diagnostic "hard limit" 8 8 /tmp memory.max
+failed_run() {
+    printf 'some avg10=0 total=10000\n' >"$root/proc/pressure/cpu"
+    local rc=0
+    printf 'internal/other 1.000\n' >"$root/failure.record"
+    batch FAKE_PROC="$root" FAKE_EXIT=17 ORRERY_TEST_CPU_FILE="$root/failure.record" >"$root/stdout" || rc=$?
+    check "no stale CPU from previous batch" "$(grep -c 'internal/other wall=unknown cpu_s=unknown' "$root/stderr")" 1
+    check "other package timing" "$(grep -c 'internal/peer wall=120.0s cpu_s=4.000 baseline_cpu_s=4.5' "$root/stderr")" 1
+    check "failed batch exit" "$rc" 17
+    check "host pressure during batch" "$(grep -c 'cpu=2500 io=unknown memory=unknown' "$root/stderr")" 1
+    check "CPU time against recorded baseline" "$(grep -c 'internal/fake .*cpu_s=5.000 baseline_cpu_s=2.5' "$root/stderr")" 1
+}
+failed_run
+check "constrained memory" "$(grep -c 'MemAvailable_MiB=32768 cgroup_headroom_MiB=15360' "$root/stderr")" 1
+check "timeout names survive a long stack dump" "$(grep -c 'TestLoad' "$root/stderr")" 2
+check "original stack dump preserved" "$(grep -c '^000000' "$root/stdout")" 1
 printf '%s\n' "$((4 << 30))" >"$root/cg/slice/memory.current"
 check "sufficient cgroup headroom" "$(batch)" "$root/shm | test -p=8 -parallel=8 -timeout=8m -race ./pkg"
+failed_run
+check "healthy memory" "$(grep -c 'MemAvailable_MiB=32768 cgroup_headroom_MiB=16384' "$root/stderr")" 1
+check "assertion keeps its evidence" "$(grep -c 'got 0, want 1' "$root/stdout")" 1
+check "failed test named" "$(grep -c 'FAIL: TestResult' "$root/stderr")" 1
+check "no spurious timeout" "$(grep -c 'timed out' "$root/stderr")" 0
 printf '%s\n' "$((19 << 30))" >"$root/cg/slice/memory.high"
 check "ancestor high below demand" "$(batch)" "$fallback"
 diagnostic "throttle limit" 8 8 /tmp memory.high
