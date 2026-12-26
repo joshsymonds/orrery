@@ -13,19 +13,36 @@ import (
 	"time"
 )
 
-// supervisorRequest is what the fleet's supervisor writes to the one command that a host has configured.
-type supervisorRequest struct {
+// probed is what a request and its verdict have in common.
+type probed struct {
 	Phase     string `json:"phase"`
 	Operation string `json:"operation"`
 	Host      string `json:"host"`
 	Package   string `json:"package"`
 	Revision  string `json:"revision"`
-	Since     int64  `json:"since,omitempty"`
 	Deadline  int64  `json:"deadline"`
 }
 
+// predecessor is what the supervisor of a later host knows of the switch before its own.
+type predecessor struct {
+	Host      string `json:"host"`
+	Operation string `json:"operation"`
+	Outcome   string `json:"outcome"`
+	Settled   int64  `json:"settled"`
+	Seen      int64  `json:"seen"`
+}
+
+// supervisorRequest is what the fleet's supervisor writes to the one command that a host has configured.
+type supervisorRequest struct {
+	probed
+
+	Rollout string        `json:"rollout"`
+	Since   int64         `json:"since"`
+	After   []predecessor `json:"after"`
+}
+
 type supervisorVerdict struct {
-	supervisorRequest
+	probed
 
 	Outcome  string `json:"outcome"`
 	Detail   string `json:"detail"`
@@ -36,9 +53,21 @@ type supervisorVerdict struct {
 func (f *probeFleet) request(phase, operation, host, build string) supervisorRequest {
 	now := time.Now()
 	return supervisorRequest{
-		Phase: phase, Operation: operation, Host: host, Package: f.packages[build], Revision: build,
-		Since: now.UnixMilli(), Deadline: now.Add(2 * time.Minute).UnixMilli(),
+		probed: probed{
+			Phase: phase, Operation: operation, Host: host, Package: f.packages[build], Revision: build,
+			Deadline: now.Add(2 * time.Minute).UnixMilli(),
+		},
+		Rollout: "rollout-1", Since: now.UnixMilli(), After: []predecessor{},
 	}
+}
+
+// following asks for the controller's baseline after a healthy operation of the canary.
+func (f *probeFleet) following(operation, canary string) supervisorRequest {
+	q := f.request("baseline", operation, testHost, shippedBuild)
+	q.After = []predecessor{{
+		Host: probeCanary, Operation: canary, Outcome: "healthy", Settled: q.Since, Seen: q.Since,
+	}}
+	return q
 }
 
 // supervisorCommand is the command each host has configured. The canary's reaches the controller's host over a stand-in
@@ -78,9 +107,7 @@ func (f *probeFleet) ask(t *testing.T, q supervisorRequest, env ...string) (v su
 	if err = json.Unmarshal(out, &v); err != nil {
 		return v, fmt.Sprintf("%v: %s", err, out)
 	}
-	echoed := q
-	echoed.Since = 0
-	if v.supervisorRequest != echoed || v.Observed < q.Since || v.Observed > q.Deadline {
+	if v.probed != q.probed || v.Observed < q.Since || v.Observed > q.Deadline {
 		return v, fmt.Sprintf("another request's verdict: %s", out)
 	}
 	return v, ""
@@ -184,16 +211,22 @@ func TestProbeSupervised(t *testing.T) {
 	later := base
 	later.Deadline += 60_000
 	f.missing(t, later, "another request")
-	f.missing(t, f.request("baseline", "controller-1", testHost, shippedBuild), "needs a canary that passed")
+	f.missing(t, f.following("controller-1", "canary-1"), "needs a canary that passed")
 
-	// The switched canary fails. The other host's operation hears of it as a failure.
+	// The switched canary fails. The other host's operation hears of it as a failure, whatever
+	// it was told.
 	f.replaceCanary(t, shippedBuild)
 	mend := f.breakRemote(t)
 	broken := f.request("health", "canary-1", probeCanary, shippedBuild)
 	failed := f.settles(t, broken, "failed", "remote command "+probeCanary)
-	f.answers(t, f.request("baseline", "controller-1", testHost, shippedBuild), "failed",
+	f.answers(t, f.following("controller-1", "canary-1"), "failed",
 		"canary-1", fmt.Sprint(failed.Observed), "remote command "+probeCanary)
 	mend()
+	// To verify again is another window. The old failure does not answer it, and it does not change the old answer.
+	f.settles(t, f.request("health", "canary-1", probeCanary, shippedBuild), "passed")
+	if again := f.answers(t, broken, "failed"); again != failed {
+		t.Fatalf("the first window's answer changed: %+v, then %+v", failed, again)
+	}
 
 	// Restored is about the software from before the switch, and passes only when what failed after it works again.
 	f.missing(t, f.request("restored", "canary-1", probeCanary, shippedBuild), "ran before")
@@ -236,7 +269,17 @@ func TestProbeSupervised(t *testing.T) {
 
 	// The controller's operation has another identity. It takes the canary's evidence from this rollout's record alone.
 	id, dir := f.working(t, "local", "")
-	before := f.request("baseline", "controller-2", testHost, shippedBuild)
+	before := f.following("controller-2", "canary-4")
+	for why, change := range map[string]func(*supervisorRequest){
+		"after must name":              func(q *supervisorRequest) { q.After = nil },
+		"none for operation canary-2":  func(q *supervisorRequest) { q.After[0].Operation = "canary-2" },
+		"none for operation canary-4":  func(q *supervisorRequest) { q.Rollout = "rollout-2" },
+		"is unknown to its supervisor": func(q *supervisorRequest) { q.After[0].Outcome = "unknown" },
+	} {
+		q := f.following("controller-2", "canary-4")
+		change(&q)
+		f.missing(t, q, why)
+	}
 	f.withPlan(t, "unrelated", nil, func() { f.missing(t, before, "needs a canary that passed") })
 	f.withPlan(t, "records", fields{"revision": nextBuild}, func() {
 		f.record = filepath.Join(f.root, "records")
@@ -250,6 +293,7 @@ func TestProbeSupervised(t *testing.T) {
 	if took := time.Now().UnixMilli() - health.Since; took > 10_000 {
 		t.Fatalf("a look at a stopped controller took %d ms", took)
 	}
+	f.missing(t, f.request("health", "controller-2", testHost, shippedBuild), "another request")
 	f.startController(t, shippedBuild)
 	healthy := f.settles(t, health, "passed", "outstanding", id)
 	// The reply was lost and the supervisor restarted. The snapshot is still the one from before the switch.
@@ -290,7 +334,7 @@ func (f *probeFleet) sent(t *testing.T, phase, operation string) int {
 		t.Fatal(err)
 	}
 	for _, attempt := range record.Phases[phase] {
-		if attempt.Name == operation {
+		if strings.HasPrefix(attempt.Name, operation+"@") {
 			return len(attempt.Commands)
 		}
 	}

@@ -217,7 +217,7 @@ func TestProbeLostHolder(t *testing.T) {
 	f.settles(t, f.request("health", "canary-1", probeCanary, shippedBuild), "passed")
 	id, dir := f.working(t, "local", "")
 	kept, _ := f.working(t, "kept", "")
-	f.settles(t, f.request("baseline", "controller-1", testHost, shippedBuild), "passed")
+	f.settles(t, f.following("controller-1", "canary-1"), "passed")
 
 	f.stopController(t)
 	pid := holderPID(t, filepath.Join(filepath.Dir(f.dbPath), "holders", id))
@@ -236,6 +236,10 @@ func TestProbeLostHolder(t *testing.T) {
 	lost := f.settles(t, health, "failed", "sessions", id, "lost")
 	if again := f.answers(t, health, "failed"); again != lost {
 		t.Fatalf("a known loss must keep its original observation: %+v, then %+v", lost, again)
+	}
+	verified := f.settles(t, f.request("health", "controller-1", testHost, shippedBuild), "failed", "sessions", id)
+	if verified.Observed <= lost.Observed {
+		t.Fatalf("a new window was answered with the old observation: %+v, then %+v", lost, verified)
 	}
 	for _, attempt := range []string{"first", "first", "second"} {
 		report := f.probe(t, "controller", "--attempt", attempt)

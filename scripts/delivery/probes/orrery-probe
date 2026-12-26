@@ -44,6 +44,8 @@ SWITCHED = {"canary-restored": "canary", "controller-restored": "controller"}
 SUPERVISED = {"canary": {"baseline": "baseline", "health": "canary", "restored": "canary-restored"},
               "controller": {"baseline": "snapshot", "health": "controller", "restored": "controller-restored"}}
 ECHOED = {"phase": str, "operation": str, "host": str, "package": str, "revision": str, "deadline": int}
+# What makes two requests the same one. A supervisor that restarts repeats all of it.
+ASKED = ECHOED | {"rollout": str, "since": int}
 # A host that was not heard for this long is offline to the controller (fleetctl.OfflineAfter).
 HEARD_WITHIN = 60
 LOST_STATES = ("lost", "interrupted", "failed")
@@ -722,52 +724,85 @@ def decide(record, phase, attempt, once=False):
 
 
 def supervise(record, request):
-    """Answer the supervisor of one host's switch. Its operation names the attempt, so asking again finds it."""
+    """Answer the supervisor of one host's switch. An attempt belongs to one request, so asking again finds it."""
     if not isinstance(request, dict) or any(not isinstance(request.get(key), kind) or not request[key]
-                                            for key, kind in (ECHOED | {"since": int}).items()):
-        raise Refused(f"a request holds {', '.join(ECHOED)} and since")
-    asked, operation, plan = {key: request[key] for key in ECHOED}, request["operation"], record.data["plan"]
+                                            for key, kind in ASKED.items()):
+        raise Refused(f"a request holds {', '.join(ASKED)}")
+    asked, plan = {key: request[key] for key in ASKED}, record.data["plan"]
     role = next((role for role in SUPERVISED if plan[role] == request["host"]), None)
     if role is None or request["phase"] not in SUPERVISED[role]:
         raise Refused(f"{request['host']} is neither the canary nor the controller of the plan, or has no such phase")
     phase, deadline = SUPERVISED[role][request["phase"]], request["deadline"] / 1000
-    attempt = next((a for a in record.data["phases"].get(phase, []) if a["name"] == operation), None)
+    known = predecessor(record, request) if phase == "snapshot" else ""
+    mine = [a for a in record.data["phases"].get(phase, []) if belongs(a, request)]
+    attempt = next((a for a in mine if a["request"] == asked), None)
     if attempt is None:
-        begins(record, role, phase, request)
+        begins(record, phase, request, mine)
         if time.time() >= deadline:
             raise Refused("the deadline passed before anything was seen")
         # The supervisor's clock may be ahead of this one. Nothing seen before since would count.
         time.sleep(max(0, min(request["since"] / 1000, deadline) - time.time()))
-        prior = record.data["phases"].get(RESTS_ON[phase], [None])[-1]
-        if phase == "snapshot" and prior and prior["verdict"] == FAIL:
-            # The other host's failure is known, so this operation must not wait for it as if it were missing.
-            return answer(asked, FAIL, f"the canary failed in operation {prior['name']}, observed at "
-                          f"{milliseconds(prior['observed'])}: {explain(prior)}", time.time())
-        attempt = record.attempt(phase, operation, deadline, request=asked)
-    if attempt.get("request") != asked:
-        raise Refused(f"another request already used operation {operation} for this phase")
-    if attempt["verdict"] == UNKNOWN and time.time() < deadline:
-        attempt = record.attempt(phase, operation, deadline)
+        if known:
+            return answer(asked, FAIL, known, time.time())
+    name = f"{request['operation']}@{request['since']}"
+    if attempt is None or attempt["verdict"] == UNKNOWN and time.time() < deadline:
+        attempt = record.attempt(phase, name, deadline, request=asked)
         decide(record, phase, attempt, once=True)
     if "observed" not in attempt:
         raise Refused("the deadline passed before anything was seen")
     detail = explain(attempt)
     if phase in SWITCHED:
-        detail = "; ".join(filter(None, [restoration(attempt, request["host"]), detail]))
+        detail = "; ".join([restoration(attempt, request["host"]), detail])
     return answer(asked, attempt["verdict"], detail, attempt["observed"])
 
 
-def begins(record, role, phase, request):
-    """A new attempt is about the software that the trusted plan or the operation's own baseline names."""
+def belongs(attempt, request):
+    """Whether an attempt was made for the operation of this request, in the same rollout."""
+    asked = attempt.get("request", {})
+    return all(asked.get(key) == request[key] for key in ("operation", "rollout"))
+
+
+def predecessor(record, request):
+    """Say how the canary failed, or nothing when it passed. The supervisor's account and this record must agree on it.
+
+    A known failure is an answer, so the controller's operation does not wait for it as if it were missing.
+    """
+    canary, after = record.data["plan"]["canary"], request.get("after")
+    told = [e for e in after if isinstance(e, dict) and e.get("host") == canary] if isinstance(after, list) else []
+    if len(told) != 1:
+        raise Refused(f"after must name the one operation of {canary} that came before")
+    operation = told[0].get("operation")
+    attempt = record.data["phases"].get("canary", [None])[-1]
+    if attempt is None or not belongs(attempt, dict(request, operation=operation)):
+        raise Refused(f"the snapshot needs a canary that passed: this record has none for operation {operation}")
+    if attempt["verdict"] == FAIL:
+        return f"the canary failed in operation {operation}, observed at {milliseconds(attempt['observed'])}: {explain(attempt)}"
+    if attempt["verdict"] != PASS or told[0].get("outcome") != "healthy":
+        raise Refused(f"the snapshot needs a canary that passed: operation {operation} is {told[0].get('outcome')} to its "
+                      f"supervisor and {attempt['verdict']} here")
+    return ""
+
+
+def begins(record, phase, request, mine):
+    """A new attempt is about the software that the trusted plan or the operation's own baseline names.
+
+    Only health may be asked again, to verify in a window of its own. A window that is still open cannot be traded for a
+    later one, since that would extend the wait.
+    """
+    if mine:
+        last = mine[-1]
+        open_still = last["verdict"] == UNKNOWN and time.time() < last["deadline"]
+        if request["phase"] != "health" or open_still or request["since"] <= last["request"]["since"]:
+            raise Refused(f"another request already used operation {request['operation']} for this phase")
     want = record.data["plan"]["hosts"][request["host"]]
     allowed, source = {(want["package"], want["revision"])}, "is not the plan's"
     before = RESTS_ON[phase]
     if request["phase"] != "baseline":
-        prior = record.data["phases"].get(before, [])[-1:]
-        if [(a["name"], a["verdict"]) for a in prior] != [(request["operation"], PASS)]:
+        prior = record.data["phases"].get(before, [None])[-1]
+        if prior is None or not belongs(prior, request) or prior["verdict"] != PASS:
             raise Refused(f"{phase} needs a {before} that passed in operation {request['operation']}")
         if phase in SWITCHED:
-            allowed = {came_from(c["identity"]) for c in prior[0]["claims"]
+            allowed = {came_from(c["identity"]) for c in prior["claims"]
                        if c["name"].startswith(f"process {request['host']}/")}
             source = "is not what ran before the switch"
     if allowed != {(request["package"], request["revision"])}:
@@ -780,7 +815,8 @@ def milliseconds(seconds):
 
 def answer(asked, verdict, detail, observed):
     outcome = {PASS: "passed", FAIL: "failed", UNKNOWN: "unknown"}[verdict]
-    print(json.dumps(dict(asked, outcome=outcome, detail=detail, observed=milliseconds(observed))))
+    echoed = {key: asked[key] for key in ECHOED}
+    print(json.dumps(dict(echoed, outcome=outcome, detail=detail, observed=milliseconds(observed))))
     return 0
 
 
