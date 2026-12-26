@@ -255,6 +255,15 @@ func (s *state) remember(r *v1.Release) {
 	}
 	kept := &v1.Release{Candidate: r.Candidate}
 	resume(kept, r)
+	// A shared receipt of a dissolved combination has no pause of its own. A pause that the member's Release had stays
+	// until its Shipper decides about it.
+	if earlier := s.record.Withdrawn[r.Candidate]; earlier != nil {
+		for _, at := range earlier.Reassessing {
+			if !slices.Contains(kept.Reassessing, at) {
+				kept.Reassessing = append(kept.Reassessing, at)
+			}
+		}
+	}
 	s.record.Withdrawn[r.Candidate] = kept
 }
 

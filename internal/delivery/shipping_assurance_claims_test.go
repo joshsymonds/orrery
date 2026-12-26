@@ -50,3 +50,19 @@ func TestResumedReleaseWaitsForClaimsAgain(t *testing.T) {
 		t.Fatalf("a step without requirements waits: %v", got)
 	}
 }
+
+// A combination that dissolves hands back a shared receipt of its member. That
+// receipt has no pause of its own, and it must not erase the pause that the
+// member's own Release had when it was withdrawn.
+func TestRememberKeepsTheEarlierPause(t *testing.T) {
+	s := &state{record: &v1.DeliveryRecord{}}
+	plan := &v1.ReleasePlan{Outcome: "The list serves"}
+	own := &v1.Release{Candidate: "list-candidate", Plans: []*v1.ReleasePlan{plan}, Reassessing: []string{"fleet"}}
+	s.remember(own)
+	shared := &v1.Release{Candidate: "list-candidate", Host: "notes", Plans: []*v1.ReleasePlan{plan}}
+	s.remember(shared)
+	got := s.record.Withdrawn["list-candidate"]
+	if !slices.Equal(got.GetReassessing(), []string{"fleet"}) {
+		t.Fatalf("the pause of the member's Release was lost: %v", got.GetReassessing())
+	}
+}
