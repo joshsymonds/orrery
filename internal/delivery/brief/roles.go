@@ -15,14 +15,10 @@ const (
 // owner must supply one. A name that is not a role has none either.
 func DefaultProfile(role string) string {
 	switch role {
-	case Director:
+	case Director, Engineer, Reviewer:
 		return "astra-high"
-	case Engineer:
-		return "opus-high"
 	case Implementer:
-		return "haiku-medium"
-	case Reviewer:
-		return "opus-high"
+		return "astra-medium"
 	default:
 		return ""
 	}

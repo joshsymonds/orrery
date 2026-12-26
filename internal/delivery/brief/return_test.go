@@ -114,7 +114,7 @@ func TestParseRefusesMalformedReturns(t *testing.T) {
 
 func TestDefaultProfile(t *testing.T) {
 	for role, want := range map[string]string{
-		"Director": "astra-high", "Engineer": "opus-high", "Implementer": "haiku-medium", "Reviewer": "opus-high",
+		"Director": "astra-high", "Engineer": "astra-high", "Implementer": "astra-medium", "Reviewer": "astra-high",
 		"Shipper": "", "reviewer": "", "Planner": "",
 	} {
 		if got := brief.DefaultProfile(role); got != want {

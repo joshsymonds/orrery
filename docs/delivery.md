@@ -52,9 +52,9 @@ separate Contract, Epic, Task, Lead Engineer, Planner or Orchestrator in this mo
 | Role | Owns | Initial model preference |
 |---|---|---|
 | Director | The owner's intent, Design revisions and clarifications, commissioning Changes, resolving interactions between them and judging fulfillment. | Astra High |
-| Engineer | One Change: investigation, architecture, test strategy, implementation, delegation, integration, demonstration and correction. | Opus High |
-| Implementer | One Assignment: local decisions, focused tests, implementation and an honest account of the result or obstacle. | Haiku Medium |
-| Reviewer | Independent acceptance of the exact assembled Candidate, including interactions, omissions and previously reported defects. | Opus 5.6 High |
+| Engineer | One Change: investigation, architecture, test strategy, implementation, delegation, integration, demonstration and correction. | Astra High |
+| Implementer | One Assignment: local decisions, focused tests, implementation and an honest account of the result or obstacle. | Astra Medium |
+| Reviewer | Independent acceptance of the exact assembled Candidate, including interactions, omissions and previously reported defects. | Astra High |
 | Shipper | Combining compatible work for publication, respecting release authority, reconciling partial effects and establishing the actual Release. | Undecided |
 
 The owner controls scope, priorities, agreement and delegated authority. Initially the Director is the conversational
