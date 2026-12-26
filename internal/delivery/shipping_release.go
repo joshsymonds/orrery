@@ -271,14 +271,17 @@ func (c *Controller) prepareRelease(ctx context.Context, s *state, r *v1.Release
 		!errors.As(err, &refused) {
 		return err
 	}
-	if refused != nil && (policy == nil || !r.Blocked) {
+	if refused != nil && (policy == nil || !r.Blocked || operated(r)) {
 		// The lane wakes this record again when time or a decision allows it.
 		return c.holdRelease(ctx, s, r, refusal(refused), refused.Needs)
 	}
 	if policy != nil {
-		ready, prepareErr := c.planRelease(ctx, s, r, k, policy, refused)
-		if prepareErr != nil || !ready {
-			return prepareErr
+		// Its Shipper plans the operations of a Release that installs no file.
+		if !operated(r) {
+			ready, prepareErr := c.planRelease(ctx, s, r, k, policy, refused)
+			if prepareErr != nil || !ready {
+				return prepareErr
+			}
 		}
 		c.startHosted(s, r, k, policy)
 	}

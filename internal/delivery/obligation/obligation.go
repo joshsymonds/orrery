@@ -6,6 +6,7 @@ package obligation
 import (
 	"cmp"
 	"slices"
+	"strings"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
@@ -29,7 +30,8 @@ const (
 )
 
 // Publishes reports whether a Change's accepted work is owed to an audience. The Design's stated decision governs.
-// Without one, an explicit target does, and otherwise an artifact means that there is something to install.
+// Without one, an explicit target does, and otherwise an artifact means that there is something to install, and the
+// resource of a guarded operation that there is something to change.
 func Publishes(a *v1.AgreeRequest, m *v1.Commission) bool {
 	switch a.GetPublication() {
 	case publish:
@@ -38,7 +40,8 @@ func Publishes(a *v1.AgreeRequest, m *v1.Commission) bool {
 		return false
 	case unstated:
 	}
-	return m.GetTarget() != Accepted && (m.GetTarget() != "" || a.GetArtifact() != "")
+	return m.GetTarget() != Accepted && (m.GetTarget() != "" || a.GetArtifact() != "" ||
+		slices.ContainsFunc(a.GetDestinations(), Guarded))
 }
 
 // Owed reports whether the Design states that publication is owed.
@@ -134,6 +137,12 @@ func Destinations(m *v1.AudienceMember) []string {
 		return m.Destinations
 	}
 	return []string{m.GetTarget()}
+}
+
+// Guarded reports whether a destination names the resource of a guarded operation, such as "service:api", and no file.
+func Guarded(destination string) bool {
+	kind, id, found := strings.Cut(destination, ":")
+	return found && id != "" && kind != "" && !strings.ContainsAny(kind, "/ \t\n")
 }
 
 // Needs reports whether the Design wants a publication attempted at a destination. Until an audience is resolved, only

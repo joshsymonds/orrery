@@ -456,28 +456,42 @@ class Helper:
         return self.inspect(fields(request, "request", ["plan"], ["hosts"]))
 
 
+def guarded(work):
+    """Returns what the work replies, or the refusal in its place."""
+    try:
+        return work()
+    except Invalid as error:
+        return {"outcome": "invalid", "reason": str(error)}
+    except Stop as stop:
+        return {"outcome": "stopped", "reason": str(stop)} | stop.facts
+    except Unreachable as lost:
+        return {"outcome": "unknown", "reason": str(lost)}
+    except Exception as error:  # A full disk or a damaged record can strike after a push, so it settles nothing.
+        return {"outcome": "unknown", "reason": f"{type(error).__name__}: {error}"}
+
+
+def exit_code(reply):
+    outcome = reply.get("outcome") if isinstance(reply, dict) else None
+    return {"stopped": 1, "invalid": 2, "unknown": 75}.get(outcome, 0)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--bindings", required=True, type=pathlib.Path, help="the host's approved bindings")
     parser.add_argument("operation", choices=["source", "pin", "reversal", "publish", "inspect"])
     arguments = parser.parse_args()
-    try:
+
+    def work():
         try:
             bindings, request = json.loads(arguments.bindings.read_text()), json.load(sys.stdin)
         except (OSError, ValueError) as error:
             raise Invalid(f"the bindings or the request cannot be read: {error}") from error
-        reply = Helper(bindings).run(arguments.operation, request)
-    except Invalid as error:
-        reply = {"outcome": "invalid", "reason": str(error)}
-    except Stop as stop:
-        reply = {"outcome": "stopped", "reason": str(stop)} | stop.facts
-    except Unreachable as lost:
-        reply = {"outcome": "unknown", "reason": str(lost)}
-    except Exception as error:  # A full disk or a damaged record can strike after a push, so it settles nothing.
-        reply = {"outcome": "unknown", "reason": f"{type(error).__name__}: {error}"}
+        return Helper(bindings).run(arguments.operation, request)
+
+    reply = guarded(work)
     json.dump(reply, sys.stdout, indent=2)
     print()
-    sys.exit({"stopped": 1, "invalid": 2, "unknown": 75}.get(reply.get("outcome"), 0))
+    sys.exit(exit_code(reply))
 
 
 if __name__ == "__main__":

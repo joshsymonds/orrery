@@ -366,13 +366,14 @@ func validateGrant(a *v1.AgreeRequest) error {
 	if a.Artifact == "." || strings.ContainsRune(a.Artifact, 0) {
 		return invalid("name a repository-relative executable")
 	}
-	if len(a.Destinations) > 0 && (!filepath.IsLocal(a.Artifact) || a.Profiles[shipper] == "") {
+	if len(a.Destinations) > 0 && a.Profiles[shipper] == "" ||
+		slices.ContainsFunc(a.Destinations, isFile) && !filepath.IsLocal(a.Artifact) {
 		return invalid("publication requires a relative artifact and Shipper profile")
 	}
 	seen := map[string]bool{}
 	for _, dest := range a.Destinations {
-		if !filepath.IsAbs(dest) || dest != filepath.Clean(dest) || seen[dest] {
-			return invalid("supply distinct absolute destinations")
+		if seen[dest] || isFile(dest) && (!filepath.IsAbs(dest) || dest != filepath.Clean(dest)) {
+			return invalid("supply distinct absolute destinations, or resources of guarded operations such as service:api")
 		}
 		seen[dest] = true
 	}

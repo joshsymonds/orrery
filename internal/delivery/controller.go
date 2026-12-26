@@ -50,8 +50,8 @@ type Controller struct {
 	commandWake chan struct{}
 	// WorkerScope is the configured systemd-run path, set before Start.
 	WorkerScope string
-	// Integrator prepares the commits that a project publishes, set before Start. Without one, every accepted revision
-	// can be published as it is.
+	// Integrator prepares the commits that a project publishes. New has it run the command of the agreed policy. Another
+	// one is set before Start.
 	Integrator Integrator
 	// Alerts is the owner's alert inbox, set before Start. Without it incidents show in the records only.
 	Alerts     Alerts
@@ -467,7 +467,7 @@ func New(
 	if intervals == nil {
 		intervals = clock.System{}
 	}
-	return &Controller{
+	c := &Controller{
 		db:          db,
 		locks:       make(map[string]*lock),
 		snapshots:   make(map[string]chan struct{}),
@@ -481,6 +481,8 @@ func New(
 		intervals:   intervals,
 		retryScan:   make(chan struct{}, 1),
 	}
+	c.Integrator = agreedIntegrator{c}
+	return c
 }
 
 func (c *Controller) authorize(ctx context.Context, actor string) error {

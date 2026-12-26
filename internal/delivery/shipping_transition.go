@@ -45,7 +45,7 @@ func probing(p *v1.ProposedProbe) rollout.Probe {
 func proposed(m *v1.TransitionProposal) rollout.Transition {
 	t := rollout.Transition{
 		ID: m.Id, Reason: m.Reason, Evidence: m.Evidence, After: m.After, Replaces: m.Replaces, Restores: m.Restores,
-		 Reverses: m.Reverses, DeadlineSeconds: m.DeadlineSeconds, RetrySeconds: m.RetrySeconds,
+		Reverses: m.Reverses, DeadlineSeconds: m.DeadlineSeconds, RetrySeconds: m.RetrySeconds,
 		StartSeconds: m.StartSeconds, Expires: moment(m.Expires),
 	}
 	if m.Apply != nil {
@@ -82,19 +82,20 @@ func routeless(r *v1.Release) bool {
 	return r.GetDiscovery() || len(r.GetDestinations()) == 0 && len(r.GetTransitions()) > 0
 }
 
-// guardedKey reports whether a destination names a resource of a guarded
-// operation, such as "service:api", and no file.
-func guardedKey(destination string) bool {
-	kind, id, found := strings.Cut(destination, ":")
-	return found && id != "" && kind != "" && !strings.ContainsAny(kind, "/ \t\n")
+// operated reports a Release that only guarded operations carry out. It can
+// have a batch, when the policy queues work for the resources it goes to.
+func operated(r *v1.Release) bool {
+	return routeless(r) || len(r.GetDestinations()) > 0 && !slices.ContainsFunc(r.Destinations, isFile)
 }
+
+func isFile(destination string) bool { return !obligation.Guarded(destination) }
 
 // resources lists what the audience needs from guarded operations.
 func (s *state) resources() []string {
 	var out []string
 	for _, m := range obligation.Members(s.Design) {
 		for _, d := range obligation.Destinations(m) {
-			if m.State == v1.AudienceState_AUDIENCE_STATE_REQUIRED && guardedKey(d) && !slices.Contains(out, d) {
+			if m.State == v1.AudienceState_AUDIENCE_STATE_REQUIRED && obligation.Guarded(d) && !slices.Contains(out, d) {
 				out = append(out, d)
 			}
 		}
@@ -103,16 +104,16 @@ func (s *state) resources() []string {
 }
 
 // credit judges a Release of guarded operations by its receipts. It is
-// published once every resource that the audience needs has one. The first
-// write ends its investigation.
+// published once every resource that the audience needs, or that the batch goes
+// to, has one. The first write ends its investigation.
 func (s *state) credit(r *v1.Release) {
-	if !routeless(r) || len(r.Transitions) == 0 || r.Host != "" || !s.owesPublication() || s.closed() {
+	if !operated(r) || len(r.Transitions) == 0 || r.Host != "" || s.closed() {
 		return
 	}
 	if len(r.Attempts) > 0 {
 		r.Discovery = false
 	}
-	if len(obligation.Members(s.Design)) == 0 {
+	if len(r.Destinations) == 0 && (!s.owesPublication() || len(obligation.Members(s.Design)) == 0) {
 		return
 	}
 	published, health := s.share(r, nil)
@@ -131,7 +132,7 @@ func (c *Controller) reportOperations(ctx context.Context, s *state, candidate s
 		return nil
 	}
 	changed := s.answerOperations(r)
-	if k := s.candidate(candidate); routeless(r) && completed(r) && s.publicationOwed(k) &&
+	if k := s.candidate(candidate); operated(r) && completed(r) && s.publicationOwed(k) &&
 		s.invocation(r.Execution).GetState() == ended {
 		s.publicationDone(k)
 		changed = true

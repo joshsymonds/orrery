@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/joshsymonds/orrery/internal/delivery/obligation"
 	"github.com/joshsymonds/orrery/internal/delivery/rollout"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
@@ -131,7 +132,7 @@ func (s *state) surveyOperations(i *v1.ReleaseIncident, r *v1.Release, l *rollou
 		}
 	}
 	for _, e := range r.GetAttempts() {
-		if guardedKey(e.Destination) && latest[e.Destination] == e && e.Confirmed {
+		if obligation.Guarded(e.Destination) && latest[e.Destination] == e && e.Confirmed {
 			if e.Rollback {
 				add(&i.Restored, e.Destination)
 			} else {
@@ -155,7 +156,7 @@ func (s *state) surveyOperations(i *v1.ReleaseIncident, r *v1.Release, l *rollou
 // offerOperation gives an incident of a guarded operation the choices that the
 // owner can make now. What needs another plan is for a Shipper.
 func (s *state) offerOperation(i *v1.ReleaseIncident, r *v1.Release, l *rollout.Ledger) {
-	if i.Condition == incidentAuthority && guardedKey(i.Destination) {
+	if i.Condition == incidentAuthority && obligation.Guarded(i.Destination) {
 		i.Actions = permits(i, l)
 		return
 	}

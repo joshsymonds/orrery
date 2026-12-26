@@ -5,6 +5,8 @@ import (
 	"strings"
 
 	"github.com/joshsymonds/orrery/internal/delivery/obligation"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
 // The delivery roles, spelled as the record and the owner's profiles spell them.
@@ -131,7 +133,11 @@ func (v view) actions() []string {
 			return strings.HasPrefix(a, `{"publish"`) || strings.HasPrefix(a, `{"rollout"`)
 		})
 	}
-	if !obligation.Owed(v.d) || v.i.Discussion || v.i.Role != Director && v.i.Role != Shipper {
+	operates := v.operates()
+	if operates {
+		all = slices.DeleteFunc(all, func(a string) bool { return strings.HasPrefix(a, `{"publish"`) })
+	}
+	if !obligation.Owed(v.d) && !operates || v.i.Discussion || v.i.Role != Director && v.i.Role != Shipper {
 		return all
 	}
 	for n := range all {
@@ -147,6 +153,7 @@ func (v view) actions() []string {
 	}
 	resolved := len(obligation.Members(v.d)) > 0
 	switch {
+	case !obligation.Owed(v.d):
 	case !resolved:
 		all = append(all, `{"audience":{"source":"what established it","members":[{"target":"name",`+
 			`"state":"AUDIENCE_STATE_REQUIRED","destinations":["path or kind:id"]}]}} resolves the audience once and freezes it. `+
@@ -158,6 +165,14 @@ func (v view) actions() []string {
 			`to the audience. List only what changes. A deferred member stays owed.`)
 	}
 	return all
+}
+
+// operates reports a Shipper whose Release installs no file, because the project's own operations carry it out.
+func (v view) operates() bool {
+	return slices.ContainsFunc(v.d.GetReleases(), func(r *v1.Release) bool {
+		return r.Execution == v.i.GetId() && len(r.Destinations) > 0 &&
+			!slices.ContainsFunc(r.Destinations, func(d string) bool { return !obligation.Guarded(d) })
+	})
 }
 
 // roleActions returns the delivery_act actions offered to role, each a complete example followed by what it does.

@@ -182,16 +182,18 @@ func (s *state) share(r *v1.Release, recorded *rollout.State) (published bool, h
 		status := recorded.Status()
 		published, health = status.Released, string(status.Health)
 	}
-	if !s.owesPublication() || len(obligation.Members(s.Design)) == 0 {
+	wanted := s.needed(r.Destinations)
+	switch {
+	case routeless(r):
+		wanted = s.resources()
+	case operated(r) && recorded == nil:
+		// Only the receipts say what became of a batch of guarded operations.
+	case !s.owesPublication() || len(obligation.Members(s.Design)) == 0:
 		return published, health
 	}
 	held, open := map[string]*v1.Effect{}, false
 	for _, e := range r.Attempts {
 		held[e.Destination] = e
-	}
-	wanted := s.needed(r.Destinations)
-	if routeless(r) {
-		wanted = s.resources()
 	}
 	published, health = false, ""
 	for _, d := range wanted {

@@ -383,6 +383,9 @@ func (c *Controller) publish(
 		!slices.Contains(r.Destinations, dest) {
 		return denied("publish only the current accepted Candidate to an authorized destination")
 	}
+	if !isFile(dest) {
+		return invalid("only a guarded operation changes " + dest + "; propose it with transition")
+	}
 	reassessed(r, dest)
 	if planned {
 		return c.publishRollout(ctx, s, r, k, m, out)
@@ -428,7 +431,7 @@ func (c *Controller) publish(
 // installation follows before return. Recheck receipts from earlier runs
 // when relying on them under a fresh grant or on retry.
 func (s *state) confirmed(ctx context.Context, r *v1.Release, execution string) bool {
-	if len(s.record.Rollouts[r.Candidate]) > 0 || routeless(r) {
+	if len(s.record.Rollouts[r.Candidate]) > 0 || operated(r) {
 		return r.Released
 	}
 	latest := map[string]*v1.Effect{}

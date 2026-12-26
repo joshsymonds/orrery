@@ -10,6 +10,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/delivery/assurance"
 	"github.com/joshsymonds/orrery/internal/delivery/knowledge"
+	"github.com/joshsymonds/orrery/internal/delivery/obligation"
 	"github.com/joshsymonds/orrery/internal/delivery/rollout"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
@@ -151,7 +152,7 @@ func (c *Controller) resourceState(
 	case e != nil:
 		return resourceUncertain, e.Uncertainty, nil
 	}
-	if guardedKey(resource) {
+	if obligation.Guarded(resource) {
 		return c.guardedState(ctx, s, r, k, resource)
 	}
 	if !slices.Contains(r.Destinations, resource) {

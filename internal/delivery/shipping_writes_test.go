@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"os"
@@ -121,7 +122,8 @@ func (y *yard) tell(design, op string, i *v1.ShippingInstruction) {
 
 func (y *yard) released(design string) *v1.Release {
 	y.t.Helper()
-	return y.state(design).release(design + "-candidate")
+	s := y.state(design)
+	return cmp.Or(s.release(design+"-candidate"), s.release(design+"-1"))
 }
 
 // singleton has one accepted Design ready to publish to the targets.

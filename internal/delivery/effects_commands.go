@@ -384,26 +384,32 @@ func (h *operations) Run(
 ) (string, capture.Result, error) {
 	execution := "read-" + rand.Text()
 	j := h.job(call, execution, call.Argv(), limit)
-	dir := h.c.spool(j.Attempt)
+	result, err := h.c.runOnce(ctx, j, limit)
+	return execution, result, err
+}
+
+// runOnce runs a command that no record waits for, and drops its spool.
+func (c *Controller) runOnce(ctx context.Context, j *job, limit time.Duration) (capture.Result, error) {
+	dir := c.spool(j.Attempt)
 	if err := holder.PrepareDir(dir); err != nil {
-		return execution, capture.Result{}, fmt.Errorf("prepare command spool: %w", err)
+		return capture.Result{}, fmt.Errorf("prepare command spool: %w", err)
 	}
 	if err := persist(filepath.Join(dir, "request"), j); err != nil {
-		return execution, capture.Result{}, err
+		return capture.Result{}, err
 	}
-	// The receipt is copied to the record of the transition.
-	defer h.c.dropSpool(j.Attempt)
-	limited, cancel := clock.WithTimeout(ctx, h.c.intervals, limit)
+	// The caller copies what it needs of the receipt.
+	defer c.dropSpool(j.Attempt)
+	limited, cancel := clock.WithTimeout(ctx, c.intervals, limit)
 	defer cancel()
-	r, err := h.c.watch(limited, dir, execution, j.Attempt.Host)
+	r, err := c.watch(limited, dir, j.Attempt.Execution, j.Attempt.Host)
 	if err != nil {
 		if stopErr := markOnce(dir, "cancel"); stopErr != nil && !errors.Is(stopErr, os.ErrNotExist) {
 			err = errors.Join(err, stopErr)
 		}
-		return execution, capture.Result{}, err
+		return capture.Result{}, err
 	}
-	h.c.clear(ctx, j)
-	return execution, r.Result, r.unseen()
+	c.clear(ctx, j)
+	return r.Result, r.unseen()
 }
 
 // Report adds an event to the history. A receipt or a health result also

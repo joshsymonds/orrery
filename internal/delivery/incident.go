@@ -391,7 +391,7 @@ func (c *Controller) offer(
 ) {
 	switch i.Condition {
 	case incidentStopped, incidentUnreported:
-		if recorded != nil && !guardedKey(i.Destination) {
+		if recorded != nil && !obligation.Guarded(i.Destination) {
 			c.answers(ctx, s, r, k, i, recorded)
 		}
 	case incidentBlocked:
@@ -402,7 +402,7 @@ func (c *Controller) offer(
 	case incidentUnresolved:
 		i.Actions = append(i.Actions, s.reship(r)...)
 	case incidentAuthority:
-		if !guardedKey(i.Destination) {
+		if !obligation.Guarded(i.Destination) {
 			i.Actions = s.authorize(i, r, k, recorded)
 		}
 	}

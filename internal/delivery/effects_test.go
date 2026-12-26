@@ -137,7 +137,9 @@ func (w *site) overlooked(design string) bool {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	w.edit(design, func(s *state) { s.record.Ledgers[design+"-candidate"] = data })
+	w.edit(design, func(s *state) {
+		s.record.Ledgers[s.Candidates[len(s.Candidates)-1].Submission.Id] = data
+	})
 	return true
 }
 
@@ -248,7 +250,8 @@ func (w *site) launch(ctx context.Context, design string) {
 
 func (w *site) ledgerOf(design string) rollout.Ledger {
 	w.t.Helper()
-	l, err := w.state(design).guarded(design + "-candidate")
+	s := w.state(design)
+	l, err := s.guarded(s.Candidates[len(s.Candidates)-1].Submission.Id)
 	if err != nil {
 		w.t.Fatal(err)
 	}

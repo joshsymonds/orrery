@@ -48,9 +48,6 @@ var errUnprepared = errors.New("the commit to publish is not prepared")
 func (c *Controller) prepare(ctx context.Context, s *state, l *acceptance.Ledger, in acceptance.Inputs,
 	plan acceptance.Plan,
 ) (string, error) {
-	if c.Integrator == nil {
-		return "", nil
-	}
 	p, err := l.Propose(ctx, in, plan)
 	if err != nil || p.Conflict != nil {
 		return "", errors.Join(err)

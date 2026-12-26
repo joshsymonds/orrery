@@ -1246,6 +1246,8 @@ func (c *Controller) conclude(
 	case shared(designs, b, r):
 		b.State, b.Revision = batchReleased, r.Revision
 	case r != nil && !settled(r):
+	case why == "" && operated(r) && len(r.Attempts) > 0:
+		// Its source can be published already. A later base does not take that back.
 	case why != "":
 		b.State, b.Detail = batchDissolved, why
 		l.bar(b, c.now())
@@ -1450,7 +1452,7 @@ func (c *Controller) place(
 		}
 		combine = !current
 	}
-	if !combine && c.Integrator != nil {
+	if !combine {
 		suitable, e := c.Integrator.Suitable(ctx, l.Repository, b.PolicyRevision, first.Revision)
 		if e != nil {
 			return fmt.Errorf("examine the accepted commit: %w", e)
