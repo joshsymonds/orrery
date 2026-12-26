@@ -175,6 +175,9 @@ func (c *Controller) freeze(ctx context.Context, s *state, k *v1.Candidate, t *r
 		b.Environment = s.Environment.GetVersion()
 		call.Binding = b
 	}
+	if a.policy != nil {
+		c.startHosted(s, s.release(k.Submission.Id), k, a.policy)
+	}
 	return nil
 }
 

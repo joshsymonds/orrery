@@ -5,9 +5,12 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/delivery/acceptance"
 	"github.com/joshsymonds/orrery/internal/delivery/guidance"
@@ -136,6 +139,149 @@ func TestLateHostedFailureFindsAnOpenDesign(t *testing.T) {
 	}
 	if kept != 2 {
 		t.Fatalf("want each late result kept once, got %d", kept)
+	}
+}
+
+// A Release that began as an investigation publishes its source by a guarded
+// operation. Its hosted check waits for that receipt, whatever else is written
+// first, and runs once on the published revision.
+func TestHostedChecksFollowAGuardedSource(t *testing.T) {
+	w := newSite(t)
+	bindings := w.policy["bindings"].([]any)
+	w.policy["bindings"] = append(bindings, map[string]any{
+		"id": "source", "command": []string{"./tools/change", w.world}, "enforces": true, "synchronous": true,
+		"writes": []any{map[string]any{"kind": "git-ref", "id": "*", "action": "publish"}},
+	})
+	w.policy["hosted"] = []any{map[string]string{
+		"id": "ci", "command": "git rev-parse HEAD >> " + w.target("hosted") + "; exit 1",
+	}}
+	w.set("notice", "none")
+	w.set("main", "old")
+	w.agree()
+	w.owing("git-ref:main")
+	revision := w.state("list").Candidates[0].Revision
+	w.permit("list", "notice", &v1.ShippingInstruction{}, "announce announcement notice")
+	push := w.proposal("source", "git-ref", "main", "publish", "old", revision)
+	push.Apply.Binding = "source"
+	w.shipping("source", push)
+	w.shipping("notice", w.proposal("notice", "announcement", "notice", "announce", "none", "soon"))
+	w.in("list", "notice", transitionDone, "")
+	w.in("list", "source", transitionWaiting, "publish git-ref:main")
+	if view := w.view("list"); w.ran("hosted") != 0 || len(view.Hosted) != 1 || view.Hosted[0].State != pending {
+		t.Fatalf("the check ran %d times before the source was published: %v", w.ran("hosted"), view.Hosted)
+	}
+	// The agreement can be amended while the publication waits for its permission.
+	w.edit("list", func(s *state) {
+		s.Agreements = append(s.Agreements, proto.CloneOf(s.agreement()))
+		s.Generation++
+		s.Candidates[0].RetainedGeneration = s.Generation
+		s.Changes[0].Generation = s.Generation
+	})
+	w.settle()
+	w.restart()
+	// The controller dies while the push runs, so nobody has its reply.
+	if err := os.Remove(filepath.Join(w.world, "writes")); err != nil {
+		t.Fatal(err)
+	}
+	w.set("block", "")
+	w.permit("list", "source", &v1.ShippingInstruction{}, "publish git-ref main")
+	ctx, die := context.WithCancel(t.Context())
+	w.launch(ctx, "list")
+	die()
+	w.Wait()
+	w.restart()
+	w.pass("list")
+	if w.ran("hosted") != 0 {
+		t.Fatal("the check ran before the push was confirmed")
+	}
+	if err := os.Remove(filepath.Join(w.world, "block")); err != nil {
+		t.Fatal(err)
+	}
+	w.settle()
+	w.writes(1)
+	w.restart()
+	w.settle()
+	if r := w.released("list"); !r.Released {
+		t.Fatalf("the hosted check held the publication back: %v", r)
+	}
+	ran, err := os.ReadFile(w.target("hosted"))
+	if err != nil || string(ran) != revision+"\n" || w.waking("list", "hosted check failed at "+revision) != 1 {
+		t.Fatalf("want one check of %s that woke its Engineer once: %q, %v, %d",
+			revision, ran, err, w.waking("list", "hosted check failed"))
+	}
+}
+
+// Two Designs ship one commit without a combination. A failure that arrives
+// after the Design with the Release closed goes to the one that is still open.
+func TestSharedCommitRoutesItsLateHostedFailure(t *testing.T) {
+	for name, delivered := range map[string]bool{"one is open": false, "both are closed": true} {
+		t.Run(name, func(t *testing.T) {
+			y := newYard(t)
+			gate := y.target("gate")
+			release := func() {
+				if err := os.WriteFile(gate, nil, 0o600); err != nil {
+					t.Error(err)
+				}
+			}
+			t.Cleanup(func() { release(); y.Wait() })
+			y.policy["hosted"] = []any{map[string]string{
+				"id": "ci", "command": "until test -e " + gate + "; do sleep 0.01; done; exit 1",
+			}}
+			y.agree()
+			shared := y.commit(y.base, map[string]string{"list": shippedList})
+			y.design("list", shared, nil)
+			y.design("other", shared, nil)
+			turn := func() {
+				for range 6 {
+					for _, record := range []string{"list", "other", laneID(y.repo)} {
+						y.pass(record)
+					}
+				}
+			}
+			turn()
+			b := y.lane().Batches[0]
+			host, member := b.Host, "list"
+			if host == "list" {
+				member = "other"
+			}
+			if len(b.Members) != 2 || host == b.Id {
+				t.Fatalf("want one Release of one commit without a combination: %v", b)
+			}
+			for y.state(host).release(host+"-candidate").GetExecution() == "" {
+				turn()
+			}
+			y.publish(host)
+			turn()
+			if !y.released(member).GetReleased() {
+				t.Fatalf("%s has no shared receipt: %v", member, y.released(member))
+			}
+			deliver := func(design string) {
+				y.edit(design, func(s *state) { s.Delivered = &v1.Fulfillment{Explanation: "It works"} })
+			}
+			deliver(host)
+			if delivered {
+				deliver(member)
+			}
+			release()
+			for y.state(host).attempt(hostedOrigin+"/"+host+"-candidate/ci").GetEnded() == 0 {
+				turn()
+			}
+			y.Controller = y.restarted()
+			y.settle()
+			y.settle()
+			want := 1
+			if delivered {
+				want = 0
+			}
+			const cause = "hosted check failed"
+			if y.waking(member, cause) != want || y.waking(host, cause) != 0 {
+				t.Fatalf("want %d wakes in %s: %d, and %d in the closed %s",
+					want, member, y.waking(member, cause), y.waking(host, cause), host)
+			}
+			if !y.state(host).observed(hostedOrigin + "/" + host + "-candidate/ci") {
+				t.Fatal("the closed Design lost the result")
+			}
+		})
 	}
 }
 

@@ -276,9 +276,10 @@ func (s *state) obsolete(a *v1.CommandAttempt) bool {
 	if a.Origin == shippingOrigin {
 		return s.staleShippingCheck(a)
 	}
-	if a.Origin == hostedOrigin && a.Started != 0 {
+	if a.Origin == hostedOrigin {
 		// The result is a fact about published software, even after Delivered.
-		return false
+		// Until then a check waits as long as its Release can.
+		return a.Started == 0 && s.closed()
 	}
 	if a.Candidate != "" {
 		return true

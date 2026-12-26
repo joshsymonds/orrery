@@ -610,6 +610,7 @@ func (c *Controller) advanceLane(ctx context.Context, l *lane, designs []*state)
 		if unfinished(b) || find(designs, b.Host) != nil {
 			failures = append(failures, c.carry(ctx, l, b, designs))
 		}
+		failures = append(failures, c.routeLeft(ctx, b, designs))
 	}
 	return errors.Join(failures...)
 }

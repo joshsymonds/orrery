@@ -493,10 +493,20 @@ func (s *state) publishedRevision(id string) string {
 }
 
 // sourcePublished reports whether the first write of a Release was confirmed.
-// A project that publishes its source has that as its first destination.
+// A project that publishes its source has that as its first destination. If
+// guarded operations of the Release put its revision somewhere, only these count.
 func (s *state) sourcePublished(candidate string) bool {
-	return slices.ContainsFunc(s.release(candidate).GetAttempts(), func(e *v1.Effect) bool {
-		return e.Confirmed && !e.Rollback
+	r, revision := s.release(candidate), s.publishedRevision(candidate)
+	var source []string
+	for _, t := range r.GetTransitions() {
+		for _, change := range t.Changes {
+			if change.Desired == revision && t.State != transitionReplaced {
+				source = append(source, rollout.Resource{Kind: change.Kind, ID: change.Id}.Key())
+			}
+		}
+	}
+	return slices.ContainsFunc(r.GetAttempts(), func(e *v1.Effect) bool {
+		return e.Confirmed && !e.Rollback && (len(source) == 0 || slices.Contains(source, e.Destination))
 	})
 }
 
@@ -542,8 +552,28 @@ func (c *Controller) hostedResult(s *state, a *v1.CommandAttempt, o *v1.Observat
 	s.inform(ch, o.Id, "hosted check failed at "+o.Revision)
 }
 
-// routeHosted passes a combination's failed hosted checks to the one Change
-// that answers for it, once.
+// routeLeft passes on what a hosted check found after the Design with the
+// Release of a shared commit closed. A Design that was open then has told its
+// own Engineer.
+func (c *Controller) routeLeft(ctx context.Context, b *v1.ShippingBatch, designs []*state) error {
+	if b.Host == "" || b.Host == b.Id || len(b.Members) == 1 || !wantedBy(b, designs) {
+		return nil
+	}
+	host := find(designs, b.Host)
+	if host == nil {
+		var err error
+		if host, err = c.snapshot(ctx, b.Host); err != nil {
+			return err
+		}
+	}
+	if !host.closed() {
+		return nil
+	}
+	return c.routeHosted(ctx, host, b)
+}
+
+// routeHosted passes the failed hosted checks of a batch to the one Change
+// that answers for them, once.
 func (c *Controller) routeHosted(ctx context.Context, host *state, b *v1.ShippingBatch) error {
 	for _, a := range host.Attempts {
 		if a.Origin != hostedOrigin || a.Ended == 0 {
@@ -551,6 +581,9 @@ func (c *Controller) routeHosted(ctx context.Context, host *state, b *v1.Shippin
 		}
 		n := slices.IndexFunc(host.Observations, func(o *v1.Observation) bool { return o.Id == a.Observation })
 		if n < 0 || host.Observations[n].GetExitCode() == 0 || host.Observations[n].GetExitCode() == noResult {
+			continue
+		}
+		if slices.ContainsFunc(host.Notices, func(n *v1.Notice) bool { return n.Source == a.Observation }) {
 			continue
 		}
 		failure := proto.CloneOf(host.Observations[n])

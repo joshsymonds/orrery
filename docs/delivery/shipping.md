@@ -287,11 +287,15 @@ that the controller raised before the report arrived has already rung.
 ## Hosted checks
 
 A `hosted` command starts once the first write of the Release is confirmed, on a clean checkout of the released revision.
-Hosted CI can test only what was published, so a project that publishes source puts that destination first. A failure goes
-to the Engineer who assembled the Candidate, with the tested revision. For a combination that is the last source in the
-batch whose Design is still open. When none is, the result is kept as history and wakes nobody. The project’s `local` and
-`interface` checks must pass before publication. A Design limited to acceptance starts neither. Historical
-agreements can still show retired commands. Those commands never become release checks.
+Hosted CI can test only what was published, so a project that publishes source puts that destination first. When a
+[guarded operation](guarded-operations.md) puts the released revision somewhere, the command waits for that receipt, and
+no other write starts it. This holds for a Release that began as an investigation too.
+
+A failure goes to the Engineer who assembled the Candidate, with the tested revision. For a combination that is the last
+source in the batch whose Design is still open. When several Designs ship one identical commit, it is the Design that holds
+the Release, or the last one that is still open once that one closed. When none is, the result is kept as history and wakes
+nobody. The project’s `local` and `interface` checks must pass before publication. A Design limited to acceptance starts
+neither. Historical agreements can still show retired commands. Those commands never become release checks.
 
 A command that exits with 75 found nothing to report. That is `no result`, not a failure: the owner gets a notice and no
 Engineer does. A combination stays open until its hosted checks end.
@@ -318,6 +322,4 @@ the GitHub run of the revision and then follows it. It defines no stages, bindin
 - A destination that is offline is looked for once a minute. No incident says that its window is about to close.
 - An alert names its Release and Design. The clients have no Release page to open from it.
 - A changed revision gets fresh checks. No role can declare that earlier evidence covers a check or a Review.
-- When several Designs ship one identical Candidate commit without a combination, a hosted failure goes to the Design
-  that holds the Release, even if only another one is still open.
 - Finished batches stay in the queue's record. Nothing prunes them, or the packages kept for rollback.
