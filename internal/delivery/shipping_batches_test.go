@@ -446,6 +446,17 @@ func TestRetainedCandidateContinues(t *testing.T) {
 	}
 }
 
+func TestMovedBaseRefusesPublication(t *testing.T) {
+	y := newYard(t)
+	y.policy["base"] = "refs/heads/main"
+	y.singleton(shippedList, "app")
+	y.move()
+	if e := y.publish("list"); e.Confirmed || !strings.Contains(e.Uncertainty, "accept a new assembly") {
+		t.Fatalf("a revision for the earlier base was not refused: %v", e)
+	}
+	y.holds("app", "")
+}
+
 // When the base moves during a rollout, the rest of it is combined again.
 func TestBaseMovesDuringRollout(t *testing.T) {
 	y := newYard(t)
