@@ -12,8 +12,8 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
-// reported is the origin of an observation that rests on its author's account, with no captured execution.
-const reported = "reported"
+// Reported is the origin of an observation that rests on its author's account, with no captured execution.
+const Reported = "reported"
 
 // Record appends the observation, finding or disposition that req carries to d, and returns its operation id, which is
 // the id of the new observation or finding. On an error d is unchanged. Evidence that names no subject is about the
@@ -65,7 +65,7 @@ func (s *scope) observe(d *v1.Design, id string, given *v1.Evidence, now time.Ti
 		Artifacts:  references,
 		Revision:   s.revision(d, evidence.Subject),
 		Evidence:   evidence,
-		Origin:     reported,
+		Origin:     Reported,
 		Redacted:   redacted,
 	})
 	return nil

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 
@@ -284,5 +285,124 @@ func TestCorrectionIsSigned(t *testing.T) {
 	if len(g.made) != 1 || g.made[0].Revision != merged || k.Revision == merged ||
 		k.Constituents[combinationChange] != merged || y.state("first").release("first-candidate").Revision != k.Revision {
 		t.Fatalf("want the signed correction released: %v", k)
+	}
+}
+
+// measured records what an agent of a Design ran and what it reported about its Change, as a capture and an
+// Observation do.
+func (y *yard) measured(design, change, revision, output string) {
+	y.t.Helper()
+	y.edit(design, func(s *state) {
+		exit, actor := int32(0), s.change(change).Engineer
+		about := &v1.Evidence{Subject: subject(changeKind, change), Text: output, Blueprints: []string{"empty"}}
+		s.Attempts = append(s.Attempts, &v1.CommandAttempt{
+			Id: change + "-run", Actor: actor, Origin: workspaceCapture, Started: 1, Ended: 2, Execution: "gone",
+			Observation: change + "-run", Status: status(passed, "completed", "", 2),
+			Manifest: &v1.InputManifest{Revision: revision, Argv: []string{"./measure"}},
+		})
+		s.Observations = append(s.Observations, &v1.Observation{
+			Id: change + "-run", Attempt: change + "-run", Actor: actor, Origin: workspaceCapture, Revision: revision,
+			Argv: []string{"./measure"}, ExitCode: &exit, Evidence: about,
+		}, &v1.Observation{
+			Id: change + "-report", Actor: actor, Origin: "reported", Revision: revision,
+			Evidence: &v1.Evidence{
+				Subject: subject(changeKind, change), Text: "Fast enough.", Observations: []string{change + "-run"},
+			},
+		})
+	})
+}
+
+// evidenceFor is what an adjudicating Reviewer of a record's last Candidate reads under an Observation's ID.
+func (y *yard) evidenceFor(id, observation string) *v1.Design {
+	y.t.Helper()
+	s := y.state(id)
+	reader := &v1.Invocation{Role: reviewer, ReviewTask: &v1.ReviewTask{Stage: materiality}}
+	out := &v1.InspectResponse{Design: new(v1.Design)}
+	if _, err := y.reviewEvidence(y.t.Context(), s, reader, out, &v1.InspectRequest{Id: observation}); err != nil {
+		y.t.Fatal(err)
+	}
+	return out.Design
+}
+
+// Reviewers of a combination can judge whether what was measured on a source still applies. It is attributed to its
+// source and revision, and it stands in for no check and no Review.
+func TestCombinationReadsItsSourcesEvidence(t *testing.T) {
+	y := newYard(t)
+	y.together()
+	y.agree()
+	long := strings.Repeat("12 ms\n", 100)
+	list := y.commit(y.base, map[string]string{"list": shippedList})
+	y.design("list", list, func(d *v1.Design) {
+		d.Changes[0].Commission.Target = targetAccepted
+		d.Changes = append(d.Changes, &v1.Change{
+			Commission: &v1.Commission{Id: "unrelated", Owned: []string{"else"}}, Generation: 1, Engineer: "other",
+		})
+		d.Invocations = append(d.Invocations, &v1.Invocation{Id: "other", Role: engineer, State: ended})
+	})
+	y.measured("list", "list-change", list, long)
+	y.measured("list", "unrelated", list, "Not shipped here.")
+	y.edit("list", func(s *state) { s.Changes[0].Commission.Target = "" })
+	y.design("notes", y.commit(y.base, map[string]string{"notes": "two notes\n"}), nil)
+	y.settle()
+	id := y.lane().Batches[0].Id
+
+	d := y.evidenceFor(id, "list/list-change-run")
+	if len(d.Observations) != 1 || len(d.Attempts) != 1 {
+		t.Fatalf("the combination's Reviewer cannot read what was measured on its source: %v", y.state(id).Observations)
+	}
+	o := d.Observations[0]
+	if o.Evidence.Text != long || o.Revision != list || o.Actor != "list-engineer" ||
+		o.Evidence.Blueprints[0] != "list.empty" || d.Attempts[0].Manifest.Revision != list {
+		t.Fatalf("the evidence lost its output or its origin: %v", d)
+	}
+	if d = y.evidenceFor(id, "list/list-change-report"); d.Observations[0].Evidence.Observations[0] != o.Id {
+		t.Fatalf("the report does not lead to its measurement: %v", d.Observations[0])
+	}
+	for _, o := range y.state(id).Observations {
+		if strings.Contains(o.Id, "unrelated") {
+			t.Fatalf("evidence about another Change came along: %v", o)
+		}
+	}
+	view, err := y.acceptanceView(t.Context(), y.state(id), y.state(id).Candidates[0].Submission.Id)
+	if err != nil || view.Accepted || y.state(id).release(view.Candidate) != nil {
+		t.Fatalf("evidence from a source accepted the combination: %v, %v", view, err)
+	}
+	for _, item := range view.Items {
+		if item.Observation == o.Id {
+			t.Fatalf("evidence from a source counts as %v", item)
+		}
+	}
+}
+
+// What was measured while an Engineer corrected a conflict is still there when main moves and the sources are combined
+// again. Each fact comes along once.
+func TestMovedMainKeepsTheCorrectionsEvidence(t *testing.T) {
+	y := newYard(t)
+	y.together()
+	y.agree()
+	first := y.commit(y.base, map[string]string{"notes": "one\n"})
+	second := y.commit(y.base, map[string]string{"notes": "two\n"})
+	y.design("first", first, nil)
+	y.design("second", second, nil)
+	y.measured("first", "first-change", first, "12 ms")
+	y.settle()
+	id := y.lane().Batches[0].Id
+	y.design("list", y.commit(y.base, map[string]string{"list": shippedList}), nil)
+	y.settle()
+	y.publish("list")
+	merged := y.resolved(id, first, second, nil)
+	y.measured(id, combinationChange, merged, "14 ms")
+	y.settle()
+	y.wantStates("dissolved first second; released list; active first second")
+	again := y.lane().Batches[2].Id
+	var got []string
+	for _, o := range y.state(again).Observations {
+		got = append(got, o.Id)
+	}
+	want := []string{
+		"first/first-change-run", "first/first-change-report", id + "/combination-run", id + "/combination-report",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("the new combination has evidence %v, want %v", got, want)
 	}
 }
