@@ -226,6 +226,13 @@ test("the form schedules ten days out from a conversation, inheriting what is no
   });
 });
 
+test("the form has its focus once it is drawn, so it takes none from a field typed in at once", async (t) => {
+  await withPage(t, schedulesServe(), async (page) => {
+    render(form(page, newTarget, []), page.root);
+    assert.equal(document.activeElement?.getAttribute("aria-label"), "Title");
+  });
+});
+
 test("the form takes a date and time, and a host that is offline until then", async (t) => {
   await withPage(t, schedulesServe(), async (page) => {
     const saved: Schedule[] = [];
