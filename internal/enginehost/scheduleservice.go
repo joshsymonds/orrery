@@ -21,10 +21,12 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// How many runs Get answers with when the request names no limit, and at most.
+// How many runs Get answers with when the request names no limit, and at most. scheduleRecentEnded is how many schedules
+// that ended a trimmed list of every project keeps.
 const (
 	scheduleRunsDefault = 20
 	scheduleRunsMax     = 100
+	scheduleRecentEnded = 20
 )
 
 var errScheduleCancelled = errors.New("the schedule is cancelled; create a new one instead")
@@ -413,6 +415,9 @@ func (s *Schedules) List(
 		rows, err = s.cfg.Store.ProjectSchedules(ctx, where.host, where.dir)
 	} else {
 		rows, err = s.cfg.Store.AllSchedules(ctx)
+		if req.Msg.GetTrimEnded() {
+			rows = trimEnded(rows)
+		}
 	}
 	if err != nil {
 		return nil, scheduleError(err)
@@ -421,6 +426,24 @@ func (s *Schedules) List(
 		return nil, err
 	}
 	return connect.NewResponse(resp), nil
+}
+
+// trimEnded keeps the rows still to run or paused, and the first scheduleRecentEnded of those that ended. rows are newest
+// created first, so the ones kept are the newest. A row whose state cannot be read is kept.
+func trimEnded(rows []store.Schedule) []store.Schedule {
+	kept := make([]store.Schedule, 0, len(rows))
+	ended := 0
+	for _, row := range rows {
+		state, err := decodeSchedule(row)
+		if err == nil && (state.Status == schedule.Completed || state.Status == schedule.Cancelled) {
+			if ended == scheduleRecentEnded {
+				continue
+			}
+			ended++
+		}
+		kept = append(kept, row)
+	}
+	return kept
 }
 
 // Get returns one schedule and a page of its runs.
@@ -672,7 +695,7 @@ func (s *Schedules) RunNow(
 	}
 	_, found, err := s.cfg.Store.ScheduleRunOf(ctx, row.ID, session)
 	if err == nil && !found {
-		if err = s.start(ctx, row.ID, session); err == nil {
+		if _, err = s.start(ctx, row.ID, session); err == nil {
 			s.changed()
 		}
 	}

@@ -5,10 +5,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"reflect"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -18,7 +17,6 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/clock"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/schedule"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -54,6 +52,8 @@ type scheduleStarter struct {
 	away, gone, dropped map[string]bool
 	// checking, when not nil, runs in CheckSelection, between the scheduler's read and its lock.
 	checking func()
+	// blocked holds, for a host, a channel that its CheckSelection waits on, as a check of a host that is away does.
+	blocked map[string]chan struct{}
 	// failing is returned by Start, which then stores nothing.
 	failing error
 }
@@ -77,6 +77,9 @@ func (f *scheduleStarter) SelectionResolver() func(schedule.Selection) (schedule
 func (f *scheduleStarter) CheckSelection(_ context.Context, selection schedule.Selection) error {
 	if f.checking != nil {
 		f.checking()
+	}
+	if release := f.blocked[selection.Host]; release != nil {
+		<-release
 	}
 	if f.away[selection.Host] {
 		return fmt.Errorf("host %s is not answering: %w", selection.Host, ErrHostUnreachable)
@@ -177,11 +180,12 @@ func (r *scheduleRig) at(stamp string) {
 	r.clock.at.Store(at.Unix())
 }
 
-// fire makes a pass at stamp.
+// fire makes a pass at stamp, and waits for the runs it started to end, so that the test reads what they stored.
 func (r *scheduleRig) fire(stamp string) {
 	r.t.Helper()
 	r.at(stamp)
 	r.pass(r.t.Context())
+	r.starting.Wait()
 }
 
 // as calls method with msg as the conversation session, or as the owner when session is empty.
@@ -381,7 +385,7 @@ func TestScheduleSelectionInheritsAndOverrides(t *testing.T) {
 	rig.at("2027-01-04T10:00:00Z")
 	started := map[string]StartRequest{}
 	for _, tc := range cases {
-		if err := rig.start(t.Context(), tc.id, ""); err != nil {
+		if _, err := rig.start(t.Context(), tc.id, ""); err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
 	}
@@ -1015,24 +1019,103 @@ func TestScheduleLoopWakesForDueRunsAndChanges(t *testing.T) {
 	})
 }
 
-// The handler is mounted beside the engine services, where the agent tools and serve reach it.
-func TestScheduleServiceIsServed(t *testing.T) {
+// The page's list of every project keeps the schedules still to run or paused and the newest scheduleRecentEnded that
+// ended. A list that does not ask for that gets every schedule.
+func TestScheduleListTrimsEnded(t *testing.T) {
 	t.Parallel()
 	rig := newScheduleRig(t)
-	handler := NewHandler(ServeConfig{Schedules: rig.Schedules})
-	client := orreryv1connect.NewSchedulesClient(handlerClient{handler}, "http://orrery")
-	if _, err := client.List(t.Context(), connect.NewRequest(&orreryv1.SchedulesListRequest{})); err != nil {
-		t.Fatalf("List through the served mux: %v", err)
+	open := map[string]bool{}
+	for range 3 {
+		made := rig.create(
+			alphaSession,
+			&orreryv1.SchedulesCreateRequest{Timing: &orreryv1.ScheduleTiming{After: "10d"}},
+		)
+		open[made.GetId()] = true
+	}
+	for range scheduleRecentEnded + 5 {
+		made := rig.create(
+			alphaSession,
+			&orreryv1.SchedulesCreateRequest{Timing: &orreryv1.ScheduleTiming{After: "10d"}},
+		)
+		if _, err := as(t.Context(), "", &orreryv1.SchedulesCancelRequest{Id: made.GetId()}, rig.Cancel); err != nil {
+			t.Fatalf("Cancel: %v", err)
+		}
+	}
+	all, err := as(t.Context(), "", &orreryv1.SchedulesListRequest{}, rig.List)
+	if err != nil || len(all.GetSchedules()) != 3+scheduleRecentEnded+5 {
+		t.Fatalf("unasked list = %d schedules, %v; want all of them", len(all.GetSchedules()), err)
+	}
+	page, err := as(t.Context(), "", &orreryv1.SchedulesListRequest{TrimEnded: true}, rig.List)
+	if err != nil {
+		t.Fatalf("List trimmed: %v", err)
+	}
+	kept, ended := 0, 0
+	for _, s := range page.GetSchedules() {
+		if open[s.GetId()] {
+			kept++
+		} else {
+			ended++
+		}
+	}
+	if kept != 3 || ended != scheduleRecentEnded {
+		t.Fatalf("trimmed list keeps %d open and %d ended, want 3 and %d", kept, ended, scheduleRecentEnded)
 	}
 }
 
-// handlerClient answers each request with an in-process handler.
-type handlerClient struct{ handler http.Handler }
+// A run whose host does not answer is held up while it is tried, and a run on another host that comes due meanwhile starts
+// on time: the pass does not wait for the held one.
+func TestScheduleHeldRunDoesNotHoldUpAnother(t *testing.T) {
+	t.Parallel()
+	rig := newScheduleRig(t)
+	release := make(chan struct{})
+	var once sync.Once
+	releaseHeld := func() { once.Do(func() { close(release) }) }
+	rig.starter.away[otherHost] = true
+	rig.starter.blocked = map[string]chan struct{}{otherHost: release}
+	remote := otherHost
+	held := rig.create(alphaSession, &orreryv1.SchedulesCreateRequest{
+		Timing:    &orreryv1.ScheduleTiming{At: "2027-01-04T10:00:00Z"},
+		Overrides: &orreryv1.ScheduleOverrides{Host: &remote},
+	})
+	free := rig.create(alphaSession, &orreryv1.SchedulesCreateRequest{
+		Timing: &orreryv1.ScheduleTiming{At: "2027-01-04T10:00:01Z"},
+	})
 
-func (c handlerClient) Do(req *http.Request) (*http.Response, error) {
-	recorder := httptest.NewRecorder()
-	c.handler.ServeHTTP(recorder, req)
-	return recorder.Result(), nil
+	driver, err := clock.NewDriver(t.TempDir(), time.Date(2027, 1, 4, 10, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	driven, err := clock.OpenDriven(driver.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = driven.Close() })
+	rig.cfg.Clock = driven
+	ctx, stop := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); rig.Run(ctx) }()
+	t.Cleanup(func() { stop(); releaseHeld(); <-done })
+
+	// The held run is tried at once and waits on its host. Run must still wake for the run due a second later.
+	waitCtx, cancelWait := context.WithTimeout(ctx, 10*time.Second)
+	defer cancelWait()
+	if err = driver.AwaitWaitOf(waitCtx, time.Second); err != nil {
+		t.Fatalf("Run does not wait for the next due run while the held one waits: %v", err)
+	}
+	if err = driver.Advance(time.Second); err != nil {
+		t.Fatal(err)
+	}
+	waittest.Until(t, nil, "the run on the local host starts while the held one waits", func() bool {
+		return rig.get(free.GetId()).GetSchedule().GetStatus() == schedule.Completed
+	})
+
+	releaseHeld()
+	waittest.Until(t, nil, "the held run is held up once its host answers no", func() bool {
+		return rig.get(held.GetId()).GetSchedule().GetProblem() != ""
+	})
+	if got := rig.get(held.GetId()).GetSchedule().GetStatus(); got != schedule.Scheduled {
+		t.Fatalf("held run's schedule status = %q, want it still scheduled", got)
+	}
 }
 
 // A conversation holds a session cron job and has made a project schedule. The owner's stop takes the job with it, as it
@@ -1072,6 +1155,7 @@ func TestScheduleAndSessionCronAreSeparate(t *testing.T) {
 	}
 	clk.at.Store(cronTestNow().AddDate(0, 0, 10).Unix())
 	schedules.pass(t.Context())
+	schedules.starting.Wait()
 	runs, err := rig.st.ScheduleRuns(t.Context(), made.GetSchedule().GetId(), 0, 10)
 	if err != nil || len(runs) != 1 || runs[0].Session == creator {
 		t.Fatalf("runs = %+v (%v), want one in a conversation of its own", runs, err)

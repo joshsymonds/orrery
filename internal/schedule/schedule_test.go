@@ -98,6 +98,30 @@ func TestCatch(t *testing.T) {
 	}
 }
 
+// TestCatchLongOutage checks that a per-minute schedule off for 90 days walks every match up to now, and that a zone or
+// expression that cannot be read is refused by Catch.
+func TestCatchLongOutage(t *testing.T) {
+	t.Parallel()
+	perMinute := schedule.Timing{Cron: "* * * * *", Zone: "Asia/Tokyo"}
+	due := at(t, "2027-01-04T00:00:00Z")
+	now := due.Add(90 * 24 * time.Hour)
+	latest, next, missed, err := perMinute.Catch(due, now)
+	if err != nil || missed != 90*24*60 || !latest.Equal(now) || !next.Equal(now.Add(time.Minute)) {
+		t.Errorf(
+			"Catch = %v, %v, %d, %v; want the last minute, the next one and %d matches",
+			latest, next, missed, err, 90*24*60,
+		)
+	}
+	badZone := schedule.Timing{Cron: "* * * * *", Zone: "Nowhere/Nowhere"}
+	if _, _, _, err = badZone.Catch(due, now); !errors.Is(err, schedule.ErrTiming) {
+		t.Errorf("Catch in an unknown zone = %v, want ErrTiming", err)
+	}
+	badCron := schedule.Timing{Cron: "every minute", Zone: "UTC"}
+	if _, _, _, err = badCron.Catch(due, now); !errors.Is(err, schedule.ErrTiming) {
+		t.Errorf("Catch of a bad cron = %v, want ErrTiming", err)
+	}
+}
+
 // TestEffective checks that each override leaves the other inherited values alone, and that a model never follows its
 // schedule to a harness it was not chosen for.
 func TestEffective(t *testing.T) {
