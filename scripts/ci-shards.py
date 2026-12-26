@@ -9,8 +9,8 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 # Spread large packages across runners. The rest run as whole packages.
-SPLIT = {"integration": 17, "enginehost": 3, "delivery": 3, "server": 2}
-GROUPS = {"unit": 7, **SPLIT}
+SPLIT = {"integration": 21, "enginehost": 3, "delivery": 3, "server": 2}
+GROUPS = {"unit": 10, **SPLIT}
 
 
 def shards():
@@ -19,34 +19,40 @@ def shards():
             yield f"{group}-{index}"
 
 
+def partition(items, count, seconds, default=1):
+    # Greedy by observed wall time, with a stable tie break across runners.
+    # Without timing estimates this is round-robin in name order.
+    lanes = [[] for _ in range(count)]
+    loads = [0] * count
+    for item in sorted(items, key=lambda name: (-seconds.get(name, default), name)):
+        i = loads.index(min(loads))
+        lanes[i].append(item)
+        loads[i] += seconds.get(item, default)
+    return lanes
+
+
 def packages():
     lines = subprocess.check_output(["go", "list", "-f", "{{.Dir}}", "./..."], text=True)
     paths = {str(Path(line).relative_to(ROOT)) for line in lines.splitlines()}
     for name in SPLIT:
         paths.remove(f"internal/{name}")
 
-    # Greedy by approximate hosted wall time. CPU budgets underweight packages
-    # that wait on child processes. Unmeasured packages still get a slot.
+    # CPU budgets underweight packages that wait on child processes.
     seconds = {
-        "cmd/orreryd": 42, "internal/node": 34, "internal/fleethost": 32,
-        "internal/store": 31, "internal/delivery/capture": 24, "cmd/orrery": 21,
+        "cmd/orreryd": 48, "internal/node": 36, "internal/fleethost": 49,
+        "internal/store": 37, "internal/delivery/capture": 24, "cmd/orrery": 27,
         "internal/portable": 17, "internal/holder": 15, "internal/conversation": 13,
-        "internal/open": 13, "internal/tui": 11, "internal/delivery/publication": 11,
+        "internal/open": 13, "internal/tui": 35, "internal/delivery/publication": 11,
     }
-    lanes = [[] for _ in range(GROUPS["unit"])]
-    loads = [0.0] * len(lanes)
-    for path in sorted(paths, key=lambda p: (-seconds.get(p, 3), p)):
-        i = loads.index(min(loads))
-        lanes[i].append("./" + path)
-        loads[i] += seconds.get(path, 3)
-    return sorted("./" + path for path in paths), lanes
+    return sorted(paths), partition(paths, GROUPS["unit"], seconds, default=2)
 
 
 def run(name):
     group, index = name.split("-")
     if group == "unit":
         inventory, lanes = packages()
-        args = lanes[int(index)]
+        selected = lanes[int(index)]
+        args = ["./" + path for path in selected]
         executor = ROOT / "scripts/test-deadline.sh"
     else:
         args = ["./internal/" + group]
@@ -58,7 +64,7 @@ def run(name):
     if status:
         sys.exit(status)
     if group == "unit":
-        write_inventory(name, inventory, args)
+        write_inventory(name, inventory, selected)
 
 
 def write_inventory(name, inventory, selected):
@@ -71,7 +77,10 @@ def execute(name, binary, *args):
     group, index = name.split("-")
     listed = subprocess.check_output([binary, "-test.list=^(Test|Example|Fuzz)"], text=True)
     tests = sorted(t for t in listed.splitlines() if t.startswith(("Test", "Example", "Fuzz")))
-    selected = tests[int(index)::SPLIT[group]]
+    # The portability test builds a relay controller and restarts it with
+    # two live nodes. That one test can take as long as a full group.
+    seconds = {"TestDeliveryPortableRescue": 38}
+    selected = partition(tests, SPLIT[group], seconds)[int(index)]
     if not selected or any(not t.isidentifier() for t in tests):
         sys.exit(f"{name}: invalid test list or empty shard")
     print(f"{name}: running {len(selected)} of {len(tests)} tests", flush=True)

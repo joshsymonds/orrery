@@ -49,7 +49,9 @@ case "$mode" in
     all)
         profile="$PWD/coverage.out"
         executor="$PWD/scripts/test-deadline.sh"
-        set -- ./...
+        # Go deduplicates overlapping patterns. Start the long packages
+        # first so the rest of the suite can run alongside them.
+        set -- ./internal/integration ./internal/delivery ./internal/enginehost ./...
         ;;
     shard)
         name=$2
