@@ -3,17 +3,18 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 # Spread large packages across runners. The rest run as whole packages.
 SPLIT = {"integration": 10, "enginehost": 2, "delivery": 2}
-UNITS = 4
+GROUPS = {**SPLIT, "unit": 4}
 
 
 def shards():
-    for group, count in {**SPLIT, "unit": UNITS}.items():
+    for group, count in GROUPS.items():
         for index in range(count):
             yield f"{group}-{index}"
 
@@ -26,24 +27,36 @@ def packages():
 
     # Greedy by CPU budget, with a fixed allowance for starting each binary.
     budget = json.loads((ROOT / "testdata/test-budget.json").read_text())
-    lanes = [[] for _ in range(UNITS)]
-    loads = [0.0] * UNITS
+    lanes = [[] for _ in range(GROUPS["unit"])]
+    loads = [0.0] * len(lanes)
     for path in sorted(paths, key=lambda p: (-budget.get(p, 0), p)):
         i = loads.index(min(loads))
         lanes[i].append("./" + path)
         loads[i] += 1 + budget.get(path, 0)
-    return lanes
+    return sorted("./" + path for path in paths), lanes
 
 
 def run(name):
     group, index = name.split("-")
     if group == "unit":
-        args = packages()[int(index)]
+        inventory, lanes = packages()
+        args = lanes[int(index)]
         executor = ROOT / "scripts/test-deadline.sh"
     else:
         args = ["./internal/" + group]
         executor = f"{Path(__file__).resolve()} exec {name}"
-    os.execv("scripts/coverage.sh", ["scripts/coverage.sh", "shard", name, str(executor), *args])
+    # A race-instrumented process otherwise sleeps one second on every
+    # successful exit, including helper processes spawned by the tests.
+    os.environ.setdefault("GORACE", "atexit_sleep_ms=0")
+    status = subprocess.call(["scripts/coverage.sh", "shard", name, str(executor), *args])
+    if status:
+        sys.exit(status)
+    if group == "unit":
+        write_inventory(name, inventory, args)
+
+
+def write_inventory(name, inventory, selected):
+    (ROOT / f"test-artifacts/ci/{name}.json").write_text(json.dumps([inventory, selected]))
 
 
 def execute(name, binary, *args):
@@ -56,7 +69,7 @@ def execute(name, binary, *args):
     if not selected or any(not t.isidentifier() for t in tests):
         sys.exit(f"{name}: invalid test list or empty shard")
     print(f"{name}: running {len(selected)} of {len(tests)} tests", flush=True)
-    (ROOT / f"test-artifacts/ci/{name}.json").write_text(json.dumps([tests, selected]))
+    write_inventory(name, tests, selected)
     pattern = "-test.run=^(" + "|".join(selected) + ")$"
     wrapper = str(ROOT / "scripts/test-deadline.sh")
     os.execv(wrapper, [wrapper, binary, *args, pattern])
@@ -64,20 +77,19 @@ def execute(name, binary, *args):
 
 def merge(directory):
     # Refuse partial runs, even if the remaining packages reach the coverage floor.
-    for group, count in SPLIT.items():
+    for group, count in GROUPS.items():
         inventory = None
         seen = []
         for i in range(count):
             tests, selected = json.loads((directory / f"{group}-{i}.json").read_text())
             if inventory is not None and tests != inventory:
-                sys.exit(f"{group}: runners listed different tests")
+                sys.exit(f"{group}: runners listed different tests or packages")
             inventory = tests
             seen.extend(selected)
         if not seen or sorted(seen) != inventory:
-            sys.exit(f"{group}: missing or repeated tests")
+            sys.exit(f"{group}: missing or repeated tests or packages")
     if not any(directory.glob("*.tmux")):
         sys.exit("no shard created a tmux socket directory")
-    import shutil
     with open("coverage.out", "wb") as coverage, open("test-artifacts/test-budget.record", "wb") as record:
         coverage.write(b"mode: atomic\n")
         for name in shards():

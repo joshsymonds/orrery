@@ -27,7 +27,17 @@ jobs:
           # proto-breaking compares against the latest release.
           fetch-depth: 0
           fetch-tags: true
-      - uses: ./.github/actions/devenv
+      - uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+      - uses: cachix/cachix-action@v16
+        with:
+          name: devenv
+      - name: Install devenv and just
+        run: nix profile add "github:cachix/devenv/$(jq -er '.nodes.devenv.locked.rev' devenv.lock)" nixpkgs#just
+      - name: Prepare the pinned shell
+        run: scripts/in-devenv -c true
       - name: Restore lint and build tools
         uses: actions/cache@v4
         with:
@@ -56,7 +66,10 @@ jobs:
         shard: ${{ fromJSON(needs.plan.outputs.shards) }}
     steps:
       - uses: actions/checkout@v5
-      - uses: ./.github/actions/devenv
+      - uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
       # One immutable seed per toolchain. Do not import previous generations
       # or upload a growing archive from every runner on every push.
       - name: Restore compiled dependencies and module downloads
@@ -67,16 +80,21 @@ jobs:
             ~/.cache/orrery/build
             ~/.cache/orrery/mod/cache/download
           key: tests-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum', 'devenv.lock', 'devenv-base.nix') }}
+      - name: Prepare Go and database tools
+        run: nix print-dev-env --impure -f nix/ci-tests.nix > "$RUNNER_TEMP/test-env"
       - name: Run race and coverage tests
         env:
           SHARD: ${{ matrix.shard }}
-        run: just ci-shard "$SHARD"
+        run: |
+          source "$RUNNER_TEMP/test-env"
+          scripts/ci-shards.py run "$SHARD"
       - uses: actions/upload-artifact@v4
         with:
           name: coverage-${{ matrix.shard }}
           path: test-artifacts/ci/
           if-no-files-found: error
           retention-days: 1
+          overwrite: true
       - name: Seed compiled dependencies once
         if: matrix.shard == 'integration-0' && steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4

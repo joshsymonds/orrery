@@ -132,11 +132,7 @@ No test run has a wall-clock budget: a run is red because a test failed, never b
 
 Recorded Go runs split the available CPU count across package and test parallelism.
 The outer invocation of `scripts/test-deadline.sh` preserves explicit Go settings.
-On GitHub Actions, `just cover` runs the integration package separately in three groups.
-One group covers names outside `TestDelivery`. The others divide `TestDelivery` at the
-first letter after that prefix using complementary filters. Each group keeps the
-eight-minute guard. The coverage profile and per-package CPU totals combine all groups.
-For disposable PostgreSQL clusters it selects writable tmpfs at `/dev/shm` when
+For disposable PostgreSQL clusters the launcher selects writable tmpfs at `/dev/shm` when
 space, available memory and visible cgroup limits permit. It estimates 1 GiB of
 scratch per concurrent package and as much additional memory. This estimate
 does not reserve space. Set `ORRERY_TEST_PG_TMPDIR` to choose the directory
@@ -190,11 +186,21 @@ When a change makes a package's tests cost more on purpose, or after the tests g
 
 There are no local git hooks. Consult the results already available from CI before scheduling another run.
 
-CI is `.github/workflows/ci.yml`. It runs on pushes to `main` and on every pull request, as three jobs that run in parallel:
+CI is `.github/workflows/ci.yml`. It runs on pushes to `main` and on every pull request. The following checks run in parallel.
 
-1. `check` runs `TMPDIR=/tmp just check` after installing the pinned devenv CLI.
+1. `repository` runs the non-coverage groups of `just check`. The `tests` matrix runs the race and coverage suite. The required `check` job needs both, verifies the partitions, combines all profiles and CPU records, and enforces the same 80% coverage floor as `just cover`.
 2. `flake` runs `nix flake check`. Its `package` check runs the CLI, daemon, embedded web UI and PostgreSQL tests. The Home Manager and embedded-page checks use the default package that `nix build` and fleet deployments build without running the test suite.
 3. `android` runs `just android-test`, only when `android/`, `proto/`, `flake.nix` or `flake.lock` changed since the base commit or the pull request's base.
+
+Run `just check` for the full local suite. To reproduce one hosted partition in a separate checkout, run
+`scripts/ci-shards.py matrix` to list names and `just ci-shard integration-0` for one of them. Each run replaces
+`test-artifacts/`. The matrix distributes whole Go packages using their CPU baselines. For the largest packages
+it lists top-level tests, examples and fuzz seeds in the compiled binary and distributes them round-robin.
+Each binary keeps the eight-minute hang guard. Every shard checks for leaked tmux sockets.
+
+The test runners use a small Nix shell with the same Go and SQLite settings as devenv. One runner seeds a cache
+of compiled dependencies and compressed module downloads on a miss. The repository checks keep a separate lint
+and build cache. Both are keyed by toolchain and dependency inputs. Tests run on every push even on cache hits.
 
 A push can pass `just check` and still fail CI's flake or Android job.
 

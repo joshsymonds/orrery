@@ -31,12 +31,7 @@ fi
 dir=$(mktemp -d /var/tmp/orrery-tmux.XXXXXX)
 export ORRERY_TEST_HOLDER_DIR="$dir"
 trap 'rm -rf "$dir"' EXIT
-# The run has no wall-clock budget: a slow run on a loaded machine is not a failing one. -timeout=8m is a hang guard
-# only: the slowest binary, cmd/orreryd, takes 203.2 s on a 64-core machine (load 39.68 at start) and 234.4 s on a
-# 32-core one (load 23.58 at start), both under 240 s, half the guard. A binary still running at it panics and names
-# its running tests, and one 10-minute shell call still has room for lint, build and the rest of the check.
-# Each test's artifact directory, which holds the logs of the processes it starts, is kept under test-artifacts, so
-# a run that fails or times out leaves them on disk.
+# The eight-minute timeout guards against a hung binary. Keep its logs for diagnosis.
 artifacts="$PWD/test-artifacts"
 rm -rf "$artifacts"
 mkdir "$artifacts"
