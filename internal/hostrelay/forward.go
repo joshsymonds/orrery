@@ -81,7 +81,7 @@ func Forward(ctx context.Context, ln net.Listener, cfg ForwardConfig) error {
 		ErrorLog:      slog.NewLogLogger(logger.Handler(), slog.LevelWarn),
 	}
 	srv := &http.Server{
-		Handler:           fullDuplex(sessionForwarder{proxy, cfg.StateDir}, logger),
+		Handler:           fullDuplex(sessionForwarder{proxy, cfg.StateDir, peer.Authorize}, logger),
 		ConnContext:       peer.ConnContext,
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ReadHeaderTimeout: headerTimeout,
@@ -127,10 +127,14 @@ func fullDuplex(next http.Handler, logger *slog.Logger) http.Handler {
 type sessionForwarder struct {
 	next     http.Handler
 	stateDir string
+	// authorize is peer.Authorize.
+	authorize func(ctx context.Context, stateDir, session string) error
 }
 
 func (f sessionForwarder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r.Header.Del(verifiedSession)
+	r.Header.Del(verifiedPane)
+	session, pane := r.Header.Get(protocol.HeaderSession), r.Header.Get(protocol.HeaderTmuxPane)
 	switch r.URL.Path {
 	case enginev1connect.DeliveryActProcedure,
 		enginev1connect.DeliveryInspectProcedure,
@@ -139,15 +143,23 @@ func (f sessionForwarder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		enginev1connect.DesignsReadDesignProcedure,
 		enginev1connect.GoalsApplyGoalProcedure,
 		enginev1connect.SessionPlacementSessionHistoryProcedure, enginev1connect.SessionPlacementInspectSessionProcedure,
-		enginev1connect.StepsStartStepProcedure,
-		orreryv1connect.SchedulesCreateProcedure, orreryv1connect.SchedulesListProcedure,
+		enginev1connect.StepsStartStepProcedure:
+		f.vouch(r, verifiedSession, session, session)
+	case orreryv1connect.SchedulesCreateProcedure, orreryv1connect.SchedulesListProcedure,
 		orreryv1connect.SchedulesGetProcedure, orreryv1connect.SchedulesUpdateProcedure,
 		orreryv1connect.SchedulesPauseProcedure, orreryv1connect.SchedulesResumeProcedure,
 		orreryv1connect.SchedulesCancelProcedure, orreryv1connect.SchedulesRunNowProcedure:
-		session := r.Header.Get(protocol.HeaderSession)
-		if session != "" && peer.Authorize(r.Context(), f.stateDir, session) == nil {
-			r.Header.Set(verifiedSession, session)
+		f.vouch(r, verifiedSession, session, session)
+		if session == "" {
+			f.vouch(r, verifiedPane, pane, "")
 		}
 	}
 	f.next.ServeHTTP(w, r)
+}
+
+// vouch sets header to claim when the caller of r may act as session, or as the owner when session is empty.
+func (f sessionForwarder) vouch(r *http.Request, header, claim, session string) {
+	if claim != "" && f.authorize(r.Context(), f.stateDir, session) == nil {
+		r.Header.Set(header, claim)
+	}
 }
