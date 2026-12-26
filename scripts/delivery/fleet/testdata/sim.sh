@@ -154,6 +154,8 @@ probe)
     # Only the owner's service may exercise the owner's surface. The chain of parents shows where this runs.
     question=$(cat)
     phase=$(printf %s "$question" | sed 's/.*"phase":"\([^"]*\)".*/\1/')
+    log "probe $SIM_HOST $phase"
+    printf '%s\n' "$question" >> "$host/questions"
     chain= pid=$$
     while [ "$pid" -gt 1 ]; do
         chain="$chain $pid"

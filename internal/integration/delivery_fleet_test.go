@@ -64,6 +64,8 @@ type fleetAnswer struct {
 	Package     fields           `json:"package"`
 	Switch      *fleetTransition `json:"switch"`
 	Restoration *fleetTransition `json:"restoration"`
+	// Earlier has the results that a later decision replaced.
+	Earlier []fleetTransition `json:"earlier"`
 	Supervised  bool             `json:"supervised"`
 	Running     bool             `json:"running"`
 	AtRisk      []string         `json:"atRisk"`
@@ -464,7 +466,7 @@ func fleetPermit(id string) fields {
 // journey arms a watch.
 func (s *fleetSite) operation(host, id string, prep fleetAnswer, within time.Duration) fields {
 	op := fields{
-		"id": id, "incident": "release-7/" + host, "host": host,
+		"id": id, "rollout": "release-7", "incident": "release-7/" + host, "host": host,
 		"package": prep.Package, "previous": prep.Previous, "desired": prep.Desired, "diff": prep.Diff.Digest,
 		"deadline": time.Now().Add(within).UnixMilli(), "permit": fleetPermit("owner-publish"),
 	}
@@ -802,6 +804,11 @@ func TestDeliveryFleetPermittedRestoration(t *testing.T) {
 	if got.Restoration.Outcome != "healthy" || got.Now.System != controller.Previous || !got.Now.Healthy {
 		t.Errorf("the previous system is not healthy: %+v %+v", got.Restoration, got.Now)
 	}
+	asked := s.questions(t, fleetController)
+	if last := asked[len(asked)-1]; last.Phase != "restored" || last.Package != s.path("store", "orrery-1") ||
+		last.Revision != fleetRevision("1") || last.Deadline != got.Restoration.Deadline {
+		t.Errorf("the restored host was asked about %+v", last)
+	}
 	s.wantEffects(
 		t,
 		map[string]int{"switch controller nixos-controller-2": 1, "switch controller nixos-controller-1": 1},
@@ -977,6 +984,124 @@ func (s *fleetSite) controls(t *testing.T, op fields) (pid string) {
 
 // TestDeliveryFleetProbeOwner requests a switch from below the controller. The probes need the owner's access, which only
 // the separately provisioned service has.
+// questions are what the probes of a host were asked, in order.
+func (s *fleetSite) questions(t *testing.T, host string) []fleetQuestion {
+	t.Helper()
+	data, err := os.ReadFile(s.path(host, "questions"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []fleetQuestion
+	for line := range strings.Lines(string(data)) {
+		var q fleetQuestion
+		if err = json.Unmarshal([]byte(line), &q); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, q)
+	}
+	return out
+}
+
+type fleetQuestion struct {
+	Phase     string `json:"phase"`
+	Operation string `json:"operation"`
+	Rollout   string `json:"rollout"`
+	Package   string `json:"package"`
+	Revision  string `json:"revision"`
+	Deadline  int64  `json:"deadline"`
+	After     []struct {
+		Host      string `json:"host"`
+		Operation string `json:"operation"`
+		Outcome   string `json:"outcome"`
+		Settled   int64  `json:"settled"`
+		Seen      int64  `json:"seen"`
+	} `json:"after"`
+}
+
+// The controller's probe can snapshot its sessions while the earlier version still runs, and learns then which canary
+// the supervisor found healthy. The rollout ties the two operations together.
+func TestDeliveryFleetHandoff(t *testing.T) {
+	t.Parallel()
+	s := newFleetSite(t)
+	canary, controller := s.ready(t)
+	first := s.operation(fleetCanary, "op-canary", canary, fleetHealthy)
+	s.run(t, fleetCanary, first, "switch")
+	s.settled(t, fleetCanary, "op-canary").want(t, "healthy", 0)
+	next := func(id string) fields {
+		op := s.operation(fleetController, id, controller, fleetHealthy)
+		op["after"] = []fields{{"host": fleetCanary, "operation": "op-canary"}}
+		return op
+	}
+
+	// A healthy canary of another rollout is no evidence for this one, although it runs the same package.
+	other := next("op-other")
+	other["rollout"] = "release-8"
+	s.run(t, fleetController, other, "switch")
+	s.settled(t, fleetController, "op-other").want(t, "refused", fleetStops).because(t, "release-7")
+	// Without a probe, nothing could show that this host's behavior survived.
+	probes := s.settings[fleetController]["probes"]
+	s.settings[fleetController]["probes"] = []fields{}
+	s.configure(t)
+	s.run(t, fleetController, next("op-blind"), "switch")
+	s.settled(t, fleetController, "op-blind").want(t, "refused", fleetStops).because(t, "no baseline probe")
+	s.settings[fleetController]["probes"] = probes
+	s.configure(t)
+
+	op := next("op-controller")
+	s.run(t, fleetController, op, "switch")
+	s.settled(t, fleetController, "op-controller").want(t, "healthy", 0)
+	log, err := os.ReadFile(s.path("log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var order []string
+	for line := range strings.Lines(string(log)) {
+		if words := strings.Fields(line); words[0] == "probe" || words[0] == "switch" {
+			order = append(order, strings.Join(words, " "))
+		}
+	}
+	if want := []string{
+		"probe canary baseline", "switch canary nixos-canary-2", "probe canary health",
+		"probe controller baseline", "switch controller nixos-controller-2", "probe controller health",
+	}; !slices.Equal(order, want) {
+		t.Errorf("order %q, want %q", order, want)
+	}
+	for _, q := range s.questions(t, fleetCanary) {
+		if q.Rollout != "release-7" || len(q.After) != 0 {
+			t.Errorf("the canary's probe was asked %+v", q)
+		}
+	}
+	for _, q := range s.questions(t, fleetController) {
+		if q.Rollout != "release-7" || q.Operation != "op-controller" || q.Revision != fleetRevision("2") ||
+			q.Deadline != op["deadline"] || len(q.After) != 1 {
+			t.Fatalf("the controller's probe was asked %+v", q)
+		}
+		if a := q.After[0]; a.Host != fleetCanary || a.Operation != "op-canary" || a.Outcome != "healthy" ||
+			a.Settled == 0 || a.Seen < a.Settled {
+			t.Errorf("the controller's probe learned about the canary: %+v", a)
+		}
+	}
+}
+
+// A later look that passes does not remove the failure from the record.
+func TestDeliveryFleetEarlierFailure(t *testing.T) {
+	t.Parallel()
+	s := newFleetSite(t)
+	canary, _ := s.ready(t)
+	s.write(t, "failed\npassed", fleetCanary, "probe-health")
+	op := s.operation(fleetCanary, "op", canary, fleetHealthy)
+	s.run(t, fleetCanary, op, "switch")
+	s.settled(t, fleetCanary, "op").want(t, "failed", fleetStops)
+	later := time.Now().Add(2 * fleetHealthy).UnixMilli()
+	s.run(t, fleetCanary, fields{"id": "look", "action": "verify", "deadline": later}, "recover", "op")
+	got := s.settled(t, fleetCanary, "op").want(t, "healthy", 0)
+	if len(got.Earlier) != 1 || got.Earlier[0].Outcome != "failed" || got.Earlier[0].Deadline != op["deadline"] ||
+		!slices.ContainsFunc(got.Earlier[0].Checks, func(c fleetCheck) bool { return c.Outcome == "failed" }) {
+		t.Errorf("the receipt lost the failure: %+v", got.Earlier)
+	}
+	s.wantEffects(t, map[string]int{"switch canary": 1})
+}
+
 func TestDeliveryFleetProbeOwner(t *testing.T) {
 	t.Parallel()
 	s := newFleetSite(t)

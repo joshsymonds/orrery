@@ -73,6 +73,8 @@ func (r restoration) check(o operation) error {
 // operation is one authorized switch of one host. The host can finish and report it from this record alone.
 type operation struct {
 	ID string `json:"id"`
+	// Rollout is what the operations of one Release on different hosts have in common.
+	Rollout string `json:"rollout"`
 	// Incident is the key that Orrery's inbox and the independent watch share for this destination.
 	Incident string   `json:"incident"`
 	Host     string   `json:"host"`
