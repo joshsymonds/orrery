@@ -35,6 +35,12 @@ connection may have been lost after the receipt was stored and the supervisor st
 operation's `status` until its deadline, and an unreadable answer counts as `offline`, never as a refusal. Only `refused`
 stops a switch.
 
+Exit 0 or 3 from `switch`, `restore` and `distribute` means that the operation's writes have ended. While a supervisor
+may still write, or the answer is unknown, the command exits 75. `restore` and `healthy` follow the same rule for an
+unreadable status: they wait or print nothing, and they do not stop. A repeated `switch` for an operation that the
+host cannot answer is sent again, which the host finds or stores with the same request. The rollout journeys pass, but
+none of them yet loses the reply after acceptance, so that path has no regression test.
+
 | Command | Request | What it does |
 |---|---|---|
 | `package` | `configRef`, `revision` | Builds the package at most once, checks its embedded revision, pushes it to Attic and compares the hash there |
