@@ -613,7 +613,7 @@ func TestInvestigationServesItsPublication(t *testing.T) {
 			y.agree()
 			y.design("list", y.commit(y.base, map[string]string{"list": shippedList}), y.owes())
 			y.settle()
-			before := y.guided("list")
+			before := y.guided()
 			if !y.released("list").GetDiscovery() || before == nil {
 				t.Fatalf("no investigation reads the guide: %v", y.released("list"))
 			}

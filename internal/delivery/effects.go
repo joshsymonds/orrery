@@ -318,15 +318,29 @@ func (c *Controller) permitTransition(
 			Needs:  missing,
 		}
 	}
+	given, err := a.permit(r, members, q, c.now())
+	if err != nil || q.Restoring {
+		return given, err
+	}
+	return given, c.current(ctx, s, r, k, a)
+}
+
+// permit gathers what allows every change of one command now, and until when.
+func (a *approvals) permit(
+	r *v1.Release,
+	members []*v1.ShippingMember,
+	q rollout.Authority,
+	now time.Time,
+) (rollout.Permit, error) {
 	var given rollout.Permit
 	for _, change := range q.Changes {
 		ids, until, _ := a.grants(members, change)
 		if awaited := assurance.Awaited(r, change.Key()); len(awaited) > 0 && !q.Restoring {
-			return refuse(
-				"the plan holds " + change.Key() + " until its claims are met: " + strings.Join(awaited, ", "),
-			)
+			return rollout.Permit{}, &rollout.RefusalError{
+				Reason: "the plan holds " + change.Key() + " until its claims are met: " + strings.Join(awaited, ", "),
+			}
 		}
-		if failure := a.held(r, members, change, q.Restoring, c.now()); failure != nil {
+		if failure := a.held(r, members, change, q.Restoring, now); failure != nil {
 			return rollout.Permit{}, failure
 		}
 		given.Approvals = append(given.Approvals, change.Authority())
@@ -337,10 +351,7 @@ func (c *Controller) permitTransition(
 	}
 	slices.Sort(given.Grants)
 	given.Grants = slices.Compact(given.Grants)
-	if q.Restoring {
-		return given, nil
-	}
-	return given, c.current(ctx, s, r, k, a)
+	return given, nil
 }
 
 func approvedAs(now, planned rollout.Binding, local string) bool {
@@ -536,9 +547,10 @@ func (c *Controller) between(ctx context.Context, m *v1.ActRequest, actor string
 		if m.GetTransition() != nil {
 			candidate = s.invocation(actor).GetSubject().GetId()
 		}
-		if running, _ := c.underway.Load(operatingKey(s.id, candidate)); running != nil {
+		running, _ := c.underway.Load(operatingKey(s.id, candidate))
+		if over, waits := running.(chan struct{}); waits {
 			select {
-			case <-running.(chan struct{}):
+			case <-over:
 			case <-limited.Done():
 			}
 		}
@@ -707,7 +719,7 @@ func (s *state) mirrorTransitions(r *v1.Release, l *rollout.Ledger) error {
 			waiting = append([]string{text}, waiting...)
 		}
 	}
-	r.Attempts = append(written, effects(l)...)
+	r.Attempts = slices.Concat(written, effects(l))
 	r.Waiting = capture.Summary(strings.Join(waiting, "; "))
 	return nil
 }

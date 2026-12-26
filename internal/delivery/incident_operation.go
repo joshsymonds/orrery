@@ -121,36 +121,42 @@ func (s *state) surveyOperations(i *v1.ReleaseIncident, r *v1.Release, l *rollou
 			i.Evidence = append(i.Evidence, receipt.ID)
 		}
 	}
-	touched := map[string]bool{}
-	latest := map[string]*v1.Effect{}
-	for _, e := range r.GetAttempts() {
-		touched[e.Destination], latest[e.Destination] = true, e
-	}
-	add := func(all *[]string, key string) {
-		if !slices.Contains(*all, key) {
-			*all = append(*all, key)
-		}
-	}
-	for _, e := range r.GetAttempts() {
-		if obligation.Guarded(e.Destination) && latest[e.Destination] == e && e.Confirmed {
-			if e.Rollback {
-				add(&i.Restored, e.Destination)
-			} else {
-				add(&i.Published, e.Destination)
-			}
-		}
-	}
-	for _, key := range slices.Concat(keys(func(*rollout.Progress) bool { return true }, l), s.resources()) {
-		if !touched[key] {
-			add(&i.Untouched, key)
-		}
-	}
+	s.surveyReach(i, r, l)
 	exposed := l.Exposures()
 	for _, key := range i.Published {
 		for _, e := range exposed[key] {
 			i.Exposures = append(i.Exposures, &v1.ReleaseExposure{Destination: key, Resource: e.Resource, How: e.How})
 		}
 	}
+}
+
+// surveyReach tells the resources that have the change from those that lost it again or never had it.
+func (s *state) surveyReach(i *v1.ReleaseIncident, r *v1.Release, l *rollout.Ledger) {
+	latest := map[string]*v1.Effect{}
+	for _, e := range r.GetAttempts() {
+		latest[e.Destination] = e
+	}
+	for _, e := range r.GetAttempts() {
+		switch {
+		case !obligation.Guarded(e.Destination) || latest[e.Destination] != e || !e.Confirmed:
+		case e.Rollback:
+			i.Restored = including(i.Restored, e.Destination)
+		default:
+			i.Published = including(i.Published, e.Destination)
+		}
+	}
+	for _, key := range slices.Concat(keys(func(*rollout.Progress) bool { return true }, l), s.resources()) {
+		if latest[key] == nil {
+			i.Untouched = including(i.Untouched, key)
+		}
+	}
+}
+
+func including(all []string, key string) []string {
+	if slices.Contains(all, key) {
+		return all
+	}
+	return append(all, key)
 }
 
 // offerOperation gives an incident of a guarded operation the choices that the

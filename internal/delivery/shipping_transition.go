@@ -221,8 +221,9 @@ func (a *approvals) usable() []*v1.CommandBinding {
 		}
 	}
 	slices.Sort(ids)
-	var out []*v1.CommandBinding
-	for _, id := range slices.Compact(ids) {
+	ids = slices.Compact(ids)
+	out := make([]*v1.CommandBinding, 0, len(ids))
+	for _, id := range ids {
 		b, _ := a.binding(id)
 		view := &v1.CommandBinding{
 			Id: b.ID, Command: b.Command, Host: b.Host, Enforces: b.Enforces, Synchronous: b.Synchronous,

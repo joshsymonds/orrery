@@ -185,15 +185,23 @@ func (r *rolloutSite) distributes(to string) fields {
 func (r *rolloutSite) switches(host, to, after string, more ...string) fields {
 	return fields{
 		"id": host, "reason": "The next host", "deadlineSeconds": 200, "after": []string{after},
-		"apply": fields{"binding": "switch", "args": append([]string{rollout, fleetConfig("2")}, more...)},
-		"changes": []fields{{
-			"kind": "service", "id": host, "action": "switch", "expect": priorBuild, "desired": to,
-			"read": fields{"binding": "read", "args": []string{"host", host}},
-		}},
-		"probes": []fields{{
-			"name": "continuity", "expect": "healthy",
-			"run": fields{"binding": "healthy", "args": []string{rollout, host}},
-		}},
+		"apply":   fields{"binding": "switch", "args": append([]string{rollout, fleetConfig("2")}, more...)},
+		"changes": []fields{replaces(host, "switch", priorBuild, to)},
+		"probes":  []fields{judged(host, "healthy")},
+	}
+}
+
+func replaces(host, action, from, to string) fields {
+	return fields{
+		"kind": "service", "id": host, "action": action, "expect": from, "desired": to,
+		"read": fields{"binding": "read", "args": []string{"host", host}},
+	}
+}
+
+// judged asks for the evidence of this rollout's operation on a host.
+func judged(host, verdict string) fields {
+	return fields{
+		"name": "continuity", "expect": verdict, "run": fields{"binding": "healthy", "args": []string{rollout, host}},
 	}
 }
 
@@ -426,13 +434,12 @@ func TestRolloutRestoresItsCanary(t *testing.T) {
 	}
 	mend()
 
-	back := r.switches(probeCanary, priorBuild, "")
-	back["id"], back["restores"] = "back", probeCanary
-	delete(back, "after")
-	back["apply"] = fields{"binding": "restore", "args": []string{rollout, "schema-1"}}
-	change := back["changes"].([]fields)[0]
-	change["action"], change["expect"] = "restore", revision
-	back["probes"].([]fields)[0]["expect"] = "restored"
+	back := fields{
+		"id": "back", "reason": "The canary cannot work", "deadlineSeconds": 200, "restores": probeCanary,
+		"apply":   fields{"binding": "restore", "args": []string{rollout, "schema-1"}},
+		"changes": []fields{replaces(probeCanary, "restore", revision, priorBuild)},
+		"probes":  []fields{judged(probeCanary, "restored")},
+	}
 	shipper.act(t, "back", "transition", back)
 	r.await(t, "list", func(d *v1.Design) bool { return operations(d)["back"] == "waiting" })
 	if n := r.site.effects(t, "switch"); n != 1 {

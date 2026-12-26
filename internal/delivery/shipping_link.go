@@ -343,20 +343,23 @@ func (l *lane) over(b *v1.ShippingBatch, host *state, r *v1.Release, designs []*
 		// Its next pass records the recovery, which the members then share.
 		return false
 	}
-	if len(r.GetAttempts()) == 0 || r.Failure == restored || l.replaced(b) {
+	if len(r.GetAttempts()) == 0 || r.Failure == restored || l.replaced(b) || !wantedBy(b, designs) {
 		return true
 	}
-	if !slices.ContainsFunc(b.Members, func(m *v1.ShippingMember) bool {
+	return !host.gathering(r) && b.State == batchReleased && r.Waiting == "" && (r.Health == "" || r.Health == healthy)
+}
+
+// gathering reports whether evidence about a Release can still come.
+func (s *state) gathering(r *v1.Release) bool {
+	return s.invocation(r.Execution).GetState() == running || len(assurance.Outstanding(r)) > 0 || s.unrecovered()
+}
+
+// wantedBy reports whether a member of the batch is still open.
+func wantedBy(b *v1.ShippingBatch, designs []*state) bool {
+	return slices.ContainsFunc(b.Members, func(m *v1.ShippingMember) bool {
 		s := find(designs, m.Design)
 		return s != nil && !s.closed()
-	}) {
-		return true
-	}
-	if host.invocation(r.Execution).GetState() == running || len(assurance.Outstanding(r)) > 0 ||
-		host.unrecovered() {
-		return false
-	}
-	return b.State == batchReleased && r.Waiting == "" && (r.Health == "" || r.Health == healthy)
+	})
 }
 
 // replaced reports whether other batches have written to every destination of

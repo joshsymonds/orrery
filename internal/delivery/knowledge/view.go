@@ -229,15 +229,7 @@ func compactWork(d *v1.Design) {
 		}
 	}
 	for _, r := range d.Releases {
-		compactGuidance(r)
-		// The part assurance has the plan in force and part releases every plan.
-		r.Plans = nil
-		for _, a := range r.Assessments {
-			shorten(&a.Explanation)
-		}
-		for _, e := range r.Attempts {
-			shorten(&e.Uncertainty)
-		}
+		compactRelease(r)
 	}
 	for _, i := range d.Incidents {
 		i.Evidence, i.Actions = nil, nil
@@ -250,6 +242,18 @@ func compactWork(d *v1.Design) {
 	}
 	if d.Delivered != nil {
 		shorten(&d.Delivered.Explanation, &d.Delivered.Limitations)
+	}
+}
+
+func compactRelease(r *v1.Release) {
+	compactGuidance(r)
+	// The part assurance has the plan in force and part releases every plan.
+	r.Plans = nil
+	for _, a := range r.Assessments {
+		shorten(&a.Explanation)
+	}
+	for _, e := range r.Attempts {
+		shorten(&e.Uncertainty)
 	}
 }
 

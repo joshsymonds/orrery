@@ -197,18 +197,27 @@ func (l *Ledger) Exposures() map[string][]Exposure {
 		}
 		for _, c := range p.Transition.Changes {
 			by, _ := l.standing(c.Key())
-			if by != p && !(p.Uncertain() && p.Receipt(c.Resource) == nil) {
+			if by != p && (!p.Uncertain() || p.Receipt(c.Resource) != nil) {
 				continue
 			}
-			for _, w := range p.Transition.Apply.Binding.Writes {
-				if !w.covers(c) {
-					continue
-				}
-				for _, e := range w.Exposes {
-					if _, held := l.standing(e.Resource); held == nil {
-						out[c.Key()] = append(out[c.Key()], e)
-					}
-				}
+			if open := l.exposed(p, c); len(open) > 0 {
+				out[c.Key()] = open
+			}
+		}
+	}
+	return out
+}
+
+// exposed are the resources that can pick up one change of a transition and have no receipt of their own.
+func (l *Ledger) exposed(p *Progress, c Change) []Exposure {
+	var out []Exposure
+	for _, w := range p.Transition.Apply.Binding.Writes {
+		if !w.covers(c) {
+			continue
+		}
+		for _, e := range w.Exposes {
+			if _, held := l.standing(e.Resource); held == nil {
+				out = append(out, e)
 			}
 		}
 	}
@@ -247,7 +256,8 @@ func (l *Ledger) complete() bool {
 // about the same Stop since does not make it another one.
 func (p *Progress) Occurrence() string {
 	n := len(p.Decisions)
-	for ; n > 0 && p.Decisions[n-1].Settled != ""; n-- {
+	for n > 0 && p.Decisions[n-1].Settled != "" {
+		n--
 	}
 	return p.Operation + "/" + string(StoppedEvent) + "/" + strconv.Itoa(n)
 }

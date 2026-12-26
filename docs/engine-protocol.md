@@ -452,7 +452,7 @@ and the table without a role hint leaves them out. The controller checks the rol
 | `plan`, `assure` | Shipper | [Records the plan and judges its claims](delivery/shipping-assurance.md) from Observations |
 | `wait.until` | Shipper | Ends the wait at a time, in Unix milliseconds |
 | `transition` | Shipper | [Plans a guarded operation](delivery/guarded-operations.md) with approved commands. It writes nothing without the owner's `effects`. The answer's `id` is the operation, which can be the `event` of a `wait`. |
-| `rollout.transition` with `verify` or `settled`, `rollout.incident` | Shipper | Answers a stopped operation. `incident` names the occurrence it answers. |
+| `rollout` with `transition` and `verify` or `settled` | Shipper | Answers a stopped operation. Its `incident` names the occurrence that the answer is for. |
 
 `delivery_inspect` reads the plan, the claims, the approved commands, the state of each resource and earlier Releases with
 part `assurance`, and the project's instructions with part `guidance`. The owner's `orrery delivery control` has the same

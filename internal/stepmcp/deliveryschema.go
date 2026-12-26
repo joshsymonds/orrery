@@ -43,6 +43,8 @@ const (
 	reasonField     = "reason"
 	directorRole    = "Director"
 	claimField      = "claim"
+	subjectField    = "subject"
+	evidenceField   = "evidence"
 	planField       = "plan"
 	assureField     = "assure"
 	audienceField   = "audience"
@@ -73,7 +75,7 @@ func deliveryRequired() map[protoreflect.Name][]string {
 		"Signal":               {eventField},
 		"Disposition":          {findingField, explanation},
 		"Fulfillment":          {explanation},
-		"Accounting":           {"subject", explanation},
+		"Accounting":           {subjectField, explanation},
 		"Assessment":           {"assignment", explanation},
 		"Correction":           {"change", findingField},
 		"Guidance":             {"change", detailField},
@@ -101,7 +103,7 @@ func deliveryRequired() map[protoreflect.Name][]string {
 		},
 		"Claim":        {"failure", "anchor", "reproduce", "rating"},
 		"ReviewRating": {"impact", "frequency", "reach", "persistence"},
-		"Verdict":      {findingField, "result", "evidence"},
+		"Verdict":      {findingField, "result", evidenceField},
 	}
 }
 
@@ -454,10 +456,10 @@ func shareDefinitions(schema, defs, repeated map[string]any) {
 		}
 		switch {
 		case name != "":
-		case key == "subject":
+		case key == subjectField:
 			name = key
 		case key == "observe" || key == findingField && nested["properties"] != nil:
-			name = "evidence"
+			name = evidenceField
 		}
 		if name != "s" {
 			shareDefinitions(nested, defs, repeated)
@@ -489,7 +491,7 @@ func shareCopies(schema map[string]any, inFinding bool) {
 			schema[key] = map[string]any{refKey: "#/properties/finding"}
 		case "accounted":
 			nested[itemsKey] = map[string]any{refKey: "#/properties/retain"}
-		case "subject":
+		case subjectField:
 			if inFinding {
 				continue
 			}
@@ -505,7 +507,7 @@ func shareCopies(schema map[string]any, inFinding bool) {
 
 func verdictInputs(schema, fields map[string]any, role string) {
 	if role == materialityRole || role == assessmentRole {
-		schema["required"] = []string{findingField, "result", "evidence", "rating"}
+		schema["required"] = []string{findingField, "result", evidenceField, "rating"}
 	} else {
 		delete(fields, "rating")
 		delete(fields, "owned")

@@ -300,6 +300,16 @@ func (t *Transition) Validate() error {
 		}
 		seen[c.Resource] = true
 	}
+	if err := t.validateProbes(); err != nil {
+		return err
+	}
+	if err := t.validateApply(); err != nil {
+		return err
+	}
+	return t.validateRecovery()
+}
+
+func (t *Transition) validateProbes() error {
 	names := map[string]bool{}
 	for _, p := range t.Probes {
 		if err := p.validate(); err != nil {
@@ -310,10 +320,7 @@ func (t *Transition) Validate() error {
 		}
 		names[p.Name] = true
 	}
-	if err := t.validateApply(); err != nil {
-		return err
-	}
-	return t.validateRecovery()
+	return nil
 }
 
 func (p Probe) validate() error {

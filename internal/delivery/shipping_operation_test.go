@@ -13,7 +13,7 @@ func (w *site) queued(services ...string) {
 	w.t.Helper()
 	w.together()
 	w.counted("checks")
-	var all []any
+	all := make([]any, 0, len(services))
 	for _, one := range services {
 		w.set(one, "v1")
 		all = append(all, map[string]any{"path": "service:" + one, "publisher": guardedPublisher})

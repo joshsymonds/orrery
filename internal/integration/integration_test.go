@@ -190,7 +190,10 @@ func isolateFromHost(dir string) (exectest.ProviderGuard, error) {
 		}
 	}
 	// A host's Nix can publish every build through its post-build hook. No test needs a build, so none can start one.
-	if err := os.Setenv("NIX_CONFIG", os.Getenv("NIX_CONFIG")+"\npost-build-hook =\nmax-jobs = 0\nbuilders ="); err != nil {
+	if err := os.Setenv(
+		"NIX_CONFIG",
+		os.Getenv("NIX_CONFIG")+"\npost-build-hook =\nmax-jobs = 0\nbuilders =",
+	); err != nil {
 		return exectest.ProviderGuard{}, fmt.Errorf("set NIX_CONFIG: %w", err)
 	}
 	return exectest.IsolateProviders(dir)

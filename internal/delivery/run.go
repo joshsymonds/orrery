@@ -578,6 +578,11 @@ func (s *state) shipped(ctx context.Context, i *v1.Invocation) {
 		s.notify(owner, i.Id, "publication unresolved")
 		i.Status = released
 	}
+	s.shippedBy(ctx, r, k, i)
+}
+
+// shippedBy ends a Shipper's work on what it says about the publication.
+func (s *state) shippedBy(ctx context.Context, r *v1.Release, k *v1.Candidate, i *v1.Invocation) {
 	if i.Status != released || !s.confirmed(ctx, r, i.Id) {
 		if i.Status == released {
 			i.Fault = "reported released without confirmation at every destination"

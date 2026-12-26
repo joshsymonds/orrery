@@ -518,6 +518,14 @@ func decisionDetail(m *v1.ActRequest) string {
 		return a.Relate.Kind + " " + a.Relate.WithDesign + "/" + a.Relate.WithChange
 	case *v1.ActRequest_Request:
 		return a.Request
+	default:
+		return shippingDetail(m)
+	}
+}
+
+// shippingDetail is the detail of a decision about a Release, or the note.
+func shippingDetail(m *v1.ActRequest) string {
+	switch a := m.Action.(type) {
 	case *v1.ActRequest_Rollout:
 		return capture.Summary(a.Rollout.Reason)
 	case *v1.ActRequest_RefreshGuidance:

@@ -188,7 +188,7 @@ func TestShipperCarriesAnAdaptivePlan(t *testing.T) {
 	second := w.shipping("api", rest)
 	w.writes(1)
 	w.in("list", "api", transitionWaiting, "claims are met: canary")
-	if view := w.assured(); !strings.Contains(view.Steps[1].Held, "canary") || len(view.Steps[0].Held) == 0 {
+	if view := w.assured(); !strings.Contains(view.Steps[1].Held, "canary") || view.Steps[0].Held == "" {
 		t.Fatalf("the steps do not say what holds them: %v", view.Steps)
 	}
 	w.probe("seen", "/bin/sh", "-c", "exit 0")

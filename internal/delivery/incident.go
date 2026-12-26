@@ -128,8 +128,7 @@ func (s *state) conditions(r *v1.Release) ([]*v1.ReleaseIncident, error) {
 	if err != nil {
 		return nil, err
 	}
-	found, err := s.fileConditions(r, recorded, base, len(guarded) > 0 || active)
-	return append(guarded, found...), err
+	return append(guarded, s.fileConditions(r, recorded, base, len(guarded) > 0 || active)...), nil
 }
 
 // raise makes an incident of one Release.
@@ -142,37 +141,44 @@ func (s *state) fileConditions(
 	recorded *rollout.State,
 	base raise,
 	attended bool,
-) ([]*v1.ReleaseIncident, error) {
+) []*v1.ReleaseIncident {
 	if recorded != nil && recorded.Stop != nil {
 		stop := recorded.Stop
 		i := base(incidentStopped, path(recorded.Plan, stop.Destination), headline(stop.Reason))
 		i.Id = recorded.Occurrence(stop.Effect)
-		return []*v1.ReleaseIncident{i}, nil
+		return []*v1.ReleaseIncident{i}
 	}
 	if r.Blocked {
-		return []*v1.ReleaseIncident{base(incidentBlocked, "", headline(r.Waiting))}, nil
+		return []*v1.ReleaseIncident{base(incidentBlocked, "", headline(r.Waiting))}
 	}
 	if recorded == nil && len(r.Needs) > 0 {
-		return []*v1.ReleaseIncident{base(incidentAuthority, "", headline(r.Waiting))}, nil
+		return []*v1.ReleaseIncident{base(incidentAuthority, "", headline(r.Waiting))}
 	}
-	var out []*v1.ReleaseIncident
-	if recorded != nil && !recorded.Restoring() {
-		// What a rollback still needs shows with the stop it answers.
-		for _, w := range recorded.Waits {
-			if len(w.Needs) > 0 {
-				out = append(out, base(incidentAuthority, path(recorded.Plan, w.Destination), headline(w.Reason)))
-			}
-		}
-	}
+	out := ungrantedWaits(recorded, base)
 	if !attended && r.Discovery && s.invocation(r.Execution).GetFault() == "" && s.unresolved(r, nil) {
 		return []*v1.ReleaseIncident{
 			base(incidentAuthority, "", "its investigation ended and nothing may be published yet"),
-		}, nil
+		}
 	}
 	if len(out) == 0 && !attended && s.unresolved(r, recorded) {
 		out = append(out, base(incidentUnresolved, "", "its Shipper ended without a confirmed result"))
 	}
-	return out, nil
+	return out
+}
+
+// ungrantedWaits are the destinations of a rollout that wait for a permission.
+func ungrantedWaits(recorded *rollout.State, base raise) []*v1.ReleaseIncident {
+	if recorded == nil || recorded.Restoring() {
+		// What a rollback still needs shows with the stop it answers.
+		return nil
+	}
+	var out []*v1.ReleaseIncident
+	for _, w := range recorded.Waits {
+		if len(w.Needs) > 0 {
+			out = append(out, base(incidentAuthority, path(recorded.Plan, w.Destination), headline(w.Reason)))
+		}
+	}
+	return out
 }
 
 // unresolved reports a Release that is still owed and whose Shipper ended

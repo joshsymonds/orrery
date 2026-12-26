@@ -191,11 +191,16 @@ func (s *state) share(r *v1.Release, recorded *rollout.State) (published bool, h
 	case !s.owesPublication() || len(obligation.Members(s.Design)) == 0:
 		return published, health
 	}
+	return reached(r, recorded, wanted)
+}
+
+// reached says whether a Release has every destination of a list, and how
+// healthy those are.
+func reached(r *v1.Release, recorded *rollout.State, wanted []string) (published bool, health string) {
 	held, open := map[string]*v1.Effect{}, false
 	for _, e := range r.Attempts {
 		held[e.Destination] = e
 	}
-	published, health = false, ""
 	for _, d := range wanted {
 		e := held[d]
 		if e.GetConfirmed() && !e.Rollback {

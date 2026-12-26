@@ -120,6 +120,19 @@ func (p *shippingPolicy) validate() error {
 			return errors.New("give each local check a command")
 		}
 	}
+	if err := errors.Join(p.validateDestinations(), p.validateBindings()); err != nil {
+		return err
+	}
+	if err := errors.Join(p.validateHosted(), p.Integrator.validate()); err != nil {
+		return err
+	}
+	if a := p.Artifact; a != nil && a.Build != "" && a.Configuration == "" {
+		return errors.New("name the configuration that the build produces")
+	}
+	return validTiming(p.Windows, p.WaitSeconds, p.Limit)
+}
+
+func (p *shippingPolicy) validateDestinations() error {
 	seen, operations := map[string]bool{}, 0
 	for n := range p.Stages {
 		for m := range p.Stages[n].Destinations {
@@ -147,16 +160,7 @@ func (p *shippingPolicy) validate() error {
 	if operations != 0 && operations != len(seen) {
 		return errors.New("queue either files or resources of guarded operations, because one batch cannot have both")
 	}
-	if err := p.validateBindings(); err != nil {
-		return err
-	}
-	if err := errors.Join(p.validateHosted(), p.Integrator.validate()); err != nil {
-		return err
-	}
-	if a := p.Artifact; a != nil && a.Build != "" && a.Configuration == "" {
-		return errors.New("name the configuration that the build produces")
-	}
-	return validTiming(p.Windows, p.WaitSeconds, p.Limit)
+	return nil
 }
 
 func (p *shippingPolicy) validateHosted() error {
