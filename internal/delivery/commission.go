@@ -17,6 +17,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/delivery/brief"
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
 	"github.com/joshsymonds/orrery/internal/delivery/knowledge"
+	"github.com/joshsymonds/orrery/internal/delivery/records"
 	"github.com/joshsymonds/orrery/internal/delivery/workspace"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/protocol"
@@ -57,14 +58,11 @@ func (s *state) invocation(id string) *v1.Invocation {
 	}
 	return nil
 }
+
 func (s *state) change(id string) *v1.Change {
-	for _, ch := range s.Changes {
-		if ch.Commission.Id == id {
-			return ch
-		}
-	}
-	return nil
+	return records.Change(s.Design, id)
 }
+
 func (s *state) assignment(id string) *v1.Assignment {
 	for _, a := range s.Assignments {
 		if a.Brief.Id == id {

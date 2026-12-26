@@ -354,7 +354,7 @@ func (s *state) resumeAfterChecks() {
 				s.resumeAnswered(i)
 			}
 		}
-		if s.accepted(k) && s.release(k.Submission.Id) == nil &&
+		if s.reviewAccepted(k) && s.release(k.Submission.Id) == nil &&
 			slices.ContainsFunc(k.Submission.Changes, func(id string) bool {
 				ch := s.change(id)
 				return ch.Phase == reviewing || ch.Phase == blocked

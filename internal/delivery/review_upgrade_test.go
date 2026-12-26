@@ -120,7 +120,7 @@ func TestUpgradeReviewGrant(t *testing.T) {
 	}
 	r := s.lastReview(k)
 	if r.Stage != planning || r.Submitter != "engineer" || len(r.Discovered) != 1 || r.Remaining != 0 ||
-		r.Risk != grant.Risk || len(k.Checks) != 1 || k.Checks[0] != "receipt" || s.accepted(k) {
+		r.Risk != grant.Risk || len(k.Checks) != 1 || k.Checks[0] != "receipt" || s.reviewAccepted(k) {
 		t.Fatal("wrong handoff", r)
 	}
 	if err := s.authorizeDiscovery(grant, now); err == nil {

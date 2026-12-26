@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/delivery/records"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
@@ -38,7 +39,7 @@ func (r record) closed() bool {
 }
 
 func (r record) change(id string) *v1.Change {
-	return find(r.Changes, func(c *v1.Change) bool { return c.Commission.GetId() == id })
+	return records.Change(r.Design, id)
 }
 
 func (r record) candidate(id string) *v1.Candidate {
@@ -59,26 +60,6 @@ func find[T any](all []*T, match func(*T) bool) *T {
 func (r record) acceptanceOnly(ch *v1.Change) bool {
 	target := ch.Commission.GetTarget()
 	return target == targetAccepted || target == "" && r.agreement().Artifact == ""
-}
-
-// submitted reports whether every Change of the Candidate still points at it.
-func (r record) submitted(k *v1.Candidate) bool {
-	return !slices.ContainsFunc(k.Submission.Changes, func(id string) bool {
-		return r.change(id).GetCandidate() != k.Submission.Id
-	})
-}
-
-func (r record) applicable(k *v1.Candidate) bool {
-	return k.Generation == r.Generation || k.RetainedGeneration == r.Generation
-}
-
-func (r record) review(k *v1.Candidate) *v1.Review {
-	for _, e := range slices.Backward(r.Reviews) {
-		if e.Candidate == k.Submission.Id && e.Generation == k.Generation {
-			return e
-		}
-	}
-	return nil
 }
 
 func (r record) reviewed(e *v1.Review) time.Time {
@@ -139,12 +120,6 @@ func Slot(commands []string, n int, required []string) int {
 	return -1
 }
 
-// Checks returns the last Observation of each mandatory check of a Candidate, or nil where it is pending.
-func Checks(d *v1.Design, k *v1.Candidate) []*v1.Observation {
-	r, _ := newRecord(d)
-	return r.latest(k)
-}
-
 func (r record) latest(k *v1.Candidate) []*v1.Observation {
 	latest := make([]*v1.Observation, len(r.agreement().Checks))
 	for _, o := range r.Observations {
@@ -156,17 +131,6 @@ func (r record) latest(k *v1.Candidate) []*v1.Observation {
 		}
 	}
 	return latest
-}
-
-// Accepted reports whether a Candidate is current, accepted by its Review and checked. It is the one rule by which the
-// controller continues with a Candidate and by which the Candidate is ready to ship.
-func Accepted(d *v1.Design, k *v1.Candidate) bool {
-	r, ok := newRecord(d)
-	if !ok || k == nil {
-		return false
-	}
-	blockers, _ := r.readiness(k)
-	return !slices.ContainsFunc(blockers, unaccepted)
 }
 
 // checks returns why the Candidate's mandatory checks are not satisfied, and when the last of them was recorded.
@@ -202,20 +166,20 @@ func later(a, b time.Time) time.Time {
 	return a
 }
 
-// readiness returns why the Candidate is not independently accepted and checked, or when it became so. The time is zero
-// when the records do not hold it.
-func (r record) readiness(k *v1.Candidate) ([]Blocker, time.Time) {
+// shippingReadiness combines Review, current agreement, local release checks and scope.
+// A destination still needs its own grant and publication decision.
+func (r record) shippingReadiness(k *v1.Candidate) ([]Blocker, time.Time) {
 	var blockers []Blocker
-	if !r.submitted(k) {
+	if _, _, superseded := records.Superseded(r.Design, k); superseded {
 		blockers = append(blockers, Blocker{BlockedAgreement, "superseded as the current work of a Change"})
 	}
-	if !r.applicable(k) {
+	if !records.Applicable(r.Design, k) {
 		blockers = append(blockers, Blocker{
 			BlockedAgreement,
 			fmt.Sprintf("assessed against generation %d of %d", k.Generation, r.Generation),
 		})
 	}
-	verdict := r.review(k)
+	verdict := records.LatestReview(r.Design, k)
 	switch verdict.GetConclusion() {
 	case v1.Conclusion_CONCLUSION_ACCEPTED:
 	case v1.Conclusion_CONCLUSION_CHANGES_REQUESTED:
@@ -416,7 +380,7 @@ func (p *projection) candidate(in *Input, r record, k *v1.Candidate, w *work) {
 	if e := r.effect(k.Submission.Id, in.Target.Destination); e != nil && !e.Confirmed {
 		w.Uncertain = "an earlier publication is unconfirmed: " + e.Uncertainty
 	}
-	blockers, at := r.readiness(k)
+	blockers, at := r.shippingReadiness(k)
 	w.Blockers = append(w.Blockers, blockers...)
 	if len(blockers) > 0 {
 		w.waits(r)
@@ -473,8 +437,8 @@ func (r record) met(ch *v1.Change) bool {
 	if k == nil {
 		return false
 	}
-	blockers, _ := r.readiness(k)
-	return !slices.ContainsFunc(blockers, unaccepted)
+	blockers, _ := r.shippingReadiness(k)
+	return !slices.ContainsFunc(blockers, func(b Blocker) bool { return b.Kind != BlockedScope })
 }
 
 func (p *projection) owesRelease(in *Input, r record, ch *v1.Change) {
@@ -501,8 +465,6 @@ func (p *projection) owesRelease(in *Input, r record, ch *v1.Change) {
 		p.obligations = append(p.obligations, o)
 	}
 }
-
-func unaccepted(b Blocker) bool { return b.Kind != BlockedScope }
 
 func (b *Batch) covers(ref ChangeRef) bool {
 	return slices.ContainsFunc(b.Members, func(m Member) bool {

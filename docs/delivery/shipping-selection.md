@@ -13,7 +13,6 @@ A decision covers membership and timing. **It is never authority to publish and 
 |---|---|
 | `selection.Decide` | Project the queue, keep or freeze the batch, and return a `Decision` and the next `State`. |
 | `selection.Check` | Say whether the rules let some work write to one destination now, for a publication or a rollback. |
-| `selection.Accepted` | Say whether a Candidate is current, accepted and checked. The controller uses the same rule. |
 | `selection.Validate` | Check timing again immediately before each external effect. A refusal is a `selection.RefusedError`. |
 | `selection.Finish` | End the frozen batch as `released` or `dissolved`. |
 
@@ -36,7 +35,13 @@ such as from a closed Design or to other destinations. Use the repository path e
 
 ## Ready and Coming
 
-**Ready** is work whose current Candidate has an accepting Review and passing local release checks. Entries are ordered by first readiness. An entry can still have blockers. **Coming** is other work on its way to
+A retained Candidate keeps the latest Review of its original generation. Each constituent Change must still
+point to that Candidate. Required verification can hold the Review open. After acceptance the controller can
+start the current project's local release checks. A pending or failed local check keeps the Candidate out of
+**Ready** without changing the Review conclusion.
+
+**Ready** is work in publication scope whose current Candidate has an accepting Review and passing local release
+checks. Entries are ordered by first readiness. An entry can still have blockers. **Coming** is other work on its way to
 the target, with what it lacks. An arrival is uncertain unless a relation gives a time that has not passed.
 
 | Blocker | What removes it |

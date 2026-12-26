@@ -962,6 +962,10 @@ func TestExactCheckRunsOnce(t *testing.T) {
 	}
 	revision := y.commit(y.base, map[string]string{"list": shippedList})
 	y.design("list", revision, nil)
+	before := y.state("list")
+	if !before.reviewAccepted(before.Candidates[0]) || len(before.Candidates[0].Checks) != 0 {
+		t.Fatal("the Review should stand before the first local release check runs")
+	}
 	y.settle()
 	runs(1, "first Candidate")
 	y.edit("list", func(s *state) {
@@ -974,10 +978,11 @@ func TestExactCheckRunsOnce(t *testing.T) {
 	y.settle()
 	s := y.state("list")
 	runs(1, "the same revision again")
-	if !s.accepted(s.candidate("again")) {
-		t.Fatalf("the reused result does not count: %v", s.candidate("again"))
+	again := s.candidate("again")
+	if !s.reviewAccepted(again) || len(again.Checks) != 1 {
+		t.Fatalf("expected the accepted Candidate to carry one reused check: %v", again)
 	}
-	last := func(o *v1.Observation) bool { return o.Id == s.candidate("again").Checks[0] }
+	last := func(o *v1.Observation) bool { return o.Id == again.Checks[0] }
 	o := s.Observations[slices.IndexFunc(s.Observations, last)]
 	if !slices.Equal(o.Evidence.Observations, []string{s.candidate("list-candidate").Checks[0]}) ||
 		o.Evidence.Subject.Id != "again" {
@@ -1008,7 +1013,7 @@ func TestCombinationReusesItsSource(t *testing.T) {
 	if err != nil || strings.Count(string(data), "ran") != 2 {
 		t.Fatalf("want one run for each source and none for the combination: %q %v", data, err)
 	}
-	if !y.state(b.Id).accepted(y.state(b.Id).Candidates[0]) {
+	if !y.state(b.Id).reviewAccepted(y.state(b.Id).Candidates[0]) {
 		t.Fatalf("the reused result does not count: %v %v", y.state(b.Id).Candidates, y.state(b.Id).Reviews)
 	}
 }

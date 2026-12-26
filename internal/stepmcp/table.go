@@ -16,8 +16,7 @@ import (
 // reaches no service.
 var ErrUnknownTool = errors.New("unknown tool")
 
-// ErrBadArguments is wrapped by the error Table.Call returns for arguments that are not a JSON object. Such a call
-// reaches no handler.
+// ErrBadArguments identifies a call rejected before the handler because the arguments are not a JSON object.
 var ErrBadArguments = errors.New("tool arguments must be a JSON object")
 
 // Table is the set of tools orrery serves over MCP, each calling the service it was built with. Its servers serve the
@@ -101,20 +100,23 @@ func (table *Table) Lookup(name string) (Tool, bool) {
 	return Tool{}, false
 }
 
-// Call runs the tool named name with args under ctx, and returns its result. Empty args reach the handler as an empty
-// object. Args that are not a JSON object are an error wrapping ErrBadArguments, and a name that no tool has is an
-// error wrapping ErrUnknownTool; neither runs a handler. A handler error is the result, with IsError set and its text
-// the error's, as the server reports it.
+// Call resolves name and runs Tool.Call. An unknown name returns an error wrapping ErrUnknownTool.
 func (table *Table) Call(ctx context.Context, name string, args json.RawMessage) (ToolResult, error) {
 	tool, ok := table.Lookup(name)
 	if !ok {
 		return ToolResult{}, fmt.Errorf("%w: %q", ErrUnknownTool, name)
 	}
+	return tool.Call(ctx, args)
+}
+
+// Call runs a resolved tool. Empty arguments mean {}. Other inputs must be JSON objects or the call
+// returns an error wrapping ErrBadArguments. Handler errors become tool results as they do over MCP.
+func (tool Tool) Call(ctx context.Context, args json.RawMessage) (ToolResult, error) {
 	if len(args) == 0 {
 		args = json.RawMessage("{}")
 	}
 	if !isJSONObject(args) {
-		return ToolResult{}, fmt.Errorf("%s: %w", name, ErrBadArguments)
+		return ToolResult{}, fmt.Errorf("%s: %w", tool.Name, ErrBadArguments)
 	}
 	result, err := tool.Handler(ctx, Call{Arguments: args})
 	if err != nil {

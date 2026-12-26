@@ -111,7 +111,7 @@ func TestHistoricalChecksDoNotGateReview(t *testing.T) {
 	s.agreement().Checks = []string{"obsolete"}
 	k := s.candidate(r.Candidate)
 	r.Conclusion = v1.Conclusion_CONCLUSION_ACCEPTED
-	if !s.accepted(k) {
+	if !s.reviewAccepted(k) {
 		t.Fatal("historical command blocked acceptance")
 	}
 }

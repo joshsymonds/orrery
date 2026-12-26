@@ -3,7 +3,6 @@ package pgtest
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"database/sql"
 	_ "embed"
@@ -318,52 +317,4 @@ func TemporaryContext(ctx context.Context) (string, error) {
 	}
 	path := filepath.Join(srv.socket, name)
 	return path, srv.locator(path+".postgres", name)
-}
-
-// Snapshot captures a committed fixture while its store remains open. Restore
-// the dump once into a private template, then only clone it for each subtest.
-func Snapshot(t *testing.T, path string) func(*testing.T, string) {
-	t.Helper()
-	srv, err := start()
-	if err != nil {
-		t.Fatal(err)
-	}
-	db := Admin(t, path)
-	var name string
-	err = db.QueryRowContext(t.Context(), "SELECT current_database()").Scan(&name)
-	if err = errors.Join(err, db.Close()); err != nil {
-		t.Fatal(err)
-	}
-	// #nosec G204 -- socket and database name come from this private test cluster.
-	dump := exec.CommandContext(t.Context(), "pg_dump", "-h", srv.socket, "-U", fixtureRole, "-Fc", name)
-	dump.Env = slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "PG") })
-	image, err := dump.Output()
-	if err != nil {
-		t.Fatalf("dump world: %v", err)
-	}
-	template := fmt.Sprintf("image_%d", srv.next.Add(1))
-	if err = srv.admin("CREATE DATABASE " + template + " TEMPLATE template0"); err != nil {
-		t.Fatal(err)
-	}
-	// #nosec G204 -- target is a generated private fixture name.
-	restore := exec.CommandContext(
-		t.Context(),
-		"pg_restore",
-		"-h",
-		srv.socket,
-		"-U",
-		fixtureRole,
-		"--exit-on-error",
-		"-d",
-		template,
-	)
-	restore.Env = dump.Env
-	restore.Stdin = bytes.NewReader(image)
-	if output, restoreErr := restore.CombinedOutput(); restoreErr != nil {
-		t.Fatalf("restore world: %v: %s", restoreErr, output)
-	}
-	return func(t *testing.T, path string) {
-		t.Helper()
-		srv.clone(t, path+".postgres", template)
-	}
 }

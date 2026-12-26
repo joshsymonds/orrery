@@ -329,7 +329,7 @@ type inboxCounter struct {
 
 // CallHost queues work in host's inbox, and counts the round trip.
 func (k *inboxCounter) CallHost(ctx context.Context, host string, work *fleetv1.Work) (*fleetv1.Result, error) {
-	k.count(ctx, host)
+	k.count(host)
 	res, err := k.Keeper.CallHost(ctx, host, work)
 	if err != nil {
 		return nil, fmt.Errorf("fleettest: call host %s: %w", host, err)
@@ -339,7 +339,7 @@ func (k *inboxCounter) CallHost(ctx context.Context, host string, work *fleetv1.
 
 // Follow queues a follow Work in host's inbox, and counts the round trip.
 func (k *inboxCounter) Follow(ctx context.Context, host string, work *fleetv1.Work) (string, error) {
-	k.count(ctx, host)
+	k.count(host)
 	id, err := k.Keeper.Follow(ctx, host, work)
 	if err != nil {
 		return "", fmt.Errorf("fleettest: follow on host %s: %w", host, err)
@@ -349,7 +349,7 @@ func (k *inboxCounter) Follow(ctx context.Context, host string, work *fleetv1.Wo
 
 // Cursor stores a follow's cursor in host's inbox, and counts the round trip.
 func (k *inboxCounter) Cursor(ctx context.Context, host string, cursor *fleetv1.Cursor) error {
-	k.count(ctx, host)
+	k.count(host)
 	if err := k.Keeper.Cursor(ctx, host, cursor); err != nil {
 		return fmt.Errorf("fleettest: cursor on host %s: %w", host, err)
 	}
@@ -363,7 +363,7 @@ func (k *inboxCounter) StoreFollowWork(ctx context.Context, host, follow string,
 	if !ok {
 		return fmt.Errorf("fleettest: the keeper of host %s stores no work without its Result", host)
 	}
-	k.count(ctx, host)
+	k.count(host)
 	if err := keeper.StoreFollowWork(ctx, host, follow, work); err != nil {
 		return fmt.Errorf("fleettest: store work on host %s: %w", host, err)
 	}
@@ -404,49 +404,10 @@ func (k *inboxCounter) swap(keeper fleethost.Keeper) {
 	k.Keeper = keeper
 }
 
-// count adds one round trip to host's count, and to the Caller that ctx is marked for, if any.
-func (k *inboxCounter) count(ctx context.Context, host string) {
+func (k *inboxCounter) count(host string) {
 	k.mu.Lock()
 	k.calls[host]++
 	k.mu.Unlock()
-	if c, ok := ctx.Value(callerKey{}).(*Caller); ok {
-		c.add(host)
-	}
-}
-
-// Caller counts the round trips that one caller makes to the fleet's hosts. A call made under a context that WithCaller
-// marks counts for the Caller as well as for the fleet, so the count holds that caller's calls and no other caller's.
-type Caller struct {
-	mu    sync.Mutex
-	calls map[string]int
-}
-
-// callerKey is the context key of the Caller that a context is marked for.
-type callerKey struct{}
-
-// NewCaller returns a Caller that has made no round trips.
-func NewCaller() *Caller {
-	return &Caller{calls: make(map[string]int)}
-}
-
-// WithCaller returns ctx marked for c: each call made under the result that queues work in a host's inbox counts one
-// round trip for c.
-func WithCaller(ctx context.Context, c *Caller) context.Context {
-	return context.WithValue(ctx, callerKey{}, c)
-}
-
-// Count returns how many round trips c has made to the host named name.
-func (c *Caller) Count(name string) int {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.calls[name]
-}
-
-// add adds one round trip to host's count.
-func (c *Caller) add(host string) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.calls[host]++
 }
 
 // fleetService is the Fleet service of the test controller. Take and Report answer from the controller's current Keeper, as the
@@ -809,25 +770,6 @@ func (f *Fleet) WaitReach(tb testing.TB, name string, want bool) {
 	<-changed
 }
 
-// PauseNextAttach blocks the next attach timer's caller after arming the timer.
-// On a fresh follow this is after the live check and before the socket dial.
-// AwaitAttachWaits observes the timer even while paused. The returned function
-// releases the caller, as does test cleanup.
-func (f *Fleet) PauseNextAttach(tb testing.TB, name string) func() {
-	tb.Helper()
-	clock := f.rig(tb, name).attach
-	resume := make(chan struct{})
-	release := sync.OnceFunc(func() { close(resume) })
-	tb.Cleanup(release)
-	clock.mu.Lock()
-	defer clock.mu.Unlock()
-	if clock.resume != nil {
-		tb.Fatalf("agent %s already has a pending attach pause", name)
-	}
-	clock.resume = resume
-	return release
-}
-
 // AwaitAttachTimer waits until the agent named name has armed a timer on the clock its attach waits run on: an attach attempt's
 // bound, or the wait before the next attempt. Nothing else the agent does times its waits on that clock.
 func (f *Fleet) AwaitAttachTimer(tb testing.TB, name string) {
@@ -918,14 +860,6 @@ func (f *Fleet) ReleaseResults(tb testing.TB, name string) {
 	tb.Helper()
 	f.refuserOf(tb, name)
 	f.acks.setHold(name, false)
-}
-
-// AwaitRefused waits until the controller has refused at least n Results of the host named name. It fails the test for a
-// name the fleet does not have.
-func (f *Fleet) AwaitRefused(tb testing.TB, name string, n int) {
-	tb.Helper()
-	f.refuserOf(tb, name)
-	f.acks.awaitRefused(name, n)
 }
 
 // AwaitRefusedKind waits until the controller has refused at least n Results of Works of kind, as node.KindName names it, of the
@@ -1268,9 +1202,8 @@ type acks struct {
 	beats       map[string]int
 	results     map[string]bool
 	undelivered []undelivery
-	// holds marks each host whose Results are refused (see Fleet.HoldResults), and refused counts the Results refused, by host.
-	holds   map[string]bool
-	refused map[string]int
+	// holds marks each host whose Results are refused (see Fleet.HoldResults).
+	holds map[string]bool
 	// refusedKinds counts the Results refused by host and by the kind of the Work each answers, and handed names the kind of each
 	// Work handed to a host's Take, by host and id.
 	refusedKinds map[hostKind]int
@@ -1314,7 +1247,6 @@ func newAcks() *acks {
 		beats:        make(map[string]int),
 		results:      make(map[string]bool),
 		holds:        make(map[string]bool),
-		refused:      make(map[string]int),
 		refusedKinds: make(map[hostKind]int),
 		handed:       make(map[hostWork]string),
 		delivered:    make(map[hostKind]int),
@@ -1347,7 +1279,6 @@ func (a *acks) refuseResult(host string, req *fleetv1.ReportRequest) bool {
 	if _, isResult := req.GetBody().(*fleetv1.ReportRequest_Result); !isResult || !a.holds[host] {
 		return false
 	}
-	a.refused[host]++
 	kind := a.handed[hostWork{host: host, id: req.GetResult().GetId()}]
 	a.refusedKinds[hostKind{host: host, kind: kind}]++
 	a.wake()
@@ -1360,11 +1291,6 @@ func (a *acks) setHold(host string, held bool) {
 	defer a.mu.Unlock()
 	a.holds[host] = held
 	a.wake()
-}
-
-// awaitRefused waits until the controller has refused at least n Results of host.
-func (a *acks) awaitRefused(host string, n int) {
-	a.await(func() bool { return a.refused[host] >= n })
 }
 
 // awaitRefusedKind waits until the controller has refused at least n Results of Works of kind on host.
@@ -1525,8 +1451,7 @@ type fakeClock struct {
 	// waits counts the timers After has set, by their duration.
 	waits map[time.Duration]int
 	// armed receives a signal, without blocking, at each After, so awaitTimer and awaitWaits look again.
-	armed  chan struct{}
-	resume <-chan struct{}
+	armed chan struct{}
 }
 
 // fakeTimer is a timer that is set and not yet fired: the time it fires at, and the channel it fires on.
@@ -1553,15 +1478,10 @@ func (c *fakeClock) After(d time.Duration) <-chan time.Time {
 	c.mu.Lock()
 	c.timers = append(c.timers, fakeTimer{at: c.now.Add(d), fired: fired})
 	c.waits[d]++
-	resume := c.resume
-	c.resume = nil
 	c.mu.Unlock()
 	select {
 	case c.armed <- struct{}{}:
 	default:
-	}
-	if resume != nil {
-		<-resume
 	}
 	return fired
 }

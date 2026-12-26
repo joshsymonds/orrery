@@ -9,6 +9,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
 	"github.com/joshsymonds/orrery/internal/delivery/publication"
+	"github.com/joshsymonds/orrery/internal/delivery/records"
 	"github.com/joshsymonds/orrery/internal/delivery/workspace"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
@@ -18,19 +19,15 @@ func (s *state) current(k *v1.Candidate) bool {
 }
 
 func (s *state) applicable(k *v1.Candidate) bool {
-	return k != nil && (k.Generation == s.Generation || k.RetainedGeneration == s.Generation)
+	return records.Applicable(s.Design, k)
 }
 
 func (s *state) stillSubmitted(k *v1.Candidate) bool {
 	if k == nil {
 		return false
 	}
-	for _, id := range k.Submission.Changes {
-		if s.change(id).Candidate != k.Submission.Id {
-			return false
-		}
-	}
-	return true
+	_, _, superseded := records.Superseded(s.Design, k)
+	return !superseded
 }
 
 func (s *state) submit(ctx context.Context, i *v1.Invocation, m *v1.Submission) error {
@@ -172,7 +169,8 @@ func (s *state) correct(i *v1.Invocation, m *v1.Correction) error {
 	return nil
 }
 
-func (s *state) accepted(k *v1.Candidate) bool {
+// A current Candidate can have an accepting Review while local release checks are still pending.
+func (s *state) reviewAccepted(k *v1.Candidate) bool {
 	return s.current(k) && s.lastReview(k).GetConclusion() == v1.Conclusion_CONCLUSION_ACCEPTED
 }
 
@@ -207,7 +205,7 @@ func (s *state) handoff(k *v1.Candidate) {
 }
 
 func (s *state) offer(k *v1.Candidate) {
-	if s.accepted(k) {
+	if s.reviewAccepted(k) {
 		published := s.release(k.Submission.Id).GetReleased()
 		notifyDirector := published
 		for _, id := range k.Submission.Changes {
@@ -483,12 +481,12 @@ func (s *state) accountedFor(m *v1.Fulfillment) error {
 		if ch.Generation != s.Generation || omitted(m, ch.Commission.Id) {
 			continue
 		}
-		if s.acceptanceOnly(ch) && s.accepted(s.candidate(ch.Candidate)) {
+		if s.acceptanceOnly(ch) && s.reviewAccepted(s.candidate(ch.Candidate)) {
 			hasResult = true
 			continue
 		}
 		if slices.Contains(m.Releases, ch.Candidate) {
-			if !s.accepted(s.candidate(ch.Candidate)) {
+			if !s.reviewAccepted(s.candidate(ch.Candidate)) {
 				return stale("confirm current Review for " + ch.Candidate)
 			}
 			continue
@@ -555,12 +553,7 @@ func (s *state) reconsider(i *v1.Invocation, k *v1.Candidate, prior *v1.Invocati
 }
 
 func (s *state) lastReview(k *v1.Candidate) *v1.Review {
-	for _, r := range slices.Backward(s.Reviews) {
-		if r.Candidate == k.Submission.Id && r.Generation == k.Generation {
-			return r
-		}
-	}
-	return nil
+	return records.LatestReview(s.Design, k)
 }
 
 func (s *state) reviewFinding(i *v1.Invocation, f *v1.Finding) bool {
@@ -604,7 +597,7 @@ func (s *state) verifyInputs(ctx context.Context, i *v1.Invocation, k *v1.Candid
 }
 
 func (s *state) publishable(k *v1.Candidate) bool {
-	if !s.accepted(k) {
+	if !s.reviewAccepted(k) {
 		return false
 	}
 	for _, id := range k.Submission.Changes {
@@ -694,7 +687,7 @@ func (s *state) retain(a *v1.Accounting) error {
 		return stale("base or artifact changed; submit for renewed assessment")
 	}
 	k.RetainedGeneration = s.Generation
-	if !s.current(k) || s.lastReview(k).GetConclusion() != v1.Conclusion_CONCLUSION_ACCEPTED {
+	if !s.reviewAccepted(k) {
 		return stale("select an independently accepted Candidate still representing its Changes")
 	}
 	phase := accepted

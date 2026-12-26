@@ -419,7 +419,7 @@ func stands(s *state, m *v1.ShippingMember) bool {
 		return false
 	}
 	k := s.candidate(m.Candidate)
-	return k != nil && k.Revision == m.Revision && s.accepted(k)
+	return k != nil && k.Revision == m.Revision && s.reviewAccepted(k)
 }
 
 // met lists the required Changes that have shipped, wherever that was. This

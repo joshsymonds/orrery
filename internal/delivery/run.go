@@ -453,7 +453,7 @@ func (s *state) engineered(i *v1.Invocation, now time.Time) {
 	if k.Assembler != "" && k.Assembler != i.Subject.Id {
 		if k.Constituents[i.Subject.Id] == i.Revision {
 			ch.Phase = s.change(k.Assembler).Phase
-			if s.accepted(k) {
+			if s.reviewAccepted(k) {
 				s.handoff(k)
 			}
 			return
@@ -491,7 +491,7 @@ func (s *state) resumeAssessment(ch *v1.Change, k *v1.Candidate, i *v1.Invocatio
 		s.direct(i.Id, "unresolved assessment", k.Revision)
 		return
 	}
-	if s.accepted(k) {
+	if s.reviewAccepted(k) {
 		ch.Phase = accepted
 		s.handoff(k)
 	}

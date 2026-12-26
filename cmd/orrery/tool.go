@@ -49,7 +49,7 @@ func runTool(
 	if len(args) == 2 {
 		return printToolHelp(tool, stdout)
 	}
-	return callTool(ctx, table, tool.Name, stdin, stdout, stderr)
+	return callTool(ctx, tool, stdin, stdout, stderr)
 }
 
 // listTools prints each tool of table as its name, a tab and its description.
@@ -69,32 +69,28 @@ func printToolHelp(tool stepmcp.Tool, stdout io.Writer) error {
 	return nil
 }
 
-// callTool runs the tool named name of table with the JSON object on stdin, where empty stdin is {}. Its result text
-// goes to stdout, or to stderr with exit 1 when the tool answers with an error. Stdin that is not a JSON object is a
-// usage error.
-func callTool(
-	ctx context.Context, table *stepmcp.Table, name string, stdin io.Reader, stdout, stderr io.Writer,
-) error {
+// callTool reads the arguments only after runTool has resolved the name and handled help.
+func callTool(ctx context.Context, tool stepmcp.Tool, stdin io.Reader, stdout, stderr io.Writer) error {
 	input, err := io.ReadAll(stdin)
 	if err != nil {
-		return fmt.Errorf("tool %s: read stdin: %w", name, err)
+		return fmt.Errorf("tool %s: read stdin: %w", tool.Name, err)
 	}
 	if len(bytes.TrimSpace(input)) == 0 {
 		input = nil
 	}
-	result, err := table.Call(ctx, name, input)
+	result, err := tool.Call(ctx, input)
 	if errors.Is(err, stepmcp.ErrBadArguments) {
-		return toolUsagef("tool %s: stdin is not a JSON object", name)
+		return toolUsagef("tool %s: stdin is not a JSON object", tool.Name)
 	}
 	if err != nil {
-		return fmt.Errorf("tool %s: %w", name, err)
+		return fmt.Errorf("tool %s: %w", tool.Name, err)
 	}
 	if result.IsError {
 		fmt.Fprintln(stderr, toolText(result))
 		return statusError{code: exitFailure}
 	}
 	if _, err := fmt.Fprintln(stdout, toolText(result)); err != nil {
-		return fmt.Errorf("tool %s: print result: %w", name, err)
+		return fmt.Errorf("tool %s: print result: %w", tool.Name, err)
 	}
 	return nil
 }

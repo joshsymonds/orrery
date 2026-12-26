@@ -89,7 +89,7 @@ print(open("list").read().strip())`, socket}}
 	lead := s.invocation(r.Assignments[len(r.Assignments)-1])
 	lead.State, lead.Status, lead.Summary, lead.ReviewTask.Sealed = ended, done, "covered", 2
 	s.advance(r, f.now())
-	if r.Execution != lead.Id || r.Conclusion != 0 || s.accepted(k) || !strings.Contains(r.Gap, "slow") ||
+	if r.Execution != lead.Id || r.Conclusion != 0 || s.reviewAccepted(k) || !strings.Contains(r.Gap, "slow") ||
 		f.progress(ctx, s, r) || len(s.Releases) != 0 {
 		t.Fatal("expected completed independent work waiting only for slow", r)
 	}
@@ -105,7 +105,7 @@ print(open("list").read().strip())`, socket}}
 	}
 	o := f.recorded(t, "slow")
 	if o.Revision != k.Revision || o.Evidence.Text != "frozen\n" || o.Evidence.Subject.Id != "first" ||
-		!s.accepted(s.candidate("first")) || len(s.Reviews) != 1 || s.lastReview(k).Execution != lead.Id {
+		!s.reviewAccepted(s.candidate("first")) || len(s.Reviews) != 1 || s.lastReview(k).Execution != lead.Id {
 		t.Fatal("receipt did not complete the original Review", o, s.Reviews)
 	}
 }
@@ -134,7 +134,7 @@ func TestCandidateVerificationFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	ch := s.change("render")
-	if s.accepted(k) || r.Conclusion == v1.Conclusion_CONCLUSION_ACCEPTED || ch.Engineer == e.Id ||
+	if s.reviewAccepted(k) || r.Conclusion == v1.Conclusion_CONCLUSION_ACCEPTED || ch.Engineer == e.Id ||
 		!strings.Contains(r.Gap, "required") || ch.Revision != k.Revision {
 		t.Fatal("failed verification did not return to the Engineer", ch, r)
 	}
@@ -184,7 +184,7 @@ func TestCandidateVerificationSuperseded(t *testing.T) {
 	}
 	o := f.recorded(t, "late")
 	if o.GetExitCode() != 0 || o.Evidence.Subject.Id != "first" || o.Revision != k.Revision ||
-		s.accepted(k) || !strings.Contains(s.lastReview(k).Gap, "current") {
+		s.reviewAccepted(k) || !strings.Contains(s.lastReview(k).Gap, "current") {
 		t.Fatal("late receipt crossed Candidate identities", o, s.Reviews)
 	}
 	if err := f.follow(ctx, s, s.attempt("current")); err != nil {
@@ -196,7 +196,7 @@ func TestCandidateVerificationSuperseded(t *testing.T) {
 	if err := f.reviews(ctx, s); err != nil {
 		t.Fatal(err)
 	}
-	if s.accepted(k) || s.lastReview(k).Stage != closure || s.change("render").Engineer == engineer {
+	if s.reviewAccepted(k) || s.lastReview(k).Stage != closure || s.change("render").Engineer == engineer {
 		t.Fatal("a changed environment inherited the pass", s.Reviews)
 	}
 }

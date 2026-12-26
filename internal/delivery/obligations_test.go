@@ -100,7 +100,7 @@ func TestBlockedEngineerHandoff(t *testing.T) {
 	}
 	if s.Changes[0].Phase != blocked || s.Changes[0].Revision != head ||
 		s.Observations[0].Revision != head || !s.current(s.Candidates[0]) ||
-		s.accepted(s.Candidates[0]) || s.invocation(r.Id).State != running {
+		s.reviewAccepted(s.Candidates[0]) || s.invocation(r.Id).State != running {
 		t.Fatal("handoff lost work, interrupted Review or certified a blocked Candidate", s.Design)
 	}
 	d := s.Invocations[2]

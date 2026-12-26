@@ -292,7 +292,7 @@ func (s *state) contributionRevision(ch *v1.Change, w *v1.Dependency) string {
 		return ""
 	}
 	k := s.candidate(ch.Candidate)
-	if s.accepted(k) {
+	if s.reviewAccepted(k) {
 		return k.Revision
 	}
 	if w.RequireAcceptance {

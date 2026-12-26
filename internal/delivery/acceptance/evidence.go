@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/joshsymonds/orrery/internal/delivery/records"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
@@ -267,12 +268,9 @@ func (x examination) running(o Obligation) bool {
 // review explains a Candidate's own Review the way the controller concludes it.
 func (o origin) review() Item {
 	i := Item{Kind: KindReview, Standing: Missing, Reason: "no Review of this submission"}
-	for _, r := range slices.Backward(o.design.Reviews) {
-		if r.Candidate == o.candidate.Submission.Id && r.Generation == o.candidate.Generation {
-			i.Proof = Proof{Subject: o.pin.Ref, Execution: r.Execution, Revision: o.pin.Revision}
-			i.conclude(r)
-			break
-		}
+	if r := records.LatestReview(o.design, o.candidate); r != nil {
+		i.Proof = Proof{Subject: o.pin.Ref, Execution: r.Execution, Revision: o.pin.Revision}
+		i.conclude(r)
 	}
 	return i
 }

@@ -86,11 +86,13 @@ func PlanAssembly(
 			Gaps: "Inspect omissions, indirect dispatch and runtime wiring. Missing edges do not prove independence.",
 		},
 	}
-	before, err := x.snapshot(ctx, repo, original, b, h, true)
+	// Only immutable blob contents are shared. Each tree budgets its own paths and resolves its own references.
+	bodies := make(map[string]string)
+	before, err := x.snapshot(ctx, repo, original, b, h, true, bodies)
 	if err != nil {
 		return nil, err
 	}
-	after, err := x.snapshot(ctx, repo, h, b, h, false)
+	after, err := x.snapshot(ctx, repo, h, b, h, false, bodies)
 	if err != nil {
 		return nil, err
 	}
@@ -116,10 +118,10 @@ func (x *reviewIndex) snapshot(
 	repo string,
 	files, b, h map[string]treeEntry,
 	prior bool,
+	bodies map[string]string,
 ) (snapshot, error) {
 	remain := maxMapBytes
 	docs := snapshot{}
-	var ids []string
 	names := slices.Sorted(maps.Keys(files))
 	for _, same := range []bool{false, true} {
 		for _, name := range names {
@@ -135,7 +137,6 @@ func (x *reviewIndex) snapshot(
 				continue
 			}
 			remain -= f.size
-			ids = append(ids, f.blob)
 			kind := unchanged
 			switch {
 			case same:
@@ -149,18 +150,27 @@ func (x *reviewIndex) snapshot(
 			docs[name] = &document{ref: &v1.SourceRange{Path: name, Blob: f.blob, Change: kind, End: int64(f.size)}}
 		}
 	}
-	return x.loadDocuments(ctx, repo, ids, docs)
+	return x.loadDocuments(ctx, repo, docs, bodies)
 }
-func (x *reviewIndex) loadDocuments(ctx context.Context, repo string, ids []string, docs snapshot) (snapshot, error) {
-	if len(ids) == 0 {
-		return docs, nil
+
+func (x *reviewIndex) loadDocuments(
+	ctx context.Context, repo string, docs snapshot, bodies map[string]string,
+) (snapshot, error) {
+	missing := make(map[string]bool)
+	for _, f := range docs {
+		if _, loaded := bodies[f.ref.Blob]; !loaded {
+			missing[f.ref.Blob] = true
+		}
 	}
-	data, err := blobs(ctx, repo, ids)
-	if err != nil {
-		return nil, err
+	if len(missing) > 0 {
+		data, err := blobs(ctx, repo, slices.Sorted(maps.Keys(missing)))
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(bodies, data)
 	}
 	for name, f := range docs {
-		f.body = data[f.ref.Blob]
+		f.body = bodies[f.ref.Blob]
 		if strings.ContainsRune(f.body, 0) || !utf8.ValidString(f.body) {
 			if f.ref.Change != unchanged {
 				x.gap("binary change needs direct inspection " + name)

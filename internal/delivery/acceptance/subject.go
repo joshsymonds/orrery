@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
+	"github.com/joshsymonds/orrery/internal/delivery/records"
 	"github.com/joshsymonds/orrery/internal/delivery/workspace"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
@@ -120,15 +121,6 @@ func candidate(d *v1.Design, id string) *v1.Candidate {
 	return nil
 }
 
-func change(d *v1.Design, id string) *v1.Change {
-	for _, ch := range d.GetChanges() {
-		if ch.GetCommission().GetId() == id {
-			return ch
-		}
-	}
-	return nil
-}
-
 func fullCommit(id string) bool {
 	return (len(id) == hex.EncodedLen(sha256.Size) || len(id) == len("0000000000000000000000000000000000000000")) &&
 		strings.Trim(id, "0123456789abcdef") == ""
@@ -157,17 +149,15 @@ func policy(a *v1.AgreeRequest) Policy {
 // superseded says why the Candidate no longer represents its Changes under the current agreement.
 func (o origin) superseded() string {
 	k := o.candidate
-	if k.Generation != o.design.Generation && k.RetainedGeneration != o.design.Generation {
+	if !records.Applicable(o.design, k) {
 		return fmt.Sprintf("submitted under generation %d and not retained for generation %d",
 			k.Generation, o.design.Generation)
 	}
 	if k.Submission.Base != o.agreement.Base {
 		return "the agreed base changed to " + o.agreement.Base
 	}
-	for _, id := range k.Submission.Changes {
-		if ch := change(o.design, id); ch.GetCandidate() != k.Submission.Id {
-			return fmt.Sprintf("Change %s now stands on Candidate %q", id, ch.GetCandidate())
-		}
+	if id, current, superseded := records.Superseded(o.design, k); superseded {
+		return fmt.Sprintf("Change %s now stands on Candidate %q", id, current)
 	}
 	return ""
 }
