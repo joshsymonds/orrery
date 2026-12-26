@@ -22,6 +22,9 @@ export interface DirProps {
   moving?: boolean;
   entry?: HostEntry;
   now?: number;
+  // What the card says of the project's schedules, and how many could not start. With onOpen it is a line that opens the
+  // project's page, which holds them.
+  scheduled?: { words: string; problems: number };
   children: ComponentChildren;
   ended: ComponentChildren;
 }
@@ -44,6 +47,7 @@ export function Dir({
   moving = false,
   entry,
   now,
+  scheduled,
   children,
   ended,
 }: DirProps): JSX.Element {
@@ -84,7 +88,7 @@ export function Dir({
       )}
       <span class="end">
         {folded && waiting > 0 && <span class="is-attention">{waiting} waiting</span>}
-        {folded && <span>{conversationCount(project)}</span>}
+        {folded && conversationCount(project) > 0 && <span>{conversationCount(project)}</span>}
       </span>
     </div>
   );
@@ -101,6 +105,13 @@ export function Dir({
       {head}
       <div class="dir-kids">
         {children}
+        {scheduled !== undefined && onOpen !== undefined && (
+          <button type="button" class="fold-line" data-scheduled onClick={() => onOpen(project.key)}>
+            <Icon name="clock" />
+            <span>{scheduled.words}</span>
+            {scheduled.problems > 0 && <span class="is-attention">{scheduled.problems} could not start</span>}
+          </button>
+        )}
         {hasEnded && (
           <button
             type="button"

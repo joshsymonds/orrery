@@ -3,6 +3,7 @@ package hostrelay
 import (
 	"bytes"
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
+	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/protocol"
 )
@@ -55,6 +57,15 @@ func TestForwardDesignIdentity(t *testing.T) {
 	for _, tc := range []struct{ path, id, want string }{
 		{enginev1connect.DesignsSubmitDesignsProcedure, session, "agent"},
 		{enginev1connect.DesignsReadDesignProcedure, session, "agent"},
+		{orreryv1connect.SchedulesCreateProcedure, session, "agent"},
+		{orreryv1connect.SchedulesRunNowProcedure, session, "agent"},
+		{orreryv1connect.SchedulesListProcedure, session, "agent"},
+		{orreryv1connect.SchedulesGetProcedure, session, "agent"},
+		{orreryv1connect.SchedulesUpdateProcedure, session, "agent"},
+		{orreryv1connect.SchedulesPauseProcedure, session, "agent"},
+		{orreryv1connect.SchedulesResumeProcedure, session, "agent"},
+		{orreryv1connect.SchedulesCancelProcedure, session, "agent"},
+		{orreryv1connect.SchedulesListProcedure, "other", ""},
 		{enginev1connect.DesignsSubmitDesignsProcedure, "other", ""},
 		{enginev1connect.DeliveryAgreeProcedure, session, ""},
 	} {
@@ -73,6 +84,46 @@ func TestForwardDesignIdentity(t *testing.T) {
 		}
 		if got := resp.Header.Get("Verified"); got != tc.want {
 			t.Errorf("%+v got %q", tc, got)
+		}
+	}
+}
+
+// A node vouches for a schedule call from a tmux pane when its caller passes as the owner's own process, and for nothing a
+// caller says of itself.
+func TestForwardVouchesForPanes(t *testing.T) {
+	t.Parallel()
+	const pane, session = "%7", "conversation"
+	refused := errors.New("refused")
+	for name, tc := range map[string]struct {
+		path, session, want string
+		refusal             error
+	}{
+		"owner's pane":            {orreryv1connect.SchedulesListProcedure, "", "agent", nil},
+		"process of a session":    {orreryv1connect.SchedulesListProcedure, "", "", refused},
+		"call that names both":    {orreryv1connect.SchedulesListProcedure, session, "", nil},
+		"call that takes no pane": {enginev1connect.StepsStartStepProcedure, "", "", nil},
+	} {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, tc.path, nil)
+		req.Header.Set(protocol.HeaderSession, tc.session)
+		req.Header.Set(protocol.HeaderTmuxPane, pane)
+		req.Header.Set(verifiedPane, pane)
+		var got string
+		sessionForwarder{
+			next: http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				if direct := VerifiedPaneHost(r.Context(), r.Header, pane); direct != "" {
+					t.Errorf("%s: verified as %q without the relay", name, direct)
+				}
+				got = VerifiedPaneHost(context.WithValue(r.Context(), hostKey{}, "agent"), r.Header, pane)
+			}),
+			authorize: func(_ context.Context, _, claimed string) error {
+				if claimed != tc.session {
+					t.Errorf("%s: authorized as %q", name, claimed)
+				}
+				return tc.refusal
+			},
+		}.ServeHTTP(httptest.NewRecorder(), req)
+		if got != tc.want {
+			t.Errorf("%s: verified on %q, want %q", name, got, tc.want)
 		}
 	}
 }

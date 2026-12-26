@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -200,11 +201,13 @@ func inventedValue(t *testing.T, name string, raw json.RawMessage) any {
 	}
 }
 
-// rpcKeys returns each RPC as its path and its request body, so that RPCs compare in order.
+// rpcKeys returns each RPC as its path and its request body, so that RPCs compare in order. An id that a tool mints for
+// each call, which is 32 hex digits, compares as any other.
 func rpcKeys(rpcs []toolRPC) []string {
+	minted := regexp.MustCompile("[0-9a-f]{32}")
 	keys := make([]string, 0, len(rpcs))
 	for _, rpc := range rpcs {
-		keys = append(keys, rpc.path+" "+string(rpc.body))
+		keys = append(keys, rpc.path+" "+minted.ReplaceAllString(string(rpc.body), "MINTED"))
 	}
 	return keys
 }

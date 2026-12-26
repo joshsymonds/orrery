@@ -1,6 +1,7 @@
 // The fixture slices: the data the in-memory fixture transport answers with, one field per answer. sampleSlices is the
 // set the transport serves when it is given none.
 
+import type { Schedule, ScheduleRun } from "../gen/orrery/v1/schedules_pb";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import type { Code } from "@connectrpc/connect";
 
@@ -69,6 +70,9 @@ export interface Slices {
   // own copy from them, so these are never changed.
   readonly readings: readonly UsageReading[];
   readonly spend: readonly UsageSeatSpend[];
+  // schedules and scheduleRuns, by schedule id, are what the Schedules service starts from. Unset, no project has any.
+  readonly schedules?: readonly Schedule[];
+  readonly scheduleRuns?: Readonly<Record<string, ScheduleRun[]>>;
 }
 
 // sampleSlices is the data the fixture transport serves when it is given no slices.

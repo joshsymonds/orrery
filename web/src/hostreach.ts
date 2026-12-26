@@ -78,6 +78,17 @@ export function inboxWords(entry: HostEntry | undefined, now: number): string {
   return `inbox ${entry.inboxQueued} · oldest ${span(Number(entry.inboxOldestAge))}`;
 }
 
+// HostChoice is a configured host a page may offer, and whether it is offline.
+export interface HostChoice {
+  name: string;
+  offline: boolean;
+}
+
+// hostsToChoose is every listed host, in the order the status lists them. Work for later may name a host that is offline now.
+export function hostsToChoose(status: HostStatusResponse | null, now: number): HostChoice[] {
+  return (status?.hosts ?? []).map((host) => ({ name: host.name, offline: hostOffline(host, now) }));
+}
+
 // liveHosts is the names of the listed hosts that the page judges live at now, in the order the status lists them. The
 // Starter uses these names to restrict directory suggestions to machines that are online.
 export function liveHosts(status: HostStatusResponse | null, now: number): string[] {

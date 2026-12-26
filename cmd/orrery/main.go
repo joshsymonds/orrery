@@ -36,6 +36,7 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
+	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/help"
 	"github.com/joshsymonds/orrery/internal/hook"
 	"github.com/joshsymonds/orrery/internal/language"
@@ -710,7 +711,7 @@ func runServe(ctx context.Context, opts globals, args []string, getenv func(stri
 }
 
 // serveSessionConfig returns a server.Config holding only the clients of orreryd's services on the session socket
-// beside the daemon socket opts names: Engine, Steps, Changes, Fleet, AccountCommands, DeviceCommands and
+// beside the daemon socket opts names: Engine, Steps, Changes, Fleet, Schedules, AccountCommands, DeviceCommands and
 // InboxCommands. None carries a caller header, so a command serve forwards is the owner's. A daemon socket that does not
 // resolve leaves them all nil, and each service they back answers unavailable.
 func serveSessionConfig(opts globals, getenv func(string) string) server.Config {
@@ -724,6 +725,7 @@ func serveSessionConfig(opts globals, getenv func(string) string) server.Config 
 		Steps:           enginev1connect.NewStepsClient(sessionClient, cli.SessionBaseURL),
 		Changes:         enginev1connect.NewChangesClient(sessionClient, cli.SessionBaseURL),
 		Fleet:           fleetv1connect.NewHostsClient(sessionClient, cli.SessionBaseURL),
+		Schedules:       orreryv1connect.NewSchedulesClient(sessionClient, cli.SessionBaseURL),
 		AccountCommands: enginev1connect.NewAccountsClient(sessionClient, cli.SessionBaseURL),
 		DeviceCommands:  enginev1connect.NewDevicesClient(sessionClient, cli.SessionBaseURL),
 		InboxCommands:   enginev1connect.NewInboxClient(sessionClient, cli.SessionBaseURL),

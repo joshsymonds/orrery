@@ -7,6 +7,7 @@ import { Icon } from "./glyphs";
 import type { HostSight } from "./hostreach";
 import { noticesTip } from "./inboxrail";
 import { Mark } from "./mark";
+import type { ScheduleCount } from "./schedules";
 import type { Convo, Project, View } from "./tree";
 import { type Counts, type Narrow } from "./treefilter";
 
@@ -58,6 +59,8 @@ export interface InboxProps {
   // nothing of their hosts' hearing.
   sight?: HostSight;
   now?: number;
+  // scheduled is each project's schedules, by project key. The inbox says the pending ones and Archived the finished.
+  scheduled?: ReadonlyMap<string, ScheduleCount>;
 }
 
 // Inbox draws the web's inbox column as round 6 draws it: the head with the mark, the name, search, the Hosts control when
@@ -98,6 +101,7 @@ export function Inbox({
   band, desktop,
   sight = new Map(),
   now,
+  scheduled,
 }: InboxProps): JSX.Element {
   // The chips count the drawn tree, so they draw only while it is drawn: not while loading or after a failed read, as on
   // Android's home.
@@ -215,6 +219,7 @@ export function Inbox({
           moving={moving}
           sight={sight}
           now={now}
+          scheduled={scheduled}
         />
       </div>
       <footer class="inbox-foot">
@@ -261,6 +266,13 @@ export function Inbox({
   );
 }
 
+// scheduledWords is what a project's card says of its schedules in a view, or undefined when that view has none to say.
+function scheduledWords(view: View, count: ScheduleCount | undefined): { words: string; problems: number } | undefined {
+  if (count === undefined) return undefined;
+  if (view === "inbox") return count.pending > 0 ? { words: `${count.pending} scheduled`, problems: count.problems } : undefined;
+  return count.finished > 0 ? { words: `${count.finished} finished ${count.finished === 1 ? "schedule" : "schedules"}`, problems: 0 } : undefined;
+}
+
 // BodyProps are what the inbox's body draws: the load state, the projects and their whole-tree waiting numbers, the
 // narrowing and search that chose them, and the presses the cards and states make.
 interface BodyProps {
@@ -282,6 +294,7 @@ interface BodyProps {
   moving?: ReadonlySet<string>;
   sight: HostSight;
   now?: number;
+  scheduled?: ReadonlyMap<string, ScheduleCount>;
 }
 
 // Body draws the inbox's rows: loading, the error with Try now, the nothing-running state with New, the nothing-matches
@@ -306,6 +319,7 @@ function Body({
   moving,
   sight,
   now,
+  scheduled,
 }: BodyProps): JSX.Element | null {
   if (state === "loading") {
     return (
@@ -370,6 +384,7 @@ function Body({
           moving={moving?.has(project.key) ?? false}
           entry={sight.get(project.host)}
           now={now}
+          scheduled={scheduledWords(view, scheduled?.get(project.key))}
           ended={project.ended.map((convo) => <Fragment key={convo.key}>{renderConvo(convo, project)}</Fragment>)}
         >
           {project.convos.map((convo) => (
