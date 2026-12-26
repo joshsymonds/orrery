@@ -242,6 +242,19 @@ func (w *site) until(what string, done func() bool) {
 	}
 }
 
+// passUntil passes one Design, and once more for each reading that was incomplete, until done.
+func (w *site) passUntil(design, what string, done func() bool) {
+	w.t.Helper()
+	w.pass(design)
+	w.until(what, func() bool {
+		if w.overlooked(design) {
+			w.pass(design)
+			return false
+		}
+		return done()
+	})
+}
+
 // launch has one controller carry a Release on until its command writes.
 //
 //nolint:contextcheck // The context is that of the controller which dies. The test looks at its record afterwards.
@@ -441,11 +454,11 @@ func TestGuardedResourceAcrossReleases(t *testing.T) {
 		w.permit(design, "go", &v1.ShippingInstruction{}, "deploy service api")
 	}
 	w.propose("list", w.plan("deploy", w.change("service", "api", "deploy", "v1", "v2")))
-	w.pass("list")
-	w.until("the first write", func() bool { return exists(w.world, "writes") })
+	w.passUntil("list", "the first write", func() bool { return exists(w.world, "writes") })
 	w.propose("notes", w.plan("other", w.change("service", "api", "deploy", "v1", "v3")))
-	w.pass("notes")
-	w.until("the second to wait", func() bool { return w.transition("notes", "other").State == transitionWaiting })
+	w.passUntil("notes", "the second to wait", func() bool {
+		return w.transition("notes", "other").State == transitionWaiting
+	})
 	w.in("notes", "other", transitionWaiting, "is being changed by")
 	w.writes(1)
 	if err := os.Remove(filepath.Join(w.world, "block")); err != nil {
