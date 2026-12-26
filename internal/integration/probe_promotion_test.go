@@ -200,8 +200,13 @@ func TestProbePromotion(t *testing.T) {
 		again.Looks != silent.Looks {
 		t.Fatalf("missing evidence at the deadline is unknown for good: %+v, then %+v", silent, again)
 	}
-	// The deadline may also interrupt the last look, so its detail is either the command's state or that interruption.
-	f.unpromoted(t, "remote command "+probeCanary, "")
+	// The deadline can interrupt the last look anywhere, even before it asked the node. It never reports that this worked.
+	for _, c := range silent.Claims {
+		if c.Name == "remote command "+probeCanary && c.Outcome == "pass" {
+			t.Fatalf("a node that does not answer passed: %+v", silent)
+		}
+	}
+	f.stays(t, "a silent node")
 	if err = f.remote.cmd.Process.Signal(syscall.SIGCONT); err != nil {
 		t.Fatal(err)
 	}
@@ -235,8 +240,14 @@ func (f *probeFleet) unpromoted(t *testing.T, name, why string) {
 	if c := last.claim(t, name); c.Outcome == "pass" || !strings.Contains(c.Detail, why) {
 		t.Fatalf("want %s to say %q: %+v", name, why, last)
 	}
+	f.stays(t, name)
+}
+
+// stays checks that nothing went past the canary.
+func (f *probeFleet) stays(t *testing.T, past string) {
+	t.Helper()
 	if _, err := os.Stat(f.extra); !os.IsNotExist(err) {
-		t.Fatalf("promoted past %s", name)
+		t.Fatalf("promoted past %s", past)
 	}
 	f.refused(t, "snapshot")
 }
