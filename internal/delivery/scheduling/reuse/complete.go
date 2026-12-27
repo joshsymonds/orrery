@@ -312,3 +312,12 @@ func contentName(digest string) string { return strings.TrimPrefix(digest, diges
 func (s *Store) contentPath(digest string) string {
 	return filepath.Join(s.dir, contentDir, contentName(digest))
 }
+
+// Matches checks physical evidence against the original equivalence key even
+// when the project has since revised its approval.
+func (s *Store) Matches(attempt string, in Inputs) bool {
+	s.mu.Lock()
+	r := s.attempts[attempt]
+	s.mu.Unlock()
+	return r != nil && r.Key != "" && r.ranAsClaimed(&in)
+}

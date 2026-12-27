@@ -119,7 +119,59 @@ func (c *Controller) tellStore(ctx context.Context) error {
 			return failure
 		}
 	}
+	return c.recoverCollections(ctx)
+}
+
+// A crash can separate the Design save from Acknowledge. Check only outstanding
+// subscriptions, grouped by Design, after replaying any offline completions.
+func (c *Controller) recoverCollections(ctx context.Context) error {
+	var current string
+	var ended map[string]bool
+	for _, consumer := range c.shared.Uncollected() {
+		dir := c.flightDir(executionOf(consumer))
+		if exists(dir, leftMark) {
+			if _, err := c.shared.Detach(ctx, consumer); err != nil {
+				return fmt.Errorf("leave completed run: %w", err)
+			}
+			continue
+		}
+		design, _, _ := strings.Cut(consumer, "/")
+		if design != current {
+			var err error
+			ended, err = c.endedConsumers(ctx, design)
+			if err != nil {
+				return err
+			}
+			current = design
+		}
+		if !ended[consumer] {
+			continue
+		}
+		if err := c.shared.Acknowledge(ctx, consumer); err != nil {
+			return fmt.Errorf("recover shared receipt: %w", err)
+		}
+		if !exists(dir, claimFile) || exists(dir, collectedMark) {
+			continue
+		}
+		if err := mark(dir, collectedMark); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+func (c *Controller) endedConsumers(ctx context.Context, design string) (map[string]bool, error) {
+	s, err := c.snapshot(ctx, design)
+	if err != nil {
+		return nil, err
+	}
+	ended := map[string]bool{}
+	for _, a := range s.Attempts {
+		if a.Ended != 0 {
+			ended[consumerOf(design, a)] = true
+		}
+	}
+	return ended, nil
 }
 
 func (c *Controller) tellEnd(ctx context.Context, l reuse.Live) error {

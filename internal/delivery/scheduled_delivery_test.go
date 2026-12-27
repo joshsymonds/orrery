@@ -91,15 +91,10 @@ func TestScheduledDeliveryHit(t *testing.T) {
 	s := f.state(t)
 	a, b := s.attempt("first"), s.attempt("second")
 	dir := f.spool(a)
-	o, err := readRecord[order](dir, orderFile)
-	if err != nil {
-		t.Fatal(err)
-	}
 	b.Placement.Outcome = reusedRun
-	fl := &flight{}
-	fl.Target.Host = "local"
+	o, fl, physical := physicalResult(t, f, a)
 	fl.Reservation.LaunchedAt = f.now().Add(-time.Hour)
-	if err = persist(filepath.Join(dir, flightFile), fl); err != nil {
+	if err := persist(filepath.Join(dir, flightFile), fl); err != nil {
 		t.Fatal(err)
 	}
 	f.showFlight(b)
@@ -112,7 +107,7 @@ func TestScheduledDeliveryHit(t *testing.T) {
 		t.Errorf("ended subscriber retained: %v", failure)
 	}
 	asked := publishPassed(t, f, a)
-	if err = f.writeReceipt(dir, &receipt{Execution: a.Execution, Manifest: a.Manifest}); err != nil {
+	if err := f.writeReceipt(dir, physical); err != nil {
 		t.Fatal(err)
 	}
 	asked.Consumer, asked.Attempt = s.id+"/third/third", "third"

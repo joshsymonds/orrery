@@ -217,3 +217,22 @@ func (s *Store) collect() error {
 	s.kept = u.bytes
 	return nil
 }
+
+// Uncollected lists consumers still pinning completed results for delivery.
+func (s *Store) Uncollected() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var pending []string
+	for _, r := range s.attempts {
+		if r.Result == nil {
+			continue
+		}
+		for _, sub := range r.Subscribers {
+			if !sub.Detached && !sub.Collected {
+				pending = append(pending, sub.Consumer)
+			}
+		}
+	}
+	slices.Sort(pending)
+	return pending
+}

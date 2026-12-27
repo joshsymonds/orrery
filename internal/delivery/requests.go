@@ -810,6 +810,9 @@ func (c *Controller) resultFor(ctx context.Context, s *state, a *v1.CommandAttem
 	got, err := store.Receipt(ctx, reader)
 	if err == nil && got.Outcome == reuse.Passed {
 		err = c.confirmSuccess(got)
+		if err == nil && !store.Matches(got.Attempt, inputsOf(o, o.Closure)) {
+			return nil, reuse.ErrDamaged
+		}
 	}
 	if err == nil && len(got.Artifacts) > 0 {
 		got, err = store.Materialize(ctx, reader, outputs)
@@ -863,7 +866,11 @@ func (c *Controller) confirmSuccess(got reuse.Receipt) error {
 	if errors.Is(err, os.ErrNotExist) && !f.Closed {
 		return reuse.ErrPending
 	}
-	if err != nil || r.Execution != got.Attempt || r.Result.ExitCode != 0 || r.Manifest == nil {
+	if err != nil || r.Execution != got.Attempt || r.Result.ExitCode != 0 {
+		return reuse.ErrDamaged
+	}
+	o, err := readRecord[order](dir, orderFile)
+	if err != nil || !c.shared.Matches(got.Attempt, realizedInputs(o, f, r)) {
 		return reuse.ErrDamaged
 	}
 	return nil

@@ -352,16 +352,34 @@ func (c *Controller) question(ctx context.Context, dir, consumer string, o *orde
 	return asked, persist(filepath.Join(dir, sharedFile), asked)
 }
 
+// realizedInputs reconstructs the key from the physical order only when the
+// worker corroborates it. The manifest carries display arguments, while the
+// equivalence key must still use the full ordered command.
+func realizedInputs(o *order, f *flight, r *receipt) reuse.Inputs {
+	m, q := r.Manifest, o.Request
+	if m == nil || r.Execution != q.ID || m.Revision != o.Source.Revision || m.Tree != o.Source.Tree ||
+		m.Environment != o.Environment || m.Platform != q.Platform || m.Directory != "." ||
+		!slices.Equal(m.Argv, displayArgs(o.Argv)) || m.TimeoutSeconds != int64(q.Limit/time.Second) ||
+		r.Closure != o.Closure || m.Inputs["closure"] != r.Closure {
+		return reuse.Inputs{}
+	}
+	if !sameReservation(q, f.Reservation.Request) {
+		return reuse.Inputs{}
+	}
+	return inputsOf(o, r.Closure)
+}
+
+func sameReservation(q, reserved fleet.Request) bool {
+	return reserved.ID == q.ID && reserved.Platform == q.Platform && reserved.Limit == q.Limit &&
+		reserved.Need.MilliCPU == q.Need.MilliCPU && reserved.Need.Memory == q.Need.Memory && isolationOf(reserved) == isolationOf(q)
+}
+
 // shareResult hands a run's verified evidence to the result store before the host may remove anything.
 func (c *Controller) shareResult(
 	ctx context.Context, dir string, o *order, f *flight, r *receipt,
 ) error {
-	asked, err := readRecord[reuse.Request](dir, sharedFile)
-	if errors.Is(err, os.ErrNotExist) {
+	if !exists(dir, sharedFile) {
 		return nil
-	}
-	if err != nil {
-		return err
 	}
 	out := reuse.Result{
 		Attempt: o.Request.ID, Launch: 1, Outcome: shareOutcome(f, r),
@@ -374,11 +392,7 @@ func (c *Controller) shareResult(
 	if r.Acknowledged > 0 {
 		out.Evidence.Started = time.UnixMilli(r.Acknowledged)
 	}
-	if m := r.Manifest; m != nil {
-		out.Realized = asked.Inputs
-		out.Realized.Revision, out.Realized.Tree = m.Revision, m.Tree
-		out.Realized.Closure, out.Realized.Platform = pinned(r.Closure), m.Platform
-	}
+	out.Realized = realizedInputs(o, f, r)
 	if exists(dir, outputsDir) {
 		kept := make([]reuse.Artifact, 0, len(r.Artifacts))
 		for _, a := range r.Artifacts {
