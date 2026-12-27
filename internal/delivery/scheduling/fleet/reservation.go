@@ -314,6 +314,10 @@ func (l *Ledger) snapshot(ctx context.Context, history bool, closed map[string]b
 		Version: rec.version, Epoch: s.Epoch, At: now, PlacementOff: s.PlacementOff, Offer: s.Offer, Totals: s.Totals,
 	}
 	for _, id := range s.hostIDs() {
+		if until := s.Hosts[id].Owner.ReservedUntil; !until.IsZero() &&
+			(out.PolicyDeadline.IsZero() || until.Before(out.PolicyDeadline)) {
+			out.PolicyDeadline = until
+		}
 		out.Hosts = append(out.Hosts, s.status(l.policy, s.Hosts[id], now))
 	}
 	for _, r := range s.Live {
@@ -349,8 +353,12 @@ func (l *Ledger) snapshot(ctx context.Context, history bool, closed map[string]b
 
 func (s *state) status(p Policy, m *member, now time.Time) HostStatus {
 	st := HostStatus{
-		Host: m.Host, Boot: m.Boot, SeenAt: m.SeenAt, Fresh: m.fresh(p, now), Draining: m.Draining, DrainBy: m.DrainBy,
+		Owner: m.Owner,
+		Host:  m.Host, Boot: m.Boot, SeenAt: m.SeenAt, Fresh: m.fresh(p, now), Draining: m.Draining, DrainBy: m.DrainBy,
 		Unmanaged: m.Unmanaged, SpentMicros: s.Spent[m.Host.ID],
+	}
+	if !now.Before(st.Owner.ReservedUntil) {
+		st.Owner.ReservedUntil = time.Time{}
 	}
 	live := s.liveOn(m.Host.ID)
 	for _, r := range live {

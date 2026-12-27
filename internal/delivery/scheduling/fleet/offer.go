@@ -193,8 +193,11 @@ func (pl *planner) offer(options []*variant) ([]start, bool) {
 		for _, st := range j.seats {
 			if m := pl.lanes[st.lane].m; !briefed[st.host] && len(o.Hosts) < hostsBriefed {
 				briefed[st.host] = true
-				o.Hosts = append(o.Hosts, HostBrief{Host: st.host, Free: pl.s.status(pl.p, m, pl.now).Free,
-					MicrosPerHour: m.Host.MicrosPerHour, InterruptPPM: m.Host.InterruptPPM})
+				o.Hosts = append(
+					o.Hosts,
+					HostBrief{Host: st.host, Light: m.Owner.Light, Free: pl.s.status(pl.p, m, pl.now).Free,
+						MicrosPerHour: m.Host.MicrosPerHour, InterruptPPM: m.Host.InterruptPPM},
+				)
 			}
 		}
 	}
