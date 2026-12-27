@@ -21,7 +21,7 @@ func finishFailedService(ctx context.Context, q *sqlcgen.Queries, id string, at 
 	if msg.Kind != ServiceSay || !ok {
 		return nil
 	}
-	events, err := q.ServiceHistory(ctx, thread)
+	events, err := q.ServiceHistory(ctx, sqlcgen.ServiceHistoryParams{SessionID: thread, EventCount: 1})
 	if err != nil {
 		return fmt.Errorf("read failed service turn: %w", err)
 	}

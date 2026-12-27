@@ -1,7 +1,6 @@
 package delivery
 
 import (
-	"net/url"
 	"strings"
 	"unicode"
 )
@@ -29,11 +28,8 @@ func directInstruction(words, intent, target string) bool {
 		return false
 	}
 	for _, token := range strings.Fields(clause) {
-		if strings.Contains(token, "?") {
-			u, err := url.Parse(token)
-			if err != nil || u.Host == "" || u.RawQuery == "" {
-				return false
-			}
+		if strings.Contains(token, "?") && !answerData(token) {
+			return false
 		}
 	}
 	return !reportedClause(clause)
