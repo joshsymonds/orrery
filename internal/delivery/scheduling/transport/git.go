@@ -108,3 +108,19 @@ func (r repository) edits(ctx context.Context, base, tree string) ([]Edit, error
 	slices.SortFunc(out, func(a, b Edit) int { return strings.Compare(a.Path, b.Path) })
 	return out, nil
 }
+
+// hiddenPaths lists entries whose index flags can suppress worktree changes in status and diff.
+func (r repository) hiddenPaths(ctx context.Context) ([]string, error) {
+	flags, err := r.records(ctx, "ls-files", "-v", "-z")
+	if err != nil {
+		return nil, err
+	}
+	var hidden []string
+	for _, entry := range flags {
+		// Lowercase means assume-unchanged and S means skip-worktree.
+		if !strings.ContainsRune("HMRCK", rune(entry[0])) {
+			hidden = append(hidden, entry[2:])
+		}
+	}
+	return hidden, nil
+}

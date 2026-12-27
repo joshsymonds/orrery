@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -74,9 +75,10 @@ func wantError(t *testing.T, what string, err, want error) {
 func TestSnapshotRefusesWhatWasNotDeclaredOrCannotTravel(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
+	head := f.head()
 	pack := func() string { return filepath.Join(t.TempDir(), "pack") }
 	snapshot := func(edits ...string) error {
-		_, err := transport.Snapshot(t.Context(), f.repo, f.head(), edits, pack())
+		_, err := transport.Snapshot(t.Context(), f.repo, head, edits, pack())
 		return err
 	}
 	f.write("greeting", "edited\n")
@@ -97,13 +99,15 @@ func TestSnapshotRefusesWhatWasNotDeclaredOrCannotTravel(t *testing.T) {
 	if err := os.Remove(filepath.Join(f.repo, "extra")); err != nil {
 		t.Fatal(err)
 	}
-	f.write(".gitattributes", "*.bin filter=lfs\n")
+	f.write(".gitattributes", "*.bin filter=orrery-test-filter\n")
 	f.write("large.bin", "pointer\n")
 	f.commit("Filtered")
+	head = f.head()
 	wantError(t, "filtered content", snapshot(), transport.ErrNonportable)
 	f.git("rm", "-q", ".gitattributes", "large.bin")
-	f.git("update-index", "--add", "--cacheinfo", "160000,"+f.head()+",module")
+	f.git("update-index", "--add", "--cacheinfo", "160000,"+head+",module")
 	f.git("commit", "-q", "-m", "Submodule")
+	head = f.head()
 	if err := os.Mkdir(filepath.Join(f.repo, "module"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +117,9 @@ func TestSnapshotRefusesWhatWasNotDeclaredOrCannotTravel(t *testing.T) {
 func TestShipsExactlyTheApprovedSource(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	base := f.git("rev-parse", "HEAD~1")
+	head := f.head()
+	base := f.git("rev-parse", head+"~1")
+	history := f.git("rev-parse", base+":removed-later")
 	f.write("greeting", "edited")
 	f.write("added/new", "new")
 	if err := os.Remove(filepath.Join(f.repo, "deleted")); err != nil {
@@ -126,7 +132,7 @@ func TestShipsExactlyTheApprovedSource(t *testing.T) {
 		s, err := transport.Select(
 			t.Context(),
 			f.repo,
-			f.head(),
+			head,
 			[]string{"greeting", "added/new", "deleted"},
 			pack,
 			true,
@@ -144,17 +150,72 @@ func TestShipsExactlyTheApprovedSource(t *testing.T) {
 		if got := target.git(
 			"status",
 			"--porcelain",
-		); got != "A  added/new\nD  deleted\nM  greeting" || target.head() != f.head() ||
+		); got != "A  added/new\nD  deleted\nM  greeting" || target.head() != head ||
 			target.git("show", ":greeting") != "edited" {
 			t.Fatal(got)
 		}
 		if _, err = os.Stat(filepath.Join(dst, "note")); !os.IsNotExist(err) {
 			t.Fatal("shipped unrelated note")
 		}
-		err = exec.CommandContext(t.Context(), "git", "-C", dst, "cat-file", "-e", base).Run()
-		if (err == nil) != (comparison != "") {
-			t.Fatal("comparison scope", err)
+		objects := strings.Fields(target.git("cat-file", "--batch-all-objects", "--batch-check=%(objectname)"))
+		for _, id := range []string{base, history} {
+			if slices.Contains(objects, id) != (comparison != "") {
+				t.Fatalf("unexpected scope for object %s with comparison %q", id, comparison)
+			}
+		}
+		if comparison != "" && target.git("show", base+":removed-later") != "synthetic-history-value" {
+			t.Fatal("missing comparison content")
 		}
 		f.write("greeting", "edited")
 	}
+}
+
+func TestSelectedIgnoresUnrelatedIndexFlags(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.git("update-index", "--assume-unchanged", "deleted")
+	f.write("greeting", "selected")
+	head := f.head()
+	_, err := transport.Snapshot(t.Context(), f.repo, head, []string{"greeting"}, "")
+	wantError(t, "full workspace", err, transport.ErrUndeclared)
+	s, err := transport.Select(t.Context(), f.repo, head, []string{"greeting"}, "", true, "")
+	if err != nil || len(s.Edits) != 1 || s.Edits[0].Path != "greeting" || s.Excluded != 0 {
+		t.Fatalf("%+v %v", s, err)
+	}
+}
+
+func TestSnapshotReplacesFilesAndDirectories(t *testing.T) {
+	t.Parallel()
+	for before, after := range map[string]string{"config": "config/main", "config/main": "config"} {
+		t.Run(before, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			f.write(before, "old")
+			f.commit("Before")
+			f.git("rm", "-q", before)
+			f.write(after, "new")
+			f.git("add", after)
+			s, err := transport.Snapshot(t.Context(), f.repo, f.head(), []string{after, before}, "")
+			if err != nil || len(s.Edits) != 2 || s.Tree != f.git("write-tree") {
+				t.Fatalf("%+v %v", s, err)
+			}
+		})
+	}
+}
+
+func TestVerifyRefusesHiddenChanges(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	pack := filepath.Join(t.TempDir(), "pack")
+	s, err := transport.SnapshotCommit(t.Context(), f.repo, f.head(), pack)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := fixture{t, filepath.Join(t.TempDir(), "workspace")}
+	if err = transport.Checkout(t.Context(), target.repo, pack, s); err != nil {
+		t.Fatal(err)
+	}
+	target.git("update-index", "--assume-unchanged", "greeting")
+	target.write("greeting", "hidden change")
+	wantError(t, "hidden edit", transport.Verify(t.Context(), target.repo, s, true), transport.ErrInvalid)
 }

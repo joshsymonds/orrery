@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 )
 
 // SnapshotPrefix begins the name of the directory in which a snapshot works, beside its pack. It holds the content of the
@@ -66,14 +67,13 @@ func checkDeclared(ctx context.Context, repo repository, declared []string, sele
 			return fmt.Errorf("%w: declared edit %q", ErrInvalid, name)
 		}
 	}
-	flags, err := repo.records(ctx, "ls-files", "-v", "-z")
+	hidden, err := repo.hiddenPaths(ctx)
 	if err != nil {
 		return err
 	}
-	for _, entry := range flags {
-		// A lower-case or S flag means that git was told not to look at the file.
-		if !strings.ContainsRune("HMRCK", rune(entry[0])) {
-			return fmt.Errorf("%w: git is told to ignore changes to %q", ErrUndeclared, entry[2:])
+	for _, name := range hidden {
+		if !selected || slices.Contains(declared, name) {
+			return fmt.Errorf("%w: git is told to ignore changes to %q", ErrUndeclared, name)
 		}
 	}
 	status, err := repo.records(ctx,
@@ -160,12 +160,12 @@ func editedTree(ctx context.Context, repo repository, revision string, declared 
 	var removed, added bytes.Buffer
 	for _, name := range declared {
 		id, mode, err := storeEdit(ctx, repo, name)
-		switch {
-		case errors.Is(err, os.ErrNotExist):
-			fmt.Fprintf(&removed, "0 %s\t%s\x00", strings.Repeat("0", len(revision)), name)
-		case err != nil:
+		if err != nil {
 			return "", err
-		default:
+		}
+		if id == "" {
+			fmt.Fprintf(&removed, "0 %s\t%s\x00", strings.Repeat("0", len(revision)), name)
+		} else {
 			fmt.Fprintf(&added, "%s %s\t%s\x00", mode, id, name)
 		}
 	}
@@ -177,7 +177,8 @@ func editedTree(ctx context.Context, repo repository, revision string, declared 
 	return repo.text(ctx, "write-tree")
 }
 
-// storeEdit stores the content of one declared path as git add would.
+// storeEdit stores one declared path as git add would. An empty ID removes the old index entry.
+// A replacement directory has its own declared children. A replacement file hides the old children.
 func storeEdit(ctx context.Context, repo repository, name string) (id, mode string, err error) {
 	root, err := os.OpenRoot(repo.dir)
 	if err != nil {
@@ -189,6 +190,9 @@ func storeEdit(ctx context.Context, repo repository, name string) (id, mode stri
 		}
 	}()
 	info, err := root.Lstat(name)
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) || err == nil && info.IsDir() {
+		return "", "", nil
+	}
 	if err != nil {
 		return "", "", fmt.Errorf("read declared edit: %w", err)
 	}
@@ -376,6 +380,13 @@ func Verify(ctx context.Context, dir string, s Source, ignored bool) error {
 	}
 	if head != s.Revision || tree != s.Tree {
 		return fmt.Errorf("%w: the workspace is at another commit or tree", ErrInvalid)
+	}
+	hidden, err := repo.hiddenPaths(ctx)
+	if err != nil {
+		return err
+	}
+	if len(hidden) != 0 {
+		return fmt.Errorf("%w: git is told to ignore changes to %q", ErrInvalid, hidden[0])
 	}
 	list := []string{"ls-files", "-z", "--others"}
 	if ignored {
