@@ -38,16 +38,20 @@ func (s *Store) Complete(ctx context.Context, r Result) (Outcome, error) {
 	if failure := current.admits(&r); failure != nil {
 		return "", failure
 	}
+	result := current.settle(&r, id)
+	size, ok := result.space(s.options.MaxBytes)
+	if !ok {
+		return "", fmt.Errorf("%w: result exceeds %d bytes", ErrCapacity, s.options.MaxBytes)
+	}
 	staging, err := os.MkdirTemp(filepath.Join(s.dir, incomingDir), "result-*")
 	if err != nil {
 		return "", fmt.Errorf("reuse: receive result: %w", err)
 	}
 	defer os.RemoveAll(staging) //nolint:errcheck // the next Open removes what this leaves
-	result := current.settle(&r, id)
 	if failure := receive(ctx, staging, &r, result); failure != nil {
 		return "", failure
 	}
-	return s.commit(ctx, &r, result, staging)
+	return s.commit(ctx, &r, result, staging, size)
 }
 
 func (e Evidence) normal() Evidence {
@@ -136,21 +140,52 @@ func (r *record) admits(result *Result) error {
 	return nil
 }
 
-func (r *record) missing(result *Result) string {
+// space counts each digest only once, before opening uploads or allocating staging space.
+func (s *settled) space(limit int64) (int64, bool) {
+	left := limit - s.Text.Size
+	if left < 0 {
+		return 0, false
+	}
+	seen := map[string]int64{s.Text.Digest: s.Text.Size}
+	for _, a := range s.Artifacts {
+		if prior, found := seen[a.Digest]; found && a.Size == prior {
+			continue
+		}
+		if a.Size > left {
+			return 0, false
+		}
+		left -= a.Size
+		seen[a.Digest] = a.Size
+	}
+	return limit - left, true
+}
+
+// manifest restores declaration order and identifies the first absent required artifact.
+func (r *record) manifest(result *Result) ([]Artifact, string) {
+	var artifacts []Artifact
+	var missing string
 	for _, o := range r.Outputs {
-		if !o.Optional && !slices.ContainsFunc(result.Artifacts, func(a Upload) bool { return a.Path == o.Path }) {
-			return o.Path
+		i, found := slices.BinarySearchFunc(result.Artifacts, o.Path, func(a Upload, path string) int {
+			return cmp.Compare(a.Path, path)
+		})
+		if found {
+			artifacts = append(artifacts, result.Artifacts[i].Artifact)
+		} else if !o.Optional && missing == "" {
+			missing = o.Path
 		}
 	}
-	return ""
+	return artifacts, missing
 }
 
 // settle judges a result. Withheld is empty only when a later claim may use it.
 func (r *record) settle(result *Result, id string) *settled {
 	v := result.Evidence
-	s := &settled{Fingerprint: id, Outcome: result.Outcome, Evidence: v}
+	text := Artifact{Digest: checksum([]byte(v.Text)), Size: int64(len(v.Text))}
+	v.Text = ""
+	s := &settled{Fingerprint: id, Outcome: result.Outcome, Evidence: v, Text: text}
 	ran := result.Outcome == Passed || result.Outcome == Failed
-	missing := r.missing(result)
+	var missing string
+	s.Artifacts, missing = r.manifest(result)
 	switch {
 	case r.Key != "" && ran && !r.ranAsClaimed(&result.Realized):
 		s.Outcome, s.Withheld = Uncertain, "it was not verified to have run with the claimed inputs"
@@ -176,16 +211,11 @@ func (r *record) ranAsClaimed(realized *Inputs) bool {
 
 // receive writes the content to staging under its digests, checking it on the way.
 func receive(ctx context.Context, staging string, r *Result, s *settled) error {
-	text := []byte(r.Evidence.Text)
-	s.Text = Artifact{Digest: checksum(text), Size: int64(len(text))}
 	open := func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader(r.Evidence.Text)), nil }
 	for _, u := range append([]Upload{{Artifact: s.Text, Open: open}}, r.Artifacts...) {
 		if err := receiveOne(ctx, filepath.Join(staging, contentName(u.Digest)), u); err != nil {
 			return err
 		}
-	}
-	for _, u := range r.Artifacts {
-		s.Artifacts = append(s.Artifacts, u.Artifact)
 	}
 	return nil
 }
@@ -235,7 +265,7 @@ func (r *interruptible) Read(p []byte) (int, error) {
 }
 
 // commit makes the content durable before the record that refers to it.
-func (s *Store) commit(ctx context.Context, r *Result, result *settled, staging string) (Outcome, error) {
+func (s *Store) commit(ctx context.Context, r *Result, result *settled, staging string, size int64) (Outcome, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	current, outcome, err := s.current(ctx, r, result.Fingerprint)
@@ -250,7 +280,7 @@ func (s *Store) commit(ctx context.Context, r *Result, result *settled, staging 
 	if result.Evidence.Ended.Before(now) {
 		result.Finished = result.Evidence.Ended
 	}
-	if failure := s.room(next, now); failure != nil {
+	if failure := s.room(next, now, size); failure != nil {
 		return "", failure
 	}
 	if err = s.install(next, staging); err == nil {

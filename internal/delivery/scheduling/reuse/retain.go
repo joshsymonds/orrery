@@ -16,11 +16,11 @@ type Swept struct {
 	Expired, Forgotten int
 	// Bytes is the content still kept.
 	Bytes int64
-	// Next is when another pass will have something to do. It is zero when nothing is kept.
+	// Next is when another pass will have something to do. It is zero if only delivery can unblock cleanup.
 	Next time.Time
 }
 
-// Acknowledge records that a consumer's receipt is durable elsewhere, so its content may go early if space is short.
+// Acknowledge records that a consumer's receipt is durable elsewhere, releasing its hold on the content.
 func (s *Store) Acknowledge(ctx context.Context, consumer string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -48,6 +48,9 @@ func (s *Store) Sweep(ctx context.Context) (Swept, error) {
 	now := s.options.Now()
 	var swept Swept
 	for _, r := range s.completed() {
+		if !now.Before(r.Expires) && !r.released() {
+			continue
+		}
 		if r.expired(now) && !r.Stripped {
 			if err := s.strip(r, r.Expires); err != nil {
 				return swept, err
@@ -66,12 +69,17 @@ func (s *Store) Sweep(ctx context.Context) (Swept, error) {
 				continue
 			}
 		}
-		if swept.Next.IsZero() || due.Before(swept.Next) {
-			swept.Next = due
-		}
+		swept.schedule(due)
 	}
-	swept.Bytes = s.used(now).bytes
-	return swept, s.collect()
+	err := s.collect()
+	swept.Bytes = s.kept
+	return swept, err
+}
+
+func (s *Swept) schedule(due time.Time) {
+	if s.Next.IsZero() || due.Before(s.Next) {
+		s.Next = due
+	}
 }
 
 // completed lists completed attempts by when their content expires.
@@ -137,7 +145,12 @@ func (s *Store) used(now time.Time) *usage {
 }
 
 // room expires collected results, oldest first, until next fits. It expires nothing if that would not be enough.
-func (s *Store) room(next *record, now time.Time) error {
+func (s *Store) room(next *record, now time.Time, size int64) error {
+	// A smaller target after recovery must not strand a terminal receipt with no content.
+	if size == 0 || size <= s.options.MaxBytes-s.kept {
+		s.kept += size
+		return nil
+	}
 	u := s.used(now)
 	u.add(next)
 	var going []*record
@@ -158,11 +171,18 @@ func (s *Store) room(next *record, now time.Time) error {
 			return err
 		}
 	}
-	return s.collect()
+	if err := s.collect(); err != nil {
+		return err
+	}
+	s.kept = u.bytes
+	return nil
 }
 
 // admit forgets expired history, oldest first, until one more attempt fits.
 func (s *Store) admit(now time.Time) error {
+	if len(s.attempts) < s.options.MaxAttempts {
+		return nil
+	}
 	for _, r := range s.completed() {
 		if len(s.attempts) < s.options.MaxAttempts {
 			break
@@ -181,28 +201,19 @@ func (s *Store) admit(now time.Time) error {
 
 // collect removes content that no attempt keeps and nobody is reading.
 func (s *Store) collect() error {
-	kept := map[string]bool{}
-	now := s.options.Now()
-	for _, r := range s.attempts {
-		if !r.expired(now) {
-			for _, a := range r.content() {
-				kept[contentName(a.Digest)] = true
-			}
-		}
-	}
-	for digest := range s.pins {
-		kept[contentName(digest)] = true
-	}
+	u := s.used(s.options.Now())
 	entries, err := os.ReadDir(filepath.Join(s.dir, contentDir))
 	if err != nil {
 		return fmt.Errorf("reuse: list content: %w", err)
 	}
 	for _, entry := range entries {
-		if !kept[entry.Name()] {
+		digest := digestPrefix + entry.Name()
+		if u.references[digest] == 0 && s.pins[digest] == 0 {
 			if err = os.RemoveAll(filepath.Join(s.dir, contentDir, entry.Name())); err != nil {
 				return fmt.Errorf("reuse: remove content: %w", err)
 			}
 		}
 	}
+	s.kept = u.bytes
 	return nil
 }

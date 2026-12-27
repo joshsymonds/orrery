@@ -31,7 +31,8 @@ const (
 type Options struct {
 	// Now is the clock. A nil Now is time.Now.
 	Now func() time.Time
-	// Retain is how long content lasts after the last claim on it, or after completion if that is later.
+	// Retain is how long content lasts after the last claim on it, or completion, whichever is later.
+	// Outstanding deliveries extend retention until acknowledged or detached.
 	Retain time.Duration
 	// History is how much longer the record of an attempt and its consumers lasts.
 	History time.Duration
@@ -57,6 +58,8 @@ type Store struct {
 	// pins counts readers of each digest, whose content must outlast them.
 	pins     map[string]int
 	sequence int64
+	// kept is an upper bound on distinct content bytes since the last collection.
+	kept     int64
 	unusable error
 }
 
@@ -65,7 +68,6 @@ type record struct {
 	Attempt  string `json:"attempt"`
 	Sequence int64  `json:"sequence"`
 	Origin   string `json:"origin"`
-	Class    Class  `json:"class"`
 	Launch   int    `json:"launch"`
 	// Key, Boundary and Version are empty for private work.
 	Key         string       `json:"key"`
@@ -147,7 +149,7 @@ func (r *record) active() []string {
 }
 
 func (r *record) expired(now time.Time) bool {
-	return r.Result != nil && (r.Stripped || !now.Before(r.Expires))
+	return r.Result != nil && (r.Stripped || !now.Before(r.Expires) && r.released())
 }
 
 // released reports a completed attempt that no consumer still has to collect.

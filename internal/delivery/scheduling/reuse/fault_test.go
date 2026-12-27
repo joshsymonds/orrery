@@ -157,7 +157,11 @@ func TestOversizedResultCannotDisplaceOthers(t *testing.T) {
 	isNil(t, f.store.Acknowledge(t.Context(), "a"))
 	r := withOutputs("b", reuse.Output{Path: "out"})
 	d := f.claim(r)
-	_, err := f.store.Complete(t.Context(), f.passed(d, r.Inputs, "out", strings.Repeat("x", 501)))
+	result := f.passed(d, r.Inputs, "out", strings.Repeat("x", 501))
+	result.Artifacts[0].Open = func() (io.ReadCloser, error) {
+		return nil, errors.New("opened an upload that cannot fit")
+	}
+	_, err := f.store.Complete(t.Context(), result)
 	isErr(t, err, reuse.ErrCapacity)
 	no(t, f.receipt("a").Expired)
 }
@@ -323,6 +327,7 @@ func TestContentOutlastsAReadInProgress(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.finished(withOutputs("a", reuse.Output{Path: "out"}), "out", "content")
+	isNil(t, f.store.Acknowledge(t.Context(), "a"))
 	f.onFirstRead(func() {
 		f.advance(retain)
 		equal(t, 1, f.sweep().Expired)

@@ -21,6 +21,7 @@ func TestContentExpiresBeforeHistory(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.finished(withOutputs("a", reuse.Output{Path: "out"}), "out", "content")
+	isNil(t, f.store.Acknowledge(t.Context(), "a"))
 	equal(t, f.clock().Add(retain), f.sweep().Next)
 	f.advance(retain - time.Nanosecond)
 	empty(t, f.sweep().Expired)
@@ -56,6 +57,8 @@ func TestHitExtendsRetentionForItsConsumer(t *testing.T) {
 	f.finished(request("a"))
 	f.advance(maxAge)
 	equal(t, reuse.Hit, f.claim(request("b")).Kind)
+	isNil(t, f.store.Acknowledge(t.Context(), "a"))
+	isNil(t, f.store.Acknowledge(t.Context(), "b"))
 	f.advance(retain - time.Minute)
 	f.sweep()
 	no(t, f.receipt("b").Expired)
@@ -81,6 +84,7 @@ func TestSharedContentLastsAsLongAsAnyUse(t *testing.T) {
 	f.finished(first, "one", "same bytes")
 	f.advance(time.Hour)
 	f.finished(second, "two", "same bytes")
+	isNil(t, f.store.Acknowledge(t.Context(), "a"))
 	f.advance(retain - time.Hour)
 	equal(t, 1, f.sweep().Expired)
 	_, err := f.store.Materialize(t.Context(), reuse.Reader{Consumer: "b", Principal: "engineer"},
@@ -135,6 +139,7 @@ func TestAttemptCountIsBounded(t *testing.T) {
 		return r
 	}
 	f.finished(fresh("a"))
+	isNil(t, f.store.Acknowledge(t.Context(), "a"))
 	f.claim(fresh("b"))
 	_, err := f.store.Claim(t.Context(), fresh("c"))
 	isErr(t, err, reuse.ErrCapacity)
@@ -174,4 +179,71 @@ func TestOpenRequiresBounds(t *testing.T) {
 	}
 	_, err := reuse.Open(filepath.Join(t.TempDir(), "s"), nil, good)
 	isErr(t, err, reuse.ErrInvalid)
+}
+
+func TestEvidenceWhileStoreIsOverTarget(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.finished(request("a"))
+	other := request("b")
+	other.Mode = reuse.Fresh
+	d := f.claim(other)
+	f.options.MaxBytes = 1
+	f.restart()
+	equal(t, "ok attempt-a", f.receipt("a").Evidence.Text)
+	result := f.passed(d, other.Inputs)
+	_, err := f.store.Complete(t.Context(), result)
+	isErr(t, err, reuse.ErrCapacity)
+	// The controller falls back to a terminal receipt without content.
+	result.Outcome = reuse.Uncertain
+	result.Evidence.Text = ""
+	result.Evidence.Limitation = "result could not be kept"
+	equal(t, reuse.Uncertain, f.complete(result))
+	f.restart()
+	equal(t, result.Evidence, f.receipt("b").Evidence)
+	equal(t, "ok attempt-a", f.receipt("a").Evidence.Text)
+}
+
+func TestOutputBudgetCountsLogicalBytesAndRetentionCountsDistinctBytes(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.options.MaxBytes = 3
+	f.restart()
+	r := withOutputs("a", reuse.Output{Path: "one"}, reuse.Output{Path: "two"})
+	r.Inputs.Limits.OutputBytes = 9
+	result := f.passed(f.claim(r), r.Inputs, "one", "abc", "two", "abc")
+	result.Evidence.Text = "abcd"
+	_, err := f.store.Complete(t.Context(), result)
+	isErr(t, err, reuse.ErrInvalid)
+	result.Evidence.Text = "abc"
+	equal(t, reuse.Passed, f.complete(result))
+	equal(t, int64(3), f.sweep().Bytes)
+	equal(t, "abc", f.receipt("a").Evidence.Text)
+}
+
+func TestPendingDeliverySurvivesRetentionWithoutOfferingNewHits(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.policy.grant.MaxAge = 10 * history
+	r := withOutputs("a", reuse.Output{Path: "out"})
+	d := f.claim(r)
+	r.Consumer, r.Attempt = "b", "attempt-b"
+	equal(t, reuse.Join, f.claim(r).Kind)
+	f.complete(f.passed(d, r.Inputs, "out", "kept"))
+	isNil(t, f.store.Acknowledge(t.Context(), "a"))
+	f.advance(retain + history)
+	f.restart()
+	empty(t, f.sweep().Expired)
+	r.Consumer, r.Attempt = "c", "attempt-c"
+	equal(t, reuse.Run, f.claim(r).Kind)
+	target := filepath.Join(t.TempDir(), "outputs")
+	got, err := f.store.Materialize(t.Context(), reuse.Reader{Consumer: "b", Principal: "engineer"}, target)
+	isNil(t, err)
+	equal(t, "ok attempt-a", got.Evidence.Text)
+	data, err := os.ReadFile(filepath.Join(target, "out"))
+	isNil(t, err)
+	equal(t, "kept", string(data))
+	isNil(t, f.store.Acknowledge(t.Context(), "b"))
+	equal(t, 1, f.sweep().Expired)
+	empty(t, f.files("content"))
 }

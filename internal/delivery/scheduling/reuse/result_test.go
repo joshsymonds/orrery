@@ -173,15 +173,21 @@ func TestRevocationDuringMaterializationLeavesNothing(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.finished(withOutputs("a", reuse.Output{Path: "out"}), "out", "private output")
+	parent := t.TempDir()
 	calls := 0
 	f.policy.set(func(p *policy) {
 		p.authorize = func(reuse.Access) {
 			if calls++; calls == 2 {
+				staged, err := filepath.Glob(filepath.Join(parent, ".reuse-*", "out"))
+				isNil(t, err)
+				count(t, staged, 1)
+				data, err := os.ReadFile(staged[0])
+				isNil(t, err)
+				equal(t, "private output", string(data))
 				p.set(func(p *policy) { p.denied["engineer"] = true })
 			}
 		}
 	})
-	parent := t.TempDir()
 	_, err := f.store.Materialize(t.Context(), reader(), filepath.Join(parent, "out"))
 	isErr(t, err, reuse.ErrDenied)
 	left, err := os.ReadDir(parent)
@@ -292,7 +298,7 @@ func TestDamagedRecordIsNeitherServedNorRelaunched(t *testing.T) {
 	for name, damage := range map[string]func(string) string{
 		"outcome": func(s string) string { return strings.Replace(s, `"passed"`, `"failed"`, 1) },
 		"cut":     func(s string) string { return s[:len(s)/2] },
-		"format":  func(s string) string { return strings.Replace(s, `"format":1`, `"format":2`, 1) },
+		"format":  func(s string) string { return strings.Replace(s, `"format":`, `"format":-`, 1) },
 		"empty":   func(string) string { return "" },
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -346,4 +352,16 @@ func TestOneProcessHoldsTheStore(t *testing.T) {
 	f := newFixture(t)
 	_, err := reuse.Open(f.dir, f.policy, f.options)
 	isErr(t, err, reuse.ErrBusy)
+}
+
+func TestReceiptFollowsDeclaredOutputOrder(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	r := withOutputs("a", reuse.Output{Path: "z"}, reuse.Output{Path: "a"})
+	f.finished(r, "z", "first", "a", "second")
+	f.restart()
+	got := f.receipt("a")
+	count(t, got.Artifacts, 2)
+	equal(t, "z", got.Artifacts[0].Path)
+	equal(t, "a", got.Artifacts[1].Path)
 }

@@ -405,20 +405,23 @@ func TestResultThatWonARaceWithItsStopIsNotOffered(t *testing.T) {
 
 func TestDetachRacingJoinNeverStrandsAConsumer(t *testing.T) {
 	t.Parallel()
-	for range 50 {
-		f := newFixture(t)
-		first := f.claim(request("a"))
+	f := newFixture(t)
+	for i := range 50 {
+		a, b := request(fmt.Sprint("a", i)), request(fmt.Sprint("b", i))
+		a.Inputs.Command = []string{fmt.Sprint(i)}
+		b.Inputs.Command = a.Inputs.Command
+		first := f.claim(a)
 		var stopped reuse.Live
 		var joined reuse.Decision
 		var wg sync.WaitGroup
 		wg.Go(func() {
 			var err error
-			stopped, err = f.store.Detach(t.Context(), "a")
+			stopped, err = f.store.Detach(t.Context(), a.Consumer)
 			softErr(t, err)
 		})
 		wg.Go(func() {
 			var err error
-			joined, err = f.store.Claim(t.Context(), request("b"))
+			joined, err = f.store.Claim(t.Context(), b)
 			softErr(t, err)
 		})
 		wg.Wait()
@@ -443,44 +446,4 @@ func TestDrainKeepsSubscribersAndAdmitsNoMore(t *testing.T) {
 	equal(t, reuse.Passed, f.receipt("a").Outcome)
 	_, err = f.store.Drain(t.Context(), "nothing")
 	isErr(t, err, reuse.ErrUnknown)
-}
-
-func TestRelaunchFencesTheEarlierLaunch(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	launch := f.claim(request("a"))
-	f.claim(request("b"))
-	next, err := f.store.Relaunch(t.Context(), launch.Attempt, launch.Launch, true)
-	isNil(t, err)
-	equal(t, launch.Launch+1, next.Launch)
-	equal(t, []string{"a", "b"}, next.Consumers)
-	f.restart()
-	again, err := f.store.Relaunch(t.Context(), launch.Attempt, launch.Launch, true)
-	isNil(t, err)
-	equal(t, next.Launch, again.Launch, "a replay adds no launch")
-	_, err = f.store.Complete(t.Context(), f.passed(launch, inputs()))
-	isErr(t, err, reuse.ErrStale, "a late completion")
-	f.refuses("a", reuse.ErrPending)
-	launch.Launch = next.Launch
-	f.complete(f.passed(launch, inputs()))
-	equal(t, 2, f.receipt("b").Launch)
-	_, err = f.store.Relaunch(t.Context(), launch.Attempt, launch.Launch, true)
-	isErr(t, err, reuse.ErrStale)
-}
-
-func TestRelaunchRefusesPossibleRepeatedEffects(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	r := request("a")
-	r.Class = reuse.External
-	d := f.claim(r)
-	_, err := f.store.Relaunch(t.Context(), d.Attempt, d.Launch, true)
-	isErr(t, err, reuse.ErrInvalid)
-	next, err := f.store.Relaunch(t.Context(), d.Attempt, d.Launch, false)
-	isNil(t, err, "a launch that never started had no effect")
-	equal(t, 2, next.Launch)
-	_, err = f.store.Detach(t.Context(), "a")
-	isNil(t, err)
-	_, err = f.store.Relaunch(t.Context(), d.Attempt, 2, false)
-	isErr(t, err, reuse.ErrDetached, "nobody wants it")
 }

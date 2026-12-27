@@ -167,7 +167,7 @@ func (c *claim) accepts(r *record, now time.Time) bool {
 	}
 	// A negative age means a clock moved, so the real age is unknown.
 	age := now.Sub(r.Result.Finished)
-	return r.Result.Withheld == "" && !r.expired(now) && limit > 0 && age >= 0 && age <= limit
+	return r.Result.Withheld == "" && !r.Stripped && now.Before(r.Expires) && limit > 0 && age >= 0 && age <= limit
 }
 
 // check records whether the claimant may read the candidate and its content is intact.
@@ -215,7 +215,6 @@ func (s *Store) launch(c *claim, now time.Time) (Decision, error) {
 		Attempt:     c.Attempt,
 		Sequence:    s.sequence + 1,
 		Origin:      c.Principal,
-		Class:       c.Class,
 		Launch:      1,
 		OutputBytes: c.Inputs.Limits.OutputBytes,
 		Subscribers: []subscriber{c.subscriber(Run, c.reason, now)},
@@ -223,7 +222,7 @@ func (s *Store) launch(c *claim, now time.Time) (Decision, error) {
 	if c.key != "" {
 		r.Key, r.Boundary, r.Version = c.key, c.grant.Boundary, c.grant.Version
 	}
-	for _, o := range sortedOutputs(c.Inputs.Outputs) {
+	for _, o := range c.Inputs.Outputs {
 		r.Outputs = append(r.Outputs, output(o))
 	}
 	if err := s.save(r); err != nil {
@@ -271,34 +270,6 @@ func (s *Store) Drain(ctx context.Context, attempt string) (Live, error) {
 		}
 	}
 	return r.live(), nil
-}
-
-// Relaunch replaces launch, which the caller has established is over, and returns the next fence. Set started unless
-// that launch is known never to have begun. Only deterministic work may start twice. Repeating the call adds no launch.
-func (s *Store) Relaunch(ctx context.Context, attempt string, launch int, started bool) (Live, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	r, err := s.attempt(ctx, attempt)
-	switch {
-	case err != nil:
-		return Live{}, err
-	case r.Result != nil:
-		return Live{}, fmt.Errorf("%w: attempt completed", ErrStale)
-	case len(r.active()) == 0:
-		return Live{}, fmt.Errorf("%w: no consumer is waiting", ErrDetached)
-	case launch > 0 && launch == r.Launch-1:
-		return r.live(), nil
-	case launch != r.Launch:
-		return Live{}, fmt.Errorf("%w: launch %d is current", ErrStale, r.Launch)
-	case started && r.Class != Deterministic:
-		return Live{}, fmt.Errorf("%w: its effects may already have happened", ErrInvalid)
-	}
-	next := r.clone()
-	next.Launch++
-	if failure := s.save(next); failure != nil {
-		return Live{}, failure
-	}
-	return next.live(), nil
 }
 
 // Live lists the attempts that have not completed, in the order they launched.
