@@ -83,7 +83,7 @@ func startOnHost(
 ) (*connect.Response[orreryv1.StartResponse], error) {
 	t.Helper()
 	return control.Start(t.Context(), connect.NewRequest(&orreryv1.StartRequest{
-		Host: host, Dir: dir, Prompt: "synthetic prompt", Id: synthSessionID,
+		Host: host, Dir: dir, Prompt: "synthetic prompt",
 	}))
 }
 
@@ -144,12 +144,11 @@ func TestPublicHostsStartOnHost(t *testing.T) {
 	assertOnlyStart(t, fake, resp, routingHost, resolvedPath(t, project))
 }
 
-// TestPublicHostsStartWithoutHost starts a session with no host while host b is configured. The folder is under home,
-// so the start keeps the home check, and it forwards an empty host.
+// TestPublicHostsStartWithoutHost pins even an unset default and leaves admission to the daemon.
 func TestPublicHostsStartWithoutHost(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
-	dir, resolved := sessionUnder(t, home)
+	dir, _ := sessionUnder(t, home)
 	fake := &fakeEngine{}
 	control := controlClient(t, rigStartHandler(t, home, newFakeOrreryd(t, fake), newPaneWorkRig(t)))
 
@@ -157,7 +156,11 @@ func TestPublicHostsStartWithoutHost(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	assertOnlyStart(t, fake, resp, "", resolved)
+	assertOnlyStart(t, fake, resp, "", "")
+	start := fake.recorded()[0].(*enginev1.StartRequest)
+	if !start.PageDefault || start.PageDir != dir {
+		t.Fatal(start)
+	}
 }
 
 // TestPublicHostsStartFolderOnlyOnHost starts a session on host b in a folder that exists only under b's root. The
@@ -232,7 +235,7 @@ func TestPublicHostsStartUnreachableHost(t *testing.T) {
 	answers := make(chan error, 1)
 	go func() {
 		_, err := control.Start(startCtx, connect.NewRequest(&orreryv1.StartRequest{
-			Host: routingHost, Dir: dir, Prompt: "synthetic prompt", Id: synthSessionID,
+			Host: routingHost, Dir: dir, Prompt: "synthetic prompt",
 		}))
 		answers <- err
 	}()

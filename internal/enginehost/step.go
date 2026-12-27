@@ -271,9 +271,19 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	commit, err := s.startPlace(ctx, host, start)
+	// The controller holds the Design lock until this launch returns.
+	// Cancel remote workspace reads on disconnect, without canceling the
+	// durable Step write or an already published session.
+	workspace := ctx
+	remote := start.DeliveryID != "" && hostName != s.host
+	if remote {
+		var cancel context.CancelFunc
+		workspace, cancel = s.DeliveryContext(ctx, hostName)
+		defer cancel()
+	}
+	commit, err := s.startPlace(workspace, host, start)
 	if err != nil {
-		return "", err
+		return "", workspaceError(workspace, remote, err)
 	}
 
 	doneValue := cmp.Or(start.DoneValue, stepDefaultDone)
@@ -310,14 +320,14 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		deliveryAllowed: s.deliveryAllowed,
 	}
 	if start.ReadOnly {
-		if err = s.addReadOnlyStep(ctx, host, start, id, commit, &add, &cfg); err != nil {
-			return s.refuseStart(ctx, id, cfg.cleanup, err)
+		if err = s.addReadOnlyStep(workspace, host, start, id, commit, &add, &cfg); err != nil {
+			return s.refuseStart(ctx, id, cfg.cleanup, workspaceError(workspace, remote, err))
 		}
 	}
 	var haiku haikuCaller
 	if s.haiku != nil {
-		if haiku, err = s.bindHaiku(ctx, host, cfg.dir); err != nil {
-			return s.refuseStart(ctx, id, cfg.cleanup, err)
+		if haiku, err = s.bindHaiku(workspace, host, cfg.dir); err != nil {
+			return s.refuseStart(ctx, id, cfg.cleanup, workspaceError(workspace, remote, err))
 		}
 	}
 
@@ -422,6 +432,21 @@ func (s *Steps) addReadOnlyStep(
 	cfg.checkout = checkout
 	add.CheckoutHead, add.CheckoutHash = checkout.head, checkout.hash
 	return nil
+}
+
+// A remote Delivery checkout has already been prepared at the requested
+// revision. Losing it during Git validation is a workspace refusal too.
+func workspaceError(ctx context.Context, remote bool, err error) error {
+	if !remote {
+		return err
+	}
+	if ctx.Err() != nil {
+		return fmt.Errorf("%w: %w", ErrHostUnreachable, err)
+	}
+	if errors.Is(err, ErrBadDir) {
+		return err
+	}
+	return fmt.Errorf("%w: %w", ErrBadDir, err)
 }
 
 // startPlace returns the commit start's revision resolves to on host, the Host start runs on. start's workspace must be

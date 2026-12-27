@@ -117,10 +117,11 @@ func (f PageFolders) Admit(ctx context.Context, host, dir string) (string, error
 		)
 	}
 	if host == f.Controller {
-		if !filepath.IsAbs(f.Home) || filepath.Clean(f.Home) == string(filepath.Separator) {
+		home, err := filepath.EvalSymlinks(f.Home)
+		if err != nil || !filepath.IsAbs(home) || home == string(filepath.Separator) {
 			return "", outside("the controller has no home directory")
 		}
-		folder, err := node.CheckFolder([]string{f.Home}, dir)
+		folder, err := node.CheckFolder([]string{home}, dir)
 		if err != nil {
 			return "", outside(err.Error())
 		}

@@ -251,6 +251,7 @@ func newHomedControlHandler(
 		Engine:         engine,
 		ControlTimeout: timeout,
 		Home:           home,
+		HostName:       routingController,
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)
@@ -309,9 +310,8 @@ func replyOf[T any, M interface {
 	return M(resp.Msg), nil
 }
 
-// controlCalls returns ten Control calls, each with every request field set. Start sends dir and expects the engine to
-// receive resolved, the same directory with its symlinks resolved.
-func controlCalls(dir, resolved string) []controlCall {
+// controlCalls exercises each forward. Only the daemon can decide whether a keyed Start needs admission.
+func controlCalls(dir string) []controlCall {
 	return append([]controlCall{
 		{
 			name: "Start",
@@ -321,7 +321,7 @@ func controlCalls(dir, resolved string) []controlCall {
 				})))
 			},
 			engine: &enginev1.StartRequest{
-				Dir: resolved, Prompt: "synthetic prompt", Harness: "codex", Model: "gpt-5",
+				PageDefault: true, PageDir: dir, Prompt: "synthetic prompt", Harness: "codex", Model: "gpt-5",
 				Id: synthSessionID, Client: client,
 			},
 			reply: &orreryv1.StartResponse{Id: fakeStartedID},
@@ -425,8 +425,8 @@ func assertConnectError(t *testing.T, err error, code connect.Code, message stri
 func TestControlForwardsEveryCall(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
-	dir, resolved := sessionUnder(t, home)
-	for _, tc := range controlCalls(dir, resolved) {
+	dir, _ := sessionUnder(t, home)
+	for _, tc := range controlCalls(dir) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			fake := &fakeEngine{}
@@ -516,9 +516,9 @@ func TestControlAnswersOrreryErrors(t *testing.T) {
 func TestControlUnavailableWithoutEngine(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
-	dir, resolved := sessionUnder(t, home)
+	dir, _ := sessionUnder(t, home)
 	control := controlClient(t, newHomedControlHandler(t, home, nil, 0))
-	for _, tc := range controlCalls(dir, resolved) {
+	for _, tc := range controlCalls(dir) {
 		_, err := tc.call(t.Context(), control)
 		assertConnectError(t, err, connect.CodeUnavailable, "session service unavailable")
 	}
@@ -554,10 +554,10 @@ func TestControlUnavailableWhenOrreryClosed(t *testing.T) {
 			}
 			engine := enginev1connect.NewEngineClient(cli.SessionHTTPClient(socket), cli.SessionBaseURL)
 			home := t.TempDir()
-			dir, resolved := sessionUnder(t, home)
+			dir, _ := sessionUnder(t, home)
 			control := controlClient(t, newHomedControlHandler(t, home, engine, 0))
 
-			for _, call := range controlCalls(dir, resolved) {
+			for _, call := range controlCalls(dir) {
 				_, err := call.call(t.Context(), control)
 				assertConnectError(t, err, connect.CodeUnavailable, "session service unavailable")
 			}
@@ -655,7 +655,7 @@ func startAt(
 ) (*connect.Response[orreryv1.StartResponse], error) {
 	t.Helper()
 	return control.Start(t.Context(), connect.NewRequest(&orreryv1.StartRequest{
-		Dir: dir, Prompt: "synthetic prompt", Id: synthSessionID,
+		Dir: dir, Prompt: "synthetic prompt", Host: routingController,
 	}))
 }
 
@@ -673,7 +673,7 @@ func assertStartForwarded(t *testing.T, home, dir, resolved string) {
 	if got := resp.Msg.GetId(); got != fakeStartedID {
 		t.Fatalf("Start %s id = %q, want %q", dir, got, fakeStartedID)
 	}
-	want := &enginev1.StartRequest{Dir: resolved, Prompt: "synthetic prompt", Id: synthSessionID, Client: client}
+	want := &enginev1.StartRequest{Dir: resolved, Prompt: "synthetic prompt", Host: routingController, Client: client}
 	calls := fake.recorded()
 	if len(calls) != 1 || !proto.Equal(calls[0], want) {
 		t.Fatalf("Start %s forwarded %v, want one request %v", dir, calls, want)

@@ -258,7 +258,7 @@ func (c *Controller) recordLaunch(
 ) error {
 	// A node can reject a workspace that the controller can read. Only
 	// retry a refusal before publication. A published step owns its outcome.
-	if errors.Is(err, enginehost.ErrBadDir) && s.Placement != nil {
+	if s.Placement != nil && (errors.Is(err, enginehost.ErrBadDir) || errors.Is(err, enginehost.ErrHostUnreachable)) {
 		if _, lookup := c.db.Step(ctx, i.Id); errors.Is(lookup, store.ErrNoStep) {
 			return c.placementFailure(ctx, s, err)
 		}

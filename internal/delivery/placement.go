@@ -82,14 +82,14 @@ func (c *Controller) authorizeRole(ctx context.Context, h http.Header, actor str
 func (c *Controller) placementFailure(ctx context.Context, s *state, err error) error {
 	reason := "waiting for workspace transfer. Restore host access or checkout. " + capture.Summary(err.Error())
 	switch {
+	case errors.Is(err, enginehost.ErrHostUnreachable), errors.Is(err, context.Canceled):
+		reason = "waiting for host contact. Reconnect the node or move the idle Design"
 	case errors.Is(err, enginehost.ErrBadDir):
 		reason = "waiting for workspace. Restore the checkout or move the idle Design. " + capture.Summary(err.Error())
 	case errors.Is(err, errImport):
 		reason = "waiting to retain committed work. Restore the original host and checkout. " + capture.Summary(
 			err.Error(),
 		)
-	case errors.Is(err, enginehost.ErrHostUnreachable), errors.Is(err, context.Canceled):
-		reason = "waiting for host contact. Reconnect the node or move the idle Design"
 	case errors.Is(err, enginehost.ErrUnknownHost), errors.Is(err, hostexec.ErrUnknownHost):
 		reason = "host no longer configured. Restore the host or move the idle Design"
 	}

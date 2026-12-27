@@ -98,6 +98,10 @@ message StartRequest {
   // Control requests admission on the configured default after resolving a retry by id.
   // Host pins the value serve showed to the client.
   bool page_default = 16;
+
+  // Folder awaiting admission by the daemon after replay lookup. Control
+  // leaves dir empty so a daemon without admission support cannot launch it.
+  string page_dir = 17;
 }
 
 // StartResponse names the started session.

@@ -60,17 +60,17 @@ func (m *Manager) placeStart(ctx context.Context, req *StartRequest) (placedHost
 		return placedHost{}, err
 	}
 	req.PlacementReason = cmp.Or(req.PlacementReason, reason)
-	if req.PageDefault && req.Host != name {
+	if req.PageDefault && req.Host != m.DefaultHost() {
 		return placedHost{}, fmt.Errorf(
 			"%w: default host changed from %s to %s. Refresh hosts or choose a host",
 			errStartPlacement,
-			req.Host,
+			cmp.Or(req.Host, m.hostName),
 			name,
 		)
 	}
 	// Before accepting a new remote default, admit the folder on that node.
 	// Explicit CLI starts retain their existing durable queue behavior.
-	if req.PageDefault || named == "" && name != m.hostName {
+	if req.PageFolder || req.PageDefault || named == "" && name != m.hostName {
 		dir, failure := m.folders.Admit(ctx, name, req.Dir)
 		if failure != nil {
 			return placedHost{}, fmt.Errorf(

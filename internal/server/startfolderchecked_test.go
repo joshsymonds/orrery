@@ -95,7 +95,7 @@ func TestStartFolderCheckedOfflineHostWaitsForCaller(t *testing.T) {
 	answers := make(chan error, 1)
 	go func() {
 		_, err := control.Start(startCtx, connect.NewRequest(&orreryv1.StartRequest{
-			Host: routingHost, Dir: dir, Prompt: "synthetic prompt", Id: synthSessionID,
+			Host: routingHost, Dir: dir, Prompt: "synthetic prompt",
 		}))
 		answers <- err
 	}()

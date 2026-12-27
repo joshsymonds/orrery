@@ -75,7 +75,7 @@ func (r stepRefusedError) Unwrap() error { return r.err }
 // measured just before sending (see telemetry.Daemon.PromptSent).
 func (m *Manager) StartStep(ctx context.Context, step StepSession) error {
 	defer m.calls.enter()()
-	if err := checkStep(ctx, step); err != nil {
+	if err := m.checkStepStart(ctx, step); err != nil {
 		return stepRefusedError{err}
 	}
 	from := m.now()
@@ -175,6 +175,21 @@ func (m *Manager) Release(ctx context.Context, id string) error {
 		return fmt.Errorf("release session %s: %w", id, err)
 	}
 	return nil
+}
+
+// The last directory check precedes the Step write. Ordinary steps keep
+// their queue semantics, as does the launch once the write begins.
+func (m *Manager) checkStepStart(ctx context.Context, step StepSession) error {
+	if host := m.hosts[step.Host]; step.Host != "" && host != nil && protocol.DeliverySession(step.ID) {
+		check, cancel := whileReachable(ctx, host)
+		defer cancel()
+		err := checkStep(check, step)
+		if check.Err() != nil {
+			return ErrHostUnreachable
+		}
+		return err
+	}
+	return checkStep(ctx, step)
 }
 
 // checkStep reports whether a step's id, directory, prompt and agent are usable, before anything is stored. The
