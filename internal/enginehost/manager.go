@@ -916,7 +916,7 @@ func (m *Manager) Seen(ctx context.Context, id string) error {
 	}
 	now := m.now()
 	seen := strconv.FormatInt(now.Unix(), 10)
-	if err = m.writer.Commit(ctx, id, store.EngineSet{ID: id, Changes: store.EngineChanges{Seen: &seen}}); err != nil {
+	if err := m.writer.Commit(ctx, id, store.EngineSet{ID: id, Changes: store.EngineChanges{Seen: &seen}}); err != nil {
 		return err
 	}
 	if m.notifier != nil {
