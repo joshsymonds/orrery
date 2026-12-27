@@ -424,12 +424,19 @@ echo untracked >untracked
         sent = json.loads(self.cli(*argv, "--async", "--", "sh", "-c", REMOTE, cwd=work["path"]))
         if sent["phase"] not in ("passed", "failed", "stopped"):
             return claim(name, UNKNOWN, f"command {command['id']} is {sent['phase']}", command=command["id"])
-        command["receipt"] = {key: sent.get(key) for key in ("execution", "host", "phase", "output")}
+        # Preserve the first terminal response across repeated looks. Never let
+        # a replay replace the evidence that retrieval must match.
+        if command.setdefault("receipt", sent) != sent:
+            return claim(name, FAIL, "the original command receipt changed", command=command["id"])
         self.save()
         evidence = dict(command=command["id"], execution=sent["execution"])
         output = sent.get("output", "")
         if sent["phase"] != "passed":
             return claim(name, FAIL, f"the command {sent['phase']}: {output.strip()[-400:]}", **evidence)
+        if (sent.get("operationId") != command["id"] or not sent["execution"]
+                or type(sent.get("exitCode")) is not int or sent["exitCode"] != 0
+                or sent.get("truncated") or sent.get("redacted") or sent.get("limitation")):
+            return claim(name, FAIL, "incomplete or mismatched command receipt", **evidence)
         if not output.startswith(work["fingerprint"]):
             return claim(name, FAIL, "the commit, the edits or the tag did not arrive as they were sent", **evidence)
         machine, where, _ = output[len(work["fingerprint"]):].splitlines()
@@ -454,7 +461,9 @@ echo untracked >untracked
                         claims.append(claim(name, outcome, str(err)))
                         continue
                     kept = command["receipt"]
-                    changed = [key for key in kept if now.get(key) != kept[key]]
+                    changed = sorted(key for key in kept.keys() | now.keys()
+                                     if key not in now or key not in kept or now[key] != kept[key]
+                                     or type(now[key]) is not type(kept[key]))
                     detail = f"the receipt changed its {', '.join(changed)}" if changed else ""
                     claims.append(claim(name, FAIL if changed else PASS, detail))
         return claims

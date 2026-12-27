@@ -435,3 +435,30 @@ wrong package revision. This tests planning and host authority only. It never di
   The changed units come from `dry-activate`, which does not see units of the user's manager.
 - **An activation can hang.** Nothing ends it. The watch reports it at its deadline.
 - **A broken baseline cannot be overridden.** Repair it or switch by hand.
+
+## Coordinated protocol and schema change
+
+**Blocked on standing capabilities.** The checked-in inventory and supervisor expose no joint activation with an
+exclusive writer fence. The existing watch can observe and notify. It cannot execute a pre-write handback of the
+database and services. The installed policy described by `orrery-site check` rejects restoration. No installation
+was inspected or changed for this work. Keep ordinary promotion, predecessor, permit, hold and watch checks in force.
+A v8 worker failing the old controller's command cannot count as a healthy canary.
+
+[coordinate](../../scripts/delivery/probes/coordinated.py) is a library for a standing executor. No command enables
+it. The executor must bind a fresh private operation directory and frozen plan to the authorized package, exact
+host preparations and predecessor receipts, actual source data directory and controller locator. It must retain
+the lock, independent watch and independent recovery process across controller loss. It must stop writers and
+prevent automatic restarts while preserving holders, spools and session state. It must activate the selected
+systems under that fence and recheck permissions, holds, watch, deadline and service selection before enabling
+writes. Changing the locator, substituting an existing stage or selecting an arbitrary server is unsupported.
+
+The [copy gate](../../internal/store/postgres/cutover.py) invokes the checked-in stopped-source comparison. It
+checks the source system and unchanged shutdown control file, then compares a fresh read of every table at the
+controller socket with the verified image. That read includes the system identifier, schema and added tables.
+The supervisor must pin this endpoint through enable and record its verified identity. A read-only verification
+transaction cannot fence other processes.
+
+On pre-write failure the executor may hand back only with proof of an uninterrupted fence, unchanged source and
+no newer operation or writes. Otherwise keep the incident open. The executor must honor the durable
+`writes-possible` marker even after a crash. From then on, including a lost enable reply, repair forward.
+Never rerun the transition with a different directory. Reconcile using the independent executor's records.
