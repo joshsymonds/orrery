@@ -1,0 +1,135 @@
+package integration_test
+
+import (
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	engine "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
+	"github.com/joshsymonds/orrery/internal/waittest"
+	"google.golang.org/protobuf/encoding/protojson"
+)
+
+func (p *deliveryProject) defaultDestination(t *testing.T) string {
+	t.Helper()
+	secret := p.destination(t)
+	writeFile(t, filepath.Join(p.root, "config", "orrery", "hosts.toml"),
+		"default = \"destination\"\nname = \""+testHost+"\"\n[[hosts]]\nname = \"destination\"\naddress = \"fixture-node:1\"\n", 0o600)
+	return secret
+}
+
+func TestSessionDefaultPlacement(t *testing.T) {
+	p := newDeliveryProject(t)
+	p.fakeClaude = os.Getenv(fakeClaudeEnv)
+	secret := p.defaultDestination(t)
+	start, addr := portableController(t, p, secret)
+	daemon := start()
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	serve := startBinary(t, "orrery", p.env, "-L", p.server, "serve", "--listen", loopbackListen(t),
+		"--allow-login", exampleLogin, "--fleet-secret", secret)
+	defer func() { wantExit(t, serve.stop(t), 0) }()
+	base := "http://" + serve.serveAddr(t)
+	registerServeDevices(t, base, exampleLogin)
+	host := orreryv1connect.NewHostClient(&http.Client{}, base)
+	for _, folders := range []bool{false, true} {
+		status, err := host.Status(t.Context(), guardedRequest(&v1.HostStatusRequest{IncludeFolders: folders}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := status.Msg
+		if s.Host != testHost || s.DefaultHost != "destination" || len(s.Hosts) != 2 || s.Hosts[0].Name != testHost || s.Hosts[1].Reachable {
+			t.Errorf("offline inventory %v", s)
+		}
+	}
+	control := orreryv1connect.NewControlClient(&http.Client{}, base)
+	send := func(id, name, dir string) error {
+		_, err := control.Start(t.Context(), guardedRequest(&v1.StartRequest{Host: name, Dir: dir, Prompt: "hello", Id: id}))
+		return err
+	}
+	const ui = "1234567890abcdef1234567890abcdef"
+	if err := send(ui, "", p.repo); err == nil || !strings.Contains(err.Error(), "destination") {
+		t.Errorf("offline default: %v", err)
+	}
+	if out := p.orrery(t, "session", "start", p.repo, "hello"); out.code == 0 || !strings.Contains(out.stderr, "destination") {
+		t.Errorf("offline CLI: %+v", out)
+	}
+	if t.Failed() {
+		t.FailNow()
+	}
+	node := portableNode(t, p, addr, secret)
+	defer func() { wantExit(t, node.stop(t), 0) }()
+	waittest.Until(t, node.done, "destination report", func() bool {
+		for _, r := range p.hostReports(t) {
+			if r.Host == "destination" {
+				return true
+			}
+		}
+		return false
+	})
+	// Only the remote node can admit this directory, outside serve's home.
+	dir := filepath.Join(p.root, "destination")
+	if err := send(ui, "", filepath.Join(dir, "missing")); err == nil || !strings.Contains(err.Error(), "destination") {
+		t.Fatalf("missing folder: %v", err)
+	}
+	if err := send(ui, "", dir); err != nil {
+		t.Fatal(err)
+	}
+	p.waitForBlock(t, ui, "fake reply 1")
+	if err := send(ui, testHost, p.repo); err != nil {
+		t.Fatal(err)
+	}
+	cli := p.start(t, dir, "hello")
+	p.waitForBlock(t, cli, "fake reply 1")
+	local := p.orrery(t, "session", "start", "--host", testHost, p.repo, "here")
+	wantExit(t, local, 0)
+	localID := strings.TrimSpace(local.stdout)
+	p.waitForBlock(t, localID, "fake reply 1")
+	const named = "2234567890abcdef1234567890abcdef"
+	if err := send(named, "destination", dir); err != nil {
+		t.Fatal(err)
+	}
+	p.waitForBlock(t, named, "fake reply 1")
+	witness, err := os.ReadFile(filepath.Join(dir, "peers"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Fields(string(witness)); !slices.Equal(got, []string{ui, cli, named}) {
+		t.Fatalf("destination provider starts %v", got)
+	}
+	sessions := orreryv1connect.NewSessionsClient(&http.Client{}, base)
+	list, err := sessions.ListHeadless(t.Context(), guardedRequest(&v1.ListHeadlessRequest{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]string{cli: "hosts.toml default", ui: "hosts.toml default", localID: "Explicit host", named: "Explicit host"} {
+		name, folder := "destination", dir
+		if id == localID {
+			name, folder = testHost, p.repo
+		}
+		out := p.orrery(t, "session", "inspect", id)
+		wantExit(t, out, 0)
+		var at engine.Placement
+		if err = protojson.Unmarshal([]byte(out.stdout), &at); err != nil || at.GetActual().GetHost() != name || at.GetActual().GetDir() != folder || at.PlacementReason != want {
+			t.Fatalf("inspect %s: %s %v", id, out.stdout, err)
+		}
+		matches := func(row *v1.HeadlessSession) bool {
+			return row.GetId() == id && row.Host == name && row.Dir == folder && row.PlacementReason == want
+		}
+		if !slices.ContainsFunc(list.Msg.Sessions, matches) {
+			t.Fatalf("missing %s on %s (%s) from list", id, name, want)
+		}
+		stream, e := sessions.WatchConversation(t.Context(), guardedRequest(&v1.SessionsWatchConversationRequest{Id: id, Limit: 1}))
+		if e != nil {
+			t.Fatal(e)
+		}
+		if !stream.Receive() || !matches(stream.Msg().GetState().GetSession()) {
+			t.Fatalf("watch %s: %v %v", id, stream.Msg(), stream.Err())
+		}
+		stream.Close()
+	}
+}

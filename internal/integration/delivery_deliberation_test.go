@@ -3,10 +3,10 @@ package integration_test
 import (
 	"os"
 	"path/filepath"
-
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"strings"
 	"testing"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
 // Scripted peers exercise handoffs and authority. Their judgments are fixture data.
@@ -32,8 +32,7 @@ func deliberate(t *testing.T, fleet bool) {
 	startDaemon := func() *orreryProcess { return p.startOrreryd(t, true) }
 	var addr, secret string
 	if fleet {
-		secret = p.destination(t)
-		writeFile(t, filepath.Join(p.root, "config", "orrery", "hosts.toml"), "default = \"destination\"\nname = \""+testHost+"\"\n[[hosts]]\nname = \"destination\"\naddress = \"fixture-node:1\"\n", 0600)
+		secret = p.defaultDestination(t)
 		startDaemon, addr = portableController(t, p, secret)
 	}
 	daemon := startDaemon()
