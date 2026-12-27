@@ -362,17 +362,25 @@ func resolvedSchema(t *testing.T, raw json.RawMessage) map[string]any {
 	// Translate named anchors to pointers for the shared test resolver.
 	defs, _ := schema["$defs"].(map[string]any)
 	for name, def := range defs {
-		obj, ok := def.(map[string]any)
-		if !ok {
+		if _, ok := def.(map[string]any); !ok {
 			t.Fatalf("invalid definition %s", name)
 		}
-		if anchor, ok := obj["$anchor"].(string); ok {
-			delete(obj, "$anchor")
-			replaceAnchor(schema, "#"+anchor, "#/$defs/"+name)
-		}
 	}
+	translateAnchors(schema, schema, "#")
 	resolveLocalSchemas(t, schema, schema)
 	return schema
+}
+
+func translateAnchors(root, schema map[string]any, path string) {
+	if anchor, ok := schema["$anchor"].(string); ok {
+		delete(schema, "$anchor")
+		replaceAnchor(root, "#"+anchor, path)
+	}
+	for key, value := range schema {
+		if child, ok := value.(map[string]any); ok {
+			translateAnchors(root, child, path+"/"+key)
+		}
+	}
 }
 
 func replaceAnchor(schema map[string]any, anchor, pointer string) {

@@ -3,7 +3,9 @@ package stepmcp
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"reflect"
+	"slices"
 
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -14,6 +16,7 @@ import (
 // The JSON Schema key of a type, and the types of the objects and strings of a delivery request.
 const (
 	rolloutField    = "rollout"
+	audienceSource  = "source"
 	requestField    = "request"
 	resultField     = "result"
 	draftRole       = "deliberation"
@@ -103,7 +106,7 @@ func deliveryRequired() map[protoreflect.Name][]string {
 		"PlanStep":             {"id", "action", "resources"},
 		"ReleaseClaim":         {"id", "expected"},
 		"ReleaseAssessment":    {claimField, "standing", explanation},
-		"AudienceDecision":     {"source", "members"},
+		"AudienceDecision":     {audienceSource, "members"},
 		"AudienceMember":       {"target", "state"},
 		"TransitionProposal":   {"id", reasonField, "changes", "deadlineSeconds"},
 		"ProposedChange":       {"kind", "id", "action", "desired", "read"},
@@ -160,21 +163,26 @@ func requestSchema(message proto.Message, role string) (json.RawMessage, error) 
 	}
 	// The actions repeat protocol messages and lists of strings. Point the
 	// copies at one definition. The unrestricted schema has every action, so
-	// one can define another's input. The action that would hold a definition
-	// can be absent for a role, so there the definitions stand apart.
+	// one can define another's input. Role tables share only the inputs
+	// present after filtering.
 	if properties, ok := schema["properties"].(map[string]any); delegated && ok {
 		for _, legacy := range []string{"publish", rolloutField, transitionField, planField, assureField} {
 			delete(properties, legacy)
 		}
 	}
 	if _, ok := message.(*v1.ActRequest); ok {
-		defs := map[string]any{"s": listSchema()}
+		defs := make(map[string]any)
+		if role != shipperRole {
+			defs["s"] = listSchema()
+		}
 		if role == "" {
 			shareCopies(schema, false)
 		} else if shareErr := shareRoleDefinitions(schema, defs, role); shareErr != nil {
 			return nil, shareErr
 		}
-		schema["$defs"] = defs
+		if role != shipperRole {
+			schema["$defs"] = defs
+		}
 	}
 	text, err := json.Marshal(schema)
 	if err != nil {
@@ -520,31 +528,34 @@ func sharedForm(key string, nested, repeated map[string]any) string {
 	return name
 }
 
-// shareDefinitions moves the inputs that a role's actions have in common to defs. repeated holds those that are known by
-// their form, wherever they stand.
+// For the Shipper, anchor the first use in place to save a definition and
+// a reference per shared input. Sort keys so the same fields always define
+// the anchors. Other roles refer to separate definitions in $defs.
 func shareDefinitions(schema, defs, repeated map[string]any, anchors bool) {
-	for key, property := range schema {
-		nested, ok := property.(map[string]any)
+	for _, key := range slices.Sorted(maps.Keys(schema)) {
+		nested, ok := schema[key].(map[string]any)
 		if !ok {
 			continue
 		}
-		// Omit the Shipper's destination hint to share the string list.
-		if anchors && key == "destinations" {
+		// The Shipper's brief already explains the audience source and destinations.
+		if anchors && (key == "destinations" || key == audienceSource) {
 			delete(nested, "description")
 		}
-		name := sharedForm(key, nested, repeated)
+		name := definitionKey(sharedForm(key, nested, repeated))
+		if anchors && name != "" && defs[name] != nil {
+			schema[key] = map[string]any{refKey: "#" + name}
+			continue
+		}
 		if name != "s" {
 			shareDefinitions(nested, defs, repeated, anchors)
 		}
 		if name != "" {
-			name = definitionKey(name)
-			ref := "#/$defs/" + name
+			defs[name] = nested
 			if anchors {
 				nested["$anchor"] = name
-				ref = "#" + name
+			} else {
+				schema[key] = map[string]any{refKey: "#/$defs/" + name}
 			}
-			defs[name] = nested
-			schema[key] = map[string]any{refKey: ref}
 		}
 	}
 }
