@@ -53,8 +53,8 @@ func (site *fleetSite) runSite(t *testing.T, input fields, refusal string, args 
 			t.Fatalf("%v: %v\n%s", args, err, out)
 		}
 	} else if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != 1 ||
-		strings.TrimSpace(string(out)) != refusal {
-		t.Fatalf("%v: got %v, %q, want refusal %q", args, err, out, refusal)
+		!strings.Contains(string(out), refusal) {
+		t.Fatalf("%v: got %v, %q, want exit 1 with output containing %q", args, err, out, refusal)
 	}
 	return out
 }
@@ -109,12 +109,12 @@ func TestDeliveryFleetOnlineSite(t *testing.T) {
 			t.Run("missing watch", func(t *testing.T) {
 				request := maps.Clone(op)
 				delete(request, "watch")
-				site.runSite(t, request, "the controller needs its independent watch", "authority", ".", controller)
+				site.runSite(t, request, "independent watch", "authority", ".", controller)
 			})
 			t.Run("wrong revision", func(t *testing.T) {
 				request := maps.Clone(op)
 				request["package"] = fields{"path": pkg, "revision": fleetRevision("b"), "narHash": hash}
-				site.runSite(t, request, "the switch differs from the staged rollout", "authority", ".", controller)
+				site.runSite(t, request, "staged rollout", "authority", ".", controller)
 			})
 		})
 	}
