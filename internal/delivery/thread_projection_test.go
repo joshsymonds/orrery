@@ -1,11 +1,16 @@
 package delivery
 
 import (
+	"encoding/json"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/joshsymonds/orrery/internal/clock"
+	api "github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
@@ -52,6 +57,7 @@ func TestThreadAliases(t *testing.T) {
 		}
 	}
 }
+
 func TestThreadSchedulerIndependent(t *testing.T) {
 	y := newYard(t)
 	ctx := t.Context()
@@ -68,6 +74,7 @@ func TestThreadSchedulerIndependent(t *testing.T) {
 		t.Fatal(result, err)
 	}
 }
+
 func TestThreadPanes(t *testing.T) {
 	y := newYard(t)
 	ctx := t.Context()
@@ -87,7 +94,24 @@ func TestThreadPanes(t *testing.T) {
 	if len(list) != 2 || list[1].ServiceRole != "shipper" || list[1].RepositoryId == "" {
 		t.Fatal(list)
 	}
+	req := connect.NewRequest(&public.PanesListRequest{})
+	web.headers(req)
+	panes, err := api.NewPanesClient(http.DefaultClient, web.origin).List(ctx, req)
+	if err != nil || len(panes.Msg.Panes) != 1 || panes.Msg.Panes[0].RepositoryId != list[1].RepositoryId {
+		t.Fatal(panes, err)
+	}
+	if err = y.db.ApplyEngine(
+		ctx,
+		[]store.EngineOp{store.EngineAdd{ID: "mixed", Dir: y.repo}},
+		time.Now(),
+	); err != nil {
+		t.Fatal(err)
+	}
+	if both := web.list(t); len(both) != 3 || both[2].RepositoryId != list[1].RepositoryId {
+		t.Fatal(both)
+	}
 }
+
 func TestThreadQuotedExample(t *testing.T) {
 	for _, text := range []string{"Example:'lift that one'", "Example:’lift that one’", "Example:'Give me builder'"} {
 		if !quotedTurn(text) {
@@ -107,6 +131,10 @@ func TestThreadDelayedFollowup(t *testing.T) {
 	watch := phone.open(t, id)
 	nextThread(t, watch)
 	for seq, msg := range []string{"seen", "other", "delayed", "missing"} {
+		if msg == "other" {
+			y.tell("list", "gone", &v1.ShippingInstruction{Text: "withdraw A", Withdraw: "demo"})
+			y.tell("list", "new", &v1.ShippingInstruction{Text: "Wait for demo B", Hold: true})
+		}
 		var err error
 		if seq < 2 {
 			err = web.say(ctx, id, msg, "Why is publication held?", int64(seq+1))
@@ -128,7 +156,7 @@ func TestThreadDelayedFollowup(t *testing.T) {
 				}
 			}
 		}
-		if seq >= 2 && (!strings.Contains(reply, "No change") || len(y.state("list").Instructions) != 1) {
+		if seq >= 2 && (!strings.Contains(reply, "No change") || len(y.state("list").Instructions) != 3) {
 			t.Fatal(msg, reply)
 		}
 	}
@@ -199,4 +227,102 @@ func TestThreadRemoteWorkspace(t *testing.T) {
 		t.Fatal("expected closed Design")
 	}
 	check(y.restarted(), want)
+}
+
+type holdClock struct {
+	clock.System
+	after  time.Duration
+	expire func()
+}
+
+func (h *holdClock) AfterFunc(d time.Duration, fn func()) func() bool {
+	h.after = d
+	h.expire = fn
+	return func() bool { h.expire = nil; return true }
+}
+
+func TestThreadHoldBoundary(t *testing.T) {
+	y := newYard(t)
+	id := threadHold(t, y)
+	now := time.Now().Truncate(time.Millisecond)
+	y.now = func() time.Time { return now }
+	h := new(holdClock)
+	y.intervals = h
+	y.edit("list", func(s *state) { s.Instructions[0].Until = now.Add(time.Hour).UnixMilli() })
+	version := y.state("list").version
+	var wakes []string
+	y.ThreadChanges = func(_ int64, ids []string) { wakes = append(wakes, ids...) }
+	status := func() string {
+		t.Helper()
+		res, err := y.Project(t.Context(), connect.NewRequest(&v1.ProjectRequest{Id: id}))
+		if err != nil || len(res.Msg.Threads) != 1 {
+			t.Fatal(res, err)
+		}
+		return res.Msg.Threads[0].RoleStatus
+	}
+	if !strings.Contains(status(), "Wait for demo") || h.expire == nil || h.after != time.Hour || len(wakes) != 0 {
+		t.Fatal("bad hold timer", h.after, wakes)
+	}
+	now = now.Add(time.Hour)
+	h.expire()
+	if len(wakes) != 1 || wakes[0] != id || strings.Contains(status(), "Wait for demo") ||
+		y.state("list").version != version {
+		t.Fatal("expiry lost or mutated Design", wakes)
+	}
+}
+
+func TestThreadModelContext(t *testing.T) {
+	y := newYard(t)
+	id := threadHold(t, y)
+	ctx := t.Context()
+	web, _, sender := threadClients(t, y, true)
+	watch := web.open(t, id)
+	nextThread(t, watch)
+	for i, token := range []string{"first", "second", "third"} {
+		if err := web.say(ctx, id, token, "Why is publication held?", int64(i+1)); err != nil {
+			t.Fatal(err)
+		}
+		for {
+			d := nextThread(t, watch)
+			if len(d.Items) != 0 && d.Items[len(d.Items)-1].Kind == "reply" {
+				break
+			}
+		}
+	}
+	sender.Close()
+	y.Controller = y.restarted()
+	observed := make(chan []store.ServiceTurn, 1)
+	y.ShipperChat = chatScript(func(input string) string {
+		var turn struct{ History []store.ServiceTurn }
+		if json.Unmarshal([]byte(strings.TrimPrefix(input, shipPrompt)), &turn) != nil {
+			return ""
+		}
+		observed <- turn.History
+		return shipDiscussion(input)
+	})
+	desktop, _, _ := threadClients(t, y, true)
+	reopened := desktop.open(t, id)
+	if len(nextThread(t, reopened).Items) != 6 {
+		t.Fatal("lost durable history")
+	}
+	if err := desktop.follow(ctx, id, "fourth", "lift that one", 4, "third"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case history := <-observed:
+		if len(history) != 1 || !strings.Contains(history[0].References, "list/demo") {
+			t.Fatal("expected only referenced exchange", history)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("no role dispatch")
+	}
+	for {
+		d := nextThread(t, reopened)
+		if len(d.Items) != 0 && d.Items[len(d.Items)-1].Kind == "reply" {
+			if !strings.Contains(d.Items[len(d.Items)-1].Text, "Lifted hold list/demo") {
+				t.Fatal(d)
+			}
+			break
+		}
+	}
 }
