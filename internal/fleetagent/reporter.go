@@ -17,6 +17,8 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"path/filepath"
+
 	"github.com/joshsymonds/orrery/internal/delivery/workspace"
 	"github.com/joshsymonds/orrery/internal/fleetctl"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
@@ -25,7 +27,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/hoststatus"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/protocol"
-	"path/filepath"
 )
 
 // panesBase is the URL that the agent's Panes client names. The client calls its handler in this process, so the URL

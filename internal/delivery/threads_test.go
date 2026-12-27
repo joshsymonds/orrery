@@ -101,7 +101,9 @@ func (c threadClient) follow(ctx context.Context, id, msg, words string, seq int
 			Message: &public.ClientMessage{
 				Id:        msg,
 				DeviceSeq: seq,
-				Body:      &public.ClientMessage_Say{Say: &public.SayRequest{Id: id, Text: words, ObservedPromptId: observed}},
+				Body: &public.ClientMessage_Say{
+					Say: &public.SayRequest{Id: id, Text: words, ObservedPromptId: observed},
+				},
 			},
 		},
 	)
@@ -252,7 +254,9 @@ func TestThreadOwnerAndRecovery(t *testing.T) {
 	for len(items) < 2 {
 		items = append(items, nextThread(t, s).Items...)
 	}
-	if items[0].Message != "one" || items[0].Client != "orrery web" || items[1].Kind != "reply" || !strings.Contains(items[1].Text, "unavailable") || !strings.Contains(items[1].Text, "No change") {
+	if items[0].Message != "one" || items[0].Client != "orrery web" || items[1].Kind != "reply" ||
+		!strings.Contains(items[1].Text, "unavailable") ||
+		!strings.Contains(items[1].Text, "No change") {
 		t.Fatal(items)
 	}
 	if err := web.say(ctx, id, "one", "Why?", 1); err != nil {

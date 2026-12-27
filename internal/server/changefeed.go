@@ -2,11 +2,12 @@ package server
 
 import (
 	"context"
-	"github.com/joshsymonds/orrery/internal/protocol"
 	"maps"
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/joshsymonds/orrery/internal/protocol"
 
 	"connectrpc.com/connect"
 
@@ -62,17 +63,7 @@ func stdTimer(d time.Duration) (<-chan time.Time, func() bool) {
 	return timer.C, timer.Stop
 }
 
-// subscribe returns the wake channel of a new subscriber that wakes on every message, and the cancel that ends its
-// subscription. The wake channel holds one token once a message has arrived since the subscriber last took it, so no
-// wake is lost by a subscriber that is busy. The first subscriber opens the call on a context that keeps ctx's values
-// but not its cancellation, so the call outlives the subscriber's request and ends when the last subscriber leaves. A
-// nil changes returns a channel that is never signaled.
-func (h *changeHub) subscribe(ctx context.Context) (<-chan struct{}, func()) {
-	sub, cancel := h.open(ctx)
-	return sub.wake, cancel
-}
-
-// subscribeFiltered is subscribe for a subscriber that follows one session. The subscriber wakes on every message until
+// subscribeFiltered registers a subscriber that follows one session. The subscriber wakes on every message until
 // its follow names a session, and then only on the messages whose sessions include that session. follow may name a
 // session again. The opened message wakes the subscriber either way. A nil changes returns a channel that is never
 // signaled.
@@ -81,7 +72,7 @@ func (h *changeHub) subscribeFiltered(ctx context.Context) (<-chan struct{}, fun
 	return sub.wake, func(session string) { h.follow(sub, session) }, cancel
 }
 
-// open registers a new subscriber, and opens the call when no subscriber holds one, as subscribe documents. A nil
+// open registers a new subscriber, and opens the call when no subscriber holds one, when needed. A nil
 // changes registers nothing.
 func (h *changeHub) open(ctx context.Context) (*hubSubscriber, func()) {
 	return h.register(ctx, &hubSubscriber{wake: make(chan struct{}, 1)})
@@ -147,19 +138,7 @@ func (h *changeHub) signal(msg *enginev1.ChangesWatchResponse) {
 			continue
 		}
 		if sub.roles != nil {
-			if msg.GetOpened() {
-				// A private feed reconnect can have lost any number of status
-				// updates. One role hint refreshes the client directory.
-				if sub.opened {
-					sub.roles[protocol.ServiceID("scheduler")] = struct{}{}
-				}
-				sub.opened = true
-			}
-			for _, id := range msg.GetSessions() {
-				if protocol.ServiceThread(id) {
-					sub.roles[id] = struct{}{}
-				}
-			}
+			sub.collectRoles(msg)
 		}
 		select {
 		case sub.wake <- struct{}{}:
@@ -212,5 +191,21 @@ func (h *changeHub) pause(ctx context.Context) {
 	select {
 	case <-ctx.Done():
 	case <-fired:
+	}
+}
+
+func (sub *hubSubscriber) collectRoles(msg *enginev1.ChangesWatchResponse) {
+	if msg.GetOpened() {
+		// A private feed reconnect can have lost any number of status
+		// updates. One role hint refreshes the client directory.
+		if sub.opened {
+			sub.roles[protocol.ServiceID("scheduler")] = struct{}{}
+		}
+		sub.opened = true
+	}
+	for _, id := range msg.GetSessions() {
+		if protocol.ServiceThread(id) {
+			sub.roles[id] = struct{}{}
+		}
 	}
 }

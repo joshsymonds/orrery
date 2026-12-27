@@ -96,11 +96,8 @@ func (e eventsServer) watch(
 		if err != nil {
 			return err
 		}
-		for _, id := range e.changes.takeRoles(sub) {
-			hint := &orreryv1.WatchResponse{SessionId: id, Seq: after, Event: &orreryv1.WatchResponse_EngineChanged{EngineChanged: &orreryv1.EngineChanged{}}}
-			if sendErr := sendWithin(ctx, e.sendTimeout, e.shutdown, stream.Send, hint); sendErr != nil {
-				return fmt.Errorf("send service refresh: %w", sendErr)
-			}
+		if err := e.sendRoles(ctx, stream, sub, after); err != nil {
+			return err
 		}
 		select {
 		case <-ctx.Done():
@@ -478,4 +475,23 @@ func withResponseWriter(next http.Handler) http.Handler {
 		ctx := context.WithValue(r.Context(), responseWriterKey{}, w)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+func (e eventsServer) sendRoles(
+	ctx context.Context,
+	stream *connect.ServerStream[orreryv1.WatchResponse],
+	sub *hubSubscriber,
+	after int64,
+) error {
+	for _, id := range e.changes.takeRoles(sub) {
+		hint := &orreryv1.WatchResponse{
+			SessionId: id,
+			Seq:       after,
+			Event:     &orreryv1.WatchResponse_EngineChanged{EngineChanged: &orreryv1.EngineChanged{}},
+		}
+		if sendErr := sendWithin(ctx, e.sendTimeout, e.shutdown, stream.Send, hint); sendErr != nil {
+			return fmt.Errorf("send service refresh: %w", sendErr)
+		}
+	}
+	return nil
 }

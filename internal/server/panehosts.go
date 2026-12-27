@@ -48,8 +48,15 @@ type panesRouter struct {
 // call. A relayed send is bounded by sendTimeout, and the streams end when shutdown closes. The handler runs under
 // withResponseWriter, so a stream reaches its connection.
 func newPanesRouter(
-	reader *store.Reader, threads enginev1connect.ServiceThreadsClient, now func() time.Time, hostName string, hosts []string, fleet fleetv1connect.HostsClient,
-	sendTimeout time.Duration, shutdown <-chan struct{}, opts ...connect.HandlerOption,
+	reader *store.Reader,
+	threads enginev1connect.ServiceThreadsClient,
+	now func() time.Time,
+	hostName string,
+	hosts []string,
+	fleet fleetv1connect.HostsClient,
+	sendTimeout time.Duration,
+	shutdown <-chan struct{},
+	opts ...connect.HandlerOption,
 ) (string, http.Handler) {
 	names := make(map[string]bool, len(hosts)+1)
 	names[hostName] = true

@@ -8,11 +8,12 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
+
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	public "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/store"
-	"google.golang.org/protobuf/proto"
 )
 
 func TestThreadAliases(t *testing.T) {
@@ -30,7 +31,11 @@ func TestThreadAliases(t *testing.T) {
 		if err := os.Symlink(path, alias); err != nil {
 			t.Fatal(err)
 		}
-		if err := y.db.ApplyEngine(ctx, []store.EngineOp{store.EngineAdd{ID: id, Dir: path}, store.EngineAdd{ID: id + "alias", Dir: alias}}, time.Now()); err != nil {
+		if err := y.db.ApplyEngine(
+			ctx,
+			[]store.EngineOp{store.EngineAdd{ID: id, Dir: path}, store.EngineAdd{ID: id + "alias", Dir: alias}},
+			time.Now(),
+		); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -50,7 +55,12 @@ func TestThreadAliases(t *testing.T) {
 func TestThreadSchedulerIndependent(t *testing.T) {
 	y := newYard(t)
 	ctx := t.Context()
-	if err := y.db.SaveDeliveryVersion(ctx, store.DeliveryRecord{ID: "shipping/damaged", Version: 1, Data: []byte{0x80}}, nil, nil); err != nil {
+	if err := y.db.SaveDeliveryVersion(
+		ctx,
+		store.DeliveryRecord{ID: "shipping/damaged", Version: 1, Data: []byte{0x80}},
+		nil,
+		nil,
+	); err != nil {
 		t.Fatal(err)
 	}
 	result, err := y.Project(ctx, connect.NewRequest(&v1.ProjectRequest{Id: schedulerID()}))
@@ -61,7 +71,11 @@ func TestThreadSchedulerIndependent(t *testing.T) {
 func TestThreadPanes(t *testing.T) {
 	y := newYard(t)
 	ctx := t.Context()
-	data, err := proto.Marshal(&fleetv1.Heartbeat{Panes: []*fleetv1.HostPane{{Pane: &public.Pane{Id: "%3", Cwd: y.repo, ClaudeSession: "claude"}}}})
+	data, err := proto.Marshal(
+		&fleetv1.Heartbeat{
+			Panes: []*fleetv1.HostPane{{Pane: &public.Pane{Id: "%3", Cwd: y.repo, ClaudeSession: "claude"}}},
+		},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,14 +163,22 @@ func TestThreadRemoteWorkspace(t *testing.T) {
 	if err = y.db.SaveHostReport(ctx, host, time.Now(), data); err != nil {
 		t.Fatal(err)
 	}
-	if err = y.db.ApplyEngine(ctx, []store.EngineOp{store.EngineAdd{ID: "parent", Dir: root, Host: host}, store.EngineAdd{ID: "child", Dir: root + "/src", Host: host}}, time.Now()); err != nil {
+	if err = y.db.ApplyEngine(
+		ctx,
+		[]store.EngineOp{
+			store.EngineAdd{ID: "parent", Dir: root, Host: host},
+			store.EngineAdd{ID: "child", Dir: root + "/src", Host: host},
+		},
+		time.Now(),
+	); err != nil {
 		t.Fatal(err)
 	}
 	check := func(c *Controller, want string) {
 		t.Helper()
 		for _, id := range []string{"", "child"} {
 			rows, readErr := c.Project(ctx, connect.NewRequest(&v1.ProjectRequest{Id: id}))
-			if readErr != nil || rows.Msg.Repositories["child"] != want || id == "" && rows.Msg.Repositories["parent"] != want {
+			if readErr != nil || rows.Msg.Repositories["child"] != want ||
+				id == "" && rows.Msg.Repositories["parent"] != want {
 				t.Fatal(rows, readErr)
 			}
 		}

@@ -24,14 +24,8 @@ func directInstruction(words, intent, target string) bool {
 			return false
 		}
 	}
-	clause := intent
-	if target != "" {
-		for _, pair := range []string{"\"\"", "“”", "‘’", "''", "``", "«»"} {
-			marks := []rune(pair)
-			clause = strings.ReplaceAll(clause, string(marks[0])+target+string(marks[1]), target)
-		}
-	}
-	if quotedTurn(clause) || strings.ContainsAny(clause, "\n\r") && strings.Contains(clause, ":") {
+	clause := unquoteTarget(intent, target)
+	if quotedTurn(clause) {
 		return false
 	}
 	for _, token := range strings.Fields(clause) {
@@ -74,4 +68,15 @@ func quotedTurn(words string) bool {
 		previous = r
 	}
 	return false
+}
+
+func unquoteTarget(intent, target string) string {
+	clause := intent
+	if target != "" {
+		for _, pair := range []string{"\"\"", "“”", "‘’", "''", "``", "«»"} {
+			marks := []rune(pair)
+			clause = strings.ReplaceAll(clause, string(marks[0])+target+string(marks[1]), target)
+		}
+	}
+	return clause
 }

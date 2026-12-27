@@ -257,7 +257,8 @@ func TestWatchReplaysMoreThanOnePageThenFollows(t *testing.T) {
 	feed.Publish(0, []string{id, id})
 	select {
 	case hint := <-w.msgs:
-		if hint.GetSessionId() != id || hint.GetSeq() != msg.Seq || hint.GetAt() != 0 || !proto.Equal(hint.GetEngineChanged(), &orreryv1.EngineChanged{}) {
+		if hint.GetSessionId() != id || hint.GetSeq() != msg.Seq || hint.GetAt() != 0 ||
+			!proto.Equal(hint.GetEngineChanged(), &orreryv1.EngineChanged{}) {
 			t.Fatal("missing cursor-preserving refresh", hint)
 		}
 	case <-time.After(10 * time.Second):
@@ -267,7 +268,6 @@ func TestWatchReplaysMoreThanOnePageThenFollows(t *testing.T) {
 	if next := w.next(t); next.Seq != msg.Seq+1 || next.GetSessionChanged() == nil {
 		t.Fatal("refresh consumed or duplicated an event", next)
 	}
-
 }
 
 func TestWatchAfterCursorResumesAtNextSeq(t *testing.T) {

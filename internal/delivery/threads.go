@@ -159,7 +159,7 @@ func (c *Controller) projectDirectory(ctx context.Context, id string, panesOnly 
 		}
 		d.indexSources(c, sources)
 		if id == "" || !protocol.ServiceThread(id) {
-			if err = d.indexHosts(ctx, c, id == ""); err != nil {
+			if err := d.indexHosts(ctx, c, id == ""); err != nil {
 				return nil, err
 			}
 		}
@@ -171,19 +171,7 @@ func (c *Controller) projectDirectory(ctx context.Context, id string, panesOnly 
 	if err != nil {
 		return nil, fmt.Errorf("read projects: %w", err)
 	}
-	for _, row := range rows {
-		loc := c.location(row.Host, row.Dir)
-		if row.Kind == store.KindService {
-			d.rows[row.ID] = row
-			if row.ID != schedulerID() && loc.threadID() == row.ID {
-				d.add(loc)
-			}
-		} else if loc.dir != "" {
-			root := d.resolve(loc)
-			d.add(root)
-			d.repositories[row.ID] = root.key()
-		}
-	}
+	d.indexRows(c, rows)
 	// Only virtual unconfigured Shippers need a reverse lookup. A restart
 	// can lose this index, but never the address of a materialized thread.
 	idx := &c.threadIndex
@@ -220,12 +208,7 @@ func (d *threadDirectory) indexHosts(ctx context.Context, c *Controller, panes b
 			continue
 		}
 		if report.Host != c.host && report.Host != "" {
-			for path, root := range hb.Checkouts {
-				loc := projectLocation{report.Host, path}
-				if _, mapped := d.roots[loc]; !mapped && filepath.IsAbs(root) {
-					d.roots[loc] = projectLocation{report.Host, root}
-				}
-			}
+			d.indexCheckouts(report.Host, hb.Checkouts)
 		}
 		if panes {
 			for _, entry := range hb.Panes {
@@ -392,7 +375,8 @@ func (d *threadDirectory) queue(repository string) *projectView {
 }
 
 func (d *threadDirectory) indexSources(c *Controller, sources map[string]threadRecord) {
-	for _, id := range slices.Sorted(maps.Keys(sources)) {
+	ids := slices.Sorted(maps.Keys(sources))
+	for _, id := range ids {
 		r := sources[id]
 		if l := r.record.Lane; l != nil && id == laneID(l.Repository) {
 			d.queue(l.Repository).lane = l
@@ -411,25 +395,56 @@ func (d *threadDirectory) indexSources(c *Controller, sources map[string]threadR
 	}
 	// Current mappings take precedence over historical associations.
 	for _, closed := range []bool{true, false} {
-		for _, id := range slices.Sorted(maps.Keys(sources)) {
+		for _, id := range ids {
 			r := sources[id]
-			design := r.record.Design
-			if r.closed != closed || len(design.GetAgreements()) == 0 || len(design.Invocations) == 0 {
-				continue
+			if r.closed == closed {
+				d.indexWorkspaces(c, r)
 			}
-			repo := design.Agreements[len(design.Agreements)-1].Repository
-			if repo == "" {
-				continue
+		}
+	}
+}
+
+func (d *threadDirectory) indexRows(c *Controller, rows []store.ConversationProject) {
+	for _, row := range rows {
+		loc := c.location(row.Host, row.Dir)
+		if row.Kind == store.KindService {
+			d.rows[row.ID] = row
+			if row.ID != schedulerID() && loc.threadID() == row.ID {
+				d.add(loc)
 			}
-			loc := localProject(repo)
-			if closed && d.projects[loc.threadID()] == nil {
-				continue
-			}
-			for _, inv := range design.Invocations {
-				if inv.Workspace != "" {
-					d.roots[c.location(inv.Host, inv.Workspace)] = loc
-				}
-			}
+		} else if loc.dir != "" {
+			root := d.resolve(loc)
+			d.add(root)
+			d.repositories[row.ID] = root.key()
+		}
+	}
+}
+
+func (d *threadDirectory) indexCheckouts(host string, checkouts map[string]string) {
+	for path, root := range checkouts {
+		loc := projectLocation{host, path}
+		if _, mapped := d.roots[loc]; !mapped && filepath.IsAbs(root) {
+			d.roots[loc] = projectLocation{host, root}
+		}
+	}
+}
+
+func (d *threadDirectory) indexWorkspaces(c *Controller, r threadRecord) {
+	design := r.record.Design
+	if len(design.GetAgreements()) == 0 || len(design.Invocations) == 0 {
+		return
+	}
+	repo := design.Agreements[len(design.Agreements)-1].Repository
+	if repo == "" {
+		return
+	}
+	loc := localProject(repo)
+	if r.closed && d.projects[loc.threadID()] == nil {
+		return
+	}
+	for _, inv := range design.Invocations {
+		if inv.Workspace != "" {
+			d.roots[c.location(inv.Host, inv.Workspace)] = loc
 		}
 	}
 }

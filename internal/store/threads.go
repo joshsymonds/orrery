@@ -55,19 +55,22 @@ func (s *Store) ServiceTurns(ctx context.Context, id string) ([]ServiceTurn, err
 	return s.serviceHistory(ctx, id, 0)
 }
 
+const exchangeAndPrompt = 3
+
 // ServiceContext reads the preceding exchange and any interrupted prompt.
 // Older turns remain available to conversation readers, but never participate
 // in implicit target selection.
 func (s *Store) ServiceContext(ctx context.Context, id string) ([]ServiceTurn, error) {
-	return s.serviceHistory(ctx, id, 3)
+	return s.serviceHistory(ctx, id, exchangeAndPrompt)
 }
 
 func (s *Store) serviceHistory(ctx context.Context, id string, count int64) ([]ServiceTurn, error) {
-	events, err := sqlcgen.New(s.read).ServiceHistory(ctx, sqlcgen.ServiceHistoryParams{SessionID: id, EventCount: count})
+	events, err := sqlcgen.New(s.read).
+		ServiceHistory(ctx, sqlcgen.ServiceHistoryParams{SessionID: id, EventCount: count})
 	if err != nil {
 		return nil, fmt.Errorf("read service turns: %w", err)
 	}
-	if count != 0 && len(events) == 3 && events[0].Kind == EventEngineBlock {
+	if count != 0 && len(events) == exchangeAndPrompt && events[0].Kind == EventEngineBlock {
 		events = events[1:]
 	}
 	turns := make([]ServiceTurn, 0)

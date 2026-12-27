@@ -40,23 +40,7 @@ func (c *Controller) armRole(id string, l *lane, designs []*state) {
 		return
 	}
 	now := c.now()
-	var next int64
-	consider := func(all []*v1.ShippingInstruction) {
-		for _, i := range all {
-			if !i.Hold {
-				continue
-			}
-			for _, at := range []int64{i.From, i.Until} {
-				if at > now.UnixMilli() && (next == 0 || at < next) {
-					next = at
-				}
-			}
-		}
-	}
-	consider(l.Instructions)
-	for _, s := range designs {
-		consider(s.Instructions)
-	}
+	next := nextHoldBoundary(now, l, designs)
 	idx := &c.threadIndex
 	idx.Lock()
 	defer idx.Unlock()
@@ -93,4 +77,25 @@ func (idx *threadIndex) close() {
 		timer.stop()
 	}
 	clear(idx.timers)
+}
+
+func nextHoldBoundary(now time.Time, l *lane, designs []*state) int64 {
+	var next int64
+	consider := func(all []*v1.ShippingInstruction) {
+		for _, i := range all {
+			if !i.Hold {
+				continue
+			}
+			for _, at := range []int64{i.From, i.Until} {
+				if at > now.UnixMilli() && (next == 0 || at < next) {
+					next = at
+				}
+			}
+		}
+	}
+	consider(l.Instructions)
+	for _, s := range designs {
+		consider(s.Instructions)
+	}
+	return next
 }
