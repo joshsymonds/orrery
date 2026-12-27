@@ -45,7 +45,7 @@ func (c *Controller) commands(ctx context.Context, s *state) error {
 
 func (c *Controller) advance(ctx context.Context, s *state) error {
 	for _, a := range s.Attempts {
-		if a.Ended != 0 && !unsettled(a) {
+		if a.Ended != 0 && !c.openAccount(a) {
 			continue
 		}
 		if failure := c.advanceAttempt(ctx, s, a); failure != nil {
@@ -104,13 +104,17 @@ func unsettled(a *v1.CommandAttempt) bool {
 // openAccount reports a run whose final cost the Design does not have yet. A host that was lost may never confirm its
 // cleanup, and the Design does not wait for that.
 func (c *Controller) openAccount(a *v1.CommandAttempt) bool {
-	if !unsettled(a) {
+	if a.Schedule == nil || a.Placement == nil {
 		return false
 	}
-	f, err := readRecord[flight](c.sourceDir(a), flightFile)
-	if err != nil || !f.Closed {
-		return true
+	if unsettled(a) {
+		f, err := readRecord[flight](c.sourceDir(a), flightFile)
+		if err != nil || !f.Closed {
+			return true
+		}
 	}
+	// Detach can precede the durable grant record. Even an ended request
+	// without a host may be the bearer. A replacement can also owe a late charge.
 	shown := proto.CloneOf(a)
 	c.showFlight(shown)
 	return !proto.Equal(shown, a)

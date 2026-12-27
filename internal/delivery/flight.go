@@ -57,6 +57,9 @@ type order struct {
 	// Prior counts the starts that the request already answers for, and what they cost.
 	Prior     int64 `json:"prior"`
 	PriorCost int64 `json:"priorCost"`
+	// Unconfirmed names earlier runs whose worker may still acknowledge a start.
+	// Their charges are excluded from Prior and PriorCost.
+	Unconfirmed []string `json:"unconfirmed,omitempty"`
 	// Round counts how often the request was asked for again, whoever answered for the runs.
 	Round      int64 `json:"round"`
 	Repeatable bool  `json:"repeatable"`
@@ -250,6 +253,11 @@ func (c *Controller) launchFlight(
 func (c *Controller) begin(dir string, f *flight, r fleet.Reservation) error {
 	c.placing.accounts.Lock()
 	defer c.placing.accounts.Unlock()
+	return c.beginLocked(dir, f, r)
+}
+
+// beginLocked settles the bearer under the same lock as the launch decision and detach.
+func (c *Controller) beginLocked(dir string, f *flight, r fleet.Reservation) error {
 	if waiting := c.subscribers(r.Request.ID); len(waiting) > 0 && !slices.Contains(waiting, f.Bearer) {
 		f.Bearer = waiting[0]
 	}

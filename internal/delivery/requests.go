@@ -439,6 +439,16 @@ func (c *Controller) copyOrder(_ context.Context, s *state, a *v1.CommandAttempt
 		return fmt.Errorf("prepare command spool: %w", err)
 	}
 	o := *prior
+	if len(o.Unconfirmed) > 0 {
+		// A fresh retry copies the inputs of a different request.
+		source, err := readRecord[order](from, orderFile)
+		if err != nil {
+			return err
+		}
+		if source.Attempt != a.Id {
+			o.Unconfirmed = nil
+		}
+	}
 	err := os.Link(filepath.Join(from, packFile), filepath.Join(dir, packFile))
 	if errors.Is(err, os.ErrNotExist) && len(o.Source.Edits) == 0 {
 		o.Source.Pack, o.Source.Size = "", 0
@@ -454,9 +464,8 @@ func (c *Controller) copyOrder(_ context.Context, s *state, a *v1.CommandAttempt
 	a.Placement = &v1.ProcessPlacement{
 		Comparison: o.Source.Comparison,
 		Excluded:   o.Source.Excluded,
-		Launches:   o.Prior,
-		CostMicros: o.PriorCost,
 	}
+	c.showCharges(a, &o, nil)
 	return nil
 }
 
@@ -571,7 +580,8 @@ func (c *Controller) sourceDir(a *v1.CommandAttempt) string { return c.flightDir
 // showFlight copies what the physical run's own record says into the request.
 func (c *Controller) showFlight(a *v1.CommandAttempt) {
 	p := a.Placement
-	if a.Ended != 0 && (p.Cleaned || p.Outcome != ranHere) {
+	o, _ := readRecord[order](c.spool(a), orderFile)
+	if a.Ended != 0 && p.Cleaned && (o == nil || len(o.Unconfirmed) == 0) {
 		return
 	}
 	dir := c.sourceDir(a)
@@ -580,7 +590,18 @@ func (c *Controller) showFlight(a *v1.CommandAttempt) {
 		if a.Ended == 0 {
 			c.showQueue(a)
 		}
+		if p.Host == "" {
+			c.showCharges(a, o, nil)
+		}
 		return
+	}
+	if f.bears(a) && p.Outcome != reusedRun {
+		c.showCharges(a, o, f)
+	} else {
+		c.showCharges(a, o, nil)
+		if a.Ended != 0 {
+			return
+		}
 	}
 	c.showUse(a, f)
 	if a.Ended == 0 && p.Outcome != reusedRun {
@@ -616,12 +637,32 @@ func (c *Controller) showUse(a *v1.CommandAttempt, f *flight) {
 	} else if p.Reason == owes {
 		p.Reason = r.Why
 	}
-	if o, err := readRecord[order](c.spool(a), orderFile); err == nil {
-		p.Launches, p.CostMicros = o.Prior, o.PriorCost+r.CostMicros
+}
+
+// showCharges rebuilds the account on every wake. An interrupted worker may answer
+// after even the last replacement has ended, joined another run or been withdrawn.
+func (c *Controller) showCharges(a *v1.CommandAttempt, o *order, current *flight) {
+	if o == nil {
+		return
+	}
+	starts, cost := o.Prior, o.PriorCost
+	for _, id := range o.Unconfirmed {
+		f, failure := readRecord[flight](c.flightDir(id), flightFile)
+		if failure != nil {
+			return // Keep the last known totals until the whole account is readable.
+		}
 		if f.Launch != "" {
-			p.Launches++
+			starts++
+			cost += f.Reservation.CostMicros
 		}
 	}
+	if current != nil {
+		cost += current.Reservation.CostMicros
+		if current.Launch != "" {
+			starts++
+		}
+	}
+	a.Placement.Launches, a.Placement.CostMicros = starts, cost
 }
 
 // unconfirmed says that the host of a run was lost before it could clean up.
@@ -895,11 +936,16 @@ func (c *Controller) flightOf(a *v1.CommandAttempt) (*flight, error) {
 // after is the order of the request's next run. It carries what the request answers for so far.
 func (o *order) after(a *v1.CommandAttempt, f *flight) *order {
 	next := *o
-	if f != nil && f.bears(a) {
-		next.PriorCost += f.Reservation.CostMicros
-		if f.Launch != "" {
-			next.Prior++
-		}
+	if f == nil || !f.bears(a) {
+		return &next
+	}
+	if f.Launch == "" && !f.Cleaned {
+		next.Unconfirmed = append(slices.Clone(o.Unconfirmed), f.Reservation.Request.ID)
+		return &next
+	}
+	next.PriorCost += f.Reservation.CostMicros
+	if f.Launch != "" {
+		next.Prior++
 	}
 	return &next
 }
