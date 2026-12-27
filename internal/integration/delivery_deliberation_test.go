@@ -252,19 +252,23 @@ func deliberate(t *testing.T, selected string) {
 	) {
 		t.Fatal(got)
 	}
-	p.commissioned(t, witness(p.next(t, "Director", "agreement")))
-	e := witness(p.next(t, "Engineer", "commission"))
-	if !strings.Contains(e.Prompt, reuse) || !strings.Contains(e.Prompt, negative) {
-		t.Fatal(e.Prompt)
-	}
-	e.commit(t, repairList)
-	e.act(t, "submit", "submit", fields{"id": "fixed"})
-	e.finish(t, "ready", "repaired")
-	for _, r := range wave(t, p, p.base) {
-		witness(r)
-		if !strings.Contains(r.Prompt, negative) || !strings.Contains(r.Prompt, positive) ||
-			!strings.Contains(r.Prompt, reuse) {
-			t.Fatal(r.Prompt)
+	director := witness(p.next(t, "Director", "agreement"))
+	// TestDeliveryPortableRescue covers Engineer and Review placement after a move.
+	if selected != testHost {
+		p.commissioned(t, director)
+		e := witness(p.next(t, "Engineer", "commission"))
+		if !strings.Contains(e.Prompt, reuse) || !strings.Contains(e.Prompt, negative) {
+			t.Fatal(e.Prompt)
+		}
+		e.commit(t, repairList)
+		e.act(t, "submit", "submit", fields{"id": "fixed"})
+		e.finish(t, "ready", "repaired")
+		for _, r := range wave(t, p, p.base) {
+			witness(r)
+			if !strings.Contains(r.Prompt, negative) || !strings.Contains(r.Prompt, positive) ||
+				!strings.Contains(r.Prompt, reuse) {
+				t.Fatal(r.Prompt)
+			}
 		}
 	}
 
@@ -274,6 +278,9 @@ func deliberate(t *testing.T, selected string) {
 			t.Fatal(err)
 		}
 		s := p.inspect(t, 0).Design
+		if len(s.Invocations) != len(launches) {
+			t.Fatalf("%d invocations for %d witnessed launches", len(s.Invocations), len(launches))
+		}
 		for _, i := range s.Invocations {
 			if i.Host != "destination" || strings.Count(string(data), i.Id) != 1 || i.Workspace == "" ||
 				i.Workspace == p.repo || launches[i.Id].dir != i.Workspace || launches[i.Id].head != i.Base {
