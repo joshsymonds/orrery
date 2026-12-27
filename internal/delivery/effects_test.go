@@ -954,7 +954,7 @@ func TestGuardedHostDiesWhileItActs(t *testing.T) {
 		t.Fatalf("Recover = %+v, %v", report, err)
 	}
 	report, err = Recover(w.dir, execution, clock.System{}, true)
-	if err != nil || report.Recovery.Outcome != string(rollout.NotApplied) {
+	if err != nil || !report.Ended || report.Recovery.GetOutcome() != string(rollout.NotApplied) {
 		t.Fatalf("Recover = %+v, %v", report, err)
 	}
 	w.has("controller", "v1")

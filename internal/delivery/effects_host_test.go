@@ -150,9 +150,9 @@ func TestOwnerCannotRestoreAfterControllerJudgedOnHost(t *testing.T) {
 	}
 	plan := &rollout.Transition{Recovery: &rollout.Recovery{Restore: &rollout.Call{}}}
 	var j job
-	err := j.restoreNow(clock.System{}, dir, plan)
+	_, err := restorationLease(clock.System{}, dir, plan)
 	if err == nil || err.Error() != "the controller has judged this command, decide there" {
-		t.Fatalf("restoreNow() = %v, want refusal after the controller judged", err)
+		t.Fatalf("restorationLease() = %v, want refusal after the controller judged", err)
 	}
 	// The same marker may have appeared after the owner's initial check.
 	if late := j.restoreUnderLease(clock.System{}, dir); late == nil || late.Error() != err.Error() {

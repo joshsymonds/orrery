@@ -369,26 +369,19 @@ func Recover(stateDir, execution string, clk clock.Clock, restore bool) (*HostRe
 	if err != nil {
 		return nil, err
 	}
-	if restore {
-		if failure := j.restoreNow(clk, dir, plan); failure != nil {
-			return nil, failure
-		}
-	}
 	guard := j.Attempt.Guard
 	out := &HostReport{
 		Execution: execution, Operation: guard.Operation, Transition: plan,
 		ExitCode: capture.NoExit, RecoverAt: guard.RecoverAt, Unattended: guard.Unattended,
 	}
 	if !exists(dir, "receipt") {
+		if restore {
+			return nil, errors.New("the command has not ended")
+		}
 		out.Detail = "There is no receipt. Inspect the resources before anything else."
 		return out, nil
 	}
-	acting, err := occupied(clk, dir)
-	if err != nil {
-		return nil, err
-	}
-	// One that died while it acted left no answer, and never will.
-	r, err := watched(dir, execution, acting)
+	r, err := j.recoveryReceipt(clk, dir, execution, plan, restore)
 	if errors.Is(err, errAwait) {
 		out.Detail = "The host is acting on the result now."
 		return out, nil
@@ -399,6 +392,33 @@ func Recover(stateDir, execution string, clk clock.Clock, restore bool) (*HostRe
 	out.Ended, out.ExitCode = r.Result.ExitCode != capture.NoExit, r.Result.ExitCode
 	out.Output, out.Detail, out.Recovery = r.Result.Text, r.Limit, r.Manifest.GetRecovery()
 	return out, nil
+}
+
+// Keep the lease through the read. A second reader could otherwise
+// take it after restoration and hide the owner's own result.
+func (j *job) recoveryReceipt(
+	clk clock.Clock, dir, execution string, plan *rollout.Transition, restore bool,
+) (*receipt, error) {
+	if restore {
+		lease, err := restorationLease(clk, dir, plan)
+		if err != nil {
+			return nil, err
+		}
+		defer lease.Close()
+		if failure := j.restoreUnderLease(clk, dir); failure != nil {
+			return nil, failure
+		}
+		return watched(dir, execution, false)
+	}
+	lease, err := holder.Lock(filepath.Join(dir, "lock"))
+	if errors.Is(err, holder.ErrLocked) {
+		return watched(dir, execution, true)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("take the command lease: %w", err)
+	}
+	defer lease.Close()
+	return watched(dir, execution, false)
 }
 
 // plan reads the frozen transition. Only one with a recovery travels with its
@@ -415,34 +435,17 @@ func (j *job) plan() (*rollout.Transition, error) {
 	return t, nil
 }
 
-// occupied reports whether a worker still holds a command.
-func occupied(clk clock.Clock, dir string) (bool, error) {
-	lock, err := takeOver(clk, dir, 0)
-	if errors.Is(err, holder.ErrLocked) {
-		return true, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	if err = lock.Close(); err != nil {
-		return false, fmt.Errorf("release the command: %w", err)
-	}
-	return false, nil
-}
-
-func (j *job) restoreNow(clk clock.Clock, dir string, plan *rollout.Transition) error {
-	if !exists(dir, "receipt") {
-		return errors.New("the command has not ended")
-	}
+// restorationLease waits for the host to yield judgment to the owner.
+func restorationLease(clk clock.Clock, dir string, plan *rollout.Transition) (*os.File, error) {
 	if plan == nil || plan.Recovery == nil || plan.Recovery.Restore == nil {
-		return errors.New("the plan of this command has no restoration, use the project's own way back")
+		return nil, errors.New("the plan of this command has no restoration, use the project's own way back")
 	}
 	who, err := decided(dir, byOwner)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if who == byController || exists(dir, controllerJudged) {
-		return errors.New("the controller has judged this command, decide there")
+		return nil, errors.New("the controller has judged this command, decide there")
 	}
 	patience := 10 * time.Second
 	if who == byHost && !exists(dir, recoveryFile) {
@@ -451,13 +454,9 @@ func (j *job) restoreNow(clk clock.Clock, dir string, plan *rollout.Transition) 
 	}
 	lock, err := takeOver(clk, dir, patience)
 	if errors.Is(err, holder.ErrLocked) {
-		return errors.New("somebody is acting on this command on the host now")
+		return nil, errors.New("somebody is acting on this command on the host now")
 	}
-	if err != nil {
-		return err
-	}
-	defer lock.Close()
-	return j.restoreUnderLease(clk, dir)
+	return lock, err
 }
 
 func (j *job) restoreUnderLease(clk clock.Clock, dir string) error {
