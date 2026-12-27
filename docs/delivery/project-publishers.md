@@ -258,8 +258,10 @@ establish a fact, including an attributable owner report for behavior only the o
 ## Worked example · Orrery’s own releases
 
 For v0.96.0, the operator published signed merge `e6cd82b9f` and its tag, advanced `nix-config`
-to `d93ee93c`, distributed one package and switched two different systems. The following is a
-reusable project procedure for that request. Git, Nix and canary order belong here.
+to `d93ee93c`, distributed one package and switched two different systems. The following two-host
+example describes that request. For current releases follow the [delivery guide](../../.orrery/delivery.md).
+Ultraviolet runs the Shipper bindings. The first online workstation in rollout order takes the builder,
+canary and watch roles that Vermissian fills in this example.
 
 The Shipper proposes a version with a reason from the Changes. An explicit owner version wins.
 One possible standing delegation covers patch releases within the current minor line. Show the

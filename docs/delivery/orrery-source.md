@@ -6,7 +6,8 @@ Behavior of [`orrery-source`](../../.orrery/helpers/source/orrery-source), 25 De
 `orrery-source` is a project helper. It turns an accepted Candidate into a signed release, moves the pin in `nix-config`
 to it, and can take that pin back. The engine knows nothing about it. It builds, tests and activates nothing, and grants
 nothing. [`orrery-release`](../../.orrery/helpers/source/orrery-release) lets Orrery's controller call it.
-**The [shipping policy](../../.orrery/shipping.json) names neither, so nothing calls them yet.** That is the owner's decision.
+The [shipping policy](../../.orrery/shipping.json) uses `orrery-release` as integrator and binds `source` for
+atomic main and tag publication, `pin` for the configuration update and `published` for reads.
 
 ## Calling it
 
@@ -31,12 +32,14 @@ orrery-source --bindings FILE OPERATION <request.json >reply.json
 
 A call that ends without a JSON reply, such as a killed one, is `unknown` too.
 
-The helper is one file and needs Python 3, Git and Nix, so its digest pins everything of its own that runs. Run an
-approved copy from outside every checkout. It never runs code from the Candidate.
+The helper needs Python 3, Git and Nix. For [guarded operations](guarded-operations.md#approving-a-command)
+the adapter loads the helper beside it from the agreed policy revision. The Candidate cannot replace either file.
 
 ## Bindings
 
-The host's owner approves this file. The request cannot change it, and a model does not write it.
+The owner approves the remotes and signing fingerprints and installs `/etc/orrery-shipping/source.json`
+on Ultraviolet as part of [host setup](../../.orrery/helpers/fleet/site.md). A request cannot change it.
+Approval of this file grants no publication rights. Each write needs the corresponding Design grant.
 
 A proposal's words cannot replace it either: `--bindings` may be given once, in either spelling, and an
 abbreviation of it is refused. `orrery-release` and `orrery-source` both stop with `stopped` on a repeat.
@@ -159,33 +162,13 @@ The identity of the pin is the pinned revision, not the configuration commit. A 
 exists, and `unpin` is a real restoration on a configuration that has moved on. Its action is `restore`, which a grant to
 publish never covers.
 
-A policy for Orrery could look like this. The disposable journey uses the same shape. **It is an example. The owner has
-to approve the signer, the bindings file and each effect.**
+The project's policy has no `unpin` binding. Reversal requires separate authority. The `pin` binding records
+exposure on all three hosts, including any excluded from the [online audience](../../.orrery/delivery.md).
 
-```json
-{
-  "base": "refs/remotes/release/main",
-  "integrator": {"command": [".orrery/helpers/source/orrery-release", "--bindings", "FILE"], "timeoutSeconds": 120},
-  "stages": [{"name": "canary", "destinations": [{"path": "service:vermissian", "publisher": "guarded-transition"}]}],
-  "bindings": [
-    {"id": "source", "command": [".orrery/helpers/source/orrery-release", "--bindings", "FILE", "source"],
-     "enforces": true, "synchronous": true, "repeatable": true,
-     "writes": [{"kind": "git-ref", "id": "main", "action": "publish"}, {"kind": "git-ref", "id": "v*", "action": "publish"}]},
-    {"id": "pin", "command": [".orrery/helpers/source/orrery-release", "--bindings", "FILE", "pin"],
-     "enforces": true, "synchronous": true, "repeatable": true,
-     "writes": [{"kind": "pin", "id": "orrery", "action": "publish",
-       "exposes": [{"resource": "service:ultraviolet", "how": "an ordinary system switch"}]}]},
-    {"id": "unpin", "command": [".orrery/helpers/source/orrery-release", "--bindings", "FILE", "unpin"],
-     "enforces": true, "synchronous": true, "repeatable": true,
-     "writes": [{"kind": "pin", "id": "orrery", "action": "restore"}]},
-    {"id": "published", "command": [".orrery/helpers/source/orrery-release", "--bindings", "FILE", "read"]}
-  ]
-}
-```
-
-Create `refs/remotes/release/main` once with `read main`. Without it the policy's `base` cannot be read and all work
-waits. If main moved after a proposal, `source` stops and pushes nothing. Reading main then shows the queue the new base,
-and the work is combined and accepted again.
+Seed and refresh `refs/remotes/release/main` with `read main` in the dedicated checkout on Ultraviolet
+before agreement. Without it the policy's `base` cannot be read and all work waits. If main moved after
+a proposal, `source` stops and pushes nothing. Reading main then shows the queue the new base, and the work
+is combined and accepted again.
 
 ## What a caller must do
 

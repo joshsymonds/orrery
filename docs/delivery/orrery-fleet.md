@@ -7,8 +7,9 @@
 survives Orrery. It is this project's helper, and the engine knows nothing about it. It carries out authorized requests
 and answers with what it observed. It does not choose a version, publish source or a pin, or judge a Design.
 
-**It has not run on a real host yet.** The journeys use simulated ones. The [gaps](#what-is-missing-for-a-live-switch)
-list what has to be bound and rehearsed first.
+The [delivery guide](../../.orrery/delivery.md) gives the rollout order and checks. The journeys below use
+disposable hosts. Before a live switch, review [host setup](../../.orrery/helpers/fleet/site.md) and
+the [limits of the evidence](#what-is-missing-for-a-live-switch).
 
 ## Using it
 
@@ -181,8 +182,10 @@ incident under that ID, quietly when `delivered` is true.
 
 ## Commands that the project supplies
 
-[`fleet.json`](../../.orrery/helpers/fleet/fleet.json) holds the inventory and every command, as argv lists. The helper
-runs nothing else, and a request cannot add one.
+[`fleet.json`](../../.orrery/helpers/fleet/fleet.json) supplies the inventory and base commands.
+[`orrery-site render`](../../.orrery/helpers/fleet/orrery-site) adds the host authority check, continuity
+probes and independent receiver. The helper uses commands from the installed configuration as argv lists.
+A request cannot add one.
 
 | Setting | Contract |
 |---|---|
@@ -344,23 +347,19 @@ operation of this helper. It reads the `ORRERY_*` variables, and `ORRERY_START_B
   other WHO stops the switch, and so does a `--supervised` when the list is empty.
 - A diff with other changes than expected stops. `--accept DIGEST` goes on after somebody has read it.
 
-The bindings file belongs to the host's owner:
+The [shipping policy](../../.orrery/shipping.json) binds `distribute` and `switch` as guarded writes and
+`read`, `healthy` and `told` for evidence. It has no `restore` binding. A grant must cover each write.
+The Shipper runs these bindings on Ultraviolet using `/etc/orrery-shipping/rollout.json`.
 
-```json
-{
-  "state": "/home/USER/.local/state/orrery-rollout", "seconds": 600,
-  "supervised": ["owner"],
-  "fleet": ["sudo", "-n", "/nix/store/…-orrery-fleet/bin/orrery-fleet", "--host", "ultraviolet"],
-  "probe": {
-    "command": ["/path/orrery-probe"], "arguments": ["--plan", "/path/plan.json", "--record", "/path/records"],
-    "phases": {"vermissian": ["canary", "canary-restored"], "ultraviolet": ["controller", "controller-restored"]}
-  }
-}
-```
+Follow the [operator setup](../../.orrery/helpers/fleet/site.md) to render and install the approved files.
+Use the first online workstation as builder, canary and independent watch. Re-render when the builder changes.
+After distribution the owner uses the package receipt and the frozen audience in rollout order to stage
+`plan.json` on each selected host. A plan grants no effects.
 
-The policy needs a binding with `enforces`, `synchronous` and `repeatable` for each of the first three commands, one that
-only reads for `read` and `healthy`, and the services in its `stages`. `.orrery/shipping.json` has none of this yet, so
-nothing can be switched. **The owner has to approve the bindings and permit each effect.**
+When all three are online, Gnomon follows Vermissian and Ultraviolet follows both. If Vermissian was offline
+at selection, Gnomon goes first. Name each predecessor with `--after HOST`. For controller replacement,
+use `--watch HOST` and attach `told HOST` for that first workstation. The site check refuses a supervised
+override. If no workstation can watch, stop for operator approval of a separate procedure.
 
 ## Installing it
 
@@ -372,7 +371,9 @@ nix-build --option post-build-hook '' .orrery/helpers/fleet
 ```
 
 Copy the resulting store path to every host and protect it there with a garbage collector root. All hosts must have the
-same path, because `on` calls it by that path. Run it as root.
+same path, because `on` calls it by that path. Run it as root. Use `libexec/orrery-fleet` with
+`--config /etc/orrery-shipping/fleet.json` for the rendered host configuration. The `bin/orrery-fleet`
+wrapper uses the base inventory alone.
 
 ## What was measured
 
@@ -410,13 +411,19 @@ developer, and a Nix daemon address that leads nowhere. Programs such as `nix`, 
 by ones that record the call and fail the journey, which `TestDeliveryFleetIsolation` shows. All of them also passed once
 with the real daemon's socket hidden and without a network.
 
+`TestDeliveryFleetOnlineSite` in `internal/integration/delivery_site_test.go` runs the real site helper with
+a supplied audience. It checks the exact order, canary and predecessors with all three online and with
+Vermissian excluded. Each controller request passes before separate refusals for a missing watch and a
+wrong package revision. This tests planning and host authority only. It never discovers or switches hosts.
+
 ## What is missing for a live switch
 
-- **A further host.** One other than the plan's canary and controller is probed only when the plan names it in `canaries`
-  and the bindings name its `probe.phases` entry. See [the probes](orrery-probes.md).
-- **Bindings.** `fleet.json` has no `authority`, `probes`, `receiver` or `inbox`, and the policy has no commands. `vermissian`, the canary, and `gnomon` have no `storage` either. Without it, neither the
-  helper nor the owner can restore the earlier system there. Until the first two are set, every switch
-  is refused. Without a receiver, a controller's switch has to be supervised.
+- **Host approval.** Verify the installed files and staged plan. Rendering supplies probe phases for each host.
+  The plan lists any additional workstation in `canaries` with its predecessor. See [the probes](orrery-probes.md).
+- **Notification.** The receiver writes a durable message to the watch host's independent inbox. Its receipt
+  establishes local storage only. Check the watch record and inbox even during a controller outage.
+- **Recovery.** Vermissian and Gnomon have no `storage` command for helper restoration. Restoration requires
+  separate authority.
 - **Access.** The helper runs as root and reaches other hosts as `joshsymonds`. Whether that user's ssh key works there
   without a login session was not tested. `on HOST observe` shows it. The same is true of `attic push`.
 - **Who is the owner.** The supervisor is only as separate as the host makes it. On these hosts the controller's user may
@@ -426,8 +433,8 @@ with the real daemon's socket hidden and without a network.
   inventory and no credentials. It is not an approved version. Do not install it.
 - **Real activation.** On Vermissian, `observe`, `package` and `prepare` ran against the live Nix, Attic and v0.96.0
   configuration with a temporary state directory. They found everything in place and built nothing. Ultraviolet's
-  processes and schema digest were read by hand with the configured commands. No real `dry-activate`, `systemd-run`,
-  switch, Attic push or fetch was made with this helper.
+  processes and schema digest were read by hand with the configured commands. That exercise did not test
+  `dry-activate`, `systemd-run`, switching, Attic push or fetch.
 - **What the diff shows.** `nix store diff-closures` misses a change that alters neither a version nor a size.
   The changed units come from `dry-activate`, which does not see units of the user's manager.
 - **An activation can hang.** Nothing ends it. The watch reports it at its deadline.

@@ -304,9 +304,21 @@ neither. Historical agreements can still show retired commands. Those commands n
 A command that exits with 75 found nothing to report. That is `no result`, not a failure: the owner gets a notice and no
 Engineer does. A combination stays open until its hosted checks end.
 
-This repository's own policy runs [`scripts/hosted-ci.sh`](../../scripts/hosted-ci.sh), which waits up to half an hour for
-the GitHub run of the revision and then follows it. It defines no stages, bindings or integrator, so Orrery cannot publish itself until the owner agrees on a policy that does.
-[Orrery's own source and pin](orrery-source.md#binding-it-to-a-release) shows one.
+## Shipping Orrery itself
+
+Orrery's [policy](../../.orrery/shipping.json) uses [`orrery-release`](orrery-source.md#binding-it-to-a-release)
+as integrator and binds the signed source, tag and pin operations. Its guarded service stages run in order
+on Vermissian, Gnomon and Ultraviolet through [`orrery-rollout`](orrery-fleet.md#binding-it-to-a-release).
+The owner approves and installs the [host configuration](../../.orrery/helpers/fleet/site.md) separately.
+Each write still needs a grant covering its effect.
+
+By default, follow the [delivery guide](../../.orrery/delivery.md) and record the audience once at rollout
+selection using live online evidence. An excluded machine can still pick up the pin through an ordinary NixOS switch.
+A selected machine that disconnects remains owed. The first online workstation serves as canary, builder
+and independent watch for the controller.
+
+After the push, [`scripts/hosted-ci.sh`](../../scripts/hosted-ci.sh) waits up to half an hour for the GitHub run
+of the revision and then follows it. Investigate failures in parallel with deployment. **Do not wait for hosted CI.**
 
 ## Limits
 
