@@ -22,6 +22,7 @@ import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.awaitUntil
+import io.github.joshsymonds.orrery.gen.orrery.v1.SchedulerHostStatus
 import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
@@ -183,6 +184,48 @@ class InboxTreeScreenTest {
                 pane("%3", BETA, "idle", NOW - 7_200, NOW - 7_200, NOW - 7_200, IDLE_SESSION),
             ),
         )
+    }
+
+    @Test
+    fun roleRowsUseServerIdentityAcrossCheckoutsAndReopenWithCurrentState() {
+        FakeOrreryServer().use { server ->
+            serveDefaults(server)
+            server.respond(PANES_LIST, panesOf())
+            fun list(status: String) {
+                fun row(id: String, dir: String, repo: String, role: String, detail: String) =
+                    headless(id, dir, "idle", NOW, NOW).toBuilder()
+                        .setHost(HOST).setRepositoryId(repo).setServiceRole(role).setRoleStatus(detail)
+                server.respond(LIST_HEADLESS, ListHeadlessResponse.newBuilder()
+                    .addSessions(row(IDLE_SESSION, "/other/alpha", "right", "shipper", "Unconfigured"))
+                    .addSessions(row(BETA_SESSION, "/clone/alpha", "left", "", "").setStarted(NOW))
+                    .addSessions(row(ALPHA_SESSION, ALPHA, "left", "shipper", status))
+                    .addSessions(row(ENDED_SESSION, "", "", "scheduler", "Fleet ready")
+                        .addSchedulerHosts(SchedulerHostStatus.newBuilder().setName(HOST)
+                            .setStatus(if (status == "Held") "Gaming" else "Available"))).build())
+            }
+            list("Held")
+            setScreen(server)
+            awaitNode(hasTestTag(sessionTag(ALPHA_SESSION)))
+            fun top(id: String) = composeRule.onNodeWithTag(sessionTag(id)).fetchSemanticsNode().boundsInRoot.top
+            check(top(ENDED_SESSION) < top(ALPHA_SESSION))
+            check(top(ALPHA_SESSION) < top(BETA_SESSION))
+            assertEquals(1, countNodes(hasText("Gaming")))
+            assertEquals(2, countNodes(hasText("Shipper")))
+            assertEquals(1, countNodes(hasText("Scheduler")))
+            assertEquals(1, countNodes(hasText("Held")))
+            assertEquals(1, countNodes(hasText("Unconfigured")))
+            assertEquals(1, countNodes(hasTestTag(sessionTag(BETA_SESSION)) and hasAnyAncestor(hasTestTag("project:repo:left"))))
+            composeRule.onNodeWithTag(sessionTag(ALPHA_SESSION)).performClick()
+            assertEquals(ALPHA_SESSION, openedPane?.id)
+            composeRule.runOnIdle { screenShown = false }
+            list("Idle")
+            composeRule.runOnIdle { screenShown = true }
+            awaitText("Idle")
+            assertEquals(1, countNodes(hasText("Available")))
+            assertEquals(0, countNodes(hasText("Held")))
+            composeRule.onNodeWithTag(sessionTag(IDLE_SESSION)).performClick()
+            assertEquals(IDLE_SESSION, openedPane?.id)
+        }
     }
 
     @Test

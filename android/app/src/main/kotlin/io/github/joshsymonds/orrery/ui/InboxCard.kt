@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -54,6 +55,11 @@ internal fun ProjectCard(
     endedMoving: Boolean = false,
     nowSeconds: Long = 0L,
 ) {
+    val fleet = project.convos.singleOrNull()?.takeIf { it.pane.serviceRole == "scheduler" }
+    if (fleet != null) {
+        Box(modifier) { convo(fleet) }
+        return
+    }
     Column(
         modifier = modifier
             .testTag("project:${project.key}")
@@ -61,7 +67,25 @@ internal fun ProjectCard(
             .clip(RoundedCornerShape(OrreryTokens.Radius.three))
             .background(OrreryTokens.Surface.well),
     ) {
-        ProjectHead(project, folded, waiting, onFold, nowSeconds)
+        if (project.convos.any { it.pane.serviceRole == "shipper" }) {
+            Row(Modifier.fillMaxWidth().heightIn(min = OrreryTokens.Size.controlTouch)
+                .testTag("fold:${project.key}").clickable(role = Role.Button,
+                    onClickLabel = if (folded) "Unfold" else "Fold", onClick = onFold)
+                .padding(horizontal = OrreryTokens.Space.sixteen, vertical = OrreryTokens.Space.twelve),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight)) {
+                Folder(OrreryTokens.Role.place)
+                Column(Modifier.weight(1f)) {
+                    Text(project.name, color = OrreryTokens.Role.place, style = ProjectNameStyle)
+                    Text(listOf(project.path, project.host).filter(String::isNotEmpty).joinToString(" · "),
+                        style = OrreryTokens.Type.small, color = OrreryTokens.Ink.two)
+                    if (folded && waiting > 0) Text("$waiting waiting", color = OrreryTokens.Role.attention)
+                }
+                if (folded) Chevron(false, OrreryTokens.Ink.two)
+            }
+        } else {
+            ProjectHead(project, folded, waiting, onFold, nowSeconds)
+        }
         if (!folded) {
             ProjectConversations(project, endedOpen, onEnded, convo, endedMoving)
         }

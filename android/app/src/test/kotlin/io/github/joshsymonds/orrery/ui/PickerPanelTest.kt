@@ -50,7 +50,7 @@ class PickerPanelTest {
         const val FULL_FOLDER = "/home/user/projects/synthetic-workspace/nested/deeper/folder-that-is-long"
         const val OTHER_FOLDER = "/home/user/projects/synthetic-workspace/another-folder"
         const val ANSWERED_ID = "fedcba9876543210fedcba9876543210"
-        const val START_FAILED = "The session did not start."
+        const val START_FAILED = "server text"
         const val PROMPT = "fix the test"
         val ID_FORM = Regex("^[0-9a-f]{32}$")
     }
@@ -198,7 +198,7 @@ class PickerPanelTest {
             assertEquals(1, starts.size)
             val request = StartRequest.parseFrom(starts.single().body)
             assertEquals(FULL_FOLDER, request.dir)
-            assertEquals("halyard", request.host)
+            assertEquals("", request.host)
             assertEquals(PROMPT, request.prompt)
             assertEquals("", request.harness)
             assertEquals("", request.model)

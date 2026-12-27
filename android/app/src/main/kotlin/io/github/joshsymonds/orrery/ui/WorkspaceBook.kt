@@ -58,7 +58,7 @@ internal data class OpenTab(
     fun targets(rows: TreeData?) = shared.targetsList.map { it.address(rows) }
     val color get() = if (shared.accent.isEmpty()) OrreryTokens.Ink.one else tabPalette[tint]
     fun describe(pane: Pane) = copy(
-        title = shared.label.ifBlank { pane.label.ifBlank { pane.command.ifBlank { title } } },
+        title = pane.roleTitle ?: shared.label.ifBlank { pane.label.ifBlank { pane.command.ifBlank { title } } },
         directory = pane.cwd.ifBlank { directory },
         session = pane.orreryId.ifBlank { session },
     )

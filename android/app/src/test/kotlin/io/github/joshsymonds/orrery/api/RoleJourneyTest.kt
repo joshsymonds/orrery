@@ -1,0 +1,154 @@
+package io.github.joshsymonds.orrery.api
+
+import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem as Item
+import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState as State
+import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
+import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
+import java.io.File
+import java.net.Proxy
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeNotNull
+import org.junit.Test
+
+/** Read-only Android half of the disposable two-client journey. See android/role-journey.md. */
+class RoleJourneyTest {
+    private val output = File("build/outputs/role-journey")
+    private val held = output.resolve("held.json")
+    private val lifted = output.resolve("lifted.json")
+
+    private fun fixture(): Fixture {
+        val url = System.getenv("ORRERY_TEST_URL")
+        val repository = System.getenv("ORRERY_TEST_REPOSITORY_ID")
+        assumeNotNull(url, repository)
+        return Fixture(requireNotNull(url).trimEnd('/'), requireNotNull(repository))
+    }
+
+    @Test fun beforeElectron() {
+        val fixture = fixture()
+        output.mkdirs()
+        lifted.delete()
+        held.writeText(fixture.read().toString(2))
+    }
+
+    @Test fun afterElectron() {
+        val fixture = fixture()
+        val before = JSONObject(held.readText())
+        val after = fixture.read()
+        lifted.writeText(after.toString(2))
+        verify(before, after)
+        assertEquals(fields(after), fields(fixture.read()))
+    }
+
+    private class Fixture(private val url: String, private val repository: String) {
+        init {
+            require(url.matches(Regex("http://127[.]0[.]0[.]1:[0-9]+")))
+            require(repository.isNotBlank())
+        }
+
+        private val device = object : ClientDevice {
+            override val id = "android"
+            override val name = "Android fixture"
+            override fun nextDeviceSeq(): Long = error("Read-only fixture")
+        }
+
+        fun read(): JSONObject = runBlocking {
+            val transport = OkHttpClient.Builder().proxy(Proxy.NO_PROXY).followRedirects(false).addInterceptor { chain ->
+                chain.proceed(chain.request().newBuilder().header("Tailscale-User-Login", "owner@example.invalid").build())
+            }
+            val client = OrreryClient(url, device = device, transport = transport)
+            val rows = client.headless().filter { it.serviceRole == "shipper" }
+            val target = rows.single { it.repositoryId == repository }
+            val threads = JSONObject()
+            for (row in rows) {
+                check(row.repositoryId.isNotBlank() && !threads.has(row.repositoryId))
+                check(row.id.isNotBlank() && row.roleStatus.isNotBlank())
+                val snapshot = flow { client.watchSession(row.id, 0) { emit(it) } }.first()
+                val watched = requireNotNull(snapshot.state?.pane)
+                assertEquals(row.id, watched.id)
+                assertEquals(row.repositoryId, watched.repositoryId)
+                assertEquals("shipper", watched.serviceRole)
+                assertEquals(row.roleStatus, watched.roleStatus)
+                val history = JSONArray()
+                for (item in snapshot.items.filter { it.kind == "prompt" || it.kind == "reply" }) {
+                    history.put(JSONObject().put("kind", item.kind).put("text", item.text)
+                        .put("client", item.client).put("promptId", item.promptId))
+                }
+                threads.put(row.repositoryId, JSONObject().put("id", row.id).put("status", row.roleStatus).put("history", history))
+            }
+            JSONObject().put("target", target.repositoryId).put("threads", threads)
+        }
+    }
+
+    // Compare parsed snapshots without relying on JSON object key order.
+    private fun fields(value: Any): Any = when (value) {
+        is JSONObject -> value.keys().asSequence().associateWith { fields(value.get(it)) }
+        is JSONArray -> (0 until value.length()).map { fields(value.get(it)) }
+        else -> value
+    }
+
+    private fun verify(before: JSONObject, after: JSONObject) {
+        val target = before.getString("target")
+        assertEquals(target, after.getString("target"))
+        val initial = before.getJSONObject("threads")
+        val current = after.getJSONObject("threads")
+        assertEquals(initial.keys().asSequence().toSet(), current.keys().asSequence().toSet())
+        for (key in initial.keys().asSequence().toSet() - target) {
+            assertEquals("Unrelated Shipper changed: $key", fields(initial.getJSONObject(key)), fields(current.getJSONObject(key)))
+        }
+        val a = initial.getJSONObject(target)
+        val b = current.getJSONObject(target)
+        assertEquals(a.getString("id"), b.getString("id"))
+        assertNotEquals(a.getString("status"), b.getString("status"))
+        val prior = a.getJSONArray("history")
+        val history = b.getJSONArray("history")
+        for (i in 0 until prior.length()) assertEquals(fields(prior.getJSONObject(i)), fields(history.getJSONObject(i)))
+        val added = (prior.length() until history.length()).map(history::getJSONObject)
+        assertTrue(added.any { it.getString("kind") == "prompt" })
+        assertTrue(added.any { it.getString("kind") == "reply" })
+    }
+
+    @Test fun loopbackControl() {
+        FakeOrreryServer().use { server ->
+            val fixture = Fixture(server.baseUrl, "left")
+            fun serve(lifted: Boolean) {
+                fun row(id: String, repository: String, status: String) = HeadlessSession.newBuilder()
+                    .setId(id).setRepositoryId(repository).setRoleStatus(status).setServiceRole("shipper").build()
+                val sessions = listOf(row("a", "left", if (lifted) "In review" else "Held"), row("b", "right", "Idle"))
+                server.respond("/orrery.v1.Sessions/ListHeadless", ListHeadlessResponse.newBuilder()
+                    .addAllSessions(sessions).build())
+                server.route("/orrery.v1.Sessions/WatchConversation") { request ->
+                    val id = SessionsWatchConversationRequest.parseFrom(request.body.drop(5).toByteArray()).id
+                    val session = sessions.single { it.id == id }
+                    val response = SessionsWatchConversationResponse.newBuilder().setReset(true)
+                        .setState(State.newBuilder().setSession(session))
+                    if (id == "a" && lifted) {
+                        response.addItems(Item.newBuilder().setKind("prompt").setText("lift that one"))
+                        response.addItems(Item.newBuilder().setKind("reply").setText("Lifted"))
+                    }
+                    Reply.Stream(listOf(response.build()), StreamEnd.Open)
+                }
+            }
+            serve(false)
+            val before = fixture.read()
+            serve(true)
+            val after = fixture.read()
+            verify(before, after)
+            assertEquals(fields(after), fields(fixture.read()))
+            for (request in server.requests) {
+                assertEquals("android", request.headers["x-orrery-device"])
+                assertEquals("orrery-android", request.headers["x-orrery-client"])
+                assertEquals("owner@example.invalid", request.headers["tailscale-user-login"])
+            }
+        }
+    }
+}

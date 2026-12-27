@@ -81,6 +81,7 @@ internal fun SessionScreen(
     client: OrreryClient,
     onBack: () -> Unit = {},
     reason: String = "",
+    onSwitch: (String) -> Unit = {},
     clock: () -> Long = { System.currentTimeMillis() / 1000 },
 ) {
     val recent = LocalRecentConversations.current
@@ -178,7 +179,7 @@ internal fun SessionScreen(
     val held = history.current
     val conversation = held?.conversation
     val pane = held?.pane
-    ConversationWindowTitle(pane?.label.orEmpty())
+    ConversationWindowTitle(pane?.roleTitle ?: pane?.label.orEmpty())
     // The session's usage: read as the screen opens and again when its turn ends, and drawn by the head's title row.
     val usage = rememberSessionUsage(client, sessionId, pane?.state.orEmpty())
     // The host the screen's title row names.
@@ -254,7 +255,11 @@ internal fun SessionScreen(
             Text(refreshFailedText(it), modifier = Modifier.padding(horizontal = OrreryTokens.Space.twelve + OrreryTokens.Space.two))
         }
         pane?.let { shown ->
-            AnimatedVisibility(
+            if (shown.roleTitle != null) {
+                ServiceHead(shown, refreshFailure?.let(::refreshFailedText), onBack, onSwitch) {
+                    finding = FindSession(query = "")
+                }
+            } else AnimatedVisibility(
                 visible = !keyboardUp,
                 enter = expandVertically(Move.LAYOUT.spec(animated = true)) + fadeIn(Move.LAYOUT.spec(animated = true)),
                 exit = shrinkVertically(Move.LAYOUT.spec(animated = true)) + fadeOut(Move.LAYOUT.spec(animated = true)),
@@ -267,7 +272,10 @@ internal fun SessionScreen(
                         title = shown.label.ifEmpty { shown.command },
                         engine = engineLabel(shown),
                         context = conversation?.context,
-                        note = refreshFailure?.let(::refreshFailedText) ?: headNote,
+                        note = listOfNotNull(
+                            refreshFailure?.let(::refreshFailedText), headNote.takeIf(String::isNotEmpty),
+                            shown.startFailure.takeIf(String::isNotBlank),
+                        ).joinToString("\n"),
                         fold = fold,
                         onBack = onBack,
                         machine = machine,
@@ -284,6 +292,10 @@ internal fun SessionScreen(
                         nowSeconds = nowSeconds,
                         modifier = Modifier.fillMaxWidth().background(OrreryTokens.Surface.page),
                     )
+                    if (shown.placementReason.isNotBlank()) {
+                        Text(shown.placement(), Modifier.padding(horizontal = OrreryTokens.Space.twelve),
+                            color = OrreryTokens.Ink.two, style = OrreryTokens.Type.small)
+                    }
                 }
             }
         }
@@ -387,7 +399,11 @@ internal fun SessionScreen(
                 Dock(
                     facts = dockFactsOf(
                         kind = DockKind.SESSION,
-                        name = pane?.cwd.orEmpty().trimEnd('/').substringAfterLast('/'),
+                        name = when (pane?.serviceRole) {
+                            "scheduler" -> "Scheduler"
+                            "shipper" -> "Shipper"
+                            else -> pane?.cwd.orEmpty().trimEnd('/').substringAfterLast('/')
+                        },
                         pane = pane,
                         streamed = held,
                         reason = reason,

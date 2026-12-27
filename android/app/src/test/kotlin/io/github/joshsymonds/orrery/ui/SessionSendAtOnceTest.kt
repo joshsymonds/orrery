@@ -155,6 +155,37 @@ class SessionSendAtOnceTest {
     }
 
     @Test
+    fun droppedShipperReplyThenSameWordsElsewhereAndRetryAfterRestart() {
+        FakeOrreryServer().use { server ->
+            val inbox = FakeInbox(server)
+            val context = composeRule.activity
+            val a = Destination(SESSION_ID)
+            val b = Destination("fedcba9876543210fedcba9876543210")
+            val first = WorkspaceBook(context, server.baseUrl)
+            fun sender(book: WorkspaceBook, target: Destination): SessionSender {
+                val client = OrreryClient(server.baseUrl, device = DeviceIdentity(context))
+                return SessionSender(client, target.id, book.draft(target))
+            }
+            val text = "lift that one"
+            inbox.replySends { if (inbox.sent.size == 1) Reply.Drop else sentReply(it) }
+            org.junit.Assert.assertThrows(io.github.joshsymonds.orrery.api.NoAnswerException::class.java) {
+                sender(first, a).send(text)
+            }
+            assertEquals("", first.draft(b).text)
+            sender(first, b).send(text)
+            val restored = WorkspaceBook(context, server.baseUrl)
+            assertEquals(text, restored.draft(a).text)
+            assertEquals("", restored.draft(b).text)
+            sender(restored, a).send(text)
+            val messages = inbox.sent
+            assertEquals(listOf(a.id, b.id, a.id), messages.map { it.say.id })
+            assertNotEquals(messages[0].id, messages[1].id)
+            messages.forEach { assertEquals(it.id, it.say.promptId) }
+            assertEquals(messages[0], messages[2])
+        }
+    }
+
+    @Test
     fun anUnconfirmedDraftBelongsToOneControllerDeviceAndSession() {
         FakeOrreryServer().use { server ->
             val inbox = FakeInbox(server)
