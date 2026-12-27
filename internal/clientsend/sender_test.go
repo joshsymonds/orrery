@@ -841,3 +841,40 @@ func TestSendServiceReconnect(t *testing.T) {
 		t.Fatal("message body changed")
 	}
 }
+
+type priorSessionStore struct {
+	tellingStore
+	id string
+}
+
+func (s priorSessionStore) EngineSession(_ context.Context, id string) (store.EngineRow, error) {
+	if id != s.id {
+		return store.EngineRow{}, store.ErrNoEngineSession
+	}
+	return store.EngineRow{ID: id, Kind: store.KindEngine}, nil
+}
+
+func TestSendPriorServicePrefix(t *testing.T) {
+	e := newEnv()
+	st := priorSessionStore{tellingStore: tellingStore{Store: e.store, told: e.told}, id: protocol.ServiceID("prior")}
+	s := clientsend.New(clientsend.Config{Store: st, Registry: e.registry, Queue: e.queue, Carrier: e.carrier, Now: fixedNow})
+	t.Cleanup(s.Close)
+	m := say("ordinary", 1)
+	m.GetSay().Id = protocol.ServiceID("scheduler")
+	if err := sendErr(t, s, aliceOn(devA), m); connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Fatalf("unowned service send: %v", err)
+	}
+	m.GetSay().Id = st.id
+	e.carrier.SetOutcome(m.Id, clientsend.Outcome{State: orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED})
+	send(t, s, aliceOn(devA), m)
+	<-e.carrier.Entered(m.Id)
+	e.carrier.Release(m.Id)
+	<-e.told
+	row, err := st.ClientMessage(t.Context(), m.Id)
+	if err != nil || row.Kind != string(clientsend.KindSay) {
+		t.Fatalf("ordinary send kind = %q, %v", row.Kind, err)
+	}
+	if retry := send(t, s, aliceOn(devA), m); retry.State != orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED || carriesOf(e.carrier, m.Id) != 1 {
+		t.Fatal(retry)
+	}
+}
